@@ -32,16 +32,28 @@ func checkedFile(path string, executable bool, owner HotfixOwnerCheck) (os.FileI
 		if err != nil {
 			return nil, err
 		}
-		if !fi.IsDir() || owner(dirs[i]) != nil {
-			return nil, fmt.Errorf("untrusted installation directory %s", dirs[i])
+		if fi.Mode()&os.ModeSymlink != 0 {
+			return nil, fmt.Errorf("untrusted installation directory: %s is a link, and must be a real folder", dirs[i])
+		}
+		if !fi.IsDir() {
+			return nil, fmt.Errorf("untrusted installation directory: %s is not a folder", dirs[i])
+		}
+		if err := owner(dirs[i]); err != nil {
+			return nil, fmt.Errorf("untrusted installation directory: %w", err)
 		}
 	}
 	fi, err := os.Lstat(path)
 	if err != nil {
 		return nil, err
 	}
-	if !fi.Mode().IsRegular() || fi.Mode().Perm()&0022 != 0 {
-		return nil, fmt.Errorf("invalid installed file %s", path)
+	if fi.Mode()&os.ModeSymlink != 0 {
+		return nil, fmt.Errorf("invalid installed file: %s is a link, and must be the file itself", path)
+	}
+	if !fi.Mode().IsRegular() {
+		return nil, fmt.Errorf("invalid installed file: %s is not a regular file", path)
+	}
+	if fi.Mode().Perm()&0022 != 0 {
+		return nil, fmt.Errorf("invalid installed file: %s is group- or world-writable (%04o)", path, fi.Mode().Perm())
 	}
 	if err := owner(path); err != nil {
 		return nil, err
@@ -59,7 +71,11 @@ func InstalledTool(name string) (string, error) {
 	if name == "" || filepath.Base(name) != name || name == "." || name == ".." {
 		return "", fmt.Errorf("invalid tool name")
 	}
-	return TrustedExecutable(filepath.Join(DefaultDeskToolsBin, name))
+	p, err := TrustedExecutable(filepath.Join(DefaultDeskToolsBin, name))
+	if err != nil {
+		return "", fmt.Errorf("%s starts only from %s, whatever PATH holds: %w", name, DefaultDeskToolsBin, err)
+	}
+	return p, nil
 }
 
 // TrustedExecutable also covers legacy operator-installed scripts.
