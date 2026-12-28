@@ -11,7 +11,8 @@
 // could not be checked, so the caller must not go on.
 //
 // It reads GITHUB_REPOSITORY, the job's token from ORDERS_TOKEN, and the driver from ASSAY_BLESS_LOGIN.
-// The token is sent to this one repository and only read with. The checkout needs its whole history. It
+// The token is sent to this one repository and only read with. The checkout needs its whole history
+// and its origin; the command may start anywhere. It
 // lives under internal/ as a main package, so it is tested with the module and is no desk verb.
 package main
 
@@ -54,8 +55,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return deskkit.ExitUnverifiable
 		}
 	}
+	// The forge of the repository is read from the origin of the working directory.
+	if err := os.Chdir(*root); err != nil {
+		_, _ = fmt.Fprintln(stderr, "could not check:", err)
+		return deskkit.ExitUnverifiable
+	}
 	err := orders.Load(orders.Options{
-		Roots:  []deskkit.RootConfig{{Repo: repo, Path: *root}},
+		Roots:  []deskkit.RootConfig{{Repo: repo, Path: "."}},
 		Driver: deskkit.IsBlessAuthorityIDStrict,
 		Now:    time.Now(),
 		Strict: true,

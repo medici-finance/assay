@@ -39,6 +39,7 @@ func TestCheck(t *testing.T) {
 	git("add", "-A")
 	git("commit", "-q", "-m", "order")
 	sha := git("rev-parse", "HEAD")
+	git("remote", "add", "origin", "https://github.com/example-org/app.git")
 	git("update-ref", "refs/remotes/origin/main", sha)
 
 	merged, sent := false, 0
@@ -61,11 +62,13 @@ func TestCheck(t *testing.T) {
 	t.Cleanup(deskkit.SetCITokenAPIBaseForTest(srv.URL))
 	for k, v := range map[string]string{"GITHUB_ACTIONS": "true", "GITHUB_RUN_ID": "12", "GITHUB_EVENT_NAME": "schedule",
 		"GITHUB_REPOSITORY": "example-org/app", "ORDERS_TOKEN": "ghs_test0000",
-		deskkit.EnvBlessLogin: "driver:1", deskkit.EnvRepoForges: "example-org/app=github"} {
+		deskkit.EnvBlessLogin: "driver:1", deskkit.EnvRepoForges: ""} {
 		t.Setenv(k, v)
 	}
+	elsewhere := t.TempDir()
 	check := func(code int, says string, args ...string) {
 		t.Helper()
+		t.Chdir(elsewhere) // a workflow starts it from anywhere
 		var out, errs bytes.Buffer
 		if got := run(append([]string{"--root", root}, args...), &out, &errs); got != code || !strings.Contains(out.String()+errs.String(), says) {
 			t.Errorf("%v: exit %d, want %d and %q\n%s%s", args, got, code, says, &out, &errs)
@@ -98,6 +101,7 @@ func TestCheck(t *testing.T) {
 			}
 		})
 	}
+	check(deskkit.ExitUnverifiable, "could not check", "--root", filepath.Join(root, "none"), "example-org/app#6")
 	srv.Close()
 	check(deskkit.ExitUnverifiable, "could not be read", "example-org/app#6")
 }
