@@ -30,6 +30,11 @@ func buildV4CLI(t *testing.T) string {
 	if systemRoot := os.Getenv("SystemRoot"); systemRoot != "" {
 		base = append(base, "SystemRoot="+systemRoot)
 	}
+	for _, key := range []string{"GOMODCACHE", "GOCACHE", "GOPATH"} { // folders that the caller named itself
+		if v := os.Getenv(key); v != "" {
+			base = append(base, key+"="+v)
+		}
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 	cacheCmd := exec.CommandContext(ctx, goTool, "env", "-json", "GOMODCACHE", "GOCACHE", "GOPATH", "GOROOT")
