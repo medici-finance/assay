@@ -1,0 +1,44 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "derived-board/10",
+  "at": "2026-12-28T08:47:12Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "09b206ccb8ddbac2892b5cd3043d7b43f63c662d",
+  "basis": "recorded",
+  "run": {
+    "tree": "268bbf35f8f4e1e92be902a2b3f05514f7422568",
+    "checks": [
+      {
+        "id": "14",
+        "hash": "15155f0baf90cea89ec8f9722c49129bd528c119",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:4f263fa11ee70dbe2d5ed3582ac4b277db669ff6d0b19400e771a459c78cf520",
+        "sandbox": "none"
+      },
+      {
+        "id": "F5",
+        "hash": "6e62a9332411f0a5320074ced147219b82190f17",
+        "result": "unknown",
+        "answer": {
+          "asked": "af42eb0a6578d98a8d346a777e683d223de33a97",
+          "path": "statusgen/cli/parts_test.go",
+          "lines": "40-125",
+          "reason": "Only check 4's fault could be planted: with the part's declaration taken away, or covers: partial ignored in gate/plan.go, TestOnlyWholeWorkMovesABrief fails at parts_test.go:119 (alpha/01 written implemented) and passes once restored. The faults of checks 2, 3 and 12 can't be planted at 09b206ccb8: those checks are withdrawn, and the cohort, its replay and their tests are gone."
+        }
+      }
+    ],
+    "started": "2026-12-28T08:46:42Z",
+    "verdict": "unknown",
+    "tool": "statusgen v1.0.110",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}
