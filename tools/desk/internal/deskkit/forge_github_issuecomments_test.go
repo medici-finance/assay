@@ -103,15 +103,14 @@ func TestGitHubIssueCommentsRefuseCursorlessNextPage(t *testing.T) {
 	}
 }
 
-// TestListCommentsSingleRequest pins that the UNTYPED change read is still the one
-// first-100 request the golden corpus pins, with no cursor variable. The TYPED change read walks
-// (forge_github_typedwalk_test.go); ListComments does not.
+// TestListCommentsSingleRequest pins that a change thread of one page costs one request, with no
+// cursor variable. That a longer one is read on: forge_github_typedwalk_test.go.
 func TestListCommentsSingleRequest(t *testing.T) {
 	var requests int
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		requests++
-		if strings.Contains(string(body), "after") {
+		if strings.Contains(string(body), `"after":`) {
 			http.Error(w, "change read must not carry a cursor", http.StatusBadRequest)
 			return
 		}

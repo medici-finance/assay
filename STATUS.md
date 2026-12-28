@@ -422,7 +422,7 @@ _Highest score first: priority + idle days × 10 + value + 500 per brief waiting
 
 | Stream | Brief | Status | Score | _Blocked_ | Age | Owner | Next act | Verified | Reviewed |
 |---|---|---|---|---|---|---|---|---|---|
-| graph-execution | 41 [exec:strong] | implemented | 23800 | 43 | 33d | operator | environment blocker, cite medici-finance/assay#8271; then run checks 1, 2, 3, 4, 5, 7, 8, F1, F2 again | 2026-12-22 assay-verifier-app[bot] @ 57c720984 | — |
+| graph-execution | 41 [exec:strong] | implemented | 23800 | 43 | 34d | operator | environment blocker, cite medici-finance/assay#8271; then run checks 1, 2, 3, 4, 5, 7, 8, F1, F2 again | 2026-12-22 assay-verifier-app[bot] @ 57c720984 | — |
 | forge-neutral | 36 [exec:strong] | implemented | 18800 | 33 | 43d | operator | environment blocker, cite medici-finance/assay#7036; then run checks 1, 2, 8, 11, F2 again | 2026-12-03 assay-verifier-app[bot] @ e1f766e35 | — |
 | graph-execution | 13 [exec:strong] | implemented | 16300 | 28 | 43d | operator | environment blocker, cite medici-finance/assay#5048; then run checks 1 again | 2026-10-30 assay-verifier-app[bot] @ 0006683ef | — |
 | desk-containers | 15 [exec:strong] | implemented | 15800 | 29 | 43d | operator | read whether a person did what medici-finance/assay#7429 asks; the forge was not asked; then run checks 1, 11, F2 again | 2026-11-23 assay-verifier-app[bot] @ 52f341a6e | — |
@@ -582,7 +582,7 @@ _Highest score first: priority + idle days × 10 + value + 500 per brief waiting
 | harness-portability | 10 [exec:strong] | implemented | 1300 | 0 | 43d | verify-desk | do what medici-finance/assay#1834 asks; where only a person may, say so there and label it needs-decision; then run checks 3 again | 2026-12-05 assay-verifier-app[bot] @ 9354d68a5 | — |
 | harness-portability | 13 [exec:strong] | implemented | 1300 | 0 | 43d | verify-desk | run checks 1, 2, 3, 3a, 4, 4a, 5, 6, 7, 8a: no run has answered them as they are written now | 2026-09-07  @ | — |
 | iso-9001 | 06 [exec:strong] | implemented | 1300 | 0 | 43d | verify-desk | do what medici-finance/assay#7869 asks; where only a person may, say so there and label it needs-decision; then run checks 1, 2, 6, 7, 8, 9, 10 again | 2026-12-05 assay-verifier-app[bot] @ 9354d68a5 | — |
-| agent-execution | 06 [exec:strong] | implemented | 1080 | 0 | 8d | verify-desk | dispatch one judge | — | — |
+| agent-execution | 06 [exec:strong] | implemented | 1080 | 0 | 9d | verify-desk | dispatch one judge | — | — |
 
 ### Could-not-check (2)
 

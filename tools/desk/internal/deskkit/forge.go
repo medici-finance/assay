@@ -2088,7 +2088,8 @@ type Forge interface {
 	// transport or permission failure is an error. Consumers: cmd/deskread's `label-events`
 	// kind (statusgen's label-removal hold) and cmd/issueboard's un-briefed-row classifier.
 	IssueLabelHistory(repo ForgeRepo, number int) (*LabelHistory, error)
-	// ListComments returns the comments/notes on a change or issue, oldest first.
+	// ListComments returns the comments/notes on a change, oldest first: the whole thread, or an
+	// error.
 	ListComments(repo ForgeRepo, number int) ([]Comment, error)
 	// ListCommentsTyped is ListComments for a caller that has STATED which kind of object
 	// `number` names (see TargetKind, GetIssueTyped). ListComments reads a CHANGE's thread
@@ -2100,8 +2101,8 @@ type Forge interface {
 	// which is exactly how an unread precondition becomes a satisfied one. This op routes
 	// on the stated kind, so an issue's thread is read from the issue. Consumer:
 	// cmd/deskclose's two-role superseded lane (freeze rule: it lands with that call site).
-	// An unknown kind is refused rather than defaulted. Unlike ListComments, it returns the
-	// WHOLE thread of either kind or an error — never a first page presented as the thread —
+	// An unknown kind is refused rather than defaulted. It returns the WHOLE thread of either
+	// kind or an error — never a first page presented as the thread —
 	// so an id lookup on the result (cmd/deskmerge's R-5 and cmd/deskclose's R-1 sign-off
 	// reads) can read "not found" as absence.
 	ListCommentsTyped(repo ForgeRepo, number int, kind TargetKind) ([]Comment, error)
