@@ -155,3 +155,32 @@ func TestAPodReadsOnlyWhatWasOrdered(t *testing.T) {
 		}
 	}
 }
+
+// regression: #10162
+func TestPodInputOrigins(t *testing.T) {
+	const key = "ASSAY_TEST_POSTGRES_DSN"
+	c := in(one("1", "service", "true"), "service:pg:"+key)
+	o := Order{Service: "pg", Image: someImage, Grant: []string{key}}
+	zero := 0
+	res := fact.CheckResult{ID: c.ID, Hash: c.Hash(), Result: fact.Pass, Exit: &zero, Output: Outcome{}.Digest(), Sandbox: Sealed{someImage}.Name()}
+	for _, v := range []string{"", "=inherited", "=generated", "=generated\nextra", "=dir:<input-root>/path", "=other"} {
+		res.Inputs = nil
+		if v != "" {
+			res.Inputs = []string{key + v}
+		}
+		ok := v == "=inherited" || v == "=generated"
+		if why := o.impossible(Ordered{Check: c}, res); (why == "") != ok {
+			t.Errorf("origin %q: %s", v, why)
+		}
+	}
+	res.Inputs = []string{key + "=inherited"}
+	o.Service = "other"
+	if o.impossible(Ordered{Check: c}, res) == "" {
+		t.Error("accepted an input of another service")
+	}
+	o.Service = "pg"
+	o.Grant = nil
+	if o.impossible(Ordered{Check: c}, res) == "" {
+		t.Error("accepted a variable that was never granted")
+	}
+}

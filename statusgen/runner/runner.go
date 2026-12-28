@@ -478,7 +478,7 @@ func (s *session) check(ctx context.Context, c fact.Check, at source, without *p
 	if s.Watch != nil {
 		o := Observation{Check: c.ID, Base: without != nil, Result: a.result, Why: a.why, Blocker: a.blocker, Took: time.Since(start)}
 		if a.result != fact.Pass {
-			o.Tail = tail(a.out.both(), a.secrets)
+			o.Tail = tail(a.out.both(), nil)
 		}
 		s.Watch(o)
 	}
@@ -492,7 +492,6 @@ type answer struct {
 	sandbox string
 	ran     bool
 	out     Outcome
-	secrets []string
 	repos   []fact.Beside
 	inputs  []string
 	main    string // the commit it ran with instead of the one asked about
@@ -640,6 +639,9 @@ func (s *session) surroundings(ctx context.Context, c fact.Check, at source, pla
 			continue
 		}
 		if !slices.Contains(allowed, v) {
+			if strings.HasPrefix(v, "ASSAY_") {
+				return refuse(held(BlockDefinition, "needs the variable "+v+", which the runner scrubs unless the check declares an allowed input; this is not permission to run it outside admission"))
+			}
 			return refuse(held(BlockDefinition, "needs the variable "+v+", which it does not declare"))
 		}
 	}
@@ -805,11 +807,21 @@ func (s *session) execute(ctx context.Context, c fact.Check, at source, without 
 	if fresh && len(declared) != 1 {
 		return unknown(BlockDefinition, "a check of a service declares the one variable that says where the service is")
 	}
+	var values serviceValues
 	if fresh {
-		host = append(slices.Clone(host), declared[0]+"=not yet")
+		// Check the grant before starting a service. The hook supplies the
+		// only address; do not even read the inherited one.
+		if !slices.Contains(s.Grant, declared[0]) {
+			return *notGranted(declared[0], declared[0])
+		}
+	} else {
+		var no *answer
+		if values, no = serviceInputs(host, declared, s.Grant, nil); no != nil {
+			return *no
+		}
 	}
 	fill := strings.NewReplacer("{home}", files.At+"/home", "{tmp}", temp.At, "{gocache}", build.At, "{modcache}", mods.At)
-	env, secrets, no := buildEnv(host, box.Traits(), fill, declared, s.Grant, uses)
+	env, secrets, no := buildEnv(host, box.Traits(), fill, uses)
 	if no != nil {
 		return *no
 	}
@@ -857,7 +869,7 @@ func (s *session) execute(ctx context.Context, c fact.Check, at source, without 
 	defer func() { // a service first, as what it left is cleared like everything else
 		if err := done(); err != nil {
 			s.stuck = "the service of check " + c.ID + " could not be stopped, and another check might meet it"
-			a = unknown(BlockEnvironment, "could not stop the service: "+err.Error())
+			a = unknown(BlockEnvironment, "could not stop the service: "+mask(err.Error(), secrets))
 		}
 		if what, err := seen.clear(); err != nil || what != "" {
 			s.spoiled = "check " + c.ID + " changed files that others use, so nothing after it can be answered: " + what
@@ -875,12 +887,13 @@ func (s *session) execute(ctx context.Context, c fact.Check, at source, without 
 			return unknown(BlockEnvironment, "could not start the service: "+err.Error())
 		}
 		done = stop
-		host[len(host)-1] = declared[0] + "=" + value
-		if env, secrets, no = buildEnv(host, box.Traits(), fill, declared, s.Grant, uses); no != nil {
+		if values, no = serviceInputs(host, declared, s.Grant, &value); no != nil {
 			return *no
 		}
 	}
-	env, secrets = append(append(env, given.env...), s.delivery...), append(given.hide, secrets...)
+	env = append(append(append(env, values.env...), given.env...), s.delivery...)
+	secrets = append(append(values.hide, given.hide...), secrets...)
+	slices.SortFunc(secrets, func(a, b string) int { return len(b) - len(a) })
 	limited, cancel := context.WithTimeout(ctx, s.limit(c))
 	defer cancel()
 	watch, front, err := s.watchGo(box, filepath.Join(dir, "go"), files.At+"/go")
@@ -914,9 +927,18 @@ func (s *session) execute(ctx context.Context, c fact.Check, at source, without 
 	// Without the delivery a pass is an answer: the check proves nothing.
 	hollow := without == nil && gowatch.Hollow(notes)
 	a = decide(c, evidence{out, filepath.Join(src, start), hollow}, box.Traits().Offline, gaps, without != nil && without.brought)
-	a.out, a.secrets, a.ran, a.inputs = out, secrets, out.Blocked == nil, given.named
+	// Judge the original streams. Only the masked capture, including a
+	// value split across stdout and stderr, may reach a digest or tail.
+	if len(secrets) > 0 {
+		out.Stdout = []byte(mask(string(out.both()), secrets))
+		out.Stderr = nil
+	}
+	a.out, a.ran, a.inputs = out, out.Blocked == nil, append(given.named, values.origins...)
 	if a.why = mask(a.why, secrets); a.blocker != nil {
 		a.blocker = &fact.Blocker{Kind: a.blocker.Kind, Ref: mask(a.blocker.Ref, secrets), Lacks: a.blocker.Lacks}
+		if a.out.Blocked != nil {
+			a.out.Blocked = a.blocker
+		}
 	}
 	return a
 }

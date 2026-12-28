@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "verifyrun-services/02",
+  "at": "2026-12-28T20:55:49.020051Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "6",
+    "old": "2dd37ad79700fd5733d216b72dcbc3e1dd9a2e94",
+    "new": "c138a2e40e18ddfa7480e15fea5bcf530a4a7b00",
+    "why": "The six named regression tests now compare the complete environment and exercise token stripping and blocked references."
+  }
+}

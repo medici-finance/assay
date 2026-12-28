@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "verifyrun-services/02",
+  "at": "2026-12-28T20:55:49.017051Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "3",
+    "old": "42a6a31979c1b6b27fe3ee5d580b1d4e25b35680",
+    "new": "bd85e9d74b88bcb0c46546ba677848a6a98aee50",
+    "why": "The named test now checks both the bare service environment and the required PostgreSQL declaration."
+  }
+}

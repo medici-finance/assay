@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"net/url"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -87,9 +88,67 @@ func taken(names []string) []string {
 	return slices.DeleteFunc(names, func(n string) bool { return needs.Delivery(n) || strings.HasPrefix(n, needs.FolderNames) })
 }
 
+// serviceValues builds all three together: nothing enters the environment
+// without a known origin and a literal to remove from the record. A fresh
+// address replaces the caller's value, even when that value is ambiguous.
+type serviceValues struct {
+	env, hide, origins []string
+}
+
+func serviceInputs(host, declared, grants []string, fresh *string) (serviceValues, *answer) {
+	var values serviceValues
+	refuse := func(a answer) (serviceValues, *answer) { return serviceValues{}, &a }
+	for i, name := range declared {
+		if !needs.Input(name) || slices.Contains(declared[:i], name) {
+			return refuse(unknown(BlockDefinition, "cannot build the origin record for "+name))
+		}
+		var entries []string
+		origin := "inherited"
+		if fresh == nil {
+			entries = hostValues(host, name)
+		} else {
+			entries, origin = []string{*fresh}, "generated"
+		}
+		if len(entries) > 1 {
+			return refuse(unknown(BlockEnvironment, "cannot build the origin record: "+name+" is set more than once"))
+		}
+		if len(entries) == 0 || entries[0] == "" {
+			return refuse(held(BlockEnvironment, "the check declares "+name+", but this run has no value for it"))
+		}
+		if !slices.Contains(grants, name) {
+			return serviceValues{}, notGranted(name, name)
+		}
+		value := entries[0]
+		for _, part := range literals(value) {
+			if len(part) < 4 || strings.Contains("[redacted]", part) {
+				return refuse(unknown(BlockEnvironment, "cannot build the redaction set for "+name))
+			}
+			values.hide = append(values.hide, part)
+		}
+		values.origins = append(values.origins, name+"="+origin)
+		values.env = append(values.env, name+"="+value)
+	}
+	return values, nil
+}
+
+// Match a whole service address and any password a client might echo
+// separately. Literal replacement guards against accidents, not re-encoding.
+func literals(value string) []string {
+	parts := []string{value}
+	if u, err := url.Parse(value); err == nil && u.User != nil {
+		if password, ok := u.User.Password(); ok && password != "" {
+			parts = append(parts, password)
+			if _, encoded, found := strings.Cut(u.User.String(), ":"); found && encoded != password {
+				parts = append(parts, encoded)
+			}
+		}
+	}
+	return parts
+}
+
 // buildEnv returns the check's environment and the values that must never be printed, or
 // why the check cannot have it.
-func buildEnv(host []string, t Traits, fill *strings.Replacer, declared, granted, uses []string) (env, secrets []string, no *answer) {
+func buildEnv(host []string, t Traits, fill *strings.Replacer, uses []string) (env, secrets []string, no *answer) {
 	lookup := func(name string) (string, bool) {
 		for _, kv := range slices.Backward(host) {
 			if k, v, _ := strings.Cut(kv, "="); k == name {
@@ -121,15 +180,6 @@ func buildEnv(host []string, t Traits, fill *strings.Replacer, declared, granted
 			secrets = append(secrets, v)
 		}
 		return true
-	}
-	for _, name := range declared {
-		if !give(name, true) {
-			a := held(BlockEnvironment, "needs "+name+", which is not set: give it in the environment of the call")
-			return nil, nil, &a
-		}
-		if !slices.Contains(granted, name) {
-			return nil, nil, notGranted(name, name)
-		}
 	}
 	for _, thing := range uses {
 		in := len(logins[thing]) == 0

@@ -226,7 +226,7 @@ func (o Order) impossible(asked Ordered, res fact.CheckResult) string {
 		return "an answer without its exit, output or sandbox, or with a reason why there is none"
 	case !answered && (res.Blocker == nil || !slices.Contains(kinds, res.Blocker.Kind)):
 		return "no answer and no reason"
-	case res.Sandbox != "" && res.Sandbox != box, res.Output != "" && !outputRe.MatchString(res.Output), res.Base != fact.Unknown && !asked.Base, res.ByNumber, len(res.Repos)+len(res.BaseRepos)+len(res.Inputs) > 0, res.Main != "", res.Answer != nil:
+	case res.Sandbox != "" && res.Sandbox != box, res.Output != "" && !outputRe.MatchString(res.Output), res.Base != fact.Unknown && !asked.Base, res.ByNumber, len(res.Repos)+len(res.BaseRepos) > 0, !o.origins(command, res), res.Main != "", res.Answer != nil:
 		return "it says something that this run cannot know"
 	}
 	return ""
@@ -241,4 +241,32 @@ func (o Order) beside(entry string) bool {
 func fingerprint(b []byte) string {
 	h := sha256.Sum256(b)
 	return "sha256:" + hex.EncodeToString(h[:])
+}
+
+// A pod has no folders to lend. The only input records it can return
+// are the origins of the variables in the order, in declaration order.
+func (o Order) origins(c fact.Check, res fact.CheckResult) bool {
+	e, ok := fact.ParseEnv(c.Env)
+	names := taken(inputs(e))
+	if len(res.Inputs) == 0 {
+		return len(names) == 0 || res.Exit == nil
+	}
+	if !ok || c.Class != "service" || e.Kind != "service" || !strings.EqualFold(e.Name, o.Service) || len(res.Inputs) != len(names) {
+		return false
+	}
+	for i, name := range names {
+		if !needs.Input(name) || slices.Contains(names[:i], name) || !slices.Contains(o.Grant, name) {
+			return false
+		}
+		switch res.Inputs[i] {
+		case name + "=inherited":
+		case name + "=generated":
+			if len(names) != 1 {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
 }
