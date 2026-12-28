@@ -30,3 +30,8 @@ tools/desk/hooks/**
 # The external vulnerability scanner builds and acts on these; an edit changes what an
 # outside service executes and what it is told to skip (oss-scanner enrollment).
 .oss-scanner/**
+
+# What may change without a person writing it, and what stands between a release and its approval.
+.assay-repin.yaml
+tools/release/gate.py
+tools/release/release-train.yml.patch

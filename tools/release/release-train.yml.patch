@@ -7,7 +7,7 @@ index 62077db..43b87fc 100644
          default: false
          type: boolean
 +      without_smoke_test:
-+        description: "Go to the approval without waiting for the smoke test. The approval then says whether it passed, failed or did not run. For a person only: the release train cannot set it."
++        description: "Go to the approval without waiting for the smoke test. The approval then says whether it passed, failed or did not run. For a person only: a program cannot set it."
 +        required: false
 +        default: false
 +        type: boolean
@@ -57,7 +57,7 @@ index 62077db..43b87fc 100644
 +          SHA: ${{ github.sha }}
 +          RELEASE_TAG: ${{ needs.resolve.outputs.tag }}
 +          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || false }}
-+          SKIP: ${{ inputs.without_smoke_test && github.actor != 'github-actions[bot]' }}
++          SKIP: ${{ inputs.without_smoke_test && !endsWith(github.actor, '[bot]') }}
 +        run: |
 +          set -euo pipefail
 +          if [ "$DRY_RUN" = true ]; then echo "result=not needed in a dry run" >> "$GITHUB_OUTPUT"; exit 0; fi
@@ -74,9 +74,9 @@ index 62077db..43b87fc 100644
            if [ -f release-source.bundle ]; then git fetch ./release-source.bundle HEAD; fi
            git checkout --detach "$SOURCE_SHA"
            sha256sum -c checksums.txt
-+      # The release train starts runs with the workflow's own token. Then the account that
-+      # started the run authorized nothing, and the person who approved it did. For every other
-+      # run this names nobody.
++      # The release train starts runs with the workflow's own token. When a program started the
++      # run, that account authorized nothing, and the person who approved it did. For a run that
++      # a person started this names nobody.
 +      - name: Name the person who approved
 +        id: approver
 +        env:
@@ -106,7 +106,7 @@ index 62077db..43b87fc 100644
          default: false
          type: boolean
 +      without_smoke_test:
-+        description: "Go to the approval without waiting for the smoke test. The approval then says whether it passed, failed or did not run. For a person only: the release train cannot set it."
++        description: "Go to the approval without waiting for the smoke test. The approval then says whether it passed, failed or did not run. For a person only: a program cannot set it."
 +        required: false
 +        default: false
 +        type: boolean
@@ -156,7 +156,7 @@ index 62077db..43b87fc 100644
 +          SHA: ${{ github.sha }}
 +          RELEASE_TAG: ${{ needs.resolve.outputs.tag }}
 +          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || false }}
-+          SKIP: ${{ inputs.without_smoke_test && github.actor != 'github-actions[bot]' }}
++          SKIP: ${{ inputs.without_smoke_test && !endsWith(github.actor, '[bot]') }}
 +        run: |
 +          set -euo pipefail
 +          if [ "$DRY_RUN" = true ]; then echo "result=not needed in a dry run" >> "$GITHUB_OUTPUT"; exit 0; fi
@@ -173,9 +173,9 @@ index 62077db..43b87fc 100644
            if [ -f release-source.bundle ]; then git fetch ./release-source.bundle HEAD; fi
            git checkout --detach "$SOURCE_SHA"
            sha256sum -c checksums.txt
-+      # The release train starts runs with the workflow's own token. Then the account that
-+      # started the run authorized nothing, and the person who approved it did. For every other
-+      # run this names nobody.
++      # The release train starts runs with the workflow's own token. When a program started the
++      # run, that account authorized nothing, and the person who approved it did. For a run that
++      # a person started this names nobody.
 +      - name: Name the person who approved
 +        id: approver
 +        env:

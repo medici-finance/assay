@@ -45,6 +45,12 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Build it
+        run: |
+          set -euo pipefail
+          cd tools/desk
+          go build -o "$RUNNER_TEMP/desktrain" ./cmd/desktrain
+          go build -o "$RUNNER_TEMP/orders-check" ./internal/orders/check
       - name: Start a release when one is due
         env:
           DESKTRAIN_TOKEN: ${{ github.token }}
@@ -52,6 +58,4 @@ jobs:
           DRY_RUN: ${{ inputs.dry_run || false }}
         run: |
           set -euo pipefail
-          ( cd tools/desk && go build -o "$RUNNER_TEMP/desktrain" ./cmd/desktrain )
-          ( cd tools/desk && go build -o "$RUNNER_TEMP/orders-check" ./internal/orders/check )
           "$RUNNER_TEMP/desktrain" start --orders-check "$RUNNER_TEMP/orders-check" --root . --dry-run="$DRY_RUN" | tee -a "$GITHUB_STEP_SUMMARY"

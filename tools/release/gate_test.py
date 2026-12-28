@@ -50,16 +50,25 @@ class WaitTest(unittest.TestCase):
         self.assertEqual(self.wait(others + [status('failure')])[0], 'FAILED')
 
     def test_silence_is_no_pass(self):
-        self.assertEqual(self.wait(OSError('down')), ('NOT RUN', False))
+        self.assertEqual(self.wait(OSError('down')), ('NOT READ', False))
+        self.assertEqual(self.wait([status('pending')]), ('STILL RUNNING', False))
+        self.assertEqual(self.wait([status('expected')]), ('NOT RUN', False))
 
     def test_reads_every_page(self):
         self.assertEqual(self.wait([status('success', 'someone')] * 100, [status('success')]), ('passed', True))
         self.assertTrue(self.reads[1].endswith('&page=2'))
+        # Past its last page nothing is known, and least of all that there is no result.
+        self.assertEqual(self.wait([status('success', 'someone')] * 100), ('NOT READ', False))
+        self.assertIn('too many statuses', self.said[0])
 
     def test_a_person_may_skip_it_and_sees_so(self):
-        for answer, result in (([], 'NOT RUN'), (OSError('down'), 'NOT RUN'), ([status('failure')], 'FAILED'), ([status('success')], 'passed')):
+        for answer, result in (([], 'NOT RUN'), ([status('pending')], 'STILL RUNNING'), ([status('failure')], 'FAILED'), ([status('success')], 'passed')):
             self.assertEqual(self.wait(answer, skip=True), (result, True))
             self.assertEqual(self.now, 0)
+        # One failed read hides no result.
+        self.assertEqual(self.wait(OSError('down'), [status('failure')], skip=True), ('FAILED', True))
+        self.assertEqual(self.wait(OSError('down'), skip=True), ('NOT READ', True))
+        self.assertEqual(self.now, 20)
 
 
 class ApproverTest(unittest.TestCase):
@@ -76,7 +85,7 @@ class ApproverTest(unittest.TestCase):
             a.update(change)
             return a
         for name, answer in {
-            'nobody': [], 'declined': [but(state='rejected')], 'a program': [but(user={'login': 'x[bot]', 'type': 'Bot'})],
+            'nobody': [], 'declined': [but(state='rejected')], 'a program': [but(user={'login': 'x[bot]', 'type': 'Bot'})], 'a program with a plain name': [but(user={'login': 'x', 'type': 'Bot'})],
             'elsewhere': [but(environments=[{'name': 'board-writer'}])], 'two': [self.GOOD, but(user={'login': 'other', 'type': 'User'})],
             'no login': [but(user={'login': 'a\nresult=b', 'type': 'User'})],
         }.items():
@@ -94,7 +103,8 @@ class MainTest(unittest.TestCase):
             with mock.patch.object(gate, 'approver', return_value='some-one'):
                 self.assertEqual(gate.main(['approver'], env), 0)
                 self.assertEqual(gate.main(['approver'], {**env, 'ACTOR': 'some-one'}), 0)
-            self.assertEqual(Path(env['GITHUB_OUTPUT']).read_text(), 'result=FAILED\nname=some-one (approved this run; the release train started it)\nname=\n')
+                self.assertEqual(gate.main(['approver'], {**env, 'ACTOR': 'other[bot]'}), 0)
+            self.assertEqual(Path(env['GITHUB_OUTPUT']).read_text(), 'result=FAILED\nname=some-one (approved this run; the release train started it)\nname=\nname=some-one (approved this run; other[bot] started it)\n')
 
 
 def workflows():
@@ -161,8 +171,28 @@ class WorkflowTest(unittest.TestCase):
     def test_only_a_person_can_skip_it(self):
         step = 'Wait for the smoke test of this commit'
         self.assertEqual(self.setting('smoke-gate', step, 'skip', 'env'),
-                         ["${{ inputs.without_smoke_test && github.actor != 'github-actions[bot]' }}"])
+                         ["${{ inputs.without_smoke_test && !endsWith(github.actor, '[bot]') }}"])
         self.assertIn('gate.main(["wait"])', self.script('smoke-gate', step))
+
+    def test_it_waits_for_the_commit_of_this_run(self):
+        step = 'Wait for the smoke test of this commit'
+        for key, value in {'sha': '${{ github.sha }}', 'release_tag': '${{ needs.resolve.outputs.tag }}',
+                           'dry_run': "${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || false }}"}.items():
+            self.assertEqual(self.setting('smoke-gate', step, key, 'env'), [value], key)
+        lines = self.script('smoke-gate', step).strip().splitlines()
+        self.assertEqual([l.strip() for l in lines], [
+            'set -euo pipefail',
+            'if [ "$DRY_RUN" = true ]; then echo "result=not needed in a dry run" >> "$GITHUB_OUTPUT"; exit 0; fi',
+            """python3 -B -c 'from tools.release import gate; raise SystemExit(gate.main(["wait"]))'"""])
+
+    def test_the_approver_is_the_one_who_authorized(self):
+        self.assertEqual([images_test.unquoted(e.value) for e in self.entries if e.key == 'release_approver'], ['${{ steps.approver.outputs.name }}'])
+        self.assertEqual(self.setting('release', 'Name the person who approved', 'id'), ['approver'])
+        takes = 'RELEASE_AUTHORIZER="${RELEASE_APPROVER:-$RELEASE_AUTHORIZER}"'
+        script = next(s for n, _ in images_test.step_entries(self.entries, 'release') if n for s in [self.script('release', n)] if s and takes in s)
+        lines = [l.strip() for l in script.strip().splitlines()]
+        self.assertEqual(lines[:2], ['set -euo pipefail', takes])
+        self.assertEqual(sum(l.startswith('RELEASE_AUTHORIZER=') for l in lines), 1)
 
     def test_the_approver_is_known_before_anything_is_published(self):
         names = [name for name, _ in images_test.step_entries(self.entries, 'release')]
@@ -189,6 +219,11 @@ class WorkflowTest(unittest.TestCase):
                          "vars.ASSAY_RELEASE_TRAIN == 'on' && github.ref == 'refs/heads/main'")
         permissions = self.keys('jobs', 'start', 'permissions')
         self.assertEqual({k for k, v in permissions.items() if v.startswith('write')}, {'actions'})
+        # Only the step that starts a release holds the token, and it builds nothing.
+        holds = [e.path for e in self.entries if e.key == 'desktrain_token']
+        self.assertEqual(len(holds), 1)
+        self.assertNotIn('go build', self.script('start', 'Start a release when one is due'))
+        self.assertEqual(self.script('start', 'Build it').count('go build'), 2)
 
 
 if __name__ == '__main__':

@@ -3,7 +3,7 @@
 wait      waits for the result of the smoke test on the release's own commit. The house runs the
           test and posts the commit status `smoke-gate`. Only a status from its App counts.
 approver  names the person who approved this run in the `release` environment. It is needed when a
-          program started the run: then the account that started it authorized nothing.
+          program started the run, whichever it was: that account authorized nothing.
 """
 import json
 import os
@@ -15,7 +15,7 @@ CONTEXT = 'smoke-gate'
 JUDGE = 'assay-release-app[bot]'
 TRAIN = 'github-actions[bot]'  # who starts a run with the workflow's own token
 NOTICE = '::error title=Release train::'
-RESULTS = {'success': 'passed', 'failure': 'FAILED', 'error': 'FELL OVER'}
+RESULTS = {'success': 'passed', 'failure': 'FAILED', 'error': 'FELL OVER', 'pending': 'STILL RUNNING'}
 SAID = {'FAILED': 'has failed', 'FELL OVER': 'fell over'}
 
 
@@ -28,7 +28,7 @@ def read(path):
 
 
 def look(repo, sha, get):
-    """The newest final result of the smoke test on sha, or None."""
+    """What the newest status of the smoke test on sha says, or None when there is none."""
     for page in range(1, 11):
         found = get(f'{repo}/commits/{sha}/statuses?per_page=100&page={page}')  # newest first
         for s in found:
@@ -41,23 +41,27 @@ def look(repo, sha, get):
 
 def wait(repo, sha, version, skip, get=read, sleep=time.sleep, clock=time.monotonic, limit=5 * 3600, say=print):
     """Returns the result in words, and whether the release may go on."""
-    end = clock() + limit
+    end, tries = clock() + limit, 0
     while True:
+        tries += 1
         try:
             result = look(repo, sha, get)
         except (OSError, ValueError, KeyError, TypeError) as error:
             say(f'The status could not be read: {error}')
-            result = None
+            result = 'NOT READ'
+            if skip and tries < 3:
+                sleep(10)
+                continue
         if skip:
             return result or 'NOT RUN', True
         if result == 'passed':
             return result, True
-        if result:
+        if result in SAID:
             say(f'{NOTICE}The smoke test for {version} {SAID[result]}, so the release was stopped before its approval.')
             return result, False
         if clock() >= end:
             say(f'{NOTICE}The smoke test for {version} gave no result in {limit // 3600} hours, so the release was stopped before its approval.')
-            return 'NOT RUN', False
+            return result or 'NOT RUN', False
         sleep(60)
 
 
@@ -81,8 +85,9 @@ def main(argv, env=os.environ):
         out = f'result={result}'
     elif argv == ['approver']:
         out, go = 'name=', True
-        if env['ACTOR'] == TRAIN:
-            out += f'{approver(repo, env["GITHUB_RUN_ID"])} (approved this run; the release train started it)'
+        if env['ACTOR'].endswith('[bot]'):
+            starter = 'the release train' if env['ACTOR'] == TRAIN else env['ACTOR']
+            out += f'{approver(repo, env["GITHUB_RUN_ID"])} (approved this run; {starter} started it)'
     else:
         raise SystemExit('gate.main takes wait or approver')
     with open(env['GITHUB_OUTPUT'], 'a', encoding='utf-8') as f:
