@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -78,6 +79,7 @@ const (
 	landingPage     = 100
 	landingMaxPages = 50
 	landingPause    = time.Minute // when the forge names no time
+	landingPauseMax = time.Hour   // then it is asked again
 	// landingTitleMax is GitLab's limit for a title. GitHub's is one more, without a prefix in it.
 	landingTitleMax = 255
 )
@@ -180,7 +182,7 @@ func (s landingSecret) text(in string) string {
 type landingError struct {
 	text   string
 	kind   error // ErrStandaloneMoved, ErrStandaloneRefused or nil
-	cause  error // for callers, so without the forge's own words
+	cause  error // context.Canceled, context.DeadlineExceeded or nil: callers see it, so it has nothing of the forge's answer
 	raw    error // the library's error, which has them as they came. Not for callers.
 	status int
 }
@@ -356,17 +358,21 @@ func (c *StandaloneLanding) outcome(method, path string, a landingAnswer, hide l
 }
 
 func landingWait(h http.Header, now time.Time) time.Duration {
-	d := landingPause
-	if v := h.Get("Retry-After"); v != "" {
-		if n, err := strconv.Atoi(v); err == nil {
-			d = time.Duration(n) * time.Second
-		} else if at, err := http.ParseTime(v); err == nil {
-			d = at.Sub(now)
-		}
-	} else if n, err := strconv.ParseInt(cmp.Or(h.Get("X-Ratelimit-Reset"), h.Get("Ratelimit-Reset")), 10, 64); err == nil {
-		d = time.Unix(n, 0).Sub(now)
+	number := func(v string) (float64, bool) { // a float64 holds the huge ones, too
+		n, err := strconv.ParseFloat(v, 64)
+		return n, (err == nil || errors.Is(err, strconv.ErrRange)) && !math.IsNaN(n)
 	}
-	return max(d, time.Second)
+	wait := landingPause.Seconds()
+	if v := h.Get("Retry-After"); v != "" {
+		if n, ok := number(v); ok {
+			wait = n
+		} else if at, err := http.ParseTime(v); err == nil {
+			wait = at.Sub(now).Seconds()
+		}
+	} else if n, ok := number(cmp.Or(h.Get("X-Ratelimit-Reset"), h.Get("Ratelimit-Reset"))); ok {
+		wait = n - float64(now.UnixMilli())/1000
+	}
+	return time.Duration(min(max(wait, 1), landingPauseMax.Seconds()) * float64(time.Second))
 }
 
 func landingBranch(branch string) (string, error) {
@@ -425,6 +431,7 @@ type landingChange struct {
 	Body   string `json:"body"`
 	Head   struct {
 		Ref  string `json:"ref"`
+		SHA  string `json:"sha"`
 		Repo struct {
 			Name string `json:"full_name"`
 		} `json:"repo"`
@@ -446,6 +453,7 @@ type landingChange struct {
 func (p landingChange) number() int    { return max(p.Number, p.IID) }
 func (p landingChange) open() bool     { return gitlabState(p.State) == "open" }
 func (p landingChange) branch() string { return p.Head.Ref + p.Source }
+func (p landingChange) at() string     { return p.Head.SHA + p.SHA }
 func (p landingChange) base() string   { return p.Base.Ref + p.Target }
 
 func (c *StandaloneLanding) ownBranch(p landingChange) bool {

@@ -77,14 +77,18 @@ c, err := forgechange.NewLanding(forgechange.LandingConfig{
 
 On GitHub, `URL` is the root of the REST API, `https://api.github.com`. On GitLab it is the address of the server, with its port and path.
 
+`AllowHTTP` is off by default, and then only an `https://` address is taken. When it is on, an `http://` address is taken for any host, not only for a local one, and the credential goes there unencrypted.
+
+**Texts are not checked.** The other writers in this package check the repository's visibility and scan a text before they post it. `OpenPR` and `Approve` do neither: they send the title and the body that they are given. A service that uses them has to make sure itself that a text may be seen by everybody who can see the repository.
+
 | Call | Meaning |
 |---|---|
 | `Ref(branch)` | The commit of a branch. `""` when it is absent, and only if the account can see the repository. |
 | `FindPR(branch)` | The branch's change in any state: the open one first, else the newest. 0 when there is none. Changes from forks don't count. |
 | `OpenPR(branch, title, body)` | Opens a draft against `main`, or returns the one that is open already. |
 | `ClosePR(n)`, `IsOpen(n)` | Closing a closed or merged change succeeds and changes nothing. |
-| `Approve(n, sha, body)` | Approves exactly this commit. |
-| `Approved(n, sha, login)` | Whether this account's approval of exactly this commit is there. One that was taken back doesn't count: on GitHub, a later request for changes or a dismissed review cancels it until the account approves again. In doubt false. |
+| `Approve(n, sha, body)` | Approves exactly this commit, if the change is at it. |
+| `Approved(n, sha, login)` | Whether this account's approval of exactly this commit is there. One that was taken back doesn't count: on GitHub, a later review of the account that asks for changes, is dismissed or has an unknown state cancels it until the account approves again. In doubt false. |
 | `OpenPRs()` | Number and text of every open change of the repository's own branches, or an error: for more than 5000, and when the list moved while it was read. |
 | `Who()` | Login and number of the account, and when its credential ends, if the forge says. On GitHub only for a user's token: the token of an App is refused. |
 
@@ -98,10 +102,12 @@ Every call takes a context. The credential is asked for every single request, so
 |---|---|
 | `ErrMoved` | The change isn't at the expected commit. Nothing was written, except as described for `Approve` on GitLab. |
 | `ErrRefused` | The forge definitely rejected the request. Nothing was written, except as described for `Approve` on GitLab. |
-| `RateLimited{After}` | Nothing was written, with the same exception. Pause before any further write. The pause is the forge's own, else a minute. |
+| `RateLimited{After}` | Nothing was written, with the same exception. Pause before any further write. The pause is the forge's own, else a minute. It is at least a second and at most an hour. |
 | any other | Unknown: a write may have happened. Look before trying again. |
 
 A server error, a timeout (also a proxy's 499), a 401 and a write that is redirected with a 301, 302 or 303 are unknown. A 401 says that the credential isn't accepted, which every request will find until it is mended. The text of an error has at most the last 1000 characters of the forge's answer, without the credential. It is cut at white space only, so another secret is whole or absent, and a caller can still find it. The errors within carry nothing of the answer.
+
+`Approve` reads where the change is before it writes. On GitHub, a push between the two isn't noticed: the approval is then given for the older commit, without an error, and `Approved` says no for the new one. GitLab compares the commit itself. So ask `Approved` for the commit that is about to land, and land exactly that one.
 
 ### What is different on GitLab
 

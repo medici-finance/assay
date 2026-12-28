@@ -124,8 +124,8 @@
     {
       "name": "no pause at all",
       "file": "internal/deskkit/standalonelanding.go",
-      "old": "\treturn max(d, time.Second)",
-      "new": "\treturn d"
+      "old": "max(wait, 1)",
+      "new": "max(wait, 0)"
     },
     {
       "name": "a bad credential is a refusal",
@@ -418,7 +418,7 @@
     {
       "name": "GitLab's 409 is a refusal",
       "file": "internal/deskkit/standalonelandingapproval.go",
-      "old": "\tcase http.StatusConflict:\n\t\treturn c.gitlabMoved(ctx, p, sha)",
+      "old": "\tcase http.StatusConflict:\n\t\treturn c.moved(ctx, p, sha)",
       "new": "\tcase http.StatusConflict:\n\t\treturn err"
     },
     {
@@ -436,8 +436,8 @@
     {
       "name": "a merge request at another commit is approved",
       "file": "internal/deskkit/standalonelandingapproval.go",
-      "old": "\tif p.SHA != sha {\n\t\treturn c.gitlabMoved",
-      "new": "\tif false {\n\t\treturn c.gitlabMoved"
+      "old": "\tif p.at() != sha {\n\t\treturn c.moved",
+      "new": "\tif p.at() == \"\" {\n\t\treturn c.moved"
     },
     {
       "name": "a merge request without a version is approved",
@@ -556,14 +556,14 @@
     {
       "name": "an approval that was taken back counts",
       "file": "internal/deskkit/standalonelandingapproval.go",
-      "old": "\t\tcase r.State == \"CHANGES_REQUESTED\" || r.State == \"DISMISSED\":",
-      "new": "\t\tcase r.State == \"-\":"
+      "old": "case !slices.Contains([]string{\"APPROVED\", \"COMMENTED\", \"PENDING\"}, r.State):",
+      "new": "case r.State == \"-\":"
     },
     {
       "name": "a dismissed review cancels nothing",
       "file": "internal/deskkit/standalonelandingapproval.go",
-      "old": "r.State == \"CHANGES_REQUESTED\" || r.State == \"DISMISSED\":",
-      "new": "r.State == \"CHANGES_REQUESTED\":"
+      "old": "case !slices.Contains([]string{\"APPROVED\", \"COMMENTED\", \"PENDING\"}, r.State):",
+      "new": "case !slices.Contains([]string{\"APPROVED\", \"COMMENTED\", \"PENDING\", \"DISMISSED\"}, r.State):"
     },
     {
       "name": "somebody else's review cancels",
@@ -594,6 +594,48 @@
       "file": "internal/deskkit/standalonelanding.go",
       "old": "\tin = strings.TrimSpace(s.hide(StripControl(strings.ToValidUTF8(in, \"\"))))\n",
       "new": "\tin = strings.TrimSpace(strings.ToValidUTF8(s.hide(in), \"\"))\n"
+    },
+    {
+      "name": "a state that nobody knows cancels nothing",
+      "file": "internal/deskkit/standalonelandingapproval.go",
+      "old": "case !slices.Contains([]string{\"APPROVED\", \"COMMENTED\", \"PENDING\"}, r.State):",
+      "new": "case r.State == \"CHANGES_REQUESTED\" || r.State == \"DISMISSED\":"
+    },
+    {
+      "name": "a review that isn't sent cancels",
+      "file": "internal/deskkit/standalonelandingapproval.go",
+      "old": ", \"PENDING\"}, r.State)",
+      "new": "}, r.State)"
+    },
+    {
+      "name": "GitHub approves another commit than the head",
+      "file": "internal/deskkit/standalonelandingapproval.go",
+      "old": "\tif p.at() != sha {\n\t\treturn c.moved",
+      "new": "\tif c.kind == ForgeGitLab && p.at() != sha {\n\t\treturn c.moved"
+    },
+    {
+      "name": "the reason for hidden approvals carries the answer",
+      "file": "internal/deskkit/standalonelandingapproval.go",
+      "old": "&landingError{kind: ErrStandaloneRefused, status: s, text: fmt.Sprintf(",
+      "new": "&landingError{kind: ErrStandaloneRefused, status: s, cause: err, text: fmt.Sprintf("
+    },
+    {
+      "name": "a pause without an end",
+      "file": "internal/deskkit/standalonelanding.go",
+      "old": "min(max(wait, 1), landingPauseMax.Seconds())",
+      "new": "max(wait, 1)"
+    },
+    {
+      "name": "a huge pause is no number",
+      "file": "internal/deskkit/standalonelanding.go",
+      "old": " || errors.Is(err, strconv.ErrRange)) && ",
+      "new": " ) && "
+    },
+    {
+      "name": "a pause that is no number",
+      "file": "internal/deskkit/standalonelanding.go",
+      "old": " && !math.IsNaN(n)",
+      "new": " && math.IsNaN(0*n) == math.IsNaN(n)"
     }
   ]
 }

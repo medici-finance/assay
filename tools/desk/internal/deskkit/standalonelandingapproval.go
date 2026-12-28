@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 )
@@ -70,7 +71,7 @@ func (c *StandaloneLanding) Approved(ctx context.Context, n int, sha, login stri
 		case !strings.EqualFold(r.User.Login, login):
 		case r.State == "APPROVED" && r.Commit == sha:
 			found = true
-		case r.State == "CHANGES_REQUESTED" || r.State == "DISMISSED":
+		case !slices.Contains([]string{"APPROVED", "COMMENTED", "PENDING"}, r.State): // also one that nobody knows
 			found = false
 		}
 		return false
@@ -109,7 +110,7 @@ func (c *StandaloneLanding) gitlabStands(ctx context.Context, n int, login strin
 	_, err := c.send(ctx, http.MethodGet, c.change(n)+"/approvals", nil, nil, &approvals)
 	switch s := landingStatus(err); {
 	case s == http.StatusNotFound || s == http.StatusForbidden, err == nil && approvals.By == nil:
-		return nil, &landingError{kind: ErrStandaloneRefused, status: s, cause: err, text: fmt.Sprintf(
+		return nil, &landingError{kind: ErrStandaloneRefused, status: s, text: fmt.Sprintf(
 			"this GitLab doesn't show approvals of merge request %d to this account (HTTP %d), so nobody can tell whether it is approved", n, cmp.Or(s, http.StatusOK))}
 	case err != nil:
 		return nil, err
@@ -157,11 +158,19 @@ func (c *StandaloneLanding) Approve(ctx context.Context, n int, sha, body string
 	if err := landingCommit(n, sha); err != nil {
 		return err
 	}
-	if c.kind == ForgeGitLab {
-		return c.gitlabApprove(ctx, n, sha, body)
+	p, err := c.read(ctx, n)
+	if err != nil {
+		return err
 	}
+	if p.at() != sha {
+		return c.moved(ctx, p, sha)
+	}
+	if c.kind == ForgeGitLab {
+		return c.gitlabApprove(ctx, p, sha, body)
+	}
+	// A push that comes now isn't noticed: GitHub takes a review of an older commit. The review keeps the commit, so it only counts there.
 	var got landingReview
-	_, err := c.send(ctx, http.MethodPost, c.change(n)+"/reviews", nil, map[string]string{"event": "APPROVE", "commit_id": sha, "body": body}, &got)
+	_, err = c.send(ctx, http.MethodPost, c.change(n)+"/reviews", nil, map[string]string{"event": "APPROVE", "commit_id": sha, "body": body}, &got)
 	if err == nil && (got.State != "APPROVED" || got.Commit != sha) {
 		return landingDoubt("the review of change %d came back as no approval, or of another commit", n)
 	}
@@ -171,14 +180,8 @@ func (c *StandaloneLanding) Approve(ctx context.Context, n int, sha, body string
 // gitlabApprove takes more than one request, and each one is only sent after the one before was answered. An older approval of the
 // account has to go first: GitLab takes no second one. Breaking off at any point leaves an approval that Approved doesn't count, and
 // a repeat puts it right without a second note.
-func (c *StandaloneLanding) gitlabApprove(ctx context.Context, n int, sha, body string) error {
-	p, err := c.read(ctx, n)
-	if err != nil {
-		return err
-	}
-	if p.SHA != sha {
-		return c.gitlabMoved(ctx, p, sha)
-	}
+func (c *StandaloneLanding) gitlabApprove(ctx context.Context, p landingChange, sha, body string) error {
+	n := p.IID
 	came, err := c.gitlabCame(ctx, n, sha)
 	if err != nil {
 		return err
@@ -207,7 +210,7 @@ func (c *StandaloneLanding) gitlabApprove(ctx context.Context, n int, sha, body 
 	_, err = c.send(ctx, http.MethodPost, c.change(n)+"/approve", nil, map[string]string{"sha": sha}, &got)
 	switch landingStatus(err) {
 	case http.StatusConflict:
-		return c.gitlabMoved(ctx, p, sha)
+		return c.moved(ctx, p, sha)
 	case http.StatusUnauthorized:
 		return c.gitlabNoApprover(ctx, n, err)
 	}
@@ -235,20 +238,20 @@ func (c *StandaloneLanding) gitlabApprove(ctx context.Context, n int, sha, body 
 	return err
 }
 
-// gitlabMoved sorts out why a merge request isn't at the commit. For some seconds after a push it still shows the old one, though
+// moved sorts out why a change isn't at the commit. For some seconds after a push it can still show the old one, though
 // the branch is there already. Only when the branch is elsewhere has it moved.
-func (c *StandaloneLanding) gitlabMoved(ctx context.Context, p landingChange, sha string) error {
+func (c *StandaloneLanding) moved(ctx context.Context, p landingChange, sha string) error {
 	if !c.ownBranch(p) {
-		return landingDoubt("merge request %d comes from a fork and is not at %s", p.IID, sha)
+		return landingDoubt("change %d comes from a fork and is not at %s", p.number(), sha)
 	}
-	at, err := c.Ref(ctx, p.Source)
+	at, err := c.Ref(ctx, p.branch())
 	if err != nil {
 		return err
 	}
 	if at == sha {
-		return landingDoubt("GitLab has not worked off the push to merge request %d yet: look again", p.IID)
+		return landingDoubt("the forge has not worked off the push to change %d yet: look again", p.number())
 	}
-	return &landingError{kind: ErrStandaloneMoved, text: fmt.Sprintf("the branch of merge request %d is not at %s", p.IID, sha)}
+	return &landingError{kind: ErrStandaloneMoved, text: fmt.Sprintf("the branch of change %d is not at %s", p.number(), sha)}
 }
 
 // Who asks the forge whose credential this is, and when it ends. On GitHub only a user has an account to ask for: the credential of

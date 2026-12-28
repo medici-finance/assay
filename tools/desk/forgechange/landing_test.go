@@ -467,11 +467,168 @@ func TestGitHubApproval(t *testing.T) {
 		})
 		approved(t, c, n, one, false)
 	}
-	f.Around(func(w http.ResponseWriter, _ *http.Request, _ http.Handler) {
+	f.Around(func(w http.ResponseWriter, r *http.Request, forge http.Handler) {
+		if r.Method == "GET" {
+			forge.ServeHTTP(w, r)
+			return
+		}
 		_, _ = fmt.Fprintf(w, `{"state":"APPROVED","commit_id":%q}`, two)
 	})
-	if err := c.Approve(t.Context(), n, one, ""); err == nil {
+	if err := c.Approve(t.Context(), n, one, ""); err == nil || !strings.Contains(err.Error(), "another commit") {
 		t.Error("the review is of another commit")
+	}
+}
+
+// Before it approves, it looks where the change is. An old commit isn't approved, and a change that lags behind its branch is no move.
+func TestGitHubApprovesOnlyTheHead(t *testing.T) {
+	f := forgetest.New(t, "github")
+	f.Push("a", two)
+	n := f.Open(forgetest.Change{Branch: "a"})
+	c := landing(t, f.Config(reviewer))
+	try := func(sha string, moved bool) {
+		t.Helper()
+		f.Requests()
+		if err := c.Approve(t.Context(), n, sha, ""); err == nil || errors.Is(err, forgechange.ErrMoved) != moved || errors.Is(err, forgechange.ErrRefused) {
+			t.Errorf("%s: %v", sha[:8], err)
+		}
+		if all := strings.Join(f.Requests(), "\n"); strings.Contains(all, "POST") {
+			t.Errorf("%s: wrote:\n%s", sha[:8], all)
+		}
+	}
+	try(one, true)
+	f.Around(func(w http.ResponseWriter, r *http.Request, forge http.Handler) {
+		if strings.HasSuffix(r.URL.Path, fmt.Sprint("/pulls/", n)) {
+			_, _ = fmt.Fprintf(w, `{"number":%d,"state":"open","head":{"ref":"a","sha":%q,"repo":{"full_name":"example-org/service"}},"base":{"ref":"main"}}`, n, one)
+			return
+		}
+		forge.ServeHTTP(w, r)
+	})
+	try(two, false)
+}
+
+// The text of an error may show the forge's answer. The errors within may not, since a caller who checks the text doesn't see them.
+// Every request of every call gets each of these answers once.
+func TestAnswerStaysOutOfInnerErrors(t *testing.T) {
+	const marker = "words-of-the-forge"
+	bodies := []string{marker, `{"message":"` + marker + `","error":"` + marker + `"}`, `[{"message":"` + marker + `"}`}
+	calls := map[string]func(ctx context.Context, c *forgechange.Landing, old, current int) error{
+		"Ref": func(ctx context.Context, c *forgechange.Landing, _, _ int) error {
+			_, err := c.Ref(ctx, "a")
+			return err
+		},
+		"no Ref": func(ctx context.Context, c *forgechange.Landing, _, _ int) error {
+			_, err := c.Ref(ctx, "none")
+			return err
+		},
+		"FindPR": func(ctx context.Context, c *forgechange.Landing, _, _ int) error {
+			_, err := c.FindPR(ctx, "a")
+			return err
+		},
+		"OpenPR": func(ctx context.Context, c *forgechange.Landing, _, _ int) error {
+			_, err := c.OpenPR(ctx, "new", "t", "b")
+			return err
+		},
+		"again": func(ctx context.Context, c *forgechange.Landing, _, _ int) error {
+			_, err := c.OpenPR(ctx, "a", "t", "b")
+			return err
+		},
+		"ClosePR": func(ctx context.Context, c *forgechange.Landing, old, _ int) error { return c.ClosePR(ctx, old) },
+		"IsOpen": func(ctx context.Context, c *forgechange.Landing, old, _ int) error {
+			_, err := c.IsOpen(ctx, old)
+			return err
+		},
+		"Approved": func(ctx context.Context, c *forgechange.Landing, _, current int) error {
+			_, err := c.Approved(ctx, current, one, reviewer)
+			return err
+		},
+		"Approve": func(ctx context.Context, c *forgechange.Landing, old, _ int) error {
+			return c.Approve(ctx, old, two, "b")
+		},
+		"Approve old": func(ctx context.Context, c *forgechange.Landing, old, _ int) error {
+			return c.Approve(ctx, old, one, "b")
+		},
+		"OpenPRs": func(ctx context.Context, c *forgechange.Landing, _, _ int) error {
+			_, err := c.OpenPRs(ctx)
+			return err
+		},
+		"Who": func(ctx context.Context, c *forgechange.Landing, _, _ int) error { _, err := c.Who(ctx); return err },
+	}
+	for _, kind := range kinds {
+		shown := 0
+		for op, call := range calls {
+			for _, status := range []int{200, 303, 400, 401, 403, 404, 409, 422, 429, 500} {
+				for b, body := range bodies {
+					if status != 200 && b != 1 {
+						continue // only a good status makes the client read the body as what it asked for
+					}
+					for fail := 1; ; fail++ {
+						f := forgetest.New(t, kind)
+						c := landing(t, f.Config(reviewer))
+						f.Push("a", one)
+						f.Push("b", one)
+						f.Push("new", one)
+						old, current := f.Open(forgetest.Change{Branch: "a"}), f.Open(forgetest.Change{Branch: "b"})
+						for _, n := range []int{old, current} {
+							if err := c.Approve(t.Context(), n, one, ""); err != nil {
+								t.Fatal(err)
+							}
+						}
+						f.Push("a", two)
+						if op == "OpenPRs" { // two pages, and the look back
+							for i := range 100 {
+								f.Open(forgetest.Change{Branch: fmt.Sprint("c", i)})
+							}
+						}
+						asked := 0
+						f.Around(func(w http.ResponseWriter, r *http.Request, forge http.Handler) {
+							if asked++; asked != fail {
+								forge.ServeHTTP(w, r)
+								return
+							}
+							w.WriteHeader(status)
+							_, _ = io.WriteString(w, body)
+						})
+						err := call(t.Context(), c, old, current)
+						for _, in := range forgetest.Within(err) {
+							if strings.Contains(in.Error(), marker) {
+								t.Errorf("%s: %s, request %d, %d, body %d: within the error: %v", kind, op, fail, status, b, in)
+							}
+						}
+						if err != nil && strings.Contains(err.Error(), marker) {
+							shown++
+						}
+						if asked < fail {
+							break
+						}
+					}
+				}
+			}
+		}
+		if shown == 0 {
+			t.Errorf("%s: no error had the answer in its text, so this test looked at nothing", kind)
+		}
+	}
+}
+
+func TestLandingPauseHasAnEnd(t *testing.T) {
+	for value, want := range map[string]time.Duration{
+		"7200": time.Hour, "9223372036854775807": time.Hour, "99999999999999999999999": time.Hour, "1e400": time.Hour,
+		time.Now().Add(100 * 24 * time.Hour).UTC().Format(http.TimeFormat): time.Hour,
+		"-5": time.Second, "NaN": time.Minute, "soon": time.Minute, "": time.Hour,
+	} {
+		for _, kind := range kinds {
+			f := forgetest.New(t, kind)
+			f.Around(func(w http.ResponseWriter, _ *http.Request, _ http.Handler) {
+				w.Header().Set("Retry-After", value)
+				w.Header().Set("RateLimit-Reset", "9223372036854775807")
+				http.Error(w, "Retry later", http.StatusTooManyRequests)
+			})
+			_, err := landing(t, f.Config(reviewer)).Ref(t.Context(), "a")
+			var l forgechange.RateLimited
+			if !errors.As(err, &l) || l.After != want {
+				t.Errorf("%s %q: %v; want %v", kind, value, err, want)
+			}
+		}
 	}
 }
 
@@ -576,6 +733,9 @@ func TestGitHubApprovalTakenBack(t *testing.T) {
 		"changes requested":           {row("CHANGES_REQUESTED", one, reviewer), false},
 		"the same at another commit":  {row("CHANGES_REQUESTED", two, reviewer), false},
 		"that request was dismissed":  {row("DISMISSED", one, reviewer), false},
+		"a state that nobody knows":   {row("REVOKED", one, reviewer), false},
+		"no state":                    {row("", one, reviewer), false},
+		"not sent yet":                {row("PENDING", one, reviewer), true},
 		"approved again":              {row("CHANGES_REQUESTED", one, reviewer) + "," + row("APPROVED", one, reviewer), true},
 		"a comment":                   {row("COMMENTED", one, reviewer), true},
 		"another commit approved too": {row("APPROVED", two, reviewer), true},
