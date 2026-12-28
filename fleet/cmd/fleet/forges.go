@@ -104,5 +104,5 @@ func reviewer(s forge.Site, principal string) (*control.Identity, error) {
 		return nil, err
 	}
 	f, err := forge.New(s, tokens)
-	return &control.Identity{Login: login, Forge: f}, err
+	return &control.Identity{Login: login, Number: id, Forge: f}, err
 }

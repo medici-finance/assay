@@ -125,6 +125,8 @@ func (c *Controller) runEffect(ctx context.Context, e effect) error {
 		return c.later(ctx, e, rl.After, err)
 	case errors.Is(err, forge.ErrMoved) && e.kind == "land": // for a branch it means a second writer got in the way: look again
 		return c.moved(ctx, e, err)
+	case errors.Is(err, forge.ErrMoved) && e.kind == "approve_pr":
+		return c.refused(ctx, e, fmt.Errorf("somebody else pushed to its branch: %w", err))
 	case errors.Is(err, errRebuild) && e.kind == "push":
 		return c.redo(ctx, e, err)
 	case errors.Is(err, errClaimed), errors.Is(err, forge.ErrRefused) && (e.kind == "claim" || e.kind == "unclaim"):
@@ -357,10 +359,6 @@ func (c *Controller) redo(ctx context.Context, e effect, why error) error {
 }
 
 func (c *Controller) refused(ctx context.Context, e effect, why error) error {
-	if !e.ofJob() {
-		_, err := c.DB.Exec(ctx, `UPDATE effects SET state='dropped', done_at=now(), error=left($2,1000) WHERE id=$1 AND state='wanted'`, e.id, clean(why.Error()))
-		return err
-	}
 	return c.DB.Tx(ctx, func(tx pgx.Tx) error {
 		var state string
 		if err := tx.QueryRow(ctx, `SELECT state FROM jobs WHERE id=$1 FOR UPDATE`, e.job).Scan(&state); err != nil {
@@ -371,6 +369,12 @@ func (c *Controller) refused(ctx context.Context, e effect, why error) error {
 		}
 		if state == "done" || state == "cancelled" {
 			return nil
+		}
+		if !e.ofJob() { // an approval: it only counts for the commit that waits to land
+			var waits bool
+			if err := tx.QueryRow(ctx, `SELECT state='ready' AND NOT built AND head_sha=$2 FROM jobs WHERE id=$1`, e.job, e.want.SHA).Scan(&waits); err != nil || !waits {
+				return err
+			}
 		}
 		return store.Move(ctx, tx, e.job, state, "held", "controller", "the forge refused the "+e.kind+": "+why.Error())
 	})

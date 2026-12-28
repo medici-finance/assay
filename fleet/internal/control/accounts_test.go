@@ -17,9 +17,12 @@ type account struct {
 	login string
 	ends  time.Time
 	err   error
+	num   int64
 }
 
-func (a account) Who(context.Context) (string, time.Time, error) { return a.login, a.ends, a.err }
+func (a account) Who(context.Context) (forge.Account, error) {
+	return forge.Account{Login: a.login, Number: a.num, Ends: a.ends}, a.err
+}
 
 type silent struct{ forge.Forge }
 
@@ -36,16 +39,20 @@ func TestAccounts(t *testing.T) {
 		"no reviewer":            {account{login: "land"}, nil, "", false, true},
 		"nothing to ask":         {silent{}, silent{}, "", false, true},
 		"one account twice":      {account{login: "land"}, account{login: "land"}, "both land", true, true},
-		"somebody else":          {account{login: "land"}, account{login: "boss"}, "REVIEWER says rev, but the reviewer's token is of boss", true, true},
+		"somebody else":          {account{login: "land"}, account{login: "boss"}, "REVIEWER says rev, but the reviewer's key is of boss", true, true},
 		"landing token ends":     {account{login: "land", ends: soon}, account{login: "rev"}, "lands code ends on 2027-01-06", false, true},
 		"reviewer's token ends":  {account{login: "land"}, account{login: "rev", ends: soon}, "reviews ends on 2027-01-06", false, true},
+		"its number":             {account{login: "land"}, account{login: "rev", num: 7}, "", false, true},
+		"another number":         {account{login: "land"}, account{login: "rev", num: 8}, "rev has the number 7, but it is 8", true, true},
+		"landing key is dead":    {account{err: forge.ErrCredential}, account{login: "rev"}, "key of the account that lands code is not accepted", false, true},
+		"reviewer's key is dead": {account{login: "land"}, account{err: forge.ErrCredential}, "key of the account that reviews is not accepted", false, true},
 		"no answer":              {account{err: errors.New("down")}, account{login: "rev"}, "", false, false},
 		"no answer for reviewer": {account{login: "land"}, account{err: errors.New("down")}, "", false, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			d := Deps{Forge: c.lands, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
 			if c.reviews != nil {
-				d.Reviewer = &Identity{Login: "rev", Forge: c.reviews}
+				d.Reviewer = &Identity{Login: "rev", Number: 7, Forge: c.reviews}
 			}
 			note, wrong, sure := New(d).lookAtAccounts(t.Context(), now)
 			if wrong != c.wrong || sure != c.sure || c.note == "" && note != "" || !strings.Contains(note, c.note) {

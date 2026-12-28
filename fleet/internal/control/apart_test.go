@@ -87,7 +87,7 @@ func TestAStepOnOneJobTouchesNoOther(t *testing.T) {
 		{"moved main", "landing", "", "ready", "push open_pr approve_pr claim unclaim", on("land", func(e effect) error { return c.moved(ctx, e, forge.ErrMoved) })},
 		{"rewritten main", "publishing", "", "queued", "approve_pr", on("push", func(e effect) error { return c.redo(ctx, e, errRebuild) })},
 		{"refused push", "publishing", "", "held", "open_pr approve_pr land claim unclaim", on("push", func(e effect) error { return c.refused(ctx, e, refusal) })},
-		{"refused approval", "ready", "", "ready", "push open_pr land claim unclaim", on("approve_pr", func(e effect) error { return c.refused(ctx, e, refusal) })},
+		{"refused approval", "ready", "", "held", "push open_pr land claim unclaim", on("approve_pr", func(e effect) error { return c.refused(ctx, e, refusal) })},
 		{"claim", "queued", "", "queued", "push open_pr approve_pr land unclaim", on("claim", func(e effect) error { return c.finishClaim(ctx, e, map[string]any{"at": 1700000000}) })},
 		{"last push", "publishing", "", "reviewing", "", on("push", func(e effect) error {
 			r.sql(t, `UPDATE effects SET state='dropped', done_at=now() WHERE job_id=$1 AND state='wanted' AND kind<>'push'`, e.job)

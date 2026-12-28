@@ -14,6 +14,10 @@ import (
 	"github.com/medici-finance/assay/fleet/internal/store"
 )
 
+// approvalOwed: the reviewer's approval of the job's commit is still to be posted. A job lands after it, since a merged request takes none
+// (GitLab), and whoever looks at it must find the approval that it landed with.
+const approvalOwed = `EXISTS (SELECT 1 FROM effects a WHERE a.job_id=j.id AND a.kind='approve_pr' AND a.state='wanted' AND a.payload->>'sha'=j.head_sha)`
+
 type trainJob struct {
 	id               int64
 	uid              string
@@ -30,8 +34,9 @@ func (c *Controller) train(ctx context.Context) error {
 	rows, err := c.DB.Query(ctx, `SELECT j.id, j.uid, j.state, j.head_sha, j.key, j.title, j.tries, j.max_tries,
 		coalesce(k.sha,''), coalesce(k.parent_sha,''), coalesce(k.head_sha,''), coalesce(k.verdict,'')
 		FROM jobs j CROSS JOIN control LEFT JOIN LATERAL (SELECT * FROM candidates WHERE job_id=j.id AND verdict<>'stale' ORDER BY id DESC LIMIT 1) k ON true
-		WHERE j.state='landing' OR (j.state='ready' AND NOT j.built AND (j.approved_sha=j.head_sha OR (control.merge_mode='auto' AND j.gate='model')))
-		ORDER BY (j.state='landing') DESC, j.ready_at, j.id LIMIT $1`, c.Cfg.TrainDepth)
+		WHERE j.state='landing' OR (j.state='ready' AND NOT j.built AND (j.approved_sha=j.head_sha OR (control.merge_mode='auto' AND j.gate='model'))
+			AND NOT ($2 AND `+approvalOwed+`))
+		ORDER BY (j.state='landing') DESC, j.ready_at, j.id LIMIT $1`, c.Cfg.TrainDepth, c.Reviewer != nil)
 	if err != nil {
 		return err
 	}
@@ -219,7 +224,8 @@ func (c *Controller) wantLand(ctx context.Context, t trainJob) error {
 		// Everything that allows the landing is read again here: this controller may have been asleep.
 		var ok bool
 		if err := tx.QueryRow(ctx, `SELECT NOT c.stopped AND j.state='ready' AND j.head_sha=$2 AND (j.approved_sha=j.head_sha OR (c.merge_mode='auto' AND j.gate='model'))
-			FROM jobs j, control c WHERE j.id=$1 FOR UPDATE OF j FOR SHARE OF c`, t.id, t.head).Scan(&ok); err != nil {
+			AND NOT ($3 AND `+approvalOwed+`)
+			FROM jobs j, control c WHERE j.id=$1 FOR UPDATE OF j FOR SHARE OF c`, t.id, t.head, c.Reviewer != nil).Scan(&ok); err != nil {
 			return err
 		}
 		if ok {

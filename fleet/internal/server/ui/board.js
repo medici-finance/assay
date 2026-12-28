@@ -593,7 +593,7 @@ function drawNumbers(st) {
     {k: 'Model spend per finished job', v: all ? money(st.usd_total / all) : 'None yet', n: money(st.usd_total) + ' in total, unfinished jobs included.' + fakeMoney},
     {k: host(st) + ' writes, last hour', v: st.writes_last_hour + ' of ' + c.writes_per_hour, n: (st.writes_waiting ? st.writes_waiting + ' waiting.' : 'None waiting.') + (st.writes_last_hour >= c.writes_per_hour ? ' The hourly limit is reached, so new ones wait.' : ''), m: c.writes_per_hour ? st.writes_last_hour / c.writes_per_hour : 1},
     ...(c.intake ? [{k: 'Taking in briefs', v: c.intake === 'on' ? 'On' : 'Off', n: c.intake !== 'on' ? 'Briefs on main become jobs only when someone submits them. To change it: fleet set intake=on' : (c.intake_note || 'Not read yet.') + (c.intake_at ? ' Last read ' + ago(c.intake_at, st.now) + '.' : '')}] : []),
-    ...(st.owed && st.owed.approvals ? [{k: 'Approvals not posted yet', v: String(st.owed.approvals), n: st.owed.reviewer ? 'They are on their way.' : 'No reviewer account is set up, so they stay here.'}] : []),
+    ...(st.owed && st.owed.approvals ? [{k: 'Approvals not posted yet', v: String(st.owed.approvals), n: st.owed.reviewer ? 'They are on their way. A job lands after its approval is posted.' : 'No reviewer account is set up, so they stay here.'}] : []),
     {k: 'Workers lost', v: String(st.worker_losses), n: 'Crashed or killed, since the start. Each is replaced, and it does not use up a try.'},
   ];
   keyed($('nums'), rows, r => r.k, r => h('div', {}, h('dt', {}, r.k), h('dd', {class: 'v'}), h('dd', {class: 'meter', 'aria-hidden': 'true'}, h('i')), h('dd', {class: 'note'})), (e, r) => {
@@ -687,7 +687,7 @@ function drawDetail() {
   if (!d) out.push(h('p', {class: 'note'}, detailErr || (source.live ? 'Loading the history…' : 'The recording has no history for this job.')));
   else {
     if (detailErr) out.push(h('p', {class: 'error'}, detailErr + ' This history may be out of date.'));
-    out.push(h('h3', {}, 'What happened'), timeline(d.events, st.now, stage), h('h3', {}, 'Workers used'), workersUsed(d.attempts, st.now), h('h3', {}, 'Reviews and checks'), ...evidence(d, fold), h('h3', {}, 'Written to GitHub'), writes(d.writes, st.now));
+    out.push(h('h3', {}, 'What happened'), timeline(d.events, st.now, stage), h('h3', {}, 'Workers used'), workersUsed(d.attempts, st.now), h('h3', {}, 'Reviews and checks'), ...evidence(d, fold), h('h3', {}, 'Written to ' + host(st)), writes(d.writes, st.now));
     if (d.job && d.job.brief) out.push(fold('brief', 'The instructions the worker was given', h('pre', {tabindex: 0}, d.job.brief)));
   }
   body.replaceChildren(...out.filter(Boolean));

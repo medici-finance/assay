@@ -157,24 +157,29 @@ func TestLifeOfAJobOnGitHub(t *testing.T) {
 func TestLifeOfAJobOnGitLab(t *testing.T) {
 	life := func(t *testing.T, b *bench, at forge.Site, lands, reviews string) {
 		var f [2]forge.Forge
-		var who [2]string
+		var whose [2]string
 		for i, tok := range []string{lands, reviews} {
 			var err error
 			if f[i], err = forge.New(at, forge.StaticToken(tok)); err != nil {
 				t.Fatal(err)
 			}
-			name, ends, err := f[i].(interface {
-				Who(context.Context) (string, time.Time, error)
-			}).Who(t.Context())
-			if err != nil || name == "" || ends.Before(time.Now()) {
-				t.Fatal(name, ends, err)
+			a, err := f[i].(who).Who(t.Context())
+			if err != nil || a.Login == "" || a.Number == 0 || a.Ends.Before(time.Now()) {
+				t.Fatal(a, err)
 			}
-			who[i] = name
+			whose[i] = a.Login
 		}
-		if who[0] == who[1] {
-			t.Fatal("both are", who[0])
+		dead, err := forge.New(at, forge.StaticToken("ended"))
+		if err != nil {
+			t.Fatal(err)
 		}
-		lifeOfAJob(t, b, at.Repo, f[0], f[1], who[1])
+		if a, err := dead.(who).Who(t.Context()); !errors.Is(err, forge.ErrCredential) {
+			t.Errorf("a dead token: %v, %v", a, err)
+		}
+		if whose[0] == whose[1] {
+			t.Fatal("both are", whose[0])
+		}
+		lifeOfAJob(t, b, at.Repo, f[0], f[1], whose[1])
 	}
 	for name, behind := range map[string]time.Duration{"at once": 0, "a little later": 700 * time.Millisecond} {
 		t.Run("simulated, "+name, func(t *testing.T) {

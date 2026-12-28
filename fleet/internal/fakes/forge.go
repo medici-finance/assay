@@ -414,6 +414,10 @@ func (f *Forge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	if !f.gitlab && !isGit && !write && r.URL.Path == "/user" {
+		reply(w, 200, map[string]any{"login": f.login(r), "id": labUser(f.login(r))["id"]})
+		return
+	}
 	if !goodRepo.MatchString(repo) || !f.hasRepo(repo) {
 		fail(w, 404, "Not Found")
 		return

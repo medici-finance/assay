@@ -72,7 +72,7 @@ func (p *PR) tip() string {
 
 func labUser(login string) map[string]any {
 	id := 2
-	for _, c := range login {
+	for _, c := range strings.TrimSuffix(login, "[bot]") {
 		id = (id*31 + int(c)) % 100000
 	}
 	return map[string]any{"id": id, "username": login, "name": login, "state": "active", "bot": false}

@@ -103,7 +103,7 @@ test fails for a route that is not in its list. Adding one: a line there and a l
    after two hours; a build whose claim could not be renewed is ended. Claims are effects, so rules 3, 7 and the cap hold for them.
 10. The hourly write cap and the forge concurrency limit are counted in the database, across everything.
 11. Approvals are written only by the reviewer account, which may not be the account that lands code. If it is not set up, nothing is
-    written in its name. Nothing is written into the briefs and their records.
+    written in its name, and jobs land without. The fleet asks the forge every hour whose keys it has: a wrong or dead one is shown on the board. Nothing is written into the briefs and their records.
 
 ## What the checks notice
 
@@ -228,7 +228,8 @@ account is not the one that brought it. A fleet worker is not such a run, and a 
 * The fleet's own check runs stay in its database and decide only what the fleet does: whether a commit lands, and what may start next.
 * After a landing, `statusgen` sees the brief as landed. The verify desk runs and records its checks, as for any other work.
 * The fleet takes its own landing for done and lets dependent briefs start, also while main still says that the brief is not verified.
-* The review is posted as an approval of the exact reviewed commit. An approval that must wait does not hold up its job (`effects.lane`).
+* The review is posted as an approval of the exact reviewed commit. A job lands only after it, on both forges: a merged request takes no
+  approval on GitLab. If it is refused, or somebody else pushed to the branch, the owner is asked. While it waits, other jobs go on.
 * If a check fails on work that was already on main, that job becomes its own repair, once: it is built again with the failure in hand and
   lands only if its original checks pass. If checks gave no answer, the job is held for the owner.
 

@@ -74,8 +74,9 @@ type Deps struct {
 
 // Identity is one account on the forge.
 type Identity struct {
-	Login string // as the forge shows it, "<app>[bot]" for an App
-	Forge forge.Forge
+	Login  string // as the forge shows it, "<app>[bot]" for an App
+	Number int64  // of the account; 0 is not known
+	Forge  forge.Forge
 }
 
 // Controller runs the loop. Several may be alive; only the one holding the database lock acts.

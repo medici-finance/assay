@@ -79,11 +79,7 @@ func (a *appToken) Token(ctx context.Context) (string, error) {
 	if a.now().Before(a.expires.Add(-5 * time.Minute)) {
 		return a.token, nil
 	}
-	key, err := readKey(a.pemFile)
-	if err != nil {
-		return "", err
-	}
-	jwt, err := signJWT(key, a.app, a.now())
+	jwt, err := a.jwt()
 	if err != nil {
 		return "", err
 	}
@@ -99,6 +95,33 @@ func (a *appToken) Token(ctx context.Context) (string, error) {
 	}
 	a.token, a.expires = got.Token, got.Expires
 	return a.token, nil
+}
+
+// jwt is the App's own credential, for the few requests that take no other.
+func (a *appToken) jwt() (string, error) {
+	key, err := readKey(a.pemFile)
+	if err != nil {
+		return "", err
+	}
+	return signJWT(key, a.app, a.now())
+}
+
+// login is the account under which the App writes.
+func (a *appToken) login(ctx context.Context) (string, error) {
+	jwt, err := a.jwt()
+	if err != nil {
+		return "", err
+	}
+	var app struct {
+		Slug string `json:"slug"`
+	}
+	if err := a.rest.do(ctx, jwt, http.MethodGet, "/app", nil, &app); err != nil {
+		return "", err
+	}
+	if app.Slug == "" {
+		return "", errors.New("the forge does not name the App")
+	}
+	return app.Slug + "[bot]", nil
 }
 
 func signJWT(key *rsa.PrivateKey, app string, now time.Time) (string, error) {

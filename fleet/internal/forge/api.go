@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -58,15 +59,64 @@ func New(s Site, token TokenSource) (Forge, error) {
 	if s.Kind == GitLab {
 		return &gitLab{f}, nil
 	}
-	return &f, nil
+	return &gitHub{f, token}, nil
 }
 
-// gitLab can also say whose token it has. The Apps of GitHub can not: for them the setting has the account.
+// Account is whose a credential is, as the forge says it.
+type Account struct {
+	Login  string    // "" is not known
+	Number int64     // 0 is not known
+	Ends   time.Time // when the credential ends; zero is never, or not known
+}
+
+// ErrCredential: the forge does not accept the credential, whatever it is used for.
+var ErrCredential = errors.New("the forge does not accept the credential")
+
 type gitLab struct{ both }
 
-func (g *gitLab) Who(ctx context.Context) (string, time.Time, error) {
+func (g *gitLab) Who(ctx context.Context) (Account, error) {
 	a, err := g.c.Who(ctx)
-	return a.Login, a.Ends, outcome(err)
+	return Account(a), credentialOr(outcome(err))
+}
+
+type gitHub struct {
+	both
+	token TokenSource
+}
+
+// Who of an App asks with its key, since the tokens made from it may not ask who they are.
+func (g *gitHub) Who(ctx context.Context) (Account, error) {
+	app, ok := g.token.(*appToken)
+	if !ok {
+		a, err := g.c.Who(ctx)
+		if errors.Is(err, forgechange.ErrRefused) { // a token of a kind that has no account
+			return Account{}, nil
+		}
+		return Account(a), credentialOr(outcome(err))
+	}
+	login, err := app.login(ctx)
+	if err != nil {
+		return Account{}, credentialOr(err)
+	}
+	tok, err := app.Token(ctx)
+	if err != nil {
+		return Account{}, credentialOr(err)
+	}
+	var user struct {
+		ID int64 `json:"id"`
+	}
+	err = app.rest.do(ctx, tok, http.MethodGet, "/users/"+url.PathEscape(login), nil, &user)
+	if errors.Is(err, ErrRefused) {
+		err = nil // then the number stays unknown
+	}
+	return Account{Login: login, Number: user.ID}, err
+}
+
+func credentialOr(err error) error {
+	if err != nil && strings.Contains(err.Error(), "(401)") {
+		return fmt.Errorf("%w: %v", ErrCredential, err)
+	}
+	return err
 }
 
 // credential hands the library a token. That there is none says nothing about the request, so it is never ErrRefused.
