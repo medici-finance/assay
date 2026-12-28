@@ -383,8 +383,9 @@ var (
 	goTurnRe  = regexp.MustCompile(`^(?:=== (?:RUN|NAME|CONT|PAUSE) +|( *)--- (FAIL|PASS|SKIP): )(\S+)`)
 	goEndRe   = regexp.MustCompile(`^(?:ok  |\?   |FAIL)\t\S`)
 	saidRe    = regexp.MustCompile(`^ *[^\s:]+\.go:\d+: `) // how a message of a test begins
-	// what go test says of a test, behind something that was printed without an end of line
-	gluedRe    = regexp.MustCompile(`=== (?:RUN|NAME|CONT|PAUSE) |--- FAIL: | {4}[^\s:]+\.go:\d+: `)
+	// a race that go found, perhaps in no test, or what go test says of a test, behind something that was printed
+	// without an end of line
+	gluedRe    = regexp.MustCompile(`^WARNING: DATA RACE$|=== (?:RUN|NAME|CONT|PAUSE) |--- FAIL: | {4}[^\s:]+\.go:\d+: `)
 	testNameRe = regexp.MustCompile(`\b(?:Test|Fuzz|Example|Benchmark)[\w/.#=,:+-]*`)
 )
 
@@ -494,7 +495,10 @@ func refusedAll(out []byte) (words string, belongs func(string) bool) {
 			if m[2] != "" && (m[1] == "") == strings.Contains(m[3], "/") {
 				return "", nil // blanks were printed in front of it
 			}
-			if now, in = m[3], len(m[1])+4; tests[now] == nil {
+			now, in = m[3], len(m[1])+4
+			if t := tests[now]; t != nil && t.done && t.failed {
+				return "", nil // with -count it runs again, and one failure does not explain the other
+			} else if t == nil || t.done {
 				tests[now] = &test{}
 			}
 			tests[now].done, tests[now].failed, verbose = m[2] != "", tests[now].failed || m[2] == "FAIL", verbose || m[2] == ""

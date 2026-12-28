@@ -48,7 +48,8 @@ while read -r pkg name; do
   if ! ( cd "$root/$module" && bash "$here/floor-go.sh" test -run "^${name}$" -count=1 -timeout 5m -v "$package" ) > "$out" 2>&1; then
     # Only a refused sandbox lets the other rows still say what they have to say. It is printed
     # last: whatever stands behind a failed test might be another reason why the run failed.
-    if grep -q -F -e "ASSAY_TEST_SANDBOX=required: " "$out"; then cat "$out" >> "$refused"; rm -f "$out"; failed=1; continue; fi
+    # An output that was cut off would run into the next one.
+    if grep -q -F -e "ASSAY_TEST_SANDBOX=required: " "$out" && [ "$(tail -n 1 "$out")" = FAIL ]; then cat "$out" >> "$refused"; rm -f "$out"; failed=1; continue; fi
     cat "$out"; rm -f "$out"; fail "$name failed"
   fi
   if ! grep -E -e "^--- PASS: $name [(]" "$out"; then

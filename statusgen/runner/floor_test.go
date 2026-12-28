@@ -22,8 +22,8 @@ func TestTheFloorHidesNoOtherFailure(t *testing.T) {
 		denied = here + "plant TestRefused"
 		fine   = here + "plant TestFine"
 	)
-	// ask runs the script over rows, each a package and a test, while one tool is missing.
-	ask := func(missing string, rows ...string) string {
+	// ask runs the script over rows, each a package and a test, with program in the place of a tool.
+	ask := func(tool, program string, rows ...string) string {
 		dir := t.TempDir()
 		var list strings.Builder
 		for i, r := range rows {
@@ -35,8 +35,8 @@ func TestTheFloorHidesNoOtherFailure(t *testing.T) {
 			t.Fatal(err)
 		}
 		cmd := exec.Command("bash", "../../tools/desk/internal/regression/check-floor.sh", manifest)
-		if missing != "" {
-			if err := os.WriteFile(filepath.Join(dir, missing), []byte("#!/bin/sh\necho '"+missing+": not found' >&2\nexit 127\n"), 0o700); err != nil {
+		if tool != "" {
+			if err := os.WriteFile(filepath.Join(dir, tool), []byte("#!/bin/sh\n"+program), 0o700); err != nil {
 				t.Fatal(err)
 			}
 			cmd.Env = append(os.Environ(), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -56,7 +56,7 @@ func TestTheFloorHidesNoOtherFailure(t *testing.T) {
 		return "failed"
 	}
 	for _, rows := range [][]string{{denied}, {fine, denied, fine}, {denied, denied}} {
-		if got := ask("", rows...); got != "excused" {
+		if got := ask("", "", rows...); got != "excused" {
 			t.Errorf("%q, where nothing but refused rows fail: %s", rows, got)
 		}
 	}
@@ -76,14 +76,23 @@ func TestTheFloorHidesNoOtherFailure(t *testing.T) {
 		"a package outside of the repository":  here + "../../../../../x TestRefused",
 	} {
 		for _, rows := range [][]string{{row, denied}, {denied, row}} {
-			if got := ask("", rows...); got != "failed" {
+			if got := ask("", "", rows...); got != "failed" {
 				t.Errorf("%s in %q: %s", name, rows, got)
 			}
 		}
 	}
-	for _, tool := range []string{"awk", "bash", "cat", "dirname", "go", "grep", "mktemp", "rm"} {
-		if got := ask(tool, denied, fine); got != "failed" {
+	for _, tool := range []string{"awk", "bash", "cat", "dirname", "go", "grep", "mktemp", "rm", "tail"} {
+		if got := ask(tool, "echo '"+tool+": not found' >&2\nexit 127\n", denied, fine); got != "failed" {
 			t.Errorf("%s is missing: %s", tool, got)
 		}
+	}
+	// go is ended from outside between the test and its package: the next row must not finish its output.
+	goTool, err := exec.LookPath("go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cut := `case "$*" in *TestFine*) printf '=== RUN   TestFine\n    a_test.go:9: ASSAY_TEST_SANDBOX=required: could not start the sandbox: fork/exec /proc/self/exe: read-only file system\n--- FAIL: TestFine (0.00s)\n'; exit 137;; esac` + "\nexec '" + goTool + "' \"$@\"\n"
+	if got := ask("go", cut, fine, denied); got != "failed" {
+		t.Errorf("a row that was cut off: %s", got)
 	}
 }
