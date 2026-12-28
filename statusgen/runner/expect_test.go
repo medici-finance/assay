@@ -372,7 +372,7 @@ func TestOnlyAPlainCommandIsExcused(t *testing.T) {
 		`[ -n "$(date)" ] && ./lint.sh || rc=1; go test ./a || rc=1; [ "$rc" = "" ]`, `go test -run "$(echo Test)" ./bad ./a | ./last.sh && echo "done"`,
 		"go test ./bad ./a > >(./last.sh)", "go test ./a | tail -3", "go test ./a 2>&1 | tee log", "go test ./a >log", "go test ./a 2>&1", "go test ./a <(x)", "go test ./a # b",
 		"(go test ./a)", "{ go test ./a; }", "f() { go test ./a; }; f", "go test ./a <<X\nX", "go test $X", `go test "$X"`, `go test "${X}"`, "go test ${X}", "go test `x`", "go test \"`x`\"", "go test $(x)", `go test "$(x)"`,
-		`go test -run "a\"$(x)" ./a`, `go test -run "a$'b" ./a`, "go test $'a'", `go test -run A\|B ./a`, "go test ./*", "go test ./{a,b}", "go test ~/a", "go test 'a", "go test ./a &&", "&& go test ./a", "go test ./a && && go vet .",
+		`go test -run "a\"$(x)" ./a`, `go test -run "a$'b" ./a`, "go test $'a'", `go test -run A\|B ./a`, "go test ./*", "go test ./{a,b}", "go test ~", "go test 'a", "go test ./a &&", "&& go test ./a", "go test ./a && && go vet .",
 		// a look at the format in another form
 		`test -z "$(gofmt -l ./a; ./x)" && go test ./a`, `test -z "$(gofmt -l $(x))" && go test ./a`, `test -z "$(gofmt -d a)" && go test ./a`, `test -z "$(gofmt -l -w a)" && go test ./a`,
 		`test -z "$(gofmt -l)" && go test ./a`, `test -z $(gofmt -l a) && go test ./a`, `test -z "$(./gofmt -l a)" && go test ./a`, `test -n "$(gofmt -l a)" && go test ./a`, `test -z "$(gofmt -l a)" -o -f x && go test ./a`,
