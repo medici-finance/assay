@@ -1,0 +1,76 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "desk-tools/31",
+  "at": "2026-12-28T04:18:03Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "09b206ccb8ddbac2892b5cd3043d7b43f63c662d",
+  "basis": "recorded",
+  "run": {
+    "tree": "268bbf35f8f4e1e92be902a2b3f05514f7422568",
+    "checks": [
+      {
+        "id": "1",
+        "hash": "88b8a1a197d54d11ae53c396bc84f1b57c33ac7e",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:dc51b8c96c2d745df3bd5590d990230a482fd247123599548e0632fdbf97fc22",
+        "sandbox": "none"
+      },
+      {
+        "id": "2",
+        "hash": "5bc78516ba7f213eabdcb937a23e1705f2f3b423",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:dc51b8c96c2d745df3bd5590d990230a482fd247123599548e0632fdbf97fc22",
+        "sandbox": "none"
+      },
+      {
+        "id": "3",
+        "hash": "3591d006040875ce4e42e4259faed9d74397493c",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:dc51b8c96c2d745df3bd5590d990230a482fd247123599548e0632fdbf97fc22",
+        "sandbox": "none"
+      },
+      {
+        "id": "4",
+        "hash": "7ac6bc64188054784a955c39ba1b457ce8659da5",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:dc51b8c96c2d745df3bd5590d990230a482fd247123599548e0632fdbf97fc22",
+        "sandbox": "none"
+      },
+      {
+        "id": "5",
+        "hash": "9ec6d2333f19cd7e5ab15b0a1650929b34bbd6f6",
+        "result": "fail",
+        "answer": {
+          "asked": "4814d24b1d706d5310411eb632140cb3a721773c",
+          "path": "plugins/assay/skills/review-desk/references/verdict-format.md",
+          "lines": "71-83",
+          "reason": "Read on the forge: the contract landed 2026-10-11T12:48:09Z (7808e0f17). The first correctness review after it is PR #2601, review 5483396998, head 140e5519fe71, 13:02:40Z, by assay-reviewer-app[bot]. It names 7808e0f17 as main, so it was dispatched after landing. It is a full pass and has no Coverage section, so no class line. deskpost accepted it. First with one: PR #2426, review 5483647522, 14:21:59Z."
+        }
+      },
+      {
+        "id": "6",
+        "hash": "1fd43fab7dfdb6f1f9ae554f1a4d7c544be4e7c4",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:dc51b8c96c2d745df3bd5590d990230a482fd247123599548e0632fdbf97fc22",
+        "sandbox": "none"
+      }
+    ],
+    "started": "2026-12-28T04:16:59Z",
+    "verdict": "fail",
+    "tool": "statusgen v1.0.110",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}
