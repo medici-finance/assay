@@ -19,7 +19,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/medici-finance/assay/forgeread/gitlabtest"
+	"github.com/medici-finance/assay/tools/desk/internal/gitlabtest"
 )
 
 // glStatefulServer is a fake GitLab instance that PERSISTS the effects of the review write —

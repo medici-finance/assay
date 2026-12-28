@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/medici-finance/assay/forgeread/gitlabtest"
 	"github.com/medici-finance/assay/gitquiet/goquiet"
+	"github.com/medici-finance/assay/tools/desk/internal/gitlabtest"
 )
 
 // Who is who on the GitLab of this test. The roles are service accounts; ada is the owner and eve

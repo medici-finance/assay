@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/medici-finance/assay/forgeread/gitlabtest"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
+	"github.com/medici-finance/assay/tools/desk/internal/gitlabtest"
 )
 
 // gitlabLacks are the fields that a read of GitLab leaves out, and why; a kind before the name says
