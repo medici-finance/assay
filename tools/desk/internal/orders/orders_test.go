@@ -392,6 +392,29 @@ func TestAMergeDropsTheFolder(t *testing.T) {
 			t.Fatalf("the forge lists %v", last)
 		}
 		w.want(w.load(), "", brief, unknown)
+
+		// the same with the two sides the other way round
+		w.git("update-ref", mainRef, "side")
+		w.git("checkout", "-q", "side")
+		if parents := strings.Fields(w.git("log", "-1", "--format=%P")); w.git("ls-tree", parents[0], "docs/orders") != "" || w.git("ls-tree", parents[1], "docs/orders") == "" {
+			t.Fatal("this is not the case that is meant")
+		}
+		w.want(w.load(), "", brief, unknown)
+
+		// a branch that had the folder is merged after the driver deleted it
+		w = newWorld(t)
+		w.options.Strict = strict
+		w.order("wait", hold("day: 2027-02-01"))
+		w.merge(driver)
+		w.git("branch", "side")
+		w.git("rm", "-qrf", "docs/orders")
+		w.merge(driver)
+		w.git("checkout", "-q", "side")
+		w.git("commit", "-q", "--allow-empty", "-m", "work")
+		w.git("checkout", "-q", "main")
+		w.git("merge", "-q", "--no-ff", "-m", "side", "side")
+		w.git("update-ref", mainRef, "HEAD")
+		w.want(w.load(), "", brief, free)
 	}
 }
 
@@ -509,9 +532,16 @@ func TestWorkWithoutAName(t *testing.T) {
 	if err := w.load().Hold("worker-desk"); err != nil {
 		t.Error(err)
 	}
-	w.order("wait", hold("day: 2027-02-01")+"for: worker-desk\n")
+	w.order("wait", strings.Replace(hold("day: 2027-02-01"), brief, app+":release", 1))
 	w.merge(driver)
 	l := w.load()
+	w.want(l, "", app+":release", held)
+	if err := l.Hold("worker-desk"); err != nil {
+		t.Errorf("a hold on a release stops work without a name: %v", err)
+	}
+	w.order("wait", hold("day: 2027-02-01")+"for: worker-desk\n")
+	w.merge(driver)
+	l = w.load()
 	if deskkit.ExitCodeOf(l.Hold("worker-desk")) != unknown || deskkit.ExitCodeOf(l.Hold("")) != unknown || l.Hold("verify-desk") != nil {
 		t.Errorf("%v, %v, %v", l.Hold("worker-desk"), l.Hold(""), l.Hold("verify-desk"))
 	}
