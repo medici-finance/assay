@@ -43,10 +43,8 @@ made by the release App instead:
 - it never approves. For a pull request that it opened itself the approval therefore
   comes from another identity.
 
-In a repository whose `main` requires no review, GitHub gives no answer about reviews.
-The helper takes an empty answer only when the calling workflow sets `NO_REVIEW_RULE` to
-`true`. The workflow here must not. Where it is set, nothing but the helper's own reading
-of the two reviews stands behind the approval, so requiring a review there is the better way.
+In a repository whose `main` requires no review, GitHub gives no answer about reviews, and
+the helper holds. Such a repository has to require one first.
 
 The board-writer App has no part in this lane any more. It can bypass the rulesets.
 
