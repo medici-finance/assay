@@ -71,7 +71,9 @@ func TestOrdersVerb(t *testing.T) {
 		}
 	}
 	useOrders(t, []string{"the forge is down"})
-	standingOrders = func(string) *orders.List { return &orders.List{Roots: make([]deskkit.RootConfig, 3), Absent: []string{"example-org/console"}} }
+	standingOrders = func(string) *orders.List {
+		return &orders.List{Roots: make([]deskkit.RootConfig, 3), Absent: []string{"example-org/console"}}
+	}
 	var none, out bytes.Buffer
 	if code := run([]string{"orders"}, &none, &none); code != 0 || !strings.Contains(none.String(), "no standing order is in force (2 configured root(s) read)\nNOT READ example-org/console") {
 		t.Errorf("exit %d\n%s", code, &none)
