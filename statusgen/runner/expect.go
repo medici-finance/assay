@@ -491,6 +491,9 @@ func refusedAll(out []byte) (words string, belongs func(string) bool) {
 			continue
 		}
 		if m := goTurnRe.FindStringSubmatch(line); m != nil {
+			if m[2] != "" && (m[1] == "") == strings.Contains(m[3], "/") {
+				return "", nil // blanks were printed in front of it
+			}
 			if now, in = m[3], len(m[1])+4; tests[now] == nil {
 				tests[now] = &test{}
 			}

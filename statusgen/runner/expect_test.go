@@ -302,6 +302,7 @@ func TestWhatNoTestGetsHereIsNotAFailure(t *testing.T) {
 		"-v, an error in a file of yacc":       {behind("    expr.y:9: got 1, want 2\n"), fact.Fail},
 		"an error by t.Output":                 {bwrap + "    got 1, want 2\n" + end, fact.Fail},
 		"an error in a file of yacc":           {bwrap + "    expr.y:9: got 1, want 2\n" + end, fact.Fail},
+		"an error by t.Output behind blanks":   {"  --- FAIL: TestC (0.00s)\n    got 1, want 2\n    --- FAIL: TestC/a (0.00s)\n        c_test.go:9: chown /x: invalid argument\n" + end, fact.Fail},
 		"a package says FAIL without a test":   {bwrap + end[:len(end)-5] + "FAIL\nFAIL\texample.org/m/b\t0.1s\nFAIL\n", fact.Fail},
 		"the same, before the refused package": {"FAIL\nFAIL\texample.org/m/b\t0.1s\n" + bwrap + end, fact.Fail},
 		"it says PASS, and then it fails":      {bwrap + "PASS\n" + crash, fact.Fail},
