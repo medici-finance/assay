@@ -114,8 +114,9 @@ not be the one who reviewed it. An agent can prepare step 4 as a draft pull requ
    Actions and Variables read; nothing more. Install it on this repository only. Put it on no bypass list of a
    ruleset. If `main` limits who can push, add it there. Create the Environment `release-app`, let only the
    branch `main` deploy to it, and put the secrets `RELEASE_APP_ID` and `RELEASE_APP_PRIVATE_KEY` there and nowhere else.
-3. Complete the variable `ASSAY_TRUSTED_BOT_SLUGS`: keep what stands in it and add each missing role as
-   `role=slug:number`, with commas between them. The number is that of the App's account, not the App ID:
+3. Complete the variable `ASSAY_TRUSTED_BOT_SLUGS`: name the App of each missing role as `role=slug:number`,
+   with commas between the entries. Each App stands there exactly once: if it is there already, give that entry
+   its role and number, and don't add a second one, or nothing merges. Keep all other entries. The number is that of the App's account, not the App ID:
    `gh api 'users/SLUG[bot]' --jq .id`. Whoever can write this variable decides whose approval counts, so
    it needs the same care as the answer, and `writeguard` refuses the usual commands for it too. Everything that
    reads the variable treats an App in it as one of yours.

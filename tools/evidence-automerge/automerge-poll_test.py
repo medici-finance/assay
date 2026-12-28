@@ -1275,6 +1275,9 @@ class CleanMergeTests(unittest.TestCase):
                                (roster(**{role: ""}) + ",x-app:9", missing),
                                (roster() + "," + role + "=x-app:9", "names more than one App for the role " + role + ";"),
                                (roster() + "," + role.upper() + "=x-app:9", "names more than one App for the role " + role + ";"),
+                               # The same App a second time, without a role and with it.
+                               (roster() + ",assay-" + role + "-app:" + str(app(role)["id"]), shared),
+                               (roster() + "," + role + "=assay-" + role + "-app:" + str(app(role)["id"]), "names more than one App for the role " + role + ";"),
                                (roster(**{role: theirs}), shared), (roster(**{role: slug + ":9"}), shared),
                                (roster(**{role: "x-app:" + number}), shared), (roster(worker="assay-" + role + "-app:9"), shared),
                                *((roster(**{role: value}), "does not give the App of the role " + role) for value in (

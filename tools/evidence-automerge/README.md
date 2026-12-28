@@ -116,7 +116,9 @@ First see which of the three roles this repository names already, with the read-
    may exist for the whole repository**: a workflow on any branch could read it. The staged
    `release-on-merge.yml` (`docs/streams/decisions/DR-release-by-merge.md`, not approved)
    wants them there, for an App with contents write alone. Do not activate it with this key.
-3. Add the roles that are missing to the variable `ASSAY_TRUSTED_BOT_SLUGS`, and keep what stands in it. `release` is the
+3. Name the Apps of the missing roles in the variable `ASSAY_TRUSTED_BOT_SLUGS`, as `role=slug:number`. Each App
+   stands there exactly once: if it is there already, give that entry its role and number, and don't add a second
+   one, or nothing merges. Keep all other entries. `release` is the
    App of step 1. The number is that of its account: `gh api 'users/SLUG[bot]' --jq .id`.
    Set a variable `ASSAY_TRUSTED_BOT_SLUGS` with the same value in the Environment `release-app` too: the merging
    job runs there, and takes the value of the Environment before that of the repository. The repository
