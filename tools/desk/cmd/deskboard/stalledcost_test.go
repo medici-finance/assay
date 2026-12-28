@@ -52,7 +52,7 @@ func TestStalledCostFixture(t *testing.T) {
 						if n == 5 {
 							comments = append(comments, map[string]any{"createdAt": "2099-01-01T00:00:00Z", "author": map[string]any{"login": "ada", "databaseId": 2001, "__typename": "User"}})
 						}
-						aliases[fmt.Sprintf("a%d", slot)] = map[string]any{"number": n, "comments": map[string]any{"nodes": comments}}
+						aliases[fmt.Sprintf("a%d", slot)] = map[string]any{"number": n, "comments": map[string]any{"nodes": comments, "pageInfo": map[string]any{"hasNextPage": false}}}
 					}
 					json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"repository": aliases}})
 					return
