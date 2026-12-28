@@ -119,8 +119,8 @@ func TestACloseWithoutEveryTypedAnswer(t *testing.T) {
 		"a bot":                           {say(bot, "accept Q1\naccept Q10"), []string{noAnswer}, `"accept Q1 Q10"`},
 		"the card app":                    {say(writer, "accept Q1\naccept Q10"), []string{noAnswer}, `"accept Q1 Q10"`},
 		"a stranger":                      {say(mallory, "accept Q1\naccept Q10"), []string{noAnswer}, `"accept Q1 Q10"`},
-		"the name, another id":            {say(fact.Actor{Login: "ada", UID: 6, Kind: "human"}, "accept Q1\naccept Q10"), []string{noAnswer}, `"accept Q1 Q10"`},
-		"software for the human":          {say(fact.Actor{Login: "ada", UID: 1, Kind: "human", For: "tool"}, "accept Q1\naccept Q10"), []string{noAnswer}, `"accept Q1 Q10"`},
+		"the name, another id":            {say(fact.Actor{Login: "ada-login", UID: 6, Kind: "human"}, "accept Q1\naccept Q10"), []string{noAnswer}, `"accept Q1 Q10"`},
+		"software for the human":          {say(fact.Actor{Login: "ada-login", UID: 1, Kind: "human", For: "tool"}, "accept Q1\naccept Q10"), []string{noAnswer}, `"accept Q1 Q10"`},
 		"only quoted":                     {say(ada, "> accept Q1\n> accept Q10"), []string{noAnswer}, `"accept Q1 Q10"`},
 		"in a code block":                 {say(ada, "```\naccept Q1\naccept Q10\n```"), []string{mixed, mixed}, `"yes Q1"`},
 		"hidden":                          {say(ada, "<!--\naccept Q1\naccept Q10\n-->"), []string{mixed, mixed}, `"yes Q1"`},
@@ -132,7 +132,7 @@ func TestACloseWithoutEveryTypedAnswer(t *testing.T) {
 		"no to both, with a stroke":       {say(ada, "No: Q1/Q10"), []string{sentBack, sentBack}, ""},
 		"a condition on the next line":    {say(ada, "accept Q1 Q10\nif the rest is kept"), []string{mixed, mixed}, `"yes Q1"`},
 		"another person writes": {func(w *world, _ *tree.Brief, i *tree.Issue) {
-			w.Config.Humans["bob"] = fact.Actor{Login: "bob", UID: 2, Kind: "human"}
+			w.Config.Humans["bob"] = fact.Actor{Login: "bob-login", UID: 2, Kind: "human"}
 			w.comment(i, w.Config.Humans["bob"], "Is this safe?")
 			w.comment(i, ada, "accept Q1\naccept Q10")
 		}, []string{"card-remarked"}, ""},
@@ -338,7 +338,7 @@ func TestSendBackAfterDone(t *testing.T) {
 func TestALaterWordOnTheCardIsHeard(t *testing.T) {
 	both := "accept Q1\naccept Q10"
 	line := "approve x/01 delivery " + tree.HoldsDigest(asking())
-	bob := fact.Actor{Login: "bob", UID: 2, Kind: "human"}
+	bob := fact.Actor{Login: "bob-login", UID: 2, Kind: "human"}
 	for name, do := range map[string]func(*world, *tree.Issue){
 		"hold this": func(w *world, i *tree.Issue) {
 			w.comment(i, ada, both+"\n"+line)
