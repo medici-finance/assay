@@ -1,0 +1,52 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "desktools-v2/09",
+  "at": "2026-12-28T04:32:11Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "09b206ccb8ddbac2892b5cd3043d7b43f63c662d",
+  "basis": "recorded",
+  "run": {
+    "tree": "268bbf35f8f4e1e92be902a2b3f05514f7422568",
+    "checks": [
+      {
+        "id": "6",
+        "hash": "bfb363d733262c0ec580be77d9d7edc0acba6b9a",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:e8b2d23f1d16422fa8e267065c95cb3821bebfabced31f3959f00cbb54f3d396",
+        "sandbox": "none"
+      },
+      {
+        "id": "7",
+        "hash": "5c662feb075dbd9ab176e0558ccdb25d03310374",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:df6afaf483f09b80403fc3103da43b09f03f62a029b8cc6218f1c63ba2e38be4",
+        "sandbox": "none"
+      },
+      {
+        "id": "Q1",
+        "hash": "47a7dd2ed5cd4c2b92607b7d74f61d468953f41c",
+        "result": "fail",
+        "answer": {
+          "asked": "7066926d5b767ef463b5270a93bd4ea8a720c28e",
+          "path": "docs/streams/desktools-v2/query-cost.md",
+          "lines": "19-61",
+          "reason": "No. The page still says points are computed, not live-measured (19), calls after = 1 (36, 38, 60) and pullRequests(first:100) = 4 points (45-51). The read asks for 25 changes a page (forge_github.go:863, used at :1088), so 100 open changes take 4 calls. The page names no page size of 25, has no measured points for any page size and no row that compares page sizes."
+        }
+      }
+    ],
+    "started": "2026-12-28T04:31:02Z",
+    "verdict": "fail",
+    "tool": "statusgen v1.0.110",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}
