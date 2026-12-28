@@ -8,7 +8,6 @@ approver  names the person who approved this run in the `release` environment. I
 import json
 import os
 import re
-import sys
 import time
 import urllib.request
 
@@ -85,12 +84,8 @@ def main(argv, env=os.environ):
         if env['ACTOR'] == TRAIN:
             out += f'{approver(repo, env["GITHUB_RUN_ID"])} (approved this run; the release train started it)'
     else:
-        raise SystemExit('usage: gate.py wait | approver')
+        raise SystemExit('gate.main takes wait or approver')
     with open(env['GITHUB_OUTPUT'], 'a', encoding='utf-8') as f:
         f.write(out + '\n')
     print(out)
     return 0 if go else 1
-
-
-if __name__ == '__main__':
-    sys.exit(main(sys.argv[1:]))

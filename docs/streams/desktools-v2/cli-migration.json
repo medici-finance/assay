@@ -237,6 +237,16 @@
       "reason": "offline SBOM writer and release workflow wiring fixtures executed by build-test through the regression package; never an operator entrypoint (#4716)"
     },
     {
+      "class": "library",
+      "pattern": "tools/release/gate.py",
+      "reason": "internal wait for the smoke test and reader of the release's approver, imported by fixed release workflow Python calls; no shebang, main guard, argument parser or independent operator entrypoint"
+    },
+    {
+      "class": "test",
+      "pattern": "tools/release/gate_test.py",
+      "reason": "offline fixtures of that wait and checks of the release workflow with its patch; never an operator entrypoint"
+    },
+    {
       "class": "test",
       "pattern": "tools/release/desk_manifest_test.py",
       "reason": "offline desk-tools tarball manifest fixtures executed by build-test through the regression package; never an operator entrypoint (#6604)"
