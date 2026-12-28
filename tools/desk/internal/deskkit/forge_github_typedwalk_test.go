@@ -70,11 +70,11 @@ func commentsWalk(t *testing.T, name string, kind TargetKind, read func(Forge, F
 			body, _ := io.ReadAll(r.Body)
 			if strings.Contains(string(body), `"after":"CURSOR1"`) {
 				seen = append(seen, "CURSOR1")
-				io.WriteString(w, answerAsAsked(string(body), typedCommentsPage(kind, false, "CURSOR2", 2)))
+				_, _ = io.WriteString(w, answerAsAsked(string(body), typedCommentsPage(kind, false, "CURSOR2", 2)))
 				return
 			}
 			seen = append(seen, "<none>")
-			io.WriteString(w, answerAsAsked(string(body), typedCommentsPage(kind, true, "CURSOR1", 1)))
+			_, _ = io.WriteString(w, answerAsAsked(string(body), typedCommentsPage(kind, true, "CURSOR1", 1)))
 		}))
 		defer srv.Close()
 		gh := &GitHubForge{Token: "stub", BaseURL: srv.URL}
@@ -94,7 +94,7 @@ func commentsWalk(t *testing.T, name string, kind TargetKind, read func(Forge, F
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			body, _ := io.ReadAll(r.Body)
 			pages++
-			io.WriteString(w, answerAsAsked(string(body), typedCommentsPage(kind, true, "MORE", pages)))
+			_, _ = io.WriteString(w, answerAsAsked(string(body), typedCommentsPage(kind, true, "MORE", pages)))
 		}))
 		defer srv.Close()
 		gh := &GitHubForge{Token: "stub", BaseURL: srv.URL}
@@ -109,7 +109,7 @@ func commentsWalk(t *testing.T, name string, kind TargetKind, read func(Forge, F
 	t.Run(name+"/cursorless", func(t *testing.T) {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			body, _ := io.ReadAll(r.Body)
-			io.WriteString(w, answerAsAsked(string(body), typedCommentsPage(kind, true, "", 1)))
+			_, _ = io.WriteString(w, answerAsAsked(string(body), typedCommentsPage(kind, true, "", 1)))
 		}))
 		defer srv.Close()
 		gh := &GitHubForge{Token: "stub", BaseURL: srv.URL}

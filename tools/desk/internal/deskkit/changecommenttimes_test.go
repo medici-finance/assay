@@ -67,7 +67,7 @@ func TestChangeCommentTimesRows(t *testing.T) {
 						return
 					}
 					page, _ := in.Variables["after"].(string)
-					fmt.Fprint(w, typedCommentsPage(TargetChange, page == "", "TWO", calls))
+					_, _ = fmt.Fprint(w, typedCommentsPage(TargetChange, page == "", "TWO", calls))
 					return
 				}
 				if strings.Contains(in.Query, "mutation") || !strings.Contains(in.Query, "comments(first:100)") || strings.Contains(in.Query, "after:") {
