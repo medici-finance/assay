@@ -84,6 +84,13 @@ func TestOwnerHearsWhatSaysNothing(t *testing.T) {
 	r.expect(t, "asked again", "ready false Look here. "+says, `SELECT state||' '||(approved_sha=head_sha)||' '||reason FROM jobs`)
 	r.sql(t, `UPDATE jobs SET state='reviewing'`)
 	raw, _ := json.Marshal(api.Result{Outcome: "ok", Subject: head, Rows: []api.RowResult{{ID: "review", Pass: true}, {ID: "security", Pass: true}}})
+	for kind, want := range map[string]string{"build": "", "review": says} { // the reviewer hears it too
+		id := r.attempt(t, "a", kind, head)
+		if s, err := c.SpecFor(ctx, id); err != nil || s.Idle != want {
+			t.Errorf("%s: %q %v", kind, s.Idle, err)
+		}
+		r.sql(t, `UPDATE attempts SET live=false, outcome='stopped' WHERE id=$1`, id)
+	}
 	ok(t, c.Accept(ctx, r.attempt(t, "a", "review", head), raw))
 	r.expect(t, "the next approval", "ready "+says, `SELECT state||' '||reason FROM jobs`)
 }

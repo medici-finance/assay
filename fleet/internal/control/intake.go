@@ -146,13 +146,11 @@ func (c *Controller) takeIn(ctx context.Context, main, last string) error {
 			case "changed":
 				changed++
 			}
-			if ok && did != "cancelled" {
-				after(w)
-			}
+			after(w)
 		}
 		for _, b := range all {
 			w := want[b.Key]
-			if w.Unread && w.Done == "" {
+			if w.Unread {
 				unread = append(unread, w.Key+": "+w.Hold)
 			}
 			switch {
@@ -177,12 +175,25 @@ func (c *Controller) takeIn(ctx context.Context, main, last string) error {
 		}
 		note := fmt.Sprintf("%d submitted, %d changed, %d cancelled. Not submitted: %d wait for other briefs, %d need the owner or are held by the old tools.", max(n, 0), changed, cancelled, waiting, held)
 		if n := len(unread); n > 0 {
-			note += fmt.Sprintf(" %d cannot be read, and only these are held for it: %s.", n, strings.Join(unread[:min(n, 5)], "; "))
+			note += fmt.Sprintf(" %d cannot be read, and only these are held for it: %s.", n, few(unread, "; "))
+		}
+		if len(board.Unnamed) > 0 {
+			note += fmt.Sprintf(" Left out, because their names are none of a brief: %s.", few(board.Unnamed, ", "))
 		}
 		_, err = tx.Exec(ctx, `UPDATE control SET intake_sha=$1, intake_at=now(), intake_note=$2`, main, note)
 		return err
 	})
 }
+
+// few keeps a list in the note short enough to be read.
+func few(l []string, sep string) string {
+	if n := len(l); n > 5 {
+		l = append(l[:5:5], fmt.Sprintf("and %d more", n-5))
+	}
+	return strings.Join(l, sep)
+}
+
+const unreadBrief = "unread: "
 
 func (c *Controller) dataClass() string {
 	if c.Cfg.DataClass == "" {
@@ -243,6 +254,16 @@ func (c *Controller) follow(ctx context.Context, tx pgx.Tx, j known, b brief.Job
 	}
 	if j.state == "cancelled" && j.by != "intake" {
 		return "", nil // someone decided that
+	}
+	// Before a build has started, brief_seen says only why the brief cannot be read, for a release to be refused: see Release.
+	bad := ""
+	if there && b.Unread {
+		bad = unreadBrief + w.Hold
+	}
+	if j.seen != bad {
+		if _, err := tx.Exec(ctx, `UPDATE jobs SET brief_seen=$2 WHERE id=$1`, j.id, bad); err != nil {
+			return "", err
+		}
 	}
 	if j.released && !b.Unread { // the owner let it go on in spite of what held it, but not without a text and checks
 		w.Hold = ""

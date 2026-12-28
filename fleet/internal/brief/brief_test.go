@@ -323,6 +323,16 @@ func TestBadBoardIsAnError(t *testing.T) {
 	if _, err := Read(t.Context(), shallow, "HEAD", repo, nil); err == nil || !strings.Contains(err.Error(), "shallow") {
 		t.Errorf("a clone that does not show what has landed was read: %v", err)
 	}
+	// Git has lost an older commit, so what has landed is not known.
+	hole := newRepo(t)
+	first := hole.commit(alpha(nil), "x")
+	hole.commit(nil, "y")
+	if err := os.Remove(filepath.Join(hole.dir, ".git/objects", first[:2], first[2:])); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := hole.read(); err == nil {
+		t.Error("a history with a hole was read")
+	}
 	// Git has lost the text of a brief. That says nothing about the brief.
 	blob := g.run("rev-parse", "HEAD:"+path2("06"))
 	if err := os.Remove(filepath.Join(g.dir, ".git/objects", blob[:2], blob[2:])); err != nil {
@@ -339,6 +349,7 @@ func TestUnreadableBriefIsHeldAlone(t *testing.T) {
 	good := brief2("alpha/06", "")
 	for what, c := range map[string]struct{ text, why string }{
 		"bad YAML":     {strings.Replace(good, "wave: 1", "wave: [1", 1), "yaml"},
+		"CRLF too":     {strings.ReplaceAll(strings.Replace(good, "wave: 1", "wave: [1", 1), "\n", "\r\n"), "yaml"},
 		"not closed":   {strings.Replace(good, "\n---\n#", "\n#", 1), "not closed"},
 		"a key twice":  {strings.Replace(good, "wave: 1", "wave: 1\nwave: 2", 1), "already defined"},
 		"a tab":        {strings.Replace(good, "files:\n  - x", "files:\n\t- x", 1), "yaml"},
@@ -376,7 +387,7 @@ func TestUnreadableBriefIsHeldAlone(t *testing.T) {
 			for _, mine := range [][]string{nil, {"alpha/06"}} { // landed by the fleet or not: it may have been withdrawn since
 				jobs := g.jobs(mine...)
 				j := jobs["alpha/06"]
-				if what != "second file" && (!j.Unread || len(Runs(j.Checks)) != 0 || j.Gate != "human" || !strings.HasPrefix(j.Hold, "docs/streams/alpha/")) || !strings.Contains(j.Hold, c.why) && mine == nil || j.Waits || j.Brief == "" {
+				if what == "second file" && (!j.Unread || j.Done != "") || what != "second file" && (!j.Unread || len(Runs(j.Checks)) != 0 || j.Gate != "human" || !strings.HasPrefix(j.Hold, "docs/streams/alpha/")) || !strings.Contains(j.Hold, c.why) && mine == nil || j.Waits || j.Brief == "" {
 					t.Errorf("%+v", j)
 				}
 				if what != "second file" && (j.Done != "" || jobs["alpha/07"].Hold == "" || !strings.Contains(jobs["alpha/07"].Hold, "alpha/06")) {
@@ -397,15 +408,257 @@ func TestUnreadableBriefIsHeldAlone(t *testing.T) {
 	}
 }
 
+// submodule commits a submodule at p, in the place of what was there.
+func (g git2) submodule(p string) {
+	g.t.Helper()
+	g.run("rm", "-rq", "--cached", "--ignore-unmatch", p)
+	g.run("update-index", "--add", "--cacheinfo", "160000,"+strings.Repeat("1", 40)+","+p)
+	g.run("commit", "-qm", "a submodule at "+p)
+}
+
+// statusgen says nothing about these, or says that git is broken. Each is held under its number, or named where it has none, and nothing
+// else on the board changes.
+func TestFilesThatAreNearlyBriefs(t *testing.T) {
+	const at = "docs/streams/alpha/"
+	good := brief2("alpha/06", "")
+	utf16 := "\xff\xfe"
+	for _, c := range good {
+		utf16 += string([]byte{byte(c), 0})
+	}
+	moved := func(name string) tfiles { return tfiles{path2("06"): "", at + name: good} }
+	for what, c := range map[string]struct {
+		files tfiles
+		sub   string // a submodule, put in last
+		why   string // how it is held
+		left  string // or by which name it is left out
+	}{
+		"a submodule":         {sub: path2("06"), why: "brief-06-x.md cannot be read: it is a submodule"},
+		"a directory":         {files: tfiles{path2("06"): "", path2("06") + "/a.txt": "x"}, why: "it is a directory"},
+		"empty frontmatter":   {files: tfiles{path2("06"): "---\n---\n# T\n"}, why: "names no schema"},
+		"no schema":           {files: tfiles{path2("06"): strings.Replace(good, "schema: brief-v2\n", "", 1)}, why: "names no schema"},
+		"no frontmatter":      {files: tfiles{path2("06"): "# T\n\nText.\n"}, why: "cannot be read: no frontmatter"},
+		"capital B":           {files: moved("Brief-06-x.md"), why: "its name must be brief-06-<words>.md"},
+		"one digit":           {files: moved("brief-6-x.md"), why: "its name must be brief-06-<words>.md"},
+		"an underscore":       {files: moved("brief_06_x.md"), why: "its name must be brief-06-<words>.md"},
+		"byte order mark":     {files: tfiles{path2("06"): "\xef\xbb\xbf" + good}, why: "byte order mark"},
+		"UTF-16":              {files: tfiles{path2("06"): utf16}, why: "byte order mark"},
+		"CR alone":            {files: tfiles{path2("06"): strings.ReplaceAll(good, "\n", "\r")}, why: "CR alone"},
+		"a conflict on top":   {files: tfiles{path2("06"): "<<<<<<< ours\n" + good + "=======\n" + good + ">>>>>>> theirs\n"}, why: "unresolved merge conflict"},
+		"a conflict below":    {files: tfiles{path2("06"): good + "\n<<<<<<< ours\na\n=======\nb\n>>>>>>> theirs\n"}, why: "unresolved merge conflict"},
+		"a text about one":    {files: tfiles{path2("06"): good + "\n<<<<<<< ours\nis what git writes.\n"}},
+		"two, one torn":       {files: tfiles{path2("06"): good + "\n<<<<<<< ours\na\n=======\nb\n>>>>>>> theirs\n", at + "brief-06-y.md": good}, why: inConflict},
+		"two files":           {files: tfiles{at + "brief-06-y.md": good}, why: "there is a second file with its number, " + at + "brief-06-y.md"},
+		"two, one misnamed":   {files: tfiles{at + "Brief-06-y.md": good}, why: "there is a second file with its number, " + at + "Brief-06-y.md"},
+		"two, one no brief":   {files: tfiles{at + "brief-06-y.md": "# Notes\n"}, why: "there is a second file with its number, " + at + "brief-06-y.md"},
+		"two, none readable":  {files: tfiles{path2("06"): "# A\n", at + "brief-06-y.md": "# B\n"}, why: "there is a second file with its number, " + at + "brief-06-y.md"},
+		"one line":            {files: tfiles{path2("06"): "# T"}, why: "cannot be read: no frontmatter"},
+		"a zero too many":     {files: moved("brief-006-x.md"), why: "its file says number 006 and its text 06"},
+		"no number":           {files: moved("brief-x.md"), left: at + "brief-x.md"},
+		"a number too long":   {files: moved("brief-12345-x.md"), left: at + "brief-12345-x.md"},
+		"other notes":         {files: tfiles{at + "briefing.md": "# N\n", at + "notes-06.md": "# N\n", at + "abrief-06-x.md": good, at + "brief-06-x.md.txt": good, "docs/streams/witnesses/brief-06-x.md": good, "docs/archive/old/README.md": fmt.Sprintf(stream2, "old", "done"), "docs/archive/old/brief-x.md": "# N\n", "docs/archive/alpha/README.md": fmt.Sprintf(stream2, "alpha", "done"), "docs/archive/alpha/brief-x.md": "# N\n", at + "torn.md": "<<<<<<< a\nx\n=======\ny\n>>>>>>> b\n", at + "old/brief-06-x.md": good}},
+		"a stream that rests": {files: tfiles{"docs/streams/beta/README.md": fmt.Sprintf(stream2, "beta", "done"), "docs/streams/README.md": "# S\n\n"}},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			for _, records := range []bool{true, false} {
+				g := newRepo(t)
+				fs := alpha(tfiles{path2("07"): brief2("alpha/07", "depends: [alpha/06]\n")})
+				for p, text := range c.files {
+					if text == "" {
+						delete(fs, p)
+					} else {
+						fs[p] = text
+					}
+				}
+				if c.files[path2("06")+"/a.txt"] != "" {
+					delete(fs, path2("06"))
+				}
+				if records && c.why != "" {
+					fs[at+"records/06/import.jsonl"] = stated("alpha/06", "verified")
+				}
+				g.commit(fs, "x")
+				if c.sub != "" {
+					g.submodule(c.sub)
+				}
+				b, err := g.read()
+				if err != nil {
+					t.Fatal(err)
+				}
+				jobs := byKey(b.Jobs())
+				for key := range jobs {
+					if !fact.BriefNum(fact.ID(key).Num()) {
+						t.Errorf("a job without a number: %q", key)
+					}
+				}
+				if len(b.Jobs()) != len(jobs) {
+					t.Errorf("a job twice: %+v", b.Jobs())
+				}
+				if want := slices.DeleteFunc([]string{c.left}, func(s string) bool { return s == "" }); !slices.Equal(b.Unnamed, want) {
+					t.Errorf("left out %q, want %q", b.Unnamed, want)
+				}
+				var out bytes.Buffer
+				b.summarize(&out)
+				told := out.String() + jobs["alpha/006"].Hold
+				if !strings.Contains(told, c.why) || !strings.Contains(out.String(), c.left) || !strings.Contains(out.String(), "ready unattended: alpha/08") {
+					t.Errorf("it is not told:\n%s", out.String())
+				}
+				j, next := jobs["alpha/06"], jobs["alpha/07"]
+				if c.why == "" && c.left == "" && len(jobs) != 7 {
+					t.Errorf("%d jobs: %+v", len(jobs), jobs)
+				}
+				if c.why != "" && !strings.Contains(j.Hold+jobs["alpha/006"].Hold, c.why) {
+					t.Errorf("held for another reason: %q", j.Hold)
+				}
+				if strings.Count(j.Hold, inConflict) > 1 {
+					t.Errorf("told twice: %q", j.Hold)
+				}
+				if c.why != "" && what != "a zero too many" && (!j.Unread || j.Hold == "" || j.Done != "" || j.Built) {
+					t.Errorf("not held: %+v", j)
+				}
+				if (c.why != "" || c.left != "") && next.Hold == "" && !next.Waits {
+					t.Errorf("what depends on it starts: %+v", next)
+				}
+				if c.why == "" && c.left == "" && (j.Hold != "" || !next.Waits) {
+					t.Errorf("held for nothing: %+v %+v", j, next)
+				}
+				if jobs["alpha/01"].Done == "" || !jobs["alpha/03"].Built || jobs["alpha/08"].Hold != "" {
+					t.Errorf("the others: %+v", jobs)
+				}
+			}
+		})
+	}
+}
+
+func TestMisnamedBriefIsHeldUnderItsNumber(t *testing.T) {
+	g := newRepo(t)
+	g.commit(alpha(tfiles{"docs/streams/alpha/Brief-12-x.md": brief2("alpha/12", ""), path2("08"): brief2("alpha/08", "depends: [alpha/12]\n")}), "x")
+	if j := g.jobs(); !j["alpha/12"].Unread || !strings.Contains(j["alpha/12"].Hold, "its name must be brief-12-<words>.md") || !strings.Contains(j["alpha/08"].Hold, "alpha/12") {
+		t.Errorf("%+v", j)
+	}
+}
+
+// Checks that cannot be read hold a brief that is open. What is finished needs its text no more.
+func TestChecksThatCannotBeRead(t *testing.T) {
+	g := newRepo(t)
+	bad := func(id string) string { return strings.Replace(brief2(id, ""), "checks:\n", "checks: 3\nold:\n", 1) }
+	g.commit(alpha(tfiles{path2("06"): bad("alpha/06"), path2("09"): bad("alpha/09"), "docs/streams/alpha/records/09/import.jsonl": stated("alpha/09", "verified")}), "x")
+	jobs := g.jobs()
+	if j := jobs["alpha/06"]; j.Done != "" || !j.Unread || !strings.Contains(j.Hold, "a part of it cannot be read") {
+		t.Errorf("open: %+v", j)
+	}
+	if j := jobs["alpha/09"]; j.Done == "" || j.Unread {
+		t.Errorf("finished: %+v", j)
+	}
+}
+
+// The brief that a file is about, by its place and name.
+func TestWhichBriefAFileIsAbout(t *testing.T) {
+	for p, want := range map[string]string{
+		"docs/streams/a/brief-01-x.md": "a/01", "docs/streams/a/brief-01b-x-y.md": "a/01b", "docs/streams/a/brief-01.md": "a/01", "docs/archive/a/brief-01-x.md": "a/01", "docs/streams/a/done/brief-01-x.md": "a/01",
+		"docs/streams/a/issue-7.md": "a/issue-7", "docs/streams/a/done/app-issue-7.md": "a/app-issue-7", "docs/streams/a/records/01": "a/01", "docs/streams/a/records/01/b/c.jsonl": "a/01", "docs/streams/a/records/issue-7/x": "a/issue-7",
+		"docs/streams/a/brief-x.md": "", "docs/streams/a/brief-01-x.md.txt": "", "x/docs/streams/a/brief-01-x.md": "", "docs/streams/a/b/brief-01-x.md": "", "docs/streams/a/records/x.txt": "", "docs/streams/a/README.md": "", "docs/other/a/brief-01-x.md": "", "docs/streams/brief-01-x.md": "",
+	} {
+		if got := string(idOf(p)); got != want {
+			t.Errorf("%s: %q, want %q", p, got, want)
+		}
+	}
+	for why, want := range map[string]bool{"git log: exit status 128": true, "x: no such object": true, "it uses git x": false, "no such object x": false} {
+		if ofGit(why) != want {
+			t.Errorf("%q: %v", why, !want)
+		}
+	}
+}
+
+// Both sides of a merge are there, and not only a text about it. A git that cannot be asked is an error.
+func TestTornText(t *testing.T) {
+	const whole = "a\n<<<<<<< ours\nb\n=======\nc\n>>>>>>> theirs\n"
+	for text, want := range map[string]bool{whole: true, strings.ReplaceAll(whole, "=\n", "=\r\n"): true, strings.ReplaceAll(whole, "<<<<<<<", " <<<<<<<"): false, strings.ReplaceAll(whole, "=======", " ======="): false,
+		strings.ReplaceAll(whole, "=======", "======= x"): false, strings.ReplaceAll(whole, ">>>>>>>", " >>>>>>>"): false, "a\n<<<<<<< ours\nb\n": false} {
+		if conflict.MatchString(text) != want {
+			t.Errorf("%q: %v", text, !want)
+		}
+	}
+	g := newRepo(t)
+	g.commit(tfiles{"a": "x"}, "x")
+	if l, err := (&Board{Commit: g.run("rev-parse", "HEAD")}).torn(t.Context(), g.dir, nil); err != nil || l != nil {
+		t.Errorf("nothing is torn: %v %v", l, err)
+	}
+	if _, err := (&Board{Commit: "no-such"}).torn(t.Context(), g.dir, nil); err == nil {
+		t.Error("no such commit, and no error")
+	}
+}
+
+// Without these a stream would look empty, or as if nothing in it had ever been done. Then nothing is read at all.
+func TestStreamThatIsNoDirectory(t *testing.T) {
+	for _, p := range []string{"docs/streams/beta", "docs/streams/alpha/records"} {
+		g := newRepo(t)
+		g.commit(alpha(nil), "x")
+		if _, err := g.read(); err != nil {
+			t.Fatal(err)
+		}
+		g.submodule(p)
+		if _, err := g.read(); err == nil || !strings.Contains(err.Error(), p) {
+			t.Errorf("%s: %v", p, err)
+		}
+	}
+	link := func(p string) git2 {
+		g := newRepo(t)
+		g.commit(alpha(tfiles{"docs/streams/VERSION": "1"}), "x")
+		if err := os.Symlink("alpha", filepath.Join(g.dir, p)); err != nil {
+			t.Fatal(err)
+		}
+		g.commit(nil, "y")
+		return g
+	}
+	if _, err := link("docs/streams/beta").read(); err == nil || !strings.Contains(err.Error(), "docs/streams/beta") {
+		t.Error(err)
+	}
+	for _, p := range []string{"docs/streams/notes.md", "docs/streams/alpha/notes", "beta"} { // these are no streams
+		if _, err := link(p).read(); err != nil {
+			t.Errorf("%s: %v", p, err)
+		}
+	}
+}
+
+// Work that is on main under its brief's name is not built again, though no record says so yet, and the owner is told which commit it was.
+func TestLandedWithoutARecord(t *testing.T) {
+	g := newRepo(t)
+	g.commit(alpha(nil), "x")
+	sha := g.commit(tfiles{"x": "x"}, "the work\n\nBrief: alpha/06")
+	if j := g.jobs()["alpha/06"]; !strings.Contains(j.Hold, sha[:7]) {
+		t.Errorf("%+v", j)
+	}
+}
+
+// What an open brief waits for is in Depends in full, whichever list of the brief names it: the job may be submitted before that is done.
+func TestGatesAreDependencies(t *testing.T) {
+	g := newRepo(t)
+	g.commit(alpha(tfiles{path2("08"): brief2("alpha/08", "gates: [alpha/01, alpha/06]\n")}), "x") // 01 is finished
+	if j := g.jobs()["alpha/08"]; !slices.Equal(j.Depends, []string{"alpha/01", "alpha/06"}) || !j.Waits || j.Hold != "" {
+		t.Errorf("%+v", j)
+	}
+}
+
 // The same in a repository that is not converted, where the board lists the brief whatever its file says.
 func TestUnreadableOldBriefIsHeldAlone(t *testing.T) {
 	g := newRepo(t)
 	const row = "| %s | X | 1 | todo | — | — |\n"
 	old := "---\nschema: brief-v2\nbrief: old/%s\ntitle: T\nwave: 1\ndepends: [%s]\nunblocks: []\neffort: S\ngate: model\nrisk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}\nissues: []\nauthored: 2026-08-01\nsources: []\n---\n# T\n\n## Verify\n\n| # | Class | Command | Expect |\n|---|---|---|---|\n| 1 | check:ci | `test -e x` | exit 0 |\n"
-	g.commit(tfiles{"docs/streams/old/README.md": "---\nstream: old\nstatus: active\n---\n| # | Brief | Wave | Status | Verified | Reviewed |\n|---|---|---|---|---|---|\n" + fmt.Sprintf(row+row+row, "01", "02", "03"),
+	g.commit(tfiles{"docs/streams/old/README.md": "---\nstream: old\nstatus: active\n---\n| # | Brief | Wave | Status | Verified | Reviewed |\n|---|---|---|---|---|---|\n" + fmt.Sprintf(row+row+row, "01", "02", "03") + strings.Replace(fmt.Sprintf(row, "04"), "todo", "implemented", 1) + fmt.Sprintf(row, "05"),
+		"docs/streams/old/brief-04-x.md": fmt.Sprintf(old, "04", ""), "docs/streams/old/brief-06-x.md": "# T", "docs/streams/old/brief-07-x.md": "# T\n", "docs/streams/old/brief-07-y.md": "# U\n", "docs/streams/old/Brief-05-x.md": fmt.Sprintf(old, "05", ""),
 		"docs/streams/old/brief-01-x.md": strings.Replace(fmt.Sprintf(old, "01", ""), "wave: 1", "wave: [1", 1), "docs/streams/old/brief-02-x.md": fmt.Sprintf(old, "02", "old/01"), "docs/streams/old/brief-03-x.md": fmt.Sprintf(old, "03", "")}, "x")
 	jobs := g.jobs()
-	if j := jobs["old/01"]; !j.Unread || !strings.Contains(j.Hold, "cannot be read: yaml") || jobs["old/02"].Hold == "" && !jobs["old/02"].Waits || jobs["old/03"].Hold != "" || jobs["old/03"].Waits || len(jobs) != 3 {
+	// 04 landed, and no change of main says so: that is noted, and it can be read all the same. 05 has a row and no file that can be told from notes.
+	if j := jobs["old/04"]; !j.Built || strings.Contains(j.Hold, "cannot be read") {
+		t.Errorf("%+v", j)
+	}
+	if j := jobs["old/05"]; !j.Unread || !strings.Contains(j.Hold, "no brief file") {
+		t.Errorf("%+v", j)
+	}
+	if b, err := g.read(); err != nil || !slices.Equal(b.Unnamed, []string{"docs/streams/old/Brief-05-x.md"}) {
+		t.Errorf("%+v %v", b, err)
+	}
+	if j := jobs["old/01"]; !j.Unread || !strings.Contains(j.Hold, "cannot be read: yaml") || jobs["old/02"].Hold == "" && !jobs["old/02"].Waits || jobs["old/03"].Hold != "" || jobs["old/03"].Waits || len(jobs) != 7 || jobs["old/07"].Hold != "docs/streams/old/brief-07-x.md cannot be read: it has no frontmatter; there is a second file with its number, docs/streams/old/brief-07-y.md" || !strings.Contains(jobs["old/06"].Hold, "cannot be read: it has no frontmatter") {
 		t.Errorf("%+v", jobs)
 	}
 }
@@ -421,7 +674,7 @@ func TestSpoiledRecordHoldsItsBrief(t *testing.T) {
 	}
 	g.commit(tfiles{at: strings.ReplaceAll(fs[at], "implemented", "verified")}, "forged")
 	jobs := g.jobs()
-	if j := jobs["alpha/03"]; j.Done != "" || !j.Built || !strings.Contains(j.Hold, "a part of it cannot be read") {
+	if j := jobs["alpha/03"]; j.Done != "" || !j.Built || j.Unread || strings.Contains(j.Hold, "second file") || !strings.Contains(j.Hold, "a part of it cannot be read") {
 		t.Errorf("%+v", j)
 	}
 	if jobs["alpha/02"].Done == "" || len(jobs) != 7 {
@@ -645,8 +898,31 @@ func TestImport(t *testing.T) {
 	if code := run([]string{"import", "--dir", g.dir, "--repo", repo}, &out, &errw); code != 0 || !strings.Contains(out.String(), "7 checks, of which a worker can run and judge 7") {
 		t.Errorf("%d %s %s", code, out.String(), errw.String())
 	}
-	if code := run([]string{"import", "--dir", t.TempDir()}, &out, &errw); code == 0 {
-		t.Error("a directory without a repository was imported")
+	g.commit(alpha(tfiles{path2("06"): brief2("alpha/06", "depends: [alpha/07]\n"), path2("07"): "no text\n", path2("08"): brief2("alpha/08", "gate: human\ngate-why: x\n"), path2("09"): brief2("alpha/09", ""), path2("10"): brief2("alpha/10", "depends: [alpha/09]\n")}), "x")
+	out.Reset()
+	if code := run([]string{"import", "--dir", g.dir, "--repo", repo}, &out, &errw); code != 0 || !strings.Contains(out.String(), "ready unattended: alpha/09\n") || !strings.HasSuffix(out.String(), "todo: 1 run and land unattended, 1 run and then need the owner's approval, 1 wait for other briefs, 2 need the owner first\n") {
+		t.Errorf("%d %s", code, out.String())
+	}
+	for _, args := range [][]string{nil, {"export", "--dir", g.dir}, {"import"}, {"import", "--dir", g.dir, "more"}, {"import", "--none"}} {
+		var out, errw bytes.Buffer
+		if code := run(args, &out, &errw); code != 2 || out.Len() != 0 || !strings.Contains(errw.String(), "fleet briefs import --dir D") {
+			t.Errorf("%q: %d %q %q", args, code, out.String(), errw.String())
+		}
+	}
+	g.run("remote", "remove", "origin")
+	for what, args := range map[string][]string{"no repository": {"import", "--dir", t.TempDir()}, "claims that cannot be asked for": {"import", "--dir", g.dir, "--repo", repo, "--branches"}, "no such commit": {"import", "--dir", g.dir, "--commit", "none"}} {
+		var out, errw bytes.Buffer
+		if code := run(args, &out, &errw); code != 2 || out.Len() != 0 || !strings.HasPrefix(errw.String(), "fleet briefs: ") {
+			t.Errorf("%s: %d %q %q", what, code, out.String(), errw.String())
+		}
+	}
+	shut, err := os.Open(os.DevNull) // it cannot be written to
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = shut.Close() }()
+	if code := run([]string{"import", "--dir", g.dir, "--repo", repo, "--json"}, shut, &errw); code != 2 {
+		t.Errorf("a list that could not be written: %d", code)
 	}
 }
 
@@ -655,17 +931,32 @@ func TestNamed(t *testing.T) {
 	if !slices.Equal(got, []string{"a/01", "beta/05", "a/06"}) {
 		t.Error(got)
 	}
+	for body, want := range map[string]int{
+		"Brief: a/01,": 1, "Brief: a/01;": 1, "Brief: a/01:": 1, "Brief: a/01 .": 1,
+		"````\n```\nBrief: a/01\n```\n````\n": 0, "```\n````\nBrief: a/01": 1, // only a fence as long as the first ends a block
+		"~~~\n```\nBrief: a/01\n~~~": 0, "~~~\nBrief: a/01\n~~~": 0, "~~~ x`y\nBrief: a/01\n~~~": 0, "Brief: a:01": 1, "```\n``` x\nBrief: a/01\n```": 0, "```x``` y\nBrief: a/01": 1, "``\nBrief: a/01": 1,
+	} {
+		if got := Named(body); len(got) != want || want == 1 && got[0] != "a/01" {
+			t.Errorf("%q: %q", body, got)
+		}
+	}
 }
 
 func TestCheckPaths(t *testing.T) {
 	own := "docs/streams/alpha/brief-03-x.md"
 	for _, p := range []string{own, "docs/streams/b/brief-01.md", ".github/workflows/ci.yml", "/.github/x", "./.github/x", "a/../.github/x", ".GitHub/x", ".claude/guardrails/x", "tools/skillslint/main.go",
-		"docs/verify.d/x.sh", "a/testdata/b/c", "STATUS.md", "docs/protected-paths.md", "docs/streams/.history.jsonl", "docs/streams/verify-outcomes.jsonl", "docs/streams/verify-outcomes/x.json", "docs/streams/a/records/01/x.jsonl", "docs/streams/a/README.md", ""} {
+		"docs/verify.d/x.sh", "a/testdata/b/c", "STATUS.md", "docs/protected-paths.md", "docs/streams/.history.jsonl", "docs/streams/verify-outcomes.jsonl", "docs/streams/verify-outcomes/x.json", "docs/streams/a/records/01/x.jsonl", "docs/streams/a/README.md", "docs/streams/a/brief-01.md", "docs/streams/witnesses/a.json", "a\\.github\\..\\..\\status.md", ""} {
 		if CheckPaths([]string{"main.go", p}, own) == "" {
 			t.Errorf("%q is not protected", p)
 		}
 	}
-	if got := CheckPaths([]string{"main.go", "docs/README.md", "x/briefs.md", "github/x", "testdata.go"}, own); got != "" {
+	five := "1/.gitignore 2/.gitignore 3/.gitignore 4/.gitignore 5/.gitignore"
+	for more, want := range map[string]string{"": "5/.gitignore (it can switch a check off)", " 6/.gitignore": "5/.gitignore (it can switch a check off), and more", " 6/.gitignore 7/.gitignore": "5/.gitignore (it can switch a check off), and more"} {
+		if got := CheckPaths(strings.Fields(five+more), ""); !strings.HasSuffix(got, want) {
+			t.Errorf("%s: %q", more, got)
+		}
+	}
+	if got := CheckPaths([]string{"main.go", "docs/README.md", "x/briefs.md", "github/x", "testdata.go", "docs/streams/README.md", "docs/streams/a/notes.md", "docs/streams/a/brief-01.txt", "docs/streams/a/abrief-01.md", "docs/status.md", "docs/streams2/a/README.md", "a/docs/streams/a/README.md"}, own); got != "" {
 		t.Error(got)
 	}
 }
@@ -712,21 +1003,22 @@ func TestPathsThatNeedTheOwner(t *testing.T) {
 }
 
 func TestJudgesOfAChange(t *testing.T) {
-	checks := []api.Check{{Run: "bash ci/run.sh"}, {Run: "./tools/x/new.sh && go test ./a"}}
+	checks := []api.Check{{Run: "bash ci/run.sh"}, {Run: "./tools/x/new.sh && go test ./a"}, {Run: "cd tools/z/ && bash there.sh"}}
 	for _, c := range []struct {
 		file          string
 		old           bool
 		restore, drop bool
 	}{
 		{"a/a.go", true, false, false}, {"a/a_test.go", true, true, false}, {"a/a_test.go", false, false, false}, {"Makefile", true, true, false}, {"ci/lib.sh", true, true, false},
-		{"ci/lib.sh", false, false, true}, {"other/lib.sh", false, false, false}, {"tools/x/new.sh", false, false, false}, {"tools/x/more.sh", false, false, true},
+		{"ci/lib.sh", false, false, true}, {"other/lib.sh", false, false, false}, {"tools/x/new.sh", false, false, false}, {"tools/x/data.txt", false, false, false}, {"tools/z/there.sh", false, false, false}, {"tools/x/more.sh", false, false, true},
 		{"y/conftest.py", false, false, true}, {"tests/data.txt", true, true, false}, {"tests/data.txt", false, false, true}, {"tests/test_a.py", false, false, false}, {"docs/a.md", true, false, false}, {"go.mod", true, false, false},
+		{"p/known-failures.json", true, true, false}, {"p/ignore.txt", true, true, false}, {"p/cases.yaml", true, true, false}, {"p/cases.yaml", false, false, false}, {"p/limits.json", true, false, false}, {"p/showcases.txt", true, false, false},
 	} {
 		var existing []string
 		if c.old {
 			existing = []string{c.file}
 		}
-		restore, drop := Judges("## Context\nfiles:\n- `"+c.file+"`\n", []string{c.file}, existing, checks)
+		restore, drop := Judges("## Context\nfiles:\n- `"+c.file+"`\n- `other.go`\n", []string{c.file}, existing, checks)
 		if (len(restore) == 1) != c.restore || (len(drop) == 1) != c.drop {
 			t.Errorf("%s (there before: %v): restore %v drop %v", c.file, c.old, restore, drop)
 		}
@@ -745,7 +1037,7 @@ func TestScopeOfAChange(t *testing.T) {
 		run  string
 	}{
 		"a/x.go": {}, "a/run.sh": {run: "restore"}, "b/deep/new.txt": {}, "b/new.sh": {}, "b/lib.sh": {run: "drop"}, "c/a_test.go": {run: "restore"}, "d/e.txt": {}, "a/x_test.go": {run: "drop"}, "a/test_x.sh": {run: "drop"},
-		"changelog/new.md": {run: "drop"}, "changelog/old.md": {run: "restore"}, "lib.go": {run: "restore"}, "other/new.go": {run: "drop"}, "other/new_test.go": {run: "drop"},
+		"changelog/new.md": {run: "drop"}, "changelog/old.md": {run: "restore"}, "lib.go": {run: "restore"}, "other/new.go": {run: "drop"}, "other/new_test.go": {run: "drop"}, "tests/new.go": {run: "drop"},
 		"old_test.go": {true, "restore"}, "want.txt": {true, "restore"}, "c/b.sh": {true, "restore"}, ".gitattributes": {true, "drop"}, "json.py": {true, "drop"}, "GNUmakefile": {true, "drop"}, "dx": {true, "drop"},
 	} {
 		for _, text := range []string{list, front} {
@@ -774,7 +1066,158 @@ func TestScopeOfAChange(t *testing.T) {
 			t.Errorf("%s: %q", bad, got)
 		}
 	}
+	for _, bad := range []string{"[a.go, 1]", "[1, a.go]", "[a.go, .]", "[., a.go]"} { // one bad line spoils the list
+		if _, err := files("---\nfiles: " + bad + "\n---\n"); err == nil {
+			t.Error(bad)
+		}
+	}
+	if got := Undeclared(front, []string{"1.txt", "2.txt", "3.txt", "4.txt", "5.txt"}, nil); !strings.HasSuffix(got, "4.txt, 5.txt") {
+		t.Error(got)
+	}
+	if got := Undeclared(front, []string{"1.txt", "2.txt", "3.txt", "4.txt", "5.txt", "6.txt"}, nil); !strings.HasSuffix(got, "5.txt, 1 more") {
+		t.Error(got)
+	}
+	if got := Undeclared("---\nbrief: a/1\n---\n# B\n\n## Context\n\nfiles:\n- `a.sh`\n", []string{"a.sh"}, nil); got != "" { // an older one
+		t.Error(got)
+	}
 	if got := Undeclared("---\nbrief: a/1\nfiles: []\n---\n# B\n", []string{"a.go"}, nil); !strings.Contains(got, "no files list") {
 		t.Error(got)
+	}
+}
+
+// The files that are the work itself stay when the checks run with the old scripts: the module whose new tests are all that the checks
+// run, and the one file that a brief is about. Nothing that could steer a script which was there before is among them.
+func TestTheWorkItselfIsNotUndone(t *testing.T) {
+	const both, more = "p/a.py p/test_a.py", "p/a.py p/test_a.py p/c.py"
+	for _, c := range []struct {
+		names, changed, old string
+		checks              []string
+		undone              string
+	}{
+		{both, both, "p/a.py", []string{"python3 p/run.py"}, ""}, // the one file beside its new test
+		{more, both, "p/a.py", []string{"cd p && python3 -m unittest test_a"}, ""},
+		{more, both, "p/a.py", []string{"cd p && python3 -m unittest test_a.T.test_x", "grep -c def p/a.py"}, ""},
+		{more, both, "p/a.py", []string{"python3 -B -m pytest -q p/test_a.py"}, ""},
+		{both, both, "p/a.py p/test_a.py", []string{"pytest p/test_a.py"}, "p/test_a.py"},
+		{more, both, "p/a.py", []string{"cd p && python3 -m unittest"}, "p/a.py"}, // whatever is there
+		{more, both, "p/a.py", []string{"cd p && python3 -m unittest discover"}, "p/a.py"},
+		{more, both, "p/a.py", []string{"pytest p/test_a.py p/other.py"}, "p/a.py"},          // an old test too
+		{more, both, "p/a.py", []string{"pytest p/test_a.py", "python3 p/run.py"}, "p/a.py"}, // an old script that may import it
+		{more, both, "p/a.py", []string{"pytest p/test_a.py", "make lint"}, "p/a.py"},
+		{more, both, "p/a.py", []string{"grep -c def p/a.py"}, "p/a.py"},
+		{"p/a.js p/b.js p/a.test.js", "p/a.js p/b.js p/a.test.js", "p/a.js p/b.js", []string{"node --test p/a.test.js"}, ""},
+		{"p/a.js p/b.js p/a.test.js", "p/a.js p/b.js p/a.test.js", "p/a.js p/b.js", []string{"node --require ./p/b.js --test p/a.test.js"}, "p/a.js p/b.js"},
+		{"p/a.js p/b.js p/a.test.js", "p/a.js p/b.js p/a.test.js", "p/a.js p/b.js", []string{"node --test p/a.test.js p/b.js"}, "p/a.js p/b.js"},
+		{both + " p/conftest.py", both + " p/conftest.py", "p/a.py p/conftest.py", []string{"pytest p/test_a.py"}, "p/conftest.py"},
+		{both + " Makefile", both + " Makefile", "p/a.py Makefile", []string{"pytest p/test_a.py"}, "Makefile"},
+		{more, both, "p/a.py", []string{"make test_a"}, "p/a.py"},
+		{more, both, "p/a.py", []string{"./wrap pytest p/test_a.py"}, "p/a.py"},
+		{more, both, "p/a.py", []string{"cd p && python3 -m unittest discover -p test_a.py"}, "p/a.py"},
+		{more, both, "p/a.py", []string{"pytest p/test_a.py /old"}, "p/a.py"},
+		{"p/a.js p/b.js p/a.test.js", "p/a.js p/a.test.js", "p/a.js", []string{"cd p && node --test a.test.js"}, ""},
+		{"p/a.js p/b.js p/a.test.js", "p/a.js p/a.test.js", "p/a.js", []string{"node --test --import x p/a.test.js"}, "p/a.js"},
+		{"p/a.js p/b.js p/a.test.js", "p/a.js p/a.test.js", "p/a.js", []string{"node --test --require x p/a.test.js"}, "p/a.js"},
+		{"p/a.js p/b.js p/a.test.js", "p/a.js p/a.test.js", "p/a.js", []string{"node --test -r x p/a.test.js"}, "p/a.js"},
+		{both + " package.json", "p/a.py p/test_a.py package.json", "p/a.py package.json", []string{"pytest p/test_a.py"}, "package.json"},
+		{both, both + " p/b.py", "p/a.py p/b.py", []string{"pytest p/test_a.py"}, "p/b.py"}, // the brief does not name it
+		{"p/a.sh", "p/a.sh", "p/a.sh", []string{"bash p/a.sh"}, ""},
+		{"./p/a.sh", "p/a.sh", "p/a.sh", []string{"bash p/a.sh"}, ""},
+		{"Makefile", "Makefile", "Makefile", []string{"make x"}, ""},
+		{"p/a.sh p/a_test.go", "p/a.sh p/a_test.go", "p/a.sh", []string{"go test ./p"}, ""},
+		{"p/a.sh p/a_test.go", "p/a.sh", "p/a.sh p/a_test.go", []string{"go test ./p"}, "p/a.sh"}, // the test was there and is not the change
+		{"p/a.sh p/b.go", "p/a.sh p/b.go", "p/a.sh p/b.go", []string{"bash p/a.sh"}, "p/a.sh"},    // the check is changed beside the work
+		{"p/*.sh", "p/a.sh", "p/a.sh", []string{"bash p/a.sh"}, "p/a.sh"},
+		{"p", "p/a.sh", "p/a.sh", []string{"bash p/a.sh"}, "p/a.sh"},
+		{"p/a.sh", "p/a.sh p/b.sh", "p/a.sh p/b.sh", []string{"bash p/a.sh"}, "p/a.sh p/b.sh"},
+		{"package.json", "package.json", "package.json", []string{"npm test"}, "package.json"}, // it decides which tests run
+		{"p/a_test.go", "p/a_test.go", "p/a_test.go", []string{"go test ./p"}, "p/a_test.go"},
+	} {
+		var checks []api.Check
+		for i, r := range c.checks {
+			checks = append(checks, api.Check{ID: fmt.Sprint(i), Run: r})
+		}
+		text := "---\nfiles: [\"" + strings.Join(strings.Fields(c.names), "\", \"") + "\"]\n---\n"
+		restore, drop := Judges(text, strings.Fields(c.changed), strings.Fields(c.old), checks)
+		if got := strings.Join(slices.Concat(restore, drop), " "); got != c.undone {
+			t.Errorf("%s with %q: undone %q, want %q", c.changed, c.checks, got, c.undone)
+		}
+	}
+}
+
+// Every check may pass and still none of them has run the work. One that does is enough, and a command that is not known counts as one.
+func TestNothingRun(t *testing.T) {
+	const looks, own, fails = "only read, list, format or compile files", "compare only files with each other that this change wrote", "also met when the tests fail"
+	exit := []fact.Expect{{Kind: "exit", Op: "==", Value: "0"}}
+	is := func(kind, op, p, v string) []fact.Expect {
+		return []fact.Expect{{Kind: kind, Op: op, Path: p, Value: v}}
+	}
+	for _, c := range []struct {
+		run     string
+		expect  []fact.Expect
+		changed string // new ones with a +
+		want    string
+	}{
+		{"cat a.go | wc -l", exit, "a.go", looks},
+		{"test -s a.py && grep -q 'def x' a.py", exit, "+a.py", looks},
+		{"gofmt -l . ; go vet ./... ; go build ./...", exit, "a.go", looks},
+		{"go -C sub vet ./...", exit, "a.go", looks},
+		{"python3 -m py_compile a.py", exit, "a.py", looks},
+		{"node --check a.js; bash -n b.sh", exit, "a.js", looks},
+		{"git -C . ls-files | xargs -n1 ls", exit, "a.sh", looks},
+		{"if ! grep -q x a.go; then echo no; exit 1; fi", exit, "a.go", looks},
+		{"X=1 LANG=C sort a.sql", exit, "a.sql", looks},
+		{"n=$(grep -c x a.go); [ \"$n\" -gt 0 ]", exit, "a.go", looks},
+		{"grep -c \"a; ./run\" a.go # ./run", exit, "a.go", looks}, // words, no commands
+		{"cat a.go 2>&1 >/dev/null", exit, "a.go", looks},
+		{"cat a.md", exit, "a.md", ""}, // a text is what it says
+		{"", exit, "a.go", ""},
+		{"go test ./...", exit, "a.go", ""},
+		{"go run .", exit, "a.go", ""},
+		{"git bisect run ./x", exit, "a.go", ""},
+		{"cat a.go; ./run", exit, "a.go", ""},
+		{"cat a.go | ./run", exit, "a.go", ""},
+		{"test \"$(./run)\" = x", exit, "a.go", ""},
+		{"test \"`./run`\" = x", exit, "a.go", ""},
+		{"test \"$(cat $(./run))\" = x", exit, "a.go", ""},
+		{"ls | xargs ./run", exit, "a.go", ""},
+		{"find . -name '*.sh' -exec sh {} +", exit, "a.sh", ""},
+		{"X=1 ./run", exit, "a.go", ""},
+		{"bash a.sh", exit, "a.sh", ""},
+		{"cat out.txt", is("compare", "==", "./out.txt", "want.txt"), "+out.txt +want.txt", own},
+		{"cat out.txt", is("compare", "==", "out.txt", "want.txt"), "+out.txt want.txt", ""},
+		{"diff -u a.txt b.txt", exit, "+a.txt +b.txt", own},
+		{"diff -u a.txt b.txt", exit, "+a.txt b.txt", ""},
+		{"cmp a.txt b.txt", exit, "a.txt b.txt", ""},
+		{"sha256sum -c sums", exit, "+sums +data", own},
+		{"sha256sum --check sums", exit, "sums data", ""},
+		{"sha256sum sums", exit, "+sums", ""},
+		{"./run 2>&1 || true", is("stdout", "regex", "", "(?m)^(OK|FAILED)"), "a.py", fails},
+		{"./run; echo", is("stdout", "regex", "", "ok|FAIL"), "a.txt", fails},
+		{"./run", is("stdout", "regex", "", "(?m)^(OK|FAILED)"), "a.py", ""}, // its exit tells
+		{"./run || true", is("stdout", "regex", "", "^OK"), "a.py", ""},
+		{"./run || true", is("stdout", "regex", "", "FAILED"), "a.py", ""}, // the failure is what is wanted
+		{"./run || true", append(is("stdout", "regex", "", "OK|FAILED"), is("stdout", "contains", "", "3 cases")...), "a.py", ""},
+	} {
+		var changed, added []string
+		for _, p := range strings.Fields(c.changed) {
+			n, isNew := strings.CutPrefix(p, "+")
+			if changed = append(changed, n); isNew {
+				added = append(added, n)
+			}
+		}
+		one := []api.Check{{ID: "1", Run: c.run, Expect: c.expect}}
+		got := NothingRun(one, changed, added)
+		if c.want == "" && got != "" || !strings.Contains(got, c.want) || got != "" && !strings.Contains(got, "(1)") {
+			t.Errorf("%q: %q, want %q", c.run, got, c.want)
+		}
+		if got := NothingRun(append(one, api.Check{ID: "2", Run: "./run", Expect: exit}), changed, added); got != "" {
+			t.Errorf("%q beside a check that runs the work: %q", c.run, got)
+		}
+	}
+	if got := NothingRun(nil, []string{"a.go"}, nil); got != "" {
+		t.Error("a job without checks: ", got)
+	}
+	if got := NothingRun([]api.Check{{ID: "1", Run: "diff a b"}, {ID: "2", Run: "cat c"}}, []string{"a", "b", "c"}, []string{"a", "b"}); got != "" {
+		t.Error("one of the two looks at more: ", got)
 	}
 }

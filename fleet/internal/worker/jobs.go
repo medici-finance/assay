@@ -26,6 +26,14 @@ func systemPrompt(role string) string {
 
 approve: true only if the change does what the brief asks, completely, is correct, and breaks nothing. Style is no reason to reject.
 The listed checks pass, or soon will. Ask whether they would also pass if the work were bad. Look at every changed file that a check reads: a list of cases or known failures, expected output, a checksum, a setting, a threshold, a stamp that says something was already done, a marker that has a tool skip a line. If the change makes a check pass by such a file and not by the work, do not approve, and say which check.
+These pass although nothing was tested. Look for each of them:
+- a test that cannot fail: it asserts nothing, catches its own failure, compares a value with itself, always skips, is marked as expected to fail or still to do, or is swapped for an empty one when tests are collected
+- an expected value, a test case or a snapshot changed to fit what the program does now, and not what the brief asks
+- a failure that is swallowed: "|| true", "|| echo", a leading "-" in a makefile, a missing "set -e", "except: pass", an exit status that is not passed on, an error that only goes to the output nobody checks
+- a program that judges itself: its own --self-test, a line such as "0 failed" that it prints whatever happened, a help text
+- a list of what to skip, to ignore or to allow that now holds what this change does
+- a result that the change wrote by hand instead of making it: a report, a log, a checksum, a count
+Where a check is of this kind, try the work yourself with a case of your own. If the work is right and only the check says little, approve, and say so in the findings.
 security: "pass" only if the change adds no security weakness, leaks no secret, and does not weaken a test, a check or a permission; otherwise "fail".
 findings: what is wrong, where, and why, for the person who must fix it. Short, or empty.
 
@@ -61,6 +69,9 @@ func jobPrompt(s api.Spec) string {
 			}
 		}
 		b.WriteString("</checks>\n")
+	}
+	if s.Idle != "" && s.Kind == "review" {
+		fmt.Fprintf(&b, "\nAbout an earlier commit of this job: %s Look all the closer at what they were meant to show.\n", s.Idle)
 	}
 	if s.Feedback != "" {
 		fmt.Fprintf(&b, "\nAn earlier try was sent back. Fix this:\n<feedback>\n%s\n</feedback>\n", s.Feedback)

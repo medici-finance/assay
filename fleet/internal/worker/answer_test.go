@@ -32,7 +32,23 @@ func TestSkippedTestsAreNoPass(t *testing.T) {
 		{"python3 -m unittest", "ss\n---\nRan 2 tests in 0.000s\n\nOK (skipped=2)\n", false},
 		{"python3 -m unittest", "ss.\n---\nRan 3 tests in 0.000s\n\nOK (skipped=2)\n", true},
 		{"python3 -m unittest", "s\r\nRan 1 test in 0.000s\r\n\r\nOK (skipped=1)\r\n", false},
-		{"python3 -m unittest", "sx\nRan 2 tests in 0.000s\n\nOK (skipped=1, expected failures=1)\n", true},
+		{"python3 -m unittest", "sx\nRan 2 tests in 0.000s\n\nOK (skipped=1, expected failures=1)\n", false},
+		{"python3 -m unittest", ".x\nRan 2 tests in 0.000s\n\nOK (expected failures=1)\n", true},
+		{"python3 -m unittest", "s\nRan 2 tests in 0.000s\n\nOK (skipped=1)\n", true}, // no dots are shown, and one is left
+		{"python3 a.py && python3 b.py", ".\nRan 1 test in 0.000s\n\nOK\n.\nRan 0 tests in 0.000s\n\nOK (skipped=1)\n", true},
+		{"go test -v ./b; go test -v ./c", skip + "ok  \ta/b\t0.003s\n" + pass + "ok  \ta/c\t0.003s\n", false},
+		{"go test -v ./b; go test -v ./c", pass + "ok  \ta/b\t0.003s\n" + skip, false}, // the end of the second one is cut off by its own words
+		{"go test -v ./b ./c", pass + "ok  \ta/b\t0.003s\n" + skip + "ok  \ta/c\t0.003s\n", true},
+		{"go test -v ./b", skip + "--- FAIL: TestY (0.00s)\n", true},
+		{"bash t.sh", "1..2\n", true}, // a plan and nothing else
+		{"python3 -m unittest", "---\nRan 0 tests in 0.000s\n\nOK (skipped=1)\n", false},   // the class as a whole
+		{"python3 -m unittest", "s.\n---\nRan 1 test in 0.000s\n\nOK (skipped=1)\n", true}, // one class of two
+		{"python3 -m unittest -v", "test_a (t.A.test_a) ... ok\n\n---\nRan 1 test in 0.000s\n\nOK (skipped=1)\n", true},
+		{"python3 -m unittest a", "", false},
+		{"python3 -m unittest a | tail -0", "", true}, // where the output goes is not known
+		{"cd a && python3 -B -m pytest -q b.py", "usual words\n", false},
+		{"pytest -q -q b.py", ".\n", true},
+		{"pytest b.py", "1 failed, 2 passed in 0.10s\n", true},
 		{"python3 -m unittest", "---\nRan 0 tests in 0.000s\n\nOK\n", false},
 		{"python3 -m unittest", ".\nRan 1 test in 0.000s\n\nOK\n", true},
 		{"python3 a.py && python3 b.py", ".\nRan 1 test in 0.000s\n\nOK\ns\nRan 1 test in 0.000s\n\nOK (skipped=1)\n", false},
@@ -40,13 +56,21 @@ func TestSkippedTestsAreNoPass(t *testing.T) {
 		{"pytest -q", "s [100%]\n1 skipped, 2 warnings in 0.01s\n", false},
 		{"pytest", "\x1b[33m=== \x1b[0m\x1b[33m3 skipped\x1b[0m\x1b[33m in 0.01s\x1b[0m\x1b[33m ===\x1b[0m\n", false},
 		{"pytest", "=== 1 passed, 3 skipped in 0.01s ===\n", true},
-		{"pytest", "=== 3 skipped, 1 xfailed in 0.01s ===\n", true},
+		{"pytest", "=== 3 skipped, 1 xfailed in 0.01s ===\n", false},
+		{"pytest", "=== 1 passed, 1 xfailed in 0.01s ===\n", true},
+		{"pytest", "=== 1 xpassed in 0.01s ===\n", true},
 		{"pytest || true", "=== no tests ran in 0.01s ===\n", false},
 		{"pytest || true", "=== 5 deselected in 0.01s ===\n", false},
 		{"./build", "12 files in 0.3s\n2 warnings in 0.1s\n", true},
 		{"node --test", "# tests 2\n# suites 0\n# pass 0\n# fail 0\n# cancelled 0\n# skipped 2\n", false},
 		{"node --test", "ℹ tests 2\nℹ suites 0\nℹ pass 0\nℹ fail 0\n", false},
 		{"node --test", "# tests 2\n# suites 0\n# pass 1\n# fail 0\n# skipped 1\n", true},
+		{"node --test", "ok 1 - a/b.test.js\n1..1\n# tests 1\n# suites 0\n# pass 1\n# fail 0\n", false}, // a file without a test
+		{"node --test", "✔ a/b.test.mjs (25.09ms)\nℹ tests 1\nℹ suites 0\nℹ pass 1\nℹ fail 0\n", false},
+		{"node --test", "ok 1 - a/b.test.js\nok 2 - adds\n1..2\n# tests 2\n# suites 0\n# pass 2\n# fail 0\n", true},
+		{"bash t.sh", "1..2\nok 1 - a # SKIP no x\nok 2 b # skip\n", false},
+		{"bash t.sh", "1..2\nok 1 - a # SKIP no x\nok 2 - b\n", true},
+		{"bash t.sh", "ok 1 - a # SKIP no x\n", true}, // no plan, so not TAP
 		{"jest", "Tests:       3 skipped, 3 total\n", false},
 		{"jest", "Tests:       1 skipped, 2 passed, 3 total\n", true},
 		{"vitest run", "      Tests  3 skipped (3)\n", false},
@@ -66,13 +90,16 @@ func TestSkippedTestsAreNoPass(t *testing.T) {
 func TestSmallNumberMustBeANumber(t *testing.T) {
 	for out, want := range map[string]fact.Result{
 		"1": fact.Pass, " 0\n": fact.Pass, "a.go:1": fact.Pass, "open cases: 1\n": fact.Pass, "n=1": fact.Pass, "1 a.txt\n": fact.Pass, "log\n1\n\n": fact.Pass, "2": fact.Fail,
-		"suite v1": fact.Unknown, "found nothing in 1": fact.Unknown, "9.1": fact.Unknown, "-1": fact.Unknown, "1\nstep v1\n": fact.Unknown, "none": fact.Unknown, "": fact.Unknown,
+		"suite v1": fact.Unknown, "2 suites could not be loaded by v1": fact.Unknown, "found nothing in 1": fact.Unknown, "9.1": fact.Unknown, "-1": fact.Unknown, "1\nstep v1\n": fact.Unknown, "none": fact.Unknown, "": fact.Unknown,
 	} {
 		for _, kind := range []string{"stdout", "output"} {
 			if o := judge(ck("1", "x", kind+" <= 1"), ran{stdout: []byte(out), output: []byte(out), complete: true}, t.TempDir()); o.result != want {
 				t.Errorf("%s %q: %+v, want %s", kind, out, o, want)
 			}
 		}
+	}
+	if s := noNumber(ck("1", "x", "lines <= 3", "exit <= 1"), ran{}); s != "" {
+		t.Errorf("these are counted and not read from a line: %s", s)
 	}
 	if o := judge(ck("1", "x", "stdout >= 1"), ran{stdout: []byte("suite v1"), complete: true}, t.TempDir()); o.result != fact.Pass {
 		t.Errorf("a lower bound is judged as statusgen does: %+v", o)
@@ -148,6 +175,22 @@ func TestChecksThatSayNothingAreNamed(t *testing.T) {
 		r := ctl.finish()
 		if r.Outcome != "ok" || !slices.Equal(r.Idle, strings.Fields(c.idle)) || (r.Look == "") != (c.look == "") || !strings.HasPrefix(r.Look, c.look) {
 			t.Errorf("%s: %s %s idle %v look %q", c.checks, r.Outcome, r.Detail, r.Idle, r.Look)
+		}
+	}
+}
+
+// What a person reads as "expected was". An exit that means "could not look" is none of it.
+func TestWantsInWords(t *testing.T) {
+	exit := func(op, v string) fact.Expect { return fact.Expect{Kind: "exit", Op: op, Value: v} }
+	for want, x := range map[string][]fact.Expect{
+		"exit 0":      nil,
+		"exit 1":      {exit("", "1")},
+		"exit 2":      {exit("==", "2"), exit("unknown", "3")},
+		`exit != "0"`: {exit("!=", "0")},
+		`exit 0 and stdout contains "ok" and jsonpath $.a == "1"`: {{Kind: "stdout", Op: "contains", Value: "ok"}, {Kind: "jsonpath", Path: "$.a", Value: "1"}, exit("unknown", "3")},
+	} {
+		if got := wants(api.Check{Expect: x}); got != want {
+			t.Errorf("%s, want %s", got, want)
 		}
 	}
 }

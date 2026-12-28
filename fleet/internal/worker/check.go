@@ -23,6 +23,7 @@ type outcome struct {
 	result fact.Result
 	why    string // for anything but a pass
 	absent bool   // Unknown because what it runs or looks at is not there, which is what new work looks like without the change
+	doubt  string // of a pass: why it may be none
 }
 
 const noVerdict = "no verdict: "
@@ -43,7 +44,14 @@ func (w *worker) check(ctx context.Context) (*api.Result, error) {
 		return wrong("no checks"), nil
 	}
 	res := &api.Result{Outcome: "ok"}
-	var failed []string
+	var mine edits
+	if w.spec.Old != nil { // now, while nothing of the change has run
+		var err error
+		if mine, err = w.edits(ctx, w.spec.Old.Parent, w.spec.Subject); err != nil {
+			return nil, err
+		}
+	}
+	var failed, doubts []string
 	fail := func(row *api.RowResult, why string) {
 		failed = append(failed, row.ID+": "+why)
 		row.Pass, row.Output = false, row.Output+"\n[fleet: "+why+"]"
@@ -60,13 +68,21 @@ func (w *worker) check(ctx context.Context) (*api.Result, error) {
 		if row.Pass, row.Unknown = o.result == fact.Pass, o.result == fact.Unknown; !row.Pass {
 			fail(&row, o.why)
 		}
+		if o.doubt != "" {
+			doubts = append(doubts, "Check "+c.ID+" passes, but "+o.doubt+".")
+		}
 		res.Rows = append(res.Rows, row)
 	}
 	if len(failed) > 0 {
 		res.Outcome, res.Detail = "wrong", strings.Join(failed, "\n")
 	} else if w.spec.Old != nil {
 		limit := func() time.Duration { return lookTime(time.Duration(w.spec.LimitSecs)*time.Second, time.Since(began)) }
-		res.Look = w.look(ctx, took, limit())
+		for _, why := range []string{w.look(ctx, took, limit()), brief.NothingRun(w.spec.Checks, mine.changed, mine.added), mine.leavesOut} {
+			if why != "" {
+				doubts = append([]string{why}, doubts...)
+			}
+		}
+		res.Look = strings.Join(doubts[:min(len(doubts), 6)], " ")
 		if w.spec.Old.Ask {
 			if res.Idle = w.idle(ctx, limit()); len(res.Idle) == len(w.spec.Checks) {
 				res.Idle = nil // then Look says so
@@ -140,9 +156,17 @@ func (w *worker) look(ctx context.Context, took map[string]time.Duration, limit 
 	}
 	files := strings.Join(names, ", ")
 	for _, c := range w.spec.Checks {
-		_, o, err := w.row(ctx, c, before)
+		row, o, err := w.row(ctx, c, before)
 		if err != nil {
 			return "The change edits or adds " + files + ", and there was no time to run the checks without that (" + err.Error() + ")."
+		}
+		if o.tells() && len(brief.Foreign(w.spec.Brief, slices.Concat(old.Restore, old.Drop))) == 0 {
+			// The old files say nothing against the work if they do not have the test or the target yet. A new file with it would not be asked about either.
+			if none, err := w.notYet(ctx, row); err != nil {
+				return noTime(err)
+			} else if none {
+				continue
+			}
 		}
 		if o.result != fact.Pass {
 			return "Check " + c.ID + " passes only because the change also edits or adds " + files + ". With those as they were before, it does not (" + o.why + ")."
@@ -224,7 +248,11 @@ func (w *worker) row(ctx context.Context, c api.Check, arrange func() error) (ro
 		limit = max(limit, d)
 	}
 	// The same shell that statusgen's runner uses.
-	res, err := w.procs.run(ctx, command{dir: w.repo, env: w.childEnv(), timeout: limit, apart: true,
+	env, err := w.keepTests()
+	if err != nil {
+		return row, o, err
+	}
+	res, err := w.procs.run(ctx, command{dir: w.repo, env: env, timeout: limit, apart: true,
 		argv: []string{"bash", "-o", "pipefail", "-c", c.Run}})
 	if err != nil {
 		return row, o, err
@@ -235,7 +263,12 @@ func (w *worker) row(ctx context.Context, c api.Check, arrange func() error) (ro
 		row.ExitCode = -1
 		return row, unknown("timed out after %s", limit), nil
 	}
-	return row, judge(c, res, w.repo), nil
+	if o = judge(c, res, w.repo); o.result == fact.Pass {
+		if o, err = w.tested(ctx, c); o.result == fact.Pass {
+			o.doubt = doubt(c, res)
+		}
+	}
+	return row, o, err
 }
 
 // judge asks statusgen whether the result is what the check wants. What comes before and after only takes a verdict away: it catches runs
@@ -259,6 +292,9 @@ func judge(c api.Check, res ran, dir string) outcome {
 		}
 		if res.complete && allSkipped(c.Run, res.output) {
 			return unknown("every test was skipped").absentHere()
+		}
+		if res.complete && endedEarly(c.Run, res.output) {
+			return unknown("its output does not end as that of a test run, so it does not show that a test ran").absentHere()
 		}
 		if x := noNumber(c, res); x != "" {
 			return unknown("%s", x).absentHere()

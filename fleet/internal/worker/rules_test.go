@@ -468,6 +468,17 @@ func TestTimeoutTellsNothing(t *testing.T) {
 	if row, o, err := w.row(t.Context(), w.spec.Checks[0], nil); err != nil || row.ExitCode != -1 || o.result != fact.Unknown || !strings.Contains(o.why, "timed out") {
 		t.Errorf("%+v %+v %v", row, o, err)
 	}
+	w.cfg.RowTimeout = time.Minute
+	short := ck("1", "sleep 1.5")
+	short.Timeout = "1s" // a check may ask for more time, and not for less
+	if _, o, err := w.row(t.Context(), short, nil); err != nil || o.result != fact.Pass {
+		t.Errorf("cut off after less than the usual time: %+v %v", o, err)
+	}
+	w.cfg.RowTimeout = time.Second
+	short.Timeout = "1m"
+	if _, o, err := w.row(t.Context(), short, nil); err != nil || o.result != fact.Pass {
+		t.Errorf("the time that it asks for is not given: %+v %v", o, err)
+	}
 	if lookTime(time.Hour, 10*time.Minute) != 35*time.Minute {
 		t.Error("no time is kept for sending the result")
 	}
@@ -511,6 +522,40 @@ func TestLookWithTheOldScripts(t *testing.T) {
 			t.Errorf("%s: %q", cmd, why)
 		}
 	}
+	w.spec.Old.Drop = []string{"added", "n2", "n3"}
+	w.spec.Checks = []api.Check{ck("1", "grep new added")}
+	if why := w.look(t.Context(), nil, time.Minute); !strings.Contains(why, "adds t*, t[n]ew, added, n2, 1 more.") {
+		t.Errorf("many files: %q", why)
+	}
+	// What the old files do not have yet says nothing against the work, if the brief gave the job those files.
+	w.spec.Old.Restore, w.spec.Old.Drop = nil, []string{"added"}
+	w.spec.Checks = []api.Check{ck("1", `grep new added || { echo "make: *** No rule to make target 'x'.  Stop."; exit 2; }`)}
+	for file, want := range map[string]string{"added": "", "tnew": "passes only because the change also edits or adds added."} {
+		w.spec.Brief = "---\nfiles:\n  - " + file + "\n---\n# T\n"
+		if why := w.look(t.Context(), nil, time.Minute); why != want && (want == "" || !strings.Contains(why, want)) {
+			t.Errorf("a brief that names %s: %q", file, why)
+		}
+	}
+	w.spec.Brief, w.spec.Checks[0].Expect = "---\nfiles:\n  - added\n---\n# T\n", []fact.Expect{{Kind: "exit", Op: "==", Value: "0"}, {Kind: "exit", Op: "unknown", Value: "2"}}
+	w.spec.Checks = append(w.spec.Checks, ck("2", "grep new tmod"))
+	if why := w.look(t.Context(), nil, time.Minute); !strings.Contains(why, "passes only because") { // it could not look, which is another matter
+		t.Errorf("no answer with the old files: %q", why)
+	}
+	w.spec.Old.Restore, w.spec.Old.Drop = nil, nil
+	mute := ck("1", "grep new tmod || exit 3")
+	mute.Expect = append(mute.Expect, fact.Expect{Kind: "exit", Op: "unknown", Value: "3"})
+	for what, x := range map[string]struct {
+		checks []api.Check
+		want   string // "" is that nobody is asked
+	}{
+		"one that gives no answer, and one that tells":  {[]api.Check{mute, ck("2", "grep new tmod")}, ""},
+		"it does not pass again with the change either": {[]api.Check{ck("1", "exit 1")}, "Check 1 does not give the same result"},
+	} {
+		w.spec.Checks = x.checks
+		if why := w.look(t.Context(), map[string]time.Duration{"2": 1}, time.Minute); why != x.want && (x.want == "" || !strings.Contains(why, x.want)) {
+			t.Errorf("%s: %q", what, why)
+		}
+	}
 }
 
 // Checks that took most of the time leave none for the question, and stay a pass. A check that was ended by something else has no result.
@@ -528,6 +573,9 @@ func TestLookNeverCostsThePass(t *testing.T) {
 		t.Errorf("%+v %v after %s", r, err, time.Since(at))
 	}
 	w.spec.LimitSecs = 3600
+	if err := w.freshRow(t.Context()); err != nil { // the time may have run out in the middle of making one
+		t.Fatal(err)
+	}
 	asked := filepath.Join(w.cfg.Dir, "..", "asked")
 	_ = os.Remove(asked)
 	ctx, cancel := context.WithCancel(t.Context())
@@ -542,6 +590,27 @@ func TestLookNeverCostsThePass(t *testing.T) {
 	w.spec.Checks = []api.Check{slow}
 	if r, err := w.check(t.Context()); err == nil {
 		t.Errorf("without a repository: %+v", r)
+	}
+}
+
+// A row that finds no clean checkout after another one is no pass, and the rows before it count. Before the first row it is the
+// worker's own trouble, and there is no result.
+func TestNoCheckoutAfterARow(t *testing.T) {
+	c := newController(t, "check")
+	w := inside(t, c)
+	if err := w.checkout(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	good := w.pure.main
+	for _, first := range []bool{true, false} {
+		w.pure.main = "no-commit"
+		if _, o, err := w.row(t.Context(), ck("1", "true"), nil); first != (err != nil) || !first && (o.result != fact.Unknown || o.absent || !strings.Contains(o.why, "no clean checkout after an earlier row")) {
+			t.Errorf("first %v: %+v %v", first, o, err)
+		}
+		w.pure.main = good
+		if _, o, err := w.row(t.Context(), ck("1", "true"), nil); err != nil || o.result != fact.Pass {
+			t.Errorf("%+v %v", o, err)
+		}
 	}
 }
 

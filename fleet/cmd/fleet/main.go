@@ -17,6 +17,7 @@ import (
 	"path"
 	"path/filepath"
 	"runtime/debug"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -96,7 +97,13 @@ func main() {
 		if len(args) != 1 {
 			err = errors.New("submit needs a file")
 		} else if b, err = os.ReadFile(args[0]); err == nil {
-			err = call(ctx, "POST", "/api/jobs", b)
+			var left []string
+			if b, left, err = submission(b); err == nil {
+				err = call(ctx, "POST", "/api/jobs", b)
+			}
+			for _, l := range left {
+				_, _ = fmt.Fprintln(stderr, "left out:", l)
+			}
 		}
 	case "approve", "release", "cancel":
 		if len(args) == 0 || cmd == "approve" && len(args) != 2 {
@@ -134,6 +141,73 @@ func main() {
 		_, _ = fmt.Fprintln(stderr, "fleet:", err)
 		os.Exit(1)
 	}
+}
+
+// submission is what the controller takes of a file that "briefs import --json" made. A brief that could not be read is no job: it is
+// left out, with the reason. One that waits for others goes along, because its job waits for them too. Anything else in the file is passed
+// on as it stands, for the controller to judge.
+func submission(file []byte) (body []byte, left []string, err error) {
+	var jobs []json.RawMessage
+	if err := json.Unmarshal(file, &jobs); err != nil {
+		return nil, nil, fmt.Errorf("the file is no list of jobs: %w", err)
+	}
+	out := []json.RawMessage{}
+	for _, raw := range jobs {
+		var j struct {
+			Key, Brief, Done, Hold string
+			Unread                 bool
+		}
+		if err := json.Unmarshal(raw, &j); err != nil {
+			return nil, nil, fmt.Errorf("the file is no list of jobs: %w", err)
+		}
+		if j.Unread || j.Key != "" && j.Brief == "" && j.Done == "" {
+			why := j.Hold
+			if why == "" {
+				why = "it has no text"
+			}
+			left = append(left, j.Key+": "+why)
+			continue
+		}
+		if raw, err = without(raw, "waits", "unread"); err != nil {
+			return nil, nil, err
+		}
+		out = append(out, raw)
+	}
+	if len(out) == 0 && len(left) > 0 {
+		return nil, left, errors.New("nothing in the file can be submitted")
+	}
+	body, err = json.Marshal(out)
+	return body, left, err
+}
+
+// without leaves names out of an object and keeps the rest as it is, also a name that stands twice, which the controller refuses.
+func without(object json.RawMessage, names ...string) (json.RawMessage, error) {
+	d := json.NewDecoder(bytes.NewReader(object))
+	if t, err := d.Token(); err != nil || t != json.Delim('{') {
+		return object, err
+	}
+	out := []byte("{")
+	for d.More() {
+		var v json.RawMessage
+		k, err := d.Token()
+		if err == nil {
+			err = d.Decode(&v)
+		}
+		if err != nil {
+			return nil, err
+		}
+		if name, _ := k.(string); !slices.Contains(names, name) {
+			if len(out) > 1 {
+				out = append(out, ',')
+			}
+			quoted, err := json.Marshal(name)
+			if err != nil {
+				return nil, err
+			}
+			out = append(append(append(out, quoted...), ':'), v...)
+		}
+	}
+	return append(out, '}'), nil
 }
 
 // stop asks again every second, each time on a new connection and without giving up the earlier ones: a request to a controller that

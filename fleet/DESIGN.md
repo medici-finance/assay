@@ -73,9 +73,16 @@ test fails for a route that is not in its list. Adding one: a line there and a l
    look" do not count), and with the change but
    the old scripts, tests and build files, where all must pass. Otherwise the job waits for the owner with the reason, even if this
    commit was approved before. A new symbolic link is held too. Program source, new tests and documentation that the brief does not name are not held at first, but are
-   undone for the second run. Not seen by this: a change to the compiled program that a check runs, a check that bad work satisfies, and
-   a data file that the brief names and that a check reads (a list of cases, a checksum, a stamp). Those are left to the review, which is
-   told to look for them, and to the owner for as long as `merge_mode` is `approve`. If the owner approves the job, the worker also names
+   undone for the second run. So are lists of what a check ignores, knows or expects, by their name (`lists` in the same file).
+   Not undone is what is the work itself: a module, if the checks run nothing but new or edited tests that they name; and the only file
+   that a brief names beside new tests, unless it is a test or can switch a check off. That an old test file or makefile lacks the new test or target says nothing against the work either.
+   The owner also looks when no check runs the work: all of them only read, list, format or compile files although the change has program
+   source, or compare files that the change wrote, or take the words of a failed test run as well (`internal/brief/weak.go`); when `go.mod`
+   takes packages out of `./...`; and when a failing test counts as passed because it is marked as still to do, or a command that is meant to refuse crashed.
+   Not seen by this: a change to the compiled program that a check runs, a check that bad work satisfies, a test that asserts nothing, a
+   program that judges itself, a failure that a new script swallows, and other data that the brief names and that a check reads. Those are
+   left to the review, whose instructions name each of them and which hears what passed without an earlier commit of the change, and to
+   the owner for as long as `merge_mode` is `approve`. If the owner approves the job, the worker also names
    every check that passes without the change (`jobs.idle`): it is in the job's history and in what the owner reads when asked again. The
    first approval comes before any check has run, so there it is not known yet.
 6. Only the exact candidate commit that passed is landed. If main moved, a new candidate is made and checked.
@@ -128,7 +135,7 @@ briefs that can start and landed ones whose checks are owed; not one that an ope
 a branch is named after. A job that
 no worker has had follows its brief: text, checks and gate are replaced, and it is cancelled when the brief is removed or parked, and
 queued again when the brief comes back. After that the brief is frozen and a change is only noted in the job's history. What the
-owner cancelled or released stays so, but a release does not start a job whose brief cannot be read. The whole pass is one transaction; when main cannot be read, nothing changes and the board says why.
+owner cancelled or released stays so, but a job that no worker has had and whose brief cannot be read is not released: the owner is told why. Files that look like briefs and have no number are named in the note of the pass. The whole pass is one transaction; when main cannot be read, nothing changes and the board says why.
 
 ## What the fleet asks statusgen
 
@@ -157,19 +164,22 @@ The fleet adds only this:
   Exit 0 that is only implied does not save it, a stated `exit == 0` does. `exit >= 1` stays: it says that the command must fail. `exit <= 1`
   stays for one plain call of grep, diff or cmp, where 1 is an answer, if something else says which answer is wanted.
 * **No answer is no pass.** A check ends as pass, fail or no answer. No answer is what a missing program, a run out of time, a run without
-  tests, an output too large to keep, or an exit that means "could not look" gives. A run in which every test was skipped is one without
-  tests, as far as its output says so (`internal/worker/answer.go`; plain `go test` without `-v` does not). `<= N` on output needs a line
+  tests, an output too large to keep, or an exit that means "could not look" gives. A run in which every test was skipped, or
+  is expected to fail, is one without tests, as far as its output says so (`internal/worker/answer.go`). `go test` is asked, whatever the
+  command is: `GOFLAGS` has it keep each test program, and after a pass the worker runs that once more with `-test.v` beside the check's own
+  output (`internal/worker/ran.go`). No answer is also what a program gives that ends with 0 before its tests, and a fuzz test without seeds.
+  A command that sets `GOFLAGS` itself is judged by its output alone. `<= N` on output needs a line
   that is a number, not just one that ends in a digit. No answer is stored as such (`evidence.unknown`).
 * **What it holds although statusgen would let it start:** a brief that is in progress under the old tools, one with an open pull request,
   one with a check that waits, and two more. `blocked-by:` with other words than `env`: statusgen acts on `env` alone, and what somebody
   wrote there in words is no permission. An open hold with `on-card: true`: statusgen lets the work start and has the question answered on the
   sign-off card, but the fleet makes no such card and takes its own landing for done, so the work and all that depends on it would land
   before anybody has ruled. `tools/agree/start.py` compares the two answers for every brief and prints each difference.
-* **What cannot be read.** A brief is held alone if its file (bad YAML, no closed frontmatter, a key given twice, empty, a symbolic link) or
-  one of its records cannot be read, and the board names the file and the reason. Nothing that depends on it starts, also when the fleet
+* **What cannot be read.** A brief is held alone if its file (bad YAML, no closed frontmatter, a key given twice, empty, no `schema:`, not UTF-8, a merge conflict, a link, a directory, a submodule),
+  its name (`Brief-07-x.md`, `brief-7-x.md`) or one of its records cannot be read, or if two files have its number: neither is picked, and the board names the file and the reason. Nothing that depends on it starts, also when the fleet
   landed it before, because it may have been withdrawn since. Its job is cancelled while it waits and comes back when the file is repaired; it
   is never taken for withdrawn or finished, and keeps the text that was read last. If the board as a whole cannot be read, nothing changes:
-  no such commit, no repository, no streams, a stream's README or a finding that cannot be read, a git that fails, a shallow clone.
+  no such commit, no repository, no streams, a stream's README or a finding that cannot be read, a stream or its records that are a link or a submodule, a git that fails, a shallow clone.
 
 The checks are frozen as statusgen reads them, typed expectations included, with the hash of their JSON (`jobs.checks_sha`). Reading the
 whole of this repository takes about 15 seconds of one processor, so intake reads at most once a minute.

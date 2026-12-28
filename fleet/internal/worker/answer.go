@@ -70,15 +70,22 @@ var (
 	colour   = regexp.MustCompile("\x1b\\[[0-9;]*m")
 	goTest   = regexp.MustCompile(`\bgo\s+(?:-C\s+\S+\s+)?test\b`)
 	goResult = regexp.MustCompile(`(?m)(?:^|")\s*--- (PASS|SKIP|FAIL): `) // the quote: go test -json
-	goEnd    = regexp.MustCompile(`(?m)^ok\s+\S+\s.*$`)
-	unittest = regexp.MustCompile(`(?m)^Ran (\d+) tests? in [0-9.]+s\s+OK(?: \((.*)\))?$`)
-	skipped  = regexp.MustCompile(`\bskipped=(\d+)`)
-	// The last line of pytest, the counts of node --test, and those of jest and vitest, when nothing in them ran.
+	goEnd    = regexp.MustCompile(`(?m)^ok\s+\S+\s.*`)
+	// The last line of pytest, the counts of node --test, and those of jest and vitest, when nothing in them ran. A test that is expected
+	// to fail, or still to do, shows nothing when it fails.
 	noneRan = []*regexp.Regexp{
-		regexp.MustCompile(`(?m)^(?:=+ )?(?:no tests ran|(?:\d+ (?:deselected|warnings?), )*\d+ (?:skipped|deselected)(?:, \d+ (?:skipped|deselected|warnings?))*) in [0-9.]+s\b`),
+		regexp.MustCompile(`(?m)^(?:=+ )?(?:no tests ran|(?:\d+ warnings?, )*\d+ (?:skipped|deselected|xfailed)(?:, \d+ (?:skipped|deselected|xfailed|warnings?))*) in [0-9.]+s\b`),
 		regexp.MustCompile(`(?m)^(?:#|ℹ) tests \d+\n(?:(?:#|ℹ) suites \d+\n)?(?:#|ℹ) pass 0\n(?:#|ℹ) fail 0$`),
 		regexp.MustCompile(`(?m)^\s*Tests:?\s+(?:no tests|(?:\d+ (?:skipped|todo|total)[,|\s]*)+(?:\(\d+\))?)$`),
 	}
+	unittest     = regexp.MustCompile(`(?m)^Ran (\d+) tests? in [0-9.]+s\s+OK(?: \((.*)\))?$`)
+	notRun       = regexp.MustCompile(`\b(?:skipped|expected failures)=(\d+)`)
+	unittestPass = regexp.MustCompile(`(?m) \.\.\. ok$|^[sxu]*\.[.sxu]*$`) // one test, with -v and without
+	tapPlan      = regexp.MustCompile(`(?m)^1\.\.[1-9]\d*\b`)
+	tapLine      = regexp.MustCompile(`(?mi)^\s*(not )?ok \d+\b(?: -)?([^#\n]*)(# (?:skip|todo))?`)
+	nodeTodo     = regexp.MustCompile(`(?m)^\s*✖ (.+?)(?: \([0-9.]+ms\))? # TODO`)
+	nodePass     = regexp.MustCompile(`(?m)^(?:#|ℹ) pass ([1-9]\d*)$`)
+	nodeFile     = regexp.MustCompile(`(?m)^(?:ok \d+ - |✔ )\S+\.[cm]?[jt]s(?: \([0-9.]+ms\))?$`)
 )
 
 // allSkipped: a test run says that it skipped all its tests. For go test only -v and -json show that. Several of its commands are told
@@ -88,19 +95,28 @@ func allSkipped(run string, out []byte) bool {
 	if slices.ContainsFunc(noneRan, func(re *regexp.Regexp) bool { return re.Match(out) }) {
 		return true
 	}
-	for _, m := range unittest.FindAllSubmatch(out, -1) {
-		skips := "0"
-		if s := skipped.FindSubmatch(m[2]); s != nil {
-			skips = string(s[1])
+	from := 0
+	for _, at := range unittest.FindAllSubmatchIndex(out, -1) {
+		n, _ := strconv.Atoi(string(out[at[2]:at[3]]))
+		for _, k := range notRun.FindAllSubmatch(out[at[0]:at[1]], -1) { // a class that is skipped as a whole counts here and not as a test
+			skips, _ := strconv.Atoi(string(k[1]))
+			n -= skips
 		}
-		if string(m[1]) == skips {
+		if n <= 0 && !unittestPass.Match(out[from:at[0]]) {
 			return true
 		}
+		from = at[1]
+	}
+	if m := nodePass.FindSubmatch(out); m != nil && strconv.Itoa(len(nodeFile.FindAll(out, -1))) == string(m[1]) {
+		return true // node counts a file without a test as a test that passed
+	}
+	if lines := tapLine.FindAllSubmatch(out, -1); tapPlan.Match(out) && len(lines) > 0 &&
+		!slices.ContainsFunc(lines, func(m [][]byte) bool { return len(m[3]) == 0 }) {
+		return true
 	}
 	parts := [][]byte{out}
 	if len(goTest.FindAllString(run, -1)) > 1 && !strings.Contains(run, "...") {
-		parts = nil
-		from := 0
+		parts, from = nil, 0
 		for _, at := range goEnd.FindAllIndex(out, -1) {
 			parts = append(parts, out[from:at[1]])
 			from = at[1]
@@ -111,4 +127,35 @@ func allSkipped(run string, out []byte) bool {
 		all := goResult.FindAllSubmatch(b, -1)
 		return len(all) > 0 && !slices.ContainsFunc(all, func(m [][]byte) bool { return string(m[1]) != "SKIP" })
 	})
+}
+
+var (
+	pyRunner = regexp.MustCompile(`^\s*(?:cd [^\s;&|]+ && )?(?:python3?(?: -[BIu])* -m (?:unittest|pytest)|pytest)\b[^|;&<>` + "`" + `$()\n]*$`)
+	noReport = regexp.MustCompile(`\s(?:-qq|-q.*\s-q|--co\b|--collect-only|--no-summary|-h|--help|--version)`)
+	pyReport = regexp.MustCompile(`\b\d+ [a-z]+(?:, \d+ [a-z]+)* in [0-9.]+s\b`)
+)
+
+// endedEarly: a test run of Python that is all of the command ended with success and without its last lines, so something ended it before.
+func endedEarly(run string, out []byte) bool {
+	return pyRunner.MatchString(run) && !noReport.MatchString(run) && !pyReport.Match(colour.ReplaceAll(out, nil))
+}
+
+var crash = regexp.MustCompile(`(?m)^Traceback \(most recent call last\):$|^panic: |^goroutine \d+ \[running\]:$|^\s+at .*\(?node:internal/modules/`)
+
+const marked = "a test fails, and counts as passed because it is marked as still to do: "
+
+// doubt says why a pass may be none, though that cannot be told from the output alone, so that the owner looks; "" when it does not.
+func doubt(c api.Check, res ran) string {
+	for _, m := range tapLine.FindAllSubmatch(res.output, -1) {
+		if len(m[1]) > 0 && bytes.EqualFold(m[3], []byte("# todo")) {
+			return marked + tail(bytes.TrimSpace(m[2]), 100)
+		}
+	}
+	if m := nodeTodo.FindSubmatch(colour.ReplaceAll(res.output, nil)); m != nil {
+		return marked + tail(m[1], 100)
+	}
+	if res.exit != 0 && crash.Match(res.stderr) && !slices.ContainsFunc(c.Expect, func(x fact.Expect) bool { return x.Kind != "exit" }) {
+		return "it wants the command to fail, and the command crashed, which need not be the refusal that is meant"
+	}
+	return ""
 }

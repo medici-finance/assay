@@ -4,12 +4,14 @@
 package brief
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"maps"
+	"os/exec"
 	"path"
 	"regexp"
 	"slices"
@@ -24,12 +26,15 @@ import (
 
 // Board is every brief at one commit, with what statusgen decides about it.
 type Board struct {
-	Commit string
-	Notes  []string // what statusgen could not read, though it still has an answer
-	tree   *tree.Tree
-	board  *board.Board
-	unread map[string]string  // a brief's path -> what of it cannot be read
-	lost   map[fact.ID]string // the briefs that are not on the board, because their file cannot be read at all, and its path
+	Commit  string
+	Notes   []string // what statusgen could not read, though it still has an answer
+	tree    *tree.Tree
+	board   *board.Board
+	unread  map[string]string  // a brief's path -> what of it cannot be read
+	lost    map[fact.ID]string // the briefs that are not on the board, because their file cannot be read at all, and its path
+	unclear map[string]bool    // the paths of the briefs of which nobody can say which text counts, see unsure
+	// Unnamed are the files that look like briefs and have no number to go by, so that nothing can be held for them.
+	Unnamed []string
 }
 
 // Read asks statusgen about the commit in the repository at dir, which may be bare. repo is its owner/name; "" takes it from the
@@ -47,8 +52,6 @@ func Read(ctx context.Context, dir, commit, repo string, branches []string) (*Bo
 		return nil, err
 	}
 	switch {
-	case ctx.Err() != nil:
-		return nil, ctx.Err()
 	case t.Git.Err != nil:
 		return nil, fmt.Errorf("git history: %w", t.Git.Err)
 	case t.Git.Shallow:
@@ -57,18 +60,18 @@ func Read(ctx context.Context, dir, commit, repo string, branches []string) (*Bo
 	if branches != nil { // for the queue alone: nothing else of the forge was asked for
 		t.Heads = &tree.Forge{Branches: tree.Read(branches...), At: t.Now, Missing: map[string]string{"prs": tree.NotAsked, "issues": tree.NotAsked, "cards": tree.NotAsked}}
 	}
-	b := &Board{Commit: commit, tree: t, unread: map[string]string{}, lost: map[fact.ID]string{}}
-	about := map[string]string{} // a brief's file, or the directory with its records -> the brief's file
-	for _, br := range t.ByID {
-		if br.Path != "" {
-			about[br.Path] = br.Path
-			about[path.Join(path.Dir(br.Path), "records", br.ID.Num())] = br.Path
-		}
+	b := &Board{Commit: commit, tree: t, unread: map[string]string{}, lost: map[fact.ID]string{}, unclear: map[string]bool{}}
+	files, err := listed(ctx, dir, commit)
+	if err != nil {
+		return nil, err
 	}
+	// Git has no object for a submodule, and says so as if the repository were damaged. That is about this one path.
+	ofGit := func(g tree.Gap) bool { return ofGit(g.Why) && files[g.Path] != submodule }
+	about := map[string]string{} // a file that cannot be read -> the brief's file, or what stands for it where there is none
 	gaps := slices.Clone(t.Gaps)
-	for i, g := range gaps { // first what is about a brief that the board does not know, or about a second file with its number
+	for i, g := range gaps {
 		id := idOf(g.Path)
-		if !g.Blocks || ofGit(g.Why) || id == "" || about[g.Path] != "" || about[path.Dir(g.Path)] != "" {
+		if id == "" {
 			continue
 		}
 		to := b.lost[id]
@@ -78,24 +81,23 @@ func Read(ctx context.Context, dir, commit, repo string, branches []string) (*Bo
 			to = g.Path
 			b.lost[id] = to
 		}
-		if gaps[i].Why = b.whyLost(ctx, dir, g); to != g.Path {
-			gaps[i].Why = g.Path + ": " + gaps[i].Why
-		}
-		about[g.Path] = to
-		if stream, _, in := strings.Cut(g.Path, "/records/"); in {
-			about[path.Join(stream, "records", id.Num())] = to
-		} else {
-			about[path.Join(path.Dir(g.Path), "records", id.Num())] = to
+		gaps[i].Why = b.whyLost(files, g.Path, g.Why)
+		if about[g.Path] = to; to != g.Path && path.Ext(g.Path) == ".md" { // the second file with this number
+			b.unclear[to] = true
+			gaps[i].Why = secondFile + g.Path + ": " + gaps[i].Why
 		}
 	}
+	gaps = append(gaps, b.unseen(files, about)...)
+	torn, err := b.torn(ctx, dir, about)
+	if err != nil {
+		return nil, err
+	}
+	gaps = append(gaps, torn...)
 	var bad []error
 	for _, g := range gaps {
 		say := strings.TrimPrefix(g.Path+": "+g.Why, ": ")
 		of := about[g.Path]
-		if of == "" {
-			of = about[path.Dir(g.Path)] // one record
-		}
-		if g.Blocks && of != "" && !ofGit(g.Why) {
+		if g.Blocks && of != "" && !ofGit(g) {
 			b.unread[of] = strings.TrimPrefix(b.unread[of]+"; "+g.Why, "; ")
 		} else if g.Blocks {
 			bad = append(bad, errors.New(say))
@@ -107,7 +109,6 @@ func Read(ctx context.Context, dir, commit, repo string, branches []string) (*Bo
 	}
 	// As in statusgen's own queue: work that landed and that no record mentions yet is not handed out again.
 	landed, unproven := gate.Reconcile(t, fact.Actor{})
-	landed = slices.DeleteFunc(landed, func(e fact.Event) bool { return e.Delivery == nil })
 	b.board = board.Build(t, board.Options{Landed: landed, Unproven: unproven})
 	return b, nil
 }
@@ -135,16 +136,161 @@ func ofGit(why string) bool {
 	return strings.HasPrefix(why, "git ") || strings.HasSuffix(why, "no such object")
 }
 
-// whyLost says why a brief file cannot be read, so that its owner sees what to do.
-func (b *Board) whyLost(ctx context.Context, dir string, g tree.Gap) string {
-	if mode, err := git(ctx, dir, "ls-tree", b.Commit, "--", g.Path); err == nil && strings.HasPrefix(mode, "120000 ") {
-		return "it is a symbolic link"
+const (
+	submodule = "160000"
+	link      = "120000"
+	directory = "directory"
+)
+
+// listed are the files of the streams at the commit, and the directories that are named as files, with their mode.
+func listed(ctx context.Context, dir, commit string) (map[string]string, error) {
+	out, err := git(ctx, dir, "ls-tree", "-r", "-z", commit, "--", "docs/streams/", "docs/archive/")
+	if err != nil {
+		return nil, err
 	}
-	if text, err := b.tree.Read(g.Path); err == nil && len(text) == 0 {
-		return "it is empty"
+	modes := map[string]string{}
+	for _, l := range strings.Split(strings.TrimSuffix(out, "\x00"), "\x00") {
+		meta, p, _ := strings.Cut(l, "\t")
+		mode, _, _ := strings.Cut(meta, " ")
+		modes[p] = mode
+		parts := strings.Split(p, "/")
+		for i := 3; i < len(parts)-1; i++ {
+			if strings.HasSuffix(parts[i], ".md") {
+				modes[strings.Join(parts[:i+1], "/")] = directory
+			}
+		}
+		// Without these the stream would look empty, or as if nothing in it had ever been done.
+		stream := len(parts) == 3 && path.Ext(p) == "" && (mode == submodule || mode == link)
+		if stream || len(parts) == 4 && parts[3] == "records" {
+			return nil, fmt.Errorf("%s is no directory", p)
+		}
 	}
-	return g.Why
+	return modes, nil
 }
+
+// likeBrief is a file that somebody means for a brief: near enough to brief-NN-words.md to be a slip.
+var likeBrief = regexp.MustCompile(`(?i)^brief(?:[-_ .]*0*(\d+[a-z]?)(?:[-_ .].*)?|[-_ ].*)\.md$`)
+
+// unseen are the files of the streams on the board that look like briefs and that statusgen passes over without a word: it takes them for
+// notes, or for the second file of a brief of which it has read another. Each is held under its number.
+func (b *Board) unseen(files, about map[string]string) (gaps []tree.Gap) {
+	streams := map[string]bool{}
+	for _, s := range b.tree.Streams {
+		streams[s.Name] = true
+		for _, br := range s.Briefs {
+			if b.tree.ByID[br.ID] == br {
+				about[br.Path] = br.Path
+			}
+		}
+	}
+	for _, p := range slices.Sorted(maps.Keys(files)) {
+		parts := strings.Split(p, "/")
+		if len(parts) != 4 || parts[1] != "streams" || !streams[parts[2]] || about[p] != "" {
+			continue
+		}
+		m := likeBrief.FindStringSubmatch(parts[3])
+		if m == nil {
+			continue
+		}
+		num := strings.ToLower(m[1])
+		if len(strings.TrimRight(num, "abcdefghijklmnopqrstuvwxyz")) == 1 {
+			num = "0" + num
+		}
+		if !fact.BriefNum(num) {
+			b.Unnamed = append(b.Unnamed, p)
+			continue
+		}
+		id := fact.ID(parts[2] + "/" + num)
+		why := b.whyLost(files, p, "")
+		if idOf(p) != id {
+			why = "its name must be brief-" + num + "-<words>.md"
+		}
+		to := b.lost[id]
+		if br := b.tree.ByID[id]; br != nil {
+			if to = br.Path; to == "" { // held already, as a row of the board without a file
+				b.Unnamed = append(b.Unnamed, p)
+				continue
+			}
+			b.unclear[to] = true
+			why = secondFile + p
+		} else if to == "" || !strings.HasSuffix(to, ".md") { // only its records were known
+			b.lost[id], to = p, p
+		} else {
+			why = secondFile + p
+		}
+		about[p] = to
+		gaps = append(gaps, tree.Gap{Path: p, Why: why, Blocks: true})
+	}
+	return gaps
+}
+
+// whyLost says why a brief file cannot be read, so that its owner sees what to do. why is what statusgen says.
+func (b *Board) whyLost(files map[string]string, p, why string) string {
+	switch files[p] {
+	case submodule:
+		return "it is a submodule"
+	case link:
+		return "it is a symbolic link"
+	case directory:
+		return "it is a directory"
+	}
+	text, err := b.tree.Read(p)
+	switch {
+	case err != nil:
+		return cmp.Or(why, err.Error())
+	case len(text) == 0:
+		return "it is empty"
+	case conflict.Match(text):
+		return inConflict
+	case bytes.HasPrefix(text, []byte("\xef\xbb\xbf")), bytes.HasPrefix(text, []byte("\xff\xfe")), bytes.HasPrefix(text, []byte("\xfe\xff")):
+		return "it starts with a byte order mark; it must be plain UTF-8"
+	case bytes.HasPrefix(text, []byte("---\r")) && !bytes.Contains(text, []byte("\n")):
+		return "its lines end in CR alone"
+	case why != "":
+		return why
+	case !bytes.HasPrefix(text, []byte("---")):
+		return "it has no frontmatter"
+	}
+	return "its frontmatter names no schema, as in schema: brief-v2"
+}
+
+// conflict is what git leaves in a file that it could not merge.
+var conflict = regexp.MustCompile(`(?ms)^<{7} .*^={7}\r?$.*^>{7} `)
+
+// unsure is a brief that can be read, and still nobody can say which text counts: another file has its number too, or both sides of a
+// merge are in it. Its records may be about the other one, so it does not count as done either.
+func (b *Board) unsure(id fact.ID) bool {
+	br := b.tree.ByID[id]
+	return br != nil && b.unclear[br.Path]
+}
+
+// torn finds the briefs that can be read although a merge was left unfinished in them.
+func (b *Board) torn(ctx context.Context, dir string, about map[string]string) (gaps []tree.Gap, err error) {
+	out, err := git(ctx, dir, "grep", "-l", "-z", "-E", "^<{7} ", b.Commit, "--", "docs/streams", "docs/archive")
+	var none *exec.ExitError
+	if errors.As(err, &none) && none.ExitCode() == 1 {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range strings.Split(out, "\x00") {
+		p = strings.TrimPrefix(p, b.Commit+":")
+		if about[p] != p || b.lost[idOf(p)] == p {
+			continue
+		}
+		if text, err := b.tree.Read(p); err == nil && conflict.Match(text) {
+			b.unclear[p] = true
+			gaps = append(gaps, tree.Gap{Path: p, Why: inConflict, Blocks: true})
+		}
+	}
+	return gaps, nil
+}
+
+const (
+	inConflict = "it holds an unresolved merge conflict"
+	secondFile = "there is a second file with its number, "
+)
 
 // Job mirrors control.NewJob.
 type Job struct {
@@ -173,10 +319,15 @@ func (b *Board) Jobs(mine ...string) []Job {
 	out := []Job{}
 	mine = slices.DeleteFunc(slices.Clone(mine), func(id string) bool {
 		br := b.tree.ByID[fact.ID(id)]
-		return br != nil && br.State.Status == fact.Withdrawn || b.lost[fact.ID(id)] != ""
+		return br != nil && (br.State.Status == fact.Withdrawn || b.unsure(br.ID)) || b.lost[fact.ID(id)] != ""
 	})
+	seen := map[fact.ID]bool{}
 	for _, d := range b.board.Decisions {
 		br := b.tree.ByID[d.ID]
+		if seen[d.ID] { // two files with one number: one job, which is held
+			continue
+		}
+		seen[d.ID] = true
 		if br.State.Status == fact.Withdrawn || br.Placeholder {
 			continue
 		}
@@ -195,7 +346,7 @@ func (b *Board) job(d *board.Decision, br *tree.Brief, mine []string) Job {
 	j := Job{Key: string(br.ID), Title: br.Title, BriefPath: br.Path, Gate: "model", Depends: []string{}, Checks: []api.Check{}}
 	var hold []string
 	if br.Path == "" {
-		hold = append(hold, "the board lists it but there is no brief file")
+		hold, j.Unread = append(hold, "the board lists it but there is no brief file"), true
 	} else if text, err := b.tree.Read(br.Path); err != nil {
 		hold = append(hold, "its file cannot be read: "+err.Error())
 	} else {
@@ -204,6 +355,10 @@ func (b *Board) job(d *board.Decision, br *tree.Brief, mine []string) Job {
 	if why := b.unread[br.Path]; why != "" {
 		hold = append(hold, "a part of it cannot be read: "+first(why, 300))
 		j.Unread = br.Meta == nil || len(br.Checks) == 0
+	}
+	j.Unread = j.Unread || b.unsure(br.ID)
+	if _, said, ok := strings.Cut(briefKey(br.Name), "/"); ok && said != br.ID.Num() && strings.TrimLeft(said, "0") == strings.TrimLeft(br.ID.Num(), "0") {
+		hold = append(hold, "its file says number "+br.ID.Num()+" and its text "+said+", so what depends on "+said+" does not find it")
 	}
 	if br.BlockedBy != "" {
 		hold = append(hold, "blocked by "+first(br.BlockedBy, 200))
@@ -230,10 +385,11 @@ func (b *Board) job(d *board.Decision, br *tree.Brief, mine []string) Job {
 	status := br.State.Status
 	done := func(id string) bool {
 		o := b.tree.ByID[fact.ID(id)]
-		return slices.Contains(mine, id) || o != nil && (o.State.Status == fact.Verified || o.State.Status == fact.Done)
+		return slices.Contains(mine, id) || o != nil && !b.unsure(o.ID) && (o.State.Status == fact.Verified || o.State.Status == fact.Done)
 	}
 	unmet := map[string]bool{}
 	waits := false
+	var after []string // also what is in no list of the brief, as a handover is
 	for _, r := range d.Reasons {
 		switch r.Code {
 		case board.StreamCap, board.SerialUnknown, board.SpanCap, board.DriveCap, board.NotOpen, board.NoBrief, board.Environment:
@@ -248,7 +404,10 @@ func (b *Board) job(d *board.Decision, br *tree.Brief, mine []string) Job {
 			}
 			o := b.tree.ByID[fact.ID(r.Ref)]
 			if o != nil && r.State == fact.Fail && r.Owner != "human" && !done(r.Ref) && o.State.Status != fact.Withdrawn && !o.Archived {
-				waits = waits || !r.Advisory
+				if !r.Advisory {
+					waits = true
+					after = append(after, r.Ref)
+				}
 				continue
 			}
 		}
@@ -256,9 +415,12 @@ func (b *Board) job(d *board.Decision, br *tree.Brief, mine []string) Job {
 			hold = append(hold, say(r))
 		}
 	}
-	for _, dep := range slices.Concat(br.Depends, edges(br.Gates)) {
+	for _, dep := range slices.Concat(br.Depends, edges(br.Gates), after) {
 		if o := b.tree.ByID[fact.ID(dep)]; o != nil && (done(dep) || unmet[dep]) && !slices.Contains(j.Depends, dep) {
 			j.Depends = append(j.Depends, dep)
+		}
+		if b.unsure(fact.ID(dep)) && status != fact.Implemented {
+			hold = append(hold, "waits for "+dep+", of which it is not clear what it says")
 		}
 	}
 	for _, h := range d.Holds {
@@ -271,6 +433,7 @@ func (b *Board) job(d *board.Decision, br *tree.Brief, mine []string) Job {
 
 	switch {
 	case done(j.Key):
+		j.Unread = false  // its text is needed no more
 		j.Done = b.Commit // when who delivered it is not known, this is still true of this commit
 		if s := br.State.Delivery; s != nil && !slices.Contains(mine, j.Key) && len(s.Commit) == 40 {
 			j.Done = s.Commit
@@ -362,6 +525,9 @@ func (b *Board) summarize(w io.Writer) {
 	}
 	for _, n := range b.Notes {
 		_, _ = fmt.Fprintln(w, "note:", n)
+	}
+	for _, p := range b.Unnamed {
+		_, _ = fmt.Fprintln(w, "left out:", p, "looks like a brief, and its name is none")
 	}
 	_, _ = fmt.Fprintf(w, "%d briefs: %v\n", len(b.board.Decisions)+len(b.lost), status)
 	_, _ = fmt.Fprintf(w, "%d checks, of which a worker can run and judge %d\n", total, runs)

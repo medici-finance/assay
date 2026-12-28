@@ -2,10 +2,14 @@ package control
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
+	"github.com/medici-finance/assay/fleet/internal/brief"
 	"github.com/medici-finance/assay/fleet/internal/forge"
 )
 
@@ -35,6 +39,7 @@ func TestWhenIntakeReads(t *testing.T) {
 	r, c := intakeRig(t)
 	ctx := context.Background()
 	r.board(t, "active", map[string]testBrief{"01": {status: "todo"}})
+	r.expect(t, "tried", "true", `SELECT (intake_try IS NULL)::text FROM control`)
 	for _, s := range []string{`intake='off'`, `intake='on', stopped=true`, `stopped=false, intake_try=now()-interval '50 seconds'`} {
 		r.sql(t, `UPDATE control SET `+s)
 		c.mainAt = time.Time{}
@@ -44,6 +49,7 @@ func TestWhenIntakeReads(t *testing.T) {
 	r.sql(t, `UPDATE control SET intake_try=now()-interval '70 seconds'`)
 	ok(t, c.intake(ctx))
 	r.expect(t, "a minute later", r.head(t), seenMain)
+	r.expect(t, "when", "true", `SELECT (intake_at>now()-interval '1 minute')::text FROM control`)
 	looks := func(age string) bool {
 		f := &faulty{Forge: r.forge}
 		c.Forge = f
@@ -99,6 +105,16 @@ func TestIntakeReadsTheNewestMain(t *testing.T) {
 	}
 }
 
+func TestShortListInTheNote(t *testing.T) {
+	five := []string{"a", "b", "c", "d", "e"}
+	if a, b := few(five, "; "), few(append(five, "f", "g"), "; "); a != "a; b; c; d; e" || b != "a; b; c; d; e; and 2 more" {
+		t.Error(a, b)
+	}
+	if a, b := (&Controller{}).dataClass(), (&Controller{Cfg: Config{DataClass: "fake"}}).dataClass(); a != "real" || b != "fake" {
+		t.Error(a, b)
+	}
+}
+
 // Trouble is told on the board, changes nothing, and is tried again.
 func TestTroubleOfIntakeIsTold(t *testing.T) {
 	r, c := intakeRig(t)
@@ -135,6 +151,37 @@ func TestWhatIntakeTakesForDone(t *testing.T) {
 	}
 	r.expect(t, "the note", "2 submitted, 0 changed, 0 cancelled. Not submitted: 2 wait for other briefs, 2 need the owner or are held by the old tools.", `SELECT intake_note FROM control`)
 	r.expect(t, "recorded, not built", "true", `SELECT (landed_sha<>'')::text FROM jobs WHERE key='s/03'`)
+}
+
+// What was finished elsewhere is recorded once, for the jobs that wait for it, and is not counted as work. What only waits, or is held, is
+// not submitted by the way.
+func TestWhatIsRecordedForOthers(t *testing.T) {
+	r, c := intakeRig(t)
+	at := map[string]testBrief{"01": {status: "verified"}, "02": {status: "verified"}, "03": {status: "todo", depends: "s/01"}, "04": {status: "todo", depends: "s/01"}, "05": {status: "todo"}, "06": {status: "todo"}, "08": {status: "verified"}}
+	r.stream(t, oldStream("s", "active", at))
+	note := func(want string) {
+		t.Helper()
+		if got := r.text(t, `SELECT intake_note FROM control`); !strings.HasPrefix(got, want) {
+			t.Errorf("%s, want %s", got, want)
+		}
+	}
+	if got := r.takes(t, c); got != "s/01 done, s/03 queued, s/04 queued, s/05 queued, s/06 queued" { // 02 and 08 are nobody's business
+		t.Error(got)
+	}
+	note("4 submitted, 0 changed, 0 cancelled. Not submitted: 0 wait for other briefs, 0 need")
+	id := r.count(t, `SELECT id FROM jobs WHERE key='s/06'`)
+	r.sql(t, `UPDATE jobs SET state='held', reason='lost' WHERE id=$1`, id)
+	r.sql(t, `INSERT INTO events (job_id,kind,actor,from_state,to_state) VALUES ($1,'state','controller','queued','held')`, id)
+	at["05"] = testBrief{status: "todo", depends: "s/02"} // a job that is there comes to need it
+	at["06"] = testBrief{status: "todo", depends: "s/07"} // and this one something that waits itself
+	at["07"] = testBrief{status: "todo", depends: "s/03"}
+	at["04"] = testBrief{status: "verified"} // finished elsewhere, though a pull request still names it
+	r.forge.open = []forge.PR{{Number: 5, Body: "Brief: s/04"}}
+	r.stream(t, oldStream("s", "active", at))
+	if got := r.takes(t, c); got != "s/01 done, s/02 done, s/03 queued, s/04 done, s/05 queued, s/06 held" {
+		t.Error(got)
+	}
+	note("0 submitted, 3 changed, 0 cancelled. Not submitted: 1 wait for other briefs, 0 need")
 }
 
 // An open pull request of somebody else keeps a brief back, unless its work is on main already.
@@ -272,6 +319,15 @@ func TestStartedWorkKeepsItsBrief(t *testing.T) {
 			t.Errorf("after change %d: %d notes, want %d", i, got, want)
 		}
 	}
+	r.expect(t, "what is noted", "The brief changed on main", `SELECT left(detail,25) FROM events WHERE kind='brief-changed' ORDER BY id DESC LIMIT 1`)
+	r.sql(t, `UPDATE jobs SET state='cancelled'`) // then nobody needs to know
+	r.board(t, "active", map[string]testBrief{"01": {status: "todo", words: "other"}})
+	r.takes(t, c)
+	r.expect(t, "a cancelled job", "2", `SELECT count(*)::text FROM events WHERE kind='brief-changed'`)
+	r.sql(t, `UPDATE jobs SET state='queued'`)
+	defer func() {
+		r.expect(t, "what is noted", "The brief was removed or withdrawn on main", `SELECT left(detail,42) FROM events WHERE kind='brief-changed' ORDER BY id DESC LIMIT 1`)
+	}()
 	r.board(t, "active", map[string]testBrief{})
 	if got := r.takes(t, c); got != "s/01 queued" || r.text(t, `SELECT checks_sha||brief FROM jobs`) != before {
 		t.Errorf("%s: %s", got, r.text(t, `SELECT brief FROM jobs`))
@@ -306,6 +362,9 @@ func TestUnreadableBriefStopsOnlyItself(t *testing.T) {
 	for p, text := range good {
 		bad[p] = text
 	}
+	for _, n := range []string{"a", "b", "c", "d", "e", "f"} {
+		bad["docs/streams/s/brief-"+n+".md"] = "x"
+	}
 	r.stream(t, bad)
 	for range 2 { // the second time nothing is new
 		if got := r.takes(t, c); got != "s/01 cancelled, s/04 held, s/05 cancelled, s/06 held, s/07 queued, s/08 queued" {
@@ -316,16 +375,29 @@ func TestUnreadableBriefStopsOnlyItself(t *testing.T) {
 	if got := r.text(t, `SELECT string_agg(brief||checks_sha,'' ORDER BY id) FROM jobs WHERE key<>'s/08'`); got != was {
 		t.Error("the text that was read last is gone")
 	}
+	for key, want := range map[string]string{"s/04": "docs/streams/s/brief-04-x.md cannot be read", "s/06": "docs/streams/s/brief-06-x.md cannot be read"} {
+		if err := c.Release(context.Background(), "owner", id(key)); !errors.Is(err, ErrNo) || !strings.Contains(err.Error(), want) {
+			t.Errorf("the owner released %s, which has no text to build from: %v", key, err)
+		}
+	}
+	r.sql(t, `UPDATE jobs SET state='held' WHERE key='s/07'`)
+	ok(t, c.Release(context.Background(), "owner", id("s/07"))) // work that has started has its text
+	r.sql(t, `UPDATE jobs SET state='queued', reason='' WHERE key='s/07'`)
 	r.expect(t, "why it is held", "docs/streams/s/brief-06-x.md cannot be read: yaml: line 4: did not find expected ',' or ']'", `SELECT reason FROM jobs WHERE key='s/06'`)
 	r.expect(t, "what the controller holds", "lost", `SELECT reason FROM jobs WHERE key='s/04'`)
 	r.expect(t, "started work", "1", `SELECT count(*)::text FROM events WHERE kind='brief-changed' AND detail LIKE 'The brief cannot be read on main%brief-07-x.md%'`)
 	if note := r.text(t, `SELECT intake_note FROM control`); !strings.Contains(note, " 5 cannot be read, and only these are held for it: s/01: docs/streams/s/brief-01-x.md cannot be read: yaml") {
 		t.Error(note)
 	}
+	if note := r.text(t, `SELECT intake_note FROM control`); !strings.Contains(note, " Left out, because their names are none of a brief: docs/streams/s/brief-a.md, ") || !strings.HasSuffix(note, "brief-e.md, and 1 more.") {
+		t.Error(note)
+	}
 	r.stream(t, streamFiles("s", "active", at))
 	if got := r.takes(t, c); got != "s/01 queued, s/04 held, s/05 queued, s/06 queued, s/07 queued, s/08 cancelled" {
 		t.Error(got)
 	}
+	ok(t, c.Release(context.Background(), "owner", id("s/04"))) // the file is repaired
+	r.expect(t, "released", "queued", `SELECT state FROM jobs WHERE key='s/04'`)
 }
 
 // The fleet landed the brief that others wait for, and now its file cannot be read. It may be withdrawn, so they wait until it can.
@@ -346,6 +418,109 @@ func TestNothingStartsAfterAnUnreadableBrief(t *testing.T) {
 		r.stream(t, files)
 		if got := r.takes(t, c); got != want {
 			t.Errorf("%s, want %s", got, want)
+		}
+	}
+}
+
+// What becomes of a job that no worker has had, by its state, who gave it that state, and what its brief says now. Each row is undone.
+func TestFollow(t *testing.T) {
+	r, c := intakeRig(t)
+	ctx := context.Background()
+	r.board(t, "active", map[string]testBrief{"01": {status: "todo"}, "02": {status: "todo"}})
+	if got := r.takes(t, c); got != "s/01 queued, s/02 queued" {
+		t.Fatal(got)
+	}
+	main := r.text(t, seenMain)
+	board, err := brief.Read(ctx, string(c.Mirror), main, c.Cfg.Repo, nil)
+	ok(t, err)
+	now := board.Jobs()[0]
+	hold := func(why string) func(b *brief.Job) { return func(b *brief.Job) { b.Hold = why } }
+	unread := func(b *brief.Job) { b.Hold, b.Unread, b.Brief = "torn", true, "s/01" }
+	other := func(b *brief.Job) { b.Brief = "new text" }
+	held := func(why string) func(b *brief.Job) { return func(b *brief.Job) { b.Hold, b.Brief = why, "new text" } }
+	const text = "its text"
+	for what, x := range map[string]struct {
+		state, by, reason string
+		now               func(b *brief.Job) // nil: the brief is gone
+		// what is said to be done, and the job afterwards
+		did, is, why, text string
+	}{
+		"nothing new":                           {"queued", "intake", "", hold(""), "", "queued", "", text},
+		"another text":                          {"queued", "intake", "", other, "changed", "queued", "", "new text"},
+		"it may not start now":                  {"queued", "intake", "", hold("wait"), "cancelled", "cancelled", "its brief may not start now: wait", text},
+		"it is gone":                            {"queued", "intake", "", nil, "cancelled", "cancelled", "its brief is withdrawn or no longer on main", text},
+		"it was held and is gone":               {"held", "intake", "wait", nil, "cancelled", "cancelled", "its brief is withdrawn or no longer on main", text},
+		"finished elsewhere":                    {"queued", "intake", "", func(b *brief.Job) { b.Done = main }, "changed", "done", "finished outside the fleet", text},
+		"landed, and its checks are owed":       {"queued", "controller", "", func(b *brief.Job) { b.Built = true }, "changed", "ready", "", text},
+		"nothing to run":                        {"queued", "intake", "", func(b *brief.Job) { b.Checks = nil }, "changed", "queued", "", text},
+		"held for the same":                     {"held", "intake", "wait", hold("wait"), "", "held", "wait", text},
+		"held for something else":               {"held", "intake", "wait", hold("ask"), "changed", "held", "ask", text},
+		"held for the same, another text":       {"held", "intake", "wait", held("wait"), "changed", "held", "wait", "new text"},
+		"the hold is over":                      {"held", "intake", "wait", hold(""), "changed", "queued", "", text},
+		"the fleet holds it, and now the brief": {"held", "controller", "broken", hold("ask"), "", "held", "broken", text},
+		"with another text":                     {"held", "controller", "broken", held("ask"), "changed", "held", "broken", "new text"},
+		"the fleet holds it, the brief not":     {"held", "controller", "broken", hold(""), "", "held", "broken", text},
+		"the same with another text":            {"held", "controller", "broken", other, "changed", "held", "broken", "new text"},
+		"held by the fleet, finished elsewhere": {"held", "controller", "broken", func(b *brief.Job) { b.Done = main }, "changed", "done", "finished outside the fleet", text},
+		"it cannot be read":                     {"queued", "intake", "", unread, "cancelled", "cancelled", "its brief may not start now: torn", text},
+		"held, and it cannot be read":           {"held", "intake", "wait", unread, "changed", "held", "torn", text},
+		"held for that already":                 {"held", "intake", "torn", unread, "", "held", "torn", text},
+		"the fleet holds it, and it cannot":     {"held", "controller", "broken", unread, "", "held", "broken", text},
+		"cancelled for a hold that stays":       {"cancelled", "intake", "x", hold("wait"), "", "cancelled", "x", text},
+		"cancelled for a hold that is over":     {"cancelled", "intake", "x", hold(""), "changed", "queued", "", text},
+		"the owner cancelled it":                {"cancelled", "owner", "x", other, "", "cancelled", "x", text},
+	} {
+		undo := errors.New("undo")
+		err := c.DB.Tx(ctx, func(tx pgx.Tx) error {
+			for _, q := range []string{
+				`UPDATE jobs SET ready_at='2026-01-01', updated_at='2026-01-01', brief=CASE key WHEN 's/01' THEN 'its text' ELSE brief END`,
+				`INSERT INTO effects (key,job_id,kind,payload,state,done_at) SELECT k||id, id, 'claim', '{}', CASE k WHEN 'a' THEN 'wanted' ELSE 'done' END, NULL FROM jobs, (VALUES ('a'),('b')) v(k)`,
+			} {
+				if _, err := tx.Exec(ctx, q); err != nil {
+					return err
+				}
+			}
+			if _, err := tx.Exec(ctx, `UPDATE jobs SET state=$1, reason=$2 WHERE key='s/01'`, x.state, x.reason); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO events (job_id,kind,actor,from_state,to_state) SELECT id,'state',$1,'queued',$2 FROM jobs WHERE key='s/01'`, x.by, x.state); err != nil {
+				return err
+			}
+			l, err := c.knownJobs(ctx, tx)
+			if err != nil {
+				return err
+			}
+			b := now
+			b.Brief = text
+			if x.now == nil {
+				b = brief.Job{}
+			} else {
+				x.now(&b)
+			}
+			did, err := c.follow(ctx, tx, l[0], b, x.now != nil, main)
+			if err != nil {
+				return err
+			}
+			var is, why, has, rest, writes string
+			var fresh bool
+			if err := tx.QueryRow(ctx, `SELECT a.state, a.reason, a.brief, a.ready_at=now() AND a.updated_at=now(), b.state||b.reason||b.brief_seen,
+				(SELECT string_agg(left(key,1)||' '||e.state||CASE WHEN done_at IS NULL THEN '' ELSE ' at' END, ', ' ORDER BY e.key) FROM effects e WHERE e.job_id=a.id)
+				FROM jobs a, jobs b WHERE a.key='s/01' AND b.key='s/02'`).Scan(&is, &why, &has, &fresh, &rest, &writes); err != nil {
+				return err
+			}
+			if did != x.did || is != x.is || why != x.why || has != x.text || rest != "queued" {
+				t.Errorf("%s: %q, %s, %q, %q; the other job: %s", what, did, is, why, has, rest)
+			}
+			if has != text && !fresh {
+				t.Errorf("%s: it keeps the time of its old text", what)
+			}
+			if want := map[bool]string{true: "a dropped at, b done", false: "a wanted, b done"}[did == "cancelled"]; writes != want {
+				t.Errorf("%s: writes %s", what, writes)
+			}
+			return undo
+		})
+		if !errors.Is(err, undo) {
+			t.Errorf("%s: %v", what, err)
 		}
 	}
 }

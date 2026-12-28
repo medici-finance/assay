@@ -195,6 +195,14 @@ func (c *Controller) Release(ctx context.Context, by string, job int64) error {
 		if state != "held" && state != "failed" {
 			return fmt.Errorf("%w: job %d is %s", ErrNo, job, state)
 		}
+		// Intake would hold it again only at its next pass, and the build would have started by then.
+		var seen string
+		if err := tx.QueryRow(ctx, `SELECT brief_seen FROM jobs WHERE id=$1`, job).Scan(&seen); err != nil {
+			return err
+		}
+		if why, bad := strings.CutPrefix(seen, unreadBrief); bad {
+			return fmt.Errorf("%w: the brief of job %d cannot be read on main, so nothing says what to build: %s. Repair the file on main and wait for the next intake; release the job then if it is still held", ErrNo, job, why)
+		}
 		if _, err := tx.Exec(ctx, `UPDATE jobs SET tries=0, losses=0, bounces=0 WHERE id=$1`, job); err != nil {
 			return err
 		}

@@ -22,6 +22,7 @@ type Spec struct {
 	SubjectRef string  `json:"subject_ref"`        // ref that serves Subject
 	Base       string  `json:"base,omitempty"`     // review: diff Base..Subject
 	Checks     []Check `json:"checks,omitempty"`   // check: the ones to run; build and review: all, for guidance
+	Idle       string  `json:"idle,omitempty"`     // review: which checks passed without the change when an earlier commit was checked, in words
 	Model      string  `json:"model,omitempty"`
 	Checkpoint bool    `json:"checkpoint,omitempty"`  // Subject is a saved checkpoint on top of Base
 	ModelToken string  `json:"model_token,omitempty"` // good for /model/ only: what an outside agent may be given

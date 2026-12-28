@@ -22,6 +22,9 @@ fleet set intake=on                                                          # t
 fleet briefs import --dir . --json > jobs.json && fleet submit jobs.json
 ```
 
+`submit` queues every job in the file, also those that wait for others. It leaves out briefs that cannot be read and prints each with its
+reason. Jobs that are there already stay as they are, so it can be repeated.
+
 While the old tools still run beside it, both take the same claim before they build a brief. Set `CLAIM_NAME` if they use a short name
 for this repository (`ASSAY_REPO_ALIASES`), or the two will not see each other's claims. A job waits as long as someone else holds
 its brief, however old that claim is; its reason on the board says who, and how to end it.

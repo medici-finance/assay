@@ -20,10 +20,10 @@ func git(ctx context.Context, dir string, args ...string) (string, error) {
 	return strings.TrimSpace(string(out)), nil
 }
 
-var trailer = regexp.MustCompile(`^[ \t]*(Brief|Authors):[ \t]*(\S.*?)[ \t]*$`)
+var trailer = regexp.MustCompile(`^[ \t]*Brief:[ \t]*(\S.*?)[ \t]*$`)
 
-// trailers finds `Brief:` and `Authors:` lines outside code fences.
-func trailers(body string) (out [][2]string) {
+// trailers finds what `Brief:` lines outside code fences say.
+func trailers(body string) (out []string) {
 	fence := ""
 	for _, line := range strings.Split(body, "\n") {
 		t := strings.TrimSpace(line)
@@ -40,7 +40,7 @@ func trailers(body string) (out [][2]string) {
 			fence = run
 		default:
 			if m := trailer.FindStringSubmatch(strings.TrimRight(line, "\r")); m != nil {
-				out = append(out, [2]string{m[1], m[2]})
+				out = append(out, m[1])
 			}
 		}
 	}
@@ -49,7 +49,7 @@ func trailers(body string) (out [][2]string) {
 
 // briefKey reduces "<cell>:<repo>:<stream>:<NN>" and trailing punctuation to "<stream>/<NN>".
 func briefKey(v string) string {
-	v = strings.ToLower(strings.TrimRight(strings.TrimSpace(v), ".,;:"))
+	v = strings.ToLower(strings.TrimRight(strings.TrimSpace(v), ".,;: \t"))
 	if p := strings.Split(v, ":"); len(p) > 1 {
 		return p[len(p)-2] + "/" + p[len(p)-1]
 	}
@@ -59,9 +59,7 @@ func briefKey(v string) string {
 // Named lists the briefs, as lower-case "<stream>/<NN>", that a pull request's text says it builds.
 func Named(body string) (keys []string) {
 	for _, t := range trailers(body) {
-		if t[0] == "Brief" {
-			keys = append(keys, briefKey(t[1]))
-		}
+		keys = append(keys, briefKey(t))
 	}
 	return keys
 }
