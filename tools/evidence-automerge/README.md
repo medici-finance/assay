@@ -170,8 +170,10 @@ list. HTTP 403 means that the token lacks a right. In all other cases, and when 
 names something else, the trial has shown nothing: find out why and repeat it. **If N gets
 merged, the App has a bypass: do not activate the lane.**
 
-Until the staged workflow is live, the old one keeps calling this helper with its own
-token, and holds. `automerge-refusal.sh` and its suites serve only that old workflow and
+Until the staged workflow is live, the old one does not follow the operator's answer: it still
+asks GitHub to merge what the verifier's App changes under `docs/streams/`. Its last step, for
+pull requests that are already clean, calls this helper with the workflow's own token, which
+cannot read Variables, so that step merges nothing. `automerge-refusal.sh` and its suites serve only that old workflow and
 can be deleted after the activation.
 
 ## Offline checks

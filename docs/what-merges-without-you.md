@@ -72,7 +72,7 @@ What can't be determined is not low-risk.
 
 | What merges | Follows the answer |
 |---|---|
-| The lane for records and version pins ([README](../tools/evidence-automerge/README.md)) | yes, once its staged workflow is live. The older workflow that runs in this repository until then does not read it: disable that workflow to stop it |
+| The lane for records and version pins ([README](../tools/evidence-automerge/README.md)) | yes, once its staged workflow is live. The older workflow that runs in this repository until then does not follow it: it still asks GitHub to merge every reviewed pull request in which the verifier's App changes only files under `docs/streams/`. Disable that workflow to stop it, and cancel the requests that are already waiting (README, "Activation", step 7) |
 | The fleet, the only thing that merges low-risk changes | **not yet**, and it is not part of a release yet. The answer is meant to be its upper limit: its own `merge_mode` can be stricter, never wider. Until it reads the answer, `merge_mode=approve` is what keeps it from merging alone. It does not check every point of "low-risk" yet |
 | `deskautolane` and its `ASSAY_AUTOAPPROVE_*` keys | merges nothing in this release |
 
