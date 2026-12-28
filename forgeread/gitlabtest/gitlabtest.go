@@ -295,7 +295,9 @@ func (s *Server) write(w http.ResponseWriter, r *http.Request, me int64, path st
 		AddLabels                      string `json:"add_labels"`
 		RemoveLabels                   string `json:"remove_labels"`
 	}
-	_ = json.NewDecoder(r.Body).Decode(&in)
+	if !body(w, r, &in) {
+		return
+	}
 	now := time.Now()
 	m := item.FindStringSubmatch(path)
 	if r.Method == http.MethodPost && path == "/labels" {
@@ -352,6 +354,18 @@ func (s *Server) lost(w http.ResponseWriter, r *http.Request) {
 func fail(w http.ResponseWriter, status int, why string) {
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(obj{"message": why})
+}
+
+// body reads what was sent; without it the answer is a refusal.
+func body(w http.ResponseWriter, r *http.Request, into any) bool {
+	raw, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	if err == nil {
+		err = json.Unmarshal(raw, into)
+	}
+	if err != nil {
+		fail(w, http.StatusBadRequest, "400 Bad request")
+	}
+	return err == nil
 }
 
 func send(w http.ResponseWriter, v any) { _ = json.NewEncoder(w).Encode(v) }
@@ -544,8 +558,9 @@ func (s *Server) graph(w http.ResponseWriter, r *http.Request) {
 		Query     string
 		Variables struct{ Path, IID string }
 	}
-	raw, _ := io.ReadAll(r.Body)
-	_ = json.Unmarshal(raw, &in)
+	if !body(w, r, &in) {
+		return
+	}
 	m := inGraph.FindStringSubmatch(in.Query)
 	path, err := url.PathUnescape(in.Variables.Path)
 	if m == nil || err != nil {
