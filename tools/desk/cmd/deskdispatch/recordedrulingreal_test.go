@@ -107,6 +107,11 @@ printf ']}'
 // besides the usual ones, with the real statusgen at the decision gate.
 func realGate(t *testing.T, bin, brief string, files map[string]string) (int, string, *stub) {
 	t.Helper()
+	// A dispatch runs on a desk, not in a forge's job. In a job statusgen refuses unless every forge
+	// read answers, reads its roster from elsewhere, and judges the job's own change too.
+	for _, job := range []string{"GITHUB_ACTIONS", "GITHUB_EVENT_NAME", "CI_MERGE_REQUEST_IID"} {
+		t.Setenv(job, "")
+	}
 	s := &stub{}
 	_, root := s.install(t)
 	plantScripts(t, root)
