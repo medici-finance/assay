@@ -221,7 +221,7 @@ func (d disposition) whyItWaits() string {
 //     only the flip is missing, and a re-run cannot land it.
 //  4. in-repair — a pipeline owns the table; do not race it.
 //  5. Evidence verdict (evidenceHeld) — with no wake receipt deciding, a live FAIL or BLOCKED
-//     is held (WAIT, or could-not-check when no outcome is recorded) and an online-only
+//     is held (WAIT, or could-not-check for a BLOCKED with no recorded outcome) and an online-only
 //     could-not-check residual awaits its online lane.
 //  6. online lane — no offline verdict is possible.
 //  7. otherwise DISPATCH.
@@ -282,8 +282,10 @@ func classifyItem(it loopengine.Item, tier loopengine.Tier) (disposition, string
 //
 //   - online-only residual (no live PASS/FAIL; every could-not-check row an online-lane row) →
 //     awaiting-online-lane: an offline re-run cannot settle those rows.
-//   - live FAIL or BLOCKED with no verify-outcome record → could-not-check: the blocker class
-//     is unrecorded (the board's reading of the same Evidence).
+//   - live BLOCKED with no verify-outcome record → could-not-check: the blocker class is
+//     unrecorded.
+//   - live FAIL with no verify-outcome record → WAIT for the implementer: it failed and names no
+//     blocker, so the work or the check is wrong (the board puts the brief to rework).
 //   - live FAIL or BLOCKED with a recorded outcome but no wake receipt → WAIT: a re-run
 //     reproduces the same non-verdict; an explicit recheck receipt wakes it.
 //
@@ -306,7 +308,10 @@ func evidenceHeld(it loopengine.Item) (disposition, string, bool) {
 		return 0, "", false
 	}
 	outcome := payloadValue(it, "sidecar_outcome")
-	if outcome == "" {
+	switch {
+	case outcome == "" && word == "FAIL":
+		return dispWaitReceipt, "Evidence's last verdict is FAIL and no blocker is recorded — next: implementer; an explicit recheck receipt wakes it", true
+	case outcome == "":
 		return dispCouldNotCheck, "Evidence's last verdict is " + word +
 			" but no verify-outcome record names this brief — the blocker class is unrecorded; record it, never re-run to rediscover it", true
 	}

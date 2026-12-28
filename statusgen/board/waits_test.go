@@ -33,7 +33,7 @@ func TestACheckThatWaitsIsABuildersMove(t *testing.T) {
 			if bucket, owner, does := act(nil, mend, s, with...); bucket != Rework || owner != "worker" || !strings.Contains(does, "check 2: "+mend) || strings.Contains(does, "check 1") {
 				t.Errorf("%s, %s: %s %s %q", s, name, bucket, owner, does)
 			}
-			if bucket, _, does := act(nil, "", s, with...); bucket == Rework || strings.Contains(does, "builder") {
+			if bucket, _, does := act(nil, "", s, with...); (bucket == Rework) != (name == "it fell") || strings.Contains(does, "builder") {
 				t.Errorf("%s, %s, without the word: %s %q", s, name, bucket, does)
 			}
 		}

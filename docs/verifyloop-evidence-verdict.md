@@ -22,7 +22,8 @@ The brief's `## Evidence` verdict is the single source of truth for held state.
   | Evidence | Outcome record | Disposition |
   |---|---|---|
   | no live PASS or FAIL; every could-not-check row is an online-lane row | any | `awaiting-online-lane`, naming the rows |
-  | live FAIL or BLOCKED | none | `could-not-check`: the blocker class is unrecorded |
+  | live FAIL | none | `wait`: next is the implementer, as on the board, which puts the brief to rework |
+  | live BLOCKED | none | `could-not-check`: the blocker class is unrecorded |
   | live FAIL or BLOCKED | recorded, no complete receipt | `wait`: an explicit recheck wakes it |
   | anything else | — | unchanged (dispatch, or the next rule) |
 

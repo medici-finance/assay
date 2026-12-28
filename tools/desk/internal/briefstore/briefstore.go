@@ -203,7 +203,7 @@ func Brief(t *tree.Tree, id fact.ID) (*tree.Brief, error) {
 // Verdict is the word the desk tools use for the outcome of a run. An old run that was
 // converted without a verdict has none, which is not the same as a run that was blocked.
 func Verdict(r *fact.Run) briefdoc.Verdict {
-	switch r.Verdict {
+	switch r.Outcome() {
 	case fact.Pass:
 		return briefdoc.VerdictPass
 	case fact.Fail:

@@ -56,3 +56,13 @@ func TestARunStartsBeforeItEnds(t *testing.T) {
 		}
 	}
 }
+
+func TestAFailedCheckIsAFailedRun(t *testing.T) {
+	for _, c := range []struct {
+		calls, check, want Result
+	}{{Pass, Fail, Fail}, {Held, Fail, Fail}, {Unknown, Fail, Fail}, {Held, Pass, Held}, {Unknown, Held, Unknown}, {Fail, Pass, Fail}, {Pass, Held, Pass}} {
+		if got := (&Run{Verdict: c.calls, Checks: []CheckResult{{Result: Pass}, {Result: c.check}}}).Outcome(); got != c.want {
+			t.Errorf("a run that calls itself %s, with a check that is %s: %s, want %s", c.calls, c.check, got, c.want)
+		}
+	}
+}

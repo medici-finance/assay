@@ -61,8 +61,7 @@ const debtLimit = 10
 func (d Debt) Breached() bool { return d.Desk > debtLimit || d.Desk > d.Done }
 
 // verdict is the last pass or fail anybody reached, and the blocker still standing after it.
-// A run that could not finish leaves the verdict alone. A pass is gone once a later run, finished
-// or not, saw a check fail, and a run that calls itself a pass over a failed check is not one.
+// A run that could not finish leaves the verdict alone, but for a check that failed in it.
 func verdict(b *tree.Brief) (last fact.Result, blocker *fact.Blocker, runs []*fact.Event) {
 	var moved time.Time // to verified or done
 	for i := range b.Events {
@@ -76,13 +75,8 @@ func verdict(b *tree.Brief) (last fact.Result, blocker *fact.Blocker, runs []*fa
 	slices.SortStableFunc(runs, func(x, y *fact.Event) int { return x.At.Compare(y.At) })
 	at := -1
 	for i, e := range runs {
-		switch {
-		case clean(e.Run):
-			last = fact.Pass
-		case e.Run.Verdict == fact.Fail:
-			last = fact.Fail
-		case last == fact.Pass && broke(e.Run):
-			last = fact.Unknown
+		if got := e.Run.Outcome(); got == fact.Pass || got == fact.Fail {
+			last = got
 		}
 		if e.Run.Blocker != nil {
 			at = i
@@ -94,11 +88,7 @@ func verdict(b *tree.Brief) (last fact.Result, blocker *fact.Blocker, runs []*fa
 	return last, blocker, runs
 }
 
-func broke(r *fact.Run) bool {
-	return slices.ContainsFunc(r.Checks, func(c fact.CheckResult) bool { return c.Result == fact.Fail })
-}
-
-func clean(r *fact.Run) bool { return r.Verdict == fact.Pass && !broke(r) }
+func clean(r *fact.Run) bool { return r.Outcome() == fact.Pass }
 
 // stands: the last blocker is over once every check it stopped has passed in a later run and did
 // not fail again. One that stopped no check stopped the brief: the checks had passed beside it, so
@@ -159,6 +149,7 @@ type waiting struct {
 	waits   []fact.Check  // checks that a builder has to mend first
 	failed  []string      // current checks whose last answer is a fail
 	gaps    []string      // checks whose pass lacks what closing needs
+	unread  string        // what of the brief or its records cannot be read
 }
 
 func (w *waiting) blockedBy(kinds ...string) bool {
@@ -208,6 +199,23 @@ func (w *waiting) unanswered() string {
 
 func (w *waiting) failures() string { return strings.Join(w.failed, ", ") }
 
+// unblocked: nobody has said what stops it.
+func (w *waiting) unblocked() bool {
+	return w.blocker == nil || w.blockedBy("", "unknown") && w.ref() == ""
+}
+
+// toRepeat is every check without an answer, or all of them where only the run as a whole failed.
+func (w *waiting) toRepeat() string {
+	if len(w.unrun) > 0 {
+		return w.unanswered()
+	}
+	var out []string
+	for _, c := range w.b.Checks {
+		out = append(out, c.ID)
+	}
+	return strings.Join(out, ", ")
+}
+
 // signs: a person accepts it, and every check passed once, so what lacks a witness runs again now.
 func (w *waiting) signs() bool {
 	return w.verdict == fact.Pass && (w.human || w.b.Risk.Irreversible)
@@ -236,33 +244,34 @@ type bucketRow struct {
 }
 
 const (
-	actLift          = "lift-hold"
-	actRecordBlocker = "record-blocker"
-	actWitness       = "gather-witness"
-	actCard          = "close-card"
-	actCardRemarks   = "close-card-and-rule"
-	actCardAnswer    = "answer-card"
-	actSentBack      = "answer-sent-back"
-	actWaits         = "mend-check"
-	actSign          = "sign-off"
-	actFix           = "fix"
-	actHuman         = "human-action"
-	actAfter         = "run-after-act"
-	actApproved      = "run-after-approval"
-	actMark          = "do-or-ask"
-	actReadAct       = "read-human-action"
-	actFlip          = "auto-flip"
-	actEnvironment   = "environment"
-	actRunCheck      = "run-check"
-	actRunner        = "verify-run"
-	actJudge         = "judge"
-	actExplain       = "explain-failure"
-	actExplainHold   = "explain-hold"
-	actAnswer        = "run-unanswered"
-	actGate          = "satisfy-gate"
-	actMove          = "next-flip"
-	actFile          = "file-blocker"
-	actTriage        = "triage"
+	actLift        = "lift-hold"
+	actMend        = "mend-failure"
+	actRepeat      = "repeat-failed-run"
+	actRead        = "mend-record"
+	actWitness     = "gather-witness"
+	actCard        = "close-card"
+	actCardRemarks = "close-card-and-rule"
+	actCardAnswer  = "answer-card"
+	actSentBack    = "answer-sent-back"
+	actWaits       = "mend-check"
+	actSign        = "sign-off"
+	actFix         = "fix"
+	actHuman       = "human-action"
+	actAfter       = "run-after-act"
+	actApproved    = "run-after-approval"
+	actMark        = "do-or-ask"
+	actReadAct     = "read-human-action"
+	actFlip        = "auto-flip"
+	actEnvironment = "environment"
+	actRunCheck    = "run-check"
+	actRunner      = "verify-run"
+	actJudge       = "judge"
+	actExplainHold = "explain-hold"
+	actAnswer      = "run-unanswered"
+	actGate        = "satisfy-gate"
+	actMove        = "next-flip"
+	actFile        = "file-blocker"
+	actTriage      = "triage"
 )
 
 var bucketRows = []bucketRow{
@@ -273,13 +282,14 @@ var bucketRows = []bucketRow{
 		func(w *waiting) string { return names(w.holds) }},
 	{func(w *waiting) bool { return w.yes && w.card() }, HumanGate, "driver", actCard, (*waiting).ref},
 	{func(w *waiting) bool { return w.yes }, HumanGate, "driver", actSign, nil},
+	{func(w *waiting) bool { return w.unblocked() && len(w.failed) > 0 }, Rework, "worker", actMend, (*waiting).failures},
+	{func(w *waiting) bool { return w.unread != "" }, Unchecked, "verify-desk", actRead, func(w *waiting) string { return w.unread }},
+	{func(w *waiting) bool { return w.unblocked() && w.verdict == fact.Fail }, Desk, "verify-desk", actRepeat, (*waiting).toRepeat},
 	{func(w *waiting) bool {
 		return len(w.holds) > len(tree.OnCard(w.holds)) && len(w.unrun)+len(w.failed) == 0 && w.blocker == nil
 	}, OnlyYou, "driver", actLift, func(w *waiting) string {
 		return names(slices.DeleteFunc(slices.Clone(w.holds), func(h tree.Hold) bool { return h.OnCard }))
 	}},
-	{func(w *waiting) bool { return w.verdict == fact.Fail && w.blocker == nil },
-		Unchecked, "verify-desk", actRecordBlocker, nil},
 	{func(w *waiting) bool {
 		return w.signs() && w.status == fact.Implemented && len(w.gaps) > 0 &&
 			w.place() == "" && w.held() == "" && w.b.BlockedBy != "env" && w.blocker == nil
@@ -298,7 +308,6 @@ var bucketRows = []bucketRow{
 	}, Runner, "CI auto-flip", actFlip, nil},
 	{func(w *waiting) bool { return w.place() != "" }, EnvBlocked, "operator", actRunCheck, (*waiting).place},
 	{func(w *waiting) bool { return w.blockedBy("environment") && w.ref() != "" }, EnvBlocked, "operator", actEnvironment, (*waiting).ref},
-	{func(w *waiting) bool { return w.blocker == nil && len(w.failed) > 0 }, Desk, "verify-desk", actExplain, (*waiting).failures},
 	{func(w *waiting) bool { return w.held() != "" }, EnvBlocked, "operator", actRunCheck, (*waiting).held},
 	{func(w *waiting) bool { return w.blockedBy("environment") || w.b.BlockedBy == "env" }, EnvBlocked, "operator", actEnvironment, (*waiting).ref},
 	{func(w *waiting) bool {
@@ -401,6 +410,11 @@ func bucketOf(g judge, t *tree.Tree, b *tree.Brief, holds []tree.Hold) (Bucket, 
 	if w.status == fact.Verified {
 		next = fact.Done
 	}
+	for _, r := range g.Decide(b.ID, next).Reasons {
+		if r.Code == "unreadable" && r.Owner == "author" { // the brief's own files, not an entry on the forge
+			w.unread = r.Detail
+		}
+	}
 	left := func() []gate.Reason {
 		if w.human || w.person || b.Risk.Irreversible {
 			return g.BeforeYes(b)
@@ -418,7 +432,7 @@ func bucketOf(g judge, t *tree.Tree, b *tree.Brief, holds []tree.Hold) (Bucket, 
 			return cleared(why) // no run brings what is missing
 		}
 	}
-	if flips := w.status == fact.Verified && !w.human && !w.person && w.blocker == nil && b.State.Review == nil && len(w.back) == 0 && w.verdict != fact.Fail; flips {
+	if flips := w.status == fact.Verified && !w.human && !w.person && w.blocker == nil && b.State.Review == nil && len(w.back) == 0 && w.verdict != fact.Fail && len(w.failed) == 0 && w.unread == ""; flips {
 		word := func(r gate.Reason) bool {
 			return slices.Contains([]string{"needs-review", "review-stale", "changes-requested"}, r.Code)
 		}
@@ -436,6 +450,9 @@ func bucketOf(g judge, t *tree.Tree, b *tree.Brief, holds []tree.Hold) (Bucket, 
 		}
 		if w.blocker != nil && slices.Contains([]string{actFix, actFile, actHuman, actAfter, actApproved, actMark, actReadAct, actEnvironment}, r.act) {
 			act.Then = w.again()
+		}
+		if r.act == actMend && w.unread != "" {
+			act.Then = Act{Kind: actRead, Ref: w.unread}.String()
 		}
 		return r.bucket, r.owner, act
 	}

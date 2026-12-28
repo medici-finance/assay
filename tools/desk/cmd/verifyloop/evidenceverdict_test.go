@@ -101,11 +101,11 @@ func TestEvFailFiledHeld(t *testing.T) {
 }
 
 // regression: evidence-verdict held state (FAIL Evidence, no outcome record)
-func TestEvFailNoRecordCNC(t *testing.T) {
+func TestEvFailNoRecordHeld(t *testing.T) {
 	root := evRoot(t, evBrief(evOfflineRow, "| 1 | FAIL: exit 1 |\n\n**VERIFY: FAIL** — 2026-12-01\n"))
 	d, r, _ := evClassify(t, root, openIssues)
-	if d != dispCouldNotCheck || !strings.Contains(r, "no verify-outcome record") {
-		t.Fatalf("got %v %q; want could-not-check, the blocker class unrecorded (statusgen's reading)", d, r)
+	if d != dispWaitReceipt || !strings.Contains(r, "FAIL") || !strings.Contains(r, "implementer") {
+		t.Fatalf("got %v %q; want WAIT for the implementer, as the board has it: a failure is no could-not-check", d, r)
 	}
 }
 

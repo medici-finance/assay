@@ -187,8 +187,12 @@ func TestFlowQueue(t *testing.T) {
 			if row.QueueValid && (it.Base == nil || it.Base.Class != row.QueueClass) {
 				t.Errorf("%s base = %+v, want class %s", it.ID, it.Base, row.QueueClass)
 			}
-			if !row.QueueValid && it.Disposition != dispCouldNotCheck.String() {
-				t.Errorf("%s is unreadable canonically but planned as %s, want could-not-check", it.ID, it.Disposition)
+			// The planner reads a FAIL that the board cannot place in time, and says so: also held.
+			if !row.QueueValid && it.Disposition != dispCouldNotCheck.String() && (it.Disposition != dispWaitReceipt.String() || !strings.Contains(it.Reason, "FAIL")) {
+				t.Errorf("%s is unreadable canonically but planned as %s, want could-not-check or the failure", it.ID, it.Disposition)
+			}
+			if failed := it.ID == "flowq/09" || it.ID == "flowq/13"; failed && (row.QueueBucket != "implementer rework" || it.Disposition != dispWaitReceipt.String()) {
+				t.Errorf("%s failed, and is %q on the board and %s in the plan", it.ID, row.QueueBucket, it.Disposition)
 			}
 			if it.Kind == kindDispatch && it.Authority != authFlip {
 				t.Errorf("%s dispatch authority = %s", it.ID, it.Authority)

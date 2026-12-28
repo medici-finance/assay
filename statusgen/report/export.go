@@ -238,7 +238,7 @@ func briefOf(b *tree.Brief, queues map[fact.ID]Queue) Brief {
 		case fact.KState:
 			out.Moves = append(out.Moves, Move{e.At.UTC(), e.State.From, e.State.To, e.Basis == fact.Inferred && e.DateOnly})
 		case fact.KRun:
-			out.Runs = append(out.Runs, Run{e.At.UTC(), e.Run.Verdict})
+			out.Runs = append(out.Runs, Run{e.At.UTC(), e.Run.Outcome()})
 		}
 	}
 	slices.SortStableFunc(out.Moves, func(a, b Move) int { return a.At.Compare(b.At) })

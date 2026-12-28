@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/medici-finance/assay/statusgen/briefdoc"
 	"github.com/medici-finance/assay/statusgen/fact"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
@@ -142,5 +143,18 @@ func TestHideReferencesIn(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(root, other)); err == nil {
 		t.Error("the record that names it is still there")
+	}
+}
+
+// A run in which a check failed is a FAIL, not a run that could not look.
+func TestVerdictOfAHeldRunWithAFailure(t *testing.T) {
+	for _, c := range []struct {
+		calls, check fact.Result
+		want         briefdoc.Verdict
+	}{{fact.Held, fact.Fail, briefdoc.VerdictFail}, {fact.Pass, fact.Fail, briefdoc.VerdictFail}, {fact.Held, fact.Held, briefdoc.VerdictBlocked},
+		{fact.Unknown, fact.Unknown, briefdoc.VerdictNone}, {fact.Pass, fact.Pass, briefdoc.VerdictPass}} {
+		if got := Verdict(&fact.Run{Verdict: c.calls, Checks: []fact.CheckResult{{Result: c.check}}}); got != c.want {
+			t.Errorf("%s over %s: %q, want %q", c.calls, c.check, got, c.want)
+		}
 	}
 }

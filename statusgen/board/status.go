@@ -421,7 +421,9 @@ func intakeQueue(b *Board, w *md) {
 
 // actText is how each kind of act reads; %s is what to act on.
 var actText = map[string]string{
-	actRecordBlocker: "record what blocks it: the last run failed and nobody said why",
+	actMend:          "mend what made checks %s fail: the work, or the check where it asks for the wrong thing",
+	actRepeat:        "run checks %s again: the last answer was a failure, and no check says so as it is written now",
+	actRead:          "mend the record: %s",
 	actWitness:       "run checks %s again with a witness before sign-off",
 	actCard:          "close the sign-off card",
 	actCardRemarks:   "close the sign-off card, which also rules on the open remarks %s",
@@ -441,7 +443,6 @@ var actText = map[string]string{
 	actRunCheck:      "run where it can: `%s`",
 	actRunner:        "none",
 	actJudge:         "dispatch one judge",
-	actExplain:       "say why checks %s failed, then fix them or run them again",
 	actExplainHold:   "say why the last run was held: every check passed in it and it names no blocker",
 	actAnswer:        "run checks %s: no run has answered them as they are written now",
 	actGate:          "the gate still asks: %s",
