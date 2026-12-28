@@ -312,6 +312,49 @@ func replaced(f *forgetest.Fake, answers map[string]string) {
 	})
 }
 
+// A repeat writes only what is missing.
+func TestGitLabApprovesOnce(t *testing.T) {
+	f, c, n := gitlabChange(t)
+	for name, before := range map[string]func(){"approved": func() {}, "withdrawn": func() { f.Withdraw(n, reviewer) }} {
+		if err := c.Approve(t.Context(), n, one, "fine"); err != nil {
+			t.Fatal(err)
+		}
+		before()
+		f.Requests()
+		if err := c.Approve(t.Context(), n, one, "fine"); err != nil {
+			t.Fatal(err)
+		}
+		approved(t, c, n, one, true)
+		writes := strings.Count(strings.Join(f.Requests(), "\n"), "POST ")
+		if texts := f.Change(n).Texts(); len(texts) != 1 || writes != map[string]int{"approved": 0, "withdrawn": 1}[name] {
+			t.Errorf("%s: %d writes, texts %q", name, writes, texts)
+		}
+	}
+}
+
+// A forge may refuse to close what is closed. That is still what was asked for.
+func TestClosingRefused(t *testing.T) {
+	for _, kind := range kinds {
+		f := forgetest.New(t, kind)
+		closed, open := f.Open(forgetest.Change{Branch: "a"}), f.Open(forgetest.Change{Branch: "b"})
+		f.End(closed, "closed")
+		f.Around(func(w http.ResponseWriter, r *http.Request, forge http.Handler) {
+			if r.Method != "GET" {
+				http.Error(w, "{}", http.StatusUnprocessableEntity)
+				return
+			}
+			forge.ServeHTTP(w, r)
+		})
+		c := landing(t, f.Config("worker"))
+		if err := c.ClosePR(t.Context(), closed); err != nil {
+			t.Errorf("%s: %v", kind, err)
+		}
+		if err := c.ClosePR(t.Context(), open); !errors.Is(err, forgechange.ErrRefused) {
+			t.Errorf("%s: %v", kind, err)
+		}
+	}
+}
+
 func TestGitLabOddAnswers(t *testing.T) {
 	f, c, n := gitlabChange(t)
 	f.ApproveByHand(n, reviewer)
@@ -352,6 +395,7 @@ func TestGitLabTakesARefusedCloseOrDraftForWhatItIs(t *testing.T) {
 	if err := c.ClosePR(t.Context(), n); err == nil || errors.Is(err, forgechange.ErrRefused) {
 		t.Errorf("closing left it open: %v", err)
 	}
+	f.Push("b", two)
 	if n, err := c.OpenPR(t.Context(), "b", "t", ""); err == nil {
 		t.Errorf("%d is no draft", n)
 	}

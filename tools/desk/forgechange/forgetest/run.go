@@ -325,8 +325,8 @@ func (s suite) moving(t *testing.T) {
 		forge.ServeHTTP(w, r)
 		once.Do(func() { f.End(3, "closed") }) // all later ones move up by one, and one is on neither page
 	})
-	if got, err := c.OpenPRs(t.Context()); err == nil && len(got) < 149 {
-		t.Fatalf("an open change is missing, and no error")
+	if got, err := c.OpenPRs(t.Context()); err == nil && !slices.ContainsFunc(got, func(p forgechange.OpenPR) bool { return p.Number == 101 }) {
+		t.Fatal("an open change is missing, and no error")
 	}
 	got, err := c.OpenPRs(t.Context())
 	if err != nil || len(got) != 149 {
@@ -508,6 +508,7 @@ func (s suite) credentials(t *testing.T) {
 		"refused":   func(context.Context) (string, error) { return "", forgechange.ErrRefused },
 		"empty":     func(context.Context) (string, error) { return "", nil },
 		"line":      func(context.Context) (string, error) { return Token(reviewer) + "\n", nil },
+		"space":     func(context.Context) (string, error) { return Token(reviewer) + " x", nil },
 		"is paused": func(context.Context) (string, error) { return "", forgechange.RateLimited{After: 3 * time.Second} },
 	} {
 		cfg.Tokens = src

@@ -94,7 +94,7 @@ func landingRoot(raw string, allowHTTP bool) (*url.URL, error) {
 		raw = "https://" + rest
 	}
 	u, ok := standaloneHTTPSURL(raw)
-	if !ok || u.String() != raw {
+	if !ok {
 		return nil, errors.New("the forge address must be a plain https:// address")
 	}
 	if u.Path != "" {
@@ -227,10 +227,7 @@ func (c *StandaloneLanding) token(ctx context.Context) (string, landingSecret, e
 			return "", hide, landingDoubt("forge credential: it holds a character that no token has")
 		}
 	}
-	if tok == "" {
-		return "", hide, landingDoubt("forge credential: it is empty")
-	}
-	return tok, hide, nil
+	return tok, hide, nil // the backends refuse an empty one
 }
 
 // landingAnswer keeps what the outcome is read from. The libraries drop the headers, and GitLab's also the text of a 404.

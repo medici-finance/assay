@@ -201,6 +201,14 @@ func (f *Fake) ApproveByHand(n int, login string) {
 	c.reviews = append(c.reviews, review{login, "APPROVED", c.head(), "", f.now()})
 }
 
+// Withdraw takes the approvals of an account back, as the web page can.
+func (f *Fake) Withdraw(n int, login string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	c := f.changes[n-1]
+	c.reviews = slices.DeleteFunc(c.reviews, func(r review) bool { return r.login == login })
+}
+
 // Comment adds a comment on a change.
 func (f *Fake) Comment(n int, login, body string) {
 	f.mu.Lock()

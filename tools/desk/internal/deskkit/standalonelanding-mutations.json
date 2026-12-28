@@ -1,5 +1,5 @@
 {
-  "test": "go test ./forgechange/ -count=1 -timeout 120s",
+  "test": "go test ./forgechange/ -count=1 -timeout 60s",
   "control": {
     "name": "CONTROL: an approval goes to GitHub without its commit",
     "file": "internal/deskkit/standalonelandingapproval.go",
@@ -16,8 +16,8 @@
     {
       "name": "an address with a query or a credential is taken",
       "file": "internal/deskkit/standalonelanding.go",
-      "old": "\tif !ok || u.String() != raw {",
-      "new": "\tif u, _ = url.Parse(raw); u == nil {"
+      "old": "\tif !ok {",
+      "new": "\tif u == nil {"
     },
     {
       "name": "an address with dots in its path is taken",
@@ -29,7 +29,7 @@
       "name": "a repository name with dots or empty parts is taken",
       "file": "internal/deskkit/standalonelanding.go",
       "old": "\t\tif !landingSegment.MatchString(s) {\n\t\t\treturn nil, fmt.Errorf(\"bad repository name %q\", cfg.Repository)",
-      "new": "\t\tif false {\n\t\t\treturn nil, fmt.Errorf(\"bad repository name %q\", cfg.Repository)"
+      "new": "\t\tif s == \"x y\" {\n\t\t\treturn nil, fmt.Errorf(\"bad repository name %q\", cfg.Repository)"
     },
     {
       "name": "GitHub gets a subgroup",
@@ -72,12 +72,6 @@
       "file": "internal/deskkit/standalonelanding.go",
       "old": "\t\tif r <= ' ' || r > '~' {",
       "new": "\t\tif false && r == 0 {"
-    },
-    {
-      "name": "a request without a credential",
-      "file": "internal/deskkit/standalonelanding.go",
-      "old": "\tif tok == \"\" {\n\t\treturn \"\", hide, landingDoubt",
-      "new": "\tif false {\n\t\treturn \"\", hide, landingDoubt"
     },
     {
       "name": "the caller's deadline is lost",
@@ -203,7 +197,7 @@
       "name": "only the first page is read",
       "file": "internal/deskkit/standalonelanding.go",
       "old": "\t\tif len(rows) < landingPage && !HasNextPage(h) {",
-      "new": "\t\tif true {"
+      "new": "\t\tif true || HasNextPage(h) {"
     },
     {
       "name": "the filter of the forge is trusted",
@@ -215,7 +209,7 @@
       "name": "the newest change, open or not",
       "file": "internal/deskkit/standalonelanding.go",
       "old": "cmp.Or(cmp.Compare(rank(p), rank(best)), cmp.Compare(p.number(), best.number()))",
-      "new": "cmp.Compare(p.number(), best.number())"
+      "new": "cmp.Or(0*cmp.Compare(rank(p), rank(best)), cmp.Compare(p.number(), best.number()))"
     },
     {
       "name": "an existing change of GitHub is an error",
@@ -263,7 +257,7 @@
       "name": "another change's state is taken",
       "file": "internal/deskkit/standalonelanding.go",
       "old": "p.number() != n || s != \"open\" && s != \"closed\"",
-      "new": "false"
+      "new": "false && s != \"\""
     },
     {
       "name": "closing a closed change that the forge refuses",
@@ -280,8 +274,8 @@
     {
       "name": "a redirect is followed",
       "file": "internal/deskkit/standalonechanges.go",
-      "old": "\tc.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }",
-      "new": "\tc.CheckRedirect = nil"
+      "old": "\tif err == nil && resp != nil && resp.StatusCode >= 300 && resp.StatusCode < 400 {",
+      "new": "\tif false && err == nil && resp != nil {"
     },
     {
       "name": "the approval of any commit",
@@ -371,7 +365,7 @@
       "name": "the commit of the merge request is not compared",
       "file": "internal/deskkit/standalonelandingapproval.go",
       "old": "since == nil || p.SHA != sha {",
-      "new": "since == nil {"
+      "new": "since == nil || p.IID == -1 {"
     },
     {
       "name": "the newest version is not compared",
@@ -431,7 +425,7 @@
       "name": "a push that GitLab hasn't noticed is a move",
       "file": "internal/deskkit/standalonelandingapproval.go",
       "old": "\tif at == sha {",
-      "new": "\tif false {"
+      "new": "\tif at == \"x\" {"
     },
     {
       "name": "a move is unknown",
@@ -479,7 +473,7 @@
       "name": "a bad credential looks like GitLab's no to an account",
       "file": "internal/deskkit/standalonelandingapproval.go",
       "old": "\tme, err := c.gitlabSelf(ctx)\n\tif err != nil {\n\t\treturn was",
-      "new": "\tme, err := c.gitlabSelf(ctx)\n\tif false {\n\t\treturn was"
+      "new": "\tme, err := c.gitlabSelf(ctx)\n\tif false && err != nil {\n\t\treturn was"
     },
     {
       "name": "an approval that GitLab doesn't list is one",
