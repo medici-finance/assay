@@ -53,6 +53,7 @@ CREATE INDEX IF NOT EXISTS jobs_state ON jobs (state, priority DESC, id);
 
 ALTER TABLE control ADD COLUMN IF NOT EXISTS leader text NOT NULL DEFAULT '';   -- where the controller that leads is reached
 ALTER TABLE jobs ADD COLUMN IF NOT EXISTS looked_sha text NOT NULL DEFAULT '';  -- head whose checks proved too little; the owner was asked
+ALTER TABLE jobs ADD COLUMN IF NOT EXISTS idle text NOT NULL DEFAULT '';        -- which checks passed without the change too when they last ran, in words for the owner
 
 CREATE TABLE IF NOT EXISTS attempts (
   id         bigserial PRIMARY KEY,

@@ -130,6 +130,7 @@ func (c *Controller) takeIn(ctx context.Context, main, last string) error {
 			}
 		}
 		var changed, cancelled, waiting, held int
+		var unread []string
 		for _, j := range jobs {
 			if j.state == "done" || j.class != c.dataClass() || j.path == "" {
 				continue
@@ -151,6 +152,9 @@ func (c *Controller) takeIn(ctx context.Context, main, last string) error {
 		}
 		for _, b := range all {
 			w := want[b.Key]
+			if w.Unread && w.Done == "" {
+				unread = append(unread, w.Key+": "+w.Hold)
+			}
 			switch {
 			case there[w.Key] || w.Done != "":
 			case w.Hold != "":
@@ -172,6 +176,9 @@ func (c *Controller) takeIn(ctx context.Context, main, last string) error {
 			}
 		}
 		note := fmt.Sprintf("%d submitted, %d changed, %d cancelled. Not submitted: %d wait for other briefs, %d need the owner or are held by the old tools.", max(n, 0), changed, cancelled, waiting, held)
+		if n := len(unread); n > 0 {
+			note += fmt.Sprintf(" %d cannot be read, and only these are held for it: %s.", n, strings.Join(unread[:min(n, 5)], "; "))
+		}
 		_, err = tx.Exec(ctx, `UPDATE control SET intake_sha=$1, intake_at=now(), intake_note=$2`, main, note)
 		return err
 	})
@@ -226,6 +233,8 @@ func (c *Controller) follow(ctx context.Context, tx pgx.Tx, j known, b brief.Job
 		what := "The brief changed on main (" + main[:12] + ") after work had started. The job keeps the text and the checks it started with."
 		if !there {
 			what = "The brief was removed or withdrawn on main (" + main[:12] + ") after work had started. The job goes on; cancel it if that is not wanted."
+		} else if b.Unread {
+			what = "The brief cannot be read on main (" + main[:12] + ") any more. The job keeps the text and the checks it started with. " + w.Hold
 		}
 		if _, err := tx.Exec(ctx, `UPDATE jobs SET brief_seen=$2 WHERE id=$1`, j.id, seen); err != nil {
 			return "", err
@@ -235,7 +244,7 @@ func (c *Controller) follow(ctx context.Context, tx pgx.Tx, j known, b brief.Job
 	if j.state == "cancelled" && j.by != "intake" {
 		return "", nil // someone decided that
 	}
-	if j.released { // the owner let it go on in spite of what held it
+	if j.released && !b.Unread { // the owner let it go on in spite of what held it, but not without a text and checks
 		w.Hold = ""
 	}
 	if !there || w.Hold != "" {
@@ -246,6 +255,12 @@ func (c *Controller) follow(ctx context.Context, tx pgx.Tx, j known, b brief.Job
 		switch {
 		case j.state == "cancelled":
 			return "", nil
+		case b.Unread && j.state == "held": // the text that was read last stays
+			if j.reason == w.Hold || j.by == "controller" {
+				return "", nil
+			}
+			_, err := tx.Exec(ctx, `UPDATE jobs SET reason=left($2,2000) WHERE id=$1`, j.id, w.Hold)
+			return "changed", err
 		case there && j.state == "held":
 			if same && (j.reason == w.Hold || j.by == "controller") {
 				return "", nil

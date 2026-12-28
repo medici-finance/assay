@@ -216,6 +216,58 @@ func TestStopIsWrittenOnceAndForSure(t *testing.T) {
 	}
 }
 
+// A controller that froze or vanished in the middle of a transaction sends nothing more, and its rows stay locked. The database ends such
+// a transaction after a few seconds, so the stop gets through.
+func TestStopDoesNotWaitForAFrozenController(t *testing.T) {
+	db := open(t)
+	frozen, err := Connect(t.Context(), db.Config().ConnString())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer frozen.Close()
+	tx, err := frozen.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	if _, err := tx.Exec(t.Context(), `SELECT 1 FROM control FOR UPDATE`); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	if err := db.Stop(ctx, "kim"); err != nil {
+		t.Errorf("the stop waits for a controller that is gone: %v", err)
+	}
+}
+
+// The board says since when the fleet is stopped, and by whom. Pressing again changes neither, and the end of the stop clears both.
+func TestStopSaysSinceWhenAndByWhom(t *testing.T) {
+	db := open(t)
+	now := func() string { return db.text(t, `SELECT clock_timestamp()::text`) }
+	since := func(from, to string) {
+		t.Helper()
+		if got := db.text(t, `SELECT coalesce(stopped_at BETWEEN '`+from+`' AND '`+to+`',false)||' '||stopped_by FROM control`); got != "true kim" {
+			t.Error("stopped between the two times, by:", got)
+		}
+	}
+	before := now()
+	if err := db.Stop(t.Context(), "kim"); err != nil {
+		t.Fatal(err)
+	}
+	after := now()
+	since(before, after)
+	if err := db.Stop(t.Context(), "lee"); err != nil {
+		t.Fatal(err)
+	}
+	since(before, after)
+	if err := db.Resume(t.Context(), "kim"); err != nil {
+		t.Fatal(err)
+	}
+	if got := db.text(t, `SELECT (stopped_at IS NULL)||stopped_by FROM control`); got != "true" {
+		t.Error("after the stop:", got)
+	}
+}
+
 // A job moves only from the state it was thought to be in, and each move is in the history.
 func TestMoveOnlyFromTheStateItIsIn(t *testing.T) {
 	db := open(t)

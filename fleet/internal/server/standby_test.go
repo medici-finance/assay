@@ -4,7 +4,10 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -134,6 +137,40 @@ func TestRequestIsPassedOnOnce(t *testing.T) {
 	}
 	if len(passed) != 0 {
 		t.Errorf("the leader got %s", <-passed)
+	}
+}
+
+// What is passed on stays in the cluster, whatever proxy the environment names: it carries tokens. Go reads that setting once in a process
+// and leaves out this machine, so the test runs in a process of its own and asks for a leader somewhere else.
+func TestPassedOnWithoutAProxy(t *testing.T) {
+	const leader = "leader.invalid:8080"
+	if os.Getenv("FLEET_TEST_PROXY") == "" {
+		var got atomic.Int32
+		proxy := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { got.Add(1) }))
+		defer proxy.Close()
+		cmd := exec.Command(os.Args[0], "-test.run=^TestPassedOnWithoutAProxy$", "-test.v")
+		cmd.Env = append(os.Environ(), "FLEET_TEST_PROXY=1", "HTTP_PROXY="+proxy.URL, "http_proxy="+proxy.URL, "NO_PROXY=", "no_proxy=")
+		out, err := cmd.CombinedOutput()
+		if strings.Contains(string(out), "--- SKIP") {
+			t.Skip("FLEET_TEST_DSN is not set: these tests need a disposable PostgreSQL")
+		}
+		if err != nil || got.Load() != 0 {
+			t.Errorf("the proxy got %d requests; %v: %s", got.Load(), err, out)
+		}
+		return
+	}
+	req, _ := http.NewRequest("GET", "http://"+leader, nil)
+	if u, err := http.ProxyFromEnvironment(req); u == nil || err != nil {
+		t.Fatalf("no proxy is set (%v): the test proves nothing", err)
+	}
+	f := setup(t, 1, "build", Config{OperatorToken: "op"})
+	f.c.Cfg.Self = "10.0.0.1:8080"
+	h := httptest.NewServer(f.s.Handler())
+	defer h.Close()
+	f.url = h.URL
+	f.exec(`UPDATE control SET leader=$1`, leader)
+	if code, b := f.do(t.Context(), "GET", "/api/state", "op", nil); code != 503 {
+		t.Errorf("%d %s", code, b)
 	}
 }
 

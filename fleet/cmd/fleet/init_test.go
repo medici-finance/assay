@@ -16,6 +16,9 @@ import (
 
 func TestMain(m *testing.M) {
 	switch {
+	case os.Getenv("FLEET_TEST_MAIN") != "":
+		main()
+		os.Exit(0)
 	case os.Getenv("FLEET_TEST_INIT") == "":
 		os.Exit(m.Run())
 	case os.Getpid() == 1:

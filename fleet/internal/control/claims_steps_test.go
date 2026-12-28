@@ -107,6 +107,28 @@ func TestClaimsOnlyWhatCouldStartNow(t *testing.T) {
 	claimed("the pause is over", "s/0,s/1,s/2,s/4")
 }
 
+// A build that runs loses its work with its claim, so its renewal comes before any claim for new work, and needs no free place.
+func TestRunningBuildsRenewFirst(t *testing.T) {
+	r, c := claimRig(t)
+	r.queue(t, c, "s/new", "s/a", "s/b", "s/longer<s/new")
+	r.sql(t, `UPDATE jobs SET priority=9 WHERE key='s/new'; UPDATE jobs SET state='building', claimed=true, claim_at=now()-interval '61 minutes' WHERE key IN ('s/a','s/b')`)
+	r.attempt(t, "s/a", "build", "x")
+	r.attempt(t, "s/b", "build", "x")
+	set(t, c, "auto", 1, 100000) // the owner has lowered it since
+	ok(t, c.claims(context.Background()))
+	r.expect(t, "asked for", "s/a,s/b", `SELECT coalesce(string_agg(j.key,',' ORDER BY j.key),'') FROM effects e JOIN jobs j ON j.id=e.job_id WHERE e.kind='claim' AND e.state='wanted'`)
+}
+
+// A claim that is found on the forge is as old as its own date says, not as the moment it was found: the old tool counts from that date.
+func TestFoundClaimKeepsItsAge(t *testing.T) {
+	r, c := claimRig(t)
+	r.queue(t, c, "s/0")
+	r.hold(t, c, "r--s--0", claimOwner(r.text(t, `SELECT uid FROM jobs`)), time.Now().Add(-30*time.Minute))
+	ok(t, c.claims(context.Background()))
+	r.act(t, c)
+	r.expect(t, "claimed, and since when", "true true", `SELECT claimed||' '||coalesce(claim_at BETWEEN now()-interval '40 minutes' AND now()-interval '30 minutes',false) FROM jobs`)
+}
+
 // Without the shared claim nothing is written for it, also when a job is published.
 func TestNoSharedClaimNoWrites(t *testing.T) {
 	r := newRig(t)

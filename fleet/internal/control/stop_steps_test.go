@@ -7,10 +7,16 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/medici-finance/assay/fleet/internal/forge"
+	"github.com/medici-finance/assay/fleet/internal/kube"
+	"github.com/medici-finance/assay/fleet/internal/store"
 )
 
 // When the stop cannot be read nothing is done, and a halt stays.
@@ -43,6 +49,106 @@ func TestUnreadableStopIsNotGo(t *testing.T) {
 	wg.Wait()
 	if n := len(r.pods.names()); n != 1 {
 		t.Error("nothing was started without a stop: the test proves nothing")
+	}
+}
+
+// failing counts the queries that fail.
+type failing struct{ n atomic.Int32 }
+
+func (f *failing) TraceQueryStart(ctx context.Context, _ *pgx.Conn, _ pgx.TraceQueryStartData) context.Context {
+	return ctx
+}
+func (f *failing) TraceQueryEnd(_ context.Context, _ *pgx.Conn, d pgx.TraceQueryEndData) {
+	if d.Err != nil {
+		f.n.Add(1)
+	}
+}
+
+// stuckPods cannot be deleted at first.
+type stuckPods struct {
+	kube.Pods
+	asked, fail atomic.Int32
+}
+
+func (p *stuckPods) DeleteAll(ctx context.Context) error {
+	if p.asked.Add(1) <= p.fail.Load() {
+		return errors.New("the cluster is busy")
+	}
+	return p.Pods.DeleteAll(ctx)
+}
+
+// Trouble with the database or the cluster does not end the watch for a stop: it still sees the next one, and asks for the end of the
+// pods until they are gone.
+func TestWatchForAStopGoesOn(t *testing.T) {
+	r := newRig(t)
+	r.idle()
+	c := r.still(t)
+	bad, pods := &failing{}, &stuckPods{Pods: r.pods}
+	pods.fail.Store(2)
+	cfg := r.db.Config()
+	cfg.ConnConfig.Tracer = bad
+	pool, err := pgxpool.NewWithConfig(context.Background(), cfg)
+	ok(t, err)
+	defer pool.Close()
+	c.DB, c.Pods = &store.DB{Pool: pool}, pods
+	r.queue(t, c, "s/0")
+	r.attempt(t, "s/0", "review", "h")
+	r.sql(t, `ALTER TABLE control RENAME COLUMN stopped TO unreadable`)
+	ctx, cancel := context.WithCancel(context.Background())
+	ended := make(chan struct{})
+	go func() { defer close(ended); c.watchStop(ctx) }()
+	defer func() { cancel(); <-ended }()
+	until := func(what string, f func() bool) {
+		t.Helper()
+		eventually(t, what, func() bool {
+			select {
+			case <-ended:
+				t.Fatal("the watch gave up before: " + what)
+			default:
+			}
+			return f()
+		})
+	}
+	until("a read that failed", func() bool { return bad.n.Load() > 0 })
+	r.sql(t, `ALTER TABLE control RENAME COLUMN unreadable TO stopped`)
+	r.sql(t, `UPDATE control SET stopped=true`)
+	until("the stop is seen", c.Halted)
+	until("the third request for the end of the pods", func() bool { return pods.asked.Load() > 2 })
+	until("no pod", func() bool { return len(r.pods.names()) == 0 })
+}
+
+// A stop that another controller or `fleet stop --db` wrote is heard at once: a forge write under way ends without waiting for the next
+// look, which never comes here.
+func TestStopIsHeard(t *testing.T) {
+	r := newRig(t)
+	c := r.still(t)
+	c.watch = time.Hour
+	set(t, c, "auto", 5, 1000)
+	f := &hangingForge{Forge: r.forge, began: make(chan struct{})}
+	c.Forge = f
+	r.queue(t, c, "s/0")
+	r.sql(t, `INSERT INTO effects (key,job_id,kind,payload) VALUES ('pr:1',1,'open_pr','{}')`)
+	ctx, cancel := context.WithCancel(context.Background())
+	watched := make(chan struct{})
+	go func() { defer close(watched); c.watchStop(ctx) }()
+	defer func() { cancel(); <-watched }()
+	eventually(t, "it listens", func() bool {
+		return r.count(t, `SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND query LIKE 'LISTEN %' AND state='idle'`) == 1
+	})
+	var wg sync.WaitGroup
+	ok(t, c.startEffects(ctx, &wg))
+	select {
+	case <-f.began:
+	case <-time.After(patience):
+		t.Fatal("the write did not begin")
+	}
+	ok(t, r.db.Stop(ctx, "test"))
+	ended := make(chan struct{})
+	go func() { defer close(ended); wg.Wait() }()
+	select {
+	case <-ended:
+	case <-time.After(patience):
+		t.Error("the write goes on after the stop")
 	}
 }
 

@@ -95,6 +95,7 @@ type Controller struct {
 	pauseTo  time.Time
 	halted   bool
 	leads    atomic.Bool
+	watch    time.Duration   // how often the stop is read when nobody says that it changed
 	go_      context.Context // forge writes run under this; a stop cancels it
 	cancelGo context.CancelFunc
 
@@ -104,7 +105,7 @@ type Controller struct {
 
 // New makes a controller that is not yet running.
 func New(d Deps) *Controller {
-	c := &Controller{Deps: d, wake: make(chan struct{}, 1), inflight: map[string]bool{}, landed: map[string]string{}}
+	c := &Controller{Deps: d, watch: 500 * time.Millisecond, wake: make(chan struct{}, 1), inflight: map[string]bool{}, landed: map[string]string{}}
 	c.go_, c.cancelGo = context.WithCancel(context.Background())
 	return c
 }
@@ -172,7 +173,19 @@ func (c *Controller) warm(ctx context.Context) {
 
 // watchStop makes a stop take effect at once, whatever the loop is busy with and whichever controller leads.
 func (c *Controller) watchStop(ctx context.Context) {
-	for ; ctx.Err() == nil; sleep(ctx, 500*time.Millisecond) {
+	said := make(chan struct{}, 1)
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	wg.Add(1)
+	go func() { defer wg.Done(); c.hearStop(ctx, said) }()
+	wait := func() {
+		select {
+		case <-ctx.Done():
+		case <-said:
+		case <-time.After(c.watch):
+		}
+	}
+	for ; ctx.Err() == nil; wait() {
 		var stopped bool
 		qc, cancel := context.WithTimeout(ctx, 5*time.Second)
 		err := c.DB.QueryRow(qc, `SELECT stopped FROM control`).Scan(&stopped)
@@ -187,6 +200,36 @@ func (c *Controller) watchStop(ctx context.Context) {
 				c.Log.Warn("deleting pods during the stop; trying again", "err", err)
 			}
 			cancel()
+		}
+	}
+}
+
+// hearStop says when the database announces a stop, so that forge writes on their way are cancelled within milliseconds. It is only
+// the quicker way: without it watchStop still looks by itself.
+func (c *Controller) hearStop(ctx context.Context, said chan<- struct{}) {
+	listen := func() error {
+		conn, err := c.DB.Acquire(ctx)
+		if err != nil {
+			return err
+		}
+		defer conn.Release()
+		defer func() { _ = conn.Conn().Close(context.WithoutCancel(ctx)) }() // nobody else is to get one that listens
+		if _, err := conn.Exec(ctx, "LISTEN "+store.StopChannel); err != nil {
+			return err
+		}
+		for {
+			select { // also at the start: a stop may have come just before
+			case said <- struct{}{}:
+			default:
+			}
+			if _, err := conn.Conn().WaitForNotification(ctx); err != nil {
+				return err
+			}
+		}
+	}
+	for ; ctx.Err() == nil; sleep(ctx, time.Second) {
+		if err := listen(); err != nil && ctx.Err() == nil {
+			c.Log.Warn("not told of a stop at once; still looking for one", "err", err)
 		}
 	}
 }
@@ -584,10 +627,10 @@ func (c *Controller) SpecFor(ctx context.Context, attempt int64) (api.Spec, erro
 	var checks []byte
 	var cpSHA string
 	var cp []byte
-	var built bool
-	err := c.DB.QueryRow(ctx, `SELECT a.job_id, a.kind, a.subject, j.key, j.title, j.brief, j.feedback, j.base_sha, j.checks, j.built, j.tries+1,
+	var built, ask bool
+	err := c.DB.QueryRow(ctx, `SELECT a.job_id, a.kind, a.subject, j.key, j.title, j.brief, j.feedback, j.base_sha, j.checks, j.built, j.gate='human' OR (SELECT merge_mode FROM control)='approve', j.tries+1,
 		coalesce(b.sha,''), b.data FROM attempts a JOIN jobs j ON j.id=a.job_id LEFT JOIN bundles b ON b.job_id=j.id AND b.kind='checkpoint' AND a.kind='build'
-		WHERE a.id=$1 AND a.live`, attempt).Scan(&s.Job, &s.Kind, &s.Subject, &s.Key, &s.Title, &s.Brief, &s.Feedback, &s.Base, &checks, &built, &s.Try, &cpSHA, &cp)
+		WHERE a.id=$1 AND a.live`, attempt).Scan(&s.Job, &s.Kind, &s.Subject, &s.Key, &s.Title, &s.Brief, &s.Feedback, &s.Base, &checks, &built, &ask, &s.Try, &cpSHA, &cp)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return s, ErrGone
 	}
@@ -611,7 +654,9 @@ func (c *Controller) SpecFor(ctx context.Context, attempt int64) (api.Spec, erro
 		err = c.needHead(ctx, s.Job, s.Subject)
 	case "check":
 		if err = c.needCandidate(ctx, s.Subject); err == nil && !built {
-			s.Old, err = c.old(ctx, s.Subject, s.Brief, s.Checks)
+			if s.Old, err = c.old(ctx, s.Subject, s.Brief, s.Checks); err == nil {
+				s.Old.Ask = ask
+			}
 		}
 	case "build":
 		if cpSHA != "" { // resume from saved work when it still fits the base

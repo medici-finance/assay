@@ -14,7 +14,7 @@ import (
 )
 
 // Protected says why a change to this path needs the owner, "" when it does not. The list is the protected set of
-// docs/protected-paths.md (deskpathguard) plus the board's own records. A brief file is protected as a whole: a
+// docs/protected-paths.md (deskpathguard) plus the board's own records and the files that can switch a check off. A brief file is protected as a whole: a
 // path does not show whether its checks changed.
 func Protected(p string) string {
 	clean := strings.ToLower(path.Clean("/" + strings.ReplaceAll(strings.TrimSpace(p), `\`, "/")))[1:]
@@ -32,6 +32,8 @@ func Protected(p string) string {
 		return "a scripted check"
 	case under("testdata"):
 		return "a golden fixture"
+	case switches.MatchString(clean): // wherever it is, and also when the brief names it: what it does to a check is not seen in a pass
+		return "it can switch a check off"
 	case clean == "status.md", clean == "docs/protected-paths.md":
 		return "a file only its owner writes"
 	case in("docs/streams"):
@@ -117,6 +119,9 @@ func Undeclared(text string, changed, existing []string) string {
 var (
 	judgeName = regexp.MustCompile(`(?i)(^|/)(gnu)?makefile(\.[^/]*)?$|(^|/)(justfile|taskfile\.ya?ml|package\.json|conftest\.py|pytest\.ini|tox\.ini|setup\.cfg|pyproject\.toml|\.?golangci\.(ya?ml|toml|json))$|` +
 		`\.(sh|bash|zsh|bats|py|js|mjs|cjs|ts|pl|rb|ps1|mk|cmake|awk|sed|jq|lua|php|tcl)$|(^|/)[^./]+$`)
+	// switches are files that no command names and that decide what git shows of the others, or which tests and rules a runner applies.
+	switches = regexp.MustCompile(`(?i)(^|/)(\.gitattributes|\.gitignore|\.?pytest\.(ini|toml)|conftest\.py|tox\.ini|setup\.cfg|pyproject\.toml|\.coveragerc|\.?mypy\.ini|\.?ruff\.toml|\.flake8|\.?pylintrc|` +
+		`package\.json|(jest|vitest|vite|playwright|cypress|karma|ava|eslint)\.(config|conf|workspace)\.[^/]+|\.(mocharc|eslintrc|jestrc|nycrc)[^/]*|\.eslintignore|\.?golangci\.(ya?ml|toml|json)|\.shellcheckrc|\.gitleaks\.toml|\.gitleaksignore|\.yamllint[^/]*)$`)
 	testName = regexp.MustCompile(`(?i)(^|/)(tests?|testing|testlib|__tests__|specs?)/|_test\.[^/]+$|\.(test|spec)\.[^/]+$|(^|/)test_[^/]*$`)
 	source   = regexp.MustCompile(`\.(go|rs|c|h|cc|cpp|hpp|java|kt|swift|cs|scala|md)$`)
 	aTest    = regexp.MustCompile(`(?i)_test\.[^/]+$|\.(test|spec)\.[^/]+$|(^|/)test_[^/]*$`)
@@ -133,7 +138,8 @@ func Judges(text string, changed, existing []string, checks []api.Check) (restor
 	}
 	foreign, _ := outside(text, changed)
 	for _, p := range changed {
-		judge, there := judgeName.MatchString(p) || testName.MatchString(p), slices.Contains(existing, p)
+		off := switches.MatchString(p)
+		judge, there := off || judgeName.MatchString(p) || testName.MatchString(p), slices.Contains(existing, p)
 		switch {
 		case there && (judge || slices.Contains(foreign, p)):
 			restore = append(restore, p)
@@ -141,7 +147,7 @@ func Judges(text string, changed, existing []string, checks []api.Check) (restor
 		case slices.Contains(foreign, p):
 			drop = append(drop, p)
 		case !judge || aTest.MatchString(p) || strings.Contains(commands.String(), path.Base(p)):
-		case testName.MatchString(p) || path.Base(p) == "conftest.py" || strings.Contains(commands.String(), path.Dir(p)+"/"):
+		case off || testName.MatchString(p) || strings.Contains(commands.String(), path.Dir(p)+"/"):
 			drop = append(drop, p)
 		}
 	}

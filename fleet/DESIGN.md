@@ -50,17 +50,25 @@ Inside a worker pod, code under test is kept from the token and from later check
    at most once, even with two controllers alive.
 5. The checks that gate a merge come from the brief as it was on main when the job was queued, never from the branch. A branch that
    touches its own brief, the check definitions, a protected path, or a file that its brief does not name in `files:` is held for the
-   owner. A check that ran no test at all is no pass, and neither is one without an answer. A check that no worker can run, or of which a
+   owner. Protected in any directory, also if the brief names them, are the files that can switch a check off: `.gitattributes`, `.gitignore`
+   and the settings of test runners and linters (`switches` in `internal/brief/protected.go`). A check that ran no test at all is no pass, and neither is one without an answer. A check that no worker can run, or of which a
    part is only for a person, never lands by itself.
-   When all checks pass, the same worker runs them twice more: without the change, where at least one must fail, and with the change but
+   When all checks pass, the same worker runs them twice more: without the change, where at least one must fail (or have no answer because
+   what it runs or looks at is not there yet; a program that is missing, a run out of time, too much output and an exit that means "could not
+   look" do not count), and with the change but
    the old scripts, tests and build files, where all must pass. Otherwise the job waits for the owner with the reason, even if this
    commit was approved before. A new symbolic link is held too. Program source, new tests and documentation that the brief does not name are not held at first, but are
    undone for the second run. Not seen by this: a change to the compiled program that a check runs, a check that bad work satisfies, and
    a data file that the brief names and that a check reads (a list of cases, a checksum, a stamp). Those are left to the review, which is
-   told to look for them, and to the owner for as long as `merge_mode` is `approve`.
+   told to look for them, and to the owner for as long as `merge_mode` is `approve`. If the owner approves the job, the worker also names
+   every check that passes without the change (`jobs.idle`): it is in the job's history and in what the owner reads when asked again. The
+   first approval comes before any check has run, so there it is not known yet.
 6. Only the exact candidate commit that passed is landed. If main moved, a new candidate is made and checked.
 7. Stop is one database row. It blocks new pods, model calls, uploads and forge writes at once, and all worker pods are deleted. A
-   worker that cannot reach the controller for `lease_seconds` kills its own process group.
+   worker that cannot reach the controller for `lease_seconds` kills its own process group. The stop waits for no controller: a transaction
+   that one left open when it froze or vanished is ended by the database after two seconds. After the stop no forge write gets permission.
+   One that had it is cancelled as soon as its controller hears of the stop, within milliseconds as a rule and otherwise at its next look
+   half a second later; what the forge has received by then it may still apply, and a frozen controller hears of nothing until it wakes.
 8. Worker loss (crash, eviction, node restart, stop) never uses up a try. Only a wrong result does.
 9. No build starts without the claim that the old tools use too (`refs/dispatch/<repo>--<stream>--<NN>`, `internal/control/claims.go`).
    Only a claim that names this job is ever changed. It is renewed hourly during a build, because the old tool takes over a claim
@@ -76,7 +84,7 @@ briefs that can start and landed ones whose checks are owed; not one that an ope
 a branch is named after. A job that
 no worker has had follows its brief: text, checks and gate are replaced, and it is cancelled when the brief is removed or parked, and
 queued again when the brief comes back. After that the brief is frozen and a change is only noted in the job's history. What the
-owner cancelled or released stays so. The whole pass is one transaction; when main cannot be read, nothing changes and the board says why.
+owner cancelled or released stays so, but a release does not start a job whose brief cannot be read. The whole pass is one transaction; when main cannot be read, nothing changes and the board says why.
 
 ## What the fleet asks statusgen
 
@@ -100,11 +108,24 @@ The fleet adds only this:
   model, human, service or cluster, none with `waits`, `target`, `repos` or a special `env`, none that needs a login, a network, a home
   directory or a variable that nobody sets, and none that could not be judged. The job is built, but its gate is the owner's, who is told
   which checks to settle. A job with a check that `waits`, or with no check left to run, is held and not built.
+* **Expectations that say nothing** (`internal/brief/vacuous.go`). A check is also the owner's if any result meets all that it states
+  (`lines >= 0`, `stdout regex .*`), if no exit can meet it, or if it accepts exit 0 and a failing exit alike (`exit <= 1`, `exit >= 0`).
+  Exit 0 that is only implied does not save it, a stated `exit == 0` does. `exit >= 1` stays: it says that the command must fail. `exit <= 1`
+  stays for one plain call of grep, diff or cmp, where 1 is an answer, if something else says which answer is wanted.
 * **No answer is no pass.** A check ends as pass, fail or no answer. No answer is what a missing program, a run out of time, a run without
-  tests, an output too large to keep, or an exit that means "could not look" gives. It is stored as such (`evidence.unknown`).
+  tests, an output too large to keep, or an exit that means "could not look" gives. A run in which every test was skipped is one without
+  tests, as far as its output says so (`internal/worker/answer.go`; plain `go test` without `-v` does not). `<= N` on output needs a line
+  that is a number, not just one that ends in a digit. No answer is stored as such (`evidence.unknown`).
 * **What it holds although statusgen would let it start:** a brief that is in progress under the old tools, one with an open pull request,
-  and one with a check that waits. `tools/agree/start.py` compares the two answers for every brief and prints each difference.
-* A brief of which a part cannot be read is held alone. If the board as a whole cannot be read, nothing changes.
+  one with a check that waits, and two more. `blocked-by:` with other words than `env`: statusgen acts on `env` alone, and what somebody
+  wrote there in words is no permission. An open hold with `on-card: true`: statusgen lets the work start and has the question answered on the
+  sign-off card, but the fleet makes no such card and takes its own landing for done, so the work and all that depends on it would land
+  before anybody has ruled. `tools/agree/start.py` compares the two answers for every brief and prints each difference.
+* **What cannot be read.** A brief is held alone if its file (bad YAML, no closed frontmatter, a key given twice, empty, a symbolic link) or
+  one of its records cannot be read, and the board names the file and the reason. Nothing that depends on it starts, also when the fleet
+  landed it before, because it may have been withdrawn since. Its job is cancelled while it waits and comes back when the file is repaired; it
+  is never taken for withdrawn or finished, and keeps the text that was read last. If the board as a whole cannot be read, nothing changes:
+  no such commit, no repository, no streams, a stream's README or a finding that cannot be read, a git that fails, a shallow clone.
 
 The checks are frozen as statusgen reads them, typed expectations included, with the hash of their JSON (`jobs.checks_sha`). Reading the
 whole of this repository takes about 15 seconds of one processor, so intake reads at most once a minute.

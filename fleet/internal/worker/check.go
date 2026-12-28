@@ -22,11 +22,13 @@ const rowOutput = 16 << 10
 type outcome struct {
 	result fact.Result
 	why    string // for anything but a pass
-	absent bool   // Unknown because what it runs is not there, which is what a new test or script looks like without the change
+	absent bool   // Unknown because what it runs or looks at is not there, which is what new work looks like without the change
 }
 
+const noVerdict = "no verdict: "
+
 func unknown(format string, a ...any) outcome {
-	return outcome{result: fact.Unknown, why: "no verdict: " + fmt.Sprintf(format, a...)}
+	return outcome{result: fact.Unknown, why: noVerdict + fmt.Sprintf(format, a...)}
 }
 
 func (o outcome) absentHere() outcome { o.absent = true; return o }
@@ -63,7 +65,13 @@ func (w *worker) check(ctx context.Context) (*api.Result, error) {
 	if len(failed) > 0 {
 		res.Outcome, res.Detail = "wrong", strings.Join(failed, "\n")
 	} else if w.spec.Old != nil {
-		res.Look = w.look(ctx, took, lookTime(time.Duration(w.spec.LimitSecs)*time.Second, time.Since(began)))
+		limit := func() time.Duration { return lookTime(time.Duration(w.spec.LimitSecs)*time.Second, time.Since(began)) }
+		res.Look = w.look(ctx, took, limit())
+		if w.spec.Old.Ask {
+			if res.Idle = w.idle(ctx, limit()); len(res.Idle) == len(w.spec.Checks) {
+				res.Idle = nil // then Look says so
+			}
+		}
 	}
 	return res, ctx.Err()
 }
@@ -75,24 +83,24 @@ func lookTime(all, spent time.Duration) time.Duration { return all*3/4 - spent }
 // tests as they were before it. It gives the reason why a person must look, "" when none must. It never makes a pass a failure.
 func (w *worker) look(ctx context.Context, took map[string]time.Duration, limit time.Duration) string {
 	old := w.spec.Old
-	if w.spec.LimitSecs > 0 { // with none left there is no look: it must not use up the time of the attempt itself
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, limit)
-		defer cancel()
-	}
+	ctx, cancel := w.within(ctx, limit)
+	defer cancel()
 	rows := slices.Clone(w.spec.Checks)
 	slices.SortStableFunc(rows, func(a, b api.Check) int { return cmp.Compare(took[a.ID], took[b.ID]) }) // the first failure is enough
 	tells := false
-	without := func() error { return w.gitAll(ctx, []string{"reset", "-q", "--hard", old.Parent}) }
+	var mute []string // no answer without the change, which shows nothing either way
 	noTime := func(err error) string {
 		return "The checks pass, but there was no time to run them without the change (" + err.Error() + ")."
 	}
 	for _, c := range rows {
-		_, o, err := w.row(ctx, c, without)
+		o, err := w.without(ctx, c)
 		if err != nil {
 			return noTime(err)
 		}
 		if tells = o.tells(); !tells {
+			if o.result == fact.Unknown {
+				mute = append(mute, c.ID+": "+tail(string(redact([]byte(strings.TrimPrefix(o.why, noVerdict)))), 100))
+			}
 			continue
 		}
 		// Once is chance: a check with a random result fails here too, now and then.
@@ -100,7 +108,7 @@ func (w *worker) look(ctx context.Context, took map[string]time.Duration, limit 
 			return noTime(err)
 		}
 		if o.result == fact.Pass {
-			_, again, err := w.row(ctx, c, without)
+			again, err := w.without(ctx, c)
 			if err != nil {
 				return noTime(err)
 			}
@@ -109,6 +117,9 @@ func (w *worker) look(ctx context.Context, took map[string]time.Duration, limit 
 			}
 		}
 		return "Check " + c.ID + " does not give the same result each time for the same files, so its pass says little."
+	}
+	if !tells && len(mute) > 0 {
+		return "Every check passes without this change too, or gives no answer there (" + strings.Join(mute[:min(len(mute), 4)], "; ") + "), so they do not show that it works."
 	}
 	if !tells {
 		return "Every check passes without this change too, so they do not show that it works."
@@ -138,6 +149,46 @@ func (w *worker) look(ctx context.Context, took map[string]time.Duration, limit 
 		}
 	}
 	return ""
+}
+
+// without runs a check as things were before the change, and notes what it said.
+func (w *worker) without(ctx context.Context, c api.Check) (outcome, error) {
+	_, o, err := w.row(ctx, c, func() error { return w.gitAll(ctx, []string{"reset", "-q", "--hard", w.spec.Old.Parent}) })
+	if err == nil {
+		if w.before == nil {
+			w.before = map[string]fact.Result{}
+		}
+		w.before[c.ID] = o.result
+	}
+	return o, err
+}
+
+// idle names the checks that pass without the change too, for the owner. look stops at the first check that tells something, so the
+// others are run here, for as long as there is time. It decides nothing.
+func (w *worker) idle(ctx context.Context, limit time.Duration) (ids []string) {
+	ctx, cancel := w.within(ctx, limit)
+	defer cancel()
+	for _, c := range w.spec.Checks {
+		if _, done := w.before[c.ID]; !done {
+			if _, err := w.without(ctx, c); err != nil {
+				break
+			}
+		}
+	}
+	for _, c := range w.spec.Checks {
+		if w.before[c.ID] == fact.Pass {
+			ids = append(ids, c.ID)
+		}
+	}
+	return ids
+}
+
+// within gives what is asked beside the checks its time. With none left it is not asked: it must not use up the time of the attempt itself.
+func (w *worker) within(ctx context.Context, limit time.Duration) (context.Context, context.CancelFunc) {
+	if w.spec.LimitSecs > 0 {
+		return context.WithTimeout(ctx, limit)
+	}
+	return ctx, func() {}
 }
 
 func (w *worker) gitAll(ctx context.Context, cmds ...[]string) error {
@@ -192,7 +243,11 @@ func (w *worker) row(ctx context.Context, c api.Check, arrange func() error) (ro
 func judge(c api.Check, res ran, dir string) outcome {
 	got := runner.Outcome{Exit: res.exit, Stdout: res.stdout, Stderr: res.stderr}
 	if missed := runner.ShellMissed(got); missed != "" {
-		return unknown("%s", missed).absentHere()
+		o := unknown("%s", missed)
+		if noProgram.Match(res.output) || noProgram.Match(res.stderr) { // not this repository's: nothing about the change
+			return o
+		}
+		return o.absentHere()
 	}
 	if !res.complete && slices.ContainsFunc(c.Expect, func(x fact.Expect) bool { return x.Kind != "exit" }) {
 		return unknown("its output is too large to judge")
@@ -202,11 +257,21 @@ func judge(c api.Check, res ran, dir string) outcome {
 		if runner.RanNoTests(c.Run, got) {
 			return unknown("no test ran, or the output does not show that one did").absentHere()
 		}
+		if res.complete && allSkipped(c.Run, res.output) {
+			return unknown("every test was skipped").absentHere()
+		}
+		if x := noNumber(c, res); x != "" {
+			return unknown("%s", x).absentHere()
+		}
 		return outcome{result: fact.Pass}
 	case fact.Fail:
 		return outcome{result: fact.Fail, why: fmt.Sprintf("exit %d, and expected was %s", res.exit, wants(c))}
 	}
-	return unknown("exit %d and this output answer nothing; expected was %s", res.exit, wants(c))
+	o := unknown("exit %d and this output answer nothing; expected was %s", res.exit, wants(c))
+	if saysUnknown(c, res.exit) || tooMuch(c, dir) {
+		return o
+	}
+	return o.absentHere() // a matcher found nothing to compare
 }
 
 // wants says in words what a pass is.

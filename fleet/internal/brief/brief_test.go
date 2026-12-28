@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/medici-finance/assay/fleet/internal/api"
+	"github.com/medici-finance/assay/statusgen/board"
 	"github.com/medici-finance/assay/statusgen/fact"
 )
 
@@ -187,6 +188,13 @@ func TestWhatIsHeld(t *testing.T) {
 		"depends on nothing":   {brief2("alpha/06", "depends: [alpha/99]\n"), nil, "alpha/99", false, "model"},
 		"ruling owed":          {brief2("alpha/06", "gates:\n  - {on: \"#12\", type: ruling, reason: r}\n"), nil, "#12", false, "model"},
 		"blocked":              {brief2("alpha/06", "blocked-by: a vendor\n"), nil, "a vendor", false, "model"},
+		"open hold":            {brief2("alpha/06", "holds:\n  - {id: Q1, why: which one, state: open}\n"), nil, "a person must rule on this first: which one", false, "model"},
+		"hold on the card":     {brief2("alpha/06", "holds:\n  - {id: Q1, why: which one, state: open, on-card: true}\n"), nil, "a person must rule on this first: which one", false, "model"},
+		"hold not looked at":   {brief2("alpha/06", "holds:\n  - {id: Q1, why: which one, state: could-not-check, on-card: true}\n"), nil, "a person must rule on this first: which one", false, "model"},
+		"gate unreadable":      {brief2("alpha/06", "gate: [model]\n"), nil, "these fields cannot be read: gate", false, "human"},
+		"risk unreadable":      {brief2("alpha/06", "risk: none\n"), nil, "these fields cannot be read: risk", false, "human"},
+		"depends unreadable":   {brief2("alpha/06", "depends: {on: alpha/07}\n"), nil, "these fields cannot be read: depends", false, "model"},
+		"blocker unreadable":   {brief2("alpha/06", "blocked-by: [a vendor]\n"), nil, "these fields cannot be read: blocked-by", false, "model"},
 		"homed elsewhere":      {brief2("alpha/06", "homed-in: acme/other\n"), nil, "acme/other", false, "model"},
 		"no checks":            {strings.Replace(brief2("alpha/06", "", ""), "checks:\n", "", 1), nil, "it has no checks", false, "model"},
 		"only a person's":      {brief2("alpha/06", "", check("1", "human", "text: is it good?")), nil, "none of its checks can be run", false, "human"},
@@ -214,6 +222,44 @@ func TestWhatIsHeld(t *testing.T) {
 				t.Errorf("another brief is touched too: %+v", o)
 			}
 		})
+	}
+}
+
+// Work that landed under the old tools and waits there for a person is not taken: what is left of it is that person's word. Its checks have
+// passed, so without this it would look as if only a run were owed.
+func TestLandedWorkThatWaitsForAPerson(t *testing.T) {
+	const at = "docs/streams/alpha/records/03/import.jsonl"
+	hash := api.Check{ID: "1", Class: "ci", Run: "test -e x", Expect: []fact.Expect{{Kind: "exit", Op: "==", Value: "0"}}}.Hash()
+	for name, c := range map[string]struct {
+		extra  string
+		bucket board.Bucket
+	}{
+		"nobody":     {"", board.Runner},
+		"human gate": {"gate: human\ngate-why: it matters\n", board.HumanGate},
+		"a hold":     {"holds:\n  - {id: Q1, why: which one, state: open}\n", board.OnlyYou},
+	} {
+		g := newRepo(t)
+		fs := alpha(tfiles{path2("03"): brief2("alpha/03", c.extra)})
+		g.commit(tfiles{path2("03"): fs[path2("03")]}, "the brief")
+		work := g.commit(tfiles{"x": "the work\n"}, "the work")
+		fs[at] += `{"v":1,"kind":"delivery","brief":"alpha/03","at":"2026-09-01T00:00:00Z","by":{},"commit":"` + work + `","basis":"imported","delivery":{"repo":"` + repo + `","merge":"` + work + `","author":{"login":"kim","uid":1}}}` + "\n" +
+			`{"v":1,"kind":"run","brief":"alpha/03","at":"2026-09-02T00:00:00Z","by":{"login":"checker","uid":7},"commit":"` + work + `","basis":"imported",` +
+			`"run":{"checks":[{"id":"1","hash":"` + hash + `","result":"pass","exit":0,"output":"sha256:bb","sandbox":"netns","base":"fail"}],"verdict":"pass"}}` + "\n"
+		g.commit(fs, "start")
+		b, err := g.read()
+		if err != nil {
+			t.Fatal(err)
+		}
+		j := byKey(b.Jobs())["alpha/03"]
+		for _, w := range b.board.Waiting {
+			if w.ID == "alpha/03" && w.Bucket != c.bucket {
+				t.Errorf("%s: the fixture waits as %q: %s", name, w.Bucket, w.Act)
+			}
+		}
+		person := c.bucket != board.Runner
+		if !j.Built || j.Done != "" || strings.Contains(j.Hold, "it waits for a person under the old tools") != person || (j.Hold != "") != person {
+			t.Errorf("%s: built %v hold %q", name, j.Built, j.Hold)
+		}
 	}
 }
 
@@ -248,8 +294,10 @@ func TestSameAnswerAsStatusgen(t *testing.T) {
 // A board that cannot be read is an error for all: a brief that is not seen would look withdrawn.
 func TestBadBoardIsAnError(t *testing.T) {
 	for what, change := range map[string]tfiles{
-		"a brief that is no YAML": {path2("06"): "---\nbrief: [\n---\n"},
-		"no brief at all":         nil,
+		"a stream that is no YAML":            {"docs/streams/alpha/README.md": "---\nstream: [\n---\n"},
+		"a finding that is no YAML":           {"docs/streams/findings/F-1.md": "---\nid: [\n---\n"},
+		"a file that belongs to no one brief": {"docs/streams/alpha/records/x.txt": "x"},
+		"no brief at all":                     nil,
 	} {
 		g := newRepo(t)
 		fs := alpha(change)
@@ -263,11 +311,102 @@ func TestBadBoardIsAnError(t *testing.T) {
 	}
 	g := newRepo(t)
 	g.commit(alpha(nil), "x")
+	g.commit(nil, "y")
 	if _, err := Read(t.Context(), g.dir, "no-such-commit", repo, nil); err == nil {
 		t.Error("a commit that is not there was read")
 	}
 	if _, err := Read(t.Context(), t.TempDir(), "HEAD", repo, nil); err == nil {
 		t.Error("a directory without a repository was read")
+	}
+	shallow := filepath.Join(t.TempDir(), "s")
+	g.run("clone", "-q", "--depth", "1", "file://"+g.dir, shallow)
+	if _, err := Read(t.Context(), shallow, "HEAD", repo, nil); err == nil || !strings.Contains(err.Error(), "shallow") {
+		t.Errorf("a clone that does not show what has landed was read: %v", err)
+	}
+	// Git has lost the text of a brief. That says nothing about the brief.
+	blob := g.run("rev-parse", "HEAD:"+path2("06"))
+	if err := os.Remove(filepath.Join(g.dir, ".git/objects", blob[:2], blob[2:])); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.read(); err == nil {
+		t.Error("a repository with a hole was read")
+	}
+}
+
+// A brief file that cannot be read at all is held alone, with its name and the reason, and what depends on it waits. Every other brief
+// is read as before.
+func TestUnreadableBriefIsHeldAlone(t *testing.T) {
+	good := brief2("alpha/06", "")
+	for what, c := range map[string]struct{ text, why string }{
+		"bad YAML":     {strings.Replace(good, "wave: 1", "wave: [1", 1), "yaml"},
+		"not closed":   {strings.Replace(good, "\n---\n#", "\n#", 1), "not closed"},
+		"a key twice":  {strings.Replace(good, "wave: 1", "wave: 1\nwave: 2", 1), "already defined"},
+		"a tab":        {strings.Replace(good, "files:\n  - x", "files:\n\t- x", 1), "yaml"},
+		"empty":        {"\n", "no frontmatter"},
+		"no bytes":     {"empty", "it is empty"},
+		"link":         {"link", "it is a symbolic link"},
+		"second file":  {good, "brief-06-y.md: yaml"},
+		"records only": {"gone", "no file"},
+	} {
+		t.Run(what, func(t *testing.T) {
+			g := newRepo(t)
+			fs := alpha(tfiles{path2("06"): c.text, path2("07"): brief2("alpha/07", "depends: [alpha/06]\n")})
+			at := filepath.Join(g.dir, path2("06"))
+			_ = os.MkdirAll(filepath.Dir(at), 0o755)
+			switch what {
+			case "no bytes":
+				delete(fs, path2("06"))
+				if err := os.WriteFile(at, nil, 0o644); err != nil {
+					t.Fatal(err)
+				}
+			case "link":
+				delete(fs, path2("06"))
+				if err := os.Symlink("brief-08-x.md", at); err != nil {
+					t.Fatal(err)
+				}
+			case "second file":
+				fs["docs/streams/alpha/brief-06-y.md"] = "---\nbrief: [\n---\n"
+			case "records only":
+				delete(fs, path2("06"))
+			}
+			if what != "second file" { // its records do not make it another board either
+				fs["docs/streams/alpha/records/06/import.jsonl"] = stated("alpha/06", "verified")
+			}
+			g.commit(fs, "x")
+			for _, mine := range [][]string{nil, {"alpha/06"}} { // landed by the fleet or not: it may have been withdrawn since
+				jobs := g.jobs(mine...)
+				j := jobs["alpha/06"]
+				if what != "second file" && (!j.Unread || len(Runs(j.Checks)) != 0 || j.Gate != "human" || !strings.HasPrefix(j.Hold, "docs/streams/alpha/")) || !strings.Contains(j.Hold, c.why) && mine == nil || j.Waits || j.Brief == "" {
+					t.Errorf("%+v", j)
+				}
+				if what != "second file" && (j.Done != "" || jobs["alpha/07"].Hold == "" || !strings.Contains(jobs["alpha/07"].Hold, "alpha/06")) {
+					t.Errorf("what depends on it: %+v", jobs["alpha/07"])
+				}
+				if len(jobs) != 7 || jobs["alpha/01"].Done == "" || !jobs["alpha/03"].Built || jobs["alpha/08"].Hold != "" || jobs["alpha/08"].Waits {
+					t.Errorf("the others: %+v", jobs)
+				}
+			}
+			if what == "second file" && g.jobs()["alpha/07"].Hold == "" && !g.jobs()["alpha/07"].Waits {
+				t.Error("what depends on a brief with two files starts")
+			}
+			var out, errw bytes.Buffer
+			if code := run([]string{"import", "--dir", g.dir, "--repo", repo}, &out, &errw); code != 0 || !strings.Contains(out.String(), c.why) || !strings.Contains(out.String(), "ready unattended: alpha/08") {
+				t.Errorf("%d %s %s", code, out.String(), errw.String())
+			}
+		})
+	}
+}
+
+// The same in a repository that is not converted, where the board lists the brief whatever its file says.
+func TestUnreadableOldBriefIsHeldAlone(t *testing.T) {
+	g := newRepo(t)
+	const row = "| %s | X | 1 | todo | — | — |\n"
+	old := "---\nschema: brief-v2\nbrief: old/%s\ntitle: T\nwave: 1\ndepends: [%s]\nunblocks: []\neffort: S\ngate: model\nrisk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}\nissues: []\nauthored: 2026-08-01\nsources: []\n---\n# T\n\n## Verify\n\n| # | Class | Command | Expect |\n|---|---|---|---|\n| 1 | check:ci | `test -e x` | exit 0 |\n"
+	g.commit(tfiles{"docs/streams/old/README.md": "---\nstream: old\nstatus: active\n---\n| # | Brief | Wave | Status | Verified | Reviewed |\n|---|---|---|---|---|---|\n" + fmt.Sprintf(row+row+row, "01", "02", "03"),
+		"docs/streams/old/brief-01-x.md": strings.Replace(fmt.Sprintf(old, "01", ""), "wave: 1", "wave: [1", 1), "docs/streams/old/brief-02-x.md": fmt.Sprintf(old, "02", "old/01"), "docs/streams/old/brief-03-x.md": fmt.Sprintf(old, "03", "")}, "x")
+	jobs := g.jobs()
+	if j := jobs["old/01"]; !j.Unread || !strings.Contains(j.Hold, "cannot be read: yaml") || jobs["old/02"].Hold == "" && !jobs["old/02"].Waits || jobs["old/03"].Hold != "" || jobs["old/03"].Waits || len(jobs) != 3 {
+		t.Errorf("%+v", jobs)
 	}
 }
 
@@ -338,6 +477,7 @@ func TestCannot(t *testing.T) {
 		"only unknown":     {c(func(c *api.Check) { c.Expect = []fact.Expect{{Kind: "exit", Op: "unknown", Value: "4"}} }), "no matcher"},
 		"unknown matcher":  {c(func(c *api.Check) { c.Expect = []fact.Expect{{Kind: "smell", Value: "x"}} }), "unknown matcher"},
 		"empty contains":   {c(func(c *api.Check) { c.Expect = []fact.Expect{{Kind: "stdout", Op: "contains"}} }), "no value"},
+		"any output":       {c(func(c *api.Check) { c.Expect = []fact.Expect{{Kind: "stdout", Op: "regex", Value: ".*"}} }), "any result meets what it expects (stdout regex .*)"},
 		"other shell":      {c(func(c *api.Check) { c.Tags = []string{"shell:pwsh"} }), "pwsh"},
 		"no-op":            {run(": all good"), "does nothing"},
 		"comment":          {run("# go test"), "does nothing"},
@@ -359,6 +499,54 @@ func TestCannot(t *testing.T) {
 		if u := Unread([]api.Check{x.c}); (u == "") != (x.want == "") {
 			t.Errorf("%s: the owner is told %q", name, u)
 		}
+	}
+}
+
+// An expectation that nothing fails, or that a failing command meets, is no statement that a worker could judge.
+func TestExpectationsThatSayNothing(t *testing.T) {
+	for _, c := range []struct {
+		run, expect string // expect: kind op value, several with ";"
+		want        string
+	}{
+		{"x", "lines >= 0", "any result meets"}, {"x", "lines >= -1", "any result meets"}, {"x", "lines >= 1", ""}, {"x", "lines <= 0", ""}, {"x", "lines == 0", ""},
+		{"x", "stdout >= 0", "any result meets"}, {"x", "stdout >= 1", ""}, {"x", "stdout <= 1", ""},
+		{"x", "stdout regex .*", "any result meets"}, {"x", "output regex (?s)^.*$", "any result meets"}, {"x", "stderr regex x*", "any result meets"}, {"x", "stdout regex (?m)^", "any result meets"},
+		{"x", "stdout regex (ok)?", "any result meets"}, {"x", "stdout regex ok|", "any result meets"}, {"x", "stdout regex \\A(?:ok)?", "any result meets"},
+		{"x", "stdout regex .+", ""}, {"x", "stdout regex ^$", ""}, {"x", "stdout regex \\A\\z", ""}, {"x", "stdout regex ^[^E]*$", ""}, {"x", "stdout regex ^ok", ""}, {"x", "stdout regex (?m)^\\d*$", ""},
+		{"x", "lines excludes a\nb", "any result meets"}, {"x", "lines excludes a", ""}, {"x", "stdout excludes a\nb", ""}, {"x", "compare == ./a", "any result meets"}, {"x", "compare == b", ""},
+		{"x", "lines >= 0;stdout regex .*", "lines >= 0, stdout regex .*"}, {"x", "lines >= 0;stdout contains ok", ""}, {"x", "exit == 0;stdout regex .*", ""}, // the exit is a statement
+		{"x", "exit == 0", ""}, {"x", "exit == 1", ""}, {"x", "exit <= 0", ""}, {"x", "exit >= 1", ""}, {"x", "exit >= 1;exit unknown 2", ""}, // it must fail, and says so
+		{"x", "exit >= 0", "also passes when its command fails (exit >= 0)"}, {"x", "exit <= 1", "also passes when"}, {"x", "exit <= 255", "also passes when"}, {"x", "exit >= 0;stdout contains ok", "also passes when"},
+		{"x", "exit unknown 1;exit <= 1", "also passes when"}, {"x", "exit unknown 7;exit <= 7", "also passes when"}, {"x", "exit <= 1;exit == 0", ""},
+		{"x", "exit == 300", "no exit meets"}, {"x", "exit <= -1", "no exit meets"}, {"x", "exit unknown 0;exit == 0", "no exit meets"}, {"x", "exit == 0;exit == 1", "no exit meets"},
+		// For grep and diff exit 1 is an answer, if something else says which one is wanted.
+		{"grep -c x f", "exit <= 1;stdout == 0", ""}, {"git grep -c x", "exit <= 1;stdout <= 3", ""}, {"diff a b", "exit <= 1;stdout excludes FAIL", ""}, {"diff a b", "exit <= 1;exit unknown 2;lines <= 4", ""},
+		{"grep -c x f", "exit <= 1", "also passes when"}, {"grep -c x f", "exit <= 1;stdout regex .*", "also passes when"}, {"grep -c x f", "exit <= 2;stdout == 0", "also passes when"},
+		{"go test ./... | grep ok", "exit <= 1;stdout contains ok", "also passes when"}, {"grep x f || ./y", "exit <= 1;stdout contains ok", "also passes when"}, {"./grep.sh x", "exit <= 1;stdout contains ok", "also passes when"},
+	} {
+		k := api.Check{ID: "1", Class: "ci", Run: c.run}
+		for _, e := range strings.Split(c.expect, ";") {
+			f := strings.SplitN(e, " ", 3)
+			x := fact.Expect{Kind: f[0], Op: f[1], Value: f[2]}
+			if x.Kind == "compare" {
+				x.Path = "a"
+			}
+			k.Expect = append(k.Expect, x)
+		}
+		if got := Cannot(k); (got == "") != (c.want == "") || !strings.Contains(got, c.want) {
+			t.Errorf("%s: %s: %q, want %q", c.run, c.expect, got, c.want)
+		}
+	}
+	// It is the owner's, and with no other check the job does not start.
+	g := newRepo(t)
+	nothing := check("2", "ci", "run: make\nexpect:\n  - {kind: lines, op: \">=\", value: \"0\"}")
+	g.commit(alpha(tfiles{path2("06"): brief2("alpha/06", "", nothing), path2("07"): brief2("alpha/07", "", ci("1", "test -e x"), nothing)}), "x")
+	jobs := g.jobs()
+	if j := jobs["alpha/06"]; !strings.Contains(j.Hold, "none of its checks can be run by the fleet (2: any result meets what it expects (lines >= 0))") {
+		t.Errorf("%q", j.Hold)
+	}
+	if j := jobs["alpha/07"]; j.Hold != "" || j.Gate != "human" || len(Runs(j.Checks)) != 1 || !strings.Contains(Unread(j.Checks), "2 (any result meets what it expects (lines >= 0))") {
+		t.Errorf("%q %s %s", j.Hold, j.Gate, Unread(j.Checks))
 	}
 }
 
@@ -479,6 +667,32 @@ func TestCheckPaths(t *testing.T) {
 	}
 	if got := CheckPaths([]string{"main.go", "docs/README.md", "x/briefs.md", "github/x", "testdata.go"}, own); got != "" {
 		t.Error(got)
+	}
+}
+
+// What can switch a check off needs the owner in any directory, whether the brief names the directory, the file itself or nothing, and is
+// undone for the second run.
+func TestFilesThatSwitchACheckOff(t *testing.T) {
+	for _, p := range []string{".gitattributes", ".gitignore", "pytest.ini", ".pytest.ini", "pytest.toml", "conftest.py", "tox.ini", "setup.cfg", "pyproject.toml", "package.json", "jest.config.js", "jest.config.json", "vitest.config.ts",
+		"vitest.workspace.ts", "vite.config.mts", ".golangci.yml", ".golangci.yaml", "golangci.toml", ".mocharc.cjs", ".eslintrc.json", "eslint.config.mjs", ".coveragerc", ".flake8", "ruff.toml", "mypy.ini", ".shellcheckrc", ".gitleaks.toml", ".yamllint"} {
+		for _, at := range []string{p, "a/b/" + p, "a/" + strings.ToUpper(p)} {
+			if got := CheckPaths([]string{"main.go", at}, ""); got != "the change touches "+at+" (it can switch a check off)" {
+				t.Errorf("%s: %q", at, got)
+			}
+			for _, text := range []string{"## Context\nfiles:\n- `" + at + "`\n", "## Context\nfiles:\n- `a/**`, `*`\n"} {
+				if restore, drop := Judges(text, []string{at}, nil, []api.Check{{Run: "make"}}); len(restore) != 0 || !slices.Equal(drop, []string{at}) {
+					t.Errorf("new %s: restore %v drop %v", at, restore, drop)
+				}
+				if restore, drop := Judges(text, []string{at}, []string{at}, []api.Check{{Run: "make"}}); len(drop) != 0 || !slices.Equal(restore, []string{at}) {
+					t.Errorf("changed %s: restore %v drop %v", at, restore, drop)
+				}
+			}
+		}
+	}
+	for _, p := range []string{"a/gitignore.go", "docs/conftest.md", "a/my-package.json", "jest.go", "a/pytest.ini/x.go", ".github.txt", "a/setup.cfg.md"} {
+		if got := CheckPaths([]string{p}, ""); got != "" {
+			t.Errorf("%s: %q", p, got)
+		}
 	}
 }
 

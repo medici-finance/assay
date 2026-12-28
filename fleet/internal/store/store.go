@@ -26,6 +26,12 @@ func Connect(ctx context.Context, dsn string) (*DB, error) {
 		return nil, errors.New("database address is not valid") // never echo it: it holds a password
 	}
 	cfg.MaxConns = 24
+	// A controller that froze or vanished in the middle of a transaction would keep its rows locked, and a stop would wait for them.
+	// No transaction here waits for anything but the database, so one that is silent for so long is ended there. Together with the time that workers need to stop, it has to stay below 15 seconds.
+	cfg.AfterConnect = func(ctx context.Context, conn *pgx.Conn) error {
+		_, err := conn.Exec(ctx, `SET idle_in_transaction_session_timeout='2s'`)
+		return err
+	}
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, err
@@ -96,11 +102,18 @@ func Move(ctx context.Context, tx pgx.Tx, job int64, from, to, actor, detail str
 	return Log(ctx, tx, Event{Job: job, Kind: "state", From: from, To: to, Actor: actor, Detail: detail})
 }
 
+// StopChannel is where a stop is announced.
+const StopChannel = "fleet_stop"
+
 // Stop turns the one stop on, and in the same transaction ends every live attempt, so every worker's token dies with it.
 // It works with only a database connection. Stopping twice is harmless.
 func (d *DB) Stop(ctx context.Context, by string) (err error) {
 	for range 5 { // a stop must not give up because another transaction got in its way
 		if err = d.stop(ctx, by); err == nil {
+			// The stop holds from here on. This only makes the controllers see it now instead of at their next look.
+			short, cancel := context.WithTimeout(ctx, time.Second)
+			defer cancel()
+			_, _ = d.Exec(short, "NOTIFY "+StopChannel)
 			return nil
 		}
 	}

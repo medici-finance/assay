@@ -4,11 +4,14 @@
 package brief
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -25,13 +28,15 @@ type Board struct {
 	Notes  []string // what statusgen could not read, though it still has an answer
 	tree   *tree.Tree
 	board  *board.Board
-	unread map[string]string // a brief's path -> what of it cannot be read
+	unread map[string]string  // a brief's path -> what of it cannot be read
+	lost   map[fact.ID]string // the briefs that are not on the board, because their file cannot be read at all, and its path
 }
 
 // Read asks statusgen about the commit in the repository at dir, which may be bare. repo is its owner/name; "" takes it from the
 // remote. branches are the open ones on the forge: one named after a brief is somebody's claim on it. With nil, claims are not known.
-// What cannot be read of one brief holds that brief. Any other part that the board would be wrong without is an error: nothing is taken in
-// then, because a brief that is not seen would look withdrawn.
+// What cannot be read of one brief, be it the whole file, holds that brief. Any other part that the board would be wrong without is an
+// error, and so is a git that fails or does not have all history: nothing is taken in then, because a brief that is not seen would look
+// withdrawn, and one whose landing is not seen would be built again.
 func Read(ctx context.Context, dir, commit, repo string, branches []string) (*Board, error) {
 	commit, err := git(ctx, dir, "rev-parse", "--verify", "--end-of-options", commit+"^{commit}")
 	if err != nil {
@@ -41,10 +46,18 @@ func Read(ctx context.Context, dir, commit, repo string, branches []string) (*Bo
 	if err != nil {
 		return nil, err
 	}
+	switch {
+	case ctx.Err() != nil:
+		return nil, ctx.Err()
+	case t.Git.Err != nil:
+		return nil, fmt.Errorf("git history: %w", t.Git.Err)
+	case t.Git.Shallow:
+		return nil, errors.New("the clone is shallow, so what has landed is not known")
+	}
 	if branches != nil { // for the queue alone: nothing else of the forge was asked for
 		t.Heads = &tree.Forge{Branches: tree.Read(branches...), At: t.Now, Missing: map[string]string{"prs": tree.NotAsked, "issues": tree.NotAsked, "cards": tree.NotAsked}}
 	}
-	b := &Board{Commit: commit, tree: t, unread: map[string]string{}}
+	b := &Board{Commit: commit, tree: t, unread: map[string]string{}, lost: map[fact.ID]string{}}
 	about := map[string]string{} // a brief's file, or the directory with its records -> the brief's file
 	for _, br := range t.ByID {
 		if br.Path != "" {
@@ -52,14 +65,37 @@ func Read(ctx context.Context, dir, commit, repo string, branches []string) (*Bo
 			about[path.Join(path.Dir(br.Path), "records", br.ID.Num())] = br.Path
 		}
 	}
+	gaps := slices.Clone(t.Gaps)
+	for i, g := range gaps { // first what is about a brief that the board does not know, or about a second file with its number
+		id := idOf(g.Path)
+		if !g.Blocks || ofGit(g.Why) || id == "" || about[g.Path] != "" || about[path.Dir(g.Path)] != "" {
+			continue
+		}
+		to := b.lost[id]
+		if br := t.ByID[id]; br != nil {
+			to = br.Path
+		} else if to == "" {
+			to = g.Path
+			b.lost[id] = to
+		}
+		if gaps[i].Why = b.whyLost(ctx, dir, g); to != g.Path {
+			gaps[i].Why = g.Path + ": " + gaps[i].Why
+		}
+		about[g.Path] = to
+		if stream, _, in := strings.Cut(g.Path, "/records/"); in {
+			about[path.Join(stream, "records", id.Num())] = to
+		} else {
+			about[path.Join(path.Dir(g.Path), "records", id.Num())] = to
+		}
+	}
 	var bad []error
-	for _, g := range t.Gaps {
+	for _, g := range gaps {
 		say := strings.TrimPrefix(g.Path+": "+g.Why, ": ")
 		of := about[g.Path]
 		if of == "" {
 			of = about[path.Dir(g.Path)] // one record
 		}
-		if g.Blocks && of != "" {
+		if g.Blocks && of != "" && !ofGit(g.Why) {
 			b.unread[of] = strings.TrimPrefix(b.unread[of]+"; "+g.Why, "; ")
 		} else if g.Blocks {
 			bad = append(bad, errors.New(say))
@@ -76,6 +112,40 @@ func Read(ctx context.Context, dir, commit, repo string, branches []string) (*Bo
 	return b, nil
 }
 
+// idOf is the brief that a file is about by its name, "" when it is about none.
+func idOf(p string) fact.ID {
+	m := aboutBrief.FindStringSubmatch(p)
+	if m == nil {
+		return ""
+	}
+	num := m[2] + m[3]
+	if n, ok := strings.CutPrefix(num, "brief-"); ok {
+		num, _, _ = strings.Cut(n, "-")
+	}
+	if !fact.BriefNum(num) {
+		return ""
+	}
+	return fact.ID(m[1] + "/" + num)
+}
+
+var aboutBrief = regexp.MustCompile(`^docs/(?:streams|archive)/([^/]+)/(?:(?:done/)?((?:brief-|[^/]*issue-)[^/]+)\.md|records/([^/]+)(?:/.*)?)$`)
+
+// ofGit: git failed, which says nothing about the brief that was being read.
+func ofGit(why string) bool {
+	return strings.HasPrefix(why, "git ") || strings.HasSuffix(why, "no such object")
+}
+
+// whyLost says why a brief file cannot be read, so that its owner sees what to do.
+func (b *Board) whyLost(ctx context.Context, dir string, g tree.Gap) string {
+	if mode, err := git(ctx, dir, "ls-tree", b.Commit, "--", g.Path); err == nil && strings.HasPrefix(mode, "120000 ") {
+		return "it is a symbolic link"
+	}
+	if text, err := b.tree.Read(g.Path); err == nil && len(text) == 0 {
+		return "it is empty"
+	}
+	return g.Why
+}
+
 // Job mirrors control.NewJob.
 type Job struct {
 	Key       string      `json:"key"`
@@ -85,14 +155,16 @@ type Job struct {
 	Checks    []api.Check `json:"checks"`
 	Gate      string      `json:"gate"`
 	Depends   []string    `json:"depends"`
-	Done      string      `json:"done,omitempty"`  // commit that delivered it
-	Built     bool        `json:"built,omitempty"` // landed, not verified: only its checks are owed
-	Hold      string      `json:"hold,omitempty"`  // why it waits for the owner
-	Waits     bool        `json:"waits,omitempty"` // not startable yet, only because of other briefs
+	Done      string      `json:"done,omitempty"`   // commit that delivered it
+	Built     bool        `json:"built,omitempty"`  // landed, not verified: only its checks are owed
+	Hold      string      `json:"hold,omitempty"`   // why it waits for the owner
+	Waits     bool        `json:"waits,omitempty"`  // not startable yet, only because of other briefs
+	Unread    bool        `json:"unread,omitempty"` // its file cannot be read: nothing here is what the brief says, and Hold tells why
 }
 
 // Jobs turns the briefs into fleet jobs. mine are the briefs whose work the fleet has landed itself: they count as done before main says
-// so. A withdrawn brief gets no job, and nothing that depends on it runs, also when the fleet landed it before.
+// so. A withdrawn brief gets no job, and nothing that depends on it runs, also when the fleet landed it before. The same goes for a brief
+// that cannot be read, since it may be withdrawn; it gets a job that is held.
 //
 // The fleet lets a job start once every key in Depends is done. A dependency that statusgen counts as satisfied although it is not
 // verified, for example because only a signature is missing, is therefore left out. A brief that has only landed is marked built: it is
@@ -101,7 +173,7 @@ func (b *Board) Jobs(mine ...string) []Job {
 	out := []Job{}
 	mine = slices.DeleteFunc(slices.Clone(mine), func(id string) bool {
 		br := b.tree.ByID[fact.ID(id)]
-		return br != nil && br.State.Status == fact.Withdrawn
+		return br != nil && br.State.Status == fact.Withdrawn || b.lost[fact.ID(id)] != ""
 	})
 	for _, d := range b.board.Decisions {
 		br := b.tree.ByID[d.ID]
@@ -109,6 +181,12 @@ func (b *Board) Jobs(mine ...string) []Job {
 			continue
 		}
 		out = append(out, b.job(d, br, mine))
+	}
+	for _, id := range slices.Sorted(maps.Keys(b.lost)) {
+		at := b.lost[id]
+		text, _ := b.tree.Read(at)
+		out = append(out, Job{Key: string(id), Title: string(id), BriefPath: at, Brief: cmp.Or(clean(string(text)), string(id)), Checks: []api.Check{}, Gate: "human", Depends: []string{},
+			Hold: at + " cannot be read: " + first(b.unread[at], 300), Unread: true})
 	}
 	return out
 }
@@ -125,6 +203,7 @@ func (b *Board) job(d *board.Decision, br *tree.Brief, mine []string) Job {
 	}
 	if why := b.unread[br.Path]; why != "" {
 		hold = append(hold, "a part of it cannot be read: "+first(why, 300))
+		j.Unread = br.Meta == nil || len(br.Checks) == 0
 	}
 	if br.BlockedBy != "" {
 		hold = append(hold, "blocked by "+first(br.BlockedBy, 200))
@@ -164,6 +243,9 @@ func (b *Board) job(d *board.Decision, br *tree.Brief, mine []string) Job {
 				continue
 			}
 			unmet[r.Ref] = true
+			if at := b.lost[fact.ID(r.Ref)]; at != "" {
+				r.Detail = at + " cannot be read"
+			}
 			o := b.tree.ByID[fact.ID(r.Ref)]
 			if o != nil && r.State == fact.Fail && r.Owner != "human" && !done(r.Ref) && o.State.Status != fact.Withdrawn && !o.Archived {
 				waits = waits || !r.Advisory
@@ -254,12 +336,17 @@ func clean(s string) string { return strings.ToValidUTF8(strings.ReplaceAll(s, "
 func (b *Board) summarize(w io.Writer) {
 	status := map[fact.Status]int{}
 	var total, runs, free, approve, held, waiting int
+	held = len(b.lost)
 	for _, d := range b.board.Decisions {
 		status[b.tree.ByID[d.ID].State.Status]++
 	}
 	for _, j := range b.Jobs() {
 		total += len(j.Checks)
 		runs += len(Runs(j.Checks))
+		if b.lost[fact.ID(j.Key)] != "" {
+			_, _ = fmt.Fprintln(w, "held:", j.Key+":", j.Hold)
+			continue
+		}
 		switch {
 		case b.tree.ByID[fact.ID(j.Key)].State.Status != fact.Todo:
 		case j.Hold != "":
@@ -276,7 +363,7 @@ func (b *Board) summarize(w io.Writer) {
 	for _, n := range b.Notes {
 		_, _ = fmt.Fprintln(w, "note:", n)
 	}
-	_, _ = fmt.Fprintf(w, "%d briefs: %v\n", len(b.board.Decisions), status)
+	_, _ = fmt.Fprintf(w, "%d briefs: %v\n", len(b.board.Decisions)+len(b.lost), status)
 	_, _ = fmt.Fprintf(w, "%d checks, of which a worker can run and judge %d\n", total, runs)
 	_, _ = fmt.Fprintf(w, "todo: %d run and land unattended, %d run and then need the owner's approval, %d wait for other briefs, %d need the owner first\n", free, approve, waiting, held)
 }

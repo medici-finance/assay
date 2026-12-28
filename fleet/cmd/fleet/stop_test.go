@@ -2,13 +2,69 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/medici-finance/assay/fleet/internal/store"
 )
+
+// `fleet stop --db` takes no lock that a backup, a controller or somebody's open transaction could stand in the way of: only the rows
+// that it changes. Applying the schema would wait for all of them.
+func TestStopThroughTheDatabaseWaitsForNoTable(t *testing.T) {
+	admin := os.Getenv("FLEET_TEST_DSN")
+	if admin == "" {
+		t.Skip("FLEET_TEST_DSN is not set: these tests need a disposable PostgreSQL")
+	}
+	conn, err := pgx.Connect(t.Context(), admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := fmt.Sprintf("fleet_cmd_%d", os.Getpid())
+	if _, err := conn.Exec(t.Context(), "CREATE DATABASE "+name); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_, _ = conn.Exec(context.Background(), "DROP DATABASE "+name+" WITH (FORCE)")
+		_ = conn.Close(context.Background())
+	}()
+	a := conn.Config()
+	dsn := fmt.Sprintf("postgres://%s:%s@%s:%d/%s?sslmode=disable", a.User, a.Password, a.Host, a.Port, name)
+	db, err := store.Open(t.Context(), dsn, 20*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	other, err := pgx.Connect(t.Context(), dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = other.Close(context.Background()) }()
+	// Writers in the tables that the stop writes too, and somebody who has the others alone.
+	if _, err := other.Exec(t.Context(), `BEGIN; LOCK TABLE control, jobs, attempts, events IN ROW EXCLUSIVE MODE;
+		LOCK TABLE bundles, candidates, effects, evidence, usage, writes IN ACCESS EXCLUSIVE MODE`); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, os.Args[0], "stop", "--db")
+	cmd.Env = append(os.Environ(), "FLEET_TEST_MAIN=1", "DATABASE_URL="+dsn)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("not stopped while the tables are in use: %v (%v) %s", err, ctx.Err(), out)
+	}
+	var stopped bool
+	if err := db.QueryRow(t.Context(), `SELECT stopped FROM control`).Scan(&stopped); err != nil || !stopped {
+		t.Errorf("stopped %v, %v", stopped, err)
+	}
+}
 
 // The first request hangs on a controller that has just died. The stop must reach the next one at once.
 func TestStopDoesNotWaitForADeadController(t *testing.T) {

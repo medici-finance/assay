@@ -45,7 +45,11 @@ func (c *Controller) Accept(ctx context.Context, attempt int64, raw []byte) erro
 	if r.Outcome != "ok" && r.Outcome != "wrong" {
 		return fmt.Errorf("%w: outcome %q", ErrBad, r.Outcome)
 	}
-	var hold string
+	var hold, idle string
+	if kind == "check" && r.Outcome == "ok" {
+		idle = brief.Idle(checks, r.Idle)
+		r.Detail = strings.TrimSpace(r.Detail + " " + idle)
+	}
 	switch kind {
 	case "build":
 		if r.Outcome == "ok" {
@@ -90,12 +94,15 @@ func (c *Controller) Accept(ctx context.Context, attempt int64, raw []byte) erro
 		if kind == "check" {
 			// The merge train decides what a failure means: only one on top of real main counts against the job.
 			verdict := map[string]string{"ok": "pass", "wrong": "fail"}[r.Outcome]
-			if tag, err := tx.Exec(ctx, `UPDATE candidates SET verdict=$2 WHERE sha=$1 AND job_id=$3 AND verdict=''`, subject, verdict, job); err != nil || tag.RowsAffected() == 0 || r.Outcome != "ok" || r.Look == "" {
+			if tag, err := tx.Exec(ctx, `UPDATE candidates SET verdict=$2 WHERE sha=$1 AND job_id=$3 AND verdict=''`, subject, verdict, job); err != nil || tag.RowsAffected() == 0 || r.Outcome != "ok" {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `UPDATE jobs SET idle=$2 WHERE id=$1`, job, idle); err != nil || r.Look == "" {
 				return err
 			}
 			// Also when the owner has approved this commit: they had not been told this. Asked once for each commit.
 			_, err := tx.Exec(ctx, `UPDATE jobs SET gate='human', reason=left($2,2000), looked_sha=head_sha, approved_sha='', approved_by='', updated_at=now()
-				WHERE id=$1 AND state='ready' AND NOT built AND looked_sha<>head_sha`, job, clean(r.Look))
+				WHERE id=$1 AND state='ready' AND NOT built AND looked_sha<>head_sha`, job, clean(strings.TrimSpace(r.Look+" "+idle)))
 			return err
 		}
 		if r.Outcome == "wrong" {
@@ -111,7 +118,11 @@ func (c *Controller) Accept(ctx context.Context, attempt int64, raw []byte) erro
 			if _, err := tx.Exec(ctx, `INSERT INTO effects (key,job_id,kind,payload) VALUES ('approve:'||$1::bigint||':'||$2::text,$1,'approve_pr',jsonb_build_object('sha',$2::text)) `+again, job, subject); err != nil {
 				return err
 			}
-			return store.Move(ctx, tx, job, state, "ready", "reviewer", brief.Unread(checks))
+			var idle string // from an earlier commit of this job, whose checks have run
+			if err := tx.QueryRow(ctx, `SELECT idle FROM jobs WHERE id=$1`, job).Scan(&idle); err != nil {
+				return err
+			}
+			return store.Move(ctx, tx, job, state, "ready", "reviewer", strings.TrimSpace(brief.Unread(checks)+" "+idle))
 		}
 		if _, err := tx.Exec(ctx, `UPDATE jobs SET head_sha=$2, feedback='', losses=0 WHERE id=$1`, job, r.Head); err != nil {
 			return err

@@ -35,6 +35,7 @@ type Old struct {
 	Parent  string   `json:"parent"`
 	Restore []string `json:"restore,omitempty"` // existing scripts and tests that the change edits or deletes
 	Drop    []string `json:"drop,omitempty"`    // new ones that an existing script could pick up
+	Ask     bool     `json:"ask,omitempty"`     // the owner approves this job: say of every check whether it passes without the change
 }
 
 // RowResult is one executed check row.
@@ -57,6 +58,7 @@ type Result struct {
 	Subject string      `json:"subject,omitempty"` // review/check: commit actually examined
 	Rows    []RowResult `json:"rows,omitempty"`
 	Look    string      `json:"look,omitempty"` // check: every row passed, but a person must look first, and why
+	Idle    []string    `json:"idle,omitempty"` // check: those that pass without the change too
 }
 
 // Heartbeat is the reply to POST /attempt/heartbeat.

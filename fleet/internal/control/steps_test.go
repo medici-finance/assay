@@ -124,6 +124,23 @@ func (r *rig) change(t *testing.T, c *Controller, base string, files map[string]
 	return head
 }
 
+// work makes one commit on base with whatever do leaves in the checkout, and the bundle in which a build would send it.
+func (r *rig) work(t *testing.T, base string, do func(dir string)) (head string, bundle []byte) {
+	t.Helper()
+	d, file := filepath.Join(r.dir, "seed"), filepath.Join(r.dir, "work")
+	git(t, d, "checkout", "-q", "--detach", base)
+	do(d)
+	git(t, d, "add", "-A")
+	git(t, d, "commit", "-qm", "work")
+	head = git(t, d, "rev-parse", "HEAD")
+	git(t, d, "update-ref", "refs/heads/result", head)
+	git(t, d, "bundle", "create", "-q", file, "refs/heads/result", "^"+base)
+	bundle, err := os.ReadFile(file)
+	ok(t, err)
+	git(t, d, "checkout", "-q", "main")
+	return head, bundle
+}
+
 // ready submits a job and gives it reviewed work: one commit on base that writes text to file. Jobs become ready in the order of the calls.
 func (r *rig) ready(t *testing.T, c *Controller, key, base, file, text string) (head string) {
 	t.Helper()

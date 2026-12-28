@@ -38,6 +38,9 @@ func Cannot(c api.Check) string {
 	if err := runner.Validate(c); err != nil {
 		return err.Error()
 	}
+	if why := saysNothing(c); why != "" {
+		return why
+	}
 	if briefdoc.ShellNoOp(c.Run) || briefdoc.ShellCommentOnly(c.Run) {
 		return "its command does nothing"
 	}
@@ -110,6 +113,21 @@ func Unread(checks []api.Check) string {
 		out = append(out, "Look at these too, because the fleet judges only a part of what they ask: "+list(look)+".")
 	}
 	return strings.Join(out, " ")
+}
+
+// Idle says which checks tell the owner nothing about the work, because they passed without it too. Ids that are none of the job's checks
+// are left out; "" when none is left.
+func Idle(checks []api.Check, ids []string) string {
+	var out []string
+	for _, c := range Runs(checks) {
+		if slices.Contains(ids, c.ID) {
+			out = append(out, c.ID)
+		}
+	}
+	if len(out) == 0 {
+		return ""
+	}
+	return "When the checks last ran, these passed without the change too, so they say nothing about this work: " + list(out) + "."
 }
 
 // list keeps what is shown to the owner short enough to be read.

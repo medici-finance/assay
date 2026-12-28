@@ -39,7 +39,7 @@ func own(s *httptest.Server) []byte {
 	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: s.Certificate().Raw})
 }
 
-// Only a server with a certificate of the cluster's CA gets the account's token.
+// Only a server with a certificate of the cluster's CA gets the account's token, and no proxy stands in between.
 func TestClusterMustProveItself(t *testing.T) {
 	var asked []string
 	answer := func(w http.ResponseWriter, r *http.Request) {
@@ -53,7 +53,11 @@ func TestClusterMustProveItself(t *testing.T) {
 	if _, err := cluster(t, answer, func(*httptest.Server) []byte { return other }).List(t.Context()); err == nil || len(asked) != 0 {
 		t.Errorf("a server that the cluster's CA did not sign was trusted, and got %q", asked)
 	}
-	if _, err := cluster(t, answer, own).List(t.Context()); err != nil || len(asked) != 1 || asked[0] != "Bearer account-token" {
+	c := cluster(t, answer, own)
+	if tr, is := c.http.Transport.(*http.Transport); !is || tr.Proxy != nil {
+		t.Error("the account's token can go through a proxy")
+	}
+	if _, err := c.List(t.Context()); err != nil || len(asked) != 1 || asked[0] != "Bearer account-token" {
 		t.Errorf("the real one: %v, got %q", err, asked)
 	}
 }

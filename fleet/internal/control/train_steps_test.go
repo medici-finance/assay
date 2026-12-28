@@ -7,11 +7,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/medici-finance/assay/fleet/internal/api"
+	"github.com/medici-finance/assay/fleet/internal/brief"
 	"github.com/medici-finance/assay/fleet/internal/forge"
 )
 
@@ -367,27 +369,93 @@ func TestRewrittenMainForgetsLandings(t *testing.T) {
 	}
 }
 
-// A link can point at the answer that a check compares with, so a person looks at it.
+// A link can point at the answer that a check compares with, and a submodule at anything, so a person looks at them.
 func TestLinksWaitForAPerson(t *testing.T) {
 	r, c := trainRig(t)
 	ctx := context.Background()
-	main := r.head(t)
-	r.queue(t, c, "a")
-	r.change(t, c, main, map[string]string{"x": "x"}) // brings main into the mirror
-	d := filepath.Join(r.dir, "seed")
-	git(t, d, "checkout", "-q", "--detach", main)
-	ok(t, os.WriteFile(filepath.Join(d, "plain"), []byte("x"), 0o644))
-	ok(t, os.Symlink("plain", filepath.Join(d, "link")))
-	git(t, d, "add", "-A")
-	git(t, d, "commit", "-qm", "work")
-	head := git(t, d, "rev-parse", "HEAD")
-	b := filepath.Join(r.dir, "b")
-	git(t, d, "update-ref", "refs/heads/result", head)
-	git(t, d, "bundle", "create", "-q", b, "refs/heads/result", "^"+main)
-	raw, err := os.ReadFile(b)
+	main, err := c.Main(ctx)
 	ok(t, err)
-	hold, err := c.takeBundle(ctx, 1, r.attempt(t, "a", "build", main), main, "", "x", &api.Result{Head: head, Bundle: raw})
-	if err != nil || hold != "the change makes links, not files: link" {
+	r.queue(t, c, "a")
+	head, bundle := r.work(t, main, func(d string) {
+		ok(t, os.WriteFile(filepath.Join(d, "plain"), []byte("x"), 0o644))
+		ok(t, os.Symlink("plain", filepath.Join(d, "link")))
+		git(t, d, "init", "-q", "module")
+		git(t, filepath.Join(d, "module"), "commit", "-q", "--allow-empty", "-m", "elsewhere")
+	})
+	hold, err := c.takeBundle(ctx, 1, r.attempt(t, "a", "build", main), main, "", "x", &api.Result{Head: head, Bundle: bundle})
+	if err != nil || hold != "the change makes links, not files: link, module" {
 		t.Errorf("%q %v", hold, err)
+	}
+}
+
+// A file that a change removes counts like one that it edits, also when it comes back under a harmless name: it is held if it is
+// protected or not named, and the old one is there again when the checks run without the change.
+func TestRemovedFilesAreSeen(t *testing.T) {
+	r, c := trainRig(t)
+	ctx := context.Background()
+	c.Cfg.Protected, c.Cfg.Scope = brief.CheckPaths, brief.Undeclared
+	long := strings.Repeat("line\n", 30)
+	r.push(t, "before", "", map[string]string{"a_test.go": long, ".github/ci.yml": long})
+	main, err := c.Main(ctx)
+	ok(t, err)
+	r.queue(t, c, "a")
+	r.sql(t, `UPDATE jobs SET brief=$1`, "---\nfiles: [a.go]\n---\n")
+	id := r.attempt(t, "a", "build", main)
+	const unnamed, protected = "the change touches files that its brief does not name: ", "the change touches .github/ci.yml (continuous integration)"
+	for _, tc := range []struct {
+		git  []string
+		want string
+	}{
+		{[]string{"rm", "-q", ".github/ci.yml"}, protected + "; " + unnamed + ".github/ci.yml"},
+		{[]string{"mv", ".github/ci.yml", "b.md"}, protected + "; " + unnamed + ".github/ci.yml"},
+		{[]string{"mv", "a_test.go", "b.md"}, unnamed + "a_test.go"},
+		{[]string{"rm", "-q", "a_test.go"}, unnamed + "a_test.go"},
+	} {
+		head, bundle := r.work(t, main, func(d string) { git(t, d, tc.git...) })
+		hold, err := c.takeBundle(ctx, 1, id, main, "", r.text(t, `SELECT brief FROM jobs`), &api.Result{Head: head, Bundle: bundle})
+		if err != nil || hold != tc.want {
+			t.Errorf("%v: %q %v", tc.git, hold, err)
+		}
+		r.sql(t, `UPDATE jobs SET state='ready', base_sha=$1, head_sha=$2`, main, head)
+	}
+	r.train(t, c)
+	r.sql(t, `UPDATE attempts SET live=false, outcome='ok'`)
+	s, err := c.SpecFor(ctx, r.attempt(t, "a", "check", r.text(t, `SELECT sha FROM candidates`)))
+	if err != nil || s.Old == nil || !slices.Equal(s.Old.Restore, []string{"a_test.go"}) || len(s.Old.Drop) != 0 {
+		t.Errorf("the run without the change: %+v %v", s.Old, err)
+	}
+}
+
+// A candidate is known by its commit. A restarted controller makes the very same one again, and those below it, however old they are.
+func TestCandidateIsMadeAgainAsItWas(t *testing.T) {
+	r, c := trainRig(t)
+	ctx := context.Background()
+	main, err := c.Main(ctx)
+	ok(t, err)
+	r.ready(t, c, "now", main, "now", "x")
+	r.train(t, c)
+	at := git(t, string(c.Mirror), "show", "-s", "--format=%ct", r.text(t, `SELECT sha FROM candidates`))
+	r.expect(t, "its date in the database", "true", `SELECT (created_at=to_timestamp($1::bigint))::text FROM candidates`, at)
+
+	tip := main
+	for i, key := range []string{"a", "b"} { // b stands on a
+		r.queue(t, c, key)
+		head, bundle := r.work(t, main, func(d string) { ok(t, os.WriteFile(filepath.Join(d, key), []byte("x"), 0o644)) })
+		git(t, filepath.Join(r.dir, "seed"), "push", "-q", string(c.Mirror), head+":refs/fleet/test/"+head)
+		made := time.Now().Add(time.Duration(i-5) * time.Hour).Truncate(time.Second)
+		sha, err := c.Mirror.Merge(ctx, tip, head, landMessage(r.text(t, `SELECT uid FROM jobs WHERE key=$1`, key), key, key), made)
+		ok(t, err)
+		r.sql(t, `INSERT INTO bundles (job_id,kind,sha,data) SELECT id, 'head', $2, $3 FROM jobs WHERE key=$1`, key, head, bundle)
+		r.sql(t, `INSERT INTO candidates (job_id,sha,parent_sha,head_sha,created_at) SELECT id, $2, $3, $4, $5 FROM jobs WHERE key=$1`, key, sha, tip, head, made)
+		tip = sha
+	}
+	fresh := r.still(t)
+	_, err = fresh.Main(ctx)
+	ok(t, err)
+	if fresh.Mirror.Has(ctx, tip) {
+		t.Fatal("it is there already: the test proves nothing")
+	}
+	if err := fresh.needCandidate(ctx, tip); err != nil || !fresh.Mirror.Has(ctx, tip) {
+		t.Error("not made again:", err)
 	}
 }

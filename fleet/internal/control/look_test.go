@@ -42,3 +42,48 @@ func TestChecksThatProveTooLittle(t *testing.T) {
 	r.train(t, c)
 	r.expect(t, "after the approval", "landing", `SELECT state FROM jobs`)
 }
+
+// The owner is told which checks passed without the change too: when they are asked again, in the job's history, and when a later commit
+// waits for them. It holds nothing up. The worker is asked for it only if the owner approves the job.
+func TestOwnerHearsWhatSaysNothing(t *testing.T) {
+	r, c := trainRig(t)
+	ctx := context.Background()
+	main := r.head(t)
+	r.queue(t, c, "a")
+	r.sql(t, `UPDATE jobs SET checks=(SELECT jsonb_agg(jsonb_set(checks->0,'{id}',to_jsonb(i::text))) FROM generate_series(1,3) i)`)
+	head := r.change(t, c, main, map[string]string{"f.txt": "x\n"})
+	r.sql(t, `UPDATE jobs SET state='ready', head_sha=$1, base_sha=$2, approved_sha=$1, approved_by='kim', ready_at=now()`, head, main)
+	r.train(t, c)
+	cand := r.text(t, `SELECT sha FROM candidates`)
+	check := func(look string) {
+		t.Helper()
+		r.sql(t, `UPDATE candidates SET verdict=''`)
+		res := api.Result{Outcome: "ok", Subject: cand, Look: look, Idle: []string{"3", "2", "not mine"}}
+		for _, id := range []string{"1", "2", "3"} {
+			res.Rows = append(res.Rows, api.RowResult{ID: id, Command: "look", Pass: true})
+		}
+		raw, _ := json.Marshal(res)
+		ok(t, c.Accept(ctx, r.attempt(t, "a", "check", cand), raw))
+	}
+	const says = "When the checks last ran, these passed without the change too, so they say nothing about this work: 2, 3."
+	for _, m := range []struct{ mode, gate, want string }{{"auto", "model", "false"}, {"auto", "human", "true"}, {"approve", "model", "true"}} {
+		set(t, c, m.mode, 5, 1000)
+		r.sql(t, `UPDATE jobs SET gate=$1`, m.gate)
+		id := r.attempt(t, "a", "check", cand)
+		s, err := c.SpecFor(ctx, id)
+		ok(t, err)
+		if s.Old == nil || s.Old.Ask != (m.want == "true") {
+			t.Errorf("%+v: %+v", m, s.Old)
+		}
+		r.sql(t, `UPDATE attempts SET live=false, outcome='stopped' WHERE id=$1`, id)
+	}
+	check("")
+	r.expect(t, "it goes on", "ready true "+says, `SELECT state||' '||(approved_sha=head_sha)||' '||idle FROM jobs`)
+	r.expect(t, "the history", "check: "+says, `SELECT detail FROM events WHERE kind='attempt-ok' ORDER BY id DESC LIMIT 1`)
+	check("Look here.")
+	r.expect(t, "asked again", "ready false Look here. "+says, `SELECT state||' '||(approved_sha=head_sha)||' '||reason FROM jobs`)
+	r.sql(t, `UPDATE jobs SET state='reviewing'`)
+	raw, _ := json.Marshal(api.Result{Outcome: "ok", Subject: head, Rows: []api.RowResult{{ID: "review", Pass: true}, {ID: "security", Pass: true}}})
+	ok(t, c.Accept(ctx, r.attempt(t, "a", "review", head), raw))
+	r.expect(t, "the next approval", "ready "+says, `SELECT state||' '||reason FROM jobs`)
+}

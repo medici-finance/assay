@@ -21,6 +21,7 @@ import (
 
 	"github.com/medici-finance/assay/fleet/internal/api"
 	"github.com/medici-finance/assay/fleet/internal/bodycap"
+	"github.com/medici-finance/assay/statusgen/fact"
 )
 
 // Config is the worker's environment. Zero durations take the defaults of ConfigFromEnv.
@@ -90,9 +91,10 @@ type worker struct {
 	repo    string
 	home    string
 	tmp     string
-	pure    pristine      // check: what every row's checkout is made from
-	ran     bool          // check: a row has run
-	term    chan struct{} // a SIGTERM that may not be believed
+	pure    pristine               // check: what every row's checkout is made from
+	ran     bool                   // check: a row has run
+	before  map[string]fact.Result // check: what the rows said without the change
+	term    chan struct{}          // a SIGTERM that may not be believed
 	http    *http.Client
 	procs   procs
 	over    context.CancelCauseFunc // ends the attempt

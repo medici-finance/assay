@@ -2,11 +2,14 @@
 """Turn real landings on main into fleet jobs, and check afterwards that each one landed exactly once with the right content.
 
   replay.py make  --repo DIR --out DIR [--since DATE --until SHA --last N | --landings FILE] [--mistakes 0.2] [--seed 1] [--full-tree]
-  replay.py check --out DIR --state FILE --landed REPO
+  replay.py check --repo DIR --out DIR --landed REPO [--state FILE] [--failed FILE]
 
 make writes base.git (the tree before the first landing), jobs.json (for `fleet submit`) and scripts/ (what the fake model does).
 Each job re-creates one landing's files. A share of first tries is spoiled, so the checks have something to catch.
 Nothing here says anything about output: the model is fake.
+
+check exits 0 when all is right, 1 when something is wrong, and 2 when it cannot tell whether every spoiled try was caught. --state is the
+fleet's state as JSON, --failed a file with the keys of the jobs that had a failed check. After a release by the owner only --failed can tell.
 """
 import argparse, base64, hashlib, io, json, lzma, os, random, re, subprocess, sys, tarfile
 
@@ -172,15 +175,23 @@ def check(a):
     wrong = [p for p in last if want.get(p) != have.get(p)]
     state = json.load(open(a.state)) if a.state else {"jobs": []}
     jobs = {j["key"]: j for j in state["jobs"] if j["key"] in truth}
-    # A release by the owner sets a job's tries back to 0, so a list of the jobs with a failed check in the evidence is better.
     caught = set(open(a.failed).read().split()) if a.failed else {k for k, j in jobs.items() if j.get("tries", 0) > 0}
     r = {"jobs": len(truth), "landed_once": sum(count.get(k, 0) == 1 for k in truth), "lost": sum(k not in count for k in truth),
          "doubled": sum(count.get(k, 0) > 1 for k in truth), "unknown_landings": sum(k not in truth for k in count),
          "paths": len(last), "paths_with_wrong_content": len(wrong),
          "spoiled_first_tries": sum(j["_spoiled"] for j in truth.values()),
          "spoiled_and_caught": sum(j["_spoiled"] and k in caught for k, j in truth.items())}
-    r["pass"] = r["landed_once"] == r["jobs"] and not (r["lost"] or r["doubled"] or r["unknown_landings"] or wrong) and (not a.state or r["spoiled_first_tries"] == r["spoiled_and_caught"])
+    r["pass"] = r["landed_once"] == r["jobs"] and not (r["lost"] or r["doubled"] or r["unknown_landings"] or wrong)
+    missed = r["spoiled_first_tries"] - r["spoiled_and_caught"]
+    if missed and a.failed:
+        r["pass"] = False
+    elif missed and a.state and r["pass"]:  # a release sets a job's tries back to 0, so the state cannot show that nothing was caught
+        r["pass"] = None
     print(json.dumps(r, indent=1))
+    if r["pass"] is None:
+        print(f"not known: {missed} jobs with a spoiled first try show no failed try in --state. A release by the owner sets the tries back to 0,"
+              " so give --failed, a file with the keys of the jobs that had a failed check.", file=sys.stderr)
+        sys.exit(2)
     sys.exit(0 if r["pass"] else 1)
 
 

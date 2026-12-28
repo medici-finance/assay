@@ -277,3 +277,75 @@ func TestStartedWorkKeepsItsBrief(t *testing.T) {
 		t.Errorf("%s: %s", got, r.text(t, `SELECT brief FROM jobs`))
 	}
 }
+
+// A brief that becomes unreadable is held alone: its job is cancelled while it waits and comes back when the brief is repaired. It is never
+// taken for withdrawn or finished, a release by the owner does not make it start without a text, and the others go on.
+func TestUnreadableBriefStopsOnlyItself(t *testing.T) {
+	r, c := intakeRig(t)
+	todo := testBrief{status: "todo"}
+	at := map[string]testBrief{"01": todo, "02": {status: "todo", depends: "s/01"}, "04": todo, "05": todo, "06": todo, "07": todo}
+	r.board(t, "active", at)
+	r.takes(t, c)
+	id := func(key string) int64 { return int64(r.count(t, `SELECT id FROM jobs WHERE key=$1`, key)) }
+	hold := func(key, by string) {
+		r.sql(t, `UPDATE jobs SET state='held', reason='lost' WHERE id=$1`, id(key))
+		r.sql(t, `INSERT INTO events (job_id,kind,actor,from_state,to_state) VALUES ($1,'state',$2,'queued','held')`, id(key), by)
+	}
+	hold("s/04", "controller")
+	hold("s/05", "controller")
+	hold("s/06", "intake")
+	ok(t, c.Release(context.Background(), "owner", id("s/05")))
+	r.attempt(t, "s/07", "build", "x")
+	was := r.text(t, `SELECT string_agg(brief||checks_sha,'' ORDER BY id) FROM jobs`)
+	bad := streamFiles("s", "active", at)
+	for _, n := range []string{"01", "04", "05", "06", "07"} {
+		p := "docs/streams/s/brief-" + n + "-x.md"
+		bad[p] = strings.Replace(bad[p], "wave: 1", "wave: [1", 1)
+	}
+	good := streamFiles("s", "active", map[string]testBrief{"08": todo})
+	for p, text := range good {
+		bad[p] = text
+	}
+	r.stream(t, bad)
+	for range 2 { // the second time nothing is new
+		if got := r.takes(t, c); got != "s/01 cancelled, s/04 held, s/05 cancelled, s/06 held, s/07 queued, s/08 queued" {
+			t.Error(got)
+		}
+		r.sql(t, `UPDATE control SET intake_at=NULL`)
+	}
+	if got := r.text(t, `SELECT string_agg(brief||checks_sha,'' ORDER BY id) FROM jobs WHERE key<>'s/08'`); got != was {
+		t.Error("the text that was read last is gone")
+	}
+	r.expect(t, "why it is held", "docs/streams/s/brief-06-x.md cannot be read: yaml: line 4: did not find expected ',' or ']'", `SELECT reason FROM jobs WHERE key='s/06'`)
+	r.expect(t, "what the controller holds", "lost", `SELECT reason FROM jobs WHERE key='s/04'`)
+	r.expect(t, "started work", "1", `SELECT count(*)::text FROM events WHERE kind='brief-changed' AND detail LIKE 'The brief cannot be read on main%brief-07-x.md%'`)
+	if note := r.text(t, `SELECT intake_note FROM control`); !strings.Contains(note, " 5 cannot be read, and only these are held for it: s/01: docs/streams/s/brief-01-x.md cannot be read: yaml") {
+		t.Error(note)
+	}
+	r.stream(t, streamFiles("s", "active", at))
+	if got := r.takes(t, c); got != "s/01 queued, s/04 held, s/05 queued, s/06 queued, s/07 queued, s/08 cancelled" {
+		t.Error(got)
+	}
+}
+
+// The fleet landed the brief that others wait for, and now its file cannot be read. It may be withdrawn, so they wait until it can.
+func TestNothingStartsAfterAnUnreadableBrief(t *testing.T) {
+	r, c := intakeRig(t)
+	at := map[string]testBrief{"01": {status: "todo"}, "02": {status: "todo", depends: "s/01"}}
+	r.board(t, "active", at)
+	r.queue(t, c, "s/01")
+	r.sql(t, `UPDATE jobs SET state='done', landed_sha='x', done_at=now(), brief_path='x'`)
+	files := streamFiles("s", "active", at)
+	for _, want := range []string{"s/01 done, s/02 queued", "s/01 done, s/02 cancelled", "s/01 done, s/02 queued"} {
+		p := "docs/streams/s/brief-01-x.md"
+		if strings.Contains(want, "cancelled") {
+			files[p] = "---\nbrief: ["
+		} else {
+			files[p] = streamFiles("s", "active", at)[p]
+		}
+		r.stream(t, files)
+		if got := r.takes(t, c); got != want {
+			t.Errorf("%s, want %s", got, want)
+		}
+	}
+}

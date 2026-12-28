@@ -52,6 +52,9 @@ def main(repo, commit="HEAD"):
         j, s = jobs.get(key), decisions.get(key)
         if j is None or s is None:
             if s is None or s["status"] != "withdrawn":
+                if s is None and j.get("unread"):  # statusgen lists it with its gaps, not in the queue
+                    print(f"{key}: {j['hold']}")
+                    continue
                 bad += 1
                 print(f"{key}: only {'the fleet' if s is None else 'statusgen'} has it")
             continue

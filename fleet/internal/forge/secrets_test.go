@@ -66,6 +66,29 @@ func TestCredentialDoesNotFollowRedirects(t *testing.T) {
 	}
 }
 
+// The credential is for the forge alone. Git may end up at another server without any redirect, by a setting of the machine or the mirror.
+func TestCredentialIsForTheForgeAlone(t *testing.T) {
+	b := newBench(t)
+	var got []string
+	elsewhere := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = append(got, r.Header.Get("Authorization"))
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer elsewhere.Close()
+	b.git("config", "url."+elsewhere.URL+"/.insteadOf", b.url+"/")
+	if _, err := b.forge.Fetch(t.Context(), b.local, repo); err == nil {
+		t.Error("another server was taken for the forge")
+	}
+	if len(got) == 0 {
+		t.Error("nothing was asked there: the test proves nothing")
+	}
+	for _, a := range got {
+		if a != "" {
+			t.Errorf("the other server was given %q", a)
+		}
+	}
+}
+
 // Lists are read to their end: a pull request on the last page holds its brief as well as one on the first.
 func TestListsAreReadToTheEnd(t *testing.T) {
 	const n = 201
