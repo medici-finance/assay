@@ -7,6 +7,7 @@ package main
 // script of that name beside the built binary answers for it.
 
 import (
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -27,6 +28,8 @@ func rgIssue(number, marked, comment, said string) string {
 }
 
 const rgRepo = "example-org/tracker"
+
+const rgRepos = "schema: graph-repos-v1\ncell: example\nrepos:\n  tracker: {cell: example, repo: " + rgRepo + "}\n"
 
 // rgLink links the ruling comment on issue.
 func rgLink(issue, comment string) string {
@@ -65,6 +68,11 @@ checks:
 ` + rrGoodLine + "\n"
 }
 
+func rgReadme(stream string) string {
+	return "---\nstream: " + stream + "\ntitle: Example\nserves: tracker\nstatus: active\npriority: P1\nrepo: " + rgRepo +
+		"\nboard: generated\n---\n# Example\n\n<!-- statusgen:briefs:begin -->\n<!-- statusgen:briefs:end -->\n"
+}
+
 func rgRecord(id, link string) string {
 	return "---\nid: " + id + "\ndate: \"2026-09-30\"\ntitle: One\nconsequence: minor\ndecided-by: \"human:alex\"\nruling: \"" + link +
 		"\"\nalternatives: [\"none\"]\naccepted: [\"it stays\"]\n---\n\nText.\n"
@@ -85,6 +93,8 @@ func buildStatusgen(t *testing.T) string {
 	// It answers for the issues it is asked about and no other, as the real one does.
 	files := map[string]string{
 		"41": rgIssue("41", "example/01", "401", "example/01, DR-example-rec: option 1."),
+		"43": strings.ReplaceAll(rgIssue("43", "example/01", "403", `example/01, DR-example-rec: option 1.\nRuling-Subject: tracker:example:01@1 card=none`),
+			"2026-09-30", "2026-12-02"),
 		"42": rgIssue("42", "example/03", "402", "example/01: option 1."),
 		"deskread": `#!/bin/sh
 [ "$2" = --issue ] || { echo "could-not-check: the canned forge does not answer $1 $2" >&2; exit 6; }
@@ -103,8 +113,9 @@ printf ']}'
 	return bin
 }
 
-// realGate dispatches brief (a file name in the stream example) over a checkout that holds files
-// besides the usual ones, with the real statusgen at the decision gate.
+// realGate dispatches brief (a file name in the stream example, or a path from the root) over a checkout that holds files
+// besides the usual ones, with the real statusgen at the decision gate. A text of the form
+// "link:<target>" makes a symbolic link.
 func realGate(t *testing.T, bin, brief string, files map[string]string) (int, string, *stub) {
 	t.Helper()
 	// A dispatch runs on a desk, not in a forge's job. In a job statusgen refuses unless every forge
@@ -116,9 +127,8 @@ func realGate(t *testing.T, bin, brief string, files map[string]string) (int, st
 	_, root := s.install(t)
 	plantScripts(t, root)
 	all := map[string]string{
-		"docs/streams/graph-repos.yaml": "schema: graph-repos-v1\ncell: example\nrepos:\n  tracker: {cell: example, repo: " + rgRepo + "}\n",
-		"docs/streams/example/README.md": "---\nstream: example\ntitle: Example\nserves: tracker\nstatus: active\npriority: P1\nrepo: " + rgRepo +
-			"\nboard: generated\n---\n# Example\n\n<!-- statusgen:briefs:begin -->\n<!-- statusgen:briefs:end -->\n",
+		"docs/streams/graph-repos.yaml":                rgRepos,
+		"docs/streams/example/README.md":               rgReadme("example"),
 		"docs/streams/example/records/01/import.jsonl": "",
 		rrBriefRel:  rgBrief("01", "DR-example-rec", "41", rgLink("41", "401")),
 		rrRecordRel: rgRecord("DR-example-rec", rgLink("41", "401")),
@@ -130,6 +140,12 @@ func realGate(t *testing.T, bin, brief string, files map[string]string) (int, st
 		p := filepath.Join(root, filepath.FromSlash(name))
 		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
 			t.Fatal(err)
+		}
+		if target, ok := strings.CutPrefix(text, "link:"); ok {
+			if err := os.Symlink(target, p); err != nil {
+				t.Fatal(err)
+			}
+			continue
 		}
 		if err := os.WriteFile(p, []byte(text), 0o600); err != nil {
 			t.Fatal(err)
@@ -156,8 +172,11 @@ func realGate(t *testing.T, bin, brief string, files map[string]string) (int, st
 		}
 		return "", exec.ErrNotFound
 	}
+	if !strings.Contains(brief, "/") {
+		brief = "docs/streams/example/" + brief
+	}
 	rc, stderr := runCapturingStderr(t, []string{"item-1", "--root", root, "--repo", allowedRepo, "--gate-human",
-		"--brief", "docs/streams/example/" + brief, "--prompt-file", filepath.Join(t.TempDir(), "p.md")})
+		"--brief", brief, "--prompt-file", filepath.Join(t.TempDir(), "p.md")})
 	return rc, stderr, s
 }
 
@@ -195,6 +214,11 @@ func TestRecordedRulingReal(t *testing.T) {
 		"another-number": { // frontmatter that claims the ruled brief's id
 			brief: "brief-02-other.md",
 			files: map[string]string{two: rgBrief("01", "DR-example-two", "41", rgLink("41", "401"))},
+			rc:    deskkit.ExitRefused, says: "its place makes it example/02, but its frontmatter says `brief: example/01`",
+		},
+		"another-record": { // its own id, and a Ruling line that links a record it does not name
+			brief: "brief-02-other.md",
+			files: map[string]string{two: rgBrief("02", "DR-example-two", "41", rgLink("41", "401"))},
 			rc:    deskkit.ExitRefused, says: "example/02 does not name it as its design",
 		},
 		"shared-number": { // a second file with the ruled brief's number
@@ -215,5 +239,54 @@ func TestRecordedRulingReal(t *testing.T) {
 				t.Fatalf("the ruling was not corroborated: %v", s.calls)
 			}
 		})
+	}
+}
+
+// The brief that is dispatched must be the one its id names, by its number, its place and its
+// frontmatter alike. Each case runs on a ruling from before the subject line and on one that has it.
+// regression: #9820
+func TestRecordedRulingOwnID(t *testing.T) {
+	bin := buildStatusgen(t)
+	for form, link := range map[string]string{"plain": rgLink("41", "401"), "subject": rgLink("43", "403")} {
+		issue := link[strings.LastIndex(link, "/")+1 : strings.Index(link, "#")]
+		text := func(id string) string {
+			b := strings.Replace(rgBrief("01", "DR-example-rec", issue, link), "brief: example/01\n", "brief: "+id+"\nversion: 1\n", 1)
+			return b + "\nText of " + id + ".\n"
+		}
+		ruled := map[string]string{rrBriefRel: text("example/01"), rrRecordRel: rgRecord("DR-example-rec", link)}
+		for name, c := range map[string]struct {
+			at, text, says string // no says: the gate passes
+		}{
+			"own-id":       {at: rrBriefRel, text: text("example/01")},
+			"repo-id":      {at: rrBriefRel, text: text("tracker:example:01")},
+			"long-number":  {at: "docs/streams/example/brief-001-other.md", text: text("example/001") + "Other.\n", says: "also the id of"},
+			"next-number":  {at: "docs/streams/example/brief-02-other.md", text: text("example/01") + "Other.\n", says: "its frontmatter says"},
+			"next-stream":  {at: "docs/streams/second/brief-07-x.md", text: text("example/01") + "Other.\n", says: "its frontmatter says"},
+			"link":         {at: "docs/streams/example/brief-02-link.md", text: "link:brief-01-example.md", says: "not a regular file"},
+			"spaced-name":  {at: "docs/streams/ example/brief-01-example.md", text: text("example/01") + "Other.\n", says: "not the name of a stream"},
+			"colon-name":   {at: "docs/streams/tracker:example/brief-01-example.md", text: text("example/01") + "Other.\n", says: "not the name of a stream"},
+			"colons-name":  {at: "docs/streams/example:tracker:example/brief-01-example.md", text: text("example/01") + "Other.\n", says: "not the name of a stream"},
+			"inner-tree":   {at: "docs/streams/example/docs/streams/example/brief-01-x.md", text: text("example/01") + "Other.\n", says: "neither --root nor the root of a checkout"},
+			"spaced-match": {at: "docs/streams/ example/brief-01-example.md", text: text(`" example/01"`), says: "not the name of a stream"},
+		} {
+			t.Run(form+"/"+name, func(t *testing.T) {
+				files := maps.Clone(ruled)
+				files["docs/streams/second/README.md"] = rgReadme("second")
+				const inner = "docs/streams/example/docs/streams/"
+				files[inner+"decisions/DR-example-rec.md"] = files[rrRecordRel]
+				files[inner+"example/README.md"], files[inner+"graph-repos.yaml"] = rgReadme("example"), rgRepos
+				files[c.at] = c.text
+				rc, stderr, s := realGate(t, bin, c.at, files)
+				if c.says == "" {
+					if rc != deskkit.ExitOK || !s.ran("--corroborate") {
+						t.Fatalf("rc = %d, want a corroborated pass:\n%s", rc, stderr)
+					}
+					return
+				}
+				if rc != deskkit.ExitRefused || !strings.Contains(stderr, c.says) {
+					t.Fatalf("rc = %d, want a refusal saying %q:\n%s", rc, c.says, stderr)
+				}
+			})
+		}
 	}
 }

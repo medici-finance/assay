@@ -324,8 +324,14 @@ STEPS, in order. Each prints one line; the first red one stops the dispatch and 
                       line names is not compared with what the human chose. A Ruling
                       line that links a record but is malformed (shape, date, missing
                       record, two records, two rulings) refuses pre-claim, naming the
-                      line; so does one in a brief that has no such id, or whose id another
-                      file of its stream has too (#9820); statusgen absent from PATH
+                      line; so does one in a brief whose id is not its own (#9820).
+                      The brief must be a regular file in a stream folder (small
+                      letters, digits, dashes) of --root or of another checkout's
+                      root, its frontmatter `brief:` must name the id that its place
+                      gives, as `<stream>/<NN>` or `[[<cell>:]<repo>:]<stream>:<NN>`,
+                      and no other file of the stream, in docs/streams or
+                      docs/archive, may have its number in any spelling.
+                      statusgen absent from PATH
                       is a pre-claim exit 6. A Ruling line that links no record leaves
                       the script path unchanged (#2079).
   5 model-stamp       computes and validates the dispatcher's attestation labels

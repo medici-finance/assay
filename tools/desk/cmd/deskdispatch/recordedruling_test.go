@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -232,16 +233,34 @@ func TestRecordedRulingRefusesPreClaim(t *testing.T) {
 // give to another file has none.
 // regression: #9820
 func TestRecordedRulingBriefID(t *testing.T) {
-	for name, tc := range map[string]struct{ at, beside, id, why string }{
-		"slug":          {at: "example/brief-01-example.md", beside: "example/brief-01a-more.md", id: "example/01"},
-		"no-slug":       {at: "example/brief-02b.md", id: "example/02b"},
-		"shared-number": {at: "example/brief-01-second.md", beside: "example/brief-01-example.md", why: "also the id of brief-01-example.md"},
-		"archived":      {at: "archive/example/brief-01-example.md", why: "no id"},
-		"nested":        {at: "example/done/brief-01-example.md", why: "no id"},
-		"no-number":     {at: "example/notes.md", why: "no id"},
+	for name, tc := range map[string]struct{ at, beside, brief, id, why string }{
+		"slug":          {at: "example/brief-01-example.md", beside: "example/brief-01a-more.md", brief: "example/01", id: "example/01"},
+		"no-slug":       {at: "example/brief-02b.md", brief: "example/02b", id: "example/02b"},
+		"stream-form":   {at: "example/brief-01-example.md", brief: "example:01", id: "example/01"},
+		"repo-form":     {at: "example/brief-01-example.md", brief: "tracker:example:01", id: "example/01"},
+		"cell-form":     {at: "example/brief-01-example.md", brief: "cell:tracker:example:01", id: "example/01"},
+		"shared-number": {at: "example/brief-01-second.md", beside: "example/brief-01-example.md", brief: "example/01", why: "also the id of brief-01-example.md"},
+		"long-number":   {at: "example/brief-001-second.md", beside: "example/brief-01-example.md", brief: "example/001", why: "also the id of brief-01-example.md"},
+		"short-number":  {at: "example/brief-01-second.md", beside: "example/brief-1.md", brief: "example/01", why: "also the id of brief-1.md"},
+		"long-letter":   {at: "example/brief-01a-second.md", beside: "example/brief-001a.md", brief: "example/01a", why: "also the id of brief-001a.md"},
+		"archived-too":  {at: "example/brief-01-second.md", beside: "../archive/example/brief-1-old.md", brief: "example/01", why: "also the id of brief-1-old.md"},
+		"archived-else": {at: "example/brief-01-example.md", beside: "../archive/example/brief-02-old.md", brief: "example/01", id: "example/01"},
+		"other-number":  {at: "example/brief-02-other.md", brief: "example/01", why: "its frontmatter says `brief: example/01`"},
+		"other-stream":  {at: "second/brief-01-other.md", brief: "tracker:example:01", why: "its frontmatter says `brief: tracker:example:01`"},
+		"other-form":    {at: "example/brief-01-example.md", brief: "example/1", why: "its frontmatter says `brief: example/1`"},
+		"long-form":     {at: "example/brief-01-example.md", brief: "more:cell:tracker:example:01", why: "its frontmatter says"},
+		"empty-part":    {at: "example/brief-01-example.md", brief: "tracker::example:01", why: "its frontmatter says"},
+		"no-brief":      {at: "example/brief-01-example.md", why: "its frontmatter says `brief: `"},
+		"space":         {at: " example/brief-01-example.md", brief: "example/01", why: "not the name of a stream"},
+		"colon":         {at: "tracker:example/brief-01-example.md", brief: "tracker:example:01", why: "not the name of a stream"},
+		"capital":       {at: "Example/brief-01-example.md", brief: "Example/01", why: "not the name of a stream"},
+		"archived":      {at: "archive/example/brief-01-example.md", brief: "example/01", why: "no id"},
+		"nested":        {at: "example/done/brief-01-example.md", brief: "example/01", why: "no id"},
+		"no-number":     {at: "example/notes.md", brief: "example/01", why: "no id"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := filepath.Join(t.TempDir(), "docs", "streams")
+			text := "---\nbrief: " + tc.brief + "\n---\n"
 			for _, f := range []string{tc.at, tc.beside} {
 				if f == "" {
 					continue
@@ -250,14 +269,37 @@ func TestRecordedRulingBriefID(t *testing.T) {
 				if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
 					t.Fatal(err)
 				}
-				if err := os.WriteFile(p, []byte("---\nbrief: example/09\n---\n"), 0o600); err != nil {
+				if err := os.WriteFile(p, []byte(text), 0o600); err != nil {
 					t.Fatal(err)
 				}
 			}
-			id, why := rulingBriefID(filepath.Join(dir, filepath.FromSlash(tc.at)))
+			id, why := rulingBriefID(filepath.Join(dir, filepath.FromSlash(tc.at)), text)
 			if id != tc.id || !strings.Contains(why, tc.why) || (why == "") != (tc.why == "") {
 				t.Fatalf("got (%q, %q), want (%q, %q)", id, why, tc.id, tc.why)
 			}
 		})
+	}
+}
+
+// A stream folder that cannot be listed may hold a second file with the number.
+// regression: #9820
+func TestRecordedRulingUnlistable(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("no folder is closed to this user")
+	}
+	dir := filepath.Join(t.TempDir(), "docs", "streams", "example")
+	path, text := filepath.Join(dir, "brief-01-example.md"), "---\nbrief: example/01\n---\n"
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o300); err != nil { // its files open, its list does not
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	if id, why := rulingBriefID(path, text); id != "" || !strings.Contains(why, "cannot be read") {
+		t.Fatalf("got (%q, %q), want a refusal", id, why)
 	}
 }
