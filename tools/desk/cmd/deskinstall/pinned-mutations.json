@@ -340,8 +340,8 @@
     {
       "name": "does not hand on the folders the user named",
       "file": "cmd/deskinstall/pinned.go",
-      "old": "then \"+env+\"bash",
-      "new": "then \"+env[:0]+\"bash"
+      "old": "&& \"+env+\"bash",
+      "new": "&& \"+env[:0]+\"bash"
     },
     {
       "name": "hands on the named folders unquoted",
@@ -372,6 +372,18 @@
       "file": "cmd/deskinstall/pinned.go",
       "old": "err == nil && !os.SameFile(self, installed)",
       "new": "err == nil && !os.SameFile(self, installed) && false"
+    },
+    {
+      "name": "reports a sync script it could not read as synced",
+      "file": "cmd/deskinstall/pinned.go",
+      "old": "+\") && \"+env",
+      "new": "+\"); \"+env"
+    },
+    {
+      "name": "does not make the new directory itself",
+      "file": "cmd/deskinstall/pinned.go",
+      "old": "\tif err := os.Mkdir(next, 0o755); err != nil { // never one that somebody else made\n\t\treturn err\n\t}\n",
+      "new": ""
     }
   ]
 }

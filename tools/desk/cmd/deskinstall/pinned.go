@@ -156,7 +156,7 @@ func (p *pinnedInstall) run(checkout string, allowOlder bool) error {
 			without = " else echo 'main has no tools/plugin-sync.sh for the directories you named' >&2; false;"
 		}
 	}
-	if err := p.asUser(p.user, "if "+git+"cat-file -e "+sync+" 2>/dev/null; then "+env+"bash -c \"$("+git+"show "+sync+")\" plugin-sync --repo "+
+	if err := p.asUser(p.user, "if "+git+"cat-file -e "+sync+" 2>/dev/null; then s=$("+git+"show "+sync+") && "+env+"bash -c \"$s\" plugin-sync --repo "+
 		deskkit.ShellQuote(checkout)+" --at "+at+";"+without+" fi", p.stdout, p.stderr); err != nil {
 		return fmt.Errorf("%s is installed, but %w (see above); the same command tries it again: %w", tag, errNotSynced, err)
 	}
@@ -187,6 +187,9 @@ func releasePins(body []byte, platform string) ([]pin, error) {
 func (p *pinnedInstall) replace(pins []pin, tag string) error {
 	next := p.bin + ".next"
 	if err := os.RemoveAll(next); err != nil {
+		return err
+	}
+	if err := os.Mkdir(next, 0o755); err != nil { // never one that somebody else made
 		return err
 	}
 	defer func() { _ = os.RemoveAll(next) }() // the new one after a failure, the old one after success

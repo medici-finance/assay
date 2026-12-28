@@ -369,6 +369,40 @@ func TestPinnedExitCodes(t *testing.T) {
 	}
 }
 
+// TestPinnedSyncUnreadable: a sync script that is there but cannot be read is no clean sync.
+func TestPinnedSyncUnreadable(t *testing.T) {
+	f := newPinnedFixture(t)
+	if err := os.Mkdir(filepath.Join(f.origin.Dir, "tools"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	f.origin.CommitFile(t, "tools/plugin-sync.sh", "exit 0\n", "sync")
+	real := f.p.asUser
+	f.p.asUser = func(user, script string, stdout, stderr io.Writer) error {
+		return real(user, "git() { case \"$*\" in *' show '*plugin-sync.sh) return 1; esac; command git \"$@\"; }; "+script, stdout, stderr)
+	}
+	if code := f.p.exit(options{pinned: f.checkout}); code != exitNotSynced {
+		t.Errorf("exit %d, want %d\n%s", code, exitNotSynced, &f.out)
+	}
+}
+
+// TestPinnedMakesItsOwnDirectory: the new directory is never one that was there already.
+func TestPinnedMakesItsOwnDirectory(t *testing.T) {
+	f := newPinnedFixture(t)
+	before := f.installed()
+	real := installFn
+	t.Cleanup(func() { installFn = real })
+	installFn = func(o Options) error {
+		var st unix.Stat_t
+		if err := unix.Lstat(o.DestDir, &st); err != nil || st.Mode&unix.S_IFMT != unix.S_IFDIR || int(st.Uid) != os.Geteuid() {
+			t.Errorf("no directory of the install's own before the programs come: %v", err)
+		}
+		return errors.New("stopped here")
+	}
+	if err := f.p.run(f.checkout, false); err == nil || fmt.Sprint(f.installed()) != fmt.Sprint(before) {
+		t.Errorf("got %v", err)
+	}
+}
+
 func TestReleasePinsSpellings(t *testing.T) {
 	x := " v1.0.2 " + strings.Repeat("a", 64) + "\n"
 	pins, err := releasePins([]byte("desk-tools-darwin-arm64.tar.gz"+x+"statusgen-darwin-arm64"+x+"qualgen-darwin-arm64"+x), "darwin-arm64")
