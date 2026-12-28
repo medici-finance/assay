@@ -148,7 +148,7 @@ var pagedRepo = ForgeRepo{Owner: "o", Name: "r"}
 
 // regression: #3096
 func TestOpenChangesPagedEqualsOneLargePage(t *testing.T) {
-	for _, n := range []int{0, 3, 25, 56, 100, 101, 140} {
+	for _, n := range []int{0, 3, 25, 56, 100, 101, 217, OpenChangesCeiling, OpenChangesCeiling + 1} {
 		paged := &pagedOpenChanges{n: n}
 		one := &pagedOpenChanges{n: n, onePage: true}
 		pq, err := pagedForge(t, paged).ReviewQueueSnapshot(pagedRepo)
@@ -162,10 +162,10 @@ func TestOpenChangesPagedEqualsOneLargePage(t *testing.T) {
 		if !reflect.DeepEqual(pq, oq) {
 			t.Fatalf("n=%d: paged snapshot differs from one large page\npaged: %+v\n  one: %+v", n, pq, oq)
 		}
-		if want := min(n, forgeOpenChangesCap); len(pq.Changes) != want || pq.Cap != forgeOpenChangesCap {
-			t.Fatalf("n=%d: %d changes cap %d, want %d cap %d", n, len(pq.Changes), pq.Cap, want, forgeOpenChangesCap)
+		if want := min(n, OpenChangesCeiling); len(pq.Changes) != want || pq.Cap != OpenChangesCeiling {
+			t.Fatalf("n=%d: %d changes cap %d, want %d cap %d", n, len(pq.Changes), pq.Cap, want, OpenChangesCeiling)
 		}
-		if pq.TruncatedAtCap != (n > forgeOpenChangesCap) {
+		if pq.TruncatedAtCap != (n > OpenChangesCeiling) {
 			t.Errorf("n=%d: TruncatedAtCap=%v — a queue bigger than the cap must say so, one at or under it must not", n, pq.TruncatedAtCap)
 		}
 		if n > 0 && (pq.Visibility != "public" || pq.Changes[0].Number != n || !pq.Changes[0].ReviewsComplete) {
@@ -176,7 +176,7 @@ func TestOpenChangesPagedEqualsOneLargePage(t *testing.T) {
 				t.Errorf("n=%d: a page asked for %d changes, above the 25 page size", n, first)
 			}
 		}
-		if want := max(1, (min(n, forgeOpenChangesCap)+24)/25); len(paged.requests) != want {
+		if want := max(1, (min(n, OpenChangesCeiling)+24)/25); len(paged.requests) != want {
 			t.Errorf("n=%d: %d requests %v, want %d", n, len(paged.requests), paged.requests, want)
 		}
 		lo, err := pagedForge(t, &pagedOpenChanges{n: n}).ListOpenChanges(pagedRepo)
