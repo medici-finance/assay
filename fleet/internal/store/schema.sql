@@ -181,6 +181,12 @@ DO $$ BEGIN
       ADD COLUMN claim_after timestamptz,                  -- the claim could not be had: look again then
       ADD COLUMN brief_seen  text NOT NULL DEFAULT '';     -- the later version of the brief that was noted
   END IF;
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='control' AND column_name='merge_by') THEN
+    ALTER TABLE control
+      ADD COLUMN merge_by    text NOT NULL DEFAULT '',     -- who said what may merge without a person; '' = nobody yet, so the operator is asked
+      ADD COLUMN merge_at    timestamptz;
+    UPDATE control SET merge_by='operator', merge_at=now() WHERE merge_mode='auto'; -- that was never the default
+  END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='control_usd_check' AND conrelid='control'::regclass) THEN
     ALTER TABLE control ADD CONSTRAINT control_usd_check CHECK (daily_usd_cap >= 0 AND daily_usd_cap < 'NaN'); -- NaN is above every sum: no cap at all
   END IF;

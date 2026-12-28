@@ -5,6 +5,8 @@
 #   install.sh --context NAME --test        fake GitHub and fake model, for a throwaway cluster
 #   install.sh --context NAME --test-gitlab the same with a fake GitLab
 #
+# It asks what may merge without a person, once; --merging approve (nothing, the default until you answer) or
+# --merging auto (low-risk jobs) answers it here. Change it later on the board or with "fleet set merge_mode=...".
 # Without --context it shows the current cluster and asks you to type its name.
 # Keys come from the environment or files, else it asks:
 #   FORGE_TOKEN / FORGE_TOKEN_FILE, or for a GitHub App: FORGE_APP_KEY_FILE (PEM), with
@@ -21,16 +23,19 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"
-usage() { sed -n '2,24s/^# \{0,1\}//p' "$0"; exit 2; }
-context= test= image= sets= renew= timeout=300s
+usage() { sed -n '2,26s/^# \{0,1\}//p' "$0"; exit 2; }
+context= test= image= sets= renew= merging= timeout=300s
 while [ $# -gt 0 ]; do
   case $1 in
-    --context|--image|--set|--timeout|--renew) [ $# -ge 2 ] || usage ;;
+    --context|--image|--set|--timeout|--renew|--merging) [ $# -ge 2 ] || usage ;;
   esac
   case $1 in
     --context) context=$2; shift ;;
     --image) image=$2; shift ;;
     --timeout) timeout=$2; shift ;;
+    --merging)
+      case $2 in approve|auto) merging=$2 ;; *) die "--merging is approve (a person approves every merge) or auto (low-risk jobs merge by themselves)" ;; esac
+      shift ;;
     --renew)
       case $2 in FORGE_TOKEN|REVIEWER_FORGE_TOKEN|FORGE_APP_KEY|REVIEWER_FORGE_APP_KEY|FORGE_CA|MODEL_KEY) renew+=" $2" ;; *) die "--renew: $2 is not a key that comes from you" ;; esac
       shift ;;
@@ -179,6 +184,24 @@ for w in statefulset/postgres $(k -n fleet get deployment -l app.kubernetes.io/p
     die "$w is not ready; look at: kubectl --context $context -n fleet describe pods"
   }
 done
+
+# --- what may merge without a person: the operator says it, never this script ---
+fleet() { k -n fleet exec deploy/fleet-controller -- fleet "$@"; }
+if [ -z "$merging$test" ] && fleet status | grep -q '"merge_by": *""'; then
+  if [ -t 0 ]; then
+    cat <<'EOF'
+
+What may merge without you in this repository? You can change the answer at any time.
+  1  Nothing: I approve every merge.
+  2  Low-risk jobs: marked for a model with no risk, inside the files that the brief names, approved by the separate
+     reviewer, and with checks that noticed wrong results and passed. All others wait for me.
+EOF
+    read -r -p "1 or 2, or Enter to answer later: " answer || answer=
+    case $answer in 1) merging=approve ;; 2) merging=auto ;; esac
+  fi
+  [ -n "$merging" ] || echo "note: what may merge without you is not answered yet; until you do, on the board, every merge waits for you" >&2
+fi
+[ -z "$merging" ] || fleet set merge_mode="$merging" >/dev/null
 
 cat <<EOF
 

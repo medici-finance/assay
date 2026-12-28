@@ -6,6 +6,7 @@ toolchain go1.27.5
 
 require (
 	github.com/jackc/pgx/v5 v5.13.0
+	github.com/medici-finance/assay/deskcore v0.0.0-00010101000000-000000000000
 	github.com/medici-finance/assay/statusgen v0.0.0-00010101000000-000000000000
 	github.com/medici-finance/assay/tools/desk v0.0.0-00010101000000-000000000000
 	golang.org/x/sync v0.25.0
@@ -37,7 +38,6 @@ require (
 	github.com/kevinburke/ssh_config v1.2.0 // indirect
 	github.com/lucasb-eyer/go-colorful v1.2.0 // indirect
 	github.com/mattn/go-isatty v0.0.24 // indirect
-	github.com/medici-finance/assay/deskcore v0.0.0-00010101000000-000000000000 // indirect
 	github.com/medici-finance/assay/forgeread v0.0.0 // indirect
 	github.com/medici-finance/assay/gitcore v0.0.0-00010101000000-000000000000 // indirect
 	github.com/medici-finance/assay/perfrec v0.0.0-00010101000000-000000000000 // indirect

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/medici-finance/assay/deskcore/riskpath"
 	"github.com/medici-finance/assay/fleet/internal/api"
 	"github.com/medici-finance/assay/statusgen/briefdoc"
 )
@@ -109,10 +110,7 @@ func Undeclared(text string, changed, existing []string) string {
 	if len(out) == 0 {
 		return ""
 	}
-	if n := len(out); n > 5 {
-		out = append(out[:5:5], fmt.Sprintf("%d more", n-5))
-	}
-	return "the change touches files that its brief does not name: " + strings.Join(out, ", ")
+	return "the change touches files that its brief does not name: " + some(out)
 }
 
 var (
@@ -164,6 +162,34 @@ func Judges(text string, changed, existing []string, checks []api.Check) (restor
 		}
 	}
 	return restore, drop
+}
+
+// NotLow says why a change is no low-risk one, "" when it is: it touches a file that its brief does not name, or a risk path. What else makes
+// a job more than that is known from its brief (Board.Jobs) or holds it at once (CheckPaths, Undeclared).
+func NotLow(text string, changed []string) string {
+	var why []string
+	if out, err := outside(text, changed); err != nil {
+		why = append(why, err.Error())
+	} else if len(out) > 0 {
+		why = append(why, "it changes files that its brief does not name: "+some(out))
+	}
+	risk := slices.DeleteFunc(slices.Clone(changed), func(p string) bool {
+		return !slices.ContainsFunc(riskpath.Base(), func(r string) bool { return riskpath.Match(r, p) })
+	})
+	if len(risk) > 0 {
+		why = append(why, "it changes "+some(risk)+", which is a risk path")
+	}
+	if len(why) == 0 {
+		return ""
+	}
+	return "Not low risk: " + strings.Join(why, "; ") + "."
+}
+
+func some(l []string) string {
+	if n := len(l); n > 5 {
+		l = append(l[:5:5], fmt.Sprintf("%d more", n-5))
+	}
+	return strings.Join(l, ", ")
 }
 
 // Foreign are those of the files that the brief does not name.

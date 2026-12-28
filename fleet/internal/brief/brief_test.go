@@ -169,6 +169,10 @@ alpha/08 done=false built=false waits=false depends=[] hold=`
 
 // What an unattended worker cannot settle is held or left to the owner, with the reason. The others are not.
 func TestWhatIsHeld(t *testing.T) {
+	names := func(file string) string {
+		return strings.Replace(brief2("alpha/06", ""), "files:\n  - x\n", "files:\n  - x\n  - \""+file+"\"\n", 1)
+	}
+	const topology = "repos:\n  - {slug: " + repo + ", risk_path_triggers: [\"money/inner/\", \"money/a.go\"]}\n  - {slug: acme/other, risk_path_triggers: [\"theirs/\"]}\n"
 	const more = "docs/streams/more/"
 	for name, c := range map[string]struct {
 		text  string // of alpha/06
@@ -177,31 +181,39 @@ func TestWhatIsHeld(t *testing.T) {
 		waits bool
 		gate  string
 	}{
-		"plain":                {brief2("alpha/06", ""), nil, "", false, "model"},
-		"human gate":           {brief2("alpha/06", "gate: human\ngate-why: it matters\n"), nil, "", false, "human"},
-		"risk":                 {brief2("alpha/06", "risk: {regulatory: no, customer: no, irreversible: yes, sensitive-data: no}\n"), nil, "", false, "human"},
-		"risk not answered":    {brief2("alpha/06", "risk: {regulatory: no}\n"), nil, "", false, "human"},
-		"unknown gate":         {brief2("alpha/06", "gate: robot\n"), nil, "", false, "human"},
-		"waits for a brief":    {brief2("alpha/06", "depends: [alpha/07]\n"), nil, "", true, "model"},
-		"waits, landed":        {brief2("alpha/06", "depends: [alpha/03]\n"), nil, "", true, "model"},
-		"depends on withdrawn": {brief2("alpha/06", "depends: [alpha/05]\n"), nil, "alpha/05", false, "model"},
-		"depends on nothing":   {brief2("alpha/06", "depends: [alpha/99]\n"), nil, "alpha/99", false, "model"},
-		"ruling owed":          {brief2("alpha/06", "gates:\n  - {on: \"#12\", type: ruling, reason: r}\n"), nil, "#12", false, "model"},
-		"blocked":              {brief2("alpha/06", "blocked-by: a vendor\n"), nil, "a vendor", false, "model"},
-		"open hold":            {brief2("alpha/06", "holds:\n  - {id: Q1, why: which one, state: open}\n"), nil, "a person must rule on this first: which one", false, "model"},
-		"hold on the card":     {brief2("alpha/06", "holds:\n  - {id: Q1, why: which one, state: open, on-card: true}\n"), nil, "a person must rule on this first: which one", false, "model"},
-		"hold not looked at":   {brief2("alpha/06", "holds:\n  - {id: Q1, why: which one, state: could-not-check, on-card: true}\n"), nil, "a person must rule on this first: which one", false, "model"},
-		"gate unreadable":      {brief2("alpha/06", "gate: [model]\n"), nil, "these fields cannot be read: gate", false, "human"},
-		"risk unreadable":      {brief2("alpha/06", "risk: none\n"), nil, "these fields cannot be read: risk", false, "human"},
-		"depends unreadable":   {brief2("alpha/06", "depends: {on: alpha/07}\n"), nil, "these fields cannot be read: depends", false, "model"},
-		"blocker unreadable":   {brief2("alpha/06", "blocked-by: [a vendor]\n"), nil, "these fields cannot be read: blocked-by", false, "model"},
-		"homed elsewhere":      {brief2("alpha/06", "homed-in: acme/other\n"), nil, "acme/other", false, "model"},
-		"no checks":            {strings.Replace(brief2("alpha/06", "", ""), "checks:\n", "", 1), nil, "it has no checks", false, "model"},
-		"only a person's":      {brief2("alpha/06", "", check("1", "human", "text: is it good?")), nil, "none of its checks can be run", false, "human"},
-		"one is a person's":    {brief2("alpha/06", "", ci("1", "test -e x"), check("2", "human", "text: is it good?")), nil, "", false, "human"},
-		"one is a model's":     {brief2("alpha/06", "", ci("1", "test -e x"), check("2", "model", "text: read it")), nil, "", false, "human"},
-		"one is a service's":   {brief2("alpha/06", "", ci("1", "test -e x"), check("2", "service", "run: ./probe\nexpect:\n  - {kind: exit, op: ==, value: \"0\"}")), nil, "", false, "human"},
-		"one has a need":       {brief2("alpha/06", "", ci("1", "test -e x"), ci("2", "gh pr list")), nil, "", false, "human"},
+		"plain":                    {brief2("alpha/06", ""), nil, "", false, "model"},
+		"human gate":               {brief2("alpha/06", "gate: human\ngate-why: it matters\n"), nil, "", false, "human"},
+		"risk":                     {brief2("alpha/06", "risk: {regulatory: no, customer: no, irreversible: yes, sensitive-data: no}\n"), nil, "", false, "human"},
+		"risk not answered":        {brief2("alpha/06", "risk: {regulatory: no}\n"), nil, "", false, "human"},
+		"unknown gate":             {brief2("alpha/06", "gate: robot\n"), nil, "", false, "human"},
+		"names a risk path":        {names("secrets/key"), nil, "", false, "human"},
+		"names a folder over one":  {names("k8s/"), nil, "", false, "human"},
+		"names a pattern over one": {names("k8s/*/*.yaml"), nil, "", false, "human"},
+		"names its own risk path":  {names("money/a.go"), tfiles{"topology.yaml": topology}, "", false, "human"},
+		"a folder over its own":    {names("money/"), tfiles{"topology.yaml": topology}, "", false, "human"},
+		"another one's risk path":  {names("theirs/a.go"), tfiles{"topology.yaml": topology}, "", false, "model"},
+		"a name like a risk path":  {names("secrets2/key"), nil, "", false, "model"},
+		"another folder":           {names("k9s/"), nil, "", false, "model"},
+		"waits for a brief":        {brief2("alpha/06", "depends: [alpha/07]\n"), nil, "", true, "model"},
+		"waits, landed":            {brief2("alpha/06", "depends: [alpha/03]\n"), nil, "", true, "model"},
+		"depends on withdrawn":     {brief2("alpha/06", "depends: [alpha/05]\n"), nil, "alpha/05", false, "model"},
+		"depends on nothing":       {brief2("alpha/06", "depends: [alpha/99]\n"), nil, "alpha/99", false, "model"},
+		"ruling owed":              {brief2("alpha/06", "gates:\n  - {on: \"#12\", type: ruling, reason: r}\n"), nil, "#12", false, "model"},
+		"blocked":                  {brief2("alpha/06", "blocked-by: a vendor\n"), nil, "a vendor", false, "model"},
+		"open hold":                {brief2("alpha/06", "holds:\n  - {id: Q1, why: which one, state: open}\n"), nil, "a person must rule on this first: which one", false, "model"},
+		"hold on the card":         {brief2("alpha/06", "holds:\n  - {id: Q1, why: which one, state: open, on-card: true}\n"), nil, "a person must rule on this first: which one", false, "model"},
+		"hold not looked at":       {brief2("alpha/06", "holds:\n  - {id: Q1, why: which one, state: could-not-check, on-card: true}\n"), nil, "a person must rule on this first: which one", false, "model"},
+		"gate unreadable":          {brief2("alpha/06", "gate: [model]\n"), nil, "these fields cannot be read: gate", false, "human"},
+		"risk unreadable":          {brief2("alpha/06", "risk: none\n"), nil, "these fields cannot be read: risk", false, "human"},
+		"depends unreadable":       {brief2("alpha/06", "depends: {on: alpha/07}\n"), nil, "these fields cannot be read: depends", false, "model"},
+		"blocker unreadable":       {brief2("alpha/06", "blocked-by: [a vendor]\n"), nil, "these fields cannot be read: blocked-by", false, "model"},
+		"homed elsewhere":          {brief2("alpha/06", "homed-in: acme/other\n"), nil, "acme/other", false, "model"},
+		"no checks":                {strings.Replace(brief2("alpha/06", "", ""), "checks:\n", "", 1), nil, "it has no checks", false, "model"},
+		"only a person's":          {brief2("alpha/06", "", check("1", "human", "text: is it good?")), nil, "none of its checks can be run", false, "human"},
+		"one is a person's":        {brief2("alpha/06", "", ci("1", "test -e x"), check("2", "human", "text: is it good?")), nil, "", false, "human"},
+		"one is a model's":         {brief2("alpha/06", "", ci("1", "test -e x"), check("2", "model", "text: read it")), nil, "", false, "human"},
+		"one is a service's":       {brief2("alpha/06", "", ci("1", "test -e x"), check("2", "service", "run: ./probe\nexpect:\n  - {kind: exit, op: ==, value: \"0\"}")), nil, "", false, "human"},
+		"one has a need":           {brief2("alpha/06", "", ci("1", "test -e x"), ci("2", "gh pr list")), nil, "", false, "human"},
 		"one waits": {brief2("alpha/06", "", ci("1", "test -e x"), check("2", "ci", "run: make\nwaits: write the target first\nexpect:\n  - {kind: exit, op: ==, value: \"0\"}")), nil,
 			"check 2 waits for a builder: write the target first", false, "human"},
 		"paused stream": {brief2("alpha/06", ""), tfiles{"docs/streams/alpha/README.md": fmt.Sprintf(stream2, "alpha", "paused")}, "its stream is paused", false, "model"},

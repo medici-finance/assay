@@ -49,7 +49,7 @@ func (c *Controller) Accept(ctx context.Context, attempt int64, raw []byte) erro
 	if r.Outcome != "ok" && r.Outcome != "wrong" {
 		return fmt.Errorf("%w: outcome %q", ErrBad, r.Outcome)
 	}
-	var hold, idle string
+	var hold, idle, risk string
 	if kind == "check" && r.Outcome == "ok" {
 		idle = strings.TrimSpace(brief.Idle(checks, r.Idle) + " " + r.Notes)
 		r.Detail = strings.TrimSpace(r.Detail + " " + idle)
@@ -58,6 +58,9 @@ func (c *Controller) Accept(ctx context.Context, attempt int64, raw []byte) erro
 	case "build":
 		if r.Outcome == "ok" {
 			if hold, err = c.takeBundle(ctx, job, attempt, base, own, text, &r); err != nil {
+				return err
+			}
+			if risk, err = c.risk(ctx, base, r.Head, text); err != nil {
 				return err
 			}
 		}
@@ -126,7 +129,12 @@ func (c *Controller) Accept(ctx context.Context, attempt int64, raw []byte) erro
 			if err := tx.QueryRow(ctx, `SELECT idle FROM jobs WHERE id=$1`, job).Scan(&idle); err != nil {
 				return err
 			}
-			return store.Move(ctx, tx, job, state, "ready", "reviewer", strings.TrimSpace(brief.Unread(checks)+" "+idle))
+			var risk string // of the commit that was reviewed
+			if err := tx.QueryRow(ctx, `SELECT coalesce((SELECT detail FROM events WHERE job_id=$1 AND kind='not-low-risk'
+				AND attempt_id=(SELECT max(id) FROM attempts WHERE job_id=$1 AND kind='build') ORDER BY id DESC LIMIT 1),'')`, job).Scan(&risk); err != nil {
+				return err
+			}
+			return store.Move(ctx, tx, job, state, "ready", "reviewer", strings.Join(strings.Fields(brief.Unread(checks)+" "+risk+" "+idle), " "))
 		}
 		if _, err := tx.Exec(ctx, `UPDATE jobs SET head_sha=$2, feedback='', losses=0 WHERE id=$1`, job, r.Head); err != nil {
 			return err
@@ -139,6 +147,14 @@ func (c *Controller) Accept(ctx context.Context, attempt int64, raw []byte) erro
 		}
 		if hold != "" {
 			return store.Move(ctx, tx, job, state, "held", "controller", hold)
+		}
+		if risk != "" {
+			if _, err := tx.Exec(ctx, `UPDATE jobs SET gate='human' WHERE id=$1`, job); err != nil {
+				return err
+			}
+			if err := store.Log(ctx, tx, store.Event{Job: job, Attempt: attempt, Kind: "not-low-risk", Actor: "controller", Detail: risk}); err != nil {
+				return err
+			}
 		}
 		return c.publish(ctx, tx, job, state, r.Head)
 	})
@@ -233,6 +249,17 @@ func (c *Controller) takeBundle(ctx context.Context, job, attempt int64, base, o
 		why = append(why, "the change makes links, not files: "+strings.Join(links, ", "))
 	}
 	return strings.Join(slices.DeleteFunc(why, func(s string) bool { return s == "" }), "; "), nil
+}
+
+// risk says why the change is no low-risk one, "" when it is.
+func (c *Controller) risk(ctx context.Context, base, head, text string) (string, error) {
+	c.git.Lock()
+	defer c.git.Unlock()
+	changed, err := c.Mirror.Changed(ctx, base, head)
+	if err != nil {
+		return "", err
+	}
+	return c.Cfg.NotLow(text, changed), nil
 }
 
 // unread is what a bundle that could not be imported means. Only a fault of its own is a bad result: a full disk, a timeout or a mirror that

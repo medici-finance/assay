@@ -37,7 +37,7 @@ const SIZES = [[360, 740], [720, 1000], [1400, 900]];
   }
 
   // Live.
-  const sim = new Sim({jobs: 90, start: Date.now() - 200000, dataClass: 'real', mode: 'approve'});
+  const sim = new Sim({jobs: 90, start: Date.now() - 200000, dataClass: 'real', mode: 'approve'}); sim.control.merge_by = '';
   for (let i = 0; i < 400; i++) { sim.tick(500); if (i % 9 === 0) for (const j of sim.jobs) if (j.state === 'ready' && j.id % 3) j.approved_sha = j.head_sha; }
   const monday = new Date(); monday.setUTCDate(monday.getUTCDate() - (monday.getUTCDay() + 6) % 7);
   [2, 1, 3, 2, 9, 17, 26, 34].forEach((done, i) => { const d = new Date(monday); d.setUTCDate(d.getUTCDate() - 7 * (8 - i)); sim.weeks.push({week: d.toISOString().slice(0, 10), data_class: 'real', done, first_time: Math.round(done * .7)}); });
@@ -50,6 +50,10 @@ const SIZES = [[360, 740], [720, 1000], [1400, 900]];
   ok('token is not in the address', !p.url().includes('test'));
   await wait(2300);
   await p.screenshot({path: path.join(out, 'live.png'), fullPage: true});
+  ok('it asks what may merge', await p.isVisible('#ask')); await fits(p, 'the question');
+  await p.click('[data-merge=auto]'); await wait(300);
+  ok('the answer is sent, and it asks no more', calls.some(([u, b]) => u === '/api/settings' && JSON.stringify(b) === '{"merge_mode":"auto"}') && await p.locator('#ask').isHidden() && /Answered by operator/.test(await p.textContent('#merge-who')) && await p.isChecked('[name=merge_mode][value=auto]'));
+  await p.check('[name=merge_mode][value=approve]'); await p.click('#save'); await wait(300); ok('and can be changed', sim.control.merge_mode === 'approve');
   const appr = p.locator('#needs-list button.primary:visible:enabled').first(), head = await appr.getAttribute('data-head'), id = await appr.getAttribute('data-id');
   await appr.click(); await wait(300);
   ok('approve sends the exact head', calls.some(([u, b]) => u === `/api/jobs/${id}/approve` && b.head === head && head.length === 40));

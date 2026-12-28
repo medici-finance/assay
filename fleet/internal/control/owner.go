@@ -265,7 +265,8 @@ func (c *Controller) Set(ctx context.Context, by string, s Settings) error {
 	defer c.Wake()
 	return c.DB.Tx(ctx, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `UPDATE control SET max_workers=coalesce($1,max_workers), writes_per_hour=coalesce($2,writes_per_hour),
-			merge_mode=coalesce($3,merge_mode), daily_usd_cap=coalesce($4,daily_usd_cap), intake=coalesce($5,intake)`, s.MaxWorkers, s.WritesPerHour, s.MergeMode, s.DailyUSD, s.Intake); err != nil {
+			merge_mode=coalesce($3,merge_mode), merge_by=CASE WHEN $3::text IS NULL THEN merge_by ELSE $6 END,
+			merge_at=CASE WHEN $3::text IS NULL THEN merge_at ELSE now() END, daily_usd_cap=coalesce($4,daily_usd_cap), intake=coalesce($5,intake)`, s.MaxWorkers, s.WritesPerHour, s.MergeMode, s.DailyUSD, s.Intake, by); err != nil {
 			return fmt.Errorf("%w: %v", ErrNo, err)
 		}
 		raw, err := json.Marshal(s)

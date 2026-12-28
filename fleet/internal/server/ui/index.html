@@ -51,6 +51,16 @@
     <ol id="pipe" class="pipe"></ol>
   </section>
 
+  <section id="ask" class="panel needs" data-some aria-labelledby="ask-h" hidden>
+    <h2 id="ask-h">What may merge without you?</h2>
+    <p class="note">Nobody has answered this for this repository yet. Until then every merge waits for you. You can change the answer at any time under Settings.</p>
+    <ul class="needs-list">
+      <li><p><b>Nothing.</b> I approve every merge.</p><button type="button" class="primary" data-merge="approve">Ask me every time</button></li>
+      <li><p><b>Low-risk jobs.</b> A brief marked for a model with no risk, a change that stays inside the files it names, a separate reviewer's approval, and checks that noticed wrong results and passed. All others wait for me.</p><button type="button" class="quiet" data-merge="auto">Let low-risk jobs merge</button></li>
+    </ul>
+    <p id="ask-note" class="note" role="status"></p>
+  </section>
+
   <section id="needs" class="panel needs" aria-labelledby="needs-h" tabindex="-1">
     <div class="head"><h2 id="needs-h">Needs you</h2><p id="needs-count" class="figure"></p></div>
     <p id="needs-why" class="note"></p>
@@ -96,9 +106,10 @@
         <div><label for="writes_per_hour">Most writes to the code host an hour</label><input id="writes_per_hour" type="number" min="0" step="1" required inputmode="numeric"><p class="note">Branches, pull requests and merges. When it is reached, they wait.</p></div>
         <div><label for="daily_usd_cap">Model budget a day, US dollars</label><input id="daily_usd_cap" type="number" min="0" step="any" required inputmode="decimal"><p class="note">At 0 the model is switched off. When it is used up, workers wait for the next day (UTC).</p></div>
       </div>
-      <fieldset class="modes"><legend>Merging</legend>
-        <label class="mode"><input type="radio" name="merge_mode" value="approve"><span><b>You approve each job</b><span class="note">After its review a job waits for you. Once you approve, its checks run, and it merges only if they pass.</span></span></label>
-        <label class="mode"><input type="radio" name="merge_mode" value="auto"><span><b>Automatic</b><span class="note">A job merges without asking you once a separate reviewer has approved it and its checks have passed on the exact commit that merges. Jobs marked as needing a person still wait for you.</span></span></label>
+      <fieldset class="modes"><legend>What may merge without you?</legend>
+        <p id="merge-who" class="note wide"></p>
+        <label class="mode"><input type="radio" name="merge_mode" value="approve"><span><b>Nothing: you approve each job</b><span class="note">After its review a job waits for you. Once you approve, its checks run, and it merges only if they pass.</span></span></label>
+        <label class="mode"><input type="radio" name="merge_mode" value="auto"><span><b>Low-risk jobs</b><span class="note">Only when the brief is marked for a model with no risk, the change stays inside the files that it names, a separate reviewer has approved it, and its checks noticed wrong results and passed on the exact commit that merges. All others wait for you.</span></span></label>
       </fieldset>
       <div class="save"><button id="save" class="primary" type="submit" disabled>Save changes</button><button id="undo" class="quiet" type="button" hidden>Undo</button><p id="set-note" class="note" role="status"></p></div>
     </fieldset></form>

@@ -43,7 +43,8 @@ fleet resume | status            turn the stop off | show the fleet
 fleet submit FILE                queue jobs from a JSON file
 fleet approve JOB HEAD           let this exact commit land
 fleet release JOB | cancel JOB   let a held or failed job go on | end a job
-fleet set NAME=VALUE...          max_workers, writes_per_hour, merge_mode (approve|auto), daily_usd_cap, intake (off|on)
+fleet set NAME=VALUE...          max_workers, writes_per_hour, daily_usd_cap, intake (off|on), and merge_mode: what may
+                                 merge without a person, approve (nothing) or auto (low-risk jobs)
 fleet briefs ...                 read briefs: "import --dir D --json" makes the file that submit takes
 
 The owner's commands read FLEET_URL (default http://127.0.0.1:8080) and OPERATOR_TOKEN.
@@ -361,7 +362,7 @@ func settings() (need map[string]string, cfg control.Config, scfg server.Config,
 		StartLimit: secs("START_LIMIT_SECONDS", 600), MaxStarting: int(num("MAX_STARTING", "20")), MaxLosses: count("MAX_LOSSES", "20"), TrainDepth: count("TRAIN_DEPTH", "8"), ForgeParallel: count("FORGE_PARALLEL", "6"),
 		DataClass: env("DATA_CLASS", "real"), IntakeGap: time.Minute,
 		Principal: os.Getenv("FLEET_ON_BEHALF_OF"),
-		WorkerEnv: map[string]string{}, Protected: brief.CheckPaths, Scope: brief.Undeclared}
+		WorkerEnv: map[string]string{}, Protected: brief.CheckPaths, Scope: brief.Undeclared, NotLow: brief.NotLow}
 	nodes, err := labels(os.Getenv("WORKER_NODE_SELECTOR"))
 	cfg.NodeSelector, errs = nodes, append(errs, err)
 	switch v := env("SHARED_CLAIM", "on"); v {

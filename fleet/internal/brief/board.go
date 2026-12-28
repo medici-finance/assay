@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/medici-finance/assay/deskcore/riskpath"
 	"github.com/medici-finance/assay/fleet/internal/api"
 	"github.com/medici-finance/assay/statusgen/board"
 	"github.com/medici-finance/assay/statusgen/fact"
@@ -388,6 +389,43 @@ func circles(jobs []Job) {
 	}
 }
 
+// risky: the brief may touch a risk path of this repository. A folder or pattern counts when a risk path may lie in it.
+func (b *Board) risky(br *tree.Brief, text string) bool {
+	declared, err := files(text)
+	if err != nil {
+		return true
+	}
+	repo := b.tree.Repo
+	if br.Stream != nil {
+		repo = cmp.Or(br.Stream.Repo, repo)
+	}
+	all := [][]string{riskpath.Base()}
+	for slug, l := range b.tree.RiskPaths {
+		if strings.EqualFold(slug, repo) {
+			all = append(all, l)
+		}
+	}
+	if b.tree.Config != nil {
+		all = append(all, b.tree.Config.RiskPaths)
+	}
+	fixed := func(p string) string { // what stands before the first wildcard
+		if i := strings.IndexAny(p, "*?["); i >= 0 {
+			p = p[:i]
+		}
+		return strings.TrimPrefix(p, "/")
+	}
+	return slices.ContainsFunc(declared, func(d string) bool {
+		if b.tree.RiskPath(repo, d) != "" {
+			return true
+		}
+		wide := strings.HasSuffix(d, "/") || fixed(d) != strings.TrimPrefix(d, "/")
+		return wide && slices.ContainsFunc(riskpath.Union(all...), func(p string) bool {
+			a, b := fixed(d), fixed(p)
+			return strings.HasPrefix(a, b) || strings.HasPrefix(b, a)
+		})
+	})
+}
+
 func (b *Board) job(d *board.Decision, br *tree.Brief, mine []string) Job {
 	j := Job{Key: string(br.ID), Title: br.Title, BriefPath: br.Path, Gate: "model", Depends: []string{}, Checks: []api.Check{}}
 	var hold []string
@@ -424,7 +462,7 @@ func (b *Board) job(d *board.Decision, br *tree.Brief, mine []string) Job {
 		}
 		j.Checks = append(j.Checks, c)
 	}
-	if br.Gate != "model" || !br.RiskSet || gate.NeedsStrong(br) || Unread(j.Checks) != "" {
+	if br.Gate != "model" || !br.RiskSet || gate.NeedsStrong(br) || Unread(j.Checks) != "" || b.risky(br, j.Brief) {
 		j.Gate = "human" // unknown is not permission
 	}
 

@@ -745,11 +745,20 @@ const mode = () => { const m = document.querySelector('[name=merge_mode]:checked
 function drawSettings(st) {
   if (!dirty) { for (const k of NUMS) { const v = String(Number(st.control[k])); if ($(k).value !== v) $(k).value = v; } const m = document.querySelector('[name=merge_mode][value="' + (st.control.merge_mode === 'auto' ? 'auto' : 'approve') + '"]'); if (!m.checked) m.checked = true; }
   $('set-fields').disabled = !source.live;
+  const c = st.control, open = c.merge_by === ''; // a recording may not have it
+  show($('ask'), open && source.live);
+  put($('merge-who'), open ? 'Not answered yet, so every job waits for you.' : c.merge_at ? 'Answered by ' + c.merge_by + ' ' + ago(c.merge_at, st.now) + '. A change applies to every job that has not merged yet.' : ''); show($('merge-who'), !!$('merge-who').textContent);
   put($('set-why'), source.live ? '' : 'Shown as they were in the recording. ' + RECORDED_WHY); show($('set-why'), !source.live);
   $('save').disabled = !dirty; show($('undo'), dirty); show($('save').parentNode, source.live);
 }
 $('settings').addEventListener('input', () => { dirty = true; put($('set-note'), 'Not saved yet.'); draw(); });
 $('undo').addEventListener('click', () => { dirty = false; put($('set-note'), ''); draw(); });
+for (const b of document.querySelectorAll('[data-merge]')) b.addEventListener('click', async () => {
+  if (!source.live) return;
+  put($('ask-note'), 'Saving…');
+  try { const got = await source.act('settings', {merge_mode: b.dataset.merge}); if (got && got.control) { state = got; gotAt = Date.now(); } put($('ask-note'), ''); put($('set-note'), 'Saved.'); } catch (x) { put($('ask-note'), 'Not saved. ' + x.message); }
+  draw();
+});
 $('settings').addEventListener('submit', async e => {
   e.preventDefault();
   if (!source.live) return;

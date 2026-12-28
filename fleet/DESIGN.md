@@ -105,6 +105,24 @@ test fails for a route that is not in its list. Adding one: a line there and a l
 11. Approvals are written only by the reviewer account, which may not be the account that lands code. If it is not set up, nothing is
     written in its name, and jobs land without. The fleet asks the forge every hour whose keys it has: a wrong or dead one is shown on the board. Nothing is written into the briefs and their records.
 
+## What may land without a person
+
+That is for the operator of each installation to say, and an installation works for one repository. `install.sh` asks, and so does the board until
+somebody has answered; `control.merge_by` and `merge_at` say who did and when, and each answer is an event. Nobody else answers it: not the fleet, not a
+brief and not a file in the repository. Until then nothing merges without a person. A later answer counts at once for every job that has not merged.
+
+With `merge_mode=approve`, the default, nothing. With `merge_mode=auto` a low-risk change may. It is one if all of this holds; what is not known counts
+as "no":
+
+* The brief has `gate: model`, all four of its risk answers are "no", a worker can run every check that it has, and no file that it names is on
+  a risk path, or a folder with one in it: `riskpath.Base`, `risk_path_triggers` in `topology.yaml` and the roster's own (`Board.job`).
+* The change stays inside the files that the brief names, whatever kind of file it is, and off the general risk paths (`brief.NotLow`). It touches no
+  protected path (`brief.CheckPaths`) and makes no links.
+* The checks noticed wrong results, and nothing else in the next section was found that the owner has to look at.
+* The reviewer approved exactly this commit, that approval is posted, and all checks passed on the candidate that lands.
+
+Anything else waits for a person, who sees why. A person who releases a held commit has looked at it: it then goes on like any other.
+
 ## What the checks notice
 
 Rules that recognise a bad check by its text always lose to the next way of writing one. So the worker measures (`internal/worker/plant.go`,

@@ -166,6 +166,10 @@ kubectl --context CLUSTER -n fleet port-forward service/fleet-controller 8080:80
 kubectl --context CLUSTER -n fleet get secret fleet-secrets -o go-template='{{.data.OPERATOR_TOKEN | base64decode}}'
 ```
 
+The board asks what may merge without you, unless you answered that in `install.sh`. `merge_mode=approve` below is the answer "nothing", the
+right one for a first run. You can change it at any time, on the board or with `merge_mode=auto` for low-risk jobs ([DESIGN.md](DESIGN.md) says what
+those are).
+
 One worker, 20 dollars a day, every merge waits for you:
 
 ```sh

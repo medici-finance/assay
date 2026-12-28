@@ -23,7 +23,7 @@ function serve(sim, port = 0) {
       if (what === 'state') return send(200, sim.state());
       if (what === 'stop') { sim.stop(); return send(200, {stopped: true}); }
       if (what === 'resume') { sim.resume(); return send(200, {stopped: false}); }
-      if (what === 'settings') { Object.assign(sim.control, b); return send(200, sim.state()); }
+      if (what === 'settings') { Object.assign(sim.control, b, b.merge_mode ? {merge_by: 'operator', merge_at: sim.state().now} : {}); return send(200, sim.state()); }
       const j = sim.jobs[id - 1];
       if (!j) return send(409, 'not possible: no such job');
       if (!act) return send(200, sim.job(+id));

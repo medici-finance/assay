@@ -239,3 +239,4 @@ pre { margin: 0 0 8px; padding: 10px 12px; background: var(--sunk); border-radiu
 }
 @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; transition: none !important; animation: none !important; } }
 @media (forced-colors: active) { .cell { border: 2px solid CanvasText; } .cell.free { border-style: dotted; } }
+.modes .wide { grid-column: 1 / -1; margin: 0; }
