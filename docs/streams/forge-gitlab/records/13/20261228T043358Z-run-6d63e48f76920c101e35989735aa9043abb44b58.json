@@ -1,0 +1,36 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "forge-gitlab/13",
+  "at": "2026-12-28T04:33:58Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "09b206ccb8ddbac2892b5cd3043d7b43f63c662d",
+  "basis": "recorded",
+  "run": {
+    "tree": "268bbf35f8f4e1e92be902a2b3f05514f7422568",
+    "checks": [
+      {
+        "id": "Q1",
+        "hash": "12c37d387f1a6c397bb796f76aae50f816c0849e",
+        "result": "fail",
+        "answer": {
+          "asked": "8480ca142e2c63fd91a54e5e045ba6dd22e4e8ba",
+          "path": "tools/desk/cmd/deskboard/board.go",
+          "lines": "1982-1987",
+          "reason": "No. The five labelled reads degrade their row, but a failed trust read on one untrusted item ends the sweep: classifyPRFrom 1984-1987, sweepPRsRepo 1581-1584, cmdQueue 2773-2776. In a copy, 2 healthy PRs + 1 outsider gave 2 rows; with that read broken, actions, prs and queue each exit 6 with empty stdout. TestTrustReadFailFailsClosed pins that; no test shows a degrade there."
+        }
+      }
+    ],
+    "started": "2026-12-28T04:33:58Z",
+    "verdict": "fail",
+    "tool": "statusgen v1.0.110",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}
