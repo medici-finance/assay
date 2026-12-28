@@ -704,6 +704,8 @@ type Comment struct {
 	// Consumer: the forgechange issue comment read, which excludes internal notes. omitempty
 	// keeps every comment read that predates this field byte-identical in the golden corpus.
 	Internal bool `json:",omitempty"`
+	// Imported marks a GitLab note that came with an import. Its author's Type stays empty.
+	Imported bool `json:",omitempty"`
 }
 
 // CommentRef identifies a comment that was just posted. ID is the SAME opaque id

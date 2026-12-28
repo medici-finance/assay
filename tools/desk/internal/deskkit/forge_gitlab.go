@@ -331,6 +331,31 @@ func gitlabNoteStands(n *gitlab.Note) bool {
 	return n.CreatedAt != nil && n.UpdatedAt != nil && n.UpdatedAt.Equal(*n.CreatedAt)
 }
 
+// gitlabNote is a note with what the client library leaves out: Imported, so that its author and
+// its text are the word of the import.
+type gitlabNote struct {
+	gitlab.Note
+	Imported bool `json:"imported"`
+}
+
+// hidden: only members of the project can read it. `confidential` is the name that older instances
+// give the same flag.
+func (n *gitlabNote) hidden() bool {
+	return n.Internal || n.Confidential //nolint:staticcheck // an older server sends only the old name
+}
+
+// gitlabNotes is one page of the notes of an issue or a merge request, in the order of their making.
+func gitlabNotes(cl *gitlab.Client, repo ForgeRepo, of string, number, page int, sort string) (out []*gitlabNote, resp *gitlab.Response, err error) {
+	req, err := cl.NewRequest(http.MethodGet, fmt.Sprintf("projects/%s/%s/%d/notes", gitlab.PathEscape(repo.Slug()), of, number),
+		&gitlab.ListMergeRequestNotesOptions{ListOptions: gitlab.ListOptions{PerPage: gitlabPerPage, Page: int64(page)},
+			OrderBy: gitlab.Ptr("created_at"), Sort: gitlab.Ptr(sort)}, nil)
+	if err != nil {
+		return nil, nil, err
+	}
+	resp, err = cl.Do(req, &out)
+	return out, resp, err
+}
+
 // gitlabMergeableState maps GitLab's `detailed_merge_status` to the three-value
 // PullRequest.Mergeable vocabulary.
 //
@@ -1667,10 +1692,10 @@ func gitlabUnwrapGraphQLErr(err error) error {
 //
 //   - APPROVALS are stamped with the MR's head sha when the project actually resets
 //     approvals on push, which makes "this approval exists" and "it was given at this head"
-//     the same statement, or when GitLab itself says (approved_at) that the approval was given
+//     the same statement, or when GitLab itself says (approved_at) that a bot account gave it
 //     at or after the current diff VERSION arrived. The Community Edition has no such setting,
-//     and an older server sends no approved_at. Otherwise CommitID is left EMPTY — the approval is real and is
-//     reported, but it is not claimed to be at head, and an at-head filter drops it.
+//     and an older server sends no approved_at. Otherwise CommitID is left EMPTY — the approval
+//     is real and is reported, but it is not claimed to be at head, and an at-head filter drops it.
 //     Fail-closed: an unpinned approval never counts as an at-head approval.
 //   - NOTES (the verdict bodies; GitLab approvals carry no body) are stamped with the head
 //     sha when they were created at or after the current diff VERSION arrived — the
@@ -1683,7 +1708,8 @@ func gitlabUnwrapGraphQLErr(err error) error {
 //     an approval; request-changes has no native GitLab object at all), so unless the read
 //     reduces the note to a State the reviewer-approved gate can see, the write and the read
 //     disagree on the object and a real verdict is invisible.
-//     A note that approves does so only as it was posted: once edited, it is COMMENTED.
+//     A note that approves does so only as it was posted: once edited, it is COMMENTED. So is
+//     an internal one, and one that was imported.
 //
 // System notes are excluded from the returned verdicts (they are GitLab's own timeline
 // entries, not a reviewer's) but ARE read: the "approved this merge request" system note is
@@ -1798,15 +1824,10 @@ func (g *GitLabForge) ReviewsAtHead(repo ForgeRepo, number int) ([]Review, error
 	//     newer head never cleared an older request-changes, and an ordinary
 	//     approve-then-reject at one head read as the #37 forged no-op approval (#1124).
 	notesPath := fmt.Sprintf("/projects/%s/merge_requests/%d/notes", proj, number)
-	var notes []*gitlab.Note
+	var notes []*gitlabNote
 	var read listRead
 	for page := 1; page <= gitlabMaxNotePage; page++ {
-		chunk, resp, nerr := cl.Notes.ListMergeRequestNotes(repo.Slug(), int64(number),
-			&gitlab.ListMergeRequestNotesOptions{
-				ListOptions: gitlab.ListOptions{PerPage: gitlabPerPage, Page: int64(page)},
-				OrderBy:     gitlab.Ptr("created_at"),
-				Sort:        gitlab.Ptr("desc"),
-			})
+		chunk, resp, nerr := gitlabNotes(cl, repo, "merge_requests", number, page, "desc")
 		if nerr != nil {
 			return nil, g.mapErr(http.MethodGet, notesPath, nerr)
 		}
@@ -1833,6 +1854,10 @@ func (g *GitLabForge) ReviewsAtHead(repo ForgeRepo, number int) ([]Review, error
 		}
 	}
 
+	// The button on the page sends no commit with an approval, so the time alone does not say which
+	// version a person had read. A role approves through PostReview, which names the commit.
+	// By its time an approval counts for a role's account only; a person approves with a comment.
+	types := newGitlabTypeCache(g, cl)
 	var out []Review
 	for _, a := range approvals.ApprovedBy {
 		if a.User == nil {
@@ -1851,7 +1876,8 @@ func (g *GitLabForge) ReviewsAtHead(repo ForgeRepo, number int) ([]Review, error
 			State:         "APPROVED",
 			SubmittedAt:   gitlabTime(at),
 		}
-		if approvalsArePinned || headArrivedAt != nil && a.ApprovedAt != nil && !a.ApprovedAt.Before(*headArrivedAt) {
+		if approvalsArePinned || headArrivedAt != nil && a.ApprovedAt != nil && !a.ApprovedAt.Before(*headArrivedAt) &&
+			types.resolve(r.Author).Type == "Bot" {
 			r.CommitID = headSHA
 		}
 		out = append(out, r)
@@ -1877,9 +1903,10 @@ func (g *GitLabForge) ReviewsAtHead(repo ForgeRepo, number int) ([]Review, error
 		//
 		// On GitLab the text IS the approval, and more accounts than its author can change a
 		// text. An approval counts only as it was posted; after an edit, or when GitLab does
-		// not say whether there was one, the note is a comment. A rejection counts either way.
+		// not say whether there was one, the note is a comment. So is one that only members of the
+		// project can read, and one that came with an import. A rejection counts either way.
 		state := "COMMENTED"
-		if s := VerdictNoteState(n.Body); s != "" && (s != "APPROVED" || gitlabNoteStands(n)) {
+		if s := VerdictNoteState(n.Body); s != "" && (s != "APPROVED" || gitlabNoteStands(&n.Note) && !n.hidden() && !n.Imported) {
 			state = s
 		}
 		r := Review{
@@ -4192,7 +4219,9 @@ func (g *GitLabForge) withAuthorTypes(notes []Comment, err error) ([]Comment, er
 	}
 	types := newGitlabTypeCache(g, cl)
 	for i := range notes {
-		notes[i].Author = types.resolve(notes[i].Author)
+		if !notes[i].Imported { // who wrote one that was imported is the word of the import: not known
+			notes[i].Author = types.resolve(notes[i].Author)
+		}
 	}
 	return notes, nil
 }
@@ -4226,25 +4255,7 @@ func (g *GitLabForge) listNotes(repo ForgeRepo, number int, kind TargetKind, com
 		// (GitHub's order), and the consuming newest-wins rule depends on it, so the order is
 		// REQUESTED rather than reversed after the fact — a local reversal would only reorder
 		// the page that was fetched.
-		lo := gitlab.ListOptions{PerPage: gitlabPerPage, Page: int64(page)}
-		var chunk []*gitlab.Note
-		var resp *gitlab.Response
-		var nerr error
-		if kind == TargetIssue {
-			chunk, resp, nerr = cl.Notes.ListIssueNotes(repo.Slug(), int64(number),
-				&gitlab.ListIssueNotesOptions{
-					ListOptions: lo,
-					OrderBy:     gitlab.Ptr("created_at"),
-					Sort:        gitlab.Ptr("asc"),
-				})
-		} else {
-			chunk, resp, nerr = cl.Notes.ListMergeRequestNotes(repo.Slug(), int64(number),
-				&gitlab.ListMergeRequestNotesOptions{
-					ListOptions: lo,
-					OrderBy:     gitlab.Ptr("created_at"),
-					Sort:        gitlab.Ptr("asc"),
-				})
-		}
+		chunk, resp, nerr := gitlabNotes(cl, repo, noteable, number, page, "asc")
 		if nerr != nil {
 			return nil, g.mapErr(http.MethodGet, path, nerr)
 		}
@@ -4262,8 +4273,8 @@ func (g *GitLabForge) listNotes(repo ForgeRepo, number int, kind TargetKind, com
 				// (could-not-check), never CreatedAt (forge-neutral brief 33 Task 2.8).
 				UpdatedAt: gitlabNoteTime(n.UpdatedAt),
 				// An internal note is readable only by project members of Reporter rank and up.
-				// `confidential` is the name that older instances give the same flag.
-				Internal: n.Internal || n.Confidential, //nolint:staticcheck // an older server sends only the old name
+				Internal: n.hidden(),
+				Imported: n.Imported,
 			}
 			if kind == TargetChange {
 				c.ID = gitlabNoteID(repo, number, n.ID)

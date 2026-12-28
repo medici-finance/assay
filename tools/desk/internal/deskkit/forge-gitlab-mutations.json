@@ -16,8 +16,8 @@
     {
       "name": "take an approval from before the last push for one of the head",
       "file": "internal/deskkit/forge_gitlab.go",
-      "old": "a.ApprovedAt != nil && !a.ApprovedAt.Before(*headArrivedAt) {",
-      "new": "a.ApprovedAt != nil {"
+      "old": "a.ApprovedAt != nil && !a.ApprovedAt.Before(*headArrivedAt) &&",
+      "new": "a.ApprovedAt != nil &&"
     },
     {
       "name": "stamp every approval with the MR head regardless of the project's approval-reset policy",
@@ -372,6 +372,30 @@
       "file": "internal/deskkit/gitlabtext.go",
       "old": "!gitlabOldCommand(kept)",
       "new": "kept != \"\""
+    },
+    {
+      "name": "take a person's click for an approval of the head",
+      "file": "internal/deskkit/forge_gitlab.go",
+      "old": "types.resolve(r.Author).Type == \"Bot\" {",
+      "new": "types.resolve(r.Author).Type != \"\" {"
+    },
+    {
+      "name": "take an internal review note for an approval",
+      "file": "internal/deskkit/forge_gitlab.go",
+      "old": "&& !n.hidden() && !n.Imported)",
+      "new": "&& !n.Imported)"
+    },
+    {
+      "name": "take an imported review note for an approval",
+      "file": "internal/deskkit/forge_gitlab.go",
+      "old": "&& !n.hidden() && !n.Imported)",
+      "new": "&& !n.hidden())"
+    },
+    {
+      "name": "give the author of an imported note a type",
+      "file": "internal/deskkit/forge_gitlab.go",
+      "old": "if !notes[i].Imported {",
+      "new": "if true || !notes[i].Imported {"
     }
   ]
 }

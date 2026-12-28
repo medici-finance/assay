@@ -434,17 +434,21 @@ func TestForgeGitlabEditedVerdict(t *testing.T) {
 		body    string
 		updated time.Time
 		want    string
+		note    gitlabtest.Note
 	}{
-		"approves":               {"Verdict: approve", at, "APPROVED"},
-		"approves, edited":       {"Verdict: approve", at.Add(time.Millisecond), "COMMENTED"},
-		"approves, nobody knows": {"Verdict: approve", time.Time{}, "COMMENTED"},
-		"rejects, edited":        {"Verdict: request-changes", at.Add(time.Hour), "CHANGES_REQUESTED"},
-		"security fail, edited":  {"Security-Review: fail", at.Add(time.Hour), "CHANGES_REQUESTED"},
+		"approves, internal":     {"Verdict: approve", at, "COMMENTED", gitlabtest.Note{Internal: true}},
+		"approves, imported":     {"Verdict: approve", at, "COMMENTED", gitlabtest.Note{Imported: true}},
+		"rejects, internal":      {"Verdict: request-changes", at, "CHANGES_REQUESTED", gitlabtest.Note{Internal: true}},
+		"approves":               {"Verdict: approve", at, "APPROVED", gitlabtest.Note{}},
+		"approves, edited":       {"Verdict: approve", at.Add(time.Millisecond), "COMMENTED", gitlabtest.Note{}},
+		"approves, nobody knows": {"Verdict: approve", time.Time{}, "COMMENTED", gitlabtest.Note{}},
+		"rejects, edited":        {"Verdict: request-changes", at.Add(time.Hour), "CHANGES_REQUESTED", gitlabtest.Note{}},
+		"security fail, edited":  {"Security-Review: fail", at.Add(time.Hour), "CHANGES_REQUESTED", gitlabtest.Note{}},
 	} {
 		s := gitlabtest.New(t, glRepo.Slug())
 		s.Tokens["glpat-placeholder"] = 1
 		s.Users = []gitlabtest.User{{ID: 1, Username: "reviewer", Bot: true}}
-		s.Changes[7] = &gitlabtest.Change{Issue: gitlabtest.Issue{IID: 7, State: "opened", Author: 1, Notes: []gitlabtest.Note{{ID: 5, Author: 1, Body: c.body, Created: at, Updated: c.updated}}},
+		s.Changes[7] = &gitlabtest.Change{Issue: gitlabtest.Issue{IID: 7, State: "opened", Author: 1, Notes: []gitlabtest.Note{{ID: 5, Author: 1, Body: c.body, Created: at, Updated: c.updated, Internal: c.note.Internal, Imported: c.note.Imported}}},
 			SHA: strings.Repeat("a", 40), HeadSince: at.Add(-time.Hour)}
 		got, err := (&GitLabForge{Token: "glpat-placeholder", BaseURL: s.API()}).ReviewsAtHead(glRepo, 7)
 		if err != nil || len(got) != 1 || got[0].State != c.want || got[0].CommitID != strings.Repeat("a", 40) {
@@ -463,8 +467,10 @@ func TestGitLabDatesAnApproval(t *testing.T) {
 		at     time.Time
 		moved  bool // GitLab names a newer head than its newest version
 		reset  bool
+		person bool
 		pinned bool
 	}{
+		"a person's click":      {at: pushed.Add(time.Second), person: true},
 		"after the push":        {at: pushed.Add(time.Second), pinned: true},
 		"in the same moment":    {at: pushed, pinned: true},
 		"just before the push":  {at: pushed.Add(-time.Millisecond)},
@@ -474,7 +480,7 @@ func TestGitLabDatesAnApproval(t *testing.T) {
 	} {
 		s := gitlabtest.New(t, "acme/app")
 		s.Tokens["fixture"], s.ResetOnPush = judge, c.reset
-		s.Users = []gitlabtest.User{{ID: judge, Username: "judge", Bot: true}}
+		s.Users = []gitlabtest.User{{ID: judge, Username: "judge", Bot: !c.person}}
 		s.Changes[7] = &gitlabtest.Change{Issue: gitlabtest.Issue{IID: 7, State: "opened", Notes: []gitlabtest.Note{
 			{ID: 1, Author: judge, Body: "approved this merge request", System: true, Created: pushed.Add(time.Minute), Updated: pushed.Add(time.Minute)}}},
 			SHA: "abc123", HeadSince: pushed, Lag: c.moved, Approved: []gitlabtest.Approval{{By: judge, At: c.at}}}
@@ -485,5 +491,19 @@ func TestGitLabDatesAnApproval(t *testing.T) {
 		if (got[0].CommitID == "abc123") != c.pinned || !c.pinned && got[0].CommitID != "" {
 			t.Errorf("%s: an approval of commit %q", name, got[0].CommitID)
 		}
+	}
+}
+
+// TestGitLabImportedComment: whose word an imported comment is, only the import says.
+func TestGitLabImportedComment(t *testing.T) {
+	at := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
+	s := gitlabtest.New(t, glRepo.Slug())
+	s.Tokens["glpat-placeholder"] = 1
+	s.Users = []gitlabtest.User{{ID: 1, Username: "reviewer", Bot: true}}
+	s.Issues[7] = &gitlabtest.Issue{IID: 7, State: "opened", Author: 1, Notes: []gitlabtest.Note{
+		{ID: 5, Author: 1, Body: "a", Created: at, Updated: at}, {ID: 6, Author: 1, Body: "b", Created: at, Updated: at, Imported: true}}}
+	got, err := (&GitLabForge{Token: "glpat-placeholder", BaseURL: s.API()}).ListCommentsTyped(glRepo, 7, TargetIssue)
+	if err != nil || len(got) != 2 || got[0].Author.Type != "Bot" || got[1].Author.Type != "" || !got[1].Imported {
+		t.Errorf("%+v %v", got, err)
 	}
 }

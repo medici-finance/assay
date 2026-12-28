@@ -37,6 +37,7 @@ type Note struct {
 	Body             string
 	Created, Updated time.Time
 	System, Internal bool
+	Imported         bool
 }
 
 // Event is one close or reopen of an issue ("closed", "reopened"), or a label put on or taken off
@@ -188,7 +189,7 @@ func (s *Server) basic(id int64) any {
 func (s *Server) note(n Note, kind string, on *Issue) obj {
 	return obj{"id": n.ID, "type": nil, "body": n.Body, "author": s.basic(n.Author), "created_at": stamp(n.Created), "updated_at": stamp(n.Updated),
 		"system": n.System, "noteable_id": 9000 + on.IID, "noteable_type": kind, "project_id": projectID, "resolvable": false,
-		"confidential": n.Internal, "internal": n.Internal, "imported": false, "imported_from": "none", "noteable_iid": on.IID, "commands_changes": obj{}}
+		"confidential": n.Internal, "internal": n.Internal, "imported": n.Imported, "imported_from": "none", "noteable_iid": on.IID, "commands_changes": obj{}}
 }
 
 func (s *Server) issue(i *Issue) obj {
