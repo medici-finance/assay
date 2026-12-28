@@ -3,12 +3,22 @@
 package main
 
 import (
+	"context"
 	"errors"
+	"io"
+	"os"
 	"os/exec"
 )
 
-func su(...string) *exec.Cmd { return &exec.Cmd{} }
+func su(context.Context, ...string) *exec.Cmd { return &exec.Cmd{} }
 
-func swapDirs(string, string) error {
-	return errors.New("--pinned is not supported on this system")
-}
+var (
+	errUnsupported = errors.New("--pinned is not supported on this system")
+	errInterrupted = errors.New("interrupted")
+)
+
+func lockInstall(string) (*os.File, error) { return nil, errUnsupported }
+
+func runApart(func(context.Context) *exec.Cmd, io.Writer, io.Writer) error { return errUnsupported }
+
+func swapDirs(string, string) error { return errUnsupported }

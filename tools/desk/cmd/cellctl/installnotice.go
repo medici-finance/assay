@@ -77,7 +77,7 @@ func (c *Cell) installNotice(ctx context.Context) error {
 	pinned := ""
 	for _, component := range []string{"desk-tools", "statusgen", "qualgen"} {
 		// Only a repository that pins the whole install is one `deskinstall --pinned` accepts.
-		tag, _, found, err := deskkit.ArtifactPinFrom([]byte(raw), deskkit.AssayVersionsFile, component+"-"+runtime.GOOS+"-"+runtime.GOARCH)
+		tag, _, found, err := deskkit.ReleaseAssetPin([]byte(raw), deskkit.AssayVersionsFile, component, runtime.GOOS+"-"+runtime.GOARCH)
 		if err != nil || !found || pinned != "" && tag != pinned {
 			return err
 		}

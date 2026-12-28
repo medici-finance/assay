@@ -58,7 +58,8 @@ func fakeNotice(t *testing.T, installed string) (said *[]string, fail *error) {
 func TestInstallNoticeOncePerRelease(t *testing.T) {
 	said, fail := fakeNotice(t, "v1.0.9")
 	all := []string{"desk-tools", "statusgen", "qualgen"}
-	f := noticeRepo(t, noticePins("v1.0.10", all...))
+	// The first pin is in the spelling that `assay-install.sh pin` writes.
+	f := noticeRepo(t, strings.Replace(noticePins("v1.0.10", all...), " ", ".tar.gz ", 1))
 	root := t.TempDir()
 	one, two := &Cell{Root: root, Repo: f.Dir}, &Cell{Root: root, Repo: f.Dir}
 

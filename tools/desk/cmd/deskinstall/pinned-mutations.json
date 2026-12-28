@@ -1,9 +1,9 @@
 {
-  "test": "go test ./cmd/deskinstall -count=1 -timeout 240s -run '^(TestPinned|TestReleasePins)'",
+  "test": "go test ./cmd/deskinstall -count=1 -timeout 400s -run '^(TestPinned|TestReleasePins|TestApart|TestLock|TestSwapDirs)'",
   "control": {
     "name": "CONTROL — the new directory is never exchanged with the installed one",
     "file": "cmd/deskinstall/pinned.go",
-    "old": "return swapDirs(next, p.bin)",
+    "old": "return p.swap(next, p.bin)",
     "new": "return nil"
   },
   "mutations": [
@@ -28,14 +28,14 @@
     {
       "name": "installs an older pin without the flag",
       "file": "cmd/deskinstall/pinned.go",
-      "old": "ok && order < 0 && !allowOlder",
-      "new": "ok && false && order < 0 && !allowOlder"
+      "old": "if order < 0 {",
+      "new": "if order < 0 && false {"
     },
     {
       "name": "ignores the flag that allows an older pin",
       "file": "cmd/deskinstall/pinned.go",
-      "old": "order < 0 && !allowOlder",
-      "new": "order < 0"
+      "old": "tag != p.installed && !allowOlder {",
+      "new": "tag != p.installed {"
     },
     {
       "name": "accepts pins of two releases",
@@ -82,26 +82,26 @@
     {
       "name": "installs the pinned release again",
       "file": "cmd/deskinstall/pinned.go",
-      "old": "if p.starts(p.bin, tag) != nil {",
+      "old": "if tag != p.installed || broken != nil {",
       "new": "if true {"
     },
     {
       "name": "trusts the running program's version for the whole install",
       "file": "cmd/deskinstall/pinned.go",
-      "old": "if p.starts(p.bin, tag) != nil {",
+      "old": "if tag != p.installed || broken != nil {",
       "new": "if tag != p.installed {"
     },
     {
       "name": "does not say that another copy hides the installed one",
       "file": "cmd/deskinstall/pinned.go",
-      "old": "if err := p.asUser(p.user, hidden, p.stdout, p.stderr); err != nil {",
-      "new": "if err := p.asUser(p.user, hidden[:0], p.stdout, p.stderr); err != nil {"
+      "old": "p.asUser(p.user, hidden, p.stdout, p.stderr)",
+      "new": "p.asUser(p.user, hidden[:0], p.stdout, p.stderr)"
     },
     {
       "name": "hides a failed plugin sync",
       "file": "cmd/deskinstall/pinned.go",
-      "old": "deskkit.ShellQuote(checkout)+\" --at \"+at+\"; fi\"",
-      "new": "deskkit.ShellQuote(checkout)+\" --at \"+at+\" || true; fi\""
+      "old": "\" --at \"+at+\";\"+without",
+      "new": "\" --at \"+at+\" || true;\"+without"
     },
     {
       "name": "installs the tarball's hooks as programs",
@@ -124,14 +124,14 @@
     {
       "name": "accepts other modes' flags beside --pinned",
       "file": "cmd/deskinstall/main.go",
-      "old": "if o != (options{pinned: o.pinned, allowOlder: o.allowOlder}) {",
+      "old": "if o != (options{pinned: o.pinned, allowOlder: o.allowOlder, configDirs: o.configDirs, cellsRoot: o.cellsRoot}) {",
       "new": "if false {"
     },
     {
       "name": "starts su by name",
       "file": "cmd/deskinstall/pinned.go",
-      "old": "su(\"-l\", user",
-      "new": "exec.Command(\"su\", \"-l\", user"
+      "old": "cmd := su(ctx, \"-l\"",
+      "new": "cmd := exec.CommandContext(ctx, \"su\", \"-l\""
     },
     {
       "name": "gives su the caller's environment",
@@ -174,6 +174,204 @@
       "file": "cmd/deskinstall/pinned.go",
       "old": "err := p.asUser(p.user, deskkit.ShellQuote(",
       "new": "err := p.asUser(\"root\", deskkit.ShellQuote("
+    },
+    {
+      "name": "installs over a build without a release order",
+      "file": "cmd/deskinstall/pinned.go",
+      "old": "\t\tif !ok {\n",
+      "new": "\t\tif false {\n"
+    },
+    {
+      "name": "follows a link to the install directory",
+      "file": "cmd/deskinstall/pinned.go",
+      "old": "err != nil || real != p.bin {",
+      "new": "err != nil {"
+    },
+    {
+      "name": "does not take the lock",
+      "file": "cmd/deskinstall/root_unix.go",
+      "old": "err = deskkit.TryLockExclusive(f)",
+      "new": "err = nil"
+    },
+    {
+      "name": "gives the lock back at once",
+      "file": "cmd/deskinstall/pinned.go",
+      "old": "defer func() { _ = lock.Close() }()",
+      "new": "_ = lock.Close()"
+    },
+    {
+      "name": "opens the lock file through a link",
+      "file": "cmd/deskinstall/root_unix.go",
+      "old": "unix.O_NOFOLLOW|unix.O_NONBLOCK",
+      "new": "unix.O_NONBLOCK"
+    },
+    {
+      "name": "accepts any file as the lock file",
+      "file": "cmd/deskinstall/root_unix.go",
+      "old": "(st.Mode&unix.S_IFMT != unix.S_IFREG || st.Nlink != 1 || int(st.Uid) != os.Geteuid() || st.Mode&0o077 != 0)",
+      "new": "false"
+    },
+    {
+      "name": "accepts a lock file with a second name",
+      "file": "cmd/deskinstall/root_unix.go",
+      "old": " || st.Nlink != 1",
+      "new": ""
+    },
+    {
+      "name": "accepts a lock file open to others",
+      "file": "cmd/deskinstall/root_unix.go",
+      "old": " || st.Mode&0o077 != 0",
+      "new": ""
+    },
+    {
+      "name": "exchanges the directories in two steps",
+      "file": "cmd/deskinstall/pinned.go",
+      "old": "return p.swap(next, p.bin)",
+      "new": "_ = os.RemoveAll(p.bin)\n\treturn os.Rename(next, p.bin)"
+    },
+    {
+      "name": "the one-step exchange is two steps",
+      "file": "cmd/deskinstall/swap_linux.go",
+      "old": "return unix.Renameat2(unix.AT_FDCWD, a, unix.AT_FDCWD, b, unix.RENAME_EXCHANGE)",
+      "new": "return errors.Join(os.RemoveAll(b), os.Rename(a, b))"
+    },
+    {
+      "name": "accepts any word as the tag",
+      "file": "cmd/deskinstall/pinned.go",
+      "old": "!found || !reTag.MatchString(tag) ||",
+      "new": "!found ||"
+    },
+    {
+      "name": "accepts any word as the commit",
+      "file": "cmd/deskinstall/pinned.go",
+      "old": "len(words) == 0 || !reCommit.MatchString(words[len(words)-1])",
+      "new": "len(words) == 0"
+    },
+    {
+      "name": "stops when it cannot see what the user's shell runs",
+      "file": "cmd/deskinstall/pinned.go",
+      "old": "_, _ = fmt.Fprintf(p.stderr, \"WARNING: could not check which programs your shell runs: %v\\n\", err)",
+      "new": "return err"
+    },
+    {
+      "name": "does not compare the installed programs",
+      "file": "cmd/deskinstall/pinned.go",
+      "old": "err != nil || sha256Hex(body) != sum {",
+      "new": "err != nil {"
+    },
+    {
+      "name": "does not notice a manifest without the release",
+      "file": "cmd/deskinstall/pinned.go",
+      "old": "if !listed[\"deskinstall\"] || !listed[\"statusgen\"] || !listed[\"qualgen\"] {",
+      "new": "if false {"
+    },
+    {
+      "name": "reads a manifest's path outside the directory",
+      "file": "cmd/deskinstall/pinned.go",
+      "old": "name == \"\" || name != filepath.Base(name)",
+      "new": "name == \"\""
+    },
+    {
+      "name": "lets the user's answer leave the install out",
+      "file": "cmd/deskinstall/pinned.go",
+      "old": "if tag != p.installed || broken != nil {",
+      "new": "if p.starts(p.bin, tag) != nil {"
+    },
+    {
+      "name": "keeps a program that others can change",
+      "file": "cmd/deskinstall/pinned.go",
+      "old": "if err := p.owned(from); err != nil {",
+      "new": "if err := p.owned(from); false && err != nil {"
+    },
+    {
+      "name": "no session of its own for the user's part",
+      "file": "cmd/deskinstall/root_unix.go",
+      "old": "&unix.SysProcAttr{Setsid: true}",
+      "new": "&unix.SysProcAttr{Setpgid: true}"
+    },
+    {
+      "name": "hands its own output file on",
+      "file": "cmd/deskinstall/root_unix.go",
+      "old": "c.Stdout, c.Stderr = nil, piped{stdout}, piped{stderr}",
+      "new": "c.Stdout, c.Stderr = nil, stdout, stderr"
+    },
+    {
+      "name": "hands its own input on",
+      "file": "cmd/deskinstall/root_unix.go",
+      "old": "= nil, piped{stdout}",
+      "new": "= os.Stdin, piped{stdout}"
+    },
+    {
+      "name": "waits for programs left running",
+      "file": "cmd/deskinstall/root_unix.go",
+      "old": "\tc.WaitDelay = userDelay\n",
+      "new": ""
+    },
+    {
+      "name": "leaves the user's part running after an interrupt",
+      "file": "cmd/deskinstall/root_unix.go",
+      "old": "return unix.Kill(-c.Process.Pid, unix.SIGTERM)",
+      "new": "return c.Process.Kill()"
+    },
+    {
+      "name": "an interrupt looks like a failure",
+      "file": "cmd/deskinstall/root_unix.go",
+      "old": "case ctx.Err() != nil:",
+      "new": "case false:"
+    },
+    {
+      "name": "reads only one spelling of the desk-tools pin",
+      "file": "internal/deskkit/desktoolspin.go",
+      "old": "names = DeskToolsPlatformArtifacts(platform)",
+      "new": "names = names[:1]"
+    },
+    {
+      "name": "a failed sync has a refusal's exit code",
+      "file": "cmd/deskinstall/pinned.go",
+      "old": "return exitNotSynced\n",
+      "new": "return deskkit.ExitRefused\n"
+    },
+    {
+      "name": "a refusal has a failed sync's exit code",
+      "file": "cmd/deskinstall/pinned.go",
+      "old": "\treturn deskkit.ExitRefused\n}\n",
+      "new": "\treturn exitNotSynced\n}\n"
+    },
+    {
+      "name": "does not hand on the folders the user named",
+      "file": "cmd/deskinstall/pinned.go",
+      "old": "then \"+env+\"bash",
+      "new": "then \"+env[:0]+\"bash"
+    },
+    {
+      "name": "hands on the named folders unquoted",
+      "file": "cmd/deskinstall/pinned.go",
+      "old": "deskkit.ShellQuote(v[1])",
+      "new": "\"\\\"\" + v[1] + \"\\\"\""
+    },
+    {
+      "name": "says nothing when there is no script for the named folders",
+      "file": "cmd/deskinstall/pinned.go",
+      "old": "\";\"+without+\" fi\"",
+      "new": "\";\"+without[:0]+\" fi\""
+    },
+    {
+      "name": "takes the folder flags without --pinned",
+      "file": "cmd/deskinstall/main.go",
+      "old": "if o.allowOlder || o.configDirs != \"\" || o.cellsRoot != \"\" {",
+      "new": "if o.allowOlder {"
+    },
+    {
+      "name": "mixes up the two folder flags",
+      "file": "cmd/deskinstall/cli.go",
+      "old": "configDirs: v.String(\"claude-config-dirs\"), cellsRoot: v.String(\"cells-root\"),",
+      "new": "configDirs: v.String(\"cells-root\"), cellsRoot: v.String(\"claude-config-dirs\"),"
+    },
+    {
+      "name": "lets a copy from elsewhere speak for the installed release",
+      "file": "cmd/deskinstall/pinned.go",
+      "old": "err == nil && !os.SameFile(self, installed)",
+      "new": "err == nil && !os.SameFile(self, self)"
     }
   ]
 }

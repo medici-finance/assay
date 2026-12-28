@@ -346,7 +346,10 @@ func extractTarGz(destDir string, body []byte, noHooks bool, placed map[string]s
 // httpFetch is the production downloader for release assets: net/http, no
 // external tool dependency, so the Go path carries no `gh`/shell requirement.
 // Asset size carries no bound of its own; the sha256 pin decides the bytes.
-func httpFetch(url string) ([]byte, error) { return httpGet(url, 0) }
+func httpFetch(url string) ([]byte, error) { return httpGet(url, maxAssetBytes) }
+
+// maxAssetBytes is several times the largest asset a release has had.
+const maxAssetBytes = 4 << 30
 
 // httpFetchBundle is the production downloader for attestation bundles. It
 // refuses a response over releaseattest.MaxBundleBytes without buffering it.

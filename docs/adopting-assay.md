@@ -1394,18 +1394,27 @@ rather than warning and continuing on a sha256 mismatch, but they signal it diff
 
 #### One command for the operator's own machine
 
-On macOS and Linux, a repository whose `.assay-versions` on main pins `desk-tools-<platform>`,
-`statusgen-<platform>` and `qualgen-<platform>` at one release installs it with
+On macOS and Linux, a repository whose `.assay-versions` on main pins `desk-tools-<platform>` (or
+`desk-tools-<platform>.tar.gz`), `statusgen-<platform>` and `qualgen-<platform>` at one release
+installs it with
 
 ```bash
 sudo /opt/desk-tools/bin/deskinstall --pinned <checkout>
 ```
 
-from any folder. Only main's pin counts, not the branch or the unfinished work in the checkout. Each
+from any folder. Only the `deskinstall` in that directory does this, not a copy elsewhere. The pin is the one on main of the checkout's `origin`, whichever repository that is;
+the branch and the unfinished work in the checkout don't count. Each
 asset must match its pinned sha256 and carry an attestation of the release workflow, the new programs
 must start, and then the whole directory is exchanged in one step: a run that stops earlier leaves the
-installed release as it was. An older pin than the installed release needs `--allow-older`. If the
-commit carries a `tools/plugin-sync.sh`, it runs last, as you, with `--repo <checkout> --at <commit>`.
+installed release as it was. An older pin than the installed release needs `--allow-older`, and so does
+any other pin when the installed build has no place in the release order. One install runs at a time; a
+second is refused. If a program of the installed release is missing or differs, the same command installs
+the release again. git runs as you but without a terminal, so the fetch must work without asking for a
+password. If the
+commit carries a `tools/plugin-sync.sh`, it runs last, as you, with `--repo <checkout> --at <commit>`. sudo drops the environment, so
+`--claude-config-dirs "<dir> ..."` and `--cells-root <dir>` give that script `CLAUDE_CONFIG_DIRS` and
+`CELLS_ROOT`. Exit code 7 says that the release is installed but this sync did not finish clean; 5 is a
+refusal.
 On macOS, a running `cellctl` desk shows one notification with this command for each newly pinned
 release. A program in the directory that the release does not ship is kept as it is.
 

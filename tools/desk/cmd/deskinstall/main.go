@@ -75,18 +75,14 @@ var installFn = Install
 // hand-rolled parser had; the command tree only parses.
 func dispatch(o options, stdout, stderr io.Writer) int {
 	if o.pinned != "" {
-		if o != (options{pinned: o.pinned, allowOlder: o.allowOlder}) {
-			_, _ = fmt.Fprintln(stderr, "deskinstall: --pinned takes only --allow-older beside it")
+		if o != (options{pinned: o.pinned, allowOlder: o.allowOlder, configDirs: o.configDirs, cellsRoot: o.cellsRoot}) {
+			_, _ = fmt.Fprintln(stderr, "deskinstall: --pinned takes only --allow-older, --claude-config-dirs and --cells-root beside it")
 			return deskkit.ExitRefused
 		}
-		if err := newPinnedInstall(stdout, stderr).run(o.pinned, o.allowOlder); err != nil {
-			_, _ = fmt.Fprintf(stderr, "deskinstall: %v\n", err)
-			return deskkit.ExitRefused
-		}
-		return deskkit.ExitOK
+		return newPinnedInstall(stdout, stderr).exit(o)
 	}
-	if o.allowOlder {
-		_, _ = fmt.Fprintln(stderr, "deskinstall: --allow-older requires --pinned")
+	if o.allowOlder || o.configDirs != "" || o.cellsRoot != "" {
+		_, _ = fmt.Fprintln(stderr, "deskinstall: --allow-older, --claude-config-dirs and --cells-root require --pinned")
 		return deskkit.ExitRefused
 	}
 	if o.harness != "" {

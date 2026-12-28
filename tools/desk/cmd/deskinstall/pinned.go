@@ -7,6 +7,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -31,14 +32,17 @@ type pinnedInstall struct {
 	fetch                    Fetcher
 	trust                    releaseattest.Root
 	isolate                  func()
+	swap                     func(a, b string) error
+	self                     func() (string, error) // the running program
+	configDirs, cellsRoot    string                 // the user's words, only ever passed on to his own sync
 	stdout, stderr           io.Writer
 }
 
 func newPinnedInstall(stdout, stderr io.Writer) *pinnedInstall {
 	return &pinnedInstall{
-		bin: deskkit.DefaultDeskToolsBin, platform: detectPlatform(), installed: deskkit.ReleaseTag,
+		bin: deskkit.DefaultDeskToolsBin, platform: detectPlatform(), installed: deskkit.ReleaseTagOrDev(),
 		uid: os.Geteuid(), user: os.Getenv("SUDO_USER"), owned: deskkit.HotfixRootOwned(),
-		asUser: loginShell, isolate: isolateEnv, stdout: stdout, stderr: stderr,
+		asUser: loginShell, isolate: isolateEnv, swap: swapDirs, self: os.Executable, stdout: stdout, stderr: stderr,
 	}
 }
 
@@ -47,6 +51,25 @@ var (
 	reCommit = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
 )
 
+// exitNotSynced tells a caller that the release is in place, which no refusal's code does.
+const exitNotSynced = 7
+
+var errNotSynced = errors.New("the plugin sync did not finish clean")
+
+// exit runs the install that o asks for and returns the command's exit code.
+func (p *pinnedInstall) exit(o options) int {
+	p.configDirs, p.cellsRoot = o.configDirs, o.cellsRoot
+	err := p.run(o.pinned, o.allowOlder)
+	if err == nil {
+		return deskkit.ExitOK
+	}
+	_, _ = fmt.Fprintf(p.stderr, "deskinstall: %v\n", err)
+	if errors.Is(err, errNotSynced) {
+		return exitNotSynced
+	}
+	return deskkit.ExitRefused
+}
+
 func (p *pinnedInstall) run(checkout string, allowOlder bool) error {
 	if p.uid == 0 {
 		p.isolate()
@@ -54,10 +77,24 @@ func (p *pinnedInstall) run(checkout string, allowOlder bool) error {
 	if p.uid != 0 || p.user == "root" || !reUser.MatchString(p.user) {
 		return errors.New("run this with sudo from your own account")
 	}
+	// The owner check looks at where a path leads; without links that is every folder in it.
+	if real, err := filepath.EvalSymlinks(p.bin); err != nil || real != p.bin {
+		return fmt.Errorf("the install directory %s must be there and be reached without a link (it leads to %q, error %v)", p.bin, real, err)
+	}
 	if err := p.owned(p.bin); err != nil {
 		return fmt.Errorf("the install directory is not safe to install into: %w", err)
 	}
-	checkout, err := filepath.Abs(checkout)
+	// Held to the end, the plugin sync included: two runs would share the new directory and the
+	// user's plugin files.
+	lock, err := lockInstall(p.bin)
+	if err != nil {
+		return fmt.Errorf("nothing was installed: %w", err)
+	}
+	defer func() { _ = lock.Close() }()
+	if err := p.isInstalled(); err != nil {
+		return fmt.Errorf("nothing was installed: only the installed deskinstall does this, so start %s: %w", filepath.Join(p.bin, "deskinstall"), err)
+	}
+	checkout, err = filepath.Abs(checkout)
 	if err != nil {
 		return err
 	}
@@ -82,10 +119,23 @@ func (p *pinnedInstall) run(checkout string, allowOlder bool) error {
 	}
 	tag := pins[0].tag
 	_, _ = fmt.Fprintf(p.stdout, "installed: %s; pinned by main at %.12s: %s\n", p.installed, at, tag)
-	if order, ok := deskkit.CompareReleaseTags(tag, p.installed); ok && order < 0 && !allowOlder {
-		return errors.New("nothing was installed: the pin is older than the installed release; add --allow-older if you mean to go back")
+	if order, ok := deskkit.CompareReleaseTags(tag, p.installed); tag != p.installed && !allowOlder {
+		if !ok {
+			return fmt.Errorf("nothing was installed: %s has no place in the release order, so %s may be a step back; add --allow-older to install it anyway", p.installed, tag)
+		}
+		if order < 0 {
+			return errors.New("nothing was installed: the pin is older than the installed release; add --allow-older if you mean to go back")
+		}
 	}
-	if p.starts(p.bin, tag) != nil {
+	// This program is the installed one, so its own tag says whether that release is the pinned
+	// one, and the installed files say whether it is whole.
+	var broken error
+	if tag == p.installed {
+		if broken = p.complete(); broken != nil {
+			_, _ = fmt.Fprintf(p.stdout, "installing it again: %v\n", broken)
+		}
+	}
+	if tag != p.installed || broken != nil {
 		if err := p.replace(pins, tag); err != nil {
 			return fmt.Errorf("nothing was installed: %w", err)
 		}
@@ -94,13 +144,21 @@ func (p *pinnedInstall) run(checkout string, allowOlder bool) error {
 	// A copy earlier on the user's PATH would go on answering in place of the installed one.
 	hidden := "for t in deskinstall statusgen qualgen; do w=$(command -v $t); [ -z \"$w\" ] || [ \"$w\" = " + deskkit.ShellQuote(p.bin) +
 		"/$t ] || echo \"WARNING: your shell runs $w, not the installed $t\"; done"
-	if err := p.asUser(p.user, hidden, p.stdout, p.stderr); err != nil {
+	if err := p.asUser(p.user, hidden, p.stdout, p.stderr); errors.Is(err, errInterrupted) {
+		return fmt.Errorf("%s is installed, but %w: %w", tag, errNotSynced, err)
+	} else if err != nil {
 		_, _ = fmt.Fprintf(p.stderr, "WARNING: could not check which programs your shell runs: %v\n", err)
 	}
-	sync := at + ":tools/plugin-sync.sh"
-	if err := p.asUser(p.user, "if "+git+"cat-file -e "+sync+" 2>/dev/null; then bash -c \"$("+git+"show "+sync+")\" plugin-sync --repo "+
-		deskkit.ShellQuote(checkout)+" --at "+at+"; fi", p.stdout, p.stderr); err != nil {
-		return fmt.Errorf("%s is installed, but the plugin sync did not finish clean (see above); the same command tries it again: %w", tag, err)
+	sync, env, without := at+":tools/plugin-sync.sh", "", ""
+	for _, v := range [][2]string{{"CLAUDE_CONFIG_DIRS", p.configDirs}, {"CELLS_ROOT", p.cellsRoot}} {
+		if v[1] != "" {
+			env += v[0] + "=" + deskkit.ShellQuote(v[1]) + " "
+			without = " else echo 'main has no tools/plugin-sync.sh for the directories you named' >&2; false;"
+		}
+	}
+	if err := p.asUser(p.user, "if "+git+"cat-file -e "+sync+" 2>/dev/null; then "+env+"bash -c \"$("+git+"show "+sync+")\" plugin-sync --repo "+
+		deskkit.ShellQuote(checkout)+" --at "+at+";"+without+" fi", p.stdout, p.stderr); err != nil {
+		return fmt.Errorf("%s is installed, but %w (see above); the same command tries it again: %w", tag, errNotSynced, err)
 	}
 	return nil
 }
@@ -110,10 +168,7 @@ func releasePins(body []byte, platform string) ([]pin, error) {
 	var pins []pin
 	for _, c := range []struct{ component, ext, name string }{{"desk-tools", ".tar.gz", ""}, {"statusgen", "", "statusgen"}, {"qualgen", "", "qualgen"}} {
 		line := c.component + "-" + platform
-		tag, sum, found, err := deskkit.ArtifactPinFrom(body, "the pin file", line)
-		if err == nil && !found && line == "statusgen-linux-amd64" {
-			tag, sum, found, err = deskkit.ArtifactPinFrom(body, "the pin file", "statusgen") // its older spelling
-		}
+		tag, sum, found, err := deskkit.ReleaseAssetPin(body, "the pin file", c.component, platform)
 		if err != nil {
 			return nil, err
 		}
@@ -158,12 +213,15 @@ func (p *pinnedInstall) replace(pins []pin, tag string) error {
 		if !e.Type().IsRegular() {
 			return fmt.Errorf("%s is not a regular file; remove it first", from)
 		}
+		if err := p.owned(from); err != nil {
+			return fmt.Errorf("not keeping a program that others can change; correct or remove it first: %w", err)
+		}
 		if err := os.Link(from, to); err != nil { // the same bytes, owner and mode
 			return err
 		}
 		_, _ = fmt.Fprintf(p.stdout, "kept %s, which this release does not ship\n", e.Name())
 	}
-	return swapDirs(next, p.bin)
+	return p.swap(next, p.bin)
 }
 
 // starts checks that one program of each of the three assets in dir runs for the user and names tag.
@@ -179,15 +237,56 @@ func (p *pinnedInstall) starts(dir, tag string) error {
 	return nil
 }
 
-// loginShell runs script as user, in the login environment where his git credentials work.
-func loginShell(user, script string, stdout, stderr io.Writer) error {
-	cmd := loginCommand(user, script)
-	cmd.Stdout, cmd.Stderr = stdout, stderr
-	return cmd.Run()
+// isInstalled checks that the running program is the installed deskinstall, whose own tag is
+// then the installed release.
+func (p *pinnedInstall) isInstalled() error {
+	path, err := p.self()
+	if err != nil {
+		return err
+	}
+	self, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	installed, err := os.Stat(filepath.Join(p.bin, "deskinstall"))
+	if err == nil && !os.SameFile(self, installed) {
+		err = fmt.Errorf("this is %s", path)
+	}
+	return err
 }
 
-func loginCommand(user, script string) *exec.Cmd {
-	cmd := su("-l", user, "-c", script)
+// complete checks that every program the install listed in its manifest still has the bytes it
+// placed, so that none is missing or of another release. It starts nothing.
+func (p *pinnedInstall) complete() error {
+	list := filepath.Join(p.bin, destManifestName)
+	manifest, err := os.ReadFile(list)
+	if err != nil {
+		return err
+	}
+	listed := map[string]bool{}
+	for line := range strings.Lines(string(manifest)) {
+		sum, name, _ := strings.Cut(strings.TrimSpace(line), "  ")
+		if name == "" || name != filepath.Base(name) {
+			return fmt.Errorf("%s has a line this install does not write: %q", list, line)
+		}
+		if body, err := os.ReadFile(filepath.Join(p.bin, name)); err != nil || sha256Hex(body) != sum {
+			return fmt.Errorf("%s is not the program that was installed (error %v)", filepath.Join(p.bin, name), err)
+		}
+		listed[name] = true
+	}
+	if !listed["deskinstall"] || !listed["statusgen"] || !listed["qualgen"] {
+		return fmt.Errorf("%s does not list the whole release", list)
+	}
+	return nil
+}
+
+// loginShell runs script as user, in the login environment where his git credentials work.
+func loginShell(user, script string, stdout, stderr io.Writer) error {
+	return runApart(func(ctx context.Context) *exec.Cmd { return loginCommand(ctx, user, script) }, stdout, stderr)
+}
+
+func loginCommand(ctx context.Context, user, script string) *exec.Cmd {
+	cmd := su(ctx, "-l", user, "-c", script)
 	cmd.Dir, cmd.Env = "/", []string{"PATH=" + deskkit.DeskPath}
 	return cmd
 }

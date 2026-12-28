@@ -11,7 +11,6 @@ import (
 	"io"
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -65,7 +64,7 @@ type pinnedFixture struct {
 func newPinnedFixture(t *testing.T) *pinnedFixture {
 	t.Helper()
 	f := &pinnedFixture{t: t, origin: gittest.NewFixture(t), served: map[string][]byte{}, ss: attesttest.New(t)}
-	bin := filepath.Join(t.TempDir(), "bin")
+	bin := filepath.Join(plainDir(t), "bin")
 	for name, body := range map[string][]byte{"deskinstall": program("v1.0.1"), "deskboot": program("v1.0.1"),
 		"statusgen": program("v1.0.1"), "localguard": []byte("built from another source")} {
 		f.write(filepath.Join(bin, name), body)
@@ -78,7 +77,7 @@ func newPinnedFixture(t *testing.T) *pinnedFixture {
 	f.write(filepath.Join(f.checkout, "seed.txt"), []byte("not committed"))
 	f.p = &pinnedInstall{
 		bin: bin, platform: pinnedPlatform, installed: "v1.0.1", uid: 0, user: "someone",
-		owned: func(string) error { return nil }, trust: f.ss.Root(t), isolate: func() {},
+		owned: func(string) error { return nil }, trust: f.ss.Root(t), isolate: func() {}, swap: swapDirs, self: func() (string, error) { return filepath.Join(bin, "deskinstall"), nil },
 		fetch: func(url string) ([]byte, error) {
 			f.fetched++
 			if b, ok := f.served[url]; ok {
@@ -91,13 +90,21 @@ func newPinnedFixture(t *testing.T) *pinnedFixture {
 				t.Errorf("ran as %q", user)
 			}
 			_, _ = fmt.Fprintln(stdout, map[bool]string{true: "Welcome back"}[strings.Contains(script, "rev-parse")])
-			cmd := exec.Command("bash", "-c", script)
-			cmd.Stdout, cmd.Stderr = stdout, stderr
-			return cmd.Run()
+			return runApart(bash(script), stdout, stderr)
 		},
 		stdout: &f.out, stderr: &f.out,
 	}
 	return f
+}
+
+// plainDir is a temporary directory by a path without links, which macOS's own is not.
+func plainDir(t *testing.T) string {
+	t.Helper()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir
 }
 
 func (f *pinnedFixture) git(args ...string) string {
@@ -245,6 +252,44 @@ func TestPinnedRefuses(t *testing.T) {
 			delete(sums, "qualgen-"+pinnedPlatform)
 			f.pin("v1.0.2", sums)
 		}, "no usable qualgen"},
+		"a copy from elsewhere": {func(f *pinnedFixture) {
+			copied := filepath.Join(plainDir(f.t), "deskinstall")
+			f.write(copied, program("v1.0.1"))
+			f.p.self = func() (string, error) { return copied, nil }
+		}, "only the installed deskinstall"},
+		"another build": {func(f *pinnedFixture) { f.p.installed = "dev" }, "no place in the release order"},
+		"directory behind a link": {func(f *pinnedFixture) {
+			link := filepath.Join(plainDir(f.t), "link")
+			if err := os.Symlink(filepath.Dir(f.p.bin), link); err != nil {
+				f.t.Fatal(err)
+			}
+			f.p.bin = filepath.Join(link, "bin")
+		}, "without a link"},
+		"directory is a link": {func(f *pinnedFixture) {
+			link := filepath.Join(plainDir(f.t), "link")
+			if err := os.Symlink(f.p.bin, link); err != nil {
+				f.t.Fatal(err)
+			}
+			f.p.bin = link
+		}, "without a link"},
+		"no commit": {func(f *pinnedFixture) {
+			real := f.p.asUser
+			f.p.asUser = func(user, script string, stdout, stderr io.Writer) error {
+				if strings.Contains(script, "rev-parse") {
+					_, err := fmt.Fprintln(stdout, "main")
+					return err
+				}
+				return real(user, script, stdout, stderr)
+			}
+		}, "named no commit"},
+		"kept program not root's": {func(f *pinnedFixture) {
+			f.p.owned = func(path string) error {
+				if filepath.Base(path) == "localguard" {
+					return errors.New("is owned by another")
+				}
+				return nil
+			}
+		}, "others can change"},
 		"older release":           {func(f *pinnedFixture) { f.p.installed = "v1.0.10" }, "--allow-older"},
 		"programs of another tag": {func(f *pinnedFixture) { f.pin("v1.0.20", f.release("v1.0.20", "v1.0.2", f.ss)) }, "does not start as v1.0.20"},
 		"not a file in the way": {func(f *pinnedFixture) {
@@ -275,10 +320,12 @@ func TestPinnedRefuses(t *testing.T) {
 }
 
 func TestPinnedAllowOlder(t *testing.T) {
-	f := newPinnedFixture(t)
-	f.p.installed = "v1.0.10"
-	if err := f.p.run(f.checkout, true); err != nil || f.installed()["deskboot"] != string(program("v1.0.2")) {
-		t.Fatalf("going back on purpose: %v\n%s", err, &f.out)
+	for _, installed := range []string{"v1.0.10", "dev"} {
+		f := newPinnedFixture(t)
+		f.p.installed = installed
+		if err := f.p.run(f.checkout, true); err != nil || f.installed()["deskboot"] != string(program("v1.0.2")) {
+			t.Fatalf("from %s on purpose: %v\n%s", installed, err, &f.out)
+		}
 	}
 }
 
@@ -316,6 +363,8 @@ func TestPinnedFinishesPartialInstall(t *testing.T) {
 func TestPinnedFlags(t *testing.T) {
 	for _, args := range [][]string{
 		{"--allow-older"},
+		{"--claude-config-dirs", "/a"},
+		{"--cells-root", "/a"},
 		{"--pinned", ".", "--dest", t.TempDir()},
 		{"--pinned", ".", "--harness", "cursor"},
 	} {
@@ -324,6 +373,15 @@ func TestPinnedFlags(t *testing.T) {
 			t.Errorf("%v: exit %d, %q", args, code, &errOut)
 		}
 	}
+	real := dispatchFn
+	t.Cleanup(func() { dispatchFn = real })
+	var got options
+	dispatchFn = func(o options, _, _ io.Writer) int { got = o; return 0 }
+	run([]string{"--pinned", "c", "--allow-older", "--claude-config-dirs", "/a /b", "--cells-root", "/d"}, io.Discard, io.Discard)
+	if want := (options{pinned: "c", allowOlder: true, configDirs: "/a /b", cellsRoot: "/d"}); got != want {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+	dispatchFn = real
 	restoreEnv(t)
 	t.Setenv("SUDO_USER", "")
 	var out, errOut bytes.Buffer
@@ -361,10 +419,17 @@ func TestPinnedStartsOnlyTheSystemsPrograms(t *testing.T) {
 	}
 	t.Setenv("HTTPS_PROXY", "http://proxy.invalid:1")
 	t.Setenv("SUDO_USER", "no-such-user")
+	cmd := loginCommand(t.Context(), "someone", "true")
+	if cmd.Path != map[string]string{"darwin": "/usr/bin/su", "linux": "/bin/su"}[runtime.GOOS] || cmd.Dir != "/" || !slices.Equal(cmd.Env, []string{"PATH=" + deskkit.DeskPath}) {
+		t.Errorf("starts %s in %s with %q", cmd.Path, cmd.Dir, cmd.Env)
+	}
 	p := newPinnedInstall(io.Discard, io.Discard)
+	p.bin = filepath.Join(plainDir(t), "bin")
+	f.write(filepath.Join(p.bin, "deskinstall"), nil)
+	p.self = func() (string, error) { return filepath.Join(p.bin, "deskinstall"), nil }
 	p.uid, p.owned = 0, func(string) error { return nil }
-	if err := p.run("/nowhere", false); err == nil {
-		t.Error("an unknown user was accepted")
+	if err := p.run("/nowhere", false); err == nil || !strings.Contains(err.Error(), "fetching main") {
+		t.Errorf("want su's refusal of an unknown user, got %v", err)
 	}
 	if b, err := os.ReadFile(mark); err == nil {
 		t.Errorf("the caller's PATH was used for: %q", b)
@@ -373,10 +438,6 @@ func TestPinnedStartsOnlyTheSystemsPrograms(t *testing.T) {
 	slices.Sort(env)
 	if want := []string{"HTTPS_PROXY=http://proxy.invalid:1", "PATH=" + deskkit.DeskPath}; !slices.Equal(env, want) {
 		t.Errorf("environment %q, want %q", env, want)
-	}
-	cmd := loginCommand("someone", "true")
-	if cmd.Path != map[string]string{"darwin": "/usr/bin/su", "linux": "/bin/su"}[runtime.GOOS] || cmd.Dir != "/" || !slices.Equal(cmd.Env, []string{"PATH=" + deskkit.DeskPath}) {
-		t.Errorf("starts %s in %s with %q", cmd.Path, cmd.Dir, cmd.Env)
 	}
 }
 
@@ -389,8 +450,10 @@ func TestPinnedModes(t *testing.T) {
 		t.Fatalf("%v\n%s", err, &f.out)
 	}
 	for name, want := range map[string]os.FileMode{"": 0o755, "deskboot": 0o755, "statusgen": 0o755, "qualgen": 0o755, destManifestName: 0o644} {
-		if fi, err := os.Stat(filepath.Join(f.p.bin, name)); err != nil || fi.Mode().Perm() != want {
-			t.Errorf("%q: %v %v, want %v", name, fi.Mode(), err, want)
+		if fi, err := os.Stat(filepath.Join(f.p.bin, name)); err != nil {
+			t.Error(err)
+		} else if fi.Mode().Perm() != want {
+			t.Errorf("%q: %v, want %v", name, fi.Mode(), want)
 		}
 	}
 }
