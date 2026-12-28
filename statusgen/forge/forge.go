@@ -1270,7 +1270,8 @@ func NeedOf(t *tree.Tree, about func(*tree.Brief) bool, named ...*tree.Brief) Ne
 					}
 				}
 			}
-			if judged && (st == fact.Implemented || st == fact.Verified) { // a change of its fields since needs a review
+			finishes := st == fact.Done && t.Base != nil && (was == nil || was.State.Status != fact.Done)
+			if judged && (st == fact.Implemented || st == fact.Verified || finishes) { // a change of its fields since needs a review
 				if first := t.FirstDelivery(b); first != nil {
 					edits, _ := t.PageEdits(b, first)
 					for _, e := range edits {

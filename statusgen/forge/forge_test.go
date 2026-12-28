@@ -696,6 +696,7 @@ func TestNeedOfWhoChangedItsPage(t *testing.T) {
 		at     fact.Status
 		files  []any
 		tables bool
+		base   fact.Status // before the change under judgement
 		want   bool
 	}{
 		"it changed":           {at: fact.Verified, files: []any{"b"}, want: true},
@@ -703,6 +704,8 @@ func TestNeedOfWhoChangedItsPage(t *testing.T) {
 		"before it is done":    {at: fact.Implemented, files: []any{"b"}, want: true},
 		"afterwards":           {at: fact.Done, files: []any{"b"}},
 		"a table names no one": {at: fact.Verified, files: []any{"b"}, tables: true, want: true},
+		"a change finishes it": {at: fact.Done, files: []any{"b"}, base: fact.Verified, want: true},
+		"it was finished":      {at: fact.Done, files: []any{"b"}, base: fact.Done},
 	} {
 		check := fact.Check{ID: "1", Class: "ci", Run: "a"}
 		was := &tree.Commit{Hash: "was"}
@@ -725,6 +728,12 @@ func TestNeedOfWhoChangedItsPage(t *testing.T) {
 			}
 			return map[string]any{"files": []any{"a"}}, nil
 		})
+		if c.base != "" {
+			before := *b
+			before.State.Status = c.base
+			tr.Base = &tree.Tree{Repo: tr.Repo, Git: g, ByID: map[fact.ID]*tree.Brief{b.ID: &before}}
+			tr.ByID = map[fact.ID]*tree.Brief{b.ID: b}
+		}
 		if n := NeedOf(tr, nil); slices.Contains(n.Merges, 10) != c.want {
 			t.Errorf("%s: asks about %v", name, n.Merges)
 		}
