@@ -75,6 +75,7 @@ CREATE TABLE IF NOT EXISTS attempts (
   CHECK (live = (outcome = ''))
 );
 ALTER TABLE attempts ADD COLUMN IF NOT EXISTS refused boolean NOT NULL DEFAULT false; -- it ended because of that
+ALTER TABLE attempts ADD COLUMN IF NOT EXISTS show text NOT NULL DEFAULT '';        -- the end of what the worker said it was doing, for the owner
 CREATE UNIQUE INDEX IF NOT EXISTS one_live_attempt ON attempts (job_id) WHERE live;
 
 CREATE TABLE IF NOT EXISTS candidates (

@@ -136,6 +136,17 @@ const mmss = ms => Math.floor(ms / 60000) + ':' + String(Math.floor(ms / 1000) %
 
 // ---------- pressing the stop ----------
 
+// A reason in a sentence or two, for reading; the whole text, with every command and its output, goes behind a fold.
+const inShort = text => {
+  const [first, ...rest] = String(text || '').trim().split('\n'), more = rest.join('\n');
+  const missing = [...new Set([...more.matchAll(/([\w.+-]+): (?:command )?not found\b/g)].map(m => m[1]))], ids = [...more.matchAll(/^check (\S+): /gm)].map(m => m[1]);
+  let s = first.length > 220 ? first.slice(0, 220).replace(/\s+\S*$/, '') + ' …' : first;
+  s = s && s[0].toUpperCase() + s.slice(1);
+  if (/^Its checks could not run/.test(s) && missing.length) return 'Its checks could not run: the worker image lacks ' + missing.slice(0, 5).map(m => '“' + m + '”').join(', ') + (missing.length > 5 ? ' and more' : '') + '. Once the fleet uses an image that has ' + (missing.length > 1 ? 'them' : 'it') + ', let the job go on and the checks run again.';
+  if (s && !/[.!?…:]$/.test(s)) s += '.';
+  s = s.replace(/:$/, '.');
+  return ids.length ? s + ' ' + (ids.length === 1 ? 'Check ' + ids[0] : ids.length > 6 ? 'More than 6 checks' : 'Checks ' + ids.join(', ')) + (ids.length === 1 ? ' is' : ' are') + ' concerned.' : s;
+};
 // A request to a frozen controller hangs, while the next one, on a new connection, may reach the other controller. So one goes out every
 // second and is given up before the third: a browser has six connections to the board, and those that hang must not fill them. pause and
 // ask(limit) are given, so that a test can run this without a browser.
@@ -153,7 +164,7 @@ function askStop(ask, note, pause) {
   });
 }
 
-if (typeof module !== 'undefined' && module.exports) { module.exports = {decodeRecording, detailAt, momentsOf, stageOf, span, askStop, STOP}; return; }
+if (typeof module !== 'undefined' && module.exports) { module.exports = {inShort, decodeRecording, detailAt, momentsOf, stageOf, span, askStop, STOP}; return; }
 
 // ---------- sources ----------
 
@@ -470,9 +481,9 @@ async function act(name, a) {
 }
 function whyNeeds(j, stage, st) {
   if (stage === 'approval' && j.built) return 'This work is on main already, and its checks passed there. Closing it marks the job as finished. Nothing is merged.';
-  if (stage === 'approval') return 'Its review passed.' + (j.reason ? ' ' + j.reason : '') + (st.control.merge_mode === 'auto' ? ' It is marked as needing a person, so it does not merge by itself.' : '');
-  if (stage === 'failed') return 'Gave up after ' + plural(j.tries, 'try').replace('trys', 'tries') + '. ' + (j.reason || '');
-  return j.reason || 'Held, with no reason given.';
+  if (stage === 'approval') return 'Its review passed.' + (j.reason ? ' ' + inShort(j.reason) : '') + (st.control.merge_mode === 'auto' ? ' It is marked as needing a person, so it does not merge by itself.' : '');
+  if (stage === 'failed') return 'Gave up after ' + plural(j.tries, 'try').replace('trys', 'tries') + '. ' + inShort(j.reason);
+  return inShort(j.reason) || 'Held, with no reason given.';
 }
 // Buttons for a job that needs the owner. The approve button carries the commit it shows, so what is approved is what was read.
 function buttons() {
@@ -496,7 +507,7 @@ function buttons() {
     const fresh = Date.now() - changedHead.get(j.id).at < 2000; // do not let a new commit slip under a finger already on its way down
     if (fresh) yes.disabled = true;
     yes.dataset.head = j.head_sha;
-    put(yes, busy.get(j.id) === 'approve' ? (j.built ? 'Closing…' : 'Approving…') : fresh ? 'New commit: read again' : j.built ? 'Close as finished' : 'Approve merging ' + short(j.head_sha));
+    put(yes, busy.get(j.id) === 'approve' ? (j.built ? 'Closing…' : 'Approving…') : fresh ? 'New commit: read again' : j.built ? 'Close as finished' : 'Approve merging commit ' + short(j.head_sha));
     put(note, said.get(j.id) || ''); show(note, said.has(j.id));
   };
   return e;
@@ -524,7 +535,7 @@ function drawNeeds(st) {
     const [kind, title, why, sha] = e.firstChild.children;
     put(kind, STAGE[stage] + ' · ' + j.key + ' · ' + ago(j.updated_at, st.now) + (tagFor(j) ? ' · ' + tagFor(j) : ''));
     put(title, j.title || j.key); put(why, whyNeeds(j, stage, st));
-    put(sha, j.head_sha ? (j.built ? 'Checked on commit ' : 'Commit ')  + j.head_sha + (j.pr ? ' · pull request ' + j.pr : '') : 'No commit yet: it starts building when you let it go on.');
+    put(sha, j.head_sha ? (j.built ? 'Checked on commit: ' : 'Commit: ') + j.head_sha + (j.pr ? ' · pull request ' + j.pr : '') : 'No commit yet: it starts building when you let it go on.');
     e.acts.update(j, stage);
   });
   const more = $('needs-more'), rest = list.length - needsShown;
@@ -680,31 +691,44 @@ function drawDetail() {
   const repo = d && (d.repo || d.job && d.job.repo), page = st.forge && /^https?:\/\//.test(st.forge.page) ? st.forge.page : 'https://github.com/' + repo + '/pull/', real = isReal(j) && /^[\w.-]+(\/[\w.-]+)+$/.test(repo || '');
   const fact = (k, v, mono) => v ? h('div', {}, h('dt', {}, k), h('dd', {class: mono ? 'mono' : null}, v)) : null;
   const out = [
-    h('p', {class: 'stage-line'}, h('span', {class: 'stage', 'data-tone': tone(stage)}, STAGE[stage]), ' ', ['approval', 'held', 'failed'].includes(stage) ? whyNeeds(j, stage, st) : j.reason || ''),
+    h('p', {class: 'stage-line'}, h('span', {class: 'stage', 'data-tone': tone(stage)}, STAGE[stage])),
   ];
+  const why = ['approval', 'held', 'failed'].includes(stage) ? whyNeeds(j, stage, st) : inShort(j.reason);
+  if (why) out.push(h('p', {class: 'why'}, why));
+  if (j.reason && (/\n/.test(j.reason.trim()) || j.reason.length > 220)) out.push(fold('why', 'The full text, with commands and output', h('pre', {tabindex: 0}, j.reason.trim())));
   detailActs = buttons(); detailActs.update(j, stage); out.push(detailActs);
   if (!source.live) out.push(h('p', {class: 'note'}, RECORDED_WHY));
   out.push(h('dl', {class: 'facts'}, fact('Job', j.key), tagFor(j, true) ? fact('Kind', tagFor(j, true)) : null,
     j.pr ? fact(host(st) === 'GitLab' ? 'Merge request' : 'Pull request', real ? h('a', {href: page + j.pr, target: '_blank', rel: 'noopener noreferrer'}, 'Open ' + j.pr + ' on ' + host(st)) : String(j.pr)) : null,
-    fact('Commit', j.head_sha, true), fact('You approved', j.approved_sha, true), fact('Merged as', j.landed_sha, true),
+    ...[[j.built ? 'Checked on commit' : 'Commit', j.head_sha], ['Commit you approved', j.approved_sha], ['Merged as commit', j.landed_sha]].map(([k, v]) => fact(k, v && commitLink(v, real && repo), true)),
     fact('Sent back', j.tries ? j.tries + ' of ' + j.max_tries + ' tries used' : 'Never'), d ? fact('Model spend', money(d.usd) + (source.live ? '' : ' (whole job, made-up prices)')) : null));
   if (!d) out.push(h('p', {class: 'note'}, detailErr || (source.live ? 'Loading the history…' : 'The recording has no history for this job.')));
   else {
     if (detailErr) out.push(h('p', {class: 'error'}, detailErr + ' This history may be out of date.'));
-    out.push(h('h3', {}, 'What happened'), timeline(d.events, st.now, stage), h('h3', {}, 'Workers used'), workersUsed(d.attempts, st.now), h('h3', {}, 'Reviews and checks'), ...evidence(d, fold), h('h3', {}, 'Written to ' + host(st)), writes(d.writes, st.now));
+    if (d.show && d.show.text) out.push(h('h3', {}, d.show.live ? 'What the worker is doing now' : 'What the last worker said'), h('pre', {class: 'show', tabindex: 0}, d.show.text));
+    out.push(h('h3', {}, 'What happened'), timeline(d.events, st.now, stage), h('h3', {}, 'Workers used'), workersUsed(d.attempts, st.now, j.built, real && repo), h('h3', {}, 'Reviews and checks'), ...evidence(d, fold, real && repo), h('h3', {}, 'Written to ' + host(st)), writes(d.writes, st.now));
     if (d.job && d.job.brief) out.push(fold('brief', 'The instructions the worker was given', h('pre', {tabindex: 0}, d.job.brief)));
   }
+  const old = body.querySelector('.show'), at = old && old.scrollHeight - old.scrollTop - old.clientHeight > 30 ? old.scrollTop : null;
   body.replaceChildren(...out.filter(Boolean));
   body.scrollTop = top;
+  const now = body.querySelector('.show'); if (now) now.scrollTop = at == null ? now.scrollHeight : at; // follows the end unless the reader went back
   if (focus >= 0) { const e = [...body.querySelectorAll('button,summary,a')][focus]; if (e) e.focus({preventScroll: true}); }
 }
+// Where a commit can be looked at, null when there is no such page: a made-up job, or a forge without an address.
+const commitPage = (sha, repo) => {
+  if (!/^[\w.-]+(\/[\w.-]+)+$/.test(repo || '') || !/^[0-9a-f]{40}$/.test(sha || '')) return null;
+  const p = state.forge && state.forge.page;
+  return p && /^https?:\/\//.test(p) ? p.replace(/(pull|merge_requests)\/$/, 'commit/') + sha : 'https://github.com/' + repo + '/commit/' + sha;
+};
+const commitLink = (sha, repo, text) => { const to = commitPage(sha, repo); return to ? h('a', {href: to, target: '_blank', rel: 'noopener noreferrer'}, text || sha) : text || sha; };
 function timeline(events, now, stage) {
   const ev = events.filter(e => ['state', 'approved', 'released'].includes(e.kind));
   if (!ev.length) return h('p', {class: 'note'}, 'Nothing yet.');
   const moves = ev.filter(e => e.kind === 'state');
   return h('ol', {class: 'timeline'}, ev.map(e => {
     let what, stay = '';
-    if (e.kind === 'approved') what = 'Approved by ' + by(e.actor) + ': ' + short(e.detail);
+    if (e.kind === 'approved') what = 'Approved by ' + by(e.actor) + ', commit: ' + short(e.detail);
     else if (e.kind === 'released') what = 'Let go on by ' + by(e.actor);
     else {
       const back = e.to_state === 'queued' && e.from_state, next = moves[moves.indexOf(e) + 1];
@@ -714,22 +738,22 @@ function timeline(events, now, stage) {
     return h('li', {'data-tone': e.kind === 'state' ? tone(e.to_state) : 'busy'}, h('time', {datetime: e.at}, clock(e.at)), h('div', {}, h('b', {}, what), ' ', stay, e.kind === 'state' && e.detail && e.detail !== 'stopped' ? h('p', {class: 'note'}, e.detail) : null));
   }));
 }
-function workersUsed(rows, now) {
+function workersUsed(rows, now, built, repo) {
   if (!rows.length) return h('p', {class: 'note'}, 'None yet.');
   return h('ul', {class: 'rows'}, rows.map(a => h('li', {},
     h('i', {class: 'cell ' + a.kind + (a.outcome === 'lost' ? ' gone' : ''), 'aria-hidden': 'true'}, (KIND[a.kind] || ['', '?'])[1]),
     h('div', {}, h('b', {}, (KIND[a.kind] || [0, 0, a.kind])[2]), ' ', a.live ? (a.running_at ? 'Working' : 'Starting') : a.kind === 'check' && a.outcome === 'wrong' ? 'Checks failed' : OUTCOME[a.outcome] || a.outcome, ', ', span(Date.parse(a.ended_at || now) - Date.parse(a.started_at)),
-      h('p', {class: 'note mono'}, a.pod + ' on ' + short(a.subject)), a.detail ? h('p', {class: 'note'}, a.detail) : null))));
+      h('p', {class: 'note mono'}, 'Worker: ' + a.pod), h('p', {class: 'note mono'}, 'Commit: ', commitLink(a.subject, repo, short(a.subject)), built && a.kind === 'check' ? ' (the newest of main when it started)' : a.kind === 'check' ? ' (the job’s work joined with main)' : ''), a.detail ? h('p', {class: 'note'}, a.detail) : null))));
 }
-function evidence(d, fold) {
+function evidence(d, fold, repo) {
   if (!d.evidence.length) return [h('p', {class: 'note'}, 'None yet.')];
   const runs = new Map();
   for (const e of d.evidence) { const k = e.attempt_id; if (!runs.has(k)) runs.set(k, []); runs.get(k).push(e); }
   return [...runs.values()].map(rows => {
     const e = rows[0], bad = rows.filter(r => !r.pass).length, c = e.kind === 'check' && d.candidates.find(x => x.sha === e.commit_sha), later = c && d.candidates.some(x => x.created_at > c.created_at);
     const left = e.kind === 'check' && d.job && d.job.checks ? d.job.checks.length - rows.length : 0; // those that no worker can run
-    return h('div', {class: 'run'}, h('p', {}, h('b', {}, e.kind === 'review' ? 'Review' : 'Checks'), ' ', bad ? (e.kind === 'review' ? 'sent it back' : bad + ' of ' + rows.length + ' did not pass') : e.kind === 'review' ? 'passed' : 'all ' + rows.length + ' passed', left > 0 ? ', ' + left + ' more left to the owner,' : '', ' on commit'), h('p', {class: 'mono sha'}, e.commit_sha),
-      c ? h('p', {class: 'note'}, 'This is the job’s work already joined with main at ' + short(c.parent_sha) + '.' + (later ? ' Main moved on afterwards, so it was joined and checked again.' : '')) : null,
+    return h('div', {class: 'run'}, h('p', {}, h('b', {}, e.kind === 'review' ? 'Review' : 'Checks'), ' ', bad ? (e.kind === 'review' ? 'sent it back' : bad + ' of ' + rows.length + ' did not pass') : e.kind === 'review' ? 'passed' : 'all ' + rows.length + ' passed', left > 0 ? ', ' + left + ' more left to the owner' : '', ''), h('p', {class: 'mono sha'}, 'Commit: ', commitLink(e.commit_sha, repo)),
+      c ? h('p', {class: 'note'}, 'This is the job’s work already joined with main at commit ' + short(c.parent_sha) + '.' + (later ? ' Main moved on afterwards, so it was joined and checked again.' : '')) : null,
       ...rows.map(r => {
         const head = [h('span', {class: 'mark ' + (r.pass ? 'ok' : 'bad')}, r.pass ? 'Passed' : r.unknown ? 'No answer' : 'Failed'), ' ', h('b', {}, r.row_id), ' ', e.kind === 'check' ? 'exit code ' + r.exit_code : ''];
         return fold(r.attempt_id + ':' + r.row_id, h('span', {}, ...head), r.command ? h('pre', {tabindex: 0}, '$ ' + r.command) : null, h('pre', {tabindex: 0}, r.output || '(no output)'), !source.live ? h('p', {class: 'note'}, 'The recording keeps only the end of long output.') : null);

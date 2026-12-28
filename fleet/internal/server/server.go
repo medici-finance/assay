@@ -164,6 +164,7 @@ func (s *Server) routes() []route {
 		{"POST /attempt/checkpoint", worker, s.upload(true)},
 		{"POST /attempt/result", worker, s.upload(false)},
 		{"POST /attempt/usage", worker, s.used},
+		{"POST /attempt/show", worker, s.show},
 		{"/git/repo/", worker, s.git},
 		{"POST /model/v1/messages", model, s.model(false)},
 		{"POST /model/v1/messages/count_tokens", model, s.model(true)},

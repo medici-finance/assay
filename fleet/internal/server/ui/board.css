@@ -192,7 +192,7 @@ fieldset { border: 0; min-width: 0; }
 .detail-top { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; padding: 16px 20px 12px; border-bottom: 1px solid var(--line); }
 .detail-top h2 { padding-top: 7px; }
 .detail-body { overflow-y: auto; padding: 16px 20px 40px; overscroll-behavior: contain; }
-.stage-line { margin-bottom: 12px; }
+.stage-line { margin-bottom: 4px; }
 .stage-line .stage { font-weight: 600; margin-right: 6px; }
 .facts { display: grid; gap: 6px; margin-top: 16px; }
 .facts > div { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 12px; } .facts dt { color: var(--soft); }

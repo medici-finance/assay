@@ -82,7 +82,8 @@ class Sim {
   job(id) {
     const j = this.jobs[id - 1]; if (!j) return null;
     const of = l => l.filter(x => x.job_id === id);
-    return {job: {...j, repo: 'fake/repo', brief: 'Do the thing.\n<script>alert(1)</script>'}, attempts: of(this.attempts), events: of(this.events), evidence: of(this.evidence), candidates: of(this.candidates), writes: of(this.writes), usd: j.usd};
+    return {job: {...j, repo: 'fake/repo', brief: 'Do the thing.\n<script>alert(1)</script>'}, attempts: of(this.attempts), events: of(this.events), evidence: of(this.evidence), candidates: of(this.candidates), writes: of(this.writes), usd: j.usd,
+      show: {kind: 'check', live: of(this.attempts).some(a => a.live), text: '12:00:01  Checks of ' + j.key + '\n12:00:02  check 1 (1 of 2): go test ./...\nok   example/a  0.4s\n12:00:09  check 1 passed after 7s\n12:00:09  check 2 (2 of 2): <b>bash</b> scripts/smoke.sh\n'}};
   }
 }
 module.exports = {Sim};

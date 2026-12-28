@@ -87,6 +87,11 @@ func (a *loopAgent) ask(ctx context.Context, prompt string) (string, error) {
 		if err != nil {
 			return "", err
 		}
+		for _, b := range r.blocks {
+			if b.Type == "text" {
+				a.w.show.say("Model: %s", strings.TrimSpace(b.Text))
+			}
+		}
 		if len(r.blocks) > 0 {
 			a.messages = append(a.messages, message{"assistant", r.Content})
 		}
@@ -192,7 +197,8 @@ func (w *worker) tool(ctx context.Context, b block) (out string, bad bool, err e
 	if in.TimeoutSecs > 0 {
 		timeout = toolTime(in.TimeoutSecs)
 	}
-	res, err := w.procs.run(ctx, command{dir: w.repo, env: w.childEnv(), argv: []string{"bash", "-c", in.Command}, timeout: timeout})
+	w.show.say("$ %s", in.Command)
+	res, err := w.procs.run(ctx, command{dir: w.repo, env: w.childEnv(), argv: []string{"bash", "-c", in.Command}, timeout: timeout, live: &w.show})
 	if ctx.Err() != nil {
 		return "", false, err
 	}
@@ -225,7 +231,7 @@ func (a *cmdAgent) ask(ctx context.Context, prompt string) (string, error) {
 		env = append(env, "ANTHROPIC_MODEL="+a.w.spec.Model)
 	}
 	res, err := a.w.procs.run(ctx, command{dir: a.w.repo, env: env, stdin: strings.NewReader(a.system + "\n\n" + a.said),
-		argv: []string{"bash", "-c", a.w.cfg.AgentCmd}})
+		argv: []string{"bash", "-c", a.w.cfg.AgentCmd}, live: &a.w.show})
 	if err != nil {
 		return "", err
 	}

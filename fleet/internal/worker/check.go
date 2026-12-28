@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"io"
 	"regexp"
 	"slices"
 	"strings"
@@ -61,15 +62,21 @@ func (w *worker) check(ctx context.Context) (*api.Result, error) {
 	}
 	began := time.Now()
 	took := map[string]time.Duration{}
-	for _, c := range w.spec.Checks { // every frozen row is reported
+	for i, c := range w.spec.Checks { // every frozen row is reported
 		start := time.Now()
+		w.show.say("check %s (%d of %d): %s", c.ID, i+1, len(w.spec.Checks), c.Run)
+		w.aloud = true
 		row, o, err := w.row(ctx, c, nil)
+		w.aloud = false
 		took[c.ID] = time.Since(start)
 		if err != nil {
 			return nil, err
 		}
 		if row.Pass, row.Unknown = o.result == fact.Pass, o.result == fact.Unknown; !row.Pass {
 			fail(&row, o.why)
+			w.show.say("check %s did not pass after %s: %s", c.ID, took[c.ID].Round(time.Second), o.why)
+		} else {
+			w.show.say("check %s passed after %s", c.ID, took[c.ID].Round(time.Second))
 		}
 		if o.doubt != "" {
 			doubts = append(doubts, "Check "+c.ID+" passes, but "+o.doubt+".")
@@ -79,6 +86,7 @@ func (w *worker) check(ctx context.Context) (*api.Result, error) {
 	if len(failed) > 0 {
 		res.Outcome, res.Detail = "wrong", strings.Join(failed, "\n")
 	} else if w.spec.Old != nil {
+		w.show.say("All passed. Now the checks run against wrong versions of the change, to see what their passes are worth. This can take a while.")
 		limit := func() time.Duration { return lookTime(time.Duration(w.spec.LimitSecs)*time.Second, time.Since(began)) }
 		look, notes := w.look(ctx, took, limit())
 		for _, why := range []string{look, brief.OwnFiles(w.spec.Checks, w.mine.added), w.mine.leavesOut} {
@@ -313,7 +321,11 @@ func (w *worker) row(ctx context.Context, c api.Check, arrange func() error) (ro
 		limit = min(limit, w.rowCap)
 	}
 	// The same shell that statusgen's runner uses.
-	res, err := w.procs.run(ctx, command{dir: w.repo, env: w.childEnv(), timeout: limit, apart: true,
+	var live io.Writer
+	if w.aloud {
+		live = &w.show
+	}
+	res, err := w.procs.run(ctx, command{dir: w.repo, env: w.childEnv(), timeout: limit, apart: true, live: live,
 		argv: []string{"bash", "-o", "pipefail", "-c", c.Run}})
 	if err != nil {
 		return row, o, err

@@ -2,10 +2,14 @@ package server
 
 import (
 	"fmt"
+	"io"
 	"net/http"
 	"strconv"
+	"strings"
 
+	"github.com/medici-finance/assay/fleet/internal/api"
 	"github.com/medici-finance/assay/fleet/internal/control"
+	"github.com/medici-finance/assay/fleet/internal/redact"
 )
 
 // The board is read straight from the database in one statement each, so it can never disagree with what the controller acts on.
@@ -38,7 +42,8 @@ func (s *Server) job(w http.ResponseWriter, r *http.Request) error {
 		return fmt.Errorf("%w: job number", control.ErrNo)
 	}
 	return s.sql(w, r, `SELECT json_build_object('job',to_json(j),
-	 'attempts',(SELECT coalesce(json_agg(to_jsonb(a)-'result_sha' ORDER BY a.id),'[]') FROM attempts a WHERE a.job_id=j.id),
+	 'attempts',(SELECT coalesce(json_agg(to_jsonb(a)-'result_sha'-'show' ORDER BY a.id),'[]') FROM attempts a WHERE a.job_id=j.id),
+	 'show',(SELECT json_build_object('kind',a.kind,'live',a.live,'text',a.show) FROM attempts a WHERE a.job_id=j.id ORDER BY a.id DESC LIMIT 1),
 	 'events',(SELECT coalesce(json_agg(e ORDER BY e.id),'[]') FROM events e WHERE e.job_id=j.id),
 	 'evidence',(SELECT coalesce(json_agg(e ORDER BY e.id),'[]') FROM evidence e WHERE e.job_id=j.id),
 	 'candidates',(SELECT coalesce(json_agg(k ORDER BY k.id),'[]') FROM candidates k WHERE k.job_id=j.id),
@@ -53,5 +58,18 @@ func (s *Server) sql(w http.ResponseWriter, r *http.Request, q string, args ...a
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_, err := w.Write([]byte(out))
+	return err
+}
+
+// show keeps the end of what a live worker says it is doing. It is for reading only.
+func (s *Server) show(w http.ResponseWriter, r *http.Request, id int64) error {
+	b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 2*api.ShowLimit))
+	if err != nil {
+		return err
+	}
+	tag, err := s.C.DB.Exec(r.Context(), `UPDATE attempts SET show=$2 WHERE id=$1 AND live`, id, redact.String(strings.ToValidUTF8(string(b), "?")))
+	if err == nil && tag.RowsAffected() == 0 {
+		return control.ErrGone
+	}
 	return err
 }

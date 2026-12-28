@@ -89,3 +89,6 @@ type Left struct {
 type Heartbeat struct {
 	Stop bool `json:"stop"`
 }
+
+// ShowLimit is how much of what a worker says is kept for the board.
+const ShowLimit = 32 << 10

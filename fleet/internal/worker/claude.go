@@ -1,6 +1,7 @@
 package worker
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -31,7 +32,7 @@ type claudeAgent struct {
 	budget float64
 }
 
-// claudeResult is what `claude -p --output-format json` prints.
+// claudeResult is the last line that `claude -p --output-format stream-json` prints.
 type claudeResult struct {
 	Type    string  `json:"type"`
 	Subtype string  `json:"subtype"`
@@ -49,7 +50,7 @@ type claudeResult struct {
 }
 
 func (a *claudeAgent) argv() []string {
-	argv := []string{"claude", "-p", "--output-format", "json", "--no-session-persistence",
+	argv := []string{"claude", "-p", "--output-format", "stream-json", "--verbose", "--no-session-persistence",
 		"--permission-mode", "bypassPermissions", // the pod is the wall
 		"--tools", "Bash,Read,Edit,Write,Glob,Grep",
 		// Settings, hooks and servers that the repository brings along are part of the work, not of the worker.
@@ -113,12 +114,13 @@ func (a *claudeAgent) once(ctx context.Context, say string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	res, err := a.w.procs.run(ctx, command{dir: a.w.repo, env: env, stdin: strings.NewReader(say), argv: a.argv(), apart: true})
+	res, err := a.w.procs.run(ctx, command{dir: a.w.repo, env: env, stdin: strings.NewReader(say), argv: a.argv(), apart: true, live: &claudeShow{to: &a.w.show}})
 	if err != nil {
 		return "", err
 	}
 	var r claudeResult
-	if err := json.Unmarshal(res.stdout, &r); err != nil || r.Type != "result" {
+	out := bytes.TrimSpace(res.stdout)
+	if err := json.Unmarshal(out[bytes.LastIndexByte(out, '\n')+1:], &r); err != nil || r.Type != "result" {
 		return "", fmt.Errorf("no result from Claude Code: exit %d: %s", res.exit, tail(redact.String(string(res.output)), 500))
 	}
 	u := api.Usage{USD: max(r.USD, 0), In: r.Usage.In + r.Usage.Write + r.Usage.Cached, Out: r.Usage.Out}

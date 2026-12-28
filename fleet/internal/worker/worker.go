@@ -4,6 +4,7 @@ package worker
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -112,6 +113,8 @@ type worker struct {
 	term    chan struct{}          // a SIGTERM that may not be believed
 	http    *http.Client
 	procs   procs
+	show    show
+	aloud   bool                    // check: what the row that runs prints is shown
 	over    context.CancelCauseFunc // ends the attempt
 	lease   atomic.Int64            // time.Duration
 	waiting atomic.Bool             // the last model call was put off (429): time that passes is not the job's fault
@@ -135,7 +138,7 @@ func Run(ctx context.Context, cfg Config) error {
 	defer over(nil)
 	w := &worker{cfg: cfg, over: over, repo: filepath.Join(cfg.Dir, "repo"), home: filepath.Join(cfg.Dir, "home"),
 		tmp: filepath.Join(cfg.Dir, "tmp"), term: make(chan struct{}, 1), procs: procs{live: map[int]bool{}},
-		http: newClient()}
+		http: newClient(), show: show{log: os.Stdout}}
 	if os.Getpid() == 1 {
 		w.ownSignals()
 	}
@@ -169,6 +172,8 @@ func Run(ctx context.Context, cfg Config) error {
 	}
 	w.lease.Store(int64(time.Duration(w.spec.LeaseSecs) * time.Second))
 	go w.procs.reap(life)
+	w.show.say("%s of %s on %.12s", map[string]string{"build": "Build", "review": "Review", "check": "Checks"}[w.spec.Kind], w.spec.Key, cmp.Or(w.spec.Subject, w.spec.Base))
+	go w.showing(life)
 
 	work, cancelWork := context.WithCancelCause(life)
 	defer cancelWork(nil)
@@ -195,6 +200,12 @@ func Run(ctx context.Context, cfg Config) error {
 		a.err = context.Cause(work)
 	}
 	w.procs.killAll()
+	if a.err != nil {
+		w.show.say("ended without a result: %v", a.err)
+	} else {
+		w.show.say("result: %s %s", a.res.Outcome, a.res.Detail)
+	}
+	w.sendShow(life, true)
 	if life.Err() != nil {
 		return stopCause(life, a.err)
 	}

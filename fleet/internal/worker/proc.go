@@ -55,6 +55,7 @@ func (c *capture) trim() {
 type stream struct {
 	r, w *os.File
 	to   []*capture
+	live io.Writer
 }
 
 func (s *stream) copy(mu *sync.Mutex) {
@@ -64,6 +65,9 @@ func (s *stream) copy(mu *sync.Mutex) {
 		mu.Lock()
 		for _, c := range s.to {
 			_, _ = c.Write(buf[:n])
+		}
+		if s.live != nil && n > 0 {
+			_, _ = s.live.Write(buf[:n])
 		}
 		mu.Unlock()
 		if err != nil {
@@ -78,7 +82,8 @@ type command struct {
 	stdin   io.Reader
 	timeout time.Duration
 	argv    []string
-	apart   bool // keep stdout and stderr apart too
+	apart   bool      // keep stdout and stderr apart too
+	live    io.Writer // also gets the output as it comes, nil for none
 }
 
 type ran struct {
@@ -110,6 +115,7 @@ func (p *procs) run(ctx context.Context, c command) (ran, error) {
 	}
 	var err error
 	for _, s := range streams {
+		s.live = c.live
 		if s.r, s.w, err = os.Pipe(); err != nil {
 			return ran{}, err
 		}

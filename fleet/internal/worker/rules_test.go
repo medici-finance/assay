@@ -29,7 +29,7 @@ import (
 func inside(t *testing.T, c *controller) *worker {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "w")
-	w := &worker{spec: c.spec, procs: procs{live: map[int]bool{}}, http: c.srv.Client(), over: func(error) {},
+	w := &worker{spec: c.spec, procs: procs{live: map[int]bool{}}, http: c.srv.Client(), over: func(error) {}, show: show{log: io.Discard},
 		repo: filepath.Join(dir, "repo"), home: filepath.Join(dir, "home"), tmp: filepath.Join(dir, "tmp"),
 		cfg: Config{URL: c.srv.URL, Token: token, Dir: dir, Backoff: 10 * time.Millisecond}}
 	w.cfg.defaults()

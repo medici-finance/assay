@@ -30,6 +30,7 @@ var mayUse = map[string][]string{
 	"POST /model/v1/messages":              {"attempt", "model"},
 	"POST /model/v1/messages/count_tokens": {"attempt", "model"},
 	"GET /api/state":                       {"operator"},
+	"POST /attempt/show":                   {"attempt"},
 	"GET /api/jobs/{id}":                   {"operator"},
 	"POST /api/jobs":                       {"operator"},
 	"POST /api/stop":                       {"operator"},
