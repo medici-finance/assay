@@ -4,3 +4,4 @@
 - On GitLab a review note that approves counts only as it was posted. After an edit it is a comment; a note that rejects counts either way.
 - Desk commands that read the answer of another program read its stdout only. `deskreconcile` failed as soon as `statusgen` printed a notice; the same mistake is mended in `scanloop`, `deskpreflight`, `verifyloop` and `cellctl`. What the program wrote to stderr stands in the error when it fails. `deskreconcile --dry-run` no longer leaves a branch in the checkout.
 - When a desk tool cannot be started, the refusal names `/opt/desk-tools/bin` and what is wrong there: a link, another owner, a file or folder that others can write, or nothing of that name. It said "not on PATH" of a tool that was on PATH. Tools still start from the install folder only.
+- `deskdispatch --root .` with an absolute `--brief` in the same checkout no longer fails as a cross-repository verifier.
