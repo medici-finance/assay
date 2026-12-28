@@ -83,6 +83,9 @@ type GitHubForge struct {
 	// elapsed time; production leaves both nil (time.Now / time.Sleep).
 	now   func() time.Time
 	sleep func(time.Duration)
+
+	// ignoreEnv is for a service, which has nobody to read what GH_DEBUG asks for.
+	ignoreEnv bool
 }
 
 var _ Forge = (*GitHubForge)(nil)
@@ -125,8 +128,10 @@ func (g *GitHubForge) restClient() (*ghapi.RESTClient, error) {
 	rc, err := ghapi.NewRESTClient(ghapi.ClientOptions{
 		Host:      host,
 		AuthToken: g.Token,
-		Transport: capForgeBodies(sameItemTransport{observedTransport(countRoundTrips(transport), g.Observer, "provider", false)}),
-		Timeout:   g.requestTimeout(),
+		// go-gh writes every request to stderr when GH_DEBUG is set.
+		LogIgnoreEnv: g.ignoreEnv,
+		Transport:    capForgeBodies(sameItemTransport{observedTransport(countRoundTrips(transport), g.Observer, "provider", false)}),
+		Timeout:      g.requestTimeout(),
 	})
 	if err != nil {
 		return nil, Unverifiable("cannot build go-gh REST client", err)

@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"testing"
@@ -163,14 +165,105 @@ func TestGitLabMovedChange(t *testing.T) {
 	approved(t, c, n, two, false)
 }
 
+// Right after a merge request is opened, GitLab may know neither its commit nor a version.
 func TestGitLabNotReadyForApproval(t *testing.T) {
+	for name, cut := range map[string]string{"commit": "/merge_requests/1", "version": "/versions"} {
+		f, c, n := gitlabChange(t)
+		f.Around(func(w http.ResponseWriter, r *http.Request, forge http.Handler) {
+			switch {
+			case !strings.HasSuffix(r.URL.Path, cut):
+				forge.ServeHTTP(w, r)
+			case name == "version":
+				fmt.Fprint(w, `[]`)
+			default:
+				fmt.Fprintf(w, `{"iid":%d,"state":"opened","sha":null,"source_branch":"a","source_project_id":7,"target_project_id":7}`, n)
+			}
+		})
+		f.Requests()
+		err := c.Approve(t.Context(), n, one, "")
+		if err == nil || errors.Is(err, forgechange.ErrMoved) || errors.Is(err, forgechange.ErrRefused) {
+			t.Errorf("no %s: %v", name, err)
+		}
+		for _, r := range f.Requests() {
+			if !strings.HasPrefix(r, "GET ") {
+				t.Errorf("no %s, and sent %s", name, r)
+			}
+		}
+	}
+}
+
+// GitLab answers 409 also when it only hasn't noticed the push yet.
+func TestGitLabConflictWithoutAMove(t *testing.T) {
 	f, c, n := gitlabChange(t)
-	f.Requests()
-	f.Around(func(w http.ResponseWriter, _ *http.Request, _ http.Handler) {
-		fmt.Fprintf(w, `{"iid":%d,"state":"opened","sha":null}`, n)
+	f.Around(func(w http.ResponseWriter, r *http.Request, forge http.Handler) {
+		if strings.HasSuffix(r.URL.Path, "/approve") {
+			http.Error(w, `{"message":"SHA does not match HEAD of source branch"}`, http.StatusConflict)
+			return
+		}
+		forge.ServeHTTP(w, r)
 	})
-	if err := c.Approve(t.Context(), n, one, ""); err == nil || errors.Is(err, forgechange.ErrMoved) || errors.Is(err, forgechange.ErrRefused) || len(f.Requests()) != 1 {
+	if err := c.Approve(t.Context(), n, one, ""); err == nil || errors.Is(err, forgechange.ErrMoved) || errors.Is(err, forgechange.ErrRefused) {
 		t.Fatal(err)
+	}
+}
+
+func TestApprovalRefused(t *testing.T) {
+	for _, kind := range kinds {
+		f := forgetest.New(t, kind)
+		f.Push("a", one)
+		n := f.Open(forgetest.Change{Branch: "a", Author: reviewer}) // GitHub refuses an author's own approval
+		if kind == "gitlab" {
+			f.End(n, "merged")
+		}
+		err := landing(t, f.Config(reviewer)).Approve(t.Context(), n, one, "")
+		if !errors.Is(err, forgechange.ErrRefused) || len(f.Change(n).Texts()) != 0 {
+			t.Errorf("%s: %v, %q", kind, err, f.Change(n).Texts())
+		}
+	}
+}
+
+func TestWho(t *testing.T) {
+	for _, kind := range kinds {
+		f := forgetest.New(t, kind)
+		c := landing(t, f.Config(reviewer))
+		if me, err := c.Who(t.Context()); err != nil || me.Number <= 0 {
+			t.Errorf("%s: %+v, %v", kind, me, err)
+		}
+		f.Around(func(w http.ResponseWriter, r *http.Request, forge http.Handler) {
+			if strings.HasSuffix(r.URL.Path, "/self") {
+				http.Error(w, "{}", http.StatusForbidden)
+				return
+			}
+			forge.ServeHTTP(w, r)
+		})
+		if me, err := c.Who(t.Context()); err != nil || me.Login != reviewer || !me.Ends.IsZero() {
+			t.Errorf("%s doesn't say when it ends: %+v, %v", kind, me, err)
+		}
+	}
+}
+
+// A service has nobody at a terminal, and what is in its environment may be meant for another program.
+func TestLandingReadsNoEnvironment(t *testing.T) {
+	for _, k := range []string{"GH_TOKEN", "GITHUB_TOKEN", "GITLAB_TOKEN", "GH_HOST", "GITLAB_HOST"} {
+		t.Setenv(k, "from-the-environment")
+	}
+	t.Setenv("GH_DEBUG", "api")
+	old := os.Stderr
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Stderr = w
+	defer func() { os.Stderr = old }()
+	for _, kind := range kinds {
+		f := forgetest.New(t, kind)
+		if _, err := landing(t, f.Config(reviewer)).Ref(t.Context(), "main"); err != nil {
+			t.Error(err)
+		}
+	}
+	w.Close()
+	if out, _ := io.ReadAll(r); len(out) != 0 {
+		t.Errorf("wrote to stderr: %s", out)
 	}
 }
 
@@ -286,28 +379,23 @@ func (s *seen) RoundTrip(r *http.Request) (*http.Response, error) {
 
 func TestLandingConfig(t *testing.T) {
 	tokens := forgechange.TokenFunc(func(context.Context) (string, error) { return forgetest.Token("a"), nil })
-	for _, tc := range []struct{ forge, url, api, repo, want, clone string }{
-		{"github", "https://github.com", "", "o/r", "https://api.github.com/repos/o/r/git/ref/heads/x/y", "https://github.com/o/r.git"},
-		{"github", "https://git.example.com:8443", "", "o/r.x", "https://git.example.com:8443/api/v3/repos/o/r.x/git/ref/heads/x/y", "https://git.example.com:8443/o/r.x.git"},
-		{"github", "https://git.example.com", "https://api.example.com/v3", "o/r", "https://api.example.com/v3/repos/o/r/git/ref/heads/x/y", "https://git.example.com/o/r.git"},
-		{"gitlab", "https://git.example.com:8443/lab/", "", "g/s/t/r", "https://git.example.com:8443/lab/api/v4/projects/g%2Fs%2Ft%2Fr/repository/branches/x%2Fy", "https://git.example.com:8443/lab/g/s/t/r.git"},
-		{"gitlab", "https://gitlab.com", "", "g/r", "https://gitlab.com/api/v4/projects/g%2Fr/repository/branches/x%2Fy", "https://gitlab.com/g/r.git"},
+	for _, tc := range []struct{ forge, url, repo, want string }{
+		{"github", "https://api.github.com", "o/r", "https://api.github.com/repos/o/r/git/ref/heads/x/y"},
+		{"github", "https://git.example.com:8443/api/v3/", "o/r.x", "https://git.example.com:8443/api/v3/repos/o/r.x/git/ref/heads/x/y"},
+		{"gitlab", "https://git.example.com:8443/lab/", "g/s/t/r", "https://git.example.com:8443/lab/api/v4/projects/g%2Fs%2Ft%2Fr/repository/branches/x%2Fy"},
+		{"gitlab", "https://gitlab.com", "g/r", "https://gitlab.com/api/v4/projects/g%2Fr/repository/branches/x%2Fy"},
 	} {
 		s := &seen{}
-		c := landing(t, forgechange.LandingConfig{Forge: tc.forge, URL: tc.url, APIURL: tc.api, Repository: tc.repo, Tokens: tokens, HTTPClient: &http.Client{Transport: s}})
+		c := landing(t, forgechange.LandingConfig{Forge: tc.forge, URL: tc.url, Repository: tc.repo, Tokens: tokens, HTTPClient: &http.Client{Transport: s}})
 		_, _ = c.Ref(t.Context(), "x/y")
 		if len(s.urls) != 1 || s.urls[0] != tc.want {
 			t.Errorf("asked %q, want %s", s.urls, tc.want)
-		}
-		if g, err := c.Git(t.Context()); err != nil || g.URL != tc.clone {
-			t.Errorf("clone %s, %v; want %s", g.URL, err, tc.clone)
 		}
 	}
 	for name, change := range map[string]func(*forgechange.LandingConfig){
 		"no forge":            func(c *forgechange.LandingConfig) { c.Forge = "gitea" },
 		"no tokens":           func(c *forgechange.LandingConfig) { c.Tokens = nil },
 		"http":                func(c *forgechange.LandingConfig) { c.URL = "http://git.example.com" },
-		"http API":            func(c *forgechange.LandingConfig) { c.APIURL = "http://git.example.com" },
 		"credential":          func(c *forgechange.LandingConfig) { c.URL = "https://a:b@git.example.com" },
 		"query":               func(c *forgechange.LandingConfig) { c.URL = "https://git.example.com/?a=b" },
 		"dots":                func(c *forgechange.LandingConfig) { c.URL = "https://git.example.com/a/../b" },
@@ -317,7 +405,6 @@ func TestLandingConfig(t *testing.T) {
 		"empty group":         func(c *forgechange.LandingConfig) { c.Repository = "g//r" },
 		"dots in the project": func(c *forgechange.LandingConfig) { c.Repository = "g/../r" },
 		"escaped project":     func(c *forgechange.LandingConfig) { c.Repository = "g/r%2Fx" },
-		"no authority":        func(c *forgechange.LandingConfig) { c.CAFile = "/nowhere/ca.pem" },
 	} {
 		cfg := forgechange.LandingConfig{Forge: "gitlab", URL: "https://git.example.com", Repository: "g/r", Tokens: tokens}
 		change(&cfg)
@@ -325,7 +412,7 @@ func TestLandingConfig(t *testing.T) {
 			t.Errorf("%s was taken", name)
 		}
 	}
-	cfg := forgechange.LandingConfig{Forge: "github", URL: "https://github.com", Repository: "g/s/r", Tokens: tokens}
+	cfg := forgechange.LandingConfig{Forge: "github", URL: "https://api.github.com", Repository: "g/s/r", Tokens: tokens}
 	if _, err := forgechange.NewLanding(cfg); err == nil {
 		t.Error("GitHub has no subgroups")
 	}

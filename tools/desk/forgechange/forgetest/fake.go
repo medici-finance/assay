@@ -6,15 +6,12 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -27,11 +24,16 @@ import (
 )
 
 // Fake is one repository on a fake forge, with as much of the forge's behaviour as Landing depends on. GitLab stands under a path
-// and has its project in a subgroup. Any login is an account of it.
+// and has its project in a subgroup. Any login is an account of it. Where GitLab answers otherwise than one would think, the fake
+// does what GitLab 18.7 CE was seen to do.
 type Fake struct {
 	Kind string // github or gitlab
 	// NoApprovalTimes makes GitLab answer like one before 18.4, which doesn't say since when somebody approves.
 	NoApprovalTimes bool
+	// Slow makes GitLab's merge requests hear of a push only at the next Settle.
+	Slow bool
+	// Ends is when every credential ends.
+	Ends time.Time
 
 	server   *httptest.Server
 	mu       sync.Mutex
@@ -53,6 +55,7 @@ type Change struct {
 	Commands []string
 
 	versions []version // of GitLab: one for every push, the newest last
+	behind   []string  // pushes that it has not worked off
 	reviews  []review
 	notes    []note
 }
@@ -64,8 +67,8 @@ type (
 	}
 	// review is a review on GitHub and a standing approval on GitLab, which has no commit.
 	review struct {
-		login, state, sha string
-		at                time.Time
+		login, state, sha, body string
+		at                      time.Time
 	}
 	note struct {
 		login, body string
@@ -92,22 +95,12 @@ func Token(login string) string { return "key-of-" + login + "-4f9a07c3e1" }
 
 // Config is a client's configuration for an account.
 func (f *Fake) Config(login string) forgechange.LandingConfig {
-	cfg := forgechange.LandingConfig{Forge: f.Kind, URL: f.server.URL, Repository: f.repository(), HTTPClient: f.server.Client(),
+	cfg := forgechange.LandingConfig{Forge: f.Kind, URL: f.server.URL + "/api/v3", Repository: f.repository(), HTTPClient: f.server.Client(),
 		Tokens: forgechange.TokenFunc(func(context.Context) (string, error) { return Token(login), nil })}
 	if f.Kind == "gitlab" {
-		cfg.URL += "/git"
+		cfg.URL = f.server.URL + "/git"
 	}
 	return cfg
-}
-
-// CAFile writes the certificate of the fake to a file.
-func (f *Fake) CAFile(t *testing.T) string {
-	t.Helper()
-	name := filepath.Join(t.TempDir(), "ca.pem")
-	if err := os.WriteFile(name, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: f.server.Certificate().Raw}), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	return name
 }
 
 func (f *Fake) repository() string {
@@ -140,15 +133,37 @@ func (f *Fake) Push(branch, sha string) {
 	f.refs[branch] = sha
 	for _, c := range f.changes {
 		if c.Branch == branch && c.State == "open" && !c.Fork {
-			c.versions = append(c.versions, version{sha, f.now()})
+			c.behind = append(c.behind, sha)
 		}
+	}
+	if !f.Slow || f.Kind == "github" {
+		f.settle()
 	}
 }
 
-// Open adds a change that somebody else opened. The number is given back.
+// Settle works off the pushes.
+func (f *Fake) Settle() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.settle()
+}
+
+func (f *Fake) settle() {
+	for _, c := range f.changes {
+		for _, sha := range c.behind {
+			c.versions = append(c.versions, version{sha, f.now()})
+		}
+		c.behind = nil
+	}
+}
+
+// Open adds a change that somebody else opened, with its branch if need be. The number is given back.
 func (f *Fake) Open(c Change) int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.refs[c.Branch] == "" && !c.Fork {
+		f.refs[c.Branch] = SHA(c.Branch)
+	}
 	return f.open(c).Number
 }
 
@@ -157,10 +172,9 @@ func (f *Fake) open(c Change) *Change {
 	if c.Base == "" {
 		c.Base = "main"
 	}
-	if f.refs[c.Branch] == "" && !c.Fork {
-		f.refs[c.Branch] = SHA(c.Branch)
+	if sha := f.refs[c.Branch]; sha != "" || c.Fork {
+		c.versions = []version{{sha, f.now()}}
 	}
-	c.versions = []version{{f.refs[c.Branch], f.now()}}
 	f.changes = append(f.changes, &c)
 	return &c
 }
@@ -184,7 +198,7 @@ func (f *Fake) ApproveByHand(n int, login string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	c := f.changes[n-1]
-	c.reviews = append(c.reviews, review{login, "APPROVED", c.head(), f.now()})
+	c.reviews = append(c.reviews, review{login, "APPROVED", c.head(), "", f.now()})
 }
 
 // Comment adds a comment on a change.
@@ -195,7 +209,28 @@ func (f *Fake) Comment(n int, login, body string) {
 	c.notes = append(c.notes, note{login, body, f.now()})
 }
 
-func (c *Change) head() string { return c.versions[len(c.versions)-1].sha }
+// Texts are those of the reviews and comments.
+func (c Change) Texts() []string {
+	var all []string
+	for _, r := range c.reviews {
+		if r.body != "" {
+			all = append(all, r.body)
+		}
+	}
+	for _, n := range c.notes {
+		all = append(all, n.body)
+	}
+	return all
+}
+
+func (c *Change) head() string {
+	if len(c.versions) == 0 {
+		return ""
+	}
+	return c.versions[len(c.versions)-1].sha
+}
+
+func number(login string) int { return 100 + len(login) }
 
 func (f *Fake) now() time.Time {
 	f.clock = f.clock.Add(time.Second)
@@ -252,13 +287,24 @@ func (f *Fake) forge(w http.ResponseWriter, r *http.Request) {
 		a = says(400, "bad JSON")
 	case who == "":
 		a = says(401, "401 Unauthorized")
+	case path == "/api/v3/user" && f.Kind == "github":
+		a = answer{status: 200, body: map[string]any{"login": who, "id": number(who)}}
+		if !f.Ends.IsZero() {
+			a.header = http.Header{"Github-Authentication-Token-Expiration": {f.Ends.Format("2006-01-02 15:04:05 MST")}}
+		}
 	case f.Kind == "github":
 		rest, ok := strings.CutPrefix(path, "/api/v3/repos/"+f.repository())
 		if a = says(404, "Not Found"); ok {
 			a = f.github(r, rest, who, text, in["draft"] == true)
 		}
 	case path == "/git/api/v4/user":
-		a = answer{status: 200, body: map[string]string{"username": who}}
+		a = answer{status: 200, body: map[string]any{"username": who, "id": number(who)}}
+	case path == "/git/api/v4/personal_access_tokens/self":
+		self := map[string]any{"id": 1, "expires_at": nil}
+		if !f.Ends.IsZero() {
+			self["expires_at"] = f.Ends.Format(time.DateOnly)
+		}
+		a = answer{status: 200, body: self}
 	default:
 		rest, ok := strings.CutPrefix(path, "/git/api/v4/projects/"+url.PathEscape(f.repository()))
 		if a = says(404, "404 Project Not Found"); ok {
@@ -328,8 +374,12 @@ func (f *Fake) show(c *Change) map[string]any {
 	if c.Fork {
 		from = 8
 	}
+	var sha any
+	if h := c.head(); h != "" {
+		sha = h
+	}
 	return map[string]any{"iid": c.Number, "state": state, "title": c.Title, "description": c.Body, "draft": strings.HasPrefix(c.Title, "Draft:"),
-		"sha": c.head(), "source_branch": c.Branch, "target_branch": c.Base, "source_project_id": from, "target_project_id": 7}
+		"sha": sha, "source_branch": c.Branch, "target_branch": c.Base, "source_project_id": from, "target_project_id": 7}
 }
 
 func (f *Fake) already(branch, base string) bool {
@@ -400,7 +450,7 @@ func (f *Fake) github(r *http.Request, rest, who string, text func(string) strin
 		if who == c.Author {
 			return says(422, "Can not approve your own pull request")
 		}
-		c.reviews = append(c.reviews, review{who, "APPROVED", sha, f.now()})
+		c.reviews = append(c.reviews, review{who, "APPROVED", sha, text("body"), f.now()})
 		return answer{status: 200, body: map[string]any{"state": "APPROVED", "commit_id": sha}}
 	}
 	return says(404, "Not Found")
@@ -439,9 +489,6 @@ func (f *Fake) gitlab(r *http.Request, rest, who string, text func(string) strin
 		}))
 	case r.Method+rest == "POST/merge_requests":
 		branch := text("source_branch")
-		if f.refs[branch] == "" {
-			return says(400, fmt.Sprintf("Source branch %q does not exist", branch))
-		}
 		if len([]rune(text("title"))) > 255 {
 			return says(400, "title is too long (maximum is 255 characters)")
 		}
@@ -471,13 +518,13 @@ func (f *Fake) gitlab(r *http.Request, rest, who string, text func(string) strin
 		if sha := text("sha"); sha != "" && sha != c.head() {
 			return says(409, "SHA does not match HEAD of source branch: "+c.head())
 		}
-		if approval >= 0 || who == c.Author || c.State == "merged" {
+		if approval >= 0 || c.State == "merged" {
 			return says(401, "401 Unauthorized")
 		}
-		c.reviews = append(c.reviews, review{who, "APPROVED", "", f.now()})
+		c.reviews = append(c.reviews, review{who, "APPROVED", "", "", f.now()})
 		return f.approvals(c, 201)
 	case op == "POST unapprove":
-		if approval < 0 {
+		if approval < 0 || c.State == "merged" {
 			return says(404, "404 Not Found")
 		}
 		c.reviews = slices.Delete(c.reviews, approval, approval+1)

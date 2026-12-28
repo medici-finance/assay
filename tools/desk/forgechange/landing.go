@@ -13,8 +13,8 @@ type (
 	Landing = deskkit.StandaloneLanding
 	// OpenPR is one row of Landing.OpenPRs.
 	OpenPR = deskkit.StandaloneOpenPR
-	// GitAccess is what one git command needs: see Landing.Git.
-	GitAccess = deskkit.StandaloneGitAccess
+	// LandingAccount is the answer of Landing.Who.
+	LandingAccount = deskkit.StandaloneLandingAccount
 	// RateLimited asks for a pause before any further write. Find it with errors.As.
 	RateLimited = deskkit.StandaloneRateLimited
 	// TokenSource is asked for the credential of every request, by several goroutines at a time.
@@ -39,27 +39,23 @@ func (f TokenFunc) Token(ctx context.Context) (string, error) { return f(ctx) }
 // LandingConfig names one repository and one account.
 type LandingConfig struct {
 	Forge string // github or gitlab
-	// URL is the web address of the installation, with its port and path: https://github.com,
-	// https://gitlab.example.com:8443/git.
+	// URL is, on GitHub, the root of its REST API: https://api.github.com. On GitLab it is the address of the server, with its
+	// port and path: https://gitlab.example.com:8443/git.
 	URL string
-	// APIURL is only needed where the API is not in its usual place.
-	APIURL string
 	// Repository is owner/name. On GitLab the project may be in subgroups: group/subgroup/name.
 	Repository string
 	Tokens     TokenSource
-	// HTTPClient brings its own transport, which then has to know the proxy and the certificate authority. Without
-	// one the proxy comes from the environment and the authority from CAFile and the system.
+	// HTTPClient brings the transport, with a proxy or an authority of its own if need be. Without one it is Go's default,
+	// which takes the proxy from the environment. Nothing else is read from the environment or the disk.
 	HTTPClient *http.Client
-	// CAFile is a PEM file with the installation's own certificate authority. git gets it too.
-	CAFile string
-	// AllowHTTP lets the credential travel unencrypted, to a fake in a test.
+	// AllowHTTP lets the credential travel unencrypted: inside a cluster, or to a fake in a test.
 	AllowHTTP bool
 }
 
 // NewLanding makes no request.
 func NewLanding(cfg LandingConfig) (*Landing, error) {
 	return deskkit.NewStandaloneLanding(deskkit.StandaloneLandingConfig{
-		Kind: deskkit.ForgeKind(cfg.Forge), URL: cfg.URL, APIURL: cfg.APIURL, Repository: cfg.Repository, Tokens: cfg.Tokens,
-		HTTPClient: cfg.HTTPClient, CAFile: cfg.CAFile, AllowHTTP: cfg.AllowHTTP,
+		Kind: deskkit.ForgeKind(cfg.Forge), URL: cfg.URL, Repository: cfg.Repository, Tokens: cfg.Tokens,
+		HTTPClient: cfg.HTTPClient, AllowHTTP: cfg.AllowHTTP,
 	})
 }

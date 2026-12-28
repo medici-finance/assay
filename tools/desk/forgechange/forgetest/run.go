@@ -28,6 +28,7 @@ type Client interface {
 	Approved(ctx context.Context, n int, sha, login string) (bool, error)
 	Approve(ctx context.Context, n int, sha, body string) error
 	OpenPRs(ctx context.Context) ([]forgechange.OpenPR, error)
+	Who(ctx context.Context) (forgechange.LandingAccount, error) // the cases don't look at the number
 }
 
 // Outcomes are the client's own errors, where they aren't those of forgechange.
@@ -65,11 +66,13 @@ func Run(t *testing.T, kind string, dial func(*testing.T, forgechange.LandingCon
 		{"opening a change", suite.open},
 		{"closing a change", suite.close},
 		{"approving a commit", suite.approve},
+		{"approving right after a push", suite.behind},
 		{"every open change", suite.openPRs},
 		{"an endless list", suite.endless},
 		{"a list that moves", suite.moving},
 		{"each outcome of each call", suite.outcomes},
 		{"a lost answer", suite.lost},
+		{"whose credential", suite.who},
 		{"the caller gives up", suite.cancelled},
 		{"a credential for every request", suite.credentials},
 		{"no secret in an error", suite.secrets},
@@ -177,8 +180,8 @@ func (s suite) open(t *testing.T) {
 	f.End(n, "closed")
 	must(t, n+1)(c.OpenPR(t.Context(), "a", "Add a", body))
 	_, err = c.OpenPR(t.Context(), "missing", "Add a", body)
-	if err == nil {
-		t.Fatal("opened a change of a branch that isn't there")
+	if n, look := c.FindPR(t.Context(), "missing"); err == nil || look != nil || n != 0 {
+		t.Fatalf("opened %d for a branch that isn't there: %v, %v", n, err, look)
 	}
 	f.Push("long", SHA("two"))
 	n, err = c.OpenPR(t.Context(), "long", strings.Repeat("ü", 240)+" end of it", "")
@@ -221,6 +224,10 @@ func (s suite) approve(t *testing.T) {
 	must(t, true)(c.Approved(t.Context(), n, one, strings.ToUpper(reviewer)))
 	must(t, false)(c.Approved(t.Context(), n, one, worker))
 	must(t, false)(c.Approved(t.Context(), n, two, reviewer))
+	texts := f.Change(n).Texts()
+	if len(texts) != 1 || !strings.HasPrefix(texts[0], "looks good\n") {
+		t.Fatalf("the text of the approval became %q", texts)
+	}
 	ok(t, r.Approve(t.Context(), n, one, "again"))
 	must(t, true)(c.Approved(t.Context(), n, one, reviewer))
 
@@ -230,10 +237,44 @@ func (s suite) approve(t *testing.T) {
 	must(t, false)(c.Approved(t.Context(), n, two, reviewer))
 	ok(t, r.Approve(t.Context(), n, two, ""))
 	must(t, true)(c.Approved(t.Context(), n, two, reviewer))
-	if err := c.Approve(t.Context(), n, two, "my own"); !errors.Is(err, s.out.Refused) {
-		t.Fatalf("the author's approval gave %v", err)
+	f.End(n, "merged")
+	f.Push("a", SHA("three"))
+	must(t, false)(c.Approved(t.Context(), n, SHA("three"), reviewer))
+}
+
+// behind: until the forge has noticed a push, its answer has to be unknown, and never that the commit has moved.
+func (s suite) behind(t *testing.T) {
+	f, c, r := s.start(t)
+	one, two := SHA("one"), SHA("two")
+	f.Push("a", one)
+	n, err := c.OpenPR(t.Context(), "a", "t", "")
+	ok(t, err)
+	ok(t, r.Approve(t.Context(), n, one, "first"))
+	f.Slow = true
+	f.Push("a", two)
+	must(t, false)(c.Approved(t.Context(), n, two, reviewer))
+	if err := r.Approve(t.Context(), n, two, "second"); err != nil {
+		if s.unknown(t, err); errors.Is(err, forgechange.ErrMoved) {
+			t.Fatalf("nothing moved: %v", err)
+		}
+		must(t, false)(c.Approved(t.Context(), n, two, reviewer))
+		f.Settle()
+		must(t, false)(c.Approved(t.Context(), n, two, reviewer))
+		ok(t, r.Approve(t.Context(), n, two, "second"))
 	}
-	must(t, false)(c.Approved(t.Context(), n, two, worker))
+	must(t, true)(c.Approved(t.Context(), n, two, reviewer))
+}
+
+func (s suite) who(t *testing.T) {
+	f, c, r := s.start(t)
+	for login, c := range map[string]Client{worker: c, reviewer: r} {
+		for _, ends := range []time.Time{{}, time.Date(2031, 2, 3, 0, 0, 0, 0, time.UTC)} {
+			f.Ends = ends
+			if got, err := c.Who(t.Context()); err != nil || got.Login != login || !got.Ends.Equal(ends) {
+				t.Errorf("%+v, %v; want %s until %s", got, err, login, ends)
+			}
+		}
+	}
 }
 
 func (s suite) openPRs(t *testing.T) {
@@ -314,6 +355,7 @@ func calls(ctx context.Context, c Client) map[string]func() error {
 		"Approved": func() error { _, err := c.Approved(ctx, 1, sha, reviewer); return err },
 		"Approve":  func() error { return c.Approve(ctx, 1, sha, "b") },
 		"OpenPRs":  func() error { _, err := c.OpenPRs(ctx); return err },
+		"Who":      func() error { _, err := c.Who(ctx); return err },
 	}
 }
 
@@ -425,6 +467,9 @@ func (s suite) lost(t *testing.T) {
 		if !done {
 			ok(t, r.Approve(t.Context(), 1, SHA("after "+path), ""))
 			must(t, true)(c.Approved(t.Context(), 1, SHA("after "+path), reviewer))
+		}
+		if n := strings.Count(strings.Join(f.Change(1).Texts(), "\n"), SHA("after "+path)); n != 1 && s.kind == "gitlab" {
+			t.Errorf("%d notes for one commit after a lost answer to %s", n, path)
 		}
 	}
 

@@ -4,8 +4,6 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	"crypto/tls"
-	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -13,7 +11,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -45,24 +42,28 @@ type StandaloneTokenSource interface {
 
 type StandaloneLandingConfig struct {
 	Kind       ForgeKind
-	URL        string // web address of the installation, with its port and path
-	APIURL     string // root of the API where it doesn't follow from URL
+	URL        string // GitHub: the root of its REST API. GitLab: the address of the server. With port and path.
 	Repository string // owner/name, on GitLab also group/subgroup/name
 	Tokens     StandaloneTokenSource
-	HTTPClient *http.Client // nil: a client with the proxy settings of the environment
-	CAFile     string       // PEM file with the installation's own certificate authority
-	AllowHTTP  bool         // the credential may travel unencrypted, for a fake in a test
+	HTTPClient *http.Client // its transport is used as it is; without one Go's default, which reads the proxy from the environment
+	AllowHTTP  bool         // the credential may travel unencrypted, inside a cluster or to a fake
 }
 
 // StandaloneLanding is bound to one repository and one credential source. It is safe for concurrent use.
 type StandaloneLanding struct {
 	kind      ForgeKind
 	repo      ForgeRepo
-	web, api  string
+	url       string
 	tokens    StandaloneTokenSource
 	transport http.RoundTripper
 	timeout   time.Duration
-	caFile    string
+}
+
+// StandaloneLandingAccount is whose credential it is, and until when, as far as the forge says.
+type StandaloneLandingAccount struct {
+	Login  string
+	Number int64
+	Ends   time.Time // zero: never, or not known
 }
 
 // StandaloneOpenPR is one open pull or merge request.
@@ -113,21 +114,15 @@ func NewStandaloneLanding(cfg StandaloneLandingConfig) (*StandaloneLanding, erro
 	if cfg.Tokens == nil {
 		return nil, errors.New("a credential source is required")
 	}
-	web, err := landingRoot(cfg.URL, cfg.AllowHTTP)
+	root, err := landingRoot(cfg.URL, cfg.AllowHTTP)
 	if err != nil {
 		return nil, err
 	}
-	api := *web
 	segments := strings.Split(cfg.Repository, "/")
 	switch cfg.Kind {
 	case ForgeGitHub:
 		if len(segments) != 2 {
 			return nil, fmt.Errorf("bad repository name %q: GitHub has owner/name", cfg.Repository)
-		}
-		if strings.EqualFold(web.Host, "github.com") {
-			api.Host = "api.github.com"
-		} else {
-			api.Path += "/api/v3"
 		}
 	case ForgeGitLab:
 		if len(segments) < 2 {
@@ -141,65 +136,25 @@ func NewStandaloneLanding(cfg StandaloneLandingConfig) (*StandaloneLanding, erro
 			return nil, fmt.Errorf("bad repository name %q", cfg.Repository)
 		}
 	}
-	if cfg.APIURL != "" {
-		u, err := landingRoot(cfg.APIURL, cfg.AllowHTTP)
-		if err != nil {
-			return nil, err
-		}
-		api = *u
-	}
 	last := len(segments) - 1
 	c := &StandaloneLanding{kind: cfg.Kind, repo: ForgeRepo{Owner: strings.Join(segments[:last], "/"), Name: segments[last]},
-		web: web.String(), api: api.String(), tokens: cfg.Tokens, timeout: boundedTimeout(cfg.HTTPClient), caFile: cfg.CAFile}
-	if cfg.HTTPClient != nil {
+		url: root.String(), tokens: cfg.Tokens, timeout: boundedTimeout(cfg.HTTPClient), transport: http.DefaultTransport}
+	if cfg.HTTPClient != nil && cfg.HTTPClient.Transport != nil {
 		c.transport = cfg.HTTPClient.Transport
 	}
-	if c.transport == nil {
-		c.transport, err = landingTrust(cfg.CAFile)
-	}
-	return c, err
+	return c, nil
 }
 
-// landingTrust is the default transport, which reads the proxy from the environment, with one more authority.
-func landingTrust(caFile string) (http.RoundTripper, error) {
-	base, ok := http.DefaultTransport.(*http.Transport)
-	if caFile == "" || !ok {
-		return http.DefaultTransport, nil
-	}
-	data, err := os.ReadFile(caFile)
-	if err != nil {
-		return nil, fmt.Errorf("read the certificate authority: %w", err)
-	}
-	pool, err := x509.SystemCertPool()
-	if err != nil {
-		pool = x509.NewCertPool()
-	}
-	if !pool.AppendCertsFromPEM(data) {
-		return nil, errors.New("the certificate authority file holds no certificate")
-	}
-	t := base.Clone()
-	if t.TLSClientConfig == nil {
-		t.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12}
-	}
-	t.TLSClientConfig.RootCAs = pool
-	return t, nil
-}
-
-// landingSecret hides one credential in all the forms it is sent in, and whatever else looks like one.
+// landingSecret hides one credential, also in the form in which git sends it, and whatever else looks like one.
 type landingSecret string
 
-// basic is the form in which git sends it. Each forge documents a name to use with a token.
-func (s landingSecret) basic(kind ForgeKind) string {
-	user := gitcore.GitHubGitUsername
-	if kind == ForgeGitLab {
-		user = gitcore.GitLabGitUsername
-	}
+func (s landingSecret) basic(user string) string {
 	return base64.StdEncoding.EncodeToString([]byte(user + ":" + string(s)))
 }
 
 func (s landingSecret) hide(in string) string {
 	if s != "" {
-		for _, form := range []string{s.basic(ForgeGitHub), s.basic(ForgeGitLab), string(s), url.QueryEscape(string(s))} {
+		for _, form := range []string{s.basic(gitcore.GitHubGitUsername), s.basic(gitcore.GitLabGitUsername), string(s), url.QueryEscape(string(s))} {
 			in = strings.ReplaceAll(in, form, redactedMarker)
 		}
 	}
@@ -325,14 +280,14 @@ func (c *StandaloneLanding) sendTo(ctx context.Context, method, path string, q u
 	}
 	var answer landingAnswer
 	client := standaloneBoundHTTP(&http.Client{Timeout: c.timeout,
-		Transport: landingTransport{forgeContextTransport{ctx, c.transport}, &answer}}, c.api)
-	backend, err := newStandaloneChangeBackend(c.kind, c.repo, tok, c.api, client)
+		Transport: landingTransport{forgeContextTransport{ctx, c.transport}, &answer}}, c.url)
+	backend, err := newStandaloneChangeBackend(c.kind, c.repo, tok, c.url, client)
 	if err != nil {
 		return nil, err
 	}
 	switch g := backend.(type) {
 	case *GitHubForge:
-		g.BaseURL = c.api
+		g.BaseURL, g.ignoreEnv = c.url, true
 		if len(q) > 0 {
 			path += "?" + q.Encode()
 		}
@@ -568,6 +523,11 @@ func (c *StandaloneLanding) OpenPR(ctx context.Context, branch, title, body stri
 	branch, err := landingBranch(branch)
 	if err != nil {
 		return 0, err
+	}
+	if c.kind == ForgeGitLab { // it opens one for a branch that isn't there, too
+		if sha, err := c.Ref(ctx, branch); err != nil || sha == "" {
+			return 0, cmp.Or(err, landingDoubt("GitLab doesn't show the branch %s: look again", branch))
+		}
 	}
 	in := map[string]any{"title": title, "body": body, "head": branch, "base": landingBase, "draft": true}
 	if c.kind == ForgeGitLab {
