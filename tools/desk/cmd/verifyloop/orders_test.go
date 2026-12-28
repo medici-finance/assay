@@ -50,4 +50,12 @@ func TestVerifyPlanFollowsTheOrders(t *testing.T) {
 	if p, text := plan(); p.Counts.Dispatchable+p.Counts.ForEvidence != 0 || p.Counts.CouldNotCheck != 3 || !strings.Contains(text, "ORDERS UNREAD") {
 		t.Errorf("counts %+v\n%s", p.Counts, text)
 	}
+	// a brief whose repository is unknown has no name, and one of another repository could be held there
+	useOrders(t, nil)
+	for of, free := range map[string]int{repo: 3, "": 0, "example-org/web": 0} {
+		p, err := buildPlan(&VerifyLoop{Root: root, RootRepo: of, TargetSHA: "deadbeef"}, planOpts{root: root, sha: "deadbeef"})
+		if err != nil || p.Counts.Dispatchable+p.Counts.ForEvidence != free {
+			t.Errorf("%q: %v, counts %+v", of, err, p.Counts)
+		}
+	}
 }

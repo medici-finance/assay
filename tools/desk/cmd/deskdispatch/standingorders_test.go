@@ -112,6 +112,23 @@ func TestDispatchForARepositoryThatIsNotRead(t *testing.T) {
 	}
 }
 
+// A dispatch asks about the repository that tracks the work and about the one that it lands in.
+func TestDispatchAsksAboutBothRepositories(t *testing.T) {
+	const tracker, landing = "example-org/tracker", "example-org/landing"
+	for _, roots := range [][]string{{tracker, landing}, {tracker}, {landing}} {
+		list := &orders.List{}
+		for _, r := range roots {
+			list.Roots = append(list.Roots, deskkit.RootConfig{Repo: r})
+		}
+		standingOrders = func(string) *orders.List { return list }
+		t.Cleanup(func() { standingOrders = nil })
+		err := orderAdmit(dispatchOpts{item: "sweep"}, dispatchPlan{repo: landing, dl: deliverable{trackingRepo: tracker}})
+		if (err == nil) != (len(roots) == 2) {
+			t.Errorf("%v: %v", roots, err)
+		}
+	}
+}
+
 // A dispatch says which repositories' orders are not on this machine, and starts nothing of them.
 func TestDispatchNamesAnAbsentRepository(t *testing.T) {
 	for repo, code := range map[string]int{"example-org/elsewhere": deskkit.ExitOK, allowedRepo: deskkit.ExitUnverifiable} {
