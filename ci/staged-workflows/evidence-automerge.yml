@@ -99,12 +99,12 @@ jobs:
           if not isinstance(pages, list) or not all(isinstance(page, list) for page in pages):
               raise SystemExit("could-not-check: invalid paginated PR response")
           enabled = {word.strip() for word in os.environ["ENABLED"].split(",")} - {""}
-          if enabled - {"evidence", "versions", "low-risk", "none"} or "none" in enabled and len(enabled) > 1:
-              raise SystemExit("could-not-check: AUTOMERGE_CATEGORIES names an unknown kind")
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
               out.write("AUTOMERGE_CATEGORIES, as this run got it: "
-                        + (", ".join(sorted(enabled - {"none"})) or "nothing")
+                        + (", ".join(sorted(enabled)) or "no answer, so nothing")
                         + ". Right before each merge the repository's own value decides.\n")
+          if enabled - {"evidence", "versions", "low-risk", "none"} or "none" in enabled and len(enabled) > 1:
+              raise SystemExit("could-not-check: AUTOMERGE_CATEGORIES names an unknown kind")
           authors = {os.environ[kind.upper() + "_AUTHOR"]: kind for kind in enabled - {"low-risk", "none"}}
           candidates = {}
           for page in pages:

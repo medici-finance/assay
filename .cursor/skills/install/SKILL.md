@@ -341,7 +341,8 @@ on their own, has under-reported.
 
 **Ask "What may be merged without you?"** as `docs/what-merges-without-you.md` puts it: nothing (the
 default, also without an answer), only records of checks and version pins, or also low-risk changes
-(needs the fleet). Everything else waits for them. Give them the command; never run it yourself. On
+(needs the fleet). Everything else waits for them. Say that a new installation has nothing yet that merges by
+itself, so every answer means nothing there for now and is given in advance. Give them the command; never run it yourself. On
 GitLab there is nothing to set yet.
 
 ## The plugin↔statusgen pairing

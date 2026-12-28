@@ -258,7 +258,9 @@ finished `assay:install` run hands you a checklist rather than the impression th
    yourself; this is the default. *Records and version pins*: reviewed records of checks and confirmed
    version updates are merged by themselves. *Also low-risk changes*: that, and changes that meet every
    point of one fixed definition; it needs the fleet and does nothing more without it. Everything else
-   waits for you. [`what-merges-without-you.md`](what-merges-without-you.md) has the command to set or
+   waits for you. **A new installation has nothing yet that merges by itself**, so until a lane for your
+   own Apps is set up every answer means *nothing*; you can answer in advance.
+   [`what-merges-without-you.md`](what-merges-without-you.md) has the command to set or
    change it, and what is not there yet on GitLab.
 5. **Branch protection (recommended-but-optional) + board-writer bypass.** If you enable protection
    on `main`, add the board-writer App to the protect-`main` ruleset bypass **and** — separately —
@@ -274,7 +276,7 @@ finished `assay:install` run hands you a checklist rather than the impression th
    the protected branch's push-access list naming the board-writer service account, which
    `tools/create-fleet-gitlab.sh` sets and reads back.)
 6. **The ongoing human gates — not one-time.** The ready-flip is the desk's, but the **merge** (except
-   what your answer in item 4 allows), the
+   what your answer in item 4 allows, once something follows it), the
    **push to `main`**, the **release tag** and any **history rewrite** are yours *every time*, not
    just at install. So is the decision to add a public repository to the allowed-repos set with
    the `:public` token (an instance-visible `internal` repository takes the `:internal` token

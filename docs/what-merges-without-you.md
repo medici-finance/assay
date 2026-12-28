@@ -8,6 +8,9 @@ One question for the operator, asked when Assay is installed. The answer can be 
 | **Records and version pins** | Reviewed [records of checks](#what-a-record-of-a-check-is), and version updates that a rebuild from the signed release confirms, are merged by themselves. | `evidence,versions` |
 | **Also low-risk changes** | The same, and also changes that meet every point [below](#what-low-risk-means). | `evidence,versions,low-risk` |
 
+**In a new installation nothing merges by itself yet, whatever you answer.** Nothing that follows the answer is
+set up there ([below](#who-follows-the-answer)). You can answer in advance.
+
 Everything else waits for you, whatever you answer. You can also allow only one kind, for example
 `evidence`. A word that is not in this table allows nothing, not even what stands next to it.
 
@@ -69,6 +72,10 @@ is low-risk when **all** of this is true, read from the brief as it stands on `m
 What can't be determined is not low-risk.
 
 ## Who follows the answer
+
+A new installation has none of these. The lane works only in this repository, because it knows only this
+project's own Apps; copying its workflow is not enough. Until there is a lane for your own Apps, you merge
+everything yourself.
 
 | What merges | Follows the answer |
 |---|---|

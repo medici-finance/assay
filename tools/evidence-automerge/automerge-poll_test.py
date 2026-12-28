@@ -250,13 +250,16 @@ class PollTests(unittest.TestCase):
                 result, out = self.run_step("Find ready PRs of the enabled kinds on main", enabled=enabled, pages=both)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual([c["category"] for c in json.loads(out["matrix"])["include"]], [k for k in want if k != "low-risk"])
-                self.assertEqual(self.summary, "AUTOMERGE_CATEGORIES, as this run got it: " + (", ".join(sorted(want)) or "nothing")
+                self.assertEqual(self.summary, "AUTOMERGE_CATEGORIES, as this run got it: "
+                                 + (", ".join(sorted(want)) or ("none" if enabled == "none" else "no answer, so nothing"))
                                  + ". Right before each merge the repository's own value decides.\n")
         for enabled in NO_ANSWERS:
             with self.subTest(enabled=enabled):
                 result, out = self.run_step("Find ready PRs of the enabled kinds on main", enabled=enabled, pages=both)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertNotEqual(out.get("eligible"), "true")
+                for word in enabled.split(","):
+                    self.assertIn(word, self.summary)
 
     def test_discovery_skips_ineligible_prs_and_empty_queue(self):
         for pages in ([], [[]], [[pr(user={"login": "another-author"}), pr(draft=True),
@@ -501,7 +504,8 @@ class CleanMergeTests(unittest.TestCase):
                      "docs/streams/example/README.md", "docs/streams/example/brief-01-a.md", "docs/streams/example/rulings.md",
                      "docs/streams/example/scoping.md", "docs/streams/findings/F-1.md", "docs/streams/verify-outcomes/example/01-20261012T000000Z-0123456789ab.json",
                      record(kind="state"), record(kind="approval"), record(kind="check-change"), record(kind="delivery"), record(ext="jsonl"),
-                     record(digit="g"), record() + "x", "x/" + record(), record() + "\n", record("01/02"), record(".."), record(stream=".."), record(stream="a/b"),
+                     record(digit="g"), record().replace("0.json", ".json"), record().replace(".json", "0.json"), record().replace(".json", "xjson"),
+                     record(stream="\u00e9tude"), record("\u0661"), record(stream="ex\u00e9"), record() + "x", "x/" + record(), record() + "\n", record("01/02"), record(".."), record(stream=".."), record(stream="a/b"),
                      "docs/streams/example/records/01/import.jsonl", "docs/streams/example/records/01/x-" + record().rpartition("/")[2]):
             for files in ([[{"filename": path, "status": "added"}], [good]], [[good], [{"filename": path, "status": "added"}]]):
                 with self.subTest(files=files):
