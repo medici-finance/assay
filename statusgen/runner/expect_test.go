@@ -239,6 +239,11 @@ func TestWhatNoTestGetsHereIsNotAFailure(t *testing.T) {
 		chown = "--- FAIL: TestB (0.01s)\n    b_test.go:9: chown /tmp/x/foreign.sock: invalid argument\n"
 		root  = "--- FAIL: TestC (0.02s)\n    --- FAIL: TestC/one (0.01s)\n        c_test.go:9: exit status 5\n            git: untrusted installation directory /. Nothing was claimed.\n"
 		real  = "--- FAIL: TestD (0.00s)\n    d_test.go:9: got 1, want 2\n"
+		// what go test says of one refused test: with -v, and what comes behind the FAIL of the tests
+		verbose = "=== RUN   TestA\n    a_test.go:9: bwrap: setting up uid map: Read-only file system\n--- FAIL: TestA (0.00s)\n"
+		leak    = "leak check: 3 temporary folders were left behind\n"
+		fatal   = "2026/12/28 00:55:21 teardown failed\n"
+		noCode  = "coverage: [no statements]\n"
 	)
 	for name, x := range map[string]struct {
 		out  string
@@ -248,15 +253,52 @@ func TestWhatNoTestGetsHereIsNotAFailure(t *testing.T) {
 		"a sandbox of statusgen":      {netns + end, fact.Unknown},
 		"another user":                {chown + end, fact.Unknown},
 		"root's folder":               {root + end, fact.Unknown},
-		"all, among others that pass": {"ok  \texample.org/m/b\t0.1s\n" + bwrap + "printed beside\n" + chown + root + end[:len(end)-5] + "?   \texample.org/m/c\t[no test files]\nFAIL\n", fact.Unknown},
+		"all, among others that pass": {"ok  \texample.org/m/b\t0.1s\n" + bwrap + chown + root + end[:len(end)-5] + "?   \texample.org/m/c\t[no test files]\nFAIL\n", fact.Unknown},
 		"two packages":                {bwrap + end + chown + end, fact.Unknown},
 		"with -v": {"=== RUN   TestD\n    d_test.go:3: fine\n--- PASS: TestD (0.00s)\n=== RUN   TestA\n" +
 			"    a_test.go:9: bwrap: setting up uid map: Read-only file system\n--- FAIL: TestA (0.01s)\n" + end, fact.Unknown},
 
-		"its runner says it failed":   {bwrap + end + "\nexit status 1\nmake[1]: *** [Makefile:12: test] Error 1\nmake: *** [test] Error 2\n", fact.Unknown},
 		"a package with -v behind it": {bwrap + end[:len(end)-5] + "=== RUN   TestE\n    e_test.go:3: fine\n--- PASS: TestE (0.00s)\nPASS\nok  \texample.org/m/b\t0.1s\nFAIL\n", fact.Unknown},
 		"each message has the words":  {bwrap + "    a_test.go:12: bwrap: setting up uid map: Read-only file system\n" + end, fact.Unknown},
 		"words below the message":     {"--- FAIL: TestA (0.01s)\n    a_test.go:9: exit status 1\n        b.go:3: chown /tmp/x: invalid argument\n" + end, fact.Unknown},
+
+		"with -cover":                       {bwrap + "FAIL\ncoverage: 0.0% of statements\n" + crash, fact.Unknown},
+		"with -v -cover":                    {verbose + "FAIL\n" + noCode + crash, fact.Unknown},
+		"with -coverpkg":                    {"\texample.org/m/b\t\tcoverage: 0.0% of statements\n" + verbose + "FAIL\ncoverage: 0.0% of statements in ./...\n" + crash, fact.Unknown},
+		"in the folder of a package":        {bwrap + "FAIL\nexit status 1\nFAIL\texample.org/m/a\t0.12s\n", fact.Unknown},
+		"two folders":                       {"PASS\nok  \texample.org/m/b\t0.1s\n" + bwrap + "FAIL\nexit status 1\nFAIL\texample.org/m/a\t0.12s\n", fact.Unknown},
+		"one of them has no tests":          {"\ntesting: warning: no tests to run\nPASS\nok  \texample.org/m/b\t0.1s [no tests to run]\n" + verbose + end, fact.Unknown},
+		"a package without tests behind it": {verbose + end[:len(end)-5] + "\texample.org/m/b\t\tcoverage: 0.0% of statements\nFAIL\n", fact.Unknown},
+		"another test prints a line":        {"=== RUN   TestE\nan open line\n--- PASS: TestE (0.00s)\n" + verbose + end, fact.Unknown},
+		"tests beside each other": {"=== RUN   TestC\n=== PAUSE TestC\n=== RUN   TestE\n=== PAUSE TestE\n=== CONT  TestC\n=== RUN   TestC/a\n=== PAUSE TestC/a\n" +
+			"=== RUN   TestC/b\n=== PAUSE TestC/b\n=== CONT  TestC/a\n=== CONT  TestE\n    c_test.go:4: x\n--- PASS: TestE (0.00s)\n=== CONT  TestC/b\n=== NAME  TestC/a\n" +
+			"    c_test.go:3: bwrap: setting up uid map: Read-only file system\n--- FAIL: TestC (0.00s)\n    --- PASS: TestC/b (0.00s)\n    --- FAIL: TestC/a (0.00s)\n" + end, fact.Unknown},
+
+		"the package itself says something":   {bwrap + "FAIL\n" + leak + crash, fact.Fail},
+		"the same with -v":                    {verbose + "FAIL\n" + leak + crash, fact.Fail},
+		"the same with -cover":                {verbose + "FAIL\n" + noCode + leak + crash, fact.Fail},
+		"the same in its folder":              {bwrap + "FAIL\n" + leak + "exit status 1\nFAIL\texample.org/m/a\t0.12s\n", fact.Fail},
+		"the same, set in":                    {bwrap + "FAIL\n        " + leak + crash, fact.Fail},
+		"log.Fatal behind the tests":          {bwrap + "FAIL\n" + fatal + crash, fact.Fail},
+		"the same, and -v":                    {verbose + "FAIL\n" + fatal + crash, fact.Fail},
+		"an exit of the package's own":        {bwrap + "FAIL\nexit status 3\nFAIL\texample.org/m/a\t0.12s\n", fact.Fail},
+		"another command failed before it":    {"3 files are not formatted\n" + bwrap + end, fact.Fail},
+		"the same with -v before it":          {"3 files are not formatted\n" + verbose + end, fact.Fail},
+		"another command between two":         {bwrap + end + "3 files are not formatted\n" + verbose + end, fact.Fail},
+		"something beside the tests":          {bwrap + "3 files are not formatted\n" + chown + end, fact.Fail},
+		"the same behind one with -v":         {verbose + "3 files are not formatted\n" + end, fact.Fail},
+		"make failed before it":               {"make: *** [lint] Error 1\n" + bwrap + end, fact.Fail},
+		"make failed twice":                   {bwrap + end + "make: *** [lint] Error 1\nmake: *** [test] Error 1\n", fact.Fail},
+		"a program failed behind it":          {bwrap + end + "exit status 1\n", fact.Fail},
+		"tests that came to no package":       {bwrap + end + "PASS\n", fact.Fail},
+		"a program failed before it":          {"exit status 1\n" + bwrap + end, fact.Fail},
+		"a program failed between two":        {bwrap + end + "exit status 1\n" + verbose + end, fact.Fail},
+		"another command says PASS and FAIL":  {bwrap + end + "PASS\nFAIL\n", fact.Fail},
+		"another command says FAIL":           {bwrap + end + "FAIL\n", fact.Fail},
+		"another command says FAIL before it": {"FAIL\n" + bwrap + end, fact.Fail},
+		"a test that did not end":             {verbose + "=== RUN   TestE\n" + end, fact.Fail},
+		"another command behind a benchmark":  {"=== RUN   BenchmarkE\nBenchmarkE-8   \t100\t3 ns/op\nPASS\nok  \texample.org/m/b\t0.1s\n3 files are not formatted\n" + verbose + end, fact.Fail},
+		"the words before any message":        {"=== RUN   TestA\n    bwrap: setting up uid map: Read-only file system\n--- FAIL: TestA (0.00s)\n" + end, fact.Fail},
 
 		"something else failed behind it":     {bwrap + end + "3 files are not formatted\n", fact.Fail},
 		"the same, and it says FAIL":          {bwrap + end + "3 files are not formatted\nFAIL\n", fact.Fail},
@@ -295,9 +337,14 @@ func TestWhatNoTestGetsHereIsNotAFailure(t *testing.T) {
 		if got := decide(c, e, false, nil, false); got.result != fact.Fail {
 			t.Errorf("%s: %v on the machine itself", name, got.result)
 		}
-		for _, part := range []string{"go test ./... 2>&1 | tail -20", "go test ./... >log || grep FAIL log"} {
+		for _, part := range []string{"go test ./... 2>&1 | tail -20", "go test ./... >log || grep FAIL log", "go test -v ./...|cut -c1-40", `x="$(go test ./... |& fold)"; echo "$x"`, `go test ./a; x="$(go test ./b | fold)"`, "./check.sh 2>&1 | uniq"} {
 			if got := decide(one("1", "ci", part), e, true, nil, false); got.result != fact.Fail {
 				t.Errorf("%s: %v, although %s may leave out a failure", name, got.result, part)
+			}
+		}
+		for _, whole := range []string{"git archive HEAD | tar -x -C d && cd d && go test ./...", `go test -run 'TestA|TestB' ./... && go test -run "^(TestC|TestD)$" ./... || go test -run E\|F ./... # a | b`} {
+			if got := decide(one("1", "ci", whole), e, true, nil, false); got.result != x.want {
+				t.Errorf("%s: %v, want %v from %s", name, got.result, x.want, whole)
 			}
 		}
 		e.Exit = 0
@@ -333,6 +380,7 @@ func TestARefusedTestExplainsOnlyItsOwnLines(t *testing.T) {
 		"a count":                        {fact.Fail, []fact.Expect{x("lines", ">=", "40")}},
 		"a value that is not there":      {fact.Fail, []fact.Expect{x("jsonpath", "==", "3")}},
 		"a word that must not be there":  {fact.Fail, []fact.Expect{x("stdout", "excludes", "--- PASS: TestE")}},
+		"a refused one's own FAIL":       {fact.Fail, []fact.Expect{x("stdout", "excludes", "--- FAIL: TestA")}},
 		"another exit":                   {fact.Fail, []fact.Expect{x("exit", "==", "3")}},
 		"a refused one and another line": {fact.Fail, []fact.Expect{x("stdout", "contains", "PASS: TestA"), x("stdout", "contains", "PASS: TestF")}},
 	} {

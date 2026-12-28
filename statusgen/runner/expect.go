@@ -385,8 +385,11 @@ var (
 	partRe  = regexp.MustCompile(`\b(?:tail|head|[ef]?grep|sed|awk)\b`)
 	goEndRe = regexp.MustCompile(`^(?:ok  |\?   |FAIL)\t\S+(\t[0-9.]+s$)?`)
 	saidRe  = regexp.MustCompile(`^ *[^\s:]+\.go:\d+: `) // how a message of a test begins
-	// what a runner of go test still says behind it
-	echoRe     = regexp.MustCompile(`^(?:\s*|exit status \d+|make(?:\[\d+\])?: \*\*\* \[.*\] Error \d+)$`)
+	// what go test itself says beside its tests and packages. In the folder of a package it also says the exit
+	// of the tests, which is 1
+	goSaysRe = regexp.MustCompile(`^(?:PASS|testing: warning: no tests to run|(?:\t\S+\t\t)?coverage: .*)$`)
+	// a part of a command in which a | is no pipe
+	noPipeRe   = regexp.MustCompile(`'[^']*'|"(?:\\.|[^"\\$` + "`" + `]|\$[^("])*\$?"|(?m:(?:^|\s)#.*$)|\\.|\|\|`)
 	testNameRe = regexp.MustCompile(`\b(?:Test|Fuzz|Example|Benchmark)[\w/.#=,:+-]*`)
 )
 
@@ -394,7 +397,7 @@ var (
 // name, and each thing that c expects and did not get is the exit or the word of one of those tests. In doubt
 // c failed.
 func refused(c fact.Check, e evidence) string {
-	if partRe.MatchString(c.Run) {
+	if partRe.MatchString(c.Run) || strings.Contains(noPipeRe.ReplaceAllString(c.Run[behindTests(c.Run):], ""), "|") {
 		return ""
 	}
 	words, belongs := refusedAll(e.both())
@@ -413,11 +416,22 @@ func refused(c fact.Check, e evidence) string {
 	return words
 }
 
+// behindTests returns the place in a command from which on a pipe may hide a part of what the tests say: the
+// first go test, or the beginning if a script calls it.
+func behindTests(run string) int {
+	if at := goTestRe.FindStringIndex(run); at != nil {
+		return at[0]
+	}
+	return 0
+}
+
 // refusedAll returns those words if they are in the own message of every test that failed, nothing but failed
-// tests made a go test fail, and nothing else was said behind the last one. A crash, a build that failed or one
-// test that failed for another reason leaves it "". belongs tells the tests that they explain: one that failed,
+// tests made a go test fail, and nobody else said anything. A crash, a build that failed, one test that failed
+// for another reason or one line that is neither go's nor a test's leaves it "": it may be the reason of another
+// command, or of the package itself behind its tests. belongs tells the tests that they explain: one that failed,
 // and a part that one of them did not get to. The output does not tell t.Log from t.Error, so any message
-// without the words counts as an error of its own. An error inside the same message can't be told apart.
+// without the words counts as an error of its own. What fails without a word, and an error inside the message
+// that has the words, can't be told apart.
 func refusedAll(out []byte) (words string, belongs func(string) bool) {
 	type test struct {
 		failed, inner bool // inner: a part of it failed
@@ -426,17 +440,18 @@ func refusedAll(out []byte) (words string, belongs func(string) bool) {
 		other         bool // a message was without them
 		words         string
 	}
-	tests, now, in, seen := map[string]*test{}, "", 0, false // in: how far the lines of now are indented
-	ended := false                                           // the tests said FAIL themselves, which they do not after a crash
-	behind := 0                                              // since the last FAIL: 1 only packages that pass, 2 anything else
-	explained := map[string]bool{}                           // true: it had the words itself
+	tests, now, in := map[string]*test{}, "", 0 // in: how far the lines of now are indented
+	ended := false                              // the tests said FAIL themselves, which they do not after a crash
+	running := false                            // -v names each test when it starts: what follows is said by the tests
+	tail := ""                                  // the last line of go test itself since its last FAIL
+	explained := map[string]bool{}              // true: it had the words itself
 	for line := range strings.Lines(string(out)) {
 		line = strings.TrimRight(line, "\r\n")
 		if m := goTurnRe.FindStringSubmatch(line); m != nil {
 			if now, in = m[3], len(m[1])+4; tests[now] == nil {
 				tests[now] = &test{}
 			}
-			tests[now].failed, ended, behind = tests[now].failed || m[2] == "FAIL", false, 2
+			tests[now].failed, ended, running = tests[now].failed || m[2] == "FAIL", false, m[2] == ""
 			continue
 		}
 		if strings.HasPrefix(line, "panic: ") {
@@ -444,12 +459,12 @@ func refusedAll(out []byte) (words string, belongs func(string) bool) {
 		}
 		if m := goEndRe.FindStringSubmatch(line); m != nil {
 			failed := slices.DeleteFunc(slices.Sorted(maps.Keys(tests)), func(name string) bool { return !tests[name].failed })
-			behind = 1
+			tail = line
 			if !strings.HasPrefix(line, "FAIL") && len(failed) > 0 {
 				return "", nil // a test printed this line
 			}
 			if strings.HasPrefix(line, "FAIL") {
-				if m[1] == "" || len(failed) == 0 || !ended {
+				if m[1] == "" || len(failed) == 0 || !ended || running {
 					return "", nil
 				}
 				for _, name := range failed {
@@ -466,21 +481,23 @@ func refusedAll(out []byte) (words string, belongs func(string) bool) {
 					}
 					words, explained[name] = cmp.Or(words, t.words), t.last
 				}
-				seen, behind = true, 0
 			}
-			tests, now, ended = map[string]*test{}, "", false
+			tests, now, ended, running = map[string]*test{}, "", false, false
 			continue
 		}
-		switch {
-		case line == "FAIL":
-			if ended = true; behind == 1 {
-				behind = 0
+		if line == "FAIL" {
+			if len(tests) == 0 && !strings.Contains(tail, "\t") {
+				return "", nil // go test says it behind tests or packages, so another command does
 			}
-		case !echoRe.MatchString(line):
-			behind = 2
+			ended, tail = len(tests) > 0, ""
 		}
 		for indent := len(line) - len(strings.TrimLeft(line, " ")); now != "" && indent < in; in -= 4 {
 			now = now[:max(0, strings.LastIndex(now, "/"))] // it goes on with the outer test, or beside all
+		}
+		if now == "" && !running && line != "FAIL" && strings.TrimSpace(line) != "" {
+			if tail = line; !goSaysRe.MatchString(line) && !(ended && line == "exit status 1") {
+				return "", nil
+			}
 		}
 		if t := tests[now]; t != nil {
 			t.told = true
@@ -492,7 +509,7 @@ func refusedAll(out []byte) (words string, belongs func(string) bool) {
 			}
 		}
 	}
-	if !seen || behind != 0 {
+	if len(tests) > 0 || tail != "" && !strings.HasPrefix(tail, "FAIL") {
 		return "", nil
 	}
 	return words, func(name string) bool {
