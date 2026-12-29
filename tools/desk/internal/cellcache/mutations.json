@@ -730,8 +730,8 @@
     {
       "name": "a missing size in GB is rounded down",
       "file": "internal/cellcache/partial.go",
-      "old": "if n%tenth > 0 {",
-      "new": "if false {"
+      "old": "withGB(n, tenthGB-1)",
+      "new": "withGB(n, 0)"
     }
   ]
 }
