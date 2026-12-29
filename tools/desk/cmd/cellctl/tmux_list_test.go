@@ -66,6 +66,46 @@ func TestTmuxUnreadableIsNotAbsent(t *testing.T) {
 	}
 }
 
+// From tmux 3.7a somebody else's session may keep a ":" in its name, and its line then splits at the
+// wrong place. Whatever the pieces are, the window is never taken for the cell's own: here the ids
+// match, as after a restart of the tmux server, and the session reads as the cell's.
+// regression: tmux-foreign-colon
+func TestTmuxForeignColonNotOurs(t *testing.T) {
+	for _, line := range []string{
+		"@7:90:sample-cell:x:sample-worker-desk\n",  // session "sample-cell:x"
+		"@7:90:sample-cell:sample-worker-desk:sh\n", // session "sample-cell:sample-worker-desk"
+		"@7:90:sample-cell::sample-worker-desk\n",   // session "sample-cell:"
+	} {
+		w := newLCWorld(t)
+		w.cadenceRole("worker-desk", "tmux")
+		var calls []string
+		w.lc.probes.cockpit = liveCockpit{run: func(name string, args ...string) ([]byte, error) {
+			calls = append(calls, args[0])
+			return []byte(line), nil
+		}}
+		if _, err := w.down("worker-desk"); err == nil || !strings.Contains(err.Error(), "is named") {
+			t.Errorf("%q: down: %v; want the window refused by its name", line, err)
+		}
+		if strings.Join(calls, " ") != "list-windows" {
+			t.Errorf("%q: tmux was asked for %v, want the list only", line, calls)
+		}
+	}
+
+	bin, killed := t.TempDir(), filepath.Join(t.TempDir(), "killed")
+	stub := "#!/bin/sh\ncase $1 in list-windows) echo '@42:90:other:cell:comms' ;; *) echo \"$@\" >" + killed + " ;; esac\n"
+	if err := os.WriteFile(filepath.Join(bin, "tmux"), []byte(stub), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":/usr/bin:/bin")
+	err := (&Cell{Name: "sample"}).closeCommsSurface(&commsSurface{Cockpit: "tmux", Handle: "@42", Label: "comms"})
+	if err == nil || !strings.Contains(err.Error(), "identity changed") {
+		t.Errorf("comms down: %v; want the window refused by its name", err)
+	}
+	if _, err := os.Stat(killed); !os.IsNotExist(err) {
+		t.Errorf("comms down closed a window that is not its own (%v)", err)
+	}
+}
+
 // The real tmux, asked by a client without a UTF-8 locale and by one with it.
 // regression: tmux-locale
 func TestTmuxWindowsAnyLocale(t *testing.T) {
@@ -92,7 +132,7 @@ func TestTmuxWindowsAnyLocale(t *testing.T) {
 			return cmd.Output()
 		}
 	}
-	start := []string{"new-session", "-d", "-P", "-F", "#{window_id}", "-s", "sample:cell", "-n", "sample:worker-desk", "sleep 60"}
+	start := []string{"new-session", "-d", "-P", "-F", "#{window_id}", "-s", "sample-cell", "-n", "sample:worker-desk", "sleep 60"}
 	id, err := run("C")("tmux", start...)
 	if err != nil {
 		t.Fatalf("starting a private tmux server: %v", err)
@@ -104,7 +144,7 @@ func TestTmuxWindowsAnyLocale(t *testing.T) {
 			t.Fatalf("locale %q: %v, %v", locale, ws, err)
 		}
 		w := ws[0]
-		if w.ID != strings.TrimSpace(string(id)) || w.Name != "sample:worker-desk" || w.Session != "sample_cell" || w.PanePID <= 1 {
+		if w.ID != strings.TrimSpace(string(id)) || w.Name != "sample:worker-desk" || w.Session != "sample-cell" || w.PanePID <= 1 {
 			t.Errorf("locale %q: %+v", locale, w)
 		}
 		l, err := liveCockpit{run: run(locale)}.Live(surfaceReceipt{Cockpit: "tmux", Surface: w.ID})

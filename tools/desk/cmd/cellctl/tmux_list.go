@@ -16,9 +16,14 @@ type tmuxWindow struct {
 
 // tmuxWindowsFormat is the one format cellctl reads several tmux fields from. The separator is
 // printable, because tmux prints a tab (and any other control character) as "_" to a client
-// without a UTF-8 locale, where LC_ALL is C or no locale is set at all. ":" cannot make a line
-// ambiguous: an id and a pid never hold one, tmux replaces it in a session name, and the window
-// name, which may hold anything, comes last.
+// without a UTF-8 locale, where LC_ALL is C or no locale is set at all. An id and a pid
+// never hold a ":", and the window name, which may hold anything, comes last. The session name of
+// a cell holds none either: loadCell refuses a TMUX_SESSION with one (sessionNameColon), and the
+// default is <cell>-cell with a cell name of [a-z0-9-]. tmux gives no such guarantee: from 3.7a
+// it keeps a ":" in a session name, where older versions put "_" or refuse the name. So the line of
+// somebody else's session may split at the wrong ":". Its window id and pid are right even then,
+// and its window name comes out with a ":" in it, which no window cellctl opens has: a caller
+// that finds its window by id and compares the name refuses such a line.
 const tmuxWindowsFormat = "#{window_id}:#{pane_pid}:#{session_name}:#{window_name}"
 
 // tmuxWindows lists every window of the tmux server. Each caller decides from the list that a

@@ -128,12 +128,15 @@ type drainReport struct {
 	Silent []string
 }
 
+// silentStop is what a stop's plan line adds for a desk a fallback record stands in for.
+const silentStop = "; its desk wrote no handoff record in time"
+
 // silentNote names the desks a fallback record stands in for, "" for none.
 func silentNote(silent []string) string {
 	if len(silent) == 0 {
 		return ""
 	}
-	return "no handoff record from " + strings.Join(silent, ", ") + ": cellctl wrote a fallback naming what it measured"
+	return "no handoff record in time from " + strings.Join(silent, ", ") + ": cellctl wrote a fallback naming what it measured"
 }
 
 // drain is pause → wait (polling at most every 10s) for each targeted role to measure idle and
@@ -214,7 +217,7 @@ func (l *interimLifecycle) drain(o drainOpts) drainReport {
 			if rd.HarnessUnmeasured {
 				a := stopAction(cell, role, rd)
 				if silent {
-					a.Summary += "; its desk wrote no handoff record"
+					a.Summary += silentStop
 				}
 				rep.Confirm = append(rep.Confirm, a)
 				continue
@@ -327,13 +330,18 @@ func (l *interimLifecycle) drainNowPlan(roles []string, since time.Time, handoff
 		if err != nil {
 			return nil, refuseWith(cellop.ReasonUnmeasured, "%s: cadence checkpoint: %v", role, err)
 		}
+		note := ""
 		if cr.Held || len(held) > 0 {
 			wait := deadline.Sub(l.now())
 			if wait < 0 {
 				wait = 0
 			}
-			if _, _, err := l.Handoff(role, since, wait, held, true); err != nil {
+			_, own, err := l.Handoff(role, since, wait, held, true)
+			if err != nil {
 				return nil, err
+			}
+			if !own {
+				note = silentStop
 			}
 		}
 		for _, cl := range held {
@@ -345,7 +353,7 @@ func (l *interimLifecycle) drainNowPlan(roles []string, since time.Time, handoff
 		}
 		actions = append(actions, cellop.Action{
 			ID: "stop-now:" + role, Cell: cell,
-			Summary:       "stop " + role + " now, without waiting for idle (close its one surface); harness idleness was NOT measured",
+			Summary:       "stop " + role + " now, without waiting for idle (close its one surface); harness idleness was NOT measured" + note,
 			Preconditions: []cellop.Precondition{{Key: "claims:" + role, Value: claimKeys(held)}},
 		})
 	}

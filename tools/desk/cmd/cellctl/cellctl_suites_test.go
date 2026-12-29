@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -56,6 +57,10 @@ func runCellctlSuiteFrom(t *testing.T, start suiteStart, suite string, tools []s
 	ctx, cancel := context.WithTimeout(context.Background(), start.limit)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "bash", append([]string{script}, args...)...)
+	// A suite that runs out of time is asked to end first, so that its EXIT trap still stops the
+	// tmux servers and programs it started; it is killed if it has not ended a minute later.
+	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+	cmd.WaitDelay = time.Minute
 	tmp, err := os.MkdirTemp("", "cellctl-suite-")
 	if err != nil {
 		t.Fatal(err)

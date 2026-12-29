@@ -70,7 +70,7 @@ func TestDrainWaitsForEveryDeskAtOnce(t *testing.T) {
 		if !strings.Contains(detailOf(rep.Result), role) {
 			t.Errorf("the result does not name the silent %s: %q", role, detailOf(rep.Result))
 		}
-		if !strings.Contains(rep.Confirm[i].Summary, "wrote no handoff record") {
+		if !strings.Contains(rep.Confirm[i].Summary, "wrote no handoff record in time") {
 			t.Errorf("the operator is not told %s was silent: %s", role, rep.Confirm[i].Summary)
 		}
 		if !strings.Contains(w.record(role), "written-by: cellctl drain (fallback") {
@@ -128,7 +128,7 @@ func TestDrainTimeoutKeepsBusyNamesSilent(t *testing.T) {
 	if len(w.stops) != 0 || len(w.closes()) != 0 || len(w.claims) != 1 || len(rep.Confirm) != 0 {
 		t.Fatalf("the busy role was touched: stops %v closes %v claims %v", w.stops, w.closes(), w.claims)
 	}
-	if d := detailOf(r); !strings.Contains(d, "with worker-desk in flight") || !strings.Contains(d, "no handoff record from review-desk") {
+	if d := detailOf(r); !strings.Contains(d, "with worker-desk in flight") || !strings.Contains(d, "no handoff record in time from review-desk") {
 		t.Fatalf("detail %q", d)
 	}
 }
@@ -186,6 +186,29 @@ func TestDrainKeepsDesksOwnRecord(t *testing.T) {
 	for _, a := range rep.Confirm {
 		if strings.Contains(a.Summary, "no handoff record") {
 			t.Fatalf("a desk that wrote its record is reported silent: %s", a.Summary)
+		}
+	}
+}
+
+// The plan of a stop that does not wait for idle says which desks a fallback record stands in for.
+// regression: drain-now-names-silent
+func TestDrainNowNamesSilent(t *testing.T) {
+	w := newLCWorld(t)
+	w.interactiveRole("worker-desk", "tmux")
+	w.interactiveRole("review-desk", "tmux")
+	w.onSleep = func(n int) {
+		if n == 1 {
+			w.deskWrites("worker-desk")
+		}
+	}
+	actions, err := w.lc.drainNowPlan([]string{"worker-desk", "review-desk", "verify-desk"}, w.clock, time.Minute, "")
+	if err != nil || len(actions) != 3 {
+		t.Fatalf("plan %+v, %v", actions, err)
+	}
+	// verify-desk is down, so nobody waited for a record of its.
+	for i, silent := range []bool{false, true, false} {
+		if got := strings.Contains(actions[i].Summary, "wrote no handoff record in time"); got != silent {
+			t.Errorf("%s named silent: %v, want %v: %s", actions[i].ID, got, silent, actions[i].Summary)
 		}
 	}
 }

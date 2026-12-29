@@ -1,5 +1,5 @@
 {
-  "test": "go test ./cmd/cellctl -count=1 -timeout 300s -run '^(TestLifecycleTransitions|TestResumeLeavesForeignStops|TestRecordedResumeNotExecuted|TestPerRoleDownClosesOneSurface|TestIdleSignalPerMode|TestDrainWaitsForInFlight|TestDrainTimeoutDoesNotStop|TestInterimMappingPinned|TestDrainEmitsCellOpV1|TestPauseResumeDrainRefuseOffTTY|TestDrainNowInteractiveOnly|TestPerRoleDownRefusesUnpausedRole|TestLiftAfterStopUsesAppliedStops|TestPlanActionRoleChecked|TestSurfaceLabelPerCockpit|TestReceiptNameOldHerdrLabel|TestHerdrDownNewLabel|TestHerdrDownOldLabel|TestHerdrDownForeignLabel|TestDrainWaitsForEveryDeskAtOnce|TestDrainTimeoutCoversHandoffWait|TestDrainTimeoutKeepsBusyNamesSilent|TestDrainDeskBusyAgainStaysUp|TestDrainKeepsDesksOwnRecord|TestTmuxWindowsFields|TestTmuxUnreadableIsNotAbsent|TestTmuxFieldsReadInOnePlace|TestTmuxWindowsAnyLocale)$'",
+  "test": "go test ./cmd/cellctl -count=1 -timeout 300s -run '^(TestLifecycleTransitions|TestResumeLeavesForeignStops|TestRecordedResumeNotExecuted|TestPerRoleDownClosesOneSurface|TestIdleSignalPerMode|TestDrainWaitsForInFlight|TestDrainTimeoutDoesNotStop|TestInterimMappingPinned|TestDrainEmitsCellOpV1|TestPauseResumeDrainRefuseOffTTY|TestDrainNowInteractiveOnly|TestPerRoleDownRefusesUnpausedRole|TestLiftAfterStopUsesAppliedStops|TestPlanActionRoleChecked|TestSurfaceLabelPerCockpit|TestReceiptNameOldHerdrLabel|TestHerdrDownNewLabel|TestHerdrDownOldLabel|TestHerdrDownForeignLabel|TestDrainWaitsForEveryDeskAtOnce|TestDrainTimeoutCoversHandoffWait|TestDrainTimeoutKeepsBusyNamesSilent|TestDrainDeskBusyAgainStaysUp|TestDrainKeepsDesksOwnRecord|TestTmuxWindowsFields|TestTmuxUnreadableIsNotAbsent|TestTmuxFieldsReadInOnePlace|TestTmuxWindowsAnyLocale|TestTmuxForeignColonNotOurs|TestSessionNameColonRefused|TestDrainNowNamesSilent)$'",
   "control": {
     "name": "invert the one-close assertion",
     "file": "cmd/cellctl/lifecycle_test.go",
@@ -210,6 +210,36 @@
       "file": "cmd/cellctl/tmux_list.go",
       "old": "\tf := strings.SplitN(line, \":\", 4)",
       "new": "\tf := strings.SplitN(line, \"\\t\", 4)"
+    },
+    {
+      "name": "11d session-name-colon: the loader takes a session name with a colon",
+      "file": "cmd/cellctl/cell.go",
+      "old": "\tif strings.Contains(c.Session, \":\") {",
+      "new": "\tif false {"
+    },
+    {
+      "name": "11e session-name-colon: set writes a session name with a colon",
+      "file": "cmd/cellctl/set.go",
+      "old": "\t\tif strings.Contains(value, \":\") {",
+      "new": "\t\tif false {"
+    },
+    {
+      "name": "11f tmux-foreign-colon: a window is taken by its id and session alone",
+      "file": "cmd/cellctl/role_surface.go",
+      "old": "\tif live.Name != rec.Name {",
+      "new": "\tif false {"
+    },
+    {
+      "name": "11g tmux-foreign-colon: the comms teardown takes a window by its id alone",
+      "file": "cmd/cellctl/comms_startup.go",
+      "old": "\t\t\tif w.Name != s.Label {",
+      "new": "\t\t\tif false {"
+    },
+    {
+      "name": "11h drain-now-names-silent: the plan does not name a silent desk",
+      "file": "cmd/cellctl/drain.go",
+      "old": "\t\t\tif !own {",
+      "new": "\t\t\tif false {"
     }
   ]
 }
