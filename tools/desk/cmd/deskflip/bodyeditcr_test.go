@@ -139,9 +139,8 @@ func TestBodyEdit_CIRedStillRefuses(t *testing.T) {
 
 // The refusal for a claimed-but-failed class names the clause, so the reviewer can fix it.
 func TestBodyEditRefusalNamesTheClause(t *testing.T) {
-	err := bodyEditCRCleared("reviewer[bot]",
-		reviewInfo{State: "CHANGES_REQUESTED", CommitID: headSHA, Body: bodyEditCRBody(), SubmittedAt: bodyCRAt},
-		nil, headSHA, liveBodyRead{Body: bodyAfterEdit})
+	cr := deskkit.Review{Author: deskkit.Account{Login: "reviewer[bot]"}, State: "CHANGES_REQUESTED", CommitID: headSHA, Body: bodyEditCRBody(), SubmittedAt: bodyCRAt}
+	err := deskkit.ClearedAtHead([]deskkit.Review{cr}, cr.Author, headSHA, deskkit.LiveBody{Body: bodyAfterEdit}, nil)(0)
 	if err == nil || !strings.Contains(err.Error(), "body-edit re-verification class") {
 		t.Fatalf("err = %v, want a refusal naming the body-edit class", err)
 	}

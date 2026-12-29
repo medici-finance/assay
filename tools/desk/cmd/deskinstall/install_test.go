@@ -232,7 +232,7 @@ func TestExtractSkipsTarManifest(t *testing.T) {
 	}
 	dest := t.TempDir()
 	placed := map[string]string{}
-	if err := extractTarGz(dest, buf.Bytes(), placed); err != nil {
+	if err := extractTarGz(dest, buf.Bytes(), false, placed); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(dest, destManifestName)); !os.IsNotExist(err) {
