@@ -3355,6 +3355,21 @@
       "state": "pending"
     },
     {
+      "executable": "codex-login.sh",
+      "path": "fleet/deploy/codex-login.sh",
+      "kind": "script",
+      "module": "bash",
+      "release": "repo tooling; run by an operator from a checkout to put a Codex login into the fleet's pool; not released",
+      "consumers": [
+        "fleet/SETUP.md"
+      ],
+      "parser": "bash manual flag loop",
+      "complexity": "simple",
+      "basis": "65 lines, 4 flags",
+      "owner": "desktools-v2/87",
+      "state": "pending"
+    },
+    {
       "executable": "install.sh",
       "path": "fleet/deploy/install.sh",
       "kind": "script",

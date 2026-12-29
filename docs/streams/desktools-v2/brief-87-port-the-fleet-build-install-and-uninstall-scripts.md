@@ -32,6 +32,7 @@ consumers:
   - "fleet/deploy/build.sh: follow-up desktools-v2/87 (transparent adapter to the Go verb)"
   - "fleet/deploy/install.sh: follow-up desktools-v2/87 (transparent adapter to the Go verb)"
   - "fleet/deploy/uninstall.sh: follow-up desktools-v2/87 (transparent adapter to the Go verb)"
+  - "fleet/deploy/codex-login.sh: follow-up desktools-v2/87 (transparent adapter to the Go verb)"
   - "fleet/cmd/fleet: follow-up desktools-v2/87 (image, install and uninstall verbs)"
   - "fleet/README.md: follow-up desktools-v2/87 (quoted usage reconciled)"
   - "docs/streams/desktools-v2/cli-migration.json: follow-up desktools-v2/87 (owned rows flip to migrated)"
@@ -39,6 +40,7 @@ files:
     - fleet/deploy/build.sh
     - fleet/deploy/install.sh
     - fleet/deploy/uninstall.sh
+    - fleet/deploy/codex-login.sh
     - fleet/deploy/lib.sh
     - fleet/cmd/fleet/cli_test.go
     - tools/desk/internal/clicontract/testdata/mutations/desktools-v2-87.json
@@ -108,6 +110,7 @@ files:
 - `fleet/deploy/build.sh` — builds the container images; parser: bash manual flag loop, 5 flags. Target: the fleet command.
 - `fleet/deploy/install.sh` — installs or updates the fleet in a cluster; parser: bash manual flag loop, 5 flags. Target: the fleet command.
 - `fleet/deploy/uninstall.sh` — removes it; parser: bash manual flag loop, 2 flags. Target: the fleet command.
+- `fleet/deploy/codex-login.sh` — signs in to Codex on the operator's own computer and puts the login into the fleet's pool; parser: bash manual flag loop, 4 flags. Target: the fleet command.
 - `fleet/deploy/lib.sh` — the cluster choice and ownership checks that install and uninstall share.
 - `fleet/cmd/fleet/cli_test.go` (planned) — created by /86; its three contract tests gain these verbs' cases.
 - `tools/desk/internal/clicontract/testdata/mutations/desktools-v2-87.json` (planned) — muhar mutation spec.
