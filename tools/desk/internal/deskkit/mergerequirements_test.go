@@ -249,7 +249,7 @@ func pushRule(total int, actors ...any) map[string]any {
 
 // readReqs runs ReadMergeRequirements against scripted answers, an "ERR" answer failing the
 // request, and returns the queries it sent.
-func readReqs(t *testing.T, answers ...string) (*MergeRequirements, error, []string) {
+func readReqs(t *testing.T, answers ...string) (*MergeRequirements, []string, error) {
 	t.Helper()
 	var sent []string
 	m, err := ReadMergeRequirements(func(body, out any) error {
@@ -266,7 +266,7 @@ func readReqs(t *testing.T, answers ...string) (*MergeRequirements, error, []str
 		*out.(*json.RawMessage) = json.RawMessage(a)
 		return nil
 	}, "o", "r", 7)
-	return m, err, sent
+	return m, sent, err
 }
 
 // The push restriction reads as closed only on a whole list that does not name the reading App;
@@ -298,7 +298,7 @@ func TestReadReaderPush(t *testing.T) {
 		"not JSON":       {"<html>", ReaderPushUnread, "could not be decoded"},
 		"request failed": {"ERR", ReaderPushUnread, "HTTP 502"},
 	} {
-		m, err, sent := readReqs(t, met, c.answer)
+		m, sent, err := readReqs(t, met, c.answer)
 		if err != nil || len(m.Unmet()) != 0 || len(sent) != 2 {
 			t.Errorf("%s: err=%v unmet=%v requests=%d, want the met requirements after two requests", name, err, m.Unmet(), len(sent))
 			continue
@@ -313,12 +313,12 @@ func TestReadReaderPush(t *testing.T) {
 // The push restriction is read only for a change whose every requirement is met, and the
 // requirement read's own failure is still an error.
 func TestReadReqsOneRequestUnlessMet(t *testing.T) {
-	m, err, sent := readReqs(t, string(mrWire(t, "MERGEABLE", "REVIEW_REQUIRED", nil, nil)))
+	m, sent, err := readReqs(t, string(mrWire(t, "MERGEABLE", "REVIEW_REQUIRED", nil, nil)))
 	if err != nil || len(m.Unmet()) != 1 || m.Push != ReaderPushUnread || len(sent) != 1 {
 		t.Errorf("m=%+v err=%v requests=%d, want the unmet review after ONE request", m, err, len(sent))
 	}
 	for _, a := range []string{"ERR", `{"errors":[{"message":"boom"}]}`} {
-		if m, err, sent := readReqs(t, a); err == nil || m != nil || len(sent) != 1 {
+		if m, sent, err := readReqs(t, a); err == nil || m != nil || len(sent) != 1 {
 			t.Errorf("%s: m=%+v err=%v requests=%d, want an error after ONE request", a, m, err, len(sent))
 		}
 	}
