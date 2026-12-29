@@ -104,29 +104,25 @@ func TestEverySpellingOfTheRootAnswersTheSame(t *testing.T) {
 // Who asks on this computer has the checkout next door anyway. The board and the log of a job have other readers.
 func TestAQueueAskedForHereKnowsTheRepositoryNextDoor(t *testing.T) {
 	r := newRepo(t)
-	lib := repo{t, filepath.Join(filepath.Dir(r.dir), "lib"), r.now, r.me}
-	if err := os.Mkdir(lib.dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	lib.git("init", "-q", "-b", "main")
-	lib.write("docs/streams/beta/README.md", strings.Replace(r.read("docs/streams/alpha/README.md"), "alpha", "beta", 1))
-	lib.write("docs/streams/beta/brief-01-one.md", brief("01", "depends: []\n"))
+	next := repo{t, filepath.Join(filepath.Dir(r.dir), "lib"), r.now, r.me}
+	next.write("docs/streams/beta/README.md", "---\nstream: beta\ntitle: Beta\nserves: app\nstatus: active\npriority: P1\nrepo: acme/lib\n---\n# Beta\n\n## Briefs\n\n"+
+		"| # | Brief | Wave | Status | Verified | Reviewed |\n|---|---|---|---|---|---|\n| 01 | [One](brief-01-one.md) | 1 | done | - | - |\n")
 	r.write("docs/streams/graph-repos.yaml", "schema: graph-repos-v1\ncell: acme\nrepos:\n  app: {cell: acme, repo: acme/app}\n  lib: {cell: acme, repo: acme/lib}\n")
-	r.write("docs/streams/alpha/brief-03-three.md", brief("03", "depends: []\ngates: [{on: \"lib:beta/01\", type: build-dep}]\n"))
+	r.write("docs/streams/alpha/brief-03-three.md", brief("03", "depends: []\ngates: [{on: \"lib:beta/01\", type: build-dep, reason: it needs that}]\n"))
 	r.commit(worker, "wait for next door")
-	const here, kept = "lib:beta/01(unsatisfied)", "lib:beta/01(could-not-check)"
-	for _, c := range []struct {
-		env  string
-		want string
-	}{{"", here}, {"ASSAY_ALLOWED_REPOS=acme/app:public,acme/lib:private", here}, {"GITHUB_ACTIONS=true", kept}, {"GITLAB_CI=true", kept}} {
-		if _, out, errs := r.runIn([]string{c.env}, "eligibility"); !strings.Contains(out, c.want) {
-			t.Errorf("%s: want %s\n%s%s", c.env, c.want, out, errs)
+	const known, kept = "alpha/03  eligible", "lib:beta/01(could-not-check)"
+	for _, c := range []struct{ env, flag, want string }{
+		{"", "", known}, {"ASSAY_ALLOWED_REPOS=acme/app:public,acme/lib:private", "", known},
+		{"GITHUB_ACTIONS=true", "", kept}, {"GITLAB_CI=true", "", kept}, {"", "--ci-workflow-token", kept},
+	} {
+		if _, out, errs := r.runIn([]string{c.env}, strings.Fields("eligibility "+c.flag)...); !strings.Contains(out, c.want) {
+			t.Errorf("%s%s: want %s\n%s%s", c.env, c.flag, c.want, out, errs)
 		}
 	}
 	if code, out, errs := r.run(); code != Yes {
 		t.Fatalf("%d %s%s", code, out, errs)
 	}
-	if s := r.read("STATUS.md"); !strings.Contains(s, "alpha/03") || strings.Contains(s, "beta/01 is todo") {
+	if s := r.read("STATUS.md"); !strings.Contains(s, "Next-up: 1 of 1 that") {
 		t.Errorf("the board tells of next door:\n%s", s)
 	}
 }

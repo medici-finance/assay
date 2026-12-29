@@ -97,7 +97,6 @@ func (l *loader) loadBase(ctx context.Context, ref string) error {
 	slices.Sort(t.Changed)
 
 	b := newTree(t.Root, t.Now)
-	b.Here = t.Here
 	b.objects, b.listed, b.touching, b.failed = t.objects, t.listed, t.touching, t.failed
 	b.Rev, b.Repo, b.Config, b.Paths = mb.Hash, t.Repo, t.Config, old.kinds
 	bl := newLoader(&overlay{commit: old, head: l.src, changed: changed}, b)
