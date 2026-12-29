@@ -81,7 +81,8 @@ exchanged in one step. Only the deskinstall in that directory does this, not a c
 Programs there that the release does not ship are kept and named. An older release than the installed one is refused
 unless --allow-older is given, and so is any other when the installed build has no place in
 the release order. One install runs at a time; a second is refused. When the pinned release
-is installed but a program of it is missing or differs, it is installed again. Last,
+is installed but a program of it, or the MANIFEST.sha256 there, is missing, differs or has
+another mode or owner than it was placed with, it is installed again. Last,
 tools/plugin-sync.sh of the same commit, when there is one, runs as that user; sudo drops the
 environment, so --claude-config-dirs and --cells-root give it CLAUDE_CONFIG_DIRS and CELLS_ROOT.
 

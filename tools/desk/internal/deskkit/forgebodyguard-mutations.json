@@ -94,8 +94,8 @@
     {
       "name": "list a guard root as a known gap (the inventory must refuse an entry it never scans)",
       "file": "internal/deskkit/forgebodycap_guard_test.go",
-      "old": "\t\"cmd/deskinstall\": {",
-      "new": "\t\"cmd/desktoken\": {},\n\t\"cmd/deskinstall\": {"
+      "old": "\t\"../../deskd/internal/mcp\": {",
+      "new": "\t\"cmd/desktoken\": {},\n\t\"../../deskd/internal/mcp\": {"
     },
     {
       "name": "ignore the label lookup that switches strict mode on (the pairedversions root is scanned non-strict)",
@@ -110,16 +110,16 @@
       "new": ""
     },
     {
-      "name": "un-list a gap that still reads bodies uncapped (cmd/deskinstall)",
+      "name": "un-list a gap that still reads bodies uncapped (deskd/internal/comment)",
       "file": "internal/deskkit/forgebodycap_guard_test.go",
-      "old": "\t\"cmd/deskinstall\": {\n\t\t\"install.go:httpGet uncapped-body-read\",\n\t},\n",
+      "old": "\t\"../../deskd/internal/comment\": {\n\t\t\"github.go:UserWriter.Comment discarded-read-error\",\n\t\t\"github.go:UserWriter.Comment uncapped-body-read\",\n\t},\n",
       "new": ""
     },
     {
       "name": "list a tree that is not a forge reader as a gap as well (deskd/internal/serve, with its exact hits)",
       "file": "internal/deskkit/forgebodycap_guard_test.go",
-      "old": "\t\"cmd/deskinstall\": {",
-      "new": "\t\"../../deskd/internal/serve\": {\n\t\t\"v1_actions.go:decodeActionBody uncapped-body-read\",\n\t\t\"v1_actions.go:peekIntent discarded-read-error\",\n\t\t\"v1_actions.go:peekIntent uncapped-body-read\",\n\t\t\"v1_overrides.go:Overrides.handlePost uncapped-body-decode\",\n\t\t\"v1_terminal_actions.go:decodeStrict uncapped-body-decode\",\n\t},\n\t\"cmd/deskinstall\": {"
+      "old": "\t\"../../deskd/internal/mcp\": {",
+      "new": "\t\"../../deskd/internal/serve\": {\n\t\t\"v1_actions.go:decodeActionBody uncapped-body-read\",\n\t\t\"v1_actions.go:peekIntent discarded-read-error\",\n\t\t\"v1_actions.go:peekIntent uncapped-body-read\",\n\t\t\"v1_overrides.go:Overrides.handlePost uncapped-body-decode\",\n\t\t\"v1_terminal_actions.go:decodeStrict uncapped-body-decode\",\n\t},\n\t\"../../deskd/internal/mcp\": {"
     },
     {
       "name": "pin a gap's hit set without one of its reads (a read in a listed gap goes unreported)",

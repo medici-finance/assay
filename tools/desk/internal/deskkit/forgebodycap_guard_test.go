@@ -47,6 +47,7 @@ var forgeBodyGuardRoots = []string{
 	"cmd/desktoken",
 	"cmd/deskfleet",
 	"cmd/deskapps",
+	"cmd/deskinstall",
 	"internal/forgelabels",
 	// The release-pin checker is its own module (tools/pairedversions) and cannot import
 	// deskkit; it keeps a local readCapped with the same refuse-over-limit rule.
@@ -341,9 +342,6 @@ var forgeBodyGuardGaps = map[string][]string{
 		"github_filer.go:GitHubFiler.doRecord uncapped-body-read",
 		"github_filer.go:GitHubFiler.post uncapped-body-read",
 		"mcp.go:Server.Handler uncapped-body-decode",
-	},
-	"cmd/deskinstall": {
-		"install.go:httpGet uncapped-body-read",
 	},
 }
 

@@ -58,8 +58,8 @@
     {
       "name": "carries over what is not a regular file",
       "file": "cmd/deskinstall/pinned.go",
-      "old": "if !e.Type().IsRegular() {",
-      "new": "if false {"
+      "old": "if _, err := p.sound(from); err != nil {",
+      "new": "if _, err := p.sound(from); err != nil && !strings.Contains(err.Error(), \"mode L\") {"
     },
     {
       "name": "leaves the second directory behind",
@@ -274,8 +274,8 @@
     {
       "name": "keeps a program that others can change",
       "file": "cmd/deskinstall/pinned.go",
-      "old": "if err := p.owned(from); err != nil {",
-      "new": "if err := p.owned(from); false && err != nil {"
+      "old": "if _, err := p.sound(from); err != nil {",
+      "new": "if _, err := p.sound(from); false && err != nil {"
     },
     {
       "name": "no session of its own for the user's part",
@@ -388,8 +388,8 @@
     {
       "name": "accepts a link for an installed program",
       "file": "cmd/deskinstall/pinned.go",
-      "old": "if fi.Mode() != 0o755 {",
-      "new": "if fi.Mode().Perm() != 0o755 && fi.Mode().IsRegular() {"
+      "old": "if fi.Mode()&^0o755 != 0 {",
+      "new": "if fi.Mode().Perm()&^0o755 != 0 && fi.Mode().IsRegular() {"
     },
     {
       "name": "accepts an installed program that others can change",
@@ -484,14 +484,14 @@
     {
       "name": "does not see that a program cannot be run",
       "file": "cmd/deskinstall/pinned.go",
-      "old": "if fi.Mode() != 0o755 {",
-      "new": "if fi.Mode()&^0o777 != 0 {"
+      "old": "if mode != 0o755 {",
+      "new": "if false {"
     },
     {
       "name": "a download without a limit",
       "file": "cmd/deskinstall/install.go",
       "old": "httpGet(url, maxAssetBytes)",
-      "new": "httpGet(url, 0)"
+      "new": "httpGet(url, 1<<60)"
     },
     {
       "name": "waits for a stalled server",
@@ -534,6 +534,60 @@
       "file": "cmd/deskinstall/root_unix.go",
       "old": "ctx.Err() != nil && err != nil {",
       "new": "false && err != nil {"
+    },
+    {
+      "name": "accepts a setuid file",
+      "file": "cmd/deskinstall/pinned.go",
+      "old": "if fi.Mode()&^0o755 != 0 {",
+      "new": "if fi.Mode()&^os.ModeSetuid&^0o755 != 0 {"
+    },
+    {
+      "name": "does not look at the manifest itself",
+      "file": "cmd/deskinstall/pinned.go",
+      "old": "if mode, err := p.sound(list); err != nil {",
+      "new": "if mode, err := p.sound(list); false && err != nil {"
+    },
+    {
+      "name": "does not see that the manifest has another mode",
+      "file": "cmd/deskinstall/pinned.go",
+      "old": "} else if mode != 0o644 {",
+      "new": "} else if false {"
+    },
+    {
+      "name": "does not look at what the release does not ship",
+      "file": "cmd/deskinstall/pinned.go",
+      "old": "if listed[e.Name()] || e.Name() == destManifestName {",
+      "new": "if true {"
+    },
+    {
+      "name": "downloads although it would refuse",
+      "file": "cmd/deskinstall/pinned.go",
+      "old": "broken = p.complete(); errors.Is(broken, errKept) {",
+      "new": "broken = p.complete(); false {"
+    },
+    {
+      "name": "takes a script that ended the shells around it for done",
+      "file": "cmd/deskinstall/root_unix.go",
+      "old": "case c.ProcessState.ExitCode() == 0:",
+      "new": "case false:"
+    },
+    {
+      "name": "takes a script's own code for the report",
+      "file": "cmd/deskinstall/root_unix.go",
+      "old": " 100) r=1;;",
+      "new": ""
+    },
+    {
+      "name": "sends no SIGTERM first",
+      "file": "cmd/deskinstall/root_unix.go",
+      "old": "kill -TERM 0; sleep 2;",
+      "new": "sleep 2;"
+    },
+    {
+      "name": "waits three times as long after an interrupt",
+      "file": "cmd/deskinstall/root_unix.go",
+      "old": "asked.Add(userDelay)",
+      "new": "asked.Add(3 * userDelay)"
     }
   ]
 }
