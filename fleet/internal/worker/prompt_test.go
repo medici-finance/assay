@@ -1,9 +1,11 @@
 package worker
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/medici-finance/assay/fleet/internal/api"
+	"github.com/medici-finance/assay/fleet/internal/brief"
 )
 
 // The whole first message, so that nothing the model needs can go missing unseen.
@@ -17,5 +19,25 @@ func TestFirstMessage(t *testing.T) {
 	}
 	if s.Kind = "build"; jobPrompt(s) != top+rest {
 		t.Errorf("build:\n%s", jobPrompt(s))
+	}
+}
+
+// The builder is told what the controller holds back (brief.Undeclared), and no more: a brief's list of files often leaves out where the new
+// code has to be called.
+func TestTheBuilderMayChangeWhatTheWorkNeeds(t *testing.T) {
+	p := systemPrompt("build")
+	for _, want := range []string{"it is often not complete", "Also change the program source that the work needs", "makes the work wait for a person", "go through the tasks of the brief one by one"} {
+		if !strings.Contains(p, want) {
+			t.Errorf("the builder is not told %q", want)
+		}
+	}
+	const text = "---\nfiles:\n  - cmd/a/new.go\n---\n"
+	if why := brief.Undeclared(text, []string{"cmd/a/new.go", "cmd/a/main.go", "docs/a.md", "cmd/a/new_test.go"}, []string{"cmd/a/main.go", "docs/a.md"}); why != "" {
+		t.Errorf("the controller holds what the builder may do: %s", why)
+	}
+	for _, p := range []string{"cmd/a/main_test.go", "run.sh", "a.json", "Makefile"} {
+		if brief.Undeclared(text, []string{p}, []string{p}) == "" {
+			t.Errorf("%s does not wait for a person, though the builder is told so", p)
+		}
 	}
 }

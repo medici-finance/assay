@@ -44,7 +44,11 @@ findings: what is wrong, where, and why, for the person who must fix it. Short, 
 End with exactly one JSON object and nothing after it:
 {"approve": true or false, "security": "pass" or "fail", "findings": "..."}`
 	}
-	return p + `Carry out the brief. Read the code you change first and keep to its style. Do what the brief asks and nothing more. Then run the listed checks and fix what fails. Do not weaken, skip or edit a check or the brief to make it pass. Change only what the brief lists under "files:", and new tests; anything else makes the work wait for a person.
+	return p + `Carry out the brief. Read the code you change first and keep to its style. Do what the brief asks, all of it, and nothing more. Then run the listed checks and fix what fails. Do not weaken, skip or edit a check or the brief to make it pass.
+
+The list under "files:" is where the work is, but it is often not complete. Also change the program source that the work needs to take effect, such as the place where the program starts, its routes and its commands, and the .md documents that the brief names; add new tests as you need them. Every other file that is not listed makes the work wait for a person: existing tests, scripts, settings, data, build and workflow files. Change one of those only if the brief cannot be done without it.
+
+Before you end, go through the tasks of the brief one by one. Each must work when the program is used as its users use it, not only in a test that calls the new code directly. Passing checks do not show that: a reviewer tries it and sends back what is missing. If a part cannot be done, do the rest and say in your answer which part and why.
 
 Leave the finished work in the working tree. It is committed for you, including new files that .gitignore does not cover, so delete temporary files. When the work is done, answer with a short summary.`
 }
