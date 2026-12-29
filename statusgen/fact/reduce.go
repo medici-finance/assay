@@ -25,11 +25,19 @@ type State struct {
 // changes of state that Sort cannot order change nothing.
 func Reduce(checks []Check, events []Event) State {
 	s := State{Status: Todo, ByCheck: map[string]*Event{}, Result: map[string]CheckResult{}}
-	want := map[string]string{}
-	for _, c := range checks {
-		if c.Waits == "" {
-			want[c.ID] = c.Hash()
+	hashes := map[string]string{}
+	want := func(id string) string { // the hash of the check; most briefs have no run, and nobody asks
+		h, ok := hashes[id]
+		if !ok {
+			for _, c := range slices.Backward(checks) {
+				if c.ID == id && c.Waits == "" {
+					h = c.Hash()
+					break
+				}
+			}
+			hashes[id] = h
 		}
+		return h
 	}
 	order, unclear := sorted(events)
 	edited := map[string]time.Time{} // an answer to a run that had started by then is to the old text
@@ -52,18 +60,18 @@ func Reduce(checks []Check, events []Event) State {
 			for _, r := range e.Run.Checks {
 				// Started is in whole seconds.
 				before := !e.Run.Started.IsZero() && e.Run.Started.Add(time.Second).Before(edited[r.ID])
-				if r.Hash != "" && want[r.ID] == r.Hash && !before {
+				if r.Hash != "" && want(r.ID) == r.Hash && !before {
 					s.ByCheck[r.ID], s.Result[r.ID] = e, r
 				}
 			}
 		case KCheckChange:
 			c := e.Change
-			if c == nil || want[c.Check] == "" {
+			if c == nil || want(c.Check) == "" {
 				continue
 			}
 			// The hash does not see an edit of the text, which is the whole question of some checks.
 			// And a check that was another one in between has to answer again, though it reads as before.
-			to, from := c.New == want[c.Check], c.Old == want[c.Check]
+			to, from := c.New == want(c.Check), c.Old == want(c.Check)
 			if to && (from || e.Basis == Imported) || from && !to {
 				edited[c.Check] = e.At
 				delete(s.ByCheck, c.Check)

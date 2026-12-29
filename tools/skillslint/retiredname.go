@@ -12,13 +12,13 @@ package main
 // are not ignored, so a new file is checked before it is committed) and fails on
 // a line naming the retired spelling outside the allowlist below. Every allowlist
 // entry carries a one-line reason, and an entry that no longer covers any match is
-// itself a failure, so the list cannot rot into a blanket exemption. The one
-// exception is the entry for the pending changelog fragments
-// (retiredNameFragmentGlob): each release aggregation removes every fragment, so
-// that entry may go unused without being reported. The exception is one exact
-// pattern held in one constant, which the allowlist row also uses, so it cannot
-// reach any other entry: not changelog/README.md, a subdirectory or a non-.md
-// file, all of which survive a release.
+// itself a failure, so the list cannot rot into a blanket exemption. There are two
+// exceptions, which may go unused without being reported: the entry for the pending
+// changelog fragments (retiredNameFragmentGlob), as each release aggregation removes
+// every fragment, and the one for the generated board (retiredNameBoard), as each
+// merge renders it anew. Either is one exact pattern held in one constant, which the
+// allowlist row also uses, so it cannot reach any other entry: not changelog/README.md,
+// a subdirectory or a non-.md file, all of which survive a release, nor another STATUS.md.
 
 import (
 	"bytes"

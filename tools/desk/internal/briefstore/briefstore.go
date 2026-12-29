@@ -10,7 +10,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -79,14 +78,11 @@ func AnyConvertedAt(root, rev string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	all, err := repo.TreeEntries(rev, true, false)
+	some, err := repo.HasDir(rev, streams+"/*/"+records)
 	if err != nil {
-		return false, fmt.Errorf("list the files at %s: %w", rev, err)
+		return false, fmt.Errorf("look for records at %s: %w", rev, err)
 	}
-	return slices.ContainsFunc(all, func(e gitcore.TreeEntry) bool {
-		p := strings.Split(e.Path, "/")
-		return len(p) > 4 && p[0]+"/"+p[1] == streams && p[3] == records
-	}), nil
+	return some, nil
 }
 
 // Stream names the stream a repository path lies in, or "".

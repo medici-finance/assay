@@ -545,6 +545,7 @@ func TestConvertedCheckChange(t *testing.T) {
 		"by an app":         {"not-human", func(w *world, b *tree.Brief, c *tree.Comment) { c.Author = reviewer }},
 		"by a stranger":     {"not-mapped", func(w *world, b *tree.Brief, c *tree.Comment) { c.Author = mallory }},
 		"edited":            {"comment-edited", func(w *world, b *tree.Brief, c *tree.Comment) { c.Edited = true }},
+		"for members only":  {"comment-internal", func(w *world, b *tree.Brief, c *tree.Comment) { c.Internal = true }},
 		"of another row":    {"approval-elsewhere", func(w *world, b *tree.Brief, c *tree.Comment) { c.Body = form(b, b.Events[1].Commit, "2,11") }},
 		"of another commit": {"approval-elsewhere", func(w *world, b *tree.Brief, c *tree.Comment) { c.Body = form(b, hash(1), "1") }},
 		"with a line twice": {"approval-elsewhere", func(w *world, b *tree.Brief, c *tree.Comment) { c.Body += "\nrows=1" }},
@@ -1002,7 +1003,7 @@ func TestAnOldStateIsNoProof(t *testing.T) {
 		"failed, the verifier passes": {fact.Verified, fact.Fail, []step{pass(verifier)}, fact.Pass, false},
 		"failed, its author passes":   {fact.Verified, fact.Fail, []step{pass(builder)}, fact.Fail, false},
 		"failed, and who did the work is not known": {fact.Verified, fact.Fail, []step{func(_ *world, b *tree.Brief) { b.Events = b.Events[1:] }, pass(verifier)}, fact.Unknown, false},
-		"held, its author passes":                   {fact.Verified, fact.Held, []step{pass(builder)}, fact.Held, false},
+		"held, its author passes":                   {fact.Verified, fact.Held, []step{pass(builder)}, fact.Fail, false},
 		"failed, nobody can tell whose pass it is":  {fact.Verified, fact.Fail, []step{pass(verifier), offline}, fact.Unknown, false},
 		"failed, and a person approves":             {fact.Verified, fact.Fail, []step{says(ada, yes)}, fact.Fail, false},
 

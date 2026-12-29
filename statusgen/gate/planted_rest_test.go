@@ -57,6 +57,7 @@ func TestTheLastWord(t *testing.T) {
 		"a no, then a yes":          {says: []string{no, yes}},
 		"a yes, then a no":          {says: []string{yes, no}, code: "approval-refused"},
 		"the yes was edited":        {says: []string{no, yes}, do: func(_ *world, c *tree.Comment) { c.Edited = true }, code: "approval-refused"},
+		"only members can read it":  {says: []string{no, yes}, do: func(_ *world, c *tree.Comment) { c.Internal = true }, code: "approval-refused"},
 		"the yes is quoted":         {says: []string{no, "> " + yes}, code: "approval-refused"},
 		"a yes to something else":   {says: []string{no, "approve x/1 design"}, code: "approval-refused"},
 		"a no to all, then a yes":   {says: []string{"reject x/1", "approve x/1 design"}},
@@ -167,9 +168,12 @@ func TestAMergeThatIsNoDelivery(t *testing.T) {
 		change bool
 		want   fact.Result
 	}{
-		"all of it":                        {want: fact.Pass},
-		"a part, says its title":           {do: part, want: fact.Fail},
-		"a part, says its commit":          {do: func(_ *world, c *tree.Commit) { c.Subject = "x (partial)" }, want: fact.Fail},
+		"all of it":               {want: fact.Pass},
+		"a part, says its title":  {do: part, want: fact.Fail},
+		"a part, says its commit": {do: func(_ *world, c *tree.Commit) { c.Subject = "x (partial)" }, want: fact.Fail},
+		"its files are not all read": {do: func(_ *world, c *tree.Commit) {
+			c.Files, c.Code, c.Parents = nil, false, append(c.Parents, "gone")
+		}, want: fact.Unknown},
 		"a part, and a change brings more": {do: part, change: true, want: fact.Fail},
 		"nobody can read what is a part": {do: func(w *world, _ *tree.Commit) {
 			w.ByID["x/1"].Meta = map[string]any{"delivery": []any{map[string]any{"in": "a#b"}}}
@@ -430,22 +434,40 @@ func TestAnOldApprovalSettlesItsCheck(t *testing.T) {
 	for rows, want := range map[string]int{"1": 0, "2": 1, "": 1} {
 		w := newWorld()
 		b := w.brief("1", nil)
-		b.Checks = []fact.Check{now}
+		b.Checks = []fact.Check{now, testCheck("2")}
 		w.deliver(b, builder)
 		amend := w.push(builder)
 		w.AroundBy(func(_ *tree.Brief, at *tree.Commit) ([]fact.Check, []fact.Check, error) {
 			if at == amend {
-				return []fact.Check{was}, []fact.Check{now}, nil
+				return []fact.Check{was, testCheck("2")}, b.Checks, nil
 			}
-			return []fact.Check{was}, []fact.Check{was}, nil
+			return []fact.Check{was, testCheck("2")}, []fact.Check{was, testCheck("2")}, nil
 		})
 		w.Git.Landing = map[*tree.Commit]*tree.Commit{amend: amend}
+		other := *w.stop(b, fact.Imported, "2")
+		early := *w.stop(b, fact.Imported, "1")
 		w.say(b, ada, "Approve acceptance-transition v2\nrepo="+repo+"\nbrief="+b.Path+"\nlink=1\namendment="+amend.Hash+"\nrows="+rows)
 		w.Forge.Issues[7].Body = "<!-- acceptance-transition: " + b.Path + " -->"
 		c := first(w.Forge.Issues[7].Comments)
 		w.add(b, fact.Event{Kind: fact.KCheckChange, Basis: fact.Imported, Commit: amend.Hash, Change: &fact.CheckChange{Check: "1"}}, writer)
 		w.add(b, fact.Event{Kind: fact.KApproval, Basis: fact.Imported, Commit: amend.Hash,
 			Approval: &fact.Approval{Repo: repo, Issue: 7, Comment: c.ID, Scope: scopeCheckChange}}, writer)
+		late := *w.stop(b, fact.Imported, "1")
+		if g := New(w.Tree); g.ApprovedSince(b, &early) != (want == 0) || g.ApprovedSince(b, &late) {
+			t.Errorf("rows %q: whether a run stopped before the approval is told wrongly", rows)
+		}
+		w.add(b, fact.Event{Kind: fact.KApproval, Basis: fact.Imported, Commit: w.Git.Head,
+			Approval: &fact.Approval{Repo: repo, Issue: 7, Comment: c.ID, Scope: scopeCheckChange}}, writer)
+		if New(w.Tree).ApprovedSince(b, &late) {
+			t.Errorf("rows %q: a later approval of another change counts for this one", rows)
+		}
+		_ = w.stop(b, fact.Imported, "2") // now only the other check has no pass
+		if New(w.Tree).ApprovedSince(b, &other) {
+			t.Errorf("rows %q: what was approved is not what that run left", rows)
+		}
+		if early.At, early.DateOnly = early.At.Truncate(24*time.Hour), true; New(w.Tree).ApprovedSince(b, &early) {
+			t.Errorf("rows %q: the run may be from after the approval, on the same day", rows)
+		}
 		if got, why := New(w.Tree).Unsettled(b); len(got) != want || len(why) != 0 {
 			t.Errorf("rows %q: %+v %v", rows, got, why)
 		}

@@ -16,7 +16,7 @@ import (
 // statusSections is STATUS.md, in order. A section that writes nothing is left out.
 var statusSections = []func(*Board, *md){
 	header, rollup, parked, nextUp, deliveryWaits, rerunSection, waitingChecks, driveSections, recordOwed,
-	intakeQueue, onlyYou, awaitingQueues, signedOffAnyway, gateAge, findings, totals, problems,
+	intakeQueue, onlyYou, awaitingQueues, signedOffAnyway, authorAlone, gateAge, findings, totals, problems,
 }
 
 // Status renders STATUS.md.
@@ -186,7 +186,7 @@ var heldLines = []struct {
 	{OnHold, "On hold until a human rules"},
 	{Environment, "Blocked by the environment; an operator clears it"},
 	{HomedElsewhere, "Homed in another repository; start them there"},
-	{Delivered, "Already landed but still open on the board; see below"},
+	{Delivered, "Already landed but still open on the board; the next run records it, or see below"},
 	{Unproven, "A merge names it but does not prove it landed; an operator checks the merge"},
 	{NextDoor, "A change in another repository says it is work on it; read what it covers, then record the delivery, or cite it as partial"},
 	{Finding, "Held by an open finding"},
@@ -433,8 +433,9 @@ var actText = map[string]string{
 	actFix:           "fix, cite %s",
 	actHuman:         "do what %s asks",
 	actAfter:         "what %s asked of a person is done",
+	actApproved:      "the changed checks are approved; %s may still ask a person for more",
 	actMark:          "do what %s asks; where only a person may, say so there and label it " + tree.AsksAPerson,
-	actReadAct:       "read whether a person did what %s asks; the forge was not asked",
+	actReadAct:       "read whether a person did what %s asks; that was not read here",
 	actFlip:          "none; stuck after one main run → file",
 	actEnvironment:   "environment blocker, cite %s",
 	actRunCheck:      "run where it can: `%s`",
@@ -555,6 +556,21 @@ func signedOffAnyway(b *Board, w *md) {
 		{"Last run", func(d *Decision) string { return d.Against.Verdict.String() + " — " + runCell(d.brief.State.LastRun) }},
 		{"Checks that did not pass", func(d *Decision) string { return d.Against.checks() }},
 		{"Reviewed", func(d *Decision) string { _, r := cells(d.brief); return r }},
+	}, rows)
+}
+
+// authorAlone lists the briefs that only their author verified. A person accepted that, and says why.
+func authorAlone(b *Board, w *md) {
+	rows := slices.DeleteFunc(slices.Clone(b.Decisions), func(d *Decision) bool { return d.Alone == nil })
+	if len(rows) == 0 {
+		return
+	}
+	w.heading(2, "Verified by nobody but the author (%d)", len(rows))
+	table(w, []column[*Decision]{
+		{"Brief", func(d *Decision) string { return string(d.ID) + mark(d.problem) }},
+		{"Status", func(d *Decision) string { return string(d.brief.State.Status) }},
+		{"Author", func(d *Decision) string { return d.Alone.Author }},
+		{"What a person said", func(d *Decision) string { return d.Alone.Word }},
 	}, rows)
 }
 

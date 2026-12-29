@@ -216,7 +216,7 @@ Harness healthy: baseline GREEN, positive control CAUGHT.
 Totals: 1 caught, 1 NOT CAUGHT, 1 could-not-mutate.
 NOTE: could-not-mutate is NOT a clean gate — those guards were never actually tested.
 $ echo $?
-0
+3
 ```
 
 Line by line:
@@ -233,9 +233,9 @@ Line by line:
 - `COULD_NOT_MUTATE negative-total guard removed`: the spec's `old` text is not
   in the file, so nothing was planted and the suite was not run for it. This
   says nothing about the guard's tests. It means the spec is stale.
-- `Totals:` and `NOTE:` summarise the run. The exit code is `0` even though one
-  mutation survived: exit `0` means the harness was healthy, not that every
-  mutation was caught. See [Using muhar as a CI gate](#using-muhar-as-a-ci-gate).
+- `Totals:` and `NOTE:` summarise the run. The exit code is `3`: the harness was
+  healthy, but not every mutation was caught. `0` would mean that all of them
+  were. See [Exit codes](#exit-codes).
 
 `suite.log` holds the test command's own output for each run, in order:
 baseline, control, then each mutation that was planted (the `<-` notes are
@@ -744,7 +744,8 @@ report is only the two `HARNESS BROKEN` lines.
 
 | Code | Meaning |
 |---|---|
-| `0` | The harness was healthy: baseline green and control caught. **This includes runs with `NOT_CAUGHT` or `COULD_NOT_MUTATE` verdicts.** Read the report. |
+| `0` | The harness was healthy (baseline green, control caught) and every mutation of the run was `CAUGHT`. With `-shard` that covers this shard's mutations only. |
+| `3` | The harness was healthy, but at least one mutation was `NOT_CAUGHT` or `COULD_NOT_MUTATE`. The full report is on stdout as always, and once more on stderr, so that it is in the log of a script that captures stdout and stops at the exit code. |
 | `1` | A usage, spec or I/O error before the run started: `-spec` missing, the spec unreadable or not valid JSON, `test` empty, `control.name` or `control.old` empty, a bad `-shard`, a negative `-j`, or the temporary build cache or the current directory could not be read or created. |
 | `2` | `HARNESS BROKEN`: the run was discarded and carries no verdicts. Never read this as "the gate is clean". |
 | `130` | Interrupted (SIGINT or SIGTERM). |
@@ -752,6 +753,8 @@ report is only the two `HARNESS BROKEN` lines.
 Two edge cases come from Go's flag parser rather than from `muhar`: an unknown
 flag prints `flag provided but not defined` and the usage text, and exits `2`,
 the same code as a broken harness; `-h` prints the usage text and exits `0`.
+`go run ./cmd/muhar` ends with `1` for every code but `0`, and prints the real one
+as `exit status 3`; build the binary where a script has to tell them apart.
 A script that treats exit 2 as `HARNESS BROKEN` can tell the two apart because
 a flag error prints nothing to stdout. (Tracked as
 [#2646](https://github.com/medici-finance/assay/issues/2646).)
@@ -763,15 +766,23 @@ cache or artifact writable by an untrusted branch. Keep it in a private,
 caller-owned directory. Its identity digest detects incompatible inputs; it does
 not authenticate the observations stored in the file.
 
-Exit 0 only says the instrument worked, so a gate has to check the totals line
-too. This is the pattern this repository's own workflows use:
+The exit code is enough for a gate: only a run in which every mutation was
+caught exits 0.
 
 ```sh
-set -euo pipefail
-report=$(muhar -j 0 -spec mutations.json)   # exit 2 (broken harness) stops here under set -e
+muhar -j 0 -spec mutations.json
+```
+
+Before exit code `3` existed, `NOT_CAUGHT` and `COULD_NOT_MUTATE` ended with 0 too. A
+gate that may run such a `muhar` also checks the totals line, as this
+repository's own workflows do:
+
+```sh
+rc=0
+report=$(muhar -j 0 -spec mutations.json) || rc=$?
 echo "$report"
-if ! grep -qE 'Totals: [0-9]+ caught, 0 NOT CAUGHT, 0 could-not-mutate' <<<"$report"; then
-  echo "a mutation survived, or could not be planted"
+if [ "$rc" -ne 0 ] || ! grep -qE 'Totals: [0-9]+ caught, 0 NOT CAUGHT, 0 could-not-mutate' <<<"$report"; then
+  echo "the harness was broken, a mutation survived, or one could not be planted"
   exit 1
 fi
 ```

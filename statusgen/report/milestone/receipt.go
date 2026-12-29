@@ -143,7 +143,7 @@ func decisions(t *tree.Tree, m domain.MilestoneManifest, policy domain.Milestone
 		switch {
 		case c.Why != nil:
 			d.Unavailable = c.Why[0].Result == fact.Unknown
-		case c.Edited || typed && !strings.Contains(c.Body, m.Milestone):
+		case c.Edited || c.Internal || typed && !strings.Contains(c.Body, m.Milestone):
 			d.Unavailable = may
 		case !typed:
 			continue

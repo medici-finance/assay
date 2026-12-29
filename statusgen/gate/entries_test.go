@@ -74,6 +74,10 @@ func TestATypedNameDecidesNothing(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			fresh := func() *world { return entered([]tree.Record{open}, []tree.Record{now}) }
+			late := func(w *world, says string) { // from then on a no is heard anywhere in a line
+				w.Now = t0.AddDate(0, 3, 0)
+				w.on(12, ada, says).At = t0.AddDate(0, 0, 40)
+			}
 			stopped(t, fresh(), "needs-human")
 			if !Claimed(fresh().Tree) {
 				t.Error("the pull request is not asked")
@@ -93,6 +97,7 @@ func TestATypedNameDecidesNothing(t *testing.T) {
 				"another person":                  {func(w *world) { w.on(12, bob, w.yes(now.ID)) }, "needs-human"},
 				"another person approves":         {func(w *world) { w.reviewed(bob, "APPROVED", w.Git.Head) }, "needs-human"},
 				"she edited it":                   {func(w *world) { w.on(12, ada, w.yes(now.ID)).Edited = true }, "comment-edited"},
+				"only members can read it":        {func(w *world) { w.on(12, ada, w.yes(now.ID)).Internal = true }, "comment-internal"},
 				"yes to something else":           {func(w *world) { w.on(12, ada, strings.Replace(w.yes(now.ID), now.ID, "F-c", 1)) }, "needs-human"},
 				"yes to a brief":                  {func(w *world) { w.on(12, ada, "approve x/1 delivery") }, "needs-human"},
 				"yes without what it said":        {func(w *world) { w.on(12, ada, "approve "+now.ID) }, "needs-human"},
@@ -114,8 +119,38 @@ func TestATypedNameDecidesNothing(t *testing.T) {
 					w.reviewed(ada, "APPROVED", w.Git.Head)
 					w.reviewed(ada, "CHANGES_REQUESTED", w.Git.Head)
 				}, "needs-human"},
-				"then no":           {func(w *world) { w.on(12, ada, w.yes(now.ID)); w.on(12, bob, "reject "+now.ID) }, "approval-refused"},
-				"approved, then no": {func(w *world) { w.reviewed(ada, "APPROVED", w.Git.Head); w.on(12, ada, "reject "+now.ID) }, "approval-refused"},
+				"then no": {func(w *world) { w.on(12, ada, w.yes(now.ID)); w.on(12, bob, "reject "+now.ID) }, "approval-refused"},
+				"then no, in other words": {func(w *world) {
+					w.on(12, ada, w.yes(now.ID))
+					late(w, now.ID+" is not to be closed yet")
+				}, "approval-refused"},
+				"then no, in one word": {func(w *world) {
+					w.on(12, ada, w.yes(now.ID))
+					late(w, now.ID+": nack")
+				}, "approval-refused"},
+				"then no, to its text": {func(w *world) {
+					w.on(12, ada, w.yes(now.ID))
+					w.on(12, bob, strings.Replace(w.yes(now.ID), "approve", "reject", 1))
+				}, "approval-refused"},
+				"then no, by nobody we know": {func(w *world) { w.on(12, ada, w.yes(now.ID)); w.on(12, mallory, "reject "+now.ID) }, ""},
+				"then a limit, by nobody we know": {func(w *world) {
+					w.on(12, ada, w.yes(now.ID))
+					w.on(12, mallory, "Approve "+now.ID+", never on a Monday")
+				}, ""},
+				"with a limit, then approved": {func(w *world) {
+					w.on(12, ada, "Approve "+now.ID+", never on a Monday")
+					w.reviewed(ada, "APPROVED", w.Git.Head)
+				}, ""},
+				"yes to its delivery": {func(w *world) { w.on(12, ada, strings.Replace(w.yes(now.ID), " entry ", " delivery ", 1)) }, "needs-human"},
+				"approved, then no":   {func(w *world) { w.reviewed(ada, "APPROVED", w.Git.Head); w.on(12, ada, "reject "+now.ID) }, "approval-refused"},
+				"then yes, with a limit": {func(w *world) {
+					w.on(12, ada, w.yes(now.ID))
+					late(w, "Approve "+now.ID+".\n"+now.ID+" must not close before the menu lands")
+				}, "approval-mixed"},
+				"approved, then with a limit": {func(w *world) {
+					w.reviewed(ada, "APPROVED", w.Git.Head)
+					late(w, "Approve "+now.ID+", never on a Monday")
+				}, "approval-mixed"},
 				"no, then yes":      {func(w *world) { w.on(12, ada, "reject "+now.ID); w.on(12, ada, w.yes(now.ID)) }, ""},
 				"no, then approved": {func(w *world) { w.on(12, ada, "reject "+now.ID); w.reviewed(ada, "APPROVED", w.Git.Head) }, ""},
 				"on another pull request": {func(w *world) {

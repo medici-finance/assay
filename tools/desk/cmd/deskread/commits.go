@@ -9,17 +9,18 @@ import (
 )
 
 // CommitJSON is deskkit.CommitAccounts. Null means that the forge does not say it: no account is
-// linked to the typed address, or nothing is known about the signature.
+// linked to the typed address, or nothing is known about the signature. AuthoredAt is typed too.
 type CommitJSON struct {
-	SHA       string       `json:"sha"`
-	Verified  *bool        `json:"verified"`
-	Reason    string       `json:"reason,omitempty"`
-	Author    *AccountJSON `json:"author"`
-	Committer *AccountJSON `json:"committer"`
+	SHA        string       `json:"sha"`
+	AuthoredAt string       `json:"authoredAt,omitempty"`
+	Verified   *bool        `json:"verified"`
+	Reason     string       `json:"reason,omitempty"`
+	Author     *AccountJSON `json:"author"`
+	Committer  *AccountJSON `json:"committer"`
 }
 
 func commitJSON(c deskkit.CommitAccounts) CommitJSON {
-	return CommitJSON{c.SHA, c.Verified, c.Reason, accountJSON(c.Author), accountJSON(c.Committer)}
+	return CommitJSON{c.SHA, c.AuthoredAt, c.Verified, c.Reason, accountJSON(c.Author), accountJSON(c.Committer)}
 }
 
 // CommitResult is one commit that was read whole. Changes is never null: [] is an answer.

@@ -82,7 +82,7 @@ const (
 
 // ignored says why an answer does not count.
 var ignored = map[string]string{
-	changed:   "the comment that accepts it was edited, and the forge does not say by whom; write a new comment",
+	changed:   "the comment that accepts it was edited, and the forge does not say by whom, or only members of the project can read it; write a new comment",
 	withWords: "more words stand on the line that accepts it, and they may be a condition; write the line with nothing else on it",
 	mixed:     "the comment that accepts it holds something else too, which may be a condition, or ends with the line \"On-behalf-of:\" that software writes; send the line with nothing beside it, in a new comment",
 	tooEarly:  "it was accepted before the card had its present text; read it as it stands now and answer again",
@@ -174,8 +174,8 @@ func (s *subject) saidNo() []Reason {
 func (s *subject) heard(card *tree.Issue, cs []tree.Comment, hs []tree.Hold) []reply {
 	says, all := make([]reply, len(hs)), slices.Concat(hs, s.answerable()) // one line may answer others too
 	for _, c := range s.inOrder(cs) {
-		edited, plain, at := c.Edited, s.alone(&c, all), s.spokeAt(&c)
-		c.Edited = false // an edited no is still a no
+		edited, plain, at := c.Edited || c.Internal, s.alone(&c, all), s.spokeAt(&c)
+		c.Edited, c.Internal = false, false // an edited no is still a no, and so is one that few can read
 		if _, no := s.author(&c, false); no != nil {
 			continue
 		}

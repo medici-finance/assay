@@ -188,7 +188,7 @@ output: a versioned JSON envelope on stdout
   {"schema": 1, "kind": "comments",
    "items":   [{"repo": "o/n", "number": 7, "comments": [{"authorLogin": …, "authorId": …,
                "createdAt": …, "body": …, "databaseId": …, "authorType": …, "url": …,
-               "updatedAt": …}]}],
+               "updatedAt": …, "internal": …}]}],
    "partial": [{"repo": "o/n", "number": 7, "reason": "…"}]}
 
   per-issue and per-change kinds answer under "items", one key per kind: "issue",
@@ -833,6 +833,8 @@ type ChangeJSON struct {
 	BaseRef   string       `json:"baseRef,omitempty"`
 	CrossRepo string       `json:"crossRepo,omitempty"`
 	HeadRepo  string       `json:"headRepo,omitempty"`
+	// MergeCommitSHA is set only for a merged change whose merge made a commit the forge reports.
+	MergeCommitSHA string `json:"mergeCommitSha,omitempty"`
 }
 
 // readSet performs one per-repo kind across the whole repo set concurrently, bounded by
@@ -945,7 +947,7 @@ func readRepo(kind, repo string, o readOpts) (*RepoResult, error) {
 			res.Changes = append(res.Changes, ChangeJSON{
 				Number: c.Number, State: c.State, HeadSHA: c.HeadSHA, HeadRef: c.HeadRef,
 				Title: c.Title, Body: c.Body, MergedAt: c.MergedAt, UpdatedAt: c.UpdatedAt, Author: accountJSON(c.Author),
-				BaseRef: c.BaseRef, CrossRepo: c.CrossRepo, HeadRepo: c.HeadRepo,
+				BaseRef: c.BaseRef, CrossRepo: c.CrossRepo, HeadRepo: c.HeadRepo, MergeCommitSHA: c.MergeCommitSHA,
 			})
 		}
 		inc := cl.Incomplete
@@ -1071,7 +1073,7 @@ type EventJSON struct {
 // and UpdatedAt (forge-neutral brief 33) are the fields the sign-off and ruling resolvers select
 // and pin on; each is omitempty, so a comment that carries none of them renders byte-identical to
 // the output before they existed. An empty AuthorType or UpdatedAt is could-not-check, never
-// "User" or "unedited".
+// "User" or "unedited". Internal is true on a note that GitLab shows to members of the project only.
 type CommentJSON struct {
 	AuthorLogin string `json:"authorLogin,omitempty"`
 	AuthorID    int64  `json:"authorId,omitempty"`
@@ -1081,6 +1083,7 @@ type CommentJSON struct {
 	AuthorType  string `json:"authorType,omitempty"`
 	URL         string `json:"url,omitempty"`
 	UpdatedAt   string `json:"updatedAt,omitempty"`
+	Internal    bool   `json:"internal,omitempty"`
 }
 
 // ReviewJSON is one deskkit.Review (the `reviews` kind), in the fields a review-history consumer
@@ -1163,6 +1166,7 @@ type ChangeDetailJSON struct {
 	State          string       `json:"state"`
 	Draft          bool         `json:"draft,omitempty"`
 	Merged         bool         `json:"merged,omitempty"`
+	CreatedAt      string       `json:"createdAt,omitempty"`
 	MergedAt       string       `json:"mergedAt,omitempty"`
 	MergeCommitSHA string       `json:"mergeCommitSha,omitempty"`
 	HeadSHA        string       `json:"headSha,omitempty"`
@@ -1479,7 +1483,7 @@ func renderItem(kind string, tgt issueTarget, read deskkit.ItemRead) (*ItemResul
 			out = append(out, CommentJSON{
 				AuthorLogin: c.Author.Login, AuthorID: c.Author.ID,
 				CreatedAt: c.CreatedAt, Body: c.Body,
-				DatabaseID: c.DatabaseID, AuthorType: c.Author.Type, URL: c.URL, UpdatedAt: c.UpdatedAt,
+				DatabaseID: c.DatabaseID, AuthorType: c.Author.Type, URL: c.URL, UpdatedAt: c.UpdatedAt, Internal: c.Internal,
 			})
 		}
 		res.Comments = &out
@@ -1517,7 +1521,7 @@ func renderItem(kind string, tgt issueTarget, read deskkit.ItemRead) (*ItemResul
 			return nil, deskkit.Unverifiable(fmt.Sprintf("the forge returned no change for %s#%d", tgt.Repo, tgt.Number), nil)
 		}
 		res.Change = &ChangeDetailJSON{
-			State: pr.State, Draft: pr.Draft, Merged: pr.Merged, MergedAt: pr.MergedAt,
+			State: pr.State, Draft: pr.Draft, Merged: pr.Merged, CreatedAt: pr.CreatedAt, MergedAt: pr.MergedAt,
 			MergeCommitSHA: pr.MergeCommitSHA, HeadSHA: pr.HeadSHA, HeadRef: pr.HeadRef,
 			BaseRef: pr.BaseRef, CrossRepo: pr.CrossRepo, ChangedFiles: pr.ChangedFiles,
 			Title: pr.Title, Body: pr.Body, URL: pr.URL, Author: accountJSON(pr.Author),

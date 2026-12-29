@@ -41,10 +41,10 @@ func (r *reader) openChanges(ctx context.Context) {
 func (r *reader) labels(ctx context.Context, issues []int) map[int]bool {
 	labels := map[int]bool{}
 	r.items(ctx, "label-events", "--issue", issues, func(it item) error {
-		i := r.f.Issues[it.Number]
+		i, err := r.readIssue(it.Number)
 		switch {
-		case i == nil:
-			return errors.New("the issue itself was not read")
+		case err != nil:
+			return err
 		case it.LabelEvents == nil:
 			return errNoAnswer
 		case !it.LabelEvents.Complete:
@@ -68,15 +68,14 @@ func (r *reader) labels(ctx context.Context, issues []int) map[int]bool {
 // the end is marked as known.
 func (r *reader) history(ctx context.Context, issues []int, labels map[int]bool) {
 	r.items(ctx, "trust", "--issue", issues, func(it item) error {
-		i := r.f.Issues[it.Number]
+		i, err := r.readIssue(it.Number)
 		switch {
-		case i == nil:
-			return errors.New("the issue itself was not read")
+		case err != nil:
+			return err
 		case it.Trust == nil || !it.Trust.BodyHistoryKnown:
 			return errors.New("the edit history of the text is not known")
 		}
 		if at := it.Trust.BodyEditedAt; at != "" {
-			var err error
 			if i.BodyEdited, err = time.Parse(time.RFC3339, at); err != nil {
 				return fmt.Errorf("the time of its last edit does not read: %w", err)
 			}
@@ -106,11 +105,7 @@ func (r *reader) labelled(ctx context.Context, label, area, what string) []forge
 		} `json:"repos"`
 		Partial []forgeread.Unavailable `json:"partial"`
 	}
-	raw, err := r.Run(ctx, "deskread", "issue-list", "--repo", r.Repo, "--state", "all", "--label", label)
-	if err == nil {
-		err = decode(raw, &env, &env.Schema)
-	}
-	if err != nil {
+	if err := r.ask(ctx, &env, &env.Schema, "issue-list", "--repo", r.Repo, "--state", "all", "--label", label); err != nil {
 		r.lost("issue-list", area, err.Error())
 		return nil
 	}
@@ -132,11 +127,7 @@ func (r *reader) labelled(ctx context.Context, label, area, what string) []forge
 }
 
 func (r *reader) dated(i forgeread.Issue) *tree.Issue {
-	at := r.f.Issues[i.Number]
-	if at == nil {
-		at = &tree.Issue{Number: i.Number}
-		r.f.Issues[i.Number] = at
-	}
+	at := r.madeIssue(i.Number)
 	at.Created = i.Created()
 	at.Closed, _ = time.Parse(time.RFC3339, i.ClosedAt)
 	return at
@@ -172,10 +163,10 @@ func (r *reader) signOffs(ctx context.Context) (nums []int) {
 }
 
 func (r *reader) states(it item) error {
-	i := r.f.Issues[it.Number]
+	i, err := r.readIssue(it.Number)
 	switch {
-	case i == nil:
-		return errors.New("the issue itself was not read")
+	case err != nil:
+		return err
 	case it.IssueStates == nil:
 		return errNoAnswer
 	case !it.IssueStates.Complete:

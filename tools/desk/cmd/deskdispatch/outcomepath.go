@@ -191,9 +191,10 @@ func pruneOutcomeDirs(dir string, cutoff time.Time) {
 	}
 }
 
-// approvalFlag permits deskevidence to ask GitHub; no other forge knows it.
+// approvalFlag permits deskevidence to ask the forge of the outcome.
 func approvalFlag(plan dispatchPlan) string {
-	if plan.outcomeTarget.Kind == deskkit.ForgeGitHub {
+	switch plan.outcomeTarget.Kind {
+	case deskkit.ForgeGitHub, deskkit.ForgeGitLab:
 		return " --acceptance-forge"
 	}
 	return ""
@@ -218,10 +219,10 @@ func writeOutcomeRecordLine(b *strings.Builder, plan dispatchPlan, home string) 
 		"earlier run's record may already be there: write a new file and land only your own. Before landing, run "+
 		"`deskevidence check <record-file>` and fix what it names: it applies the landing's record-only gates to "+
 		"that file alone and writes nothing, and a pass is not a landing verdict. Land it on the host with exactly:\n\n```\ndeskevidence %s main --outcome-record %s --root %s%s\n```\n\n"+
-		"%sFor GitHub, explicit --acceptance-forge permits fresh read-only approval corroboration for the landed closure tree. "+
+		"%sExplicit --acceptance-forge permits fresh read-only approval corroboration for the landed closure tree. "+
 		"A lint PROBLEM naming another brief prints as a notice and does not block this record; one naming this brief, or no brief, still refuses. "+
 		"It supplies no approval and does not repair unknown repository authority. "+
-		"Other forges retain the ordinary landing command; unsupported GitHub approval reads remain held. "+
+		"An approval that cannot be read stays held. "+
 		"Retain every refusal; do not retry with stripped Git configuration, another origin or a stored human login.\n\n",
 		plan.outcomePath, home, plan.outcomeTarget.Repo.Slug(), deskkit.ShellSingleQuote(filepath.Join(plan.outcomePath, "<file>.json")), deskkit.ShellSingleQuote(home), approvalFlag(plan), flipRecipe)
 }

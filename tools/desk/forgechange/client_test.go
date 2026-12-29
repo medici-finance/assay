@@ -390,11 +390,14 @@ func TestChangeCarriesAuthorAndDraft(t *testing.T) {
 			`{"state":"open","headSha":"` + head + `","baseRef":"main","url":"https://github.com/org/repo/pull/7","changedFiles":1,"author":{"id":41,"login":"contributor","type":""},"draft":true}`},
 		{"gitlab", "https://gitlab.example/org/repo", "/api/v4/projects/org%2Frepo/merge_requests/7",
 			fmt.Sprintf(`{"iid":7,"state":"opened","draft":true,"author":{"id":52,"username":"contributor"},"sha":%q,"target_branch":"main","changes_count":"1","web_url":"https://gitlab.example/org/repo/-/merge_requests/7"}`, head),
-			`{"state":"open","headSha":"` + head + `","baseRef":"main","url":"https://gitlab.example/org/repo/-/merge_requests/7","changedFiles":1,"author":{"id":52,"login":"contributor","type":""},"draft":true}`},
+			`{"state":"open","headSha":"` + head + `","baseRef":"main","url":"https://gitlab.example/org/repo/-/merge_requests/7","changedFiles":1,"author":{"id":52,"login":"contributor","type":"User"},"draft":true}`},
 	} {
 		t.Run(tc.forge, func(t *testing.T) {
 			c, err := New(Config{Forge: tc.forge, ProjectURL: tc.project, Repository: "org/repo", Token: "fixture",
 				HTTPClient: &http.Client{Transport: transportFunc(func(req *http.Request) (*http.Response, error) {
+					if tc.forge == "gitlab" && req.URL.Path == "/api/v4/users/52" { // what kind of account it is
+						return jsonResponse(req, 200, `{"id":52,"username":"contributor","bot":false}`), nil
+					}
 					if req.Method != http.MethodGet || req.URL.EscapedPath() != tc.path {
 						t.Fatalf("unexpected request: %s %s", req.Method, req.URL)
 					}

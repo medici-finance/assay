@@ -6,14 +6,14 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/medici-finance/assay/statusgen/fact"
 	"github.com/medici-finance/assay/statusgen/gate"
 	"github.com/medici-finance/assay/statusgen/report"
+	"github.com/medici-finance/assay/statusgen/tree"
 )
-
-const timingLog = "docs/streams/.dora-timing.jsonl"
 
 // export is the whole repository as one JSON document.
 func export(c *Call) int {
@@ -118,12 +118,13 @@ func answers(name string) func(*Call) int {
 		o, text := r.Ask(q)
 		switch {
 		case c.JSON || name == "dora-json":
-			b, err := json.MarshalIndent(o, "", "  ")
-			if err != nil {
-				return c.fail("%v", err)
+			if code := c.pretty(o); code != Yes {
+				return code
 			}
-			c.say("%s", b)
 		case name == "roadmap":
+			if slices.ContainsFunc(c.trees, func(t *tree.Tree) bool { return t.Broken() != nil }) { // Do says how
+				return Unchecked
+			}
 			return c.page(filepath.ToSlash(filepath.Join("docs/reports", roadmapDir(c.Cadence, period), "index.html")), text)
 		default:
 			c.say("%s", text)

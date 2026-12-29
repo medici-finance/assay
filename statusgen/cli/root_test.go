@@ -100,3 +100,36 @@ func TestEverySpellingOfTheRootAnswersTheSame(t *testing.T) {
 	r.write(".git/assay-verifier-attestation.json", "{}")
 	compare("verifyrun alpha/01 --dry-run", "not admitted")
 }
+
+// Who asks on this computer has the checkout next door anyway. The board and the log of a job have other readers.
+func TestAQueueAskedForHereKnowsTheRepositoryNextDoor(t *testing.T) {
+	for _, forge := range []string{"github", "gitlab"} {
+		t.Run(forge, func(t *testing.T) { nextDoorOf(t, "https://"+forge+".com/acme/app.git") })
+	}
+}
+
+func nextDoorOf(t *testing.T, origin string) {
+	r := newRepo(t)
+	r.git("config", "remote.origin.url", origin)
+	next := repo{t, filepath.Join(filepath.Dir(r.dir), "lib"), r.now, r.me}
+	next.write("docs/streams/beta/README.md", "---\nstream: beta\ntitle: Beta\nserves: app\nstatus: active\npriority: P1\nrepo: acme/lib\n---\n# Beta\n\n## Briefs\n\n"+
+		"| # | Brief | Wave | Status | Verified | Reviewed |\n|---|---|---|---|---|---|\n| 01 | [One](brief-01-one.md) | 1 | done | - | - |\n")
+	r.write("docs/streams/graph-repos.yaml", "schema: graph-repos-v1\ncell: acme\nrepos:\n  app: {cell: acme, repo: acme/app}\n  lib: {cell: acme, repo: acme/lib}\n")
+	r.write("docs/streams/alpha/brief-03-three.md", brief("03", "depends: []\ngates: [{on: \"lib:beta/01\", type: build-dep, reason: it needs that}]\n"))
+	r.commit(worker, "wait for next door")
+	const known, kept = "alpha/03  eligible", "lib:beta/01(could-not-check)"
+	for _, c := range []struct{ env, flag, want string }{
+		{"", "", known}, {"ASSAY_ALLOWED_REPOS=acme/app:public,acme/lib:private", "", known},
+		{"GITHUB_ACTIONS=true", "", kept}, {"GITLAB_CI=true", "", kept}, {"", "--ci-workflow-token", kept},
+	} {
+		if _, out, errs := r.runIn([]string{c.env}, strings.Fields("eligibility "+c.flag)...); !strings.Contains(out, c.want) {
+			t.Errorf("%s%s: want %s\n%s%s", c.env, c.flag, c.want, out, errs)
+		}
+	}
+	if code, out, errs := r.run(); code != Yes {
+		t.Fatalf("%d %s%s", code, out, errs)
+	}
+	if s := r.read("STATUS.md"); !strings.Contains(s, "Next-up: 1 of 1 that") {
+		t.Errorf("the board tells of next door:\n%s", s)
+	}
+}

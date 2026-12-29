@@ -373,13 +373,13 @@ func TestCrossRepoClaimRootOrigin(t *testing.T) {
 	tracking := crossDispatchRepo(t, "example-org/tracking", map[string]string{brief: body, "docs/streams/graph-repos.yaml": registry})
 	o := dispatchOpts{root: source, claimRoot: tracking, repo: "example-org/source", brief: filepath.Join(tracking, brief), model: "gpt-6-astra", tier: "any", kit: "verifier", item: "sample/01"}
 	// The preview uses the tracking checkout for both the repository and the
-	// forge-specific approval option, even when delivery uses another forge.
+	// forge-specific recipe, even when delivery uses another forge.
 	t.Setenv("DESK_LOOP", "verify-desk")
 	isolateClaimTool(t, t.TempDir())
 	plantScripts(t, tracking)
 	for _, tc := range []struct {
 		host, slug string
-		approval   bool
+		paired     bool // the recipe that only GitHub has
 		refused    bool
 	}{
 		{"gitlab.com", "example-org/tracking", false, false},
@@ -407,8 +407,8 @@ func TestCrossRepoClaimRootOrigin(t *testing.T) {
 			}
 			for _, line := range strings.Split(string(prompt), "\n") {
 				if strings.HasPrefix(line, "deskevidence example-org/tracking main --outcome-record ") {
-					if strings.Contains(line, " --acceptance-forge") != tc.approval {
-						t.Fatalf("unexpected approval option in outcome command: %s", line)
+					if !strings.Contains(line, " --acceptance-forge") || strings.Contains(string(prompt), "--flip-verified") != tc.paired {
+						t.Fatalf("not the recipe of the tracking forge: %s", line)
 					}
 					return
 				}
@@ -462,8 +462,8 @@ func TestCrossRepoClaimRootOrigin(t *testing.T) {
 		}
 		for _, line := range strings.Split(string(prompt), "\n") {
 			if strings.HasPrefix(line, "deskevidence example-org/tracking main --outcome-record ") {
-				if strings.Contains(line, " --acceptance-forge") {
-					t.Fatal("global rewrite changed the tracking forge option")
+				if strings.Contains(string(prompt), "--flip-verified") {
+					t.Fatal("global rewrite changed the tracking forge recipe")
 				}
 				return
 			}

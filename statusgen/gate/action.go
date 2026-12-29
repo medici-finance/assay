@@ -17,7 +17,7 @@ func (g *Gate) OpenActions(b *tree.Brief) (out []tree.OpenAction) {
 		return nil
 	}
 	for _, c := range s.b.Checks {
-		_, e := s.found(c)
+		e := s.restsOn(c)
 		if e == nil || e.Run.Blocker == nil || e.Run.Blocker.Kind != "human-action" || s.actedOn(e) {
 			continue
 		}
@@ -32,6 +32,22 @@ func (g *Gate) OpenActions(b *tree.Brief) (out []tree.OpenAction) {
 		out[i].Checks = append(out[i].Checks, c.ID)
 	}
 	return out
+}
+
+// restsOn is the run that answers the check. A pass that is known not to count leaves the answer before it,
+// and no other pass before that one takes it away. What the newest of them asks of a person stays.
+func (s *subject) restsOn(c fact.Check) (last *fact.Event) {
+	for runs := s.runs(); ; {
+		why, e := s.latest(c, runs)
+		if e == nil {
+			return last
+		} else if len(why) == 0 || last == nil && why[0].Result == fact.Unknown || !passes(e, c) {
+			return e
+		}
+		if runs = runs[slices.Index(runs, e)+1:]; last == nil || last.Run.Blocker == nil {
+			last = e
+		}
+	}
 }
 
 // actedOn: the run stopped checks for it, and each has passed since in a run that counts; or the card asks
@@ -60,12 +76,9 @@ func (s *subject) seesActions(p proven) []Reason {
 	if len(open) == 0 {
 		return nil
 	}
-	body, edited, whole := s.card(p.ref.issue)
-	switch {
-	case !whole:
-		return unknown("card-unread", "operator", "the forge did not say whether the card was edited, so what it showed is not known")
-	case !edited.Before(p.at):
-		return unknown("card-edited", "human", "the card was edited after the approval, so what it showed is not known; approve it again")
+	body, why := s.cardThen(p)
+	if why != nil {
+		return why
 	}
 	shown := before(spoken(body), func(l string) bool { return folds(l) || opensTag(l) })
 	for _, a := range open {

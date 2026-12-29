@@ -33,7 +33,7 @@ func TestNewbriefAsksEveryReader(t *testing.T) {
 	r.write("docs/streams/alpha/brief-03-new.md", strings.NewReplacer("brief-v2", "brief-v4\nversion: 1\nid: 00000000-0000-4000-8000-000000000003", ":alpha:03", ":alpha:b-03").
 		Replace(brief("03", "depends: [\"alpha:b-02\"]\nreader-requirements:\n  schema: reader-requirements-v1\n  required:\n    - {operation: syntax, schemas: [brief-v4], semantics: []}\n")))
 	r.write("docs/streams/alpha/brief-02-two.md", strings.Replace(r.read("docs/streams/alpha/brief-02-two.md"), "unblocks: []", "unblocks: [\"alpha:b-03\"]", 1))
-	r.write("docs/streams/alpha/README.md", strings.Replace(r.read("docs/streams/alpha/README.md"), "board: generated\n", "board: generated\nmilestones:\n  - {id: m-01}\n", 1))
+	r.write("docs/streams/graph-repos.yaml", "schema: graph-repos-v1\ncell: acme\nself: app\nrepos:\n  app: {cell: acme, repo: acme/app}\n  lib: {cell: acme, repo: acme/lib}\n")
 	r.run("regen", "--readmes")
 	r.commit(worker, "a brief of the newest format")
 	add := func(more ...string) (int, string) {
@@ -61,6 +61,7 @@ func TestNewbriefAsksEveryReader(t *testing.T) {
 		"a dependency under both names":                  {v4("--reader-caps", good, "--depends", "alpha/01", "--depends", "alpha:b-01"), "given twice"},
 		"a milestone without a version":                  {v4("--reader-caps", good, "--requires-milestone", "alpha:m-01"), "<version>"},
 		"a milestone of a repository nobody knows":       {v4("--reader-caps", good, "--requires-milestone", "other:alpha:m-01@1"), "names repository other"},
+		"a milestone without a record":                   {v4("--reader-caps", good, "--requires-milestone", "alpha:m-01@1"), "no record of alpha:m-01@1"},
 	} {
 		if code, out := add(c.args...); code != Unchecked || !strings.Contains(out, c.says) || r.git("status", "--porcelain") != "" {
 			t.Errorf("%s: exit %d\n%s\n%s", name, code, out, r.git("status", "--porcelain"))
@@ -82,12 +83,12 @@ func TestNewbriefAsksEveryReader(t *testing.T) {
 	r.git("reset", "-q", "--hard")
 	r.git("clean", "-fdq")
 
-	if code, out := add(v4("--reader-caps", good, "--reader-caps", wrapped, "--depends", "alpha/01", "--depends", "alpha:b-03", "--requires-milestone", "alpha:m-01@1")...); code != Yes {
+	if code, out := add(v4("--reader-caps", good, "--reader-caps", wrapped, "--depends", "alpha/01", "--depends", "alpha:b-03", "--requires-milestone", "lib:beta:m-01@1")...); code != Yes {
 		t.Fatalf("exit %d\n%s", code, out)
 	}
 	const dir = "docs/streams/alpha/brief-"
 	text := r.read(dir + "04-the-fourth-part.md")
-	for _, want := range []string{"\nbrief: acme:app:alpha:b-04\n", "\nschema: brief-v4\n", "\nversion: 1\n", "\nid: ", "\nwave: 4\n", "\"alpha:b-01\", \"alpha:b-03\"]\n", "\nrequires-milestones: [\"alpha:m-01@1\"]\n"} {
+	for _, want := range []string{"\nbrief: acme:app:alpha:b-04\n", "\nschema: brief-v4\n", "\nversion: 1\n", "\nid: ", "\nwave: 4\n", "\"alpha:b-01\", \"alpha:b-03\"]\n", "\nrequires-milestones: [\"lib:beta:m-01@1\"]\n"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("no %q in\n%s", want, text)
 		}
@@ -97,10 +98,10 @@ func TestNewbriefAsksEveryReader(t *testing.T) {
 			t.Errorf("brief %s does not point back:\n%s", f, r.read(dir+f+".md"))
 		}
 	}
-	if code, out, errs := r.run("lint"); code != Yes {
-		t.Errorf("lint refuses it: exit %d\n%s%s", code, out, errs)
+	if code, out, errs := r.run("lint"); code != Yes || !strings.Contains(out+errs, "could-not-check: requires-milestones: lib:beta:m-01@1: ") { // it is not checked out
+		t.Errorf("lint: exit %d\n%s%s", code, out, errs)
 	}
-	if _, out, _ := r.run("--eligibility"); !strings.Contains(out, "alpha/04  held") || !strings.Contains(out, "alpha:m-01@1") {
+	if _, out, _ := r.run("--eligibility"); !strings.Contains(out, "alpha/04  held") || !strings.Contains(out, "lib:beta:m-01@1") {
 		t.Errorf("the milestone does not hold it:\n%s", out)
 	}
 	// Whoever reads it as plain YAML is told what a reader needs.

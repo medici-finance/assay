@@ -25,15 +25,15 @@ func (g *Gate) Design(b *tree.Brief) (d *cards.Design, open bool) {
 }
 
 func (s *subject) design() designAsk {
-	if s.asksDesign == nil {
-		s.asksDesign = &designAsk{}
+	s.once(&s.designRead, func() {
+		s.asksDesign = designAsk{}
 		if s.flags.guarded() && s.state.Status.Rank() >= fact.Implemented.Rank() {
 			if d := s.designText(); d != nil {
-				s.asksDesign = &designAsk{d, s.onlyAPersonIsMissing()}
+				s.asksDesign = designAsk{d, s.onlyAPersonIsMissing()}
 			}
 		}
-	}
-	return *s.asksDesign
+	})
+	return s.asksDesign
 }
 
 // designText asks about the design record as it stands, or about the brief when it cites none.
@@ -70,7 +70,7 @@ func (s *subject) designText() *cards.Design {
 const designID = "design"
 
 // onlyAPersonIsMissing: nothing stands between the design and its approval but a person's word. A
-// person who said no was asked already, and an agent mends the rest.
+// person who said no, or something, was asked already, and an agent mends the rest.
 func (s *subject) onlyAPersonIsMissing() bool {
 	offCard := func(p proven) []Reason {
 		if slices.ContainsFunc(s.cards(), func(i *tree.Issue) bool { return i.Number == p.ref.issue }) {
@@ -88,7 +88,7 @@ func (s *subject) onlyAPersonIsMissing() bool {
 	}
 	unread := s.t.Forge == nil && s.b.Ruling == "" // whether somebody answered is not known, and asking twice does no harm
 	return len(why) > 0 && !slices.ContainsFunc(why, func(r Reason) bool {
-		return (r.Owner != "human" || r.Code == "approval-refused") && (!unread || r.Code != "forge-unread")
+		return (r.Owner != "human" || r.Code == "approval-refused" || r.Code == "approval-mixed") && (!unread || r.Code != "forge-unread")
 	})
 }
 

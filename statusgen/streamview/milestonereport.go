@@ -10,7 +10,6 @@ package streamview
 // never has to choose between two readings of one fact.
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -382,14 +381,9 @@ func DecodeMilestoneReport(data []byte) (*MilestoneReport, error) {
 	if got := ContractOf(data); got != MilestoneReportVersion {
 		return nil, &UnsupportedVersionError{Got: got, Supported: []string{MilestoneReportVersion}}
 	}
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.DisallowUnknownFields()
 	var r MilestoneReport
-	if err := dec.Decode(&r); err != nil {
+	if err := decodeStrictly(data, &r); err != nil {
 		return nil, fmt.Errorf("milestone report: %w", err)
-	}
-	if dec.More() {
-		return nil, errors.New("milestone report: trailing data after the document")
 	}
 	if err := r.Validate(); err != nil {
 		return nil, err
