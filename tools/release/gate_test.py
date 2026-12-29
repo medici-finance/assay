@@ -239,7 +239,7 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual(self.setting('release', step, 'assay_bless_login', 'env'), ['${{ vars.ASSAY_BLESS_LOGIN }}'])
         permissions = self.keys('jobs', 'release', 'permissions')
         self.assertEqual((permissions['issues'], permissions['pull-requests']), ('read', 'read'))
-        for code, ends, words, train, dry in ((0, 0, '', 'true', 'false'), (5, 1, 'a standing order holds it', 'true', 'false'), (6, 1, 'could not be read', 'true', 'false'),
+        for code, ends, words, train, dry in ((0, 0, '', 'true', 'false'), (5, 1, 'a standing order holds it', 'true', 'false'), (6, 1, 'could not be read', 'true', 'false'), (2, 1, 'could not be read', 'true', 'false'),
                                               (None, 1, '', 'true', 'false'), (5, 0, '', 'false', 'false'), (5, 0, '', '', 'false'), (5, 0, '', 'true', 'true')):
             with self.subTest(code=code, train=train, dry=dry), tempfile.TemporaryDirectory() as d:
                 stage, temp = Path(d, 'stage'), Path(d, 'temp')
