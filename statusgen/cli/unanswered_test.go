@@ -92,7 +92,7 @@ func TestNoAnswerIsBuiltOnAFailureOfGit(t *testing.T) {
 	dir := t.TempDir()
 	asked, bad := filepath.Join(dir, "asked"), filepath.Join(dir, "bad")
 	gittest.Answer(t)("*", `echo "$*" >>'`+asked+`'; case "$*" in $(cat '`+bad+`' 2>/dev/null)) exit 128 ;; esac; exec '`+git+`' "$@"`)
-	for _, command := range []string{"", "--write-and-record", "queue", "decisions", "waiting", "--gate-scores", "--eligibility", "mergecheck --base HEAD~1", "migrate records-v1"} {
+	for _, command := range []string{"", "--write-and-record", "queue", "decisions", "waiting", "--gate-scores", "--eligibility", "roadmap", "mergecheck --base HEAD~1", "migrate records-v1"} {
 		want := Unchecked
 		if command == "migrate records-v1" {
 			want = Refused

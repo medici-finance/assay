@@ -82,8 +82,13 @@ func (c *Call) understood(t *tree.Tree) error {
 	return nil
 }
 
+// inJob: the log of a job may have more readers than this computer has.
+func (c *Call) inJob() bool {
+	return strings.EqualFold(c.env("GITHUB_ACTIONS"), "true") || strings.EqualFold(c.env("GITLAB_CI"), "true")
+}
+
 func (c *Call) tree(root string, w want) (*tree.Tree, error) {
-	o := tree.Options{Root: root, Rev: c.Rev, Base: w.base, Now: c.Now, Repo: c.Repo, Docs: w.docs, Files: w.files}
+	o := tree.Options{Root: root, Rev: c.Rev, Base: w.base, Now: c.Now, Repo: c.Repo, Docs: w.docs, Files: w.files, Here: c.Command.Here && !c.Workflow && !c.inJob()}
 	if w.docs {
 		for _, one := range strings.Split(strings.Join(c.Budget, ","), ",") {
 			file, _, _ := strings.Cut(strings.TrimSpace(one), ":")

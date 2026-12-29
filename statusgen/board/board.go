@@ -162,10 +162,10 @@ type Against struct {
 	Commit  string      `json:"commit"`
 	By      string      `json:"by"`
 	Checks  []string    `json:"checks,omitempty"` // that did not pass
-	Took    []string    `json:"took,omitempty"`   // who accepted each of them, "" for nobody; none when nobody took any
+	Took    []string    `json:"took,omitempty"`   // "a person" for each that one accepted, "" for the others; none when nobody took any
 }
 
-// taking adds who accepted a check that did not run.
+// taking adds which of the checks that did not run a person accepted.
 func (a *Against) taking(by func(id string) string) *Against {
 	if a == nil {
 		return nil
@@ -203,13 +203,13 @@ func against(s fact.State) *Against {
 	return a
 }
 
-// notRun gives the person who accepted a check of the brief that did not run.
+// notRun says whether a person accepted a check of the brief that did not run. The record names them.
 func notRun(g *gate.Gate, b *tree.Brief) func(string) string {
 	return func(id string) string {
 		for _, c := range b.Checks {
 			if c.ID == id {
 				if p := g.Taken(b, c); p != nil && p.NotRun != "" {
-					return p.By
+					return "a person"
 				}
 			}
 		}

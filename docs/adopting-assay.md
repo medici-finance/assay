@@ -955,7 +955,11 @@ chmod 600 ~/.config/assay/roster.env
 
 `ASSAY_ALLOWED_REPOS` lists this repo and every neighbour that a check reads beside it, each with its
 visibility: `:public`, `:private` or `:internal`. A neighbour without one counts as private, so the
-records of a public repo do not name it. A repo that does not state its own counts as public.
+records of a public repo do not name it, and its board does not say how a brief, an issue or a pull
+request there stands: a brief that waits for one is could-not-check on the board. A repo that does not
+state its own counts as public. `queue`, `waiting`, `eligibility`, `decisions` and `launch`, run on your own
+computer, do say it: what they print there stays with you, so keep it out of a public issue or pull request. In a job on GitHub
+or GitLab they answer as the board does. Do not run them in the public log of any other CI system.
 `statusgen verifyrun` says which entry is missing.
 
 `ASSAY_REPO_FORGES` names which forge serves each repo a desk boots on or sweeps — `=github` or

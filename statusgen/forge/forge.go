@@ -438,7 +438,7 @@ func (r *reader) made(ctx context.Context) {
 			if from == "same" && c.HeadRepo != "" && !strings.EqualFold(c.HeadRepo, r.Repo) {
 				from = "" // the forge says two things
 			}
-			p := tree.BranchPR{Number: c.Number, Branch: c.HeadRef, Commit: c.HeadSHA, Merge: c.MergeCommitSHA, State: strings.ToUpper(c.State), From: from}
+			p := tree.BranchPR{Number: c.Number, Branch: c.HeadRef, Commit: c.HeadSHA, Merge: c.MergeCommitSHA, State: strings.ToUpper(c.State), From: from, Into: c.BaseRef}
 			found.Add(p)
 			over[c.HeadRef] = over[c.HeadRef] || p.State == "OPEN" && from != "fork"
 		}
@@ -482,7 +482,7 @@ func (r *reader) elsewhere(ctx context.Context) {
 			}
 		}
 		for n, p := range o.f.PRs {
-			o.f.PRs[n] = &tree.PR{Number: n, State: p.State, MergedAt: p.MergedAt}
+			o.f.PRs[n] = &tree.PR{Number: n, State: p.State, MergedAt: p.MergedAt, Into: p.Into}
 		}
 		if r.f.Elsewhere == nil {
 			r.f.Elsewhere = map[string]*tree.Forge{}
@@ -585,7 +585,7 @@ func (r *reader) put(c change) error {
 		pr = &tree.PR{Number: c.Number}
 		r.f.PRs[c.Number] = pr
 	}
-	pr.Title, pr.Body, pr.State, pr.Head, pr.HeadSHA = c.Title, c.Body, c.State, c.HeadRef, c.HeadSHA
+	pr.Title, pr.Body, pr.State, pr.Head, pr.Into, pr.HeadSHA = c.Title, c.Body, c.State, c.HeadRef, c.BaseRef, c.HeadSHA
 	pr.Briefs, pr.Fork = Briefs(c.Body), pr.Fork || c.CrossRepo == "fork"
 	if c.MergeCommitSHA != "" {
 		pr.Merge = c.MergeCommitSHA

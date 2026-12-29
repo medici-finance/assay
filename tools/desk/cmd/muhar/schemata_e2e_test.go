@@ -249,7 +249,7 @@ func TestSchemataUnderSymlinkedTempDir(t *testing.T) {
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
-	if err != nil {
+	if err := healthyRun(err, string(out)); err != nil {
 		t.Fatalf("muhar: %v\nstdout:\n%s\nstderr:\n%s", err, out, stderr.String())
 	}
 	if strings.Contains(stderr.String(), "probe build failed") || !strings.Contains(stderr.String(), "share one build per worker") {
@@ -296,7 +296,7 @@ func runMuharSpecArgs(t *testing.T, bin, work string, sp map[string]any, extra .
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
-	if err != nil {
+	if err := healthyRun(err, string(out)); err != nil {
 		t.Fatalf("muhar: %v\nstdout:\n%s\nstderr:\n%s", err, out, stderr.String())
 	}
 	return string(out)

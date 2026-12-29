@@ -744,7 +744,7 @@ runtime records are the ones that `assay-workflow rules` lists.
 | `gate-no-witness`, `gate-check-not-run`, `gate-check-stale`, `gate-check-waits`, `gate-run-contradicts`, `gate-run-unplaced`, `gate-no-checks` | A verified brief has a run on record that passed every check as it reads now. | fatal |
 | `gate-not-human`, `gate-not-mapped`, `gate-human-unpinned`, `gate-author-unknown`, `gate-not-owner`, `gate-owner-unknown` | Whoever approves is a person whom the roster names with their forge id; a run that lacks its proof only the owner accepts. | fatal |
 | `gate-on-hold`, `gate-hold-dropped`, `gate-holds-unruled`, `gate-sent-back`, `gate-answer-missing`, `gate-answer-edited`, `gate-answer-conditional`, `gate-answer-too-early`, `gate-answer-elsewhere`, `gate-answer-ambiguous` | A hold ends when a person rules on it by name, in an answer that says yes without conditions. | fatal |
-| `gate-own-brief-alone` | A brief that only its author verified is named, with the person who accepted that and why. | advisory |
+| `gate-own-brief-alone` | A brief that only its author verified is named, with the reason why a person accepted that. | advisory |
 | `gate-own-brief-unread` | The history shows who wrote a verified brief and who ran its checks. | advisory |
 | `gate-own-brief` | Whoever wrote a brief is not the only one who verifies it. | fatal |
 | `gate-own-work`, `gate-actor-forged`, `gate-actor-unknown`, `gate-actor-unlisted`, `gate-actor-unnamed`, `gate-runner-unconfirmed`, `gate-runner-unread`, `gate-no-principal`, `gate-principal-unlisted`, `gate-signed-unread`, `gate-signed-refused` | Whoever did the work does not verify it, for themselves or through an app; the forge says who ran the checks. | fatal |

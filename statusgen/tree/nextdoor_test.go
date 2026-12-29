@@ -141,6 +141,12 @@ func TestAnUnpublishedNeighbourIsNotOpened(t *testing.T) {
 			t.Errorf("%s: %v %q", name, got, why)
 		}
 	}
+	r.write("docs/streams/graph-repos.yaml", "schema: graph-repos-v1\ncell: c\nself: self\nrepos: {self: {repo: o/n}, far: {repo: o/far}}\n")
+	for here, want := range map[bool]string{false: notShown, true: "no checkout of it could be read next to this one"} {
+		if _, why := r.load(Options{Here: here, Env: []string{ReposKey + "=o/n:public,o/far:private"}}).NextTo("far"); !strings.Contains(why, want) {
+			t.Errorf("the answer stays here is %v: %q, want %q", here, why, want)
+		}
+	}
 }
 
 func TestWhatNobodyCouldReadNextDoor(t *testing.T) {

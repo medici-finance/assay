@@ -276,7 +276,7 @@ func TestMergedBranchHoldsNothing(t *testing.T) {
 		}, false},
 	} {
 		w := world(stream("a", "P1", brief("a/01", fact.Todo, 1)))
-		p := tree.BranchPR{Number: 7, State: "MERGED", Branch: branch, Commit: tip, Merge: merge, From: "same"}
+		p := tree.BranchPR{Number: 7, State: "MERGED", Branch: branch, Commit: tip, Merge: merge, From: "same", Into: "main"}
 		w.Git.ByHash = map[string]*tree.Commit{merge: {}}
 		w.Forge = &tree.Forge{Branches: tree.Read(branch), Tips: tree.Read(tree.Tip{Branch: branch, SHA: tip})}
 		others := c.with(w, &p)

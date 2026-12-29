@@ -274,7 +274,9 @@ func TestAnEarlierRunEndsWithTheNextStop(t *testing.T) {
 
 func TestAConditionIsNoReason(t *testing.T) {
 	for _, why := range []string{"it is fine if/when the build is green", "it is fine as long as the build is green", "it is fine, pending a second look", "it is fine subject to a rerun",
-		"it is fine, on condition that eve looks", "it is fine in case eve agrees", "it is fine only-if green", "it is fine after a rerun", "it is fine, please run check 2 again", "I looked, however check 2 is odd", "it is fine and should be run again"} {
+		"it is fine, on condition that eve looks", "it is fine in case eve agrees", "it is fine only-if green", "it is fine after a rerun", "it is fine, please run check 2 again", "I looked, however check 2 is odd", "it is fine and should be run again",
+		"it is fine depending on the build", "it is fine, waiting for the device", "it is fine in the event that eve agrees", "it is fine, run check 2 first", "it is fine, a second look is needed",
+		"it is fine, rerun check 2", "it is fine, but for a doubt", "it is fine, with doubts"} {
 		if !conditional(why) {
 			t.Errorf("taken for a reason: %s", why)
 		}
@@ -355,17 +357,17 @@ func TestTheAcceptedRunsAreShown(t *testing.T) {
 	shows := func(when, want string) {
 		t.Helper()
 		fs := ByAuthorAlone(w.Tree)
-		if len(fs) != 1 || fs[0].Brief != b.ID || fs[0].Sev != tree.Notice || !strings.Contains(fs[0].Msg, "nobody but a person, who wrote it,") || strings.Contains(fs[0].Msg, ada.Login) || !strings.Contains(fs[0].Msg, want) {
+		if len(fs) != 1 || fs[0].Brief != b.ID || fs[0].Sev != tree.Notice || !strings.Contains(fs[0].Msg, "nobody but a person, who wrote it,") || strings.Contains(fs[0].Msg, ada.Login) || strings.Contains(fs[0].Msg, "mallory") || !strings.Contains(fs[0].Msg, want) {
 			t.Errorf("%s: %v", when, fs)
 		}
 	}
-	shows("read from the comment", "verified this brief; mallory accepted that because "+why)
+	shows("read from the comment", "verified this brief; a person accepted that because "+why)
 	if v, despite := New(w.Tree).Closure(b); v.Result != fact.Pass || len(despite) != 1 || !strings.Contains(despite[0].Detail, why) {
 		t.Errorf("the proof: %v, in spite of %v", v, despite)
 	}
 	forge := w.Forge
 	w.Forge = nil
-	shows("without the forge", why+" (as recorded then; the comment was not read now)")
+	shows("without the forge", "a person accepted that because "+why+" (as recorded then; the comment was not read now)")
 	last := &b.Events[len(b.Events)-1]
 	last.State.Why = "every requirement holds"
 	shows("without the forge, and no word of it on record", "was not read")

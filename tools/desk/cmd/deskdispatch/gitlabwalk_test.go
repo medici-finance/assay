@@ -306,6 +306,30 @@ func TestAWholeBriefOnGitLab(t *testing.T) {
 	w.commit(glDesk, "regenerate the board")
 	w.git("update-ref", "refs/remotes/origin/main", "main")
 	w.offers("after that, with every merged branch still there,", "alpha/02")
+	for _, c := range []struct {
+		target  string
+		counted int
+	}{{"wip", 3}, {"", 3}, {"main", 4}} {
+		w.gl.Lock()
+		w.gl.Changes[7].Target = c.target
+		w.gl.Unlock()
+		if code, out, errs := w.statusgen("the-desk", w.dir, "export", "--forge"); code != 0 {
+			t.Fatalf("the export: %d %s", code, errs)
+		} else if n, unread := counted(t, out); n != c.counted || unread != (c.target == "") {
+			t.Errorf("merged into %q: %d changes and unread is %v, want %d", c.target, n, unread, c.counted)
+		}
+		if c.target != "main" {
+			w.offers("while the merge went into \"" + c.target + "\"")
+		}
+		if code, out, errs := w.statusgen("the-desk", w.dir, "board", "--forge"); code != 0 {
+			t.Fatalf("the board: %d %s%s", code, out, errs)
+		}
+		page, _ := os.ReadFile(filepath.Join(w.dir, "STATUS.md"))
+		if says := "into which branch pull request #7 was merged was not read (alpha/01)"; strings.Contains(string(page), says) != (c.target == "") {
+			t.Errorf("merged into %q, and the board:\n%s", c.target, page)
+		}
+		w.git("checkout", "-q", "--", "STATUS.md")
+	}
 	w.git("checkout", "-q", "feat/alpha-01")
 	w.commit(glWorker, "more of it")
 	w.git("checkout", "-q", "main")
@@ -346,6 +370,19 @@ func TestAWholeBriefOnGitLab(t *testing.T) {
 	if len(w.gl.Unknown) > 0 {
 		t.Errorf("asked of GitLab, and not answered by its stand-in: %q", w.gl.Unknown)
 	}
+}
+
+// counted is how many merged changes an export has, and whether it says that some were not read.
+func counted(t *testing.T, out string) (n int, unread bool) {
+	t.Helper()
+	var x struct {
+		Changes []struct{}        `json:"changes"`
+		Unread  map[string]string `json:"unread"`
+	}
+	if err := json.Unmarshal([]byte(out), &x); err != nil {
+		t.Fatal(err)
+	}
+	return len(x.Changes), x.Unread["changes"] != ""
 }
 
 // neverCounts puts the right words on the merge request in every way that is no approval. A person whom

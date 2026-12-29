@@ -19,6 +19,7 @@ type Tree struct {
 	Rev       string    // "" = working tree, else the commit it was read at
 	Now       time.Time // the only clock
 	Repo      string    // owner/name
+	Here      bool      // the answer stays on this computer, so it may tell of any repository that is there
 	Assumed   bool      // Repo is only what this computer calls home: nothing in the checkout names it
 	Streams   []*Stream // name order; active board only
 	Archived  []*Stream
@@ -371,6 +372,19 @@ type BranchPR struct {
 	Merge          string `json:",omitempty"` // the commit that its merge made, where the forge says so
 	State          string // OPEN, MERGED or CLOSED
 	From           string // whose branch it is: "same" for one of this repository, "fork", or "" when that is not known
+	Into           string // the branch it is for, or "" when that was not read
+}
+
+// OnMain: what was merged into this branch is on the main one. A merge into any other says nothing of main,
+// where all that is judged here stands.
+func OnMain(into string) fact.Result {
+	switch into {
+	case "":
+		return fact.Unknown
+	case "main":
+		return fact.Pass
+	}
+	return fact.Fail
 }
 
 // Tip is the commit a branch stands at.
@@ -379,7 +393,7 @@ type Tip struct{ Branch, SHA string }
 type PR struct {
 	Number                    int
 	Title, Body, State, Merge string
-	Head                      string
+	Head, Into                string // the branch it was made from, and the one that it is for
 	Author                    fact.Actor
 	Labels                    []string
 	MergedAt                  time.Time

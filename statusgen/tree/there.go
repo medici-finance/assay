@@ -198,6 +198,10 @@ func (t *Tree) Hides(repo string) bool {
 	return own != "private" && own != "internal" && t.visibility(repo) != "public"
 }
 
+// keeps reports whether the answer may not tell how things stand in repo. Nobody else reads one that stays
+// on this computer.
+func (t *Tree) keeps(repo string) bool { return !t.Here && t.Hides(repo) }
+
 func (t *Tree) visibility(repo string) string {
 	if t.Config == nil {
 		return ""

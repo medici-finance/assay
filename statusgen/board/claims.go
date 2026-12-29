@@ -75,9 +75,10 @@ func readClaims(t *tree.Tree) Claims {
 }
 
 // finished says that the work on a branch is over: no pull request made from it is open, the newest
-// one was closed or its merge is in this history, and nothing was pushed since. A branch without a pull
-// request is work that has only begun. The branch of a fork may have any name, so its pull requests say
-// nothing here. Where something is not known the branch still counts, and why says what.
+// one was closed or merged into main, that merge is in this history, and nothing was pushed since. What was
+// merged into another branch is still under way there. A branch without a pull request is work that has only
+// begun. The branch of a fork may have any name, so its pull requests say nothing here. Where something is
+// not known the branch still counts, and why says what.
 func finished(f *tree.Forge, g *tree.Git, branch string) (over bool, why string) {
 	made, read := f.Made.All()
 	if why = f.Unread(tree.BranchPRs); why != "" || !read {
@@ -108,13 +109,27 @@ func finished(f *tree.Forge, g *tree.Git, branch string) (over bool, why string)
 	}
 	if !strings.EqualFold(last.Commit, tip) {
 		return false, ""
-	} else if last.State == "MERGED" && !here(g, last) {
-		if last.Merge == "" {
-			return false, "the commit that the merge of pull request #" + strconv.Itoa(last.Number) + " made was not read, and the head of that request is not in this history"
-		}
-		return false, "the merge of pull request #" + strconv.Itoa(last.Number) + " is not in this history"
 	}
-	return true, ""
+	over = true
+	for _, p := range made { // each of them that brought these commits
+		if p.Branch != branch || p.From != "same" || p.State != "MERGED" || !strings.EqualFold(p.Commit, tip) {
+			continue
+		}
+		over = false
+		at := "pull request #" + strconv.Itoa(p.Number)
+		switch into := tree.OnMain(p.Into); {
+		case into == fact.Unknown:
+			why = "into which branch " + at + " was merged was not read"
+		case into == fact.Fail:
+		case here(g, p):
+			return true, ""
+		case p.Merge == "":
+			why = "the commit that the merge of " + at + " made was not read, and the head of that request is not in this history"
+		default:
+			why = "the merge of " + at + " is not in this history"
+		}
+	}
+	return over, why
 }
 
 // here: the merge of p is in this history. A merge that wrote no commit of its own put the head there.

@@ -36,6 +36,7 @@ type Command struct {
 	Takes string // the flags it reads, beyond the common ones
 	Doc   string
 	Run   func(*Call) int
+	Here  bool   // whoever asks is on this computer, and nothing of the answer goes into the repository
 	Write bool   // it changes the repository, so a flag it does not know stops it
 	Args  int    // how many positional arguments it takes; -1 = any
 	Gone  string // why it cannot run: what replaced it
