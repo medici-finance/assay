@@ -492,7 +492,7 @@ _Highest score first: priority + idle days × 10 + value + 500 per brief waiting
 | build-less-brittle | 11 [exec:strong] | verified | 3800 | 1 | 43d | CI auto-flip | none; stuck after one main run → file | 2026-11-02 assay-verifier-app[bot] @ 2c6c21336 | — |
 | harness-portability | 06 [exec:strong] | verified | 3800 | 5 | 43d | CI auto-flip | none; stuck after one main run → file | 2026-11-02 assay-verifier-app[bot] @ 2c6c21336 | — |
 | cell-api | 08 [exec:strong] | verified | 3300 | 4 | 43d | CI auto-flip | none; stuck after one main run → file | 2026-11-06 assay-verifier-app[bot] @ 7ded00183 | — |
-| desktools-v2 | 46 [exec:strong] | verified | 3300 | 4 | 39d | CI auto-flip | none; stuck after one main run → file | 2026-11-19 assay-verifier-app[bot] @ 44a02f3dc | — |
+| desktools-v2 | 46 [exec:strong] | verified | 3300 | 4 | 40d | CI auto-flip | none; stuck after one main run → file | 2026-11-19 assay-verifier-app[bot] @ 44a02f3dc | — |
 | statusgen | 19 [exec:strong] | verified | 3300 | 4 | 43d | CI auto-flip | none; stuck after one main run → file | 2026-10-20 assay-verifier-app[bot] @ 742839555 | — |
 | desktools-v2 | 60 [exec:strong] | implemented | 2800 | 3 | 43d | CI auto-flip | none: every check passed, the next flip run moves it | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
 | statusgen | 20 [exec:strong] | verified | 2800 | 3 | 43d | CI auto-flip | none; stuck after one main run → file | 2026-11-02 assay-verifier-app[bot] @ 2c6c21336 | — |
@@ -519,7 +519,7 @@ _Highest score first: priority + idle days × 10 + value + 500 per brief waiting
 | quality | 19 [exec:strong] | verified | 1300 | 0 | 43d | CI auto-flip | none; stuck after one main run → file | 2026-11-02 assay-verifier-app[bot] @ 2c6c21336 | — |
 | statusgen | 21 [exec:strong] | verified | 1300 | 0 | 43d | CI auto-flip | none; stuck after one main run → file | 2026-11-11 assay-verifier-app[bot] @ b856f281f | — |
 | desk-tools | 68 [exec:strong] | verified | 1090 | 0 | 10d | CI auto-flip | none; stuck after one main run → file | 2026-12-18 assay-verifier-app[bot] @ 5e66e739c | — |
-| desk-supervision | 26 [exec:strong] | implemented | 1000 | 0 | 12h | verify runner | none | — | — |
+| desk-supervision | 26 [exec:strong] | implemented | 1000 | 0 | 13h | verify runner | none | — | — |
 
 ### Desk-actionable (58)
 
