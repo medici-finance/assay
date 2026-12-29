@@ -192,7 +192,7 @@ func TestWhatGitIsToldWhenItServes(t *testing.T) {
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
 	t.Setenv("OPERATOR_TOKEN", "never")
 	t.Setenv("GIT_DIR", "/elsewhere")
-	config := []string{"transfer.hideRefs", "refs/", "transfer.hideRefs", "!refs/heads/main", "transfer.hideRefs", "!refs/fleet/attempt/2",
+	config := []string{"transfer.hideRefs", "refs/", "transfer.hideRefs", "!refs/heads/main", "transfer.hideRefs", "!refs/fleet/attempt/2", "transfer.hideRefs", "!refs/fleet/earlier/2",
 		"uploadpack.allowAnySHA1InWant", "false", "uploadpack.allowReachableSHA1InWant", "false", "uploadpack.allowTipSHA1InWant", "false", "safe.directory", "*",
 		"pack.threads", "1", "pack.windowMemory", "32m", "pack.deltaCacheSize", "16m", "core.deltaBaseCacheLimit", "16m", "core.packedGitWindowSize", "8m", "core.packedGitLimit", "64m", "core.bigFileThreshold", "8m"}
 	env := []string{"GATEWAY_INTERFACE=CGI/1.1", fmt.Sprintf("GIT_CONFIG_COUNT=%d", len(config)/2), "GIT_CONFIG_NOSYSTEM=1", "GIT_HTTP_EXPORT_ALL=1", "GIT_PROJECT_ROOT=" + filepath.Dir(string(f.c.Mirror)),

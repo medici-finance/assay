@@ -336,6 +336,62 @@ func TestBuildGoesOnFromSavedWork(t *testing.T) {
 	}
 }
 
+// A build that was sent back starts on today's main and is given the commit that was judged, until its own saved work holds that.
+func TestABuildThatWasSentBackIsGivenItsWork(t *testing.T) {
+	r := newRig(t)
+	r.idle()
+	c := r.still(t)
+	ctx := context.Background()
+	set(t, c, "auto", 5, 1000)
+	base := r.head(t)
+	_, err := c.Main(ctx)
+	ok(t, err)
+	r.queue(t, c, "s/0")
+	id := func() int64 { return int64(r.count(t, `SELECT id FROM attempts WHERE live`)) }
+	send := func(res api.Result) {
+		t.Helper()
+		raw, err := json.Marshal(res)
+		ok(t, err)
+		ok(t, c.Accept(ctx, id(), raw))
+	}
+	ok(t, c.dispatch(ctx))
+	if s, err := c.SpecFor(ctx, id()); err != nil || s.Earlier+s.EarlierRef != "" {
+		t.Errorf("a first try was given %q %q (%v)", s.Earlier, s.EarlierRef, err)
+	}
+	sha, bundle := r.saved(t, c, base)
+	send(api.Result{Outcome: "ok", Head: sha, Bundle: bundle})
+	r.sql(t, `UPDATE jobs SET state='reviewing'`)
+	r.sql(t, `INSERT INTO attempts (job_id,kind,n,subject,pod) SELECT id,'review',2,head_sha,'p' FROM jobs`)
+	send(api.Result{Outcome: "wrong", Subject: sha, Detail: "half of it is missing", Rows: []api.RowResult{{ID: "review", OutputSHA: strings.Repeat("a", 64)}, {ID: "security", Pass: true, OutputSHA: strings.Repeat("a", 64)}}})
+	r.expect(t, "after the review", "queued review: half of it is missing", `SELECT state||' '||feedback FROM jobs`)
+	r.push(t, "main moves", "", map[string]string{"other": "x"})
+	c.mainAt = time.Time{}
+	given := func(what string) {
+		t.Helper()
+		ok(t, c.dispatch(ctx))
+		s, err := c.SpecFor(ctx, id())
+		if err != nil || s.Checkpoint || s.Base != r.head(t) || s.Subject != s.Base || s.Earlier != sha || s.EarlierRef != earlierRef(id()) {
+			t.Fatalf("%s: %+v (%v)", what, s, err)
+		}
+		if got := git(t, string(c.Mirror), "rev-parse", s.EarlierRef); got != sha {
+			t.Errorf("%s: the ref serves %s", what, got)
+		}
+	}
+	given("after the review")
+	send(api.Result{Outcome: "wrong", Detail: "no change"})
+	r.expect(t, "a build that came to nothing", "queued build: no change\n\nStill open from before:\nreview: half of it is missing", `SELECT state||' '||feedback FROM jobs`)
+	given("after a build that came to nothing")
+	r.sql(t, `UPDATE bundles SET sha=$1`, base)
+	if s, err := c.SpecFor(ctx, id()); err != nil || s.Earlier != "" {
+		t.Errorf("another commit than was noted: %q (%v)", s.Earlier, err)
+	}
+	send(api.Result{Outcome: "wrong", Detail: "no change"})
+	r.expect(t, "the last try", "failed build: no change\n\nStill open from before:\nreview: half of it is missing", `SELECT state||' '||feedback FROM jobs`)
+	ok(t, c.Release(ctx, "owner", 1))
+	r.sql(t, `UPDATE bundles SET sha=$1`, sha)
+	given("after the owner let it go on")
+}
+
 // Attempt numbers start above the clock's seconds, so a database that was restored gives out no number twice.
 func TestAttemptNumbersAreNotReused(t *testing.T) {
 	r := newRig(t)

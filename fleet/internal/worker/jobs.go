@@ -80,6 +80,12 @@ func jobPrompt(s api.Spec) string {
 	if s.Feedback != "" {
 		fmt.Fprintf(&b, "\nAn earlier try was sent back. Fix this:\n<feedback>\n%s\n</feedback>\n", s.Feedback)
 	}
+	switch {
+	case s.Carried:
+		b.WriteString("\nThe change of that try is in the working tree already, on top of today's main, not committed: look at it with `git diff HEAD` first. Keep what is right in it, put right what was said, and add what is missing. The whole change is judged again, against the whole brief.\n")
+	case s.Earlier != "":
+		fmt.Fprintf(&b, "\nThe change of that try is `git diff %s^ %s`. Main has changed the same places since, so it is not in the working tree: bring over what is right in it, put right what was said, and add what is missing. The whole change is judged again, against the whole brief.\n", s.Earlier, s.Earlier)
+	}
 	if s.Checkpoint {
 		fmt.Fprintf(&b, "\nThis work is resumed: an interrupted worker had already made the changes in `git diff %s HEAD`. Look at them first and go on from there.\n", s.Base)
 	}
@@ -90,7 +96,7 @@ func (w *worker) build(ctx context.Context) (*api.Result, error) {
 	saving, stopSaving := context.WithCancel(ctx)
 	saved := make(chan struct{})
 	go func() { w.checkpoints(saving); close(saved) }()
-	_, err := w.newAgent("build").ask(ctx, jobPrompt(w.spec))
+	answer, err := w.newAgent("build").ask(ctx, jobPrompt(w.spec))
 	stopSaving()
 	<-saved
 	if errors.Is(err, errOtherLogin) { // whoever goes on does not start from nothing
@@ -108,7 +114,7 @@ func (w *worker) build(ctx context.Context) (*api.Result, error) {
 
 	commit, _, err := w.snapshot(ctx, w.spec.Title+"\n\nFleet-Job: "+w.spec.Key)
 	if errors.Is(err, errNoChange) {
-		return wrong("no change"), nil
+		return wrong("%s", noChange(answer)), nil
 	}
 	var data []byte
 	if err == nil {
@@ -130,6 +136,14 @@ func (w *worker) build(ctx context.Context) (*api.Result, error) {
 		return wrong("the change is too large: %d MiB", len(data)>>20), nil
 	}
 	return &api.Result{Outcome: "ok", Head: commit, Bundle: data}, nil
+}
+
+// noChange says that a build changed nothing, with the reason that the agent gave.
+func noChange(answer string) string {
+	if answer = strings.TrimSpace(redact.String(answer)); answer == "" {
+		return "no change"
+	}
+	return "no change. The builder's answer: " + tail(answer, 1500)
 }
 
 // checkpoints saves the working tree with the controller whenever it has changed, so that a replacement

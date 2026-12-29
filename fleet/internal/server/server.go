@@ -431,6 +431,7 @@ func (s *Server) git(w http.ResponseWriter, r *http.Request, id int64) error {
 	env := []string{"GIT_PROJECT_ROOT=" + filepath.Dir(dir), "PATH_INFO=/" + filepath.Base(dir) + path, "GIT_HTTP_EXPORT_ALL=1", "GIT_CONFIG_NOSYSTEM=1", "HOME=/nonexistent"}
 	config := [][2]string{
 		{"transfer.hideRefs", "refs/"}, {"transfer.hideRefs", "!refs/heads/main"}, {"transfer.hideRefs", fmt.Sprintf("!refs/fleet/attempt/%d", id)},
+		{"transfer.hideRefs", fmt.Sprintf("!refs/fleet/earlier/%d", id)},
 		{"uploadpack.allowAnySHA1InWant", "false"}, {"uploadpack.allowReachableSHA1InWant", "false"}, {"uploadpack.allowTipSHA1InWant", "false"},
 		{"safe.directory", "*"},
 		// One pack stays near 100 MiB.

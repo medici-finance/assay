@@ -547,6 +547,7 @@ func TestGitShowsOnlyMainAndTheAttemptsOwnCommit(t *testing.T) {
 	main := seed(t, f, "refs/heads/main", "main")
 	own := seed(t, f, "refs/fleet/attempt/1", "own")
 	other := seed(t, f, "refs/fleet/attempt/2", "other")
+	earlier, others := seed(t, f, "refs/fleet/earlier/1", "own earlier"), seed(t, f, "refs/fleet/earlier/2", "other earlier")
 	hidden := seed(t, f, "refs/fleet/head/7", "head")
 	for _, version := range []string{"0", "1", "2"} {
 		git := func(args ...string) (string, error) {
@@ -556,10 +557,10 @@ func TestGitShowsOnlyMainAndTheAttemptsOwnCommit(t *testing.T) {
 			return string(out), err
 		}
 		refs, err := git("ls-remote", f.url+"/git/repo")
-		if err != nil || !strings.Contains(refs, main) || !strings.Contains(refs, own) || strings.Contains(refs, other) || strings.Contains(refs, hidden) {
+		if err != nil || !strings.Contains(refs, main) || !strings.Contains(refs, own) || !strings.Contains(refs, earlier) || strings.Contains(refs, other) || strings.Contains(refs, others) || strings.Contains(refs, hidden) {
 			t.Errorf("v%s: refs %v:\n%s", version, err, refs)
 		}
-		for sha, ok := range map[string]bool{main: true, own: true, other: false, hidden: false} {
+		for sha, ok := range map[string]bool{main: true, own: true, earlier: true, other: false, others: false, hidden: false} {
 			dir := t.TempDir()
 			if out, err := git("init", "-q", dir); err != nil {
 				t.Fatal(out)

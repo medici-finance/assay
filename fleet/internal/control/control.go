@@ -696,6 +696,7 @@ func (c *Controller) seen(ctx context.Context, attempt int64, begins bool) error
 }
 
 func attemptRef(id int64) string { return "refs/fleet/attempt/" + strconv.FormatInt(id, 10) }
+func earlierRef(id int64) string { return "refs/fleet/earlier/" + strconv.FormatInt(id, 10) }
 func headRef(job int64) string   { return "refs/fleet/head/" + strconv.FormatInt(job, 10) }
 
 // old says how to run a candidate's checks without its change. The git lock must be held.
@@ -772,11 +773,38 @@ func (c *Controller) SpecFor(ctx context.Context, attempt int64) (api.Spec, erro
 				}
 			}
 		}
+		if !s.Checkpoint && s.Feedback != "" {
+			if err = c.earlier(ctx, &s); err != nil {
+				return s, err
+			}
+		}
 	}
 	if err != nil {
 		return s, err
 	}
 	return s, c.Mirror.SetRef(ctx, s.SubjectRef, s.Subject)
+}
+
+// earlier adds the last commit that a build of this job made, so that what was said about it can be put right there. Without one, or with
+// one that main no longer holds the base of, the work is done anew.
+func (c *Controller) earlier(ctx context.Context, s *api.Spec) error {
+	var sha string
+	var data []byte
+	err := c.DB.QueryRow(ctx, `SELECT sha, data FROM bundles WHERE job_id=$1 AND kind='head'`, s.Job).Scan(&sha, &data)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	got, err := c.Mirror.Unbundle(ctx, data, earlierRef(s.Attempt))
+	if gitx.Machine(err) {
+		return err // the worker asks again
+	}
+	if err == nil && got == sha {
+		s.Earlier, s.EarlierRef = got, earlierRef(s.Attempt)
+	}
+	return nil
 }
 
 // needHead puts a job's head commit back in the mirror from the database if a restart lost it.

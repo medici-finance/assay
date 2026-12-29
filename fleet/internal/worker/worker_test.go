@@ -16,6 +16,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -343,8 +344,65 @@ func TestBuild(t *testing.T) {
 func TestBuildNoChange(t *testing.T) {
 	c := newController(t, "build")
 	c.model = script("echo x > ignored.tmp")
-	if r := c.finish(); r.Outcome != "wrong" || r.Detail != "no change" {
+	if r := c.finish(); r.Outcome != "wrong" || r.Detail != "no change. The builder's answer: done" {
 		t.Fatalf("%+v", r)
+	}
+	if got := noChange(" \n"); got != "no change" {
+		t.Errorf("without an answer: %q", got)
+	}
+}
+
+// A build that was sent back goes on from its change, on today's main. What does not fit there any more is left out whole, and the builder
+// is told where it is.
+func TestWorkThatWasSentBackIsCarriedOver(t *testing.T) {
+	for name, fits := range map[string]bool{"fits": true, "main changed the same line": false} {
+		t.Run(name, func(t *testing.T) {
+			c := newController(t, "build")
+			src := filepath.Dir(c.repo)
+			commit := func(files map[string]string) string {
+				for f, s := range files {
+					_ = os.WriteFile(filepath.Join(src, f), []byte(s), 0o644)
+				}
+				run(t, src, "git", "add", "-A", "-f")
+				run(t, src, "git", "commit", "-qm", "x")
+				return run(t, src, "git", "rev-parse", "HEAD")
+			}
+			run(t, src, "git", "checkout", "-q", "-b", "earlier")
+			earlier := commit(map[string]string{"a.txt": "earlier\n", "new.txt": "new\n", "kept.tmp": "ignored\n"})
+			run(t, src, "git", "update-ref", "refs/fleet/earlier/7", earlier)
+			run(t, src, "git", "checkout", "-q", "main")
+			moved := map[string]string{"other.txt": "moved\n"}
+			if !fits {
+				moved["a.txt"] = "moved\n"
+			}
+			main := commit(moved)
+			run(t, src, "git", "update-ref", c.spec.SubjectRef, main)
+			c.spec.Base, c.spec.Subject = main, main
+			c.spec.Earlier, c.spec.EarlierRef, c.spec.Feedback = earlier, "refs/fleet/earlier/7", "one more line"
+			c.model = script("echo more >> more.txt; git status --porcelain; git show " + earlier + ":new.txt")
+			r := c.finish()
+			if r.Outcome != "ok" {
+				t.Fatalf("%+v", r)
+			}
+			head := c.unpack(r.Bundle)
+			if got := run(t, c.repo, "git", "rev-parse", head+"^"); got != main {
+				t.Errorf("made on %s, want today's main %s", got, main)
+			}
+			files := strings.Fields(run(t, c.repo, "git", "diff", "--name-only", main, head))
+			want, say := []string{"a.txt", "kept.tmp", "more.txt", "new.txt"}, "is in the working tree already"
+			if !fits {
+				want, say = []string{"more.txt"}, "`git diff "+earlier+"^ "+earlier+"`"
+			}
+			if !slices.Equal(files, want) {
+				t.Errorf("changed %q, want %q", files, want)
+			}
+			if !strings.Contains(c.requests[0], say) || !strings.Contains(c.requests[0], "one more line") {
+				t.Errorf("the builder is not told: %s", c.requests[0])
+			}
+			if strings.Contains(c.requests[1], "exit 128") || !strings.Contains(c.requests[1], "new") {
+				t.Errorf("the earlier commit cannot be read: %s", c.requests[1])
+			}
+		})
 	}
 }
 

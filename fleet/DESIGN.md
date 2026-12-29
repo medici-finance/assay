@@ -109,7 +109,8 @@ test fails for a route that is not in its list. Adding one: a line there and a l
     held (needs the owner; `reason`), failed (tries used up), cancelled
 
 * `queued`: eligible when every dependency is done, a slot is free, and the stop is off.
-* `building`: one `build` attempt. Result: a git bundle with one commit range on the attempt's base.
+* `building`: one `build` attempt. Result: a git bundle with one commit range on the attempt's base. A try that was sent back starts on today's main with the change of the last try already in its working tree; if it no longer fits there,
+  the tree is left clean and the builder is told which commit to read. A build that comes to nothing keeps what was said before it in the feedback.
 * `publishing`: branch push and pull request are outbox effects.
 * `reviewing`: one `review` attempt, a different pod and role from the build, bound to the head commit. Verdict approve/reject.
 * `ready`: in the merge train. The controller makes a candidate commit: merge of current main (or the previous candidate) and the
@@ -327,7 +328,7 @@ answers. The fleet could offer the pod. The order and the record would still be 
 * `POST /attempt/heartbeat` -> `{"stop":bool}`; the first call, before `GET /attempt`. With `?wait` answered after 2.5 s, or at once when a stop comes; any controller answers. 410 = no longer current: kill everything and exit.
 * `POST /attempt/checkpoint` body = git bundle; saved so a replacement attempt resumes from it.
 * `POST /attempt/result` multipart-free JSON `Result`; bundle is base64 (limit 64 MiB). 200 also for an identical repeat.
-* `GET  /git/repo/...` read-only smart HTTP: `main` and `refs/fleet/attempt/<attempt>` (base, or candidate for checks)
+* `GET  /git/repo/...` read-only smart HTTP: `main` and `refs/fleet/attempt/<attempt>` (base, or candidate for checks), and for a build that was sent back `refs/fleet/earlier/<attempt>`
 * `POST /attempt/usage` only with a subscription or a pool of Codex logins: what one run used -> `{"usd":what is left of today}`. For Codex also whether its login was refused, is at its limit or was turned away.
 * `POST /attempt/login?n=<number of the save>` only with a pool of Codex logins: a renewed `auth.json`. The number rises by one. 200 = OpenBao has it; 422 = it is not the login that was given out; 503 = try again, also when a later save is there already. With `?lost=1` the body is the reason why it cannot be kept.
 * `POST /model/v1/messages` Anthropic Messages API, key added by the controller, usage recorded per job. Refused with a subscription or a pool of Codex logins.

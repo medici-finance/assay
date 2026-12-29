@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"path/filepath"
 	"slices"
@@ -53,6 +54,9 @@ func (w *worker) checkout(ctx context.Context) error {
 	if s.Kind == "check" {
 		want, depth = append(want, "+refs/heads/main:"+mainRef), nil
 	}
+	if s.Earlier != "" {
+		want = append(want, s.EarlierRef)
+	}
 	fetch := func(args ...string) error {
 		var last error
 		_ = w.retry(ctx, func() error {
@@ -91,7 +95,28 @@ func (w *worker) checkout(ctx context.Context) error {
 	if s.Kind == "check" {
 		return w.keepPristine(ctx)
 	}
-	return w.workTree(ctx)
+	if err := w.workTree(ctx); err != nil || s.Earlier == "" {
+		return err
+	}
+	return w.carry(ctx)
+}
+
+// carry brings the change of the try before into the working tree, on top of today's main. If it does not fit there, the tree stays as it is
+// and the agent is told where the change is.
+func (w *worker) carry(ctx context.Context) error {
+	_, err := w.git(ctx, nil, "cherry-pick", "--no-commit", w.spec.Earlier)
+	if err == nil {
+		w.spec.Carried = true
+		return nil
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	log.Print("worker: the earlier change does not fit on today's main: ", err)
+	if _, err := w.git(ctx, nil, "reset", "-q", "--hard", w.spec.Subject); err != nil {
+		return err
+	}
+	return w.atSubject(ctx)
 }
 
 func (w *worker) workTree(ctx context.Context) error {

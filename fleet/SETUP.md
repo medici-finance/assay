@@ -229,7 +229,7 @@ for a free one, and the board says why under *Logins*. A job's checks need no lo
   others can listen on that network, encrypt it in the network plugin first.
 * A worker that is killed in the moment between Codex renewing its login and the fleet storing it takes the login with it. The board then says *Needs a new login*.
 * Never use a login of the pool anywhere else, and never copy your own `auth.json` into it: a login that is renewed in one place is dead in the other.
-* The fleet has worked with the real Codex 0.180.0 and the real OpenBao 2.5.2, but only with a stand-in for OpenAI. No run with a real login has been made yet.
+* The fleet has worked with the real Codex 0.180.0 and the real OpenBao 2.5.2, mostly with a stand-in for OpenAI. With a real login only a few small jobs have run so far.
 
 **OpenBao.** An administrator does this once. The names are examples. The store must be KV version 2, and its name may have slashes. `cas_required` is not needed, but does no harm:
 

@@ -26,6 +26,9 @@ type Spec struct {
 	Idle       string  `json:"idle,omitempty"`     // review: which checks passed without the change when an earlier commit was checked, in words
 	Model      string  `json:"model,omitempty"`
 	Checkpoint bool    `json:"checkpoint,omitempty"`  // Subject is a saved checkpoint on top of Base
+	Earlier    string  `json:"earlier,omitempty"`     // build: the commit that Feedback is about, one commit on a main of that time
+	EarlierRef string  `json:"earlier_ref,omitempty"` // ref that serves Earlier
+	Carried    bool    `json:"-"`                     // the worker's own note: the change of Earlier is in the working tree
 	ModelToken string  `json:"model_token,omitempty"` // good for /model/ only: what an outside agent may be given
 	Login      string  `json:"login,omitempty"`       // build and review: the subscription's token for Claude Code
 	BudgetUSD  float64 `json:"budget_usd,omitempty"`  // with Login: what is left of today's budget
