@@ -43,7 +43,7 @@ umask 077
 dir=$(mktemp -d "${TMPDIR:-/tmp}/codex-login.XXXXXX")
 # Not "codex logout": that would end the login that the fleet has by then.
 trap 'rm -rf "$dir"' EXIT
-trap 'exit 130' HUP INT TERM
+trap 'exit 130' HUP INT TERM QUIT
 if [ -n "$key" ]; then
   printf 'OpenAI API key (not shown): ' >&2
   stty -echo; trap 'stty echo; rm -rf "$dir"' EXIT

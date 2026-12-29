@@ -118,16 +118,18 @@ func (g *gitHub) Who(ctx context.Context) (Account, error) {
 	return Account{Login: login, Number: user.ID}, err
 }
 
-// Private says whether only invited people can read the repository. False with no error is a definite no.
+// Private says whether only invited people can read the repository. False with no error is a definite no. GitHub calls an internal repository
+// private too, though everyone in the enterprise can read it, so its visibility counts. Whatever word is not known is no.
 func (g *gitHub) Private(ctx context.Context) (bool, error) {
 	var repo struct {
-		Private *bool `json:"private"`
+		Private    *bool  `json:"private"`
+		Visibility string `json:"visibility"`
 	}
 	err := g.ask(ctx, "/repos/"+g.repo, &repo)
-	if err == nil && repo.Private == nil {
+	if err == nil && (repo.Private == nil || *repo.Private && repo.Visibility == "") {
 		err = errors.New("the forge did not say whether the repository is private")
 	}
-	return err == nil && *repo.Private, err
+	return err == nil && *repo.Private && repo.Visibility == "private", err
 }
 
 // Private of GitLab: an internal project can be read by everyone who has an account there, so it is not private.

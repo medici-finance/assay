@@ -283,6 +283,8 @@ tokens, and leave `CODEX_RUNS_PER_DAY` out. The limit is then the daily budget o
 
 To change an installation that runs already, press *Stop everything* first, and go on once no worker is left.
 
+To go back to another `MODEL_LOGIN`, do the same and wait until `fleet codex list` shows no login as *in use* or *being given back*. Before that the new controller does not start, and says so in its log: it could not store what a worker renews.
+
 **The logins.** On your own computer, with Codex installed, once for each. It shows an address and a code, puts the new login into the fleet and deletes it on your computer.
 `NAME` stands on the board, so take no e-mail address:
 

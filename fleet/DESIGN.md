@@ -51,16 +51,32 @@ the newest one must never be lost. `internal/control/logins.go` keeps to that:
 * **One login, one worker.** The table `logins` says which attempt holds which login; the hold is taken in the same transaction that makes the attempt. Then the secret in
   OpenBao is marked (`reserved_by`) by compare-and-swap, and only then the pod is made. A login that somebody else has marked is left alone. The database never holds a login, only its name, kind and state.
 * **A login comes back only when the pod is gone.** Not when the attempt is over, for the worker could still renew it. The next worker always gets what OpenBao has then.
+  A save that is on its way comes first, also one in the other controller. It goes on when the worker has hung up or its controller is told to end; that is why a controller may take 45 s to end.
+* **One login has one name.** The table keeps one-way fingerprints of every refresh token or key that a login has had (a part of its SHA-256, by which it can be known again and not found out). A
+  second name of the same login is refused, when it is found, when it is added and again when it is reserved. A copy that was renewed outside the fleet cannot be known: Codex gives no other sign.
+* **Marks are respected.** No step takes away the mark of another fleet, or of a later attempt of this one; that may be a controller that no longer leads and does not know it yet. The owner's commands do not either:
+  `fleet codex release` is the one way, and not even that while a worker of this fleet has the login.
+* **A save is checked.** The code in a worker can send what it likes as a renewed login. The JSON must read the same everywhere (no name twice, none in other letters), all tokens must look like tokens, and the
+  access token, the ID token and `account_id` must name the account and user that the login had. Nobody but OpenAI can check their signatures. **What stays undetectable:** a foreign or invented *refresh token*
+  beside the right other two, as it says nothing about whose it is, unless it is one of the pool. The login is then dead or somebody else's at the next renewal. Only what has passed these checks is hidden from logs and the board.
+* **One bad secret is its own trouble.** What is no login, was deleted in OpenBao or has a name that is not allowed is shown as such, and the others go on.
 * **A renewal is saved at once.** The worker looks at `auth.json` every 50 ms and sends a new one to the controller, which answers when OpenBao has it. A result waits for that. If the worker is
   killed in between, the login is lost, and is shown as such once OpenAI refuses it.
-* Every step can be repeated, so a controller that dies in the middle leaves nothing that the next one cannot finish. A restored database is set right from the marks in OpenBao.
+* Every step can be repeated, so a controller that dies in the middle leaves nothing that the next one cannot finish. After a database was restored, a login that is marked for an attempt it does not know stays reserved until the owner releases it.
 * **OpenBao is away:** no build or review starts, workers that run go on, and a stop does not wait for it.
-* A login that OpenAI refuses is set aside until the owner brings a new one. One at its limit rests until the time that Codex names, else an hour. The job goes on with another login, and neither counts as a failure of the job.
-  Codex says both only in words (`loginProblem`), so a new version of Codex has to pass the tests with `FLEET_TEST_CODEX` first.
+* A login that OpenAI refuses is set aside until the owner brings a new one. One at its limit rests until the time that Codex names, else an hour. One that is turned away for something that need not be its fault (the region,
+  the model, a block on the way) rests a quarter of an hour. The job goes on with another login, and none of this counts as a failure of the job. When two logins in a row are turned away for the same reason, or three are
+  refused in the same words, and none has worked in between, it is not the logins: none is given out, the board says why, and every quarter of an hour one is tried.
+  Codex says all this only in words (`loginProblem`), so a new version of Codex has to pass the tests with `FLEET_TEST_CODEX` first.
 * **The login is in the worker**, in memory only. Code that a build or a review runs there can read it, and could send it, or your code, through the tunnel. The tunnel leads to `chatgpt.com:443` and
   `auth.openai.com:443` for a ChatGPT login, to `api.openai.com:443` for an API key, and is cut as with a subscription. Work that contains the login as it is written is not sent on. A check never gets a login.
 * **On its way to the worker the login is not encrypted.** Workers speak plain HTTP with the controller inside the cluster, with a subscription too. Whoever can listen on the cluster's network can read it.
-* A ChatGPT login is used only while the forge says that the repository is private.
+* A ChatGPT login is used only while the forge says that the repository is private. GitHub's "internal" is not private.
+* **Every run of Codex starts in a fresh home** with `auth.json` and nothing else. Codex reads instructions (`AGENTS.override.md`, `AGENTS.md`), variables (`.env`), settings (`*.toml`), rules, hooks, skills, prompts, memories and
+  plugins from its home, and every command it runs can write there. A run in which such a file, `~/.agents` or another login turns up does not count and ends the attempt. A review has a pod of its own, so no build was ever there.
+  **What stays possible:** a command works as the same user as Codex. It can write such a file and take it away within the 50 ms between two looks, read the login, or change Codex itself while it runs. So the text of a
+  review is only as good as the code under review lets it be, as with any agent that runs that code; the checks run elsewhere and without a login.
+* While attempts have logins of the pool, a controller without `MODEL_LOGIN=codex` does not start: it could neither save nor give back.
 * No price of a model of OpenAI is built in. With one from the owner the daily budget holds, though a run that has begun is not cut off by it. Without one, the number of builds and reviews that start in a day is limited, and the board says so.
 
 A secret can still turn up in the output of a command or in an answer of the forge. `internal/redact` takes it out: it knows the shapes of
@@ -304,7 +320,7 @@ answers. The fleet could offer the pod. The order and the record would still be 
 * `POST /attempt/checkpoint` body = git bundle; saved so a replacement attempt resumes from it.
 * `POST /attempt/result` multipart-free JSON `Result`; bundle is base64 (limit 64 MiB). 200 also for an identical repeat.
 * `GET  /git/repo/...` read-only smart HTTP: `main` and `refs/fleet/attempt/<attempt>` (base, or candidate for checks)
-* `POST /attempt/usage` only with a subscription or a pool of Codex logins: what one run used -> `{"usd":what is left of today}`. For Codex also whether its login was refused or is at its limit.
-* `POST /attempt/login?n=<number of the save>` only with a pool of Codex logins: a renewed `auth.json`. 200 = OpenBao has it.
+* `POST /attempt/usage` only with a subscription or a pool of Codex logins: what one run used -> `{"usd":what is left of today}`. For Codex also whether its login was refused, is at its limit or was turned away.
+* `POST /attempt/login?n=<number of the save>` only with a pool of Codex logins: a renewed `auth.json`. The number rises by one. 200 = OpenBao has it; 422 = it is not the login that was given out; 503 = try again, also when a later save is there already.
 * `POST /model/v1/messages` Anthropic Messages API, key added by the controller, usage recorded per job. Refused with a subscription or a pool of Codex logins.
 * `CONNECT api.anthropic.com:443` only with a subscription, with the model token as proxy password. With a pool of Codex logins the hosts of the attempt's login instead.

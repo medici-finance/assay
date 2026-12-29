@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/medici-finance/assay/fleet/internal/fakes"
 	"github.com/medici-finance/assay/fleet/internal/testprog"
@@ -131,6 +132,59 @@ func TestCodexLoginScript(t *testing.T) {
 			got, _ := os.ReadFile(filepath.Join(dir, "got"))
 			if (err == nil) != c.ok || string(got) != c.got || !strings.Contains(string(out), c.said) {
 				t.Errorf("%s, %s: %v, the fleet got %q\n%s", shell, name, err, got, out)
+			}
+			if left, _ := os.ReadDir(tmp); len(left) != 0 {
+				t.Errorf("%s, %s: %v is left", shell, name, left)
+			}
+		}
+	}
+}
+
+// late gives a key only when a file is there.
+type late struct{ file, key string }
+
+func (l *late) Read(p []byte) (int, error) {
+	for range 1000 {
+		if _, err := os.Stat(l.file); err == nil && l.key != "" {
+			n := copy(p, l.key)
+			l.key = ""
+			return n, nil
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	return 0, io.EOF
+}
+
+// Whoever breaks off the sign-in leaves no login behind, with whichever key and shell.
+func TestCodexLoginScriptBrokenOff(t *testing.T) {
+	if _, err := exec.LookPath("script"); err != nil {
+		t.Skip("no program that makes a terminal")
+	}
+	path, _ := filepath.Abs("../../deploy/codex-login.sh")
+	for _, shell := range []string{"bash", "zsh", "dash"} {
+		if _, err := exec.LookPath(shell); err != nil {
+			continue
+		}
+		for name, key := range map[string]string{"Ctrl-C": "\x03", "Ctrl-\\": "\x1c"} {
+			dir, tmp := t.TempDir(), t.TempDir()
+			for prog, text := range map[string]string{
+				"codex":   `echo x >"$CODEX_HOME/auth.json"; touch "$OUT/ready"; sleep 5`,
+				"kubectl": `case "$*" in *"codex list") ;; *) touch "$OUT/got" ;; esac`,
+			} {
+				if err := testprog.Write(filepath.Join(dir, prog), []byte("#!/bin/bash\n"+text+"\n")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			cmd := exec.Command("script", "-qec", shell+" "+path+" --context c kim", "/dev/null")
+			cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "TMPDIR="+tmp, "OUT="+dir)
+			in, err := cmd.StdinPipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			go func() { _, _ = io.Copy(in, &late{filepath.Join(dir, "ready"), key}) }()
+			out, err := cmd.CombinedOutput()
+			if _, stored := os.Stat(filepath.Join(dir, "got")); err == nil || stored == nil {
+				t.Errorf("%s, %s: %v, it went on\n%s", shell, name, err, out)
 			}
 			if left, _ := os.ReadDir(tmp); len(left) != 0 {
 				t.Errorf("%s, %s: %v is left", shell, name, left)

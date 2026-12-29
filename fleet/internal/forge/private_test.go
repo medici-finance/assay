@@ -29,7 +29,10 @@ func TestIsTheRepositoryPrivate(t *testing.T) {
 		body      string
 		yes, sure bool
 	}{
-		{forge.GitHub, 200, `{"private":true}`, true, true}, {forge.GitHub, 200, `{"private":false}`, false, true}, {forge.GitHub, 200, `{}`, false, false},
+		{forge.GitHub, 200, `{"private":true,"visibility":"private"}`, true, true}, {forge.GitHub, 200, `{"private":false,"visibility":"public"}`, false, true}, {forge.GitHub, 200, `{}`, false, false},
+		{forge.GitHub, 200, `{"private":true,"visibility":"internal"}`, false, true}, {forge.GitHub, 200, `{"private":true,"visibility":"shared"}`, false, true},
+		{forge.GitHub, 200, `{"private":false,"visibility":"private"}`, false, true}, {forge.GitHub, 200, `{"private":true}`, false, false}, {forge.GitHub, 200, `{"private":false}`, false, true},
+		{forge.GitLab, 200, `{"visibility":"shared"}`, false, true},
 		{forge.GitHub, 404, `{}`, false, false}, {forge.GitHub, 502, ``, false, false}, {forge.GitHub, 200, `<html>`, false, false},
 		{forge.GitLab, 200, `{"visibility":"private"}`, true, true}, {forge.GitLab, 200, `{"visibility":"internal"}`, false, true},
 		{forge.GitLab, 200, `{"visibility":"public"}`, false, true}, {forge.GitLab, 200, `{}`, false, false}, {forge.GitLab, 401, `{}`, false, false},
