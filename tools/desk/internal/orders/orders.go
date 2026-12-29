@@ -67,8 +67,8 @@ type Order struct {
 	Repo  string `json:"repo"`  // whose folder it lies in
 	Ended bool   `json:"ended"` // it does nothing any more
 	Waits string `json:"waits"` // what it still waits for, or what it waited for
-	// Unread says why its end could not be checked. A hold and a limit stay; a job and an order of
-	// work wait until it can.
+	// Unread says what could not be checked: its end, or whether there are more orders. A hold and a limit stay;
+	// a job and an order of work wait until it can.
 	Unread string `json:"unread,omitempty"`
 	// Foreign: the driver did not merge it.
 	Foreign bool `json:"foreign,omitempty"`

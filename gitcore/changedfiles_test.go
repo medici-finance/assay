@@ -2,6 +2,7 @@ package gitcore
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
 	"os/exec"
 	"slices"
@@ -126,6 +127,43 @@ func TestChangedFilesTwice(t *testing.T) {
 	files, err := r.ChangedFiles("HEAD", "to", 0)
 	if text := fmt.Sprint(files); err != nil || !strings.Contains(text, "+one") && !strings.Contains(text, "R x") || strings.Count(text, " x}") != 2 {
 		t.Errorf("%s, %v", text, err)
+	}
+}
+
+// One file added where two of its text go away is in every list of the changes.
+func TestOneOfTwo(t *testing.T) {
+	f := gittest.NewFixture(t)
+	r, err := Open(f.Dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	commit := func(name string, entries map[string]string) {
+		mustGitOutput(t, f, "tag", name, mustGitOutput(t, f, "commit-tree", writeTree(t, f, entries), "-m", name))
+	}
+	const blob = "100644 blob one\ntwo\n"
+	commit("both", map[string]string{"a": blob, "b": blob})
+	commit("mode", map[string]string{"new": "100755 blob one\ntwo\n"})
+	commit("folder", map[string]string{"f": "040000 tree " + writeTree(t, f, map[string]string{"new": blob})})
+	for to, path := range map[string]string{"mode": "new", "folder": "f/new"} {
+		names, err1 := r.DiffNames("both", to)
+		status, err2 := r.DiffNameStatus("both", to)
+		diff, err3 := r.Diff("both", to, 0)
+		files, err4 := r.ChangedFiles("both", to, 0)
+		if err := cmp.Or(err1, err2, err3, err4); err != nil {
+			t.Fatal(err)
+		}
+		count := 0
+		for i, c := range files {
+			if c.ChangeStatus != status[i] {
+				t.Errorf("%s: %v and %v", to, files, status)
+			}
+			if c.Path == path {
+				count++
+			}
+		}
+		if count != 1 || len(files) != len(status) || !slices.Contains(names, path) || !strings.Contains(diff, "b/"+path) {
+			t.Errorf("%s: names %q, status %v, files %v, diff\n%s", to, names, status, files, diff)
+		}
 	}
 }
 

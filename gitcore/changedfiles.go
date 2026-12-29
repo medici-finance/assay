@@ -24,8 +24,7 @@ type ChangedFile struct {
 
 // ChangedFiles returns every path that differs between from and to, renames detected as in DiffNameStatus. It is
 // for a check of names and text: unlike Diff, it reads a file whatever its name is, and no name has to be read back
-// from the text of a diff, where some changes have none and an odd name looks like something else. For an error see
-// PartRead: a file whose text could not be read is in the part too, without hunks. A folder that is the same on both
+// from the text of a diff. For an error see PartRead: a file whose text could not be read is in the part too, without hunks. A folder that is the same on both
 // sides is not looked into, so it is no error when that one cannot be loaded.
 func (r *Repo) ChangedFiles(from, to string, contextLines int) ([]ChangedFile, error) {
 	fromTree, err := r.treeAt(from)
@@ -58,8 +57,8 @@ func (r *Repo) ChangedFiles(from, to string, contextLines int) ([]ChangedFile, e
 	return out, nil
 }
 
-// changedEntries compares two folders. go-git's own comparison ends at a folder whose name it would not check out,
-// and gives no text for such a file. So the changes here carry the whole path, and "-" as the name of their entry.
+// changedEntries compares two folders. Names are not checked here: the changes carry the whole path, and "-" as the
+// name of their entry.
 func changedEntries(loads *treeLoads, folder string, from, to *object.Tree) (out object.Changes) {
 	same, old := map[object.TreeEntry]bool{}, map[string]object.TreeEntry{}
 	for _, e := range from.Entries {

@@ -251,10 +251,11 @@ func TestRun_OutboundChecksEveryPath(t *testing.T) {
 	t.Setenv(deskkit.EnvWithheldIdentifiers, obPGWithheld)
 	type files = map[string]gitFile
 	const text, long = "100644", "one\ntwo\nthree\nfour\nfive\nsix\n"
-	cases := map[string]struct {
+	type kind struct {
 		before, after func(name, line string) files // name holds the finding in the first group, line in the second
 		inName, plain bool                          // plain: exit 0 with the finding too
-	}{
+	}
+	cases := map[string]kind{
 		"renamed":                    {func(_, _ string) files { return files{"a.txt": {text, long}} }, func(n, _ string) files { return files{n: {text, long}} }, true, false},
 		"renamed into a folder":      {func(_, _ string) files { return files{"a.txt": {text, long}} }, func(n, _ string) files { return files{n + "/a.txt": {text, long}} }, true, false},
 		"renamed and edited":         {func(_, _ string) files { return files{"a.txt": {text, long}} }, func(n, _ string) files { return files{n: {text, long + "seven\n"}} }, true, false},
@@ -274,15 +275,12 @@ func TestRun_OutboundChecksEveryPath(t *testing.T) {
 		"target of a link":           {nil, func(_, l string) files { return files{"s": {"120000", l}} }, false, false},
 		"line in a renamed file":     {func(_, _ string) files { return files{"a.txt": {text, long}} }, func(_, l string) files { return files{"b.txt": {text, long + l + "\n"}} }, false, false},
 	}
+	two := func(_, _ string) files { return files{"a.txt": {text, long}, "b.txt": {text, long}} }
+	cases["one of two, other mode"] = kind{two, func(n, _ string) files { return files{n: {"100755", long}} }, true, false}
+	cases["one of two, in a folder"] = kind{two, func(n, _ string) files { return files{"f/" + n: {text, long}} }, true, false}
 	for _, odd := range []string{"a b", "x\ty", "x\ny", "x\ry", "x\x01y", "x\x7fy", "x\xffy", "git~1", ".GIT", "..", `x\y`, `"x"`, "-", "ü", "x\u202ey", "x\n+++ ", "x\n@@ -1 +1 @@\n x", "x\ndiff --git a b", "d\te/f"} {
-		cases["line in "+strconv.Quote(odd)] = struct {
-			before, after func(name, line string) files
-			inName, plain bool
-		}{nil, func(_, l string) files { return files{odd: {text, "one\n" + l + "\n"}} }, false, false}
-		cases["new line in "+strconv.Quote(odd)] = struct {
-			before, after func(name, line string) files
-			inName, plain bool
-		}{func(_, _ string) files { return files{odd: {text, long}} }, func(_, l string) files { return files{odd: {text, long + l + "\n"}} }, false, false}
+		cases["line in "+strconv.Quote(odd)] = kind{nil, func(_, l string) files { return files{odd: {text, "one\n" + l + "\n"}} }, false, false}
+		cases["new line in "+strconv.Quote(odd)] = kind{func(_, _ string) files { return files{odd: {text, long}} }, func(_, l string) files { return files{odd: {text, long + l + "\n"}} }, false, false}
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {

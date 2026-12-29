@@ -83,11 +83,21 @@ func (r *Repo) treeChanges(from, to *object.Tree, opts *object.DiffTreeOptions) 
 	return changes, cmp.Or(r.unread(lf), r.unread(lt), err)
 }
 
-// withRenames pairs what was removed with what was added. With an error the changes are as they were.
+// withRenames pairs what was removed with what was added. Every added file of changes is in the result. With an
+// error the changes are as they were.
 func withRenames(changes object.Changes) (object.Changes, error) {
 	renamed, err := object.DetectRenames(changes, renameDetectOptions)
 	if err != nil {
 		return changes, err
+	}
+	left := map[object.ChangeEntry]int{}
+	for _, c := range renamed {
+		left[c.To]++
+	}
+	for _, c := range changes {
+		if left[c.To]--; c.To.Name != "" && left[c.To] < 0 {
+			renamed = append(renamed, c)
+		}
 	}
 	return renamed, nil
 }
