@@ -7,3 +7,4 @@
   names, not only by one on its number.
 - `deskinbox merge` no longer lists a pull request as ready when an order holds an issue and GitHub names a
   linked issue without its number or repository.
+- In `deskinbox merge` a review whose account no longer exists counts for nobody.

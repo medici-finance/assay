@@ -471,6 +471,9 @@ func (m *merger) mergeReviewed(p *mergePull) string {
 	var reviews []deskkit.Review
 	var declared []deskkit.DeskDecidedReview
 	for _, v := range p.Reviews.Nodes {
+		if v.Author == nil {
+			continue // its account no longer exists: it counts for nobody
+		}
 		who, commit := v.Author.login(), v.Commit.Oid
 		reviews = append(reviews, deskkit.Review{Author: deskkit.Account{Login: who}, State: v.State, CommitID: commit, Body: v.Body, SubmittedAt: v.SubmittedAt})
 		declared = append(declared, deskkit.DeskDecidedReview{Login: who, State: v.State, CommitID: commit, Body: v.Body})
