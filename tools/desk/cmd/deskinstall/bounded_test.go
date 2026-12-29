@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/medici-finance/assay/tools/desk/internal/releaseattest"
 )
@@ -86,6 +87,36 @@ func TestHTTPFetchBundleBounded(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "-byte bound") {
 		t.Errorf("refusal %q does not name the bound", err)
+	}
+}
+
+// TestHTTPFetchLimits: a release asset has a largest size and a longest time.
+func TestHTTPFetchLimits(t *testing.T) {
+	size, wait := maxAssetBytes, downloadTime
+	t.Cleanup(func() { maxAssetBytes, downloadTime = size, wait })
+	if size != 4<<30 || wait != 30*time.Minute {
+		t.Errorf("limits are %d and %v; the changelog says 4 GiB and 30 minutes", size, wait)
+	}
+	hold := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/stalled" {
+			<-hold
+		}
+		_, _ = w.Write([]byte("1234"))
+	}))
+	defer srv.Close()
+	defer close(hold)
+	maxAssetBytes = 4
+	if b, err := httpFetch(srv.URL); err != nil || string(b) != "1234" {
+		t.Errorf("at the limit: %q, %v", b, err)
+	}
+	maxAssetBytes = 3
+	if _, err := httpFetch(srv.URL); err == nil || !strings.Contains(err.Error(), "-byte bound") {
+		t.Errorf("over the limit: %v", err)
+	}
+	downloadTime = 50 * time.Millisecond
+	if _, err := httpFetch(srv.URL + "/stalled"); err == nil {
+		t.Error("a stalled server was waited for")
 	}
 }
 
