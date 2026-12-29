@@ -199,6 +199,7 @@ func TestTheLastFailureIsOfThisCheck(t *testing.T) {
 		"another did":                     {[]fact.Run{{Checks: []fact.CheckResult{is(two, fact.Fail)}}}, 0},
 		"another did since":               {[]fact.Run{{Checks: []fact.CheckResult{is(one, fact.Fail)}}, {Checks: []fact.CheckResult{is(two, fact.Fail)}}}, 1},
 		"another was held since":          {[]fact.Run{{Checks: []fact.CheckResult{is(one, fact.Fail)}}, {Checks: []fact.CheckResult{is(two, fact.Held)}}}, 1},
+		"another stopped":                 {[]fact.Run{{Checks: []fact.CheckResult{{ID: "2", Hash: two.Hash(), Result: fact.Fail, Blocker: stopped}}}}, 0},
 		"it was held since":               {[]fact.Run{{Checks: []fact.CheckResult{is(one, fact.Fail)}}, {Checks: []fact.CheckResult{is(one, fact.Held)}}}, 0},
 		"it passed since":                 {[]fact.Run{{Checks: []fact.CheckResult{is(one, fact.Fail)}}, {Verdict: fact.Pass, Checks: []fact.CheckResult{is(one, fact.Pass)}}}, 1},
 		"in other words":                  {[]fact.Run{{Checks: []fact.CheckResult{old(nil)}}}, 0},

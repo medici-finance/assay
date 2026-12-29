@@ -142,7 +142,9 @@ func (r Runner) Run(ctx context.Context, req Request) (fact.Event, error) {
 		return fact.Event{}, err
 	}
 	if head.main, head.branch = req.Main, req.Branch; req.Main == "" {
-		head.main, head.branch = defaultBranch(ctx, r.Repo)
+		if head.main, head.branch, err = defaultBranch(ctx, r.Repo); err != nil {
+			return fact.Event{}, err
+		}
 	}
 	base, err := head.firstParent(ctx, req.Delivery)
 	if err != nil && len(req.Base) > 0 && (req.Delivery != "" || len(req.There) == 0) {

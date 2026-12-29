@@ -82,6 +82,28 @@ func TestAGrantReachesOnlyItsCheck(t *testing.T) {
 	if got, want := e.Run.Checks[3].Output, (Outcome{Stdout: []byte("[redacted] [redacted]\n")}).Digest(); got != want {
 		t.Errorf("the digest is not that of what is shown: %s, want %s", got, want)
 	}
+	if got, want := e.Run.Checks[4].Output, (Outcome{Stderr: []byte("x[redacted]x\n")}).Digest(); got != want {
+		t.Errorf("nor is that of the errors: %s, want %s", got, want)
+	}
+}
+
+// A matcher takes a part of the output or decodes it, and the reason shows neither of a hidden value.
+func TestAReasonShowsNoPartOfAValue(t *testing.T) {
+	for name, c := range map[string]struct {
+		out, err string
+		x        fact.Expect
+		got      string
+	}{
+		"a word":                {out: "it is key-47110815 now", x: fact.Expect{Kind: "stdout", Op: "==", Value: "x"}, got: "it is [redacted] now"},
+		"a number of it":        {out: "key-47110815\n", x: fact.Expect{Kind: "stdout", Op: "<=", Value: "5"}, got: ""},
+		"a number, as an error": {err: "key-47110815\n", x: fact.Expect{Kind: "stderr", Op: "<=", Value: "5"}, got: ""},
+		"it is decoded":         {out: `{"a": "key-\u00347110815"}`, x: fact.Expect{Kind: "jsonpath", Path: "a", Op: "==", Value: "x"}, got: "[redacted]"},
+	} {
+		res, why := match(c.x, evidence{Outcome: Outcome{Stdout: []byte(c.out), Stderr: []byte(c.err)}, hide: []string{"key-47110815"}})
+		if res != fact.Fail || !strings.HasSuffix(why, fmt.Sprintf("got %q", c.got)) {
+			t.Errorf("%s: %s %s, want %q", name, res, why, c.got)
+		}
+	}
 }
 
 // One value may begin like another. Then the longer one goes as a whole.
@@ -268,6 +290,11 @@ func TestAValueThatCannotBeHidden(t *testing.T) {
 	fresh := func(at string) func(context.Context) (string, func() error, error) {
 		return func(context.Context) (string, func() error, error) { return at, func() error { return nil }, nil }
 	}
+	asks := func(name string) fact.Check {
+		c := variable
+		c.Env = "service:pg:" + name
+		return c
+	}
 	for name, c := range map[string]struct {
 		check fact.Check
 		value string
@@ -285,6 +312,18 @@ func TestAValueThatCannotBeHidden(t *testing.T) {
 		"a short number":                   {check: variable, value: "12"},
 		"a login that is a number":         {check: login, value: "12", why: "GH_TOKEN is shorter than 4 bytes"},
 		"an image":                         {check: variable, value: "name:1.2@sha256:" + strings.Repeat("0a", 32)},
+		"a password that is a number":      {check: asks("DEVENV_ADMIN_PASSWORD"), value: "739", why: "DEVENV_ADMIN_PASSWORD is shorter than 4 bytes"},
+		"a key that is a number":           {check: asks("DEVENV_API_KEY"), value: "739", why: "DEVENV_API_KEY is shorter than 4 bytes"},
+		"a user":                           {check: asks("DEVENV_PGUSER"), value: "abc", why: "DEVENV_PGUSER is shorter than 4 bytes"},
+		"named DEVENV_LOGIN":               {check: asks("DEVENV_LOGIN"), value: "739", why: "DEVENV_LOGIN is shorter than 4 bytes"},
+		"named DEVENV_DB_PASS":             {check: asks("DEVENV_DB_PASS"), value: "739", why: "DEVENV_DB_PASS is shorter than 4 bytes"},
+		"named DEVENV_PGPASS":              {check: asks("DEVENV_PGPASS"), value: "739", why: "DEVENV_PGPASS is shorter than 4 bytes"},
+		"named DEVENV_DB_PWD":              {check: asks("DEVENV_DB_PWD"), value: "739", why: "DEVENV_DB_PWD is shorter than 4 bytes"},
+		"named DEVENV_PIN":                 {check: asks("DEVENV_PIN"), value: "739", why: "DEVENV_PIN is shorter than 4 bytes"},
+		"named DEVENV_USER_ID":             {check: asks("DEVENV_USER_ID"), value: "739", why: "DEVENV_USER_ID is shorter than 4 bytes"},
+		"a port":                           {check: asks("DEVENV_PGPORT"), value: "99"},
+		"a host, by the end of a name":     {check: asks("DEVENV_X_PGHOST"), value: "abc", why: "DEVENV_X_PGHOST is shorter than 4 bytes"},
+		"a return":                         {check: variable, value: "first-line\rsecond-line", why: "ASSAY_TEST_DSN has several lines"},
 		"a short host":                     {check: host, value: "db"},
 		"a host of two lines":              {check: host, value: "first-line\nsecond-line", why: "DEVENV_PGHOST has several lines"},
 		"an address with a short password": {check: variable, value: "postgresql://u:abc@h/d", why: "the password in ASSAY_TEST_DSN is shorter than 4 bytes"},
@@ -294,6 +333,9 @@ func TestAValueThatCannotBeHidden(t *testing.T) {
 		r.Lanes["service"] = Lane{Sandbox: None{}, Target: "pg", Fresh: c.fresh}
 		r.Host = append(r.Host, "GITHUB_TOKEN=", "GITLAB_TOKEN=", "GH_TOKEN="+c.value, "ASSAY_TEST_DSN="+c.value, "DEVENV_PGHOST="+c.value)
 		r.Grant = []string{"ASSAY_TEST_DSN", "DEVENV_PGHOST", needs.Forge, needs.Database}
+		if name, ok := strings.CutPrefix(c.check.Env, "service:pg:"); ok {
+			r.Host, r.Grant = append(r.Host, name+"="+c.value), append(r.Grant, name)
+		}
 		got, seen, _ := ask(t, r, commit, c.check)
 		if c.why == "" {
 			if got.Result != fact.Pass {
@@ -315,6 +357,7 @@ func TestPasswordsOfAService(t *testing.T) {
 		"root:pass-word@tcp(h:1)/d":                      "pass-word",
 		"root:pass/word@tcp(h:1)/d":                      "pass/word",
 		"postgresql://u:pass?word@h/d":                   "pass?word",
+		"postgresql://h/d?sslpassword=key%2Bword":        "key%2Bword key+word",
 		"host=h sslpassword=key-word":                    "key-word",
 		"postgresql://u@h/d":                             "",
 		"127.0.0.1:5432":                                 "",
