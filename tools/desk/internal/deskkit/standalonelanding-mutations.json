@@ -767,7 +767,7 @@
       "name": "a list of several pages is read once",
       "file": "internal/deskkit/standalonelanding.go",
       "old": "if pages == 1 || before != nil",
-      "new": "if before == nil || before != nil"
+      "new": "if pages > 0 || before != nil"
     },
     {
       "name": "readings that never agree are a list",
