@@ -693,6 +693,7 @@ runtime records are the ones that `assay-workflow rules` lists.
 | `check-hides-new` | A check a change adds can fail. | fatal |
 | `check-inputs` | A brief that declares its inputs names all that its checks read. | fatal |
 | `check-linux-new` | No check that a change adds or closes a brief on needs Linux where it may run elsewhere. | fatal |
+| `check-neighbour-new` | Every check that a change adds or closes a brief on names the repositories it reads beside this one. | fatal |
 | `check-schema` | The runner can tell where a check runs and what decides it. | fatal |
 | `check-script` | A check's script is there and can run. | fatal |
 | `closed-without-record` | Closed work says what closed it. | fatal |
@@ -764,6 +765,7 @@ runtime records are the ones that `assay-workflow rules` lists.
 | `no-check` | Every brief says how it is checked. | fatal |
 | `not-checked` | Says what this run could not look at. | advisory |
 | `opmetrics-stale` | The load of the operator is measured every day. | advisory |
+| `order-reads` | An order of the driver reads, and is about work that exists. | fatal |
 | `pins` | The pinned tools come from one release. | fatal |
 | `placeholder-done` | A closed issue leaves the board. | advisory |
 | `placeholder-schema` | An issue placeholder matches its file and issue. | fatal |

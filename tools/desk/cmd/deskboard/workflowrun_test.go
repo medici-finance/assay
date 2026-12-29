@@ -17,7 +17,7 @@ import (
 // rests on survives the migration off the CLI.
 func TestFetchOpenPRs_TwoShapeRollupSurvives(t *testing.T) {
 	stubForgeList(t, func(repo string) (*deskkit.OpenChanges, error) {
-		return &deskkit.OpenChanges{Cap: prListLimit, Changes: []deskkit.OpenChange{{
+		return &deskkit.OpenChanges{Cap: fixtureListCap, Changes: []deskkit.OpenChange{{
 			Number: 7, Title: "t", State: "OPEN", Draft: true,
 			Author:           deskkit.Account{Login: "assay-worker-app[bot]"},
 			CreatedAt:        "2026-01-01T00:00:00Z",

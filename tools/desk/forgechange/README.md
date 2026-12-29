@@ -64,6 +64,71 @@ The visibility check reads the repository (GitHub Metadata: read, GitLab `read_a
 
 The GitLab conversation list carries comment text and identifiers. System notes and internal notes are left out of it, as they are from `IssueComments`. For command discovery, fetch the individual MR note using GitLab's notes API for its visibility, author type and unrounded edit timestamps.
 
+## Landing
+
+`NewLanding` gives a client to a service that opens, approves and lands changes by itself. It is bound to one repository on GitHub or on GitLab and to one account, and any number of goroutines may use it. Pushing and fetching stay with the service's own git.
+
+```go
+c, err := forgechange.NewLanding(forgechange.LandingConfig{
+	Forge: "gitlab", URL: "https://git.example.com:8443/lab", Repository: "group/subgroup/service",
+	Tokens: forgechange.TokenFunc(readMountedToken), HTTPClient: withOwnAuthority,
+})
+```
+
+On GitHub, `URL` is the root of the REST API, `https://api.github.com`. On GitLab it is the address of the server, with its port and path.
+
+`AllowHTTP` is off by default, and then only an `https://` address is taken. When it is on, an `http://` address is taken for any host, not only for a local one, and the credential goes there unencrypted. A proxy on the way, also one from the environment, then sees the credential. For an `https://` address it sees only the tunnel.
+
+**Texts are not checked.** The other writers in this package check the repository's visibility and scan a text before they post it. `OpenPR` and `Approve` do neither: they send the title and the body that they are given. A service that uses them has to make sure itself that a text may be seen by everybody who can see the repository.
+
+| Call | Meaning |
+|---|---|
+| `Ref(branch)` | The commit of a branch. `""` when it is absent, and only if the account can see the repository. |
+| `FindPR(branch)` | The branch's change in any state: the open one first, else the newest. 0 when there is none. Changes from forks don't count. |
+| `OpenPR(branch, title, body)` | Opens a draft against `main`, or returns the one that is open already. |
+| `ClosePR(n)`, `IsOpen(n)` | Closing a closed or merged change succeeds and changes nothing. |
+| `Approve(n, sha, body)` | Approves exactly this commit, if the change is at it. It doesn't look whether the change is open, comes from a fork or goes to `main`: the caller checks that. |
+| `Approved(n, sha, login)` | Whether this account's approval of exactly this commit is there. One that was taken back doesn't count: on GitHub, a later review of the account that asks for changes, is dismissed or has an unknown state cancels it until the account approves again. In doubt false. Like `Approve` it doesn't look at the change's state, origin or target. |
+| `OpenPRs()` | Number and text of every open change of the repository's own branches, or an error: for 5000 or more, and when the list keeps moving while it is read. A list of several pages, so 100 changes or more with those from forks, is read until two readings in a row name the same changes, at most four times. Changes that are closed and opened again at the right moments can still hide one. The list also lacks a merge request that GitLab is merging at that moment (`locked`), though `IsOpen` says yes for it. So a missing entry is no closed change: ask `IsOpen`. |
+| `Who()` | Login and number of the account, and when its credential ends, if the forge says. On GitHub only for a user's token: the token of an App is refused. |
+
+Every call takes a context. The credential is asked for every single request, so a new one is used as soon as `Tokens` returns it. No write is ever repeated: one that is given up, cut off or answered oddly is an error, and the caller looks before it tries again. No call merges or pushes. But an approval can release an automatic merge that somebody set on the change before, and closing words in a text (`Closes #1`) take effect when the change lands. Redirects are not followed. The library writes nothing to the disk or the terminal. It reads the environment only for a proxy, and not even that with an `HTTPClient` that has its own transport. (At the start of any program that links it, the desk tools' code checks once whether it is a hotfix build of theirs, and reads the variable for that.)
+
+`forgechange/forgetest` has the cases that a client has to pass, with a fake GitHub and a fake GitLab, for a service that puts its own interface in front. `landing_service_test.go` is an example.
+
+### Outcomes
+
+| Error | Meaning |
+|---|---|
+| `ErrMoved` | The change isn't at the expected commit. Nothing was written, except as described for `Approve` on GitLab. |
+| `ErrRefused` | The forge definitely rejected the request. Nothing was written, except as described for `Approve` on GitLab. |
+| `RateLimited{After}` | Nothing was written, with the same exception. Pause before any further write. The pause is the one that the forge names, else a minute. It is at least a second and at most an hour. GitHub's reset time only counts when no requests remain and there is no `Retry-After` that can be read. |
+| any other | Unknown: a write may have happened. Look before trying again. |
+
+A server error, a timeout (also a proxy's 499), a 401 and a write that is redirected with a 301, 302 or 303 are unknown. A 401 says that the credential isn't accepted, which every request will find until it is mended. The text of an error has at most the last 1000 characters of the forge's answer, without the credential. It is cut at white space only, so another secret is whole or absent, and a caller can still find it. The errors within carry nothing of the answer. The text is one line, without control, direction or other invisible characters, but its words may still be the forge's or a proxy's, and after a network error it names the address that was dialled. So quote it in a log.
+
+`Approve` reads where the change is before it writes. On GitHub, a push between the two isn't noticed: the approval is then given for the older commit, without an error, and `Approved` says no for the new one. GitLab compares the commit itself. So ask `Approved` for the commit that is about to land, and land exactly that one. After a further push, `Approved` still says yes for the older commit on GitHub, and no on GitLab.
+
+### What is different on GitLab
+
+- **The approval.** GitLab checks the commit that comes with an approval, but doesn't keep it: afterwards it only shows who approves, and an approval can stay through a push. So `Approve` also writes a note with the text and the commit. `Approved` is true only if the merge request and its newest version are at the commit, the account approves now, its approval isn't older than that version, and the account's note for this commit is there. An approval given on the web page therefore doesn't count. One withdrawn there is gone.
+- **More than one request.** `Approve` withdraws an older approval of the account first, because GitLab takes no second one. When it stops halfway, `Approved` says false. Calling `Approve` again puts it right and writes no second note. If GitLab takes the approval but refuses the note, the error is `ErrRefused` and says so. A 409 for another reason than the commit is `ErrRefused` with GitLab's words.
+- **Some seconds after a push** the merge request still shows the old commit. `Approve` is then unknown, not `ErrMoved`: it asks where the branch is. The same holds right after opening one.
+- **The author's own approval.** GitLab Free accepts it. Only two different accounts protect from that, so compare what `Who` says for both.
+- **GitLab without approvals.** If it doesn't show the approvals of a merge request to the account, `Approved` and `Approve` give `ErrRefused` with that reason, not "no". GitLab Free lets accounts approve, but has no rules that require it. Whoever lands a change has to ask `Approved`.
+- **A branch that isn't there.** GitLab would open a merge request for it. `OpenPR` looks first and opens none.
+- **Drafts** are marked by `Draft: ` before the title. Titles are cut to 255 characters.
+- **Commands in texts.** GitLab runs lines of a text that start with `/`, as its source says (`lib/gitlab/quick_actions/extractor.rb`, read for 13.12 to 18.7 and the main branch). A carriage return ends a line too. Such a slash gets a backslash in front, which GitLab doesn't show outside of code. That is also done when only white space of any kind or characters that can't be seen come before the slash.
+- **Accounts.** There are no Apps. Use two accounts, one that opens and lands and another that approves. A project or group access token brings its own bot account. It needs the scope `api`, and the Developer role. On a protected `main`, the landing account has to be allowed to push.
+- **Expiry.** These tokens end at midnight UTC of a set day, at most a year ahead by default. Rotating one keeps its account. `Who` gives the day.
+- **Addresses.** An installation under a path or on another port works, and so do subgroups. A proxy in front of GitLab must pass `%2F` in a path on as it is. `Client`, the older type above, takes only `owner/project`.
+
+### What it was checked against
+
+The fake GitLab answers as GitLab 18.7 CE was seen to do, and otherwise follows GitLab's source and documentation. The tests here run against fakes. A caller ran an earlier version of the library against GitLab 18.7 CE, with a project in a subgroup and the server under a path: open, list, approve, push over an approval, approve again, land, close, and `Who` for both accounts. The GitHub side has only run against the fake, never against GitHub itself. Not confirmed on a real GitLab: a version later than 18.7, the pause that a rate-limited GitLab asks for, an instance that hides approvals, an approval that asks for a password, and GitLab before 18.4, which doesn't say since when somebody approves. There the note carries the proof alone.
+
+## Building
+
 Build against a pinned Assay source checkout. Add your module and Assay's `tools/desk` module to a temporary Go workspace. The workspace uses the Assay module's sibling replacements.
 
 ```sh

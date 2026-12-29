@@ -477,14 +477,8 @@ const (
 	// resource_state_events and its closed_by merge requests); reaching it with a next page still
 	// advertised makes that read Complete=false, never a short list presented as the whole.
 	gitlabMaxNotePage = 25
-	// gitlabOpenChangesCap bounds the bulk open-change board read to the SAME 100-change
-	// ceiling the GitHub backend uses (forgeOpenChangesCap), so one board sweep of a project
-	// with a very large open-MR queue cannot walk the whole set. A read that reaches the cap
-	// reports TruncatedAtCap, so every count derived from it is a FLOOR, not a total — the
-	// same in-band truncation signal GitHub's read carries.
-	gitlabOpenChangesCap = 100
-	// gitlabMaxChangesPage bounds the open-MR pagination independently of the cap, so a forge
-	// that keeps returning a NextPage cannot spin the loop unbounded.
+	// gitlabMaxChangesPage bounds the MR pagination independently of OpenChangesCeiling, so a
+	// forge that keeps returning a NextPage cannot spin the loop unbounded.
 	gitlabMaxChangesPage = 25
 	// gitlabMaxIssuePage bounds the bulk open-ISSUE walk (2500 issues) so a forge that keeps
 	// returning a NextPage cannot spin the loop unbounded. Unlike the open-change read there is
@@ -599,6 +593,10 @@ func (g *GitLabForge) GetPullRequest(repo ForgeRepo, number int) (*PullRequest, 
 	out.MergedAt = gitlabTime(mr.MergedAt)
 	out.Merged = strings.EqualFold(mr.State, "merged")
 	out.MergeCommitSHA = gitlabMergeCommitSHA(mr.State, mr.MergeCommitSHA, mr.SquashCommitSHA)
+	if out.Merged && mr.MergeUser != nil {
+		by := gitlabAccount(mr.MergeUser.ID, mr.MergeUser.Username)
+		out.MergedBy = &by
+	}
 	return out, nil
 }
 
@@ -975,7 +973,7 @@ func (g *GitLabForge) ListOpenChanges(repo ForgeRepo) (*OpenChanges, error) {
 		changes = append(changes, gitlabOpenChange(mr, g.headPipelineAt(cl, repo, mr.SHA)))
 	}
 	return &OpenChanges{
-		Changes: changes, Cap: gitlabOpenChangesCap, TruncatedAtCap: capped,
+		Changes: changes, Cap: OpenChangesCeiling, TruncatedAtCap: capped,
 	}, nil
 }
 
@@ -1003,18 +1001,39 @@ func (g *GitLabForge) openChangeRows(repo ForgeRepo) (*OpenChanges, error) {
 	for _, mr := range rows {
 		changes = append(changes, gitlabOpenChange(mr, nil))
 	}
-	return &OpenChanges{Changes: changes, Cap: gitlabOpenChangesCap, TruncatedAtCap: capped}, nil
+	return &OpenChanges{Changes: changes, Cap: OpenChangesCeiling, TruncatedAtCap: capped}, nil
 }
 
+// errListMoved is the answer of a page-numbered walk whose list grew shorter while it was read:
+// what followed moved up by one, and an entry that slipped onto a page already read was not seen.
+var errListMoved = errors.New("the list grew shorter while its pages were read")
+
+// listOpenMergeRequests walks the open merge requests, newest first, to the end of the list or to
+// OpenChangesCeiling. GitLab numbers its pages, so a merge request that closes during the walk
+// moves the rest up and one of them past the walk: a missing row would then read as closed. Such a
+// walk is made once more, and a second one is could-not-check.
 func (g *GitLabForge) listOpenMergeRequests(repo ForgeRepo) ([]*gitlab.BasicMergeRequest, bool, error) {
+	rows, capped, err := g.walkOpenMergeRequests(repo)
+	if errors.Is(err, errListMoved) {
+		rows, capped, err = g.walkOpenMergeRequests(repo)
+	}
+	if errors.Is(err, errListMoved) {
+		return nil, false, Unverifiable("could-not-check: the open merge requests of "+repo.Slug()+" kept changing while they were read", err)
+	}
+	return rows, capped, err
+}
+
+func (g *GitLabForge) walkOpenMergeRequests(repo ForgeRepo) ([]*gitlab.BasicMergeRequest, bool, error) {
 	cl, err := g.client()
 	if err != nil {
 		return nil, false, err
 	}
 	listPath := fmt.Sprintf("/projects/%s/merge_requests", g.projectPath(repo))
 	state := "opened"
-	rows := make([]*gitlab.BasicMergeRequest, 0, gitlabOpenChangesCap)
+	var rows []*gitlab.BasicMergeRequest
+	seen := map[int64]bool{} // one that opens during the walk moves the rest down, onto two pages
 	var read listRead
+	var total int64 // of the page before
 	for page := 1; page <= gitlabMaxChangesPage; page++ {
 		chunk, resp, lerr := cl.MergeRequests.ListProjectMergeRequests(repo.Slug(),
 			&gitlab.ListProjectMergeRequestsOptions{
@@ -1024,18 +1043,25 @@ func (g *GitLabForge) listOpenMergeRequests(repo ForgeRepo) ([]*gitlab.BasicMerg
 		if lerr != nil {
 			return nil, false, g.mapErr(http.MethodGet, listPath, lerr)
 		}
+		last, err := read.ends(resp, len(chunk), gitlabPerPage)
+		if err != nil {
+			return nil, false, err
+		}
+		if resp.TotalItems < total {
+			return nil, false, errListMoved
+		}
+		total = resp.TotalItems
 		for _, mr := range chunk {
-			if mr == nil {
+			if mr == nil || seen[int64(mr.IID)] {
 				continue
 			}
-			rows = append(rows, mr)
-			if len(rows) >= gitlabOpenChangesCap {
+			if len(rows) == OpenChangesCeiling {
 				return rows, true, nil
 			}
+			seen[int64(mr.IID)] = true
+			rows = append(rows, mr)
 		}
-		if last, err := read.ends(resp, len(chunk), gitlabPerPage); err != nil {
-			return nil, false, err
-		} else if last {
+		if last {
 			return rows, false, nil
 		}
 	}
@@ -1061,11 +1087,15 @@ func (g *GitLabForge) ReviewQueueSnapshot(repo ForgeRepo) (*ReviewQueue, error) 
 	}
 	changes := make([]QueuedChange, 0, len(oc.Changes))
 	for _, c := range oc.Changes {
-		change := QueuedChange{OpenChange: c, ReviewsComplete: false}
-		change.MonitorChecksComplete = len(c.Rollup) == 1 && c.Rollup[0].Typename == "StatusContext"
-		changes = append(changes, change)
+		changes = append(changes, gitlabQueuedChange(c))
 	}
 	return &ReviewQueue{Changes: changes, TruncatedAtCap: oc.TruncatedAtCap, Cap: oc.Cap}, nil
+}
+
+func gitlabQueuedChange(c OpenChange) QueuedChange {
+	change := QueuedChange{OpenChange: c, ReviewsComplete: false}
+	change.MonitorChecksComplete = len(c.Rollup) == 1 && c.Rollup[0].Typename == "StatusContext"
+	return change
 }
 
 // gitlabChangeRepos derives ChangeRef.CrossRepo and ChangeRef.HeadRepo from ONE signal, the
@@ -4072,8 +4102,10 @@ func parseGitLabNoteID(id string) (ForgeRepo, int, int64, error) {
 //
 // Comment.Minimized is false for every GitLab note, and that is EXACT rather than a default:
 // GitLab has no minimise/hide-comment feature, so on a GitLab instance no comment is hidden.
+//
+// A thread that goes on past gitlabMaxNotePage is could-not-check, as in ListCommentsTyped.
 func (g *GitLabForge) ListComments(repo ForgeRepo, number int) ([]Comment, error) {
-	return g.listNotes(repo, number, TargetChange, false)
+	return g.listNotes(repo, number, TargetChange, true)
 }
 
 // ListCommentsTyped reads the notes of the object of the STATED kind. GitLab keeps issue
@@ -4106,9 +4138,9 @@ func (g *GitLabForge) ListCommentsTyped(repo ForgeRepo, number int, kind TargetK
 // into an MR coordinate), so handing one back for an issue note would route a later edit at
 // the wrong endpoint. The numeric DatabaseID is still reported, so the note is identifiable.
 //
-// complete selects what the page cap means. true (the typed read): a thread still advertising
-// a next page at the cap is could-not-check. false (ListComments, IssueContentEvents): the walk
-// stops at the cap and returns what it read, as those callers document.
+// complete selects what the page cap means. true (ListComments and the typed read): a thread
+// still advertising a next page at the cap is could-not-check. false (IssueContentEvents): the
+// walk stops at the cap and returns what it read, as that caller documents.
 func (g *GitLabForge) listNotes(repo ForgeRepo, number int, kind TargetKind, complete bool) ([]Comment, error) {
 	cl, err := g.client()
 	if err != nil {

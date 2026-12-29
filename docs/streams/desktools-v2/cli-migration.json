@@ -362,6 +362,11 @@
       "reason": "plan and triage helper built and run only by tools/gremlins/run.sh (issue #2647); not released and not an operator entrypoint"
     },
     {
+      "class": "library",
+      "pattern": "tools/desk/internal/orders/check",
+      "reason": "says to a workflow of this repository whether a standing order holds a pull request or the release; built from source in that job, not released and not an operator entrypoint"
+    },
+    {
       "class": "test",
       "pattern": "actions/go-analysis/test_action.py",
       "reason": "offline wrapper tests for the go-analysis composite action (desk-tools/34); CI and verifiers run them, never an operator entrypoint"

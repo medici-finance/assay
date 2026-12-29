@@ -3,10 +3,27 @@ package deskkit
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
 )
+
+// machineOrOwnHooks keeps the machine's own hooks file for a test that is about where hooks are read.
+// In another user namespace nobody can tell who owns that file, and LoadHooks refuses; there an empty
+// folder of the test stands in for the installation.
+func machineOrOwnHooks(t *testing.T) {
+	t.Helper()
+	if userNSIdentity(readProcFile, runtime.GOOS) == nil {
+		return
+	}
+	if _, err := LoadHooks(); !IsUnverifiable(err) {
+		t.Fatalf("hooks were read where no owner can be told: %v", err)
+	}
+	old, dir := readHookConfig, t.TempDir()
+	readHookConfig = func() ([]byte, error) { return os.ReadFile(filepath.Join(dir, "etc", "hooks.yaml")) }
+	t.Cleanup(func() { readHookConfig = old })
+}
 
 // Supply the approved fixture through the test-only reader.
 func writeHooksFile(t *testing.T, stateDir, body string) {
@@ -28,6 +45,7 @@ func writeHooksFile(t *testing.T, stateDir, body string) {
 // drops a hooks.yaml into the item's tree must not get it executed.
 func TestHooksIgnoreItemTreeFile(t *testing.T) {
 	stateDir := setup(t) // dirOverride → this dir; it has NO hooks.yaml
+	machineOrOwnHooks(t)
 	poison := "after_create: touch " + filepath.Join(t.TempDir(), "SHOULD-NOT-EXIST") + "\n" +
 		"before_run: exit 7\nafter_run: exit 7\nbefore_remove: exit 7\n"
 
@@ -208,6 +226,7 @@ func TestHookFailureClass(t *testing.T) {
 // no error.
 func TestHooksAbsentIsNoop(t *testing.T) {
 	setup(t) // state dir exists conceptually but carries no hooks.yaml
+	machineOrOwnHooks(t)
 	for _, name := range []string{HookAfterCreate, HookBeforeRun, HookAfterRun, HookBeforeRemove} {
 		ran, err := RunHook(name, HookEnv{})
 		if err != nil {
