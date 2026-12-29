@@ -395,6 +395,7 @@ func TestWhatNoTestGetsHereIsNotAFailure(t *testing.T) {
 		"-v, a test before it is left out":                {"=== RUN   TestE\n    e_test.go:3: not on this machine\n--- SKIP: TestE (0.00s)\n" + verbose + end, fact.Unknown},
 		"-v, a test behind it says more":                  {verbose + "=== RUN   TestE\n    e_test.go:3: fine\n--- PASS: TestE (0.00s)\n" + end, fact.Unknown},
 		"-v, the same behind a package":                   {"=== RUN   TestF\n--- PASS: TestF (0.00s)\nPASS\nok  \texample.org/m/b\t0.1s\n=== RUN   TestE\n    e_test.go:3: fine\n--- PASS: TestE (0.00s)\n" + verbose + end, fact.Unknown},
+		"the root folder, with its owner":                 {strings.Replace(root, "directory /. Nothing was claimed.", "directory: / is owned by uid 65534, not 0", 1) + end, fact.Unknown},
 		"-v, a part is refused":                           {"=== RUN   TestC\n=== RUN   TestC/a\n    c_test.go:9: chown /x: invalid argument\n=== RUN   TestC/b\n--- FAIL: TestC (0.00s)\n    --- FAIL: TestC/a (0.00s)\n    --- PASS: TestC/b (0.00s)\n" + end, fact.Unknown},
 		"an error and then the words, twice":              {strings.Replace(bwrap, "\n    ", "\n    a_test.go:7: got 1, want 2\n    ", 1) + "    a_test.go:9: bwrap: setting up uid map: Read-only file system\n" + end, fact.Fail},
 
@@ -446,6 +447,7 @@ func TestWhatNoTestGetsHereIsNotAFailure(t *testing.T) {
 		"a test printed the end of another":     {real + "ok  \texample.org/m/x\t0.1s\n" + bwrap + end, fact.Fail},
 		"no go test at all":                     {"bwrap: setting up uid map: Read-only file system\n", fact.Fail},
 		"a folder below root":                   {"--- FAIL: TestC (0.02s)\n    c_test.go:9: untrusted installation directory /opt/desk-tools\n" + end, fact.Fail},
+		"a folder below root, with its owner":   {strings.Replace(root, "directory /. Nothing was claimed.", "directory: /opt is owned by uid 65534, not 0", 1) + end, fact.Fail},
 		"another word for a chown":              {"--- FAIL: TestB (0.02s)\n    c_test.go:9: chown /x: operation not permitted\n" + end, fact.Fail},
 	} {
 		e := evidence{Outcome: Outcome{Exit: 1, Stdout: []byte(x.out)}}
