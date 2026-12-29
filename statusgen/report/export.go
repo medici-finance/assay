@@ -333,7 +333,11 @@ func (x *Export) forge(f *tree.Forge, delivered map[int][]fact.ID) {
 		}
 	}
 	for _, p := range prs {
-		if p.MergedAt.IsZero() {
+		on := tree.OnMain(p.Into)
+		if p.MergedAt.IsZero() || on == fact.Fail { // the change that brings that branch to main is counted
+			continue
+		} else if on == fact.Unknown {
+			x.Unread[partChanges] = "the read does not say into which branch every pull request was merged"
 			continue
 		}
 		c := Change{Number: p.Number, Merged: p.MergedAt.UTC(), Author: fact.Actor{Kind: p.Author.Kind}, Briefs: delivered[p.Number]}

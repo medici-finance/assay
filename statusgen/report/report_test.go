@@ -358,8 +358,8 @@ func TestExportOf(t *testing.T) {
 	b.State = fact.Reduce(b.Checks, b.Events)
 	s.Briefs = []*tree.Brief{b}
 	forge := &tree.Forge{PRs: map[int]*tree.PR{
-		3: {Number: 3, MergedAt: ago(1), Author: fact.Actor{Login: "ada", UID: 1, Kind: "human"}, Briefs: []fact.ID{"one/01"}, Reviews: tree.Read(tree.Review{State: "CHANGES_REQUESTED"}, tree.Review{State: "APPROVED"})},
-		4: {Number: 4, MergedAt: ago(1), Briefs: []fact.ID{"one/01"}}, 5: {Number: 5},
+		3: {Number: 3, MergedAt: ago(1), Into: "main", Author: fact.Actor{Login: "ada", UID: 1, Kind: "human"}, Briefs: []fact.ID{"one/01"}, Reviews: tree.Read(tree.Review{State: "CHANGES_REQUESTED"}, tree.Review{State: "APPROVED"})},
+		4: {Number: 4, MergedAt: ago(1), Into: "main", Briefs: []fact.ID{"one/01"}}, 5: {Number: 5}, 6: {Number: 6, MergedAt: ago(1), Into: "wip"},
 	}, Issues: map[int]*tree.Issue{8: {Number: 8, Created: ago(2)}, 9: {Number: 9}}, Bugs: tree.Read(9), Decisions: tree.Read(8)}
 	x := Of(&tree.Tree{Now: now, Streams: []*tree.Stream{s}, Forge: forge}, Sources{Queues: map[fact.ID]Queue{}, Delivered: map[int][]fact.ID{3: {"one/01"}}, Timing: []byte{}})
 	got := x.Briefs[0]
@@ -377,5 +377,9 @@ func TestExportOf(t *testing.T) {
 	}
 	if len(x.Questions) != 1 || len(x.Bugs) != 1 || len(x.Unread) != 0 {
 		t.Errorf("questions = %v, unread = %v", x.Questions, x.Unread)
+	}
+	forge.PRs[6].Into = ""
+	if x := Of(&tree.Tree{Now: now, Streams: []*tree.Stream{s}, Forge: forge}, Sources{Queues: map[fact.ID]Queue{}, Timing: []byte{}}); len(x.Changes) != 2 || x.Unread[partChanges] == "" {
+		t.Errorf("nobody read where one was merged: %+v, unread = %v", x.Changes, x.Unread)
 	}
 }

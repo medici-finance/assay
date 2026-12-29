@@ -294,8 +294,11 @@ func (l *loader) publication() {
 	l.t.Reg.Publication = append([]Publication{}, d.Rows...)
 }
 
+// notShown is why a repository is not opened that readers of this one may not know of.
+const notShown = "nothing here says that readers of this repository may see it"
+
 // siblings reads the boards of the repositories our briefs point at, when they are checked out next
-// to this one. A repository nothing points at is not opened.
+// to this one. A repository nothing points at is not opened, and neither is one that this one may not name.
 func (t *Tree) siblings() {
 	need := map[string]bool{}
 	want := func(ref string) {
@@ -329,6 +332,8 @@ func (t *Tree) siblings() {
 			a.Why = "its name is not published"
 		case !need[names[i]]:
 			a.Why = "nothing here points at it"
+		case a.Unpublished || t.Hides(a.Repo):
+			a.Why = notShown
 		default:
 			a.beside(dir, t.Now)
 		}
@@ -364,7 +369,7 @@ func (t *Tree) NextTo(alias string) (*Tree, string) {
 		case a.Unpublished || a.Repo == "":
 			return nextTo{why: "docs/streams/graph-repos.yaml does not publish which repository it is"}
 		case t.Hides(a.Repo):
-			return nextTo{why: "nothing here says that readers of this repository may see it"}
+			return nextTo{why: notShown}
 		case a.tree == nil:
 			a.beside(filepath.Join(filepath.Dir(t.Root), path.Base(a.Repo)), t.Now)
 		}

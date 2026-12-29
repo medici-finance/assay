@@ -370,12 +370,25 @@ type BranchPR struct {
 	Branch, Commit string // the commit it ended at, or its open head
 	State          string // OPEN, MERGED or CLOSED
 	From           string // whose branch it is: "same" for one of this repository, "fork", or "" when that is not known
+	Into           string // the branch it is for, or "" when that was not read
+}
+
+// OnMain: what was merged into this branch is on the main one. A merge into any other says nothing of main,
+// where all that is judged here stands.
+func OnMain(into string) fact.Result {
+	switch into {
+	case "":
+		return fact.Unknown
+	case "main":
+		return fact.Pass
+	}
+	return fact.Fail
 }
 
 type PR struct {
 	Number                    int
 	Title, Body, State, Merge string
-	Head                      string
+	Head, Into                string // the branch it was made from, and the one that it is for
 	Author                    fact.Actor
 	Labels                    []string
 	MergedAt                  time.Time

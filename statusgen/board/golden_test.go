@@ -52,7 +52,11 @@ func TestAFullQueueSaysWhatItHoldsBack(t *testing.T) {
 func TestTheBranchOfAFinishedPullRequestIsNoClaim(t *testing.T) {
 	const branch = "fix/a-01-work"
 	pr := func(n int, state, commit, from string) tree.BranchPR {
-		return tree.BranchPR{Number: n, Branch: branch, State: state, Commit: commit, From: from}
+		return tree.BranchPR{Number: n, Branch: branch, State: state, Commit: commit, From: from, Into: "main"}
+	}
+	into := func(b string, p tree.BranchPR) tree.BranchPR {
+		p.Into = b
+		return p
 	}
 	merged := pr(3, "MERGED", "aa", "same")
 	for name, c := range map[string]struct {
@@ -68,6 +72,15 @@ func TestTheBranchOfAFinishedPullRequestIsNoClaim(t *testing.T) {
 		"merged, older ones not read":    {made: []tree.BranchPR{merged}, missing: map[string]string{tree.OlderBranchPRs: "x"}, tip: "aa", over: true},
 		"an older one is open":           {made: []tree.BranchPR{pr(2, "OPEN", "aa", "same"), merged}, tip: "aa"},
 		"one of unknown origin is open":  {made: []tree.BranchPR{merged, pr(4, "OPEN", "aa", "")}, tip: "aa"},
+		"merged aside":                   {made: []tree.BranchPR{into("wip", merged)}, tip: "aa"},
+		"merged aside, pushed after":     {made: []tree.BranchPR{into("wip", merged)}, tip: "bb"},
+		"merged, nobody read where":      {made: []tree.BranchPR{into("", merged)}, tip: "aa", said: "into which branch pull request #3 was merged was not read (a/01)"},
+		"merged aside, and then closed":  {made: []tree.BranchPR{into("wip", merged), pr(4, "CLOSED", "aa", "same")}, tip: "aa"},
+		"merged aside, and then on main": {made: []tree.BranchPR{into("wip", merged), pr(4, "MERGED", "aa", "same")}, tip: "aa", over: true},
+		"merged on main, and then aside": {made: []tree.BranchPR{merged, into("wip", pr(4, "MERGED", "aa", "same"))}, tip: "aa", over: true},
+		"an older state merged aside":    {made: []tree.BranchPR{into("wip", pr(2, "MERGED", "bb", "same")), merged}, tip: "aa", over: true},
+		"a fork's was merged aside":      {made: []tree.BranchPR{into("wip", pr(2, "MERGED", "aa", "fork")), pr(3, "CLOSED", "aa", "same")}, tip: "aa", over: true},
+		"closed, for another branch":     {made: []tree.BranchPR{into("wip", pr(3, "CLOSED", "aa", "same"))}, tip: "aa", over: true},
 		"pushed after the merge":         {made: []tree.BranchPR{merged}, tip: "bb"},
 		"only an older one ended here":   {made: []tree.BranchPR{pr(4, "CLOSED", "bb", "same"), merged}, tip: "aa"},
 		"the name in a fork":             {made: []tree.BranchPR{pr(3, "CLOSED", "aa", "fork")}, tip: "aa"},
