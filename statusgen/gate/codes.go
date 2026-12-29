@@ -13,7 +13,7 @@ var Codes = []struct {
 	{"files-untouched", "A delivery changes a file that the brief names under `files`, or a person signs the brief off.", false},
 	{"page-changed", "A change of a field on the page of a delivered brief was reviewed, or a person signed the brief off after it.", false},
 	{"own-brief", "Whoever wrote a brief is not the only one who verifies it.", false},
-	{"own-brief-alone", "A brief that only its author verified is named, with the person who accepted that and why.", true},
+	{"own-brief-alone", "A brief that only its author verified is named, with the reason why a person accepted that.", true},
 	{"own-brief-unread", "The history shows who wrote a verified brief and who ran its checks.", true},
 	{"weak-tier tier-unknown", "Risky work is verified by a model that the owner listed as strong.", false},
 	{"wrong-code not-fail-first proves-nothing no-difference order-spent order-unplaced", "A run tested the delivered code, a check that must first fail did, and an order for a run is used once.", false},
