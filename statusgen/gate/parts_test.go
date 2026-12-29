@@ -119,6 +119,21 @@ func TestThePartsCountTogether(t *testing.T) {
 			covers(b, "other#"+strconv.Itoa(there(w, b, code).PR))
 			there(w, b, page)
 		}, fact.Pass, ""},
+		"a part that only the record names": {func(w *world, b *tree.Brief) {
+			m := here(w, b, code)
+			m.Subject, m.Briefs, w.Forge.PRs[m.PR].Briefs, w.Git.Delivered[b.ID] = "the code (partial)", nil, nil, nil
+			w.add(b, fact.Event{Kind: fact.KDelivery, By: writer, Basis: fact.Imported, Delivery: &fact.Delivery{Repo: repo, PR: m.PR, Merge: m.Hash}}, writer)
+			here(w, b, page)
+		}, fact.Pass, ""},
+		"two parts elsewhere that only the record names": {func(w *world, b *tree.Brief) {
+			for _, file := range []string{"docs/b.md", code} {
+				covers(b, "other#"+strconv.Itoa(there(w, b, file).PR))
+				x := &w.There[len(w.There)-1]
+				x.Briefs = nil
+				w.add(b, fact.Event{Kind: fact.KDelivery, By: writer, Basis: fact.Imported, Delivery: &fact.Delivery{Repo: x.Repo, PR: x.PR, Merge: x.Hash}}, writer)
+			}
+			here(w, b, page)
+		}, fact.Pass, ""},
 		"only parts, elsewhere": {func(w *world, b *tree.Brief) { covers(b, "other#"+strconv.Itoa(there(w, b, code).PR)) }, fact.Held, ""},
 		"one part elsewhere and one here": {func(w *world, b *tree.Brief) {
 			covers(b, "other#"+strconv.Itoa(there(w, b, page).PR))
