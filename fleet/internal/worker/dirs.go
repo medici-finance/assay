@@ -2,6 +2,7 @@ package worker
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -15,9 +16,13 @@ func (w *worker) goCache() string { return filepath.Join(w.home, ".cache", "go-b
 
 // emptyDirs deletes everything earlier commands could have written and makes new, empty directories.
 func (w *worker) emptyDirs() error {
-	places := []string{w.cfg.Dir}
+	places, mark := []string{w.cfg.Dir}, filepath.Join(w.cfg.Dir, ".fleet-worker")
 	if os.Getpid() == 1 { // otherwise they are shared with strangers
 		places = append(places, shared...)
+	} else if names, err := os.ReadDir(w.cfg.Dir); err == nil && len(names) > 0 { // outside a pod this may be anybody's
+		if _, err := os.Lstat(mark); err != nil {
+			return fmt.Errorf("%s holds files that no worker made, and a worker starts by deleting everything there; give it an empty directory with WORKDIR", w.cfg.Dir)
+		}
 	}
 	for _, p := range places {
 		if err := empty(p); err != nil {
@@ -28,6 +33,9 @@ func (w *worker) emptyDirs() error {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			return err
 		}
+	}
+	if err := os.WriteFile(mark, nil, 0o644); err != nil {
+		return err
 	}
 	// Each go command would otherwise leave a process behind that writes to HOME.
 	quiet := filepath.Join(w.home, ".config", "go", "telemetry")
