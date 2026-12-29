@@ -257,15 +257,16 @@ reviewable artifact, not a run.
     The machine must let statusgen make user and network namespaces; where it does not, the job is red
     at once and says so. On `ubuntu-24.04` an AppArmor profile allows it for two programs in a folder
     that only root can write, statusgen and the `unshare` that tries it first; the setting for the whole
-    machine stays as it is, as in the job `statusgen-sandbox` of `ci.yml`. The first run will name
+    machine stays as it is, as in the job `statusgen-sandbox` of `ci.yml`. Of the 14 GB of disk that
+    such a machine promises, what the checks share takes about 3 and the largest check about 4. The first run will name
     checks that the switch itself broke: two dozen read the text of a brief, a stream's README or
     STATUS.md, whose tables look different now. Repair those first.
   - **Tests.** `python3 -I .github/scripts/main-rerun.test.py`, with planted faults; `statusgen/wiring` runs it
     with `--cases`, without them.
   - **Promotion.** In a maintainer's commit, after a look at
     `diff -u .github/workflows/main-rerun.yml ci/staged-workflows/main-rerun.yml`:
-    `cp ci/staged-workflows/main-rerun.yml .github/workflows/main-rerun.yml`, and in
-    `declared-changes.json` the mode of `main-rerun.yml` back to `identical`, without a reason.
+    `cp ci/staged-workflows/main-rerun.yml .github/workflows/main-rerun.yml`. After it, here or in a
+    later pull request, the mode in `declared-changes.json` goes back to `identical`, without a reason.
 
 ## Declared changes and drift guard
 
