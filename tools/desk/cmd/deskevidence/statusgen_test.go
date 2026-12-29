@@ -7,6 +7,7 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -135,16 +136,19 @@ func TestFlipApprovalKeepsRole(t *testing.T) {
 
 // regression: #4823
 func TestApprovalForgeCustody(t *testing.T) {
-	for _, forge := range []deskkit.ForgeKind{deskkit.ForgeGitLab, ""} {
+	old := resolveAuditTool
+	t.Cleanup(func() { resolveAuditTool = old })
+	resolveAuditTool = func(string) (string, error) { return os.DevNull, nil }
+	for forge, ok := range map[deskkit.ForgeKind]bool{deskkit.ForgeGitLab: true, "": false} {
 		options := fixtureAuditOptions(true, "fixture-foreign", forge)
 		for _, kind := range []closureAudit{auditLint, auditBrief, auditClosure, auditFlip, auditVerdict, auditDecision} {
 			cmd := statusgenAudit(context.Background(), kind, "example-root", options)
-			if !deskkit.IsUnverifiable(cmd.Err) {
-				t.Errorf("%s accepts an unproven or foreign-forge approval credential", kind)
+			if ok != (cmd.Err == nil) || !ok && !deskkit.IsUnverifiable(cmd.Err) {
+				t.Errorf("%s with a credential for forge %q: %v", kind, forge, cmd.Err)
 			}
-			for _, env := range cmd.Env {
-				if strings.Contains(env, "fixture-foreign") {
-					t.Error("foreign credential reached the approval child environment")
+			for _, given := range slices.Concat(cmd.Env, cmd.Args) {
+				if strings.Contains(given, "fixture-foreign") {
+					t.Errorf("%s: the approval child was given the foreign credential in %.20q", kind, given)
 				}
 			}
 		}
@@ -162,6 +166,11 @@ func TestAuditResolverRefusal(t *testing.T) {
 	}
 	t.Setenv("PATH", "test")
 	t.Setenv("UNRELATED_VAR", "test")
+	const server = "GITLAB_API_BASE=https://gitlab.example.com/api/v4" // deskread asks the server that deskevidence asks
+	t.Setenv("GITLAB_API_BASE", strings.TrimPrefix(server, "GITLAB_API_BASE="))
+	if !slices.Contains(auditEnvironment(), server) {
+		t.Error("the child does not learn which GitLab to ask")
+	}
 	for _, kv := range auditEnvironment() {
 		if kv == "PATH=test" || strings.HasPrefix(kv, "UNRELATED_VAR=") {
 			t.Errorf("unexpected child setting %s", kv)

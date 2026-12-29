@@ -230,3 +230,11 @@ func TestRunReadTheWorkNextDoor(t *testing.T) {
 		}
 	}
 }
+
+func TestARunIsListedWithItsVerdict(t *testing.T) {
+	for v, want := range map[fact.Result]string{fact.Pass: "PASS", fact.Fail: "FAIL", fact.Unknown: "BLOCKED", fact.Held: "HELD"} {
+		if got := runWord(v); got != want {
+			t.Errorf("%s reads %q, want %q", v, got, want)
+		}
+	}
+}

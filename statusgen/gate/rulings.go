@@ -15,7 +15,7 @@ func (g *Gate) Rulings(issue int) (body string, all []Spoken, why []Reason) {
 	body, said, why := g.thread(issue)
 	for _, c := range said {
 		r := Spoken{Comment: c}
-		c.Edited = false
+		c.Edited, c.Internal = false, false
 		r.Name, r.Why = g.author(&c, false)
 		all = append(all, r)
 	}

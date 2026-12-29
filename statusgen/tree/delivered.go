@@ -3,7 +3,6 @@ package tree
 import (
 	"context"
 	"errors"
-	"fmt"
 	"path"
 	"regexp"
 	"slices"
@@ -271,7 +270,7 @@ func (l *loader) delivered(ctx context.Context) {
 	if t.Base != nil && g.Head != "" {
 		text, err := git(ctx, t.Root, "log", "--format=%B", g.Head+".."+t.Git.Head)
 		if err != nil {
-			l.gap("", fmt.Errorf("what the change says of itself: %w", err), true)
+			t.failed.note("what the change says of itself", err)
 		}
 		for _, c := range t.cites(string(text)) {
 			if c.Repo != "" && !strings.EqualFold(c.Repo, t.Repo) && !slices.Contains(t.Cites, c) {
@@ -294,7 +293,7 @@ func (l *loader) delivered(ctx context.Context) {
 	}
 	moved, back, err := moves(ctx, t.Root, g.Head)
 	if err != nil {
-		l.gap("", fmt.Errorf("what each change did to the board: %w", err), true)
+		t.failed.note("what each change did to the board", err)
 	}
 	if l.setBack(g, back); !tables {
 		return

@@ -3,6 +3,7 @@
 package scaffold
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"embed"
@@ -218,17 +219,18 @@ var ErrNoRepo = errors.New("it is not a git work tree")
 // in the way.
 func Ignored(root string) (out []string, err error) {
 	for _, p := range staged {
-		err := tree.GitCmd(context.Background(), root, "add", "--dry-run", "--ignore-missing", "--", p).Run()
+		_, err := tree.GitCmd(context.Background(), root, "add", "--dry-run", "--ignore-missing", "--", p).Output()
 		var exit *exec.ExitError
 		switch {
 		case err == nil:
 			continue
 		case !errors.As(err, &exit):
 			return nil, err
-		case exit.ExitCode() == 128:
+		case tree.NoRepo(root, string(exit.Stderr)), bytes.Contains(exit.Stderr, []byte("must be run in a work tree")):
 			return nil, ErrNoRepo
 		case exit.ExitCode() != 1:
-			return nil, fmt.Errorf("git add --dry-run -- %s exited %d", p, exit.ExitCode())
+			said, _, _ := strings.Cut(string(exit.Stderr), "\n")
+			return nil, fmt.Errorf("git add --dry-run -- %s exited %d: %s", p, exit.ExitCode(), said)
 		}
 		why, _ := tree.GitCmd(context.Background(), root, "check-ignore", "-v", "--no-index", "--", p).Output()
 		rule, _, _ := strings.Cut(string(why), "\t")

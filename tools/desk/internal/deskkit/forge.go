@@ -162,6 +162,9 @@ type PullRequest struct {
 	// predates this field and reads none of it, so its addition changes no existing
 	// behavior.
 	UpdatedAt string
+	// CreatedAt is when the change was opened (RFC3339), EMPTY where the forge did not say so.
+	// Consumer: cmd/deskread's `change` kind, for statusgen's record of lead times.
+	CreatedAt string `json:",omitempty"`
 	// Body is the change's description text — the source of the one link trailer
 	// (`Brief: <stream>/<NN>` / `Issue: #<N>`). Consumer: cmd/deskflip's security lane,
 	// which resolves the owning brief from the trailer and consults the brief's own
@@ -707,6 +710,8 @@ type Comment struct {
 	// Consumer: the forgechange issue comment read, which excludes internal notes. omitempty
 	// keeps every comment read that predates this field byte-identical in the golden corpus.
 	Internal bool `json:",omitempty"`
+	// Imported marks a GitLab note that came with an import. Its author's Type stays empty.
+	Imported bool `json:",omitempty"`
 }
 
 // CommentRef identifies a comment that was just posted. ID is the SAME opaque id
@@ -1156,6 +1161,10 @@ type ChangeRef struct {
 	// count their agreement on GitLab as corroboration. Consumer: as Author, for statusgen's
 	// claim decay fork-spoof guard (forge-neutral brief 18).
 	HeadRepo string `json:",omitempty"`
+	// MergeCommitSHA is the commit that the merge made, EMPTY unless State == MERGED and the forge
+	// reported one (a fast-forward merge on GitLab makes none). Consumer: as Author, for statusgen's
+	// question whether a branch only stayed behind after its merge.
+	MergeCommitSHA string `json:",omitempty"`
 }
 
 // ChangeList is the result of a ListChanges read: the changes plus whether the bounded walk was

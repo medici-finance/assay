@@ -15,6 +15,7 @@ import (
 
 	"github.com/medici-finance/assay/tools/desk/internal/cellop"
 	"github.com/medici-finance/assay/tools/desk/internal/cli"
+	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
 // upOverrides are the values `role_cmd` threads onto every role's own `cellctl desk`
@@ -720,12 +721,12 @@ func (c *Cell) upTmux(cfg string, probes []upProbe, reconciled map[string]bool, 
 		if exec.Command("tmux", "has-session", "-t", c.Session).Run() != nil {
 			verb = []string{"new-session", "-d", "-s", c.Session}
 		}
-		out, err := exec.Command("tmux", append(verb, "-P", "-F", "#{window_id}", "-n", name, "-c", c.Dir,
-			c.paneRoleCmd(role, cfg, o)+"; echo '["+role+"] exited'; exec $SHELL")...).CombinedOutput()
+		out, err := deskkit.StdoutOf(exec.Command("tmux", append(verb, "-P", "-F", "#{window_id}", "-n", name, "-c", c.Dir,
+			c.paneRoleCmd(role, cfg, o)+"; echo '["+role+"] exited'; exec $SHELL")...))
 		if err != nil {
-			return fmt.Errorf("tmux %s: %s", verb[0], orDefault(firstOutLine(string(out)), err.Error()))
+			return fmt.Errorf("tmux %s: %w", verb[0], err)
 		}
-		id := firstOutLine(string(out))
+		id := firstOutLine(out)
 		if !strings.HasPrefix(id, "@") {
 			id = ""
 		}
@@ -809,7 +810,7 @@ func (c *Cell) herdrWindowIDs(label, cmd, wsID string) (string, string, error) {
 	if wsID != "" {
 		args = []string{"tab", "create", "--workspace", wsID, "--label", label}
 	}
-	out, err := exec.Command("herdr", args...).CombinedOutput()
+	out, err := exec.Command("herdr", args...).Output()
 	paneID, tabID := "", ""
 	if err == nil {
 		var d struct {

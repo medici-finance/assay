@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -183,6 +184,9 @@ func holdsCommit(clone, at, work string) (bool, error) {
 const tsLayout = "2006-01-02T15:04:05Z07:00"
 
 var runVerdictWords = map[fact.Result]string{fact.Pass: "PASS", fact.Fail: "FAIL", fact.Unknown: "BLOCKED"}
+
+// runWord is the verdict for a reader. A held run states none, and says that.
+func runWord(v fact.Result) string { return cmp.Or(runVerdictWords[v], "HELD") }
 
 // runLanding is the record of one run that passed every check of its own.
 type runLanding struct {

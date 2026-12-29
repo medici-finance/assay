@@ -67,7 +67,7 @@ func executeRunChecks(o dispatchOpts) error {
 	}
 	bin, err := lookPath(statusgenBinary)
 	if err != nil {
-		return deskkit.Unverifiable("statusgen is not installed here", err)
+		return deskkit.Unverifiable("statusgen cannot be started", err)
 	}
 	// The checks need the tools of this host, so PATH stays; runCmd would replace it.
 	cmd := execCommand(bin, append([]string{"verifyrun", "--root", home, "--brief", b.Brief, "--for", person.Subject()}, more...)...)
