@@ -147,9 +147,9 @@ func (g *Gate) Closure(b *tree.Brief) (v Verdict, despite []Reason) {
 func (s *subject) acceptedRuns() (out []Reason) {
 	for _, c := range s.b.Checks {
 		if p := s.takenRun(c); p != nil && p.NotRun != "" {
-			out = append(out, Reason{cards.NotRun, "check " + c.ID + " was accepted by " + p.By + ", not run, because " + p.NotRun, "human", fact.Held})
+			out = append(out, Reason{cards.NotRun, "check " + c.ID + " was accepted by a person, not run, because " + p.NotRun, "human", fact.Held})
 		} else if p != nil {
-			out = append(out, Reason{cards.Unproven, "check " + c.ID + " was accepted by " + p.By + ", though nothing shows that it fails without the work", "human", fact.Unknown})
+			out = append(out, Reason{cards.Unproven, "check " + c.ID + " was accepted by a person, though nothing shows that it fails without the work", "human", fact.Unknown})
 		}
 	}
 	return out

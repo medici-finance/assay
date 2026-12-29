@@ -235,7 +235,7 @@ func (s *subject) acceptedOwn(author fact.Actor, runs []*fact.Event) (p *proven,
 // Alone is a brief that nobody but its author verified.
 type Alone struct {
 	Author string `json:"author"`
-	Word   string `json:"word"` // who accepted that, and why
+	Word   string `json:"word"` // what a person said to that, or that nobody did; without a name
 }
 
 // byTheRecord starts what the change to verified keeps of the comment, for whoever cannot read the forge.
@@ -254,13 +254,14 @@ func (g *Gate) Alone(b *tree.Brief) *Alone {
 	}
 	p, _, why := s.acceptedOwn(author, runs)
 	if p != nil {
-		return &Alone{author.Called(), p.accepted()}
+		return &Alone{author.Called(), aPerson(p.reason)}
 	}
 	known := s.t.Forge != nil && verdict(why).Result != fact.Unknown
 	for _, e := range slices.Backward(b.Events) {
 		if !known && e.Kind == fact.KState && e.State != nil && e.State.To == fact.Verified && e.Basis == fact.Recorded {
 			if _, word, kept := strings.Cut(e.State.Why, byTheRecord); kept {
-				return &Alone{author.Called(), word + " (as recorded then; the comment was not read now)"}
+				_, reason, _ := strings.Cut(word, acceptedThat)
+				return &Alone{author.Called(), aPerson(reason) + " (as recorded then; the comment was not read now)"}
 			}
 			break
 		}
@@ -274,7 +275,13 @@ func (g *Gate) Alone(b *tree.Brief) *Alone {
 	return &Alone{author.Called(), "whether a person accepted that was not read"}
 }
 
-func (p *proven) accepted() string { return p.name + " accepted that because " + p.reason }
+const acceptedThat = " accepted that because "
+
+// accepted is for the record, which alone names the person.
+func (p *proven) accepted() string { return p.name + acceptedThat + p.reason }
+
+// aPerson says the same to everybody else.
+func aPerson(because string) string { return "a person" + acceptedThat + because }
 
 // provenHere: the brief became verified, or more, under records and not by the conversion.
 func provenHere(b *tree.Brief) bool {

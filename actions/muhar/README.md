@@ -20,9 +20,9 @@ action's logic and the muhar binary it runs.
 | muhar outcome | Step | `result` output |
 |---|---|---|
 | Exit 0, every mutation CAUGHT | passes | `clean` |
-| Exit 0, any NOT CAUGHT | fails (warning only if `fail-on-not-caught: false`) | `not-caught` |
-| Exit 0, any could-not-mutate | fails (warning only if `fail-on-could-not-mutate: false`) | `could-not-mutate` |
-| Exit 0 but no single readable `Totals:` line | fails — could-not-check, not clean | `error` |
+| Exit 3 (0 before muhar had it), any NOT CAUGHT | fails (warning only if `fail-on-not-caught: false`) | `not-caught` |
+| Exit 3 (0 before muhar had it), any could-not-mutate | fails (warning only if `fail-on-could-not-mutate: false`) | `could-not-mutate` |
+| Exit 0 or 3 but no single readable `Totals:` line, or exit 3 with nothing open in it | fails — could-not-check, not clean | `error` |
 | **Exit 2 — HARNESS BROKEN** (red baseline, or the positive control was not caught) | **always fails, exit 2, "harness broken — not clean"** | `harness-broken` |
 | Exit 1 — usage, spec or IO error | fails | `error` |
 | Any other exit (e.g. 130 on a signal) | fails with that exit code | `error` |
@@ -100,7 +100,7 @@ the source being mutated all come from the PR head. So:
 
 Each spec gets a section in the job summary with muhar's full report — the baseline and
 positive-control line, every per-mutant verdict, and the `Totals:` line — followed by a
-table of every spec's result. When muhar exits non-zero, the section also carries the
+table of every spec's result. When muhar exits with anything but 0 or 3, the section also carries the
 last 40 lines of its stderr, where muhar writes why it stopped. A sharded run is labelled **Partial sweep**: its Totals
 cover only that shard's share.
 
@@ -185,7 +185,7 @@ outputs and decides the exit code. Every input reaches the script as an environm
 variable, never spliced into a shell line.
 
 `muhar-action.test.sh` tests the script offline against recorded muhar reports in
-`testdata/` (exit 0, exit 2, exit 1, a partial shard, a missing or doubled Totals line, a
+`testdata/` (exit 0, exit 3, exit 2, exit 1, a partial shard, a missing or doubled Totals line, a
 mutation named like a Totals line, and the input checks). It runs inside the regular
 `go test` of `tools/desk` (`cmd/muhar/action_test.go`), which also feeds the parser the
 text muhar's report code really prints and runs `run` against a freshly built muhar — so

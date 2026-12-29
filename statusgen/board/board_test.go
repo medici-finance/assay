@@ -1086,6 +1086,7 @@ func TestAnActAskedForInAnotherRepository(t *testing.T) {
 	} {
 		x := world(stream("a", "P1", br))
 		x.Forge.Issues = map[int]*tree.Issue{7: {State: "closed"}} // the same number here says nothing
+		x.Config = &tree.Config{Repos: map[string]string{"acme/lib": "public"}}
 		if c.issue != nil {
 			x.Forge.Elsewhere = map[string]*tree.Forge{"acme/lib": {Issues: map[int]*tree.Issue{7: c.issue}}}
 		}
@@ -1108,12 +1109,15 @@ func TestAnActThatIsAMerge(t *testing.T) {
 		edge string
 	}{
 		"open":           {tree.PR{Number: 7, State: "open"}, "only a person human-action", "fail the pull request is open"},
-		"merged":         {tree.PR{Number: 7, State: "closed", MergedAt: merged}, "desk-actionable run-after-act", "pass "},
+		"merged":         {tree.PR{Number: 7, State: "closed", MergedAt: merged, Into: "main"}, "desk-actionable run-after-act", "pass "},
+		"merged aside":   {tree.PR{Number: 7, State: "closed", MergedAt: merged, Into: "wip"}, "desk-actionable run-after-act", "fail the pull request was merged into another branch than main"},
+		"merged, unsaid": {tree.PR{Number: 7, State: "closed", MergedAt: merged}, "environment-blocked read-human-action", "unknown into which branch the pull request was merged was not read"},
 		"closed":         {tree.PR{Number: 7, State: "closed"}, "desk-actionable run-after-act", "fail the pull request was closed without a merge"},
 		"nobody says so": {tree.PR{Number: 7}, "environment-blocked read-human-action", "unknown the state of the pull request was not read"},
 	} {
 		for _, ref := range []string{"#7", "acme/lib#7"} {
 			x := world(stream("a", "P1", brief("a/01", fact.Implemented, 1, checks(fact.Check{ID: "1", Class: "ci", Run: "x"}), ran(1, fact.Held, &fact.Blocker{Kind: "human-action", Ref: ref}))))
+			x.Config = &tree.Config{Repos: map[string]string{"acme/lib": "public"}}
 			prs := &tree.Forge{PRs: map[int]*tree.PR{7: &c.pr}}
 			if x.Forge = prs; ref != "#7" {
 				x.Forge = &tree.Forge{Elsewhere: map[string]*tree.Forge{"acme/lib": prs}}
@@ -1135,7 +1139,7 @@ func TestAnActThatIsAMerge(t *testing.T) {
 // Where issues and pull requests are counted apart, a merge says nothing of the issue with its number.
 func TestAnUnreadIssueIsNoPullRequest(t *testing.T) {
 	x := world()
-	x.Forge = &tree.Forge{PRs: map[int]*tree.PR{7: {Number: 7, State: "closed", MergedAt: time.Date(2026, 11, 2, 0, 0, 0, 0, time.UTC)}}, Missing: map[string]string{}}
+	x.Forge = &tree.Forge{PRs: map[int]*tree.PR{7: {Number: 7, State: "closed", Into: "main", MergedAt: time.Date(2026, 11, 2, 0, 0, 0, 0, time.UTC)}}, Missing: map[string]string{}}
 	for why, want := range map[string]fact.Result{"timeout": fact.Unknown, "could-not-check: acme/app#7 " + tree.IsAChange: fact.Pass} {
 		x.Forge.Missing["issue issue 7"] = why
 		if got, _ := issueState(x, "#7"); got != want {
@@ -1348,11 +1352,11 @@ func TestOnlyAPassThatCounts(t *testing.T) {
 	}
 }
 
-func TestTheBoardSaysWhoAcceptedWhatDidNotRun(t *testing.T) {
-	who := func(id string) string { return map[string]string{"db": "ada"}[id] }
-	for want, checks := range map[string][]string{"c1, db (accepted by ada, not run)": {"c1", "db"}, "c1": {"c1"}, "": nil} {
+func TestTheBoardSaysWhatAPersonAcceptedThatDidNotRun(t *testing.T) {
+	who := func(id string) string { return map[string]string{"db": "a person"}[id] }
+	for want, checks := range map[string][]string{"c1, db (accepted by a person, not run)": {"c1", "db"}, "c1": {"c1"}, "": nil} {
 		a := (&Against{Checks: checks}).taking(who)
-		if a.checks() != want || (len(a.Took) > 0) != strings.Contains(want, "ada") {
+		if a.checks() != want || (len(a.Took) > 0) != strings.Contains(want, "a person") {
 			t.Errorf("%q, want %q: %v", a.checks(), want, a.Took)
 		}
 	}

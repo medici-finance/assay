@@ -6,6 +6,9 @@
 # and exit code (testdata/<name>.rc), chosen by the spec's file name, and records the
 # arguments it was given. What it proves:
 #
+#   exit 3      a healthy run with an open mutation is judged by its counts, as below; a muhar
+#               from before exit 3 says 0 there and is judged the same; exit 3 with a clean
+#               Totals line is could-not-check
 #   exit 0      a clean report passes, publishes caught / not-caught / could-not-mutate
 #               and writes every verdict line and the Totals line to the job summary
 #   NOT CAUGHT  fails the step by default; passes (with a warning) when
@@ -116,6 +119,17 @@ check "summary escapes HTML in verdict lines" 'has "$sum" "generic &lt;T&gt; gua
 run_case cnm_off "specs/cnm.json" MUHAR_FAIL_ON_COULD_NOT_MUTATE=false
 check "fail-on-could-not-mutate=false passes" '[ "$rc" -eq 0 ]'
 check "and still says it is not clean" 'has "$log" "never tested, not clean"'
+
+run_case cross "specs/cnm.json" MUHAR_FAIL_ON_NOT_CAUGHT=false
+check "each opt-out covers its own verdict only" '[ "$rc" -eq 1 ]'
+check "an open run's summary carries no stderr section" '! has "$sum" "muhar stderr"'
+
+echo "== exit 0 and exit 3 are read by their counts"
+run_case exit0open "specs/exit0open.json"
+check "NOT CAUGHT behind exit 0 still fails" '[ "$rc" -eq 1 ] && out_is "result=not-caught"'
+run_case exit3clean "specs/exit3clean.json" MUHAR_FAIL_ON_NOT_CAUGHT=false MUHAR_FAIL_ON_COULD_NOT_MUTATE=false
+check "exit 3 with a clean Totals line is could-not-check" '[ "$rc" -eq 1 ] && out_is "result=error" && has "$log" "muhar exited 3 for specs/exit3clean.json but its Totals line says that every mutation was caught" && ! has "$log" "no single Totals line"'
+check "and publishes no counts" '! grep -qE "^(not-)?caught=|^could-not-mutate=" "$outf"'
 
 echo "== exit 2 — harness broken"
 run_case broken "specs/broken.json"

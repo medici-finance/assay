@@ -181,6 +181,11 @@ var UnresolvedArgv = []Allowance{
 		Key:    "internal/confinement/command.go::Scope.Command::<unresolved>",
 		Reason: "LookPath resolves a local payload before constructing the platform sandbox arguments. The lookup starts no process and does not certify the payload.",
 	},
+	{
+		Key: "cmd/desktrain/hold.go::held::<unresolved>",
+		Reason: "the reader of the standing orders (internal/orders/check), which the workflow builds from the same checkout and names " +
+			"with --orders-check. It is no forge CLI: it reads this one repository through deskkit's read-only CI backend.",
+	},
 	{Key: "cmd/cellctl/comms_repin.go::probeCodex::<unresolved>", Reason: "The Codex executable resolved from PATH is hashed and queried with --version to pin the contained reader. It is a local harness version probe, not a forge CLI; no inference or authentication command is invoked."},
 	{
 		Key: "cmd/cellctl/hotfix.go::hotfixRunTimeout::<unresolved>",

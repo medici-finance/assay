@@ -253,12 +253,14 @@ func TestWhatIsReadAboutABranch(t *testing.T) {
 	list := func(incomplete bool, prs string) string {
 		return fmt.Sprintf(`{"schema":1,"repos":[{"repo":"acme/app","incomplete":%t,"changes":[%s]}]}`, incomplete, prs)
 	}
-	open := `{"number":5,"state":"open","headRef":"a","headSha":"a1","crossRepo":"same","headRepo":"Acme/App"}`
-	merged := `{"number":4,"state":"merged","headRef":"a","headSha":"a1","crossRepo":"same"},{"number":3,"state":"merged","headRef":"main","headSha":"m","crossRepo":"same"}`
-	closed := `{"number":2,"state":"closed","headRef":"b","headSha":"b1","crossRepo":"fork"},{"number":1,"state":"closed","headRef":"b","headSha":"b1","crossRepo":"same","headRepo":"other/app"}`
+	open := `{"number":5,"state":"open","headRef":"a","headSha":"a1","baseRef":"main","crossRepo":"same","headRepo":"Acme/App"}`
+	merged := `{"number":4,"state":"merged","headRef":"a","headSha":"a1","baseRef":"wip","crossRepo":"same"},{"number":3,"state":"merged","headRef":"main","headSha":"m","crossRepo":"same"}`
+	closed := `{"number":2,"state":"closed","headRef":"b","headSha":"b1","baseRef":"main","crossRepo":"fork"},{"number":1,"state":"closed","headRef":"b","headSha":"b1","baseRef":"main","crossRepo":"same","headRepo":"other/app"}`
 	pr := func(n int, branch, commit, state, from string) tree.BranchPR {
-		return tree.BranchPR{Number: n, Branch: branch, Commit: commit, State: state, From: from}
+		return tree.BranchPR{Number: n, Branch: branch, Commit: commit, State: state, From: from, Into: "main"}
 	}
+	aside := pr(4, "a", "a1", "MERGED", "same")
+	aside.Into = "wip"
 	for name, c := range map[string]struct {
 		holds   string
 		answers map[string]string
@@ -270,7 +272,7 @@ func TestWhatIsReadAboutABranch(t *testing.T) {
 		"no branch holds a brief": {"", nil, "", tree.Read[tree.BranchPR](), "", false},
 		"one is open":             {"a", map[string]string{"open": list(false, open)}, "open", tree.Read(pr(5, "a", "a1", "OPEN", "same")), "", false},
 		"none is open": {"ab", map[string]string{"open": list(false, strings.Replace(open, "same", "fork", 1)), "merged": list(true, merged), "closed": list(false, closed)}, "open merged closed",
-			tree.Read(pr(5, "a", "a1", "OPEN", "fork"), pr(4, "a", "a1", "MERGED", "same"), pr(2, "b", "b1", "CLOSED", "fork"), pr(1, "b", "b1", "CLOSED", "")), "", true},
+			tree.Read(pr(5, "a", "a1", "OPEN", "fork"), aside, pr(2, "b", "b1", "CLOSED", "fork"), pr(1, "b", "b1", "CLOSED", "")), "", true},
 		"more are open than listed": {"a", map[string]string{"open": list(true, "")}, "open", tree.List[tree.BranchPR]{}, "there are more open pull requests than one read returns", false},
 		"no answer":                 {"a", map[string]string{"open": list(false, ""), "merged": list(false, merged)}, "open merged closed", tree.List[tree.BranchPR]{}, "refused", false},
 	} {
@@ -502,13 +504,13 @@ func TestANumberThatIsAPullRequest(t *testing.T) {
 		"issue": `{"schema":1,"items":[],"partial":[{"repo":"acme/app","number":3,"reason":"could-not-check: acme/app#3 is a change, not an issue"},{"repo":"acme/app","number":4,"reason":"could-not-check: acme/app#4 is a change, not an issue"},
 			{"repo":"acme/sib","number":3,"reason":"could-not-check: acme/sib#3 is a change, not an issue"}]}`,
 		"change": `{"schema":1,"items":[{"repo":"acme/app","number":3,"change":{"state":"closed","mergedAt":"2026-11-02T00:00:00Z"}},{"repo":"acme/app","number":4,"change":{"state":"open"}},
-			{"repo":"acme/sib","number":3,"change":{"state":"open","title":"Secret","body":"words","headRef":"secret","author":{"login":"ada","id":1}}}]}`,
+			{"repo":"acme/sib","number":3,"change":{"state":"open","baseRef":"next","title":"Secret","body":"words","headRef":"secret","author":{"login":"ada","id":1}}}]}`,
 	}
 	f := Load(context.Background(), Need{Repo: "acme/app", Ended: []int{3, 4}, Others: map[string][]int{"acme/sib": {3}}, Run: fake(&asked, a)})
 	if len(f.Down) != 0 || len(f.Issues) != 0 || len(f.PRs) != 2 || f.PRs[3].MergedAt.IsZero() || f.PRs[4].State != "open" {
 		t.Errorf("down %q, issues %v, pull requests %v", f.Down, f.Issues, f.PRs)
 	}
-	if want := (&tree.PR{Number: 3, State: "open"}); !reflect.DeepEqual(f.Elsewhere["acme/sib"].PRs[3], want) {
+	if want := (&tree.PR{Number: 3, State: "open", Into: "next"}); !reflect.DeepEqual(f.Elsewhere["acme/sib"].PRs[3], want) {
 		t.Errorf("elsewhere %+v, want %+v", f.Elsewhere["acme/sib"].PRs[3], want)
 	}
 	asked = nil // one that is read anyway is not asked for twice
@@ -519,15 +521,15 @@ func TestANumberThatIsAPullRequest(t *testing.T) {
 }
 
 func TestNeedOf(t *testing.T) {
-	b := &tree.Brief{ID: "x/1", DecisionIssue: 7, Gates: []fact.Edge{{Ref: "#5"}, {Ref: "me#6"}, {Ref: "sib#3"}, {Ref: "Acme/Sib#3"}, {Ref: "dark#4"}, {Ref: "x/2"}}, Events: []fact.Event{
+	b := &tree.Brief{ID: "x/1", DecisionIssue: 7, Gates: []fact.Edge{{Ref: "#5"}, {Ref: "me#6"}, {Ref: "sib#3"}, {Ref: "Acme/Sib#3"}, {Ref: "dark#4"}, {Ref: "acme/hidden#4"}, {Ref: "near#4"}, {Ref: "x/2"}}, Events: []fact.Event{
 		{Kind: fact.KDelivery, Delivery: &fact.Delivery{PR: 9}},
 		{Kind: fact.KDelivery, Src: "came-with-its-change.json", Delivery: &fact.Delivery{}},
 		{Kind: fact.KApproval, Approval: &fact.Approval{Repo: "acme/app", Issue: 8}},
 		{Kind: fact.KApproval, Approval: &fact.Approval{Repo: "evil/app", Issue: 99}}}}
 	done := &tree.Brief{ID: "x/2", DecisionIssue: 70, State: fact.State{Status: fact.Done}}
 	c, merge := &tree.Commit{}, &tree.Commit{PR: 12}
-	reg := tree.Registers{Aliases: map[string]tree.Alias{"me": {Repo: "acme/app"}, "sib": {Repo: "acme/sib"}, "dark": {Repo: "acme/dark", Unpublished: true}}}
-	tr := &tree.Tree{Repo: "acme/app", Reg: reg, Streams: []*tree.Stream{{Briefs: []*tree.Brief{b, done}}},
+	reg := tree.Registers{Aliases: map[string]tree.Alias{"me": {Repo: "acme/app"}, "sib": {Repo: "acme/sib"}, "dark": {Repo: "acme/dark", Unpublished: true}, "near": {Repo: "acme/near"}}}
+	tr := &tree.Tree{Config: &tree.Config{Repos: map[string]string{"acme/sib": "public", "acme/near": "private"}}, Repo: "acme/app", Reg: reg, Streams: []*tree.Stream{{Briefs: []*tree.Brief{b, done}}},
 		Git: &tree.Git{Records: map[tree.Written]*tree.Commit{{Path: "came-with-its-change.json"}: c}, Landing: map[*tree.Commit]*tree.Commit{c: merge}, Delivered: map[fact.ID][]*tree.Commit{"x/1": {{PR: 11}, {Hash: "on main"}}}}}
 	n := NeedOf(tr, nil)
 	if !reflect.DeepEqual(n.Issues, []int{5, 6, 7, 8}) || !reflect.DeepEqual(n.Ended, []int{5, 6}) || !reflect.DeepEqual(n.PRs, []int{8}) || !reflect.DeepEqual(n.Merges, []int{9, 12, 11}) || !reflect.DeepEqual(n.Commits, []string{"on main"}) || !reflect.DeepEqual(n.Others, map[string][]int{"acme/sib": {3}}) {
@@ -543,7 +545,7 @@ func TestNeedOfAPersonsAct(t *testing.T) {
 	at := func(st fact.Status, e fact.Event) *tree.Brief {
 		return &tree.Brief{ID: "x/1", DecisionIssue: 70, State: fact.State{Status: st}, Events: []fact.Event{e}}
 	}
-	tr := &tree.Tree{Repo: "acme/app", Streams: []*tree.Stream{{Briefs: []*tree.Brief{
+	tr := &tree.Tree{Repo: "acme/app", Config: &tree.Config{Repos: map[string]string{"acme/sib": "public"}}, Streams: []*tree.Stream{{Briefs: []*tree.Brief{
 		at(fact.Implemented, run("human-action", "acme/app#5 - only he can")), at(fact.Verified, run("human-action", "#6")),
 		at(fact.Implemented, run("human-action", "acme/sib#7")), at(fact.Implemented, run("environment", "#8")), at(fact.Todo, run("human-action", "#9")),
 	}}}}

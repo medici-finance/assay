@@ -6,11 +6,13 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/medici-finance/assay/statusgen/fact"
 	"github.com/medici-finance/assay/statusgen/gate"
 	"github.com/medici-finance/assay/statusgen/report"
+	"github.com/medici-finance/assay/statusgen/tree"
 )
 
 // export is the whole repository as one JSON document.
@@ -120,6 +122,9 @@ func answers(name string) func(*Call) int {
 				return code
 			}
 		case name == "roadmap":
+			if slices.ContainsFunc(c.trees, func(t *tree.Tree) bool { return t.Broken() != nil }) { // Do says how
+				return Unchecked
+			}
 			return c.page(filepath.ToSlash(filepath.Join("docs/reports", roadmapDir(c.Cadence, period), "index.html")), text)
 		default:
 			c.say("%s", text)

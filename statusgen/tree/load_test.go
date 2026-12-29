@@ -514,6 +514,7 @@ func TestBriefNamedAboveTheLastParagraph(t *testing.T) {
 }
 
 func TestSibling(t *testing.T) {
+	open := []string{ReposKey + "=o/here:public,o/there:public,o/lost:public"}
 	r := newRepo(t)
 	r.dir = filepath.Join(r.dir, "here")
 	r.write("x", "")
@@ -524,12 +525,28 @@ func TestSibling(t *testing.T) {
 	r.commit("x")
 	there := repo{t, filepath.Join(filepath.Dir(r.dir), "there")}
 	there.stream("s", "| 02 | y | 1 | M | done | | |")
-	al := r.load(Options{}).Reg.Aliases
+	al := r.load(Options{Env: open}).Reg.Aliases
 	if b := al["there"].ByID["s/02"]; b == nil || b.State.Status != fact.Done {
 		t.Errorf("sibling: %+v", al["there"])
 	}
 	if al["lost"].ByID != nil || !strings.Contains(al["lost"].Why, "no checkout") {
 		t.Errorf("a missing checkout must say so: %+v", al["lost"])
+	}
+	for _, roster := range []string{"", "o/here:public,o/there", "o/here:public,o/there:private", "o/there:internal"} {
+		if a := r.load(Options{Env: []string{ReposKey + "=" + roster}}).Reg.Aliases["there"]; a.ByID != nil || a.Why != notShown {
+			t.Errorf("%q: readers here may not know of it: %+v", roster, a)
+		}
+	}
+	for _, roster := range []string{"", "o/here:public,o/there:private"} {
+		if a := r.load(Options{Here: true, Env: []string{ReposKey + "=" + roster}}).Reg.Aliases["there"]; a.ByID["s/02"] == nil {
+			t.Errorf("%q: the answer stays here, and it is there: %+v", roster, a)
+		}
+	}
+	if a := r.load(Options{Env: private}).Reg.Aliases["there"]; a.ByID != nil {
+		t.Errorf("a roster that speaks of other repositories: %+v", a)
+	}
+	if a := r.load(Options{Env: []string{ReposKey + "=o/here:private,o/there:private"}}).Reg.Aliases["there"]; a.ByID["s/02"] == nil {
+		t.Errorf("a private one may be shown to a private one: %+v", a)
 	}
 }
 

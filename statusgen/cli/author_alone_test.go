@@ -65,11 +65,11 @@ func TestWhoAcceptsAnAuthorsRunsIsShown(t *testing.T) {
 			_, out, _ = strings.Cut(r.read("STATUS.md"), "## Verified by nobody but the author (1)")
 			errs = ""
 		}
-		if !strings.Contains(out+errs, "ada accepted that because "+why) {
+		if !strings.Contains(out+errs, "a person accepted that because "+why) {
 			t.Errorf("%v does not say it:\n%s%s", args, out, errs)
 		}
 	}
-	if _, out, errs := r.run("lint"); !strings.Contains(errs, "ada accepted that because "+why+" (as recorded then") {
+	if _, out, errs := r.run("lint"); !strings.Contains(errs, "a person accepted that because "+why+" (as recorded then") {
 		t.Errorf("nor without the forge:\n%s%s", out, errs)
 	}
 }

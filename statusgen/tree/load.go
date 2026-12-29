@@ -32,6 +32,7 @@ type Options struct {
 	Forge  *Forge    // one read of the forge, when the caller made one
 	Claims []string  // open branch names alone, when that is all the caller could read
 	Env    []string  // KEY=VALUE roster entries to use instead of the machine's own roster
+	Here   bool      // see Tree.Here; without it nothing tells of a repository that readers of this one may not know of
 	Files  Files     // read the working tree as if these were already written; not with Rev
 }
 
@@ -138,6 +139,7 @@ func Load(ctx context.Context, o Options) (*Tree, error) {
 		return nil, errors.New("proposed files go over the working tree, not over a commit")
 	}
 	t := newTree(root, o.Now)
+	t.Here = o.Here
 	if t.Now.IsZero() {
 		t.Now = time.Now().UTC()
 	}

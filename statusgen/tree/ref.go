@@ -101,7 +101,8 @@ func (t *Tree) Issue(ref string) int {
 }
 
 // Elsewhere is the other repository, in lower case, and the number in it that ref names, or "" and 0.
-// One that this tree does not name in public is none.
+// One that this tree does not name in public is none. Neither is one that readers of this repository may not
+// know of, where they read the answer: the board would tell them how things stand there.
 func (t *Tree) Elsewhere(ref string) (repo string, n int) {
 	r, ok := ParseRef(ref)
 	if !ok || r.Issue == 0 || t.Issue(ref) > 0 {
@@ -113,7 +114,7 @@ func (t *Tree) Elsewhere(ref string) (repo string, n int) {
 			return "", 0
 		}
 	}
-	if !repoRe.MatchString(repo) {
+	if !repoRe.MatchString(repo) || t.keeps(repo) {
 		return "", 0
 	}
 	return strings.ToLower(repo), r.Issue

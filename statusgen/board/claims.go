@@ -75,7 +75,8 @@ func readClaims(t *tree.Tree) Claims {
 }
 
 // finished says that the work on a branch is over: no pull request made from it is open, the newest
-// one is merged or closed, and nothing was pushed since. A branch without a pull request is work that
+// one is merged or closed, and nothing was pushed since. What was merged into another branch than main is
+// still under way there. A branch without a pull request is work that
 // has only begun. The branch of a fork may have any name, so its pull requests say nothing here. Where
 // something was not read the branch still counts, and why says what.
 func finished(f *tree.Forge, branch string) (over bool, why string) {
@@ -102,7 +103,23 @@ func finished(f *tree.Forge, branch string) (over bool, why string) {
 	case tip == "" || last.Commit == "":
 		return false, "the commit that the branch or its pull request ends at was not read"
 	}
-	return strings.EqualFold(last.Commit, tip), ""
+	if !strings.EqualFold(last.Commit, tip) {
+		return false, ""
+	}
+	over = true
+	for _, p := range made { // each of them that brought these commits
+		if p.Branch != branch || p.From != "same" || p.State != "MERGED" || !strings.EqualFold(p.Commit, tip) {
+			continue
+		}
+		switch tree.OnMain(p.Into) {
+		case fact.Pass:
+			return true, ""
+		case fact.Unknown:
+			why = "into which branch pull request #" + strconv.Itoa(p.Number) + " was merged was not read"
+		}
+		over = false
+	}
+	return over, why
 }
 
 // Holds gives a function that names the briefs a branch is for.

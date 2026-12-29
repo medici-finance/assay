@@ -53,6 +53,9 @@ func runStateCmd(t *testing.T, bin string, f stateFixture, args ...string) (stri
 		if !errors.As(err, &exit) {
 			t.Fatal(err)
 		}
+		if exit.ExitCode() == exitOpen {
+			return stdout.String(), exitOpen // a full report, as with 0
+		}
 		return stderr.String() + stdout.String(), exit.ExitCode()
 	}
 	return stdout.String(), 0
@@ -139,7 +142,7 @@ func TestStateResume(t *testing.T) {
 	}
 	trace, _ := os.ReadFile(f.trace)
 	out, code := runStateCmd(t, bin, f)
-	if code != 0 {
+	if code != exitOpen {
 		t.Fatalf("resume %d: %s", code, out)
 	}
 	fresh, _ := os.ReadFile(f.trace)
@@ -224,7 +227,7 @@ func TestStateRejectsNewTree(t *testing.T) {
 			if strings.HasPrefix(which, "shard-") {
 				initial = []string{"-shard", "0/2"}
 			}
-			if out, code := runStateCmd(t, bin, f, initial...); code != 0 {
+			if out, code := runStateCmd(t, bin, f, initial...); code != exitOpen {
 				t.Fatalf("initial %d: %s", code, out)
 			}
 			args := initial
@@ -434,7 +437,7 @@ func TestStateRejectsNewTree(t *testing.T) {
 func TestStateSkipsNoErrors(t *testing.T) {
 	f := newStateFixture(t)
 	bin := muharTestBinary(t)
-	if out, code := runStateCmd(t, bin, f); code != 0 {
+	if out, code := runStateCmd(t, bin, f); code != exitOpen {
 		t.Fatalf("seed header %d: %s", code, out)
 	}
 	header := readStateLines(t, f.state)[0]
@@ -467,7 +470,7 @@ func TestStateSkipsNoErrors(t *testing.T) {
 	}
 	state.close()
 	out, code := runStateCmd(t, bin, f)
-	if code != 0 {
+	if code != exitOpen {
 		t.Fatalf("run %d: %s", code, out)
 	}
 	trace, _ := os.ReadFile(f.trace)
@@ -579,21 +582,22 @@ func TestStateEndToEnd(t *testing.T) {
 	}
 	stopStateCmd(t, cmd)
 	resumed, code := runStateCmd(t, bin, f, "-j", "2")
-	if code != 0 {
+	if code != exitOpen {
 		t.Fatalf("resumed %d: %s", code, resumed)
 	}
 	second, code := runStateCmd(t, bin, f, "-j", "1")
-	if code != 0 || second != resumed {
+	if code != exitOpen || second != resumed {
 		t.Fatalf("resume parity %d\n%s\n%s", code, second, resumed)
 	}
-	normal, err := exec.Command(bin, "-spec", f.spec).Output()
-	if err != nil || string(normal) != resumed {
-		t.Fatalf("ordinary report parity %v\n%s\n%s", err, normal, resumed)
+	ordinary := exec.Command(bin, "-spec", f.spec)
+	normal, _ := ordinary.Output()
+	if code := ordinary.ProcessState.ExitCode(); code != exitOpen || string(normal) != resumed {
+		t.Fatalf("ordinary report parity %d\n%s\n%s", code, normal, resumed)
 	}
 	otherState := f.state
 	f.state = filepath.Join(t.TempDir(), "full.jsonl")
 	full, code := runStateCmd(t, bin, f, "-j", "1")
-	if code != 0 || full != resumed {
+	if code != exitOpen || full != resumed {
 		t.Fatalf("uninterrupted parity %d\n%s\n%s", code, full, resumed)
 	}
 	records := readStateLines(t, otherState)
@@ -608,7 +612,7 @@ func TestStateEndToEnd(t *testing.T) {
 	}
 	t.Run("shard-indices", func(t *testing.T) {
 		f.state = filepath.Join(t.TempDir(), "shard.jsonl")
-		if out, code := runStateCmd(t, bin, f, "-shard", "1/2"); code != 0 {
+		if out, code := runStateCmd(t, bin, f, "-shard", "1/2"); code != exitOpen {
 			t.Fatalf("shard %d %s", code, out)
 		}
 		var got []int

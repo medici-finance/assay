@@ -1,0 +1,66 @@
+# How this repository moves the versions it pairs with to a new assay release.
+#
+# The release train reads this file (tools/desk/internal/repin explains every key). After a
+# release it makes the change below, and before a merge it makes it again and compares: only
+# the exact same commit is merged without a person reading it. So this file decides what may
+# change that way. A change to it is always read and merged by a maintainer.
+schema: assay-repin-v1
+
+pinned: {path: plugins/assay/paired-versions.yaml, find: '(?m)^statusgen:\n(?:[ #].*\n|\n)*?  tag: (v\S+)$'}
+
+# The changelog-roll job of the release must have run: it stamps the version after the new one.
+wait:
+  - {path: plugins/assay/.claude-plugin/plugin.json, find: '"version": "{next}"'}
+
+author: {name: "assay-release-app[bot]", email: "assay-release-app[bot]@users.noreply.github.com"}
+
+commits:
+  - message: 'chore(release): pair installer and compatibility images with {new}'
+    edits:
+      - path: plugins/assay/paired-versions.yaml
+        replace:
+          - {find: '(?m)^(    [a-z0-9-]+: +(\S+) +){old}( +)[0-9a-f]{64}$', with: '${1}{new}${3}{sha256:$2}', count: 10}
+          - {find: '(?m)^  digest: sha256:[0-9a-f]{64}$', with: '  digest: {digest:desk-tools}', count: 1}
+          - {find: '{old}', with: '{new}', count: 9}
+      - path: containers/base/Dockerfile
+        replace:
+          - {find: '(?m)^ARG DESK_TOOLS_IMAGE=ghcr\.io/medici-finance/assay/desk-tools:{old}@sha256:[0-9a-f]{64}$', with: 'ARG DESK_TOOLS_IMAGE={image:desk-tools}', count: 1}
+      - path: containers/k8s/compatibility/cellctl-config.example.json
+        replace:
+          - {find: '"ghcr\.io/medici-finance/assay/([a-z-]+):{old}@sha256:[0-9a-f]{64}"', with: '"{image:$1}"', count: 5}
+      - path: containers/k8s/components/compatibility-cellctl/workloads.yaml
+        replace:
+          - {find: '"ghcr\.io/medici-finance/assay/([a-z-]+):{old}@sha256:[0-9a-f]{64}"', with: '"{image:$1}"', count: 5}
+      - path: containers/k8s/components/compatibility-cellctl/candidate.json
+        replace:
+          - {find: '"ghcr\.io/medici-finance/assay/([a-z-]+):{old}@sha256:[0-9a-f]{64}"', with: '"{image:$1}"', count: 5}
+          - {find: '"source_revision": "[0-9a-f]{40}"', with: '"source_revision": "{commit}"', count: 1}
+          - {find: '"record_sha256": "[0-9a-f]{64}"', with: '"record_sha256": "{images_file_sha256}"', count: 1}
+      - path: containers/k8s/components/compatibility-cellctl/candidate-release-images.json
+        write: '{images_file}'
+      - path: changelog/pair-{new}.md
+        new: |
+          ### Changed
+          - The Assay installer now pairs statusgen and desk-tools with {new}. The verification image, the base desk image input and all five compatibility desk images use the same published release.
+
+pull:
+  title: 'chore(release): pair the installer and images with {new}'
+  body: |
+    ## What this changes
+
+    The installer, the base desk image input and the five compatibility desk images move from {old} to the published release {new}. Nothing else changes.
+
+    ## Claims and how you verified them
+
+    - Claim: every version, digest and commit comes from the release.
+      How you verified it: a program copied them. First it checked that the release workflow signed `checksums.txt` (SHA256 `{sums_sha256}`), in run {run} at commit `{commit}`.
+    - Claim: no other line changes.
+      How you verified it: `.assay-repin.yaml` lists the lines. Before a merge the program makes this commit again from the same release. Only the same commit id is merged without a person reading it.
+
+    ## Automated assistance
+
+    A program made this change. No AI model took part in it.
+
+    ## Linked issue
+
+    None: this follows the release {new}.

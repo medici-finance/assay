@@ -94,13 +94,18 @@ func edgeState(g judge, w *milestone.Waits, t *tree.Tree, s string) (fact.Result
 	return fact.Fail, "it is " + string(b.State.Status)
 }
 
-// issueState: only an issue closed as completed is settled, and only a pull request that was merged. A
-// forge that knows no reasons says none, and there a close is all there is.
+// issueState: only an issue closed as completed is settled, and only a pull request that was merged into
+// main. A forge that knows no reasons says none, and there a close is all there is.
 func issueState(t *tree.Tree, ref string) (fact.Result, string) {
 	f, n := t.Where(ref)
 	if p := pull(t, ref); p != nil {
+		merged, on := !p.MergedAt.IsZero(), tree.OnMain(p.Into)
 		switch {
-		case !p.MergedAt.IsZero():
+		case merged && on == fact.Unknown:
+			return fact.Unknown, "into which branch the pull request was merged was not read"
+		case merged && on == fact.Fail:
+			return fact.Fail, "the pull request was merged into another branch than main"
+		case merged:
 			return fact.Pass, ""
 		case strings.EqualFold(p.State, "open"):
 			return fact.Fail, "the pull request is open"
