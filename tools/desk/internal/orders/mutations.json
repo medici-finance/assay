@@ -29,7 +29,7 @@
       "name": "an order is taken away though the newest state could not be read",
       "file": "internal/orders/orders.go",
       "old": "Gone: whole && !has(newest, o)",
-      "new": "Gone: !has(newest, o)"
+      "new": "Gone: (whole || true) && !has(newest, o)"
     },
     {
       "name": "the driver's last change counts as read whole",
