@@ -92,6 +92,7 @@ var canonicalToolKeys = map[string]struct{}{
 	"deskmonitor":       {},
 	"deskpathguard":     {},
 	"deskperf":          {},
+	"desktrain":         {},
 	"deskusage":         {},
 	"deskpins":          {},
 	"deskpost":          {},

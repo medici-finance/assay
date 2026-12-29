@@ -203,12 +203,16 @@ func TestVerifyReturnsSigner(t *testing.T) {
 	const tag = "v1.2.3"
 	art := []byte("artifact")
 	for _, ref := range []string{"refs/tags/" + tag, "refs/heads/main"} {
-		b := ss.Bundle(t, tag, attesttest.Options{SAN: attesttest.SAN(ref), Subjects: map[string]string{"a": digest(art)}})
+		b := ss.Bundle(t, tag, attesttest.Options{SAN: attesttest.SAN(ref), Subjects: map[string]string{"a": digest(art)}, Commit: "c0ffee", RunURI: "https://example.test/run/7"})
 		got, err := Verify(b, digest(art), tag, ss.Root(t))
 		if err != nil {
 			t.Fatalf("%s: %v", ref, err)
 		}
-		want := Signer{Repository: "medici-finance/assay", Workflow: ".github/workflows/release.yml", Ref: ref, LogIndex: attesttest.LogIndex}
+		if since := time.Now().Unix() - got.Time; since < 0 || since > 3600 {
+			t.Errorf("%s: the log recorded the signature %d seconds ago", ref, since)
+		}
+		want := Signer{Repository: "medici-finance/assay", Workflow: ".github/workflows/release.yml", Ref: ref, LogIndex: attesttest.LogIndex,
+			Commit: "c0ffee", RunURI: "https://example.test/run/7", Time: got.Time}
 		if got != want {
 			t.Errorf("signer = %+v, want %+v", got, want)
 		}
