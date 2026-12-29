@@ -8,6 +8,7 @@ import (
 
 	format "github.com/medici-finance/assay/statusgen/orders"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
+	"github.com/medici-finance/assay/tools/desk/internal/gitlabtest"
 	"github.com/medici-finance/assay/tools/desk/internal/orders"
 )
 
@@ -67,6 +68,69 @@ func TestOrdersStopADispatch(t *testing.T) {
 				t.Errorf("it says %v", err)
 			}
 		})
+	}
+}
+
+type orderPull struct {
+	deskkit.Forge
+	pr *deskkit.PullRequest
+}
+
+func (f orderPull) GetPullRequest(deskkit.ForgeRepo, int) (*deskkit.PullRequest, error) {
+	return f.pr, nil
+}
+
+// A dispatch on a pull request is also stopped by what its description names. A mention is only said.
+func TestOrdersAreAskedForWhatAPullRequestNames(t *testing.T) {
+	const item = "example-org/tracker:example-stream/07"
+	old := orderForge
+	t.Cleanup(func() { orderForge = old })
+	for name, c := range map[string]struct {
+		pr   *deskkit.PullRequest
+		code int
+		says string
+	}{
+		"its brief":     {&deskkit.PullRequest{Body: "Brief: example-stream/07"}, deskkit.ExitRefused, ""},
+		"a mention":     {&deskkit.PullRequest{Title: "After example-stream/07"}, deskkit.ExitOK, "ORDERS " + allowedRepo + "#5: may be about " + item},
+		"another brief": {&deskkit.PullRequest{Body: "Brief: example-stream/08"}, deskkit.ExitOK, ""},
+		"unread":        {nil, deskkit.ExitUnverifiable, ""},
+	} {
+		useOrders(t, nil, format.Order{Kind: format.Hold, Items: format.Words{item}, For: format.Words{"review-desk"}})
+		asked := ""
+		orderForge = func(_ deskkit.ForgeRepo, kit string) (deskkit.Forge, error) {
+			asked = kit
+			return orderPull{pr: c.pr}, nil
+		}
+		var err error
+		said := captureStderr(t, func() {
+			err = orderAdmit(dispatchOpts{item: "pr-5", kit: "review", pr: 5}, dispatchPlan{repo: allowedRepo})
+		})
+		if deskkit.ExitCodeOf(err) != c.code || !strings.Contains(said, c.says) || (said != "") != (c.says != "") || asked != "review" {
+			t.Errorf("%s: %v, asked %q\n%s", name, err, asked, said)
+		}
+	}
+}
+
+// GitLab names a linked issue by its page alone. A hold on it stops the dispatch before the claim.
+func TestOrdersOnAnIssueThatGitLabLinks(t *testing.T) {
+	for closes, held := range map[int]bool{5: true, 4: false} {
+		s := &stub{}
+		home, root := s.install(t)
+		installGLStamp(t, home)
+		plantScripts(t, root)
+		gl := gitlabtest.New(t, glProject)
+		gl.Tokens[glPATPlaceholder] = 1
+		gl.Users = []gitlabtest.User{{ID: 1, Username: "example-worker"}}
+		gl.Issues = map[int]*gitlabtest.Issue{4: {IID: 4, Author: 1, State: "opened"}, 5: {IID: 5, Author: 1, State: "opened"}}
+		gl.Changes[7] = &gitlabtest.Change{Issue: gitlabtest.Issue{IID: 7, Author: 1, Title: "Mend it", State: "opened"}, Source: "work", Target: "main", Closes: []int{closes}}
+		t.Setenv("GITLAB_API_BASE", gl.API())
+		useOrders(t, nil, format.Order{Kind: format.Hold, Items: format.Words{glProject + "#5"}, For: format.Words{"review-desk"}})
+		standingOrders("").Roots = []deskkit.RootConfig{{Repo: glProject}}
+		code := 0
+		said := captureStderr(t, func() { code = glStampRun(t, s, root, "--kit", "review") })
+		if s.ran("acquire") == held || held != (code == deskkit.ExitRefused) || strings.Contains(said, "could not be read") {
+			t.Errorf("it closes #%d: exit %d\n%s\n%v", closes, code, said, s.calls)
+		}
 	}
 }
 

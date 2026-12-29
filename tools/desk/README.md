@@ -2181,9 +2181,13 @@ anything but a release is in force, work whose name no order could spell does no
 be asked: a hold and a limit stay, a job and an order of work wait. Work that runs is not touched.
 `statusgen --lint` (`order-reads`) finds a file that does not read before it is merged.
 
-A workflow of the repository can ask with `internal/orders/check`, which needs only the job's token. No
+A workflow of the repository can ask with `internal/orders/check`, which needs only the job's token, with the
+rights `contents: read`, `pull-requests: read` and, for the linked issues, `issues: read`. No
 live workflow does yet. Another repository takes it as `orders-check` from the linux-amd64 desk tools of a
-release.
+release. For a pull request it goes by the rules of `deskinbox merge` (see "Merging from one list"): it
+exits 5, with the reason, when the pull request is held, may be about something held, names an issue or a brief in a
+way that can't be read while an order holds one, or has linked issues that can't be read while an order holds an
+issue. A person can still merge that one. While only releases are held, it does not read the pull request.
 It sees the orders of its own repository, so an order about a pull request or a release that a
 workflow handles belongs into that repository. An `installed` end never comes there, because a workflow
 has no installed tools: such a hold stays in the check until the driver removes it.
@@ -2191,8 +2195,9 @@ has no installed tools: such a hold stays in the check until the driver removes 
 Limits: an order holds what it names on every machine that has the repository with the order. A machine
 without that repository does not know the hold, so put a hold into the repository whose work it names.
 Who changed the folder is known for changes that reach main through a pull request; main has to be
-protected against direct and forced pushes, and against merges by fast-forward. A dispatch that names only a pull request (`--pr`) is stopped by a hold on that pull request,
-not by one on its brief. A limit lowers the numbers that a desk works from; no dispatch is refused because
+protected against direct and forced pushes, and against merges by fast-forward. A dispatch on a pull request (`--pr`) is stopped by a hold on that pull request and on what it is linked to
+or names in a line such as `Issue:` or `Brief:`. If it only mentions something held, or such a line or the linked issues can't be read, `deskdispatch` prints that and goes on.
+GitLab leaves out linked issues that the account may not see and does not say so, so a hold on one of those stops nothing by the link. If the pull request itself can't be read while such an order is in force, nothing is started. A limit lowers the numbers that a desk works from; no dispatch is refused because
 of it, except by the repair admission, and `cellctl` does not read it. After more than ten changes of the folder in a row that
 the driver did not merge, no new work starts until he merges one. A file that does not read and that somebody else
 merged stops new work until then too, also when it is mended. `order-reads` looks at
@@ -2449,12 +2454,13 @@ deskinbox merge owner/repo ...  # only these of them
   by a line for its issue or brief in the description (`Issue:`, `Fixes:`, `Closes:`, `Resolves:`,
   `Brief:`, `Cross-repo-brief:`). A brief in such a line is held whichever repository's order names it.
 - While an order holds an issue, a pull request is not ready if a line for an issue has a number but can't
-  be read; while one holds a brief, if a line for a brief can't be read.
+  be read, or if its linked issues can't; while one holds a brief, if a line for a brief can't be read.
 - One that only has the words for a held thing somewhere in its title, its description or the name of its
   branch gets the mark "may be about": the number of the issue, the name of the stream and the number of
   the brief, or the name of a held stream in the branch, in a line with "brief" or before a number. A
   mention in other words or signs may not be seen, such as "the seventh brief", the 5 in a range 3-7 or an
   address with %-codes. Commit messages and the names of files are not read.
+  So a pull request that names nothing looks free. A hold by its own number has no such limit.
 - A repository that ever had an order needs a freshly fetched clone with its whole history
   here, named in `DESK_ROOTS=owner/repo=folder`. While an order could be missing, nothing is offered.
   Without a clone, only GitHub's list of changes says that a repository never had one, and that list
