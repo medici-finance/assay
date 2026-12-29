@@ -134,7 +134,7 @@ func (p *pinnedInstall) run(checkout string, allowOlder bool) error {
 	var broken error
 	if tag == p.installed {
 		if broken = p.complete(); errors.Is(broken, errKept) {
-			return fmt.Errorf("nothing was installed: %w", broken) // another install would keep it too
+			return fmt.Errorf("nothing was installed: %w", broken) // another install would refuse it too
 		} else if broken != nil {
 			_, _ = fmt.Fprintf(p.stdout, "installing it again: %v\n", broken)
 		} else {
