@@ -2445,13 +2445,14 @@ deskinbox merge owner/repo ...  # only these of them
 - It follows the standing orders in `docs/orders` of every repository of the roster, whichever ones it
   is started for. An order holds a pull request by its number, by an issue that GitHub links to it, and
   by a line for its issue or brief in the description (`Issue:`, `Fixes:`, `Closes:`, `Resolves:`,
-  `Brief:`, `Cross-repo-brief:`); if such a line can't be read while an order holds an issue, or a brief
-  for the last two, the pull request is not ready.
+  `Brief:`, `Cross-repo-brief:`). A brief in such a line is held whichever repository's order names it.
+- While an order holds an issue, a pull request is not ready if a line for an issue has a number but can't
+  be read; while one holds a brief, if a line for a brief can't be read.
 - One that only has the words for a held thing somewhere in its title, its description or the name of its
   branch gets the mark "may be about": the number of the issue, the name of the stream and the number of
   the brief, or the name of a held stream in the branch, in a line with "brief" or before a number. A
-  mention in other words is not seen, such as "the seventh brief" or the 5 in a range 3-7, and neither are commit
-  messages and the names of files.
+  mention in other words or signs is not seen, such as "the seventh brief", the 5 in a range 3-7 or an
+  address with %-codes, and neither are commit messages and the names of files.
 - A repository that ever had an order needs a freshly fetched clone with its whole history
   here, named in `DESK_ROOTS=owner/repo=folder`. While an order could be missing, nothing is offered.
   Without a clone, only GitHub's list of changes says that a repository never had one, and that list

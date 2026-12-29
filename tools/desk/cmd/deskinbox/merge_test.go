@@ -1012,7 +1012,7 @@ func TestMergeFollowsStandingOrders(t *testing.T) {
 		{"inner#5", held, about("Issue: #5", "Issue: 5", "Issue: #05", "Fixes: #5", "fixes: #5", "issue: #5", "**Issue:** #5", "Issue: #7, #5", "Fixes: #5, #6", "Issue: `#5`", "Fixes: #7 and #5.", "Issue: GH-5", "Issue: #5 (part)",
 			"Issue: example-org/inner#5", "Fixes: https://github.com/example-org/inner/issues/5", "Issue: https://github.com/example-org/inner/issues/5#issuecomment-7", "Issue: [#5](https://github.com/example-org/inner/issues/5)")},
 		{"inner#5", odd, about("Issue: #7 (part)", "Closes: number 7", "Fixes: #3-#7", "Fixes: x#7")},
-		{"inner#5", mark, append(about("Fixes #5", "Closes #5", "fixes #5", "Resolves #5.", "Resolves #5", "Fixes example-org/inner#5", "fix 5", "GH-5", "- [x] (#5)", "**#5**, _#5_", "```\n#5\n```", "[it](../issues/5)", "|Issue|\r\n|5|", "Issue\n5", "Fixes &#35;&#53;", "Fixes: example-org/open#5"),
+		{"inner#5", mark, append(about("Fixes #5", "Closes #5", "fixes #5", "Resolves #5.", "Resolves #5", "Fixes example-org/inner#5", "fix 5", "GH-5", "- [x] (#5)", "**#5**, _#5_", "```\n#5\n```", "[it](../issues/5)", "|Issue|\r\n|5|", "Issue\n5", "Fixes &#35;&#53;", "Fixes #122&#05", "Fixes: example-org/open#5"),
 			said{title: "Mend it (#5)"}, said{branch: "feat/issue-5"}, said{branch: "claude/5fix-login"}, said{branch: "issue5_again"})},
 		{"inner#5", plain, about("It names nothing.", "Fixes #15, #50 and #155", "Fixes: #7, x/y#8 and GH-9.", "Issue: [#7](https://github.com/example-org/inner/issues/7)", "Issue: none")},
 		{"open#5", held, about("Fixes: example-org/open#5", "Fixes: https://github.com/example-org/open/issues/5")},
@@ -1020,10 +1020,10 @@ func TestMergeFollowsStandingOrders(t *testing.T) {
 		{"inner:a/01", held, about("Brief: a/01", "Brief: a:01", "Brief: x:inner:a:01", "brief: a/01", "**Brief:** a/01", "- Brief: a/01", "Brief : a/01", "```\nBrief: a/01\n```", "Brief: `a/01`", "Brief: b/01\nBrief: a/01")},
 		{"inner:a/01", vague, about("Brief:", "Brief: a/01 (part)", "Brief: a/01, a/02", "Brief: a/02 and 01", "Brief: a/1", "Brief: the first", "Brief: the first\nBrief: b/01", "Brief: b/01\nBrief: the first", "Briefs: b/01, b/02")},
 		{"inner:a/01", mark, append(about("Authors: a/01", "It carries out A/01.", "Brief 1 of stream a", "Stream a\n\n- [x] 02\n- [ ] 01", "docs/streams/a/brief-01-x.md", "a&#47;01", "a:\n- [x] 05\n  more\n1. 01", "feat(a): what x:a/01 asks", "01, 02 and 03 of what the driver asked for in the stream a", "Brief: a/02\n\nIt has 1 test."),
-			said{title: "a/01: mend it"}, said{branch: "feat/inner--a--01"}, said{branch: "a-01-again"})},
-		{"inner:a/01", plain, about("It names nothing.", "Brief: a/02", "**Brief:** `a/02`", "Brief: a/101", "Brief: b/01", "Take 1 apple.", "Issue: #7 (part)")},
+			said{title: "a/01: mend it"}, said{branch: "feat/inner--a--01"}, said{branch: "a-01-again"}, said{branch: "fix2a-01"})},
+		{"inner:a/01", plain, about("It names nothing.", "Brief: a/02", "**Brief:** `a/02`", "Brief: a/101", "Brief: b/01", "Take 1 apple.", "extra/01", "Issue: #7 (part)")},
 		{"inner:a/*", held, about("Brief: a/07", "Cross-repo-brief: x:a/07")}, {"inner:a/*", vague, about("Brief: a")},
-		{"inner:a/*", mark, append(about("a/07", "**a** 07", "Briefs 05 and 07 of a", "The stream a, briefs 05 and 07"), said{title: "a: 07 mended"}, said{branch: "feat/a-cleanup"}, said{branch: "mend-a"})},
+		{"inner:a/*", mark, append(about("a/07", "**a** 07", "Briefs 05 and 07 of a", "The stream a, briefs 05 and 07", "**a** (07)", "`a` / `07`", "Of a:\n- 07"), said{title: "a: 07 mended"}, said{branch: "feat/A-cleanup"}, said{branch: "a07"}, said{branch: "29a"}, said{branch: "mend-a"})},
 		{"inner:a/*", plain, append(about("Work on the stream a, with 7 tests", "Brief: b/01"), said{branch: "feat/apple-7"})},
 		{"inner:big-train/03", mark, append(about("the big train, brief 3"), said{branch: "feat/big_train_3"})}, {"inner:big-train/03", plain, about("the train, brief 3", "the big train, brief 30")},
 		{"open:a/01", held, about("Brief: a/01", "Cross-repo-brief: x:a/01")}, {"open:a/01", mark, about("see x:a/01")},
@@ -1084,14 +1084,15 @@ func TestMergeFollowsStandingOrders(t *testing.T) {
 		"in the clone":              {func(f *fakeGitHub) { addOrder(t, f, "b", named("example-org/inner#2")) }, held},
 		"not in the clone":          {func(f *fakeGitHub) { f.rest["/repos/example-org/open/commits"] = []obj{{"sha": head1}} }, blind},
 		"without the list of files": {func(f *fakeGitHub) { addOrder(t, f, "b", named("example-org/inner#2")); withoutTree(t) }, blind},
+		"for what it mentions":      {func(f *fakeGitHub) { addOrder(t, f, "b", named("example-org/inner#7")) }, "may be about example-org/inner#7, which a standing order holds"},
 	} {
-		f, run := mergeWorld(t, good(1), good(2))
+		f, run := mergeWorld(t, good(1), good(2, obj{"title": "Mend #7"}))
 		ordered(t, f, named("example-org/inner#9"))
 		f.put = func(int) (int, string) {
 			c.comes(f)
 			return 200, `{"merged":true}`
 		}
-		if _, out := run("all\ny\n"); len(f.merges) != 1 || !strings.Contains(out, "inner#2: it is not ready any more: "+c.why) {
+		if _, out := run("all\ny\n"); len(f.merges) != 1 || !strings.Contains(out, "inner#2: it is not ready any more: "+c.why) && !strings.Contains(out, "inner#2: it has a new mark: "+c.why) {
 			t.Errorf("%s: %v\n%s", name, f.merges, out)
 		}
 	}

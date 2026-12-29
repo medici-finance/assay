@@ -335,11 +335,11 @@ func (m *merger) mergeHeld(p *mergePull) string {
 		}
 	}
 	for _, line := range mergeBriefLine.FindAllStringSubmatch(body, -1) {
-		stream, n, ok := deskkit.SplitBriefTrailer(line[2])
+		stream, n, _ := deskkit.SplitBriefTrailer(line[2])
 		if line[1] != "" {
-			_, stream, n, ok = deskkit.SplitCrossRepoBriefTrailer(line[2])
+			_, stream, n, _ = deskkit.SplitCrossRepoBriefTrailer(line[2])
 		}
-		if brief && (!ok || len(orders.Items(p.repo, stream+"/"+n)) == 0) {
+		if brief && len(orders.Items(p.repo, stream+"/"+n)) == 0 {
 			odd = "naming a brief in a way that can't be read, while an order holds one"
 		}
 		for _, item := range items {
@@ -362,14 +362,15 @@ func (m *merger) mergeHeld(p *mergePull) string {
 // in a line with the word brief, or right before a number.
 func (p *mergePull) mayMean(item string) bool {
 	branch := strings.ToLower(p.HeadRefName)
-	text := strings.ToLower(p.Title+"\n"+html.UnescapeString(p.Body)+"\n") + branch
+	text := strings.ToLower(p.Title+"\n"+p.Body+"\n"+html.UnescapeString(p.Body)+"\n") + branch
 	x, _ := standing.ItemOf(item)
 	stream, n, _ := strings.Cut(x.Brief, "/")
-	stream = `(?:^|[^a-z0-9])` + strings.ReplaceAll(regexp.QuoteMeta(stream), "-", `[^a-z0-9]{0,3}`)
+	stream = `(?:^|[^a-z])` + strings.ReplaceAll(regexp.QuoteMeta(stream), "-", `[^a-z0-9]{0,3}`)
 	has := func(text, pattern string) bool { return regexp.MustCompile(pattern).MatchString(text) }
 	if n == "*" {
 		const end = `(?:[^a-z0-9]|$)`
-		return has(branch, stream+end) || has(text, stream+`(?:[^a-z0-9\n]{1,3}[0-9]|`+end+`[^\n]*brief)|brief[^\n]*`+stream+end)
+		// also in a list right below its name
+		return has(branch, stream+end) || has(text, stream+`(?:[^a-z0-9]{0,8}[0-9]|`+end+`[^\n]*brief)|brief[^\n]*`+stream+end)
 	}
 	n = cmp.Or(strings.TrimLeft(n, "0"), strconv.Itoa(x.Number))
 	return has(text, `(?:^|[^0-9])0*`+n+`(?:[^0-9]|$)`) && (x.Number > 0 || has(text, stream+`(?:[^a-z]|$)`))
