@@ -22,7 +22,7 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/medici-finance/assay/statusgen/runner"
+	"github.com/medici-finance/assay/statusgen/child"
 )
 
 // source is where files come from: the working tree, or one commit. Paths are slash-separated
@@ -487,7 +487,7 @@ func git(ctx context.Context, root string, args ...string) (out []byte, err erro
 
 // gitRead lets read take what git says while it says it, and asks it about what is in from.
 func gitRead(ctx context.Context, root string, from io.Reader, read func(io.Reader) error, args ...string) error {
-	return runner.Within(ctx, gitLimit, "git "+args[0], func(ctx context.Context) error {
+	return child.Within(ctx, gitLimit, "git "+args[0], func(ctx context.Context) error {
 		ctx, stop := context.WithCancel(ctx)
 		defer stop()
 		c := GitCmd(ctx, root, args...)

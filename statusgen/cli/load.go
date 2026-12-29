@@ -15,11 +15,11 @@ import (
 	"time"
 
 	"github.com/medici-finance/assay/statusgen/board"
+	"github.com/medici-finance/assay/statusgen/child"
 	"github.com/medici-finance/assay/statusgen/fact"
 	"github.com/medici-finance/assay/statusgen/forge"
 	"github.com/medici-finance/assay/statusgen/gate"
 	"github.com/medici-finance/assay/statusgen/readercaps"
-	"github.com/medici-finance/assay/statusgen/runner"
 	"github.com/medici-finance/assay/statusgen/tree"
 )
 
@@ -273,7 +273,7 @@ func (c *Call) deskgit(root string, args ...string) (string, error) {
 // argument gets no dir, or an absolute root: a relative one would count twice.
 func (c *Call) output(dir, name, verb string, program func(context.Context) *exec.Cmd) (string, error) {
 	var out []byte
-	err := runner.Within(c.Ctx, readTimeout, name+" "+verb, func(ctx context.Context) (err error) {
+	err := child.Within(c.Ctx, readTimeout, name+" "+verb, func(ctx context.Context) (err error) {
 		cmd := program(ctx)
 		if name != "git" {
 			if err := forge.Own(cmd); err != nil {
@@ -282,7 +282,7 @@ func (c *Call) output(dir, name, verb string, program func(context.Context) *exe
 		}
 		cmd.Dir = dir
 		cmd.Env = append(tree.GitEnv(c.Env), "GIT_TERMINAL_PROMPT=0")
-		runner.EndWhole(cmd, c.In)
+		child.EndWhole(cmd, c.In)
 		cmd.WaitDelay = time.Second
 		out, err = cmd.Output()
 		return err

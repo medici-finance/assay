@@ -17,7 +17,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/medici-finance/assay/statusgen/runner"
+	"github.com/medici-finance/assay/statusgen/child"
 	"github.com/medici-finance/assay/statusgen/tree"
 )
 
@@ -71,7 +71,7 @@ func Main(version string) int {
 		return code
 	}
 	stop()
-	runner.End(syscall.SIGINT)
+	child.End(syscall.SIGINT)
 	return Unchecked
 }
 

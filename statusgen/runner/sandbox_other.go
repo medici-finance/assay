@@ -6,6 +6,8 @@ import (
 	"context"
 	"errors"
 	"os/exec"
+
+	"github.com/medici-finance/assay/statusgen/child"
 )
 
 // Netns exists only on Linux; elsewhere class ci needs a Container lane.
@@ -28,6 +30,6 @@ func execReaped(ctx context.Context, s Spec, offline bool) Outcome {
 	}
 	cmd := exec.Command(s.Argv[0], s.Argv[1:]...)
 	cmd.Env, cmd.Dir = s.Env, s.Dir
-	kill := ownGroup(cmd)
+	kill := child.OwnGroup(cmd)
 	return proc{cmd: cmd, stop: kill, after: kill}.run(ctx)
 }

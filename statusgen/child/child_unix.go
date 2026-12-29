@@ -1,6 +1,6 @@
 //go:build unix
 
-package runner
+package child
 
 import (
 	"context"
@@ -13,8 +13,8 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// ownGroup puts cmd in a process group of its own and returns what kills that group.
-func ownGroup(cmd *exec.Cmd) func() {
+// OwnGroup puts cmd in a process group of its own and returns what kills that group.
+func OwnGroup(cmd *exec.Cmd) func() {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	return func() {
 		if cmd.Process != nil {
@@ -36,11 +36,11 @@ func End(s syscall.Signal) {
 	time.Sleep(time.Second) // it comes at once
 }
 
-// Told gives a context that also ends when this program is told to end: a signal to its group does not
+// told gives a context that also ends when this program is told to end: a signal to its group does not
 // reach a group of its own. The caller runs done once that program is over. It then lets the signal
 // end this one, as it would have.
-func Told(ctx context.Context) (told context.Context, done func()) {
-	told, cancel := context.WithCancel(ctx)
+func told(ctx context.Context) (until context.Context, done func()) {
+	until, cancel := context.WithCancel(ctx)
 	signals, over, seen := make(chan os.Signal, 1), make(chan struct{}), make(chan struct{})
 	for _, s := range []os.Signal{syscall.SIGTERM, syscall.SIGHUP} {
 		if !signal.Ignored(s) {
@@ -56,7 +56,7 @@ func Told(ctx context.Context) (told context.Context, done func()) {
 		case <-over:
 		}
 	}()
-	return told, func() {
+	return until, func() {
 		close(over)
 		<-seen
 		signal.Stop(signals)
