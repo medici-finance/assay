@@ -27,7 +27,7 @@ func (m *manager) partial(what string, r Report) string {
 		free = r.Before.AvailableBytes
 	}
 	if short := m.p.freeShort(free); short > 0 {
-		parts = append(parts, fmt.Sprintf("free space is %s short: a launch needs %s, the floor plus a quarter of the budget, and has %s", sized(short), sized(m.p.freeNeed()), sized(*free)))
+		parts = append(parts, fmt.Sprintf("free space is %s short: a launch needs %s, the floor plus a quarter of the budget, and has %s", sized(short), sized(m.p.freeNeed()), about(*free)))
 	}
 	return strings.Join(append(parts, m.partialRemedy(r.Failures)), "; ")
 }
@@ -72,15 +72,18 @@ func failureText(failures []string) string {
 	return strings.Join(out, ", ")
 }
 
-// sized is n for a person: bytes, and from 0.1 GB on also GB, rounded up.
-func sized(n uint64) string {
-	const tenth = 100_000_000
-	if n < tenth {
+const tenthGB = 100_000_000
+
+// sized is an amount a person has to reach: bytes, and from 0.1 GB on also GB, rounded up.
+func sized(n uint64) string { return withGB(n, tenthGB-1) }
+
+// about is sized for an amount that is there, rounded to the nearest.
+func about(n uint64) string { return withGB(n, tenthGB/2) }
+
+func withGB(n, round uint64) string {
+	if n < tenthGB {
 		return fmt.Sprintf("%d bytes", n)
 	}
-	t := n / tenth
-	if n%tenth > 0 {
-		t++
-	}
+	t := n/tenthGB + (n%tenthGB+round)/tenthGB
 	return fmt.Sprintf("%d bytes (%d.%d GB)", n, t/10, t%10)
 }

@@ -177,4 +177,9 @@ func TestCacheSized(t *testing.T) {
 			t.Errorf("%d: got %q, want %q", n, got, want)
 		}
 	}
+	for n, want := range map[uint64]string{7_806_668_800: "7806668800 bytes (7.8 GB)", 35_687_936_000: "35687936000 bytes (35.7 GB)"} {
+		if got := about(n); got != want {
+			t.Errorf("%d: got %q, want %q", n, got, want)
+		}
+	}
 }
