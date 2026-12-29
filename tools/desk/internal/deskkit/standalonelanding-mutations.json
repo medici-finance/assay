@@ -178,20 +178,14 @@
     {
       "name": "a list without an end is complete",
       "file": "internal/deskkit/standalonelanding.go",
-      "old": "\treturn landingDoubt(\"GET %s: %d entries or more\", path, landingMaxPages*landingPage)",
-      "new": "\treturn nil"
+      "old": "\treturn page, landingDoubt(\"GET %s: %d entries or more\", path, landingMaxPages*landingPage)",
+      "new": "\treturn page, nil"
     },
     {
       "name": "something that is no list is an empty one",
       "file": "internal/deskkit/standalonelanding.go",
       "old": "\t\tif rows == nil {",
       "new": "\t\tif false {"
-    },
-    {
-      "name": "a list that moved is complete",
-      "file": "internal/deskkit/standalonelanding.go",
-      "old": "\tif len(rows) != 1 || rows[0].number() != last {",
-      "new": "\tif false {"
     },
     {
       "name": "only the first page is read",
@@ -710,22 +704,10 @@
       "new": "if (!errors.As(why, &doubt) || doubt.looked) && !strings"
     },
     {
-      "name": "a short last page isn't checked",
-      "file": "internal/deskkit/standalonelanding.go",
-      "old": "\t\tif seen > 0 { //",
-      "new": "\t\tif seen > 0 && len(rows) == landingPage { //"
-    },
-    {
-      "name": "an empty last page isn't checked",
-      "file": "internal/deskkit/standalonelanding.go",
-      "old": "\t\tif seen > 0 { //",
-      "new": "\t\tif seen > 0 && len(rows) > 0 { //"
-    },
-    {
       "name": "a list that breaks off is complete",
       "file": "internal/deskkit/standalonelanding.go",
-      "old": "\t\th, err := c.send(ctx, http.MethodGet, path, q, nil, &rows)\n\t\tif err != nil {\n\t\t\treturn err\n",
-      "new": "\t\th, err := c.send(ctx, http.MethodGet, path, q, nil, &rows)\n\t\tif err != nil {\n\t\t\tif page > 1 {\n\t\t\t\treturn nil\n\t\t\t}\n\t\t\treturn err\n"
+      "old": "\t\th, err := c.send(ctx, http.MethodGet, path, q, nil, &rows)\n\t\tif err != nil {\n\t\t\treturn page, err\n",
+      "new": "\t\th, err := c.send(ctx, http.MethodGet, path, q, nil, &rows)\n\t\tif err != nil {\n\t\t\tif page > 1 {\n\t\t\t\treturn page, nil\n\t\t\t}\n\t\t\treturn page, err\n"
     },
     {
       "name": "a change without a number is passed over",
@@ -780,6 +762,36 @@
       "file": "internal/deskkit/standalonelanding.go",
       "old": "err == nil && !strings.EqualFold(seen.Name, c.repo.Slug())",
       "new": "false"
+    },
+    {
+      "name": "a list of several pages is read once",
+      "file": "internal/deskkit/standalonelanding.go",
+      "old": "if pages == 1 || before != nil",
+      "new": "if before == nil || before != nil"
+    },
+    {
+      "name": "readings that never agree are a list",
+      "file": "internal/deskkit/standalonelanding.go",
+      "old": "return nil, landingDoubt(\"the list of open changes was another one at each reading: read it again\")",
+      "new": "return before, nil"
+    },
+    {
+      "name": "a branch name shapes an error",
+      "file": "internal/deskkit/standalonelanding.go",
+      "old": "the answer for branch %q",
+      "new": "the answer for branch %s"
+    },
+    {
+      "name": "the name of an absent branch shapes an error",
+      "file": "internal/deskkit/standalonelanding.go",
+      "old": "\"branch %q isn't there",
+      "new": "\"branch %s isn't there"
+    },
+    {
+      "name": "a branch name shapes an error of OpenPR",
+      "file": "internal/deskkit/standalonelanding.go",
+      "old": "no number for the change of %q",
+      "new": "no number for the change of %s"
     }
   ]
 }

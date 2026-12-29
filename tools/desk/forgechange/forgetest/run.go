@@ -76,6 +76,7 @@ func Run(t *testing.T, kind string, dial func(*testing.T, forgechange.LandingCon
 		{"an endless list", suite.endless},
 		{"a list that moves", suite.moving},
 		{"a list that breaks off", suite.brokenPage},
+		{"a change that comes back", suite.returning},
 		{"no command in a text", suite.commands},
 		{"each outcome of each call", suite.outcomes},
 		{"a lost answer", suite.lost},
@@ -416,6 +417,37 @@ func (s suite) moving(t *testing.T) {
 				t.Errorf("%d changes, %v closed: %v are missing, %v", tc.open, tc.close, missing, err)
 			}
 		}
+	}
+}
+
+// returning closes a change after the first page and opens it again after the second, so nothing in the list shows afterwards that
+// another one fell between the pages. Only a second reading does.
+func (s suite) returning(t *testing.T) {
+	f, c, _ := s.start(t)
+	for i := range 102 {
+		f.Open(Change{Branch: fmt.Sprint("b", i)})
+	}
+	pages, grows := 0, false
+	f.Around(func(w http.ResponseWriter, r *http.Request, forge http.Handler) {
+		forge.ServeHTTP(w, r)
+		if r.URL.Query().Get("per_page") != "100" {
+			return
+		}
+		switch pages++; {
+		case grows:
+			f.Open(Change{Branch: fmt.Sprint("new", pages)})
+		case pages == 1:
+			f.End(3, "closed")
+		case pages == 2:
+			f.End(3, "open")
+		}
+	})
+	if got, err := c.OpenPRs(t.Context()); err != nil || len(got) != 102 {
+		t.Errorf("%d of 102 changes, %v", len(got), err)
+	}
+	pages, grows = 0, true
+	if got, err := c.OpenPRs(t.Context()); err == nil || pages > 12 {
+		t.Errorf("no two readings agree, and after %d pages there are %d changes and no error", pages, len(got))
 	}
 }
 

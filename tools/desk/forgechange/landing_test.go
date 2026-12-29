@@ -665,6 +665,53 @@ func TestErrorIsOneLine(t *testing.T) {
 	}
 }
 
+// A forge allows characters in the name of a branch that can't be seen or turn the direction of a line.
+func TestBranchInAnErrorIsOneLine(t *testing.T) {
+	const branch = "a\u202eb\u200bc\u0085d\u2028e"
+	for _, kind := range kinds {
+		for _, tc := range []struct{ forges, branch, posted, says string }{
+			{"github gitlab", `{}`, "", "the answer for branch"},
+			{"github", "", "", "isn't there"},
+			{"gitlab", "", "", "doesn't show the branch"},
+			{"github gitlab", "ok", `{}`, "no number for"},
+			{"gitlab", "ok", `{"iid":7}`, "not as a draft"},
+		} {
+			f := forgetest.New(t, kind)
+			f.Around(func(w http.ResponseWriter, r *http.Request, _ http.Handler) {
+				switch {
+				case r.Method == "POST":
+					_, _ = fmt.Fprint(w, tc.posted)
+				case strings.HasSuffix(r.URL.Path, "/pulls") || strings.HasSuffix(r.URL.Path, "/merge_requests"):
+					_, _ = fmt.Fprint(w, "[]")
+				case tc.branch == "" && strings.Contains(r.URL.Path, "a\u202eb"):
+					http.Error(w, `{"message":"404 Branch Not Found"}`, http.StatusNotFound)
+				case tc.branch == "ok":
+					_, _ = fmt.Fprintf(w, `{"ref":%q,"name":%q,"object":{"sha":%q},"commit":{"id":%[3]q}}`, "refs/heads/"+branch, branch, one)
+				default:
+					_, _ = fmt.Fprint(w, `{}`)
+				}
+			})
+			c, seen := landing(t, f.Config("worker")), false
+			_, ref := c.Ref(t.Context(), branch)
+			_, open := c.OpenPR(t.Context(), branch, "t", "")
+			for _, err := range []error{ref, open} {
+				if err == nil {
+					continue
+				}
+				seen = seen || strings.Contains(err.Error(), tc.says)
+				for _, r := range err.Error() {
+					if !unicode.IsPrint(r) {
+						t.Errorf("%s: %U is in the error %q", kind, r, err)
+					}
+				}
+			}
+			if !seen && strings.Contains(tc.forges, kind) {
+				t.Errorf("%s: no error says %q: %v, %v", kind, tc.says, ref, open)
+			}
+		}
+	}
+}
+
 // The text of an error may show the forge's answer. The errors within may not, since a caller who checks the text doesn't see them.
 // Every request of every call gets each of these answers once.
 func TestAnswerStaysOutOfInnerErrors(t *testing.T) {
