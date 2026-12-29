@@ -6812,7 +6812,7 @@ the PR as untested). `muhar` makes that impossible by construction:
    baseline makes every "caught" meaningless).
 
 ```bash
-muhar -spec mutations.json               # exit 0 = healthy run (see stdout); exit 2 = HARNESS BROKEN, discard
+muhar -spec mutations.json               # exit 0 = every mutation caught; exit 3 = healthy run, but not all caught (see stdout); exit 2 = HARNESS BROKEN, discard
 muhar -spec mutations.json -j 0          # same verdicts, one worker per CPU
 muhar -spec mutations.json -shard 1/3    # this invocation's third of the spec (0-based i of n)
 ```
