@@ -8,6 +8,7 @@ import (
 
 	format "github.com/medici-finance/assay/statusgen/orders"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
+	"github.com/medici-finance/assay/tools/desk/internal/gitlabtest"
 	"github.com/medici-finance/assay/tools/desk/internal/orders"
 )
 
@@ -106,6 +107,29 @@ func TestOrdersAreAskedForWhatAPullRequestNames(t *testing.T) {
 		})
 		if deskkit.ExitCodeOf(err) != c.code || !strings.Contains(said, c.says) || (said != "") != (c.says != "") || asked != "review" {
 			t.Errorf("%s: %v, asked %q\n%s", name, err, asked, said)
+		}
+	}
+}
+
+// GitLab names a linked issue by its page alone. A hold on it stops the dispatch before the claim.
+func TestOrdersOnAnIssueThatGitLabLinks(t *testing.T) {
+	for closes, held := range map[int]bool{5: true, 4: false} {
+		s := &stub{}
+		home, root := s.install(t)
+		installGLStamp(t, home)
+		plantScripts(t, root)
+		gl := gitlabtest.New(t, glProject)
+		gl.Tokens[glPATPlaceholder] = 1
+		gl.Users = []gitlabtest.User{{ID: 1, Username: "example-worker"}}
+		gl.Issues = map[int]*gitlabtest.Issue{4: {IID: 4, Author: 1, State: "opened"}, 5: {IID: 5, Author: 1, State: "opened"}}
+		gl.Changes[7] = &gitlabtest.Change{Issue: gitlabtest.Issue{IID: 7, Author: 1, Title: "Mend it", State: "opened"}, Source: "work", Target: "main", Closes: []int{closes}}
+		t.Setenv("GITLAB_API_BASE", gl.API())
+		useOrders(t, nil, format.Order{Kind: format.Hold, Items: format.Words{glProject + "#5"}, For: format.Words{"review-desk"}})
+		standingOrders("").Roots = []deskkit.RootConfig{{Repo: glProject}}
+		code := 0
+		said := captureStderr(t, func() { code = glStampRun(t, s, root, "--kit", "review") })
+		if s.ran("acquire") == held || held != (code == deskkit.ExitRefused) || strings.Contains(said, "could not be read") {
+			t.Errorf("it closes #%d: exit %d\n%s\n%v", closes, code, said, s.calls)
 		}
 	}
 }

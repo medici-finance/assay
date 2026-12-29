@@ -17,8 +17,16 @@ func TestLinkedIssues(t *testing.T) {
 		return fmt.Sprintf(`{"data":{"repository":{"pullRequest":{"number":%d,"closingIssuesReferences":%s}}}}`, n, linked)
 	}
 	both := []string{"example/repo#5", "other/place#2"}
+	// An issue as GitLab's documentation of closes_issues shows it. It has no references.
+	lab := func(page string, more ...string) string {
+		return `{"id":76,"iid":6,"project_id":1,"state":"opened","closed_at":null,"closed_by":null,"labels":["label"],"issue_type":"issue",` +
+			strings.Join(more, "") + `"web_url":"` + page + `","weight":null}`
+	}
+	const at = "https://gitlab.example.com/my-group/my-project"
+	six := []string{"my-group/my-project#6"}
 	for name, c := range map[string]struct {
 		gitlab bool
+		under  string // GitLab's own address below its host
 		status int
 		answer string
 		next   string
@@ -35,12 +43,24 @@ func TestLinkedIssues(t *testing.T) {
 		"with an error":          {answer: strings.TrimSuffix(hub(6, `{"totalCount":0,"nodes":[]}`), "}") + `,"errors":[{"message":"no"}]}`},
 		"no repository":          {answer: `{"data":{"repository":null}}`},
 		"refused":                {status: http.StatusForbidden, answer: `{}`},
-		"GitLab, two":            {gitlab: true, answer: `[{"id":1,"iid":5,"references":{"full":"example/repo#5"}},{"id":1,"iid":2,"references":{"full":"other/place#2"}}]`, want: both},
-		"GitLab, none":           {gitlab: true, answer: `[]`, want: []string{}},
-		"GitLab, more pages":     {gitlab: true, answer: `[{"id":1,"iid":5,"references":{"full":"example/repo#5"}}]`, next: "2"},
-		"GitLab, without a name": {gitlab: true, answer: `[{"id":1,"iid":5}]`},
-		"GitLab, an odd name":    {gitlab: true, answer: `[{"id":1,"iid":5,"references":{"full":"5"}}]`},
-		"GitLab, one is hidden":  {gitlab: true, answer: `[null]`},
+		"GitLab":                 {gitlab: true, answer: `[` + lab(at+"/-/issues/6") + `]`, want: six},
+		"GitLab, two":            {gitlab: true, answer: `[` + lab(at+"/-/issues/6") + `,` + lab("https://gitlab.example.com/a/b/c.d/-/issues/6") + `]`, want: append(six, "a/b/c.d#6")},
+		"GitLab, a newer page":   {gitlab: true, answer: `[` + lab(at+"/-/work_items/6") + `]`, want: six},
+		"GitLab, an older page":  {gitlab: true, answer: `[` + lab(at+"/issues/6") + `]`, want: six},
+		"GitLab, below its host": {gitlab: true, under: "/git", answer: `[` + lab("https://gitlab.example.com/git/my-group/my-project/-/issues/6") + `]`, want: six},
+		"GitLab, not below it":   {gitlab: true, under: "/git", answer: `[` + lab(at+"/-/issues/6") + `]`},
+		"GitLab, references":     {gitlab: true, answer: `[` + lab(at+"/-/issues/6", `"references":{"full":"my-group/my-project#6"},`) + `]`, want: six},
+		"GitLab, others":         {gitlab: true, answer: `[` + lab(at+"/-/issues/6", `"references":{"full":"my-group/other#6"},`) + `]`},
+		"GitLab, another host":   {gitlab: true, answer: `[` + lab("https://gitlab.example.org/my-group/my-project/-/issues/6") + `]`},
+		"GitLab, another number": {gitlab: true, answer: `[` + lab(at+"/-/issues/5") + `]`},
+		"GitLab, no page":        {gitlab: true, answer: `[{"id":76,"iid":6}]`},
+		"GitLab, another page":   {gitlab: true, answer: `[` + lab(at+"/-/merge_requests/6") + `]`},
+		"GitLab, of a group":     {gitlab: true, answer: `[` + lab("https://gitlab.example.com/groups/my-group/-/work_items/6") + `]`},
+		"GitLab, only one named": {gitlab: true, answer: `[` + lab(at+"/-/issues/6") + `,{"id":77,"iid":7}]`},
+		"GitLab, elsewhere":      {gitlab: true, answer: `[{"id":"PROJECT-123","title":"Title of this issue"}]`}, // an external tracker
+		"GitLab, none":           {gitlab: true, answer: `[]`, want: []string{}},                                 // or none that the account may see
+		"GitLab, more pages":     {gitlab: true, answer: `[` + lab(at+"/-/issues/6") + `]`, next: "2"},
+		"GitLab, no issue":       {gitlab: true, answer: `[null]`},
 		"GitLab, refused":        {gitlab: true, status: http.StatusForbidden, answer: `{}`},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -68,12 +88,12 @@ func TestLinkedIssues(t *testing.T) {
 					w.Header().Set("X-Next-Page", c.next)
 				}
 				w.WriteHeader(max(c.status, http.StatusOK))
-				_, _ = io.WriteString(w, c.answer)
+				_, _ = io.WriteString(w, strings.ReplaceAll(c.answer, "https://gitlab.example.com", "http://"+r.Host))
 			}))
 			defer srv.Close()
 			var f Forge = &GitHubForge{Token: "fixture", BaseURL: srv.URL, onlyRepo: "example/repo"}
 			if c.gitlab {
-				f = &GitLabForge{Token: "fixture", BaseURL: srv.URL, onlyRepo: "example/repo"}
+				f = &GitLabForge{Token: "fixture", BaseURL: srv.URL + c.under, onlyRepo: "example/repo"}
 			}
 			got, err := LinkedIssues(ReadOnly(OutboundChecked(f, "worker")), ForgeRepo{Owner: "example", Name: "repo"}, 6)
 			if (err != nil) != (c.want == nil) || !slices.Equal(got, c.want) || err != nil && ExitCodeOf(err) != ExitUnverifiable {

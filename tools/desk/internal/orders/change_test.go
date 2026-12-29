@@ -7,6 +7,7 @@ import (
 
 	"github.com/medici-finance/assay/statusgen/orders"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
+	"github.com/medici-finance/assay/tools/desk/internal/gitlabtest"
 )
 
 type onePull struct {
@@ -66,5 +67,26 @@ func TestHoldPull(t *testing.T) {
 	}
 	if _, err := (&List{Stops: []string{"unread"}}).HoldPull("", repo, 6, nil); err == nil {
 		t.Error("orders that are not read hold nothing")
+	}
+}
+
+// An issue that GitLab links is held as well. One that this account may not see is left out without a word.
+func TestHoldPullOnGitLab(t *testing.T) {
+	gl := gitlabtest.New(t, "example-org/app")
+	gl.Tokens["fixture"] = 1
+	gl.Users = []gitlabtest.User{{ID: 1, Username: "ada"}}
+	gl.Issues[5] = &gitlabtest.Issue{IID: 5, Author: 1, State: "opened"}
+	gl.Changes[6] = &gitlabtest.Change{Issue: gitlabtest.Issue{IID: 6, Author: 1, Title: "Mend it", State: "opened"}, Source: "work", Target: "main", Closes: []int{5, 9}}
+	for item, code := range map[string]int{"example-org/app#5": deskkit.ExitRefused, "example-org/app#9": deskkit.ExitOK, "example-org/other#5": deskkit.ExitOK} {
+		l := &List{Orders: []Order{{Order: orders.Order{Name: "wait", Kind: orders.Hold, Items: orders.Words{item}, Why: "Not yet."}}}}
+		for _, r := range []string{"example-org/app", "example-org/other"} {
+			l.Roots = append(l.Roots, deskkit.RootConfig{Repo: r})
+		}
+		why, err := l.HoldPull("", deskkit.ForgeRepo{Owner: "example-org", Name: "app"}, 6, func() (deskkit.Forge, error) {
+			return &deskkit.GitLabForge{Token: "fixture", BaseURL: gl.API()}, nil
+		})
+		if deskkit.ExitCodeOf(err) != code || len(why) > 0 {
+			t.Errorf("%s: %v, %v", item, why, err)
+		}
 	}
 }

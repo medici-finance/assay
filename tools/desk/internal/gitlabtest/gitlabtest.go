@@ -75,6 +75,7 @@ type Change struct {
 	Merge, Squash      string
 	Approved           []Approval
 	Commits            []string
+	Closes             []int // the issues that it closes; one that is not there stands for one that the account may not see
 	Files              []File
 	HeadSince          time.Time
 	Lag                bool // the list of versions does not have the head yet, as for some seconds after a push
@@ -523,6 +524,12 @@ func (s *Server) item(w http.ResponseWriter, r *http.Request, change bool, n int
 	case more == "commits" && change:
 		for _, sha := range c.Commits {
 			list = append(list, s.commit(s.Commits[sha]))
+		}
+	case more == "closes_issues" && change:
+		for _, iid := range c.Closes { // GitLab says nothing about those that it leaves out
+			if s.Issues[iid] != nil {
+				list = append(list, s.issue(s.Issues[iid]))
+			}
 		}
 	case more == "versions" && change:
 		head := c.SHA

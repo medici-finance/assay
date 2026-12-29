@@ -10,11 +10,13 @@
 //
 // Exit 0: nothing holds it. Exit 5: standard output says why it is left to a person: an order holds it, or
 // it may be about something that an order holds, or it names an issue or a brief in a way that can't be
-// read while an order holds one. Any other exit: that could not be checked, so the caller must not go on.
+// read while an order holds one, or its linked issues can't be read while an order holds an issue. Any
+// other exit: that could not be checked, so the caller must not go on.
 // While an order holds more than a release, the pull request is read for that, as `deskinbox merge` does.
 //
 // It reads GITHUB_REPOSITORY, the job's token from ORDERS_TOKEN, and the driver from ASSAY_BLESS_LOGIN.
-// The token is sent to this one repository and only read with. The checkout needs its whole history
+// The token is sent to this one repository and only read with. The job has to give it `contents: read`,
+// `pull-requests: read` and, for the linked issues, `issues: read`. The checkout needs its whole history
 // and its origin; the command may start anywhere. It
 // lives under internal/ as a main package, so it is tested with the module and is no desk verb.
 package main
