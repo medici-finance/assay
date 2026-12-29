@@ -259,11 +259,11 @@
     "queueClass": "unreadable",
     "queueBucket": "could-not-check",
     "queueOwner": "verify-desk",
-    "queueNextAct": "mend the record: docs/streams/flowq/brief-15-verdict-without-rows.md could not be read: verdict-without-rows: a verdict of fail has no rows and no date",
+    "queueNextAct": "mend the record, if it reads the same in a full clone of main: docs/streams/flowq/brief-15-verdict-without-rows.md could not be read: verdict-without-rows: a verdict of fail has no rows and no date",
     "queueGate": "model",
     "queueRisk": false,
     "queueIrreversible": false,
     "queueValid": false,
-    "queueWhy": "mend the record: docs/streams/flowq/brief-15-verdict-without-rows.md could not be read: verdict-without-rows: a verdict of fail has no rows and no date"
+    "queueWhy": "mend the record, if it reads the same in a full clone of main: docs/streams/flowq/brief-15-verdict-without-rows.md could not be read: verdict-without-rows: a verdict of fail has no rows and no date"
   }
 ]
