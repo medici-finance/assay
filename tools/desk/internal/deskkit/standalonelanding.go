@@ -128,18 +128,18 @@ func NewStandaloneLanding(cfg StandaloneLandingConfig) (*StandaloneLanding, erro
 	switch cfg.Kind {
 	case ForgeGitHub:
 		if len(segments) != 2 {
-			return nil, fmt.Errorf("bad repository name %q: GitHub has owner/name", cfg.Repository)
+			return nil, fmt.Errorf("bad repository name %+q: GitHub has owner/name", cfg.Repository)
 		}
 	case ForgeGitLab:
 		if len(segments) < 2 {
-			return nil, fmt.Errorf("bad repository name %q: GitLab has group/name, with any number of subgroups", cfg.Repository)
+			return nil, fmt.Errorf("bad repository name %+q: GitLab has group/name, with any number of subgroups", cfg.Repository)
 		}
 	default:
 		return nil, errors.New("forge must be github or gitlab")
 	}
 	for _, s := range segments {
 		if !landingSegment.MatchString(s) {
-			return nil, fmt.Errorf("bad repository name %q", cfg.Repository)
+			return nil, fmt.Errorf("bad repository name %+q", cfg.Repository)
 		}
 	}
 	last := len(segments) - 1
@@ -406,7 +406,7 @@ func landingWait(kind ForgeKind, h http.Header, now time.Time) time.Duration {
 func landingBranch(branch string) (string, error) {
 	ref, err := ValidateRefPath("heads/" + branch)
 	if err != nil {
-		return "", fmt.Errorf("bad branch name %q", branch)
+		return "", fmt.Errorf("bad branch name %+q", branch)
 	}
 	return strings.TrimPrefix(ref, "heads/"), nil
 }
@@ -445,7 +445,7 @@ func (c *StandaloneLanding) Ref(ctx context.Context, branch string) (string, err
 		}
 		_, err = c.send(ctx, http.MethodGet, "", nil, nil, &seen)
 		if err == nil && !strings.EqualFold(seen.Name, c.repo.Slug()) {
-			return "", landingDoubt("branch %q isn't there, and the answer for the repository has another name or none", branch)
+			return "", landingDoubt("branch %+q isn't there, and the answer for the repository has another name or none", branch)
 		}
 		return "", err
 	}
@@ -457,7 +457,7 @@ func (c *StandaloneLanding) Ref(ctx context.Context, branch string) (string, err
 		name, sha = strings.TrimPrefix(got.Ref, "refs/heads/"), got.Object.SHA
 	}
 	if name != branch || !standaloneSHAPattern.MatchString(sha) {
-		return "", landingDoubt("the answer for branch %q has another name or no commit", branch)
+		return "", landingDoubt("the answer for branch %+q has another name or no commit", branch)
 	}
 	return sha, nil
 }
@@ -587,7 +587,7 @@ func (c *StandaloneLanding) OpenPR(ctx context.Context, branch, title, body stri
 	}
 	if c.kind == ForgeGitLab { // it opens one for a branch that isn't there, too
 		if sha, err := c.Ref(ctx, branch); err != nil || sha == "" {
-			return 0, cmp.Or(err, landingDoubt("GitLab doesn't show the branch %q: look again", branch))
+			return 0, cmp.Or(err, landingDoubt("GitLab doesn't show the branch %+q: look again", branch))
 		}
 	}
 	in := map[string]any{"title": title, "body": body, "head": branch, "base": landingBase, "draft": true}
@@ -605,17 +605,17 @@ func (c *StandaloneLanding) OpenPR(ctx context.Context, branch, title, body stri
 			return 0, err
 		}
 		if !got.open() || got.base() != landingBase {
-			return 0, landingDoubt("a change of %q exists, but is not in the list", branch)
+			return 0, landingDoubt("a change of %+q exists, but is not in the list", branch)
 		}
 		return got.number(), nil
 	case c.kind == ForgeGitLab && failed != nil && gitlabIsTransientMissingSourceBranch(failed.raw):
-		return 0, landingDoubt("GitLab doesn't show the branch %q yet: look again", branch)
+		return 0, landingDoubt("GitLab doesn't show the branch %+q yet: look again", branch)
 	case err != nil:
 		return 0, err
 	case got.number() <= 0:
-		return 0, landingDoubt("no number for the change of %q", branch)
+		return 0, landingDoubt("no number for the change of %+q", branch)
 	case c.kind == ForgeGitLab && !got.Draft:
-		return 0, landingDoubt("merge request %d of %q was opened, but not as a draft", got.IID, branch)
+		return 0, landingDoubt("merge request %d of %+q was opened, but not as a draft", got.IID, branch)
 	}
 	return got.number(), nil
 }

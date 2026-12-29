@@ -44,7 +44,7 @@ func TestStandaloneTransportRejectsOtherOrigins(t *testing.T) {
 	if resp != nil {
 		_ = resp.Body.Close()
 	}
-	if err == nil || !strings.Contains(err.Error(), "left its configured HTTPS origin") || calls != 0 {
+	if err == nil || !strings.Contains(err.Error(), "left its configured origin") || calls != 0 {
 		t.Fatalf("off-origin request reached transport %d times: %v", calls, err)
 	}
 }
@@ -73,7 +73,7 @@ func TestStandaloneTransportRejectsRedirectResponse(t *testing.T) {
 		if response != nil {
 			_ = response.Body.Close()
 		}
-		if err == nil || !strings.Contains(err.Error(), "left its configured HTTPS origin") {
+		if err == nil || !strings.Contains(err.Error(), "left its configured origin") {
 			t.Fatalf("%s: %v", elsewhere, err)
 		}
 	}

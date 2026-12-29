@@ -1,6 +1,7 @@
 package forgechange_test
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -666,20 +667,39 @@ func TestErrorIsOneLine(t *testing.T) {
 }
 
 // A forge allows characters in the name of a branch that can't be seen or turn the direction of a line.
-func TestBranchInAnErrorIsOneLine(t *testing.T) {
-	const branch = "a\u202eb\u200bc\u0085d\u2028e"
+func TestErrorIsOneLineWithAnyName(t *testing.T) {
+	const branch = "a\u202eb\u200bc\u0085d\u2028e\ufe0ff\u3164g\u034fh"
+	plain := func(err error) {
+		t.Helper()
+		if err == nil || strings.ContainsAny(err.Error(), "\n\u202e\u200b\u0085\u2028\ufe0f\u3164\u034f") {
+			t.Errorf("not one plain line: %q", err)
+		}
+	}
 	for _, kind := range kinds {
-		for _, tc := range []struct{ forges, branch, posted, says string }{
-			{"github gitlab", `{}`, "", "the answer for branch"},
-			{"github", "", "", "isn't there"},
-			{"gitlab", "", "", "doesn't show the branch"},
-			{"github gitlab", "ok", `{}`, "no number for"},
-			{"gitlab", "ok", `{"iid":7}`, "not as a draft"},
+		f := forgetest.New(t, kind)
+		_, err := landing(t, f.Config("worker")).Ref(t.Context(), branch+" ")
+		plain(err)
+		cfg := f.Config("worker")
+		cfg.Repository = branch
+		_, err = forgechange.NewLanding(cfg)
+		plain(err)
+		for _, tc := range []struct {
+			forges, branch, posted, says string
+			refused                      map[string]int
+		}{
+			{"github gitlab", `{}`, "", "the answer for branch", nil},
+			{"github", "", "", "isn't there", nil},
+			{"gitlab", "", "", "doesn't show the branch", nil},
+			{"github gitlab", "ok", `{}`, "no number for", nil},
+			{"gitlab", "ok", `{"iid":7}`, "not as a draft", nil},
+			{"github gitlab", "ok", `{"message":"already exists"}`, "is not in the list", map[string]int{"github": 422, "gitlab": 409}},
+			{"gitlab", "ok", `{"message":"source branch does not exist"}`, "yet: look again", map[string]int{"gitlab": 400}},
 		} {
 			f := forgetest.New(t, kind)
 			f.Around(func(w http.ResponseWriter, r *http.Request, _ http.Handler) {
 				switch {
 				case r.Method == "POST":
+					w.WriteHeader(cmp.Or(tc.refused[kind], http.StatusOK))
 					_, _ = fmt.Fprint(w, tc.posted)
 				case strings.HasSuffix(r.URL.Path, "/pulls") || strings.HasSuffix(r.URL.Path, "/merge_requests"):
 					_, _ = fmt.Fprint(w, "[]")
@@ -695,14 +715,9 @@ func TestBranchInAnErrorIsOneLine(t *testing.T) {
 			_, ref := c.Ref(t.Context(), branch)
 			_, open := c.OpenPR(t.Context(), branch, "t", "")
 			for _, err := range []error{ref, open} {
-				if err == nil {
-					continue
-				}
-				seen = seen || strings.Contains(err.Error(), tc.says)
-				for _, r := range err.Error() {
-					if !unicode.IsPrint(r) {
-						t.Errorf("%s: %U is in the error %q", kind, r, err)
-					}
+				if err != nil {
+					plain(err)
+					seen = seen || strings.Contains(err.Error(), tc.says)
 				}
 			}
 			if !seen && strings.Contains(tc.forges, kind) {
@@ -820,14 +835,14 @@ func TestLandingPauseHasAnEnd(t *testing.T) {
 	for value, want := range map[string]time.Duration{
 		"7200": time.Hour, "9223372036854775807": time.Hour, "99999999999999999999999": time.Hour, "1e400": time.Hour,
 		time.Now().Add(100 * 24 * time.Hour).UTC().Format(http.TimeFormat): time.Hour,
-		"-5": time.Second, "NaN": time.Hour, "soon": time.Hour, "": time.Hour, // what can't be read leaves the reset
+		"-5": time.Second, "NaN": time.Second, "soon": time.Second, "": time.Second, // what can't be read leaves the reset, which is long over
 	} {
 		for _, kind := range kinds {
 			f := forgetest.New(t, kind)
 			f.Around(func(w http.ResponseWriter, _ *http.Request, _ http.Handler) {
 				w.Header().Set("Retry-After", value)
-				w.Header().Set("RateLimit-Reset", "9223372036854775807")
-				w.Header().Set("X-RateLimit-Reset", "9223372036854775807")
+				w.Header().Set("RateLimit-Reset", "1")
+				w.Header().Set("X-RateLimit-Reset", "1")
 				w.Header().Set("X-RateLimit-Remaining", "0")
 				http.Error(w, "Retry later", http.StatusTooManyRequests)
 			})

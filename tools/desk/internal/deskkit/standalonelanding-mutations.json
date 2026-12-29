@@ -28,7 +28,7 @@
     {
       "name": "a repository name with dots or empty parts is taken",
       "file": "internal/deskkit/standalonelanding.go",
-      "old": "\t\tif !landingSegment.MatchString(s) {\n\t\t\treturn nil, fmt.Errorf(\"bad repository name %q\", cfg.Repository)",
+      "old": "\t\tif !landingSegment.MatchString(s) {\n\t\t\treturn nil, fmt.Errorf(\"bad repository name %+q\", cfg.Repository)",
       "new": "\t\tif s == \"x y\" {\n\t\t\treturn nil, fmt.Errorf(\"bad repository name %q\", cfg.Repository)"
     },
     {
@@ -148,7 +148,7 @@
     {
       "name": "a bad branch name is sent",
       "file": "internal/deskkit/standalonelanding.go",
-      "old": "\tif err != nil {\n\t\treturn \"\", fmt.Errorf(\"bad branch name %q\", branch)",
+      "old": "\tif err != nil {\n\t\treturn \"\", fmt.Errorf(\"bad branch name %+q\", branch)",
       "new": "\tif false && err != nil {\n\t\treturn \"\", fmt.Errorf(\"bad branch name %q\", branch)"
     },
     {
@@ -778,20 +778,26 @@
     {
       "name": "a branch name shapes an error",
       "file": "internal/deskkit/standalonelanding.go",
-      "old": "the answer for branch %q",
+      "old": "the answer for branch %+q",
       "new": "the answer for branch %s"
     },
     {
       "name": "the name of an absent branch shapes an error",
       "file": "internal/deskkit/standalonelanding.go",
-      "old": "\"branch %q isn't there",
+      "old": "\"branch %+q isn't there",
       "new": "\"branch %s isn't there"
     },
     {
       "name": "a branch name shapes an error of OpenPR",
       "file": "internal/deskkit/standalonelanding.go",
-      "old": "no number for the change of %q",
+      "old": "no number for the change of %+q",
       "new": "no number for the change of %s"
+    },
+    {
+      "name": "a character that prints as nothing stays in an error",
+      "file": "internal/deskkit/standalonelanding.go",
+      "old": "the answer for branch %+q",
+      "new": "the answer for branch %q"
     }
   ]
 }

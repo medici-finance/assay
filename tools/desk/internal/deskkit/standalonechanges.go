@@ -130,7 +130,7 @@ type standaloneOriginTransport struct {
 
 func (t standaloneOriginTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if req.URL.Scheme != t.scheme || req.URL.Host != t.host {
-		return nil, errors.New("forge request left its configured HTTPS origin")
+		return nil, errors.New("forge request left its configured origin")
 	}
 	resp, err := t.next.RoundTrip(req)
 	if err == nil && resp != nil && resp.StatusCode >= 300 && resp.StatusCode < 400 {

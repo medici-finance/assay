@@ -28,7 +28,7 @@ const landingApprovalMark = "<!-- assay:approved-commit %s -->"
 
 func landingCommit(n int, sha string) error {
 	if n <= 0 || !standaloneSHAPattern.MatchString(sha) {
-		return fmt.Errorf("an approval needs a change number and a full commit id, not %d and %q", n, sha)
+		return fmt.Errorf("an approval needs a change number and a full commit id, not %d and %+q", n, sha)
 	}
 	return nil
 }
