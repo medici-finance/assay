@@ -9,9 +9,13 @@ package gate
 
 import (
 	"cmp"
+	"maps"
 	"path"
+	"runtime"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/medici-finance/assay/statusgen/fact"
@@ -86,15 +90,19 @@ type Gate struct {
 	people *tree.Config // who is trusted, as of the base: a change cannot appoint its own approver
 
 	signOffs []signOff
-	counted  map[*tree.Brief]Counted
-	pages    *pages
+	counted  map[*tree.Brief]*counting
+	turn     turn
+	subjects map[*tree.Brief]*subject
+	pages    func() *pages // read when somebody asks first
+	titles   func() map[string]map[*tree.Commit]bool
 
 	// Proposed is for the conversion alone: the earlier pages that it is about to put on record.
 	Proposed map[fact.ID]*fact.Earlier
 }
 
 func New(t *tree.Tree) *Gate {
-	g := &Gate{t: t, head: index(t), people: t.Config, gaps: gapsByPath(t), signOffs: signOffs(t.Forge), counted: map[*tree.Brief]Counted{}}
+	g := &Gate{t: t, head: index(t), people: t.Config, gaps: gapsByPath(t), signOffs: signOffs(t.Forge), counted: map[*tree.Brief]*counting{}, subjects: map[*tree.Brief]*subject{}}
+	g.pages, g.titles = sync.OnceValue(g.readPages), sync.OnceValue(g.byTitle)
 	if t.Base != nil {
 		g.base, g.people = index(t.Base), t.Base.Config
 	}
@@ -102,6 +110,34 @@ func New(t *tree.Tree) *Gate {
 		g.people = &tree.Config{}
 	}
 	return g
+}
+
+// Each does something with every index below n on every core, each with a gate of its own over the same
+// tree. What they looked up is known here afterwards.
+func (g *Gate) Each(n int, do func(own *Gate, i int)) {
+	g.t.Share()
+	if g.t.Base != nil {
+		g.t.Base.Share()
+	}
+	g.lane()
+	var next atomic.Int64
+	var wg sync.WaitGroup
+	each := make([]Gate, min(runtime.GOMAXPROCS(0), n))
+	for i := range each {
+		each[i] = *g
+		own := &each[i]
+		own.subjects, own.counted = map[*tree.Brief]*subject{}, map[*tree.Brief]*counting{}
+		wg.Go(func() {
+			for i := int(next.Add(1)) - 1; i < n; i = int(next.Add(1)) - 1 {
+				do(own, i)
+			}
+		})
+	}
+	wg.Wait()
+	for i := range each {
+		maps.Copy(g.subjects, each[i].subjects)
+		maps.Copy(g.counted, each[i].counted)
+	}
 }
 
 // Decide says whether the brief may be at the given state now.
@@ -146,7 +182,7 @@ func (g *Gate) BeforeYes(b *tree.Brief) []Reason {
 	if _, why := g.only(b.ID); why != nil {
 		return why
 	}
-	s := g.subject(b)
+	s := *g.subject(b)
 	s.yes = true
 	why := verdict(append(s.reasons(fact.Done), s.saidNo()...)).Reasons
 	if g.t.Forge == nil {
@@ -165,20 +201,54 @@ type subject struct {
 	flags flags
 	yes   bool // take it that a person said yes to the delivery and all that the card asks
 
+	*looked
+}
+
+// looked is what was looked up about a brief, whoever asks and whatever a person would say to it. It is
+// worked out once, when it is first asked for.
+type looked struct {
 	merges     []merge
 	mergeWhy   []Reason
-	mergesRead bool
+	mergesRead mark
 	all        []merge
-	workRead   bool
+	workRead   mark
+	landedAll  []merge
+	landedRead mark
 	unlisted   []Reason        // why there may be more merges than deliveries gives
-	vouches    map[string]bool // merges that a person named as this brief's; nil = not looked
-	asksDesign *designAsk
+	vouches    map[string]bool // merges that a person named as this brief's
+	vouchRead  mark
+	asksDesign designAsk
+	designRead mark
 
 	unsettled     []Unsettled
-	unsettledRead bool
+	unsettledRead mark
 	uncompared    []Reason // why there may be more of them
 	unapproved    []Reason
-	agentsRead    bool // another agent's word on its checks is enough
+	agentsRead    bool      // another agent's word on its checks is enough
+	seconded      time.Time // when the approval came that second found
+	settledAt     time.Time // when the one came that settled them
+	compared      compared
+	editors       editors
+	outcomes      map[string]*outcome
+}
+
+type compared struct {
+	mark
+	out []Unsettled
+	why []Reason
+}
+
+type editors struct {
+	mark
+	who []fact.Actor
+	by  []*tree.Commit
+	err error
+}
+
+type outcome struct {
+	mark
+	why []Reason
+	run *fact.Event
 }
 
 // requirement is one row of what a state needs. It binds every state from From on.
@@ -211,7 +281,17 @@ func (g *Gate) judge(b *tree.Brief, to fact.Status) Verdict {
 }
 
 func (g *Gate) subject(b *tree.Brief) *subject {
-	s := &subject{Gate: g, b: b, was: g.before(b), state: fact.Reduce(b.Checks, b.Events), ids: []fact.ID{b.ID}}
+	s := g.subjects[b]
+	if s == nil {
+		if s = g.newSubject(b); g.Proposed == nil && g.subjects != nil { // the conversion changes what it judges
+			g.subjects[b] = s
+		}
+	}
+	return s
+}
+
+func (g *Gate) newSubject(b *tree.Brief) *subject {
+	s := &subject{Gate: g, b: b, was: g.before(b), state: fact.Reduce(b.Checks, b.Events), ids: []fact.ID{b.ID}, looked: &looked{}}
 	s.flags = flagsOf(b)
 	if s.was != nil {
 		if normID(s.was.ID) != normID(b.ID) {

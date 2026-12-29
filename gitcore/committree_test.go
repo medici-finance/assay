@@ -1,0 +1,129 @@
+package gitcore
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/medici-finance/assay/gitcore/gittest"
+)
+
+// The commit is the one the git program makes from the same input, bit for bit.
+func TestCommitTreeMatchesGit(t *testing.T) {
+	f := gittest.NewFixture(t)
+	git := func(args ...string) string {
+		t.Helper()
+		out, err := f.Git(args...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimSpace(out)
+	}
+	write := func(p, s string, mode os.FileMode) {
+		t.Helper()
+		p = filepath.Join(f.Dir, p)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(s), mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for p, s := range map[string]string{"a/b/c.txt": "one\n", "a/b.txt": "two\n", "a-b": "three\n", "gone/only.txt": "x\n", "keep/sub/f": "kept\n"} {
+		write(p, s, 0o644)
+	}
+	write("a/run.sh", "#!/bin/sh\n", 0o755)
+	git("add", ".")
+	git("commit", "-q", "-m", "base")
+	base := git("rev-parse", "HEAD")
+	sub := git("rev-parse", "HEAD:keep")
+
+	r, err := Open(f.Dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	when := time.Date(2026, 1, 2, 3, 4, 5, 0, time.FixedZone("x", 3600))
+	c := TreeCommit{Parent: base, Message: "Pin it\n\nWhy.\n", Name: "A Bot", Email: "bot@example.invalid", When: when, Changes: []TreeChange{
+		{Path: "a/b/c.txt", Content: []byte("changed\n")}, {Path: "a/run.sh", Content: []byte("#!/bin/sh\nexit\n")},
+		{Path: "new/dir/file", Content: []byte{}}, {Path: "gone/only.txt", Delete: true}, {Path: "copy", Object: sub},
+	}}
+	got, err := r.CommitTree(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	write("a/b/c.txt", "changed\n", 0o644)
+	write("a/run.sh", "#!/bin/sh\nexit\n", 0o755)
+	write("new/dir/file", "", 0o644)
+	write("copy/sub/f", "kept\n", 0o644)
+	if err := os.Remove(filepath.Join(f.Dir, "gone/only.txt")); err != nil {
+		t.Fatal(err)
+	}
+	git("add", "-A")
+	want := git("write-tree")
+	if tree := git("rev-parse", got+"^{tree}"); tree != want {
+		t.Fatalf("tree %s, git writes %s", tree, want)
+	}
+	raw := git("cat-file", "commit", got)
+	if wantRaw := "tree " + want + "\nparent " + base + "\nauthor A Bot <bot@example.invalid> 1767319445 +0000\ncommitter A Bot <bot@example.invalid> 1767319445 +0000\n\nPin it\n\nWhy."; raw != wantRaw {
+		t.Fatalf("commit:\n%s\nwant:\n%s", raw, wantRaw)
+	}
+	git("fsck", "--strict", got)
+	if head := git("rev-parse", "HEAD"); head != base {
+		t.Fatalf("a ref moved to %s", head)
+	}
+	for p, want := range map[string]string{"a/run.sh": "100755 " + git("rev-parse", got+":a/run.sh"), "copy": "040000 " + sub, "gone/only.txt": "", "gone": "", "a/b/c.txt/d": ""} {
+		if id, err := r.EntryID(got, p); err != nil || id != want {
+			t.Errorf("%s is %q, %v; want %q", p, id, err, want)
+		}
+	}
+	if again, err := r.CommitTree(c); err != nil || again != got {
+		t.Fatalf("the same input gave %s, %v; want %s", again, err, got)
+	}
+}
+
+func TestCommitTreeRefuses(t *testing.T) {
+	f := gittest.NewFixture(t)
+	if err := os.Mkdir(filepath.Join(f.Dir, "a"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	base := f.CommitFile(t, "a/b", "x\n", "base")
+	r, err := Open(f.Dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ok := TreeChange{Path: "n", Content: []byte("n")}
+	for name, ch := range map[string][]TreeChange{
+		"no change":        {{Path: "a/b", Content: []byte("x\n")}},
+		"outside":          {{Path: "../x", Content: []byte("x")}},
+		"absolute":         {{Path: "/x", Content: []byte("x")}},
+		"git folder":       {{Path: "a/.GIT/config", Content: []byte("x")}},
+		"twice":            {ok, ok},
+		"below a change":   {ok, {Path: "n/m", Content: []byte("x")}},
+		"below a file":     {{Path: "a/b/c", Content: []byte("x")}},
+		"over a folder":    {{Path: "a", Content: []byte("x")}},
+		"nothing to do":    {{Path: "a/b"}},
+		"two things":       {{Path: "a/b", Content: []byte("x"), Delete: true}},
+		"nothing there":    {{Path: "a/c", Delete: true}},
+		"object over file": {{Path: "a/b", Object: base}},
+		"object a commit":  {{Path: "c", Object: base}},
+		"object missing":   {{Path: "c", Object: strings.Repeat("1", 40)}},
+	} {
+		c := TreeCommit{Parent: base, Message: "m", Name: "n", Email: "e", When: time.Unix(1, 0), Changes: ch}
+		if h, err := r.CommitTree(c); err == nil {
+			t.Errorf("%s: made %s", name, h)
+		} else if errors.Is(err, ErrObjects) != (name == "object missing") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	missing := TreeCommit{Parent: strings.Repeat("1", 40), Message: "m", Name: "n", Email: "e", When: time.Unix(1, 0), Changes: []TreeChange{ok}}
+	if _, err := r.CommitTree(missing); !errors.Is(err, ErrObjects) {
+		t.Errorf("a parent that is not there: %v", err)
+	}
+	if h, err := r.CommitTree(TreeCommit{Parent: "HEAD", Message: "m", Name: "n", Email: "e", When: time.Unix(1, 0), Changes: []TreeChange{ok}}); err == nil {
+		t.Errorf("a name instead of an id made %s", h)
+	}
+}

@@ -51,7 +51,7 @@ identity on the current branch. Refused on main/master, a detached HEAD, staged 
 a README or a record that differs from HEAD, or unpublished commits the publish-identity gate
 would refuse. For a stream that keeps records flip asks the forge without
 --acceptance-forge too, because only the forge knows who made the commit of the run record;
-the flag stays accepted on GitHub. The worktree must hold that commit: fetch and merge it after
+the flag stays accepted. The worktree must hold that commit: fetch and merge it after
 --run-record has landed it. Work that landed in another repository is read from its checkout,
 which DESK_ROOTS or DESK_CHECKOUTS names or which lies beside the worktree. The offline range uses origin's tracking ref for this branch (never
 its upstream); missing or divergent tips judge the whole branch, and a refusal

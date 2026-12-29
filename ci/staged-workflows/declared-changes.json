@@ -13,7 +13,7 @@
   },
   "release-on-merge.yml": {
     "mode": "pending",
-    "reason": "New release-by-merge detector; pending maintainer activation (README Contents)."
+    "reason": "Dropped, not to be activated: the release train starts releases, and a person approves each one (DR-release-by-merge)."
   },
   "release.yml": {
     "mode": "identical"

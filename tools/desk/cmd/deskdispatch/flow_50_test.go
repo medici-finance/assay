@@ -107,6 +107,21 @@ func TestFlowWorldPreparePath(t *testing.T) {
 		}
 	})
 
+	t.Run("a relative root and an absolute brief are one repository", func(t *testing.T) {
+		home, _ := world50Dispatch(t, func(o dispatchOpts, repo, home string) (string, error) {
+			link := filepath.Join(t.TempDir(), "link")
+			if err := os.Symlink(o.root, link); err != nil {
+				t.Fatal(err)
+			}
+			t.Chdir(o.root)
+			o.root, o.brief = ".", filepath.Join(link, "spec.md")
+			return attestVerifierDispatch(o, repo, home)
+		})
+		if _, err := deskkit.CheckVerifierEvidence(home, allowedRepo, "spec.md"); err != nil {
+			t.Fatal(err)
+		}
+	})
+
 	t.Run("landing refuses a sibling moved after dispatch", func(t *testing.T) {
 		home, sibling := world50Dispatch(t, attestVerifierDispatch)
 		if err := os.WriteFile(filepath.Join(sibling, "data.txt"), []byte("two\n"), 0o600); err != nil {

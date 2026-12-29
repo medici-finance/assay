@@ -80,7 +80,7 @@ func roadmap(x *Q) Obj {
 			by[b.ID.Stream()] = append(by[b.ID.Stream()], b)
 		}
 	}
-	list := []Obj{}
+	list, exceptions := []Obj{}, []Obj{}
 	streams := slices.Clone(x.Streams)
 	slices.SortStableFunc(streams, func(a, b Stream) int {
 		return cmp.Or(cmp.Compare(cmp.Or(a.Priority, "P9"), cmp.Or(b.Priority, "P9")), cmp.Compare(a.Name, b.Name))
@@ -108,13 +108,16 @@ func roadmap(x *Q) Obj {
 		for _, h := range health {
 			if h.fires(x, s, briefs) {
 				row = append(row, Field{"health", h.color}, Field{"why", h.why})
+				if h.color != "green" {
+					exceptions = append(exceptions, Obj{{"stream", s.Name}, {"health", h.color}, {"why", h.why}})
+				}
 				break
 			}
 		}
 		row = append(row, Field{"stages", stage}, Field{"next_wave", nextWave(briefs)}, Field{"blocker", x.blocker(s, briefs)}, Field{"moves", x.moves(briefs)})
 		list = append(list, row)
 	}
-	return Obj{{"generated", stamp(x.Now)}, {"window", x.window()}, {"streams", list}}
+	return Obj{{"generated", stamp(x.Now)}, {"window", x.window()}, {"exceptions", exceptions}, {"streams", list}}
 }
 
 func nextWave(briefs []*Brief) any {
@@ -172,6 +175,11 @@ td.n{text-align:right;font-variant-numeric:tabular-nums}.red{color:#a4001d}.ambe
 </style>
 <h1>Roadmap <small>{{.Repo}}</small></h1>
 <p>{{.Since}} to {{.Until}}, generated {{.Now}}.</p>
+<h2>Exceptions</h2>
+{{if .Exceptions}}<table><tr><th>Stream<th>Health<th>Why</tr>
+{{range .Exceptions}}<tr><td><a href="#{{get . "stream"}}">{{get . "stream"}}</a><td class="{{get . "health"}}">{{get . "health"}}<td>{{get . "why"}}</tr>
+{{end}}</table>{{else if .Rows}}<p>No exceptions: every stream is green.</p>{{else}}<p>No stream was read.</p>{{end}}
+<h2>Streams</h2>
 <table><tr><th>Stream<th>Serves<th>Health{{range .Stages}}<th>{{.}}{{end}}<th>Next wave<th>Held by<th>Moved in the window</tr>
 {{range .Rows}}<tr id="{{get . "stream"}}"><td><b>{{get . "stream"}}</b> {{get . "priority"}}<br><small>{{get . "title"}}</small><td>{{get . "serves"}}
 <td class="{{get . "health"}}">{{get . "health"}}<br><small>{{get . "why"}}</small>{{range get . "stages"}}<td class="n">{{.Val}}{{end}}
@@ -183,7 +191,7 @@ td.n{text-align:right;font-variant-numeric:tabular-nums}.red{color:#a4001d}.ambe
 func roadmapPage(x *Q, o Obj) string {
 	var b strings.Builder
 	err := page.Execute(&b, map[string]any{"Repo": x.Repo, "Since": x.Since.Format(time.DateOnly), "Until": x.Until.Format(time.DateOnly),
-		"Now": stamp(x.Now), "Stages": stages, "Rows": o.Get("streams")})
+		"Now": stamp(x.Now), "Stages": stages, "Exceptions": o.Get("exceptions"), "Rows": o.Get("streams")})
 	if err != nil {
 		panic(err) // the template and its data are both ours
 	}

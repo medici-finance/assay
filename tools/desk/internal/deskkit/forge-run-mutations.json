@@ -252,6 +252,18 @@
       "file": "internal/deskkit/forge_github.go",
       "old": "\"GET %s failed\", path), redactURLQuery(rerr))",
       "new": "\"GET %s failed\", path), rerr)"
+    },
+    {
+      "name": "take any read of the header name for a stand-in's (a request of one's own)",
+      "file": "internal/deskkit/gitlabcredsites_test.go",
+      "old": "return ok && hasParam(fn, \"\", \"http.ResponseWriter\") && hasParam(fn, req.Name, \"*http.Request\")",
+      "new": "return ok && req.Name != \"\""
+    },
+    {
+      "name": "accept a stand-in that starts without a testing.TB",
+      "file": "internal/deskkit/gitlabcredsites_test.go",
+      "old": "if !hasParam(fn, \"\", \"testing.TB\") {",
+      "new": "if false {"
     }
   ]
 }

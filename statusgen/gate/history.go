@@ -302,10 +302,12 @@ func (s *subject) named(ids []fact.ID) bool {
 
 // deliveries are the merges that hold this brief's work, and what is wrong with the claims.
 func (s *subject) deliveries() ([]merge, []Reason) {
-	if s.mergesRead {
-		return s.merges, s.mergeWhy
-	}
-	s.mergesRead = true
+	s.once(&s.mergesRead, s.readDeliveries)
+	return slices.Clip(s.merges), slices.Clip(s.mergeWhy)
+}
+
+func (s *subject) readDeliveries() {
+	s.merges, s.mergeWhy, s.unlisted = nil, nil, nil
 	for i := range s.b.Events {
 		e := &s.b.Events[i]
 		if e.Kind != fact.KDelivery || e.Delivery == nil || e.Basis == fact.Inferred {
@@ -324,7 +326,6 @@ func (s *subject) deliveries() ([]merge, []Reason) {
 			s.merges = append(s.merges, *m)
 		}
 	}
-	return s.merges, s.mergeWhy
 }
 
 func (s *subject) native() bool { return s.b.Stream == nil || s.b.Stream.Native }
@@ -410,9 +411,7 @@ func isWork(c *tree.Commit) bool { return c.Code || slices.ContainsFunc(c.Files,
 // them the parts, what landed and is not on record yet, and what the old job reported and nobody
 // proved or lifted. None of these alone is a delivery.
 func (s *subject) work() []merge {
-	if !s.workRead {
-		s.workRead, s.all = true, s.allWork()
-	}
+	s.once(&s.workRead, func() { s.all = s.allWork() })
 	return s.all
 }
 
@@ -673,17 +672,32 @@ func (s *subject) onlyPages() (out []Reason) {
 		if fits, _ := s.fits(m); fits {
 			return nil
 		}
-		name := "this change"
-		if m.there != nil {
-			name = m.there.Name()
-		} else if m.number != 0 {
-			name = "#" + strconv.Itoa(m.number)
-		} else if m.commit != nil && s.isLanded(m.commit.Hash) == fact.Pass {
-			name = "commit " + short(m.commit.Hash)
-		}
-		out = append(out, held("no-delivery", "implementer", name+" changes only documentation, and the brief names other files, so it does not deliver the brief; land the rest of the work, or correct the files of the brief if there is none")...)
+		out = append(out, held("no-delivery", "implementer", s.nameOf(m)+" changes only documentation, and the brief names other files, so it does not deliver the brief; land the rest of the work, or correct the files of the brief if there is none")...)
 	}
 	return out
+}
+
+func (s *subject) nameOf(m merge) string {
+	switch {
+	case m.there != nil:
+		return m.there.Name()
+	case m.number != 0:
+		return "#" + strconv.Itoa(m.number)
+	case m.commit != nil && s.isLanded(m.commit.Hash) == fact.Pass:
+		return "commit " + short(m.commit.Hash)
+	}
+	return "this change"
+}
+
+// unfinished is why the newest merge that nobody calls a part does not finish the work with the parts.
+func (s *subject) unfinished(ms []merge) string {
+	more, _, _ := s.tied(false, func(merge) bool { return false })
+	for _, m := range slices.Backward(slices.Concat(more, ms)) {
+		if got, why, _ := s.together(m); got != fact.Pass && s.whole(m) != fact.Fail {
+			return s.nameOf(m) + " does not finish the brief: " + why
+		}
+	}
+	return ""
 }
 
 func (s *subject) delivered(to fact.Status) []Reason {
@@ -703,8 +717,10 @@ func (s *subject) delivered(to fact.Status) []Reason {
 			best = fact.Unknown
 		}
 	}
+	gap := s.unfinished(ms)
 	if best == fact.Unknown {
-		return unknown("delivery-unproven", "implementer", "it is on record that the work was delivered, and history does not show with which merge")
+		said := "it is on record that the work was delivered, and history does not show with which merge"
+		return unknown("delivery-unproven", "implementer", strings.TrimSuffix(said+"; "+gap, "; "))
 	}
 	if why := s.onlyNoted(); why != nil {
 		return why
@@ -718,9 +734,12 @@ func (s *subject) delivered(to fact.Status) []Reason {
 	if s.t.Forge.Unread("prs", tree.OlderPRs) != "" {
 		return unknown("delivery-unknown", "implementer", "this change carries no work for the brief, history names no merge that did, and not every merged pull request was read")
 	}
+	here := s.thisChange()
 	switch {
-	case s.native() && s.moved() && s.thisChange() != nil:
+	case s.native() && s.moved() && here != nil && !slices.ContainsFunc(ms, func(m merge) bool { return m.commit == here.commit }):
 		return held("no-delivery", "implementer", "this change carries work and moves the brief, but its record does not say so; let statusgen write the move, it writes the delivery with it")
+	case gap != "":
+		return held("no-delivery", "implementer", gap+"; land the rest of the work, or say in the brief which changes are parts of it and which files it is about")
 	case len(ms) > 0:
 		return held("no-delivery", "implementer", "the changes on record for this brief hold no work, or somebody calls them a part, or it was taken back after them; land the rest of the work")
 	}
@@ -773,16 +792,29 @@ func (s *subject) wrote(a fact.Actor, converted bool) fact.Result {
 	}
 	out := fact.Fail
 	for _, m := range ms {
-		if !m.sure && !converted {
+		m.sure = m.sure || converted
+		switch m.by(a) {
+		case fact.Pass:
+			return fact.Pass
+		case fact.Unknown:
 			out = fact.Unknown
 		}
-		for _, w := range m.authors {
-			switch a.Same(w) {
-			case fact.Pass:
-				return fact.Pass
-			case fact.Unknown:
-				out = fact.Unknown
-			}
+	}
+	return out
+}
+
+// by tells whether the account wrote part of it. It provably did not only where everybody who did is known.
+func (m merge) by(a fact.Actor) fact.Result {
+	out := fact.Fail
+	if !m.sure {
+		out = fact.Unknown
+	}
+	for _, w := range m.authors {
+		switch a.Same(w) {
+		case fact.Pass:
+			return fact.Pass
+		case fact.Unknown:
+			out = fact.Unknown
 		}
 	}
 	return out

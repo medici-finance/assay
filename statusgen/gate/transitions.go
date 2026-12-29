@@ -24,11 +24,6 @@ const skew = fact.Skew
 // blamed on it nor hidden by it.
 func Transitions(t *tree.Tree) []tree.Finding { return New(t).Transitions() }
 
-// Refused reports whether findings stop a change.
-func Refused(fs []tree.Finding) bool {
-	return slices.ContainsFunc(fs, func(f tree.Finding) bool { return f.Sev == tree.Problem })
-}
-
 func (g *Gate) Transitions() []tree.Finding {
 	c := &change{Gate: g, kept: map[*tree.Brief]bool{}}
 	if g.base == nil {
@@ -276,7 +271,7 @@ func (s *subject) riskOf(ref string) []Reason {
 	case n == 0:
 		return unknown("risk-label", "author", ref+" is in another repository, so nothing here says whether a label there asks for a person"+fix)
 	case s.t.Forge == nil || s.t.Forge.Issues[n] == nil:
-		return unknown("forge-unread", "operator", "the labels of "+ref+" were not read from the forge, so a person may have to decide")
+		return unknown("forge-unread", "operator", "the labels of "+ref+" were not read from the forge"+s.because("issue issue "+strconv.Itoa(n))+", so a person may have to decide")
 	}
 	label, why := s.t.Forge.Issues[n].OwnerLabel(s.people)
 	if label == "" {
@@ -497,7 +492,7 @@ func (c *change) retired(s *subject) {
 		i = c.t.Forge.Issues[n]
 	}
 	if i == nil || i.State == "" {
-		c.add(s.b, ref, unknown("forge-unread", "operator", "the issue "+ref+" was not read from the forge, so nobody can tell whether it is closed and its placeholder may leave the board"))
+		c.add(s.b, ref, unknown("forge-unread", "operator", "the issue "+ref+" was not read from the forge"+c.because("issue issue "+strconv.Itoa(n))+", so nobody can tell whether it is closed and its placeholder may leave the board"))
 	} else if why, unread := i.Lasts(c.people, s.flags.guarded()); unread {
 		c.add(s.b, ref, unknown("retired-open", "operator", "the placeholder of "+ref+" stays, put the file back: "+why))
 	} else if why != "" {
@@ -640,7 +635,7 @@ func (c *change) dropped() {
 		if c.kept[b] {
 			continue
 		}
-		gone := &subject{Gate: c.Gate, b: b, was: b, ids: []fact.ID{b.ID}, flags: flagsOf(b)}
+		gone := &subject{Gate: c.Gate, b: b, was: b, ids: []fact.ID{b.ID}, flags: flagsOf(b), looked: &looked{}}
 		switch {
 		case gone.flags.guarded(), len(b.Holds) > 0:
 			c.add(b, "", gone.needHuman(scopeDrop, "drop", nil))

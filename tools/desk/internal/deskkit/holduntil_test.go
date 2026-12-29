@@ -72,3 +72,14 @@ func TestHoldUntilGate(t *testing.T) {
 		}
 	}
 }
+
+func TestKeepHoldUntil(t *testing.T) {
+	before := "Old text.\n- **Hold-until: #7**\nHold-until: a person\nIt says hold-until somewhere.\n"
+	want := "New text.\n\n- **Hold-until: #7**\n\nHold-until: a person\n"
+	if got := KeepHoldUntil("New text.\n", before); got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	if got := KeepHoldUntil(want, before); got != want {
+		t.Errorf("a second time: %q", got)
+	}
+}

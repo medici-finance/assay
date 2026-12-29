@@ -1,0 +1,36 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "desk-supervision/37",
+  "at": "2026-12-28T08:43:19Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "09b206ccb8ddbac2892b5cd3043d7b43f63c662d",
+  "basis": "recorded",
+  "run": {
+    "tree": "268bbf35f8f4e1e92be902a2b3f05514f7422568",
+    "checks": [
+      {
+        "id": "F2",
+        "hash": "c916d7aa9b8c45d52d7a7fff855dea9b2b3eb3c1",
+        "result": "pass",
+        "answer": {
+          "asked": "3a9bda9f2fc5daa91a9ecd26afa3e59f3e65631f",
+          "path": "tools/desk/cmd/deskperf/reruns_test.go",
+          "lines": "399-424",
+          "reason": "Each fault planted alone in a copy of 09b206ccb8 failed its check's own command, and passed once taken out: 3 at verifyattempts_test.go:97 (credited not last); 4 at reruns_test.go:347 (invalid record was counted); 5 at reruns_test.go:372 (empty perf dir, got 0) and :410 (two agentIds in one window, split evenly); 12 at reruns_test.go:457 (qualified ref joins nothing)."
+        }
+      }
+    ],
+    "started": "2026-12-28T08:43:19Z",
+    "verdict": "pass",
+    "tool": "statusgen v1.0.110",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}

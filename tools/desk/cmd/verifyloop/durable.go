@@ -73,8 +73,7 @@ func newGitDurable(root, repo, role string) *gitDurable {
 		root:     root,
 		maxRetry: 5,
 		run: func(args ...string) (string, error) {
-			b, err := landingCommand(args[0], args[1:]...).CombinedOutput()
-			return string(b), err
+			return deskkit.StdoutOf(landingCommand(args[0], args[1:]...))
 		},
 	}
 	g.push = func() error {

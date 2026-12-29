@@ -126,6 +126,7 @@ var textRiskAnswer = func() map[string]*regexp.Regexp {
 // read as answering a risk question yes when the parsed answer is not yes, so
 // the parser never reads a brief as less risky than that classifier did.
 func textRiskBackstop(block string, r Risk) error {
+	block = withoutProse(block)
 	answers := r.answers()
 	for _, k := range riskKeys {
 		if textRiskAnswer[k].MatchString(block) && !*answers[k] {
@@ -133,6 +134,29 @@ func textRiskBackstop(block string, r Risk) error {
 		}
 	}
 	return nil
+}
+
+// withoutProse drops the checks and the holds of a brief. They were sections of the page, which
+// that classifier never read, and a check may well say "sensitive-data: yes" of another brief.
+// A risk key among them is still refused as misplaced.
+func withoutProse(block string) string {
+	if strings.ContainsAny(block, "\r\u0085\u2028\u2029") {
+		return block // YAML ends a line at these too, so its line numbers are not ours
+	}
+	lines := topLevelKeyLines(block)
+	var out []string
+	drop := false
+	for i, l := range strings.Split(block, "\n") {
+		if i+1 == lines["checks"] && strings.HasPrefix(l, "checks:") || i+1 == lines["holds"] && strings.HasPrefix(l, "holds:") {
+			drop = true
+		} else if l != "" && !strings.ContainsAny(l[:1], " \t") && !strings.HasPrefix(l+" ", "- ") {
+			drop = false // another key, or a quoted text that goes on at the left margin and could be taken for one
+		}
+		if !drop {
+			out = append(out, l)
+		}
+	}
+	return strings.Join(out, "\n")
 }
 
 // lineReader is one of the first-match column-0 line readers the desk tools
@@ -146,6 +170,14 @@ type lineReader struct {
 
 func newLineReader(key, gap string) lineReader {
 	return lineReader{key, regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(key) + `:` + gap + `(.*)$`), false}
+}
+
+// find is where the first match and its value are. Few keys are in a block, and a look for the key is quicker.
+func (r lineReader) find(block string) []int {
+	if !strings.Contains(block, r.key+":") {
+		return nil
+	}
+	return r.re.FindStringSubmatchIndex(block)
 }
 
 // newCommentLineReader is a reader that kept the inline comment.
@@ -218,7 +250,7 @@ func keepReaderValues(block string, values map[string]string) {
 		if !r.keepsComment {
 			continue
 		}
-		loc := r.re.FindStringSubmatchIndex(block)
+		loc := r.find(block)
 		if loc == nil {
 			continue
 		}
@@ -244,8 +276,8 @@ func keepReaderValues(block string, values map[string]string) {
 func lineBackstop(block string, values map[string]string) error {
 	for _, r := range lineReaders {
 		got := ""
-		if m := r.re.FindStringSubmatch(block); m != nil {
-			got = lineValue(r, m[1])
+		if m := r.find(block); m != nil {
+			got = lineValue(r, block[m[2]:m[3]])
 		}
 		if got != values[r.key] {
 			return fmt.Errorf("frontmatter line reads %s differently from the parsed mapping", r.key)
@@ -265,8 +297,8 @@ func LineFields(block string) map[string]string {
 		if _, seen := out[r.key]; seen {
 			continue
 		}
-		if m := r.re.FindStringSubmatch(block); m != nil {
-			out[r.key] = lineValue(r, m[1])
+		if m := r.find(block); m != nil {
+			out[r.key] = lineValue(r, block[m[2]:m[3]])
 		}
 	}
 	return out
@@ -282,31 +314,30 @@ func backstop(block string, f Fields) error {
 	return lineBackstop(block, f.Values)
 }
 
-// misplacedRiskKey returns the first risk-answer key found at any depth in v,
-// which is a value outside the top-level risk mapping.
-func misplacedRiskKey(v interface{}) (string, bool) {
+// findKey returns the first mapping key that bad names, at any depth in v.
+func findKey(v interface{}, bad func(string) bool) (string, bool) {
 	switch x := v.(type) {
 	case map[string]interface{}:
 		for k, child := range x {
-			if isRiskKey(k) {
+			if bad(k) {
 				return k, true
 			}
-			if found, ok := misplacedRiskKey(child); ok {
+			if found, ok := findKey(child, bad); ok {
 				return found, true
 			}
 		}
 	case map[interface{}]interface{}:
 		for k, child := range x {
-			if s, ok := k.(string); ok && isRiskKey(s) {
+			if s, ok := k.(string); ok && bad(s) {
 				return s, true
 			}
-			if found, ok := misplacedRiskKey(child); ok {
+			if found, ok := findKey(child, bad); ok {
 				return found, true
 			}
 		}
 	case []interface{}:
 		for _, child := range x {
-			if found, ok := misplacedRiskKey(child); ok {
+			if found, ok := findKey(child, bad); ok {
 				return found, true
 			}
 		}
@@ -338,39 +369,6 @@ func invisibleText(k string) bool {
 		return true
 	}
 	return strings.IndexFunc(k, invisibleRune) >= 0
-}
-
-// invisibleKey returns the first mapping key, at any depth in v, that contains
-// an invisible rune.
-func invisibleKey(v interface{}) (string, bool) {
-	hasInvisible := invisibleText
-	switch x := v.(type) {
-	case map[string]interface{}:
-		for k, child := range x {
-			if hasInvisible(k) {
-				return k, true
-			}
-			if found, ok := invisibleKey(child); ok {
-				return found, true
-			}
-		}
-	case map[interface{}]interface{}:
-		for k, child := range x {
-			if s, ok := k.(string); ok && hasInvisible(s) {
-				return s, true
-			}
-			if found, ok := invisibleKey(child); ok {
-				return found, true
-			}
-		}
-	case []interface{}:
-		for _, child := range x {
-			if found, ok := invisibleKey(child); ok {
-				return found, true
-			}
-		}
-	}
-	return "", false
 }
 
 // textMarkers are free-text frontmatter markers whose value is shown as
@@ -431,7 +429,7 @@ func ParseMapping(block string) (map[string]interface{}, error) {
 	if err != nil {
 		return nil, err
 	}
-	if found, ok := invisibleKey(map[string]interface{}(values)); ok {
+	if found, ok := findKey(map[string]interface{}(values), invisibleText); ok {
 		return nil, fmt.Errorf("frontmatter key %q contains an invisible character", found)
 	}
 	return values, nil
@@ -462,7 +460,7 @@ func ParseFields(block string) (Fields, error) {
 		if k == "risk" {
 			continue
 		}
-		if found, ok := misplacedRiskKey(v); ok {
+		if found, ok := findKey(v, isRiskKey); ok {
 			return f, fmt.Errorf("risk answer %s under %s must be under the top-level risk mapping", found, k)
 		}
 		switch x := v.(type) {

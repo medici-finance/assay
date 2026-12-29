@@ -39,9 +39,13 @@ func (g *GitLabForge) readCommits(repo ForgeRepo, shas []string, parallel int) [
 		made[i], r = g.readCommit(cl, repo, shas[i], mayList)
 		return r
 	})
+	types := newGitlabTypeCache(g, cl)
 	for i, c := range made { // one after the other: the accounts found are kept in g
 		if out[i].Err == nil {
 			out[i].CommitAccounts = g.commitAccounts(cl, c)
+			for k := range out[i].Changes {
+				out[i].Changes[k].Author = types.resolve(out[i].Changes[k].Author)
+			}
 		}
 	}
 	return out
@@ -141,7 +145,8 @@ func gitlabCommitChange(mr *gitlab.BasicMergeRequest, c *gitlab.Commit) (out Com
 }
 
 func (g *GitLabForge) commitAccounts(cl *gitlab.Client, c *gitlab.Commit) CommitAccounts {
-	return CommitAccounts{SHA: c.ID, Reason: gitlabNoSignature, Author: g.typedAccount(cl, c.AuthorEmail), Committer: g.typedAccount(cl, c.CommitterEmail)}
+	types := newGitlabTypeCache(g, cl)
+	return CommitAccounts{SHA: c.ID, AuthoredAt: gitlabTime(c.AuthoredDate), Reason: gitlabNoSignature, Author: types.resolve(g.typedAccount(cl, c.AuthorEmail)), Committer: types.resolve(g.typedAccount(cl, c.CommitterEmail))}
 }
 
 // typedAccount is the account that an address typed in a commit names, zero when that is none or

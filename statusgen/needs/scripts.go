@@ -15,7 +15,9 @@ var (
 )
 
 // RunsScript reports a command that names a file of verify.d.
-func RunsScript(run string) bool { return scriptRe.MatchString(run) }
+func RunsScript(run string) bool {
+	return strings.Contains(run, "verify.d/") && scriptRe.MatchString(run)
+}
 
 // Scripts are the files of verify.d that run names, and those that these name in turn, by the path
 // they are asked for under. read gives nil for a file that is not there. Files elsewhere are the

@@ -3,6 +3,7 @@ package scaffold
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -138,6 +139,25 @@ func TestAnIgnoredBoardIsRefused(t *testing.T) {
 	}
 	if code, _, errs := start(dir, "", false); code != 1 || len(written(t, dir)) != 1 || !strings.Contains(errs, ".gitignore:1") {
 		t.Errorf("exit %d: %s", code, errs)
+	}
+}
+
+// Outside git nothing is ignored. When git fails for another reason, nobody knows.
+func TestWhatGitIgnoresMayBeUnknown(t *testing.T) {
+	if _, err := Ignored(t.TempDir()); !errors.Is(err, ErrNoRepo) {
+		t.Errorf("in no repository: %v", err)
+	}
+	dir := repo(t, "n", "")
+	if out, err := Ignored(dir); err != nil || len(out) > 0 {
+		t.Errorf("nothing is ignored: %q %v", out, err)
+	}
+	for _, name := range []string{"index", "HEAD"} {
+		if err := os.WriteFile(filepath.Join(dir, ".git", name), []byte("broken"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := Ignored(dir); err == nil || errors.Is(err, ErrNoRepo) {
+			t.Errorf("git cannot read its %s: %q %v", name, out, err)
+		}
 	}
 }
 

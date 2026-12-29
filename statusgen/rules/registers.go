@@ -1,6 +1,7 @@
 package rules
 
 import (
+	"cmp"
 	"maps"
 	"path"
 	"slices"
@@ -295,7 +296,6 @@ const (
 	parkFor     = 90 // days a finding may be parked at a time
 	untriaged   = 3  // days before an untriaged intake entry is debt
 	unscoped    = 7  // days before scoped intake must have its stream
-	unanswered  = 7  // days an accepted requirement may have no brief
 	proofNeeded = "2026-10-08"
 )
 
@@ -450,6 +450,8 @@ func intakeWaits(t *tree.Tree, report emit) {
 	}
 }
 
+// requirementWaits lists the gravest first. One without a valid impact has a problem of its own and
+// comes last.
 func requirementWaits(t *tree.Tree, report emit) {
 	asked := map[string]bool{}
 	for _, b := range t.ByID {
@@ -457,10 +459,20 @@ func requirementWaits(t *tree.Tree, report emit) {
 			asked[r[strings.LastIndex(r, ":")+1:]] = true
 		}
 	}
-	for _, r := range t.Reg.Requirements {
-		if with(r.Fields, "status", "accepted") && !asked[r.ID] && age(t, r) > unanswered {
-			onPath(r.Path, report)("briefs", "it was accepted %s ago and no brief works on it.", plural(age(t, r), "day"))
+	gravest := []string{"critical", "major", "minor", "unknown"}
+	grave := func(r tree.Record) int {
+		if i := slices.Index(gravest, strings.ToLower(meta(r.Fields).str("impact"))); i >= 0 {
+			return i
 		}
+		return len(gravest) - 1
+	}
+	left := slices.DeleteFunc(slices.Clone(t.Reg.Requirements), func(r tree.Record) bool { return !with(r.Fields, "status", "accepted") || asked[r.ID] })
+	slices.SortStableFunc(left, func(a, b tree.Record) int { return cmp.Or(grave(a)-grave(b), cmp.Compare(a.ID, b.ID)) })
+	for i, r := range left {
+		onPath(r.Path, func(f tree.Finding) {
+			f.Order = i
+			report(f)
+		})("briefs", "its impact is %s, it is %s old and accepted, and no brief works on it.", gravest[grave(r)], plural(max(0, age(t, r)), "day"))
 	}
 }
 

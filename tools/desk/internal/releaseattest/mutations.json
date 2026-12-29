@@ -113,7 +113,7 @@
       "name": "bundle downloader drops its bound",
       "file": "cmd/deskinstall/install.go",
       "old": "return httpGet(url, releaseattest.MaxBundleBytes)",
-      "new": "return httpGet(url, 0)"
+      "new": "return httpGet(url, 1<<60)"
     }
   ]
 }

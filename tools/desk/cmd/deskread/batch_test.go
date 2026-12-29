@@ -56,7 +56,7 @@ var appByREST = obj{"login": "some-app[bot]", "id": 8, "type": "Bot"}
 // hubCommit is signed by an app, whose account only the single read names.
 func hubCommit(i int) obj {
 	by := obj{"email": "8+some-app[bot]@example.test", "user": nil}
-	return obj{"__typename": "PullRequestCommit", "commit": obj{"__typename": "Commit", "oid": fullSHA(i), "signature": obj{"isValid": true, "state": "VALID"}, "author": by, "committer": by, "rest": appByREST}}
+	return obj{"__typename": "PullRequestCommit", "commit": obj{"__typename": "Commit", "oid": fullSHA(i), "authoredDate": at(i), "signature": obj{"isValid": true, "state": "VALID"}, "author": by, "committer": by, "rest": appByREST}}
 }
 
 func closing(kind string, by any, reason any) obj {
