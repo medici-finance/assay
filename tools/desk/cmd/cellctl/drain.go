@@ -268,6 +268,19 @@ func (l *interimLifecycle) drain(o drainOpts) drainReport {
 	return rep
 }
 
+// afterDrainConfirm completes the result of the confirmed stops with what the drain measured: the
+// roles, and the desks that wrote no record. It lifts the drain's own stops once every stop applied.
+func (l *interimLifecycle) afterDrainConfirm(rep drainReport, r *cellop.Result) {
+	r.Roles = rep.Result.Roles
+	if r.Outcome != cellop.OK {
+		return
+	}
+	if r.Detail == nil {
+		r.Detail = rep.Result.Detail
+	}
+	l.liftAfterStop(stoppedRoles(r))
+}
+
 // drainPollWait is the sleep before the drain's next pass: the timeout's poll interval, the
 // handoff wait's shorter one while a desk's record is awaited, and never past the moment a
 // desk's wait or the timeout ends.
@@ -793,16 +806,7 @@ func drainCmd() *cobra.Command {
 		if len(rep.Confirm) == 0 {
 			emitAndExit(cmd, rep.Result)
 		}
-		earlier, drained := rep.Result.Actions, rep.Result.Roles
-		planAndApply(cmd, c, "drain", rep.Confirm, earlier, func(c *Cell, r *cellop.Result) {
-			r.Roles = drained
-			if r.Outcome == cellop.OK {
-				if r.Detail == nil {
-					r.Detail = rep.Result.Detail
-				}
-				lc.liftAfterStop(stoppedRoles(r))
-			}
-		})
+		planAndApply(cmd, c, "drain", rep.Confirm, rep.Result.Actions, func(_ *Cell, r *cellop.Result) { lc.afterDrainConfirm(rep, r) })
 		return nil
 	}
 	return cmd

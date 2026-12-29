@@ -1,5 +1,5 @@
 {
-  "test": "go test ./cmd/cellctl -count=1 -timeout 300s -run '^(TestLifecycleTransitions|TestResumeLeavesForeignStops|TestRecordedResumeNotExecuted|TestPerRoleDownClosesOneSurface|TestIdleSignalPerMode|TestDrainWaitsForInFlight|TestDrainTimeoutDoesNotStop|TestInterimMappingPinned|TestDrainEmitsCellOpV1|TestPauseResumeDrainRefuseOffTTY|TestDrainNowInteractiveOnly|TestPerRoleDownRefusesUnpausedRole|TestLiftAfterStopUsesAppliedStops|TestPlanActionRoleChecked|TestSurfaceLabelPerCockpit|TestReceiptNameOldHerdrLabel|TestHerdrDownNewLabel|TestHerdrDownOldLabel|TestHerdrDownForeignLabel|TestDrainWaitsForEveryDeskAtOnce|TestDrainTimeoutCoversHandoffWait|TestDrainTimeoutKeepsBusyNamesSilent|TestDrainDeskBusyAgainStaysUp|TestDrainKeepsDesksOwnRecord|TestTmuxWindowsFields|TestTmuxUnreadableIsNotAbsent|TestTmuxFieldsReadInOnePlace|TestTmuxWindowsAnyLocale|TestTmuxForeignColonNotOurs|TestSessionNameColonRefused|TestDrainNowNamesSilent|TestDrainRoleEndsWhileAsked|TestDrainOldRecordIsNotNew|TestDrainUnreadableOffersNoStop)$'",
+  "test": "go test ./cmd/cellctl -count=1 -timeout 300s -run '^(TestLifecycleTransitions|TestResumeLeavesForeignStops|TestRecordedResumeNotExecuted|TestPerRoleDownClosesOneSurface|TestIdleSignalPerMode|TestDrainWaitsForInFlight|TestDrainTimeoutDoesNotStop|TestInterimMappingPinned|TestDrainEmitsCellOpV1|TestPauseResumeDrainRefuseOffTTY|TestDrainNowInteractiveOnly|TestPerRoleDownRefusesUnpausedRole|TestLiftAfterStopUsesAppliedStops|TestPlanActionRoleChecked|TestSurfaceLabelPerCockpit|TestReceiptNameOldHerdrLabel|TestHerdrDownNewLabel|TestHerdrDownOldLabel|TestHerdrDownForeignLabel|TestDrainWaitsForEveryDeskAtOnce|TestDrainTimeoutCoversHandoffWait|TestDrainTimeoutKeepsBusyNamesSilent|TestDrainDeskBusyAgainStaysUp|TestDrainKeepsDesksOwnRecord|TestTmuxWindowsFields|TestTmuxUnreadableIsNotAbsent|TestTmuxFieldsReadInOnePlace|TestTmuxWindowsAnyLocale|TestTmuxForeignColonNotOurs|TestSessionNameRefused|TestDrainNowNamesSilent|TestDrainRoleEndsWhileAsked|TestDrainOldRecordIsNotNew|TestDrainUnreadableOffersNoStop|TestDrainDownRoleGetsNoRecord|TestDrainSameSecondRecordCounts|TestDrainFailedStopOffersNoStop|TestDrainWaitEndsOnTime|TestDrainConfirmedNamesSilent|TestTmuxTargetsAreExact|TestTmuxNeighbourSessionUntouched)$'",
   "control": {
     "name": "invert the one-close assertion",
     "file": "cmd/cellctl/lifecycle_test.go",
@@ -212,15 +212,15 @@
       "new": "\tf := strings.SplitN(line, \"\\t\", 4)"
     },
     {
-      "name": "11d session-name-colon: the loader takes a session name with a colon",
+      "name": "11d session-name-refused: the loader takes a session name tmux cannot find",
       "file": "cmd/cellctl/cell.go",
-      "old": "\tif strings.Contains(c.Session, \":\") {",
+      "old": "\tif !sessionNameOK(c.Session) {",
       "new": "\tif false {"
     },
     {
-      "name": "11e session-name-colon: set writes a session name with a colon",
+      "name": "11e session-name-refused: set writes a session name tmux cannot find",
       "file": "cmd/cellctl/set.go",
-      "old": "\t\tif strings.Contains(value, \":\") {",
+      "old": "\t\tif !sessionNameOK(value) {",
       "new": "\t\tif false {"
     },
     {
@@ -258,6 +258,60 @@
       "file": "cmd/cellctl/drain.go",
       "old": "\t\t\t\tr.Next = []string{\"cellctl resume \" + cell}\n\t\t\t\trep.Result, rep.Confirm = r, nil",
       "new": "\t\t\t\tr.Next = []string{\"cellctl resume \" + cell}\n\t\t\t\trep.Result = r"
+    },
+    {
+      "name": "12d drain-down-gets-no-record: a role that was down gets a record",
+      "file": "cmd/cellctl/drain.go",
+      "old": "if rd.Mode != \"down\" || waiting {",
+      "new": "if true {"
+    },
+    {
+      "name": "12e drain-same-second-record: a record of the same second is refused",
+      "file": "cmd/cellctl/lifecycle.go",
+      "old": "!st.ModTime().Before(since.Truncate(time.Second))",
+      "new": "!st.ModTime().Before(since)"
+    },
+    {
+      "name": "12f drain-failed-stop-offers-none: stops are offered after one failed",
+      "file": "cmd/cellctl/drain.go",
+      "old": "\t\t\t\tr.Roles = drainRoles(targets, state, last)\n\t\t\t\trep.Result, rep.Confirm = r, nil",
+      "new": "\t\t\t\tr.Roles = drainRoles(targets, state, last)\n\t\t\t\trep.Result = r"
+    },
+    {
+      "name": "13a tmux-exact-target: the start of a longer name will do",
+      "file": "cmd/cellctl/tmux_target.go",
+      "old": "return \"=\" + session + \":\" }",
+      "new": "return session + \":\" }"
+    },
+    {
+      "name": "13b tmux-exact-target: a target without the colon",
+      "file": "cmd/cellctl/tmux_target.go",
+      "old": "return \"=\" + session + \":\" }",
+      "new": "return \"=\" + session }"
+    },
+    {
+      "name": "13c tmux-exact-target: down ends whatever a bare name finds",
+      "file": "cmd/cellctl/down.go",
+      "old": "\"kill-session\", \"-t\", tmuxTarget(c.Session)",
+      "new": "\"kill-session\", \"-t\", c.Session"
+    },
+    {
+      "name": "12g drain-wait-ends-on-time: a desk's wait ends at the next poll",
+      "file": "cmd/cellctl/drain.go",
+      "old": "\t\twait = min(wait, until.Sub(now))",
+      "new": "\t\t_ = until"
+    },
+    {
+      "name": "12h drain-confirmed-names-silent: the confirmed result drops the names",
+      "file": "cmd/cellctl/drain.go",
+      "old": "\t\tr.Detail = rep.Result.Detail",
+      "new": "\t\tr.Detail = nil"
+    },
+    {
+      "name": "13d session-name-refused: a dot is taken",
+      "file": "cmd/cellctl/cell.go",
+      "old": "strings.ContainsAny(name, \":.\")",
+      "new": "strings.ContainsAny(name, \":\")"
     }
   ]
 }
