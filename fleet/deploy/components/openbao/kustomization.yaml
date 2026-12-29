@@ -1,0 +1,6 @@
+# What the controller needs to read the pool of Codex logins from OpenBao (MODEL_LOGIN=codex): a token of its own service account that is
+# meant for OpenBao alone, and OpenBao's CA. install.sh adds this by itself; see SETUP.md, "With a pool of Codex logins".
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+patches:
+  - path: controller.yaml

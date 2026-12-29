@@ -422,6 +422,10 @@ func settings() (need map[string]string, cfg control.Config, scfg server.Config,
 		if cfg.WorkerEnv["FLEET_AGENT_CMD"] != "" {
 			errs = append(errs, errors.New("with MODEL_LOGIN=codex the workers run Codex: leave WORKER_ENV_FLEET_AGENT_CMD empty"))
 		}
+		if strings.HasPrefix(cfg.Model, "claude-") {
+			errs = append(errs, fmt.Errorf("MODEL %s is a model of Anthropic: name one that Codex can use, or leave MODEL empty and Codex chooses", cfg.Model))
+			break
+		}
 		errs = append(errs, scfg.SetCodex(cfg.Model, os.Getenv("MODEL_PRICES"), cfg.CodexRuns))
 	default:
 		errs = append(errs, fmt.Errorf("MODEL_LOGIN must be key, subscription or codex, not %q", v))
