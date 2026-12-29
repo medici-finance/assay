@@ -1455,6 +1455,8 @@ class OtherRepositoriesTests(unittest.TestCase):
                      r"\n    environment: .*", r"\n    runs-on: .*", r"\n      max-parallel: .*", r"\w+-?\w+: \$\{\{ secrets\.\w+ \}\}"):
             self.assertEqual(re.findall(same, text), re.findall(same, staged), same)
             self.assertTrue(re.findall(same, text), same)
+        # The jobs' own token only reads: the top of the file for the first job, and this for the merging one.
+        self.assertEqual(re.findall(r"\n    permissions:\n((?:      .*\n)+)", text), ["      contents: read\n"])
         self.assertEqual(set(re.findall(r"uses: (\S+)", text)), set(re.findall(r"uses: (\S+)", staged)))
         for job in ("discover", "merge"):
             self.assertIn("\n  " + job + ":\n", text)
