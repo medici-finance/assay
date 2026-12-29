@@ -1,0 +1,86 @@
+package cellcache
+
+import (
+	"fmt"
+	"path/filepath"
+	"strings"
+
+	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
+)
+
+// entryLimit is the entry budget of one cache pass, per tree: the largest one,
+// unless ASSAY_MAINTENANCE_ENTRY_LIMIT sets another. A pass that gives up at the
+// limit records that it could not measure, and no launch leans on that record,
+// so a limit that a cache within its byte budget can reach stops the cell. What
+// the budget bounds is memory, and the time the lock is held while a trim lists
+// entries or whole roots are removed; the measuring walk does not hold the lock.
+func entryLimit() (int, error) {
+	return deskkit.MaintenanceEntryLimitOr(deskkit.MaintenanceEntriesMax)
+}
+
+// partial is the reason of a pass that did not measure or clean in full: what
+// failed, how much space a launch is short of, and the command that helps.
+func (m *manager) partial(what string, r Report) string {
+	parts := []string{what + ": " + failureText(r.Failures)}
+	free := r.After.AvailableBytes
+	if free == nil {
+		free = r.Before.AvailableBytes
+	}
+	if short := m.p.freeShort(free); short > 0 {
+		parts = append(parts, fmt.Sprintf("free space is %s short: a launch needs %s, the floor plus a quarter of the budget, and has %s", sized(short), sized(m.p.freeNeed()), sized(*free)))
+	}
+	return strings.Join(append(parts, m.partialRemedy(r.Failures)), "; ")
+}
+
+// partialRemedy names the command that helps after the failures of a pass. Only
+// the entry limit needs more than another clean.
+func (m *manager) partialRemedy(failures []string) string {
+	var empty []string
+	wide := false
+	for _, f := range failures {
+		if !strings.Contains(f, deskkit.ErrScanLimit.Error()) || strings.Contains(f, deskkit.ErrScanDepth.Error()) {
+			continue
+		}
+		wide = true
+		for _, tree := range []struct{ name, env, flag string }{{"build", "GOCACHE", "-cache"}, {"mod", "GOMODCACHE", "-modcache"}} {
+			if strings.HasPrefix(f, "measure "+tree.name+":") {
+				path := strings.ReplaceAll(filepath.Join(m.p.Root, tree.name), "'", `'\''`)
+				empty = append(empty, fmt.Sprintf("%s='%s' go clean %s", tree.env, path, tree.flag))
+			}
+		}
+	}
+	switch {
+	case wide && m.inventoryLimit() < deskkit.MaintenanceEntriesMax:
+		return fmt.Sprintf("run ASSAY_MAINTENANCE_ENTRY_LIMIT=%d %s before retrying launch", deskkit.MaintenanceEntriesMax, cleanCommand)
+	case len(empty) > 0:
+		return fmt.Sprintf("the entry limit is already the largest, so with no live consumer empty the cache with %s, then %s", strings.Join(empty, " and "), cleanFirst)
+	}
+	return cleanFirst
+}
+
+// failureText is the failures on one line: the first few, and how many more.
+func failureText(failures []string) string {
+	const shown = 3
+	var out []string
+	for i, f := range failures {
+		if i == shown {
+			out = append(out, fmt.Sprintf("and %d more", len(failures)-shown))
+			break
+		}
+		out = append(out, clip(strings.ReplaceAll(f, "\n", ", ")))
+	}
+	return strings.Join(out, ", ")
+}
+
+// sized is n for a person: bytes, and from 0.1 GB on also GB, rounded up.
+func sized(n uint64) string {
+	const tenth = 100_000_000
+	if n < tenth {
+		return fmt.Sprintf("%d bytes", n)
+	}
+	t := n / tenth
+	if n%tenth > 0 {
+		t++
+	}
+	return fmt.Sprintf("%d bytes (%d.%d GB)", n, t/10, t%10)
+}

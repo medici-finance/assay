@@ -672,6 +672,66 @@
       "file": "internal/cellcache/admit.go",
       "old": "rep.Outcome == \"storage-deferred\" && pressure(a, p) {",
       "new": "false && pressure(a, p) {"
+    },
+    {
+      "name": "a pass gives up at the default entry budget of other maintenance",
+      "file": "internal/cellcache/partial.go",
+      "old": "MaintenanceEntryLimitOr(deskkit.MaintenanceEntriesMax)",
+      "new": "MaintenanceEntryLimitOr(deskkit.MaintenanceEntries)"
+    },
+    {
+      "name": "an incomplete pass does not say what failed",
+      "file": "internal/cellcache/partial.go",
+      "old": "what + \": \" + failureText(r.Failures)",
+      "new": "what"
+    },
+    {
+      "name": "an incomplete pass does not say how much space is missing",
+      "file": "internal/cellcache/partial.go",
+      "old": "short > 0 {\n\t\tparts",
+      "new": "short > 1<<62 {\n\t\tparts"
+    },
+    {
+      "name": "the entry limit is not named as what helps",
+      "file": "internal/cellcache/partial.go",
+      "old": "case wide && m.inventoryLimit()",
+      "new": "case false && m.inventoryLimit()"
+    },
+    {
+      "name": "a tree that is too deep is offered a larger entry limit",
+      "file": "internal/cellcache/partial.go",
+      "old": " || strings.Contains(f, deskkit.ErrScanDepth.Error())",
+      "new": ""
+    },
+    {
+      "name": "no way out is named at the largest entry limit",
+      "file": "internal/cellcache/partial.go",
+      "old": "case len(empty) > 0:",
+      "new": "case false:"
+    },
+    {
+      "name": "a refusal hides what failed in the recorded pass",
+      "file": "internal/cellcache/admit.go",
+      "old": "if len(rep.Failures) > 0 {\n\t\t\treturn no(",
+      "new": "if false {\n\t\t\treturn no("
+    },
+    {
+      "name": "a launch asks for the clean it has just run",
+      "file": "cmd/cellctl/cache.go",
+      "old": "\t\td.AfterClean()",
+      "new": "\t\t_ = d"
+    },
+    {
+      "name": "a launch refusal leaves the cell's name to the reader",
+      "file": "cmd/cellctl/cache.go",
+      "old": "strings.ReplaceAll(e.err.Error(), \"<cell>\", e.cell)",
+      "new": "e.err.Error()"
+    },
+    {
+      "name": "a missing size in GB is rounded down",
+      "file": "internal/cellcache/partial.go",
+      "old": "if n%tenth > 0 {",
+      "new": "if false {"
     }
   ]
 }

@@ -371,7 +371,7 @@ func (m *manager) check(dry bool) Report {
 func (m *manager) checkMode(dry, wipe bool) Report {
 	r := Report{Schema: schema, Policy: m.p, Filesystem: filesystemName(m.dev), DryRun: dry, Outcome: "checked-clean", Wipe: wipe}
 	if m.scanLimit == 0 {
-		limit, err := deskkit.MaintenanceEntryLimit()
+		limit, err := entryLimit()
 		if err != nil {
 			r.Outcome = "could-not-check"
 			r.Reason = err.Error()
@@ -384,7 +384,7 @@ func (m *manager) checkMode(dry, wipe bool) Report {
 	r.Before, r.Failures = m.measure()
 	if m.lock == nil {
 		r.Outcome = "could-not-check"
-		r.Reason = "cache custody unavailable after inventory"
+		r.Reason = m.partial("cache custody unavailable after inventory", r)
 		return r
 	}
 	if m.refreshPolicy {
@@ -523,7 +523,7 @@ func (m *manager) checkMode(dry, wipe bool) Report {
 	// cache until a second, identical measurement replaces the record.
 	if len(r.Failures) > 0 {
 		r.Outcome = "could-not-check"
-		r.Reason = "partial cache measurement or cleanup; inspect failures"
+		r.Reason = m.partial("partial cache measurement or cleanup", r)
 	} else if pressure(r.After, m.p) {
 		r.Outcome = "storage-deferred"
 		r.Reason = fmt.Sprintf("cache uses %d logical bytes (budget %d); filesystem has %d available bytes (floor %d); active consumers %d", *r.After.LogicalBytes, m.p.Budget, *r.After.AvailableBytes, m.p.Floor, len(r.SkippedActive))
@@ -624,7 +624,7 @@ func (m *manager) trimBuild(now time.Time, est, target int64, aged bool) trimRes
 				continue
 			}
 			if len(cands) >= m.inventoryLimit() {
-				return trimResult{err: deskkit.ErrScanLimit}
+				return trimResult{err: fmt.Errorf("%w: more than %d entries", deskkit.ErrScanLimit, m.inventoryLimit())}
 			}
 			cands = append(cands, trimCandidate{path: sub + "/" + name, mtime: fi.ModTime()})
 		}
@@ -693,14 +693,19 @@ func highWater(v Measurement, p Policy) bool {
 // margin precheck refuses on), or zero when it does not, when free space or
 // size is unknown, or when the configured floor makes the margin unsatisfiable.
 func (p Policy) marginShort(v Measurement) uint64 {
-	if v.LogicalBytes == nil || v.AvailableBytes == nil {
+	if v.LogicalBytes == nil {
 		return 0
 	}
+	return p.freeShort(v.AvailableBytes)
+}
+
+// freeShort is marginShort for free space alone, whatever is known of the size.
+func (p Policy) freeShort(free *uint64) uint64 {
 	need := p.freeNeed()
-	if need < p.Floor || *v.AvailableBytes >= need {
+	if free == nil || need < p.Floor || *free >= need {
 		return 0
 	}
-	return need - *v.AvailableBytes
+	return need - *free
 }
 
 // marginTarget is the logical size a trim must reach to take short bytes off
@@ -1503,5 +1508,5 @@ func (m *manager) inventoryLimit() int {
 	if m.scanLimit > 0 {
 		return m.scanLimit
 	}
-	return deskkit.MaintenanceEntries
+	return deskkit.MaintenanceEntriesMax
 }

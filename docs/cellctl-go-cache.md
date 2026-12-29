@@ -411,7 +411,7 @@ records a `storage-deferred` report instead and starts no child.
 On an existing root, enrollment never runs the clean itself, for three
 reasons:
 
-- The clean is a full inventory, up to 262,144 entries by default, and may
+- The clean is a full inventory, up to 1,048,576 entries per tree, and may
   trim or remove roots. Running it at enrollment would make each child start,
   down to a small scratch task, cost a maintenance pass.
 - The clean releases the lock while it walks and discards its pass when a
@@ -506,8 +506,22 @@ up cache clean: recorded size 900000 is within a quarter of budget 800000; logic
 ```
 
 If the cache is still over its margin after that clean, or the clean itself
-cannot finish, up refuses as before: `up preparation: storage-deferred: …; no
-windows launched`. Up never cleans twice or loops. Every other refusal goes
+cannot finish, up refuses: `up preparation: storage-deferred: …; no windows
+launched`. A refusal after a clean that finished gives what is left to do, not
+the clean that just ran. A refusal after one that could not finish says
+
+- what failed, the first three failures and how many more;
+- how much free space a launch is short of, in bytes and in GB, when it is;
+- the command to run, with the cell's name in it.
+
+For example, with `ASSAY_MAINTENANCE_ENTRY_LIMIT=262144` set and a cache wider than that:
+
+```text
+cellctl: up preparation: storage-deferred: partial cache measurement or cleanup: measure build: maintenance inventory limit exceeded; accounting incomplete: more than 262144 entries; free space is 1893027840 bytes (1.9 GB) short: a launch needs 37580963840 bytes (37.6 GB), the floor plus a quarter of the budget, and has 35687936000 bytes (35.7 GB); run ASSAY_MAINTENANCE_ENTRY_LIMIT=1048576 cellctl cache example clean before retrying launch; inspect cellctl cache example status, then retry the same item (nothing claimed); no windows launched
+```
+
+That pass is recorded as incomplete, so the next launch refuses on the record,
+names the failure again and asks for a clean. Up never cleans twice or loops. Every other refusal goes
 back to the operator untouched:
 
 - corrupt accounting;
@@ -539,7 +553,7 @@ A measurement that is only stale, with no bound set and every other check
 passing, needs no re-measure: it admits as described under "Consumer
 enrollment and the recorded measurement". When a stale measurement fails one
 of those other checks, the refusal is of the old estimate, so the launch
-re-measures and the fresh numbers decide.
+re-measures and the fresh numbers decide. Its refusals say the same as up's.
 Consumer enrollment and `cellctl cache-run` still refuse an invalid measurement,
 or one past the bound, and leave the clean to the operator. These launches never clean for size or
 free-space pressure on a fresh measurement, never re-measure twice and never
@@ -628,8 +642,8 @@ prints no `--- FAIL:` and judges nothing: a mutant no other package catches is
 timeouts is reported `COULD-NOT-CHECK` for those packages rather than as a broken
 harness. The spec's `-timeout` is sized to its slowest package (the cache package
 took about 180s on a loaded developer host, so it is 600s). A full run takes
-hours, not minutes: it runs the suite 90 times (the baseline, the control and the
-spec's 88 mutations), each run about as long as its slowest package, and each one
+hours, not minutes: it runs the suite 123 times (the baseline, the control and the
+spec's 121 mutations), each run about as long as its slowest package, and each one
 is capped by the suite limit above, by default 1200s for the shipped spec. A
 `--shard i/n` slice still runs the baseline and the control. The gate exits 1 on
 any `MISSED` or `COULD-NOT-MUTATE`, and on a could-not-check baseline. The spec's
@@ -671,10 +685,10 @@ check, not a storage reservation or active-task quota; other writers can consume
 space after admission. It does not measure arbitrary custom output destinations.
 An explicit nonzero floor on an unsupported platform fails closed.
 
-Maintenance inventory streams directory entries, with a limit of 262,144 entries per tree/list and 64 directory levels. Incomplete accounting reports could-not-check; it grants no fresh clean report, cleanup permission or launch admission. Candidate accumulation is bounded by the same entry limit.
+Cache maintenance streams directory entries, with a limit of 1,048,576 entries per tree/list and 64 directory levels. A cache within a budget of 100 GiB can hold more than the 262,144 entries that other maintenance allows by default, and a pass that gives up records that it could not measure, so every later launch refuses. What the limit bounds is memory, and the time the cache lock is held while a trim lists its entries or whole roots are removed; the walk that measures does not hold the lock. Incomplete accounting reports could-not-check; it grants no fresh clean report, cleanup permission or launch admission. Candidate accumulation is bounded by the same entry limit.
 
-For an inventory wider than the default, explicitly raise the maintenance-only budget, for example `ASSAY_MAINTENANCE_ENTRY_LIMIT=524288 cellctl cache house clean` (or the existing scratch sweep command). Values must be 1 through 1,048,576. Invalid values and exhausted budgets fail closed; there is no unlimited fallback. This setting does not change retained-data protections, per-role authority or launch pressure policy. Trees beyond the finite ceiling or depth limit remain incomplete and require owner-assisted layout correction.
+`ASSAY_MAINTENANCE_ENTRY_LIMIT` sets another limit for one command, 1 through 1,048,576, so for the cache it can only lower it. A cache with more entries than that has to be emptied with no live consumer; the refusal prints the `go clean` command for the tree. Invalid values and exhausted budgets fail closed; there is no unlimited fallback. This setting does not change retained-data protections, per-role authority or launch pressure policy. Trees beyond the finite ceiling or depth limit remain incomplete and require owner-assisted layout correction.
 
 The existing cadence supervisor triggers this cache maintenance between completed passes and again at the due boundary when accounting is dirty, stale or otherwise cannot be proved clean. It retains the same owner’s finite inventory and reclamation checks. Interactive mode (`--cadence off`) and initial bounded startup still require operator `cache clean` when accounting refuses, except that `cellctl up` runs that clean itself once on a size, free-space or measurement deferral (see "`cellctl up` cleans once on a reclaimable deferral"), and desk and scratch launches run it once only on an unstamped, future-dated or missing measurement, one past the policy's freshness bound, or one older than five minutes that another check refused (see "Desk and scratch launches re-measure once"). Scratch diagnostic retention remains operator-triggered; no new background service is installed.
 
-The default entry budget covers the representative fixture with 150,000 compiler-cache entries and 75,000 module-cache entries. The override remains finite; it is a maintenance resource budget, not a launch-policy or retention override.
+The tests measure a cache with 262,145 compiler-cache entries and 75,000 module-cache entries in full with the default limit. The override remains finite; it is a maintenance resource budget, not a launch-policy or retention override.

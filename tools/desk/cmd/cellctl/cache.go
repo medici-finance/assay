@@ -123,12 +123,33 @@ func (c *Cell) prepareLaunchOnce(label string, acts func(cellcache.Report) bool)
 	fresh, err := c.prepareLaunch()
 	var d *cellcache.Deferred
 	if err == nil || !errors.As(err, &d) || !acts(d.Report) {
-		return fresh, err
+		return fresh, c.namesCell(err)
 	}
 	if err := c.launchCacheClean(label, d.Report.Reason); err != nil {
-		return false, err
+		return false, c.namesCell(err)
 	}
-	return c.prepareLaunch()
+	fresh, err = c.prepareLaunch()
+	if errors.As(err, &d) {
+		d.AfterClean()
+	}
+	return fresh, c.namesCell(err)
+}
+
+// cellNamed is an error whose text has this cell's name where the cache, which
+// does not know it, wrote <cell>: a command in it can be pasted.
+type cellNamed struct {
+	err  error
+	cell string
+}
+
+func (e cellNamed) Error() string { return strings.ReplaceAll(e.err.Error(), "<cell>", e.cell) }
+func (e cellNamed) Unwrap() error { return e.err }
+
+func (c *Cell) namesCell(err error) error {
+	if err == nil || c.Name == "" {
+		return err
+	}
+	return cellNamed{err, c.Name}
 }
 
 // launchCacheClean is the one clean a launch may run: the same Check, not dry,
@@ -212,7 +233,7 @@ func cmdCache(cell string, args []string) {
 		die("cache report: %v", e)
 	}
 	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
+		fmt.Fprintln(os.Stderr, c.namesCell(err))
 		exitWith(6)
 	}
 }
