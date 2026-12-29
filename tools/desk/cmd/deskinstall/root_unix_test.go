@@ -119,7 +119,10 @@ func TestApartGivesNothingOfItsOwn(t *testing.T) {
 			t.Fatal(err)
 		}
 		_, _ = out.Seek(0, io.SeekStart)
-		err := runApart(start, "'"+os.Args[0]+"' -test.run='^TestApartFixture$'", out, out)
+		first := func(ctx context.Context, script string) *exec.Cmd { // what su itself can read
+			return start(ctx, `read -r x; [ -z "$x" ] || echo "su can read: $x"; `+script)
+		}
+		err := runApart(first, "'"+os.Args[0]+"' -test.run='^TestApartFixture$'", out, out)
 		if b, _ := os.ReadFile(out.Name()); err != nil || string(b) != want {
 			t.Errorf("%s: got %q (%v), want %q", name, b, err, want)
 		}

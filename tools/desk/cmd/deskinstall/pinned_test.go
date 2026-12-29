@@ -468,7 +468,10 @@ func TestPinnedStartsOnlyTheSystemsPrograms(t *testing.T) {
 	env := os.Environ()
 	slices.Sort(env)
 	if want := []string{"HTTPS_PROXY=http://proxy.invalid:1", "PATH=" + deskkit.DeskPath}; !slices.Equal(env, want) {
-		t.Errorf("environment %q, want %q", env, want)
+		for i := range env { // a value may be a secret
+			env[i], _, _ = strings.Cut(env[i], "=")
+		}
+		t.Errorf("environment has %q, want exactly %q", env, want)
 	}
 }
 
