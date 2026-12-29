@@ -346,16 +346,18 @@ sed -n '/^cellctl: drain/,$p' "$T/log/drain.log" | tr -d '\r' | sed "s#$T#<scrat
 assert "the drain exits 0, outcome ok" '[[ "$(cat "$T/op/drain.rc")" == 0 ]] && grep -q "^cellctl: drain $CELL: ok" "$T/log/drain.log"'
 assert "the claim is released" '! claim_held && said worker-desk claim-released'
 assert "the drain took at least the ${HOLD}s hold and less than its 2m timeout" '[[ "$(op_took drain)" -ge "$HOLD" && "$(op_took drain)" -lt 120 ]]'
+# A program ends a moment after its window is closed, so give it that moment before looking. One in
+# state Z has ended, too: only the machine's first process has not taken note of it yet.
+until_true 10 '[[ -z "$(owned_pids)" ]]' || true
 for r in $ROLES; do
   h="$C/run/handoff/$r.md"
   assert "$r handed over: its own record, all five sections" \
     '[[ -f "$h" ]] && grep -q "^- written-by: $CELL-$r-" "$h" && grep -q "handoff:$r ok: .*(written by the desk)" "$T/log/drain.log" &&
      grep -q "^# Handoff: $r in cell $CELL" "$h" && grep -q "^## Claims" "$h" && grep -q "^## Open PRs" "$h" && grep -q "^## Pending decision" "$h" && grep -q "^## Activity" "$h"'
   assert "$r stopped: receipt removed, harness pid gone" \
-    '[[ ! -e "$(receipt "$r")" ]] && was="$(awk -v r="$r" "\$1==r" "$T/before")" && pid="$(cut -d" " -f2 <<<"$was")" && now="$(ps -o lstart= -p "$pid" || true)" && [[ -z "$now" || "$was" != *"$now" ]]'
+    '[[ ! -e "$(receipt "$r")" ]] && was="$(awk -v r="$r" "\$1==r" "$T/before")" && pid="$(cut -d" " -f2 <<<"$was")" && now="$(ps -o lstart= -p "$pid" || true)" && [[ -z "$now" || "$was" != *"$now" || "$(ps -o stat= -p "$pid" || true)" == Z* ]]'
 done
 assert "every window of the cell is closed" '[[ -z "$(windows)" ]]'
-until_true 10 '[[ -z "$(owned_pids)" ]]' || true
 assert "no process of the cell is left" '[[ -z "$(owned_pids)" ]]'
 "$CELLCTL" cadence "$CELL" status > "$T/log/status.log" 2>&1 || true
 assert "cadence status lists every role stopped, none unfinished" \
