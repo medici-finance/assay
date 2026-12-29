@@ -11,7 +11,11 @@ name: main-rerun
 #
 # It writes nothing: no record, no state, no issue, no comment. Its token can read this repository
 # and no more. Whether a check needs a login, a cluster, another machine or a person is decided by
-# statusgen, which holds such a check; this pool gives it none of them.
+# statusgen, which holds such a check; this machine gives it none of them.
+#
+# Every part has a new machine of GitHub's. Each check runs in user and network namespaces of its own,
+# and the pool of this repository, medici-builder-public, makes none for a process. Such a machine is
+# free for a public repository, and is thrown away after the job.
 on:
   schedule:
     # 22:23 UTC, off the hour, where GitHub delays and drops fewer runs.
@@ -31,7 +35,7 @@ env:
   # sha256 of go1.27.5.linux-amd64.tar.gz from go.dev/dl, as in assay-statusgen.yml.
   GO_LINUX_AMD64_SHA256: "174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91"
   # After this a part starts no further check and says which it did not reach. A check may take 45
-  # minutes at most, and the time limit of the job leaves room for one.
+  # minutes at most, and the time limit of the job leaves room for one. GitHub ends a job after 6 hours.
   MINUTES: "240"
 
 jobs:
@@ -39,20 +43,20 @@ jobs:
     name: part ${{ matrix.part }}
     # What runs is shell out of brief files, so only what was merged.
     if: github.ref == 'refs/heads/main' && github.repository == 'medici-finance/assay'
-    runs-on: medici-builder-public
+    runs-on: ubuntu-24.04
     timeout-minutes: 330
     strategy:
       fail-fast: false # each part has its own checks
-      max-parallel: 6 # the pool also serves pull requests
+      max-parallel: 10 # GitHub runs 20 jobs at once for a free organisation, and pull requests need some
       matrix:
-        part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+        part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
     env:
       GOENV: "off"
       GOTOOLCHAIN: local
       GOWORK: "off"
     steps:
-      # The runner may carry what an earlier job left, so nothing of its workspace is read: a fresh
-      # clone, without a login, and git settings that are this job's own.
+      # Nothing that is on the machine already is read: a fresh clone, without a login, and git
+      # settings that are this job's own. A download that breaks off is tried again, here and below.
       - name: Clone main into a fresh job-local directory
         working-directory: ${{ runner.temp }}
         run: |
@@ -65,23 +69,24 @@ jobs:
             echo "GIT_CONFIG_NOSYSTEM=1"
             echo "GIT_CEILING_DIRECTORIES=${RUNNER_TEMP}"
           } >> "${GITHUB_ENV}"
-          git clone --quiet --no-tags --single-branch --branch main --template= \
+          again() { for n in 1 2 3 4 5; do "$@" && return; sleep "$((n * 10))"; done; return 1; }
+          again git clone --quiet --no-tags --single-branch --branch main --template= \
             "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "${RUNNER_TEMP}/src"
           # All parts divide the same board, so all read the commit this run is about.
           git -C "${RUNNER_TEMP}/src" checkout -q --detach "$GITHUB_SHA"
       - name: Install Go (job-local toolchain and caches, checksum-verified)
         run: |
           set -euo pipefail
-          curl -fsSL "https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz" -o "${RUNNER_TEMP}/go.tar.gz"
+          curl -fsSL --retry 5 --retry-all-errors "https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz" -o "${RUNNER_TEMP}/go.tar.gz"
           echo "${GO_LINUX_AMD64_SHA256}  ${RUNNER_TEMP}/go.tar.gz" | sha256sum -c -
-          mkdir -p "${RUNNER_TEMP}/go-toolchain" "${RUNNER_TEMP}/bin"
+          mkdir -p "${RUNNER_TEMP}/go-toolchain"
           tar -C "${RUNNER_TEMP}/go-toolchain" -xzf "${RUNNER_TEMP}/go.tar.gz"
           # Of what is no system folder a closed check sees the folders on the path, and go looks for
           # its library beside bin: the whole toolchain has to be one of them.
           {
             echo "${RUNNER_TEMP}/go-toolchain/go"
             echo "${RUNNER_TEMP}/go-toolchain/go/bin"
-            echo "${RUNNER_TEMP}/bin"
+            echo /opt/main-rerun/bin
           } >> "${GITHUB_PATH}"
           {
             echo "GOPATH=${RUNNER_TEMP}/gopath"
@@ -91,14 +96,36 @@ jobs:
           } >> "${GITHUB_ENV}"
       - name: Build statusgen from source
         working-directory: ${{ runner.temp }}/src/statusgen
-        run: go build -o "${RUNNER_TEMP}/bin/statusgen" .
+        run: |
+          set -euo pipefail
+          again() { for n in 1 2 3 4 5; do "$@" && return; sleep "$((n * 10))"; done; return 1; }
+          again go mod download
+          go build -o "${RUNNER_TEMP}/statusgen" .
+          sudo install -D -o root -g root -m 0755 "${RUNNER_TEMP}/statusgen" /opt/main-rerun/bin/statusgen
+          sudo install -o root -g root -m 0755 /usr/bin/unshare /opt/main-rerun/unshare
+      # Ubuntu 24.04 takes the rights in a new user namespace away from a program without an AppArmor
+      # profile. This one gives them back to statusgen and to the copy of unshare that the next step
+      # tries it with, as the job statusgen-sandbox of ci.yml does for its test programs. What they
+      # start keeps the profile. The setting for the whole machine
+      # (kernel.apparmor_restrict_unprivileged_userns) stays as it is.
+      - name: Let statusgen make user namespaces
+        run: |
+          set -euo pipefail
+          sudo tee /etc/apparmor.d/main-rerun >/dev/null <<'PROFILE'
+          abi <abi/4.0>,
+          include <tunables/global>
+          profile main-rerun /opt/main-rerun/{bin/statusgen,unshare} flags=(unconfined) {
+            userns,
+          }
+          PROFILE
+          sudo apparmor_parser --replace /etc/apparmor.d/main-rerun
       # A check runs closed: its own user, process, mount and network namespaces, with loopback only
       # and no file of this machine but its system folders. Without them statusgen refuses every
       # check, so say it once and here.
       - name: Refuse a machine that cannot close a check
         run: |
-          if ! unshare --user --map-root-user --net --pid --mount --fork --mount-proc true; then
-            echo "::error title=main-rerun%3A nothing was run::this machine makes no user and network namespace for a process, so no check can be run without network. The pool has to allow it."
+          if ! /opt/main-rerun/unshare --user --map-root-user --net --pid --mount --fork --mount-proc true; then
+            echo "::error title=main-rerun%3A nothing was run::this machine makes no user and network namespace for a process, so no check can be run without network. See the step before this one."
             exit 1
           fi
       # What the modules here take from elsewhere is fetched and built once for all checks, which have
@@ -107,16 +134,19 @@ jobs:
         working-directory: ${{ runner.temp }}/src
         run: |
           set -uo pipefail
+          again() { for n in 1 2 3 4 5; do "$@" && return; sleep "$((n * 10))"; done; return 1; }
           foreign='{{if not .Module}}{{.ImportPath}}{{else if not .Module.Main}}{{.ImportPath}}{{end}}'
           git ls-files -z -- go.mod '*/go.mod' ':!*testdata/*' | while IFS= read -r -d '' mod; do
             (
               cd "$(dirname "$mod")" || exit 1
-              go mod download || exit 1
+              again go mod download || exit 1
               go list -e -deps -test -f "$foreign" ./... | grep -v '[ ]\|^vendor/' | sort -u | xargs -r go build
             ) || echo "::warning::${mod}: not all that it needs could be built, so its checks are slower"
           done
-          # The checks run on the files of the commit, and nothing here may have changed them.
-          git diff --quiet
+          # The checks run on the files of the commit, and nothing here may have changed them. But go mod
+          # download notes sums in a go.sum that no build asks for: take those back.
+          git checkout --quiet -- '*go.sum'
+          git diff --stat --exit-code
       # Of the variables of this job the script gives statusgen only who is trusted, and statusgen gives
       # a check none but its own. Nothing is recorded: --dry-run, a clone that is thrown away, no right to write.
       - name: Run the checks again
@@ -136,4 +166,4 @@ jobs:
         run: |
           mkdir -p "$TMPDIR"
           python3 -I .github/scripts/main-rerun.py --root . --part "$PART" --minutes "$MINUTES" \
-            --module-cache "$GOMODCACHE" --build-cache "$GOCACHE" --statusgen "${RUNNER_TEMP}/bin/statusgen"
+            --module-cache "$GOMODCACHE" --build-cache "$GOCACHE" --statusgen /opt/main-rerun/bin/statusgen
