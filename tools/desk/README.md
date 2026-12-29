@@ -4070,8 +4070,8 @@ only after exit 0. In this repository no live job merges these pull requests yet
 `versions` (`docs/what-merges-without-you.md`). Build the program first: `go run` turns every other exit into 1.
 
 `.assay-repin.yaml` lists the files that carry a pin, with a pattern and the number of places for
-each. A file that has changed its shape stops the change, so nothing is pinned by half. The format is in
-`internal/repin/rules.go`.
+each. A file that has changed its shape stops the change, so nothing is pinned by half. No rule may
+change this file itself: a person does. The format is in `internal/repin/rules.go`.
 
 ## Operator reference
 

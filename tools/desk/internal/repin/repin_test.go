@@ -405,8 +405,6 @@ func TestMakeRefuses(t *testing.T) {
 		"into .git":                {change: rules("notes/{new}.md", ".git/{new}"), want: ".git/v1.0.1"},
 		"nobody to vouch":          {change: rules("  by: gate\n", ""), want: "record needs"},
 		"a folder for a file":      {change: func(files, _ map[string]string) { delete(files, "pins"); files["pins/x"] = "x\n" }, want: "is not a file"},
-		"the rules themselves":     {change: rules("path: image, write", "path: .assay-repin.yaml, write"), want: "changed by a person only"},
-		"the rules, by a value":    {change: rules("reports/2026-*.md", ".assay-*.yaml"), want: "changed by a person only"},
 		"no rules":                 {change: func(files, _ map[string]string) { delete(files, RulesPath) }, want: RulesPath},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -422,6 +420,45 @@ func TestMakeRefuses(t *testing.T) {
 				t.Errorf("%v reads like patience, and it needs a person", err)
 			}
 		})
+	}
+}
+
+// Every kind of edit is refused for the rules file: when the rules are read, or, when a value gives the
+// path, when the change is made.
+func TestNoRuleChangesTheRules(t *testing.T) {
+	const pins = "      - path: pins\n"
+	record := "reports/x-" + source[:12] + ".md"
+	for name, kind := range map[string]string{
+		"replace": "replace: [{find: '\\Aschema', with: 'other', count: 1}]",
+		"append":  `append: "# more\n"`,
+		"write":   `write: "schema: x\n"`,
+		"mirror":  "mirror: copy.sh",
+		"record":  "record: " + record,
+		"delete":  "delete: true",
+		"new":     `new: "x\n"`,
+	} {
+		for _, p := range []string{".assay-repin.yaml", "./x/../.assay-repin.yaml", ".assay-*.yaml", "{record:where}.yaml", "{record:where}.y*ml"} {
+			if strings.Contains(p, "*") && name != "delete" {
+				continue
+			}
+			rules := strings.Replace(testRules, pins, "      - {path: '"+p+"', "+kind+"}\n"+pins, 1)
+			rules = strings.Replace(rules, "take: {", `take: {where: '(?m)^WHERE: (\S+)$', `, 1)
+			_, early := ParseRules([]byte(rules))
+			if value := strings.Contains(p, "{"); (early == nil) != value || !value && !strings.Contains(early.Error(), "changed by a person only") {
+				t.Errorf("%s of %s: the reader of the rules says %v", name, p, early)
+			}
+			tw := newTown(t, func(files, inRecord map[string]string) {
+				files[RulesPath] = rules
+				inRecord[record] = "WHERE: .assay-repin\nVERDICT: PASS\n## Results\nall good\n"
+			})
+			want := "changed by a person only"
+			if name == "new" && early == nil {
+				want = "is there already"
+			}
+			if c, err := tw.site.Make(tw.release(t), ""); err == nil || !strings.Contains(err.Error(), want) || c.Head != "" {
+				t.Errorf("%s of %s: made %q, %v", name, p, c.Head, err)
+			}
+		}
 	}
 }
 

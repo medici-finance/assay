@@ -15,6 +15,9 @@ const RulesPath = ".assay-repin.yaml"
 
 const rulesSchema = "assay-repin-v1"
 
+// personOnly: the file decides what may be merged without a person.
+const personOnly = "this file is changed by a person only"
+
 // Rules is a repository's rules file. In every text, {name} or {name:argument} stands for a
 // value; `value` lists them. An unknown name is an error. Braces around anything that does
 // not start with a small letter are left alone, so {64} in an expression stays.
@@ -114,6 +117,11 @@ func ParseRules(raw []byte) (*Rules, error) {
 			}
 			if e.Path == "" || kinds != 1 {
 				return fail("the edit of %q must be exactly one kind", e.Path)
+			}
+			// A path with a value in it is known only when the change is made; commit looks again.
+			at := path.Clean(e.Path)
+			if hit, err := path.Match(at, RulesPath); at == RulesPath || e.Delete && err == nil && hit {
+				return fail(personOnly)
 			}
 			for _, p := range e.Replace {
 				if p.Count < 1 {

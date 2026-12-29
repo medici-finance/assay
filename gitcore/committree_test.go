@@ -95,10 +95,15 @@ func TestCommitTreeRefuses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	tree, err := f.Git("rev-parse", "HEAD^{tree}")
+	if err != nil {
+		t.Fatal(err)
+	}
 	ok := TreeChange{Path: "n", Content: []byte("n")}
 	for name, ch := range map[string][]TreeChange{
 		"no change":        {{Path: "a/b", Content: []byte("x\n")}},
 		"outside":          {{Path: "../x", Content: []byte("x")}},
+		"the root itself":  {{Path: ".", Object: strings.TrimSpace(tree)}},
 		"absolute":         {{Path: "/x", Content: []byte("x")}},
 		"git folder":       {{Path: "a/.GIT/config", Content: []byte("x")}},
 		"twice":            {ok, ok},
