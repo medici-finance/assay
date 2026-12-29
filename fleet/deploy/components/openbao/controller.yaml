@@ -8,6 +8,8 @@ spec:
     spec:
       containers:
         - name: controller
+          env:
+            - {name: GODEBUG, value: multipathtcp=0}
           volumeMounts:
             - {name: openbao-token, mountPath: /var/run/secrets/openbao, readOnly: true}
             - {name: openbao-ca, mountPath: /etc/fleet/openbao, readOnly: true}

@@ -4,7 +4,7 @@
 ARG WORKER=fleet-worker-go:dev
 FROM ${WORKER}
 USER 0
-COPY codex /opt/codex
+COPY --chmod=0755 codex /opt/codex
 # It trusts the certificates of the system, and says nothing useful when there are none.
 RUN ln -s /opt/codex/bin/codex /usr/local/bin/codex \
     && { ls /etc/ssl/certs/ca-certificates.crt /etc/pki/tls/certs/ca-bundle.crt /etc/ssl/cert.pem 2>/dev/null | grep -q . \
