@@ -243,6 +243,22 @@ func TestAPasswordAloneIsHidden(t *testing.T) {
 	}
 }
 
+// A number of a few digits, as of a pull request, is shown; a longer one is hidden like any other value.
+func TestOnlyAShortNumberIsShown(t *testing.T) {
+	rp := newRepo(t)
+	commit := rp.commit(map[string]string{"f": "x\n"})
+	for value, want := range map[string]string{"123": "at 123", "1234": "at [redacted]"} {
+		r := testRunner(t, rp)
+		r.Lanes["service"] = Lane{Sandbox: None{}, Target: "lab"}
+		r.Host, r.Grant = append(r.Host, "ASSAY_TEST_DSN="+value), []string{"ASSAY_TEST_DSN"}
+		c := one("1", "service", `echo "at $ASSAY_TEST_DSN"; exit 3`)
+		c.Env = "service:lab:ASSAY_TEST_DSN"
+		if _, seen, _ := ask(t, r, commit, c); strings.TrimSpace(seen.Tail) != want {
+			t.Errorf("%s: %q, want %q", value, seen.Tail, want)
+		}
+	}
+}
+
 // What could not be hidden is not given.
 func TestAValueThatCannotBeHidden(t *testing.T) {
 	rp := newRepo(t)

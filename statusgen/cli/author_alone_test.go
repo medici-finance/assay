@@ -54,10 +54,15 @@ func TestWhoAcceptsAnAuthorsRunsIsShown(t *testing.T) {
 		t.Fatalf("no line to write:\n%s%s", out, errs)
 	}
 	word := says(line + why)
-	if code, out, errs := r.run("--auto-flip-model", "--dry-run", "--forge-snapshot", word); code != Yes || !strings.Contains(out, "alpha/01 READY implemented→verified") || !strings.Contains(out, "ada accepted that because "+why) {
+	if code, out, errs := r.run("--auto-flip-model", "--dry-run", "--forge-snapshot", word); code != Yes || !strings.Contains(out, "alpha/01 READY implemented→verified") || !strings.Contains(out, "a person accepted that because "+why) || strings.Contains(out, "ada accepted") {
 		t.Fatalf("the trial: exit %d\n%s%s", code, out, errs)
 	}
-	r.run("--auto-flip-model", "--forge-snapshot", word)
+	if code, out, errs := r.run("--auto-flip-model", "--forge-snapshot", word); code != Yes || !strings.Contains(out, "a person accepted that because "+why) || strings.Contains(out, "ada accepted") {
+		t.Fatalf("the change: exit %d\n%s%s", code, out, errs)
+	}
+	if kept := r.git("grep", "--untracked", "-h", "ada accepted that because", "--", "docs/streams/alpha/records/01"); !strings.Contains(kept, why) {
+		t.Errorf("the record does not name the person: %s", kept)
+	}
 	r.commit(checker, "verified")
 	for _, args := range [][]string{{"verifyclosure", "--brief", "alpha/01"}, {"lint"}, {"board"}} {
 		_, out, errs := r.run(append(args, "--forge-snapshot", word)...)

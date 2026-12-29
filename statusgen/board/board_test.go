@@ -1250,6 +1250,13 @@ func TestTheBoardSaysWhatAPersonAcceptedThatDidNotRun(t *testing.T) {
 			t.Errorf("%q, want %q: %v", a.checks(), want, a.Took)
 		}
 	}
+	b := brief("a/01", fact.Done, 1, checks(fact.Check{ID: "db"}, fact.Check{ID: "ran"}))
+	taken := func(_ *tree.Brief, c fact.Check) *gate.Taken {
+		return &gate.Taken{By: "ada", NotRun: map[string]string{"db": "needs a database"}[c.ID]}
+	}
+	if says := notRun(taken, b); says("db") != "a person" || says("ran") != "" || says("gone") != "" {
+		t.Errorf("who accepted them: %q %q %q", says("db"), says("ran"), says("gone"))
+	}
 	if (*Against)(nil).taking(who) != nil {
 		t.Error("nothing speaks against it")
 	}

@@ -38,7 +38,7 @@ func autoFlip(c *Call) int {
 		}
 		for _, e := range events {
 			if e.State != nil {
-				c.say("%s "+word+" %s→%s — %s", e.Brief, e.State.From, e.State.To, e.State.Why)
+				c.say("%s "+word+" %s→%s — %s", e.Brief, e.State.From, e.State.To, gate.Unnamed(e.State.Why))
 			}
 		}
 	}
@@ -82,7 +82,7 @@ func (c *Call) flips(t *tree.Tree, events []fact.Event) {
 			}
 			path[e.Brief] += "→" + string(e.State.To)
 			if _, more, ok := strings.Cut(e.State.Why, "; "); ok {
-				note[e.Brief] = more
+				note[e.Brief] = gate.Unnamed(more)
 			}
 			if e.State.To == fact.Done {
 				closing++

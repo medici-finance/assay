@@ -233,6 +233,50 @@ func TestAnEarlierRunByNobodyKnowsWhom(t *testing.T) {
 	}
 }
 
+// Once the author has run the checks again, only runs with a record of their own say that somebody else did.
+func TestAnEarlierRunWithoutARecord(t *testing.T) {
+	for _, native := range []bool{true, false} {
+		for _, basis := range []fact.Basis{fact.Imported, fact.Inferred} {
+			for name, by := range map[string]fact.Actor{"a name": {Login: "somebody"}, "the verifier's name": {Login: verifier.Login}, "nobody": {}} {
+				w, b := writtenBy(ada)
+				b.Stream.Native = native
+				e := w.result(b, fact.Pass, w.Git.Head)
+				e.By, e.Basis = by, basis
+				w.add(b, e, verifier)
+				w.ran(b, ada, "1", "2")
+				if v := Decide(w.Tree, b.ID, fact.Verified); !has(v.Reasons, "own-brief") {
+					t.Errorf("%s, %s, records %v: %s %v", name, basis, native, v.Result, v.Reasons)
+				}
+			}
+		}
+	}
+}
+
+// Where the page came in with an address alone, nobody knows whether an earlier run was the author's.
+func TestAnEarlierRunWhereTheAuthorIsAnAddress(t *testing.T) {
+	w, b := writtenBy(adasAddress)
+	w.ran(b, verifier, "1", "2")
+	e := w.result(b, fact.Pass, w.Git.Head)
+	e.By, e.Basis = adasAddress, fact.Imported
+	w.add(b, e, verifier)
+	if v := Decide(w.Tree, b.ID, fact.Verified); !has(v.Reasons, "own-brief") {
+		t.Errorf("%s %v", v.Result, v.Reasons)
+	}
+}
+
+// A run of a check that waits for a person shows nothing, whoever recorded it.
+func TestAnotherRanOnlyWhatWaitsForAPerson(t *testing.T) {
+	w, b := writtenBy(ada)
+	h := testCheck("H")
+	h.Class = "human"
+	b.Checks = append(b.Checks, h)
+	w.ran(b, verifier, "H")
+	w.ran(b, ada, "1", "2")
+	if v := Decide(w.Tree, b.ID, fact.Verified); !has(v.Reasons, "own-brief") {
+		t.Errorf("%s %v", v.Result, v.Reasons)
+	}
+}
+
 // Somebody else's pass ends with the next run that fails or is held on its check, whoever made that.
 func TestAnEarlierRunEndsWithTheNextStop(t *testing.T) {
 	stop := func(by fact.Actor, res fact.Result, do func(*fact.Event)) func(*world, *tree.Brief) {
@@ -276,7 +320,7 @@ func TestAConditionIsNoReason(t *testing.T) {
 	for _, why := range []string{"it is fine if/when the build is green", "it is fine as long as the build is green", "it is fine, pending a second look", "it is fine subject to a rerun",
 		"it is fine, on condition that eve looks", "it is fine in case eve agrees", "it is fine only-if green", "it is fine after a rerun", "it is fine, please run check 2 again", "I looked, however check 2 is odd", "it is fine and should be run again",
 		"it is fine depending on the build", "it is fine, waiting for the device", "it is fine in the event that eve agrees", "it is fine, run check 2 first", "it is fine, a second look is needed",
-		"it is fine, rerun check 2", "it is fine, but for a doubt", "it is fine, with doubts"} {
+		"it is fine, rerun check 2", "it is fine for now", "it is fine, with one proviso", "it is fine on the understanding that eve looks", "it is fine, but for a doubt", "it is fine, with doubts"} {
 		if !conditional(why) {
 			t.Errorf("taken for a reason: %s", why)
 		}
@@ -284,6 +328,19 @@ func TestAConditionIsNoReason(t *testing.T) {
 	for _, why := range []string{"no other verifier has the device", "nobody else was awake, and I watched it", "only ada can reach the lab"} {
 		if conditional(why) {
 			t.Errorf("not taken for a reason: %s", why)
+		}
+	}
+}
+
+// Only the scope that has to give a reason takes one: to any other yes it is something more.
+func TestAReasonIsTakenWhereOneIsAsked(t *testing.T) {
+	w := newWorld()
+	digest := fact.Digest([]string{"x"})
+	for scope, want := range map[string]fact.Result{scopeOwnBrief + " " + digest: fact.Pass, scopeOwnBrief: fact.Held, scopeDelivery: fact.Held, scopeDelivery + " " + digest: fact.Held,
+		scopeCheckChange + " " + digest: fact.Held, scopeUnshown + " " + digest: fact.Held, scopeDesign: fact.Held} {
+		ds := New(w.Tree).approval("approve x/1 " + scope + " because it is small")
+		if len(ds) == 0 || ds[0].verdict != want || (ds[0].reason != "") != (want == fact.Pass) {
+			t.Errorf("%s: %+v, want %s", scope, ds, want)
 		}
 	}
 }
@@ -319,8 +376,8 @@ func TestATypedRunnerIsNobody(t *testing.T) {
 	}
 }
 
-// A commit by an address is no second account: one person has several addresses.
-func TestAnAddressIsNoOtherAccount(t *testing.T) {
+// An address that wrote a finished brief may be somebody else's, so the history shows more than one account.
+func TestAnAddressMayBeAnotherAccount(t *testing.T) {
 	w := newWorld()
 	other := w.brief("02", nil)
 	w.push(adasAddress, other.Path)
@@ -330,8 +387,8 @@ func TestAnAddressIsNoOtherAccount(t *testing.T) {
 	w.deliver(b, builder)
 	w.state(b, fact.Implemented)
 	w.ran(b, ada, "1")
-	if v := Decide(w.Tree, b.ID, fact.Verified); has(v.Reasons, "own-brief") {
-		t.Errorf("the history shows one account and one address: %v", v.Reasons)
+	if v := Decide(w.Tree, b.ID, fact.Verified); !has(v.Reasons, "own-brief") {
+		t.Errorf("the history shows one account and one address: %s %v", v.Result, v.Reasons)
 	}
 }
 

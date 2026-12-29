@@ -34,16 +34,17 @@ func (g *Gate) OpenActions(b *tree.Brief) (out []tree.OpenAction) {
 	return out
 }
 
-// restsOn is the run that answers the check. A pass that is known not to count leaves the answer before it.
+// restsOn is the run that answers the check. A pass that is known not to count leaves the answer before it,
+// and no other pass before that one takes it away.
 func (s *subject) restsOn(c fact.Check) (last *fact.Event) {
 	for runs := s.runs(); ; {
 		why, e := s.latest(c, runs)
 		if e == nil {
 			return last
-		} else if last = e; len(why) == 0 || why[0].Result == fact.Unknown || !passes(e, c) {
+		} else if len(why) == 0 || last == nil && why[0].Result == fact.Unknown || !passes(e, c) {
 			return e
 		}
-		runs = runs[slices.Index(runs, e)+1:]
+		last, runs = e, runs[slices.Index(runs, e)+1:]
 	}
 }
 
