@@ -1,0 +1,23 @@
+[
+ {
+  "key": "first/02",
+  "title": "Write a number of bytes for people",
+  "gate": "human",
+  "priority": 1,
+  "brief": "---\nschema: brief-v2\nbrief: first/02\ntitle: \"Write a number of bytes for people\"\nwhy: \"a second job of the same size, to try another model or login with\"\nwave: 0\ndepends: []\nunblocks: []\neffort: S\ngate: human\nrisk: {regulatory: \"no\", customer: \"no\", irreversible: \"no\", sensitive-data: \"no\"}\nissues: []\nauthored: 2026-12-29\nsources: []\nfiles:\n  - size.py\n  - test_size.py\nchecks:\n  - id: \"1\"\n    class: ci\n    run: \"python3 -m unittest -v test_size\"\n    expect:\n      - {kind: exit, op: ==, value: \"0\"}\n---\n# Write a number of bytes for people\n\nWrite `size.py` with a function `human(n)` that turns a whole number of bytes into a short text: `0 B`, `999 B`, `1.0 kB`, `1.5 MB`. The\nunits are `B`, `kB`, `MB`, `GB` and `TB`, each 1000 times the one before. Bytes have no decimal, all others have exactly one, rounded to\nthe nearest. No text says `1000.0`: 999950 bytes are `1.0 MB`. Above that, terabytes go on, as in `12000.0 TB`. A number that is negative or\nnot an `int` raises `ValueError`.\n\nWrite `test_size.py` with `unittest`: every unit, both sides of each step from one unit to the next, and the values that must be refused.\n",
+  "checks": [
+   {
+    "id": "1",
+    "class": "ci",
+    "run": "python3 -m unittest -v test_size",
+    "expect": [
+     {
+      "kind": "exit",
+      "op": "==",
+      "value": "0"
+     }
+    ]
+   }
+  ]
+ }
+]

@@ -328,6 +328,8 @@ allowed, turn it on in its security settings, or ask the administrator of your w
 kubectl --context CLUSTER -n fleet exec deploy/fleet-controller -- fleet codex list
 ```
 
+For a first run take one login and `max_workers=1`, and give the fleet the small job in `deploy/test/first/second.json` with `fleet submit`.
+
 `fleet codex remove NAME` deletes a login from the pool and from OpenBao; it does not end it at OpenAI, which you do there. *Reserved by somebody else* means that `reserved_by` holds
 something that this fleet did not write. If you are sure that nobody uses that login any more, `fleet codex release NAME` takes it back.
 
