@@ -581,6 +581,8 @@ func TestCompileCheckAgreesWithTheCompiler(t *testing.T) {
 		if _, _, err := uncompilable(root); err == nil {
 			t.Errorf("no error when the unchanged source does not compile: %s", name)
 		}
-		os.Remove(filepath.Join(root, "p/c.go"))
+		if err := os.RemoveAll(filepath.Join(root, "p/c.go")); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
