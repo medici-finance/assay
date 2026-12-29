@@ -3977,6 +3977,10 @@ release as before the train. The approval page still names the result of an earl
 when the variable changes keeps the old value: it waits for 5 hours at most and then stops before the approval.
 Cancel it and start the release again.
 
+While the train is on, the run asks the standing orders once more after the approval, before anything is
+published. An order that holds the release then stops the run, also one that a person started. When that order has
+ended, start the release again. An order that is merged after this question does not stop it.
+
 When a program
 started the run, the one who approved is recorded as the one who authorized the release. That is then the only
 person who takes part: GitHub's rule that nobody approves the run that they started themselves
@@ -3992,8 +3996,11 @@ is made again or GitHub does not let it merge. It is made again only when it isn
 because something could not be read. When somebody else has pushed to that
 branch or opened the pull request, it leaves both alone. While no pull request is open, the branch
 is the train's and it overwrites what lies there. It keeps one issue in the house, "The release train
-needs you", with one sentence for each thing that needs a person, and closes it when nothing does. To refuse
-a pin, write `Hold-until: a person` on a line of its own in the text of the pull request. A closed one is opened again.
+needs you", with one sentence for each thing that needs a person, and closes it when nothing does. That is also a
+release that waits for its approval and was started more than 4 hours ago, because no other starts before it. To refuse
+a pin, write `Hold-until: a person` on a line of its own in the text of the pull request. When the pull request is made
+again, its title and text are replaced, and only the `Hold-until:` lines stay. Write anything else that has to last
+in a comment. A closed one is opened again.
 Its tokens are those of an App; that of a person is refused. `DESKTRAIN_TOKEN` holds one line
 `<owner/name>=<token>` for assay, for the house and for each place, so that no token reaches further
 than its own repository. Each needs to write contents and pull requests where it is a place. Only the
@@ -4002,8 +4009,9 @@ token of the house needs to write issues.
 **`check`** builds the same commit again from the release and the merge base. Exit 0: head is that commit, and
 main has not changed anything that it touches. Exit 5: it isn't, and standard output says why.
 Exit 6: that could not be found out. A job that merges has to ask right before it merges, and go on
-only after exit 0. No job in this repository merges these pull requests yet, and one that does needs its own
-review. Build the program first: `go run` turns every other exit into 1.
+only after exit 0. In this repository no live job merges these pull requests yet. The staged
+`ci/staged-workflows/evidence-automerge.yml` will, once a maintainer has activated it and the operator allows
+`versions` (`docs/what-merges-without-you.md`). Build the program first: `go run` turns every other exit into 1.
 
 `.assay-repin.yaml` lists the files that carry a pin, with a pattern and the number of places for
 each. A file that has changed its shape stops the change, so nothing is pinned by half. The format is in

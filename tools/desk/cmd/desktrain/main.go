@@ -7,8 +7,9 @@
 //	desktrain check    in each of them: proves, right before a merge, that such a pull request is
 //	                   still exactly what the latest release gives
 //
-// It approves nothing and merges nothing. A person approves the release. No job in this repository
-// merges these pull requests: the house has its own, which asks check first.
+// It approves nothing and merges nothing. A person approves the release. The pull requests are merged by
+// a job that asks check first: here the staged evidence-automerge.yml, which is not live yet, and
+// elsewhere one of the house.
 //
 // The token comes from DESKTRAIN_TOKEN and from nowhere else. For follow that holds one token for
 // each repository, so that none of them reaches further than its own.

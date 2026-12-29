@@ -282,6 +282,21 @@ func TestMakeThenCheck(t *testing.T) {
 }
 
 // Whatever somebody changes in the pull request, Check notices.
+// What stands in the old file is text, also when it looks like a value or a group.
+func TestMakeKeepsBracesOfTheOldFile(t *testing.T) {
+	tw := newTown(t, func(files, _ map[string]string) {
+		files["pins"] += "note v1.0.0 {new} {password} $1 ${1}\n"
+		files[RulesPath] = strings.Replace(testRules, "        append:", "          - {find: '(?m)^note {old} (.*)$', with: 'note {new} ${1} $$1 {sha256:tool-linux}', count: 1}\n        append:", 1)
+	})
+	c, err := tw.site.Make(tw.release(t), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := tw.site.Repo.FileAt(c.Head, "pins"); err != nil || !strings.Contains(got, "\nnote v1.0.1 {new} {password} $1 ${1} $1 "+repintest.Hex("tool-linuxv1.0.1")+"\n") {
+		t.Errorf("%q, %v", got, err)
+	}
+}
+
 func TestCheckRefusesEveryChange(t *testing.T) {
 	type edit func(t *testing.T, tw *town)
 	add := func(files map[string]string) edit {
@@ -390,6 +405,8 @@ func TestMakeRefuses(t *testing.T) {
 		"into .git":                {change: rules("notes/{new}.md", ".git/{new}"), want: ".git/v1.0.1"},
 		"nobody to vouch":          {change: rules("  by: gate\n", ""), want: "record needs"},
 		"a folder for a file":      {change: func(files, _ map[string]string) { delete(files, "pins"); files["pins/x"] = "x\n" }, want: "is not a file"},
+		"the rules themselves":     {change: rules("path: image, write", "path: .assay-repin.yaml, write"), want: "changed by a person only"},
+		"the rules, by a value":    {change: rules("reports/2026-*.md", ".assay-*.yaml"), want: "changed by a person only"},
 		"no rules":                 {change: func(files, _ map[string]string) { delete(files, RulesPath) }, want: RulesPath},
 	} {
 		t.Run(name, func(t *testing.T) {

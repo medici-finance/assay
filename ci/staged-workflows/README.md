@@ -51,13 +51,14 @@ reviewable artifact, not a run.
   dispatch, reporting three-state. **Already live** — promoted to
   `.github/workflows/truth-suite.yml` on 2026-09-10; a change to it is authored here first
   and re-promoted by a maintainer commit. **Pending promotion (#3292):** the staged twin adds
-  `internal/cellop/mutations.json` (the `cellctl` plan/apply guards) to the `mutation-gate`
-  matrix, which no workflow runs today; it was otherwise byte-identical to the live file when
+  `internal/cellop/mutations.json` (the `cellctl` plan/apply guards), and
+  `internal/train/mutations.json` and `internal/repin/mutations.json` (the release train's), to the
+  `mutation-gate` matrix, which no workflow runs today; it was otherwise byte-identical to the live file when
   staged, and `truth-suite.yml.pending` classifies the difference. Because a `pending` twin is
   no longer compared with live by the drift guard, a change made to the live file on main
   after staging would be silently reverted by a bare copy. So promote it in two steps, in a
   maintainer-credentialled commit: first review the full `diff -u` against live and confirm it
-  shows only the cellop matrix line and its comment block (anything else is a live change
+  shows only those three matrix lines and their two comment blocks (anything else is a live change
   made since; re-base the twin on the live file, three-way, before copying), then copy it
   over the live one:
   ```
@@ -66,8 +67,8 @@ reviewable artifact, not a run.
   git commit -m "ci: promote truth-suite.yml"
   git push
   ```
-  Until then the cellop sweep runs only by hand
-  (`cd tools/desk && go run ./cmd/muhar -j 0 -spec internal/cellop/mutations.json`); its
+  Until then these sweeps run only by hand
+  (`cd tools/desk && go run ./cmd/muhar -j 0 -spec internal/cellop/mutations.json`); their
   anchors are still dry-run on every PR by the muhar stale-anchor guard.
 - `loopadmin.yml` — the loopadmin module's test job (graph-execution/20): `gofmt`, `go vet`,
   `go test` and the mutation gate (`go run ./mutate`) from `loopadmin/`, on path triggers for the
@@ -106,7 +107,8 @@ reviewable artifact, not a run.
   `tools/desk/internal/train/due.go`; a person still approves every release. **Staged, not
   live.** It goes live together with `tools/release/release-train.yml.patch`, which makes
   `release.yml` wait for the smoke test before it asks for approval, and name the person who
-  approved. The patch also puts the reader of the standing orders (`orders-check`) into the
+  approved. After the approval it asks the standing orders once more, so that an order that was
+  merged meanwhile holds the release too. The patch also puts the reader of the standing orders (`orders-check`) into the
   linux-amd64 desk tools, because the house merges no pins without it.
   Without that patch the train starts nothing. A maintainer promotes both:
   ```

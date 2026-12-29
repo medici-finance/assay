@@ -1,5 +1,5 @@
 diff --git a/.github/workflows/release.yml b/.github/workflows/release.yml
-index 62077db40..b044d0f51 100644
+index 62077db40..6a2a19ee4 100644
 --- a/.github/workflows/release.yml
 +++ b/.github/workflows/release.yml
 @@ -100,6 +100,11 @@ on:
@@ -76,7 +76,17 @@ index 62077db40..b044d0f51 100644
      runs-on: medici-builder-public-release
      # One approval covers every publication write: images first, then tag/assets.
      environment: release
-@@ -1670,6 +1720,15 @@ jobs:
+@@ -1644,6 +1694,9 @@ jobs:
+     permissions:
+       contents: write
+       actions: read
++      # For the ends of the standing orders: a closed issue, a merged pull request.
++      issues: read
++      pull-requests: read
+       packages: write
+       # Build provenance (#3094): id-token mints the OIDC token the Sigstore
+       # signing certificate is issued against, and attestations records the
+@@ -1670,6 +1723,38 @@ jobs:
            if [ -f release-source.bundle ]; then git fetch ./release-source.bundle HEAD; fi
            git checkout --detach "$SOURCE_SHA"
            sha256sum -c checksums.txt
@@ -89,10 +99,33 @@ index 62077db40..b044d0f51 100644
 +          ACTOR: ${{ github.actor }}
 +          GH_TOKEN: ${{ github.token }}
 +        run: python3 -B -c 'from tools.release import gate; raise SystemExit(gate.main(["approver"]))'
++      # An order that was merged while this run waited for its approval holds the release too. While
++      # the train is off nobody asks the orders, and the person who approves decides, as without it.
++      - name: Ask the standing orders once more
++        env:
++          TRAIN: ${{ vars.ASSAY_RELEASE_TRAIN == 'on' }}
++          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || false }}
++          ORDERS_TOKEN: ${{ github.token }}
++          ASSAY_BLESS_LOGIN: ${{ vars.ASSAY_BLESS_LOGIN }}
++          RELEASE_TAG: ${{ needs.resolve.outputs.tag }}
++        run: |
++          set -euo pipefail
++          if [ "$TRAIN" != true ] || [ "$DRY_RUN" = true ]; then echo "not asked: the release train is off, or this is a dry run"; exit 0; fi
++          tar -xzf desk-tools-linux-amd64.tar.gz -C "$RUNNER_TEMP" ./orders-check
++          git fetch -q origin +refs/heads/main:refs/remotes/origin/main
++          rc=0
++          "$RUNNER_TEMP/orders-check" --root . "$GITHUB_REPOSITORY:release" || rc=$?
++          case "$rc" in
++            0) exit 0 ;;
++            5) why="a standing order holds it" ;;
++            *) why="the standing orders could not be read" ;;
++          esac
++          echo "::error title=Release train::$RELEASE_TAG was approved, and stopped before anything was published, because $why."
++          exit 1
        - name: Download checked native arm64 image
          uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
          with:
-@@ -1878,8 +1937,10 @@ jobs:
+@@ -1878,8 +1963,10 @@ jobs:
            # via env:, never a ${{ }} splice inside run: — a login is
            # user-controlled and the tag-format gate does not cover it.
            RELEASE_AUTHORIZER: ${{ needs.resolve.outputs.authorizer }}
@@ -104,7 +137,7 @@ index 62077db40..b044d0f51 100644
            # BUILD PROVENANCE (#3094) — refuse before the release is even created
            # if any asset to be published lacks its bundle, or its bundle does
 diff --git a/ci/staged-workflows/release.yml b/ci/staged-workflows/release.yml
-index 62077db40..b044d0f51 100644
+index 62077db40..6a2a19ee4 100644
 --- a/ci/staged-workflows/release.yml
 +++ b/ci/staged-workflows/release.yml
 @@ -100,6 +100,11 @@ on:
@@ -181,7 +214,17 @@ index 62077db40..b044d0f51 100644
      runs-on: medici-builder-public-release
      # One approval covers every publication write: images first, then tag/assets.
      environment: release
-@@ -1670,6 +1720,15 @@ jobs:
+@@ -1644,6 +1694,9 @@ jobs:
+     permissions:
+       contents: write
+       actions: read
++      # For the ends of the standing orders: a closed issue, a merged pull request.
++      issues: read
++      pull-requests: read
+       packages: write
+       # Build provenance (#3094): id-token mints the OIDC token the Sigstore
+       # signing certificate is issued against, and attestations records the
+@@ -1670,6 +1723,38 @@ jobs:
            if [ -f release-source.bundle ]; then git fetch ./release-source.bundle HEAD; fi
            git checkout --detach "$SOURCE_SHA"
            sha256sum -c checksums.txt
@@ -194,10 +237,33 @@ index 62077db40..b044d0f51 100644
 +          ACTOR: ${{ github.actor }}
 +          GH_TOKEN: ${{ github.token }}
 +        run: python3 -B -c 'from tools.release import gate; raise SystemExit(gate.main(["approver"]))'
++      # An order that was merged while this run waited for its approval holds the release too. While
++      # the train is off nobody asks the orders, and the person who approves decides, as without it.
++      - name: Ask the standing orders once more
++        env:
++          TRAIN: ${{ vars.ASSAY_RELEASE_TRAIN == 'on' }}
++          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || false }}
++          ORDERS_TOKEN: ${{ github.token }}
++          ASSAY_BLESS_LOGIN: ${{ vars.ASSAY_BLESS_LOGIN }}
++          RELEASE_TAG: ${{ needs.resolve.outputs.tag }}
++        run: |
++          set -euo pipefail
++          if [ "$TRAIN" != true ] || [ "$DRY_RUN" = true ]; then echo "not asked: the release train is off, or this is a dry run"; exit 0; fi
++          tar -xzf desk-tools-linux-amd64.tar.gz -C "$RUNNER_TEMP" ./orders-check
++          git fetch -q origin +refs/heads/main:refs/remotes/origin/main
++          rc=0
++          "$RUNNER_TEMP/orders-check" --root . "$GITHUB_REPOSITORY:release" || rc=$?
++          case "$rc" in
++            0) exit 0 ;;
++            5) why="a standing order holds it" ;;
++            *) why="the standing orders could not be read" ;;
++          esac
++          echo "::error title=Release train::$RELEASE_TAG was approved, and stopped before anything was published, because $why."
++          exit 1
        - name: Download checked native arm64 image
          uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
          with:
-@@ -1878,8 +1937,10 @@ jobs:
+@@ -1878,8 +1963,10 @@ jobs:
            # via env:, never a ${{ }} splice inside run: — a login is
            # user-controlled and the tag-format gate does not cover it.
            RELEASE_AUTHORIZER: ${{ needs.resolve.outputs.authorizer }}

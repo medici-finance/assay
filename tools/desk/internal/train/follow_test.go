@@ -39,6 +39,7 @@ type hub struct {
 	mergeable string                 // whether it has a conflict
 	state     string                 // what GitHub says about merging it
 	refuse    string                 // a write whose name contains it answers 502
+	read      func(path string) bool // sees every read before it is answered; true: it answers 502
 	started   map[string]any         // what a workflow was started with
 }
 
@@ -78,6 +79,10 @@ func newHub(t *testing.T, git *gittest.Fixture) *hub {
 				return
 			}
 			h.writes = append(h.writes, name)
+		}
+		if q, _ := in["query"].(string); h.read != nil && (r.Method == http.MethodGet || strings.HasPrefix(strings.TrimSpace(q), "query")) && h.read(p) {
+			http.Error(w, "{}", http.StatusBadGateway)
+			return
 		}
 		if h.git != nil && h.pull != nil {
 			head, _ := h.git.Git("rev-parse", "refs/heads/"+repin.Branch)
@@ -328,10 +333,15 @@ func TestFollowCarriesARelease(t *testing.T) {
 		t.Errorf("the issue is open: %s", r.issue())
 	}
 	// Too long open: a person is told once, and the issue closes when it is merged.
-	r.f.Now = time.Now().Add(5 * time.Hour)
+	r.f.Now = time.Now().Add(4*time.Hour + 30*time.Minute)
 	r.run(t)
-	if !strings.Contains(r.issue(), "v1.0.1 has been out for 5 hours, and its pull request in o/place is still not merged: https://pull/5") || !strings.Contains(r.issue(), "@driver") {
+	if !strings.Contains(r.issue(), "v1.0.1 has been out for more than 4 hours, and its pull request in o/place is still not merged: https://pull/5") || !strings.Contains(r.issue(), "@driver") {
 		t.Errorf("issue %q", r.issue())
+	}
+	// An hour later nothing is new, so nobody gets a message again.
+	r.f.Now = time.Now().Add(5*time.Hour + 30*time.Minute)
+	if r.run(t); len(r.writes) != 0 {
+		t.Errorf("told again: %v", r.writes)
 	}
 	put(t, r.git, "pinned by hand", map[string]string{"pin": "v1.0.1\n"})
 	r.f.Now = time.Now()
@@ -662,6 +672,86 @@ func TestFollowReadsTheHoldLast(t *testing.T) {
 	}
 }
 
+// approved gives the pull request all that takes it out of its draft, and returns its head.
+func (r *round) approved(t *testing.T) string {
+	t.Helper()
+	r.run(t)
+	head := git(t, r.git, "rev-parse", repin.Branch)
+	r.reviews = []any{review("reviewer[bot]", "APPROVED", head, ""), review("reviewer[bot]", "COMMENTED", head, "Security-Review: pass")}
+	r.checks[head] = `[{"id": 1, "name": "test", "status": "completed", "conclusion": "success"}]`
+	return head
+}
+
+// What comes in while the train reads the checks counts too.
+func TestFollowSeesWhatComesMeanwhile(t *testing.T) {
+	for name, come := range map[string]func(r *round, head string){
+		"an objection": func(r *round, head string) {
+			r.reviews = append(r.reviews, review("reviewer[bot]", "CHANGES_REQUESTED", head, ""))
+		},
+		"a push": func(r *round, _ string) {
+			git(t, r.git, "checkout", "-q", repin.Branch)
+			put(t, r.git, "of somebody", map[string]string{"more": "x\n"})
+			git(t, r.git, "checkout", "-q", "main")
+		},
+	} {
+		r := newRound(t)
+		head, came := r.approved(t), false
+		r.read = func(path string) bool {
+			if strings.HasSuffix(path, "/"+head+"/check-runs") && !came {
+				came = true
+				come(r, head)
+			}
+			return false
+		}
+		if r.run(t); !came || r.pull["draft"] != true {
+			t.Errorf("%s (%v) came unseen: draft %v", name, came, r.pull["draft"])
+		}
+	}
+}
+
+// Every read of a round fails once. The round says so, nothing of a person's is lost, and the pull
+// request doesn't leave its draft on what is not known.
+func TestFollowWhenAReadFails(t *testing.T) {
+	const hold = "Hold-until: #9"
+	for _, renewal := range []bool{true, false} {
+		for n, more := 0, true; more; n++ {
+			r := newRound(t)
+			head := r.approved(t)
+			if renewal {
+				r.pull["body"] = "From v1.0.0.\n\n" + hold + "\n"
+				put(t, r.git, "other", map[string]string{"pin": "v0.9.0\n"})
+			}
+			i, failed := 0, ""
+			r.read = func(path string) bool {
+				if i++; i == n+1 && r.pull["draft"] == true {
+					failed = path
+				}
+				return i == n+1 && failed != ""
+			}
+			err := r.f.Run()
+			if more = failed != ""; !more {
+				if n < 8 {
+					t.Errorf("renewal %v: only %d reads failed", renewal, n)
+				}
+				continue
+			}
+			body, _ := r.pull["body"].(string)
+			if err == nil || !renewal && (r.pull["draft"] != true || git(t, r.git, "rev-parse", repin.Branch) != head) || renewal && !strings.Contains(body, hold) {
+				t.Errorf("renewal %v, read %d of %s: %v, %v", renewal, n, failed, err, r.pull)
+			}
+		}
+	}
+}
+
+// A commit that cannot be read is not somebody else's.
+func TestOthersNeedsTheCommit(t *testing.T) {
+	repo := open(t, gittest.NewFixture(t))
+	pull := &deskkit.PullRequest{Author: deskkit.Account{Login: "train[bot]"}, BaseRef: "main", HeadSHA: strings.Repeat("a", 40)}
+	if s, err := others(repo, pull, "train[bot] <x>", "main"); err == nil || s != "" {
+		t.Errorf("%q, %v", s, err)
+	}
+}
+
 // Another person's pull request from the train's branch is neither used nor changed.
 func TestFollowLeavesAnothersPullRequest(t *testing.T) {
 	for name, change := range map[string]func(pull map[string]any){
@@ -734,6 +824,9 @@ func TestFollowTells(t *testing.T) {
 		"the release waits for its approval": {func(_ *testing.T, r *round) {
 			r.runs[ReleaseWorkflow] = "[" + oneRun(2, "waiting", "", time.Hour) + "," + oneRun(1, "completed", "failure", 9*time.Hour) + "]"
 		}, nil},
+		"the release waits for its approval too long": {func(_ *testing.T, r *round) {
+			r.runs[ReleaseWorkflow] = "[" + oneRun(3, "completed", "success", time.Hour) + "," + oneRun(2, "waiting", "", 5*time.Hour) + "]"
+		}, []string{"- A release waits for its approval, and no other starts before it is approved or refused: https://run/2\n"}},
 		"the smoke test fell over": {func(_ *testing.T, r *round) {
 			r.runs[ReleaseWorkflow] = "[" + oneRun(2, "in_progress", "", time.Hour) + "]"
 			r.runs[smokeWorkflow] = "[" + oneRun(8, "completed", "success", time.Minute) + "," + oneRun(7, "completed", "timed_out", 30*time.Minute) + "]"
@@ -770,6 +863,13 @@ func TestFollowTells(t *testing.T) {
 		said, _ := r.issues[40]["comment"].(string)
 		if strings.Count(r.issue(), "\n- ") != 1 || !strings.Contains(said, "https://run/1") || strings.Contains(said, "https://run/2") {
 			t.Errorf("issue %q, comment %q", r.issue(), said)
+		}
+	})
+	t.Run("a run of another repository is no answer", func(t *testing.T) {
+		r := newRound(t)
+		r.runs[trainWorkflow] = "[" + foreignRun(7, "workflow_dispatch", "main", "fork/home") + "]"
+		if err := r.f.Run(); err == nil || r.issue() != "" {
+			t.Errorf("%v, issue %q", err, r.issue())
 		}
 	})
 	t.Run("nobody is told when the forge does not answer", func(t *testing.T) {
@@ -841,6 +941,9 @@ func TestRead(t *testing.T) {
 	h.runs[ReleaseWorkflow] = `[{"id": 3, "run_number": 3, "head_sha": "x", "head_branch": "side", "status": "waiting", "created_at": "2026-01-01T00:00:00Z"}]`
 	if facts, err = Read(repo, forge, home, "v1.0.1", now); err != nil || Decide(facts).Start || !strings.Contains(Decide(facts).Why, "still going") {
 		t.Errorf("a release from a branch went unnoticed: %+v, %v", Decide(facts), err)
+	}
+	if _, err := Read(repo, forge, home, "v1.0.2", now); err == nil || !strings.Contains(err.Error(), "the commit of v1.0.2") {
+		t.Errorf("the tag of the latest release is not here: %v", err)
 	}
 	git(t, f, "tag", "v1.0.2")
 	if facts, err = Read(repo, forge, home, "v1.0.1", now); err != nil || !facts.Tagged {

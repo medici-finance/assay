@@ -128,20 +128,32 @@ func ParseRules(raw []byte) (*Rules, error) {
 	return &r, nil
 }
 
-var placeholder = regexp.MustCompile(`\{([a-z][a-z0-9_]*)(?::([^{}]*))?\}`)
+// The argument may hold a group of a Replace, as $1 or ${1}.
+var placeholder = regexp.MustCompile(`\{([a-z][a-z0-9_]*)(?::((?:[^{}]|\$\{[0-9]+\})*))?\}`)
 
 // expand fills in the placeholders of s. quote is applied to every value.
 func (b *build) expand(s string, quote func(string) string) (string, error) {
-	var first error
-	out := placeholder.ReplaceAllStringFunc(s, func(m string) string {
-		g := placeholder.FindStringSubmatch(m)
-		v, err := b.value(g[1], g[2])
-		if err != nil && first == nil {
-			first = fmt.Errorf("%s: %w", m, err)
+	return b.fill(s, plain, quote)
+}
+
+// fill does it with text applied to what stands around the values and to their arguments. What text
+// gives is taken as it is: a brace in it opens no placeholder.
+func (b *build) fill(s string, text, quote func(string) string) (string, error) {
+	var out strings.Builder
+	last := 0
+	for _, m := range placeholder.FindAllStringSubmatchIndex(s, -1) {
+		arg := ""
+		if m[4] >= 0 {
+			arg = text(s[m[4]:m[5]])
 		}
-		return quote(v)
-	})
-	return out, first
+		v, err := b.value(s[m[2]:m[3]], arg)
+		if err != nil {
+			return "", fmt.Errorf("%s: %w", s[m[0]:m[1]], err)
+		}
+		out.WriteString(text(s[last:m[0]]) + quote(v))
+		last = m[1]
+	}
+	return out.String() + text(s[last:]), nil
 }
 
 func plain(s string) string { return s }

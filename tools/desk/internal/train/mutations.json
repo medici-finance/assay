@@ -232,8 +232,8 @@
     {
       "name": "the pull request leaves its draft with the token of the house",
       "file": "internal/train/follow.go",
-      "old": "\tforge := f.Access[repo].Forge\n\treviews",
-      "new": "\tforge := f.Access[f.House].Forge\n\treviews"
+      "old": "\tforge := f.Access[repo].Forge\n\tchecks",
+      "new": "\tforge := f.Access[f.House].Forge\n\tchecks"
     },
     {
       "name": "a missing token goes unnoticed",
@@ -262,8 +262,8 @@
     {
       "name": "a renewal goes on without its text",
       "file": "internal/train/follow.go",
-      "old": "\t\t\tif err := f.write(p.Repo, open, c); err != nil {\n\t\t\t\treturn \"\", err",
-      "new": "\t\t\tif err := f.write(p.Repo, open, c); err != nil {\n\t\t\t\t_ = err"
+      "old": "\t\t\t}\n\t\t\tif err := f.write(p.Repo, open, c); err != nil {\n\t\t\t\treturn \"\", err",
+      "new": "\t\t\t}\n\t\t\tif err := f.write(p.Repo, open, c); err != nil {\n\t\t\t\t_ = err"
     },
     {
       "name": "a renewal lifts a hold",
@@ -396,6 +396,42 @@
       "file": "internal/train/follow.go",
       "old": "starts = slices.DeleteFunc(starts, other)",
       "new": "_ = other"
+    },
+    {
+      "name": "a push that comes meanwhile leaves the draft unread",
+      "file": "internal/train/follow.go",
+      "old": "if now.HeadSHA != pull.HeadSHA {",
+      "new": "if false {"
+    },
+    {
+      "name": "the last look before the draft ends may fail",
+      "file": "internal/train/follow.go",
+      "old": "\tnow, err := forge.GetPullRequest(repo, pull.Number)\n\tif err != nil {\n\t\treturn \"\", err\n",
+      "new": "\tnow, err := forge.GetPullRequest(repo, pull.Number)\n\tif err != nil {\n\t\tnow = pull\n"
+    },
+    {
+      "name": "a text that could not be read is overwritten",
+      "file": "internal/train/follow.go",
+      "old": "\tnow, err := forge.GetPullRequest(repo, pull.Number)\n\tif err != nil {\n\t\treturn err\n",
+      "new": "\tnow, err := forge.GetPullRequest(repo, pull.Number)\n\tif err != nil {\n\t\tnow = &deskkit.PullRequest{}\n"
+    },
+    {
+      "name": "a commit that could not be read is of somebody else",
+      "file": "internal/train/follow.go",
+      "old": "\traw, err := repo.RawCommit(open.HeadSHA)\n\tif err != nil {",
+      "new": "\traw, err := repo.RawCommit(open.HeadSHA)\n\tif err != nil && false {"
+    },
+    {
+      "name": "a release that waits for its approval goes unnoticed",
+      "file": "internal/train/follow.go",
+      "old": "if r.Status == \"waiting\" && ",
+      "new": "if false && r.Status == \"waiting\" && "
+    },
+    {
+      "name": "a person is told again every hour",
+      "file": "internal/train/follow.go",
+      "old": "rel.Tag, hours(Patience), slug",
+      "new": "rel.Tag, hours(f.Now.Sub(rel.Time)), slug"
     }
   ]
 }

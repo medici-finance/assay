@@ -44,9 +44,7 @@ func Read(repo *gitcore.Repo, f deskkit.TrainForge, home deskkit.ForgeRepo, last
 	if err != nil {
 		return none(err)
 	}
-	if _, facts.Tagged = refs["refs/tags/"+facts.Version]; !facts.Tagged {
-		facts.Tagged = facts.Version == last
-	}
+	_, facts.Tagged = refs["refs/tags/"+facts.Version] // the tag of last is there, or line fails below
 
 	runs, err := f.WorkflowRuns(home, ReleaseWorkflow)
 	if err != nil {

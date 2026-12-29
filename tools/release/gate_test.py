@@ -226,6 +226,51 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual(self.setting('release', step, 'if'), [])
         self.assertIn('gate.main(["approver"])', self.script('release', step))
 
+    def test_the_orders_are_asked_after_the_approval(self):
+        """An order may have been merged while the run waited."""
+        step = 'Ask the standing orders once more'
+        names = [name for name, _ in images_test.step_entries(self.entries, 'release')]
+        self.assertLess(names.index('Restore the prepared source and verify release artifacts'), names.index(step))
+        self.assertLess(names.index(step), names.index('Build, verify and publish the release images'))
+        self.assertEqual(self.setting('release', step, 'if'), [])
+        self.assertEqual(self.setting('release', step, 'train', 'env'), ["${{ vars.ASSAY_RELEASE_TRAIN == 'on' }}"])
+        self.assertEqual(self.setting('release', step, 'dry_run', 'env'), ["${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || false }}"])
+        self.assertEqual(self.setting('release', step, 'orders_token', 'env'), ['${{ github.token }}'])
+        self.assertEqual(self.setting('release', step, 'assay_bless_login', 'env'), ['${{ vars.ASSAY_BLESS_LOGIN }}'])
+        permissions = self.keys('jobs', 'release', 'permissions')
+        self.assertEqual((permissions['issues'], permissions['pull-requests']), ('read', 'read'))
+        for code, ends, words, train, dry in ((0, 0, '', 'true', 'false'), (5, 1, 'a standing order holds it', 'true', 'false'), (6, 1, 'could not be read', 'true', 'false'),
+                                              (None, 1, '', 'true', 'false'), (5, 0, '', 'false', 'false'), (5, 0, '', '', 'false'), (5, 0, '', 'true', 'true')):
+            with self.subTest(code=code, train=train, dry=dry), tempfile.TemporaryDirectory() as d:
+                stage, temp = Path(d, 'stage'), Path(d, 'temp')
+                stage.mkdir(), temp.mkdir()
+                if code is not None:  # None: the desk tools of this release have no reader
+                    (stage / 'orders-check').write_text(f'#!/bin/sh\necho "$@" >> "$RUNNER_TEMP/log"\nexit {code}\n')
+                    (stage / 'orders-check').chmod(0o755)
+                subprocess.run(['tar', '-C', stage, '-czf', Path(d, 'desk-tools-linux-amd64.tar.gz'), '.'], check=True)
+                Path(d, 'bin').mkdir()
+                Path(d, 'bin/git').write_text('#!/bin/sh\necho git "$@" >> "$RUNNER_TEMP/log"\n')
+                Path(d, 'bin/git').chmod(0o755)
+                ran = subprocess.run(['bash', '-c', self.script('release', step)], cwd=d, capture_output=True, text=True, env={
+                    'PATH': f'{d}/bin:{os.environ["PATH"]}', 'RUNNER_TEMP': str(temp), 'GITHUB_REPOSITORY': 'o/r', 'RELEASE_TAG': 'v1.0.2', 'TRAIN': train, 'DRY_RUN': dry})
+                self.assertEqual(min(ran.returncode, 1), ends, ran.stderr)
+                self.assertEqual('::error title=Release train::v1.0.2 was approved' in ran.stdout, bool(words))
+                self.assertIn(words, ran.stdout)
+                asked = train == 'true' and dry == 'false'
+                self.assertEqual((temp / 'log').exists(), asked and code is not None)
+                if asked and code is not None:
+                    self.assertEqual((temp / 'log').read_text(), 'git fetch -q origin +refs/heads/main:refs/remotes/origin/main\n--root . o/r:release\n')
+
+    def keeps_no_token(self, job, checkouts):
+        """No checkout of the job leaves the token in the clone."""
+        uses = [e.value for e in self.entries if e.path == ('jobs', job, 'steps') and e.key == 'uses' and e.value.startswith('actions/checkout@')]
+        keeps = [e.value for e in self.entries if e.path == ('jobs', job, 'steps', 'with') and e.key == 'persist-credentials']
+        self.assertEqual((len(uses), keeps), (checkouts, ['false'] * checkouts))
+
+    def test_no_clone_keeps_the_token(self):
+        self.keeps_no_token('smoke-gate', 1)
+        self.keeps_no_token('release', 1)
+
     def test_the_reader_of_the_orders_ships(self):
         """The house has no source of it, and merges no pins without it."""
         script = self.script('artifacts', 'Build and package desk-tools binaries')
@@ -234,9 +279,12 @@ class WorkflowTest(unittest.TestCase):
         self.assertLess(build, script.index('desk_manifest write'))
         self.assertIn('package main\n', (ROOT / 'tools/desk/internal/orders/check/main.go').read_text())
 
-    def test_the_train(self):
+    def read_train(self):
         places = [ROOT / d / 'release-train.yml' for d in ('ci/staged-workflows', '.github/workflows')]
         self.read(next(p for p in places if p.exists()).read_text())
+
+    def test_the_train(self):
+        self.read_train()
         self.assertEqual(set(self.keys('on')), {'schedule', 'workflow_dispatch'})
         self.assertEqual(self.keys('concurrency'), {'group': 'release-train', 'cancel-in-progress': 'false'})
         self.assertEqual(list(self.keys('jobs')), ['start'])
@@ -249,6 +297,19 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual(len(holds), 1)
         self.assertNotIn('go build', self.script('start', 'Start a release when one is due'))
         self.assertEqual(self.script('start', 'Build it').count('go build'), 2)
+        self.keeps_no_token('start', 1)
+
+    def test_a_dry_run_of_the_train_starts_nothing(self):
+        self.read_train()
+        step = 'Start a release when one is due'
+        self.assertEqual(self.setting('start', step, 'dry_run', 'env'), ['${{ inputs.dry_run || false }}'])
+        for dry in 'true', 'false':
+            with self.subTest(dry=dry), tempfile.TemporaryDirectory() as d:
+                Path(d, 'desktrain').write_text('#!/bin/sh\necho "$@"\n')
+                Path(d, 'desktrain').chmod(0o755)
+                ran = subprocess.run(['bash', '-c', self.script('start', step)], cwd=d, check=True, capture_output=True, text=True, env={
+                    'PATH': os.environ['PATH'], 'RUNNER_TEMP': d, 'GITHUB_STEP_SUMMARY': os.path.join(d, 'summary'), 'DRY_RUN': dry})
+                self.assertEqual(ran.stdout, f'start --orders-check {d}/orders-check --root . --dry-run={dry}\n')
 
 
 if __name__ == '__main__':

@@ -306,6 +306,10 @@ func (b *build) commit(parent string, c CommitRule) (string, error) {
 		if err != nil {
 			return "", fmt.Errorf("%s: %w", p, err)
 		}
+		// Who may be merged without a person is decided in that file, so a person changes it.
+		if slices.ContainsFunc(more, func(c gitcore.TreeChange) bool { return c.Path == RulesPath }) {
+			return "", fmt.Errorf("%s: this file is changed by a person only", RulesPath)
+		}
 		changes = append(changes, more...)
 	}
 	msg, err := b.expand(c.Message, plain)
@@ -390,7 +394,7 @@ func (b *build) edit(at, p string, e Edit) ([]gitcore.TreeChange, error) {
 		var out strings.Builder
 		last := 0
 		for _, m := range found {
-			with, err := b.expand(string(re.ExpandString(nil, r.With, old, m)), plain)
+			with, err := b.fill(r.With, func(s string) string { return string(re.ExpandString(nil, s, old, m)) }, plain)
 			if err != nil {
 				return nil, err
 			}

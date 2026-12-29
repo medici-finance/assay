@@ -162,6 +162,18 @@
       "file": "internal/repin/site.go",
       "old": "if strings.Contains(err.Error(), \"no common ancestor\") {",
       "new": "if false {"
+    },
+    {
+      "name": "what the old file says is filled in",
+      "file": "internal/repin/repin.go",
+      "old": "b.fill(r.With, func(s string) string { return string(re.ExpandString(nil, s, old, m)) }, plain)",
+      "new": "b.expand(string(re.ExpandString(nil, r.With, old, m)), plain)"
+    },
+    {
+      "name": "the rules may change themselves",
+      "file": "internal/repin/repin.go",
+      "old": "return c.Path == RulesPath",
+      "new": "return false"
     }
   ]
 }

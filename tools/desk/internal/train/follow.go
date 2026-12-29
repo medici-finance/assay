@@ -22,7 +22,8 @@ const (
 	trainWorkflow = "release-train.yml"
 	smokeWorkflow = "assay-release-smoke.yml"
 
-	// Patience is how long a pin may stay open after its release before a person is told.
+	// Patience is how long a pin may stay open after its release, and how old a release may be that still
+	// waits for its approval, before a person is told.
 	Patience = 4 * time.Hour
 	// Silence is how long the train may not have run.
 	Silence = 6 * time.Hour
@@ -214,7 +215,8 @@ func (f *Follower) pin(rel repin.Release, p Place) (string, error) {
 		}
 	}
 	if late {
-		return fmt.Sprintf("%s has been out for %s, and its pull request in %s is still not merged: %s", rel.Tag, hours(f.Now.Sub(rel.Time)), slug, open.URL), nil
+		// The same sentence every time, because a new one sends the person a message.
+		return fmt.Sprintf("%s has been out for more than %s, and its pull request in %s is still not merged: %s", rel.Tag, hours(Patience), slug, open.URL), nil
 	}
 	return "", nil
 }
@@ -256,6 +258,15 @@ func plain(text string) string { return strings.TrimSpace(strings.ReplaceAll(tex
 // about an earlier one of the same release. That the content is right is shown by making it again.
 func (f *Follower) ready(repo deskkit.ForgeRepo, pull *deskkit.PullRequest) (string, error) {
 	forge := f.Access[repo].Forge
+	checks, err := forge.ChecksAtHead(repo, pull.HeadSHA)
+	if err != nil {
+		return "", err
+	}
+	if is, why := deskkit.EvalChecksAtHead(checks); is != deskkit.ChecksGreen {
+		f.Log("%s waits for its checks: %s.", pull.URL, why)
+		return "", nil
+	}
+	// After the checks, so that an objection that came meanwhile is seen.
 	reviews, err := forge.ReviewsAtHead(repo, pull.Number)
 	if err != nil {
 		return "", err
@@ -274,14 +285,6 @@ func (f *Follower) ready(repo deskkit.ForgeRepo, pull *deskkit.PullRequest) (str
 		f.Log("%s waits for %s.", pull.URL, missing)
 		return "", nil
 	}
-	checks, err := forge.ChecksAtHead(repo, pull.HeadSHA)
-	if err != nil {
-		return "", err
-	}
-	if is, why := deskkit.EvalChecksAtHead(checks); is != deskkit.ChecksGreen {
-		f.Log("%s waits for its checks: %s.", pull.URL, why)
-		return "", nil
-	}
 	said, err := forge.ListCommentsTyped(repo, pull.Number, deskkit.TargetChange)
 	if err != nil {
 		return "", err
@@ -298,6 +301,10 @@ func (f *Follower) ready(repo deskkit.ForgeRepo, pull *deskkit.PullRequest) (str
 	now, err := forge.GetPullRequest(repo, pull.Number)
 	if err != nil {
 		return "", err
+	}
+	if now.HeadSHA != pull.HeadSHA {
+		f.Log("%s stays a draft: somebody has pushed to it meanwhile.", pull.URL)
+		return "", nil
 	}
 	if err := deskkit.HoldUntilGate(now.Body, repo, forge); err != nil {
 		f.Log("%s stays a draft: %v", pull.URL, err)
@@ -361,6 +368,12 @@ func (f *Follower) runs() ([]string, error) {
 	releases, err := f.Access[f.Home].Forge.WorkflowRuns(f.Home, ReleaseWorkflow)
 	if err != nil || len(releases) == 0 {
 		return needs, err
+	}
+	// No other release starts before it, from whatever branch it is.
+	for _, r := range releases {
+		if r.Status == "waiting" && f.Now.Sub(r.Created) >= Patience {
+			needs = append(needs, "A release waits for its approval, and no other starts before it is approved or refused: "+r.URL)
+		}
 	}
 	last := releases[0]
 	if last.Status == "completed" {

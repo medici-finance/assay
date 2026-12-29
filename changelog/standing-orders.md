@@ -8,8 +8,8 @@
   A hold ends when its `until` comes, whoever brings that about, or when the driver merges a change of
   the folder without it. Work whose orders cannot be read does not start. That includes a shallow
   checkout, a folder in `DESK_ROOTS` without a repository, and work of a repository that is no
-  configured root, also when there is no order at all. No release asks the orders yet: until #10143
-  connects it, a hold on a release is only shown.
+  configured root, also when there is no order at all. A hold on a release is only shown until a maintainer has activated the
+  release train. The train asks the orders before it starts a release and again after its approval.
 - `statusgen --lint` has a new rule, `order-reads`: an order reads, and names work that exists.
 
 ### Fixed
