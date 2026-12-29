@@ -37,10 +37,7 @@ type point struct {
 // compared. It does not say whether somebody has approved them as they read now.
 func (g *Gate) Unsettled(b *tree.Brief) (out []Unsettled, why []Reason) {
 	s := g.subject(b)
-	if s.compared == nil {
-		out, why = s.compare()
-		s.compared = &compared{out, why}
-	}
+	s.once(&s.compared.mark, func() { s.compared.out, s.compared.why = s.compare() })
 	return slices.Clone(s.compared.out), slices.Clone(s.compared.why)
 }
 
@@ -201,8 +198,8 @@ func (s *subject) convertedAs(id string, before, after []fact.Check) bool {
 // fitted: whoever delivered the work wrote or changed the check, or it was changed since, and nobody
 // else has approved the checks as they read now. One that was dropped holds all that are left.
 func (s *subject) fitted(c fact.Check, about string) []Reason {
-	if !s.unsettledRead {
-		s.unsettledRead = true
+	s.once(&s.unsettledRead, func() {
+		s.unapproved, s.agentsRead, s.settledAt = nil, false, time.Time{}
 		s.unsettled, s.uncompared = s.Unsettled(s.b)
 		s.unsettled = slices.DeleteFunc(s.unsettled, s.comparedByConversion)
 		if len(s.unsettled)+len(s.uncompared) == 0 || s.settledByConversion() {
@@ -214,7 +211,7 @@ func (s *subject) fitted(c fact.Check, about string) []Reason {
 			}
 			s.settledAt = s.seconded
 		}
-	}
+	})
 	i := slices.IndexFunc(s.unsettled, func(u Unsettled) bool { return u.Check == c.ID })
 	if i < 0 {
 		i = slices.IndexFunc(s.unsettled, func(u Unsettled) bool { return u.Hash == "" })
@@ -266,10 +263,10 @@ func (s *subject) readByAnother() []Reason {
 
 // checkEditors are the people and commits behind every change of the checks since the first delivery.
 func (s *subject) checkEditors() (changers []fact.Actor, by []*tree.Commit, err error) {
-	if s.editors == nil {
+	s.once(&s.editors.mark, func() {
 		changers, by, err = s.readEditors()
-		s.editors = &editors{slices.Clip(changers), slices.Clip(by), err}
-	}
+		s.editors.who, s.editors.by, s.editors.err = slices.Clip(changers), slices.Clip(by), err
+	})
 	return s.editors.who, s.editors.by, s.editors.err
 }
 
@@ -355,8 +352,8 @@ func (s *subject) reviewedConversion() bool {
 	m := s.mergeAt(s.t.Landed().Converted)
 	pr, r, _ := s.reviewOf(m)
 	changers, _, err := s.checkEditors()
-	return r != nil && !r.At.After(pr.MergedAt) && err == nil && m.sure &&
-		!slices.ContainsFunc(append(changers, m.authors...), func(a fact.Actor) bool { return a.UID == 0 || a.Same(r.Author) != fact.Fail })
+	return r != nil && !r.At.After(pr.MergedAt) && err == nil && m.by(r.Author) == fact.Fail &&
+		!slices.ContainsFunc(changers, func(a fact.Actor) bool { return a.UID == 0 || a.Same(r.Author) != fact.Fail })
 }
 
 // mergedWithConversion: such an event is on record since the one conversion, which the owner merged.

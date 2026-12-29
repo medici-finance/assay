@@ -1261,3 +1261,19 @@ func TestTheBoardSaysWhatAPersonAcceptedThatDidNotRun(t *testing.T) {
 		t.Error("nothing speaks against it")
 	}
 }
+
+// One number can be an issue and a pull request, and then the reference is to the issue.
+func TestWhichNumberIsAPullRequest(t *testing.T) {
+	w := world()
+	w.Forge = &tree.Forge{PRs: map[int]*tree.PR{3: {Number: 3}, 4: {Number: 4}, 5: {Number: 5}, 6: {Number: 6}}, Issues: map[int]*tree.Issue{4: {Number: 4}},
+		Missing: map[string]string{"issue issue 5": "timeout", "issue issue 6": "acme/app#6 " + tree.IsAChange}}
+	for ref, want := range map[string]int{"#3": 3, "#4": 0, "#5": 0, "#6": 6, "#7": 0, "far#3": 0, "a/01": 0} {
+		got := 0
+		if p := pull(w, ref); p != nil {
+			got = p.Number
+		}
+		if got != want {
+			t.Errorf("%s: %d, want %d", ref, got, want)
+		}
+	}
+}

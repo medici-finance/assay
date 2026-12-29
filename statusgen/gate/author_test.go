@@ -299,6 +299,11 @@ func TestAnEarlierRunEndsWithTheNextStop(t *testing.T) {
 		"it failed on that day":    {stop(ada, fact.Fail, func(e *fact.Event) { e.At, e.DateOnly = t0.Truncate(24*time.Hour), true }), "own-brief"},
 		"it was held":              {stop(verifier, fact.Held, nil), "own-brief"},
 		"held, and not said where": {stop(ada, fact.Held, func(e *fact.Event) { e.Run.Checks = nil }), "own-brief"},
+		"it failed twice, the other ran between": {func(w *world, b *tree.Brief) {
+			stop(ada, fact.Fail, nil)(w, b)
+			w.ran(b, verifier, "1", "2")
+			stop(ada, fact.Fail, nil)(w, b)
+		}, "own-brief"},
 		"one of the two":           {stop(ada, fact.Held, func(e *fact.Event) { e.Run.Checks = e.Run.Checks[:1] }), ""},
 		"it failed in other words": {stop(ada, fact.Fail, func(e *fact.Event) { e.Run.Checks[0].Hash, e.Run.Checks[1].Hash = weak.Hash(), weak.Hash() }), "own-brief"},
 	} {
@@ -410,6 +415,9 @@ func TestTheAcceptedRunsAreShown(t *testing.T) {
 	if e.State == nil || !strings.Contains(e.State.Why, "mallory accepted that because "+why) {
 		t.Fatalf("the change to verified does not say it: %+v", e.State)
 	}
+	if fs := ByAuthorAlone(w.Tree); len(fs) != 0 {
+		t.Errorf("it is not verified yet: %v", fs)
+	}
 	w.add(b, e, verifier)
 	shows := func(when, want string) {
 		t.Helper()
@@ -426,6 +434,13 @@ func TestTheAcceptedRunsAreShown(t *testing.T) {
 	w.Forge = nil
 	shows("without the forge", "a person accepted that because "+why+" (as recorded then; the comment was not read now)")
 	last := &b.Events[len(b.Events)-1]
+	w.state(b, fact.Done)
+	shows("without the forge, and done since", "a person accepted that because "+why+" (as recorded then")
+	w.Forge = forge
+	body := said.Body
+	said.Body = "thank you"
+	shows("with the comment gone, and its word on record", "no comment of a person accepts")
+	w.Forge, said.Body = nil, body
 	last.State.Why = "every requirement holds"
 	shows("without the forge, and no word of it on record", "was not read")
 	w.Forge = forge

@@ -302,10 +302,12 @@ func (s *subject) named(ids []fact.ID) bool {
 
 // deliveries are the merges that hold this brief's work, and what is wrong with the claims.
 func (s *subject) deliveries() ([]merge, []Reason) {
-	if s.mergesRead {
-		return slices.Clip(s.merges), slices.Clip(s.mergeWhy)
-	}
-	s.mergesRead = true
+	s.once(&s.mergesRead, s.readDeliveries)
+	return slices.Clip(s.merges), slices.Clip(s.mergeWhy)
+}
+
+func (s *subject) readDeliveries() {
+	s.merges, s.mergeWhy, s.unlisted = nil, nil, nil
 	for i := range s.b.Events {
 		e := &s.b.Events[i]
 		if e.Kind != fact.KDelivery || e.Delivery == nil || e.Basis == fact.Inferred {
@@ -324,7 +326,6 @@ func (s *subject) deliveries() ([]merge, []Reason) {
 			s.merges = append(s.merges, *m)
 		}
 	}
-	return slices.Clip(s.merges), slices.Clip(s.mergeWhy)
 }
 
 func (s *subject) native() bool { return s.b.Stream == nil || s.b.Stream.Native }
@@ -410,9 +411,7 @@ func isWork(c *tree.Commit) bool { return c.Code || slices.ContainsFunc(c.Files,
 // them the parts, what landed and is not on record yet, and what the old job reported and nobody
 // proved or lifted. None of these alone is a delivery.
 func (s *subject) work() []merge {
-	if !s.workRead {
-		s.workRead, s.all = true, s.allWork()
-	}
+	s.once(&s.workRead, func() { s.all = s.allWork() })
 	return s.all
 }
 
@@ -793,16 +792,29 @@ func (s *subject) wrote(a fact.Actor, converted bool) fact.Result {
 	}
 	out := fact.Fail
 	for _, m := range ms {
-		if !m.sure && !converted {
+		m.sure = m.sure || converted
+		switch m.by(a) {
+		case fact.Pass:
+			return fact.Pass
+		case fact.Unknown:
 			out = fact.Unknown
 		}
-		for _, w := range m.authors {
-			switch a.Same(w) {
-			case fact.Pass:
-				return fact.Pass
-			case fact.Unknown:
-				out = fact.Unknown
-			}
+	}
+	return out
+}
+
+// by tells whether the account wrote part of it. It provably did not only where everybody who did is known.
+func (m merge) by(a fact.Actor) fact.Result {
+	out := fact.Fail
+	if !m.sure {
+		out = fact.Unknown
+	}
+	for _, w := range m.authors {
+		switch a.Same(w) {
+		case fact.Pass:
+			return fact.Pass
+		case fact.Unknown:
+			out = fact.Unknown
 		}
 	}
 	return out

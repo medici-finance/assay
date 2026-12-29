@@ -105,6 +105,26 @@ func TestThePartsCountTogether(t *testing.T) {
 			part(w, b, code)
 			here(w, b, page)
 		}, fact.Pass, ""},
+		"and nobody can tell when that was": {func(w *world, b *tree.Brief) {
+			part(w, b, code)
+			w.state(b, fact.Implemented)
+			w.state(b, fact.Todo)
+			delete(w.Git.Records, written(b.Events[len(b.Events)-1].Src))
+			here(w, b, page)
+		}, fact.Unknown, "landed after the brief was taken back is not known"},
+		"the date of a part is wrong": {func(w *world, b *tree.Brief) { part(w, b, code).At = w.at(500); here(w, b, page) }, fact.Pass, ""},
+		"all of it landed elsewhere": {func(w *world, b *tree.Brief) {
+			b.Files = append(b.Files, "../other/"+page)
+			covers(b, "other#"+strconv.Itoa(there(w, b, "docs/b.md").PR))
+			covers(b, "other#"+strconv.Itoa(there(w, b, code).PR))
+			there(w, b, page)
+		}, fact.Pass, ""},
+		"only parts, elsewhere": {func(w *world, b *tree.Brief) { covers(b, "other#"+strconv.Itoa(there(w, b, code).PR)) }, fact.Held, ""},
+		"one part elsewhere and one here": {func(w *world, b *tree.Brief) {
+			covers(b, "other#"+strconv.Itoa(there(w, b, page).PR))
+			part(w, b, code)
+			here(w, b, page)
+		}, fact.Pass, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld()
@@ -163,6 +183,81 @@ func TestTheLastPartUnderWay(t *testing.T) {
 		w.Git.ByHash[w.Git.Head].At = m.At.Add(-1)
 		if v := Decide(w.Tree, b.ID, fact.Implemented); (v.Result == fact.Pass) != want {
 			t.Errorf("after %s: %s %+v", name, v.Result, v.Reasons)
+		}
+	}
+}
+
+// What landed for a brief is what names it, and what is on record for it, each once.
+func TestWhatLandedForABrief(t *testing.T) {
+	const far = "acme/other"
+	on := func(w *world, b *tree.Brief, basis fact.Basis, d fact.Delivery) {
+		w.add(b, fact.Event{Kind: fact.KDelivery, By: writer, Basis: basis, Delivery: &d}, writer)
+	}
+	silent := func(w *world, b *tree.Brief) *tree.Commit {
+		c := w.merge(b, builder)
+		c.Briefs, w.Forge.PRs[c.PR].Briefs, w.Git.Delivered[b.ID] = nil, nil, nil
+		return c
+	}
+	for name, c := range map[string]struct {
+		do   func(w *world, b *tree.Brief) int
+		want int
+	}{
+		"nothing":                              {func(*world, *tree.Brief) int { return 0 }, 0},
+		"a merge that names it, on record too": {func(w *world, b *tree.Brief) int { return w.deliver(b, builder).PR }, 1},
+		"one that only the record names": {func(w *world, b *tree.Brief) int {
+			m := silent(w, b)
+			on(w, b, fact.Imported, fact.Delivery{Repo: repo, PR: m.PR, Merge: m.Hash})
+			return m.PR
+		}, 1},
+		"it is on record twice": {func(w *world, b *tree.Brief) int {
+			m := silent(w, b)
+			on(w, b, fact.Imported, fact.Delivery{Repo: repo, PR: m.PR, Merge: m.Hash})
+			on(w, b, fact.Imported, fact.Delivery{Repo: repo, PR: m.PR, Merge: m.Hash})
+			return m.PR
+		}, 1},
+		"the record is a guess": {func(w *world, b *tree.Brief) int {
+			m := silent(w, b)
+			on(w, b, fact.Inferred, fact.Delivery{Repo: repo, PR: m.PR, Merge: m.Hash})
+			return 0
+		}, 0},
+		"the record names no known merge": {func(w *world, b *tree.Brief) int {
+			on(w, b, fact.Imported, fact.Delivery{Repo: repo, PR: 7, Merge: hash(777)})
+			on(w, b, fact.Recorded, fact.Delivery{Repo: repo, PR: 7, Merge: hash(777)})
+			return 0
+		}, 0},
+		"elsewhere, not at hand": {func(w *world, b *tree.Brief) int {
+			on(w, b, fact.Imported, fact.Delivery{Repo: far, PR: 7, Merge: "f7"})
+			on(w, b, fact.Imported, fact.Delivery{Repo: far, PR: 7, Merge: "f7"})
+			return 7
+		}, 1},
+		"elsewhere, and it names the brief": {func(w *world, b *tree.Brief) int {
+			w.There = []tree.Landing{{Cite: tree.Cite{Repo: far, PR: 7}, Hash: "f7", At: w.at(1), Authors: []fact.Actor{builder}, Briefs: []fact.ID{b.ID}, Work: true}}
+			on(w, b, fact.Imported, fact.Delivery{Repo: far, PR: 7, Merge: "f7"})
+			return 7
+		}, 1},
+	} {
+		w := newWorld()
+		b := w.brief("1", nil)
+		pr := c.do(w, b)
+		got := New(w.Tree).subject(b).landed()
+		if len(got) != c.want || c.want > 0 && got[0].number != pr {
+			t.Errorf("%s: %d landed, %+v, want %d of #%d", name, len(got), got, c.want, pr)
+		}
+	}
+}
+
+// Without the forge nobody says that its list is missing; with it, a list that broke off is named.
+func TestAListOfTheForgeThatWasNotRead(t *testing.T) {
+	for why, want := range map[string]int{"": 0, tree.NotAsked: 0, "timeout": 1} {
+		w := newWorld()
+		b := w.brief("1", nil)
+		w.merge(b, builder)
+		if why != "" {
+			w.Forge.Missing["prs"] = why
+		}
+		out, unsure, unlisted := New(w.Tree).subject(b).tied(false, func(merge) bool { return false })
+		if len(out) != 1 || len(unsure) != 0 || len(unlisted) != want {
+			t.Errorf("%q: %d merges, unsure %+v, unlisted %+v", why, len(out), unsure, unlisted)
 		}
 	}
 }

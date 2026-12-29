@@ -255,10 +255,12 @@ func TestWhatIsReadAboutABranch(t *testing.T) {
 	}
 	open := `{"number":5,"state":"open","headRef":"a","headSha":"a1","baseRef":"main","crossRepo":"same","headRepo":"Acme/App"}`
 	merged := `{"number":4,"state":"merged","headRef":"a","headSha":"a1","baseRef":"wip","crossRepo":"same"},{"number":3,"state":"merged","headRef":"main","headSha":"m","crossRepo":"same"}`
-	closed := `{"number":2,"state":"closed","headRef":"b","headSha":"b1","baseRef":"main","crossRepo":"fork"},{"number":1,"state":"closed","headRef":"b","headSha":"b1","baseRef":"main","crossRepo":"same","headRepo":"other/app"}`
+	closed := `{"number":2,"state":"closed","headRef":"b","headSha":"b1","baseRef":"main","crossRepo":"fork","author":{"login":"eve","id":66,"type":"User"}},{"number":1,"state":"closed","headRef":"b","headSha":"b1","baseRef":"main","crossRepo":"same","headRepo":"other/app"}`
 	pr := func(n int, branch, commit, state, from string) tree.BranchPR {
 		return tree.BranchPR{Number: n, Branch: branch, Commit: commit, State: state, From: from, Into: "main"}
 	}
+	forked := pr(2, "b", "b1", "CLOSED", "fork")
+	forked.Author = fact.Actor{Login: "eve", UID: 66, Kind: "human"}
 	aside := pr(4, "a", "a1", "MERGED", "same")
 	aside.Into = "wip"
 	for name, c := range map[string]struct {
@@ -272,7 +274,7 @@ func TestWhatIsReadAboutABranch(t *testing.T) {
 		"no branch holds a brief": {"", nil, "", tree.Read[tree.BranchPR](), "", false},
 		"one is open":             {"a", map[string]string{"open": list(false, open)}, "open", tree.Read(pr(5, "a", "a1", "OPEN", "same")), "", false},
 		"none is open": {"ab", map[string]string{"open": list(false, strings.Replace(open, "same", "fork", 1)), "merged": list(true, merged), "closed": list(false, closed)}, "open merged closed",
-			tree.Read(pr(5, "a", "a1", "OPEN", "fork"), aside, pr(2, "b", "b1", "CLOSED", "fork"), pr(1, "b", "b1", "CLOSED", "")), "", true},
+			tree.Read(pr(5, "a", "a1", "OPEN", "fork"), aside, forked, pr(1, "b", "b1", "CLOSED", "")), "", true},
 		"more are open than listed": {"a", map[string]string{"open": list(true, "")}, "open", tree.List[tree.BranchPR]{}, "there are more open pull requests than one read returns", false},
 		"no answer":                 {"a", map[string]string{"open": list(false, ""), "merged": list(false, merged)}, "open merged closed", tree.List[tree.BranchPR]{}, "refused", false},
 	} {
@@ -602,6 +604,28 @@ func TestNeedOfWhatADeliveryHolds(t *testing.T) {
 	}
 }
 
+// Who wrote a later change of the page decides whose review of it counts, so that is asked for each part of it.
+func TestNeedOfALaterChangeOfThePage(t *testing.T) {
+	merge := &tree.Commit{Hash: "merge", PR: 9, Parents: []string{"start"}, At: time.Unix(1, 0)}
+	edit, inner, side := &tree.Commit{Hash: "edit", PR: 10, Parents: []string{"merge", "side"}, At: time.Unix(3, 0)}, &tree.Commit{Hash: "inner", Parents: []string{"merge"}}, &tree.Commit{Hash: "side", Parents: []string{"inner"}}
+	for st, want := range map[fact.Status][]string{fact.InProgress: {"merge"}, fact.Implemented: {"inner", "merge", "side"}, fact.Verified: {"inner", "merge", "side"}, fact.Done: {"merge"}} {
+		b := &tree.Brief{ID: "x/1", Path: "docs/streams/x/brief-1.md", State: fact.State{Status: st}, Events: []fact.Event{{Kind: fact.KDelivery, Delivery: &fact.Delivery{Repo: "acme/app", PR: 9, Merge: "merge"}}}}
+		all := []*tree.Commit{edit, side, inner, merge}
+		git := &tree.Git{Head: "edit", Commits: all, ByHash: map[string]*tree.Commit{}, Landing: map[*tree.Commit]*tree.Commit{merge: merge, inner: edit, side: edit, edit: edit}, Touched: map[string]*tree.Commit{b.Path: edit}}
+		for _, c := range all {
+			git.ByHash[c.Hash] = c
+		}
+		inner.Files = []string{b.Path}
+		tr := &tree.Tree{Repo: "acme/app", Git: git, Streams: []*tree.Stream{{Briefs: []*tree.Brief{b}}}}
+		tr.FieldsBy(func(_ *tree.Brief, at string) (map[string]any, error) { return map[string]any{"files": at}, nil })
+		n := NeedOf(tr, nil, b)
+		slices.Sort(n.Commits)
+		if got := slices.Compact(n.Commits); !slices.Equal(got, want) || slices.Contains(n.Merges, 10) != (len(want) > 1) {
+			t.Errorf("%s: asks about the commits %q and the merges %v, want %q", st, got, n.Merges, want)
+		}
+	}
+}
+
 func TestTheReadsSayWhatTheyCost(t *testing.T) {
 	var asked []string
 	all := maps.Clone(answers)
@@ -736,8 +760,8 @@ func TestNeedOfWhoChangedItsPage(t *testing.T) {
 			tr.Base = &tree.Tree{Repo: tr.Repo, Git: g, ByID: map[fact.ID]*tree.Brief{b.ID: &before}}
 			tr.ByID = map[fact.ID]*tree.Brief{b.ID: b}
 		}
-		if n := NeedOf(tr, nil); slices.Contains(n.Merges, 10) != c.want {
-			t.Errorf("%s: asks about %v", name, n.Merges)
+		if n := NeedOf(tr, nil); slices.Contains(n.Merges, 10) != c.want || slices.Contains(n.Commits, "later") != c.want {
+			t.Errorf("%s: asks about %v and %v", name, n.Merges, n.Commits)
 		}
 	}
 }

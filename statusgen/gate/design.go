@@ -25,15 +25,15 @@ func (g *Gate) Design(b *tree.Brief) (d *cards.Design, open bool) {
 }
 
 func (s *subject) design() designAsk {
-	if s.asksDesign == nil {
-		s.asksDesign = &designAsk{}
+	s.once(&s.designRead, func() {
+		s.asksDesign = designAsk{}
 		if s.flags.guarded() && s.state.Status.Rank() >= fact.Implemented.Rank() {
 			if d := s.designText(); d != nil {
-				s.asksDesign = &designAsk{d, s.onlyAPersonIsMissing()}
+				s.asksDesign = designAsk{d, s.onlyAPersonIsMissing()}
 			}
 		}
-	}
-	return *s.asksDesign
+	})
+	return s.asksDesign
 }
 
 // designText asks about the design record as it stands, or about the brief when it cites none.
