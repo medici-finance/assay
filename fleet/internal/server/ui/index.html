@@ -112,7 +112,7 @@
     <form id="settings"><fieldset id="set-fields">
       <legend class="sr">Limits and merging</legend>
       <div class="set-grid">
-        <div><label for="max_workers">Most workers at once</label><input id="max_workers" type="number" min="0" max="60" step="1" required inputmode="numeric"><p class="note">0 to 60. At 0 nothing new starts.</p></div>
+        <div><label for="max_workers">Most workers at once</label><input id="max_workers" type="number" min="0" max="60" step="1" required inputmode="numeric"><p class="note">0 to 60. At 0 nothing new starts.</p><p id="workers-note" class="note" hidden></p></div>
         <div><label for="writes_per_hour">Most writes to the code host an hour</label><input id="writes_per_hour" type="number" min="0" step="1" required inputmode="numeric"><p class="note">Branches, pull requests and merges. When it is reached, they wait.</p></div>
         <div><label for="daily_usd_cap">Model budget a day, US dollars</label><input id="daily_usd_cap" type="number" min="0" step="any" required inputmode="decimal"><p class="note">At 0 the model is switched off. When it is used up, workers wait for the next day (UTC).</p></div>
       </div>

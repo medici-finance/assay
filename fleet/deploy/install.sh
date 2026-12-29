@@ -325,4 +325,5 @@ Open the board:   kubectl --context $context -n fleet port-forward service/fleet
 Operator token:   kubectl --context $context -n fleet get secret fleet-secrets -o go-template='{{.data.OPERATOR_TOKEN | base64decode}}'
 Check isolation:  $here/test/netpol.sh --context $context
 EOF
+[ -z "$codex" ] || echo "Check OpenBao:    $here/test/netpol-openbao.sh --context $context"
 [ -z "$codex" ] || echo "Add a login:      $here/codex-login.sh --context $context LOGIN"

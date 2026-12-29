@@ -182,7 +182,15 @@ function askStop(ask, note, pause) {
   });
 }
 
-if (typeof module !== 'undefined' && module.exports) { module.exports = {inShort, decodeRecording, detailAt, momentsOf, stageOf, span, askStop, STOP, LOGIN, loginWords}; return; }
+// What the number of logins means for the number of workers: a build or a review has one for itself, a run of checks needs none.
+function loginLimit(pool, workers) {
+  if (!pool || !pool.on || !(workers > 0)) return '';
+  const n = pool.logins.filter(l => l.state !== 'refused' && l.state !== 'elsewhere').length;
+  if (n >= workers) return '';
+  return n === 0 ? 'No Codex login can be used, so no build or review starts, whatever this number is.'
+    : 'With ' + n + ' Codex login' + (n === 1 ? '' : 's') + ', ' + (n === 1 ? 'only one build or review runs' : 'at most ' + n + ' builds and reviews run') + ' at once, whatever this number is. More workers only run checks.';
+}
+if (typeof module !== 'undefined' && module.exports) { module.exports = {inShort, decodeRecording, detailAt, momentsOf, stageOf, span, askStop, STOP, LOGIN, loginWords, loginLimit}; return; }
 
 // ---------- sources ----------
 
@@ -812,6 +820,7 @@ const mode = () => { const m = document.querySelector('[name=merge_mode]:checked
 function drawSettings(st) {
   if (!dirty) { for (const k of NUMS) { const v = String(Number(st.control[k])); if ($(k).value !== v) $(k).value = v; } const m = document.querySelector('[name=merge_mode][value="' + (st.control.merge_mode === 'auto' ? 'auto' : 'approve') + '"]'); if (!m.checked) m.checked = true; }
   $('set-fields').disabled = !source.live;
+  const few = loginLimit(st.pool, Number($('max_workers').value)); put($('workers-note'), few); show($('workers-note'), !!few);
   const c = st.control, open = c.merge_by === ''; // a recording may not have it
   show($('ask'), open && source.live);
   put($('merge-who'), open ? 'Not answered yet, so every job waits for you.' : c.merge_at ? 'Answered by ' + c.merge_by + ' ' + ago(c.merge_at, st.now) + '. A change applies to every job that has not merged yet.' : ''); show($('merge-who'), !!$('merge-who').textContent);

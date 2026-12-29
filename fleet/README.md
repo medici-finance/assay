@@ -95,6 +95,7 @@ cd fleet
 GOWORK=off go test ./...                                     # database tests are skipped without a server
 FLEET_TEST_DSN='postgres://postgres:x@127.0.0.1:5432/postgres' GOWORK=off go test ./internal/control     # a disposable PostgreSQL
 deploy/test/netpol.sh --context <throwaway cluster>          # workers reach the controller and nothing else
+deploy/test/netpol-openbao.sh --context <cluster>            # only the controller reaches OpenBao (pool of Codex logins)
 python3 tools/chaos.py --context <throwaway cluster> --out /tmp/run    # kill workers and the controller while it works
 ```
 

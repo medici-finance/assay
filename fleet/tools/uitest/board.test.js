@@ -128,3 +128,14 @@ test('each login says its state and what can be done, and never more', () => {
   const go = fs.readFileSync(path.join(__dirname, '../../cmd/fleet/codex.go'), 'utf8');
   for (const [k, [words]] of Object.entries(board.LOGIN)) assert.ok(go.includes(`"${k}": "${words[0].toLowerCase()}${words.slice(1)}"`), k + ' has other words in the list');
 });
+
+test('the board says when logins, not workers, are the limit', () => {
+  const pool = (...states) => ({on: true, logins: states.map(state => ({state}))});
+  assert.match(board.loginLimit(pool('used'), 2), /^With 1 Codex login, only one build or review runs at once/);
+  assert.match(board.loginLimit(pool('ok', 'used', 'refused'), 5), /^With 2 Codex logins, at most 2 builds and reviews run at once/);
+  assert.match(board.loginLimit(pool('refused'), 1), /^No Codex login can be used/);
+  assert.equal(board.loginLimit(pool('ok', 'ok'), 2), '');
+  assert.equal(board.loginLimit(pool('ok'), 0), '');
+  assert.equal(board.loginLimit({on: false, logins: []}, 9), '');
+  assert.equal(board.loginLimit(undefined, 9), '');
+});
