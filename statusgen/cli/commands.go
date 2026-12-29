@@ -28,12 +28,12 @@ func commands() []Command {
 		{Name: "rules", Doc: "list the rules", Run: listRules},
 		{Name: "enforcement-status", Doc: "the rules as the table that the authoring guide shows", Run: enforcementStatus},
 
-		{Name: "queue", Flag: "next-up", Doc: "the work to hand out next, as JSON", Run: nextUp, Takes: "json span role-claims consumer-receipts decisions"},
-		{Name: "waiting", Flag: "gate-scores", Doc: "delivered briefs and whose turn each is, as JSON", Run: over(gateScores), Takes: "json"},
-		{Name: "eligibility", Flag: "eligibility", Doc: "whether each brief may start, and what holds it", Run: over(eligibility), Takes: "json consumer-receipts"},
-		{Name: "decisions", Doc: "everything decided about each brief, one JSON object a line", Run: decisions, Takes: "span"},
+		{Name: "queue", Here: true, Flag: "next-up", Doc: "the work to hand out next, as JSON", Run: nextUp, Takes: "json span role-claims consumer-receipts decisions"},
+		{Name: "waiting", Here: true, Flag: "gate-scores", Doc: "delivered briefs and whose turn each is, as JSON", Run: over(gateScores), Takes: "json"},
+		{Name: "eligibility", Here: true, Flag: "eligibility", Doc: "whether each brief may start, and what holds it", Run: over(eligibility), Takes: "json consumer-receipts"},
+		{Name: "decisions", Here: true, Doc: "everything decided about each brief, one JSON object a line", Run: decisions, Takes: "span"},
 		{Name: "drive", Flag: "drive-snapshot", Doc: "one drive's section; --check <page> compares the copy in a page", Run: over(driveSnapshot), Takes: "check", Args: 1},
-		{Name: "launch", Flag: "launch", Doc: "everything a brief waits for, at any distance", Run: over(launch), Takes: "launch-target"},
+		{Name: "launch", Here: true, Flag: "launch", Doc: "everything a brief waits for, at any distance", Run: over(launch), Takes: "launch-target"},
 		{Name: "watchdog", Flag: "watchdog", Doc: "whether STATUS.md is still being written; prints the issue to file", Run: watchdog},
 
 		{Name: "brief", Doc: "one brief as JSON; --check-verified asks the gate too", Run: showBrief, Args: -1, Takes: "json check-verified check-attribution"},

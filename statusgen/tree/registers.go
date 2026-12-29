@@ -298,7 +298,7 @@ func (l *loader) publication() {
 const notShown = "nothing here says that readers of this repository may see it"
 
 // siblings reads the boards of the repositories our briefs point at, when they are checked out next
-// to this one. A repository nothing points at is not opened, and neither is one that this one may not name.
+// to this one. A repository nothing points at is not opened, and neither is one that the answer may not tell of.
 func (t *Tree) siblings() {
 	need := map[string]bool{}
 	want := func(ref string) {
@@ -332,7 +332,7 @@ func (t *Tree) siblings() {
 			a.Why = "its name is not published"
 		case !need[names[i]]:
 			a.Why = "nothing here points at it"
-		case a.Unpublished || t.Hides(a.Repo):
+		case a.Unpublished || t.keeps(a.Repo):
 			a.Why = notShown
 		default:
 			a.beside(dir, t.Now)
@@ -358,7 +358,8 @@ func (a *Alias) beside(dir string, now time.Time) {
 }
 
 // NextTo is a repository of the register, read from its checkout next to this one, or nil and why not. One
-// that readers of this repository may not know of is not opened, so that nothing here can tell of it.
+// that readers of this repository may not know of is not opened, so that nothing here can tell of it, unless
+// the answer stays on this computer.
 func (t *Tree) NextTo(alias string) (*Tree, string) {
 	t.Share()
 	got := t.nextTo.get(alias, func() nextTo {
@@ -368,7 +369,7 @@ func (t *Tree) NextTo(alias string) (*Tree, string) {
 			return nextTo{why: "it is not in docs/streams/graph-repos.yaml"}
 		case a.Unpublished || a.Repo == "":
 			return nextTo{why: "docs/streams/graph-repos.yaml does not publish which repository it is"}
-		case t.Hides(a.Repo):
+		case t.keeps(a.Repo):
 			return nextTo{why: notShown}
 		case a.tree == nil:
 			a.beside(filepath.Join(filepath.Dir(t.Root), path.Base(a.Repo)), t.Now)

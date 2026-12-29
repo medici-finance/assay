@@ -537,6 +537,11 @@ func TestSibling(t *testing.T) {
 			t.Errorf("%q: readers here may not know of it: %+v", roster, a)
 		}
 	}
+	for _, roster := range []string{"", "o/here:public,o/there:private"} {
+		if a := r.load(Options{Here: true, Env: []string{ReposKey + "=" + roster}}).Reg.Aliases["there"]; a.ByID["s/02"] == nil {
+			t.Errorf("%q: the answer stays here, and it is there: %+v", roster, a)
+		}
+	}
 	if a := r.load(Options{Env: private}).Reg.Aliases["there"]; a.ByID != nil {
 		t.Errorf("a roster that speaks of other repositories: %+v", a)
 	}

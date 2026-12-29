@@ -378,8 +378,13 @@ func TestExportOf(t *testing.T) {
 	if len(x.Questions) != 1 || len(x.Bugs) != 1 || len(x.Unread) != 0 {
 		t.Errorf("questions = %v, unread = %v", x.Questions, x.Unread)
 	}
-	forge.PRs[6].Into = ""
-	if x := Of(&tree.Tree{Now: now, Streams: []*tree.Stream{s}, Forge: forge}, Sources{Queues: map[fact.ID]Queue{}, Timing: []byte{}}); len(x.Changes) != 2 || x.Unread[partChanges] == "" {
+	delete(forge.PRs, 3)
+	forge.PRs[4].Into = "master"
+	if x := Of(&tree.Tree{Now: now, Streams: []*tree.Stream{s}, Forge: forge}, Sources{Queues: map[fact.ID]Queue{}, Timing: []byte{}}); len(x.Changes) != 0 || x.Unread[partChanges] == "" {
+		t.Errorf("the main branch has another name: %+v, unread = %v", x.Changes, x.Unread)
+	}
+	forge.PRs[4].Into, forge.PRs[6].Into = "main", ""
+	if x := Of(&tree.Tree{Now: now, Streams: []*tree.Stream{s}, Forge: forge}, Sources{Queues: map[fact.ID]Queue{}, Timing: []byte{}}); len(x.Changes) != 1 || x.Unread[partChanges] == "" {
 		t.Errorf("nobody read where one was merged: %+v, unread = %v", x.Changes, x.Unread)
 	}
 }

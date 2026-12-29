@@ -19,6 +19,7 @@ type Tree struct {
 	Rev       string    // "" = working tree, else the commit it was read at
 	Now       time.Time // the only clock
 	Repo      string    // owner/name
+	Here      bool      // the answer stays on this computer, so it may tell of any repository that is there
 	Assumed   bool      // Repo is only what this computer calls home: nothing in the checkout names it
 	Streams   []*Stream // name order; active board only
 	Archived  []*Stream

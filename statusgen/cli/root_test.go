@@ -100,3 +100,33 @@ func TestEverySpellingOfTheRootAnswersTheSame(t *testing.T) {
 	r.write(".git/assay-verifier-attestation.json", "{}")
 	compare("verifyrun alpha/01 --dry-run", "not admitted")
 }
+
+// Who asks on this computer has the checkout next door anyway. The board and the log of a job have other readers.
+func TestAQueueAskedForHereKnowsTheRepositoryNextDoor(t *testing.T) {
+	r := newRepo(t)
+	lib := repo{t, filepath.Join(filepath.Dir(r.dir), "lib"), r.now, r.me}
+	if err := os.Mkdir(lib.dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	lib.git("init", "-q", "-b", "main")
+	lib.write("docs/streams/beta/README.md", strings.Replace(r.read("docs/streams/alpha/README.md"), "alpha", "beta", 1))
+	lib.write("docs/streams/beta/brief-01-one.md", brief("01", "depends: []\n"))
+	r.write("docs/streams/graph-repos.yaml", "schema: graph-repos-v1\ncell: acme\nrepos:\n  app: {cell: acme, repo: acme/app}\n  lib: {cell: acme, repo: acme/lib}\n")
+	r.write("docs/streams/alpha/brief-03-three.md", brief("03", "depends: []\ngates: [{on: \"lib:beta/01\", type: build-dep}]\n"))
+	r.commit(worker, "wait for next door")
+	const here, kept = "lib:beta/01(unsatisfied)", "lib:beta/01(could-not-check)"
+	for _, c := range []struct {
+		env  string
+		want string
+	}{{"", here}, {"ASSAY_ALLOWED_REPOS=acme/app:public,acme/lib:private", here}, {"GITHUB_ACTIONS=true", kept}, {"GITLAB_CI=true", kept}} {
+		if _, out, errs := r.runIn([]string{c.env}, "eligibility"); !strings.Contains(out, c.want) {
+			t.Errorf("%s: want %s\n%s%s", c.env, c.want, out, errs)
+		}
+	}
+	if code, out, errs := r.run(); code != Yes {
+		t.Fatalf("%d %s%s", code, out, errs)
+	}
+	if s := r.read("STATUS.md"); !strings.Contains(s, "alpha/03") || strings.Contains(s, "beta/01 is todo") {
+		t.Errorf("the board tells of next door:\n%s", s)
+	}
+}
