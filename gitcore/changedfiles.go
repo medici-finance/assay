@@ -19,7 +19,7 @@ import (
 type ChangedFile struct {
 	ChangeStatus
 	ModeChanged bool   // also when a link or a submodule became a file
-	Hunks       string // the hunks of its diff without a header; empty when no text changed or a side is binary
+	Hunks       string // the hunks of its diff without a header; empty when no text changed or the file is binary now
 }
 
 // ChangedFiles returns every path that differs between from and to, renames detected as in DiffNameStatus. It is
@@ -108,6 +108,19 @@ func hunks(c *object.Change, contextLines int) (string, error) {
 	text := *c
 	if text.To.Name != "" && !text.From.TreeEntry.Mode.IsFile() {
 		text.From = object.ChangeEntry{} // it was a submodule, which has no text, so all of the file is new
+	}
+	was, is, err := text.Files()
+	if err != nil {
+		return "", err
+	}
+	if was != nil && is != nil { // the same for a binary file
+		binary, err := was.IsBinary()
+		if err != nil {
+			return "", err
+		}
+		if binary {
+			text.From = object.ChangeEntry{}
+		}
 	}
 	patch, err := text.PatchContext(context.Background())
 	if err != nil {

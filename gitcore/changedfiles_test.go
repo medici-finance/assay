@@ -39,6 +39,7 @@ func writeTree(t *testing.T, f *gittest.Fixture, entries map[string]string) stri
 func TestChangedFiles(t *testing.T) {
 	f := gittest.NewFixture(t)
 	const long, commit = "one\ntwo\nthree\nfour\nfive\n", "160000 commit 0123456789012345678901234567890123456789"
+	filler := strings.Repeat("filler\n", 1200) // more than the 8000 bytes that tell whether a file is binary
 	file := func(text string) string { return "100644 blob " + text }
 	dir := func(entries map[string]string) string { return "040000 tree " + writeTree(t, f, entries) }
 	from := writeTree(t, f, map[string]string{
@@ -46,12 +47,16 @@ func TestChangedFiles(t *testing.T) {
 		"was a submodule": commit, "was a folder": dir(map[string]string{"x": file("y\n")}), "was a file": file("z\n"),
 		"d\n": dir(map[string]string{"in": file("a\n"), "same": file("s")}), "same folder": dir(map[string]string{"x": file("x")}),
 		"gone folder": dir(map[string]string{"x": file("v\n")}),
+		"text now":    file("\x00t\n"), "text now, paired": file("\x00\n" + long), "binary now": file("t\n"),
+		"binary still": file("\x00a"), "text, NUL far behind": file(filler + "\x00\n"),
 	})
 	to := writeTree(t, f, map[string]string{
 		"same": file("x"), "edited\t": file("a\nc\n"), "git~1": file(long), "mode": "100755 blob m\n",
 		"was a submodule": file("new\n"), "was a folder": file("y2\n"), "was a file": dir(map[string]string{"..": file("w\n")}),
 		"d\n": dir(map[string]string{"in": file("b\n"), "same": file("s")}), "same folder": dir(map[string]string{"x": file("x")}),
 		"empty": file(""), "binary": file("\x00"), "sub": commit, "link": "120000 blob to",
+		"text now": "100755 blob t\n", "text, paired": file("new\n" + long), "binary now": file("\x00t\n"),
+		"binary still": file("\x00b"), "text, NUL far behind": file(filler + "\x00\nnew\n"),
 	})
 	r, err := Open(f.Dir)
 	if err != nil {
@@ -69,6 +74,8 @@ func TestChangedFiles(t *testing.T) {
 	}
 	want := []string{
 		`A "binary" false ""`,
+		`M "binary now" false ""`,
+		`M "binary still" false ""`,
 		`M "d\n/in" false "@@ -1 +0 @@\n-a\n+b\n"`,
 		`M "edited\t" false "@@ -2 +1 @@ a\n-b\n+c\n"`,
 		`A "empty" false ""`,
@@ -78,6 +85,9 @@ func TestChangedFiles(t *testing.T) {
 		`A "link" false "@@ -0,0 +1 @@\n+to\n\\ No newline at end of file\n"`,
 		`M "mode" true ""`,
 		`A "sub" false ""`,
+		`M "text now" true "@@ -0,0 +1 @@\n+t\n"`,
+		`M "text, NUL far behind" false "@@ -1201,0 +1202 @@ \x00\n+new\n"`,
+		`R "text, paired" false "@@ -0,0 +1,6 @@\n+new\n+one\n+two\n+three\n+four\n+five\n"`,
 		`D "was a file" false "@@ -1 +0,0 @@\n-z\n"`,
 		`A "was a file/.." false "@@ -0,0 +1 @@\n+w\n"`,
 		`A "was a folder" false "@@ -0,0 +1 @@\n+y2\n"`,

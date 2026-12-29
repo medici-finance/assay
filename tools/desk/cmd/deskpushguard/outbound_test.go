@@ -278,6 +278,15 @@ func TestRun_OutboundChecksEveryPath(t *testing.T) {
 	two := func(_, _ string) files { return files{"a.txt": {text, long}, "b.txt": {text, long}} }
 	cases["one of two, other mode"] = kind{two, func(n, _ string) files { return files{n: {"100755", long}} }, true, false}
 	cases["one of two, in a folder"] = kind{two, func(n, _ string) files { return files{"f/" + n: {text, long}} }, true, false}
+	utf16 := func(s string) string { return "\xff\xfe" + strings.Join(strings.Split(s, ""), "\x00") + "\x00" }
+	filler := strings.Repeat("filler\n", 1200) // more than the 8000 bytes that tell whether a file is binary
+	for name, was := range map[string]gitFile{"UTF-16": {text, utf16(long)}, "with a NUL": {text, long + "\x00"}, "binary, other mode": {"100755", "\x00\x01"}} {
+		cases["line in a text, before "+name] = kind{func(_, _ string) files { return files{"a.txt": was} }, func(_, l string) files { return files{"a.txt": {text, long + l + "\n"}} }, false, false}
+	}
+	cases["line in a text, paired with a binary file"] = kind{func(_, _ string) files { return files{"a.bin": {text, long + long + "\x00\n"}} }, func(_, l string) files { return files{"a.txt": {text, long + long + l + "\n"}} }, false, false}
+	cases["line in a text, NUL far behind"] = kind{func(_, _ string) files { return files{"a.txt": {text, filler}} }, func(_, l string) files { return files{"a.txt": {text, filler + l + "\n\x00\n"}} }, false, false}
+	cases["line in a text, before NUL far behind"] = kind{func(_, _ string) files { return files{"a.txt": {text, filler + "\x00"}} }, func(_, l string) files { return files{"a.txt": {text, filler + l + "\n"}} }, false, false}
+	cases["line in a file that is binary now"] = kind{func(_, _ string) files { return files{"a.txt": {text, long}} }, func(_, l string) files { return files{"a.txt": {text, long + "\x00" + l + "\n"}} }, false, true}
 	for _, odd := range []string{"a b", "x\ty", "x\ny", "x\ry", "x\x01y", "x\x7fy", "x\xffy", "git~1", ".GIT", "..", `x\y`, `"x"`, "-", "ü", "x\u202ey", "x\n+++ ", "x\n@@ -1 +1 @@\n x", "x\ndiff --git a b", "d\te/f"} {
 		cases["line in "+strconv.Quote(odd)] = kind{nil, func(_, l string) files { return files{odd: {text, "one\n" + l + "\n"}} }, false, false}
 		cases["new line in "+strconv.Quote(odd)] = kind{func(_, _ string) files { return files{odd: {text, long}} }, func(_, l string) files { return files{odd: {text, long + l + "\n"}} }, false, false}

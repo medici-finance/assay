@@ -13,7 +13,9 @@ package deskkit
 //   - kind `file`   the ADDED lines of the base...head diff, per file, placed at their real
 //     line numbers in the new file so a refusal's :line points at the line to fix. A
 //     removed line cannot introduce a disclosure, and scanning removals would refuse the
-//     very branch that deletes one. The path of every file that the range adds, renames or
+//     very branch that deletes one. A file that is binary now (a NUL in its first 8000
+//     bytes, as git decides it) has no lines to check; one that was binary and is text now
+//     is new as a whole. The path of every file that the range adds, renames or
 //     gives another mode is checked too, whether or not a line changed in it. Paths come from
 //     git's data, never from the text of a diff.
 //
