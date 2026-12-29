@@ -680,8 +680,11 @@ func TestHoldOfAnUnreadRepository(t *testing.T) {
 		t.Errorf("one of two repositories is not read: exit %d", got)
 	}
 	w.options.Strict = true // here even a repository that is certainly not there is a stop
-	if l := w.load(); len(l.Stops) != 1 || len(l.Absent) != 0 {
-		t.Errorf("stops %v, absent %v", l.Stops, l.Absent)
+	for _, at := range []string{bare, filepath.Join(t.TempDir(), "none")} {
+		w.options.Roots[1].Path = at
+		if l := w.load(); len(l.Stops) != 1 || len(l.Absent) != 0 {
+			t.Errorf("%s: stops %v, absent %v", at, l.Stops, l.Absent)
+		}
 	}
 	if text := l.Text("worker-desk"); !strings.Contains(text, "ORDERS NOT READ example-org/web") {
 		t.Errorf("a desk is not told:\n%s", text)

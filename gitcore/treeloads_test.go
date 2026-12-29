@@ -8,6 +8,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/go-git/go-git/v5/plumbing"
@@ -108,6 +110,71 @@ func TestUnreadableFolder(t *testing.T) {
 				})
 			}
 		}
+	}
+}
+
+// What a walk could read comes only to who asks for it. The rest of a tree is read past a folder that is not.
+func TestPartRead(t *testing.T) {
+	f := gittest.NewFixture(t)
+	for _, d := range []string{"a", "m", "z"} {
+		if err := os.Mkdir(filepath.Join(f.Dir, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		f.CommitFile(t, d+"/1", d+"\n", d)
+	}
+	old := mustGitOutput(t, f, "rev-parse", "HEAD")
+	for _, p := range []string{"a/1", "m/1", "z/1", "z/new"} {
+		f.CommitFile(t, p, "changed "+p+"\n", p)
+	}
+	r, err := Open(f.Dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(name string, got any, err error, part any, want ...string) {
+		t.Helper()
+		if !reflect.ValueOf(got).IsZero() || err == nil || strings.Contains(err.Error(), "changed") {
+			t.Errorf("%s: result %v, error %v", name, got, err)
+		}
+		for _, w := range want {
+			if !strings.Contains(fmt.Sprint(part), w) {
+				t.Errorf("%s: no %q in %v", name, w, part)
+			}
+		}
+	}
+	all := func() {
+		diff, err := r.Diff(old, "HEAD", 0)
+		check("Diff", diff, err, PartRead(diff, err), "+changed a/1", "+changed z/1", "+changed z/new")
+		diff, err = r.DiffSymmetric(old, "HEAD", 0)
+		check("DiffSymmetric", diff, err, PartRead(diff, err), "+changed a/1", "+changed z/1")
+	}
+	id := mustGitOutput(t, f, "rev-parse", "HEAD:m/1")
+	blob := filepath.Join(f.Dir, ".git", "objects", id[:2], id[2:])
+	if err := os.Rename(blob, blob+"x"); err != nil { // a changed file that is not there
+		t.Fatal(err)
+	}
+	all()
+	if err := os.Rename(blob+"x", blob); err != nil {
+		t.Fatal(err)
+	}
+	spoilTree(t, f, "m", "missing")
+	all()
+	names, err := r.DiffNames(old, "HEAD")
+	check("DiffNames", names, err, PartRead(names, err), "a/1", "z/1", "z/new")
+	status, err := r.DiffNameStatus(old, "HEAD")
+	check("DiffNameStatus", status, err, PartRead(status, err), "{M a/1}", "{M z/1}", "{A z/new}")
+	files, err := r.Files("HEAD")
+	check("Files", files, err, PartRead(files, err), "a/1", "z/1", "z/new")
+	// to know a rename takes the text of both files, and one of them is not there
+	gone := mustGitOutput(t, f, "rev-parse", "HEAD:z/1")
+	mustGitOutput(t, f, "rm", "-q", "z/1")
+	f.CommitFile(t, "z/moved", "changed z/1 a bit\n", "moved")
+	if err := os.Remove(filepath.Join(f.Dir, ".git", "objects", gone[:2], gone[2:])); err != nil {
+		t.Fatal(err)
+	}
+	names, err = r.DiffNames("HEAD~1", "HEAD")
+	check("DiffNames with a rename", names, err, PartRead(names, err), "z/1", "z/moved")
+	if got := PartRead("x", nil) + PartRead("", io.EOF); got != "x" {
+		t.Errorf("%q", got)
 	}
 }
 
