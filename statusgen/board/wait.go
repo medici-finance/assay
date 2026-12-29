@@ -2,6 +2,7 @@ package board
 
 import (
 	"cmp"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -91,6 +92,11 @@ func verdict(b *tree.Brief) (last fact.Result, blocker *fact.Blocker, runs []*fa
 		if got == fact.Fail && !named {
 			fell[""] = true // only a pass of the whole ends it
 		}
+		if got != fact.Fail && passesAll(b, e.Run) {
+			maps.DeleteFunc(fell, func(id string, _ bool) bool { // no run can pass a check that is gone
+				return id != "" && !slices.ContainsFunc(b.Checks, func(c fact.Check) bool { return c.ID == id })
+			})
+		}
 		switch {
 		case len(fell) > 0:
 			last = fact.Fail
@@ -107,6 +113,23 @@ func verdict(b *tree.Brief) (last fact.Result, blocker *fact.Blocker, runs []*fa
 		blocker = runs[at].Run.Blocker
 	}
 	return last, blocker, runs
+}
+
+// passesAll: the run passed every check that the brief has now, but for those only a person answers.
+func passesAll(b *tree.Brief, r *fact.Run) bool {
+	some := false
+	for _, c := range b.Checks {
+		if c.Class == "human" {
+			continue
+		}
+		some = true
+		if !slices.ContainsFunc(r.Checks, func(x fact.CheckResult) bool {
+			return x.ID == c.ID && x.Result == fact.Pass && (x.Hash == "" || x.Hash == c.Hash())
+		}) {
+			return false
+		}
+	}
+	return some
 }
 
 func clean(r *fact.Run) bool { return r.Outcome() == fact.Pass }
@@ -228,14 +251,17 @@ func (w *waiting) unblocked() bool {
 	return w.blocker == nil || w.blockedBy("", "unknown") && w.ref() == ""
 }
 
-// toRepeat is every check without an answer, or all of them where only the run as a whole failed.
+// toRepeat is every check without an answer, or all that a run can answer where only the run as a whole
+// failed.
 func (w *waiting) toRepeat() string {
 	if len(w.unrun) > 0 {
 		return w.unanswered()
 	}
 	var out []string
 	for _, c := range w.b.Checks {
-		out = append(out, c.ID)
+		if c.Class != "human" {
+			out = append(out, c.ID)
+		}
 	}
 	return strings.Join(out, ", ")
 }

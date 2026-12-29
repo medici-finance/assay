@@ -486,6 +486,18 @@ func TestBuckets(t *testing.T) {
 		ran(1, fact.Held, nil)(b)
 		b.Events[len(b.Events)-1].Run.Checks = []fact.CheckResult{{ID: "1", Hash: b.Checks[0].Hash(), Result: fact.Pass}, {ID: "9", Result: fact.Held}}
 	}
+	gone := fact.Check{ID: "0", Class: "ci", Run: "make"}
+	failedOn := func(id string) func(*tree.Brief) { // and the other checks pass
+		return func(b *tree.Brief) {
+			ran(2, fact.Pass, nil)(b)
+			calledFail(b)
+			for i, c := range b.Checks {
+				if c.ID == id {
+					b.Events[len(b.Events)-1].Run.Checks[i].Result = fact.Fail
+				}
+			}
+		}
+	}
 	stopped := ran(1, fact.Held, nil)
 	for _, c := range []struct {
 		name string
@@ -514,6 +526,10 @@ func TestBuckets(t *testing.T) {
 		{"failed twice, and only one of them mended", fact.Implemented, []func(*tree.Brief){checks(ci, two), ran(2, fact.Fail, nil), rest}, "implementer rework|worker|mend-failure"},
 		{"passed, then failed in a held run, then mended", fact.Implemented, []func(*tree.Brief){gate, checks(ci), ran(3, fact.Pass, nil), ran(2, fact.Fail, nil), calledHeld, rest}, "implementer rework|worker|satisfy-gate"},
 		{"failed without saying where, and its checks passed in a held run", fact.Implemented, []func(*tree.Brief){gate, checks(ci), ran(3, fact.Pass, nil), calledFail, rest}, "desk-actionable|verify-desk|repeat-failed-run"},
+		{"failed, was replaced, and the rest passed", fact.Implemented, []func(*tree.Brief){gate, checks(gone, ci), failedOn("0"), checks(ci), rest, onHold}, "only a person|driver|lift-hold"},
+		{"failed, was replaced, and the rest did not pass again", fact.Implemented, []func(*tree.Brief){checks(gone, ci), failedOn("0"), checks(ci)}, "desk-actionable|verify-desk|repeat-failed-run"},
+		{"failed, was replaced, and only one of the rest passed", fact.Implemented, []func(*tree.Brief){checks(gone, ci, two), failedOn("0"), checks(ci, two), rest}, "desk-actionable|verify-desk|repeat-failed-run"},
+		{"failed, was replaced, and the rest passed before an edit", fact.Implemented, []func(*tree.Brief){checks(gone, ci), failedOn("0"), checks(ci), rest, edited}, "desk-actionable|verify-desk|repeat-failed-run"},
 		{"failed without saying where, and on hold", fact.Implemented, []func(*tree.Brief){gate, checks(ci), ran(1, fact.Pass, nil), calledFail, onHold}, "desk-actionable|verify-desk|repeat-failed-run"},
 		{"called a pass over a failed check, no blocker", fact.Verified, []func(*tree.Brief){checks(ci), ran(1, fact.Fail, nil), calledPass}, "implementer rework|worker|mend-failure"},
 		{"waits on a person", fact.Implemented, []func(*tree.Brief){checks(ci), ran(1, fact.Fail, blocked("human-action", "o/r#3"))}, "environment-blocked|operator|read-human-action"},
@@ -580,6 +596,7 @@ func TestABlockerStands(t *testing.T) {
 		{"at a signature, the witness comes after", "environment|o/r#3|run checks 1, 2 again with a witness", []func(*tree.Brief){signed, run(1, p, at, tool, p, p)}},
 		{"a hold that nobody explained", "explain-hold||", []func(*tree.Brief){run(1, h, nil, tool, p, p)}},
 		{"a failure of the whole run", "repeat-failed-run|1, 2|", []func(*tree.Brief){run(1, f, nil, tool, p, p)}},
+		{"a failure of the whole run, beside a check for a person", "repeat-failed-run|1, 2|", []func(*tree.Brief){run(1, f, nil, tool, p, p), checks(one, two, fact.Check{ID: "9", Class: "human"})}},
 		{"a failure of the run beside a check not run", "repeat-failed-run|2|", []func(*tree.Brief){run(1, f, nil, tool, p)}},
 		{"a failure that nobody explained", "mend-failure|2|", []func(*tree.Brief){run(2, p, nil, tool, p, p), run(1, h, nil, tool, p, f)}},
 	} {
