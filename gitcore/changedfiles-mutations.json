@@ -1,0 +1,60 @@
+{
+  "build": "GOWORK=off GOPROXY=off GOSUMDB=off go test -mod=readonly -vet=off -c -o /dev/null .",
+  "test": "GOWORK=off GOPROXY=off GOSUMDB=off go test -mod=readonly -count=1 -timeout=120s -run 'ChangedFile|AddedFile|ShownPath|PartRead' .",
+  "control": {
+    "name": "CONTROL — no text at all",
+    "file": "changedfiles.go",
+    "old": "\treturn buf.String(), err\n",
+    "new": "\treturn \"\", err\n"
+  },
+  "mutations": [
+    {
+      "name": "a file that was binary has no new text",
+      "file": "changedfiles.go",
+      "old": "\t\tif binary {",
+      "new": "\t\tif false && binary {"
+    },
+    {
+      "name": "a file that was a submodule has no new text",
+      "file": "changedfiles.go",
+      "old": "if text.To.Name != \"\" && !text.From.TreeEntry.Mode.IsFile() {",
+      "new": "if false {"
+    },
+    {
+      "name": "text that could not be read is passed over",
+      "file": "changedfiles.go",
+      "old": "\t\t\terr = cmp.Or(err, fmt.Errorf(\"text of",
+      "new": "\t\t\t_ = cmp.Or(err, fmt.Errorf(\"text of"
+    },
+    {
+      "name": "a folder that could not be read is passed over",
+      "file": "changedfiles.go",
+      "old": "\terr = cmp.Or(r.unread(loads), err)\n",
+      "new": "\t_ = loads\n"
+    },
+    {
+      "name": "a change of mode is not told",
+      "file": "changedfiles.go",
+      "old": "\t\tf.ModeChanged = c.From.Name",
+      "new": "\t\tf.ModeChanged = false && c.From.Name"
+    },
+    {
+      "name": "an added file can be left out",
+      "file": "treeloads.go",
+      "old": "c.To.Name != \"\" && left[c.To] < 0",
+      "new": "false"
+    },
+    {
+      "name": "the text of a file depends on its name",
+      "file": "changedfiles.go",
+      "old": "TreeEntry{Name: \"-\", Mode",
+      "new": "TreeEntry{Name: side.entry.Name, Mode"
+    },
+    {
+      "name": "a name is shown raw",
+      "file": "changedfiles.go",
+      "old": "\treturn strconv.QuoteToASCII(path)",
+      "new": "\treturn path"
+    }
+  ]
+}

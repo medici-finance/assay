@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -198,9 +199,121 @@ func TestRun_OutboundChecksWhatCanBeRead(t *testing.T) {
 			if rc != want || want == deskkit.ExitRefused && !strings.Contains(out, "notes.txt:2") {
 				t.Errorf("rc=%d, want %d\n%s", rc, want, out)
 			}
-			unread := tc.filter != "" || tc.gone != ""
+			unread := tc.filter != "" || tc.gone == "HEAD:y" // a folder that is the same on both sides is not needed
 			if said := strings.Contains(out, "outbound check: cannot "); said != unread {
 				t.Errorf("says that it could not read everything: %v, want %v\n%s", said, unread, out)
+			}
+		})
+	}
+}
+
+// gitFile is a file, a link or a submodule for commitFiles.
+type gitFile struct{ mode, text string }
+
+// commitFiles commits these files alone on parent. It writes the trees itself, because git add refuses some names.
+func commitFiles(t *testing.T, dir, parent string, files map[string]gitFile) string {
+	t.Helper()
+	git := func(in string, args ...string) string {
+		cmd := exec.Command("git", args...)
+		cmd.Dir, cmd.Stdin = dir, strings.NewReader(in)
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("git %v: %v", args, err)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	var tree func(files map[string]gitFile) string
+	tree = func(files map[string]gitFile) string {
+		in, folders := "", map[string]map[string]gitFile{}
+		for p, f := range files {
+			if folder, rest, ok := strings.Cut(p, "/"); ok {
+				if folders[folder] == nil {
+					folders[folder] = map[string]gitFile{}
+				}
+				folders[folder][rest] = f
+			} else if f.mode == "160000" {
+				in += f.mode + " commit " + parent + "\t" + p + "\x00"
+			} else {
+				in += f.mode + " blob " + git(f.text, "hash-object", "-w", "--stdin") + "\t" + p + "\x00"
+			}
+		}
+		for p, in2 := range folders {
+			in += "040000 tree " + tree(in2) + "\t" + p + "\x00"
+		}
+		return git(in, "mktree", "-z", "--missing")
+	}
+	return git("", "commit-tree", tree(files), "-p", parent, "-m", "docs: change files")
+}
+
+// The check covers every path that a push brings and every file's added lines, whatever the kind of the change and
+// whatever the name of the file.
+func TestRun_OutboundChecksEveryPath(t *testing.T) {
+	t.Setenv(deskkit.EnvWithheldIdentifiers, obPGWithheld)
+	type files = map[string]gitFile
+	const text, long = "100644", "one\ntwo\nthree\nfour\nfive\nsix\n"
+	type kind struct {
+		before, after func(name, line string) files // name holds the finding in the first group, line in the second
+		inName, plain bool                          // plain: exit 0 with the finding too
+	}
+	cases := map[string]kind{
+		"renamed":                    {func(_, _ string) files { return files{"a.txt": {text, long}} }, func(n, _ string) files { return files{n: {text, long}} }, true, false},
+		"renamed into a folder":      {func(_, _ string) files { return files{"a.txt": {text, long}} }, func(n, _ string) files { return files{n + "/a.txt": {text, long}} }, true, false},
+		"renamed and edited":         {func(_, _ string) files { return files{"a.txt": {text, long}} }, func(n, _ string) files { return files{n: {text, long + "seven\n"}} }, true, false},
+		"renamed, other mode":        {func(_, _ string) files { return files{"a.txt": {text, long}} }, func(n, _ string) files { return files{n: {"100755", long}} }, true, false},
+		"added":                      {nil, func(n, _ string) files { return files{n: {text, long}} }, true, false},
+		"added empty":                {nil, func(n, _ string) files { return files{n: {text, ""}} }, true, false},
+		"added binary":               {nil, func(n, _ string) files { return files{n: {text, "\x00\x01"}} }, true, false},
+		"added link":                 {nil, func(n, _ string) files { return files{n: {"120000", "elsewhere"}} }, true, false},
+		"added submodule":            {nil, func(n, _ string) files { return files{n: {"160000", ""}} }, true, false},
+		"added, tab in the name":     {nil, func(n, _ string) files { return files{"x\t" + n: {text, ""}} }, true, false},
+		"added, two-line name":       {nil, func(n, _ string) files { return files{"x\n" + n: {text, long}} }, true, false},
+		"other mode":                 {func(n, _ string) files { return files{n: {text, long}} }, func(n, _ string) files { return files{n: {"100755", long}} }, true, false},
+		"edited, name not pushed":    {func(n, _ string) files { return files{n: {text, long}} }, func(n, _ string) files { return files{n: {text, long + "seven\n"}} }, true, true},
+		"deleted":                    {func(n, _ string) files { return files{n: {text, long}} }, func(_, _ string) files { return files{"b": {text, "b\n"}} }, true, true},
+		"line in a former submodule": {func(_, _ string) files { return files{"s": {"160000", ""}} }, func(_, l string) files { return files{"s": {text, l + "\n"}} }, false, false},
+		"line in a former link":      {func(_, _ string) files { return files{"s": {"120000", "elsewhere"}} }, func(_, l string) files { return files{"s": {text, l + "\n"}} }, false, false},
+		"target of a link":           {nil, func(_, l string) files { return files{"s": {"120000", l}} }, false, false},
+		"line in a renamed file":     {func(_, _ string) files { return files{"a.txt": {text, long}} }, func(_, l string) files { return files{"b.txt": {text, long + l + "\n"}} }, false, false},
+	}
+	two := func(_, _ string) files { return files{"a.txt": {text, long}, "b.txt": {text, long}} }
+	cases["one of two, other mode"] = kind{two, func(n, _ string) files { return files{n: {"100755", long}} }, true, false}
+	cases["one of two, in a folder"] = kind{two, func(n, _ string) files { return files{"f/" + n: {text, long}} }, true, false}
+	utf16 := func(s string) string { return "\xff\xfe" + strings.Join(strings.Split(s, ""), "\x00") + "\x00" }
+	filler := strings.Repeat("filler\n", 1200) // more than the 8000 bytes that tell whether a file is binary
+	for name, was := range map[string]gitFile{"UTF-16": {text, utf16(long)}, "with a NUL": {text, long + "\x00"}, "binary, other mode": {"100755", "\x00\x01"}} {
+		cases["line in a text, before "+name] = kind{func(_, _ string) files { return files{"a.txt": was} }, func(_, l string) files { return files{"a.txt": {text, long + l + "\n"}} }, false, false}
+	}
+	cases["line in a text, paired with a binary file"] = kind{func(_, _ string) files { return files{"a.bin": {text, long + long + "\x00\n"}} }, func(_, l string) files { return files{"a.txt": {text, long + long + l + "\n"}} }, false, false}
+	cases["line in a text, NUL far behind"] = kind{func(_, _ string) files { return files{"a.txt": {text, filler}} }, func(_, l string) files { return files{"a.txt": {text, filler + l + "\n\x00\n"}} }, false, false}
+	cases["line in a text, before NUL far behind"] = kind{func(_, _ string) files { return files{"a.txt": {text, filler + "\x00"}} }, func(_, l string) files { return files{"a.txt": {text, filler + l + "\n"}} }, false, false}
+	cases["line in a file that is binary now"] = kind{func(_, _ string) files { return files{"a.txt": {text, long}} }, func(_, l string) files { return files{"a.txt": {text, long + "\x00" + l + "\n"}} }, false, true}
+	for _, odd := range []string{"a b", "x\ty", "x\ny", "x\ry", "x\x01y", "x\x7fy", "x\xffy", "git~1", ".GIT", "..", `x\y`, `"x"`, "-", "ü", "x\u202ey", "x\n+++ ", "x\n@@ -1 +1 @@\n x", "x\ndiff --git a b", "d\te/f"} {
+		cases["line in "+strconv.Quote(odd)] = kind{nil, func(_, l string) files { return files{odd: {text, "one\n" + l + "\n"}} }, false, false}
+		cases["new line in "+strconv.Quote(odd)] = kind{func(_, _ string) files { return files{odd: {text, long}} }, func(_, l string) files { return files{odd: {text, long + l + "\n"}} }, false, false}
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			for _, finding := range []string{"someone.real" + "@" + "corp-mail.dev", obPGWithheld, "nothing"} {
+				dir, _ := newOutboundPushFixture(t, "plain")
+				main := runGitT(t, dir, "rev-parse", "refs/remotes/origin/main")
+				if tc.before != nil {
+					main = commitFiles(t, dir, main, tc.before(finding, "mirrors "+finding))
+					runGitT(t, dir, "update-ref", "refs/remotes/origin/main", main)
+				}
+				rc, out := runOutboundPush(t, dir, commitFiles(t, dir, main, tc.after(finding, "mirrors "+finding)), "example-org/example-k8s")
+				want := deskkit.ExitRefused
+				if finding == "nothing" || tc.plain {
+					want = deskkit.ExitOK
+				}
+				if rc != want || strings.Contains(out, "outbound check: cannot ") {
+					t.Errorf("%s: rc=%d, want %d\n%s", finding, rc, want, out)
+				}
+				if tc.inName && want == deskkit.ExitRefused && !strings.Contains(out, " at path"+map[bool]string{true: " of a mode change"}[name == "other mode"]+":") {
+					t.Errorf("the path is not what it refuses\n%s", out)
+				}
+				if strings.ContainsAny(out, "\t\r\x01\x7f\u202e") {
+					t.Errorf("a name is printed raw: %q", out)
+				}
 			}
 		})
 	}

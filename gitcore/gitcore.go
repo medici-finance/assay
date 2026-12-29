@@ -27,6 +27,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -330,18 +331,18 @@ func (r *Repo) FileAt(rev, path string) (string, error) {
 	}
 	f, err := tree.File(path)
 	if err != nil {
-		return "", fmt.Errorf("gitcore: file %s at %s: %w", path, rev, err)
+		return "", fmt.Errorf("gitcore: file %s at %s: %w", ShownPath(path), rev, err)
 	}
 	content, err := f.Contents()
 	if err != nil {
-		return "", fmt.Errorf("gitcore: read %s at %s: %w", path, rev, err)
+		return "", fmt.Errorf("gitcore: read %s at %s: %w", ShownPath(path), rev, err)
 	}
 	return content, nil
 }
 
 // Files lists every regular file path in the tree rev resolves to, matching
 // `git ls-tree -r --name-only <rev>`. A folder that cannot be loaded is an error, never a shorter list; see
-// PartRead.
+// PartRead. So is a name that go-git does not let into a checkout; the part then has every name, that one too.
 func (r *Repo) Files(rev string) ([]string, error) {
 	tree, err := r.treeAt(rev)
 	if err != nil {
@@ -351,21 +352,36 @@ func (r *Repo) Files(rev string) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("gitcore: walk tree at %s: %w", rev, err)
 	}
-	walker := object.NewTreeWalker(tree, true, nil)
-	defer walker.Close()
-	var out []string
-	var problem error
-	for {
-		name, entry, err := walker.Next()
-		if err == io.EOF {
-			break
+	refused := ""
+	walk := func(any bool) (out []string, err error) {
+		walker := object.NewTreeWalker(tree, true, nil)
+		defer walker.Close()
+		if any {
+			walker.SkipPathValidation()
 		}
-		if err != nil {
-			problem = err
-			break
+		for {
+			name, entry, err := walker.Next()
+			if err == io.EOF {
+				return out, nil
+			}
+			if err != nil {
+				refused = entry.Name
+				return out, err
+			}
+			if entry.Mode.IsFile() {
+				out = append(out, name)
+			}
 		}
-		if entry.Mode.IsFile() {
-			out = append(out, name)
+	}
+	out, problem := walk(false)
+	if problem != nil {
+		name := refused
+		out, _ = walk(true)
+		for _, p := range out { // go-git's message has only the last part of the path
+			if slices.Contains(strings.Split(p, "/"), name) {
+				problem = fmt.Errorf("%s: %w", ShownPath(p), problem)
+				break
+			}
 		}
 	}
 	sort.Strings(out)
@@ -1329,20 +1345,23 @@ func (r *Repo) DiffNameStatus(from, to string) ([]ChangeStatus, error) {
 	changes, err := r.treeChanges(fromTree, toTree, renameDetectOptions)
 	var out []ChangeStatus
 	for _, c := range changes {
-		switch {
-		case c.From.Name != "" && c.To.Name != "" && c.From.Name != c.To.Name:
-			out = append(out, ChangeStatus{Status: "R", Path: c.To.Name})
-		case c.From.Name == "":
-			out = append(out, ChangeStatus{Status: "A", Path: c.To.Name})
-		case c.To.Name == "":
-			out = append(out, ChangeStatus{Status: "D", Path: c.From.Name})
-		default:
-			out = append(out, ChangeStatus{Status: "M", Path: c.To.Name})
-		}
+		out = append(out, statusOf(c))
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
 	if err != nil {
 		return nil, &partialError[[]ChangeStatus]{fmt.Errorf("gitcore: diff %s..%s: %w", from, to, err), out}
 	}
 	return out, nil
+}
+
+func statusOf(c *object.Change) ChangeStatus {
+	switch {
+	case c.From.Name != "" && c.To.Name != "" && c.From.Name != c.To.Name:
+		return ChangeStatus{Status: "R", Path: c.To.Name}
+	case c.From.Name == "":
+		return ChangeStatus{Status: "A", Path: c.To.Name}
+	case c.To.Name == "":
+		return ChangeStatus{Status: "D", Path: c.From.Name}
+	}
+	return ChangeStatus{Status: "M", Path: c.To.Name}
 }

@@ -496,16 +496,15 @@ func readOrcaComms(out []byte) (orcaCommsReply, error) {
 func (c *Cell) closeCommsSurface(s *commsSurface) error {
 	switch s.Cockpit {
 	case "tmux":
-		out, err := exec.Command("tmux", "list-windows", "-a", "-F", "#{window_id}\t#{window_name}").Output()
+		ws, err := tmuxWindows(liveCockpit{}.exec)
 		if err != nil {
 			return fmt.Errorf("cannot inspect comms tmux window: %w", err)
 		}
-		for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-			id, name, ok := strings.Cut(line, "\t")
-			if id != s.Handle {
+		for _, w := range ws {
+			if w.ID != s.Handle {
 				continue
 			}
-			if !ok || name != s.Label {
+			if w.Name != s.Label {
 				return fmt.Errorf("comms tmux window identity changed")
 			}
 			return exec.Command("tmux", "kill-window", "-t", s.Handle).Run()

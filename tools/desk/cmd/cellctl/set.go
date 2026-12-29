@@ -52,6 +52,10 @@ func validateEnvKey(key, value string, force bool) {
 		if !valueIn(value, harnessValues) {
 			die("set: CELL_HARNESS must be one of %s, got '%s'", joinPipe(harnessValues), value)
 		}
+	case "TMUX_SESSION":
+		if strings.Contains(value, ":") {
+			die("set: "+sessionNameColon, value)
+		}
 	case "CELL_KIND":
 		if !valueIn(value, kindValues) {
 			die("set: CELL_KIND must be one of %s, got '%s'", joinPipe(kindValues), value)
