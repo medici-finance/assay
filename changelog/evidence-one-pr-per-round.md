@@ -1,2 +1,0 @@
-### Added
-- `deskevidence batch` lands the run records of a verification round in one draft pull request with one commit, instead of one pull request per run. Every entry passes the checks of a single landing; one that is refused is named and left out. `--drop` takes one entry out of a batch under review. The roster key `ASSAY_EVIDENCE_BATCH` sets the window and the most entries (default `15m/10`).
