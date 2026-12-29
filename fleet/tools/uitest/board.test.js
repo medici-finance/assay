@@ -93,6 +93,11 @@ test('the recorder works against a server, through an outage and a stop, and not
   for (const w of r.stop.workers) assert.ok(w.gone_ms - r.stop.pressed_ms > 300 && w.gone_ms - r.stop.pressed_ms < 1800, JSON.stringify(r.stop));
   same({...d.state(d.frames.length - 1), live: []}, {...sim.state(), live: []});
 });
+test('a job that waits too long for the checks of the forge is shown to the owner', () => {
+  const j = {state: 'ready', head_sha: 'a', approved_sha: 'a', gate: 'model', overdue: true}, ask = {merge_mode: 'approve'};
+  assert.equal(board.stageOf(j, ask), 'overdue'); assert.equal(board.stageOf({...j, overdue: false}, ask), 'ready');
+  assert.equal(board.stageOf({...j, approved_sha: ''}, ask), 'approval');
+});
 test('work that is on main already is asked about only once its checks passed there', () => {
   const j = {state: 'ready', built: true, gate: 'human', head_sha: 'a', approved_sha: ''}, ask = {merge_mode: 'approve'};
   for (const verdict of [undefined, '', 'fail']) assert.equal(board.stageOf({...j, verdict}, ask), 'ready');

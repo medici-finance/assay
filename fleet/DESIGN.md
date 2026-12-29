@@ -113,7 +113,7 @@ test fails for a route that is not in its list. Adding one: a line there and a l
   the tree is left clean and the builder is told which commit to read. A build that comes to nothing keeps what was said before it in the feedback.
 * `publishing`: branch push and pull request are outbox effects.
 * `reviewing`: one `review` attempt, a different pod and role from the build, bound to the head commit. Verdict approve/reject.
-* `ready`: in the merge train. The controller makes a candidate commit: merge of current main (or the previous candidate) and the
+* `ready`: first the checks that the forge itself requires must have passed (`internal/control/required.go`); until then the job is not in the line. Then in the merge train. The controller makes a candidate commit: merge of current main (or the previous candidate) and the
   head. One `check` attempt runs the frozen checks on that candidate, with no model access.
 * `landing`: the `land` effect moves main from the candidate's parent to the candidate (compare and swap).
 * A `gate: human` job, or any job when `merge_mode=approve`, waits in `ready` until the owner approves that exact head.
@@ -167,6 +167,7 @@ test fails for a route that is not in its list. Adding one: a line there and a l
 10. The hourly write cap and the forge concurrency limit are counted in the database, across everything.
 11. Approvals are written only by the reviewer account, which may not be the account that lands code. If it is not set up, nothing is
     written in its name, and jobs land without. The fleet asks the forge every hour whose keys it has: a wrong or dead one is shown on the board. Nothing is written into the briefs and their records.
+12. Nothing lands before every check that the forge requires on `main` has passed on the head of the pull request. It is read before the job joins the line and again right before the push; what cannot be read has not passed.
 
 ## What may land without a person
 

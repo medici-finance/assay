@@ -85,6 +85,8 @@ type CheckRun struct {
 	Status     string          `json:"status"`
 	Conclusion string          `json:"conclusion,omitempty"`
 	Output     json.RawMessage `json:"output,omitempty"`
+	App        int             `json:"app_id,omitempty"`
+	URL        string          `json:"html_url,omitempty"`
 }
 
 // Landing is one movement of a main branch.
@@ -113,8 +115,9 @@ type ForgeState struct {
 	Landings       []Landing                    `json:"landings"`
 	Writes         []Write                      `json:"writes"`
 	CheckRuns      []CheckRun                   `json:"check_runs"`
-	Refs           map[string]map[string]string `json:"refs"`     // repo -> branch -> commit, as last seen
-	Requests       map[string]int               `json:"requests"` // by kind; reads are saved with the next write
+	Checks         map[string]Checks            `json:"checks,omitempty"` // by repository
+	Refs           map[string]map[string]string `json:"refs"`             // repo -> branch -> commit, as last seen
+	Requests       map[string]int               `json:"requests"`         // by kind; reads are saved with the next write
 	Injected       map[string]int               `json:"injected"`
 	Limited        int                          `json:"rate_limited"`
 	MaxConcurrency int                          `json:"max_concurrency"`
@@ -320,6 +323,22 @@ func (f *Forge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		reply(w, 200, &f.st)
+		return
+	case "/_fake/checks":
+		data, err := bodycap.ReadForgeBodyUpTo(r.Body, "checks", 1<<20)
+		if err != nil {
+			fail(w, 400, err.Error())
+			return
+		}
+		var c Checks
+		dec := json.NewDecoder(bytes.NewReader(data))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&c); err != nil {
+			fail(w, 400, err.Error())
+			return
+		}
+		f.SetChecks(r.URL.Query().Get("repo"), c)
+		reply(w, 200, c)
 		return
 	case "/_fake/faults":
 		f.mu.Lock()
@@ -555,6 +574,13 @@ func (f *Forge) api(w http.ResponseWriter, r *http.Request) {
 	repo, rest := m[1], m[2]
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.denied(repo, r.URL.Path) {
+		fail(w, 403, "Resource not accessible by integration")
+		return
+	}
+	if f.checksAPI(w, r, repo, rest) {
+		return
+	}
 	get, post := r.Method == http.MethodGet, r.Method == http.MethodPost
 	switch {
 	case get && rest == "":
@@ -607,15 +633,6 @@ func (f *Forge) api(w http.ResponseWriter, r *http.Request) {
 		run.Repo, run.ID = repo, f.st.NextID
 		f.st.CheckRuns = append(f.st.CheckRuns, run)
 		f.applied(w, 201, run, "check_run", repo, run.Name, run.HeadSHA)
-	case get && runsPath.MatchString(rest):
-		ref := runsPath.FindStringSubmatch(rest)[1]
-		runs := []CheckRun{}
-		for _, c := range f.st.CheckRuns {
-			if c.Repo == repo && c.HeadSHA == ref {
-				runs = append(runs, c)
-			}
-		}
-		reply(w, 200, map[string]any{"total_count": len(runs), "check_runs": runs})
 	default:
 		fail(w, 404, "Not Found")
 	}

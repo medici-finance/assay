@@ -295,7 +295,7 @@ events approved: approved, >, ann: headN
 ## the owner releases
 effects open_pr is new | created_at: +0 min | kind: open_pr | not_before: +0 min | payload: {} | result: {} | runs: 0 | state: wanted
 effects push is new | created_at: +0 min | kind: push | not_before: +0 min | payload: {"sha":"headN"} | result: {} | runs: 0 | state: wanted
-job | bounces: 1 > 0 | losses: 1 > 0 | reason: old reason >  | state: held > publishing | updated_at: -60 min > +0 min
+job | bounces: 1 > 0 | forge_sha: headN >  | losses: 1 > 0 | reason: old reason >  | state: held > publishing | updated_at: -60 min > +0 min
 events released: released, >, ann:
 events state: state, held>publishing, controller:
 

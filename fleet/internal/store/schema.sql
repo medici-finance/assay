@@ -207,6 +207,13 @@ DO $$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='control' AND column_name='fleet_uid') THEN
     ALTER TABLE control ADD COLUMN fleet_uid text NOT NULL DEFAULT replace(gen_random_uuid()::text,'-',''); -- names this fleet where another one could look
   END IF;
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='jobs' AND column_name='forge_sha') THEN
+    ALTER TABLE jobs -- the checks that the forge itself requires before a merge
+      ADD COLUMN forge_sha   text NOT NULL DEFAULT '',     -- head that it was last asked about
+      ADD COLUMN forge_ok    boolean NOT NULL DEFAULT false, -- they had all passed there, or there are none
+      ADD COLUMN forge_at    timestamptz,                  -- when it was asked
+      ADD COLUMN forge_since timestamptz;                  -- since when that head waits for them; NULL = it does not
+  END IF;
   IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='logins' AND column_name='prints') THEN
     ALTER TABLE logins
       ADD COLUMN prints      text[] NOT NULL DEFAULT '{}', -- one-way fingerprints, by which the same login under another name is known

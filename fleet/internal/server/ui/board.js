@@ -110,7 +110,7 @@ function momentsOf(rec, dec) {
 
 const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
 const STAGE = {queued: 'Waiting to start', building: 'Building', publishing: 'Opening pull request', reviewing: 'In review', approval: 'Waiting for your approval',
-  ready: 'Checking', landing: 'Merging', done: 'Finished', held: 'Held for you', failed: 'Gave up', cancelled: 'Cancelled'};
+  ready: 'Checking', landing: 'Merging', done: 'Finished', held: 'Held for you', failed: 'Gave up', cancelled: 'Cancelled', overdue: 'Waiting too long for outside checks'};
 const LINE = ['queued', 'building', 'publishing', 'reviewing', 'approval', 'ready', 'landing', 'done'];
 const KIND = {build: ['Building', 'B', 'Builder'], review: ['Reviewing', 'R', 'Reviewer'], check: ['Checking', 'C', 'Checker']};
 const OUTCOME = {ok: 'Finished', wrong: 'Sent it back', lost: 'Lost, then replaced', stopped: 'Stopped'};
@@ -134,8 +134,9 @@ function loginWords(l, now, clock) {
   return {state, tone, more};
 }
 
-// Work that is on main already is asked about only when its checks have passed there.
-const stageOf = (j, control) => j.built && j.state === 'ready' && j.verdict !== 'pass' ? 'ready' : j.state === 'ready' && j.approved_sha !== j.head_sha && !(control.merge_mode === 'auto' && j.gate === 'model') ? 'approval' : j.state;
+// Work that is on main already is asked about only when its checks have passed there. A job that lacks only checks which the forge requires is
+// shown to the owner once it has waited long: such a check may never start.
+const stageOf = (j, control) => j.built && j.state === 'ready' && j.verdict !== 'pass' ? 'ready' : j.state === 'ready' && j.approved_sha !== j.head_sha && !(control.merge_mode === 'auto' && j.gate === 'model') ? 'approval' : j.overdue ? 'overdue' : j.state;
 const short = sha => (sha || '').slice(0, 7);
 const isReal = j => j.data_class === 'real';
 
@@ -509,6 +510,7 @@ function whyNeeds(j, stage, st) {
   if (stage === 'approval' && j.built) return 'This work is on main already, and its checks passed there. Closing it marks the job as finished. Nothing is merged.';
   if (stage === 'approval') return 'Its review passed.' + (j.reason ? ' ' + inShort(j.reason) : '') + (st.control.merge_mode === 'auto' ? ' It is marked as needing a person, so it does not merge by itself.' : '');
   if (stage === 'failed') return 'Gave up after ' + plural(j.tries, 'try').replace('trys', 'tries') + '. ' + inShort(j.reason);
+  if (stage === 'overdue') return inShort(j.reason) + ' It has waited for more than an hour. Look there whether they have started. The fleet goes on asking, and goes on by itself once they have passed.';
   return inShort(j.reason) || 'Held, with no reason given.';
 }
 // Buttons for a job that needs the owner. The approve button carries the commit it shows, so what is approved is what was read.
@@ -542,11 +544,11 @@ const tagFor = (j, always) => isReal(j) || !source.live && !always ? '' /* the b
 
 function drawNeeds(st) {
   const list = [];
-  st.jobs.forEach((j, i) => { if (['approval', 'held', 'failed'].includes(st.stages[i])) list.push({j, stage: st.stages[i]}); });
-  const rank = {approval: 0, held: 1, failed: 2};
+  st.jobs.forEach((j, i) => { if (['approval', 'overdue', 'held', 'failed'].includes(st.stages[i])) list.push({j, stage: st.stages[i]}); });
+  const rank = {approval: 0, overdue: 1, held: 2, failed: 3};
   list.sort((a, b) => rank[a.stage] - rank[b.stage] || (a.j.updated_at < b.j.updated_at ? -1 : 1));
   // The list the controller sends is cut at 1000 jobs; the counts are not.
-  const missing = Math.max(0, (st.counts.held || 0) + (st.counts.failed || 0) - list.filter(x => x.stage !== 'approval').length), total = list.length + missing;
+  const missing = Math.max(0, (st.counts.held || 0) + (st.counts.failed || 0) - list.filter(x => ['held', 'failed'].includes(x.stage)).length), total = list.length + missing;
   put($('needs-count'), total ? plural(total, 'job') : '');
   attr($('needs'), 'data-some', total ? '' : null);
   const link = $('needs-link'); put(link, total + ' waiting for you'); show(link, total > 0);
@@ -666,16 +668,16 @@ function drawPool(st) {
 
 // ----- job list -----
 
-const FILTERS = [['', 'All stages'], ['you', 'Waiting for you'], ['active', 'Being worked on'], ...[...LINE, 'held', 'failed', 'cancelled'].map(x => [x, STAGE[x]])];
+const FILTERS = [['', 'All stages'], ['you', 'Waiting for you'], ['active', 'Being worked on'], ...[...LINE, 'overdue', 'held', 'failed', 'cancelled'].map(x => [x, STAGE[x]])];
 $('stage').append(...FILTERS.map(([v, t]) => h('option', {value: v}, t)));
 $('q').addEventListener('input', () => { jobsShown = FEW; draw(); });
 $('stage').addEventListener('change', () => { jobsShown = FEW; draw(); });
 $('jobs-more').addEventListener('click', () => { jobsShown += 100; draw(); });
-const tone = x => x === 'done' ? 'good' : ['approval', 'held', 'failed'].includes(x) ? 'you' : ['queued', 'cancelled'].includes(x) ? 'idle' : 'busy';
+const tone = x => x === 'done' ? 'good' : ['approval', 'overdue', 'held', 'failed'].includes(x) ? 'you' : ['queued', 'cancelled'].includes(x) ? 'idle' : 'busy';
 function drawJobs(st) {
   const q = $('q').value.trim().toLowerCase(), f = $('stage').value, hits = [];
   st.jobs.forEach((j, i) => {
-    const x = st.stages[i], group = {you: ['approval', 'held', 'failed'], active: ['building', 'publishing', 'reviewing', 'ready', 'landing']}[f];
+    const x = st.stages[i], group = {you: ['approval', 'overdue', 'held', 'failed'], active: ['building', 'publishing', 'reviewing', 'ready', 'landing']}[f];
     if (f && (group ? !group.includes(x) : f !== x)) return;
     if (q && ![j.key, j.title, j.pr ? '#' + j.pr : '', j.head_sha, j.landed_sha, j.reason].some(v => v && String(v).toLowerCase().includes(q))) return;
     hits.push({j, x});
@@ -740,7 +742,7 @@ function drawDetail() {
   const out = [
     h('p', {class: 'stage-line'}, h('span', {class: 'stage', 'data-tone': tone(stage)}, STAGE[stage])),
   ];
-  const why = ['approval', 'held', 'failed'].includes(stage) ? whyNeeds(j, stage, st) : inShort(j.reason);
+  const why = ['approval', 'overdue', 'held', 'failed'].includes(stage) ? whyNeeds(j, stage, st) : inShort(j.reason);
   if (why) out.push(h('p', {class: 'why'}, why));
   if (j.reason && (/\n/.test(j.reason.trim()) || j.reason.length > 220)) out.push(fold('why', 'The full text, with commands and output', h('pre', {tabindex: 0}, j.reason.trim())));
   detailActs = buttons(); detailActs.update(j, stage); out.push(detailActs);

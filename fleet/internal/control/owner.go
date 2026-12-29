@@ -203,7 +203,7 @@ func (c *Controller) Release(ctx context.Context, by string, job int64) error {
 		if why, bad := strings.CutPrefix(seen, unreadBrief); bad {
 			return fmt.Errorf("%w: the brief of job %d cannot be read on main, so nothing says what to build: %s. Repair the file on main and wait for the next intake; release the job then if it is still held", ErrNo, job, why)
 		}
-		if _, err := tx.Exec(ctx, `UPDATE jobs SET tries=0, losses=0, bounces=0, turned=0 WHERE id=$1`, job); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE jobs SET tries=0, losses=0, bounces=0, turned=0, forge_sha='', forge_since=NULL WHERE id=$1`, job); err != nil {
 			return err
 		}
 		if err := store.Log(ctx, tx, store.Event{Job: job, Kind: "released", Actor: by}); err != nil {

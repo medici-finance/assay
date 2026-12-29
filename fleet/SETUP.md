@@ -43,15 +43,28 @@ Turn Actions off in its settings, so that copied workflows do not run there.
 Make two under *Settings → Developer settings → GitHub Apps → New GitHub App*. They must differ: the one that writes code may not
 vouch for it. For each, switch the webhook off, set these **repository permissions**, and install it on the test repository only.
 
-| App | Contents | Pull requests | Does |
-|---|---|---|---|
-| Landing | Read and write | Read and write | pushes job branches, opens pull requests, lands approved jobs |
-| Reviews | Read-only | Read and write | approves the commit it reviewed |
+| App | Contents | Pull requests | Checks | Commit statuses | Does |
+|---|---|---|---|---|---|
+| Landing | Read and write | Read and write | Read-only | Read-only | pushes job branches, opens pull requests, lands approved jobs |
+| Reviews | Read-only | Read and write | No access | No access | approves the commit it reviewed |
 
 Leave *Workflows* unset on both: GitHub then refuses any job that changes a workflow file, and that job waits for you.
 
 If `main` is protected, the Landing App has to be on the rule's bypass list, because it pushes the checked commit itself. Do not add
 the other one.
+
+**Required checks.** GitHub does not ask an App on that list for the checks that `main` requires, so the fleet does: it lands a job only when all of them have
+passed on the head of its pull request, whether a ruleset or the classic protection of the branch asks for them. What needs which permission: the results need
+*Checks* and *Commit statuses*; the rules need *Metadata*, which every App has, and *Contents*. An App that was installed before *Checks* and *Commit
+statuses* were added gets them only once you accept them on the page of the installation. Until then no job lands where checks are required, and each says why.
+
+* While one is open, the job waits and names it. After an hour the board lists it under what needs you, since a check that never starts looks the same.
+* One that failed or ran out of time sends the job back with its name and link, and counts as a try. One that was cancelled or could not start says nothing about
+  the work, so the job waits; start it again on GitHub.
+* If the rule names the App that a check has to come from, one of the same name from elsewhere does not count.
+* They ran on the pull request, not on the merge with `main` that lands. On that one the fleet runs the checks of the brief. "Require branches to be up to
+  date" is therefore not kept.
+* The rules *Require workflows to pass* and those about code scanning, quality and coverage cannot be read this way. With one of them on `main` nothing lands, and the job names the rule.
 
 For each App, note the **App ID** (on its settings page), the **installation ID** (the number at the end of the address when you open
 the installation), and make a **private key** (a `.pem` file). For Reviews also the account number:
@@ -80,6 +93,7 @@ It needs no Go modules, so leave `--modules .` out in step 4. Look at these sett
 | Repository → Protected branches, `main` | *Allowed to push*: Maintainers. *Force push*: off | The fleet pushes the commit it checked itself. If "No one" may push, no job can land. |
 | Merge requests → *Delete source branch* | either | |
 | CI/CD | as you like | A pipeline that runs on `main` runs for the fleet's commits too. |
+| Merge requests → *Pipelines must succeed* | as you like | A push does not ask for it, so the fleet does: with it on, a job lands only when the pipeline of its merge request has succeeded for exactly its commit. A failed one sends the job back; after an hour without a result the board shows it to you. *Merged results pipelines* run for another commit, so with those on no job lands. Rules for *status checks* of outside services (a paid edition) are not looked at. |
 | Merge requests → Approvals, only in paid editions | nothing required, or 1 | The reviewer's approval counts as one. The fleet lands with a push, which does not ask for approvals, and the board does. |
 
 **Two accounts.** They must differ, as with GitHub: the one that writes code may not vouch for it, and GitLab alone does not stop an author from

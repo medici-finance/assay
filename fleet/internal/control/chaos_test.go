@@ -79,7 +79,9 @@ type localForge struct {
 	open    []forge.PR
 	reviews []string
 	bodies  map[int]string
-	outside func() // runs before a landing now and then: someone else pushes to main
+	outside func()                                                             // runs before a landing now and then: someone else pushes to main
+	demand  func(ctx context.Context, sha string, n int) (forge.Checks, error) // what the forge says about its required checks; nil is that it has none
+	demands int
 }
 
 var errLost = errors.New("connection reset")
@@ -172,6 +174,16 @@ func (f *localForge) Approved(context.Context, string, int, string, string) (boo
 }
 func (f *localForge) Approve(context.Context, string, int, string, string) error {
 	panic("the identity that lands code must not approve")
+}
+func (f *localForge) Required(ctx context.Context, _, _, sha string, n int) (forge.Checks, error) {
+	f.mu.Lock()
+	f.demands++
+	say := f.demand
+	f.mu.Unlock()
+	if say != nil {
+		return say(ctx, sha, n)
+	}
+	return forge.Checks{}, f.lose()
 }
 func (f *localForge) ClosePR(context.Context, string, int) error { return nil }
 func (f *localForge) Push(_ context.Context, dir, _, b, sha string, old *string) error {

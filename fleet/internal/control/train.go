@@ -31,10 +31,13 @@ type trainJob struct {
 // train keeps a line of candidate commits, each on top of the one before, starting at real main. Candidates are checked at the
 // same time; only the first can land, and only as the exact commit that was checked.
 func (c *Controller) train(ctx context.Context) error {
+	if err := c.required(ctx); err != nil {
+		return err
+	}
 	rows, err := c.DB.Query(ctx, `SELECT j.id, j.uid, j.state, j.head_sha, j.key, j.title, j.tries, j.max_tries,
 		coalesce(k.sha,''), coalesce(k.parent_sha,''), coalesce(k.head_sha,''), coalesce(k.verdict,'')
 		FROM jobs j CROSS JOIN control LEFT JOIN LATERAL (SELECT * FROM candidates WHERE job_id=j.id AND verdict<>'stale' ORDER BY id DESC LIMIT 1) k ON true
-		WHERE j.state='landing' OR (j.state='ready' AND NOT j.built AND (j.approved_sha=j.head_sha OR (control.merge_mode='auto' AND j.gate='model'))
+		WHERE j.state='landing' OR (j.state='ready' AND NOT j.built AND j.forge_ok AND j.forge_sha=j.head_sha AND `+mayLand+`
 			AND NOT ($2 AND `+approvalOwed+`))
 		ORDER BY (j.state='landing') DESC, j.ready_at, j.id LIMIT $1`, c.Cfg.TrainDepth, c.Reviewer != nil)
 	if err != nil {
@@ -223,9 +226,9 @@ func (c *Controller) wantLand(ctx context.Context, t trainJob) error {
 	return c.DB.Tx(ctx, func(tx pgx.Tx) error {
 		// Everything that allows the landing is read again here: this controller may have been asleep.
 		var ok bool
-		if err := tx.QueryRow(ctx, `SELECT NOT c.stopped AND j.state='ready' AND j.head_sha=$2 AND (j.approved_sha=j.head_sha OR (c.merge_mode='auto' AND j.gate='model'))
+		if err := tx.QueryRow(ctx, `SELECT NOT control.stopped AND j.state='ready' AND j.head_sha=$2 AND j.forge_ok AND j.forge_sha=j.head_sha AND `+mayLand+`
 			AND NOT ($3 AND `+approvalOwed+`)
-			FROM jobs j, control c WHERE j.id=$1 FOR UPDATE OF j FOR SHARE OF c`, t.id, t.head, c.Reviewer != nil).Scan(&ok); err != nil {
+			FROM jobs j, control WHERE j.id=$1 FOR UPDATE OF j FOR SHARE OF control`, t.id, t.head, c.Reviewer != nil).Scan(&ok); err != nil {
 			return err
 		}
 		if ok {

@@ -20,6 +20,7 @@ import (
 type effect struct {
 	id, job               int64
 	kind, uid, key, title string
+	head                  string
 	lane                  string
 	runs, pr              int
 	old                   string // what look found in the claim's place
@@ -44,7 +45,7 @@ func (c *Controller) startEffects(ctx context.Context, wg *sync.WaitGroup) error
 	if free <= 0 || paused {
 		return nil
 	}
-	rows, err := c.DB.Query(ctx, `SELECT e.id, e.job_id, e.lane, e.kind, e.runs, e.payload, j.uid, j.key, j.title, j.pr
+	rows, err := c.DB.Query(ctx, `SELECT e.id, e.job_id, e.lane, e.kind, e.runs, e.payload, j.uid, j.key, j.title, j.pr, j.head_sha
 		FROM effects e JOIN jobs j ON j.id=e.job_id
 		WHERE e.state='wanted' AND e.not_before<=now() AND NOT EXISTS (SELECT 1 FROM effects o WHERE o.lane=e.lane AND o.state='wanted' AND o.id<e.id)
 		AND ($1 OR e.kind<>'approve_pr')
@@ -54,7 +55,7 @@ func (c *Controller) startEffects(ctx context.Context, wg *sync.WaitGroup) error
 	}
 	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (e effect, err error) {
 		var raw []byte
-		if err := r.Scan(&e.id, &e.job, &e.lane, &e.kind, &e.runs, &raw, &e.uid, &e.key, &e.title, &e.pr); err != nil {
+		if err := r.Scan(&e.id, &e.job, &e.lane, &e.kind, &e.runs, &raw, &e.uid, &e.key, &e.title, &e.pr, &e.head); err != nil {
 			return e, err
 		}
 		return e, json.Unmarshal(raw, &e.want)
@@ -113,6 +114,7 @@ func (c *Controller) runEffect(ctx context.Context, e effect) error {
 		}
 	}
 	var rl forge.RateLimited
+	var un *unproved
 	switch {
 	case err == nil:
 		return c.finish(ctx, e, result)
@@ -123,6 +125,8 @@ func (c *Controller) runEffect(ctx context.Context, e effect) error {
 		c.pauseTo = time.Now().Add(rl.After)
 		c.effectMu.Unlock()
 		return c.later(ctx, e, rl.After, err)
+	case errors.As(err, &un):
+		return c.putBack(ctx, e, un)
 	case errors.Is(err, forge.ErrMoved) && e.kind == "land": // for a branch it means a second writer got in the way: look again
 		return c.moved(ctx, e, err)
 	case errors.Is(err, forge.ErrMoved) && e.kind == "approve_pr":
@@ -167,31 +171,47 @@ func (c *Controller) look(ctx context.Context, e *effect) (bool, map[string]any,
 		ok, err := c.Reviewer.Forge.Approved(ctx, c.Cfg.Repo, e.pr, e.want.SHA, c.Reviewer.Login)
 		return ok, nil, err
 	case "land":
-		main, err := c.mainWithin(ctx, 0)
-		if err != nil {
+		if done, err := c.lookLand(ctx, e); done || err != nil {
+			return done, nil, err
+		}
+		// Asked again: it may have waited for long, and a check can be run once more at any time.
+		got, err := c.Forge.Required(ctx, c.Cfg.Repo, "main", e.head, e.pr)
+		if limited := (forge.RateLimited{}); errors.As(err, &limited) {
 			return false, nil, err
 		}
-		c.git.Lock()
-		defer c.git.Unlock()
-		if !c.Mirror.Has(ctx, e.want.SHA) {
-			// Main's whole history is here, so what is missing has not landed. If main moved or it cannot be made again, it never will.
-			if main != e.want.Parent {
-				return false, nil, forge.ErrMoved
-			}
-			if err := c.needCandidate(ctx, e.want.SHA); errors.Is(err, errRebuild) {
-				return false, nil, forge.ErrMoved
-			} else if err != nil {
-				return false, nil, err
-			}
-		}
-		if ok, err := c.Mirror.Contains(ctx, main, e.want.SHA); err != nil || ok {
-			return ok, nil, err
-		}
-		if main != e.want.Parent {
-			return false, nil, forge.ErrMoved
+		if err != nil || len(got.Waits)+len(got.Failed) > 0 {
+			return false, nil, &unproved{got, err}
 		}
 	}
 	return false, nil, nil
+}
+
+// lookLand asks main whether the commit has landed, and if not whether it still can, with the commit at hand.
+func (c *Controller) lookLand(ctx context.Context, e *effect) (bool, error) {
+	main, err := c.mainWithin(ctx, 0)
+	if err != nil {
+		return false, err
+	}
+	c.git.Lock()
+	defer c.git.Unlock()
+	if !c.Mirror.Has(ctx, e.want.SHA) {
+		// Main's whole history is here, so what is missing has not landed. If main moved or it cannot be made again, it never will.
+		if main != e.want.Parent {
+			return false, forge.ErrMoved
+		}
+		if err := c.needCandidate(ctx, e.want.SHA); errors.Is(err, errRebuild) {
+			return false, forge.ErrMoved
+		} else if err != nil {
+			return false, err
+		}
+	}
+	if ok, err := c.Mirror.Contains(ctx, main, e.want.SHA); err != nil || ok {
+		return ok, err
+	}
+	if main != e.want.Parent {
+		return false, forge.ErrMoved
+	}
+	return false, nil
 }
 
 // admit asks the database for permission right before a write: the stop is off and the hourly cap has room.

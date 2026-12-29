@@ -125,8 +125,8 @@ func (r *rig) changes(t *testing.T, n int64, do func() error) string {
 func (r *rig) full(t *testing.T, n int64, state, kind string) (attempt int64) {
 	t.Helper()
 	checks, _ := json.Marshal([]api.Check{ck("1", "look")})
-	r.sql(t, `INSERT INTO jobs (id,uid,repo,key,title,brief,checks,checks_sha,state,reason,tries,max_tries,losses,bounces,feedback,base_sha,head_sha,pr,approved_sha,approved_by,ready_at,updated_at,claimed,claim_at,looked_sha,idle,landed_sha)
-		VALUES ($1::bigint, lpad($1::text,32,'0'),'o/r','s/'||$1,'title','brief',$2,'x',$3,'old reason',0,3,1,1,'old feedback','base','head'||$1,$1,'head'||$1,'kim',now()-interval '1 hour',now()-interval '1 hour',true,now()-interval '30 minutes','looked','idle',
+	r.sql(t, `INSERT INTO jobs (id,uid,repo,key,title,brief,checks,checks_sha,state,reason,tries,max_tries,losses,bounces,feedback,base_sha,head_sha,pr,approved_sha,approved_by,ready_at,updated_at,claimed,claim_at,looked_sha,idle,forge_sha,forge_ok,landed_sha)
+		VALUES ($1::bigint, lpad($1::text,32,'0'),'o/r','s/'||$1,'title','brief',$2,'x',$3,'old reason',0,3,1,1,'old feedback','base','head'||$1,$1,'head'||$1,'kim',now()-interval '1 hour',now()-interval '1 hour',true,now()-interval '30 minutes','looked','idle','head'||$1,true,
 		CASE $3 WHEN 'done' THEN 'x' ELSE '' END)`, n, checks, state)
 	r.sql(t, `INSERT INTO attempts (job_id,kind,n,subject,pod,live,outcome,detail) VALUES ($1,'build',1,'base','pod-'||$1::bigint||'-1',false,'lost','before')`, n)
 	r.sql(t, `INSERT INTO candidates (job_id,sha,parent_sha,head_sha,verdict) VALUES ($1::bigint,'old'||$1,'main','head'||$1,'stale'), ($1,'cand'||$1,'main','head'||$1,'')`, n)

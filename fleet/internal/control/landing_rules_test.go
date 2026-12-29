@@ -132,7 +132,7 @@ func TestAnOldClaimEndsOnlyBuilds(t *testing.T) {
 func TestOnlyThePassedCandidateMayLand(t *testing.T) {
 	r, c := trainRig(t)
 	r.queue(t, c, "a", "b")
-	r.sql(t, `UPDATE jobs SET state='ready', head_sha='head'`)
+	r.sql(t, `UPDATE jobs SET state='ready', head_sha='head', forge_sha='head', forge_ok=true`)
 	r.sql(t, `INSERT INTO candidates (job_id,sha,parent_sha,head_sha,verdict) VALUES (1,'good','p','head','pass'), (1,'open','p','head',''), (1,'bad','p','head','fail'),
 		(1,'past','p','head','stale'), (1,'before','p','old','pass'), (2,'other','p','head','pass')`)
 	for _, sha := range []string{"open", "bad", "past", "before", "other", "none", ""} {
@@ -140,6 +140,13 @@ func TestOnlyThePassedCandidateMayLand(t *testing.T) {
 			t.Errorf("%q may land", sha)
 		}
 	}
+	for _, q := range []string{`forge_ok=false`, `forge_ok=true, forge_sha='old'`} {
+		r.sql(t, `UPDATE jobs SET `+q)
+		if err := c.wantLand(context.Background(), trainJob{id: 1, head: "head", cand: "good", candParent: "p"}); err == nil {
+			t.Errorf("may land with %s", q)
+		}
+	}
+	r.sql(t, `UPDATE jobs SET forge_ok=true, forge_sha='head'`)
 	r.expect(t, "asked for", "0 ready", `SELECT (SELECT count(*) FROM effects)||' '||state FROM jobs WHERE id=1`)
 	// The forge refused it once, and the owner released the job: it is asked for again, and not after some old wait.
 	r.sql(t, `INSERT INTO effects (key,job_id,kind,payload,state,not_before,done_at) VALUES ('land:good',1,'land','{}','dropped',now()+interval '1 day',now())`)

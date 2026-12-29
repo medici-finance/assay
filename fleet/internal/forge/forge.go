@@ -44,6 +44,16 @@ type API interface {
 	Approve(ctx context.Context, repo string, n int, sha, body string) error
 	// OpenPRs lists the open pull requests.
 	OpenPRs(ctx context.Context, repo string) ([]PR, error)
+	// Required says how the checks stand that the forge itself demands before anything is merged into a branch, for the commit at the head
+	// of pull request n. After any error nothing is known, which is never as good as passed.
+	Required(ctx context.Context, repo, branch, sha string, n int) (Checks, error)
+}
+
+// Checks are the forge's required checks that have not passed, in words for the owner. Without any the commit may land.
+type Checks struct {
+	By     string   // whose checks they are: GitHub or GitLab
+	Waits  []string // no result yet, or none that says something about the work
+	Failed []string // with the word of the forge and a link
 }
 
 // Forge is all that the controller needs. A pull request is called a merge request on GitLab.

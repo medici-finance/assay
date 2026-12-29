@@ -123,12 +123,17 @@ func (f *Forge) labAPI(w http.ResponseWriter, r *http.Request) {
 	repo, rest := labRepo(r)
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.denied(repo, r.URL.EscapedPath()) {
+		fail(w, 403, "403 Forbidden")
+		return
+	}
 	login := f.login(r)
 	part := strings.Split(rest, "/")
 	get, post := r.Method == http.MethodGet, r.Method == http.MethodPost
 	switch {
 	case get && rest == "":
-		reply(w, 200, map[string]any{"id": 1, "name": filepath.Base(repo), "path_with_namespace": repo, "default_branch": "main"})
+		reply(w, 200, map[string]any{"id": 1, "name": filepath.Base(repo), "path_with_namespace": repo, "default_branch": "main",
+			"only_allow_merge_if_pipeline_succeeds": f.st.Checks[repo].Pipeline, "allow_merge_on_skipped_pipeline": f.st.Checks[repo].Skipped})
 	case get && len(part) == 3 && part[0] == "repository" && part[1] == "branches":
 		name, _ := url.PathUnescape(part[2])
 		if sha := f.branch(repo, name); sha != "" {
@@ -162,7 +167,9 @@ func (f *Forge) labOne(w http.ResponseWriter, r *http.Request, p *PR, what, logi
 	mine := func(rev Review) bool { return rev.State == "APPROVED" && rev.User.Login == login }
 	switch what {
 	case "GET ":
-		reply(w, 200, f.labMR(p))
+		m := f.labMR(p)
+		m["head_pipeline"] = f.pipelineOf(p) // a list does not have it
+		reply(w, 200, m)
 	case "PUT ":
 		var in struct {
 			Event string `json:"state_event"`
