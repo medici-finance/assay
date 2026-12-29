@@ -385,6 +385,10 @@ var forgeBodyNotForge = map[string]notForgeEntry{
 	"internal/kubecompat": {"a test fixture server reading its own request bodies", []string{
 		"testfixture/server.go:Server.serve uncapped-body-decode",
 	}},
+	"forgechange": {"the fake forges reading the requests they get", []string{
+		"forgetest/fake.go:Fake.forge uncapped-body-read",
+		"forgetest/run.go:suite.cancelled uncapped-body-copy",
+	}},
 	"internal/reviewtest": {"a test helper transport", []string{
 		"http.go:Transport.RoundTrip discarded-read-error",
 		"http.go:Transport.RoundTrip uncapped-body-read",
