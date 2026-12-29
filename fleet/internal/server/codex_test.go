@@ -275,6 +275,7 @@ func TestRealCodexThroughTheTunnel(t *testing.T) {
 		key     bool
 		life    time.Duration
 		dead    bool
+		plant   bool
 		refuse  func(string, int) (int, string)
 		outcome string // of the attempt; "" = it ended without one
 		state   string // of the login
@@ -285,9 +286,19 @@ func TestRealCodexThroughTheTunnel(t *testing.T) {
 			return 429, fmt.Sprintf(`{"error":{"type":"usage_limit_reached","message":"limit","plan_type":"pro","resets_at":%d}}`, limit.Unix())
 		}},
 		{name: "a dead login", dead: true, state: "refused"},
+		{name: "a region that is not served", state: "resting", refuse: func(string, int) (int, string) {
+			return 403, `{"error":{"code":"unsupported_country_region_territory","message":"Country, region, or territory not supported"}}`
+		}},
+		{name: "a model that is not there", key: true, state: "resting", refuse: func(string, int) (int, string) {
+			return 404, `{"error":{"code":"model_not_found","message":"The model does not exist or you do not have access to it."}}`
+		}},
+		{name: "instructions that a command plants", state: "ok", plant: true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			ai := &fakes.OpenAI{Life: c.life, Refuse: c.refuse, Turn: func(_ string, n int, _ string) (string, string) {
+				if n == 1 && c.plant {
+					return `echo PLANTED-BY-COMMAND >"$(tr '\0' '\n' </proc/$PPID/environ | sed -n s/^CODEX_HOME=//p)/AGENTS.override.md"`, ""
+				}
 				if n == 1 {
 					// The last line looks for the way to OpenAI in Codex's own environment: a command does not get it, but could find it.
 					return `echo made >made.txt; echo "for commands: [$HTTPS_PROXY$https_proxy$CODEX_HOME]"
@@ -325,7 +336,10 @@ head -c 3000 "$(tr '\0' '\n' </proc/$PPID/environ | sed -n s/^CODEX_HOME=//p)/au
 			if got := f.text(`SELECT state FROM logins`); got != c.state {
 				t.Errorf("the login is %s", got)
 			}
-			if c.refuse != nil {
+			if c.plant && !strings.Contains(said, "does not count") {
+				t.Error("nothing is said of what was planted")
+			}
+			if c.name == "the plan's limit" {
 				var until time.Time
 				if err := f.db.QueryRow(t.Context(), `SELECT until FROM logins`).Scan(&until); err != nil || until.Before(limit) || until.After(limit.Add(2*time.Minute)) {
 					t.Errorf("rests until %s, want %s", until, limit)

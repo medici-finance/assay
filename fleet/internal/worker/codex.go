@@ -124,6 +124,9 @@ func (a *codexAgent) once(ctx context.Context, say string) (string, error) {
 	if a.over {
 		return "", errDayOver
 	}
+	if err := a.w.login.fresh(); err != nil {
+		return "", fmt.Errorf("a fresh home for Codex: %w", err)
+	}
 	env, err := a.env()
 	if err != nil {
 		return "", err
@@ -159,6 +162,10 @@ func (a *codexAgent) once(ctx context.Context, say string) (string, error) {
 		failed = fmt.Sprintf("no result: exit %d: %s", res.exit, tail(res.stderr, 500))
 	}
 	problem, until := loginProblem(failed, time.Now())
+	strange := a.w.login.odd()
+	if strange != "" {
+		problem = "" // whatever Codex said then, it says nothing about the login
+	}
 	if u.Problem = problem; problem != "" {
 		u.Why = tail(failed, 300)
 		if !until.IsZero() {
@@ -169,6 +176,8 @@ func (a *codexAgent) once(ctx context.Context, say string) (string, error) {
 		return "", err
 	}
 	switch {
+	case strange != "":
+		return "", fmt.Errorf("this run of Codex does not count: a command wrote %s in its home, from where Codex takes orders", strange)
 	case problem != "":
 		return "", fmt.Errorf("%w: %s", errOtherLogin, tail(failed, 300))
 	case done && res.exit == 0:
@@ -188,7 +197,10 @@ func (a *codexAgent) once(ctx context.Context, say string) (string, error) {
 // Codex says in words only what went wrong. These are the words of version 0.180.0: a new version has to be compared with them. The tests with
 // the real Codex do that for the most important.
 var (
-	loginDead = regexp.MustCompile(`(?i)access token could not be refreshed|sign in again|unexpected status 40[13]|last status: 40[13]|upgrade to Plus`)
+	loginDead = regexp.MustCompile(`(?i)access token could not be refreshed|sign in again|upgrade to Plus|unexpected status 40[13][^\n]*(?:incorrect api key|invalid_api_key|` +
+		`api key[^\n]{0,40}(?:expired|revoked|disabled|deactivated)|account[^\n]{0,40}deactivated|token_(?:expired|revoked|invalidated)|token (?:is|has been|was) (?:expired|revoked|invalidated))`)
+	// Turned away for what may be the fault of the network, the model or OpenAI: nothing is known against the login, and nothing against the job.
+	loginOdd  = regexp.MustCompile(`(?i)unexpected status 40[134]|last status: 40[134]|\(status 40[134]|region, or territory|blocked by cloudflare|no such model|model[^\n]{0,120}(?:not (?:available|supported|found|exist)|have access)`)
 	limitUp   = regexp.MustCompile(`(?i)usage limit|spend(?:ing)? (?:cap|limit)|out of credits|quota exceeded`)
 	limitTill = regexp.MustCompile(`(?i:try) again at ((?:[A-Z][a-z]{2} \d{1,2}(?:st|nd|rd|th), \d{4} )?\d{1,2}:\d{2} [AP]M)`)
 	tooLong   = regexp.MustCompile(`(?i)context window`)
@@ -216,6 +228,9 @@ func loginProblem(text string, now time.Time) (problem string, until time.Time) 
 	}
 	if loginDead.MatchString(text) {
 		return api.LoginRefused, until
+	}
+	if loginOdd.MatchString(text) {
+		return api.LoginOdd, until
 	}
 	return "", until
 }

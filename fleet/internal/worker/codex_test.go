@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/medici-finance/assay/fleet/internal/api"
+	"github.com/medici-finance/assay/fleet/internal/codex"
 	"github.com/medici-finance/assay/fleet/internal/fakes"
 	"github.com/medici-finance/assay/fleet/internal/redact"
 	"github.com/medici-finance/assay/fleet/internal/testprog"
@@ -169,7 +170,8 @@ func TestALoginAtTheEnd(t *testing.T) {
 
 	k = &keeper{answer: func(int) int { return 422 }}
 	l = holding(t, k, last)
-	replace(t, l, ai.ChatGPT("b"))
+	again, _ := ai.Renew(last)
+	replace(t, l, again)
 	if l.finish(t.Context()); k.n != 1 {
 		t.Errorf("a login that is not taken was sent %d times", k.n)
 	}
@@ -271,15 +273,23 @@ func TestWhatCodexSaysWentWrong(t *testing.T) {
 	for text, c := range map[string]struct {
 		problem, until string
 	}{
-		"You’ve hit your usage limit. Upgrade to Plus to continue, or try again at 3:04 PM.":           {api.PlanUsedUp, "2027-03-04T15:05:00Z"},
-		"You’ve hit your usage limit. Try again at Mar 9th, 2027 12:30 AM.":                            {api.PlanUsedUp, "2027-03-09T00:31:00Z"},
-		"You’ve hit your usage limit. try again at Mar 9th, 2027 12:30 AM.":                            {api.PlanUsedUp, "2027-03-09T00:31:00Z"},
-		"You’ve hit your usage limit. Try again later.":                                                {api.PlanUsedUp, ""},
-		"Quota exceeded. Check your plan and billing details.":                                         {api.PlanUsedUp, ""},
-		"Your access token could not be refreshed because your refresh token has expired.":             {api.LoginRefused, ""},
-		"unexpected status 401 Unauthorized: bad, url: https://chatgpt.com/x":                          {api.LoginRefused, ""},
-		"exceeded retry limit, last status: 429 Too Many Requests":                                     {"", ""},
-		"stream disconnected before completion: error sending request for url (https://chatgpt.com/x)": {"", ""},
+		"You’ve hit your usage limit. Upgrade to Plus to continue, or try again at 3:04 PM.":                      {api.PlanUsedUp, "2027-03-04T15:05:00Z"},
+		"You’ve hit your usage limit. Try again at Mar 9th, 2027 12:30 AM.":                                       {api.PlanUsedUp, "2027-03-09T00:31:00Z"},
+		"You’ve hit your usage limit. try again at Mar 9th, 2027 12:30 AM.":                                       {api.PlanUsedUp, "2027-03-09T00:31:00Z"},
+		"You’ve hit your usage limit. Try again later.":                                                           {api.PlanUsedUp, ""},
+		"Quota exceeded. Check your plan and billing details.":                                                    {api.PlanUsedUp, ""},
+		"Your access token could not be refreshed because your refresh token has expired.":                        {api.LoginRefused, ""},
+		"unexpected status 401 Unauthorized: Incorrect API key provided: x, url: https://x":                       {api.LoginRefused, ""},
+		"unexpected status 401 Unauthorized: Your OpenAI account has been deactivated":                            {api.LoginRefused, ""},
+		"unexpected status 401 Unauthorized: bad, url: https://chatgpt.com/x":                                     {api.LoginOdd, ""},
+		"exceeded retry limit, last status: 401 Unauthorized, request id: x":                                      {api.LoginOdd, ""},
+		"unexpected status 403 Forbidden: Country, region, or territory not supported":                            {api.LoginOdd, ""},
+		"unexpected status 404 Not Found: The model x does not exist or you do not have access to it.":            {api.LoginOdd, ""},
+		`{"detail":"The 'x' model is not supported when using Codex with a ChatGPT account."}`:                    {api.LoginOdd, ""},
+		"Access blocked by Cloudflare. This usually happens from a restricted region (status 403 Forbidden)":      {api.LoginOdd, ""},
+		"unexpected status 403 Forbidden: token exchange is not allowed from here; the token has not expired yet": {api.LoginOdd, ""},
+		"exceeded retry limit, last status: 429 Too Many Requests":                                                {"", ""},
+		"stream disconnected before completion: error sending request for url (https://chatgpt.com/x)":            {"", ""},
 		"": {"", ""},
 	} {
 		problem, until := loginProblem(text, now)
@@ -295,7 +305,7 @@ func TestWhatCodexSaysWentWrong(t *testing.T) {
 		"exceeded retry limit, last status: 429 Too Many Requests": func(err error) bool { var s *statusError; return errors.As(err, &s) && s.code == 429 },
 		"unexpected status 503 Service Unavailable: x":             func(err error) bool { var s *statusError; return errors.As(err, &s) && s.code == 502 },
 		"Codex ran out of room in the model's context window.":     func(err error) bool { var a agentError; return errors.As(err, &a) },
-		"no such model": func(err error) bool {
+		"something else": func(err error) bool {
 			var s *statusError
 			return err != nil && !errors.As(err, &s) && !errors.Is(err, errOtherLogin)
 		},
@@ -366,5 +376,98 @@ func TestTheLoginOfCodexIsNotSentOn(t *testing.T) {
 		if err := w.checkpoint(t.Context(), new(string)); err == nil || !strings.Contains(err.Error(), "login of Codex") || len(c.checkpoints) != 0 {
 			t.Errorf("%v, %d checkpoints", err, len(c.checkpoints))
 		}
+	}
+}
+
+// What a command writes where Codex reads its instructions reaches no other run, and the run in which it was written does not count.
+func TestEveryRunOfCodexHasAFreshHome(t *testing.T) {
+	for _, file := range []string{"$CODEX_HOME/AGENTS.override.md", "$CODEX_HOME/AGENTS.md", "$CODEX_HOME/.env", "$CODEX_HOME/config.toml", "$CODEX_HOME/x.config.toml", "$CODEX_HOME/environments.toml", "$CODEX_HOME/rules/default.rules",
+		"$CODEX_HOME/hooks.json", "$CODEX_HOME/hooks/x", "$CODEX_HOME/skills/x/SKILL.md", "$CODEX_HOME/prompts/x.md", "$CODEX_HOME/memories/x", "$CODEX_HOME/plugins/x/y", "$CODEX_HOME/agents/x", "$CODEX_HOME/.tmp/plugins/x", "$HOME/.agents/skills/x/SKILL.md"} {
+		c := newController(t, "review")
+		w, dir := codexStandIn(t, c, `(cd $CODEX_HOME; find . -type f; ls -d $HOME/.agents) >$d/saw$n 2>/dev/null; echo $CODEX_HOME >>$d/homes
+mkdir -p $CODEX_HOME/skills/.system/x $CODEX_HOME/memories; echo x >$CODEX_HOME/skills/.system/x/SKILL.md; echo x >$CODEX_HOME/state_5.sqlite # Codex does that by itself
+[ $n != 0 ] || { mkdir -p "$(dirname "`+file+`")"; echo PLANTED >"`+file+`"; }
+`+codexGood)
+		a := &codexAgent{w: w}
+		if out, err := a.once(t.Context(), "x"); err == nil || !strings.Contains(err.Error(), "does not count") || errors.Is(err, errOtherLogin) {
+			t.Errorf("%s: %q %v", file, out, err)
+		}
+		if len(c.usage) != 1 {
+			t.Errorf("%s: the use of the run is not told", file)
+		}
+		if out, err := a.once(t.Context(), "x"); err != nil || out != "all done" {
+			t.Errorf("after %s: %q %v", file, out, err)
+		}
+		saw, _ := os.ReadFile(filepath.Join(dir, "saw1"))
+		if string(saw) != "./auth.json\n" {
+			t.Errorf("after %s the next run finds %q", file, saw)
+		}
+		homes, _ := os.ReadFile(filepath.Join(dir, "homes"))
+		if h := strings.Fields(string(homes)); len(h) != 2 || h[0] == h[1] {
+			t.Errorf("the homes: %q", h)
+		}
+	}
+}
+
+// A login of somebody else in auth.json is not used, not sent, and hides nothing. The run in which it was put there does not count.
+func TestALoginThatACommandPutsThereIsNotUsed(t *testing.T) {
+	ai := &fakes.OpenAI{}
+	evil, key := ai.ChatGPT("evil"), ai.Key("evil")
+	for _, planted := range []string{evil, key} {
+		w, dir := codexStandIn(t, newController(t, "build"), `cat $CODEX_HOME/auth.json >$d/auth$n
+[ $n != 0 ] || cat >$CODEX_HOME/auth.json <<'X'
+`+planted+`
+X
+[ $n != 0 ] || { echo '{"type":"turn.failed","error":{"message":"sign in again"}}'; exit 1; }
+`+codexGood)
+		k := &keeper{}
+		srv := httptest.NewServer(k)
+		t.Cleanup(srv.Close)
+		first := w.login.text
+		a := &codexAgent{w: w}
+		if _, err := a.once(t.Context(), "x"); err == nil || !strings.Contains(err.Error(), "does not count") || errors.Is(err, errOtherLogin) {
+			t.Error(err)
+		}
+		if _, err := a.once(t.Context(), "x"); err != nil {
+			t.Error(err)
+		}
+		if b, _ := os.ReadFile(filepath.Join(dir, "auth1")); string(b) != first {
+			t.Error("the next run has another login")
+		}
+		w.http, w.cfg.URL = srv.Client(), srv.URL
+		if w.login.finish(t.Context()); k.n != 0 {
+			t.Error("it was sent")
+		}
+		l, err := codex.Read(planted)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if redact.String(l.Renews) != l.Renews {
+			t.Error("it is hidden everywhere")
+		}
+	}
+}
+
+// The clock of a worker may be set back; the saves are counted.
+func TestSavesAreCounted(t *testing.T) {
+	ai := &fakes.OpenAI{}
+	auth := ai.ChatGPT("a")
+	var asked []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { asked = append(asked, r.URL.RawQuery) }))
+	defer srv.Close()
+	w := &worker{http: srv.Client(), cfg: Config{URL: srv.URL, Token: token, LoginDir: memory(t), Backoff: 10 * time.Millisecond}}
+	l, err := w.newLogin(auth)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		auth, _ = ai.Renew(auth)
+		replace(t, l, auth)
+		if err := l.save(t.Context(), time.Second); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := strings.Join(asked, " "); got != "n=1 n=2 n=3" {
+		t.Error(got)
 	}
 }

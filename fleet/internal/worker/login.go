@@ -8,7 +8,9 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -27,14 +29,20 @@ var loginWait = 10 * time.Minute
 // codexLogin is the login of Codex that this attempt has. Codex renews it by itself: it writes a new auth.json, and from then on the old one is
 // dead. So a new one is sent to the controller at once. If this worker dies in between, the login is lost.
 type codexLogin struct {
-	w    *worker
-	home string // CODEX_HOME, in memory only
-	one  sync.Mutex
+	w   *worker
+	dir string // in memory only
+	one sync.Mutex
+	n   int64 // counts the saves; no clock does, as it may be set back
 
 	mu      sync.Mutex
+	home    string // CODEX_HOME of the present run
+	runs    int
+	first   codex.Login
 	text    string // auth.json as it was last seen
-	saved   string // as the controller has it, or as it has refused it
+	saved   string // as the controller has it
+	refused string // as the controller does not take it
 	changed time.Time
+	strange string   // what somebody else than Codex has written in this run where Codex looks
 	secrets []string // all that were ever in it
 }
 
@@ -50,45 +58,129 @@ func (w *worker) newLogin(auth string) (*codexLogin, error) {
 		}
 		log.Print("worker: UNSAFE: ", err)
 	}
-	if err := empty(dir); err != nil {
-		return nil, err
-	}
-	l := &codexLogin{w: w, home: filepath.Join(dir, "codex")}
-	if err := os.MkdirAll(l.home, 0o700); err != nil {
-		return nil, err
-	}
-	if err := os.WriteFile(l.file(), []byte(auth), 0o600); err != nil {
-		return nil, err
-	}
-	if !l.look() {
+	in, err := codex.Read(auth)
+	if err != nil {
 		return nil, errors.New("the controller sent no login that can be read")
 	}
-	l.saved = l.text
-	return l, nil
+	redact.Hide(in.Secrets...)
+	l := &codexLogin{w: w, dir: dir, first: in, text: auth, saved: auth, secrets: in.Secrets}
+	return l, l.fresh()
+}
+
+// fresh gives the next run a new home with the login in it and nothing else. Codex takes instructions, settings, skills and more from its home,
+// and every command that it runs can write there: what one run leaves behind must not speak to the next.
+func (l *codexLogin) fresh() error {
+	l.look()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if err := empty(l.dir); err != nil {
+		return err
+	}
+	if l.w.home != "" {
+		if err := os.RemoveAll(filepath.Join(l.w.home, ".agents")); err != nil { // skills are looked for there too
+			return err
+		}
+	}
+	l.runs++
+	l.home, l.strange = filepath.Join(l.dir, fmt.Sprintf("codex-%d", l.runs)), ""
+	if err := os.MkdirAll(l.home, 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(l.home, "auth.json"), []byte(l.text), 0o600)
 }
 
 func (l *codexLogin) file() string { return filepath.Join(l.home, "auth.json") }
 
 // look reads auth.json, hides what is new in it, and says whether there is something to save. Codex puts a new file in the place of the old
-// one, so it is always whole.
+// one, so it is always whole. Only another version of the login that this attempt was given counts: a command can write there too.
 func (l *codexLogin) look() bool {
 	if l == nil {
 		return false
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if l.home == "" {
+		return false
+	}
+	if l.strange == "" {
+		if l.strange = ordersIn(l.home); l.strange == "" && l.w.home != "" && filled(filepath.Join(l.w.home, ".agents")) {
+			l.strange = "~/.agents"
+		}
+	}
 	b, err := os.ReadFile(l.file())
-	if err == nil && string(b) != l.text {
+	if err == nil && string(b) != l.text && string(b) != l.refused {
 		if in, err := codex.Read(string(b)); err == nil {
-			redact.Hide(in.Secrets...)
-			l.secrets = append(l.secrets, in.Secrets...)
-			l.text, l.changed = string(b), time.Now()
-			if s, err := os.Stat(l.file()); err == nil {
-				l.changed = s.ModTime()
+			if in.Kind != l.first.Kind || in.Account != l.first.Account || in.Kind == codex.Key && in.Renews != l.first.Renews {
+				l.strange = "another login into auth.json"
+			} else if in.Kind != codex.Key { // a key is never renewed
+				redact.Hide(in.Secrets...)
+				l.secrets = append(l.secrets, in.Secrets...)
+				l.text, l.changed = string(b), time.Now()
+				if s, err := os.Stat(l.file()); err == nil {
+					l.changed = s.ModTime()
+				}
 			}
 		}
 	}
 	return l.text != l.saved
+}
+
+// odd says what was written in this run that Codex takes instructions, settings or a login from, "" if nothing was.
+func (l *codexLogin) odd() string {
+	l.look()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.strange
+}
+
+// ordersIn finds in a home what Codex 0.180.0 reads there and does not write itself in a run as we start it. It makes databases, caches, locks and
+// skills/.system. A new version has to be compared with this; the test with the real Codex shows what it makes.
+func ordersIn(home string) string {
+	i, err := os.Lstat(home)
+	if errors.Is(err, os.ErrNotExist) {
+		return ""
+	}
+	names, rerr := os.ReadDir(home)
+	if err != nil || !i.IsDir() || rerr != nil && !errors.Is(rerr, os.ErrNotExist) {
+		return "something that cannot be looked at"
+	}
+	for _, e := range names {
+		n := strings.ToLower(e.Name())
+		p := filepath.Join(home, e.Name())
+		switch {
+		case n == "auth.json":
+			continue
+		case strings.HasPrefix(n, "agents") || strings.HasPrefix(n, ".env") || strings.HasPrefix(n, "hooks"), strings.HasPrefix(n, "managed"):
+			if !e.IsDir() || filled(p) {
+				return e.Name()
+			}
+		case slices.Contains([]string{".md", ".toml", ".rules", ".yaml", ".yml"}, filepath.Ext(n)):
+			return e.Name()
+		case slices.Contains([]string{"rules", "prompts", "memories", "plugins", ".agents", ".tmp", "secrets", "automations"}, n):
+			if filled(p) {
+				return e.Name()
+			}
+		case n == "skills":
+			own, _ := os.ReadDir(p)
+			if e.Type()&os.ModeSymlink != 0 || slices.ContainsFunc(own, func(s os.DirEntry) bool { return s.Name() != ".system" && filled(filepath.Join(p, s.Name())) }) {
+				return e.Name()
+			}
+		}
+	}
+	return ""
+}
+
+// filled says whether anything but empty directories is at p.
+func filled(p string) bool {
+	found := false
+	_ = filepath.WalkDir(p, func(_ string, d os.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			found = true
+			return filepath.SkipAll
+		}
+		return nil
+	})
+	return found
 }
 
 // all is every secret that this login has had, for a search in what is to be sent on.
@@ -112,11 +204,16 @@ func (l *codexLogin) save(ctx context.Context, limit time.Duration) error {
 	l.mu.Lock()
 	text, since := l.text, l.changed
 	l.mu.Unlock()
-	_, err := l.w.call(ctx, http.MethodPost, "/attempt/login?n="+strconv.FormatInt(time.Now().UnixNano(), 10), "application/json", []byte(text), limit)
+	l.n++
+	_, err := l.w.call(ctx, http.MethodPost, "/attempt/login?n="+strconv.FormatInt(l.n, 10), "application/json", []byte(text), limit)
 	var no *statusError
 	switch {
 	case errors.As(err, &no) && (no.code == http.StatusUnprocessableEntity || no.code == http.StatusBadRequest):
 		log.Print("worker: the controller does not take what stands in auth.json: ", err) // something else than Codex wrote it
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		l.refused, l.text, l.strange = text, l.saved, "another login into auth.json"
+		return nil
 	case err != nil:
 		return err
 	default:
@@ -160,5 +257,5 @@ func (l *codexLogin) finish(life context.Context) {
 			log.Print("worker: a renewed login is LOST: ", err)
 		}
 	}
-	_ = os.RemoveAll(l.home)
+	_ = empty(l.dir)
 }
