@@ -6,9 +6,7 @@ import (
 	"fmt"
 	"gopkg.in/yaml.v3"
 	"io"
-	"maps"
 	"regexp"
-	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -151,8 +149,8 @@ func withoutProse(block string) string {
 	for i, l := range strings.Split(block, "\n") {
 		if i+1 == lines["checks"] && strings.HasPrefix(l, "checks:") || i+1 == lines["holds"] && strings.HasPrefix(l, "holds:") {
 			drop = true
-		} else if slices.Contains(slices.Collect(maps.Values(lines)), i+1) || strings.HasPrefix(l, "#") || strings.HasPrefix(l, "...") {
-			drop = false
+		} else if l != "" && !strings.ContainsAny(l[:1], " \t") && !strings.HasPrefix(l+" ", "- ") {
+			drop = false // another key, or a quoted text that goes on at the left margin and could be taken for one
 		}
 		if !drop {
 			out = append(out, l)

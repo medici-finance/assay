@@ -175,9 +175,11 @@ func (s *subject) together(m merge) (got fact.Result, why string, away bool) {
 
 // landed are the merges tied to the brief, and those on record for it, the parts of the work among them.
 func (s *subject) landed() []merge {
-	if s.landedRead {
-		return s.landedAll
-	}
+	s.once(&s.landedRead, func() { s.landedAll = s.allLanded() })
+	return s.landedAll
+}
+
+func (s *subject) allLanded() []merge {
 	out, _, _ := s.namedBy(true, func(merge) bool { return false })
 	for i := range s.b.Events {
 		e := &s.b.Events[i]
@@ -191,7 +193,6 @@ func (s *subject) landed() []merge {
 			out = append(out, *m)
 		}
 	}
-	s.landedRead, s.landedAll = true, out
 	return out
 }
 

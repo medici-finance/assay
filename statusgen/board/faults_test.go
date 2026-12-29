@@ -245,6 +245,7 @@ func TestBranchNames(t *testing.T) {
 // not known, it still does.
 func TestMergedBranchHoldsNothing(t *testing.T) {
 	const branch, tip, merge = "feat/a-01", "1111", "2222"
+	bot := fact.Actor{Login: "worker-bot", UID: 21, Kind: "human"} // what GitLab says of it
 	type list = []tree.BranchPR
 	for name, c := range map[string]struct {
 		with  func(w *tree.Tree, p *tree.BranchPR) list // the other pull requests
@@ -272,11 +273,16 @@ func TestMergedBranchHoldsNothing(t *testing.T) {
 			return list{{Number: 8, State: "OPEN", Branch: branch, Commit: tip, From: "same"}}
 		}, true},
 		"an older one was closed": {func(*tree.Tree, *tree.BranchPR) list {
-			return list{{Number: 6, State: "CLOSED", Branch: branch, Commit: "0000", From: "same"}}
+			return list{{Number: 6, State: "CLOSED", Branch: branch, Commit: "0000", From: "same", Author: bot}}
 		}, false},
+		"closed, and nobody knows its author": {func(_ *tree.Tree, p *tree.BranchPR) list {
+			p.State, p.Merge, p.Author = "CLOSED", "", fact.Actor{}
+			return nil
+		}, true},
 	} {
 		w := world(stream("a", "P1", brief("a/01", fact.Todo, 1)))
-		p := tree.BranchPR{Number: 7, State: "MERGED", Branch: branch, Commit: tip, Merge: merge, From: "same", Into: "main"}
+		p := tree.BranchPR{Number: 7, State: "MERGED", Branch: branch, Commit: tip, Merge: merge, From: "same", Into: "main", Author: bot}
+		w.Config = &tree.Config{Trusted: []fact.Actor{{Login: "worker-bot", UID: 21, Kind: "app"}}}
 		w.Git.ByHash = map[string]*tree.Commit{merge: {}}
 		w.Forge = &tree.Forge{Branches: tree.Read(branch), Tips: tree.Read(tree.Tip{Branch: branch, SHA: tip})}
 		others := c.with(w, &p)

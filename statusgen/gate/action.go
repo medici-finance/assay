@@ -35,7 +35,7 @@ func (g *Gate) OpenActions(b *tree.Brief) (out []tree.OpenAction) {
 }
 
 // restsOn is the run that answers the check. A pass that is known not to count leaves the answer before it,
-// and no other pass before that one takes it away.
+// and no other pass before that one takes it away. What the newest of them asks of a person stays.
 func (s *subject) restsOn(c fact.Check) (last *fact.Event) {
 	for runs := s.runs(); ; {
 		why, e := s.latest(c, runs)
@@ -44,7 +44,9 @@ func (s *subject) restsOn(c fact.Check) (last *fact.Event) {
 		} else if len(why) == 0 || last == nil && why[0].Result == fact.Unknown || !passes(e, c) {
 			return e
 		}
-		last, runs = e, runs[slices.Index(runs, e)+1:]
+		if runs = runs[slices.Index(runs, e)+1:]; last == nil || last.Run.Blocker == nil {
+			last = e
+		}
 	}
 }
 

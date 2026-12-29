@@ -653,13 +653,13 @@ func (g *Gate) AskedElsewhere(b *tree.Brief) string {
 
 // vouched: a mapped human named this merge as the brief's own.
 func (s *subject) vouched(hash string) bool {
-	if s.vouches == nil {
+	s.once(&s.vouchRead, func() {
 		s.vouches = map[string]bool{}
 		s.approve(scopeMerge, false, func(p proven) []Reason {
 			s.vouches[p.bound] = true
 			return held("no-delivery", "human", "there may be more of them")
 		})
-	}
+	})
 	return hash != "" && len(s.vouches) > 0 && s.vouches[strings.ToLower(hash)]
 }
 

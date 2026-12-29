@@ -119,8 +119,26 @@ func TestATypedNameDecidesNothing(t *testing.T) {
 					w.reviewed(ada, "APPROVED", w.Git.Head)
 					w.reviewed(ada, "CHANGES_REQUESTED", w.Git.Head)
 				}, "needs-human"},
-				"then no":           {func(w *world) { w.on(12, ada, w.yes(now.ID)); w.on(12, bob, "reject "+now.ID) }, "approval-refused"},
-				"approved, then no": {func(w *world) { w.reviewed(ada, "APPROVED", w.Git.Head); w.on(12, ada, "reject "+now.ID) }, "approval-refused"},
+				"then no": {func(w *world) { w.on(12, ada, w.yes(now.ID)); w.on(12, bob, "reject "+now.ID) }, "approval-refused"},
+				"then no, in other words": {func(w *world) {
+					w.on(12, ada, w.yes(now.ID))
+					late(w, now.ID+" is not to be closed yet")
+				}, "approval-refused"},
+				"then no, to its text": {func(w *world) {
+					w.on(12, ada, w.yes(now.ID))
+					w.on(12, bob, strings.Replace(w.yes(now.ID), "approve", "reject", 1))
+				}, "approval-refused"},
+				"then no, by nobody we know": {func(w *world) { w.on(12, ada, w.yes(now.ID)); w.on(12, mallory, "reject "+now.ID) }, ""},
+				"then a limit, by nobody we know": {func(w *world) {
+					w.on(12, ada, w.yes(now.ID))
+					w.on(12, mallory, "Approve "+now.ID+", never on a Monday")
+				}, ""},
+				"with a limit, then approved": {func(w *world) {
+					w.on(12, ada, "Approve "+now.ID+", never on a Monday")
+					w.reviewed(ada, "APPROVED", w.Git.Head)
+				}, ""},
+				"yes to its delivery": {func(w *world) { w.on(12, ada, strings.Replace(w.yes(now.ID), " entry ", " delivery ", 1)) }, "needs-human"},
+				"approved, then no":   {func(w *world) { w.reviewed(ada, "APPROVED", w.Git.Head); w.on(12, ada, "reject "+now.ID) }, "approval-refused"},
 				"then yes, with a limit": {func(w *world) {
 					w.on(12, ada, w.yes(now.ID))
 					late(w, "Approve "+now.ID+".\n"+now.ID+" must not close before the menu lands")

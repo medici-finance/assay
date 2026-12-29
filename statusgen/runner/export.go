@@ -181,10 +181,10 @@ func (s source) tags(ctx context.Context) ([]byte, error) {
 }
 
 // defaultBranch is where the clone at dir last saw its default branch. Nothing is fetched.
-func defaultBranch(ctx context.Context, dir string) (commit, name string) {
+func defaultBranch(ctx context.Context, dir string) (commit, name string, err error) {
 	origin, err := git(ctx, dir, "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD")
 	if err != nil && !absent(err) {
-		return "", ""
+		return "", "", fmt.Errorf("the default branch could not be read: %w", err)
 	}
 	for _, ref := range []string{origin, "refs/remotes/origin/main", "refs/remotes/origin/master", "refs/heads/main", "refs/heads/master"} {
 		if ref == "" {
@@ -192,12 +192,12 @@ func defaultBranch(ctx context.Context, dir string) (commit, name string) {
 		}
 		at, err := git(ctx, dir, "rev-parse", "--verify", "--quiet", ref+"^{commit}")
 		if err == nil {
-			return at, strings.TrimPrefix(strings.TrimPrefix(ref, "refs/remotes/origin/"), "refs/heads/")
+			return at, strings.TrimPrefix(strings.TrimPrefix(ref, "refs/remotes/origin/"), "refs/heads/"), nil
 		} else if !absent(err) {
-			return "", "" // the next one may be another branch than the default one
+			return "", "", fmt.Errorf("the default branch could not be read: %w", err) // the next one may be another branch than the default one
 		}
 	}
-	return "", ""
+	return "", "", nil
 }
 
 // openBeside reads a neighbouring repository from the operator's clone, at want or at its default
@@ -207,7 +207,10 @@ func openBeside(ctx context.Context, dir, want string) (source, error) {
 	if prefix, err := git(ctx, dir, "rev-parse", "--show-prefix"); err != nil || prefix != "" {
 		return source{}, errors.New("there is no clone of it")
 	}
-	at, branch := defaultBranch(ctx, dir)
+	at, branch, err := defaultBranch(ctx, dir)
+	if err != nil {
+		return source{}, err
+	}
 	if want == "" {
 		want = at
 	}

@@ -439,6 +439,9 @@ func (r *reader) made(ctx context.Context) {
 				from = "" // the forge says two things
 			}
 			p := tree.BranchPR{Number: c.Number, Branch: c.HeadRef, Commit: c.HeadSHA, Merge: c.MergeCommitSHA, State: strings.ToUpper(c.State), From: from, Into: c.BaseRef}
+			if c.Author != nil {
+				p.Author = c.Author.actor()
+			}
 			found.Add(p)
 			over[c.HeadRef] = over[c.HeadRef] || p.State == "OPEN" && from != "fork"
 		}

@@ -56,7 +56,7 @@ func readClaims(t *tree.Tree) Claims {
 		if len(ids) == 0 {
 			continue
 		}
-		over, why := finished(f, t.Landed(), name)
+		over, why := finished(t, f, name)
 		for _, id := range ids {
 			if why != "" {
 				doubts[why] = append(doubts[why], string(id))
@@ -77,9 +77,10 @@ func readClaims(t *tree.Tree) Claims {
 // finished says that the work on a branch is over: no pull request made from it is open, the newest
 // one was closed or merged into main, that merge is in this history, and nothing was pushed since. What was
 // merged into another branch is still under way there. A branch without a pull request is work that has only
-// begun. The branch of a fork may have any name, so its pull requests say nothing here. Where something is
-// not known the branch still counts, and why says what.
-func finished(f *tree.Forge, g *tree.Git, branch string) (over bool, why string) {
+// begun. The branch of a fork may have any name, so its pull requests say nothing here, and neither does one
+// that was closed unmerged and that nobody of the roster opened. Where something is not known the branch still
+// counts, and why says what.
+func finished(t *tree.Tree, f *tree.Forge, branch string) (over bool, why string) {
 	made, read := f.Made.All()
 	if why = f.Unread(tree.BranchPRs); why != "" || !read {
 		return false, cmp.Or(why, "the pull requests of the branches were not read")
@@ -90,6 +91,7 @@ func finished(f *tree.Forge, g *tree.Git, branch string) (over bool, why string)
 		case p.Branch != branch || p.From == "fork":
 		case p.State != "MERGED" && p.State != "CLOSED":
 			return false, ""
+		case p.State == "CLOSED" && !t.Config.Lists(p.Author):
 		case p.Number > last.Number:
 			last = p
 		}
@@ -121,7 +123,7 @@ func finished(f *tree.Forge, g *tree.Git, branch string) (over bool, why string)
 		case into == fact.Unknown:
 			why = "into which branch " + at + " was merged was not read"
 		case into == fact.Fail:
-		case here(g, p):
+		case here(t.Landed(), p):
 			return true, ""
 		case p.Merge == "":
 			why = "the commit that the merge of " + at + " made was not read, and the head of that request is not in this history"

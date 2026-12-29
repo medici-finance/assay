@@ -373,6 +373,7 @@ type BranchPR struct {
 	State          string // OPEN, MERGED or CLOSED
 	From           string // whose branch it is: "same" for one of this repository, "fork", or "" when that is not known
 	Into           string // the branch it is for, or "" when that was not read
+	Author         fact.Actor
 }
 
 // OnMain: what was merged into this branch is on the main one. A merge into any other says nothing of main,

@@ -750,7 +750,8 @@ func (l *loader) asAsked(ctx context.Context, root string) {
 		}
 		old, err := cat.get(names)
 		if err != nil && !errors.Is(err, errNoObject) { // a commit that removed the file has no version of it
-			return // the tree is Broken
+			l.gap(b.Path, fmt.Errorf("older versions: %w", err), false)
+			return
 		}
 		for i, o := range old {
 			if o.hash != "" {

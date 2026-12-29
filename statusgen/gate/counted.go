@@ -54,9 +54,21 @@ func (c Counted) Covered() (fact.Result, []string) {
 // conversion was judged then, and of a row in a table only who wrote it down is asked; every other pass
 // is judged by the rule that the gate has.
 func (g *Gate) Counted(b *tree.Brief) Counted {
-	if c, ok := g.counted[b]; ok {
-		return c
+	c := g.counted[b]
+	if c == nil {
+		c = &counting{}
+		g.counted[b] = c
 	}
+	g.once(&c.mark, func() { c.is = g.count(b) })
+	return c.is
+}
+
+type counting struct {
+	mark
+	is Counted
+}
+
+func (g *Gate) count(b *tree.Brief) Counted {
 	s, seen := g.subject(b), *b
 	seen.Events = nil
 	for i := range b.Events {
@@ -92,7 +104,6 @@ func (g *Gate) Counted(b *tree.Brief) Counted {
 			return seen.State.Result[x.ID].Result == fact.Pass && c.Doubt[x.ID] == nil && (s.old(e) || s.fell(x, e))
 		}) && s.signOff("needs-human") != nil
 	}
-	g.counted[b] = c
 	return c
 }
 

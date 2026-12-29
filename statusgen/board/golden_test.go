@@ -51,15 +51,20 @@ func TestAFullQueueSaysWhatItHoldsBack(t *testing.T) {
 // the page says so.
 func TestTheBranchOfAFinishedPullRequestIsNoClaim(t *testing.T) {
 	const branch = "fix/a-01-work"
+	worker := fact.Actor{Login: "worker[bot]", UID: 21, Kind: "app"}
 	pr := func(n int, state, commit, from string) tree.BranchPR {
-		return tree.BranchPR{Number: n, Branch: branch, State: state, Commit: commit, From: from, Into: "main"}
+		return tree.BranchPR{Number: n, Branch: branch, State: state, Commit: commit, From: from, Into: "main", Author: worker}
+	}
+	by := func(login string, id int64, p tree.BranchPR) tree.BranchPR {
+		p.Author = fact.Actor{Login: login, UID: id, Kind: "human"}
+		return p
 	}
 	into := func(b string, p tree.BranchPR) tree.BranchPR {
 		p.Into = b
 		return p
 	}
 	merged := pr(3, "MERGED", "aa", "same")
-	by := func(commit string) tree.BranchPR { p := pr(3, "MERGED", "cc", "same"); p.Merge = commit; return p }
+	made := func(commit string) tree.BranchPR { p := pr(3, "MERGED", "cc", "same"); p.Merge = commit; return p }
 	for name, c := range map[string]struct {
 		made    []tree.BranchPR
 		unread  bool
@@ -71,9 +76,9 @@ func TestTheBranchOfAFinishedPullRequestIsNoClaim(t *testing.T) {
 		"merged":                         {made: []tree.BranchPR{merged}, tip: "aa", over: true},
 		"closed":                         {made: []tree.BranchPR{pr(3, "CLOSED", "AA", "same")}, tip: "aa", over: true},
 		"merged, older ones not read":    {made: []tree.BranchPR{merged}, missing: map[string]string{tree.OlderBranchPRs: "x"}, tip: "aa", over: true},
-		"merged by a commit of its own":  {made: []tree.BranchPR{by("aa")}, tip: "cc", over: true},
-		"merged, but not here":           {made: []tree.BranchPR{by("dd")}, tip: "cc", said: "the merge of pull request #3 is not in this history (a/01)"},
-		"nobody read what it made":       {made: []tree.BranchPR{by("")}, tip: "cc", said: "the merge of pull request #3 made was not read, and the head of that request is not in this history (a/01)"},
+		"merged by a commit of its own":  {made: []tree.BranchPR{made("aa")}, tip: "cc", over: true},
+		"merged, but not here":           {made: []tree.BranchPR{made("dd")}, tip: "cc", said: "the merge of pull request #3 is not in this history (a/01)"},
+		"nobody read what it made":       {made: []tree.BranchPR{made("")}, tip: "cc", said: "the merge of pull request #3 made was not read, and the head of that request is not in this history (a/01)"},
 		"an older one is open":           {made: []tree.BranchPR{pr(2, "OPEN", "aa", "same"), merged}, tip: "aa"},
 		"one of unknown origin is open":  {made: []tree.BranchPR{merged, pr(4, "OPEN", "aa", "")}, tip: "aa"},
 		"merged aside":                   {made: []tree.BranchPR{into("wip", merged)}, tip: "aa"},
@@ -84,15 +89,25 @@ func TestTheBranchOfAFinishedPullRequestIsNoClaim(t *testing.T) {
 		"merged on main, and then aside": {made: []tree.BranchPR{merged, into("wip", pr(4, "MERGED", "aa", "same"))}, tip: "aa", over: true},
 		"an older state merged aside":    {made: []tree.BranchPR{into("wip", pr(2, "MERGED", "bb", "same")), merged}, tip: "aa", over: true},
 		"an older state on main":         {made: []tree.BranchPR{pr(2, "MERGED", "bb", "same"), into("wip", merged)}, tip: "aa"},
-		"aside by a commit seen here":    {made: []tree.BranchPR{into("wip", by("aa"))}, tip: "cc"},
-		"not here, and then closed":      {made: []tree.BranchPR{by("dd"), pr(4, "CLOSED", "cc", "same")}, tip: "cc", said: "the merge of pull request #3 is not in this history (a/01)"},
+		"aside by a commit seen here":    {made: []tree.BranchPR{into("wip", made("aa"))}, tip: "cc"},
+		"not here, and then closed":      {made: []tree.BranchPR{made("dd"), pr(4, "CLOSED", "cc", "same")}, tip: "cc", said: "the merge of pull request #3 is not in this history (a/01)"},
 		"a fork's was merged aside":      {made: []tree.BranchPR{into("wip", pr(2, "MERGED", "aa", "fork")), pr(3, "CLOSED", "aa", "same")}, tip: "aa", over: true},
 		"closed, for another branch":     {made: []tree.BranchPR{into("wip", pr(3, "CLOSED", "aa", "same"))}, tip: "aa", over: true},
+		"a stranger's was closed":        {made: []tree.BranchPR{by("eve", 66, pr(3, "CLOSED", "aa", "same"))}, tip: "aa"},
+		"a stranger's of that name":      {made: []tree.BranchPR{by("worker[bot]", 66, pr(3, "CLOSED", "aa", "same"))}, tip: "aa"},
+		"nobody knows whose was closed":  {made: []tree.BranchPR{by("", 0, pr(3, "CLOSED", "aa", "same"))}, tip: "aa"},
+		"closed, a stranger's beside it": {made: []tree.BranchPR{pr(3, "CLOSED", "aa", "same"), by("eve", 66, pr(4, "CLOSED", "bb", "same"))}, tip: "aa", over: true},
+		"merged, a stranger's beside it": {made: []tree.BranchPR{merged, by("eve", 66, pr(4, "CLOSED", "bb", "same"))}, tip: "aa", over: true},
+		"a stranger's was merged":        {made: []tree.BranchPR{by("eve", 66, merged)}, tip: "aa", over: true},
+		"a stranger's is open":           {made: []tree.BranchPR{merged, by("eve", 66, pr(4, "OPEN", "aa", "same"))}, tip: "aa"},
+		"one of a mapped person":         {made: []tree.BranchPR{by("Ann", 11, pr(3, "CLOSED", "aa", "same"))}, tip: "aa", over: true},
+		"one of an author":               {made: []tree.BranchPR{by("bob", 12, pr(3, "CLOSED", "aa", "same"))}, tip: "aa", over: true},
 		"pushed after the merge":         {made: []tree.BranchPR{merged}, tip: "bb"},
 		"only an older one ended here":   {made: []tree.BranchPR{pr(4, "CLOSED", "bb", "same"), merged}, tip: "aa"},
 		"the name in a fork":             {made: []tree.BranchPR{pr(3, "CLOSED", "aa", "fork")}, tip: "aa"},
 		"a fork's beside it":             {made: []tree.BranchPR{merged, pr(4, "OPEN", "cc", "fork"), pr(5, "CLOSED", "cc", "fork")}, tip: "aa", over: true},
 		"another branch":                 {made: []tree.BranchPR{{Number: 3, Branch: "fix/a-01", State: "MERGED", Commit: "aa", From: "same"}}, tip: "aa"},
+		"another branch merged aside":    {made: []tree.BranchPR{{Number: 4, Branch: "wip-2", State: "MERGED", Commit: "aa", From: "same", Into: "wip"}, pr(3, "CLOSED", "aa", "same")}, tip: "aa", over: true},
 		"none yet":                       {tip: "aa"},
 		"none among those read":          {missing: map[string]string{tree.OlderBranchPRs: "only the last 500"}, tip: "aa", said: "only the last 500 (a/01)"},
 		"of unknown origin":              {made: []tree.BranchPR{pr(3, "MERGED", "aa", "")}, tip: "aa", said: "whose branch pull request #3 was made from (a/01)"},
@@ -103,6 +118,7 @@ func TestTheBranchOfAFinishedPullRequestIsNoClaim(t *testing.T) {
 		"they were not asked for at all": {unread: true, missing: map[string]string{tree.BranchPRs: tree.NotAsked}, tip: "aa", said: tree.NotAsked + " (a/01)"},
 	} {
 		w := world(stream("a", "P1", brief("a/01", fact.Todo, 1), brief("a/02", fact.Todo, 1)))
+		w.Config = &tree.Config{Trusted: []fact.Actor{worker}, Humans: map[string]fact.Actor{"ann": {Login: "ann"}}, Authors: map[string]fact.Actor{"bob": {Login: "bob", UID: 12}}}
 		w.Forge.Branches, w.Forge.Missing = tree.Read("main", branch), c.missing
 		w.Git.ByHash = map[string]*tree.Commit{"aa": {}}
 		if !c.unread {

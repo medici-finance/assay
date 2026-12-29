@@ -306,6 +306,19 @@ func TestAWholeBriefOnGitLab(t *testing.T) {
 	w.commit(glDesk, "regenerate the board")
 	w.git("update-ref", "refs/remotes/origin/main", "main")
 	w.offers("after that, with every merged branch still there,", "alpha/02")
+	w.git("branch", "feat/alpha-02", "main")
+	w.offers("while somebody is at the second one")
+	for by, want := range map[int64][]string{glWorker: {"alpha/02"}, glEve: nil} {
+		w.gl.Lock()
+		w.gl.Changes[11] = &gitlabtest.Change{Issue: gitlabtest.Issue{IID: 11, Author: by, Title: "given up", State: "closed", Created: *w.now, Updated: *w.now},
+			Source: "feat/alpha-02", Target: "main", SHA: w.git("rev-parse", "main"), HeadSince: *w.now}
+		w.gl.Unlock()
+		w.offers(fmt.Sprintf("when account %d opened its merge request and it was closed", by), want...)
+	}
+	w.git("branch", "-q", "-D", "feat/alpha-02")
+	w.gl.Lock()
+	delete(w.gl.Changes, 11)
+	w.gl.Unlock()
 	for _, c := range []struct {
 		target  string
 		counted int

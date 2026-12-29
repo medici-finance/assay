@@ -1278,6 +1278,10 @@ func TestDesignRecord(t *testing.T) {
 	refused(t, w, b.ID, fact.InProgress, "no-such-comment")
 	w.Reg.Decisions = rec("human:ada", "https://github.com/acme/app/issues/7#issuecomment-"+fmtInt(id))
 	allowed(t, w, b.ID, fact.InProgress)
+	words := *first(w.Forge.Issues[7].Comments)
+	words.Body = "approve DR-a\nRuling-Subject: DR-a"
+	w.Forge.Issues[7].Comments = tree.Read(words)
+	refused(t, w, b.ID, fact.InProgress, "ruling-unbound") // nobody can tell what it is about
 
 	// A date typed in the change does not take a brief out of the gate.
 	w.Reg.Decisions = nil
