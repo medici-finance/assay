@@ -112,9 +112,15 @@ func TestListIssuesIncompleteIsNotAbsence(t *testing.T) {
 		if err != nil {
 			t.Fatalf("ListIssues: %v", err)
 		}
-		if !got.Incomplete || got.PageCap != 25 || len(s.requests) != 25 {
+		lists := 0
+		for _, r := range s.requests {
+			if lIssueRoot.MatchString(r.Path) {
+				lists++
+			}
+		}
+		if !got.Incomplete || got.PageCap != 25 || lists != 25 {
 			t.Fatalf("a GitLab population past 25 pages must read Incomplete with PageCap 25: "+
-				"Incomplete=%v PageCap=%d requests=%d", got.Incomplete, got.PageCap, len(s.requests))
+				"Incomplete=%v PageCap=%d requests=%d", got.Incomplete, got.PageCap, lists)
 		}
 	})
 	t.Run("comma_label_refused_with_zero_calls", func(t *testing.T) {

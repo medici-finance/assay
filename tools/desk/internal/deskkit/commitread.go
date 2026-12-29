@@ -20,9 +20,11 @@ const commitBatchSize = 100
 // CommitAccounts is who the forge says made a commit. Author and Committer are the accounts that
 // the forge links to the typed addresses; anybody can type an address, so they prove something
 // only on a commit whose signature the forge verified. Reason is the forge's word when it did not.
-// Verified is nil where it was not read (GitLab), and Reason says so.
+// Verified is nil where it was not read (GitLab), and Reason says so. AuthoredAt (RFC3339) is typed
+// by whoever made the commit, and empty where the forge does not say it.
 type CommitAccounts struct {
 	SHA               string
+	AuthoredAt        string `json:",omitempty"`
 	Verified          *bool
 	Reason            string
 	Author, Committer Account
@@ -213,6 +215,9 @@ type ghCommitAccountsWire struct {
 	Author    ghAccountWire `json:"author"` // zero when the forge says null
 	Committer ghAccountWire `json:"committer"`
 	Commit    struct {
+		Author struct {
+			Date string `json:"date"`
+		} `json:"author"`
 		Verification struct {
 			Verified *bool  `json:"verified"`
 			Reason   string `json:"reason"`
@@ -221,7 +226,7 @@ type ghCommitAccountsWire struct {
 }
 
 func (w ghCommitAccountsWire) accounts() CommitAccounts {
-	a := CommitAccounts{SHA: w.SHA, Verified: w.Commit.Verification.Verified, Author: w.Author.account(), Committer: w.Committer.account()}
+	a := CommitAccounts{SHA: w.SHA, AuthoredAt: w.Commit.Author.Date, Verified: w.Commit.Verification.Verified, Author: w.Author.account(), Committer: w.Committer.account()}
 	if a.Verified != nil && !*a.Verified {
 		a.Reason = w.Commit.Verification.Reason
 	}
@@ -287,11 +292,11 @@ func (g *GitHubForge) readCommit(repo ForgeRepo, sha string, changes []CommitCha
 	return out
 }
 
-const commitSelection = `oid signature{isValid state} author{` + commitBy + `} committer{` + commitBy + `}`
+const commitSelection = `oid authoredDate signature{isValid state} author{` + commitBy + `} committer{` + commitBy + `}`
 const commitBy = `email user{login databaseId __typename}`
 
 type gqlCommit struct {
-	Oid               string
+	Oid, AuthoredDate string
 	Signature         json.RawMessage // null is an answer: there is none
 	Author, Committer *gqlCommitBy
 }
@@ -304,7 +309,7 @@ type gqlCommitBy struct {
 // accounts reads what the shared query says of a commit. An account that it does not name stays
 // empty; ok is false where the answer does not hold what it should.
 func (c gqlCommit) accounts() (a CommitAccounts, addresses [2]string, ok bool) {
-	a.SHA = c.Oid
+	a.SHA, a.AuthoredAt = c.Oid, c.AuthoredDate
 	var s *struct {
 		IsValid *bool
 		State   string

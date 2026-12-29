@@ -390,6 +390,9 @@ func TestMergeFollowsTheReviewDesk(t *testing.T) {
 		"both":                                 {"", []obj{approval, person}, "", unmarked},
 		"a person, against the desk":           {"", []obj{desk("CHANGES_REQUESTED", "", early), person}, asked, ""},
 		"a person, after a taken back request": {"", []obj{desk("DISMISSED", "", early), person}, "", byPerson},
+		"nobody, approving":                    {"", []obj{review(nil, "APPROVED", head1, "", late)}, "not approved at the current commit", ""},
+		"nobody, asking for changes":           {"", []obj{approval, review(nil, "CHANGES_REQUESTED", head1, "", late)}, "", unmarked},
+		"nobody, approving against the desk":   {"", []obj{desk("CHANGES_REQUESTED", "", early), review(nil, "APPROVED", head1, "", late)}, asked, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f, run := mergeWorld(t, good(1, obj{"body": after, "lastEditedAt": c.edited, "reviews": nodes(c.reviews...), "commits": checks(1, build)}))
@@ -704,6 +707,32 @@ func TestMergeLeavesOutWhatChanged(t *testing.T) {
 			code, out := run("all\ny\n")
 			if code != deskkit.ExitRefused || len(f.merges) != 2 || !strings.Contains(out, "Merged: 2. Left out: 1.") || !strings.Contains(out, "example-org/inner#2: "+c.why) {
 				t.Errorf("exit %d, merged %v\n%s", code, f.merges, out)
+			}
+		})
+	}
+}
+
+// A review whose account no longer exists counts for nobody, right before the merge as well.
+func TestMergeReviewByNobodyBeforeTheMerge(t *testing.T) {
+	const late = "2026-01-03T00:00:00Z"
+	for name, c := range map[string]struct {
+		reviews []obj
+		merges  int
+		says    string
+	}{
+		"only its approval":       {[]obj{review(nil, "APPROVED", head1, "", late)}, 2, "example-org/inner#2: it is not ready any more: not approved at the current commit"},
+		"its approval as well":    {[]obj{approval, secured, review(nil, "APPROVED", head1, "", late)}, 3, "Merged: 3."},
+		"its request for changes": {[]obj{approval, secured, review(nil, "CHANGES_REQUESTED", head1, "", late)}, 3, "Merged: 3."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, run := mergeWorld(t, good(1), good(2), good(3))
+			f.before = func(f *fakeGitHub, numbers []int) {
+				if len(numbers) == 1 {
+					f.pulls["example-org/inner"][2]["reviews"] = nodes(c.reviews...)
+				}
+			}
+			if _, out := run("all\ny\n"); len(f.merges) != c.merges || !strings.Contains(out, c.says) {
+				t.Errorf("merged %v\n%s", f.merges, out)
 			}
 		})
 	}
@@ -1056,7 +1085,9 @@ func TestMergeFollowsStandingOrders(t *testing.T) {
 		why    string
 	}{
 		{"inner#5", closes("example-org/inner#7", "Example-Org/Inner#5"), held}, {"open#5", closes("example-org/open#5"), held}, {"inner#5", closes("example-org/open#5"), ""},
-		{"inner#5", closes("example-org/inner#7"), ""}, {"inner#5", obj{"totalCount": 2, "nodes": closes("example-org/inner#7")["nodes"]}, unlinked}, {"inner#5", nil, unlinked},
+		{"inner#5", closes("example-org/inner#7"), ""}, {"inner#5", closes("example-org/inner#0"), unlinked}, {"inner#5", closes("#7"), unlinked}, {"inner#5", closes("example-org/inner#0", "example-org/inner#7"), unlinked},
+		{"inner#5", obj{"totalCount": 1, "nodes": []any{nil}}, unlinked}, {"inner:a/01", closes("#0"), ""},
+		{"inner#5", obj{"totalCount": 2, "nodes": closes("example-org/inner#7")["nodes"]}, unlinked}, {"inner#5", nil, unlinked},
 		{"inner#5", obj{"totalCount": 101, "nodes": closes("example-org/inner#5")["nodes"]}, held}, {"inner:a/01", nil, ""}, {"inner:release", nil, ""},
 	} {
 		f, run := mergeWorld(t, good(1, obj{"body": "It names nothing.", "closes": c.closes, "reviews": nodes(approval, secured)}))

@@ -2127,8 +2127,9 @@ func classifyPRFrom(repo string, p prBase, snapReviews []review, haveReviews boo
 		// It is reachable on any forge and routine on GitLab, which cannot always pin a
 		// verdict to a head and says so by leaving CommitID EMPTY rather than stamping
 		// the current sha (forge_gitlab.ReviewsAtHead: an approval carries no sha and
-		// survives a push unless the project resets approvals, so stamping it would
-		// manufacture the at-head evidence the flip gate exists to require). The empty
+		// survives a push unless the project resets approvals, so stamping one that
+		// GitLab does not date after that push would manufacture the at-head evidence
+		// the flip gate exists to require). The empty
 		// sha is therefore the CORRECT reading, not a gap to fill in the backend — it is
 		// this consumer that had no arm for it. GitLab reviewer verdicts only became
 		// visible to this reduction once the role's expected login resolved per-forge

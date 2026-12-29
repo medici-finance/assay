@@ -72,7 +72,7 @@ var consumerReceiptEligibility = runConsumerReceiptEligibility
 func runConsumerReceiptEligibility(repoRoot string) ([]byte, error) {
 	bin, err := lookPath(statusgenBinary)
 	if err != nil {
-		return nil, fmt.Errorf("%s is not on PATH", statusgenBinary)
+		return nil, err
 	}
 	res := runCmdEnv(repoRoot, nil, bin, "--root", repoRoot, "--eligibility", "--consumer-receipts", "--forge", "--json")
 	if res.err != nil {

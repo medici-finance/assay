@@ -201,6 +201,39 @@ func TestVacuousGoTestBesideARealOne(t *testing.T) {
 	}
 }
 
+// What is gone stands in the reason and changes no result.
+func TestGoneIsSaid(t *testing.T) {
+	const none = "testing: warning: no tests to run\nPASS\nok  \tm/a\t0.003s [no tests to run]\n"
+	named := one("1", "ci", "go test -v -run '^TestA$' ./a")
+	named.Expect = []fact.Expect{{Kind: "stdout", Op: "contains", Value: "--- PASS: TestA"}}
+	couldNotLook := one("1", "ci", "grep -q x docs/gone.md")
+	couldNotLook.Expect = []fact.Expect{{Kind: "exit", Op: "==", Value: "0"}, {Kind: "exit", Op: "unknown", Value: "2"}}
+	for name, c := range map[string]struct {
+		check  fact.Check
+		exit   int
+		said   string
+		result fact.Result
+		want   string // the end of the reason
+	}{
+		"a test":               {named, 0, none, fact.Fail, "; a go test found no tests to run"},
+		"a test that fails":    {named, 1, "--- FAIL: TestA (0.00s)\nFAIL\n", fact.Fail, `exit: want == "0", got "1"`},
+		"a file":               {one("1", "ci", "grep -q x docs/gone.md"), 2, "grep: docs/gone.md:   No such file or directory\n", fact.Fail, "; it names what is not there: grep: docs/gone.md: No such file or directory"},
+		"a file, not looked":   {couldNotLook, 2, "grep: docs/gone.md: No such file or directory\n", fact.Unknown, "; it names what is not there: grep: docs/gone.md: No such file or directory"},
+		"a package":            {one("1", "ci", "go test ./gone"), 1, "stat /src/gone: directory not found\n", fact.Fail, "; it names what is not there: stat /src/gone: directory not found"},
+		"a line that is long":  {one("1", "ci", "cat x"), 1, "cat: " + strings.Repeat("x", 300) + ": No such file or directory\n", fact.Fail, "; it names what is not there, as its output says"},
+		"only that it is said": {one("1", "ci", "sh x"), 0, "cat: y: No such file or directory\n", fact.Pass, ""},
+		"a granted value":      {one("1", "ci", "cat x"), 1, "cat: a\tb  c: No such file or directory\n", fact.Fail, "; it names what is not there: cat: [redacted]: No such file or directory"},
+	} {
+		got := decide(c.check, evidence{Outcome: Outcome{Exit: c.exit, Stdout: []byte(c.said)}, hide: []string{"a\tb  c"}}, false, nil, false)
+		if got.result != c.result || !strings.HasSuffix(got.why, c.want) || c.want == "" && got.why != "" {
+			t.Errorf("%s: %v %q", name, got.result, got.why)
+		}
+		if b := got.blocker; b != nil && strings.Contains(b.Ref, "gone.md") {
+			t.Errorf("%s: the record gets a line of the output: %q", name, b.Ref)
+		}
+	}
+}
+
 func TestModuleGapIsNotAFailure(t *testing.T) {
 	c := one("1", "ci", "go test ./...")
 	e := evidence{Outcome: Outcome{Exit: 1, Stderr: []byte("m.go:3:8: module lookup disabled by GOPROXY=off")}}
@@ -362,6 +395,7 @@ func TestWhatNoTestGetsHereIsNotAFailure(t *testing.T) {
 		"-v, a test before it is left out":                {"=== RUN   TestE\n    e_test.go:3: not on this machine\n--- SKIP: TestE (0.00s)\n" + verbose + end, fact.Unknown},
 		"-v, a test behind it says more":                  {verbose + "=== RUN   TestE\n    e_test.go:3: fine\n--- PASS: TestE (0.00s)\n" + end, fact.Unknown},
 		"-v, the same behind a package":                   {"=== RUN   TestF\n--- PASS: TestF (0.00s)\nPASS\nok  \texample.org/m/b\t0.1s\n=== RUN   TestE\n    e_test.go:3: fine\n--- PASS: TestE (0.00s)\n" + verbose + end, fact.Unknown},
+		"the root folder, with its owner":                 {strings.Replace(root, "directory /. Nothing was claimed.", "directory: / is owned by uid 65534, not 0", 1) + end, fact.Unknown},
 		"-v, a part is refused":                           {"=== RUN   TestC\n=== RUN   TestC/a\n    c_test.go:9: chown /x: invalid argument\n=== RUN   TestC/b\n--- FAIL: TestC (0.00s)\n    --- FAIL: TestC/a (0.00s)\n    --- PASS: TestC/b (0.00s)\n" + end, fact.Unknown},
 		"an error and then the words, twice":              {strings.Replace(bwrap, "\n    ", "\n    a_test.go:7: got 1, want 2\n    ", 1) + "    a_test.go:9: bwrap: setting up uid map: Read-only file system\n" + end, fact.Fail},
 
@@ -413,6 +447,7 @@ func TestWhatNoTestGetsHereIsNotAFailure(t *testing.T) {
 		"a test printed the end of another":     {real + "ok  \texample.org/m/x\t0.1s\n" + bwrap + end, fact.Fail},
 		"no go test at all":                     {"bwrap: setting up uid map: Read-only file system\n", fact.Fail},
 		"a folder below root":                   {"--- FAIL: TestC (0.02s)\n    c_test.go:9: untrusted installation directory /opt/desk-tools\n" + end, fact.Fail},
+		"a folder below root, with its owner":   {strings.Replace(root, "directory /. Nothing was claimed.", "directory: /opt is owned by uid 65534, not 0", 1) + end, fact.Fail},
 		"another word for a chown":              {"--- FAIL: TestB (0.02s)\n    c_test.go:9: chown /x: operation not permitted\n" + end, fact.Fail},
 	} {
 		e := evidence{Outcome: Outcome{Exit: 1, Stdout: []byte(x.out)}}

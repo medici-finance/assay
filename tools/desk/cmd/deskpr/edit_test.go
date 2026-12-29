@@ -304,8 +304,8 @@ func TestEditNoopsWhenTheTextAlreadyMatches(t *testing.T) {
 	work := newBaseFixture(t)
 	calls := withEnv(t, work)
 	t.Setenv("FAKEGH_LIST_HAS_PR", "1")
-	t.Setenv("FAKEGH_PR_BODY", "already correct\nBrief: fixture/01\n")
-	bodyPath := writeTempFile(t, "already correct\nBrief: fixture/01\n")
+	t.Setenv("FAKEGH_PR_BODY", "already correct\n\\/usr/bin/tool\nBrief: fixture/01\n") // as GitLab holds it
+	bodyPath := writeTempFile(t, "already correct\n/usr/bin/tool\nBrief: fixture/01\n")
 
 	rc := run([]string{"edit", "--body-file", bodyPath})
 	if rc != deskkit.ExitOK {

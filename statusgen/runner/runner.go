@@ -142,7 +142,9 @@ func (r Runner) Run(ctx context.Context, req Request) (fact.Event, error) {
 		return fact.Event{}, err
 	}
 	if head.main, head.branch = req.Main, req.Branch; req.Main == "" {
-		head.main, head.branch = defaultBranch(ctx, r.Repo)
+		if head.main, head.branch, err = defaultBranch(ctx, r.Repo); err != nil {
+			return fact.Event{}, err
+		}
 	}
 	base, err := head.firstParent(ctx, req.Delivery)
 	if err != nil && len(req.Base) > 0 && (req.Delivery != "" || len(req.There) == 0) {
@@ -473,7 +475,11 @@ func (s *session) check(ctx context.Context, c fact.Check, at source, without *p
 		res.Blocker = &fact.Blocker{Kind: a.blocker.Kind, Ref: "it reads a repository that this record may not name; the runner's own output has the reason"}
 	}
 	if a.ran {
-		res.Exit, res.Output = &a.out.Exit, a.out.Digest()
+		shown := a.out // the digest is of what may be shown
+		if len(a.secrets) > 0 {
+			shown.Stdout, shown.Stderr = []byte(mask(string(shown.Stdout), a.secrets)), []byte(mask(string(shown.Stderr), a.secrets))
+		}
+		res.Exit, res.Output = &a.out.Exit, shown.Digest()
 	}
 	if s.Watch != nil {
 		o := Observation{Check: c.ID, Base: without != nil, Result: a.result, Why: a.why, Blocker: a.blocker, Took: time.Since(start)}
@@ -913,7 +919,7 @@ func (s *session) execute(ctx context.Context, c fact.Check, at source, without 
 	notes, _ := fileIn(filepath.Join(dir, "go"), gowatch.Notes)
 	// Without the delivery a pass is an answer: the check proves nothing.
 	hollow := without == nil && gowatch.Hollow(notes)
-	a = decide(c, evidence{out, filepath.Join(src, start), hollow}, box.Traits().Offline, gaps, without != nil && without.brought)
+	a = decide(c, evidence{out, filepath.Join(src, start), hollow, secrets}, box.Traits().Offline, gaps, without != nil && without.brought)
 	a.out, a.secrets, a.ran, a.inputs = out, secrets, out.Blocked == nil, given.named
 	if a.why = mask(a.why, secrets); a.blocker != nil {
 		a.blocker = &fact.Blocker{Kind: a.blocker.Kind, Ref: mask(a.blocker.Ref, secrets), Lacks: a.blocker.Lacks}
@@ -986,6 +992,10 @@ func decide(c fact.Check, e evidence, offline bool, gaps []string, brought bool)
 	if result == fact.Fail && offline {
 		lacks = refused(c, e)
 	}
+	lost := "" // a line of the output, so it is printed and never goes into the record
+	if result != fact.Pass {
+		lost = gone(c.Run, e)
+	}
 	switch {
 	case result == fact.Pass && (e.hollow || ranNoTests(c.Run, e.Outcome)):
 		return unknown(BlockDefinition, "a go test found no tests to run, or does not show that it ran any (-v names them)")
@@ -998,9 +1008,11 @@ func decide(c fact.Check, e evidence, offline bool, gaps []string, brought bool)
 	case lacks != "":
 		return unknown(BlockEnvironment, "every test that failed needs something that a sandbox does not give: "+lacks)
 	case result == fact.Unknown:
-		return unknown(BlockDefinition, why)
+		a := unknown(BlockDefinition, why)
+		a.why += lost
+		return a
 	}
-	return answer{result: result, why: why}
+	return answer{result: result, why: why + lost}
 }
 
 const tailBytes = 2048
@@ -1020,8 +1032,9 @@ func tail(b []byte, secrets []string) string {
 	}, s)
 }
 
+// mask takes the longest first, or what one value has more than another would stay.
 func mask(s string, secrets []string) string {
-	for _, v := range secrets {
+	for _, v := range slices.SortedFunc(slices.Values(secrets), func(a, b string) int { return len(b) - len(a) }) {
 		s = strings.ReplaceAll(s, v, "[redacted]")
 	}
 	return s

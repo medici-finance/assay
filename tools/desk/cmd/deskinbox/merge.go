@@ -19,7 +19,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"html"
 	"io"
 	"maps"
 	"net/http"
@@ -39,7 +38,6 @@ import (
 	"golang.org/x/term"
 
 	"github.com/medici-finance/assay/deskcore/riskpath"
-	standing "github.com/medici-finance/assay/statusgen/orders"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	"github.com/medici-finance/assay/tools/desk/internal/orders"
 	"github.com/medici-finance/assay/tools/desk/internal/reviewflow"
@@ -289,91 +287,28 @@ func (p *mergePull) filesWhole() bool {
 		})
 }
 
-// These find the lines that are to name an issue or a brief, however they are written, and what can be read
-// in one for issues.
-var (
-	mergeIssueLine = regexp.MustCompile(`(?m)^[^a-z0-9\n]*(?:issues?|fix(?:e[sd])?|closed?s?|resolve[sd]?)[^a-z0-9\n]*:[^a-z0-9#\n]*([^\n]*[0-9][^\n]*?)[^a-z0-9\n]*$`)
-	mergeBriefLine = regexp.MustCompile(`(?m)^[^a-z0-9\n]*(cross[^a-z0-9\n]?repo[^a-z0-9\n]?)?briefs?[^a-z0-9\n]*:[^a-z0-9\n]*(.*?)[^a-z0-9\n]*$`)
-	mergeIssue     = regexp.MustCompile(`^(?:(?:https?://[^/]+/)?([\w-]+/[\w.-]+)(?:/issues/|/pull/|#)|#|gh-|)0*([0-9]+)(?:[?#].*)?$`)
-)
-
-// heldItems are what the orders hold now, without releases.
-func (m *merger) heldItems() (items []string, issue, brief bool) {
-	for _, o := range m.held.Orders {
-		for _, item := range o.Items {
-			if x, _ := standing.ItemOf(item); o.Kind == standing.Hold && !o.Ended && !x.Release {
-				items, issue, brief = append(items, item), issue || x.Number > 0, brief || x.Brief != ""
-			}
-		}
-	}
-	return items, issue, brief
-}
-
-// mergeHeld says whether an order holds p: by its number, by an issue that GitHub links to it, or by a line
-// for its issue or brief. A brief that such a line names is held whichever repository's order has it, since
-// the line does not say for sure where the brief is. What else p mentions only gets a mark; see mayMean.
-func (m *merger) mergeHeld(p *mergePull) string {
-	items, issue, brief := m.heldItems()
-	names := orders.Items(p.repo, "", strconv.Itoa(p.Number))
-	odd := ""
-	if issue && (p.Closes == nil || p.Closes.TotalCount != len(p.Closes.Nodes)) {
-		odd = "with linked issues that could not be read, while an order holds one"
-	}
-	if p.Closes != nil {
+// about asks the orders about p; the check for workflows and deskdispatch ask the same.
+func (m *merger) about(p *mergePull) (unclear string, marks []string, err error) {
+	c := orders.Change{Repo: p.repo, Number: p.Number, Title: p.Title, Body: p.Body, Branch: p.HeadRefName}
+	if c.LinkedWhole = p.Closes != nil && p.Closes.TotalCount == len(p.Closes.Nodes); p.Closes != nil {
 		for _, i := range p.Closes.Nodes {
-			names = append(names, orders.Items(i.Repository.NameWithOwner, "", strconv.Itoa(i.Number))...)
+			issue := orders.Items(i.Repository.NameWithOwner, "", strconv.Itoa(i.Number))
+			c.Linked, c.LinkedWhole = append(c.Linked, issue...), c.LinkedWhole && len(issue) > 0 // it says which one it is
 		}
 	}
-	body := strings.ToLower(p.Body)
-	for _, line := range mergeIssueLine.FindAllStringSubmatch(body, -1) {
-		for _, word := range strings.FieldsFunc(line[1], func(r rune) bool { return strings.ContainsRune(" \t,;&+|()[]*_`", r) }) {
-			if ref := mergeIssue.FindStringSubmatch(word); ref != nil {
-				names = append(names, orders.Items(cmp.Or(ref[1], p.repo), "", ref[2])...)
-			} else if issue && word != "and" {
-				odd = "naming an issue in a way that can't be read, while an order holds one"
-			}
-		}
-	}
-	for _, line := range mergeBriefLine.FindAllStringSubmatch(body, -1) {
-		stream, n, _ := deskkit.SplitBriefTrailer(line[2])
-		if line[1] != "" {
-			_, stream, n, _ = deskkit.SplitCrossRepoBriefTrailer(line[2])
-		}
-		if brief && len(orders.Items(p.repo, stream+"/"+n)) == 0 {
-			odd = "naming a brief in a way that can't be read, while an order holds one"
-		}
-		for _, item := range items {
-			repo, _, _ := strings.Cut(item, ":")
-			names = append(names, orders.Items(repo, stream+"/"+n)...)
-		}
-	}
-	for i, name := range names {
-		if err := m.held.Hold("", name); deskkit.IsRefused(err) {
-			return "held by a standing order"
-		} else if i == 0 && err != nil { // all are read, or this one says so, too
-			return "held, because not all standing orders could be read"
-		}
-	}
-	return odd
+	return m.held.HoldChange("", c)
 }
 
-// mayMean says whether the texts of p have the words for item, in any order and at any distance: the number
-// of an issue; the name of the stream and the number of a brief; for a whole stream its name in the branch,
-// in a line with the word brief, or right before a number.
-func (p *mergePull) mayMean(item string) bool {
-	branch := strings.ToLower(p.HeadRefName)
-	text := strings.ToLower(p.Title+"\n"+p.Body+"\n"+html.UnescapeString(p.Body)+"\n") + branch
-	x, _ := standing.ItemOf(item)
-	stream, n, _ := strings.Cut(x.Brief, "/")
-	stream = `(?:^|[^a-z])` + strings.ReplaceAll(regexp.QuoteMeta(stream), "-", `[^a-z0-9]{0,3}`)
-	has := func(text, pattern string) bool { return regexp.MustCompile(pattern).MatchString(text) }
-	if n == "*" {
-		const end = `(?:[^a-z0-9]|$)`
-		// also in a list right below its name
-		return has(branch, stream+end) || has(text, stream+`(?:[^a-z0-9]{0,8}[0-9]|`+end+`[^\n]*brief)|brief[^\n]*`+stream+end)
+// mergeHeld says whether an order holds p. What p only mentions gets a mark.
+func (m *merger) mergeHeld(p *mergePull) string {
+	unclear, _, err := m.about(p)
+	switch {
+	case deskkit.IsRefused(err):
+		return "held by a standing order"
+	case err != nil:
+		return "held, because not all standing orders could be read"
 	}
-	n = cmp.Or(strings.TrimLeft(n, "0"), strconv.Itoa(x.Number))
-	return has(text, `(?:^|[^0-9])0*`+n+`(?:[^0-9]|$)`) && (x.Number > 0 || has(text, stream+`(?:[^a-z]|$)`))
+	return unclear
 }
 
 // mergeReady says why p can't be merged now, or "".
@@ -536,6 +471,9 @@ func (m *merger) mergeReviewed(p *mergePull) string {
 	var reviews []deskkit.Review
 	var declared []deskkit.DeskDecidedReview
 	for _, v := range p.Reviews.Nodes {
+		if v.Author == nil {
+			continue // its account no longer exists: it counts for nobody
+		}
 		who, commit := v.Author.login(), v.Commit.Oid
 		reviews = append(reviews, deskkit.Review{Author: deskkit.Account{Login: who}, State: v.State, CommitID: commit, Body: v.Body, SubmittedAt: v.SubmittedAt})
 		declared = append(declared, deskkit.DeskDecidedReview{Login: who, State: v.State, CommitID: commit, Body: v.Body})
@@ -688,11 +626,9 @@ func (m *merger) mark(r mergeRepo, p *mergePull) {
 	if p.byPerson {
 		alone("is approved by a person, not by the review desk")
 	}
-	items, _, _ := m.heldItems()
-	for _, item := range items {
-		if p.mayMean(item) {
-			add("may be about " + item + ", which a standing order holds")
-		}
+	_, about, _ := m.about(p)
+	for _, why := range about {
+		add(why)
 	}
 	globs, known := p.surfaces(r)
 	if !known && p.kind() != "Evidence" {

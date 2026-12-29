@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	gitlab "gitlab.com/gitlab-org/api/client-go"
@@ -92,6 +93,9 @@ type GitLabForge struct {
 	emailLogin map[string]string
 	// typed keeps the same for typedAccount, which knows more kinds of address.
 	typed map[string]Account
+	// kinds keeps what gitlabTypeCache learned about an account id for the life of this value, so a
+	// read of many items asks about each author once. Copies of this value share it.
+	kinds *gitlabKinds
 	// sleep, when non-nil, overrides the wait between the bounded CreateDraftChange retries
 	// (issue #1415). It exists ONLY so a test can drive the retry path without real elapsed
 	// time; production leaves it nil and gitlabSleep falls back to time.Sleep. It is not a
@@ -167,6 +171,9 @@ func (g *GitLabForge) client() (*gitlab.Client, error) {
 	cl, err := gitlab.NewClient(g.Token, opts...)
 	if err != nil {
 		return nil, Unverifiable("cannot build GitLab API client", err)
+	}
+	if g.kinds == nil {
+		g.kinds = &gitlabKinds{}
 	}
 	g.cl = cl
 	return cl, nil
@@ -306,6 +313,47 @@ func gitlabTime(t *time.Time) string {
 		return ""
 	}
 	return t.UTC().Format(time.RFC3339)
+}
+
+// gitlabNoteTime renders a note's timestamp as precisely as GitLab gave it. A note that was edited
+// within the second it was posted in must not read as unedited, and whether it was edited is only
+// told by created_at and updated_at being unequal.
+func gitlabNoteTime(t *time.Time) string {
+	if t == nil {
+		return ""
+	}
+	return t.UTC().Format(time.RFC3339Nano)
+}
+
+// gitlabNoteStands: GitLab gave both times of the note, and they are the same, so it says what its
+// author posted. A time that is missing is not known, never "unedited".
+func gitlabNoteStands(n *gitlab.Note) bool {
+	return n.CreatedAt != nil && n.UpdatedAt != nil && n.UpdatedAt.Equal(*n.CreatedAt)
+}
+
+// gitlabNote is a note with what the client library leaves out: Imported, so that its author and
+// its text are the word of the import.
+type gitlabNote struct {
+	gitlab.Note
+	Imported bool `json:"imported"`
+}
+
+// hidden: only members of the project can read it. `confidential` is the name that older instances
+// give the same flag.
+func (n *gitlabNote) hidden() bool {
+	return n.Internal || n.Confidential //nolint:staticcheck // an older server sends only the old name
+}
+
+// gitlabNotes is one page of the notes of an issue or a merge request, in the order of their making.
+func gitlabNotes(cl *gitlab.Client, repo ForgeRepo, of string, number, page int, sort string) (out []*gitlabNote, resp *gitlab.Response, err error) {
+	req, err := cl.NewRequest(http.MethodGet, fmt.Sprintf("projects/%s/%s/%d/notes", gitlab.PathEscape(repo.Slug()), of, number),
+		&gitlab.ListMergeRequestNotesOptions{ListOptions: gitlab.ListOptions{PerPage: gitlabPerPage, Page: int64(page)},
+			OrderBy: gitlab.Ptr("created_at"), Sort: gitlab.Ptr(sort)}, nil)
+	if err != nil {
+		return nil, nil, err
+	}
+	resp, err = cl.Do(req, &out)
+	return out, resp, err
 }
 
 // gitlabMergeableState maps GitLab's `detailed_merge_status` to the three-value
@@ -580,7 +628,7 @@ func (g *GitLabForge) GetPullRequest(repo ForgeRepo, number int) (*PullRequest, 
 		}
 	}
 	if mr.Author != nil {
-		out.Author = gitlabAccount(mr.Author.ID, mr.Author.Username)
+		out.Author = newGitlabTypeCache(g, cl).resolve(gitlabAccount(mr.Author.ID, mr.Author.Username))
 	}
 	if mr.UpdatedAt != nil {
 		out.UpdatedAt = mr.UpdatedAt.UTC().Format(time.RFC3339)
@@ -590,7 +638,7 @@ func (g *GitLabForge) GetPullRequest(repo ForgeRepo, number int) (*PullRequest, 
 	// "merged", a nil value on a State=="closed" MR is "closed-unmerged". Merged mirrors
 	// GitHub's flag from GitLab's own "merged" state, so the merged read does not depend on the
 	// timestamp being populated.
-	out.MergedAt = gitlabTime(mr.MergedAt)
+	out.MergedAt, out.CreatedAt = gitlabTime(mr.MergedAt), gitlabTime(mr.CreatedAt)
 	out.Merged = strings.EqualFold(mr.State, "merged")
 	out.MergeCommitSHA = gitlabMergeCommitSHA(mr.State, mr.MergeCommitSHA, mr.SquashCommitSHA)
 	if out.Merged && mr.MergeUser != nil {
@@ -1184,6 +1232,7 @@ func (g *GitLabForge) ListChanges(repo ForgeRepo, states ChangeStates) (*ChangeL
 				MergedAt: gitlabTime(mr.MergedAt),
 				BaseRef:  mr.TargetBranch,
 			}
+			ref.MergeCommitSHA = gitlabMergeCommitSHA(mr.State, mr.MergeCommitSHA, mr.SquashCommitSHA)
 			ref.UpdatedAt = gitlabTime(mr.UpdatedAt)
 			if mr.Author != nil {
 				ref.Author = types.resolve(gitlabAccount(mr.Author.ID, mr.Author.Username))
@@ -1639,17 +1688,19 @@ func gitlabUnwrapGraphQLErr(err error) error {
 // head SHA", and it is the one that most rewards being got right, because the naive version
 // is convincing: GitLab's approvals endpoint returns `approved_by`, the MR carries `sha`, so
 // stamping every approval with the MR's current head "obviously" works. It does not. A
-// GitLab approval carries NO sha and NO timestamp, and whether it survives a push is a
+// GitLab approval carries NO sha, and whether it survives a push is a
 // PROJECT SETTING (`reset_approvals_on_push`). With that setting off, an approval read today
 // may have been given against a head three pushes ago — and stamping it with the current
 // head manufactures exactly the at-head evidence the desk's flip gate exists to require.
 //
 // So the head is established from facts, never assumed:
 //
-//   - APPROVALS are stamped with the MR's head sha only when the project actually resets
+//   - APPROVALS are stamped with the MR's head sha when the project actually resets
 //     approvals on push, which makes "this approval exists" and "it was given at this head"
-//     the same statement. Otherwise CommitID is left EMPTY — the approval is real and is
-//     reported, but it is not claimed to be at head, and an at-head filter drops it.
+//     the same statement, or when GitLab itself says (approved_at) that a bot account gave it
+//     at or after the current diff VERSION arrived. The Community Edition has no such setting,
+//     and an older server sends no approved_at. Otherwise CommitID is left EMPTY — the approval
+//     is real and is reported, but it is not claimed to be at head, and an at-head filter drops it.
 //     Fail-closed: an unpinned approval never counts as an at-head approval.
 //   - NOTES (the verdict bodies; GitLab approvals carry no body) are stamped with the head
 //     sha when they were created at or after the current diff VERSION arrived — the
@@ -1662,11 +1713,13 @@ func gitlabUnwrapGraphQLErr(err error) error {
 //     an approval; request-changes has no native GitLab object at all), so unless the read
 //     reduces the note to a State the reviewer-approved gate can see, the write and the read
 //     disagree on the object and a real verdict is invisible.
+//     A note that approves does so only as it was posted: once edited, it is COMMENTED. So is
+//     an internal one, and one that was imported.
 //
 // System notes are excluded from the returned verdicts (they are GitLab's own timeline
 // entries, not a reviewer's) but ARE read: the "approved this merge request" system note is
-// the only place GitLab records WHEN an approval was given, so it supplies SubmittedAt for
-// the matching approver.
+// the only place where a server without approved_at records WHEN an approval was given, so it
+// supplies SubmittedAt for the matching approver. It never pins one to a head.
 //
 // Cost: this is four reads plus the note pages. Each is golden-pinned, and the alternative
 // is a cheaper answer that is sometimes false.
@@ -1740,7 +1793,17 @@ func (g *GitLabForge) ReviewsAtHead(repo ForgeRepo, number int) ([]Review, error
 	}
 
 	approvalsPath := fmt.Sprintf("/projects/%s/merge_requests/%d/approvals", proj, number)
-	approvals, _, err := cl.MergeRequests.GetMergeRequestApprovals(repo.Slug(), int64(number))
+	// Read by hand: the client library has no field for approved_at.
+	var approvals struct {
+		ApprovedBy []struct {
+			User       *gitlab.BasicUser `json:"user"`
+			ApprovedAt *time.Time        `json:"approved_at"`
+		} `json:"approved_by"`
+	}
+	req, err := cl.NewRequest(http.MethodGet, fmt.Sprintf("projects/%s/merge_requests/%d/approvals", gitlab.PathEscape(repo.Slug()), number), nil, nil)
+	if err == nil {
+		_, err = cl.Do(req, &approvals)
+	}
 	if err != nil {
 		// Fails the WHOLE read closed, same as any other approvals-read error — including
 		// the case where the config route above also 403'd: if the credential is genuinely
@@ -1766,15 +1829,10 @@ func (g *GitLabForge) ReviewsAtHead(repo ForgeRepo, number int) ([]Review, error
 	//     newer head never cleared an older request-changes, and an ordinary
 	//     approve-then-reject at one head read as the #37 forged no-op approval (#1124).
 	notesPath := fmt.Sprintf("/projects/%s/merge_requests/%d/notes", proj, number)
-	var notes []*gitlab.Note
+	var notes []*gitlabNote
 	var read listRead
 	for page := 1; page <= gitlabMaxNotePage; page++ {
-		chunk, resp, nerr := cl.Notes.ListMergeRequestNotes(repo.Slug(), int64(number),
-			&gitlab.ListMergeRequestNotesOptions{
-				ListOptions: gitlab.ListOptions{PerPage: gitlabPerPage, Page: int64(page)},
-				OrderBy:     gitlab.Ptr("created_at"),
-				Sort:        gitlab.Ptr("desc"),
-			})
+		chunk, resp, nerr := gitlabNotes(cl, repo, "merge_requests", number, page, "desc")
 		if nerr != nil {
 			return nil, g.mapErr(http.MethodGet, notesPath, nerr)
 		}
@@ -1789,8 +1847,8 @@ func (g *GitLabForge) ReviewsAtHead(repo ForgeRepo, number int) ([]Review, error
 		return nil, err
 	}
 
-	// GitLab records the moment of an approval only in its system-note timeline. Collect the
-	// LATEST such note per approver so an approval can carry a real SubmittedAt.
+	// A server without approved_at records the moment of an approval only in its system-note
+	// timeline. Collect the LATEST such note per approver so an approval can carry a real SubmittedAt.
 	approvedAt := map[int64]*time.Time{}
 	for _, n := range notes {
 		if n == nil || !n.System || !gitlabIsApprovalSystemNote(n.Body) {
@@ -1801,10 +1859,18 @@ func (g *GitLabForge) ReviewsAtHead(repo ForgeRepo, number int) ([]Review, error
 		}
 	}
 
+	// The button on the page sends no commit with an approval, so the time alone does not say which
+	// version a person had read. A role approves through PostReview, which names the commit.
+	// By its time an approval counts for a role's account only; a person approves with a comment.
+	types := newGitlabTypeCache(g, cl)
 	var out []Review
 	for _, a := range approvals.ApprovedBy {
-		if a == nil || a.User == nil {
+		if a.User == nil {
 			continue
+		}
+		at := a.ApprovedAt
+		if at == nil {
+			at = approvedAt[a.User.ID]
 		}
 		r := Review{
 			// GitLab mints no per-approval id; the approver's user id is the only stable
@@ -1813,9 +1879,10 @@ func (g *GitLabForge) ReviewsAtHead(repo ForgeRepo, number int) ([]Review, error
 			accountIDOnly: true,
 			Author:        gitlabAccount(a.User.ID, a.User.Username),
 			State:         "APPROVED",
-			SubmittedAt:   gitlabTime(approvedAt[a.User.ID]),
+			SubmittedAt:   gitlabTime(at),
 		}
-		if approvalsArePinned {
+		if approvalsArePinned || headArrivedAt != nil && a.ApprovedAt != nil && !a.ApprovedAt.Before(*headArrivedAt) &&
+			types.resolve(r.Author).Type == "Bot" {
 			r.CommitID = headSHA
 		}
 		out = append(out, r)
@@ -1838,8 +1905,13 @@ func (g *GitLabForge) ReviewsAtHead(repo ForgeRepo, number int) ([]Review, error
 		// re-dispatched a reviewer onto an already-rejected change (#1124). The note's LANE
 		// is still read from its body markers by the consumers that need it, so a security
 		// verdict reported with this State does not speak in the correctness lane.
+		//
+		// On GitLab the text IS the approval, and more accounts than its author can change a
+		// text. An approval counts only as it was posted; after an edit, or when GitLab does
+		// not say whether there was one, the note is a comment. So is one that only members of the
+		// project can read, and one that came with an import. A rejection counts either way.
 		state := "COMMENTED"
-		if s := VerdictNoteState(n.Body); s != "" {
+		if s := VerdictNoteState(n.Body); s != "" && (s != "APPROVED" || gitlabNoteStands(&n.Note) && !n.hidden() && !n.Imported) {
 			state = s
 		}
 		r := Review{
@@ -2457,12 +2529,24 @@ func (g *GitLabForge) IssueReactions(repo ForgeRepo, number int) ([]Reaction, er
 // nothing. A lookup failure is deliberately NOT propagated as an error — one unreadable
 // actor must not blank the whole reaction list, which would hide the awards that DID
 // resolve.
+//
+// It decodes the answer itself, because in the library's type an answer WITHOUT the bot flag
+// reads as `false`: an instance that leaves the flag out has not said that this is a person.
+// The account that GitLab gives the work of deleted ones to is nobody in particular.
 func (g *GitLabForge) gitlabActorType(cl *gitlab.Client, id int64) string {
-	u, _, err := cl.Users.GetUser(id, gitlab.GetUsersOptions{})
-	if err != nil || u == nil {
+	req, err := cl.NewRequest(http.MethodGet, fmt.Sprintf("users/%d", id), nil, nil)
+	if err != nil {
 		return ""
 	}
-	if u.Bot {
+	var u struct {
+		ID       int64  `json:"id"`
+		Username string `json:"username"`
+		Bot      *bool  `json:"bot"`
+	}
+	if _, err := cl.Do(req, &u); err != nil || u.ID != id || u.Bot == nil || u.Username == "" || u.Username == gitlabDeletedAccount {
+		return ""
+	}
+	if *u.Bot {
 		return "Bot"
 	}
 	return "User"
@@ -3087,7 +3171,7 @@ func (g *GitLabForge) CreateDraftChange(repo ForgeRepo, in DraftChangeInput) (*P
 	path := fmt.Sprintf("/projects/%s/merge_requests", g.projectPath(repo))
 	opts := &gitlab.CreateMergeRequestOptions{
 		Title:        gitlab.Ptr(title),
-		Description:  gitlab.Ptr(in.Body),
+		Description:  gitlab.Ptr(GitLabText(in.Body)),
 		SourceBranch: gitlab.Ptr(in.Head),
 		TargetBranch: gitlab.Ptr(in.Base),
 	}
@@ -3165,7 +3249,7 @@ func (g *GitLabForge) PostComment(repo ForgeRepo, number int, body string) (*Com
 	if kind.IsPullRequest {
 		path := fmt.Sprintf("/projects/%s/merge_requests/%d/notes", g.projectPath(repo), number)
 		note, _, perr := cl.Notes.CreateMergeRequestNote(repo.Slug(), int64(number),
-			&gitlab.CreateMergeRequestNoteOptions{Body: gitlab.Ptr(body)})
+			&gitlab.CreateMergeRequestNoteOptions{Body: gitlab.Ptr(GitLabText(body))})
 		if perr != nil {
 			return nil, g.mapErr(http.MethodPost, path, perr)
 		}
@@ -3173,7 +3257,7 @@ func (g *GitLabForge) PostComment(repo ForgeRepo, number int, body string) (*Com
 	}
 	path := fmt.Sprintf("/projects/%s/issues/%d/notes", g.projectPath(repo), number)
 	note, _, perr := cl.Notes.CreateIssueNote(repo.Slug(), int64(number),
-		&gitlab.CreateIssueNoteOptions{Body: gitlab.Ptr(body)})
+		&gitlab.CreateIssueNoteOptions{Body: gitlab.Ptr(GitLabText(body))})
 	if perr != nil {
 		return nil, g.mapErr(http.MethodPost, path, perr)
 	}
@@ -3200,7 +3284,7 @@ func (g *GitLabForge) PostCommentTyped(repo ForgeRepo, number int, kind TargetKi
 	case TargetIssue:
 		path := fmt.Sprintf("/projects/%s/issues/%d/notes", g.projectPath(repo), number)
 		note, _, perr := cl.Notes.CreateIssueNote(repo.Slug(), int64(number),
-			&gitlab.CreateIssueNoteOptions{Body: gitlab.Ptr(body)})
+			&gitlab.CreateIssueNoteOptions{Body: gitlab.Ptr(GitLabText(body))})
 		if perr != nil {
 			return nil, g.mapErr(http.MethodPost, path, perr)
 		}
@@ -3208,7 +3292,7 @@ func (g *GitLabForge) PostCommentTyped(repo ForgeRepo, number int, kind TargetKi
 	case TargetChange:
 		path := fmt.Sprintf("/projects/%s/merge_requests/%d/notes", g.projectPath(repo), number)
 		note, _, perr := cl.Notes.CreateMergeRequestNote(repo.Slug(), int64(number),
-			&gitlab.CreateMergeRequestNoteOptions{Body: gitlab.Ptr(body)})
+			&gitlab.CreateMergeRequestNoteOptions{Body: gitlab.Ptr(GitLabText(body))})
 		if perr != nil {
 			return nil, g.mapErr(http.MethodPost, path, perr)
 		}
@@ -3264,7 +3348,7 @@ func (g *GitLabForge) PostReview(repo ForgeRepo, number int, in ReviewInput) err
 	if in.Body != "" {
 		notePath := fmt.Sprintf("/projects/%s/merge_requests/%d/notes", proj, number)
 		_, _, nerr := cl.Notes.CreateMergeRequestNote(repo.Slug(), int64(number),
-			&gitlab.CreateMergeRequestNoteOptions{Body: gitlab.Ptr(in.Body)})
+			&gitlab.CreateMergeRequestNoteOptions{Body: gitlab.Ptr(GitLabText(in.Body))})
 		if nerr != nil {
 			return g.mapErr(http.MethodPost, notePath, nerr)
 		}
@@ -3460,7 +3544,7 @@ func (g *GitLabForge) OpenMergeHold(repo ForgeRepo, number int) (string, error) 
 	}
 	path := fmt.Sprintf("/projects/%s/merge_requests/%d/discussions", g.projectPath(repo), number)
 	disc, _, derr := cl.Discussions.CreateMergeRequestDiscussion(repo.Slug(), int64(number),
-		&gitlab.CreateMergeRequestDiscussionOptions{Body: gitlab.Ptr(mergeHoldMarkerBody)})
+		&gitlab.CreateMergeRequestDiscussionOptions{Body: gitlab.Ptr(GitLabText(mergeHoldMarkerBody))})
 	if derr != nil {
 		return "", g.mapErr(http.MethodPost, path, derr)
 	}
@@ -3593,7 +3677,7 @@ func (g *GitLabForge) SetMergeHold(repo ForgeRepo, number int, in MergeHoldUpdat
 		}
 		body := mergeHoldReleasedMarker + "\n" + mergeHoldHeadPrefix + head
 		if _, _, nerr := cl.Discussions.AddMergeRequestDiscussionNote(repo.Slug(), int64(number), hold.ID,
-			&gitlab.AddMergeRequestDiscussionNoteOptions{Body: gitlab.Ptr(body)}); nerr != nil {
+			&gitlab.AddMergeRequestDiscussionNoteOptions{Body: gitlab.Ptr(GitLabText(body))}); nerr != nil {
 			return g.mapErr(http.MethodPost, notePath, nerr)
 		}
 		if _, _, rerr := cl.Discussions.ResolveMergeRequestDiscussion(repo.Slug(), int64(number), hold.ID,
@@ -3615,7 +3699,7 @@ func (g *GitLabForge) SetMergeHold(repo ForgeRepo, number int, in MergeHoldUpdat
 	}
 	body := mergeHoldRearmedMarker + "\n" + reason
 	if _, _, nerr := cl.Discussions.AddMergeRequestDiscussionNote(repo.Slug(), int64(number), hold.ID,
-		&gitlab.AddMergeRequestDiscussionNoteOptions{Body: gitlab.Ptr(body)}); nerr != nil {
+		&gitlab.AddMergeRequestDiscussionNoteOptions{Body: gitlab.Ptr(GitLabText(body))}); nerr != nil {
 		return Unverifiable(fmt.Sprintf(
 			"could-not-check: !%d in %s's merge-hold thread was re-armed (the server-side gate is back up), "+
 				"but posting the re-arm reply failed — the state is correct, its record is not: %v",
@@ -3731,7 +3815,7 @@ func (g *GitLabForge) FileIssue(repo ForgeRepo, in IssueInput) (*IssueRef, error
 	path := fmt.Sprintf("/projects/%s/issues", g.projectPath(repo))
 	iss, _, err := cl.Issues.CreateIssue(repo.Slug(), &gitlab.CreateIssueOptions{
 		Title:       gitlab.Ptr(in.Title),
-		Description: gitlab.Ptr(in.Body),
+		Description: gitlab.Ptr(GitLabText(in.Body)),
 	})
 	if err != nil {
 		return nil, g.mapErr(http.MethodPost, path, err)
@@ -3756,7 +3840,7 @@ func (g *GitLabForge) CloseIssue(repo ForgeRepo, number int, stateReason string)
 		notePath := fmt.Sprintf("/projects/%s/issues/%d/notes", proj, number)
 		_, _, nerr := cl.Notes.CreateIssueNote(repo.Slug(), int64(number),
 			&gitlab.CreateIssueNoteOptions{
-				Body: gitlab.Ptr(fmt.Sprintf("closed as: %s", stateReason)),
+				Body: gitlab.Ptr(GitLabText(fmt.Sprintf("closed as: %s", stateReason))),
 			})
 		if nerr != nil {
 			return g.mapErr(http.MethodPost, notePath, nerr)
@@ -3831,7 +3915,7 @@ func (g *GitLabForge) EditChange(repo ForgeRepo, number int, in EditChangeInput)
 		opts.Title = gitlab.Ptr(in.Title)
 	}
 	if in.Body != "" {
-		opts.Description = gitlab.Ptr(in.Body)
+		opts.Description = gitlab.Ptr(GitLabText(in.Body))
 	}
 	path := fmt.Sprintf("/projects/%s/merge_requests/%d", g.projectPath(repo), number)
 	_, _, uerr := cl.MergeRequests.UpdateMergeRequest(repo.Slug(), int64(number), opts)
@@ -4105,7 +4189,7 @@ func parseGitLabNoteID(id string) (ForgeRepo, int, int64, error) {
 //
 // A thread that goes on past gitlabMaxNotePage is could-not-check, as in ListCommentsTyped.
 func (g *GitLabForge) ListComments(repo ForgeRepo, number int) ([]Comment, error) {
-	return g.listNotes(repo, number, TargetChange, true)
+	return g.withAuthorTypes(g.listNotes(repo, number, TargetChange, true))
 }
 
 // ListCommentsTyped reads the notes of the object of the STATED kind. GitLab keeps issue
@@ -4126,7 +4210,27 @@ func (g *GitLabForge) ListCommentsTyped(repo ForgeRepo, number int, kind TargetK
 		return nil, Refused(fmt.Sprintf("refused: ListCommentsTyped: unknown target kind %q for %s#%d",
 			string(kind), repo.Slug(), number))
 	}
-	return g.listNotes(repo, number, kind, true)
+	return g.withAuthorTypes(g.listNotes(repo, number, kind, true))
+}
+
+// withAuthorTypes says of each author whether that is a person or a bot, asked once per author. A
+// note names its author and does not say it, and who may decide by a comment depends on it. Where the
+// users API does not answer, Type stays EMPTY, which every consumer reads as could-not-check.
+func (g *GitLabForge) withAuthorTypes(notes []Comment, err error) ([]Comment, error) {
+	if err != nil {
+		return nil, err
+	}
+	cl, err := g.client()
+	if err != nil {
+		return nil, err
+	}
+	types := newGitlabTypeCache(g, cl)
+	for i := range notes {
+		if !notes[i].Imported { // who wrote one that was imported is the word of the import: not known
+			notes[i].Author = types.resolve(notes[i].Author)
+		}
+	}
+	return notes, nil
 }
 
 // listNotes is the shared paginating body. The only thing the kind changes is WHICH notes
@@ -4158,25 +4262,7 @@ func (g *GitLabForge) listNotes(repo ForgeRepo, number int, kind TargetKind, com
 		// (GitHub's order), and the consuming newest-wins rule depends on it, so the order is
 		// REQUESTED rather than reversed after the fact — a local reversal would only reorder
 		// the page that was fetched.
-		lo := gitlab.ListOptions{PerPage: gitlabPerPage, Page: int64(page)}
-		var chunk []*gitlab.Note
-		var resp *gitlab.Response
-		var nerr error
-		if kind == TargetIssue {
-			chunk, resp, nerr = cl.Notes.ListIssueNotes(repo.Slug(), int64(number),
-				&gitlab.ListIssueNotesOptions{
-					ListOptions: lo,
-					OrderBy:     gitlab.Ptr("created_at"),
-					Sort:        gitlab.Ptr("asc"),
-				})
-		} else {
-			chunk, resp, nerr = cl.Notes.ListMergeRequestNotes(repo.Slug(), int64(number),
-				&gitlab.ListMergeRequestNotesOptions{
-					ListOptions: lo,
-					OrderBy:     gitlab.Ptr("created_at"),
-					Sort:        gitlab.Ptr("asc"),
-				})
-		}
+		chunk, resp, nerr := gitlabNotes(cl, repo, noteable, number, page, "asc")
 		if nerr != nil {
 			return nil, g.mapErr(http.MethodGet, path, nerr)
 		}
@@ -4186,15 +4272,16 @@ func (g *GitLabForge) listNotes(repo ForgeRepo, number int, kind TargetKind, com
 			}
 			c := Comment{
 				DatabaseID: n.ID,
-				Author:     gitlabAccount(n.Author.ID, n.Author.Username),
+				Author:     gitlabAccount(n.Author.ID, n.Author.Username), // withAuthorTypes adds the Type
 				Body:       n.Body,
 				Minimized:  false,
-				CreatedAt:  gitlabTime(n.CreatedAt),
+				CreatedAt:  gitlabNoteTime(n.CreatedAt),
 				// The note's own updated_at; a note reporting none stays EMPTY
 				// (could-not-check), never CreatedAt (forge-neutral brief 33 Task 2.8).
-				UpdatedAt: gitlabTime(n.UpdatedAt),
+				UpdatedAt: gitlabNoteTime(n.UpdatedAt),
 				// An internal note is readable only by project members of Reporter rank and up.
-				Internal: n.Internal,
+				Internal: n.hidden(),
+				Imported: n.Imported,
 			}
 			if kind == TargetChange {
 				c.ID = gitlabNoteID(repo, number, n.ID)
@@ -4237,7 +4324,7 @@ func (g *GitLabForge) EditComment(repo ForgeRepo, commentID, body string) error 
 	}
 	path := fmt.Sprintf("/projects/%s/merge_requests/%d/notes/%d", g.projectPath(repo), iid, noteID)
 	_, _, uerr := cl.Notes.UpdateMergeRequestNote(repo.Slug(), int64(iid), noteID,
-		&gitlab.UpdateMergeRequestNoteOptions{Body: gitlab.Ptr(body)})
+		&gitlab.UpdateMergeRequestNoteOptions{Body: gitlab.Ptr(GitLabText(body))})
 	return g.mapErr(http.MethodPut, path, uerr)
 }
 
@@ -5134,7 +5221,7 @@ func (g *glGQLNoteable) UnmarshalJSON(raw []byte) error {
 // gitlabTypeCache resolves Account.Type from the users API once per distinct account id within
 // ONE call (forge-neutral brief 33 Task 2.6), the way IssueReactions does. An account with no id is
 // not looked up; an id the users API cannot resolve keeps Type EMPTY — could-not-check, never
-// "User".
+// "User". What did resolve is kept for later calls too; what did not is asked again by the next.
 type gitlabTypeCache struct {
 	g  *GitLabForge
 	cl *gitlab.Client
@@ -5145,6 +5232,9 @@ func newGitlabTypeCache(g *GitLabForge, cl *gitlab.Client) *gitlabTypeCache {
 	return &gitlabTypeCache{g: g, cl: cl, m: map[int64]string{}}
 }
 
+// gitlabKinds is the answers of one instance, shared by the calls on one backend value.
+type gitlabKinds struct{ m sync.Map }
+
 // resolve returns a with its Type filled where the users API answered.
 func (c *gitlabTypeCache) resolve(a Account) Account {
 	if a.ID == 0 {
@@ -5152,19 +5242,25 @@ func (c *gitlabTypeCache) resolve(a Account) Account {
 	}
 	t, seen := c.m[a.ID]
 	if !seen {
-		t = c.g.gitlabActorType(c.cl, a.ID)
+		if known, ok := c.kept().Load(a.ID); ok {
+			t = known.(string)
+		} else if t = c.g.gitlabActorType(c.cl, a.ID); t != "" {
+			c.kept().Store(a.ID, t)
+		}
 		c.m[a.ID] = t
 	}
 	a.Type = t
 	return a
 }
 
+func (c *gitlabTypeCache) kept() *sync.Map { return &c.g.kinds.m }
+
 // ListIssues is op 55 (forge-neutral brief 33) on GitLab: GET /projects/:id/issues — an issues-only
 // endpoint (merge requests have their own), so the ceiling is spent on issues — with
 // state=opened|closed|all and the one label as the URL-encoded `labels` parameter, newest
 // first, under gitlabMaxIssuePage pages of gitlabPerPage. GitLab's `opened` is normalised to
 // `open`. The ceiling reached with a next page still advertised is Incomplete. Author Type is
-// not resolved here (Task 2.6 does not name this read), so it stays EMPTY — could-not-check.
+// resolved per distinct author, EMPTY where the users API does not answer — could-not-check.
 func (g *GitLabForge) ListIssues(repo ForgeRepo, in IssueListQuery) (*IssueList, error) {
 	if err := in.Validate(); err != nil {
 		return nil, err
@@ -5181,6 +5277,7 @@ func (g *GitLabForge) ListIssues(repo ForgeRepo, in IssueListQuery) (*IssueList,
 		opt.Labels = &gitlab.LabelOptions{in.Label}
 	}
 	out := &IssueList{Issues: []IssueSummary{}, PageCap: gitlabMaxIssuePage}
+	types := newGitlabTypeCache(g, cl)
 	var read listRead
 	for page := 1; page <= gitlabMaxIssuePage; page++ {
 		opt.ListOptions = gitlab.ListOptions{PerPage: gitlabPerPage, Page: int64(page)}
@@ -5202,7 +5299,7 @@ func (g *GitLabForge) ListIssues(repo ForgeRepo, in IssueListQuery) (*IssueList,
 				ClosedAt:  gitlabTime(iss.ClosedAt),
 			}
 			if iss.Author != nil {
-				s.Author = gitlabAccount(iss.Author.ID, iss.Author.Username)
+				s.Author = types.resolve(gitlabAccount(iss.Author.ID, iss.Author.Username))
 			}
 			out.Issues = append(out.Issues, s)
 		}

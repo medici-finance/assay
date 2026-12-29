@@ -548,7 +548,7 @@ tombstone (keep the number, flip disposition), never by deleting a heading.
 A fourth register, **REQUIREMENTS** (`docs/streams/requirements/<slug>.md`, per-entry files),
 records what the product was asked to do and links each ask to the briefs written against it via a
 brief's `satisfies:` key. When it is populated, `--lint` checks both ends: `requirement-waits`
-(NOTICE — a requirement accepted more than seven days ago that no brief cites) and `ref-resolves`
+(NOTICE — an accepted requirement that no brief cites, the gravest first) and `ref-resolves`
 (PROBLEM — a `satisfies:` naming a `REQ-<slug>` no entry defines). A NOTICE never changes the exit
 code. There is no summary per release any more (`--requirements-rollup`). See `docs/registers.md` and
 spec §6.
@@ -955,7 +955,11 @@ chmod 600 ~/.config/assay/roster.env
 
 `ASSAY_ALLOWED_REPOS` lists this repo and every neighbour that a check reads beside it, each with its
 visibility: `:public`, `:private` or `:internal`. A neighbour without one counts as private, so the
-records of a public repo do not name it. A repo that does not state its own counts as public.
+records of a public repo do not name it, and its board does not say how a brief, an issue or a pull
+request there stands: a brief that waits for one is could-not-check on the board. A repo that does not
+state its own counts as public. `queue`, `waiting`, `eligibility`, `decisions` and `launch`, run on your own
+computer, do say it: what they print there stays with you, so keep it out of a public issue or pull request. In a job on GitHub
+or GitLab they answer as the board does. Do not run them in the public log of any other CI system.
 `statusgen verifyrun` says which entry is missing.
 
 `ASSAY_REPO_FORGES` names which forge serves each repo a desk boots on or sweeps — `=github` or
@@ -1420,20 +1424,22 @@ attestation of the release workflow, the new programs must start, and then the w
 exchanged in one step: a run that stops earlier leaves the installed release as it was. An older pin
 than the installed release needs `--allow-older`, and so does any other pin when the installed build
 has no place in the release order. One install runs at a time; a second is refused. If a program of
-the installed release is missing or differs, the same command installs the release again. If the
-files match the `MANIFEST.sha256` there, it downloads nothing, checks no signature and says so;
-`make desk-manifest` rewrites that list from whatever is installed, so don't run it to mend a mixed
-directory. git runs as you but without a terminal, so the fetch must work without asking for a
-password. A login shell that closes the descriptors it inherits, as tcsh does, cannot be used: the
-command is refused. After an interrupt the command ends what it started as you before it lets
-another install run. It cannot end a program that left its process group, as `timeout` does; it then
-waits 5 seconds and says that something may still be running. If the commit carries a
-`tools/plugin-sync.sh`, it runs last, as you, with `--repo <checkout> --at <commit>`. sudo drops the
-environment, so `--claude-config-dirs "<dir> ..."` and `--cells-root <dir>` give that script
-`CLAUDE_CONFIG_DIRS` and `CELLS_ROOT`. Exit code 7 says that the release is installed but this sync
-did not finish clean; 5 is a refusal.
+the installed release or the `MANIFEST.sha256` there is missing, differs or has another mode or
+owner than it was placed with, the same command installs the release again. If all files match that
+list, it downloads nothing, checks no signature and says so; `make desk-manifest` rewrites that list
+from whatever is installed, so don't run it to mend a mixed directory. git runs as you but without a
+terminal, so the fetch must work without asking for a password. A login shell that closes the
+descriptors it inherits, as tcsh does, cannot be used: the command is refused. After an interrupt
+the command ends what it started as you before it lets another install run. It cannot end a program
+that left its process group, as `timeout` does; it then waits 5 seconds and says that something may
+still be running. If the commit carries a `tools/plugin-sync.sh`, it runs last, as you, with
+`--repo <checkout> --at <commit>`. sudo drops the environment, so `--claude-config-dirs "<dir> ..."`
+and `--cells-root <dir>` give that script `CLAUDE_CONFIG_DIRS` and `CELLS_ROOT`. Exit code 7 says
+that the release is installed but this sync did not finish clean, which includes a script that ends
+its own process group, as `kill 0` does; 5 is a refusal.
 On macOS, a running `cellctl` desk shows one notification with this command for each newly pinned
-release. A program in the directory that the release does not ship is kept as it is.
+release. A program in the directory that the release does not ship is kept as it is. If it is not a
+plain file that only root can change, the command refuses until you correct or remove it.
 
 #### The first `deskinstall` on a clean host — an open gap
 

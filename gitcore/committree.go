@@ -95,7 +95,7 @@ func (e *treeEdit) add(r *Repo, ch TreeChange) error {
 		return errors.New("a change is content, an object or a deletion")
 	}
 	for _, part := range strings.Split(ch.Path, "/") {
-		if part == ".." || strings.EqualFold(part, ".git") {
+		if part == "." || part == ".." || strings.EqualFold(part, ".git") {
 			return errors.New("not a plain relative path")
 		}
 		if e.leaf != nil {

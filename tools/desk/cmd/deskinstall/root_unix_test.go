@@ -240,6 +240,39 @@ func TestApartInterrupted(t *testing.T) {
 	}
 }
 
+// TestApartEndedWithItsScript: a script that also ends the shells around it does not count as
+// done, whatever su answers then, and no exit code of a script is taken for the report.
+func TestApartEndedWithItsScript(t *testing.T) {
+	old := userDelay
+	userDelay = 200 * time.Millisecond
+	t.Cleanup(func() { userDelay = old })
+	for name, start := range starts {
+		for _, script := range []string{"trap 'kill 0' EXIT; true", "kill -KILL 0", "exit 100"} {
+			if err := runApart(start, script, io.Discard, io.Discard); err == nil || errors.Is(err, errInterrupted) {
+				t.Errorf("%s, %s: got %v", name, script, err)
+			}
+		}
+	}
+}
+
+// TestApartLetsProgramsTidyUp: after an interrupt a program first gets SIGTERM and time to act on it.
+func TestApartLetsProgramsTidyUp(t *testing.T) {
+	for name, start := range starts {
+		file := filepath.Join(t.TempDir(), "file")
+		go func() {
+			waitFor(t, file, "a")
+			_ = syscall.Kill(os.Getpid(), syscall.SIGINT)
+		}()
+		script := `trap 'sleep 0.5; echo tidy >> "` + file + `"; exit' TERM; echo a > "` + file + `"; while :; do sleep 0.05; done`
+		if err := runApart(start, script, io.Discard, io.Discard); err != errInterrupted {
+			t.Errorf("%s: got %v", name, err)
+		}
+		if b, _ := os.ReadFile(file); string(b) != "a\ntidy\n" {
+			t.Errorf("%s: the program could not tidy up: %q", name, b)
+		}
+	}
+}
+
 // TestApartInterruptedBefore: an interrupt that comes before the program begins is not lost.
 func TestApartInterruptedBefore(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "file")
@@ -297,20 +330,21 @@ func TestAwayFixture(t *testing.T) {
 }
 
 // TestApartSaysWhatItCouldNotEnd: the caller waits for the whole delay for a program that left the
-// process group, and is told, also when its output goes elsewhere.
+// process group, 5 seconds, not longer, and is told, also when its output goes elsewhere.
 func TestApartSaysWhatItCouldNotEnd(t *testing.T) {
 	t.Setenv("DESKINSTALL_AWAY", "1")
 	for name, to := range map[string]string{"with our output": " | tee '%s'", "with its own output": " > '%s' 2>/dev/null"} {
 		t.Run(name, func(t *testing.T) {
 			file := filepath.Join(t.TempDir(), "file")
+			sent := make(chan time.Time, 1)
 			go func() {
 				waitFor(t, file, "<nil>")
+				sent <- time.Now()
 				_ = syscall.Kill(os.Getpid(), syscall.SIGINT)
 			}()
-			begin := time.Now()
 			err := runApart(bash, "'"+os.Args[0]+"' -test.run='^TestAwayFixture$'"+fmt.Sprintf(to, file), io.Discard, io.Discard)
-			if !errors.Is(err, errInterrupted) || !strings.Contains(err.Error(), "may still be running") || time.Since(begin) < userDelay {
-				t.Errorf("%v after %v", err, time.Since(begin))
+			if waited := time.Since(<-sent); !errors.Is(err, errInterrupted) || !strings.Contains(err.Error(), "may still be running") || waited < 5*time.Second || waited > 9*time.Second {
+				t.Errorf("%v after %v", err, waited)
 			}
 			b, _ := os.ReadFile(file)
 			pid, _, _ := strings.Cut(string(b), " ")
@@ -562,6 +596,14 @@ func TestPinnedRepairs(t *testing.T) {
 				return nil
 			}
 		}, "others can change"},
+		"a manifest others can write": {func(f *pinnedFixture) { _ = os.Chmod(filepath.Join(f.p.bin, destManifestName), 0o666) }, "has the mode -rw-rw-rw-"},
+		"a manifest nobody can read":  {func(f *pinnedFixture) { _ = os.Chmod(filepath.Join(f.p.bin, destManifestName), 0o600) }, "has the mode -rw-------"},
+		"a linked manifest": {func(f *pinnedFixture) {
+			file, moved := filepath.Join(f.p.bin, destManifestName), filepath.Join(plainDir(f.t), "list")
+			if err := errors.Join(os.Rename(file, moved), os.Symlink(moved, file)); err != nil {
+				f.t.Fatal(err)
+			}
+		}, "has the mode L"},
 		"no manifest":      {func(f *pinnedFixture) { _ = os.Remove(filepath.Join(f.p.bin, destManifestName)) }, destManifestName},
 		"another manifest": {func(f *pinnedFixture) { f.write(filepath.Join(f.p.bin, destManifestName), nil) }, "whole release"},
 		"installed another way": {func(f *pinnedFixture) { // the archive's own list, right sums and tags

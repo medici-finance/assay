@@ -1,2 +1,2 @@
 ### Changed
-- The board, the lint and the plans no longer print the account name of a person. A comment is named by its link, a run or a review says `a person`, and apps keep their names. Who it was stays in the record and on the forge.
+- `STATUS.md`, the lint and the reasons of the gate no longer print the account name of a person, and neither does what `flip` prints, with or without `--dry-run`. A comment is named by its link, a run or a review says `a person`, and apps keep their names. A check that a person accepted although it did not run is shown as accepted by a person. Who it was stays in the record and on the forge.

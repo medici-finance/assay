@@ -34,6 +34,13 @@ type doc struct {
 	verifyAt, evAt int     // first line of each section
 }
 
+// AskedIn is all of a page's body that Checks looks at.
+func AskedIn(body string) string {
+	lines := strings.Split(body, "\n")
+	from, to, _ := section(lines, isVerify)
+	return strings.Join(lines[max(from-1, 0):to], "\n")
+}
+
 // Checks reads what one brief asks and nothing of what was answered.
 func Checks(body string) []fact.Check {
 	d := doc{lines: strings.Split(body, "\n")}

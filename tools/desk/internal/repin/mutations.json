@@ -174,6 +174,24 @@
       "file": "internal/repin/repin.go",
       "old": "return c.Path == RulesPath",
       "new": "return false"
+    },
+    {
+      "name": "a rule about the rules is read",
+      "file": "internal/repin/rules.go",
+      "old": "at == RulesPath || e.Delete && err == nil && hit",
+      "new": "e.Delete && err == nil && hit"
+    },
+    {
+      "name": "a pattern that deletes the rules is read",
+      "file": "internal/repin/rules.go",
+      "old": "at == RulesPath || e.Delete && err == nil && hit",
+      "new": "at == RulesPath || false && err == nil && hit"
+    },
+    {
+      "name": "another spelling of the rules is read",
+      "file": "internal/repin/rules.go",
+      "old": "at := path.Clean(e.Path)",
+      "new": "at := e.Path"
     }
   ]
 }

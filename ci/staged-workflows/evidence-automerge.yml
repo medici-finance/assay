@@ -13,7 +13,7 @@ name: evidence-automerge
 #   1. author (by login and account number), branch, base, not a draft, and the content rule of its kind;
 #   2. the reviewer App's approval AND its security pass, both at the current head;
 #   3. every check at the head finished and none failed;
-#   4. nothing under `docs/orders/`, and no order on main that holds it;
+#   4. nothing under `docs/orders/`, and no order on main that holds it or what it is about;
 #   5. the operator's answer, as it is at that moment;
 #   6. GitHub itself. The merging App is on main's list of who can push and on NO
 #      ruleset bypass list, so the required approval and the required checks bind it

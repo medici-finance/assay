@@ -11,7 +11,7 @@ import (
 
 // Admission never waits behind an inventory for the old multi-minute lock
 // allowance. Busy remains an explicit retryable refusal, never uncustodied use.
-const admissionWait = 2 * time.Second
+var admissionWait = 2 * time.Second
 
 // Prepare is bounded storage preparation for cellctl's launch owner. Recursive
 // measurement and pressure reclamation remain with explicit Check maintenance.

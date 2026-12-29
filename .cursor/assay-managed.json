@@ -16,7 +16,7 @@
     ".cursor/references/intake-handoff.md": "f7f41d83e06eb4cea9ca855cd513244b4279eeffd89a4994e0e200e5b9385542",
     ".cursor/references/intake-lane-triage.md": "eb63381e59d309a0db65444f9d0f9ed45de1521ad31d1b5eb112dd0b4eb53e2e",
     ".cursor/references/milestone-authoring.md": "4f14aafa85109ae819c382638c5951753bf60e43e2fa54485305d21b6e6ea95b",
-    ".cursor/references/records.md": "26ffc85063bcdae3ea1a8c42eb9107d53b9e6d8d9ac35bead3cacb8020cf4681",
+    ".cursor/references/records.md": "f30a552671712e6781615af23dc70c62973fda28809a0ba1667e1049ea8bb4bb",
     ".cursor/references/standing-note.md": "f08c7aa81ecb6b4a73b89e587a273c984dacaa5aa965d4447e21963e90197654",
     ".cursor/references/tick-contract.md": "8b7fcdae2657afa49eb996ba7ab0e7e68c33bf51fbe35df2bb17fa20669736a2",
     ".cursor/rules/assay.mdc": "85e82b4250e1f03488a2590d488ce887ca188ac73f8cceb22390290df4697ea8",
@@ -26,7 +26,7 @@
     ".cursor/skills/article-craft/references/editorial-calibration.md": "427332c31e29a73f2b10ad50b5f87dab868787eeeac8f625179396c5d7cd193f",
     ".cursor/skills/article-craft/references/genres.md": "ee92e267fed72fdc2d6a1721db4e3be2d803d5bdd3c8d155093751b6dd67fe0c",
     ".cursor/skills/ask-decision/SKILL.md": "5b3f7aa2d1a2f21af460ea91b8e3a584c22c6c827db3353389401144f37a753e",
-    ".cursor/skills/author-brief/SKILL.md": "147cbdd0283f1696399d4b8e4b050be3b8035588ea47fd9eaada44141e731c9b",
+    ".cursor/skills/author-brief/SKILL.md": "7efa65d54e69c33094c2b15ac32898965702db31a3edc82a00452c870509bfdd",
     ".cursor/skills/author-spec/SKILL.md": "781a2be45836552c86dc53601d53dc848f7fd2c846b9eefcdb1b06576922c893",
     ".cursor/skills/author-spec/references/quality-requirements.md": "b89b1d814fa8737f73273c964cf94a772321e4006161a8e0422f54c1acb2901b",
     ".cursor/skills/author-spec/references/review-prompts.md": "3b75799a47769ad8d469880aaf97b5b69c9e3bfc0ce400e36052b598873a06a6",
@@ -55,8 +55,8 @@
     ".cursor/skills/trace-path-to-live/references/progress.md": "bac841b7ecee52e4e1c7cbd018f53988308e201d762f50c3e2f0150799c4fcc7",
     ".cursor/skills/trace-path-to-live/references/report.md": "b7e51ee86f0262f3e16183eabe3eeb8615990a6d960d4d5c7213af075cdcc20d",
     ".cursor/skills/upgrade-assay/SKILL.md": "ab641df5453d6266744b379a085d13eebf298ec7c517f1c632356d2dbbdfe283",
-    ".cursor/skills/verify-desk/SKILL.md": "a25b1b4c8af5c6c02d1c6c0920631f7826fbab44b57b7a3ade30ec0dac0f9153",
-    ".cursor/skills/worker-desk/SKILL.md": "68cfc2c307aba471c3981f05ca8b696f7bf41e77ef986e39ee1662e800678131",
+    ".cursor/skills/verify-desk/SKILL.md": "717ff8be8246a7ea0c6c167e79442183ad79c24f085ae363a3a403fdea4afefb",
+    ".cursor/skills/worker-desk/SKILL.md": "ce4206931ceb10037f5380c87688a5faaad237cb68237d85d409e39cdb61bda8",
     ".cursor/skills/worker-desk/references/dispatch-runbook.md": "d963d6d60b67b4f0c73b0ded4fd4cddb27e16b98979372dafa925ff30d76978e"
   },
   "bindingsSha256": "c14b35f17f58bf03fa364be0f041b6a0ee56289cfb5cc5860e1e3e773a27ba8b"
