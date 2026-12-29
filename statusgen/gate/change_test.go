@@ -1002,7 +1002,7 @@ func TestAnOldStateIsNoProof(t *testing.T) {
 		"failed, the verifier passes": {fact.Verified, fact.Fail, []step{pass(verifier)}, fact.Pass, false},
 		"failed, its author passes":   {fact.Verified, fact.Fail, []step{pass(builder)}, fact.Fail, false},
 		"failed, and who did the work is not known": {fact.Verified, fact.Fail, []step{func(_ *world, b *tree.Brief) { b.Events = b.Events[1:] }, pass(verifier)}, fact.Unknown, false},
-		"held, its author passes":                   {fact.Verified, fact.Held, []step{pass(builder)}, fact.Held, false},
+		"held, its author passes":                   {fact.Verified, fact.Held, []step{pass(builder)}, fact.Fail, false},
 		"failed, nobody can tell whose pass it is":  {fact.Verified, fact.Fail, []step{pass(verifier), offline}, fact.Unknown, false},
 		"failed, and a person approves":             {fact.Verified, fact.Fail, []step{says(ada, yes)}, fact.Fail, false},
 

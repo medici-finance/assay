@@ -68,7 +68,11 @@ const FolderNames = "ASSAY_INPUT_"
 var (
 	folderRe = regexp.MustCompile(`^ASSAY_INPUT_[A-Z][A-Z0-9_]{0,31}$`)
 	loginRe  = regexp.MustCompile(`TOKEN|SECRET|PASSW|CREDENTIAL|PRIVATE|_KEY$`)
+	userRe   = regexp.MustCompile(`USER(NAME|_ID)?$|LOGIN|PASS|PWD|_PIN$`)
 )
+
+// Login reports a variable whose name says that it holds a login or who logs in.
+func Login(name string) bool { return loginRe.MatchString(name) || userRe.MatchString(name) }
 
 // Folder reads NAME=dir or NAME=map; ok is false for any entry that asks for no folder.
 func Folder(entry string) (name, kind string, ok bool) {

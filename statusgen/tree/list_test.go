@@ -20,9 +20,12 @@ var known = map[string]string{
 	"Forge.Missing": "what was not read",
 	"Forge.Commits": "read one by one; Missing names each that was not",
 	"Forge.Down":    "what was not read",
+	"Forge.Tips":    "read one by one; a branch without an entry is one whose commit was not read",
 	"PR.Labels":     "part of the answer that gives the title",
 	"PR.Briefs":     "read from the body; BodyRead says whether its edits are known",
 	"Issue.Labels":  "part of the answer that gives the title",
+
+	"Forge.Elsewhere": "no entry is a repository that was not read, and each entry has Lists",
 }
 
 // Every list the forge gives must be able to say that nobody read it.

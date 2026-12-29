@@ -278,11 +278,22 @@ func fixedHere(t *tree.Tree, paths []string, none string) (result, why string) {
 			case hits[0] == f:
 				seen = append(seen, f)
 			default:
-				seen = append(seen, fmt.Sprintf("%s in %d places, such as %s", f, len(hits), hits[0]))
+				seen = append(seen, inside(f, hits))
 			}
 		}
 	}
 	return corroborated, "the change touches " + strings.Join(seen, ", ")
+}
+
+// inside names what the change touches in the folder, and says how many more there are.
+func inside(folder string, hits []string) string {
+	const shown = 5
+	hits, more := slices.Sorted(slices.Values(hits)), ""
+	n := len(hits)
+	if n > shown {
+		hits, more = hits[:shown], fmt.Sprintf(", +%d more", n-shown)
+	}
+	return fmt.Sprintf("%s (%d changed: %s%s)", folder, n, strings.Join(hits, ", "), more)
 }
 
 // firstBrief is the first brief of this repository that the words name. A name may follow its number.

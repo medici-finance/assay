@@ -29,18 +29,38 @@ const (
 	noTask       task = iota
 	taskOpen          // the issue is open and marked as a person's
 	taskUnmarked      // open, but nobody says that it needs a person
-	taskDone          // closed
+	taskDone          // closed or merged
+	taskApproved      // the changed checks were approved since, and the issue is not known to be closed
 	taskUnread
 )
 
-func taskOf(t *tree.Tree, w *waiting) task {
+func taskOf(g judge, t *tree.Tree, b *tree.Brief, w *waiting) task {
 	if !w.blockedBy("human-action") || !issueRef(w.ref()) {
 		return noTask
 	}
-	if t.Forge == nil {
+	is := taskAt(t, w.ref())
+	// One issue may ask for approvals of many briefs, and stays open until the last of them is there.
+	if is != taskDone && g.ApprovedSince(b, w.runs[len(w.runs)-1]) {
+		return taskApproved
+	}
+	return is
+}
+
+func taskAt(t *tree.Tree, ref string) task {
+	f, n := t.Where(ref)
+	if f == nil {
 		return taskUnread
 	}
-	switch i := t.Forge.Issues[t.Issue(w.ref())]; {
+	if p := pull(t, ref); p != nil { // what it asks for is its merge
+		switch state, _ := issueState(t, ref); {
+		case state == fact.Unknown:
+			return taskUnread
+		case strings.EqualFold(p.State, "open"):
+			return taskOpen
+		}
+		return taskDone
+	}
+	switch i := f.Issues[n]; {
 	case i == nil:
 		return taskUnread
 	case strings.EqualFold(i.State, "closed"):
@@ -76,6 +96,8 @@ func asksOf(b *Board, g judge) []Ask {
 		act := Act{Kind: w.Act.Kind, Ref: w.Act.Ref}.String()
 		if i := b.issue(w.Act.Ref); w.Act.Kind == actHuman && i != nil && i.Title != "" {
 			act = i.Title
+		} else if w.Act.Kind == actHuman && pull(b.t, w.Act.Ref) != nil {
+			act = "merge or close " + w.Act.Ref
 		}
 		ref := w.Act.Ref
 		if w.Act.Kind == actGate { // the act says it all
@@ -115,10 +137,11 @@ func issueOf(b *tree.Brief) string {
 }
 
 func (b *Board) issue(ref string) *tree.Issue {
-	if b.t.Forge == nil {
+	f, n := b.t.Where(ref)
+	if f == nil {
 		return nil
 	}
-	return b.t.Forge.Issues[b.t.Issue(ref)]
+	return f.Issues[n]
 }
 
 // onlyPerson: everything that is still missing is a person's to give.

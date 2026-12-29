@@ -57,14 +57,15 @@ func cmdHeads(args []string) (err error) {
 	if err != nil {
 		return deskkit.Unverifiable("cannot read complete origin heads", err)
 	}
-	heads := []string{}
+	heads, commits := []string{}, map[string]string{}
 	for _, ref := range refs {
 		if ref.Name().IsBranch() {
 			heads = append(heads, ref.Name().String())
+			commits[ref.Name().String()] = ref.Hash().String()
 		}
 	}
 	sort.Strings(heads)
-	if err := json.NewEncoder(os.Stdout).Encode(forgeread.HeadsEnvelope{Schema: forgeread.EnvelopeSchema, Repo: repo, Complete: true, Heads: heads}); err != nil {
+	if err := json.NewEncoder(os.Stdout).Encode(forgeread.HeadsEnvelope{Schema: forgeread.EnvelopeSchema, Repo: repo, Complete: true, Heads: heads, Commits: commits}); err != nil {
 		return fmt.Errorf("cannot emit heads: %w", err)
 	}
 	ac.repo = repo

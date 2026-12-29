@@ -158,3 +158,5 @@ reads another repository beside this one cannot run in a pod and is held.
 
 `statusgen decisions` shows where each brief stands, what holds it, and whose turn it is. A brief
 with an open hold cannot pass `implemented`: report the reason of the hold and do not try again.
+The answer can tell of a repository that readers of this one may not know of. In a public issue or pull
+request, name only what the brief itself names.

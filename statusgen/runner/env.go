@@ -1,8 +1,12 @@
 package runner
 
 import (
+	"maps"
+	"net/url"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/medici-finance/assay/statusgen/fact"
@@ -72,6 +76,18 @@ var places = map[string][]string{
 	needs.Containers: {"DOCKER_HOST"},
 }
 
+// public reports a variable that a check asks for and that is a number, as of a pull request, or only says
+// where a thing is, like DEVENV_PGHOST. One that is named after a login or a user is neither.
+func public(name, value string) bool {
+	if needs.Login(name) {
+		return false
+	} else if needs.Input(name) && strings.Trim(value, "0123456789") == "" {
+		return true
+	}
+	_, name, _ = strings.Cut(name, "_")
+	return slices.ContainsFunc(slices.Collect(maps.Values(places)), func(names []string) bool { return slices.Contains(names, name) })
+}
+
 // inputs are the variables a check asks for. Each may say after "=" what its value is, which is
 // for the reader of the check.
 func inputs(e fact.Env) (names []string) {
@@ -112,13 +128,22 @@ func buildEnv(host []string, t Traits, fill *strings.Replacer, declared, granted
 		}
 		env = append(env, r.name+"="+v)
 	}
+	var plain *answer // one of them could not be hidden
 	give := func(name string, secret bool) bool {
 		v, _ := lookup(name)
 		if v == "" {
 			return false
 		}
-		if env = append(env, name+"="+v); secret {
-			secrets = append(secrets, v)
+		if env = append(env, name+"="+v); !secret || len(v) < leastSecret && public(name, v) {
+			return true
+		}
+		if secrets = append(secrets, v); plain == nil {
+			plain = unhidden(name, v)
+		}
+		for _, p := range passwords(v) { // a program may print it without the rest
+			if secrets = append(secrets, p); plain == nil {
+				plain = unhidden("the password in "+name, p)
+			}
 		}
 		return true
 	}
@@ -129,6 +154,9 @@ func buildEnv(host []string, t Traits, fill *strings.Replacer, declared, granted
 		}
 		if !slices.Contains(granted, name) {
 			return nil, nil, notGranted(name, name)
+		}
+		if plain != nil {
+			return nil, nil, plain
 		}
 	}
 	for _, thing := range uses {
@@ -141,6 +169,8 @@ func buildEnv(host []string, t Traits, fill *strings.Replacer, declared, granted
 			return nil, nil, &a
 		} else if !in {
 			return nil, nil, lacking(fact.LacksLogin, "needs "+label(thing)+", which is missing here")
+		} else if plain != nil {
+			return nil, nil, plain
 		}
 		for _, name := range places[thing] {
 			give(name, false)
@@ -148,6 +178,57 @@ func buildEnv(host []string, t Traits, fill *strings.Replacer, declared, granted
 	}
 	return env, secrets, nil
 }
+
+const leastSecret = 4 // bytes
+
+// unhidden says why a value cannot be hidden wherever the check prints it, or nil. A short one is part of
+// other words, and one of several lines comes out line by line.
+func unhidden(what, value string) *answer {
+	why := ""
+	switch {
+	case strings.ContainsAny(value, "\r\n"):
+		why = "has several lines"
+	case len(value) < leastSecret:
+		why = "is shorter than " + strconv.Itoa(leastSecret) + " bytes"
+	default:
+		return nil
+	}
+	a := held(BlockEnvironment, "the value of "+what+" "+why+", so it could not be hidden in what the check prints: give another one")
+	return &a
+}
+
+// passwordRe finds the password in the address of a service: in a URL, or user:password@, in its query, and
+// among words of the form name=value.
+var passwordRe = regexp.MustCompile(`://[^/@:\s]*:([^/\s]*)@|^[^/@:\s]*:([^/\s]\S*)@|[?&](?:ssl)?password=([^&#\s]*)|(?:^|\s)(?:ssl)?password\s*=\s*(?:'((?:[^'\\]|\\.)*)'|([^\s']\S*))`)
+
+// imageRe is an image by name, tag and digest.
+var imageRe = regexp.MustCompile(`^[^@\s]*@sha256:[0-9a-f]{64}$`)
+
+// passwords are the ones in an address, as they stand there and as they are typed.
+func passwords(at string) (out []string) {
+	if imageRe.MatchString(at) {
+		return nil
+	}
+	for _, m := range passwordRe.FindAllStringSubmatch(at, -1) {
+		typed := []func(string) (string, error){url.PathUnescape, same, url.QueryUnescape, unquoted, unquoted}
+		for i, v := range m[1:] {
+			if v == "" {
+				continue
+			}
+			out = append(out, v)
+			if t, err := typed[i](v); err == nil && t != v {
+				out = append(out, t)
+			}
+		}
+	}
+	return out
+}
+
+func same(s string) (string, error) { return s, nil }
+
+func unquoted(s string) (string, error) { return escapeRe.ReplaceAllString(s, "$1"), nil }
+
+var escapeRe = regexp.MustCompile(`\\(.)`)
 
 // sockets are where a thing answers that no variable names.
 var sockets = map[string]string{needs.Containers: "/var/run/docker.sock", needs.Database: "/var/run/postgresql"}

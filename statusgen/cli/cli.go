@@ -14,7 +14,11 @@ import (
 	"os/signal"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
+
+	"github.com/medici-finance/assay/statusgen/child"
+	"github.com/medici-finance/assay/statusgen/tree"
 )
 
 // Exit codes. A caller that sees Unchecked must not read it as either answer.
@@ -32,6 +36,7 @@ type Command struct {
 	Takes string // the flags it reads, beyond the common ones
 	Doc   string
 	Run   func(*Call) int
+	Here  bool   // whoever asks is on this computer, and nothing of the answer goes into the repository
 	Write bool   // it changes the repository, so a flag it does not know stops it
 	Args  int    // how many positional arguments it takes; -1 = any
 	Gone  string // why it cannot run: what replaced it
@@ -52,15 +57,23 @@ type Call struct {
 	Now time.Time // zero = the time of each read
 	set map[string]bool
 
-	told map[string]bool // problems of other briefs that were shown
+	told  map[string]bool // problems of other briefs that were shown
+	trees []*tree.Tree    // what this call read
 }
 
-// Main runs the process's own command line.
+// Main runs the process's own command line. After a Ctrl-C it ends by that signal, so that no caller
+// takes what it said for an answer.
 func Main(version string) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	c := &Call{Version: version, Ctx: ctx, In: os.Stdin, Out: os.Stdout, Err: os.Stderr, Env: os.Environ()}
-	return c.Do(os.Args[1:])
+	code := c.Do(os.Args[1:])
+	if ctx.Err() == nil {
+		return code
+	}
+	stop()
+	child.End(syscall.SIGINT)
+	return Unchecked
 }
 
 // Do runs one command line.
@@ -68,6 +81,12 @@ func (c *Call) Do(args []string) int {
 	out := &outlet{Writer: c.Out}
 	c.Out = out
 	code := c.do(args)
+	for _, t := range c.trees {
+		if err := t.Broken(); err != nil { // somebody asked for it after the tree was there
+			code = max(code, c.fail("%s: not everything was read, so this may be wrong: %v", t.Root, err))
+			break
+		}
+	}
 	if out.err != nil {
 		return c.fail("the answer could not be written: %v", out.err)
 	}

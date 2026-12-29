@@ -590,7 +590,7 @@ func (g *GitLabForge) GetPullRequest(repo ForgeRepo, number int) (*PullRequest, 
 	// "merged", a nil value on a State=="closed" MR is "closed-unmerged". Merged mirrors
 	// GitHub's flag from GitLab's own "merged" state, so the merged read does not depend on the
 	// timestamp being populated.
-	out.MergedAt = gitlabTime(mr.MergedAt)
+	out.MergedAt, out.CreatedAt = gitlabTime(mr.MergedAt), gitlabTime(mr.CreatedAt)
 	out.Merged = strings.EqualFold(mr.State, "merged")
 	out.MergeCommitSHA = gitlabMergeCommitSHA(mr.State, mr.MergeCommitSHA, mr.SquashCommitSHA)
 	if out.Merged && mr.MergeUser != nil {

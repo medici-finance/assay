@@ -126,8 +126,10 @@ func nativeErr(err error) error {
 	return err
 }
 
-// nativeFacts gives the briefs of a converted stream their checks and events.
-func (l *loader) nativeFacts(s *Stream) {
+// nativeFacts gives the briefs of a converted stream their checks and events, and returns those of the
+// issue files that it has put away.
+func (l *loader) nativeFacts(s *Stream) map[fact.ID][]fact.Event {
+	shelved := map[fact.ID][]fact.Event{}
 	events := l.native(s)
 	for _, b := range s.Briefs {
 		var err error
@@ -140,9 +142,10 @@ func (l *loader) nativeFacts(s *Stream) {
 	}
 	for id, es := range events {
 		if slices.ContainsFunc(l.shelf, func(b *Brief) bool { return b.ID == id && b.Stream == s && b.Placeholder }) {
-			l.shelved[id] = es
+			shelved[id] = es
 			continue
 		}
 		l.gap(path.Join(s.Path, "records", id.Num()), errors.New("records for a brief that has no file"), true)
 	}
+	return shelved
 }

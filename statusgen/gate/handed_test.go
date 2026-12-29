@@ -7,7 +7,8 @@ import (
 	"github.com/medici-finance/assay/statusgen/tree"
 )
 
-// Work that landed in parts is handed on once the last one is in, also when that brought only the pages.
+// Work that landed in parts is delivered and handed on once the last one is in, also when that brought only
+// the pages.
 func TestHandedInParts(t *testing.T) {
 	named := []string{"src/a.go", "src/b.go", "docs/a.md"}
 	type land struct {
@@ -62,8 +63,8 @@ func TestHandedInParts(t *testing.T) {
 		if got, _, detail := New(w.Tree).Handed(b); got != c.want {
 			t.Errorf("%s: %s %s, want %s", name, got, detail, c.want)
 		}
-		if v := Decide(w.Tree, b.ID, fact.Implemented); len(parts) > 0 && v.Result == fact.Pass {
-			t.Errorf("%s: pages alone deliver nothing", name)
+		if v := Decide(w.Tree, b.ID, fact.Implemented); (v.Result == fact.Pass) != (c.want == fact.Pass) && len(parts) > 0 {
+			t.Errorf("%s: the gate says %s (%+v), and who builds on it hears %s", name, v.Result, v.Reasons, c.want)
 		}
 	}
 }

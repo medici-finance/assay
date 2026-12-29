@@ -162,6 +162,9 @@ type PullRequest struct {
 	// predates this field and reads none of it, so its addition changes no existing
 	// behavior.
 	UpdatedAt string
+	// CreatedAt is when the change was opened (RFC3339), EMPTY where the forge did not say so.
+	// Consumer: cmd/deskread's `change` kind, for statusgen's record of lead times.
+	CreatedAt string `json:",omitempty"`
 	// Body is the change's description text — the source of the one link trailer
 	// (`Brief: <stream>/<NN>` / `Issue: #<N>`). Consumer: cmd/deskflip's security lane,
 	// which resolves the owning brief from the trailer and consults the brief's own

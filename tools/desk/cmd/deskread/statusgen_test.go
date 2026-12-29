@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +12,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/medici-finance/assay/statusgen/forge"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
@@ -73,6 +75,39 @@ func TestStatusgenAsksInWordsThisToolKnows(t *testing.T) {
 	for kind := range ciTransportKinds {
 		if !asked[kind] {
 			t.Errorf("%s is served in CI and statusgen did not ask for it: it is not needed, or this test does not reach it", kind)
+		}
+	}
+}
+
+// TestStatusgenReadsWhenAPullRequestBegan: the reads of this tool say when a pull request was opened,
+// when its commits were made and which branch took it in.
+func TestStatusgenReadsWhenAPullRequestBegan(t *testing.T) {
+	h := newFakeHub(t)
+	for n := range 3 {
+		h.changes[7+n] = hubChange(7+n, nil)
+	}
+	h.changes[9]["baseRefName"] = "release"
+	ciSetup(t, &recSrv{Server: h.Server})
+	for _, known := range []int{0, 8} { // two are read together, and one by itself
+		got, unread := forge.ReadLanded(context.Background(), forge.Need{Repo: ciRepo, Workflow: true, Run: func(_ context.Context, _ string, args ...string) ([]byte, error) {
+			stdout, stderr, _ := runCI(t, args...)
+			if stdout == "" {
+				return nil, errors.New(stderr)
+			}
+			return []byte(stdout), nil
+		}}, "main", time.Time{}, func(n int) bool { return n == known })
+		var want []forge.Landed
+		for n := 7; n < 9; n++ {
+			if n != known {
+				l := forge.Landed{Number: n, Merge: fmt.Sprintf("merge%d", n)}
+				for to, from := range map[*time.Time]int{&l.Began: 2 * n, &l.Opened: 1, &l.Merged: 3} {
+					*to, _ = time.Parse(time.RFC3339, at(from))
+				}
+				want = append(want, l)
+			}
+		}
+		if len(unread) > 0 || !reflect.DeepEqual(got, want) {
+			t.Errorf("without #%d: %+v, want %+v; unread %q", known, got, want, unread)
 		}
 	}
 }

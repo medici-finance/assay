@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 )
 
 // Since is what became of a delivery on the default branch after it landed.
@@ -84,35 +83,31 @@ var (
 	revertsRe  = regexp.MustCompile(`(?m)^Reverts (?:([\w.-]+/[\w.-]+))?#(\d+)\b`)
 )
 
-// sinceLanding reads only when somebody asks, which takes a handoff between two briefs.
-func (t *Tree) sinceLanding(open func() (*catFile, error), busy *sync.Mutex) func(*Brief, *Commit) (Since, error) {
-	known := map[string]Since{}
+// sinceLanding reads only when somebody asks.
+func (t *Tree) sinceLanding() func(*Brief, *Commit) (Since, error) {
+	type answer struct {
+		Since
+		err error
+	}
+	var known memo[string, answer]
 	return func(b *Brief, landing *Commit) (Since, error) {
 		g := t.Landed()
 		if g == nil || g.Err != nil || g.Shallow || len(landing.Parents) == 0 {
 			return Since{}, errors.New("the history does not reach back to before the landing")
 		}
-		meta, err1 := t.fieldsAt(b, landing.Hash)
-		page, err2 := t.PageAt(b, landing)
-		busy.Lock()
-		defer busy.Unlock()
-		k := landing.Hash + b.Path
-		if s, ok := known[k]; ok {
-			return s, nil
-		}
-		cat, err3 := open()
-		if err := errors.Join(err1, err2, err3); err != nil {
-			return Since{}, err
-		}
-		s, err := t.readSince(cat, g, landing, page)
-		if err != nil {
-			return s, err
-		}
-		if page != "" {
-			s.Revision = versionOf(meta)
-		}
-		known[k] = s
-		return s, nil
+		a := known.get(landing.Hash+b.Path, func() (a answer) {
+			meta, err1 := t.fieldsAt(b, landing.Hash)
+			page, err2 := t.PageAt(b, landing)
+			cat, err3 := t.cat()
+			if a.err = errors.Join(err1, err2, err3); a.err != nil {
+				return a
+			}
+			if a.Since, a.err = t.readSince(cat, g, landing, page); a.err == nil && page != "" {
+				a.Revision = versionOf(meta)
+			}
+			return a
+		})
+		return a.Since, a.err
 	}
 }
 
@@ -129,13 +124,13 @@ func (t *Tree) readSince(cat *catFile, g *Git, landing *Commit, page string) (ou
 		}
 	}
 	files := slices.Clone(landing.Files)
-	var after []string
+	var after []*Commit
 	for _, c := range g.Commits {
 		if g.Landing[c] == landing {
 			files = append(files, c.Files...)
 		}
 		if !before[c] {
-			after = append(after, c.Hash)
+			after = append(after, c)
 		}
 	}
 	slices.Sort(files)
@@ -147,22 +142,17 @@ func (t *Tree) readSince(cat *catFile, g *Git, landing *Commit, page string) (ou
 	if len(paths) == 0 {
 		return out, errors.New("the landing changes no file here")
 	}
-	texts, err := cat.get(after)
-	if err != nil {
-		return out, err
-	}
-	for i, h := range after {
-		_, message, _ := strings.Cut(string(texts[i].data), "\n\n")
-		back := t.takesBack(message, landing)
-		if c := g.ByHash[h]; !back && len(c.Parents) > 0 && !slices.ContainsFunc(paths, func(p string) bool { return !slices.Contains(c.Files, p) }) {
-			change, err := changes(cat, c.Parents[0], h, paths)
+	for _, c := range after {
+		back := t.takesBack(c, landing)
+		if !back && len(c.Parents) > 0 && !slices.ContainsFunc(paths, func(p string) bool { return !slices.Contains(c.Files, p) }) {
+			change, err := changes(cat, c.Parents[0], c.Hash, paths)
 			if err != nil {
 				return out, err
 			}
 			back = !slices.ContainsFunc(paths, func(p string) bool { return change[p] != around{made[p].is, made[p].was} })
 		}
 		if back {
-			out.Undone = h
+			out.Undone = c.Hash
 			return out, nil
 		}
 	}
@@ -178,18 +168,27 @@ func (t *Tree) readSince(cat *catFile, g *Git, landing *Commit, page string) (ou
 }
 
 // takesBack: git's own message names the landing or its pull request.
-func (t *Tree) takesBack(message string, landing *Commit) bool {
-	for _, m := range revertedRe.FindAllStringSubmatch(message, -1) {
-		if strings.HasPrefix(landing.Hash, m[1]) {
-			return true
-		}
+func (t *Tree) takesBack(c, landing *Commit) bool {
+	return slices.ContainsFunc(c.reverts, func(r reverted) bool {
+		return r.hash != "" && strings.HasPrefix(landing.Hash, r.hash) ||
+			r.pr != 0 && r.pr == landing.PR && (r.repo == "" || strings.EqualFold(r.repo, t.Repo))
+	})
+}
+
+// reverted is what a commit says that it takes back: another one, or a pull request.
+type reverted struct {
+	hash, repo string
+	pr         int
+}
+
+func (c *Commit) takes(message []byte) {
+	for _, m := range revertedRe.FindAllSubmatch(message, -1) {
+		c.reverts = append(c.reverts, reverted{hash: string(m[1])})
 	}
-	for _, m := range revertsRe.FindAllStringSubmatch(message, -1) {
-		if n, _ := strconv.Atoi(m[2]); n != 0 && n == landing.PR && (m[1] == "" || strings.EqualFold(m[1], t.Repo)) {
-			return true
-		}
+	for _, m := range revertsRe.FindAllSubmatch(message, -1) {
+		n, _ := strconv.Atoi(string(m[2]))
+		c.reverts = append(c.reverts, reverted{repo: string(m[1]), pr: n})
 	}
-	return false
 }
 
 // holds: something of what a landing did to a file is still so in the text of today.

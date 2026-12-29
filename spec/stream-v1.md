@@ -111,6 +111,9 @@ envelope lists `milestone-v1` as a schema or semantic. statusgen then reads
 `docs/streams/<stream>/milestones/` with the loader described in
 [milestone-v1 § Record loader implementation](milestone-v1.md#record-loader-implementation);
 every other stream keeps its legacy reading and its `milestones/` directory is not
-read. The capability remains unadvertised, so until the later milestone-support
-rollout the loader reads no records (coverage stays unknown) on any command, and the
-lint and write paths' tree gate still refuses an opted-in tree.
+read. A list of milestones in the README itself says nothing to statusgen. The capability
+remains unadvertised, so until the later milestone-support rollout the report reads no
+records (coverage stays unknown), and the lint and write paths' tree gate still refuses an
+opted-in tree. The lint and the board do read the records of a neighbouring repository, and
+a query such as `--eligibility` also those here, only to hold back the work that waits for
+them.

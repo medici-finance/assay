@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/medici-finance/assay/statusgen/fact"
+	"github.com/medici-finance/assay/statusgen/report/milestone"
 	"github.com/medici-finance/assay/statusgen/tree"
 )
 
@@ -99,6 +100,7 @@ func (b *Board) decide(landed, unproven map[fact.ID]string) {
 	}
 	nextDoor, unread := b.t.NextDoor()
 	b.Beside = len(unread) > 0
+	waits := milestone.NewWaits(b.t)
 	for _, d := range b.Decisions {
 		br := d.brief
 		status := br.State.Status
@@ -121,8 +123,8 @@ func (b *Board) decide(landed, unproven map[fact.ID]string) {
 		}
 		if open(status) && br.DecisionIssue > 0 {
 			for _, r := range b.gate.Ruled(br.ID).Reasons {
-				if r.Code == "approval-refused" {
-					hold(OnHold, fact.Fail, fmt.Sprintf("#%d", br.DecisionIssue), r.Detail)
+				if r.Code == "approval-refused" || r.Code == "approval-mixed" {
+					hold(OnHold, r.Result, fmt.Sprintf("#%d", br.DecisionIssue), r.Detail)
 				}
 			}
 		}
@@ -150,7 +152,7 @@ func (b *Board) decide(landed, unproven map[fact.ID]string) {
 		if br.Intake != "" {
 			hold(Untriaged, fact.Fail, br.Intake, br.IntakeWhy)
 		}
-		edges := edgeReasons(b.gate, b.t, br)
+		edges := edgeReasons(b.gate, waits, b.t, br)
 		for i := range edges {
 			// Work under way is not taken back because something it waits for slipped.
 			edges[i].Advisory = edges[i].Advisory || status == fact.InProgress

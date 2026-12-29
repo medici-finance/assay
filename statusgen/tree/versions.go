@@ -56,11 +56,10 @@ func (t *Tree) Versions(ctx context.Context, dir string) ([]Version, error) {
 	if err != nil {
 		return nil, err
 	}
-	cat, err := openCat(ctx, t.Root)
+	cat, err := t.cat()
 	if err != nil {
 		return nil, err
 	}
-	defer cat.close()
 	var out []Version
 	for l := range strings.Lines(string(log)) {
 		hash, sec, _ := strings.Cut(strings.TrimSpace(l), " ")

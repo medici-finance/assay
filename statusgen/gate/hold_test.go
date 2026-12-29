@@ -91,7 +91,7 @@ func TestOnlyAHumanLiftsAHoldAndOnlyThatOne(t *testing.T) {
 		"another hold":     {ada, "approve x/01 lift-hold 000000000000", "hold-dropped"},
 		"no hold named":    {ada, "approve x/01 lift-hold", "hold-dropped"},
 		"for the delivery": {ada, "approve x/01 delivery", "hold-dropped"},
-		"with a condition": {ada, lift + " if the remarks are closed", "approval-refused"},
+		"with a condition": {ada, lift + " if the remarks are closed", "approval-mixed"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w, b := heldWorld()
@@ -255,7 +255,7 @@ func TestNoWayRoundTheHoldsOnACard(t *testing.T) {
 		"the approval names no list":            {func(w *world, say cardSay) { say(w, ada, "approve x/01 delivery", hs...) }, nil, "holds-unruled"},
 		"the approval names a shorter list":     {func(w *world, say cardSay) { say(w, ada, "approve x/01 delivery "+tree.HoldsDigest(hs[:1]), hs...) }, nil, "holds-unruled"},
 		"the approval names one hold":           {func(w *world, say cardSay) { say(w, ada, "approve x/01 delivery "+hs[0].Digest(), hs...) }, nil, "holds-unruled"},
-		"the approval has a condition":          {func(w *world, say cardSay) { say(w, ada, line+" once A5 is fixed", hs...) }, nil, "approval-refused"},
+		"the approval has a condition":          {func(w *world, say cardSay) { say(w, ada, line+" once A5 is fixed", hs...) }, nil, "approval-mixed"},
 		"the design was approved with the list": {func(w *world, say cardSay) { say(w, ada, strings.Replace(line, "delivery", "design", 1), hs...) }, nil, "holds-unruled"},
 		"an app answers":                        {func(w *world, say cardSay) { say(w, builder, line, hs...) }, nil, "holds-unruled"},
 		"a stranger answers":                    {func(w *world, say cardSay) { say(w, mallory, line, hs...) }, nil, "holds-unruled"},

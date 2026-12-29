@@ -13,9 +13,12 @@ type HeadsEnvelope struct {
 	Repo     string   `json:"repo"`
 	Complete bool     `json:"complete"`
 	Heads    []string `json:"heads"`
+	// Commits is the commit that each head points to, by its full ref. An older writer leaves it out,
+	// so a head that is not in it is one whose commit is not known.
+	Commits map[string]string `json:"commits,omitempty"`
 }
 
-func ParseHeadsEnvelope(data []byte, repo string) ([]string, error) {
+func ParseHeadsEnvelope(data []byte, repo string) (*HeadsEnvelope, error) {
 	var env HeadsEnvelope
 	if err := json.Unmarshal(data, &env); err != nil {
 		return nil, fmt.Errorf("cannot parse branch advertisement: %w", err)
@@ -30,5 +33,5 @@ func ParseHeadsEnvelope(data []byte, repo string) ([]string, error) {
 		}
 		seen[head] = true
 	}
-	return env.Heads, nil
+	return &env, nil
 }

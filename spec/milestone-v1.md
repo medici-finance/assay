@@ -352,14 +352,15 @@ coordinated readers are qualified.
 
 ## Record loader implementation
 
-statusgen milestone discovery (`statusgen/tree/list.go`) is the record reader for §2–§3.
+`statusgen/report/milestone/plan.go` is the record reader for §2–§3.
 It is not advertised: statusgen's reader-capabilities document still omits
-`milestone-v1`. The loader assesses each opted-in stream's `reader-requirements`
+`milestone-v1`. The report assesses each opted-in stream's `reader-requirements`
 against that same advertisement before reading anything, so until the capability is
-advertised every command that loads streams leaves the records unread and the
-stream's milestone coverage unknown. Separately, the lint and write paths' tree gate
-refuses an opted-in tree. Graph, readiness, report and acceptance consumers are
-later work; the loader grants no dispatch, approval or acceptance.
+advertised it leaves the records unread and the stream's milestone coverage unknown.
+The board and the lint read the records only to hold work back, never to let it start,
+so they don't wait for the advertisement. Separately, the lint and write paths' tree
+gate still refuses an opted-in tree, so today those read records only in a neighbouring
+repository, while a query such as `--eligibility` also reads the ones here. The loader grants no dispatch, approval or acceptance.
 
 **Opt-in.** A stream opts in only through its README's top-level `reader-requirements`
 envelope: any required operation that lists `milestone-v1` as a schema or semantic.
@@ -414,10 +415,17 @@ or private repository names behind unpublished aliases enter the plan.
 
 ## Combined graph implementation
 
-statusgen builds the §4–§5 combined graph in `statusgen/report/milestone/plan.go`, from the
-scanned briefs with their own `depends` and `requires-milestones`, the loaded milestone
-records, and a contributor's state at its own root's selected source snapshot. It does not
-fetch, claim, approve or write. It runs after every root is read, so a cycle that crosses roots is visible.
+statusgen builds the §4–§5 combined graph from the scanned briefs with their own `depends`
+and `requires-milestones`, the loaded milestone records, and a contributor's state at its own
+root's selected source snapshot. It does not fetch, claim, approve or write. The report's
+graph (`statusgen/report/milestone/graph.go`) covers one repository, and what lies in another
+is `unknown` to it. The board and the lint (`waits.go` there) also follow a reference into the
+neighbouring repositories, so a cycle that crosses roots is visible.
+
+**Neighbouring repositories.** A repository is read from its checkout next to this one, under
+the alias that `docs/streams/graph-repos.yaml` gives it. It is not opened, and what is asked of
+it is `unknown`, when the register does not publish its name, when this repository can be read
+by people who may not know of the other one, or when the checkout names itself otherwise.
 
 **Edges.** A brief points to each brief it `depends` on and to each milestone version it
 lists in `requires-milestones`. A milestone points to each contributor and to each
@@ -437,15 +445,18 @@ record's own coverage unknowns are carried with it.
 **Start gates.** The graph supplies a brief's own explicit requirements. The
 readiness integration below resolves those through current receipt observations.
 Without such observations the graph's known blockers stay unsatisfied and absent
-acceptance stays could-not-check. While `milestone-v1` is unadvertised, records
-remain unread and every requirement stays could-not-check. No final-only
-requirement is inherited by a contributor.
+acceptance stays could-not-check. No requirement is met until a receipt can be read.
+No final-only requirement is inherited by a contributor.
 
-**Cycles.** Strongly connected components over the combined edge set are reported. A
-cycle that passes through a milestone, including a brief requiring its own containing
-milestone and an indirect cycle across roots, is a lint PROBLEM, and the brief's gate
-on that milestone is typed `cycle`. Brief-only `depends` cycles stay with the existing
-wave check.
+**Cycles.** A cycle that passes through a milestone, including a brief requiring its own
+containing milestone and an indirect cycle across roots, is a lint PROBLEM on the stream that
+owns the milestone and on each brief that waits for it, and the board holds such a brief. A
+brief that is `verified`, `done` or `withdrawn` waits for nothing. Brief-only `depends` cycles
+stay with their own check.
+
+**Missing records.** A brief that names a milestone without a record of that exact version is
+a lint PROBLEM. When it could not be told whether there is one, the lint says
+`could-not-check`. The board holds the brief in both cases.
 
 **Collisions.** A logical brief key claimed by more than one scanned brief (two roots
 whose registries resolve to one cell and alias, sharing a stream and number) never picks
@@ -458,7 +469,7 @@ at the milestone they come from, and deduplicated, so a lattice of shared prereq
 stays linear in the records. A start gate's hold reason lists at most 20 entries and
 counts the rest.
 
-`TestPlan` in `statusgen/report/milestone` exercises this contract.
+`TestPlan` and `TestMilestonesNextDoor` in `statusgen/report/milestone` exercise this contract.
 Exporting milestone nodes from `--graph`, stream and deskboard views, dispatch
 checks and report views remain later work; acceptance/readiness follow below.
 
