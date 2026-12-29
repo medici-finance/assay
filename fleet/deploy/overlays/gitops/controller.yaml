@@ -28,6 +28,7 @@ spec:
             # With MODEL_LOGIN=subscription in fleet.env, this in place of the two lines above:
             # - name: CLAUDE_CODE_OAUTH_TOKEN
             #   valueFrom: {secretKeyRef: {name: fleet-model, key: subscription-token}}
+            # With MODEL_LOGIN=codex neither is needed: take the two lines out, and see kustomization.yaml.
           volumeMounts:
             - {name: database-ca, mountPath: /etc/fleet/database, readOnly: true}
       volumes:

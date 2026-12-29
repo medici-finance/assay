@@ -13,6 +13,8 @@
 #                                   --set FORGE_APP_ID=... --set FORGE_INSTALLATION_ID=...
 #   MODEL_KEY   / MODEL_KEY_FILE, or with --set MODEL_LOGIN=subscription:
 #   CLAUDE_CODE_OAUTH_TOKEN / CLAUDE_CODE_OAUTH_TOKEN_FILE, which "claude setup-token" makes
+#   With --set MODEL_LOGIN=codex there is no model key; it asks for the CODEX_POOL_ settings that are missing, and for
+#   OPENBAO_CA_FILE (PEM), only if no public authority signed OpenBao's certificate; give it again to change it
 #   REVIEWER_FORGE_APP_KEY_FILE, only with --set REVIEWER=...
 # On a GitLab server (--set FORGE=gitlab --set FORGE_URL=https://...) instead of App keys:
 #   FORGE_TOKEN / FORGE_TOKEN_FILE and, with --set REVIEWER=..., REVIEWER_FORGE_TOKEN / REVIEWER_FORGE_TOKEN_FILE
@@ -25,7 +27,7 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"
-usage() { sed -n '2,29s/^# \{0,1\}//p' "$0"; exit 2; }
+usage() { sed -n '2,31s/^# \{0,1\}//p' "$0"; exit 2; }
 context= test= image= sets= renew= merging= timeout=300s
 while [ $# -gt 0 ]; do
   case $1 in
@@ -94,6 +96,45 @@ fi
 if [ -z "$test$gitlab" ] && { [ -n "${FORGE_APP_KEY_FILE:-}" ] || has FORGE_APP_KEY; }; then
   live+=$'\n'"FORGE_APP_KEY_FILE=/etc/fleet/forge/app.pem"
 fi
+# The logins of Codex are in OpenBao, so what is needed here is the way to them.
+login=$(setting MODEL_LOGIN) codex=
+if [ "$login" = codex ]; then
+  [ -z "$test" ] || die "the test cluster has a fake model, which Codex cannot use"
+  codex=1
+  # want KEY PROMPT DEFAULT: a setting that Codex needs, from --set, the cluster or the terminal.
+  want() {
+    [ -z "$(setting "$1")" ] || return 0
+    local value=
+    if [ -t 0 ]; then read -r -p "$2${3:+ [$3]}: " value; value=${value:-$3}; fi
+    [ -n "$value" ] || die "MODEL_LOGIN=codex also needs --set $1=..., $2"
+    sets+="$1=$value"$'\n'
+  }
+  known=$(setting CODEX_POOL_ADDR)
+  want CODEX_POOL_ADDR "the address of OpenBao, as https://bao.example.com:8200" ""
+  if [ -z "$known" ] && [ -z "${OPENBAO_CA_FILE:-}" ] && [ -t 0 ]; then
+    read -r -p "the file with OpenBao's CA (PEM), or Enter if a public authority signed its certificate: " OPENBAO_CA_FILE
+  fi
+  want CODEX_POOL_ROLE "the role for the fleet in OpenBao" ""
+  want CODEX_POOL_AUDIENCE "the audience which that role asks for" openbao
+  want CODEX_POOL_MOUNT "where the KV version 2 store is mounted" ""
+  want CODEX_POOL_PATH "the path of the pool in it" pool
+  printf %s "$(setting CODEX_POOL_AUDIENCE)" | grep -qE '^[A-Za-z0-9._:/-]+$' || die "CODEX_POOL_AUDIENCE has a character that does not belong there"
+  if [ -n "${OPENBAO_CA_FILE:-}" ]; then
+    openssl x509 -in "$OPENBAO_CA_FILE" -noout 2>/dev/null || die "OPENBAO_CA_FILE: $OPENBAO_CA_FILE holds no certificate"
+    sets+=$'CODEX_POOL_CA_FILE=/etc/fleet/openbao/ca.crt\n'
+  fi
+  # The model that is there by default is one of Anthropic.
+  case $sets in MODEL=*|*$'\n'MODEL=*) ;; *) case $(setting MODEL) in ""|claude-*) sets+=$'MODEL=\n' ;; esac ;; esac
+  case $(setting MODEL) in claude-*) die "MODEL is one of Anthropic: name one that Codex can use, or --set MODEL= and Codex chooses" ;; esac
+  # Codex chooses, or the price is not known: then money cannot be counted.
+  case $(setting MODEL):$(setting MODEL_PRICES) in
+    :*) priced= ;;
+    *:*"\"$(setting MODEL)\""*) priced=1 ;;
+    *) priced= ;;
+  esac
+  [ -n "$priced" ] || want CODEX_RUNS_PER_DAY "how many builds and reviews may start in a day, as the price of the model is not known" ""
+  [ -z "$priced" ] || [ -z "$(setting CODEX_RUNS_PER_DAY)" ] || die "MODEL_PRICES has the price, so the day's money is the limit; add --set CODEX_RUNS_PER_DAY="
+fi
 # Later lines win.
 printf '%s\n%s' "$live" "$sets" | awk -F= 'NF>1 && $1!="" {v[$1]=$0} END {for (k in v) print v[k]}' >"$tmp/settings.env"
 if [ -z "$test" ] && ! grep -qE '^FLEET_REPO=.+' "$tmp/settings.env"; then
@@ -114,7 +155,17 @@ if grep -q '^FORGE_APP_KEY_FILE=.' "$tmp/settings.env"; then
 fi
 {
   echo "resources: [$overlay]"
-  [ -z "$database" ] || echo "components: [$database]"
+  [ -z "$database" ] || echo "components: [$database${codex:+, ../components/openbao}]"
+  if [ -n "$codex" ]; then
+    cat <<EOF
+patches:
+  - patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: {name: fleet-controller, namespace: fleet}
+      spec: {template: {spec: {volumes: [{name: openbao-token, projected: {sources: [{serviceAccountToken: {path: token, audience: "$(setting CODEX_POOL_AUDIENCE)", expirationSeconds: 600}}]}}]}}}
+EOF
+  fi
   if [ -s "$tmp/settings.env" ]; then
     echo "generatorOptions: {disableNameSuffixHash: true}"
     echo "configMapGenerator: [{name: fleet-config, namespace: fleet, behavior: merge, envs: [settings.env]}]"
@@ -145,13 +196,13 @@ if [ -n "$gitlab" ]; then
   [ -z "${FORGE_CA_FILE:-}${FORGE_CA:-}" ] || ask FORGE_CA "Certificate"
 elif [ -z "$test" ] && [ -n "${FORGE_APP_KEY_FILE:-}" ]; then ask FORGE_APP_KEY "GitHub App key"
 elif ! has FORGE_APP_KEY; then ask FORGE_TOKEN "Forge token"; fi
-login=$(setting MODEL_LOGIN)
 case $login in
   subscription)
     [ -z "$test" ] || die "the test cluster has a fake model, which takes no subscription"
     ask CLAUDE_CODE_OAUTH_TOKEN "Token of your Claude subscription, from \"claude setup-token\"" ;;
   ""|key) ask MODEL_KEY "Model API key" ;;
-  *) die "MODEL_LOGIN must be key or subscription" ;;
+  codex) ;;
+  *) die "MODEL_LOGIN must be key, subscription or codex" ;;
 esac
 # Each of the two works in one place only, and the wrong one would show only once a job runs.
 if [ -f "$tmp/new/MODEL_KEY" ]; then
@@ -205,6 +256,9 @@ if [ -f "$tmp/pull.json" ]; then
   done
   echo "secret fleet-pull: set in fleet and fleet-work"
 fi
+if [ -n "$codex" ] && [ -n "${OPENBAO_CA_FILE:-}" ]; then
+  k -n fleet create configmap fleet-openbao-ca --from-file=ca.crt="$OPENBAO_CA_FILE" --dry-run=client -o yaml | k apply -f - >/dev/null
+fi
 k label --overwrite namespace fleet fleet-work app.kubernetes.io/part-of=assay-fleet >/dev/null
 if [ -n "$(ls "$tmp/new")" ]; then
   if [ -z "$have" ] && [ -z "$(k -n fleet get secret fleet-secrets --ignore-not-found -o name)" ]; then
@@ -255,3 +309,4 @@ Open the board:   kubectl --context $context -n fleet port-forward service/fleet
 Operator token:   kubectl --context $context -n fleet get secret fleet-secrets -o go-template='{{.data.OPERATOR_TOKEN | base64decode}}'
 Check isolation:  $here/test/netpol.sh --context $context
 EOF
+[ -z "$codex" ] || echo "Add a login:      $here/codex-login.sh --context $context LOGIN"

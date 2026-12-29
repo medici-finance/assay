@@ -5,6 +5,10 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
   - ../../base
+# With MODEL_LOGIN=codex. It mounts a service account token for OpenBao, whose audience is "openbao" unless you patch it, and the CA from
+# ca.crt in a ConfigMap fleet-openbao-ca, which you make. Set the CODEX_POOL_ names of base/fleet.env in fleet.env here.
+# components:
+#   - ../../components/openbao
 configMapGenerator:
   - name: fleet-config
     namespace: fleet
