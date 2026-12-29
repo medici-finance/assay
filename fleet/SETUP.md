@@ -64,6 +64,8 @@ statuses* were added gets them only once you accept them on the page of the inst
 * If the rule names the App that a check has to come from, one of the same name from elsewhere does not count.
 * They ran on the pull request, not on the merge with `main` that lands. On that one the fleet runs the checks of the brief. "Require branches to be up to
   date" is therefore not kept.
+* On a repository with rules of its own, look at three places before the first job: the bypass list of **every** ruleset on `main`, *Restrict who can push* in the
+  classic protection, and checks that ask for something the brief does not, such as a changelog entry. The builder is told to add one as the repository's README says.
 * The rules *Require workflows to pass* and those about code scanning, quality and coverage cannot be read this way. With one of them on `main` nothing lands, and the job names the rule.
 
 For each App, note the **App ID** (on its settings page), the **installation ID** (the number at the end of the address when you open

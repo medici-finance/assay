@@ -26,13 +26,13 @@ func TestFirstMessage(t *testing.T) {
 // code has to be called.
 func TestTheBuilderMayChangeWhatTheWorkNeeds(t *testing.T) {
 	p := systemPrompt("build")
-	for _, want := range []string{"it is often not complete", "Also change the program source that the work needs", "makes the work wait for a person", "go through the tasks of the brief one by one"} {
+	for _, want := range []string{"it is often not complete", "Also change the program source that the work needs", "such as a new file under changelog/", "makes the work wait for a person", "go through the tasks of the brief one by one"} {
 		if !strings.Contains(p, want) {
 			t.Errorf("the builder is not told %q", want)
 		}
 	}
 	const text = "---\nfiles:\n  - cmd/a/new.go\n---\n"
-	if why := brief.Undeclared(text, []string{"cmd/a/new.go", "cmd/a/main.go", "docs/a.md", "cmd/a/new_test.go"}, []string{"cmd/a/main.go", "docs/a.md"}); why != "" {
+	if why := brief.Undeclared(text, []string{"cmd/a/new.go", "cmd/a/main.go", "docs/a.md", "cmd/a/new_test.go", "changelog/a.md"}, []string{"cmd/a/main.go", "docs/a.md"}); why != "" {
 		t.Errorf("the controller holds what the builder may do: %s", why)
 	}
 	for _, p := range []string{"cmd/a/main_test.go", "run.sh", "a.json", "Makefile"} {
