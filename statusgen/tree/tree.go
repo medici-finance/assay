@@ -2,7 +2,9 @@
 package tree
 
 import (
+	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/medici-finance/assay/deskcore/issueflow"
@@ -58,6 +60,7 @@ type Tree struct {
 	erased   func(*Brief) ([]Erased, error)
 	names    func(*Brief) []string // where its page has been
 	logged   map[fact.ID][]legacy.Outcome
+	failed   *failure
 	read     func(p string) ([]byte, error)
 }
 
@@ -77,10 +80,44 @@ type Proposal struct {
 	Unread string // why the text was not read; what it delivers is not known then
 }
 
+// failure keeps the first read of this repository that git broke off.
+type failure struct {
+	mu   sync.Mutex
+	err  error
+	cat  *catFile
+	none bool // there is no history that it could fail to read
+}
+
+func (f *failure) note(what string, err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err != nil && f.err == nil {
+		f.err = fmt.Errorf("%s: %w", what, err)
+	}
+}
+
+// Broken says that git failed in a read of this repository, also in one that somebody asked for after
+// the tree was loaded. It belongs to no file, so what the tree says of any brief may be wrong. What git
+// fails to tell of a repository next door is not in it: that one need not be there.
+func (t *Tree) Broken() error {
+	f := t.failed
+	if f == nil {
+		return nil
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.none {
+		return nil
+	} else if f.err == nil && f.cat != nil {
+		return f.cat.broken(nil)
+	}
+	return f.err
+}
+
 // Gap is something that should have been readable and was not.
 type Gap struct {
 	Path, Why string
-	Blocks    bool // the board would be wrong without it
+	Blocks    bool // the board would be wrong without it; Load says why where it would not be
 }
 
 // About is a file of a stream, or an entry that only its own register reads. Any other source is

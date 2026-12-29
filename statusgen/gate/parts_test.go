@@ -80,6 +80,18 @@ func TestThePartsCountTogether(t *testing.T) {
 			w.SinceBy(nil)
 		}, fact.Unknown, "still stands is not known"},
 		"nobody read what the part changes": {func(w *world, b *tree.Brief) { part(w, b, code).Files = nil; here(w, b, page) }, fact.Unknown, "changes was not read"},
+		"not every commit of the part is there": {func(w *world, b *tree.Brief) {
+			m := part(w, b, "docs/b.md")
+			m.Parents = append(m.Parents, "nobody has it")
+			here(w, b, page)
+		}, fact.Unknown, "changes was not read"},
+		"not every commit of the last one is there": {func(w *world, b *tree.Brief) {
+			part(w, b, code)
+			m := here(w, b, page)
+			m.Parents = append(m.Parents, "nobody has it")
+		}, fact.Unknown, "not every file that it changes was read"},
+		"nobody can find a part": {func(w *world, b *tree.Brief) { part(w, b, code); covers(b, "zz#9"); here(w, b, page) }, fact.Unknown,
+			"zz#9 a part of the work, and the register here does not say which repository that is"},
 		"the brief was taken back with its code": {func(w *world, b *tree.Brief) {
 			part(w, b, code)
 			w.state(b, fact.Implemented)

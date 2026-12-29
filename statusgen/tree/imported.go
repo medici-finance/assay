@@ -30,7 +30,7 @@ func (l *loader) asConverted(g *Git) {
 	}
 	old, err := l.t.listed(g.first.Hash)
 	if err != nil {
-		l.gap(streamsDir, fmt.Errorf("the conversion of the board in %s: %w", g.first.Hash[:9], err), true)
+		l.t.failed.note("the conversion of the board in "+g.first.Hash[:9], err)
 		return
 	}
 	was, now := map[fact.ID]string{}, map[fact.ID]string{}

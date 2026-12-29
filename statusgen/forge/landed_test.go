@@ -19,7 +19,7 @@ func TestReadLanded(t *testing.T) {
 		return fmt.Sprintf(`{"number":%d,"baseRef":"main","mergedAt":%q,"updatedAt":%q}`, n, at, at)
 	}
 	items := func(of ...string) string {
-		return `{"schema":1,"items":[` + strings.Join(of, ",") + `],"partial":[{"repo":"acme/app","number":8,"reason":"gone"}]}`
+		return `{"schema":1,"items":[` + strings.Join(of, ",") + `],"partial":[{"repo":"acme/app","number":8,"reason":"gone\nfor good"}]}`
 	}
 	change := func(n, opened, merged int) string {
 		return fmt.Sprintf(`{"repo":"acme/app","number":%d,"change":{"number":%d,"createdAt":%q,"mergedAt":%q,"mergeCommitSha":"m%d"}}`, n, n, day(opened).Format(time.RFC3339), day(merged).Format(time.RFC3339), n)
@@ -44,8 +44,8 @@ func TestReadLanded(t *testing.T) {
 		"no commits":             {map[string]string{"changes": two, "change": both}, nil, "change-commits: refused"},
 		"too many commits":       {map[string]string{"changes": two, "change": both, "change-commits": items(commits(7, true, late), commits(9, false, early))}, []Landed{seven, bare}, ""},
 		"one has no date":        {map[string]string{"changes": two, "change": both, "change-commits": items(commits(7, true, late), commits(9, true, early, ""))}, []Landed{seven, bare}, ""},
-		"not the commits of one": {map[string]string{"changes": list(false, pr(8, 7), pr(7, 6)), "change": items(change(7, 5, 6), change(8, 5, 7)), "change-commits": items(commits(7, true, late))}, []Landed{seven, {8, "m8", time.Time{}, day(5), day(7), "gone"}}, ""},
-		"one is not read":        {map[string]string{"changes": list(false, pr(8, 7), pr(7, 6)), "change": items(change(7, 5, 6)), "change-commits": items(commits(7, true, late))}, []Landed{seven}, "#8: gone"},
+		"not the commits of one": {map[string]string{"changes": list(false, pr(8, 7), pr(7, 6)), "change": items(change(7, 5, 6), change(8, 5, 7)), "change-commits": items(commits(7, true, late))}, []Landed{seven, {8, "m8", time.Time{}, day(5), day(7), "gone for good"}}, ""},
+		"one is not read":        {map[string]string{"changes": list(false, pr(8, 7), pr(7, 6)), "change": items(change(7, 5, 6)), "change-commits": items(commits(7, true, late))}, []Landed{seven}, "#8: gone for good"},
 		"no branch is told":      {map[string]string{"changes": list(false, strings.Replace(pr(8, 7), "main", "", 1), pr(7, 6)), "change": items(change(7, 5, 6)), "change-commits": items(commits(7, true, late))}, []Landed{seven}, "#8: the list does not say when and into which branch it was merged"},
 		"the list ends":          {map[string]string{"changes": list(true, pr(5, 5))}, nil, "only the 1 merged pull requests that changed last were read"},
 		"it ends far back":       {map[string]string{"changes": list(true, pr(5, 5), pr(3, 2))}, nil, ""},

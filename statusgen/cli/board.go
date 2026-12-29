@@ -65,6 +65,10 @@ func (c *Call) regenerate(root string) int {
 		c.note("claims are unknown, so the queue also lists work somebody may have started: %s", b.Claims.Why)
 	}
 	w, out := c.writer(t), pages(t, b)
+	if t.Broken() != nil { // Do says how
+		c.say("%s: nothing written", root)
+		return Unchecked
+	}
 	for _, rel := range slices.Sorted(maps.Keys(out)) {
 		text := out[rel]
 		old, err := os.ReadFile(filepath.Join(root, rel))

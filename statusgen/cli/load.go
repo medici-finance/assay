@@ -100,6 +100,7 @@ func (c *Call) tree(root string, w want) (*tree.Tree, error) {
 	if err != nil {
 		return nil, err
 	}
+	c.trees = append(c.trees, t)
 	if c.Command.Write || w.change { // a report on its own says what it did not read
 		if err := c.understood(t); err != nil {
 			return nil, err
@@ -271,28 +272,23 @@ func (c *Call) deskgit(root string, args ...string) (string, error) {
 // The program starts in dir, or where this one stands if dir is empty. One that is told the root as an
 // argument gets no dir, or an absolute root: a relative one would count twice.
 func (c *Call) output(dir, name, verb string, program func(context.Context) *exec.Cmd) (string, error) {
-	told, done := runner.Told(c.Ctx)
-	defer done()
-	ctx, cancel := context.WithTimeout(told, readTimeout)
-	defer cancel()
-	cmd := program(ctx)
-	if name != "git" {
-		if err := forge.Own(cmd); err != nil {
-			return "", err
+	var out []byte
+	err := runner.Within(c.Ctx, readTimeout, name+" "+verb, func(ctx context.Context) (err error) {
+		cmd := program(ctx)
+		if name != "git" {
+			if err := forge.Own(cmd); err != nil {
+				return err
+			}
 		}
-	}
-	cmd.Dir = dir
-	cmd.Env = append(tree.GitEnv(c.Env), "GIT_TERMINAL_PROMPT=0")
-	runner.EndWhole(cmd, c.In)
-	cmd.WaitDelay = time.Second
-	out, err := cmd.Output()
+		cmd.Dir = dir
+		cmd.Env = append(tree.GitEnv(c.Env), "GIT_TERMINAL_PROMPT=0")
+		runner.EndWhole(cmd, c.In)
+		cmd.WaitDelay = time.Second
+		out, err = cmd.Output()
+		return err
+	})
 	var exit *exec.ExitError
-	switch {
-	case errors.Is(ctx.Err(), context.Canceled):
-		err = fmt.Errorf("%s %s: this program was told to end", name, verb)
-	case ctx.Err() != nil:
-		err = fmt.Errorf("%s %s: no answer in %s", name, verb, readTimeout)
-	case errors.As(err, &exit):
+	if errors.As(err, &exit) {
 		msg, _, _ := strings.Cut(strings.TrimSpace(string(exit.Stderr)), "\n")
 		if name != "git" {
 			msg = forge.Said(string(exit.Stderr))
