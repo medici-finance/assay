@@ -461,11 +461,13 @@ func (f *Fake) github(r *http.Request, rest, who string, text func(string) strin
 	return says(404, "Not Found")
 }
 
-var quickAction = regexp.MustCompile(`(?m)^/[a-z_]+.*\n?`)
+// quickAction is stricter than GitLab, which only takes a slash in the first column: here nothing that can't be seen hides a command, as
+// somebody may take it away before GitLab looks.
+var quickAction = regexp.MustCompile(`(?im)^[\p{C}\p{Z}\x{34f}\x{115f}\x{3164}\x{fe0f}]*/[a-z_]+.*\n?`)
 
 // commands does with a text what GitLab does: it takes out the lines that are commands, and runs them.
 func (c *Change) commands(s string) string {
-	s = strings.ReplaceAll(s, "\r", "")
+	s = strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(s)
 	c.Commands = append(c.Commands, quickAction.FindAllString(s, -1)...)
 	return quickAction.ReplaceAllString(s, "")
 }

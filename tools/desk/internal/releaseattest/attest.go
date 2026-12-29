@@ -95,6 +95,13 @@ var (
 	oidIssuerV1 = asn1.ObjectIdentifier{1, 3, 6, 1, 4, 1, 57264, 1, 1}
 )
 
+// Fulcio certificate extensions saying which commit the workflow built and in which
+// run, both DER-encoded UTF8Strings.
+var (
+	oidSourceDigest = asn1.ObjectIdentifier{1, 3, 6, 1, 4, 1, 57264, 1, 13}
+	oidRunURI       = asn1.ObjectIdentifier{1, 3, 6, 1, 4, 1, 57264, 1, 21}
+)
+
 // embeddedTrustedRoot is the public-good Sigstore trusted root, byte-identical
 // to the TUF target `trusted_root.json` (sha256
 // 6494e21ea73fa7ee769f85f57d5a3e6a08725eae1e38c755fc3517c9e6bc0b66) served by
@@ -120,6 +127,12 @@ type Signer struct {
 	Workflow   string // repo-relative workflow path
 	Ref        string // the git ref the workflow ran at
 	LogIndex   int64  // the Rekor log index of the verified entry
+
+	// What the certificate says about the run. Commit and RunURI are "" when it does
+	// not say; Verify does not judge them, so a caller that needs them checks them.
+	Commit string // the commit the workflow built
+	RunURI string // the workflow run
+	Time   int64  // when the log recorded the signature, in Unix seconds
 }
 
 // Verify verifies an attestation bundle for an artifact whose sha256 is
@@ -363,7 +376,8 @@ func verifyAttestation(raw []byte, digestHex string, pol signerPolicy, tr Root) 
 	want := strings.ToLower(digestHex)
 	for _, s := range st.Subject {
 		if strings.ToLower(s.Digest["sha256"]) == want {
-			return Signer{Repository: pol.repo, Workflow: pol.workflow, Ref: ref, LogIndex: logIndex}, nil
+			return Signer{Repository: pol.repo, Workflow: pol.workflow, Ref: ref, LogIndex: logIndex,
+				Commit: extensionText(leaf, oidSourceDigest), RunURI: extensionText(leaf, oidRunURI), Time: signedAt.Unix()}, nil
 		}
 	}
 	return Signer{}, fmt.Errorf("attestation has no subject with sha256 %s — these bytes are not the bytes the release workflow attested", want)
@@ -535,4 +549,20 @@ func checkIdentity(leaf *x509.Certificate, pol signerPolicy) (string, error) {
 			san, pol.repo, pol.workflow, strings.Join(pol.refs, " or "))
 	}
 	return ref, nil
+}
+
+// extensionText returns the UTF8String in the leaf's extension id, or "" when the leaf
+// has no such extension or it is not one.
+func extensionText(leaf *x509.Certificate, id asn1.ObjectIdentifier) string {
+	for _, ext := range leaf.Extensions {
+		if !ext.Id.Equal(id) {
+			continue
+		}
+		var s string
+		if rest, err := asn1.UnmarshalWithParams(ext.Value, &s, "utf8"); err != nil || len(rest) != 0 {
+			return ""
+		}
+		return s
+	}
+	return ""
 }

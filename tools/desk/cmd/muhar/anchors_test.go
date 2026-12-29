@@ -22,15 +22,15 @@ import (
 // The guard below runs on every PR (it is a plain `go test` in tools/desk): it finds
 // every muhar spec in the repo and dry-runs each control and mutation edit against the
 // file it names, with the same applyEdit the harness uses. It never runs a suite, so
-// it costs file reads only; whether a planted mutation is CAUGHT stays truth-suite's.
+// it costs file reads only; whether a planted mutation is CAUGHT stays truth-suite's, and
+// whether it compiles is checked in compiles_test.go.
 
-// staleAnchors walks root for muhar specs and returns how many it found plus one
-// problem line per edit that cannot land. A relative spec `file` resolves against the
-// directory of the nearest go.mod above the spec — the module dir muhar is run from.
-func staleAnchors(root string) (int, []string, error) {
-	var specs int
-	var problems []string
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+// walkSpecFiles calls visit for every muhar spec under root, with its path below root and the
+// directory of the nearest go.mod above it: the module dir muhar is run from, against which a
+// relative `file` resolves. modDir is empty when there is none. A file with a spec's keys that
+// does not decode as one is visited with an error.
+func walkSpecFiles(root string, visit func(rel, modDir string, s spec, err error)) error {
+	return filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -55,18 +55,32 @@ func staleAnchors(root string) (int, []string, error) {
 			// a spec muhar would refuse — report it rather than drop it from the count.
 			var obj map[string]json.RawMessage
 			if json.Unmarshal(data, &obj) == nil && (obj["mutations"] != nil || obj["control"] != nil) {
-				problems = append(problems, fmt.Sprintf("%s: carries spec keys but does not decode as a muhar spec: %v", rel, err))
+				visit(rel, "", s, err)
 			}
 			return nil
 		}
-		if !looksLikeSpec(s) {
-			return nil
+		if looksLikeSpec(s) {
+			modDir, _ := moduleDir(root, filepath.Dir(path))
+			visit(rel, modDir, s, nil)
+		}
+		return nil
+	})
+}
+
+// staleAnchors walks root for muhar specs and returns how many it found plus one
+// problem line per edit that cannot land.
+func staleAnchors(root string) (int, []string, error) {
+	var specs int
+	var problems []string
+	err := walkSpecFiles(root, func(rel, modDir string, s spec, err error) {
+		if err != nil {
+			problems = append(problems, fmt.Sprintf("%s: carries spec keys but does not decode as a muhar spec: %v", rel, err))
+			return
 		}
 		specs++
-		modDir, ok := moduleDir(root, filepath.Dir(path))
-		if !ok {
+		if modDir == "" {
 			problems = append(problems, fmt.Sprintf("%s: no go.mod above the spec to resolve its files against", rel))
-			return nil
+			return
 		}
 		edits := s.Mutations
 		if s.Control.File == "" {
@@ -95,7 +109,6 @@ func staleAnchors(root string) (int, []string, error) {
 				problems = append(problems, fmt.Sprintf("%s: %v", rel, err))
 			}
 		}
-		return nil
 	})
 	sort.Strings(problems)
 	return specs, problems, err

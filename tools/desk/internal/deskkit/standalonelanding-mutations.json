@@ -28,7 +28,7 @@
     {
       "name": "a repository name with dots or empty parts is taken",
       "file": "internal/deskkit/standalonelanding.go",
-      "old": "\t\tif !landingSegment.MatchString(s) {\n\t\t\treturn nil, fmt.Errorf(\"bad repository name %q\", cfg.Repository)",
+      "old": "\t\tif !landingSegment.MatchString(s) {\n\t\t\treturn nil, fmt.Errorf(\"bad repository name %+q\", cfg.Repository)",
       "new": "\t\tif s == \"x y\" {\n\t\t\treturn nil, fmt.Errorf(\"bad repository name %q\", cfg.Repository)"
     },
     {
@@ -46,8 +46,8 @@
     {
       "name": "an error is cut before the credential is hidden",
       "file": "internal/deskkit/standalonelanding.go",
-      "old": "\tin = strings.TrimSpace(s.hide(StripControl(strings.ToValidUTF8(in, \"\"))))\n\tif from := len(in) - 1000; from > 0 {\n\t\tspace := strings.IndexFunc(in[from-1:], unicode.IsSpace)\n\t\tif space < 0 {\n\t\t\treturn \"...\"\n\t\t}\n\t\tin = \"...\" + strings.TrimSpace(in[from-1+space:])\n\t}\n\treturn in",
-      "new": "\tin = strings.TrimSpace(StripControl(strings.ToValidUTF8(in, \"\")))\n\tif from := len(in) - 1000; from > 0 {\n\t\tspace := strings.IndexFunc(in[from-1:], unicode.IsSpace)\n\t\tif space < 0 {\n\t\t\treturn \"...\"\n\t\t}\n\t\tin = \"...\" + strings.TrimSpace(in[from-1+space:])\n\t}\n\treturn s.hide(in)"
+      "old": "\tin = strings.TrimSpace(s.hide(landingOneLine(in)))\n\tif from := len(in) - 1000; from > 0 {\n\t\tspace := strings.IndexFunc(in[from-1:], unicode.IsSpace)\n\t\tif space < 0 {\n\t\t\treturn \"...\"\n\t\t}\n\t\tin = \"...\" + strings.TrimSpace(in[from-1+space:])\n\t}\n\treturn in",
+      "new": "\tin = strings.TrimSpace(landingOneLine(in))\n\tif from := len(in) - 1000; from > 0 {\n\t\tspace := strings.IndexFunc(in[from-1:], unicode.IsSpace)\n\t\tif space < 0 {\n\t\t\treturn \"...\"\n\t\t}\n\t\tin = \"...\" + strings.TrimSpace(in[from-1+space:])\n\t}\n\treturn s.hide(in)"
     },
     {
       "name": "an error of any length",
@@ -112,8 +112,8 @@
     {
       "name": "the forge's own pause is ignored",
       "file": "internal/deskkit/standalonelanding.go",
-      "old": "\tif v := h.Get(\"Retry-After\"); v != \"\" {",
-      "new": "\tif v := \"\"; v != \"\" {"
+      "old": "number(h.Get(\"Retry-After\")); ok {",
+      "new": "number(h.Get(\"-\")); ok {"
     },
     {
       "name": "the time of the reset is ignored",
@@ -148,14 +148,14 @@
     {
       "name": "a bad branch name is sent",
       "file": "internal/deskkit/standalonelanding.go",
-      "old": "\tif err != nil {\n\t\treturn \"\", fmt.Errorf(\"bad branch name %q\", branch)",
+      "old": "\tif err != nil {\n\t\treturn \"\", fmt.Errorf(\"bad branch name %+q\", branch)",
       "new": "\tif false && err != nil {\n\t\treturn \"\", fmt.Errorf(\"bad branch name %q\", branch)"
     },
     {
       "name": "a hidden repository has no branches",
       "file": "internal/deskkit/standalonelanding.go",
-      "old": "\t\t_, err = c.send(ctx, http.MethodGet, \"\", nil, nil, &seen)\n\t\treturn \"\", err",
-      "new": "\t\t_ = seen\n\t\treturn \"\", nil"
+      "old": "\t\t_, err = c.send(ctx, http.MethodGet, \"\", nil, nil, &seen)\n",
+      "new": "\t\tseen.Name, err = c.repo.Slug(), nil\n"
     },
     {
       "name": "the answer for another branch is taken",
@@ -178,20 +178,14 @@
     {
       "name": "a list without an end is complete",
       "file": "internal/deskkit/standalonelanding.go",
-      "old": "\treturn landingDoubt(\"GET %s: %d entries or more\", path, landingMaxPages*landingPage)",
-      "new": "\treturn nil"
+      "old": "\treturn page, landingDoubt(\"GET %s: %d entries or more\", path, landingMaxPages*landingPage)",
+      "new": "\treturn page, nil"
     },
     {
       "name": "something that is no list is an empty one",
       "file": "internal/deskkit/standalonelanding.go",
       "old": "\t\tif rows == nil {",
       "new": "\t\tif false {"
-    },
-    {
-      "name": "a list that moved is complete",
-      "file": "internal/deskkit/standalonelanding.go",
-      "old": "\tif len(rows) != 1 || rows[0].number() != last {",
-      "new": "\tif false {"
     },
     {
       "name": "only the first page is read",
@@ -250,8 +244,8 @@
     {
       "name": "GitLab runs a line behind a carriage return",
       "file": "internal/deskkit/standalonelanding.go",
-      "old": "strings.ReplaceAll(s, \"\\r\", \"\")",
-      "new": "s"
+      "old": "\"\\r\\n\", \"\\n\", \"\\r\", \"\\n\")",
+      "new": "\"\\r\\n\", \"\\n\")"
     },
     {
       "name": "another change's state is taken",
@@ -322,8 +316,8 @@
     {
       "name": "GitLab runs a line of an approval",
       "file": "internal/deskkit/standalonelandingapproval.go",
-      "old": "gitlabPlainText(body)",
-      "new": "body"
+      "old": "gitlabPlainText(strings.TrimSpace(body + \"\\n\\n\" + fmt.Sprintf(landingApprovalMark, sha)))",
+      "new": "strings.TrimSpace(body + \"\\n\\n\" + fmt.Sprintf(landingApprovalMark, sha))"
     },
     {
       "name": "a short commit id is approved",
@@ -341,7 +335,7 @@
       "name": "the form that git sends stays in an error",
       "file": "internal/deskkit/standalonelanding.go",
       "old": "s.basic(gitcore.GitHubGitUsername), s.basic(gitcore.GitLabGitUsername), string(s),",
-      "new": "string(s),"
+      "new": "string(s), gitcore.GitHubGitUsername + \"-\" + gitcore.GitLabGitUsername,"
     },
     {
       "name": "the credential stays in an error",
@@ -557,7 +551,7 @@
       "name": "an approval that was taken back counts",
       "file": "internal/deskkit/standalonelandingapproval.go",
       "old": "case !slices.Contains([]string{\"APPROVED\", \"COMMENTED\", \"PENDING\"}, r.State):",
-      "new": "case r.State == \"-\":"
+      "new": "case slices.Contains([]string{\"-\"}, r.State):"
     },
     {
       "name": "a dismissed review cancels nothing",
@@ -592,14 +586,14 @@
     {
       "name": "the credential is put together again",
       "file": "internal/deskkit/standalonelanding.go",
-      "old": "\tin = strings.TrimSpace(s.hide(StripControl(strings.ToValidUTF8(in, \"\"))))\n",
-      "new": "\tin = strings.TrimSpace(strings.ToValidUTF8(s.hide(in), \"\"))\n"
+      "old": "\tin = strings.TrimSpace(s.hide(landingOneLine(in)))\n",
+      "new": "\tin = strings.TrimSpace(landingOneLine(s.hide(in)))\n"
     },
     {
       "name": "a state that nobody knows cancels nothing",
       "file": "internal/deskkit/standalonelandingapproval.go",
       "old": "case !slices.Contains([]string{\"APPROVED\", \"COMMENTED\", \"PENDING\"}, r.State):",
-      "new": "case r.State == \"CHANGES_REQUESTED\" || r.State == \"DISMISSED\":"
+      "new": "case slices.Contains([]string{\"CHANGES_REQUESTED\", \"DISMISSED\"}, r.State):"
     },
     {
       "name": "a review that isn't sent cancels",
@@ -708,6 +702,114 @@
       "file": "internal/deskkit/standalonelandingapproval.go",
       "old": "if errors.As(why, &doubt) && doubt.looked && !strings",
       "new": "if (!errors.As(why, &doubt) || doubt.looked) && !strings"
+    },
+    {
+      "name": "a list that breaks off is complete",
+      "file": "internal/deskkit/standalonelanding.go",
+      "old": "\t\th, err := c.send(ctx, http.MethodGet, path, q, nil, &rows)\n\t\tif err != nil {\n\t\t\treturn page, err\n",
+      "new": "\t\th, err := c.send(ctx, http.MethodGet, path, q, nil, &rows)\n\t\tif err != nil {\n\t\t\tif page > 1 {\n\t\t\t\treturn page, nil\n\t\t\t}\n\t\t\treturn page, err\n"
+    },
+    {
+      "name": "a change without a number is passed over",
+      "file": "internal/deskkit/standalonelanding.go",
+      "old": "odd || p.number() <= 0",
+      "new": "odd || p.number() < 0"
+    },
+    {
+      "name": "an open change against another branch is as good",
+      "file": "internal/deskkit/standalonelanding.go",
+      "old": "\t\t\treturn 3\n",
+      "new": "\t\t\treturn 2\n"
+    },
+    {
+      "name": "a pause that can't be read hides the reset",
+      "file": "internal/deskkit/standalonelanding.go",
+      "old": "\t} else if n, ok := number(reset); ok {",
+      "new": "\t} else if n, ok := number(reset); ok && h.Get(\"Retry-After\") == \"\" {"
+    },
+    {
+      "name": "a command behind other white space than a space or tab runs",
+      "file": "internal/deskkit/standalonelanding.go",
+      "old": "strings.TrimLeftFunc(l, landingUnseen)",
+      "new": "strings.TrimLeft(l, \" \\t\")"
+    },
+    {
+      "name": "a command behind an invisible character runs",
+      "file": "internal/deskkit/standalonelanding.go",
+      "old": "strings.TrimLeftFunc(l, landingUnseen)",
+      "new": "strings.TrimLeftFunc(l, unicode.IsSpace)"
+    },
+    {
+      "name": "an answer adds a line to a log",
+      "file": "internal/deskkit/standalonelanding.go",
+      "old": "\t\t\treturn ' '\n",
+      "new": "\t\t\treturn r\n"
+    },
+    {
+      "name": "an answer turns the direction of a log",
+      "file": "internal/deskkit/standalonelanding.go",
+      "old": "\t\tcase landingUnseen(r):\n\t\t\treturn -1\n",
+      "new": "\t\tcase landingUnseen(r):\n\t\t\treturn r\n"
+    },
+    {
+      "name": "a review that approves nothing is an approval",
+      "file": "internal/deskkit/standalonelandingapproval.go",
+      "old": "(got.State != \"APPROVED\" || got.Commit != sha)",
+      "new": "(got.Commit != sha)"
+    },
+    {
+      "name": "any answer shows that the repository is visible",
+      "file": "internal/deskkit/standalonelanding.go",
+      "old": "err == nil && !strings.EqualFold(seen.Name, c.repo.Slug())",
+      "new": "false"
+    },
+    {
+      "name": "a list of several pages is read once",
+      "file": "internal/deskkit/standalonelanding.go",
+      "old": "if pages == 1 || before != nil &&",
+      "new": "if pages > 0 || before != nil &&"
+    },
+    {
+      "name": "readings that never agree are a list",
+      "file": "internal/deskkit/standalonelanding.go",
+      "old": "return nil, landingDoubt(\"the list of open changes was another one at each reading: read it again\")",
+      "new": "return []StandaloneOpenPR{}, nil"
+    },
+    {
+      "name": "a branch name shapes an error",
+      "file": "internal/deskkit/standalonelanding.go",
+      "old": "the answer for branch %+q",
+      "new": "the answer for branch %s"
+    },
+    {
+      "name": "the name of an absent branch shapes an error",
+      "file": "internal/deskkit/standalonelanding.go",
+      "old": "\"branch %+q isn't there",
+      "new": "\"branch %s isn't there"
+    },
+    {
+      "name": "a branch name shapes an error of OpenPR",
+      "file": "internal/deskkit/standalonelanding.go",
+      "old": "no number for the change of %+q",
+      "new": "no number for the change of %s"
+    },
+    {
+      "name": "a character that prints as nothing stays in an error",
+      "file": "internal/deskkit/standalonelanding.go",
+      "old": "the answer for branch %+q",
+      "new": "the answer for branch %q"
+    },
+    {
+      "name": "the changes of strangers don't count when two readings are compared",
+      "file": "internal/deskkit/standalonelanding.go",
+      "old": "\t\t\tif c.ownBranch(p) { // a stranger's fork must not speak for this repository\n",
+      "new": "\t\t\tif !c.ownBranch(p) {\n\t\t\t\tnumbers = numbers[:len(numbers)-1]\n\t\t\t} else {\n"
+    },
+    {
+      "name": "several empty pages are read once",
+      "file": "internal/deskkit/standalonelanding.go",
+      "old": "before != nil && slices.Equal(",
+      "new": "slices.Equal("
     }
   ]
 }

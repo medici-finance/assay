@@ -121,7 +121,8 @@ func TestListsAreReadToTheEnd(t *testing.T) {
 	defer srv.Close()
 	f := forge.OnGitHub(srv.URL, srv.URL, repo, forge.StaticToken(secret))
 	prs, err := f.OpenPRs(t.Context(), repo)
-	if err != nil || len(prs) != n || prs[n-1].Number != n || !slices.Equal(pages, []string{"1", "2", "3"}) {
+	// It may read the list a second time, to see that nothing fell between two pages meanwhile.
+	if err != nil || len(prs) != n || prs[n-1].Number != n || len(pages) < 3 || !slices.Equal(pages[:3], []string{"1", "2", "3"}) {
 		t.Errorf("%d pull requests from pages %v (%v), want %d", len(prs), pages, err, n)
 	}
 	if ok, err := f.Approved(t.Context(), repo, 1, strings.Repeat("c", 40), "rev[bot]"); !ok || err != nil {

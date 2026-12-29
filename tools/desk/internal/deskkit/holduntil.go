@@ -18,6 +18,7 @@ package deskkit
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -59,6 +60,17 @@ func parseHoldUntil(body, repo string) (numbers []int, unreadable string) {
 		numbers = append(numbers, n)
 	}
 	return numbers, ""
+}
+
+// KeepHoldUntil returns text with every hold line of the description before it that text doesn't have,
+// readable or not. A description that is written again does not lift a hold.
+func KeepHoldUntil(text, before string) string {
+	for _, raw := range strings.Split(before, "\n") {
+		if holdUntilLine.MatchString(holdUntilLead.ReplaceAllString(unwrapEmphasis(raw), "")) && !slices.Contains(strings.Split(text, "\n"), raw) {
+			text = strings.TrimRight(text, "\n") + "\n\n" + raw + "\n"
+		}
+	}
+	return text
 }
 
 // PullReader is the one forge read the hold-until condition needs; every Forge satisfies it.

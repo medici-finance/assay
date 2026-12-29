@@ -62,7 +62,9 @@
 //
 // Exit codes:
 //
-//	0  run healthy (baseline green, control caught); see stdout for per-guard verdicts.
+//	0  run healthy (baseline green, control caught), and every mutation was caught.
+//	3  run healthy, but a mutation was not caught or could not be planted. The full
+//	   report is on stdout as always, and once more on stderr.
 //	2  HARNESS BROKEN — baseline red or control not caught; the run is discarded and
 //	   carries NO trustworthy per-guard verdict. Never read this as "the gate is clean".
 //	1  usage / spec / IO error.
@@ -226,9 +228,10 @@ const helpLong = `muhar — mutation-testing harness with a proven-landed guaran
 It proves the suite green on pristine source, proves the spec's positive control is
 caught, then plants each mutation and reports whether the suite caught it.
 
-Exit codes: 0 run healthy (see the per-mutation verdicts on stdout) · 2 HARNESS BROKEN
-(baseline red or control not caught; also a command line muhar cannot parse) · 1 usage,
-spec or IO error.`
+Exit codes: 0 run healthy and every mutation caught · 3 run healthy, but a mutation was
+not caught or could not be planted (see the report on stdout) · 2 HARNESS BROKEN (baseline
+red or control not caught; also a command line muhar cannot parse) · 1 usage, spec or IO
+error.`
 
 // options is the parsed command line the sweep runs with.
 type options struct {
@@ -563,6 +566,22 @@ func sweep(o options, stdout, stderr io.Writer) (code int) {
 	fmt.Fprint(stdout, rep.Summary())
 	if rep.Broken {
 		return 2
+	}
+	return reportOpen(rep, stderr)
+}
+
+// exitOpen is the code of a healthy run with a mutation that was not caught or not planted.
+const exitOpen = 3
+
+// reportOpen returns the exit code of a healthy run. When a mutation is not CAUGHT it prints the
+// report to stderr as well: a caller that captures stdout and stops at the exit code
+// (`report=$(muhar …)` under `set -e`, as the release does) never gets to print it.
+func reportOpen(rep Report, stderr io.Writer) int {
+	for _, m := range rep.Results {
+		if m.Result != Caught {
+			_, _ = fmt.Fprintf(stderr, "muhar: not clean, exit %d: a mutation was not caught or could not be planted. The report again:\n%s", exitOpen, rep.Summary())
+			return exitOpen
+		}
 	}
 	return 0
 }

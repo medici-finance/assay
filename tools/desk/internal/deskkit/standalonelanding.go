@@ -5,7 +5,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -13,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -26,9 +26,11 @@ import (
 // "nobody knows", so no request is repeated here and every doubt is an error.
 
 var (
-	// ErrStandaloneMoved: what was asked for no longer is where the caller expected it. Nothing was written.
+	// ErrStandaloneMoved: what was asked for no longer is where the caller expected it. Nothing was written, except by Approve on
+	// GitLab, which may have withdrawn an older approval.
 	ErrStandaloneMoved = errors.New("ref moved")
-	// ErrStandaloneRefused: the forge definitely rejected the request. Nothing was written.
+	// ErrStandaloneRefused: the forge definitely rejected the request. Nothing was written, except by Approve on GitLab, which
+	// takes several requests: the ones before may have been carried out.
 	ErrStandaloneRefused = errors.New("refused by forge")
 )
 
@@ -78,6 +80,7 @@ const (
 	landingBase     = "main"
 	landingPage     = 100
 	landingMaxPages = 50
+	landingReadings = 4           // of a list with more than one page, until two in a row agree
 	landingPause    = time.Minute // when the forge names no time
 	landingPauseMax = time.Hour   // then it is asked again
 	// landingTitleMax is GitLab's limit for a title. GitHub's is one more, without a prefix in it.
@@ -125,18 +128,18 @@ func NewStandaloneLanding(cfg StandaloneLandingConfig) (*StandaloneLanding, erro
 	switch cfg.Kind {
 	case ForgeGitHub:
 		if len(segments) != 2 {
-			return nil, fmt.Errorf("bad repository name %q: GitHub has owner/name", cfg.Repository)
+			return nil, fmt.Errorf("bad repository name %+q: GitHub has owner/name", cfg.Repository)
 		}
 	case ForgeGitLab:
 		if len(segments) < 2 {
-			return nil, fmt.Errorf("bad repository name %q: GitLab has group/name, with any number of subgroups", cfg.Repository)
+			return nil, fmt.Errorf("bad repository name %+q: GitLab has group/name, with any number of subgroups", cfg.Repository)
 		}
 	default:
 		return nil, errors.New("forge must be github or gitlab")
 	}
 	for _, s := range segments {
 		if !landingSegment.MatchString(s) {
-			return nil, fmt.Errorf("bad repository name %q", cfg.Repository)
+			return nil, fmt.Errorf("bad repository name %+q", cfg.Repository)
 		}
 	}
 	last := len(segments) - 1
@@ -167,7 +170,7 @@ func (s landingSecret) hide(in string) string {
 // text makes an answer fit to be shown and kept. It hides before it cuts, and cuts only at white space: half a secret would not be
 // found, neither here nor by a caller who knows more secrets than this one.
 func (s landingSecret) text(in string) string {
-	in = strings.TrimSpace(s.hide(StripControl(strings.ToValidUTF8(in, ""))))
+	in = strings.TrimSpace(s.hide(landingOneLine(in)))
 	if from := len(in) - 1000; from > 0 {
 		space := strings.IndexFunc(in[from-1:], unicode.IsSpace)
 		if space < 0 {
@@ -176,6 +179,24 @@ func (s landingSecret) text(in string) string {
 		in = "..." + strings.TrimSpace(in[from-1+space:])
 	}
 	return in
+}
+
+// landingUnseen says that a character shows as nothing: white space of any kind, control and format characters, and fillers.
+func landingUnseen(r rune) bool {
+	return unicode.In(r, unicode.White_Space, unicode.C, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector)
+}
+
+// landingOneLine keeps an answer from shaping the log or terminal that it ends up in: one line, and nothing in it that can't be seen.
+func landingOneLine(in string) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case unicode.IsSpace(r):
+			return ' '
+		case landingUnseen(r):
+			return -1
+		}
+		return r
+	}, StripControl(strings.ToValidUTF8(in, "")))
 }
 
 // landingError is every outcome but a rate limit. Without a kind the outcome is unknown.
@@ -372,12 +393,10 @@ func landingWait(kind ForgeKind, h http.Header, now time.Time) time.Duration {
 			reset = h.Get("X-Ratelimit-Reset")
 		}
 	}
-	if v := h.Get("Retry-After"); v != "" {
-		if n, ok := number(v); ok {
-			wait = n
-		} else if at, err := http.ParseTime(v); err == nil {
-			wait = at.Sub(now).Seconds()
-		}
+	if n, ok := number(h.Get("Retry-After")); ok {
+		wait = n
+	} else if at, err := http.ParseTime(h.Get("Retry-After")); err == nil {
+		wait = at.Sub(now).Seconds()
 	} else if n, ok := number(reset); ok {
 		wait = n - float64(now.UnixMilli())/1000
 	}
@@ -387,7 +406,7 @@ func landingWait(kind ForgeKind, h http.Header, now time.Time) time.Duration {
 func landingBranch(branch string) (string, error) {
 	ref, err := ValidateRefPath("heads/" + branch)
 	if err != nil {
-		return "", fmt.Errorf("bad branch name %q", branch)
+		return "", fmt.Errorf("bad branch name %+q", branch)
 	}
 	return strings.TrimPrefix(ref, "heads/"), nil
 }
@@ -421,8 +440,13 @@ func (c *StandaloneLanding) Ref(ctx context.Context, branch string) (string, err
 			return "", err
 		}
 		// GitHub gives the same answer for a repository that this credential can't see. Only a visible one proves the branch absent.
-		var seen json.RawMessage
+		var seen struct {
+			Name string `json:"full_name"`
+		}
 		_, err = c.send(ctx, http.MethodGet, "", nil, nil, &seen)
+		if err == nil && !strings.EqualFold(seen.Name, c.repo.Slug()) {
+			return "", landingDoubt("branch %+q isn't there, and the answer for the repository has another name or none", branch)
+		}
 		return "", err
 	}
 	if err != nil {
@@ -433,7 +457,7 @@ func (c *StandaloneLanding) Ref(ctx context.Context, branch string) (string, err
 		name, sha = strings.TrimPrefix(got.Ref, "refs/heads/"), got.Object.SHA
 	}
 	if name != branch || !standaloneSHAPattern.MatchString(sha) {
-		return "", landingDoubt("the answer for branch %s has another name or no commit", branch)
+		return "", landingDoubt("the answer for branch %+q has another name or no commit", branch)
 	}
 	return sha, nil
 }
@@ -487,34 +511,29 @@ func (c *StandaloneLanding) changes() string {
 
 func (c *StandaloneLanding) change(n int) string { return c.changes() + "/" + strconv.Itoa(n) }
 
-// landingList reads a list to its end, or until see has enough. A list that doesn't end is an error.
-func landingList[T any](ctx context.Context, c *StandaloneLanding, path string, q url.Values, turned func(rows []T) error, see func(T) bool) error {
-	for page := 1; page <= landingMaxPages; page++ {
+// landingList reads a list to its end, or until see has enough, and says how many pages that took. A list that doesn't end is an error.
+func landingList[T any](ctx context.Context, c *StandaloneLanding, path string, q url.Values, see func(T) bool) (page int, err error) {
+	for page = 1; page <= landingMaxPages; page++ {
 		q.Set("per_page", strconv.Itoa(landingPage))
 		q.Set("page", strconv.Itoa(page))
 		var rows []T
 		h, err := c.send(ctx, http.MethodGet, path, q, nil, &rows)
 		if err != nil {
-			return err
+			return page, err
 		}
 		if rows == nil {
-			return landingDoubt("GET %s: the answer is not a list", path)
-		}
-		if turned != nil {
-			if err := turned(rows); err != nil {
-				return err
-			}
+			return page, landingDoubt("GET %s: the answer is not a list", path)
 		}
 		for _, r := range rows {
 			if see(r) {
-				return nil
+				return page, nil
 			}
 		}
 		if len(rows) < landingPage && !HasNextPage(h) {
-			return nil
+			return page, nil
 		}
 	}
-	return landingDoubt("GET %s: %d entries or more", path, landingMaxPages*landingPage)
+	return page, landingDoubt("GET %s: %d entries or more", path, landingMaxPages*landingPage)
 }
 
 // find returns the change of a branch: an open one, before others one against main, else the newest. Zero when there is none.
@@ -537,7 +556,7 @@ func (c *StandaloneLanding) find(ctx context.Context, branch string) (best landi
 		}
 		return 1
 	}
-	err = landingList(ctx, c, c.changes(), q, nil, func(p landingChange) bool {
+	_, err = landingList(ctx, c, c.changes(), q, func(p landingChange) bool {
 		// The filter is only asked for: a forge ignores one that it doesn't understand.
 		if p.branch() != branch || p.number() <= 0 || !c.ownBranch(p) {
 			return false
@@ -559,7 +578,8 @@ func (c *StandaloneLanding) FindPR(ctx context.Context, branch string) (int, err
 	return p.number(), nil
 }
 
-// OpenPR opens a draft against main, or returns the number of the one that is open already.
+// OpenPR opens a draft against main, or returns the number of the one that is open already. It neither scans the title and the body
+// nor looks at who can see the repository: that is up to the caller.
 func (c *StandaloneLanding) OpenPR(ctx context.Context, branch, title, body string) (int, error) {
 	branch, err := landingBranch(branch)
 	if err != nil {
@@ -567,7 +587,7 @@ func (c *StandaloneLanding) OpenPR(ctx context.Context, branch, title, body stri
 	}
 	if c.kind == ForgeGitLab { // it opens one for a branch that isn't there, too
 		if sha, err := c.Ref(ctx, branch); err != nil || sha == "" {
-			return 0, cmp.Or(err, landingDoubt("GitLab doesn't show the branch %s: look again", branch))
+			return 0, cmp.Or(err, landingDoubt("GitLab doesn't show the branch %+q: look again", branch))
 		}
 	}
 	in := map[string]any{"title": title, "body": body, "head": branch, "base": landingBase, "draft": true}
@@ -585,17 +605,17 @@ func (c *StandaloneLanding) OpenPR(ctx context.Context, branch, title, body stri
 			return 0, err
 		}
 		if !got.open() || got.base() != landingBase {
-			return 0, landingDoubt("a change of %s exists, but is not in the list", branch)
+			return 0, landingDoubt("a change of %+q exists, but is not in the list", branch)
 		}
 		return got.number(), nil
 	case c.kind == ForgeGitLab && failed != nil && gitlabIsTransientMissingSourceBranch(failed.raw):
-		return 0, landingDoubt("GitLab doesn't show the branch %s yet: look again", branch)
+		return 0, landingDoubt("GitLab doesn't show the branch %+q yet: look again", branch)
 	case err != nil:
 		return 0, err
 	case got.number() <= 0:
-		return 0, landingDoubt("no number for the change of %s", branch)
+		return 0, landingDoubt("no number for the change of %+q", branch)
 	case c.kind == ForgeGitLab && !got.Draft:
-		return 0, landingDoubt("merge request %d of %s was opened, but not as a draft", got.IID, branch)
+		return 0, landingDoubt("merge request %d of %+q was opened, but not as a draft", got.IID, branch)
 	}
 	return got.number(), nil
 }
@@ -612,12 +632,16 @@ func gitlabDraftTitle(title string) string {
 	return title
 }
 
+var landingLineEnds = strings.NewReplacer("\r\n", "\n", "\r", "\n")
+
 // gitlabPlainText keeps GitLab from reading a line of a text as a command, which it would run with the rights of the account.
-// The backslash is not shown. GitLab drops carriage returns before it looks, so they go first.
+// The backslash is not shown. GitLab takes a command only when its slash is the first character of a line, and skips nothing before it
+// (lib/gitlab/quick_actions/extractor.rb). A carriage return ends a line too. A slash behind something that can't be seen is
+// escaped as well, in case somebody takes that away on the way. Nothing may change a text after this.
 func gitlabPlainText(s string) string {
-	lines := strings.Split(strings.ReplaceAll(s, "\r", ""), "\n")
+	lines := strings.Split(landingLineEnds.Replace(s), "\n")
 	for i, l := range lines {
-		if rest := strings.TrimLeft(l, " \t"); strings.HasPrefix(rest, "/") {
+		if rest := strings.TrimLeftFunc(l, landingUnseen); strings.HasPrefix(rest, "/") {
 			lines[i] = l[:len(l)-len(rest)] + `\` + rest
 		}
 	}
@@ -666,54 +690,35 @@ func (c *StandaloneLanding) ClosePR(ctx context.Context, n int) error {
 	return err
 }
 
-// OpenPRs lists every open change of the repository's own branches, or gives an error.
+// OpenPRs lists every open change of the repository's own branches, or gives an error. When a change is closed between two pages, all
+// later ones move up, and the first of the next page is never shown. So a list of several pages only counts when two readings in a
+// row name the same changes, also those of strangers, which move the list as well. Somebody who closes and opens one at the right
+// moments can still hide another: ask IsOpen before taking a missing one for closed.
 func (c *StandaloneLanding) OpenPRs(ctx context.Context) ([]StandaloneOpenPR, error) {
 	q := url.Values{"state": {"open"}, "sort": {"created"}, "direction": {"asc"}}
 	if c.kind == ForgeGitLab {
 		q = url.Values{"state": {"opened"}, "order_by": {"created_at"}, "sort": {"asc"}}
 	}
-	all, seen, last, odd := []StandaloneOpenPR{}, 0, 0, false
-	err := landingList(ctx, c, c.changes(), q, func(rows []landingChange) error {
-		if seen > 0 && len(rows) > 0 {
-			if err := c.stillAt(ctx, q, seen, last); err != nil {
-				return err
+	var before []int
+	for range landingReadings {
+		all, numbers, odd := []StandaloneOpenPR{}, []int{}, false
+		pages, err := landingList(ctx, c, c.changes(), q, func(p landingChange) bool {
+			odd, numbers = odd || p.number() <= 0, append(numbers, p.number())
+			if c.ownBranch(p) { // a stranger's fork must not speak for this repository
+				all = append(all, StandaloneOpenPR{p.number(), p.Body + p.Description})
 			}
+			return false
+		})
+		if err == nil && odd {
+			err = landingDoubt("the list of open changes has one without a number")
 		}
-		if seen += len(rows); len(rows) > 0 {
-			last = rows[len(rows)-1].number()
+		if err != nil {
+			return nil, err
 		}
-		return nil
-	}, func(p landingChange) bool {
-		odd = odd || p.number() <= 0
-		if c.ownBranch(p) { // a stranger's fork must not speak for this repository
-			all = append(all, StandaloneOpenPR{p.number(), p.Body + p.Description})
+		if pages == 1 || before != nil && slices.Equal(before, numbers) {
+			return all, nil
 		}
-		return false
-	})
-	if err == nil && odd {
-		err = landingDoubt("the list of open changes has one without a number")
+		before = numbers
 	}
-	if err != nil {
-		return nil, err
-	}
-	return all, nil
-}
-
-// stillAt makes sure that nothing fell between two pages. When a change on an earlier page is closed, all later ones move up by
-// one, and the first of the next page is never shown. Then the last one of the page before is no longer in its place.
-func (c *StandaloneLanding) stillAt(ctx context.Context, q url.Values, place, last int) error {
-	one := url.Values{}
-	for k, v := range q {
-		one[k] = v
-	}
-	one.Set("per_page", "1")
-	one.Set("page", strconv.Itoa(place))
-	var rows []landingChange
-	if _, err := c.send(ctx, http.MethodGet, c.changes(), one, nil, &rows); err != nil {
-		return err
-	}
-	if len(rows) != 1 || rows[0].number() != last {
-		return landingDoubt("the list of open changes moved while it was read: read it again")
-	}
-	return nil
+	return nil, landingDoubt("the list of open changes was another one at each reading: read it again")
 }

@@ -94,7 +94,7 @@
     {
       "name": "#6254: the revert marker is honoured from ANY author (a stranger holds a head out of ready — reddens TestReadyNotRevertedIgnoresStranger)",
       "file": "internal/deskkit/readybackstop.go",
-      "old": "if TrustedAuthor(c.Author.Login) && HasReadyBackstopRevert(c.Body, head)",
+      "old": "if trusted(c.Author.Login) && HasReadyBackstopRevert(c.Body, head)",
       "new": "if HasReadyBackstopRevert(c.Body, head)"
     }
   ]
