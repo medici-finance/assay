@@ -94,7 +94,7 @@ func newStation(t *testing.T) *station {
 	}))
 	t.Cleanup(srv.Close)
 	t.Cleanup(deskkit.SetCITokenAPIBaseForTest(srv.URL))
-	s.orders(0, "", "")
+	s.orders(0, "free: medici-finance/assay:release", "")
 	s.d = deps{
 		token: "ghs_test", now: time.Now().Add(3 * time.Hour),
 		get: func(string) ([]byte, error) { return []byte(`{"tag_name": "v1.0.1"}`), nil },
@@ -138,11 +138,13 @@ func TestStartStaysPut(t *testing.T) {
 		code   int
 		want   string
 	}{
-		"a hold":                    {func(s *station) { s.orders(5, "held until the repair is merged", "") }, 0, "No release: held until the repair is merged"},
-		"holds that cannot be read": {func(s *station) { s.orders(6, "no list", "") }, deskkit.ExitUnverifiable, "no list"},
-		"a hold without a reason":   {func(s *station) { s.orders(5, "", "") }, deskkit.ExitUnverifiable, "could not be read"},
-		"no reader of the orders":   {func(s *station) { s.program = "/nowhere" }, deskkit.ExitUnverifiable, "could not be read"},
-		"the token of a person":     {func(s *station) { s.d.token = "ghp_test" }, deskkit.ExitUnverifiable, "never with that of a person"},
+		"a hold":                       {func(s *station) { s.orders(5, "held until the repair is merged", "") }, 0, "No release: held until the repair is merged"},
+		"holds that cannot be read":    {func(s *station) { s.orders(6, "no list", "") }, deskkit.ExitUnverifiable, "no list"},
+		"a hold without a reason":      {func(s *station) { s.orders(5, "", "") }, deskkit.ExitUnverifiable, "could not be read"},
+		"a reader that says nothing":   {func(s *station) { s.orders(0, "", "") }, deskkit.ExitUnverifiable, "could not be read"},
+		"an answer for something else": {func(s *station) { s.orders(0, "free: medici-finance/assay#1", "") }, deskkit.ExitUnverifiable, "could not be read"},
+		"no reader of the orders":      {func(s *station) { s.program = "/nowhere" }, deskkit.ExitUnverifiable, "could not be read"},
+		"the token of a person":        {func(s *station) { s.d.token = "ghp_test" }, deskkit.ExitUnverifiable, "never with that of a person"},
 		"red checks": {func(s *station) {
 			s.check = `"status": "completed", "conclusion": "failure"`
 			s.d.now = s.d.now.Add(48 * time.Hour)
@@ -160,7 +162,7 @@ func TestStartStaysPut(t *testing.T) {
 		}, deskkit.ExitUnverifiable, "does not wait for the smoke test"},
 		"main has moved on":   {func(s *station) { s.main = strings.Repeat("a", 40) }, 0, "main has moved on"},
 		"main cannot be read": {func(s *station) { s.main = "" }, deskkit.ExitUnverifiable, "could not be checked"},
-		"no clone":            {func(s *station) { s.root = "/nowhere"; s.orders(0, "", "") }, deskkit.ExitUnverifiable, "/nowhere"},
+		"no clone":            {func(s *station) { s.root = "/nowhere"; s.orders(0, "free: medici-finance/assay:release", "") }, deskkit.ExitUnverifiable, "/nowhere"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := newStation(t)
