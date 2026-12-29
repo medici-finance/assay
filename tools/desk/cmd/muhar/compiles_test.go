@@ -100,8 +100,8 @@ type typeChecker struct {
 func listPackages(modDir, tags string, dirs []string) (map[string]*listedPackage, error) {
 	args := []string{"list", "-e", "-deps", "-test", "-tags=" + tags, "-json=ImportPath,Dir,ForTest,Standard,GoFiles,CgoFiles,ImportMap,Module"}
 	cmd := exec.Command("go", append(args, dirs...)...)
-	cmd.Dir = modDir
 	cmd.Env = append(os.Environ(), "GOWORK=off", "GOFLAGS=", "GOOS=linux", "CGO_ENABLED=0")
+	startIn(cmd, modDir)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
@@ -536,7 +536,7 @@ func TestCompileCheckAgreesWithTheCompiler(t *testing.T) {
 		}
 		writeFiles(t, planted, map[string]string{e.File: mutated})
 		cmd := exec.Command("go", "test", "-vet=off", "-c", "-o", os.DevNull, "./p")
-		cmd.Dir = planted
+		startIn(cmd, planted)
 		if out, err := cmd.CombinedOutput(); (err != nil) != e.breaks {
 			t.Fatalf("%s: the compiler says %v, want an error: %v\n%s", e.Name, err, e.breaks, out)
 		}

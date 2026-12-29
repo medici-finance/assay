@@ -69,16 +69,16 @@ func TestWorkflowStepsShowTheReport(t *testing.T) {
 							"step.sh":            step.Run,
 						})
 						direct := exec.Command(bin, "-j", "2", "-spec", spec)
-						direct.Dir = filepath.Join(dir, "tools/desk")
+						startIn(direct, filepath.Join(dir, "tools/desk"))
 						report, _ := direct.Output()
 						if !strings.Contains(string(report), "Totals: ") {
 							t.Fatalf("muhar gives no report: %s", report)
 						}
 
 						cmd := exec.Command("bash", "-e", filepath.Join(dir, "step.sh"))
-						cmd.Dir = dir
 						cmd.Env = append(os.Environ(), "PATH="+filepath.Dir(fakeGo)+string(os.PathListSeparator)+os.Getenv("PATH"),
 							"RUNNER_TEMP="+filepath.Join(dir, "runner"), "MUHAR_SHARD=0/1", "SPEC="+spec)
+						startIn(cmd, dir)
 						log, err := cmd.CombinedOutput()
 						if (err == nil) != (name == "clean") {
 							t.Errorf("the step ended with %v\n%s", err, log)
