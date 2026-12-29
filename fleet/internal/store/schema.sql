@@ -220,6 +220,11 @@ DO $$ BEGIN
     ALTER TABLE logins ADD COLUMN cause_jobs bigint[] NOT NULL DEFAULT '{}'; -- the jobs whose workers have said cause: one alone proves nothing
     ALTER TABLE jobs ADD COLUMN turned int NOT NULL DEFAULT 0;               -- attempts since its last result that ended with trouble of their login, which no other job had
   END IF;
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='logins' AND column_name='unsaved') THEN
+    ALTER TABLE logins
+      ADD COLUMN unsaved     bigint NOT NULL DEFAULT 0,    -- the number of a renewal that OpenBao does not have yet, 0 = none: a controller holds it in memory, the table never does
+      ADD COLUMN unsaved_at  timestamptz;                  -- when that controller last said so
+  END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='control_usd_check' AND conrelid='control'::regclass) THEN
     ALTER TABLE control ADD CONSTRAINT control_usd_check CHECK (daily_usd_cap >= 0 AND daily_usd_cap < 'NaN'); -- NaN is above every sum: no cap at all
   END IF;

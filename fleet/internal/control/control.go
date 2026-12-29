@@ -117,7 +117,7 @@ type Controller struct {
 
 // New makes a controller that is not yet running.
 func New(d Deps) *Controller {
-	c := &Controller{Deps: d, logins: logins{poke: make(chan struct{}, 1), owner: make(chan struct{}, 1)}, watch: api.StopLook, wake: make(chan struct{}, 1), inflight: map[string]bool{}, landed: map[string]string{}}
+	c := &Controller{Deps: d, logins: logins{kept: map[int64]renewal{}, poke: make(chan struct{}, 1), owner: make(chan struct{}, 1)}, watch: api.StopLook, wake: make(chan struct{}, 1), inflight: map[string]bool{}, landed: map[string]string{}}
 	c.go_, c.cancelGo = context.WithCancel(context.Background())
 	if d.Pool != nil {
 		d.Pool.Warn = func(msg string, err error) { d.Log.Warn(msg, "err", err) }

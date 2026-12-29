@@ -25,12 +25,23 @@ func poolConfig() bao.Config {
 		Mount: os.Getenv("CODEX_POOL_MOUNT"), Path: os.Getenv("CODEX_POOL_PATH"), TokenFile: env("CODEX_POOL_TOKEN_FILE", "/var/run/secrets/openbao/token")}
 }
 
-const codexUsage = `fleet codex add NAME [--replace] < auth.json | renew NAME < auth.json | list | remove NAME | release [--force] NAME`
+const codexUsage = `fleet codex add NAME [--replace] < auth.json | add NAME [--replace] --ask=chatgpt|key | renew NAME < auth.json | list | remove NAME | release [--force] NAME`
 
 // codexCommand is `fleet codex ...`. A login comes in on stdin only: an argument could be read by everyone on the machine.
 func codexCommand(ctx context.Context, args []string, in io.Reader, out io.Writer) error {
 	replace := slices.Contains(args, "--replace")
 	args = slices.DeleteFunc(slices.Clone(args), func(a string) bool { return a == "--replace" })
+	ask := ""
+	args = slices.DeleteFunc(args, func(a string) bool {
+		kind, ok := strings.CutPrefix(a, "--ask=")
+		if ok {
+			ask = kind
+		}
+		return ok
+	})
+	if ask != "" && (len(args) != 2 || args[0] != "add" && args[0] != "renew" || ask != codex.ChatGPT && ask != codex.Key) {
+		return errors.New(codexUsage)
+	}
 	force := slices.Contains(args, "--force")
 	args = slices.DeleteFunc(args, func(a string) bool { return a == "--force" })
 	if len(args) == 1 && args[0] == "list" && !replace && !force {
@@ -47,6 +58,10 @@ func codexCommand(ctx context.Context, args []string, in io.Reader, out io.Write
 	body := map[string]any{}
 	switch act {
 	case "add", "renew":
+		if ask != "" { // before anybody signs in
+			body["ask"], body["replace"] = ask, replace
+			break
+		}
 		b, err := bodycap.ReadForgeBodyUpTo(in, "the login on stdin", 256<<10)
 		if err != nil {
 			return err
@@ -73,6 +88,10 @@ func codexCommand(ctx context.Context, args []string, in io.Reader, out io.Write
 	if b, err = request(ctx, "POST", "/api/codex/"+url.PathEscape(name)+"/"+act, b); err != nil {
 		return err
 	}
+	if ask != "" {
+		_, err := fmt.Fprintf(out, "%s: can be stored\n", name)
+		return err
+	}
 	_, _ = fmt.Fprintf(out, "%s: %s\n\n", name, map[string]string{"add": "stored", "renew": "stored", "remove": "removed", "release": "free"}[act])
 	if force {
 		_, _ = fmt.Fprintf(out, "OpenBao was not asked. If the last worker had renewed the login and OpenBao does not have that, the login is dead and needs a new one.\n"+
@@ -82,7 +101,7 @@ func codexCommand(ctx context.Context, args []string, in io.Reader, out io.Write
 }
 
 // loginStates are the words of the list. The board has the same.
-var loginStates = map[string]string{"ok": "free", "used": "in use", "returning": "being given back", "resting": "resting", "refused": "needs a new login", "elsewhere": "reserved by somebody else"}
+var loginStates = map[string]string{"ok": "free", "used": "in use", "returning": "being given back", "waiting": "waiting for OpenBao", "resting": "resting", "refused": "needs a new login", "elsewhere": "reserved by somebody else"}
 
 func codexTable(b []byte, out io.Writer) error {
 	var l struct {

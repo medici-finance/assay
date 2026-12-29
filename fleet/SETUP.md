@@ -246,6 +246,22 @@ path "kv/codex-logins/metadata/pool/*" { capabilities = ["read", "delete"] }
 EOF
 ```
 
+The controller logs in through OpenBao's Kubernetes auth. If `bao auth list` does not show it for this cluster, enable and configure it. When OpenBao runs in this cluster:
+
+```sh
+bao auth enable kubernetes
+bao write auth/kubernetes/config kubernetes_host=https://kubernetes.default.svc
+```
+
+OpenBao then asks Kubernetes whether a token is real (TokenReview), and its own service account must be allowed to. Many installations of OpenBao have this binding already; without it every login fails with *permission denied*:
+
+```sh
+kubectl --context CLUSTER create clusterrolebinding openbao-tokenreview --clusterrole=system:auth-delegator --serviceaccount=OPENBAO-NAMESPACE:OPENBAO-SERVICE-ACCOUNT
+```
+
+An OpenBao outside of the cluster needs three things in its `config`: `kubernetes_host`, an address of the cluster's API that it can reach; `kubernetes_ca_cert`; and `token_reviewer_jwt`, a lasting token of a service account with that
+role. In both cases the pods of the namespace `fleet` must be able to reach the address of OpenBao: look at the network policies on OpenBao's side and at firewalls. Then the role for the fleet:
+
 ```sh
 bao write auth/kubernetes/role/fleet bound_service_account_names=fleet-controller bound_service_account_namespaces=fleet \
   audience=openbao token_policies=fleet-codex token_ttl=2m token_max_ttl=2m
@@ -283,7 +299,20 @@ tokens, and leave `CODEX_RUNS_PER_DAY` out. The limit is then the daily budget o
 
 To change an installation that runs already, press *Stop everything* first, and go on once no worker is left.
 
-To go back to another `MODEL_LOGIN`, do the same and wait until `fleet codex list` shows no login as *in use* or *being given back*. Before that the new controller does not start, and says so in its log: it could not store what a worker renews.
+**To go back to a key or a subscription**, press *Stop everything* and wait until `fleet codex list` shows no login as *in use*, *being given back* or *waiting for OpenBao*. Before that the new controller does not start, and `install.sh`
+shows the reason: it could not store what a worker renews. Then name the model and the worker image again, as Codex had others. For a key, which it asks for unless the cluster has one:
+
+```sh
+fleet/deploy/install.sh --context CLUSTER --set MODEL_LOGIN=key --set MODEL=MODEL-NAME --set MODEL_PRICES= --set WORKER_IMAGE=REGISTRY/fleet-worker-go:trial1
+```
+
+For a Claude subscription, with the token from `claude setup-token`:
+
+```sh
+fleet/deploy/install.sh --context CLUSTER --set MODEL_LOGIN=subscription --set MODEL=MODEL-NAME --set MODEL_PRICES= --set WORKER_IMAGE=REGISTRY/fleet-worker-claude:trial1
+```
+
+The logins stay in OpenBao. Press *Resume* when the new controller runs.
 
 **The logins.** On your own computer, with Codex installed, once for each. It shows an address and a code, puts the new login into the fleet and deletes it on your computer.
 `NAME` stands on the board, so take no e-mail address:
@@ -292,7 +321,7 @@ To go back to another `MODEL_LOGIN`, do the same and wait until `fleet codex lis
 fleet/deploy/codex-login.sh --context CLUSTER NAME
 ```
 
-`--key` in front of `NAME` asks for an API key instead. When the board says that a login needs a new one, `--renew` in that place replaces it. If ChatGPT says that signing in with a code is not
+`--key` in front of `NAME` asks for an API key instead. When the board says that a login needs a new one, `--renew` in that place replaces it. Whether the fleet would take the login is asked before you sign in. If ChatGPT says that signing in with a code is not
 allowed, turn it on in its security settings, or ask the administrator of your workspace. The rest is done in the controller:
 
 ```sh
@@ -302,14 +331,15 @@ kubectl --context CLUSTER -n fleet exec deploy/fleet-controller -- fleet codex l
 `fleet codex remove NAME` deletes a login from the pool and from OpenBao; it does not end it at OpenAI, which you do there. *Reserved by somebody else* means that `reserved_by` holds
 something that this fleet did not write. If you are sure that nobody uses that login any more, `fleet codex release NAME` takes it back.
 
-**If OpenBao is gone for good**, logins stay *being given back*, and the fleet can neither start work nor change to another `MODEL_LOGIN`. Only then, press *Stop everything*, wait two minutes, and say for each of them:
+**If OpenBao is gone for good**, logins stay *being given back* or *waiting for OpenBao*, and the fleet can neither start work nor change to another `MODEL_LOGIN`. Only then, press *Stop everything*, wait two minutes, and say for each of them:
 
 ```sh
 kubectl --context CLUSTER -n fleet exec deploy/fleet-controller -- fleet codex release --force NAME
 ```
 
 It is refused while the attempt runs or its pod is there. What the last worker renewed may be lost by it: if OpenBao comes back from a backup, that login may be dead and need a new one. While OpenBao is only
-away for a time, do nothing: the logins come back by themselves.
+away for a time, do nothing: the logins come back by themselves. *Waiting for OpenBao* means that a controller has the only copy of a renewed login in memory and goes on storing it.
+Do not restart the controllers then: one that ends waits for OpenBao for half a minute, and after that the login needs a new one.
 
 **Without `install.sh`**, add `deploy/components/openbao` to your overlay. It gives the controller the token, at `/var/run/secrets/openbao/token`, and mounts the ConfigMap `fleet-openbao-ca`,
 which you make with the CA under `ca.crt`; then set `CODEX_POOL_CA_FILE=/etc/fleet/openbao/ca.crt`. The audience there is `openbao`. For another one, add this patch:

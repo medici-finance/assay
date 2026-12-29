@@ -152,7 +152,7 @@ func (s *Server) mayReach(r *http.Request, id int64) (bool, error) {
 
 // loginsSQL is the pool as the owner sees it: names and states, and nothing by which a login or its account could be known.
 const loginsSQL = `(SELECT coalesce(json_agg(json_build_object('name',l.name,'kind',l.kind,
- 'state',CASE WHEN l.state='refused' THEN 'refused' WHEN a.live THEN 'used' WHEN l.holder IS NOT NULL THEN 'returning' WHEN l.state='resting' AND l.until<=now() THEN 'ok' ELSE l.state END,
+ 'state',CASE WHEN l.unsaved>0 AND a.live IS FALSE THEN 'waiting' WHEN l.state='refused' THEN 'refused' WHEN a.live THEN 'used' WHEN l.holder IS NOT NULL THEN 'returning' WHEN l.state='resting' AND l.until<=now() THEN 'ok' ELSE l.state END,
  'note',l.note,'since',l.since,'until',l.until,'job',a.job_id,'key',j.key,'work',a.kind) ORDER BY l.name),'[]') FROM logins l LEFT JOIN attempts a ON a.id=l.holder LEFT JOIN jobs j ON j.id=a.job_id)`
 
 func (s *Server) codexRoutes(op func(func(http.ResponseWriter, *http.Request) error) func(http.ResponseWriter, *http.Request, int64) error) []route {
@@ -166,6 +166,7 @@ func (s *Server) codexRoutes(op func(func(http.ResponseWriter, *http.Request) er
 				Auth    string `json:"auth"`
 				Replace bool   `json:"replace"`
 				Force   bool   `json:"force"`
+				Ask     string `json:"ask"` // the kind of a login that is not made yet
 			}
 			if err := decode(w, r, &in); err != nil {
 				return err
@@ -176,6 +177,10 @@ func (s *Server) codexRoutes(op func(func(http.ResponseWriter, *http.Request) er
 			case control.AddNew, control.AddRenew:
 				if in.Replace {
 					act = control.AddReplace
+				}
+				if in.Ask != "" {
+					err = s.C.MayAdd(r.Context(), name, act, in.Ask)
+					break
 				}
 				err = s.C.AddLogin(r.Context(), "owner", name, act, in.Auth)
 			case "remove":

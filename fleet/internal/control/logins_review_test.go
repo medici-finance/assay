@@ -654,3 +654,181 @@ func TestALoginThatCannotBeKept(t *testing.T) {
 	}
 	p.expect(t, "the job", "queued 0 0", `SELECT state||' '||tries||' '||losses FROM jobs`)
 }
+
+// down makes OpenBao refuse every connection, or not.
+func (p *pool) down(yes bool) {
+	if !yes {
+		p.bao.SetFault(nil)
+		return
+	}
+	p.bao.SetFault(func(string, string) string { return "cut" })
+}
+
+// unsaved is a pool whose worker has renewed its login while OpenBao was away, and has then been stopped.
+func unsaved(t *testing.T) (p *pool, c *Controller, id int64, old, renewed string) {
+	t.Helper()
+	p, c, id, old = given(t, "a", "b")
+	renewed, err := p.ai.Renew(old)
+	ok(t, err)
+	p.down(true)
+	short, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond) // the worker hangs up
+	defer cancel()
+	if err := c.SaveLogin(short, id, 1, renewed); err == nil {
+		t.Fatal("saved without OpenBao")
+	}
+	ok(t, c.Lose(t.Context(), id, "stopped"))
+	p.ended(t)
+	_ = p.pods.DeleteAll(t.Context())
+	return p, c, id, old, renewed
+}
+
+func soonIs(t *testing.T, what string, f func() bool) {
+	t.Helper()
+	for end := time.Now().Add(15 * time.Second); !f(); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("never: ", what)
+		}
+	}
+}
+
+// The worker is gone and OpenBao away: the controller has the only copy of the login. It goes on until OpenBao has it, and gives it to nobody.
+func TestARenewalOutlivesItsWorker(t *testing.T) {
+	p, c, _, _, renewed := unsaved(t)
+	ctx := t.Context()
+	_ = c.loginStep(ctx)
+	other := p.still(t) // it leads now, and does not have the text
+	_ = other.loginStep(ctx)
+	p.expect(t, "not free", "a ok marked, b ok", logins_)
+	var row string
+	ok(t, p.db.QueryRow(ctx, `SELECT string_agg(l::text,' ') FROM logins l`).Scan(&row))
+	_, tokens := fields(t, renewed)
+	for _, name := range []string{"refresh_token", "access_token", "id_token"} {
+		if strings.Contains(row, tokens[name].(string)) {
+			t.Error("the database holds the", name)
+		}
+	}
+	p.bao.SetFault(func(method, path string) string { // only the other one could use it now
+		if method == "POST" && strings.Contains(path, "/data/") {
+			return "cut"
+		}
+		return ""
+	})
+	ok(t, other.loginStep(ctx))
+	p.expect(t, "OpenBao answers, but does not have it", "a ok marked, b ok", logins_)
+	p.down(false)
+	soonIs(t, "stored", func() bool { return p.bao.Get("a").Auth == renewed })
+	soonIs(t, "free", func() bool { _ = other.loginStep(ctx); return p.text(t, logins_) == "a ok, b ok" })
+	if p.bao.Get("a").Auth != renewed || p.bao.Get("a").Reserved != "" {
+		t.Error("not the renewed one is free")
+	}
+	soonIs(t, "no more saves", func() bool { return c.logins.saves.Load() == 0 })
+}
+
+// An orderly end of the controller waits for OpenBao, too.
+func TestAnEndWaitsForARenewal(t *testing.T) {
+	p, c, _, _, renewed := unsaved(t)
+	time.AfterFunc(1500*time.Millisecond, func() { p.down(false) })
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	c.AwaitSaves(ctx)
+	if p.bao.Get("a").Auth != renewed {
+		t.Error("it ended without storing the login")
+	}
+}
+
+// The controller that had the renewed login has died. The one in OpenBao is dead then, and it is said, but not before that is certain.
+func TestARenewalThatIsLost(t *testing.T) {
+	p, c, _, old, _ := unsaved(t)
+	ctx := t.Context()
+	c.logins.dead.Store(true)
+	soonIs(t, "it has ended", func() bool { return c.logins.saves.Load() == 0 })
+	p.down(false)
+	next := p.still(t)
+	ok(t, next.loginStep(ctx))
+	p.expect(t, "too early to say", "a ok marked, b ok", logins_)
+	p.sql(t, `UPDATE logins SET unsaved_at=now()-interval '3 minutes', saving=0 WHERE name='a'`)
+	p.down(true)
+	_ = next.loginStep(ctx)
+	p.expect(t, "OpenBao has not said what it has", "a ok marked, b ok", logins_)
+	p.down(false)
+	ok(t, next.loginStep(ctx))
+	p.expect(t, "lost", "a refused, b ok", logins_)
+	if note := p.text(t, `SELECT note FROM logins WHERE name='a'`); !strings.Contains(note, "OpenBao never got it") {
+		t.Errorf("the note: %q", note)
+	}
+	next.logins.synced = time.Time{}
+	ok(t, next.loginStep(ctx))
+	p.expect(t, "and it stays", "a refused, b ok", logins_)
+	if e := p.bao.Get("a"); e.Reserved != "" || e.Auth != old {
+		t.Error("the mark stays:", e.Reserved)
+	}
+	ok(t, next.AddLogin(ctx, "owner", "a", AddRenew, p.ai.ChatGPT("a")))
+	p.expect(t, "a new one", "a ok, b ok", logins_)
+}
+
+// OpenBao has it, and only the answer or the note of it was lost.
+func TestARenewalThatOnlySeemsLost(t *testing.T) {
+	p, c, id, old := given(t, "a")
+	ctx := t.Context()
+	renewed, err := p.ai.Renew(old)
+	ok(t, err)
+	ok(t, c.SaveLogin(ctx, id, 7, renewed))
+	p.sql(t, `UPDATE logins SET unsaved=7, unsaved_at=now()-interval '3 minutes'`)
+	ok(t, c.Lose(ctx, id, "x"))
+	p.ended(t)
+	_ = p.pods.DeleteAll(ctx)
+	ok(t, c.loginStep(ctx))
+	p.expect(t, "free", "a ok", logins_)
+}
+
+// What somebody else marks, renews or deletes is seen by the next look, not only by a job that gets it.
+func TestAMarkOfSomebodyElseIsSeen(t *testing.T) {
+	p := newPool(t, "a", "b", "c", "d")
+	c := p.still(t)
+	ctx := t.Context()
+	look := func() { t.Helper(); c.logins.synced = time.Time{}; ok(t, c.loginStep(ctx)) }
+	look()
+	p.sql(t, `UPDATE logins SET state='resting', until=now()+interval '1 hour', note='its usage limit is reached' WHERE name IN ('b','c')`)
+	look()
+	p.expect(t, "nothing has changed", "a ok, b resting, c resting, d ok", logins_)
+	for _, n := range []string{"a", "b"} {
+		ok(t, p.bao.Put(n, p.bao.Get(n).Auth, "somebody at a desk"))
+	}
+	ok(t, p.bao.Put("c", p.bao.Get("c").Auth, ""))
+	ok(t, p.bao.Put("d", "no login", ""))
+	look()
+	p.expect(t, "seen", "a elsewhere, b elsewhere, c resting, d refused", logins_)
+	ok(t, p.bao.Put("a", p.bao.Get("a").Auth, ""))
+	look()
+	p.expect(t, "given back", "a ok, b elsewhere, c resting, d refused", logins_)
+}
+
+// Asked before anybody signs in, the answer is the one that adding the login would get, and nothing changes.
+func TestAskedWhetherALoginCanBeAdded(t *testing.T) {
+	p, c, _, _ := given(t, "a", "b", "c", "d")
+	ctx := t.Context()
+	ok(t, p.bao.Put("c", p.bao.Get("c").Auth, "somebody at a desk"))
+	ok(t, p.bao.Put("e", p.ai.ChatGPT("e"), ""))
+	p.sql(t, `UPDATE logins SET state='refused', note='x' WHERE name='d'`)
+	before := p.text(t, `SELECT string_agg(l::text,' ' ORDER BY name) FROM logins l`)
+	for _, q := range []struct{ name, how, want string }{
+		{"a", AddRenew, "has the login a now"}, {"a", AddReplace, "has the login a now"},
+		{"b", AddNew, "--replace"}, {"b", AddRenew, "--replace"}, {"b", AddReplace, ""},
+		{"c", AddReplace, "somebody at a desk"}, {"d", AddRenew, ""}, {"d", AddNew, ""},
+		{"e", AddNew, "did not know"}, {"f", AddRenew, "there is no login f"}, {"f", AddNew, ""}, {"F", AddNew, "a name has"},
+	} {
+		err := c.MayAdd(ctx, q.name, q.how, "chatgpt")
+		if q.want == "" && err != nil || q.want != "" && (!errors.Is(err, ErrNo) || !strings.Contains(err.Error(), q.want)) {
+			t.Errorf("%s %s: %v, want %q", q.how, q.name, err, q.want)
+		}
+	}
+	if after := p.text(t, `SELECT string_agg(l::text,' ' ORDER BY name) FROM logins l`); after != before {
+		t.Errorf("asking has changed something:\n%s\n%s", before, after)
+	}
+	p.repo.private = false
+	c.lookAtRepo(ctx)
+	if err := c.MayAdd(ctx, "f", AddNew, "chatgpt"); !errors.Is(err, ErrNo) {
+		t.Error("a ChatGPT login for a public repository:", err)
+	}
+	ok(t, c.MayAdd(ctx, "f", AddNew, "key"))
+}

@@ -122,6 +122,7 @@ test('each login says its state and what can be done, and never more', () => {
   assert.equal(say('refused', {note: 'Codex has renewed it into something that the fleet cannot keep: x'}), 'Needs a new login|you|Codex has renewed it into something that the fleet cannot keep: x. Sign in again with: codex-login.sh --renew kim');
   assert.equal(say('refused', {note: 'it is the same login as bo: remove one of the two'}), 'Needs a new login|you|It is the same login as bo: remove one of the two. Sign in again with: codex-login.sh --renew kim, or take it away with: fleet codex remove kim');
   assert.equal(say('elsewhere', {note: 'somebody else has reserved it: x'}), 'Reserved by somebody else|you|Somebody else has reserved it: x. If nobody uses it any more: fleet codex release kim');
+  assert.equal(say('waiting'), 'Waiting for OpenBao|busy|Codex has renewed it, and OpenBao does not have that yet. The controller goes on trying; until then nobody gets it.');
   assert.equal(say('new-state'), 'new-state|idle|');
   const go = fs.readFileSync(path.join(__dirname, '../../cmd/fleet/codex.go'), 'utf8');
   for (const [k, [words]] of Object.entries(board.LOGIN)) assert.ok(go.includes(`"${k}": "${words[0].toLowerCase()}${words.slice(1)}"`), k + ' has other words in the list');

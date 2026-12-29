@@ -43,6 +43,9 @@ func TestCodexCommand(t *testing.T) {
 		{"release kim", "", "POST /api/codex/kim/release", ""},
 		{"release --force kim", "", "POST /api/codex/kim/release", ""},
 		{"remove --force kim", "", "", "fleet codex add NAME"},
+		{"add kim --ask=chatgpt", "", "POST /api/codex/kim/add", ""},
+		{"renew kim --replace --ask=key", "", "POST /api/codex/kim/renew", ""},
+		{"add kim --ask=x", "", "", "fleet codex add NAME"}, {"remove kim --ask=key", "", "", "fleet codex add NAME"},
 		{"add kim", "{}", "", "neither a ChatGPT login nor an API key"},
 		{"add ../kim", good, "", "a name has"},
 		{"add", good, "", "fleet codex add NAME"}, {"eat kim", "", "", "fleet codex add NAME"}, {"list --replace", "", "", "fleet codex add NAME"}, {"remove kim --replace", "", "", "fleet codex add NAME"},
@@ -54,6 +57,13 @@ func TestCodexCommand(t *testing.T) {
 			t.Errorf("%s: asked %q, %v", c.args, asked, err)
 		}
 		if err != nil {
+			continue
+		}
+		if _, kind, ok := strings.Cut(c.args, "--ask="); ok {
+			var q struct{ Auth, Ask string }
+			if json.Unmarshal([]byte(body), &q) != nil || q.Ask != kind || q.Auth != "" || out.String() != "kim: can be stored\n" {
+				t.Errorf("%s: sent %s, said %s", c.args, body, &out)
+			}
 			continue
 		}
 		for _, want := range []string{"kim   ChatGPT  in use ", "build of s/1 (job 7)", "bo    API key  resting until 2027-01-01 15:30 UTC"} {
@@ -119,14 +129,16 @@ func TestCodexLoginScript(t *testing.T) {
 			"not taken":     {"--context c kim", "n\n", "add", `add kim|{"made":"up"}`, "not stored", false},
 			"sign-in fails": {"--context c kim", "", "login", "", "", false},
 			"no pool":       {"--context c kim", "", "list", "", "gives no answer about its pool", false},
+			"cannot be":     {"--context c --renew kim", "", "ask", "", "Nobody has to sign in", false},
+			"key cannot be": {"--context c --key kim", "", "ask", "", "Nobody has to sign in", false},
 			"current":       {"kim", "here\n", "", `add kim|{"made":"up"}`, "", true},
 			"another":       {"kim", "there\n", "", "", "nothing changed", false},
 			"a bad name":    {"--context c Kim@x", "", "", "", "a name has", false},
 		} {
 			dir, tmp := t.TempDir(), t.TempDir()
 			for prog, text := range map[string]string{
-				"codex":   `[ "$*" = "login --device-auth" ] && [ "$FAIL" != login ] && grep -q file "$CODEX_HOME/config.toml" && printf '{"made":"up"}' >"$CODEX_HOME/auth.json"`,
-				"kubectl": `case "$*" in *current-context) echo here ;; *"codex list") [ "$FAIL" != list ] ;; *" -- fleet codex "*) { a=$*; printf '%s|' "${a##* -- fleet codex }"; cat; } >"$OUT/got"; [ "$FAIL" != add ] ;; *) exit 9 ;; esac`,
+				"codex":   `touch "$OUT/signed-in"; [ "$*" = "login --device-auth" ] && [ "$FAIL" != login ] && grep -q file "$CODEX_HOME/config.toml" && printf '{"made":"up"}' >"$CODEX_HOME/auth.json"`,
+				"kubectl": `case "$*" in *current-context) echo here ;; *"codex list") [ "$FAIL" != list ] ;; *" --ask="*) case "$*" in *"--ask=chatgpt"|*"--ask=key") ;; *) exit 9 ;; esac; [ "$FAIL" != ask ] ;; *" -- fleet codex "*) { a=$*; printf '%s|' "${a##* -- fleet codex }"; cat; } >"$OUT/got"; [ "$FAIL" != add ] ;; *) exit 9 ;; esac`,
 			} {
 				if err := testprog.Write(filepath.Join(dir, prog), []byte("#!/bin/bash\n"+text+"\n")); err != nil {
 					t.Fatal(err)
@@ -139,6 +151,9 @@ func TestCodexLoginScript(t *testing.T) {
 			got, _ := os.ReadFile(filepath.Join(dir, "got"))
 			if (err == nil) != c.ok || string(got) != c.got || !strings.Contains(string(out), c.said) {
 				t.Errorf("%s, %s: %v, the fleet got %q\n%s", shell, name, err, got, out)
+			}
+			if _, err := os.Stat(filepath.Join(dir, "signed-in")); err == nil && c.fail == "ask" {
+				t.Errorf("%s, %s: somebody had to sign in for nothing", shell, name)
 			}
 			if left, _ := os.ReadDir(tmp); len(left) != 0 {
 				t.Errorf("%s, %s: %v is left", shell, name, left)
@@ -176,7 +191,7 @@ func TestCodexLoginScriptBrokenOff(t *testing.T) {
 			dir, tmp := t.TempDir(), t.TempDir()
 			for prog, text := range map[string]string{
 				"codex":   `echo x >"$CODEX_HOME/auth.json"; touch "$OUT/ready"; sleep 5`,
-				"kubectl": `case "$*" in *"codex list") ;; *) touch "$OUT/got" ;; esac`,
+				"kubectl": `case "$*" in *"codex list"|*" --ask=chatgpt") ;; *) touch "$OUT/got" ;; esac`,
 			} {
 				if err := testprog.Write(filepath.Join(dir, prog), []byte("#!/bin/bash\n"+text+"\n")); err != nil {
 					t.Fatal(err)

@@ -28,7 +28,7 @@ import (
 //	dispatch   the attempt and its hold on a free login, in one transaction
 //	reserve    OpenBao: reserved_by, by compare-and-swap; then marked; then the pod is made
 //	LoginFor   the worker asks for its job and gets the login
-//	SaveLogin  each time Codex has renewed it
+//	SaveLogin  each time Codex has renewed it; while OpenBao is away the controller keeps the text and goes on (goOn), also when the worker is gone
 //	giveBack   the attempt is over, its pod gone and no save on its way: OpenBao, then the table
 //
 // Each step can be repeated, so a controller that dies between two of them leaves nothing that the next one cannot finish. A login whose
@@ -39,6 +39,8 @@ const (
 	loginSync  = 30 * time.Second           // between two looks at what is in OpenBao
 	loginTime  = 25 * time.Second           // for one step, with all its repeats
 	saveStuck  = loginTime + 10*time.Second // a save that began before that has died with its controller
+	saveBeat   = 5 * time.Second            // how often a controller says that it still has a renewal which OpenBao does not have
+	saveLost   = 2 * time.Minute            // it has not said so for that long: it has died, and the renewal with it
 	maxTurned  = 3                          // attempts of a job that end with trouble of their login which no other job has
 	loginRest  = time.Hour                  // of a login at its limit, if Codex does not say until when
 	loginOdd   = 15 * time.Minute           // of a login that was turned away for a reason that need not be its own; also of the whole pool
@@ -51,8 +53,11 @@ type logins struct {
 	trouble atomic.Pointer[string] // with OpenBao, in words
 	turned  atomic.Pointer[string] // what OpenAI has against every login, in words
 	saves   atomic.Int64           // renewed logins that are being stored
-	private atomic.Int64           // when the forge last said that the repository is private, in Unix seconds; 0 = it has not, or said no
-	public  atomic.Bool            // it said that it is not
+	kept    map[int64]renewal      // by attempt: what OpenBao does not have yet
+	keptMu  sync.Mutex
+	dead    atomic.Bool  // this controller has ended: no renewal is stored any more
+	private atomic.Int64 // when the forge last said that the repository is private, in Unix seconds; 0 = it has not, or said no
+	public  atomic.Bool  // it said that it is not
 	synced  time.Time
 	poke    chan struct{}
 	one     sync.Map      // name -> *sync.Mutex: one step at a time
@@ -394,8 +399,11 @@ func (c *Controller) giveBack(ctx context.Context, name string, attempt int64) e
 	if err != nil {
 		return err
 	}
+	if waits, err := c.renewalWaits(ctx, uid, name, attempt); err != nil || waits {
+		return err
+	}
 	// From here on no save begins.
-	tag, err := c.DB.Exec(ctx, `UPDATE logins SET marked=false, saving=0 WHERE name=$1 AND holder=$2 AND (saving=0 OR saving_at<clock_timestamp()-$3::float8*interval '1 second')`,
+	tag, err := c.DB.Exec(ctx, `UPDATE logins SET marked=false, saving=0 WHERE name=$1 AND holder=$2 AND unsaved=0 AND (saving=0 OR saving_at<clock_timestamp()-$3::float8*interval '1 second')`,
 		name, attempt, saveStuck.Seconds())
 	if err != nil || tag.RowsAffected() == 0 {
 		return err
@@ -426,6 +434,39 @@ func (c *Controller) giveBack(ctx context.Context, name string, attempt int64) e
 		state=CASE WHEN $4='' THEN state ELSE 'refused' END, note=CASE WHEN $4='' THEN note ELSE $4 END WHERE name=$1 AND holder=$2`, name, attempt, version, bad)
 	c.Wake()
 	return err
+}
+
+// renewalWaits says whether a renewed login is not in OpenBao yet and a controller still has it: then nothing else happens to the login. If that
+// controller has died, the one in OpenBao is dead too, and that is noted.
+func (c *Controller) renewalWaits(ctx context.Context, uid, name string, attempt int64) (bool, error) {
+	var n int64
+	var silent bool
+	err := c.DB.QueryRow(ctx, `SELECT unsaved, coalesce(unsaved_at<clock_timestamp()-$3::float8*interval '1 second',true) FROM logins WHERE name=$1 AND holder=$2`,
+		name, attempt, saveLost.Seconds()).Scan(&n, &silent)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return true, nil // somebody has given it back
+	}
+	if err != nil || n == 0 {
+		return false, err
+	}
+	if _, here := c.logins.renewal(attempt); here || !silent {
+		return true, nil
+	}
+	var there bool
+	if _, err := c.change(ctx, name, func(e *bao.Entry) (bool, error) {
+		who, by, save := unmark(e.Reserved)
+		there = who != uid || by != attempt || save >= n // another's mark: then it is not ours to judge
+		return false, nil
+	}); errors.Is(err, bao.ErrNone) || errors.Is(err, bao.ErrShape) {
+		there = true // giveBack says what is wrong
+	} else if err != nil {
+		return true, fmt.Errorf("whether OpenBao has the renewed login %s: %w", name, err)
+	}
+	const note = "its last worker renewed it, and OpenBao never got it: the controller that had it has died"
+	tag, err := c.DB.Exec(ctx, `UPDATE logins SET unsaved=0, marked=marked AND $5, state=CASE WHEN $5 OR state='refused' THEN state ELSE 'refused' END, note=CASE WHEN $5 OR state='refused' THEN note ELSE $6 END,
+		since=CASE WHEN $5 THEN since ELSE now() END, until=CASE WHEN $5 THEN until END, cause=CASE WHEN $5 THEN cause ELSE '' END
+		WHERE name=$1 AND holder=$2 AND unsaved=$3 AND coalesce(unsaved_at<clock_timestamp()-$4::float8*interval '1 second',true)`, name, attempt, n, saveLost.Seconds(), there, note)
+	return tag.RowsAffected() == 0, err
 }
 
 // held is the login that an attempt has and may use.
@@ -480,9 +521,49 @@ var ErrStale = errors.New("a later save of this login is there already")
 // ErrBusy: one save of the attempt is under way and one waits. The worker comes again with what is the newest then.
 var ErrBusy = errors.New("the login is being saved already")
 
-// SaveLogin keeps a login that Codex has renewed. The old one is dead by now, so nil means that OpenBao has the new one. An attempt that has
-// just ended may still save: its login has not been given back yet. n rises from save to save. The worker may have been stopped and hang up
-// long before OpenBao has answered, so what ctx says does not matter.
+// renewal is a renewed login that OpenBao does not have yet. It is in memory only.
+type renewal struct {
+	n    int64
+	auth string
+}
+
+func (l *logins) renewal(attempt int64) (renewal, bool) {
+	l.keptMu.Lock()
+	defer l.keptMu.Unlock()
+	r, ok := l.kept[attempt]
+	return r, ok
+}
+
+// stored forgets a renewal unless a later one has come.
+func (l *logins) stored(attempt, n int64) {
+	l.keptMu.Lock()
+	defer l.keptMu.Unlock()
+	if l.kept[attempt].n <= n {
+		delete(l.kept, attempt)
+	}
+}
+
+// keep remembers a renewal and sees to it that somebody goes on storing it.
+func (c *Controller) keep(attempt int64, r renewal) {
+	c.logins.keptMu.Lock()
+	defer c.logins.keptMu.Unlock()
+	old, going := c.logins.kept[attempt]
+	if going && old.n >= r.n {
+		return
+	}
+	c.logins.kept[attempt] = r
+	if !going {
+		c.logins.saves.Add(1)
+		go func() {
+			defer c.logins.saves.Add(-1)
+			c.goOn(attempt)
+		}()
+	}
+}
+
+// SaveLogin keeps a login that Codex has renewed. The old one is dead by now, so nil means that OpenBao has the new one. After most errors this
+// controller has the only copy, and goes on by itself. An attempt that has just ended may still save: its login has not been given back yet. n
+// rises from save to save. The worker may have been stopped and hang up long before OpenBao has answered, so what ctx says does not matter.
 func (c *Controller) SaveLogin(ctx context.Context, attempt, n int64, auth string) error {
 	now, err := codex.Read(auth)
 	if err != nil {
@@ -491,42 +572,116 @@ func (c *Controller) SaveLogin(ctx context.Context, attempt, n int64, auth strin
 	c.logins.saves.Add(1)
 	defer c.logins.saves.Add(-1)
 	ctx = context.WithoutCancel(ctx)
-	short := func(f func(context.Context) error) error {
-		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		defer cancel()
-		return f(ctx)
-	}
-	var name, uid string
-	if err := short(func(ctx context.Context) (err error) {
-		if uid, err = c.fleetUID(ctx); err != nil {
-			return err
-		}
-		err = c.DB.QueryRow(ctx, `UPDATE logins SET saving=CASE WHEN saving>0 AND saving_at<clock_timestamp()-$2::float8*interval '1 second' THEN 1 ELSE saving+1 END, saving_at=clock_timestamp()
-			WHERE holder=$1 AND marked AND (saving<2 OR saving_at<clock_timestamp()-$2::float8*interval '1 second') RETURNING name`, attempt, saveStuck.Seconds()).Scan(&name)
+	var name string
+	var busy bool
+	if err := briefly(ctx, func(ctx context.Context) error {
+		err := c.DB.QueryRow(ctx, `WITH o AS (SELECT name, saving_at<clock_timestamp()-$2::float8*interval '1 second' AS stuck, saving FROM logins WHERE holder=$1 AND marked FOR UPDATE),
+			b AS (SELECT name, CASE WHEN stuck THEN 0 ELSE saving END AS others FROM o)
+			UPDATE logins l SET unsaved=greatest(unsaved,$3), unsaved_at=clock_timestamp(), saving=least(others+1,2), saving_at=CASE WHEN others<2 THEN clock_timestamp() ELSE saving_at END
+			FROM b WHERE l.name=b.name RETURNING l.name, b.others>=2`, attempt, saveStuck.Seconds(), n).Scan(&name, &busy)
 		if errors.Is(err, pgx.ErrNoRows) {
-			if _, err = c.held(ctx, attempt); err == nil {
-				err = ErrBusy
-			}
+			return ErrGone
 		}
 		return err
 	}); err != nil {
+		if !errors.Is(err, ErrGone) {
+			c.keep(attempt, renewal{n, auth})
+		}
 		return err
 	}
+	if busy {
+		c.keep(attempt, renewal{n, auth})
+		return ErrBusy
+	}
 	defer func() {
-		if err := short(func(ctx context.Context) error {
+		if err := briefly(ctx, func(ctx context.Context) error {
 			_, err := c.DB.Exec(ctx, `UPDATE logins SET saving=greatest(saving-1,0) WHERE name=$1 AND holder=$2`, name, attempt)
 			return err
 		}); err != nil {
 			c.Log.Warn("the login is given back later", "login", name, "err", err)
 		}
 	}()
+	err = c.storeRenewal(ctx, name, attempt, n, auth, now)
+	if err != nil {
+		c.Log.Warn("a renewed Codex login is not saved", "login", name, "attempt", attempt, "err", err)
+	}
+	if !settled(err) {
+		c.keep(attempt, renewal{n, auth})
+	}
+	return err
+}
+
+// settled: storing it again would change nothing.
+func settled(err error) bool {
+	return err == nil || errors.Is(err, ErrBad) || errors.Is(err, ErrGone) || errors.Is(err, ErrStale) || errors.Is(err, bao.ErrNone) || errors.Is(err, bao.ErrShape)
+}
+
+func briefly(ctx context.Context, f func(context.Context) error) error {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	return f(ctx)
+}
+
+// goOn stores the renewal of an attempt, however long OpenBao is away and whatever becomes of the attempt, the worker or the lead. Until then
+// the table says that there is one, so nobody gets the login.
+func (c *Controller) goOn(attempt int64) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		for ; ctx.Err() == nil && !c.logins.dead.Load(); sleep(ctx, saveBeat) {
+			if r, ok := c.logins.renewal(attempt); ok {
+				_ = briefly(ctx, func(ctx context.Context) error { // after an error the next one does it
+					if _, err := c.DB.Exec(ctx, `UPDATE logins SET unsaved=greatest(unsaved,$2), unsaved_at=clock_timestamp() WHERE holder=$1 AND marked`, attempt, r.n); err != nil {
+						return err
+					}
+					if _, ok := c.logins.renewal(attempt); ok {
+						return nil
+					}
+					_, err := c.DB.Exec(ctx, `UPDATE logins SET unsaved=0 WHERE holder=$1 AND unsaved<=$2`, attempt, r.n) // it was stored meanwhile
+					return err
+				})
+			}
+		}
+	}()
+	for wait := 500 * time.Millisecond; ; wait = min(2*wait, saveBeat) {
+		sleep(ctx, wait)
+		r, ok := c.logins.renewal(attempt)
+		if !ok || c.logins.dead.Load() {
+			return
+		}
+		var name string
+		err := briefly(ctx, func(ctx context.Context) (err error) { name, err = c.held(ctx, attempt); return err })
+		if err == nil {
+			var now codex.Login
+			if now, err = codex.Read(r.auth); err == nil {
+				err = c.storeRenewal(ctx, name, attempt, r.n, r.auth, now)
+			}
+		}
+		if settled(err) {
+			if err != nil && !errors.Is(err, ErrStale) {
+				c.Log.Warn("a renewed Codex login is given up", "login", name, "attempt", attempt, "err", err)
+			}
+			c.logins.stored(attempt, r.n)
+		} else if strings.Contains(err.Error(), "closed pool") {
+			c.logins.dead.Store(true)
+		}
+	}
+}
+
+// storeRenewal writes a renewed login into OpenBao, and notes that it is there, or that it never will be.
+func (c *Controller) storeRenewal(ctx context.Context, name string, attempt, n int64, auth string, now codex.Login) error {
 	return c.only(name, func() error {
 		ctx, cancel := context.WithTimeout(ctx, loginTime)
 		defer cancel()
-		if _, err := c.DB.Exec(ctx, `UPDATE logins SET saving_at=clock_timestamp() WHERE name=$1 AND holder=$2`, name, attempt); err != nil { // it may have waited here
+		uid, err := c.fleetUID(ctx)
+		if err != nil {
 			return err
 		}
-		_, err := c.change(ctx, name, func(e *bao.Entry) (bool, error) {
+		if _, err := c.DB.Exec(ctx, `UPDATE logins SET unsaved_at=clock_timestamp(), saving_at=CASE WHEN saving>0 THEN clock_timestamp() ELSE saving_at END WHERE name=$1 AND holder=$2`, name, attempt); err != nil { // it may have waited here
+			return err
+		}
+		upTo := n
+		_, err = c.change(ctx, name, func(e *bao.Entry) (bool, error) {
 			who, by, save := unmark(e.Reserved)
 			if who != uid || by != attempt {
 				return false, ErrGone
@@ -542,6 +697,7 @@ func (c *Controller) SaveLogin(ctx context.Context, attempt, n int64, auth strin
 				return false, fmt.Errorf("%w: that is another login than the one that was given out", ErrBad)
 			}
 			if save >= n {
+				upTo = save
 				return false, ErrStale
 			}
 			if err := c.DB.Tx(ctx, func(tx pgx.Tx) error {
@@ -561,10 +717,17 @@ func (c *Controller) SaveLogin(ctx context.Context, attempt, n int64, auth strin
 			e.Auth, e.Reserved = auth, mark(uid, attempt, n)
 			return true, nil
 		})
-		if err != nil {
-			c.Log.Warn("a renewed Codex login is not saved", "login", name, "attempt", attempt, "err", err)
-		} else {
+		if err == nil {
 			c.Log.Info("a renewed Codex login is saved", "login", name, "attempt", attempt)
+		}
+		if settled(err) {
+			c.logins.stored(attempt, n)
+			if derr := briefly(context.WithoutCancel(ctx), func(ctx context.Context) error {
+				_, err := c.DB.Exec(ctx, `UPDATE logins SET unsaved=0 WHERE name=$1 AND holder=$2 AND unsaved<=$3`, name, attempt, upTo)
+				return err
+			}); derr != nil {
+				c.Log.Warn("the login is given back later", "login", name, "err", derr) // renewalWaits finds out
+			}
 		}
 		return err
 	})
@@ -750,20 +913,30 @@ func (c *Controller) syncLogins(ctx context.Context) error {
 		}
 		slices.Sort(names)
 		var errs []error
+		var wg sync.WaitGroup
+		var mu sync.Mutex
+		four := make(chan struct{}, 4)
 		for _, name := range names {
 			was, ok := known[name]
 			delete(known, name)
-			if was.held || ok && was.state != "refused" && was.state != "elsewhere" && was.printed {
+			if was.held {
 				continue
 			}
-			errs = append(errs, c.unlessBusy(name, func() error {
-				skip := -1
-				if ok && was.state == "refused" {
-					skip = was.version
-				}
-				return c.takeOver(ctx, s, uid, name, skip)
-			}))
+			look := func(skip int) {
+				err := c.unlessBusy(name, func() error { return c.takeOver(ctx, s, uid, name, skip) })
+				mu.Lock()
+				defer mu.Unlock()
+				errs = append(errs, err)
+			}
+			if !ok || was.state == "elsewhere" || !was.printed && was.state != "refused" {
+				look(-1) // one after another: of two names for one login the first is the good one
+				continue
+			}
+			// Also one that is free: somebody may have marked it. Mostly nothing has changed, so four at a time.
+			four <- struct{}{}
+			wg.Go(func() { defer func() { <-four }(); look(was.version) })
 		}
+		wg.Wait()
 		for name, r := range known {
 			if !r.held {
 				_, err := c.DB.Exec(ctx, `DELETE FROM logins WHERE name=$1 AND holder IS NULL`, name)
@@ -774,7 +947,8 @@ func (c *Controller) syncLogins(ctx context.Context) error {
 	})
 }
 
-// takeOver takes one login into the table as it is in OpenBao, unless that is version skip.
+// takeOver takes one login into the table as it is in OpenBao, unless that is version skip, which was judged before. One that rests goes on
+// resting if nothing else is wrong with it.
 func (c *Controller) takeOver(ctx context.Context, s bao.Session, uid, name string, skip int) error {
 	var e bao.Entry
 	var l codex.Login
@@ -787,8 +961,17 @@ func (c *Controller) takeOver(ctx context.Context, s bao.Session, uid, name stri
 		if err != nil && !errors.Is(err, bao.ErrNone) && !errors.Is(err, bao.ErrShape) {
 			return err
 		}
-		if e.Version == skip || e.Version == 0 {
+		if e.Version == 0 {
 			return nil
+		}
+		if e.Version == skip { // only a deletion leaves the version as it is
+			if !errors.Is(err, bao.ErrNone) {
+				return nil
+			}
+			var known bool
+			if err := c.DB.QueryRow(ctx, `SELECT count(*)>0 FROM logins WHERE name=$1 AND state='refused'`, name).Scan(&known); err != nil || known {
+				return err
+			}
 		}
 		if errors.Is(err, bao.ErrNone) {
 			no = &unfit{state: "refused", note: "its newest version is deleted in OpenBao"}
@@ -824,12 +1007,16 @@ func (c *Controller) takeOver(ctx context.Context, s bao.Session, uid, name stri
 			l.Prints = []string{}
 		}
 		_, err := tx.Exec(ctx, `INSERT INTO logins (name,prints,kind,state,note,version) VALUES ($1,$2,$3,$4,$5,$6)
-			ON CONFLICT (name) DO UPDATE SET kind=excluded.kind, state=excluded.state, note=excluded.note, version=excluded.version, until=NULL, cause='', `+addPrints+`,
-			since=CASE WHEN logins.state=excluded.state THEN logins.since ELSE now() END WHERE logins.holder IS NULL`,
+			ON CONFLICT (name) DO UPDATE SET kind=excluded.kind, version=excluded.version, `+addPrints+`,
+			state=CASE WHEN `+goesOnResting+` THEN logins.state ELSE excluded.state END, note=CASE WHEN `+goesOnResting+` THEN logins.note ELSE excluded.note END,
+			until=CASE WHEN `+goesOnResting+` THEN logins.until END, cause=CASE WHEN `+goesOnResting+` THEN logins.cause ELSE '' END,
+			since=CASE WHEN logins.state=excluded.state OR `+goesOnResting+` THEN logins.since ELSE now() END WHERE logins.holder IS NULL`,
 			name, l.Prints, cmp.Or(l.Kind, codex.Key), no.state, no.note, no.seen(e.Version)) // the kind of what cannot be read does not matter
 		return err
 	})
 }
+
+const goesOnResting = `(logins.state='resting' AND excluded.state='ok')`
 
 // freeLogin finds a free login for a new attempt, the one that has rested longest. "" if there is none.
 func (c *Controller) freeLogin(ctx context.Context, tx pgx.Tx) (name string, err error) {
@@ -1028,7 +1215,7 @@ func (c *Controller) AddLogin(ctx context.Context, by, name, how, auth string) e
 	}
 	redact.Hide(l.Secrets...)
 	if l.Kind == codex.ChatGPT && c.logins.public.Load() {
-		return fmt.Errorf("%w: others can read this repository, and OpenAI does not allow a ChatGPT login for that. Use an API key", ErrNo)
+		return errPublic
 	}
 	return c.asOwner(ctx, name, func(ctx context.Context) error {
 		again := func(other string) error {
@@ -1094,7 +1281,7 @@ func (c *Controller) AddLogin(ctx context.Context, by, name, how, auth string) e
 					return nil // it was written, and only the answer was lost
 				}
 				if e.Auth != "" && state == "" && how != AddReplace {
-					return fmt.Errorf("%w: OpenBao has a login %s that this fleet did not know. Look at it with: fleet codex list", ErrNo, name)
+					return notKnown(name)
 				}
 				if version, last = s.Write(ctx, name, bao.Entry{Auth: auth, Version: e.Version}); last == nil {
 					return nil
@@ -1115,6 +1302,45 @@ func (c *Controller) AddLogin(ctx context.Context, by, name, how, auth string) e
 		})
 	})
 }
+
+// MayAdd is asked before anybody signs in. It gives the error that AddLogin would give for a new login of that kind, and changes nothing.
+func (c *Controller) MayAdd(ctx context.Context, name, how, kind string) error {
+	if !loginName.MatchString(name) {
+		return fmt.Errorf("%w: a name has up to 40 small letters, digits and dashes", ErrNo)
+	}
+	if kind == codex.ChatGPT && c.logins.public.Load() {
+		return errPublic
+	}
+	return c.asOwner(ctx, name, func(ctx context.Context) error {
+		var e bao.Entry
+		if err := c.Pool.With(ctx, func(s bao.Session) (err error) { e, err = c.unreserved(ctx, s, name); return err }); err != nil && !errors.Is(err, bao.ErrNone) && !errors.Is(err, bao.ErrShape) {
+			return failed("looking at the login", err)
+		}
+		undo := errors.New("only asked")
+		err := c.DB.Tx(ctx, func(tx pgx.Tx) error {
+			state, err := setAside(ctx, tx, name, "", how == AddReplace)
+			switch {
+			case err != nil:
+				return err
+			case state == "" && how == AddRenew:
+				return fmt.Errorf("%w: there is no login %s", ErrNo, name)
+			case state == "" && how != AddReplace && e.Auth != "":
+				return notKnown(name)
+			}
+			return undo
+		})
+		if errors.Is(err, undo) {
+			return nil
+		}
+		return err
+	})
+}
+
+func notKnown(name string) error {
+	return fmt.Errorf("%w: OpenBao has a login %s that this fleet did not know. Look at it with: fleet codex list", ErrNo, name)
+}
+
+var errPublic = fmt.Errorf("%w: others can read this repository, and OpenAI does not allow a ChatGPT login for that. Use an API key", ErrNo)
 
 // unreserved reads a login that the owner wants to change. What stands in OpenBao counts, not what the table says: another fleet may have the
 // login, or a worker whom this controller does not know of. A secret that is no login can be changed, and so can one that is not there.
@@ -1308,7 +1534,7 @@ func (c *Controller) ForceRelease(ctx context.Context, by, name string) error {
 		}
 		const note = "it was released by force, without OpenBao: what its last worker renewed may be lost"
 		return c.DB.Tx(ctx, func(tx pgx.Tx) error {
-			tag, err := tx.Exec(ctx, `UPDATE logins SET holder=NULL, marked=false, saving=0, state='refused', note=$3, since=now(), until=NULL, version=-1, cause='' WHERE name=$1 AND holder=$2`, name, id, note)
+			tag, err := tx.Exec(ctx, `UPDATE logins SET holder=NULL, marked=false, saving=0, unsaved=0, state='refused', note=$3, since=now(), until=NULL, version=-1, cause='' WHERE name=$1 AND holder=$2`, name, id, note)
 			if err != nil || tag.RowsAffected() == 0 {
 				return err // it has come back just now
 			}

@@ -23,11 +23,12 @@
 # All other secrets are generated. Existing secret values are never printed, and changed only with
 #   --renew KEY   as in --renew FORGE_TOKEN, when that token runs out
 # --set keys are listed in base/fleet.env. Settings already in the cluster are kept unless set again
-# (not with --test and --test-gitlab, which always use the fleet.env of their overlays).
+# (not with --test and --test-gitlab, which always use the fleet.env of their overlays). The controller's image and the number of
+# controllers stay as they are in the cluster too; --image changes the first, kubectl scale the second.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"
-usage() { sed -n '2,31s/^# \{0,1\}//p' "$0"; exit 2; }
+usage() { sed -n '2,27s/^# \{0,1\}//p' "$0"; exit 2; }
 context= test= image= sets= renew= merging= timeout=300s
 while [ $# -gt 0 ]; do
   case $1 in
@@ -77,10 +78,16 @@ if [ -z "$fresh$test" ]; then
   # The default of earlier versions. Workers cannot look a name up any more.
   live=$(printf '%s\n' "$live" | grep -vx 'FLEET_URL=http://fleet-controller.fleet.svc:8080' || true)
 fi
+# What runs there stays, unless it is named here: the manifests have fleet:dev, which no other machine can fetch.
+old= count=
+if [ -z "$fresh" ]; then
+  old=$(k -n fleet get deployment fleet-controller --ignore-not-found -o jsonpath='{.spec.template.spec.containers[0].image}')
+  count=$(k -n fleet get deployment fleet-controller --ignore-not-found -o jsonpath='{.spec.replicas}')
+  image=${image:-$old}
+fi
 # The worker image follows the controller's only while they are the same: one with tools of its own stays.
 if [ -n "$image" ]; then
   worker=$(printf '%s\n' "$live" | sed -n 's/^WORKER_IMAGE=//p' | tail -1)
-  [ -z "$worker" ] || old=$(k -n fleet get deployment fleet-controller --ignore-not-found -o jsonpath='{.spec.template.spec.containers[0].image}')
   if [ -z "$worker" ] || [ "$worker" = "$old" ]; then live+=$'\n'"WORKER_IMAGE=$image"; fi
 fi
 setting() { printf '%s\n%s' "$live" "$sets" | sed -n "s/^$1=//p" | tail -1; }
@@ -170,6 +177,7 @@ EOF
     echo "generatorOptions: {disableNameSuffixHash: true}"
     echo "configMapGenerator: [{name: fleet-config, namespace: fleet, behavior: merge, envs: [settings.env]}]"
   fi
+  case $count in ""|0) ;; *) echo "replicas: [{name: fleet-controller, count: $count}]" ;; esac
   if [ -n "$image" ]; then
     case $image in
       *@*) echo "images: [{name: fleet, newName: '${image%@*}', digest: '${image#*@}'}]" ;;
@@ -279,7 +287,15 @@ k apply -f "$tmp/all.yaml"
 for w in statefulset/postgres $(k -n fleet get deployment -l app.kubernetes.io/part-of=assay-fleet -o name); do
   k -n fleet rollout status "$w" --timeout "$timeout" || {
     k -n fleet get pods
-    die "$w is not ready; look at: kubectl --context $context -n fleet describe pods"
+    # A controller that refuses to start says why in its log only.
+    k -n fleet get pods -l "app.kubernetes.io/name=${w##*/}" -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.status.containerStatuses[0].ready}{"\n"}{end}' |
+      while read -r pod ready; do
+        [ "$ready" != true ] || continue
+        echo "--- the end of the log of $pod:"
+        k -n fleet logs "$pod" --previous --tail=15 </dev/null 2>/dev/null || k -n fleet logs "$pod" --tail=15 </dev/null || true
+        echo "--- more: kubectl --context $context -n fleet logs $pod"
+      done
+    die "$w is not ready; if the log above does not say why, look at: kubectl --context $context -n fleet describe pods"
   }
 done
 

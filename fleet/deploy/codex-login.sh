@@ -38,6 +38,8 @@ fi
 fleet() { kubectl --context "$context" -n fleet exec -i deploy/fleet-controller -c controller -- fleet "$@"; }
 # Asked first, so that nobody signs in for nothing.
 fleet codex list </dev/null >/dev/null || die "the fleet on $context gives no answer about its pool"
+kind=chatgpt; [ -z "$key" ] || kind=key
+fleet codex $act "$name" ${replace:+"$replace"} --ask=$kind </dev/null >/dev/null || die "the fleet would not take it, as said above. Nobody has to sign in, and nothing has changed"
 
 umask 077
 dir=$(mktemp -d "${TMPDIR:-/tmp}/codex-login.XXXXXX")

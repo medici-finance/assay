@@ -54,6 +54,7 @@ the newest one must never be lost. `internal/control/logins.go` keeps to that:
   A save that is on its way comes first, also one in the other controller. It goes on when the worker has hung up or its controller is told to end; that is why a controller may take 45 s to end.
 * **One login has one name.** The table keeps one-way fingerprints of every refresh token or key that a login has had (a part of its SHA-256, by which it can be known again and not found out). A
   second name of the same login is refused, when it is found, when it is added and again when it is reserved. A copy that was renewed outside the fleet cannot be known: Codex gives no other sign.
+* **Every login that is free or rests is read again every 30 s**, so a mark that somebody else has set shows before a job tries it.
 * **Marks are respected.** No step takes away the mark of another fleet, or of a later attempt of this one; that may be a controller that no longer leads and does not know it yet. The owner's commands do not either:
   `fleet codex release` is the one way, and not even that while a worker of this fleet has the login.
 * **A save is checked.** The code in a worker can send what it likes as a renewed login. The JSON must read the same everywhere (no name twice, none in other letters), all tokens must look like tokens, and the
@@ -62,6 +63,9 @@ the newest one must never be lost. `internal/control/logins.go` keeps to that:
 * **One bad secret is its own trouble.** What is no login, was deleted in OpenBao or has a name that is not allowed is shown as such, and the others go on.
 * **A renewal is saved at once.** The worker looks at `auth.json` every 50 ms and sends a new one to the controller, which answers when OpenBao has it. A result waits for that. If the worker is
   killed in between, the login is lost, and is shown as such once OpenAI refuses it. One save of an attempt runs and one waits; more are told to come again, and no step of the pool waits for a login that is being saved.
+* **A renewal outlives its worker.** If OpenBao is away, the controller that got the renewed login has the only copy. It keeps the text in memory and goes on storing it, through a stop and after the attempt, for as long as it lives; one that
+  is told to end uses its grace period. The table has only a flag (`unsaved`), under which nobody gets the login and the board says *Waiting for OpenBao*. That controller renews the flag every 5 s. After 2 minutes of silence it has died:
+  then the leader looks whether OpenBao has the renewal after all, and if not, the login needs a new one.
 * **What cannot be kept is told.** If Codex renews a login into something that the fleet does not know, the login before is dead all the same. The worker says why (never the text), ends the run, and the login needs a new one.
 * Every step can be repeated, so a controller that dies in the middle leaves nothing that the next one cannot finish. After a database was restored, a login that is marked for an attempt it does not know stays reserved until the owner releases it.
 * **OpenBao is away:** no build or review starts, workers that run go on, and a stop does not wait for it. If it never comes back, `fleet codex release --force NAME` takes a login off an attempt that is over and whose

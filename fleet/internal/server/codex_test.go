@@ -551,3 +551,18 @@ func TestALostLoginIsTold(t *testing.T) {
 		t.Error("without a login:", code)
 	}
 }
+
+// The list says that a renewal is not stored, and never that such a login is free.
+func TestTheListSaysWhatWaitsForOpenBao(t *testing.T) {
+	f, _, _, _ := pooled(t, 1, "build", false, &fakes.OpenAI{})
+	f.exec(`UPDATE logins SET unsaved=3`)
+	for _, live := range []string{"used", "waiting"} {
+		if _, body := f.do(t.Context(), "GET", "/api/codex", "op", nil); !strings.Contains(body, `"state" : "`+live+`"`) {
+			t.Errorf("want %s: %s", live, body)
+		}
+		f.exec(`UPDATE attempts SET live=false, outcome='lost', ended_at=now()`)
+	}
+	if code, body := f.do(t.Context(), "POST", "/api/codex/new/renew", "op", strings.NewReader(`{"ask":"key"}`)); code != 409 || !strings.Contains(body, "there is no login new") {
+		t.Error("asked:", code, body)
+	}
+}
