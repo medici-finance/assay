@@ -99,8 +99,16 @@ func checkoutLocalCommit(source, dest, commit, baseline string, allRemotes bool)
 		return err
 	}
 
-	if _, err := r.repo.CommitObject(plumbing.NewHash(commit)); err != nil {
+	landed, err := r.repo.CommitObject(plumbing.NewHash(commit))
+	if err != nil {
 		return fmt.Errorf("gitcore: landed commit unavailable locally; fetch the target branch before publishing: %w", err)
+	}
+	tree, err := landed.Tree()
+	if err != nil {
+		return fmt.Errorf("gitcore: tree of the landed commit: %w", err)
+	}
+	if err := r.treeComplete(tree); err != nil { // the checkout would leave out the rest without a word
+		return err
 	}
 	if allRemotes {
 		if err := copyRemoteRefs(src, r); err != nil {

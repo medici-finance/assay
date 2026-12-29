@@ -915,6 +915,8 @@ var verbScopeClass = map[string]scopeClass{
 	"todo":     sweepsRoots,
 	"next":     sweepsRoots,
 	"next-up":  sweepsRoots,
+	// orders reads docs/orders of every configured root.
+	"orders": sweepsRoots,
 }
 
 // dispatchVerbs reads every case label of main.go's dispatch switch. Parsed, never
@@ -1019,7 +1021,7 @@ func TestDispatch_VerbInventory(t *testing.T) {
 			// `stalled` inverts the default: its table is the human path and `--json`
 			// selects the machine shape every other verb already defaults to. Without it
 			// this harness would try to parse a human table as JSON.
-			if v == "stalled" {
+			if v == "stalled" || v == "orders" {
 				argv = append(argv, "--json")
 			}
 

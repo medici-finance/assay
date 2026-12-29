@@ -1,7 +1,6 @@
 package gitcore
 
 import (
-	"context"
 	"fmt"
 	"io"
 	"strings"
@@ -90,7 +89,7 @@ func (r *Repo) DiffSymmetricBounded(a, b string, contextLines int, budget int64)
 	if e != nil {
 		return "", false, e
 	}
-	changes, e := object.DiffTreeWithOptions(context.Background(), from, to, &object.DiffTreeOptions{DetectRenames: false})
+	changes, e := r.treeChanges(from, to, &object.DiffTreeOptions{DetectRenames: false})
 	if e != nil {
 		return "", false, e
 	}
@@ -115,7 +114,7 @@ func (r *Repo) DiffSymmetricBounded(a, b string, contextLines int, budget int64)
 			total += n
 		}
 	}
-	raw, e := diffTrees(from, to, contextLines, base.Hash.String(), bc.Hash.String())
+	raw, e := r.diffTrees(from, to, contextLines, base.Hash.String(), bc.Hash.String())
 	return raw, false, e
 }
 
