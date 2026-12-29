@@ -260,6 +260,26 @@ func desksuperviseBinary(t *testing.T) string {
 	return out
 }
 
+// Bash does not wait for a process substitution. The live suite looks through /proc again and again,
+// so one started per entry piles up where the machine's first process takes no note of ended
+// programs: each leftover is an entry, and gets one of its own on the next look.
+//
+// regression: drain-live-leaves-nothing-behind
+func TestDrainLiveSuiteStartsNothingUnwaited(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "cellctl", "tests", "drain-live.test.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), "\nowned_pids(){") {
+		t.Fatal("the suite's process search is not where this test looks for it")
+	}
+	for i, line := range strings.Split(string(raw), "\n") {
+		if strings.Contains(line, "<(") {
+			t.Errorf("drain-live.test.sh:%d starts a process nobody waits for: %s", i+1, strings.TrimSpace(line))
+		}
+	}
+}
+
 // TestDrainLiveShellSuite runs tools/cellctl/tests/drain-live.test.sh against the Go binary: a
 // drain of a really running house cell in a tmux server of the suite's own, with stand-in desks
 // and one fixture claim, then `up` again (#5472). It runs twice: started from a

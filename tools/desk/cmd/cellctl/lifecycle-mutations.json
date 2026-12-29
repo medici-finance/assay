@@ -1,5 +1,5 @@
 {
-  "test": "go test ./cmd/cellctl -count=1 -timeout 300s -run '^(TestLifecycleTransitions|TestResumeLeavesForeignStops|TestRecordedResumeNotExecuted|TestPerRoleDownClosesOneSurface|TestIdleSignalPerMode|TestDrainWaitsForInFlight|TestDrainTimeoutDoesNotStop|TestInterimMappingPinned|TestDrainEmitsCellOpV1|TestPauseResumeDrainRefuseOffTTY|TestDrainNowInteractiveOnly|TestPerRoleDownRefusesUnpausedRole|TestLiftAfterStopUsesAppliedStops|TestPlanActionRoleChecked|TestSurfaceLabelPerCockpit|TestReceiptNameOldHerdrLabel|TestHerdrDownNewLabel|TestHerdrDownOldLabel|TestHerdrDownForeignLabel|TestDrainWaitsForEveryDeskAtOnce|TestDrainTimeoutCoversHandoffWait|TestDrainTimeoutKeepsBusyNamesSilent|TestDrainDeskBusyAgainStaysUp|TestDrainKeepsDesksOwnRecord|TestTmuxWindowsFields|TestTmuxUnreadableIsNotAbsent|TestTmuxFieldsReadInOnePlace|TestTmuxWindowsAnyLocale|TestTmuxForeignColonNotOurs|TestSessionNameColonRefused|TestDrainNowNamesSilent)$'",
+  "test": "go test ./cmd/cellctl -count=1 -timeout 300s -run '^(TestLifecycleTransitions|TestResumeLeavesForeignStops|TestRecordedResumeNotExecuted|TestPerRoleDownClosesOneSurface|TestIdleSignalPerMode|TestDrainWaitsForInFlight|TestDrainTimeoutDoesNotStop|TestInterimMappingPinned|TestDrainEmitsCellOpV1|TestPauseResumeDrainRefuseOffTTY|TestDrainNowInteractiveOnly|TestPerRoleDownRefusesUnpausedRole|TestLiftAfterStopUsesAppliedStops|TestPlanActionRoleChecked|TestSurfaceLabelPerCockpit|TestReceiptNameOldHerdrLabel|TestHerdrDownNewLabel|TestHerdrDownOldLabel|TestHerdrDownForeignLabel|TestDrainWaitsForEveryDeskAtOnce|TestDrainTimeoutCoversHandoffWait|TestDrainTimeoutKeepsBusyNamesSilent|TestDrainDeskBusyAgainStaysUp|TestDrainKeepsDesksOwnRecord|TestTmuxWindowsFields|TestTmuxUnreadableIsNotAbsent|TestTmuxFieldsReadInOnePlace|TestTmuxWindowsAnyLocale|TestTmuxForeignColonNotOurs|TestSessionNameColonRefused|TestDrainNowNamesSilent|TestDrainRoleEndsWhileAsked|TestDrainOldRecordIsNotNew|TestDrainUnreadableOffersNoStop)$'",
   "control": {
     "name": "invert the one-close assertion",
     "file": "cmd/cellctl/lifecycle_test.go",
@@ -240,6 +240,24 @@
       "file": "cmd/cellctl/drain.go",
       "old": "\t\t\tif !own {",
       "new": "\t\t\tif !own && false {"
+    },
+    {
+      "name": "12a drain-ended-while-asked: a role that ended while asked gets no record",
+      "file": "cmd/cellctl/drain.go",
+      "old": "\t\t\tif rd.Mode != \"down\" || waiting {",
+      "new": "\t\t\tif rd.Mode != \"down\" {"
+    },
+    {
+      "name": "12b drain-old-record: any record counts as this drain's",
+      "file": "cmd/cellctl/lifecycle.go",
+      "old": "\treturn err == nil && !st.ModTime().Before(since.Truncate(time.Second))",
+      "new": "\treturn err == nil && st != nil"
+    },
+    {
+      "name": "12c drain-unreadable-offers-none: stops are offered after a role could not be read",
+      "file": "cmd/cellctl/drain.go",
+      "old": "\t\t\t\tr.Next = []string{\"cellctl resume \" + cell}\n\t\t\t\trep.Result, rep.Confirm = r, nil",
+      "new": "\t\t\t\tr.Next = []string{\"cellctl resume \" + cell}\n\t\t\t\trep.Result = r"
     }
   ]
 }

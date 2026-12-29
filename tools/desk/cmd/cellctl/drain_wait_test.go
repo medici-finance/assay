@@ -3,6 +3,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -210,5 +211,65 @@ func TestDrainNowNamesSilent(t *testing.T) {
 		if got := strings.Contains(actions[i].Summary, "wrote no handoff record in time"); got != silent {
 			t.Errorf("%s named silent: %v, want %v: %s", actions[i].ID, got, silent, actions[i].Summary)
 		}
+	}
+}
+
+// A supervised role may end on the drain's own stop while its record is awaited. It was asked for a
+// record all the same, so it gets the fallback and is named, unless it wrote its own.
+// regression: drain-ended-while-asked
+func TestDrainRoleEndsWhileAsked(t *testing.T) {
+	for _, writes := range []bool{false, true} {
+		w := newLCWorld(t)
+		w.cadenceRole("worker-desk", "tmux")
+		w.onSleep = func(n int) {
+			if n == 1 {
+				w.cad["worker-desk"] = cadenceReading{}
+				if writes {
+					w.deskWrites("worker-desk")
+				}
+			}
+		}
+		rep, _ := w.timedDrain(drainOpts{Roles: []string{"worker-desk"}, Timeout: 2 * time.Minute, HandoffWait: time.Minute})
+		if rep.Result.Outcome != cellop.OK {
+			t.Fatalf("record written %v: drain %+v", writes, rep.Result)
+		}
+		if named := strings.Contains(detailOf(rep.Result), "worker-desk"); named == writes {
+			t.Errorf("record written %v, named silent %v: %q", writes, named, detailOf(rep.Result))
+		}
+		if fallback := strings.Contains(w.record("worker-desk"), "written-by: cellctl drain (fallback"); fallback == writes {
+			t.Errorf("record written %v, fallback %v", writes, fallback)
+		}
+	}
+}
+
+// A record left by an earlier drain is not this drain's.
+// regression: drain-old-record
+func TestDrainOldRecordIsNotNew(t *testing.T) {
+	w := newLCWorld(t)
+	w.interactiveRole("worker-desk", "tmux")
+	w.deskWrites("worker-desk")
+	w.clock = w.clock.Add(time.Hour)
+	rep, _ := w.timedDrain(drainOpts{Roles: []string{"worker-desk"}, Timeout: 2 * time.Minute, HandoffWait: time.Minute})
+	if strings.Join(rep.Silent, ",") != "worker-desk" || !strings.Contains(w.record("worker-desk"), "written-by: cellctl drain (fallback") {
+		t.Fatalf("silent %v, record:\n%s", rep.Silent, w.record("worker-desk"))
+	}
+}
+
+// Once a role cannot be read, no stop is offered for confirm, also not that of a role read before.
+// regression: drain-unreadable-offers-none
+func TestDrainUnreadableOffersNoStop(t *testing.T) {
+	w := newLCWorld(t)
+	w.interactiveRole("worker-desk", "tmux")
+	w.interactiveRole("review-desk", "tmux")
+	cadence := w.lc.probes.cadence
+	w.lc.probes.cadence = func(role string) (cadenceReading, error) {
+		if role == "review-desk" {
+			return cadenceReading{}, errors.New("unreadable")
+		}
+		return cadence(role)
+	}
+	rep, _ := w.timedDrain(drainOpts{Roles: []string{"worker-desk", "review-desk"}, Timeout: time.Minute})
+	if rep.Result.Outcome != cellop.CouldNotCheck || len(rep.Confirm) != 0 || len(w.stops) != 0 {
+		t.Fatalf("outcome %s, offered %+v, stops %v", rep.Result.Outcome, rep.Confirm, w.stops)
 	}
 }

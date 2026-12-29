@@ -203,7 +203,8 @@ func (l *interimLifecycle) drain(o drainOpts) drainReport {
 			delete(asked, role)
 			state[role], _ = lifecycleStep(state[role], evIdle)
 			silent := false
-			if rd.Mode != "down" {
+			// A role that went down while its record was awaited was up when the drain asked for one.
+			if rd.Mode != "down" || waiting {
 				where, own, err := l.Handoff(role, since, 0, rd.Claims, false)
 				if err != nil {
 					r.Actions = append(r.Actions, actionResult(cell, "handoff:"+role, cellop.ActionFailed, err.Error()))

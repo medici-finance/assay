@@ -75,13 +75,15 @@ KEY=example-repo--fixture--01
 SOCK="drain-live-cell-$$"; OPSOCK="drain-live-op-$$"
 
 # owned_pids: the processes of this run, found by the scratch path in their arguments (and, where
-# /proc is readable, in their environment). The path is unique to this run.
+# /proc is readable, in their environment). The path is unique to this run. The loop starts nothing
+# in the background: under a first process that does not take note of ended programs, each one would
+# stay in /proc, and the next call would start one more for it.
 owned_pids(){
   local p
   ps -axo pid=,args= | awk -v t="$T" -v me="$$" 'index($0,t) && $1!=me && $0 !~ /awk -v t=/ {print $1}'
   for p in /proc/[0-9]*; do
     [[ -r "$p/environ" && "${p#/proc/}" != "$$" ]] || continue
-    if grep -qxF "ASSAY_CELL_DIR=$T/cells/$CELL" < <({ tr '\0' '\n' < "$p/environ"; } 2>/dev/null); then echo "${p#/proc/}"; fi
+    if grep -qzxF "ASSAY_CELL_DIR=$T/cells/$CELL" "$p/environ" 2>/dev/null; then echo "${p#/proc/}"; fi
   done
 }
 finish(){
