@@ -25,7 +25,10 @@ inputs are named outright, because a dispatch verb's help does not list a workfl
   `checksums.txt`. A local build lacks the release stamp and hashes differently.
 - **Never merge, ready-flip or approve** a release or re-pin PR. Never dispatch a release-workflow
   run, the dry run included, and never approve its protected environment. Never do either under
-  any identity, your own or a human's ambient credential. Those are the driver's acts.
+  any identity, your own or a human's ambient credential. Those are the driver's acts. The one
+  exception is a repo's own release train (below), a workflow the driver switched on. It starts runs
+  and has re-pin PRs merged by its own rules. It never approves a release, and it is no
+  permission for a session to do any of this.
 - **A guard refusal is a STOP**, not a puzzle. Report it; never route around it.
 
 ## 1. Preconditions: all four, re-read live
@@ -137,5 +140,22 @@ The bundle's own release runs the chain above:
   `plugins/assay/scripts/check-paired-versions.sh`.
 - Adopters pin as `docs/distribution.md` describes.
 
-A release-by-merge lane is staged but not live until its decision record is approved. A staged
-workflow is not the release path.
+### The release train
+
+Once the driver has switched it on (the repository variable `ASSAY_RELEASE_TRAIN` is `on`), the
+bundle's release runs without a session:
+
+- `desktrain start` starts the run when changes that ship are waiting and main is green. It needs no
+  dry run: the run asks for approval only after the smoke test passed on that very commit.
+- The driver approves the release. That is his one act, and it records him as the authorizer.
+- `desktrain follow` opens the re-pin PRs from the signed release, and the merge lane merges one only
+  when it is exactly what `desktrain check` computes again at that moment.
+
+A session leaves the train's branch `release-train/pins` alone, and starts no second release beside
+it. When a release is needed at once, put the label `release-now` on one of the merged pull requests that
+wait. To hold releases, the driver merges a standing order. When something needs a person, one issue in
+the house says so ("The release train needs you"). Fix the cause there: never hand-merge around it.
+When a consumer needs other changes together with the pin, make that PR by hand as in step 5. The
+train then closes its own.
+
+With the train off, the steps above apply. A staged workflow is not the release path.

@@ -1,11 +1,12 @@
-// Command check tells a workflow of this repository whether a standing order holds a pull request or the
-// release:
+// Command check tells a workflow whether a standing order holds a pull request or the release of its
+// repository:
 //
 //	go build -o "$RUNNER_TEMP/orders-check" ./internal/orders/check
 //	"$RUNNER_TEMP/orders-check" --root <checkout of main> owner/repo#N
 //	"$RUNNER_TEMP/orders-check" --root <checkout of main> owner/repo:release
 //
-// (`go run` would turn every exit into 1.)
+// (`go run` would turn every exit into 1.) Another repository takes the program as `orders-check` from
+// the linux-amd64 desk tools of a release.
 //
 // Exit 0: nothing holds it. Exit 5: an order does, and standard output says which. Any other exit: that
 // could not be checked, so the caller must not go on.
