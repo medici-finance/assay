@@ -91,7 +91,10 @@ type Allowance struct {
 // PR-state read onto GetPullRequest and the R-5 sign-off read onto ListCommentsTyped — through
 // a token minted for the repository's installation, and DELETED its runGH reach-around in the same change, so its
 // permit came off and the ceiling went down with it.
-const allowedInvocationCeiling = 6
+//
+// 7 = cmd/deskinbox/merge.go::driverLogin::gh, the driver's own login for `deskinbox merge`. No other
+// permit is authorized by that raise.
+const allowedInvocationCeiling = 7
 
 // AllowedInvocations permits a resolved forge-CLI invocation at a named call site. TARGET: 0.
 var AllowedInvocations = []Allowance{
@@ -132,6 +135,14 @@ var AllowedInvocations = []Allowance{
 			"GitLab project at all. What is left is `set`: `pr comment` maps to PostComment and the label " +
 			"verbs now map to ApplyLabels, but `label list` still has no enumerated op and the verb mints no " +
 			"token, so routing its writes through the seam is a token-custody decision.",
+	},
+	{
+		Key: "cmd/deskinbox/merge.go::driverLogin::gh",
+		Reason: "TODO(forge-surface): `gh auth token` READS the driver's own stored login, for the one program that merges under his " +
+			"name and only at his word. A minted App token is exactly what must not be able to do that, so there " +
+			"is no Forge method this could move to. The merge itself stays inside that command for the same " +
+			"reason: as an enumerated op it would hand every desk tool the ability to merge. Retires if this " +
+			"command is removed or gets the driver's login in another way.",
 	},
 	{
 		Key: "cmd/deskpushguard/main.go::fetchPR::gh",
