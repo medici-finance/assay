@@ -204,11 +204,11 @@ func against(s fact.State) *Against {
 }
 
 // notRun says whether a person accepted a check of the brief that did not run. The record names them.
-func notRun(g *gate.Gate, b *tree.Brief) func(string) string {
+func notRun(taken func(*tree.Brief, fact.Check) *gate.Taken, b *tree.Brief) func(string) string {
 	return func(id string) string {
 		for _, c := range b.Checks {
 			if c.ID == id {
-				if p := g.Taken(b, c); p != nil && p.NotRun != "" {
+				if p := taken(b, c); p != nil && p.NotRun != "" {
 					return "a person"
 				}
 			}
@@ -236,7 +236,7 @@ func Build(t *tree.Tree, o Options) *Board {
 		}
 	})
 	failed := slices.DeleteFunc(slices.Clone(b.Decisions), func(d *Decision) bool { return d.Against == nil })
-	g.Each(len(failed), func(g *gate.Gate, i int) { failed[i].Against.taking(notRun(g, failed[i].brief)) })
+	g.Each(len(failed), func(g *gate.Gate, i int) { failed[i].Against.taking(notRun(g.Taken, failed[i].brief)) })
 	b.score()
 	b.wait(g)
 	b.Claims = readClaims(t)
