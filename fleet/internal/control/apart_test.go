@@ -59,6 +59,7 @@ func TestAStepOnOneJobTouchesNoOther(t *testing.T) {
 	check := func(pass bool) []api.RowResult {
 		return []api.RowResult{{ID: "1", Command: "look", Pass: pass, OutputSHA: sum}}
 	}
+	r.sql(t, `UPDATE control SET repairs='on'`)
 	const all = "push open_pr approve_pr land claim unclaim" // what each job wants before
 	for i, k := range []struct {
 		what, state, kind, want, left string // the job's state after it, and the writes still wanted

@@ -220,6 +220,7 @@ type catFile struct{ *gits }
 
 type gits struct {
 	start func() (*oneGit, error)
+	bare  func() bool  // there is no working tree, so git ends at a path that starts with ./
 	free  chan *oneGit // its size is how many there may be
 	mu    sync.Mutex
 	all   []*oneGit
@@ -283,6 +284,10 @@ func openCat(ctx context.Context, root string) (*catFile, error) {
 		one.out, one.end = bufio.NewReaderSize(p, 1<<20), p
 		return one, one.cmd.Start()
 	}
+	c.bare = sync.OnceValue(func() bool {
+		out, err := GitCmd(ctx, root, "rev-parse", "--is-bare-repository").Output()
+		return err == nil && strings.TrimSpace(string(out)) == "true"
+	})
 	first, err := c.take()
 	if err != nil {
 		return nil, err
@@ -343,6 +348,12 @@ const catPart = 256
 func (c *catFile) ask(what string, names []string) ([]object, error) {
 	if len(names) == 0 {
 		return nil, nil
+	}
+	if slices.ContainsFunc(names, func(n string) bool { return strings.Contains(n, ":./") }) && c.bare() {
+		names = slices.Clone(names) // its root is the top of the repository, so the path is the same without
+		for i, n := range names {
+			names[i] = strings.Replace(n, ":./", ":", 1)
+		}
 	}
 	if slices.ContainsFunc(names, func(n string) bool { return strings.ContainsFunc(n, unicode.IsControl) }) {
 		return nil, errors.New("git cat-file: a name with a control character cannot be asked for") // after a line break it answers twice
