@@ -2451,8 +2451,8 @@ deskinbox merge owner/repo ...  # only these of them
 - One that only has the words for a held thing somewhere in its title, its description or the name of its
   branch gets the mark "may be about": the number of the issue, the name of the stream and the number of
   the brief, or the name of a held stream in the branch, in a line with "brief" or before a number. A
-  mention in other words or signs is not seen, such as "the seventh brief", the 5 in a range 3-7 or an
-  address with %-codes, and neither are commit messages and the names of files.
+  mention in other words or signs may not be seen, such as "the seventh brief", the 5 in a range 3-7 or an
+  address with %-codes. Commit messages and the names of files are not read.
 - A repository that ever had an order needs a freshly fetched clone with its whole history
   here, named in `DESK_ROOTS=owner/repo=folder`. While an order could be missing, nothing is offered.
   Without a clone, only GitHub's list of changes says that a repository never had one, and that list

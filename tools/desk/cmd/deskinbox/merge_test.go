@@ -1023,7 +1023,7 @@ func TestMergeFollowsStandingOrders(t *testing.T) {
 			said{title: "a/01: mend it"}, said{branch: "feat/inner--a--01"}, said{branch: "a-01-again"}, said{branch: "fix2a-01"})},
 		{"inner:a/01", plain, about("It names nothing.", "Brief: a/02", "**Brief:** `a/02`", "Brief: a/101", "Brief: b/01", "Take 1 apple.", "extra/01", "Issue: #7 (part)")},
 		{"inner:a/*", held, about("Brief: a/07", "Cross-repo-brief: x:a/07")}, {"inner:a/*", vague, about("Brief: a")},
-		{"inner:a/*", mark, append(about("a/07", "**a** 07", "Briefs 05 and 07 of a", "The stream a, briefs 05 and 07", "**a** (07)", "`a` / `07`", "Of a:\n- 07"), said{title: "a: 07 mended"}, said{branch: "feat/A-cleanup"}, said{branch: "a07"}, said{branch: "29a"}, said{branch: "mend-a"})},
+		{"inner:a/*", mark, append(about("a/07", "**a** 07", "Briefs 05 and 07 of a, both", "The stream a, briefs 05 and 07", "**a** (07)", "`a` / `07`", "Of a:\n- 07"), said{title: "a: 07 mended"}, said{branch: "feat/A-cleanup"}, said{branch: "a07"}, said{branch: "29a"}, said{branch: "mend-a"})},
 		{"inner:a/*", plain, append(about("Work on the stream a, with 7 tests", "Brief: b/01"), said{branch: "feat/apple-7"})},
 		{"inner:big-train/03", mark, append(about("the big train, brief 3"), said{branch: "feat/big_train_3"})}, {"inner:big-train/03", plain, about("the train, brief 3", "the big train, brief 30")},
 		{"open:a/01", held, about("Brief: a/01", "Cross-repo-brief: x:a/01")}, {"open:a/01", mark, about("see x:a/01")},
