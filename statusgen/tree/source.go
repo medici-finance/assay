@@ -230,6 +230,7 @@ type oneGit struct {
 	cmd *exec.Cmd
 	in  io.WriteCloser
 	out *bufio.Reader
+	end io.Closer // of out: a program that git started may hold the other end
 }
 
 // cat reads all that comes from git, as long as the tree is in use.
@@ -279,7 +280,7 @@ func openCat(ctx context.Context, root string) (*catFile, error) {
 		if err != nil {
 			return nil, err
 		}
-		one.out = bufio.NewReaderSize(p, 1<<20)
+		one.out, one.end = bufio.NewReaderSize(p, 1<<20), p
 		return one, one.cmd.Start()
 	}
 	first, err := c.take()
@@ -375,7 +376,7 @@ func (c *catFile) ask(what string, names []string) ([]object, error) {
 
 // ask fills out with the objects; one that does not exist stays empty.
 func (g *oneGit) ask(what string, names []string, out []object) error {
-	late := time.AfterFunc(gitLimit, func() { _ = g.cmd.Process.Kill() })
+	late := time.AfterFunc(gitLimit, func() { _, _ = g.cmd.Process.Kill(), g.end.Close() })
 	defer late.Stop()
 	go func() { _, _ = io.WriteString(g.in, what+" "+strings.Join(names, "\n"+what+" ")+"\n") }()
 	for i, n := range names {

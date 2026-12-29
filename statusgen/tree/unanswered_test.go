@@ -95,4 +95,10 @@ func TestAHistoryThatIsNotRead(t *testing.T) {
 	if err := load(r.dir); err == nil || !strings.Contains(err.Error(), "git log: no answer in 1s") {
 		t.Errorf("a git that hangs: %v", err)
 	}
+	// So does one that asks for objects, also while a program that git started holds on to the answer.
+	answer(`*\ cat-file\ *`, "sleep 20 & exec sleep 20")
+	began := time.Now()
+	if got, err := Load(t.Context(), Options{Root: r.dir, Rev: "HEAD"}); err == nil || time.Since(began) > 15*time.Second {
+		t.Errorf("a git that hangs over the objects: %v %v after %s", got, err, time.Since(began))
+	}
 }
