@@ -123,6 +123,10 @@ func TestATypedNameDecidesNothing(t *testing.T) {
 					w.on(12, ada, w.yes(now.ID))
 					late(w, now.ID+" is not to be closed yet")
 				}, "approval-refused"},
+				"then no, in one word": {func(w *world) {
+					w.on(12, ada, w.yes(now.ID))
+					late(w, now.ID+": nack")
+				}, "approval-refused"},
 				"then no, to its text": {func(w *world) {
 					w.on(12, ada, w.yes(now.ID))
 					w.on(12, bob, strings.Replace(w.yes(now.ID), "approve", "reject", 1))
