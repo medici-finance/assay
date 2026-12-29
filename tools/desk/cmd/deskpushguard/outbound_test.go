@@ -132,6 +132,7 @@ func outboundBesideFolder(t *testing.T, line, filter string) (dir, sha string) {
 	as()
 	runGitT(t, at, "checkout", "-q", "-b", "mine")
 	runGitT(t, at, "update-ref", "refs/remotes/origin/main", first)
+	put("y/1", "y\n") // a folder that the push does change
 	put("notes.txt", "intro\n"+line+"\n")
 	return at, runGitT(t, at, "rev-parse", "HEAD")
 }
@@ -173,6 +174,7 @@ func TestRun_OutboundChecksWhatCanBeRead(t *testing.T) {
 		"address, intact":                       {address, "", ""},
 		"address, a later folder missing":       {address, "", "HEAD:zz"},
 		"address, an earlier folder missing":    {address, "", "HEAD:b"},
+		"address, a pushed folder missing":      {address, "", "HEAD:y"},
 		"address, clone with a filter":          {address, "tree:1", ""},
 		"address, clone without older files":    {address, "blob:none", ""},
 		"withheld name, intact":                 {withheld, "", ""},

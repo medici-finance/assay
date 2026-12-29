@@ -74,8 +74,9 @@ type OutboundPush struct {
 
 // OutboundCheckPush runs OutboundCheck over the ref, every commit message in the pushed range
 // and the range's added lines. A failure to READ any of them is Unverifiable (exit 6), never
-// a pass: could-not-check is not clean. Nor does it hide a finding: everything that could be
-// read is checked first, and a finding there is a refusal.
+// a pass: could-not-check is not clean. Nor does it hide a finding in the rest: the branch, the
+// messages and every changed file whose two sides could be read are checked first, and a
+// finding there is a refusal.
 func OutboundCheckPush(p OutboundPush) error {
 	if p.Branch != "" {
 		if err := OutboundCheck(OutboundWrite{Role: p.Role, Repo: p.Repo, Kind: OutboundKindRef,

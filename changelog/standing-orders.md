@@ -15,6 +15,6 @@
 ### Fixed
 - A folder of a commit that the desk tools could not load was taken for the end of the list. Lists of
   files, diffs, history packs and pinned checkouts were then too short, without an error. They now fail,
-  and so does the question whether a checkout has changes. `deskpushguard` still checks the part that it
-  can read, refuses a push for what it finds there, and says so when it could not read the rest; that
-  now also holds for ids that two branches claim.
+  and so does the question whether a checkout has changes. `deskpushguard` still checks the
+  changed files that it can compare, refuses a push for what it finds there, and says so when it could
+  not read the rest; it now says that for ids that two branches claim, too.
