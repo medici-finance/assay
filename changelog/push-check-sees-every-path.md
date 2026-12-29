@@ -5,3 +5,5 @@
 - An order that cannot be read no longer hides the others. Work that one of them holds is reported as held; all other
   work still counts as "could not check" and does not start. A job beside an unreadable order is shown as
   `NOT NOW`.
+- The lists of changed files that `deskmerge`, `deskpr`, `deskscanbody` and `deskdispatch` read name every added
+  file.
