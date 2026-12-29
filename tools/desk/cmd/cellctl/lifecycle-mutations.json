@@ -239,7 +239,7 @@
       "name": "11h drain-now-names-silent: the plan does not name a silent desk",
       "file": "cmd/cellctl/drain.go",
       "old": "\t\t\tif !own {",
-      "new": "\t\t\tif false {"
+      "new": "\t\t\tif !own && false {"
     }
   ]
 }
