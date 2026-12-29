@@ -447,8 +447,8 @@ func TestWhatHoldsADependent(t *testing.T) {
 		"passed, still under way":       {fact.InProgress, []func(*tree.Brief){gated, checks(ci), ran(1, fact.Pass, nil)}, "depends fail it is in-progress"},
 		"passed, a model decides":       {fact.Implemented, []func(*tree.Brief){checks(ci), ran(1, fact.Pass, nil)}, "depends fail it is implemented"},
 		"never run":                     {fact.Implemented, []func(*tree.Brief){gated, checks(ci, other)}, "depends fail no pass for checks 1, 2 and its last run is not a pass"},
-		"failed on something":           {fact.Implemented, []func(*tree.Brief){gated, checks(ci), ran(1, fact.Fail, &fact.Blocker{Ref: "o/r#3 since May"})}, "depends fail no pass for check 1 and its last run failed (o/r#3)"},
-		"failed on nothing named":       {fact.Implemented, []func(*tree.Brief){gated, checks(ci), ran(1, fact.Fail, &fact.Blocker{Ref: "None"})}, "depends fail no pass for check 1 and its last run failed"},
+		"failed on something":           {fact.Implemented, []func(*tree.Brief){gated, checks(ci), ran(1, fact.Fail, &fact.Blocker{Ref: "o/r#3 since May"})}, "depends fail no pass for check 1 and its last answer was a failure (o/r#3)"},
+		"failed on nothing named":       {fact.Implemented, []func(*tree.Brief){gated, checks(ci), ran(1, fact.Fail, &fact.Blocker{Ref: "None"})}, "depends fail no pass for check 1 and its last answer was a failure"},
 		"no checks":                     {fact.Implemented, []func(*tree.Brief){gated}, "depends fail it has no checks and its last run is not a pass"},
 		"a contract that is no check":   {fact.Implemented, []func(*tree.Brief){hands, checks(ci), ran(1, fact.Pass, nil)}, "handoff unknown contract check 9 is not one of the producer's checks"},
 	} {

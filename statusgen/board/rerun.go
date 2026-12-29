@@ -92,7 +92,7 @@ func alsoOwed(p *tree.Brief) string {
 		out = append(out, "no pass for "+checkList(rest))
 	}
 	if last, blocker, _ := verdict(p); last == fact.Fail {
-		out = append(out, "its last run failed"+cite(blocker))
+		out = append(out, "its last answer was a failure"+cite(blocker))
 	} else if last != fact.Pass {
 		out = append(out, "its last run is not a pass"+cite(blocker))
 	} else if stops(blocker) {

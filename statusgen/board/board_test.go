@@ -479,6 +479,13 @@ func TestBuckets(t *testing.T) {
 	edited := func(b *tree.Brief) { b.Checks = []fact.Check{{ID: "1", Class: "ci", Run: "go test -count=1 ./..."}} }
 	calledPass := func(b *tree.Brief) { b.Events[len(b.Events)-1].Run.Verdict = fact.Pass }
 	calledFail := func(b *tree.Brief) { b.Events[len(b.Events)-1].Run.Verdict = fact.Fail }
+	calledHeld := func(b *tree.Brief) { b.Events[len(b.Events)-1].Run.Verdict = fact.Held }
+	two := fact.Check{ID: "2", Class: "ci", Run: "go vet ./..."}
+	rest := func(b *tree.Brief) { // check 1 passes, and one that only a person answers stays open
+		b.Checks = append(slices.Clone(b.Checks), fact.Check{ID: "9", Class: "human"})
+		ran(1, fact.Held, nil)(b)
+		b.Events[len(b.Events)-1].Run.Checks = []fact.CheckResult{{ID: "1", Hash: b.Checks[0].Hash(), Result: fact.Pass}, {ID: "9", Result: fact.Held}}
+	}
 	stopped := ran(1, fact.Held, nil)
 	for _, c := range []struct {
 		name string
@@ -503,6 +510,10 @@ func TestBuckets(t *testing.T) {
 		{"failed, and the check was edited since", fact.Implemented, []func(*tree.Brief){checks(ci), ran(1, fact.Fail, nil), edited}, "desk-actionable|verify-desk|repeat-failed-run"},
 		{"failed, and what replaced the check needs a cluster", fact.Implemented, []func(*tree.Brief){checks(ci), ran(1, fact.Fail, nil), checks(kube)}, "environment-blocked|operator|repeat-failed-check"},
 		{"failed, and was held after an edit", fact.Implemented, []func(*tree.Brief){checks(ci), ran(2, fact.Fail, nil), edited, ran(1, fact.Held, nil)}, "environment-blocked|operator|repeat-failed-check"},
+		{"mended, and only a person's check is open", fact.Implemented, []func(*tree.Brief){gate, checks(ci), ran(2, fact.Fail, nil), rest, onHold}, "only a person|driver|lift-hold"},
+		{"failed twice, and only one of them mended", fact.Implemented, []func(*tree.Brief){checks(ci, two), ran(2, fact.Fail, nil), rest}, "implementer rework|worker|mend-failure"},
+		{"passed, then failed in a held run, then mended", fact.Implemented, []func(*tree.Brief){gate, checks(ci), ran(3, fact.Pass, nil), ran(2, fact.Fail, nil), calledHeld, rest}, "implementer rework|worker|satisfy-gate"},
+		{"failed without saying where, and its checks passed in a held run", fact.Implemented, []func(*tree.Brief){gate, checks(ci), ran(3, fact.Pass, nil), calledFail, rest}, "desk-actionable|verify-desk|repeat-failed-run"},
 		{"failed without saying where, and on hold", fact.Implemented, []func(*tree.Brief){gate, checks(ci), ran(1, fact.Pass, nil), calledFail, onHold}, "desk-actionable|verify-desk|repeat-failed-run"},
 		{"called a pass over a failed check, no blocker", fact.Verified, []func(*tree.Brief){checks(ci), ran(1, fact.Fail, nil), calledPass}, "implementer rework|worker|mend-failure"},
 		{"waits on a person", fact.Implemented, []func(*tree.Brief){checks(ci), ran(1, fact.Fail, blocked("human-action", "o/r#3"))}, "environment-blocked|operator|read-human-action"},
@@ -1177,6 +1188,7 @@ func TestWhatCannotBeRead(t *testing.T) {
 // What the reviewer owes does not hide that a check failed or that a record cannot be read.
 func TestAReviewDoesNotHideAFailure(t *testing.T) {
 	one, two := fact.Check{ID: "1", Class: "ci", Run: "a"}, fact.Check{ID: "2", Class: "ci", Run: "b"}
+	why := &fact.Blocker{Kind: "implementation", Ref: "o/r#3"}
 	word, gap := gate.Reason{Code: "needs-review", Owner: "reviewer", Result: fact.Held}, gate.Reason{Code: "unreadable", Owner: "author", Detail: "it", Result: fact.Unknown}
 	partly := func(b *tree.Brief) { // the later run answers check 1 alone
 		ran(0, fact.Pass, nil)(b)
@@ -1190,12 +1202,14 @@ func TestAReviewDoesNotHideAFailure(t *testing.T) {
 		{actGate, ran(1, fact.Pass, nil), []gate.Reason{word}},
 		{actMend, func(b *tree.Brief) { ran(1, fact.Fail, nil)(b); partly(b) }, []gate.Reason{word}},
 		{actRead, ran(1, fact.Pass, nil), []gate.Reason{word, gap}},
+		{actFix, ran(1, fact.Fail, why), []gate.Reason{word, gap}},
 		{actGate, ran(1, fact.Pass, nil), []gate.Reason{word, {Code: "unreadable", Owner: "operator", Detail: "an entry", Result: fact.Unknown}}}, // which is not the brief
 	} {
 		br := brief("a/01", fact.Verified, 3, checks(one, two), c.with)
 		br.State = fact.Reduce(br.Checks, br.Events)
-		if _, _, act := bucketOf(says{before: c.why}, world(stream("a", "P1", br)), br, nil); act.Kind != c.want {
-			t.Errorf("%s, want %s", act.Kind, c.want)
+		_, _, act := bucketOf(says{before: c.why}, world(stream("a", "P1", br)), br, nil)
+		if beside := act.Kind != actRead && slices.Contains(c.why, gap); act.Kind != c.want || strings.HasPrefix(act.Then, "mend the record") != beside {
+			t.Errorf("%s, then %q; want %s", act.Kind, act.Then, c.want)
 		}
 	}
 }

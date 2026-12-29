@@ -30,9 +30,10 @@ differently from a missing one.
   person here exactly when its card does.
 - **A blocker stands until the check passes.** A run that fails or is held names what blocked it. A later
   pass of the same check on landed code ends it; the date does not.
-- **A failure is an answer.** A run in which a check failed has failed, whatever the run calls itself. The
-  row names the failed checks and is the worker's: the work is wrong, or the check is. It is never shown as
-  could-not-check. A sign-off from before stays, with the run beside it.
+- **A failure is an answer.** A run in which a check failed has failed, whatever the run calls itself, and
+  is never shown as could-not-check. Where nothing says what blocks it, the row names the failed checks and
+  is the worker's: the work is wrong, or the check is. The failure is over once each of those checks has
+  passed. A sign-off from before stays, with the run beside it.
 - **A hold is not a failure.** After a hold that nobody explained, running the check again only repeats
   it. The desk explains it first.
 - **A person's own act** (`human-action`) needs an issue or a line that says it was done. Until then it is
@@ -41,7 +42,7 @@ differently from a missing one.
 ## When something could not be read
 
 A brief whose own page or records cannot be read is could-not-check, and the row names the file. If a failed
-check is known all the same, the row shows the failure and then the file.
+check or a blocker is known all the same, the row shows that first and then the file.
 
 A question that only the forge can answer is could-not-check when the forge was not read, or its list
 was cut off. The row says so, and the brief is never moved on. The board job reads the forge; a run at
