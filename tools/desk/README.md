@@ -2408,6 +2408,62 @@ advises a reinstall only when the running statusgen is behind the pin.
 `--gate-scores` is per-root regardless of statusgen version, so refusing would cost
 availability for no correctness gain — but the skew stays visible so it cannot rot.
 
+## Merging from one list
+
+`deskinbox merge` is for the driver, in his own terminal and with his own `gh` login. It shows
+the open pull requests that the review desk released and that nothing holds, asks which ones to
+merge, asks once more, and merges them one by one:
+
+```
+deskinbox merge                 # the repositories of the roster
+deskinbox merge owner/repo ...  # only these of them
+```
+
+- Answer with `all`, `all except 3 7`, or numbers such as `1 4 6-9`. Enter alone merges nothing.
+- A risky one is marked with `!` and the reason. `all` and ranges never take it: type its own
+  number, for example `all 12 except 3`.
+- `everything`, also `everything except 3 7`, takes the marked ones, too, names each of them again with
+  its reason, and goes on only if you type how many it merges. One that only a person approved, or that
+  could not be read in full, still needs its own number.
+- In the list is only what the reviewer App has approved at its current commit, has passed its
+  security review where one is needed, has no open request for changes, has only finished and green
+  checks, has no conflict, and is not held by an order. A request for changes at the current commit
+  is answered by a new commit, or in one of the three ways that `deskflip` accepts. What only a
+  listed person other than the author has approved is shown, too, but marked.
+- Whatever could not be read is not ready. Below the list stands what waits and for what, with the
+  numbers. That includes a released one that GitHub itself would not merge, because it still counts a
+  request for changes by anybody until the same account approves. Drafts are only counted.
+- Each one is read again right before its merge, and the merge names the commit from the list. One
+  that changed is left out and named. If GitHub's answer is unclear, the run stops and says where.
+- It merges with a merge commit. It never approves, dismisses, marks ready or deletes a branch.
+- Marked is what touches a place that the repository's `.assay-surfaces` names, workflows, what
+  agents read as their instructions, or a brief that is there already. Marked is also what comes from
+  outside, belongs to a brief with a risk mark, has a risk label or is very large. A repository
+  without that file gets a mark on everything but the records of runs.
+- Of a text by somebody else, such as a title, it prints only characters that show something, and
+  cuts it so that it does not reach the end of the line. What goes on in the next line starts with a bar.
+- It follows the standing orders in `docs/orders` of every repository of the roster, whichever ones it
+  is started for. An order holds a pull request by its number, by an issue that GitHub links to it, and
+  by a line for its issue or brief in the description (`Issue:`, `Fixes:`, `Closes:`, `Resolves:`,
+  `Brief:`, `Cross-repo-brief:`). A brief in such a line is held whichever repository's order names it.
+- While an order holds an issue, a pull request is not ready if a line for an issue has a number but can't
+  be read; while one holds a brief, if a line for a brief can't be read.
+- One that only has the words for a held thing somewhere in its title, its description or the name of its
+  branch gets the mark "may be about": the number of the issue, the name of the stream and the number of
+  the brief, or the name of a held stream in the branch, in a line with "brief" or before a number. A
+  mention in other words or signs may not be seen, such as "the seventh brief", the 5 in a range 3-7 or an
+  address with %-codes. Commit messages and the names of files are not read.
+- A repository that ever had an order needs a freshly fetched clone with its whole history
+  here, named in `DESK_ROOTS=owner/repo=folder`. While an order could be missing, nothing is offered.
+  Without a clone, only GitHub's list of changes says that a repository never had one, and that list
+  does not show a folder that a merge commit dropped.
+- It refuses sessions that show themselves as a desk, agent or workflow, a machine where `/bin/ps`
+  gives no list with this program in it, and every login but the roster's `ASSAY_BLESS_LOGIN`. It is not a barrier against a program that runs as the driver. If its
+  input or output is not a terminal, it only lists.
+
+It exits 0 when everything chosen was merged, or nothing was chosen; 5 when some were left out or
+the run was refused; and 6 when it stopped, or something for the list could not be read.
+
 ## Delivering human inbox changes
 
 A polling consumer can use `deskinbox changes --consumer morning-inbox owner/repo`.

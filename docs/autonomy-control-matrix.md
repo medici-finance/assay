@@ -65,6 +65,10 @@ branch. That holds today except for the open gap in the first bullet:
 - The board-writer and model-path pushes write generated files (`STATUS.md`, the status
   history) and status rows. They never carry a contributor's change.
 
+`deskinbox merge` is not in the matrix, because it merges only what the driver picks and confirms, under
+his own login. It refuses sessions that show themselves as a desk, agent or workflow, but it is no
+barrier against a program that runs as the driver.
+
 Release tags, App and identity creation, and permission grants are outside this matrix.
 They stay human acts; see
 [adopting-assay.md §"Human-gate quick reference"](adopting-assay.md#human-gate-quick-reference-never-autonomous).
