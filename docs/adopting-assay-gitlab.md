@@ -125,6 +125,26 @@ personal namespace cannot host that fleet. Create (or use) a top-level **group**
 adopter project in it, then pass `--group` / `--project` as `group/project`. Moving a
 personal project into a group is a human GitLab act, not something the script infers.
 
+## 0.3 A GitLab behind a gateway that asks for a header
+
+Some gateways turn away every request that lacks a header with a key. Set it once, in your own
+global Git configuration, for the address of your GitLab only:
+
+```
+git config --global http.https://gitlab.example.com/.extraHeader "X-Gateway-Key: <key>"
+```
+
+Git, `cellctl`, `deskgitlab`, `deskfleet` and the other desk tools then send it to that https
+address and to no other. A house cell links your `~/.gitconfig`, so its desks send it too. The
+key is stored in that file as plain text.
+
+- Put it in `~/.gitconfig` itself: the desk tools do not follow an `include`.
+- The desk tools ignore a header that says who is asking, such as `Authorization` or
+  `PRIVATE-TOKEN`. A desk acts as its own role only.
+- A peer cell refuses it, because it takes no HTTP header from Git configuration. Container
+  and Kubernetes cells do not get it.
+- CI jobs do not get it. A runner behind the same gateway needs its own way to GitLab.
+
 ## 1. Identity model
 
 GitLab has no App-manifest analog (no manifest flow, no per-resource permission matrix,
