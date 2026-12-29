@@ -2182,12 +2182,13 @@ be asked: a hold and a limit stay, a job and an order of work wait. Work that ru
 `statusgen --lint` (`order-reads`) finds a file that does not read before it is merged.
 
 A workflow of the repository can ask with `internal/orders/check`, which needs only the job's token. No
-live workflow does yet. Exit 0 means that nothing holds the item, and then standard output says
-`free: <item>`. Ask for both, so that a program that did nothing lets nothing through. Another repository takes it as `orders-check` from the linux-amd64 desk tools of a
+live workflow does yet. Another repository takes it as `orders-check` from the linux-amd64 desk tools of a
 release.
 It sees the orders of its own repository, so an order about a pull request or a release that a
 workflow handles belongs into that repository. An `installed` end never comes there, because a workflow
 has no installed tools: such a hold stays in the check until the driver removes it.
+Exit 0 means that nothing holds the item, and then standard output is `free: <item>`. Ask for both, so that a
+program that did nothing lets nothing through.
 
 Limits: an order holds what it names on every machine that has the repository with the order. A machine
 without that repository does not know the hold, so put a hold into the repository whose work it names.
