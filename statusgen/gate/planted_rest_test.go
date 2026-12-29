@@ -455,6 +455,11 @@ func TestAnOldApprovalSettlesItsCheck(t *testing.T) {
 		if g := New(w.Tree); g.ApprovedSince(b, &early) != (want == 0) || g.ApprovedSince(b, &late) {
 			t.Errorf("rows %q: whether a run stopped before the approval is told wrongly", rows)
 		}
+		w.add(b, fact.Event{Kind: fact.KApproval, Basis: fact.Imported, Commit: w.Git.Head,
+			Approval: &fact.Approval{Repo: repo, Issue: 7, Comment: c.ID, Scope: scopeCheckChange}}, writer)
+		if New(w.Tree).ApprovedSince(b, &late) {
+			t.Errorf("rows %q: a later approval of another change counts for this one", rows)
+		}
 		_ = w.stop(b, fact.Imported, "2") // now only the other check has no pass
 		if New(w.Tree).ApprovedSince(b, &other) {
 			t.Errorf("rows %q: what was approved is not what that run left", rows)
