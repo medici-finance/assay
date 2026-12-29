@@ -420,6 +420,13 @@ func settings() (need map[string]string, cfg control.Config, scfg server.Config,
 		if v := os.Getenv("CODEX_RUNS_PER_DAY"); v != "" {
 			cfg.CodexRuns = count("CODEX_RUNS_PER_DAY", "")
 		}
+		switch v := env("CODEX_PUBLIC_REPO", "off"); v {
+		case "on":
+			cfg.CodexPublic = true
+		case "off":
+		default:
+			errs = append(errs, fmt.Errorf("CODEX_PUBLIC_REPO must be on or off, not %q", v))
+		}
 		if cfg.WorkerEnv["FLEET_AGENT_CMD"] != "" {
 			errs = append(errs, errors.New("with MODEL_LOGIN=codex the workers run Codex: leave WORKER_ENV_FLEET_AGENT_CMD empty"))
 		}

@@ -55,6 +55,7 @@ type Config struct {
 	IntakeGap     time.Duration // least time between two intake passes
 	Pool          *bao.Config   // where the logins of Codex are; nil: builds and reviews do not run with Codex
 	CodexRuns     int           // builds and reviews that may start in a day when the model of Codex has no known price; 0: money is counted
+	CodexPublic   bool          // ChatGPT logins also for a repository that others can read
 	Principal     string        // roster name of the person for whom the reviewer acts
 	WorkerEnv     map[string]string
 	// Protected returns why a set of changed paths needs the owner, or "".

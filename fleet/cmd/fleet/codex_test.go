@@ -97,11 +97,18 @@ func TestSettingsOfThePool(t *testing.T) {
 		t.Errorf("%+v %+v", cfg.Pool, scfg)
 	}
 	for _, c := range [][3]string{{"CODEX_POOL_ADDR", "", "CODEX_POOL_ADDR"}, {"CODEX_POOL_ADDR", "http://bao.example.com", "https"}, {"CODEX_POOL_ROLE", "", "CODEX_POOL_ROLE"}, {"CODEX_POOL_MOUNT", "", "CODEX_POOL_MOUNT"},
-		{"CODEX_POOL_PATH", "", "CODEX_POOL_PATH"}, {"CODEX_POOL_AUTH", "a b", "CODEX_POOL_AUTH"}, {"CODEX_RUNS_PER_DAY", "", "CODEX_RUNS_PER_DAY"}, {"MODEL", "claude-opus-5-6", "is a model of Anthropic"}, {"WORKER_ENV_FLEET_AGENT_CMD", "x", "WORKER_ENV_FLEET_AGENT_CMD"}} {
+		{"CODEX_POOL_PATH", "", "CODEX_POOL_PATH"}, {"CODEX_POOL_AUTH", "a b", "CODEX_POOL_AUTH"}, {"CODEX_RUNS_PER_DAY", "", "CODEX_RUNS_PER_DAY"}, {"MODEL", "claude-opus-5-6", "is a model of Anthropic"}, {"CODEX_PUBLIC_REPO", "yes", "must be on or off"}, {"WORKER_ENV_FLEET_AGENT_CMD", "x", "WORKER_ENV_FLEET_AGENT_CMD"}} {
 		given(t, pool)
 		t.Setenv(c[0], c[1])
 		if _, _, _, err := settings(); err == nil || !strings.Contains(err.Error(), c[2]) {
 			t.Errorf("%s=%s: %v", c[0], c[1], err)
+		}
+	}
+	for v, want := range map[string]bool{"": false, "off": false, "on": true} {
+		given(t, pool)
+		t.Setenv("CODEX_PUBLIC_REPO", v)
+		if _, cfg, _, err := settings(); err != nil || cfg.CodexPublic != want {
+			t.Errorf("CODEX_PUBLIC_REPO=%q: %v (%v)", v, cfg.CodexPublic, err)
 		}
 	}
 }

@@ -427,8 +427,8 @@ func TestAPublicRepositoryUsesNoChatGPTLogin(t *testing.T) {
 	p.queue(t, c, "s/1")
 	ok(t, c.dispatch(ctx))
 	ok(t, c.explain(ctx))
-	p.expect(t, "public", "Waits for a Codex login: 1 is a ChatGPT login, which may not be used for a public repository", `SELECT reason FROM jobs`)
-	if !strings.Contains(c.PoolNote(), "OpenAI does not allow a ChatGPT login") {
+	p.expect(t, "public", "Waits for a Codex login: 1 is a ChatGPT login, which is not used for a public repository", `SELECT reason FROM jobs`)
+	if !strings.Contains(c.PoolNote(), "advises against a ChatGPT login") {
 		t.Error(c.PoolNote())
 	}
 	if err := c.AddLogin(ctx, "owner", "b", AddNew, p.ai.ChatGPT("b")); !errors.Is(err, ErrNo) {
@@ -451,6 +451,31 @@ func TestAPublicRepositoryUsesNoChatGPTLogin(t *testing.T) {
 	ok(t, c.AddLogin(ctx, "owner", "key-1", AddNew, p.ai.Key("key-1")))
 	ok(t, c.dispatch(ctx))
 	p.expect(t, "a key", "key-1", `SELECT l.name FROM logins l JOIN attempts a ON a.id=l.holder WHERE a.live`)
+}
+
+// The owner can decide that a ChatGPT login is used for a repository that others can read, or of which that is not known.
+func TestTheOwnerAllowsChatGPTForAPublicRepository(t *testing.T) {
+	for what, down := range map[string]error{"public": nil, "not known": errors.New("down")} {
+		t.Run(what, func(t *testing.T) {
+			p := newPool(t, "a")
+			p.idle()
+			p.repo.private, p.repo.err = false, down
+			c := p.still(t)
+			c.Cfg.CodexPublic = true
+			ctx := t.Context()
+			c.lookAtRepo(ctx)
+			ok(t, c.loginStep(ctx))
+			p.queue(t, c, "s/1")
+			ok(t, c.dispatch(ctx))
+			ok(t, c.loginStep(ctx))
+			p.expect(t, what, "a true", `SELECT l.name||' '||l.marked FROM logins l JOIN attempts a ON a.id=l.holder WHERE a.live`)
+			if told := strings.Contains(c.PoolNote(), "CODEX_PUBLIC_REPO=on"); told != (down == nil) {
+				t.Errorf("the board says %q", c.PoolNote())
+			}
+			ok(t, c.MayAdd(ctx, "b", AddNew, "chatgpt"))
+			ok(t, c.AddLogin(ctx, "owner", "b", AddNew, p.ai.ChatGPT("b")))
+		})
+	}
 }
 
 // A stop is over in time while OpenBao gives no answer at all, and the logins come back later, although the fleet is still stopped.

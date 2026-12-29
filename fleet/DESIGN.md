@@ -79,7 +79,7 @@ the newest one must never be lost. `internal/control/logins.go` keeps to that:
 * **The login is in the worker**, in memory only. Code that a build or a review runs there can read it, and could send it, or your code, through the tunnel. The tunnel leads to `chatgpt.com:443` and
   `auth.openai.com:443` for a ChatGPT login, to `api.openai.com:443` for an API key, and is cut as with a subscription. Work that contains the login as it is written is not sent on. A check never gets a login.
 * **On its way to the worker the login is not encrypted.** Workers speak plain HTTP with the controller inside the cluster, with a subscription too. Whoever can listen on the cluster's network can read it.
-* A ChatGPT login is used only while the forge says that the repository is private. GitHub's "internal" is not private.
+* A ChatGPT login is used only while the forge says that the repository is private. GitHub's "internal" is not private. `CODEX_PUBLIC_REPO=on` is the owner's decision to use it anyway; the board says so.
 * **Every run of Codex starts in a fresh home** with `auth.json` and nothing else. Codex reads instructions (`AGENTS.override.md`, `AGENTS.md`), variables (`.env`), settings (`*.toml`), rules, hooks, skills, prompts, memories and
   plugins from its home, and every command it runs can write there. A run in which such a file, `~/.agents` or another login turns up does not count and ends the attempt. A review has a pod of its own, so no build was ever there.
   **What stays possible:** a command works as the same user as Codex. It can write such a file and take it away within the 50 ms between two looks, read the login, or change Codex itself while it runs. So the text of a

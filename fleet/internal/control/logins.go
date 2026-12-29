@@ -345,7 +345,7 @@ func (c *Controller) reserve(ctx context.Context, name string, attempt int64) er
 		if by > attempt { // whoever wrote that knows more than this controller
 			return false, errLater
 		}
-		if l.Kind == codex.ChatGPT && !c.repoPrivate() {
+		if l.Kind == codex.ChatGPT && !c.chatGPTOK() {
 			return false, &unfit{state: "ok", note: "a ChatGPT login is not for a repository that others can read"}
 		}
 		if err := c.DB.Tx(ctx, func(tx pgx.Tx) error {
@@ -1033,19 +1033,19 @@ func (c *Controller) freeLogin(ctx context.Context, tx pgx.Tx) (name string, err
 			return "", err
 		}
 	}
-	err = tx.QueryRow(ctx, `SELECT name FROM logins WHERE `+usable+` ORDER BY since, name LIMIT 1 FOR UPDATE SKIP LOCKED`, c.repoPrivate(), cause).Scan(&name)
+	err = tx.QueryRow(ctx, `SELECT name FROM logins WHERE `+usable+` ORDER BY since, name LIMIT 1 FOR UPDATE SKIP LOCKED`, c.chatGPTOK(), cause).Scan(&name)
 	if errors.Is(err, pgx.ErrNoRows) {
 		err = nil
 	}
 	return name, err
 }
 
-// usable: $1 says whether the repository is private, $2 what OpenAI has against every login.
+// usable: $1 says whether a ChatGPT login may be used for this repository, $2 what OpenAI has against every login.
 const usable = `holder IS NULL AND (state='ok' OR state='resting' AND until<=now() OR state='refused' AND cause<>'' AND cause=$2) AND (kind<>'chatgpt' OR $1)`
 
-// repoPrivate: OpenAI allows a ChatGPT login only where outsiders cannot read along. Not known is not private.
-func (c *Controller) repoPrivate() bool {
-	return time.Since(time.Unix(c.logins.private.Load(), 0)) < privateFor
+// chatGPTOK: OpenAI's guide wants a ChatGPT login only on trusted private machines, so by default not where outsiders can read along. Not known is not private. The owner can decide otherwise.
+func (c *Controller) chatGPTOK() bool {
+	return c.Cfg.CodexPublic || time.Since(time.Unix(c.logins.private.Load(), 0)) < privateFor
 }
 
 // watchRepo asks the forge again and again whether the repository is private.
@@ -1093,7 +1093,7 @@ func (c *Controller) whyNoLogin(ctx context.Context) (string, error) {
 	err := c.DB.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE `+usable+`), count(*) FILTER (WHERE holder IS NOT NULL),
 		count(*) FILTER (WHERE holder IS NULL AND state='resting' AND until>now()), min(until) FILTER (WHERE holder IS NULL AND state='resting' AND until>now()),
 		count(*) FILTER (WHERE holder IS NULL AND state='refused'), count(*) FILTER (WHERE holder IS NULL AND state='elsewhere'),
-		count(*) FILTER (WHERE holder IS NULL AND state='ok' AND kind='chatgpt' AND NOT $1) FROM logins`, c.repoPrivate(), "").Scan(&all, &free, &held, &rests, &until, &refused, &away, &barred)
+		count(*) FILTER (WHERE holder IS NULL AND state='ok' AND kind='chatgpt' AND NOT $1) FROM logins`, c.chatGPTOK(), "").Scan(&all, &free, &held, &rests, &until, &refused, &away, &barred)
 	if err != nil {
 		return "", err
 	}
@@ -1131,7 +1131,7 @@ func (c *Controller) whyNoLogin(ctx context.Context) (string, error) {
 	add(refused, "needs a new login", "need a new login")
 	add(away, "is reserved by somebody else", "are reserved by somebody else")
 	if c.logins.public.Load() {
-		add(barred, "is a ChatGPT login, which may not be used for a public repository", "are ChatGPT logins, which may not be used for a public repository")
+		add(barred, "is a ChatGPT login, which is not used for a public repository", "are ChatGPT logins, which are not used for a public repository")
 	} else {
 		add(barred, "is a ChatGPT login, and the forge has not said that the repository is private", "are ChatGPT logins, and the forge has not said that the repository is private")
 	}
@@ -1151,7 +1151,11 @@ func (c *Controller) PoolNote() string {
 		notes = append(notes, t+".")
 	}
 	if c.logins.public.Load() {
-		notes = append(notes, "Others can read this repository. OpenAI does not allow a ChatGPT login for that, so only API keys are used.")
+		note := "OpenAI's guide advises against a ChatGPT login for that, so only API keys are used. To decide otherwise: CODEX_PUBLIC_REPO=on."
+		if c.Cfg.CodexPublic {
+			note = "ChatGPT logins are used all the same, against the advice in OpenAI's guide: the owner has set CODEX_PUBLIC_REPO=on."
+		}
+		notes = append(notes, "Others can read this repository. "+note)
 	}
 	if c.Cfg.CodexRuns > 0 {
 		notes = append(notes, fmt.Sprintf("No price is known for the model, so money is not counted. Instead at most %d builds and reviews start in a day.", c.Cfg.CodexRuns))
@@ -1214,7 +1218,7 @@ func (c *Controller) AddLogin(ctx context.Context, by, name, how, auth string) e
 		return fmt.Errorf("%w: %v", ErrNo, err)
 	}
 	redact.Hide(l.Secrets...)
-	if l.Kind == codex.ChatGPT && c.logins.public.Load() {
+	if l.Kind == codex.ChatGPT && !c.Cfg.CodexPublic && c.logins.public.Load() {
 		return errPublic
 	}
 	return c.asOwner(ctx, name, func(ctx context.Context) error {
@@ -1308,7 +1312,7 @@ func (c *Controller) MayAdd(ctx context.Context, name, how, kind string) error {
 	if !loginName.MatchString(name) {
 		return fmt.Errorf("%w: a name has up to 40 small letters, digits and dashes", ErrNo)
 	}
-	if kind == codex.ChatGPT && c.logins.public.Load() {
+	if kind == codex.ChatGPT && !c.Cfg.CodexPublic && c.logins.public.Load() {
 		return errPublic
 	}
 	return c.asOwner(ctx, name, func(ctx context.Context) error {
@@ -1340,7 +1344,7 @@ func notKnown(name string) error {
 	return fmt.Errorf("%w: OpenBao has a login %s that this fleet did not know. Look at it with: fleet codex list", ErrNo, name)
 }
 
-var errPublic = fmt.Errorf("%w: others can read this repository, and OpenAI does not allow a ChatGPT login for that. Use an API key", ErrNo)
+var errPublic = fmt.Errorf("%w: others can read this repository, and OpenAI's guide advises against a ChatGPT login for that. Use an API key, or decide otherwise with CODEX_PUBLIC_REPO=on", ErrNo)
 
 // unreserved reads a login that the owner wants to change. What stands in OpenBao counts, not what the table says: another fleet may have the
 // login, or a worker whom this controller does not know of. A secret that is no login can be changed, and so can one that is not there.
