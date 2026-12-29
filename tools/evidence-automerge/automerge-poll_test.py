@@ -1280,14 +1280,24 @@ class CleanMergeTests(unittest.TestCase):
                                (roster() + "," + role + "=assay-" + role + "-app:" + str(app(role)["id"]), "names more than one App for the role " + role + ";"),
                                (roster(**{role: theirs}), shared), (roster(**{role: slug + ":9"}), shared),
                                (roster(**{role: "x-app:" + number}), shared), (roster(worker="assay-" + role + "-app:9"), shared),
-                               *((roster(**{role: value}), "does not give the App of the role " + role) for value in (
-                                   "x-app", "x-app:", "x-app:0", "x-app:-1", "x-app:01", "x-app:1:2", "x-app:\u0661", "x-app:abc", ":9", "gitlab:x:9", "x_app:9", "x-app[bot]:9"))):
+                               *((roster(**{role: value}), "does not give the App of the role " + role) for value in ("x-app", "gitlab:x:9", "x_app:9")),
+                               *((roster() + "," + second, "holds an entry that is not") for second in ("@assay-" + role + "-app", "worker=x-app:0" + str(app(role)["id"])))):
                 with self.subTest(role=role, apps=apps), patch.dict(os.environ, ASSAY_TRUSTED_BOT_SLUGS=apps):
                     self.held(1, says)
                     self.assertEqual(self.calls, [], "it asked GitHub before it knew whose the Apps are")
         with patch.dict(os.environ):
             del os.environ["ASSAY_TRUSTED_BOT_SLUGS"]
             self.held(1, "release, reviewer, verifier")
+
+    def test_the_spellings_of_a_roster(self):
+        """The same table goes through the desks' reader too: tools/desk/internal/deskkit/mergelaneroles_test.go."""
+        for case in json.loads((ROOT / "tools/evidence-automerge/testdata/rosters.json").read_text()):
+            with self.subTest(**case), patch.dict(os.environ, ASSAY_TRUSTED_BOT_SLUGS=case["roster"]):
+                if case["says"]:
+                    self.assertRaisesRegex(ValueError, re.escape(case["says"]), self.impl.lane_apps, "evidence")
+                else:
+                    self.assertEqual(self.impl.lane_apps("evidence"), {
+                        "verifier": {"login": "v-app[bot]", "id": 11}, "reviewer": {"login": "r-app[bot]", "id": 12}, "release": {"login": "m-app[bot]", "id": 13}})
 
     def test_a_workflow_without_the_lane_stays_green_and_one_that_wants_it_does_not(self):
         settings = ("CATEGORY", "ASSAY_TRUSTED_BOT_SLUGS", "MERGING_APP")
@@ -1342,11 +1352,26 @@ class CleanMergeTests(unittest.TestCase):
 
     def test_the_verdicts_are_the_reviewers_own(self):
         for lane in (0, 1):
-            for user in (app("verifier"), app("release"), app("reviewer", id=15), app("reviewer", login="x-app[bot]"), app("reviewer", type="User"), None):
+            for user in (app("verifier"), app("release"), app("reviewer", id=15), app("reviewer", login="x-app[bot]"), app("reviewer", type="User")):
                 with self.subTest(lane=lane, user=user):
                     self.setUp()
                     self.reviews[0][lane]["user"] = user
                     self.held(says="review lanes")
+
+    def test_a_review_without_an_author_holds_the_merge(self):
+        later = "2026-10-12T01:00:00Z"
+        for user in (None, "assay-reviewer-app[bot]", {}, *(app("reviewer", **{key: None}) for key in ("login", "id", "type")), app("reviewer", id="12")):
+            for text, state in (("Verdict: request-changes", "CHANGES_REQUESTED"), ("Security-Review: fail", "CHANGES_REQUESTED"), ("Security-Review: fail", "COMMENTED"),
+                                ("Undeclared-desk-decision: one", "COMMENTED"), ("Looks fine", "COMMENTED")):
+                with self.subTest(user=user, text=text, state=state):
+                    self.setUp()
+                    self.reviews[0].append(dict(self.review(text, state, later), user=user))
+                    self.held(1, "a review does not say who wrote it")
+        # GitHub shows a deleted account as this one.
+        self.setUp()
+        self.reviews[0].append(dict(self.review("Verdict: request-changes", "COMMENTED", later), user={"login": "ghost", "id": 10137, "type": "User"}))
+        self.assertEqual(self.run_merge(), 0)
+        self.assertEqual(len(self.writes()), 1)
 
     def test_main_has_to_ask_for_an_approval_and_for_a_check(self):
         approval, checks = self.rules

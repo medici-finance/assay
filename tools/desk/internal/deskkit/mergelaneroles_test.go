@@ -1,6 +1,7 @@
 package deskkit
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"os/exec"
@@ -10,56 +11,76 @@ import (
 )
 
 // The lane that merges Evidence reads the roles from the same roster entries as the desks, in Python
-// (tools/evidence-automerge/merge_clean.py). It may refuse what this reader takes, for example an App with
-// two roles, but it must never take another App for a role.
+// (tools/evidence-automerge/merge_clean.py). It may refuse what this reader takes, but it must never take
+// another App for a role, nor miss that an App of the lane stands there twice. Both readers run the same
+// table, testdata/rosters.json beside the lane.
 func TestTheMergeLaneReadsTheRolesAsTheRosterDoes(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the lane runs on Linux")
 	}
-	good := "verifier=v-app:11,reviewer=r-app:12,release=m-app:13"
-	rosters := map[string]bool{
-		good: true,
-		"verifier=github:v-app:11;Reviewer=R-App:12\n\trelease=m-app:13": true,
-		good + ",worker=w-app:14,x-app:15,verifier=gitlab:g:16":          false,
-		good + ",worker=w-app:14,x-app:15,worker2=gitlab:g:16":           true,
-		good + ",reviewer=other-app:14":                                  false,
-		good + ",worker=r-app:12":                                        false,
-		"verifier=v-app:11,reviewer=r-app,release=m-app:13":              false,
-		"verifier=v-app:11,reviewer=:12,release=m-app:13":                false,
-		"verifier=v-app:11,a=reviewer=r-app:12,release=m-app:13":         false,
-		"verifier=v-app:11,reviewer=a=r-app:12,release=m-app:13":         false,
-		"verifier=v-app:11,reviewer=@r-app:12,release=m-app:13":          false,
-		"verifier=v-app:11,reviewer=r-app:+12,release=m-app:13":          false,
-		"verifier=v-app:11, reviewer = r-app:12,release=m-app:13":        false,
-		"": false,
+	const lane = "../../../evidence-automerge"
+	table, err := os.ReadFile(lane + "/testdata/rosters.json")
+	if err != nil {
+		t.Fatal(err)
 	}
-	for roster, taken := range rosters {
-		cmd := exec.Command("python3", "-B", "-c", `import json,sys
-sys.path.insert(0,"../../../evidence-automerge")
+	var cases []struct{ Roster, Says string }
+	if err := json.Unmarshal(table, &cases); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("python3", "-B", "-c", `import json,os,sys
+sys.path.insert(0,sys.argv[1])
 import merge_clean as m
-try: print(json.dumps(m.lane_apps("evidence")))
-except ValueError: print("{}")`)
-		cmd.Env = append(os.Environ(), EnvTrustedBotSlugs+"="+roster)
-		out, err := cmd.Output()
-		if err != nil {
-			t.Fatalf("%q: %v", roster, err)
+out=[]
+for case in json.load(sys.stdin):
+    os.environ[m.ROSTER]=case["roster"]
+    try: out.append(m.lane_apps("evidence"))
+    except ValueError: out.append({})
+print(json.dumps(out))`, lane)
+	cmd.Stdin = bytes.NewReader(table)
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var read []map[string]struct {
+		Login string
+		ID    int64
+	}
+	if err := json.Unmarshal(out, &read); err != nil || len(read) != len(cases) || len(cases) < 50 {
+		t.Fatalf("%d cases, %d answers: %v", len(cases), len(read), err)
+	}
+	twice := 0
+	for i, c := range cases {
+		if (len(read[i]) == 3) != (c.Says == "") {
+			t.Errorf("%q: the lane read %v", c.Roster, read[i])
 		}
-		var lane map[string]struct {
-			Login string
-			ID    int64
-		}
-		if err := json.Unmarshal(out, &lane); err != nil {
-			t.Fatal(err)
-		}
-		if (len(lane) == 3) != taken {
-			t.Errorf("%q: the lane read %v", roster, lane)
-		}
-		cfg := parseConfig(ClassWrite, "test", map[string]string{EnvTrustedBotSlugs: roster})
-		for role, app := range lane {
+		cfg := parseConfig(ClassWrite, "test", map[string]string{EnvTrustedBotSlugs: c.Roster})
+		for role, app := range read[i] {
 			slug := strings.TrimSuffix(app.Login, "[bot]")
 			if cfg.RoleBots[role] != slug || cfg.Bots[slug] != app.ID {
-				t.Errorf("%q: %s is %v in the lane, %s:%d in the roster", roster, role, app, cfg.RoleBots[role], cfg.Bots[cfg.RoleBots[role]])
+				t.Errorf("%q: %s is %v in the lane, %s:%d in the roster", c.Roster, role, app, cfg.RoleBots[role], cfg.Bots[cfg.RoleBots[role]])
 			}
 		}
+		var seen []BotIdentity
+		for _, entry := range splitList(c.Roster) {
+			if _, app, found := strings.Cut(entry, "="); found {
+				entry = app
+			}
+			app, ok := splitBotEntry(entry)
+			if !ok || app.Forge != ForgeGitHub {
+				continue
+			}
+			for _, before := range seen {
+				if app.Slug == before.Slug || app.ID != 0 && app.ID == before.ID {
+					twice++
+					if len(read[i]) != 0 {
+						t.Errorf("%q: %s:%d stands there twice, and the lane goes on", c.Roster, app.Slug, app.ID)
+					}
+				}
+			}
+			seen = append(seen, app)
+		}
+	}
+	if twice < 30 {
+		t.Errorf("only %d cases with an App that stands there twice", twice)
 	}
 }

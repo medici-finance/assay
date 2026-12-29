@@ -116,7 +116,8 @@ not be the one who reviewed it. An agent can prepare step 4 as a draft pull requ
    branch `main` deploy to it, and put the secrets `RELEASE_APP_ID` and `RELEASE_APP_PRIVATE_KEY` there and nowhere else.
 3. Complete the variable `ASSAY_TRUSTED_BOT_SLUGS`: name the App of each missing role as `role=slug:number`,
    with commas between the entries. Each App stands there exactly once: if it is there already, give that entry
-   its role and number, and don't add a second one, or nothing merges. Keep all other entries. The number is that of the App's account, not the App ID:
+   its role and number, and don't add a second one, or nothing merges. Keep all other entries. An entry in another
+   spelling, `@slug` for example, stops the lane too. The number is that of the App's account, not the App ID:
    `gh api 'users/SLUG[bot]' --jq .id`. Whoever can write this variable decides whose approval counts, so
    it needs the same care as the answer, and `writeguard` refuses the usual commands for it too. Everything that
    reads the variable treats an App in it as one of yours.

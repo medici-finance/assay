@@ -17,7 +17,9 @@ Another operator's repository gets the same helper through
 
 **Whose Apps** these are says the variable `ASSAY_TRUSTED_BOT_SLUGS`, in the roles `verifier`, `reviewer` and
 `release`, as `role=slug:number`. The helper compares the login and the account number. A role that is missing, named
-twice, incomplete or shared with another role is an error that names the role, and nothing merges.
+twice, incomplete or shared with another role is an error that names the role, and nothing merges. So is, by its
+own name, an entry of anybody that is not spelled `[role=][forge:]name[:number]`: the desks also read `@name` or
+`012`, and there one App could pass for two.
 
 Everything else is the same for both. The helper reads the pull request, its files, its
 reviews and its checks, compares the content, and then does all of it a second time

@@ -67,15 +67,21 @@ def allowed(value):
     return words - {"none"}
 
 
+# [role=][forge:]name[:number]. The desks' reader takes more spellings, "@name" or the number 012 for example.
+# Here they are errors, so that the same App under two spellings can't pass for two.
+ENTRY = re.compile(r"(?:([a-z0-9][a-z0-9_-]*)=)?(?:(github|gitlab):)?([a-z0-9][a-z0-9._-]*)(?::([1-9][0-9]{0,17}))?", re.ASCII | re.IGNORECASE)
+
+
 def lane_apps(kind):
     """The Apps of the roles that this category needs, as {role: {login, id}}. Each has to be an App of its own."""
     named, accounts = {}, []
-    for entry in re.split("[,; \t\r\n]+", os.environ.get(ROSTER, "")):
-        role, bound, app = entry.rpartition("=")
-        role = role.lower()
-        slug, _, number = app.lower().removeprefix("github:").partition(":")
-        if bound:
-            named.setdefault(role, []).append((slug, number))
+    for entry in filter(None, re.split("[,; \t\r\n]+", os.environ.get(ROSTER, ""))):
+        plain = ENTRY.fullmatch(entry)
+        if not plain:
+            raise ValueError(ROSTER + " holds an entry that is not [role=][forge:]name[:number]: " + ascii(entry) + "; nothing merges")
+        role, forge, slug, number = ((part or "").lower() for part in plain.groups())
+        if role:
+            named.setdefault(role, []).append((forge, slug, number))
         accounts.append((role, slug, number))
     needed = {CATEGORIES[kind]["author"], REVIEWER, MERGER}
     for says, roles in (("names no App for", needed - set(named)),
@@ -83,12 +89,12 @@ def lane_apps(kind):
         if roles:
             raise ValueError(ROSTER + " " + says + " the role " + ", ".join(sorted(roles)) + "; nothing merges")
     for role in sorted(needed):
-        slug, number = named[role][0]
-        if not re.fullmatch("[a-z0-9][a-z0-9-]*", slug) or not re.fullmatch("[1-9][0-9]*", number):
+        forge, slug, number = named[role][0]
+        if forge == "gitlab" or not re.fullmatch("[a-z0-9][a-z0-9-]*", slug) or not number:
             raise ValueError(ROSTER + " does not give the App of the role " + role + " as slug:id; nothing merges")
         if any(other != role and (slug == its_slug or number == its_number) for other, its_slug, its_number in accounts):
             raise ValueError(ROSTER + " gives the App of the role " + role + " another role too; nothing merges")
-    return {role: {"login": named[role][0][0] + "[bot]", "id": int(named[role][0][1])} for role in needed}
+    return {role: {"login": slug + "[bot]", "id": int(number)} for role in needed for _, slug, number in named[role]}
 
 
 def is_app(user, app):
@@ -230,7 +236,10 @@ def reviewed(reviews, head, reviewer, body="", labels=()):
     for review in reviews:
         if not isinstance(review, dict):
             raise ValueError("invalid review")
-        if not is_app(review.get("user") or {}, reviewer):
+        user = review.get("user")
+        if not isinstance(user, dict) or [type(user.get(key)) for key in ("login", "id", "type")] != [str, int, str]:
+            raise ValueError("a review does not say who wrote it")
+        if not is_app(user, reviewer):
             continue
         if not isinstance(review.get("body"), str) or not isinstance(review.get("submitted_at"), str):
             raise ValueError("incomplete review")
