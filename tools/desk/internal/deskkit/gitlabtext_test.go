@@ -16,51 +16,17 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode"
 
 	gitlab "gitlab.com/gitlab-org/api/client-go"
 )
 
-var oldGitLab = regexp.MustCompile("(?ms)^```.+?\n```$|`.+?`|^<[^>]+?>\n.+?\n</[^>]+?>$|^>>>.+?\n>>>$|(^/[^\n]*)")
-
-// gitlabCommands are the lines of a text that a GitLab server takes as commands, now and before it
-// read them out of the parsed Markdown. For the first it knows the blocks a line can stand in, not the
-// rest of Markdown, and where it isn't sure it says command.
-func gitlabCommands(s string) (out []string) {
-	s = strings.ReplaceAll(s, "\r", "")
-	fence, until := "", ""
-	for i, l := range strings.Split(s, "\n") {
-		text := strings.TrimLeft(l, " ")
-		in := len(l)-len(text) < 4
-		run := len(text) - len(strings.TrimLeft(text, "`"))
-		if run == 0 {
-			run = len(text) - len(strings.TrimLeft(text, "~"))
-		}
-		switch {
-		case fence != "":
-			if in && run >= len(fence) && text[:1] == fence[:1] && strings.TrimSpace(text[run:]) == "" {
-				fence = ""
-			}
-		case until != "":
-			if strings.Contains(l, until) || until == "\n" && l == "" {
-				until = ""
-			}
-		case in && run >= 3 && (text[0] == '~' || !strings.Contains(text[run:], "`")):
-			fence = text[:run]
-		case in && strings.HasPrefix(text, "<!--"):
-			if !strings.Contains(text, "-->") {
-				until = "-->"
-			}
-		case in && strings.HasPrefix(text, "<"):
-			until = "\n"
-		case l == ">>>" || i == 0 && (l == "---" || l == "+++" || l == ";;;"):
-			until = l
-		case strings.HasPrefix(l, "/"):
+// slashFirst are the lines of a text that start with a slash, for whoever reads it: any line end counts,
+// and what cannot be seen doesn't hide the slash.
+func slashFirst(s string) (out []string) {
+	for _, l := range strings.FieldsFunc(s, func(r rune) bool { return strings.ContainsRune("\n\r\v\f\u0085\u2028\u2029", r) }) {
+		if strings.HasPrefix(strings.TrimLeftFunc(l, func(r rune) bool { return unicode.IsSpace(r) || !unicode.IsGraphic(r) }), "/") {
 			out = append(out, l)
-		}
-	}
-	for _, m := range oldGitLab.FindAllStringSubmatch(s, -1) {
-		if m[1] != "" {
-			out = append(out, m[1])
 		}
 	}
 	return out
@@ -68,56 +34,63 @@ func gitlabCommands(s string) (out []string) {
 
 func TestGitLabTextStaysText(t *testing.T) {
 	for in, want := range map[string]string{
-		"":                             "",
-		"a / b\n- /c\n> /d\n    /e":    "a / b\n- /c\n> /d\n    /e",
-		"/a\n /b\r\n/c\r/d":            "\\/a\n \\/b\n\\/c\n\\/d",
-		"see `x`:\n```sh\n/a\n```\n/b": "see `x`:\n```sh\n/a\n```\n\\/b",
-		"<!-- mark -->\n```\n/a\n```":  "<!-- mark -->\n```\n/a\n```",
-		"```\n/a":                      "```\n\\/a",
-		"~~~\n```\n~~~\n/a\n```":       "~~~\n```\n~~~\n\\/a\n```",
+		"":                          "",
+		"a / b\n- /c\n> /d\n`/e`":   "a / b\n- /c\n> /d\n`/e`",
+		"/a\n /b\r\n/c\r/d\n\r\n/e": "\\/a\n \\/b\n\\/c\n\\/d\n\n\\/e",
+		"```sh\n/a\n\t// b\n```":    "```sh\n\\/a\n\t\\// b\n```",
+		"\n\n    /a":                "\n\n    \\/a",
+		"\ufeff/a\n\u200b\u00a0/b":  "\ufeff\\/a\n\u200b\u00a0\\/b",
+		"\\/a\n\\\\/b":              "\\/a\n\\\\/b",
 	} {
 		if got := GitLabText(in); got != want {
 			t.Errorf("%q became %q, want %q", in, got, want)
 		}
 	}
-	if len(gitlabCommands("a\n/b")) == 0 || len(gitlabCommands("```\n/b\n```")) != 0 {
-		t.Fatal("the server that this test asks doesn't tell a command from code")
-	}
-	// Texts put together from the lines that open and close a block, in every order.
-	lines := []string{"/a", " /a", "x", "", "it`s", "`b`", "```", "```go", " ```", "``` ", "````", "~~~", "<!-- m -->", "<!--", "-->", "<p>", "</p>", ">>>", "> ```", "---", "$$", "\r/a"}
-	kept := 0
-	check := func(pick []string) {
-		in := strings.Join(pick, "\n")
+	// No line starts with a slash, whatever stands around it: texts put together from what opens, closes
+	// or holds a block, and from every kind of line end.
+	pieces := []string{"/a", "/a", "/a", "//", " ", "    ", "\t", "\u00a0", "\u200b", "\ufeff", "\x00", "\x1c", "x", `\`, "it`s", "`", "``", "```", "````", "~~~", "~~~~", "~",
+		"go", "{.sh}", "a`b", "<!--", "-->", "<p>", "</p>", "<pre>", "<details>", "<![CDATA[", "]]>", "<?", ">", ">>>", "- ", "* ", "1. ", "10) ", "- [ ] ", "[^1]: ", "    - ", "#", "|", "---", "+++", ";;;", "===", "$$", "$`", ":::", "%%"}
+	ends := []string{"\n", "\n", "\n", "\n\n", "\r\n", "\r", "\n\r", "\r\r\n", "\v", "\f", "\u0085", "\u2028", "\u2029"}
+	check := func(in string) {
 		got := GitLabText(in)
-		if runs := gitlabCommands(got); len(runs) > 0 {
-			t.Fatalf("%q became %q, of which a server runs %q", in, got, runs)
+		if lines := slashFirst(strings.NewReplacer("\v", " ", "\f", " ", "\u0085", " ", "\u2028", " ", "\u2029", " ").Replace(got)); len(lines) > 0 {
+			t.Fatalf("%q became %q, in which %q starts with a slash", in, got, lines)
 		}
 		if again := GitLabText(got); again != got {
 			t.Fatalf("%q changes a second time, to %q", got, again)
 		}
-		if strings.ReplaceAll(got, `\`, "") != strings.ReplaceAll(in, "\r", "\n") {
+		plain := strings.ReplaceAll(strings.ReplaceAll(in, "\r\n", "\n"), "\r", "\n")
+		if strings.ReplaceAll(got, `\`, "") != strings.ReplaceAll(plain, `\`, "") {
 			t.Fatalf("%q lost something: %q", in, got)
 		}
-		if strings.Contains("\n"+got, "\n/") {
-			kept++
+		// A text on the forge may be from before, when not every line got its backslash. It compares equal.
+		some := regexp.MustCompile(`\\/`).ReplaceAllStringFunc(got, func(m string) string {
+			if rand.Intn(2) == 0 {
+				return "/"
+			}
+			return m
+		})
+		if !strings.Contains(in, `\`) && GitLabText(some) != got {
+			t.Fatalf("%q does not compare equal to %q", some, got)
 		}
 	}
-	for _, a := range lines {
-		for _, b := range lines {
-			for _, c := range lines {
-				check([]string{a, b, c})
+	for _, a := range pieces {
+		for _, b := range pieces {
+			for _, end := range ends {
+				check(a + b + end + "/a" + end + a)
+				check(a + end + b + "/a")
 			}
 		}
 	}
 	for range 60_000 {
-		pick := make([]string, 5+rand.Intn(6))
-		for i := range pick {
-			pick[i] = lines[rand.Intn(len(lines))]
+		var in strings.Builder
+		for range 4 + rand.Intn(16) {
+			in.WriteString(pieces[rand.Intn(len(pieces))])
+			if rand.Intn(2) == 0 {
+				in.WriteString(ends[rand.Intn(len(ends))])
+			}
 		}
-		check(pick)
-	}
-	if kept == 0 {
-		t.Fatal("no text kept its code block, so this tried less than it says")
+		check(in.String())
 	}
 }
 
@@ -294,10 +267,10 @@ func TestGitLabTextGoesThroughOneHelper(t *testing.T) {
 				t.Errorf("%s %d: sent %q, %v", name, i, sent, err)
 				continue
 			}
-			if runs := gitlabCommands(sent[0]); len(runs) > 0 {
-				t.Errorf("%s %d: a server runs %q", name, i, runs)
+			if lines := slashFirst(sent[0]); len(lines) > 0 {
+				t.Errorf("%s %d: %q starts with a slash", name, i, lines)
 			}
-			if name != "OpenMergeHold" && !strings.Contains(sent[0], "one\n\\/two\n```\n/three\n```\n\\/four") {
+			if name != "OpenMergeHold" && !strings.Contains(sent[0], "one\n\\/two\n```\n\\/three\n```\n\\/four") {
 				t.Errorf("%s %d: sent %q", name, i, sent[0])
 			}
 		}

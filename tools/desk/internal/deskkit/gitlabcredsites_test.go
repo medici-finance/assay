@@ -195,7 +195,8 @@ func hasParam(fn *ast.FuncDecl, name, typ string) bool {
 }
 
 // standInProblems says why the package of the file at rel is not one that only a test can start:
-// an exported function that asks for no testing.TB, or none at all, or a shipped file that imports it.
+// an exported function that asks for no testing.TB, or none at all, an exported variable, which can hold
+// one, or a shipped file that imports it.
 func standInProblems(root, rel string) (problems []string, err error) {
 	dir := path.Dir(rel)
 	starts := 0
@@ -227,6 +228,15 @@ func standInProblems(root, rel string) (problems []string, err error) {
 			return nil
 		}
 		for _, decl := range f.Decls {
+			if vars, ok := decl.(*ast.GenDecl); ok && vars.Tok == token.VAR {
+				for _, spec := range vars.Specs {
+					for _, name := range spec.(*ast.ValueSpec).Names {
+						if name.IsExported() {
+							problems = append(problems, at+": "+name.Name+" is a variable, which asks for no testing.TB")
+						}
+					}
+				}
+			}
 			if fn, ok := decl.(*ast.FuncDecl); ok && fn.Recv == nil && fn.Name.IsExported() {
 				starts++
 				if !hasParam(fn, "", "testing.TB") {
@@ -330,7 +340,8 @@ func TestGitLabCredGuardSeesPlant(t *testing.T) {
 		t.Errorf("a handler that sends the credential on, listed for reading it, reported:\n%s", problems)
 	}
 	why, err := standInProblems(dir, "standin/standin.go")
-	if want := []string{"shipped file planted.go imports the stand-in standin", "standin/standin.go: New asks for no testing.TB"}; err != nil || !slices.Equal(why, want) {
+	if want := []string{"shipped file planted.go imports the stand-in standin", "standin/standin.go: New asks for no testing.TB",
+		"standin/standin.go: Start is a variable, which asks for no testing.TB"}; err != nil || !slices.Equal(why, want) {
 		t.Errorf("a stand-in that shipped code can start and does import: %q %v, want %q", why, err, want)
 	}
 }

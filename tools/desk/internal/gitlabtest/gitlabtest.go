@@ -524,9 +524,12 @@ func (s *Server) item(w http.ResponseWriter, r *http.Request, change bool, n int
 		for _, sha := range c.Commits {
 			list = append(list, s.commit(s.Commits[sha]))
 		}
-	case more == "versions" && change && c.Lag:
 	case more == "versions" && change:
-		list = append(list, obj{"id": 1, "head_commit_sha": c.SHA, "base_commit_sha": c.Base, "start_commit_sha": c.Base, "created_at": stamp(c.HeadSince), "merge_request_id": 9000 + n, "state": "collected"})
+		head := c.SHA
+		if c.Lag {
+			head = "the head before " + c.SHA
+		}
+		list = append(list, obj{"id": 1, "head_commit_sha": head, "base_commit_sha": c.Base, "start_commit_sha": c.Base, "created_at": stamp(c.HeadSince), "merge_request_id": 9000 + n, "state": "collected"})
 	case more == "diffs" && change:
 		for _, f := range c.Files {
 			list = append(list, obj{"old_path": f.Old, "new_path": f.New, "a_mode": "100644", "b_mode": "100644", "diff": f.Diff, "collapsed": false, "too_large": f.TooLarge,

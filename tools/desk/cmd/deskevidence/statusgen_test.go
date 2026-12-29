@@ -146,9 +146,9 @@ func TestApprovalForgeCustody(t *testing.T) {
 			if ok != (cmd.Err == nil) || !ok && !deskkit.IsUnverifiable(cmd.Err) {
 				t.Errorf("%s with a credential for forge %q: %v", kind, forge, cmd.Err)
 			}
-			for _, env := range cmd.Env {
-				if strings.Contains(env, "fixture-foreign") {
-					t.Error("foreign credential reached the approval child environment")
+			for _, given := range slices.Concat(cmd.Env, cmd.Args) {
+				if strings.Contains(given, "fixture-foreign") {
+					t.Errorf("%s: the approval child was given the foreign credential in %.20q", kind, given)
 				}
 			}
 		}

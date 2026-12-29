@@ -362,16 +362,16 @@
       "new": "&gitlab.UpdateMergeRequestNoteOptions{Body: gitlab.Ptr(body)}"
     },
     {
-      "name": "keep a fence that stands in another block",
+      "name": "leave an indented slash as it is",
       "file": "internal/deskkit/gitlabtext.go",
-      "old": "keepFences = keepFences && !opensOtherBlock(text)",
-      "new": "keepFences = keepFences || opensOtherBlock(text)"
+      "old": "(?m)^([\\s\\pZ\\pC]*)/",
+      "new": "(?m)^()/"
     },
     {
-      "name": "keep a fence that an older GitLab reads in another way",
+      "name": "take a carriage return for a part of the line",
       "file": "internal/deskkit/gitlabtext.go",
-      "old": "!gitlabOldCommand(kept)",
-      "new": "kept != \"\""
+      "old": "strings.ReplaceAll(strings.ReplaceAll(s, \"\\r\\n\", \"\\n\"), \"\\r\", \"\\n\")",
+      "new": "strings.ReplaceAll(s, \"\\r\\n\", \"\\n\")"
     },
     {
       "name": "take a person's click for an approval of the head",
