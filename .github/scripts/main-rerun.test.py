@@ -17,12 +17,14 @@ import subprocess
 import sys
 import tempfile
 
-RUNS_ON = 'medici-builder-public'
+RUNS_ON = 'ubuntu-24.04'
 HERE = pathlib.Path(__file__).resolve().parent
 SCRIPT = (HERE / 'main-rerun.py').read_text(encoding='utf-8')
 ROSTER = ['GITHUB_ACTIONS', *(f'ASSAY_{k}' for k in ('BLESS_LOGIN', 'TRUSTED_LOGINS', 'TRUSTED_BOT_SLUGS', 'ALLOWED_REPOS', 'HUMAN_LOGIN_MAP', 'STRONG_MODELS', 'VERIFIER_PUBKEY', 'HOME_REPO'))]
 PLACES = [HERE.parents[1] / d / 'main-rerun.yml' for d in ('ci/staged-workflows', '.github/workflows-staged', '.github/workflows')]
 WORKFLOW = next((p for p in PLACES if p.exists()), None)
+
+FOLDER = '/opt/main-rerun'  # of root, for the programs that may make a user namespace
 
 STATUSGEN = r'''#!/usr/bin/env python3
 import json, os, pathlib, re, sys, time
@@ -267,17 +269,24 @@ def workflow_cases(text):
     yield 'it starts at night and by hand, and by nothing else', re.search(r'(?m)^on:\n(( +.*)?\n)*', head) and re.findall(r'(?m)^  (\w+):', head.split('\non:\n', 1)[-1].split('\npermissions:', 1)[0]) == ['schedule', 'workflow_dispatch']
     yield 'its token reads the repository and nothing else', '\npermissions:\n  contents: read\n\n' in head and code.count('permissions:') == 1 and 'write' not in code
     yield 'one job, for merged code only', re.findall(r'(?m)^  (\w+):$', jobs) == ['rerun'] and "github.ref == 'refs/heads/main'" in jobs.split('steps:')[0]
-    yield 'on its pool', re.findall(r'runs-on: (.*)', code) == [RUNS_ON]
+    yield 'on a machine that is new each time and can be told to close a check', re.findall(r'runs-on: (.*)', code) == [RUNS_ON]
     yield 'no part ends another', 'fail-fast: false' in code and 'cancel-in-progress: false' in code
     parts = [int(n) for n in re.search(r'part: \[(.*)\]', code)[1].split(',')]
     yield 'the parts are 1 to n, and each knows n', parts == list(range(1, len(parts) + 1)) and 'PART: ${{ matrix.part }}/${{ strategy.job-total }}' in last
     minutes, limit = int(re.search(r'MINUTES: "(\d+)"', code)[1]), int(re.search(r'timeout-minutes: (\d+)', code)[1])
-    yield 'the job outlives its last check and the preparation', limit >= minutes + 45 + 30
+    yield 'the job outlives its last check and the preparation, and GitHub outlives the job', minutes + 45 + 30 <= limit <= 360
     yield 'the job has the roster to give', all(re.search(rf'(?m)^          {k}: \$\{{\{{ vars\.{k}\b', code) for k in ROSTER[1:])
     yield 'no secret, and no token where checks run', 'secrets.' not in code and all('token' not in s.lower() for s in steps[2:]) and 'github.token' not in head
     yield 'a login is not left in the clone', 'actions/checkout' not in code or 'persist-credentials: false' in code
     yield 'nothing goes on after a step that failed', 'continue-on-error' not in code and not re.search(r'if: .*(always|failure|cancelled)', code) and '|| true' not in code
-    yield 'it tries first whether a check can be closed', any('unshare --user' in s and 'exit 1' in s for s in steps[:-1])
+    yield 'it tries first whether a check can be closed', any(f'! {FOLDER}/unshare --user' in s and 'exit 1' in s for s in steps[:-1])
+    give = next((n for n, s in enumerate(steps) if 'apparmor_parser --replace' in s), len(steps))
+    named = re.search(r'(?m)^ *profile \S+ (\S+) flags=\(unconfined\) \{\n *userns,\n *\}$', code)
+    yield 'only these two programs may make a user namespace, in a folder of root', named and named[1] == FOLDER + '/{bin/statusgen,unshare}' and all(re.search(rf'(?m)^ *sudo install (-D )?-o root -g root -m 0755 \S+ {FOLDER}/{f}$', code) for f in ('bin/statusgen', 'unshare')) and 'sysctl' not in code
+    yield 'they may before it is tried', give < next((n for n, s in enumerate(steps) if '/unshare --user' in s), -1)
+    yield 'the checks are run by that statusgen, and find it', f'--statusgen {FOLDER}/bin/statusgen' in last and f'echo {FOLDER}/bin\n' in code
+    yield 'the checks get the files of the commit: sums that the download noted are taken back, and any other change ends it', re.search(r"(?m)^ *done\n *git checkout --quiet -- '\*go\.sum'\n *git diff --stat --exit-code$", code)
+    yield 'a download that breaks off is tried again', all('--retry 5 --retry-all-errors' in c for c in re.findall(r'\bcurl .*', code)) and all(c.startswith('again ') for c in re.findall(r'(?:again )?(?:git clone|go mod download)\b', code)) and all('again() {' in s for s in steps if 'again g' in s)
     yield 'the whole Go toolchain is on the path, or the sandbox hides it', re.search(r'echo "\$\{RUNNER_TEMP\}/go-toolchain/go"\n', code)
     yield 'it ends with the script', 'python3 -I .github/scripts/main-rerun.py' in last and all(f'--{f} ' in last for f in ('root', 'part', 'minutes', 'module-cache', 'build-cache'))
 
@@ -326,7 +335,13 @@ WORKFLOW_BREAKS = [
     ("github.ref == 'refs/heads/main'", 'true'), (f'runs-on: {RUNS_ON}', 'runs-on: ubuntu-latest'),
     ('fail-fast: false', 'fail-fast: true'), ('part: [1, 2,', 'part: [1, 3,'), ('/${{ strategy.job-total }}', '/2'),
     ('timeout-minutes: ', 'timeout-minutes: 1 #'), ('        env:\n          TMPDIR', '        env:\n          GH_TOKEN: ${{ github.token }}\n          TMPDIR'),
-    ('unshare --user', 'true --user'), ('            echo "${RUNNER_TEMP}/go-toolchain/go"\n', ''), ('--minutes "$MINUTES"', ''),
+    ('unshare --user', 'true --user'), ('timeout-minutes: 330', 'timeout-minutes: 400'),
+    ('{bin/statusgen,unshare}', '**'), ('            userns,\n', ''), ('sudo install -D -o root -g root', 'install -D'), ('sudo install -o root -g root', 'sudo install'),
+    ('sudo apparmor_parser --replace', 'echo'), ('sudo apparmor_parser --replace /etc/apparmor.d/main-rerun', 'sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0'),
+    ('if ! /opt/main-rerun/unshare', 'if ! unshare'), ('--statusgen /opt/main-rerun/bin/statusgen', '--statusgen "${RUNNER_TEMP}/statusgen"'), ('            echo /opt/main-rerun/bin\n', ''),
+    ("          git checkout --quiet -- '*go.sum'\n", ''), ('git diff --stat --exit-code', 'git diff --stat'),
+    (' --retry 5 --retry-all-errors', ''), ('again git clone', 'git clone'), ('              again go mod download', '              go mod download'), ('          again go mod download\n', '          go mod download\n'),
+    ('          again() { for n', '          once() { for n'), ('            echo "${RUNNER_TEMP}/go-toolchain/go"\n', ''), ('--minutes "$MINUTES"', ''),
     ('      - name: Run the checks again\n', '      - name: Run the checks again\n        if: always()\n'),
 ]
 
