@@ -58,8 +58,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"unicode/utf8"
 
+	"github.com/medici-finance/assay/gitcore"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
@@ -77,7 +80,29 @@ func main() {
 	}))
 }
 
+// plain escapes every character that cannot be printed, but for the end of a line and a tab: a message can hold
+// the name of a branch, as somebody else has chosen it.
+type plain struct{ io.Writer }
+
+func (w plain) Write(p []byte) (int, error) {
+	var b strings.Builder
+	for rest := p; len(rest) > 0; {
+		r, n := utf8.DecodeRune(rest)
+		if s := string(rest[:n]); r == '\n' || r == '\t' || strconv.IsPrint(r) && utf8.ValidString(s) {
+			b.WriteString(s)
+		} else {
+			b.WriteString(strings.Trim(strconv.QuoteToASCII(s), `"`))
+		}
+		rest = rest[n:]
+	}
+	if _, err := io.WriteString(w.Writer, b.String()); err != nil {
+		return 0, err
+	}
+	return len(p), nil
+}
+
 func run(args []string, stdin io.Reader, stderr io.Writer) int {
+	stderr = plain{stderr}
 	if len(args) > 0 && (args[0] == "--version" || args[0] == "-version") {
 		sha, built := deskkit.Version()
 		fmt.Printf("deskpushguard sourceSHA=%s builtAt=%s releaseTag=%s\n", sha, built, deskkit.ReleaseTagOrDev())
@@ -289,7 +314,7 @@ func run(args []string, stdin io.Reader, stderr io.Writer) int {
 		}
 		for _, c := range collisions {
 			fmt.Fprintf(stderr, "refusing: %s: register entry %s claims id %q, already claimed by %s on %s (%s) — rename/re-derive the id before pushing.\n",
-				c.branch, c.ownPath, c.id, c.sourcePath, c.sourceBranch, c.sourceLive.note())
+				c.branch, gitcore.ShownPath(c.ownPath), c.id, gitcore.ShownPath(c.sourcePath), c.sourceBranch, c.sourceLive.note())
 		}
 		if len(blocked) > 0 {
 			auditBlock(stderr, blocked)
@@ -637,7 +662,7 @@ func auditLookupFailed(stderr io.Writer, failed []uncheckedRef) {
 func auditRegisterCollision(stderr io.Writer, collisions []registerIDCollision) {
 	parts := make([]string, len(collisions))
 	for i, c := range collisions {
-		parts[i] = fmt.Sprintf("%s: id %q (%s) also claimed by %s on %s", c.branch, c.id, c.ownPath, c.sourcePath, c.sourceBranch)
+		parts[i] = fmt.Sprintf("%s: id %q (%s) also claimed by %s on %s", c.branch, c.id, gitcore.ShownPath(c.ownPath), gitcore.ShownPath(c.sourcePath), c.sourceBranch)
 	}
 	detail := fmt.Sprintf("refused push introducing colliding register id: %s", strings.Join(parts, ", "))
 	if err := deskkit.Log(deskkit.Entry{

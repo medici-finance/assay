@@ -374,9 +374,9 @@ func TestUnreadableRepository(t *testing.T) {
 	}
 }
 
-// spoil takes the stored tree or file at p away, or stores something else in its place.
+// spoil takes the stored tree or file at p, a revision and a path, away, or stores something else in its place.
 func (w *world) spoil(p, how string) error {
-	id := w.git("rev-parse", "HEAD:"+p)
+	id := w.git("rev-parse", p)
 	stored := filepath.Join(w.root, ".git", "objects", id[:2], id[2:])
 	if err := os.Remove(stored); err != nil || how == "missing" {
 		return err
@@ -387,10 +387,11 @@ func (w *world) spoil(p, how string) error {
 	return os.WriteFile(stored, []byte(how), 0o444)
 }
 
-// A folder of the tree of main that cannot be loaded may hold an order, and one before it hides the rest.
+// A folder of the tree of main that cannot be loaded may hold an order, so no work starts. An order that can be
+// read is still named.
 func TestUnreadableFolderOfMain(t *testing.T) {
-	for p, code := range map[string]int{"docs/orders": unknown, "docs/orders/wait.yaml": unknown, "docs": unknown, "docs/adr": unknown, ".github": unknown,
-		"tools": unknown} {
+	for p, code := range map[string]int{"docs/orders": unknown, "docs/orders/wait.yaml": unknown, "docs": unknown, "docs/adr": held, ".github": held,
+		"tools": held} {
 		for _, how := range []string{"missing", "", "damaged", "a folder in its place"} {
 			for _, strict := range []bool{false, true} {
 				w := newWorld(t)
@@ -401,16 +402,191 @@ func TestUnreadableFolderOfMain(t *testing.T) {
 				w.order("wait", hold("day: 2027-02-01"))
 				w.tip = w.merge(driver)
 				w.want(w.load(), "", brief, held)
-				if err := w.spoil(p, how); err != nil {
+				if err := w.spoil("HEAD:"+p, how); err != nil {
 					t.Fatal(err)
 				}
 				l := w.load()
 				w.want(l, "", brief, code)
+				w.want(l, "", "example-org/app:alpha/02", unknown)
 				if len(l.Stops) != 1 || len(l.Absent) > 0 {
 					t.Errorf("%s %q, strict %v: stops %v, absent %v", p, how, strict, l.Stops, l.Absent)
 				}
 			}
 		}
+	}
+}
+
+// jobText is a job for worker-desk.
+const jobText = "kind: job\nwhy: It is due.\nuntil: {day: 2027-02-01}\nfor: worker-desk\ntext: Sweep the yard.\n"
+
+// One order that cannot be read, or a file name that git would not check out, does not hide the others: a hold
+// is named, with the driver's reason, also when the change that brought the file takes the hold away. All other
+// work still counts as could-not-check, and a job is shown but not followed.
+func TestUnreadableBesideReadable(t *testing.T) {
+	for name, tc := range map[string]struct{ path, text, says string }{
+		"nothing":                       {"docs/orders/README.md", "# Orders", ""},
+		"an odd name elsewhere":         {"notes/a\x01b", "x", `notes/a\x01b`},
+		"an odd name among the orders":  {"docs/orders/a\nb.yaml", hold("day: 2027-02-01"), `a\nb.yaml`},
+		"a tab in the name":             {"docs/orders/a\tb.yaml", hold("day: 2027-02-01"), `a\tb.yaml`},
+		"a name that is no order's":     {"docs/orders/A B.yaml", hold("day: 2027-02-01"), "a file in docs/orders"},
+		"text that does not read":       {"docs/orders/a.yaml", "kind: please", "docs/orders/a.yaml"},
+		"text that does not read, last": {"docs/orders/z.yaml", "kind: please", "docs/orders/z.yaml"},
+	} {
+		for _, by := range []string{driver, "somebody"} {
+			for _, takesAway := range []bool{false, true} {
+				for _, strict := range []bool{false, true} {
+					t.Run(fmt.Sprintf("%s, merged by %s, takes the hold away %v, strict %v", name, by, takesAway, strict), func(t *testing.T) {
+						w := newWorld(t)
+						w.options.Strict = strict
+						w.order("wait", hold("day: 2027-02-01"))
+						w.order("few", "kind: limit\nfor: worker-desk\nat-once: 2\nuntil: {day: 2027-02-01}\nwhy: The yard is small.\n")
+						w.order("work", jobText)
+						w.order("first", "kind: first\nfor: worker-desk\nitems: example-org/app:alpha/02\nuntil: {day: 2027-02-01}\nwhy: It is late.\n")
+						w.merge(driver)
+						w.write("docs/orders/README.md", "# Orders") // a change of the folder, so that main as it is now is read
+						w.write(tc.path, tc.text)
+						if takesAway {
+							w.git("rm", "-q", "docs/orders/wait.yaml")
+						}
+						w.merge(by)
+						l := w.load()
+						other, holds, now := free, held, ""
+						if tc.says != "" {
+							other, now = unknown, " NOT NOW"
+						}
+						if takesAway && by == driver {
+							holds = other
+						}
+						w.want(l, "", brief, holds)
+						w.want(l, "", "example-org/app:alpha/02", other)
+						if holds == held && !strings.Contains(l.Hold("", brief).Error(), "It waits for the repair.") {
+							t.Errorf("the driver's reason is missing: %v", l.Hold("", brief))
+						}
+						for _, desk := range []string{"", "worker-desk"} {
+							text := l.Text(desk)
+							for _, want := range []string{"ORDER JOB" + now + " ", "It is due.", "ORDER FIRST" + now + " ", "It is late.", "ORDER LIMIT ", "The yard is small.", tc.says} {
+								if !strings.Contains(text, want) {
+									t.Errorf("%q is not in %q", want, text)
+								}
+							}
+							if strings.Contains(text, "Sweep the yard") != (tc.says == "") {
+								t.Errorf("the job is followed, or it is not though all could be read\n%s", text)
+							}
+							for _, never := range []string{"The driver did not merge it", "whether the driver merged it", "NOT IN FORCE", "please", "\x01", "\t"} {
+								if strings.Contains(text, never) {
+									t.Errorf("%q is in %q", never, text)
+								}
+							}
+						}
+						if first := l.Rank("worker-desk", "example-org/app:alpha/02") < l.Rank("worker-desk", brief); first != (tc.says == "") {
+							t.Errorf("the order of work counts: %v", first)
+						}
+					})
+				}
+			}
+		}
+	}
+}
+
+// What nobody could read is not told: that somebody took an order away, or that the driver did not merge one.
+func TestUnreadableChangeProvesNothing(t *testing.T) {
+	const tookAway, notHis, unsureText = "Somebody else took it away", "The driver did not merge it", "whether the driver merged it"
+	change := func(w *world, by string) {
+		w.write("docs/orders/README.md", w.git("rev-parse", "HEAD"))
+		w.tip = w.merge(by)
+	}
+	for name, tc := range map[string]struct {
+		do     func(w *world) error
+		code   int // for the work that the hold names
+		says   string
+		others []string // must not be said
+		mends  bool     // the driver's next change makes all of it readable
+	}{
+		"the newest state is gone, of somebody else": {func(w *world) error { change(w, "somebody"); return w.spoil("HEAD:docs/orders", "missing") },
+			held, "It waits for the repair.", []string{tookAway, notHis, unsureText}, false},
+		"the newest state of the hold is gone": {func(w *world) error {
+			w.order("wait", hold("day: 2027-02-02"))
+			w.tip = w.merge("somebody")
+			return w.spoil("HEAD:docs/orders/wait.yaml", "missing")
+		}, held, "It waits for the repair.", []string{tookAway, notHis, unsureText}, false},
+		"the newest state of the hold is no order": {func(w *world) error { w.order("wait", "kind: please"); w.merge("somebody"); return nil },
+			held, tookAway, []string{notHis, unsureText}, false},
+		"several changes, one after the other": {func(w *world) error {
+			for _, bad := range []string{"b", "c", "d"} {
+				w.order(bad, "kind: please")
+				w.merge("somebody")
+			}
+			return nil
+		}, held, "docs/orders/b.yaml", []string{tookAway, notHis, unsureText}, false},
+		"it is gone again": {func(w *world) error {
+			w.order("bad", "kind: please")
+			w.merge("somebody")
+			w.git("rm", "-q", "docs/orders/bad.yaml")
+			w.merge("somebody")
+			return nil
+		}, held, "docs/orders/bad.yaml", []string{tookAway, notHis, unsureText}, true},
+		"the driver's own change is gone": {func(w *world) error { change(w, "somebody"); return w.spoil("HEAD~1:docs/orders", "missing") },
+			held, unsureText, []string{"It waits for the repair.", tookAway, notHis, "NOT IN FORCE"}, false},
+		"the driver's own change is no order": {func(w *world) error {
+			w.order("wait", "kind: please")
+			w.merge(driver)
+			w.order("wait", hold("day: 2027-02-01"))
+			w.merge("somebody")
+			return nil
+		}, held, notHis, []string{"It waits for the repair.", tookAway, unsureText}, false},
+		"too many changes by others": {func(w *world) error {
+			for range maxLater {
+				change(w, "somebody")
+			}
+			return nil
+		}, held, unsureText, []string{"It waits for the repair.", tookAway, notHis}, true},
+		"a change that the forge does not know": {func(w *world) error {
+			sha := w.git("rev-parse", "HEAD")
+			change(w, "somebody")
+			delete(w.prs, w.merges[sha].Number)
+			return nil
+		}, held, unsureText, []string{"It waits for the repair.", tookAway, notHis}, true},
+	} {
+		for _, strict := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, strict %v", name, strict), func(t *testing.T) {
+				w := newWorld(t)
+				w.options.Strict = strict
+				w.order("wait", hold("day: 2027-02-01"))
+				w.order("work", jobText)
+				w.merge(driver)
+				if err := tc.do(w); err != nil {
+					t.Fatal(err)
+				}
+				l := w.load()
+				w.want(l, "", brief, tc.code)
+				w.want(l, "", "example-org/app:alpha/02", unknown)
+				text := l.Text("")
+				if !strings.Contains(text, tc.says) || strings.Contains(text, "Sweep the yard") || strings.Contains(fmt.Sprint(l.Orders), "please") {
+					t.Errorf("%q is not in %q, or the job is followed", tc.says, text)
+				}
+				for _, never := range tc.others {
+					if strings.Contains(text, never) {
+						t.Errorf("%q is in %q", never, text)
+					}
+				}
+				if tc.mends {
+					change(w, driver)
+					w.want(w.load(), "", brief, held)
+					w.want(w.load(), "", "example-org/app:alpha/02", free)
+				}
+			})
+		}
+	}
+	// nobody but somebody else ever changed the folder
+	w := newWorld(t)
+	w.order("wait", hold("day: 2027-02-01"))
+	w.order("bad", "kind: please")
+	w.merge("somebody")
+	l := w.load()
+	w.want(l, "", brief, held)
+	w.want(l, "", "example-org/app:alpha/02", unknown)
+	if text := l.Text(""); !strings.Contains(text, notHis) || strings.Contains(text, unsureText) || strings.Contains(text, "It waits for the repair.") {
+		t.Errorf("%s", text)
 	}
 }
 
