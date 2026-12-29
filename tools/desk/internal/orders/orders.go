@@ -275,7 +275,7 @@ func (l *loader) changes(repo *gitcore.Repo, name, tip string, visit func(rev st
 	if err != nil {
 		return fmt.Errorf("the whole history of main is needed (git fetch --unshallow): %w", err)
 	}
-	if next != "" {
+	if next != "" { // a safeguard: PathHistory gives an error for a commit that is not there, so no test gets here
 		return errors.New("the history of main has a gap")
 	}
 	if elsewhere && !visited { // which of the two lines was main before, the history does not say

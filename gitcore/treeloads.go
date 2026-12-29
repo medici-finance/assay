@@ -3,6 +3,7 @@ package gitcore
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/go-git/go-git/v5/plumbing"
@@ -10,9 +11,10 @@ import (
 	"github.com/go-git/go-git/v5/plumbing/storer"
 )
 
-// treeLoads is a store that remembers the first folder it could not load. go-git's tree walker takes such a
-// folder for the end of the tree and returns io.EOF, and its diff and its object listing use that walker. So
-// whoever walks trees through go-git reads them from here and asks problem when the walk is over.
+// treeLoads is a store that remembers the first folder it could not load, and gives an empty one in its place.
+// go-git's tree walker takes a folder that does not load for the end of the tree and returns io.EOF, and its
+// diff and its object listing use that walker. So whoever walks trees through go-git reads them from here, gets
+// all the rest, and asks problem when the walk is over.
 type treeLoads struct {
 	storer.EncodedObjectStorer
 	hash plumbing.Hash
@@ -21,17 +23,21 @@ type treeLoads struct {
 
 func (l *treeLoads) EncodedObject(t plumbing.ObjectType, h plumbing.Hash) (plumbing.EncodedObject, error) {
 	o, err := l.EncodedObjectStorer.EncodedObject(t, h)
-	if t != plumbing.TreeObject || l.err != nil {
+	if t != plumbing.TreeObject {
 		return o, err
 	}
-	failed := err
-	if failed == nil {
-		_, failed = object.DecodeTree(l.EncodedObjectStorer, o)
+	if err == nil {
+		_, err = object.DecodeTree(l.EncodedObjectStorer, o)
 	}
-	if failed != nil {
-		l.hash, l.err = h, failed
+	if err == nil {
+		return o, nil
 	}
-	return o, err
+	if l.err == nil {
+		l.hash, l.err = h, err
+	}
+	empty := &plumbing.MemoryObject{}
+	empty.SetType(plumbing.TreeObject)
+	return empty, nil
 }
 
 func (l *treeLoads) problem() error {
@@ -45,8 +51,8 @@ func (l *treeLoads) problem() error {
 func (r *Repo) watched(tree *object.Tree) (*object.Tree, *treeLoads, error) {
 	l := &treeLoads{EncodedObjectStorer: r.repo.Storer}
 	t, err := object.GetTree(l, tree.Hash)
-	if err != nil {
-		return nil, nil, cmp.Or(r.unread(l), err)
+	if err = cmp.Or(r.unread(l), err); err != nil {
+		return nil, nil, err
 	}
 	return t, l, nil
 }
@@ -59,8 +65,8 @@ func (r *Repo) unread(l *treeLoads) error {
 	return r.incompleteErr("tree object "+l.hash.String(), l.err)
 }
 
-// treeChanges is what differs between two trees, or an error when a folder that it has to look into cannot be
-// loaded.
+// treeChanges is what differs between two trees. With an error it is what could be compared: the files of a
+// folder that only one side could load then look added or deleted, and renames may look like both.
 func (r *Repo) treeChanges(from, to *object.Tree, opts *object.DiffTreeOptions) (object.Changes, error) {
 	from, lf, err := r.watched(from)
 	if err != nil {
@@ -70,14 +76,32 @@ func (r *Repo) treeChanges(from, to *object.Tree, opts *object.DiffTreeOptions) 
 	if err != nil {
 		return nil, err
 	}
-	changes, err := object.DiffTreeWithOptions(context.Background(), from, to, opts)
-	if err != nil {
-		return nil, err
-	}
-	for _, l := range []*treeLoads{lf, lt} {
-		if err := r.unread(l); err != nil {
-			return nil, err
+	changes, err := object.DiffTreeWithOptions(context.Background(), from, to, nil)
+	if err == nil && opts.DetectRenames {
+		var renamed object.Changes
+		if renamed, err = object.DetectRenames(changes, opts); err == nil {
+			changes = renamed
 		}
 	}
-	return changes, nil
+	return changes, cmp.Or(r.unread(lf), r.unread(lt), err)
+}
+
+// partialError is the error of a walk that could not read everything, with what it did read.
+type partialError[T any] struct {
+	error
+	read T
+}
+
+func (e *partialError[T]) Unwrap() error { return e.error }
+
+// PartRead is for a check that refuses on what it finds, and so has to look at the part that could be read before
+// it says that it could not check the rest. Give it the result and the error of Files, DiffNames, DiffNameStatus,
+// Diff or DiffSymmetric. These never return a part as their result: with an error the result is empty, so nobody
+// takes a part for the whole by accident. A part is no answer to "is there none of it".
+func PartRead[T any](got T, err error) T {
+	var p *partialError[T]
+	if errors.As(err, &p) {
+		return p.read
+	}
+	return got
 }
