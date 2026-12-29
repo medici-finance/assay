@@ -116,7 +116,7 @@ type Controller struct {
 
 // New makes a controller that is not yet running.
 func New(d Deps) *Controller {
-	c := &Controller{Deps: d, logins: logins{poke: make(chan struct{}, 1)}, watch: api.StopLook, wake: make(chan struct{}, 1), inflight: map[string]bool{}, landed: map[string]string{}}
+	c := &Controller{Deps: d, logins: logins{poke: make(chan struct{}, 1), owner: make(chan struct{}, 1)}, watch: api.StopLook, wake: make(chan struct{}, 1), inflight: map[string]bool{}, landed: map[string]string{}}
 	c.go_, c.cancelGo = context.WithCancel(context.Background())
 	if d.Pool != nil {
 		d.Pool.Warn = func(msg string, err error) { d.Log.Warn(msg, "err", err) }
@@ -137,10 +137,16 @@ func (c *Controller) Wake() {
 
 const lockID = 7461002
 
-// Run holds the controller lock and ticks until ctx ends. Losing the database connection loses the lock and stops the loop.
+// Run holds the controller lock and ticks until ctx ends. Losing the database connection loses the lock and stops the loop. It ends by itself
+// only when this controller must not run with its settings.
 func (c *Controller) Run(ctx context.Context) error {
+	if err := c.inUse(ctx); errors.Is(err, errInUse) {
+		return err
+	}
 	var wg sync.WaitGroup
 	defer wg.Wait()
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	wg.Add(1)
 	go func() { defer wg.Done(); c.watchStop(ctx) }()
 	wg.Add(1)
@@ -153,7 +159,9 @@ func (c *Controller) Run(ctx context.Context) error {
 		go func() { defer wg.Done(); c.warm(ctx) }()
 	}
 	for ctx.Err() == nil {
-		if err := c.lead(ctx); err != nil && ctx.Err() == nil {
+		if err := c.lead(ctx); errors.Is(err, errInUse) {
+			return err
+		} else if err != nil && ctx.Err() == nil {
 			c.Log.Warn("not leading", "err", err)
 		}
 		sleep(ctx, time.Second)
@@ -278,6 +286,9 @@ func (c *Controller) lead(ctx context.Context) error {
 		return err
 	}
 	if _, err := conn.Exec(ctx, `UPDATE control SET leader=$1`, c.Cfg.Self); err != nil {
+		return err
+	}
+	if err := c.inUse(ctx); err != nil { // the leader before may have given some out since the start
 		return err
 	}
 	c.leads.Store(true)
@@ -596,7 +607,7 @@ func (c *Controller) dispatch(ctx context.Context) error {
 				login = ""
 			}
 			if login != "" {
-				if _, err := tx.Exec(ctx, `UPDATE logins SET holder=$2, marked=false, state='ok', note='', until=NULL, since=now() WHERE name=$1`, login, id); err != nil {
+				if _, err := tx.Exec(ctx, `UPDATE logins SET holder=$2, marked=false, saving=0, state='ok', note='', until=NULL, since=now() WHERE name=$1`, login, id); err != nil {
 					return err
 				}
 			}

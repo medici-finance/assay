@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -73,7 +74,11 @@ func (s *Server) usedCodex(w http.ResponseWriter, r *http.Request, id int64, u a
 		if u.Until > 0 {
 			until = time.Unix(u.Until, 0)
 		}
-		if err := s.C.LoginProblem(r.Context(), id, u.Problem == api.LoginRefused, until, u.Why); err != nil {
+		if err := s.C.LoginProblem(r.Context(), id, u.Problem, until, u.Why); err != nil {
+			return err
+		}
+	} else if u.Out > 0 {
+		if err := s.C.LoginWorked(r.Context(), id); err != nil {
 			return err
 		}
 	}
@@ -108,6 +113,18 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request, id int64) error {
 		return err
 	}
 	return reply(w, map[string]bool{"saved": true})
+}
+
+// End closes the server in good order. A renewed login that is on its way to OpenBao is waited for, also when its worker has long hung up. The
+// Deployment's terminationGracePeriodSeconds has to be longer than all of this.
+func End(srv *http.Server, c *control.Controller) error {
+	quick, done := context.WithTimeout(context.Background(), 5*time.Second)
+	defer done()
+	err := srv.Shutdown(quick)
+	last, done := context.WithTimeout(context.Background(), 35*time.Second)
+	defer done()
+	c.AwaitSaves(last)
+	return err
 }
 
 // mayReach says whether the tunnel of an attempt leads to host. With Codex that depends on the kind of login that it has.

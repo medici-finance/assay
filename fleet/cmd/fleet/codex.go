@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"slices"
 	"strings"
@@ -62,10 +63,10 @@ func codexCommand(ctx context.Context, args []string, in io.Reader, out io.Write
 	if err != nil {
 		return err
 	}
-	if strings.ContainsAny(name, "/?#% ") {
+	if strings.Contains(name, "/") || name == "" || name == "." || name == ".." { // others may be in OpenBao, and can be removed
 		return errors.New("a name has up to 40 small letters, digits and dashes")
 	}
-	if b, err = request(ctx, "POST", "/api/codex/"+name+"/"+act, b); err != nil {
+	if b, err = request(ctx, "POST", "/api/codex/"+url.PathEscape(name)+"/"+act, b); err != nil {
 		return err
 	}
 	_, _ = fmt.Fprintf(out, "%s: %s\n\n", name, map[string]string{"add": "stored", "renew": "stored", "remove": "removed", "release": "free"}[act])
@@ -73,7 +74,7 @@ func codexCommand(ctx context.Context, args []string, in io.Reader, out io.Write
 }
 
 // loginStates are the words of the list. The board has the same.
-var loginStates = map[string]string{"ok": "free", "used": "in use", "returning": "being given back", "resting": "at its limit", "refused": "needs a new login", "elsewhere": "reserved by somebody else"}
+var loginStates = map[string]string{"ok": "free", "used": "in use", "returning": "being given back", "resting": "resting", "refused": "needs a new login", "elsewhere": "reserved by somebody else"}
 
 func codexTable(b []byte, out io.Writer) error {
 	var l struct {

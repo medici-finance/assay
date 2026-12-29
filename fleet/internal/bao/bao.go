@@ -40,6 +40,8 @@ var (
 	ErrMoved = errors.New("the secret was changed by somebody else")
 	// ErrNone: there is no such secret.
 	ErrNone = errors.New("no such secret")
+	// ErrShape: the secret does not have the fields that a login has. That is the trouble of this one secret.
+	ErrShape = errors.New("the secret does not hold what it should: auth.json and reserved_by, both as text, and nothing else")
 )
 
 // answerError is a definite refusal: what was asked for has not happened.
@@ -155,11 +157,12 @@ func (s Session) List(ctx context.Context) ([]string, error) {
 	return slices.DeleteFunc(out.Data.Keys, func(k string) bool { return strings.HasSuffix(k, "/") }), err
 }
 
-// Read returns the newest version, with ErrNone if there is none. Even then the entry says which version a write has to name.
+// Read returns the newest version, with ErrNone if there is none and ErrShape if it is no login. Even then the entry says which version a
+// write has to name, and who has reserved it, if that can be read.
 func (s Session) Read(ctx context.Context, name string) (Entry, error) {
 	var out struct {
 		Data struct {
-			Data     *Entry `json:"data"`
+			Data     map[string]any `json:"data"`
 			Metadata struct {
 				Version int `json:"version"`
 			} `json:"metadata"`
@@ -176,8 +179,13 @@ func (s Session) Read(ctx context.Context, name string) (Entry, error) {
 	if out.Data.Data == nil || out.Data.Metadata.Version == 0 {
 		return Entry{}, errors.New("OpenBao gave no version: is the store KV version 2?")
 	}
-	e := *out.Data.Data
-	e.Version = out.Data.Metadata.Version
+	e := Entry{Version: out.Data.Metadata.Version}
+	auth, isText := out.Data.Data["auth.json"].(string)
+	by, isName := out.Data.Data["reserved_by"].(string)
+	if e.Reserved = by; !isText || !isName || len(out.Data.Data) != 2 {
+		return e, ErrShape
+	}
+	e.Auth = auth
 	return e, nil
 }
 

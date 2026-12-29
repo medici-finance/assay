@@ -52,7 +52,7 @@ func TestCodexCommand(t *testing.T) {
 		if err != nil {
 			continue
 		}
-		for _, want := range []string{"kim   ChatGPT  in use ", "build of s/1 (job 7)", "bo    API key  at its limit until 2027-01-01 15:30 UTC"} {
+		for _, want := range []string{"kim   ChatGPT  in use ", "build of s/1 (job 7)", "bo    API key  resting until 2027-01-01 15:30 UTC"} {
 			if !strings.Contains(out.String(), want) {
 				t.Errorf("%s: no %q in\n%s", c.args, want, &out)
 			}

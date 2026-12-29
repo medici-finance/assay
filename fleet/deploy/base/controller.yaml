@@ -28,7 +28,7 @@ spec:
         app.kubernetes.io/name: fleet-controller
     spec:
       serviceAccountName: fleet-controller
-      terminationGracePeriodSeconds: 15
+      terminationGracePeriodSeconds: 45 # a renewed login of Codex may be on its way to a slow OpenBao
       topologySpreadConstraints:
         - maxSkew: 1
           topologyKey: kubernetes.io/hostname

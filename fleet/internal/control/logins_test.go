@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/medici-finance/assay/fleet/internal/api"
 	"github.com/medici-finance/assay/fleet/internal/bao"
 	"github.com/medici-finance/assay/fleet/internal/codex"
 	"github.com/medici-finance/assay/fleet/internal/fakes"
@@ -127,7 +128,9 @@ func TestLoginGoesToOneAttemptAndComesBack(t *testing.T) {
 	if p.bao.Get("a").Auth != renewed {
 		t.Error("not saved")
 	}
-	ok(t, c.SaveLogin(ctx, id, 4, auth)) // it was on its way for long
+	if err := c.SaveLogin(ctx, id, 4, auth); !errors.Is(err, ErrStale) { // it was on its way for long
+		t.Error("an older save:", err)
+	}
 	if p.bao.Get("a").Auth != renewed {
 		t.Error("an older save took the place of a newer one")
 	}
@@ -329,7 +332,7 @@ func TestALoginThatIsNoGoodCostsTheJobNothing(t *testing.T) {
 			if _, err := c.LoginFor(ctx, id); err != nil {
 				t.Fatal(err)
 			}
-			ok(t, c.LoginProblem(ctx, id, problem == "login", until, "it said so"))
+			ok(t, c.LoginProblem(ctx, id, problem, until, "it said so"))
 			ok(t, c.Lose(ctx, id, "pod ended without a result"))
 		}
 		p.ended(t)
@@ -353,7 +356,7 @@ func TestALoginThatIsNoGoodCostsTheJobNothing(t *testing.T) {
 	ok(t, c.dispatch(ctx))
 	p.expect(t, "live attempts", "0", `SELECT count(*)::text FROM attempts WHERE live`)
 	ok(t, c.explain(ctx))
-	p.expect(t, "the job says why", "Waits for a Codex login: 1 is at its limit until "+until.UTC().Format("Jan 2 15:04 UTC")+"; 1 needs a new login; 1 is reserved by somebody else", `SELECT reason FROM jobs`)
+	p.expect(t, "the job says why", "Waits for a Codex login: 1 rests until "+until.UTC().Format("Jan 2 15:04 UTC")+"; 1 needs a new login; 1 is reserved by somebody else", `SELECT reason FROM jobs`)
 	p.sql(t, `UPDATE logins SET until=now()-interval '1 second' WHERE name='c'`)
 	ok(t, c.explain(ctx))
 	p.expect(t, "the limit is over", "", `SELECT reason FROM jobs`)
@@ -368,7 +371,7 @@ func TestALoginThatIsNoGoodCostsTheJobNothing(t *testing.T) {
 	p.expect(t, "mended", "a ok, b ok, c ok marked", logins_)
 	for _, bad := range []time.Time{time.Now().Add(-time.Hour), time.Now().AddDate(1, 0, 0), {}} {
 		id := int64(p.count(t, `SELECT id FROM attempts WHERE live`))
-		ok(t, c.LoginProblem(ctx, id, false, bad, ""))
+		ok(t, c.LoginProblem(ctx, id, api.PlanUsedUp, bad, ""))
 		if d := time.Until(p.when(t, "c")); d < 50*time.Minute || d > 70*time.Minute {
 			t.Errorf("a time that cannot be right, %s: it rests for %s", bad, d)
 		}
@@ -467,7 +470,7 @@ func TestAStopDoesNotWaitForOpenBao(t *testing.T) {
 		t.Errorf("the stop took %s", d)
 	}
 	time.Sleep(4 * time.Second)
-	p.expect(t, "while OpenBao is away", "a ok marked, b ok marked", logins_)
+	p.expect(t, "while OpenBao is away", "a ok held, b ok held", logins_)
 	p.bao.SetFault(nil)
 	eventually(t, "both logins back", func() bool { return p.text(t, logins_) == "a ok, b ok" })
 	p.expect(t, "the stop", "true", `SELECT stopped::text FROM control`)
@@ -538,7 +541,7 @@ func TestTheOwnersCommands(t *testing.T) {
 		t.Error("removed while it is in use:", err)
 	}
 	id := int64(p.count(t, `SELECT id FROM attempts`))
-	ok(t, c.LoginProblem(ctx, id, true, time.Time{}, ""))
+	ok(t, c.LoginProblem(ctx, id, api.LoginRefused, time.Time{}, ""))
 	ok(t, c.Lose(ctx, id, "x"))
 	p.ended(t)
 	_ = p.pods.DeleteAll(ctx)
@@ -656,7 +659,7 @@ func TestChaosNeverSharesALogin(t *testing.T) {
 				if !dead {
 					t.Errorf("attempt %d got a login that was used up: %v", id, err)
 				}
-				_ = c.LoginProblem(ctx, id, true, time.Time{}, err.Error())
+				_ = c.LoginProblem(ctx, id, api.LoginRefused, time.Time{}, err.Error())
 				return errors.New("no login")
 			}
 			for {
@@ -769,7 +772,7 @@ func TestTheDatabaseHoldsNoLogin(t *testing.T) {
 	l, _ := codex.Read(renewed)
 	secrets = append(secrets, l.Secrets...)
 	ok(t, c.SaveLogin(ctx, id, 1, renewed))
-	ok(t, c.LoginProblem(ctx, id, true, time.Time{}, "refused: "+l.Secrets[0]+" and "+l.Secrets[1]))
+	ok(t, c.LoginProblem(ctx, id, api.LoginRefused, time.Time{}, "refused: "+l.Secrets[0]+" and "+l.Secrets[1]))
 	ok(t, c.Lose(ctx, id, "it printed "+l.Secrets[0]))
 	rows, err := p.db.Query(ctx, `SELECT table_name FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'`)
 	ok(t, err)

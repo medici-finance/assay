@@ -207,6 +207,15 @@ DO $$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='control' AND column_name='fleet_uid') THEN
     ALTER TABLE control ADD COLUMN fleet_uid text NOT NULL DEFAULT replace(gen_random_uuid()::text,'-',''); -- names this fleet where another one could look
   END IF;
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='logins' AND column_name='prints') THEN
+    ALTER TABLE logins
+      ADD COLUMN prints      text[] NOT NULL DEFAULT '{}', -- one-way fingerprints, by which the same login under another name is known
+      ADD COLUMN saving      int NOT NULL DEFAULT 0,       -- renewed logins on their way to OpenBao: it is not given back before they are there
+      ADD COLUMN saving_at   timestamptz,                  -- when the last of them began; a controller may have died with it
+      ADD COLUMN cause       text NOT NULL DEFAULT '',     -- what OpenAI last had against it, without numbers: the same for several logins is no fault of theirs
+      ADD COLUMN cause_at    timestamptz,
+      ADD COLUMN worked      timestamptz;                  -- when a run with it last succeeded
+  END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='control_usd_check' AND conrelid='control'::regclass) THEN
     ALTER TABLE control ADD CONSTRAINT control_usd_check CHECK (daily_usd_cap >= 0 AND daily_usd_cap < 'NaN'); -- NaN is above every sum: no cap at all
   END IF;

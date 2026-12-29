@@ -74,7 +74,7 @@ type Usage struct {
 	Out     int64   `json:"output_tokens"`
 	Cached  int64   `json:"cached_tokens,omitempty"` // Codex: the part of In that was read from the cache
 	Write   int64   `json:"write_tokens,omitempty"`  // Codex: the part of In that was written to it
-	Problem string  `json:"problem,omitempty"`       // LoginRefused or PlanUsedUp
+	Problem string  `json:"problem,omitempty"`       // LoginRefused, PlanUsedUp or LoginOdd
 	Until   int64   `json:"until,omitempty"`         // Codex, PlanUsedUp: when the limit ends, in Unix seconds; 0 is not known
 	Why     string  `json:"why,omitempty"`           // Codex: what it said about it
 }
@@ -83,6 +83,7 @@ type Usage struct {
 const (
 	LoginRefused = "login"
 	PlanUsedUp   = "limit"
+	LoginOdd     = "odd" // Codex: OpenAI turned the login away, for a reason that says nothing about it
 )
 
 // Left is the reply to POST /attempt/usage: what is left of today's budget.

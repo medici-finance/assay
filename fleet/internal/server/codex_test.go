@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -134,7 +135,7 @@ func TestUseAndTroubleOfCodex(t *testing.T) {
 	if usd, _ := f.usd(); code != 200 || usd < 2.3999 || usd > 2.4001 { // 0.6*2 + 0.4*0.5 + 0.1*10
 		t.Errorf("%d %s: %v", code, body, usd)
 	}
-	for _, bad := range []string{`{"input_tokens":1,"cached_tokens":2}`, `{"input_tokens":-1}`, `{"problem":"odd"}`} {
+	for _, bad := range []string{`{"input_tokens":1,"cached_tokens":2}`, `{"input_tokens":-1}`, `{"problem":"strange"}`} {
 		if code, _ := tell(1, bad); code != 400 {
 			t.Errorf("%s: %d", bad, code)
 		}
@@ -465,4 +466,59 @@ func inMemory(t *testing.T) string {
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(mem) })
 	return mem
+}
+
+// A worker that is stopped hangs up two seconds after it has sent the renewed login, and the controller itself may be told to end then.
+func TestARenewedLoginIsSavedThoughEverybodyLeaves(t *testing.T) {
+	ai := &fakes.OpenAI{}
+	f, b, _, _ := pooled(t, 1, "build", false, ai)
+	renewed, err := ai.Renew(b.Get("a1").Auth)
+	if err != nil {
+		t.Fatal(err)
+	}
+	arrived, goOn := make(chan struct{}), make(chan struct{})
+	free := sync.OnceFunc(func() { close(goOn) })
+	t.Cleanup(free)
+	var once sync.Once
+	b.SetFault(func(method, path string) string {
+		if method == "POST" && strings.Contains(path, "/data/") {
+			once.Do(func() { close(arrived); <-goOn })
+		}
+		return ""
+	})
+	srv := NewHTTP("127.0.0.1:0", f.s.Handler())
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { _ = srv.Serve(l) }()
+	ctx, hangUp := context.WithCancel(t.Context())
+	r, _ := http.NewRequestWithContext(ctx, "POST", "http://"+l.Addr().String()+"/attempt/login?n=1", strings.NewReader(renewed))
+	r.Header.Set("Authorization", "Bearer "+f.c.Token(1))
+	gone := make(chan struct{})
+	go func() {
+		defer close(gone)
+		if resp, err := http.DefaultClient.Do(r); err == nil {
+			_ = resp.Body.Close()
+		}
+	}()
+	select {
+	case <-arrived:
+	case <-time.After(10 * time.Second):
+		t.Fatal("nothing arrived at OpenBao")
+	}
+	hangUp()
+	<-gone
+	ended := make(chan struct{})
+	go func() { _ = End(srv, f.c); close(ended) }()
+	select {
+	case <-ended:
+		t.Error("the controller ends while a login is being saved")
+	case <-time.After(5500 * time.Millisecond):
+	}
+	free()
+	<-ended
+	if b.Get("a1").Auth != renewed {
+		t.Error("the renewed login is lost")
+	}
 }

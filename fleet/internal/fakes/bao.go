@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -68,7 +69,7 @@ func NewBao(dir string) (*Bao, error) {
 		}
 		return b, nil
 	}
-	b.fake = &baoStore{data: map[string][]*bao.Entry{}, tokens: map[string]string{"root": "root"}}
+	b.fake = &baoStore{data: map[string][]json.RawMessage{}, tokens: map[string]string{"root": "root"}}
 	b.back = b.fake
 	return b, nil
 }
@@ -172,11 +173,33 @@ func (b *Bao) Get(name string) (e bao.Entry) {
 
 // Put writes one as the owner would, whatever is there.
 func (b *Bao) Put(name, auth, reserved string) error {
-	code, body := b.admin(http.MethodPost, "kv/codex-logins/data/pool/"+name, map[string]any{"options": map[string]int{"cas": b.Get(name).Version}, "data": bao.Entry{Auth: auth, Reserved: reserved}})
+	return b.Raw(name, bao.Entry{Auth: auth, Reserved: reserved})
+}
+
+// Raw is Put with any fields.
+func (b *Bao) Raw(name string, data any) error {
+	code, body := b.admin(http.MethodPost, "kv/codex-logins/data/pool/"+url.PathEscape(name), map[string]any{"options": map[string]int{"cas": b.version(name)}, "data": data})
 	if code != http.StatusOK {
 		return fmt.Errorf("put: %d %s", code, body)
 	}
 	return nil
+}
+
+// Drop deletes the newest version only, as "bao kv delete" does.
+func (b *Bao) Drop(name string) error {
+	if code, body := b.admin(http.MethodDelete, "kv/codex-logins/data/pool/"+url.PathEscape(name), nil); code != http.StatusNoContent {
+		return fmt.Errorf("drop: %d %s", code, body)
+	}
+	return nil
+}
+
+func (b *Bao) version(name string) int {
+	_, body := b.admin(http.MethodGet, "kv/codex-logins/data/pool/"+url.PathEscape(name), nil)
+	var out struct {
+		Data struct{ Metadata struct{ Version int } }
+	}
+	_ = json.Unmarshal(body, &out)
+	return out.Data.Metadata.Version
 }
 
 func (b *Bao) start(bin string) error {
@@ -277,7 +300,7 @@ func (b *Bao) start(bin string) error {
 // baoStore imitates what the fleet uses of OpenBao: Kubernetes auth, a KV version 2 store that asks for compare-and-swap, and the policy.
 type baoStore struct {
 	mu     sync.Mutex
-	data   map[string][]*bao.Entry
+	data   map[string][]json.RawMessage
 	tokens map[string]string
 	made   int
 }
@@ -333,12 +356,21 @@ func (s *baoStore) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				refuse(http.StatusNotFound)
 				return
 			}
-			answer(http.StatusOK, map[string]any{"data": map[string]any{"data": all[len(all)-1], "metadata": map[string]int{"version": len(all)}}})
+			code := http.StatusOK
+			if all[len(all)-1] == nil {
+				code = http.StatusNotFound
+			}
+			answer(code, map[string]any{"data": map[string]any{"data": all[len(all)-1], "metadata": map[string]int{"version": len(all)}}})
+			return
+		}
+		if r.Method == http.MethodDelete && s.tokens[token] == "root" {
+			all[len(all)-1] = nil
+			answer(http.StatusNoContent, nil)
 			return
 		}
 		var in struct {
 			Options struct{ CAS *int }
-			Data    *bao.Entry
+			Data    json.RawMessage
 		}
 		_ = json.Unmarshal(body, &in)
 		switch {

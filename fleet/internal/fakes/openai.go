@@ -77,8 +77,9 @@ func (o *OpenAI) Key(name string) string {
 	if o.keys == nil {
 		o.keys = map[string]bool{}
 	}
-	o.keys["made-up-key-of-"+name] = true
-	b, _ := json.Marshal(map[string]string{"auth_mode": "apikey", "OPENAI_API_KEY": "made-up-key-of-" + name})
+	key := "Made-Up-Key-Number-1-of-" + name
+	o.keys[key] = true
+	b, _ := json.Marshal(map[string]string{"auth_mode": "apikey", "OPENAI_API_KEY": key})
 	return string(b)
 }
 
@@ -91,8 +92,8 @@ func (o *OpenAI) tokens(account string, life time.Duration) map[string]any {
 		life = 24 * time.Hour
 	}
 	id := map[string]any{"email": account + "@example.invalid", "sub": "user-" + account, "n": o.made, claims: map[string]any{"chatgpt_plan_type": "pro", "chatgpt_user_id": "user-" + account, "chatgpt_account_id": "acct-" + account}}
-	at := map[string]any{"exp": time.Now().Add(life).Unix(), "n": o.made, claims: map[string]any{"chatgpt_account_id": "acct-" + account}}
-	t := map[string]any{"id_token": jwt(id), "access_token": jwt(at), "refresh_token": fmt.Sprintf("refresh-%s-%d-made-up", account, o.made), "account_id": "acct-" + account}
+	at := map[string]any{"exp": time.Now().Add(life).Unix(), "n": o.made, claims: map[string]any{"chatgpt_user_id": "user-" + account, "chatgpt_account_id": "acct-" + account}}
+	t := map[string]any{"id_token": jwt(id), "access_token": jwt(at), "refresh_token": fmt.Sprintf("Made-Up-Refresh-of-%s-%d", account, 10000+o.made), "account_id": "acct-" + account}
 	o.access[t["access_token"].(string)] = account
 	o.refresh[t["refresh_token"].(string)] = account
 	return t

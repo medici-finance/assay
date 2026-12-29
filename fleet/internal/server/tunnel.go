@@ -153,6 +153,11 @@ func (s *Server) used(w http.ResponseWriter, r *http.Request, id int64) error {
 		note = "Anthropic refuses the subscription's login. It may have run out. Make a new one with: claude setup-token, and store it with: install.sh --renew CLAUDE_CODE_OAUTH_TOKEN"
 	case api.PlanUsedUp:
 		note = "The subscription's usage limit is reached. Work goes on by itself when the plan allows it again."
+	case api.LoginOdd:
+		if s.C.Pool == nil {
+			http.Error(w, "usage: only a login of Codex has that problem", http.StatusBadRequest)
+			return nil
+		}
 	default:
 		http.Error(w, "usage: unknown problem", http.StatusBadRequest)
 		return nil

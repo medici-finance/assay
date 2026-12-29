@@ -110,12 +110,16 @@ test('a long reason is told in short', () => {
 });
 
 test('each login says its state and what can be done, and never more', () => {
-  const now = '2027-01-01T12:00:00Z', at = iso => iso.slice(11, 16), l = {name: 'kim', kind: 'chatgpt', since: '2027-01-01T11:00:00Z', key: 's/1', work: 'review', until: '2027-01-01T15:00:00Z', note: 'refresh token was used'};
+  const now = '2027-01-01T12:00:00Z', at = iso => iso.slice(11, 16), l = {name: 'kim', kind: 'chatgpt', since: '2027-01-01T11:00:00Z', key: 's/1', work: 'review', until: '2027-01-01T15:00:00Z', note: ''};
   const say = (state, x = {}) => { const w = board.loginWords({...l, state, ...x}, now, at); return w.state + '|' + w.tone + '|' + w.more; };
   assert.equal(say('ok'), 'Free|good|');
   assert.equal(say('used'), 'In use|busy|Reviewing s/1, since 11:00.');
-  assert.equal(say('resting'), 'At its limit|idle|Used again from 15:00.');
+  assert.equal(say('resting'), 'Resting|idle|Used again from 15:00.');
+  assert.equal(say('resting', {note: 'its usage limit is reached: You have hit it'}), 'Resting|idle|Its usage limit is reached. Used again from 15:00.');
+  assert.equal(say('resting', {note: 'OpenAI turned it away: no such model.'}), 'Resting|idle|OpenAI turned it away: no such model. Used again from 15:00.');
   assert.equal(say('refused'), 'Needs a new login|you|Refused 1 h ago. Sign in again with: codex-login.sh --renew kim');
+  assert.equal(say('refused', {note: 'OpenAI refuses it: sign in again'}), say('refused'));
+  assert.equal(say('refused', {note: 'it is the same login as bo: remove one of the two'}), 'Needs a new login|you|It is the same login as bo: remove one of the two. Sign in again with: codex-login.sh --renew kim, or take it away with: fleet codex remove kim');
   assert.equal(say('elsewhere', {note: 'somebody else has reserved it: x'}), 'Reserved by somebody else|you|Somebody else has reserved it: x. If nobody uses it any more: fleet codex release kim');
   assert.equal(say('new-state'), 'new-state|idle|');
   const go = fs.readFileSync(path.join(__dirname, '../../cmd/fleet/codex.go'), 'utf8');

@@ -117,18 +117,19 @@ const OUTCOME = {ok: 'Finished', wrong: 'Sent it back', lost: 'Lost, then replac
 const WRITE = {push: 'Push the branch', open_pr: 'Open the pull request', land: 'Merge to main', close_pr: 'Close the pull request', claim: 'Claim the brief', unclaim: 'Give the claim back', approve_pr: 'Approve the reviewed commit'};
 const TARGET = 30;
 // The logins of Codex. "fleet codex list" has the same words.
-const LOGIN = {ok: ['Free', 'good'], used: ['In use', 'busy'], returning: ['Being given back', 'busy'], resting: ['At its limit', 'idle'], refused: ['Needs a new login', 'you'], elsewhere: ['Reserved by somebody else', 'you']};
+const LOGIN = {ok: ['Free', 'good'], used: ['In use', 'busy'], returning: ['Being given back', 'busy'], resting: ['Resting', 'idle'], refused: ['Needs a new login', 'you'], elsewhere: ['Reserved by somebody else', 'you']};
 const LOGIN_KIND = {chatgpt: 'ChatGPT', key: 'API key'};
 
 // What a row of the pool says: its state, the tone of that, and one line below.
 function loginWords(l, now, clock) {
   const [state, tone] = LOGIN[l.state] || [l.state, 'idle'];
   const since = l.since ? ago(l.since, now) : '';
+  const why = s => s ? s[0].toUpperCase() + s.slice(1, 160).replace(/\.$/, '') + '. ' : '';
   const more = l.state === 'used' ? (KIND[l.work] || [l.work])[0] + ' ' + l.key + ', since ' + clock(l.since) + '.'
     : l.state === 'returning' ? 'Its worker is gone, or will be in a moment.'
-    : l.state === 'resting' ? (l.until ? 'Used again from ' + clock(l.until) + '.' : '')
-    : l.state === 'refused' ? 'Refused ' + since + '. Sign in again with: codex-login.sh --renew ' + l.name
-    : l.state === 'elsewhere' ? (l.note ? l.note[0].toUpperCase() + l.note.slice(1) + '. ' : '') + 'If nobody uses it any more: fleet codex release ' + l.name : '';
+    : l.state === 'resting' ? why(/^its usage limit/.test(l.note) ? 'its usage limit is reached' : l.note) + (l.until ? 'Used again from ' + clock(l.until) + '.' : '')
+    : l.state === 'refused' ? (!l.note || /^OpenAI refuses/.test(l.note) ? 'Refused ' + since + '. ' : why(l.note)) + 'Sign in again with: codex-login.sh --renew ' + l.name + (/same login|of this name/.test(l.note) ? ', or take it away with: fleet codex remove ' + l.name : '')
+    : l.state === 'elsewhere' ? why(l.note) + 'If nobody uses it any more: fleet codex release ' + l.name : '';
   return {state, tone, more};
 }
 

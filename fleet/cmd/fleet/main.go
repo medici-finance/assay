@@ -483,19 +483,21 @@ func controller(ctx context.Context) error {
 	c := control.New(control.Deps{Pool: pool, Cfg: cfg, DB: db, Pods: pods, Mirror: mirror, Log: log, Reviewer: reviewer,
 		Forge: lands})
 	srv := server.NewHTTP(need["LISTEN"], (&server.Server{C: c, Cfg: scfg, Log: log}).Handler())
-	failed := make(chan error, 1)
+	failed := make(chan error, 2)
 	go func() { failed <- srv.ListenAndServe() }()
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	go func() { _ = c.Run(runCtx) }()
+	go func() {
+		if err := c.Run(runCtx); err != nil && runCtx.Err() == nil {
+			failed <- err
+		}
+	}()
 	log.Info("fleet controller up", "repo", cfg.Repo)
 	select {
 	case err := <-failed:
 		return err
 	case <-ctx.Done():
-		sc, done := context.WithTimeout(context.Background(), 5*time.Second)
-		defer done()
-		return srv.Shutdown(sc)
+		return server.End(srv, c)
 	}
 }
 
