@@ -1302,7 +1302,7 @@
       "name": "empty repository: a second answer that failed counts",
       "file": "internal/deskkit/forge_gitlab.go",
       "old": "\treturn err == nil && branches != nil && len(branches) == 0",
-      "new": "\treturn len(branches) == 0"
+      "new": "\treturn (err == nil || true) && len(branches) == 0"
     },
     {
       "name": "empty repository: a GitLab project with a branch counts",

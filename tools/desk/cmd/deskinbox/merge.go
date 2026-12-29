@@ -441,7 +441,8 @@ func (m *merger) ListFileCommits(repo deskkit.ForgeRepo, ref, file string, limit
 
 // readOrders reads the standing orders of every repository of the roster, because one can hold a pull
 // request in another. A repository without a clone here counts as one that never had any if GitHub names
-// no change of the folder, or says that the repository is empty. While no folder changed, no new order can have come, and the last reading stays.
+// no change of the folder, or says that the repository is empty. While no folder changed, no new order can
+// have come, and the last reading stays.
 func (m *merger) readOrders() {
 	o := orders.Options{Driver: deskkit.IsBlessAuthorityIDStrict, Version: deskkit.ReleaseTagOrDev(), Now: time.Now(), Strict: true,
 		Forge: func(deskkit.ForgeRepo) (orders.Forge, error) { return m, nil }}
