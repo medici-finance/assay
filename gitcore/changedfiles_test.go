@@ -1,0 +1,138 @@
+package gitcore
+
+import (
+	"bytes"
+	"fmt"
+	"os/exec"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/medici-finance/assay/gitcore/gittest"
+)
+
+// writeTree stores a tree with these entries, "<mode> <type> <text or id>" by name, as git itself would not take
+// some of them into a checkout.
+func writeTree(t *testing.T, f *gittest.Fixture, entries map[string]string) string {
+	t.Helper()
+	git := func(in string, args ...string) string {
+		cmd := exec.Command("git", args...)
+		cmd.Dir, cmd.Stdin = f.Dir, strings.NewReader(in)
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("git %v: %v", args, err)
+		}
+		return string(bytes.TrimSpace(out))
+	}
+	var in strings.Builder
+	for name, e := range entries {
+		p := strings.SplitN(e, " ", 3)
+		if p[1] == "blob" {
+			p[2] = git(p[2], "hash-object", "-w", "--stdin")
+		}
+		fmt.Fprintf(&in, "%s %s %s\t%s\x00", p[0], p[1], p[2], name)
+	}
+	return git(in.String(), "mktree", "-z", "--missing")
+}
+
+func TestChangedFiles(t *testing.T) {
+	f := gittest.NewFixture(t)
+	const long, commit = "one\ntwo\nthree\nfour\nfive\n", "160000 commit 0123456789012345678901234567890123456789"
+	file := func(text string) string { return "100644 blob " + text }
+	dir := func(entries map[string]string) string { return "040000 tree " + writeTree(t, f, entries) }
+	from := writeTree(t, f, map[string]string{
+		"same": file("x"), "edited\t": file("a\nb\n"), "gone": file("unlike\n"), "moved": file(long), "mode": file("m\n"),
+		"was a submodule": commit, "was a folder": dir(map[string]string{"x": file("y\n")}), "was a file": file("z\n"),
+		"d\n": dir(map[string]string{"in": file("a\n"), "same": file("s")}), "same folder": dir(map[string]string{"x": file("x")}),
+		"gone folder": dir(map[string]string{"x": file("v\n")}),
+	})
+	to := writeTree(t, f, map[string]string{
+		"same": file("x"), "edited\t": file("a\nc\n"), "git~1": file(long), "mode": "100755 blob m\n",
+		"was a submodule": file("new\n"), "was a folder": file("y2\n"), "was a file": dir(map[string]string{"..": file("w\n")}),
+		"d\n": dir(map[string]string{"in": file("b\n"), "same": file("s")}), "same folder": dir(map[string]string{"x": file("x")}),
+		"empty": file(""), "binary": file("\x00"), "sub": commit, "link": "120000 blob to",
+	})
+	r, err := Open(f.Dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustGitOutput(t, f, "tag", "from", mustGitOutput(t, f, "commit-tree", from, "-m", "from"))
+	mustGitOutput(t, f, "tag", "to", mustGitOutput(t, f, "commit-tree", to, "-m", "to"))
+	files, err := r.ChangedFiles("from", "to", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, c := range files {
+		got = append(got, fmt.Sprintf("%s %q %v %q", c.Status, c.Path, c.ModeChanged, c.Hunks))
+	}
+	want := []string{
+		`A "binary" false ""`,
+		`M "d\n/in" false "@@ -1 +0 @@\n-a\n+b\n"`,
+		`M "edited\t" false "@@ -2 +1 @@ a\n-b\n+c\n"`,
+		`A "empty" false ""`,
+		`R "git~1" false ""`,
+		`D "gone" false "@@ -1 +0,0 @@\n-unlike\n"`,
+		`D "gone folder/x" false "@@ -1 +0,0 @@\n-v\n"`,
+		`A "link" false "@@ -0,0 +1 @@\n+to\n\\ No newline at end of file\n"`,
+		`M "mode" true ""`,
+		`A "sub" false ""`,
+		`D "was a file" false "@@ -1 +0,0 @@\n-z\n"`,
+		`A "was a file/.." false "@@ -0,0 +1 @@\n+w\n"`,
+		`A "was a folder" false "@@ -0,0 +1 @@\n+y2\n"`,
+		`D "was a folder/x" false "@@ -1 +0,0 @@\n-y\n"`,
+		`M "was a submodule" true "@@ -0,0 +1 @@\n+new\n"`,
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	// A list of files names an odd one too, but still with an error.
+	names, err := r.Files("to")
+	if part := PartRead(names, err); err == nil || names != nil || !slices.Contains(part, "edited\t") || !slices.Contains(part, "same folder/x") || !slices.Contains(part, "was a file/..") {
+		t.Errorf("%q, %v", part, err)
+	}
+}
+
+// Two entries of one name are no tree that git writes, but both count.
+func TestChangedFilesTwice(t *testing.T) {
+	f := gittest.NewFixture(t)
+	blob := func(text string) string {
+		return mustGitOutput(t, f, "rev-parse", f.CommitFile(t, text, text, text)+":"+text)
+	}
+	one, two := blob("one"), blob("two")
+	cmd := exec.Command("git", "hash-object", "-w", "-t", "tree", "--stdin", "--literally")
+	cmd.Dir = f.Dir
+	var raw bytes.Buffer
+	for _, id := range []string{one, two} {
+		raw.WriteString("100644 x\x00")
+		for i := 0; i < len(id); i += 2 {
+			var b byte
+			if _, err := fmt.Sscanf(id[i:i+2], "%02x", &b); err != nil {
+				t.Fatal(err)
+			}
+			raw.WriteByte(b)
+		}
+	}
+	cmd.Stdin = &raw
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustGitOutput(t, f, "tag", "to", mustGitOutput(t, f, "commit-tree", strings.TrimSpace(string(out)), "-m", "to"))
+	r, err := Open(f.Dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, err := r.ChangedFiles("HEAD", "to", 0)
+	if text := fmt.Sprint(files); err != nil || !strings.Contains(text, "+one") && !strings.Contains(text, "R x") || strings.Count(text, " x}") != 2 {
+		t.Errorf("%s, %v", text, err)
+	}
+}
+
+func TestShownPath(t *testing.T) {
+	for path, want := range map[string]string{"a b/ü.md": "a b/ü.md", "a\tb": `"a\tb"`, "a\xff": `"a\xff"`, "a\u202eb": `"a\u202eb"`, "": ""} {
+		if got := ShownPath(path); got != want {
+			t.Errorf("%q: %s", path, got)
+		}
+	}
+}

@@ -2172,7 +2172,10 @@ printed either, because it can quote the file: `statusgen --lint` says it.
 **What cannot be read frees nothing.** No new work starts, and the tools say why, when a file does not
 read, the forge does not say who merged, a checkout is behind or has only a part of the history
 (`git fetch --unshallow`), lacks folders or files of main (a clone with `--filter`), or a repository is there
-and cannot be read. A root counts as absent only when
+and cannot be read. The orders that can be read are still shown, and what they hold is still named as held;
+a job or an order of work beside one that cannot be read is shown as `NOT NOW`. A file on main whose name holds
+a control character, or that git would not check out, counts as one that cannot be read, wherever it lies: the message
+shows its name escaped, and somebody has to rename or remove it. A root counts as absent only when
 its folder is missing or has no repository in it. When `DESK_ROOTS` names an absent root, no new work
 starts either. When it is one of the roots built into the tools, they print `ORDERS NOT READ` and start
 nothing of that repository; the same goes for work of a repository that is no configured root, whether or not the work has a name. While a hold on

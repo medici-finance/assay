@@ -9,6 +9,7 @@
 package orders
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -197,10 +198,7 @@ func (l *loader) root(r deskkit.RootConfig) ([]Order, error) {
 		if err != nil {
 			return false, err
 		}
-		state, err := read(repo, rev)
-		if err != nil {
-			return false, err
-		}
+		state, unread := read(repo, rev)
 		if n == 1 {
 			newest = state
 		}
@@ -209,6 +207,9 @@ func (l *loader) root(r deskkit.RootConfig) ([]Order, error) {
 				out = l.add(out, Order{Order: o, Repo: r.Repo, Foreign: !his, Gone: !has(newest, o),
 					Waiting: !his && o.Kind != orders.Hold && o.Kind != orders.Limit})
 			}
+		}
+		if unread != nil {
+			return false, unread
 		}
 		if !his && n == maxLater {
 			return false, fmt.Errorf("the driver merged none of the last %d changes of %s", maxLater, orders.Dir)
@@ -221,6 +222,9 @@ func (l *loader) root(r deskkit.RootConfig) ([]Order, error) {
 		}
 		if out[i].Foreign {
 			out[i].Why = "" // no text of somebody else goes to a desk
+		}
+		if err != nil && out[i].Unread == "" { // so a job or an order of work is shown, but not followed
+			out[i].Unread = "not all orders could be read"
 		}
 	}
 	if n == 0 && err == nil && changed {
@@ -320,29 +324,29 @@ func absent(root string) bool {
 	})
 }
 
-func read(repo *gitcore.Repo, rev string) (out []orders.Order, err error) {
-	files, err := repo.Files(rev)
-	if err != nil {
-		return nil, err
-	}
-	for _, p := range files {
+// read gives the orders that it can read, and with them the first error.
+func read(repo *gitcore.Repo, rev string) (out []orders.Order, unread error) {
+	files, unread := repo.Files(rev)
+	for _, p := range gitcore.PartRead(files, unread) {
 		if !strings.HasPrefix(p, orders.Dir+"/") || !orders.Is(p) {
 			continue
 		}
 		raw, err := repo.FileAt(rev, p)
 		if err != nil {
-			return nil, err
+			unread = cmp.Or(unread, err)
+			continue
 		}
 		o, err := orders.Parse(p, []byte(raw))
 		if err != nil { // what is wrong can quote the file, which anybody can have written, so a desk is not told
 			if !orders.Named(p) {
 				p = "a file in " + orders.Dir
 			}
-			return nil, fmt.Errorf("%s is no order that reads; statusgen --lint says why", p)
+			unread = cmp.Or(unread, fmt.Errorf("%s is no order that reads; statusgen --lint says why", p))
+			continue
 		}
 		out = append(out, o)
 	}
-	return out, nil
+	return out, unread
 }
 
 func (l *loader) add(out []Order, n Order) []Order {

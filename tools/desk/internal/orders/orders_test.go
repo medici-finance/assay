@@ -387,10 +387,11 @@ func (w *world) spoil(p, how string) error {
 	return os.WriteFile(stored, []byte(how), 0o444)
 }
 
-// A folder of the tree of main that cannot be loaded may hold an order, and one before it hides the rest.
+// A folder of the tree of main that cannot be loaded may hold an order, so no work starts. An order that can be
+// read is still named.
 func TestUnreadableFolderOfMain(t *testing.T) {
-	for p, code := range map[string]int{"docs/orders": unknown, "docs/orders/wait.yaml": unknown, "docs": unknown, "docs/adr": unknown, ".github": unknown,
-		"tools": unknown} {
+	for p, code := range map[string]int{"docs/orders": unknown, "docs/orders/wait.yaml": unknown, "docs": unknown, "docs/adr": held, ".github": held,
+		"tools": held} {
 		for _, how := range []string{"missing", "", "damaged", "a folder in its place"} {
 			for _, strict := range []bool{false, true} {
 				w := newWorld(t)
@@ -406,9 +407,53 @@ func TestUnreadableFolderOfMain(t *testing.T) {
 				}
 				l := w.load()
 				w.want(l, "", brief, code)
+				w.want(l, "", "example-org/app:alpha/02", unknown)
 				if len(l.Stops) != 1 || len(l.Absent) > 0 {
 					t.Errorf("%s %q, strict %v: stops %v, absent %v", p, how, strict, l.Stops, l.Absent)
 				}
+			}
+		}
+	}
+}
+
+// One order that cannot be read, or a file name that git would not check out, does not hide the others: a hold
+// is named. All other work still counts as could-not-check, and a job is shown but not followed.
+func TestUnreadableBesideReadable(t *testing.T) {
+	for name, tc := range map[string]struct{ path, text, says string }{
+		"nothing":                       {"docs/orders/README.md", "# Orders", ""},
+		"an odd name elsewhere":         {"notes/a\x01b", "x", `a\x01b`},
+		"an odd name among the orders":  {"docs/orders/a\nb.yaml", hold("day: 2027-02-01"), `a\nb.yaml`},
+		"a tab in the name":             {"docs/orders/a\tb.yaml", hold("day: 2027-02-01"), `a\tb.yaml`},
+		"a name that is no order's":     {"docs/orders/A B.yaml", hold("day: 2027-02-01"), "a file in docs/orders"},
+		"text that does not read":       {"docs/orders/a.yaml", "kind: please", "docs/orders/a.yaml"},
+		"text that does not read, last": {"docs/orders/z.yaml", "kind: please", "docs/orders/z.yaml"},
+	} {
+		for _, by := range []string{driver, "somebody"} {
+			for _, strict := range []bool{false, true} {
+				t.Run(fmt.Sprintf("%s, merged by %s, strict %v", name, by, strict), func(t *testing.T) {
+					w := newWorld(t)
+					w.options.Strict = strict
+					w.order("wait", hold("day: 2027-02-01"))
+					w.order("work", "kind: job\nwhy: It is due.\nuntil: {day: 2027-02-01}\nfor: worker-desk\ntext: Sweep the yard.\n")
+					w.merge(driver)
+					w.write("docs/orders/README.md", "# Orders") // a change of the folder, so that main as it is now is read
+					w.write(tc.path, tc.text)
+					w.merge(by)
+					l := w.load()
+					other := free
+					if tc.says != "" {
+						other = unknown
+					}
+					w.want(l, "", brief, held)
+					w.want(l, "", "example-org/app:alpha/02", other)
+					text := l.Text("worker-desk")
+					if follow := by == driver && tc.says == ""; follow != strings.Contains(text, "Sweep the yard") && by == driver {
+						t.Errorf("the job is followed: %v\n%s", !follow, text)
+					}
+					if !strings.Contains(text, tc.says) || strings.ContainsAny(text, "\x01\t") || strings.Contains(text, "please") {
+						t.Errorf("%q is not in %q", tc.says, text)
+					}
+				})
 			}
 		}
 	}

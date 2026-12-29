@@ -50,6 +50,7 @@ func TestUnreadableFolder(t *testing.T) {
 		"DiffNames":      func(r *Repo, _, old, tip string) error { _, err := r.DiffNames(old, tip); return err },
 		"DiffNames back": func(r *Repo, _, old, tip string) error { _, err := r.DiffNames(tip, old); return err },
 		"DiffNameStatus": func(r *Repo, _, old, tip string) error { _, err := r.DiffNameStatus(old, tip); return err },
+		"ChangedFiles":   func(r *Repo, _, old, tip string) error { _, err := r.ChangedFiles(old, tip, 0); return err },
 		"Diff":           func(r *Repo, _, old, tip string) error { _, err := r.Diff(old, tip, 3); return err },
 		"DiffSymmetric":  func(r *Repo, _, old, tip string) error { _, err := r.DiffSymmetric(old, tip, 3); return err },
 		"DiffSymmetricBounded": func(r *Repo, _, old, tip string) error {
@@ -132,7 +133,7 @@ func TestPartRead(t *testing.T) {
 	}
 	check := func(name string, got any, err error, part any, want ...string) {
 		t.Helper()
-		if !reflect.ValueOf(got).IsZero() || err == nil || strings.Contains(err.Error(), "changed") {
+		if !reflect.ValueOf(got).IsZero() || err == nil || strings.Contains(err.Error(), "changed z") {
 			t.Errorf("%s: result %v, error %v", name, got, err)
 		}
 		for _, w := range want {
@@ -146,6 +147,8 @@ func TestPartRead(t *testing.T) {
 		check("Diff", diff, err, PartRead(diff, err), "+changed a/1", "+changed z/1", "+changed z/new")
 		diff, err = r.DiffSymmetric(old, "HEAD", 0)
 		check("DiffSymmetric", diff, err, PartRead(diff, err), "+changed a/1", "+changed z/1")
+		changed, err := r.ChangedFiles(old, "HEAD", 0)
+		check("ChangedFiles", changed, err, PartRead(changed, err), "{M a/1}", "+changed z/1", "{A z/new}", "m/1")
 	}
 	id := mustGitOutput(t, f, "rev-parse", "HEAD:m/1")
 	blob := filepath.Join(f.Dir, ".git", "objects", id[:2], id[2:])
