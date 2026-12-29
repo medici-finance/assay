@@ -290,8 +290,8 @@ func (p *mergePull) filesWhole() bool {
 }
 
 // mergeHeld says whether an order holds p. Beyond its number and the issues that GitHub links to it, only
-// its texts say what it is about. So while an order holds an issue or a brief, whatever could mean that one
-// holds p. One held for nothing costs a look, and one that slipped through is merged.
+// its texts say what it is about, so a mention in one of the forms of couldMean is enough. One held for
+// nothing costs a look, and one that slipped through is merged.
 func (m *merger) mergeHeld(p *mergePull) string {
 	switch err := m.held.Hold("", orders.Items(p.repo, "", strconv.Itoa(p.Number))...); {
 	case deskkit.IsRefused(err):
@@ -299,7 +299,7 @@ func (m *merger) mergeHeld(p *mergePull) string {
 	case err != nil:
 		return "held, because not all standing orders could be read"
 	}
-	text := p.Title + "\n" + p.Body + "\n" + p.HeadRefName
+	text := p.Title + "\n" + p.Body + "\nbranch: " + p.HeadRefName
 	text = strings.ToLower(text + "\n" + html.UnescapeString(text))
 	issue, brief := false, false
 	for _, o := range m.held.Orders {
@@ -324,6 +324,11 @@ func (m *merger) mergeHeld(p *mergePull) string {
 	if issue && (p.Closes == nil || p.Closes.TotalCount != len(p.Closes.Nodes)) {
 		return "with linked issues that could not be read, while an order holds one"
 	}
+	for _, line := range mergeIssueLine.FindAllStringSubmatch(text, -1) {
+		if issue && !mergeIssues.MatchString(line[1]) {
+			return "naming an issue in a way that can't be read, while an order holds one"
+		}
+	}
 	for _, line := range mergeBriefLine.FindAllStringSubmatch(text, -1) {
 		_, _, read := deskkit.SplitBriefTrailer(line[2])
 		if line[1] != "" {
@@ -336,23 +341,48 @@ func (m *merger) mergeHeld(p *mergePull) string {
 	return ""
 }
 
-// mergeBriefLine finds the lines that are to name a brief, however they are written.
-var mergeBriefLine = regexp.MustCompile(`(?m)^[^a-z0-9\n]*(cross[^a-z0-9\n]?repo[^a-z0-9\n]?)?briefs?[^a-z0-9\n]*:[^a-z0-9\n]*(.*?)[^a-z0-9\n]*$`)
+// These find the lines that are to name an issue or a brief, however they are written. mergeIssues is what
+// can be read of the first kind: numbers and addresses, and nothing else.
+var (
+	mergeIssueLine = regexp.MustCompile(`(?m)^[^a-z0-9\n]*(?:issues?|fix(?:e[sd])?|closed?s?|resolve[sd]?)[^a-z0-9\n]*:[^a-z0-9#\n]*([^\n]*[0-9][^\n]*?)[^a-z0-9\n]*$`)
+	mergeIssues    = regexp.MustCompile(`^(?:(?:[\w./-]*#|gh-)?[0-9]+|https?://\S+|and|[^a-z0-9#]+)+$`)
+	mergeBriefLine = regexp.MustCompile(`(?m)^[^a-z0-9\n]*(cross[^a-z0-9\n]?repo[^a-z0-9\n]?)?briefs?[^a-z0-9\n]*:[^a-z0-9\n]*(.*?)[^a-z0-9\n]*$`)
+	mergeCrossRepo = regexp.MustCompile(`cross[^a-z0-9]?repo`)
+)
 
-// couldMean says whether text, in small letters and from a pull request of repo, could mean x. The number of
-// an issue counts wherever it stands on its own. The number of a brief counts near the name of its stream,
-// before or after it, whatever is between them. If x lies in another repository, text also has to
-// point there: by that repository's name, by a short name before the reference, or by the word cross-repo.
+// couldMean says whether text, in small letters and from a pull request of repo, could mean x:
+//   - an issue by its number, wherever it stands without another digit beside it;
+//   - a brief by its number and the name of its stream, in one line or in the list that follows it;
+//   - a whole stream by its name with a number right after it, after "brief" and a number, or at the start of
+//     the branch's name.
+//
+// If x lies in another repository, text also has to point there: by that repository's name, by a short name
+// before the reference, or by the word cross-repo. A line that starts with "Brief:" can't be placed, so there
+// the name of the stream, with the number of the brief, is enough.
 func couldMean(text, repo string, x standing.Item) bool {
-	pattern := fmt.Sprintf(`(?:([\w.-]+)[#:]|^|[^0-9])0*%d(?:[^0-9a-z]|$)`, x.Number)
+	pattern := fmt.Sprintf(`(?:([\w.-]+)[#:]|^|[^0-9])0*%d(?:[^0-9]|$)`, x.Number)
 	if x.Brief != "" {
 		stream, n, _ := strings.Cut(x.Brief, "/")
 		stream = strings.ReplaceAll(regexp.QuoteMeta(stream), "-", `[^a-z0-9]{0,3}`)
-		if n = "0*" + cmp.Or(strings.TrimLeft(n, "0"), "0"); strings.HasSuffix(x.Brief, "*") {
-			n = `[0-9]+`
+		const before, end = `(?:([\w.-]+):|^|[^a-z0-9])`, `(?:[^a-z0-9]|$)`
+		inLine := before + stream + end
+		if n == "*" {
+			pattern = before + stream + `[^a-z0-9\n]{0,3}(?:brief[^a-z0-9\n]{0,3})?[0-9]` +
+				`|brief[^a-z0-9\n]{0,3}[0-9][^\n]*[^a-z0-9\n]` + stream + end +
+				`|\nbranch: (?:[^\n/]*/)*` + stream + end
+		} else {
+			n = "0*" + cmp.Or(strings.TrimLeft(n, "0"), "0")
+			const item = `\r?\n(?:\r?\n)?[^a-z0-9\n]*[-*+|]`                                     // the next line of a list or table
+			pattern = before + stream + `(?:|[^a-z0-9][^0-9]{0,23}|[^a-z0-9\n][^\n]*[^0-9\n]|` + // near it, in its line,
+				`[^a-z0-9\n][^\n]*(?:` + item + `[^\n]*)*` + item + `[^a-z0-9\n]*(?:brief[^a-z0-9\n]*)?)` + n + `(?:[^0-9]|$)` + // or in the list
+				`|(?:^|[^0-9])` + n + `[^a-z0-9\n](?:[^\n]*[^a-z0-9\n])?` + stream + end
+			inLine = pattern
 		}
-		pattern = `(?:([\w.-]+):|^|[^a-z0-9])` + stream + `(?:[^a-z0-9](?:[^0-9]{0,23}|[^\n]{0,23}[^0-9\n]))?` + n + `(?:[^0-9]|$)` +
-			`|(?:^|[^0-9])` + n + `[^a-z0-9\n](?:[^\n]{0,23}[^a-z0-9\n])?` + stream + `(?:[^a-z0-9]|$)`
+		for _, said := range mergeBriefLine.FindAllStringSubmatch(text, -1) {
+			if regexp.MustCompile(inLine).MatchString(said[2]) {
+				return true
+			}
+		}
 	}
 	_, home, _ := strings.Cut(strings.ToLower(repo), "/")
 	_, there, _ := strings.Cut(strings.ToLower(x.Repo), "/")
@@ -361,8 +391,6 @@ func couldMean(text, repo string, x standing.Item) bool {
 		return points || ref[1] != "" && ref[1] != home
 	})
 }
-
-var mergeCrossRepo = regexp.MustCompile(`cross[^a-z0-9]?repo`)
 
 // mergeReady says why p can't be merged now, or "".
 func (m *merger) mergeReady(r mergeRepo, p *mergePull) string {
@@ -1299,11 +1327,11 @@ func newMergeCommand(out, stderr io.Writer) *cobra.Command {
 		Long: "For the driver, in his own terminal and with his own `gh` login. Shows the pull requests that the\n" +
 			"review desk released at their current commit, that are green and free of conflicts, and that no order\n" +
 			"holds; names what the others wait for; asks which ones to merge, asks once more, and merges them one\n" +
-			"by one. An order on an issue or a brief holds what mentions it in the title, the description or the\n" +
-			"branch, or closes it; one that names nothing there is listed. The answer `all` leaves out the risky\n" +
-			"ones, and `everything` names them again and takes them, too. Each is read again right before; one that\n" +
-			"changed is left out. Without repositories it takes those of the roster. If the input or output is no\n" +
-			"terminal, it only lists.",
+			"by one. An order on an issue or a brief holds what closes it or names it in the title, the\n" +
+			"description or the branch, in the forms that the README lists; a mention in other words is not seen.\n" +
+			"The answer `all` leaves out the risky ones, and `everything` names them again and takes them, too.\n" +
+			"Each is read again right before; one that changed is left out. Without repositories it takes those of\n" +
+			"the roster. If the input or output is no terminal, it only lists.",
 		Args: cobra.ArbitraryArgs,
 		RunE: func(_ *cobra.Command, repos []string) error {
 			deskkit.PerfCommand(perfVerbs, "merge")

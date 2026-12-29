@@ -3,8 +3,8 @@
   holds, with risky ones marked, and merges the ones he picks. The others are named with what they wait
   for. Each is read again right before its merge, and one that changed since the list was made is left out.
   The answer `all` leaves out the risky ones, and `everything` takes them, too, after it named them again.
-  An order on an issue or a brief holds every pull request that closes it or mentions it in the title,
-  the description or the branch. One that names nothing there is listed.
+  An order on an issue or a brief holds every pull request that closes it or names it in the title, the
+  description or the branch, in the forms that the README lists. A mention in other words is not seen.
 
 ### Changed
 - `.assay-surfaces` names every place of this repository that decides, checks, merges, signs, builds or
