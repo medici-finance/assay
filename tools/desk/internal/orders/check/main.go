@@ -8,8 +8,9 @@
 // (`go run` would turn every exit into 1.) Another repository takes the program as `orders-check` from
 // the linux-amd64 desk tools of a release.
 //
-// Exit 0: nothing holds it. Exit 5: an order does, and standard output says which. Any other exit: that
-// could not be checked, so the caller must not go on.
+// Exit 0: nothing holds it, and standard output has the line `free: <item>` for each item. Exit 5: an
+// order does, and standard output says which. Any other exit: that could not be checked, so the caller
+// must not go on. A caller asks for the line as well, because a program that did nothing says nothing.
 //
 // It reads GITHUB_REPOSITORY, the job's token from ORDERS_TOKEN, and the driver from ASSAY_BLESS_LOGIN.
 // The token is sent to this one repository and only read with. The checkout needs its whole history
@@ -72,6 +73,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 		},
 	}).Hold("", fs.Args()...)
 	if err == nil {
+		for _, item := range fs.Args() {
+			_, _ = fmt.Fprintln(stdout, "free: "+item)
+		}
 		return deskkit.ExitOK
 	}
 	_, _ = fmt.Fprintln(stdout, err)

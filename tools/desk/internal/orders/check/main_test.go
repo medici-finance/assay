@@ -75,6 +75,9 @@ func TestCheck(t *testing.T) {
 		if got := run(append([]string{"--root", root}, args...), &out, &errs); got != code || !strings.Contains(out.String()+errs.String(), says) {
 			t.Errorf("%v: exit %d, want %d and %q\n%s%s", args, got, code, says, &out, &errs)
 		}
+		if want := "free: " + strings.Join(args, "\nfree: ") + "\n"; (out.String() == want) != (code == deskkit.ExitOK) || code != deskkit.ExitOK && strings.Contains(out.String(), "free: ") {
+			t.Errorf("%v: exit %d says %q", args, code, &out)
+		}
 		if strings.Contains(out.String()+errs.String(), "ghs_") {
 			t.Error("the token is in the output")
 		}
@@ -82,6 +85,7 @@ func TestCheck(t *testing.T) {
 	check(deskkit.ExitRefused, "The repair comes first", "example-org/app:release")
 	check(deskkit.ExitRefused, "The repair comes first", "example-org/app#6", "example-org/app#5")
 	check(deskkit.ExitOK, "", "example-org/app#6")
+	check(deskkit.ExitOK, "", "example-org/app#6", "example-org/app#7")
 	check(deskkit.ExitUnverifiable, "no item", "release")
 	check(deskkit.ExitUnverifiable, "no item", "example-org/other#5")
 	check(deskkit.ExitUnverifiable, "no item", "example-org/app#6", "example-org/other#6")

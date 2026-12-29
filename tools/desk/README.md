@@ -2182,7 +2182,8 @@ be asked: a hold and a limit stay, a job and an order of work wait. Work that ru
 `statusgen --lint` (`order-reads`) finds a file that does not read before it is merged.
 
 A workflow of the repository can ask with `internal/orders/check`, which needs only the job's token. No
-live workflow does yet. Another repository takes it as `orders-check` from the linux-amd64 desk tools of a
+live workflow does yet. Exit 0 means that nothing holds the item, and then standard output says
+`free: <item>`. Ask for both, so that a program that did nothing lets nothing through. Another repository takes it as `orders-check` from the linux-amd64 desk tools of a
 release.
 It sees the orders of its own repository, so an order about a pull request or a release that a
 workflow handles belongs into that repository. An `installed` end never comes there, because a workflow
@@ -4047,7 +4048,8 @@ place, from the branch `release-train/pins`. The content comes from the signed r
 `.assay-repin.yaml` on the place's main, and from nothing else. The pull request is a draft until its head is
 green and the account that `--reviewer` names has approved the code and passed the security review there.
 Nobody else's review counts, and changes requested at that head stand until there is a new one: it is the
-rule of `deskflip`, without its exceptions (`internal/deskkit/reviewergrant.go`). It becomes a draft again when it
+rule of `deskflip`, without its exceptions (`internal/deskkit/reviewergrant.go`). The reviews are read once
+more as the last thing before the draft ends. It becomes a draft again when it
 is made again or GitHub does not let it merge. It is made again only when it isn't right any more, never
 because something could not be read. When somebody else has pushed to that
 branch or opened the pull request, it leaves both alone. While no pull request is open, the branch

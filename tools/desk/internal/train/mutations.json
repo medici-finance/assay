@@ -154,8 +154,8 @@
     {
       "name": "another job's hold is asked for",
       "file": "cmd/desktrain/hold.go",
-      "old": "DefaultReleaseHome+\":release\"",
-      "new": "DefaultReleaseHome+\":other/*\""
+      "old": "DefaultReleaseHome + \":release\"",
+      "new": "DefaultReleaseHome + \":other/*\""
     },
     {
       "name": "a hold without a reason passes",
@@ -432,6 +432,30 @@
       "file": "internal/train/follow.go",
       "old": "rel.Tag, hours(Patience), slug",
       "new": "rel.Tag, hours(f.Now.Sub(rel.Time)), slug"
+    },
+    {
+      "name": "a review that comes or goes at the end is not seen",
+      "file": "internal/train/follow.go",
+      "old": "since.\n\tif ok, err := f.granted(repo, pull, made); !ok {",
+      "new": "since.\n\tif ok, err := f.granted(repo, pull, made); !ok && err != nil {"
+    },
+    {
+      "name": "the last look at the reviews may fail",
+      "file": "internal/train/follow.go",
+      "old": "since.\n\tif ok, err := f.granted(repo, pull, made); !ok {",
+      "new": "since.\n\tif ok, err := f.granted(repo, pull, made); !ok && err == nil {"
+    },
+    {
+      "name": "the last look at the reviews has a read after it",
+      "file": "internal/train/follow.go",
+      "old": "f.Reviewer, pull.HeadSHA, made)",
+      "new": "f.Reviewer, pull.HeadSHA, func() (time.Time, error) {\n\t\tif _, err := f.Access[repo].Forge.GetCommit(repo, pull.HeadSHA); err != nil {\n\t\t\treturn time.Time{}, err\n\t\t}\n\t\treturn made()\n\t})"
+    },
+    {
+      "name": "a reader of the orders that says nothing lets the release go",
+      "file": "cmd/desktrain/hold.go",
+      "old": "err == nil && strings.TrimSpace(out.String()) == \"free: \"+release",
+      "new": "err == nil && release != \"\""
     }
   ]
 }

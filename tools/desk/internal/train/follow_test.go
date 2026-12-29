@@ -682,29 +682,46 @@ func (r *round) approved(t *testing.T) string {
 	return head
 }
 
-// What comes in while the train reads the checks counts too.
+// What comes in while the train looks counts too, whichever read it comes with. Only a push that comes
+// with the very last look at the reviews isn't seen: what merges asks for the head itself.
 func TestFollowSeesWhatComesMeanwhile(t *testing.T) {
+	state := func(i int, state string) func(*round, string) {
+		return func(r *round, _ string) { r.reviews[i].(map[string]any)["state"] = state }
+	}
 	for name, come := range map[string]func(r *round, head string){
 		"an objection": func(r *round, head string) {
 			r.reviews = append(r.reviews, review("reviewer[bot]", "CHANGES_REQUESTED", head, ""))
 		},
+		"a dismissal":                        state(0, "DISMISSED"),
+		"a dismissal of the security review": state(1, "DISMISSED"),
 		"a push": func(r *round, _ string) {
 			git(t, r.git, "checkout", "-q", repin.Branch)
 			put(t, r.git, "of somebody", map[string]string{"more": "x\n"})
 			git(t, r.git, "checkout", "-q", "main")
 		},
 	} {
-		r := newRound(t)
-		head, came := r.approved(t), false
-		r.read = func(path string) bool {
-			if strings.HasSuffix(path, "/"+head+"/check-runs") && !came {
-				came = true
-				come(r, head)
+		for n, more := 0, true; more; n++ {
+			r := newRound(t)
+			head := r.approved(t)
+			i, looks, came := 0, 0, ""
+			r.read = func(path string) bool {
+				if strings.HasSuffix(path, "/reviews") {
+					looks++
+				}
+				if i++; i == n+1 && r.pull["draft"] == true && (name != "a push" || looks < 2) {
+					came = path
+					come(r, head)
+				}
+				return false
 			}
-			return false
-		}
-		if r.run(t); !came || r.pull["draft"] != true {
-			t.Errorf("%s (%v) came unseen: draft %v", name, came, r.pull["draft"])
+			r.run(t)
+			if more = came != ""; !more {
+				if n < 8 {
+					t.Errorf("%s came with only %d reads", name, n)
+				}
+			} else if r.pull["draft"] != true {
+				t.Errorf("%s came unseen with read %d, of %s", name, n, came)
+			}
 		}
 	}
 }
