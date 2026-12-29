@@ -8,9 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/filemode"
@@ -95,7 +97,7 @@ func (e *treeEdit) add(r *Repo, ch TreeChange) error {
 		return errors.New("a change is content, an object or a deletion")
 	}
 	for _, part := range strings.Split(ch.Path, "/") {
-		if part == "." || part == ".." || strings.EqualFold(part, ".git") {
+		if !plainName(part) {
 			return errors.New("not a plain relative path")
 		}
 		if e.leaf != nil {
@@ -114,6 +116,22 @@ func (e *treeEdit) add(r *Repo, ch TreeChange) error {
 	}
 	e.leaf = &ch
 	return nil
+}
+
+// gitsOwn matches git's folder and .gitmodules, and the short names that Windows gives them.
+var gitsOwn = regexp.MustCompile(`(?i)^(\.git|git~[0-9]+|\.gitmodules|gitmod~[0-9]+|g[i7eba]{0,5}~[0-9]+)$`)
+
+// plainName is false for a name that some file system reads as `.`, `..` or one of git's own. It refuses
+// what git's core.protectNTFS and core.protectHFS refuse, for .gitmodules too: no caller writes one.
+// Windows ignores spaces and dots at the end and reads what follows a colon as a stream of the file, macOS
+// ignores characters without a width. Those characters and control characters are refused in every name.
+func plainName(part string) bool {
+	if strings.ContainsFunc(part, func(c rune) bool { return unicode.IsControl(c) || unicode.Is(unicode.Cf, c) }) {
+		return false
+	}
+	name, _, _ := strings.Cut(part, ":")
+	name = strings.TrimRight(name, " .")
+	return name != "" && !gitsOwn.MatchString(name)
 }
 
 // writeTree returns the id of the tree at base (zero: an empty one) with the edits applied.

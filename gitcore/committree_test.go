@@ -132,3 +132,35 @@ func TestCommitTreeRefuses(t *testing.T) {
 		t.Errorf("a name instead of an id made %s", h)
 	}
 }
+
+// A name that some file system reads as another one is refused, and one that only looks alike is not.
+func TestCommitTreeNames(t *testing.T) {
+	f := gittest.NewFixture(t)
+	base := f.CommitFile(t, "a", "x\n", "base")
+	r, err := Open(f.Dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	commit := func(p string) error {
+		_, err := r.CommitTree(TreeCommit{Parent: base, Message: "m", Name: "n", Email: "e", When: time.Unix(1, 0), Changes: []TreeChange{{Path: p, Content: []byte("x")}}})
+		return err
+	}
+	for _, name := range []string{
+		".git", ".GIT", "git~1", "GIT~1", "git~2", "git~1 ", ".git ", ".git.", ".git. .", ".git:x", ".git::$INDEX_ALLOCATION", ".git ::$INDEX_ALLOCATION",
+		".gitmodules", ".GitModules", ".gitmodules ", ".gitmodules.", ".gitmodules::$DATA", "gitmod~1", "GITMOD~4", "gi7eba~1", "GI7EBA~9", "gi7eb~10", "g~100000",
+		".g\u200cit", "\u200e.git", ".git\ufeff", ".gitmod\u200dules", "a\u206ab",
+		"...", ". ", ".. ", ".:x", " ",
+		"a\nb", "a\rb", "a\tb", "a\x1bb", "a\x7fb", "a\u0085b",
+	} {
+		for _, p := range []string{name, name + "/config", "sub/" + name} {
+			if err := commit(p); err == nil || !strings.Contains(err.Error(), "not a plain relative path") {
+				t.Errorf("%q: %v", p, err)
+			}
+		}
+	}
+	for _, p := range []string{".gitignore", ".gitattributes", ".github/workflows/x.yml", "git", "git~", "git~1.txt", "x.git", ".git-blame-ignore-revs", "gitmodules", "a b.txt", ".x", "ä/ß"} {
+		if err := commit(p); err != nil {
+			t.Errorf("%q: %v", p, err)
+		}
+	}
+}
