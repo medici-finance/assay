@@ -506,7 +506,7 @@ func (c *Controller) syncLogins(ctx context.Context) error {
 	})
 }
 
-// freeLogin finds a login for a new attempt a free login, the one that has rested longest. "" if there is none.
+// freeLogin finds a free login for a new attempt, the one that has rested longest. "" if there is none.
 func (c *Controller) freeLogin(ctx context.Context, tx pgx.Tx) (name string, err error) {
 	if c.loginTrouble() != "" {
 		return "", nil

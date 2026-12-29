@@ -16,7 +16,7 @@ Keys go from your computer straight into the cluster. Never paste one into a cha
 | Room | 1 CPU and 2 GiB for the service, plus 0.5 CPU, 1 GiB of memory and 10 GiB of disk per worker. For a trial with 3 workers: 4 CPUs and 8 GiB. |
 | Registry | A place to push two images that the cluster can pull from. |
 | Your computer | `docker`, `kubectl`, `openssl`, `git`, `gh`, Go 1.27, and a checkout of this repository. |
-| Model key | A key of its own, made for the fleet, with a monthly limit set at the provider. The fleet has a daily limit too (step 7). Or, for a trial of your own work, [your Claude subscription](#with-your-claude-subscription). |
+| Model key | A key of its own, made for the fleet, with a monthly limit set at the provider. The fleet has a daily limit too (step 7). Or, for a trial of your own work, [your Claude subscription](#with-your-claude-subscription), or [a pool of Codex logins](#with-a-pool-of-codex-logins). |
 
 Until the fleet is on `main`, it is only on its branch. Run every command from the top folder of that checkout:
 
@@ -214,6 +214,103 @@ claude setup-token
 A new token goes in with `install.sh --context CLUSTER --renew CLAUDE_CODE_OAUTH_TOKEN`. To go back to a key, run it with `--set MODEL_LOGIN=key`. After the trial, or if the
 token may have been seen, remove it on claude.ai: *Settings → Account → Where you're logged in*, or *Settings → Claude Code*. Anthropic's help describes this, but
 does not promise that a token from `claude setup-token` stops working at once. No run with a real subscription has been made yet.
+
+### With a pool of Codex logins
+
+In place of a model key, builds and reviews can run Codex, with logins that are kept in OpenBao. A login is a ChatGPT login or an API key of OpenAI, and a
+pool may hold both. Each worker that writes or reviews gets one of its own and gives it back; so there are never more of them at once than logins. Jobs wait
+for a free one, and the board says why under *Logins*. A job's checks need no login and get none.
+
+**What to know first**
+
+* A ChatGPT login is a person's. Use one only for somebody who has agreed, and as OpenAI's terms allow. The fleet uses none for a repository that others can read; there, use API keys.
+* The login is in the worker, where the code that a build or a review runs can read it.
+* On its way from the controller to the worker it goes through the cluster's own network without encryption, as every answer of the controller does. Where
+  others can listen on that network, encrypt it in the network plugin first.
+* A worker that is killed in the moment between Codex renewing its login and the fleet storing it takes the login with it. The board then says *Needs a new login*.
+* Never use a login of the pool anywhere else, and never copy your own `auth.json` into it: a login that is renewed in one place is dead in the other.
+* The fleet has worked with the real Codex 0.180.0 and the real OpenBao 2.5.2, but only with a stand-in for OpenAI. No run with a real login has been made yet.
+
+**OpenBao.** An administrator does this once. The names are examples. The store must be KV version 2, and its name may have slashes. `cas_required` is not needed, but does no harm:
+
+```sh
+bao secrets enable -path=kv/codex-logins -version=2 kv
+bao write kv/codex-logins/config cas_required=true
+```
+
+```sh
+bao policy write fleet-codex - <<'EOF'
+path "kv/codex-logins/data/pool/*" { capabilities = ["create", "read", "update"] }
+path "kv/codex-logins/metadata/pool/" { capabilities = ["list"] }
+path "kv/codex-logins/metadata/pool/*" { capabilities = ["read", "delete"] }
+EOF
+```
+
+```sh
+bao write auth/kubernetes/role/fleet bound_service_account_names=fleet-controller bound_service_account_namespaces=fleet \
+  audience=openbao token_policies=fleet-codex token_ttl=2m token_max_ttl=2m
+```
+
+The controller logs in with a token that Kubernetes makes for its service account and for that audience only; its ordinary token is refused there. Each login
+of the pool is one secret, `pool/NAME`, with the fields `auth.json` and `reserved_by`. The fleet writes both; do not change them by hand.
+
+**The image (step 4).** Add `--codex`, and push `fleet-worker-codex` in place of `fleet-worker-go`:
+
+```sh
+fleet/deploy/build.sh --worker-go --modules . --codex
+```
+
+```sh
+for i in fleet fleet-worker-codex; do docker tag ${i}:dev REGISTRY/${i}:trial1 && docker push REGISTRY/${i}:trial1; done
+```
+
+**The installation (step 5).** Put `OPENBAO_CA_FILE=openbao-ca.pem` in front of that command, unless a public authority signed OpenBao's certificate. Name the
+other worker image and add these. What you leave out it asks for:
+
+```
+--set WORKER_IMAGE=REGISTRY/fleet-worker-codex:trial1 --set MODEL_LOGIN=codex \
+--set CODEX_POOL_ADDR=https://bao.example.com:8200 --set CODEX_POOL_ROLE=fleet --set CODEX_POOL_AUDIENCE=openbao \
+--set CODEX_POOL_MOUNT=kv/codex-logins --set CODEX_POOL_PATH=pool --set CODEX_RUNS_PER_DAY=20
+```
+
+`CODEX_POOL_AUTH` is only needed if the Kubernetes login of your OpenBao is not mounted at `kubernetes`. Without `MODEL`, Codex chooses the model. The fleet does not know
+what OpenAI's models cost, so `CODEX_RUNS_PER_DAY` limits how many builds and reviews start in a day (UTC). To limit money instead, name the model and give its price in USD per million
+tokens, and leave `CODEX_RUNS_PER_DAY` out. The limit is then the daily budget of step 7, but a run that has begun may go past it:
+
+```
+--set MODEL=MODEL-NAME --set 'MODEL_PRICES={"MODEL-NAME":{"in":1,"cache_read":0.1,"out":4}}'
+```
+
+To change an installation that runs already, press *Stop everything* first, and go on once no worker is left.
+
+**The logins.** On your own computer, with Codex installed, once for each. It shows an address and a code, puts the new login into the fleet and deletes it on your computer.
+`NAME` stands on the board, so take no e-mail address:
+
+```sh
+fleet/deploy/codex-login.sh --context CLUSTER NAME
+```
+
+`--key` in front of `NAME` asks for an API key instead. When the board says that a login needs a new one, `--renew` in that place replaces it. If ChatGPT says that signing in with a code is not
+allowed, turn it on in its security settings, or ask the administrator of your workspace. The rest is done in the controller:
+
+```sh
+kubectl --context CLUSTER -n fleet exec deploy/fleet-controller -- fleet codex list
+```
+
+`fleet codex remove NAME` deletes a login from the pool and from OpenBao; it does not end it at OpenAI, which you do there. *Reserved by somebody else* means that `reserved_by` holds
+something that this fleet did not write. If you are sure that nobody uses that login any more, `fleet codex release NAME` takes it back.
+
+**Without `install.sh`**, add `deploy/components/openbao` to your overlay. It gives the controller the token, at `/var/run/secrets/openbao/token`, and mounts the ConfigMap `fleet-openbao-ca`,
+which you make with the CA under `ca.crt`; then set `CODEX_POOL_CA_FILE=/etc/fleet/openbao/ca.crt`. The audience there is `openbao`. For another one, add this patch:
+
+```yaml
+patches:
+  - patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: {name: fleet-controller, namespace: fleet}
+      spec: {template: {spec: {volumes: [{name: openbao-token, projected: {sources: [{serviceAccountToken: {path: token, audience: YOUR-AUDIENCE, expirationSeconds: 600}}]}}]}}}
+```
 
 ## 6. Check that workers are shut in
 

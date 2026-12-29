@@ -7,12 +7,12 @@ the result on the exact commit that will land, lands it once, and records everyt
 
 | Command | Runs as | Holds | Runs untrusted code |
 |---|---|---|---|
-| `fleet controller` | Deployment `fleet-controller`, 2 replicas (one leads, one stands by), namespace `fleet` | database DSN, forge key, model key, attempt-token secret | no |
-| `fleet worker` | bare Pod per attempt, namespace `fleet-work`, no service-account token | its own attempt token; with a subscription also its login, except for checks | yes |
+| `fleet controller` | Deployment `fleet-controller`, 2 replicas (one leads, one stands by), namespace `fleet` | database DSN, forge key, model key, attempt-token secret; with a pool of Codex logins the way to OpenBao | no |
+| `fleet worker` | bare Pod per attempt, namespace `fleet-work`, no service-account token | its own attempt token; with a subscription or a pool of Codex logins also a login, except for checks | yes |
 | `fleet stop / resume / status / submit / approve / import` | operator command line, over the controller's HTTP API (`stop` can also write the database directly) | operator token | no |
 | `fleet-fakes` | test only: fake GitHub or GitLab and fake model | nothing real | no |
 
-Workers never hold a forge key or a model key (but see "With a subscription"). They reach only the controller (NetworkPolicy), which serves read-only git, a
+Workers never hold a forge key or a model key (but see "With a subscription" and "With a pool of Codex logins"). They reach only the controller (NetworkPolicy), which serves read-only git, a
 metered model proxy, and the attempt API. Each request carries the attempt token. The controller refuses it once the attempt
 is not the job's current one or the stop is on.
 
@@ -41,6 +41,27 @@ shipped (`internal/worker/claude.go`), and its connection goes, encrypted from e
   the subscription does not bill. Workers side by side each see the same rest, and a run that is killed reports nothing.
 * When the plan's own limit is reached, the worker waits and looks again every five minutes, and the board says so. If that lasts longer than
   the job's time limit, the worker is replaced, which counts as a lost one.
+
+### With a pool of Codex logins
+
+`MODEL_LOGIN=codex` lets builds and reviews run the Codex CLI as OpenAI ships it (`internal/worker/codex.go`), each with a login out of a pool that the owner keeps in
+OpenBao. A login is one `auth.json` of Codex. Codex renews a ChatGPT login by itself, and each renewal ends the one before. So a login may be in one place only, and
+the newest one must never be lost. `internal/control/logins.go` keeps to that:
+
+* **One login, one worker.** The table `logins` says which attempt holds which login; the hold is taken in the same transaction that makes the attempt. Then the secret in
+  OpenBao is marked (`reserved_by`) by compare-and-swap, and only then the pod is made. A login that somebody else has marked is left alone. The database never holds a login, only its name, kind and state.
+* **A login comes back only when the pod is gone.** Not when the attempt is over, for the worker could still renew it. The next worker always gets what OpenBao has then.
+* **A renewal is saved at once.** The worker looks at `auth.json` every 50 ms and sends a new one to the controller, which answers when OpenBao has it. A result waits for that. If the worker is
+  killed in between, the login is lost, and is shown as such once OpenAI refuses it.
+* Every step can be repeated, so a controller that dies in the middle leaves nothing that the next one cannot finish. A restored database is set right from the marks in OpenBao.
+* **OpenBao is away:** no build or review starts, workers that run go on, and a stop does not wait for it.
+* A login that OpenAI refuses is set aside until the owner brings a new one. One at its limit rests until the time that Codex names, else an hour. The job goes on with another login, and neither counts as a failure of the job.
+  Codex says both only in words (`loginProblem`), so a new version of Codex has to pass the tests with `FLEET_TEST_CODEX` first.
+* **The login is in the worker**, in memory only. Code that a build or a review runs there can read it, and could send it, or your code, through the tunnel. The tunnel leads to `chatgpt.com:443` and
+  `auth.openai.com:443` for a ChatGPT login, to `api.openai.com:443` for an API key, and is cut as with a subscription. Work that contains the login as it is written is not sent on. A check never gets a login.
+* **On its way to the worker the login is not encrypted.** Workers speak plain HTTP with the controller inside the cluster, with a subscription too. Whoever can listen on the cluster's network can read it.
+* A ChatGPT login is used only while the forge says that the repository is private.
+* No price of a model of OpenAI is built in. With one from the owner the daily budget holds, though a run that has begun is not cut off by it. Without one, the number of builds and reviews that start in a day is limited, and the board says so.
 
 A secret can still turn up in the output of a command or in an answer of the forge. `internal/redact` takes it out: it knows the shapes of
 all tokens and keys the fleet handles, and by their value those of its own process. It runs at every way out, and always before a text is
@@ -283,6 +304,7 @@ answers. The fleet could offer the pod. The order and the record would still be 
 * `POST /attempt/checkpoint` body = git bundle; saved so a replacement attempt resumes from it.
 * `POST /attempt/result` multipart-free JSON `Result`; bundle is base64 (limit 64 MiB). 200 also for an identical repeat.
 * `GET  /git/repo/...` read-only smart HTTP: `main` and `refs/fleet/attempt/<attempt>` (base, or candidate for checks)
-* `POST /attempt/usage` only with a subscription: what one run of Claude Code used -> `{"usd":what is left of today}`.
-* `POST /model/v1/messages` Anthropic Messages API, key added by the controller, usage recorded per job. Refused with a subscription.
-* `CONNECT api.anthropic.com:443` only with a subscription, with the model token as proxy password.
+* `POST /attempt/usage` only with a subscription or a pool of Codex logins: what one run used -> `{"usd":what is left of today}`. For Codex also whether its login was refused or is at its limit.
+* `POST /attempt/login?n=<number of the save>` only with a pool of Codex logins: a renewed `auth.json`. 200 = OpenBao has it.
+* `POST /model/v1/messages` Anthropic Messages API, key added by the controller, usage recorded per job. Refused with a subscription or a pool of Codex logins.
+* `CONNECT api.anthropic.com:443` only with a subscription, with the model token as proxy password. With a pool of Codex logins the hosts of the attempt's login instead.
