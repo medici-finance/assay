@@ -79,6 +79,7 @@ func TestTheBranchOfAFinishedPullRequestIsNoClaim(t *testing.T) {
 		"merged aside, and then on main": {made: []tree.BranchPR{into("wip", merged), pr(4, "MERGED", "aa", "same")}, tip: "aa", over: true},
 		"merged on main, and then aside": {made: []tree.BranchPR{merged, into("wip", pr(4, "MERGED", "aa", "same"))}, tip: "aa", over: true},
 		"an older state merged aside":    {made: []tree.BranchPR{into("wip", pr(2, "MERGED", "bb", "same")), merged}, tip: "aa", over: true},
+		"an older state on main":         {made: []tree.BranchPR{pr(2, "MERGED", "bb", "same"), into("wip", merged)}, tip: "aa"},
 		"a fork's was merged aside":      {made: []tree.BranchPR{into("wip", pr(2, "MERGED", "aa", "fork")), pr(3, "CLOSED", "aa", "same")}, tip: "aa", over: true},
 		"closed, for another branch":     {made: []tree.BranchPR{into("wip", pr(3, "CLOSED", "aa", "same"))}, tip: "aa", over: true},
 		"pushed after the merge":         {made: []tree.BranchPR{merged}, tip: "bb"},
