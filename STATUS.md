@@ -372,7 +372,7 @@ _Highest score first: priority + idle days × 10 + value + 500 per brief waiting
 | desk-supervision | 13 [exec:strong] | implemented | 2300 | 2 | 43d | worker | fix, cite medici-finance/assay#9256; then run checks 5, 6, 10, Q1 again | 2026-12-18 assay-verifier-app[bot] @ 6c9b2bdfe | — |
 | desk-supervision | 24 [exec:strong] | implemented | 2300 | 2 | 43d | worker | a builder mends what waits: check 5: Half of this check names files of the old statusgen that are gone.; check 7: The command outcomes split is gone; the conversion turned the whole log into the new records.; check 8: The command outcomes split is gone; the conversion turned the whole log into the new records. | 2026-12-20 assay-verifier-app[bot] @ 3202fd14e | — |
 | desk-tools | 48 [exec:strong] | implemented | 2300 | 2 | 41d | worker | fix, cite medici-finance/assay#6977; then run checks 1, 2, 3, 4 again | 2026-11-18 assay-verifier-app[bot] @ 443583e3e | — |
-| intake-class-routing | 02 [exec:strong] | implemented | 2300 | 0 | 33d | worker | a builder mends what waits: check 5: Its tests went with the old statusgen. The new command is written and needs new tests, which come with the next change to statusgen. | 2026-12-15 assay-verifier-app[bot] @ 052dd0ac2 | — |
+| intake-class-routing | 02 [exec:strong] | implemented | 2300 | 0 | 34d | worker | a builder mends what waits: check 5: Its tests went with the old statusgen. The new command is written and needs new tests, which come with the next change to statusgen. | 2026-12-15 assay-verifier-app[bot] @ 052dd0ac2 | — |
 | intake-class-routing | 04 [exec:strong] | implemented | 2300 | 0 | 41d | worker | fix, cite medici-finance/assay#6099; then run checks 5 again | 2026-11-19 assay-verifier-app[bot] @ 62a6169dc | — |
 | intake-class-routing | 05 | implemented | 2300 | 0 | 41d | worker | fix, cite medici-finance/assay#7068; then run checks 4, 5, 6 again | 2026-11-20 claude-opus-5-5 as assay-verifier-app[bot] @ | — |
 | measured-status | 04 [exec:strong] | verified | 2300 | 0 | 43d | worker | a builder mends what waits: check 1: When a sign-off card is missing, the new statusgen asks for a decision issue instead, which the old check forbade.; check 2: When a sign-off card is missing, the new statusgen asks for a decision issue instead, which the old check forbade.; check 3: When a sign-off card is missing, the new statusgen asks for a decision issue instead, which the old check forbade.; check 5: The test that looked for a second place asking for a decision issue is gone. | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
@@ -415,7 +415,7 @@ _Highest score first: priority + idle days × 10 + value + 500 per brief waiting
 | desk-tools | 28 [exec:strong] | verified | 1090 | 0 | 9d | worker | a builder mends what waits: check 4: The new tests don't have all the cases of the old ones yet. | 2026-12-18 assay-verifier-app[bot] @ 5e66e739c | — |
 | statusgen | 50 [exec:strong] | implemented | 1080 | 0 | 8d | worker | fix, cite medici-finance/assay#9063; then run checks 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 again | 2026-12-20 assay-verifier-app[bot] @ b9e66accc | — |
 | statusgen | 18 | verified | 1060 | 0 | 6d | worker | a builder mends what waits: check 2: When a scan closes a file because of an excluded label, it still says to set its gate to human. | 2026-12-21 assay-verifier-app[bot] @ 80269c92d | — |
-| statusgen | 26 [exec:strong] | verified | 1060 | 0 | 6d | worker | a builder mends what waits: check 1: The new statusgen doesn't write down yet how long its runs take, and the times of the single steps won't come back.; check 2: The new statusgen reads everything once in each run, so there is no reuse to test.; check 3: The new statusgen doesn't write down yet how long its runs take. | 2026-12-19 assay-verifier-app[bot] @ 1fa651460 | — |
+| statusgen | 26 [exec:strong] | verified | 1060 | 0 | 7d | worker | a builder mends what waits: check 1: The new statusgen doesn't write down yet how long its runs take, and the times of the single steps won't come back.; check 2: The new statusgen reads everything once in each run, so there is no reuse to test.; check 3: The new statusgen doesn't write down yet how long its runs take. | 2026-12-19 assay-verifier-app[bot] @ 1fa651460 | — |
 
 ### Environment-blocked (42)
 
@@ -520,7 +520,7 @@ _Highest score first: priority + idle days × 10 + value + 500 per brief waiting
 | quality | 19 [exec:strong] | verified | 1300 | 0 | 43d | CI auto-flip | none; stuck after one main run → file | 2026-11-02 assay-verifier-app[bot] @ 2c6c21336 | — |
 | statusgen | 21 [exec:strong] | verified | 1300 | 0 | 43d | CI auto-flip | none; stuck after one main run → file | 2026-11-11 assay-verifier-app[bot] @ b856f281f | — |
 | desk-tools | 68 [exec:strong] | verified | 1090 | 0 | 9d | CI auto-flip | none; stuck after one main run → file | 2026-12-18 assay-verifier-app[bot] @ 5e66e739c | — |
-| desk-supervision | 26 [exec:strong] | implemented | 1000 | 0 | <1h | verify runner | none | — | — |
+| desk-supervision | 26 [exec:strong] | implemented | 1000 | 0 | 1h | verify runner | none | — | — |
 
 ### Desk-actionable (57)
 
@@ -624,7 +624,7 @@ _Highest score first: priority + idle days × 10 + value + 500 per brief waiting
 | verification-handoff | 43d | 01 |
 | windows-port | 43d | 03 |
 | tool-refactoring | 38d | 06 |
-| intake-class-routing | 33d | 02 |
+| intake-class-routing | 34d | 02 |
 | verifyrun-services | 22d | 02 |
 | comms-core | 12d | 02 |
 
