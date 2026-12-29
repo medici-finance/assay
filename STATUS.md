@@ -14,7 +14,7 @@ _Repo: `medici-finance/assay`. Other repositories have their own board._
 | [apps-installer](docs/streams/apps-installer/README.md) | P1 | active | 2/10 | 2026-12-28 | — |
 | [build-less-brittle](docs/streams/build-less-brittle/README.md) | P0 | active | 8/14 | 2026-12-28 | 1 withdrawn |
 | [cell-api](docs/streams/cell-api/README.md) | P2 | active | 0/11 | 2026-12-28 | — |
-| [cellctl-windows](docs/streams/cellctl-windows/README.md) | P1 | active | 0/8 | 2026-11-06 | — |
+| [cellctl-windows](docs/streams/cellctl-windows/README.md) | P1 | active | 0/8 | 2026-12-28 | — |
 | [comms-core](docs/streams/comms-core/README.md) | P1 | active | 1/4 | 2026-12-16 | — |
 | [composability](docs/streams/composability/README.md) | P2 | active | 3/6 | 2026-12-05 | — |
 | [contributor-trust](docs/streams/contributor-trust/README.md) | P1 | active | 1/9 | 2026-12-28 | — |
@@ -311,11 +311,11 @@ _0 untriaged entries._
 | statusgen/49 | Decision: assay:assay:statusgen:49 — Read the latest Verify run as data at the verified flip, with a two-direction regression corpus | medici-finance/assay#8983 | a builder mends what waits: check 2: The new tests don't compare the reason for each wrong example yet.; check 5: The new program looks at the later runs too, so one case of this check has another answer now.; check 7: The examples for the written form of an account have to be made anew for the new program.; check 8: The old evidence tables have a new reader, and this check's faults have to be planted anew for it.; 1 brief behind it |
 | desktools-v2/76 | decide on #4655: no human ruling is recorded; comment "approve desktools-v2/76 design" on the decision issue, with "Ruling-Subject: assay:assay:desktools-v2:b-76@1 card=none" on the next line and nothing else | #4655 | no other brief waits for it |
 
-## Awaiting verification / review (248: 2 for the driver · 4 only a person can do · 87 for workers · 42 for an operator · 53 runner-pending · 58 for the desk · 2 could-not-check)
+## Awaiting verification / review (248: 2 for the driver · 4 only a person can do · 87 for workers · 41 for an operator · 53 runner-pending · 59 for the desk · 2 could-not-check)
 
 _Highest score first: priority + idle days × 10 + value + 500 per brief waiting on it. `*` closed with no independent run; `‡` closed with a risk-bearing check never run._
 
-> **The desk owes 60 judgements against 128 done.** Drain this queue before starting new work.
+> **The desk owes 61 judgements against 128 done.** Drain this queue before starting new work.
 
 ### Awaiting human gate (2)
 
@@ -414,9 +414,9 @@ _Highest score first: priority + idle days × 10 + value + 500 per brief waiting
 | desk-tools | 28 [exec:strong] | verified | 1090 | 0 | 10d | worker | a builder mends what waits: check 4: The new tests don't have all the cases of the old ones yet. | 2026-12-18 assay-verifier-app[bot] @ 5e66e739c | — |
 | statusgen | 50 [exec:strong] | implemented | 1080 | 0 | 9d | worker | fix, cite medici-finance/assay#9063; then run checks 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 again | 2026-12-20 assay-verifier-app[bot] @ b9e66accc | — |
 | statusgen | 18 | verified | 1060 | 0 | 6d | worker | a builder mends what waits: check 2: When a scan closes a file because of an excluded label, it still says to set its gate to human. | 2026-12-21 assay-verifier-app[bot] @ 80269c92d | — |
-| statusgen | 26 [exec:strong] | verified | 1060 | 0 | 7d | worker | a builder mends what waits: check 1: The new statusgen doesn't write down yet how long its runs take, and the times of the single steps won't come back.; check 2: The new statusgen reads everything once in each run, so there is no reuse to test.; check 3: The new statusgen doesn't write down yet how long its runs take. | 2026-12-19 assay-verifier-app[bot] @ 1fa651460 | — |
+| statusgen | 26 [exec:strong] | verified | 1060 | 0 | 7d | worker | a builder mends what waits: check 1: The new statusgen doesn't write down yet how long its runs take, and the times of the single steps won't come back.; check 2: The new statusgen reads everything once in each run, so there is no reuse to test.; check 3: The new statusgen doesn't write down yet how long its runs take. | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
 
-### Environment-blocked (42)
+### Environment-blocked (41)
 
 | Stream | Brief | Status | Score | _Blocked_ | Age | Owner | Next act | Verified | Reviewed |
 |---|---|---|---|---|---|---|---|---|---|
@@ -435,7 +435,7 @@ _Highest score first: priority + idle days × 10 + value + 500 per brief waiting
 | desk-containers | 17 [exec:strong] | implemented | 8300 | 14 | 43d | operator | run where it can: `Hand-run on a TTY (the witness does not execute this row), in an `env -i` shell whose `HOME`, `CELLS_ROOT` and `TMUX_TMPDIR` are fresh scratch directories under a short temporary path (the tmux socket path has a length limit), so tmux runs a private server and no operator config, roster or cockpit is reached: create a disposable five-role house cell named `dc17` there, with an empty roster, stub harnesses and a local bare clone of this tree as its origin; run `cellctl up dc17 --cockpit tmux --no-attach`; kill the verify-desk lease holder (the pid recorded in the cell's `run/cadence/verify-desk/owner.lock`) and its harness child with SIGKILL; run `cellctl up dc17 --plan`; run `cellctl up dc17 --cockpit tmux --apply` with the plan id that run printed and type the plan's confirm code; then stop the cell with `cellctl down dc17` and delete the three scratch directories` | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
 | forge-neutral | 21 [exec:strong] | implemented | 6800 | 9 | 43d | operator | environment blocker, cite medici-finance/assay#1800; then run checks 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13 again | 2026-09-25 assay-verifier-app[bot] @ 89042b8fc | — |
 | forge-neutral | 02 [exec:strong] | implemented | 6300 | 8 | 43d | operator | environment blocker, cite medici-finance/assay#1800; then run checks 1, 4, 5, 7, 11 again | 2026-09-28 assay-verifier-app[bot] @ e1afb99ac | — |
-| cellctl-windows | 00 [exec:strong] | implemented | 5800 | 7 | 43d | operator | environment blocker, cite medici-finance/assay#2045; then run checks 1, 2, 3, 4, 5, 6, Q1 again | 2026-11-06 assay-verifier-app[bot] @ 7ded00183 | — |
+| cellctl-windows | 00 [exec:strong] | implemented | 5800 | 7 | 43d | operator | run where it can: `cd tools/desk && pwsh -NoProfile -c 'if (-not $IsWindows) { "could-not-check: not a Windows host"; exit 3 }; go test ./internal/celllaunch -run "^TestLaunchSpecRoundTrip$" -count=1 -v; exit $LASTEXITCODE'` | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
 | milestone-support | 06 [exec:strong] | implemented | 4300 | 6 | 43d | operator | environment blocker, cite medici-finance/assay#6656; then run checks 1, 2, F2 again | 2026-11-16 assay-verifier-app[bot] @ 35ddd8767 | — |
 | desk-containers | 27 | implemented | 4120 | 6 | 12d | operator | read whether a person did what medici-finance/assay#9113 asks; that was not read here; then run checks 3, 6, 9, 10a, F1 again | 2026-12-16 assay-verifier-app[bot] @ 5cd822bab | — |
 | graph-execution | 35 [exec:strong] | implemented | 3630 | 3 | 13d | operator | environment blocker, cite medici-finance/assay#4823; then run checks 3, 9, 11, 12, 13, 14, 15 again | 2026-12-18 assay-verifier-app[bot] @ 796b690b4 | — |
@@ -456,7 +456,6 @@ _Highest score first: priority + idle days × 10 + value + 500 per brief waiting
 | desktools-v2 | 22 [exec:strong] | implemented | 1800 | 1 | 43d | operator | environment blocker, cite medici-finance/assay#9215; then run checks 4, 5, 9 again | 2026-12-19 assay-verifier-app[bot] @ e7f2e0e08 | — |
 | desktools-v2 | 23 [exec:strong] | implemented | 1800 | 1 | 43d | operator | environment blocker, cite medici-finance/assay#9274; then run checks 4, 9 again | 2026-12-19 assay-verifier-app[bot] @ e7f2e0e08 | — |
 | windows-port | 15 [exec:strong] | implemented | 1800 | 1 | 43d | operator | environment blocker, cite medici-finance/assay#6547; then run checks 2, 3, 7, 8, 10, Q1 again | 2026-12-19 assay-verifier-app[bot] @ 5ba14d5c4 | — |
-| desk-supervision | 37 [exec:strong] | implemented | 1300 | 0 | 43d | operator | environment blocker, cite medici-finance/assay#6547; then run checks 1, 7, 8, 11, F2 again | 2026-12-18 assay-verifier-app[bot] @ e7de3197d | — |
 | desk-tools | 07 [exec:strong] | implemented | 1300 | 0 | 43d | operator | environment blocker, cite medici-finance/assay#7192; then run checks 12, 13, 14, 15 again | 2026-12-05 assay-verifier-app[bot] @ 9354d68a5 | — |
 | desk-tools | 19 [exec:strong] | implemented | 1300 | 0 | 43d | operator | environment blocker, cite #1491; then run checks 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 again | 2026-09-25 assay-verifier-app[bot] @ | — |
 | desk-tools | 27 [exec:strong] | implemented | 1300 | 0 | 43d | operator | environment blocker, cite medici-finance/assay#4119; then run checks 11, 18, 19, 20 again | 2026-12-19 assay-verifier-app[bot] @ 1fa651460 | — |
@@ -521,7 +520,7 @@ _Highest score first: priority + idle days × 10 + value + 500 per brief waiting
 | desk-tools | 68 [exec:strong] | verified | 1090 | 0 | 10d | CI auto-flip | none; stuck after one main run → file | 2026-12-18 assay-verifier-app[bot] @ 5e66e739c | — |
 | desk-supervision | 26 [exec:strong] | implemented | 1000 | 0 | 15h | verify runner | none | — | — |
 
-### Desk-actionable (58)
+### Desk-actionable (59)
 
 | Stream | Brief | Status | Score | _Blocked_ | Age | Owner | Next act | Verified | Reviewed |
 |---|---|---|---|---|---|---|---|---|---|
@@ -570,6 +569,7 @@ _Highest score first: priority + idle days × 10 + value + 500 per brief waiting
 | desk-supervision | 09 [exec:strong] | implemented | 1300 | 0 | 43d | verify-desk | the changed checks are approved; medici-finance/assay#1185 may still ask a person for more; then run checks 1, 2, 3b, 4, 5, 6, 7, 8, 9, 10, 11, Q1, Q3, Q4 again | 2026-11-26 assay-verifier-app[bot] @ 94ab49cdf | — |
 | desk-supervision | 20 [exec:strong] | implemented | 1300 | 0 | 43d | verify-desk | do what medici-finance/assay#3765 asks; where only a person may, say so there and label it needs-decision; then run checks 1, 2, 3, 4 again | 2026-10-20 assay-verifier-app[bot] @ 14eeef75b | — |
 | desk-supervision | 21 [exec:strong] | implemented | 1300 | 0 | 43d | verify-desk | do what medici-finance/assay#3764 asks; where only a person may, say so there and label it needs-decision; then run checks 1, 2, 3, 4, 5 again | 2026-10-20 assay-verifier-app[bot] @ b1cf3d790 | — |
+| desk-supervision | 37 [exec:strong] | implemented | 1300 | 0 | 43d | verify-desk | say why checks 1 failed, then fix them or run them again | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
 | desk-tools | 18 [exec:strong] | implemented | 1300 | 0 | 43d | verify-desk | run checks 5, 7, 8, 11 again with a witness before sign-off | 2026-10-16 assay-verifier-app[bot] @ | — |
 | desk-tools | 29 [exec:strong] | implemented | 1300 | 0 | 43d | verify-desk | say why checks 9 failed, then fix them or run them again | 2026-11-23 assay-verifier-app[bot] @ 52f341a6e | — |
 | desk-tools | 30 [exec:strong] | implemented | 1300 | 0 | 34d | verify-desk | run checks 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14: no run has answered them as they are written now | — | — |
