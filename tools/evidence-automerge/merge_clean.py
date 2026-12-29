@@ -236,9 +236,11 @@ def reviewed(reviews, head, reviewer, body="", labels=()):
     for review in reviews:
         if not isinstance(review, dict):
             raise ValueError("invalid review")
-        user = review.get("user")
+        user = review.get("user", "")
+        if user is None:
+            continue  # its account is deleted, which can neither approve nor object any more
         if not isinstance(user, dict) or [type(user.get(key)) for key in ("login", "id", "type")] != [str, int, str]:
-            raise ValueError("a review does not say who wrote it (its account may be deleted); a person has to merge this one")
+            raise ValueError("a review does not say who wrote it")
         if not is_app(user, reviewer):
             continue
         if not isinstance(review.get("body"), str) or not isinstance(review.get("submitted_at"), str):

@@ -38,8 +38,8 @@ right before the write. It holds the merge unless all of these are true:
 - the operator's answer names this category. This is the last read before the write.
 
 A refusal is a printed reason and exit 0. Anything that could not be read is exit 1, and
-nothing is merged. That includes a
-review without an author, which a deleted account can leave behind; a person merges that one. The write names the inspected head and the merge method `merge`, so
+nothing is merged. That includes a review whose author has no login, number or type. Only a review of a deleted
+account, where GitHub gives `null` as the author, is passed over: it neither approves nor objects. The write names the inspected head and the merge method `merge`, so
 GitHub refuses it when the head has moved. The helper then reads the merge commit back and
 fails the job unless its second parent is that head. When another merge reached `main`
 first, it starts again from the first read, once. GitHub may still be working out then

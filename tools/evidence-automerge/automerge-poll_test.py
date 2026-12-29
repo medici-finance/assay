@@ -1358,20 +1358,30 @@ class CleanMergeTests(unittest.TestCase):
                     self.reviews[0][lane]["user"] = user
                     self.held(says="review lanes")
 
-    def test_a_review_without_an_author_holds_the_merge(self):
+    def test_a_review_with_an_unreadable_author_holds_the_merge(self):
         later = "2026-10-12T01:00:00Z"
-        for user in (None, "assay-reviewer-app[bot]", {}, *(app("reviewer", **{key: None}) for key in ("login", "id", "type")), app("reviewer", id="12")):
+        for user in ("no key", "assay-reviewer-app[bot]", {}, *(app("reviewer", **{key: None}) for key in ("login", "id", "type")), app("reviewer", id="12")):
             for text, state in (("Verdict: request-changes", "CHANGES_REQUESTED"), ("Security-Review: fail", "CHANGES_REQUESTED"), ("Security-Review: fail", "COMMENTED"),
                                 ("Undeclared-desk-decision: one", "COMMENTED"), ("Looks fine", "COMMENTED")):
                 with self.subTest(user=user, text=text, state=state):
                     self.setUp()
                     self.reviews[0].append(dict(self.review(text, state, later), user=user))
+                    if user == "no key":
+                        del self.reviews[0][-1]["user"]
                     self.held(1, "a review does not say who wrote it")
-        # An account named ghost is not the reviewer.
-        self.setUp()
-        self.reviews[0].append(dict(self.review("Verdict: request-changes", "COMMENTED", later), user={"login": "ghost", "id": 10137, "type": "User"}))
-        self.assertEqual(self.run_merge(), 0)
-        self.assertEqual(len(self.writes()), 1)
+
+    def test_the_review_of_a_deleted_account_does_not_count(self):
+        for text, state in (("Verdict: request-changes", "CHANGES_REQUESTED"), ("Security-Review: fail", "COMMENTED"), ("Undeclared-desk-decision: one", "COMMENTED")):
+            with self.subTest(text=text):
+                self.setUp()
+                self.reviews[0].append(dict(self.review(text, state, "2026-10-12T01:00:00Z"), user=None))
+                self.assertEqual(self.run_merge(), 0)
+                self.assertEqual(len(self.writes()), 1)
+        for lane in (0, 1):
+            with self.subTest(lane=lane):
+                self.setUp()
+                self.reviews[0][lane]["user"] = None
+                self.held(says="review lanes")
 
     def test_main_has_to_ask_for_an_approval_and_for_a_check(self):
         approval, checks = self.rules
