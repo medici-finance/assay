@@ -392,3 +392,13 @@ func TestExportOf(t *testing.T) {
 		t.Errorf("nor all of them: unread = %v", x.Unread)
 	}
 }
+
+func TestARunWithAFailedCheckIsExportedAsFailed(t *testing.T) {
+	b := &tree.Brief{ID: "a/01", Path: "docs/streams/a/brief-01-x.md", Events: []fact.Event{{Kind: fact.KRun, At: ago(1), Brief: "a/01",
+		Run: &fact.Run{Verdict: fact.Held, Checks: []fact.CheckResult{{ID: "1", Result: fact.Fail}}}}}}
+	b.Stream = &tree.Stream{Name: "a", Path: "docs/streams/a", Status: "active", Native: true, Briefs: []*tree.Brief{b}}
+	x := Of(&tree.Tree{Now: ago(0), Repo: "o/r", Streams: []*tree.Stream{b.Stream}, ByID: map[fact.ID]*tree.Brief{b.ID: b}, Config: &tree.Config{}}, Sources{})
+	if len(x.Briefs) != 1 || len(x.Briefs[0].Runs) != 1 || x.Briefs[0].Runs[0].Verdict != fact.Fail {
+		t.Errorf("%+v", x.Briefs)
+	}
+}

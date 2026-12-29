@@ -222,6 +222,15 @@ func failedAt(days int, files ...string) func(*tree.Brief) {
 	}
 }
 
+// calledPass is failedAt for a run in which a check failed and that calls itself a pass.
+func calledPass(days int, files ...string) func(*tree.Brief) {
+	return func(b *tree.Brief) {
+		failedAt(days, files...)(b)
+		b.State.LastRun.Run.Verdict = fact.Pass
+		b.State.LastRun.Run.Checks = []fact.CheckResult{{ID: "1", Result: fact.Fail}}
+	}
+}
+
 // forAPerson is on1 for a brief that a person decides.
 func forAPerson(id fact.ID, f func(*tree.Brief)) func(*tree.Tree) {
 	return both(on1(id, func(b *tree.Brief) { b.Gate = "human" }), on1(id, f))
@@ -352,6 +361,7 @@ var everySayingOfStates = []saying{
 		b.State.LastRun.DateOnly = true
 	}), ""},
 	{"passed before the last change", false, on1("alpha/03", func(b *tree.Brief) { failedAt(6, "x/a.go")(b); b.State.LastRun.Run.Verdict = fact.Pass }), ""},
+	{"a check failed before the last change", false, on1("alpha/03", calledPass(6, "x/a.go")), "failed-then-changed alpha/03 checks | on 2026-10-26 and aaa changed"},
 	{"failed before the change, verified since", false, on1("alpha/04", failedAt(6, "x/a.go")), ""},
 	{"delivered and in work", false, func(t *tree.Tree) { t.Git.Delivered["alpha/01"] = []*tree.Commit{{Hash: "0123456789abc"}} }, "landed alpha/01 state | 012345678 on main"},
 	{"delivered in part", false, func(t *tree.Tree) {
@@ -367,6 +377,8 @@ var everySayingOfStates = []saying{
 		b.State.Result = map[string]fact.CheckResult{b.Checks[0].ID: {ID: b.Checks[0].ID, Result: fact.Fail}}
 	}), "decision-unfiled alpha/03 decision-issue | open the issue"},
 	{"a question after a failure that stands", false, forAPerson("alpha/03", failedAt(4, "x/a.go")), "decision-unfiled alpha/03 decision-issue | open the issue"},
+	{"a question after a check failed", false, forAPerson("alpha/03", calledPass(4, "x/a.go")), "decision-unfiled alpha/03 decision-issue | open the issue"},
+	{"a question after a check failed, now stale", false, forAPerson("alpha/03", calledPass(6, "x/a.go")), "decision-unfiled alpha/03 decision-issue | on 2026-10-26 and aaa changed"},
 	{"a question after a stale failure", false, forAPerson("alpha/03", failedAt(6, "x/a.go")), "decision-unfiled alpha/03 decision-issue | on 2026-10-26 and aaa changed"},
 	{"a stale failure of an issue", false, both(forAPerson("alpha/03", failedAt(4, "x/a.go")), on1("alpha/03", func(b *tree.Brief) { b.Issues = []string{"12"} }), func(t *tree.Tree) {
 		t.Git.Commits = []*tree.Commit{{Hash: "d", Subject: "count again (#120)", At: ago(1), Code: true}, {Hash: "c", Subject: "tell of #12", At: ago(1)}, {Hash: "bbb", Subject: "mend #12", At: ago(2), Code: true}}

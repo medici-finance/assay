@@ -267,8 +267,8 @@ func TestTheDebtOfTheDesk(t *testing.T) {
 		t.Errorf("a paused stream: %+v, %d waiting", b.Debt, len(b.Waiting))
 	}
 	b = Build(world(stream("a", "P1", brief("a/01", fact.Implemented, 1, checks(runs), ran(1, fact.Fail, nil)))), Options{})
-	if b.Debt.Desk != 1 || b.Waiting[0].Bucket != Unchecked {
-		t.Errorf("a failure that nobody explained: %+v, %s", b.Debt, b.Waiting[0].Bucket)
+	if b.Debt.Desk != 0 || b.Waiting[0].Bucket != Rework {
+		t.Errorf("a failure is a worker's, not the desk's: %+v, %s", b.Debt, b.Waiting[0].Bucket)
 	}
 }
 

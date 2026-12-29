@@ -191,10 +191,10 @@ func (a *Against) checks() string {
 
 func against(s fact.State) *Against {
 	e := s.LastRun
-	if s.Status != fact.Verified && s.Status != fact.Done || e == nil || e.Run.Verdict != fact.Fail && e.Run.Verdict != fact.Held {
+	if s.Status != fact.Verified && s.Status != fact.Done || e == nil || e.Run.Outcome() != fact.Fail && e.Run.Outcome() != fact.Held {
 		return nil
 	}
-	a := &Against{Verdict: e.Run.Verdict, At: e.At, Commit: e.Commit, By: e.By.Login}
+	a := &Against{Verdict: e.Run.Outcome(), At: e.At, Commit: e.Commit, By: e.By.Login}
 	for _, r := range e.Run.Checks {
 		if r.Result != fact.Pass {
 			a.Checks = append(a.Checks, r.ID)
