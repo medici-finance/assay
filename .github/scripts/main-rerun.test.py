@@ -285,6 +285,7 @@ def workflow_cases(text):
     yield 'only these two programs may make a user namespace, in a folder of root', named and named[1] == FOLDER + '/{bin/statusgen,unshare}' and all(re.search(rf'(?m)^ *sudo install (-D )?-o root -g root -m 0755 \S+ {FOLDER}/{f}$', code) for f in ('bin/statusgen', 'unshare')) and 'sysctl' not in code
     yield 'they may before it is tried', give < next((n for n, s in enumerate(steps) if '/unshare --user' in s), -1)
     yield 'the checks are run by that statusgen, and find it', f'--statusgen {FOLDER}/bin/statusgen' in last and f'echo {FOLDER}/bin\n' in code
+    yield 'the checks get the files of the commit: sums that the download noted are taken back, and any other change ends it', re.search(r"(?m)^ *done\n *git checkout --quiet -- '\*go\.sum'\n *git diff --stat --exit-code$", code)
     yield 'a download that breaks off is tried again', all('--retry 5 --retry-all-errors' in c for c in re.findall(r'\bcurl .*', code)) and all(c.startswith('again ') for c in re.findall(r'(?:again )?(?:git clone|go mod download)\b', code)) and all('again() {' in s for s in steps if 'again g' in s)
     yield 'the whole Go toolchain is on the path, or the sandbox hides it', re.search(r'echo "\$\{RUNNER_TEMP\}/go-toolchain/go"\n', code)
     yield 'it ends with the script', 'python3 -I .github/scripts/main-rerun.py' in last and all(f'--{f} ' in last for f in ('root', 'part', 'minutes', 'module-cache', 'build-cache'))
@@ -338,6 +339,7 @@ WORKFLOW_BREAKS = [
     ('{bin/statusgen,unshare}', '**'), ('            userns,\n', ''), ('sudo install -D -o root -g root', 'install -D'), ('sudo install -o root -g root', 'sudo install'),
     ('sudo apparmor_parser --replace', 'echo'), ('sudo apparmor_parser --replace /etc/apparmor.d/main-rerun', 'sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0'),
     ('if ! /opt/main-rerun/unshare', 'if ! unshare'), ('--statusgen /opt/main-rerun/bin/statusgen', '--statusgen "${RUNNER_TEMP}/statusgen"'), ('            echo /opt/main-rerun/bin\n', ''),
+    ("          git checkout --quiet -- '*go.sum'\n", ''), ('git diff --stat --exit-code', 'git diff --stat'),
     (' --retry 5 --retry-all-errors', ''), ('again git clone', 'git clone'), ('              again go mod download', '              go mod download'), ('          again go mod download\n', '          go mod download\n'),
     ('          again() { for n', '          once() { for n'), ('            echo "${RUNNER_TEMP}/go-toolchain/go"\n', ''), ('--minutes "$MINUTES"', ''),
     ('      - name: Run the checks again\n', '      - name: Run the checks again\n        if: always()\n'),

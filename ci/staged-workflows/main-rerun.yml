@@ -143,8 +143,10 @@ jobs:
               go list -e -deps -test -f "$foreign" ./... | grep -v '[ ]\|^vendor/' | sort -u | xargs -r go build
             ) || echo "::warning::${mod}: not all that it needs could be built, so its checks are slower"
           done
-          # The checks run on the files of the commit, and nothing here may have changed them.
-          git diff --quiet
+          # The checks run on the files of the commit, and nothing here may have changed them. But go mod
+          # download notes sums in a go.sum that no build asks for: take those back.
+          git checkout --quiet -- '*go.sum'
+          git diff --stat --exit-code
       # Of the variables of this job the script gives statusgen only who is trusted, and statusgen gives
       # a check none but its own. Nothing is recorded: --dry-run, a clone that is thrown away, no right to write.
       - name: Run the checks again
