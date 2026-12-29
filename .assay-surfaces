@@ -7,9 +7,9 @@
 #   - A PR is labelled `surface:core` when ANY changed path matches ANY glob here, and
 #     `surface:std` otherwise. A repo with NO .assay-surfaces file is labelled with neither
 #     (three-state: "no declared surfaces" is never guessed as std).
-#   - The label is ADVISORY — a merge-queue triage aid for the single human merge gate. It
-#     GATES NOTHING. (The fail-closed security gate is a separate, compiled+env mechanism;
-#     this file is not that.)
+#   - The label only ever adds care. A pull request that has it is released only with a passed
+#     security review, and the auto-merge lane does not take one that touches a place named here.
+#     Its absence waives nothing: the compiled risk paths and the roster decide on their own.
 #
 # GLOB SYNTAX (a small, gitignore-flavoured subset — see deskkit.MatchSurfaceGlob)
 #   *   matches any run of characters within one path segment (e.g. *guard* matches
@@ -17,16 +17,80 @@
 #   **  as a whole path segment matches zero or more segments (e.g. dir/** matches
 #       everything under dir/, at any depth, and **/x matches x at any depth).
 #
-# The globs below name THIS repository's real risk surfaces: CI workflow definitions, the
-# advisory guardrails doc, the guard command tools, and the git hooks. (An adopter repo
-# supplies its own surfaces; the labeler reads whatever this file declares and never bakes
-# any one repo's layout into the tool.)
+# `deskinbox merge` reads this file from the default branch, too: it marks a pull request that touches
+# a place named here, and its answer `all` never takes it. It needs its own number, or `everything` after
+# it was named again. (An adopter repo supplies its own surfaces; the tools read whatever this file
+# declares and never bake any one repo's layout in.)
+#
+# A path is named here when it decides, checks, merges, signs, builds or ships something, or tells
+# agents what to do. Add a new one in the pull request that creates it.
 
-.github/workflows/**
-.claude/guardrails/**
-tools/desk/cmd/*guard*/**
-tools/desk/hooks/**
+# This file: a change that weakens it would otherwise be judged by the copy it weakens.
+.assay-surfaces
+
+# Workflows, also the staged ones, and what they run.
+.github/**
+actions/**
+ci/**
+
+# What agents read as their instructions, and the driver's orders and decisions.
+.claude/**
+.claude-plugin/**
+.cursor/**
+.cursor-plugin/**
+plugins/**
+**/AGENTS.md
+**/CLAUDE.md
+**/SKILL.md
+docs/brief-rules.md
+docs/orders/**
+docs/decisions/**
+
+# The code of the gates, the desks and their logins.
+tools/**
+statusgen/**
+qualgen/**
+verifyctl/**
+workflow/**
+drainloop/**
+loopadmin/**
+deskcore/**
+deskd/**
+gitcore/**
+gitquiet/**
+forgeread/**
+comms/**
+workspace/**
+perfrec/**
+perfdata/**
+
+# What builds and ships.
+Makefile
+**/Dockerfile
+images/**
+containers/**
+components/**
+migrations/**
+providers/**
+schemas/**
+scripts/**
+
+# What the checks are told.
+test/**
+tests/**
+fixtures/**
+topology.yaml
+freshness.yaml
+cellconfig/**
+.gitleaks.toml
+.leakshape-allow.yaml
+.golangci.yml
 
 # The external vulnerability scanner builds and acts on these; an edit changes what an
 # outside service executes and what it is told to skip (oss-scanner enrollment).
 .oss-scanner/**
+
+# What may change without a person writing it, and what stands between a release and its approval.
+.assay-repin.yaml
+tools/release/gate.py
+tools/release/release-train.yml.patch

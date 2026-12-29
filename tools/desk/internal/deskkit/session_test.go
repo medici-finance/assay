@@ -53,6 +53,7 @@ var sessionEnvReaders = map[string]string{
 	"cellctl/helper_custody.go":    "launcher: sets the variable for a child, resolves no name",
 	"cellctl/launch.go":            "launcher: sets the variable for a child, resolves no name",
 	"cellctl/scratch_launch.go":    "reads the launched session's own value for scratch ownership; no --session flag is in play",
+	"deskinbox/merge.go":           "asks only whether a session is there at all, and refuses then; it uses no session's name and has no --session flag",
 }
 
 // regression: #6147
