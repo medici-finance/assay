@@ -124,7 +124,7 @@ func passesAll(b *tree.Brief, r *fact.Run) bool {
 		}
 		some = true
 		if !slices.ContainsFunc(r.Checks, func(x fact.CheckResult) bool {
-			return x.ID == c.ID && x.Result == fact.Pass && (x.Hash == "" || x.Hash == c.Hash())
+			return x.ID == c.ID && x.Result == fact.Pass && x.Hash == c.Hash()
 		}) {
 			return false
 		}
@@ -252,16 +252,21 @@ func (w *waiting) unblocked() bool {
 }
 
 // toRepeat is every check without an answer, or all that a run can answer where only the run as a whole
-// failed.
+// failed. Where every check is for a person, it is all of those.
 func (w *waiting) toRepeat() string {
 	if len(w.unrun) > 0 {
 		return w.unanswered()
 	}
-	var out []string
+	var out, people []string
 	for _, c := range w.b.Checks {
-		if c.Class != "human" {
+		if c.Class == "human" {
+			people = append(people, c.ID)
+		} else {
 			out = append(out, c.ID)
 		}
+	}
+	if len(out) == 0 {
+		out = people
 	}
 	return strings.Join(out, ", ")
 }

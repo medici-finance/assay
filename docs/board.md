@@ -33,7 +33,8 @@ differently from a missing one.
 - **A failure is an answer.** A run in which a check failed has failed, whatever the run calls itself, and
   is never shown as could-not-check. Where nothing says what blocks it, the row names the failed checks and
   is the worker's: the work is wrong, or the check is. The failure is over once each of those checks has
-  passed. A sign-off from before stays, with the run beside it.
+  passed. A failed check that the brief no longer has is out of the way once a later run has passed all
+  the others. A sign-off from before stays, with the run beside it.
 - **A hold is not a failure.** After a hold that nobody explained, running the check again only repeats
   it. The desk explains it first.
 - **A person's own act** (`human-action`) needs an issue or a line that says it was done. Until then it is
