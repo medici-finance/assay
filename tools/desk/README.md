@@ -2181,7 +2181,9 @@ be asked: a hold and a limit stay, a job and an order of work wait. Work that ru
 `statusgen --lint` (`order-reads`) finds a file that does not read before it is merged.
 
 A workflow of the repository can ask with `internal/orders/check`, which needs only the job's token. No
-live workflow does yet.
+live workflow does yet. For a pull request it goes by the rules of `deskinbox merge` (see "Merging from one list"): it
+exits 5, with the reason, when the pull request is held, may be about something held, or names an issue or a brief in a
+way that can't be read. A person can still merge that one. While only releases are held, it does not read the pull request.
 It sees the orders of its own repository, so an order about a pull request or a release that a
 workflow handles belongs into that repository. An `installed` end never comes there, because a workflow
 has no installed tools: such a hold stays in the check until the driver removes it.
@@ -2189,8 +2191,8 @@ has no installed tools: such a hold stays in the check until the driver removes 
 Limits: an order holds what it names on every machine that has the repository with the order. A machine
 without that repository does not know the hold, so put a hold into the repository whose work it names.
 Who changed the folder is known for changes that reach main through a pull request; main has to be
-protected against direct and forced pushes, and against merges by fast-forward. A dispatch that names only a pull request (`--pr`) is stopped by a hold on that pull request,
-not by one on its brief. A limit lowers the numbers that a desk works from; no dispatch is refused because
+protected against direct and forced pushes, and against merges by fast-forward. A dispatch on a pull request (`--pr`) is stopped by a hold on that pull request and on what it is linked to
+or names in a line such as `Issue:` or `Brief:`. If it only mentions something held, or such a line can't be read, `deskdispatch` prints that and goes on. A limit lowers the numbers that a desk works from; no dispatch is refused because
 of it, except by the repair admission, and `cellctl` does not read it. After more than ten changes of the folder in a row that
 the driver did not merge, no new work starts until he merges one. A file that does not read and that somebody else
 merged stops new work until then too, also when it is mended. `order-reads` looks at

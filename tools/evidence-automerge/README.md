@@ -33,8 +33,10 @@ right before the write. It holds the merge unless all of these are true:
 - every check at the head has finished and none failed. For `evidence`, `leak-sweep` must be there if `main` requires it. For `versions`, every check that
   `main` requires, or that the workflow names in `REQUIRED_CHECKS`, must be there and
   successful: a missing, skipped or neutral one holds the merge, and so does an empty list;
-- it touches nothing under `docs/orders/`, and no order on `main` holds it. The workflow builds the reader of the orders as soon as
-  `main` has it; without a reader, any order there holds every merge of the lane;
+- it touches nothing under `docs/orders/`, and no order on `main` holds it or what it is about. The reader of the orders answers that
+  by the rules of [`deskinbox merge`](../desk/README.md#merging-from-one-list): a pull request that is held, that may
+  be about something held, or that names an issue or a brief in a way that can't be read waits for a person. The
+  workflow builds the reader as soon as `main` has it; without one, any order there holds every merge of the lane;
 - the operator's answer names this category. This is the last read before the write.
 
 A refusal is a printed reason and exit 0. Anything that could not be read is exit 1, and

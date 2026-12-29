@@ -37,7 +37,7 @@ var ciTokenConstructorAllow = map[string]string{
 	"internal/orders/check/main.go:run": "asks for a workflow whether a standing order holds a pull request or the " +
 		"release, and no desk custody exists there. It has the gates of deskread's CI path (CI job, numeric run id, " +
 		"not pull_request_target, installation-token shape, the job's own repository), takes the token from " +
-		"ORDERS_TOKEN only, and does no other reads than those of the orders",
+		"ORDERS_TOKEN only, and does no other reads than those of the orders and of the pull request in question",
 }
 
 // scanCITokenConstructorUse walks the non-test Go files under root and returns the "<rel>:<func>"

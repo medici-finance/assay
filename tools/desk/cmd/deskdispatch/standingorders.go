@@ -33,6 +33,20 @@ func namesOf(repo string, o dispatchOpts) []string {
 	return names
 }
 
+// orderForge is the forge that heldPull reads the pull request from. Tests replace it.
+var orderForge = func(repo deskkit.ForgeRepo, kit string) (deskkit.Forge, error) {
+	f, _, err := deskkit.ResolveForge(repo, stampRoleForKit(kit))
+	return f, err
+}
+
+func heldPull(list *orders.List, o dispatchOpts, desk, repo string) ([]string, error) {
+	fr, err := forgeRepoOf(repo)
+	if err != nil {
+		return nil, deskkit.Unverifiable(err.Error(), err)
+	}
+	return list.HoldPull(desk, fr, o.pr, func() (deskkit.Forge, error) { return orderForge(fr, o.kit) })
+}
+
 // orderAdmit refuses, before the claim, work that an order holds, and any work while the orders cannot
 // be read. A dry run reads no forge, so it says nothing about them.
 func orderAdmit(o dispatchOpts, plan dispatchPlan) error {
@@ -51,7 +65,16 @@ func orderAdmit(o dispatchOpts, plan dispatchPlan) error {
 	role, _ := kitRole(o.kit)
 	list := standingOrders(toolName)
 	_, _ = fmt.Fprint(os.Stderr, list.NotRead())
-	if err := list.Start(kitDesk[role], []string{tracking, plan.repo}, names...); err != nil {
+	err := list.Start(kitDesk[role], []string{tracking, plan.repo}, names...)
+	if err == nil && o.pr > 0 {
+		// What the pull request says it is about can be held, too. A mere mention only gets a line here.
+		var about []string
+		about, err = heldPull(list, o, kitDesk[role], plan.repo)
+		for _, why := range about {
+			_, _ = fmt.Fprintf(os.Stderr, "ORDERS %s#%d: %s\n", plan.repo, o.pr, why)
+		}
+	}
+	if err != nil {
 		e := deskkit.Refused(fmt.Sprintf("step %s: %v Nothing was claimed and no worktree was created.", stepClaimAcquire, err))
 		e.Code = deskkit.ExitCodeOf(err)
 		return e

@@ -70,6 +70,46 @@ func TestOrdersStopADispatch(t *testing.T) {
 	}
 }
 
+type orderPull struct {
+	deskkit.Forge
+	pr *deskkit.PullRequest
+}
+
+func (f orderPull) GetPullRequest(deskkit.ForgeRepo, int) (*deskkit.PullRequest, error) {
+	return f.pr, nil
+}
+
+// A dispatch on a pull request is also stopped by what its description names. A mention is only said.
+func TestOrdersAreAskedForWhatAPullRequestNames(t *testing.T) {
+	const item = "example-org/tracker:example-stream/07"
+	old := orderForge
+	t.Cleanup(func() { orderForge = old })
+	for name, c := range map[string]struct {
+		pr   *deskkit.PullRequest
+		code int
+		says string
+	}{
+		"its brief":     {&deskkit.PullRequest{Body: "Brief: example-stream/07"}, deskkit.ExitRefused, ""},
+		"a mention":     {&deskkit.PullRequest{Title: "After example-stream/07"}, deskkit.ExitOK, "ORDERS " + allowedRepo + "#5: may be about " + item},
+		"another brief": {&deskkit.PullRequest{Body: "Brief: example-stream/08"}, deskkit.ExitOK, ""},
+		"unread":        {nil, deskkit.ExitUnverifiable, ""},
+	} {
+		useOrders(t, nil, format.Order{Kind: format.Hold, Items: format.Words{item}, For: format.Words{"review-desk"}})
+		asked := ""
+		orderForge = func(_ deskkit.ForgeRepo, kit string) (deskkit.Forge, error) {
+			asked = kit
+			return orderPull{pr: c.pr}, nil
+		}
+		var err error
+		said := captureStderr(t, func() {
+			err = orderAdmit(dispatchOpts{item: "pr-5", kit: "review", pr: 5}, dispatchPlan{repo: allowedRepo})
+		})
+		if deskkit.ExitCodeOf(err) != c.code || !strings.Contains(said, c.says) || (said != "") != (c.says != "") || asked != "review" {
+			t.Errorf("%s: %v, asked %q\n%s", name, err, asked, said)
+		}
+	}
+}
+
 // The reservation of the worker desk is kept out of the lanes that a limit leaves.
 func TestReservationFollowsALimit(t *testing.T) {
 	(&stub{}).install(t)

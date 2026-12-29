@@ -7,8 +7,10 @@
 //
 // (`go run` would turn every exit into 1.)
 //
-// Exit 0: nothing holds it. Exit 5: an order does, and standard output says which. Any other exit: that
-// could not be checked, so the caller must not go on.
+// Exit 0: nothing holds it. Exit 5: standard output says why it is left to a person: an order holds it, or
+// it may be about something that an order holds, or it names an issue or a brief in a way that can't be
+// read while an order holds one. Any other exit: that could not be checked, so the caller must not go on.
+// While an order holds more than a release, the pull request is read for that, as `deskinbox merge` does.
 //
 // It reads GITHUB_REPOSITORY, the job's token from ORDERS_TOKEN, and the driver from ASSAY_BLESS_LOGIN.
 // The token is sent to this one repository and only read with. The checkout needs its whole history
@@ -60,16 +62,31 @@ func run(args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintln(stderr, "could not check:", err)
 		return deskkit.ExitUnverifiable
 	}
-	err := orders.Load(orders.Options{
+	forge := func(r deskkit.ForgeRepo) (deskkit.Forge, error) {
+		f, _, err := deskkit.ReadOnlyForgeForCIToken(r, repo, token)
+		return f, err
+	}
+	list := orders.Load(orders.Options{
 		Roots:  []deskkit.RootConfig{{Repo: repo, Path: "."}},
 		Driver: deskkit.IsBlessAuthorityIDStrict,
 		Now:    time.Now(),
 		Strict: true,
-		Forge: func(r deskkit.ForgeRepo) (orders.Forge, error) {
-			f, _, err := deskkit.ReadOnlyForgeForCIToken(r, repo, token)
-			return f, err
-		},
-	}).Hold("", fs.Args()...)
+		Forge:  func(r deskkit.ForgeRepo) (orders.Forge, error) { return forge(r) },
+	})
+	err := list.Hold("", fs.Args()...)
+	owner, name, _ := strings.Cut(repo, "/")
+	of := deskkit.ForgeRepo{Owner: owner, Name: name}
+	for _, item := range fs.Args() {
+		_, number, _ := strings.Cut(item, "#")
+		n, _ := strconv.Atoi(number)
+		if err != nil || n == 0 {
+			continue
+		}
+		var why []string
+		if why, err = list.HoldPull("", of, n, func() (deskkit.Forge, error) { return forge(of) }); err == nil && len(why) > 0 {
+			err = deskkit.Refused(item + " is left to a person: " + strings.Join(why, "; "))
+		}
+	}
 	if err == nil {
 		return deskkit.ExitOK
 	}
