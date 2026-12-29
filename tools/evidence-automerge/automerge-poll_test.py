@@ -1367,7 +1367,7 @@ class CleanMergeTests(unittest.TestCase):
                     self.setUp()
                     self.reviews[0].append(dict(self.review(text, state, later), user=user))
                     self.held(1, "a review does not say who wrote it")
-        # GitHub shows a deleted account as this one.
+        # An account named ghost is not the reviewer.
         self.setUp()
         self.reviews[0].append(dict(self.review("Verdict: request-changes", "COMMENTED", later), user={"login": "ghost", "id": 10137, "type": "User"}))
         self.assertEqual(self.run_merge(), 0)

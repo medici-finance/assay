@@ -17,9 +17,9 @@ Another operator's repository gets the same helper through
 
 **Whose Apps** these are says the variable `ASSAY_TRUSTED_BOT_SLUGS`, in the roles `verifier`, `reviewer` and
 `release`, as `role=slug:number`. The helper compares the login and the account number. A role that is missing, named
-twice, incomplete or shared with another role is an error that names the role, and nothing merges. So is, by its
-own name, an entry of anybody that is not spelled `[role=][forge:]name[:number]`: the desks also read `@name` or
-`012`, and there one App could pass for two.
+twice, incomplete or shared with another role is an error that names the role, and nothing merges. An entry
+in another spelling than `[role=][forge:]name[:number]`, whoever's it is, is an error that names the entry. The desks
+also read `@name` or `012`; the lane does not, so that it can't miss an App that stands there twice.
 
 Everything else is the same for both. The helper reads the pull request, its files, its
 reviews and its checks, compares the content, and then does all of it a second time
@@ -38,7 +38,8 @@ right before the write. It holds the merge unless all of these are true:
 - the operator's answer names this category. This is the last read before the write.
 
 A refusal is a printed reason and exit 0. Anything that could not be read is exit 1, and
-nothing is merged. The write names the inspected head and the merge method `merge`, so
+nothing is merged. That includes a
+review without an author, which a deleted account can leave behind; a person merges that one. The write names the inspected head and the merge method `merge`, so
 GitHub refuses it when the head has moved. The helper then reads the merge commit back and
 fails the job unless its second parent is that head. When another merge reached `main`
 first, it starts again from the first read, once. GitHub may still be working out then
