@@ -64,8 +64,8 @@
     {
       "name": "#7096: mergeable UNKNOWN is judged at once instead of re-read (reddens TestBackstopMergeableUnknownSettles)",
       "file": "internal/deskkit/readybackstop.go",
-      "old": "\t\tif !req.mergeableUnsettled() {\n\t\t\treturn req.unmet(), false",
-      "new": "\t\tif true {\n\t\t\treturn req.unmet(), false"
+      "old": "\t\tif !req.mergeableUnsettled() {\n\t\t\treturn req.unmet(), req, false",
+      "new": "\t\tif true {\n\t\t\treturn req.unmet(), req, false"
     },
     {
       "name": "#7096: the revert marker records no cause (every revert reads legacy — reddens TestBackstopRevertRecordsCause)",
