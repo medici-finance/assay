@@ -55,6 +55,7 @@ func TestTheBranchOfAFinishedPullRequestIsNoClaim(t *testing.T) {
 		return tree.BranchPR{Number: n, Branch: branch, State: state, Commit: commit, From: from}
 	}
 	merged := pr(3, "MERGED", "aa", "same")
+	into := func(commit string) tree.BranchPR { p := pr(3, "MERGED", "cc", "same"); p.Merge = commit; return p }
 	for name, c := range map[string]struct {
 		made    []tree.BranchPR
 		unread  bool
@@ -66,7 +67,9 @@ func TestTheBranchOfAFinishedPullRequestIsNoClaim(t *testing.T) {
 		"merged":                         {made: []tree.BranchPR{merged}, tip: "aa", over: true},
 		"closed":                         {made: []tree.BranchPR{pr(3, "CLOSED", "AA", "same")}, tip: "aa", over: true},
 		"merged, older ones not read":    {made: []tree.BranchPR{merged}, missing: map[string]string{tree.OlderBranchPRs: "x"}, tip: "aa", over: true},
-		"merged, but not here":           {made: []tree.BranchPR{pr(3, "MERGED", "cc", "same")}, tip: "cc", said: "the merge of pull request #3 is not in this history (a/01)"},
+		"merged by a commit of its own":  {made: []tree.BranchPR{into("aa")}, tip: "cc", over: true},
+		"merged, but not here":           {made: []tree.BranchPR{into("dd")}, tip: "cc", said: "the merge of pull request #3 is not in this history (a/01)"},
+		"nobody read what it made":       {made: []tree.BranchPR{into("")}, tip: "cc", said: "the merge of pull request #3 made was not read, and the head of that request is not in this history (a/01)"},
 		"an older one is open":           {made: []tree.BranchPR{pr(2, "OPEN", "aa", "same"), merged}, tip: "aa"},
 		"one of unknown origin is open":  {made: []tree.BranchPR{merged, pr(4, "OPEN", "aa", "")}, tip: "aa"},
 		"pushed after the merge":         {made: []tree.BranchPR{merged}, tip: "bb"},

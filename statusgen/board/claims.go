@@ -109,6 +109,9 @@ func finished(f *tree.Forge, g *tree.Git, branch string) (over bool, why string)
 	if !strings.EqualFold(last.Commit, tip) {
 		return false, ""
 	} else if last.State == "MERGED" && !here(g, last) {
+		if last.Merge == "" {
+			return false, "the commit that the merge of pull request #" + strconv.Itoa(last.Number) + " made was not read, and the head of that request is not in this history"
+		}
 		return false, "the merge of pull request #" + strconv.Itoa(last.Number) + " is not in this history"
 	}
 	return true, ""
