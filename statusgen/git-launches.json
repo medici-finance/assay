@@ -23,11 +23,6 @@
    "why": "the scan may only write in a worktree of its own",
    "owner": "statusgen/cli"
   },
-  "cli-landing-method": {
-   "operation": "list what a landing changes",
-   "why": "only records and generated tables may go straight to main",
-   "owner": "statusgen/cli"
-  },
   "cli-load-method": {
    "operation": "read branches and who commits",
    "why": "the name of the committer decides what the caller may do",
@@ -48,35 +43,10 @@
    "why": "a view of an old main would plan work that is done already",
    "owner": "statusgen/cli"
   },
-  "cli-pod-method": {
-   "operation": "run the operator's hook that starts and stops a service",
-   "why": "the operator names the program on the command line; it is not git",
-   "owner": "statusgen/cli"
-  },
   "cli-run-method": {
    "operation": "resolve the commits of a run",
    "why": "a record is only written for a commit that belongs to the branch",
    "owner": "statusgen/cli"
-  },
-  "cli-run-run": {
-   "operation": "read where the main branch is",
-   "why": "a pass counts only for a commit that has landed",
-   "owner": "statusgen/cli"
-  },
-  "cli-run-runx": {
-   "operation": "see whether the commit that ran has landed",
-   "why": "a pass counts only for a commit that has landed",
-   "owner": "statusgen/cli"
-  },
-  "convert-withdrawn-open": {
-   "operation": "read many old pages in one go",
-   "why": "one process answers for all of them",
-   "owner": "statusgen/convert"
-  },
-  "convert-withdrawn-steps": {
-   "operation": "list the versions of each brief's page",
-   "why": "a fail that somebody else took out of a table is put back",
-   "owner": "statusgen/convert"
   },
   "internal-gitlaunch-main-baselinegit": {
    "operation": "this guard reads its own earlier list",
@@ -92,36 +62,6 @@
    "operation": "ask which branch this is",
    "why": "generated files may only be written on the default branch",
    "owner": "statusgen/record"
-  },
-  "runner-answers-method": {
-   "operation": "read the file that an answer points to, at the judged commit",
-   "why": "the lines that an answer names must exist in the commit itself, not in the checkout",
-   "owner": "statusgen/runner"
-  },
-  "runner-base-methodx": {
-   "operation": "list what the judged commit holds, with modes",
-   "why": "a script must be a plain file there, not a link",
-   "owner": "statusgen/runner"
-  },
-  "runner-base-methodxx": {
-   "operation": "resolve the default branch of the origin",
-   "why": "a branch of that name that only this clone has proves nothing",
-   "owner": "statusgen/runner"
-  },
-  "runner-base-methodxxx": {
-   "operation": "see whether the judged commit has landed",
-   "why": "only landed scripts may have the login of the cluster",
-   "owner": "statusgen/runner"
-  },
-  "runner-base-methodxxxx": {
-   "operation": "read the list of cluster scripts on the default branch",
-   "why": "a change cannot put its own script on the list",
-   "owner": "statusgen/runner"
-  },
-  "runner-base-methodxxxxx": {
-   "operation": "read the scripts of a commit",
-   "why": "a script that the parent lacks explains a failure there",
-   "owner": "statusgen/runner"
   },
   "runner-export-defaultbranch": {
    "operation": "find the default branch",
@@ -173,31 +113,6 @@
    "why": "a record names the full commit and tree it stands for",
    "owner": "statusgen/runner"
   },
-  "runner-export-received": {
-   "operation": "make an empty repository for the export",
-   "why": "no template and no hook of the host comes along",
-   "owner": "statusgen/runner"
-  },
-  "runner-export-receivedx": {
-   "operation": "take the commit over as from a network",
-   "why": "git then checks every object against its name",
-   "owner": "statusgen/runner"
-  },
-  "runner-folders-userHome": {
-   "operation": "ask the system for the home of a user, with getent",
-   "why": "Go's own lookup falls back to HOME, which anybody can set",
-   "owner": "statusgen/runner"
-  },
-  "runner-modules-method": {
-   "operation": "list the go.mod and go.sum files of the commit",
-   "why": "modules are fetched for what the commit names, not for what lies in the checkout",
-   "owner": "statusgen/runner"
-  },
-  "runner-modules-methodx": {
-   "operation": "read one go.mod or go.sum of the commit",
-   "why": "modules are fetched for what the commit names, not for what lies in the checkout",
-   "owner": "statusgen/runner"
-  },
   "runner-sandbox_other-execreaped": {
    "operation": "start the shell of a check",
    "why": "the program is the shell the check asks for; this file is only built where there is no Linux sandbox",
@@ -223,19 +138,9 @@
    "why": "the older records are the table rows as they stood",
    "owner": "statusgen/tree"
   },
-  "tree-edits-method": {
-   "operation": "find the changes of check scripts since the first version of the checks",
-   "why": "a script may change while the brief is not touched",
-   "owner": "statusgen/tree"
-  },
   "tree-edits-method-checkedits": {
    "operation": "read the earlier texts of a brief",
    "why": "a check that was reworded after the delivery has to be seen",
-   "owner": "statusgen/tree"
-  },
-  "tree-edits-methodx": {
-   "operation": "read the order of the commits in between",
-   "why": "the versions of brief and scripts are put in one row",
    "owner": "statusgen/tree"
   },
   "tree-history": {
@@ -243,29 +148,19 @@
    "why": "lead times, deliveries and the merge base come from it",
    "owner": "statusgen/tree"
   },
-  "tree-history-files": {
-   "operation": "compare the commits of the history with their parents",
-   "why": "that takes git most of the time of a load, so several do it, each for a thousand commits",
-   "owner": "statusgen/tree"
-  },
   "tree-history-none": {
    "operation": "see whether there is a commit at all",
    "why": "only git can tell a repository before its first commit from a history that it failed to read",
    "owner": "statusgen/tree"
   },
+  "tree-history-files": {
+   "operation": "compare the commits of the history with their parents",
+   "why": "that takes git most of the time of a load, so several do it, each for a thousand commits",
+   "owner": "statusgen/tree"
+  },
   "tree-load-load": {
    "operation": "read the address of origin",
    "why": "the repository says who it is",
-   "owner": "statusgen/tree"
-  },
-  "tree-load-method": {
-   "operation": "read what the outcome log has lost",
-   "why": "a fail that was dropped from the log is still a fail",
-   "owner": "statusgen/tree"
-  },
-  "tree-origin-Origin": {
-   "operation": "read the address of origin",
-   "why": "the repository says who it is; --local, so that a variable cannot say something else",
    "owner": "statusgen/tree"
   },
   "tree-owners": {
@@ -311,6 +206,111 @@
   "tree-versions-method-versions": {
    "operation": "read the earlier versions of a directory",
    "why": "records are compared with what was committed before",
+   "owner": "statusgen/tree"
+  },
+  "cli-pod-method": {
+   "operation": "run the operator's hook that starts and stops a service",
+   "why": "the operator names the program on the command line; it is not git",
+   "owner": "statusgen/cli"
+  },
+  "cli-run-run": {
+   "operation": "read where the main branch is",
+   "why": "a pass counts only for a commit that has landed",
+   "owner": "statusgen/cli"
+  },
+  "cli-run-runx": {
+   "operation": "see whether the commit that ran has landed",
+   "why": "a pass counts only for a commit that has landed",
+   "owner": "statusgen/cli"
+  },
+  "runner-base-methodx": {
+   "operation": "list what the judged commit holds, with modes",
+   "why": "a script must be a plain file there, not a link",
+   "owner": "statusgen/runner"
+  },
+  "runner-export-received": {
+   "operation": "make an empty repository for the export",
+   "why": "no template and no hook of the host comes along",
+   "owner": "statusgen/runner"
+  },
+  "runner-export-receivedx": {
+   "operation": "take the commit over as from a network",
+   "why": "git then checks every object against its name",
+   "owner": "statusgen/runner"
+  },
+  "runner-modules-method": {
+   "operation": "list the go.mod and go.sum files of the commit",
+   "why": "modules are fetched for what the commit names, not for what lies in the checkout",
+   "owner": "statusgen/runner"
+  },
+  "runner-modules-methodx": {
+   "operation": "read one go.mod or go.sum of the commit",
+   "why": "modules are fetched for what the commit names, not for what lies in the checkout",
+   "owner": "statusgen/runner"
+  },
+  "tree-edits-method": {
+   "operation": "find the changes of check scripts since the first version of the checks",
+   "why": "a script may change while the brief is not touched",
+   "owner": "statusgen/tree"
+  },
+  "tree-edits-methodx": {
+   "operation": "read the order of the commits in between",
+   "why": "the versions of brief and scripts are put in one row",
+   "owner": "statusgen/tree"
+  },
+  "tree-origin-Origin": {
+   "operation": "read the address of origin",
+   "why": "the repository says who it is; --local, so that a variable cannot say something else",
+   "owner": "statusgen/tree"
+  },
+  "runner-answers-method": {
+   "operation": "read the file that an answer points to, at the judged commit",
+   "why": "the lines that an answer names must exist in the commit itself, not in the checkout",
+   "owner": "statusgen/runner"
+  },
+  "runner-base-methodxx": {
+   "operation": "resolve the default branch of the origin",
+   "why": "a branch of that name that only this clone has proves nothing",
+   "owner": "statusgen/runner"
+  },
+  "runner-base-methodxxx": {
+   "operation": "see whether the judged commit has landed",
+   "why": "only landed scripts may have the login of the cluster",
+   "owner": "statusgen/runner"
+  },
+  "runner-base-methodxxxx": {
+   "operation": "read the list of cluster scripts on the default branch",
+   "why": "a change cannot put its own script on the list",
+   "owner": "statusgen/runner"
+  },
+  "cli-landing-method": {
+   "operation": "list what a landing changes",
+   "why": "only records and generated tables may go straight to main",
+   "owner": "statusgen/cli"
+  },
+  "convert-withdrawn-open": {
+   "operation": "read many old pages in one go",
+   "why": "one process answers for all of them",
+   "owner": "statusgen/convert"
+  },
+  "convert-withdrawn-steps": {
+   "operation": "list the versions of each brief's page",
+   "why": "a fail that somebody else took out of a table is put back",
+   "owner": "statusgen/convert"
+  },
+  "runner-base-methodxxxxx": {
+   "operation": "read the scripts of a commit",
+   "why": "a script that the parent lacks explains a failure there",
+   "owner": "statusgen/runner"
+  },
+  "runner-folders-userHome": {
+   "operation": "ask the system for the home of a user, with getent",
+   "why": "Go's own lookup falls back to HOME, which anybody can set",
+   "owner": "statusgen/runner"
+  },
+  "tree-load-method": {
+   "operation": "read what the outcome log has lost",
+   "why": "a fail that was dropped from the log is still a fail",
    "owner": "statusgen/tree"
   }
  },
