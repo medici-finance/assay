@@ -1,0 +1,370 @@
+package worker
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/medici-finance/assay/fleet/internal/api"
+	"github.com/medici-finance/assay/fleet/internal/fakes"
+	"github.com/medici-finance/assay/fleet/internal/redact"
+	"github.com/medici-finance/assay/fleet/internal/testprog"
+)
+
+// memory is a directory that no disk ever sees.
+func memory(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("/dev/shm", "fleet-login-")
+	if err != nil {
+		t.Skip("no directory in memory:", err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	return dir
+}
+
+// keeper takes renewed logins as the controller does, once answer says 200.
+type keeper struct {
+	mu     sync.Mutex
+	got    []string
+	answer func(n int) int
+	n      int
+}
+
+func (k *keeper) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	b, _ := io.ReadAll(r.Body)
+	k.mu.Lock()
+	k.n++
+	code := 200
+	if k.answer != nil {
+		code = k.answer(k.n)
+	}
+	if code == 200 {
+		k.got = append(k.got, string(b))
+	}
+	k.mu.Unlock()
+	if code == 0 {
+		<-r.Context().Done()
+		return
+	}
+	w.WriteHeader(code)
+}
+
+func (k *keeper) last() string {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if len(k.got) == 0 {
+		return ""
+	}
+	return k.got[len(k.got)-1]
+}
+
+// replace puts a new auth.json in the place of the old one, as Codex does.
+func replace(t *testing.T, l *codexLogin, auth string) {
+	t.Helper()
+	if err := os.WriteFile(l.file()+".new", []byte(auth), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(l.file()+".new", l.file()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func holding(t *testing.T, k *keeper, auth string) *codexLogin {
+	t.Helper()
+	srv := httptest.NewServer(k)
+	t.Cleanup(srv.Close)
+	w := &worker{http: srv.Client(), cfg: Config{URL: srv.URL, Token: token, LoginDir: memory(t), Backoff: 10 * time.Millisecond}}
+	l, err := w.newLogin(auth)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.login = l
+	return l
+}
+
+func TestARenewedLoginIsSavedAtOnce(t *testing.T) {
+	ai := &fakes.OpenAI{}
+	auth := ai.ChatGPT("a")
+	k := &keeper{answer: func(n int) int { // it cannot be reached for a while
+		if n < 4 {
+			return 503
+		}
+		return 200
+	}}
+	l := holding(t, k, auth)
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	go l.watch(ctx)
+	time.Sleep(200 * time.Millisecond)
+	if k.n != 0 {
+		t.Error("sent although nothing has changed")
+	}
+	renewed, _ := ai.Renew(auth)
+	replace(t, l, renewed)
+	soon(t, "saved", func() bool { return k.last() == renewed })
+	var f struct {
+		Tokens map[string]string `json:"tokens"`
+	}
+	_ = json.Unmarshal([]byte(renewed), &f)
+	for _, name := range []string{"access_token", "refresh_token", "id_token"} {
+		if s := redact.String("x " + f.Tokens[name] + " y"); strings.Contains(s, f.Tokens[name]) {
+			t.Errorf("the new %s is not hidden", name)
+		}
+	}
+	replace(t, l, "half a fi") // something else than Codex wrote it
+	time.Sleep(150 * time.Millisecond)
+	if k.last() != renewed {
+		t.Error("what is no login was sent")
+	}
+	l.finish(t.Context())
+	if _, err := os.Stat(l.home); !os.IsNotExist(err) {
+		t.Error("the login is still there")
+	}
+}
+
+// Finished work waits until its login is saved. After a stop there is one try, and the worker is gone in time even if nobody answers.
+func TestALoginAtTheEnd(t *testing.T) {
+	ai := &fakes.OpenAI{}
+	auth := ai.ChatGPT("a")
+	k := &keeper{answer: func(n int) int {
+		if n < 10 {
+			return 503
+		}
+		return 200
+	}}
+	l := holding(t, k, auth)
+	renewed, _ := ai.Renew(auth)
+	replace(t, l, renewed)
+	if l.finish(t.Context()); k.last() != renewed {
+		t.Error("finished without it")
+	}
+
+	stopped, cancel := context.WithCancel(t.Context())
+	cancel()
+	k = &keeper{}
+	l = holding(t, k, renewed)
+	next, _ := ai.Renew(renewed)
+	replace(t, l, next)
+	if l.finish(stopped); k.last() != next {
+		t.Error("not saved after a stop")
+	}
+
+	k = &keeper{answer: func(int) int { return 0 }}
+	l = holding(t, k, next)
+	last, _ := ai.Renew(next)
+	replace(t, l, last)
+	from := time.Now()
+	if l.finish(stopped); time.Since(from) > loginLast+time.Second {
+		t.Errorf("a stop took %s", time.Since(from))
+	}
+
+	k = &keeper{answer: func(int) int { return 422 }}
+	l = holding(t, k, last)
+	replace(t, l, ai.ChatGPT("b"))
+	if l.finish(t.Context()); k.n != 1 {
+		t.Errorf("a login that is not taken was sent %d times", k.n)
+	}
+}
+
+func TestALoginTouchesNoDisk(t *testing.T) {
+	auth := (&fakes.OpenAI{}).ChatGPT("a")
+	dir := t.TempDir()
+	if inMemory(dir) == nil {
+		t.Skip("the temporary directory is in memory")
+	}
+	t.Setenv("FLEET_WORKER_ALLOW_UNSAFE", "")
+	w := &worker{cfg: Config{LoginDir: dir}}
+	if _, err := w.newLogin(auth); err == nil || !strings.Contains(err.Error(), "not kept in memory") {
+		t.Error(err)
+	}
+	if left, _ := os.ReadDir(dir); len(left) != 0 {
+		t.Error("written all the same")
+	}
+	w.cfg.LoginDir = ""
+	if _, err := w.newLogin(auth); err == nil {
+		t.Error("without a place for it")
+	}
+}
+
+// codexStandIn puts a program called codex in the worker's way, as standIn does for Claude Code.
+func codexStandIn(t *testing.T, c *controller, script string) (*worker, string) {
+	t.Helper()
+	w := inside(t, c)
+	dir := t.TempDir()
+	s := "#!/bin/bash\nd=" + dir + "\nn=$(ls $d | grep -c '^in')\nprintf '%s\\n' \"$@\" >$d/args; env >$d/env; cat >$d/in$n\n" + script + "\n"
+	if err := testprog.Write(filepath.Join(dir, "codex"), []byte(s)); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	w.cfg.LoginDir = memory(t)
+	w.spec.ModelToken, w.spec.Model = modelToken, "a-model"
+	var err error
+	if w.login, err = w.newLogin((&fakes.OpenAI{}).ChatGPT("a")); err != nil {
+		t.Fatal(err)
+	}
+	return w, dir
+}
+
+const codexGood = `echo '{"type":"item.completed","item":{"id":"i1","type":"agent_message","text":"all done"}}'
+echo '{"type":"turn.completed","usage":{"input_tokens":12,"cached_input_tokens":5,"cache_write_input_tokens":2,"output_tokens":6}}'`
+
+func TestCodex(t *testing.T) {
+	c := newController(t, "build")
+	w, dir := codexStandIn(t, c, `[ $n != 0 ] || { echo '{"type":"turn.failed","error":{"message":"stream disconnected before completion: x"}}'; exit 1; }
+`+codexGood)
+	w.cfg.AgentCmd = "false"
+	a, ok := w.newAgent("be \"good\"\n").(*codexAgent)
+	if !ok {
+		t.Fatal("another agent runs")
+	}
+	out, err := a.ask(t.Context(), "do it")
+	if err != nil || out != "all done" {
+		t.Fatalf("%q %v", out, err)
+	}
+	read := func(name string) string { b, _ := os.ReadFile(filepath.Join(dir, name)); return string(b) }
+	if strings.Contains(read("in0"), "cut short") || !strings.Contains(read("in1"), "cut short") {
+		t.Error("the second run does not know of the first")
+	}
+	env, args := read("env"), read("args")
+	for _, want := range []string{"CODEX_HOME=" + w.login.home + "\n", "HTTPS_PROXY=http://fleet:" + modelToken + "@", "TZ=UTC\n"} {
+		if !strings.Contains(env, want) {
+			t.Errorf("no %q in the environment", want)
+		}
+	}
+	if strings.Contains(env, token) {
+		t.Error("the token of the attempt is in the environment")
+	}
+	for _, want := range []string{"--ephemeral\n", "--ignore-user-config\n", "--ignore-rules\n", `be \"good\"\n`, "-m\na-model\n-\n", `={trust_level="untrusted"}`} {
+		if !strings.Contains(args, want) {
+			t.Errorf("not started with %q", want)
+		}
+	}
+	for _, s := range w.login.all() {
+		if strings.Contains(args+env, s) {
+			t.Error("the login is on the command line or in the environment")
+		}
+	}
+	var u api.Usage
+	if len(c.usage) != 1 || json.Unmarshal(c.usage[0], &u) != nil || u != (api.Usage{In: 12, Cached: 5, Write: 2, Out: 6}) {
+		t.Errorf("told the controller %s", c.usage)
+	}
+	if out, err = a.ask(t.Context(), "and now"); err != nil || !strings.Contains(read("in2"), "all done") || !strings.Contains(read("in2"), "do it") {
+		t.Errorf("%q %v", out, err)
+	}
+	a.over = true
+	if _, err = a.ask(t.Context(), "more"); !errors.Is(err, errDayOver) {
+		t.Error("the day is over:", err)
+	}
+}
+
+func TestWhatCodexSaysWentWrong(t *testing.T) {
+	now := time.Date(2027, 3, 4, 10, 0, 30, 0, time.UTC)
+	for text, c := range map[string]struct {
+		problem, until string
+	}{
+		"You’ve hit your usage limit. Upgrade to Plus to continue, or try again at 3:04 PM.":           {api.PlanUsedUp, "2027-03-04T15:05:00Z"},
+		"You’ve hit your usage limit. Try again at Mar 9th, 2027 12:30 AM.":                            {api.PlanUsedUp, "2027-03-09T00:31:00Z"},
+		"You’ve hit your usage limit. try again at Mar 9th, 2027 12:30 AM.":                            {api.PlanUsedUp, "2027-03-09T00:31:00Z"},
+		"You’ve hit your usage limit. Try again later.":                                                {api.PlanUsedUp, ""},
+		"Quota exceeded. Check your plan and billing details.":                                         {api.PlanUsedUp, ""},
+		"Your access token could not be refreshed because your refresh token has expired.":             {api.LoginRefused, ""},
+		"unexpected status 401 Unauthorized: bad, url: https://chatgpt.com/x":                          {api.LoginRefused, ""},
+		"exceeded retry limit, last status: 429 Too Many Requests":                                     {"", ""},
+		"stream disconnected before completion: error sending request for url (https://chatgpt.com/x)": {"", ""},
+		"": {"", ""},
+	} {
+		problem, until := loginProblem(text, now)
+		got := ""
+		if !until.IsZero() {
+			got = until.Format(time.RFC3339)
+		}
+		if problem != c.problem || got != c.until {
+			t.Errorf("%s: %q %s", text, problem, got)
+		}
+	}
+	for text, want := range map[string]func(error) bool{
+		"exceeded retry limit, last status: 429 Too Many Requests": func(err error) bool { var s *statusError; return errors.As(err, &s) && s.code == 429 },
+		"unexpected status 503 Service Unavailable: x":             func(err error) bool { var s *statusError; return errors.As(err, &s) && s.code == 502 },
+		"Codex ran out of room in the model's context window.":     func(err error) bool { var a agentError; return errors.As(err, &a) },
+		"no such model": func(err error) bool {
+			var s *statusError
+			return err != nil && !errors.As(err, &s) && !errors.Is(err, errOtherLogin)
+		},
+		"Please log out and sign in again.": func(err error) bool { return errors.Is(err, errOtherLogin) },
+	} {
+		w, _ := codexStandIn(t, newController(t, "review"), `echo '{"type":"turn.failed","error":{"message":"`+strings.ReplaceAll(text, "'", `'\''`)+`"}}'; exit 1`)
+		if _, err := (&codexAgent{w: w}).once(t.Context(), "x"); !want(err) {
+			t.Errorf("%s: %v", text, err)
+		}
+	}
+}
+
+func TestCodexIsShownInWords(t *testing.T) {
+	w := &worker{show: show{log: io.Discard}}
+	c := &codexShow{to: &w.show}
+	for _, l := range []string{
+		`{"type":"thread.started","thread_id":"x"}`,
+		`{"type":"item.started","item":{"id":"1","type":"command_execution","command":"/bin/bash -c 'echo '\"'\"'a b'\"'\"' >f'","aggregated_output":""}}`,
+		`{"type":"item.completed","item":{"id":"1","type":"command_execution","command":"/bin/bash -c ls","aggregated_output":"one\n","exit_code":2}}`,
+		`{"type":"item.completed","item":{"id":"2","type":"command_execution","command":"/bin/bash -lc pwd","aggregated_output":"","exit_code":0}}`,
+		`{"type":"item.completed","item":{"id":"3","type":"file_change","changes":[{"path":"a.go","kind":"update"},{"path":"b.go","kind":"add"}]}}`,
+		`{"type":"item.completed","item":{"id":"4","type":"agent_message","text":"all done"}}`,
+		`{"type":"error","message":"oh"}`, `no JSON`,
+	} {
+		_, _ = c.Write([]byte(l[:5]))
+		_, _ = c.Write([]byte(l[5:] + "\n"))
+	}
+	got := string(w.show.new)
+	at := 0
+	for _, want := range []string{"$ echo 'a b' >f\n", "one\n", "[exit 2]", "$ pwd", "update a.go, add b.go", "Codex: all done", "Codex: oh"} {
+		i := strings.Index(got[at:], want)
+		if i < 0 {
+			t.Fatalf("no %q in its place in %s", want, got)
+		}
+		at += i
+	}
+	if strings.Contains(got, "$ ls") || strings.Contains(got, "thread") {
+		t.Errorf("too much: %s", got)
+	}
+}
+
+// Work that holds the login, or the one that it was before Codex renewed it, stays here.
+func TestTheLoginOfCodexIsNotSentOn(t *testing.T) {
+	ai := &fakes.OpenAI{}
+	first := ai.ChatGPT("a")
+	second, err := ai.Renew(first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, auth := range []string{first, second} {
+		c := newController(t, "build")
+		w := inside(t, c)
+		w.cfg.LoginDir = memory(t)
+		if w.login, err = w.newLogin(first); err != nil {
+			t.Fatal(err)
+		}
+		if err := w.checkout(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		replace(t, w.login, second) // nobody has looked since
+		var f struct {
+			Tokens map[string]string `json:"tokens"`
+		}
+		_ = json.Unmarshal([]byte(auth), &f)
+		if err := os.WriteFile(filepath.Join(w.repo, "b.txt"), []byte("x"+f.Tokens["refresh_token"]+"y\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := w.checkpoint(t.Context(), new(string)); err == nil || !strings.Contains(err.Error(), "login of Codex") || len(c.checkpoints) != 0 {
+			t.Errorf("%v, %d checkpoints", err, len(c.checkpoints))
+		}
+	}
+}

@@ -190,7 +190,7 @@ func (a *codexAgent) once(ctx context.Context, say string) (string, error) {
 var (
 	loginDead = regexp.MustCompile(`(?i)access token could not be refreshed|sign in again|unexpected status 40[13]|last status: 40[13]|upgrade to Plus`)
 	limitUp   = regexp.MustCompile(`(?i)usage limit|spend(?:ing)? (?:cap|limit)|out of credits|quota exceeded`)
-	limitTill = regexp.MustCompile(`try again at ((?:[A-Z][a-z]{2} \d{1,2}(?:st|nd|rd|th), \d{4} )?\d{1,2}:\d{2} [AP]M)`)
+	limitTill = regexp.MustCompile(`(?i:try) again at ((?:[A-Z][a-z]{2} \d{1,2}(?:st|nd|rd|th), \d{4} )?\d{1,2}:\d{2} [AP]M)`)
 	tooLong   = regexp.MustCompile(`(?i)context window`)
 	busy      = regexp.MustCompile(`(?i)last status: 429|unexpected status 429|at capacity|high demand`)
 	away      = regexp.MustCompile(`(?i)last status: 5\d\d|unexpected status 5\d\d|stream disconnected|connection failed|error sending request|timed? ?out|routing discovery|internal server error|overloaded`)

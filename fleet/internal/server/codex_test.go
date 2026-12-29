@@ -438,7 +438,7 @@ func TestRealCodexIsKilledAfterARenewal(t *testing.T) {
 	if l, err := codex.Read(now); err != nil || now == first || !ai.Good(l.Renews) {
 		t.Error("the login is lost", err)
 	}
-	f.exec(`UPDATE attempts SET seen_at=NULL, running_at=NULL`) // as good as a new attempt
+	f.exec(`UPDATE attempts SET seen_at=now(), running_at=NULL`) // as good as a new attempt
 	if said, err := f.worker(t.Context(), 1, t.TempDir(), inMemory(t))(); err != nil || ai.Renewed != 1 || ai.Reused != 0 {
 		t.Errorf("the next one: %v, renewed %d times, an old token was used %d times\n%s", err, ai.Renewed, ai.Reused, said)
 	}
