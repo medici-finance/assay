@@ -26,6 +26,8 @@ WORKFLOW = next((p for p in PLACES if p.exists()), None)
 
 FOLDER = '/opt/main-rerun'  # of root, for the programs that may make a user namespace
 
+PROFILE = 'abi <abi/4.0>, include <tunables/global> profile main-rerun ' + FOLDER + '/{bin/statusgen,unshare} flags=(unconfined) { userns, }'
+
 STATUSGEN = r'''#!/usr/bin/env python3
 import json, os, pathlib, re, sys, time
 R = pathlib.Path(%r)
@@ -279,13 +281,18 @@ def workflow_cases(text):
     yield 'no secret, and no token where checks run', 'secrets.' not in code and all('token' not in s.lower() for s in steps[2:]) and 'github.token' not in head
     yield 'a login is not left in the clone', 'actions/checkout' not in code or 'persist-credentials: false' in code
     yield 'nothing goes on after a step that failed', 'continue-on-error' not in code and not re.search(r'if: .*(always|failure|cancelled)', code) and '|| true' not in code
-    yield 'it tries first whether a check can be closed', any(f'! {FOLDER}/unshare --user' in s and 'exit 1' in s for s in steps[:-1])
+    yield 'it tries first whether a check can be closed', any(f'if ! {FOLDER}/unshare --user --map-root-user --net --pid --mount --fork --mount-proc true; then\n' in s and 'exit 1' in s for s in steps[:-1])
     give = next((n for n, s in enumerate(steps) if 'apparmor_parser --replace' in s), len(steps))
-    named = re.search(r'(?m)^ *profile \S+ (\S+) flags=\(unconfined\) \{\n *userns,\n *\}$', code)
-    yield 'only these two programs may make a user namespace, in a folder of root', named and named[1] == FOLDER + '/{bin/statusgen,unshare}' and all(re.search(rf'(?m)^ *sudo install (-D )?-o root -g root -m 0755 \S+ {FOLDER}/{f}$', code) for f in ('bin/statusgen', 'unshare')) and 'sysctl' not in code
+    rules = re.findall(r"(?s)<<'PROFILE'\n(.*?)\n *PROFILE\n", code)
+    yield 'only these two programs may make a user namespace, in a folder of root', [r.split() for r in rules] == [PROFILE.split()] and all(re.search(rf'(?m)^ *sudo install (-D )?-o root -g root -m 0755 \S+ {FOLDER}/{f}$', code) for f in ('bin/statusgen', 'unshare')) and 'sysctl' not in code
+    yield 'root installs the two programs, writes and loads the profile, and does nothing else', [s.split()[0] for s in re.findall(r'\bsudo (.*)', code)] == ['install', 'install', 'tee', 'apparmor_parser']
     yield 'they may before it is tried', give < next((n for n, s in enumerate(steps) if '/unshare --user' in s), -1)
     yield 'the checks are run by that statusgen, and find it', f'--statusgen {FOLDER}/bin/statusgen' in last and f'echo {FOLDER}/bin\n' in code
     yield 'the checks get the files of the commit: sums that the download noted are taken back, and any other change ends it', re.search(r"(?m)^ *done\n *git checkout --quiet -- '\*go\.sum'\n *git diff --stat --exit-code$", code)
+    yield 'the files are those of the commit that the run is about', re.search(r'(?m)^ *again git clone .*\\\n.*/src"\n *git -C "\$\{RUNNER_TEMP\}/src" checkout -q --detach "\$GITHUB_SHA"$', code)
+    yield 'Go is unpacked only after its checksum was compared', re.search(r'(?m)^  GO_LINUX_AMD64_SHA256: "[0-9a-f]{64}"$', head) and re.search(r'(?s)\n *set -euo pipefail\n *curl [^\n]* -o "(\S+/go\.tar\.gz)"\n *echo "\$\{GO_LINUX_AMD64_SHA256\}  \1" \| sha256sum -c -\n.*-xzf "\1"', code)
+    yield 'go compares each module with its sum, and a new sum with the database', not re.search(r'GO(NO)?SUM|GOPRIVATE|GOINSECURE|-mod(file)?=', code) and re.findall(r'GOFLAGS.*', code) == ['GOFLAGS="']
+    yield 'an action is named by its commit', all(re.fullmatch(r'[\w./-]+@[0-9a-f]{40}( #.*)?', u) for u in re.findall(r'\buses: *(.*)', code))
     yield 'a download that breaks off is tried again', all('--retry 5 --retry-all-errors' in c for c in re.findall(r'\bcurl .*', code)) and all(c.startswith('again ') for c in re.findall(r'(?:again )?(?:git clone|go mod download)\b', code)) and all('again() {' in s for s in steps if 'again g' in s)
     yield 'the whole Go toolchain is on the path, or the sandbox hides it', re.search(r'echo "\$\{RUNNER_TEMP\}/go-toolchain/go"\n', code)
     yield 'it ends with the script', 'python3 -I .github/scripts/main-rerun.py' in last and all(f'--{f} ' in last for f in ('root', 'part', 'minutes', 'module-cache', 'build-cache'))
@@ -339,6 +346,12 @@ WORKFLOW_BREAKS = [
     ('{bin/statusgen,unshare}', '**'), ('            userns,\n', ''), ('sudo install -D -o root -g root', 'install -D'), ('sudo install -o root -g root', 'sudo install'),
     ('sudo apparmor_parser --replace', 'echo'), ('sudo apparmor_parser --replace /etc/apparmor.d/main-rerun', 'sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0'),
     ('if ! /opt/main-rerun/unshare', 'if ! unshare'), ('--statusgen /opt/main-rerun/bin/statusgen', '--statusgen "${RUNNER_TEMP}/statusgen"'), ('            echo /opt/main-rerun/bin\n', ''),
+    ('          git -C "${RUNNER_TEMP}/src" checkout -q --detach "$GITHUB_SHA"\n', ''), ('--detach "$GITHUB_SHA"', '--detach origin/main'),
+    ('          echo "${GO_LINUX_AMD64_SHA256}  ${RUNNER_TEMP}/go.tar.gz" | sha256sum -c -\n', ''), (' | sha256sum -c -\n', ' | sha256sum -c - || true\n'),
+    ('            echo "GOFLAGS="\n', '            echo "GOFLAGS="\n            echo "GOSUMDB=off"\n'), ('      GOWORK: "off"\n', '      GOWORK: "off"\n      GONOSUMDB: "*"\n'), ('echo "GOFLAGS="', 'echo "GOFLAGS=-mod=mod"'), ('          go build -o', '          go build -mod=mod -o'),
+    ('          PROFILE\n', '          profile more /usr/bin/bash flags=(unconfined) {\n            userns,\n          }\n          PROFILE\n'), ('          sudo apparmor_parser', '          echo "profile more /usr/bin/bash flags=(unconfined) { userns, }" | sudo tee /etc/apparmor.d/more\n          sudo apparmor_parser'),
+    ('/opt/main-rerun/unshare\n', '/opt/main-rerun/unshare\n          sudo chmod -R a+w /opt/main-rerun\n'), (' --net --pid', ' --pid'),
+    ('    steps:\n', '    steps:\n      - uses: actions/cache@v4\n'), ('    steps:\n', '    steps:\n      - name: more\n        uses: actions/setup-go@main # v6\n'),
     ("          git checkout --quiet -- '*go.sum'\n", ''), ('git diff --stat --exit-code', 'git diff --stat'),
     (' --retry 5 --retry-all-errors', ''), ('again git clone', 'git clone'), ('              again go mod download', '              go mod download'), ('          again go mod download\n', '          go mod download\n'),
     ('          again() { for n', '          once() { for n'), ('            echo "${RUNNER_TEMP}/go-toolchain/go"\n', ''), ('--minutes "$MINUTES"', ''),
