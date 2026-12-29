@@ -232,9 +232,12 @@ reviewable artifact, not a run.
     earlier job left on the runner; `regen` and `model-autoflip` are exempt, and that list may only
     shrink.
 
-- `main-rerun.yml` — the checks of delivered briefs, run again on main every night. Identical
-  twin of the live file. With the rebuilt statusgen a pass on record no longer goes stale when a file that its
-  check reads changes; this job finds out instead whether the check still passes.
+- `main-rerun.yml` — the checks of delivered briefs, run again on main every night. **Pending
+  promotion** (`declared-changes.json` mode `pending`): the staged copy runs on GitHub's own machines
+  (`ubuntu-24.04`). The live one runs on `medici-builder-public`, which lets no process make a user
+  namespace, so it has not run a check yet. With the rebuilt statusgen a pass on record no longer
+  goes stale when a file that its check reads changes; this job finds out instead whether the check
+  still passes.
   - **What it runs.** For each brief that is implemented, verified or done and not archived, every
     check whose last answer at its present text is a pass, in statusgen's closed sandbox: no network,
     no file of the machine but its system folders, no variable of the job. statusgen decides which
@@ -246,16 +249,24 @@ reviewable artifact, not a run.
     repaired. If it does not pass there either, the cause is outside this repository, mostly a
     program that the machine lacks: the summary lists it with both reasons, beside what else was left out.
   - **What it may do.** Read this repository. It writes no record, no state, no issue and no comment.
-  - **Time.** Twelve parts, six at once, each up to four hours of checks. By the times on record all
-    checks together take about 35 hours of one runner, so six runners need about six hours. A check
-    without a time on record counts as 30 seconds. Set the number of parts by what the first nights show.
+  - **Time.** Twenty parts, ten at once, each up to four hours of checks. By the times on record all
+    checks together take about 46 hours of one machine, so a part needs about two and a half hours and
+    the night about five. A check without a time on record counts as 30 seconds. Set the number of parts
+    by what the first nights show. GitHub ends a job after six hours, and bills none for a public repository.
   - **What it needs.** The converted records: without passes on record the job is red.
-    `medici-builder-public` must let a process make user and network namespaces
-    (`unshare --user --map-root-user --net --pid --mount --fork true`); where it does not, the job is red
-    at once and says so. The first run will name checks that the switch itself broke: two dozen read the text of a brief, a
-    stream's README or STATUS.md, whose tables look different now. Repair those first.
+    The machine must let statusgen make user and network namespaces; where it does not, the job is red
+    at once and says so. On `ubuntu-24.04` an AppArmor profile allows it for two programs in a folder
+    that only root can write, statusgen and the `unshare` that tries it first; the setting for the whole
+    machine stays as it is, as in the job `statusgen-sandbox` of `ci.yml`. Of the 14 GB of disk that
+    such a machine promises, what the checks share takes about 3 and the largest check about 4. The first run will name
+    checks that the switch itself broke: two dozen read the text of a brief, a stream's README or
+    STATUS.md, whose tables look different now. Repair those first.
   - **Tests.** `python3 -I .github/scripts/main-rerun.test.py`, with planted faults; `statusgen/wiring` runs it
     with `--cases`, without them.
+  - **Promotion.** In a maintainer's commit, after a look at
+    `diff -u .github/workflows/main-rerun.yml ci/staged-workflows/main-rerun.yml`:
+    `cp ci/staged-workflows/main-rerun.yml .github/workflows/main-rerun.yml`. After it, here or in a
+    later pull request, the mode in `declared-changes.json` goes back to `identical`, without a reason.
 
 ## Declared changes and drift guard
 
