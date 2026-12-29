@@ -8,14 +8,16 @@
 // (`go run` would turn every exit into 1.) Another repository takes the program as `orders-check` from
 // the linux-amd64 desk tools of a release.
 //
-// Exit 0: nothing holds it, and standard output has the line `free: <item>` for each item. Exit 5: an
-// order does, and standard output says which. Any other exit: that could not be checked, so the caller
-// must not go on. A caller asks for the line as well, because a program that did nothing says nothing.
+// Exit 0: nothing holds it. Exit 5: an order does, and standard output says which. Any other exit: that
+// could not be checked, so the caller must not go on.
 //
 // It reads GITHUB_REPOSITORY, the job's token from ORDERS_TOKEN, and the driver from ASSAY_BLESS_LOGIN.
 // The token is sent to this one repository and only read with. The checkout needs its whole history
 // and its origin; the command may start anywhere. It
 // lives under internal/ as a main package, so it is tested with the module and is no desk verb.
+//
+// With exit 0, standard output is the line `free: <item>` for each item. A caller asks for that as well,
+// because a program that did nothing also ends without an error.
 package main
 
 import (

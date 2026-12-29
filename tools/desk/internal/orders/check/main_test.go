@@ -82,10 +82,10 @@ func TestCheck(t *testing.T) {
 			t.Error("the token is in the output")
 		}
 	}
+	check(deskkit.ExitOK, "", "example-org/app#6", "example-org/app#6") // a line for each
 	check(deskkit.ExitRefused, "The repair comes first", "example-org/app:release")
 	check(deskkit.ExitRefused, "The repair comes first", "example-org/app#6", "example-org/app#5")
 	check(deskkit.ExitOK, "", "example-org/app#6")
-	check(deskkit.ExitOK, "", "example-org/app#6", "example-org/app#7")
 	check(deskkit.ExitUnverifiable, "no item", "release")
 	check(deskkit.ExitUnverifiable, "no item", "example-org/other#5")
 	check(deskkit.ExitUnverifiable, "no item", "example-org/app#6", "example-org/other#6")
