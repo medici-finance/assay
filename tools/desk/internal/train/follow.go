@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/medici-finance/assay/gitcore"
@@ -266,24 +267,15 @@ func (f *Follower) ready(repo deskkit.ForgeRepo, pull *deskkit.PullRequest) (str
 		f.Log("%s waits for its checks: %s.", pull.URL, why)
 		return "", nil
 	}
-	// After the checks, so that an objection that came meanwhile is seen.
-	reviews, err := forge.ReviewsAtHead(repo, pull.Number)
-	if err != nil {
-		return "", err
-	}
-	missing, err := deskkit.ReviewerGrants(reviews, f.Reviewer, pull.HeadSHA, func() (time.Time, error) {
+	made := sync.OnceValues(func() (time.Time, error) { // the last look at the reviews needs no read after it
 		c, err := forge.GetCommit(repo, pull.HeadSHA)
 		if err != nil {
 			return time.Time{}, err
 		}
 		return time.Parse(time.RFC3339, c.CommittedDate)
 	})
-	if err != nil {
+	if ok, err := f.granted(repo, pull, made); !ok {
 		return "", err
-	}
-	if missing != "" {
-		f.Log("%s waits for %s.", pull.URL, missing)
-		return "", nil
 	}
 	said, err := forge.ListCommentsTyped(repo, pull.Number, deskkit.TargetChange)
 	if err != nil {
@@ -310,11 +302,32 @@ func (f *Follower) ready(repo deskkit.ForgeRepo, pull *deskkit.PullRequest) (str
 		f.Log("%s stays a draft: %v", pull.URL, err)
 		return "", nil
 	}
+	// The reviews once more, as the last read: one may have come or gone since.
+	if ok, err := f.granted(repo, pull, made); !ok {
+		return "", err
+	}
 	if err := forge.MarkReadyForReview(pull.NodeID); err != nil {
 		return "", err
 	}
 	f.Log("%s is approved and green, and no draft any more.", pull.URL)
 	return f.readyBackstop(repo, pull), nil
+}
+
+// granted reads the reviews and says whether they let the pull request leave its draft at its head, which
+// was made at the time made.
+func (f *Follower) granted(repo deskkit.ForgeRepo, pull *deskkit.PullRequest, made func() (time.Time, error)) (bool, error) {
+	reviews, err := f.Access[repo].Forge.ReviewsAtHead(repo, pull.Number)
+	if err != nil {
+		return false, err
+	}
+	missing, err := deskkit.ReviewerGrants(reviews, f.Reviewer, pull.HeadSHA, made)
+	if err != nil {
+		return false, err
+	}
+	if missing != "" {
+		f.Log("%s waits for %s.", pull.URL, missing)
+	}
+	return missing == "", nil
 }
 
 // readyBackstop makes it a draft again when GitHub says that it cannot be merged.

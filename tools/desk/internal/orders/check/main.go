@@ -19,6 +19,9 @@
 // `pull-requests: read` and, for the linked issues, `issues: read`. The checkout needs its whole history
 // and its origin; the command may start anywhere. It
 // lives under internal/ as a main package, so it is tested with the module and is no desk verb.
+//
+// With exit 0, standard output is the line `free: <item>` for each item. A caller asks for that as well,
+// because a program that did nothing also ends without an error.
 package main
 
 import (
@@ -91,6 +94,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	if err == nil {
+		for _, item := range fs.Args() {
+			_, _ = fmt.Fprintln(stdout, "free: "+item)
+		}
 		return deskkit.ExitOK
 	}
 	_, _ = fmt.Fprintln(stdout, err)

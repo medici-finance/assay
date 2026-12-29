@@ -117,7 +117,8 @@ First see which of the three roles this repository names already, with the read-
 
    The other jobs of the App need more (pull requests write to open the version ones).
    **It must never have** Administration, which could change the rulesets, Workflows,
-   which could change workflow files, or Variables write, which could change the answer. If a right is missing the lane fails and merges nothing.
+   which could change workflow files, Variables write, which could change the answer, or
+   Environments write, which could change whose review and whose orders count (step 3). If a right is missing the lane fails and merges nothing.
 2. Create the Environment `release-app`, allow only the branch `main` to deploy to it, and
    add the secrets `RELEASE_APP_ID` and `RELEASE_APP_PRIVATE_KEY`. **No secret of these names
    may exist for the whole repository**: a workflow on any branch could read it. The staged
