@@ -766,8 +766,8 @@
     {
       "name": "a list of several pages is read once",
       "file": "internal/deskkit/standalonelanding.go",
-      "old": "if pages == 1 || slices.Equal(before, numbers)",
-      "new": "if pages > 0 || slices.Equal(before, numbers)"
+      "old": "if pages == 1 || before != nil &&",
+      "new": "if pages > 0 || before != nil &&"
     },
     {
       "name": "readings that never agree are a list",
@@ -804,6 +804,12 @@
       "file": "internal/deskkit/standalonelanding.go",
       "old": "\t\t\tif c.ownBranch(p) { // a stranger's fork must not speak for this repository\n",
       "new": "\t\t\tif !c.ownBranch(p) {\n\t\t\t\tnumbers = numbers[:len(numbers)-1]\n\t\t\t} else {\n"
+    },
+    {
+      "name": "several empty pages are read once",
+      "file": "internal/deskkit/standalonelanding.go",
+      "old": "before != nil && slices.Equal(",
+      "new": "slices.Equal("
     }
   ]
 }

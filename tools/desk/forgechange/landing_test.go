@@ -666,6 +666,21 @@ func TestErrorIsOneLine(t *testing.T) {
 	}
 }
 
+func TestEmptyPagesAreReadTwice(t *testing.T) {
+	for _, kind := range kinds {
+		f, asked := forgetest.New(t, kind), 0
+		f.Around(func(w http.ResponseWriter, r *http.Request, _ http.Handler) {
+			if asked++; r.URL.Query().Get("page") != "2" {
+				w.Header().Set("Link", `<https://example.org/?page=2>; rel="next"`)
+			}
+			_, _ = fmt.Fprint(w, "[]")
+		})
+		if got, err := landing(t, f.Config("worker")).OpenPRs(t.Context()); err != nil || len(got) > 0 || asked != 4 {
+			t.Errorf("%s: %v, %v after %d requests, want 4", kind, got, err, asked)
+		}
+	}
+}
+
 // A forge allows characters in the name of a branch that can't be seen or turn the direction of a line.
 func TestErrorIsOneLineWithAnyName(t *testing.T) {
 	const branch = "a\u202eb\u200bc\u0085d\u2028e\ufe0ff\u3164g\u034fh"
