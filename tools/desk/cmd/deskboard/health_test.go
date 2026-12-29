@@ -513,6 +513,7 @@ func nonProbingVerbs() []nonProbingVerb {
 			plantFixtureForges(t) // review-queue resolves each repo's forge kind (#9152)
 		}},
 		{verb: "prs", args: []string{"prs"}, setup: prList},
+		{verb: "orders", args: []string{"orders"}},
 		{verb: "queue", args: []string{"queue"}},
 		{verb: "awaiting", args: []string{"awaiting"}, setup: func(t *testing.T) {
 			installFakeStatusgen(t)

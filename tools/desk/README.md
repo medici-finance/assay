@@ -67,7 +67,7 @@ changed or discarded.
 
 | Tool | Verb(s) | Class | Write budget + breaker |
 |------|---------|-------|------------------------|
-| `deskboard` | `change`, `review-queue`, `prs`, `actions`, `reviews`, `queue`, `health`, `awaiting` (alias `nextup`), `dispatch` (aliases `todo`, `next`, `next-up`), `throughput`, `scope`, `policydrift`, `stalled`, `milestones`, `diff`, `files` | read-only | no |
+| `deskboard` | `change`, `review-queue`, `prs`, `actions`, `reviews`, `queue`, `health`, `awaiting` (alias `nextup`), `dispatch` (aliases `todo`, `next`, `next-up`), `throughput`, `scope`, `policydrift`, `stalled`, `milestones`, `diff`, `files`, `orders` | read-only | no |
 | `issueboard` | `board`, `issues`, `intake` | read-only | no |
 | `verifyloop` | `plan` | read-only (spawns nothing, writes nothing) | no |
 | `scanloop` | `plan` (read-only queue print), `run` (one drain pass), `land` (record a judgment exit for a parked item) — the intake desk's drain consumer: it wraps the durable inbound poller, applies the trust gate BEFORE queueing, dispatches the whole-scope scan ONCE per pass (batching every mechanical item behind one branch and one PR), bounds the scan-PR coalesce window, regenerates the scan PR's title/body on every push, and records exactly ONE tracked exit per inbound item, each also appended as an `intake-exit-v1` record to `<state dir>/intake-exits.jsonl` (schema: `spec/intake-exit-v1.md`) | read-only (`plan`) / outward write (`run`, through `deskpr` and `deskfile`) / local state (`land`) | yes (`run`) |
@@ -1684,7 +1684,7 @@ merge onto it), and each row on an affected repo is flagged `baseBranchRed` with
 An **absent** `mainHealth` field means the verb did not probe — never that it found
 nothing wrong. `review-queue`, `prs`, `queue`, `awaiting`, `nextup`, `dispatch`, `todo`, `next`,
 `next-up`, `throughput`, `scope`, `policydrift`, `stalled`, `milestones`,
-`change`, `reviews`, `diff` and `files` do not probe. That list is not prose upkeep: `TestNonProbingVerbs_OmitMainHealth` asserts
+`orders`, `change`, `reviews`, `diff` and `files` do not probe. That list is not prose upkeep: `TestNonProbingVerbs_OmitMainHealth` asserts
 the absence for every verb on it (JSON **and** `--table`), `TestVerbInventory_Complete`
 fails if a verb is added without being classified, and `TestREADME_NamesEveryNonProbingVerb`
 fails if this sentence drifts from the guard.
@@ -2123,6 +2123,82 @@ is narrow by construction: a 401, a rate limit, a timeout and a parse failure al
 the whole run closed, because each can be transient and could be hiding rows in a repo the
 desk CAN see.
 
+## deskboard orders — the driver's standing orders
+
+A standing order is one YAML file directly in `docs/orders/`, with a name of `a-z`, `0-9` and `-`, on the main branch of a configured
+repository. The driver gives it by merging it. A repository that never had that folder has no orders. Its
+work goes on as before, if its checkout can be read (see "What cannot be read").
+
+```yaml
+kind: hold                          # hold, first, job or limit
+for: [verify-desk]                  # which desks; a hold without it is for every desk
+items:                              # hold and first
+  - example-org/app:alpha/04        #   a brief; alpha/* is the whole stream
+  - example-org/app#120             #   a pull request or an issue
+  - example-org/app:release         #   the next release (hold only)
+until: {closed: "example-org/app#118"}
+why: The command that runs these checks is being repaired.
+```
+
+| Kind | Says | Has | Who follows it |
+|---|---|---|---|
+| `hold` | leave these out | `items` | `deskdispatch` refuses before the claim (exit 5); `fanoutloop plan`, `deskboard dispatch` and `verifyloop plan` do not offer them |
+| `first` | take these before anything else, in this order | `items`, `for` | the same three planners; the review desk reads it at boot and at every tick, and no tool sorts its queue |
+| `limit` | no more than this many at once | `at-once`, `for` | `deskroster width` and `capacity`, `fanoutloop plan`, `deskboard throughput` and the repair admission of `deskdispatch` use the lower number |
+| `job` | do this once | `text`, `for` | the desk, which reads it at boot and at every tick |
+
+Every order says `why`, and in `until` what ends it: `merged` (pull requests, each merged into the
+default branch of its repository), `closed` (issues),
+`installed` (these desk tools are that release or a later one) or `day` (the last day it holds, UTC).
+With several, all must have come. **It does not matter who brings that about:** whoever may merge that
+pull request or close that issue ends the order with it. A pull request that is closed without a merge,
+or merged into another branch, ends nothing. An
+order that has ended does nothing, also when its issue is opened again; `deskboard orders` names it, so that somebody can delete the file.
+
+`deskboard orders` prints what is in force, `--desk <name>` only what that desk has to follow, and
+`--check <item>` exits 5 when an order holds the item and 6 when that could not be checked. An item of
+a repository outside the roster is named with `CHECK`, because a misspelt one holds nothing.
+
+**Who can give one.** The orders count as they were in the newest change of the folder that the
+blessing authority (`ASSAY_BLESS_LOGIN`, by login and id) merged into main. From a later change by anybody
+else only holds and limits count, on top of his. Lifting a hold, raising a limit, a job and an
+order of work wait until he has merged a change of the folder, which then counts as a whole: with it he also puts into force what others changed there before. That
+goes for the folder itself too: his orders stay when somebody else deletes it, and when he deletes
+it, there are none. `deskboard orders` shows what waits: `NOT IN FORCE: waits for the driver's merge`,
+and at an order of his that somebody took away or changed, that it stays. The reason of an order that
+somebody else merged is not printed; the file has it. What is wrong in a file that does not read is not
+printed either, because it can quote the file: `statusgen --lint` says it.
+
+**What cannot be read frees nothing.** No new work starts, and the tools say why, when a file does not
+read, the forge does not say who merged, a checkout is behind or has only a part of the history
+(`git fetch --unshallow`), lacks folders or files of main (a clone with `--filter`), or a repository is there
+and cannot be read. A root counts as absent only when
+its folder is missing or has no repository in it. When `DESK_ROOTS` names an absent root, no new work
+starts either. When it is one of the roots built into the tools, they print `ORDERS NOT READ` and start
+nothing of that repository; the same goes for work of a repository that is no configured root, whether or not the work has a name. While a hold on
+anything but a release is in force, work whose name no order could spell does not start. An end that cannot
+be asked: a hold and a limit stay, a job and an order of work wait. Work that runs is not touched.
+`statusgen --lint` (`order-reads`) finds a file that does not read before it is merged.
+
+A workflow of the repository can ask with `internal/orders/check`, which needs only the job's token. No
+live workflow does yet.
+It sees the orders of its own repository, so an order about a pull request or a release that a
+workflow handles belongs into that repository. An `installed` end never comes there, because a workflow
+has no installed tools: such a hold stays in the check until the driver removes it.
+
+Limits: an order holds what it names on every machine that has the repository with the order. A machine
+without that repository does not know the hold, so put a hold into the repository whose work it names.
+Who changed the folder is known for changes that reach main through a pull request; main has to be
+protected against direct and forced pushes, and against merges by fast-forward. A dispatch that names only a pull request (`--pr`) is stopped by a hold on that pull request,
+not by one on its brief. A limit lowers the numbers that a desk works from; no dispatch is refused because
+of it, except by the repair admission, and `cellctl` does not read it. After more than ten changes of the folder in a row that
+the driver did not merge, no new work starts until he merges one. A file that does not read and that somebody else
+merged stops new work until then too, also when it is mended. `order-reads` looks at
+briefs of its own repository only. A desk sees a change after its checkout was fetched; when the folder is there, a checkout
+that is behind is noticed, and when it is the first order, it is not. A dry run of `deskdispatch`
+does not read the orders. `reviewloop plan` reads no forge and so no orders; `deskdispatch` holds a
+review. The planners leave a held brief out after the queue was cut to size, so it still takes its place there.
+
 ## deskboard scope — what the board covers, and what it does not (#359)
 
 ### Throughput: which desk is the bottleneck, and how wide it may run
@@ -2331,6 +2407,62 @@ not fatal**: `statusgenSkew` in the JSON header and a `WARN` line on `--table`. 
 advises a reinstall only when the running statusgen is behind the pin.
 `--gate-scores` is per-root regardless of statusgen version, so refusing would cost
 availability for no correctness gain — but the skew stays visible so it cannot rot.
+
+## Merging from one list
+
+`deskinbox merge` is for the driver, in his own terminal and with his own `gh` login. It shows
+the open pull requests that the review desk released and that nothing holds, asks which ones to
+merge, asks once more, and merges them one by one:
+
+```
+deskinbox merge                 # the repositories of the roster
+deskinbox merge owner/repo ...  # only these of them
+```
+
+- Answer with `all`, `all except 3 7`, or numbers such as `1 4 6-9`. Enter alone merges nothing.
+- A risky one is marked with `!` and the reason. `all` and ranges never take it: type its own
+  number, for example `all 12 except 3`.
+- `everything`, also `everything except 3 7`, takes the marked ones, too, names each of them again with
+  its reason, and goes on only if you type how many it merges. One that only a person approved, or that
+  could not be read in full, still needs its own number.
+- In the list is only what the reviewer App has approved at its current commit, has passed its
+  security review where one is needed, has no open request for changes, has only finished and green
+  checks, has no conflict, and is not held by an order. A request for changes at the current commit
+  is answered by a new commit, or in one of the three ways that `deskflip` accepts. What only a
+  listed person other than the author has approved is shown, too, but marked.
+- Whatever could not be read is not ready. Below the list stands what waits and for what, with the
+  numbers. That includes a released one that GitHub itself would not merge, because it still counts a
+  request for changes by anybody until the same account approves. Drafts are only counted.
+- Each one is read again right before its merge, and the merge names the commit from the list. One
+  that changed is left out and named. If GitHub's answer is unclear, the run stops and says where.
+- It merges with a merge commit. It never approves, dismisses, marks ready or deletes a branch.
+- Marked is what touches a place that the repository's `.assay-surfaces` names, workflows, what
+  agents read as their instructions, or a brief that is there already. Marked is also what comes from
+  outside, belongs to a brief with a risk mark, has a risk label or is very large. A repository
+  without that file gets a mark on everything but the records of runs.
+- Of a text by somebody else, such as a title, it prints only characters that show something, and
+  cuts it so that it does not reach the end of the line. What goes on in the next line starts with a bar.
+- It follows the standing orders in `docs/orders` of every repository of the roster, whichever ones it
+  is started for. An order holds a pull request by its number, by an issue that GitHub links to it, and
+  by a line for its issue or brief in the description (`Issue:`, `Fixes:`, `Closes:`, `Resolves:`,
+  `Brief:`, `Cross-repo-brief:`). A brief in such a line is held whichever repository's order names it.
+- While an order holds an issue, a pull request is not ready if a line for an issue has a number but can't
+  be read; while one holds a brief, if a line for a brief can't be read.
+- One that only has the words for a held thing somewhere in its title, its description or the name of its
+  branch gets the mark "may be about": the number of the issue, the name of the stream and the number of
+  the brief, or the name of a held stream in the branch, in a line with "brief" or before a number. A
+  mention in other words or signs may not be seen, such as "the seventh brief", the 5 in a range 3-7 or an
+  address with %-codes. Commit messages and the names of files are not read.
+- A repository that ever had an order needs a freshly fetched clone with its whole history
+  here, named in `DESK_ROOTS=owner/repo=folder`. While an order could be missing, nothing is offered.
+  Without a clone, only GitHub's list of changes says that a repository never had one, and that list
+  does not show a folder that a merge commit dropped.
+- It refuses sessions that show themselves as a desk, agent or workflow, a machine where `/bin/ps`
+  gives no list with this program in it, and every login but the roster's `ASSAY_BLESS_LOGIN`. It is not a barrier against a program that runs as the driver. If its
+  input or output is not a terminal, it only lists.
+
+It exits 0 when everything chosen was merged, or nothing was chosen; 5 when some were left out or
+the run was refused; and 6 when it stopped, or something for the list could not be read.
 
 ## Delivering human inbox changes
 

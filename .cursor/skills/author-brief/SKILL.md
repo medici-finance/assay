@@ -766,6 +766,7 @@ runtime records are the ones that `assay-workflow rules` lists.
 | `no-check` | Every brief says how it is checked. | fatal |
 | `not-checked` | Says what this run could not look at. | advisory |
 | `opmetrics-stale` | The load of the operator is measured every day. | advisory |
+| `order-reads` | An order of the driver reads, and is about work that exists. | fatal |
 | `pins` | The pinned tools come from one release. | fatal |
 | `placeholder-done` | A closed issue leaves the board. | advisory |
 | `placeholder-schema` | An issue placeholder matches its file and issue. | fatal |

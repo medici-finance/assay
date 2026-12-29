@@ -282,6 +282,9 @@ func dispatch(o dispatchOpts) error {
 	if err := roleSecretPinHead(admittedHead, plan); err != nil {
 		return err
 	}
+	if err := orderAdmit(o, plan); err != nil {
+		return err
+	}
 	repo, branch, wtName := plan.repo, plan.branch, plan.wtName
 	plan.now, plan.entropy = dispatchClock, dispatchEntropy
 	role := "implement"
