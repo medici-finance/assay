@@ -29,6 +29,7 @@ func TestLinkedIssues(t *testing.T) {
 		"cut off":                {answer: hub(6, `{"totalCount":3,"nodes":[`+five+`,`+two+`]}`)},
 		"one is hidden":          {answer: hub(6, `{"totalCount":2,"nodes":[`+five+`,null]}`)},
 		"no number":              {answer: hub(6, `{"totalCount":1,"nodes":[{"repository":{"nameWithOwner":"example/repo"}}]}`)},
+		"no repository on it":    {answer: hub(6, `{"totalCount":1,"nodes":[{"number":5}]}`)},
 		"no list":                {answer: hub(6, `null`)},
 		"another pull request":   {answer: hub(7, `{"totalCount":0,"nodes":[]}`)},
 		"with an error":          {answer: strings.TrimSuffix(hub(6, `{"totalCount":0,"nodes":[]}`), "}") + `,"errors":[{"message":"no"}]}`},

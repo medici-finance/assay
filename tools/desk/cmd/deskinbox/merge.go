@@ -292,7 +292,8 @@ func (m *merger) about(p *mergePull) (unclear string, marks []string, err error)
 	c := orders.Change{Repo: p.repo, Number: p.Number, Title: p.Title, Body: p.Body, Branch: p.HeadRefName}
 	if c.LinkedWhole = p.Closes != nil && p.Closes.TotalCount == len(p.Closes.Nodes); p.Closes != nil {
 		for _, i := range p.Closes.Nodes {
-			c.Linked = append(c.Linked, orders.Items(i.Repository.NameWithOwner, "", strconv.Itoa(i.Number))...)
+			issue := orders.Items(i.Repository.NameWithOwner, "", strconv.Itoa(i.Number))
+			c.Linked, c.LinkedWhole = append(c.Linked, issue...), c.LinkedWhole && len(issue) > 0 // it says which one it is
 		}
 	}
 	return m.held.HoldChange("", c)

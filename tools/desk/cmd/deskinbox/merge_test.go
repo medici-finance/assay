@@ -1056,7 +1056,9 @@ func TestMergeFollowsStandingOrders(t *testing.T) {
 		why    string
 	}{
 		{"inner#5", closes("example-org/inner#7", "Example-Org/Inner#5"), held}, {"open#5", closes("example-org/open#5"), held}, {"inner#5", closes("example-org/open#5"), ""},
-		{"inner#5", closes("example-org/inner#7"), ""}, {"inner#5", obj{"totalCount": 2, "nodes": closes("example-org/inner#7")["nodes"]}, unlinked}, {"inner#5", nil, unlinked},
+		{"inner#5", closes("example-org/inner#7"), ""}, {"inner#5", closes("example-org/inner#0"), unlinked}, {"inner#5", closes("#7"), unlinked}, {"inner#5", closes("example-org/inner#0", "example-org/inner#7"), unlinked},
+		{"inner#5", obj{"totalCount": 1, "nodes": []any{nil}}, unlinked}, {"inner:a/01", closes("#0"), ""},
+		{"inner#5", obj{"totalCount": 2, "nodes": closes("example-org/inner#7")["nodes"]}, unlinked}, {"inner#5", nil, unlinked},
 		{"inner#5", obj{"totalCount": 101, "nodes": closes("example-org/inner#5")["nodes"]}, held}, {"inner:a/01", nil, ""}, {"inner:release", nil, ""},
 	} {
 		f, run := mergeWorld(t, good(1, obj{"body": "It names nothing.", "closes": c.closes, "reviews": nodes(approval, secured)}))
