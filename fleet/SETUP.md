@@ -242,7 +242,7 @@ bao write kv/codex-logins/config cas_required=true
 bao policy write fleet-codex - <<'EOF'
 path "kv/codex-logins/data/pool/*" { capabilities = ["create", "read", "update"] }
 path "kv/codex-logins/metadata/pool/" { capabilities = ["list"] }
-path "kv/codex-logins/metadata/pool/*" { capabilities = ["read", "delete"] }
+path "kv/codex-logins/metadata/pool/*" { capabilities = ["delete"] }
 EOF
 ```
 
