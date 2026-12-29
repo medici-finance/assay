@@ -289,107 +289,90 @@ func (p *mergePull) filesWhole() bool {
 		})
 }
 
-// mergeHeld says whether an order holds p. Beyond its number and the issues that GitHub links to it, only
-// its texts say what it is about, so a mention in one of the forms of couldMean is enough. One held for
-// nothing costs a look, and one that slipped through is merged.
-func (m *merger) mergeHeld(p *mergePull) string {
-	switch err := m.held.Hold("", orders.Items(p.repo, "", strconv.Itoa(p.Number))...); {
-	case deskkit.IsRefused(err):
-		return "held by a standing order"
-	case err != nil:
-		return "held, because not all standing orders could be read"
-	}
-	text := p.Title + "\n" + p.Body + "\nbranch: " + p.HeadRefName
-	text = strings.ToLower(text + "\n" + html.UnescapeString(text))
-	issue, brief := false, false
-	for _, o := range m.held.Orders {
-		for _, item := range o.Items {
-			x, _ := standing.ItemOf(item)
-			if o.Kind != standing.Hold || o.Ended || x.Release {
-				continue
-			}
-			issue, brief = issue || x.Number > 0, brief || x.Brief != ""
-			if x.Number > 0 && p.Closes != nil {
-				for _, i := range p.Closes.Nodes {
-					if i.Number == x.Number && strings.EqualFold(i.Repository.NameWithOwner, x.Repo) {
-						return "held by a standing order"
-					}
-				}
-			}
-			if couldMean(text, p.repo, x) {
-				return "perhaps about " + item + ", which a standing order holds"
-			}
-		}
-	}
-	if issue && (p.Closes == nil || p.Closes.TotalCount != len(p.Closes.Nodes)) {
-		return "with linked issues that could not be read, while an order holds one"
-	}
-	for _, line := range mergeIssueLine.FindAllStringSubmatch(text, -1) {
-		if issue && !mergeIssues.MatchString(line[1]) {
-			return "naming an issue in a way that can't be read, while an order holds one"
-		}
-	}
-	for _, line := range mergeBriefLine.FindAllStringSubmatch(text, -1) {
-		_, _, read := deskkit.SplitBriefTrailer(line[2])
-		if line[1] != "" {
-			_, _, _, read = deskkit.SplitCrossRepoBriefTrailer(line[2])
-		}
-		if brief && !read {
-			return "naming a brief in a way that can't be read, while an order holds one"
-		}
-	}
-	return ""
-}
-
-// These find the lines that are to name an issue or a brief, however they are written. mergeIssues is what
-// can be read of the first kind: numbers and addresses, and nothing else.
+// These find the lines that are to name an issue or a brief, however they are written, and what can be read
+// in one for issues.
 var (
 	mergeIssueLine = regexp.MustCompile(`(?m)^[^a-z0-9\n]*(?:issues?|fix(?:e[sd])?|closed?s?|resolve[sd]?)[^a-z0-9\n]*:[^a-z0-9#\n]*([^\n]*[0-9][^\n]*?)[^a-z0-9\n]*$`)
-	mergeIssues    = regexp.MustCompile(`^(?:(?:[\w./-]*#|gh-)?[0-9]+|https?://\S+|and|[^a-z0-9#]+)+$`)
 	mergeBriefLine = regexp.MustCompile(`(?m)^[^a-z0-9\n]*(cross[^a-z0-9\n]?repo[^a-z0-9\n]?)?briefs?[^a-z0-9\n]*:[^a-z0-9\n]*(.*?)[^a-z0-9\n]*$`)
-	mergeCrossRepo = regexp.MustCompile(`cross[^a-z0-9]?repo`)
+	mergeIssue     = regexp.MustCompile(`^(?:(?:https?://[^/]+/)?([\w-]+/[\w.-]+)(?:/issues/|/pull/|#)|#|gh-|)0*([0-9]+)(?:[?#].*)?$`)
 )
 
-// couldMean says whether text, in small letters and from a pull request of repo, could mean x:
-//   - an issue by its number, wherever it stands without another digit beside it;
-//   - a brief by its number and the name of its stream, in one line or in the list that follows it;
-//   - a whole stream by its name with a number right after it, after "brief" and a number, or at the start of
-//     the branch's name.
-//
-// If x lies in another repository, text also has to point there: by that repository's name, by a short name
-// before the reference, or by the word cross-repo. A line that starts with "Brief:" can't be placed, so there
-// the name of the stream, with the number of the brief, is enough.
-func couldMean(text, repo string, x standing.Item) bool {
-	pattern := fmt.Sprintf(`(?:([\w.-]+)[#:]|^|[^0-9])0*%d(?:[^0-9]|$)`, x.Number)
-	if x.Brief != "" {
-		stream, n, _ := strings.Cut(x.Brief, "/")
-		stream = strings.ReplaceAll(regexp.QuoteMeta(stream), "-", `[^a-z0-9]{0,3}`)
-		const before, end = `(?:([\w.-]+):|^|[^a-z0-9])`, `(?:[^a-z0-9]|$)`
-		inLine := before + stream + end
-		if n == "*" {
-			pattern = before + stream + `[^a-z0-9\n]{0,3}(?:brief[^a-z0-9\n]{0,3})?[0-9]` +
-				`|brief[^a-z0-9\n]{0,3}[0-9][^\n]*[^a-z0-9\n]` + stream + end +
-				`|\nbranch: (?:[^\n/]*/)*` + stream + end
-		} else {
-			n = "0*" + cmp.Or(strings.TrimLeft(n, "0"), "0")
-			const item = `\r?\n(?:\r?\n)?[^a-z0-9\n]*[-*+|]`                                     // the next line of a list or table
-			pattern = before + stream + `(?:|[^a-z0-9][^0-9]{0,23}|[^a-z0-9\n][^\n]*[^0-9\n]|` + // near it, in its line,
-				`[^a-z0-9\n][^\n]*(?:` + item + `[^\n]*)*` + item + `[^a-z0-9\n]*(?:brief[^a-z0-9\n]*)?)` + n + `(?:[^0-9]|$)` + // or in the list
-				`|(?:^|[^0-9])` + n + `[^a-z0-9\n](?:[^\n]*[^a-z0-9\n])?` + stream + end
-			inLine = pattern
-		}
-		for _, said := range mergeBriefLine.FindAllStringSubmatch(text, -1) {
-			if regexp.MustCompile(inLine).MatchString(said[2]) {
-				return true
+// heldItems are what the orders hold now, without releases.
+func (m *merger) heldItems() (items []string, issue, brief bool) {
+	for _, o := range m.held.Orders {
+		for _, item := range o.Items {
+			if x, _ := standing.ItemOf(item); o.Kind == standing.Hold && !o.Ended && !x.Release {
+				items, issue, brief = append(items, item), issue || x.Number > 0, brief || x.Brief != ""
 			}
 		}
 	}
-	_, home, _ := strings.Cut(strings.ToLower(repo), "/")
-	_, there, _ := strings.Cut(strings.ToLower(x.Repo), "/")
-	points := strings.EqualFold(repo, x.Repo) || strings.Contains(text, there) || mergeCrossRepo.MatchString(text)
-	return slices.ContainsFunc(regexp.MustCompile(pattern).FindAllStringSubmatch(text, -1), func(ref []string) bool {
-		return points || ref[1] != "" && ref[1] != home
-	})
+	return items, issue, brief
+}
+
+// mergeHeld says whether an order holds p: by its number, by an issue that GitHub links to it, or by a line
+// for its issue or brief. A brief that such a line names is held whichever repository's order has it, since
+// the line does not say for sure where the brief is. What else p mentions only gets a mark; see mayMean.
+func (m *merger) mergeHeld(p *mergePull) string {
+	items, issue, brief := m.heldItems()
+	names := orders.Items(p.repo, "", strconv.Itoa(p.Number))
+	odd := ""
+	if issue && (p.Closes == nil || p.Closes.TotalCount != len(p.Closes.Nodes)) {
+		odd = "with linked issues that could not be read, while an order holds one"
+	}
+	if p.Closes != nil {
+		for _, i := range p.Closes.Nodes {
+			names = append(names, orders.Items(i.Repository.NameWithOwner, "", strconv.Itoa(i.Number))...)
+		}
+	}
+	body := strings.ToLower(p.Body)
+	for _, line := range mergeIssueLine.FindAllStringSubmatch(body, -1) {
+		for _, word := range strings.FieldsFunc(line[1], func(r rune) bool { return strings.ContainsRune(" \t,;&+|()[]*_`", r) }) {
+			if ref := mergeIssue.FindStringSubmatch(word); ref != nil {
+				names = append(names, orders.Items(cmp.Or(ref[1], p.repo), "", ref[2])...)
+			} else if issue && word != "and" {
+				odd = "naming an issue in a way that can't be read, while an order holds one"
+			}
+		}
+	}
+	for _, line := range mergeBriefLine.FindAllStringSubmatch(body, -1) {
+		stream, n, ok := deskkit.SplitBriefTrailer(line[2])
+		if line[1] != "" {
+			_, stream, n, ok = deskkit.SplitCrossRepoBriefTrailer(line[2])
+		}
+		if brief && (!ok || len(orders.Items(p.repo, stream+"/"+n)) == 0) {
+			odd = "naming a brief in a way that can't be read, while an order holds one"
+		}
+		for _, item := range items {
+			repo, _, _ := strings.Cut(item, ":")
+			names = append(names, orders.Items(repo, stream+"/"+n)...)
+		}
+	}
+	for i, name := range names {
+		if err := m.held.Hold("", name); deskkit.IsRefused(err) {
+			return "held by a standing order"
+		} else if i == 0 && err != nil { // all are read, or this one says so, too
+			return "held, because not all standing orders could be read"
+		}
+	}
+	return odd
+}
+
+// mayMean says whether the texts of p have the words for item, in any order and at any distance: the number
+// of an issue; the name of the stream and the number of a brief; for a whole stream its name in the branch,
+// in a line with the word brief, or right before a number.
+func (p *mergePull) mayMean(item string) bool {
+	branch := strings.ToLower(p.HeadRefName)
+	text := strings.ToLower(p.Title+"\n"+html.UnescapeString(p.Body)+"\n") + branch
+	x, _ := standing.ItemOf(item)
+	stream, n, _ := strings.Cut(x.Brief, "/")
+	stream = `(?:^|[^a-z0-9])` + strings.ReplaceAll(regexp.QuoteMeta(stream), "-", `[^a-z0-9]{0,3}`)
+	has := func(text, pattern string) bool { return regexp.MustCompile(pattern).MatchString(text) }
+	if n == "*" {
+		const end = `(?:[^a-z0-9]|$)`
+		return has(branch, stream+end) || has(text, stream+`(?:[^a-z0-9\n]{1,3}[0-9]|`+end+`[^\n]*brief)|brief[^\n]*`+stream+end)
+	}
+	n = cmp.Or(strings.TrimLeft(n, "0"), strconv.Itoa(x.Number))
+	return has(text, `(?:^|[^0-9])0*`+n+`(?:[^0-9]|$)`) && (x.Number > 0 || has(text, stream+`(?:[^a-z]|$)`))
 }
 
 // mergeReady says why p can't be merged now, or "".
@@ -703,6 +686,12 @@ func (m *merger) mark(r mergeRepo, p *mergePull) {
 	}
 	if p.byPerson {
 		alone("is approved by a person, not by the review desk")
+	}
+	items, _, _ := m.heldItems()
+	for _, item := range items {
+		if p.mayMean(item) {
+			add("may be about " + item + ", which a standing order holds")
+		}
 	}
 	globs, known := p.surfaces(r)
 	if !known && p.kind() != "Evidence" {
@@ -1327,8 +1316,8 @@ func newMergeCommand(out, stderr io.Writer) *cobra.Command {
 		Long: "For the driver, in his own terminal and with his own `gh` login. Shows the pull requests that the\n" +
 			"review desk released at their current commit, that are green and free of conflicts, and that no order\n" +
 			"holds; names what the others wait for; asks which ones to merge, asks once more, and merges them one\n" +
-			"by one. An order on an issue or a brief holds what closes it or names it in the title, the\n" +
-			"description or the branch, in the forms that the README lists; a mention in other words is not seen.\n" +
+			"by one. An order on an issue or a brief holds what GitHub links to it or a line such as `Fixes:` or\n" +
+			"`Brief:` names. What only has the words for it in the title, the description or the branch is marked.\n" +
 			"The answer `all` leaves out the risky ones, and `everything` names them again and takes them, too.\n" +
 			"Each is read again right before; one that changed is left out. Without repositories it takes those of\n" +
 			"the roster. If the input or output is no terminal, it only lists.",

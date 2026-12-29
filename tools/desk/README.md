@@ -2444,22 +2444,14 @@ deskinbox merge owner/repo ...  # only these of them
   cuts it so that it does not reach the end of the line. What goes on in the next line starts with a bar.
 - It follows the standing orders in `docs/orders` of every repository of the roster, whichever ones it
   is started for. An order holds a pull request by its number, by an issue that GitHub links to it, and
-  by its title, its description and the name of its branch.
-- These forms in those three texts are read, in capitals or not, also in a list, a link or code:
-  - an issue: its number with no other digit beside it, as in `Fixes #5`, `GH-5` or `fix/5-again`;
-  - a brief: the name of its stream and its number in the same line, or the number at the start of a
-    line of the list below it;
-  - a whole stream: its name with a number right after it (`stream/07`), after `brief` and a number, in a
-    `Brief:` line, or at the start of the branch's name after the prefix (`feat/stream-again`);
-  - for something in another repository, only if the text names that repository, puts a short name
-    before it (`x#5`, `x:stream/07`) or says cross-repo. In a `Brief:` line it counts without that.
-- A line can also be unreadable, and then the pull request is not ready: while an order holds an issue, one
-  that starts with `Issue:`, `Fixes:`, `Closes:` or `Resolves:` and has a number and other words in it;
-  while one holds a brief, a `Brief:` or `Cross-repo-brief:` line that does not name exactly one brief.
-- So an order also holds one that only mentions the thing or writes the brief. "Waiting" says what each
-  one may be about. If it is not, change the order or merge it on GitHub.
-- A mention in other words is not seen, such as "the seventh brief" or a range 3-7, and neither are commit
-  messages and the names of files. A pull request that names nothing in these forms is listed.
+  by a line for its issue or brief in the description (`Issue:`, `Fixes:`, `Closes:`, `Resolves:`,
+  `Brief:`, `Cross-repo-brief:`); if such a line can't be read while an order holds an issue, or a brief
+  for the last two, the pull request is not ready.
+- One that only has the words for a held thing somewhere in its title, its description or the name of its
+  branch gets the mark "may be about": the number of the issue, the name of the stream and the number of
+  the brief, or the name of a held stream in the branch, in a line with "brief" or before a number. A
+  mention in other words is not seen, such as "the seventh brief" or the 5 in a range 3-7, and neither are commit
+  messages and the names of files.
 - A repository that ever had an order needs a freshly fetched clone with its whole history
   here, named in `DESK_ROOTS=owner/repo=folder`. While an order could be missing, nothing is offered.
   Without a clone, only GitHub's list of changes says that a repository never had one, and that list

@@ -907,34 +907,30 @@ func TestMergeFollowsStandingOrders(t *testing.T) {
 		}
 	}
 	const vague = "naming a brief in a way that can't be read, while an order holds one"
-	about := func(item string) string {
-		return "perhaps about example-org/" + item + ", which a standing order holds"
-	}
 	for name, c := range map[string]struct {
 		order  string
 		change func(f *fakeGitHub)
 		why    string
 	}{
-		"its brief":                       {named("example-org/inner:a/01"), body("Brief: a/01"), about("inner:a/01")},
-		"its stream":                      {named("example-org/inner:a/*"), body("Brief: a/01"), about("inner:a/*")},
-		"its brief by colons":             {named("example-org/inner:a/01"), body("Brief: x:inner:a:01"), about("inner:a/01")},
-		"its brief by colons elsewhere":   {named("example-org/open:a/01"), body("Brief: x:open:a:01"), about("open:a/01")},
-		"its issue":                       {named("example-org/inner#5"), body("Issue: #5"), about("inner#5")},
-		"the issue it closes elsewhere":   {named("example-org/open#5"), body("Fixes: example-org/open#5"), about("open#5")},
-		"an issue outside the roster":     {named("example-org/other#5"), body("Fixes: example-org/other#5"), about("other#5")},
+		"its brief":                       {named("example-org/inner:a/01"), body("Brief: a/01"), held},
+		"its stream":                      {named("example-org/inner:a/*"), body("Brief: a/01"), held},
+		"its brief by colons":             {named("example-org/inner:a/01"), body("Brief: x:inner:a:01"), held},
+		"its brief by colons elsewhere":   {named("example-org/open:a/01"), body("Brief: x:open:a:01"), held},
+		"its issue":                       {named("example-org/inner#5"), body("Issue: #5"), held},
+		"the issue it closes elsewhere":   {named("example-org/open#5"), body("Fixes: example-org/open#5"), held},
+		"an issue outside the roster":     {named("example-org/other#5"), body("Fixes: example-org/other#5"), held},
 		"a free issue outside the roster": {named("example-org/other#5"), body("Fixes: example-org/other#6"), ""},
-		"a brief elsewhere":               {named("example-org/open:a/01"), body("Cross-repo-brief: x:a/01"), about("open:a/01")},
-		"a stream outside the roster":     {named("example-org/other:a/*"), body("Cross-repo-brief: x:a/01"), about("other:a/*")},
-		"two lines":                       {named("example-org/inner:a/01"), body("Issue: #5\nBrief: a/01"), about("inner:a/01")},
+		"a brief elsewhere":               {named("example-org/open:a/01"), body("Cross-repo-brief: x:a/01"), held},
+		"a stream outside the roster":     {named("example-org/other:a/*"), body("Cross-repo-brief: x:a/01"), held},
+		"two lines":                       {named("example-org/inner:a/01"), body("Issue: #5\nBrief: a/01"), held},
 		"another brief":                   {named("example-org/inner:a/02"), body("Brief: a/01"), ""},
-		"same name in another repository": {named("example-org/open:a/01"), body("Brief: a/01"), about("open:a/01")},
+		"same name in another repository": {named("example-org/open:a/01"), body("Brief: a/01"), held},
 		"unreadable brief":                {named("example-org/inner:a/02"), body("Issue: #5\nBrief: the first of a"), vague},
 		"unreadable brief elsewhere":      {named("example-org/inner:a/02"), body("Issue: #5\nCross-repo-brief: a/01"), vague},
-		"its brief in capitals":           {named("example-org/inner:a/01"), body("Brief: A/01"), about("inner:a/01")},
-		"a number that no order can have": {named("example-org/inner:a/*"), body("Brief: a/1"), about("inner:a/*")},
-		"the same elsewhere":              {named("example-org/open:a/*"), body("Cross-repo-brief: x:a/1"), about("open:a/*")},
-		"an issue with a zero in front":   {named("example-org/inner#5"), body("Issue: #05"), about("inner#5")},
-		"it writes the brief":             {named("example-org/inner:a/01"), body("Authors: a/01"), about("inner:a/01")},
+		"its brief in capitals":           {named("example-org/inner:a/01"), body("Brief: A/01"), held},
+		"a number that no order can have": {named("example-org/inner:a/*"), body("Brief: a/1"), vague},
+		"the same elsewhere":              {named("example-org/open:a/*"), body("Cross-repo-brief: x:a/1"), vague},
+		"an issue with a zero in front":   {named("example-org/inner#5"), body("Issue: #05"), held},
 		"held from another repository":    {hold, func(*fakeGitHub) {}, held},
 		"ended":                           {hold, func(f *fakeGitHub) { f.rest["/repos/example-org/open/issues/60"] = issue("closed", obj{}) }, ""},
 		"a pull request is no issue": {hold, func(f *fakeGitHub) {
@@ -999,51 +995,57 @@ func TestMergeFollowsStandingOrders(t *testing.T) {
 			}
 		})
 	}
-	// While an order holds an issue or a brief, whatever could mean it holds the pull request.
-	const issue5, brief1, all = "inner#5", "inner:a/01", "inner:a/*"
-	const odd = "naming an issue in a way that can't be read, while an order holds one"
-	for _, c := range []struct{ item, title, body, branch, why string }{
-		{issue5, "", "Fixes #5", "", about(issue5)}, {issue5, "", "Closes #5", "", about(issue5)}, {issue5, "", "fixes: #5", "", about(issue5)},
-		{issue5, "", "Resolves #5.", "", about(issue5)}, {issue5, "", "Issue: #5 (part)", "", about(issue5)}, {issue5, "", "Issue: #7, #5", "", about(issue5)},
-		{issue5, "", "Fixes: #7, #5", "", about(issue5)}, {issue5, "", "Issue: example-org/inner#5", "", about(issue5)},
-		{issue5, "", "Fixes: https://github.com/example-org/inner/issues/5", "", about(issue5)}, {issue5, "", "Issue: https://github.com/example-org/inner/issues/5#issuecomment-7", "", about(issue5)},
-		{issue5, "", "fixes #5", "", about(issue5)}, {issue5, "", "Fixes example-org/inner#5", "", about(issue5)}, {issue5, "", "Fixes: #5, #6", "", about(issue5)},
-		{issue5, "", "Issue: #5, #6", "", about(issue5)}, {issue5, "", "**Issue:** #5", "", about(issue5)}, {issue5, "", "issue: #5", "", about(issue5)},
-		{issue5, "", "fix 5", "", about(issue5)}, {issue5, "", "GH-5", "", about(issue5)}, {issue5, "", "gh5", "", about(issue5)}, {issue5, "", "- [x] (#5)", "", about(issue5)},
-		{issue5, "", "**#5**, _#5_", "", about(issue5)}, {issue5, "", "```\n#5\n```", "", about(issue5)}, {issue5, "", "[the issue](../issues/5)", "", about(issue5)},
-		{issue5, "", "Fixes #\u200b5", "", about(issue5)}, {issue5, "", "Fixes &#35;&#53;", "", about(issue5)}, {issue5, "", "|Issue|\r\n|5|", "", about(issue5)}, {issue5, "", "Issue\n5", "", about(issue5)},
-		{issue5, "Mend it (#5)", "", "", about(issue5)}, {issue5, "", "", "feat/issue-5", about(issue5)}, {issue5, "", "", "feat/issue5_again", about(issue5)}, {issue5, "", "", "5-mend-it", about(issue5)},
-		{issue5, "", "", "claude/5fix-login", about(issue5)}, {issue5, "", "", "issue-5b", about(issue5)}, {issue5, "", "Fixes #15, #50 and #155", "", ""},
-		{issue5, "", "Issue: #7 (part)", "", odd}, {issue5, "", "**Fixes:** the inner one, 7", "", odd}, {issue5, "", "Closes: number 7", "", odd}, {issue5, "", "Fixes: #7, x/y#8 and GH-9.", "", ""},
-		{issue5, "", "Issue: [#7](https://github.com/example-org/inner/issues/7)", "", ""}, {issue5, "", "Issue: none", "", ""}, {brief1, "", "Issue: #7 (part)", "", ""}, {issue5, "Mend it", "It names nothing.", "work", ""},
-		{"open#5", "", "Fixes example-org/open#5", "", about("open#5")}, {"open#5", "", "https://github.com/example-org/open/issues/5", "", about("open#5")},
-		{"open#5", "", "Fixes x#5", "", about("open#5")}, {"open#5", "", "Fixes #5 in the open one", "", about("open#5")},
-		{"open#5", "", "Fixes #5", "", ""}, {"open#5", "", "Fixes inner#5", "", ""}, {"open#5", "", "Fixes example-org/inner#5", "", ""},
-		{brief1, "", "brief: a/01", "", about(brief1)}, {brief1, "", "**Brief:** a/01", "", about(brief1)}, {brief1, "", "- Brief: a/01", "", about(brief1)},
-		{brief1, "", "Brief : a/01", "", about(brief1)}, {brief1, "", "```\nBrief: a/01\n```", "", about(brief1)}, {brief1, "", "Brief: `a/01`", "", about(brief1)},
-		{brief1, "", "Brief: a/01 (part)", "", about(brief1)}, {brief1, "", "Brief: a/02, a/01", "", about(brief1)}, {brief1, "", "Brief: a/02 and 01", "", about(brief1)},
-		{brief1, "", "Brief: a:01", "", about(brief1)}, {brief1, "", "Brief: a/1", "", about(brief1)}, {brief1, "", "It carries out A/01.", "", about(brief1)}, {brief1, "", "Brief 1 of stream a", "", about(brief1)},
-		{brief1, "", "docs/streams/a/brief-01-x.md", "", about(brief1)}, {brief1, "", "[it](https://github.com/example-org/inner/blob/main/docs/streams/a/brief-01-x.md)", "", about(brief1)},
-		{brief1, "", "a&#47;01", "", about(brief1)}, {brief1, "a/01: mend it", "", "", about(brief1)}, {brief1, "", "", "feat/inner--a--01", about(brief1)}, {brief1, "", "", "a-01-again", about(brief1)},
-		{brief1, "", "Brief: the first\nBrief: b/01", "", vague}, {brief1, "", "Brief: b/01\nBrief: the first", "", vague}, {brief1, "", "Briefs: b/01, b/02", "", vague}, {brief1, "", "Stream: a,\nthe first: 01", "", about(brief1)}, {brief1, "", "Take 1 apple.", "", ""}, {brief1, "", "Brief:", "", vague}, {brief1, "", "**Brief:** the first", "", vague}, {brief1, "", "* brief - see above: this one", "", ""}, {brief1, "", "Brief: a/01b", "", about(brief1)},
-		{brief1, "", "Brief: a/02\n\n1. It mends the list.", "", ""}, {brief1, "", "**Brief:** `a/02`", "", ""}, {brief1, "", "Brief: a/101", "", ""}, {brief1, "", "Brief: b/01", "", ""}, {brief1, "Mend it", "It names nothing.", "work", ""},
-		{brief1, "", "a/03, 04, 05, 06, 07, 08, 09, 10, 11 and 01", "", about(brief1)}, {brief1, "", "a, that is what the driver asked for in his brief 01", "", about(brief1)},
-		{brief1, "", "| 01 | what the driver asked for in the stream | a |", "", about(brief1)}, {brief1, "", "Stream a:\r\n\r\n- 02 is first\r\n- **Brief 01** is next", "", about(brief1)},
-		{brief1, "", "docs/streams/a/a-folder-with-a-very-long-name/brief-01-x.md", "", about(brief1)}, {brief1, "", "Stream a:\n- 02 has 1 test", "", ""},
-		{all, "", "a/07", "", about(all)}, {all, "", "docs/streams/a/brief-07-x.md", "", about(all)}, {all, "", "brief 07 in the stream a", "", about(all)},
-		{all, "", "", "feat/a-cleanup", about(all)}, {all, "", "", "a", about(all)}, {all, "", "", "feat/inner--a--07", about(all)},
-		{all, "", "Work on the stream a, with 7 tests", "", ""}, {all, "", "", "feat/mend-a-thing", ""}, {all, "", "Brief: a", "", about(all)}, {all, "", "Brief: b", "", vague}, {all, "", "Brief: b/01", "", ""},
-		{"inner:big-train/03", "", "the big train, brief 3", "", about("inner:big-train/03")}, {"inner:big-train/03", "", "", "feat/big_train_3", about("inner:big-train/03")},
-		{"open:a/01", "", "Cross-repo: `a/01`", "", about("open:a/01")}, {"open:a/01", "", "a/01 of example-org/open", "", about("open:a/01")}, {"open:a/01", "", "see x:a/01", "", about("open:a/01")},
-		{"open:a/01", "", "see inner:a/01", "", ""}, {"open:a/01", "", "see a/01", "", ""}, {"open:a/01", "", "Brief: a/01", "", about("open:a/01")}, {"open:a/*", "", "Brief: a/01", "", about("open:a/*")},
-		{"open:a/01", "", "Brief: a/02", "", ""}, {"open:a/*", "", "Brief: b/01", "", ""}, {"inner:release", "", "It has 0 open points.", "", ""},
+	// What a line for the issue or the brief says in a readable way is held. One that does not read is not
+	// ready. Any other mention gets a mark, so that `all` leaves it out.
+	const odd, mark, plain = "naming an issue in a way that can't be read, while an order holds one", "mark", ""
+	type said struct{ title, body, branch string }
+	about := func(bodies ...string) (all []said) {
+		for _, body := range bodies {
+			all = append(all, said{body: body})
+		}
+		return all
+	}
+	for _, c := range []struct {
+		item, why string
+		said      []said
+	}{
+		{"inner#5", held, about("Issue: #5", "Issue: 5", "Issue: #05", "Fixes: #5", "fixes: #5", "issue: #5", "**Issue:** #5", "Issue: #7, #5", "Fixes: #5, #6", "Issue: `#5`", "Fixes: #7 and #5.", "Issue: GH-5", "Issue: #5 (part)",
+			"Issue: example-org/inner#5", "Fixes: https://github.com/example-org/inner/issues/5", "Issue: https://github.com/example-org/inner/issues/5#issuecomment-7", "Issue: [#5](https://github.com/example-org/inner/issues/5)")},
+		{"inner#5", odd, about("Issue: #7 (part)", "Closes: number 7", "Fixes: #3-#7", "Fixes: x#7")},
+		{"inner#5", mark, append(about("Fixes #5", "Closes #5", "fixes #5", "Resolves #5.", "Resolves #5", "Fixes example-org/inner#5", "fix 5", "GH-5", "- [x] (#5)", "**#5**, _#5_", "```\n#5\n```", "[it](../issues/5)", "|Issue|\r\n|5|", "Issue\n5", "Fixes &#35;&#53;", "Fixes: example-org/open#5"),
+			said{title: "Mend it (#5)"}, said{branch: "feat/issue-5"}, said{branch: "claude/5fix-login"}, said{branch: "issue5_again"})},
+		{"inner#5", plain, about("It names nothing.", "Fixes #15, #50 and #155", "Fixes: #7, x/y#8 and GH-9.", "Issue: [#7](https://github.com/example-org/inner/issues/7)", "Issue: none")},
+		{"open#5", held, about("Fixes: example-org/open#5", "Fixes: https://github.com/example-org/open/issues/5")},
+		{"open#5", mark, about("Fixes example-org/open#5", "Fixes x#5", "the open issue 5", "Issue: #5")},
+		{"inner:a/01", held, about("Brief: a/01", "Brief: a:01", "Brief: x:inner:a:01", "brief: a/01", "**Brief:** a/01", "- Brief: a/01", "Brief : a/01", "```\nBrief: a/01\n```", "Brief: `a/01`", "Brief: b/01\nBrief: a/01")},
+		{"inner:a/01", vague, about("Brief:", "Brief: a/01 (part)", "Brief: a/01, a/02", "Brief: a/02 and 01", "Brief: a/1", "Brief: the first", "Brief: the first\nBrief: b/01", "Brief: b/01\nBrief: the first", "Briefs: b/01, b/02")},
+		{"inner:a/01", mark, append(about("Authors: a/01", "It carries out A/01.", "Brief 1 of stream a", "Stream a\n\n- [x] 02\n- [ ] 01", "docs/streams/a/brief-01-x.md", "a&#47;01", "a:\n- [x] 05\n  more\n1. 01", "feat(a): what x:a/01 asks", "01, 02 and 03 of what the driver asked for in the stream a", "Brief: a/02\n\nIt has 1 test."),
+			said{title: "a/01: mend it"}, said{branch: "feat/inner--a--01"}, said{branch: "a-01-again"})},
+		{"inner:a/01", plain, about("It names nothing.", "Brief: a/02", "**Brief:** `a/02`", "Brief: a/101", "Brief: b/01", "Take 1 apple.", "Issue: #7 (part)")},
+		{"inner:a/*", held, about("Brief: a/07", "Cross-repo-brief: x:a/07")}, {"inner:a/*", vague, about("Brief: a")},
+		{"inner:a/*", mark, append(about("a/07", "**a** 07", "Briefs 05 and 07 of a", "The stream a, briefs 05 and 07"), said{title: "a: 07 mended"}, said{branch: "feat/a-cleanup"}, said{branch: "mend-a"})},
+		{"inner:a/*", plain, append(about("Work on the stream a, with 7 tests", "Brief: b/01"), said{branch: "feat/apple-7"})},
+		{"inner:big-train/03", mark, append(about("the big train, brief 3"), said{branch: "feat/big_train_3"})}, {"inner:big-train/03", plain, about("the train, brief 3", "the big train, brief 30")},
+		{"open:a/01", held, about("Brief: a/01", "Cross-repo-brief: x:a/01")}, {"open:a/01", mark, about("see x:a/01")},
+		{"inner:release", plain, about("It has 0 open points.", "Brief: the first", "Issue: #7 (part)")},
 	} {
-		f, run := mergeWorld(t, good(1, obj{"title": cmp.Or(c.title, "Mend it"), "body": c.body, "headRefName": cmp.Or(c.branch, "work"), "reviews": nodes(approval, secured)}))
-		f.asked = []string{"example-org/inner"}
-		f.rest["/repos/example-org/open/issues/60"] = issue("open", obj{})
-		ordered(t, f, named("example-org/"+c.item))
-		if _, out := run("1\ny\n"); (len(f.merges) == 0) != (c.why != "") || c.why != "" && !waits(out, c.why) {
-			t.Errorf("%+v\n%s", c, out)
+		for _, words := range c.said {
+			f, run := mergeWorld(t, good(1, obj{"title": cmp.Or(words.title, "Mend it"), "body": words.body, "headRefName": cmp.Or(words.branch, "work"), "reviews": nodes(approval, secured)}))
+			f.asked = []string{"example-org/inner"}
+			f.rest["/repos/example-org/open/issues/60"] = issue("open", obj{})
+			ordered(t, f, named("example-org/"+c.item))
+			_, out := run("all\n1\ny\n")
+			marked := strings.Contains(out, "may be about example-org/"+c.item+", which a standing order holds")
+			ok := waits(out, c.why) && len(f.merges) == 0
+			switch c.why {
+			case mark: // `all` leaves it out, its own number takes it
+				ok = marked && strings.Contains(out, "that names none") && len(f.merges) == 1
+			case plain:
+				ok = !marked && strings.Contains(out, " #1 ")
+			}
+			if !ok {
+				t.Errorf("%s, %+v: want %q\n%s", c.item, words, c.why, out)
+			}
 		}
 	}
 	// GitHub says more about issues than the text. If it does not say all, that matters only for a held one.
@@ -1053,9 +1055,9 @@ func TestMergeFollowsStandingOrders(t *testing.T) {
 		closes any
 		why    string
 	}{
-		{issue5, closes("example-org/inner#7", "Example-Org/Inner#5"), held}, {"open#5", closes("example-org/open#5"), held}, {issue5, closes("example-org/open#5"), ""},
-		{issue5, closes("example-org/inner#7"), ""}, {issue5, obj{"totalCount": 2, "nodes": closes("example-org/inner#7")["nodes"]}, unlinked}, {issue5, nil, unlinked},
-		{issue5, obj{"totalCount": 101, "nodes": closes("example-org/inner#5")["nodes"]}, held}, {brief1, nil, ""}, {"inner:release", nil, ""},
+		{"inner#5", closes("example-org/inner#7", "Example-Org/Inner#5"), held}, {"open#5", closes("example-org/open#5"), held}, {"inner#5", closes("example-org/open#5"), ""},
+		{"inner#5", closes("example-org/inner#7"), ""}, {"inner#5", obj{"totalCount": 2, "nodes": closes("example-org/inner#7")["nodes"]}, unlinked}, {"inner#5", nil, unlinked},
+		{"inner#5", obj{"totalCount": 101, "nodes": closes("example-org/inner#5")["nodes"]}, held}, {"inner:a/01", nil, ""}, {"inner:release", nil, ""},
 	} {
 		f, run := mergeWorld(t, good(1, obj{"body": "It names nothing.", "closes": c.closes, "reviews": nodes(approval, secured)}))
 		f.asked = []string{"example-org/inner"}
