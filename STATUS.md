@@ -402,7 +402,7 @@ _Highest score first: priority + idle days × 10 + value + 500 per brief waiting
 | desk-tools | 31 [exec:strong] | implemented | 1300 | 0 | 44d | worker | fix, cite medici-finance/assay#1927; then run checks 1, 2, 3, 4, 5, 6 again | 2026-12-18 assay-verifier-app[bot] @ 5e66e739c | — |
 | desk-tools | 33 [exec:strong] | implemented | 1300 | 0 | 34d | worker | fix, cite medici-finance/assay#8580; then run checks 1, 2, 3, 4, 5 again | 2026-12-18 assay-verifier-app[bot] @ 5e66e739c | — |
 | desk-tools | 36 [exec:strong] | implemented | 1300 | 0 | 44d | worker | fix, cite medici-finance/assay#2688; then run checks 1, 2, 3, 4 again | 2026-11-19 assay-verifier-app[bot] @ 37483b76b | — |
-| desk-tools | 56 [exec:strong] | implemented | 1300 | 0 | 43d | worker | fix, cite medici-finance/assay#6659; then run checks 3 again | 2026-12-05 assay-verifier-app[bot] @ 9354d68a5 | — |
+| desk-tools | 56 [exec:strong] | implemented | 1300 | 0 | 44d | worker | fix, cite medici-finance/assay#6659; then run checks 3 again | 2026-12-05 assay-verifier-app[bot] @ 9354d68a5 | — |
 | desk-tools | 59 | implemented | 1300 | 0 | 44d | worker | fix, cite medici-finance/assay#8974; then run checks 4, 5 again | 2026-12-19 assay-verifier-app[bot] @ 5e66e739c | — |
 | desktools-v2 | 13 [exec:strong] | implemented | 1300 | 0 | 44d | worker | mend what made checks 13 fail: the work, or the check where it asks for the wrong thing | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
 | desktools-v2 | 14 [exec:strong] | verified | 1300 | 0 | 44d | worker | a builder mends what waits: check 3: On Windows the new statusgen starts only /bin/bash and never looks on the PATH. | 2026-10-07 assay-verifier-app[bot] @ 91f04b81b | — |
@@ -445,7 +445,7 @@ _Highest score first: priority + idle days × 10 + value + 500 per brief waiting
 | milestone-support | 06 [exec:strong] | implemented | 4300 | 6 | 44d | operator | environment blocker, cite medici-finance/assay#6656; then run checks 1, 2, F2 again | 2026-11-16 assay-verifier-app[bot] @ 35ddd8767 | — |
 | desk-containers | 27 | implemented | 4120 | 6 | 13d | operator | read whether a person did what medici-finance/assay#9113 asks; that was not read here; then run checks 3, 6, 9, 10a, F1 again | 2026-12-16 assay-verifier-app[bot] @ 5cd822bab | — |
 | graph-execution | 35 [exec:strong] | implemented | 3630 | 3 | 13d | operator | environment blocker, cite medici-finance/assay#4823; then run checks 3, 9, 11, 12, 13, 14, 15 again | 2026-12-18 assay-verifier-app[bot] @ 796b690b4 | — |
-| review-profiles | 01 [exec:strong] | implemented | 3630 | 5 | 13d | operator | environment blocker, cite medici-finance/assay#4322; then run checks 1, 2, 3 again | 2026-12-16 assay-verifier-app[bot] @ 265acf69f | — |
+| review-profiles | 01 [exec:strong] | implemented | 3630 | 5 | 14d | operator | environment blocker, cite medici-finance/assay#4322; then run checks 1, 2, 3 again | 2026-12-16 assay-verifier-app[bot] @ 265acf69f | — |
 | build-less-brittle | 14 [exec:strong] | verified | 3300 | 0 | 44d | operator | environment blocker, cite medici-finance/assay#7292; then run checks 4, 5, 6, Q1 again | 2026-11-20 assay-verifier-app[bot] @ 7e998a46d | — |
 | forge-neutral | 13 [exec:strong] | implemented | 2800 | 1 | 44d | operator | environment blocker, cite medici-finance/assay#1800; then run checks 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16 again | 2026-09-28 assay-verifier-app[bot] @ e1afb99ac | — |
 | desk-tools | 50 [exec:strong] | implemented | 2300 | 2 | 42d | operator | environment blocker, cite medici-finance/assay#7036; then run checks 1, 2, 3, 4 again | 2026-11-18 assay-verifier-app[bot] @ 379852bca | — |
@@ -524,7 +524,7 @@ _Highest score first: priority + idle days × 10 + value + 500 per brief waiting
 | quality | 19 [exec:strong] | verified | 1300 | 0 | 44d | CI auto-flip | none; stuck after one main run → file | 2026-11-02 assay-verifier-app[bot] @ 2c6c21336 | — |
 | statusgen | 21 [exec:strong] | verified | 1300 | 0 | 44d | CI auto-flip | none; stuck after one main run → file | 2026-11-11 assay-verifier-app[bot] @ b856f281f | — |
 | desk-tools | 68 [exec:strong] | verified | 1100 | 0 | 10d | CI auto-flip | none; stuck after one main run → file | 2026-12-18 assay-verifier-app[bot] @ 5e66e739c | — |
-| desk-supervision | 26 [exec:strong] | implemented | 1000 | 0 | 17h | verify runner | none | — | — |
+| desk-supervision | 26 [exec:strong] | implemented | 1000 | 0 | 18h | verify runner | none | — | — |
 
 ### Desk-actionable (55)
 
