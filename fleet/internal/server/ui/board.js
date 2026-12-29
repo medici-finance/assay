@@ -162,6 +162,7 @@ const inShort = text => {
   if (/^Its checks could not run/.test(s) && missing.length) return 'Its checks could not run: the worker image lacks ' + missing.slice(0, 5).map(m => '“' + m + '”').join(', ') + (missing.length > 5 ? ' and more' : '') + '. Once the fleet uses an image that has ' + (missing.length > 1 ? 'them' : 'it') + ', let the job go on and the checks run again.';
   if (s && !/[.!?…:]$/.test(s)) s += '.';
   s = s.replace(/:$/, '.');
+  if (/^Its checks fail on main, and repairs are switched off/.test(s)) s += ' To run them again, let it go on. To have it repaired, switch repairs on first (fleet set repairs=on).';
   return ids.length ? s + ' ' + (ids.length === 1 ? 'Check ' + ids[0] : ids.length > 6 ? 'More than 6 checks' : 'Checks ' + ids.join(', ')) + (ids.length === 1 ? ' is' : ' are') + ' concerned.' : s;
 };
 // A request to a frozen controller hangs, while the next one, on a new connection, may reach the other controller. So one goes out every
@@ -627,6 +628,7 @@ function drawNumbers(st) {
     {k: plan ? 'Model use per finished job' : 'Model spend per finished job', v: all ? money(st.usd_total / all) : 'None yet', n: money(st.usd_total) + ' in total, unfinished jobs included.' + fakeMoney}]),
     {k: host(st) + ' writes, last hour', v: st.writes_last_hour + ' of ' + c.writes_per_hour, n: (st.writes_waiting ? st.writes_waiting + ' waiting.' : 'None waiting.') + (st.writes_last_hour >= c.writes_per_hour ? ' The hourly limit is reached, so new ones wait.' : ''), m: c.writes_per_hour ? st.writes_last_hour / c.writes_per_hour : 1},
     ...(c.intake ? [{k: 'Taking in briefs', v: c.intake === 'on' ? 'On' : 'Off', n: c.intake !== 'on' ? 'Briefs on main become jobs only when someone submits them. To change it: fleet set intake=on' : (c.intake_note || 'Not read yet.') + (c.intake_at ? ' Last read ' + ago(c.intake_at, st.now) + '.' : '')}] : []),
+    ...(c.repairs ? [{k: 'Repairing work on main', v: c.repairs === 'on' ? 'On' : 'Off', n: c.repairs === 'on' ? 'When a check fails on work that is on main already, a worker repairs it. That uses the model.' : 'When a check fails on work that is on main already, the job waits for you. To change it: fleet set repairs=on'}] : []),
     ...(st.owed && st.owed.approvals ? [{k: 'Approvals not posted yet', v: String(st.owed.approvals), n: st.owed.reviewer ? 'They are on their way. A job lands after its approval is posted.' : 'No reviewer account is set up, so they stay here.'}] : []),
     {k: 'Workers lost', v: String(st.worker_losses), n: 'Crashed or killed, since the start. Each is replaced, and it does not use up a try.'},
   ];

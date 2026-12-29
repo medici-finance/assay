@@ -103,6 +103,7 @@ test('a long reason is told in short', () => {
   const no = 'its checks could not run on main\n';
   assert.equal(board.inShort(no + row(1, 'go') + row(2, 'go')), 'Its checks could not run: the worker image lacks “go”. Once the fleet uses an image that has it, let the job go on and the checks run again.');
   assert.match(board.inShort(no + row(1, 'go') + row('12a', 'statusgen')), /lacks “go”, “statusgen”\. .* has them,/);
+  assert.equal(board.inShort('its checks fail on main, and repairs are switched off\n\ncheck 3: look\nexit 1\n'), 'Its checks fail on main, and repairs are switched off. To run them again, let it go on. To have it repaired, switch repairs on first (fleet set repairs=on). Check 3 is concerned.');
   assert.equal(board.inShort(no + '\ncheck 3: sleep 900\nexit -1\n'), 'Its checks could not run on main. Check 3 is concerned.');
   assert.equal(board.inShort('main changed under this job 10 times'), 'Main changed under this job 10 times.');
   assert.equal(board.inShort(''), ''); assert.equal(board.inShort(undefined), '');

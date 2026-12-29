@@ -262,7 +262,8 @@ type Settings struct {
 	WritesPerHour *int     `json:"writes_per_hour"`
 	MergeMode     *string  `json:"merge_mode"`
 	DailyUSD      *float64 `json:"daily_usd_cap"`
-	Intake        *string  `json:"intake"` // on or off
+	Intake        *string  `json:"intake"`  // on or off
+	Repairs       *string  `json:"repairs"` // on or off
 }
 
 // Set changes limits and records who did.
@@ -271,7 +272,8 @@ func (c *Controller) Set(ctx context.Context, by string, s Settings) error {
 	return c.DB.Tx(ctx, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `UPDATE control SET max_workers=coalesce($1,max_workers), writes_per_hour=coalesce($2,writes_per_hour),
 			merge_mode=coalesce($3,merge_mode), merge_by=CASE WHEN $3::text IS NULL THEN merge_by ELSE $6 END,
-			merge_at=CASE WHEN $3::text IS NULL THEN merge_at ELSE now() END, daily_usd_cap=coalesce($4,daily_usd_cap), intake=coalesce($5,intake)`, s.MaxWorkers, s.WritesPerHour, s.MergeMode, s.DailyUSD, s.Intake, by); err != nil {
+			merge_at=CASE WHEN $3::text IS NULL THEN merge_at ELSE now() END, daily_usd_cap=coalesce($4,daily_usd_cap), intake=coalesce($5,intake), repairs=coalesce($7,repairs)`,
+			s.MaxWorkers, s.WritesPerHour, s.MergeMode, s.DailyUSD, s.Intake, by, s.Repairs); err != nil {
 			return fmt.Errorf("%w: %v", ErrNo, err)
 		}
 		raw, err := json.Marshal(s)

@@ -207,6 +207,8 @@ func TestBuiltWorkIsClosedByItsChecks(t *testing.T) {
 	c, done := r.controller(t)
 	defer done()
 	set(t, c, "auto", 10, 100000)
+	repairs := func(v string) { ok(t, c.Set(ctx, "kim", Settings{Repairs: &v})) }
+	repairs("on")
 	r.submit(t, c, 1) // puts f/0.txt on main
 	eventually(t, "landed", func() bool { return r.count(t, `SELECT count(*) FROM jobs WHERE state='done'`) == 1 })
 	k := []api.Check{ck("1", "look")}
@@ -227,6 +229,26 @@ func TestBuiltWorkIsClosedByItsChecks(t *testing.T) {
 	if n := r.count(t, `SELECT count(*) FROM events WHERE detail LIKE 'its checks fail on main: repairing%'`); n != 1 {
 		t.Errorf("%d repairs, want 1", n)
 	}
+	// Switched off, nothing is built until the owner switches it on and lets the job go on.
+	repairs("off")
+	if _, err := c.Submit(ctx, "test", []NewJob{{Key: "b/4", Title: "78", Brief: "x", Gate: "model", Checks: k, Built: true}}); err != nil {
+		t.Fatal(err)
+	}
+	const held = `SELECT count(*) FROM jobs WHERE key='b/4' AND state='held' AND built AND reason LIKE 'its checks fail on main, and repairs are switched off%check 1: look%'`
+	eventually(t, "held", func() bool { return r.count(t, held) == 1 })
+	id := r.count(t, `SELECT id FROM jobs WHERE key='b/4'`)
+	ok(t, c.Release(ctx, "kim", int64(id)))
+	eventually(t, "checked again and held again", func() bool {
+		return r.count(t, held) == 1 && r.count(t, `SELECT count(*) FROM attempts WHERE job_id=$1 AND kind='check'`, id) == 2
+	})
+	if n := r.count(t, `SELECT count(*) FROM attempts WHERE job_id=$1 AND kind<>'check'`, id); n != 0 {
+		t.Error("built while repairs were off")
+	}
+	repairs("on")
+	ok(t, c.Release(ctx, "kim", int64(id)))
+	eventually(t, "repaired", func() bool {
+		return r.count(t, `SELECT count(*) FROM jobs WHERE key='b/4' AND state='done' AND pr<>0`) == 1
+	})
 }
 
 // A change that rewrites the script its own check runs waits for the owner; so does, at the merge, a job with an expectation that no

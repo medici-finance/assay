@@ -299,6 +299,9 @@ func (c *Controller) failedRows(ctx context.Context, job int64, sha string) (str
 
 // built closes jobs whose work is on main already: their checks run on today's main, by a worker that built none of it.
 func (c *Controller) built(ctx context.Context) error {
+	if err := c.holdRepairs(ctx); err != nil {
+		return err
+	}
 	rows, err := c.DB.Query(ctx, `SELECT j.id, coalesce(k.sha,''), coalesce(k.verdict,''), j.approved_sha=j.head_sha OR (control.merge_mode='auto' AND j.gate='model')
 		FROM jobs j CROSS JOIN control LEFT JOIN LATERAL (SELECT * FROM candidates WHERE job_id=j.id AND verdict<>'stale' ORDER BY id DESC LIMIT 1) k ON true
 		WHERE j.built AND j.state='ready' AND coalesce(k.verdict,'new')<>'' ORDER BY j.id`)
@@ -340,7 +343,49 @@ func (c *Controller) built(ctx context.Context) error {
 	return nil
 }
 
-// repair handles a failed check of work that is on main already. The job itself becomes the repair: it is built from today's
+// failsOnMain begins the reason of a job whose work is on main already and fails its checks there.
+const failsOnMain = "its checks fail on main"
+
+const repairsOff = failsOnMain + ", and repairs are switched off\n"
+
+// holdRepairs takes back the repairs that wait for a worker, while the owner has them switched off. One that has a pull request keeps what
+// is known of it. Any other becomes again what it was, work that owes only its checks, so that they run anew when the owner lets it go on.
+func (c *Controller) holdRepairs(ctx context.Context) error {
+	return c.DB.Tx(ctx, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT j.id, j.pr=0, e.detail FROM jobs j CROSS JOIN control CROSS JOIN LATERAL (SELECT detail FROM events
+				WHERE job_id=j.id AND kind='state' AND actor='checks' AND from_state='ready' AND to_state='queued' AND starts_with(detail,$1) ORDER BY id DESC LIMIT 1) e
+			WHERE control.repairs='off' AND j.state='queued' AND NOT j.built ORDER BY j.id FOR UPDATE OF j`, failsOnMain)
+		if err != nil {
+			return err
+		}
+		type job struct {
+			id    int64
+			fresh bool
+			why   string
+		}
+		jobs, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (j job, err error) { return j, r.Scan(&j.id, &j.fresh, &j.why) })
+		if err != nil {
+			return err
+		}
+		for _, j := range jobs {
+			if j.fresh {
+				if _, err := tx.Exec(ctx, `DELETE FROM bundles WHERE job_id=$1`, j.id); err != nil {
+					return err
+				}
+				if _, err := tx.Exec(ctx, `UPDATE jobs SET built=true, head_sha='', feedback='' WHERE id=$1`, j.id); err != nil {
+					return err
+				}
+			}
+			_, why, _ := strings.Cut(j.why, "\n")
+			if err := store.Move(ctx, tx, j.id, "queued", "held", "checks", repairsOff+why); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// repair handles a failed check of work that is on main already. Unless the owner has switched repairs on, the job is held. Else the job itself becomes the repair: it is built from today's
 // main with the failure in hand, and lands only if all its original checks pass. That happens once, since it is then no longer a
 // job that was built elsewhere. If nothing failed but some checks could not run,
 // there is nothing to repair and the owner is asked; also when a check found no such program, because then the others may have failed for the same lack.
@@ -360,6 +405,13 @@ func (c *Controller) repair(ctx context.Context, job int64, sha string) error {
 		if !failed {
 			return store.Move(ctx, tx, job, "ready", "held", "checks", "its checks could not run on main\n"+clean(why))
 		}
+		var on bool
+		if err := tx.QueryRow(ctx, `SELECT repairs='on' FROM control`).Scan(&on); err != nil {
+			return err
+		}
+		if !on {
+			return store.Move(ctx, tx, job, "ready", "held", "checks", repairsOff+clean(why))
+		}
 		if err := dropCandidates(ctx, tx, job); err != nil {
 			return err
 		}
@@ -367,7 +419,7 @@ func (c *Controller) repair(ctx context.Context, job int64, sha string) error {
 			clean("This work is on main already, but these checks fail there. Repair what is wrong; do not do the work again.\n"+why)); err != nil {
 			return err
 		}
-		return store.Move(ctx, tx, job, "ready", "queued", "checks", "its checks fail on main: repairing\n"+clean(why))
+		return store.Move(ctx, tx, job, "ready", "queued", "checks", failsOnMain+": repairing\n"+clean(why))
 	})
 }
 

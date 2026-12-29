@@ -49,6 +49,7 @@ func TestWhenWorkOnMainIsRepaired(t *testing.T) {
 	} {
 		r.sql(t, `INSERT INTO evidence (job_id,attempt_id,commit_sha,kind,row_id,command,exit_code,pass,unknown,output) VALUES `+rows, r.count(t, `SELECT id FROM jobs WHERE key=$1`, id), r.attempt(t, id, "check", "m"))
 	}
+	r.sql(t, `UPDATE control SET repairs='on'`)
 	ok(t, c.repair(context.Background(), 1, "m"))
 	ok(t, c.repair(context.Background(), 2, "m"))
 	ok(t, c.repair(context.Background(), 3, "m"))
@@ -57,6 +58,29 @@ func TestWhenWorkOnMainIsRepaired(t *testing.T) {
 	r.expect(t, "one failed, another found no such program", "held true h h kim ", job, "no tool")
 	r.expect(t, "two failed", "queued false    This work is on main already, but these checks fail there. Repair what is wrong; do not do the work again.\n"+
 		"\ncheck 7: seven\nexit 1\nbad seven\n\ncheck 6: six\nexit 2\nbad six\n", job, "broken")
+}
+
+// Repairs that wait when they are switched off are held, with what failed. Those without a pull request owe only their checks again. Nothing
+// else that waits or runs is touched, and with the switch on nothing is held.
+func TestWaitingRepairsAreHeld(t *testing.T) {
+	r, c := trainRig(t)
+	ctx := context.Background()
+	r.queue(t, c, "waits", "has pr", "new", "runs", "released")
+	r.sql(t, `UPDATE jobs SET feedback='f', head_sha='h', pr=CASE key WHEN 'has pr' THEN 7 ELSE 0 END, state=CASE key WHEN 'runs' THEN 'building' ELSE 'queued' END`)
+	r.sql(t, `INSERT INTO bundles (job_id,kind,sha,data) SELECT id,'checkpoint','s','' FROM jobs WHERE key IN ('waits','new')`)
+	r.sql(t, `INSERT INTO events (job_id,kind,from_state,to_state,actor,detail) SELECT id,'state','ready','queued','checks',d FROM jobs CROSS JOIN unnest('{its checks fail on main: repairing
+old,its checks fail on main: repairing
+check 1}'::text[]) d WHERE key IN ('waits','has pr','runs')`)
+	r.sql(t, `INSERT INTO events (job_id,kind,from_state,to_state,actor,detail) SELECT id,'state','held','queued','kim','' FROM jobs WHERE key='released'`)
+	const jobs = `SELECT string_agg(concat_ws(' ',key,state,built,pr,head_sha,feedback,(SELECT count(*) FROM bundles WHERE job_id=j.id),replace(reason,E'\n','/')),', ' ORDER BY id) FROM jobs j`
+	before := "waits queued f 0 h f 1 , has pr queued f 7 h f 0 , new queued f 0 h f 1 , runs building f 0 h f 0 , released queued f 0 h f 0 "
+	r.sql(t, `UPDATE control SET repairs='on'`)
+	ok(t, c.built(ctx))
+	r.expect(t, "switched on", before, jobs)
+	r.sql(t, `UPDATE control SET repairs='off'`)
+	ok(t, c.built(ctx))
+	r.expect(t, "switched off", "waits held t 0   0 its checks fail on main, and repairs are switched off/check 1, "+
+		"has pr held f 7 h f 0 its checks fail on main, and repairs are switched off/check 1, new queued f 0 h f 1 , runs building f 0 h f 0 , released queued f 0 h f 0 ", jobs)
 }
 
 // A release gives a job all its tries again. Checks of work on main then run anew and need a new approval.

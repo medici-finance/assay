@@ -225,6 +225,10 @@ DO $$ BEGIN
       ADD COLUMN unsaved     bigint NOT NULL DEFAULT 0,    -- the number of a renewal that OpenBao does not have yet, 0 = none: a controller holds it in memory, the table never does
       ADD COLUMN unsaved_at  timestamptz;                  -- when that controller last said so
   END IF;
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='control' AND column_name='repairs') THEN
+    -- off: work on main whose checks fail there is held for the owner, not built again
+    ALTER TABLE control ADD COLUMN repairs text NOT NULL DEFAULT 'off' CONSTRAINT control_repairs_check CHECK (repairs IN ('off','on'));
+  END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='control_usd_check' AND conrelid='control'::regclass) THEN
     ALTER TABLE control ADD CONSTRAINT control_usd_check CHECK (daily_usd_cap >= 0 AND daily_usd_cap < 'NaN'); -- NaN is above every sum: no cap at all
   END IF;

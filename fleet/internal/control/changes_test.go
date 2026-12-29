@@ -339,6 +339,13 @@ func TestWhatEachStepChanges(t *testing.T) {
 		}},
 		{"work on main fails its checks there", "ready", "", func(a int64) func() error {
 			r.sql(t, `UPDATE jobs SET built=true WHERE id=$1`, n)
+			r.sql(t, `UPDATE control SET repairs='on'`)
+			r.sql(t, `INSERT INTO evidence (job_id,attempt_id,commit_sha,kind,row_id,command,exit_code,pass,output) SELECT $1::bigint, id, 'cand'||$1, 'check', '1', 'look', 3, false, 'nothing there' FROM attempts WHERE job_id=$1`, n)
+			return func() error { return c.repair(ctx, n, fmt.Sprint("cand", n)) }
+		}},
+		{"work on main fails its checks there, and repairs are off", "ready", "", func(a int64) func() error {
+			r.sql(t, `UPDATE jobs SET built=true WHERE id=$1`, n)
+			r.sql(t, `UPDATE control SET repairs='off'`)
 			r.sql(t, `INSERT INTO evidence (job_id,attempt_id,commit_sha,kind,row_id,command,exit_code,pass,output) SELECT $1::bigint, id, 'cand'||$1, 'check', '1', 'look', 3, false, 'nothing there' FROM attempts WHERE job_id=$1`, n)
 			return func() error { return c.repair(ctx, n, fmt.Sprint("cand", n)) }
 		}},

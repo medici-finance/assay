@@ -72,7 +72,7 @@ func (d *DB) text(t *testing.T, q string) (s string) {
 // A new database starts nothing, spends nothing and lands nothing by itself, and is not stopped.
 func TestNewDatabaseIsCautious(t *testing.T) {
 	db := open(t)
-	if got := db.text(t, `SELECT concat_ws(' ',merge_mode,intake,daily_usd_cap,stopped,writes_per_hour,max_workers) FROM control`); got != "approve off 0 f 120 60" {
+	if got := db.text(t, `SELECT concat_ws(' ',merge_mode,intake,repairs,daily_usd_cap,stopped,writes_per_hour,max_workers) FROM control`); got != "approve off off 0 f 120 60" {
 		t.Error(got)
 	}
 }
@@ -88,7 +88,7 @@ func TestDatabaseRefusesNonsense(t *testing.T) {
 	db.must(t, `INSERT INTO bundles (job_id,kind,sha,data) VALUES (1,'head','s','')`)
 	db.must(t, `INSERT INTO events (kind,actor) VALUES ('x','y')`)
 	for _, q := range []string{
-		`UPDATE control SET writes_per_hour=-1`, `UPDATE control SET max_workers=-1`, `UPDATE control SET merge_mode='yes'`, `UPDATE control SET intake='maybe'`,
+		`UPDATE control SET writes_per_hour=-1`, `UPDATE control SET max_workers=-1`, `UPDATE control SET merge_mode='yes'`, `UPDATE control SET intake='maybe'`, `UPDATE control SET repairs='maybe'`,
 		`UPDATE control SET daily_usd_cap=-1`, `UPDATE control SET daily_usd_cap='NaN'`, `INSERT INTO control (id) VALUES (2)`, `UPDATE control SET stopped=NULL`,
 		`UPDATE jobs SET gate='none'`, `UPDATE jobs SET data_class='x'`, `UPDATE jobs SET state='x'`, `UPDATE jobs SET state='done'`, `UPDATE jobs SET key='a' WHERE id=2`,
 		`INSERT INTO attempts (job_id,kind,n,subject,pod) VALUES (1,'check',2,'s','p')`, `INSERT INTO attempts (job_id,kind,n,subject,pod,live,outcome) VALUES (1,'check',1,'s','p',false,'lost')`,

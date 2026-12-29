@@ -188,6 +188,19 @@ check 1: look
 exit 3
 nothing there
 
+## work on main fails its checks there, and repairs are off
+job | reason: old reason > its checks fail on main, and repairs are switched off
+
+check 1: look
+exit 3
+nothing there
+ | state: ready > held | updated_at: -60 min > +0 min
+events state: state, ready>held, checks: its checks fail on main, and repairs are switched off
+
+check 1: look
+exit 3
+nothing there
+
 ## the checks of work on main cannot run
 job | reason: old reason > its checks could not run on main
 

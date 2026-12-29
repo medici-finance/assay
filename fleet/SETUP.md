@@ -405,6 +405,9 @@ with a few, submit them by hand (see [README.md](README.md)).
 kubectl --context CLUSTER -n fleet exec deploy/fleet-controller -- fleet set intake=on
 ```
 
+Work on `main` whose checks fail in your cluster is held for you: often the worker image lacks something, and the work is fine. *Let it go on* runs the checks again. Only after
+`fleet set repairs=on` does the fleet have such work repaired, which uses the model. Repairs that still wait when you set it to `off` are held too.
+
 The fleet now takes the briefs that can start. When a job shows up under *Needs you* on the board, read its pull request and approve it there.
 **Approve on the board, not with the merge button of GitHub or GitLab**: the fleet lands the exact commit it checked.
 

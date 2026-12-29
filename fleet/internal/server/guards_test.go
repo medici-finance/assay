@@ -19,7 +19,7 @@ func TestUnknownSettingsAreRefused(t *testing.T) {
 		code, _ := f.do(context.Background(), "POST", path, "op", strings.NewReader(body))
 		return code
 	}
-	for _, body := range []string{`{"max_workers":3,"max_worker":1}`, `{"writes_per_hours":1}`, `{"max_workers":3,"merge_mode":"yolo"}`, `{"max_workers":-1}`, `{"max_workers":"3"}`, `{"intake":"maybe"}`, `nonsense`} {
+	for _, body := range []string{`{"max_workers":3,"max_worker":1}`, `{"writes_per_hours":1}`, `{"max_workers":3,"merge_mode":"yolo"}`, `{"max_workers":-1}`, `{"max_workers":"3"}`, `{"intake":"maybe"}`, `{"repairs":"maybe"}`, `nonsense`} {
 		if code := post("/api/settings", body); code != 409 {
 			t.Errorf("%s: %d", body, code)
 		}

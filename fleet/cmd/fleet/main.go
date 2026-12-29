@@ -44,7 +44,8 @@ fleet resume | status            turn the stop off | show the fleet
 fleet submit FILE                queue jobs from a JSON file
 fleet approve JOB HEAD           let this exact commit land
 fleet release JOB | cancel JOB   let a held or failed job go on | end a job
-fleet set NAME=VALUE...          max_workers, writes_per_hour, daily_usd_cap, intake (off|on), and merge_mode: what may
+fleet set NAME=VALUE...          max_workers, writes_per_hour, daily_usd_cap, intake (off|on), repairs (off|on):
+                                 build work again that is on main and fails its checks there, and merge_mode: what may
                                  merge without a person, approve (nothing) or auto (low-risk jobs)
 fleet codex ...                  the pool of Codex logins: add, renew, list, remove, release. A login is read from stdin
 fleet briefs ...                 read briefs: "import --dir D --json" makes the file that submit takes

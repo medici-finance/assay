@@ -315,8 +315,8 @@ account is not the one that brought it. A fleet worker is not such a run, and a 
 * The fleet takes its own landing for done and lets dependent briefs start, also while main still says that the brief is not verified.
 * The review is posted as an approval of the exact reviewed commit. A job lands only after it, on both forges: a merged request takes no
   approval on GitLab. If it is refused, or somebody else pushed to the branch, the owner is asked. While it waits, other jobs go on.
-* If a check fails on work that was already on main, that job becomes its own repair, once: it is built again with the failure in hand and
-  lands only if its original checks pass. If checks gave no answer, the job is held for the owner.
+* If a check fails on work that was already on main, the job is held for the owner. With `fleet set repairs=on` it becomes its own repair,
+  once: it is built again with the failure in hand and lands only if its original checks pass. If checks gave no answer, the job is held for the owner.
 
 A way in for later: `statusgen verifyrun --order` fixes a run that a pod carries out with `--ordered`, and `--take-over` records its
 answers. The fleet could offer the pod. The order and the record would still be made by the verifier.
