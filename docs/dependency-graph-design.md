@@ -294,10 +294,9 @@ recorded after the chosen one beats it, so a pass never hides a later failure. K
 
 A `brief-v4` brief's `requires-milestones` entries are resolved over the combined
 milestone and brief graph (`spec/milestone-v1.md` §"Combined graph implementation") and
-written onto the brief as already-resolved `gates:` holds. The evaluator reads such an
-edge's state as given instead of re-resolving its reference, so Next-up, the drive
-frontier and `--eligibility` all see the same answer. A requirement is `unsatisfied` when
-the milestone has known remaining work or forms a cycle with the brief, and
+become reasons that hold the brief, so Next-up, the drive frontier and `--eligibility` all
+see the same answer. A requirement is `unsatisfied` when the milestone has known remaining
+work or waits for itself, here or across the neighbouring repositories, and
 `could-not-check` when anything is unknown. It is never `satisfied` here, because
 milestone acceptance is not yet observed. Only the brief that declares a requirement
 is held by it: a milestone's own prerequisites never reach its contributors, and a

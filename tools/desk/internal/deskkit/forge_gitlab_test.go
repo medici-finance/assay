@@ -3065,7 +3065,7 @@ func glCases() []glCase {
 		{
 			// ChangeRef's new fields: the author (Type resolved), the base ref, and the
 			// cross-repository reading — a fork (project ids differ) carries no head repo; the same
-			// project carries its own slug.
+			// project carries its own slug. A merged one names its merge commit, else its squash commit.
 			name: "list_changes_cross_repo", method: "ListChanges",
 			setup: func(s *glServer) {
 				s.users["99"] = map[string]any{"id": 99, "username": "worker-bot", "bot": true}
@@ -3073,6 +3073,10 @@ func glCases() []glCase {
 					glMR(map[string]any{"iid": 7, "source_project_id": 1, "target_project_id": 1}),
 					glMR(map[string]any{"iid": 8, "source_project_id": 2, "target_project_id": 1,
 						"source_branch": "feat/fork"}),
+					glMR(map[string]any{"iid": 9, "source_project_id": 1, "target_project_id": 1,
+						"state": "merged", "squash_commit_sha": "squash9", "merge_commit_sha": "merge9"}),
+					glMR(map[string]any{"iid": 10, "source_project_id": 1, "target_project_id": 1,
+						"state": "merged", "squash_commit_sha": "squash10"}),
 				}
 			},
 			run: func(f *GitLabForge) (any, error) { return f.ListChanges(glRepo, OpenAndMerged()) },

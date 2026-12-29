@@ -1,6 +1,7 @@
 package gate
 
 import (
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -68,10 +69,13 @@ func TestWhatALineDecides(t *testing.T) {
 			t.Errorf("%q: %q, want %q", line, got, want)
 		}
 	}
+	every := strings.Join(slices.Sorted(maps.Keys(kinds)), ",")
 	for _, c := range []struct {
 		d    decision
 		want string
 	}{
+		{decision{verdict: fact.Fail}, every},
+		{decision{verdict: fact.Held, mixed: true}, every},
 		{decision{verdict: fact.Pass}, "delivery,design"},
 		{decision{verdict: fact.Held}, "delivery,design"},
 		{decision{verdict: fact.Pass, scope: scopeRun}, "run"},
@@ -86,9 +90,6 @@ func TestWhatALineDecides(t *testing.T) {
 		slices.Sort(got)
 		if strings.Join(got, ",") != c.want {
 			t.Errorf("%+v covers %q, want %q", c.d, got, c.want)
-		}
-		if c.d.scope == "" && (decision{verdict: fact.Fail}).covers(scopeRun) != true {
-			t.Error("a no to the brief is a no to all")
 		}
 	}
 }

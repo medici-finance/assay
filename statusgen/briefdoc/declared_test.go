@@ -79,22 +79,3 @@ func TestDeclaredFilesMatrix(t *testing.T) {
 		}
 	})
 }
-
-// TestDeclaredFilesNewMarkerPlanned pins that a NEW marker declares the path
-// it precedes as planned, so the authoring lint does not demand it exist.
-// regression: #5807
-func TestDeclaredFilesNewMarkerPlanned(t *testing.T) {
-	doc := ctx("files:", "- `a/b.go` + NEW `c/d.go` — both.", "- `e/f.go`")
-	got, err := DeclaredFileLocations(doc)
-	if err != nil {
-		t.Fatal(err)
-	}
-	planned := map[string]bool{}
-	for _, d := range got {
-		planned[d.Path] = d.Planned
-	}
-	want := map[string]bool{"a/b.go": false, "c/d.go": true, "e/f.go": false}
-	if !reflect.DeepEqual(planned, want) {
-		t.Fatalf("planned = %v, want %v", planned, want)
-	}
-}

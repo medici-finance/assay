@@ -1,0 +1,23 @@
+{
+  "v": 1,
+  "kind": "delivery",
+  "brief": "desk-supervision/26",
+  "at": "2026-12-28T20:28:47Z",
+  "by": {
+    "login": "assay-board-writer[bot]",
+    "uid": 319272446,
+    "kind": "app"
+  },
+  "commit": "313ce5e216cbb713390eec6eb5460f4c6e5bfcfd",
+  "basis": "recorded",
+  "delivery": {
+    "repo": "medici-finance/assay",
+    "pr": 10146,
+    "merge": "313ce5e216cbb713390eec6eb5460f4c6e5bfcfd",
+    "author": {
+      "login": "kryton",
+      "uid": 20959,
+      "kind": "unknown"
+    }
+  }
+}

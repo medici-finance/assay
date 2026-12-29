@@ -37,6 +37,15 @@ type point struct {
 // compared. It does not say whether somebody has approved them as they read now.
 func (g *Gate) Unsettled(b *tree.Brief) (out []Unsettled, why []Reason) {
 	s := g.subject(b)
+	if s.compared == nil {
+		out, why = s.compare()
+		s.compared = &compared{out, why}
+	}
+	return slices.Clone(s.compared.out), slices.Clone(s.compared.why)
+}
+
+func (s *subject) compare() (out []Unsettled, why []Reason) {
+	g, b := s.Gate, s.b
 	points, why := s.points()
 	brought, since, delivered, then := map[string]bool{}, map[string]bool{}, map[string]bool{}, had{}
 	note := func(to map[string]bool, was had, now []fact.Check, but func(string) bool) {
@@ -198,8 +207,12 @@ func (s *subject) fitted(c fact.Check, about string) []Reason {
 		s.unsettled = slices.DeleteFunc(s.unsettled, s.comparedByConversion)
 		if len(s.unsettled)+len(s.uncompared) == 0 || s.settledByConversion() {
 			s.unsettled, s.uncompared = nil, nil
-		} else if s.unapproved = s.readByAnother(); s.unapproved == nil {
-			s.unsettled, s.uncompared = nil, nil
+		} else {
+			s.seconded = time.Time{}
+			if s.unapproved = s.readByAnother(); s.unapproved == nil {
+				s.unsettled, s.uncompared = nil, nil
+			}
+			s.settledAt = s.seconded
 		}
 	}
 	i := slices.IndexFunc(s.unsettled, func(u Unsettled) bool { return u.Check == c.ID })
@@ -207,9 +220,9 @@ func (s *subject) fitted(c fact.Check, about string) []Reason {
 		i = slices.IndexFunc(s.unsettled, func(u Unsettled) bool { return u.Hash == "" })
 	}
 	if i < 0 {
-		return s.uncompared
+		return slices.Clone(s.uncompared)
 	} else if s.unapproved[0].Code != "needs-second" {
-		return s.unapproved
+		return slices.Clone(s.unapproved)
 	}
 	who, owner := "a person", "human"
 	if s.agentsRead {
@@ -253,6 +266,14 @@ func (s *subject) readByAnother() []Reason {
 
 // checkEditors are the people and commits behind every change of the checks since the first delivery.
 func (s *subject) checkEditors() (changers []fact.Actor, by []*tree.Commit, err error) {
+	if s.editors == nil {
+		changers, by, err = s.readEditors()
+		s.editors = &editors{slices.Clip(changers), slices.Clip(by), err}
+	}
+	return s.editors.who, s.editors.by, s.editors.err
+}
+
+func (s *subject) readEditors() (changers []fact.Actor, by []*tree.Commit, err error) {
 	points, _ := s.points() // the caller knows that they were all read
 	by, last, err := s.t.CheckEditors(s.b, points[0].commit, s.cameWith(points[0].commit))
 	if err != nil {
@@ -364,4 +385,35 @@ func (s *subject) eventsOfConversion(such func(*fact.Event) bool) (out []*fact.E
 func isSettling(e *fact.Event) bool {
 	a := e.Approval
 	return e.Kind == fact.KApproval && e.Basis == fact.Imported && a != nil && a.Scope == scopeCheckChange && a.Verdict == fact.Pass && a.Issue == 0 && a.Comment == 0
+}
+
+// ApprovedSince: checks that run left without a pass had been changed, or came with the work, and what they
+// ask now was approved after it. A run from before the conversion counts as older than all that the
+// conversion approves. Whether the run stopped for want of just that is for the next run to show.
+func (g *Gate) ApprovedSince(b *tree.Brief, run *fact.Event) bool {
+	s, ran := g.subject(b), lastMoment(run)
+	all, why := s.Unsettled(b)
+	if len(why) > 0 {
+		all = append(all, Unsettled{}) // nobody can tell which
+	}
+	left := map[string]bool{}
+	for _, c := range b.Checks {
+		if s.fitted(c, "") != nil {
+			return false
+		} else if c.Class != "human" && b.State.Result[c.ID].Result != fact.Pass {
+			left[c.ID] = true
+		}
+	}
+	bears := func(id string) bool { return len(left) == 0 || left[id] || fact.CheckOf(b.Checks, id) == nil }
+	for _, u := range all {
+		if bears(u.Check) && (s.settledAt.After(ran) || run.Basis != fact.Recorded && (s.comparedByConversion(u) || s.settledByConversion())) {
+			return true
+		}
+	}
+	return slices.ContainsFunc(b.Events, func(ch fact.Event) bool { // each in the form of before the conversion
+		return ch.Kind == fact.KCheckChange && ch.Change != nil && ch.Basis != fact.Recorded && ch.Commit != "" && bears(ch.Change.Check) &&
+			slices.ContainsFunc(b.Events, func(e fact.Event) bool {
+				return e.Kind == fact.KApproval && e.Commit == ch.Commit && e.At.After(ran)
+			}) && s.amended(&ch) == nil
+	})
 }

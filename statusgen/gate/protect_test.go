@@ -270,7 +270,7 @@ func TestApprovalCannotBeTyped(t *testing.T) {
 		"a refusal that contains the word": {"no-decision", func(w *world, b *tree.Brief) {
 			w.approval(b, w.say(b, ada, "I do not approve x/1 delivery"), scopeDelivery)
 		}},
-		"a condition": {"approval-refused", func(w *world, b *tree.Brief) {
+		"a condition": {"approval-mixed", func(w *world, b *tree.Brief) {
 			w.approval(b, w.say(b, ada, "approve x/1 delivery once the tests pass"), scopeDelivery)
 		}},
 		"a rejection called a pass": {"approval-refused", func(w *world, b *tree.Brief) {
@@ -577,7 +577,7 @@ func TestPassIsBoundToCheckAndCode(t *testing.T) {
 			w.pass(b)
 			w.add(b, w.result(b, fact.Held, w.Git.Head), verifier)
 		}},
-		"a failure, then the author's own pass": {"check-fail", func(w *world, b *tree.Brief) {
+		"a failure, then the author's own pass": {"own-work", func(w *world, b *tree.Brief) {
 			w.add(b, w.result(b, fact.Fail, w.Git.Head), verifier)
 			e := w.result(b, fact.Pass, w.Git.Head)
 			e.By = builder
@@ -1708,12 +1708,12 @@ func TestABlockerStandsUntilTheCheckPasses(t *testing.T) {
 		"no later run":                 {[]step{blocked}, "blocked", fact.Held},
 		"a pass after it":              {[]step{blocked, run(fact.Pass, verifier, false)}, "", fact.Pass},
 		"a pass before it":             {[]step{run(fact.Pass, verifier, false), blocked}, "blocked", fact.Held},
-		"the author's own pass":        {[]step{blocked, run(fact.Pass, builder, false)}, "blocked", fact.Held},
+		"the author's own pass":        {[]step{blocked, run(fact.Pass, builder, false)}, "own-work", fact.Fail},
 		"a pass that names a blocker":  {[]step{run(fact.Pass, verifier, true)}, "blocked", fact.Unknown},
 		"a later failure":              {[]step{blocked, run(fact.Fail, verifier, false)}, "blocked", fact.Fail},
 		"a failure after it was ended": {[]step{blocked, run(fact.Pass, verifier, false), run(fact.Fail, verifier, false)}, "check-fail", fact.Fail},
 		"a pass, and no forge":         {[]step{blocked, run(fact.Pass, verifier, false), offline}, "forge-unread", fact.Unknown},
-		"the author's, and no forge":   {[]step{blocked, run(fact.Pass, builder, false), offline}, "blocked", fact.Held},
+		"the author's, and no forge":   {[]step{blocked, run(fact.Pass, builder, false), offline}, "own-work", fact.Fail},
 		"no pass, and no forge":        {[]step{blocked, offline}, "blocked", fact.Held},
 		"the check changed after it":   {[]step{blocked, func(_ *world, b *tree.Brief) { b.Checks[0].Run = "false" }}, "blocked", fact.Unknown},
 	} {
@@ -1837,6 +1837,42 @@ func TestReviewIsTiedToTheMergedCommit(t *testing.T) {
 		why := New(w.Tree).subject(b).reviewed(fact.Done)
 		if c.code == "" && len(why) != 0 || c.code != "" && !has(why, c.code) {
 			t.Errorf("%s: %+v, want %q", name, why, c.code)
+		}
+	}
+}
+
+// What the forge did not give is reported with the forge's own reason, where it has one.
+func TestUnreadSaysWhy(t *testing.T) {
+	for _, c := range []struct{ area, why, after string }{
+		{"", "", ""}, {"change change ", "no answer", ": no answer"}, {"issue issue ", "no answer", ": no answer"}, {"all", "no answer", ": no answer"},
+	} {
+		w := newWorld()
+		b := w.brief("1", func(b *tree.Brief) { b.Issues = []string{repo + "#70"} })
+		n := w.deliver(b, builder).PR
+		delete(w.Forge.PRs, n)
+		delete(w.Forge.Issues, 70)
+		number := map[string]string{"change change ": strconv.Itoa(n), "issue issue ": "70"}[c.area]
+		if c.area != "" {
+			w.Forge.Missing = map[string]string{c.area + number: c.why}
+		}
+		s := New(w.Tree).subject(b)
+		for area, said := range map[string]struct {
+			why   []Reason
+			start string
+		}{
+			"change change ": {s.reviewed(fact.Done), "the pull request of a delivery was not read from the forge"},
+			"issue issue ":   {s.calm(fact.InProgress), "the labels of " + repo + "#70 were not read from the forge"},
+		} {
+			want := said.start
+			if c.area == area || c.area == "all" {
+				want += c.after
+			}
+			if !slices.ContainsFunc(said.why, func(r Reason) bool {
+				rest, ok := strings.CutPrefix(r.Detail, want)
+				return ok && !strings.HasPrefix(rest, ":")
+			}) {
+				t.Errorf("%q: %+v, want %q", c.area, said.why, want)
+			}
 		}
 	}
 }

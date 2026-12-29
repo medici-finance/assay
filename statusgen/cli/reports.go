@@ -13,8 +13,6 @@ import (
 	"github.com/medici-finance/assay/statusgen/report"
 )
 
-const timingLog = "docs/streams/.dora-timing.jsonl"
-
 // export is the whole repository as one JSON document.
 func export(c *Call) int {
 	x, err := c.export()
@@ -118,11 +116,9 @@ func answers(name string) func(*Call) int {
 		o, text := r.Ask(q)
 		switch {
 		case c.JSON || name == "dora-json":
-			b, err := json.MarshalIndent(o, "", "  ")
-			if err != nil {
-				return c.fail("%v", err)
+			if code := c.pretty(o); code != Yes {
+				return code
 			}
-			c.say("%s", b)
 		case name == "roadmap":
 			return c.page(filepath.ToSlash(filepath.Join("docs/reports", roadmapDir(c.Cadence, period), "index.html")), text)
 		default:

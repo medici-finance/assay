@@ -28,6 +28,14 @@ func (t *Tree) ChecksAround(b *Brief, landed *Commit) (before, after []fact.Chec
 	return t.around(b, landed)
 }
 
+// Expect reads the pages that a brief had at these commits in one go. Whoever asks for one afterwards
+// need not wait for git, and what cannot be read is said to them.
+func (t *Tree) Expect(b *Brief, commits []string) {
+	if t.expect != nil && len(commits) > 0 {
+		t.expect(b, commits)
+	}
+}
+
 // PageAt is the path that the page of a brief had at a commit, empty when it had none.
 func (t *Tree) PageAt(b *Brief, c *Commit) (string, error) {
 	if t.pageAt == nil {
@@ -121,12 +129,12 @@ func (t *Tree) pageNames() func(*Brief) []string {
 
 // ownPage reads the one of these texts that was the page of the brief. A note that shares the name is
 // none, as on the board of that day. Where two are left, or one with another id, the page is not found.
-func ownPage(b *Brief, texts [][]byte) (own *front, body string, n int, err error) {
+func ownPage(b *Brief, texts [][]byte, parse func([]byte) (front, string, error)) (own *front, body string, n int, err error) {
 	for i, raw := range texts {
 		if raw == nil {
 			continue
 		}
-		f, text, err := parseFront([]byte(strings.ReplaceAll(string(raw), "\r\n", "\n")))
+		f, text, err := parse(raw)
 		if err == errNoFront || err == nil && !strings.HasPrefix(f.str("schema"), "brief-v") {
 			continue
 		}
@@ -206,105 +214,191 @@ func (t *Tree) pageBefore(cat *catFile, b *Brief, landing string) (string, error
 
 func (t *Tree) checksAround(ctx context.Context) Around {
 	t.names = t.pageNames()
-	var mu sync.Mutex
-	open := sync.OnceValues(func() (*catFile, error) { return openCat(context.WithoutCancel(ctx), t.Root) })
 	type asked struct {
-		id         fact.ID
-		path, uuid string
-		texts      string
+		id             fact.ID
+		path, uuid, at string // at a commit, or the texts there by their hashes
 	}
-	type answer struct {
-		f    *front
-		body string
-		n    int
-		err  error
+	type decoded struct {
+		checks  []fact.Check
+		scripts bool // one of them runs one
+		err     error
 	}
-	pages, decoded := map[asked]answer{}, map[*front][]fact.Check{} // a page reads the same at most commits
-	page := func(b *Brief, commit string) (cat *catFile, f *front, body, name string, err error) {
-		if cat, err = open(); err != nil {
-			return
+	type text struct {
+		f      *front
+		body   string
+		n      int
+		err    error
+		checks func() decoded
+	}
+	type page struct {
+		*text
+		name string
+	}
+	// Most changes of a page leave its fields and its checks as they were.
+	type fields struct {
+		front
+		err error
+	}
+	var fronts memo[string, fields]
+	parse := func(raw []byte) (front, string, error) {
+		fm, body, err := split(string(raw))
+		if err != nil {
+			return parseFront(raw)
 		}
+		f := fronts.get(fm, func() (f fields) {
+			f.front, _, f.err = parseFront(raw)
+			return f
+		})
+		return f.front, body, f.err
+	}
+	var checks memo[string, []fact.Check]
+	var ahead stock[asked, []object]
+	var loose stock[string, []byte]
+	var texts memo[asked, *text] // a page reads the same at most commits
+	var pages memo[asked, page]
+	pageOf := func(b *Brief, commit string) page {
+		k := asked{b.ID, b.Path, b.UUID, commit}
+		return pages.get(k, func() page {
+			names := t.names(b)
+			var got []object
+			cat, err := t.cat()
+			if known, ok := ahead.take(k); ok {
+				got = known
+			} else if err == nil {
+				got, err = files(cat.info, commit, names)
+			}
+			if err != nil {
+				return page{text: &text{err: err}}
+			}
+			k.at = ""
+			for _, o := range got {
+				k.at += o.hash + ","
+			}
+			x := texts.get(k, func() *text {
+				x := &text{}
+				raw := make([][]byte, len(got))
+				for i, o := range got {
+					if o.hash == "" {
+						continue
+					}
+					if known, ok := loose.take(o.hash); ok {
+						raw[i] = known
+						continue
+					}
+					texts, err := cat.get([]string{o.hash})
+					if err != nil {
+						return &text{err: err}
+					}
+					raw[i] = texts[0].data
+				}
+				x.f, x.body, x.n, x.err = ownPage(b, raw, parse)
+				x.checks = sync.OnceValue(func() (d decoded) {
+					if v := x.f.m["checks"]; v != nil {
+						d.checks, d.err = fact.DecodeChecks(v)
+					} else {
+						asked := legacy.AskedIn(x.body)
+						d.checks = checks.get(asked, func() []fact.Check { return legacy.Checks(asked) })
+					}
+					d.scripts = runsScript(d.checks)
+					return d
+				})
+				return x
+			})
+			if x.f == nil {
+				return page{text: x}
+			}
+			return page{x, names[x.n]}
+		})
+	}
+	t.expect = func(b *Brief, commits []string) {
 		names := t.names(b)
-		texts, err := cat.at(commit)(names)
+		commits = slices.DeleteFunc(commits, func(c string) bool { return ahead.had(asked{b.ID, b.Path, b.UUID, c}) })
+		var ask []string
+		for _, c := range commits {
+			ask = append(ask, at(c, names)...)
+		}
+		cat, err := t.cat()
 		if err != nil {
 			return
 		}
-		var all []byte
-		for _, x := range texts { // with its length, so that no text runs into the next
-			all = append(fmt.Appendf(all, "%d:", len(x)), x...)
+		got, err := cat.info(ask)
+		if err != nil && !errors.Is(err, errNoObject) {
+			return
 		}
-		k := asked{b.ID, b.Path, b.UUID, string(all)}
-		a, ok := pages[k]
-		if !ok {
-			a.f, a.body, a.n, a.err = ownPage(b, texts)
-			pages[k] = a
+		var fresh []string
+		for i, c := range commits {
+			objects := onlyFiles(got[i*len(names) : (i+1)*len(names)])
+			ahead.put(asked{b.ID, b.Path, b.UUID, c}, objects)
+			for _, o := range objects {
+				if o.hash != "" && !slices.Contains(fresh, o.hash) {
+					fresh = append(fresh, o.hash)
+				}
+			}
 		}
-		if a.f != nil {
-			name = names[a.n]
+		fresh = slices.DeleteFunc(fresh, loose.had)
+		texts, err := cat.get(fresh)
+		if err != nil {
+			return
 		}
-		return cat, a.f, a.body, name, a.err
+		for i, h := range fresh {
+			loose.put(h, texts[i].data)
+		}
 	}
 	t.pageAt = func(b *Brief, commit string) (string, error) {
-		mu.Lock()
-		defer mu.Unlock()
-		_, _, _, name, err := page(b, commit)
-		return name, err
+		p := pageOf(b, commit)
+		return p.name, p.err
 	}
 	t.fieldsAt = func(b *Brief, commit string) (map[string]any, error) {
-		mu.Lock()
-		defer mu.Unlock()
-		_, f, _, _, err := page(b, commit)
-		if f == nil {
-			return nil, err
+		p := pageOf(b, commit)
+		if p.f == nil {
+			return nil, p.err
 		}
-		return f.m, err
+		return p.f.m, p.err
 	}
-	t.since = t.sinceLanding(open, &mu)
-	found := map[[2]string]string{}
+	t.since = t.sinceLanding()
+	type found struct {
+		page string
+		err  error
+	}
+	var pagesBefore memo[[2]string, found]
 	t.wasHere = func(b *Brief, landing string) (string, error) {
-		mu.Lock()
-		defer mu.Unlock()
-		k := [2]string{landing, b.Path}
-		if _, ok := found[k]; !ok {
-			cat, err := open()
+		f := pagesBefore.get([2]string{landing, b.Path}, func() (f found) {
+			cat, err := t.cat()
 			if err != nil {
-				return "", err
+				return found{"", err}
 			}
-			f, err := t.pageBefore(cat, b, landing)
-			if err != nil {
-				return "", err
-			}
-			found[k] = f
-		}
-		return found[k], nil
+			f.page, f.err = t.pageBefore(cat, b, landing)
+			return f
+		})
+		return f.page, f.err
 	}
-	checksOf := func(b *Brief, f *front, body string, files func([]string) ([][]byte, error)) (checks []fact.Check, err error) {
-		checks, ok := decoded[f]
-		if v := f.m["checks"]; !ok && v != nil {
-			checks, err = fact.DecodeChecks(v)
-		} else if !ok {
-			checks = legacy.Checks(body)
+	checksOf := func(f *front, body string) ([]fact.Check, error) {
+		if v := f.m["checks"]; v != nil {
+			return fact.DecodeChecks(v)
 		}
-		if err != nil {
-			return checks, err
-		}
-		decoded[f] = checks
-		if !runsScript(checks) {
-			return slices.Clone(checks), nil
-		}
-		return scripted(checks, files)
+		return legacy.Checks(body), nil
 	}
-	at := func(b *Brief, commit string) ([]fact.Check, error) {
-		cat, f, body, _, err := page(b, commit)
-		if f == nil {
-			return nil, err
+	var bound memo[asked, decoded] // to their scripts
+	checksAt := func(b *Brief, commit string) ([]fact.Check, error) {
+		p := pageOf(b, commit)
+		if p.f == nil {
+			return nil, p.err
 		}
-		return checksOf(b, f, body, cat.at(commit))
+		d := p.checks()
+		if d.scripts && d.err == nil {
+			d = bound.get(asked{b.ID, b.Path, b.UUID, commit}, func() decoded {
+				cat, err := t.cat()
+				if err != nil {
+					return decoded{nil, true, err}
+				}
+				checks, err := scripted(d.checks, cat.at(commit))
+				return decoded{checks, true, err}
+			})
+		}
+		return slices.Clone(d.checks), d.err
 	}
 	t.earlier = func(b *Brief, clone, commit, name string) ([]fact.Check, time.Time, error) {
-		mu.Lock()
-		defer mu.Unlock()
-		cat, err := open()
+		cat, err := t.cat()
 		if clone != "" {
 			if cat, err = openCat(ctx, clone); err == nil {
 				defer cat.close()
@@ -321,7 +415,7 @@ func (t *Tree) checksAround(ctx context.Context) Around {
 		if err != nil {
 			return nil, made, err
 		}
-		f, body, _, err := ownPage(b, texts)
+		f, body, _, err := ownPage(b, texts, parseFront)
 		switch {
 		case err != nil:
 			return nil, made, err
@@ -330,17 +424,18 @@ func (t *Tree) checksAround(ctx context.Context) Around {
 		case clone == "" && (b.UUID == "" || f.str("id") != b.UUID) && !slices.Contains(t.names(b), name):
 			return nil, made, errors.New("nothing says that the page there is of this brief")
 		}
-		checks, err := checksOf(b, f, body, cat.at(commit))
+		checks, err := checksOf(f, body)
+		if err == nil && runsScript(checks) {
+			checks, err = scripted(checks, cat.at(commit))
+		}
 		return checks, made, err
 	}
 	return func(b *Brief, landed *Commit) (before, after []fact.Check, err error) {
 		if len(landed.Parents) == 0 {
 			return nil, nil, fmt.Errorf("the history stops at %s", landed.Hash[:min(9, len(landed.Hash))])
 		}
-		mu.Lock()
-		defer mu.Unlock()
-		before, err1 := at(b, landed.Parents[0])
-		after, err2 := at(b, landed.Hash)
+		before, err1 := checksAt(b, landed.Parents[0])
+		after, err2 := checksAt(b, landed.Hash)
 		return before, after, errors.Join(err1, err2)
 	}
 }
@@ -358,6 +453,16 @@ func (t *Tree) CheckEditors(b *Brief, first *Commit, came func([]fact.Check) err
 	for _, c := range t.pageCommits(b, true) {
 		in := cmp.Or(g.Landing[c], c)
 		touched[in] = append(touched[in], c)
+	}
+	var ahead []string
+	for _, in := range g.Chain() {
+		if in == first || touched[in] != nil {
+			ahead = append(append(ahead, in.Hash), in.Parents...)
+		}
+		if in == first {
+			t.Expect(b, ahead)
+			break
+		}
 	}
 	then := ""
 	for _, in := range g.Chain() {

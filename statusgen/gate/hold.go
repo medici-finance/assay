@@ -64,7 +64,7 @@ func (s *subject) ruledOn(h tree.Hold) bool {
 	if !h.OnCard {
 		return false
 	}
-	was := &subject{Gate: s.Gate, b: s.was, was: s.was, state: fact.Reduce(s.was.Checks, s.was.Events), ids: s.ids, flags: flagsOf(s.was)}
+	was := &subject{Gate: s.Gate, b: s.was, was: s.was, state: fact.Reduce(s.was.Checks, s.was.Events), ids: s.ids, flags: flagsOf(s.was), looked: &looked{}}
 	p, _ := was.accepted(func(p proven) []Reason {
 		if why := s.coversWork(p); why != nil {
 			return why
@@ -108,12 +108,9 @@ func (s *subject) rulesOnHolds(p proven, hs []tree.Hold) []Reason {
 	if want := tree.HoldsDigest(hs); p.bound != want {
 		return held("holds-unruled", "human", "the approval does not name the holds that are open now; the line for them is \"approve "+string(s.b.ID)+" "+scopeDelivery+" "+want+"\"")
 	}
-	body, edited, whole := s.card(p.ref.issue)
-	switch {
-	case !whole:
-		return unknown("card-unread", "operator", "the forge did not say whether the card was edited, so what it showed is not known")
-	case !edited.Before(p.at):
-		return unknown("card-edited", "human", "the card was edited after the approval, so what it showed is not known; approve it again")
+	body, why := s.cardThen(p)
+	if why != nil {
+		return why
 	}
 	// Any other tag may hide what follows it, and a fold shows it only to who opens it.
 	text := before(spoken(body), func(l string) bool { return !folds(l) && opensTag(l) })
@@ -124,6 +121,18 @@ func (s *subject) rulesOnHolds(p proven, hs []tree.Hold) []Reason {
 		}
 	}
 	return nil
+}
+
+// cardThen is the text of the card as it was when the approval was given.
+func (s *subject) cardThen(p proven) (body string, why []Reason) {
+	body, edited, whole := s.card(p.ref.issue)
+	switch {
+	case !whole:
+		return "", unknown("card-unread", "operator", "the forge did not say whether the card was edited, so what it showed is not known")
+	case !edited.Before(p.at):
+		return "", unknown("card-edited", "human", "the card was edited after the approval, so what it showed is not known; approve it again")
+	}
+	return body, nil
 }
 
 // shows finds the lines of a text next to each other and in order; a carriage return may have

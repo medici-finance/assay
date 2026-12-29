@@ -82,6 +82,8 @@ type Decision struct {
 	Holds []tree.Hold `json:"open_holds,omitempty"`
 	// Against is a run that failed or was held after the brief was signed off. The sign-off stands.
 	Against *Against `json:"last_run,omitempty"`
+	// Alone: nobody but its author verified the brief, and a person took that.
+	Alone *gate.Alone `json:"author_alone,omitempty"`
 
 	brief    *tree.Brief
 	critical bool
@@ -120,6 +122,7 @@ type Options struct {
 	Limits
 	// Landed are deliveries that history or the forge proves and nobody has recorded yet. The
 	// gate package decides what counts as one; the board only keeps such briefs out of the queue.
+	// A state among them is one that the next run gives.
 	Landed []fact.Event
 	// Unproven are the briefs the gate would not move, each with why. One with no proven delivery
 	// at all may still have landed, so it is not handed out again.
@@ -226,12 +229,14 @@ func Build(t *tree.Tree, o Options) *Board {
 	g := gate.New(t)
 	b := &Board{Now: t.Now, Limits: lim, t: t, gate: g, byID: map[fact.ID]*Decision{}}
 	each(t, func(br *tree.Brief) {
-		d := &Decision{ID: br.ID, brief: br, Holds: g.OpenHolds(br), Against: against(br.State).taking(notRun(g, br))}
+		d := &Decision{ID: br.ID, brief: br, Holds: g.OpenHolds(br), Against: against(br.State), Alone: g.Alone(br)}
 		b.Decisions = append(b.Decisions, d)
 		if b.byID[br.ID] == nil {
 			b.byID[br.ID] = d
 		}
 	})
+	failed := slices.DeleteFunc(slices.Clone(b.Decisions), func(d *Decision) bool { return d.Against == nil })
+	g.Each(len(failed), func(g *gate.Gate, i int) { failed[i].Against.taking(notRun(g, failed[i].brief)) })
 	b.score()
 	b.wait(g)
 	b.Claims = readClaims(t)
@@ -239,12 +244,12 @@ func Build(t *tree.Tree, o Options) *Board {
 	b.decide(landed(t, o.Landed), unproven(o.Unproven))
 	b.queue()
 	b.Drives.Status = driveStatus(b)
-	b.Owed = owed(b)
+	b.mark(o.Problems)
+	b.Owed = owed(b, o.Landed)
 	b.OnlyYou = asksOf(b, g)
 	b.Reruns = reruns(b)
 	b.Unlanded = cmp.Or(unread(t, "prs"), unread(t, tree.OlderPRs))
 	b.Intake = readIntake(t)
-	b.mark(o.Problems)
 	return b
 }
 

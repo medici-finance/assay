@@ -51,6 +51,34 @@ func TestRiskAnswerOutsideRiskMapping(t *testing.T) {
 	}
 }
 
+// A check or a hold may quote a risk answer. Anywhere else such a text still makes the brief
+// unreadable, and so does a risk key among the checks.
+func TestRiskAnswerQuotedInAList(t *testing.T) {
+	quoted := "checks:\n  - id: \"1\"\n    text: '10b says `sensitive-data: yes`'\n"
+	f, err := ParseFields("gate: model\n" + quoted + "effort: S")
+	if err != nil || f.Risk.SensitiveData || f.Values["effort"] != "S" {
+		t.Errorf("a check that quotes a risk answer: %+v %v", f, err)
+	}
+	if _, err := ParseFields("holds:\n  - id: Q1\n    why: 'once irreversible: yes is ruled'"); err != nil {
+		t.Errorf("a hold that quotes a risk answer: %v", err)
+	}
+	for _, input := range []string{
+		quoted + "why: 'sensitive-data: yes'",
+		"why: 'sensitive-data: yes'\n" + quoted,
+		"why: |\n  checks:\n  sensitive-data: yes",
+		"checks:\n  - sensitive-data: yes",
+		quoted + "# sensitive-data: yes",
+		quoted + "... # sensitive-data: yes",
+		"checks:\n  - text: \"a\u2028b\"\nwhy: 'sensitive-data: yes'",
+		"{checks: [], why: 'sensitive-data: yes'}",
+		quoted + "risk: {customer: yes}\nextra:\n  customer: no",
+	} {
+		if _, err := ParseFields(input); err == nil {
+			t.Errorf("a risk answer outside the lists was accepted: %q", input)
+		}
+	}
+}
+
 // multiDocument are frontmatter blocks whose second YAML document carries a
 // risk answer or a human gate. A single-document decode would drop it.
 var multiDocument = []string{

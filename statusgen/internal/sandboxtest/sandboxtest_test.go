@@ -55,6 +55,7 @@ var others = map[string]string{
 	"cli.asRole":                             "the stand-ins are shell scripts",
 	"cli.halves":                             "the stand-ins are shell scripts",
 	"cli.TestClaimBridge":                    "the stand-ins are shell scripts",
+	"cli.atTerminal":                         "it needs a terminal",
 }
 
 func TestNoOtherTestSkipsForWantOfASandbox(t *testing.T) {

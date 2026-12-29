@@ -2,7 +2,6 @@ package cli
 
 import (
 	"cmp"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -425,12 +424,7 @@ func reconcile(c *Call) int {
 		}
 	}
 	if c.JSON {
-		b, err := json.MarshalIndent(out, "", "  ")
-		if err != nil {
-			return c.fail("%v", err)
-		}
-		c.say("%s", b)
-		return Yes
+		return c.pretty(out)
 	}
 	for _, part := range []struct {
 		title string

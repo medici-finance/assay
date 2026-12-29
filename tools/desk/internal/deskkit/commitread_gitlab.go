@@ -146,7 +146,7 @@ func gitlabCommitChange(mr *gitlab.BasicMergeRequest, c *gitlab.Commit) (out Com
 
 func (g *GitLabForge) commitAccounts(cl *gitlab.Client, c *gitlab.Commit) CommitAccounts {
 	types := newGitlabTypeCache(g, cl)
-	return CommitAccounts{SHA: c.ID, Reason: gitlabNoSignature, Author: types.resolve(g.typedAccount(cl, c.AuthorEmail)), Committer: types.resolve(g.typedAccount(cl, c.CommitterEmail))}
+	return CommitAccounts{SHA: c.ID, AuthoredAt: gitlabTime(c.AuthoredDate), Reason: gitlabNoSignature, Author: types.resolve(g.typedAccount(cl, c.AuthorEmail)), Committer: types.resolve(g.typedAccount(cl, c.CommitterEmail))}
 }
 
 // typedAccount is the account that an address typed in a commit names, zero when that is none or

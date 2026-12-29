@@ -714,17 +714,25 @@ func Decode(data []byte, accept ...string) (*StreamView, error) {
 		// accept named a version this package cannot decode.
 		return nil, &UnsupportedVersionError{Got: got, Supported: SupportedVersions}
 	}
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.DisallowUnknownFields()
 	var v StreamView
-	if err := dec.Decode(&v); err != nil {
+	if err := decodeStrictly(data, &v); err != nil {
 		return nil, fmt.Errorf("stream view: %w", err)
-	}
-	if dec.More() {
-		return nil, errors.New("stream view: trailing data after the document")
 	}
 	if err := v.Validate(); err != nil {
 		return nil, err
 	}
 	return &v, nil
+}
+
+// decodeStrictly refuses an unknown member and anything after the document.
+func decodeStrictly(data []byte, into any) error {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(into); err != nil {
+		return err
+	}
+	if dec.More() {
+		return errors.New("trailing data after the document")
+	}
+	return nil
 }

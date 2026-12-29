@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/medici-finance/assay/statusgen/fact"
+	"github.com/medici-finance/assay/statusgen/report/milestone"
 	"github.com/medici-finance/assay/statusgen/tree"
 )
 
@@ -183,49 +184,51 @@ func record(rs []tree.Record, id string) *tree.Record {
 	return nil
 }
 
-// milestones: a brief may only wait for a milestone some stream declares.
-func milestones(t *tree.Tree, b *tree.Brief, out say) {
-	asked := map[string]string{}
-	for _, m := range b.Milestones {
-		r, ok := tree.ParseRef(m)
-		if ok && t.Foreign(r) {
-			out(m, "requires-milestones: %s names cell %s, but this repository is in cell %s.", m, r.Cell, t.Reg.Cell)
-			continue
+// milestones: a brief waits only for a milestone that has a record and can be reached some day.
+func milestones(t *tree.Tree, report emit) {
+	w := milestone.NewWaits(t)
+	for _, s := range t.Streams {
+		for _, m := range w.Circles(s) {
+			onPath(s.Path+"/README.md", report)(m, "milestone %s waits for itself: take out one of the records or briefs that lead back to it.", m)
 		}
-		if ok {
-			if r.Repo == t.Reg.Self {
-				r.Repo = ""
+		for _, b := range s.Briefs {
+			if typed(b) {
+				milestonesOf(t, w, b, report)
 			}
-			one := r.Cell + ":" + r.Repo + ":" + r.Milestone
-			if other := asked[one]; other != "" {
-				out(m, "requires-milestones: %s and %s are one milestone: name it once, in one version.", other, m)
-			}
-			asked[one] = m
-		}
-		if _, known := t.Reg.Aliases[r.Repo]; ok && r.Repo != "" && r.Repo != t.Reg.Self && !known {
-			out(m, "requires-milestones: %s names repository %s, which is not in docs/streams/graph-repos.yaml.", m, r.Repo)
-		}
-		if !ok || r.Repo != "" && r.Repo != t.Reg.Self {
-			continue
-		}
-		stream, id, _ := strings.Cut(r.Milestone, ":")
-		i := slices.IndexFunc(t.Streams, func(s *tree.Stream) bool { return s.Name == stream })
-		if i < 0 || !slices.Contains(declaredMilestones(t.Streams[i]), id) {
-			out(m, "requires-milestones: stream %s declares no milestone %s.", stream, id)
 		}
 	}
 }
 
-func declaredMilestones(s *tree.Stream) (ids []string) {
-	l, _ := list(s.Extra["milestones"])
-	for _, it := range l {
-		if m, ok := it.(map[string]any); ok {
-			ids = append(ids, meta(m).str("id"))
-		} else if id, ok := text(it); ok {
-			ids = append(ids, id)
+func milestonesOf(t *tree.Tree, w *milestone.Waits, b *tree.Brief, report emit) {
+	out, asked := onBrief(b, report), map[string]string{}
+	for _, m := range b.Milestones {
+		r, ok := tree.ParseRef(m)
+		if !ok || r.Milestone == "" { // the schema rule says so
+			continue
+		}
+		if t.Foreign(r) {
+			out(m, "requires-milestones: %s names cell %s, but this repository is in cell %s.", m, r.Cell, t.Reg.Cell)
+			continue
+		}
+		if t.Mine(r) {
+			r.Repo = ""
+		}
+		one := r.Repo + ":" + r.Milestone
+		if other := asked[one]; other != "" {
+			out(m, "requires-milestones: %s and %s are one milestone: name it once, in one version.", other, m)
+		}
+		asked[one] = m
+		if _, known := t.Reg.Aliases[r.Repo]; r.Repo != "" && !known {
+			out(m, "requires-milestones: %s names repository %s, which is not in docs/streams/graph-repos.yaml.", m, r.Repo)
+			continue
+		}
+		switch is, why := w.Look(m); is {
+		case fact.Fail:
+			out(m, "requires-milestones: %s can't be reached: %s.", m, why)
+		case fact.Unknown:
+			report(tree.Finding{Brief: b.ID, Path: b.Path, Key: m, Unknown: true, About: briefs(b), Msg: "requires-milestones: " + m + ": " + why + "."})
 		}
 	}
-	return ids
 }
 
 // handoffs: what one brief owes another is on both sides, and one of its own checks proves it.
@@ -296,12 +299,12 @@ func noWaitingLoop(t *tree.Tree, report emit) {
 	waits, next := map[string][]string{}, map[string][]string{}
 	for id, b := range t.ByID {
 		for _, d := range b.Depends {
-			if to := resolve(t, d).brief; to != nil && to != b && open(b) && open(to) {
+			if to := resolve(t, d).brief; to != nil && to != b && t.ByID[to.ID] == to && open(b) && open(to) {
 				waits[string(id)] = append(waits[string(id)], string(to.ID))
 			}
 		}
 		for _, d := range successors(b) {
-			if to := resolve(t, d).brief; to != nil && to != b {
+			if to := resolve(t, d).brief; to != nil && to != b && t.ByID[to.ID] == to {
 				next[string(id)] = append(next[string(id)], string(to.ID))
 			}
 		}
@@ -508,7 +511,7 @@ func plural(n int, what string) string {
 
 var refRules = []tree.Rule{
 	{ID: "ref-resolves", Sev: tree.Problem, Doc: "Every brief, requirement and decision a brief names exists.", Check: refsResolve},
-	{ID: "milestone-resolves", Sev: tree.Problem, Doc: "A brief waits only for a milestone somebody declared.", Check: eachBrief(typed, milestones)},
+	{ID: "milestone-resolves", Sev: tree.Problem, Doc: "A brief waits only for a milestone that has a record and doesn't wait for itself.", Check: milestones},
 	{ID: "handoff", Sev: tree.Problem, Doc: "Both briefs of a handoff agree, and a check proves it.", Check: handoffs},
 	{ID: "consumer-route", Sev: tree.Notice, Doc: "Whoever reads what a brief changes is accounted for.", Check: eachBrief(open, consumerRoutes)},
 	{ID: "consumer-route-new", Sev: tree.Problem, Doc: "The same, for every consumer a change adds.", Check: added(eachBrief(open, consumerRoutes)), Change: true},

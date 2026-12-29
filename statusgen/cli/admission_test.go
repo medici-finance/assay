@@ -4,11 +4,11 @@ import (
 	"encoding/json"
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/medici-finance/assay/statusgen/internal/gittest"
 	"github.com/medici-finance/assay/statusgen/runner"
 	"github.com/medici-finance/assay/statusgen/tree"
 )
@@ -121,18 +121,29 @@ func TestAVerifierIsAskedForItsAdmission(t *testing.T) {
 	if !asks("", runs...) {
 		t.Error("a home made for a verifier ran without an admission")
 	}
-	// Not being able to look is not a no: here git fails at this one question, and works otherwise.
-	real, err := exec.LookPath("git")
-	if err != nil {
+	// Not being able to look is not a no: here git answers this one question badly, and works otherwise.
+	// The file is gone, so that only the answer of git can hold a run back.
+	if err := os.Remove(filepath.Join(r.dir, ".git/assay-verifier-attestation.json")); err != nil {
 		t.Fatal(err)
 	}
-	bin := t.TempDir()
-	broken := "#!/bin/sh\ncase \"$*\" in *assay-verifier-attestation*) echo broken >&2; exit 128 ;; esac\nexec '" + real + "' \"$@\"\n"
-	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(broken), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	if code, out, errs := r.runIn(nil, runs...); code != Unchecked || strings.Contains(out, "record: ") || !strings.Contains(errs, "no check ran") {
-		t.Errorf("a run began though nobody could see whether the home is a verifier's: exit %d\n%s\n%s", code, out, errs)
+	answer := gittest.Answer(t)
+	path := filepath.Join(r.dir, ".git/assay-verifier-attestation.json")
+	for name, c := range map[string]struct {
+		does string
+		runs bool
+	}{
+		"one path":       {"echo '" + path + "'", true},
+		"a failure":      {"echo broken >&2; exit 128", false},
+		"nothing":        {"exit 0", false},
+		"an empty line":  {"echo", false},
+		"a relative one": {"echo .git/assay-verifier-attestation.json", false},
+		"an old git":     {"echo --path-format=absolute; echo .git/assay-verifier-attestation.json", false},
+		"two paths":      {"echo '" + path + "'; echo '" + path + "'", false},
+	} {
+		answer("*assay-verifier-attestation*", c.does)
+		_, out, errs := r.runIn(nil, "verifyrun", "alpha/01", "--dry-run")
+		if held := strings.Contains(errs, "no check ran") && !strings.Contains(out, "VERIFY: "); held == c.runs {
+			t.Errorf("git answers with %s: %s%s", name, out, errs)
+		}
 	}
 }

@@ -58,6 +58,7 @@ func TestNoPageNamesTheAccountOfAPerson(t *testing.T) {
 	r.write(six, strings.Replace(r.read(six), "depends: []\n", "depends: []\ndesign: DR-one-alpha-six\nruling: \""+link+"8\"\n", 1))
 	r.write("docs/streams/decisions/DR-one-alpha-six.md", "---\nid: DR-one-alpha-six\ndate: \"2029-01-02\"\ntitle: One\nconsequence: minor\ndecided-by: \"human:ada "+link+"8\"\nalternatives: [\"none\"]\naccepted: [\"it stays\"]\n---\n\nText.\n")
 	r.commit(worker, "more")
+	r.git("update-ref", "refs/remotes/origin/main", "HEAD") // the lint judges what comes from here on
 	did("01", fact.Pass, fact.Done)
 	did("03", fact.Fail, fact.Implemented)
 	did("04", fact.Pass, fact.Verified)
@@ -75,8 +76,8 @@ func TestNoPageNamesTheAccountOfAPerson(t *testing.T) {
 		t.Fatalf("the board: exit %d\n%s%s", code, out, errs)
 	}
 	_, lint, notes := r.run("lint", "--all", "--forge-snapshot", file)
-	if said := lint + notes; strings.Contains(said, "ada-login") {
-		t.Errorf("the lint names the account:\n%s", said)
+	if said := lint + notes; strings.Contains(said, "ada-login") || !strings.Contains(said, "the record says a person but worker[bot] committed it") {
+		t.Errorf("the lint names the account, or read nothing:\n%s", said)
 	}
 	for _, page := range []string{"docs/streams/alpha/README.md", "STATUS.md"} {
 		if text := r.read(page); !strings.Contains(text, "a person") {

@@ -833,6 +833,8 @@ type ChangeJSON struct {
 	BaseRef   string       `json:"baseRef,omitempty"`
 	CrossRepo string       `json:"crossRepo,omitempty"`
 	HeadRepo  string       `json:"headRepo,omitempty"`
+	// MergeCommitSHA is set only for a merged change whose merge made a commit the forge reports.
+	MergeCommitSHA string `json:"mergeCommitSha,omitempty"`
 }
 
 // readSet performs one per-repo kind across the whole repo set concurrently, bounded by
@@ -945,7 +947,7 @@ func readRepo(kind, repo string, o readOpts) (*RepoResult, error) {
 			res.Changes = append(res.Changes, ChangeJSON{
 				Number: c.Number, State: c.State, HeadSHA: c.HeadSHA, HeadRef: c.HeadRef,
 				Title: c.Title, Body: c.Body, MergedAt: c.MergedAt, UpdatedAt: c.UpdatedAt, Author: accountJSON(c.Author),
-				BaseRef: c.BaseRef, CrossRepo: c.CrossRepo, HeadRepo: c.HeadRepo,
+				BaseRef: c.BaseRef, CrossRepo: c.CrossRepo, HeadRepo: c.HeadRepo, MergeCommitSHA: c.MergeCommitSHA,
 			})
 		}
 		inc := cl.Incomplete
@@ -1164,6 +1166,7 @@ type ChangeDetailJSON struct {
 	State          string       `json:"state"`
 	Draft          bool         `json:"draft,omitempty"`
 	Merged         bool         `json:"merged,omitempty"`
+	CreatedAt      string       `json:"createdAt,omitempty"`
 	MergedAt       string       `json:"mergedAt,omitempty"`
 	MergeCommitSHA string       `json:"mergeCommitSha,omitempty"`
 	HeadSHA        string       `json:"headSha,omitempty"`
@@ -1518,7 +1521,7 @@ func renderItem(kind string, tgt issueTarget, read deskkit.ItemRead) (*ItemResul
 			return nil, deskkit.Unverifiable(fmt.Sprintf("the forge returned no change for %s#%d", tgt.Repo, tgt.Number), nil)
 		}
 		res.Change = &ChangeDetailJSON{
-			State: pr.State, Draft: pr.Draft, Merged: pr.Merged, MergedAt: pr.MergedAt,
+			State: pr.State, Draft: pr.Draft, Merged: pr.Merged, CreatedAt: pr.CreatedAt, MergedAt: pr.MergedAt,
 			MergeCommitSHA: pr.MergeCommitSHA, HeadSHA: pr.HeadSHA, HeadRef: pr.HeadRef,
 			BaseRef: pr.BaseRef, CrossRepo: pr.CrossRepo, ChangedFiles: pr.ChangedFiles,
 			Title: pr.Title, Body: pr.Body, URL: pr.URL, Author: accountJSON(pr.Author),

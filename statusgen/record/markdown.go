@@ -283,6 +283,19 @@ type transition struct {
 	Source string `json:"source,omitempty"`
 }
 
+// Lines adds lines at the end of a log that somebody made, and leaves what it holds as it is: was is
+// the text that the lines were computed from.
+func (w *Writer) Lines(rel, was, lines string) error {
+	if !w.Main {
+		return ErrBranch
+	}
+	end := ""
+	if was != "" && !strings.HasSuffix(was, "\n") {
+		end = "\n"
+	}
+	return w.write([]File{{Path: rel, was: was, kind: edited, Text: was + end + lines}})
+}
+
 // History logs every state that differs from the last one logged, and returns how many did. The
 // records of a converted stream are its own history.
 func (w *Writer) History() (int, error) {

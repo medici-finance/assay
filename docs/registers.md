@@ -233,8 +233,8 @@ Two properties are worth stating here because they are the ones most easily misr
   implement it. Do not present the register as coverage.
 - **The brief citation is checked both ways.** A brief may carry
   `satisfies: ["REQ-<slug>"]`; an absent citation is never flagged. `statusgen --lint` checks:
-  - `requirement-waits` (NOTICE) — a requirement was `accepted` more than seven days ago and no
-    brief cites it.
+  - `requirement-waits` (NOTICE) — a requirement is `accepted` and no brief cites it. The notice
+    gives its impact and its age; the gravest comes first.
   - `ref-resolves` (PROBLEM) — a `satisfies:` names an in-repo `REQ-<slug>` that no entry
     defines; the register is append-only, so a missing in-repo id is a typo or a deletion.
 

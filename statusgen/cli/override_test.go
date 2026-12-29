@@ -19,13 +19,17 @@ import (
 // writes what the forge says of its pull request, with or without an approval at its head.
 func deliveredRepo(t *testing.T) (r repo, ask func(approved bool) string) {
 	r = newRepo(t)
+	return r, r.delivered(t)
+}
+
+func (r repo) delivered(t *testing.T) (ask func(approved bool) string) {
 	jobRoster(t)
 	r.write("src/01.txt", "done\n")
 	r.commit(worker, "add it (#7)\n\nBrief: alpha/01")
 	r.run("reconcile", "--apply")
 	r.commit(worker, "record the delivery")
 	at := r.git("rev-parse", "HEAD^")
-	return r, func(approved bool) string {
+	return func(approved bool) string {
 		pr := &tree.PR{Number: 7, Title: "add it", State: "merged", Merge: at, HeadSHA: at, MergedAt: clock, BodyRead: true,
 			Author: fact.Actor{Login: "worker[bot]", UID: 11, Kind: "bot"}, Briefs: []fact.ID{"alpha/01"}, Reviews: tree.Read[tree.Review]()}
 		if approved {
@@ -41,7 +45,12 @@ func deliveredRepo(t *testing.T) (r repo, ask func(approved bool) string) {
 // network, so its result is what a machine with one would have said.
 func (r repo) passed() {
 	r.Helper()
-	r.identity(checker)
+	r.passedBy(checker)
+}
+
+func (r repo) passedBy(who string) {
+	r.Helper()
+	r.identity(who)
 	r.run("verifyrun", "alpha/01", "--sandbox", "none")
 	names, err := filepath.Glob(filepath.Join(r.dir, "docs/streams/alpha/records/01/*run*.json"))
 	if err != nil || len(names) != 1 {
@@ -66,7 +75,36 @@ func (r repo) passed() {
 		r.Fatal(err)
 	}
 	r.write("docs/streams/alpha/records/01/"+e.FileName(), string(raw)+"\n")
-	r.commit(checker, "record the run")
+	r.commit(who, "record the run")
+}
+
+// The trial of a flip may stand in a public log. It says that a person ran the checks or approved the
+// work, and not by which account.
+func TestTheTrialNamesNobodysAccount(t *testing.T) {
+	r, ask := deliveredRepo(t)
+	t.Setenv("ASSAY_BLESS_LOGIN", "ada-login:20")
+	t.Setenv("ASSAY_TRUSTED_LOGINS", "ada-login:20")
+	t.Setenv("ASSAY_HUMAN_LOGIN_MAP", "ada:ada-login")
+	const ada = "20+ada-login@users.noreply." + "github.com"
+	r.passedBy(ada)
+	trial := func(file string) string {
+		t.Helper()
+		code, out, errs := r.run("flip", "--dry-run", "--forge-snapshot", file)
+		if code != Yes || !strings.Contains(out, "alpha/01 READY ") || strings.Contains(out+errs, "ada-login") {
+			t.Fatalf("exit %d\n%s%s", code, out, errs)
+		}
+		return out
+	}
+	if out := trial(ask(false)); !regexp.MustCompile(`checked: .*, by a person\n`).MatchString(out) {
+		t.Errorf("who ran the checks:\n%s", out)
+	}
+	at := r.git("log", "--format=%H", "--grep=^add it")
+	f := r.merged(at)
+	f.PRs[7].HeadSHA = at
+	f.PRs[7].Reviews = tree.Read(tree.Review{Author: fact.Actor{Login: "ada-login", UID: 20, Kind: "human"}, State: "APPROVED", Commit: at, At: clock})
+	if out := trial(r.snapshot(f)); !regexp.MustCompile(`approved: .*, by a person\n`).MatchString(out) {
+		t.Errorf("who approved the work:\n%s", out)
+	}
 }
 
 // The trial of a flip names the check that is missing, also where a reviewer has approved the work,

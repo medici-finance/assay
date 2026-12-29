@@ -3,6 +3,8 @@ package board
 import (
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -11,6 +13,7 @@ import (
 
 	"github.com/medici-finance/assay/statusgen/fact"
 	"github.com/medici-finance/assay/statusgen/gate"
+	"github.com/medici-finance/assay/statusgen/report/milestone"
 	"github.com/medici-finance/assay/statusgen/tree"
 )
 
@@ -281,27 +284,83 @@ func TestHandoff(t *testing.T) {
 	}
 }
 
-func TestMilestone(t *testing.T) {
-	m := func(id string, accepted bool, brief string, needs ...any) map[string]any {
-		return map[string]any{"id": id, "version": 1, "accepted": accepted, "contributes": []any{brief}, "requires-milestones": needs}
+// recorded is a repository with one stream and a record for each milestone of recs.
+func recorded(t *testing.T, recs map[string]struct{ contributes, needs string }, bs ...*tree.Brief) *tree.Tree {
+	t.Helper()
+	raw, err := os.ReadFile("../testdata/milestone-support/13/tree/docs/streams/stream-y/milestones/m-01-y-capability.md")
+	if err != nil {
+		t.Fatal(err)
 	}
-	for want, ms := range map[string][]any{
-		"milestone:unknown": {m("m-01", true, "a:01@1")}, // a typed "accepted" is no proof
-		"milestone:fail":    {m("m-01", true, "a:02@1")},
-	} {
-		b3 := brief("a/03", fact.Todo, 1)
-		b3.Milestones = []string{"a:m-01@1"}
-		s := stream("a", "P1", brief("a/01", fact.Done, 1), brief("a/02", fact.Todo, 1), b3)
-		s.Extra = map[string]any{"milestones": ms}
-		if got := codes(Build(world(s), Options{}).Decision("a/03")); got != want {
-			t.Errorf("got %q, want %q", got, want)
+	s := stream("a", "P1", bs...)
+	s.Meta = map[string]any{"reader-requirements": map[string]any{"schema": "reader-requirements-v1",
+		"required": []any{map[string]any{"operation": "syntax", "schemas": []any{"milestone-v1"}, "semantics": []any{}}}}}
+	w := world(s)
+	w.Root, w.Reg = t.TempDir(), tree.Registers{Cell: "assay", Self: "assay", Aliases: map[string]tree.Alias{"assay": {Repo: w.Repo, Cell: "assay"}}}
+	dir := filepath.Join(w.Root, s.Path, "milestones")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for n, r := range recs {
+		if r.needs != "" {
+			r.needs = `"` + r.needs + `"`
+		}
+		page := strings.NewReplacer("assay:assay:stream-y:b-01", r.contributes, "stream-y:m-01", "a:"+n, "requires-milestones: []", "requires-milestones: ["+r.needs+"]").Replace(string(raw))
+		if err := os.WriteFile(filepath.Join(dir, n+"-x.md"), []byte(page), 0o644); err != nil {
+			t.Fatal(err)
 		}
 	}
-	cyclic := stream("a", "P1", brief("a/01", fact.Done, 1), brief("a/03", fact.Todo, 1))
-	cyclic.Briefs[1].Milestones = []string{"a:m-01@1"}
-	cyclic.Extra = map[string]any{"milestones": []any{m("m-01", true, "a:01@1", "a:m-02@1"), m("m-02", true, "a:01@1", "a:m-01@1")}}
-	if got := codes(Build(world(cyclic), Options{}).Decision("a/03")); got != "milestone:fail" {
-		t.Errorf("a cycle: got %q", got)
+	return w
+}
+
+// What the records of the milestones say holds a brief, whichever field names them.
+func TestMilestone(t *testing.T) {
+	type record = struct{ contributes, needs string }
+	for name, c := range map[string]struct {
+		first, second record
+		want          string
+	}{
+		"nothing is left, and nobody can say that it was accepted": {record{"a:b-01", ""}, record{"a:b-01", ""}, "unknown whether a:m-01@1 was accepted could not be checked"},
+		"a brief is left":   {record{"a:b-02", ""}, record{"a:b-02", ""}, "fail a/02 is todo"},
+		"it needs a circle": {record{"a:b-01", "a:m-02@1"}, record{"a:b-01", "a:m-02@1"}, "fail a:m-02@1 waits for itself"},
+	} {
+		b3 := brief("a/03", fact.Todo, 1, func(b *tree.Brief) { b.Milestones, b.Gates = []string{"a:m-01@1"}, []fact.Edge{{Ref: "a:m-01@1"}} })
+		w := recorded(t, map[string]record{"m-01": c.first, "m-02": c.second}, brief("a/01", fact.Done, 1), brief("a/02", fact.Todo, 1), b3)
+		d := Build(w, Options{}).Decision("a/03")
+		if len(d.Reasons) != 2 || d.Reasons[0].Code != Gate || d.Reasons[1].Code != Milestone {
+			t.Errorf("%s: %+v", name, d.Reasons)
+			continue
+		}
+		for _, r := range d.Reasons {
+			if got := r.State.String() + " " + r.Detail; got != c.want {
+				t.Errorf("%s: %s: %q, want %q", name, r.Code, got, c.want)
+			}
+		}
+	}
+}
+
+// Every milestone that is not known to be reached holds the brief, and the board says why.
+func TestMilestoneStates(t *testing.T) {
+	type record = struct{ contributes, needs string }
+	for ref, want := range map[string]string{
+		"a:m-01@1":       "fail a/02 is todo",
+		"a:m-02@1":       "fail a/02 is todo", // through the one it needs
+		"a:m-03@1":       "unknown whether a:m-03@1 was accepted could not be checked",
+		"assay:a:m-01@1": "fail a/02 is todo",
+		"a:m-01@2":       "unknown there is no record of a:m-01@2: no m-01-<name>.md with contract-version 2 in docs/streams/a/milestones",
+		"b:m-01@1":       "unknown there is no record of b:m-01@1: no such stream",
+		"far:b:m-01@1":   "unknown alias far could not be followed: nothing here says that readers of this repository may see it",
+		"lost:b:m-01@1":  "unknown alias lost is not in docs/streams/graph-repos.yaml",
+		"a:m-01":         "unknown not a versioned milestone reference",
+	} {
+		w := recorded(t, map[string]record{"m-01": {"a:b-02", ""}, "m-02": {"a:b-01", "a:m-01@1"}, "m-03": {"a:b-01", ""}},
+			brief("a/01", fact.Done, 1), brief("a/02", fact.Todo, 1), brief("a/03", fact.Todo, 1, func(b *tree.Brief) { b.Milestones = []string{ref} }))
+		w.Reg.Aliases["far"] = tree.Alias{Repo: "o/far", Cell: "assay"}
+		d := Build(w, Options{}).Decision("a/03")
+		if len(d.Reasons) != 1 || d.Reasons[0].Code != Milestone || d.Reasons[0].Ref != ref {
+			t.Errorf("%s: %+v", ref, d.Reasons)
+		} else if got := d.Reasons[0].State.String() + " " + d.Reasons[0].Detail; got != want {
+			t.Errorf("%s: %q, want %q", ref, got, want)
+		}
 	}
 }
 
@@ -588,6 +647,23 @@ func TestLandedWorkNobodyRecordedIsNotOffered(t *testing.T) {
 	}
 }
 
+func TestNobodyOwesWhatTheNextRunDoes(t *testing.T) {
+	delivered := func(id fact.ID) fact.Event {
+		return fact.Event{Kind: fact.KDelivery, Brief: id, Delivery: &fact.Delivery{Repo: "o/here", PR: 5}}
+	}
+	moves := fact.Event{Kind: fact.KState, Brief: "a/01", State: &fact.StateChange{From: fact.Todo, To: fact.Implemented}}
+	b := Build(world(stream("a", "P1", brief("a/01", fact.Todo, 1), brief("a/02", fact.Todo, 1))), Options{
+		Landed: []fact.Event{delivered("a/01"), moves, delivered("a/02")}})
+	for _, d := range b.Decisions {
+		if d.Offered || codes(d) != "delivered-not-recorded:fail" {
+			t.Errorf("%s is handed out again: %s", d.ID, codes(d))
+		}
+	}
+	if len(b.Owed) != 1 || b.Owed[0].ID != "a/02" {
+		t.Errorf("%+v", b.Owed)
+	}
+}
+
 func TestADeliveryOfAnyBasisHoldsAnOpenBrief(t *testing.T) {
 	for _, basis := range []fact.Basis{fact.Recorded, fact.Imported, fact.Inferred, ""} {
 		for _, status := range []fact.Status{fact.Todo, fact.InProgress} {
@@ -821,6 +897,7 @@ type says struct {
 	open, back []tree.Hold
 	untaken    string
 	enough     bool
+	approved   bool
 }
 
 func (s says) YesFinishes(*tree.Brief) bool                   { return s.yes }
@@ -832,6 +909,8 @@ func (s says) Handed(*tree.Brief) (fact.Result, string, string) {
 }
 func (s says) Ruled(fact.ID) gate.Verdict { return gate.Verdict{} }
 func (s says) Untaken(*tree.Brief) string { return s.untaken }
+
+func (s says) ApprovedSince(*tree.Brief, *fact.Event) bool { return s.approved }
 
 func (s says) Decide(fact.ID, fact.Status) gate.Verdict {
 	if s.enough {
@@ -941,6 +1020,87 @@ func TestOnlyYou(t *testing.T) {
 	}
 }
 
+// One issue may ask for approvals of many briefs. Whether this one's are on record comes first, and
+// what became of the issue after that, in whichever repository it is.
+func TestAnActAskedForInAnotherRepository(t *testing.T) {
+	br := brief("a/01", fact.Implemented, 1, checks(fact.Check{ID: "1", Class: "ci", Run: "x"}), ran(1, fact.Held, &fact.Blocker{Kind: "human-action", Ref: "acme/lib#7 - approve the checks"}))
+	br.State = fact.Reduce(br.Checks, br.Events)
+	person := []string{tree.AsksAPerson}
+	closed := tree.Read(tree.StateEvent{Closed: true, Reason: "completed"})
+	for name, c := range map[string]struct {
+		issue    *tree.Issue
+		approved bool
+		want     string
+		edge     fact.Result
+	}{
+		"open, and approved on record":     {&tree.Issue{State: "open", Labels: person}, true, "desk-actionable verify-desk run-after-approval", fact.Fail},
+		"open, and nothing on record":      {&tree.Issue{State: "open", Labels: person}, false, "only a person driver human-action", fact.Fail},
+		"open, and nobody asks a person":   {&tree.Issue{State: "open"}, false, "desk-actionable verify-desk do-or-ask", fact.Fail},
+		"closed":                           {&tree.Issue{State: "closed", States: closed}, false, "desk-actionable verify-desk run-after-act", fact.Pass},
+		"closed, and approved on record":   {&tree.Issue{State: "closed", States: closed}, true, "desk-actionable verify-desk run-after-act", fact.Pass},
+		"not read":                         {nil, false, "environment-blocked operator read-human-action", fact.Unknown},
+		"not read, and approved on record": {nil, true, "desk-actionable verify-desk run-after-approval", fact.Unknown},
+	} {
+		x := world(stream("a", "P1", br))
+		x.Forge.Issues = map[int]*tree.Issue{7: {State: "closed"}} // the same number here says nothing
+		if c.issue != nil {
+			x.Forge.Elsewhere = map[string]*tree.Forge{"acme/lib": {Issues: map[int]*tree.Issue{7: c.issue}}}
+		}
+		bucket, owner, act := bucketOf(says{approved: c.approved}, x, br, nil)
+		if got := fmt.Sprintf("%s %s %s", bucket, owner, act.Kind); got != c.want || act.Ref != "acme/lib#7" || act.Then != "run checks 1 again" {
+			t.Errorf("%s: %s (%s), want %s", name, got, act, c.want)
+		}
+		if got, why := edgeState(says{}, milestone.NewWaits(x), x, "acme/lib#7"); got != c.edge {
+			t.Errorf("%s: a brief that waits for it: %s %s", name, got, why)
+		}
+	}
+}
+
+// A run may name a pull request as what it waits for: its merge ends the wait, and only a person merges.
+func TestAnActThatIsAMerge(t *testing.T) {
+	merged := time.Date(2026, 11, 2, 0, 0, 0, 0, time.UTC)
+	for name, c := range map[string]struct {
+		pr   tree.PR
+		want string
+		edge string
+	}{
+		"open":           {tree.PR{Number: 7, State: "open"}, "only a person human-action", "fail the pull request is open"},
+		"merged":         {tree.PR{Number: 7, State: "closed", MergedAt: merged}, "desk-actionable run-after-act", "pass "},
+		"closed":         {tree.PR{Number: 7, State: "closed"}, "desk-actionable run-after-act", "fail the pull request was closed without a merge"},
+		"nobody says so": {tree.PR{Number: 7}, "environment-blocked read-human-action", "unknown the state of the pull request was not read"},
+	} {
+		for _, ref := range []string{"#7", "acme/lib#7"} {
+			x := world(stream("a", "P1", brief("a/01", fact.Implemented, 1, checks(fact.Check{ID: "1", Class: "ci", Run: "x"}), ran(1, fact.Held, &fact.Blocker{Kind: "human-action", Ref: ref}))))
+			prs := &tree.Forge{PRs: map[int]*tree.PR{7: &c.pr}}
+			if x.Forge = prs; ref != "#7" {
+				x.Forge = &tree.Forge{Elsewhere: map[string]*tree.Forge{"acme/lib": prs}}
+			}
+			b := Build(x, Options{})
+			if w := b.Waiting[0]; string(w.Bucket)+" "+w.Act.Kind != c.want {
+				t.Errorf("%s: %s: %s %s, want %s", name, ref, w.Bucket, w.Act.Kind, c.want)
+			}
+			if name == "open" && (len(b.OnlyYou) != 1 || b.OnlyYou[0].Act != "merge or close "+ref) {
+				t.Errorf("%s: a person is asked for %+v", ref, b.OnlyYou)
+			}
+			if r, why := issueState(x, ref); r.String()+" "+why != c.edge {
+				t.Errorf("%s: %s: a brief that waits for it: %s %s, want %s", name, ref, r, why, c.edge)
+			}
+		}
+	}
+}
+
+// Where issues and pull requests are counted apart, a merge says nothing of the issue with its number.
+func TestAnUnreadIssueIsNoPullRequest(t *testing.T) {
+	x := world()
+	x.Forge = &tree.Forge{PRs: map[int]*tree.PR{7: {Number: 7, State: "closed", MergedAt: time.Date(2026, 11, 2, 0, 0, 0, 0, time.UTC)}}, Missing: map[string]string{}}
+	for why, want := range map[string]fact.Result{"timeout": fact.Unknown, "could-not-check: acme/app#7 " + tree.IsAChange: fact.Pass} {
+		x.Forge.Missing["issue issue 7"] = why
+		if got, _ := issueState(x, "#7"); got != want {
+			t.Errorf("%s: %s, want %s", why, got, want)
+		}
+	}
+}
+
 func TestAQuestionSentBackIsWorkForAnAgent(t *testing.T) {
 	br := brief("a/01", fact.Implemented, 1, func(b *tree.Brief) { b.Gate = "human" }, checks(fact.Check{ID: "1", Class: "ci", Run: "x"}), ran(1, fact.Pass, nil), remarks, asks)
 	bucket, owner, act := bucketOf(says{yes: true, open: br.Holds[:1], back: br.Holds[1:]}, world(), br, br.Holds)
@@ -1016,7 +1176,7 @@ func TestNothingBuildsOnWhatNobodyShowed(t *testing.T) {
 	} {
 		b := brief("a/02", fact.Todo, 1, c.edit)
 		w := world(stream("a", "P1", brief("a/01", c.at, 1, signed, pass, ran(0, fact.Pass, nil)), b))
-		got := &Decision{Reasons: edgeReasons(unmoved{}, w, b)}
+		got := &Decision{Reasons: edgeReasons(unmoved{}, milestone.NewWaits(w), w, b)}
 		if codes(got) != c.want {
 			t.Errorf("%s: held by %q, want %q", c.at, codes(got), c.want)
 		}
@@ -1069,7 +1229,7 @@ func TestOnlyAPassThatCounts(t *testing.T) {
 		p := brief("a/01", fact.Implemented, 5, append([]func(*tree.Brief){checks(one)}, c.with...)...)
 		b := brief("a/02", fact.Todo, 1, depends("a/01"))
 		w := world(stream("a", "P1", p, b))
-		if got := codes(&Decision{Reasons: edgeReasons(picky{}, w, b)}); got != c.edge {
+		if got := codes(&Decision{Reasons: edgeReasons(picky{}, milestone.NewWaits(w), w, b)}); got != c.edge {
 			t.Errorf("%s: held by %q, want %q", name, got, c.edge)
 		}
 		if _, _, act := bucketOf(picky{}, w, p, nil); act.Kind != c.act {
