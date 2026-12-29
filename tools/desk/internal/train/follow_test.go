@@ -125,6 +125,8 @@ func newHub(t *testing.T, git *gittest.Fixture) *hub {
 				h.pull["draft"], h.pull["mergeable_state"] = false, h.state
 			case strings.Contains(q, "convertPullRequestToDraft"):
 				h.pull["draft"] = true
+			case strings.Contains(q, "restrictsPushes"):
+				out = map[string]any{"data": map[string]any{}}
 			case strings.Contains(q, "reviewDecision"):
 				of := h.pull["head"].(map[string]any)["sha"]
 				out = map[string]any{"data": map[string]any{"repository": map[string]any{"pullRequest": map[string]any{

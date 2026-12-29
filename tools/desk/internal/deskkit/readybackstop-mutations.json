@@ -1,5 +1,5 @@
 {
-  "test": "go test ./internal/deskkit/ -count=1 -timeout 300s -run 'TestBackstop|TestRevertMarker|TestNotReverted|TestReadyBackstop'",
+  "test": "go test ./internal/deskkit/ -count=1 -timeout 300s -run 'TestBackstop|TestRevertMarker|TestNotReverted|TestReadyBackstop|TestReadReaderPush|TestReadReqs'",
   "control": {
     "name": "CONTROL — invert the recorded-cause test (a revert whose cause still holds clears, and one whose cause cleared holds)",
     "file": "internal/deskkit/readybackstop.go",
@@ -78,6 +78,66 @@
       "file": "internal/deskkit/readybackstop.go",
       "old": "\"read shows that cleared, so the revert no longer holds this head\", pr, shown, strings.Join(cleared, \"; \")), false",
       "new": "\"read shows that cleared, so the revert no longer holds this head\", pr, shown, strings.Join(cleared, \"; \")), true"
+    },
+    {
+      "name": "ready note: a push restriction that explains BLOCKED still posts a comment (reddens TestBackstopBlockedExplained)",
+      "file": "internal/deskkit/readybackstop.go",
+      "old": "\t\tif !mergeableUnsettled && req.Push == ReaderPushClosed {",
+      "new": "\t\tif false && !mergeableUnsettled && req.Push == ReaderPushClosed {"
+    },
+    {
+      "name": "ready note: a conflict verdict that never settled is passed over in silence (reddens TestBackstopNeverReadyOnUnmet)",
+      "file": "internal/deskkit/readybackstop.go",
+      "old": "\t\tif !mergeableUnsettled && req.Push == ReaderPushClosed {",
+      "new": "\t\tif req.Push == ReaderPushClosed {"
+    },
+    {
+      "name": "ready note: a conflict verdict that never settled is called ready to merge (reddens TestBackstopNeverReadyOnUnmet)",
+      "file": "internal/deskkit/readybackstop.go",
+      "old": "\tcase mergeableUnsettled:\n",
+      "new": "\tcase false && mergeableUnsettled:\n"
+    },
+    {
+      "name": "ready note: a BLOCKED that nothing explains is called ready to merge (reddens TestBackstopBlockedUnexplained)",
+      "file": "internal/deskkit/readybackstop.go",
+      "old": "out.State) && req.Push == ReaderPushOpen:",
+      "new": "out.State) && false:"
+    },
+    {
+      "name": "ready note: a failed read of the push restriction fails the requirement read, which reverts the change (reddens TestReadReaderPush)",
+      "file": "internal/deskkit/mergerequirements.go",
+      "old": "\t\tm.PushUnread = firstLineOf(err.Error())\n\t\treturn m, nil",
+      "new": "\t\treturn nil, err"
+    },
+    {
+      "name": "ready note: a refused field is ignored (reddens TestReadReaderPush)",
+      "file": "internal/deskkit/mergerequirements.go",
+      "old": "\tif len(w.Errors) > 0 {\n\t\treturn ReaderPushUnread",
+      "new": "\tif false && len(w.Errors) > 0 {\n\t\treturn ReaderPushUnread"
+    },
+    {
+      "name": "ready note: a list cut short counts as whole (reddens TestReadReaderPush)",
+      "file": "internal/deskkit/mergerequirements.go",
+      "old": "list == nil || list.TotalCount != len(list.Nodes)",
+      "new": "list == nil"
+    },
+    {
+      "name": "ready note: an entry the App cannot see counts as somebody else (reddens TestReadReaderPush)",
+      "file": "internal/deskkit/mergerequirements.go",
+      "old": "\t\tcase n.Actor == nil || n.Actor.Typename == \"\" || (n.Actor.Typename == \"App\" && n.Actor.Slug == \"\"):\n\t\t\treturn ReaderPushUnread, \"the list of who may push has an entry this identity cannot see\"",
+      "new": "\t\tcase n.Actor == nil || n.Actor.Typename == \"\" || (n.Actor.Typename == \"App\" && n.Actor.Slug == \"\"):"
+    },
+    {
+      "name": "ready note: an App on the list reads as kept out (reddens TestReadReaderPush)",
+      "file": "internal/deskkit/mergerequirements.go",
+      "old": "strings.EqualFold(n.Actor.Slug, slug):\n\t\t\treturn ReaderPushOpen, \"\"",
+      "new": "strings.EqualFold(n.Actor.Slug, slug):\n\t\t\treturn ReaderPushClosed, \"\""
+    },
+    {
+      "name": "ready note: a reader that is not an App is judged by the App entries alone (reddens TestReadReaderPush)",
+      "file": "internal/deskkit/mergerequirements.go",
+      "old": "\tif !isApp || slug == \"\" {",
+      "new": "\tif false && (!isApp || slug == \"\") {"
     }
   ]
 }
