@@ -352,12 +352,23 @@ func (m *merger) mergeReady(r mergeRepo, p *mergePull) string {
 
 // get reads one thing over GitHub's REST service.
 func (m *merger) get(out any, path string, args ...any) error {
-	status, err := m.call(http.MethodGet, fmt.Sprintf(path, args...), nil, out)
+	var raw json.RawMessage
+	status, err := m.call(http.MethodGet, fmt.Sprintf(path, args...), nil, &raw)
 	if status != http.StatusOK && status != 0 {
+		var said struct{ Message string }
+		if _ = json.Unmarshal(raw, &said); deskkit.GitHubSaysEmpty(status, said.Message) {
+			return errSaysEmpty
+		}
 		return fmt.Errorf("GitHub answered %d", status)
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(raw, out)
 }
+
+// errSaysEmpty is GitHub's answer for a repository without any commit. ListFileCommits asks a second time.
+var errSaysEmpty = errors.New("GitHub answered 409")
 
 // These five are orders.Forge, with the driver's own login.
 
@@ -416,6 +427,12 @@ func (m *merger) ListCommitChanges(repo deskkit.ForgeRepo, sha string) (numbers 
 func (m *merger) ListFileCommits(repo deskkit.ForgeRepo, ref, file string, limit int) (commits []deskkit.RepoCommit, err error) {
 	var got []struct{ SHA string }
 	err = m.get(&got, "/repos/%s/commits?sha=%s&path=%s&per_page=%d", repo.Slug(), url.QueryEscape(ref), url.QueryEscape(file), limit)
+	if errors.Is(err, errSaysEmpty) {
+		var r struct{ IsEmpty bool }
+		if m.ask(repo.Slug(), `query($owner:String!,$name:String!){repository(owner:$owner,name:$name){isEmpty}}`, nil, &r) == nil && r.IsEmpty {
+			err = deskkit.ErrForgeEmptyRepo
+		}
+	}
 	for _, c := range got {
 		commits = append(commits, deskkit.RepoCommit{SHA: c.SHA})
 	}
@@ -424,7 +441,7 @@ func (m *merger) ListFileCommits(repo deskkit.ForgeRepo, ref, file string, limit
 
 // readOrders reads the standing orders of every repository of the roster, because one can hold a pull
 // request in another. A repository without a clone here counts as one that never had any if GitHub names
-// no change of the folder. While no folder changed, no new order can have come, and the last reading stays.
+// no change of the folder, or says that the repository is empty. While no folder changed, no new order can have come, and the last reading stays.
 func (m *merger) readOrders() {
 	o := orders.Options{Driver: deskkit.IsBlessAuthorityIDStrict, Version: deskkit.ReleaseTagOrDev(), Now: time.Now(), Strict: true,
 		Forge: func(deskkit.ForgeRepo) (orders.Forge, error) { return m, nil }}
@@ -434,6 +451,9 @@ func (m *merger) readOrders() {
 	for _, repo := range deskkit.AllowedRepos() {
 		owner, name, _ := strings.Cut(repo, "/")
 		last, err := m.ListFileCommits(deskkit.ForgeRepo{Owner: owner, Name: name}, "main", mergeOrders, 1)
+		if deskkit.IsForgeEmptyRepo(err) { // a clone that has more than nothing is for orders.Load
+			last, err = nil, nil
+		}
 		root := deskkit.RootForRepo(repo)
 		switch {
 		case err != nil:
@@ -917,14 +937,34 @@ func (m *merger) rows(pulls []*mergePull) {
 	}
 }
 
+// unreadOrders makes one line of the stops with the same cause, and one that says what the person can do.
+func unreadOrders(stops []string) (lines []string) {
+	const between = " could not be read: "
+	var causes []string
+	of := map[string][]string{}
+	for _, stop := range stops {
+		whose, cause, _ := strings.Cut(stop, between)
+		if of[cause] == nil {
+			causes = append(causes, cause)
+		}
+		of[cause] = append(of[cause], strings.TrimPrefix(whose, "the orders of "))
+	}
+	for _, cause := range causes {
+		lines = append(lines, "Nothing is offered while a standing order could be missing: the orders of "+strings.Join(of[cause], ", ")+between+foreign(cause, 400)+".")
+	}
+	if len(lines) > 0 {
+		lines = append(lines, "What you can do: try again; give your login access to that repository, or fetch its clone; or take it out of "+
+			deskkit.EnvAllowedRepos+" in "+deskkit.ConfigHomePath()+", and then its orders no longer count.")
+	}
+	return lines
+}
+
 // list prints all repositories and returns what can be merged, in the printed order. blind: something
 // could not be read.
 func (m *merger) list(repos []string) (ready []*mergePull, blind bool) {
 	m.readOrders()
 	ready, waiting, drafts, unread := m.collect(repos)
-	for _, why := range m.held.Stops {
-		unread = append(unread, "Nothing is offered while a standing order could be missing: "+foreign(why, 400)+".")
-	}
+	unread = append(unread, unreadOrders(m.held.Stops)...)
 	for i, p := range ready {
 		p.number = i + 1
 	}

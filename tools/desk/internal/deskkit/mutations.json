@@ -1,5 +1,5 @@
 {
-  "test": "go test ./internal/deskkit/ -count=1 -run 'TestBodyCheck|TestBenign|TestBodycheck|TestStructured|TestArmor|TestPathRule|TestScanOverride|TestOverrideHint|TestRefusalNamesCallerForm|TestDeskprRefusalNamesFlag|TestPushGuard|TestIsPathLike|TestIsIdentifierLike|TestAssignment|TestTrailingAcronym|TestMidRunAcronym|TestVersionSegment|TestPlantedTokenBeside|TestIdentShapeClass|TestShortAcronymCosts|TestTwoLetterWords|TestSelfContain|TestGitHubForgeRefExists|TestGitLabForgeRefExists|TestForgeRepoInfoFetcherDrivesPublicRepoGateOnGitLab|TestForgeGithubGolden|TestForgeGitlabGolden|TestRoleTokenMemo|TestLabelTargetRoutes|TestLabelOpBothBackends|TestApplyIssueLabelsBothBackends|TestForgeGitlabSecurityFailIsReadableAtHead_1124|TestForgeGitlabReviewsAreAscending_1124|TestReviewLanes|TestClaim|TestResolveClaimStore|TestClassifyCustodyModel|TestClassifyCustodyOwnerOnlyPath|TestBodyEdit|TestStandingBlocker|TestParsePrereqDeclaration|TestPRBodyDigest|TestModelStampActor|TestFloorRefusalRoutesByApplierTrust|TestExitCodeTableMatchesDerivation|TestBriefID|TestSynthID|TestFileKindSitesCarrySources|TestGitLabEvidenceLanding|TestGitHubReadFileKind|TestGitHubWriteFileRefusesUnprovenPrior|TestWriteReceiptObject|TestContractConformance|TestDirectProvider|TestPerfProcessCoverage|TestGitHubMinter|TestDesktokenExec|TestGitLabCred|TestGitLabCreateDraft|TestGitLabIsTransient|TestGLCreateMR|TestUnknownAssayKeyNotice|TestUnknownKeyKnownRefusals|TestWriteVerb|TestLandingCreateRace|TestCreateOnlyPrecondition|TestSettle|TestApplyStampWritesAsAsked|TestDeclaredPartialDeliveries|TestPartialBriefIDBound|TestLockWaitStopsAtGrant'",
+  "test": "go test ./internal/deskkit/ -count=1 -run 'TestBodyCheck|TestBenign|TestBodycheck|TestStructured|TestArmor|TestPathRule|TestScanOverride|TestOverrideHint|TestRefusalNamesCallerForm|TestDeskprRefusalNamesFlag|TestPushGuard|TestIsPathLike|TestIsIdentifierLike|TestAssignment|TestTrailingAcronym|TestMidRunAcronym|TestVersionSegment|TestPlantedTokenBeside|TestIdentShapeClass|TestShortAcronymCosts|TestTwoLetterWords|TestSelfContain|TestGitHubForgeRefExists|TestGitLabForgeRefExists|TestForgeRepoInfoFetcherDrivesPublicRepoGateOnGitLab|TestForgeGithubGolden|TestForgeGitlabGolden|TestRoleTokenMemo|TestLabelTargetRoutes|TestLabelOpBothBackends|TestApplyIssueLabelsBothBackends|TestForgeGitlabSecurityFailIsReadableAtHead_1124|TestForgeGitlabReviewsAreAscending_1124|TestReviewLanes|TestClaim|TestResolveClaimStore|TestClassifyCustodyModel|TestClassifyCustodyOwnerOnlyPath|TestBodyEdit|TestStandingBlocker|TestParsePrereqDeclaration|TestPRBodyDigest|TestModelStampActor|TestFloorRefusalRoutesByApplierTrust|TestExitCodeTableMatchesDerivation|TestBriefID|TestSynthID|TestFileKindSitesCarrySources|TestGitLabEvidenceLanding|TestGitHubReadFileKind|TestGitHubWriteFileRefusesUnprovenPrior|TestWriteReceiptObject|TestContractConformance|TestDirectProvider|TestPerfProcessCoverage|TestGitHubMinter|TestDesktokenExec|TestGitLabCred|TestGitLabCreateDraft|TestGitLabIsTransient|TestGLCreateMR|TestUnknownAssayKeyNotice|TestUnknownKeyKnownRefusals|TestWriteVerb|TestLandingCreateRace|TestCreateOnlyPrecondition|TestSettle|TestApplyStampWritesAsAsked|TestDeclaredPartialDeliveries|TestPartialBriefIDBound|TestLockWaitStopsAtGrant|TestEmptyRepository'",
   "schemata": true,
   "control": {
     "name": "CONTROL — disarm the GitHub-token arm (a ghp_ token scans clean)",
@@ -1279,6 +1279,36 @@
       "file": "internal/deskkit/bodycheck.go",
       "old": "\treturn strings.IndexByte(\" \\t\\r\\n\\\"'`\", c) >= 0",
       "new": "\treturn c != 0 || c == 0"
+    },
+    {
+      "name": "empty repository: every 409 of GitHub counts",
+      "file": "internal/deskkit/forge_github.go",
+      "old": "\treturn status == http.StatusConflict && strings",
+      "new": "\treturn status == http.StatusConflict || strings"
+    },
+    {
+      "name": "empty repository: GitHub is not asked a second time",
+      "file": "internal/deskkit/forge_github.go",
+      "old": " && g.isEmpty(repo) {",
+      "new": " {"
+    },
+    {
+      "name": "empty repository: a second answer with an error counts",
+      "file": "internal/deskkit/forge_github.go",
+      "old": "len(got.Errors) == 0 && got.Data.Repository.IsEmpty",
+      "new": "got.Data.Repository.IsEmpty"
+    },
+    {
+      "name": "empty repository: a second answer that failed counts",
+      "file": "internal/deskkit/forge_gitlab.go",
+      "old": "\treturn err == nil && branches != nil && len(branches) == 0",
+      "new": "\treturn len(branches) == 0"
+    },
+    {
+      "name": "empty repository: a GitLab project with a branch counts",
+      "file": "internal/deskkit/forge_gitlab.go",
+      "old": " && noBranch(cl, repo) {",
+      "new": " && (true || noBranch(cl, repo)) {"
     }
   ],
   "_not_mutated": {
