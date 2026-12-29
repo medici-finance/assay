@@ -453,7 +453,7 @@ func (c *Cell) scrubbedDeskLaunchWithOptions(role, harness, model, session, wt, 
 	// process) until the pane exists, at which point it is rewritten to the PANE's pid, the
 	// process that actually outlives this invocation when it is not attaching.
 	c.takeSessionLock(lockdir, sessname)
-	if exec.Command("tmux", "-S", sockpath, "has-session", "-t", sessname).Run() == nil {
+	if exec.Command("tmux", "-S", sockpath, "has-session", "-t", tmuxTarget(sessname)).Run() == nil {
 		_ = os.RemoveAll(lockdir)
 		die("desk: session %s is already running on the private socket (%s) — cellctl down %s to release", sessname, sockpath, c.Name)
 	}
@@ -478,7 +478,7 @@ func (c *Cell) scrubbedDeskLaunchWithOptions(role, harness, model, session, wt, 
 		_ = os.RemoveAll(lockdir)
 		die("scrubbed session launch failed: %v", err)
 	}
-	if out, err := exec.Command("tmux", "-S", sockpath, "list-panes", "-t", sessname, "-F", "#{pane_pid}").Output(); err == nil {
+	if out, err := exec.Command("tmux", "-S", sockpath, "list-panes", "-t", tmuxTarget(sessname), "-F", "#{pane_pid}").Output(); err == nil {
 		if pane := firstLine(string(out)); pane != "" {
 			writePid(lockdir, pane)
 		}
@@ -490,10 +490,10 @@ func (c *Cell) scrubbedDeskLaunchWithOptions(role, harness, model, session, wt, 
 		return
 	}
 	if isTTY(os.Stdin) {
-		runForeground([]string{"tmux", "-S", sockpath, "attach", "-t", sessname}, os.Environ(), "")
+		runForeground([]string{"tmux", "-S", sockpath, "attach", "-t", tmuxTarget(sessname)}, os.Environ(), "")
 		return
 	}
-	fmt.Printf("[cell] attach: tmux -S %s attach -t %s   ·   down: cellctl down %s\n", sockpath, sessname, c.Name)
+	fmt.Printf("[cell] attach: tmux -S %s attach -t %s   ·   down: cellctl down %s\n", sockpath, cockpitQuote(tmuxTarget(sessname)), c.Name)
 }
 
 // runForeground replaces this process with argv as far as the caller can tell: it hands over
