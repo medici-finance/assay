@@ -164,3 +164,27 @@ func TestWhatIsKeptIsNotHandedOut(t *testing.T) {
 		}
 	}
 }
+
+// Two checks may have one id: the one in the brief, and what it read before.
+func TestWhatIsKeptIsOfOneCheck(t *testing.T) {
+	w := newWorld()
+	b := w.brief("1", nil)
+	w.deliver(b, builder)
+	w.pass(b)
+	now, s := b.Checks[0], New(w.Tree).subject(b)
+	if why, _ := s.found(now); len(why) > 0 {
+		t.Fatalf("it passed: %v", why)
+	}
+	for name, change := range map[string]func(c *fact.Check){
+		"command": func(c *fact.Check) { c.Run = "test other" },
+		"class":   func(c *fact.Check) { c.Class = "human" },
+		"waits":   func(c *fact.Check) { c.Waits = "a person has to be there" },
+	} {
+		other := now
+		change(&other)
+		got, _ := s.found(other)
+		if want, _ := New(w.Tree).subject(b).found(other); said(t, got) != said(t, want) || len(want) == 0 {
+			t.Errorf("another %s: %v, and asked alone %v", name, got, want)
+		}
+	}
+}

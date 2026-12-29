@@ -261,6 +261,7 @@ func mergeCheck(c *Call) int {
 		if at[i], err = tree.Load(c.Ctx, tree.Options{Root: root, Rev: rev, Now: c.Now, Repo: c.Repo}); err != nil {
 			return c.fail("could-not-check: %v", err)
 		}
+		c.trees = append(c.trees, at[i])
 	}
 	p := author.Probe{Asked: c.Text["probe"] != ""}
 	if p.Asked && len(m.Conflicts) == 0 {

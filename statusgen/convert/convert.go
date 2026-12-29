@@ -117,6 +117,9 @@ func Run(ctx context.Context, root string, o Options) (*Report, error) {
 	if err != nil {
 		return rep, err
 	}
+	if err := t.Broken(); err != nil { // the report would send a person after what git did not tell
+		return nil, err
+	}
 	if o.Dry {
 		return rep, rep.again(nil)
 	}

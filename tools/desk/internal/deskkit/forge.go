@@ -219,6 +219,9 @@ type PullRequest struct {
 	// (forge-neutral brief 33), for statusgen's auto-flip owner check (forge-neutral brief 18). omitempty
 	// keeps every change read that predates this field byte-identical in the golden corpus.
 	MergeCommitSHA string `json:",omitempty"`
+	// MergedBy is the account that merged the change, nil unless the forge named one. Nil is
+	// could-not-check. Consumer: internal/orders, which follows only what the driver merged.
+	MergedBy *Account `json:",omitempty"`
 }
 
 // The two values PullRequest.CrossRepo takes when the forge answered.

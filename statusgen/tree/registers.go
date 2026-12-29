@@ -70,8 +70,8 @@ func (l *loader) registers() {
 				*m.to = append(*m.to, Record{ID: e.ID, Path: p, Title: e.Title, Status: e.Status, Date: d, Affects: e.Affects,
 					Fields: map[string]any{"id": e.ID, "date": e.Date, "title": e.Title, "ack": e.Ack}})
 			}
-		} else if !errors.Is(err, fs.ErrNotExist) || m.dir == "intake" { // no intake at all is not an empty intake
-			l.gap(p, err, false)
+		} else if none := errors.Is(err, fs.ErrNotExist); !none || m.dir == "intake" { // no intake at all is not an empty intake
+			l.gap(p, err, !none)
 		}
 	}
 	l.aliases()

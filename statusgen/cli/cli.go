@@ -17,7 +17,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/medici-finance/assay/statusgen/runner"
+	"github.com/medici-finance/assay/statusgen/child"
+	"github.com/medici-finance/assay/statusgen/tree"
 )
 
 // Exit codes. A caller that sees Unchecked must not read it as either answer.
@@ -55,7 +56,8 @@ type Call struct {
 	Now time.Time // zero = the time of each read
 	set map[string]bool
 
-	told map[string]bool // problems of other briefs that were shown
+	told  map[string]bool // problems of other briefs that were shown
+	trees []*tree.Tree    // what this call read
 }
 
 // Main runs the process's own command line. After a Ctrl-C it ends by that signal, so that no caller
@@ -69,7 +71,7 @@ func Main(version string) int {
 		return code
 	}
 	stop()
-	runner.End(syscall.SIGINT)
+	child.End(syscall.SIGINT)
 	return Unchecked
 }
 
@@ -78,6 +80,12 @@ func (c *Call) Do(args []string) int {
 	out := &outlet{Writer: c.Out}
 	c.Out = out
 	code := c.do(args)
+	for _, t := range c.trees {
+		if err := t.Broken(); err != nil { // somebody asked for it after the tree was there
+			code = max(code, c.fail("%s: not everything was read, so this may be wrong: %v", t.Root, err))
+			break
+		}
+	}
 	if out.err != nil {
 		return c.fail("the answer could not be written: %v", out.err)
 	}

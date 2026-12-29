@@ -108,8 +108,8 @@ func TestTheHistoryIsReadInPartsAsInOne(t *testing.T) {
 	if g := readHistory(t.Context(), torn.dir, "HEAD"); g.Err == nil || len(g.Commits) != 0 {
 		t.Errorf("files that git cannot compare: %d commits and %v", len(g.Commits), g.Err)
 	}
-	if x := torn.load(Options{Base: "theirs"}); x.Base != nil || !slices.ContainsFunc(x.Gaps, func(g Gap) bool { return g.Blocks }) {
-		t.Errorf("a change whose files git cannot tell is judged: %+v", x.Gaps)
+	if x, err := Load(t.Context(), Options{Root: torn.dir, Base: "theirs"}); x != nil || err == nil || !strings.Contains(err.Error(), "the history: git diff-tree: ") {
+		t.Errorf("a change whose files git cannot tell is judged: %v", err)
 	}
 	if err := readFiles(t.Context(), r.dir, []*Commit{{Hash: strings.Repeat("1", 40)}}); err == nil {
 		t.Error("nobody said that a commit could not be read")

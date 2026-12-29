@@ -128,6 +128,21 @@ func TestWorkNextDoorThatTheBriefNames(t *testing.T) {
 	}
 }
 
+// Whatever an entry says beside it: one that is unpublished is not opened.
+func TestAnUnpublishedNeighbourIsNotOpened(t *testing.T) {
+	r := newRepo(t)
+	for name, c := range map[string]struct{ entry, why string }{
+		"published":   {"{repo: o/far}", "no checkout of it could be read next to this one"},
+		"unpublished": {"{repo: o/far, unpublished: true}", "does not publish which repository it is"},
+		"no name":     {"{unpublished: true}", "does not publish which repository it is"},
+	} {
+		r.write("docs/streams/graph-repos.yaml", "schema: graph-repos-v1\ncell: c\nself: self\nrepos: {self: {repo: o/n}, far: "+c.entry+"}\n")
+		if got, why := r.load(Options{Env: private}).NextTo("far"); got != nil || !strings.Contains(why, c.why) {
+			t.Errorf("%s: %v %q", name, got, why)
+		}
+	}
+}
+
 func TestWhatNobodyCouldReadNextDoor(t *testing.T) {
 	here, there := nextDoors(t, map[string]string{"a/01": "todo"})
 	there.write("code.go", "package far\n")

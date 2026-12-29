@@ -4,7 +4,9 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path"
 	"path/filepath"
@@ -69,6 +71,11 @@ func readHistory(ctx context.Context, root, rev string) *Git {
 	if err := failed.Load(); err != nil && g.Err == nil {
 		g.Err = *err
 	}
+	if g.Err == nil && (len(g.Commits) == 0 || slices.ContainsFunc(g.Commits, func(c *Commit) bool {
+		return slices.ContainsFunc(c.Parents, func(h string) bool { return g.ByHash[h] == nil })
+	})) {
+		g.Err = errors.New("git log: it ended before the first commit")
+	}
 	if g.Err != nil { // a commit whose files are not known would look as if it changed nothing
 		none := newGit()
 		none.Err, none.Shallow = g.Err, g.Shallow
@@ -104,11 +111,12 @@ func readFiles(ctx context.Context, root string, of []*Commit) error {
 		byHash[c.Hash] = c
 		ask.WriteString(c.Hash + "\n")
 	}
-	cmd := GitCmd(ctx, root, append([]string{"diff-tree", "--stdin", "--always", "-r", "--root"}, rawFiles...)...)
-	cmd.Stdin = strings.NewReader(ask.String())
-	out, err := cmd.Output()
-	if err != nil {
-		return fmt.Errorf("git diff-tree: %w", err)
+	var out []byte
+	if err := gitRead(ctx, root, strings.NewReader(ask.String()), func(p io.Reader) (err error) {
+		out, err = io.ReadAll(p)
+		return err
+	}, append([]string{"diff-tree", "--stdin", "--always", "-r", "--root"}, rawFiles...)...); err != nil {
+		return err
 	}
 	var c *Commit
 	told, names := 0, map[string]string{}
@@ -154,15 +162,17 @@ func (c *Commit) changed(line []byte, names map[string]string) {
 // once its message is read, the files come from there.
 func scanLog(ctx context.Context, root string, each func(*Commit), args ...string) *Git {
 	g := newGit()
-	cmd := GitCmd(ctx, root, slices.Concat([]string{"log", logFormat}, args, []string{"--"})...)
-	p, err := cmd.StdoutPipe()
-	if err == nil {
-		err = cmd.Start()
+	g.Err = gitRead(ctx, root, nil, func(p io.Reader) error { return g.scan(p, each) }, slices.Concat([]string{"log", logFormat}, args, []string{"--"})...)
+	if len(g.Commits) > 0 {
+		g.Head = g.Commits[0].Hash
 	}
-	if err != nil {
-		g.Err = err
-		return g
+	if g.Shallow = isShallow(root); each == nil {
+		g.touched()
 	}
+	return g
+}
+
+func (g *Git) scan(p io.Reader, each func(*Commit)) error {
 	sc := bufio.NewScanner(bufio.NewReaderSize(p, 1<<20))
 	sc.Buffer(make([]byte, 1<<20), 1<<28)
 	names := map[string]string{} // one copy of each path, however many commits touch it
@@ -205,17 +215,17 @@ func scanLog(ctx context.Context, root string, each func(*Commit), args ...strin
 		}
 		c.changed(b, names)
 	}
-	g.Err = sc.Err()
-	if err := cmd.Wait(); g.Err == nil {
-		g.Err = err
+	return sc.Err()
+}
+
+// nothingYet: the history was not read because there is none, in a folder without a repository or
+// before the first commit. Only git itself can say the latter; one that fails does not say it.
+func nothingYet(ctx context.Context, root string, err error) bool {
+	if NoRepo(root, err.Error()) {
+		return true
 	}
-	if len(g.Commits) > 0 {
-		g.Head = g.Commits[0].Hash
-	}
-	if g.Shallow = isShallow(root); each == nil {
-		g.touched()
-	}
-	return g
+	_, err = git(ctx, root, "log", "-1", "--format=%H")
+	return err != nil && strings.Contains(err.Error(), "does not have any commits yet")
 }
 
 // isShallow looks for the file git keeps its cut-off points in.

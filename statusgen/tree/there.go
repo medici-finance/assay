@@ -91,6 +91,9 @@ func (l *loader) landedThere(ctx context.Context) {
 			if named(c) {
 				g := change(c)
 				t.Config.names(g.Commits)
+				if g.Err != nil {
+					l.gap("", fmt.Errorf("#%d of %s: %w", c.PR, n.dir, g.Err), false)
+				}
 				if g.Err != nil || len(g.Commits) == 0 {
 					continue
 				}

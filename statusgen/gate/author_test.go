@@ -155,6 +155,11 @@ func TestAPersonAcceptsTheAuthorsOwnRuns(t *testing.T) {
 		"another run after it":   {func(w *world, b *tree.Brief, line string) { w.say(b, mallory, line); w.ran(b, ada, "1") }, false},
 		"another revision":       {func(w *world, b *tree.Brief, line string) { w.say(b, mallory, line); b.Revision = 2 }, false},
 		"taken back by the same": {func(w *world, b *tree.Brief, line string) { w.say(b, mallory, line); w.say(b, mallory, "reject x/01") }, false},
+		"a yes with a no in it, later": {func(w *world, b *tree.Brief, line string) {
+			w.say(b, mallory, line)
+			w.Now = t0.AddDate(0, 3, 0)
+			w.say(b, mallory, "Approve x/01, never on a Monday").At = t0.AddDate(0, 0, 40)
+		}, false},
 		"on the pull request with it": {func(w *world, b *tree.Brief, line string) {
 			for _, pr := range w.Forge.PRs {
 				if pr.Briefs[0] == b.ID {
@@ -171,7 +176,26 @@ func TestAPersonAcceptsTheAuthorsOwnRuns(t *testing.T) {
 			t.Errorf("%s: %s %v", name, v.Result, v.Reasons)
 		}
 	}
+	// A yes with a no in it that names no scope is about this too, so whoever wrote it hears why it does not count.
 	w, b := writtenBy(ada)
+	w.ran(b, ada, "1", "2")
+	w.Now = t0.AddDate(0, 3, 0)
+	w.say(b, mallory, "Approve x/01, never on a Monday").At = t0.AddDate(0, 0, 40)
+	refused(t, w, b.ID, fact.Verified, "approval-mixed")
+
+	// An address does not say who the author is, so it may be whoever accepts the runs.
+	w, b = writtenBy(adasAddress)
+	w.ran(b, ada, "1", "2")
+	accept := func() (*proven, string, []Reason) {
+		s := New(w.Tree).subject(b)
+		return s.acceptedOwn(adasAddress, s.proofs())
+	}
+	_, start, _ := accept()
+	w.say(b, mallory, start+" because "+why)
+	if p, _, no := accept(); p != nil || !strings.Contains(fmt.Sprint(no), "it cannot be shown that whoever says so did not write the brief") {
+		t.Errorf("the author is an address: %+v %v", p, no)
+	}
+	w, b = writtenBy(ada)
 	w.ran(b, ada, "1", "2")
 	w.Forge = nil
 	if v := Decide(w.Tree, b.ID, fact.Verified); has(v.Reasons, "own-brief") || !has(v.Reasons, "forge-unread") {
@@ -274,6 +298,21 @@ func TestVerifiedByWhomIsSaid(t *testing.T) {
 		fs := Unplaced(w.Tree)
 		if len(fs) != 1 || fs[0].Sev != tree.Notice || !strings.Contains(fs[0].Msg, "x/01") || strings.Contains(fs[0].Msg, "x/02") {
 			t.Errorf("%v: got %v", author, fs)
+		}
+	}
+}
+
+// On a table anybody can type who made a run, so it is by whoever wrote the line.
+func TestATypedRunnerIsNobody(t *testing.T) {
+	w := newWorld()
+	b := w.brief("1", nil)
+	e := w.result(b, fact.Pass, w.Git.Head)
+	e.By = verifier
+	w.add(b, e, ada)
+	for native, want := range map[bool]fact.Actor{true: verifier, false: ada} {
+		b.Stream.Native = native
+		if who := New(w.Tree).subject(b).madeBy(&b.Events[0]); len(who) != 1 || who[0].Same(want) != fact.Pass {
+			t.Errorf("records %v: made by %v, want %v", native, who, want)
 		}
 	}
 }

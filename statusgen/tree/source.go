@@ -21,6 +21,8 @@ import (
 	"sync/atomic"
 	"time"
 	"unicode"
+
+	"github.com/medici-finance/assay/statusgen/child"
 )
 
 // source is where files come from: the working tree, or one commit. Paths are slash-separated
@@ -228,12 +230,18 @@ type oneGit struct {
 	cmd *exec.Cmd
 	in  io.WriteCloser
 	out *bufio.Reader
+	end io.Closer // of out: a program that git started may hold the other end
 }
 
 // cat reads all that comes from git, as long as the tree is in use.
 func (t *Tree) cat() (*catFile, error) {
 	t.Share()
-	return t.objects()
+	c, err := t.objects()
+	t.failed.note("git cat-file", err)
+	t.failed.mu.Lock()
+	defer t.failed.mu.Unlock()
+	t.failed.cat = c
+	return c, err
 }
 
 func objectsOf(root string) func() (*catFile, error) {
@@ -272,7 +280,7 @@ func openCat(ctx context.Context, root string) (*catFile, error) {
 		if err != nil {
 			return nil, err
 		}
-		one.out = bufio.NewReaderSize(p, 1<<20)
+		one.out, one.end = bufio.NewReaderSize(p, 1<<20), p
 		return one, one.cmd.Start()
 	}
 	first, err := c.take()
@@ -368,6 +376,8 @@ func (c *catFile) ask(what string, names []string) ([]object, error) {
 
 // ask fills out with the objects; one that does not exist stays empty.
 func (g *oneGit) ask(what string, names []string, out []object) error {
+	late := time.AfterFunc(gitLimit, func() { _, _ = g.cmd.Process.Kill(), g.end.Close() })
+	defer late.Stop()
 	go func() { _, _ = io.WriteString(g.in, what+" "+strings.Join(names, "\n"+what+" ")+"\n") }()
 	for i, n := range names {
 		h, err := g.out.ReadString('\n')
@@ -464,14 +474,40 @@ func absent(err error) bool {
 	return errors.As(err, &exit) && exit.ExitCode() == 1
 }
 
-func git(ctx context.Context, root string, args ...string) ([]byte, error) {
-	c := GitCmd(ctx, root, args...)
-	var e bytes.Buffer
-	c.Stderr = &e
-	out, err := c.Output()
-	if err != nil {
-		first, _, _ := strings.Cut(strings.TrimSpace(e.String()), "\n")
-		return out, fmt.Errorf("git %s: %s (%w)", args[0], first, err)
-	}
-	return out, nil
+// gitLimit is how long one read may take. On a busy machine git needs minutes for a long history.
+var gitLimit = 5 * time.Minute
+
+func git(ctx context.Context, root string, args ...string) (out []byte, err error) {
+	err = gitRead(ctx, root, nil, func(p io.Reader) (err error) {
+		out, err = io.ReadAll(p)
+		return err
+	}, args...)
+	return out, err
+}
+
+// gitRead lets read take what git says while it says it, and asks it about what is in from.
+func gitRead(ctx context.Context, root string, from io.Reader, read func(io.Reader) error, args ...string) error {
+	return child.Within(ctx, gitLimit, "git "+args[0], func(ctx context.Context) error {
+		ctx, stop := context.WithCancel(ctx)
+		defer stop()
+		c := GitCmd(ctx, root, args...)
+		var e bytes.Buffer
+		c.Stdin, c.Stderr, c.WaitDelay = from, &e, time.Second
+		p, err := c.StdoutPipe()
+		if err != nil {
+			return err
+		}
+		if err := c.Start(); err != nil {
+			return fmt.Errorf("git %s: %w", args[0], err)
+		}
+		err = read(p)
+		if err != nil {
+			stop() // nobody takes the rest
+		}
+		if ended := c.Wait(); ended != nil && err == nil {
+			first, _, _ := strings.Cut(strings.TrimSpace(e.String()), "\n")
+			return fmt.Errorf("git %s: %s (%w)", args[0], first, ended)
+		}
+		return err
+	})
 }

@@ -11,6 +11,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/medici-finance/assay/statusgen/internal/gittest"
 )
 
 // hangs is a repository whose remote never answers, and the size of what its transport writes meanwhile.
@@ -67,7 +69,7 @@ func asProgram() {
 
 func program(t *testing.T, args ...string) *exec.Cmd {
 	cmd := exec.Command(os.Args[0], "-test.run", "^"+t.Name()+"$")
-	cmd.Env = append(os.Environ(), "RUN_AS_STATUSGEN="+strings.Join(args, "\n"))
+	cmd.Env = append(os.Environ(), "DESK_LOOP=", "DESK_SESSION=", "RUN_AS_STATUSGEN="+strings.Join(args, "\n"))
 	return cmd
 }
 
@@ -108,4 +110,29 @@ func TestAProgramToldToEndLeavesNothingRunning(t *testing.T) {
 		}
 		endedBy(t, cmd, s, size)
 	}
+}
+
+// The same goes for the history, which the tree reads itself, several reads at once.
+func TestAHangingHistoryEndsWithTheProgram(t *testing.T) {
+	asProgram()
+	r, bin := newRepo(t), repo{T: t, dir: t.TempDir()}
+	beat := filepath.Join(bin.dir, "beat")
+	size := func() int64 {
+		if i, err := os.Stat(beat); err == nil {
+			return i.Size()
+		}
+		return 0
+	}
+	bin.write("go-on", "")
+	t.Cleanup(func() { _ = os.Remove(filepath.Join(bin.dir, "go-on")) })
+	gittest.Answer(t)(`*\ log\ *|*remote.origin.url*`, "while [ -e '"+bin.dir+"/go-on' ]; do echo >> '"+beat+"'; sleep 0.1; done")
+	cmd := program(t, "queue", "--root", r.dir)
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	started(size)
+	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	endedBy(t, cmd, syscall.SIGTERM, size)
 }

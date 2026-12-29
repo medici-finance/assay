@@ -191,14 +191,16 @@ type dispatchReport struct {
 	// would refuse at claim-acquire, dropped from Rows and counted by reason. DispatchTier
 	// is the --tier the board was asked for ("" = none, no tier filter). AdmissionUnknown
 	// names rows KEPT because their brief or decision could not be read.
-	DispatchTier     string                  `json:"dispatchTier,omitempty"`
-	HeldByExecTier   int                     `json:"heldByExecTier"`
-	HeldByIssuePR    int                     `json:"heldByIssuePR,omitempty"`
-	IssuePRUnknown   int                     `json:"issuePRUnknown,omitempty"`
-	HeldByDecision   int                     `json:"heldByDecision"`
-	AdmissionHeld    []dispatchAdmissionHeld `json:"admissionHeld,omitempty"`
-	AdmissionUnknown []dispatchDegraded      `json:"admissionUnknown,omitempty"`
-	Rows             []dispatchRow           `json:"rows"`
+	DispatchTier   string                  `json:"dispatchTier,omitempty"`
+	HeldByExecTier int                     `json:"heldByExecTier"`
+	HeldByIssuePR  int                     `json:"heldByIssuePR,omitempty"`
+	IssuePRUnknown int                     `json:"issuePRUnknown,omitempty"`
+	HeldByDecision int                     `json:"heldByDecision"`
+	AdmissionHeld  []dispatchAdmissionHeld `json:"admissionHeld,omitempty"`
+	// Orders is what the driver's standing orders tell the worker desk (orders.go).
+	Orders           string             `json:"orders,omitempty"`
+	AdmissionUnknown []dispatchDegraded `json:"admissionUnknown,omitempty"`
+	Rows             []dispatchRow      `json:"rows"`
 }
 
 var installedReceiptTool = deskkit.InstalledTool
@@ -449,6 +451,7 @@ func dispatchFromRoots(hdr Header, verbUsed string, rs rootSet, tier string) (*d
 	}
 	applyDispatchIssueAdmission(rep)
 	applyBriefAdmission(rep, tier)
+	applyOrders(rep)
 	rep.Shown = len(rep.Rows)
 	return rep, nil
 }
@@ -501,6 +504,7 @@ func cmdDispatch(hdr Header, verbUsed, tier string) (*Report, error) {
 		for _, d := range rep.AdmissionUnknown {
 			fmt.Fprintf(w, "COULD-NOT-CHECK admission %s (%s): %s — row kept\n", shortRepo(d.Repo), d.Root, d.Reason)
 		}
+		_, _ = fmt.Fprint(w, rep.Orders)
 		for _, h := range rep.AdmissionHeld {
 			fmt.Fprintf(w, "HELD %s %s: %s\n", shortRepo(h.Repo), h.Brief, h.Reason)
 		}

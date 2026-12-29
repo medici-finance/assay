@@ -1,7 +1,7 @@
 {
  "direct_ceiling": 3,
  "dynamic_ceiling": 3,
- "seam_ceiling": 81,
+ "seam_ceiling": 83,
  "reasons": {
   "cli-consumers-method": {
    "operation": "see whether a commit is in the history of this checkout, or has landed",
@@ -148,6 +148,11 @@
    "why": "lead times, deliveries and the merge base come from it",
    "owner": "statusgen/tree"
   },
+  "tree-history-none": {
+   "operation": "see whether there is a commit at all",
+   "why": "only git can tell a repository before its first commit from a history that it failed to read",
+   "owner": "statusgen/tree"
+  },
   "tree-history-files": {
    "operation": "compare the commits of the history with their parents",
    "why": "that takes git most of the time of a load, so several do it, each for a thousand commits",
@@ -169,8 +174,8 @@
    "owner": "statusgen/tree"
   },
   "tree-source-git": {
-   "operation": "the text form of GitCmd",
-   "why": "a wrapper that turns a failure into a message",
+   "operation": "one read, with a time limit",
+   "why": "every read ends, and turns a failure into a message",
    "owner": "statusgen/tree"
   },
   "tree-source-gitcmd": {
@@ -719,14 +724,20 @@
    "reason": "tree-edits-methodx"
   },
   {
+   "key": "tree/history.go::nothingYet::seam#1",
+   "expression": "git(ctx, root, \"log\", \"-1\", \"--format=%H\")",
+   "disposition": "retained",
+   "reason": "tree-history-none"
+  },
+  {
    "key": "tree/history.go::readFiles::seam#1",
-   "expression": "GitCmd(ctx, root, append([]string{\"diff-tree\", \"--stdin\", \"--always\", \"-r\", \"--root\"}, rawFiles...)...)",
+   "expression": "gitRead(ctx, root, strings.NewReader(ask.String()), func(p io.Reader) (err error) {\n\tout, err = io.ReadAll(p)\n\treturn err\n}, append([]string{\"diff-tree\", \"--stdin\", \"--always\", \"-r\", \"--root\"}, rawFiles...)...)",
    "disposition": "retained",
    "reason": "tree-history-files"
   },
   {
    "key": "tree/history.go::scanLog::seam#1",
-   "expression": "GitCmd(ctx, root, slices.Concat([]string{\"log\", logFormat}, args, []string{\"--\"})...)",
+   "expression": "gitRead(ctx, root, nil, func(p io.Reader) error { return g.scan(p, each) }, slices.Concat([]string{\"log\", logFormat}, args, []string{\"--\"})...)",
    "disposition": "retained",
    "reason": "tree-history"
   },
@@ -738,7 +749,7 @@
   },
   {
    "key": "tree/load.go::method.Unlogged::seam#1",
-   "expression": "GitCmd(ctx, t.Root, args...)",
+   "expression": "git(ctx, t.Root, args...)",
    "disposition": "retained",
    "reason": "tree-load-method"
   },
@@ -750,7 +761,7 @@
   },
   {
    "key": "tree/owners.go::method.lineOwners::seam#1",
-   "expression": "GitCmd(ctx, root, \"log\", \"-p\", \"-U0\", \"-M\", \"--relative\", \"--no-color\", \"--no-ext-diff\", \"--no-textconv\", \"--format=%x01%H\",\n\tcmp.Or(rev, \"HEAD\"), \"--\", streamsDir+\"/*/brief-*.md\", streamsDir+\"/*/README.md\", archiveDir+\"/*/brief-*.md\", archiveDir+\"/*/README.md\", outcomeLog)",
+   "expression": "gitRead(ctx, t.Root, nil, func(p io.Reader) (err error) {\n\th, err = t.Git.lines(p)\n\treturn err\n}, \"log\", \"-p\", \"-U0\", \"-M\", \"--relative\", \"--no-color\", \"--no-ext-diff\", \"--no-textconv\", \"--format=%x01%H\",\n\tcmp.Or(rev, \"HEAD\"), \"--\", streamsDir+\"/*/brief-*.md\", streamsDir+\"/*/README.md\", archiveDir+\"/*/brief-*.md\", archiveDir+\"/*/README.md\", outcomeLog)",
    "disposition": "retained",
    "reason": "tree-owners"
   },
@@ -786,6 +797,12 @@
   },
   {
    "key": "tree/source.go::git::seam#1",
+   "expression": "gitRead(ctx, root, nil, func(p io.Reader) (err error) {\n\tout, err = io.ReadAll(p)\n\treturn err\n}, args...)",
+   "disposition": "retained",
+   "reason": "tree-source-git"
+  },
+  {
+   "key": "tree/source.go::gitRead::seam#1",
    "expression": "GitCmd(ctx, root, args...)",
    "disposition": "retained",
    "reason": "tree-source-git"

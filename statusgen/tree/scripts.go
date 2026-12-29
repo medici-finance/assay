@@ -142,8 +142,7 @@ func (l *loader) scripts() {
 		if b.Stream == nil || !b.Stream.Native {
 			cat, err := l.t.cat()
 			if err != nil {
-				l.gap(b.Path, err, false)
-				return
+				return // the tree is Broken
 			}
 			b.Events = atItsScript(b.Events, plain, cat)
 		}

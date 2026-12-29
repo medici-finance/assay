@@ -138,6 +138,9 @@ func (t *Tree) Share() {
 	if t.objects == nil {
 		t.objects = objectsOf(t.Root)
 	}
+	if t.failed == nil {
+		t.failed = &failure{}
+	}
 	if t.touching == nil {
 		t.touching = &memo[*Commit, touching]{}
 	}

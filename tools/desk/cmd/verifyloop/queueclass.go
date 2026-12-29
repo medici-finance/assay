@@ -181,7 +181,7 @@ func (d disposition) whyItWaits() string {
 	case dispWaitReceipt:
 		return "a failed/blocked verification (a wake receipt or the Evidence verdict) whose wake condition is unchanged — re-verifying now reproduces the same non-verdict; the line names the blocker, the next actor, and what will wake it"
 	case dispBaseHeld:
-		return "the canonical verification queue classes it as something other than judge-dispatch work (runner, continuation, human action, paused or parked) — the line names the class, owner and next act"
+		return "the canonical verification queue classes it as something other than judge-dispatch work (runner, continuation, human action, paused or parked), or an order of the driver holds it — the line names the class, owner and next act, or the order"
 	case dispAwaitingMerge:
 		return "current-source verifier Evidence is in an open PR — merge or a source/input wake owns the next action; no lifecycle verdict is granted"
 	default:
