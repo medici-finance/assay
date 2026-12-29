@@ -126,11 +126,12 @@ not be the one who reviewed it. An agent can prepare step 4 as a draft pull requ
    Keep that one as well, because the job that finds the pull requests has no Environment. Change both together.
 4. Copy [`workflow-for-your-repository.yml`](../tools/evidence-automerge/workflow-for-your-repository.yml)
    to `.github/workflows/evidence-automerge.yml`. Set `HELPER` in it to the commit of the Assay release that you use:
-   `gh api repos/medici-finance/assay/releases/tags/vX.Y.Z --jq '"published \(.published_at), draft \(.draft), prerelease \(.prerelease)"' && gh api repos/medici-finance/assay/commits/vX.Y.Z --jq .sha`.
+   `gh api repos/medici-finance/assay/releases/tags/vX.Y.Z --jq '"published \(.published_at), draft \(.draft), prerelease \(.prerelease)"' && gh api repos/medici-finance/assay/commits/refs/tags/vX.Y.Z --jq .sha`.
    It prints first what GitHub says about the release, then the commit. If it fails, or says `true` for draft or
    prerelease, use another release. The release has to contain this workflow file.
-   Compare `HELPER` with what this command prints before you merge the pull request. The workflow checks the same,
-   and stops when the commit has no version tag with a published release, or when that can't be read. A draft or a prerelease doesn't count.
+   Compare `HELPER` with what this command prints before you merge the pull request. The workflow can't know which
+   release you chose. It only stops when the commit has no version tag with a published release, or when that can't
+   be read. A draft or a prerelease doesn't count.
 5. A ruleset of `main` has to require at least one approval and at least one check. Without either
    the lane merges nothing. Older branch protection rules without a ruleset don't count. A required check
    that is named `leak-sweep` has to be a commit status, not a job, or the lane holds everything.

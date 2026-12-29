@@ -1520,7 +1520,7 @@ class OtherRepositoriesTests(unittest.TestCase):
             releases = {"v1.0.0": release, "v2.0.0": release, "v4.0.0": dict(release, draft=True), "v5.0.0-rc.1": dict(release, prerelease=True),
                         "v6.0.0": None, "v7.0.0": release, "other": release}
             answers = {"releases/tags/" + tag: value for tag, value in releases.items()}
-            answers.update({"commits/" + tag: {"sha": sha} for tag, sha in heads.items() if tag})
+            answers.update({"commits/refs/tags/" + tag: {"sha": sha} for tag, sha in heads.items() if tag})
             Path(directory, "releases").write_text(json.dumps({"repos/medici-finance/assay/" + path: value for path, value in answers.items()}))
             Path(directory, "gh").write_text("""#!/bin/bash
 [ "$1" = api ] && [ "$3" = --jq ] || exit 9
