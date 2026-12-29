@@ -3,6 +3,7 @@
 package control
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -457,8 +458,8 @@ func (c *Controller) Lose(ctx context.Context, attempt int64, why string) error 
 			return err
 		}
 		var state string
-		var losses int
-		if err := tx.QueryRow(ctx, `SELECT state, losses FROM jobs WHERE id=$1 FOR UPDATE`, job).Scan(&state, &losses); err != nil {
+		var losses, turned int
+		if err := tx.QueryRow(ctx, `SELECT state, losses, turned FROM jobs WHERE id=$1 FOR UPDATE`, job).Scan(&state, &losses, &turned); err != nil {
 			return err
 		}
 		tag, err := tx.Exec(ctx, `UPDATE attempts SET live=false, outcome='lost', detail=$2, ended_at=now() WHERE id=$1 AND live`, attempt, why)
@@ -478,11 +479,18 @@ func (c *Controller) Lose(ctx context.Context, attempt int64, why string) error 
 			to = "held"
 			why = fmt.Sprintf("%d workers were lost on this job; last: %s", losses+1, why)
 		}
+		if refused && turned >= maxTurned {
+			var said string
+			if err := tx.QueryRow(ctx, `SELECT coalesce((SELECT note FROM logins WHERE holder=$1),'')`, attempt).Scan(&said); err != nil {
+				return err
+			}
+			to = "held"
+			why = "A worker of this job has said three times that something is wrong with its Codex login, each time with another attempt, and no other job has met the same. Either its work does that, or OpenAI had trouble while nothing else ran. Let the job go on if you know of such trouble; else look at what its workers did. Last: " + cmp.Or(said, why)
+		} else if to != state && refused && c.Pool != nil {
+			why = "" // the job waits for a login like any other, and explain says so
+		}
 		if to == state {
 			return nil
-		}
-		if refused && c.Pool != nil {
-			why = "" // the job waits for a login like any other, and explain says so
 		}
 		return store.Move(ctx, tx, job, state, to, "controller", why)
 	})
@@ -535,7 +543,7 @@ func (c *Controller) dayOver() (sql, reason string) {
 }
 
 // dispatch fills free slots. Work closest to landing goes first: finishing is the limit, not starting. Only a job that was given a priority
-// goes before all others at every step.
+// goes before all others at every step. One whose login was turned away goes last: should that be its own doing, the others are not held up.
 func (c *Controller) dispatch(ctx context.Context) error {
 	// Asked before the transaction: the stop must never wait for the forge. Without it, reviews and checks still go on.
 	main, mainErr := c.Main(ctx)
@@ -572,7 +580,7 @@ func (c *Controller) dispatch(ctx context.Context) error {
 				  UNION ALL SELECT 'build', 3, '' WHERE $1 AND NOT $4 AND j.state='queued' AND ($2 OR j.claim_at>now()-$3::float8*interval '1 second') AND NOT EXISTS (
 				    SELECT 1 FROM unnest(j.depends) d WHERE NOT EXISTS (SELECT 1 FROM jobs p WHERE p.repo=j.repo AND p.key=d AND p.state='done'))
 				) w WHERE NOT EXISTS (SELECT 1 FROM attempts a WHERE a.job_id=j.id AND a.live)
-				ORDER BY j.priority>0 DESC, w.o, j.priority DESC, j.chain DESC, j.id LIMIT 1 FOR UPDATE OF j SKIP LOCKED`, mainErr == nil, c.Cfg.Claim == "", claimStart.Seconds(), broke).Scan(&job, &state, &kind, &subject)
+				ORDER BY w.kind<>'check' AND j.turned>0, j.priority>0 DESC, w.o, j.priority DESC, j.chain DESC, j.id LIMIT 1 FOR UPDATE OF j SKIP LOCKED`, mainErr == nil, c.Cfg.Claim == "", claimStart.Seconds(), broke).Scan(&job, &state, &kind, &subject)
 			if errors.Is(err, pgx.ErrNoRows) {
 				return nil
 			}

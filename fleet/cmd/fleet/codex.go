@@ -25,20 +25,22 @@ func poolConfig() bao.Config {
 		Mount: os.Getenv("CODEX_POOL_MOUNT"), Path: os.Getenv("CODEX_POOL_PATH"), TokenFile: env("CODEX_POOL_TOKEN_FILE", "/var/run/secrets/openbao/token")}
 }
 
-const codexUsage = `fleet codex add NAME [--replace] < auth.json | renew NAME < auth.json | list | remove NAME | release NAME`
+const codexUsage = `fleet codex add NAME [--replace] < auth.json | renew NAME < auth.json | list | remove NAME | release [--force] NAME`
 
 // codexCommand is `fleet codex ...`. A login comes in on stdin only: an argument could be read by everyone on the machine.
 func codexCommand(ctx context.Context, args []string, in io.Reader, out io.Writer) error {
 	replace := slices.Contains(args, "--replace")
 	args = slices.DeleteFunc(slices.Clone(args), func(a string) bool { return a == "--replace" })
-	if len(args) == 1 && args[0] == "list" && !replace {
+	force := slices.Contains(args, "--force")
+	args = slices.DeleteFunc(args, func(a string) bool { return a == "--force" })
+	if len(args) == 1 && args[0] == "list" && !replace && !force {
 		b, err := request(ctx, "GET", "/api/codex", nil)
 		if err != nil {
 			return err
 		}
 		return codexTable(b, out)
 	}
-	if len(args) != 2 || replace && args[0] != "add" && args[0] != "renew" {
+	if len(args) != 2 || replace && args[0] != "add" && args[0] != "renew" || force && args[0] != "release" {
 		return errors.New(codexUsage)
 	}
 	act, name := args[0], args[1]
@@ -55,7 +57,9 @@ func codexCommand(ctx context.Context, args []string, in io.Reader, out io.Write
 		}
 		redact.Hide(l.Secrets...)
 		body["auth"], body["replace"] = string(b), replace
-	case "remove", "release":
+	case "remove":
+	case "release":
+		body["force"] = force
 	default:
 		return errors.New(codexUsage)
 	}
@@ -70,6 +74,10 @@ func codexCommand(ctx context.Context, args []string, in io.Reader, out io.Write
 		return err
 	}
 	_, _ = fmt.Fprintf(out, "%s: %s\n\n", name, map[string]string{"add": "stored", "renew": "stored", "remove": "removed", "release": "free"}[act])
+	if force {
+		_, _ = fmt.Fprintf(out, "OpenBao was not asked. If the last worker had renewed the login and OpenBao does not have that, the login is dead and needs a new one.\n"+
+			"The fleet uses it again only when OpenBao answers; until then the list says that it needs a new login.\n\n")
+	}
 	return codexTable(b, out)
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/medici-finance/assay/fleet/internal/codex"
@@ -44,6 +46,11 @@ type codexLogin struct {
 	changed time.Time
 	strange string   // what somebody else than Codex has written in this run where Codex looks
 	secrets []string // all that were ever in it
+	lost    string   // why the renewed login cannot be kept: the one that the controller has is dead then
+	told    bool     // the controller knows that
+
+	gone context.Context // ends when the login is lost, and with it the run of Codex
+	end  context.CancelFunc
 }
 
 // newLogin writes the login where Codex looks for it. A login may not touch a disk.
@@ -64,6 +71,7 @@ func (w *worker) newLogin(auth string) (*codexLogin, error) {
 	}
 	redact.Hide(in.Secrets...)
 	l := &codexLogin{w: w, dir: dir, first: in, text: auth, saved: auth, secrets: in.Secrets}
+	l.gone, l.end = context.WithCancel(context.Background())
 	return l, l.fresh()
 }
 
@@ -107,22 +115,66 @@ func (l *codexLogin) look() bool {
 			l.strange = "~/.agents"
 		}
 	}
-	b, err := os.ReadFile(l.file())
-	if err == nil && string(b) != l.text && string(b) != l.refused {
-		if in, err := codex.Read(string(b)); err == nil {
-			if in.Kind != l.first.Kind || in.Account != l.first.Account || in.Kind == codex.Key && in.Renews != l.first.Renews {
-				l.strange = "another login into auth.json"
-			} else if in.Kind != codex.Key { // a key is never renewed
-				redact.Hide(in.Secrets...)
-				l.secrets = append(l.secrets, in.Secrets...)
-				l.text, l.changed = string(b), time.Now()
-				if s, err := os.Stat(l.file()); err == nil {
-					l.changed = s.ModTime()
-				}
-			}
+	b, ok := l.read()
+	if !ok || b == l.text || b == l.refused || l.lost != "" {
+		return l.toSave()
+	}
+	in, err := codex.Read(b)
+	switch {
+	case err != nil && l.first.Kind == codex.Key: // a key is never renewed
+		l.strange = "something else into auth.json"
+	case err != nil:
+		// Codex puts a whole file there each time, so this is what it has made of the login, and the one before is dead.
+		l.lost = err.Error()
+		l.secrets = append(l.secrets, codex.Tokens(b)...)
+		redact.Hide(l.secrets...)
+		log.Print("worker: Codex has renewed its login into something that cannot be kept: ", l.lost)
+		l.end()
+	case in.Kind != l.first.Kind || in.Account != l.first.Account || in.Kind == codex.Key && in.Renews != l.first.Renews:
+		l.strange = "another login into auth.json"
+	case in.Kind != codex.Key:
+		redact.Hide(in.Secrets...)
+		l.secrets = append(l.secrets, in.Secrets...)
+		l.text, l.changed = b, time.Now()
+		if s, err := os.Stat(l.file()); err == nil {
+			l.changed = s.ModTime()
 		}
 	}
-	return l.text != l.saved
+	return l.toSave()
+}
+
+func (l *codexLogin) toSave() bool { return l.text != l.saved || l.lost != "" && !l.told }
+
+// read takes auth.json, if it is a file: from a pipe it would wait for ever.
+func (l *codexLogin) read() (text string, ok bool) {
+	i, err := os.Lstat(l.file())
+	if err != nil {
+		return "", false
+	}
+	f, err := os.OpenFile(l.file(), os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0)
+	if err != nil || !i.Mode().IsRegular() {
+		if err == nil {
+			_ = f.Close()
+		}
+		if !i.Mode().IsRegular() {
+			l.strange = "something that is no file in the place of auth.json"
+		}
+		return "", false
+	}
+	defer func() { _ = f.Close() }()
+	b, err := io.ReadAll(io.LimitReader(f, 1<<20))
+	return string(b), err == nil
+}
+
+// isLost says why the login cannot be used any more, "" if it can.
+func (l *codexLogin) isLost() string {
+	l.look()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.lost == "" {
+		return ""
+	}
+	return "Codex has renewed its login into something that cannot be kept: " + l.lost
 }
 
 // odd says what was written in this run that Codex takes instructions, settings or a login from, "" if nothing was.
@@ -202,8 +254,27 @@ func (l *codexLogin) save(ctx context.Context, limit time.Duration) error {
 		return nil
 	}
 	l.mu.Lock()
-	text, since := l.text, l.changed
+	text, since, lost, told := l.text, l.changed, l.lost, l.told
+	unsaved := l.text != l.saved
 	l.mu.Unlock()
+	if unsaved { // also before a loss is told: it is newer than what the controller has
+		if err := l.send(ctx, limit, text, since); err != nil {
+			return err
+		}
+	}
+	if lost == "" || told {
+		return nil
+	}
+	if _, err := l.w.call(ctx, http.MethodPost, "/attempt/login?lost=1", "text/plain", []byte(lost), limit); err != nil {
+		return err
+	}
+	l.mu.Lock()
+	l.told = true
+	l.mu.Unlock()
+	return nil
+}
+
+func (l *codexLogin) send(ctx context.Context, limit time.Duration, text string, since time.Time) error {
 	l.n++
 	_, err := l.w.call(ctx, http.MethodPost, "/attempt/login?n="+strconv.FormatInt(l.n, 10), "application/json", []byte(text), limit)
 	var no *statusError

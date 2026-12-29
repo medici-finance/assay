@@ -119,6 +119,7 @@ test('each login says its state and what can be done, and never more', () => {
   assert.equal(say('resting', {note: 'OpenAI turned it away: no such model.'}), 'Resting|idle|OpenAI turned it away: no such model. Used again from 15:00.');
   assert.equal(say('refused'), 'Needs a new login|you|Refused 1 h ago. Sign in again with: codex-login.sh --renew kim');
   assert.equal(say('refused', {note: 'OpenAI refuses it: sign in again'}), say('refused'));
+  assert.equal(say('refused', {note: 'Codex has renewed it into something that the fleet cannot keep: x'}), 'Needs a new login|you|Codex has renewed it into something that the fleet cannot keep: x. Sign in again with: codex-login.sh --renew kim');
   assert.equal(say('refused', {note: 'it is the same login as bo: remove one of the two'}), 'Needs a new login|you|It is the same login as bo: remove one of the two. Sign in again with: codex-login.sh --renew kim, or take it away with: fleet codex remove kim');
   assert.equal(say('elsewhere', {note: 'somebody else has reserved it: x'}), 'Reserved by somebody else|you|Somebody else has reserved it: x. If nobody uses it any more: fleet codex release kim');
   assert.equal(say('new-state'), 'new-state|idle|');

@@ -536,3 +536,18 @@ func TestARenewedLoginIsSavedThoughEverybodyLeaves(t *testing.T) {
 		t.Error("the renewed login is lost")
 	}
 }
+
+// The worker says that a renewed login cannot be kept. Only the attempt that has the login can say that.
+func TestALostLoginIsTold(t *testing.T) {
+	f, _, _, _ := pooled(t, 1, "build", false, &fakes.OpenAI{})
+	if code, body := f.do(t.Context(), "POST", "/attempt/login?lost=1", f.c.Token(1), strings.NewReader("only a ChatGPT login or an API key can be in the pool")); code != 200 {
+		t.Error(code, body)
+	}
+	if got := f.text(`SELECT state||' '||note FROM logins`); !strings.HasPrefix(got, "refused Codex has renewed it") {
+		t.Error(got)
+	}
+	f.exec(`UPDATE logins SET holder=NULL, marked=false`)
+	if code, _ := f.do(t.Context(), "POST", "/attempt/login?lost=1", f.c.Token(1), strings.NewReader("x")); code != 410 {
+		t.Error("without a login:", code)
+	}
+}

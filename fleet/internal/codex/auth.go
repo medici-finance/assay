@@ -99,6 +99,16 @@ func token(s string) bool {
 	return tokenText.MatchString(s) && strings.ContainsAny(s, "0123456789") && strings.ToLower(s) != s && strings.ToUpper(s) != s
 }
 
+// Tokens are all words in a JSON text that look like tokens, for one that Read does not take: what is in it must not be seen either.
+func Tokens(text string) (all []string) {
+	for _, w := range strings.FieldsFunc(text, func(r rune) bool { return strings.ContainsRune("\"\\ \t\r\n,:{}[]", r) }) {
+		if token(w) {
+			all = append(all, w)
+		}
+	}
+	return all
+}
+
 type claims struct {
 	Auth struct {
 		User    string `json:"chatgpt_user_id"`

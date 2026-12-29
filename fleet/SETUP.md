@@ -302,6 +302,15 @@ kubectl --context CLUSTER -n fleet exec deploy/fleet-controller -- fleet codex l
 `fleet codex remove NAME` deletes a login from the pool and from OpenBao; it does not end it at OpenAI, which you do there. *Reserved by somebody else* means that `reserved_by` holds
 something that this fleet did not write. If you are sure that nobody uses that login any more, `fleet codex release NAME` takes it back.
 
+**If OpenBao is gone for good**, logins stay *being given back*, and the fleet can neither start work nor change to another `MODEL_LOGIN`. Only then, press *Stop everything*, wait two minutes, and say for each of them:
+
+```sh
+kubectl --context CLUSTER -n fleet exec deploy/fleet-controller -- fleet codex release --force NAME
+```
+
+It is refused while the attempt runs or its pod is there. What the last worker renewed may be lost by it: if OpenBao comes back from a backup, that login may be dead and need a new one. While OpenBao is only
+away for a time, do nothing: the logins come back by themselves.
+
 **Without `install.sh`**, add `deploy/components/openbao` to your overlay. It gives the controller the token, at `/var/run/secrets/openbao/token`, and mounts the ConfigMap `fleet-openbao-ca`,
 which you make with the CA under `ca.crt`; then set `CODEX_POOL_CA_FILE=/etc/fleet/openbao/ca.crt`. The audience there is `openbao`. For another one, add this patch:
 

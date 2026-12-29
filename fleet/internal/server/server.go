@@ -320,7 +320,7 @@ func (s *Server) fail(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, control.ErrGone):
 		http.Error(w, "attempt is over", http.StatusGone)
-	case errors.Is(err, errBusy):
+	case errors.Is(err, errBusy), errors.Is(err, control.ErrBusy):
 		w.Header().Set("Retry-After", "5")
 		http.Error(w, text, http.StatusServiceUnavailable)
 	case errors.Is(err, errTooLarge):

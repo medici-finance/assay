@@ -116,7 +116,7 @@ func (c *Controller) Accept(ctx context.Context, attempt int64, raw []byte) erro
 			return c.sendBack(ctx, tx, job, state, tries, maxTries, "worker", kind+": "+r.Detail)
 		}
 		if kind == "review" {
-			if _, err := tx.Exec(ctx, `UPDATE jobs SET ready_at=clock_timestamp(), losses=0 WHERE id=$1`, job); err != nil {
+			if _, err := tx.Exec(ctx, `UPDATE jobs SET ready_at=clock_timestamp(), losses=0, turned=0 WHERE id=$1`, job); err != nil {
 				return err
 			}
 			if _, err := tx.Exec(ctx, `UPDATE effects SET state='dropped', done_at=now(), error='a newer commit was reviewed' WHERE lane='approve:'||$1::bigint AND state='wanted'`, job); err != nil {
@@ -140,7 +140,7 @@ func (c *Controller) Accept(ctx context.Context, attempt int64, raw []byte) erro
 			}
 			return store.Move(ctx, tx, job, state, "ready", "reviewer", strings.Join(strings.Fields(brief.Unread(checks)+" "+changed+" "+risk+" "+idle), " "))
 		}
-		if _, err := tx.Exec(ctx, `UPDATE jobs SET head_sha=$2, feedback='', losses=0 WHERE id=$1`, job, r.Head); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE jobs SET head_sha=$2, feedback='', losses=0, turned=0 WHERE id=$1`, job, r.Head); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO bundles (job_id,kind,sha,data) VALUES ($1,'head',$2,$3) ON CONFLICT (job_id,kind) DO UPDATE SET sha=$2, data=$3, at=now()`, job, r.Head, r.Bundle); err != nil {

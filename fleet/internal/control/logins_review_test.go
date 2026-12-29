@@ -383,7 +383,8 @@ func TestTheSameAnswerToEveryLoginIsNotTheirFault(t *testing.T) {
 	c := p.still(t)
 	ctx := t.Context()
 	ok(t, c.loginStep(ctx))
-	p.queue(t, c, "s/1")
+	p.sql(t, `UPDATE control SET max_workers=1`)
+	p.queue(t, c, "s/1", "s/2", "s/3")
 	round := func(problem, why string) {
 		t.Helper()
 		ok(t, c.dispatch(ctx))
@@ -410,7 +411,7 @@ func TestTheSameAnswerToEveryLoginIsNotTheirFault(t *testing.T) {
 		if !strings.Contains(c.PoolNote(), want) {
 			t.Errorf("the board says %q", c.PoolNote())
 		}
-		if why := p.text(t, `SELECT reason FROM jobs WHERE key='s/1'`); !strings.HasPrefix(why, waitsForLogin) || !strings.Contains(why, want) {
+		if why := p.text(t, `SELECT reason FROM jobs WHERE state='queued' ORDER BY id LIMIT 1`); !strings.HasPrefix(why, waitsForLogin) || !strings.Contains(why, want) {
 			t.Errorf("the job says %q", why)
 		}
 	}
@@ -429,11 +430,11 @@ func TestTheSameAnswerToEveryLoginIsNotTheirFault(t *testing.T) {
 	round(api.LoginOdd, region+"12345678-3") // one is tried
 	blocked("this region is not supported")
 	later()
+	p.sql(t, `UPDATE control SET max_workers=5`)
 	ok(t, c.dispatch(ctx))
-	p.queue(t, c, "s/2")
 	ok(t, c.dispatch(ctx))
 	p.expect(t, "one at a time", "1", `SELECT count(*)::text FROM attempts WHERE live`)
-	p.sql(t, `UPDATE jobs SET state='cancelled' WHERE key='s/2'`)
+	p.sql(t, `UPDATE control SET max_workers=1`)
 	p.expect(t, "the jobs", "0", `SELECT sum(tries+losses)::text FROM jobs`)
 	round("", "") // the test ends that one as lost
 	if c.PoolNote() != "" {
@@ -454,4 +455,202 @@ func TestTheSameAnswerToEveryLoginIsNotTheirFault(t *testing.T) {
 	later()
 	round("", "")
 	p.expect(t, "none is refused", "0", `SELECT count(*)::text FROM logins WHERE state='refused'`)
+}
+
+// turnedAway runs a job until its login has a problem, and ends it as its worker would.
+func (p *pool) turnedAway(t *testing.T, c *Controller, problem, why string) (job string) {
+	t.Helper()
+	ctx := t.Context()
+	ok(t, c.dispatch(ctx))
+	ok(t, c.loginStep(ctx))
+	id := int64(p.count(t, `SELECT coalesce(max(id),0) FROM attempts WHERE live`))
+	if id == 0 {
+		t.Fatal("nothing was started: ", c.PoolNote())
+	}
+	job = p.text(t, `SELECT j.key FROM jobs j JOIN attempts a ON a.job_id=j.id WHERE a.live ORDER BY a.id DESC LIMIT 1`)
+	ok(t, c.LoginProblem(ctx, id, problem, time.Time{}, why))
+	ok(t, c.LoginProblem(ctx, id, problem, time.Time{}, why)) // said twice is one time
+	ok(t, c.Lose(ctx, id, "no result"))
+	p.ended(t)
+	_ = p.pods.DeleteAll(ctx)
+	ok(t, c.loginStep(ctx))
+	return job
+}
+
+// One job alone says nothing about OpenAI, whatever it reports. It stops nobody else, stands behind the others, and is held at last.
+func TestOneJobCannotStopThePool(t *testing.T) {
+	for _, problem := range []string{api.LoginOdd, api.LoginRefused, api.PlanUsedUp} {
+		p := newPool(t, "a", "b", "c", "d", "e")
+		p.idle()
+		p.sql(t, `UPDATE control SET max_workers=1`)
+		c := p.still(t)
+		ok(t, c.loginStep(t.Context()))
+		p.queue(t, c, "s/1")
+		for i := range 3 {
+			p.turnedAway(t, c, problem, "made up")
+			if c.PoolNote() != "" {
+				t.Fatalf("%s: the pool is stopped after %d: %s", problem, i+1, c.PoolNote())
+			}
+			if i == 0 {
+				p.queue(t, c, "s/2")
+				ok(t, c.dispatch(t.Context()))
+				p.expect(t, "who is next", "s/2", `SELECT j.key FROM jobs j JOIN attempts a ON a.job_id=j.id WHERE a.live`)
+				ok(t, c.Lose(t.Context(), int64(p.count(t, `SELECT id FROM attempts WHERE live`)), "x"))
+				p.sql(t, `UPDATE jobs SET state='cancelled' WHERE key='s/2'`)
+				p.ended(t)
+				ok(t, c.loginStep(t.Context()))
+			}
+		}
+		p.expect(t, problem, "held 0 0", `SELECT state||' '||tries||' '||losses FROM jobs WHERE key='s/1'`)
+		if why := p.text(t, `SELECT reason FROM jobs WHERE key='s/1'`); !strings.Contains(why, "three times") || !strings.Contains(why, "made up") {
+			t.Errorf("the reason: %q", why)
+		}
+	}
+}
+
+// In a real outage every job hears the same. Nobody is held, however long it lasts and whoever is sent to try.
+func TestAnOutageCostsNoJobAnything(t *testing.T) {
+	p := newPool(t, "a", "b", "c")
+	p.idle()
+	p.sql(t, `UPDATE control SET max_workers=1`)
+	c := p.still(t)
+	ok(t, c.loginStep(t.Context()))
+	p.queue(t, c, "s/1", "s/2")
+	p.turnedAway(t, c, api.LoginOdd, "no such region")
+	p.turnedAway(t, c, api.LoginOdd, "no such region")
+	for range 7 {
+		if !strings.Contains(c.PoolNote(), "no such region") {
+			t.Fatal("the pool goes on:", c.PoolNote())
+		}
+		p.sql(t, `UPDATE logins SET until=until-interval '16 minutes', cause_at=cause_at-interval '16 minutes', since=since-interval '16 minutes'`)
+		p.turnedAway(t, c, api.LoginOdd, "no such region")
+	}
+	p.expect(t, "the jobs", "queued 0 0, queued 0 0", `SELECT string_agg(state||' '||tries||' '||losses,', ') FROM jobs`)
+}
+
+// A worker that saves without end holds up its own saves and nothing else.
+func TestManySavesHoldUpNobody(t *testing.T) {
+	p, c, id, auth := given(t, "a", "b")
+	ctx := t.Context()
+	p.bao.SetFault(func(method, path string) string {
+		if strings.Contains(path, "/data/") {
+			time.Sleep(100 * time.Millisecond)
+		}
+		return ""
+	})
+	var texts []string
+	for range 30 {
+		var err error
+		auth, err = p.ai.Renew(auth)
+		ok(t, err)
+		texts = append(texts, auth)
+	}
+	var wg sync.WaitGroup
+	errs := make([]error, len(texts))
+	from := time.Now()
+	for i, s := range texts {
+		wg.Go(func() { errs[i] = c.SaveLogin(ctx, id, int64(i+1), s) })
+	}
+	time.Sleep(50 * time.Millisecond)
+	p.queue(t, c, "s/2")
+	ok(t, c.dispatch(ctx))
+	c.logins.synced = time.Time{}
+	step := time.Now()
+	ok(t, c.loginStep(ctx))
+	if d := time.Since(step); d > 1500*time.Millisecond {
+		t.Errorf("a step of the pool took %s", d)
+	}
+	p.expect(t, "the other login", "2", `SELECT count(*)::text FROM logins WHERE marked`)
+	wg.Wait()
+	if d := time.Since(from); d > 2500*time.Millisecond {
+		t.Errorf("the saves took %s", d)
+	}
+	busy := 0
+	for _, err := range errs {
+		if errors.Is(err, ErrBusy) {
+			busy++
+		}
+	}
+	if busy < 25 {
+		t.Errorf("%d of %d are told to come again: %v", busy, len(errs), errs)
+	}
+	// A controller died with two of them. That does not last.
+	p.sql(t, `UPDATE logins SET saving=2, saving_at=now()-interval '1 minute' WHERE holder=$1`, id)
+	last, err := p.ai.Renew(auth)
+	ok(t, err)
+	ok(t, c.SaveLogin(ctx, id, 100, last))
+	// A step does not even wait for one that is stuck.
+	p.sql(t, `UPDATE attempts SET live=false, outcome='lost', ended_at=now()-interval '1 minute' WHERE id=$1`, id)
+	_ = p.pods.DeleteAll(ctx)
+	name := p.text(t, `SELECT name FROM logins WHERE holder=$1`, id)
+	free, held := make(chan struct{}), make(chan struct{})
+	go func() { _ = c.only(name, func() error { close(held); <-free; return nil }) }()
+	<-held
+	defer close(free)
+	done := make(chan struct{})
+	go func() { _ = c.loginStep(ctx); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Error("a step waits for a busy login")
+	}
+}
+
+// OpenBao is gone for good. The owner gets the logins off the attempts all the same, but not from under a worker.
+func TestAForcedRelease(t *testing.T) {
+	p, c, id, _ := given(t, "a")
+	ctx := t.Context()
+	ok(t, c.pods(ctx))
+	p.bao.SetFault(func(string, string) string { return "cut" })
+	force := func(want string) {
+		t.Helper()
+		err := c.ForceRelease(ctx, "owner", "a")
+		if want == "" && err != nil || want != "" && (!errors.Is(err, ErrNo) || !strings.Contains(err.Error(), want)) {
+			t.Errorf("%v, want %q", err, want)
+		}
+	}
+	force("is running")
+	p.sql(t, `UPDATE attempts SET live=false, outcome='lost', ended_at=now() WHERE id=$1`, id)
+	c.Cfg.Lease = time.Minute
+	force("not long enough")
+	c.Cfg.Lease = time.Millisecond
+	p.ended(t)
+	force("pod")
+	_ = p.pods.DeleteAll(ctx)
+	p.sql(t, `UPDATE logins SET saving=1, saving_at=now()`)
+	force("being saved")
+	p.sql(t, `UPDATE logins SET saving=0`)
+	force("")
+	force("no worker has")
+	p.expect(t, "free, and not used before OpenBao is there", "a refused", logins_)
+	if note := p.text(t, `SELECT note FROM logins`); !strings.Contains(note, "may be lost") {
+		t.Errorf("the note: %q", note)
+	}
+	p.expect(t, "told", "1", `SELECT count(*)::text FROM events WHERE kind='login-forced'`)
+	other := p.still(t)
+	other.Pool = nil
+	ok(t, other.inUse(ctx))
+	// Should OpenBao come back after all, the login is good again.
+	p.bao.SetFault(nil)
+	c.logins.synced = time.Time{}
+	ok(t, c.loginStep(ctx))
+	p.expect(t, "OpenBao is back", "a ok", logins_)
+}
+
+// What Codex has renewed and the fleet cannot keep is told, and the login is not used again.
+func TestALoginThatCannotBeKept(t *testing.T) {
+	p, c, id, _ := given(t, "a")
+	ctx := t.Context()
+	ok(t, c.LoginProblem(ctx, id, api.LoginLost, time.Time{}, "only a ChatGPT login or an API key can be in the pool"))
+	ok(t, c.Lose(ctx, id, "x"))
+	p.ended(t)
+	_ = p.pods.DeleteAll(ctx)
+	ok(t, c.loginStep(ctx))
+	c.logins.synced = time.Time{}
+	ok(t, c.loginStep(ctx))
+	p.expect(t, "it is set aside", "a refused", logins_)
+	if note := p.text(t, `SELECT note FROM logins`); strings.Contains(note, "OpenAI") || !strings.Contains(note, "Codex has renewed it") || !strings.Contains(note, "only a ChatGPT login") {
+		t.Errorf("the note: %q", note)
+	}
+	p.expect(t, "the job", "queued 0 0", `SELECT state||' '||tries||' '||losses FROM jobs`)
 }

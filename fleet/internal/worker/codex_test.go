@@ -1,14 +1,17 @@
 package worker
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -122,9 +125,9 @@ func TestARenewedLoginIsSavedAtOnce(t *testing.T) {
 		}
 	}
 	replace(t, l, "half a fi") // something else than Codex wrote it
-	time.Sleep(150 * time.Millisecond)
-	if k.last() != renewed {
-		t.Error("what is no login was sent")
+	soon(t, "told", func() bool { return k.last() != renewed })
+	if strings.Contains(k.last(), "half") || !strings.Contains(k.last(), "no auth.json") {
+		t.Errorf("what is no login was sent: %q", k.last())
 	}
 	l.finish(t.Context())
 	if _, err := os.Stat(l.home); !os.IsNotExist(err) {
@@ -273,23 +276,24 @@ func TestWhatCodexSaysWentWrong(t *testing.T) {
 	for text, c := range map[string]struct {
 		problem, until string
 	}{
-		"You’ve hit your usage limit. Upgrade to Plus to continue, or try again at 3:04 PM.":                      {api.PlanUsedUp, "2027-03-04T15:05:00Z"},
-		"You’ve hit your usage limit. Try again at Mar 9th, 2027 12:30 AM.":                                       {api.PlanUsedUp, "2027-03-09T00:31:00Z"},
-		"You’ve hit your usage limit. try again at Mar 9th, 2027 12:30 AM.":                                       {api.PlanUsedUp, "2027-03-09T00:31:00Z"},
-		"You’ve hit your usage limit. Try again later.":                                                           {api.PlanUsedUp, ""},
-		"Quota exceeded. Check your plan and billing details.":                                                    {api.PlanUsedUp, ""},
-		"Your access token could not be refreshed because your refresh token has expired.":                        {api.LoginRefused, ""},
-		"unexpected status 401 Unauthorized: Incorrect API key provided: x, url: https://x":                       {api.LoginRefused, ""},
-		"unexpected status 401 Unauthorized: Your OpenAI account has been deactivated":                            {api.LoginRefused, ""},
-		"unexpected status 401 Unauthorized: bad, url: https://chatgpt.com/x":                                     {api.LoginOdd, ""},
-		"exceeded retry limit, last status: 401 Unauthorized, request id: x":                                      {api.LoginOdd, ""},
-		"unexpected status 403 Forbidden: Country, region, or territory not supported":                            {api.LoginOdd, ""},
-		"unexpected status 404 Not Found: The model x does not exist or you do not have access to it.":            {api.LoginOdd, ""},
-		`{"detail":"The 'x' model is not supported when using Codex with a ChatGPT account."}`:                    {api.LoginOdd, ""},
-		"Access blocked by Cloudflare. This usually happens from a restricted region (status 403 Forbidden)":      {api.LoginOdd, ""},
-		"unexpected status 403 Forbidden: token exchange is not allowed from here; the token has not expired yet": {api.LoginOdd, ""},
-		"exceeded retry limit, last status: 429 Too Many Requests":                                                {"", ""},
-		"stream disconnected before completion: error sending request for url (https://chatgpt.com/x)":            {"", ""},
+		"You’ve hit your usage limit. Upgrade to Plus to continue, or try again at 3:04 PM.":                                {api.PlanUsedUp, "2027-03-04T15:05:00Z"},
+		"You’ve hit your usage limit. Try again at Mar 9th, 2027 12:30 AM.":                                                 {api.PlanUsedUp, "2027-03-09T00:31:00Z"},
+		"You’ve hit your usage limit. try again at Mar 9th, 2027 12:30 AM.":                                                 {api.PlanUsedUp, "2027-03-09T00:31:00Z"},
+		"You’ve hit your usage limit. Try again later.":                                                                     {api.PlanUsedUp, ""},
+		"Quota exceeded. Check your plan and billing details.":                                                              {api.PlanUsedUp, ""},
+		"Your access token could not be refreshed because your refresh token has expired.":                                  {api.LoginRefused, ""},
+		"unexpected status 401 Unauthorized: Incorrect API key provided: x, url: https://x":                                 {api.LoginRefused, ""},
+		"unexpected status 401 Unauthorized: Encountered invalidated oauth token for user, failing request, url: https://x": {api.LoginRefused, ""},
+		"unexpected status 401 Unauthorized: Your OpenAI account has been deactivated":                                      {api.LoginRefused, ""},
+		"unexpected status 401 Unauthorized: bad, url: https://chatgpt.com/x":                                               {api.LoginOdd, ""},
+		"exceeded retry limit, last status: 401 Unauthorized, request id: x":                                                {api.LoginOdd, ""},
+		"unexpected status 403 Forbidden: Country, region, or territory not supported":                                      {api.LoginOdd, ""},
+		"unexpected status 404 Not Found: The model x does not exist or you do not have access to it.":                      {api.LoginOdd, ""},
+		`{"detail":"The 'x' model is not supported when using Codex with a ChatGPT account."}`:                              {api.LoginOdd, ""},
+		"Access blocked by Cloudflare. This usually happens from a restricted region (status 403 Forbidden)":                {api.LoginOdd, ""},
+		"unexpected status 403 Forbidden: token exchange is not allowed from here; the token has not expired yet":           {api.LoginOdd, ""},
+		"exceeded retry limit, last status: 429 Too Many Requests":                                                          {"", ""},
+		"stream disconnected before completion: error sending request for url (https://chatgpt.com/x)":                      {"", ""},
 		"": {"", ""},
 	} {
 		problem, until := loginProblem(text, now)
@@ -469,5 +473,84 @@ func TestSavesAreCounted(t *testing.T) {
 	}
 	if got := strings.Join(asked, " "); got != "n=1 n=2 n=3" {
 		t.Error(got)
+	}
+}
+
+// Codex has renewed the login into something that the fleet cannot keep. The old one is dead, so the controller hears of it at once, the
+// run ends, and there is no other with that login.
+func TestARenewedLoginThatCannotBeRead(t *testing.T) {
+	ai := &fakes.OpenAI{}
+	c := newController(t, "build")
+	w, dir := codexStandIn(t, c, `cp $d/../new/auth.json $CODEX_HOME/x; mv $CODEX_HOME/x $CODEX_HOME/auth.json; sleep 20; touch $d/went-on
+`+codexGood)
+	next, err := ai.Renew(ai.ChatGPT("a"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	next = strings.Replace(next, "{", `{"agent_identity":{"a":"b"},`, 1)
+	if err := os.MkdirAll(filepath.Join(dir, "../new"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "../new/auth.json"), []byte(next), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	var asked []string
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		defer mu.Unlock()
+		asked = append(asked, r.URL.RequestURI()+" "+string(b))
+	}))
+	t.Cleanup(srv.Close)
+	w.http, w.cfg.URL, w.cfg.Backoff = srv.Client(), srv.URL, 10*time.Millisecond
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	go w.login.watch(ctx)
+	var said bytes.Buffer
+	log.SetOutput(&said)
+	defer log.SetOutput(os.Stderr)
+	from := time.Now()
+	a := &codexAgent{w: w}
+	if _, err := a.once(t.Context(), "x"); !errors.Is(err, errOtherLogin) {
+		t.Error(err)
+	}
+	if d := time.Since(from); d > 10*time.Second {
+		t.Errorf("Codex went on for %s", d)
+	}
+	if _, err := a.once(t.Context(), "x"); !errors.Is(err, errOtherLogin) {
+		t.Error("used again:", err)
+	}
+	w.login.finish(t.Context())
+	stop()
+	mu.Lock()
+	defer mu.Unlock()
+	if len(asked) != 1 || !strings.HasPrefix(asked[0], "/attempt/login?lost=1 only a ChatGPT login") {
+		t.Errorf("the controller hears %q", asked)
+	}
+	var f struct{ Tokens map[string]string }
+	_ = json.Unmarshal([]byte(next), &f)
+	log.SetOutput(os.Stderr)
+	if !strings.Contains(said.String(), "cannot be kept") || strings.Contains(said.String(), f.Tokens["refresh_token"]) {
+		t.Errorf("the log: %s", said.String())
+	}
+	if !slices.Contains(w.login.secrets, f.Tokens["refresh_token"]) {
+		t.Error("its tokens could be sent on with the work")
+	}
+}
+
+// Something that is no file in the place of auth.json does not stop the worker.
+func TestNoFileInThePlaceOfTheLogin(t *testing.T) {
+	w, _ := codexStandIn(t, newController(t, "build"), `rm $CODEX_HOME/auth.json; mkfifo $CODEX_HOME/auth.json
+`+codexGood)
+	done := make(chan error, 1)
+	go func() { _, err := (&codexAgent{w: w}).once(t.Context(), "x"); done <- err }()
+	select {
+	case err := <-done:
+		if err == nil || !strings.Contains(err.Error(), "does not count") {
+			t.Error(err)
+		}
+	case <-time.After(15 * time.Second):
+		t.Fatal("the worker hangs")
 	}
 }

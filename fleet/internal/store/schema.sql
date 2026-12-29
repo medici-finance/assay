@@ -216,6 +216,10 @@ DO $$ BEGIN
       ADD COLUMN cause_at    timestamptz,
       ADD COLUMN worked      timestamptz;                  -- when a run with it last succeeded
   END IF;
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='logins' AND column_name='cause_jobs') THEN
+    ALTER TABLE logins ADD COLUMN cause_jobs bigint[] NOT NULL DEFAULT '{}'; -- the jobs whose workers have said cause: one alone proves nothing
+    ALTER TABLE jobs ADD COLUMN turned int NOT NULL DEFAULT 0;               -- attempts since its last result that ended with trouble of their login, which no other job had
+  END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='control_usd_check' AND conrelid='control'::regclass) THEN
     ALTER TABLE control ADD CONSTRAINT control_usd_check CHECK (daily_usd_cap >= 0 AND daily_usd_cap < 'NaN'); -- NaN is above every sum: no cap at all
   END IF;

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"io"
@@ -40,6 +41,8 @@ func TestCodexCommand(t *testing.T) {
 		{"renew kim", good, "POST /api/codex/kim/renew", ""},
 		{"remove kim", "", "POST /api/codex/kim/remove", ""},
 		{"release kim", "", "POST /api/codex/kim/release", ""},
+		{"release --force kim", "", "POST /api/codex/kim/release", ""},
+		{"remove --force kim", "", "", "fleet codex add NAME"},
 		{"add kim", "{}", "", "neither a ChatGPT login nor an API key"},
 		{"add ../kim", good, "", "a name has"},
 		{"add", good, "", "fleet codex add NAME"}, {"eat kim", "", "", "fleet codex add NAME"}, {"list --replace", "", "", "fleet codex add NAME"}, {"remove kim --replace", "", "", "fleet codex add NAME"},
@@ -61,6 +64,10 @@ func TestCodexCommand(t *testing.T) {
 		var sent struct {
 			Auth    string
 			Replace bool
+			Force   bool
+		}
+		if force := strings.Contains(c.args, "--force"); force != strings.Contains(out.String(), "OpenBao was not asked") || json.Unmarshal([]byte(cmp.Or(body, "{}")), &sent) != nil || sent.Force != force {
+			t.Errorf("%s: sent %.60s, said %s", c.args, body, &out)
 		}
 		if c.in != "" && (json.Unmarshal([]byte(body), &sent) != nil || sent.Auth != good || sent.Replace != strings.Contains(c.args, "--replace")) {
 			t.Errorf("%s: sent %.60s", c.args, body)

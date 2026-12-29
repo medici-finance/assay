@@ -61,12 +61,16 @@ the newest one must never be lost. `internal/control/logins.go` keeps to that:
   beside the right other two, as it says nothing about whose it is, unless it is one of the pool. The login is then dead or somebody else's at the next renewal. Only what has passed these checks is hidden from logs and the board.
 * **One bad secret is its own trouble.** What is no login, was deleted in OpenBao or has a name that is not allowed is shown as such, and the others go on.
 * **A renewal is saved at once.** The worker looks at `auth.json` every 50 ms and sends a new one to the controller, which answers when OpenBao has it. A result waits for that. If the worker is
-  killed in between, the login is lost, and is shown as such once OpenAI refuses it.
+  killed in between, the login is lost, and is shown as such once OpenAI refuses it. One save of an attempt runs and one waits; more are told to come again, and no step of the pool waits for a login that is being saved.
+* **What cannot be kept is told.** If Codex renews a login into something that the fleet does not know, the login before is dead all the same. The worker says why (never the text), ends the run, and the login needs a new one.
 * Every step can be repeated, so a controller that dies in the middle leaves nothing that the next one cannot finish. After a database was restored, a login that is marked for an attempt it does not know stays reserved until the owner releases it.
-* **OpenBao is away:** no build or review starts, workers that run go on, and a stop does not wait for it.
+* **OpenBao is away:** no build or review starts, workers that run go on, and a stop does not wait for it. If it never comes back, `fleet codex release --force NAME` takes a login off an attempt that is over and whose
+  pod is gone. Nobody uses that login before OpenBao has answered.
 * A login that OpenAI refuses is set aside until the owner brings a new one. One at its limit rests until the time that Codex names, else an hour. One that is turned away for something that need not be its fault (the region,
   the model, a block on the way) rests a quarter of an hour. The job goes on with another login, and none of this counts as a failure of the job. When two logins in a row are turned away for the same reason, or three are
-  refused in the same words, and none has worked in between, it is not the logins: none is given out, the board says why, and every quarter of an hour one is tried.
+  refused in the same words, with different jobs and none that worked in between, it is not the logins: none is given out, the board says why, and every quarter of an hour one is tried.
+* **One job proves nothing.** What a worker says of its login cannot be checked. A job whose login had trouble goes behind the others, and after the third time it is held for the owner, unless a second job
+  has met the same with another login: then it counts for neither. So a job that runs alone while OpenAI is down is held too, and the reason says so.
   Codex says all this only in words (`loginProblem`), so a new version of Codex has to pass the tests with `FLEET_TEST_CODEX` first.
 * **The login is in the worker**, in memory only. Code that a build or a review runs there can read it, and could send it, or your code, through the tunnel. The tunnel leads to `chatgpt.com:443` and
   `auth.openai.com:443` for a ChatGPT login, to `api.openai.com:443` for an API key, and is cut as with a subscription. Work that contains the login as it is written is not sent on. A check never gets a login.
@@ -321,6 +325,6 @@ answers. The fleet could offer the pod. The order and the record would still be 
 * `POST /attempt/result` multipart-free JSON `Result`; bundle is base64 (limit 64 MiB). 200 also for an identical repeat.
 * `GET  /git/repo/...` read-only smart HTTP: `main` and `refs/fleet/attempt/<attempt>` (base, or candidate for checks)
 * `POST /attempt/usage` only with a subscription or a pool of Codex logins: what one run used -> `{"usd":what is left of today}`. For Codex also whether its login was refused, is at its limit or was turned away.
-* `POST /attempt/login?n=<number of the save>` only with a pool of Codex logins: a renewed `auth.json`. The number rises by one. 200 = OpenBao has it; 422 = it is not the login that was given out; 503 = try again, also when a later save is there already.
+* `POST /attempt/login?n=<number of the save>` only with a pool of Codex logins: a renewed `auth.json`. The number rises by one. 200 = OpenBao has it; 422 = it is not the login that was given out; 503 = try again, also when a later save is there already. With `?lost=1` the body is the reason why it cannot be kept.
 * `POST /model/v1/messages` Anthropic Messages API, key added by the controller, usage recorded per job. Refused with a subscription or a pool of Codex logins.
 * `CONNECT api.anthropic.com:443` only with a subscription, with the model token as proxy password. With a pool of Codex logins the hosts of the attempt's login instead.

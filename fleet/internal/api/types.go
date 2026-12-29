@@ -83,7 +83,8 @@ type Usage struct {
 const (
 	LoginRefused = "login"
 	PlanUsedUp   = "limit"
-	LoginOdd     = "odd" // Codex: OpenAI turned the login away, for a reason that says nothing about it
+	LoginOdd     = "odd"  // Codex: OpenAI turned the login away, for a reason that says nothing about it
+	LoginLost    = "lost" // Codex: it has renewed the login into something that the fleet cannot keep
 )
 
 // Left is the reply to POST /attempt/usage: what is left of today's budget.

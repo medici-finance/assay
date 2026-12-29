@@ -99,6 +99,16 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request, id int64) error {
 		http.Error(w, "only for a fleet with a pool of logins", http.StatusForbidden)
 		return nil
 	}
+	if r.URL.Query().Has("lost") { // it is renewed, but nothing that can be kept: only the reason comes
+		why, err := bodycap.ReadForgeBodyUpTo(http.MaxBytesReader(w, r.Body, 1000), "reason", 1000)
+		if err != nil {
+			return fmt.Errorf("%w: %v", control.ErrBad, err)
+		}
+		if err := s.C.LoginProblem(r.Context(), id, api.LoginLost, time.Time{}, string(why)); err != nil {
+			return err
+		}
+		return reply(w, map[string]bool{"saved": false})
+	}
 	n, err := strconv.ParseInt(r.URL.Query().Get("n"), 10, 64)
 	if err != nil || n <= 0 {
 		http.Error(w, "login: which save is this?", http.StatusBadRequest)
@@ -155,6 +165,7 @@ func (s *Server) codexRoutes(op func(func(http.ResponseWriter, *http.Request) er
 			var in struct {
 				Auth    string `json:"auth"`
 				Replace bool   `json:"replace"`
+				Force   bool   `json:"force"`
 			}
 			if err := decode(w, r, &in); err != nil {
 				return err
@@ -170,7 +181,11 @@ func (s *Server) codexRoutes(op func(func(http.ResponseWriter, *http.Request) er
 			case "remove":
 				err = s.C.RemoveLogin(r.Context(), "owner", name)
 			case "release":
-				err = s.C.ReleaseLogin(r.Context(), "owner", name)
+				if in.Force {
+					err = s.C.ForceRelease(r.Context(), "owner", name)
+				} else {
+					err = s.C.ReleaseLogin(r.Context(), "owner", name)
+				}
 			default:
 				err = fmt.Errorf("%w: unknown action", control.ErrNo)
 			}

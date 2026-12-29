@@ -18,6 +18,7 @@ import (
 	"github.com/medici-finance/assay/fleet/internal/api"
 	"github.com/medici-finance/assay/fleet/internal/bao"
 	"github.com/medici-finance/assay/fleet/internal/codex"
+	"github.com/medici-finance/assay/fleet/internal/kube"
 	"github.com/medici-finance/assay/fleet/internal/redact"
 	"github.com/medici-finance/assay/fleet/internal/store"
 )
@@ -34,12 +35,14 @@ import (
 // worker may still run is never given on: a refresh token works once, and two workers with one login would end it.
 const (
 	loginLook  = time.Second
-	loginPause = 5 * time.Second  // after OpenBao has failed
-	loginSync  = 30 * time.Second // between two looks at what is in OpenBao
-	loginTime  = 25 * time.Second // for one step, with all its repeats
-	loginRest  = time.Hour        // of a login at its limit, if Codex does not say until when
-	loginOdd   = 15 * time.Minute // of a login that was turned away for a reason that need not be its own; also of the whole pool
-	privateFor = time.Hour        // how long the forge's word that the repository is private counts
+	loginPause = 5 * time.Second            // after OpenBao has failed
+	loginSync  = 30 * time.Second           // between two looks at what is in OpenBao
+	loginTime  = 25 * time.Second           // for one step, with all its repeats
+	saveStuck  = loginTime + 10*time.Second // a save that began before that has died with its controller
+	maxTurned  = 3                          // attempts of a job that end with trouble of their login which no other job has
+	loginRest  = time.Hour                  // of a login at its limit, if Codex does not say until when
+	loginOdd   = 15 * time.Minute           // of a login that was turned away for a reason that need not be its own; also of the whole pool
+	privateFor = time.Hour                  // how long the forge's word that the repository is private counts
 )
 
 // logins is what a controller remembers of the pool. All of it can be lost.
@@ -90,6 +93,16 @@ func (c *Controller) fleetUID(ctx context.Context) (string, error) {
 func (c *Controller) only(name string, f func() error) error {
 	v, _ := c.logins.one.LoadOrStore(name, &sync.Mutex{})
 	v.(*sync.Mutex).Lock()
+	defer v.(*sync.Mutex).Unlock()
+	return f()
+}
+
+// unlessBusy is only for a step of the pool: it never waits for one login while others need something. The next step comes in a second.
+func (c *Controller) unlessBusy(name string, f func() error) error {
+	v, _ := c.logins.one.LoadOrStore(name, &sync.Mutex{})
+	if !v.(*sync.Mutex).TryLock() {
+		return nil
+	}
 	defer v.(*sync.Mutex).Unlock()
 	return f()
 }
@@ -157,11 +170,11 @@ func (c *Controller) loginStep(ctx context.Context) error {
 		switch {
 		case d.live:
 			do(i, func(ctx context.Context) error {
-				return c.only(d.name, func() error { return c.reserve(ctx, d.name, d.attempt) })
+				return c.unlessBusy(d.name, func() error { return c.reserve(ctx, d.name, d.attempt) })
 			})
 		case d.over && !there[d.pod]:
 			do(i, func(ctx context.Context) error {
-				return c.only(d.name, func() error { return c.giveBack(ctx, d.name, d.attempt) })
+				return c.unlessBusy(d.name, func() error { return c.giveBack(ctx, d.name, d.attempt) })
 			})
 		}
 	}
@@ -383,7 +396,7 @@ func (c *Controller) giveBack(ctx context.Context, name string, attempt int64) e
 	}
 	// From here on no save begins.
 	tag, err := c.DB.Exec(ctx, `UPDATE logins SET marked=false, saving=0 WHERE name=$1 AND holder=$2 AND (saving=0 OR saving_at<clock_timestamp()-$3::float8*interval '1 second')`,
-		name, attempt, (loginTime + 10*time.Second).Seconds())
+		name, attempt, saveStuck.Seconds())
 	if err != nil || tag.RowsAffected() == 0 {
 		return err
 	}
@@ -464,6 +477,9 @@ func (c *Controller) LoginFor(ctx context.Context, attempt int64) (auth string, 
 // ErrStale: a newer save of the same attempt is there already.
 var ErrStale = errors.New("a later save of this login is there already")
 
+// ErrBusy: one save of the attempt is under way and one waits. The worker comes again with what is the newest then.
+var ErrBusy = errors.New("the login is being saved already")
+
 // SaveLogin keeps a login that Codex has renewed. The old one is dead by now, so nil means that OpenBao has the new one. An attempt that has
 // just ended may still save: its login has not been given back yet. n rises from save to save. The worker may have been stopped and hang up
 // long before OpenBao has answered, so what ctx says does not matter.
@@ -485,9 +501,12 @@ func (c *Controller) SaveLogin(ctx context.Context, attempt, n int64, auth strin
 		if uid, err = c.fleetUID(ctx); err != nil {
 			return err
 		}
-		err = c.DB.QueryRow(ctx, `UPDATE logins SET saving=saving+1, saving_at=clock_timestamp() WHERE holder=$1 AND marked RETURNING name`, attempt).Scan(&name)
+		err = c.DB.QueryRow(ctx, `UPDATE logins SET saving=CASE WHEN saving>0 AND saving_at<clock_timestamp()-$2::float8*interval '1 second' THEN 1 ELSE saving+1 END, saving_at=clock_timestamp()
+			WHERE holder=$1 AND marked AND (saving<2 OR saving_at<clock_timestamp()-$2::float8*interval '1 second') RETURNING name`, attempt, saveStuck.Seconds()).Scan(&name)
 		if errors.Is(err, pgx.ErrNoRows) {
-			err = ErrGone
+			if _, err = c.held(ctx, attempt); err == nil {
+				err = ErrBusy
+			}
 		}
 		return err
 	}); err != nil {
@@ -568,19 +587,25 @@ func (c *Controller) inUse(ctx context.Context) error {
 		return err
 	}
 	if n > 0 {
-		return fmt.Errorf("%w: %d of the pool are not given back. Set MODEL_LOGIN=codex again with its CODEX_POOL_ settings, stop the fleet, wait until \"fleet codex list\" shows none in use or being given back, and change it then", errInUse, n)
+		return fmt.Errorf("%w: %d of the pool are not given back. Set MODEL_LOGIN=codex again with its CODEX_POOL_ settings, stop the fleet, wait until \"fleet codex list\" shows none in use or being given back, and change it then. If OpenBao is gone for good: fleet codex release --force NAME", errInUse, n)
 	}
 	return nil
 }
 
 var errInUse = errors.New("workers still have Codex logins")
 
-// LoginProblem notes what a worker says about its login: refused, at its limit, or turned away for a reason that need not be its own. That costs
-// the job nothing.
+// atLimit is the cause of a login at its limit. That is counted like the others, but stops nobody: each login has its own.
+const atLimit = "at its limit"
+
+// LoginProblem notes what a worker says about its login: refused, at its limit, renewed into something that cannot be kept, or turned away for a
+// reason that need not be its own. That is no try and no loss of the job. But nobody can check what a worker says. So the job's endings of this
+// kind are counted, unless another job meets the same.
 func (c *Controller) LoginProblem(ctx context.Context, attempt int64, problem string, until time.Time, why string) error {
 	now := time.Now()
-	state, note, cause := "resting", "its usage limit is reached", ""
+	state, note, cause := "resting", "its usage limit is reached", atLimit
 	switch problem {
+	case api.LoginLost:
+		state, note, cause = "refused", "Codex has renewed it into something that the fleet cannot keep", ""
 	case api.LoginRefused:
 		state, note, cause = "refused", "OpenAI refuses it", "OpenAI refuses it"
 	case api.LoginOdd:
@@ -592,14 +617,15 @@ func (c *Controller) LoginProblem(ctx context.Context, attempt int64, problem st
 	}
 	if why = clean(redact.String(why)); why != "" {
 		note += fmt.Sprintf(": %.200s", why)
-		if cause != "" {
+		if problem == api.LoginRefused || problem == api.LoginOdd {
 			cause = fmt.Sprintf("%.200s", number.ReplaceAllString(whichRequest.ReplaceAllString(why, ""), "#"))
 		}
 	}
 	if err := c.DB.Tx(ctx, func(tx pgx.Tx) error {
 		var name string
 		var job int64
-		err := tx.QueryRow(ctx, `UPDATE logins SET state=$2, note=$3, since=now(), until=CASE WHEN $2='resting' THEN $4::timestamptz END, cause=$5, cause_at=clock_timestamp() WHERE holder=$1
+		err := tx.QueryRow(ctx, `UPDATE logins SET state=$2, note=$3, since=now(), until=CASE WHEN $2='resting' THEN $4::timestamptz END, cause=$5, cause_at=clock_timestamp(),
+			cause_jobs=CASE WHEN $5='' THEN '{}' WHEN cause=$5 THEN array_remove(cause_jobs,(SELECT job_id FROM attempts WHERE id=$1)) ELSE '{}' END||(SELECT job_id FROM attempts WHERE id=$1) WHERE holder=$1
 			RETURNING name, (SELECT job_id FROM attempts WHERE id=$1)`, attempt, state, note, until, cause).Scan(&name, &job)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrGone
@@ -607,7 +633,18 @@ func (c *Controller) LoginProblem(ctx context.Context, attempt int64, problem st
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE attempts SET refused=true WHERE id=$1`, attempt); err != nil {
+		tag, err := tx.Exec(ctx, `UPDATE attempts SET refused=true WHERE id=$1 AND NOT refused`, attempt)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 1 { // not twice for one attempt
+			if _, err := tx.Exec(ctx, `UPDATE jobs SET turned=turned+1 WHERE id=$1`, job); err != nil {
+				return err
+			}
+		}
+		// Two jobs with two logins: it is not the job.
+		if _, err := tx.Exec(ctx, `WITH l AS (SELECT name, unnest(cause_jobs) j FROM logins WHERE cause<>'' AND cause=$1 AND `+sinceWorked+`)
+			UPDATE jobs SET turned=0 WHERE turned>0 AND id IN (SELECT j FROM l) AND (SELECT count(DISTINCT name)>=2 AND count(DISTINCT j)>=2 FROM l)`, cause); err != nil {
 			return err
 		}
 		return store.Log(ctx, tx, store.Event{Job: job, Attempt: attempt, Kind: "login-" + state, Actor: "controller", Detail: name + ": " + note})
@@ -623,10 +660,13 @@ var (
 	number       = regexp.MustCompile(`[0-9a-fA-F-]*[0-9][0-9a-fA-F-]{4,}`)
 )
 
+const sinceWorked = `cause_at>coalesce((SELECT max(worked) FROM logins),'-infinity')`
+
 // turned is a reason for which OpenAI has turned away several logins, one after another, with none that worked in between. That is no fault of
-// theirs. A login that is dead is told apart from others only by its answer, so it takes three to doubt that.
-const turned = `SELECT cause, max(cause_at) FROM logins WHERE cause<>'' AND cause_at>coalesce((SELECT max(worked) FROM logins),'-infinity')
-	GROUP BY cause HAVING count(*)>=CASE WHEN bool_and(state='refused') THEN 3 ELSE 2 END ORDER BY 2 DESC LIMIT 1`
+// theirs. More than one job must have met it, for one could make it up. A login that is dead is told apart from others only by its
+// answer, so it takes three to doubt that.
+const turned = `SELECT cause, max(cause_at) FROM logins CROSS JOIN unnest(cause_jobs) j WHERE cause NOT IN ('','` + atLimit + `') AND ` + sinceWorked + `
+	GROUP BY cause HAVING count(DISTINCT j)>=2 AND count(DISTINCT name)>=CASE WHEN bool_and(state='refused') THEN 3 ELSE 2 END ORDER BY 2 DESC LIMIT 1`
 
 func turnedBy(row pgx.Row) (cause string, last time.Time, err error) {
 	if err = row.Scan(&cause, &last); errors.Is(err, pgx.ErrNoRows) {
@@ -716,7 +756,7 @@ func (c *Controller) syncLogins(ctx context.Context) error {
 			if was.held || ok && was.state != "refused" && was.state != "elsewhere" && was.printed {
 				continue
 			}
-			errs = append(errs, c.only(name, func() error {
+			errs = append(errs, c.unlessBusy(name, func() error {
 				skip := -1
 				if ok && was.state == "refused" {
 					skip = was.version
@@ -1231,6 +1271,48 @@ func (c *Controller) ReleaseLogin(ctx context.Context, by, name string) error {
 		c.Wake()
 		return c.DB.Tx(ctx, func(tx pgx.Tx) error {
 			return store.Log(ctx, tx, store.Event{Kind: "login-released", Actor: by, Detail: name})
+		})
+	})
+}
+
+// ForceRelease takes a login off an attempt that is over, without OpenBao, for when that is gone for good. Nobody uses the login until OpenBao
+// has been asked again. It is refused while a worker may still renew the login.
+func (c *Controller) ForceRelease(ctx context.Context, by, name string) error {
+	return c.asOwner(ctx, name, func(ctx context.Context) error {
+		no := func(format string, args ...any) error {
+			return fmt.Errorf("%w: "+format, append([]any{ErrNo}, args...)...)
+		}
+		var id int64
+		var pod string
+		var live, over, saving bool
+		err := c.DB.QueryRow(ctx, `SELECT a.id, a.pod, a.live, coalesce(a.ended_at<clock_timestamp()-$2::float8*interval '1 second',false), l.saving>0 AND l.saving_at>clock_timestamp()-$3::float8*interval '1 second'
+			FROM logins l JOIN attempts a ON a.id=l.holder WHERE l.name=$1`, name, (c.Cfg.Lease+time.Second).Seconds(), saveStuck.Seconds()).Scan(&id, &pod, &live, &over, &saving)
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+			return no("no worker has the login %s, so there is nothing to force", name)
+		case err != nil:
+			return err
+		case live:
+			return no("attempt %d has the login %s and is running. Stop it first", id, name)
+		case !over:
+			return no("attempt %d ended not long enough ago: its worker may still renew the login %s. Try again in a minute", id, name)
+		case saving:
+			return no("the login %s is being saved. Try again in a minute", name)
+		}
+		pods, err := c.Pods.List(ctx)
+		if err != nil {
+			return no("the cluster does not say whether the worker is gone: %v", err)
+		}
+		if slices.ContainsFunc(pods, func(p kube.Pod) bool { return p.Name == pod }) {
+			return no("the pod %s of attempt %d is still there. Try again when it is gone", pod, id)
+		}
+		const note = "it was released by force, without OpenBao: what its last worker renewed may be lost"
+		return c.DB.Tx(ctx, func(tx pgx.Tx) error {
+			tag, err := tx.Exec(ctx, `UPDATE logins SET holder=NULL, marked=false, saving=0, state='refused', note=$3, since=now(), until=NULL, version=-1, cause='' WHERE name=$1 AND holder=$2`, name, id, note)
+			if err != nil || tag.RowsAffected() == 0 {
+				return err // it has come back just now
+			}
+			return store.Log(ctx, tx, store.Event{Attempt: id, Kind: "login-forced", Actor: by, Detail: name + ": " + note})
 		})
 	})
 }
