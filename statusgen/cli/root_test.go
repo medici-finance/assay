@@ -103,7 +103,14 @@ func TestEverySpellingOfTheRootAnswersTheSame(t *testing.T) {
 
 // Who asks on this computer has the checkout next door anyway. The board and the log of a job have other readers.
 func TestAQueueAskedForHereKnowsTheRepositoryNextDoor(t *testing.T) {
+	for _, forge := range []string{"github", "gitlab"} {
+		t.Run(forge, func(t *testing.T) { nextDoorOf(t, "https://"+forge+".com/acme/app.git") })
+	}
+}
+
+func nextDoorOf(t *testing.T, origin string) {
 	r := newRepo(t)
+	r.git("config", "remote.origin.url", origin)
 	next := repo{t, filepath.Join(filepath.Dir(r.dir), "lib"), r.now, r.me}
 	next.write("docs/streams/beta/README.md", "---\nstream: beta\ntitle: Beta\nserves: app\nstatus: active\npriority: P1\nrepo: acme/lib\n---\n# Beta\n\n## Briefs\n\n"+
 		"| # | Brief | Wave | Status | Verified | Reviewed |\n|---|---|---|---|---|---|\n| 01 | [One](brief-01-one.md) | 1 | done | - | - |\n")

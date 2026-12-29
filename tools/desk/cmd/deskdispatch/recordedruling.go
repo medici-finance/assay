@@ -346,7 +346,7 @@ func checkRecordedRuling(o dispatchOpts, r *recordedRuling, env []string) (strin
 	bin, err := lookPath(statusgenBinary)
 	if err != nil {
 		return "", deskkit.Unverifiable(fmt.Sprintf(
-			"step %s: %s records a ruling, but %s is not on PATH, so the ruling cannot be corroborated — this "+
+			"step %s: %s records a ruling, but %s cannot be started, so the ruling cannot be corroborated — this "+
 				"refuses rather than take the ruling on the brief's word", stepDecisionGate, r.where(briefArg(o)), statusgenBinary), err)
 	}
 	res := runCmdEnv(r.repoRoot, env, bin, "--root", r.repoRoot, "--corroborate", "--ruling-record", r.record, "--ruling-brief", r.brief)

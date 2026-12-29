@@ -241,6 +241,7 @@ func TestWhyARulingDoesNotCount(t *testing.T) {
 		"nobody answered":  {func(*world, *tree.Brief) {}, "needs-ruling"},
 		"with a condition": {func(w *world, b *tree.Brief) { w.say(b, ada, "approve x/1 design\nif the log stays") }, "comment-unclear"},
 		"it was edited":    {func(w *world, b *tree.Brief) { w.say(b, ada, "approve x/1 design").Edited = true }, "needs-ruling,comment-edited"},
+		"it is internal":   {func(w *world, b *tree.Brief) { w.say(b, ada, "approve x/1 design").Internal = true }, "needs-ruling,comment-internal"},
 		"he said no":       {func(w *world, b *tree.Brief) { w.say(b, ada, "reject x/1") }, "approval-refused"},
 		"a stranger did":   {func(w *world, b *tree.Brief) { w.say(b, mallory, "approve x/1 design") }, "needs-ruling"},
 		"no issue is named": {func(_ *world, b *tree.Brief) {

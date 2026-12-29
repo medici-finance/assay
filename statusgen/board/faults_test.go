@@ -241,6 +241,58 @@ func TestBranchNames(t *testing.T) {
 	}
 }
 
+// A branch that only stayed behind after its pull request holds nothing back. Where anything of that is
+// not known, it still does.
+func TestMergedBranchHoldsNothing(t *testing.T) {
+	const branch, tip, merge = "feat/a-01", "1111", "2222"
+	bot := fact.Actor{Login: "worker-bot", UID: 21, Kind: "human"} // what GitLab says of it
+	type list = []tree.BranchPR
+	for name, c := range map[string]struct {
+		with  func(w *tree.Tree, p *tree.BranchPR) list // the other pull requests
+		claim bool
+	}{
+		"merged": {func(*tree.Tree, *tree.BranchPR) list { return nil }, false},
+		"merged without a commit": {func(w *tree.Tree, p *tree.BranchPR) list {
+			p.Merge, w.Git.ByHash = "", map[string]*tree.Commit{tip: {}}
+			return nil
+		}, false},
+		"pushed to since": {func(w *tree.Tree, _ *tree.BranchPR) list {
+			w.Forge.Tips = tree.Read(tree.Tip{Branch: branch, SHA: "3333"})
+			return nil
+		}, true},
+		"where it stands is not known":      {func(w *tree.Tree, _ *tree.BranchPR) list { w.Forge.Tips = tree.List[tree.Tip]{}; return nil }, true},
+		"its head is not known":             {func(_ *tree.Tree, p *tree.BranchPR) list { p.Commit = ""; return nil }, true},
+		"merged somewhere else":             {func(w *tree.Tree, _ *tree.BranchPR) list { w.Git.ByHash = nil; return nil }, true},
+		"no history was read":               {func(w *tree.Tree, _ *tree.BranchPR) list { w.Git = nil; return nil }, true},
+		"open":                              {func(_ *tree.Tree, p *tree.BranchPR) list { p.State, p.Merge = "OPEN", ""; return nil }, true},
+		"closed without a merge":            {func(_ *tree.Tree, p *tree.BranchPR) list { p.State, p.Merge = "CLOSED", ""; return nil }, false},
+		"closed, and its head is not known": {func(_ *tree.Tree, p *tree.BranchPR) list { p.State, p.Merge, p.Commit = "CLOSED", "", ""; return nil }, true},
+		"another branch's":                  {func(_ *tree.Tree, p *tree.BranchPR) list { p.Branch = "feat/a-02"; return nil }, true},
+		"of a fork":                         {func(_ *tree.Tree, p *tree.BranchPR) list { p.From = "fork"; return nil }, true},
+		"a second one is open": {func(*tree.Tree, *tree.BranchPR) list {
+			return list{{Number: 8, State: "OPEN", Branch: branch, Commit: tip, From: "same"}}
+		}, true},
+		"an older one was closed": {func(*tree.Tree, *tree.BranchPR) list {
+			return list{{Number: 6, State: "CLOSED", Branch: branch, Commit: "0000", From: "same", Author: bot}}
+		}, false},
+		"closed, and nobody knows its author": {func(_ *tree.Tree, p *tree.BranchPR) list {
+			p.State, p.Merge, p.Author = "CLOSED", "", fact.Actor{}
+			return nil
+		}, true},
+	} {
+		w := world(stream("a", "P1", brief("a/01", fact.Todo, 1)))
+		p := tree.BranchPR{Number: 7, State: "MERGED", Branch: branch, Commit: tip, Merge: merge, From: "same", Into: "main", Author: bot}
+		w.Config = &tree.Config{Trusted: []fact.Actor{{Login: "worker-bot", UID: 21, Kind: "app"}}}
+		w.Git.ByHash = map[string]*tree.Commit{merge: {}}
+		w.Forge = &tree.Forge{Branches: tree.Read(branch), Tips: tree.Read(tree.Tip{Branch: branch, SHA: tip})}
+		others := c.with(w, &p)
+		w.Forge.Made = tree.Read(append(others, p)...)
+		if got := Build(w, Options{}).Claims.Branch["a/01"] != ""; got != c.claim {
+			t.Errorf("%s: claimed %v, want %v", name, got, c.claim)
+		}
+	}
+}
+
 // Where a drive stands follows from its briefs and from what is asked of the operator.
 func TestDriveState(t *testing.T) {
 	act := map[string]any{"owner": "operator", "unblocks": "a/09"}

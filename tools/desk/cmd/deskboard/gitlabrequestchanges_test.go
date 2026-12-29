@@ -101,7 +101,7 @@ func serveGitLabReviews(t *testing.T, head string, notes []glNote, approved bool
 			out := make([]map[string]any, 0, len(notes))
 			for _, n := range notes {
 				out = append(out, map[string]any{
-					"id": n.id, "body": n.body, "system": n.system, "created_at": n.createdAt,
+					"id": n.id, "body": n.body, "system": n.system, "created_at": n.createdAt, "updated_at": n.createdAt,
 					"author": map[string]any{"id": 42, "username": glRCReviewer},
 				})
 			}

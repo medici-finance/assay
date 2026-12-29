@@ -41,14 +41,15 @@ var answers = map[string]string{
 	"comments--issue": `{"schema":1,"items":[{"repo":"acme/app","number":7,"comments":[
 		{"authorLogin":"ada","authorId":1,"authorType":"User","createdAt":"2026-11-02T00:00:00Z","updatedAt":"2026-11-02T00:00:00Z","body":"approve x/1","databaseId":70},
 		{"authorLogin":"ada","authorId":1,"createdAt":"2026-11-02T00:00:00Z","body":"x","databaseId":71},
-		{"authorLogin":"b[bot]","authorId":10,"authorType":"User","createdAt":"2026-11-02T00:00:00Z","updatedAt":"2026-11-03T00:00:00Z","body":"x","databaseId":72}]}]}`,
+		{"authorLogin":"b[bot]","authorId":10,"authorType":"User","createdAt":"2026-11-02T00:00:00Z","updatedAt":"2026-11-03T00:00:00Z","body":"x","databaseId":72},
+		{"authorLogin":"ada","authorId":1,"authorType":"User","createdAt":"2026-11-02T00:00:00.123Z","updatedAt":"2026-11-02T00:00:00.124Z","body":"x","databaseId":73,"internal":true}]}]}`,
 	"change":           `{"schema":1,"items":[{"repo":"acme/app","number":9,"change":{"state":"closed","headSha":"h9","mergeCommitSha":"m9","mergedAt":"2026-11-02T00:00:00Z","body":"Brief: x/1","author":{"login":"b[bot]","id":10,"type":"Bot"}}}]}`,
 	"comments--change": `{"schema":1,"items":[{"repo":"acme/app","number":9,"comments":[]}]}`,
 	"reviews": `{"schema":1,"items":[{"repo":"acme/app","number":9,"reviews":[
 		{"authorLogin":"r[bot]","authorId":12,"state":"approved","commitId":"h9","submittedAt":"2026-11-01T12:00:00Z"},
 		{"authorLogin":"r[bot]","authorId":12,"state":"CHANGES_REQUESTED","commitId":"h8","submittedAt":"2026-11-01T11:00:00Z"}]}]}`,
 	"change-trust": `{"schema":1,"items":[{"repo":"acme/app","number":9,"trust":{"bodyEditedAt":"2026-11-05T00:00:00Z","bodyHistoryKnown":true}}]}`,
-	"heads":        `{"schema":1,"repo":"acme/app","complete":true,"heads":["refs/heads/main","refs/heads/feat/a"]}`,
+	"heads":        `{"schema":1,"repo":"acme/app","complete":true,"heads":["refs/heads/main","refs/heads/feat/a"],"tips":{"refs/heads/feat/a":"77"}}`,
 }
 
 func need(asked *[]string, a map[string]string) Need {
@@ -135,8 +136,8 @@ func TestAnAccountHasANumberAndAName(t *testing.T) {
 		who     map[string][]int64
 		failed  []string
 	}{
-		"both":    {a, map[string][]int64{"issue": {1}, "change": {10}, "comment": {1, 1, 10}, "review": {12, 12}, "label": {1}}, nil},
-		"neither": {gone, map[string][]int64{"issue": {0}, "change": {0}, "comment": {0, 0, 0}, "review": {0, 0}, "label": {0}}, nil},
+		"both":    {a, map[string][]int64{"issue": {1}, "change": {10}, "comment": {1, 1, 10, 1}, "review": {12, 12}, "label": {1}}, nil},
+		"neither": {gone, map[string][]int64{"issue": {0}, "change": {0}, "comment": {0, 0, 0, 0}, "review": {0, 0}, "label": {0}}, nil},
 		"no name": {half, map[string][]int64{"issue": {0}, "change": {0}}, []string{"comments issue 7", "label-events issue 7", "reviews change 9"}},
 	} {
 		if who, failed := read(c.answers); !reflect.DeepEqual(who, c.who) || !slices.Equal(failed, c.failed) {
@@ -249,12 +250,12 @@ func TestARecordStandsForItsKinds(t *testing.T) {
 
 // The pull requests of the branches are read only as far as a claim hangs on them.
 func TestWhatIsReadAboutABranch(t *testing.T) {
-	const heads = `{"schema":1,"repo":"acme/app","complete":true,"heads":["refs/heads/a","refs/heads/b","refs/heads/main"],"commits":{"refs/heads/a":"a1"}}`
+	const heads = `{"schema":1,"repo":"acme/app","complete":true,"heads":["refs/heads/a","refs/heads/b","refs/heads/main"],"tips":{"refs/heads/a":"a1"}}`
 	list := func(incomplete bool, prs string) string {
 		return fmt.Sprintf(`{"schema":1,"repos":[{"repo":"acme/app","incomplete":%t,"changes":[%s]}]}`, incomplete, prs)
 	}
 	open := `{"number":5,"state":"open","headRef":"a","headSha":"a1","baseRef":"main","crossRepo":"same","headRepo":"Acme/App"}`
-	merged := `{"number":4,"state":"merged","headRef":"a","headSha":"a1","baseRef":"wip","crossRepo":"same"},{"number":3,"state":"merged","headRef":"main","headSha":"m","crossRepo":"same"}`
+	merged := `{"number":4,"state":"merged","headRef":"a","headSha":"a1","mergeCommitSha":"m4","baseRef":"wip","crossRepo":"same"},{"number":3,"state":"merged","headRef":"main","headSha":"m","crossRepo":"same"}`
 	closed := `{"number":2,"state":"closed","headRef":"b","headSha":"b1","baseRef":"main","crossRepo":"fork","author":{"login":"eve","id":66,"type":"User"}},{"number":1,"state":"closed","headRef":"b","headSha":"b1","baseRef":"main","crossRepo":"same","headRepo":"other/app"}`
 	pr := func(n int, branch, commit, state, from string) tree.BranchPR {
 		return tree.BranchPR{Number: n, Branch: branch, Commit: commit, State: state, From: from, Into: "main"}
@@ -262,7 +263,7 @@ func TestWhatIsReadAboutABranch(t *testing.T) {
 	forked := pr(2, "b", "b1", "CLOSED", "fork")
 	forked.Author = fact.Actor{Login: "eve", UID: 66, Kind: "human"}
 	aside := pr(4, "a", "a1", "MERGED", "same")
-	aside.Into = "wip"
+	aside.Into, aside.Merge = "wip", "m4"
 	for name, c := range map[string]struct {
 		holds   string
 		answers map[string]string
@@ -293,7 +294,7 @@ func TestWhatIsReadAboutABranch(t *testing.T) {
 				return nil, errors.New("refused")
 			}
 			if given {
-				n.Heads = &tree.Forge{Branches: tree.Read("a", "b", "main"), Tips: map[string]string{"a": "a1"}}
+				n.Heads = &tree.Forge{Branches: tree.Read("a", "b", "main"), Tips: tree.Read(tree.Tip{Branch: "a", SHA: "a1"})}
 			}
 			f := Load(context.Background(), n)
 			if got := strings.Join(states, " "); got != c.reads {
@@ -302,7 +303,7 @@ func TestWhatIsReadAboutABranch(t *testing.T) {
 			if !reflect.DeepEqual(f.Made, c.want) || f.Missing[tree.BranchPRs] != c.missing || (f.Missing[tree.OlderBranchPRs] != "") != c.older {
 				t.Errorf("%s: %+v, missing %v", name, f.Made, f.Missing)
 			}
-			if !reflect.DeepEqual(f.Tips, map[string]string{"a": "a1"}) || f.Missing["branches"] != "" || len(f.Down) > 0 || len(f.PRs) > 0 {
+			if !reflect.DeepEqual(f.Tips, tree.Read(tree.Tip{Branch: "a", SHA: "a1"})) || f.Missing["branches"] != "" || len(f.Down) > 0 || len(f.PRs) > 0 {
 				t.Errorf("%s: tips %v, missing %v, down %v, %d pull requests", name, f.Tips, f.Missing, f.Down, len(f.PRs))
 			}
 		}
@@ -328,7 +329,7 @@ func TestLoadReadsEachKindOnce(t *testing.T) {
 		}
 	}
 	i := f.Issues[7]
-	if i == nil || i.Title != "" || i.Body != "marker" || len(ids(i.Comments, func(c tree.Comment) int64 { return c.ID })) != 3 {
+	if i == nil || i.Title != "" || i.Body != "marker" || len(ids(i.Comments, func(c tree.Comment) int64 { return c.ID })) != 4 {
 		t.Fatalf("issue %+v", i)
 	}
 	at := time.Date(2026, 11, 2, 0, 0, 0, 0, time.UTC)
@@ -336,6 +337,7 @@ func TestLoadReadsEachKindOnce(t *testing.T) {
 		{ID: 70, Author: fact.Actor{Login: "ada", UID: 1, Kind: "human"}, Body: "approve x/1", At: at},
 		{ID: 71, Author: fact.Actor{Login: "ada", UID: 1, Kind: "unknown"}, Body: "x", At: at, Edited: true},
 		{ID: 72, Author: fact.Actor{Login: "b[bot]", UID: 10, Kind: "app"}, Body: "x", At: at, Edited: true, EditedAt: at.AddDate(0, 0, 1)},
+		{ID: 73, Author: fact.Actor{Login: "ada", UID: 1, Kind: "human"}, Body: "x", At: at.Add(123 * time.Millisecond), Edited: true, EditedAt: at.Add(124 * time.Millisecond), Internal: true},
 	}
 	if !reflect.DeepEqual(i.Comments, tree.Read(want...)) {
 		t.Errorf("comments %+v", i.Comments)
@@ -343,6 +345,9 @@ func TestLoadReadsEachKindOnce(t *testing.T) {
 	p := f.PRs[9]
 	if p.Merge != "m9" || p.HeadSHA != "h9" || !p.BodyRead || p.BodyEdited.IsZero() || !reflect.DeepEqual(ids(p.Reviews, func(r tree.Review) string { return r.State })[1:], []string{"APPROVED"}) || !reflect.DeepEqual(p.Briefs, []fact.ID{"x/1"}) {
 		t.Errorf("pull request %+v", p)
+	}
+	if !reflect.DeepEqual(f.Tips, tree.Read(tree.Tip{Branch: "feat/a", SHA: "77"})) {
+		t.Errorf("tips %v", f.Tips)
 	}
 	if !reflect.DeepEqual(f.Branches, tree.Read("main", "feat/a")) {
 		t.Errorf("branches %v", f.Branches)

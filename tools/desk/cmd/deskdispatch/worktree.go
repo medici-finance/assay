@@ -165,9 +165,10 @@ func gitOut(dir string, args ...string) (string, error) {
 // non-existent tail preserved and cleaned — the same primitive the worktree verb uses so
 // the prefix/identity checks compare RESOLVED paths and a symlink cannot masquerade as
 // inside a sanctioned prefix. On a path whose ancestors are all unresolvable it returns
-// the cleaned input (still subject to the checks, which then refuse it).
+// the cleaned input (still subject to the checks, which then refuse it). The answer is absolute,
+// so that a relative --root compares with an absolute path.
 func resolvePath(p string) string {
-	p = filepath.Clean(p)
+	p = absOr(filepath.Clean(p))
 	cur := p
 	var tail []string
 	for {

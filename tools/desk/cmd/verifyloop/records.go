@@ -425,7 +425,7 @@ func recordContract(it loopengine.Item) string {
 		"Write the answers to a file outside the home, in the form that the plugin's `references/records.md` gives, and add `--answers <absolute path>` to the run. Say unknown when the code does not show it. A command's check or a person's is never answered so.\n" +
 		"2. It prints `record: <path>` and `VERIFY: PASS|FAIL|UNKNOWN|HELD`. UNKNOWN and HELD are a BLOCKED run: a check that could not run, or that nobody answered, is never a pass.\n" +
 		"3. The path starts in the checkout that holds the brief, which is another one than the home where the work landed in another repository. Move the record file out of it, unchanged, so that it is as it was dispatched. " +
-		"Land it with `deskevidence <owner/repo> <branch> --run-record <absolute path> --root <home>`, for GitHub with `--acceptance-forge`: without it statusgen may not ask the forge, and the answer can be that it could not check. A record is never edited: if it is refused, repair the cause and run the checks again.\n"
+		"Land it with `deskevidence <owner/repo> <branch> --run-record <absolute path> --root <home> --acceptance-forge`: without that flag statusgen may not ask the forge, and the answer can be that it could not check. A record is never edited: if it is refused, repair the cause and run the checks again.\n"
 	if payloadValue(it, nonDecisiveKey) == nonDecisiveOutcomeOnly {
 		text += "This brief is already " + firstNonEmpty(payloadValue(it, "status"), "verified") +
 			". Only a PASS or a FAIL is recorded on it; report an UNKNOWN or HELD run to the dispatcher and land nothing.\n"

@@ -620,7 +620,7 @@ func (g *Gate) Later(b *tree.Brief) (out []string) {
 		own := !p.change && (p.number != s.issue() || s.ownIssue())
 		for _, c := range cs {
 			wrote := c
-			c.Edited = false
+			c.Edited, c.Internal = false, false
 			if who, why := s.author(&c, false); why == nil && s.spokeAt(&wrote).After(after) && (own || s.spokenOf(&c)) &&
 				!s.linked(&c) && !s.alone(&c, s.answerable()) && !turnedDown(c.Body, s.ours, own) {
 				out = append(out, who+" wrote on this brief after the ruling: "+s.link(p, &c))
@@ -686,8 +686,8 @@ func (g *Gate) declined(rec *tree.Record, is func(string) bool, ruling *tree.Com
 	_, cs, unheard := g.thread(on)
 	settled := affirms(ruling.Body, is)
 	for _, c := range g.inOrder(cs) {
-		at, edited := g.spokeAt(&c), c.Edited
-		c.Edited = false
+		at, edited := g.spokeAt(&c), c.Edited || c.Internal
+		c.Edited, c.Internal = false, false
 		if _, why := g.author(&c, false); why != nil || c.ID == ruling.ID || settled && at.Before(ruling.At) {
 			continue
 		}
