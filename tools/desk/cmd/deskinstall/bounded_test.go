@@ -122,13 +122,12 @@ func TestHTTPFetchLimits(t *testing.T) {
 
 // TestUnboundedReadSitesAllowList is the class guard for unbounded reads of a
 // network response. Every io.ReadAll in this package's non-test source is
-// listed here by file and count: readBounded's one (behind io.LimitReader) and
-// httpGet's asset branch (unbounded on purpose: the sha256 pin decides those
-// bytes). A new io.ReadAll anywhere in the package fails this test until a
+// listed here by file and count: only readBounded's one (behind io.LimitReader).
+// A new io.ReadAll anywhere in the package fails this test until a
 // reviewer adds it to the list, which is the moment to ask whether it reads
 // something a remote party controls.
 func TestUnboundedReadSitesAllowList(t *testing.T) {
-	allowed := map[string]int{"install.go": 2}
+	allowed := map[string]int{"install.go": 1}
 
 	got := map[string]int{}
 	files, err := filepath.Glob("*.go")
