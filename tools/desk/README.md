@@ -2192,7 +2192,7 @@ Limits: an order holds what it names on every machine that has the repository wi
 without that repository does not know the hold, so put a hold into the repository whose work it names.
 Who changed the folder is known for changes that reach main through a pull request; main has to be
 protected against direct and forced pushes, and against merges by fast-forward. A dispatch on a pull request (`--pr`) is stopped by a hold on that pull request and on what it is linked to
-or names in a line such as `Issue:` or `Brief:`. If it only mentions something held, or such a line can't be read, `deskdispatch` prints that and goes on. A limit lowers the numbers that a desk works from; no dispatch is refused because
+or names in a line such as `Issue:` or `Brief:`. If it only mentions something held, or such a line can't be read, `deskdispatch` prints that and goes on. If the pull request itself can't be read while such an order is in force, nothing is started. A limit lowers the numbers that a desk works from; no dispatch is refused because
 of it, except by the repair admission, and `cellctl` does not read it. After more than ten changes of the folder in a row that
 the driver did not merge, no new work starts until he merges one. A file that does not read and that somebody else
 merged stops new work until then too, also when it is mended. `order-reads` looks at

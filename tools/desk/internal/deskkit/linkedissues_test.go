@@ -28,6 +28,7 @@ func TestLinkedIssues(t *testing.T) {
 		"none":                   {answer: hub(6, `{"totalCount":0,"nodes":[]}`), want: []string{}},
 		"cut off":                {answer: hub(6, `{"totalCount":3,"nodes":[`+five+`,`+two+`]}`)},
 		"one is hidden":          {answer: hub(6, `{"totalCount":2,"nodes":[`+five+`,null]}`)},
+		"no number":              {answer: hub(6, `{"totalCount":1,"nodes":[{"repository":{"nameWithOwner":"example/repo"}}]}`)},
 		"no list":                {answer: hub(6, `null`)},
 		"another pull request":   {answer: hub(7, `{"totalCount":0,"nodes":[]}`)},
 		"with an error":          {answer: strings.TrimSuffix(hub(6, `{"totalCount":0,"nodes":[]}`), "}") + `,"errors":[{"message":"no"}]}`},
@@ -37,6 +38,8 @@ func TestLinkedIssues(t *testing.T) {
 		"GitLab, none":           {gitlab: true, answer: `[]`, want: []string{}},
 		"GitLab, more pages":     {gitlab: true, answer: `[{"id":1,"iid":5,"references":{"full":"example/repo#5"}}]`, next: "2"},
 		"GitLab, without a name": {gitlab: true, answer: `[{"id":1,"iid":5}]`},
+		"GitLab, an odd name":    {gitlab: true, answer: `[{"id":1,"iid":5,"references":{"full":"5"}}]`},
+		"GitLab, one is hidden":  {gitlab: true, answer: `[null]`},
 		"GitLab, refused":        {gitlab: true, status: http.StatusForbidden, answer: `{}`},
 	} {
 		t.Run(name, func(t *testing.T) {

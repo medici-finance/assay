@@ -83,7 +83,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 			continue
 		}
 		var why []string
-		if why, err = list.HoldPull("", of, n, func() (deskkit.Forge, error) { return forge(of) }); err == nil && len(why) > 0 {
+		if why, err = list.HoldPull("", of, n, func() (deskkit.Forge, error) { return forge(of) }); len(why) > 0 {
 			err = deskkit.Refused(item + " is left to a person: " + strings.Join(why, "; "))
 		}
 	}
