@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/medici-finance/assay/statusgen/fact"
+	"github.com/medici-finance/assay/statusgen/orders"
 	"github.com/medici-finance/assay/statusgen/tree"
 )
 
@@ -537,6 +538,37 @@ func driveRefs(t *tree.Tree, report emit) {
 	}
 }
 
+// orderReads: the desks start nothing new while an order does not read, because it may be a hold.
+func orderReads(t *tree.Tree, report emit) {
+	for _, p := range slices.Sorted(maps.Keys(t.Paths)) {
+		if !strings.HasPrefix(p, orders.Dir+"/") || !orders.Is(p) {
+			continue
+		}
+		raw, err := []byte(nil), error(nil)
+		if t.Paths[p] != tree.Dir { // Parse says that a folder has no place here
+			raw, err = t.Read(p)
+		}
+		var o orders.Order
+		if err == nil {
+			o, err = orders.Parse(p, raw)
+		}
+		if err != nil {
+			onPath(p, report)("order", "nobody can follow it: %v.", err)
+			continue
+		}
+		for _, s := range o.Items {
+			i, _ := orders.ItemOf(s)
+			if i.Brief == "" || !strings.EqualFold(i.Repo, t.Repo) {
+				continue
+			}
+			stream, all := strings.CutSuffix(i.Brief, "/*")
+			if known, _, _ := affected(t, stream); all && !known || !all && t.ByID[fact.ID(i.Brief)] == nil {
+				onPath(p, report)(s, "it names %s, which does not exist, so it would do nothing.", s)
+			}
+		}
+	}
+}
+
 // planAlone: a drive is its manifest. A plan without one reads as if work were being pushed.
 func planAlone(t *tree.Tree, report emit) {
 	for _, p := range slices.Sorted(maps.Keys(t.Paths)) {
@@ -567,5 +599,6 @@ var registerRules = []tree.Rule{
 	{ID: "deploy-ready", Sev: tree.Problem, Doc: "Only verified work is deployed, and a runbook has drills.", Check: deployReady},
 	{ID: "drill-missing", Sev: tree.Notice, Doc: "Recovery is practised.", Check: undrilled},
 	{ID: "drive-manifest", Sev: tree.Problem, Doc: "A drive plan has the manifest that makes it a drive.", Check: planAlone},
+	{ID: "order-reads", Sev: tree.Problem, Doc: "An order of the driver reads, and is about work that exists.", Check: orderReads},
 	{ID: "drive-refs", Sev: tree.Notice, Doc: "A drive pushes work that exists.", Check: driveRefs},
 }
