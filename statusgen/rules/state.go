@@ -117,7 +117,7 @@ func unproven(t *tree.Tree, b *tree.Brief, out say) {
 // failedThenChanged: a failure from before the last change to the work may no longer be true.
 func failedThenChanged(t *tree.Tree, b *tree.Brief, out say) {
 	run := b.State.LastRun
-	if b.State.Status != fact.Implemented || run == nil || run.Run.Verdict != fact.Fail || unasked(t, b) { // decision-unfiled says it
+	if b.State.Status != fact.Implemented || run == nil || run.Run.Outcome() != fact.Fail || unasked(t, b) { // decision-unfiled says it
 		return
 	}
 	if c, _ := changedAfter(t, b, run); c != nil {
@@ -227,10 +227,10 @@ func decisionUnfiled(t *tree.Tree, b *tree.Brief, out say) {
 		return
 	}
 	failed := func(c fact.Check) bool { return b.State.Result[c.ID].Result == fact.Fail } // and the last run may leave it out
-	if run := b.State.LastRun; run != nil && run.Run.Verdict == fact.Pass && !slices.ContainsFunc(b.Checks, failed) {
+	if run := b.State.LastRun; run != nil && run.Run.Outcome() == fact.Pass && !slices.ContainsFunc(b.Checks, failed) {
 		out("decision-issue", "a person decides this brief and its last run passed, but the sign-off card is missing: verify-gate-open files it once that run counts and nothing else is open.")
 		return
-	} else if run != nil && run.Run.Verdict == fact.Fail {
+	} else if run != nil && run.Run.Outcome() == fact.Fail {
 		c, known := changedAfter(t, b, run)
 		switch {
 		case c != nil:

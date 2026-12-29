@@ -257,12 +257,16 @@ func (e *evidence) verdictLine(l string) {
 		e.close(last, e.line)
 		e.waiting = nil
 	case level == 0 && len(e.open) == 0 && len(e.closed) > 0 && e.waiting == nil:
-		// A second verdict over the same rows: a refusal stands, a pass needs a run of its own.
+		// A second verdict over the same rows: a refusal stands, a pass needs a run of its own, and
+		// neither takes a failure back.
 		for _, r := range e.closed {
 			if r.verdict != last && last == fact.Pass {
 				last = fact.Unknown
 			}
-			r.verdict, r.from = last, append(r.from, e.line)
+			if r.verdict != fact.Fail {
+				r.verdict = last
+			}
+			r.from = append(r.from, e.line)
 		}
 	default:
 		e.waiting, e.stood, e.below = &last, e.line, false
@@ -320,7 +324,7 @@ func (e *evidence) flush() {
 	case e.dated:
 		e.entries = append(e.entries, &entry{at: e.secDate, dated: true, inferred: true, verdict: *e.waiting, from: []int{e.stood, e.section}})
 	default:
-		e.problem("verdict-without-rows", "a verdict has no rows and no date")
+		e.problem("verdict-without-rows", "a verdict of %s has no rows and no date", *e.waiting)
 	}
 	e.waiting = nil
 }
