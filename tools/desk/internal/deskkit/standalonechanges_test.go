@@ -44,7 +44,7 @@ func TestStandaloneTransportRejectsOtherOrigins(t *testing.T) {
 	if resp != nil {
 		_ = resp.Body.Close()
 	}
-	if err == nil || !strings.Contains(err.Error(), "left its configured HTTPS origin") || calls != 0 {
+	if err == nil || !strings.Contains(err.Error(), "left its configured origin") || calls != 0 {
 		t.Fatalf("off-origin request reached transport %d times: %v", calls, err)
 	}
 }
@@ -64,6 +64,18 @@ func TestStandaloneTransportRejectsRedirectResponse(t *testing.T) {
 	}
 	if err == nil || !strings.Contains(err.Error(), "forge returned a redirect") || response != nil {
 		t.Fatalf("redirect reached the provider: %v", err)
+	}
+	for _, elsewhere := range []string{"http://api.github.com/user", "https://example.com/user"} {
+		if request, err = http.NewRequest(http.MethodGet, elsewhere, nil); err != nil {
+			t.Fatal(err)
+		}
+		response, err = transport.RoundTrip(request)
+		if response != nil {
+			_ = response.Body.Close()
+		}
+		if err == nil || !strings.Contains(err.Error(), "left its configured origin") {
+			t.Fatalf("%s: %v", elsewhere, err)
+		}
 	}
 }
 

@@ -24,9 +24,11 @@ type (
 // The outcomes of a request, for errors.Is. An error that is neither of them nor RateLimited leaves the outcome
 // unknown: look before trying again.
 var (
-	// ErrMoved: the ref or change is not at the expected commit. Nothing was written.
+	// ErrMoved: the ref or change is not at the expected commit. Nothing was written, except by Approve on GitLab, which may
+	// have withdrawn an older approval.
 	ErrMoved = deskkit.ErrStandaloneMoved
-	// ErrRefused: the forge definitely rejected the request. Nothing was written.
+	// ErrRefused: the forge definitely rejected the request. Nothing was written, except by Approve on GitLab, which takes several
+	// requests: the ones before may have been carried out.
 	ErrRefused = deskkit.ErrStandaloneRefused
 )
 
@@ -36,7 +38,7 @@ type TokenFunc func(context.Context) (string, error)
 
 func (f TokenFunc) Token(ctx context.Context) (string, error) { return f(ctx) }
 
-// LandingConfig names one repository and one account.
+// LandingConfig names one repository and one account. It has no policy for texts, unlike Config: see NewLanding.
 type LandingConfig struct {
 	Forge string // github or gitlab
 	// URL is, on GitHub, the root of its REST API: https://api.github.com. On GitLab it is the address of the server, with its
@@ -49,11 +51,12 @@ type LandingConfig struct {
 	// which takes the proxy from the environment. Nothing else is read from the environment or the disk.
 	HTTPClient *http.Client
 	// AllowHTTP lets the credential travel unencrypted to an http:// address, whatever host that is. It is meant for a server
-	// inside the same cluster and for a fake in a test.
+	// inside the same cluster and for a fake in a test. A proxy on the way sees the credential too.
 	AllowHTTP bool
 }
 
-// NewLanding makes no request.
+// NewLanding makes no request. Its client doesn't check texts, as the other writers in this package do: the caller makes sure that a
+// title or body may be seen by everybody who can see the repository.
 func NewLanding(cfg LandingConfig) (*Landing, error) {
 	return deskkit.NewStandaloneLanding(deskkit.StandaloneLandingConfig{
 		Kind: deskkit.ForgeKind(cfg.Forge), URL: cfg.URL, Repository: cfg.Repository, Tokens: cfg.Tokens,

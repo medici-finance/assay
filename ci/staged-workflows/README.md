@@ -51,13 +51,14 @@ reviewable artifact, not a run.
   dispatch, reporting three-state. **Already live** — promoted to
   `.github/workflows/truth-suite.yml` on 2026-09-10; a change to it is authored here first
   and re-promoted by a maintainer commit. **Pending promotion (#3292):** the staged twin adds
-  `internal/cellop/mutations.json` (the `cellctl` plan/apply guards) to the `mutation-gate`
-  matrix, which no workflow runs today; it was otherwise byte-identical to the live file when
+  `internal/cellop/mutations.json` (the `cellctl` plan/apply guards), and
+  `internal/train/mutations.json` and `internal/repin/mutations.json` (the release train's), to the
+  `mutation-gate` matrix, which no workflow runs today; it was otherwise byte-identical to the live file when
   staged, and `truth-suite.yml.pending` classifies the difference. Because a `pending` twin is
   no longer compared with live by the drift guard, a change made to the live file on main
   after staging would be silently reverted by a bare copy. So promote it in two steps, in a
   maintainer-credentialled commit: first review the full `diff -u` against live and confirm it
-  shows only the cellop matrix line and its comment block (anything else is a live change
+  shows only those three matrix lines, their two comment blocks and two comments on muhar's exit code (anything else is a live change
   made since; re-base the twin on the live file, three-way, before copying), then copy it
   over the live one:
   ```
@@ -66,8 +67,8 @@ reviewable artifact, not a run.
   git commit -m "ci: promote truth-suite.yml"
   git push
   ```
-  Until then the cellop sweep runs only by hand
-  (`cd tools/desk && go run ./cmd/muhar -j 0 -spec internal/cellop/mutations.json`); its
+  Until then these sweeps run only by hand
+  (`cd tools/desk && go run ./cmd/muhar -j 0 -spec internal/cellop/mutations.json`); their
   anchors are still dry-run on every PR by the muhar stale-anchor guard.
 - `fleet.yml` — the fleet service's tests (`gofmt`, `go vet`, `go test` with a PostgreSQL service), on path triggers for
   `fleet/`. **New, not live** — a maintainer promotes it to `.github/workflows/fleet.yml`.
@@ -104,6 +105,24 @@ reviewable artifact, not a run.
   carries the sibling module, without which the corroboration guard cannot build a base that
   already has `forgeread/`. The rest of that staged change (the hourly `reconcile` job and the
   board-writer Environment) was promoted with it, as described below.
+- `release-train.yml` — starts `release.yml` by itself when a release is due. The rules are in
+  `tools/desk/internal/train/due.go`; a person still approves every release. **Staged, not
+  live.** It goes live together with `tools/release/release-train.yml.patch`, which makes
+  `release.yml` wait for the smoke test before it asks for approval, and name the person who
+  approved. After the approval it asks the standing orders once more, so that an order that was
+  merged meanwhile holds the release too. The patch also puts the reader of the standing orders (`orders-check`) into the
+  linux-amd64 desk tools, because the house merges no pins without it.
+  Without that patch the train starts nothing. A maintainer promotes both:
+  ```
+  git apply tools/release/release-train.yml.patch
+  git mv ci/staged-workflows/release-train.yml .github/workflows/release-train.yml
+  git rm ci/staged-workflows/release-train.yml.pending
+  git commit -m "ci: activate the release train" -- .github/workflows ci/staged-workflows
+  git push
+  ```
+  It then stands still until the repository variable `ASSAY_RELEASE_TRAIN` is `on`. Any other
+  value stops it again. Before switching it on, check that the environment `release` accepts
+  deployments only from `main` and from protected `v*` tags.
 - `gremlins-daily.yml` — the daily Gremlins mutation sweep (#2647) over the desk tools'
   muhar-spec packages (`tools/gremlins/run.sh`). **Discovery, never a gate**: surviving
   mutants go to the job summary and the uploaded JSON artifact as leads, and survivors in
@@ -275,7 +294,7 @@ reference validation finish before the tag or GitHub release is written.
 
 The old reusable `docker-publish.yml` is retired, so it cannot create a second
 approval or an independent image-publication route. Consumers never dispatch an
-image build. `release-on-merge.yml` remains pending and is not activated here.
+image build. `release-on-merge.yml` is dropped (DR-release-by-merge) and is not activated.
 An already-published immutable release cannot acquire metadata later; use a
 complete later release and never move or reuse a published version.
 

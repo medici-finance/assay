@@ -87,6 +87,11 @@ jobs:
         run: |
           set -euo pipefail
           (cd tools/desk && go build -o "${RUNNER_TEMP}/muhar" ./cmd/muhar)
-          cd workspace && "${RUNNER_TEMP}/muhar" -spec mutations.json
-          # The local adapter's store-independence checks (spec section 5.4).
-          "${RUNNER_TEMP}/muhar" -spec local/mutations.json
+          cd workspace
+          # local/ holds the local adapter's store-independence checks (spec section 5.4). muhar ends
+          # with 3 when a mutation is open; the second list still runs then, and the step ends red.
+          status=0
+          for spec in mutations.json local/mutations.json; do
+            "${RUNNER_TEMP}/muhar" -spec "$spec" || status=$?
+          done
+          exit "$status"

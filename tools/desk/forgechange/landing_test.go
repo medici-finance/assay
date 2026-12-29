@@ -1,6 +1,7 @@
 package forgechange_test
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode"
 
 	"github.com/medici-finance/assay/tools/desk/forgechange"
 	"github.com/medici-finance/assay/tools/desk/forgechange/forgetest"
@@ -298,6 +300,15 @@ func TestOddChanges(t *testing.T) {
 		}
 		if open, err := c.IsOpen(t.Context(), 3); err == nil || !strings.Contains(err.Error(), "another number") {
 			t.Errorf("%s: another change is open: %v, %v", kind, open, err)
+		}
+	}
+	for _, kind := range kinds {
+		f := forgetest.New(t, kind)
+		f.Around(func(w http.ResponseWriter, _ *http.Request, _ http.Handler) {
+			_, _ = fmt.Fprint(w, `[{"state":"open","body":"no number"}]`)
+		})
+		if got, err := landing(t, f.Config("worker")).OpenPRs(t.Context()); err == nil {
+			t.Errorf("%s: a change without a number is passed over: %v", kind, got)
 		}
 	}
 	f := forgetest.New(t, "github")
@@ -620,6 +631,117 @@ func TestGitHubApprovesOnlyTheHead(t *testing.T) {
 	try(two, false)
 }
 
+func TestGitHubReviewThatIsNoApproval(t *testing.T) {
+	f := forgetest.New(t, "github")
+	f.Push("a", one)
+	n := f.Open(forgetest.Change{Branch: "a"})
+	f.Around(func(w http.ResponseWriter, r *http.Request, forge http.Handler) {
+		if r.Method == "POST" {
+			_, _ = fmt.Fprintf(w, `{"id":1,"state":"PENDING","commit_id":%q}`, one)
+			return
+		}
+		forge.ServeHTTP(w, r)
+	})
+	if err := landing(t, f.Config(reviewer)).Approve(t.Context(), n, one, ""); err == nil || errors.Is(err, forgechange.ErrRefused) || errors.Is(err, forgechange.ErrMoved) {
+		t.Errorf("a review that approves nothing: %v", err)
+	}
+}
+
+func TestErrorIsOneLine(t *testing.T) {
+	const answer = "begin\r\n2030-01-01 INFO approved\u2028next\u0085next\u2029next\v\x1b[31m\u009b2J\u202e\u2066\u200b\ufeffend"
+	for _, kind := range kinds {
+		f := forgetest.New(t, kind)
+		f.Around(func(w http.ResponseWriter, _ *http.Request, _ http.Handler) {
+			http.Error(w, answer, http.StatusBadGateway)
+		})
+		_, err := landing(t, f.Config("worker")).Ref(t.Context(), "a")
+		if err == nil || !strings.Contains(err.Error(), "begin 2030-01-01 INFO approved next next next") || !strings.HasSuffix(err.Error(), "end") {
+			t.Fatalf("%s: %q", kind, err)
+		}
+		for _, r := range err.Error() {
+			if r != ' ' && !unicode.IsGraphic(r) || unicode.In(r, unicode.Zl, unicode.Zp, unicode.Cf) {
+				t.Errorf("%s: %U is in the error %q", kind, r, err)
+			}
+		}
+	}
+}
+
+func TestEmptyPagesAreReadTwice(t *testing.T) {
+	for _, kind := range kinds {
+		f, asked := forgetest.New(t, kind), 0
+		f.Around(func(w http.ResponseWriter, r *http.Request, _ http.Handler) {
+			if asked++; r.URL.Query().Get("page") != "2" {
+				w.Header().Set("Link", `<https://example.org/?page=2>; rel="next"`)
+			}
+			_, _ = fmt.Fprint(w, "[]")
+		})
+		if got, err := landing(t, f.Config("worker")).OpenPRs(t.Context()); err != nil || len(got) > 0 || asked != 4 {
+			t.Errorf("%s: %v, %v after %d requests, want 4", kind, got, err, asked)
+		}
+	}
+}
+
+// A forge allows characters in the name of a branch that can't be seen or turn the direction of a line.
+func TestErrorIsOneLineWithAnyName(t *testing.T) {
+	const branch = "a\u202eb\u200bc\u0085d\u2028e\ufe0ff\u3164g\u034fh"
+	plain := func(err error) {
+		t.Helper()
+		if err == nil || strings.ContainsAny(err.Error(), "\n\u202e\u200b\u0085\u2028\ufe0f\u3164\u034f") {
+			t.Errorf("not one plain line: %q", err)
+		}
+	}
+	for _, kind := range kinds {
+		f := forgetest.New(t, kind)
+		_, err := landing(t, f.Config("worker")).Ref(t.Context(), branch+" ")
+		plain(err)
+		cfg := f.Config("worker")
+		cfg.Repository = branch
+		_, err = forgechange.NewLanding(cfg)
+		plain(err)
+		for _, tc := range []struct {
+			forges, branch, posted, says string
+			refused                      map[string]int
+		}{
+			{"github gitlab", `{}`, "", "the answer for branch", nil},
+			{"github", "", "", "isn't there", nil},
+			{"gitlab", "", "", "doesn't show the branch", nil},
+			{"github gitlab", "ok", `{}`, "no number for", nil},
+			{"gitlab", "ok", `{"iid":7}`, "not as a draft", nil},
+			{"github gitlab", "ok", `{"message":"already exists"}`, "is not in the list", map[string]int{"github": 422, "gitlab": 409}},
+			{"gitlab", "ok", `{"message":"source branch does not exist"}`, "yet: look again", map[string]int{"gitlab": 400}},
+		} {
+			f := forgetest.New(t, kind)
+			f.Around(func(w http.ResponseWriter, r *http.Request, _ http.Handler) {
+				switch {
+				case r.Method == "POST":
+					w.WriteHeader(cmp.Or(tc.refused[kind], http.StatusOK))
+					_, _ = fmt.Fprint(w, tc.posted)
+				case strings.HasSuffix(r.URL.Path, "/pulls") || strings.HasSuffix(r.URL.Path, "/merge_requests"):
+					_, _ = fmt.Fprint(w, "[]")
+				case tc.branch == "" && strings.Contains(r.URL.Path, "a\u202eb"):
+					http.Error(w, `{"message":"404 Branch Not Found"}`, http.StatusNotFound)
+				case tc.branch == "ok":
+					_, _ = fmt.Fprintf(w, `{"ref":%q,"name":%q,"object":{"sha":%q},"commit":{"id":%[3]q}}`, "refs/heads/"+branch, branch, one)
+				default:
+					_, _ = fmt.Fprint(w, `{}`)
+				}
+			})
+			c, seen := landing(t, f.Config("worker")), false
+			_, ref := c.Ref(t.Context(), branch)
+			_, open := c.OpenPR(t.Context(), branch, "t", "")
+			for _, err := range []error{ref, open} {
+				if err != nil {
+					plain(err)
+					seen = seen || strings.Contains(err.Error(), tc.says)
+				}
+			}
+			if !seen && strings.Contains(tc.forges, kind) {
+				t.Errorf("%s: no error says %q: %v, %v", kind, tc.says, ref, open)
+			}
+		}
+	}
+}
+
 // The text of an error may show the forge's answer. The errors within may not, since a caller who checks the text doesn't see them.
 // Every request of every call gets each of these answers once.
 func TestAnswerStaysOutOfInnerErrors(t *testing.T) {
@@ -728,14 +850,14 @@ func TestLandingPauseHasAnEnd(t *testing.T) {
 	for value, want := range map[string]time.Duration{
 		"7200": time.Hour, "9223372036854775807": time.Hour, "99999999999999999999999": time.Hour, "1e400": time.Hour,
 		time.Now().Add(100 * 24 * time.Hour).UTC().Format(http.TimeFormat): time.Hour,
-		"-5": time.Second, "NaN": time.Minute, "soon": time.Minute, "": time.Hour,
+		"-5": time.Second, "NaN": time.Second, "soon": time.Second, "": time.Second, // what can't be read leaves the reset, which is long over
 	} {
 		for _, kind := range kinds {
 			f := forgetest.New(t, kind)
 			f.Around(func(w http.ResponseWriter, _ *http.Request, _ http.Handler) {
 				w.Header().Set("Retry-After", value)
-				w.Header().Set("RateLimit-Reset", "9223372036854775807")
-				w.Header().Set("X-RateLimit-Reset", "9223372036854775807")
+				w.Header().Set("RateLimit-Reset", "1")
+				w.Header().Set("X-RateLimit-Reset", "1")
 				w.Header().Set("X-RateLimit-Remaining", "0")
 				http.Error(w, "Retry later", http.StatusTooManyRequests)
 			})

@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "state",
+  "brief": "desk-supervision/26",
+  "at": "2026-12-29T01:06:04.232870357Z",
+  "by": {
+    "login": "assay-board-writer[bot]",
+    "uid": 319272446,
+    "kind": "app"
+  },
+  "commit": "ebc7b899a3ba9ffca8dbdadba220cef6313613e4",
+  "basis": "recorded",
+  "state": {
+    "to": "implemented",
+    "from": "todo",
+    "why": "delivered"
+  }
+}

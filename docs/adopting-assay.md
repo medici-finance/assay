@@ -258,8 +258,9 @@ finished `assay:install` run hands you a checklist rather than the impression th
    yourself; this is the default. *Records and version pins*: reviewed records of checks and confirmed
    version updates are merged by themselves. *Also low-risk changes*: that, and changes that meet every
    point of one fixed definition; it needs the fleet and does nothing more without it. Everything else
-   waits for you. **A new installation has nothing yet that merges by itself**, so until a lane for your
-   own Apps is set up every answer means *nothing*; you can answer in advance.
+   waits for you. **A new installation has nothing that merges by itself**, so until you set up
+   [the lane for your own Apps](what-merges-without-you.md#the-lane-in-your-repository) every answer means
+   *nothing*; you can answer in advance.
    [`what-merges-without-you.md`](what-merges-without-you.md) has the command to set or
    change it, and what is not there yet on GitLab.
 5. **Branch protection (recommended-but-optional) + board-writer bypass.** If you enable protection
@@ -1401,6 +1402,38 @@ rather than warning and continuing on a sha256 mismatch, but they signal it diff
   the pinned tag, or by `workflow_dispatch` from `main`) and recorded in the public transparency
   log. A missing or failing attestation is the same exit `5`, and no flag skips the check. A
   `deskinstall` taken from an older release runs the checks that release shipped (sha256 only).
+
+#### One command for the operator's own machine
+
+On macOS and Linux, a repository whose `.assay-versions` on main pins `desk-tools-<platform>` (or
+`desk-tools-<platform>.tar.gz`), `statusgen-<platform>` and `qualgen-<platform>` at one release
+installs it with
+
+```bash
+sudo /opt/desk-tools/bin/deskinstall --pinned <checkout>
+```
+
+from any folder. Only the `deskinstall` in that directory does this, not a copy elsewhere. The pin
+is the one on main of the checkout's `origin`, whichever repository that is; the branch and the
+unfinished work in the checkout don't count. Each asset must match its pinned sha256 and carry an
+attestation of the release workflow, the new programs must start, and then the whole directory is
+exchanged in one step: a run that stops earlier leaves the installed release as it was. An older pin
+than the installed release needs `--allow-older`, and so does any other pin when the installed build
+has no place in the release order. One install runs at a time; a second is refused. If a program of
+the installed release is missing or differs, the same command installs the release again. If the
+files match the `MANIFEST.sha256` there, it downloads nothing, checks no signature and says so;
+`make desk-manifest` rewrites that list from whatever is installed, so don't run it to mend a mixed
+directory. git runs as you but without a terminal, so the fetch must work without asking for a
+password. A login shell that closes the descriptors it inherits, as tcsh does, cannot be used: the
+command is refused. After an interrupt the command ends what it started as you before it lets
+another install run. It cannot end a program that left its process group, as `timeout` does; it then
+waits 5 seconds and says that something may still be running. If the commit carries a
+`tools/plugin-sync.sh`, it runs last, as you, with `--repo <checkout> --at <commit>`. sudo drops the
+environment, so `--claude-config-dirs "<dir> ..."` and `--cells-root <dir>` give that script
+`CLAUDE_CONFIG_DIRS` and `CELLS_ROOT`. Exit code 7 says that the release is installed but this sync
+did not finish clean; 5 is a refusal.
+On macOS, a running `cellctl` desk shows one notification with this command for each newly pinned
+release. A program in the directory that the release does not ship is kept as it is.
 
 #### The first `deskinstall` on a clean host — an open gap
 

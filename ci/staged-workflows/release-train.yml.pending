@@ -1,0 +1,1 @@
+New: starts a release by itself when one is due. Goes live together with tools/release/release-train.yml.patch (README Contents).

@@ -119,3 +119,22 @@ func DeskToolsReleasePin(dir, platform string) (tag, artifact string, found bool
 	}
 	return "", "", false
 }
+
+// ReleaseAssetPin reads from raw the pin of the asset a whole install takes for component
+// (desk-tools, statusgen or qualgen) on platform, in each spelling pin files carry. The first
+// spelling found wins; a malformed line is an error, as in ArtifactPinFrom.
+func ReleaseAssetPin(raw []byte, source, component, platform string) (tag, sha string, found bool, err error) {
+	names := []string{component + "-" + platform}
+	switch {
+	case component == deskToolsName:
+		names = DeskToolsPlatformArtifacts(platform)
+	case names[0] == "statusgen-linux-amd64":
+		names = append(names, "statusgen")
+	}
+	for _, name := range names {
+		if tag, sha, found, err = ArtifactPinFrom(raw, source, name); found || err != nil {
+			return tag, sha, found, err
+		}
+	}
+	return "", "", false, nil
+}

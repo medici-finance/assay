@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -87,6 +89,120 @@ func TestRun_OutboundWithheldIdentifierPublicOnlyAndNotOverridable(t *testing.T)
 	t.Setenv(EnvScanOverride, "the operator believes this one is fine")
 	if rc, out := runOutboundPush(t, dir, sha, "example-org/example-k8s"); rc != deskkit.ExitRefused {
 		t.Fatalf("override took a withheld identifier through: rc=%d\n%s", rc, out)
+	}
+}
+
+// outboundBesideFolder is newOutboundPushFixture on a main with the folders b, zz and zz/deep. With a filter the
+// clone lacks folders or files of its main, and nothing in it is damaged: mine starts one commit after that main.
+func outboundBesideFolder(t *testing.T, line, filter string) (dir, sha string) {
+	t.Helper()
+	at := t.TempDir()
+	put := func(p, text string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(at, p)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(at, p), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		runGitT(t, at, "add", ".")
+		runGitT(t, at, "commit", "-m", "docs: change "+filepath.Dir(p))
+	}
+	as := func() {
+		runGitT(t, at, "config", "user.email", "w@test")
+		runGitT(t, at, "config", "user.name", "w")
+	}
+	runGitT(t, at, "init", "-b", "main")
+	runGitT(t, at, "config", "uploadpack.allowFilter", "true")
+	as()
+	put("b/1", "b\n")
+	put("zz/1", "one\n")
+	put("zz/deep/1", "deep\n")
+	source := "file://" + at
+	first := runGitT(t, at, "rev-parse", "HEAD")
+	if filter != "" {
+		put("zz/1", "two\n")
+	}
+	args := []string{"clone", "-q", "--no-local"}
+	if filter != "" {
+		args = append(args, "--filter="+filter)
+	}
+	at = t.TempDir()
+	runGitT(t, at, append(args, source, ".")...)
+	as()
+	runGitT(t, at, "checkout", "-q", "-b", "mine")
+	runGitT(t, at, "update-ref", "refs/remotes/origin/main", first)
+	put("y/1", "y\n") // a folder that the push does change
+	put("notes.txt", "intro\n"+line+"\n")
+	return at, runGitT(t, at, "rev-parse", "HEAD")
+}
+
+// dropObject takes the object that rev names out of the checkout.
+func dropObject(t *testing.T, dir, rev string) {
+	t.Helper()
+	id := runGitT(t, dir, "rev-parse", rev)
+	packs, err := filepath.Glob(filepath.Join(dir, ".git", "objects", "pack", "*.pack"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range packs { // git unpacks only what it does not have
+		aside := filepath.Join(t.TempDir(), "pack")
+		if err := os.Rename(p, aside); err != nil {
+			t.Fatal(err)
+		}
+		raw, err := os.ReadFile(aside)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command("git", "unpack-objects", "-q")
+		cmd.Dir, cmd.Stdin = dir, bytes.NewReader(raw)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+	}
+	if err := os.Remove(filepath.Join(dir, ".git", "objects", id[:2], id[2:])); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A push that cannot be read to the end is refused for what the readable part holds: a pushed line cannot be
+// taken back. Without a finding it is could-not-check, never a pass.
+func TestRun_OutboundChecksWhatCanBeRead(t *testing.T) {
+	t.Setenv(deskkit.EnvWithheldIdentifiers, obPGWithheld)
+	address, withheld := "ping someone.real"+"@"+"corp-mail.dev", "mirrors the "+obPGWithheld+" stream"
+	for name, tc := range map[string]struct{ line, filter, gone string }{
+		"address, intact":                       {address, "", ""},
+		"address, a later folder missing":       {address, "", "HEAD:zz"},
+		"address, an earlier folder missing":    {address, "", "HEAD:b"},
+		"address, a pushed folder missing":      {address, "", "HEAD:y"},
+		"address, clone with a filter":          {address, "tree:1", ""},
+		"address, clone without older files":    {address, "blob:none", ""},
+		"withheld name, intact":                 {withheld, "", ""},
+		"withheld name, a later folder missing": {withheld, "", "HEAD:zz"},
+		"withheld name, clone with a filter":    {withheld, "tree:1", ""},
+		"nothing to find, intact":               {"plain", "", ""},
+		"nothing to find, a folder missing":     {"plain", "", "HEAD:zz"},
+		"nothing to find, clone with a filter":  {"plain", "tree:1", ""},
+		"nothing to find, clone without files":  {"plain", "blob:none", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir, sha := outboundBesideFolder(t, tc.line, tc.filter)
+			if tc.gone != "" {
+				dropObject(t, dir, tc.gone)
+			}
+			want := deskkit.ExitRefused
+			if tc.line == "plain" {
+				want = deskkit.ExitOK
+			}
+			rc, out := runOutboundPush(t, dir, sha, "example-org/example-k8s")
+			if rc != want || want == deskkit.ExitRefused && !strings.Contains(out, "notes.txt:2") {
+				t.Errorf("rc=%d, want %d\n%s", rc, want, out)
+			}
+			unread := tc.filter != "" || tc.gone != ""
+			if said := strings.Contains(out, "outbound check: cannot "); said != unread {
+				t.Errorf("says that it could not read everything: %v, want %v\n%s", said, unread, out)
+			}
+		})
 	}
 }
 
