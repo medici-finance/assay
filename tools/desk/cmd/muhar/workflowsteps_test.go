@@ -95,3 +95,66 @@ func TestWorkflowStepsShowTheReport(t *testing.T) {
 		}
 	}
 }
+
+// TestStagedWorkspaceStepRunsBothLists runs the shell text of the mutation gate in the staged
+// workspace.yml: an open mutation in one list ends the step red, and the other list still runs.
+func TestStagedWorkspaceStepRunsBothLists(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the step runs under bash on Linux")
+	}
+	needGo(t)
+	raw, err := os.ReadFile(filepath.Join(repoRoot(t), "ci/staged-workflows/workspace.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, step, found := strings.Cut(string(raw), "- name: Mutation gate\n        run: |\n")
+	if !found {
+		t.Fatal("the staged workspace.yml has no mutation gate")
+	}
+	bin := muharTestBinary(t)
+	const control = `{"name": "control", "file": "p.txt", "old": "answer=42", "new": "answer=43"}`
+	list := func(more string) string {
+		return `{"test": "grep -q answer=42 p.txt", "control": ` + control + `, "mutations": [` + control + more + `]}`
+	}
+	open := list(`, {"name": "survives", "file": "p.txt", "old": "note", "new": "other"}`)
+	for name, c := range map[string]struct {
+		first, second string
+		code          int
+	}{
+		"clean":           {list(""), list(""), 0},
+		"open in first":   {open, list(""), 3},
+		"open in second":  {list(""), open, 3},
+		"broken in first": {"no list", list(""), 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeFiles(t, dir, map[string]string{
+				"tools/desk/go.mod":              "module example.com/desk\n",
+				"workspace/p.txt":                "answer=42\nnote\n",
+				"workspace/mutations.json":       c.first,
+				"workspace/local/mutations.json": c.second,
+				"bin/go":                         "#!/bin/sh\ncp '" + bin + "' \"$RUNNER_TEMP/muhar\"\n",
+				"step.sh":                        step,
+			})
+			if err := os.Chmod(filepath.Join(dir, "bin/go"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.Command("bash", "-e", filepath.Join(dir, "step.sh"))
+			cmd.Env = append(os.Environ(), "PATH="+filepath.Join(dir, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"), "RUNNER_TEMP="+dir)
+			startIn(cmd, dir)
+			var stdout strings.Builder
+			cmd.Stdout = &stdout
+			_ = cmd.Run()
+			if got := cmd.ProcessState.ExitCode(); got != c.code {
+				t.Errorf("the step ended with %d, want %d\n%s", got, c.code, stdout.String())
+			}
+			want := 2
+			if c.code == 1 {
+				want = 1
+			}
+			if n := strings.Count(stdout.String(), "Totals: "); n != want {
+				t.Errorf("%d lists gave a report, want %d\n%s", n, want, stdout.String())
+			}
+		})
+	}
+}

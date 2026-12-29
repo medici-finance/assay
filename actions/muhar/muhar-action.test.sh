@@ -128,7 +128,7 @@ echo "== exit 0 and exit 3 are read by their counts"
 run_case exit0open "specs/exit0open.json"
 check "NOT CAUGHT behind exit 0 still fails" '[ "$rc" -eq 1 ] && out_is "result=not-caught"'
 run_case exit3clean "specs/exit3clean.json" MUHAR_FAIL_ON_NOT_CAUGHT=false MUHAR_FAIL_ON_COULD_NOT_MUTATE=false
-check "exit 3 with a clean Totals line is could-not-check" '[ "$rc" -eq 1 ] && out_is "result=error" && has "$log" "muhar exited 3"'
+check "exit 3 with a clean Totals line is could-not-check" '[ "$rc" -eq 1 ] && out_is "result=error" && has "$log" "muhar exited 3 for specs/exit3clean.json but its Totals line says that every mutation was caught" && ! has "$log" "no single Totals line"'
 check "and publishes no counts" '! grep -qE "^(not-)?caught=|^could-not-mutate=" "$outf"'
 
 echo "== exit 2 — harness broken"

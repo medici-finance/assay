@@ -17,7 +17,7 @@ var (
 		`\bfailing control\b|\bmakes? the \w+(?: \w+)? fail\b|\b(?:remov|dropp|bypass|accept|omitt)ing\b[^.;|]*\bfails?\b`)
 	failing = regexp.MustCompile(`(?:rc|exit)=\[?[1-9]|FAIL|\bRED\b|(?i)\ball ?red\b|\b(?:caught|killed|mutat\w*|mutants?|planted)\b`)
 	breaks  = regexp.MustCompile(`\s-overlay\s`)
-	// muhar's control is caught also when a fault is not, and it ends with 0: only its count tells
+	// muhar's control is caught also when a fault is not, and before exit code 3 it ended with 0: only its count tells
 	none    = regexp.MustCompile(`(?i)\bpositive control caught\b|\bnot red\b|\b0 (?:fail\w*|mutants?|planted|killed|caught)\b|\b(?:mutants?|planted|killed|caught)\W{1,3}0\b|\bok\|FAIL|\bFAIL\|ok\b`)
 	comment = regexp.MustCompile(`(?m)(?:^|\s)#.*$`)
 )

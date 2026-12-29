@@ -166,7 +166,9 @@ cmd_run() {
 			else
 				status="could-not-check: no Totals line that fits exit $rc"
 				errored=1
-				printf '::error::%s\n' "$(escape_cmd "muhar exited $rc for $spec but printed no single Totals line this action can read — could-not-check, not clean")"
+				why="printed no single Totals line this action can read"
+				[ -z "$t" ] || why="its Totals line says that every mutation was caught, which contradicts that exit code"
+				printf '::error::%s\n' "$(escape_cmd "muhar exited $rc for $spec but $why — could-not-check, not clean")"
 			fi
 			;;
 		2)

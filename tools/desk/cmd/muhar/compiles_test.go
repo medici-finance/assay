@@ -25,8 +25,13 @@ import (
 // unused. muhar reports COULD_NOT_MUTATE for it, so its guard is never tested. The anchor check in
 // anchors_test.go cannot see that, and most specs run in no workflow.
 //
-// The check below type-checks every planted Go edit in memory. It builds and runs nothing, so it can
-// run on every PR.
+// The check below type-checks every planted Go edit in memory, together with the tests of its package.
+// It builds and runs nothing, so it can run on every PR.
+//
+// It is not the compiler. It does not see an initialisation cycle through a function of another file, a
+// changed build constraint, a fault in a go:embed or go:linkname line, a function without a body, a test
+// function with a wrong signature, or a function body in another package that the edit breaks. And it
+// reports an edit that imports a package which the unchanged source does not depend on.
 
 // specEdit is one planted Go edit: the file, its new content and where the edit begins and ends in
 // the old content.
@@ -244,12 +249,16 @@ func (c *typeChecker) problem(p *listedPackage, changed map[string][]byte, all b
 	return t, ""
 }
 
-// outline describes, constant values included, everything another file of the package, or another package, can see of t.
+// outline describes everything that the types of another file of the package, or of another package, can
+// depend on in t. The value of a constant is part of it: an array index or a case needs it.
 func outline(t *types.Package) string {
 	var b strings.Builder
 	for _, name := range t.Scope().Names() {
 		o := t.Scope().Lookup(name)
 		fmt.Fprintln(&b, types.ObjectString(o, nil))
+		if c, ok := o.(*types.Const); ok {
+			fmt.Fprintln(&b, c.Val().ExactString())
+		}
 		if tn, ok := o.(*types.TypeName); ok && !tn.IsAlias() {
 			if named, ok := tn.Type().(*types.Named); ok {
 				for m := range named.Methods() {
@@ -467,6 +476,35 @@ func (c *typeChecker) externalProblem(in, external *listedPackage, t *types.Pack
 	return why
 }
 
+// committedGoEdits counts the Go edits of the lists that git knows, by another way than goEdits: from the
+// index and the plain JSON.
+func committedGoEdits(t *testing.T, root string) int {
+	t.Helper()
+	out, err := exec.Command("git", "-C", root, "ls-files", "-z", "*.json").Output()
+	if err != nil {
+		t.Fatalf("git ls-files: %v", err)
+	}
+	n := 0
+	for _, name := range strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00") {
+		raw, err := os.ReadFile(filepath.Join(root, name))
+		if err != nil {
+			continue // deleted in this worktree
+		}
+		var list map[string]any
+		if json.Unmarshal(raw, &list) != nil || list["test"] == nil {
+			continue // no list that muhar can run
+		}
+		mutations, _ := list["mutations"].([]any)
+		for _, m := range append(mutations, list["control"]) {
+			edit, _ := m.(map[string]any)
+			if file, _ := edit["file"].(string); strings.HasSuffix(file, ".go") {
+				n++
+			}
+		}
+	}
+	return n
+}
+
 // TestSpecMutationsCompile is the class guard: every Go edit of every muhar spec in the repo must
 // compile together with the tests of its package.
 func TestSpecMutationsCompile(t *testing.T) {
@@ -474,12 +512,13 @@ func TestSpecMutationsCompile(t *testing.T) {
 		t.Skip("it checks the build for Linux, and the Linux job does that")
 	}
 	needGo(t)
-	n, problems, err := uncompilable(repoRoot(t))
+	root := repoRoot(t)
+	n, problems, err := uncompilable(root)
 	if err != nil {
 		t.Fatalf("could not check: %v", err)
 	}
-	if n < 100 {
-		t.Fatalf("checked %d edits: the discovery is broken", n)
+	if want := committedGoEdits(t, root); want == 0 || n < want {
+		t.Errorf("checked %d of the %d Go edits in the committed lists: the others are stale (see TestSpecAnchorsLand), or the check loses them", n, want)
 	}
 	for _, p := range problems {
 		t.Errorf("mutation that cannot be tested — %s", p)
@@ -495,11 +534,12 @@ func TestCompileCheckAgreesWithTheCompiler(t *testing.T) {
 	writeFiles(t, root, map[string]string{
 		"go.mod":      "module example.com/m\n\ngo 1.22\n",
 		"sub/sub.go":  "package sub\n\nfunc One() int { return 1 }\n",
-		"p/a.go":      "package p\n\nimport (\n\t\"os\"\n\t\"strings\"\n)\n\nconst size = 2\n\nvar words = []string{\"a\", \"b\"}\n\ntype T struct{ n int }\n\nfunc (t T) Get() int { return t.n }\n\nfunc Up(s string) string {\n\tif s == \"\" {\n\t\treturn os.Args[0]\n\t}\n\treturn strings.ToUpper(s)\n}\n\nfunc Exported() int { return size }\n",
-		"p/b.go":      "package p\n\nimport \"example.com/m/sub\"\n\nvar table = [2]int{0: 1, size - 1: 2}\n\nfunc use() int {\n\tn := T{n: table[0]}.Get() + sub.One()\n\treturn n + len(words)\n}\n",
+		"p/a.go":      "package p\n\nimport (\n\t\"os\"\n\t\"strings\"\n)\n\nconst size = 2\n\nconst Width = 2\n\nvar words = []string{\"a\", \"b\"}\n\ntype T struct{ n int }\n\nfunc (t T) Get() int { return t.n }\n\nfunc Up(s string) string {\n\tif s == \"\" {\n\t\treturn os.Args[0]\n\t}\n\treturn strings.ToUpper(s)\n}\n\nfunc Exported() int { return size }\n\nfunc Count(n int) int { return n }\n",
+		"p/b.go":      "package p\n\nimport \"example.com/m/sub\"\n\nvar table = [2]int{0: 1, size - 1: 2}\n\nfunc use() int {\n\tn := T{n: table[0]}.Get() + sub.One()\n\treturn n + len(words)\n}\n\nfunc wide() [2]int { return [2]int{0: len(words), Width - 1: 2} }\n",
 		"p/tag.go":    "//go:build special\n\npackage p\n\nfunc special() int { return 1 }\n",
-		"p/p_test.go": "package p\n\nimport \"testing\"\n\nfunc TestIn(t *testing.T) {\n\tif use() == 0 || len(Up(\"x\")) != 1 {\n\t\tt.Fatal()\n\t}\n}\n",
-		"p/x_test.go": "package p_test\n\nimport (\n\t\"testing\"\n\n\t\"example.com/m/p\"\n)\n\nfunc TestOut(t *testing.T) {\n\tif p.Exported() == 0 {\n\t\tt.Fatal()\n\t}\n}\n",
+		"q/q.go":      "package q\n\nimport \"example.com/m/p\"\n\nfunc Make() p.T { return p.T{} }\n",
+		"p/p_test.go": "package p\n\nimport \"testing\"\n\nfunc TestIn(t *testing.T) {\n\tif use() == 0 || wide()[0] == 0 || len(Up(\"x\")) != 1 {\n\t\tt.Fatal()\n\t}\n}\n",
+		"p/x_test.go": "package p_test\n\nimport (\n\t\"testing\"\n\n\t\"example.com/m/p\"\n\t\"example.com/m/q\"\n)\n\nfunc TestOut(t *testing.T) {\n\tvar made p.T = q.Make()\n\tif p.Exported() == 0 || made.Get() != 0 {\n\t\tt.Fatal()\n\t}\n\tswitch p.Count(1) {\n\tcase p.Width, 3:\n\t\tt.Fatal()\n\t}\n}\n",
 	})
 	edits := []struct {
 		Mutation
@@ -512,6 +552,10 @@ func TestCompileCheckAgreesWithTheCompiler(t *testing.T) {
 		{Mutation{Name: "no return", File: "p/b.go", Old: "\treturn n + len(words)\n", New: "\t_ = n\n"}, true},
 		{Mutation{Name: "syntax", File: "p/b.go", Old: "return n + len(words)", New: "return n +"}, true},
 		{Mutation{Name: "a constant that another file needs", File: "p/a.go", Old: "size = 2", New: "size = 9"}, true},
+		{Mutation{Name: "a constant that a function of another file needs", File: "p/a.go", Old: "Width = 2", New: "Width = 1"}, true},
+		{Mutation{Name: "a constant that only the external test needs", File: "p/a.go", Old: "Width = 2", New: "Width = 3"}, true},
+		{Mutation{Name: "newer Go than the module says", File: "p/a.go", Old: "return n }", New: "for range func(func() bool) {} {\n\t}\n\treturn n }"}, true},
+		{Mutation{Name: "something new that other files can see", File: "p/a.go", Old: "func Exported()", New: "func Extra() {}\n\nfunc Exported()"}, false},
 		{Mutation{Name: "a type that another file needs", File: "p/a.go", Old: `words = []string{"a", "b"}`, New: "words = 2"}, true},
 		{Mutation{Name: "a field that another file needs", File: "p/a.go", Old: "struct{ n int }", New: "struct{ n string }"}, true},
 		{Mutation{Name: "a method that another file needs", File: "p/a.go", Old: "Get() int", New: "Got() int"}, true},
