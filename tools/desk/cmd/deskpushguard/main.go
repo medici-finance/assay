@@ -167,11 +167,9 @@ func run(args []string, stdin io.Reader, stderr io.Writer) int {
 	var collisions []registerIDCollision
 	for _, ref := range refs {
 		cs, cerr := checkRegisterIDCollisions("", remoteName, ref.branch, ref.localSHA)
-		if cerr != nil {
-			// checkRegisterIDCollisions currently never returns a non-nil error (it fails
-			// open internally); kept so a future stricter variant has somewhere to report.
-			fmt.Fprintf(stderr, "deskpushguard: cannot check %s for register-id collisions: %v — allowing (fail-open)\n", ref.branch, cerr)
-			continue
+		if cerr != nil { // it has looked at the rest, so what it found counts
+			_, _ = fmt.Fprintf(stderr, "deskpushguard: COULD-NOT-CHECK all register ids of %s: %v. Only what could be read was compared, so an id may be claimed twice. "+
+				"Not refusing the push for that (fail-open); `statusgen --lint` finds a double id once both are on one branch.\n", ref.branch, cerr)
 		}
 		collisions = append(collisions, cs...)
 	}

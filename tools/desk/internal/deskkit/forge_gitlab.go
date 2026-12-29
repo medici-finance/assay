@@ -593,6 +593,10 @@ func (g *GitLabForge) GetPullRequest(repo ForgeRepo, number int) (*PullRequest, 
 	out.MergedAt, out.CreatedAt = gitlabTime(mr.MergedAt), gitlabTime(mr.CreatedAt)
 	out.Merged = strings.EqualFold(mr.State, "merged")
 	out.MergeCommitSHA = gitlabMergeCommitSHA(mr.State, mr.MergeCommitSHA, mr.SquashCommitSHA)
+	if out.Merged && mr.MergeUser != nil {
+		by := gitlabAccount(mr.MergeUser.ID, mr.MergeUser.Username)
+		out.MergedBy = &by
+	}
 	return out, nil
 }
 

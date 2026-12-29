@@ -235,6 +235,56 @@ func TestRun_RefusesPushCarryingRegisterIDCollision(t *testing.T) {
 	}
 }
 
+// A folder that does not load hides neither the ids of the pushed change nor those of the other branch, and the
+// check says that it did not see everything.
+func TestRun_RegisterIDsBesideAnUnreadableFolder(t *testing.T) {
+	t.Setenv("DESKPUSHGUARD_FAKE_STATE", "NONE")
+	const said = "COULD-NOT-CHECK all register ids of worker-b-branch"
+	for name, tc := range map[string]struct {
+		theirs, gone string
+		rc           int
+	}{
+		"same id, intact":                       {"F-39", "", deskkit.ExitRefused},
+		"same id, folder of the push missing":   {"F-39", "HEAD:a", deskkit.ExitRefused},
+		"same id, folder of the other missing":  {"F-39", "origin/worker-a-branch:a", deskkit.ExitRefused},
+		"same id, a later folder missing":       {"F-39", "HEAD:zz", deskkit.ExitRefused},
+		"other id, intact":                      {"F-40", "", deskkit.ExitOK},
+		"other id, folder of the push missing":  {"F-40", "HEAD:a", deskkit.ExitOK},
+		"other id, folder of the other missing": {"F-40", "origin/worker-a-branch:a", deskkit.ExitOK},
+		"same id, but its file missing":         {"F-39", "origin/worker-a-branch:docs/streams/findings/2026-08-01-worker-a-finding.md", deskkit.ExitOK},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir, own, _ := newRegisterIDCollisionFixture(t, tc.theirs, "F-39")
+			for _, branch := range []string{"other", own} { // each side has folders before and after its entry
+				if branch == "other" {
+					regIDRunGitT(t, dir, "checkout", "-q", "-b", branch, "origin/worker-a-branch")
+				} else {
+					regIDRunGitT(t, dir, "checkout", "-q", branch)
+				}
+				regIDWriteFile(t, dir, "a/1", branch)
+				regIDWriteFile(t, dir, "zz/1", branch)
+				regIDRunGitT(t, dir, "add", ".")
+				regIDRunGitT(t, dir, "commit", "-m", "docs: add folders")
+			}
+			regIDRunGitT(t, dir, "push", "origin", "other:worker-a-branch")
+			sha := regIDRunGitT(t, dir, "rev-parse", "HEAD")
+			if tc.gone != "" {
+				dropObject(t, dir, tc.gone)
+			}
+			defer chdir(t, dir)()
+			var stderr strings.Builder
+			rc := run([]string{"origin", "https://github.com/example-org/tracker.git"},
+				strings.NewReader("refs/heads/"+own+" "+sha+" refs/heads/"+own+" 0000000000000000000000000000000000000000\n"), &stderr)
+			if rc != tc.rc || strings.Contains(stderr.String(), "claims id") != (tc.rc == deskkit.ExitRefused) {
+				t.Errorf("rc=%d, want %d\n%s", rc, tc.rc, stderr.String())
+			}
+			if strings.Contains(stderr.String(), said) != (tc.gone != "") {
+				t.Errorf("says that it could not read everything: %v\n%s", tc.gone == "", stderr.String())
+			}
+		})
+	}
+}
+
 // TestExtractRegisterID_MatchesStatusgenYAMLSemantics is the #764 item-1 alignment proof:
 // the guard now reads the `id:` the SAME way statusgen's authoritative duplicateIDs gate does
 // (splitFrontmatter + yaml.v3), not the looser unanchored line regex it used before. Each

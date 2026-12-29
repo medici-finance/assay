@@ -13,15 +13,15 @@ import (
 // TreeEntry preserves all entry modes, including symlinks and gitlinks.
 type TreeEntry struct{ Path, Mode, Hash string }
 
-// TreeEntries lists a revision's entries in Git tree order. Complete-tree
-// validation uses the same owner as the existing status preflight, because the
-// upstream TreeWalker otherwise silently truncates on a missing subtree.
+// TreeEntries lists a revision's entries in Git tree order. A
+// folder that cannot be loaded is an error (see treeLoads).
 func (r *Repo) TreeEntries(rev string, recursive, includeTrees bool) ([]TreeEntry, error) {
 	tree, err := r.treeAt(rev)
 	if err != nil {
 		return nil, err
 	}
-	if err := r.treeComplete(tree); err != nil {
+	tree, loads, err := r.watched(tree)
+	if err != nil {
 		return nil, err
 	}
 	walker := object.NewTreeWalker(tree, recursive, nil)
@@ -43,6 +43,9 @@ func (r *Repo) TreeEntries(rev string, recursive, includeTrees bool) ([]TreeEntr
 			continue
 		}
 		entries = append(entries, TreeEntry{Path: name, Mode: fmt.Sprintf("%06o", e.Mode), Hash: e.Hash.String()})
+	}
+	if err := r.unread(loads); err != nil {
+		return nil, err
 	}
 	return entries, nil
 }

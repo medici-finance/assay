@@ -387,7 +387,12 @@ type ghPullWire struct {
 	// MergeCommitSHA is GitHub's `merge_commit_sha`, which on an OPEN pull names a TEST-merge
 	// commit no merge produced; ghPullFromWire keeps it only when Merged is true.
 	MergeCommitSHA string `json:"merge_commit_sha"`
-	Labels         []struct {
+	MergedBy       *struct {
+		Login string `json:"login"`
+		ID    int64  `json:"id"`
+		Type  string `json:"type"`
+	} `json:"merged_by"`
+	Labels []struct {
 		Name string `json:"name"`
 	} `json:"labels"`
 	// Mergeable is GitHub's THREE-state answer rendered as a JSON tri-state: true, false,
@@ -648,7 +653,12 @@ func ghPullFromWire(w ghPullWire) *PullRequest {
 	for _, l := range w.Labels {
 		labels = append(labels, l.Name)
 	}
+	var mergedBy *Account
+	if w.Merged && w.MergedBy != nil {
+		mergedBy = &Account{Login: w.MergedBy.Login, ID: w.MergedBy.ID, Type: w.MergedBy.Type}
+	}
 	return &PullRequest{
+		MergedBy:     mergedBy,
 		Number:       w.Number,
 		State:        w.State,
 		Draft:        w.Draft,

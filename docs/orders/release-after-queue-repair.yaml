@@ -1,0 +1,4 @@
+kind: hold
+items: ["medici-finance/assay:release"]
+until: {merged: "medici-finance/assay#9797"}
+why: No release goes out before the queue repair is merged.
