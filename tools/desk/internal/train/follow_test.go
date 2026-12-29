@@ -683,9 +683,8 @@ func (r *round) approved(t *testing.T) string {
 }
 
 // A review, a dismissal or a push that comes in while the train looks counts too, whichever read it comes
-// with. Not seen are a push that comes with the very last look at the reviews, a `Hold-until:` line written
-// after the last read of the pull request, and a check that turns red after the checks were read. What merges
-// asks for the head and the checks itself, but not for that line.
+// with. Not seen are a push that comes with the very last look at the reviews, and a `Hold-until:` line or a
+// red check that comes after its own last read. What merges asks for the head and the checks again.
 func TestFollowSeesWhatComesMeanwhile(t *testing.T) {
 	state := func(i int, state string) func(*round, string) {
 		return func(r *round, _ string) { r.reviews[i].(map[string]any)["state"] = state }

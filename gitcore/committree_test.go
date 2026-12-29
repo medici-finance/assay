@@ -147,10 +147,10 @@ func TestCommitTreeNames(t *testing.T) {
 	}
 	for _, name := range []string{
 		".git", ".GIT", "git~1", "GIT~1", "git~2", "git~1 ", ".git ", ".git.", ".git. .", ".git:x", ".git::$INDEX_ALLOCATION", ".git ::$INDEX_ALLOCATION",
-		".gitmodules", ".GitModules", ".gitmodules ", ".gitmodules.", ".gitmodules::$DATA", "gitmod~1", "GITMOD~4", "gi7eba~1", "GI7EBA~9", "gi7eb~10", "g~100000",
+		".gitmodules", ".GitModules", ".gitmodules ", ".gitmodules.", ".gitmodules::$DATA", "gitmod~1", "GITMOD~4", "gi7eba~1", "GI7EBA~9", "gi7eb~10", "g~100000", "~1000000",
 		".g\u200cit", "\u200e.git", ".git\ufeff", ".gitmod\u200dules", "a\u206ab",
 		"...", ". ", ".. ", ".:x", " ",
-		"a\nb", "a\rb", "a\tb", "a\x1bb", "a\x7fb", "a\u0085b",
+		"a\nb", "a\rb", "a\tb", "a\x1bb", "a\x7fb", "a\u0085b", "a\xffb", "a\xe2\x80",
 	} {
 		for _, p := range []string{name, name + "/config", "sub/" + name} {
 			if err := commit(p); err == nil || !strings.Contains(err.Error(), "not a plain relative path") {
