@@ -130,8 +130,8 @@ func TestChangedFilesTwice(t *testing.T) {
 	}
 }
 
-// One file added where two of its text go away is in every list of the changes.
-func TestOneOfTwo(t *testing.T) {
+// An added file is in every list of the changes.
+func TestAddedFileIsListed(t *testing.T) {
 	f := gittest.NewFixture(t)
 	r, err := Open(f.Dir)
 	if err != nil {
