@@ -2206,7 +2206,9 @@ without that repository does not know the hold, so put a hold into the repositor
 Who changed the folder is known for changes that reach main through a pull request; main has to be
 protected against direct and forced pushes, and against merges by fast-forward. A dispatch on a pull request (`--pr`) is stopped by a hold on that pull request and on what it is linked to
 or names in a line such as `Issue:` or `Brief:`. If it only mentions something held, or such a line or the linked issues can't be read, `deskdispatch` prints that and goes on.
-GitLab leaves out linked issues that the account may not see and does not say so, so a hold on one of those stops nothing by the link. If the pull request itself can't be read while such an order is in force, nothing is started. A limit lowers the numbers that a desk works from; no dispatch is refused because
+GitLab leaves out linked issues that the account may not see and does not say so, so a hold on one of those stops nothing by the link.
+There the tools compare the addresses of linked issues with `GITLAB_API_BASE`. Set it to the address that the server gives in its own links (its external URL), or linked issues can't be read.
+If the pull request itself can't be read while such an order is in force, nothing is started. A limit lowers the numbers that a desk works from; no dispatch is refused because
 of it, except by the repair admission, and `cellctl` does not read it. After more than ten changes of the folder in a row that
 the driver did not merge, no new work starts until he merges one. A file that does not read and that somebody else
 merged stops new work until then too, also when it is mended. `order-reads` looks at
