@@ -92,6 +92,9 @@ func TestWorkerPod(t *testing.T) {
 			"volumes": [{"name": "work", "emptyDir": {"sizeLimit": "2Gi"}}, {"name": "tmp", "emptyDir": {"sizeLimit": "2Gi"}}]}}`
 	// Where and how a worker is isolated is the cluster owner's choice. What is not set, above, is left to the cluster.
 	placed := strings.NewReplacer(`"spec": {`, `"spec": {"runtimeClassName": "sandboxed", "nodeSelector": {"pool": "jobs"}, `, `"limits": {`, `"limits": {"cpu": "2", `).Replace(want)
+	// A login touches no disk.
+	kept := strings.NewReplacer(`"mountPath": "/tmp"}`, `"mountPath": "/tmp"}, {"name": "memory", "mountPath": "/login"}`,
+		`{"name": "tmp", "emptyDir": {"sizeLimit": "2Gi"}}`, `{"name": "tmp", "emptyDir": {"sizeLimit": "2Gi"}}, {"name": "memory", "emptyDir": {"medium": "Memory", "sizeLimit": "256Mi"}}`).Replace(want)
 	var asked string
 	var got any
 	c := cluster(t, func(w http.ResponseWriter, r *http.Request) {
@@ -105,7 +108,9 @@ func TestWorkerPod(t *testing.T) {
 	s := PodSpec{Name: "a-7", Image: "i", LimitSecs: 9, CPU: "1", Memory: "1Gi", MemoryLimit: "3Gi", Disk: "2Gi", Env: map[string]string{"FLEET_URL": "u"}, Labels: map[string]string{"job": "7"}}
 	at := s
 	at.RuntimeClass, at.NodeSelector, at.CPULimit = "sandboxed", map[string]string{"pool": "jobs"}, "2"
-	for want, s := range map[string]PodSpec{want: s, placed: at} {
+	private := s
+	private.MemoryDir = "/login"
+	for want, s := range map[string]PodSpec{want: s, placed: at, kept: private} {
 		var all any
 		if err := json.Unmarshal([]byte(want), &all); err != nil {
 			t.Fatal(err)
