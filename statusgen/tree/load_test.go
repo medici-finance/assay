@@ -995,6 +995,18 @@ func TestARewordedCheckIsNotAnswered(t *testing.T) {
 	}
 }
 
+// Where the older versions cannot be asked for, the brief says so.
+func TestOlderVersionsThatCannotBeRead(t *testing.T) {
+	r := newRepo(t)
+	r.stream("a", "| 01 | [T a/01](brief-01.md) | 1 | M | implemented | | |")
+	r.write("docs/streams/a/brief-01-a\u0085b.md", briefText("a/01", "")+"\n## Verify\n| # | Command | Expect |\n|---|---|---|\n| 1 | `make a` | exit 0 |\n\n## Evidence\n### x\n"+
+		"| # | Command | Result | Output | Date | Runner |\n|---|---|---|---|---|---|\n| 1 | `make a` | pass exit=0 | sha256:0123456789ab | 2026-01-02 | v[bot] @ 0123456 |\n")
+	r.commit("ran")
+	if tr := r.load(Options{}); !slices.ContainsFunc(tr.Gaps, func(g Gap) bool { return strings.HasPrefix(g.Why, "older versions: ") && !g.Blocks }) {
+		t.Errorf("gaps %+v", tr.Gaps)
+	}
+}
+
 // Which landed changes hold a finished brief's work, and how sure that is.
 // The job's report of a move proves a delivery only when git shows the work and the move.
 func TestReportedDelivery(t *testing.T) {

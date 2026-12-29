@@ -123,13 +123,14 @@ func (s *subject) answer(c fact.Check) []Reason {
 // counted. A run that failed as a whole without saying where has answered every check.
 func (s *subject) found(c fact.Check) ([]Reason, *fact.Event) {
 	k := strings.Join([]string{c.ID, c.Hash(), c.Class, c.Waits, c.Text}, "\x00")
-	f, known := s.outcomes[k]
-	if !known {
-		if f.why, f.run = s.outcome(c); s.outcomes == nil {
-			s.outcomes = map[string]outcome{}
+	f := s.outcomes[k]
+	if f == nil {
+		if f = new(outcome); s.outcomes == nil {
+			s.outcomes = map[string]*outcome{}
 		}
 		s.outcomes[k] = f
 	}
+	s.once(&f.mark, func() { f.why, f.run = s.outcome(c) })
 	return slices.Clone(f.why), f.run
 }
 
@@ -1442,9 +1443,9 @@ func (s *subject) reviewed(fact.Status) []Reason {
 }
 
 // unsureOf names the deliveries of which nobody can say who wrote them.
-func (s *subject) unsureOf() string {
+func unsureOf(of ...merge) string {
 	var which []string
-	for _, m := range s.work() {
+	for _, m := range of {
 		switch {
 		case m.sure:
 		case m.number > 0:
@@ -1493,7 +1494,8 @@ func (s *subject) reviewOf(m merge) (*tree.PR, *tree.Review, []Reason) {
 	}
 	var best *tree.Review
 	var perhaps string
-	for _, r := range last {
+	for _, id := range slices.Sorted(maps.Keys(last)) { // the reason names the same one each time
+		r := last[id]
 		wrote := s.wrote(r.Author, false)
 		switch {
 		case r.State == "CHANGES_REQUESTED":
@@ -1513,7 +1515,7 @@ func (s *subject) reviewOf(m merge) (*tree.PR, *tree.Review, []Reason) {
 	case best != nil:
 		return pr, best, nil
 	case perhaps != "":
-		return pr, nil, unknown("review-unproven", "operator", perhaps+" approved the delivery, and whether they wrote part of it is not known: "+s.unsureOf())
+		return pr, nil, unknown("review-unproven", "operator", perhaps+" approved the delivery, and whether they wrote part of it is not known: "+unsureOf(s.work()...))
 	case stale:
 		return pr, nil, fail("review-stale", "reviewer", "the approval is for an earlier commit than the one that merged")
 	}

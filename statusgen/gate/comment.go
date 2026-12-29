@@ -276,8 +276,9 @@ func (s *subject) voices(on int, scope string) (out []voice, unheard []Reason) {
 		}
 		for _, c := range cs {
 			var said []voice
-			// A linked ruling answers the design question, and cannot speak of work that came after it.
-			ruling, first := s.linked(&c) && (scope == scopeDesign || s.beforeWork(s.spokeAt(&c))), turnedDown(c.Body, s.ours, own)
+			// A linked ruling answers the design question, and cannot speak of work that came after it. Which
+			// merges are the work is what the words about a merge say, so there it is like any other comment.
+			ruling, first := s.linked(&c) && (scope == scopeDesign || scope != scopeMerge && s.beforeWork(s.spokeAt(&c))), turnedDown(c.Body, s.ours, own)
 			if scope == scopeWithdraw || scope == scopeDrop { // a word that ends something is a yes to this only in the line made for it
 				first = !s.alone(&c, hs) && (first || s.stops(c.Body, own))
 			}

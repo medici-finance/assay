@@ -24,7 +24,7 @@ case "$1" in
 changes) echo '{"schema":1,"repos":[{"repo":"acme/app","incomplete":true,"changes":['"$(pr 7 main 2030-01-01T10:00:00Z),$(pr 6 release 2030-01-01T09:00:00Z),$(pr 5 main 2029-12-31T09:00:00Z),$(pr 3 main 2029-12-05T09:00:00Z),$(pr 4 main 2029-11-01T09:00:00Z)"']}]}' ;;
 change) say '"change":{"number":7,"state":"closed","createdAt":"2030-01-01T08:00:00Z","mergedAt":"2030-01-01T10:00:00Z","mergeCommitSha":"c7"}' ;;
 change-commits) if [ -n "$GONE" ]; then echo '{"schema":1,"items":[],"partial":[{"repo":"acme/app","number":7,"reason":"gone"}]}'; exit; fi
-	say '"changeCommits":{"complete":'"${WHOLE:-true}"',"commits":[{"sha":"b","authoredAt":"2030-01-01T07:00:00Z","verified":true},{"sha":"a","authoredAt":"2030-01-01T06:00:00Z","verified":true}]}' ;;
+	say '"changeCommits":{"complete":'"${WHOLE:-true}"',"commits":[{"sha":"b","authoredAt":"'"${BEGAN:-2030-01-01T07:00:00Z}"'","verified":true},{"sha":"a","authoredAt":"'"${BEGAN:-2030-01-01T06:00:00Z}"'","verified":true}]}' ;;
 issue-list) echo '{"schema":1,"repos":[{"repo":"acme/app","incomplete":false,"issues":[]}]}' ;;
 *) echo "deskread: refused: $1" >&2; exit 5 ;;
 esac
@@ -68,6 +68,8 @@ esac
 		{"its commits are not read", old, "", "GONE=1", "", "could-not-check: the commits of #7: gone"},
 		{"they are not read for long", old, late, "GONE=1", strings.Replace(opened, now, late, 1), "the lead time of 1 pull"},
 		{"not all its commits are listed", old, "", "WHOLE=false", opened, "the lead time of 1 pull"},
+		{"its commits are dated after it", old, "", "BEGAN=2030-01-01T10:00:01Z", opened, "the lead time of 1 pull"},
+		{"another repository has one of that number", old + "\n" + strings.Replace(long, `acme/app","pr":2`, `acme/other","pr":7`, 1), "", "", first, "the lead time of 1 pull"},
 		{"a line is broken", old + "\n{", "", "", "", "line 3 of " + timingLog},
 		{"nothing was recorded for a month", long, "", "", first, "could-not-check: #3: "},
 		{"nothing was recorded ever", "", "", "", first[1:], "could-not-check: #3: "},

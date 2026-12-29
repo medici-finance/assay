@@ -387,6 +387,10 @@ func TestExportOf(t *testing.T) {
 	if x := Of(&tree.Tree{Now: now, Streams: []*tree.Stream{s}, Forge: forge}, Sources{Queues: map[fact.ID]Queue{}, Timing: []byte{}}); len(x.Changes) != 1 || x.Unread[partChanges] == "" {
 		t.Errorf("nobody read where one was merged: %+v, unread = %v", x.Changes, x.Unread)
 	}
+	forge.Missing = map[string]string{tree.OlderPRs: "only the last 3 were read"}
+	if x := Of(&tree.Tree{Now: now, Streams: []*tree.Stream{s}, Forge: forge}, Sources{Queues: map[fact.ID]Queue{}, Timing: []byte{}}); !strings.Contains(x.Unread[partChanges], "only the last 3") || !strings.Contains(x.Unread[partChanges], "into which branch") {
+		t.Errorf("nor all of them: unread = %v", x.Unread)
+	}
 }
 
 func TestARunWithAFailedCheckIsExportedAsFailed(t *testing.T) {

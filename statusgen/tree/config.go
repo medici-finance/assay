@@ -365,6 +365,17 @@ func (c *Config) Person(name string) (string, bool) {
 	return "", false
 }
 
+// Lists: the roster names this account now, as a person, an author or an app. One that it keeps as a former
+// one is not among them.
+func (c *Config) Lists(a fact.Actor) bool {
+	if c == nil || c.Bad {
+		return false
+	}
+	is := func(b fact.Actor) bool { return a.Same(b) == fact.Pass }
+	return slices.ContainsFunc(c.Trusted, is) || slices.ContainsFunc(slices.Collect(maps.Values(c.Humans)), is) ||
+		slices.ContainsFunc(slices.Collect(maps.Values(c.Authors)), is)
+}
+
 // Owner is the short name of the bless login, for whom an app works when it is told nothing else.
 func (c *Config) Owner() string {
 	if c == nil || c.Bad || c.Bless.UID == 0 {

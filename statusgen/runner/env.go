@@ -77,9 +77,11 @@ var places = map[string][]string{
 }
 
 // public reports a variable that a check asks for and that is a number, as of a pull request, or only says
-// where a thing is, like DEVENV_PGHOST.
+// where a thing is, like DEVENV_PGHOST. One that is named after a login or a user is neither.
 func public(name, value string) bool {
-	if needs.Input(name) && strings.Trim(value, "0123456789") == "" {
+	if needs.Login(name) {
+		return false
+	} else if needs.Input(name) && strings.Trim(value, "0123456789") == "" {
 		return true
 	}
 	_, name, _ = strings.Cut(name, "_")

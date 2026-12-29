@@ -90,7 +90,8 @@ type Gate struct {
 	people *tree.Config // who is trusted, as of the base: a change cannot appoint its own approver
 
 	signOffs []signOff
-	counted  map[*tree.Brief]Counted
+	counted  map[*tree.Brief]*counting
+	turn     turn
 	subjects map[*tree.Brief]*subject
 	pages    func() *pages // read when somebody asks first
 	titles   func() map[string]map[*tree.Commit]bool
@@ -100,7 +101,7 @@ type Gate struct {
 }
 
 func New(t *tree.Tree) *Gate {
-	g := &Gate{t: t, head: index(t), people: t.Config, gaps: gapsByPath(t), signOffs: signOffs(t.Forge), counted: map[*tree.Brief]Counted{}, subjects: map[*tree.Brief]*subject{}}
+	g := &Gate{t: t, head: index(t), people: t.Config, gaps: gapsByPath(t), signOffs: signOffs(t.Forge), counted: map[*tree.Brief]*counting{}, subjects: map[*tree.Brief]*subject{}}
 	g.pages, g.titles = sync.OnceValue(g.readPages), sync.OnceValue(g.byTitle)
 	if t.Base != nil {
 		g.base, g.people = index(t.Base), t.Base.Config
@@ -125,7 +126,7 @@ func (g *Gate) Each(n int, do func(own *Gate, i int)) {
 	for i := range each {
 		each[i] = *g
 		own := &each[i]
-		own.subjects, own.counted = map[*tree.Brief]*subject{}, map[*tree.Brief]Counted{}
+		own.subjects, own.counted = map[*tree.Brief]*subject{}, map[*tree.Brief]*counting{}
 		wg.Go(func() {
 			for i := int(next.Add(1)) - 1; i < n; i = int(next.Add(1)) - 1 {
 				do(own, i)
@@ -208,39 +209,44 @@ type subject struct {
 type looked struct {
 	merges     []merge
 	mergeWhy   []Reason
-	mergesRead bool
+	mergesRead mark
 	all        []merge
-	workRead   bool
+	workRead   mark
 	landedAll  []merge
-	landedRead bool
+	landedRead mark
 	unlisted   []Reason        // why there may be more merges than deliveries gives
-	vouches    map[string]bool // merges that a person named as this brief's; nil = not looked
-	asksDesign *designAsk
+	vouches    map[string]bool // merges that a person named as this brief's
+	vouchRead  mark
+	asksDesign designAsk
+	designRead mark
 
 	unsettled     []Unsettled
-	unsettledRead bool
+	unsettledRead mark
 	uncompared    []Reason // why there may be more of them
 	unapproved    []Reason
 	agentsRead    bool      // another agent's word on its checks is enough
 	seconded      time.Time // when the approval came that second found
 	settledAt     time.Time // when the one came that settled them
-	compared      *compared
-	editors       *editors
-	outcomes      map[string]outcome
+	compared      compared
+	editors       editors
+	outcomes      map[string]*outcome
 }
 
 type compared struct {
+	mark
 	out []Unsettled
 	why []Reason
 }
 
 type editors struct {
+	mark
 	who []fact.Actor
 	by  []*tree.Commit
 	err error
 }
 
 type outcome struct {
+	mark
 	why []Reason
 	run *fact.Event
 }

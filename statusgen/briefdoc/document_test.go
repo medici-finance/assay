@@ -62,6 +62,9 @@ func TestRiskAnswerQuotedInAList(t *testing.T) {
 	if _, err := ParseFields("holds:\n  - id: Q1\n    why: 'once irreversible: yes is ruled'"); err != nil {
 		t.Errorf("a hold that quotes a risk answer: %v", err)
 	}
+	if _, err := ParseFields("holds:\n- id: Q1\n  why: 'once\n\n  irreversible: yes is ruled'\n-\n  id: Q2\n  why: 'customer: yes'"); err != nil {
+		t.Errorf("holds that begin at the margin: %v", err)
+	}
 	for _, input := range []string{
 		quoted + "why: 'sensitive-data: yes'",
 		"why: 'sensitive-data: yes'\n" + quoted,
@@ -72,6 +75,13 @@ func TestRiskAnswerQuotedInAList(t *testing.T) {
 		"checks:\n  - text: \"a\u2028b\"\nwhy: 'sensitive-data: yes'",
 		"{checks: [], why: 'sensitive-data: yes'}",
 		quoted + "risk: {customer: yes}\nextra:\n  customer: no",
+		quoted + "-x: 'sensitive-data: yes'",
+		quoted + "\"why\": 'sensitive-data: yes'",
+		"holds:\n  - id: Q1\n    why: 'a rule says\nrisk:\n  irreversible: yes'",
+		"checks:\n- id: \"1\"\n  text: \"a rule says\nirreversible: yes\"",
+		"why: 'x\nchecks:\n  sensitive-data: yes'",
+		"why: 'x\nholds:\n  sensitive-data: yes'",
+		"{holds: [], why: 'sensitive-data: yes'}",
 	} {
 		if _, err := ParseFields(input); err == nil {
 			t.Errorf("a risk answer outside the lists was accepted: %q", input)
