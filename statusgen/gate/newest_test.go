@@ -104,6 +104,80 @@ func TestTheNewestPassSaysWhyItDoesNotCount(t *testing.T) {
 	}
 }
 
+// The card says that a check failed, and what a person was asked to do stays open, for as long as the passes
+// since are known not to count. Where the newest of them may count, that is not known.
+func TestARefusedPassHidesNothingBeforeIt(t *testing.T) {
+	bare := func(w *world, b *tree.Brief) {
+		e := w.result(b, fact.Pass, w.Git.Head)
+		e.Run.Checks[0].Output = ""
+		w.add(b, e, verifier)
+	}
+	own := func(w *world, b *tree.Brief) { w.ran(b, builder, "1") }
+	for name, c := range map[string]struct {
+		since []func(*world, *tree.Brief)
+		want  bool
+	}{
+		"nothing":                            {nil, true},
+		"the builder's pass":                 {[]func(*world, *tree.Brief){own}, true},
+		"two of them":                        {[]func(*world, *tree.Brief){own, own}, true},
+		"one without its output before that": {[]func(*world, *tree.Brief){bare, own}, true},
+		"one without its output":             {[]func(*world, *tree.Brief){own, bare}, false},
+		"a pass that counts":                 {[]func(*world, *tree.Brief){func(w *world, b *tree.Brief) { w.ran(b, verifier, "1") }}, false},
+	} {
+		for how, first := range map[string]func(*fact.Event){
+			"a check":             func(*fact.Event) {},
+			"all of it":           func(e *fact.Event) { e.Run.Checks = nil },
+			"blocked, as it read": func(e *fact.Event) { stop(e, fact.Fail); e.Run.Checks[0].Hash = "sha256:before" },
+			"blocked as a whole, as it read": func(e *fact.Event) {
+				e.Run.Checks[0].Hash, e.Run.Blocker = "sha256:before", &fact.Blocker{Kind: "implementation"}
+			},
+			"held for a human act": func(e *fact.Event) {
+				e.Run.Verdict, e.Run.Checks[0].Result, e.Run.Blocker = fact.Held, fact.Held, &fact.Blocker{Kind: "human-action", Ref: "#7"}
+			},
+		} {
+			w := newWorld()
+			b := w.brief("1", func(b *tree.Brief) { b.Gate = "human" })
+			w.deliver(b, builder)
+			e := w.result(b, fact.Fail, w.Git.Head)
+			first(&e)
+			then := *w.add(b, e, verifier)
+			w.push(ada)
+			for _, do := range c.since {
+				do(w, b)
+			}
+			g := New(w.Tree)
+			if then.Run.Verdict == fact.Held {
+				if open := g.OpenActions(b); (len(open) == 1) != c.want {
+					t.Errorf("%s, since it was %s: open are %v", name, how, open)
+				}
+			} else if name == "nothing" && then.Run.Checks != nil && then.Run.Checks[0].Hash == "sha256:before" {
+				continue // it answers nothing that is asked now
+			} else if got := g.Answers(b); len(got) != 1 || got[0].Failed != c.want || c.want && !got[0].At.Equal(then.At) {
+				t.Errorf("%s, since %s failed: %+v, and that was on %s", name, how, got, then.At)
+			}
+		}
+	}
+}
+
+// A run that held the check since is the answer, and no failure.
+func TestAHeldRunEndsAFailure(t *testing.T) {
+	for _, whole := range []bool{false, true} {
+		w := newWorld()
+		b := w.brief("1", nil)
+		w.deliver(b, builder)
+		w.add(b, w.result(b, fact.Fail, w.Git.Head), verifier)
+		e := w.result(b, fact.Held, w.Git.Head)
+		if whole {
+			e.Run.Checks = nil
+		}
+		w.add(b, e, verifier)
+		w.ran(b, builder, "1")
+		if got := New(w.Tree).Answers(b); len(got) != 1 || got[0].Failed {
+			t.Errorf("whole %v: %+v", whole, got)
+		}
+	}
+}
+
 // What came after that pass is the answer, whatever the pass lacks.
 func TestAnAnswerAfterThePassIsTheAnswer(t *testing.T) {
 	for name, c := range map[string]struct {

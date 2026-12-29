@@ -226,8 +226,9 @@ func decisionUnfiled(t *tree.Tree, b *tree.Brief, out say) {
 	if !unasked(t, b) {
 		return
 	}
-	if run := b.State.LastRun; run != nil && run.Run.Outcome() == fact.Pass {
-		out("decision-issue", "a person decides this brief and its last run passed, but the sign-off card is missing: verify-gate-open files it once nothing else is open.")
+	failed := func(c fact.Check) bool { return b.State.Result[c.ID].Result == fact.Fail } // and the last run may leave it out
+	if run := b.State.LastRun; run != nil && run.Run.Outcome() == fact.Pass && !slices.ContainsFunc(b.Checks, failed) {
+		out("decision-issue", "a person decides this brief and its last run passed, but the sign-off card is missing: verify-gate-open files it once that run counts and nothing else is open.")
 		return
 	} else if run != nil && run.Run.Outcome() == fact.Fail {
 		c, known := changedAfter(t, b, run)

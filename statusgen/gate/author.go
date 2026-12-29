@@ -81,13 +81,12 @@ func (s *subject) madeBy(e *fact.Event) (who []fact.Actor) {
 
 // anotherRan: a run by another has a pass of the check as it reads now, which counts, and no run by
 // anybody ended the check in anything but a pass since. A new pass takes nothing away from those before it.
-// is is Fail then, Unknown where such a run may be the author's, and Pass where there is none. unread is
-// what the forge did not say of a run that may be another's. It does not count, and nothing else asks
-// that of a run that does not answer the check now.
-func (s *subject) anotherRan(c fact.Check, byAuthor func(*fact.Event) fact.Result) (is fact.Result, unread []Reason) {
-	is = fact.Pass
+// Only a run with a record of its own is one, and only where it is known that the author did not make it.
+// unread is what the forge did not say of a run that may be another's. It does not count, and nothing else
+// asks that of a run that does not answer the check now.
+func (s *subject) anotherRan(c fact.Check, byAuthor func(*fact.Event) fact.Result) (yes bool, unread []Reason) {
 	if c.Class == "human" || c.Waits != "" {
-		return is, nil
+		return false, nil
 	}
 	runs := s.runs()
 	var stopped time.Time
@@ -98,25 +97,22 @@ func (s *subject) anotherRan(c fact.Check, byAuthor func(*fact.Event) fact.Resul
 		}
 	}
 	for _, e := range runs {
+		if e.Basis != fact.Recorded || byAuthor(e) != fact.Fail {
+			continue
+		}
 		for _, r := range e.Run.Checks {
 			if r.ID != c.ID || r.Hash != c.Hash() || !e.At.After(stopped) {
 				continue
 			}
-			by := byAuthor(e)
-			if by == fact.Pass {
-				continue
-			}
 			why := s.credit(e, c, r)
-			if len(why) == 0 && by == fact.Fail {
-				return by, nil
-			} else if len(why) == 0 {
-				is = by
+			if len(why) == 0 {
+				return true, nil
 			} else if !slices.ContainsFunc(why, func(w Reason) bool { return !NeedsForge(w.Code) }) {
 				unread = append(unread, why...)
 			}
 		}
 	}
-	return is, unread
+	return false, unread
 }
 
 // lastMoment is the latest time that the event may be from: some have only a day.
@@ -172,16 +168,13 @@ func (s *subject) ownPage() (is fact.Result, author fact.Actor, runs []*fact.Eve
 		}
 	}
 	for _, c := range s.b.Checks {
-		by, why := s.anotherRan(c, byAuthor)
-		switch by {
-		case fact.Fail:
-			return by, author, runs, nil
-		case fact.Unknown:
-			is = by
+		yes, why := s.anotherRan(c, byAuthor)
+		if yes {
+			return fact.Fail, author, runs, nil
 		}
 		unread = append(unread, why...)
 	}
-	if is == fact.Pass && !slices.ContainsFunc(p.known, func(a fact.Actor) bool { return same(a, author) == fact.Fail }) {
+	if is == fact.Pass && !slices.ContainsFunc(p.known, func(a fact.Actor) bool { return a.Same(author) == fact.Fail }) {
 		is = fact.Unknown
 	}
 	return is, author, runs, unread
@@ -282,6 +275,16 @@ func (p *proven) accepted() string { return p.name + acceptedThat + p.reason }
 
 // aPerson says the same to everybody else.
 func aPerson(because string) string { return "a person" + acceptedThat + because }
+
+// Unnamed is what the change to verified keeps of the comment, for everybody but the record.
+func Unnamed(why string) string {
+	before, word, kept := strings.Cut(why, byTheRecord)
+	_, reason, said := strings.Cut(word, acceptedThat)
+	if !kept || !said {
+		return why
+	}
+	return before + byTheRecord + aPerson(reason)
+}
 
 // provenHere: the brief became verified, or more, under records and not by the conversion.
 func provenHere(b *tree.Brief) bool {

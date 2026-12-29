@@ -67,6 +67,9 @@ func (g *Gate) Answers(b *tree.Brief) []cards.Answer {
 		if len(why) > 0 {
 			a.Unread = !slices.ContainsFunc(why, func(r Reason) bool { return !NeedsForge(r.Code) })
 			a.Code, a.Failed = why[0].Code, why[0].Code == "check-fail" || why[0].Code == "blocked" && why[0].Result == fact.Fail
+			if e := s.failedLast(c); e != nil && why[0].Result == fact.Fail {
+				a.Failed, a.At, a.Commit = true, e.At.UTC(), e.Commit
+			}
 			about, _ := strings.CutPrefix(why[0].Detail, "check "+c.ID)
 			a.Why = strings.TrimLeft(about, ": ")
 		} else {
@@ -81,6 +84,30 @@ func (g *Gate) Answers(b *tree.Brief) []cards.Answer {
 		out = append(out, a)
 	}
 	return out
+}
+
+// failedLast is the run in which the check failed, if every run since only passed it. The caller knows that
+// none of those counts, and whoever reads the card has to see the failure all the same. A failure of the
+// check in other words is one where something blocked it.
+func (s *subject) failedLast(c fact.Check) *fact.Event {
+	for _, e := range s.runs() {
+		if unexplained(e.Run) {
+			if e.Run.Verdict == fact.Fail {
+				return e
+			}
+			return nil
+		}
+		for _, r := range e.Run.Checks {
+			switch {
+			case r.ID != c.ID || r.Hash != c.Hash() && r.Blocker == nil && e.Run.Blocker == nil:
+			case r.Result == fact.Fail:
+				return e
+			case r.Result != fact.Pass:
+				return nil
+			}
+		}
+	}
+	return nil
 }
 
 func (s *subject) answer(c fact.Check) []Reason {

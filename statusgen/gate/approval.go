@@ -218,8 +218,8 @@ func conditional(reason string) bool {
 
 var conditions = []string{"if", "unless", "until", "till", "once", "provided", "providing", "assuming", "except", "but", "when", "whenever", "while", "after", "before",
 	"pending", "condition", "conditions", "conditional", "conditionally", "contingent", "though", "although", "however", "should", "must", "please",
-	"depending", "waiting", "event", "first", "needed", "rerun", "doubt", "doubts",
-	"as long", "so long", "as soon", "subject to", "in case", "only then", "given that"}
+	"depending", "waiting", "event", "first", "needed", "rerun", "doubt", "doubts", "proviso", "understanding",
+	"as long", "so long", "as soon", "subject to", "in case", "only then", "given that", "for now"}
 
 // noTo reads the words of a no. One that names nothing it could be told by, and no other brief, is
 // about nothing here. Where only the brief is clear, or only a digest, it is about all of the brief.
