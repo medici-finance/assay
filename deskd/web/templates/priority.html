@@ -22,6 +22,7 @@
 <div class="scan"><strong>Delivery pipeline</strong>
 <span>{{.Coverage.Checked}} of {{.Coverage.Repositories}} repositories checked{{if .Coverage.NoBranch}} ({{.Coverage.NoBranch}} without a default branch){{end}} · {{.Coverage.Pulls}} open {{if eq .Coverage.Pulls 1}}PR{{else}}PRs{{end}} scanned</span>
 {{if .Coverage.Unlisted}}<p>{{.Coverage.Unlisted}} {{if eq .Coverage.Unlisted 1}}brief reference has{{else}}brief references have{{end}} no matching board entry. Only confirmed holds count.</p>{{end}}
+{{if .Coverage.Cut}}<p class="warning">{{.Coverage.Cut}} {{if eq .Coverage.Cut 1}}repository has{{else}}repositories have{{end}} more than {{.Coverage.PRCeiling}} open PRs. Only the oldest {{.Coverage.PRCeiling}} were scanned.</p>{{end}}
 {{if .Coverage.Incomplete}}<p class="warning">Some PRs or board records couldn’t be checked. The counts below may be incomplete.</p>{{end}}</div>
 {{end}}
 {{if .Entries}}

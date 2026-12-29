@@ -1163,6 +1163,7 @@ type ChangeDetailJSON struct {
 	State          string       `json:"state"`
 	Draft          bool         `json:"draft,omitempty"`
 	Merged         bool         `json:"merged,omitempty"`
+	CreatedAt      string       `json:"createdAt,omitempty"`
 	MergedAt       string       `json:"mergedAt,omitempty"`
 	MergeCommitSHA string       `json:"mergeCommitSha,omitempty"`
 	HeadSHA        string       `json:"headSha,omitempty"`
@@ -1517,7 +1518,7 @@ func renderItem(kind string, tgt issueTarget, read deskkit.ItemRead) (*ItemResul
 			return nil, deskkit.Unverifiable(fmt.Sprintf("the forge returned no change for %s#%d", tgt.Repo, tgt.Number), nil)
 		}
 		res.Change = &ChangeDetailJSON{
-			State: pr.State, Draft: pr.Draft, Merged: pr.Merged, MergedAt: pr.MergedAt,
+			State: pr.State, Draft: pr.Draft, Merged: pr.Merged, CreatedAt: pr.CreatedAt, MergedAt: pr.MergedAt,
 			MergeCommitSHA: pr.MergeCommitSHA, HeadSHA: pr.HeadSHA, HeadRef: pr.HeadRef,
 			BaseRef: pr.BaseRef, CrossRepo: pr.CrossRepo, ChangedFiles: pr.ChangedFiles,
 			Title: pr.Title, Body: pr.Body, URL: pr.URL, Author: accountJSON(pr.Author),

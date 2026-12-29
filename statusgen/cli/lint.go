@@ -4,7 +4,10 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"unicode"
@@ -80,7 +83,7 @@ func (c *Call) lint() (code, briefs int) {
 		v.Findings = append(v.Findings, c.change(t)...)
 		v.Findings = append(v.Findings, shared(t, root, owner)...)
 		if len(c.Args) == 0 && c.Rev == "" {
-			v.Findings = append(v.Findings, ignored(root)...)
+			v.Findings = append(append(v.Findings, ignored(root)...), c.anchors(root)...)
 		}
 		if c.Landing {
 			v.Landing, v.Findings = c.landing(t, v.Findings)
@@ -132,7 +135,7 @@ func (c *Call) change(t *tree.Tree) []tree.Finding {
 	if t.Base != nil {
 		fs = gate.Transitions(t)
 	}
-	fs = append(fs, gate.Unplaced(t)...)
+	fs = append(append(fs, gate.Unplaced(t)...), gate.ByAuthorAlone(t)...)
 	if t.Forge != nil {
 		fs = append(fs, gate.SecurityReviews(t)...)
 	}
@@ -172,6 +175,22 @@ func ignored(root string) (out []tree.Finding) {
 	}
 	if err != nil && !errors.Is(err, scaffold.ErrNoRepo) {
 		out = append(out, tree.Finding{Rule: "board-ignored", Sev: tree.Notice, Unknown: true, Msg: "whether git ignores what the board job commits: " + err.Error()})
+	}
+	return out
+}
+
+// anchors: the pipeline of a GitLab repository runs scripts from its own job file, which no new
+// release reaches. That is said and stops nothing: the board is as good as before.
+func (c *Call) anchors(root string) (out []tree.Finding) {
+	const rule = "gitlab-anchors"
+	body, err := os.ReadFile(filepath.Join(root, ".gitlab-ci.yml"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return []tree.Finding{{Rule: rule, Sev: tree.Notice, Unknown: true, Msg: "whether the scripts in the job file are this release's: " + err.Error()}}
+	}
+	for _, why := range scaffold.Stale(string(body), cmp.Or(c.Version, "(no version)")) {
+		out = append(out, tree.Finding{Rule: rule, Sev: tree.Notice, Msg: why})
 	}
 	return out
 }
@@ -275,9 +294,10 @@ var conventions = [][2]string{
 }
 
 // lintOnly are the rules that lint itself applies, about more than one loaded tree.
-var lintOnly = [][2]string{
-	{"root-overlap", "Two repositories read together do not claim the same name or stream."},
-	{"board-ignored", "Git lets the board job commit what it writes."},
+var lintOnly = [][3]string{
+	{"root-overlap", "Two repositories read together do not claim the same name or stream.", "fatal"},
+	{"board-ignored", "Git lets the board job commit what it writes.", "fatal"},
+	{"gitlab-anchors", "The scripts inside a GitLab job file are the ones of the running statusgen.", "advisory"},
 }
 
 // enforcementStatus is the block another tool compares byte for byte with the authoring guide.
@@ -298,7 +318,7 @@ func enforcementStatus(c *Call) int {
 		rows = append(rows, fmt.Sprintf("| `gate-%s` | %s | %s |", strings.Join(strings.Fields(r.Names), "`, `gate-"), r.Doc, word))
 	}
 	for _, r := range lintOnly {
-		rows = append(rows, fmt.Sprintf("| `%s` | %s | fatal |", r[0], r[1]))
+		rows = append(rows, fmt.Sprintf("| `%s` | %s | %s |", r[0], r[1], r[2]))
 	}
 	for _, r := range conventions {
 		rows = append(rows, fmt.Sprintf("| `%s` | %s | not enforced |", r[0], r[1]))

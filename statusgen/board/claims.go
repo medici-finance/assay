@@ -2,6 +2,8 @@ package board
 
 import (
 	"cmp"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -41,12 +43,89 @@ func readClaims(t *tree.Tree) Claims {
 	if c.Why = unread(t, "branches"); c.Why != "" {
 		return c
 	}
-	heads, read := cmp.Or(t.Forge, t.Heads).Branches.All()
+	f := cmp.Or(t.Forge, t.Heads)
+	heads, read := f.Branches.All()
 	if !read {
 		c.Why = "the branches were not read"
 		return c
 	}
-	c.Known, c.Stale = true, cmp.Or(unread(t, "prs"), unread(t, tree.OlderPRs))
+	c.Known = true
+	holds, doubts := Holds(t), map[string][]string{}
+	for _, name := range heads {
+		ids := holds(name)
+		if len(ids) == 0 {
+			continue
+		}
+		over, why := finished(t, f, name)
+		for _, id := range ids {
+			if why != "" {
+				doubts[why] = append(doubts[why], string(id))
+			}
+			if !over {
+				c.Branch[id] = name
+			}
+		}
+	}
+	var said []string
+	for _, why := range slices.Sorted(maps.Keys(doubts)) {
+		said = append(said, why+" ("+strings.Join(doubts[why], ", ")+")")
+	}
+	c.Stale = strings.Join(said, "; ")
+	return c
+}
+
+// finished says that the work on a branch is over: no pull request made from it is open, the newest
+// one is merged or closed, and nothing was pushed since. What was merged into another branch than main is
+// still under way there. A branch without a pull request is work that
+// has only begun. The branch of a fork may have any name, so its pull requests say nothing here, and
+// neither does one that was closed unmerged and that nobody of the roster opened. Where something was not
+// read the branch still counts, and why says what.
+func finished(t *tree.Tree, f *tree.Forge, branch string) (over bool, why string) {
+	made, read := f.Made.All()
+	if why = f.Unread(tree.BranchPRs); why != "" || !read {
+		return false, cmp.Or(why, "the pull requests of the branches were not read")
+	}
+	var last tree.BranchPR
+	for _, p := range made {
+		switch {
+		case p.Branch != branch || p.From == "fork":
+		case p.State != "MERGED" && p.State != "CLOSED":
+			return false, ""
+		case p.State == "CLOSED" && !t.Config.Lists(p.Author):
+		case p.Number > last.Number:
+			last = p
+		}
+	}
+	tip := f.Tips[branch]
+	switch {
+	case last.Number == 0:
+		return false, f.Unread(tree.OlderBranchPRs)
+	case last.From != "same":
+		return false, "the forge does not say whose branch pull request #" + strconv.Itoa(last.Number) + " was made from"
+	case tip == "" || last.Commit == "":
+		return false, "the commit that the branch or its pull request ends at was not read"
+	}
+	if !strings.EqualFold(last.Commit, tip) {
+		return false, ""
+	}
+	over = true
+	for _, p := range made { // each of them that brought these commits
+		if p.Branch != branch || p.From != "same" || p.State != "MERGED" || !strings.EqualFold(p.Commit, tip) {
+			continue
+		}
+		switch tree.OnMain(p.Into) {
+		case fact.Pass:
+			return true, ""
+		case fact.Unknown:
+			why = "into which branch pull request #" + strconv.Itoa(p.Number) + " was merged was not read"
+		}
+		over = false
+	}
+	return over, why
+}
+
+// Holds gives a function that names the briefs a branch is for.
+func Holds(t *tree.Tree) func(branch string) []fact.ID {
 	issues := map[int][]fact.ID{}
 	each(t, func(b *tree.Brief) {
 		if b.Placeholder {
@@ -54,16 +133,15 @@ func readClaims(t *tree.Tree) Claims {
 			issues[n] = append(issues[n], b.ID)
 		}
 	})
-	for _, name := range heads {
-		if n := branchIssue(name); n > 0 {
-			for _, id := range issues[n] {
-				c.Branch[id] = name
-			}
-		} else if id := branchBrief(t, name); id != "" {
-			c.Branch[id] = name
+	return func(branch string) []fact.ID {
+		if n := branchIssue(branch); n > 0 {
+			return issues[n]
 		}
+		if id := branchBrief(t, branch); id != "" {
+			return []fact.ID{id}
+		}
+		return nil
 	}
-	return c
 }
 
 func issueNumber(b *tree.Brief) int {

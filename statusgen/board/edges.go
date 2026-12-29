@@ -1,17 +1,18 @@
 package board
 
 import (
-	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/medici-finance/assay/statusgen/fact"
 	"github.com/medici-finance/assay/statusgen/gate"
+	"github.com/medici-finance/assay/statusgen/report/milestone"
 	"github.com/medici-finance/assay/statusgen/tree"
 )
 
 // edgeReasons lists every edge of br that is not satisfied. Feathers advise; the rest hold.
 // semantic: S-eligibility
-func edgeReasons(g judge, t *tree.Tree, br *tree.Brief) []Reason {
+func edgeReasons(g judge, w *milestone.Waits, t *tree.Tree, br *tree.Brief) []Reason {
 	var out []Reason
 	add := func(c Code, ref, typ, why string, state fact.Result, detail string) {
 		if state == fact.Pass {
@@ -47,15 +48,15 @@ func edgeReasons(g judge, t *tree.Tree, br *tree.Brief) []Reason {
 		out = append(out, Reason{Code: Depends, State: state, Ref: dep, Type: "build-dep", Detail: detail, Rerun: again})
 	}
 	for _, e := range br.Gates {
-		state, detail := edgeState(g, t, e.Ref)
+		state, detail := edgeState(g, w, t, e.Ref)
 		add(Gate, e.Ref, e.Type, e.Reason, state, detail)
 	}
 	for _, e := range br.Feathers {
-		state, detail := edgeState(g, t, e.Ref)
+		state, detail := edgeState(g, w, t, e.Ref)
 		add(Feather, e.Ref, e.Type, e.Reason, state, detail)
 	}
 	for _, m := range br.Milestones {
-		state, detail := milestoneState(t, m)
+		state, detail := w.State(m)
 		add(Milestone, m, "behavioural-gate", "", state, detail)
 	}
 	return out
@@ -70,15 +71,15 @@ func startable(p gate.Counted) bool {
 
 const unaccepted = "no check shows that this work made a difference, and no person has accepted it"
 
-func edgeState(g judge, t *tree.Tree, s string) (fact.Result, string) {
+func edgeState(g judge, w *milestone.Waits, t *tree.Tree, s string) (fact.Result, string) {
 	r, ok := tree.ParseRef(s)
 	switch {
 	case !ok:
 		return fact.Unknown, "not a reference to a brief, issue or milestone"
 	case r.Milestone != "":
-		return milestoneState(t, s)
+		return w.State(s)
 	case r.Issue > 0:
-		return issueState(t, t.Issue(s))
+		return issueState(t, s)
 	}
 	b, why := target(t, r)
 	if b == nil {
@@ -93,16 +94,33 @@ func edgeState(g judge, t *tree.Tree, s string) (fact.Result, string) {
 	return fact.Fail, "it is " + string(b.State.Status)
 }
 
-// issueState: only an issue closed as completed is settled. A forge that knows no reasons says
-// none, and there a close is all there is.
-func issueState(t *tree.Tree, n int) (fact.Result, string) {
-	if t.Forge == nil || t.Forge.Issues[n] == nil {
+// issueState: only an issue closed as completed is settled, and only a pull request that was merged into
+// main. A forge that knows no reasons says none, and there a close is all there is.
+func issueState(t *tree.Tree, ref string) (fact.Result, string) {
+	f, n := t.Where(ref)
+	if p := pull(t, ref); p != nil {
+		merged, on := !p.MergedAt.IsZero(), tree.OnMain(p.Into)
+		switch {
+		case merged && on == fact.Unknown:
+			return fact.Unknown, "into which branch the pull request was merged was not read"
+		case merged && on == fact.Fail:
+			return fact.Fail, "the pull request was merged into another branch than main"
+		case merged:
+			return fact.Pass, ""
+		case strings.EqualFold(p.State, "open"):
+			return fact.Fail, "the pull request is open"
+		case strings.EqualFold(p.State, "closed"):
+			return fact.Fail, "the pull request was closed without a merge"
+		}
+		return fact.Unknown, "the state of the pull request was not read"
+	}
+	if f == nil || f.Issues[n] == nil {
 		return fact.Unknown, "the issue was not read"
 	}
-	if t.Forge.Issues[n].State != "closed" {
+	if f.Issues[n].State != "closed" {
 		return fact.Fail, "the issue is open"
 	}
-	states, read := t.Forge.Issues[n].States.All()
+	states, read := f.Issues[n].States.All()
 	if !read || len(states) == 0 || !states[len(states)-1].Closed {
 		return fact.Unknown, "how the issue was closed was not read"
 	}
@@ -110,6 +128,18 @@ func issueState(t *tree.Tree, n int) (fact.Result, string) {
 		return fact.Fail, "the issue was closed as " + why + ", not as completed"
 	}
 	return fact.Pass, ""
+}
+
+// pull is the pull request that ref names, or nil for an issue and for what was not read. One number can
+// mean one of each, so an issue whose read failed for another reason is no pull request.
+func pull(t *tree.Tree, ref string) *tree.PR {
+	f, n := t.Where(ref)
+	if f == nil || f.Issues[n] != nil {
+		return nil
+	} else if why := f.Missing["issue issue "+strconv.Itoa(n)]; why != "" && !strings.Contains(why, tree.IsAChange) {
+		return nil
+	}
+	return f.PRs[n]
 }
 
 func handoffTo(p gate.Counted, consumer fact.ID) *fact.Handoff {
@@ -156,67 +186,4 @@ func receipt(g judge, t *tree.Tree, b *tree.Brief, p gate.Counted, h *fact.Hando
 		return fact.Unknown, "operator", p.Doubt[h.Contract][0].Detail
 	}
 	return fact.Pass, "", ""
-}
-
-// milestoneState: a milestone is reached when every contributor is done, every milestone it
-// requires is reached and it was accepted. Only a receipt proves that, and nothing installed reads
-// one, so no milestone counts as reached. An "accepted" that somebody typed is no proof.
-func milestoneState(t *tree.Tree, s string) (fact.Result, string) {
-	r, ok := tree.ParseRef(s)
-	if !ok || r.Milestone == "" || r.Rev == 0 {
-		return fact.Unknown, "not a versioned milestone reference"
-	}
-	if r.Cell != "" || r.Repo != "" {
-		return fact.Unknown, "the milestone is in another repository"
-	}
-	return reached(t, fmt.Sprintf("%s@%d", r.Milestone, r.Rev), map[string]bool{})
-}
-
-func reached(t *tree.Tree, m string, seen map[string]bool) (fact.Result, string) {
-	if seen[m] {
-		return fact.Fail, m + " depends on itself"
-	}
-	seen[m] = true
-	defer delete(seen, m)
-	rec := milestone(t, m)
-	if rec == nil {
-		return fact.Unknown, "no record of " + m
-	}
-	state, why := fact.Pass, ""
-	worse := func(r fact.Result, w string) {
-		if r != fact.Pass && state != fact.Fail && (state == fact.Pass || r == fact.Fail) {
-			state, why = r, w
-		}
-	}
-	for _, c := range texts(rec["contributes"]) {
-		id, _, _ := strings.Cut(c, "@")
-		if b := t.ByID[fact.ID(strings.Replace(id, ":", "/", 1))]; b == nil {
-			worse(fact.Unknown, "contributor "+c+" was not found")
-		} else if b.State.Status != fact.Done {
-			worse(fact.Fail, string(b.ID)+" is "+string(b.State.Status))
-		}
-	}
-	for _, q := range texts(rec["requires-milestones"]) {
-		r, w := reached(t, q, seen)
-		worse(r, w)
-	}
-	worse(fact.Unknown, "whether "+m+" was accepted could not be checked")
-	return state, why
-}
-
-func milestone(t *tree.Tree, ref string) map[string]any {
-	stream, rest, _ := strings.Cut(ref, ":")
-	id, version, _ := strings.Cut(rest, "@")
-	for _, s := range t.Streams {
-		if s.Name != stream {
-			continue
-		}
-		list, _ := s.Extra["milestones"].([]any)
-		for _, x := range list {
-			if m, _ := x.(map[string]any); m != nil && text(m["id"]) == id && text(m["version"]) == version {
-				return m
-			}
-		}
-	}
-	return nil
 }

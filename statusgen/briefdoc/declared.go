@@ -40,29 +40,7 @@ const MaxScopePaths = 4096
 
 // DeclaredFiles reads only declaration positions in Context's files field.
 // Unsupported declarations are errors, never an accidentally empty input scope.
-func DeclaredFiles(content string) ([]string, error) {
-	return readDeclaredFiles(content, nil)
-}
-
-// DeclaredPath locates an expanded path at the declaration that introduced it.
-type DeclaredPath struct {
-	Path    string
-	Line    int
-	Planned bool
-}
-
-// DeclaredFileLocations reads the same scope as DeclaredFiles and retains
-// authoring annotations. No partial scope is returned on a refusal.
-func DeclaredFileLocations(content string) ([]DeclaredPath, error) {
-	var paths []DeclaredPath
-	_, err := readDeclaredFiles(content, func(p DeclaredPath) { paths = append(paths, p) })
-	if err != nil {
-		return nil, err
-	}
-	return paths, nil
-}
-
-func readDeclaredFiles(content string, location func(DeclaredPath)) (_ []string, err error) {
+func DeclaredFiles(content string) (_ []string, err error) {
 	lineNo := 0
 	defer func() {
 		if refusal, ok := err.(*Refusal); ok {
@@ -212,7 +190,7 @@ func readDeclaredFiles(content string, location func(DeclaredPath)) (_ []string,
 		}
 		listClosed = bulletIndent >= 0 || strings.HasSuffix(line, ".")
 		for _, decl := range paths {
-			expanded, err := ExpandDeclaration(decl.Path)
+			expanded, err := ExpandDeclaration(decl)
 			if err != nil {
 				return nil, err
 			}
@@ -220,9 +198,6 @@ func readDeclaredFiles(content string, location func(DeclaredPath)) (_ []string,
 				if !seen[p] {
 					seen[p] = true
 					out = append(out, p)
-					if location != nil {
-						location(DeclaredPath{Path: p, Line: lineNo, Planned: decl.Planned})
-					}
 				}
 				if len(out) > MaxScopePaths {
 					return nil, refuse("refused: Context files: exceeds declaration limit")
@@ -240,7 +215,6 @@ func readDeclaredFiles(content string, location func(DeclaredPath)) (_ []string,
 }
 
 var (
-	plannedPathAnnotation         = regexp.MustCompile(`(?i)\((?:planned|new|future(?: [^)]*)?)\)`)
 	scopeContextFieldPattern      = regexp.MustCompile(`^(out-of-repo files|[a-z0-9-]+)(?: \([^)]*\))?:`)
 	scopeFilesFieldPattern        = regexp.MustCompile("(?i)^files?[*_`]*(?:\\s*\\([^)]*\\))?[*_`]*\\s*:")
 	scopeOutsideFilesFieldPattern = regexp.MustCompile(`(?i)^files[*_]*(?:\s*\([^)]*\))?[*_]*\s*:`)
@@ -382,7 +356,7 @@ func scopeAnnotation(line string, declared []string) bool {
 
 // declarationLine reads one line's declarations. described reports that the line
 // ended in a description (after " — " or a ':'), which a wrapped line may continue.
-func declarationLine(line string) (paths []DeclaredPath, described bool, err error) {
+func declarationLine(line string) (paths []string, described bool, err error) {
 	for _, sep := range []string{" — "} {
 		if i := strings.Index(line, sep); i >= 0 {
 			line, described = line[:i], true
@@ -392,7 +366,7 @@ func declarationLine(line string) (paths []DeclaredPath, described bool, err err
 	if line == "their tests," {
 		return nil, described, nil
 	}
-	var result []DeclaredPath
+	var result []string
 	for line != "" {
 		line = strings.TrimSpace(line)
 		if line == "their tests," {
@@ -408,13 +382,12 @@ func declarationLine(line string) (paths []DeclaredPath, described bool, err err
 			continue
 		}
 		var p string
-		planned := false
 		// A plain "NEW" marker word directly before a code-span path (#5807),
 		// as in "`a.go` + NEW `b.go`", declares that same path, which does not
 		// exist yet. Only a code span may follow it: "NEW a/b.go" stays refused.
 		if rest, ok := strings.CutPrefix(line, "NEW "); ok {
 			if rest = strings.TrimSpace(rest); strings.HasPrefix(rest, "`") {
-				line, planned = rest, true
+				line = rest
 			}
 		}
 		if strings.HasPrefix(line, "`") {
@@ -422,9 +395,7 @@ func declarationLine(line string) (paths []DeclaredPath, described bool, err err
 			if i < 0 {
 				return nil, false, refuse("refused: unclosed Context files: path quote")
 			}
-			quoted := line[1 : i+1]
-			p, line = TrimScopeAnnotation(quoted), line[i+2:]
-			planned = planned || plannedPathAnnotation.MatchString(quoted[len(p):])
+			p, line = TrimScopeAnnotation(line[1:i+1]), line[i+2:]
 		} else {
 			i, braces := 0, 0
 			for i < len(line) {
@@ -455,7 +426,6 @@ func declarationLine(line string) (paths []DeclaredPath, described bool, err err
 				if i < 0 {
 					return nil, false, refuse("refused: unclosed Context files: annotation")
 				}
-				planned = planned || plannedPathAnnotation.MatchString(line[:i+1])
 				line = strings.TrimSpace(line[i+1:])
 			}
 			// "and tests" names the declaration's tests, never a path.
@@ -465,7 +435,7 @@ func declarationLine(line string) (paths []DeclaredPath, described bool, err err
 			}
 			line = strings.TrimSpace(rest)
 		}
-		result = append(result, DeclaredPath{Path: p, Planned: planned})
+		result = append(result, p)
 		if strings.HasPrefix(line, ":") {
 			described = true
 			break

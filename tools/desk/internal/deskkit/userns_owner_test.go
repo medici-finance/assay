@@ -11,6 +11,12 @@ import (
 	"time"
 )
 
+// ownedHere is HotfixOwnedBy for folders that a test made: the test vouches for the user namespace,
+// and owner, modes and parents are checked by the real rule.
+func ownedHere(uid uint32) HotfixOwnerCheck {
+	return hotfixOwnedByNS(uid, fixIDMaps(identityIDMap, identityIDMap), "linux")
+}
+
 // regression: #6768
 // TestHotfixOwnerUserNS: the hotfix owner check trusts a root-owned file only in the initial
 // user namespace. Under any other uid_map or gid_map the caller can read as uid 0, so the

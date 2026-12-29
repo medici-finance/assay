@@ -41,7 +41,7 @@ _Repo: `o/here`. Other repositories have their own board._
 
 > **Homed in another repository; start them there (1):** a/05 → o/far.
 
-> **Already landed but still open on the board; see below (1):** a/09 → PR #4.
+> **Already landed but still open on the board; the next run records it, or see below (1):** a/09 → PR #4.
 
 > **Held by an open finding (1):** a/08 → F-1.
 

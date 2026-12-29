@@ -282,6 +282,9 @@ func dispatch(o dispatchOpts) error {
 	if err := roleSecretPinHead(admittedHead, plan); err != nil {
 		return err
 	}
+	if err := orderAdmit(o, plan); err != nil {
+		return err
+	}
 	repo, branch, wtName := plan.repo, plan.branch, plan.wtName
 	plan.now, plan.entropy = dispatchClock, dispatchEntropy
 	role := "implement"
@@ -569,9 +572,9 @@ func dispatch(o dispatchOpts) error {
 				"dispatch it must not make. The claim was %s.", stepWorktreeCreate, wtName, wt.stdout, released), nil))
 	}
 	// From here an abort also removes the home this run created (abortHome), so a refused
-	// dispatch leaves no full checkout behind. A resumed worker's adopted home and a
-	// verifier's custody home are never this run's to discard.
-	if !workerResume(o) && !verifierKit(o.kit) {
+	// dispatch leaves no full checkout behind. A resumed worker's adopted home is never this
+	// run's to discard. A verifier's is until its attestation, which names it (step 5).
+	if !workerResume(o) {
 		held.home = home
 	}
 	// IDENTITY, worktree-scoped (#1490). The dispatched agent's worktree must commit under its
@@ -707,6 +710,7 @@ func dispatch(o dispatchOpts) error {
 	var serr error
 	switch {
 	case o.kit == "verifier":
+		held.home = "" // from here on a record may name this home, so no later abort removes it
 		stamp, serr = attestVerifierDispatchFn(o, repo, home)
 	case o.attestWorker:
 		// The worker pre-work attestation (#3056). A failure at create, stamp, close or readback
@@ -732,7 +736,6 @@ func dispatch(o dispatchOpts) error {
 	}
 	if serr != nil {
 		if o.kit == "verifier" {
-			held.home = "" // retained on purpose, and the message below says how to recover it
 			released := held.release()
 			return held.settle(deskkit.Unverifiable(fmt.Sprintf("verifier attestation failed; NO prompt emitted. Claim %s; retained worktree %s for recovery (deskdispatch --attest-verifier --root <home>). Reacquire the original claim before launching a recovered run: %v", released, home, serr), serr))
 		}
@@ -1680,7 +1683,7 @@ type heldClaim struct {
 	repo, phrase string
 	auth         claimAuth
 	// home is the worktree this run created, set once it stands; "" when there is none, when
-	// it must be kept (an adopted or custody home, an attestation-bound one), or once abortHome
+	// it must be kept (an adopted home, or a verifier's from its attestation on), or once abortHome
 	// has handled it. A release that succeeds removes it (abortHome); when the release fails
 	// the home stays, and settle names the exact command that reclaims it.
 	home string

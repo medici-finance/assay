@@ -46,6 +46,9 @@ func TestHeadsRoleTransport(t *testing.T) {
 	if code != 0 || !strings.Contains(out, "feat/queue-01") || !strings.Contains(out, `"complete":true`) {
 		t.Fatalf("complete role heads: exit %d: %s", code, out)
 	}
+	if tip := mustGit(t, work, "rev-parse", "HEAD"); !strings.Contains(out, `"refs/heads/feat/queue-01":"`+tip+`"`) {
+		t.Fatalf("the commit of the branch is missing: %s", out)
+	}
 	if requests.Requests.Load() == 0 || mints != 1 {
 		t.Fatalf("wire custody not exercised: requests=%d mints=%d", requests.Requests.Load(), mints)
 	}

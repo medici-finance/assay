@@ -162,6 +162,9 @@ type PullRequest struct {
 	// predates this field and reads none of it, so its addition changes no existing
 	// behavior.
 	UpdatedAt string
+	// CreatedAt is when the change was opened (RFC3339), EMPTY where the forge did not say so.
+	// Consumer: cmd/deskread's `change` kind, for statusgen's record of lead times.
+	CreatedAt string `json:",omitempty"`
 	// Body is the change's description text — the source of the one link trailer
 	// (`Brief: <stream>/<NN>` / `Issue: #<N>`). Consumer: cmd/deskflip's security lane,
 	// which resolves the owning brief from the trailer and consults the brief's own
@@ -216,6 +219,9 @@ type PullRequest struct {
 	// (forge-neutral brief 33), for statusgen's auto-flip owner check (forge-neutral brief 18). omitempty
 	// keeps every change read that predates this field byte-identical in the golden corpus.
 	MergeCommitSHA string `json:",omitempty"`
+	// MergedBy is the account that merged the change, nil unless the forge named one. Nil is
+	// could-not-check. Consumer: internal/orders, which follows only what the driver merged.
+	MergedBy *Account `json:",omitempty"`
 }
 
 // The two values PullRequest.CrossRepo takes when the forge answered.
@@ -996,6 +1002,12 @@ type OpenChange struct {
 	// stale-approval test, ReviewPredatesHead) reads it per change or fails closed.
 	HeadCommittedAt string `json:",omitempty"`
 }
+
+// OpenChangesCeiling is the most open changes one walk of a repository reads, on every forge. It is
+// a safety bound far above any queue a repository should hold, not a page size: the walk ends where
+// the forge's list ends, and a repository with more than this is reported TruncatedAtCap. It is
+// stated here once; every reader and every message of the walk takes it from here (#6041).
+const OpenChangesCeiling = 1000
 
 // OpenChanges is the result of the bulk open-change read: the changes plus whether the forge
 // holds more than the cap, so the board can state a TRUNCATED population in-band
@@ -2082,7 +2094,8 @@ type Forge interface {
 	// transport or permission failure is an error. Consumers: cmd/deskread's `label-events`
 	// kind (statusgen's label-removal hold) and cmd/issueboard's un-briefed-row classifier.
 	IssueLabelHistory(repo ForgeRepo, number int) (*LabelHistory, error)
-	// ListComments returns the comments/notes on a change or issue, oldest first.
+	// ListComments returns the comments/notes on a change, oldest first: the whole thread, or an
+	// error.
 	ListComments(repo ForgeRepo, number int) ([]Comment, error)
 	// ListCommentsTyped is ListComments for a caller that has STATED which kind of object
 	// `number` names (see TargetKind, GetIssueTyped). ListComments reads a CHANGE's thread
@@ -2094,8 +2107,8 @@ type Forge interface {
 	// which is exactly how an unread precondition becomes a satisfied one. This op routes
 	// on the stated kind, so an issue's thread is read from the issue. Consumer:
 	// cmd/deskclose's two-role superseded lane (freeze rule: it lands with that call site).
-	// An unknown kind is refused rather than defaulted. Unlike ListComments, it returns the
-	// WHOLE thread of either kind or an error — never a first page presented as the thread —
+	// An unknown kind is refused rather than defaulted. It returns the WHOLE thread of either
+	// kind or an error — never a first page presented as the thread —
 	// so an id lookup on the result (cmd/deskmerge's R-5 and cmd/deskclose's R-1 sign-off
 	// reads) can read "not found" as absence.
 	ListCommentsTyped(repo ForgeRepo, number int, kind TargetKind) ([]Comment, error)

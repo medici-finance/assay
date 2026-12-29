@@ -37,29 +37,28 @@ reviewable artifact, not a run.
   and push. This optional standalone workflow is **staged, not live**; promotion
   would add a separate check for changes under those workflow directories or
   `tools/evidence-automerge/`.
-- `evidence-automerge.yml` — the Evidence-PR auto-merge lane. Unlike the other files here
-  this one is **already live**: it was promoted, and the copy in this directory is kept
-  as the reviewable edit surface, because no App may push a `.github/workflows/*`
-  file. The board-writer Environment/poll migration is included in the live
-  file. This copy includes protected completion for already-clean Evidence PRs
-  and is identical to the live workflow; see `tools/evidence-automerge/README.md`.
-  Every change to that lane
-  therefore lands here first, and a maintainer re-promotes it by copying the file over the
-  live one (`cp ci/staged-workflows/evidence-automerge.yml .github/workflows/evidence-automerge.yml`)
-  in a separate maintainer-credentialled commit. Until that copy lands, the merged change
-  is inert: the running workflow is still the old file.
+- `evidence-automerge.yml` — merges reviewed Evidence pull requests and, once switched on,
+  the release App's version pull requests. An older version is **live**. The staged copy
+  replaces it: the release App merges instead of the workflow's own token, which `main`'s
+  list of who can push keeps out; it also runs on every push to `main`; it merges one at a
+  time, retries once, and no longer arms GitHub's auto-merge. **Pending promotion**
+  (`declared-changes.json` mode `pending`), and only after the steps under "Activation" in
+  `tools/evidence-automerge/README.md`. Then
+  `cp ci/staged-workflows/evidence-automerge.yml .github/workflows/evidence-automerge.yml`
+  in a maintainer's commit.
 - `truth-suite.yml` — the standing truth suite (`docs/test-policy.md` § "Standing truth
   suite"): the test corpus plus the release mutation gate, on a nightly schedule and on manual
   dispatch, reporting three-state. **Already live** — promoted to
   `.github/workflows/truth-suite.yml` on 2026-09-10; a change to it is authored here first
   and re-promoted by a maintainer commit. **Pending promotion (#3292):** the staged twin adds
-  `internal/cellop/mutations.json` (the `cellctl` plan/apply guards) to the `mutation-gate`
-  matrix, which no workflow runs today; it was otherwise byte-identical to the live file when
+  `internal/cellop/mutations.json` (the `cellctl` plan/apply guards), and
+  `internal/train/mutations.json` and `internal/repin/mutations.json` (the release train's), to the
+  `mutation-gate` matrix, which no workflow runs today; it was otherwise byte-identical to the live file when
   staged, and `truth-suite.yml.pending` classifies the difference. Because a `pending` twin is
   no longer compared with live by the drift guard, a change made to the live file on main
   after staging would be silently reverted by a bare copy. So promote it in two steps, in a
   maintainer-credentialled commit: first review the full `diff -u` against live and confirm it
-  shows only the cellop matrix line and its comment block (anything else is a live change
+  shows only those three matrix lines, their two comment blocks and two comments on muhar's exit code (anything else is a live change
   made since; re-base the twin on the live file, three-way, before copying), then copy it
   over the live one:
   ```
@@ -68,8 +67,8 @@ reviewable artifact, not a run.
   git commit -m "ci: promote truth-suite.yml"
   git push
   ```
-  Until then the cellop sweep runs only by hand
-  (`cd tools/desk && go run ./cmd/muhar -j 0 -spec internal/cellop/mutations.json`); its
+  Until then these sweeps run only by hand
+  (`cd tools/desk && go run ./cmd/muhar -j 0 -spec internal/cellop/mutations.json`); their
   anchors are still dry-run on every PR by the muhar stale-anchor guard.
 - `loopadmin.yml` — the loopadmin module's test job (graph-execution/20): `gofmt`, `go vet`,
   `go test` and the mutation gate (`go run ./mutate`) from `loopadmin/`, on path triggers for the
@@ -104,6 +103,24 @@ reviewable artifact, not a run.
   carries the sibling module, without which the corroboration guard cannot build a base that
   already has `forgeread/`. The rest of that staged change (the hourly `reconcile` job and the
   board-writer Environment) was promoted with it, as described below.
+- `release-train.yml` — starts `release.yml` by itself when a release is due. The rules are in
+  `tools/desk/internal/train/due.go`; a person still approves every release. **Staged, not
+  live.** It goes live together with `tools/release/release-train.yml.patch`, which makes
+  `release.yml` wait for the smoke test before it asks for approval, and name the person who
+  approved. After the approval it asks the standing orders once more, so that an order that was
+  merged meanwhile holds the release too. The patch also puts the reader of the standing orders (`orders-check`) into the
+  linux-amd64 desk tools, because the house merges no pins without it.
+  Without that patch the train starts nothing. A maintainer promotes both:
+  ```
+  git apply tools/release/release-train.yml.patch
+  git mv ci/staged-workflows/release-train.yml .github/workflows/release-train.yml
+  git rm ci/staged-workflows/release-train.yml.pending
+  git commit -m "ci: activate the release train" -- .github/workflows ci/staged-workflows
+  git push
+  ```
+  It then stands still until the repository variable `ASSAY_RELEASE_TRAIN` is `on`. Any other
+  value stops it again. Before switching it on, check that the environment `release` accepts
+  deployments only from `main` and from protected `v*` tags.
 - `gremlins-daily.yml` — the daily Gremlins mutation sweep (#2647) over the desk tools'
   muhar-spec packages (`tools/gremlins/run.sh`). **Discovery, never a gate**: surviving
   mutants go to the job summary and the uploaded JSON artifact as leads, and survivors in
@@ -163,7 +180,9 @@ reviewable artifact, not a run.
   recursion guard). This job's own GITHUB_TOKEN stays read-only. **Prerequisite (repo-admin
   act):** a release-cutter GitHub App (contents:write; no workflows/actions/administration
   write) with its key wired as the Actions secrets `RELEASE_APP_ID` / `RELEASE_APP_PRIVATE_KEY`
-  (a human may instead point these at the existing board-writer App's `BOARD_APP_*`). Promote it:
+  (a human may instead point these at the existing board-writer App's `BOARD_APP_*`). **Not with the
+  key of the App that merges Evidence:** `evidence-automerge.yml` uses the same two names, and there
+  they may exist only in the Environment `release-app`. Promote it:
   ```
   git mv ci/staged-workflows/release-on-merge.yml .github/workflows/release-on-merge.yml
   git commit -m "ci: activate release-on-merge.yml"
@@ -273,7 +292,7 @@ reference validation finish before the tag or GitHub release is written.
 
 The old reusable `docker-publish.yml` is retired, so it cannot create a second
 approval or an independent image-publication route. Consumers never dispatch an
-image build. `release-on-merge.yml` remains pending and is not activated here.
+image build. `release-on-merge.yml` is dropped (DR-release-by-merge) and is not activated.
 An already-published immutable release cannot acquire metadata later; use a
 complete later release and never move or reuse a published version.
 

@@ -322,6 +322,9 @@ the oracle's active harness on PATH but make its probe return failure. The
 Go binary still has a working stub and must report the missing prerequisite
 through the same failed rows and exit status. Both transcripts remain intact.
 Setting `ASSAY_REQUIRE_BWRAP=1` makes the missing executable a fixture error.
+The same holds inside another sandbox, where bubblewrap ends with `setting up uid
+map: Read-only file system`. A bubblewrap that fails in any other way is not
+treated as missing, so these comparisons still diverge.
 
 ## A pin outside the active harness namespace
 

@@ -19,20 +19,6 @@ func text(v any) string {
 	return fmt.Sprint(v)
 }
 
-func texts(v any) []string {
-	switch x := v.(type) {
-	case []string:
-		return x
-	case []any:
-		out := make([]string, len(x))
-		for i := range x {
-			out[i] = text(x[i])
-		}
-		return out
-	}
-	return nil
-}
-
 func day(s string) (time.Time, bool) {
 	t, err := time.Parse(time.DateOnly, s)
 	return t, err == nil

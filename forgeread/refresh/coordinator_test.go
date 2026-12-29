@@ -1091,6 +1091,18 @@ func TestRefreshReleaseAfterLeave(t *testing.T) {
 	checkReleaseAfterLeave(t)
 }
 
+// firstContext keeps the context of the first question about a caller: in a read, the read's own context.
+type firstContext struct {
+	CallerAuthority
+	once sync.Once
+	ctx  context.Context
+}
+
+func (a *firstContext) Authorize(ctx context.Context, caller Caller, scope mirror.Scope) error {
+	a.once.Do(func() { a.ctx = ctx })
+	return a.CallerAuthority.Authorize(ctx, caller, scope)
+}
+
 func checkReleaseAfterLeave(t *testing.T) {
 	for _, mode := range []string{"admission", "caller", "epoch", "deadline", "freshness"} {
 		t.Run(mode, func(t *testing.T) {
@@ -1101,6 +1113,8 @@ func checkReleaseAfterLeave(t *testing.T) {
 				ctx, cancel = context.WithTimeout(ctx, 50*time.Millisecond)
 				defer cancel()
 			}
+			read := &firstContext{CallerAuthority: f.auth}
+			f.c[0].authority = read
 			f.c[0].gate = afterLeaveGate{Gate: f.gate, after: func() {
 				switch mode {
 				case "admission":
@@ -1112,7 +1126,8 @@ func checkReleaseAfterLeave(t *testing.T) {
 					current.AccessEpoch = "revoked-epoch"
 					f.auth.set(current)
 				case "deadline":
-					<-ctx.Done()
+					// The caller's context ends a moment before the read's own, which is made from it.
+					<-read.ctx.Done()
 				case "freshness":
 					f.clock.step(2 * time.Minute)
 				}

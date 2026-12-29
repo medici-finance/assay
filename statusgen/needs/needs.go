@@ -68,7 +68,11 @@ const FolderNames = "ASSAY_INPUT_"
 var (
 	folderRe = regexp.MustCompile(`^ASSAY_INPUT_[A-Z][A-Z0-9_]{0,31}$`)
 	loginRe  = regexp.MustCompile(`TOKEN|SECRET|PASSW|CREDENTIAL|PRIVATE|_KEY$`)
+	userRe   = regexp.MustCompile(`USER(NAME|_ID)?$|LOGIN|PASS|PWD|_PIN$`)
 )
+
+// Login reports a variable whose name says that it holds a login or who logs in.
+func Login(name string) bool { return loginRe.MatchString(name) || userRe.MatchString(name) }
 
 // Folder reads NAME=dir or NAME=map; ok is false for any entry that asks for no folder.
 func Folder(entry string) (name, kind string, ok bool) {
@@ -203,13 +207,9 @@ func Of(script string, known []string) Needs {
 					n.Vars = append(n.Vars, v)
 				}
 			}
-			for _, r := range known {
-				if beside(w.live, r) && !slices.Contains(n.Repos, r) {
-					n.Repos = append(n.Repos, r)
-				}
-			}
 		}
 	}
+	n.beside(cmds, known)
 	n.Paths = paths(cmds)
 	n.Home = n.Home && !ownHome
 	slices.Sort(n.Things)
@@ -297,15 +297,62 @@ func variables(s string) (out []string) {
 	}
 }
 
-// beside reports ../name as a path, or the end or the middle of one.
-func beside(s, name string) bool {
+// beside adds the known repositories that cmds reach, also through a variable that the script itself
+// sets and through a script handed to a shell.
+func (n *Needs) beside(cmds [][]word, known []string) {
+	is := values(cmds)
+	for _, cmd := range cmds {
+		if name, args := called(cmd); name != "" {
+			for _, more := range inner(path.Base(name), args) {
+				n.beside(commands(more), known)
+			}
+		}
+		for _, w := range cmd {
+			at := []string{w.live}
+			for name, of := range is {
+				for _, v := range of {
+					if s := strings.NewReplacer("${"+name+"}", v, "$"+name, v).Replace(w.live); s != w.live {
+						at = append(at, s)
+					}
+				}
+			}
+			for _, r := range known {
+				if !slices.Contains(n.Repos, r) && slices.ContainsFunc(at, func(s string) bool { return reaches(s, r) }) {
+					n.Repos = append(n.Repos, r)
+				}
+			}
+		}
+	}
+}
+
+// values are what a script sets its variables to: NAME=value, and each word of a for loop.
+func values(cmds [][]word) map[string][]string {
+	out := map[string][]string{}
+	for _, cmd := range cmds {
+		if len(cmd) > 3 && cmd[0].text == "for" && cmd[2].text == "in" {
+			for _, w := range cmd[3:] {
+				out[cmd[1].text] = append(out[cmd[1].text], w.text)
+			}
+		}
+		for _, w := range cmd {
+			if name, value, _ := strings.Cut(w.text, "="); assignment(w.text) {
+				out[name] = append(out[name], value)
+			}
+		}
+	}
+	return out
+}
+
+// reaches reports ../name as a path, as the end or the middle of one, or as the default of a
+// variable, ${X:-../name}.
+func reaches(s, name string) bool {
 	for {
 		i := strings.Index(s, "../"+name)
 		if i < 0 {
 			return false
 		}
 		before, after := s[:i], s[i+3+len(name):]
-		if (before == "" || strings.ContainsAny(before[len(before)-1:], "/=:,")) && (after == "" || strings.ContainsAny(after[:1], "/:,;")) {
+		if (before == "" || strings.ContainsAny(before[len(before)-1:], "/=:,-+")) && (after == "" || strings.ContainsAny(after[:1], "/:,;}")) {
 			return true
 		}
 		s = after

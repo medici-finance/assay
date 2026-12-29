@@ -57,6 +57,31 @@ func TestWhatOtherToolsReadOfABrief(t *testing.T) {
 	}
 }
 
+func TestABriefIsNamedByOneFile(t *testing.T) {
+	r := newRepo(t)
+	r.write("docs/streams/old/README.md", "---\nstream: old\ntitle: Old\nserves: app\nstatus: active\npriority: P1\nrepo: acme/app\n---\n# Old\n\n## Briefs\n\n| # | Brief | Wave | Status | Verified | Reviewed |\n|---|---|---|---|---|---|\n| 01 | [One](brief-01-one.md) | 1 | done | - | - |\n")
+	r.write("docs/streams/old/brief-01-one.md", "# One\n\nIt has no fields.\n")
+	r.write("docs/streams/old/brief-02-two.md", strings.Replace(brief("02", "depends: []\n"), "acme:app:alpha:02", "acme:app:old:02", 1))
+	r.commit(worker, "add a stream with a table")
+	for ref, want := range map[string]string{"old/01": `"schema": "legacy"`, "old/02": `"row": null`, "alpha/01": `"schema": "brief-v2"`} {
+		if code, out, errs := r.run("brief", ref); code != Yes || !strings.Contains(out, want) || strings.Contains(out, `"row": null`) != (ref == "old/02") {
+			t.Errorf("%s: exit %d\n%s%s", ref, code, out, errs)
+		}
+	}
+	code, out, errs := r.run("brief", "alpha/01", "alpha/77", "old/01")
+	if code != Unchecked || out != "" || !strings.Contains(errs, "there is no brief alpha/77") || !strings.Contains(errs, "alpha/01 was found, in docs/streams/alpha/brief-01-one.md") || !strings.Contains(errs, "old/01 was found") {
+		t.Errorf("one that is not there: exit %d\n%s%s", code, out, errs)
+	}
+	r.write("docs/streams/old/brief-01-again.md", "# Again\n")
+	r.write("docs/streams/old/brief-012-far.md", "# Another number\n")
+	r.write("docs/streams/alpha/brief-01.md", brief("01", "depends: []\n"))
+	for ref, want := range map[string]string{"old/01": "docs/streams/old/brief-01-again.md, docs/streams/old/brief-01-one.md", "alpha/01": "docs/streams/alpha/brief-01-one.md, docs/streams/alpha/brief-01.md"} {
+		if code, out, errs := r.run("brief", ref); code != Unchecked || out != "" || !strings.Contains(errs, want) {
+			t.Errorf("two files are %s: exit %d\n%s%s", ref, code, out, errs)
+		}
+	}
+}
+
 func TestWhichChangeTheConsumersAreAskedOf(t *testing.T) {
 	r := newRepo(t)
 	page, before := "docs/streams/alpha/brief-01-one.md", r.git("rev-parse", "HEAD")
@@ -235,7 +260,7 @@ func TestEveryTurnHasItsWord(t *testing.T) {
 
 func TestTheBoardIsOnlyCompared(t *testing.T) {
 	r := newRepo(t)
-	for _, flag := range []string{"--check", "--dry-run"} {
+	for _, flag := range strings.Fields(strings.Repeat("--check --dry-run ", 8)) { // the README is out of date too, and comes after it
 		if code, out, errs := r.run(flag); code != No || out != "" || !strings.Contains(errs, "STATUS.md is out of date") || r.read("STATUS.md") != "old\n" {
 			t.Errorf("%s: exit %d %s%s", flag, code, out, errs)
 		}

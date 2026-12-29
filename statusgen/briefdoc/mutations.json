@@ -22,14 +22,14 @@
     {
       "name": "misplaced risk: a risk answer nested under another key is no longer refused",
       "file": "briefdoc/document.go",
-      "old": "\t\tif found, ok := misplacedRiskKey(v); ok {",
-      "new": "\t\tif found, ok := misplacedRiskKey(v); false && ok {"
+      "old": "\t\tif found, ok := findKey(v, isRiskKey); ok {",
+      "new": "\t\tif found, ok := findKey(v, isRiskKey); false && ok {"
     },
     {
-      "name": "misplaced risk: the nested walk skips sequences",
+      "name": "misplaced risk, invisible key: the nested walk skips sequences",
       "file": "briefdoc/document.go",
-      "old": "\tcase []interface{}:\n\t\tfor _, child := range x {\n\t\t\tif found, ok := misplacedRiskKey(child); ok {",
-      "new": "\tcase []string:\n\t\tfor _, child := range x {\n\t\t\tif found, ok := misplacedRiskKey(child); ok {"
+      "old": "\tcase []interface{}:\n\t\tfor _, child := range x {\n\t\t\tif found, ok := findKey(child, bad); ok {",
+      "new": "\tcase []string:\n\t\tfor _, child := range x {\n\t\t\tif found, ok := findKey(child, bad); ok {"
     },
     {
       "name": "misplaced risk: risk-key matching becomes case-sensitive",
@@ -64,8 +64,8 @@
     {
       "name": "invisible key: a key containing a non-printing character is no longer refused",
       "file": "briefdoc/document.go",
-      "old": "\tif found, ok := invisibleKey(map[string]interface{}(values)); ok {",
-      "new": "\tif found, ok := invisibleKey(map[string]interface{}(values)); false && ok {"
+      "old": "\tif found, ok := findKey(map[string]interface{}(values), invisibleText); ok {",
+      "new": "\tif found, ok := findKey(map[string]interface{}(values), invisibleText); false && ok {"
     },
     {
       "name": "invisible key: format and other non-graphic characters are no longer treated as invisible",
@@ -88,20 +88,14 @@
     {
       "name": "invisible key: the walk does not descend into nested string-keyed mappings",
       "file": "briefdoc/document.go",
-      "old": "\t\t\tif hasInvisible(k) {\n\t\t\t\treturn k, true\n\t\t\t}\n\t\t\tif found, ok := invisibleKey(child); ok {",
-      "new": "\t\t\tif hasInvisible(k) {\n\t\t\t\treturn k, true\n\t\t\t}\n\t\t\tif found, ok := invisibleKey(child); false && ok {"
+      "old": "\t\t\tif bad(k) {\n\t\t\t\treturn k, true\n\t\t\t}\n\t\t\tif found, ok := findKey(child, bad); ok {",
+      "new": "\t\t\tif bad(k) {\n\t\t\t\treturn k, true\n\t\t\t}\n\t\t\tif found, ok := findKey(child, bad); false && ok {"
     },
     {
       "name": "invisible key: keys of a mapping with non-string keys are not checked",
       "file": "briefdoc/document.go",
-      "old": "if s, ok := k.(string); ok && hasInvisible(s) {",
-      "new": "if s, ok := k.(string); false && ok && hasInvisible(s) {"
-    },
-    {
-      "name": "invisible key: the walk skips sequences",
-      "file": "briefdoc/document.go",
-      "old": "\tcase []interface{}:\n\t\tfor _, child := range x {\n\t\t\tif found, ok := invisibleKey(child); ok {",
-      "new": "\tcase []string:\n\t\tfor _, child := range x {\n\t\t\tif found, ok := invisibleKey(child); ok {"
+      "old": "if s, ok := k.(string); ok && bad(s) {",
+      "new": "if s, ok := k.(string); false && ok && bad(s) {"
     },
     {
       "name": "key folding: risk-key matching lower-cases instead of case folding",
@@ -436,8 +430,8 @@
     {
       "name": "#2684 review S1: CodeSpan closes an N-tick fence on a single backtick (it drifts from statusgen's lift)",
       "file": "briefdoc/verification.go",
-      "old": "\tfence := strings.Repeat(\"`\", ticks)\n\trest := s[start+ticks:]\n\tend := strings.Index(rest, fence)\n\tif end < 0 {\n\t\treturn strings.TrimSpace(rest)",
-      "new": "\tfence := \"`\"\n\trest := s[start+ticks:]\n\tend := strings.Index(rest, fence)\n\tif end < 0 {\n\t\treturn strings.TrimSpace(rest)"
+      "old": "\tfence := strings.Repeat(\"`\", ticks)\n\trest := s[start+ticks:]\n\tend := strings.Index(rest, fence)\n\tif end < 0 {\n\t\treturn s[:start], rest, \"\", false",
+      "new": "\tfence := \"`\"\n\trest := s[start+ticks:]\n\tend := strings.Index(rest, fence)\n\tif end < 0 {\n\t\treturn s[:start], rest, \"\", false"
     },
     {
       "name": "#3147 A2: the : builtin is no longer a no-op",

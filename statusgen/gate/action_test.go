@@ -168,3 +168,47 @@ func TestOpenActionsAreListedOnce(t *testing.T) {
 		t.Errorf("nobody signs: %+v", got)
 	}
 }
+
+// What a pass asks of a person stays open while no later run counts, whatever other pass does not count either.
+func TestWhatARefusedPassAsksOfAPerson(t *testing.T) {
+	pass := func(by fact.Actor, ref string) func(*world, *tree.Brief) {
+		return func(w *world, b *tree.Brief) {
+			e := w.result(b, fact.Pass, w.Git.Head)
+			if e.By = by; ref != "" {
+				e.Run.Blocker = &fact.Blocker{Kind: "human-action", Ref: ref}
+			}
+			w.add(b, e, by)
+		}
+	}
+	more := func(w *world, b *tree.Brief) { w.deliver(b, builder) }
+	fails := func(w *world, b *tree.Brief) { w.add(b, w.result(b, fact.Fail, w.Git.Head), builder) }
+	for name, c := range map[string]struct {
+		does []func(*world, *tree.Brief)
+		want string
+	}{
+		"one":                               {[]func(*world, *tree.Brief){pass(builder, "#31")}, "#31"},
+		"after one that asks nothing":       {[]func(*world, *tree.Brief){pass(builder, ""), pass(builder, "#31")}, "#31"},
+		"before one that asks nothing":      {[]func(*world, *tree.Brief){pass(builder, "#31"), pass(builder, "")}, "#31"},
+		"the newest of two":                 {[]func(*world, *tree.Brief){pass(builder, "#30"), pass(builder, "#31")}, "#31"},
+		"before the work changed":           {[]func(*world, *tree.Brief){pass(verifier, ""), pass(verifier, "#31"), more}, "#31"},
+		"both before the work changed":      {[]func(*world, *tree.Brief){pass(verifier, "#30"), pass(verifier, "#31"), more}, "#31"},
+		"after one that counts":             {[]func(*world, *tree.Brief){pass(verifier, ""), pass(builder, "#31")}, ""},
+		"before one that counts":            {[]func(*world, *tree.Brief){pass(builder, "#31"), pass(verifier, "")}, ""},
+		"before one that fails":             {[]func(*world, *tree.Brief){pass(builder, "#31"), fails}, ""},
+		"and one that counts asks it again": {[]func(*world, *tree.Brief){pass(builder, "#30"), pass(verifier, "#31")}, "#31"},
+	} {
+		w := newWorld()
+		b := w.brief("1", func(b *tree.Brief) { b.Gate = "human" })
+		w.deliver(b, builder)
+		for _, do := range c.does {
+			do(w, b)
+		}
+		got := ""
+		for _, a := range New(w.Tree).OpenActions(b) {
+			got += a.Ref
+		}
+		if got != c.want {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
+	}
+}

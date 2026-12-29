@@ -6,6 +6,8 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+
+	"github.com/medici-finance/assay/gitcore"
 )
 
 // Refuse external checkout programs before materializing the tracking tree.
@@ -74,4 +76,32 @@ func checkoutVerifierTracking(root, revision string) error {
 	}
 	_, err = verifierGit(root, conversion.args("checkout", "--detach", revision)...)
 	return err
+}
+
+// setVerifierTrackingMain makes main, the admitted origin/main of the source checkout, the only
+// remote-tracking ref of a clone of that checkout. The clone recorded the checkout's local
+// branches as those of origin: an older local main would hide work that has landed, and one that
+// is ahead would count work that has not.
+func setVerifierTrackingMain(root, main string) error {
+	g, err := gitcore.Open(root)
+	if err != nil {
+		return Unverifiable("cannot open the tracking clone", err)
+	}
+	// The snapshot lists origin/HEAD too, which is a symbolic ref, and each deletion takes the
+	// named ref alone, never its target.
+	refs, err := g.ReferenceSnapshot()
+	if err != nil {
+		return Unverifiable("cannot list the refs of the tracking clone", err)
+	}
+	for _, ref := range refs {
+		if strings.HasPrefix(ref.Name, "refs/remotes/") {
+			if err := g.DeleteLocalRef(ref.Name); err != nil {
+				return Unverifiable("cannot drop a local branch that the tracking clone took for one of origin", err)
+			}
+		}
+	}
+	if ref, err := g.UpdateRemoteTracking("origin", "refs/heads/main", main); err != nil || ref != "refs/remotes/origin/main" {
+		return Unverifiable("cannot set origin/main of the tracking clone", err)
+	}
+	return nil
 }

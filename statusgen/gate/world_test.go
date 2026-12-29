@@ -327,3 +327,8 @@ func last[T any](l tree.List[T]) *T { items, _ := l.All(); return &items[len(ite
 func first[T any](l tree.List[T]) *T { items, _ := l.All(); return &items[0] }
 
 func fmtInt(n int64) string { return fmt.Sprint(n) }
+
+// Refused reports whether findings stop a change.
+func Refused(fs []tree.Finding) bool {
+	return slices.ContainsFunc(fs, func(f tree.Finding) bool { return f.Sev == tree.Problem })
+}

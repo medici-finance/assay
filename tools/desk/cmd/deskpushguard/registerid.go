@@ -40,6 +40,7 @@
 package main
 
 import (
+	"cmp"
 	"errors"
 	"sort"
 	"strings"
@@ -258,10 +259,12 @@ func remoteHeadLiveness(dir, remoteName, remoteRef string) refLiveness {
 // search so an UPDATE push never flags itself against its own prior state.
 //
 // Fails open (nil, nil) on any ambiguity: no remote name, the remote's main unresolvable,
-// localSHA not a well-formed object id or not resolvable, or a git error partway through —
-// per-branch and per-file errors just skip that branch/file rather than aborting the whole
-// check. foreigncommit.go's check, run on the same push, reports the unresolvable-base case
-// as COULD-NOT-CHECK, so this silence is never the only word on it.
+// or localSHA not a well-formed object id or not resolvable. foreigncommit.go's check, run on
+// the same push, reports the unresolvable-base case as COULD-NOT-CHECK, so this silence is
+// never the only word on it.
+//
+// A git error partway through skips only what could not be read. The collisions found in the
+// rest are returned, and with them the first such error, which the caller has to announce.
 func checkRegisterIDCollisions(dir, remoteName, ownBranch, localSHA string) ([]registerIDCollision, error) {
 	if !shaRe.MatchString(localSHA) {
 		return nil, nil
@@ -295,9 +298,8 @@ func checkRegisterIDCollisions(dir, remoteName, ownBranch, localSHA string) ([]r
 	// filtering, so this filters to inRegisterDir client-side below instead — the same
 	// tradeoff deskscanbody's brief-03 migration made for its own repo-wide diff.
 	changes, derr := repo.DiffNameStatus(originMain, localSHA)
-	if derr != nil {
-		return nil, nil
-	}
+	unread := derr // the first of what could not be read
+	changes = gitcore.PartRead(changes, derr)
 
 	ownIDs := map[string]string{} // id -> own path
 	for _, c := range changes {
@@ -309,7 +311,8 @@ func checkRegisterIDCollisions(dir, remoteName, ownBranch, localSHA string) ([]r
 		}
 		content, cerr := repo.FileAt(localSHA, c.Path)
 		if cerr != nil {
-			continue // fail open on this file
+			unread = cmp.Or(unread, cerr)
+			continue
 		}
 		if id := extractRegisterID(content); id != "" {
 			// #189: only NEW ids are claims. An id already present on origin/main in this same
@@ -322,12 +325,12 @@ func checkRegisterIDCollisions(dir, remoteName, ownBranch, localSHA string) ([]r
 		}
 	}
 	if len(ownIDs) == 0 {
-		return nil, nil
+		return nil, unread
 	}
 
 	remoteBranches, berr := remoteBranchNames(repo)
 	if berr != nil {
-		return nil, nil
+		return nil, cmp.Or(unread, berr)
 	}
 	// originAncestors backs the "is b already merged into origin/main" test below with an
 	// O(1) set-membership lookup instead of a fresh gitcore.IsAncestor call per branch — the
@@ -340,7 +343,7 @@ func checkRegisterIDCollisions(dir, remoteName, ownBranch, localSHA string) ([]r
 	// its own — fixed alongside rather than left as a known-identical latent case.
 	originAncestorHashes, oerr := repo.Log(originMain)
 	if oerr != nil {
-		return nil, nil // cannot walk origin/main's ancestry — fail open, per this file's contract
+		return nil, cmp.Or(unread, oerr) // cannot walk origin/main's ancestry
 	}
 	originAncestors := make(map[string]bool, len(originAncestorHashes))
 	for _, h := range originAncestorHashes {
@@ -348,7 +351,7 @@ func checkRegisterIDCollisions(dir, remoteName, ownBranch, localSHA string) ([]r
 	}
 	refs, rerr := repo.Refs()
 	if rerr != nil {
-		return nil, nil
+		return nil, cmp.Or(unread, rerr)
 	}
 	ownRemote := remoteName + "/" + ownBranch
 	remotePrefix := remoteName + "/"
@@ -376,15 +379,14 @@ func checkRegisterIDCollisions(dir, remoteName, ownBranch, localSHA string) ([]r
 		}
 
 		paths, lserr := repo.Files(b)
-		if lserr != nil {
-			continue
-		}
-		for _, path := range paths {
+		unread = cmp.Or(unread, lserr)
+		for _, path := range gitcore.PartRead(paths, lserr) {
 			if !inRegisterDir(path) {
 				continue
 			}
 			content, cerr := repo.FileAt(b, path)
 			if cerr != nil {
+				unread = cmp.Or(unread, cerr)
 				continue
 			}
 			id := extractRegisterID(content)
@@ -428,5 +430,5 @@ func checkRegisterIDCollisions(dir, remoteName, ownBranch, localSHA string) ([]r
 			}
 		}
 	}
-	return collisions, nil
+	return collisions, unread
 }

@@ -1,6 +1,7 @@
 package rules
 
 import (
+	"cmp"
 	"maps"
 	"path"
 	"slices"
@@ -8,6 +9,7 @@ import (
 	"time"
 
 	"github.com/medici-finance/assay/statusgen/fact"
+	"github.com/medici-finance/assay/statusgen/orders"
 	"github.com/medici-finance/assay/statusgen/tree"
 )
 
@@ -294,7 +296,6 @@ const (
 	parkFor     = 90 // days a finding may be parked at a time
 	untriaged   = 3  // days before an untriaged intake entry is debt
 	unscoped    = 7  // days before scoped intake must have its stream
-	unanswered  = 7  // days an accepted requirement may have no brief
 	proofNeeded = "2026-10-08"
 )
 
@@ -449,6 +450,8 @@ func intakeWaits(t *tree.Tree, report emit) {
 	}
 }
 
+// requirementWaits lists the gravest first. One without a valid impact has a problem of its own and
+// comes last.
 func requirementWaits(t *tree.Tree, report emit) {
 	asked := map[string]bool{}
 	for _, b := range t.ByID {
@@ -456,10 +459,20 @@ func requirementWaits(t *tree.Tree, report emit) {
 			asked[r[strings.LastIndex(r, ":")+1:]] = true
 		}
 	}
-	for _, r := range t.Reg.Requirements {
-		if with(r.Fields, "status", "accepted") && !asked[r.ID] && age(t, r) > unanswered {
-			onPath(r.Path, report)("briefs", "it was accepted %s ago and no brief works on it.", plural(age(t, r), "day"))
+	gravest := []string{"critical", "major", "minor", "unknown"}
+	grave := func(r tree.Record) int {
+		if i := slices.Index(gravest, strings.ToLower(meta(r.Fields).str("impact"))); i >= 0 {
+			return i
 		}
+		return len(gravest) - 1
+	}
+	left := slices.DeleteFunc(slices.Clone(t.Reg.Requirements), func(r tree.Record) bool { return !with(r.Fields, "status", "accepted") || asked[r.ID] })
+	slices.SortStableFunc(left, func(a, b tree.Record) int { return cmp.Or(grave(a)-grave(b), cmp.Compare(a.ID, b.ID)) })
+	for i, r := range left {
+		onPath(r.Path, func(f tree.Finding) {
+			f.Order = i
+			report(f)
+		})("briefs", "its impact is %s, it is %s old and accepted, and no brief works on it.", gravest[grave(r)], plural(max(0, age(t, r)), "day"))
 	}
 }
 
@@ -537,6 +550,37 @@ func driveRefs(t *tree.Tree, report emit) {
 	}
 }
 
+// orderReads: the desks start nothing new while an order does not read, because it may be a hold.
+func orderReads(t *tree.Tree, report emit) {
+	for _, p := range slices.Sorted(maps.Keys(t.Paths)) {
+		if !strings.HasPrefix(p, orders.Dir+"/") || !orders.Is(p) {
+			continue
+		}
+		raw, err := []byte(nil), error(nil)
+		if t.Paths[p] != tree.Dir { // Parse says that a folder has no place here
+			raw, err = t.Read(p)
+		}
+		var o orders.Order
+		if err == nil {
+			o, err = orders.Parse(p, raw)
+		}
+		if err != nil {
+			onPath(p, report)("order", "nobody can follow it: %v.", err)
+			continue
+		}
+		for _, s := range o.Items {
+			i, _ := orders.ItemOf(s)
+			if i.Brief == "" || !strings.EqualFold(i.Repo, t.Repo) {
+				continue
+			}
+			stream, all := strings.CutSuffix(i.Brief, "/*")
+			if known, _, _ := affected(t, stream); all && !known || !all && t.ByID[fact.ID(i.Brief)] == nil {
+				onPath(p, report)(s, "it names %s, which does not exist, so it would do nothing.", s)
+			}
+		}
+	}
+}
+
 // planAlone: a drive is its manifest. A plan without one reads as if work were being pushed.
 func planAlone(t *tree.Tree, report emit) {
 	for _, p := range slices.Sorted(maps.Keys(t.Paths)) {
@@ -567,5 +611,6 @@ var registerRules = []tree.Rule{
 	{ID: "deploy-ready", Sev: tree.Problem, Doc: "Only verified work is deployed, and a runbook has drills.", Check: deployReady},
 	{ID: "drill-missing", Sev: tree.Notice, Doc: "Recovery is practised.", Check: undrilled},
 	{ID: "drive-manifest", Sev: tree.Problem, Doc: "A drive plan has the manifest that makes it a drive.", Check: planAlone},
+	{ID: "order-reads", Sev: tree.Problem, Doc: "An order of the driver reads, and is about work that exists.", Check: orderReads},
 	{ID: "drive-refs", Sev: tree.Notice, Doc: "A drive pushes work that exists.", Check: driveRefs},
 }

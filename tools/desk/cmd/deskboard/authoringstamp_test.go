@@ -24,7 +24,7 @@ func TestPRsListsWorkerStampGap(t *testing.T) {
 				MergeStateStatus: "CLEAN", Labels: labels,
 				Rollup: []deskkit.RollupNode{{Typename: "CheckRun", Name: "ci", Status: "COMPLETED", Conclusion: "SUCCESS"}}}
 		}
-		return &deskkit.OpenChanges{Cap: prListLimit, Changes: []deskkit.OpenChange{
+		return &deskkit.OpenChanges{Cap: fixtureListCap, Changes: []deskkit.OpenChange{
 			ch(7, line, deskkit.DispatchedModelPrefix+"m", deskkit.DispatchedTierPrefix+"strong"),
 			ch(8, line, deskkit.AuthoredModelPrefix+"m", deskkit.AuthoredTierPrefix+"strong"),
 			ch(9, "no line here\n"),
@@ -76,7 +76,7 @@ func TestPRsListsWorkerStampGap(t *testing.T) {
 func TestPRsStampGapRecordRefused(t *testing.T) {
 	installFakeGH(t)
 	stubForgeList(t, func(repo string) (*deskkit.OpenChanges, error) {
-		return &deskkit.OpenChanges{Cap: prListLimit, Changes: []deskkit.OpenChange{{
+		return &deskkit.OpenChanges{Cap: fixtureListCap, Changes: []deskkit.OpenChange{{
 			Number: 7, Title: "a change", State: "OPEN", Draft: true, Author: deskkit.Account{Login: "ada"},
 			Body:      deskkit.WorkerAttestationLinePrefix + " " + repo + "#41 run=" + listRun + "\n",
 			CreatedAt: "2026-01-01T00:00:00Z", HeadSHA: "abc123", MergeStateStatus: "CLEAN",
@@ -106,7 +106,7 @@ func TestPRsStampGapRecordRefused(t *testing.T) {
 func TestPRsStampGapBranchRefused(t *testing.T) {
 	installFakeGH(t)
 	stubForgeList(t, func(repo string) (*deskkit.OpenChanges, error) {
-		return &deskkit.OpenChanges{Cap: prListLimit, Changes: []deskkit.OpenChange{{
+		return &deskkit.OpenChanges{Cap: fixtureListCap, Changes: []deskkit.OpenChange{{
 			Number: 7, Title: "a change", State: "OPEN", Draft: true, Author: deskkit.Account{Login: "ada"},
 			Body:      deskkit.WorkerAttestationLinePrefix + " " + repo + "#41 run=" + listRun + "\n",
 			CreatedAt: "2026-01-01T00:00:00Z", HeadSHA: "abc123", HeadRef: "feat/recut", MergeStateStatus: "CLEAN",
