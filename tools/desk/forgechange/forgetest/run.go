@@ -77,6 +77,7 @@ func Run(t *testing.T, kind string, dial func(*testing.T, forgechange.LandingCon
 		{"a list that moves", suite.moving},
 		{"a list that breaks off", suite.brokenPage},
 		{"a change that comes back", suite.returning},
+		{"many changes from forks are closed", suite.strangers},
 		{"no command in a text", suite.commands},
 		{"each outcome of each call", suite.outcomes},
 		{"a lost answer", suite.lost},
@@ -448,6 +449,27 @@ func (s suite) returning(t *testing.T) {
 	pages, grows = 0, true
 	if got, err := c.OpenPRs(t.Context()); err == nil || pages > 12 {
 		t.Errorf("no two readings agree, and after %d pages there are %d changes and no error", pages, len(got))
+	}
+}
+
+// strangers loses the same change at two ends of a page, one after the other, only by closing many changes from forks. Those have
+// to count when two readings are compared.
+func (s suite) strangers(t *testing.T) {
+	f, c, _ := s.start(t)
+	for range 200 {
+		f.Open(Change{Branch: "a", Fork: true})
+	}
+	own := f.Open(Change{Branch: "b"})
+	page, ends := 0, map[int][2]int{2: {1, 1}, 3: {2, 100}, 4: {101, 101}} // after this page, from and to
+	f.Around(func(w http.ResponseWriter, r *http.Request, forge http.Handler) {
+		forge.ServeHTTP(w, r)
+		page++
+		for n := max(ends[page][0], 1); n <= ends[page][1]; n++ {
+			f.End(n, "closed")
+		}
+	})
+	if got, err := c.OpenPRs(t.Context()); err != nil || len(got) != 1 || got[0].Number != own {
+		t.Errorf("want change %d, got %v, %v", own, got, err)
 	}
 }
 

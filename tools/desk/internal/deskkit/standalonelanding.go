@@ -692,18 +692,18 @@ func (c *StandaloneLanding) ClosePR(ctx context.Context, n int) error {
 
 // OpenPRs lists every open change of the repository's own branches, or gives an error. When a change is closed between two pages, all
 // later ones move up, and the first of the next page is never shown. So a list of several pages only counts when two readings in a
-// row name the same changes. Somebody who closes and opens one at the right moments can still hide another: ask IsOpen before taking
+// row name the same changes, also those of strangers, which move the list as well. Somebody who closes and opens one at the right moments can still hide another: ask IsOpen before taking
 // a missing one for closed.
 func (c *StandaloneLanding) OpenPRs(ctx context.Context) ([]StandaloneOpenPR, error) {
 	q := url.Values{"state": {"open"}, "sort": {"created"}, "direction": {"asc"}}
 	if c.kind == ForgeGitLab {
 		q = url.Values{"state": {"opened"}, "order_by": {"created_at"}, "sort": {"asc"}}
 	}
-	var before []StandaloneOpenPR
+	var before []int
 	for range landingReadings {
-		all, odd := []StandaloneOpenPR{}, false
+		all, numbers, odd := []StandaloneOpenPR{}, []int{}, false
 		pages, err := landingList(ctx, c, c.changes(), q, func(p landingChange) bool {
-			odd = odd || p.number() <= 0
+			odd, numbers = odd || p.number() <= 0, append(numbers, p.number())
 			if c.ownBranch(p) { // a stranger's fork must not speak for this repository
 				all = append(all, StandaloneOpenPR{p.number(), p.Body + p.Description})
 			}
@@ -715,10 +715,10 @@ func (c *StandaloneLanding) OpenPRs(ctx context.Context) ([]StandaloneOpenPR, er
 		if err != nil {
 			return nil, err
 		}
-		if pages == 1 || before != nil && slices.EqualFunc(before, all, func(a, b StandaloneOpenPR) bool { return a.Number == b.Number }) {
+		if pages == 1 || slices.Equal(before, numbers) {
 			return all, nil
 		}
-		before = all
+		before = numbers
 	}
 	return nil, landingDoubt("the list of open changes was another one at each reading: read it again")
 }
