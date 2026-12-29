@@ -1489,7 +1489,7 @@ class OtherRepositoriesTests(unittest.TestCase):
         self.assertEqual(re.findall(r"^  HELPER: (.+)$", text, re.M), ["PUT-THE-COMMIT-HERE"])
         self.assertEqual(re.findall(r"^          (repository|ref|path|persist-credentials): (.+)$", text, re.M),
                          [("repository", "medici-finance/assay"), ("ref", "${{ env.HELPER }}"), ("path", "assay"), ("persist-credentials", "false")] * 2)
-        name = "      - name: Check that it is that commit, and of a release\n"
+        name = "      - name: Check that it is that commit, and of a published release\n        env:\n          GH_TOKEN: ${{ github.token }}\n"
         self.assertEqual(text.count(name), 2)
         parts = text.split("      - name: Fetch the helper\n")[1:]
         for part in parts:
@@ -1502,19 +1502,42 @@ class OtherRepositoriesTests(unittest.TestCase):
             os.mkdir(directory + "/assay")
             git("init", "-q", "-b", "main")
             heads = {}
-            for tag in (["v1.0.0"], ["-a", "-m", "two", "v2.0.0"], ["other"], None):
+            for tag in (["v1.0.0"], ["-a", "-m", "two", "v2.0.0"], ["other"], ["v3.0.0"], ["v4.0.0"], ["v5.0.0-rc.1"], ["v6.0.0"], ["v1.0.0#6"], ["v7.0.0"], None):
                 git("commit", "-q", "--allow-empty", "-m", "one")
                 if tag:
                     git("tag", *tag)
                 heads[tag and tag[-1]] = git("rev-parse", "HEAD")
             tag_object = git("rev-parse", "v2.0.0")
+            git("tag", "v0.9.0", "v7.0.0")
+            git("commit", "-q", "--allow-empty", "-m", "a branch")
+            heads["branch"] = git("rev-parse", "HEAD")
+            for branch in ("x/refs/tags/v2.0.0", "v1.0.0", "refs/tags/v1.0.0"):
+                git("branch", branch)
+            # GitHub's releases: v3.0.0 and v0.9.0 have none, and v6.0.0 can't be read.
+            release = {"draft": False, "prerelease": False}
+            releases = {"v1.0.0": release, "v2.0.0": release, "v4.0.0": dict(release, draft=True), "v5.0.0-rc.1": dict(release, prerelease=True),
+                        "v6.0.0": None, "v7.0.0": release, "other": release}
+            answers = {"releases/tags/" + tag: value for tag, value in releases.items()}
+            answers.update({"commits/" + tag: {"sha": sha} for tag, sha in heads.items() if tag})
+            Path(directory, "releases").write_text(json.dumps({"repos/medici-finance/assay/" + path: value for path, value in answers.items()}))
+            Path(directory, "gh").write_text("""#!/bin/bash
+[ "$1" = api ] && [ "$3" = --jq ] || exit 9
+found="$(jq -ec --arg path "${2%%#*}" '.[$path] // empty' "$(dirname "$0")/releases")" || { echo '{"message": "Not Found"}'; echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
+jq -r "$4" <<<"$found"
+""")
+            os.chmod(directory + "/gh", 0o700)
             # The copy itself stands in for the public repository.
-            there = dict(os.environ, GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="url." + directory + "/assay.insteadOf",
+            there = dict(os.environ, PATH=directory + os.pathsep + os.environ["PATH"], GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="url." + directory + "/assay.insteadOf",
                          GIT_CONFIG_VALUE_0="https://github.com/medici-finance/assay")
             light, annotated, head = heads["v1.0.0"], heads["v2.0.0"], heads[None]
             for check in checks:
                 for at, helper, says in ((light, light, ""), (annotated, annotated, ""), (head, head, "published release"),
-                                         (heads["other"], heads["other"], "published release"), (light, light[:12], "full commit"),
+                                         (heads["other"], heads["other"], "published release"),
+                                         # A tag without a release, a draft, a prerelease, a read that fails, a tag whose name ends the path early, a branch.
+                                         *((heads[which], heads[which], "published release") for which in
+                                           ("v3.0.0", "v4.0.0", "v5.0.0-rc.1", "v6.0.0", "v1.0.0#6", "branch")),
+                                         # Two tags, and only one of them has a release.
+                                         (heads["v7.0.0"], heads["v7.0.0"], ""), (light, light[:12], "full commit"),
                                          (light, "v1.0.0", "full commit"), (light, "main", "full commit"), (annotated, tag_object, "full commit"),
                                          (light, annotated, "full commit"), (light, "PUT-THE-COMMIT-HERE", "full commit"), (light, "", "full commit")):
                     with self.subTest(helper=helper, says=says):
@@ -1522,10 +1545,17 @@ class OtherRepositoriesTests(unittest.TestCase):
                         result = subprocess.run(["bash", "-e", "-c", check], env=dict(there, HELPER=helper), cwd=directory, text=True, capture_output=True, timeout=10)
                         self.assertEqual(result.returncode, 1 if says else 0, result.stdout + result.stderr)
                         self.assertIn(says, result.stdout)
-                # When the releases can't be read, no commit is one of them.
+                # When the tags can't be read, no commit is one of a release.
                 git("checkout", "-q", light)
                 gone = dict(there, HELPER=light, GIT_CONFIG_KEY_0="url." + directory + "/gone.insteadOf")
                 self.assertEqual(subprocess.run(["bash", "-e", "-c", check], env=gone, cwd=directory, capture_output=True, timeout=10).returncode, 1)
+            # The command of the page shows the state of the release, and no commit without a release.
+            shown = re.search(r"`(gh api \S+/releases/tags/vX\.Y\.Z .+)`\.\n", self.PAGE.read_text()).group(1)
+            for tag, says in (("v1.0.0", "draft false, prerelease false\n" + light), ("v4.0.0", "draft true"), ("v5.0.0-rc.1", "prerelease true"), ("v3.0.0", None)):
+                result = subprocess.run(["bash", "-c", shown.replace("vX.Y.Z", tag)], env=there, text=True, capture_output=True, timeout=10)
+                self.assertEqual(result.returncode, 0 if says else 1, tag)
+                self.assertIn(says or "Not Found", result.stdout)
+                self.assertEqual(heads[tag] in result.stdout, says is not None, tag)
 
     def test_it_looks_for_evidence_alone(self):
         with patch.dict(globals(), WORKFLOW=self.FILE), tempfile.TemporaryDirectory() as directory:

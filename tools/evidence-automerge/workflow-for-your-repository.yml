@@ -44,11 +44,19 @@ jobs:
           persist-credentials: false
           sparse-checkout: tools/evidence-automerge
 
-      - name: Check that it is that commit, and of a release
+      - name: Check that it is that commit, and of a published release
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           [ "$(git -C assay rev-parse HEAD)" = "${HELPER}" ] || { echo "::error::HELPER has to be a full commit of Assay"; exit 1; }
-          git ls-remote https://github.com/medici-finance/assay 'refs/tags/v*' | cut -f1 | grep -qxF -- "${HELPER}" \
-            || { echo "::error::HELPER has to be the commit of a published release of Assay"; exit 1; }
+          # A tag alone is no release: one of the version tags at this commit has to have a published one, no draft and no prerelease.
+          tags="$(git ls-remote https://github.com/medici-finance/assay | sed -nE "s#^${HELPER}[[:space:]]refs/tags/(v[0-9A-Za-z.-]+)(\^\{\})?\$#\1#p")"
+          for tag in ${tags}; do
+            published="$(gh api "repos/medici-finance/assay/releases/tags/${tag}" --jq '.draft == false and .prerelease == false')" || published=no
+            [ "${published}" != true ] || { echo "HELPER is the commit of the release ${tag}"; exit 0; }
+          done
+          echo "::error::HELPER has to be the commit of a published release of Assay, and that release has to be readable"
+          exit 1
 
       - name: Find ready pull requests
         id: candidates
@@ -83,11 +91,19 @@ jobs:
           persist-credentials: false
           sparse-checkout: tools/evidence-automerge
 
-      - name: Check that it is that commit, and of a release
+      - name: Check that it is that commit, and of a published release
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           [ "$(git -C assay rev-parse HEAD)" = "${HELPER}" ] || { echo "::error::HELPER has to be a full commit of Assay"; exit 1; }
-          git ls-remote https://github.com/medici-finance/assay 'refs/tags/v*' | cut -f1 | grep -qxF -- "${HELPER}" \
-            || { echo "::error::HELPER has to be the commit of a published release of Assay"; exit 1; }
+          # A tag alone is no release: one of the version tags at this commit has to have a published one, no draft and no prerelease.
+          tags="$(git ls-remote https://github.com/medici-finance/assay | sed -nE "s#^${HELPER}[[:space:]]refs/tags/(v[0-9A-Za-z.-]+)(\^\{\})?\$#\1#p")"
+          for tag in ${tags}; do
+            published="$(gh api "repos/medici-finance/assay/releases/tags/${tag}" --jq '.draft == false and .prerelease == false')" || published=no
+            [ "${published}" != true ] || { echo "HELPER is the commit of the release ${tag}"; exit 0; }
+          done
+          echo "::error::HELPER has to be the commit of a published release of Assay, and that release has to be readable"
+          exit 1
 
       # Pull requests are only read, so this token can't approve.
       - name: Mint the merging App's token
