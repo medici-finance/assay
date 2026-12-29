@@ -15,7 +15,7 @@ var (
 	inTemp = regexp.MustCompile(`^(.*?)"?\$(?:RUNNER_TEMP|\{RUNNER_TEMP\})"?/([\w./-]+)`)
 	builds = regexp.MustCompile(`\bgo\s+(?:-C\s+\S+\s+)?build\b[^;&|]*\s-o\s+$`)
 	// unpacks takes files out of an archive by name, into the temporary folder itself.
-	unpacks = regexp.MustCompile(`\btar\s[^;&|]*\s-C\s+"?\$(?:RUNNER_TEMP|\{RUNNER_TEMP\})"?((?:\s+\./[\w.-]+)+)\s*$`)
+	unpacks = regexp.MustCompile(`\btar\s+-x\w*\s[^;&|]*\s-C\s+"?\$(?:RUNNER_TEMP|\{RUNNER_TEMP\})"?((?:\s+\./[\w.-]+)+)\s*$`)
 	// starts is what may stand before a program: the start of a command, then variables or a command that runs another.
 	starts = regexp.MustCompile(`(?:^|[;&|({]|\b(?:then|do|else|if|while|until|exec|time|!)\s)\s*(?:(?:\w+=[^\s(]*|env|-u\s+\w+|timeout\s+\S+|exec|time|bash|sh)\s+)*$`)
 	// places are words whose argument is a folder or a file, not a program.
@@ -125,6 +125,7 @@ func TestStagedJobsStartWhatTheyBuiltPlant(t *testing.T) {
 		{"unpacked by name, the wrong folder", `tar -xzf tools.tar.gz -C "$RUNNER_TEMP" ./statusgen`, `"$RUNNER_TEMP/bin/statusgen" --lint`, 1, 1},
 		{"something else unpacked", `tar -xzf tools.tar.gz -C "$RUNNER_TEMP" ./README`, `"$RUNNER_TEMP/statusgen" --lint`, 1, 1},
 		{"unpacked without a name", `tar -xzf tools.tar.gz -C "$RUNNER_TEMP"`, `"$RUNNER_TEMP/statusgen" --lint`, 1, 1},
+		{"packed, not unpacked", `tar -czf tools.tar.gz -C "$RUNNER_TEMP" ./statusgen`, `"$RUNNER_TEMP/statusgen" --lint`, 1, 1},
 		{"unpacked elsewhere", `tar -xzf tools.tar.gz -C "$HOME" ./statusgen`, `"$RUNNER_TEMP/statusgen" --lint`, 1, 1},
 		{"a comment", build, `# "${RUNNER_TEMP}/statusgen" was here`, 0, 0},
 	} {

@@ -281,7 +281,6 @@ func TestMakeThenCheck(t *testing.T) {
 	}
 }
 
-// Whatever somebody changes in the pull request, Check notices.
 // What stands in the old file is text, also when it looks like a value or a group.
 func TestMakeKeepsBracesOfTheOldFile(t *testing.T) {
 	tw := newTown(t, func(files, _ map[string]string) {
@@ -297,6 +296,7 @@ func TestMakeKeepsBracesOfTheOldFile(t *testing.T) {
 	}
 }
 
+// Whatever somebody changes in the pull request, Check notices.
 func TestCheckRefusesEveryChange(t *testing.T) {
 	type edit func(t *testing.T, tw *town)
 	add := func(files map[string]string) edit {

@@ -3996,9 +3996,9 @@ is made again or GitHub does not let it merge. It is made again only when it isn
 because something could not be read. When somebody else has pushed to that
 branch or opened the pull request, it leaves both alone. While no pull request is open, the branch
 is the train's and it overwrites what lies there. It keeps one issue in the house, "The release train
-needs you", with one sentence for each thing that needs a person, and closes it when nothing does. That is also a
-release that waits for its approval and was started more than 4 hours ago, because no other starts before it. To refuse
-a pin, write `Hold-until: a person` on a line of its own in the text of the pull request. When the pull request is made
+needs you", with one sentence for each thing that needs a person, and closes it when nothing does. A release
+that waits for its approval and was started more than 4 hours ago is named there too, because no other starts before
+it. To refuse a pin, write `Hold-until: a person` on a line of its own in the text of the pull request. When the pull request is made
 again, its title and text are replaced, and only the `Hold-until:` lines stay. Write anything else that has to last
 in a comment. A closed one is opened again.
 Its tokens are those of an App; that of a person is refused. `DESKTRAIN_TOKEN` holds one line

@@ -58,7 +58,7 @@ reviewable artifact, not a run.
   no longer compared with live by the drift guard, a change made to the live file on main
   after staging would be silently reverted by a bare copy. So promote it in two steps, in a
   maintainer-credentialled commit: first review the full `diff -u` against live and confirm it
-  shows only those three matrix lines and their two comment blocks (anything else is a live change
+  shows only those three matrix lines, their two comment blocks and two comments on muhar's exit code (anything else is a live change
   made since; re-base the twin on the live file, three-way, before copying), then copy it
   over the live one:
   ```
