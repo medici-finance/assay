@@ -89,7 +89,7 @@ func TestGatewayHeaderStaysWithItsHost(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		res.Body.Close()
+		_ = res.Body.Close()
 		return got.Get("X-Key")
 	}
 	if v := do("/", ""); v != "k" {
