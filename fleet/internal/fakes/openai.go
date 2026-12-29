@@ -169,7 +169,11 @@ func (o *OpenAI) Good(refresh string) bool {
 }
 
 func (o *OpenAI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	body, _ := bodycap.ReadForgeBodyUpTo(r.Body, "request", 32<<20)
+	body, err := bodycap.ReadForgeBodyUpTo(r.Body, "request", 32<<20)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
 	token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 	o.mu.Lock()
 	account := o.access[token]

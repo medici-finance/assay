@@ -103,7 +103,11 @@ func (b *Bao) serve(w http.ResponseWriter, r *http.Request) {
 	if fault != nil {
 		how = fault(r.Method, path)
 	}
-	body, _ := bodycap.ReadForgeBodyUpTo(r.Body, "request", 4<<20)
+	body, err := bodycap.ReadForgeBodyUpTo(r.Body, "request", 4<<20)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
 	cut := func() {
 		if c, _, err := http.NewResponseController(w).Hijack(); err == nil {
 			_ = c.Close()
@@ -198,7 +202,11 @@ func (b *Bao) start(bin string) error {
 			return
 		}
 		defer func() { _ = resp.Body.Close() }()
-		body, _ := bodycap.ReadForgeBodyUpTo(resp.Body, "answer", 4<<20)
+		body, err := bodycap.ReadForgeBodyUpTo(resp.Body, "answer", 4<<20)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadGateway)
+			return
+		}
 		w.WriteHeader(resp.StatusCode)
 		_, _ = w.Write(body)
 	})
@@ -218,7 +226,11 @@ func (b *Bao) start(bin string) error {
 				Audiences []string
 			}
 		}
-		body, _ := bodycap.ReadForgeBodyUpTo(r.Body, "request", 1<<20)
+		body, err := bodycap.ReadForgeBodyUpTo(r.Body, "request", 1<<20)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
 		_ = json.Unmarshal(body, &in)
 		status := map[string]any{"authenticated": false}
 		if in.Spec.Token == baoJWT {
@@ -273,7 +285,11 @@ type baoStore struct {
 func (s *baoStore) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	body, _ := bodycap.ReadForgeBodyUpTo(r.Body, "request", 4<<20)
+	body, err := bodycap.ReadForgeBodyUpTo(r.Body, "request", 4<<20)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
 	answer := func(code int, v any) {
 		w.WriteHeader(code)
 		if v != nil {
