@@ -493,7 +493,7 @@ func (c *Cell) scrubbedDeskLaunchWithOptions(role, harness, model, session, wt, 
 		runForeground([]string{"tmux", "-S", sockpath, "attach", "-t", tmuxTarget(sessname)}, os.Environ(), "")
 		return
 	}
-	fmt.Printf("[cell] attach: tmux -S %s attach -t %s   ·   down: cellctl down %s\n", sockpath, cockpitQuote(tmuxTarget(sessname)), c.Name)
+	fmt.Printf("[cell] attach: tmux -S %s attach -t %s   ·   down: cellctl down %s\n", sockpath, paneShellFor(runtime.GOOS, "tmux").quote(tmuxTarget(sessname)), c.Name)
 }
 
 // runForeground replaces this process with argv as far as the caller can tell: it hands over

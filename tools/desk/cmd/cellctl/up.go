@@ -737,7 +737,7 @@ func (c *Cell) upTmux(cfg string, probes []upProbe, reconciled map[string]bool, 
 	_ = exec.Command("tmux", "select-window", "-t", tmuxWindowTarget(c.Session, surfaceName(c.Name, "the-desk"))).Run()
 	report(rows)
 	fmt.Printf("[cell] %s up: %s (config=%s)\n", c.Session, upWindowList(firstName, upRoleNames(probes)), cfg)
-	fmt.Printf("[cell] attach: tmux attach -t %s   ·   down: cellctl down %s\n", cockpitQuote(tmuxTarget(c.Session)), c.Name)
+	fmt.Printf("[cell] attach: tmux attach -t %s   ·   down: cellctl down %s\n", paneShellFor(runtime.GOOS, "tmux").quote(tmuxTarget(c.Session)), c.Name)
 	if attach {
 		runForeground([]string{"tmux", "attach", "-t", tmuxTarget(c.Session)}, os.Environ(), "")
 	}
