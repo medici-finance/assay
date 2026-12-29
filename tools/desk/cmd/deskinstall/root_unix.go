@@ -117,7 +117,7 @@ func runApart(start func(ctx context.Context, script string) *exec.Cmd, script s
 		return errors.Join(out.err, errOut.err)
 	case c.ProcessState.ExitCode() == reported:
 		return nil
-	case c.ProcessState.Success():
+	case c.ProcessState.ExitCode() == 0:
 		return errors.New("a program started as you was ended before it could say how it went")
 	}
 	return err

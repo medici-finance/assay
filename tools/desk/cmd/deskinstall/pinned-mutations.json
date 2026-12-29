@@ -568,7 +568,7 @@
     {
       "name": "takes a script that ended the shells around it for done",
       "file": "cmd/deskinstall/root_unix.go",
-      "old": "case c.ProcessState.Success():",
+      "old": "case c.ProcessState.ExitCode() == 0:",
       "new": "case false:"
     },
     {
