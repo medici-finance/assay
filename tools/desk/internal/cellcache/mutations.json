@@ -695,7 +695,7 @@
       "name": "the entry limit is not named as what helps",
       "file": "internal/cellcache/partial.go",
       "old": "case wide && m.inventoryLimit()",
-      "new": "case false && m.inventoryLimit()"
+      "new": "case wide && false && m.inventoryLimit()"
     },
     {
       "name": "a tree that is too deep is offered a larger entry limit",
