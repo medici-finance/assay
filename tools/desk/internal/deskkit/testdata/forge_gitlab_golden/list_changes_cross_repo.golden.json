@@ -46,6 +46,44 @@
         },
         "BaseRef": "main",
         "CrossRepo": "fork"
+      },
+      {
+        "Number": 9,
+        "State": "MERGED",
+        "HeadSHA": "abc123",
+        "HeadRef": "feat/x",
+        "Title": "add the thing",
+        "Body": "",
+        "MergedAt": "",
+        "UpdatedAt": "2026-09-01T12:00:00Z",
+        "Author": {
+          "Login": "worker-bot",
+          "ID": 99,
+          "Type": "Bot"
+        },
+        "BaseRef": "main",
+        "CrossRepo": "same",
+        "HeadRepo": "medici-finance/assay",
+        "MergeCommitSHA": "merge9"
+      },
+      {
+        "Number": 10,
+        "State": "MERGED",
+        "HeadSHA": "abc123",
+        "HeadRef": "feat/x",
+        "Title": "add the thing",
+        "Body": "",
+        "MergedAt": "",
+        "UpdatedAt": "2026-09-01T12:00:00Z",
+        "Author": {
+          "Login": "worker-bot",
+          "ID": 99,
+          "Type": "Bot"
+        },
+        "BaseRef": "main",
+        "CrossRepo": "same",
+        "HeadRepo": "medici-finance/assay",
+        "MergeCommitSHA": "squash10"
       }
     ],
     "Incomplete": false,

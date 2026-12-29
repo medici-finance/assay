@@ -446,11 +446,13 @@ def touches_orders(files):
                for file in files for key in ("filename", "previous_filename"))
 
 
-def tool(name, args):
+def tool(name, args, says=None):
     """Runs a built program of this repository without the merging token.
 
     Never through `go run`, which turns every refusal into exit 1. It runs in the
     clone, because the programs learn from the origin there which forge they ask.
+    With says, exit 0 counts only when standard output is exactly that: a program
+    that did nothing also ends without an error.
     """
     env = {k: v for k, v in os.environ.items() if k not in ("GH_TOKEN", "GITHUB_TOKEN")}
     result = subprocess.run([os.environ[name], *args], env=env, cwd=clone(), text=True, capture_output=True, timeout=900)
@@ -459,6 +461,8 @@ def tool(name, args):
         return False
     if result.returncode:
         raise RuntimeError(name + " could not decide: " + (result.stderr or result.stdout).strip()[-2000:])
+    if says is not None and result.stdout.strip() != says:
+        raise RuntimeError(name + " could not decide: it does not say \"" + says + "\"")
     return True
 
 
@@ -474,7 +478,8 @@ def free_of_orders(call, repo, pr):
                                  text=True, capture_output=True, timeout=300)
         if fetched.returncode:
             raise RuntimeError("main could not be fetched for its orders: " + fetched.stderr.strip())
-        return tool("ORDERS_CHECK", ["--root", clone(), repo + "#" + pr])
+        item = repo + "#" + pr
+        return tool("ORDERS_CHECK", ["--root", clone(), item], says="free: " + item)
     if orders_unread(call, repo):
         print("clean merge held: main holds an order under " + ORDERS + " and this run has no reader for it")
         return False

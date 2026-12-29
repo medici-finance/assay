@@ -58,10 +58,10 @@ func TestDecisionHelperAbsentRefuses(t *testing.T) {
 	}
 	msg := err.Error()
 	for _, want := range []string{
-		filepath.Join(root, filepath.FromSlash(decisionScriptRel)),   // place 1: the file under --root, absolute
-		"no --claim-root was given",                                  // which flag chose that root
-		"the pure-Go " + goDecisionBinary + " binary is not on PATH", // place 2: PATH, and that the port is not on it
-		"point --claim-root at the checkout that does",               // the way out
+		filepath.Join(root, filepath.FromSlash(decisionScriptRel)),                                          // place 1: the file under --root, absolute
+		"no --claim-root was given",                                                                         // which flag chose that root
+		"the pure-Go " + goDecisionBinary + " binary cannot be started from " + deskkit.DefaultDeskToolsBin, // place 2: the install folder
+		"point --claim-root at the checkout that does",                                                      // the way out
 	} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("the refusal does not name %q:\n%s", want, msg)

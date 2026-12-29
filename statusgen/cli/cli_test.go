@@ -108,7 +108,11 @@ func (r repo) ask(_ context.Context, name string, args ...string) ([]byte, error
 		return nil, errors.New("no credential")
 	}
 	login, _, _ := strings.Cut(rest, "@")
-	return fmt.Appendf(nil, `{"schema":1,"repos":[{"repo":%q,"self":{"login":%q,"id":%s,"type":"Bot"}}]}`, args[2], login, id), nil
+	kind := "User"
+	if strings.HasSuffix(login, "[bot]") {
+		kind = "Bot"
+	}
+	return fmt.Appendf(nil, `{"schema":1,"repos":[{"repo":%q,"self":{"login":%q,"id":%s,"type":%q}}]}`, args[2], login, id, kind), nil
 }
 
 func brief(num, extra string) string {
@@ -744,6 +748,31 @@ func (r repo) closesOverOthers(file string) {
 		r.Errorf("without a roster that reads: %d\n%s", code, out)
 	}
 	r.Setenv(key, was)
+}
+
+// A folder is touched by any file under it, so the report says by which, and how many there are.
+func TestAFolderSaysWhatChangedInIt(t *testing.T) {
+	x := &tree.Tree{Paths: map[string]tree.PathKind{}}
+	add := func(kind tree.PathKind, names ...string) {
+		for _, n := range names {
+			x.Paths[n] = kind
+		}
+	}
+	add(tree.Dir, "web")
+	add(tree.File, "web/a", "web/b", "web/c", "web/d", "web/e", "web/f", "web/g", "webs/a")
+	for changed, want := range map[string]string{
+		"web/b web/a webs/a":                        "the change touches web (2 changed: web/a, web/b)",
+		"web/e web/d web/c web/b web/a":             "the change touches web (5 changed: web/a, web/b, web/c, web/d, web/e)",
+		"web/g web/f web/e web/d web/c web/b web/a": "the change touches web (7 changed: web/a, web/b, web/c, web/d, web/e, +2 more)",
+	} {
+		x.Changed = strings.Fields(changed)
+		if result, why := fixedHere(x, []string{"web"}, ""); result != corroborated || why != want {
+			t.Errorf("%s: %s %q, want %q", changed, result, why, want)
+		}
+	}
+	if _, why := fixedHere(x, []string{"web/a"}, ""); why != "the change touches web/a" {
+		t.Errorf("a file says more than its name: %q", why)
+	}
 }
 
 func TestConsumers(t *testing.T) {

@@ -308,7 +308,7 @@ func (b *build) commit(parent string, c CommitRule) (string, error) {
 		}
 		// Who may be merged without a person is decided in that file, so a person changes it.
 		if slices.ContainsFunc(more, func(c gitcore.TreeChange) bool { return c.Path == RulesPath }) {
-			return "", fmt.Errorf("%s: this file is changed by a person only", RulesPath)
+			return "", fmt.Errorf("%s: %s", RulesPath, personOnly)
 		}
 		changes = append(changes, more...)
 	}

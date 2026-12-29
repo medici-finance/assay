@@ -359,8 +359,8 @@ var (
 // refuses a response over releaseattest.MaxBundleBytes without buffering it.
 func httpFetchBundle(url string) ([]byte, error) { return httpGet(url, releaseattest.MaxBundleBytes) }
 
-// httpGet GETs url and returns the body. limit > 0 bounds the body: it is read
-// through readBounded, never io.ReadAll on the raw response.
+// httpGet GETs url and returns the body, which it refuses over limit bytes: it is
+// read through readBounded, never io.ReadAll on the raw response.
 func httpGet(url string, limit int64) ([]byte, error) {
 	client := &http.Client{Timeout: downloadTime}
 	resp, err := client.Get(url)
@@ -370,9 +370,6 @@ func httpGet(url string, limit int64) ([]byte, error) {
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("GET %s: status %s", url, resp.Status)
-	}
-	if limit <= 0 {
-		return io.ReadAll(resp.Body)
 	}
 	b, err := readBounded(resp.Body, limit)
 	if err != nil {

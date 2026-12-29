@@ -385,6 +385,7 @@ type ghPullWire struct {
 		Repo *ghPullRepoWire `json:"repo"`
 	} `json:"base"`
 	HTMLURL   string `json:"html_url"`
+	CreatedAt string `json:"created_at"`
 	UpdatedAt string `json:"updated_at"`
 	MergedAt  string `json:"merged_at"`
 	Merged    bool   `json:"merged"`
@@ -672,6 +673,7 @@ func ghPullFromWire(w ghPullWire) *PullRequest {
 		ChangedFiles: w.ChangedFiles,
 		Author:       Account{Login: w.User.Login, ID: w.User.ID},
 		HeadSHA:      w.Head.SHA,
+		CreatedAt:    w.CreatedAt,
 		UpdatedAt:    w.UpdatedAt,
 		MergedAt:     w.MergedAt,
 		Merged:       w.Merged,
@@ -945,7 +947,7 @@ const ghOpenChangeRowsQuery = `query($owner:String!,$name:String!,$first:Int!,$a
 // added the base branch (baseRefName), the fork facts (isCrossRepository, headRepository) and
 // the author with its kind and numeric id (the Actor interface carries no databaseId, so the id
 // is read through the concrete-type fragments) — still no rollup.
-const ghListChangesQuery = `query($owner:String!,$name:String!,$first:Int!,$after:String,$states:[PullRequestState!],$head:String){repository(owner:$owner,name:$name){pullRequests(states:$states,headRefName:$head,first:$first,after:$after,orderBy:{field:UPDATED_AT,direction:DESC}){pageInfo{hasNextPage endCursor} nodes{number state headRefOid headRefName baseRefName title body mergedAt updatedAt isCrossRepository headRepository{nameWithOwner} author{login __typename ...on User{databaseId} ...on Bot{databaseId}}}}}}`
+const ghListChangesQuery = `query($owner:String!,$name:String!,$first:Int!,$after:String,$states:[PullRequestState!],$head:String){repository(owner:$owner,name:$name){pullRequests(states:$states,headRefName:$head,first:$first,after:$after,orderBy:{field:UPDATED_AT,direction:DESC}){pageInfo{hasNextPage endCursor} nodes{number state headRefOid headRefName baseRefName title body mergedAt mergeCommit{oid} updatedAt isCrossRepository headRepository{nameWithOwner} author{login __typename ...on User{databaseId} ...on Bot{databaseId}}}}}}`
 
 // ghReviewQueueReviewsSel is the ONE selection ReviewQueueSnapshot adds to the open-changes
 // read. It is held as its own constant so a test can prove the snapshot query is EXACTLY
@@ -1345,6 +1347,9 @@ type ghListChangeNode struct {
 	Body        string `json:"body"`
 	MergedAt    string `json:"mergedAt"`
 	UpdatedAt   string `json:"updatedAt"`
+	MergeCommit *struct {
+		Oid string `json:"oid"`
+	} `json:"mergeCommit"`
 	// Pointers so a null stays distinguishable from false / absent.
 	IsCrossRepository *bool `json:"isCrossRepository"`
 	HeadRepository    *struct {
@@ -1444,6 +1449,9 @@ func (g *GitHubForge) ListChanges(repo ForgeRepo, states ChangeStates) (*ChangeL
 		}
 		if n.HeadRepository != nil {
 			ref.HeadRepo = n.HeadRepository.NameWithOwner
+		}
+		if n.MergeCommit != nil && ref.State == "MERGED" {
+			ref.MergeCommitSHA = n.MergeCommit.Oid
 		}
 		out.Changes = append(out.Changes, ref)
 	}

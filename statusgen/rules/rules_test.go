@@ -90,8 +90,7 @@ func closedOn(c fact.Check) func(*tree.Tree) {
 // clean is a small repository in which every rule has something to look at and nothing to say.
 func clean() *tree.Tree {
 	s := &tree.Stream{Name: "alpha", Path: "docs/streams/alpha", Status: "active", Priority: "P1", Spec: "docs/spec.md",
-		Meta:  m{"stream": "alpha", "status": "active", "priority": "P1", "spec": "docs/spec.md"},
-		Extra: m{"milestones": []any{m{"id": "m-01"}}}}
+		Meta: m{"stream": "alpha", "status": "active", "priority": "P1", "spec": "docs/spec.md"}}
 	secret := &tree.Stream{Name: "example-track-private", Path: "docs/streams/example-track-private", Status: "parked",
 		Meta: m{"stream": "example-track-private", "status": "parked"}}
 	old := &tree.Stream{Name: "gone", Path: "docs/archive/gone"}
@@ -105,7 +104,7 @@ func clean() *tree.Tree {
 			{Path: "docs/notes.md", Links: []tree.Link{{Line: 1, Target: "streams/findings/F-01.md", Text: "F-01", OK: fact.Pass}}},
 			{Path: "CLAUDE.md", Words: 100}},
 	}
-	t.Reg = tree.Registers{Cell: "cell", Self: "here", Aliases: map[string]tree.Alias{"here": {Repo: "org/here"}, "far": {Repo: "org/far"}},
+	t.Reg = tree.Registers{Cell: "cell", Self: "here", Aliases: map[string]tree.Alias{"here": {Repo: "org/here", Cell: "cell"}, "far": {Repo: "org/far", Cell: "cell"}},
 		Pins:        []tree.Pin{{Artifact: "assay", Tag: "v2"}, {Artifact: "tool-a", Tag: "v1"}, {Artifact: "tool-b", Tag: "v1"}, {Artifact: "tool-c", Tag: "v0", Exempt: true}},
 		Publication: []tree.Publication{{Path: "docs/", Disposition: "copy"}, {Path: "docs/streams/example-track-private/", Disposition: "do-not-copy"}},
 		Findings: []tree.Record{
@@ -320,13 +319,14 @@ var plants = []plant{
 	{name: "repository without a checkout", rule: "ref-resolves", subject: "docs/streams/graph-repos.yaml", key: "far", unknown: true, do: func(t *tree.Tree) { t.ByID["alpha/01"].Depends = []string{"far:x/01"} }},
 	{name: "requirement nobody made", rule: "ref-resolves", subject: "alpha/01", key: "REQ-never-asked-for", do: func(t *tree.Tree) { t.ByID["alpha/01"].Satisfies = []string{"REQ-never-asked-for"} }},
 	{name: "decision nobody took", rule: "ref-resolves", subject: "alpha/01", key: "design", do: func(t *tree.Tree) { t.ByID["alpha/01"].Design = "DR-never-decided" }},
-	{name: "milestone nobody declared", rule: "milestone-resolves", subject: "alpha/01", key: "alpha:m-02@1", do: func(t *tree.Tree) { t.ByID["alpha/01"].Milestones = []string{"alpha:m-01@1", "alpha:m-02@1"} }},
+	{name: "milestone nobody declared", rule: "milestone-resolves", subject: "alpha/01", key: "alpha:m-02@1", do: func(t *tree.Tree) { t.ByID["alpha/01"].Milestones = []string{"alpha:m-02@1"} }},
 	{name: "milestone of a repository nobody knows", rule: "milestone-resolves", subject: "alpha/01", key: "lost:x:m-01@1", do: func(t *tree.Tree) { t.ByID["alpha/01"].Milestones = []string{"lost:x:m-01@1"} }},
 	{name: "milestone of another cell", rule: "milestone-resolves", subject: "alpha/01", key: "else:here:alpha:m-01@1", do: func(t *tree.Tree) { t.ByID["alpha/01"].Milestones = []string{"else:here:alpha:m-01@1"} }},
 	{name: "dependency on another cell", rule: "ref-resolves", subject: "alpha/01", key: "depends else:here:alpha:02", do: func(t *tree.Tree) { t.ByID["alpha/01"].Depends = []string{"else:here:alpha:02"} }},
 	{name: "one milestone in two versions", rule: "milestone-resolves", subject: "alpha/01", key: "here:alpha:m-01@2", do: func(t *tree.Tree) {
-		t.Reg.Self, t.ByID["alpha/01"].Milestones = "here", []string{"alpha:m-01@1", "here:alpha:m-01@2"}
+		t.ByID["alpha/01"].Milestones = []string{"alpha:m-01@1", "here:alpha:m-01@2"}
 	}},
+	{name: "milestone of a repository that is not checked out", rule: "milestone-resolves", subject: "alpha/01", key: "far:x:m-01@1", unknown: true, do: func(t *tree.Tree) { t.ByID["alpha/01"].Milestones = []string{"far:x:m-01@1"} }},
 	{name: "one dependency in two spellings", rule: "ref-resolves", subject: "alpha/01", key: "depends alpha:b-02", do: func(t *tree.Tree) { t.ByID["alpha/01"].Depends = []string{"alpha/02", "alpha:b-02"} }},
 	{name: "dependency on a milestone", rule: "ref-resolves", subject: "alpha/01", key: "depends alpha:m-01@1", do: func(t *tree.Tree) { t.ByID["alpha/01"].Depends = []string{"alpha:m-01@1"} }},
 	{name: "dependency on an earlier version", rule: "ref-resolves", subject: "alpha/01", key: "depends alpha/02@1", do: func(t *tree.Tree) {

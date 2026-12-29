@@ -133,7 +133,9 @@ func (p *pinnedInstall) run(checkout string, allowOlder bool) error {
 	// one, and the installed files say whether it is whole.
 	var broken error
 	if tag == p.installed {
-		if broken = p.complete(); broken != nil {
+		if broken = p.complete(); errors.Is(broken, errKept) {
+			return fmt.Errorf("nothing was installed: %w", broken) // another install would refuse it too
+		} else if broken != nil {
 			_, _ = fmt.Fprintf(p.stdout, "installing it again: %v\n", broken)
 		} else {
 			_, _ = fmt.Fprintf(p.stdout, "%s is already installed: its files match %s; the signature is checked only when a release is installed, so not in this run\n",
@@ -215,11 +217,8 @@ func (p *pinnedInstall) replace(pins []pin, tag string) error {
 		if _, err := os.Lstat(to); err == nil {
 			continue
 		}
-		if !e.Type().IsRegular() {
-			return fmt.Errorf("%s is not a regular file; remove it first", from)
-		}
-		if err := p.owned(from); err != nil {
-			return fmt.Errorf("not keeping a program that others can change; correct or remove it first: %w", err)
+		if _, err := p.sound(from); err != nil {
+			return fmt.Errorf("%w: %w", errKept, err)
 		}
 		if err := os.Link(from, to); err != nil { // the same bytes, owner and mode
 			return err
@@ -260,11 +259,35 @@ func (p *pinnedInstall) isInstalled() error {
 	return err
 }
 
-// complete checks that every program the install listed in its manifest still has the bytes it
-// placed, so that none is missing or of another release, and is a file of its own that only root
-// can change. It starts nothing.
+// errKept is about a file in the install directory that the release does not ship.
+var errKept = errors.New("only a plain file that root alone can change is kept; correct or remove this one first")
+
+// sound checks that file is a plain file, without setuid and the like, that only root can
+// change, and returns its mode.
+func (p *pinnedInstall) sound(file string) (os.FileMode, error) {
+	fi, err := os.Lstat(file)
+	if err != nil {
+		return 0, err
+	}
+	if fi.Mode()&^0o755 != 0 {
+		return 0, fmt.Errorf("%s has the mode %v", file, fi.Mode())
+	}
+	if err := p.owned(file); err != nil {
+		return 0, fmt.Errorf("others can change an installed file: %w", err)
+	}
+	return fi.Mode(), nil
+}
+
+// complete checks that every program the install listed in its manifest still has the bytes and
+// the mode it was placed with, so that none is missing or of another release, and that every file
+// in the directory, the manifest included, is sound. It starts nothing.
 func (p *pinnedInstall) complete() error {
 	list := filepath.Join(p.bin, destManifestName)
+	if mode, err := p.sound(list); err != nil {
+		return err
+	} else if mode != 0o644 { // as it is placed
+		return fmt.Errorf("%s has the mode %v", list, mode)
+	}
 	manifest, err := os.ReadFile(list)
 	if err != nil {
 		return err
@@ -276,15 +299,12 @@ func (p *pinnedInstall) complete() error {
 			return fmt.Errorf("%s has a line this install does not write: %q", list, line)
 		}
 		file := filepath.Join(p.bin, name)
-		fi, err := os.Lstat(file)
+		mode, err := p.sound(file)
 		if err != nil {
 			return err
 		}
-		if fi.Mode() != 0o755 { // as every program is placed
-			return fmt.Errorf("%s has the mode %v", file, fi.Mode())
-		}
-		if err := p.owned(file); err != nil {
-			return fmt.Errorf("others can change an installed program: %w", err)
+		if mode != 0o755 { // as every program is placed
+			return fmt.Errorf("%s has the mode %v", file, mode)
 		}
 		body, err := os.ReadFile(file)
 		if err != nil {
@@ -297,6 +317,18 @@ func (p *pinnedInstall) complete() error {
 	}
 	if !listed["deskinstall"] || !listed["statusgen"] || !listed["qualgen"] {
 		return fmt.Errorf("%s does not list the whole release", list)
+	}
+	entries, err := os.ReadDir(p.bin)
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		if listed[e.Name()] || e.Name() == destManifestName {
+			continue
+		}
+		if _, err := p.sound(filepath.Join(p.bin, e.Name())); err != nil {
+			return fmt.Errorf("%w: %w", errKept, err)
+		}
 	}
 	return nil
 }

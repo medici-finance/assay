@@ -75,42 +75,57 @@ func readEach(read func(string) ([]byte, error)) func([]string) ([][]byte, error
 }
 
 // ScriptedAt gives checks the scripts as a commit has them.
-func (t *Tree) ScriptedAt(ctx context.Context, commit string, checks []fact.Check) ([]fact.Check, error) {
+func (t *Tree) ScriptedAt(_ context.Context, commit string, checks []fact.Check) ([]fact.Check, error) {
 	if !runsScript(checks) {
 		return checks, nil
 	}
-	cat, err := openCat(ctx, t.Root)
+	cat, err := t.cat()
 	if err != nil {
 		return nil, err
 	}
-	defer cat.close()
 	return scripted(checks, cat.at(commit))
 }
 
 func (c *catFile) at(commit string) func([]string) ([][]byte, error) {
 	return func(paths []string) ([][]byte, error) {
-		names := make([]string, len(paths))
-		for i, p := range paths {
-			names[i] = commit + ":./" + p
-		}
-		got, err := c.get(names)
-		if err != nil && !errors.Is(err, errNoObject) {
-			return nil, err
-		}
+		got, err := files(c.get, commit, paths)
 		out := make([][]byte, len(got))
 		for i, o := range got {
-			if o.kind == "blob" {
-				out[i] = o.data
-			}
+			out[i] = o.data
 		}
-		return out, nil
+		return out, err
 	}
+}
+
+// files are those of the paths that are files at the commit; the others stay empty.
+func files(get func([]string) ([]object, error), commit string, paths []string) ([]object, error) {
+	got, err := get(at(commit, paths))
+	if err != nil && !errors.Is(err, errNoObject) {
+		return nil, err
+	}
+	return onlyFiles(got), nil
+}
+
+func at(commit string, paths []string) []string {
+	names := make([]string, len(paths))
+	for i, p := range paths {
+		names[i] = commit + ":./" + p
+	}
+	return names
+}
+
+func onlyFiles(got []object) []object {
+	for i, o := range got {
+		if o.kind != "blob" {
+			got[i] = object{}
+		}
+	}
+	return got
 }
 
 // scripts binds every check to its script. The runs of a brief from before the conversion are bound
 // to the script of the commit they ran at; where that is not known, they answer an older check.
-func (l *loader) scripts(ctx context.Context, root string) {
-	var cat *catFile
+func (l *loader) scripts() {
 	for _, b := range l.t.ByID {
 		if !runsScript(b.Checks) {
 			continue
@@ -125,12 +140,9 @@ func (l *loader) scripts(ctx context.Context, root string) {
 			continue
 		}
 		if b.Stream == nil || !b.Stream.Native {
-			if cat == nil {
-				if cat, err = openCat(ctx, root); err != nil {
-					l.gap(b.Path, err, false)
-					return
-				}
-				defer cat.close()
+			cat, err := l.t.cat()
+			if err != nil {
+				return // the tree is Broken
 			}
 			b.Events = atItsScript(b.Events, plain, cat)
 		}

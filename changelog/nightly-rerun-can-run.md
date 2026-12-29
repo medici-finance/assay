@@ -1,0 +1,2 @@
+### Fixed
+- `main-rerun.yml`, which runs the checks of delivered briefs again on main every night, had not run a single check: its pool lets no process make a user namespace, and every check needs one. The staged copy runs on GitHub's `ubuntu-24.04` machines, where an AppArmor profile allows it for statusgen alone (and for the `unshare` that tries it first), in twenty parts of which ten run at once. A download that breaks off is tried again. It takes effect when a maintainer promotes the staged file.

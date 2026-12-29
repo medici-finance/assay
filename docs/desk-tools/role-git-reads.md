@@ -9,7 +9,9 @@ from the forge's source head stops admission before a claim or worktree is creat
 
 `deskgit heads --repo owner/name` exposes the same read transport across a process
 boundary. It reads every advertised branch and emits one versioned JSON envelope
-with the repository, `complete: true` and a `heads` array (possibly empty). Errors
+with the repository, `complete: true`, a `heads` array (possibly empty) and, by full
+ref, the commit that each head points to (`tips`; an older deskgit leaves it out,
+and a branch without one keeps its claim). Errors
 emit no successful envelope. The role comes from `DESK_LOOP`; there is no caller
 role override, ambient login, credential environment or persistent config change.
 Heads reads retain audit and breaker visibility without charging outward-write

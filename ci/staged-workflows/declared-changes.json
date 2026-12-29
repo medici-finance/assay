@@ -26,7 +26,8 @@
     "mode": "identical"
   },
   "main-rerun.yml": {
-    "mode": "identical"
+    "mode": "pending",
+    "reason": "Runs on GitHub's ubuntu-24.04 machines, because medici-builder-public makes no user namespace for a process and so no check could run; pending maintainer promotion (README Contents)."
   },
   "assay-qualgen.yml": {
     "mode": "pending",

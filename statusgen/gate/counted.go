@@ -54,9 +54,21 @@ func (c Counted) Covered() (fact.Result, []string) {
 // conversion was judged then, and of a row in a table only who wrote it down is asked; every other pass
 // is judged by the rule that the gate has.
 func (g *Gate) Counted(b *tree.Brief) Counted {
-	if c, ok := g.counted[b]; ok {
-		return c
+	c := g.counted[b]
+	if c == nil {
+		c = &counting{}
+		g.counted[b] = c
 	}
+	g.once(&c.mark, func() { c.is = g.count(b) })
+	return c.is
+}
+
+type counting struct {
+	mark
+	is Counted
+}
+
+func (g *Gate) count(b *tree.Brief) Counted {
 	s, seen := g.subject(b), *b
 	seen.Events = nil
 	for i := range b.Events {
@@ -92,7 +104,6 @@ func (g *Gate) Counted(b *tree.Brief) Counted {
 			return seen.State.Result[x.ID].Result == fact.Pass && c.Doubt[x.ID] == nil && (s.old(e) || s.fell(x, e))
 		}) && s.signOff("needs-human") != nil
 	}
-	g.counted[b] = c
 	return c
 }
 
@@ -119,7 +130,10 @@ func (g *Gate) Closure(b *tree.Brief) (v Verdict, despite []Reason) {
 	s := g.subject(b)
 	open := s.unproven()
 	if v.Result == fact.Pass && len(open) == 0 {
-		return v, s.acceptedRuns()
+		if a := g.Alone(b); a != nil {
+			despite = unknown("own-brief", "human", "nobody but "+a.Author+", who wrote the brief, verified it; "+a.Word)
+		}
+		return v, append(s.acceptedRuns(), despite...)
 	}
 	answers := s.covered(fact.Verified)
 	rest := slices.DeleteFunc(slices.Clone(v.Reasons), func(r Reason) bool { return slices.Contains(answers, r) })
@@ -144,9 +158,9 @@ func (g *Gate) Closure(b *tree.Brief) (v Verdict, despite []Reason) {
 func (s *subject) acceptedRuns() (out []Reason) {
 	for _, c := range s.b.Checks {
 		if p := s.takenRun(c); p != nil && p.NotRun != "" {
-			out = append(out, Reason{cards.NotRun, "check " + c.ID + " was accepted by " + p.By + ", not run, because " + p.NotRun, "human", fact.Held})
+			out = append(out, Reason{cards.NotRun, "check " + c.ID + " was accepted by a person, not run, because " + p.NotRun, "human", fact.Held})
 		} else if p != nil {
-			out = append(out, Reason{cards.Unproven, "check " + c.ID + " was accepted by " + p.By + ", though nothing shows that it fails without the work", "human", fact.Unknown})
+			out = append(out, Reason{cards.Unproven, "check " + c.ID + " was accepted by a person, though nothing shows that it fails without the work", "human", fact.Unknown})
 		}
 	}
 	return out
@@ -169,21 +183,31 @@ func (s *subject) unproven() (out []Reason) {
 		case r.Result == fact.Pass || s.takenRun(c) != nil:
 		case !ran && c.Class == "human":
 			out = append(out, s.signOff(cards.Yours)...)
+		case s.refusedPass(c) != nil:
+			out = append(out, s.refusedPass(c)...)
 		case !ran:
-			why := s.discounted(c)
-			if why == nil {
-				why = held("check-not-run", "verifier", about+" has no run that counts and answers it as it reads now")
+			if why := s.discounted(c); why != nil {
+				out = append(out, why...)
+				continue
 			}
-			out = append(out, s.approvalFirst(c, why)...)
+			out = append(out, held("check-not-run", "verifier", about+" has no run that counts and answers it as it reads now")...)
 		default:
 			why := Reason{"check-" + r.Result.String(), about + " last answered " + r.Result.String(), ownerOf(nil, r.Result), r.Result}
 			if r.Result == fact.Unknown {
 				why.Result = fact.Held // that nobody knows the answer is known
 			}
-			out = append(out, s.approvalFirst(c, []Reason{why})...)
+			out = append(out, why)
 		}
 	}
 	return append(out, s.erased(nil)...)
+}
+
+// refusedPass is why the newest pass of the check does not count, if no other answer came after it.
+func (s *subject) refusedPass(c fact.Check) []Reason {
+	if why, e := s.found(c); len(why) > 0 && passes(e, c) {
+		return why
+	}
+	return nil
 }
 
 // discounted is why a pass from before the conversion, or in a table, does not count.
