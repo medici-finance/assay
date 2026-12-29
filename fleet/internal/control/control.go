@@ -477,6 +477,9 @@ func (c *Controller) Lose(ctx context.Context, attempt int64, why string) error 
 	})
 }
 
+// RunsToday counts the builds and reviews that have started today or are about to.
+const RunsToday = `SELECT count(*) FROM attempts WHERE kind<>'check' AND (running_at>=date_trunc('day',now()) OR live AND running_at IS NULL)`
+
 // noBudget: a tenth of the day's model budget is kept for workers that are running, so that new ones do not start only to wait.
 const noBudget = `(SELECT coalesce(sum(usd),0) FROM usage WHERE at>=date_trunc('day',now())) >= 0.9*daily_usd_cap`
 
@@ -514,7 +517,7 @@ func (c *Controller) explain(ctx context.Context) error {
 // count, and attempts are counted.
 func (c *Controller) dayOver() (sql, reason string) {
 	if c.Pool != nil && c.Cfg.CodexRuns > 0 {
-		return fmt.Sprintf(`(SELECT count(*) FROM attempts WHERE kind<>'check' AND (running_at>=date_trunc('day',now()) OR live AND running_at IS NULL))>=%d`, c.Cfg.CodexRuns),
+		return fmt.Sprintf(`(%s)>=%d`, RunsToday, c.Cfg.CodexRuns),
 			fmt.Sprintf("Waits for tomorrow: the %d builds and reviews that may start in a day have started", c.Cfg.CodexRuns)
 	}
 	return noBudget, budgetReason

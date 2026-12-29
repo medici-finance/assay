@@ -123,7 +123,7 @@ func (g *gitHub) Private(ctx context.Context) (bool, error) {
 	var repo struct {
 		Private *bool `json:"private"`
 	}
-	err := g.ask(ctx, "/repos/"+g.api.repo, &repo)
+	err := g.ask(ctx, "/repos/"+g.repo, &repo)
 	if err == nil && repo.Private == nil {
 		err = errors.New("the forge did not say whether the repository is private")
 	}
@@ -135,7 +135,7 @@ func (g *gitLab) Private(ctx context.Context) (bool, error) {
 	var project struct {
 		Visibility string `json:"visibility"`
 	}
-	err := g.ask(ctx, "/api/v4/projects/"+url.PathEscape(g.api.repo), &project)
+	err := g.ask(ctx, "/api/v4/projects/"+url.PathEscape(g.repo), &project)
 	if err == nil && project.Visibility == "" {
 		err = errors.New("the forge did not say whether the project is private")
 	}

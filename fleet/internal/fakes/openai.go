@@ -316,11 +316,12 @@ func frame(r *bufio.Reader) (op byte, fin bool, data []byte, err error) {
 		return
 	}
 	n := uint64(h[1] & 127)
-	if n == 126 {
+	switch n {
+	case 126:
 		var b [2]byte
 		_, err = io.ReadFull(r, b[:])
 		n = uint64(binary.BigEndian.Uint16(b[:]))
-	} else if n == 127 {
+	case 127:
 		var b [8]byte
 		_, err = io.ReadFull(r, b[:])
 		n = binary.BigEndian.Uint64(b[:])

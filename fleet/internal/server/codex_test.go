@@ -220,6 +220,9 @@ func TestWhoMayTouchALogin(t *testing.T) {
 		if holds(t, body, first, renewed) || strings.Contains(body, "example.invalid") || strings.Contains(body, "acct-") {
 			t.Errorf("%s tells of the login", path)
 		}
+		if path == "/api/state" && !strings.Contains(strings.ReplaceAll(body, " ", ""), `"runs_today":2,`) {
+			t.Errorf("%s does not count the two builds: %s", path, body)
+		}
 		if path != "/api/jobs/1" && !strings.Contains(body, `"a1"`) {
 			t.Errorf("%s does not name it: %s", path, body)
 		}

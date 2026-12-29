@@ -33,7 +33,7 @@ const stateSQL = `SELECT json_build_object(
  'forge', json_build_object('kind',$2::text,'page',$3::text,'note',$4::text),
  'repo', $7::text,
  'plan', json_build_object('on',$5::boolean,'note',$6::text),
- 'pool', json_build_object('on',$8::boolean,'note',$9::text,'runs',$10::int,'runs_today',(SELECT count(*) FROM attempts WHERE $8 AND kind<>'check' AND (running_at>=date_trunc('day',now()) OR live AND running_at IS NULL)),
+ 'pool', json_build_object('on',$8::boolean,'note',$9::text,'runs',$10::int,'runs_today',(` + control.RunsToday + `),
    'logins',` + loginsSQL + `),
  'stop', (SELECT json_build_object('at',max(at)) FROM events WHERE kind='stop'))::text`
 
