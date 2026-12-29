@@ -73,6 +73,18 @@ const SIZES = [[360, 740], [720, 1000], [1400, 900]];
   sim.down = false; await wait(1600); ok('and is delivered when the controller is back', sim.control.stopped); await wait(400);
   await p.screenshot({path: path.join(out, 'live-stopped.png')});
   await wait(1300); await p.click('#resume-btn'); await wait(400); ok('resume', !sim.control.stopped && await p.isVisible('#stop-btn'));
+  // The logins of Codex.
+  ok('without a pool there is no word of it', await p.locator('#pool').isHidden());
+  const t = ms => new Date(Date.parse(sim.iso()) + ms).toISOString();
+  sim.pool = {on: true, note: '', runs: 0, runs_today: 4, logins: [{name: 'kim', kind: 'chatgpt', state: 'used', key: 'demo-stream/07', work: 'build', since: t(-4e5)}, {name: 'bo', kind: 'chatgpt', state: 'resting', since: t(-1e6), until: t(9e6)},
+    {name: 'spare', kind: 'chatgpt', state: 'refused', since: t(-7e6), note: '<img src=x onerror=alert(1)>'}, {name: 'team', kind: 'key', state: 'ok', since: t(-1e5)}, {name: 'desk', kind: 'chatgpt', state: 'elsewhere', note: 'somebody else has reserved it: a person', since: t(-1e5)}]};
+  await wait(1500);
+  ok('the pool is shown', /1 of 5 free/.test(await p.textContent('#pool-count')) && /Needs a new login/.test(await p.textContent('#pool-list')) && await p.locator('#pool-list li').count() === 5 && !await p.locator('#pool img').count());
+  ok('money is counted', /Model use today/.test(await p.textContent('#nums')));
+  for (const [w, h] of SIZES) { await p.setViewportSize({width: w, height: h}); await wait(100); await fits(p, 'the pool at ' + w); await p.locator('#pool').screenshot({path: path.join(out, `pool-${w}.png`)}); }
+  sim.pool = {...sim.pool, runs: 20, logins: [], note: 'No price is known for the model.'}; await wait(1500);
+  ok('without a price runs are counted', /Builds and reviews today4 of 20/.test(await p.textContent('#nums')) && !/Model use|Model spend/.test(await p.textContent('#nums')));
+  ok('an empty pool says what to do', /codex-login\.sh/.test(await p.textContent('#pool-note')));
   clearInterval(clock); srv.close(); srv.closeAllConnections(); await browser.close();
   ok('no page errors: ' + errors.slice(0, 3).join(' | '), !errors.length);
   console.log(checks.filter(c => c[1]).length + ' of ' + checks.length + ' checks passed; pictures in ' + out);

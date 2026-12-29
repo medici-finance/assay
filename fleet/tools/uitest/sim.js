@@ -77,7 +77,7 @@ class Sim {
     return {now: this.iso(), control: {...this.control}, counts,
       live: this.live().map(a => { const j = this.jobs[a.job_id - 1]; return {attempt: a.id, job: j.id, key: j.key, title: j.title, kind: a.kind, pod: a.pod, started_at: a.started_at, running: !!a.running_at, seen_s: Math.round((this.t - Date.parse(a.seen_at)) / 1000)}; }),
       jobs: this.jobs.map(({since, cand, usd, ...j}) => j).sort((a, b) => a.updated_at < b.updated_at ? 1 : -1), weeks: this.weeks.map(w => ({...w})),
-      writes_last_hour: this.writes.length, writes_waiting: this.jobs.filter(j => ['publishing', 'landing'].includes(j.state)).length, usd_today: this.usd, usd_total: this.usd, worker_losses: this.losses, stop: {at: this.control.stopped_at}};
+      writes_last_hour: this.writes.length, writes_waiting: this.jobs.filter(j => ['publishing', 'landing'].includes(j.state)).length, usd_today: this.usd, usd_total: this.usd, worker_losses: this.losses, ...(this.pool ? {pool: this.pool} : {}), stop: {at: this.control.stopped_at}};
   }
   job(id) {
     const j = this.jobs[id - 1]; if (!j) return null;

@@ -116,6 +116,21 @@ const KIND = {build: ['Building', 'B', 'Builder'], review: ['Reviewing', 'R', 'R
 const OUTCOME = {ok: 'Finished', wrong: 'Sent it back', lost: 'Lost, then replaced', stopped: 'Stopped'};
 const WRITE = {push: 'Push the branch', open_pr: 'Open the pull request', land: 'Merge to main', close_pr: 'Close the pull request', claim: 'Claim the brief', unclaim: 'Give the claim back', approve_pr: 'Approve the reviewed commit'};
 const TARGET = 30;
+// The logins of Codex. "fleet codex list" has the same words.
+const LOGIN = {ok: ['Free', 'good'], used: ['In use', 'busy'], returning: ['Being given back', 'busy'], resting: ['At its limit', 'idle'], refused: ['Needs a new login', 'you'], elsewhere: ['Reserved by somebody else', 'you']};
+const LOGIN_KIND = {chatgpt: 'ChatGPT', key: 'API key'};
+
+// What a row of the pool says: its state, the tone of that, and one line below.
+function loginWords(l, now, clock) {
+  const [state, tone] = LOGIN[l.state] || [l.state, 'idle'];
+  const since = l.since ? ago(l.since, now) : '';
+  const more = l.state === 'used' ? (KIND[l.work] || [l.work])[0] + ' ' + l.key + ', since ' + clock(l.since) + '.'
+    : l.state === 'returning' ? 'Its worker is gone, or will be in a moment.'
+    : l.state === 'resting' ? (l.until ? 'Used again from ' + clock(l.until) + '.' : '')
+    : l.state === 'refused' ? 'Refused ' + since + '. Sign in again with: codex-login.sh --renew ' + l.name
+    : l.state === 'elsewhere' ? (l.note ? l.note[0].toUpperCase() + l.note.slice(1) + '. ' : '') + 'If nobody uses it any more: fleet codex release ' + l.name : '';
+  return {state, tone, more};
+}
 
 // Work that is on main already is asked about only when its checks have passed there.
 const stageOf = (j, control) => j.built && j.state === 'ready' && j.verdict !== 'pass' ? 'ready' : j.state === 'ready' && j.approved_sha !== j.head_sha && !(control.merge_mode === 'auto' && j.gate === 'model') ? 'approval' : j.state;
@@ -164,7 +179,7 @@ function askStop(ask, note, pause) {
   });
 }
 
-if (typeof module !== 'undefined' && module.exports) { module.exports = {inShort, decodeRecording, detailAt, momentsOf, stageOf, span, askStop, STOP}; return; }
+if (typeof module !== 'undefined' && module.exports) { module.exports = {inShort, decodeRecording, detailAt, momentsOf, stageOf, span, askStop, STOP, LOGIN, loginWords}; return; }
 
 // ---------- sources ----------
 
@@ -294,7 +309,7 @@ function draw() {
   const note = [st.forge && st.forge.note, st.plan && st.plan.note].filter(Boolean).join(' ');
   put($('repo'), st.repo || ''); show($('repo'), !!st.repo);
   put($('accounts'), note); show($('accounts'), !!note);
-  drawStop(st); drawWorkers(st); drawPipe(st); drawNeeds(st); drawWeeks(st); drawNumbers(st); drawJobs(st); drawSettings(st); drawDetail();
+  drawStop(st); drawWorkers(st); drawPipe(st); drawNeeds(st); drawWeeks(st); drawNumbers(st); drawPool(st); drawJobs(st); drawSettings(st); drawDetail();
 }
 
 function drawTrouble() {
@@ -600,12 +615,14 @@ function drawNumbers(st) {
   const c = st.control, sum = (cls, f) => st.weeks.filter(w => cls(w.data_class)).reduce((n, w) => n + w[f], 0);
   const anyReal = sum(x => x === 'real', 'done') > 0, cls = x => anyReal ? x === 'real' : true;
   const done = sum(cls, 'done'), first = sum(cls, 'first_time'), all = sum(() => true, 'done');
-  const cap = Number(c.daily_usd_cap), plan = st.plan && st.plan.on, fakeMoney = source.live ? '' : ' Made-up prices: the model is fake.';
-  const byPlan = plan ? ' At list prices, as Claude Code counts it. Your subscription covers it, so it is not billed. Runs that were cut off are not in it.' : '';
+  const pool = st.pool && st.pool.on ? st.pool : null, counted = pool && pool.runs > 0;
+  const cap = Number(c.daily_usd_cap), plan = st.plan && st.plan.on || pool, fakeMoney = source.live ? '' : ' Made-up prices: the model is fake.';
+  const byPlan = pool ? ' At the prices that you have set. What a ChatGPT login does is covered by its plan.' : plan ? ' At list prices, as Claude Code counts it. Your subscription covers it, so it is not billed. Runs that were cut off are not in it.' : '';
   const rows = [
     {k: 'Passed first time', v: done ? Math.round(100 * first / done) + '%' : 'None yet', n: done ? first + ' of ' + plural(done, 'finished job') + ', last 26 weeks.' + (anyReal ? '' : ' Practice jobs only.') : 'No job has finished yet.'},
+    ...(counted ? [{k: 'Builds and reviews today', v: pool.runs_today + ' of ' + pool.runs, n: 'The price of the model is not known, so these are counted in place of money.' + (pool.runs_today >= pool.runs ? ' The limit is reached: new ones wait until midnight UTC.' : ''), m: pool.runs_today / pool.runs}] : [
     {k: plan ? 'Model use today' : 'Model spend today', v: money(st.usd_today), n: (cap ? 'Of ' + money(cap) + ' allowed.' + (Number(st.usd_today) >= cap ? ' Used up: workers wait until midnight UTC.' : '') : 'The budget is $0, so the model is switched off. Raise it in Settings.') + byPlan + fakeMoney, m: cap ? st.usd_today / cap : 1},
-    {k: plan ? 'Model use per finished job' : 'Model spend per finished job', v: all ? money(st.usd_total / all) : 'None yet', n: money(st.usd_total) + ' in total, unfinished jobs included.' + fakeMoney},
+    {k: plan ? 'Model use per finished job' : 'Model spend per finished job', v: all ? money(st.usd_total / all) : 'None yet', n: money(st.usd_total) + ' in total, unfinished jobs included.' + fakeMoney}]),
     {k: host(st) + ' writes, last hour', v: st.writes_last_hour + ' of ' + c.writes_per_hour, n: (st.writes_waiting ? st.writes_waiting + ' waiting.' : 'None waiting.') + (st.writes_last_hour >= c.writes_per_hour ? ' The hourly limit is reached, so new ones wait.' : ''), m: c.writes_per_hour ? st.writes_last_hour / c.writes_per_hour : 1},
     ...(c.intake ? [{k: 'Taking in briefs', v: c.intake === 'on' ? 'On' : 'Off', n: c.intake !== 'on' ? 'Briefs on main become jobs only when someone submits them. To change it: fleet set intake=on' : (c.intake_note || 'Not read yet.') + (c.intake_at ? ' Last read ' + ago(c.intake_at, st.now) + '.' : '')}] : []),
     ...(st.owed && st.owed.approvals ? [{k: 'Approvals not posted yet', v: String(st.owed.approvals), n: st.owed.reviewer ? 'They are on their way. A job lands after its approval is posted.' : 'No reviewer account is set up, so they stay here.'}] : []),
@@ -614,6 +631,24 @@ function drawNumbers(st) {
   keyed($('nums'), rows, r => r.k, r => h('div', {}, h('dt', {}, r.k), h('dd', {class: 'v'}), h('dd', {class: 'meter', 'aria-hidden': 'true'}, h('i')), h('dd', {class: 'note'})), (e, r) => {
     put(e.children[1], r.v); put(e.children[3], r.n); show(e.children[2], r.m != null);
     if (r.m != null) { const m = Math.min(1, r.m); e.children[2].firstChild.style.width = (m * 100).toFixed(1) + '%'; attr(e.children[2], 'data-level', r.m >= 1 ? 'full' : r.m >= .8 ? 'high' : null); }
+  });
+}
+
+// ----- logins of Codex -----
+
+function drawPool(st) {
+  const p = st.pool;
+  show($('pool'), !!(p && p.on));
+  if (!p || !p.on) return;
+  const n = x => p.logins.filter(l => l.state === x).length;
+  put($('pool-count'), p.logins.length ? n('ok') + ' of ' + p.logins.length + ' free' : 'None');
+  const empty = p.logins.length ? '' : 'The pool is empty, so no build or review starts. Add a login with: codex-login.sh NAME';
+  const note = [p.note, empty].filter(Boolean).join(' ');
+  put($('pool-note'), note); show($('pool-note'), !!note);
+  keyed($('pool-list'), p.logins, l => l.name, () => h('li', {}, h('span', {}, h('b', {}), ' ', h('span', {class: 'note'})), h('span', {class: 'stage'}), h('p', {class: 'note'})), (e, l) => {
+    const w = loginWords(l, st.now, clock);
+    put(e.children[0].children[0], l.name); put(e.children[0].children[1], LOGIN_KIND[l.kind] || l.kind);
+    put(e.children[1], w.state); attr(e.children[1], 'data-tone', w.tone); put(e.children[2], w.more);
   });
 }
 
