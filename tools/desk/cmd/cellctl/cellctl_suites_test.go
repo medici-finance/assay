@@ -260,7 +260,11 @@ func desksuperviseBinary(t *testing.T) string {
 	return out
 }
 
-// Bash does not wait for a process substitution. The live suite looks through /proc again and again,
+// unwaitedInScript is a program bash starts and does not wait for: a process substitution, or a
+// lone "&" ("&&", "&>" and ">&" are something else).
+var unwaitedInScript = regexp.MustCompile(`[<>]\(|(^|[^&<>])&([^&>]|$)`)
+
+// Bash does not wait for a process substitution or a background program. The live suite looks through /proc again and again,
 // so one started per entry piles up where the machine's first process takes no note of ended
 // programs: each leftover is an entry, and gets one of its own on the next look.
 //
@@ -273,8 +277,16 @@ func TestDrainLiveSuiteStartsNothingUnwaited(t *testing.T) {
 	if !strings.Contains(string(raw), "\nowned_pids(){") {
 		t.Fatal("the suite's process search is not where this test looks for it")
 	}
+	for line, want := range map[string]bool{
+		"x < <(y)": true, "tee >(y)": true, "sleep 9 &": true, "x & y": true, "(x &)": true, "x&": true,
+		"x && y": false, "x 2>&1": false, "x &>log": false, "x >&2 || y": false, "f <<<$(y)": false,
+	} {
+		if unwaitedInScript.MatchString(line) != want {
+			t.Errorf("%q read as unwaited: %v, want %v", line, !want, want)
+		}
+	}
 	for i, line := range strings.Split(string(raw), "\n") {
-		if strings.Contains(line, "<(") {
+		if !strings.HasPrefix(strings.TrimSpace(line), "#") && unwaitedInScript.MatchString(line) {
 			t.Errorf("drain-live.test.sh:%d starts a process nobody waits for: %s", i+1, strings.TrimSpace(line))
 		}
 	}
@@ -297,7 +309,7 @@ func TestDrainLiveShellSuite(t *testing.T) {
 			start := suiteStart{dir: c.dir, limit: 8 * time.Minute, env: []string{
 				"DESKSUPERVISE=" + desksuperviseBinary(t), "DRAIN_LIVE_HOLD=5", "DRAIN_LIVE_LOCALE=" + c.locale}}
 			out := runCellctlSuiteFrom(t, start, "drain-live.test.sh", []string{"bash", "git", "tmux", "ps"})
-			if n := strings.Count(out, "\n  ok    "); n < 44 {
+			if n := strings.Count(out, "\n  ok    "); n < 52 {
 				t.Fatalf("drain-live.test.sh ran only %d assertions:\n%s", n, out)
 			}
 		})
