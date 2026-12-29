@@ -1,0 +1,134 @@
+name: evidence-automerge
+
+# Merges reviewed pull requests of the verifier's App that only add records of checks.
+# Copy this file to `.github/workflows/evidence-automerge.yml` of your repository. What has to be
+# set up for it, once: docs/what-merges-without-you.md, "The lane in your repository".
+#
+# It merges nothing until the operator allows it (`AUTOMERGE_CATEGORIES`), and nothing when it can't tell
+# whose the Apps are (`ASSAY_TRUSTED_BOT_SLUGS`), when `main` requires no approval or no check, or
+# when anything can't be read. What is checked before a merge: tools/evidence-automerge/README.md in Assay.
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+
+# The commit of the published Assay release whose helper runs here, all 40 characters. The helper gets a token that can
+# merge, so this is a commit and never a branch or a tag.
+env:
+  HELPER: PUT-THE-COMMIT-HERE
+
+concurrency:
+  group: evidence-automerge-main
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  discover:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.candidates.outputs.matrix }}
+      eligible: ${{ steps.candidates.outputs.eligible }}
+    steps:
+      - name: Fetch the helper
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: medici-finance/assay
+          ref: ${{ env.HELPER }}
+          path: assay
+          persist-credentials: false
+          sparse-checkout: tools/evidence-automerge
+
+      - name: Check that it is that commit, and of a published release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ "$(git -C assay rev-parse HEAD)" = "${HELPER}" ] || { echo "::error::HELPER has to be a full commit of Assay"; exit 1; }
+          # A tag alone is no release: one of the version tags at this commit has to have a published one, no draft and no prerelease.
+          tags="$(git ls-remote https://github.com/medici-finance/assay | sed -nE "s#^${HELPER}[[:space:]]refs/tags/(v[0-9A-Za-z.-]+)(\^\{\})?\$#\1#p")"
+          for tag in ${tags}; do
+            published="$(gh api "repos/medici-finance/assay/releases/tags/${tag}" --jq '.draft == false and .prerelease == false')" || published=no
+            [ "${published}" != true ] || { echo "HELPER is the commit of the release ${tag}"; exit 0; }
+          done
+          echo "::error::HELPER has to be the commit of a published release of Assay, and that release has to be readable"
+          exit 1
+
+      - name: Find ready pull requests
+        id: candidates
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SERVED: evidence
+          ASSAY_TRUSTED_BOT_SLUGS: ${{ vars.ASSAY_TRUSTED_BOT_SLUGS }}
+          ENABLED: ${{ vars.AUTOMERGE_CATEGORIES }}
+        run: |
+          python3 -B -c 'import sys; sys.path.insert(0, "assay/tools/evidence-automerge"); import merge_clean; sys.exit(merge_clean.find())'
+
+  merge:
+    needs: discover
+    if: github.ref == 'refs/heads/main' && needs.discover.outputs.eligible == 'true'
+    # Admits only main, and is the only place that holds the key of the App that merges.
+    environment: release-app
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix: ${{ fromJSON(needs.discover.outputs.matrix) }}
+    steps:
+      - name: Fetch the helper
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: medici-finance/assay
+          ref: ${{ env.HELPER }}
+          path: assay
+          persist-credentials: false
+          sparse-checkout: tools/evidence-automerge
+
+      - name: Check that it is that commit, and of a published release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ "$(git -C assay rev-parse HEAD)" = "${HELPER}" ] || { echo "::error::HELPER has to be a full commit of Assay"; exit 1; }
+          # A tag alone is no release: one of the version tags at this commit has to have a published one, no draft and no prerelease.
+          tags="$(git ls-remote https://github.com/medici-finance/assay | sed -nE "s#^${HELPER}[[:space:]]refs/tags/(v[0-9A-Za-z.-]+)(\^\{\})?\$#\1#p")"
+          for tag in ${tags}; do
+            published="$(gh api "repos/medici-finance/assay/releases/tags/${tag}" --jq '.draft == false and .prerelease == false')" || published=no
+            [ "${published}" != true ] || { echo "HELPER is the commit of the release ${tag}"; exit 0; }
+          done
+          echo "::error::HELPER has to be the commit of a published release of Assay, and that release has to be readable"
+          exit 1
+
+      # Pull requests are only read, so this token can't approve.
+      - name: Mint the merging App's token
+        id: app-token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          app-id: ${{ secrets.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: read
+          permission-checks: read
+          permission-statuses: read
+          permission-actions: read
+          # Reads the operator's answer right before the merge. The action warns that it does not know this
+          # right, but it passes it on.
+          permission-actions-variables: read
+
+      - name: Merge the reviewed pull request
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          MERGING_APP: ${{ steps.app-token.outputs.app-slug }}
+          ASSAY_TRUSTED_BOT_SLUGS: ${{ vars.ASSAY_TRUSTED_BOT_SLUGS }}
+          CATEGORY: ${{ matrix.category }}
+          PR_NODE_ID: ${{ matrix.node_id }}
+          PR: ${{ matrix.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          python3 -B -c 'import sys; sys.path.insert(0, "assay/tools/evidence-automerge"); import merge_clean; sys.exit(merge_clean.run())'
