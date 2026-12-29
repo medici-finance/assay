@@ -35,6 +35,63 @@ consumers:
   - "changelog/claim-decay-no-stored-login.md: fixed-here"
   - "tools/desk/scripts/forge-ban.sh: out-of-scope (existing scan unchanged; observe its count, never raise a ceiling or weaken a control)"
   - "statusgen/decisionruling.go and authenticated reader/library migration: out-of-scope (forge-neutral/35 and desktools-v2/77 retain ownership)"
+files:
+    - statusgen/claimdecay_github.go
+    - statusgen/claimdecay_github_test.go
+    - statusgen/storedlogin_test.go
+    - statusgen/forgecredential.go
+    - docs/streams/forge-neutral/brief-18-statusgen-off-gh-one-read-verb.md
+    - docs/streams/desktools-v2/brief-08-hold-statusgen-at-zero.md
+    - docs/streams/forge-neutral/README.md
+    - changelog/claim-decay-no-stored-login.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation]
+    run: 'd=$(mktemp -d) && trap ''rm -rf "$d"'' 0 && (cd statusgen && GOWORK=off go build -o "$d/statusgen" .) || exit 1; export HOME="$d/h"; R="$HOME/.config/assay/roster.env"; mkdir -p "$HOME/.config/assay" && chmod 700 "$HOME/.config/assay" && printf ''ASSAY_BLESS_LOGIN=ada:1\nASSAY_TRUSTED_LOGINS=ada:1\nASSAY_ALLOWED_REPOS=example-org/example-repo:ci:public\n'' > "$R" && chmod 600 "$R" && git init -q -b main "$d/r" && git -C "$d/r" remote add origin https://github.com/example-org/example-repo.git && "$d/statusgen" init --root "$d/r" > "$d/init" 2>&1 || exit 1; c() { git -C "$d/r" add -A && git -C "$d/r" -c user.name=t -c user.email=t@example.invalid commit -q -m x && git -C "$d/r" update-ref refs/remotes/origin/main HEAD; }; c || exit 1; mkdir "$d/bin" && cp "$d/statusgen" "$d/bin/statusgen" && G=$(command -v git) && printf ''#!/bin/sh\necho "git $*" >> "%s/calls"\nexec "%s" "$@"\n'' "$d" "$G" > "$d/bin/git" && for x in deskread deskgit gh glab curl wget ssh git-remote-https; do printf ''#!/bin/sh\necho "NET %s" >> "%s/calls"\nexit 9\n'' "$x" "$d" > "$d/bin/$x"; done && chmod +x "$d"/bin/* || exit 1; n() { : > "$d/calls"; PATH="$d/bin:$PATH" "$d/bin/statusgen" "$@" --root "$d/r" > "$d/o" 2>&1; echo "$1 $2 rc=$?"; grep -o "NET .*" "$d/calls" | sort -u; echo "git started: $(grep -c "^git " "$d/calls")"; echo "remote reads: $(grep -cE "^git .*(ls-remote|fetch|clone|pull|push)" "$d/calls")"; }; q() { git -C "$d/r" remote set-url origin "$1"; : > "$d/calls"; shift; env "$@" PATH="$d/bin:$PATH" "$d/bin/statusgen" queue --root "$d/r" > "$d/o" 2>&1; echo "rc=$?"; grep -o ''"claimsKnown":[a-z]*'' "$d/o"; echo "other programs: $(grep "^NET" "$d/calls" | grep -vc "git-remote-https")"; echo "tokens seen: $(cat "$d/calls" "$d/o" | grep -c "planted-")"; }; git init -q --bare "$d/o.git" && git -C "$d/r" push -q "$d/o.git" main || exit 1; echo READ; q "$d/o.git" A=1; echo "offered: $(grep -c ''"brief":"r/01"'' "$d/o")"; git -C "$d/r" push -q "$d/o.git" main:refs/heads/feat/r-01 || exit 1; echo CLAIMED; q "$d/o.git" A=1; echo "offered: $(grep -c ''"brief":"r/01"'' "$d/o")"; for u in https://github.com/example-org/example-repo.git https://github.lookalike.example/example-org/example-repo.git; do echo "UNREAD $u"; q "$u" GH_TOKEN= GITHUB_TOKEN= GH_ENTERPRISE_TOKEN=; done; echo "UNREAD endpoint"; q https://github.com/example-org/example-repo.git GITHUB_GRAPHQL_URL=https://ghe.example/api/graphql GH_TOKEN=; exit 0'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: 'READ\nrc=0\n"claimsKnown":true\nother programs: 0\ntokens seen: 0\noffered: 1\nCLAIMED\nrc=0\n"claimsKnown":true\nother programs: 0\ntokens seen: 0\noffered: 0\n'}
+      - {kind: stdout, op: regex, value: 'UNREAD https://github\.com/example-org/example-repo\.git\nrc=0\n"claimsKnown":false\nother programs: 0\ntokens seen: 0\n'}
+      - {kind: stdout, op: regex, value: 'UNREAD https://github\.lookalike\.example/example-org/example-repo\.git\nrc=0\n"claimsKnown":false\nother programs: 0\ntokens seen: 0\n'}
+      - {kind: stdout, op: regex, value: 'UNREAD endpoint\nrc=0\n"claimsKnown":false\nother programs: 0\ntokens seen: 0\n'}
+    text: Public, derived enterprise and explicit operator endpoints with no appropriate explicit token fail unavailable before zero requests and zero sentinel gh invocations. Existing claims are not replaced by a fresh complete-empty read. Restoring the actual CLI fallback or treating missing credentials as complete-empty fails the production flow control.
+    unmatched:
+      - The reason given is that git could not read the remote; it names no missing token, because no token is used.
+      - Git itself may use its own credential helper; HOME is empty here, so it has none.
+      - The old difference between an ordinary and an admitted run is gone.
+      - '"Before zero requests": git is still sent to the remote without a login, so with a network one unauthenticated request goes out. The check does not count it.'
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: 'd=$(mktemp -d) && trap ''rm -rf "$d"'' 0 && (cd statusgen && GOWORK=off go build -o "$d/statusgen" .) || exit 1; export HOME="$d/h"; R="$HOME/.config/assay/roster.env"; mkdir -p "$HOME/.config/assay" && chmod 700 "$HOME/.config/assay" && printf ''ASSAY_BLESS_LOGIN=ada:1\nASSAY_TRUSTED_LOGINS=ada:1\nASSAY_ALLOWED_REPOS=example-org/example-repo:ci:public\n'' > "$R" && chmod 600 "$R" && git init -q -b main "$d/r" && git -C "$d/r" remote add origin https://github.com/example-org/example-repo.git && "$d/statusgen" init --root "$d/r" > "$d/init" 2>&1 || exit 1; c() { git -C "$d/r" add -A && git -C "$d/r" -c user.name=t -c user.email=t@example.invalid commit -q -m x && git -C "$d/r" update-ref refs/remotes/origin/main HEAD; }; c || exit 1; mkdir "$d/bin" && cp "$d/statusgen" "$d/bin/statusgen" && G=$(command -v git) && printf ''#!/bin/sh\necho "git $*" >> "%s/calls"\nexec "%s" "$@"\n'' "$d" "$G" > "$d/bin/git" && for x in deskread deskgit gh glab curl wget ssh git-remote-https; do printf ''#!/bin/sh\necho "NET %s" >> "%s/calls"\nexit 9\n'' "$x" "$d" > "$d/bin/$x"; done && chmod +x "$d"/bin/* || exit 1; n() { : > "$d/calls"; PATH="$d/bin:$PATH" "$d/bin/statusgen" "$@" --root "$d/r" > "$d/o" 2>&1; echo "$1 $2 rc=$?"; grep -o "NET .*" "$d/calls" | sort -u; echo "git started: $(grep -c "^git " "$d/calls")"; echo "remote reads: $(grep -cE "^git .*(ls-remote|fetch|clone|pull|push)" "$d/calls")"; }; q() { git -C "$d/r" remote set-url origin "$1"; : > "$d/calls"; shift; env "$@" PATH="$d/bin:$PATH" "$d/bin/statusgen" queue --root "$d/r" > "$d/o" 2>&1; echo "rc=$?"; grep -o ''"claimsKnown":[a-z]*'' "$d/o"; echo "other programs: $(grep "^NET" "$d/calls" | grep -vc "git-remote-https")"; echo "tokens seen: $(cat "$d/calls" "$d/o" | grep -c "planted-")"; }; for u in https://github.com/example-org/example-repo.git https://github.lookalike.example/example-org/example-repo.git; do echo "UNREAD $u"; q "$u" GH_TOKEN=planted-com GITHUB_TOKEN=planted-two GH_ENTERPRISE_TOKEN=planted-ent GITHUB_ENTERPRISE_TOKEN=planted-ent2; done; echo "UNREAD endpoint"; q https://github.com/example-org/example-repo.git GITHUB_GRAPHQL_URL=https://ghe.example/api/graphql GH_TOKEN=planted-com; exit 0'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: 'UNREAD https://github\.com/example-org/example-repo\.git\nrc=0\n"claimsKnown":false\nother programs: 0\ntokens seen: 0\n'}
+      - {kind: stdout, op: regex, value: 'UNREAD https://github\.lookalike\.example/example-org/example-repo\.git\nrc=0\n"claimsKnown":false\nother programs: 0\ntokens seen: 0\n'}
+      - {kind: stdout, op: regex, value: 'UNREAD endpoint\nrc=0\n"claimsKnown":false\nother programs: 0\ntokens seen: 0\n'}
+    text: Existing explicit-token reads succeed with correct precedence; wrong-host credentials fail before requests, and the old fallback case now refuses without invoking gh. Removing host separation fails a real source mutation; no former host refusal is weakened.
+    unmatched:
+      - 'That reads with an explicit token succeed, and which token wins: there is no such read.'
+      - 'The mutation that removes the separation of hosts: there is nothing to remove.'
+  - id: "3"
+    class: host
+    tags: [dereference]
+    run: sh tools/desk/scripts/forge-ban.sh
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'under unchanged scan/ceilings. Record the source-pinned before/after counts: forge-ban counts one fewer subprocess (class a 31 to 30 and statusgen total 39 to 38 at the pickup source); the parent quoted-gh-line census separately loses the lookup and subprocess lines, two in all. Remaining statusgen sites remain explicitly incomplete and are not a passing /18 cutover claim.'
+  - id: "4"
+    class: host
+    tags: [dereference]
+    run: git merge-base --is-ancestor 32f85d97060ef0b928b6555ded8601292b62036b HEAD && statusgen --root . --consumers --brief forge-neutral/49 --delivery 32f85d97060ef0b928b6555ded8601292b62036b --base 6bceac0fa40eb78b30e1d69c31050da4691727a0
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: output, op: regex, value: '(?m)^summary: [1-9][0-9]* corroborated, 0 disproved'}
+    text: 'Pre-merge on the implementation branch: exit 0 corroborates actual edits; follow-ups prove routing only, exclusions remain unchecked. Pin the actual mainline delivery and first parent before post-merge verification; no producer-identity or complete-cutover inference.'
+  - id: F1
+    class: model
+    target: 'Does check 1 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 1: Restoring the actual CLI fallback or treating missing credentials as complete-empty fails the production flow control. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 49 — Retire claim-decay stored GitHub login fallback
@@ -85,12 +142,6 @@ No exported API, reader operation, credential authority or wire format changes. 
 
 All fixtures are offline and synthetic. Named PASS output is mandatory; a missing/skipped selector is not a pass.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow +mutation | `(cd statusgen && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -timeout=90s -v -run '^TestDecayNoStoredLogin$' . > "$o" && grep -F -- '--- PASS: TestDecayNoStoredLogin ' "$o")` | Public, derived enterprise and explicit operator endpoints with no appropriate explicit token fail unavailable before zero requests and zero sentinel gh invocations. Existing claims are not replaced by a fresh complete-empty read. Restoring the actual CLI fallback or treating missing credentials as complete-empty fails the production flow control. |
-| 2 | check:ci +flow +mutation | `(cd statusgen && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -timeout=90s -v -run '^TestDecayTokenStaysOnItsHost$' . > "$o" && grep -F -- '--- PASS: TestDecayTokenStaysOnItsHost ' "$o")` | Existing explicit-token reads succeed with correct precedence; wrong-host credentials fail before requests, and the old fallback case now refuses without invoking gh. Removing host separation fails a real source mutation; no former host refusal is weakened. |
-| 3 | check +dereference | `sh tools/desk/scripts/forge-ban.sh` | Exit 0 under unchanged scan/ceilings. Record the source-pinned before/after counts: forge-ban counts one fewer subprocess (class a 31 to 30 and statusgen total 39 to 38 at the pickup source); the parent quoted-gh-line census separately loses the lookup and subprocess lines, two in all. Remaining statusgen sites remain explicitly incomplete and are not a passing /18 cutover claim. |
-| 4 | check +dereference | `statusgen --root . --consumers --brief forge-neutral/49 --base "$(git merge-base refs/remotes/origin/main HEAD)"` | Pre-merge on the implementation branch: exit 0 corroborates actual edits; follow-ups prove routing only, exclusions remain unchecked. Pin the actual mainline delivery and first parent before post-merge verification; no producer-identity or complete-cutover inference. |
 
 ## Pre-mortem and detection
 
@@ -102,16 +153,8 @@ All fixtures are offline and synthetic. Named PASS output is mandatory; a missin
 ## Evidence
 <!-- Independent verifier appends exact source, command, output and negative-control evidence. No acceptance is asserted by authoring or implementation. -->
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 3 | `sh tools/desk/scripts/forge-ban.sh` | pass exit=0 | sha256:deebaebc1d5f | 2026-11-06 | assay-verifier-app[bot] @ 8592383261fb (on-behalf-of human:ian) (forge-identity) |
-| 4 | `statusgen --root . --consumers --brief forge-neutral/49 --base "$(git merge-base refs/remotes/origin/main HEAD)"` | fail exit=2 | sha256:d1d8367d382d | 2026-11-06 | assay-verifier-app[bot] @ 8592383261fb (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#5558 run=a3ecc13aaf0b06cda1bc7169eeba875467543ca429b9e54eac941e78cde5eebc source=8592383261fb8f59c261b785cae5f22169654852 brief=docs/streams/forge-neutral/brief-49-retire-claim-decay-stored-github-login-fallback.md model=claude-opus-5-5 tier=strong
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd statusgen && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -timeout=90s -v -run '^TestDecayNoStoredLogin$' . > "$o" && grep -F -- '--- PASS: TestDecayNoStoredLogin ' "$o")` | pass exit=0 sandbox=container-netns | sha256:b514dee5226d | 2026-11-06 | assay-verifier-app[bot] @ 8592383261fb (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd statusgen && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -timeout=90s -v -run '^TestDecayTokenStaysOnItsHost$' . > "$o" && grep -F -- '--- PASS: TestDecayTokenStaysOnItsHost ' "$o")` | pass exit=0 sandbox=container-netns | sha256:4d49385845dd | 2026-11-06 | assay-verifier-app[bot] @ 8592383261fb (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:27598ceee2eaa30e2851ab3f18afc14ee7e8128caf4757c1f91d8f2452d12392
 Container-Image: sha256:732786a33ebfa6dc1d80d396781df1f31c5331f67a8c0bd97518785f5a72b173
 Verification-Attestation: medici-finance/assay#5558 run=a3ecc13aaf0b06cda1bc7169eeba875467543ca429b9e54eac941e78cde5eebc source=8592383261fb8f59c261b785cae5f22169654852 brief=docs/streams/forge-neutral/brief-49-retire-claim-decay-stored-github-login-fallback.md model=claude-opus-5-5 tier=strong
@@ -133,20 +176,12 @@ RISK-VALUE: DERIVED public and operator-endpoint variable order GH_TOKEN then GI
 RISK-VALUE: DERIVED derived-enterprise host takes only GH_ENTERPRISE_TOKEN then GITHUB_ENTERPRISE_TOKEN, statusgen/claimdecay_github.go:70, so a lookalike host never receives the public credential.
 RISK-VALUE: NAMED reversible knobs, request timeout 30s at statusgen/claimdecay_github.go:57 and page ceiling 1000 at statusgen/claimdecay_github.go:52, unchanged by the delivery.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd statusgen && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -timeout=90s -v -run '^TestDecayNoStoredLogin$' . > "$o" && grep -F -- '--- PASS: TestDecayNoStoredLogin ' "$o")` | pass exit=0 sandbox=container-netns | sha256:b514dee5226d | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd statusgen && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -timeout=90s -v -run '^TestDecayTokenStaysOnItsHost$' . > "$o" && grep -F -- '--- PASS: TestDecayTokenStaysOnItsHost ' "$o")` | pass exit=0 sandbox=container-netns | sha256:4d49385845dd | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:bbf58e1999a2879bff899fd22c5d41834fbc884451654c5085000f4eedc075b6
 Container-Image: sha256:03a2949dfe483f2645e14b85369c1923f1fb4710c7e5ea37a9b915d0073dde59
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
 Verification-Attestation: medici-finance/assay#6029 run=7316aada845c35754cec52072f9b148c71a2874969d6d1c2cd49ec51134ca6d0 source=612750a12406f19a96a83e6ea7687d794f772f9f brief=docs/streams/forge-neutral/brief-49-retire-claim-decay-stored-github-login-fallback.md model=claude-opus-5-5 tier=strong
 Admission-Bracket: run=7316aada845c35754cec52072f9b148c71a2874969d6d1c2cd49ec51134ca6d0 source=612750a12406f19a96a83e6ea7687d794f772f9f tree=sha256:bbf58e1999a2879bff899fd22c5d41834fbc884451654c5085000f4eedc075b6 witness=sha256:449a0af09143973f1685c3df284360310e7b627da4fe50804cb3af81b8227e6f opened=2026-11-10T10:30:22Z closed=2026-11-10T10:32:01Z before=receipt after=check-verifier
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 3 | `sh tools/desk/scripts/forge-ban.sh` | pass exit=0 | sha256:1c1cfd806f3e | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `statusgen --root . --consumers --brief forge-neutral/49 --base "$(git merge-base refs/remotes/origin/main HEAD)"` | fail exit=2 | sha256:bd96b2ab0e45 | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#6029 run=7316aada845c35754cec52072f9b148c71a2874969d6d1c2cd49ec51134ca6d0 source=612750a12406f19a96a83e6ea7687d794f772f9f brief=docs/streams/forge-neutral/brief-49-retire-claim-decay-stored-github-login-fallback.md model=claude-opus-5-5 tier=strong
 
 **VERIFY: BLOCKED** — row 4 could-not-check at merged main (check-definition, medici-finance/assay#5564 still open); rows 1-3 pass.
@@ -165,20 +200,12 @@ RISK-VALUE: DERIVED — public and operator-endpoint vars = GH_TOKEN, GITHUB_TOK
 RISK-VALUE: DERIVED — derived-enterprise vars = GH_ENTERPRISE_TOKEN, GITHUB_ENTERPRISE_TOKEN @ statusgen/claimdecay_github.go:70 — a host guessed from origin gets only an enterprise credential, so a lookalike host never receives the github.com token; unchanged and exercised by row 2.
 RISK-VALUE: NAMED, NOT DERIVED — githubDecayClient Timeout = 30s @ statusgen/claimdecay_github.go:57 and githubDecayMaxPages = 1000 @ statusgen/claimdecay_github.go:52 — reversible operational knobs, not changed by the delivery, ranked last.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd statusgen && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -timeout=90s -v -run '^TestDecayNoStoredLogin$' . > "$o" && grep -F -- '--- PASS: TestDecayNoStoredLogin ' "$o")` | pass exit=0 sandbox=container-netns | sha256:b514dee5226d | 2026-11-18 | assay-verifier-app[bot] @ 9c845402c8c0 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd statusgen && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -timeout=90s -v -run '^TestDecayTokenStaysOnItsHost$' . > "$o" && grep -F -- '--- PASS: TestDecayTokenStaysOnItsHost ' "$o")` | fail exit=1 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-18 | assay-verifier-app[bot] @ 9c845402c8c0 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:2ded1bc2b15c8ec9dd8a3fa08a545caa03889f4360b13d60c31e628b8a9b2715
 Container-Image: sha256:3cfd931fc8fb2277df25eafbc68eccfe84ce7d7b92379b927b8c1841d99854d1
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
 Verification-Attestation: medici-finance/assay#6967 run=c94bb8180414d888e4233f3163516f15084a85a6f60fa700db4e5ae25469596b source=9c845402c8c00d7c14bda75cd5222fff907fd05d brief=docs/streams/forge-neutral/brief-49-retire-claim-decay-stored-github-login-fallback.md model=claude-opus-5-5 tier=strong
 Admission-Bracket: run=c94bb8180414d888e4233f3163516f15084a85a6f60fa700db4e5ae25469596b source=9c845402c8c00d7c14bda75cd5222fff907fd05d tree=sha256:2ded1bc2b15c8ec9dd8a3fa08a545caa03889f4360b13d60c31e628b8a9b2715 witness=sha256:a3fd571abb5d86010a53149612a6457b011d63cad221d82eae80d3e757e3f11e opened=2026-11-18T17:53:58Z closed=2026-11-18T17:57:22Z before=receipt after=check-verifier
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 3 | `sh tools/desk/scripts/forge-ban.sh` | could-not-run | host execution refused by the session's permission classifier (Undermining Oversight); stopped without retry | 2026-11-18 | assay-verifier-app[bot] @ 9c845402c8c0 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `statusgen --root . --consumers --brief forge-neutral/49 --base "$(git merge-base refs/remotes/origin/main HEAD)"` | could-not-run | host execution refused by the session's permission classifier (Undermining Oversight); stopped without retry | 2026-11-18 | assay-verifier-app[bot] @ 9c845402c8c0 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#6967 run=c94bb8180414d888e4233f3163516f15084a85a6f60fa700db4e5ae25469596b source=9c845402c8c00d7c14bda75cd5222fff907fd05d brief=docs/streams/forge-neutral/brief-49-retire-claim-decay-stored-github-login-fallback.md model=claude-opus-5-5 tier=strong
 
 **VERIFY: BLOCKED** — row 1 pass; row 2 environment-held (admitted-row markers refuse the test's explicit tokens); rows 3-4 could-not-run (host permission refusal). No obligation was observed failing.
@@ -197,20 +224,12 @@ RISK-VALUE: DERIVED — public and operator-endpoint vars = GH_TOKEN, GITHUB_TOK
 RISK-VALUE: DERIVED — derived-enterprise vars = GH_ENTERPRISE_TOKEN, GITHUB_ENTERPRISE_TOKEN @ statusgen/claimdecay_github.go:85 — a host guessed from origin gets only an enterprise credential, so a lookalike host never receives the github.com token; content unchanged.
 RISK-VALUE: NAMED, NOT DERIVED — githubDecayClient Timeout = 30s @ statusgen/claimdecay_github.go:59 and githubDecayMaxPages = 1000 @ statusgen/claimdecay_github.go:54 — reversible operational knobs, not changed by the delivery, ranked last.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd statusgen && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -timeout=90s -v -run '^TestDecayNoStoredLogin$' . > "$o" && grep -F -- '--- PASS: TestDecayNoStoredLogin ' "$o")` | pass exit=0 sandbox=container-netns | sha256:b514dee5226d | 2026-11-25 | assay-verifier-app[bot] @ 77ff0f2222a2 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd statusgen && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -timeout=90s -v -run '^TestDecayTokenStaysOnItsHost$' . > "$o" && grep -F -- '--- PASS: TestDecayTokenStaysOnItsHost ' "$o")` | fail exit=1 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-25 | assay-verifier-app[bot] @ 77ff0f2222a2 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:9f9dc8e41b551f84bcb466458b62ba7a4d70436974ad0e17cc8ba433bcd1ccc6
 Container-Image: sha256:79e23ec185b1d5afe40cd92a25d9f7b18fd824f5678bf6c945443753ee6f509a
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
 Verification-Attestation: medici-finance/assay#7716 run=e756574f8eff79492925b18de74150ec8937fec4ba4c1d7164a108b109784d32 source=77ff0f2222a28df926c38ad30fea4a368173712e brief=docs/streams/forge-neutral/brief-49-retire-claim-decay-stored-github-login-fallback.md model=claude-opus-5-5 tier=strong
 Admission-Bracket: run=e756574f8eff79492925b18de74150ec8937fec4ba4c1d7164a108b109784d32 source=77ff0f2222a28df926c38ad30fea4a368173712e tree=sha256:9f9dc8e41b551f84bcb466458b62ba7a4d70436974ad0e17cc8ba433bcd1ccc6 witness=sha256:96e493b38b1eb8e1594a0f5111dca09b84da5f5d761fb0043bff4140e8906618 opened=2026-11-25T05:55:15Z closed=2026-11-25T05:57:03Z before=receipt after=check-verifier
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 3 | `sh tools/desk/scripts/forge-ban.sh` | pass exit=0 | sha256:fdcebd3e2e07 | 2026-11-25 | assay-verifier-app[bot] @ 77ff0f2222a2 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `statusgen --root . --consumers --brief forge-neutral/49 --base "$(git merge-base refs/remotes/origin/main HEAD)"` | fail exit=2 | sha256:810c6b8f9250 | 2026-11-25 | assay-verifier-app[bot] @ 77ff0f2222a2 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#7716 run=e756574f8eff79492925b18de74150ec8937fec4ba4c1d7164a108b109784d32 source=77ff0f2222a28df926c38ad30fea4a368173712e brief=docs/streams/forge-neutral/brief-49-retire-claim-decay-stored-github-login-fallback.md model=claude-opus-5-5 tier=strong
 
 **VERIFY: BLOCKED** — rows 1 and 3 pass; row 2 environment-held in the admitted container (medici-finance/assay#7022 open); row 4 could-not-check at merged main (check-definition, medici-finance/assay#5564 open). No delivered obligation was observed failing.
@@ -231,20 +250,12 @@ RISK-VALUE: DERIVED — public and operator-endpoint vars = GH_TOKEN, GITHUB_TOK
 RISK-VALUE: DERIVED — derived-enterprise vars = GH_ENTERPRISE_TOKEN, GITHUB_ENTERPRISE_TOKEN @ statusgen/claimdecay_github.go:85 — a host guessed from origin gets only an enterprise credential, so a lookalike host never receives the github.com token; content unchanged.
 RISK-VALUE: NAMED, NOT DERIVED — githubDecayClient Timeout = 30s @ statusgen/claimdecay_github.go:59 and githubDecayMaxPages = 1000 @ statusgen/claimdecay_github.go:54 — reversible operational knobs, not changed by the delivery, ranked last.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd statusgen && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -timeout=90s -v -run '^TestDecayNoStoredLogin$' . > "$o" && grep -F -- '--- PASS: TestDecayNoStoredLogin ' "$o")` | pass exit=0 sandbox=container-netns | sha256:b514dee5226d | 2026-12-06 | assay-verifier-app[bot] @ acf60c2b823d (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd statusgen && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -timeout=90s -v -run '^TestDecayTokenStaysOnItsHost$' . > "$o" && grep -F -- '--- PASS: TestDecayTokenStaysOnItsHost ' "$o")` | pass exit=0 sandbox=container-netns | sha256:4d49385845dd | 2026-12-06 | assay-verifier-app[bot] @ acf60c2b823d (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:7a7e1c6b0774b20d63f0d2bf6fb6053cb3e7a8331b951d21409a704b20f7ec71
 Container-Image: sha256:0355cf391177868757f3fbc408ff97e6e52af8329d53b5f0e2efa6c40becd503
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
 Verification-Attestation: medici-finance/assay#8579 run=77665f9bd97bf45e3cbcb0d2ddb65498b1d4ef8ac1ecd30f68a19767c936012c source=acf60c2b823d4bb08ac1299e8556ca5042e43b4c brief=docs/streams/forge-neutral/brief-49-retire-claim-decay-stored-github-login-fallback.md model=claude-opus-5-5 tier=strong
 Admission-Bracket: run=77665f9bd97bf45e3cbcb0d2ddb65498b1d4ef8ac1ecd30f68a19767c936012c source=acf60c2b823d4bb08ac1299e8556ca5042e43b4c tree=sha256:7a7e1c6b0774b20d63f0d2bf6fb6053cb3e7a8331b951d21409a704b20f7ec71 witness=sha256:32d322adef5585372cea8d8b2f97d5593f50e0e31db3e8e6567fa6cd55b07669 opened=2026-12-06T03:32:44Z closed=2026-12-06T03:34:18Z before=receipt after=check-verifier
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 3 | `sh tools/desk/scripts/forge-ban.sh` | pass exit=0 | sha256:9b3a514adc90 | 2026-12-06 | assay-verifier-app[bot] @ acf60c2b823d (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `statusgen --root . --consumers --brief forge-neutral/49 --base "$(git merge-base refs/remotes/origin/main HEAD)"` | fail exit=2 | sha256:f2369bdd0393 | 2026-12-06 | assay-verifier-app[bot] @ acf60c2b823d (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#8579 run=77665f9bd97bf45e3cbcb0d2ddb65498b1d4ef8ac1ecd30f68a19767c936012c source=acf60c2b823d4bb08ac1299e8556ca5042e43b4c brief=docs/streams/forge-neutral/brief-49-retire-claim-decay-stored-github-login-fallback.md model=claude-opus-5-5 tier=strong
 
 Ran by: non-implementer verifier on merged main

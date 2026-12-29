@@ -27,6 +27,43 @@ sources:
   - "docs/streams/quality/spec.md §3.2 — three-state invariant; §10 honest-claims"
 version: 1
 id: fbaac7e4-e22d-48d8-bc73-01c5da3277e8
+files:
+    - qualgen/riskscore/features.go
+    - qualgen/riskscore/features_test.go
+    - qualgen/riskscore/learned.go
+    - qualgen/riskscore/learned_test.go
+    - qualgen/riskscore/heuristic.go
+    - qualgen/riskscore/heuristic_test.go
+checks:
+  - id: "1"
+    class: host
+    run: cd qualgen && go build ./... && go vet ./riskscore/
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: host
+    run: cd qualgen && go test ./riskscore/
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: heuristic, feature-extractor, and learned-model tests pass
+  - id: 3 (DEREFERENCE)
+    class: host
+    run: cd qualgen && go test ./riskscore/ -run TestLearned_BeatsHeuristicOnHeldOut -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: fixture defect corpus with a TEMPORAL train/test split; the learned model's held-out accuracy/AUC on LATER defects is asserted strictly greater than the heuristic baseline's on the same held-out set (proves the model actually learned signal, not merely that it produces a number)
+  - id: 4 (leakage/negative)
+    class: host
+    run: cd qualgen && go test ./riskscore/ -run TestLearned_NoFutureLeakInTrainingSet -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: for a defect labeled at time T, the training set used to score any change at/before T contains NO record derived from that defect's own future; a fixture that injects a future-leaked label is rejected/excluded
+  - id: 5 (explainability/fallback)
+    class: host
+    run: cd qualgen && go test ./riskscore/ -run TestLearned_ScoreCarriesHeuristicFeatures -v && go test ./riskscore/ -run TestLearned_UnderCorpusFallsBackToHeuristic -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: every learned score is emitted with its §9.1 heuristic feature decomposition; below the minimum corpus the output is heuristic-only with a could-not-learn status, never a fabricated learned zero
 ---
 
 # Brief 15 — learned riskscore graduation (JIT defect-prediction model)
@@ -82,13 +119,6 @@ facts:
    trace-rate attached (honest-claims §10).
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `cd qualgen && go build ./... && go vet ./riskscore/` | exit 0 |
-| 2 | `cd qualgen && go test ./riskscore/` | exit 0; heuristic, feature-extractor, and learned-model tests pass |
-| 3 (DEREFERENCE) | `cd qualgen && go test ./riskscore/ -run TestLearned_BeatsHeuristicOnHeldOut -v` | exit 0 — fixture defect corpus with a TEMPORAL train/test split; the learned model's held-out accuracy/AUC on LATER defects is asserted strictly greater than the heuristic baseline's on the same held-out set (proves the model actually learned signal, not merely that it produces a number) |
-| 4 (leakage/negative) | `cd qualgen && go test ./riskscore/ -run TestLearned_NoFutureLeakInTrainingSet -v` | exit 0 — for a defect labeled at time T, the training set used to score any change at/before T contains NO record derived from that defect's own future; a fixture that injects a future-leaked label is rejected/excluded |
-| 5 (explainability/fallback) | `cd qualgen && go test ./riskscore/ -run TestLearned_ScoreCarriesHeuristicFeatures -v && go test ./riskscore/ -run TestLearned_UnderCorpusFallsBackToHeuristic -v` | exit 0 — every learned score is emitted with its §9.1 heuristic feature decomposition; below the minimum corpus the output is heuristic-only with a could-not-learn status, never a fabricated learned zero |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item —
@@ -97,13 +127,6 @@ facts:
 
 Runner != implementer. Own temporary worktree off origin/main, offline (KUBECONFIG=/dev/null). gate: model, risk {all no}, irreversible: no. Files present at the merged SHA: qualgen/riskscore/heuristic.go, features.go, learned.go + their _test.go files (all landed via PR #309).
 
-| # | Command | Exit | Key output | Date | Runner |
-|---|---------|------|-----------|------|--------|
-| 1 | cd qualgen && go build ./... && go vet ./riskscore/ | 0 | clean build + vet, no output | 2026-09-15 | claude-sonnet-5-verifier |
-| 2 | cd qualgen && go test ./riskscore/ | 0 | ok github.com/medici-finance/assay/qualgen/riskscore 0.267s — all 10 subtests pass (heuristic, feature-extractor, learned-model) | 2026-09-15 | claude-sonnet-5-verifier |
-| 3 | cd qualgen && go test ./riskscore/ -run TestLearned_BeatsHeuristicOnHeldOut -v | 0 | PASS — "held-out evaluation: learned beats heuristic: held-out AUC 0.776 vs 0.612 over 300 later changes, at corpus size 300 / trace-rate 72%" — temporal train/test split, learned strictly beats heuristic on held-out later changes | 2026-09-15 | claude-sonnet-5-verifier |
-| 4 | cd qualgen && go test ./riskscore/ -run TestLearned_NoFutureLeakInTrainingSet -v | 0 | PASS — a fixture defect with a future label time is excluded from the training set built for an earlier as-of cutoff | 2026-09-15 | claude-sonnet-5-verifier |
-| 5 | cd qualgen && go test ./riskscore/ -run TestLearned_ScoreCarriesHeuristicFeatures -v && go test ./riskscore/ -run TestLearned_UnderCorpusFallsBackToHeuristic -v | 0 | both PASS — every learned score carries its heuristic decomposition; below MinCorpus the result is could-not-measure/could-not-learn with no fabricated learned zero | 2026-09-15 | claude-sonnet-5-verifier |
 
 **VERIFY: PASS** — all 5 Verify rows offline-clean; none unrun.
 

@@ -7,11 +7,10 @@ package main
 // cell stays `todo` forever unless something flips it, because:
 //
 //   - `statusgen regen --readmes` PRESERVES the lifecycle columns (Status / Verified /
-//     Reviewed) on every render — it never derives them (statusgen/readmetable.go header),
+//     Reviewed) on every render — it never derives them,
 //   - the writer that flips a Status cell to implemented is `statusgen reconcile --apply`, under
 //     the narrow, safe conditions its own header states — only todo|in-progress ->
-//     implemented, only with a real merged-PR witness, Status cell only
-//     (statusgen/reconcileapply.go header), and
+//     implemented, only with a real merged-PR witness, Status cell only, and
 //   - no CI workflow invokes it (there is no `readmes`/`reconcile` hit in
 //     .github/workflows/*.yml), while the workflow change that WOULD (#1175 / PR #428) is
 //     blocked because no App may push workflow files.
@@ -34,11 +33,13 @@ import (
 	"strings"
 	"time"
 
+	"github.com/medici-finance/assay/statusgen/fact"
+	"github.com/medici-finance/assay/tools/desk/internal/briefstore"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
 // FlipRow is one Status-cell flip that `statusgen reconcile --apply` reported in its
-// `applied` array — the same shape statusgen/reconcileapply.go's appliedRow emits.
+// `applied` array — the same shape statusgen emits.
 type FlipRow struct {
 	ID      string `json:"id"`
 	From    string `json:"from"`
@@ -50,7 +51,7 @@ type FlipRow struct {
 // reconcileOutput is the slice of statusgen's --json output deskreconcile reads: only the
 // rows the run actually WROTE. Everything else statusgen emits is ignored here — the
 // authoritative signal that something changed is the worktree diff, not this list (see
-// changedReadmes); this list is only how the flips are NAMED in the report.
+// changedBoard); this list is only how the flips are NAMED in the report.
 type reconcileOutput struct {
 	Applied []FlipRow `json:"applied"`
 }
@@ -88,9 +89,8 @@ type Options struct {
 	// is an online PR read — offline (no --repo) reconcile flips nothing by construction.
 	// Empty means "derive it from the target checkout's origin remote".
 	Repo string
-	// TokenFile, when set, is forwarded to statusgen as --token-file (the API token for the
-	// PR read). Empty defers to statusgen's own GITHUB_TOKEN fallback, which the subprocess
-	// inherits from this process's environment.
+	// TokenFile, when set, is forwarded to statusgen as --token-file. statusgen reads pull
+	// requests through deskread, as the bound desk role, and says that it does not use the file.
 	TokenFile string
 
 	// exec is the process seam; nil means RealExec.
@@ -104,7 +104,7 @@ type Result struct {
 	Steps []string
 	// Flipped names the Status cells statusgen wrote (from its --json `applied`).
 	Flipped []FlipRow
-	// Changed is the README files deskreconcile committed (dry-run: would commit).
+	// Changed is the README and record files deskreconcile committed (dry-run: would commit).
 	Changed []string
 	// NoOp is true when the reconcile changed nothing — the run committed and pushed
 	// nothing, opened no PR, and left no worktree behind.
@@ -118,9 +118,8 @@ const (
 	defaultBranch = "board/reconcile"
 	// prTitle is the fixed PR title (#1175); its stability is what makes the PR findable.
 	prTitle = "chore(board): reconcile"
-	// streamReadmePrefix / streamReadmeSuffix bound the ONLY paths a reconcile is allowed to
-	// have changed — a stream README. A changed path outside this shape is a reconcile that
-	// touched something it must not, and the run refuses rather than commit it.
+	// streamReadmePrefix / streamReadmeSuffix bound the only existing files a reconcile is
+	// allowed to have changed. Any other changed path but a new record refuses the run.
 	streamReadmePrefix = "docs/streams/"
 	streamReadmeSuffix = "/README.md"
 )
@@ -217,7 +216,7 @@ func Run(o Options) (Result, error) {
 
 	// 3. run the reconcile writer. --json so the flips can be named; the worktree diff is the
 	//    authoritative "did anything change". --repo lets it witness merged PRs.
-	sgArgs := []string{"reconcile", "--backfill", "--apply", "--root", ".", "--json", "--repo", repo}
+	sgArgs := []string{"reconcile", "--apply", "--root", ".", "--json", "--repo", repo}
 	if o.TokenFile != "" {
 		sgArgs = append(sgArgs, "--token-file", o.TokenFile)
 	}
@@ -234,11 +233,18 @@ func Run(o Options) (Result, error) {
 	res.Flipped = flipped
 
 	// 4. what changed on disk. This — not the JSON — is what gets committed, and it is
-	//    constrained to stream READMEs: a reconcile that dirtied anything else is refused.
-	changed, cerr := changedReadmes(o.Worktree, step)
+	//    constrained to stream READMEs and new records: a reconcile that dirtied anything else is refused.
+	changed, cerr := changedBoard(o.Worktree, step)
 	if cerr != nil {
 		removeWorktree()
 		return res, cerr
+	}
+	for i, rel := range changed {
+		// This command holds no forge credential, so any repository but repo is taken for hidden.
+		if changed[i], err = briefstore.HideReferencesIn(o.Worktree, rel, repo, nil); err != nil {
+			removeWorktree()
+			return res, err
+		}
 	}
 	res.Changed = changed
 
@@ -255,7 +261,7 @@ func Run(o Options) (Result, error) {
 		return res, nil
 	}
 
-	// 5. commit ONLY the changed READMEs, as ONE commit with a stable message.
+	// 5. commit ONLY those files, as ONE commit with a stable message.
 	addArgs := append([]string{"add", "--"}, changed...)
 	if _, err := step(o.Worktree, "git", addArgs...); err != nil {
 		removeWorktree()
@@ -315,18 +321,18 @@ func parseApplied(jsonOut string) ([]FlipRow, error) {
 	return out.Applied, nil
 }
 
-// changedReadmes returns the stream-README paths the reconcile modified in the worktree,
-// sorted and deduplicated. It REFUSES if the reconcile changed any path that is not a
-// stream README: without the `--regenerate` opt-in (which this verb never passes),
-// `statusgen reconcile --apply` only ever writes a stream README's Status cell, so anything
+// changedBoard returns the stream READMEs the reconcile modified in the worktree and, for
+// streams that keep records, the records it added, sorted and deduplicated. It REFUSES if
+// the reconcile changed any other path: without the `--regenerate` opt-in (which this verb never passes),
+// `statusgen reconcile --apply` only ever writes those, so anything
 // else in the diff is not this verb's reconcile result and must not be committed under the
 // reconcile message.
-func changedReadmes(worktree string, step func(dir, name string, args ...string) (string, error)) ([]string, error) {
-	out, err := step(worktree, "git", "status", "--porcelain")
+func changedBoard(worktree string, step func(dir, name string, args ...string) (string, error)) ([]string, error) {
+	out, err := step(worktree, "git", "status", "--porcelain", "--untracked-files=all")
 	if err != nil {
 		return nil, err
 	}
-	var readmes, foreign []string
+	var boards, foreign []string
 	for _, line := range strings.Split(out, "\n") {
 		if strings.TrimSpace(line) == "" {
 			continue
@@ -341,18 +347,29 @@ func changedReadmes(worktree string, step func(dir, name string, args ...string)
 			path = path[i+4:]
 		}
 		path = strings.Trim(path, `"`)
-		if isStreamReadme(path) {
-			readmes = append(readmes, path)
+		if isStreamReadme(path) || isNewRecord(line[:2], path) {
+			boards = append(boards, path)
 		} else {
 			foreign = append(foreign, path)
 		}
 	}
 	if len(foreign) > 0 {
 		sort.Strings(foreign)
-		return nil, deskkit.Refused("refused: reconcile changed non-README paths — a reconcile writes ONLY stream README Status cells, so these are not reconcile output and will not be committed: " + strings.Join(foreign, ", "))
+		return nil, deskkit.Refused("refused: reconcile changed other paths — a reconcile writes ONLY stream README Status cells and new delivery and state records, so these are not reconcile output and will not be committed: " + strings.Join(foreign, ", "))
 	}
-	sort.Strings(readmes)
-	return dedupe(readmes), nil
+	sort.Strings(boards)
+	return dedupe(boards), nil
+}
+
+// isNewRecord reports whether a changed path is a record this command may add: a delivery, or
+// the state it leads to. A record that changed or went away is never one, because records are
+// not edited.
+func isNewRecord(status, p string) bool {
+	if _, ok := briefstore.RecordOf(p); !ok || (status != "??" && status != "A ") {
+		return false
+	}
+	name := filepath.Base(p)
+	return strings.Contains(name, "-"+string(fact.KDelivery)+"-") || strings.Contains(name, "-"+string(fact.KState)+"-")
 }
 
 // isStreamReadme reports whether p is a docs/streams/<stream>/README.md path.
@@ -386,7 +403,8 @@ func writePRBody(worktree string, issue int, flipped []FlipRow) (string, error) 
 	b.WriteString(prTitle + "\n\n")
 	b.WriteString("Automated board reconcile. Flips merged briefs' Status cells " +
 		"`todo`/`in-progress` -> `implemented` from a real merged-PR witness, via " +
-		"`statusgen reconcile --backfill --apply`. Only stream README Status cells change; " +
+		"`statusgen reconcile --apply`. Only stream README Status cells change, or, " +
+		"for a stream that keeps records, new delivery and state records are added; " +
 		"Verified/Reviewed and every other cell are preserved byte-for-byte.\n\n")
 	if len(flipped) == 0 {
 		b.WriteString("No rows flipped in this run.\n\n")

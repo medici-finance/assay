@@ -1,10 +1,7 @@
 {
-  "lifecycle-preflight.yml": {
-    "mode": "pending",
-    "reason": "New prospective lifecycle admission check; promote after checker source lands, then require it before deploying the enforcing deskflip (docs/lifecycle-preflight.md)."
-  },
   "evidence-automerge.yml": {
-    "mode": "identical"
+    "mode": "pending",
+    "reason": "The merges are made by the release App, on every push to main as well, one at a time and with one retry; version pull requests can follow. Nothing merges until the operator allows it (AUTOMERGE_CATEGORIES). Needs the release-app Environment first (tools/evidence-automerge/README.md)."
   },
   "gremlins-daily.yml": {
     "mode": "pending",
@@ -16,12 +13,15 @@
   },
   "release-on-merge.yml": {
     "mode": "pending",
-    "reason": "New release-by-merge detector; pending maintainer activation (README Contents)."
+    "reason": "Dropped, not to be activated: the release train starts releases, and a person approves each one (DR-release-by-merge)."
   },
   "release.yml": {
     "mode": "identical"
   },
   "winparity.yml": {
+    "mode": "identical"
+  },
+  "main-rerun.yml": {
     "mode": "identical"
   },
   "assay-qualgen.yml": {
@@ -32,15 +32,12 @@
     "mode": "identical"
   },
   "assay-statusgen.yml": {
-    "mode": "pending",
-    "reason": "Classified board push (#2910): credential preflight and per-class push failures in regen and model-autoflip, plus the lint job step running their tests; pending maintainer promotion (README Contents). Its full-history regen checkout line (fetch-depth: 0, #3364) is already live (#3385), and the staged line is byte-identical to it."
+    "mode": "identical"
   },
   "verify-gate-open.yml": {
-    "mode": "pending",
-    "reason": "Adjudicated acceptance route for any gate: human brief (#4993): issuer derives the brief from the authenticated preparation and the ordinary issuer skips any brief the full hold scan holds; pending maintainer promotion (README Contents)."
+    "mode": "identical"
   },
   "verify-gate-close.yml": {
-    "mode": "pending",
-    "reason": "Adjudicated acceptance route for any gate: human brief (#4993): close routes a card carrying an adjudication marker to the adjudicated close for any brief; pending maintainer promotion (README Contents)."
+    "mode": "identical"
   }
 }

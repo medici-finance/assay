@@ -324,6 +324,9 @@ func (r WakeReceipt) EvaluateWake(reader WakeInputs, now time.Time) WakeDecision
 		for _, in := range comparedInputKeys(r.Inputs) {
 			cur, ok := reader.Revision(in)
 			if !ok {
+				if withheldSource(in) {
+					in = withheldHelp
+				}
 				unreadable = append(unreadable, in)
 				continue
 			}
@@ -744,9 +747,15 @@ func Unchanged(r WakeReceipt, tree WakeInputs) (InputsState, string) {
 	return InputsUnchanged, "unchanged"
 }
 
+// withheldHelp says what is left to do about a receipt that may not name what it depends on.
+const withheldHelp = "this record may not name a repository it depends on, so only an explicit recheck wakes it"
+
 // inputLabel is the human-facing name of an input key: the path of a file: or brief: key, else
 // the key.
 func inputLabel(in string) string {
+	if withheldSource(in) {
+		return withheldHelp
+	}
 	if p, ok := strings.CutPrefix(in, InputKeyBriefPrefix); ok {
 		return p
 	}

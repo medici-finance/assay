@@ -334,10 +334,19 @@ I installed" alone — end with **"Install done. Here is what YOU must do now:"*
 **Human post-install checklist** section of `docs/adopting-assay.md` (provision the two principals,
 create the automation identities — GitHub Apps, or GitLab service accounts per
 `docs/adopting-assay-gitlab.md` §2 — and store their credentials at the config-home, choose the
-roster values, set the variables + secrets, branch protection + board-writer bypass, the standing
+roster values, set the variables + secrets, answer "What may be merged without you?", branch protection + board-writer bypass, the standing
 human gates, and optionally the desk-tools). Surface that remaining setup explicitly in the final report — a run that
 lists only what the skill did, and leaves the human to discover the identity/permission/merge steps
 on their own, has under-reported.
+
+**Ask "What may be merged without you?"** as `docs/what-merges-without-you.md` puts it: nothing (the
+default, also without an answer), only records of checks and version pins, or also low-risk changes
+(needs the fleet). Everything else waits for them. Say that a new installation has nothing that merges by
+itself, so every answer means nothing until the lane for their own Apps is set up. Give them the command; never run it yourself. If
+they want records of checks to merge, offer the lane ("The lane in your repository" on the same page): run its read-only
+first step, show which roles are missing, and prepare the workflow file as a **draft** pull request with
+`HELPER` set to the full commit of the release you install. The App, its key, the variables and the merge are theirs. On
+GitLab there is nothing to set yet.
 
 ## The plugin↔statusgen pairing
 

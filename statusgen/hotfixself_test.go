@@ -76,7 +76,7 @@ func newSgSelfFixture(t *testing.T) *sgSelfFixture {
 	f.in = sgHotfixInput{
 		Tag: sgFixBase + "+hotfix-" + sgFixSource[:12], Expires: "2026-10-28T00:00:00Z", BuiltAt: "2026-10-26T00:00:00Z",
 		Exe: f.exe, Overlay: f.overlay, DefaultOverlay: sgDefaultHotfixOverlay, PinnedBin: f.pinned,
-		Owner: sgHotfixOwnedBy(uint32(os.Getuid())), Cwd: f.repo, Now: mustSgTime(t, "2026-10-27T00:00:00Z"),
+		Owner: sgOwnedHere(uint32(os.Getuid())), Cwd: f.repo, Now: mustSgTime(t, "2026-10-27T00:00:00Z"),
 		Platform: "linux-amd64",
 	}
 	return f
@@ -144,10 +144,10 @@ func TestStatusgenHotfixSelf(t *testing.T) {
 		{"stamp differs from the entry", "hotfix tampered", func(f *sgSelfFixture) { f.in.Tag = "v1.0.41+hotfix-ffffffffffff" }},
 		{"no owner check", "hotfix overlay not root-owned", func(f *sgSelfFixture) { f.in.Owner = nil }},
 		{"overlay owned by another uid", "hotfix overlay not root-owned", func(f *sgSelfFixture) {
-			f.in.Owner = sgHotfixOwnedBy(uint32(os.Getuid()) + 1)
+			f.in.Owner = sgOwnedHere(uint32(os.Getuid()) + 1)
 		}},
 		{"running file owned by another uid, manifest root-owned", "hotfix overlay not root-owned", func(f *sgSelfFixture) {
-			mine, other := sgHotfixOwnedBy(uint32(os.Getuid())), sgHotfixOwnedBy(uint32(os.Getuid())+1)
+			mine, other := sgOwnedHere(uint32(os.Getuid())), sgOwnedHere(uint32(os.Getuid())+1)
 			f.in.Owner = func(p string) error {
 				if p == f.exe {
 					return other(p)
@@ -286,8 +286,8 @@ func TestStatusgenHotfixParity(t *testing.T) {
 }
 
 // regression: #6768
-// TestStatusgenHotfixNetnsRoot: argv selects no owner rule. The check:ci network-off helper
-// runs under `unshare --net --map-root-user`, and from inside a user namespace its parents
+// TestStatusgenHotfixNetnsRoot: argv selects no owner rule. A helper that
+// runs under `unshare --net --map-root-user` cannot vouch for itself: from inside a user namespace its parents
 // cannot be seen: under a nested mapping a caller's own file can read as owned by whichever
 // uid a namespace-derived rule would trust. So the helper's owner check is the uid-0 check
 // behind the namespace gate, like every invocation: outside the initial namespace it is
@@ -301,7 +301,7 @@ func TestStatusgenHotfixNetnsRoot(t *testing.T) {
 	f := filepath.Join(t.TempDir(), "statusgen")
 	sgFixWrite(t, f, "x\n", 0o755)
 	id := "0 0 4294967295\n"
-	helper := []string{"statusgen", netnsHelperArg, "net:[1]", "sh", "-c", "true"}
+	helper := []string{"statusgen", "some-helper", "net:[1]", "sh", "-c", "true"}
 	ordinary := []string{"statusgen", "verifyrun"}
 	notRoot := fmt.Sprintf("is owned by uid %d, not 0", me)
 	// withOverflow also serves the kernel's overflow uid, which a namespace-derived rule

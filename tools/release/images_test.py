@@ -878,6 +878,9 @@ def ci_contract_step(text):
 
 def mutate_job(text, job, old, new):
     """Replace OLD with NEW inside one job only; refuse an ambiguous target."""
+    if job == 'release' and '\n  smoke-gate:\n' in text:
+        # Once tools/release/release-train.yml.patch is applied, this job also waits for the smoke test.
+        old, new = (s.replace('artifacts, runner-arm64]', 'artifacts, runner-arm64, smoke-gate]') for s in (old, new))
     block = workflow_jobs(text)[job]
     if text.count(block) != 1 or block.count(old) != 1:
         raise AssertionError('control target is not unique: ' + job + ': ' + old)
@@ -1529,6 +1532,9 @@ if args[:2] == ['image', 'inspect']:
             # `docker manifest create` refuses after the tags are spent.
             self.assertIn('--provenance=false', build)
             self.assertIn('--sbom=false', build)
+            # deskread and deskgit are built in the image and must name the release.
+            self.assertIn('VERSION=' + VERSION, build)
+            self.assertIn('SOURCE_SHA=' + SOURCE, build)
 
     # regression: #4323
     def test_runner_platforms_match_the_contract(self):
@@ -2413,10 +2419,10 @@ if args[:2] == ['image', 'inspect']:
                                            '\npermissions:\n  contents: write\n', 1),
             'missing-approval': main.replace('    environment: release\n', '', 1),
             'second-approval': main + '\n  second:\n    environment: release\n',
-            'missing-tests': main.replace('needs: [resolve, guard, test, artifacts, runner-arm64]',
-                                          'needs: [resolve, guard, artifacts, runner-arm64]', 1),
-            'missing-native-dependency': main.replace('needs: [resolve, guard, test, artifacts, runner-arm64]',
-                                                      'needs: [resolve, guard, test, artifacts]', 1),
+            'missing-tests': mutate_job(main, 'release', 'needs: [resolve, guard, test, artifacts, runner-arm64]',
+                                        'needs: [resolve, guard, artifacts, runner-arm64]'),
+            'missing-native-dependency': mutate_job(main, 'release', 'needs: [resolve, guard, test, artifacts, runner-arm64]',
+                                                    'needs: [resolve, guard, test, artifacts]'),
             'missing-image-step': main.replace('Build, verify and publish the release images', 'removed', 1),
             'wrong-order': main.replace('Build, verify and publish the release images', 'TEMP', 1)
                               .replace('Create and push the dispatched tag',

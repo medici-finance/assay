@@ -127,6 +127,7 @@ deskdispatch <item> --kit verifier ... --target-change N --target-head SHA
   is could-not-check (exit 6), never admitted. A pre-merge run never lands Evidence and is
   never credited or scheduled; the merged-main run stays owed. Cross-repository briefs
   and --cross-repo are refused.
+deskdispatch --run-checks --root HOME --brief PATH [--rows IDS] [--sandbox NAME] [--image DIGEST] [--answers FILE] [--dry-run]
 deskdispatch --stage-npm --root HOME --package DIR --cache CACHE [--build] [--brief PATH]
   The admitted npm staging step (#7572), the npm counterpart of the container bracket's
   Go module cache. The home must first pass local pre-work admission. It then runs
@@ -308,9 +309,12 @@ STEPS, in order. Each prints one line; the first red one stops the dispatch and 
                       `**Ruling (<YYYY-MM-DD>): option <N>.**` line linking one record
                       under docs/streams/decisions/ (by path in the brief's own
                       checkout, never by URL). Then the gate runs `statusgen --corroborate
-                      --ruling-record <record> --ruling-brief <brief>` INSTEAD of the
-                      script: exit 0 passes ("ruling recorded"), exit 1 refuses, anything
-                      else is a could-not-check (exit 6). The record must carry a ruling:
+                      --ruling-record <record> --ruling-brief <stream>/<NN>` INSTEAD of
+                      the script, with the id that the brief's folder and file
+                      name give: exit 0 passes ("ruling recorded"), exit 1 refuses,
+                      anything else is a could-not-check (exit 6). A refusal here
+                      also removes the worktree this run made, a verifier's too
+                      (#9820). The record must carry a ruling:
                       link to the human's ruling comment (spec/registers-v1.md §7.5) —
                       outside a PR nothing else can corroborate it — and that ruling must
                       be one on THIS brief: the comment's decision issue carries the
@@ -320,8 +324,16 @@ STEPS, in order. Each prints one line; the first red one stops the dispatch and 
                       line names is not compared with what the human chose. A Ruling
                       line that links a record but is malformed (shape, date, missing
                       record, two records, two rulings) refuses pre-claim, naming the
-                      line; statusgen absent from PATH is a pre-claim exit 6. A Ruling
-                      line that links no record leaves the script path unchanged (#2079).
+                      line; so does one in a brief whose id is not its own (#9820).
+                      The brief must be a regular file in a stream folder (small
+                      letters, digits, dashes) of --root or of another checkout's
+                      root, its frontmatter `brief:` must name the id that its place
+                      gives, as `<stream>/<NN>` or `[[<cell>:]<repo>:]<stream>:<NN>`,
+                      and no other file of the stream, in docs/streams or
+                      docs/archive, may have its number in any spelling.
+                      statusgen absent from PATH
+                      is a pre-claim exit 6. A Ruling line that links no record leaves
+                      the script path unchanged (#2079).
   5 model-stamp       computes and validates the dispatcher's attestation labels
                       and applies them when --pr is known: a --kit review dispatch
                       writes dispatched-model:<slug> + dispatched-tier:<tier> (the
@@ -393,18 +405,9 @@ base moved, the checks at its head and the ones the base requires, every review 
 findings it records, the newest comments, and the diff. It holds no job log and no review
 comment anchored to a file and line — the forge surface reads neither — and says so.
 
-CONTEXT PICKUP. An implementer dispatch (--kit worker, --kit worker-objective) may carry
---context-snapshot DIR and --context-receipt FILE, together or not at all: the snapshot
-`statusgen context` reads and the context-handoff receipt the brief was authored against.
-Before the claim and before any child process, deskdispatch rechecks the receipt against the
-snapshot with the same resolver package `statusgen context recheck` uses. A current receipt,
-an unrelated edit, an ignored draft rival or a product change to assess is admitted, and the
-prompt gains a "## Context pickup receipt" section with the receipt and merged digests,
-coverage, scope and every finding. A finding to reconcile, an unavailable input or partial
-coverage stops the dispatch with exit 5 and "dispatch HELD on context pickup": nothing is
-claimed and no worktree exists. A receipt whose schema this build does not validate is
-refused and names the manual bootstrap; it is never admitted unchecked. Without the flags the
-dispatch is unchanged and the kit's Architecture pickup section is the manual bootstrap
+CONTEXT PICKUP. deskdispatch makes and checks no context receipts any more: a dispatch with
+--context-snapshot or --context-receipt is refused with exit 5 before the claim. The worker
+reads the brief and what its sources name, as the kit's Architecture pickup section says
 (plugins/assay/references/implementation-pickup.md).
 
 --claim-root separates "where the consumer scripts live" from "which repo the worker's

@@ -2,11 +2,13 @@ package deskkit
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -88,6 +90,8 @@ type GitLabForge struct {
 	// authors pays the users lookup once per address. "" is cached too: an address that
 	// resolved to no account stays UNKNOWN for the sweep rather than being re-asked.
 	emailLogin map[string]string
+	// typed keeps the same for typedAccount, which knows more kinds of address.
+	typed map[string]Account
 	// sleep, when non-nil, overrides the wait between the bounded CreateDraftChange retries
 	// (issue #1415). It exists ONLY so a test can drive the retry path without real elapsed
 	// time; production leaves it nil and gitlabSleep falls back to time.Sleep. It is not a
@@ -473,14 +477,8 @@ const (
 	// resource_state_events and its closed_by merge requests); reaching it with a next page still
 	// advertised makes that read Complete=false, never a short list presented as the whole.
 	gitlabMaxNotePage = 25
-	// gitlabOpenChangesCap bounds the bulk open-change board read to the SAME 100-change
-	// ceiling the GitHub backend uses (forgeOpenChangesCap), so one board sweep of a project
-	// with a very large open-MR queue cannot walk the whole set. A read that reaches the cap
-	// reports TruncatedAtCap, so every count derived from it is a FLOOR, not a total — the
-	// same in-band truncation signal GitHub's read carries.
-	gitlabOpenChangesCap = 100
-	// gitlabMaxChangesPage bounds the open-MR pagination independently of the cap, so a forge
-	// that keeps returning a NextPage cannot spin the loop unbounded.
+	// gitlabMaxChangesPage bounds the MR pagination independently of OpenChangesCeiling, so a
+	// forge that keeps returning a NextPage cannot spin the loop unbounded.
 	gitlabMaxChangesPage = 25
 	// gitlabMaxIssuePage bounds the bulk open-ISSUE walk (2500 issues) so a forge that keeps
 	// returning a NextPage cannot spin the loop unbounded. Unlike the open-change read there is
@@ -595,6 +593,10 @@ func (g *GitLabForge) GetPullRequest(repo ForgeRepo, number int) (*PullRequest, 
 	out.MergedAt = gitlabTime(mr.MergedAt)
 	out.Merged = strings.EqualFold(mr.State, "merged")
 	out.MergeCommitSHA = gitlabMergeCommitSHA(mr.State, mr.MergeCommitSHA, mr.SquashCommitSHA)
+	if out.Merged && mr.MergeUser != nil {
+		by := gitlabAccount(mr.MergeUser.ID, mr.MergeUser.Username)
+		out.MergedBy = &by
+	}
 	return out, nil
 }
 
@@ -638,6 +640,25 @@ func (g *GitLabForge) GetIssue(repo ForgeRepo, number int) (*Issue, error) {
 		return nil, err
 	}
 	return g.withAccountTypes(iss)
+}
+
+func (g *GitLabForge) self() (Account, error) {
+	cl, err := g.client()
+	if err != nil {
+		return Account{}, err
+	}
+	u, _, err := cl.Users.CurrentUser()
+	if err != nil {
+		return Account{}, g.mapErr(http.MethodGet, "/user", err)
+	}
+	if u == nil || u.Username == "" {
+		return Account{}, Unverifiable("the forge named no account for this token", nil)
+	}
+	a := Account{Login: u.Username, ID: u.ID, Type: "User"}
+	if u.Bot {
+		a.Type = "Bot"
+	}
+	return a, nil
 }
 
 // withAccountTypes resolves the author's and the closer's Type on a GetIssue/GetIssueTyped
@@ -774,7 +795,7 @@ func (g *GitLabForge) OpenChangeForBranch(repo ForgeRepo, branch string) (*PullR
 	state := "opened"
 	path := fmt.Sprintf("/projects/%s/merge_requests?source_branch=%s&state=opened",
 		g.projectPath(repo), url.QueryEscape(branch))
-	mrs, _, lerr := cl.MergeRequests.ListProjectMergeRequests(repo.Slug(),
+	mrs, resp, lerr := cl.MergeRequests.ListProjectMergeRequests(repo.Slug(),
 		&gitlab.ListProjectMergeRequestsOptions{
 			State:        &state,
 			SourceBranch: gitlab.Ptr(branch),
@@ -782,6 +803,9 @@ func (g *GitLabForge) OpenChangeForBranch(repo ForgeRepo, branch string) (*PullR
 		})
 	if lerr != nil {
 		return nil, g.mapErr(http.MethodGet, path, lerr)
+	}
+	if err := onlyPage(resp, len(mrs), gitlabPerPage); err != nil {
+		return nil, err
 	}
 	open := make([]*gitlab.BasicMergeRequest, 0, len(mrs))
 	for _, mr := range mrs {
@@ -880,6 +904,7 @@ func (g *GitLabForge) ListLabels(repo ForgeRepo) ([]string, error) {
 	}
 	path := fmt.Sprintf("/projects/%s/labels", g.projectPath(repo))
 	var all []string
+	var read listRead
 	for page := 1; page <= gitlabMaxFilePage; page++ {
 		chunk, resp, lerr := cl.Labels.ListLabels(repo.Slug(), &gitlab.ListLabelsOptions{
 			ListOptions: gitlab.ListOptions{PerPage: gitlabPerPage, Page: int64(page)},
@@ -892,9 +917,14 @@ func (g *GitLabForge) ListLabels(repo ForgeRepo) ([]string, error) {
 				all = append(all, l.Name)
 			}
 		}
-		if resp == nil || resp.NextPage == 0 {
+		if last, err := read.ends(resp, len(chunk), gitlabPerPage); err != nil {
+			return nil, err
+		} else if last {
 			break
 		}
+	}
+	if err := cut(read.whole); err != nil {
+		return nil, err
 	}
 	return all, nil
 }
@@ -943,7 +973,7 @@ func (g *GitLabForge) ListOpenChanges(repo ForgeRepo) (*OpenChanges, error) {
 		changes = append(changes, gitlabOpenChange(mr, g.headPipelineAt(cl, repo, mr.SHA)))
 	}
 	return &OpenChanges{
-		Changes: changes, Cap: gitlabOpenChangesCap, TruncatedAtCap: capped,
+		Changes: changes, Cap: OpenChangesCeiling, TruncatedAtCap: capped,
 	}, nil
 }
 
@@ -971,17 +1001,39 @@ func (g *GitLabForge) openChangeRows(repo ForgeRepo) (*OpenChanges, error) {
 	for _, mr := range rows {
 		changes = append(changes, gitlabOpenChange(mr, nil))
 	}
-	return &OpenChanges{Changes: changes, Cap: gitlabOpenChangesCap, TruncatedAtCap: capped}, nil
+	return &OpenChanges{Changes: changes, Cap: OpenChangesCeiling, TruncatedAtCap: capped}, nil
 }
 
+// errListMoved is the answer of a page-numbered walk whose list grew shorter while it was read:
+// what followed moved up by one, and an entry that slipped onto a page already read was not seen.
+var errListMoved = errors.New("the list grew shorter while its pages were read")
+
+// listOpenMergeRequests walks the open merge requests, newest first, to the end of the list or to
+// OpenChangesCeiling. GitLab numbers its pages, so a merge request that closes during the walk
+// moves the rest up and one of them past the walk: a missing row would then read as closed. Such a
+// walk is made once more, and a second one is could-not-check.
 func (g *GitLabForge) listOpenMergeRequests(repo ForgeRepo) ([]*gitlab.BasicMergeRequest, bool, error) {
+	rows, capped, err := g.walkOpenMergeRequests(repo)
+	if errors.Is(err, errListMoved) {
+		rows, capped, err = g.walkOpenMergeRequests(repo)
+	}
+	if errors.Is(err, errListMoved) {
+		return nil, false, Unverifiable("could-not-check: the open merge requests of "+repo.Slug()+" kept changing while they were read", err)
+	}
+	return rows, capped, err
+}
+
+func (g *GitLabForge) walkOpenMergeRequests(repo ForgeRepo) ([]*gitlab.BasicMergeRequest, bool, error) {
 	cl, err := g.client()
 	if err != nil {
 		return nil, false, err
 	}
 	listPath := fmt.Sprintf("/projects/%s/merge_requests", g.projectPath(repo))
 	state := "opened"
-	rows := make([]*gitlab.BasicMergeRequest, 0, gitlabOpenChangesCap)
+	var rows []*gitlab.BasicMergeRequest
+	seen := map[int64]bool{} // one that opens during the walk moves the rest down, onto two pages
+	var read listRead
+	var total int64 // of the page before
 	for page := 1; page <= gitlabMaxChangesPage; page++ {
 		chunk, resp, lerr := cl.MergeRequests.ListProjectMergeRequests(repo.Slug(),
 			&gitlab.ListProjectMergeRequestsOptions{
@@ -991,16 +1043,25 @@ func (g *GitLabForge) listOpenMergeRequests(repo ForgeRepo) ([]*gitlab.BasicMerg
 		if lerr != nil {
 			return nil, false, g.mapErr(http.MethodGet, listPath, lerr)
 		}
+		last, err := read.ends(resp, len(chunk), gitlabPerPage)
+		if err != nil {
+			return nil, false, err
+		}
+		if resp.TotalItems < total {
+			return nil, false, errListMoved
+		}
+		total = resp.TotalItems
 		for _, mr := range chunk {
-			if mr == nil {
+			if mr == nil || seen[int64(mr.IID)] {
 				continue
 			}
-			rows = append(rows, mr)
-			if len(rows) >= gitlabOpenChangesCap {
+			if len(rows) == OpenChangesCeiling {
 				return rows, true, nil
 			}
+			seen[int64(mr.IID)] = true
+			rows = append(rows, mr)
 		}
-		if resp == nil || resp.NextPage == 0 {
+		if last {
 			return rows, false, nil
 		}
 	}
@@ -1026,11 +1087,15 @@ func (g *GitLabForge) ReviewQueueSnapshot(repo ForgeRepo) (*ReviewQueue, error) 
 	}
 	changes := make([]QueuedChange, 0, len(oc.Changes))
 	for _, c := range oc.Changes {
-		change := QueuedChange{OpenChange: c, ReviewsComplete: false}
-		change.MonitorChecksComplete = len(c.Rollup) == 1 && c.Rollup[0].Typename == "StatusContext"
-		changes = append(changes, change)
+		changes = append(changes, gitlabQueuedChange(c))
 	}
 	return &ReviewQueue{Changes: changes, TruncatedAtCap: oc.TruncatedAtCap, Cap: oc.Cap}, nil
+}
+
+func gitlabQueuedChange(c OpenChange) QueuedChange {
+	change := QueuedChange{OpenChange: c, ReviewsComplete: false}
+	change.MonitorChecksComplete = len(c.Rollup) == 1 && c.Rollup[0].Typename == "StatusContext"
+	return change
 }
 
 // gitlabChangeRepos derives ChangeRef.CrossRepo and ChangeRef.HeadRepo from ONE signal, the
@@ -1087,6 +1152,7 @@ func (g *GitLabForge) ListChanges(repo ForgeRepo, states ChangeStates) (*ChangeL
 	if states.HeadRef != "" {
 		sourceBranch = gitlab.Ptr(states.HeadRef)
 	}
+	var read listRead
 	for page := 1; page <= gitlabMaxChangesPage; page++ {
 		chunk, resp, lerr := cl.MergeRequests.ListProjectMergeRequests(repo.Slug(),
 			&gitlab.ListProjectMergeRequestsOptions{
@@ -1125,11 +1191,14 @@ func (g *GitLabForge) ListChanges(repo ForgeRepo, states ChangeStates) (*ChangeL
 			ref.CrossRepo, ref.HeadRepo = gitlabChangeRepos(repo, mr.SourceProjectID, mr.TargetProjectID)
 			out.Changes = append(out.Changes, ref)
 		}
-		if resp == nil || resp.NextPage == 0 {
+		last, err := read.ends(resp, len(chunk), gitlabPerPage)
+		if last {
 			return out, nil
 		}
-		if page == gitlabMaxChangesPage {
-			if states.HeadRef != "" {
+		if err != nil || page == gitlabMaxChangesPage {
+			if states.HeadRef != "" && err != nil {
+				return nil, err
+			} else if states.HeadRef != "" {
 				// A branch-scoped read is whole or it failed; it is never a shorter list.
 				return nil, Unverifiable(fmt.Sprintf("list-changes read of one branch could not be completed: "+
 					"more than %d pages of merge requests", gitlabMaxChangesPage), nil)
@@ -1284,7 +1353,10 @@ func (g *GitLabForge) sharedAccess() adapters.Access {
 		if len(raw) == 0 {
 			return adapters.Page{}, Unverifiable(fmt.Sprintf("could-not-check: GET /%s answered with an empty body", path), nil)
 		}
-		return adapters.Page{Body: raw, More: resp != nil && resp.NextPage != 0}, nil
+		page, per := queryInt(q, "page"), queryInt(q, "per_page")
+		read := listRead{got: int64(max(page-1, 0) * per)}
+		last, lerr := read.ends(resp, entries(raw), cmp.Or(per, math.MaxInt))
+		return adapters.Page{Body: raw, More: !last}, lerr
 	}}
 }
 
@@ -1695,6 +1767,7 @@ func (g *GitLabForge) ReviewsAtHead(repo ForgeRepo, number int) ([]Review, error
 	//     approve-then-reject at one head read as the #37 forged no-op approval (#1124).
 	notesPath := fmt.Sprintf("/projects/%s/merge_requests/%d/notes", proj, number)
 	var notes []*gitlab.Note
+	var read listRead
 	for page := 1; page <= gitlabMaxNotePage; page++ {
 		chunk, resp, nerr := cl.Notes.ListMergeRequestNotes(repo.Slug(), int64(number),
 			&gitlab.ListMergeRequestNotesOptions{
@@ -1706,9 +1779,14 @@ func (g *GitLabForge) ReviewsAtHead(repo ForgeRepo, number int) ([]Review, error
 			return nil, g.mapErr(http.MethodGet, notesPath, nerr)
 		}
 		notes = append(notes, chunk...)
-		if resp == nil || resp.NextPage == 0 {
+		if last, err := read.ends(resp, len(chunk), gitlabPerPage); err != nil {
+			return nil, err
+		} else if last {
 			break
 		}
+	}
+	if err := cut(read.whole); err != nil {
+		return nil, err
 	}
 
 	// GitLab records the moment of an approval only in its system-note timeline. Collect the
@@ -1854,6 +1932,7 @@ func (g *GitLabForge) ListChangedFiles(repo ForgeRepo, number int) ([]ChangedFil
 	}
 	path := fmt.Sprintf("/projects/%s/merge_requests/%d/diffs", g.projectPath(repo), number)
 	var all []ChangedFile
+	var read listRead
 	for page := 1; page <= gitlabMaxFilePage; page++ {
 		chunk, resp, derr := cl.MergeRequests.ListMergeRequestDiffs(repo.Slug(), int64(number),
 			&gitlab.ListMergeRequestDiffsOptions{
@@ -1884,9 +1963,14 @@ func (g *GitLabForge) ListChangedFiles(repo ForgeRepo, number int) ([]ChangedFil
 			}
 			all = append(all, cf)
 		}
-		if resp == nil || resp.NextPage == 0 {
+		if last, err := read.ends(resp, len(chunk), gitlabPerPage); err != nil {
+			return nil, err
+		} else if last {
 			break
 		}
+	}
+	if err := cut(read.whole); err != nil {
+		return nil, err
 	}
 	return all, nil
 }
@@ -1955,6 +2039,7 @@ func (g *GitLabForge) ChecksAtHead(repo ForgeRepo, sha string) (*ChecksAtHead, e
 
 	statusPath := fmt.Sprintf("/projects/%s/repository/commits/%s/statuses", proj, sha)
 	var lastResp *gitlab.Response
+	var read listRead
 	for page := 1; page <= gitlabMaxCIPage; page++ {
 		chunk, resp, serr := cl.Commits.GetCommitStatuses(repo.Slug(), sha,
 			&gitlab.GetCommitStatusesOptions{
@@ -1974,9 +2059,14 @@ func (g *GitLabForge) ChecksAtHead(repo ForgeRepo, sha string) (*ChecksAtHead, e
 				CreatedAt: gitlabTime(s.CreatedAt), URL: s.TargetURL, RunID: checkRunID(s.PipelineID),
 			})
 		}
-		if resp == nil || resp.NextPage == 0 {
+		if last, err := read.ends(resp, len(chunk), gitlabPerPage); err != nil {
+			return nil, err
+		} else if last {
 			break
 		}
+	}
+	if err := cut(read.whole); err != nil {
+		return nil, err
 	}
 	out.StatusTotalCount = gitlabTotal(lastResp, len(out.Statuses))
 
@@ -2015,6 +2105,7 @@ func (g *GitLabForge) ChecksAtHead(repo ForgeRepo, sha string) (*ChecksAtHead, e
 	// pipeline whose verdict was just published, never a pipeline stamped with a different SHA.
 	jobsPath := fmt.Sprintf("/projects/%s/pipelines/%d/jobs", proj, pipe.ID)
 	lastResp = nil
+	read = listRead{}
 	for page := 1; page <= gitlabMaxCIPage; page++ {
 		chunk, resp, jerr := cl.Jobs.ListPipelineJobs(repo.Slug(), pipe.ID,
 			&gitlab.ListJobsOptions{
@@ -2044,9 +2135,14 @@ func (g *GitLabForge) ChecksAtHead(repo ForgeRepo, sha string) (*ChecksAtHead, e
 				CompletedAt: gitlabTime(j.FinishedAt),
 			})
 		}
-		if resp == nil || resp.NextPage == 0 {
+		if last, err := read.ends(resp, len(chunk), gitlabPerPage); err != nil {
+			return nil, err
+		} else if last {
 			break
 		}
+	}
+	if err := cut(read.whole); err != nil {
+		return nil, err
 	}
 	out.CheckRunsTotalCount = gitlabTotal(lastResp, len(out.CheckRuns))
 	return out, nil
@@ -2475,6 +2571,7 @@ func (g *GitLabForge) GetCommit(repo ForgeRepo, sha string) (*RepoCommit, error)
 	}
 	return &RepoCommit{
 		SHA:            c.ID,
+		Message:        c.Message,
 		CommittedDate:  gitlabTime(c.CommittedDate),
 		AuthorLogin:    g.gitlabLoginForEmail(cl, c.AuthorEmail),
 		CommitterLogin: g.gitlabLoginForEmail(cl, c.CommitterEmail),
@@ -2524,16 +2621,16 @@ func (g *GitLabForge) ListCommitChanges(repo ForgeRepo, sha string) ([]int, erro
 	if strings.TrimSpace(sha) == "" {
 		return nil, Unverifiable("ListCommitChanges needs a non-empty sha for "+repo.Slug(), nil)
 	}
-	path := fmt.Sprintf("/projects/%s/repository/commits/%s/merge_requests", g.projectPath(repo), sha)
-	mrs, _, cerr := cl.Commits.ListMergeRequestsByCommit(repo.Slug(), sha)
-	if cerr != nil {
-		return nil, g.mapErr(http.MethodGet, path, cerr)
+	mrs, err := g.commitMergeRequests(cl, repo, sha)
+	if err != nil {
+		return nil, err
 	}
 	out := make([]int, 0, len(mrs))
 	for _, mr := range mrs {
-		if mr != nil && mr.IID > 0 {
-			out = append(out, int(mr.IID))
+		if mr == nil || mr.IID <= 0 {
+			return nil, Unverifiable("could-not-check: a change behind commit "+sha+" of "+repo.Slug()+" came without its number", nil)
 		}
+		out = append(out, int(mr.IID))
 	}
 	return out, nil
 }
@@ -2570,7 +2667,7 @@ func (g *GitLabForge) gitlabLoginForEmail(cl *gitlab.Client, email string) strin
 	if login, seen := g.emailLogin[email]; seen {
 		return login
 	}
-	login := g.lookupLoginForEmail(cl, email)
+	login := g.lookupAccountForEmail(cl, email).Login
 	if g.emailLogin == nil {
 		g.emailLogin = map[string]string{}
 	}
@@ -2578,15 +2675,15 @@ func (g *GitLabForge) gitlabLoginForEmail(cl *gitlab.Client, email string) strin
 	return login
 }
 
-func (g *GitLabForge) lookupLoginForEmail(cl *gitlab.Client, email string) string {
+func (g *GitLabForge) lookupAccountForEmail(cl *gitlab.Client, email string) Account {
 	users, _, err := cl.Users.ListUsers(&gitlab.ListUsersOptions{
 		ListOptions: gitlab.ListOptions{PerPage: gitlabEmailCandidates, Page: 1},
 		Search:      gitlab.Ptr(email),
 	})
 	if err != nil {
-		return ""
+		return Account{}
 	}
-	match := ""
+	var match Account
 	for _, u := range users {
 		if u == nil {
 			continue
@@ -2595,17 +2692,17 @@ func (g *GitLabForge) lookupLoginForEmail(cl *gitlab.Client, email string) strin
 		if pub == "" && prim == "" {
 			d, _, derr := cl.Users.GetUser(u.ID, gitlab.GetUsersOptions{})
 			if derr != nil || d == nil {
-				return "" // a candidate this read could not qualify leaves the whole answer UNKNOWN
+				return Account{} // a candidate this read could not qualify leaves the whole answer UNKNOWN
 			}
 			pub, prim = d.PublicEmail, d.Email
 		}
 		if !strings.EqualFold(pub, email) && !strings.EqualFold(prim, email) {
 			continue
 		}
-		if match != "" && !strings.EqualFold(match, u.Username) {
-			return "" // two accounts claim one address: ambiguous, never a coin flip
+		if match.Login != "" && !strings.EqualFold(match.Login, u.Username) {
+			return Account{} // two accounts claim one address: ambiguous, never a coin flip
 		}
-		match = u.Username
+		match = gitlabAccount(u.ID, u.Username)
 	}
 	return match
 }
@@ -2854,6 +2951,7 @@ func (g *GitLabForge) hardeningGetRaw(kind HardeningReadKind, path string, opt a
 // that still has pages after gitlabMaxHardeningPage refuses (see the constant).
 func (g *GitLabForge) hardeningWalk(repo ForgeRepo, kind HardeningReadKind, path string) (json.RawMessage, error) {
 	all := make([]json.RawMessage, 0, gitlabPerPage)
+	var read listRead
 	for page := 1; page <= gitlabMaxHardeningPage; page++ {
 		raw, resp, err := g.hardeningGetRaw(kind, path, &gitlab.ListOptions{PerPage: gitlabPerPage, Page: int64(page)})
 		if err != nil {
@@ -2865,7 +2963,9 @@ func (g *GitLabForge) hardeningWalk(repo ForgeRepo, kind HardeningReadKind, path
 				"could-not-check: GET /%s answered with a document that is not a list", path), uerr)
 		}
 		all = append(all, chunk...)
-		if resp == nil || resp.NextPage == 0 {
+		if last, err := read.ends(resp, len(chunk), gitlabPerPage); err != nil {
+			return nil, err
+		} else if last {
 			return json.Marshal(all)
 		}
 	}
@@ -3383,6 +3483,7 @@ func (g *GitLabForge) ReadMergeHold(repo ForgeRepo, number int) (*MergeHold, err
 	}
 	path := fmt.Sprintf("/projects/%s/merge_requests/%d/discussions", g.projectPath(repo), number)
 	opt := &gitlab.ListMergeRequestDiscussionsOptions{ListOptions: gitlab.ListOptions{PerPage: gitlabPerPage, Page: 1}}
+	var read listRead
 	for page := 1; page <= gitlabMaxNotePage; page++ {
 		opt.Page = int64(page)
 		discs, resp, derr := cl.Discussions.ListMergeRequestDiscussions(repo.Slug(), int64(number), opt)
@@ -3438,9 +3539,14 @@ func (g *GitLabForge) ReadMergeHold(repo ForgeRepo, number int) (*MergeHold, err
 				Head:       head,
 			}, nil
 		}
-		if resp == nil || resp.NextPage == 0 {
+		if last, err := read.ends(resp, len(discs), gitlabPerPage); err != nil {
+			return nil, err
+		} else if last {
 			break
 		}
+	}
+	if err := cut(read.whole); err != nil {
+		return nil, err
 	}
 	return &MergeHold{State: MergeHoldAbsent}, nil
 }
@@ -3902,6 +4008,7 @@ func (g *GitLabForge) labelEventsWalk(repo ForgeRepo, number int, issue, keepUnn
 	}
 	path := fmt.Sprintf("/projects/%s/%s/%d/resource_label_events", g.projectPath(repo), kind, number)
 	var out []LabelEvent
+	var read listRead
 	for page := 1; page <= gitlabMaxNotePage; page++ {
 		opt := &gitlab.ListLabelEventsOptions{
 			ListOptions: gitlab.ListOptions{PerPage: gitlabPerPage, Page: int64(page)},
@@ -3928,7 +4035,9 @@ func (g *GitLabForge) labelEventsWalk(repo ForgeRepo, number int, issue, keepUnn
 			}
 			out = append(out, LabelEvent{Name: e.Label.Name, AppliedBy: e.User.Username, AppliedByID: e.User.ID, CreatedAt: gitlabTime(e.CreatedAt), Removed: e.Action == "remove"})
 		}
-		if resp == nil || resp.NextPage == 0 {
+		if last, err := read.ends(resp, len(chunk), gitlabPerPage); err != nil {
+			return out, false, nil
+		} else if last {
 			return out, true, nil
 		}
 	}
@@ -3993,8 +4102,10 @@ func parseGitLabNoteID(id string) (ForgeRepo, int, int64, error) {
 //
 // Comment.Minimized is false for every GitLab note, and that is EXACT rather than a default:
 // GitLab has no minimise/hide-comment feature, so on a GitLab instance no comment is hidden.
+//
+// A thread that goes on past gitlabMaxNotePage is could-not-check, as in ListCommentsTyped.
 func (g *GitLabForge) ListComments(repo ForgeRepo, number int) ([]Comment, error) {
-	return g.listNotes(repo, number, TargetChange, false)
+	return g.listNotes(repo, number, TargetChange, true)
 }
 
 // ListCommentsTyped reads the notes of the object of the STATED kind. GitLab keeps issue
@@ -4027,9 +4138,9 @@ func (g *GitLabForge) ListCommentsTyped(repo ForgeRepo, number int, kind TargetK
 // into an MR coordinate), so handing one back for an issue note would route a later edit at
 // the wrong endpoint. The numeric DatabaseID is still reported, so the note is identifiable.
 //
-// complete selects what the page cap means. true (the typed read): a thread still advertising
-// a next page at the cap is could-not-check. false (ListComments, IssueContentEvents): the walk
-// stops at the cap and returns what it read, as those callers document.
+// complete selects what the page cap means. true (ListComments and the typed read): a thread
+// still advertising a next page at the cap is could-not-check. false (IssueContentEvents): the
+// walk stops at the cap and returns what it read, as that caller documents.
 func (g *GitLabForge) listNotes(repo ForgeRepo, number int, kind TargetKind, complete bool) ([]Comment, error) {
 	cl, err := g.client()
 	if err != nil {
@@ -4041,6 +4152,7 @@ func (g *GitLabForge) listNotes(repo ForgeRepo, number int, kind TargetKind, com
 	}
 	path := fmt.Sprintf("/projects/%s/%s/%d/notes", g.projectPath(repo), noteable, number)
 	var out []Comment
+	var read listRead
 	for page := 1; page <= gitlabMaxNotePage; page++ {
 		// GitLab's default note order is newest-first; the interface promises oldest-first
 		// (GitHub's order), and the consuming newest-wins rule depends on it, so the order is
@@ -4089,7 +4201,9 @@ func (g *GitLabForge) listNotes(repo ForgeRepo, number int, kind TargetKind, com
 			}
 			out = append(out, c)
 		}
-		if resp == nil || resp.NextPage == 0 {
+		if last, err := read.ends(resp, len(chunk), gitlabPerPage); err != nil {
+			return nil, err
+		} else if last {
 			return out, nil
 		}
 	}
@@ -4388,6 +4502,7 @@ func (g *GitLabForge) glTreeEntryKind(cl *gitlab.Client, repo ForgeRepo, ref, fi
 	if ref != "" {
 		opt.Ref = gitlab.Ptr(ref)
 	}
+	var read listRead
 	for page := 1; page <= gitlabMaxFilePage; page++ {
 		opt.ListOptions = gitlab.ListOptions{PerPage: gitlabPerPage, Page: int64(page)}
 		nodes, resp, err := cl.Repositories.ListTree(repo.Slug(), opt)
@@ -4420,7 +4535,9 @@ func (g *GitLabForge) glTreeEntryKind(cl *gitlab.Client, repo ForgeRepo, ref, fi
 				return FileKindUnproven
 			}
 		}
-		if resp == nil || resp.NextPage == 0 {
+		if last, err := read.ends(resp, len(nodes), gitlabPerPage); err != nil {
+			return FileKindUnproven
+		} else if last {
 			return FileKindUnproven
 		}
 	}
@@ -4729,12 +4846,15 @@ func (g *GitLabForge) ApproveGate(repo ForgeRepo, run RunRef, in ApproveGateInpu
 	}
 	if in.Shape == GateShapeManualJob {
 		path := fmt.Sprintf("/projects/%s/pipelines/%d/jobs", g.projectPath(repo), pid)
-		jobs, _, lerr := cl.Jobs.ListPipelineJobs(repo.Slug(), pid, &gitlab.ListJobsOptions{
+		jobs, resp, lerr := cl.Jobs.ListPipelineJobs(repo.Slug(), pid, &gitlab.ListJobsOptions{
 			ListOptions: gitlab.ListOptions{PerPage: 100},
 			Scope:       &[]gitlab.BuildStateValue{gitlab.Manual},
 		})
 		if lerr != nil {
 			return g.mapErr(http.MethodGet, path, lerr)
+		}
+		if err := onlyPage(resp, len(jobs), 100); err != nil { // a second job of this name may follow
+			return err
 		}
 		var match []*gitlab.Job
 		names := make([]string, 0, len(jobs))
@@ -4759,13 +4879,16 @@ func (g *GitLabForge) ApproveGate(repo ForgeRepo, run RunRef, in ApproveGateInpu
 	}
 
 	path := fmt.Sprintf("/projects/%s/deployments", g.projectPath(repo))
-	deps, _, lerr := cl.Deployments.ListProjectDeployments(repo.Slug(), &gitlab.ListProjectDeploymentsOptions{
+	deps, resp, lerr := cl.Deployments.ListProjectDeployments(repo.Slug(), &gitlab.ListProjectDeploymentsOptions{
 		ListOptions: gitlab.ListOptions{PerPage: 100},
 		Environment: gitlab.Ptr(gate),
 		Status:      gitlab.Ptr("blocked"),
 	})
 	if lerr != nil {
 		return g.mapErr(http.MethodGet, path, lerr)
+	}
+	if err := onlyPage(resp, len(deps), 100); err != nil {
+		return err
 	}
 	var match []*gitlab.Deployment
 	for _, d := range deps {
@@ -4839,6 +4962,7 @@ func (g *GitLabForge) RunStatus(repo ForgeRepo, run RunRef) (*RunState, error) {
 func (g *GitLabForge) gitlabPipelineJobs(cl *gitlab.Client, repo ForgeRepo, pid int64, lim runLogBounds) ([]*gitlab.Job, error) {
 	path := fmt.Sprintf("/projects/%s/pipelines/%d/jobs", g.projectPath(repo), pid)
 	var all []*gitlab.Job
+	var read listRead
 	for page := 1; page <= lim.maxPages; page++ {
 		chunk, resp, lerr := cl.Jobs.ListPipelineJobs(repo.Slug(), pid, &gitlab.ListJobsOptions{
 			ListOptions: gitlab.ListOptions{PerPage: lim.perPage, Page: int64(page)},
@@ -4855,7 +4979,9 @@ func (g *GitLabForge) gitlabPipelineJobs(cl *gitlab.Client, repo ForgeRepo, pid 
 			return nil, Unverifiable(fmt.Sprintf("could-not-check: pipeline %d on %s has more than %d jobs — "+
 				"refusing to act on a silently shortened job list", pid, repo.Slug(), lim.maxParts), nil)
 		}
-		if resp == nil || resp.NextPage == 0 {
+		if last, err := read.ends(resp, len(chunk), int(lim.perPage)); err != nil {
+			return nil, err
+		} else if last {
 			return all, nil
 		}
 	}
@@ -5055,6 +5181,7 @@ func (g *GitLabForge) ListIssues(repo ForgeRepo, in IssueListQuery) (*IssueList,
 		opt.Labels = &gitlab.LabelOptions{in.Label}
 	}
 	out := &IssueList{Issues: []IssueSummary{}, PageCap: gitlabMaxIssuePage}
+	var read listRead
 	for page := 1; page <= gitlabMaxIssuePage; page++ {
 		opt.ListOptions = gitlab.ListOptions{PerPage: gitlabPerPage, Page: int64(page)}
 		chunk, resp, lerr := cl.Issues.ListProjectIssues(repo.Slug(), opt)
@@ -5079,8 +5206,10 @@ func (g *GitLabForge) ListIssues(repo ForgeRepo, in IssueListQuery) (*IssueList,
 			}
 			out.Issues = append(out.Issues, s)
 		}
-		if resp == nil || resp.NextPage == 0 {
+		if last, err := read.ends(resp, len(chunk), gitlabPerPage); last {
 			return out, nil
+		} else if err != nil {
+			break
 		}
 	}
 	out.Incomplete = true
@@ -5116,6 +5245,7 @@ func (g *GitLabForge) IssueStateEvents(repo ForgeRepo, number int) (*IssueStateH
 
 	evPath := fmt.Sprintf("/projects/%s/issues/%d/resource_state_events", g.projectPath(repo), number)
 	more := false
+	var read listRead
 	for page := 1; page <= gitlabMaxNotePage; page++ {
 		chunk, resp, eerr := cl.ResourceStateEvents.ListIssueStateEvents(repo.Slug(), int64(number),
 			&gitlab.ListStateEventsOptions{ListOptions: gitlab.ListOptions{PerPage: gitlabPerPage, Page: int64(page)}})
@@ -5141,8 +5271,8 @@ func (g *GitLabForge) IssueStateEvents(repo ForgeRepo, number int) (*IssueStateH
 			}
 			out.Events = append(out.Events, ev)
 		}
-		more = resp != nil && resp.NextPage != 0
-		if !more {
+		last, err := read.ends(resp, len(chunk), gitlabPerPage)
+		if more = !last; last || err != nil {
 			break
 		}
 	}
@@ -5153,6 +5283,7 @@ func (g *GitLabForge) IssueStateEvents(repo ForgeRepo, number int) (*IssueStateH
 	cbPath := fmt.Sprintf("/projects/%s/issues/%d/closed_by", g.projectPath(repo), number)
 	projects := map[int64]string{}
 	more = false
+	read = listRead{}
 	for page := 1; page <= gitlabMaxNotePage; page++ {
 		chunk, resp, cerr := cl.Issues.ListMergeRequestsClosingIssue(repo.Slug(), int64(number),
 			&gitlab.ListMergeRequestsClosingIssueOptions{ListOptions: gitlab.ListOptions{PerPage: gitlabPerPage, Page: int64(page)}})
@@ -5188,8 +5319,8 @@ func (g *GitLabForge) IssueStateEvents(repo ForgeRepo, number int) (*IssueStateH
 			}
 			out.ClosingChanges = append(out.ClosingChanges, cc)
 		}
-		more = resp != nil && resp.NextPage != 0
-		if !more {
+		last, err := read.ends(resp, len(chunk), gitlabPerPage)
+		if more = !last; last || err != nil {
 			break
 		}
 	}
@@ -5216,6 +5347,7 @@ func (g *GitLabForge) ListChangeCommits(repo ForgeRepo, number int) (*ChangeComm
 	}
 	path := fmt.Sprintf("/projects/%s/merge_requests/%d/commits", g.projectPath(repo), number)
 	out := &ChangeCommits{SHAs: []string{}}
+	var read listRead
 	for page := 1; page <= gitlabMaxChangeCommitPage; page++ {
 		chunk, resp, cerr := cl.MergeRequests.GetMergeRequestCommits(repo.Slug(), int64(number),
 			&gitlab.GetMergeRequestCommitsOptions{ListOptions: gitlab.ListOptions{PerPage: gitlabPerPage, Page: int64(page)}})
@@ -5223,12 +5355,13 @@ func (g *GitLabForge) ListChangeCommits(repo ForgeRepo, number int) (*ChangeComm
 			return nil, g.mapErr(http.MethodGet, path, cerr)
 		}
 		for _, c := range chunk {
-			if c != nil {
-				out.SHAs = append(out.SHAs, c.ID)
+			if c == nil || !fullSHARe.MatchString(c.ID) {
+				return nil, badChangeCommit(repo, number)
 			}
+			out.SHAs, out.Commits = append(out.SHAs, c.ID), append(out.Commits, g.commitAccounts(cl, c))
 		}
-		if resp == nil || resp.NextPage == 0 {
-			out.Complete = true
+		if last, err := read.ends(resp, len(chunk), gitlabPerPage); last || err != nil {
+			out.Complete = last
 			return out, nil
 		}
 	}

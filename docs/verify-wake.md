@@ -107,6 +107,11 @@ input, a blocker or thread that is could-not-check (the plan line names an unrea
 comment and a review on a pull-request blocker are not replies. An explicit recheck still
 overrides the hold.
 
+On a stream that keeps records the same rule reads the last run's record: its checks take the
+place of the rows, `started` (never `at`, which is the end) opens the window for replies, and
+the blocker of each check that is left must name an issue. A run records in words why a check
+could not finish, which names no issue; then a changed source file starts a new run as before.
+
 Two costs follow. Rows that passed in the held run are not re-run while the brief waits, so a
 regression in them shows only at the next wake. And the scan also covers a brief already
 marked `verified` whose latest record is blocked or failed: a source change no longer re-runs

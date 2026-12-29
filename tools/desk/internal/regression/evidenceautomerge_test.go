@@ -58,7 +58,7 @@ func TestEvidenceCompletionCanonicalReaders(t *testing.T) {
 	bodies := []string{"Security-Review: pass", "Security-Review: fail", "Verdict: approve", "Verdict: request-changes", "Undeclared-desk-decision: pending", "Undeclared-desk-decision: none", "Undeclared-desk-decision: none observed \u2014 checked", "Undeclared-desk-decision: none of the above but X", "Undeclared-desk-decision: nonexistent", "Undeclared-desk-decision:", "Undeclared-desk-decision: none\u00a0", "ordinary note"}
 	var cases []map[string]any
 	for _, body := range bodies {
-		for _, form := range []string{body, "**" + body + "**", "`" + body + "`", "> " + body, "* " + body, "```text\n" + body + "\n```", "~~~\n" + body + "\n~~~", "| " + body + " |", strings.ReplaceAll(body, "pass", "pa*ss"), strings.ToUpper(body), strings.ReplaceAll(body, "i", "\u0131"), strings.ReplaceAll(body, "i", "\u0130"), strings.ReplaceAll(body, "s", "\u017f")} {
+		for _, form := range []string{body, "**" + body + "**", "`" + body + "`", "> " + body, "* " + body, "```text\n" + body + "\n```", "~~~\n" + body + "\n~~~", "```" + body, "```text\nquoted\n```" + body, "| " + body + " |", strings.ReplaceAll(body, "pass", "pa*ss"), strings.ToUpper(body), strings.ReplaceAll(body, "i", "\u0131"), strings.ReplaceAll(body, "i", "\u0130"), strings.ReplaceAll(body, "s", "\u017f")} {
 			cases = append(cases, map[string]any{"body": form, "pass": deskkit.HasSecurityReviewPass(form), "fail": deskkit.HasSecurityReviewFail(form), "correctness": deskkit.CorrectnessNoteState(form), "hold": len(deskkit.UndeclaredDeskDecisionLines(form)) > 0})
 		}
 	}
@@ -70,8 +70,13 @@ func TestEvidenceCompletionCanonicalReaders(t *testing.T) {
 		}
 	}
 	block := deskkit.RenderDecidedBlock([]deskkit.DecidedItem{{Decision: "chosen", Alternative: "other", Cost: "small"}})
+	two := deskkit.RenderDecidedBlock([]deskkit.DecidedItem{{Decision: "first", Alternative: "other", Cost: "small"}, {Decision: "second", Alternative: "other", Cost: "small"}})
+	bare := strings.Replace(strings.Replace(two, "   alternative: other\n", "", 1), "   cost: small\n", "", 1)
+	if strings.Count(two, "cost: small") != 2 || strings.Count(bare, "cost: small") != 1 || strings.Count(bare, "alternative: other") != 1 {
+		t.Fatalf("the first decision keeps its fields:\n%s", bare)
+	}
 	var declarations []map[string]any
-	for _, body := range []string{"", block, strings.ReplaceAll(block, "   cost: small", ""), "## Desk-decided\nmissing marker", "```text\n" + block + "\n```", block + "```text\n2. decision: missing fields\n```\n", "\u001c" + block, strings.ReplaceAll(block, "alternative", "alternat\u0131ve"), strings.ReplaceAll(block, "cost", "co\u017ft"), "## Desk-decided\n```text\n<!-- desk-r3-decision v1 -->\n1. decision: chosen\n alternative: other\n cost: small\n```\n"} {
+	for _, body := range []string{"", block, two, bare, strings.ReplaceAll(block, "   cost: small", ""), "## Desk-decided\nmissing marker", "```text\n" + block + "\n```", block + "```text\n2. decision: missing fields\n```\n", "\u001c" + block, strings.ReplaceAll(block, "alternative", "alternat\u0131ve"), strings.ReplaceAll(block, "cost", "co\u017ft"), "## Desk-decided\n```text\n<!-- desk-r3-decision v1 -->\n1. decision: chosen\n alternative: other\n cost: small\n```\n"} {
 		for _, labels := range [][]string{nil, {"desk-decided"}, {"DESK-DECIDED"}, {"de\u017fk-decided"}, {"des\u212a-decided"}} {
 			declarations = append(declarations, map[string]any{"body": body, "labels": labels, "clear": deskkit.DeskDecidedRefusal(1, labels, body, nil, "assay-reviewer-app[bot]", "head") == ""})
 		}
@@ -141,8 +146,8 @@ for case in json.load(sys.stdin)["declarations"]:
 sys.path.insert(0,sys.argv[1])
 import merge_clean as m
 for case in json.load(sys.stdin)["timelines"]:
- reviews=[{"id":i+1,"user":{"login":r["Login"],"type":"Bot"},"state":r["State"],"commit_id":r["CommitID"],"body":r["Body"],"submitted_at":"2026-10-12T00:00:00Z"} for i,r in enumerate(case["reviews"])]
- assert m.reviewed(reviews,case["head"])==case["clear"],case
+ reviews=[{"id":i+1,"user":{"login":r["Login"],"id":12,"type":"Bot"},"state":r["State"],"commit_id":r["CommitID"],"body":r["Body"],"submitted_at":"2026-10-12T00:00:00Z"} for i,r in enumerate(case["reviews"])]
+ assert m.reviewed(reviews,case["head"],{"login":"assay-reviewer-app[bot]","id":12})==case["clear"],case
 `
 	for _, script := range []string{program, declarationProgram, timelineProgram} {
 		ctx, cancel := context.WithTimeout(context.Background(), shellBudget)

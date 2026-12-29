@@ -19,11 +19,14 @@ import (
 // can supply a fixture without a checkout. The safe:count history proof lives in count.go and
 // the safe:idiom list in idiom.go.
 
+// systemGit is assigned only by tests; installtest holds the guard.
+var systemGit = deskkit.SystemGit
+
 // gitOutput runs `git -C dir <args...>` and returns stdout (trimmed) and whether it
 // succeeded. It is a package var so tests can stub git. It never contacts a remote — every
 // call the gatherer makes reads local history only (offline envelope, common clause C3).
 var gitOutput = func(dir string, args ...string) (string, bool) {
-	git, err := deskkit.SystemGit()
+	git, err := systemGit()
 	if err != nil {
 		return "", false
 	}
@@ -104,7 +107,7 @@ func gatherRowFacts(repoRoot string, row verifyRow, riskBearing bool, riskReason
 	// against the renamed file (#1953). This runs the rewritten command, even in dry-run.
 	if mayRun && f.PathRef != "" && !f.PathExists && f.RenameHop != "" {
 		if rewritten := renamed(row.Command, f); rewritten != row.Command && validRename(f.RenameHop) {
-			_, f.RenameProbe = probeRow(repoRoot, rewritten, renamed(row.ExpectCell, f))
+			f.RenameProbe = row.probe(repoRoot, rewritten, renamed(row.ExpectCell, f), &f)
 		}
 	}
 
@@ -114,21 +117,20 @@ func gatherRowFacts(repoRoot string, row verifyRow, riskBearing bool, riskReason
 	if e, ok := retiredIdiomIn(row.Command); ok {
 		f.RetiredIdiom, f.IdiomRuling = e.Idiom, e.Ruling
 		if cmd, ok := rewriteIdiom(row.Command, e); ok && mayRun && (f.PathRef == "" || f.PathExists) {
-			_, f.IdiomProbe = probeRow(repoRoot, cmd, row.ExpectCell)
+			f.IdiomProbe = row.probe(repoRoot, cmd, row.ExpectCell, nil)
 		}
 	}
 
 	// Behaviour probe only when there is no stale-path question to answer first.
 	if mayRun && (f.PathRef == "" || f.PathExists) {
-		ran, rc, out := runCommand(repoRoot, row.Command)
-		j := parseExpect(row.ExpectCell).judge(ran, rc, out)
+		ran, j, drift := row.behave(repoRoot)
 		f.CommandProbed = true
 		f.CommandRan = ran
 		f.RCDiffers = j == judgeFail // judged against the row's Expect, not rc != 0 (#1953)
 		// safe:count (#5529): a failing run that is only its one pinned count grown is
 		// CountShaped; OnlyAdditions is then proven, or not, from git history (count.go).
 		if f.RCDiffers {
-			if now, ok := countDrift(rc, out, row); ok {
+			if now, ok := drift(); ok {
 				f.CountShaped, f.CountNow = true, now
 				f.CountEvidence, f.OnlyAdditions = countAdditionsOnly(repoRoot, row)
 			}

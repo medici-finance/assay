@@ -130,7 +130,7 @@ func listIssueComments(token string, repo deskkit.ForgeRepo, number int) ([]comm
 		for _, c := range chunk {
 			out = append(out, comment{Author: ghLogin(c.User.Login), Body: c.Body})
 		}
-		if len(chunk) < 100 {
+		if !deskkit.HasNextPage(resp.Header) && len(chunk) < 100 {
 			break
 		}
 	}

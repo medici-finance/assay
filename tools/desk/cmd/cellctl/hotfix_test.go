@@ -11,6 +11,9 @@ package main
 import (
 	"bytes"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -22,6 +25,7 @@ import (
 	"time"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
+	"github.com/medici-finance/assay/tools/desk/internal/installtest"
 )
 
 const (
@@ -125,13 +129,13 @@ func newHotfixWorld(t *testing.T, pin string) *hotfixWorld {
 	}
 	hotfixCloneURL = func() string { return "file://" + w.srcDir }
 	hotfixGoVersion = func(hotfixInvoker, string, []string) (string, error) { return "go" + hfGoVer, nil }
-	hotfixOwner = func() deskkit.HotfixOwnerCheck { return deskkit.HotfixOwnedBy(uid) }
+	hotfixOwner = func() deskkit.HotfixOwnerCheck { return installtest.OwnedBy(uid) }
 	hotfixClock = func() time.Time { return w.now }
 	hotfixRunBuild = func(s hotfixBuildSpec) error {
 		w.builds = append(w.builds, s)
 		tag := deskkit.HotfixTag(hfBase, w.sha)
 		for _, tool := range s.Tools {
-			script := "#!/bin/sh\necho 'releaseTag=" + tag + "'\n"
+			script := "#!/bin/sh\necho 'releaseTag=" + tag + "'\n# " + s.Ldflags + "\n"
 			if err := os.WriteFile(filepath.Join(s.Out, tool), []byte(script), 0o755); err != nil {
 				return err
 			}
@@ -306,6 +310,73 @@ func TestHotfixInstallRefusesWrongStamp(t *testing.T) {
 	}
 }
 
+// A build that prints the right tag and did not take the time stamps is not installed.
+func TestHotfixInstallRefusesDeadStamp(t *testing.T) {
+	for _, tool := range []string{"deskboard", "statusgen"} {
+		for _, lost := range []string{"builtAt", "expires"} {
+			w := newHotfixWorld(t, hfBase)
+			writeHotfixPins(t, w.root, hfBase, hfBase)
+			hotfixRunBuild = func(s hotfixBuildSpec) error {
+				built := w.now.UTC().Truncate(time.Second).Format(time.RFC3339)
+				flags := []string{}
+				for _, f := range strings.Fields(s.Ldflags) {
+					if _, v, stamp := strings.Cut(f, "="); stamp && (v == built) == (lost == "builtAt") && strings.Contains(v, "T") {
+						continue
+					}
+					flags = append(flags, f)
+				}
+				script := "#!/bin/sh\necho '" + deskkit.HotfixTag(hfBase, w.sha) + "'\n# " + strings.Join(flags, " ") + "\n"
+				return os.WriteFile(filepath.Join(s.Out, tool), []byte(script), 0o755)
+			}
+			code, _, errs := w.run("install", tool, "--source", w.sha)
+			if _, err := os.Stat(deskkit.HotfixBinaryPath(w.overlay, tool)); code != hotfixExitRefused || err == nil || !strings.Contains(errs, "no notice of the stamp") {
+				t.Errorf("%s without %s: rc=%d, installed %v\n%s", tool, lost, code, err == nil, errs)
+			}
+		}
+	}
+}
+
+// Every variable that a statusgen hotfix is stamped with is one that statusgen has.
+func TestStatusgenHasTheStampedVariables(t *testing.T) {
+	files, err := filepath.Glob("../../../../statusgen/*.go")
+	if err != nil || len(files) == 0 {
+		t.Fatal(files, err)
+	}
+	have := map[string]bool{}
+	for _, f := range files {
+		if strings.HasSuffix(f, "_test.go") {
+			continue
+		}
+		src, err := parser.ParseFile(token.NewFileSet(), f, nil, parser.SkipObjectResolution)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, d := range src.Decls {
+			g, ok := d.(*ast.GenDecl)
+			if !ok || g.Tok != token.VAR {
+				continue
+			}
+			for _, s := range g.Specs {
+				for _, n := range s.(*ast.ValueSpec).Names {
+					have["main."+n.Name] = src.Name.Name == "main"
+				}
+			}
+		}
+	}
+	stamped := 0
+	for _, f := range strings.Fields(hotfixLdflags(true, strings.Repeat("a", 40), "tag", "built", "expires")) {
+		if name, _, ok := strings.Cut(f, "="); ok {
+			stamped++
+			if !have[name] {
+				t.Errorf("%s is stamped and statusgen has no such variable", name)
+			}
+		}
+	}
+	if stamped != 3 {
+		t.Errorf("%d variables are stamped", stamped)
+	}
+}
+
 // Row 5: once the pin moves, shim generation points at the pinned binary with a NOTICE.
 func TestHotfixShimPinMoved(t *testing.T) {
 	w := newHotfixWorld(t, hfBase)
@@ -380,7 +451,7 @@ func TestHotfixShimOverlayOwner(t *testing.T) {
 	if !strings.Contains(readFile(t, shim, "deskboard"), "hotfix_bin") {
 		t.Fatal("control: a valid hotfix is not in the shim")
 	}
-	hotfixOwner = func() deskkit.HotfixOwnerCheck { return deskkit.HotfixOwnedBy(uint32(os.Getuid()) + 1) }
+	hotfixOwner = func() deskkit.HotfixOwnerCheck { return installtest.OwnedBy(uint32(os.Getuid()) + 1) }
 	stderr := captureStderrOf(t, func() { c.genShims() })
 	body := readFile(t, shim, "deskboard")
 	if strings.Contains(body, "hotfix_bin") || !strings.Contains(body, filepath.Join(w.pinned, "deskboard")) {
@@ -699,7 +770,7 @@ func captureStderrOf(t *testing.T, fn func()) string {
 func (w *hotfixWorld) statusgenBuild(base string) {
 	hotfixRunBuild = func(s hotfixBuildSpec) error {
 		w.builds = append(w.builds, s)
-		script := "#!/bin/sh\necho '" + deskkit.HotfixTag(base, w.sha) + "'\n"
+		script := "#!/bin/sh\necho '" + deskkit.HotfixTag(base, w.sha) + "'\n# " + s.Ldflags + "\n"
 		return os.WriteFile(filepath.Join(s.Out, "statusgen"), []byte(script), 0o755)
 	}
 }

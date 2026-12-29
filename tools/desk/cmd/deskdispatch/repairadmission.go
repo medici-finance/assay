@@ -324,6 +324,9 @@ func (b *claimToolAdmissionBackend) reservation() (int, map[string]int, error) {
 	if rerr != nil {
 		return 0, nil, rerr
 	}
+	if standingOrders != nil {
+		width, _, _ = standingOrders(toolName).Width(admissionLoop, width) // unread orders stopped the dispatch before this
+	}
 	return width, reserve, nil
 }
 

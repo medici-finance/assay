@@ -240,7 +240,9 @@ func githubMinterRefsInFile(fset *token.FileSet, f *ast.File, rel string) []gith
 			if rel == "internal/deskkit/roletoken.go" && githubMinterPrimitive[fn] {
 				continue
 			}
-			visit(fn, decl.Body)
+			if decl.Body != nil { // a function linked by name has none
+				visit(fn, decl.Body)
+			}
 		case *ast.GenDecl:
 			for _, spec := range decl.Specs {
 				vs, ok := spec.(*ast.ValueSpec)
@@ -415,7 +417,7 @@ var desktokenExecAllow = map[string]string{
 	"cmd/deskboot/boot.go:stepMint": "a probe OF the CLI: the boot check proves the installed desktoken " +
 		"mints from a shell, and passes --forge gitlab itself when the roster binds the repo to GitLab",
 	// Deliberate binary pinning.
-	"cmd/deskrelease/github.go:resolveDeskTokenPath": "pins the desktoken installed BESIDE deskrelease " +
+	"cmd/deskrelease/github.go:mintDeskToken": "pins the desktoken installed BESIDE deskrelease " +
 		"(the release path's binary-substitution defence); moving it in-process is its own review",
 }
 
@@ -485,7 +487,9 @@ func scanDesktokenProgramRefs(root string) ([]desktokenProgramRef, error) {
 				if decl.Recv != nil && len(decl.Recv.List) > 0 {
 					fn = recvTypeName(decl.Recv.List[0].Type) + "." + fn
 				}
-				visit(fn, decl.Body)
+				if decl.Body != nil {
+					visit(fn, decl.Body)
+				}
 			case *ast.GenDecl:
 				visit("", decl)
 			}

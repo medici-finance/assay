@@ -3,7 +3,7 @@ brief: assay:assay:statusgen:31
 title: "Backfill derivable active brief metadata without fabricating evidence"
 why: "Missing file declarations and one-way routing claims produce persistent debt. Historical provenance can supply some answers; uncertain answers must remain owned work rather than plausible invented metadata."
 wave: 3
-depends: ["statusgen/28", "statusgen/37"]
+depends: ["statusgen/28"]
 unblocks: ["statusgen/35"]
 effort: M
 gate: human
@@ -31,9 +31,43 @@ consumers:
   - "statusgen/consumers.go: follow-up statusgen/31 (this brief; change is owed at implementation)"
   - "statusgen/lifecyclelint.go: follow-up statusgen/31 (this brief; change is owed at implementation)"
   - "changelog/fix-frontmatter.md: follow-up statusgen/31 (this brief; change is owed at implementation)"
+files:
+    - statusgen/fixfrontmatter.go
+    - statusgen/fixfrontmatter_test.go
+    - statusgen/main.go
+    - statusgen/consumers.go
+    - statusgen/lifecyclelint.go
+    - changelog/fix-frontmatter.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [mutation, flow, dereference]
+    run: 'cd statusgen && go test ./... -run "^TestFixFrontmatter$" -count=1 -v > "${TMPDIR:-/tmp}/notice-31.log" 2>&1 && grep -F -e "--- PASS: TestFixFrontmatter " "${TMPDIR:-/tmp}/notice-31.log"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'output contains the named PASS line. Matrix: unique and ambiguous carrying PRs; missing git history; truthful reciprocal sources; closed follow-up target is listed rather than edited; no changed risk/why/Evidence; grandfather boundary and unknown date; malformed candidate rolls back; second run is empty'
+  - id: "2"
+    class: ci
+    tags: [neighbour]
+    run: cd statusgen && go test ./... -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: existing closure, witness and differential tests still pass
+  - id: "3"
+    class: host
+    tags: [flow]
+    run: statusgen --root . --consumers
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the implementation diff corroborates the routing commitments
 ---
 
 # Brief 31 — Backfill derivable active brief metadata without fabricating evidence
+
+> **Link cut 2026-12-25.** This brief no longer waits for statusgen/37, which is withdrawn. In the
+> rebuilt statusgen (medici-finance/assay#9769) a pass stays valid until its check or the delivery
+> of its brief changes; read the text below with that rule in place of content-bound passes, and
+> correct it before work starts.
 
 ## Context
 
@@ -116,11 +150,6 @@ set from it.
 
 Commands run from this repository root. Named new test contracts below are planned deliverables; they must be added by the implementer and the PASS assertion must fail if the selector finds nothing.
 
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `cd statusgen && go test ./... -run "^TestFixFrontmatter$" -count=1 -v > "${TMPDIR:-/tmp}/notice-31.log" 2>&1 && grep -F -e "--- PASS: TestFixFrontmatter " "${TMPDIR:-/tmp}/notice-31.log"` | exit 0; output contains the named PASS line. Matrix: unique and ambiguous carrying PRs; missing git history; truthful reciprocal sources; closed follow-up target is listed rather than edited; no changed risk/why/Evidence; grandfather boundary and unknown date; malformed candidate rolls back; second run is empty | check:ci +mutation +flow +dereference |
-| 2 | `cd statusgen && go test ./... -count=1` | exit 0; existing closure, witness and differential tests still pass | check:ci +neighbour |
-| 3 | `statusgen --root . --consumers` | exit 0; the implementation diff corroborates the routing commitments | check +flow |
 
 ## Evidence
 

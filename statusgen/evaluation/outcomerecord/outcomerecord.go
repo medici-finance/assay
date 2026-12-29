@@ -25,8 +25,6 @@ import (
 	"github.com/medici-finance/assay/statusgen/evaluation"
 )
 
-// --- record codec, naming and per-brief reduction ----------------------------------------
-
 // OutcomeRecordsDir is the repo-relative directory verify-outcome records live under, one file
 // per outcome, per-stream subdirectory (docs/streams/verify-outcomes/<stream>/*.json).
 const OutcomeRecordsDir = "docs/streams/verify-outcomes"
@@ -220,7 +218,7 @@ func ReadRecords(fsys fs.FS, label string) ([]Record, []Skipped, error) {
 		}
 	}
 
-	matches, gerr := fs.Glob(fsys, path.Join("docs", "streams", evaluation.VerifyOutcomesGlob))
+	matches, gerr := fs.Glob(fsys, path.Join("docs", "streams", "verify-outcomes*.jsonl"))
 	if gerr != nil {
 		return nil, nil, fmt.Errorf("could-not-check: bad legacy verify-outcomes glob: %w", gerr)
 	}

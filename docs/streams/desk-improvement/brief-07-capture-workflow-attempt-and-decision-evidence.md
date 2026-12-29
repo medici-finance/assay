@@ -20,6 +20,49 @@ domain: "complicated"
 outcome: "none"
 consumers: ["workflow/controller/evidence.go: follow-up desk-improvement/07", "workflow/controller/evidence_test.go: follow-up desk-improvement/07", "workflow/testdata/evidence/: follow-up desk-improvement/07", "workflow/README.md: follow-up desk-improvement/07"]
 gates: [{"on": "graph-execution/21", "type": "build-dep", "reason": "Consume the implemented and independently checked canonical owner; a proposed schema or board label alone is insufficient."}]
+files:
+    - workflow/controller/evidence.go
+    - workflow/controller/evidence_test.go
+    - workflow/testdata/evidence/
+    - workflow/README.md
+    - changelog/desk-improvement-07.md
+checks:
+  - id: "1"
+    class: host
+    tags: [flow]
+    run: 'cd workflow && go test -v ./controller/... -run ''^TestWorkEvidenceFlow$'' > "${TMPDIR:-/tmp}/di-07-TestWorkEvidenceFlow.out" && grep -F -- ''--- PASS: TestWorkEvidenceFlow'' "${TMPDIR:-/tmp}/di-07-TestWorkEvidenceFlow.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named positive and wrong-but-plausible negative/source-flow cases actually execute
+  - id: "2"
+    class: host
+    tags: [mutation]
+    run: 'cd workflow && go test -v ./controller/... -run ''^TestWorkEvidenceReplay$'' > "${TMPDIR:-/tmp}/di-07-TestWorkEvidenceReplay.out" && grep -F -- ''--- PASS: TestWorkEvidenceReplay'' "${TMPDIR:-/tmp}/di-07-TestWorkEvidenceReplay.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named positive and wrong-but-plausible negative/source-flow cases actually execute
+  - id: "3"
+    class: host
+    tags: [mutation]
+    run: 'cd workflow && go test -v ./controller/... -run ''^TestWorkEvidencePrivacy$'' > "${TMPDIR:-/tmp}/di-07-TestWorkEvidencePrivacy.out" && grep -F -- ''--- PASS: TestWorkEvidencePrivacy'' "${TMPDIR:-/tmp}/di-07-TestWorkEvidencePrivacy.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named positive and wrong-but-plausible negative/source-flow cases actually execute
+  - id: "4"
+    class: model
+    tags: [dereference]
+    target: check:manual — independent reviewer dereferences the original source/contract and output claims, including upstream prerequisites
+    text: |-
+      What to look at: Open the source and contract behind each output claim, upstream prerequisites included. Pass: for every claim the exact evidence, the supported scope and the unresolved limits are recorded; a file or test merely existing does not count as truth or deployment.
+      Record exact evidence, supported scope and unresolved limits; shape/test presence is not truth or deployment
+    unmatched:
+      - Which claims must be checked is not listed by the row; the reviewer names them.
+  - id: "90"
+    class: host
+    run: statusgen --root . --consumers --brief desk-improvement/07
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: after implementation routing matches the actual diff; omitted consumers still require review
 ---
 
 # Brief 07 — Capture workflow attempt and decision evidence
@@ -74,13 +117,6 @@ Canonical source/contract revisions → validated evidence/assessment projection
 
 Rows run from this repository root. Named tests must actually execute; future implementation supplies them. Independent review assesses label/permission/benefit claims beyond structural validity.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check +flow | `cd workflow && go test -v ./controller/... -run '^TestWorkEvidenceFlow$' > "${TMPDIR:-/tmp}/di-07-TestWorkEvidenceFlow.out" && grep -F -- '--- PASS: TestWorkEvidenceFlow' "${TMPDIR:-/tmp}/di-07-TestWorkEvidenceFlow.out"` | exit 0; named positive and wrong-but-plausible negative/source-flow cases actually execute |
-| 2 | check +mutation | `cd workflow && go test -v ./controller/... -run '^TestWorkEvidenceReplay$' > "${TMPDIR:-/tmp}/di-07-TestWorkEvidenceReplay.out" && grep -F -- '--- PASS: TestWorkEvidenceReplay' "${TMPDIR:-/tmp}/di-07-TestWorkEvidenceReplay.out"` | exit 0; named positive and wrong-but-plausible negative/source-flow cases actually execute |
-| 3 | check +mutation | `cd workflow && go test -v ./controller/... -run '^TestWorkEvidencePrivacy$' > "${TMPDIR:-/tmp}/di-07-TestWorkEvidencePrivacy.out" && grep -F -- '--- PASS: TestWorkEvidencePrivacy' "${TMPDIR:-/tmp}/di-07-TestWorkEvidencePrivacy.out"` | exit 0; named positive and wrong-but-plausible negative/source-flow cases actually execute |
-| 4 | gate:model +dereference | check:manual — independent reviewer dereferences the original source/contract and output claims, including upstream prerequisites | Record exact evidence, supported scope and unresolved limits; shape/test presence is not truth or deployment |
-| 90 | check | `statusgen --root . --consumers --brief desk-improvement/07` | exit 0 after implementation routing matches the actual diff; omitted consumers still require review |
 
 ## Definition of done
 

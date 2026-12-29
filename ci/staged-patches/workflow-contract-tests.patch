@@ -1,0 +1,45 @@
+Staged for a maintainer: workflow files are not changed by this pull request.
+
+Workflow patterns, workflow instances and runtime records moved from statusgen to the
+workflow module. Their tests ran in ci.yml, job build-test-shard (statusgen), on every pull
+request and every push to main. This patch runs them on the same events, in the same job, leg
+"rest". They check the shipped patterns against every pattern rule, the schema copies against
+schemas/, and the role table against topology.yaml.
+
+Apply it before, or in the same change as, the deletion of statusgen's own copy. Until then
+statusgen's copy is what CI runs. assay-workflow.yml also runs these tests, but only on a
+change under workflow/ and a few other paths, so it does not replace this.
+
+The patch also adds the row to tools/desk/internal/deskkit/citrigger_test.go that keeps the
+command in ci.yml.
+
+Apply with `git apply ci/staged-patches/workflow-contract-tests.patch`.
+
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 472015000..9aeb29b80 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -298,6 +298,9 @@ jobs:
+               */deskcore|deskcore) extra="GOWORK=off go test -count=1 ./..." ;;
+               */deskd|deskd) extra="GOWORK=off go test -count=1 -timeout=180s ./..." ;;
+               # tools/desk: build+vet here; `go test` in the desk-K legs.
++              # Patterns, instances and runtime records: their rules, the shipped patterns and the
++              # schema copies. The store's tests need PostgreSQL and run in assay-workflow.yml.
++              */workflow|workflow) extra="GOWORK=off go test -count=1 -timeout=300s ./contract ./cmd/..." ;;
+               */tools/desk|tools/desk) extra=true ;;
+               */tools/harnessgen|tools/harnessgen) extra="go test ./..." ;;
+               */tools/harnesslint|tools/harnesslint) extra="go test ./..." ;;
+diff --git a/tools/desk/internal/deskkit/citrigger_test.go b/tools/desk/internal/deskkit/citrigger_test.go
+index 13c8dc7cd..0a69879a3 100644
+--- a/tools/desk/internal/deskkit/citrigger_test.go
++++ b/tools/desk/internal/deskkit/citrigger_test.go
+@@ -417,6 +417,9 @@ func ciCrossModuleRegistry() []ciEntry {
+ 			runInvokes: []string{"cd workflow", "go test -count=1 -race -timeout=180s ./..."},
+ 			why:        "the canonical PostgreSQL foundation contract and workflow are executable inputs, not build-only documentation"},
+ 
++		{test: "workflow/contract/pattern_test.go", module: "workflow", workflow: ".github/workflows/ci.yml", prJob: floorJob, pushJob: floorJob,
++			reads: []string{"spec/workflow-patterns", "schemas", "topology.yaml"}, runInvokes: []string{`*/workflow|workflow) extra="GOWORK=off go test -count=1 -timeout=300s ./contract ./cmd/..."`},
++			why: "the shipped patterns must lint clean and the schema copies must match on every change, not only on a change under workflow/"},
+ 		{test: "gitcore/ackguard_test.go", module: "gitcore", workflow: ".github/workflows/ci.yml", prJob: floorJob, pushJob: floorJob,
+ 			reads: []string{"gitcore/", "tools/desk/"}, runInvokes: []string{`*/gitcore|gitcore) extra="GOWORK=off go test -count=1 -timeout=300s . ./gittest"`},
+ 			why: "the lifted Git owner retains desk and public-owner source coverage; actual source CI execution is required"},

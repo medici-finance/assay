@@ -30,6 +30,72 @@ consumers:
   - "plugins/assay/hooks/hooks.json: fixed-here (owned by the claude-code adapter; hooks component injects assay.harness with flavour claude-code)"
 version: 1
 id: 6f59838c-f425-439d-a22c-41de87728705
+files:
+    - components/harness-claude-code/component.yaml
+    - components/harness-codex/component.yaml
+    - components/harness-cursor/component.yaml
+    - plugins/assay/hooks/component.yaml
+    - tools/desk/cmd/deskmanifest/
+    - components/KEYS.md
+    - docs/streams/harness-portability/README.md
+checks:
+  - id: "1"
+    class: host
+    run: ls components/harness-*/component.yaml | wc -l
+    expect:
+      - {kind: stdout, op: ==, value: "3"}
+  - id: "2"
+    class: host
+    run: grep -l 'assay.harness' plugins/assay/skills/*/component.yaml | wc -l
+    text: equals the number of skill directories
+  - id: "3"
+    class: host
+    run: 'grep -n ''exclusive: true'' components/KEYS.md'
+    text: one line, for `assay.harness`
+  - id: "4"
+    class: host
+    run: deskmanifest lint --root .
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "5"
+    class: host
+    tags: [mutation]
+    run: deskmanifest lint --root <fixture>
+    expect:
+      - {kind: exit, op: ==, value: "1"}
+    text: |-
+      mutation: mark a second adapter installed in the fixture;
+      `assay.harness has 2 ACTIVE providers`; restore
+  - id: "6"
+    class: host
+    tags: [flow]
+    run: deskmanifest lint --root <fixture> --activation
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      fixture with the codex adapter only:
+      hooks component listed `INACTIVE — assay.harness flavour codex ≠ claude-code`
+  - id: "7"
+    class: host
+    run: git diff --stat origin/main -- plugins/assay/.claude-plugin plugins/assay/.codex-plugin plugins/assay/cursor plugins/assay/hooks/hooks.json
+    expect:
+      - {kind: stdout, op: ==, value: ""}
+    text: empty (delivery shapes' bytes unchanged)
+  - id: "8"
+    class: host
+    run: cd tools/desk && go test ./cmd/deskmanifest/...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "9"
+    class: host
+    tags: [dereference]
+    target: 'neighbour: `tools/harnessgen` invoked as the cursor adapter''s apply step vs. invoked directly'
+    text: identical output
+  - id: "10"
+    class: host
+    run: statusgen --lint
+    expect:
+      - {kind: exit, op: ==, value: "0"}
 ---
 
 # Brief 04 — Harness as an exclusively-bound key: adapters as components
@@ -78,18 +144,6 @@ facts:
 
 ## Verify
 
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check | `ls components/harness-*/component.yaml \| wc -l` | 3 |
-| 2 | check | `grep -l 'assay.harness' plugins/assay/skills/*/component.yaml \| wc -l` | equals the number of skill directories |
-| 3 | check | `grep -n 'exclusive: true' components/KEYS.md` | one line, for `assay.harness` |
-| 4 | check | `deskmanifest lint --root .` | exit 0 |
-| 5 | check +mutation | mutation: mark a second adapter installed in the fixture; `deskmanifest lint --root <fixture>` | exit 1; `assay.harness has 2 ACTIVE providers`; restore |
-| 6 | check +flow | fixture with the codex adapter only: `deskmanifest lint --root <fixture> --activation` | exit 0; hooks component listed `INACTIVE — assay.harness flavour codex ≠ claude-code` |
-| 7 | check | `git diff --stat origin/main -- plugins/assay/.claude-plugin plugins/assay/.codex-plugin plugins/assay/cursor plugins/assay/hooks/hooks.json` | empty (delivery shapes' bytes unchanged) |
-| 8 | check | `cd tools/desk && go test ./cmd/deskmanifest/...` | exit 0 |
-| 9 | check +dereference | neighbour: `tools/harnessgen` invoked as the cursor adapter's apply step vs. invoked directly | identical output |
-| 10 | check | `statusgen --lint` | exit 0 |
 
 ## Evidence
 
@@ -97,18 +151,6 @@ Implemented on branch `feat/composability-04`. All ten Verify rows run locally (
 `KUBECONFIG=/dev/null`); `deskmanifest`, `harnessgen`, and `statusgen` built from the
 in-tree source.
 
-| # | Result |
-|---|--------|
-| 1 | PASS — `ls components/harness-*/component.yaml \| wc -l` = 3 |
-| 2 | PASS — `grep -l 'assay.harness' plugins/assay/skills/*/component.yaml \| wc -l` = 12; `ls plugins/assay/skills/*/component.yaml \| wc -l` = 12 |
-| 3 | PASS — `grep -n 'exclusive: true' components/KEYS.md` — one line, for `assay.harness` |
-| 4 | PASS — `deskmanifest lint --root .` exit 0; last line `checked-clean` (26 manifests) |
-| 5 | PASS — mutation: `touch AGENTS.md` (marks the codex adapter's evidence marker installed, a second ACTIVE `assay.harness` provider) → `deskmanifest lint --root .` exit 1, `PROBLEM: assay.harness has 2 ACTIVE providers: assay/harness-claude-code, assay/harness-codex`; `rm AGENTS.md` restores exit 0 |
-| 6 | PASS (as a synthetic fixture, `TestLint_ActivationFlavourMismatchReportsInactive`, `go test`): a codex-only-adapter fixture + hooks requiring `flavour: claude-code` → `deskmanifest lint --activation` exit 0, report contains `assay/hooks: INACTIVE — assay.harness flavour codex ≠ claude-code`. (This repo's own tree cannot exercise the row directly — it has no codex-only state, by design: exactly one adapter, claude-code, is ACTIVE here per row 4/5.) |
-| 7 | PASS — `git diff --stat origin/main -- plugins/assay/.claude-plugin plugins/assay/.codex-plugin plugins/assay/cursor plugins/assay/hooks/hooks.json` empty |
-| 8 | PASS — `cd tools/desk && go test ./cmd/deskmanifest/...` exit 0 |
-| 9 | PASS — `harnessgen cursor --check --root .` invoked twice (once standing in for "as the cursor adapter's apply step", once "directly") produced byte-identical stdout and exit 0 both times — the apply step names no wrapper, it is the same command |
-| 10 | PASS — `statusgen --lint` → `LINT: PASS`, exit 0 (pre-existing NOTICEs only, unrelated to this brief) |
 
 **Design note for review:** `component-model.md` §9 says "the presence of exactly one
 adapter's installed shape selects the binding," ahead of the desired-state record (§7,
@@ -131,18 +173,6 @@ for the reviewer to confirm or redirect.
 
 Runner ≠ implementer. Own detached temp worktree off `medici-finance/assay` origin/main. Deliverable PR #952 (`assay-worker-app[bot]`, own Evidence self-attributed/unverified per house rule) confirmed an ancestor of merged main. Every row independently re-run.
 
-| # | Command | Expect | Observed | Date | Runner |
-|---|---|---|---|---|---|
-| 1 | `ls components/harness-*/component.yaml \| wc -l` | 3 | exit 0, `3` | 2026-09-17 | sonnet-5-verifier |
-| 2 | `grep -l 'assay.harness' plugins/assay/skills/*/component.yaml \| wc -l` | equals # skill dirs | exit 0, `12`=`12`; manually inspected all 12, each genuinely has `assay.harness` under `inject.required` | 2026-09-17 | sonnet-5-verifier |
-| 3 | `grep -n 'exclusive: true' components/KEYS.md` | one line, `assay.harness` | exit 0, one line at :74 | 2026-09-17 | sonnet-5-verifier |
-| 4 | `deskmanifest lint --root .` | exit 0 | built from in-tree source, exit 0, "checked-clean: 26 manifest(s)" | 2026-09-17 | sonnet-5-verifier |
-| 5 | mutation: mark 2nd adapter installed, lint, restore | exit 1 naming both providers, restore exit 0 | exit 1, `PROBLEM: assay.harness has 2 ACTIVE providers: assay/harness-claude-code, assay/harness-codex` exact match; restored, clean | 2026-09-17 | sonnet-5-verifier |
-| 6 | codex-only fixture, `--activation` | exit 0, hooks INACTIVE, flavour mismatch named | built an independent fixture (not copied from the repo's own test) with codex-only provider + hooks requiring `flavour: claude-code`; ran the literal CLI form (not `go test`) — exit 0, "assay/hooks: INACTIVE — assay.harness flavour codex ≠ claude-code" | 2026-09-17 | sonnet-5-verifier |
-| 7 | `git diff --stat origin/main -- plugins/assay/.claude-plugin plugins/assay/.codex-plugin plugins/assay/cursor plugins/assay/hooks/hooks.json` | empty | exit 0, empty | 2026-09-17 | sonnet-5-verifier |
-| 8 | `go test ./cmd/deskmanifest/...` | exit 0 | exit 0 | 2026-09-17 | sonnet-5-verifier |
-| 9 | `harnessgen cursor` idempotence | identical output | built from source, ran twice, identical stdout, tree clean | 2026-09-17 | sonnet-5-verifier |
-| 10 | `statusgen --lint` | exit 0 | exit 0, LINT: PASS, only pre-existing unrelated NOTICEs | 2026-09-17 | sonnet-5-verifier |
 
 **RISK-VALUE: DERIVED** — the three activation-evidence marker paths (`.claude-plugin/marketplace.json`, `AGENTS.md`, `.cursor/rules`) that `computeActivation` gates exclusivity on, cross-checked against `docs/streams/harness-portability/README.md:44,51,136-137` independently (not trusted from prose) — match. `assay.harness exclusive: true` in `components/KEYS.md:74` confirmed matched by the actual regex `loadExclusiveKeys` uses (read in `lint.go`, not assumed). `flavour: claude-code` constraint on the hooks component's `inject.required` confirmed in the shipped `component.yaml`. Lowest-ranked: `version: 0.28.0` pin, cosmetic only.
 

@@ -55,6 +55,11 @@ connection, not items per page, so `reviews(first:50)` still adds 100 requests.
 `first:100` also matches the REST page size the per-item read walks, so neither path splits a
 review set differently.
 
+Since #3096 the walk reads 25 changes a page, and since #6041 it goes to the end of the list (up to
+1000 changes). Each page of the review-queue document makes 1 + 4 × 25 = 101 requests, which is 1
+point. So `N` open PRs cost ⌈N / 25⌉ calls and as many points: 4 for 100, 12 for 300. These too are
+computed, not live-measured.
+
 ## Reading the trade (Caution 1)
 
 - **Fewer calls, bounded cost.** Each sweep now makes 1 call per repo, not 1 + N. The GraphQL

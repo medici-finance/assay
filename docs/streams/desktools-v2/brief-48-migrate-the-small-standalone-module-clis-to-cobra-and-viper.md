@@ -47,6 +47,80 @@ consumers:
   - "ci/staged-workflows/README.md: follow-up desktools-v2/48 (legacy invocation forms kept; quoted help reconciled)"
   - "Makefile: follow-up desktools-v2/48 (legacy invocation forms kept; quoted help reconciled)"
   - "docs/streams/desktools-v2/cli-migration.json: follow-up desktools-v2/48 (owned rows flip to migrated)"
+files:
+    - loopadmin/mutate/cli_test.go
+    - tools/bugs-gc/cli_test.go
+    - tools/freshness/cli_test.go
+    - tools/loopresolve/cli_test.go
+    - tools/winparity/cli_test.go
+    - tools/desk/internal/clicontract/testdata/mutations/desktools-v2-48.json
+    - docs/streams/desktools-v2/cli-migration.json
+    - changelog/cli-modules.md
+    - loopadmin/mutate/
+    - tools/bugs-gc/
+    - tools/freshness/
+    - tools/loopresolve/
+    - tools/winparity/
+checks:
+  - id: "1"
+    class: host
+    tags: [dereference]
+    run: 'f=$(mktemp) && { (cd loopadmin && go test -count=1 -v ./mutate -run ''^TestCLIHelpOffline$''); (cd tools/bugs-gc && go test -count=1 -v . -run ''^TestCLIHelpOffline$''); (cd tools/freshness && go test -count=1 -v . -run ''^TestCLIHelpOffline$''); (cd tools/loopresolve && go test -count=1 -v . -run ''^TestCLIHelpOffline$''); (cd tools/winparity && go test -count=1 -v . -run ''^TestCLIHelpOffline$''); } > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLIHelpOffline " "$f")" -eq 5'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: TestCLIHelpOffline PASS in every migrated package; root and nested help and version under absent and malformed config with zero effects and zero config reads
+  - id: "2"
+    class: host
+    tags: [flow]
+    run: 'f=$(mktemp) && { (cd loopadmin && go test -count=1 -v ./mutate -run ''^TestCLIConfigFlow$''); (cd tools/bugs-gc && go test -count=1 -v . -run ''^TestCLIConfigFlow$''); (cd tools/freshness && go test -count=1 -v . -run ''^TestCLIConfigFlow$''); (cd tools/loopresolve && go test -count=1 -v . -run ''^TestCLIConfigFlow$''); (cd tools/winparity && go test -count=1 -v . -run ''^TestCLIConfigFlow$''); } > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLIConfigFlow " "$f")" -eq 5'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: TestCLIConfigFlow PASS in every package; each precedence-matrix row and explicit-empty versus unset case reaches the typed handler with the expected value
+  - id: "3"
+    class: host
+    tags: [flow]
+    run: 'f=$(mktemp) && { (cd loopadmin && go test -count=1 -v ./mutate -run ''^TestCLILegacyForms$''); (cd tools/bugs-gc && go test -count=1 -v . -run ''^TestCLILegacyForms$''); (cd tools/freshness && go test -count=1 -v . -run ''^TestCLILegacyForms$''); (cd tools/loopresolve && go test -count=1 -v . -run ''^TestCLILegacyForms$''); (cd tools/winparity && go test -count=1 -v . -run ''^TestCLILegacyForms$''); } > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLILegacyForms " "$f")" -eq 5'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: TestCLILegacyForms PASS in every package; every consumer's legacy form, Windows and POSIX path cases and unknown-flag exits behave as documented
+  - id: "4"
+    class: host
+    tags: [mutation]
+    run: '(cd tools/desk && s=internal/clicontract/testdata/mutations/desktools-v2-48.json && n=$(jq -e ''.mutations | length'' "$s") && test "$n" -gt 0 && o=$(mktemp) && trap ''rm -f "$o"'' 0 && { go run ./cmd/muhar -j 1 -spec "$s" > "$o"; r=$?; cat "$o"; test "$r" -eq 0; } && test "$(tail -n 1 "$o")" = "Totals: $n caught, 0 NOT CAUGHT, 0 could-not-mutate.")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'and the last line reads `Totals: N caught, 0 NOT CAUGHT, 0 could-not-mutate.` with N equal to the spec''s mutation count; the harness proves the baseline green and its positive control caught, then for each owned command plants: help running after a config read, an undeclared config key binding, one legacy flag form dropped; each reddens the owner tests; the command compares muhar''s last line itself (`n` is the spec''s mutation count), because muhar exits 0 when a mutation survives or cannot be applied'
+  - id: "5"
+    class: host
+    run: (cd loopadmin && go test -count=1 ./mutate/...) && (cd tools/bugs-gc && go test -count=1 ./...) && (cd tools/freshness && go test -count=1 ./...) && (cd tools/loopresolve && go test -count=1 ./...) && (cd tools/winparity && go test -count=1 ./...)
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: every pre-existing test in the owned packages still passes
+  - id: "6"
+    class: host
+    run: (cd loopadmin && GOOS=windows go vet ./mutate) && (cd tools/bugs-gc && GOOS=windows go vet .) && (cd tools/freshness && GOOS=windows go vet .) && (cd tools/loopresolve && GOOS=windows go vet .) && (cd tools/winparity && GOOS=windows go vet .)
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the owned packages compile for Windows (native Windows behaviour runs on the CI lane, not here)
+  - id: "7"
+    class: host
+    tags: [dereference]
+    run: 'f=$(mktemp) && cd tools/desk && CLI_OWNER=desktools-v2/48 go test -count=1 -v ./internal/clicontract -run ''^TestCLIOwnerMigrated$'' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIOwnerMigrated " "$f"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: TestCLIOwnerMigrated PASS; every row this brief owns is migrated, the registry validates and the contract tests pass in each migrated package
+  - id: "8"
+    class: host
+    run: bash tools/desk/internal/regression/check-floor.sh
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: every inherited floor seed still runs and passes
+  - id: "9"
+    class: host
+    run: 'jq -e ''reduce .entrypoints[] as $e (0; if $e.owner == "desktools-v2/48" and $e.state == "migrated" then . + 1 else . end) == 5'' docs/streams/desktools-v2/cli-migration.json && o=$(statusgen --root . --consumers --brief desktools-v2/48 --delivery de9ef1793f012516ef990d391b4ebbb2fbf870d3 --base 652f76429ee078f0efe2cc5eb270207dbeec0c77); s=$?; printf ''%s\n'' "$o"; test "$s" -eq 0 && case "$o" in *''summary: 7 corroborated, 0 disproved, 11 unchecked, 0 brief(s) claiming nothing''*) ;; *) exit 1;; esac'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: no declared consumer routing disproved by the change
 ---
 
 # Brief 48 — Migrate the small standalone module CLIs to Cobra and Viper
@@ -93,17 +167,6 @@ they already exist.
 5. Declare TestCLIHelpOffline, TestCLIConfigFlow and TestCLILegacyForms in each migrated package, using the fixture cases listed in cli-contract.md. Flip this brief's registry rows to migrated only after they pass, then reconcile any consumer doc that quotes old help text.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check +dereference | `f=$(mktemp) && { (cd loopadmin && go test -count=1 -v ./mutate -run '^TestCLIHelpOffline$'); (cd tools/bugs-gc && go test -count=1 -v . -run '^TestCLIHelpOffline$'); (cd tools/freshness && go test -count=1 -v . -run '^TestCLIHelpOffline$'); (cd tools/loopresolve && go test -count=1 -v . -run '^TestCLIHelpOffline$'); (cd tools/winparity && go test -count=1 -v . -run '^TestCLIHelpOffline$'); } > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLIHelpOffline " "$f")" -eq 5` | exit 0; TestCLIHelpOffline PASS in every migrated package; root and nested help and version under absent and malformed config with zero effects and zero config reads |
-| 2 | check +flow | `f=$(mktemp) && { (cd loopadmin && go test -count=1 -v ./mutate -run '^TestCLIConfigFlow$'); (cd tools/bugs-gc && go test -count=1 -v . -run '^TestCLIConfigFlow$'); (cd tools/freshness && go test -count=1 -v . -run '^TestCLIConfigFlow$'); (cd tools/loopresolve && go test -count=1 -v . -run '^TestCLIConfigFlow$'); (cd tools/winparity && go test -count=1 -v . -run '^TestCLIConfigFlow$'); } > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLIConfigFlow " "$f")" -eq 5` | exit 0; TestCLIConfigFlow PASS in every package; each precedence-matrix row and explicit-empty versus unset case reaches the typed handler with the expected value |
-| 3 | check +flow | `f=$(mktemp) && { (cd loopadmin && go test -count=1 -v ./mutate -run '^TestCLILegacyForms$'); (cd tools/bugs-gc && go test -count=1 -v . -run '^TestCLILegacyForms$'); (cd tools/freshness && go test -count=1 -v . -run '^TestCLILegacyForms$'); (cd tools/loopresolve && go test -count=1 -v . -run '^TestCLILegacyForms$'); (cd tools/winparity && go test -count=1 -v . -run '^TestCLILegacyForms$'); } > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLILegacyForms " "$f")" -eq 5` | exit 0; TestCLILegacyForms PASS in every package; every consumer's legacy form, Windows and POSIX path cases and unknown-flag exits behave as documented |
-| 4 | check +mutation | `(cd tools/desk && s=internal/clicontract/testdata/mutations/desktools-v2-48.json && n=$(jq -e '.mutations \| length' "$s") && test "$n" -gt 0 && o=$(mktemp) && trap 'rm -f "$o"' 0 && { go run ./cmd/muhar -j 1 -spec "$s" > "$o"; r=$?; cat "$o"; test "$r" -eq 0; } && test "$(tail -n 1 "$o")" = "Totals: $n caught, 0 NOT CAUGHT, 0 could-not-mutate.")` | exit 0 and the last line reads `Totals: N caught, 0 NOT CAUGHT, 0 could-not-mutate.` with N equal to the spec's mutation count; the harness proves the baseline green and its positive control caught, then for each owned command plants: help running after a config read, an undeclared config key binding, one legacy flag form dropped; each reddens the owner tests; the command compares muhar's last line itself (`n` is the spec's mutation count), because muhar exits 0 when a mutation survives or cannot be applied |
-| 5 | check | `(cd loopadmin && go test -count=1 ./mutate/...) && (cd tools/bugs-gc && go test -count=1 ./...) && (cd tools/freshness && go test -count=1 ./...) && (cd tools/loopresolve && go test -count=1 ./...) && (cd tools/winparity && go test -count=1 ./...)` | exit 0; every pre-existing test in the owned packages still passes |
-| 6 | check | `(cd loopadmin && GOOS=windows go vet ./mutate) && (cd tools/bugs-gc && GOOS=windows go vet .) && (cd tools/freshness && GOOS=windows go vet .) && (cd tools/loopresolve && GOOS=windows go vet .) && (cd tools/winparity && GOOS=windows go vet .)` | exit 0; the owned packages compile for Windows (native Windows behaviour runs on the CI lane, not here) |
-| 7 | check +dereference | `f=$(mktemp) && cd tools/desk && CLI_OWNER=desktools-v2/48 go test -count=1 -v ./internal/clicontract -run '^TestCLIOwnerMigrated$' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIOwnerMigrated " "$f"` | exit 0; TestCLIOwnerMigrated PASS; every row this brief owns is migrated, the registry validates and the contract tests pass in each migrated package |
-| 8 | check | `bash tools/desk/internal/regression/check-floor.sh` | exit 0; every inherited floor seed still runs and passes |
-| 9 | check | `jq -e 'reduce .entrypoints[] as $e (0; if $e.owner == "desktools-v2/48" and $e.state == "migrated" then . + 1 else . end) == 5' docs/streams/desktools-v2/cli-migration.json && o=$(statusgen --root . --consumers --brief desktools-v2/48 --delivery de9ef1793f012516ef990d391b4ebbb2fbf870d3 --base 652f76429ee078f0efe2cc5eb270207dbeec0c77); s=$?; printf '%s\n' "$o"; test "$s" -eq 0 && case "$o" in *'summary: 7 corroborated, 0 disproved, 11 unchecked, 0 brief(s) claiming nothing'*) ;; *) exit 1;; esac` | exit 0; no declared consumer routing disproved by the change |
 
 ## Pre-mortem
 
@@ -119,17 +182,6 @@ Only imports change while the old parser stays: TestCLIOwnerMigrated and /17's s
 
 Environment: detached checkout of merged main af683a2dfcd041f36b9a0a210cb3e69009bdc867; go1.27.4 darwin/arm64 (every owned module pins toolchain go1.27.4), GOFLAGS=-trimpath, inherited GOCACHE/GOMODCACHE, KUBECONFIG=/dev/null, no live infrastructure. All nine rows are class `check` (no `check:ci` row), so they ran on the host with no container bracket. Witness produced by statusgen v1.0.101 `verifyrun --dry-run`; admission (`deskdispatch --check-verifier`) passed at 2026-12-14T01:24:31Z. The checkout's git status was empty after every run.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `f=$(mktemp) && { (cd loopadmin && go test -count=1 -v ./mutate -run '^TestCLIHelpOffline$'); (cd tools/bugs-gc && go test -count=1 -v . -run '^TestCLIHelpOffline$'); (cd tools/freshness && go test -count=1 -v . -run '^TestCLIHelpOffline$'); (cd tools/loopresolve && go test -count=1 -v . -run '^TestCLIHelpOffline$'); (cd tools/winparity && go test -count=1 -v . -run '^TestCLIHelpOffline$'); } > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLIHelpOffline " "$f")" -eq 5` | pass exit=0 | sha256:e3b0c44298fc | 2026-12-14 | assay-verifier-app[bot] @ af683a2dfcd0 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `f=$(mktemp) && { (cd loopadmin && go test -count=1 -v ./mutate -run '^TestCLIConfigFlow$'); (cd tools/bugs-gc && go test -count=1 -v . -run '^TestCLIConfigFlow$'); (cd tools/freshness && go test -count=1 -v . -run '^TestCLIConfigFlow$'); (cd tools/loopresolve && go test -count=1 -v . -run '^TestCLIConfigFlow$'); (cd tools/winparity && go test -count=1 -v . -run '^TestCLIConfigFlow$'); } > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLIConfigFlow " "$f")" -eq 5` | pass exit=0 | sha256:e3b0c44298fc | 2026-12-14 | assay-verifier-app[bot] @ af683a2dfcd0 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `f=$(mktemp) && { (cd loopadmin && go test -count=1 -v ./mutate -run '^TestCLILegacyForms$'); (cd tools/bugs-gc && go test -count=1 -v . -run '^TestCLILegacyForms$'); (cd tools/freshness && go test -count=1 -v . -run '^TestCLILegacyForms$'); (cd tools/loopresolve && go test -count=1 -v . -run '^TestCLILegacyForms$'); (cd tools/winparity && go test -count=1 -v . -run '^TestCLILegacyForms$'); } > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLILegacyForms " "$f")" -eq 5` | pass exit=0 | sha256:e3b0c44298fc | 2026-12-14 | assay-verifier-app[bot] @ af683a2dfcd0 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd tools/desk && s=internal/clicontract/testdata/mutations/desktools-v2-48.json && n=$(jq -e '.mutations \| length' "$s") && test "$n" -gt 0 && o=$(mktemp) && trap 'rm -f "$o"' 0 && { go run ./cmd/muhar -j 1 -spec "$s" > "$o"; r=$?; cat "$o"; test "$r" -eq 0; } && test "$(tail -n 1 "$o")" = "Totals: $n caught, 0 NOT CAUGHT, 0 could-not-mutate.")` | pass exit=0 | sha256:04dbc1a87d1f | 2026-12-14 | assay-verifier-app[bot] @ af683a2dfcd0 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 5 | `(cd loopadmin && go test -count=1 ./mutate/...) && (cd tools/bugs-gc && go test -count=1 ./...) && (cd tools/freshness && go test -count=1 ./...) && (cd tools/loopresolve && go test -count=1 ./...) && (cd tools/winparity && go test -count=1 ./...)` | pass exit=0 | sha256:ec88b39d8f52 | 2026-12-14 | assay-verifier-app[bot] @ af683a2dfcd0 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 6 | `(cd loopadmin && GOOS=windows go vet ./mutate) && (cd tools/bugs-gc && GOOS=windows go vet .) && (cd tools/freshness && GOOS=windows go vet .) && (cd tools/loopresolve && GOOS=windows go vet .) && (cd tools/winparity && GOOS=windows go vet .)` | pass exit=0 | sha256:e3b0c44298fc | 2026-12-14 | assay-verifier-app[bot] @ af683a2dfcd0 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 7 | `f=$(mktemp) && cd tools/desk && CLI_OWNER=desktools-v2/48 go test -count=1 -v ./internal/clicontract -run '^TestCLIOwnerMigrated$' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIOwnerMigrated " "$f"` | pass exit=0 | sha256:8f4adf7b8a1d | 2026-12-14 | assay-verifier-app[bot] @ af683a2dfcd0 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 8 | `bash tools/desk/internal/regression/check-floor.sh` | pass exit=0 | sha256:a8c770ab1f5d | 2026-12-14 | assay-verifier-app[bot] @ af683a2dfcd0 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 9 | `statusgen --root . --consumers` | pass exit=0 | sha256:1a6fd5c98be2 | 2026-12-14 | assay-verifier-app[bot] @ af683a2dfcd0 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#8836 run=56f91eb5581a8de7b2ffa7ec53ecf92165e8d79b270e4b1c7e0719a4dd9598fa source=af683a2dfcd041f36b9a0a210cb3e69009bdc867 brief=docs/streams/desktools-v2/brief-48-migrate-the-small-standalone-module-clis-to-cobra-and-viper.md model=claude-opus-5-5 tier=strong
 
 Ran by: non-implementer verifier on merged main

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	"github.com/medici-finance/assay/tools/desk/internal/loopengine"
 )
 
@@ -251,9 +252,23 @@ func TestLand_RouteHuman(t *testing.T) {
 
 func TestDispatch_InterimNoFeederIsBlockedOnHuman(t *testing.T) {
 	v := &VerifyLoop{Emit: &bytes.Buffer{}} // no Feeder wired
-	_, err := v.Dispatch(loopengine.Item{ID: "a"}, loopengine.TierLocal)
+	_, err := v.Dispatch(loopengine.Item{ID: "a", Payload: map[string]string{recordsKey: "yes"}}, loopengine.TierLocal)
 	if err == nil || !strings.Contains(err.Error(), "BLOCKED-ON-HUMAN") {
 		t.Fatalf("interim dispatch without a feeder must refuse as BLOCKED-ON-HUMAN, got: %v", err)
+	}
+}
+
+func TestDispatchTable(t *testing.T) {
+	for _, native := range []bool{false, true} {
+		var out bytes.Buffer
+		v := &VerifyLoop{Emit: &out, Native: native, Feeder: func(loopengine.Item, loopengine.Tier, string) (loopengine.Result, error) {
+			t.Error("a verifier was started")
+			return loopengine.Result{}, nil
+		}}
+		_, err := v.Dispatch(loopengine.Item{ID: "example-stream/1", BriefPath: "docs/streams/example-stream/brief-01-x.md"}, loopengine.TierLocal)
+		if deskkit.ExitCodeOf(err) != deskkit.ExitUnverifiable || out.Len() > 0 {
+			t.Errorf("native %v: %v, %q", native, err, out.String())
+		}
 	}
 }
 

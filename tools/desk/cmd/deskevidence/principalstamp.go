@@ -2,10 +2,9 @@ package main
 
 // On-behalf-of principal stamp for App-run Evidence rows.
 //
-// statusgen's attribution lint requires every App-authored Evidence row dated at or after
-// its cutover to carry the `on-behalf-of human:<subject>` annotation in its Runner cell
-// (statusgen/attribution.go, principalAttributionProblems). verifyrun renders that
-// annotation when it writes a witness row, but a row that reaches this tool any other way
+// Every App-authored Evidence row carries the `on-behalf-of human:<subject>` annotation in its
+// Runner cell. This tool alone asks for it: statusgen asks the same of a run record, not of a row
+// in a table. verifyrun rendered that annotation when it wrote a witness row, but a row that reaches this tool any other way
 // (a transcribed table, a re-run assembled from several witnesses) can arrive without it —
 // and the only remedy was to hand-edit the Runner cell, which is exactly the kind of
 // model-written attribution the annotation exists to replace.
@@ -74,6 +73,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/medici-finance/assay/statusgen/fact"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
@@ -84,7 +84,7 @@ var evidenceSeparatorRe = regexp.MustCompile(`^[\s:|-]+$`)
 var evidenceCommentRe = regexp.MustCompile(`(?s)<!--.*?-->`)
 
 // runnerSourceTags are the trailing runner-source parentheticals verifyrun renders after
-// the on-behalf-of annotation (statusgen/verifyrun.go runnerSource* constants).
+// the on-behalf-of annotation (as statusgen wrote it).
 var runnerSourceTags = []string{"(forge-identity)", "(ci-env)", "(git-config)"}
 
 const onBehalfOfCellMarker = "on-behalf-of"
@@ -2617,8 +2617,7 @@ func needsPrincipalStamp(cell, subject string) (stampVerdict, string) {
 
 // rosterHumanLogin returns the login a principal names when the roster recognises it as a
 // human — a login in the human set, or a neutral name the human-login map carries for one —
-// and "" otherwise. KEEP IN SYNC with statusgen's onBehalfOfPrincipalRecognised
-// (statusgen/principal.go), which accepts exactly these two forms.
+// and "" otherwise.
 func rosterHumanLogin(principal string) string {
 	p := strings.ToLower(strings.TrimSpace(principal))
 	if p == "" {
@@ -2636,11 +2635,8 @@ func rosterHumanLogin(principal string) string {
 	return ""
 }
 
-// onBehalfOfPrincipalOf is statusgen's parse of a cell's annotation (statusgen/principal.go,
-// onBehalfOfPrincipalOf), copied so the stamp classifies a cell exactly as the lint reads it:
-// the LAST case-insensitive `on-behalf-of human:` occurrence; the principal runs to `)`,
-// whitespace or `|`, lowercased. KEEP IN SYNC — TestPrincipalStampLintParity runs the real
-// lint against this reading.
+// onBehalfOfPrincipalOf reads the annotation of a cell: the LAST case-insensitive `on-behalf-of human:` occurrence; the principal runs to `)`,
+// whitespace or `|`, lowercased.
 func onBehalfOfPrincipalOf(cell string) (string, bool) {
 	const marker = onBehalfOfCellMarker + " human:"
 	idx := strings.LastIndex(strings.ToLower(cell), marker)
@@ -2792,10 +2788,8 @@ func briefBodyStart(lines []string) (from int, closed bool) {
 	if len(lines) == 0 || strings.TrimSpace(lines[0]) != "---" {
 		return 0, true
 	}
-	for i := 1; i < len(lines); i++ {
-		if strings.TrimSpace(lines[i]) == "---" {
-			return i + 1, true
-		}
+	if end := fact.FrontEnd(lines); end > 0 {
+		return end + 1, true
 	}
 	return 0, false
 }

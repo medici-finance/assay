@@ -41,7 +41,7 @@ func TestPlanPrintsCrossInvocation(t *testing.T) {
 		t.Fatalf("plan does not name the tracking repo as the claim/landing namespace:\n%s", out)
 	}
 	// Exactly one invocation: the same-repository (02) and legacy (03) items print none.
-	if n := strings.Count(out, "deskdispatch "); n != 1 {
+	if n := strings.Count(out, " --kit verifier --repo "); n != 1 {
 		t.Fatalf("want exactly one printed invocation, got %d:\n%s", n, out)
 	}
 }

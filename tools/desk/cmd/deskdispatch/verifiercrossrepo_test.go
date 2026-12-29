@@ -7,10 +7,12 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/medici-finance/assay/gitquiet/goquiet"
+	"github.com/medici-finance/assay/statusgen/fact"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
@@ -23,6 +25,8 @@ func crossDispatchConfig(t *testing.T, visibility string) {
 	}
 	t.Setenv(deskkit.EnvAllowedRepos, "example-org/source:ci:"+visibility+",example-org/tracking:ci:private")
 	t.Setenv(deskkit.EnvRepoForges, "example-org/source=github,example-org/tracking=github")
+	keepsRecordsFn = func(dispatchOpts) bool { return true }
+	t.Cleanup(func() { keepsRecordsFn = keepsRecords })
 	// Existing CI-class transport, only inside this test process. No HOME or
 	// machine trust file is replaced; production main remains ClassWrite.
 	deskkit.SetToolClass(deskkit.ClassCI)
@@ -112,11 +116,14 @@ func TestCrossRepoDispatchExecution(t *testing.T) {
 			}
 			t.Setenv("GIT_CONFIG_GLOBAL", global)
 			const brief = "docs/streams/sample/brief-01-check.md"
-			body := "---\nbrief: sample/01\ndeliverable_repo: source\n---\n# Restricted fixture canary\n\n## Verify\n\n| # | Command | Expect |\n|---|---|---|\n| 1 | `if test -f source.txt; then touch " + rowOut("row") + "; else touch " + rowOut("elsewhere") + "; false; fi` | exit 0 |\n\n## Evidence\n\nPrior-evidence-canary.\n"
-			tracking := crossDispatchRepo(t, "example-org/tracking", map[string]string{brief: body, "docs/streams/graph-repos.yaml": "schema: graph-repos-v1\nself: track\nrepos:\n  track:\n    repo: example-org/tracking\n  source:\n    repo: example-org/source\n"})
+			files := recordedStream(brief, "deliverable_repo: source\n", `repos: [source], run: "if test -f ../source/source.txt; then touch `+rowOut("row")+`; else touch `+rowOut("elsewhere")+`; false; fi", expect: [{kind: exit, value: "0"}]`)
+			files[brief] += "\n## Evidence\n\nPrior-evidence-canary.\n"
+			body := files[brief]
+			files["docs/streams/graph-repos.yaml"] = "schema: graph-repos-v1\ncell: track\nself: track\nrepos:\n  track:\n    repo: example-org/tracking\n  source:\n    repo: example-org/source\n"
+			tracking := crossDispatchRepo(t, "example-org/tracking", files)
 			gh := installGHStamp(t)
 			verifierGHFixture(t, gh)
-			o := dispatchOpts{root: source, claimRoot: tracking, repo: "example-org/source", brief: filepath.Join(tracking, brief), model: "gpt-6-astra", tier: "strong", kit: "verifier", item: "sample/01", promptFile: filepath.Join(t.TempDir(), "prompt.md")}
+			o := dispatchOpts{root: source, claimRoot: tracking, repo: "example-org/source", brief: filepath.Join(tracking, brief), model: "gpt-6-astra", tier: "any", kit: "verifier", item: "sample/01", promptFile: filepath.Join(t.TempDir(), "prompt.md")}
 			// Exercise the full dispatch pipeline. Only allocation/claim child
 			// commands and the local append sink are fixtures; association,
 			// attestation, stamp readback, prompt and packet building are real.
@@ -172,9 +179,9 @@ func TestCrossRepoDispatchExecution(t *testing.T) {
 			if err != nil || !strings.Contains(string(prompt), "Packet:") || strings.Contains(string(prompt), "stamp PENDING") {
 				t.Fatalf("dispatch did not emit admitted packet prompt: %v", err)
 			}
-			if !strings.Contains(string(prompt), "deskevidence example-org/tracking main --outcome-record ") ||
-				strings.Contains(string(prompt), "deskevidence example-org/source main --outcome-record ") {
-				t.Fatal("emitted outcome command must address the tracking repository")
+			if !strings.Contains(string(prompt), "deskevidence example-org/tracking main --run-record ") ||
+				strings.Contains(string(prompt), "deskevidence example-org/source main --run-record ") {
+				t.Fatal("emitted landing command must address the tracking repository")
 			}
 			if _, _, _, err := deskkit.VerifierBriefLocation(source, o.repo); !deskkit.IsRefused(err) ||
 				!strings.Contains(err.Error(), `planned "example-org/source", admitted "example-org/tracking"`) {
@@ -226,20 +233,22 @@ func TestCrossRepoDispatchExecution(t *testing.T) {
 					t.Fatalf("attestation custody reached deliverable: %+v", call)
 				}
 			}
-			helperDir := t.TempDir()
+			helperDir := filepath.Dir(bin) // statusgen starts the one of its own folder
 			helper := filepath.Join(helperDir, "deskdispatch")
 			script := "#!/bin/sh\nexec '" + strings.ReplaceAll(os.Args[0], "'", "'\\''") + "' -test.run='^TestCrossRepoChecker$'\n"
 			if err := os.WriteFile(helper, []byte(script), 0700); err != nil {
 				t.Fatal(err)
 			}
 			t.Setenv("PATH", helperDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+			t.Setenv("GITHUB_ACTIONS", "true") // statusgen takes the roster of this test from the environment only there
 			t.Setenv("ASSAY_CROSS_CHECKER", "1")
 			t.Setenv("ASSAY_CROSS_API", gh.srv.URL)
 			t.Setenv("ASSAY_CROSS_ROOT", source)
 			t.Setenv("ASSAY_CROSS_BRIEF", brief)
 			t.Setenv("DESK_LOOP", "verify-desk")
+			t.Setenv(deskkit.RootsEnv, "example-org/source="+source)
 			execute := func(args ...string) ([]byte, error) {
-				c := exec.Command(bin, append([]string{"verifyrun"}, args...)...)
+				c := exec.Command(bin, append([]string{"verifyrun", "--sandbox", "none"}, args...)...)
 				c.Dir = source
 				return c.CombinedOutput()
 			}
@@ -261,14 +270,15 @@ func TestCrossRepoDispatchExecution(t *testing.T) {
 			gh.labels = labels
 			gh.mu.Unlock()
 			// F-verifyrun-default-root-tracking-tree: a version-2 run executes its
-			// rows only in the admitted deliverable home. Any other row root, named
-			// with --root or reached through --in-container, is refused before a
-			// row runs, so no result from another tree carries the attestation.
+			// rows only in the admitted deliverable home. Any other row root, on the
+			// host or in a container, is refused before a row runs, so no result from another tree carries the attestation.
+			container := []string{"--sandbox", "container", "--image", "example.com/runner@sha256:" + strings.Repeat("a", 64)}
 			for name, args := range map[string][]string{
-				"tracking checkout":             {"--root", tracking, "--brief", brief},
-				"isolated tracking clone":       {"--root", br, "--brief", brief},
-				"in-container tracking clone":   {"--in-container", "--root", br, "--brief", brief},
-				"in-container deliverable home": {"--in-container", "--brief", brief},
+				"tracking checkout":                 {"--root", tracking, "--brief", brief},
+				"isolated tracking clone":           {"--root", br, "--brief", brief},
+				"tracking checkout in a container":  append(container, "--root", tracking, "--brief", brief),
+				"isolated clone in a container":     append(container, "--root", br, "--brief", brief),
+				"isolated clone, brief by its path": {"--root", br, "--brief", filepath.Join(br, brief)},
 			} {
 				out, err := execute(args...)
 				if err == nil || !strings.Contains(string(out), "admitted deliverable home") {
@@ -280,6 +290,33 @@ func TestCrossRepoDispatchExecution(t *testing.T) {
 				if _, err := os.Stat(filepath.Join(output, "row")); !os.IsNotExist(err) {
 					t.Fatalf("%s: a refused run executed its row", name)
 				}
+			}
+			// In the home the run also has to read the admitted work, and not another state of it.
+			for name, c := range map[string]struct{ roots, pin string }{
+				"no checkout of the work named": {"", ""},
+				"another checkout of the work":  {"example-org/source=" + tracking, ""},
+				"another commit of the work":    {"example-org/source=" + source, strings.Repeat("b", 40)},
+			} {
+				t.Setenv(deskkit.RootsEnv, c.roots)
+				args := []string{"--root", source, "--brief", brief}
+				if c.pin != "" {
+					args = append(args, "--beside", "source@"+c.pin)
+				}
+				if out, err := execute(args...); err == nil || !strings.Contains(string(out), "example-org/source") {
+					t.Fatalf("%s: %v %s", name, err, out)
+				}
+				if _, err := os.Stat(filepath.Join(output, "row")); !os.IsNotExist(err) || ranElsewhere() {
+					t.Fatalf("%s: a refused run executed its row", name)
+				}
+			}
+			t.Setenv(deskkit.RootsEnv, "example-org/source="+source)
+			// A pod reads no other repository, so its answer could never be taken over.
+			order := filepath.Join(t.TempDir(), "order.json")
+			if out, err := execute("--root", source, "--brief", brief, "--image", container[3], "--order", order); err == nil || !strings.Contains(string(out), "example-org/source") {
+				t.Fatalf("a pod was ordered for work in another repository: %v %s", err, out)
+			}
+			if _, err := os.Stat(order); !os.IsNotExist(err) {
+				t.Fatal("a refused order was written")
 			}
 			// An explicit --root naming the home is the same run as the default.
 			if out, err := execute("--root", source, "--brief", brief, "--dry-run"); err != nil {
@@ -296,20 +333,15 @@ func TestCrossRepoDispatchExecution(t *testing.T) {
 				t.Fatal("admitted row did not execute in deliverable home")
 			}
 			deliverableHead := crossDispatchGit(t, source, "rev-parse", "HEAD")
-			landed, err := os.ReadFile(filepath.Join(br, brief))
-			if err != nil {
+			ran, record := takeRunRecord(t, br, brief)
+			work := fact.Beside{Repo: "source", Commit: deliverableHead} // the tracking repository is private, so it may name it
+			if ran.Commit != rev || ran.Run.Verdict != fact.Pass || !slices.Equal(ran.Run.Checks[0].Repos, []fact.Beside{work}) {
+				t.Fatalf("the record does not bind %s and %s: %+v", rev, deliverableHead, ran.Run)
+			}
+			if _, err := deskkit.CheckVerifierEvidence(source, "example-org/tracking", record); err != nil {
 				t.Fatal(err)
 			}
-			if !strings.Contains(string(landed), receipt.EvidenceBinding()) {
-				t.Fatal("Evidence omitted two-source binding")
-			}
-			if !strings.Contains(string(landed), "@ "+deliverableHead[:12]) {
-				t.Fatalf("witness Runner does not name the deliverable commit %s:\n%s", deliverableHead[:12], landed)
-			}
-			if _, err := deskkit.CheckVerifierEvidence(source, "example-org/tracking", brief); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := deskkit.CheckVerifierEvidence(source, "example-org/source", brief); err == nil {
+			if _, err := deskkit.CheckVerifierEvidence(source, "example-org/source", record); err == nil {
 				t.Fatal("private Evidence admitted to deliverable")
 			}
 			if _, err := os.Stat(filepath.Join(source, brief)); !os.IsNotExist(err) {
@@ -339,7 +371,7 @@ func TestCrossRepoClaimRootOrigin(t *testing.T) {
 	body := "---\nbrief: sample/01\ndeliverable_repo: source\n---\n# Fixture\n\n## Verify\n\n| # | Command | Expect |\n|---|---|---|\n| 1 | `true` | exit 0 |\n"
 	registry := "schema: graph-repos-v1\nself: track\nrepos:\n  track:\n    repo: example-org/tracking\n  source:\n    repo: example-org/source\n"
 	tracking := crossDispatchRepo(t, "example-org/tracking", map[string]string{brief: body, "docs/streams/graph-repos.yaml": registry})
-	o := dispatchOpts{root: source, claimRoot: tracking, repo: "example-org/source", brief: filepath.Join(tracking, brief), model: "gpt-6-astra", tier: "strong", kit: "verifier", item: "sample/01"}
+	o := dispatchOpts{root: source, claimRoot: tracking, repo: "example-org/source", brief: filepath.Join(tracking, brief), model: "gpt-6-astra", tier: "any", kit: "verifier", item: "sample/01"}
 	// The preview uses the tracking checkout for both the repository and the
 	// forge-specific approval option, even when delivery uses another forge.
 	t.Setenv("DESK_LOOP", "verify-desk")

@@ -37,6 +37,72 @@ consumers:
   - "ci/staged-workflows/release.yml: follow-up desktools-v2/19 (legacy invocation forms kept; quoted help reconciled)"
   - "docs/report-packs.md: follow-up desktools-v2/19 (legacy invocation forms kept; quoted help reconciled)"
   - "docs/streams/desktools-v2/cli-migration.json: follow-up desktools-v2/19 (owned rows flip to migrated)"
+files:
+    - qualgen/cli_test.go
+    - tools/desk/internal/clicontract/testdata/mutations/desktools-v2-19.json
+    - docs/streams/desktools-v2/cli-migration.json
+    - changelog/cli-qualgen.md
+    - qualgen/
+checks:
+  - id: "1"
+    class: host
+    tags: [dereference]
+    run: 'f=$(mktemp) && cd qualgen && go test -count=1 -v . -run ''^TestCLIHelpOffline$'' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLIHelpOffline " "$f")" -eq 1'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: TestCLIHelpOffline PASS in every migrated package; root and nested help and version under absent and malformed config with zero effects and zero config reads
+  - id: "2"
+    class: host
+    tags: [flow]
+    run: 'f=$(mktemp) && cd qualgen && go test -count=1 -v . -run ''^TestCLIConfigFlow$'' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLIConfigFlow " "$f")" -eq 1'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: TestCLIConfigFlow PASS in every package; each precedence-matrix row and explicit-empty versus unset case reaches the typed handler with the expected value
+  - id: "3"
+    class: host
+    tags: [flow]
+    run: 'f=$(mktemp) && cd qualgen && go test -count=1 -v . -run ''^TestCLILegacyForms$'' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLILegacyForms " "$f")" -eq 1'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: TestCLILegacyForms PASS in every package; every consumer's legacy form, Windows and POSIX path cases and unknown-flag exits behave as documented
+  - id: "4"
+    class: host
+    tags: [mutation]
+    run: '(cd tools/desk && s=internal/clicontract/testdata/mutations/desktools-v2-19.json && n=$(jq -e ''.mutations | length'' "$s") && test "$n" -gt 0 && o=$(mktemp) && trap ''rm -f "$o"'' 0 && { go run ./cmd/muhar -j 1 -spec "$s" > "$o"; r=$?; cat "$o"; test "$r" -eq 0; } && test "$(tail -n 1 "$o")" = "Totals: $n caught, 0 NOT CAUGHT, 0 could-not-mutate.")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'and the last line reads `Totals: N caught, 0 NOT CAUGHT, 0 could-not-mutate.` with N equal to the spec''s mutation count; the harness proves the baseline green and its positive control caught, then for each owned command plants: help running after a config read, an undeclared config key binding, one legacy flag form dropped; each reddens the owner tests; the command compares muhar''s last line itself (`n` is the spec''s mutation count), because muhar exits 0 when a mutation survives or cannot be applied'
+  - id: "5"
+    class: host
+    run: cd qualgen && go test -count=1 ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: every pre-existing test in the owned packages still passes
+  - id: "6"
+    class: host
+    run: cd qualgen && GOOS=windows go vet .
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the owned packages compile for Windows (native Windows behaviour runs on the CI lane, not here)
+  - id: "7"
+    class: host
+    tags: [dereference]
+    run: 'f=$(mktemp) && cd tools/desk && CLI_OWNER=desktools-v2/19 go test -count=1 -v ./internal/clicontract -run ''^TestCLIOwnerMigrated$'' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIOwnerMigrated " "$f"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: TestCLIOwnerMigrated PASS; every row this brief owns is migrated, the registry validates and the contract tests pass in each migrated package
+  - id: "8"
+    class: host
+    run: bash tools/desk/internal/regression/check-floor.sh
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: every inherited floor seed still runs and passes
+  - id: "9"
+    class: host
+    run: 'jq -e ''any(.entrypoints[]; .path == "qualgen" and .owner == "desktools-v2/19" and .state == "migrated")'' docs/streams/desktools-v2/cli-migration.json && o=$(statusgen --root . --consumers --brief desktools-v2/19 --delivery 8122f1904aab39784fcd40ab2ed8aab9e30945f9 --base 5a657ba5824d435edfc533bc4da4d850fd23335c); s=$?; printf ''%s\n'' "$o"; test "$s" -eq 0 && case "$o" in *''summary: 1 corroborated, 0 disproved, 7 unchecked, 0 brief(s) claiming nothing''*) ;; *) exit 1;; esac'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: no declared consumer routing disproved by the change
 ---
 
 # Brief 19 — Migrate qualgen to Cobra and Viper
@@ -80,17 +146,6 @@ they already exist.
 5. Declare TestCLIHelpOffline, TestCLIConfigFlow and TestCLILegacyForms in each migrated package, using the fixture cases listed in cli-contract.md. Flip this brief's registry rows to migrated only after they pass, then reconcile any consumer doc that quotes old help text.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check +dereference | `f=$(mktemp) && cd qualgen && go test -count=1 -v . -run '^TestCLIHelpOffline$' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLIHelpOffline " "$f")" -eq 1` | exit 0; TestCLIHelpOffline PASS in every migrated package; root and nested help and version under absent and malformed config with zero effects and zero config reads |
-| 2 | check +flow | `f=$(mktemp) && cd qualgen && go test -count=1 -v . -run '^TestCLIConfigFlow$' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLIConfigFlow " "$f")" -eq 1` | exit 0; TestCLIConfigFlow PASS in every package; each precedence-matrix row and explicit-empty versus unset case reaches the typed handler with the expected value |
-| 3 | check +flow | `f=$(mktemp) && cd qualgen && go test -count=1 -v . -run '^TestCLILegacyForms$' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLILegacyForms " "$f")" -eq 1` | exit 0; TestCLILegacyForms PASS in every package; every consumer's legacy form, Windows and POSIX path cases and unknown-flag exits behave as documented |
-| 4 | check +mutation | `(cd tools/desk && s=internal/clicontract/testdata/mutations/desktools-v2-19.json && n=$(jq -e '.mutations \| length' "$s") && test "$n" -gt 0 && o=$(mktemp) && trap 'rm -f "$o"' 0 && { go run ./cmd/muhar -j 1 -spec "$s" > "$o"; r=$?; cat "$o"; test "$r" -eq 0; } && test "$(tail -n 1 "$o")" = "Totals: $n caught, 0 NOT CAUGHT, 0 could-not-mutate.")` | exit 0 and the last line reads `Totals: N caught, 0 NOT CAUGHT, 0 could-not-mutate.` with N equal to the spec's mutation count; the harness proves the baseline green and its positive control caught, then for each owned command plants: help running after a config read, an undeclared config key binding, one legacy flag form dropped; each reddens the owner tests; the command compares muhar's last line itself (`n` is the spec's mutation count), because muhar exits 0 when a mutation survives or cannot be applied |
-| 5 | check | `cd qualgen && go test -count=1 ./...` | exit 0; every pre-existing test in the owned packages still passes |
-| 6 | check | `cd qualgen && GOOS=windows go vet .` | exit 0; the owned packages compile for Windows (native Windows behaviour runs on the CI lane, not here) |
-| 7 | check +dereference | `f=$(mktemp) && cd tools/desk && CLI_OWNER=desktools-v2/19 go test -count=1 -v ./internal/clicontract -run '^TestCLIOwnerMigrated$' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIOwnerMigrated " "$f"` | exit 0; TestCLIOwnerMigrated PASS; every row this brief owns is migrated, the registry validates and the contract tests pass in each migrated package |
-| 8 | check | `bash tools/desk/internal/regression/check-floor.sh` | exit 0; every inherited floor seed still runs and passes |
-| 9 | check | `jq -e 'any(.entrypoints[]; .path == "qualgen" and .owner == "desktools-v2/19" and .state == "migrated")' docs/streams/desktools-v2/cli-migration.json && o=$(statusgen --root . --consumers --brief desktools-v2/19 --delivery 8122f1904aab39784fcd40ab2ed8aab9e30945f9 --base 5a657ba5824d435edfc533bc4da4d850fd23335c); s=$?; printf '%s\n' "$o"; test "$s" -eq 0 && case "$o" in *'summary: 1 corroborated, 0 disproved, 7 unchecked, 0 brief(s) claiming nothing'*) ;; *) exit 1;; esac` | exit 0; no declared consumer routing disproved by the change |
 
 ## Pre-mortem
 
@@ -108,17 +163,6 @@ Verification-Attestation: medici-finance/assay#3172 run=38985d98bdff92c03fdc7df6
 
 Fresh non-implementer run on merged main 16831ecad72b (delivery: PR #3152, commit 8122f1904), detached home, offline (KUBECONFIG=/dev/null), throwaway HOME and short private TMPDIR, GIT_CONFIG_NOSYSTEM=1, go1.27.2 darwin/arm64, statusgen v1.0.45. The admission check passed before the first row and again before this section was written. Every row ran verbatim; the home held no change other than this section afterwards. This brief is gate: model with every risk field "no".
 
-| # | Command | Expected | Observed | Run |
-|---|---|---|---|---|
-| 1 | `f=$(mktemp) && cd qualgen && go test -count=1 -v . -run '^TestCLIHelpOffline$' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLIHelpOffline " "$f")" -eq 1` | exit 0; one PASS line for the help-offline test | exit 0; the log held exactly one top-level PASS line for TestCLIHelpOffline and `ok github.com/medici-finance/assay/qualgen`; no FAIL or SKIP lines | 2026-10-16 assay-verifier-app[bot] (claude-opus-5-5 verifier) |
-| 2 | `f=$(mktemp) && cd qualgen && go test -count=1 -v . -run '^TestCLIConfigFlow$' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLIConfigFlow " "$f")" -eq 1` | exit 0; one PASS line for the config-flow test | exit 0; the log held exactly one top-level PASS line for TestCLIConfigFlow and `ok github.com/medici-finance/assay/qualgen`; no FAIL or SKIP lines | 2026-10-16 assay-verifier-app[bot] (claude-opus-5-5 verifier) |
-| 3 | `f=$(mktemp) && cd qualgen && go test -count=1 -v . -run '^TestCLILegacyForms$' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLILegacyForms " "$f")" -eq 1` | exit 0; one PASS line for the legacy-forms test | exit 0; the log held exactly one top-level PASS line for TestCLILegacyForms and `ok github.com/medici-finance/assay/qualgen`; no FAIL or SKIP lines | 2026-10-16 assay-verifier-app[bot] (claude-opus-5-5 verifier) |
-| 4 | `cd tools/desk && go run ./cmd/muhar -j 1 -spec internal/clicontract/testdata/mutations/desktools-v2-19.json` | exit 0; last line `Totals: N caught, 0 NOT CAUGHT, 0 could-not-mutate.` with N = the spec's mutation count | exit 0; `Harness healthy: baseline GREEN, positive control CAUGHT.`; last line `Totals: 8 caught, 0 NOT CAUGHT, 0 could-not-mutate.`; the spec lists 8 mutations, so N = 8. The caught set covers help after a config read (2), an undeclared config key binding (2), a dropped legacy form (3) and a reopened completion entrypoint (1) | 2026-10-16 assay-verifier-app[bot] (claude-opus-5-5 verifier) |
-| 5 | `cd qualgen && go test -count=1 ./...` | exit 0; every pre-existing test passes | exit 0; 11 `ok` package lines and no FAIL line, including `ok github.com/medici-finance/assay/qualgen 16.040s` | 2026-10-16 assay-verifier-app[bot] (claude-opus-5-5 verifier) |
-| 6 | `cd qualgen && GOOS=windows go vet .` | exit 0; compiles for Windows | exit 0; no output | 2026-10-16 assay-verifier-app[bot] (claude-opus-5-5 verifier) |
-| 7 | `f=$(mktemp) && cd tools/desk && CLI_OWNER=desktools-v2/19 go test -count=1 -v ./internal/clicontract -run '^TestCLIOwnerMigrated$' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIOwnerMigrated " "$f"` | exit 0; owner-migrated test PASS | exit 0; printed one PASS line for TestCLIOwnerMigrated (4.13s); `ok github.com/medici-finance/assay/tools/desk/internal/clicontract 4.221s` | 2026-10-16 assay-verifier-app[bot] (claude-opus-5-5 verifier) |
-| 8 | `bash tools/desk/internal/regression/check-floor.sh` | exit 0; every floor seed passes | exit 0; last line `seed passes=26` | 2026-10-16 assay-verifier-app[bot] (claude-opus-5-5 verifier) |
-| 9 | `statusgen --root . --consumers` | exit 0; no consumer routing disproved | exit 0; `consumers: no brief files in the diff against 16831ecad72b9f697954a2ac8c80584d0d385aa8 — nothing to corroborate`. At merged main the diff is empty (known shape, #1915), so this is vacuous. An extra read-only run with `--base 8122f1904^ --brief desktools-v2/19` exited 2 with 0 corroborated and 0 disproved, because the delivery commit did not touch the brief file, so that diff carries no claims to judge | 2026-10-16 assay-verifier-app[bot] (claude-opus-5-5 verifier) |
 
 Additional checks (the brief's Review note: legacy-form coverage against consumers, old parser gone):
 - The qualgen main package at 16831ecad72b has no Go flag package import, flag.NewFlagSet or flag.Parse left; the delivery removed every per-verb FlagSet. No AutomaticEnv, config search or global Viper; each invocation builds a fresh Viper (qualgen/cli.go line 501), and Cobra's completion command is disabled (line 121).
@@ -138,17 +182,6 @@ Verification-Attestation: medici-finance/assay#3393 run=996d6172f1e379c3ba0f0fde
 
 Fresh non-implementer run on merged main 6dfb616ef546, in a detached home, offline (KUBECONFIG=/dev/null), with go1.27.2 darwin/arm64 and statusgen v1.0.49. The admission check passed before the first row and again after this section was written. qualgen changed after the 2026-10-16 run: commit 771e3144e (PR #3226) added the mine settings fix-source and defect-labels in cli.go and updated three legacy-form expectations in cli_test.go, and commit 35c5ff081 (PR #3294) added a refix test. So this run re-checks the owned command tree as it stands now. Every row ran verbatim. Row 4 (muhar -j 1) mutates files in place, so it ran alone. After every row, git status in the home was empty, ignored files included. This brief is gate: model with every risk field "no".
 
-| # | Command | Expected | Observed | Run |
-|---|---|---|---|---|
-| 1 | `f=$(mktemp) && cd qualgen && go test -count=1 -v . -run '^TestCLIHelpOffline$' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLIHelpOffline " "$f")" -eq 1` | exit 0; one PASS line for the help-offline test | exit 0; the log held exactly one `--- PASS: TestCLIHelpOffline (0.00s)` line and `ok github.com/medici-finance/assay/qualgen 0.148s`; zero FAIL or SKIP lines | 2026-10-18 assay-verifier-app[bot] (claude-opus-5-5 verifier) |
-| 2 | `f=$(mktemp) && cd qualgen && go test -count=1 -v . -run '^TestCLIConfigFlow$' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLIConfigFlow " "$f")" -eq 1` | exit 0; one PASS line for the config-flow test | exit 0; the log held exactly one `--- PASS: TestCLIConfigFlow (0.01s)` line and `ok github.com/medici-finance/assay/qualgen 0.165s`; zero FAIL or SKIP lines | 2026-10-18 assay-verifier-app[bot] (claude-opus-5-5 verifier) |
-| 3 | `f=$(mktemp) && cd qualgen && go test -count=1 -v . -run '^TestCLILegacyForms$' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLILegacyForms " "$f")" -eq 1` | exit 0; one PASS line for the legacy-forms test | exit 0; the log held exactly one `--- PASS: TestCLILegacyForms (0.01s)` line and `ok github.com/medici-finance/assay/qualgen 0.184s`; zero FAIL or SKIP lines | 2026-10-18 assay-verifier-app[bot] (claude-opus-5-5 verifier) |
-| 4 | `cd tools/desk && go run ./cmd/muhar -j 1 -spec internal/clicontract/testdata/mutations/desktools-v2-19.json` | exit 0; last line `Totals: N caught, 0 NOT CAUGHT, 0 could-not-mutate.` with N = the spec's mutation count | exit 0; `Harness healthy: baseline GREEN, positive control CAUGHT.`; last line `Totals: 8 caught, 0 NOT CAUGHT, 0 could-not-mutate.`; the spec lists 8 mutations, so N = 8. Caught: help after a config read (2: the writer variable read before parsing, a root pre-run hook reading the environment), an undeclared config key binding (2: mine repo from an environment variable, a resolver reading every environment name), a dropped legacy form (3: single-dash Go-flag spellings, the pr positional number, a bare release tag on --version) and a reopened completion entrypoint (1) | 2026-10-18 assay-verifier-app[bot] (claude-opus-5-5 verifier) |
-| 5 | `cd qualgen && go test -count=1 ./...` | exit 0; every pre-existing test passes | exit 0; 11 `ok` package lines and no FAIL line, including `ok github.com/medici-finance/assay/qualgen 15.408s` | 2026-10-18 assay-verifier-app[bot] (claude-opus-5-5 verifier) |
-| 6 | `cd qualgen && GOOS=windows go vet .` | exit 0; compiles for Windows | exit 0; no output | 2026-10-18 assay-verifier-app[bot] (claude-opus-5-5 verifier) |
-| 7 | `f=$(mktemp) && cd tools/desk && CLI_OWNER=desktools-v2/19 go test -count=1 -v ./internal/clicontract -run '^TestCLIOwnerMigrated$' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIOwnerMigrated " "$f"` | exit 0; owner-migrated test PASS | exit 0; printed `--- PASS: TestCLIOwnerMigrated (2.71s)`; `ok github.com/medici-finance/assay/tools/desk/internal/clicontract 2.826s` | 2026-10-18 assay-verifier-app[bot] (claude-opus-5-5 verifier) |
-| 8 | `bash tools/desk/internal/regression/check-floor.sh` | exit 0; every floor seed passes | exit 0; last line `seed passes=26` | 2026-10-18 assay-verifier-app[bot] (claude-opus-5-5 verifier) |
-| 9 | `statusgen --root . --consumers` | exit 0; no consumer routing disproved | exit 0; `consumers: no brief files in the diff against 6dfb616ef5463fa886e89ab7b07803d30006c58a — nothing to corroborate`. At merged main the diff is empty (the known shape, #1915), so this row is vacuous: it disproves nothing and corroborates nothing | 2026-10-18 assay-verifier-app[bot] (claude-opus-5-5 verifier) |
 
 Additional checks at 6dfb616ef546 (the brief's Review note: legacy-form coverage against the consumers, and the old parser gone):
 - The non-test Go files in qualgen have no Go flag package import and no flag.NewFlagSet or flag.Parse. They also have no AutomaticEnv, no config search and no global Viper call. Each invocation builds its own Viper (viper.NewWithOptions at qualgen/cli.go line 505). Cobra's completion command is disabled (DisableDefaultCmd at line 121).
@@ -169,17 +202,6 @@ Verification-Attestation: medici-finance/assay#3954 run=35cbb26f44f70a5c1d7ac9e6
 
 Fresh non-implementer run on merged main 48532629922d in a detached home, offline (KUBECONFIG=/dev/null, GOPROXY=off, GOTOOLCHAIN=local, GOFLAGS=-mod=readonly), go1.27.2 darwin/arm64, statusgen v1.0.54. The admission check passed before the first row and again after this section was written. qualgen has no commit since the 2026-10-18 run at 6dfb616ef546; the tools that rows 4, 7 and 8 drive did change (muhar in #3272, clicontract and the regression floor in later commits), so this run re-checks them. Every row ran verbatim; row 4 ran alone because muhar mutates files in place. After every row, git status in the home was empty, ignored files included. This brief is gate: model with every risk field "no".
 
-| # | Command | Expect | Observed | Date | Runner |
-|---|---|---|---|---|---|
-| 1 | `f=$(mktemp) && cd qualgen && go test -count=1 -v . -run '^TestCLIHelpOffline$' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLIHelpOffline " "$f")" -eq 1` | exit 0; one PASS line for the help-offline test | exit 0; the log held exactly one `--- PASS: TestCLIHelpOffline (0.01s)` line and `ok github.com/medici-finance/assay/qualgen 0.269s`; zero FAIL lines | 2026-10-21 | assay-verifier-app[bot] @ 48532629922d99cb26077c8baa2ea901af811110 (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 2 | `f=$(mktemp) && cd qualgen && go test -count=1 -v . -run '^TestCLIConfigFlow$' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLIConfigFlow " "$f")" -eq 1` | exit 0; one PASS line for the config-flow test | exit 0; the log held exactly one `--- PASS: TestCLIConfigFlow (0.01s)` line and `ok github.com/medici-finance/assay/qualgen 0.223s`; zero FAIL lines | 2026-10-21 | assay-verifier-app[bot] @ 48532629922d99cb26077c8baa2ea901af811110 (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 3 | `f=$(mktemp) && cd qualgen && go test -count=1 -v . -run '^TestCLILegacyForms$' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLILegacyForms " "$f")" -eq 1` | exit 0; one PASS line for the legacy-forms test | exit 0; the log held exactly one `--- PASS: TestCLILegacyForms (0.04s)` line and `ok github.com/medici-finance/assay/qualgen 0.271s`; zero FAIL lines | 2026-10-21 | assay-verifier-app[bot] @ 48532629922d99cb26077c8baa2ea901af811110 (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 4 | `cd tools/desk && go run ./cmd/muhar -j 1 -spec internal/clicontract/testdata/mutations/desktools-v2-19.json` | exit 0 and last line `Totals: N caught, 0 NOT CAUGHT, 0 could-not-mutate.` with N = the spec's mutation count | could-not-check: the harness broke before any mutation was judged. exit 1 (muhar itself exit status 2), twice. The baseline printed `ok github.com/medici-finance/assay/qualgen`, then `HARNESS BROKEN — run discarded.` and `positive control could not be validated (mutated package does not compile)`. The compile check is the build muhar derives since #3272: the spec's test command starts with a cd into the qualgen module, which the derivation does not parse, so muhar falls back to building the package path relative to tools/desk and go reports `directory ../../qualgen outside main module or its selected dependencies`. No Totals line was printed. Instrument defect, not a qualgen finding | 2026-10-21 | assay-verifier-app[bot] @ 48532629922d99cb26077c8baa2ea901af811110 (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 5 | `cd qualgen && go test -count=1 ./...` | exit 0; every pre-existing test passes | exit 0; 11 `ok` package lines and no FAIL line, including `ok github.com/medici-finance/assay/qualgen 17.539s` | 2026-10-21 | assay-verifier-app[bot] @ 48532629922d99cb26077c8baa2ea901af811110 (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 6 | `cd qualgen && GOOS=windows go vet .` | exit 0; compiles for Windows | exit 0; no output | 2026-10-21 | assay-verifier-app[bot] @ 48532629922d99cb26077c8baa2ea901af811110 (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 7 | `f=$(mktemp) && cd tools/desk && CLI_OWNER=desktools-v2/19 go test -count=1 -v ./internal/clicontract -run '^TestCLIOwnerMigrated$' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIOwnerMigrated " "$f"` | exit 0; owner-migrated test PASS | exit 0; printed `--- PASS: TestCLIOwnerMigrated (4.31s)`; `ok github.com/medici-finance/assay/tools/desk/internal/clicontract 4.487s` | 2026-10-21 | assay-verifier-app[bot] @ 48532629922d99cb26077c8baa2ea901af811110 (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 8 | `bash tools/desk/internal/regression/check-floor.sh` | exit 0; every floor seed passes | exit 0; last line `seed passes=26` | 2026-10-21 | assay-verifier-app[bot] @ 48532629922d99cb26077c8baa2ea901af811110 (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 9 | `statusgen --root . --consumers` | exit 0; no consumer routing disproved | exit 0; `consumers: no brief files in the diff against 48532629922d99cb26077c8baa2ea901af811110 — nothing to corroborate`. At merged main the diff is empty (the known shape, #1915), so this row is vacuous: it disproves nothing and corroborates nothing | 2026-10-21 | assay-verifier-app[bot] @ 48532629922d99cb26077c8baa2ea901af811110 (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
 
 Row accounting: 9 required rows; 8 checked-clean (rows 1-3 and 5-9, row 9 vacuous); 0 checked-failed; 1 could-not-check (row 4).
 
@@ -206,17 +228,6 @@ The 2026-10-21 section's rows, row accounting and risk-bearing values stand as r
 
 Fresh non-implementer run on merged main 79e67f655798 in a detached home, offline (KUBECONFIG=/dev/null, GOPROXY=off, GOTOOLCHAIN=local), go1.27.2 darwin/arm64, statusgen v1.0.63. The admission check passed before the first row. The witness below is the bytes `statusgen verifyrun --fail-first --base 5a657ba5824d` wrote, copied unchanged. The base is the parent of the delivering merge 8122f1904 (#3152), read from the forge. The tool reported no risk-bearing row in this table, so every row reads not-selected at base. This brief is gate: model with every risk field "no". qualgen has no commit since 6dfb616ef546. The muhar source has no code change since the 2026-10-21 run (only its README and an anchors test changed), and #4117 is still open.
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `f=$(mktemp) && cd qualgen && go test -count=1 -v . -run '^TestCLIHelpOffline$' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLIHelpOffline " "$f")" -eq 1` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-27 | assay-verifier-app[bot] @ 79e67f655798 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=79e67f655798 |
-| 2 | `f=$(mktemp) && cd qualgen && go test -count=1 -v . -run '^TestCLIConfigFlow$' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLIConfigFlow " "$f")" -eq 1` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-27 | assay-verifier-app[bot] @ 79e67f655798 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=79e67f655798 |
-| 3 | `f=$(mktemp) && cd qualgen && go test -count=1 -v . -run '^TestCLILegacyForms$' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLILegacyForms " "$f")" -eq 1` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-27 | assay-verifier-app[bot] @ 79e67f655798 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=79e67f655798 |
-| 4 | `cd tools/desk && go run ./cmd/muhar -j 1 -spec internal/clicontract/testdata/mutations/desktools-v2-19.json` | fail exit=1 | sha256:21cde9ae4fbe | 2026-10-27 | assay-verifier-app[bot] @ 79e67f655798 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=79e67f655798 |
-| 5 | `cd qualgen && go test -count=1 ./...` | pass exit=0 | sha256:5349484605a4 | 2026-10-27 | assay-verifier-app[bot] @ 79e67f655798 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=79e67f655798 |
-| 6 | `cd qualgen && GOOS=windows go vet .` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-27 | assay-verifier-app[bot] @ 79e67f655798 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=79e67f655798 |
-| 7 | `f=$(mktemp) && cd tools/desk && CLI_OWNER=desktools-v2/19 go test -count=1 -v ./internal/clicontract -run '^TestCLIOwnerMigrated$' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIOwnerMigrated " "$f"` | pass exit=0 | sha256:5ba21151501c | 2026-10-27 | assay-verifier-app[bot] @ 79e67f655798 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=79e67f655798 |
-| 8 | `bash tools/desk/internal/regression/check-floor.sh` | pass exit=0 | sha256:469d3a36d825 | 2026-10-27 | assay-verifier-app[bot] @ 79e67f655798 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=79e67f655798 |
-| 9 | `statusgen --root . --consumers` | pass exit=0 | sha256:4492200b4ea7 | 2026-10-27 | assay-verifier-app[bot] @ 79e67f655798 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=79e67f655798 |
 Verification-Attestation: medici-finance/assay#4693 run=f8f14b7f67d06c45d04e0ed18cce33be5200372b15bcfee3a1a14379dd829e3e source=79e67f655798746322990d3f8da19cbef8bd1218 brief=docs/streams/desktools-v2/brief-19-migrate-qualgen-to-cobra-and-viper.md model=claude-opus-5-5 tier=strong
 
 Key output per row (the witness keeps only an output digest; sha256:e3b0c44298fc is the empty output of rows 1, 2, 3 and 6, whose commands send the test log to a file):
@@ -243,17 +254,6 @@ RISK-VALUE: NAMED, NOT DERIVED — defect-labels default = "bug,defect,incident"
 
 Fresh non-implementer run on merged main 1304d40f5c32 in a detached home, offline (KUBECONFIG=/dev/null, GOPROXY=off, GOTOOLCHAIN=local, no forge token in the run environment), go1.27.2 darwin/arm64, statusgen v1.0.65. The admission check passed before the first row and again after this section was written. The witness below is the bytes `statusgen verifyrun` wrote, unchanged. qualgen has no commit since 6dfb616ef546. Since the 2026-10-27 run, muhar moved to the shared CLI adapter (b11eb73f4) and gained version flags (794c18f85); neither commit touches the derived build that #4117 describes, and the mutation spec is unchanged.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `f=$(mktemp) && cd qualgen && go test -count=1 -v . -run '^TestCLIHelpOffline$' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLIHelpOffline " "$f")" -eq 1` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-29 | assay-verifier-app[bot] @ 1304d40f5c32 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `f=$(mktemp) && cd qualgen && go test -count=1 -v . -run '^TestCLIConfigFlow$' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLIConfigFlow " "$f")" -eq 1` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-29 | assay-verifier-app[bot] @ 1304d40f5c32 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `f=$(mktemp) && cd qualgen && go test -count=1 -v . -run '^TestCLILegacyForms$' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLILegacyForms " "$f")" -eq 1` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-29 | assay-verifier-app[bot] @ 1304d40f5c32 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/desk && go run ./cmd/muhar -j 1 -spec internal/clicontract/testdata/mutations/desktools-v2-19.json` | fail exit=1 | sha256:545010f744b0 | 2026-10-29 | assay-verifier-app[bot] @ 1304d40f5c32 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd qualgen && go test -count=1 ./...` | pass exit=0 | sha256:630dcc780185 | 2026-10-29 | assay-verifier-app[bot] @ 1304d40f5c32 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `cd qualgen && GOOS=windows go vet .` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-29 | assay-verifier-app[bot] @ 1304d40f5c32 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `f=$(mktemp) && cd tools/desk && CLI_OWNER=desktools-v2/19 go test -count=1 -v ./internal/clicontract -run '^TestCLIOwnerMigrated$' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIOwnerMigrated " "$f"` | pass exit=0 | sha256:927fa0395e1f | 2026-10-29 | assay-verifier-app[bot] @ 1304d40f5c32 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `bash tools/desk/internal/regression/check-floor.sh` | pass exit=0 | sha256:0d2e849a35d8 | 2026-10-29 | assay-verifier-app[bot] @ 1304d40f5c32 (on-behalf-of human:ian) (forge-identity) |
-| 9 | `statusgen --root . --consumers` | pass exit=0 | sha256:ec256dd0157f | 2026-10-29 | assay-verifier-app[bot] @ 1304d40f5c32 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#4911 run=59245165dea152d266e9bf5ace08c01c80393895c4e00278953e2919d776d1c1 source=1304d40f5c32cae5136e87f6b1f0cbe5a008c72a brief=docs/streams/desktools-v2/brief-19-migrate-qualgen-to-cobra-and-viper.md model=claude-opus-5-5 tier=strong
 
 Key output per row (the witness keeps only an output digest; sha256:e3b0c44298fc is the empty output of rows 1, 2, 3 and 6, whose commands send the test log to a file):
@@ -281,17 +281,6 @@ RISK-VALUE: NAMED, NOT DERIVED — defect-labels default = "bug,defect,incident"
 
 Fresh non-implementer run on merged main bc078e9179c8 in a detached home, offline (KUBECONFIG=/dev/null, GOPROXY=off, GOTOOLCHAIN=local, no forge credential in the run environment, normal HOME), go1.27.2 darwin/arm64, statusgen v1.0.75, git 2.56.0. `deskdispatch --check-verifier` admitted the run (exit 0) before the first row and again after this section was written. The witness below is the bytes `statusgen verifyrun` wrote, unchanged. No row is classed check:ci, so no container bracket applies. qualgen has no commit since 6dfb616ef546 (its last change, 35c5ff081, predates the 2026-10-29 run). The muhar command and the desktools-v2-19 mutation spec have no commit since the 2026-10-29 run; the commits since then that touch the clicontract mutations directory change other briefs' specs only. No commit on main names #4117 as fixed.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `f=$(mktemp) && cd qualgen && go test -count=1 -v . -run '^TestCLIHelpOffline$' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLIHelpOffline " "$f")" -eq 1` | pass exit=0 | sha256:e3b0c44298fc | 2026-11-06 | assay-verifier-app[bot] @ bc078e9179c8 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `f=$(mktemp) && cd qualgen && go test -count=1 -v . -run '^TestCLIConfigFlow$' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLIConfigFlow " "$f")" -eq 1` | pass exit=0 | sha256:e3b0c44298fc | 2026-11-06 | assay-verifier-app[bot] @ bc078e9179c8 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `f=$(mktemp) && cd qualgen && go test -count=1 -v . -run '^TestCLILegacyForms$' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLILegacyForms " "$f")" -eq 1` | pass exit=0 | sha256:e3b0c44298fc | 2026-11-06 | assay-verifier-app[bot] @ bc078e9179c8 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/desk && go run ./cmd/muhar -j 1 -spec internal/clicontract/testdata/mutations/desktools-v2-19.json` | fail exit=1 | sha256:f4bb7cd9a1cb | 2026-11-06 | assay-verifier-app[bot] @ bc078e9179c8 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd qualgen && go test -count=1 ./...` | pass exit=0 | sha256:a0f69ac41d02 | 2026-11-06 | assay-verifier-app[bot] @ bc078e9179c8 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `cd qualgen && GOOS=windows go vet .` | pass exit=0 | sha256:e3b0c44298fc | 2026-11-06 | assay-verifier-app[bot] @ bc078e9179c8 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `f=$(mktemp) && cd tools/desk && CLI_OWNER=desktools-v2/19 go test -count=1 -v ./internal/clicontract -run '^TestCLIOwnerMigrated$' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIOwnerMigrated " "$f"` | pass exit=0 | sha256:e95b3f26ae1f | 2026-11-06 | assay-verifier-app[bot] @ bc078e9179c8 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `bash tools/desk/internal/regression/check-floor.sh` | pass exit=0 | sha256:87e9f739ff31 | 2026-11-06 | assay-verifier-app[bot] @ bc078e9179c8 (on-behalf-of human:ian) (forge-identity) |
-| 9 | `statusgen --root . --consumers` | pass exit=0 | sha256:aa21a4eea11a | 2026-11-06 | assay-verifier-app[bot] @ bc078e9179c8 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#5618 run=2546c2f3381bc67c1a05c9e17c0526036e860fcc6911e97f714d5d0be43da010 source=bc078e9179c862dde02b367d35177f8ffdf1b421 brief=docs/streams/desktools-v2/brief-19-migrate-qualgen-to-cobra-and-viper.md model=claude-opus-5-5 tier=strong
 
 
@@ -323,17 +312,6 @@ RISK-VALUE: NAMED, NOT DERIVED — defect-labels default = "bug,defect,incident"
 
 Fresh non-implementer run on merged main 6f3592da5f19 in a detached home, offline (KUBECONFIG=/dev/null, GOPROXY=off, GOTOOLCHAIN=local, no forge credential in the run environment, the declared verifier Git environment), go1.27.4 darwin/arm64, statusgen v1.0.86, git 2.56.1. `deskdispatch --check-verifier` admitted the run (exit 0) before the first row and again after the rows. The witness below is the bytes `statusgen verifyrun --dry-run --timeout 30m` printed, copied unchanged; the home's brief was not touched while the rows ran. No row is classed check:ci, so no container bracket applies. Why this re-run: the muhar leading-cd defect that blocked row 4 in the four earlier runs is fixed on main by #6785 (muhar commit 7ecd526bc; merge 3247fcb9c is an ancestor of this source). qualgen's only commit since the 2026-11-06 run is the go.mod toolchain line (5e9b6865e, toolchain go1.27.4); the desktools-v2-19 mutation spec is unchanged.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `f=$(mktemp) && cd qualgen && go test -count=1 -v . -run '^TestCLIHelpOffline$' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLIHelpOffline " "$f")" -eq 1` | pass exit=0 | sha256:e3b0c44298fc | 2026-11-17 | assay-verifier-app[bot] @ 6f3592da5f19 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `f=$(mktemp) && cd qualgen && go test -count=1 -v . -run '^TestCLIConfigFlow$' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLIConfigFlow " "$f")" -eq 1` | pass exit=0 | sha256:e3b0c44298fc | 2026-11-17 | assay-verifier-app[bot] @ 6f3592da5f19 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `f=$(mktemp) && cd qualgen && go test -count=1 -v . -run '^TestCLILegacyForms$' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLILegacyForms " "$f")" -eq 1` | pass exit=0 | sha256:e3b0c44298fc | 2026-11-17 | assay-verifier-app[bot] @ 6f3592da5f19 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd tools/desk && s=internal/clicontract/testdata/mutations/desktools-v2-19.json && n=$(jq -e '.mutations \| length' "$s") && test "$n" -gt 0 && o=$(mktemp) && trap 'rm -f "$o"' 0 && { go run ./cmd/muhar -j 1 -spec "$s" > "$o"; r=$?; cat "$o"; test "$r" -eq 0; } && test "$(tail -n 1 "$o")" = "Totals: $n caught, 0 NOT CAUGHT, 0 could-not-mutate.")` | pass exit=0 | sha256:1ddd967694c4 | 2026-11-17 | assay-verifier-app[bot] @ 6f3592da5f19 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd qualgen && go test -count=1 ./...` | pass exit=0 | sha256:871f4e092df1 | 2026-11-17 | assay-verifier-app[bot] @ 6f3592da5f19 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 6 | `cd qualgen && GOOS=windows go vet .` | pass exit=0 | sha256:e3b0c44298fc | 2026-11-17 | assay-verifier-app[bot] @ 6f3592da5f19 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 7 | `f=$(mktemp) && cd tools/desk && CLI_OWNER=desktools-v2/19 go test -count=1 -v ./internal/clicontract -run '^TestCLIOwnerMigrated$' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIOwnerMigrated " "$f"` | pass exit=0 | sha256:a84fc5be7773 | 2026-11-17 | assay-verifier-app[bot] @ 6f3592da5f19 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 8 | `bash tools/desk/internal/regression/check-floor.sh` | fail exit=1 | sha256:7228b30014fa | 2026-11-17 | assay-verifier-app[bot] @ 6f3592da5f19 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 9 | `statusgen --root . --consumers` | pass exit=0 | sha256:5a8fa1b3cbcf | 2026-11-17 | assay-verifier-app[bot] @ 6f3592da5f19 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#6787 run=1ddea9c34b7056fad6eab73c523fa88511564e28666c08b7c947d5e2cadf9e7a source=6f3592da5f192397524dff2b306bc3e298d84ff2 brief=docs/streams/desktools-v2/brief-19-migrate-qualgen-to-cobra-and-viper.md model=claude-opus-5-5 tier=strong
 
 Key output per row (the witness keeps only an output digest; sha256:e3b0c44298fc is the empty output of rows 1, 2, 3 and 6, whose commands send the test log to a file):
@@ -366,17 +344,6 @@ Old parser gone, re-checked at 6f3592da5f19: the non-test qualgen Go files have 
 
 Fresh non-implementer run on merged main afc01d2f9a24 in a detached home, offline (KUBECONFIG=/dev/null, GOPROXY=off, GOTOOLCHAIN=local, no forge credential in the run environment, the declared verifier Git environment), go1.27.4 darwin/arm64, statusgen v1.0.96, git 2.56.1. `deskdispatch --check-verifier` admitted the run (exit 0, attestation #7942) before the first row and again after this section was written. The witness below is the bytes `statusgen verifyrun --dry-run --timeout 30m` printed, copied unchanged; the home's brief was not touched while the rows ran. No row is classed check:ci, so no container bracket applies. Why this re-run: the 2026-11-17 run held row 8 on the host-PATH floor seed defect (#6791, now closed), and the later run at 567f05b8d75f on Evidence PR #6810 left no admitted home for its outcome record. qualgen changed since 6f3592da5f19: check gained versioned JSON output and two declared bool settings (json, literal-paths), with tests.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `f=$(mktemp) && cd qualgen && go test -count=1 -v . -run '^TestCLIHelpOffline$' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLIHelpOffline " "$f")" -eq 1` | pass exit=0 | sha256:e3b0c44298fc | 2026-12-01 | assay-verifier-app[bot] @ afc01d2f9a24 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `f=$(mktemp) && cd qualgen && go test -count=1 -v . -run '^TestCLIConfigFlow$' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLIConfigFlow " "$f")" -eq 1` | pass exit=0 | sha256:e3b0c44298fc | 2026-12-01 | assay-verifier-app[bot] @ afc01d2f9a24 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `f=$(mktemp) && cd qualgen && go test -count=1 -v . -run '^TestCLILegacyForms$' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLILegacyForms " "$f")" -eq 1` | pass exit=0 | sha256:e3b0c44298fc | 2026-12-01 | assay-verifier-app[bot] @ afc01d2f9a24 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd tools/desk && s=internal/clicontract/testdata/mutations/desktools-v2-19.json && n=$(jq -e '.mutations \| length' "$s") && test "$n" -gt 0 && o=$(mktemp) && trap 'rm -f "$o"' 0 && { go run ./cmd/muhar -j 1 -spec "$s" > "$o"; r=$?; cat "$o"; test "$r" -eq 0; } && test "$(tail -n 1 "$o")" = "Totals: $n caught, 0 NOT CAUGHT, 0 could-not-mutate.")` | pass exit=0 | sha256:217e5bc0902d | 2026-12-01 | assay-verifier-app[bot] @ afc01d2f9a24 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd qualgen && go test -count=1 ./...` | pass exit=0 | sha256:3094540f73a5 | 2026-12-01 | assay-verifier-app[bot] @ afc01d2f9a24 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 6 | `cd qualgen && GOOS=windows go vet .` | pass exit=0 | sha256:e3b0c44298fc | 2026-12-01 | assay-verifier-app[bot] @ afc01d2f9a24 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 7 | `f=$(mktemp) && cd tools/desk && CLI_OWNER=desktools-v2/19 go test -count=1 -v ./internal/clicontract -run '^TestCLIOwnerMigrated$' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIOwnerMigrated " "$f"` | pass exit=0 | sha256:2a08c7a38ba9 | 2026-12-01 | assay-verifier-app[bot] @ afc01d2f9a24 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 8 | `bash tools/desk/internal/regression/check-floor.sh` | pass exit=0 | sha256:7dc483ef9e30 | 2026-12-01 | assay-verifier-app[bot] @ afc01d2f9a24 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 9 | `statusgen --root . --consumers` | pass exit=0 | sha256:1ef753535281 | 2026-12-01 | assay-verifier-app[bot] @ afc01d2f9a24 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#7942 run=5c6deef74f8b7bdfccb061028db15509d47fc20d97e01fee06cf836767cf1224 source=afc01d2f9a2450a9ae6bbafa67fe36e7640178ff brief=docs/streams/desktools-v2/brief-19-migrate-qualgen-to-cobra-and-viper.md model=claude-opus-5-5 tier=strong
 
 Key output per row (the witness keeps only an output digest; sha256:e3b0c44298fc is the empty output of rows 1, 2, 3 and 6, whose commands send the test log to a file):
@@ -412,17 +379,6 @@ Old parser gone, re-checked at afc01d2f9a24: the non-test qualgen Go files have 
 
 Fresh non-implementer run on merged main 9354d68a5d0c in a detached home, offline (KUBECONFIG=/dev/null, GOPROXY=off, GOTOOLCHAIN=local, no forge credential in the run environment, the declared verifier Git environment), go1.27.4 darwin/arm64, statusgen v1.0.98, git 2.56.1. `deskdispatch --check-verifier` admitted the run (exit 0, attestation #8460) before the first row and again after this section was written. The witness below is the bytes `statusgen verifyrun --fail-first --delivering-commit 8122f1904aab --dry-run --timeout 30m` printed, copied unchanged; the home's brief was not touched while the rows ran. No row is classed check:ci, so no container bracket applies. qualgen has no commit since afc01d2f9a24. Since that run, muhar gained an internal direct build mode and starts every test command through one helper (ca21676535, a13bc4c7cc), and the regression floor gained one guard line for the desk-tools/53 rename (68e9cf01df). The desktools-v2-19 mutation spec is unchanged.
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `f=$(mktemp) && cd qualgen && go test -count=1 -v . -run '^TestCLIHelpOffline$' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLIHelpOffline " "$f")" -eq 1` | pass exit=0 | sha256:e3b0c44298fc | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
-| 2 | `f=$(mktemp) && cd qualgen && go test -count=1 -v . -run '^TestCLIConfigFlow$' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLIConfigFlow " "$f")" -eq 1` | pass exit=0 | sha256:e3b0c44298fc | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
-| 3 | `f=$(mktemp) && cd qualgen && go test -count=1 -v . -run '^TestCLILegacyForms$' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLILegacyForms " "$f")" -eq 1` | pass exit=0 | sha256:e3b0c44298fc | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
-| 4 | `(cd tools/desk && s=internal/clicontract/testdata/mutations/desktools-v2-19.json && n=$(jq -e '.mutations \| length' "$s") && test "$n" -gt 0 && o=$(mktemp) && trap 'rm -f "$o"' 0 && { go run ./cmd/muhar -j 1 -spec "$s" > "$o"; r=$?; cat "$o"; test "$r" -eq 0; } && test "$(tail -n 1 "$o")" = "Totals: $n caught, 0 NOT CAUGHT, 0 could-not-mutate.")` | pass exit=0 | sha256:b1da5c28f270 | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
-| 5 | `cd qualgen && go test -count=1 ./...` | pass exit=0 | sha256:1e66b0ec4958 | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
-| 6 | `cd qualgen && GOOS=windows go vet .` | pass exit=0 | sha256:e3b0c44298fc | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
-| 7 | `f=$(mktemp) && cd tools/desk && CLI_OWNER=desktools-v2/19 go test -count=1 -v ./internal/clicontract -run '^TestCLIOwnerMigrated$' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIOwnerMigrated " "$f"` | pass exit=0 | sha256:1ae7efb6f8d9 | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
-| 8 | `bash tools/desk/internal/regression/check-floor.sh` | pass exit=0 | sha256:233aa2e85828 | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
-| 9 | `statusgen --root . --consumers` | pass exit=0 | sha256:7b98bd5abe4b | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
 Verification-Attestation: medici-finance/assay#8460 run=137dce1449656720050202d0d6c32a27a5657b7d2d8e7e72e78a611dd5524383 source=9354d68a5d0cb8e26811f9d399d1569fce5c2370 brief=docs/streams/desktools-v2/brief-19-migrate-qualgen-to-cobra-and-viper.md model=claude-opus-5-5 tier=strong
 
 Ran by: non-implementer verifier on merged main
@@ -460,17 +416,6 @@ Old parser gone, re-checked at 9354d68a5d0c: the non-test qualgen Go files have 
 
 Fresh non-implementer run on merged main acf60c2b823d in a detached home, offline (KUBECONFIG=/dev/null, GOPROXY=off, GOTOOLCHAIN=local, no forge credential in the run environment, the declared verifier Git environment), go1.27.4 darwin/arm64, statusgen v1.0.98, git 2.56.1. `deskdispatch --check-verifier` admitted the run (exit 0, attestation #8583) before the first row and again after this section was written. The witness below is the bytes `statusgen verifyrun --fail-first --delivering-commit 8122f1904aab --dry-run --timeout 30m` printed, copied unchanged; the home's brief was not touched while the rows ran. No row is classed check:ci, so no container bracket applies. qualgen, muhar, the clicontract package and the regression floor are unchanged since 9354d68a5d0c, and the desktools-v2-19 mutation spec still holds 8 mutations. Why this re-run: to record row 4 against the post-delivery amendment of this brief's Verify table, under the driver's ruling below.
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `f=$(mktemp) && cd qualgen && go test -count=1 -v . -run '^TestCLIHelpOffline$' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLIHelpOffline " "$f")" -eq 1` | pass exit=0 | sha256:e3b0c44298fc | 2026-12-06 | assay-verifier-app[bot] @ acf60c2b823d (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=acf60c2b823d |
-| 2 | `f=$(mktemp) && cd qualgen && go test -count=1 -v . -run '^TestCLIConfigFlow$' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLIConfigFlow " "$f")" -eq 1` | pass exit=0 | sha256:e3b0c44298fc | 2026-12-06 | assay-verifier-app[bot] @ acf60c2b823d (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=acf60c2b823d |
-| 3 | `f=$(mktemp) && cd qualgen && go test -count=1 -v . -run '^TestCLILegacyForms$' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLILegacyForms " "$f")" -eq 1` | pass exit=0 | sha256:e3b0c44298fc | 2026-12-06 | assay-verifier-app[bot] @ acf60c2b823d (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=acf60c2b823d |
-| 4 | `(cd tools/desk && s=internal/clicontract/testdata/mutations/desktools-v2-19.json && n=$(jq -e '.mutations \| length' "$s") && test "$n" -gt 0 && o=$(mktemp) && trap 'rm -f "$o"' 0 && { go run ./cmd/muhar -j 1 -spec "$s" > "$o"; r=$?; cat "$o"; test "$r" -eq 0; } && test "$(tail -n 1 "$o")" = "Totals: $n caught, 0 NOT CAUGHT, 0 could-not-mutate.")` | pass exit=0 | sha256:27da397eb69a | 2026-12-06 | assay-verifier-app[bot] @ acf60c2b823d (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=acf60c2b823d |
-| 5 | `cd qualgen && go test -count=1 ./...` | pass exit=0 | sha256:5eb60598c375 | 2026-12-06 | assay-verifier-app[bot] @ acf60c2b823d (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=acf60c2b823d |
-| 6 | `cd qualgen && GOOS=windows go vet .` | pass exit=0 | sha256:e3b0c44298fc | 2026-12-06 | assay-verifier-app[bot] @ acf60c2b823d (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=acf60c2b823d |
-| 7 | `f=$(mktemp) && cd tools/desk && CLI_OWNER=desktools-v2/19 go test -count=1 -v ./internal/clicontract -run '^TestCLIOwnerMigrated$' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIOwnerMigrated " "$f"` | pass exit=0 | sha256:cd5fab50b591 | 2026-12-06 | assay-verifier-app[bot] @ acf60c2b823d (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=acf60c2b823d |
-| 8 | `bash tools/desk/internal/regression/check-floor.sh` | pass exit=0 | sha256:d93b71a6af0c | 2026-12-06 | assay-verifier-app[bot] @ acf60c2b823d (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=acf60c2b823d |
-| 9 | `statusgen --root . --consumers` | pass exit=0 | sha256:210280493d51 | 2026-12-06 | assay-verifier-app[bot] @ acf60c2b823d (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=acf60c2b823d |
 Verification-Attestation: medici-finance/assay#8583 run=46ce228f85bb0b9988fb90e83d798cb02bbd90540d2bdf67be92c7dcc887cb0c source=acf60c2b823d4bb08ac1299e8556ca5042e43b4c brief=docs/streams/desktools-v2/brief-19-migrate-qualgen-to-cobra-and-viper.md model=claude-opus-5-5 tier=strong
 
 Ran by: non-implementer verifier on merged main
@@ -512,17 +457,6 @@ Old parser gone, re-checked at acf60c2b823d: the non-test qualgen Go files have 
 
 ### Non-implementer verifier re-run — 2026-12-19 claude-opus-5-5 verifier at 4c5a5505f6ec (container-netns bracket; 8/9 rows exit 0; row 4 fail in the read-only bracket, medici-finance/assay#9274)
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `f=$(mktemp) && cd qualgen && go test -count=1 -v . -run '^TestCLIHelpOffline$' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLIHelpOffline " "$f")" -eq 1` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-19 | assay-verifier-app[bot] @ 4c5a5505f6ec (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `f=$(mktemp) && cd qualgen && go test -count=1 -v . -run '^TestCLIConfigFlow$' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLIConfigFlow " "$f")" -eq 1` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-19 | assay-verifier-app[bot] @ 4c5a5505f6ec (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `f=$(mktemp) && cd qualgen && go test -count=1 -v . -run '^TestCLILegacyForms$' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLILegacyForms " "$f")" -eq 1` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-19 | assay-verifier-app[bot] @ 4c5a5505f6ec (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd tools/desk && s=internal/clicontract/testdata/mutations/desktools-v2-19.json && n=$(jq -e '.mutations \| length' "$s") && test "$n" -gt 0 && o=$(mktemp) && trap 'rm -f "$o"' 0 && { go run ./cmd/muhar -j 1 -spec "$s" > "$o"; r=$?; cat "$o"; test "$r" -eq 0; } && test "$(tail -n 1 "$o")" = "Totals: $n caught, 0 NOT CAUGHT, 0 could-not-mutate.")` | fail exit=1 sandbox=container-netns | sha256:8a11e28f2ce8 | 2026-12-19 | assay-verifier-app[bot] @ 4c5a5505f6ec (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd qualgen && go test -count=1 ./...` | pass exit=0 sandbox=container-netns | sha256:ebcd8cf15617 | 2026-12-19 | assay-verifier-app[bot] @ 4c5a5505f6ec (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 6 | `cd qualgen && GOOS=windows go vet .` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-19 | assay-verifier-app[bot] @ 4c5a5505f6ec (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 7 | `f=$(mktemp) && cd tools/desk && CLI_OWNER=desktools-v2/19 go test -count=1 -v ./internal/clicontract -run '^TestCLIOwnerMigrated$' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIOwnerMigrated " "$f"` | pass exit=0 sandbox=container-netns | sha256:abbfb62fc514 | 2026-12-19 | assay-verifier-app[bot] @ 4c5a5505f6ec (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 8 | `bash tools/desk/internal/regression/check-floor.sh` | pass exit=0 sandbox=container-netns | sha256:c99400ee59e7 | 2026-12-19 | assay-verifier-app[bot] @ 4c5a5505f6ec (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 9 | `statusgen --root . --consumers` | pass exit=0 sandbox=container-netns | sha256:c46fcc82bced | 2026-12-19 | assay-verifier-app[bot] @ 4c5a5505f6ec (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:e54a8bb55688bb3138cb706e0236462fda71679e7385be5d9630f24583e0691e
 Container-Image: sha256:41fdda8a038ceed37bcc8344ffc3b9c08b66e803d7527a3faa77ec69e1f44ae5
 Module-Cache: sha256:fa061f93bab3c7bbb108068bea51d4d8e3eb51221990e012a2593ed34fe6c7ff

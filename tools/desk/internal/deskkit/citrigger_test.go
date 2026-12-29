@@ -48,9 +48,9 @@ type ciEntry struct {
 //
 // THE HOLE. A handful of tests in this repo deliberately read a file that lives
 // OUTSIDE their own Go module — scancoupling_test.go (this package) reads
-// statusgen/{trustgate,scanissues}.go; issueboard/ownedrepos_coupling_test.go
-// AST-parses statusgen/; statusgen/version_test.go reads
-// .github/workflows/release-statusgen.yml. That is the point: a comment is not
+// statusgen's roster tests; issueboard/ownedrepos_coupling_test.go
+// AST-parses statusgen/; statusgen/wiring/releasestamp_test.go reads
+// .github/workflows/release.yml. That is the point: a comment is not
 // an enforcement, a failing test is. But GitHub path filters are usually scoped
 // to the directory a suite LIVES in, and a guard whose trigger does not cover
 // what it READS is advisory, not enforced — the change it exists to catch is
@@ -438,13 +438,6 @@ func ciCrossModuleRegistry() []ciEntry {
 		{test: "tools/desk/internal/deskkit/forge_surface_test.go", module: "tools/desk", workflow: ".github/workflows/ci.yml", prJob: deskFloorJob, pushJob: deskFloorJob,
 			reads: []string{"gitcore/", "tools/desk/"}, runInvokes: deskShardInvokes,
 			why: "the lifted Git owner retains desk and public-owner source coverage; actual source CI execution is required"},
-		{
-			test: "statusgen/cellop_record_test.go", module: "statusgen",
-			workflow: ".github/workflows/ci.yml", prJob: statusgenJob, pushJob: statusgenJob,
-			reads:      []string{"docs/streams"},
-			runInvokes: []string{statusgenInvoke + " && go vet ./..."},
-			why:        "the completion regression reads the retained evidence record; unfiltered source CI runs statusgen tests on evidence-only edits",
-		},
 		{test: "tools/desk/internal/deskkit/declaredscope_corpus_test.go", module: "tools/desk", workflow: ".github/workflows/ci.yml", prJob: deskFloorJob, pushJob: deskFloorJob,
 			reads: []string{"docs/streams"}, runInvokes: deskShardInvokes,
 			why: "the Context files: ratchet (#3697) parses every brief and its list under docs/streams; a docs-only diff is exactly the one that adds a refused declaration, and the unfiltered desk shards run it on every pull request"},
@@ -459,27 +452,6 @@ func ciCrossModuleRegistry() []ciEntry {
 			reads:      []string{"schemas/perf-v4.json"},
 			runInvokes: []string{`*/perfrec|perfrec) extra="go test ./..." ;;`},
 			why:        "The exact v4 reference schema derives from canonical recorder types; unfiltered source CI runs the perfrec suite on schema-only edits."},
-		{
-			test: "statusgen/regressionfloor_test.go", module: "statusgen",
-			workflow: ".github/workflows/ci.yml", prJob: statusgenJob, pushJob: statusgenJob,
-			reads:      []string{"docs/contracts.md", "loopadmin/runner/conformance/conformance_test.go", "tools/desk/cmd/deskclaim-ref/deskclaimref_test.go"},
-			runInvokes: []string{statusgenInvoke + " && go vet ./..."},
-			why:        "the repository regression floor resolves contract rows and retained sibling-module test bodies; unconditional PR/main statusgen tests cover documentation-only and sibling-only edits",
-		},
-		{
-			test: "statusgen/lifecycleworkflow_test.go", module: "statusgen",
-			workflow: ".github/workflows/ci.yml", prJob: statusgenJob, pushJob: statusgenJob,
-			reads:      []string{"ci/staged-workflows/lifecycle-preflight.yml"},
-			runInvokes: []string{statusgenInvoke + " && go vet ./..."},
-			why:        "the unconditional statusgen suite executes the prospective lifecycle job's head binding and refusal propagation when its staged workflow changes",
-		},
-		{
-			test: "statusgen/boardcohort_test.go", module: "statusgen",
-			workflow: ".github/workflows/ci.yml", prJob: statusgenJob, pushJob: statusgenJob,
-			reads:      []string{"docs/streams", "statusgen/testdata/witness-admission"},
-			runInvokes: []string{statusgenInvoke + " && go vet ./..."},
-			why:        "the source-bound board cohort reads current delivery declarations and alias registry; unfiltered push and pull_request run the statusgen suite even on metadata-only changes",
-		},
 
 		{test: "tools/desk/cmd/writeguard/policy_consumers_test.go", module: "tools/desk", workflow: ".github/workflows/ci.yml", prJob: deskFloorJob, pushJob: deskFloorJob,
 			reads:      []string{"deskcore/", "docs/write-policy-consumers.md", "docs/contracts.md", "tools/desk/internal/arch/markers.txt", "Dockerfile", "images/assay-harness/Dockerfile", "**/*.go"},
@@ -516,50 +488,24 @@ func ciCrossModuleRegistry() []ciEntry {
 			why:        "Runner dependency isolation observes the exact local perfrec module closure through go list; the unfiltered source workflow executes its suite after any producer or dependency edit.",
 		},
 		{
-			test: "tools/desk/cmd/deskboard/flow_45_test.go", module: "tools/desk",
-			workflow: ".github/workflows/ci.yml", prJob: deskFloorJob, pushJob: deskFloorJob,
-			reads:      []string{"statusgen/testdata/flowqueue/gate-scores.golden.json", "statusgen/verifyqueue/"},
-			runInvokes: deskShardInvokes,
-			why:        "deskboard reads the verification-queue rows statusgen printed for the shared fixture, so a statusgen-only change to the queue classification is checked against its consumer on every PR",
-		},
-		{
-			test: "tools/desk/cmd/verifyloop/flow_45_test.go", module: "tools/desk",
-			workflow: ".github/workflows/ci.yml", prJob: deskFloorJob, pushJob: deskFloorJob,
-			reads: []string{
-				"statusgen/testdata/flowqueue/gate-scores.golden.json",
-				"statusgen/testdata/flowqueue/docs/streams",
-				"statusgen/verifyqueue/",
-			},
-			runInvokes: deskShardInvokes,
-			why:        "verifyloop plans the shared fixture tree under the canonical queue rows statusgen printed for it, so a statusgen-only change to the classification or the fixture is checked against its consumer on every PR",
-		},
-		{
-			test: "statusgen/acceptanceci_test.go", module: "statusgen",
+			test: "statusgen/wiring/acceptanceci_test.go", module: "statusgen",
 			workflow: ".github/workflows/ci.yml", prJob: statusgenJob, pushJob: statusgenJob,
 			reads: []string{
 				".github/workflows/assay-statusgen.yml", ".github/workflows/verify-gate-close.yml",
 				"ci/staged-workflows/assay-statusgen.yml", "ci/staged-workflows/verify-gate-close.yml",
-				"tools/ci-load/activation/assay-statusgen.yml",
 			},
 			runInvokes: []string{statusgenInvoke},
 			why:        "the unconditional statusgen suite checks acceptance flags, mapped humans and read credentials across every authoritative workflow source and retry",
 		},
 		{
-			test: "statusgen/verifykitblocked_test.go", module: "statusgen",
-			workflow: ".github/workflows/ci.yml", prJob: statusgenJob, pushJob: statusgenJob,
-			reads:      []string{"tools/desk/cmd/deskdispatch/references/verifier-prompt.md"},
-			runInvokes: []string{statusgenInvoke},
-			why:        "the unconditional statusgen suite feeds the actual verifier kit marker into the flip reader to prove blocked runs supersede and bound passing runs",
-		},
-		{
-			test: "statusgen/testsharded_test.go", module: "statusgen",
+			test: "statusgen/wiring/testsharded_test.go", module: "statusgen",
 			workflow: ".github/workflows/ci.yml", prJob: statusgenJob, pushJob: statusgenJob,
 			reads:      []string{".github/scripts/go-test-shard.py"},
 			runInvokes: []string{statusgenInvoke},
 			why:        "the sharded-runner fixture copies the shared test splitter beside the script, so a splitter edit is checked by the unconditional statusgen suite",
 		},
 		{
-			test: "statusgen/claimbridge_test.go", module: "statusgen",
+			test: "statusgen/cli/claims_test.go", module: "statusgen",
 			workflow: ".github/workflows/ci.yml", prJob: floorJob, pushJob: floorJob,
 			reads:      []string{"statusgen", "tools/desk", "forgeread", "perfrec"},
 			runInvokes: []string{"bash statusgen/test-role-claims.sh"},
@@ -660,12 +606,11 @@ func ciCrossModuleRegistry() []ciEntry {
 			runInvokes: deskShardInvokes,
 			why:        "the live build-test floor executes all three offline Evidence suites, including every board-writer Environment fence",
 		},
-		{test: "tools/desk/cmd/deskdispatch/verifierattestation_test.go", module: "tools/desk", workflow: ".github/workflows/ci.yml", prJob: deskFloorJob, pushJob: deskFloorJob, reads: []string{"statusgen/verifyrun.go", "statusgen/verifieradmission.go"}, runInvokes: deskShardInvokes, why: "the verifier dispatch fixture builds the actual statusgen executor and proves that two Verify rows require the shared pre-work admission"},
-		{test: "tools/desk/cmd/deskdispatch/verifiercrossrepo_test.go", module: "tools/desk", workflow: ".github/workflows/ci.yml", prJob: deskFloorJob, pushJob: deskFloorJob, reads: []string{"statusgen/verifyrun.go", "statusgen/verifieradmission.go"}, runInvokes: deskShardInvokes, why: "the cross-repository dispatch fixture builds the actual statusgen executor and checks isolated tracking Evidence and deliverable row execution"},
-		{test: "tools/desk/cmd/deskdispatch/pickup_test.go", module: "tools/desk", workflow: ".github/workflows/ci.yml", prJob: deskFloorJob, pushJob: deskFloorJob, reads: []string{"statusgen/testdata/contexthandoff/journeys/base", "statusgen/contexthandoff"}, runInvokes: deskShardInvokes, why: "the context pickup admission rechecks statusgen's shipped journey snapshot through the statusgen/contexthandoff resolver before the claim (statusgen/21)"},
-		{test: "statusgen/skillhandoff_test.go", module: "statusgen", workflow: ".github/workflows/ci.yml", prJob: statusgenJob, pushJob: statusgenJob, reads: []string{"plugins/assay/skills/author-spec/SKILL.md", "plugins/assay/skills/author-brief/SKILL.md", "plugins/assay/skills/worker-desk/SKILL.md", "plugins/assay/references/implementation-pickup.md", "CHANGELOG.md", "schemas"}, runInvokes: []string{statusgenInvoke}, why: "the skill handoff citations resolve against the shipped context verbs, schemas and releases, so a skill or changelog edit must meet them (statusgen/21)"},
-		{test: "tools/desk/cmd/deskevidence/landed_test.go", module: "tools/desk", workflow: ".github/workflows/ci.yml", prJob: deskFloorJob, pushJob: deskFloorJob, reads: []string{"statusgen/briefinfo.go", "statusgen/evidenceactor.go", "statusgen/attribution.go", "statusgen/verifyclosure.go"}, runInvokes: deskShardInvokes, why: "the landed outcome regression builds actual statusgen and checks attribution and closure against genuine committed verifier history"},
-		{test: "tools/desk/cmd/deskevidence/outcome_test.go", module: "tools/desk", workflow: ".github/workflows/ci.yml", prJob: deskFloorJob, pushJob: deskFloorJob, reads: []string{"statusgen/briefinfo.go", "statusgen/evidenceactor.go", "statusgen/attribution.go", "statusgen/verifyclosure.go"}, runInvokes: deskShardInvokes, why: "the outcome command regression builds actual statusgen and checks attribution and closure against genuine committed verifier history"},
+		{test: "tools/desk/cmd/deskdispatch/verifierattestation_test.go", module: "tools/desk", workflow: ".github/workflows/ci.yml", prJob: deskFloorJob, pushJob: deskFloorJob, reads: []string{"statusgen/cli/run.go", "statusgen/runner"}, runInvokes: deskShardInvokes, why: "the verifier dispatch fixture builds the actual statusgen executor and proves that two Verify rows require the shared pre-work admission"},
+		{test: "tools/desk/cmd/deskdispatch/verifiercrossrepo_test.go", module: "tools/desk", workflow: ".github/workflows/ci.yml", prJob: deskFloorJob, pushJob: deskFloorJob, reads: []string{"statusgen/cli/run.go", "statusgen/runner"}, runInvokes: deskShardInvokes, why: "the cross-repository dispatch fixture builds the actual statusgen executor and checks isolated tracking Evidence and deliverable row execution"},
+		{test: "statusgen/cli/skills_test.go", module: "statusgen", workflow: ".github/workflows/ci.yml", prJob: statusgenJob, pushJob: statusgenJob, reads: []string{"plugins/assay/skills/author-spec/SKILL.md", "plugins/assay/skills/author-brief/SKILL.md", "plugins/assay/skills/worker-desk/SKILL.md", "plugins/assay/references/implementation-pickup.md", "CHANGELOG.md", "schemas"}, runInvokes: []string{statusgenInvoke}, why: "the skill handoff citations resolve against the shipped context verbs, schemas and releases, so a skill or changelog edit must meet them (statusgen/21)"},
+		{test: "tools/desk/cmd/deskevidence/landed_test.go", module: "tools/desk", workflow: ".github/workflows/ci.yml", prJob: deskFloorJob, pushJob: deskFloorJob, reads: []string{"statusgen/cli/decide.go", "statusgen/gate"}, runInvokes: deskShardInvokes, why: "the landed outcome regression builds actual statusgen and checks attribution and closure against genuine committed verifier history"},
+		{test: "tools/desk/cmd/deskevidence/outcome_test.go", module: "tools/desk", workflow: ".github/workflows/ci.yml", prJob: deskFloorJob, pushJob: deskFloorJob, reads: []string{"statusgen/cli/decide.go", "statusgen/gate"}, runInvokes: deskShardInvokes, why: "the outcome command regression builds actual statusgen and checks attribution and closure against genuine committed verifier history"},
 		{
 			test:   "tools/desk/internal/deskkit/release_authorizer_api_test.go",
 			module: "tools/desk", workflow: ".github/workflows/ci.yml",
@@ -770,15 +715,11 @@ func ciCrossModuleRegistry() []ciEntry {
 				// The ONE declared source. compiled.go is its derivation and
 				// this test is the diff.
 				"topology.yaml",
-				// The retired-table registry names sites in the OTHER module:
-				// an edit that re-introduces statusgen's scanExcludedLabels must
-				// run this guard, and statusgen/** is not tools/**.
-				"statusgen/scanissues.go",
 				// The hand-table scanner walks EVERY non-test .go file in the
 				// tree, so a new table anywhere must trigger it. These two are
 				// representatives of the directories a glob must cover; the
 				// tools/** and statusgen/** globs cover the rest.
-				"statusgen/topologyvalues.go",
+				"statusgen/tree/brief.go",
 				"tools/desk/cmd/issueboard/board.go",
 			},
 			why: "topology.yaml is the single declared source built to end #276's five " +
@@ -869,14 +810,9 @@ func ciCrossModuleRegistry() []ciEntry {
 			prJob:    toolsDeskJob,
 			pushJob:  toolsDeskJob,
 			reads: []string{
-				"statusgen/trustgate.go",
-				"statusgen/scanissues.go",
-				// The roster moved out of source, so the
-				// coupling now also reads statusgen's CONFIG READER and the twin
-				// test that consumes the shared vector file. A statusgen-only diff
-				// to either can break the cross-tree binding.
-				"statusgen/rosterconfig.go",
-				"statusgen/rosterconfig_test.go",
+				// The tests of statusgen's half, one of which reads the same vector file.
+				"statusgen/tree/load_test.go",
+				"statusgen/intake/scan_test.go",
 				// The SHARED cross-tree roster vectors. They live in statusgen's
 				// tree so statusgen reads them in-module; this module's read is
 				// the cross-module one, and it is what must stay triggered.
@@ -951,8 +887,8 @@ func ciCrossModuleRegistry() []ciEntry {
 				// The staleness scanner in this same file walks EVERY _test.go
 				// in the repo, statusgen/ included, so a statusgen-only diff
 				// that adds a cross-module reader must run this job too.
-				// version_test.go stands in for that whole directory.
-				"statusgen/version_test.go",
+				// This one stands in for that whole directory.
+				"statusgen/wiring/releasestamp_test.go",
 			},
 			why: "this very test reads both workflows' filters AND every test file in the repo; " +
 				"if editing either workflow — or adding a test under statusgen/ — does not run it, " +
@@ -1010,17 +946,14 @@ func ciCrossModuleRegistry() []ciEntry {
 			// that built this registry, and the desk review caught the gap
 			// (#205). See "HOW IT GOES STALE" above.
 			//
-			// The test AST-parses EVERY non-test .go file in statusgen/, so the
-			// registered read below is a representative of the whole directory:
-			// scanissues.go is where scanRepos — the value it couples to — is
-			// declared. Any glob that covers it (statusgen/**) covers the rest.
+			// The file below is where statusgen reads ASSAY_SCAN_REPOS.
 			test:     "tools/desk/cmd/issueboard/ownedrepos_coupling_test.go",
 			module:   "tools/desk",
 			workflow: ".github/workflows/tools.yml",
 			prJob:    toolsDeskJob,
 			pushJob:  toolsDeskJob,
 			reads: []string{
-				"statusgen/scanissues.go",
+				"statusgen/cli/intake.go",
 			},
 			why: "it enforces issueboard's ownedRepos == statusgen's scanRepos; they are the " +
 				"read and write surfaces of the same lane, and they already drifted once " +
@@ -1237,7 +1170,7 @@ func ciCrossModuleRegistry() []ciEntry {
 			},
 			reads: []string{
 				"docs/adopting-assay.md",
-				"statusgen/testdata/attribution/docs/streams/attr/brief-08-escapedpipe.md",
+				"statusgen/testdata/roster_coupling.json",
 				"CONTRIBUTING.md",
 			},
 			why: "it is the branch-level gate on publishing a withheld token (example-org, a human " +
@@ -1357,7 +1290,7 @@ func ciCrossModuleRegistry() []ciEntry {
 				"diff a web/**-only trigger would let through in silence",
 		},
 		{
-			test:     "statusgen/version_test.go",
+			test:     "statusgen/wiring/releasestamp_test.go",
 			module:   "statusgen",
 			workflow: ".github/workflows/statusgen.yml",
 			prJob: ciJobRef{
@@ -1378,21 +1311,20 @@ func ciCrossModuleRegistry() []ciEntry {
 					"is best-effort by design; the pull_request half is the enforcing one",
 			},
 			reads: []string{
-				".github/workflows/release-statusgen.yml",
+				".github/workflows/release.yml",
 			},
 			why: "it proves the release build still stamps -X main.statusgenVersion=; " +
 				"an unstamped release answers \"dev\" and silently defeats every consumer pin check",
 		},
 		{
-			test:     "statusgen/corroboratewiring_test.go",
+			test:     "statusgen/wiring/corroboratewiring_test.go",
 			module:   "statusgen",
 			workflow: ".github/workflows/statusgen.yml",
 			prJob: ciJobRef{
 				id:    "lint",
 				check: "lint",
 			},
-			// Same split as version_test.go, topologyvalues_test.go, unrun_test.go,
-			// and channels_test.go above, and for the same reason: statusgen.yml's
+			// Same split as releasestamp_test.go above, and for the same reason: statusgen.yml's
 			// lint job is `if: github.event_name == 'pull_request'`, so `regen` is
 			// what runs the suite on main.
 			pushJob: ciJobRef{
@@ -1411,20 +1343,20 @@ func ciCrossModuleRegistry() []ciEntry {
 			},
 			why: "the register-authorization anchor (`authorized-by: human:<name>`) is only as real " +
 				"as the `--corroborate` invocation that checks it, and every unit test on the " +
-				"corroboration logic itself (corroborate_test.go) passes whether or not the workflow " +
+				"corroboration logic itself passes whether or not the workflow " +
 				"calls it. This test is the only thing proving the gate is wired in and alive; a " +
 				"workflow-only edit that quietly drops, disables, or hardcodes the invocation must " +
 				"run it, or the anchor becomes self-issuable in CI",
 		},
 		{
-			test:     "statusgen/topologyvalues_test.go",
+			test:     "statusgen/tree/risk_test.go",
 			module:   "statusgen",
 			workflow: ".github/workflows/statusgen.yml",
 			prJob: ciJobRef{
 				id:    "lint",
 				check: "lint",
 			},
-			// Same split as version_test.go below, and for the same reason:
+			// Same split as releasestamp_test.go above, and for the same reason:
 			// statusgen.yml's lint job is `if: github.event_name ==
 			// 'pull_request'`, so `regen` is what runs the suite on main.
 			pushJob: ciJobRef{
@@ -1436,9 +1368,8 @@ func ciCrossModuleRegistry() []ciEntry {
 			},
 			reads: []string{
 				// The ONE declared source of org/repo/App/product topology.
-				// statusgen/topologyvalues.go is a DERIVATION of it, and this
-				// test is the diff that makes it a derivation rather than a
-				// sixth hand table.
+				// The labels in statusgen/tree/brief.go are a DERIVATION of it, and
+				// this test is the diff that keeps them one.
 				"topology.yaml",
 			},
 			why: "topology.yaml is the single declared source built to end #276's " +
@@ -1446,78 +1377,6 @@ func ciCrossModuleRegistry() []ciEntry {
 				"as a pinned binary run against an arbitrary --root. If an edit to the SOURCE does not " +
 				"run the diff, the derivation silently becomes a hand table again — which is exactly " +
 				"how #829 happened (two copies of one label set, kept equal by a comment, and not equal)",
-		},
-		{
-			test:     "statusgen/unrun_test.go",
-			module:   "statusgen",
-			workflow: ".github/workflows/statusgen.yml",
-			prJob: ciJobRef{
-				id:    "lint",
-				check: "lint",
-			},
-			// Same split as version_test.go above, and for the same reason:
-			// statusgen.yml's lint job is `if: github.event_name ==
-			// 'pull_request'`, so `regen` is what runs the suite on main.
-			pushJob: ciJobRef{
-				id:    "regen",
-				check: "regen",
-				note: "regen is additionally skipped when the head commit message contains " +
-					"[skip-status-regen] (the bot's own regen commit), so push-half coverage " +
-					"is best-effort by design; the pull_request half is the enforcing one",
-			},
-			reads: []string{
-				// loadStreams("..") walks the WHOLE of docs/streams/**; this
-				// operational-stream file (the issue-flow rulings register) is a
-				// representative of the directory that ALWAYS exists, and any glob
-				// covering it (docs/**) covers the rest. Chosen operational-and-durable
-				// on purpose: it is read at runtime, so it can never be a withheld-stream
-				// path leaked into this shipping file, and it will not be renamed away.
-				"docs/streams/issue-flow/rulings.md",
-			},
-			why: "two of its cases run the UNRUN derivation against this repo's REAL board rather " +
-				"than a fixture — one proves the merge-base grandfathering resolves a non-empty " +
-				"closed set, the other proves the stale-implemented alarm actually fires once the " +
-				"clock is wound past the threshold (the principle that \"a state that never " +
-				"fires is not a state\"). Both answers change when docs/streams/** changes, so a " +
-				"docs-only diff that does not run this suite lets the board state silently go quiet",
-		},
-		{
-			test:     "statusgen/channels_test.go",
-			module:   "statusgen",
-			workflow: ".github/workflows/statusgen.yml",
-			prJob: ciJobRef{
-				id:    "lint",
-				check: "lint",
-			},
-			// Same split, same reason as version_test.go and unrun_test.go
-			// above: statusgen.yml's lint job is `if: github.event_name ==
-			// 'pull_request'`, so `regen` is what runs the suite on main.
-			pushJob: ciJobRef{
-				id:    "regen",
-				check: "regen",
-				note: "regen is additionally skipped when the head commit message contains " +
-					"[skip-status-regen] (the bot's own regen commit), so push-half coverage " +
-					"is best-effort by design; the pull_request half is the enforcing one",
-			},
-			reads: []string{
-				// The prose VIEW of the declared channel set. This is the
-				// derive-or-diff pair: statusgen/channels.go is the declared
-				// source, this table is the human-readable copy, and the test
-				// diffs them.
-				"docs/adopting-assay.md",
-				// This read also carries this entry's glob coverage for the
-				// known-accepted register the sweep loads: both live under docs/**,
-				// so its docs/** coverage subsumes the register's. The register's
-				// real path is named only in statusgen/channelconformance.go (a
-				// separately-dispositioned module), never in this shipping tools/desk
-				// file — so no withheld-stream path is baked in here.
-			},
-			why: "the A–E channel letters are a PUBLISHED contract an adopter cites, and they exist " +
-				"in two places by necessity — an executable table in statusgen/channels.go and a " +
-				"prose table in the adopter runbook, which cannot be regenerated without losing its " +
-				"voice. The test is the diff that keeps them the same fact. A docs-only edit that " +
-				"renumbers a letter, or drops a channel's not-sanctioned marking, is exactly the diff " +
-				"that must run it — and it is exactly the diff that would not touch statusgen/**",
 		},
 		{
 			test:     "tools/releaseguard/workflow_shape_test.go",
@@ -1635,25 +1494,6 @@ func ciCrossModuleRegistry() []ciEntry {
 				"tools/desk lets that recur silently",
 		},
 		{
-			// The verifier kit asked for an unbolded VERIFY verdict while the statusgen
-			// gate reads only the bold marker. verdictbold_test.go reads that gate's
-			// regex out of statusgen (walking up by filepath.Dir, so the stale-registry
-			// scanner below cannot see it — registered here so the read stays visible)
-			// and requires every verdict the dispatch kits ask for to match it.
-			test:     "tools/desk/cmd/deskdispatch/verdictbold_test.go",
-			module:   "tools/desk",
-			workflow: ".github/workflows/tools.yml",
-			prJob:    toolsDeskJob,
-			pushJob:  toolsDeskJob,
-			reads: []string{
-				"statusgen/verifyissues.go",
-			},
-			why: "the dispatch kits tell a verifier how to write its verdict and statusgen's gate " +
-				"decides whether that verdict advances the item; they disagreed once (plain vs bold) " +
-				"and a real PASS was invisible to the gate. A statusgen-only change to the marker " +
-				"must run the test that holds the kits to it",
-		},
-		{
 			// #2061: the scan-refusal scenario test reads the pr-review-desk
 			// skill's STOP section (outside this module) and binds its
 			// transcript judge to that text.
@@ -1734,7 +1574,7 @@ func ciCrossModuleRegistry() []ciEntry {
 			// binary back to its release. A release.yml-only edit dropping the
 			// stamp is exactly the diff this guard catches, so scoped to tools/**
 			// alone it would be the one diff that does not run it (mirrors
-			// statusgen/version_test.go).
+			// statusgen/wiring/releasestamp_test.go).
 			test:     "tools/desk/internal/deskkit/version_test.go",
 			module:   "tools/desk",
 			workflow: ".github/workflows/tools.yml",
@@ -2610,24 +2450,10 @@ var ciRegistryOptOut = map[string]string{
 		`either side of the coupling`,
 	"tools/desk/cmd/deskboard/nextup_test.go": `tracker + "/../" + base(tracker) is an UNCLEANED SPELLING of a t.TempDir() ` +
 		`root, built by concatenation on purpose so that path resolution is observable; it never leaves the temp dir`,
-	"statusgen/roadmap_test.go": `"../../streams/findings/<entry>.md" is the HREF the roadmap deck emits, ` +
-		`resolved the way a browser would to prove it lands on a real file. It is joined onto a docs/reports/roadmap ` +
-		`dir built under t.TempDir(), so the ".." segments walk within the temp tree, never out of the module. The ` +
-		`file's only read is that one os.Stat; findingFileByID's ReadDir/ReadFile are likewise handed t.TempDir() roots`,
 	"tools/desk/cmd/deskboard/health_test.go": `filepath.Join("..", "..", "README.md") from cmd/deskboard is ` +
 		`tools/desk/README.md — this file's OWN module root, not a sibling module. The read pins the README's ` +
 		`"do not probe" verb list against the mainHealth-absence guard (#295/#377 R1), and "tools/**" already ` +
 		`triggers this job on any edit to it`,
-	"statusgen/consumers_test.go": `"../outside/thing.md" is a REJECTED-INPUT fixture for classifySite's ` +
-		`root-escape guard — the assertion is that it is refused, so it is never resolved or opened. Every ` +
-		`read in this file is under t.TempDir(), and statusgen/** already covers the file's own module`,
-	"statusgen/verifyrun_test.go": `filepath.Abs("..") from the statusgen package dir resolves to the REPO ` +
-		`ROOT, but only as a round trip: it is immediately rejoined to "statusgen/testdata/verifyrun/…", so every ` +
-		`file this test opens is back inside its own module. The root is also handed to runVerifyCommand as the ` +
-		`subshell cwd, and the two shipped fixtures' Verify rows are "true", "printf", "grep -c ." and ` +
-		`"test -f statusgen/testdata/verifyrun/brief-pass.md" — nothing they touch is outside statusgen/ either. ` +
-		`Both the test and the fixtures that decide what it reaches live under statusgen/**, so that path filter ` +
-		`already triggers this job on any edit that could widen the reach`,
 	"tools/pubmanifest/stage_test.go": `"../../enforcement-model.md" and "../INTAKE.md" are INPUT vectors for ` +
 		`resolveRef and boundaryReport, which are pure string functions over a doc-tree reference — nothing ` +
 		`resolves or opens them, and the paths they name are deliberately WITHHELD ones that must never be ` +

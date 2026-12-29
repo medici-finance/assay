@@ -27,6 +27,69 @@ consumers:
   - "plugins/assay/skills/verify-desk/SKILL.md and the generated Cursor mirror: follow-up desktools-v2/72"
   - "verifier admission (verifierSourceClosure, CheckEvidenceTarget): out-of-scope (unchanged; nothing new is admitted)"
   - "verify-wake-v1 record format: out-of-scope (the ruling keeps the record bytes unchanged, so readers of verify-outcomes need no migration)"
+files:
+    - tools/desk/cmd/deskdispatch/prompt.go
+    - tools/desk/cmd/deskdispatch/packet.go
+    - tools/desk/cmd/deskdispatch/packet_verifier.go
+    - tools/desk/cmd/deskevidence/deskevidence.go
+    - tools/desk/cmd/deskevidence/outcomerecord.go
+    - tools/desk/internal/deskkit/verifiersource.go
+    - tools/desk/internal/deskkit/verifierattestation.go
+    - tools/desk/internal/deskkit/verifyoutcomes.go
+    - plugins/assay/skills/verify-desk/SKILL.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [mutation]
+    run: cd tools/desk && go test ./cmd/deskdispatch/ -run '^TestVerifierOutcomePath$' -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestVerifierOutcomePath '}
+    text: 'and named PASS; the verifier prompt contains one absolute outcome path outside the home and the `--outcome-record … --root` command; an allocation that resolves inside the home or root is refused; two claims dispatched with prompt files in one directory get different outcome directories; a claim key containing `/`, `\` or `..` (for example `a/b`) is refused on both the prompt-file and the cache branch, with no directory created, while `a-b` is accepted; non-verifier prompts carry no such line; mutation: rewrite the claim key with `sanitizeSegment` instead of refusing it — the `a/b` case must fail'
+  - id: "2"
+    class: ci
+    tags: [mutation]
+    run: cd tools/desk && go test ./cmd/deskevidence/ -run '^TestOutcomeRecordOutsideRoot$' -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestOutcomeRecordOutsideRoot '}
+    text: 'and named PASS; with `--root`, a relative path and an in-home absolute path (including through a symlink alias) are refused before any forge read; an outside path proceeds to admission; mutation: drop the `pathWithin(root, …)` check — the in-home absolute and symlink-alias cases must fail'
+  - id: "3"
+    class: ci
+    run: cd tools/desk && go test ./cmd/deskevidence/ ./cmd/deskdispatch/ ./internal/deskkit/ -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: existing outcome-record, packet and admission tests unchanged
+  - id: "4"
+    class: host
+    run: test -n "$(git diff --name-only 924cd4cfb6fd618d3ee1a4da3bcc395b129038b8 6cdcf0c06afa2a9995a9ab96541f1730c6f7241d -- tools/desk/cmd/deskdispatch/outcomepath.go)" && git diff --exit-code 924cd4cfb6fd618d3ee1a4da3bcc395b129038b8 6cdcf0c06afa2a9995a9ab96541f1730c6f7241d -- tools/desk/internal/deskkit/verifiersource.go tools/desk/internal/deskkit/verifierattestation.go tools/desk/internal/deskkit/verifyoutcomes.go
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: with an empty diff for the three admission and record-format files at the delivered change.
+  - id: "5"
+    class: ci
+    run: cd tools/desk && go run ./cmd/deskinstall --harness cursor --forge github --repo ../.. --bundle ../../plugins/assay --check
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: no Cursor-mirror drift reported
+  - id: "6"
+    class: host
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && statusgen --root . --consumers --brief desktools-v2/72 --delivery 6cdcf0c06afa2a9995a9ab96541f1730c6f7241d --base 924cd4cfb6fd618d3ee1a4da3bcc395b129038b8 > "$o" && cat "$o" && grep -Fx -- ''summary: 3 corroborated, 0 disproved, 2 unchecked, 0 brief(s) claiming nothing'' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and exactly 3 corroborated, 0 disproved, 2 unchecked. The admission and record-format exclusions still require review; the report does not establish completeness.
+  - id: "7"
+    class: host
+    run: statusgen --root . --lint
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: no PROBLEM line names this brief
+  - id: Q1
+    class: model
+    target: 'Does the forge show an approving review of head 8d38487a9 on pull request #4073 by somebody other than its author? What settles it: somebody with forge access links that review and says what it found; the repository holds no copy.'
+  - id: F2
+    class: model
+    target: 'Do checks 1 and 2 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 1: mutation: rewrite the claim key with `sanitizeSegment` instead of refusing it — the `a/b` case must fail. Check 2: mutation: drop the `pathWithin(root, …)` check — the in-home absolute and symlink-alias cases must fail. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 72 — Land verifier outcome records from a dispatcher-named path outside the home
@@ -88,15 +151,6 @@ at implemented.
 
 ## Verify
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +mutation | `cd tools/desk && go test ./cmd/deskdispatch/ -run '^TestVerifierOutcomePath$' -count=1 -v` | exit 0 and named PASS; the verifier prompt contains one absolute outcome path outside the home and the `--outcome-record … --root` command; an allocation that resolves inside the home or root is refused; two claims dispatched with prompt files in one directory get different outcome directories; a claim key containing `/`, `\` or `..` (for example `a/b`) is refused on both the prompt-file and the cache branch, with no directory created, while `a-b` is accepted; non-verifier prompts carry no such line; mutation: rewrite the claim key with `sanitizeSegment` instead of refusing it — the `a/b` case must fail |
-| 2 | check:ci +mutation | `cd tools/desk && go test ./cmd/deskevidence/ -run '^TestOutcomeRecordOutsideRoot$' -count=1 -v` | exit 0 and named PASS; with `--root`, a relative path and an in-home absolute path (including through a symlink alias) are refused before any forge read; an outside path proceeds to admission; mutation: drop the `pathWithin(root, …)` check — the in-home absolute and symlink-alias cases must fail |
-| 3 | check:ci | `cd tools/desk && go test ./cmd/deskevidence/ ./cmd/deskdispatch/ ./internal/deskkit/ -count=1` | exit 0; existing outcome-record, packet and admission tests unchanged |
-| 4 | check | `git diff --exit-code 924cd4cfb6fd618d3ee1a4da3bcc395b129038b8 6cdcf0c06afa2a9995a9ab96541f1730c6f7241d -- tools/desk/internal/deskkit/verifiersource.go tools/desk/internal/deskkit/verifierattestation.go tools/desk/internal/deskkit/verifyoutcomes.go` | Exit 0 with an empty diff for the three admission and record-format files at the delivered change. |
-| 5 | check:ci | `cd tools/desk && go run ./cmd/deskinstall --harness cursor --forge github --repo ../.. --bundle ../../plugins/assay --check` | exit 0; no Cursor-mirror drift reported |
-| 6 | check | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desktools-v2/72 --delivery 6cdcf0c06afa2a9995a9ab96541f1730c6f7241d --base 924cd4cfb6fd618d3ee1a4da3bcc395b129038b8 > "$o" && cat "$o" && grep -Fx -- 'summary: 3 corroborated, 0 disproved, 2 unchecked, 0 brief(s) claiming nothing' "$o")` | Exit 0 and exactly 3 corroborated, 0 disproved, 2 unchecked. The admission and record-format exclusions still require review; the report does not establish completeness. |
-| 7 | check | `statusgen --root . --lint` | exit 0; no PROBLEM line names this brief |
 
 Pre-mortem: a prompt path that lands inside the home on some layout (for example a
 prompt file kept in the home) would repeat the refusal. Row 1's inside-home case and the
@@ -111,11 +165,6 @@ The implementation must create the exact named tests; an empty go-test match is 
 
 <!-- Independent postmerge verifier records actual commands, source and outcomes here. -->
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 4 | `git diff origin/main -- tools/desk/internal/deskkit/verifiersource.go tools/desk/internal/deskkit/verifierattestation.go tools/desk/internal/deskkit/verifyoutcomes.go \| wc -l` | pass exit=0 | sha256:4eff2db4bada | 2026-10-29 | assay-verifier-app[bot] @ 9e61aee3f8e9 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `statusgen --root . --consumers --brief desktools-v2/72 --base $(git merge-base origin/main HEAD)` | fail exit=2 | sha256:329a7e463e0a | 2026-10-29 | assay-verifier-app[bot] @ 9e61aee3f8e9 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `statusgen --root . --lint` | fail exit=1 | sha256:d7509bd91bad | 2026-10-29 | assay-verifier-app[bot] @ 9e61aee3f8e9 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#4833 run=33ccbc138fca53da67ddc8c20ccc6c79b5b8e44db8fcadf9dd3d359d383d684b source=9e61aee3f8e946198214101938c0420ca37d7f6a brief=docs/streams/desktools-v2/brief-72-land-verifier-outcome-records-from-a-dispatcher-named-path-outside-the-home.md model=claude-opus-5-5 tier=strong
 
 ### Postmerge verification, 2026-10-29, source 9e61aee3f8
@@ -124,12 +173,6 @@ Verifier: claude-opus-5-5, tier strong, non-implementer, against merged main sou
 
 The table above is the host verifyrun witness for rows 4, 6 and 7. Rows 1, 2, 3 and 5 (check:ci) ran once through the admitted container-netns lane: verifyrun --open-bracket on the host (opened 2026-10-29T17:50:40Z), the container run (image ghcr.io/medici-finance/verify-runner:v1.0.65, platform linux/amd64 under emulation, --network none, home and receipt mounted read-only, --rows 1,2,3,5), verifyrun --close-bracket on the host (exit 0) and verifyrun --bracket-digest (verdict=match). One earlier container attempt refused at container admission before any row executed: the mounted tree digested to the empty-input sha256 because the bind did not reach the host path. Nothing was written; the run was repeated with the home bound at a fixed container path. The closed container witness follows verbatim.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && go test ./cmd/deskdispatch/ -run '^TestVerifierOutcomePath$' -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:b67191ae193d | 2026-10-29 | assay-verifier-app[bot] @ 9e61aee3f8e9 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && go test ./cmd/deskevidence/ -run '^TestOutcomeRecordOutsideRoot$' -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:c28b5b1ddfc2 | 2026-10-29 | assay-verifier-app[bot] @ 9e61aee3f8e9 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && go test ./cmd/deskevidence/ ./cmd/deskdispatch/ ./internal/deskkit/ -count=1` | fail exit=1 sandbox=container-netns | sha256:991155681d55 | 2026-10-29 | assay-verifier-app[bot] @ 9e61aee3f8e9 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/desk && go run ./cmd/deskinstall --harness cursor --forge github --repo ../.. --bundle ../../plugins/assay --check` | pass exit=0 sandbox=container-netns | sha256:54208d57d196 | 2026-10-29 | assay-verifier-app[bot] @ 9e61aee3f8e9 (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:45a7cf09742c66449d44c13be973ed4b287736e750b4de6f320474fc5a2c821b
 Container-Image: sha256:1af55e60c9222ad09dab8376b629725135c54912bb3583c13591833db90f2d8f
 Verification-Attestation: medici-finance/assay#4833 run=33ccbc138fca53da67ddc8c20ccc6c79b5b8e44db8fcadf9dd3d359d383d684b source=9e61aee3f8e946198214101938c0420ca37d7f6a brief=docs/streams/desktools-v2/brief-72-land-verifier-outcome-records-from-a-dispatcher-named-path-outside-the-home.md model=claude-opus-5-5 tier=strong
@@ -154,11 +197,6 @@ RISK-VALUE: DERIVED — prune age packetMaxAge = 7 * 24 * time.Hour @ tools/desk
 
 **VERIFY: BLOCKED** — 4/7 rows pass at source 9e61aee3f8e9; rows 3, 6 and 7 could-not-check (row 3's suites cannot be witnessed in the container lane, #4327; row 6 is pre-merge only; row 7's lint is red offline on desktools-v2/65, #4823); no obligation of this brief observed failing.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 4 | `git diff origin/main -- tools/desk/internal/deskkit/verifiersource.go tools/desk/internal/deskkit/verifierattestation.go tools/desk/internal/deskkit/verifyoutcomes.go \| wc -l` | pass exit=0 | sha256:4eff2db4bada | 2026-10-30 | assay-verifier-app[bot] @ 011f14965ef2 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `statusgen --root . --consumers --brief desktools-v2/72 --base $(git merge-base origin/main HEAD)` | fail exit=2 | sha256:9b6dbfac0366 | 2026-10-30 | assay-verifier-app[bot] @ 011f14965ef2 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `statusgen --root . --lint` | fail exit=1 | sha256:c4e1b21a9fde | 2026-10-30 | assay-verifier-app[bot] @ 011f14965ef2 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#5064 run=35c59a17128fc1a6d55030735317a94c096a2090bd4eb5125067f903ad9e10d0 source=011f14965ef2cf173ee6be4ec3d4f319bb55ccae brief=docs/streams/desktools-v2/brief-72-land-verifier-outcome-records-from-a-dispatcher-named-path-outside-the-home.md model=claude-opus-5-5 tier=any
 
 ### Postmerge verification, 2026-10-30, source 011f14965e
@@ -167,12 +205,6 @@ Verifier: claude-opus-5-5, tier any, non-implementer, against merged main source
 
 The table above is the host verifyrun witness for rows 4, 6 and 7. Rows 1, 2, 3 and 5 (check:ci) ran once through the admitted container-netns lane: verifyrun --open-bracket on the host (opened 2026-10-30T23:09:35Z), the container run (the arm64 manifest of the v1.0.67 runner release index sha256:f073d208c69e, native platform, --network none, home and receipt mounted read-only, --rows 1,2,3,5, --timeout 40m), verifyrun --close-bracket on the host (exit 0) and verifyrun --bracket-digest (verdict=match). No attempt was discarded. The closed container witness follows verbatim.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && go test ./cmd/deskdispatch/ -run '^TestVerifierOutcomePath$' -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:77f865563b4f | 2026-10-30 | assay-verifier-app[bot] @ 011f14965ef2 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && go test ./cmd/deskevidence/ -run '^TestOutcomeRecordOutsideRoot$' -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:574171971f67 | 2026-10-30 | assay-verifier-app[bot] @ 011f14965ef2 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && go test ./cmd/deskevidence/ ./cmd/deskdispatch/ ./internal/deskkit/ -count=1` | fail exit=1 sandbox=container-netns | sha256:eacdb8f51a4c | 2026-10-30 | assay-verifier-app[bot] @ 011f14965ef2 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/desk && go run ./cmd/deskinstall --harness cursor --forge github --repo ../.. --bundle ../../plugins/assay --check` | pass exit=0 sandbox=container-netns | sha256:54208d57d196 | 2026-10-30 | assay-verifier-app[bot] @ 011f14965ef2 (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:8efeda67ba2e48ea5955b3b46beac792fba116f581ab6029ab97c0c654ca294d
 Container-Image: sha256:5fa242b9d02a5f769fe9d541f5a8ad33ae291e418a735617faf4812ef21e8629
 Verification-Attestation: medici-finance/assay#5064 run=35c59a17128fc1a6d55030735317a94c096a2090bd4eb5125067f903ad9e10d0 source=011f14965ef2cf173ee6be4ec3d4f319bb55ccae brief=docs/streams/desktools-v2/brief-72-land-verifier-outcome-records-from-a-dispatcher-named-path-outside-the-home.md model=claude-opus-5-5 tier=any
@@ -197,11 +229,6 @@ RISK-VALUE: DERIVED — packetMaxAge = 7 * 24 * time.Hour @ tools/desk/cmd/deskd
 
 **VERIFY: BLOCKED** — 4/7 rows pass at source 011f14965ef2; rows 3, 6 and 7 could-not-check (row 3 needs a lane with a git directory, a forge origin and a non-root user, #4327, #4322; row 6 is pre-merge only; row 7's lint is red on desktools-v2/65, #4823); no obligation of this brief observed failing.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 4 | `git diff origin/main -- tools/desk/internal/deskkit/verifiersource.go tools/desk/internal/deskkit/verifierattestation.go tools/desk/internal/deskkit/verifyoutcomes.go \| wc -l` | pass exit=0 | sha256:4eff2db4bada | 2026-11-09 | assay-verifier-app[bot] @ b1f0161efb61 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 6 | `statusgen --root . --consumers --brief desktools-v2/72 --base $(git merge-base origin/main HEAD)` | fail exit=2 | sha256:7212cc619ded | 2026-11-09 | assay-verifier-app[bot] @ b1f0161efb61 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 7 | `statusgen --root . --lint` | fail exit=1 | sha256:56609f1e4154 | 2026-11-09 | assay-verifier-app[bot] @ b1f0161efb61 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#5887 run=87a5e71551349cf9395975ead2df56ab9f495a56336be92d6547d416a80b06f2 source=b1f0161efb6121b8ba9e7089011a7d6499c12ab7 brief=docs/streams/desktools-v2/brief-72-land-verifier-outcome-records-from-a-dispatcher-named-path-outside-the-home.md model=claude-opus-5-5 tier=any
 
 ### Postmerge verification, 2026-11-09, source b1f0161efb
@@ -210,12 +237,6 @@ Verifier: claude-opus-5-5, tier any, non-implementer, against merged main source
 
 The table above is the host verifyrun witness for rows 4, 6 and 7, run after the container bracket closed. Rows 1, 2, 3 and 5 (check:ci) ran once through the admitted container-netns lane. verifyrun --open-bracket ran on the host with --module-cache on a new empty directory, opened 2026-11-09T14:27:39Z. Its module download for all 13 listed roots succeeded and it printed the container flags. The container run used the linux/arm64 manifest sha256:7ed3c93a77e6 of the pinned v1.0.80 runner index sha256:cdb261e28942, on the native platform, with exactly those flags: --network none, --read-only, the cache mounted read-only at /go/pkg/mod, GOPROXY=off, GOTOOLCHAIN=local, GOFLAGS=-mod=readonly. It also mounted the home and the receipt read-only, used a /tmp tmpfs, ran as uid 1000, and passed --rows 1,2,3,5 and --timeout 40m. verifyrun --close-bracket on the host exited 0, and verifyrun --bracket-digest reported verdict=match with span-lines tree-digest:1, container-image:1, attestation:1. No attempt was discarded. The container rows now run under v1.0.80: the module-cache step is no longer refused (medici-finance/assay#4683, medici-finance/assay#5882). The closed container witness follows verbatim.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && go test ./cmd/deskdispatch/ -run '^TestVerifierOutcomePath$' -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:8ea5dab65432 | 2026-11-09 | assay-verifier-app[bot] @ b1f0161efb61 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && go test ./cmd/deskevidence/ -run '^TestOutcomeRecordOutsideRoot$' -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:76429ac47f9e | 2026-11-09 | assay-verifier-app[bot] @ b1f0161efb61 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && go test ./cmd/deskevidence/ ./cmd/deskdispatch/ ./internal/deskkit/ -count=1` | fail exit=1 sandbox=container-netns | sha256:3a4de9d24997 | 2026-11-09 | assay-verifier-app[bot] @ b1f0161efb61 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/desk && go run ./cmd/deskinstall --harness cursor --forge github --repo ../.. --bundle ../../plugins/assay --check` | pass exit=0 sandbox=container-netns | sha256:54208d57d196 | 2026-11-09 | assay-verifier-app[bot] @ b1f0161efb61 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:8785a3e34ef6c8419a553b145d27516f08fb3057973130adb2fec2cae60bae08
 Container-Image: sha256:7ed3c93a77e66707c6668f423b604f0b53ec66cf654a8c33a385136fd6005fcd
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
@@ -248,12 +269,6 @@ Verifier: claude-opus-5-5, tier strong, non-implementer, against merged main sou
 
 Rows 1, 2, 3 and 5 (check:ci) ran in the container admission bracket, selected with --rows 1,2,3,5: host open, container run, host close, with no edit to the home between the steps. The open step used --module-cache on a new empty directory outside the home; it downloaded the 14 listed module roots against their go.sum and recorded Module-Cache sha256:7f8fa9800956. The container ran the release-pinned image ghcr.io/medici-finance/verify-runner:v1.0.83@sha256:472a3fce50e18c742c36ac54d6898331ea7edad409c2499dc2d8855e8dac71b4 on its native linux/arm64 entry (go1.27.3, git 2.56.0, statusgen v1.0.83), with the flags the open step printed: --network none, --read-only, the module cache mounted read-only, GOPROXY=off, GOTOOLCHAIN=local, GOFLAGS=-mod=readonly. The home and its git directory were mounted read-only, the receipt read-only, the Go build cache and HOME on a tmpfs, uid 501. statusgen verifyrun --bracket-digest on the closed witness reported verdict=match with span-lines tree-digest:1, container-image:1, attestation:1. The block below is that file's bytes, unchanged.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && go test ./cmd/deskdispatch/ -run '^TestVerifierOutcomePath$' -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:020c588e5dca | 2026-11-13 | assay-verifier-app[bot] @ 4b7942836f5d (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && go test ./cmd/deskevidence/ -run '^TestOutcomeRecordOutsideRoot$' -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:b48769c9812e | 2026-11-13 | assay-verifier-app[bot] @ 4b7942836f5d (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && go test ./cmd/deskevidence/ ./cmd/deskdispatch/ ./internal/deskkit/ -count=1` | fail exit=1 sandbox=container-netns | sha256:c9a2688ae9bd | 2026-11-13 | assay-verifier-app[bot] @ 4b7942836f5d (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/desk && go run ./cmd/deskinstall --harness cursor --forge github --repo ../.. --bundle ../../plugins/assay --check` | pass exit=0 sandbox=container-netns | sha256:ad62f7f21902 | 2026-11-13 | assay-verifier-app[bot] @ 4b7942836f5d (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:25e3722044ba1d021c97840158a052db5772d8480f65ff4c6c31f8efc00bd5b7
 Container-Image: sha256:472a3fce50e18c742c36ac54d6898331ea7edad409c2499dc2d8855e8dac71b4
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
@@ -262,11 +277,6 @@ Admission-Bracket: run=78b9879fb6f7c7634d4dedcab57bec181c6d60276b1013f8dbbdda2e1
 
 Rows 4, 6 and 7 (check) ran on the darwin host after the bracket closed, on the unedited home, with statusgen verifyrun --rows 4,6,7 --dry-run under a minimal PATH. It printed the table and attestation line below, reproduced unchanged; nothing was written to the home.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 4 | `git diff origin/main -- tools/desk/internal/deskkit/verifiersource.go tools/desk/internal/deskkit/verifierattestation.go tools/desk/internal/deskkit/verifyoutcomes.go \| wc -l` | pass exit=0 | sha256:4eff2db4bada | 2026-11-13 | assay-verifier-app[bot] @ 4b7942836f5d (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 6 | `statusgen --root . --consumers --brief desktools-v2/72 --base $(git merge-base origin/main HEAD)` | fail exit=2 | sha256:525c66834e8c | 2026-11-13 | assay-verifier-app[bot] @ 4b7942836f5d (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 7 | `statusgen --root . --lint` | fail exit=1 | sha256:5fa4ede572cd | 2026-11-13 | assay-verifier-app[bot] @ 4b7942836f5d (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#6361 run=78b9879fb6f7c7634d4dedcab57bec181c6d60276b1013f8dbbdda2e1077b01d source=4b7942836f5d809de264179926543417401fdc06 brief=docs/streams/desktools-v2/brief-72-land-verifier-outcome-records-from-a-dispatcher-named-path-outside-the-home.md model=claude-opus-5-5 tier=strong
 
 Row notes:
@@ -300,21 +310,10 @@ Verifier: claude-opus-5-5, tier strong, non-implementer, against merged main sou
 
 Rows 4, 6 and 7 (check) ran first on the darwin host, on the unedited home, with statusgen verifyrun --rows 4,6,7 --acceptance-forge. The table below is what it appended, unchanged.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 4 | `git diff origin/main -- tools/desk/internal/deskkit/verifiersource.go tools/desk/internal/deskkit/verifierattestation.go tools/desk/internal/deskkit/verifyoutcomes.go \| wc -l` | pass exit=0 | sha256:4eff2db4bada | 2026-11-19 | assay-verifier-app[bot] @ 44a02f3dc7ab (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 6 | `statusgen --root . --consumers --brief desktools-v2/72 --base $(git merge-base origin/main HEAD)` | fail exit=2 | sha256:b83c61952f14 | 2026-11-19 | assay-verifier-app[bot] @ 44a02f3dc7ab (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 7 | `statusgen --root . --lint` | fail exit=1 | sha256:7cd77f646bba | 2026-11-19 | assay-verifier-app[bot] @ 44a02f3dc7ab (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#7185 run=3b5d578e1a7c84cff85b25b40b7dea1aa60114870e982d6bf05b4e827c74ef76 source=44a02f3dc7ab850eec2143981f060769ca9b492c brief=docs/streams/desktools-v2/brief-72-land-verifier-outcome-records-from-a-dispatcher-named-path-outside-the-home.md model=claude-opus-5-5 tier=strong
 
 Rows 1, 2, 3 and 5 (check:ci) ran after that in the container admission bracket, selected with --rows 1,2,3,5: host open, container run, host close, with no edit to the home between the steps. The open step used --module-cache on a new empty directory outside the home and recorded Module-Cache sha256:7f8fa9800956. The container ran the release-pinned image ghcr.io/medici-finance/verify-runner:v1.0.88@sha256:dd758003b77fc718ec5b9b3e3a34529a422eb87316a605207bdad2560ca169bc (the digest the v1.0.88 release names), linux/arm64, with the flags the open step printed: --network none, --read-only, the module cache mounted read-only, GOPROXY=off, GOTOOLCHAIN=local, GOFLAGS=-mod=readonly. The home and its git directory were mounted read-only, the receipt read-only, /tmp and HOME on a tmpfs, uid 501. statusgen verifyrun --bracket-digest on the closed witness reported verdict=match with span-lines tree-digest:1, container-image:1, attestation:1. The block below is that file's bytes, unchanged.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && go test ./cmd/deskdispatch/ -run '^TestVerifierOutcomePath$' -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:a37d9a08cadb | 2026-11-19 | assay-verifier-app[bot] @ 44a02f3dc7ab (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && go test ./cmd/deskevidence/ -run '^TestOutcomeRecordOutsideRoot$' -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:f79ae1a47a73 | 2026-11-19 | assay-verifier-app[bot] @ 44a02f3dc7ab (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && go test ./cmd/deskevidence/ ./cmd/deskdispatch/ ./internal/deskkit/ -count=1` | fail exit=1 sandbox=container-netns | sha256:faab55c2ae43 | 2026-11-19 | assay-verifier-app[bot] @ 44a02f3dc7ab (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/desk && go run ./cmd/deskinstall --harness cursor --forge github --repo ../.. --bundle ../../plugins/assay --check` | pass exit=0 sandbox=container-netns | sha256:ce12c636026d | 2026-11-19 | assay-verifier-app[bot] @ 44a02f3dc7ab (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:5dd081c32718fb7125c7bc3a1719e0457d25b39639603371ed27ca74f3b2c434
 Container-Image: sha256:dd758003b77fc718ec5b9b3e3a34529a422eb87316a605207bdad2560ca169bc
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
@@ -352,21 +351,10 @@ Verifier: claude-opus-5-5, tier strong, non-implementer, against merged main sou
 
 Rows 4, 6 and 7 (check) ran first on the darwin host, on the unedited home, with statusgen verifyrun --rows 4,6,7 --acceptance-forge --rule51. Row 7 is in the rule-51 class (a bare repo-wide statusgen --root . --lint with a clean-exit Expect), so the run also ran the pinned v1.0.94 lint with --acceptance-forge under its own verifier read credential and stamped the row. The table below is what it appended, unchanged.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 4 | `git diff origin/main -- tools/desk/internal/deskkit/verifiersource.go tools/desk/internal/deskkit/verifierattestation.go tools/desk/internal/deskkit/verifyoutcomes.go \| wc -l` | pass exit=0 | sha256:4eff2db4bada | 2026-11-25 | assay-verifier-app[bot] @ 77ff0f2222a2 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 6 | `statusgen --root . --consumers --brief desktools-v2/72 --base $(git merge-base origin/main HEAD)` | fail exit=2 | sha256:9b2795eda736 | 2026-11-25 | assay-verifier-app[bot] @ 77ff0f2222a2 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 7 | `statusgen --root . --lint` | fail exit=1 rule51=pass forge-rc=0 forge-out=sha256:9f2a71c1ddab pin=v1.0.94 cred=verifier-run-read cred-digest=sha256:c41cf9ddd4d9 stamp=sha256:ce85b91a46b888d0f4af376b1a60b3a4dba81de163343fc3f5d404abada08e45 | sha256:f0d0315654e9 | 2026-11-25 | assay-verifier-app[bot] @ 77ff0f2222a2 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#7703 run=ec58978804fae4fb2233e948e6b38f30687a6f8ce2d633cb4dff38ec03013279 source=77ff0f2222a28df926c38ad30fea4a368173712e brief=docs/streams/desktools-v2/brief-72-land-verifier-outcome-records-from-a-dispatcher-named-path-outside-the-home.md model=claude-opus-5-5 tier=strong
 
 Rows 1, 2, 3 and 5 (check:ci) ran after that in the container admission bracket, selected with --rows 1,2,3,5: host open, container run, host close, with no edit to the home between the steps. The open step used --module-cache on a new empty directory outside the home and recorded Module-Cache sha256:7f8fa9800956. The container ran the release-pinned image by digest only, ghcr.io/medici-finance/verify-runner@sha256:79e23ec185b1d5afe40cd92a25d9f7b18fd824f5678bf6c945443753ee6f509a (the v1.0.94 reference in the house runner lock), with no platform flag; it resolved to linux/arm64 (go1.27.4, git 2.56.1, statusgen v1.0.94). It used the flags the open step printed: --network none, --read-only, the module cache mounted read-only, GOPROXY=off, GOTOOLCHAIN=local, GOFLAGS=-mod=readonly. The home and its git directory were mounted read-only at their host paths, the receipt read-only, /tmp (Go build cache and HOME) on a tmpfs, uid 501, and the run took --timeout 40m. statusgen verifyrun --close-bracket exited 0, and statusgen verifyrun --bracket-digest on the closed witness reported verdict=match with span-lines tree-digest:1, container-image:1, attestation:1. The block below is that file's bytes, unchanged.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && go test ./cmd/deskdispatch/ -run '^TestVerifierOutcomePath$' -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:51e61dc601fd | 2026-11-25 | assay-verifier-app[bot] @ 77ff0f2222a2 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && go test ./cmd/deskevidence/ -run '^TestOutcomeRecordOutsideRoot$' -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:2e7005a045c5 | 2026-11-25 | assay-verifier-app[bot] @ 77ff0f2222a2 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && go test ./cmd/deskevidence/ ./cmd/deskdispatch/ ./internal/deskkit/ -count=1` | pass exit=0 sandbox=container-netns | sha256:80cddcb4676f | 2026-11-25 | assay-verifier-app[bot] @ 77ff0f2222a2 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/desk && go run ./cmd/deskinstall --harness cursor --forge github --repo ../.. --bundle ../../plugins/assay --check` | pass exit=0 sandbox=container-netns | sha256:588556806cec | 2026-11-25 | assay-verifier-app[bot] @ 77ff0f2222a2 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:375e170d062d7719fceacddf3d75d209322c4d7e4849efdd1302389e71353d20
 Container-Image: sha256:79e23ec185b1d5afe40cd92a25d9f7b18fd824f5678bf6c945443753ee6f509a
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
@@ -404,21 +392,10 @@ Verifier: claude-opus-5-5, tier strong, non-implementer, against merged main sou
 
 Rows 4, 6 and 7 (check) ran first on the darwin host, on the unedited home, with statusgen verifyrun --rows 4,6,7 --acceptance-forge --rule51 --fail-first --delivering-commit 6cdcf0c06afa --base 924cd4cfb6fd. Row 7 is in the rule-51 class, so the run also ran the pinned v1.0.98 lint with --acceptance-forge under its own verifier read credential and stamped the row. The table below is what it appended, unchanged.
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 4 | `git diff --exit-code 924cd4cfb6fd618d3ee1a4da3bcc395b129038b8 6cdcf0c06afa2a9995a9ab96541f1730c6f7241d -- tools/desk/internal/deskkit/verifiersource.go tools/desk/internal/deskkit/verifierattestation.go tools/desk/internal/deskkit/verifyoutcomes.go` | pass exit=0 | sha256:e3b0c44298fc | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
-| 6 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desktools-v2/72 --delivery 6cdcf0c06afa2a9995a9ab96541f1730c6f7241d --base 924cd4cfb6fd618d3ee1a4da3bcc395b129038b8 > "$o" && cat "$o" && grep -Fx -- 'summary: 3 corroborated, 0 disproved, 2 unchecked, 0 brief(s) claiming nothing' "$o")` | pass exit=0 | sha256:5283ab999f38 | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
-| 7 | `statusgen --root . --lint` | fail exit=1 rule51=pass forge-rc=0 forge-out=sha256:54ce71cf1685 pin=v1.0.98 cred=verifier-run-read cred-digest=sha256:bced47ef7d92 stamp=sha256:9db8c0f4e85aa935930203435a368e4a57cd55ab93ef1d07530f7a464340d170 | sha256:15fa3f3acd3e | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
 Verification-Attestation: medici-finance/assay#8472 run=f07706081333c32a2df6415b37fba1385e2527cdf1d200b74ac4e92ff5760955 source=9354d68a5d0cb8e26811f9d399d1569fce5c2370 brief=docs/streams/desktools-v2/brief-72-land-verifier-outcome-records-from-a-dispatcher-named-path-outside-the-home.md model=claude-opus-5-5 tier=strong
 
 Rows 1, 2, 3 and 5 (check:ci) ran after that in the container admission bracket, selected with --rows 1,2,3,5: host open, container run, host close, with no edit to the home between the steps. The open step took --module-cache and --git-history, each a new empty directory outside the home, and recorded Module-Cache sha256:7f8fa9800956 and a git-history copy of source 9354d68a5d0c. The container ran the release-pinned image by digest only, ghcr.io/medici-finance/verify-runner@sha256:0355cf391177868757f3fbc408ff97e6e52af8329d53b5f0e2efa6c40becd503 (the v1.0.98 reference in the house runner lock), with no platform flag; it resolved to linux/arm64 (go1.27.4, git 2.56.1, statusgen v1.0.98). It used the flags the open step printed: --network none, --read-only, the module cache mounted read-only, GOPROXY=off, GOTOOLCHAIN=local, GOFLAGS=-mod=readonly, the git-history copy mounted read-only where the open step named it, and uid 501. The home and the receipt were mounted read-only at their host paths, and /tmp (Go build cache and HOME) was a tmpfs mounted exec, because the printed flags leave GOCACHE on the read-only root (medici-finance/assay#8422). statusgen verifyrun --close-bracket exited 0, and statusgen verifyrun --bracket-digest on the closed witness reported verdict=match with span-lines tree-digest:1, container-image:1, attestation:1. The block below is that file's bytes, unchanged.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && go test ./cmd/deskdispatch/ -run '^TestVerifierOutcomePath$' -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:0a076f098076 | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && go test ./cmd/deskevidence/ -run '^TestOutcomeRecordOutsideRoot$' -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:c289ea02d481 | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && go test ./cmd/deskevidence/ ./cmd/deskdispatch/ ./internal/deskkit/ -count=1` | fail exit=1 sandbox=container-netns | sha256:3a261e08b097 | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/desk && go run ./cmd/deskinstall --harness cursor --forge github --repo ../.. --bundle ../../plugins/assay --check` | pass exit=0 sandbox=container-netns | sha256:c6497fe5a238 | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:ac282b2a453e216baf1318fb3ec33101d3f1ce8f1bd13b500b1d87441fd1e9ed
 Container-Image: sha256:0355cf391177868757f3fbc408ff97e6e52af8329d53b5f0e2efa6c40becd503
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
@@ -455,15 +432,6 @@ RISK-VALUE: DERIVED — packetMaxAge = 7 * 24 * time.Hour @ tools/desk/cmd/deskd
 **VERIFY: BLOCKED** — 4/7 rows pass at source 9354d68a5d0c (rows 1, 2 and 5 in the container lane, row 7 through the rule-51 forge lane). Row 3 is could-not-run: the v1.0.98 git-history copy has no origin remote, so the dispatcher tests cannot resolve the forge (environment, medici-finance/assay#4322, medici-finance/assay#7482). Rows 4 and 6 exit 0 and match their Expect, but they were amended on main after delivery with no approved acceptance-transition payload and cannot be credited (human-action, medici-finance/assay#7869). No obligation of this brief was observed failing because of this delivery.
 
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && go test ./cmd/deskdispatch/ -run '^TestVerifierOutcomePath$' -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:ff8dc420818b | 2026-12-19 | assay-verifier-app[bot] @ 1fa6514602d1 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && go test ./cmd/deskevidence/ -run '^TestOutcomeRecordOutsideRoot$' -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:e9d8bd7e60c3 | 2026-12-19 | assay-verifier-app[bot] @ 1fa6514602d1 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && go test ./cmd/deskevidence/ ./cmd/deskdispatch/ ./internal/deskkit/ -count=1` | pass exit=0 sandbox=container-netns | sha256:81c00ecea8fe | 2026-12-19 | assay-verifier-app[bot] @ 1fa6514602d1 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `git diff --exit-code 924cd4cfb6fd618d3ee1a4da3bcc395b129038b8 6cdcf0c06afa2a9995a9ab96541f1730c6f7241d -- tools/desk/internal/deskkit/verifiersource.go tools/desk/internal/deskkit/verifierattestation.go tools/desk/internal/deskkit/verifyoutcomes.go` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-19 | assay-verifier-app[bot] @ 1fa6514602d1 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/desk && go run ./cmd/deskinstall --harness cursor --forge github --repo ../.. --bundle ../../plugins/assay --check` | pass exit=0 sandbox=container-netns | sha256:a09d10747675 | 2026-12-19 | assay-verifier-app[bot] @ 1fa6514602d1 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 6 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desktools-v2/72 --delivery 6cdcf0c06afa2a9995a9ab96541f1730c6f7241d --base 924cd4cfb6fd618d3ee1a4da3bcc395b129038b8 > "$o" && cat "$o" && grep -Fx -- 'summary: 3 corroborated, 0 disproved, 2 unchecked, 0 brief(s) claiming nothing' "$o")` | pass exit=0 sandbox=container-netns | sha256:34ae5753db3f | 2026-12-19 | assay-verifier-app[bot] @ 1fa6514602d1 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 7 | `statusgen --root . --lint` | fail exit=1 sandbox=container-netns | sha256:f631b1505d0a | 2026-12-19 | assay-verifier-app[bot] @ 1fa6514602d1 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:96d3f72ec0316c65a0ce3c7e2bf113d4a6e7c4678b3711ca7a606ef6d1b0ed5e
 Container-Image: sha256:41fdda8a038ceed37bcc8344ffc3b9c08b66e803d7527a3faa77ec69e1f44ae5
 Module-Cache: sha256:fa061f93bab3c7bbb108068bea51d4d8e3eb51221990e012a2593ed34fe6c7ff

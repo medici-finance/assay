@@ -41,7 +41,7 @@ suite reuses this invocation rather than maintaining a separate test selector.
 - Existing-change source refresh: `deskdispatch/worktree.go`, repaired here.
   Source/head equality and the exact remote-tracking refspec remain enforced.
 - Sibling-root claim reads: `deskboard/dispatch.go` → pinned statusgen next-up →
-  `statusgen/claimtransport.go` → `deskgit heads`, repaired here. Both dispatch and
+  `statusgen/cli/load.go` → `deskgit heads`, repaired here. Both dispatch and
   throughput use this path. Generic native-Git listing remains outside desk mode.
 - Other dispatch subprocesses: local Git probes, worktree allocation, local roster
   writes and the separately authenticated claim/decision children retain their

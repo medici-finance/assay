@@ -38,6 +38,68 @@ consumers:
   - "tools/release/README.md: follow-up desktools-v2/82 (quoted usage reconciled)"
   - "docs/distribution.md: follow-up desktools-v2/82 (quoted check command reconciled)"
   - "docs/streams/desktools-v2/cli-migration.json: follow-up desktools-v2/82 (owned row flips to migrated)"
+files:
+    - tools/release/desk_manifest.py
+    - tools/release/desk_manifest_test.py
+    - tools/desk/cmd/deskrelease/cli_test.go
+    - tools/desk/internal/clicontract/testdata/mutations/desktools-v2-82.json
+    - docs/streams/desktools-v2/cli-migration.json
+checks:
+  - id: "1"
+    class: host
+    tags: [dereference]
+    run: 'f=$(mktemp) && cd tools/desk && go test -count=1 -v ./internal/clicontract -run ''^TestCLIInventory$'' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLIInventory " "$f")" -eq 1'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: TestCLIInventory PASS; the row is routed to this brief with no duplicate route
+  - id: "2"
+    class: host
+    tags: [flow]
+    run: 'f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/deskrelease -run ''^TestCLIHelpOffline$'' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLIHelpOffline " "$f")" -eq 1'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the manifest verbs' help runs under absent and malformed config with zero directory reads or writes
+  - id: "3"
+    class: host
+    tags: [flow]
+    run: 'f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/deskrelease -run ''^TestCLIConfigFlow$'' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLIConfigFlow " "$f")" -eq 1'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the directory reaches the typed handler unchanged and no key relaxes a check direction
+  - id: "4"
+    class: host
+    tags: [flow]
+    run: 'f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/deskrelease -run ''^TestCLILegacyForms$'' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLILegacyForms " "$f")" -eq 1'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the two-positional forms behave as the script did, and a wrong count or unknown verb exits 2 before any read
+  - id: "5"
+    class: host
+    tags: [mutation]
+    run: '(cd tools/desk && s=internal/clicontract/testdata/mutations/desktools-v2-82.json && n=$(jq -e ''.mutations | length'' "$s") && test "$n" -gt 0 && o=$(mktemp) && trap ''rm -f "$o"'' 0 && { go run ./cmd/muhar -j 1 -spec "$s" > "$o"; r=$?; cat "$o"; test "$r" -eq 0; } && test "$(tail -n 1 "$o")" = "Totals: $n caught, 0 NOT CAUGHT, 0 could-not-mutate.")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'the last line reads `Totals: N caught, 0 NOT CAUGHT, 0 could-not-mutate.` with N the spec''s mutation count; plants: help after a directory read, the unlisted-file refusal removed, the changed-file refusal removed; the command compares muhar''s last line itself, because muhar exits 0 when a mutation survives or cannot be applied'
+  - id: "6"
+    class: host
+    tags: [flow]
+    run: python3 -B -m unittest discover -s tools/release -p desk_manifest_test.py -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the script's offline suite passes against the adapter
+  - id: "7"
+    class: host
+    tags: [dereference]
+    run: 'f=$(mktemp) && cd tools/desk && CLI_OWNER=desktools-v2/82 go test -count=1 -v ./internal/clicontract -run ''^TestCLIOwnerMigrated$'' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIOwnerMigrated " "$f"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the owned row is migrated and delegates to the Go entrypoint
+  - id: "8"
+    class: host
+    run: cd tools/desk && go test -count=1 ./cmd/deskrelease/... && GOOS=windows go vet ./cmd/deskrelease
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the existing package stays green and compiles for Windows
 ---
 
 # Brief 82 — Port the desk-tools tarball manifest script
@@ -84,16 +146,6 @@ deliverables, not claims that they already exist.
 4. Add the manifest verbs' cases to TestCLIHelpOffline, TestCLIConfigFlow and TestCLILegacyForms, using the fixture cases in cli-contract.md. Flip this brief's registry row to migrated, with `migrated_to` naming the Go entrypoint, only after they and the Python suite pass against the adapter; then reconcile the quoted usage in `tools/release/README.md` and `docs/distribution.md`.
 
 ## Verify (implementation completion; not run by this authoring change)
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check +dereference | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./internal/clicontract -run '^TestCLIInventory$' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLIInventory " "$f")" -eq 1` | exit 0; TestCLIInventory PASS; the row is routed to this brief with no duplicate route |
-| 2 | check +flow | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/deskrelease -run '^TestCLIHelpOffline$' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLIHelpOffline " "$f")" -eq 1` | exit 0; the manifest verbs' help runs under absent and malformed config with zero directory reads or writes |
-| 3 | check +flow | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/deskrelease -run '^TestCLIConfigFlow$' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLIConfigFlow " "$f")" -eq 1` | exit 0; the directory reaches the typed handler unchanged and no key relaxes a check direction |
-| 4 | check +flow | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/deskrelease -run '^TestCLILegacyForms$' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLILegacyForms " "$f")" -eq 1` | exit 0; the two-positional forms behave as the script did, and a wrong count or unknown verb exits 2 before any read |
-| 5 | check +mutation | `(cd tools/desk && s=internal/clicontract/testdata/mutations/desktools-v2-82.json && n=$(jq -e '.mutations \| length' "$s") && test "$n" -gt 0 && o=$(mktemp) && trap 'rm -f "$o"' 0 && { go run ./cmd/muhar -j 1 -spec "$s" > "$o"; r=$?; cat "$o"; test "$r" -eq 0; } && test "$(tail -n 1 "$o")" = "Totals: $n caught, 0 NOT CAUGHT, 0 could-not-mutate.")` | exit 0; the last line reads `Totals: N caught, 0 NOT CAUGHT, 0 could-not-mutate.` with N the spec's mutation count; plants: help after a directory read, the unlisted-file refusal removed, the changed-file refusal removed; the command compares muhar's last line itself, because muhar exits 0 when a mutation survives or cannot be applied |
-| 6 | check +flow | `python3 -B -m unittest discover -s tools/release -p desk_manifest_test.py -v` | exit 0; the script's offline suite passes against the adapter |
-| 7 | check +dereference | `f=$(mktemp) && cd tools/desk && CLI_OWNER=desktools-v2/82 go test -count=1 -v ./internal/clicontract -run '^TestCLIOwnerMigrated$' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIOwnerMigrated " "$f"` | exit 0; the owned row is migrated and delegates to the Go entrypoint |
-| 8 | check | `cd tools/desk && go test -count=1 ./cmd/deskrelease/... && GOOS=windows go vet ./cmd/deskrelease` | exit 0; the existing package stays green and compiles for Windows |
 
 ## Pre-mortem
 

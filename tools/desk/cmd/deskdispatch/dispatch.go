@@ -166,6 +166,8 @@ type dispatchOpts struct {
 	npmPackage string
 	npmCache   string
 	npmBuild   bool
+	// checks is what --run-checks takes besides the admission.
+	checks checkRun
 	// signal is --signal-gate's input (cli.go executeSignalGate).
 	signal signalGateOpts
 	// itemAlias is the `<alias>:` prefix split off the item key (deliverable.go) — the alias the
@@ -185,8 +187,7 @@ type dispatchOpts struct {
 	// verifier kit only; admission rules live in deskkit.AdmitVerifierHead.
 	targetChange int
 	targetHead   string
-	// contextSnapshot and contextReceipt are --context-snapshot / --context-receipt (statusgen/21,
-	// pickup.go): the receipt is rechecked against the snapshot before the claim.
+	// contextSnapshot and contextReceipt are flags of the last release; giving one is refused.
 	contextSnapshot, contextReceipt string
 	openShellProof, openShellBundle string
 	openShellRequested              bool
@@ -269,7 +270,7 @@ func dispatch(o dispatchOpts) error {
 	// cannot be confirmed holds here, before any child process; then every consumer receipt
 	// that admits this brief is derived again against main, and a stale or wrong-consumer
 	// one holds here too, never after a launch.
-	if plan.pickup, plan.receipts, err = pickupAdmit(o, plan.sourceOpts(o)); err != nil {
+	if plan.receipts, err = pickupAdmit(o, plan.sourceOpts(o)); err != nil {
 		return err
 	}
 	for _, r := range plan.receipts {
@@ -279,6 +280,9 @@ func dispatch(o dispatchOpts) error {
 		return err
 	}
 	if err := roleSecretPinHead(admittedHead, plan); err != nil {
+		return err
+	}
+	if err := orderAdmit(o, plan); err != nil {
 		return err
 	}
 	repo, branch, wtName := plan.repo, plan.branch, plan.wtName
@@ -568,9 +572,9 @@ func dispatch(o dispatchOpts) error {
 				"dispatch it must not make. The claim was %s.", stepWorktreeCreate, wtName, wt.stdout, released), nil))
 	}
 	// From here an abort also removes the home this run created (abortHome), so a refused
-	// dispatch leaves no full checkout behind. A resumed worker's adopted home and a
-	// verifier's custody home are never this run's to discard.
-	if !workerResume(o) && !verifierKit(o.kit) {
+	// dispatch leaves no full checkout behind. A resumed worker's adopted home is never this
+	// run's to discard. A verifier's is until its attestation, which names it (step 5).
+	if !workerResume(o) {
 		held.home = home
 	}
 	// IDENTITY, worktree-scoped (#1490). The dispatched agent's worktree must commit under its
@@ -706,6 +710,7 @@ func dispatch(o dispatchOpts) error {
 	var serr error
 	switch {
 	case o.kit == "verifier":
+		held.home = "" // from here on a record may name this home, so no later abort removes it
 		stamp, serr = attestVerifierDispatchFn(o, repo, home)
 	case o.attestWorker:
 		// The worker pre-work attestation (#3056). A failure at create, stamp, close or readback
@@ -731,7 +736,6 @@ func dispatch(o dispatchOpts) error {
 	}
 	if serr != nil {
 		if o.kit == "verifier" {
-			held.home = "" // retained on purpose, and the message below says how to recover it
 			released := held.release()
 			return held.settle(deskkit.Unverifiable(fmt.Sprintf("verifier attestation failed; NO prompt emitted. Claim %s; retained worktree %s for recovery (deskdispatch --attest-verifier --root <home>). Reacquire the original claim before launching a recovered run: %v", released, home, serr), serr))
 		}
@@ -914,8 +918,6 @@ type dispatchPlan struct {
 	// through the alias registry, and the tracking checkout the PR's `Brief:` trailer resolves
 	// against. Inactive when the item declared no alias — the legacy path, unchanged.
 	dl deliverable
-	// pickup is the admitted context recheck (pickup.go), or nil when no receipt was given.
-	pickup *pickupResult
 	// receipts are the consumer receipts the pickup derived again and admitted
 	// (receiptpickup.go), or nil when no handoff edge admits this brief.
 	receipts []receiptHandoff
@@ -1681,7 +1683,7 @@ type heldClaim struct {
 	repo, phrase string
 	auth         claimAuth
 	// home is the worktree this run created, set once it stands; "" when there is none, when
-	// it must be kept (an adopted or custody home, an attestation-bound one), or once abortHome
+	// it must be kept (an adopted home, or a verifier's from its attestation on), or once abortHome
 	// has handled it. A release that succeeds removes it (abortHome); when the release fails
 	// the home stays, and settle names the exact command that reclaims it.
 	home string

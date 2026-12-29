@@ -2,6 +2,11 @@ package deskkit
 
 import "fmt"
 
+// DefaultBranchReader is the only forge read that RequireDefaultBranchMerge makes.
+type DefaultBranchReader interface {
+	RepoDefaultBranch(repo ForgeRepo) (string, error)
+}
+
 // RequireDefaultBranchMerge is the one check a desk tool makes before it lets
 // a merged change stand as delivered work: the change must have merged INTO
 // the repository's default branch (#8886). A change merged into any other base
@@ -11,7 +16,7 @@ import "fmt"
 //
 // The caller has already established that pr merged; this check adds only the
 // base. It reads the default branch through the typed Forge seam.
-func RequireDefaultBranchMerge(f Forge, repo ForgeRepo, pr *PullRequest) error {
+func RequireDefaultBranchMerge(f DefaultBranchReader, repo ForgeRepo, pr *PullRequest) error {
 	if pr == nil {
 		return Unverifiable("could-not-check: no change was read, so where it merged is unknown", nil)
 	}
