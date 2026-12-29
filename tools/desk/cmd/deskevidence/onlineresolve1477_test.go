@@ -33,6 +33,7 @@ ASSAY_TRUSTED_LOGINS=ada:2001
 ASSAY_TRUSTED_BOT_SLUGS=verifier=gitlab:example-verifier-bot:41987969,worker=gitlab:example-worker-bot:41987966
 ASSAY_ALLOWED_REPOS=example-org/tracker:ci:private
 ASSAY_REPO_FORGES=example-org/tracker=gitlab
+ASSAY_HUMAN_LOGIN_MAP=ada:ada
 `
 
 func plantGitLabVerifierRoster(t *testing.T, home string) {

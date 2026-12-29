@@ -75,11 +75,11 @@ func readClaims(t *tree.Tree) Claims {
 }
 
 // finished says that the work on a branch is over: no pull request made from it is open, the newest
-// one is merged or closed, and nothing was pushed since. What was merged into another branch than main is
-// still under way there. A branch without a pull request is work that
-// has only begun. The branch of a fork may have any name, so its pull requests say nothing here, and
-// neither does one that was closed unmerged and that nobody of the roster opened. Where something was not
-// read the branch still counts, and why says what.
+// one was closed or merged into main, that merge is in this history, and nothing was pushed since. What was
+// merged into another branch is still under way there. A branch without a pull request is work that has only
+// begun. The branch of a fork may have any name, so its pull requests say nothing here, and neither does one
+// that was closed unmerged and that nobody of the roster opened. Where something is not known the branch still
+// counts, and why says what.
 func finished(t *tree.Tree, f *tree.Forge, branch string) (over bool, why string) {
 	made, read := f.Made.All()
 	if why = f.Unread(tree.BranchPRs); why != "" || !read {
@@ -96,7 +96,11 @@ func finished(t *tree.Tree, f *tree.Forge, branch string) (over bool, why string
 			last = p
 		}
 	}
-	tip := f.Tips[branch]
+	tips, said := f.Tips.All()
+	tip := ""
+	if at := slices.IndexFunc(tips, func(x tree.Tip) bool { return x.Branch == branch }); said && at >= 0 {
+		tip = tips[at].SHA
+	}
 	switch {
 	case last.Number == 0:
 		return false, f.Unread(tree.OlderBranchPRs)
@@ -113,15 +117,26 @@ func finished(t *tree.Tree, f *tree.Forge, branch string) (over bool, why string
 		if p.Branch != branch || p.From != "same" || p.State != "MERGED" || !strings.EqualFold(p.Commit, tip) {
 			continue
 		}
-		switch tree.OnMain(p.Into) {
-		case fact.Pass:
-			return true, ""
-		case fact.Unknown:
-			why = "into which branch pull request #" + strconv.Itoa(p.Number) + " was merged was not read"
-		}
 		over = false
+		at := "pull request #" + strconv.Itoa(p.Number)
+		switch into := tree.OnMain(p.Into); {
+		case into == fact.Unknown:
+			why = "into which branch " + at + " was merged was not read"
+		case into == fact.Fail:
+		case here(t.Landed(), p):
+			return true, ""
+		case p.Merge == "":
+			why = "the commit that the merge of " + at + " made was not read, and the head of that request is not in this history"
+		default:
+			why = "the merge of " + at + " is not in this history"
+		}
 	}
 	return over, why
+}
+
+// here: the merge of p is in this history. A merge that wrote no commit of its own put the head there.
+func here(g *tree.Git, p tree.BranchPR) bool {
+	return g != nil && (g.ByHash[p.Merge] != nil || g.ByHash[p.Commit] != nil)
 }
 
 // Holds gives a function that names the briefs a branch is for.

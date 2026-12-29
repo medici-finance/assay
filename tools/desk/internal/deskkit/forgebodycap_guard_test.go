@@ -379,6 +379,9 @@ var forgeBodyNotForge = map[string]notForgeEntry{
 	"internal/forgeservice": {"the read-only decoder reads its incoming request to limit+1 and refuses oversized input", []string{
 		"server/decode.go:readMirrorBody uncapped-body-read",
 	}},
+	"internal/gitlabtest": {"a test server reading its own request bodies", []string{
+		"gitlabtest.go:body uncapped-body-read",
+	}},
 	"internal/kubecompat": {"a test fixture server reading its own request bodies", []string{
 		"testfixture/server.go:Server.serve uncapped-body-decode",
 	}},

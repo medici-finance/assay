@@ -534,7 +534,7 @@ func expandHomePath(p string) string {
 func deriveRepo(root string) string {
 	cmd := exec.Command("git", "-C", root, "config", "--get", "remote.origin.url")
 	cmd.Env = deskkit.VerifierGitEnv(os.Environ())
-	out, err := cmd.CombinedOutput()
+	out, err := cmd.Output()
 	if err != nil {
 		return ""
 	}
@@ -559,7 +559,7 @@ func repoFromRemote(url string) string {
 func deriveHead(root string) string {
 	cmd := exec.Command("git", "-C", root, "rev-parse", "HEAD")
 	cmd.Env = deskkit.VerifierGitEnv(os.Environ())
-	out, err := cmd.CombinedOutput()
+	out, err := cmd.Output()
 	if err != nil {
 		return ""
 	}

@@ -19,7 +19,7 @@ var Codes = []struct {
 	{"wrong-code not-fail-first proves-nothing no-difference order-spent order-unplaced", "A run tested the delivered code, a check that must first fail did, and an order for a run is used once.", false},
 	{"needs-review needs-second changes-requested review-stale review-unproven own-approval", "Risky work has an independent review of the commit that merged.", false},
 	{"needs-design needs-ruling needs-human design-edited", "A person decides on guarded work before it starts, and what they approved stays as it was.", false},
-	{"bad-ruling ruling-elsewhere wrong-issue wrong-repo no-decision no-such-comment comment-edited comment-unclear approval-mixed ruling-unbound", "A decision is a person's own unedited words about this revision of this brief, in this repository.", false},
+	{"bad-ruling ruling-elsewhere wrong-issue wrong-repo no-decision no-such-comment comment-edited comment-internal comment-unclear approval-mixed ruling-unbound", "A decision is a person's own unedited words about this revision of this brief, in this repository.", false},
 	{"approval-elsewhere approval-refused approval-too-early closed-by-merge close-unexplained", "An approval covers this delivery, comes after it, and was not taken back.", false},
 	{"card-edited card-incomplete card-outdated card-remarked card-unread card-app-unknown", "Closing a sign-off card counts only for what the card showed.", false},
 	{"on-hold hold-dropped holds-unruled sent-back answer-missing answer-edited answer-conditional answer-too-early answer-elsewhere answer-ambiguous", "A hold ends when a person rules on it by name, in an answer that says yes without conditions.", false},

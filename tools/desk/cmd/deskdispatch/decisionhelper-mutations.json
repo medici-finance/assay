@@ -10,14 +10,14 @@
     {
       "name": "the decision-gate refusal names only the root again (not every location tried); TestDecisionHelperAbsentRefuses must go red",
       "file": "cmd/deskdispatch/dispatch.go",
-      "old": "\t\t\t\tstepDecisionGate, helperLocationsTried(o, decisionScriptRel, scriptsRoot), claimRootHint(o), goDecisionBinary), portErr)",
-      "new": "\t\t\t\tstepDecisionGate, decisionScriptRel+\" is not present in \"+scriptsRoot, claimRootHint(o), goDecisionBinary), portErr)"
+      "old": "\t\t\t\tstepDecisionGate, helperLocationsTried(o, decisionScriptRel, scriptsRoot), claimRootHint(o), goDecisionBinary, deskkit.DefaultDeskToolsBin), portErr)",
+      "new": "\t\t\t\tstepDecisionGate, decisionScriptRel+\" is not present in \"+scriptsRoot, claimRootHint(o), goDecisionBinary, deskkit.DefaultDeskToolsBin), portErr)"
     },
     {
       "name": "the decision-gate refusal drops the --claim-root way out; TestDecisionHelperAbsentRefuses must go red",
       "file": "cmd/deskdispatch/dispatch.go",
-      "old": "\t\t\t\tstepDecisionGate, helperLocationsTried(o, decisionScriptRel, scriptsRoot), claimRootHint(o), goDecisionBinary), portErr)",
-      "new": "\t\t\t\tstepDecisionGate, helperLocationsTried(o, decisionScriptRel, scriptsRoot), \"\", goDecisionBinary), portErr)"
+      "old": "\t\t\t\tstepDecisionGate, helperLocationsTried(o, decisionScriptRel, scriptsRoot), claimRootHint(o), goDecisionBinary, deskkit.DefaultDeskToolsBin), portErr)",
+      "new": "\t\t\t\tstepDecisionGate, helperLocationsTried(o, decisionScriptRel, scriptsRoot), \"\", goDecisionBinary, deskkit.DefaultDeskToolsBin), portErr)"
     },
     {
       "name": "the claim-tool refusal stops naming every location tried; TestHelperRefusalsNameAll/dispatch-claim.sh must go red",
@@ -34,7 +34,7 @@
     {
       "name": "the decision-gate refusal stops saying the PATH port was looked for; TestDecisionHelperAbsentRefuses must go red",
       "file": "cmd/deskdispatch/dispatch.go",
-      "old": "\t\treturn fmt.Sprintf(\"the pure-Go %s binary is not on PATH, and %s\", port, file)",
+      "old": "\t\treturn fmt.Sprintf(\"the pure-Go %s binary cannot be started from %s (why is at the end), and %s\", port, deskkit.DefaultDeskToolsBin, file)",
       "new": "\t\treturn file"
     },
     {
@@ -58,8 +58,8 @@
     {
       "name": "the claim refusal names the file before the PATH port, against the resolver's order; TestHelperRefusalsNameAll/dispatch-claim.sh must go red",
       "file": "cmd/deskdispatch/dispatch.go",
-      "old": "\t\treturn fmt.Sprintf(\"the pure-Go %s binary is not on PATH, and %s\", port, file)",
-      "new": "\t\treturn fmt.Sprintf(\"%s, and the pure-Go %s binary is not on PATH\", file, port)"
+      "old": "\t\treturn fmt.Sprintf(\"the pure-Go %s binary cannot be started from %s (why is at the end), and %s\", port, deskkit.DefaultDeskToolsBin, file)",
+      "new": "\t\treturn fmt.Sprintf(\"%s, and the pure-Go %s binary cannot be started from %s (why is at the end)\", file, port, deskkit.DefaultDeskToolsBin)"
     },
     {
       "name": "the claim-tool refusal drops the --claim-root way out; TestHelperRefusalsNameAll/dispatch-claim.sh must go red",

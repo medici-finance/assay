@@ -165,14 +165,12 @@ func verifierTrackingTarget(o dispatchOpts, dl deliverable) (deskkit.ForgeResolu
 func attestVerifierDispatch(o dispatchOpts, repo, home string) (string, error) {
 	brief := o.brief
 	var trackingRoot string
-	if filepath.IsAbs(brief) && vpWithin(o.root, brief) {
-		var err error
-		brief, err = filepath.Rel(o.root, brief)
-		if err != nil {
-			return "", err
+	if filepath.IsAbs(brief) {
+		if rel, ok := workerPacketRelUnder(o.root, brief); ok {
+			brief = rel
 		}
 	}
-	if filepath.IsAbs(brief) && !vpWithin(o.root, brief) {
+	if filepath.IsAbs(brief) {
 		dl, err := resolveDeliverable(o)
 		if err != nil {
 			return "", err

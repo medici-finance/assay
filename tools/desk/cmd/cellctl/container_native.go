@@ -198,7 +198,11 @@ func (c *Cell) nativeContainerUp(p *cellcontainer.Plan, role string) {
 	lock := containerLock(filepath.Join(c.Dir, "run", "console.lock"))
 	defer lock.Close()
 	tmux := func(args ...string) ([]byte, error) {
-		return exec.Command("tmux", append([]string{"-f", "/dev/null", "-S", socket}, args...)...).CombinedOutput()
+		out, err := deskkit.StdoutOf(exec.Command("tmux", append([]string{"-f", "/dev/null", "-S", socket}, args...)...))
+		if err != nil {
+			return []byte(err.Error()), err
+		}
+		return []byte(out), nil
 	}
 	state, err := tmux("list-panes", "-t", session, "-F", "#{pane_dead}")
 	alive := err == nil && strings.TrimSpace(string(state)) == "0"

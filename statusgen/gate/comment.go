@@ -289,7 +289,7 @@ func (s *subject) voices(on int, scope string) (out []voice, unheard []Reason) {
 				v.whole = d.bound == "" || !kinds[d.scope].several || d.bound == ChecksDigest(s.b.Checks)
 				v.all = v.no && d.scope == "" || !v.no && !v.on && (d.covers(scopeDesign) || d.covers(scopeDelivery))
 				switch {
-				case d.option && !s.sinceCutover(&c), v.other && (!plainly(c.Body) || !v.on), d.verdict == fact.Pass && c.Edited:
+				case d.option && !s.sinceCutover(&c), v.other && (!plainly(c.Body) || !v.on), d.verdict == fact.Pass && (c.Edited || c.Internal):
 					continue
 				case ruling && (v.other || v.no && !first): // its words are for the reader
 					continue
@@ -309,7 +309,7 @@ func (s *subject) voices(on int, scope string) (out []voice, unheard []Reason) {
 			if len(said) == 0 {
 				continue
 			}
-			c.Edited = false // an edited refusal is still a refusal
+			c.Edited, c.Internal = false, false // such a refusal is still a refusal
 			if _, why := s.author(&c, false); why == nil {
 				out = append(out, said...)
 			} else if why[0].Result == fact.Unknown && slices.ContainsFunc(said, func(v voice) bool { return v.no }) {

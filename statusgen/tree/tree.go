@@ -348,9 +348,9 @@ const (
 type Forge struct {
 	PRs      map[int]*PR
 	Issues   map[int]*Issue
-	Branches List[string]      // open heads, for claims
-	Tips     map[string]string // by branch, the commit that it points to, where that was read
-	Made     List[BranchPR]    // the pull requests made from the branches that hold a brief
+	Branches List[string]   // open heads, for claims
+	Tips     List[Tip]      `json:",omitzero"` // where those stand; a desk tool from before it does not say
+	Made     List[BranchPR] // the pull requests made from the branches that hold a brief
 
 	Commits map[string]*Signed // by full hash
 
@@ -369,6 +369,7 @@ type Forge struct {
 type BranchPR struct {
 	Number         int
 	Branch, Commit string // the commit it ended at, or its open head
+	Merge          string `json:",omitempty"` // the commit that its merge made, where the forge says so
 	State          string // OPEN, MERGED or CLOSED
 	From           string // whose branch it is: "same" for one of this repository, "fork", or "" when that is not known
 	Into           string // the branch it is for, or "" when that was not read
@@ -386,6 +387,9 @@ func OnMain(into string) fact.Result {
 	}
 	return fact.Fail
 }
+
+// Tip is the commit a branch stands at.
+type Tip struct{ Branch, SHA string }
 
 type PR struct {
 	Number                    int
@@ -476,6 +480,8 @@ type Comment struct {
 	Edited bool
 	// EditedAt is the last edit; zero when there was none, or when the forge did not say when.
 	EditedAt time.Time
+	// Internal: the forge shows it to members of the project only. GitLab has such comments.
+	Internal bool `json:",omitempty"`
 }
 
 // Config is who is trusted with what.
