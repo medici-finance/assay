@@ -299,7 +299,7 @@ func TestRun_OutboundChecksEveryPath(t *testing.T) {
 				if rc != want || strings.Contains(out, "outbound check: cannot ") {
 					t.Errorf("%s: rc=%d, want %d\n%s", finding, rc, want, out)
 				}
-				if tc.inName && want == deskkit.ExitRefused && !strings.Contains(out, " at path:") {
+				if tc.inName && want == deskkit.ExitRefused && !strings.Contains(out, " at path"+map[bool]string{true: " of a mode change"}[name == "other mode"]+":") {
 					t.Errorf("the path is not what it refuses\n%s", out)
 				}
 				if strings.ContainsAny(out, "\t\r\x01\x7f\u202e") {

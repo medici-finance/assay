@@ -27,6 +27,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -351,6 +352,7 @@ func (r *Repo) Files(rev string) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("gitcore: walk tree at %s: %w", rev, err)
 	}
+	refused := ""
 	walk := func(any bool) (out []string, err error) {
 		walker := object.NewTreeWalker(tree, true, nil)
 		defer walker.Close()
@@ -363,6 +365,7 @@ func (r *Repo) Files(rev string) ([]string, error) {
 				return out, nil
 			}
 			if err != nil {
+				refused = entry.Name
 				return out, err
 			}
 			if entry.Mode.IsFile() {
@@ -372,7 +375,14 @@ func (r *Repo) Files(rev string) ([]string, error) {
 	}
 	out, problem := walk(false)
 	if problem != nil {
+		name := refused
 		out, _ = walk(true)
+		for _, p := range out { // go-git's message has only the last part of the path
+			if slices.Contains(strings.Split(p, "/"), name) {
+				problem = fmt.Errorf("%s: %w", ShownPath(p), problem)
+				break
+			}
+		}
 	}
 	sort.Strings(out)
 	if err := cmp.Or(r.unread(loads), problem); err != nil {

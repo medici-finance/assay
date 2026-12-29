@@ -34,6 +34,8 @@ const (
 	longHistory = 500
 	// maxLine is how much of one text of an order, or of an error about it, is shown.
 	maxLine = 1000
+	// unsure is what Unread says of an order when the driver's last change was not found or could not be read whole.
+	unsure = "whether the driver merged it"
 )
 
 // Forge is what this package reads of a forge.
@@ -70,7 +72,7 @@ type Order struct {
 	// Unread says what could not be checked: its end, or whether there are more orders. A hold and a limit stay;
 	// a job and an order of work wait until it can.
 	Unread string `json:"unread,omitempty"`
-	// Foreign: the driver did not merge it.
+	// Foreign: the driver did not merge it, or Unread is unsure.
 	Foreign bool `json:"foreign,omitempty"`
 	// Waiting: a job or an order of work that somebody else added. It is not in force.
 	Waiting bool `json:"waiting,omitempty"`
@@ -184,7 +186,8 @@ func (l *loader) root(r deskkit.RootConfig) ([]Order, error) {
 	}
 	var out []Order
 	var newest []orders.Order
-	n := 0
+	var unread error // the first of all states; it does not end the walk, because the driver's orders may lie behind it
+	n, whole, sure := 0, false, true
 	err = l.changes(repo, r.Repo, tip, func(rev string) (more bool, err error) {
 		if n++; n == 1 && !l.Strict {
 			if changed, err = l.current(repo, r.Repo, tip); err != nil {
@@ -198,24 +201,27 @@ func (l *loader) root(r deskkit.RootConfig) ([]Order, error) {
 		if err != nil {
 			return false, err
 		}
-		state, unread := read(repo, rev)
+		state, all, bad := read(repo, rev)
+		unread = cmp.Or(unread, bad)
 		if n == 1 {
-			newest = state
+			newest, whole = state, all
+		}
+		if his {
+			sure = all
 		}
 		for _, o := range state {
 			if his || n == 1 || o.Kind == orders.Hold || o.Kind == orders.Limit {
-				out = l.add(out, Order{Order: o, Repo: r.Repo, Foreign: !his, Gone: !has(newest, o),
+				out = l.add(out, Order{Order: o, Repo: r.Repo, Foreign: !his, Gone: whole && !has(newest, o),
 					Waiting: !his && o.Kind != orders.Hold && o.Kind != orders.Limit})
 			}
-		}
-		if unread != nil {
-			return false, unread
 		}
 		if !his && n == maxLater {
 			return false, fmt.Errorf("the driver merged none of the last %d changes of %s", maxLater, orders.Dir)
 		}
 		return !his, nil
 	})
+	sure = sure && err == nil
+	err = cmp.Or(unread, err)
 	for i := range out {
 		if out[i].Waiting {
 			out[i].Text = "" // nobody is to follow it
@@ -225,6 +231,9 @@ func (l *loader) root(r deskkit.RootConfig) ([]Order, error) {
 		}
 		if err != nil && out[i].Unread == "" { // so a job or an order of work is shown, but not followed
 			out[i].Unread = "not all orders could be read"
+		}
+		if out[i].Foreign && !sure {
+			out[i].Unread, out[i].Waiting = unsure, false
 		}
 	}
 	if n == 0 && err == nil && changed {
@@ -324,16 +333,18 @@ func absent(root string) bool {
 	})
 }
 
-// read gives the orders that it can read, and with them the first error.
-func read(repo *gitcore.Repo, rev string) (out []orders.Order, unread error) {
+// read gives the orders that it can read, and with them the first error. whole: only text that is no order is
+// missing, so whatever else is not in out is not there.
+func read(repo *gitcore.Repo, rev string) (out []orders.Order, whole bool, unread error) {
 	files, unread := repo.Files(rev)
+	whole = unread == nil
 	for _, p := range gitcore.PartRead(files, unread) {
 		if !strings.HasPrefix(p, orders.Dir+"/") || !orders.Is(p) {
 			continue
 		}
 		raw, err := repo.FileAt(rev, p)
 		if err != nil {
-			unread = cmp.Or(unread, err)
+			whole, unread = false, cmp.Or(unread, err)
 			continue
 		}
 		o, err := orders.Parse(p, []byte(raw))
@@ -346,7 +357,7 @@ func read(repo *gitcore.Repo, rev string) (out []orders.Order, unread error) {
 		}
 		out = append(out, o)
 	}
-	return out, unread
+	return out, whole, unread
 }
 
 func (l *loader) add(out []Order, n Order) []Order {
@@ -658,7 +669,7 @@ func (o Order) reason() string {
 	if o.Unread != "" {
 		s += " Could not check: " + line(o.Unread) + "."
 	}
-	if o.Foreign {
+	if o.Foreign && o.Unread != unsure {
 		s += " The driver did not merge it."
 	}
 	if o.Gone {

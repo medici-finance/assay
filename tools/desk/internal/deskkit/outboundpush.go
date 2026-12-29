@@ -134,8 +134,10 @@ func OutboundCheckPush(p OutboundPush) error {
 		if f.Status == "D" {
 			continue
 		}
-		if f.Status != "M" || f.ModeChanged {
+		if f.Status != "M" {
 			fields = append(fields, OutboundField{Name: "path", Text: f.Path})
+		} else if f.ModeChanged {
+			fields = append(fields, OutboundField{Name: "path of a mode change", Text: f.Path})
 		}
 		fa := FileAdditions{Path: gitcore.ShownPath(f.Path), Text: addedText(f.Hunks)}
 		if fa.Text == "" {

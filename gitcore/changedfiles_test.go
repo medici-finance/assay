@@ -92,6 +92,15 @@ func TestChangedFiles(t *testing.T) {
 	if part := PartRead(names, err); err == nil || names != nil || !slices.Contains(part, "edited\t") || !slices.Contains(part, "same folder/x") || !slices.Contains(part, "was a file/..") {
 		t.Errorf("%q, %v", part, err)
 	}
+	// The error has the whole path of such a file or folder, escaped.
+	for name, entries := range map[string]map[string]string{
+		`"notes/a\x01b"`: {"a": dir(map[string]string{"x": file("x")}), "notes": dir(map[string]string{"a\x01b": file("x")})},
+		`"a\x01b/x"`:     {"a": file("x"), "a\x01b": dir(map[string]string{"x": file("x")})},
+	} {
+		if _, err := r.Files(mustGitOutput(t, f, "commit-tree", writeTree(t, f, entries), "-m", "odd")); err == nil || !strings.Contains(err.Error(), ": "+name+": ") {
+			t.Errorf("%s is not in %v", name, err)
+		}
+	}
 }
 
 // Two entries of one name are no tree that git writes, but both count.
