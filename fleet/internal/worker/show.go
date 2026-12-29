@@ -23,7 +23,8 @@ const (
 // show is what the owner sees of the work while it goes on: in the pod's log, and the end of it on the board. It is for reading only;
 // nothing is decided by it. Text leaves only after redaction, and only in whole lines, so that no secret is cut in two.
 type show struct {
-	log io.Writer
+	log    io.Writer
+	before func() // runs before anything is redacted: a login may have been renewed
 
 	mu   sync.Mutex
 	new  []byte
@@ -61,6 +62,9 @@ func (s *show) next(last bool) []byte {
 	}
 	if n == 0 {
 		return nil
+	}
+	if s.before != nil {
+		s.before()
 	}
 	text := redact.Bytes(readable(s.new[:n]))
 	s.new = append([]byte(nil), s.new[n:]...)
@@ -113,19 +117,24 @@ type claudeShow struct {
 }
 
 func (c *claudeShow) Write(p []byte) (int, error) {
-	n := len(p)
+	c.line = lines(c.line, p, c.event)
+	return len(p), nil
+}
+
+// lines calls f with each line that p completes, and returns the start of the next one. rest is what the last call returned.
+func lines(rest, p []byte, f func([]byte)) []byte {
 	for {
 		i := bytes.IndexByte(p, '\n')
 		if i < 0 {
 			break
 		}
-		c.event(append(c.line, p[:i]...))
-		c.line, p = nil, p[i+1:]
+		f(append(rest, p[:i]...))
+		rest, p = nil, p[i+1:]
 	}
-	if len(c.line)+len(p) <= captureLimit {
-		c.line = append(c.line, p...)
+	if len(rest)+len(p) <= captureLimit {
+		rest = append(rest, p...)
 	}
-	return n, nil
+	return rest
 }
 
 func (c *claudeShow) event(line []byte) {

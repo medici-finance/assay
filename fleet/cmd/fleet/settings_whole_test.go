@@ -99,7 +99,7 @@ func TestWordsAboutAWrongSetting(t *testing.T) {
 		{"MAX_LOSSES", "0", "MAX_LOSSES" + count}, {"TRAIN_DEPTH", "0.5", "TRAIN_DEPTH" + count}, {"FORGE_PARALLEL", "1000001", "FORGE_PARALLEL" + count},
 		{"SHARED_CLAIM", "yes", `SHARED_CLAIM must be on or off, not "yes"`}, {"LISTEN", "8080", "LISTEN: address 8080: missing port in address"},
 		{"WORKER_NODE_SELECTOR", "pool", `WORKER_NODE_SELECTOR: "pool" is not key=value`}, {"WORKER_NODE_SELECTOR", "=jobs", `WORKER_NODE_SELECTOR: "=jobs" is not key=value`}, {"WORKER_NODE_SELECTOR", "a=b,", `WORKER_NODE_SELECTOR: "" is not key=value`},
-		{"MODEL_KEY", "", "MODEL_KEY is not set, and MODEL_LOGIN does not say that a subscription is used"}, {"MODEL_LOGIN", "both", `MODEL_LOGIN must be key or subscription, not "both"`},
+		{"MODEL_KEY", "", "MODEL_KEY is not set, and MODEL_LOGIN does not say that a subscription is used"}, {"MODEL_LOGIN", "both", `MODEL_LOGIN must be key, subscription or codex, not "both"`},
 		{"MODEL_KEY", "sk-ant-oat01-x", "MODEL_KEY holds the token of a subscription, which works in Claude Code only: set MODEL_LOGIN=subscription and store it as CLAUDE_CODE_OAUTH_TOKEN"},
 	} {
 		given(t, map[string]string{"WORKER_NODE_SELECTOR": "", c[0]: c[1]})

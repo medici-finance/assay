@@ -48,6 +48,7 @@ type PodSpec struct {
 	Env                      map[string]string
 	Labels                   map[string]string
 	LimitSecs                int
+	MemoryDir                string // a directory that is kept in memory only; "": none
 }
 
 // Client talks to the API server the pod runs in.
@@ -154,6 +155,11 @@ func (c *Client) Create(ctx context.Context, s PodSpec) error {
 			"volumes": []m{{"name": "work", "emptyDir": m{"sizeLimit": s.Disk}}, {"name": "tmp", "emptyDir": m{"sizeLimit": s.Disk}}},
 		}}
 	spec := pod["spec"].(m)
+	if s.MemoryDir != "" {
+		one := spec["containers"].([]m)[0]
+		one["volumeMounts"] = append(one["volumeMounts"].([]m), m{"name": "memory", "mountPath": s.MemoryDir})
+		spec["volumes"] = append(spec["volumes"].([]m), m{"name": "memory", "emptyDir": m{"medium": "Memory", "sizeLimit": "256Mi"}})
+	}
 	if s.RuntimeClass != "" {
 		spec["runtimeClassName"] = s.RuntimeClass
 	}

@@ -169,6 +169,20 @@ CREATE TABLE IF NOT EXISTS events (                    -- append-only history of
 );
 CREATE INDEX IF NOT EXISTS events_job ON events (job_id, id);
 
+-- The pool of Codex logins: who has which. The logins themselves are in OpenBao; nothing of them is ever written here.
+CREATE TABLE IF NOT EXISTS logins (
+  name    text PRIMARY KEY,
+  kind    text NOT NULL CHECK (kind IN ('chatgpt','key')),
+  state   text NOT NULL DEFAULT 'ok' CHECK (state IN ('ok','resting','refused','elsewhere')), -- what it is worth once nobody holds it
+  note    text NOT NULL DEFAULT '',                    -- why, in words
+  since   timestamptz NOT NULL DEFAULT now(),          -- of the state, or of the holder
+  until   timestamptz,                                 -- resting: when it may be used again
+  holder  bigint UNIQUE,                               -- the one attempt that has it, until its worker is gone and OpenBao knows it is free
+  marked  boolean NOT NULL DEFAULT false,              -- OpenBao has the reservation: only now may the worker get it
+  version int NOT NULL DEFAULT 0,                      -- of the secret, when the fleet last wrote or judged it
+  CHECK (holder IS NOT NULL OR NOT marked)
+);
+
 -- Later additions, made once: taking a table lock at every start could get in the way of a stop.
 DO $$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='jobs' AND column_name='brief_seen') THEN
@@ -189,6 +203,9 @@ DO $$ BEGIN
       ADD COLUMN merge_by    text NOT NULL DEFAULT '',     -- who said what may merge without a person; '' = nobody yet, so the operator is asked
       ADD COLUMN merge_at    timestamptz;
     UPDATE control SET merge_by='operator', merge_at=now() WHERE merge_mode='auto'; -- that was never the default
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='control' AND column_name='fleet_uid') THEN
+    ALTER TABLE control ADD COLUMN fleet_uid text NOT NULL DEFAULT replace(gen_random_uuid()::text,'-',''); -- names this fleet where another one could look
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='control_usd_check' AND conrelid='control'::regclass) THEN
     ALTER TABLE control ADD CONSTRAINT control_usd_check CHECK (daily_usd_cap >= 0 AND daily_usd_cap < 'NaN'); -- NaN is above every sum: no cap at all

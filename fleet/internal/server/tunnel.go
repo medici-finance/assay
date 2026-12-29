@@ -15,7 +15,7 @@ import (
 	"github.com/medici-finance/assay/fleet/internal/control"
 )
 
-// loginHost is the only address that the tunnel leads to.
+// loginHost is the only address that the tunnel leads to for Claude Code. For Codex see codex.Hosts.
 const loginHost = "api.anthropic.com:443"
 
 const (
@@ -23,9 +23,9 @@ const (
 	tunnelLook = 2 * time.Second // between two looks whether the attempt may still use the model
 )
 
-// tunnel carries the connection of Claude Code to Anthropic when the owner's subscription is used. It is encrypted from end to end, so
-// nothing is read or changed here, and the login is not seen. It is open to live builds and reviews only, leads to one address, and is
-// cut when the attempt ends or everything is stopped. Any controller may carry it: it needs the database, not the leader.
+// tunnel carries the connection of Claude Code to Anthropic when the owner's subscription is used, and that of Codex to OpenAI. It is
+// encrypted from end to end, so nothing is read or changed here, and the login is not seen. It is open to live builds and reviews only, leads
+// to the few addresses that the login is for, and is cut when the attempt ends or everything is stopped. Any controller may carry it: it needs the database, not the leader.
 func (s *Server) tunnel(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	_, basic, _ := strings.Cut(r.Header.Get("Proxy-Authorization"), " ")
@@ -37,7 +37,12 @@ func (s *Server) tunnel(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "model token needed", http.StatusProxyAuthRequired)
 		return
 	}
-	if s.Cfg.Login == "" || r.Host != loginHost {
+	may, err := s.mayReach(r, id)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	if !may {
 		http.Error(w, "this address is not open to workers", http.StatusForbidden)
 		return
 	}
@@ -63,10 +68,14 @@ func (s *Server) tunnel(w http.ResponseWriter, r *http.Request) {
 	if dial == nil {
 		dial = (&net.Dialer{Timeout: 10 * time.Second}).DialContext
 	}
-	out, err := dial(ctx, "tcp", loginHost)
+	out, err := dial(ctx, "tcp", r.Host)
 	if err != nil {
-		s.Log.Warn("Anthropic cannot be reached", "err", err)
-		http.Error(w, "Anthropic cannot be reached", http.StatusBadGateway)
+		whom := "Anthropic"
+		if s.C.Pool != nil {
+			whom = "OpenAI"
+		}
+		s.Log.Warn(whom+" cannot be reached", "host", r.Host, "err", err)
+		http.Error(w, whom+" cannot be reached", http.StatusBadGateway)
 		return
 	}
 	defer func() { _ = out.Close() }()
@@ -125,7 +134,7 @@ func (s *Server) budget(ctx context.Context) (usd float64, err error) {
 
 // used records what a run of Claude Code on the subscription used, as the worker tells it, and answers with what is left of the day.
 func (s *Server) used(w http.ResponseWriter, r *http.Request, id int64) error {
-	if s.Cfg.Login == "" {
+	if s.Cfg.Login == "" && s.C.Pool == nil {
 		http.Error(w, "only for a fleet that uses a subscription", http.StatusForbidden)
 		return nil
 	}
@@ -148,19 +157,15 @@ func (s *Server) used(w http.ResponseWriter, r *http.Request, id int64) error {
 		http.Error(w, "usage: unknown problem", http.StatusBadRequest)
 		return nil
 	}
+	if s.C.Pool != nil {
+		return s.usedCodex(w, r, id, u)
+	}
 	model := s.C.Cfg.Model
 	if model == "" {
 		model = defaultModel
 	}
-	if u.USD > 0 || u.In > 0 || u.Out > 0 {
-		tag, err := s.C.DB.Exec(r.Context(), `INSERT INTO usage (at,job_id,attempt_id,model,input_tokens,output_tokens,usd) SELECT clock_timestamp(),job_id,id,$2,$3,$4,$5::float8 FROM attempts WHERE id=$1`,
-			id, model, u.In, u.Out, u.USD)
-		if err != nil {
-			return err
-		}
-		if tag.RowsAffected() == 0 {
-			return control.ErrGone
-		}
+	if err := s.book(r.Context(), id, model, u.In, u.Out, u.USD); err != nil {
+		return err
 	}
 	// All workers have the same login: nobody else need find out, and the job is not to blame.
 	if u.Problem == api.LoginRefused {
@@ -176,6 +181,18 @@ func (s *Server) used(w http.ResponseWriter, r *http.Request, id int64) error {
 		return err
 	}
 	return reply(w, api.Left{USD: left})
+}
+
+func (s *Server) book(ctx context.Context, attempt int64, model string, in, out int64, usd float64) error {
+	if usd <= 0 && in <= 0 && out <= 0 {
+		return nil
+	}
+	tag, err := s.C.DB.Exec(ctx, `INSERT INTO usage (at,job_id,attempt_id,model,input_tokens,output_tokens,usd) SELECT clock_timestamp(),job_id,id,$2,$3,$4,$5::float8 FROM attempts WHERE id=$1`,
+		attempt, model, in, out, usd)
+	if err == nil && tag.RowsAffected() == 0 {
+		err = control.ErrGone
+	}
+	return err
 }
 
 // PlanNote is what the owner has to know about the subscription, "" when all is well.

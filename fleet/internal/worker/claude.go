@@ -77,18 +77,27 @@ func (a *claudeAgent) ask(ctx context.Context, prompt string) (string, error) {
 		return "", errors.New("a subscription needs a model-only token from the controller (model_token)")
 	}
 	a.said += prompt + "\n"
-	var answer string
+	answer, err := a.w.persist(ctx, a.said, a.once)
+	if err != nil {
+		return "", err
+	}
+	a.said += "\nYour answer was:\n" + answer + "\n\n"
+	return answer, nil
+}
+
+// persist lets an outside agent answer what was said so far, and starts it again after a failure that may pass (a statusError).
+func (w *worker) persist(ctx context.Context, said string, once func(ctx context.Context, say string) (string, error)) (answer string, err error) {
 	var final error // retry would repeat it
 	first := true
-	err := a.w.retry(ctx, func() error {
-		say := a.said
-		if !first && a.w.spec.Kind == "build" {
+	err = w.retry(ctx, func() error {
+		say := said
+		if !first && w.spec.Kind == "build" {
 			say += "\nAn earlier run was cut short. What it had changed is still in the working tree: look at that first and go on from there.\n"
 		}
 		first = false
 		var err error
 		var again *statusError
-		if answer, err = a.once(ctx, say); err != nil && !errors.As(err, &again) {
+		if answer, err = once(ctx, say); err != nil && !errors.As(err, &again) {
 			final = err
 			return nil
 		}
@@ -96,13 +105,12 @@ func (a *claudeAgent) ask(ctx context.Context, prompt string) (string, error) {
 	})
 	if final != nil {
 		// retry took it for an answer, and forgot what it had been waiting for.
-		a.w.waiting.Store(errors.Is(final, errDayOver))
+		w.waiting.Store(errors.Is(final, errDayOver))
 		return "", final
 	}
 	if err != nil {
 		return "", err
 	}
-	a.said += "\nYour answer was:\n" + answer + "\n\n"
 	return answer, nil
 }
 
@@ -155,32 +163,40 @@ func (a *claudeAgent) once(ctx context.Context, say string) (string, error) {
 
 // report tells the controller what a run used and learns what is left of the day.
 func (a *claudeAgent) report(ctx context.Context, u api.Usage) error {
+	left, err := a.w.reportUse(ctx, u)
+	if err == nil {
+		a.budget = left.USD
+	}
+	return err
+}
+
+func (w *worker) reportUse(ctx context.Context, u api.Usage) (left api.Left, err error) {
 	body, err := json.Marshal(u)
 	if err != nil {
-		return err
+		return left, err
 	}
-	return a.w.retry(ctx, func() error {
-		b, err := a.w.call(ctx, http.MethodPost, "/attempt/usage", "application/json", body, time.Minute)
+	err = w.retry(ctx, func() error {
+		b, err := w.call(ctx, http.MethodPost, "/attempt/usage", "application/json", body, time.Minute)
 		if err != nil {
 			return err
 		}
-		var left api.Left
-		if err := json.Unmarshal(b, &left); err != nil {
-			return err
-		}
-		a.budget = left.USD
-		return nil
+		return json.Unmarshal(b, &left)
 	})
+	return left, err
 }
 
-// holdsLogin says whether what the work adds contains the subscription's login, which would then be sent on for others to read: in a file,
-// in its name or in the target of a link. A diff shows all three.
+// holdsLogin says whether what the work adds contains the login, or one that it had before it was renewed, which would then be sent on for
+// others to read: in a file, in its name or in the target of a link. A diff shows all three.
 func (w *worker) holdsLogin(ctx context.Context, commit string) (bool, error) {
-	if w.spec.Login == "" {
+	secrets := w.login.all()
+	if w.spec.Login != "" {
+		secrets = append(secrets, w.spec.Login)
+	}
+	if len(secrets) == 0 {
 		return false, nil
 	}
 	const look = `git diff -a --no-color --no-ext-diff --no-textconv --no-renames "$1" "$2" | grep -c -a -F -f <(printf '%s\n' "$LOGIN") >/dev/null; s=("${PIPESTATUS[@]}"); [ "${s[0]}" = 0 ] || exit 2; exit "${s[1]}"`
-	env := append(w.childEnv(), "GIT_CONFIG_NOSYSTEM=1", "LOGIN="+w.spec.Login)
+	env := append(w.childEnv(), "GIT_CONFIG_NOSYSTEM=1", "LOGIN="+strings.Join(secrets, "\n"))
 	res, err := w.procs.run(ctx, command{dir: w.repo, env: env, argv: []string{"bash", "-c", look, "bash", w.spec.Base, commit}})
 	if err != nil {
 		return false, err

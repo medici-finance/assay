@@ -125,6 +125,10 @@ func (s *Server) model(count bool) func(http.ResponseWriter, *http.Request, int6
 		if !a.live || a.stopped {
 			return control.ErrGone
 		}
+		if s.C.Pool != nil {
+			modelError(w, http.StatusForbidden, "permission_error", "this fleet's workers run Codex, which speaks to OpenAI itself")
+			return nil
+		}
 		if s.Cfg.Login != "" {
 			modelError(w, http.StatusForbidden, "permission_error", "this fleet uses a subscription, which works through Claude Code only")
 			return nil

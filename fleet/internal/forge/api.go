@@ -23,6 +23,7 @@ import (
 type api struct {
 	repo string
 	c    *forgechange.Landing
+	ask  func(ctx context.Context, path string, out any) error // reads what that library has no call for
 }
 
 type both struct {
@@ -52,7 +53,15 @@ func New(s Site, token TokenSource) (Forge, error) {
 	if err != nil {
 		return nil, err
 	}
-	f := both{api{s.Repo, c}, newGit(s, token)}
+	own := newREST(s.API)
+	own.hc.Transport = tr
+	f := both{api{s.Repo, c, func(ctx context.Context, path string, out any) error {
+		tok, err := token.Token(ctx)
+		if err != nil {
+			return err
+		}
+		return own.do(ctx, tok, http.MethodGet, path, nil, out)
+	}}, newGit(s, token)}
 	if s.Kind == GitLab {
 		return &gitLab{f}, nil
 	}
@@ -107,6 +116,30 @@ func (g *gitHub) Who(ctx context.Context) (Account, error) {
 		err = nil // then the number stays unknown
 	}
 	return Account{Login: login, Number: user.ID}, err
+}
+
+// Private says whether only invited people can read the repository. False with no error is a definite no.
+func (g *gitHub) Private(ctx context.Context) (bool, error) {
+	var repo struct {
+		Private *bool `json:"private"`
+	}
+	err := g.ask(ctx, "/repos/"+g.api.repo, &repo)
+	if err == nil && repo.Private == nil {
+		err = errors.New("the forge did not say whether the repository is private")
+	}
+	return err == nil && *repo.Private, err
+}
+
+// Private of GitLab: an internal project can be read by everyone who has an account there, so it is not private.
+func (g *gitLab) Private(ctx context.Context) (bool, error) {
+	var project struct {
+		Visibility string `json:"visibility"`
+	}
+	err := g.ask(ctx, "/api/v4/projects/"+url.PathEscape(g.api.repo), &project)
+	if err == nil && project.Visibility == "" {
+		err = errors.New("the forge did not say whether the project is private")
+	}
+	return err == nil && project.Visibility == "private", err
 }
 
 func credentialOr(err error) error {

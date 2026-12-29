@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/medici-finance/assay/fleet/internal/api"
+	"github.com/medici-finance/assay/fleet/internal/bao"
 	"github.com/medici-finance/assay/fleet/internal/bodycap"
 	"github.com/medici-finance/assay/fleet/internal/brief"
 	"github.com/medici-finance/assay/fleet/internal/control"
@@ -45,6 +46,7 @@ fleet approve JOB HEAD           let this exact commit land
 fleet release JOB | cancel JOB   let a held or failed job go on | end a job
 fleet set NAME=VALUE...          max_workers, writes_per_hour, daily_usd_cap, intake (off|on), and merge_mode: what may
                                  merge without a person, approve (nothing) or auto (low-risk jobs)
+fleet codex ...                  the pool of Codex logins: add, renew, list, remove, release. A login is read from stdin
 fleet briefs ...                 read briefs: "import --dir D --json" makes the file that submit takes
 
 The owner's commands read FLEET_URL (default http://127.0.0.1:8080) and OPERATOR_TOKEN.
@@ -106,6 +108,8 @@ func main() {
 				_, _ = fmt.Fprintln(stderr, "left out:", l)
 			}
 		}
+	case "codex":
+		err = codexCommand(ctx, args, os.Stdin, os.Stdout)
 	case "approve", "release", "cancel":
 		if len(args) == 0 || cmd == "approve" && len(args) != 2 {
 			err = errors.New("which job?")
@@ -407,10 +411,24 @@ func settings() (need map[string]string, cfg control.Config, scfg server.Config,
 		if need["MODEL_URL"] != "https://api.anthropic.com" {
 			errs = append(errs, errors.New("a subscription works with Anthropic only: MODEL_URL must be https://api.anthropic.com"))
 		}
+	case "codex":
+		scfg.ModelKey = ""
+		pool := poolConfig()
+		_, err := bao.New(pool)
+		errs, cfg.Pool = append(errs, err), &pool
+		if v := os.Getenv("CODEX_RUNS_PER_DAY"); v != "" {
+			cfg.CodexRuns = count("CODEX_RUNS_PER_DAY", "")
+		}
+		if cfg.WorkerEnv["FLEET_AGENT_CMD"] != "" {
+			errs = append(errs, errors.New("with MODEL_LOGIN=codex the workers run Codex: leave WORKER_ENV_FLEET_AGENT_CMD empty"))
+		}
+		errs = append(errs, scfg.SetCodex(cfg.Model, os.Getenv("MODEL_PRICES"), cfg.CodexRuns))
 	default:
-		errs = append(errs, fmt.Errorf("MODEL_LOGIN must be key or subscription, not %q", v))
+		errs = append(errs, fmt.Errorf("MODEL_LOGIN must be key, subscription or codex, not %q", v))
 	}
-	errs = append(errs, scfg.SetModel(cfg.Model, os.Getenv("MODEL_PRICES"), os.Getenv("MODEL_BETAS")))
+	if cfg.Pool == nil {
+		errs = append(errs, scfg.SetModel(cfg.Model, os.Getenv("MODEL_PRICES"), os.Getenv("MODEL_BETAS")))
+	}
 	if err := errors.Join(errs...); err != nil {
 		return fail(err)
 	}
@@ -452,7 +470,13 @@ func controller(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	c := control.New(control.Deps{Cfg: cfg, DB: db, Pods: pods, Mirror: mirror, Log: log, Reviewer: reviewer,
+	var pool *bao.Client
+	if cfg.Pool != nil {
+		if pool, err = bao.New(*cfg.Pool); err != nil {
+			return err
+		}
+	}
+	c := control.New(control.Deps{Pool: pool, Cfg: cfg, DB: db, Pods: pods, Mirror: mirror, Log: log, Reviewer: reviewer,
 		Forge: lands})
 	srv := server.NewHTTP(need["LISTEN"], (&server.Server{C: c, Cfg: scfg, Log: log}).Handler())
 	failed := make(chan error, 1)

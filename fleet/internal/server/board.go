@@ -33,10 +33,11 @@ const stateSQL = `SELECT json_build_object(
  'forge', json_build_object('kind',$2::text,'page',$3::text,'note',$4::text),
  'repo', $7::text,
  'plan', json_build_object('on',$5::boolean,'note',$6::text),
+ 'pool', json_build_object('on',$8::boolean,'note',$9::text,'logins',` + loginsSQL + `),
  'stop', (SELECT json_build_object('at',max(at)) FROM events WHERE kind='stop'))::text`
 
 func (s *Server) state(w http.ResponseWriter, r *http.Request) error {
-	return s.sql(w, r, stateSQL, s.C.Reviewer != nil, s.C.Cfg.Site.Kind, s.C.Cfg.Site.Page(), s.C.AccountNote(), s.Cfg.Login != "", s.PlanNote(), s.C.Cfg.Repo)
+	return s.sql(w, r, stateSQL, s.C.Reviewer != nil, s.C.Cfg.Site.Kind, s.C.Cfg.Site.Page(), s.C.AccountNote(), s.Cfg.Login != "", s.PlanNote(), s.C.Cfg.Repo, s.C.Pool != nil, s.C.PoolNote())
 }
 
 func (s *Server) job(w http.ResponseWriter, r *http.Request) error {

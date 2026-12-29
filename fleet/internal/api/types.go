@@ -7,7 +7,7 @@ import "github.com/medici-finance/assay/statusgen/fact"
 type Check = fact.Check
 
 // Spec is everything a worker is told. It never contains a forge key or a model key. Login is there only when the owner chose to use a
-// subscription, and never for a check.
+// subscription, and never for a check; so is Codex, a login out of the owner's pool.
 type Spec struct {
 	Attempt    int64   `json:"attempt"`
 	Job        int64   `json:"job"`
@@ -29,6 +29,7 @@ type Spec struct {
 	ModelToken string  `json:"model_token,omitempty"` // good for /model/ only: what an outside agent may be given
 	Login      string  `json:"login,omitempty"`       // build and review: the subscription's token for Claude Code
 	BudgetUSD  float64 `json:"budget_usd,omitempty"`  // with Login: what is left of today's budget
+	Codex      string  `json:"codex,omitempty"`       // build and review: the auth.json of a login for Codex, which this attempt alone has
 	LeaseSecs  int     `json:"lease_seconds"`
 	LimitSecs  int     `json:"limit_seconds"`
 	Old        *Old    `json:"old,omitempty"` // check: how to run the same rows without the change, and with the scripts as they were
@@ -66,15 +67,19 @@ type Result struct {
 	Notes   string      `json:"notes,omitempty"` // check: what no check notices or nobody could try, for whoever reviews the job next
 }
 
-// Usage is what one run of Claude Code on a subscription used, by its own account and at list prices.
+// Usage is what one run of Claude Code on a subscription used, by its own account and at list prices, or one run of Codex, which knows no price.
 type Usage struct {
 	USD     float64 `json:"usd"`
 	In      int64   `json:"input_tokens"`
 	Out     int64   `json:"output_tokens"`
-	Problem string  `json:"problem,omitempty"` // LoginRefused or PlanUsedUp
+	Cached  int64   `json:"cached_tokens,omitempty"` // Codex: the part of In that was read from the cache
+	Write   int64   `json:"write_tokens,omitempty"`  // Codex: the part of In that was written to it
+	Problem string  `json:"problem,omitempty"`       // LoginRefused or PlanUsedUp
+	Until   int64   `json:"until,omitempty"`         // Codex, PlanUsedUp: when the limit ends, in Unix seconds; 0 is not known
+	Why     string  `json:"why,omitempty"`           // Codex: what it said about it
 }
 
-// Problems with a subscription that the owner has to know.
+// Problems with a login that the owner has to know.
 const (
 	LoginRefused = "login"
 	PlanUsedUp   = "limit"
@@ -82,13 +87,17 @@ const (
 
 // Left is the reply to POST /attempt/usage: what is left of today's budget.
 type Left struct {
-	USD float64 `json:"usd"`
+	USD  float64 `json:"usd"`
+	Over bool    `json:"over,omitempty"` // Codex: nothing is left. Without a price for the model nobody can say, and it stays false
 }
 
 // Heartbeat is the reply to POST /attempt/heartbeat.
 type Heartbeat struct {
 	Stop bool `json:"stop"`
 }
+
+// LoginDir is where a worker keeps the login of Codex: in memory, never on a disk. Not under /tmp, where Codex would not put its helpers.
+const LoginDir = "/login"
 
 // ShowLimit is how much of what a worker says is kept for the board.
 const ShowLimit = 32 << 10

@@ -31,6 +31,7 @@ type Config struct {
 	URL      string // FLEET_URL
 	Token    string // FLEET_TOKEN
 	Dir      string // WORKDIR, holds the checkout; emptied at start and before every check row
+	LoginDir string // FLEET_LOGIN_DIR: a directory in memory, for the login of Codex
 	AgentCmd string // FLEET_AGENT_CMD: run this instead of the built-in agent
 
 	Beat       time.Duration // between heartbeats
@@ -44,7 +45,7 @@ type Config struct {
 // ConfigFromEnv reads the environment and removes the token from it.
 func ConfigFromEnv() Config {
 	c := Config{URL: os.Getenv("FLEET_URL"), Token: os.Getenv("FLEET_TOKEN"), Dir: os.Getenv("WORKDIR"),
-		AgentCmd: os.Getenv("FLEET_AGENT_CMD")}
+		AgentCmd: os.Getenv("FLEET_AGENT_CMD"), LoginDir: os.Getenv("FLEET_LOGIN_DIR")}
 	_ = os.Unsetenv("FLEET_TOKEN")
 	return c
 }
@@ -114,6 +115,7 @@ type worker struct {
 	http    *http.Client
 	procs   procs
 	show    show
+	login   *codexLogin             // of Codex; nil without one
 	aloud   bool                    // check: what the row that runs prints is shown
 	over    context.CancelCauseFunc // ends the attempt
 	lease   atomic.Int64            // time.Duration
@@ -167,6 +169,14 @@ func Run(ctx context.Context, cfg Config) error {
 		return stopCause(life, err)
 	}
 	redact.Hide(w.spec.Login)
+	if w.spec.Codex != "" {
+		if w.login, err = w.newLogin(w.spec.Codex); err != nil {
+			return err
+		}
+		w.spec.Codex = ""
+		w.show.before = func() { w.login.look() }
+		go w.login.watch(life)
+	}
 	if w.spec.LeaseSecs <= 0 {
 		return errors.New("spec has no lease")
 	}
@@ -200,6 +210,7 @@ func Run(ctx context.Context, cfg Config) error {
 		a = answer{err: context.Cause(work)} // whatever failed then, failed because of it
 	}
 	w.procs.killAll()
+	w.login.finish(life)
 	if a.err != nil {
 		w.show.say("ended without a result: %v", a.err)
 	} else {

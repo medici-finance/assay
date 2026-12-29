@@ -132,7 +132,7 @@ func (s *Server) routes() []route {
 	}
 	root, _ := fs.Sub(ui, "ui")
 	files := http.FileServerFS(root)
-	return []route{
+	return append(s.codexRoutes(op), []route{
 		{"GET /healthz", anyone, func(w http.ResponseWriter, r *http.Request, _ int64) error {
 			ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 			defer cancel()
@@ -164,6 +164,7 @@ func (s *Server) routes() []route {
 		{"POST /attempt/checkpoint", worker, s.upload(true)},
 		{"POST /attempt/result", worker, s.upload(false)},
 		{"POST /attempt/usage", worker, s.used},
+		{"POST /attempt/login", worker, s.login},
 		{"POST /attempt/show", worker, s.show},
 		{"/git/repo/", worker, s.git},
 		{"POST /model/v1/messages", model, s.model(false)},
@@ -253,7 +254,7 @@ func (s *Server) routes() []route {
 			files.ServeHTTP(w, r)
 			return nil
 		}},
-	}
+	}...)
 }
 
 func bearer(r *http.Request) string {
@@ -371,6 +372,11 @@ func (s *Server) spec(w http.ResponseWriter, r *http.Request, id int64) error {
 	}
 	if kind != "check" {
 		spec.ModelToken = s.C.ModelToken(id)
+		if s.C.Pool != nil {
+			if spec.Codex, err = s.C.LoginFor(r.Context(), id); err != nil {
+				return err
+			}
+		}
 		if s.Cfg.Login != "" {
 			spec.Login = s.Cfg.Login
 			if spec.BudgetUSD, err = s.budget(r.Context()); err != nil {

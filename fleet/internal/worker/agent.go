@@ -34,6 +34,9 @@ type agent interface {
 
 func (w *worker) newAgent(role string) agent {
 	system := systemPrompt(role)
+	if w.login != nil {
+		return &codexAgent{w: w, system: system}
+	}
 	if w.spec.Login != "" {
 		return &claudeAgent{w: w, system: system, budget: w.spec.BudgetUSD}
 	}

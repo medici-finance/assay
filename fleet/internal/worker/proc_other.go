@@ -21,3 +21,5 @@ func kill(int) {}
 func reap(int) {}
 
 func descendants(map[int]bool) []procInfo { return nil }
+
+func inMemory(string) error { return errors.New("it is not known to be kept in memory") }

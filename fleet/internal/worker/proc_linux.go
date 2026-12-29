@@ -157,3 +157,15 @@ func descendants(skip map[int]bool) []procInfo {
 	walk(os.Getpid())
 	return out
 }
+
+// inMemory says whether what is written to dir stays off every disk.
+func inMemory(dir string) error {
+	var s syscall.Statfs_t
+	if err := syscall.Statfs(dir, &s); err != nil {
+		return err
+	}
+	if t := int64(s.Type) & 0xffffffff; t != 0x01021994 && t != 0x858458f6 { // tmpfs, ramfs
+		return errors.New("it is not kept in memory")
+	}
+	return nil
+}

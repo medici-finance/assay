@@ -93,6 +93,11 @@ func (w *worker) build(ctx context.Context) (*api.Result, error) {
 	_, err := w.newAgent("build").ask(ctx, jobPrompt(w.spec))
 	stopSaving()
 	<-saved
+	if errors.Is(err, errOtherLogin) { // whoever goes on does not start from nothing
+		if cerr := w.checkpoint(ctx, new(string)); cerr != nil {
+			log.Print("worker: checkpoint: ", cerr)
+		}
+	}
 	var ae agentError
 	if errors.As(err, &ae) {
 		return wrong("%s", ae), nil
@@ -109,7 +114,7 @@ func (w *worker) build(ctx context.Context) (*api.Result, error) {
 	if err == nil {
 		var leak bool
 		if leak, err = w.holdsLogin(ctx, commit); leak {
-			return wrong("the work holds the login of the fleet's subscription; it was not sent on"), nil
+			return wrong("%s", w.leakText()), nil
 		}
 	}
 	if err == nil {
@@ -140,29 +145,43 @@ func (w *worker) checkpoints(ctx context.Context) {
 			return
 		case <-time.After(w.cfg.Checkpoint):
 		}
-		commit, tree, err := w.snapshot(ctx, "WIP: "+w.spec.Title)
-		if errors.Is(err, errNoChange) || err == nil && tree == last {
-			continue
-		}
-		var data []byte
-		if err == nil {
-			var leak bool
-			if leak, err = w.holdsLogin(ctx, commit); leak {
-				err = errors.New("the work holds the login of the fleet's subscription; it was not sent on")
-			}
-		}
-		if err == nil {
-			data, err = w.bundle(ctx, commit)
-		}
-		if err == nil {
-			_, err = w.call(ctx, http.MethodPost, "/attempt/checkpoint", "application/octet-stream", data, time.Minute)
-		}
-		if err == nil {
-			last = tree
-		} else if ctx.Err() == nil {
+		if err := w.checkpoint(ctx, &last); err != nil && ctx.Err() == nil {
 			log.Print("worker: checkpoint: ", err)
 		}
 	}
+}
+
+// checkpoint saves the working tree unless it is the one that was saved last.
+func (w *worker) checkpoint(ctx context.Context, last *string) error {
+	commit, tree, err := w.snapshot(ctx, "WIP: "+w.spec.Title)
+	if errors.Is(err, errNoChange) || err == nil && tree == *last {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	leak, err := w.holdsLogin(ctx, commit)
+	if leak {
+		err = errors.New(w.leakText())
+	}
+	if err != nil {
+		return err
+	}
+	data, err := w.bundle(ctx, commit)
+	if err == nil {
+		_, err = w.call(ctx, http.MethodPost, "/attempt/checkpoint", "application/octet-stream", data, time.Minute)
+	}
+	if err == nil {
+		*last = tree
+	}
+	return err
+}
+
+func (w *worker) leakText() string {
+	if w.login != nil {
+		return "the work holds the login of Codex that this worker was given; it was not sent on"
+	}
+	return "the work holds the login of the fleet's subscription; it was not sent on"
 }
 
 type verdict struct {

@@ -61,7 +61,7 @@ func Hide(values ...string) {
 	mu.Lock()
 	defer mu.Unlock()
 	add := func(v string) {
-		if len(v) >= 8 { // a shorter one would tear ordinary words apart
+		if len(v) >= 8 && !slices.Contains(hidden, v) { // a shorter one would tear ordinary words apart
 			hidden = append(hidden, v)
 		}
 	}

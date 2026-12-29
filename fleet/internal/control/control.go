@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/medici-finance/assay/fleet/internal/api"
+	"github.com/medici-finance/assay/fleet/internal/bao"
 	"github.com/medici-finance/assay/fleet/internal/brief"
 	"github.com/medici-finance/assay/fleet/internal/forge"
 	"github.com/medici-finance/assay/fleet/internal/gitx"
@@ -51,6 +52,8 @@ type Config struct {
 	Claim         string        // this repository's short name in the claims shared with the old tools; "": take none
 	DataClass     string        // class of the jobs that intake makes; "" is real
 	IntakeGap     time.Duration // least time between two intake passes
+	Pool          *bao.Config   // where the logins of Codex are; nil: builds and reviews do not run with Codex
+	CodexRuns     int           // builds and reviews that may start in a day when the model of Codex has no known price; 0: money is counted
 	Principal     string        // roster name of the person for whom the reviewer acts
 	WorkerEnv     map[string]string
 	// Protected returns why a set of changed paths needs the owner, or "".
@@ -69,6 +72,8 @@ type Deps struct {
 	Forge  forge.Forge
 	Mirror gitx.Repo
 	Log    *slog.Logger
+	// Where the logins of Codex are kept. Nil: builds and reviews do not run with Codex.
+	Pool *bao.Client
 	// Who approves pull requests. It may not be the identity behind Forge, which lands code.
 	// Nil: nothing is approved on the forge, and what is owed stays in the database.
 	Reviewer *Identity
@@ -99,6 +104,8 @@ type Controller struct {
 	accountNote atomic.Pointer[string]
 	badReviewer atomic.Bool // the reviewer is the wrong account
 
+	logins logins
+
 	watch    time.Duration   // how often the stop is read when nobody says that it changed
 	go_      context.Context // forge writes run under this; a stop cancels it
 	cancelGo context.CancelFunc
@@ -109,8 +116,11 @@ type Controller struct {
 
 // New makes a controller that is not yet running.
 func New(d Deps) *Controller {
-	c := &Controller{Deps: d, watch: api.StopLook, wake: make(chan struct{}, 1), inflight: map[string]bool{}, landed: map[string]string{}}
+	c := &Controller{Deps: d, logins: logins{poke: make(chan struct{}, 1)}, watch: api.StopLook, wake: make(chan struct{}, 1), inflight: map[string]bool{}, landed: map[string]string{}}
 	c.go_, c.cancelGo = context.WithCancel(context.Background())
+	if d.Pool != nil {
+		d.Pool.Warn = func(msg string, err error) { d.Log.Warn(msg, "err", err) }
+	}
 	return c
 }
 
@@ -135,6 +145,9 @@ func (c *Controller) Run(ctx context.Context) error {
 	go func() { defer wg.Done(); c.watchStop(ctx) }()
 	wg.Add(1)
 	go func() { defer wg.Done(); c.accounts(ctx) }()
+	if c.Pool != nil {
+		wg.Go(func() { c.watchRepo(ctx) })
+	}
 	if c.Cfg.Self != "" {
 		wg.Add(1)
 		go func() { defer wg.Done(); c.warm(ctx) }()
@@ -281,6 +294,9 @@ func (c *Controller) lead(ctx context.Context) error {
 	var wg sync.WaitGroup
 	defer wg.Wait()
 	defer cancel()
+	if c.Pool != nil {
+		wg.Go(func() { c.keepLogins(ctx) })
+	}
 	t := time.NewTicker(time.Second)
 	defer t.Stop()
 	for {
@@ -333,18 +349,19 @@ type liveAttempt struct {
 	kind, pod   string
 	age, silent float64
 	ran         bool
+	waits       bool // for its login: until OpenBao has the reservation there is no pod
 }
 
 // pods compares live attempts with the pods that exist, and repairs the difference in either direction.
 func (c *Controller) pods(ctx context.Context) error {
 	// Attempts are read before pods: an attempt made after the pod list would look as if its pod were missing.
 	rows, err := c.DB.Query(ctx, `SELECT id, job_id, kind, pod, extract(epoch FROM now()-started_at)::float8,
-		extract(epoch FROM now()-seen_at)::float8, running_at IS NOT NULL FROM attempts WHERE live`)
+		extract(epoch FROM now()-seen_at)::float8, running_at IS NOT NULL, coalesce((SELECT NOT marked FROM logins WHERE holder=attempts.id),false) FROM attempts WHERE live`)
 	if err != nil {
 		return err
 	}
 	live, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (a liveAttempt, err error) {
-		return a, r.Scan(&a.id, &a.job, &a.kind, &a.pod, &a.age, &a.silent, &a.ran)
+		return a, r.Scan(&a.id, &a.job, &a.kind, &a.pod, &a.age, &a.silent, &a.ran, &a.waits)
 	})
 	if err != nil {
 		return err
@@ -362,6 +379,11 @@ func (c *Controller) pods(ctx context.Context) error {
 		p, ok := byName[a.pod]
 		delete(byName, a.pod)
 		switch {
+		case a.waits:
+			if a.age > c.Cfg.StartLimit.Seconds() {
+				_, err := c.DB.Exec(ctx, `UPDATE attempts SET refused=true WHERE id=$1`, a.id)
+				errs = append(errs, err, c.Lose(ctx, a.id, "no login could be reserved: "+c.loginTrouble()))
+			}
 		case !ok && !a.ran:
 			// Chosen but never started: the controller died in between, or the cluster refused. Creating is repeatable.
 			err := c.create(ctx, a.id, a.job, a.kind, a.pod)
@@ -448,6 +470,9 @@ func (c *Controller) Lose(ctx context.Context, attempt int64, why string) error 
 		if to == state {
 			return nil
 		}
+		if refused && c.Pool != nil {
+			why = "" // the job waits for a login like any other, and explain says so
+		}
 		return store.Move(ctx, tx, job, state, to, "controller", why)
 	})
 }
@@ -470,9 +495,29 @@ func (c *Controller) explain(ctx context.Context) error {
 		return err
 	}
 	// Said only where no other reason stands, and taken back when there is budget again.
-	_, err = c.DB.Exec(ctx, `UPDATE jobs j SET reason=CASE WHEN b.out THEN $1 ELSE '' END FROM (SELECT `+noBudget+` AS out FROM control) b
-		WHERE j.state IN ('queued','reviewing') AND j.reason=CASE WHEN b.out THEN '' ELSE $1 END`, budgetReason)
+	over, reason := c.dayOver()
+	_, err = c.DB.Exec(ctx, `UPDATE jobs j SET reason=CASE WHEN b.out THEN $1 ELSE '' END FROM (SELECT `+over+` AS out FROM control) b
+		WHERE j.state IN ('queued','reviewing') AND j.reason=CASE WHEN b.out THEN '' ELSE $1 END`, reason)
+	if err != nil || c.Pool == nil {
+		return err
+	}
+	why, err := c.whyNoLogin(ctx)
+	if err != nil {
+		return err
+	}
+	_, err = c.DB.Exec(ctx, `UPDATE jobs j SET reason=n.why FROM (SELECT id, CASE WHEN EXISTS (SELECT 1 FROM attempts a WHERE a.job_id=jobs.id AND a.live) THEN '' ELSE $1 END AS why
+		FROM jobs WHERE state IN ('queued','reviewing') AND (reason='' OR starts_with(reason,$2))) n WHERE j.id=n.id AND j.reason<>n.why`, why, waitsForLogin)
 	return err
+}
+
+// dayOver is the question whether today's budget is used up, and what waiting jobs are told then. Without a price there is no money to
+// count, and attempts are counted.
+func (c *Controller) dayOver() (sql, reason string) {
+	if c.Pool != nil && c.Cfg.CodexRuns > 0 {
+		return fmt.Sprintf(`(SELECT count(*) FROM attempts WHERE kind<>'check' AND (running_at>=date_trunc('day',now()) OR live AND running_at IS NULL))>=%d`, c.Cfg.CodexRuns),
+			fmt.Sprintf("Waits for tomorrow: the %d builds and reviews that may start in a day have started", c.Cfg.CodexRuns)
+	}
+	return noBudget, budgetReason
 }
 
 // dispatch fills free slots. Work closest to landing goes first: finishing is the limit, not starting. Only a job that was given a priority
@@ -480,15 +525,16 @@ func (c *Controller) explain(ctx context.Context) error {
 func (c *Controller) dispatch(ctx context.Context) error {
 	// Asked before the transaction: the stop must never wait for the forge. Without it, reviews and checks still go on.
 	main, mainErr := c.Main(ctx)
+	over, _ := c.dayOver()
 	for {
 		var id, job int64
-		var kind, pod string
+		var kind, pod, login string
 		err := c.DB.Tx(ctx, func(tx pgx.Tx) error {
 			var stopped bool
 			var limit, live, starting int
 			var broke bool
 			// Shares the row with the stop: either this commits first and the stop ends the attempt, or it sees the stop.
-			if err := tx.QueryRow(ctx, `SELECT stopped, max_workers, `+noBudget+` OR `+noLogin+` FROM control FOR SHARE`).Scan(&stopped, &limit, &broke); err != nil {
+			if err := tx.QueryRow(ctx, `SELECT stopped, max_workers, `+over+` OR `+noLogin+` FROM control FOR SHARE`).Scan(&stopped, &limit, &broke); err != nil {
 				return err
 			}
 			if err := tx.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE running_at IS NULL) FROM attempts WHERE live`).Scan(&live, &starting); err != nil {
@@ -496,6 +542,13 @@ func (c *Controller) dispatch(ctx context.Context) error {
 			}
 			if stopped || live >= limit || c.Cfg.MaxStarting > 0 && starting >= c.Cfg.MaxStarting {
 				return nil
+			}
+			if c.Pool != nil && !broke {
+				var err error
+				if login, err = c.freeLogin(ctx, tx); err != nil {
+					return err
+				}
+				broke = login == ""
 			}
 			var state, subject string
 			err := tx.QueryRow(ctx, `
@@ -536,10 +589,22 @@ func (c *Controller) dispatch(ctx context.Context) error {
 			if err := tx.QueryRow(ctx, `INSERT INTO attempts (job_id,kind,n,subject,pod) VALUES ($1,$2,$3,$4,$5) RETURNING id`, job, kind, n, subject, pod).Scan(&id); err != nil {
 				return err
 			}
+			if kind == "check" {
+				login = ""
+			}
+			if login != "" {
+				if _, err := tx.Exec(ctx, `UPDATE logins SET holder=$2, marked=false, state='ok', note='', until=NULL, since=now() WHERE name=$1`, login, id); err != nil {
+					return err
+				}
+			}
 			return store.Log(ctx, tx, store.Event{Job: job, Attempt: id, Kind: "attempt-start", Actor: "controller", Detail: kind + " " + pod})
 		})
 		if err != nil || id == 0 {
 			return errors.Join(err, mainErr)
+		}
+		if login != "" {
+			c.wakeLogins() // the pod is made when OpenBao knows who has the login
+			continue
 		}
 		if err := c.create(ctx, id, job, kind, pod); err != nil {
 			return err // the next tick tries again
@@ -559,7 +624,12 @@ func (c *Controller) create(ctx context.Context, attempt, job int64, kind, pod s
 	for k, v := range c.Cfg.WorkerEnv {
 		env[k] = v
 	}
-	return c.Pods.Create(ctx, kube.PodSpec{Name: pod, Image: c.Cfg.Image, CPU: c.Cfg.CPU, Memory: c.Cfg.Memory, MemoryLimit: c.Cfg.MemoryLimit, Disk: c.Cfg.Disk,
+	private := ""
+	if c.Pool != nil && kind != "check" {
+		private = api.LoginDir
+		env["FLEET_LOGIN_DIR"] = private
+	}
+	return c.Pods.Create(ctx, kube.PodSpec{MemoryDir: private, Name: pod, Image: c.Cfg.Image, CPU: c.Cfg.CPU, Memory: c.Cfg.Memory, MemoryLimit: c.Cfg.MemoryLimit, Disk: c.Cfg.Disk,
 		CPULimit: c.Cfg.CPULimit, RuntimeClass: c.Cfg.RuntimeClass, NodeSelector: c.Cfg.NodeSelector,
 		Env: env, Labels: map[string]string{"fleet/job": strconv.FormatInt(job, 10), "fleet/kind": kind}, LimitSecs: int(c.limit(kind).Seconds()) + 300})
 }
