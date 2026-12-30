@@ -116,8 +116,9 @@ func leavesHidden(line string) bool {
 
 // decisions are what the lines of a comment say to whatever has one of the names. A yes in a comment
 // that holds anything else is unknown: it is neither. So is a chosen option, as no program knows
-// what it means.
-func (g *Gate) decisions(c *tree.Comment, named func(string) bool, hs []tree.Hold) (out []decision) {
+// what it means. ids: a no that holds only the id of a commit counts too. On an issue about the brief a
+// person means the brief with it; on a pull request, and from an app, it is about that commit.
+func (g *Gate) decisions(c *tree.Comment, named func(string) bool, hs []tree.Hold, ids bool) (out []decision) {
 	plain, late, both := g.alone(c, hs), g.sinceCutover(c), yesAndNo(c.Body, named)
 	for _, line := range unquoted(c.Body) {
 		ds := g.approval(line)
@@ -125,7 +126,7 @@ func (g *Gate) decisions(c *tree.Comment, named func(string) bool, hs []tree.Hol
 			out = append(out, decision{verdict: fact.Unknown, subject: name, scope: scopeDesign, option: true})
 			continue
 		} else if words, no := refusal(line, late, late, named); no && (len(ds) == 0 || ds[0].verdict != fact.Pass) {
-			for _, d := range g.noTo(words, named) {
+			for _, d := range g.noTo(words, named, ids) {
 				if d.mixed = both; both {
 					d.verdict = fact.Held
 				}
@@ -223,12 +224,13 @@ var conditions = []string{"if", "unless", "until", "till", "once", "provided", "
 
 // noTo reads the words of a no. One that names nothing it could be told by, and no other brief, is
 // about nothing here. Where only the brief is clear, or only a digest, it is about all of the brief. The
-// id of a commit looks like a digest, and tells nothing in a line that does not name the brief.
-func (g *Gate) noTo(words []string, named func(string) bool) (out []decision) {
+// id of a commit looks like a digest, and in a line that does not name the brief it counts as one only
+// where ids says so.
+func (g *Gate) noTo(words []string, named func(string) bool, ids bool) (out []decision) {
 	i := slices.IndexFunc(words, named)
 	digests := slices.DeleteFunc(slices.Clone(words), func(w string) bool { return !isDigest(w) })
 	if i < 0 {
-		if !slices.ContainsFunc(digests, func(w string) bool { return !g.isCommit(w) }) || slices.ContainsFunc(words, namesBrief) {
+		if !slices.ContainsFunc(digests, func(w string) bool { return ids || !g.isCommit(w) }) || slices.ContainsFunc(words, namesBrief) {
 			return nil
 		}
 		return []decision{{verdict: fact.Fail}}
@@ -278,7 +280,7 @@ func (d decision) covers(scope string) bool {
 
 // decides are the decisions of a comment about this brief.
 func (s *subject) decides(c *tree.Comment) []decision {
-	return s.decisions(c, s.answersTo, s.answerable())
+	return s.decisions(c, s.answersTo, s.answerable(), false)
 }
 
 // answersTo reports whether a name written on the forge means this brief: its board id in
