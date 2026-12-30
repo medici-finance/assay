@@ -1,3 +1,5 @@
+//go:build darwin || linux
+
 package main
 
 import (
@@ -164,9 +166,9 @@ func TestPinnedUpgradeFirstInstall(t *testing.T) {
 	t.Run("this program can be changed by others", func(t *testing.T) {
 		f := newPinnedFixture(t)
 		dir := f.staged()
-		f.p.self = func() (string, error) { return "/home/someone/deskinstall", nil }
+		f.p.self = func() (string, error) { return "/srv/elsewhere/deskinstall", nil }
 		f.p.owned = func(p string) error {
-			if strings.HasPrefix(p, "/home/") {
+			if strings.HasPrefix(p, "/srv/elsewhere/") {
 				return errors.New("uid 7")
 			}
 			return nil
