@@ -35,7 +35,7 @@ exec-tier: strong
 exec-tier-why: changes the trust-boundary the reviewer verdict lane depends on; too loose admits an unattested tier, too strict keeps the backlog stranded
 domain: complicated
 value: high
-version: 1
+version: 2
 id: 59e98b33-3177-47e6-94e9-70ca852738a4
 files:
     - tools/desk/internal/deskkit/modelstamp.go
@@ -62,10 +62,11 @@ checks:
   - id: "3"
     class: ci
     env: tree
-    run: cd tools/desk && go test ./internal/deskkit/ -count=1
+    timeout: 45m
+    run: cd tools/desk && go test ./internal/deskkit/ -count=1 -timeout 44m
     expect:
       - {kind: exit, op: ==, value: "0"}
-    text: (the whole deskkit suite is green)
+    text: (the whole deskkit suite is green; it can take more than the 10 minutes that both the runner and `go test` allow by default)
   - id: "4"
     class: ci
     env: tree
@@ -74,12 +75,15 @@ checks:
       - {kind: exit, op: ==, value: "0"}
   - id: "5"
     class: host
-    env: host
-    run: bash docs/streams/measured-status/verify.d/06-allowance-backlog.sh
+    env: host:forge-reader:ASSAY_INPUT_WRITE_SET=dir
+    needs: [forge]
+    timeout: 45m
+    run: ASSAY_ALLOWED_REPOS="$(cat "$ASSAY_INPUT_WRITE_SET/allowed-repos")" bash docs/streams/measured-status/verify.d/06-allowance-backlog.sh
     expect:
       - {kind: exit, op: ==, value: "0"}
-      - {kind: stdout, op: ==, value: ""}
-    text: 'exit 0, and every output line is `examined <N> PRs in <owner>/<repo>`: the allowance backlog has cleared. The script reads the repository set from the deployment''s `ASSAY_ALLOWED_REPOS`, the write set where the floor admits verdicts (read from the environment, so the set stays out of this tree; an `owner/*` entry is enumerated from the forge). It prints one `examined` line per repository, and a `PR <owner>/<repo>#<n> <label>` line for each open PR whose `dispatched-*` label (matched case-insensitively, as the floor matches it) still stands under a non-App account. Any `PR` line makes it exit 1 after every repository is examined: the backlog remains, and the row fails. `ASSAY_ALLOWED_REPOS` unset, empty, naming no repository, or holding a malformed entry exits 2 with a `could-not-check:` line; that, and any other non-zero exit with no `PR` line (a forge or tool failure), mean could-not-check, never a pass. The row needs forge read access to every repository in the set, so it is classed `check` / `host`: a witness runs it on a machine holding that access and that configuration, and the scheduled CI re-run skips it. Row 6 tests this script offline. When it passes, the allowance can expire (see DR-independence-gate, "Expiry of the allowance"), and removing the roster entry is the driver''s act.'
+      - {kind: exit, op: unknown, value: "2"}
+      - {kind: stdout, op: regex, value: '\A(examined [0-9]+ PRs in [^\n]+\n)+\z'}
+    text: 'exit 0, and every output line is `examined <N> PRs in <owner>/<repo>`, so none starts with `PR `: the allowance backlog has cleared. The repository set is the deployment''s `ASSAY_ALLOWED_REPOS`, the write set where the floor admits verdicts. statusgen gives no check a variable of that name, so whoever starts the run writes its value to a file `allowed-repos` in a folder of their machine outside this tree, and the check reads it from there. How to start it: with `ASSAY_INPUT_WRITE_SET=<that folder>`, `ASSAY_HOST_TARGET=forge-reader` and a `GH_TOKEN` that can read every repository in the set in the environment, `statusgen verifyrun --brief measured-status/06 --rows 5 --input-root <a folder that holds that folder, and is and holds no home directory> --grant forge`. `deskdispatch --run-checks` passes neither `--input-root` nor `--grant`, so through it this check is held and never passes. The script enumerates an `owner/*` entry from the forge and prints one `examined` line per repository, and a `PR <owner>/<repo>#<n> <label>` line for each open PR whose `dispatched-*` label (matched case-insensitively, as the floor matches it) still stands under a non-App account. Any `PR` line makes it exit 1 after every repository is examined: the backlog remains, and the check fails. A missing file, or a set that is empty, names no repository or holds a malformed entry, exits 2 with a `could-not-check:` line, which is recorded as unknown. Any other non-zero exit with no `PR` line is a forge or tool failure: it is recorded as a failure, says nothing about the backlog, and the check has to run again. Check 6 tests this script offline. When this check passes, the allowance can expire (see DR-independence-gate, "Expiry of the allowance"), and removing the roster entry is the driver''s act.'
   - id: "6"
     class: ci
     env: tree
@@ -88,6 +92,17 @@ checks:
       - {kind: lines, op: contains, value: 'ok: allowance-backlog check'}
       - {kind: exit, op: ==, value: "0"}
     text: 'exit 0; output is `ok: allowance-backlog check` (row 5''s script, run against a stub `gh` serving planted label timelines: a user-standing stamp exits 1 and names its PR, a cleared set exits 0 with only `examined` lines, a case-variant stamp counts, an `owner/*` entry is enumerated, and a malformed set or a forge failure never exits 0)'
+  - id: "7"
+    class: ci
+    env: tree
+    run: cd tools/desk && go test ./cmd/deskrestamp/ -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestRestampForeignAppliedPair '}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestRestampRefusesUntrustedForeignApplier '}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestRestampRefusesPostCutoffDriverApplication '}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestRestampRefusesWorkerRole '}
+    text: (the tests of the re-stamp verb pass; those for a repair, an untrusted applier, a late stamp and a worker role ran)
 ---
 
 # Brief 06 — Derive dispatch authority from the stamp, plus a re-stamp path

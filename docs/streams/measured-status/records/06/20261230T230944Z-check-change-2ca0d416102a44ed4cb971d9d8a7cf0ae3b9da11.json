@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "measured-status/06",
+  "at": "2026-12-30T23:09:44.583401Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "3",
+    "old": "a4b18419417657d04059749680a6d98ed2094145",
+    "new": "f9fc8310bed2cf1550f15c2705bb21431fde0870",
+    "why": "The suite can take more than the 10 minutes that the runner and go test each allow by default, so a run was stopped before it could answer. The command and what it must show stay the same; only the time it gets is longer."
+  }
+}
