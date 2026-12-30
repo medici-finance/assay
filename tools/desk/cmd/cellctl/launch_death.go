@@ -84,7 +84,7 @@ func writeLaunchDeath(dir string, d launchDeath) error {
 	if err != nil {
 		return err
 	}
-	defer os.Remove(f.Name())
+	defer func() { _ = os.Remove(f.Name()) }()
 	_, err = f.Write(b)
 	if err = errors.Join(err, f.Close()); err != nil {
 		return err
@@ -107,7 +107,7 @@ func (c *Cell) launchDied(role string, since time.Time) string {
 	if err != nil {
 		return ""
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	b, err := io.ReadAll(io.LimitReader(f, launchDeathFile+1))
 	if err != nil || len(b) > launchDeathFile {
 		return ""
