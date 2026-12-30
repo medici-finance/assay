@@ -2767,23 +2767,28 @@ What you do:
    something is in the way that only you can mend, it lists all of it at once and changes nothing.
 2. Merge the one request that it opens. It waits for the merge and goes on by itself. Until then the old
    version is whole. A repository whose `main` pins the new release already gets no request.
-3. Type your password when `sudo` asks for it: only root may place the tools in `/opt/desk-tools/bin`.
+3. Type your password when `sudo` asks for it: only root may place the tools in `/opt/desk-tools/bin`. The
+   password counts for that step alone.
    In a container where you are root nothing is asked.
 
 Then the desks run on the new version. Stop it with Ctrl-C or close the window at any point; the same
 command goes on from there. If you close the request instead of merging it, the old desks start again.
 
 `cellctl upgrade --back` returns to the version before: tools, plugin, settings, and, through a second
-request, the repository. Results that the desks recorded after the upgrade have no place in the older form
+request, the repository. Of the settings it takes back the lines that the upgrade wrote; one that somebody
+changed since then stays, and it names it. Results that the desks recorded after the upgrade have no place in the older form
 of a brief; they stay in the history of the repository.
+
+Root starts the `deskinstall` that is installed already. Where there is none yet that can do this, it starts
+the one of the release that `main` pins, out of a copy that only root can change.
 
 What it never does: merge, change or copy a role's token, close a desk that is at work, exchange the tools
 while another cell of the machine uses them, or install a program whose hash or signature it has not
 checked. It runs only for a person at a terminal. `cellctl upgrade --plan [--json]` tells a program or an
 agent what would be done and does nothing.
 
-Old programs in a folder of your `PATH` become links to the new ones, so that your shell finds these. The
-saved settings and the state of the upgrade are in the cell's `upgrade` folder, without any token.
+Old programs in a folder of your `PATH` become links to the new ones, so that your shell finds these. Where
+the upgrade stands, and the lines that it changed in the settings, is in the cell's `upgrade` folder.
 
 A cell whose desks run in containers has nothing to install on the host: start it from the newer image.
 

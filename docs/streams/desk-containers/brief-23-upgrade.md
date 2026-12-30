@@ -150,13 +150,25 @@ checks:
     run: go -C tools/desk test ./cmd/cellctl/ -run 'TestUpgradeBack' -count=1 -v
     expect:
       - {kind: stdout, op: contains, value: '--- PASS'}
-    text: '`--back` returns tools, settings and main''s files to those of before, before the merge as after it; where a later change stands in the way it names the file and the new version runs'
+    text: '`--back` returns tools, settings and main''s files to those of before, before the merge as after it; where a later change stands in the way it names the file and the new version runs; a setting that somebody changed since stays and is named; the tools are not exchanged while another cell runs'
   - id: U6
     class: host
     run: go -C tools/desk test ./cmd/cellctl/ -run 'TestUpgradeSavesNoToken' -count=1 -v
     expect:
       - {kind: stdout, op: contains, value: '--- PASS'}
-    text: the saved settings hold no credential
+    text: what the upgrade keeps for the way back holds no credential, neither of a token file nor of a line of the cell's settings
+  - id: U9
+    class: host
+    run: go -C tools/desk test ./cmd/cellctl/ -run 'TestUpgradeWhatRootStarts|TestUpgradeRootScript|TestUpgradeSudo' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS'}
+    text: root starts the installed deskinstall, or the one in the signed archive that main pins, never a program from the user's cache; the password is asked for each time and counts for that step alone
+  - id: U10
+    class: host
+    run: go -C tools/desk test ./cmd/cellctl/ -run 'TestUpgradeOnlyItsOwnRequest' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS'}
+    text: a request of a fork, one that goes elsewhere, and one with a commit that the upgrade did not push are not taken for its own, before the merge as after it
   - id: U7
     class: host
     run: go -C tools/desk test ./cmd/deskinstall/ -run 'TestStage|TestPinnedUpgrade' -count=1 -v
@@ -216,12 +228,14 @@ checks:
 facts:
 - **Interim bridge.** `upgrade` drives today's programs: `upgrade-assay` finds the release and writes the pins, `statusgen migrate` converts the briefs, `deskinstall` checks and places the tools, `drain`, `down` and `up` close and start the desks. It has no second way for any of these.
 - **The person does four things**: type the command, say yes once, merge one request, give the root password. All else the program finds out or mends itself. What only the person can do is one list at the start, each point one plain sentence with the exact command or place.
-- **Order**: look at everything; ask; let running work finish and close the desks; save the settings; open the request and wait; only after the merge the tools, plugin and settings; start the desks. So the old version is whole until the merge.
+- **Order**: look at everything; ask; let running work finish and close the desks; open the request and wait; only after the merge the tools, plugin and settings; start the desks. So the old version is whole until the merge.
 - **One request** holds the pins and the conversion of the briefs. `statusgen/convert/landed_test.go` shows that the landing counts as the conversion however it is merged.
 - **Pins come from the forge**, fetched in this run, never from a working tree or a local `origin/main`. Where main already pins a newer release than the one installed, that is the target.
 - **The new release does its own upgrade**: an older `cellctl` fetches and checks the release and hands over to the `cellctl` in it. `scripts/upgrade.sh` is the same for a machine that has no `cellctl upgrade` yet.
 - **The plugin** comes from the marketplace at the release's tag. The digest in `paired-versions.yaml` that this brief planned is not built: the plugin manager of Claude Code installs from a git tag and offers no place to check a digest before.
-- **Root** runs the checked `deskinstall` from a copy that nobody else can change. The programs it replaces stay in `/opt/desk-tools/bin.before` for the way back.
+- **Root** runs the installed `deskinstall`. Where that one does not know this mode yet, it runs the one of the release that main pins at that moment, out of a copy of the archive that nobody else can change. The release is unpacked and checked anew at each start and right before this step. The password counts for this step alone. The programs it replaces stay in `/opt/desk-tools/bin.before` for the way back.
+- **The request** that the person is sent to is of the same project, goes to main and has the commit that was pushed as its head. This is looked at while it waits and after the merge; anything else ends the run with one sentence.
+- **Settings**: the upgrade notes each line that it changes and the one that was there. `--back` takes back those lines where they are still as written, and names the others.
 - **Other cells** share the tools. While one of them runs, or it cannot be told, the tools are not exchanged; the person stops it himself.
 - Off a terminal, and for an agent, there is only `--plan`.
 
@@ -247,4 +261,4 @@ Read the [instance contract](../../proposals/non-ci-architecture/30-desk-instanc
      (command, exit code, output line(s) or hash, date, runner). -->
 
 ## Review
-Gate: model. All four risk answers are no: installs are pinned and hash-verified, the previous release can be re-pinned and reinstalled, and no other cell's live desks are ever swapped under. The reviewer checks rows 2, 3, 3a, 3c, U5 and U7.
+Gate: model. All four risk answers are no: installs are pinned and hash-verified, the previous release can be re-pinned and reinstalled, and no other cell's live desks are ever swapped under. The reviewer checks rows 2, 3, 3a, 3c, U5, U7, U9 and U10.

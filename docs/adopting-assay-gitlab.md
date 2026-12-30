@@ -1160,7 +1160,7 @@ It asks one question, opens one merge request, waits until you have merged it an
 new version ([`cellctl.md`](cellctl.md#cellctl-upgrade--a-cell-on-the-newest-release)). Two things of
 GitLab's own it tells you where they apply. The merge request that turns the briefs into records has one red check, because only a
 person may let that through; if the project has "Pipelines must succeed" switched on, switch it off for that
-merge. And the variable `STATUSGEN_ROSTER_ENV` (§2e) is the pipeline's own copy of your roster: the end of
+merge; every run of the command then ends with a reminder until it is on again. And the variable `STATUSGEN_ROSTER_ENV` (§2e) is the pipeline's own copy of your roster: the end of
 the upgrade says when it is out of date.
 
 ### Without a way to github.com
@@ -1182,10 +1182,12 @@ over. For `vX.Y.Z` on Linux:
 Then start the command from them:
 
 ```
-(cd ~/.cache/assay/vX.Y.Z && tar -xzf assets/desk-tools-linux-amd64.tar.gz ./cellctl ./deskinstall ./upgrade-assay && ./cellctl upgrade --to vX.Y.Z)
+(v=vX.Y.Z; cd ~/.cache/assay/$v/assets && grep ' desk-tools-linux-amd64.tar.gz$' ../../releases/$v.checksums.txt | sha256sum -c && cd .. && tar -xzf assets/desk-tools-linux-amd64.tar.gz ./cellctl ./deskinstall ./upgrade-assay && ./cellctl upgrade --to $v)
 ```
 
-The hashes and signatures are checked as always. Claude Code must be able to fetch the plugin from where it
+The first step compares the archive with its hash, and nothing in it starts unless it says `OK`. The same hash
+stands in [`paired-versions.yaml`](../plugins/assay/paired-versions.yaml). The command then checks the hashes
+and signatures of all files as always. Claude Code must be able to fetch the plugin from where it
 got it before.
 
 ## 3. By-hand table — what the script does, if you'd rather read the REST calls
