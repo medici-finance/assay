@@ -461,6 +461,9 @@ func (t *Tree) Adder(e *fact.Event) *Commit {
 	if t.Git == nil {
 		return nil
 	}
+	if t.Landed() == t.Git {
+		return nil // no change is open, and the walk below takes long
+	}
 	landed := t.Landed().ByHash
 	var out *Commit
 	for _, c := range t.Git.Commits {
