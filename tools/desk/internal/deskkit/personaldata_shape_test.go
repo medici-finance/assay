@@ -26,7 +26,7 @@ func TestFalseGitRemoteIsAnEmail(t *testing.T) {
 		// The scp form.
 		person + ":hello", person + ":call-me", person + ":8080", person + ":/", person + ":~",
 		person + ":yes/no", person + ":notes/today.md", person + ":.git", person + ":see.github",
-		person + ":second" + at + ":x.git",
+		person + ":second" + at + ":x.git", person + ":git" + at + ":x.git",
 		"git@github.com:example-org/" + person + ":x.git",
 		// The URL form.
 		"https://" + person, "https://" + person + "/", "https://" + person + ":443/", "https://" + person + "/welcome",
