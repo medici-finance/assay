@@ -354,7 +354,7 @@ func TestUpgradeSaysThatTheDesksAreClosed(t *testing.T) {
 		return deskkit.ForgeGitEndpoint{}, errors.New("no way to the forge")
 	}
 	for _, step := range []string{"before the merge", "after it"} {
-		if err := w.types("y\n", false); err == nil || !strings.Contains(err.Error(), "Until then the desks of this cell are closed. `cellctl upgrade --back` starts them") {
+		if err := w.types("y\n", false); err == nil || !strings.Contains(err.Error(), "Until then the desks of this cell are closed. The same command with --back") {
 			t.Errorf("%s: got %v", step, err)
 		}
 		pushTo = push

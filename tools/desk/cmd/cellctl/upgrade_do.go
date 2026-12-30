@@ -94,7 +94,7 @@ func (u *upgrade) rest() error {
 				}
 			}
 			if now != busy {
-				say("Still at work:%s. I wait as long as that takes. If you want to stop it instead: Ctrl-C, and then `cellctl upgrade --back`.", now)
+				say("Still at work:%s. I wait as long as that takes. To stay with the old version instead: Ctrl-C, and then the same command with --back at its end.", now)
 			}
 			busy = now
 			continue

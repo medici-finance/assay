@@ -147,7 +147,7 @@ func (u *upgrade) closedNow() string {
 	case u.st.Back:
 		return "\nUntil then the desks of this cell are closed."
 	}
-	return "\nUntil then the desks of this cell are closed. `cellctl upgrade --back` starts them again with the old version."
+	return "\nUntil then the desks of this cell are closed. The same command with --back at its end starts them again with the old version."
 }
 
 func newUpgrade(args []string, to string) (*upgrade, error) {
