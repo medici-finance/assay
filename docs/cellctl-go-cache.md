@@ -98,7 +98,7 @@ tree per killed build. A managed cache therefore exports `GOTMPDIR=<root>/tmp`,
 and enrollment creates that directory (the Go toolchain refuses a `GOTMPDIR`
 that does not exist).
 
-Every maintenance pass sweeps it under the per-root lock: each live `clean`,
+Every maintenance pass sweeps it, before it measures: each live `clean`,
 `Check` and `deskwt prune` pass, and the cadence maintenance between passes even
 when its fresh measurement lets it skip the walk. A `go-build*` directory is
 removed only when both hold:
@@ -108,9 +108,9 @@ removed only when both hold:
   directory's modification time is never earlier than its creation. A directory
   whose modification time is before the earliest active record's enrollment
   (less the two-second clock margin) was created before every live consumer
-  existed. Consumers enroll under the same lock the sweep holds, so the set of
-  records cannot change while it decides. An active record whose enrollment time
-  cannot be read refuses the whole sweep.
+  existed. Consumers enroll under the same lock the sweep decides under, so the
+  set of records cannot change while it decides. An active record whose
+  enrollment time cannot be read refuses the whole sweep.
 - **Nothing in it changed within `CELL_GO_CACHE_BUILD_MAX_AGE`.** The directory
   and every member are walked through the verified root with the measurement's
   checks; a linked, foreign, cross-device or other-writable member refuses that
@@ -119,6 +119,27 @@ removed only when both hold:
 
 A directory that fails either test is kept. One that its build removes while the
 sweep runs is already gone: it is neither kept nor refused.
+
+Every launch needs the per-root lock, and there can be many gigabytes of
+leftovers, so the sweep holds the lock only to decide. It walks the directories
+without it. Then, for the removable ones found in about a second, it takes the
+lock, reads the consumer records again, checks that each directory is still the
+one it walked with the times it had then, and renames it to
+`cellcache-removing-<hex>` under `tmp/`. It removes the renamed directories after
+it has let the lock go, so no consumer meets one half removed. If a pass is
+killed there, the next pass finishes the removal; `condemned` counts the ones
+still there. `status` takes the lock only for a moment.
+
+A pass spends at most 30 seconds on `tmp/`, checked between directories. It takes
+them in random order, so directories that are held or refused, and are therefore
+walked again by every pass, do not keep later passes from the rest. `unreached`
+counts the ones a pass did not look at, and `reason` says that it stopped.
+
+`cellctl cache <cell> wipe` with no live consumer removes what is in `tmp/`
+whatever its age, with no time limit, and keeps `tmp/` itself. What the checks
+refuse stays, and is named in `reason`. With a live consumer it removes no more
+than any other pass. A build outside the cell that uses this `GOTMPDIR` loses its
+work directory to a wipe, as it loses the cache.
 
 `go test` also creates each test's temporary directory (`t.TempDir()`) under
 `GOTMPDIR`, and a killed test binary leaves it behind. The sweep applies the same
@@ -133,7 +154,7 @@ it by hand.
 
 The sweep never holds admission: a refusal is reported in the pass's
 `tmp_sweep` object (`removed`, `removed_bytes`, `kept`, `held`, `held_count`,
-`held_bytes`, `other` and a `reason` starting `could-not-check`), never as a pass failure. A dry run (`status`) lists
+`held_bytes`, `unreached`, `condemned`, `other` and a `reason` starting `could-not-check`), never as a pass failure. A dry run (`status`) lists
 what it would remove and removes nothing.
 
 The bound this gives is the oldest live record's lifetime, not the trim age
@@ -144,7 +165,7 @@ whose directory it is, and no PID or age is accepted as proof. Each such
 `go-build*` directory is listed in `held` with the record that holds it, so a window holding
 the sweep is visible in the report, and `held_count` and `held_bytes` total them.
 The recorded report keeps only the first few (see [Recorded report size](#recorded-report-size));
-`cellctl cache <cell> status` prints every one. The record named is the oldest live one. A
+`cellctl cache <cell> status` prints every one it reached. The record named is the oldest live one. A
 directory goes at the first pass after every live record that enrolled before it
 last changed is released; until then each pass names the oldest such record
 still live. A policy recorded before this setting existed
