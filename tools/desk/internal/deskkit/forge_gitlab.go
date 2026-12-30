@@ -3072,18 +3072,24 @@ func (g *GitLabForge) hardeningWalk(repo ForgeRepo, kind HardeningReadKind, path
 		repo.Slug(), kind, gitlabMaxHardeningPage, gitlabPerPage), nil)
 }
 
-// ChangeDiff is a could-not-check REFUSAL on GitLab, naming the gap. It returns a change's raw
-// unified-diff DOCUMENT (GitHub `pr diff`) for human display. GitLab serves a change's diff as
-// a STRUCTURED per-file list (the shape ListChangedFiles already carries on both backends), not
-// as a single raw unified-diff document, so the raw-text read has no 1:1 GitLab form; it is
-// deferred to the forge-gitlab diff brief rather than assembled from the structured form here.
+// ChangeDiff returns the merge request's raw unified diff from GitLab's raw_diffs endpoint, which
+// GitLab 17.9 and later serve. It is what Git prints for the whole change, so no file is cut or
+// collapsed as in ListChangedFiles. An older GitLab answers 404, which is returned as that error.
 func (g *GitLabForge) ChangeDiff(repo ForgeRepo, number int) (string, error) {
-	return "", Unverifiable(fmt.Sprintf(
-		"could-not-check: the GitLab backend does not serve ChangeDiff for %s!%d — the raw unified-diff document "+
-			"(`gh pr diff`) has no 1:1 GitLab form; GitLab serves a change's diff as a structured per-file list "+
-			"(ListChangedFiles), not a single raw-text document. It is deferred to the forge-gitlab diff brief, "+
-			"never assembled here.",
-		repo.Slug(), number), nil)
+	cl, err := g.client()
+	if err != nil {
+		return "", err
+	}
+	path := fmt.Sprintf("/projects/%s/merge_requests/%d/raw_diffs", g.projectPath(repo), number)
+	raw, _, err := cl.MergeRequests.ShowMergeRequestRawDiffs(repo.Slug(), int64(number), nil)
+	if err != nil {
+		return "", g.mapErr(http.MethodGet, path, err)
+	}
+	// Plain text is not checked by any decoder, so a page from a proxy would pass for a diff.
+	if len(raw) > 0 && !bytes.HasPrefix(raw, []byte("diff --git ")) {
+		return "", Unverifiable(fmt.Sprintf("could-not-check: GET %s answered with something other than a diff", path), nil)
+	}
+	return string(raw), nil
 }
 
 // --- Writes ---

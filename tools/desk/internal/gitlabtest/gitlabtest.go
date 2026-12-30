@@ -6,6 +6,7 @@ package gitlabtest
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -542,6 +543,15 @@ func (s *Server) item(w http.ResponseWriter, r *http.Request, change bool, n int
 			list = append(list, obj{"old_path": f.Old, "new_path": f.New, "a_mode": "100644", "b_mode": "100644", "diff": f.Diff, "collapsed": false, "too_large": f.TooLarge,
 				"new_file": f.Added, "renamed_file": f.Old != f.New, "deleted_file": f.Removed, "generated_file": nil})
 		}
+	case more == "raw_diffs" && change:
+		w.Header().Set("Content-Type", "text/plain")
+		for _, f := range c.Files {
+			_, _ = fmt.Fprintf(w, "diff --git a/%s b/%s\n", f.Old, f.New)
+			if f.Diff != "" {
+				_, _ = fmt.Fprintf(w, "--- a/%s\n+++ b/%s\n%s", f.Old, f.New, f.Diff)
+			}
+		}
+		return
 	case more == "approvals" && change:
 		by := []any{}
 		for _, a := range c.Approved {
