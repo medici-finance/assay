@@ -268,10 +268,10 @@ A merge that is somebody's work counts with the files that it wrote itself: thos
 makes of its sides, and those on which the sides are in conflict. Where git makes nothing of the sides, or
 makes the same files only by a guess or from several commits where they parted, they are the files that differ
 from any side. A merge whose files cannot be read counts as one that touched every file. This decides who
-changed a page or its checks, who wrote a brief, and who wrote a result or took it away. What a landing did to
-the default branch, for example to the files of its brief, is everything that its commits and its merge
-commit changed there. Inside a landed delivery any other merge that names an account counts as work of that
-account in any case.
+changed a page or its checks, who wrote a brief, and who wrote or took away a result in a file of its own. The
+rows in the table of a page are looked up line by line. What a landing did to the default branch, for example
+to the files of its brief, is everything that its commits and its merge commit changed there. Inside a landed
+delivery any other merge that names an account counts as work of that account in any case.
 
 **The page of a delivered brief changes only with a review.** Its fields say what the delivery is judged by:
 the files, the risk, what it depends on, its version, which merge is a part. Before `done`, every change of

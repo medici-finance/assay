@@ -225,10 +225,29 @@ func (t *Tree) pageCommits(b *Brief, scripts bool) []*Commit {
 	return t.landedAt(at)
 }
 
-// LandedOn are the landed commits that changed a file, in the order of the history. A landing is among them
-// for what it brought in.
-func (t *Tree) LandedOn(file string) []*Commit {
-	return t.landedAt(slices.Clone(t.touchers().paths[file]))
+// LandedWriters are the landed commits that changed a file, newest first. A merge is one when it did so itself,
+// also inside of what a landing brought in.
+func (t *Tree) LandedWriters(file string) []*Commit {
+	by := t.touchers()
+	var may []*Commit
+	for _, c := range t.landedAt(slices.Clone(by.paths[file])) {
+		if len(c.Parents) < 2 {
+			may = append(may, c)
+			continue
+		}
+		may = append(may, slices.DeleteFunc(slices.Clone(by.with[c]), func(c *Commit) bool { return len(c.Parents) < 2 })...)
+	}
+	return t.WhoWrote(file, may)
+}
+
+// WhoWrote are those of the commits that changed a file themselves.
+func (t *Tree) WhoWrote(file string, of []*Commit) (out []*Commit) {
+	for _, w := range t.Works(of) {
+		if w.Touches(func(p string) bool { return p == file }) {
+			out = append(out, w.Commit)
+		}
+	}
+	return out
 }
 
 // landedAt are the commits at these places in the history, and those of which nobody knows what they did.

@@ -1252,7 +1252,11 @@ func NeedOf(t *tree.Tree, about func(*tree.Brief) bool, named ...*tree.Brief) Ne
 						n.Edits = append(n.Edits, i)
 					}
 				} else if e.Kind == fact.KCheckChange || e.Kind == fact.KRun && e.Basis == fact.Recorded && e.Run != nil && slices.ContainsFunc(e.Run.Checks, func(r fact.CheckResult) bool { return r.Result == fact.Pass }) {
-					for _, c := range t.Writers(&e) {
+					wrote := t.Writers(&e)
+					if e.Kind == fact.KCheckChange && e.Basis == fact.Imported && e.Commit == "" { // it counts with a yes of somebody who never changed its file
+						wrote = append(wrote, t.LandedWriters(e.File())...)
+					}
+					for _, c := range wrote {
 						n.Commits = append(n.Commits, c.Hash)
 					}
 				}

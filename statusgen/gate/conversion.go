@@ -93,7 +93,7 @@ func (s *subject) rewritten(ch *fact.Event) []Reason {
 	}
 	var changers []fact.Actor
 	var by []*tree.Commit
-	for _, c := range s.wroteFile(srcFile(ch)) {
+	for _, c := range s.wroteFile(ch.File()) {
 		changers, by = append(changers, c.Author), append(by, c)
 	}
 	if more := s.checksApproved(changers, by, !s.flags.guarded()); more != nil {
@@ -168,12 +168,5 @@ func (s *subject) broughtBy(e *fact.Event) *tree.Commit {
 	if s.t.Landed() == nil {
 		return nil
 	}
-	return s.t.NewestLanding(srcFile(e))
-}
-
-func srcFile(e *fact.Event) string {
-	if i := strings.LastIndexByte(e.Src, ':'); i > 0 {
-		return e.Src[:i]
-	}
-	return e.Src
+	return s.t.NewestLanding(e.File())
 }

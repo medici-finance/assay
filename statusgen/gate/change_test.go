@@ -1149,7 +1149,7 @@ func TestWhoWroteARewrittenCheck(t *testing.T) {
 			first := w.Git.Commits[len(w.Git.Commits)-1]
 			inner := &tree.Commit{Hash: "inner", Parents: []string{w.Git.Head, first.Hash}, Author: by}
 			m := w.push(writer)
-			w.Git.ByHash["inner"], w.Git.Commits = inner, append(w.Git.Commits, inner)
+			w.Git.ByHash["inner"], w.Git.Commits, w.Git.Landing[inner] = inner, append(w.Git.Commits, inner), m
 			w.Forge.Commits["inner"] = signedBy(by)
 			w.Forge.Commits["inner"].Changes = tree.Read(tree.Change{Number: 61, Merge: m.Hash, Opener: writer})
 			m.Parents, m.Net = append(m.Parents, "inner"), []string{file}

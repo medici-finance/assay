@@ -717,22 +717,8 @@ func (s *subject) writers(e *fact.Event) (out []*tree.Commit, err error) {
 }
 
 // wroteFile are the commits that changed a file, newest first. A merge is one when it did so itself.
-func (s *subject) wroteFile(f string) (out []*tree.Commit) {
-	may := s.unlanded()
-	for _, c := range s.t.LandedOn(f) {
-		if len(c.Parents) < 2 {
-			may = append(may, c)
-			continue
-		}
-		commits, _ := s.introduced(c)
-		may = append(may, slices.DeleteFunc(slices.Clone(commits), func(c *tree.Commit) bool { return len(c.Parents) < 2 })...)
-	}
-	for _, w := range s.t.Works(may) {
-		if w.Touches(func(p string) bool { return p == f }) {
-			out = append(out, w.Commit)
-		}
-	}
-	return out
+func (s *subject) wroteFile(f string) []*tree.Commit {
+	return append(s.t.WhoWrote(f, s.unlanded()), s.t.LandedWriters(f)...)
 }
 
 // Attributed asks of a brief that is not converted what a record says by itself: who wrote the
