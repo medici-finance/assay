@@ -635,6 +635,11 @@ func TestInputs(t *testing.T) {
 		{[]string{"/x/a.go"}, "true", "inputs"},
 		{[]string{"../x"}, "true", "inputs"},
 		{[]string{"STATUS.md", "y/"}, "cat x/a.go", "inputs c2"},
+		{[]string{"y/"}, "git -C y grep -q z -- b.go", ""},
+		{[]string{"x/a.go"}, "git -C y grep -q z -- b.go", "c2 c2"},
+		{[]string{"y/"}, "go -C y run . <x/a.go", "c2"},
+		{[]string{"x/a.go"}, `git -C "$(git rev-parse --show-toplevel)" grep -q z -- y/b.go`, "c2"},
+		{[]string{"x/a.go"}, `t=$(git rev-parse --show-toplevel); git -C "$t" grep -q z -- y/b.go`, "c2"},
 	} {
 		tr := clean()
 		tr.Paths["x"], tr.Paths["y"], tr.Paths["y/b.go"] = tree.Dir, tree.Dir, tree.File

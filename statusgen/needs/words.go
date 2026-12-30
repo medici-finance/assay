@@ -3,11 +3,12 @@ package needs
 import "strings"
 
 // word is one word of a command as the shell would pass it on. live is the part of it in which
-// variables count: everything outside single quotes. whole is text with the substitutions as they are
-// written, of which the others have nothing.
+// variables count: everything outside single quotes.
 type word struct {
-	text, live, whole string
-	tilde             bool // starts with an unquoted ~
+	text, live string
+	tilde      bool // starts with an unquoted ~
+	made       bool // a substitution makes a part of it, which is in neither
+	file       bool // the shell itself reads or writes it, as in <file
 }
 
 // scanner splits a script into simple commands. It is no shell: it knows quotes, substitutions,
@@ -43,23 +44,18 @@ func (p *scanner) list(stop byte) {
 	var cmd []word
 	var w word
 	var in bool // inside a word
+	var file bool
 	var docs []string
 	add := func(s string, live bool) {
 		in = true
 		w.text += s
-		w.whole += s
 		if live {
 			w.live += s
 		}
 	}
-	substituted := func() bool {
-		from := p.i
-		is := p.substitution()
-		w.whole += p.s[from:min(p.i, len(p.s))] // an open quote is read past the end
-		return is
-	}
 	endWord := func() {
 		if in {
+			w.file, file = file, false
 			cmd = append(cmd, w)
 		}
 		w, in = word{}, false
@@ -100,14 +96,16 @@ func (p *scanner) list(stop byte) {
 					}
 					add(p.s[p.i:p.i+1], false)
 					p.i++
-				} else if !substituted() {
+				} else if p.substitution() {
+					w.made = true
+				} else {
 					add(p.s[p.i:p.i+1], true)
 					p.i++
 				}
 			}
 			p.i++
-		case substituted():
-			in = true
+		case p.substitution():
+			in, w.made = true, true
 		case c == ' ' || c == '\t' || c == '\r':
 			endWord()
 			p.i++
@@ -144,6 +142,7 @@ func (p *scanner) list(stop byte) {
 			}
 			p.feeds = p.feeds || p.next("<(")
 			endWord()
+			file = true
 			p.i++
 		case c == '(':
 			end()

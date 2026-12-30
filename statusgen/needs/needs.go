@@ -229,53 +229,52 @@ var changers = map[string]struct{ apart, joined []string }{
 	"gmake": {[]string{"-C", "--directory"}, []string{"-C", "--directory="}},
 }
 
-// starts are the words for the folder that a command starts in.
-var starts = []string{"$PWD", "${PWD}", "$(pwd)"}
-
 var bundleRe = regexp.MustCompile(`^-[bBdeikLmnpqrRsStvw]+C`) // options of make in one word, -C the last
 
-// inside is the folder that a call changes to for itself alone, as go -C does, "" for none, and the other
-// arguments, which are read from there. known is false when the folder is not written out below the start.
-func inside(name string, args []word) (to string, rest []word, known bool) {
+// inside is the folder that a call changes to for itself alone, as go -C does, and the other arguments,
+// which are read from there. Only one folder is followed, and only when it is written out and lies below
+// the start: of any other nobody can say here that it is not the start, so the call is read from there.
+func inside(name string, args []word) (to string, rest []word) {
 	name = path.Base(name)
-	how, end := changers[name], len(args)
+	how, i, end := changers[name], 0, len(args)
 	if name == "go" { // it takes the option in one place, after the words of its command
-		at := 0
-		for at < min(2, end) && !strings.HasPrefix(args[at].text, "-") && (at == 0 || slices.Contains([]string{"mod", "work", "telemetry"}, args[0].text)) {
-			at++
+		for i < min(2, end) && !strings.HasPrefix(args[i].text, "-") && (i == 0 || slices.Contains([]string{"mod", "work", "telemetry"}, args[0].text)) {
+			i++
 		}
-		rest, args, end = slices.Clone(args[:at]), args[at:], min(1, end-at)
+		end = min(end, i+1)
 	}
-	i := 0
-	for known = true; i < end; i++ {
-		w := args[i].whole
+	for ; i < end; i++ {
+		w, made, next := args[i].text, args[i].made || args[i].file, i+1
 		if name == "make" || name == "gmake" {
 			w = bundleRe.ReplaceAllString(w, "-C")
 		}
 		at := slices.IndexFunc(how.joined, func(o string) bool { return len(w) > len(o) && strings.HasPrefix(w, o) })
 		switch {
-		case slices.Contains(how.apart, w) && i+1 < len(args):
-			i++
-			w = args[i].whole
+		case slices.Contains(how.apart, w) && next < len(args):
+			w, made = args[next].text, made || args[next].made || args[next].file
+			next++
 		case at >= 0:
 			w = w[len(how.joined[at]):]
 		case name == "git" && !strings.HasPrefix(w, "-"): // its command, whose -C is another
-			return to, append(rest, args[i:]...), known
-		case name == "git" && w == "-c" && i+1 < len(args):
+			end = i
+			continue
+		case name == "git" && w == "-c":
 			i++
 			continue
 		default:
-			rest = append(rest, args[i])
 			continue
 		}
-		for _, s := range starts {
-			if below, ok := strings.CutPrefix(w, s); ok && (below == "" || below[0] == '/') {
-				to, known, w = "", true, strings.TrimLeft(below, "/")
-			}
+		folder := path.Clean(w)
+		if to != "" || made || folder == "." || strings.Trim(w, pathSigns+"@+ ") != "" || strings.HasPrefix(w, "/") || strings.HasPrefix(w, "-") || strings.Contains(w, "..") {
+			return "", args
 		}
-		to, known = path.Join(to, w), known && strings.Trim(w, pathSigns) == "" && !strings.HasPrefix(w, "/")
+		to, rest = folder, slices.Concat(args[:i], args[next:])
+		i = next - 1
 	}
-	return to, append(rest, args[i:]...), known
+	if to == "" {
+		return "", args
+	}
+	return to, rest
 }
 
 // paths are the words written out in full that name a place below the start: all with a slash, what cd
@@ -284,13 +283,8 @@ func paths(cmds [][]word) (out []string) {
 	for _, cmd := range cmds {
 		name, args := called(cmd)
 		own := len(cmd) - len(args)
-		to, rest, known := inside(name, args)
-		switch known = known && !strings.HasPrefix(to, ".."); {
-		case !known:
-			rest = nil // it leaves for a place of its own, alone
-		case to == ".":
-			to = ""
-		case to != "" && !slices.Contains(out, to):
+		to, rest := inside(name, args)
+		if to != "" && !slices.Contains(out, to) {
 			out = append(out, to)
 		}
 		for i, w := range slices.Concat(cmd[:own], rest) {
@@ -299,7 +293,7 @@ func paths(cmds [][]word) (out []string) {
 			plain := w.live == w.text && strings.Trim(p, pathSigns) == ""
 			if plain && p != "" && !strings.ContainsAny(p[:1], "-/.") && !strings.Contains(p, "..") && !strings.Contains(p, "//") &&
 				(strings.Contains(p, "/") || name == "cd" && i > 0) {
-				if to != "" && i >= own {
+				if to != "" && i >= own && !w.file {
 					p = to + "/" + p
 				}
 				if !slices.Contains(out, p) {
@@ -322,16 +316,13 @@ func Named(script string) (out []string) {
 	for _, cmd := range commands(script) {
 		name, args := called(cmd)
 		own := len(cmd) - len(args)
-		to, rest, known := inside(name, args)
-		if !known {
-			to, rest = "", nil
-		}
+		to, rest := inside(name, args)
 		for i, w := range slices.Concat(cmd[:own], []word{{text: to}}, rest) {
 			if w.text == "" || strings.ContainsAny(w.text[:1], "-/") || strings.ContainsAny(w.text, "\\:*?[]=$") || name != "" && i == own-1 && !strings.Contains(name, "/") {
 				continue
 			}
 			from := at
-			if i > own {
+			if i > own && !w.file {
 				from = path.Join(at, to)
 			}
 			p := path.Join(from, strings.TrimSuffix(w.text, "..."))
