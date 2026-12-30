@@ -161,7 +161,7 @@ func TestALandingNextDoor(t *testing.T) {
 		}
 	}
 	// Who pressed the button of a merge wrote none of it, unless the merge holds something of its own.
-	for wrote, want := range map[bool][]int64{false: {2}, true: {1, 2}} {
+	for wrote, want := range map[bool][]int64{false: {2}, true: {2, 1}} {
 		x := tr.landing(&Git{Commits: []*Commit{{Hash: "m", Author: fact.Actor{UID: 1}, Parents: []string{"a", "c"}, Net: []string{"docs/a.md", "main.go"}}, {Hash: "c", Author: fact.Actor{UID: 2}, Files: []string{"docs/a.md"}}}}, Cite{}, wrote)
 		var by []int64
 		for _, a := range x.Authors {

@@ -246,17 +246,20 @@ func mainOf(ctx context.Context, dir string) string {
 }
 
 // landing is one change on main there. Who pressed the button of a merge wrote none of it, unless the merge
-// holds something of its own.
+// holds something of its own, or may do so. They come last then: whoever worked on the branch did in any case.
 func (t *Tree) landing(g *Git, c Cite, wrote bool) Landing {
 	m := g.Commits[0]
 	x := Landing{Cite: c, Hash: m.Hash, Subject: m.Subject, At: m.At}
 	did := Together(m, g.Commits, true)
 	x.Files, _ = did.Files()
 	x.Work = did.IsWork()
-	for i, k := range g.Commits {
-		if i > 0 || len(g.Commits) == 1 || wrote {
-			x.Authors = append(x.Authors, k.Author)
-		}
+	for _, k := range MergesLast(g.Commits[1:]) {
+		x.Authors = append(x.Authors, k.Author)
+	}
+	if wrote || len(g.Commits) == 1 {
+		x.Authors = append(x.Authors, m.Author)
+	}
+	for _, k := range g.Commits {
 		for _, v := range k.Trailers["brief"] {
 			for r := range strings.SplitSeq(v, ",") {
 				// Without a repository it is a brief of the other one.
@@ -270,6 +273,13 @@ func (t *Tree) landing(g *Git, c Cite, wrote bool) Landing {
 		x.Briefs = append(x.Briefs, id)
 	}
 	return x
+}
+
+// MergesLast are the commits of a landing in the order in which their authors are named, the ordinary ones
+// first. Whether a merge wrote anything can look different to a reader who sees less of the history.
+func MergesLast(cs []*Commit) []*Commit {
+	merge := func(c *Commit) bool { return len(c.Parents) > 1 }
+	return slices.Concat(slices.DeleteFunc(slices.Clone(cs), merge), slices.DeleteFunc(slices.Clone(cs), func(c *Commit) bool { return !merge(c) }))
 }
 
 // branchOf is the brief of this repository after which the merged branch is called.

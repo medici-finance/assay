@@ -152,3 +152,91 @@ func TestALandingThatNobodyElseWorkedOn(t *testing.T) {
 		})
 	}
 }
+
+// Who is on record for a delivery is somebody who worked on the branch, wherever it landed and however little of
+// the history was there to read. Whoever reads all of it later finds that name among those who did.
+func TestTheRecordOfALandingNamesWhoWorkedOnIt(t *testing.T) {
+	const passer, stranger = "33+passer[bot]@users.noreply." + "github.com", "somebody@example.org"
+	for name, c := range map[string]struct {
+		own     bool     // the merge holds a change of its own
+		updated bool     // the branch ends with a merge of main
+		clone   []string // how the other repository was read for the record
+	}{ // the names go into a list of folders, so they have no comma
+		"a plain merge seen in part":      {false, false, []string{"--depth", "2"}},
+		"a plain merge seen in full":      {false, false, nil},
+		"one with its own seen in part":   {true, false, []string{"--depth", "2"}},
+		"one with its own seen in full":   {true, false, nil},
+		"a branch with main seen in part": {false, true, []string{"--depth", "3"}},
+		"a branch with main seen in full": {false, true, nil},
+		"both of them seen in part":       {true, true, []string{"--depth", "3"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRepo(t)
+			jobRoster(t)
+			t.Setenv("ASSAY_ALLOWED_REPOS", "acme/app:public,acme/lib:public")
+			up := repo{t, t.TempDir(), r.now, r.me}
+			up.git("init", "-q", "-b", "main")
+			up.write("lib.txt", "old\n")
+			up.commit(worker, "start")
+			r.write("docs/streams/graph-repos.yaml", "schema: graph-repos-v1\ncell: acme\nrepos:\n  app: {cell: acme, repo: acme/app}\n  lib: {cell: acme, repo: acme/lib}\n")
+			r.edit("depends: []\n", "depends: []\ndelivery: [{in: \"lib#7\", covers: full}]\n")
+			r.commit(worker, "the brief")
+
+			land := func(in repo, brief string) { // the same in both
+				in.git("checkout", "-q", "-b", "work")
+				in.write("src/work.txt", "done\n")
+				in.commit(worker, "the work")
+				in.git("checkout", "-q", "main")
+				in.write("docs/last.md", "last\n")
+				in.commit(worker, "on main too")
+				if c.updated { // by somebody nobody knows
+					in.git("checkout", "-q", "work")
+					in.identity(stranger)
+					in.git("merge", "-q", "--no-ff", "-m", "Merge branch 'main' into work", "main")
+					in.git("checkout", "-q", "main")
+				}
+				in.identity(passer)
+				in.git("merge", "-q", "--no-ff", "--no-commit", "work")
+				if c.own {
+					in.write("src/own.txt", "own\n")
+				}
+				in.commit(passer, "Merge pull request #7 from acme/work\n\nBrief: "+brief)
+			}
+			land(up, "app:alpha/01")
+			land(r, "alpha/02")
+
+			beside := func(how ...string) {
+				dir := t.TempDir()
+				r.git(append(append([]string{"clone", "-q"}, how...), "file:///"+strings.TrimPrefix(filepath.ToSlash(up.dir), "/"), dir)...)
+				repo{t, dir, r.now, r.me}.git("config", "remote.origin.url", "https://github.com/acme/lib.git")
+				t.Setenv("DESK_ROOTS", "acme/lib="+dir)
+			}
+			beside(c.clone...)
+			if code, out, errs := r.run("reconcile", "--apply"); code != Yes {
+				t.Fatalf("%d %s%s", code, out, errs)
+			}
+			r.commit(worker, "record the deliveries")
+			for _, num := range []string{"01", "02"} {
+				records, _ := filepath.Glob(filepath.Join(r.dir, "docs/streams/alpha/records", num, "*-delivery-*.json"))
+				if len(records) != 1 {
+					t.Fatalf("%s: %q", num, records)
+				}
+				var e fact.Event
+				if err := json.Unmarshal([]byte(r.read("docs/streams/alpha/records/"+num+"/"+filepath.Base(records[0]))), &e); err != nil {
+					t.Fatal(err)
+				}
+				if e.Delivery.Author.UID != 11 {
+					t.Errorf("alpha/%s is on record as the work of %+v", num, e.Delivery.Author)
+				}
+			}
+
+			beside()
+			at := strings.TrimSpace(r.git("rev-parse", "HEAD"))
+			r.passed()
+			_, out, errs := r.run("verifyflip", "--brief", "alpha/01", "--sha", at, "--runner", "checker[bot]")
+			if !strings.Contains(out+errs, "stays where it is") || strings.Contains(out+errs, "did not write it") {
+				t.Errorf("with all of the history: %s%s", out, errs)
+			}
+		})
+	}
+}

@@ -197,10 +197,11 @@ func (g *Gate) mergeAt(c *tree.Commit, pushed ...fact.Pushed) merge {
 			m.at = m.pr.MergedAt
 		}
 	}
-	for i, x := range commits {
-		if i == 0 && len(commits) > 1 {
-			continue // see withButton
-		}
+	work := commits
+	if len(commits) > 1 {
+		work = commits[1:] // of the landing itself see withButton
+	}
+	for _, x := range tree.MergesLast(work) {
 		m.authors = append(m.authors, d.writers(x.Hash, x.Author)...)
 	}
 	// An address in a commit can be typed, so whoever the forge names behind each one counts as an

@@ -253,3 +253,34 @@ func TestALandingWithoutAnotherAuthor(t *testing.T) {
 		}
 	}
 }
+
+// Whether a merge on the branch wrote anything can look different to who reads the landing next. So the record
+// names whoever made an ordinary commit, if there is one, and that name holds for every reader.
+func TestTheRecordHoldsForEveryReader(t *testing.T) {
+	nobody := fact.Actor{Login: "a@b", Kind: "unknown"}
+	for _, by := range []fact.Actor{nobody, mallory} {
+		w := newWorld()
+		b := w.brief("1", nil)
+		start := w.Git.Head
+		main := w.push(writer, "docs/x.md")
+		m := w.push(ada)
+		work := &tree.Commit{Hash: "work", Parents: []string{start}, Author: builder, Files: []string{"app/x.go"}, Code: true, Briefs: []fact.ID{b.ID}}
+		inner := &tree.Commit{Hash: "inner", Parents: []string{"work", main.Hash}, Author: by}
+		w.Git.ByHash["work"], w.Git.ByHash["inner"], w.Git.Commits = work, inner, append(w.Git.Commits, inner, work)
+		m.Parents, m.Net = append(m.Parents, "inner"), []string{"app/x.go"}
+		w.Git.Delivered[b.ID] = []*tree.Commit{m}
+		w.Forge = nil
+		see := w.made
+		w.RemadeBy(func(sha string) (sides, own []string, err error) { return nil, nil, errors.New("an object is missing") })
+		events, _ := Reconcile(w.Tree, writer)
+		if len(events) == 0 || events[0].Delivery == nil || events[0].Delivery.Author != builder {
+			t.Errorf("%+v: %+v", by, events)
+			continue
+		}
+		w.RemadeBy(see)
+		s := New(w.Tree).subject(b)
+		if why := s.byAuthor(s.mergeAt(m), events[0].Delivery); why != nil {
+			t.Errorf("%+v: %+v", by, why)
+		}
+	}
+}
