@@ -243,14 +243,14 @@ func refreshSessionRoot(r sessionRoot) (string, error) {
 		}
 		force, err := r.lostTree(sha)
 		if err != nil {
-			return "", err
+			return "", errors.New(graphicText(err.Error())) // it names what git's record holds
 		}
 		args := append([]string{"-C", r.Src, "worktree", "add", "--quiet", "--detach"}, force...)
 		if out, err := exec.Command("git", append(args, r.WT, sha)...).CombinedOutput(); err != nil {
 			return "", fmt.Errorf("could not create %s: %v: %s", r.WT, err, strings.TrimSpace(string(out)))
 		}
 		if len(force) > 0 {
-			fmt.Printf("[roots] %s: %s was gone from disk; made again\n", r.Name, r.WT)
+			fmt.Printf("[roots] %s: %s was gone from disk; made again\n", graphicText(r.Name), graphicText(r.WT))
 		}
 		r.lock()
 		if err := r.wire(); err != nil {

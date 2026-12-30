@@ -45,6 +45,11 @@ func TestSessionRootsLostTree(t *testing.T) {
 			srGit(t, wt, "commit", "-q", "--allow-empty", "-m", "local")
 		}, "does not contain"},
 		{"on a branch that is gone", record("HEAD", "ref: refs/heads/gone\n"), "refs/heads/gone, which it was on, cannot be read"},
+		{"control characters in the branch", record("HEAD", "ref: refs/heads/a\x1b[2K\rb\u009bc\u202ed\n"), `refs/heads/a\x1b[2K\rb\u009bc\u202ed, which it was on`},
+		{"control characters in the lock", relock("lock", "--reason", "a\x1b[2Kb\u009bc\u202ed"), `a\x1b[2Kb\u009bc\u202ed`},
+		{"control characters in a record's name", func(t *testing.T, shared, _ string) {
+			must(t, os.MkdirAll(filepath.Join(shared, ".git", "worktrees", "a\u009bb\u202ec", "gitdir"), 0o700))
+		}, `a\u009bb\u202ec`},
 		{"no commit in the record", record("HEAD", "origin/main\n"), "does not say at which commit"},
 		{"unreadable lock", func(t *testing.T, shared, _ string) {
 			locked := filepath.Join(shared, ".git", "worktrees", "example-org--example-repo", "locked")
@@ -67,6 +72,9 @@ func TestSessionRootsLostTree(t *testing.T) {
 			if tc.refuse != "" {
 				if err == nil || !strings.Contains(err.Error(), tc.refuse) {
 					t.Fatalf("err = %v, want %q", err, tc.refuse)
+				}
+				if s := err.Error(); graphicText(s) != s {
+					t.Fatalf("the refusal has characters a terminal acts on: %q", s)
 				}
 				if now := srRecords(t, shared); now != known {
 					t.Fatalf("git's record changed:\n%s\nwas\n%s", now, known)

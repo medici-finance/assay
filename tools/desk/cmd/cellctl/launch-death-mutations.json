@@ -122,6 +122,24 @@
       "new": "firstOutLine(deskkit.StripControl(s))"
     },
     {
+      "name": "C1 and bidi characters stay in the record",
+      "file": "cmd/cellctl/launch_death.go",
+      "old": "case r == '\\n' || strconv.IsGraphic(r):",
+      "new": "case r == '\\n' || strconv.IsGraphic(r) || r > 0x7f:"
+    },
+    {
+      "name": "the refusal of a lost tree prints what git's record holds as it is",
+      "file": "cmd/cellctl/sessionroots.go",
+      "old": "errors.New(graphicText(err.Error()))",
+      "new": "err"
+    },
+    {
+      "name": "a refusal shows C1 and bidi characters as they are",
+      "file": "cmd/cellctl/launch_death.go",
+      "old": "|| !strconv.IsGraphic(r) {",
+      "new": "|| r < 0x20 {"
+    },
+    {
       "name": "the error line has no bound",
       "file": "cmd/cellctl/launch_death.go",
       "old": "if len(s) <= launchDeathText {",

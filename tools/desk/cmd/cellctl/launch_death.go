@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -35,11 +36,21 @@ const (
 
 func launchDeathPath(dir string) string { return filepath.Join(dir, "launch-error.json") }
 
-// oneErrorLine is what may leave the window: the first line of s with every credential shape and
-// control sequence taken out, cut to launchDeathText. Redaction runs before the cut, so half a
-// token never stays behind.
+// oneErrorLine is what may leave the window: the first line of s with every credential shape,
+// control sequence and character that is not graphic (C1 and bidi among them, which Scrub keeps)
+// taken out, cut to launchDeathText. Those characters go before the redaction, so that none can
+// split a token it looks for, and the redaction before the cut, so half a token never stays behind.
 func oneErrorLine(s string) string {
-	s = strings.ReplaceAll(firstOutLine(deskkit.Scrub(s)), "\t", " ")
+	s = strings.Map(func(r rune) rune {
+		switch {
+		case r == '\t':
+			return ' '
+		case r == '\n' || strconv.IsGraphic(r):
+			return r
+		}
+		return -1
+	}, deskkit.StripControl(strings.ToValidUTF8(s, "")))
+	s = firstOutLine(deskkit.Scrub(s))
 	if len(s) <= launchDeathText {
 		return s
 	}
@@ -48,6 +59,24 @@ func oneErrorLine(s string) string {
 		cut--
 	}
 	return s[:cut] + " [cut]"
+}
+
+// graphicText is s with every character that is not graphic written as its Go escape, as
+// deskkit.DisplayPath does for a path: a refusal that names something read from disk cannot move
+// the cursor, reorder its line or start another.
+func graphicText(s string) string {
+	var b strings.Builder
+	for len(s) > 0 {
+		r, n := utf8.DecodeRuneInString(s)
+		if (r == utf8.RuneError && n == 1) || !strconv.IsGraphic(r) {
+			q := strconv.QuoteToGraphic(s[:n])
+			b.WriteString(q[1 : len(q)-1])
+		} else {
+			b.WriteString(s[:n])
+		}
+		s = s[n:]
+	}
+	return b.String()
 }
 
 // noteLaunchDeath records, when the launch is unwinding to a non-zero exit and no role child ever

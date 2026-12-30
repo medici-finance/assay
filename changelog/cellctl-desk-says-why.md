@@ -8,5 +8,5 @@
 - `cellctl desk <cell> verify-desk` makes a per-session verify root again when
   its folder is gone while git still has it locked with `cellctl`'s own lock for
   that cell. Before, it stopped on git's "missing but locked worktree". A tree
-  somebody else locked, or one that was at a commit `origin/main` does not have,
-  is still refused.
+  somebody else locked, one that was at a commit `origin/main` does not have, or
+  one whose record cannot be read, is still refused.

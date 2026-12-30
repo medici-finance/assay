@@ -101,6 +101,8 @@ func TestLaunchDeathLine(t *testing.T) {
 		"\n\n desk: \x1b[31mred\x1b[0m\tline":                         "desk: red line",
 		"fetch https://x-access-token:" + secret + "@example.invalid": "fetch https://x-access-token:<redacted>@example.invalid",
 		"bad token " + secret:                                         "bad token <redacted>",
+		"at \u009b2K/a\u202eb\u2028c\u0085d\x7fe\r":                   "at 2K/abcde",
+		"bad token " + secret[:9] + "\u200b" + secret[9:]:             "bad token <redacted>",
 		strings.Repeat("é", launchDeathText):                          strings.Repeat("é", launchDeathText/2) + " [cut]",
 		"x" + strings.Repeat("é", launchDeathText):                    "x" + strings.Repeat("é", launchDeathText/2-1) + " [cut]",
 		strings.Repeat("x", launchDeathText-10) + " " + secret:        strings.Repeat("x", launchDeathText-10) + " <redacted" + " [cut]",
@@ -112,6 +114,23 @@ func TestLaunchDeathLine(t *testing.T) {
 		must(t, writeLaunchDeath(c.cadenceDir("worker-desk"), launchDeath{Role: "worker-desk", At: time.Now(), Line: in}))
 		if got := c.launchDied("worker-desk", time.Time{}); got != want {
 			t.Errorf("read back %q, want %q", got, want)
+		}
+	}
+	if got := oneErrorLine("a\x9bb"); got != "ab" { // a record cannot hold it: JSON has no such byte
+		t.Errorf("a stray C1 byte: %q", got)
+	}
+}
+
+// TestGraphicText: text without such characters is not touched, and each of them shows.
+func TestGraphicText(t *testing.T) {
+	for in, want := range map[string]string{
+		`/cells/é a/"b"\c \n`:    `/cells/é a/"b"\c \n`,
+		"a\x1b[2Kb\r\nc\td\x7f":  `a\x1b[2Kb\r\nc\td\x7f`,
+		"a\u009bb\u202ec\u2028d": `a\u009bb\u202ec\u2028d`,
+		"a\x9bb":                 `a\x9bb`,
+	} {
+		if got := graphicText(in); got != want {
+			t.Errorf("%q\n got %s\nwant %s", in, got, want)
 		}
 	}
 }
