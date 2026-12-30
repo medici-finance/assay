@@ -1,0 +1,23 @@
+{
+  "v": 1,
+  "kind": "delivery",
+  "brief": "desktools-v2/30",
+  "at": "2026-10-16T20:28:23Z",
+  "by": {
+    "login": "assay-board-writer[bot]",
+    "uid": 319272446,
+    "kind": "app"
+  },
+  "commit": "fe52a4fa8caf15f98c1b404f79fb61b0c006d962",
+  "basis": "recorded",
+  "delivery": {
+    "repo": "medici-finance/assay",
+    "pr": 3155,
+    "merge": "fe52a4fa8caf15f98c1b404f79fb61b0c006d962",
+    "author": {
+      "login": "assay-worker-app[bot]",
+      "uid": 306480234,
+      "kind": "app"
+    }
+  }
+}

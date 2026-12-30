@@ -23,6 +23,33 @@ exec-tier: strong
 exec-tier-why: "the contract (vocabulary grammar, reserved verbs, journal shape) is a design decision every desk loop inherits."
 version: 1
 id: 8ec63182-4f30-4aec-bb7e-5e3a5c084b86
+files:
+    - tools/desk/internal/deskkit/decide.go
+    - tools/desk/internal/deskkit/decide_test.go
+    - docs/streams/desk-tools/decide.md
+checks:
+  - id: "1"
+    class: ci
+    run: cd tools/desk && go test -run TestDecide ./internal/deskkit/
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: ci
+    run: cd tools/desk && go test -run TestDecideInvalidAnswer ./internal/deskkit/ && go test -run TestDecideTimeout ./internal/deskkit/ && go test -run TestDecideBudgetSpent ./internal/deskkit/
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: each case resolves to the DEFAULT, journaled (chained single-pattern runs; `-run` compiles RE2, so a table-cell alternation would match nothing)
+  - id: "3"
+    class: ci
+    run: cd tools/desk && go test -run TestDecideReservedVerbs ./internal/deskkit/
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: vocabulary containing "merge" refused at construction
+  - id: "4"
+    class: ci
+    run: cd statusgen && go run . --root .. --lint
+    expect:
+      - {kind: exit, op: ==, value: "0"}
 ---
 
 # Brief 05 — Escape-valve `Decide()` primitive in deskkit
@@ -74,12 +101,6 @@ facts:
    lands the primitive + contract only.
 
 ## Verify
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check:ci | `cd tools/desk && go test -run TestDecide ./internal/deskkit/` | exit 0 |
-| 2 | check:ci | `cd tools/desk && go test -run TestDecideInvalidAnswer ./internal/deskkit/ && go test -run TestDecideTimeout ./internal/deskkit/ && go test -run TestDecideBudgetSpent ./internal/deskkit/` | exit 0; each case resolves to the DEFAULT, journaled (chained single-pattern runs; `-run` compiles RE2, so a table-cell alternation would match nothing) |
-| 3 | check:ci | `cd tools/desk && go test -run TestDecideReservedVerbs ./internal/deskkit/` | exit 0; vocabulary containing "merge" refused at construction |
-| 4 | check:ci | `cd statusgen && go run . --root .. --lint; echo $?` | 0 |
 
 Rows 2–3 are the negative-path rows (fail-closed + deny-list, independently).
 
@@ -90,12 +111,6 @@ Rows 2–3 are the negative-path rows (fail-closed + deny-list, independently).
 ### Non-implementer verifier run — VERIFY: PASS — 2026-08-26 opus-4.8[1m]-verifier (verify-desk dispatch), merged main `b734dab`
 Runner != implementer. Own isolated worktree off `origin/main`, OFFLINE (`KUBECONFIG=/dev/null`). gate: model, all risk no. Deliverables present: tools/desk/internal/deskkit/decide.go + decide_test.go + the contract doc. `tools/desk` and `statusgen` are their own modules.
 
-| # | Command | Exit | Key output | Date | Runner |
-|---|---------|------|-----------|------|--------|
-| 1 | `cd tools/desk && go test -run TestDecide ./internal/deskkit/` | exit 0 | exit 0 — ok deskkit 0.257s | 2026-08-26 | opus-4.8[1m]-verifier |
-| 2 | `go test -run TestDecideInvalidAnswer && TestDecideTimeout && TestDecideBudgetSpent` | exit 0; each resolves to DEFAULT, journaled | exit 0 all three — InvalidAnswer/Timeout/BudgetSpent present + green | 2026-08-26 | opus-4.8[1m]-verifier |
-| 3 | `go test -run TestDecideReservedVerbs ./internal/deskkit/` | exit 0; a vocabulary containing a human-gate verb (e.g. merge) refused at construction | exit 0 — subtests PASS incl. merge, cased-Merge, approve, flip, ready, sign, close-gate, ready-flip | 2026-08-26 | opus-4.8[1m]-verifier |
-| 4 | `cd statusgen && go run . --root .. --lint; echo $?` | 0 | exit 0 — LINT: PASS (NOTICE-only; none for this item) | 2026-08-26 | opus-4.8[1m]-verifier |
 
 **RISK-VALUE: DERIVED** — the reserved-verb deny-list + reserved-phrases @ tools/desk/internal/deskkit/decide.go:70,86 — the set equals the human-gate action roots the house forbids a model from taking (approve/flip/merge/ready/sign/close-gate per CLAUDE.md), enforced at construction; TestDecideReservedVerbs proves merge/cased-Merge are refused at registration. The 30s default timeout and per-hour budget window are reversible operational knobs, rank last.
 

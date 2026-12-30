@@ -37,6 +37,60 @@ consumers:
   - "control exports: follow-up graph-execution/15 (consume proof class; no certification claim)"
   - "runtime controller: follow-up graph-execution/21 (through admission /14)"
   - "provider credentials and threshold signer infrastructure: out-of-scope (current custody owners remain; no keys, roster edits or crypto deployment here)"
+files:
+    - spec/evidence-provenance-v1.md
+    - schemas/evidence-provenance-v1.json
+    - statusgen/domain/provenance.go
+    - statusgen/domain/provenance_test.go
+    - statusgen/testdata/domain/provenance/
+    - docs/contracts.md
+    - docs/enforcement-model.md
+    - changelog/graph-execution-31-evidence-provenance.md
+holds:
+    - id: Q1
+      ask: May the ids of people and programs be up to 128 characters long? No source gives a reason, and the limit is a privacy question.
+      why: principalRE id bound {0,127} @ statusgen/domain/provenance.go:26 — the grammar's shape is derived. It has a lower-case kind prefix and an opaque id with no "@", space or upper case, so names and email addresses do not fit, as the spec's privacy rule and the brief's synthetic-identity ground rule require. No source states the 128-character id ceiling. The bound is reversible and is a privacy-scope question for the human gate.
+      state: open
+      on-card: true
+checks:
+  - id: "1"
+    class: ci
+    tags: [mutation]
+    run: '(cd statusgen && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestDutyPrincipals$" ./domain/ > "$out" && grep -F -- "--- PASS: TestDutyPrincipals " "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; shared issuer with independent principals passes; overlapping delegation and same principal with different keys fail; mutation: compare only leaf keys'
+  - id: "2"
+    class: ci
+    tags: [mutation]
+    run: '(cd statusgen && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestDutySponsor$" ./domain/ > "$out" && grep -F -- "--- PASS: TestDutySponsor " "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; sponsor accountability is separate from delegation; an actual sole-human delegation overlap cannot satisfy independence; mutation: ignore delegation overlap'
+  - id: "3"
+    class: ci
+    tags: [mutation]
+    run: '(cd statusgen && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestProofClass$" ./domain/ > "$out" && grep -F -- "--- PASS: TestProofClass " "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; bot-for-human, self-report and unverified signature cannot satisfy a stronger claim; missing corroboration holds; mutation: trust the declared proof label'
+  - id: "4"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd statusgen && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestDutyEvidenceFlow$" ./domain/ > "$out" && grep -F -- "--- PASS: TestDutyEvidenceFlow " "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; real candidate/Assess flow refuses wrong-subject evidence; synthetic trusted-source selector rejects caller-chosen principal with upper validation bypassed; mutation: source identity from model text'
+  - id: "5"
+    class: ci
+    tags: [dereference, mutation]
+    run: '(cd statusgen && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestProvenanceSchema$" ./domain/ > "$out" && grep -F -- "--- PASS: TestProvenanceSchema " "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; positive/negative fixtures and spec agree with mandatory fields, environment/capture provenance and omitted-proof states; mutation: drop a required provenance field'
+  - id: F2
+    class: model
+    target: 'Do checks 1, 2, 3, 4 and 5 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 1: mutation: compare only leaf keys. Check 2: mutation: ignore delegation overlap. Check 3: mutation: trust the declared proof label. Check 4: mutation: source identity from model text. Check 5: mutation: drop a required provenance field. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 31 — Accountable principal and assurance provenance
@@ -138,13 +192,6 @@ this pure package and needs separate R3/R4 qualification before managed use.
 
 Named tests are future deliverables; fixtures prove contract meaning only.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestDutyPrincipals$" ./domain/ > "$out" && grep -F -- "--- PASS: TestDutyPrincipals " "$out")` | exit 0; named PASS; shared issuer with independent principals passes; overlapping delegation and same principal with different keys fail; mutation: compare only leaf keys |
-| 2 | check:ci +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestDutySponsor$" ./domain/ > "$out" && grep -F -- "--- PASS: TestDutySponsor " "$out")` | exit 0; named PASS; sponsor accountability is separate from delegation; an actual sole-human delegation overlap cannot satisfy independence; mutation: ignore delegation overlap |
-| 3 | check:ci +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestProofClass$" ./domain/ > "$out" && grep -F -- "--- PASS: TestProofClass " "$out")` | exit 0; named PASS; bot-for-human, self-report and unverified signature cannot satisfy a stronger claim; missing corroboration holds; mutation: trust the declared proof label |
-| 4 | check:ci +flow +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestDutyEvidenceFlow$" ./domain/ > "$out" && grep -F -- "--- PASS: TestDutyEvidenceFlow " "$out")` | exit 0; named PASS; real candidate/Assess flow refuses wrong-subject evidence; synthetic trusted-source selector rejects caller-chosen principal with upper validation bypassed; mutation: source identity from model text |
-| 5 | check:ci +dereference +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestProvenanceSchema$" ./domain/ > "$out" && grep -F -- "--- PASS: TestProvenanceSchema " "$out")` | exit 0; named PASS; positive/negative fixtures and spec agree with mandatory fields, environment/capture provenance and omitted-proof states; mutation: drop a required provenance field |
 
 ## Definition of Done
 
@@ -164,13 +211,6 @@ Leaf-key independence (row 1), sponsor/delegator confusion (row 2), invented pro
 
 Subject: merged main 5fdae0d07b58 (the work was delivered by PR #4801, commits 201e92d44 and 6cd1786cd). All five rows are check:ci. They ran in the closed admission bracket: the host opened the bracket, the rows ran in a network-off container (the verify-runner v1.0.67 image for linux/arm64, Go 1.27.3, GOPROXY=off), and the host closed the bracket. The bracket digest check reports verdict=match. The witness below is the closed witness file, byte for byte.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestDutyPrincipals$" ./domain/ > "$out" && grep -F -- "--- PASS: TestDutyPrincipals " "$out")` | pass exit=0 sandbox=container-netns | sha256:d20ce6079609 | 2026-10-30 | assay-verifier-app[bot] @ 5fdae0d07b58 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestDutySponsor$" ./domain/ > "$out" && grep -F -- "--- PASS: TestDutySponsor " "$out")` | pass exit=0 sandbox=container-netns | sha256:ce2fd3c6307d | 2026-10-30 | assay-verifier-app[bot] @ 5fdae0d07b58 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestProofClass$" ./domain/ > "$out" && grep -F -- "--- PASS: TestProofClass " "$out")` | pass exit=0 sandbox=container-netns | sha256:422af381c9dc | 2026-10-30 | assay-verifier-app[bot] @ 5fdae0d07b58 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestDutyEvidenceFlow$" ./domain/ > "$out" && grep -F -- "--- PASS: TestDutyEvidenceFlow " "$out")` | pass exit=0 sandbox=container-netns | sha256:22693238c21a | 2026-10-30 | assay-verifier-app[bot] @ 5fdae0d07b58 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestProvenanceSchema$" ./domain/ > "$out" && grep -F -- "--- PASS: TestProvenanceSchema " "$out")` | pass exit=0 sandbox=container-netns | sha256:2388825ea663 | 2026-10-30 | assay-verifier-app[bot] @ 5fdae0d07b58 (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:cfdf07f40a2df989e39bf8731b9ab1560820a9f060814e7bcda533b83a0590da
 Container-Image: sha256:5fa242b9d02a5f769fe9d541f5a8ad33ae291e418a735617faf4812ef21e8629
 Verification-Attestation: medici-finance/assay#4987 run=61f925c5b58ae34581d22f685820abd905a4fd9d9cab2517d0b70b2dfeef3479 source=5fdae0d07b58aba9042b112258727ac33862bd93 brief=docs/streams/graph-execution/brief-31-accountable-principal-and-assurance-provenance.md model=claude-opus-5-5 tier=strong

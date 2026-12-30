@@ -35,6 +35,31 @@ consumers:
   - "plugins/assay/skills/worker-desk/SKILL.md: follow-up milestone-support/10 (this delivery; replace with fixed-here in implementation)"
   - "plugins/assay/skills/the-desk/SKILL.md: follow-up milestone-support/10 (this delivery; replace with fixed-here in implementation)"
   - "docs/streams/milestone-support/brief-14-qualify-the-two-binary-rollout-and-prepare-release-adoption.md: follow-up milestone-support/14 (consumes this delivery; exact runtime readers enumerated at pickup)"
+files:
+    - tools/desk/cmd/deskdispatch/
+    - tools/desk/cmd/deskboard/admission.go
+    - tools/desk/internal/deskkit/admission.go
+    - tools/desk/internal/loopengine/
+    - tools/desk/internal/dispatchkit/
+    - plugins/assay/skills/worker-desk/SKILL.md
+    - plugins/assay/skills/the-desk/SKILL.md
+    - changelog/milestone-support-10.md
+    - statusgen/testdata/milestone-support/10-mutations.json
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap ''rm -f "$milestone_verify_out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestMilestoneDispatch$'' ./cmd/deskdispatch/... > "$milestone_verify_out" && grep -q -- ''--- PASS: TestMilestoneDispatch '' "$milestone_verify_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and named PASS; actual packet/claim/start path launches only eligible compatible work; missing capability, changed revision or parked source records zero claims/starts.
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap ''rm -f "$milestone_verify_out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestMilestonePickupRecheck$'' ./internal/deskkit/... > "$milestone_verify_out" && grep -q -- ''--- PASS: TestMilestonePickupRecheck '' "$milestone_verify_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and named PASS; resume/pickup catches changed acceptance/version after queue read; bypassing the outer selector still leaves the admission check effective.
 ---
 
 # Brief 10 — Enforce milestone capabilities at dispatch and pickup
@@ -99,10 +124,6 @@ Consume only delivered prerequisite APIs at reviewed revisions. Shared core func
 
 The following named tests, fixtures and executable mutation maps are FUTURE DELIVERABLES. They are not authoring-time results. Each test must exercise the production entrypoint/API named in Task and fail under its stated wrong-but-plausible mutation. A named PASS guard prevents an absent `-run` target from appearing green. Record concrete mutation commands in this brief's declared mutation manifest; no test may prove completion by file existence alone.
 
-| # | Class | Shell | Command | Expect |
-|---|---|---|---|---|
-| 1 | check:ci +flow +mutation | sh | `(cd tools/desk && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap 'rm -f "$milestone_verify_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestMilestoneDispatch$' ./cmd/deskdispatch/... > "$milestone_verify_out" && grep -q -- '--- PASS: TestMilestoneDispatch ' "$milestone_verify_out")` | exit 0 and named PASS; actual packet/claim/start path launches only eligible compatible work; missing capability, changed revision or parked source records zero claims/starts. |
-| 2 | check:ci +flow +mutation | sh | `(cd tools/desk && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap 'rm -f "$milestone_verify_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestMilestonePickupRecheck$' ./internal/deskkit/... > "$milestone_verify_out" && grep -q -- '--- PASS: TestMilestonePickupRecheck ' "$milestone_verify_out")` | exit 0 and named PASS; resume/pickup catches changed acceptance/version after queue read; bypassing the outer selector still leaves the admission check effective. |
 
 ## Pre-mortem and dispatch check
 

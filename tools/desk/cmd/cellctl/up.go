@@ -15,6 +15,7 @@ import (
 
 	"github.com/medici-finance/assay/tools/desk/internal/cellop"
 	"github.com/medici-finance/assay/tools/desk/internal/cli"
+	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
 // upOverrides are the values `role_cmd` threads onto every role's own `cellctl desk`
@@ -697,7 +698,7 @@ func (c *Cell) upTmux(cfg string, probes []upProbe, reconciled map[string]bool, 
 	if !onPath("tmux") {
 		die("tmux not installed")
 	}
-	exists := exec.Command("tmux", "has-session", "-t", c.Session).Run() == nil
+	exists := exec.Command("tmux", "has-session", "-t", tmuxTarget(c.Session)).Run() == nil
 	if exists {
 		fmt.Printf("[cell] %s already running — adding the windows of roles that are not up\n", c.Session)
 	} else if firstName != "" {
@@ -716,16 +717,16 @@ func (c *Cell) upTmux(cfg string, probes []upProbe, reconciled map[string]bool, 
 		// The window is cell-qualified (<cell>-<role>), so names never collide across cells on the
 		// shared tmux server, and its id is printed back for the role's surface receipt.
 		name := surfaceName(c.Name, role)
-		verb := []string{"new-window", "-t", c.Session}
-		if exec.Command("tmux", "has-session", "-t", c.Session).Run() != nil {
+		verb := []string{"new-window", "-t", tmuxTarget(c.Session)}
+		if exec.Command("tmux", "has-session", "-t", tmuxTarget(c.Session)).Run() != nil {
 			verb = []string{"new-session", "-d", "-s", c.Session}
 		}
-		out, err := exec.Command("tmux", append(verb, "-P", "-F", "#{window_id}", "-n", name, "-c", c.Dir,
-			c.paneRoleCmd(role, cfg, o)+"; echo '["+role+"] exited'; exec $SHELL")...).CombinedOutput()
+		out, err := deskkit.StdoutOf(exec.Command("tmux", append(verb, "-P", "-F", "#{window_id}", "-n", name, "-c", c.Dir,
+			c.paneRoleCmd(role, cfg, o)+"; echo '["+role+"] exited'; exec $SHELL")...))
 		if err != nil {
-			return fmt.Errorf("tmux %s: %s", verb[0], orDefault(firstOutLine(string(out)), err.Error()))
+			return fmt.Errorf("tmux %s: %w", verb[0], err)
 		}
-		id := firstOutLine(string(out))
+		id := firstOutLine(out)
 		if !strings.HasPrefix(id, "@") {
 			id = ""
 		}
@@ -733,12 +734,12 @@ func (c *Cell) upTmux(cfg string, probes []upProbe, reconciled map[string]bool, 
 		return nil
 	}
 	rows := c.convergeRoles(probes, reconciled, c.roleGate(wait), open)
-	_ = exec.Command("tmux", "select-window", "-t", c.Session+":"+surfaceName(c.Name, "the-desk")).Run()
+	_ = exec.Command("tmux", "select-window", "-t", tmuxWindowTarget(c.Session, surfaceName(c.Name, "the-desk"))).Run()
 	report(rows)
 	fmt.Printf("[cell] %s up: %s (config=%s)\n", c.Session, upWindowList(firstName, upRoleNames(probes)), cfg)
-	fmt.Printf("[cell] attach: tmux attach -t %s   ·   down: cellctl down %s\n", c.Session, c.Name)
+	fmt.Printf("[cell] attach: tmux attach -t %s   ·   down: cellctl down %s\n", paneShellFor(runtime.GOOS, "tmux").quote(tmuxTarget(c.Session)), c.Name)
 	if attach {
-		runForeground([]string{"tmux", "attach", "-t", c.Session}, os.Environ(), "")
+		runForeground([]string{"tmux", "attach", "-t", tmuxTarget(c.Session)}, os.Environ(), "")
 	}
 	return rows
 }
@@ -809,7 +810,7 @@ func (c *Cell) herdrWindowIDs(label, cmd, wsID string) (string, string, error) {
 	if wsID != "" {
 		args = []string{"tab", "create", "--workspace", wsID, "--label", label}
 	}
-	out, err := exec.Command("herdr", args...).CombinedOutput()
+	out, err := exec.Command("herdr", args...).Output()
 	paneID, tabID := "", ""
 	if err == nil {
 		var d struct {

@@ -1,3 +1,7 @@
+---
+status: draft
+---
+
 # auto-triage — scoping document
 
 **Status:** draft — proposed 2026-09-16; not approved. This stream is scaffolded

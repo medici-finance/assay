@@ -116,6 +116,20 @@ for intactness. The branch is `rebaseline/<stream>-<NN>-row-<K>`. Because it
 edits a Verify table, the reviewer App reviews it under `wrote-to-the-test`; the verifier
 identity authored it, so that rule's own-author exemption applies.
 
+## A brief with typed checks
+
+In a stream that keeps records the lane is the same, with `K` the id of a check. Three things differ:
+
+- statusgen's own matchers judge each run. A check that needs a forge, a cluster, another
+  repository or an environment of its own is not run here and lands in `refused:unclassified`.
+- The last pass is the one on record: the latest run that holds this check must have passed it, as
+  it is worded now. For `safe:count` one matcher must pin the count, and the check's `text` must not
+  repeat the number.
+- `--open` changes that one check in the frontmatter and has `statusgen check-change` record the
+  change, with the classification as its reason. Both are committed together, or neither. When the
+  checks were fixed by a delivery, it prints the comment the gate waits for. statusgen needs the
+  token of the account that git commits as.
+
 ## Where the verify desk runs it
 
 On a FAIL whose row matches the stale shape, the verify-desk skill runs `deskrebaseline` **before

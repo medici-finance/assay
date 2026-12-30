@@ -12,13 +12,13 @@ package main
 // are not ignored, so a new file is checked before it is committed) and fails on
 // a line naming the retired spelling outside the allowlist below. Every allowlist
 // entry carries a one-line reason, and an entry that no longer covers any match is
-// itself a failure, so the list cannot rot into a blanket exemption. The one
-// exception is the entry for the pending changelog fragments
-// (retiredNameFragmentGlob): each release aggregation removes every fragment, so
-// that entry may go unused without being reported. The exception is one exact
-// pattern held in one constant, which the allowlist row also uses, so it cannot
-// reach any other entry: not changelog/README.md, a subdirectory or a non-.md
-// file, all of which survive a release.
+// itself a failure, so the list cannot rot into a blanket exemption. There are two
+// exceptions, which may go unused without being reported: the entry for the pending
+// changelog fragments (retiredNameFragmentGlob), as each release aggregation removes
+// every fragment, and the one for the generated board (retiredNameBoard), as each
+// merge renders it anew. Either is one exact pattern held in one constant, which the
+// allowlist row also uses, so it cannot reach any other entry: not changelog/README.md,
+// a subdirectory or a non-.md file, all of which survive a release, nor another STATUS.md.
 
 import (
 	"bytes"
@@ -49,14 +49,19 @@ type retiredNameAllow struct {
 // workflow (tools/changelog/aggregate.py) aggregates the top-level changelog/*.md
 // files other than README.md into CHANGELOG.md and then removes them; README.md,
 // subdirectories and non-.md files stay. Only the allowlist entry with exactly
-// this pattern is not reported stale when it covers no match. Every other entry
-// is, including any other pattern under changelog/.
+// this pattern, and retiredNameBoard, are not reported stale when they cover no
+// match. Every other entry is, including any other pattern under changelog/.
 const retiredNameFragmentGlob = "changelog/*.md"
+
+// retiredNameBoard is the generated board. It is rendered anew on every merge and
+// quotes the records, so whether it names the retired loop changes without a
+// change to this list.
+const retiredNameBoard = "STATUS.md"
 
 // retiredNameTransient reports whether an unused entry with this pattern is
 // expected rather than stale.
 func retiredNameTransient(pattern string) bool {
-	return pattern == retiredNameFragmentGlob
+	return pattern == retiredNameFragmentGlob || pattern == retiredNameBoard
 }
 
 // retiredNameAllowlist is the real allowlist. Keep each reason to one line.
@@ -86,10 +91,10 @@ var retiredNameAllowlist = []retiredNameAllow{
 	{"tools/desk/cmd/scanloop/exitrecord.go", "intake-exit closed role set keeps the alias"},
 	{"tools/desk/cmd/scanloop/landverb.go", "clip width sized to the longest role name"},
 	{"deskcore/issueflow/handoff.go", "handoff closed role set keeps the alias"},
+	{"statusgen/tree/registers.go", "intake-exit closed role set keeps the alias"},
 	{"perfdata/context.go", "performance-event role enum keeps the alias"},
 	{"perfrec/context.go", "performance-record role set keeps the alias"},
 	{"perfrec/V3.md", "documents the alias in the role set"},
-	{"statusgen/intakeexits.go", "intake-exit closed role set keeps the alias"},
 	{"schemas/perf-v4.json", "schema role enum keeps the alias so old records validate"},
 	{"schemas/performance-event-v1.json", "schema role enum keeps the alias so old records validate"},
 	{"spec/intake-exit-v1.md", "spec role set documents the alias"},
@@ -102,7 +107,8 @@ var retiredNameAllowlist = []retiredNameAllow{
 	{"tools/desk/**/*_test.go", "tests feed the retired name to prove it still folds or still parses"},
 	{"tools/desk/internal/deskkit/testdata/", "recorded fixtures captured under the old name"},
 	{"deskcore/issueflow/handoff_test.go", "asserts the alias stays in the role set"},
-	{"statusgen/intakeexits_test.go", "asserts the alias stays in the role set"},
+	{"statusgen/report/exits_test.go", "an entry triaged under the old role name still exports"},
+	{"statusgen/cli/triaged_test.go", "asserts that lint still takes the old role name"},
 	{"tools/skillslint/conformance_test.go", "asserts both names are valid skill names"},
 	{"comms/contract/testdata/legacy/", "legacy envelopes written under the old role name"},
 	{"tools/cellctl/testdata/cellctl-shell-oracle.sh", "shell oracle mirrors cellctl's alias folding"},
@@ -142,24 +148,21 @@ var retiredNameAllowlist = []retiredNameAllow{
 	{"tools/desk/internal/kubecompat/profile.go", "kube compatibility role set names the image"},
 	{"tools/pairedversions/", "paired-version candidate roles name the image"},
 	{"tools/release/", "release image contract names the image"},
-	{"statusgen/testdata/witness-admission/", "recorded cohorts name the image role"},
 
 	// --- historical records, never rewritten
 	{"docs/streams/", "historical briefs, findings and verify outcomes"},
 	{"docs/quality/", "historical quality records"},
 	{"docs/codex-smoke-runs/", "dated smoke-run records"},
-	{"statusgen/testdata/heldscope-4294/", "recorded brief fixture"},
-	{"statusgen/testdata/docs_only_witness/", "recorded copies of docs/streams briefs"},
 	{"statusgen/testdata/flipcorpus/", "Evidence copied as landed from docs/streams; never reworded"},
 	{"spec/workflow-patterns/implementation-v1.yaml", "versioned pattern; instances pin its digest, so even a comment edit breaks them"},
-	{"statusgen/testdata/instances/root/spec/workflow-patterns/", "byte copy of the digest-pinned pattern"},
-	{"statusgen/testdata/patterns/", "pattern fixtures kept byte-aligned with the digest-pinned pattern"},
+	{"workflow/contract/testdata/instances/root/spec/workflow-patterns/", "byte copy of the digest-pinned pattern"},
+	{"workflow/contract/testdata/patterns/", "pattern fixtures kept byte-aligned with the digest-pinned pattern"},
 	{"CHANGELOG.md", "release history"},
 	{retiredNameFragmentGlob, "pending changelog fragments describe the rename; may go unused, each release removes them"},
 	{"plugins/assay/PARITY.md", "parity history"},
 	{"plugins/assay/RELEASE-NOTES.md", "release history"},
 	{"plugins/assay/SOURCES.yaml", "provenance notes"},
-	{"STATUS.md", "generated board, rendered from the historical records"},
+	{retiredNameBoard, "generated board, quotes the historical records; may go unused, as each merge renders it anew"},
 }
 
 // retiredNameMatch reports whether rel (slash-separated) matches pattern.
@@ -223,8 +226,8 @@ func retiredNameFiles(root string) ([]string, error) {
 // RetiredNameIssues scans root for the retired review-loop name outside allow.
 // It returns the number of files scanned and one Issue per offending line
 // (Path "file:line") plus one per stale allowlist entry. An unused
-// retiredNameFragmentGlob entry is not stale. A missing or empty root is an error: a
-// scan that read nothing proved nothing.
+// retiredNameFragmentGlob or retiredNameBoard entry is not stale. A missing or
+// empty root is an error: a scan that read nothing proved nothing.
 func RetiredNameIssues(root string, allow []retiredNameAllow) (checked int, issues []Issue, err error) {
 	info, serr := os.Stat(root)
 	if serr != nil || !info.IsDir() {

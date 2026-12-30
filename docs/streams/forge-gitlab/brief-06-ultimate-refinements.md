@@ -25,6 +25,27 @@ domain: complicated
 tier: ultimate
 version: 1
 id: 45c382c0-2232-4c6d-bb4c-435b98cebdc8
+files:
+    - tools/create-fleet-gitlab.sh
+    - docs/adopting-assay-gitlab.md
+    - tools/desk/internal/deskkit/forge_gitlab.go
+checks:
+  - id: "1"
+    class: host
+    run: bash tools/create-fleet-gitlab.sh --dry-run --tier ultimate --group example --prefix myorg 2>&1 | grep -cE -e 'custom role' -e 'status check'
+    expect:
+      - {kind: stdout, op: '>=', value: "2"}
+  - id: "2"
+    class: host
+    tags: [risk-bearing]
+    target: push attempt to a scratch project branch as the custom-role reviewer token
+    text: 'rejected by GitLab (dereference: live negative-path proof the role cannot push)'
+  - id: "3"
+    class: host
+    run: cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run TestForgeGitlabStatusCheckFallback -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: Premium fixture yields could-not-check, Ultimate fixture posts the check
 ---
 
 # Brief 06 — Ultimate refinements
@@ -90,11 +111,6 @@ endpoint surfaces as could-not-check, never as a silent downgrade.
    commands.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `bash tools/create-fleet-gitlab.sh --dry-run --tier ultimate --group example --prefix myorg 2>&1 \| grep -cE -e 'custom role' -e 'status check'` | ≥ 2 |
-| 2 | push attempt to a scratch project branch as the custom-role reviewer token | rejected by GitLab (dereference: live negative-path proof the role cannot push) |
-| 3 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run TestForgeGitlabStatusCheckFallback -v` | exit 0; Premium fixture yields could-not-check, Ultimate fixture posts the check |
 
 ## Evidence
 <!-- one row per Verify item — filled by a NON-implementer -->
@@ -102,11 +118,6 @@ endpoint surfaces as could-not-check, never as a silent downgrade.
 
 Target: merged `origin/main` @ `fc9001a7ab48ee9c859dd7e52f7543dec5f86c50` (two-protocol confirmed). Offline (`KUBECONFIG=/dev/null`) in an isolated worktree; runner ≠ implementer. gate: model, risk all=no.
 
-| # | Command | Exit | Key observed output | Result |
-|---|---------|------|---------------------|--------|
-| 1 | `bash tools/create-fleet-gitlab.sh --dry-run --tier ultimate --group example --prefix myorg 2>&1 \| grep -cE -e 'custom role' -e 'status check'` | 0 | count `5` (≥2): "would create custom role 'myorg-reviewer-role' (base=Reporter/20, admin_merge_request=true, no push) via POST /groups/:id/member_roles"; "would register external status check 'assay-verdict'"; "Custom reviewer role + external status check: CONFIGURED" | PASS |
-| 2 | push attempt to a scratch branch as the custom-role reviewer token → rejected by GitLab (LIVE — not executed) | — | offline envelope forbids; needs a live Ultimate instance + reviewer token. brief `## Evidence` empty; the only related pilot probe (`pilot-report.md:166`, parity row 12) records the OPPOSITE (pilot not Ultimate → role never provisionable; a Developer SA pushed successfully — the B9 failed-at-tier degradation). NO well-formed Phase-0 record of the custom-role token being rejected | COULD-NOT-CHECK (live, no Phase-0 record) |
-| 3 | `cd tools/desk && go test ./internal/deskkit/ -run TestForgeGitlabStatusCheckFallback -v` | 0 | PASS — `ultimate_posts_the_check` PASS; `premium_yields_could_not_check` PASS (Premium 403 → `could-not-check: GET /projects/.../external_status_checks — permission or tier gate (HTTP 403)`). Both branches | PASS |
 
 **Risk-bearing value (ENUMERATE → RANK → DERIVE):**
 - `RISK-VALUE: TOP-RANKED (security control, reviewer-role-cannot-push) — offline-derivable half: custom-role permission literals in tools/create-fleet-gitlab.sh — base_access_level: 20 (Reporter → cannot push to any branch, line 115/521) + admin_merge_request: true (approve without push, line 521), echoed in dry-run line 494. This is the role DEFINITION as not-push-capable; its irreversible/live PROOF is row 2 (GitLab-enforced push rejection), which is UNCONFIRMED — the offline surface shows the role is defined not-push-capable, not that GitLab enforces it.`

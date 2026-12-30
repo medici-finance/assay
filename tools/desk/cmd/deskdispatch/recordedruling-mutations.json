@@ -90,6 +90,60 @@
       "file": "cmd/deskdispatch/recordedruling.go",
       "old": "\"--ruling-record\", r.record, \"--ruling-brief\", r.brief)",
       "new": "\"--ruling-record\", r.record)"
+    },
+    {
+      "name": "PLANTED SECOND INSTANCE (#9820's class) — statusgen is given the brief's path again, a form it does not accept, which a stand-in statusgen would hide; TestRecordedRulingReal/own-ruling must go red",
+      "file": "cmd/deskdispatch/recordedruling.go",
+      "old": "\t\t\tr.brief, why = rulingBriefID(path, string(raw))",
+      "new": "\t\t\t_, why = rulingBriefID(path, string(raw))\n\t\t\trel, _ := filepath.Rel(repoRoot, path)\n\t\t\tr.brief = filepath.ToSlash(rel)"
+    },
+    {
+      "name": "a brief that shares its number with another passes on the other's ruling; TestRecordedRulingReal/shared-number must go red",
+      "file": "cmd/deskdispatch/recordedruling.go",
+      "old": "m != nil && plainNumber(m[1]) == plainNumber(num) {",
+      "new": "m != nil && false {"
+    },
+    {
+      "name": "a brief number is compared as it is spelled; TestRecordedRulingBriefID/long-number must go red",
+      "file": "cmd/deskdispatch/recordedruling.go",
+      "old": "plainNumber(m[1]) == plainNumber(num)",
+      "new": "m[1] == num"
+    },
+    {
+      "name": "any folder name is taken for a stream; TestRecordedRulingOwnID must go red",
+      "file": "cmd/deskdispatch/recordedruling.go",
+      "old": "if !rulingStreamRe.MatchString(stream) {",
+      "new": "if false {"
+    },
+    {
+      "name": "any kind of file is taken for a brief; TestRecordedRulingOwnID must go red",
+      "file": "cmd/deskdispatch/recordedruling.go",
+      "old": "err != nil || !fi.Mode().IsRegular() {\n\t\treturn \"\", fmt.Sprintf(\"%s is not",
+      "new": "err != nil || fi == nil {\n\t\treturn \"\", fmt.Sprintf(\"%s is not"
+    },
+    {
+      "name": "the frontmatter id is not compared; TestRecordedRulingOwnID must go red",
+      "file": "cmd/deskdispatch/recordedruling.go",
+      "old": "!namesPlace(says, stream, num) {",
+      "new": "!namesPlace(says, stream, num) && false {"
+    },
+    {
+      "name": "the root is not compared; TestRecordedRulingOwnID must go red",
+      "file": "cmd/deskdispatch/recordedruling.go",
+      "old": "why == \"\" && !isCheckout(root, repoRoot)",
+      "new": "why == \"\" && !isCheckout(root, repoRoot) && false"
+    },
+    {
+      "name": "an unread stream folder passes; TestRecordedRulingUnlistable must go red",
+      "file": "cmd/deskdispatch/recordedruling.go",
+      "old": "if d == archive && errors.Is(err, os.ErrNotExist) {",
+      "new": "if err != nil || d == archive && errors.Is(err, os.ErrNotExist) {"
+    },
+    {
+      "name": "archived briefs are not looked at; TestRecordedRulingBriefID/archived-too must go red",
+      "file": "cmd/deskdispatch/recordedruling.go",
+      "old": "range []string{dir, archive}",
+      "new": "range []string{dir}"
     }
   ]
 }

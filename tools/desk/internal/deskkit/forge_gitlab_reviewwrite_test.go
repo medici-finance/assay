@@ -17,6 +17,9 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
+
+	"github.com/medici-finance/assay/tools/desk/internal/gitlabtest"
 )
 
 // glStatefulServer is a fake GitLab instance that PERSISTS the effects of the review write —
@@ -93,7 +96,7 @@ func (s *glStatefulServer) handler(w http.ResponseWriter, r *http.Request) {
 		_ = json.Unmarshal([]byte(body), &in)
 		id := 1000 + len(s.notes)
 		s.notes = append(s.notes, map[string]any{
-			"id": id, "body": in.Body, "system": false, "created_at": glNoteTime,
+			"id": id, "body": in.Body, "system": false, "created_at": glNoteTime, "updated_at": glNoteTime,
 			"author": map[string]any{"id": 42, "username": "reviewer-bot"},
 		})
 		w.WriteHeader(http.StatusCreated)
@@ -420,5 +423,87 @@ func TestForgeGitlabApprove401Classification(t *testing.T) {
 			}
 			t.Logf("%s → %v", tc.name, err)
 		})
+	}
+}
+
+// TestForgeGitlabEditedVerdict: a verdict on GitLab is the text of a note. One that approves counts
+// only as it was posted, and one that rejects counts whatever became of it.
+func TestForgeGitlabEditedVerdict(t *testing.T) {
+	at := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
+	for name, c := range map[string]struct {
+		body    string
+		updated time.Time
+		want    string
+		note    gitlabtest.Note
+	}{
+		"approves, internal":     {"Verdict: approve", at, "COMMENTED", gitlabtest.Note{Internal: true}},
+		"approves, imported":     {"Verdict: approve", at, "COMMENTED", gitlabtest.Note{Imported: true}},
+		"rejects, internal":      {"Verdict: request-changes", at, "CHANGES_REQUESTED", gitlabtest.Note{Internal: true}},
+		"approves":               {"Verdict: approve", at, "APPROVED", gitlabtest.Note{}},
+		"approves, edited":       {"Verdict: approve", at.Add(time.Millisecond), "COMMENTED", gitlabtest.Note{}},
+		"approves, nobody knows": {"Verdict: approve", time.Time{}, "COMMENTED", gitlabtest.Note{}},
+		"rejects, edited":        {"Verdict: request-changes", at.Add(time.Hour), "CHANGES_REQUESTED", gitlabtest.Note{}},
+		"security fail, edited":  {"Security-Review: fail", at.Add(time.Hour), "CHANGES_REQUESTED", gitlabtest.Note{}},
+	} {
+		s := gitlabtest.New(t, glRepo.Slug())
+		s.Tokens["glpat-placeholder"] = 1
+		s.Users = []gitlabtest.User{{ID: 1, Username: "reviewer", Bot: true}}
+		s.Changes[7] = &gitlabtest.Change{Issue: gitlabtest.Issue{IID: 7, State: "opened", Author: 1, Notes: []gitlabtest.Note{{ID: 5, Author: 1, Body: c.body, Created: at, Updated: c.updated, Internal: c.note.Internal, Imported: c.note.Imported}}},
+			SHA: strings.Repeat("a", 40), HeadSince: at.Add(-time.Hour)}
+		got, err := (&GitLabForge{Token: "glpat-placeholder", BaseURL: s.API()}).ReviewsAtHead(glRepo, 7)
+		if err != nil || len(got) != 1 || got[0].State != c.want || got[0].CommitID != strings.Repeat("a", 40) {
+			t.Errorf("%s: %+v, %v; want %s", name, got, err, c.want)
+		}
+	}
+}
+
+// TestGitLabDatesAnApproval: a project without the setting that ends approvals with
+// a push keeps an old approval. Only an approval that GitLab dates after the newest version is one of
+// that version.
+func TestGitLabDatesAnApproval(t *testing.T) {
+	const judge = 13
+	pushed := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
+	for name, c := range map[string]struct {
+		at     time.Time
+		moved  bool // GitLab names a newer head than its newest version
+		reset  bool
+		person bool
+		pinned bool
+	}{
+		"a person's click":      {at: pushed.Add(time.Second), person: true},
+		"after the push":        {at: pushed.Add(time.Second), pinned: true},
+		"in the same moment":    {at: pushed, pinned: true},
+		"just before the push":  {at: pushed.Add(-time.Millisecond)},
+		"no time":               {},
+		"the version lags":      {at: pushed.Add(time.Second), moved: true},
+		"a push ends approvals": {reset: true, pinned: true},
+	} {
+		s := gitlabtest.New(t, "acme/app")
+		s.Tokens["fixture"], s.ResetOnPush = judge, c.reset
+		s.Users = []gitlabtest.User{{ID: judge, Username: "judge", Bot: !c.person}}
+		s.Changes[7] = &gitlabtest.Change{Issue: gitlabtest.Issue{IID: 7, State: "opened", Notes: []gitlabtest.Note{
+			{ID: 1, Author: judge, Body: "approved this merge request", System: true, Created: pushed.Add(time.Minute), Updated: pushed.Add(time.Minute)}}},
+			SHA: "abc123", HeadSince: pushed, Lag: c.moved, Approved: []gitlabtest.Approval{{By: judge, At: c.at}}}
+		got, err := (&GitLabForge{Token: "fixture", BaseURL: s.API(), Client: s.Client()}).ReviewsAtHead(ForgeRepo{Owner: "acme", Name: "app"}, 7)
+		if err != nil || len(got) != 1 || got[0].State != "APPROVED" || got[0].SubmittedAt == "" {
+			t.Fatalf("%s: %+v %v", name, got, err)
+		}
+		if (got[0].CommitID == "abc123") != c.pinned || !c.pinned && got[0].CommitID != "" {
+			t.Errorf("%s: an approval of commit %q", name, got[0].CommitID)
+		}
+	}
+}
+
+// TestGitLabImportedComment: whose word an imported comment is, only the import says.
+func TestGitLabImportedComment(t *testing.T) {
+	at := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
+	s := gitlabtest.New(t, glRepo.Slug())
+	s.Tokens["glpat-placeholder"] = 1
+	s.Users = []gitlabtest.User{{ID: 1, Username: "reviewer", Bot: true}}
+	s.Issues[7] = &gitlabtest.Issue{IID: 7, State: "opened", Author: 1, Notes: []gitlabtest.Note{
+		{ID: 5, Author: 1, Body: "a", Created: at, Updated: at}, {ID: 6, Author: 1, Body: "b", Created: at, Updated: at, Imported: true}}}
+	got, err := (&GitLabForge{Token: "glpat-placeholder", BaseURL: s.API()}).ListCommentsTyped(glRepo, 7, TargetIssue)
+	if err != nil || len(got) != 2 || got[0].Author.Type != "Bot" || got[1].Author.Type != "" || !got[1].Imported {
+		t.Errorf("%+v %v", got, err)
 	}
 }

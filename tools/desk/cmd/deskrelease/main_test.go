@@ -63,7 +63,7 @@ func TestActsAsTheDeskAppAndRunsNoGit(t *testing.T) {
 	if len(argv) != 1 {
 		t.Fatalf("ran %d external commands, want exactly 1 (desktoken): %v", len(argv), argv)
 	}
-	want := []string{deskTokenPath, "desk", "--repo", repoSlug}
+	want := []string{"desktoken", "desk", "--repo", repoSlug}
 	if strings.Join(argv[0], " ") != strings.Join(want, " ") {
 		t.Fatalf("external argv = %v; want %v", argv[0], want)
 	}

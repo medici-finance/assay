@@ -69,6 +69,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/medici-finance/assay/tools/desk/internal/briefstore"
 )
 
 // TagPrefix opens the doc-comment line that tags a regression test.
@@ -462,7 +464,7 @@ func isIdent(s string) bool {
 	return true
 }
 
-// RowsNaming returns the Verify-table rows in docs/streams/**/brief-*.md that name the
+// RowsNaming returns the Verify rows and typed checks in docs/streams/**/brief-*.md that name the
 // test: the name appears as a whole identifier in the row (a `-run` selector or a bare name).
 func RowsNaming(fsys fs.FS, name string) ([]Row, error) {
 	var out []Row
@@ -476,6 +478,16 @@ func RowsNaming(fsys fs.FS, name string) ([]Row, error) {
 		b, err := fs.ReadFile(fsys, p)
 		if err != nil {
 			return err
+		}
+		if checks, native, err := briefstore.Rows(string(b)); err != nil {
+			return fmt.Errorf("%s: %w", p, err)
+		} else if native {
+			for _, c := range checks {
+				if namesIdent(c.Cell+" "+c.Expect, name) {
+					out = append(out, Row{File: p, Line: lineNaming(string(b), name), ID: c.ID})
+				}
+			}
+			return nil
 		}
 		inVerify := false
 		for i, line := range strings.Split(string(b), "\n") {
@@ -498,6 +510,15 @@ func RowsNaming(fsys fs.FS, name string) ([]Row, error) {
 		return nil, err
 	}
 	return out, nil
+}
+
+func lineNaming(text, name string) int {
+	for i, line := range strings.Split(text, "\n") {
+		if namesIdent(line, name) {
+			return i + 1
+		}
+	}
+	return 0
 }
 
 func namesIdent(s, name string) bool {

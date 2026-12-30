@@ -17,7 +17,7 @@ package deskkit
 // declaring / providing / requiring shape (the component-manifest spec §2) to compute
 // activation. So it parses that minimal shape itself, the same
 // documented-duplicate pattern rosterconfig.go already uses against
-// statusgen/rosterconfig.go (see that file's package comment): two readers of
+// statusgen's reader of the roster: two readers of
 // the same declarations, deliberately not sharing code, each simple enough to
 // read on its own.
 //

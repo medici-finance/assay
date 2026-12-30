@@ -27,6 +27,71 @@ consumers:
   - "statusgen/briefevidence.go (notImplementation, reached through nonDelivery in statusgen/briefauthoring.go, which the reconcile Brief: trailer fold and the --backfill match both read): fixed-here"
   - "the Delivered, record owed section (statusgen/46), which flags a docs-only witness for the brief owner: out-of-scope (unchanged; it sees fewer such rows)"
   - "deskdispatch's BriefAuthoringOnly and the shared brief_authoring_vectors.json: out-of-scope (unchanged; this rule is reconcile-only, like the revision rule)"
+files:
+    - statusgen/briefevidence.go
+    - statusgen/briefauthoring.go
+    - statusgen/briefauthoring_test.go
+    - statusgen/testdata/docs_only_witness/
+    - changelog/derived-board-docs-only-witness.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [dereference]
+    run: cd statusgen && GOWORK=off go test ./gate -run '^(TestPagesDeliverOnlyABriefAboutPages)$' -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPagesDeliverOnlyABriefAboutPages \('}
+    text: The named test runs and passes. A pull request that changes only documentation doesn't deliver a brief that names code, and the reason names that pull request; one that changes code does.
+  - id: "2"
+    class: ci
+    tags: [neighbour]
+    run: cd statusgen && GOWORK=off go test ./gate -run '^(TestPagesDeliverOnlyABriefAboutPages|TestAMergeWithoutAListOfFiles|TestImportedStates)$' -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPagesDeliverOnlyABriefAboutPages \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestAMergeWithoutAListOfFiles \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestImportedStates \('}
+    text: The named tests run and pass. A pull request of pages delivers a brief about pages, one with code delivers a brief about code, and one whose files nobody knows still counts. A brief whose page can't be read in full is refused any move.
+  - id: "3"
+    class: ci
+    tags: [mutation]
+    run: 'cd statusgen && d=$(mktemp -d) && trap ''rm -rf "$d"'' 0 && f=tree/delivered.go && test "$(grep -c ''return !code$'' "$f")" -eq 1 && sed ''s/return !code$/return !code || true/'' "$f" > "$d/off.go" && ! cmp -s "$f" "$d/off.go" && printf ''{"Replace":{"%s":"%s"}}\n'' "$PWD/$f" "$d/off.go" > "$d/o.json" && export GOWORK=off && go build -overlay "$d/o.json" ./gate && go test ./gate -run ''^TestPagesDeliverOnlyABriefAboutPages$'' -count=1 -v || exit 3; go test -overlay "$d/o.json" ./gate -run ''^TestPagesDeliverOnlyABriefAboutPages$'' -count=1 -v > "$d/out" 2>&1; echo "rule off: rc=$?"; grep -F -e ''--- FAIL: TestPagesDeliverOnlyABriefAboutPages'' -e ''code by a page: 2 events'' "$d/out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPagesDeliverOnlyABriefAboutPages \('}
+      - {kind: lines, op: contains, value: 'rule off: rc=1'}
+      - {kind: stdout, op: regex, value: '(?m)^--- FAIL: TestPagesDeliverOnlyABriefAboutPages \('}
+      - {kind: stdout, op: regex, value: '(?m)code by a page: 2 events'}
+    text: The named test passes. With the rule switched off, it must fail, because a pull request with only pages then delivers a brief about code.
+  - id: "4"
+    class: ci
+    tags: [flow]
+    run: cd statusgen && GOWORK=off go test ./gate -run '^(TestPagesDeliverOnlyABriefAboutPages|TestPagesAfterTheWork|TestPagesAfterTheWorkAreNotRecorded|TestPagesUnderWay)$' -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPagesDeliverOnlyABriefAboutPages \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPagesAfterTheWork \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPagesAfterTheWorkAreNotRecorded \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPagesUnderWay \('}
+    text: The named tests run and pass. In the nightly job a merge of pages leaves a brief about code where it is, and the reason is given. Of an older merge with the work and a newer one of pages, only the older is recorded, and the brief becomes implemented.
+  - id: "5"
+    class: ci
+    tags: [neighbour]
+    run: (cd statusgen && GOWORK=off go test -count=1 -timeout 900s -run 'Authoring|Revision|Backfill|Reconcile' .)
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    waits: One notice of the old lint, which this check also tests, has no successor.
+    text: the authoring, revision, backfill and reconcile tests still pass, including the shared-vector coupling test
+  - id: "6"
+    class: host
+    run: '(cd statusgen && GOWORK=off go build -o "${TMPDIR:-/tmp}/sg-db12" .) && (out=$(mktemp) && trap ''rm -f "$out"'' 0 && { "${TMPDIR:-/tmp}/sg-db12" --root . --lint > "$out" 2>&1; grep -E ''^LINT: '' "$out" && ! grep -e ''^PROBLEM: derived-board/12:'' -e ''^PROBLEM: docs/streams/derived-board/brief-12'' "$out"; })'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'a LINT summary line is printed and no PROBLEM line names this brief. The summary is not the assertion: offline, without `--acceptance-forge`, pre-existing "acceptance transition: could-not-check repository authority" PROBLEMs on other briefs can make it `LINT: FAIL`; CI''s run with that flag is the whole-corpus gate'
+  - id: "7"
+    class: host
+    run: statusgen --root . --consumers --brief assay:assay:derived-board:12 --base c08f45072754e77a6979a59113904b16a7c31cd1
+    text: 'pre-merge, on the authoring branch: exit 0; summary 0 corroborated, 0 disproved, 3 unchecked. The delivery PR re-routes each `follow-up derived-board/12` entry to `fixed-here` and pins this row to `--delivery` (its merge commit) and `--base` (that commit''s first parent); it then expects every code path named here to be corroborated, none disproved'
 ---
 
 # Brief 12 — A docs-only pull request is not delivery of a code brief
@@ -124,15 +189,6 @@ design-fit:
 Commands run from this repository root. Each row greps the exact PASS line, so a selector that
 matches nothing fails the row.
 
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check:ci +dereference | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -timeout 900s -v -run '^TestDocsOnlyWitnessFixtures$' . > "$out" && grep -F -- "--- PASS: TestDocsOnlyWitnessFixtures " "$out")` | exit 0; PASS line printed. The #3370 file list against graph-execution/27 and the #4410 file list against desktools-v2/30 are each reported as non-delivery with the NOTICE; #3155's file list against desktools-v2/30 is still a delivery |
-| 2 | check:ci +neighbour | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -timeout 900s -v -run '^TestDocsOnlyWitnessKeepsRealDelivery$' . > "$out" && grep -F -- "--- PASS: TestDocsOnlyWitnessKeepsRealDelivery " "$out")` | exit 0; PASS line printed. A documentation brief delivered by a documentation-only pull request, a code brief delivered by a pull request with one Go file, an unreadable brief file and an empty file list each keep today's answer |
-| 3 | check:ci +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -timeout 900s -v -run '^TestDocsOnlyWitnessMutation$' . > "$out" && grep -F -- "--- PASS: TestDocsOnlyWitnessMutation " "$out")` | exit 0; PASS line printed. With the new rule switched off through its test seam, the #3370 fixture is a witness again, and the test asserts that it is |
-| 4 | check:ci +flow | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -timeout 900s -v -run '^TestDocsOnlyWitnessBackfill$' . > "$out" && grep -F -- "--- PASS: TestDocsOnlyWitnessBackfill " "$out")` | exit 0; PASS line printed. Through `applyReconcileBackfillWith`, a documentation-only match for a code brief leaves the row at todo, and the trailer fold gives the same answer. With an older real delivery and a newer documentation-only pull request both credited to one code brief (the #3155 and #4410 fixtures for desktools-v2/30), both readers cite the older real delivery and the row still moves to implemented |
-| 5 | check:ci +neighbour | `(cd statusgen && GOWORK=off go test -count=1 -timeout 900s -run 'Authoring\|Revision\|Backfill\|Reconcile' .)` | exit 0; the authoring, revision, backfill and reconcile tests still pass, including the shared-vector coupling test |
-| 6 | check | `(cd statusgen && GOWORK=off go build -o "${TMPDIR:-/tmp}/sg-db12" .) && (out=$(mktemp) && trap 'rm -f "$out"' 0 && { "${TMPDIR:-/tmp}/sg-db12" --root . --lint > "$out" 2>&1; grep -E '^LINT: ' "$out" && ! grep -e '^PROBLEM: derived-board/12:' -e '^PROBLEM: docs/streams/derived-board/brief-12' "$out"; })` | exit 0: a LINT summary line is printed and no PROBLEM line names this brief. The summary is not the assertion: offline, without `--acceptance-forge`, pre-existing "acceptance transition: could-not-check repository authority" PROBLEMs on other briefs can make it `LINT: FAIL`; CI's run with that flag is the whole-corpus gate |
-| 7 | check | `statusgen --root . --consumers --brief assay:assay:derived-board:12 --base c08f45072754e77a6979a59113904b16a7c31cd1` | pre-merge, on the authoring branch: exit 0; summary 0 corroborated, 0 disproved, 3 unchecked. The delivery PR re-routes each `follow-up derived-board/12` entry to `fixed-here` and pins this row to `--delivery` (its merge commit) and `--base` (that commit's first parent); it then expects every code path named here to be corroborated, none disproved |
 
 ## DoD
 
@@ -146,22 +202,9 @@ matches nothing fails the row.
 <!-- appended at implementation time by a NON-implementer: one row per Verify item
      (command, exit code, output line(s) or hash, date, runner). -->
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 6 | `(cd statusgen && GOWORK=off go build -o "${TMPDIR:-/tmp}/sg-db12" .) && (out=$(mktemp) && trap 'rm -f "$out"' 0 && { "${TMPDIR:-/tmp}/sg-db12" --root . --lint > "$out" 2>&1; grep -E '^LINT: ' "$out" && ! grep -e '^PROBLEM: derived-board/12:' -e '^PROBLEM: docs/streams/derived-board/brief-12' "$out"; })` | pass exit=0 | sha256:72176dd84c60 | 2026-12-04 | assay-verifier-app[bot] @ f76229fe6e1c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 7 | `statusgen --root . --consumers --brief assay:assay:derived-board:12 --base c08f45072754e77a6979a59113904b16a7c31cd1` | pass exit=0 | sha256:c8a61e4e5b15 | 2026-12-04 | assay-verifier-app[bot] @ f76229fe6e1c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#8383 run=2abb4f7786a21564b5d7a85cccabba41a27b6d58ea09e7282368434d8308c3d4 source=f76229fe6e1c59cbef47548fcbde6c13be02440e brief=docs/streams/derived-board/brief-12-a-docs-only-pull-request-is-not-delivery-of-a-code-brief.md model=claude-opus-5-5 tier=any
 
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -timeout 900s -v -run '^TestDocsOnlyWitnessFixtures$' . > "$out" && grep -F -- "--- PASS: TestDocsOnlyWitnessFixtures " "$out")` | pass exit=0 sandbox=container-netns | sha256:fbbddbfb0f70 | 2026-12-04 | assay-verifier-app[bot] @ f76229fe6e1c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -timeout 900s -v -run '^TestDocsOnlyWitnessKeepsRealDelivery$' . > "$out" && grep -F -- "--- PASS: TestDocsOnlyWitnessKeepsRealDelivery " "$out")` | pass exit=0 sandbox=container-netns | sha256:56af47af0062 | 2026-12-04 | assay-verifier-app[bot] @ f76229fe6e1c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -timeout 900s -v -run '^TestDocsOnlyWitnessMutation$' . > "$out" && grep -F -- "--- PASS: TestDocsOnlyWitnessMutation " "$out")` | pass exit=0 sandbox=container-netns | sha256:5553ae84b797 | 2026-12-04 | assay-verifier-app[bot] @ f76229fe6e1c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -timeout 900s -v -run '^TestDocsOnlyWitnessBackfill$' . > "$out" && grep -F -- "--- PASS: TestDocsOnlyWitnessBackfill " "$out")` | pass exit=0 sandbox=container-netns | sha256:39aaf69f7c2a | 2026-12-04 | assay-verifier-app[bot] @ f76229fe6e1c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 5 | `(cd statusgen && GOWORK=off go test -count=1 -timeout 900s -run 'Authoring\|Revision\|Backfill\|Reconcile' .)` | pass exit=0 sandbox=container-netns | sha256:cba6ef52e125 | 2026-12-04 | assay-verifier-app[bot] @ f76229fe6e1c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 6 | `(cd statusgen && GOWORK=off go build -o "${TMPDIR:-/tmp}/sg-db12" .) && (out=$(mktemp) && trap 'rm -f "$out"' 0 && { "${TMPDIR:-/tmp}/sg-db12" --root . --lint > "$out" 2>&1; grep -E '^LINT: ' "$out" && ! grep -e '^PROBLEM: derived-board/12:' -e '^PROBLEM: docs/streams/derived-board/brief-12' "$out"; })` | pass exit=0 sandbox=container-netns | sha256:78bc3dbe3d17 | 2026-12-04 | assay-verifier-app[bot] @ f76229fe6e1c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 7 | `statusgen --root . --consumers --brief assay:assay:derived-board:12 --base c08f45072754e77a6979a59113904b16a7c31cd1` | pass exit=0 sandbox=container-netns | sha256:03909e0238fd | 2026-12-04 | assay-verifier-app[bot] @ f76229fe6e1c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:35d6fec10f0f2c13efdd867bd3ebc8f3b760dd8403ef0a080e7d9f974ca978ec
 Container-Image: sha256:06f160b2470ab383e8844c3ab6e4a3851e4970ed0d13319b74d1f351f1f2cc7e
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
@@ -186,15 +229,6 @@ Risk-bearing values (brief risk all no, reversible by edit; enumeration covered 
 
 **VERIFY: PASS** — 7/7 rows pass in the closed container bracket at f76229fe6e1c.
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -timeout 900s -v -run '^TestDocsOnlyWitnessFixtures$' . > "$out" && grep -F -- "--- PASS: TestDocsOnlyWitnessFixtures " "$out")` | pass exit=0 sandbox=container-netns | sha256:fbbddbfb0f70 | 2026-12-05 | assay-verifier-app[bot] @ 76a42880d740 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=76a42880d740 |
-| 2 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -timeout 900s -v -run '^TestDocsOnlyWitnessKeepsRealDelivery$' . > "$out" && grep -F -- "--- PASS: TestDocsOnlyWitnessKeepsRealDelivery " "$out")` | pass exit=0 sandbox=container-netns | sha256:56af47af0062 | 2026-12-05 | assay-verifier-app[bot] @ 76a42880d740 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=76a42880d740 |
-| 3 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -timeout 900s -v -run '^TestDocsOnlyWitnessMutation$' . > "$out" && grep -F -- "--- PASS: TestDocsOnlyWitnessMutation " "$out")` | pass exit=0 sandbox=container-netns | sha256:5553ae84b797 | 2026-12-05 | assay-verifier-app[bot] @ 76a42880d740 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=76a42880d740 |
-| 4 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -timeout 900s -v -run '^TestDocsOnlyWitnessBackfill$' . > "$out" && grep -F -- "--- PASS: TestDocsOnlyWitnessBackfill " "$out")` | pass exit=0 sandbox=container-netns | sha256:39aaf69f7c2a | 2026-12-05 | assay-verifier-app[bot] @ 76a42880d740 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=76a42880d740 |
-| 5 | `(cd statusgen && GOWORK=off go test -count=1 -timeout 900s -run 'Authoring\|Revision\|Backfill\|Reconcile' .)` | pass exit=0 sandbox=container-netns | sha256:bdeea938077b | 2026-12-05 | assay-verifier-app[bot] @ 76a42880d740 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=76a42880d740 |
-| 6 | `(cd statusgen && GOWORK=off go build -o "${TMPDIR:-/tmp}/sg-db12" .) && (out=$(mktemp) && trap 'rm -f "$out"' 0 && { "${TMPDIR:-/tmp}/sg-db12" --root . --lint > "$out" 2>&1; grep -E '^LINT: ' "$out" && ! grep -e '^PROBLEM: derived-board/12:' -e '^PROBLEM: docs/streams/derived-board/brief-12' "$out"; })` | pass exit=0 sandbox=container-netns | sha256:78bc3dbe3d17 | 2026-12-05 | assay-verifier-app[bot] @ 76a42880d740 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=76a42880d740 |
-| 7 | `statusgen --root . --consumers --brief assay:assay:derived-board:12 --base c08f45072754e77a6979a59113904b16a7c31cd1` | pass exit=0 sandbox=container-netns | sha256:924e22c104aa | 2026-12-05 | assay-verifier-app[bot] @ 76a42880d740 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=76a42880d740 |
 Tree-Digest: sha256:887e5bb3632bfb4e748c75a116d9350f1772a9d2d26e9b72e1f6e2c638433e3a
 Container-Image: sha256:0355cf391177868757f3fbc408ff97e6e52af8329d53b5f0e2efa6c40becd503
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6

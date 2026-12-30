@@ -40,6 +40,89 @@ consumers:
   - "components/perfdata/: follow-up performance-collection/06"
   - "ci/staged-workflows/perfdata.yml: follow-up performance-collection/06"
   - "tools/desk/internal/deskkit/audit.go: out-of-scope (required audit and budget authority unchanged)"
+files:
+    - perfdata/integration/
+    - perfdata/testdata/journeys/
+    - perfdata/scripts/qualify.sh
+    - perfdata/deploy/cnpg/qualification.md
+    - perfdata/README.md
+    - docs/performance-collection.md
+    - docs/performance-storage.md
+    - docs/performance-api.md
+    - docs/distribution.md
+    - components/perfdata/
+    - ci/staged-workflows/perfdata.yml
+    - changelog/performance-collection-06.md
+checks:
+  - id: "1"
+    class: host
+    tags: [flow, mutation]
+    env: service:disposable-timescale:ASSAY_TEST_PERF_DSN
+    run: 'cd perfdata && : "${ASSAY_TEST_PERF_DSN:?address of a disposable Timescale database on this machine, made from the pinned profile in perfdata/deploy and holding nothing else}" && GOWORK=off go test -count=1 -v -run ''^TestCollectionJourney$'' ./integration/...'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestCollectionJourney \('}
+      - {kind: output, op: excludes, value: '--- SKIP:'}
+    needs: [database]
+    text: named PASS. Actual producer → local report → sender → served API → real DB/export agrees with independent oracle, with stale evidence, retry and unknown usage visible.
+    unmatched:
+      - 'Only inside the test, not in its output: Actual producer → local report → sender → served API → real DB/export agrees with independent oracle, with stale evidence, retry and unknown usage visible.'
+      - 'Not run by this command: the planted fault that the mutation tag of this row asks for.'
+  - id: "2"
+    class: host
+    tags: [flow, mutation]
+    env: service:disposable-timescale:ASSAY_TEST_PERF_DSN
+    run: 'cd perfdata && : "${ASSAY_TEST_PERF_DSN:?address of a disposable Timescale database on this machine, made from the pinned profile in perfdata/deploy and holding nothing else}" && GOWORK=off go test -count=1 -v -run ''^TestCollectionFaults$'' ./integration/...'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestCollectionFaults \('}
+      - {kind: output, op: excludes, value: '--- SKIP:'}
+    needs: [database]
+    text: named PASS. Crash matrix, consent changes and lost ACKs do not inflate totals; optional outages/deletion do not alter cell authority, budget or required audit state.
+    unmatched:
+      - 'Only inside the test, not in its output: Crash matrix, consent changes and lost ACKs do not inflate totals; optional outages/deletion do not alter cell authority, budget or required audit state.'
+      - 'Not run by this command: the planted fault that the mutation tag of this row asks for.'
+  - id: "3"
+    class: host
+    tags: [flow, mutation]
+    env: service:disposable-timescale:ASSAY_TEST_PERF_DSN
+    run: 'cd perfdata && : "${ASSAY_TEST_PERF_DSN:?address of a disposable Timescale database on this machine, made from the pinned profile in perfdata/deploy and holding nothing else}" && GOWORK=off go test -count=1 -v -run ''^TestHistoryWindow$'' ./integration/...'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestHistoryWindow \('}
+      - {kind: output, op: excludes, value: '--- SKIP:'}
+    needs: [database]
+    text: named PASS. Simulated 90-day retention, corrections and restore retain valid aggregates and explicit gaps; old replay never resurrects discarded data.
+    unmatched:
+      - 'Only inside the test, not in its output: Simulated 90-day retention, corrections and restore retain valid aggregates and explicit gaps; old replay never resurrects discarded data.'
+      - 'Not run by this command: the planted fault that the mutation tag of this row asks for.'
+  - id: "4"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd perfdata && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestLocalPackageOnly$'' ./integration/... > "$o" && grep -F -- ''--- PASS: TestLocalPackageOnly '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Clean external consumer/local command runs with no database, server, cell or network dependency at runtime; unsupported versions refuse explicitly.
+  - id: "5"
+    class: ci
+    tags: [dereference]
+    run: statusgen --root . --consumers --brief performance-collection/06
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: routing claims corroborated against the implementation diff, including each changed consumer.
+  - id: "6"
+    class: host
+    tags: [flow]
+    env: service:disposable-timescale:ASSAY_TEST_PERF_DSN
+    run: 'cd perfdata && : "${ASSAY_TEST_PERF_DSN:?address of a disposable Timescale database on this machine, made from the pinned profile in perfdata/deploy and holding nothing else}" && GOWORK=off go test -count=1 -v -run ''^TestRemoteReportDistributionParity$'' ./integration/...'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestRemoteReportDistributionParity \('}
+      - {kind: output, op: excludes, value: '--- SKIP:'}
+    needs: [database]
+    text: local and remote export distributions/coverage agree after duplicate delivery and restore; gaps remain visible.
+    unmatched:
+      - 'Only inside the test, not in its output: local and remote export distributions/coverage agree after duplicate delivery and restore; gaps remain visible.'
 ---
 
 # Brief 06 — Collection replay, retention, recovery and release qualification
@@ -134,14 +217,6 @@ provisioning, and the DSN host must be loopback or the local container host. A m
 refuses instead of acting on a real instance. Isolation rows also provision a separate
 synthetic cell database and actual restricted roles on that instance.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check +flow +mutation | `(cd perfdata && test -n "$ASSAY_TEST_PERF_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestCollectionJourney$' ./integration/... > "$o" && grep -F -- '--- PASS: TestCollectionJourney ' "$o")` | exit 0; named PASS. Actual producer → local report → sender → served API → real DB/export agrees with independent oracle, with stale evidence, retry and unknown usage visible. |
-| 2 | check +flow +mutation | `(cd perfdata && test -n "$ASSAY_TEST_PERF_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestCollectionFaults$' ./integration/... > "$o" && grep -F -- '--- PASS: TestCollectionFaults ' "$o")` | exit 0; named PASS. Crash matrix, consent changes and lost ACKs do not inflate totals; optional outages/deletion do not alter cell authority, budget or required audit state. |
-| 3 | check +flow +mutation | `(cd perfdata && test -n "$ASSAY_TEST_PERF_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestHistoryWindow$' ./integration/... > "$o" && grep -F -- '--- PASS: TestHistoryWindow ' "$o")` | exit 0; named PASS. Simulated 90-day retention, corrections and restore retain valid aggregates and explicit gaps; old replay never resurrects discarded data. |
-| 4 | check:ci +flow +mutation | `(cd perfdata && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestLocalPackageOnly$' ./integration/... > "$o" && grep -F -- '--- PASS: TestLocalPackageOnly ' "$o")` | exit 0; named PASS. Clean external consumer/local command runs with no database, server, cell or network dependency at runtime; unsupported versions refuse explicitly. |
-| 5 | check:ci +dereference | `statusgen --root . --consumers --brief performance-collection/06` | exit 0; routing claims corroborated against the implementation diff, including each changed consumer. |
-| 6 | check +flow | `(cd perfdata && test -n "$ASSAY_TEST_PERF_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestRemoteReportDistributionParity$' ./integration/... > "$o" && grep -F -- '--- PASS: TestRemoteReportDistributionParity ' "$o")` | exit 0; local and remote export distributions/coverage agree after duplicate delivery and restore; gaps remain visible. |
 
 ## Pre-mortem and detection
 

@@ -41,6 +41,73 @@ consumers:
   - "tools/autotriage/ (the responder action records from briefs 02/03 it observes): follow-up auto-triage/04 (this brief; flips to fixed-here when the watchdog reads those records)"
 version: 1
 id: 5c1f85bd-ef4f-421e-93c7-2eacbc68f9fd
+files:
+    - .github/workflows/
+    - tools/autotriage/
+    - tools/autotriage/testdata/
+checks:
+  - id: "1"
+    class: host
+    run: cd tools/autotriage && go build ./... && go vet ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: host
+    run: cd tools/autotriage && go test ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: all green
+  - id: "3"
+    class: host
+    tags: [dereference]
+    run: cd tools/autotriage && go test -run TestEscalatesRedWithNoResponderAction -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a red gate with no action record within N minutes produces exactly one escalation naming the check — dereferences the core behaviour
+  - id: "4"
+    class: host
+    run: cd tools/autotriage && go test -run TestNoDoubleEscalationWhenResponderActed -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'a red gate WITH a responder action record in-window produces NO escalation (negative row: proves it observes responder action, not just gate redness)'
+  - id: "5"
+    class: host
+    run: cd tools/autotriage && go test -run TestEscalatesUnclassifiableRedRegardlessOfCause -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'a red of an unclassifiable check with no responder record still escalates — proves cause-independence (the failure mode #611-class automation would miss)'
+  - id: "6"
+    class: host
+    run: cd tools/autotriage && go test -run TestEscalationNamesCheckNotWithheldDetail -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a leak-sweep-red escalation body names the check and contains NO withheld token/detail (public-repo safety)
+  - id: "7"
+    class: host
+    run: cd tools/autotriage && go test -run TestWatchdogAbsenceIsSurfaced -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: asserts the watchdog run emits a failure/heartbeat signal such that its own absence is detectable out-of-band (who-watches-the-watchdog layer)
+  - id: "8"
+    class: host
+    run: cd tools/autotriage && go test -run TestRefusesIneligibleOriginGate -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a red whole-tree gate whose triggering run's `origin.trigger` is `pull_request` (or whose `push` origin's `ref` is not `main`), with NO responder action record present, produces NO escalation — negative row proving the watchdog gates on origin eligibility independently BEFORE it ever reaches the no-action-record branch, the same wholesale-refusal posture as 01/02/03 extended to this fourth layer; a watchdog that escalated here purely because no responder record existed would fail this row
+  - id: "9"
+    class: host
+    tags: [flow]
+    run: cd tools/autotriage && go test -run TestScheduledTriggerJoinsGateStateAndResponderRecordsThenEscalates -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: drives the path end to end on fixtures — a simulated scheduled-trigger invocation reads the current gate-state fixture AND the brief-02/03 action-record fixture through the same entry point the real trigger calls, and produces exactly one escalation naming the check. Fails if the trigger's entry point is stubbed, or if the join is exercised only through direct calls into the escalation function (rows 3–7) rather than through the wiring the schedule actually invokes
+  - id: "10"
+    class: host
+    tags: [risk-bearing]
+    run: cd tools/autotriage && go test -run TestEscalationBodySanitizesParsedText -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: an escalation for a check whose diagnostic text is CI-derived wraps that text in a fenced block with no live markdown link or directive content passed through
 ---
 
 # Brief 04 — never-invisible watchdog
@@ -131,18 +198,6 @@ facts:
 5. `--dry-run` prints intended escalations and writes nothing (test default).
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `cd tools/autotriage && go build ./... && go vet ./...` | exit 0 | check |
-| 2 | `cd tools/autotriage && go test ./...` | exit 0; all green | check |
-| 3 | `cd tools/autotriage && go test -run TestEscalatesRedWithNoResponderAction -v` | exit 0; a red gate with no action record within N minutes produces exactly one escalation naming the check — dereferences the core behaviour | check +dereference |
-| 4 | `cd tools/autotriage && go test -run TestNoDoubleEscalationWhenResponderActed -v` | exit 0; a red gate WITH a responder action record in-window produces NO escalation (negative row: proves it observes responder action, not just gate redness) | check |
-| 5 | `cd tools/autotriage && go test -run TestEscalatesUnclassifiableRedRegardlessOfCause -v` | exit 0; a red of an unclassifiable check with no responder record still escalates — proves cause-independence (the failure mode #611-class automation would miss) | check |
-| 6 | `cd tools/autotriage && go test -run TestEscalationNamesCheckNotWithheldDetail -v` | exit 0; a leak-sweep-red escalation body names the check and contains NO withheld token/detail (public-repo safety) | check |
-| 7 | `cd tools/autotriage && go test -run TestWatchdogAbsenceIsSurfaced -v` | exit 0; asserts the watchdog run emits a failure/heartbeat signal such that its own absence is detectable out-of-band (who-watches-the-watchdog layer) | check |
-| 8 | `cd tools/autotriage && go test -run TestRefusesIneligibleOriginGate -v` | exit 0; a red whole-tree gate whose triggering run's `origin.trigger` is `pull_request` (or whose `push` origin's `ref` is not `main`), with NO responder action record present, produces NO escalation — negative row proving the watchdog gates on origin eligibility independently BEFORE it ever reaches the no-action-record branch, the same wholesale-refusal posture as 01/02/03 extended to this fourth layer; a watchdog that escalated here purely because no responder record existed would fail this row | check |
-| 9 | `cd tools/autotriage && go test -run TestScheduledTriggerJoinsGateStateAndResponderRecordsThenEscalates -v` | exit 0; drives the path end to end on fixtures — a simulated scheduled-trigger invocation reads the current gate-state fixture AND the brief-02/03 action-record fixture through the same entry point the real trigger calls, and produces exactly one escalation naming the check. Fails if the trigger's entry point is stubbed, or if the join is exercised only through direct calls into the escalation function (rows 3–7) rather than through the wiring the schedule actually invokes | check +flow |
-| 10 | `cd tools/autotriage && go test -run TestEscalationBodySanitizesParsedText -v` | exit 0; an escalation for a check whose diagnostic text is CI-derived wraps that text in a fenced block with no live markdown link or directive content passed through | check |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item.

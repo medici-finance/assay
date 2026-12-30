@@ -148,7 +148,12 @@ func RealExec(dir, name string, args ...string) (string, error) {
 	case "deskpr":
 		cmd = exec.Command("deskpr", args...)
 	case "deskscanbody":
-		cmd = exec.Command("deskscanbody", args...)
+		// It judges text that is about to be public, so a program that only has its name must not.
+		scan, err := deskkit.OwnProgram("deskscanbody")
+		if err != nil {
+			return "", err
+		}
+		cmd = exec.Command(scan, args...)
 	case "deskfile":
 		cmd = exec.Command("deskfile", args...)
 	default:
@@ -156,11 +161,11 @@ func RealExec(dir, name string, args ...string) (string, error) {
 			"declared toolset (git, statusgen, deskpr, deskscanbody, deskfile)", name)
 	}
 	cmd.Dir = dir
-	b, err := cmd.CombinedOutput()
+	out, err := deskkit.StdoutOf(cmd) // the callers read the answer, and a notice on stderr is none
 	if err != nil {
-		return string(b), fmt.Errorf("%s %s: %w: %s", name, deskkit.RedactRemoteArgv(args), err, deskkit.RedactRemoteUserinfo(strings.TrimSpace(string(b))))
+		return out, fmt.Errorf("%s %s: %w", name, deskkit.RedactRemoteArgv(args), err)
 	}
-	return string(b), nil
+	return out, nil
 }
 
 // ---------------------------------------------------------------------------

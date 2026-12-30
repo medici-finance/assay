@@ -25,6 +25,47 @@ consumers:
   - "statusgen/portfolio.go, statusgen/main.go, schemas/portfolio-view-v1.json: follow-up statusgen/25"
   - "public API and cockpit: out-of-scope (R7's `cell-api` owner stream is named in the amendment manifest; its scaffolding and serving brief are still owed; consume this API without recomputation)"
   - "adopter live trial: out-of-scope (owner must select area, burden bound and activation independently)"
+files:
+    - statusgen/portfolio/
+    - statusgen/portfolio.go
+    - statusgen/main.go
+    - schemas/portfolio-view-v1.json
+    - docs/portfolio-views.md
+    - statusgen/testdata/portfolio/
+    - docs/contracts.md
+    - changelog/statusgen-25-portfolio.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd statusgen && check_output=$(mktemp) && trap ''rm -f "$check_output"'' 0 && GOWORK=off go test -count=1 -v -run "^TestPortfolioProjectionJourney$" . > "$check_output" && grep -F -- "--- PASS: TestPortfolioProjectionJourney " "$check_output")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; actual CLI composes target change, compatible disposition, 5/2 allocation divergence and due observation without changing dispatch or completion; mutation: renderer recomputes a target'
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd statusgen && check_output=$(mktemp) && trap ''rm -f "$check_output"'' 0 && GOWORK=off go test -count=1 -v -run "^TestPortfolioProjectionVisibility$" ./portfolio/ > "$check_output" && grep -F -- "--- PASS: TestPortfolioProjectionVisibility " "$check_output")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; source filtering precedes counts and shared-subject joins; unauthorized input leaks no hidden total; mutation: filter only final rows'
+  - id: "3"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd statusgen && check_output=$(mktemp) && trap ''rm -f "$check_output"'' 0 && GOWORK=off go test -count=1 -v -run "^TestPortfolioProjectionWireParity$" . > "$check_output" && grep -F -- "--- PASS: TestPortfolioProjectionWireParity " "$check_output")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; pure result, actual CLI JSON and schema agree on revisions/unknowns, including missing producer; mutation: flatten unknown to zero'
+  - id: "4"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd statusgen && check_output=$(mktemp) && trap ''rm -f "$check_output"'' 0 && GOWORK=off go test -count=1 -v -run "^TestPortfolioProjectionNoEffects$" ./portfolio/ > "$check_output" && grep -F -- "--- PASS: TestPortfolioProjectionNoEffects " "$check_output")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; hostile effect adapter remains unused for every projection path and input/output snapshots remain unchanged; mutation: publish a proposed policy'
+  - id: F2
+    class: model
+    target: 'Do checks 1, 2, 3 and 4 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 1: mutation: renderer recomputes a target. Check 2: mutation: filter only final rows. Check 3: mutation: flatten unknown to zero. Check 4: mutation: publish a proposed policy. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 25 — Read-only portfolio and drift projections
@@ -34,7 +75,9 @@ consumers:
 files: `statusgen/portfolio/`, `statusgen/portfolio.go` (planned), `statusgen/main.go`, `schemas/portfolio-view-v1.json` (planned), `docs/portfolio-views.md` (planned), `statusgen/testdata/portfolio/`, `docs/contracts.md`; `changelog/statusgen-25-portfolio.md` (planned).
 
 facts (d484dd5df, 13 October 2026; the R7 line refreshed against main after PR #2890):
-- /23 supplies product binding assessment; /24 supplies capacity; operations/02 supplies obligations.
+- operations/02 supplies obligations. The code of /23 (product binding) and /24 (capacity) left with the
+  statusgen rebuild on 25 December 2026; their formats stay (`schemas/product-intent-v1.json`,
+  `spec/portfolio-measurement-v1.md`). This brief builds both evaluators, to those formats.
 - R7 public serving/cockpit ownership is the `cell-api` stream (named in the amendment manifest; ratified with PR #2890, merged); its scaffolding and serving brief are still owed. This slice supplies the pure consumer API.
 - The operations prerequisites remain parked until explicitly admitted; a dashboard is not the first unblocking move.
 
@@ -65,7 +108,7 @@ design-fit:
 
 ## Task
 
-1. Compose separate views for product condition, architecture conformance references, product binding mismatch, allocation divergence and observation expiry. Include subject/revision, policy/window, provenance, coverage and responsible owner; missing architecture evidence stays unknown. Use prerequisite evaluators, never duplicate their arithmetic or authority.
+1. Compose separate views for product condition, architecture conformance references, product binding mismatch, allocation divergence and observation expiry. Include subject/revision, policy/window, provenance, coverage and responsible owner; missing architecture evidence stays unknown. Write one evaluator for product binding and one for capacity in `statusgen/portfolio`; take obligations from operations/02. No view repeats their arithmetic or takes over their authority.
 2. Expose a pure BuildView-style API and thin offline statusgen portfolio --snapshot DIR --as-of TIME --json adapter with a versioned wire schema. Filter source visibility before joins/counts and scope cache/digest identity to the admitted source set; no provider reads, effects or live policy changes.
 3. Add a synthetic end-to-end journey and CLI/schema parity fixtures, plus consumer documentation for future R7/adopter clients. Report a missing supported producer as unavailable; never implement a fallback in a renderer. Include a manual shadow exercise and stop criteria for burden and missing obligations, without selecting an adopter pilot or activating a recurring process.
 
@@ -79,12 +122,6 @@ Run from the repository root after implementation. Each named test asserts the s
 behavior and includes the specified failing mutation. A missing test/package or absent
 named PASS fails the row; do not substitute a skipped or zero-test run.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow +mutation | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestPortfolioProjectionJourney$" . > "$check_output" && grep -F -- "--- PASS: TestPortfolioProjectionJourney " "$check_output")` | exit 0; named PASS; actual CLI composes target change, compatible disposition, 5/2 allocation divergence and due observation without changing dispatch or completion; mutation: renderer recomputes a target |
-| 2 | check:ci +flow +mutation | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestPortfolioProjectionVisibility$" ./portfolio/ > "$check_output" && grep -F -- "--- PASS: TestPortfolioProjectionVisibility " "$check_output")` | exit 0; named PASS; source filtering precedes counts and shared-subject joins; unauthorized input leaks no hidden total; mutation: filter only final rows |
-| 3 | check:ci +flow +mutation | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestPortfolioProjectionWireParity$" . > "$check_output" && grep -F -- "--- PASS: TestPortfolioProjectionWireParity " "$check_output")` | exit 0; named PASS; pure result, actual CLI JSON and schema agree on revisions/unknowns, including missing producer; mutation: flatten unknown to zero |
-| 4 | check:ci +flow +mutation | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestPortfolioProjectionNoEffects$" ./portfolio/ > "$check_output" && grep -F -- "--- PASS: TestPortfolioProjectionNoEffects " "$check_output")` | exit 0; named PASS; hostile effect adapter remains unused for every projection path and input/output snapshots remain unchanged; mutation: publish a proposed policy |
 
 ## Evidence
 

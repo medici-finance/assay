@@ -25,6 +25,49 @@ sources:
   - "Brief and Verify shape: `spec/brief-v1.md`; status semantics: `spec/lifecycle-v1.md`."
 version: 1
 id: cc766b01-0fa9-495a-9a3b-b4655b5287d7
+files:
+    - tools/desk/cmd/deskevidence/deskevidence.go
+    - tools/desk/cmd/deskevidence/deskevidence_test.go
+    - tools/desk/README.md
+checks:
+  - id: "1"
+    class: ci
+    run: cd tools/desk && go build ./... && go vet ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: ci
+    run: cd tools/desk && go test ./cmd/deskevidence/ -run '^TestEquivalentEvidenceBlockIsNoop$' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'stdout carries `noop: Evidence block already present`, the stub records no PUT, audit result is noop'
+  - id: "3"
+    class: ci
+    run: cd tools/desk && go test ./cmd/deskevidence/ -run '^TestEquivalenceSurvivesLineEndingsAndTrailingSpace$' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "4"
+    class: ci
+    run: cd tools/desk && go test ./cmd/deskevidence/ -run '^TestNearEquivalentBlocksStillLand$' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'the NEGATIVE control: one-character difference, prefix, and superset each land (a PUT is recorded)'
+  - id: "5"
+    class: ci
+    run: cd tools/desk && go test ./cmd/deskevidence/ -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the file-level noop and the shrink-guard tests unchanged
+  - id: "6"
+    class: ci
+    run: gofmt -l tools/desk/cmd/deskevidence > /tmp/de-fmt.out; test ! -s /tmp/de-fmt.out
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "7"
+    class: ci
+    run: cd statusgen && go run . --root .. --lint
+    expect:
+      - {kind: exit, op: ==, value: "0"}
 ---
 
 # Brief 16 — `deskevidence`: an Evidence block equivalent to one already standing is a no-op
@@ -80,15 +123,6 @@ facts:
 
 ## Verify
 
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check:ci | `cd tools/desk && go build ./... && go vet ./...` | exit 0 |
-| 2 | check:ci | `cd tools/desk && go test ./cmd/deskevidence/ -run '^TestEquivalentEvidenceBlockIsNoop$' -count=1` | exit 0 — stdout carries `noop: Evidence block already present`, the stub records no PUT, audit result is noop |
-| 3 | check:ci | `cd tools/desk && go test ./cmd/deskevidence/ -run '^TestEquivalenceSurvivesLineEndingsAndTrailingSpace$' -count=1` | exit 0 |
-| 4 | check:ci | `cd tools/desk && go test ./cmd/deskevidence/ -run '^TestNearEquivalentBlocksStillLand$' -count=1` | exit 0 — the NEGATIVE control: one-character difference, prefix, and superset each land (a PUT is recorded) |
-| 5 | check:ci | `cd tools/desk && go test ./cmd/deskevidence/ -count=1` | exit 0 — the file-level noop and the shrink-guard tests unchanged |
-| 6 | check:ci | `gofmt -l tools/desk/cmd/deskevidence > /tmp/de-fmt.out; test ! -s /tmp/de-fmt.out` | exit 0 |
-| 7 | check:ci | `cd statusgen && go run . --root .. --lint; echo $?` | 0 |
 
 Pre-mortem → detection map:
 
@@ -106,15 +140,6 @@ Pre-mortem → detection map:
 
 Runner ≠ implementer. Own detached temp worktree off origin/main. Offline (KUBECONFIG=/dev/null).
 
-| # | Command | Expect | Observed | Date | Runner |
-|---|---------|--------|----------|------|--------|
-| 1 | build + vet | exit 0 | exit 0 both | 2026-09-15 | sonnet-5-verifier |
-| 2 | equivalent-block-is-noop | exit 0, noop, no PUT | exit 0, 0 PUTs recorded, ResultNoop, "noop: Evidence block already present" | 2026-09-15 | sonnet-5-verifier |
-| 3 | line-endings/trailing-space survives equivalence | exit 0 | exit 0, CRLF+trailing-space fresh block still resolves to noop with 0 PUTs | 2026-09-15 | sonnet-5-verifier |
-| 4 | near-equivalent blocks still land (negative control) | exit 0, all 3 cases land | exit 0, one-char-diff / prefix / superset subtests all PASS, each records exactly 1 PUT | 2026-09-15 | sonnet-5-verifier |
-| 5 | full package suite | exit 0 | exit 0, 58 tests all PASS incl. file-level noop + shrink-guard tests | 2026-09-15 | sonnet-5-verifier |
-| 6 | gofmt clean | exit 0 | exit 0, empty output | 2026-09-15 | sonnet-5-verifier |
-| 7 | pinned lint | exit 0 | exit 0, LINT: PASS | 2026-09-15 | sonnet-5-verifier |
 
 RISK-VALUE: DERIVED -- the equivalence-comparison logic (normalize line-endings/trailing-whitespace only, never content; suffix-anchored match, strictly MORE restrictive than substring-anywhere) was independently enumerated at file:line and confirmed by execution (not just code reading) to sit on the safe side: row 4's three negative-control subtests each independently exercised the real comparison code path and confirmed a genuinely-different block always lands rather than being silently dropped -- the irreversible failure direction (data loss) is the one proven not to occur.
 

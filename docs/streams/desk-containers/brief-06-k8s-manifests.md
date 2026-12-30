@@ -29,6 +29,47 @@ consumers:
   - "docs/streams/desktools-v2/cli-migration.json: fixed-here"
 outcome: none
 
+files:
+    - containers/k8s/
+    - docs/docker.md
+    - docs/streams/desktools-v2/cli-migration.json
+    - changelog/kubernetes-desk-manifests.md
+checks:
+  - id: "1"
+    class: host
+    tags: [flow, dereference]
+    run: sh containers/k8s/check.sh --base
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: pinned render/cached-schema validation and structured assertions prove five distinct interactive role workloads/PVCs, image pins and explicit identity; no API calls or credential Secret in rendered output
+  - id: "2"
+    class: host
+    tags: [mutation]
+    run: sh containers/k8s/check.sh --base --self-test
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: checker reports every hostile fixture rejected; removing a role, tty, PVC, image digest or token isolation fails; fixture containing an example Secret fails
+  - id: "3"
+    class: host
+    tags: [neighbour]
+    run: sh containers/scripts/layer-secret-scan.test.sh
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: current image credential-layer protections remain; coordinate any merged scan replacement rather than restoring a retired scanner
+  - id: "4"
+    class: host
+    tags: [flow]
+    run: test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && statusgen --root . --consumers --brief desk-containers/06 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: only for the named landed delivery and its first parent; record exact corroborated/disproved/unchecked counts, 0 disproved; unchecked required consumers stay held and omitted consumers remain a review obligation
+  - id: "5"
+    class: host
+    tags: [mutation]
+    run: sh containers/k8s/check.sh --source-secrets --self-test
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: all committed manifests and unrendered examples are scanned; excluded-example synthetic credential is rejected independently of rendering
 ---
 
 # Brief 06 — Kubernetes manifests for separately interactive desks
@@ -112,13 +153,6 @@ checkout; absent/unknown provenance fails closed. Retain exact consumer result c
 resolve unchecked required consumers separately; zero disproofs alone is not complete flow
 coverage. These inputs are future implementation-verification evidence, not claims made here.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check +flow +dereference | `sh containers/k8s/check.sh --base` | exit 0; pinned render/cached-schema validation and structured assertions prove five distinct interactive role workloads/PVCs, image pins and explicit identity; no API calls or credential Secret in rendered output |
-| 2 | check +mutation | `sh containers/k8s/check.sh --base --self-test` | exit 0; checker reports every hostile fixture rejected; removing a role, tty, PVC, image digest or token isolation fails; fixture containing an example Secret fails |
-| 3 | check +neighbour | `sh containers/scripts/layer-secret-scan.test.sh` | exit 0; current image credential-layer protections remain; coordinate any merged scan replacement rather than restoring a retired scanner |
-| 4 | check +flow | `test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && statusgen --root . --consumers --brief desk-containers/06 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"` | exit 0 only for the named landed delivery and its first parent; record exact corroborated/disproved/unchecked counts, 0 disproved; unchecked required consumers stay held and omitted consumers remain a review obligation |
-| 5 | check +mutation | `sh containers/k8s/check.sh --source-secrets --self-test` | exit 0; all committed manifests and unrendered examples are scanned; excluded-example synthetic credential is rejected independently of rendering |
 
 ## Definition of Done
 
@@ -133,13 +167,6 @@ Human acceptance of /02 is not replaced by this model-gated packaging review.
 Verified against merged main 3cea6aa621ec0364fb7a6cbd1196141829ba6c4c (detached verifier worktree), darwin/arm64, python 3.15.0, go 1.27.2, statusgen v1.0.54; the checker itself asserted kustomize v5.8.3, kubeconform v0.8.0 and gitleaks 8.30.1 before rendering. KUBECONFIG=/dev/null for every row; no cluster contact. Delivery: merge commit 099de97604b0075229ff96b697534ccee07f0477 (PR 3729), first parent 2fe90aa47808766df70f0b75161a0920de50d209; no later main commit touches the k8s package or docs/docker.md.
 Verification-Attestation: medici-finance/assay#3844 run=987389ee03deca992750fa0122cc04d3485b9ab3fe97781e5bdd31996f0735c4 source=3cea6aa621ec0364fb7a6cbd1196141829ba6c4c brief=docs/streams/desk-containers/brief-06-k8s-manifests.md model=claude-opus-5-5 tier=strong
 
-| # | Command | Expect | Observed | Date | Runner |
-|---|---|---|---|---|---|
-| 1 | `sh containers/k8s/check.sh --base` | exit 0; five distinct interactive role workloads/PVCs, pins, identity; no API calls or credential Secret | exit 0; "checked-clean: 9 schemas; five distinct interactive role workloads/PVCs" | 2026-10-21 | assay-verifier-app[bot] @ 3cea6aa621ec0364fb7a6cbd1196141829ba6c4c (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 2 | `sh containers/k8s/check.sh --base --self-test` | exit 0; every hostile fixture rejected (role, tty, PVC, digest, token isolation, example Secret) | exit 0; 51 "rejected:" lines incl. missing-role, duplicate-role, no-tty, no-pvc, mutable-image, agent-sa-token, missing-token-isolation, example-secret-rendered, one-workload-all-roles, terminal-service, absent-ingress-deny, shared-pem-secret; final "checked-clean: 51 hostile fixtures rejected" | 2026-10-21 | assay-verifier-app[bot] @ 3cea6aa621ec0364fb7a6cbd1196141829ba6c4c (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 3 | `sh containers/scripts/layer-secret-scan.test.sh` | exit 0; image credential-layer protections remain | exit 0; 53 PASS lines, 0 FAIL lines; last "PASS labels: separate file after benign match" | 2026-10-21 | assay-verifier-app[bot] @ 3cea6aa621ec0364fb7a6cbd1196141829ba6c4c (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 4 | `test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && statusgen --root . --consumers --brief desk-containers/06 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"` with ASSAY_DELIVERY_SHA=099de97604b0075229ff96b697534ccee07f0477, ASSAY_DELIVERY_BASE_SHA=2fe90aa47808766df70f0b75161a0920de50d209 | exit 0; exact counts, 0 disproved | exit 0; "summary: 3 corroborated, 0 disproved, 0 unchecked, 0 brief(s) claiming nothing" (containers/k8s/, docs/docker.md, cli-migration.json all CORROBORATED); omitted-consumer review: the delivery also changed the changelog fragment, proposal 28 and brief 29, which are documentation of this item, not consumers | 2026-10-21 | assay-verifier-app[bot] @ 3cea6aa621ec0364fb7a6cbd1196141829ba6c4c (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 5 | `sh containers/k8s/check.sh --source-secrets --self-test` | exit 0; all manifests and unrendered examples scanned; excluded-example synthetic credential rejected | exit 0; "checked-clean: 25 package sources scanned, including unrendered examples"; "rejected: excluded-example-credential"; "rejected: excluded-example-base64" | 2026-10-21 | assay-verifier-app[bot] @ 3cea6aa621ec0364fb7a6cbd1196141829ba6c4c (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
 
 Rows: 5 of 5 passed; every row executed.
 
@@ -170,23 +197,9 @@ row 4: pass (exit=0, sha256:1ea32c54c5f9)
 row 5: pass (exit=0, sha256:f1dc09e9c94e)
 ```
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `sh containers/k8s/check.sh --base` | pass exit=0 | sha256:d0087bf9e391 | 2026-10-23 | assay-verifier-app[bot] @ 4b7568de0124 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `sh containers/k8s/check.sh --base --self-test` | pass exit=0 | sha256:5d885fb8e488 | 2026-10-23 | assay-verifier-app[bot] @ 4b7568de0124 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `sh containers/scripts/layer-secret-scan.test.sh` | pass exit=0 | sha256:effc577a7503 | 2026-10-23 | assay-verifier-app[bot] @ 4b7568de0124 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && statusgen --root . --consumers --brief desk-containers/06 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"` | pass exit=0 | sha256:1ea32c54c5f9 | 2026-10-23 | assay-verifier-app[bot] @ 4b7568de0124 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `sh containers/k8s/check.sh --source-secrets --self-test` | pass exit=0 | sha256:f1dc09e9c94e | 2026-10-23 | assay-verifier-app[bot] @ 4b7568de0124 (on-behalf-of human:ian) (forge-identity) |
 
 Observed output, from a by-hand run of each row right after the witness, in the same home at the same sha with the same environment. Each by-hand output log hashes to the same sha256 prefix as its witness row above, so the lines below are the output the witness hashed.
 
-| # | Command | Expect | Observed | Date | Runner |
-|---|---|---|---|---|---|
-| 1 | `sh containers/k8s/check.sh --base` | exit 0; five distinct interactive role workloads/PVCs, pins, identity; no API calls or credential Secret | exit 0; "checked-clean: 9 schemas; five distinct interactive role workloads/PVCs" (the checker asserted kustomize v5.8.3, kubeconform v0.8.0 and gitleaks 8.30.1 before rendering) | 2026-10-23 | assay-verifier-app[bot] @ 4b7568de01248b514f48493efea7734ce0149823 (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 2 | `sh containers/k8s/check.sh --base --self-test` | exit 0; every hostile fixture rejected (role, tty, PVC, digest, token isolation, example Secret) | exit 0; 71 "rejected:" lines, last four include image-provenance-the-desk-fabricated-pair, image-provenance-verify-desk-fabricated-pair, image-provenance-worker-desk-fabricated-pair and schema-wrong-type; final "checked-clean: 71 hostile fixtures rejected" | 2026-10-23 | assay-verifier-app[bot] @ 4b7568de01248b514f48493efea7734ce0149823 (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 3 | `sh containers/scripts/layer-secret-scan.test.sh` | exit 0; image credential-layer protections remain | exit 0; 53 PASS lines; every mutation fixture reports the expected scan exit (PEM-in-layer, key-in-ENV and overwrite fixtures exit 1, clean fixture exit 0, grep walk and blob error fixtures exit 2 and are reported CLOSED); last "PASS labels: separate file after benign match" | 2026-10-23 | assay-verifier-app[bot] @ 4b7568de01248b514f48493efea7734ce0149823 (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 4 | `test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && statusgen --root . --consumers --brief desk-containers/06 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"` | exit 0; exact counts, 0 disproved | exit 0; base 2fe90aa47808..099de97604b0 (immutable delivered snapshot); CORROBORATED containers/k8s/, docs/docker.md and docs/streams/desktools-v2/cli-migration.json; "summary: 3 corroborated, 0 disproved, 0 unchecked, 0 brief(s) claiming nothing" | 2026-10-23 | assay-verifier-app[bot] @ 4b7568de01248b514f48493efea7734ce0149823 (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 5 | `sh containers/k8s/check.sh --source-secrets --self-test` | exit 0; all manifests and unrendered examples scanned; excluded-example synthetic credential rejected | exit 0; "checked-clean: 26 package sources scanned, including unrendered examples"; "rejected: excluded-example-credential"; "rejected: excluded-example-base64" | 2026-10-23 | assay-verifier-app[bot] @ 4b7568de01248b514f48493efea7734ce0149823 (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
 
 Rows: 5 of 5 passed in the witness and by hand; every row executed; 0 failed, 0 could-not-run. `deskpathguard rederive` reports 5 rows from base, 0 author-added, so the witness covers the full original inventory.
 
@@ -215,20 +228,11 @@ This block supersedes the 2026-10-23 block above as the execution record for thi
 
 Rows 1 and 2 ran inside the closed admission bracket. The host opened it; the rows ran in a network-none container with the default seccomp profile, the home mounted read-only and the receipt read-only, from the published verify-runner v1.0.60 image (digest sha256:4cb3f129e71ff220b62995c587fd4716e2c73c81267bc583df3f544f6fdd5ae3, which carries statusgen v1.0.60, kustomize v5.8.3, kubeconform v0.8.0, gitleaks 8.30.1, go 1.27.2, python 3.11.2 and git 2.56.0); the host closed it. The witness below is the closed file's bytes. Rows 3, 4 and 5 ran on the host with statusgen verifyrun --rows 3,4,5, because each needs something the container lacks: row 3 builds and loads fixture images with docker, row 4 reads the delivery's git history, and row 5 lists package sources with git ls-files (the linked worktree's git directory is not mounted in the container). The two selections are disjoint and together cover rows 1 to 5.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `sh containers/k8s/check.sh --base` | pass exit=0 sandbox=container-netns | sha256:d0087bf9e391 | 2026-10-25 | assay-verifier-app[bot] @ 0c3b558efec3+dirty (on-behalf-of human:ian) (forge-identity) |
-| 2 | `sh containers/k8s/check.sh --base --self-test` | pass exit=0 sandbox=container-netns | sha256:5d885fb8e488 | 2026-10-25 | assay-verifier-app[bot] @ 0c3b558efec3+dirty (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:2ffcb8b667f316d7dd935900442a725e46864bf2ad980e4ba6247712c59f77df
 Container-Image: sha256:4cb3f129e71ff220b62995c587fd4716e2c73c81267bc583df3f544f6fdd5ae3
 Verification-Attestation: medici-finance/assay#4444 run=153302019be8c396741211b1c0c04e40a1e88b16fb1b33fff741455b099638c9 source=0c3b558efec39c54781c270ef639fba38376ba8f brief=docs/streams/desk-containers/brief-06-k8s-manifests.md model=claude-opus-5-5 tier=strong
 Admission-Bracket: run=153302019be8c396741211b1c0c04e40a1e88b16fb1b33fff741455b099638c9 source=0c3b558efec39c54781c270ef639fba38376ba8f tree=sha256:2ffcb8b667f316d7dd935900442a725e46864bf2ad980e4ba6247712c59f77df witness=sha256:4b1db8bd4f1b38c135817eb1cf00a01d068ba82255a11b3375bb32b9b1f363a6 opened=2026-10-25T19:43:49Z closed=2026-10-25T19:44:37Z before=receipt after=check-verifier
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 3 | `sh containers/scripts/layer-secret-scan.test.sh` | pass exit=0 | sha256:effc577a7503 | 2026-10-25 | assay-verifier-app[bot] @ 0c3b558efec3+dirty (on-behalf-of human:ian) (forge-identity) |
-| 4 | `test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && statusgen --root . --consumers --brief desk-containers/06 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"` | pass exit=0 | sha256:1ea32c54c5f9 | 2026-10-25 | assay-verifier-app[bot] @ 0c3b558efec3+dirty (on-behalf-of human:ian) (forge-identity) |
-| 5 | `sh containers/k8s/check.sh --source-secrets --self-test` | pass exit=0 | sha256:f1dc09e9c94e | 2026-10-25 | assay-verifier-app[bot] @ 0c3b558efec3+dirty (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#4444 run=153302019be8c396741211b1c0c04e40a1e88b16fb1b33fff741455b099638c9 source=0c3b558efec39c54781c270ef639fba38376ba8f brief=docs/streams/desk-containers/brief-06-k8s-manifests.md model=claude-opus-5-5 tier=strong
 
 Row 4 ran with ASSAY_DELIVERY_SHA=099de97604b0075229ff96b697534ccee07f0477 (the merge of PR 3729, which delivered this item) and ASSAY_DELIVERY_BASE_SHA=2fe90aa47808766df70f0b75161a0920de50d209 (that merge's first parent), both ancestors of the verified source. Every row ran with KUBECONFIG=/dev/null; the checker's own wrapper also sets GOPROXY=off. There was no cluster or API contact. On the host, PYTHONDONTWRITEBYTECODE=1 kept row 2 and row 5 from leaving a bytecode cache in the home, and the home held only this Evidence edit throughout. Host: darwin/arm64, statusgen v1.0.60, git 2.56.0, python 3.15.0, go 1.27.2, with docker for row 3's fixtures. The runner is not the implementer.
@@ -260,19 +264,10 @@ This block supersedes the 2026-10-25 block above as the execution record for thi
 
 Rows 1 and 2 ran inside the closed admission bracket. The host opened it; the rows ran with `--rows 1,2` in a network-none container with the default seccomp profile, the home mounted read-only and the receipt read-only, from the published verify-runner v1.0.63 image (digest sha256:3a3cb3913f1311f1a9bf13ddd53c4f27361566f74ac90c89f78991e5452644b8, which carries statusgen v1.0.63, kustomize v5.8.3, kubeconform v0.8.0, gitleaks 8.30.1, go 1.27.2, python 3.11.2 and git 2.56.0); the host closed it. The witness below is the closed file's bytes. Rows 3, 4 and 5 ran on the host with `statusgen verifyrun --rows 3,4,5`, because each needs something the container lacks: row 3 builds and loads fixture images with docker, row 4 reads the delivery's git history, and row 5 lists package sources with git ls-files (the linked worktree's git directory is not mounted in the container). The two selections are disjoint and together cover all five rows.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `sh containers/k8s/check.sh --base` | pass exit=0 sandbox=container-netns | sha256:d0087bf9e391 | 2026-10-27 | assay-verifier-app[bot] @ 47ef38f961aa (on-behalf-of human:ian) (forge-identity) |
-| 2 | `sh containers/k8s/check.sh --base --self-test` | pass exit=0 sandbox=container-netns | sha256:5d885fb8e488 | 2026-10-27 | assay-verifier-app[bot] @ 47ef38f961aa (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:a284f4ec3df000d33368cb25837ba8237ac42a3d4307c251726ecf208aa795fd
 Container-Image: sha256:3a3cb3913f1311f1a9bf13ddd53c4f27361566f74ac90c89f78991e5452644b8
 Verification-Attestation: medici-finance/assay#4575 run=7652926bea27aa48b2f2cf3b6fd7586610a8d57141ca2d7f9c83cff7a5632ed5 source=47ef38f961aa1006ff296034d118630efdc177cb brief=docs/streams/desk-containers/brief-06-k8s-manifests.md model=claude-opus-5-5 tier=strong
 Admission-Bracket: run=7652926bea27aa48b2f2cf3b6fd7586610a8d57141ca2d7f9c83cff7a5632ed5 source=47ef38f961aa1006ff296034d118630efdc177cb tree=sha256:a284f4ec3df000d33368cb25837ba8237ac42a3d4307c251726ecf208aa795fd witness=sha256:6c520fbb53a1f182c6c2f8e4d35b3c0c0d5ac0b38940ce490723c82bc2d560d7 opened=2026-10-27T01:28:00Z closed=2026-10-27T01:30:15Z before=receipt after=check-verifier
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 3 | `sh containers/scripts/layer-secret-scan.test.sh` | pass exit=0 | sha256:effc577a7503 | 2026-10-27 | assay-verifier-app[bot] @ 47ef38f961aa (on-behalf-of human:ian) (forge-identity) |
-| 4 | `test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && statusgen --root . --consumers --brief desk-containers/06 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"` | pass exit=0 | sha256:44dfb83a1691 | 2026-10-27 | assay-verifier-app[bot] @ 47ef38f961aa (on-behalf-of human:ian) (forge-identity) |
-| 5 | `sh containers/k8s/check.sh --source-secrets --self-test` | pass exit=0 | sha256:f1dc09e9c94e | 2026-10-27 | assay-verifier-app[bot] @ 47ef38f961aa (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#4575 run=7652926bea27aa48b2f2cf3b6fd7586610a8d57141ca2d7f9c83cff7a5632ed5 source=47ef38f961aa1006ff296034d118630efdc177cb brief=docs/streams/desk-containers/brief-06-k8s-manifests.md model=claude-opus-5-5 tier=strong
 
 Row 4 ran with ASSAY_DELIVERY_SHA=099de97604b0075229ff96b697534ccee07f0477 (the merge of #3729, which delivered this item, read from the forge) and ASSAY_DELIVERY_BASE_SHA=2fe90aa47808766df70f0b75161a0920de50d209 (that merge's first parent), both ancestors of the verified source. Every row ran with KUBECONFIG=/dev/null; the checker's own wrapper also sets GOPROXY=off. There was no cluster or API contact. On the host, PYTHONDONTWRITEBYTECODE=1 kept rows 2 and 5 from leaving a bytecode cache in the home, and the home held no edit and no extra file throughout. Host: darwin/arm64, statusgen v1.0.63, git 2.56.0, python 3.15.0, go 1.27.2, with docker for row 3's fixtures. The runner is not the implementer.
@@ -303,13 +298,6 @@ Risk-bearing values. The gate is model; the risk answers are present and all "no
 
 This block is the execution record for the batch re-witness at pinned merged main 2c6c21336a606e64df057294f21177f16db7b9f8; every earlier block stays as written. All five rows ran on the host in one installed `statusgen verifyrun` (v1.0.69, not built from the tree) from the admitted detached home, after `deskdispatch --check-verifier` admitted this run. Every row is classed check, none check:ci, so no network sandbox or container bracket applies. Since 47ef38f961aa the commits under containers/k8s add the compatibility-cellctl component and compatibility scripts and extend the checker; the five base manifests, release-images.json and the brief's Verify table are unchanged.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `sh containers/k8s/check.sh --base` | pass exit=0 | sha256:d0087bf9e391 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `sh containers/k8s/check.sh --base --self-test` | pass exit=0 | sha256:5d885fb8e488 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `sh containers/scripts/layer-secret-scan.test.sh` | pass exit=0 | sha256:effc577a7503 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && statusgen --root . --consumers --brief desk-containers/06 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"` | pass exit=0 | sha256:defcbfa133e8 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `sh containers/k8s/check.sh --source-secrets --self-test` | pass exit=0 | sha256:aaca9b0f951d | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#5243 run=64fb789309b8959e95f448ae635d5969db44b790965b13f78e1a1bef9cb3838a source=2c6c21336a606e64df057294f21177f16db7b9f8 brief=docs/streams/desk-containers/brief-06-k8s-manifests.md model=claude-opus-5-5 tier=strong
 
 Row 4 ran with ASSAY_DELIVERY_SHA=099de97604b0075229ff96b697534ccee07f0477 (the merge of PR 3729, the commit that added the containers/k8s package and its checker) and ASSAY_DELIVERY_BASE_SHA=2fe90aa47808766df70f0b75161a0920de50d209 (that merge's first parent, read with git rev-parse), both ancestors of the verified source. Every row ran with KUBECONFIG=/dev/null; the checker's wrapper also sets GOPROXY=off. There was no cluster, Kubernetes context or API contact. PYTHONDONTWRITEBYTECODE=1 and a GOCACHE and TMPDIR outside the home kept the home free of extra files; the only change in it is this Evidence block. Row 3 built and loaded its FROM-scratch fixture images on the local docker engine and pulled nothing. Host: darwin/arm64, statusgen v1.0.69, git 2.56.0, python 3.15.0, go 1.27.2, kustomize v5.8.3, kubeconform v0.8.0, gitleaks 8.30.1. The runner is not the implementer.

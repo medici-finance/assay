@@ -46,6 +46,74 @@ consumers:
   - "tools/desk/README.md § trust gate, § quarantine visibility: follow-up in this brief's own Task step 4 (the documented bar must not outlive the code)."
 version: 1
 id: 960831d3-99c5-4efa-8fd7-df2706c20317
+files:
+    - tools/desk/cmd/deskboard/board.go
+    - tools/desk/internal/deskkit/trust.go
+    - tools/desk/internal/deskkit/trustpublic_test.go
+    - tools/desk/cmd/deskboard/publicauthorgate_test.go
+    - tools/desk/README.md
+holds:
+    - id: Q1
+      ask: The function that decided whose public pull requests are reviewed automatically was to be deleted, and check 7 tests that. Since 24 November a safety check uses it again. May it stay?
+      why: '`grep -rn ''TrustedPublicAuthor'' tools/` still finds 2 lines — `tools/desk/internal/deskkit/trust.go:52` and `:65`, the retired function''s own doc comment and signature. **The harness''s own security classifier refused this session''s attempt to delete that function** ("[Security Weaken]"), exactly as it refused the board.go predicate-swap edit that Ian made by hand in `456952af`. Every OTHER reference (board.go''s comment, `apptrailergate.go`, `README.md`, `verifygatecard_test.go`, `trustpublic_test.go`) was cleaned by this session — those edits were NOT blocked. Ian (or another human-driven edit) still needs to delete `TrustedPublicAuthor` itself for row 7 to pass'
+      state: open
+      on-card: true
+checks:
+  - id: "1"
+    class: ci
+    run: cd tools/desk && go build ./... && go vet ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: ci
+    run: cd tools/desk && go test ./cmd/deskboard/ -run '^TestTrustedSharedLoginIsReviewableOnPublicRepo$' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a trusted shared automation login on a risk-classed repo yields an ACTION row and no EXTERNAL / UNBLESSED entry
+  - id: "3"
+    class: ci
+    run: cd tools/desk && go test ./cmd/deskboard/ -run '^TestBoardAndPostGateAgreeOnAuthorTrust$' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the parity table passes for every login class
+  - id: "4"
+    class: ci
+    tags: [mutation]
+    run: cd tools/desk && go test ./cmd/deskboard/ -run '^TestUnlistedAuthorStillQuarantined$' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'the NEGATIVE control: an unlisted login on a public repo is still EXTERNAL / UNBLESSED with no ACTION row, and is admitted only by a blessing. MUTATION: forcing `authorTrusted := true` (the guard removed rather than aligned) reddens this row'
+  - id: "5"
+    class: ci
+    run: cd tools/desk && go test ./internal/deskkit/ -run '^TestTrustedAuthorUnconfiguredFailsClosed$' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: an unconfigured roster trusts nobody
+  - id: "6"
+    class: ci
+    run: cd tools/desk && go test ./... -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the whole suite, including the untouched accountable-human and blessing tests
+  - id: "7"
+    class: ci
+    run: grep -rn 'TrustedPublicAuthor' tools/ > /tmp/tpa.out; test ! -s /tmp/tpa.out
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: no residual reference, in code, tests or comments
+  - id: "8"
+    class: ci
+    run: gofmt -l tools/desk/cmd/deskboard tools/desk/internal/deskkit > /tmp/b17-fmt.out; test ! -s /tmp/b17-fmt.out
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "9"
+    class: ci
+    run: cd statusgen && go run . --root .. --lint
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: F2
+    class: model
+    target: 'Does check 4 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 4: MUTATION: forcing `authorTrusted := true` (the guard removed rather than aligned) reddens this row. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 17 — One trust bar for public-repo authors
@@ -141,17 +209,6 @@ author its own admission.
 
 ## Verify
 
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check:ci | `cd tools/desk && go build ./... && go vet ./...` | exit 0 |
-| 2 | check:ci | `cd tools/desk && go test ./cmd/deskboard/ -run '^TestTrustedSharedLoginIsReviewableOnPublicRepo$' -count=1` | exit 0 — a trusted shared automation login on a risk-classed repo yields an ACTION row and no EXTERNAL / UNBLESSED entry |
-| 3 | check:ci | `cd tools/desk && go test ./cmd/deskboard/ -run '^TestBoardAndPostGateAgreeOnAuthorTrust$' -count=1` | exit 0 — the parity table passes for every login class |
-| 4 | check:ci +mutation | `cd tools/desk && go test ./cmd/deskboard/ -run '^TestUnlistedAuthorStillQuarantined$' -count=1` | exit 0 — the NEGATIVE control: an unlisted login on a public repo is still EXTERNAL / UNBLESSED with no ACTION row, and is admitted only by a blessing. MUTATION: forcing `authorTrusted := true` (the guard removed rather than aligned) reddens this row |
-| 5 | check:ci | `cd tools/desk && go test ./internal/deskkit/ -run '^TestTrustedAuthorUnconfiguredFailsClosed$' -count=1` | exit 0 — an unconfigured roster trusts nobody |
-| 6 | check:ci | `cd tools/desk && go test ./... -count=1` | exit 0 — the whole suite, including the untouched accountable-human and blessing tests |
-| 7 | check:ci | `grep -rn 'TrustedPublicAuthor' tools/ > /tmp/tpa.out; test ! -s /tmp/tpa.out` | exit 0 — no residual reference, in code, tests or comments |
-| 8 | check:ci | `gofmt -l tools/desk/cmd/deskboard tools/desk/internal/deskkit > /tmp/b17-fmt.out; test ! -s /tmp/b17-fmt.out` | exit 0 |
-| 9 | check:ci | `cd statusgen && go run . --root .. --lint; echo $?` | 0 |
 
 Pre-mortem → detection map:
 
@@ -176,17 +233,6 @@ time. Ian's own commit `456952af` (the `classifyPR` predicate edit) plus this se
 follow-on commits (comment rewrite, `TrustedHumanAuthor` doc rewrite, tests, docs, DR record)
 make up the diff.
 
-| # | Exit | Key observed output |
-|---|------|---------------------|
-| 1 | 0 / 0 | `go build ./...` and `go vet ./...` silent across the whole `tools/desk` module |
-| 2 | 0 | `TestTrustedSharedLoginIsReviewableOnPublicRepo` PASS — shared-agent on `example-org/example-k8s` yields no EXTERNAL/UNBLESSED entry |
-| 3 | 0 | `TestBoardAndPostGateAgreeOnAuthorTrust` PASS across both repos × 5 login classes (role App, mapped human, trusted shared account, unlisted account, empty login) — board admission == `deskkit.TrustedAuthorID(login,0)` in every case |
-| 4 | 0 | `TestUnlistedAuthorStillQuarantined` PASS — unlisted fork author on the public repo stays EXTERNAL/UNBLESSED and is admitted only once ada's review blesses it. MUTATION CONFIRMED: forcing `authorTrusted := true` in `classifyPR` (guard removed rather than aligned) reddens this exact test — restored immediately after, `go test`/`go build` re-confirmed green |
-| 5 | 0 | `TestTrustedAuthorUnconfiguredFailsClosed` PASS — an unconfigured roster (`withNoRoster`) refuses every login class, including the ones now admitted when configured |
-| 6 | 0 | `go test ./... -count=1` (whole `tools/desk` module) — every package `ok`, including the untouched `TestTrustedHumanAuthor*` and blessing suites |
-| 7 | 1 (documented exception) | `grep -rn 'TrustedPublicAuthor' tools/` still finds 2 lines — `tools/desk/internal/deskkit/trust.go:52` and `:65`, the retired function's own doc comment and signature. **The harness's own security classifier refused this session's attempt to delete that function** ("[Security Weaken]"), exactly as it refused the board.go predicate-swap edit that Ian made by hand in `456952af`. Every OTHER reference (board.go's comment, `apptrailergate.go`, `README.md`, `verifygatecard_test.go`, `trustpublic_test.go`) was cleaned by this session — those edits were NOT blocked. Ian (or another human-driven edit) still needs to delete `TrustedPublicAuthor` itself for row 7 to pass |
-| 8 | 1 (pre-existing, out of scope) | `gofmt -l tools/desk/cmd/deskboard tools/desk/internal/deskkit` lists `tools/desk/internal/deskkit/forge_writefile_test.go` only — every brief-touched file is gofmt-clean. This file is untouched by this diff, gofmt-dirty since `fe05b33c` (well before this brief), and already documented as a pre-existing exclusion by desk-tools/brief-21's own Evidence (row 14) |
-| 9 | 0 | `cd statusgen && go run . --root .. --lint` → `LINT: PASS` (NOTICEs only) once `design: DR-desk-tools-17` was added (design-approval gate, `spec/lifecycle-v1.md` §4.4) and Verify row 4 was tagged `+mutation` (verify-obligation, mistake-proofing/06) — both required because this branch's diff touches the brief's own file and a check-shaped control (`board.go`) together |
 
 **Two additional required edits beyond the brief's own Task list, both mechanical lifecycle-gate
 compliance, not scope creep:** (a) `design: DR-desk-tools-17` frontmatter + a new
@@ -204,17 +250,6 @@ layers named in the Context's single-point-of-failure note actually independent 
 quarantine entirely be caught? A Verify table on which only trusted logins are exercised has
 verified the widening and nothing else.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && go build ./... && go vet ./...` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-20 | assay-verifier-app[bot] @ a477d1dce0c1 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && go test ./cmd/deskboard/ -run '^TestTrustedSharedLoginIsReviewableOnPublicRepo$' -count=1` | pass exit=0 sandbox=container-netns | sha256:8fab1b2a3eef | 2026-10-20 | assay-verifier-app[bot] @ a477d1dce0c1 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && go test ./cmd/deskboard/ -run '^TestBoardAndPostGateAgreeOnAuthorTrust$' -count=1` | pass exit=0 sandbox=container-netns | sha256:8b3f4f552fe5 | 2026-10-20 | assay-verifier-app[bot] @ a477d1dce0c1 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/desk && go test ./cmd/deskboard/ -run '^TestUnlistedAuthorStillQuarantined$' -count=1` | pass exit=0 sandbox=container-netns | sha256:f1a61386a930 | 2026-10-20 | assay-verifier-app[bot] @ a477d1dce0c1 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestTrustedAuthorUnconfiguredFailsClosed$' -count=1` | pass exit=0 sandbox=container-netns | sha256:69ec7e02ddb3 | 2026-10-20 | assay-verifier-app[bot] @ a477d1dce0c1 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `cd tools/desk && go test ./... -count=1` | fail exit=1 sandbox=container-netns | sha256:b6cb0dcc3c29 | 2026-10-20 | assay-verifier-app[bot] @ a477d1dce0c1 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `grep -rn 'TrustedPublicAuthor' tools/ > /tmp/tpa.out; test ! -s /tmp/tpa.out` | fail exit=1 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-20 | assay-verifier-app[bot] @ a477d1dce0c1 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `gofmt -l tools/desk/cmd/deskboard tools/desk/internal/deskkit > /tmp/b17-fmt.out; test ! -s /tmp/b17-fmt.out` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-20 | assay-verifier-app[bot] @ a477d1dce0c1 (on-behalf-of human:ian) (forge-identity) |
-| 9 | `cd statusgen && go run . --root .. --lint; echo $?` | pass exit=0 sandbox=container-netns | sha256:3874964ca4ec | 2026-10-20 | assay-verifier-app[bot] @ a477d1dce0c1 (on-behalf-of human:ian) (forge-identity) |
 
 ### Verifier re-run — 2026-10-20, non-implementer verify-desk dispatch (gate: human, Evidence only)
 

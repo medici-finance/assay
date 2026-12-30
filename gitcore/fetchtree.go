@@ -35,6 +35,7 @@ import (
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/filemode"
 	"github.com/go-git/go-git/v5/plumbing/object"
+	"github.com/go-git/go-git/v5/plumbing/storer"
 	"github.com/go-git/go-git/v5/plumbing/transport"
 	"github.com/go-git/go-git/v5/storage/memory"
 )
@@ -85,7 +86,7 @@ func FetchTree(opts TreeOpts, dest string) (TreeResult, error) {
 	if err != nil {
 		return res, fmt.Errorf("gitcore: fetch-tree: tree of %s: %w", opts.Commit, err)
 	}
-	return materialise(tree, dest)
+	return materialise(store, tree, dest)
 }
 
 // MaterialiseTree writes the tree of commit (a full 40-hex id already in this repository's
@@ -109,7 +110,7 @@ func (r *Repo) MaterialiseTree(commit, dest string) (TreeResult, error) {
 	if err := r.treeComplete(tree); err != nil {
 		return res, err
 	}
-	return materialise(tree, dest)
+	return materialise(r.repo.Storer, tree, dest)
 }
 
 func isFullHex(s string) bool {
@@ -125,14 +126,19 @@ func isFullHex(s string) bool {
 }
 
 // materialise writes tree's regular files under dest. See the file header for the rules.
-func materialise(tree *object.Tree, dest string) (TreeResult, error) {
+func materialise(store storer.EncodedObjectStorer, tree *object.Tree, dest string) (TreeResult, error) {
 	var res TreeResult
+	loads := &treeLoads{EncodedObjectStorer: store}
+	tree, err := object.GetTree(loads, tree.Hash)
+	if err != nil {
+		return res, fmt.Errorf("gitcore: materialise: %w", err)
+	}
 	walker := object.NewTreeWalker(tree, true, nil)
 	defer walker.Close()
 	for {
 		name, entry, err := walker.Next()
 		if err == io.EOF {
-			return res, nil
+			return res, loads.problem()
 		}
 		if err != nil {
 			return res, fmt.Errorf("gitcore: materialise: walk tree: %w", err)

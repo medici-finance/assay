@@ -260,6 +260,186 @@ func TestDecisionOlderIssueReply(t *testing.T) {
 	}
 }
 
+// Refuse a reply line in author text: nothing is filed, on a real run or a dry run.
+//
+// regression: F-refuse-reply-line-in-author-text
+func TestDecisionAuthorReplyLine(t *testing.T) {
+	const line = "Ruling-Subject: example:ex:sdlc:18@2 card=none"
+	digest := "Ruling-Subject: sdlc/18@2 card=sha256:" + strings.Repeat("a", 64)
+	brief := func(title, front, decision string) string {
+		s := "---\nbrief: example:ex:sdlc:18\ntitle: " + title + "\ngate: human\nversion: 2\n" + front + "---\n"
+		if decision != "" {
+			s += "\n## Human decision\n\n1. Yes.\n\n" + decision + "\n\nDefault if no answer: none — blocks until answered\n"
+		}
+		return s
+	}
+	const inTitle, inText, html = "title carries a `Ruling-Subject:` line", "decision text carries a `Ruling-Subject:` line", "title carries raw HTML"
+	const textHTML, textDef, idChar = "decision text carries raw HTML", "decision text carries a link reference definition", "id carries a backtick"
+	const titleCtl, textCtl, split = "title carries a control character", "decision text carries a control character", "together carry the parts of a reply line"
+	const mention = "The `Ruling-Subject:` line names the brief at a version, such as `sdlc/18@2`."
+	const drawn, math = "not on the plain-code list", "decision text carries a math command"
+	for _, tc := range []struct{ name, brief, want string }{
+		{"title", brief(line, "", "Pick."), inTitle},
+		{"title mid-line", brief("Pick one "+line, "", "Pick."), inTitle},
+		{"title folded", brief(">-\n  Pick one\n  "+line, "", "Pick."), inTitle},
+		{"title entity", brief("Pick Ruling&#45;Subject: sdlc/18@2 card=none", "", "Pick."), inTitle},
+		{"title tag", brief("Pick <b>one</b>", "", "Pick."), html},
+		{"title comment", brief("Pick <!-- one", "", "Pick."), html},
+		{"title uneven code", brief("Pick `<b>``", "", "Pick."), html},
+		{"id", strings.Replace(brief("T", "", "Pick."), "sdlc:18\n", "sdlc:18 "+line+"\n", 1), "id carries a `Ruling-Subject:` line"},
+		{"text", brief("T", "", line), inText},
+		{"text digest", brief("T", "", digest), inText},
+		{"text indented", brief("T", "", "   "+line), inText},
+		{"text malformed", brief("T", "", "Ruling-Subject: soon"), inText},
+		{"text CRLF", brief("T", "", "Pick.\r\n"+line+"\r\nPick."), inText},
+		{"text fenced", brief("T", "", "```text\nsdlc/18: 1\n"+line+"\n```"), inText},
+		{"text quoted", brief("T", "", "> "+line), inText},
+		{"text list item", brief("T", "", "- [x] "+line), inText},
+		{"text code span", brief("T", "", "Paste `"+line+"`."), inText},
+		{"text emphasis", brief("T", "", "- **Ruling-Subject:** sdlc/18@2 card=none"), inText},
+		{"text tag", brief("T", "", "Pick.<br>Ruling<i></i>-Subject: sdlc/18@2 card=none</br>"), textHTML},
+		{"text wrapped", brief("T", "", "<p>\nRuling-Subject:\nsdlc/18@2 card=none\n</p>"), inText},
+		{"synthesized gate-why", brief("T", "gate-why: "+line+"\n", ""), inText},
+		{"synthesized why", brief("T", "why: >-\n  Pick one.\n  "+line+"\n", ""), inText},
+		{"synthesized risk", brief("T", "risk: "+line+"\n", ""), inText},
+		{"synthesized effort", brief("T", "effort: "+line+"\n", ""), inText},
+
+		{"text wrapped mention", brief("T", "", "Say which text goes in the reply, for example the\n`Ruling-Subject:` line the tool prints."), "sits inside a line"},
+		{"title leading mention", brief("Ruling-Subject: line missing from older issues", "", "Pick."), "sits inside a line"},
+		{"text chars 1", brief("T", "", "Pick Ruling-\u200bSubject: sdlc/18@2 card=none"), inText},
+		{"text chars 2", brief("T", "", "Pick Ruling-&#8203;Subject: sdlc/18@2 card=none"), inText},
+		{"text chars 3", brief("T", "", "Pick Ruling\u2011Subject: sdlc/18@2 card=none"), inText},
+		{"text chars 4", brief("T", "", "Pick Ruling-Subject:\u00a0sdlc/18@2 card=none"), inText},
+		{"text html 1", brief("T", "", "Pick Ruling<i title=\">\"></i>-Subject: sdlc/18@2 card=none"), textHTML},
+		{"text html 2", brief("T", "", "Pick `a <b`.\n\nRuling<i></i>-Subject: sdlc/18@2 card=none"), textHTML},
+		{"text html 3", brief("T", "", "Pick Ruling<!-->-Subject: sdlc/18@2 card=none\n\n<!-- x -->"), textHTML},
+		{"text html 4", brief("T", "", "Pick ` one\n`<b>` two."), textHTML},
+		{"text html 5", brief("T", "", "| a | b |\n|---|---|\n| `x | <b>y` |"), textHTML},
+		{"text html 6", brief("T", "", "```\nx\n```\n<b>y"), textHTML},
+		{"text html 7", brief("T", "", "- a\n  ```\n\n<b>y\n\n  ```"), textHTML},
+		{"text html 8", brief("T", "", "> ~~~\n\n```\nx\n```\n<b>y"), textHTML},
+		{"text html 9", brief("T", "", rsgCard("2", "")+"<b>x"), textHTML},
+		{"text html 10", brief("T", "", "<!-- a\nb --> <b>x"), textHTML},
+		{"text html 11", brief("T", "", "<!-- a\n<!-- b -->\n<b>x\n-->"), textHTML},
+		{"text html 12", brief("T", "", "```\n<!-- a\n```\n<b>x\n-->"), textHTML},
+		{"text html 13", brief("T", "", "- a\n  ~~~\n<!-- a -->\n<b>x"), textHTML},
+		{"text html 14", brief("T", "", "Pick <!-- a --> one"), textHTML},
+		{"text link 1", brief("T", "", "Pick [Ruling-][x]Subject: sdlc/18@2 card=none\n\n[x]: /u"), textDef},
+		{"text link 2", brief("T", "", "Pick [Ruling-][]Subject: sdlc/18@2 card=none\n\n[Ruling-]: /u"), textDef},
+		{"text link 3", brief("T", "", "Pick [Ruling-]Subject: sdlc/18@2 card=none\n\n> [Ruling-]:\n> /u"), textDef},
+		{"text link 4", brief("[Ruling-][x]Subject: sdlc/18@2 card=none", "", "[x`]: /u`\n[x]: /u"), textDef},
+		{"text link 5", brief("T", "", "Pick.\n\n- [x\n  y]: /u"), textDef},
+		{"text link 6", brief("T", "", "- [ ] [x]: /u\n\n[Ruling-][x]Subject: sdlc/18@2 card=none"), textDef},
+		{"text link 7", brief("T", "", "- [x] [x]: /u\n\n[Ruling-][x]Subject: sdlc/18@2 card=none"), textDef},
+		{"text link 8", brief("T", "", "1. [ ] [x]: /u\n\n[Ruling-][x]Subject: sdlc/18@2 card=none"), textDef},
+		{"text link 9", brief("T", "", "1. [x] [x]: /u\n\n[Ruling-][x]Subject: sdlc/18@2 card=none"), textDef},
+		{"text link 10", brief("T", "", "> - [ ] [x]: /u\n\n[Ruling-][x]Subject: sdlc/18@2 card=none"), textDef},
+		{"text link 11", brief("T", "", "> 1. [X] [x]: /u\n\n[Ruling-][x]Subject: sdlc/18@2 card=none"), textDef},
+		{"text link 12", brief("[Ruling-][x]Subject: sdlc/18@2 card=none", "", "- [ ] [x]: /u"), textDef},
+		{"text link 13", brief("T", "", "Pick [one][x].\n\n- [ ] [x]: /u"), textDef},
+		{"text link 14", brief("T", "", "Pick ![one][x].\n\n- [ ] [x]: /u.png"), textDef},
+		{"text link 15", brief("Pick [one][x]", "", "1. [x] [x]: /u"), textDef},
+		{"text link 16", brief("Pick ![one][x]", "", "> - [ ] [x]: /u.png"), textDef},
+		{"text link 17", brief("T", "", "Pick `a[0]: x`."), textDef},
+		{"title link", brief("Pick a[0]: x", "", "Pick."), "title carries a link reference definition"},
+		{"text fence 1", brief("T", "", "````text\n```\n````\n<b>x</b>"), textHTML},
+		{"text fence 2", brief("T", "", "```text\n``` text\n```\n<b>x</b>"), textHTML},
+		{"id chars 1", strings.Replace(brief("T", "", "Pick."), "sdlc:18\n", "sdlc:18` x\n", 1), idChar},
+		{"id chars 2", strings.Replace(brief("T", "", "Pick."), "sdlc:18\n", "sdlc:18 <i>\n", 1), idChar},
+		{"text html 15", brief("T", "", "<!-- a --!>\n<b>x\n-->"), textHTML},
+		{"text html piped span", brief("T", "", "Run `cmd <a|b>` now."), textHTML},
+		{"text html comment no space", brief("T", "", "<!--note-->\nPick."), textHTML},
+		{"text html comment indented", brief("T", "", "- a\n  <!-- note -->"), textHTML},
+		{"text html comment bare opener", brief("T", "", "<!--\nnote\n-->"), textHTML},
+		{"text list mention", brief("T", "", "- `Ruling-Subject:` line is printed"), "sits inside a line"},
+		{"text heading mention", brief("T", "", "### Ruling-Subject: line"), "sits inside a line"},
+		{"title break 1", brief("T\r  ````", "", "````\n<b>x\n````"), titleCtl},
+		{"title break 2", brief("T\r~~~~", "", "~~~~\n<b>x\n~~~~"), titleCtl},
+		{"title break 3", brief("T\u2028x", "", "Pick."), titleCtl},
+		{"id break", strings.Replace(brief("T", "", "~~~~\n<b>x\n~~~~"), "sdlc:18\n", "sdlc:18\r~~~~\n", 1), "id carries a control character"},
+		{"text break 1", brief("T", "", "```\nx\r```\n<b>y\n```"), textCtl},
+		{"text break 2", brief("T", "", "Pick \u202eeno\u202c."), textCtl},
+		{"synthesized break", brief("T", "why: Pick\rone\n", ""), textCtl},
+		{"text split 1", brief("T", "", "```\nRuling<i></i>-Subject: sdlc/18@2 card=none\n```"), split},
+		{"text split 2", brief("T", "", "`Ruling-<i>Subject: sdlc/18@2 card=none`"), textHTML},
+		{"text split 3", brief("T", "", "$$\nRul%x\ning-Subject: sdlc/18@2 card=none\n$$"), split},
+		{"text drawn 1", brief("T", "", "```mermaid\ngraph TD\n```"), drawn},
+		{"text drawn 2", brief("T", "", "- ~~~ m&#97;th\n  x\n  ~~~"), drawn},
+		{"text math 1", brief("T", "", "Pick $\\text{one}$."), math},
+		{"text math 2", brief("T", "", "$$\nx = \\text{one}\n$$"), math},
+		{"text math 3", brief("T", "", "Pick $`x`$."), math},
+		{"text math 4", brief("T", "", "$$\n\\text{one}\n\\hspace{0pt}\n$$"), math},
+		{"text math 5", brief("T", "", "Pick $x\n\\text{one}$."), math},
+		{"text math 6", brief("T", "", "$$\n  \\text{one}\n$$"), math},
+		{"text math 7", brief("T", "", "Pick &#36;\\text{one}&#36;."), math},
+		{"text math 8", brief("T", "", "Pick $&#92;text{one}$."), math},
+		{"text math 9", brief("T", "", "Pick $\\&#116;ext{one}$."), math},
+		{"text math 10", brief("T", "", "Pick $`x\ny`$."), math},
+		{"text math 11", brief("T", "", "It costs $5.\n\nMatch `\\d+`."), math},
+		{"text math listed block", brief("T", "", "- One:\n\n  ```text\n  $\\text{one}$\n  ```"), math},
+		{"text math beside listed block", brief("T", "", "```text\n$\\text{one}$\n```\n\n- One:\n\n  ```text\n  x\n  ```"), math},
+		{"title math 2", brief("Pick &#36;\\text{one}$", "", "Pick."), "title carries a math command"},
+		{"title math 3", brief("Pick $&#92;text{one}$", "", "Pick."), "title carries a math command"},
+		{"title math 4", brief("Pick $\\&#116;ext{one}$", "", "Pick."), "title carries a math command"},
+		{"text break 3", brief("T", "", "Pick &#x202e;eno&#x202c;."), textCtl},
+		{"text html beside listed block", brief("T", "", "```text\nup <cell>\n```\n\n- One:\n\n  ```text\n  x\n  ```"), textHTML},
+		{"text html escape by piped span", brief("T", "", "Run `a|b` on \\<cell>."), textHTML},
+		{"text html escape by wrapped span", brief("T", "", "Run `up\ncell` on \\<cell>."), textHTML},
+		{"text mention with version and card", brief("T", "", mention+"\n\nThe last part reads `card=none`."), split},
+		{"text mention with entity and card", brief("T", "", strings.Replace(mention, "-", "&#45;", 1)+"\n\nThe last part reads `card=none`."), split},
+		{"text html comment beside listed block", brief("T", "", "<!-- a\nb -->\n\n- One:\n\n  ```text\n  x\n  ```"), "fit on one line"},
+		{"title html 1", brief("Pick `up <cell>`", "", "Pick."), html},
+		{"title html 2", brief(`Pick \<b>`, "", "Pick."), html},
+		{"title html 3", brief("Pick <1`b@example.com> <b>one</b> `", "", "Pick."), html},
+		{"title html 4", brief("Pick www.example.com/a`b <b>one</b> `", "", "Pick."), html},
+		{"title html 5", brief("Pick a`b@example.com <b>one</b> `", "", "Pick."), html},
+		{"title html 6", brief(`Pick www.example.com/a\<b>one`, "", "Pick."), html},
+		{"text html 16", brief("T", "", "Run `up <cell>` now."), textHTML},
+		{"text html 17", brief("T", "", `Run \<cell> now.`), textHTML},
+		{"text html 18", brief("T", "", "Pick <1`b@example.com> <b>one</b> `"), textHTML},
+		{"text html 19", brief("T", "", "Pick ftp://example.com/a`b <b>one</b> `"), textHTML},
+		{"text html 20", brief("T", "", "Pick a`b@example.com <b>one</b> `"), textHTML},
+		{"text html 21", brief("T", "", `Pick ftp://example.com/a\<b>one`), textHTML},
+		{"text html 22", brief("T", "", "Pick www.example.com/a`b <b>one</b> `"), textHTML},
+		{"text html 23", brief("T", "", `Pick www.example.com/a\<b>one`), textHTML},
+		{"title math", brief("Pick $\\text{one}$", "", "Pick."), "title carries a math command"},
+		{"synthesized tag", brief("T", "why: Pick <b>one</b>\n", ""), textHTML},
+
+		{"clean", brief("Pick one", "", "Pick."), ""},
+		{"clean code", brief("T", "", "Run `up CELL` or &lt;b>, 1 < 2, a[0] = x.\n\n```text\nup <cell>\n[x]: y\n- [ ] [x]: y\n```\n\n- [x] Pick `a|b`."), ""},
+		{"clean comment", brief("T", "", "<!-- decision-trigger: creation\n\nfiled as it lands -->\nPick."), ""},
+		{"clean card", brief("T", "", rsgCard("2", "")), ""},
+		{"clean code span title", brief("Pick `up CELL` or ``a`b``, 1 < 2", "", "Pick."), ""},
+		{"clean html shown", brief("Pick &lt;b>", "", "Run cmd &lt;a|b> now.\n\n```text\ncmd <a|b>\n<!--note-->\n```"), ""},
+		{"clean CRLF", brief("T", "", "Pick.\r\n\r\n```text\r\nup <cell>\r\n```\r\n"), ""},
+		{"clean prose", brief("Ruling subject to change", "", "Ruling subject to change. It costs $5 or $10, 20% more.\n\n```yaml\na: $x\\n\n```"), ""},
+		{"clean words", brief("T", "", "Run `a|b` on cell, or `up\ncell`. Set HOME, match `\\d+`.\n\n- One:\n\n  ```text\n  \\text{one}\n  ```"), ""},
+		{"clean dollar block", brief("T", "", "```text\n$\\text{one}$\n```\n\nIt costs $5."), ""},
+		{"clean mention with version", brief("T", "", mention), ""},
+		{"clean mention", brief("The Ruling-Subject: line", "", "Print the `Ruling-Subject:` line in the reply."), ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "brief.md"), []byte(tc.brief), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			for _, dryRun := range []bool{true, false} {
+				f := newFakeDecisionForge(t, filepath.Join(dir, "forge"))
+				run := runDecisionCase(t, dir, f, dryRun)
+				if tc.want == "" {
+					if run.res.Code != ExitOK {
+						t.Errorf("dryRun=%v: refused clean text: %+v\n%s", dryRun, run.res, run.err)
+					}
+					continue
+				}
+				if run.res.Code != ExitRefused || len(f.filed) != 0 || !strings.Contains(run.err, tc.want) {
+					t.Errorf("dryRun=%v: %+v filed=%d, want a refusal containing %q\n%s", dryRun, run.res, len(f.filed), tc.want, run.err)
+				}
+			}
+		})
+	}
+}
+
 // An older issue whose brief declares no usable version, or whose card a gate refuses, gets the
 // reason alone: nothing to hand to the person answering.
 //
@@ -290,6 +470,30 @@ func TestDecisionOlderNoReply(t *testing.T) {
 	}
 }
 
+// Every brief with an issue still reports it: the check runs only before a filing.
+//
+// regression: F-refuse-reply-line-in-author-text
+func TestDecisionAuthorLineExisting(t *testing.T) {
+	dir := copyDecisionCase(t, "exists-current")
+	p := filepath.Join(dir, "brief.md")
+	raw, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const was = "Context: logs grow."
+	if !strings.Contains(string(raw), was) {
+		t.Fatal("the case no longer carries the text this test replaces")
+	}
+	text := strings.Replace(string(raw), was, "Ruling-Subject: sdlc/18@2 card=none", 1)
+	if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	run := runDecisionCase(t, dir, newFakeDecisionForge(t, filepath.Join(dir, "forge")), false)
+	if run.res.State != "exists" {
+		t.Errorf("result %+v\n%s", run.res, run.err)
+	}
+}
+
 // deskGateBinds puts comment to this module's ruling gate on issue body, for the brief at
 // version 2.
 func deskGateBinds(t *testing.T, comment, body string) bool {
@@ -314,6 +518,7 @@ func deskGateBinds(t *testing.T, comment, body string) bool {
 // The composer prints a reply only when both gates bind the same one. testdata/decisioncard
 // records, per card, which reply each gate binds: "none", "card" (its digest) or "" (neither).
 // statusgen's TestDecisionCardStatusgenGate holds the other column to its gate.
+// A "refused" card is one the author-text check does not let into a new issue at all.
 //
 // regression: #9628
 func TestDecisionCardBothGates(t *testing.T) {
@@ -321,7 +526,10 @@ func TestDecisionCardBothGates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var cases []struct{ Name, Card, Desk, Statusgen string }
+	var cases []struct {
+		Name, Card, Desk, Statusgen string
+		Refused                     bool
+	}
 	if err := json.Unmarshal(raw, &cases); err != nil || len(cases) == 0 {
 		t.Fatal(len(cases), err)
 	}
@@ -350,7 +558,20 @@ func TestDecisionCardBothGates(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(dir, "brief.md"), []byte(brief), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			body, _ := composeDecisionBody(t, dir)
+			var body string
+			if tc.Refused {
+				for _, dryRun := range []bool{true, false} {
+					f := newFakeDecisionForge(t, filepath.Join(dir, "forge"))
+					run := runDecisionCase(t, dir, f, dryRun)
+					if run.res.Code != ExitRefused || len(f.filed) != 0 || !strings.Contains(run.err, "decision text carries raw HTML") {
+						t.Errorf("dryRun=%v: %+v filed=%d, want a refusal\n%s", dryRun, run.res, len(f.filed), run.err)
+					}
+				}
+				// An issue already on the forge can still hold such a card, so judge the reply too.
+				body, _ = decisionReplyHelp([]string{"version: 2"}, "example:ex:sdlc:18", tc.Card, "this issue")
+			} else {
+				body, _ = composeDecisionBody(t, dir)
+			}
 			want := tc.Desk != "" && tc.Desk == tc.Statusgen
 			if got := strings.Contains(body, "\n```text\nsdlc/18: <option>\n"); got != want {
 				t.Errorf("reply printed = %v, want %v:\n%s", got, want, body)
