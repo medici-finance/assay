@@ -71,10 +71,13 @@ checks:
       C=f91a949f3ace9a252c8580fb6b1dfd1685d3fb5e
       I=docs/streams/desktools-v2/inventory.md
       git cat-file -e "$C^{commit}" 2>/dev/null || { echo "could-not-check: $C is not in this clone"; exit 3; }
+      T=$(mktemp -d) || exit 3
+      trap 'rm -rf "$T"' 0
+      git archive "$C" tools/desk statusgen | tar -x -C "$T" || exit 3
       n=0; bad=0
       for r in $(grep -oE -e 'tools/desk/[A-Za-z0-9_./-]+\.go:[0-9]+' -e 'statusgen/[A-Za-z0-9_./-]+\.go:[0-9]+' "$I"); do
         n=$((n+1))
-        test "$(git show "$C:${r%%:*}" 2>/dev/null | wc -l)" -ge "${r##*:}" || { bad=$((bad+1)); echo "unresolved: $r"; }
+        test -f "$T/${r%%:*}" && test "$(wc -l < "$T/${r%%:*}")" -ge "${r##*:}" || { bad=$((bad+1)); echo "unresolved: $r"; }
       done
       echo "cited=$n unresolved=$bad"
       test "$n" -ge 1 && test "$bad" -eq 0
