@@ -224,12 +224,18 @@ func TestCacheTmpSweepWithoutCustody(t *testing.T) {
 }
 
 // TestCacheTmpSweepFinishesACondemnedDirectory: a directory a killed pass had set
-// aside goes at the next pass whatever its times say; a dry run counts it.
+// aside goes at the next pass whatever its times say; a dry run counts it, and so does
+// a pass that meets another one removing it.
 func TestCacheTmpSweepFinishesACondemnedDirectory(t *testing.T) {
 	p := enrolled(t)
 	dir := workDir(t, p, condemnedPrefix+"1", time.Now())
 	if r := sweepAt(t, p, time.Now(), true); r.Condemned != 1 || !present(t, dir) || r.Other != (TmpOther{}) {
 		t.Fatalf("dry: %+v", r)
+	}
+	m := managed(t, p)
+	m.remove = func(string) error { return fs.ErrNotExist } // another pass is at it too
+	if r := m.sweepTmp(time.Now(), false, false); r.Condemned != 1 || r.Finished != 0 || r.Reason != "" || r.Other != (TmpOther{}) {
+		t.Fatalf("still being removed by another pass: %+v", r)
 	}
 	if r := sweepAt(t, p, time.Now(), false); r.Condemned != 0 || r.Finished != 1 || present(t, dir) || r.Reason != "" {
 		t.Fatalf("%+v", r)
