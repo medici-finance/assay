@@ -829,8 +829,9 @@ func TestEventBindsWhatRan(t *testing.T) {
 func TestNeighbours(t *testing.T) {
 	needNetns(t)
 	subject, lib := newRepo(t), newRepo(t)
-	commit := subject.commit(map[string]string{"f": "x"})
-	first := lib.commit(map[string]string{"go.mod": "module example.test/lib\n\ngo 1.21\n", "v": "one", "sub/n": "x",
+	commit := subject.commit(map[string]string{"f": "x", "own/go.mod": "module example.test/own\n\ngo 1.21\n",
+		"own/in/side/a_test.go": "package side\n\nimport \"testing\"\n\nfunc TestOwn(t *testing.T) {}\n"})
+	first := lib.commit(map[string]string{"go.mod": "module example.test/lib\n\ngo 1.21\n", "v": "one", "sub/n": "x", "in/side/n": "x",
 		"l_test.go": "package lib\n\nimport \"testing\"\n\nfunc TestLib(t *testing.T) {}\n"})
 	second := lib.commit(map[string]string{"v": "two"})
 	if err := os.WriteFile(filepath.Join(lib.dir, "v"), []byte("dirty"), 0o644); err != nil {
@@ -860,6 +861,8 @@ func TestNeighbours(t *testing.T) {
 		{"it finds the subject", with(one("a", "ci", "cd ../lib && test -f ../app/f"), "lib", "app"), fact.Pass, []fact.Beside{read}},
 		{"starts there, and may write", starts("lib", with(one("a", "ci", "echo x > v2 && git show HEAD:v && test -f ../app/f", two), "lib")), fact.Pass, []fact.Beside{read}},
 		{"written for another repository", one("a", "ci", "cat sub/n"), fact.Held, nil},
+		{"in a folder that only another one has", one("a", "ci", "go -C sub test ./n"), fact.Held, nil},
+		{"in a folder of its own, by a path that another one has", one("a", "ci", "go -C own test ./in/side"), fact.Pass, nil},
 		{"starts where it does not look", starts("lib", one("a", "ci", "true")), fact.Unknown, nil},
 		{"read-only", with(one("a", "ci", "echo x > ../lib/v"), "lib"), fact.Fail, []fact.Beside{read}},
 		{"not asked for", one("a", "ci", "cd ..; cat lib/v"), fact.Fail, nil},

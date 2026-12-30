@@ -129,6 +129,24 @@ func TestPaths(t *testing.T) {
 		`go test ./cmd/a/... && grep 'a/b' "$X/c"`:  {"cmd/a"}, // quoted, it is a pattern more often than a path
 		`cat ../lib/a /etc/b http://a.test/x *.d/x`: nil,
 		`cd "$d" && cat docs/a`:                     nil,
+		// a program that changes to a folder reads its words there, and the next one does not
+		`go -C deskd test ./in/a ./in/b/...; cat in/c`:       {"deskd", "deskd/in/a", "deskd/in/b", "in/c"},
+		`X=a/b timeout 9 go test -C=./deskd/ ./in/a`:         {"deskd", "deskd/in/a"},
+		`go mod tidy -C tool/x && go --C tool vet ./in/a`:    {"tool/x", "tool", "tool/in/a"},
+		`go -C . test ./in/a`:                                {"in/a"},
+		`go run ./cmd/a -C dir ./in/a`:                       {"cmd/a", "in/a"},
+		`go test ./in/a -args -C dir`:                        {"in/a"},
+		`tool/bin/go -C sub test ./in/a`:                     {"sub", "tool/bin/go", "sub/in/a"},
+		`go -C`:                                              nil,
+		`go -C "$d" test ./in/a && cat docs/a`:               {"docs/a"},
+		`go -C /src test ./in/a && cat docs/a`:               {"docs/a"},
+		`go -C ../lib test ./in/a && cat docs/a`:             {"docs/a"},
+		`git -c a.b=c -C sub -C two show HEAD -- in/a`:       {"sub/two", "sub/two/in/a"},
+		`git --no-pager commit -C old in/a`:                  {"in/a"},
+		`git -C sub grep -C 3 x in/a`:                        {"sub", "sub/in/a"},
+		`make all -C sub -j4 in/a && make -Ctwo --directory`: {"sub", "sub/in/a", "two"},
+		`gmake --directory=sub in/a; make --directory two`:   {"sub", "sub/in/a", "two"},
+		`tar -C out -xf in/a.tar`:                            {"in/a.tar"},
 	} {
 		n := Of(script, nil)
 		if !slices.Equal(n.Paths, want) {
@@ -149,6 +167,12 @@ func TestNamed(t *testing.T) {
 		"cat ../out .git/HEAD /etc/hosts -f": "",
 		"cd \"$HOME\" && cat a.go":           "",
 		"grep -q 'a.*b' x/c >/dev/null":      "x/c",
+		// what a folder is changed for is read there
+		"cd x && go -C y test ./z; cat a":        "x x/y x/y/test x/y/z x/a",
+		"go vet -C=y ./z && cat a":               "y y/vet y/z a",
+		"go -C ../lib test ./z; cat a":           "a",
+		"cd x && git -C ../y show -- z":          "x y y/show y/z",
+		"make -C \"$d\" z; make -C/src z; cat a": "a",
 	} {
 		if got := strings.Join(Named(script), " "); got != want {
 			t.Errorf("%q: %q, want %q", script, got, want)
