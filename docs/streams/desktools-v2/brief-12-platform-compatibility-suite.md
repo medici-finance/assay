@@ -202,6 +202,7 @@ checks:
     text: 'and the last line reads `Totals: N caught, 0 NOT CAUGHT, 0 could-not-mutate.` with N equal to the spec''s mutation count — the harness first proves the baseline green and its positive control (the unset-home refusal removed) caught, then applies each mutant of the controls this brief adds or changes: the operator-home resolver (Windows precedence, no POSIX fallback, the absolute-and-not-root shape check, no fall-through past a bad value), `cellctl new` resolving the home before its first mkdir, the config home derived outside the resolver, the APPDATA gh default, and the Windows drive-letter and UNC matchers (each disabled, the IsAbsFor confirmation inverted, bare-root tolerance, separator tolerance, URL/mid-path exclusion). Any mutant the row-2/row-14 tests do not catch exits non-zero'
     unmatched:
       - Whether the faults the program names are the ones the text lists (reviewer).
+    timeout: 30m
   - id: Q1
     class: model
     target: 'Check 11 leaves two entries of `consumers:` unchecked. Do both stand? (a) `tools/desk/internal/forge_gitlab` is a folder that never existed: is the work that the entry promises there, one list of cases that runs against both forges (task T5)? A good answer names the files and the tests. (b) The other entry sends the CI legs, the ban on direct forge calls and the lint half of #1836 to desktools-v2/13: does that brief still own them?'
