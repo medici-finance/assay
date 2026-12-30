@@ -2178,7 +2178,9 @@ a job or an order of work beside one that cannot be read is shown as `NOT NOW`. 
 that the driver did not merge one is said only when the changes that show it could be read. A file on main whose name holds
 a control character, or that git would not check out, counts as one that cannot be read, wherever it lies, from the next change
 of the folder on. The message shows its path escaped. Somebody has to rename or remove that file, and then new work
-starts again when the driver has merged a change of the folder. A root counts as absent only when
+starts again when the driver has merged a change of the folder. A repository without any commit can hold no order:
+it counts as read, with none, when its checkout has no main and the forge says in two ways that it is empty (GitHub: its 409 with
+that message, and `isEmpty`; GitLab: no commits, and no branch). A root counts as absent only when
 its folder is missing or has no repository in it. When `DESK_ROOTS` names an absent root, no new work
 starts either. When it is one of the roots built into the tools, they print `ORDERS NOT READ` and start
 nothing of that repository; the same goes for work of a repository that is no configured root, whether or not the work has a name. While a hold on
@@ -2204,7 +2206,9 @@ without that repository does not know the hold, so put a hold into the repositor
 Who changed the folder is known for changes that reach main through a pull request; main has to be
 protected against direct and forced pushes, and against merges by fast-forward. A dispatch on a pull request (`--pr`) is stopped by a hold on that pull request and on what it is linked to
 or names in a line such as `Issue:` or `Brief:`. If it only mentions something held, or such a line or the linked issues can't be read, `deskdispatch` prints that and goes on.
-GitLab leaves out linked issues that the account may not see and does not say so, so a hold on one of those stops nothing by the link. If the pull request itself can't be read while such an order is in force, nothing is started. A limit lowers the numbers that a desk works from; no dispatch is refused because
+GitLab leaves out linked issues that the account may not see and does not say so, so a hold on one of those stops nothing by the link.
+There the tools compare the addresses of linked issues with `GITLAB_API_BASE`. Set it to the address that the server gives in its own links (its external URL), or linked issues can't be read.
+If the pull request itself can't be read while such an order is in force, nothing is started. A limit lowers the numbers that a desk works from; no dispatch is refused because
 of it, except by the repair admission, and `cellctl` does not read it. After more than ten changes of the folder in a row that
 the driver did not merge, no new work starts until he merges one. A file that does not read and that somebody else
 merged stops new work until then too, also when it is mended. `order-reads` looks at
@@ -2469,7 +2473,9 @@ deskinbox merge owner/repo ...  # only these of them
   address with %-codes. Commit messages and the names of files are not read.
   So a pull request that names nothing looks free. A hold by its own number has no such limit.
 - A repository that ever had an order needs a freshly fetched clone with its whole history
-  here, named in `DESK_ROOTS=owner/repo=folder`. While an order could be missing, nothing is offered.
+  here, named in `DESK_ROOTS=owner/repo=folder`. While an order could be missing, nothing is offered, and
+  one line for each cause names the repositories. Give your login access to them, fetch the clone, or take them
+  out of `ASSAY_ALLOWED_REPOS`: their orders no longer count then. An empty repository needs none of that.
   Without a clone, only GitHub's list of changes says that a repository never had one, and that list
   does not show a folder that a merge commit dropped.
 - It refuses sessions that show themselves as a desk, agent or workflow, a machine where `/bin/ps`

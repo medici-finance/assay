@@ -161,8 +161,9 @@ func (g *Gate) openers(c *tree.Commit) ([]fact.Actor, []Reason) {
 }
 
 // hands are the accounts behind a commit as the forge knows them: who opened each pull request that
-// holds it, and if it is one's squash, who is behind its parts. It is false when that is not all.
-func (g *Gate) hands(sha string, seen map[string]bool, pushed ...fact.Pushed) (out []fact.Actor, whole bool) {
+// holds it, and if it is one's squash, who is behind its parts, of whom writers tells which count. It is
+// false when that is not all.
+func (g *Gate) hands(sha string, seen map[string]bool, writers func(string, fact.Actor) []fact.Actor) (out []fact.Actor, whole bool) {
 	if g.t.Forge == nil || g.t.Forge.Commits[sha] == nil {
 		return nil, false
 	}
@@ -188,12 +189,31 @@ func (g *Gate) hands(sha string, seen map[string]bool, pushed ...fact.Pushed) (o
 		parts, read := s.Parts.All()
 		whole = whole && read && len(parts) > 0
 		for _, p := range parts {
-			out = append(out, writerOf(p.SHA, p.Author, pushed))
+			out = append(out, writers(p.SHA, p.Author)...)
 			if !seen[p.SHA] {
-				by, ok := g.hands(p.SHA, seen, pushed...)
+				by, ok := g.hands(p.SHA, seen, writers)
 				out, whole = append(out, by...), whole && ok
 			}
 		}
 	}
 	return out, whole
+}
+
+// everyAuthor counts whoever a commit names, for hands.
+func everyAuthor(_ string, author fact.Actor) []fact.Actor { return []fact.Actor{author} }
+
+// parts are the commits that hands looks at behind a squash. Without them it says itself that some are missing.
+func (g *Gate) parts(sha string) []tree.Signed {
+	if g.t.Forge == nil || g.t.Forge.Commits[sha] == nil {
+		return nil
+	}
+	s, c := g.t.Forge.Commits[sha], g.commit(sha)
+	changes, read := s.Changes.All()
+	if !read || c != nil && len(c.Parents) > 1 || !slices.ContainsFunc(changes, func(ch tree.Change) bool { return ch.Merge == sha }) {
+		return nil
+	}
+	if parts, read := s.Parts.All(); read {
+		return parts
+	}
+	return nil
 }

@@ -143,6 +143,7 @@ func TestStartStaysPut(t *testing.T) {
 		"a hold without a reason":      {func(s *station) { s.orders(5, "", "") }, deskkit.ExitUnverifiable, "could not be read"},
 		"a reader that says nothing":   {func(s *station) { s.orders(0, "", "") }, deskkit.ExitUnverifiable, "could not be read"},
 		"an answer for something else": {func(s *station) { s.orders(0, "free: medici-finance/assay#1", "") }, deskkit.ExitUnverifiable, "could not be read"},
+		"free, but the reader failed":  {func(s *station) { s.orders(6, "free: medici-finance/assay:release", "") }, deskkit.ExitUnverifiable, "could not be read"},
 		"no reader of the orders":      {func(s *station) { s.program = "/nowhere" }, deskkit.ExitUnverifiable, "could not be read"},
 		"the token of a person":        {func(s *station) { s.d.token = "ghp_test" }, deskkit.ExitUnverifiable, "never with that of a person"},
 		"red checks": {func(s *station) {

@@ -90,6 +90,30 @@
       "file": "internal/orders/orders.go",
       "old": "\t\t\tunread = cmp.Or(unread, fmt.Errorf(\"%s is no order that reads; statusgen --lint says why\", p))\n",
       "new": "\t\t\t_ = p\n"
+    },
+    {
+      "name": "a repository counts as empty though the forge could not be read",
+      "file": "internal/orders/orders.go",
+      "old": "\treturn deskkit.IsForgeEmptyRepo(err)\n",
+      "new": "\treturn err != nil || deskkit.IsForgeEmptyRepo(err)\n"
+    },
+    {
+      "name": "a repository without main counts as empty whatever the forge says",
+      "file": "internal/orders/orders.go",
+      "old": "\treturn deskkit.IsForgeEmptyRepo(err)\n",
+      "new": "\treturn err == nil || deskkit.IsForgeEmptyRepo(err)\n"
+    },
+    {
+      "name": "a damaged main counts as a missing one",
+      "file": "internal/orders/orders.go",
+      "old": "err != nil || has {",
+      "new": "err != nil && has {"
+    },
+    {
+      "name": "a checkout that has its main goes by a forge that calls the repository empty",
+      "file": "internal/orders/orders.go",
+      "old": "\t\treturn false, errors.New(\"the forge says that the repository is empty, but this checkout has its main\")",
+      "new": "\t\treturn false, nil"
     }
   ]
 }

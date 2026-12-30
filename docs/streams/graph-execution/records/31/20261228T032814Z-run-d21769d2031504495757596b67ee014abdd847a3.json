@@ -1,0 +1,36 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "graph-execution/31",
+  "at": "2026-12-28T03:28:14Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "09b206ccb8ddbac2892b5cd3043d7b43f63c662d",
+  "basis": "recorded",
+  "run": {
+    "tree": "268bbf35f8f4e1e92be902a2b3f05514f7422568",
+    "checks": [
+      {
+        "id": "F2",
+        "hash": "f8e12b12cb9150e68cb3b6873bab3ad9c3df3b78",
+        "result": "pass",
+        "answer": {
+          "asked": "e0d8ea3723e5e3843a69b9764a6c153e5557eceb",
+          "path": "statusgen/domain/provenance_test.go",
+          "lines": "110-399",
+          "reason": "Each fault planted alone in a copy: its check's command exit 1, exit 0 once removed. provenance_test.go: 1 leaf keys only :129 (review-overlap, review-same-key got satisfied); 2 no delegation overlap :148 (got satisfied); 3 declared label trusted :162 (effective proof signed), :165; 4 claim returned as identity :231, selector bypassed :251 (not a refusal); 5 field dropped from schema or Go record :352 (schema fields drift)."
+        }
+      }
+    ],
+    "started": "2026-12-28T03:28:14Z",
+    "verdict": "pass",
+    "tool": "statusgen v1.0.110",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"strings"
 	"time"
 )
 
@@ -48,7 +47,7 @@ func (m *manager) launchCheck() (Report, error) {
 	if why == "" {
 		return r, nil
 	}
-	if strings.Contains(why, "changed after the recorded measurement") {
+	if r.overtaken {
 		// Fresh valid accounting exists, but newly created empty directories
 		// are inside the filesystem-clock slack. Prove emptiness with ONE
 		// bounded directory read per root; never waive slack on nonempty data.

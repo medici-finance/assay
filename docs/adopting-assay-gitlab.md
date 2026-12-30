@@ -125,6 +125,31 @@ personal namespace cannot host that fleet. Create (or use) a top-level **group**
 adopter project in it, then pass `--group` / `--project` as `group/project`. Moving a
 personal project into a group is a human GitLab act, not something the script infers.
 
+## 0.3 A GitLab behind a gateway that asks for a header
+
+Some gateways turn away every request that lacks a header with a key. Set it once, in your own
+global Git configuration, for the address of your GitLab only:
+
+```
+git config --global http.https://gitlab.example.com/.extraHeader "X-Gateway-Key: <key>"
+```
+
+Git, `cellctl`, `deskgitlab`, `deskfleet` and the other desk tools then send it to that https
+address and to no other. A house cell links your `~/.gitconfig`, so its desks send it too. The
+key is stored in that file as plain text.
+
+- Give the address of the whole host, with no path and no user name. Git also accepts
+  `https://gitlab.example.com/group/`, but the desk tools ignore it without a message.
+- Put it in `~/.gitconfig` itself: the desk tools do not follow an `include`.
+- If Git gets through and the desk tools do not, look for an old-style section such as
+  `[branch.main]` in that file. Git reads it, but the desk tools then skip the whole file.
+- `GIT_CONFIG_GLOBAL=/dev/null` hides the setting from Git, but not from the desk tools.
+- The desk tools ignore a header that says who is asking, such as `Authorization` or
+  `PRIVATE-TOKEN`. A desk acts as its own role only.
+- A peer cell refuses it, because it takes no HTTP header from Git configuration. Container
+  and Kubernetes cells do not get it.
+- CI jobs do not get it. A runner behind the same gateway needs its own way to GitLab.
+
 ## 1. Identity model
 
 GitLab has no App-manifest analog (no manifest flow, no per-resource permission matrix,
@@ -342,6 +367,12 @@ left unset. Set it to:
 https://gitlab.example.com/api/v4   # self-hosted
 https://gitlab.com/api/v4           # gitlab.com SaaS
 ```
+
+Use the server's external URL, the one that it gives in its own links, not an internal name or
+address of the same server. The tools compare the two when they read which issues a merge request
+closes. When they differ, those issues count as unread, so the tools can't tell whether a
+[standing order](../tools/desk/README.md#deskboard-orders--the-drivers-standing-orders) holds one of them. While an order holds any issue or pull request, a merge then waits for a person, but
+a dispatch goes on: `deskdispatch --pr` only prints that they can't be read.
 
 It is a plain **environment variable**, read directly from the process environment at call
 time (`os.Getenv("GITLAB_API_BASE")`) — never a `roster.env` key. `roster.env` only recognises

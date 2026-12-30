@@ -1,2 +1,0 @@
-### Changed
-- The nightly run of `main-rerun.yml` lists a check whose failed tests all need what a sandbox does not give (a sandbox of their own, a file of another user) under "Left out", and is no longer red for it. Unless it is refused in the same way at the commit where it passed last, the summary names it at the top as newly left out, with a warning, every night until a newer run is on record. A check that fails now and was only refused there is red. The price: a check that comes to depend on a sandbox of its own by mistake is named there too, and the job stays green.

@@ -19,8 +19,8 @@ import (
 	"github.com/medici-finance/assay/gitcore"
 	"github.com/medici-finance/assay/gitcore/gittest"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
+	"github.com/medici-finance/assay/tools/desk/internal/releaseattest/attesttest"
 	"github.com/medici-finance/assay/tools/desk/internal/repin"
-	"github.com/medici-finance/assay/tools/desk/internal/repin/repintest"
 )
 
 // hub is a small GitHub: pull requests from one branch, issues, and workflow runs.
@@ -125,6 +125,8 @@ func newHub(t *testing.T, git *gittest.Fixture) *hub {
 				h.pull["draft"], h.pull["mergeable_state"] = false, h.state
 			case strings.Contains(q, "convertPullRequestToDraft"):
 				h.pull["draft"] = true
+			case strings.Contains(q, "restrictsPushes"):
+				out = map[string]any{"data": map[string]any{}}
 			case strings.Contains(q, "reviewDecision"):
 				of := h.pull["head"].(map[string]any)["sha"]
 				out = map[string]any{"data": map[string]any{"repository": map[string]any{"pullRequest": map[string]any{
@@ -285,7 +287,7 @@ func newRound(t *testing.T) *round {
 	h := newHub(t, forge)
 	h.runs[trainWorkflow] = "[" + oneRun(1, "completed", "success", time.Minute) + "]"
 	h.runs[ReleaseWorkflow] = "[" + oneRun(2, "completed", "success", time.Hour) + "]"
-	w := repintest.Publish(t, repintest.Release{Tag: "v1.0.1"})
+	w := attesttest.Publish(t, attesttest.Release{Tag: "v1.0.1"})
 	place := deskkit.ForgeRepo{Owner: "o", Name: "place"}
 	return &round{h, &Follower{
 		Access: access(t, "home", "house", "place"), Sleep: func(time.Duration) {}, Git: func(deskkit.ForgeRepo) string { return forge.Dir },
@@ -682,8 +684,9 @@ func (r *round) approved(t *testing.T) string {
 	return head
 }
 
-// What comes in while the train looks counts too, whichever read it comes with. Only a push that comes
-// with the very last look at the reviews isn't seen: what merges asks for the head itself.
+// A review, a dismissal or a push that comes in while the train looks counts too, whichever read it comes
+// with. Not seen are a push that comes with the very last look at the reviews, and a `Hold-until:` line or a
+// red check that comes after its own last read. What merges asks for the head and the checks again.
 func TestFollowSeesWhatComesMeanwhile(t *testing.T) {
 	state := func(i int, state string) func(*round, string) {
 		return func(r *round, _ string) { r.reviews[i].(map[string]any)["state"] = state }

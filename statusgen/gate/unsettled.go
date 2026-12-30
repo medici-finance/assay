@@ -278,15 +278,15 @@ func (s *subject) readEditors() (changers []fact.Actor, by []*tree.Commit, err e
 	}
 	k := len(by)
 	for _, c := range s.commitsHere() {
-		if slices.Contains(c.Files, s.b.Path) || slices.ContainsFunc(c.Files, needs.RunsScript) {
-			by = append(by, c)
+		if c.Touches(s.isPage) || c.Touches(needs.RunsScript) {
+			by = append(by, c.Commit)
 		}
 	}
 	if len(by) == k && last != ChecksDigest(s.b.Checks) {
 		return nil, nil, errors.New("no commit made the checks what they are")
 	}
 	for _, c := range by {
-		who, whole := s.hands(c.Hash, map[string]bool{}) // of a squash, whoever wrote its parts
+		who, whole := s.hands(c.Hash, map[string]bool{}, everyAuthor) // of a squash, whoever wrote its parts
 		if !whole {
 			return nil, nil, errors.New("the forge does not say who made commit " + short(c.Hash))
 		}

@@ -1,0 +1,52 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "milestone-support/04",
+  "at": "2026-12-30T05:47:37Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "3c4dc3597983e73c3594682f92303059e5d2e57b",
+  "basis": "recorded",
+  "run": {
+    "tree": "d6d4c08680b3a5a7ca7bdaff8e9e0e945322a29a",
+    "checks": [
+      {
+        "id": "1",
+        "hash": "da38ad93ba1ec3a40be67757fdbc03a7b360205d",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:c6afcaad7f7c54e51a605a00565fbaf983c166da766de45d76cdbe0e8490c460",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "2",
+        "hash": "262c03ec218c3e2296657f6fe44c8357eb63ba82",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:64d706e30ca268e564803ace4b29cbf1c517d34a43df4207e5ef7bbc7b51d41c",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "Q1",
+        "hash": "865ae0bb88e6edf17b3923e15925619281261781",
+        "result": "fail",
+        "answer": {
+          "asked": "f448de892ac746fbaefd557338af269f5a977d6a",
+          "path": "withheld",
+          "lines": "55-59",
+          "reason": "The rule is written (spec/brief-v1.md:58, 2 to 4 digits and an optional letter; workref.BriefNumber) and all brief files fit, but readers differ: this schema takes only 2 digits, tools/desk/cmd/scanloop/exitrecord.go:93 and statusgen/report/exits.go:45 take no letter, images/verify-runner/witness.sh:46 takes no letter and any length, statusgen/evaluation/eligibility.go:13 any length. There is no one shared pattern."
+        }
+      }
+    ],
+    "started": "2026-12-30T05:46:32Z",
+    "verdict": "fail",
+    "tool": "statusgen v1.0.111",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}

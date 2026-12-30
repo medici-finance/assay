@@ -1,0 +1,100 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "forge-gitlab/13",
+  "at": "2026-12-30T05:49:20Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "3c4dc3597983e73c3594682f92303059e5d2e57b",
+  "basis": "recorded",
+  "run": {
+    "tree": "d6d4c08680b3a5a7ca7bdaff8e9e0e945322a29a",
+    "checks": [
+      {
+        "id": "1",
+        "hash": "34799f1428f3a92810fc293256886564c5be3cbd",
+        "result": "fail",
+        "exit": 1,
+        "output": "sha256:cf4926878d2c0a3c2001439c2079f779f265c35af9ecd32e659f3a333a76ffca",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "2",
+        "hash": "2c37cc0f76f2fd238c5e5a3c88a17a1fc7e4b82d",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:1522a4bbcfe9ee16b3dad4bbc0dc1b5d228d714d10fcb93f3de054e5aaf92daf",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "3",
+        "hash": "fb048dda008257e933ee3f670fa28b0225287345",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:5523a1ccbe3c8de040bdb7b154ee013fc858ea55e0059e6d4550796c8b14ef2d",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "4",
+        "hash": "34c4bbad32fc5bbe62f5dd28cb243209bfeee3d4",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:e375e1e8114f6fc3519de116cae9f00c8071a942725d836f7936234de7c4f684",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "5",
+        "hash": "d6c4cebbd35bdea7f477eb9d2316704406093e7a",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:2c6eb24ba5ba2fd7f2eafa1020d2faf2af17e3f5ca5c00154722f155f710978f",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "6",
+        "hash": "57685f0863aebbbc0d5831447311ebfc68d03304",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:1988fc65f976285b187a4e49d1adbdb0fa07cb84f57c77ee123615abfa2168a3",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "7",
+        "hash": "4aecdb44f874190810beaded83978c0f6cfabac7",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:a024e62f7e277c5459477305cb0e30806873167755dd348a6aca47ac93160967",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "8",
+        "hash": "f79c5bd6a2bc84dc87353581cd083643a299d09f",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:d368990af78a2cdfd1948dad746827e3a03d4dc7b4bba56a205dba5a64da796e",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "Q1",
+        "hash": "12c37d387f1a6c397bb796f76aae50f816c0849e",
+        "result": "fail",
+        "answer": {
+          "asked": "8480ca142e2c63fd91a54e5e045ba6dd22e4e8ba",
+          "path": "tools/desk/cmd/deskboard/board.go",
+          "lines": "1988-1997",
+          "reason": "When the trust-events read of one change by an untrusted author fails, classifyPRFrom returns the error and the whole actions sweep ends with exit 6; sweepPRsRepo (1586-1589) and cmdQueue (2783-2786) do the same, none of the three is labelled, and no deskboard test covers a failing trust read. The reviews, head-date, own-files, compare, unpinned-sha, label-timeline and risk-files reads do degrade to one row."
+        }
+      }
+    ],
+    "started": "2026-12-30T05:43:52Z",
+    "verdict": "fail",
+    "tool": "statusgen v1.0.111",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}

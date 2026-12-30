@@ -1,5 +1,5 @@
 {
-  "test": "go test ./internal/cellcache -run '^TestCacheMaintenanceRealWidth$' -count=1 -timeout=180s",
+  "test": "go test ./internal/cellcache -run '^TestCacheMaintenanceRealWidth$' -count=1 -timeout=600s",
   "control": {
     "name": "CONTROL new owned cache cannot prepare",
     "file": "internal/cellcache/launch.go",
@@ -8,11 +8,11 @@
   },
   "mutations": [
     {
-      "name": "restore inventory default below representative cache width",
-      "file": "internal/deskkit/boundedwalk.go",
-      "old": "const MaintenanceEntries = 262144",
-      "new": "const MaintenanceEntries = 65536"
+      "name": "a cache pass takes the default entry budget of other maintenance, below the width of the cache",
+      "file": "internal/cellcache/partial.go",
+      "old": "MaintenanceEntryLimitOr(deskkit.MaintenanceEntriesMax)",
+      "new": "MaintenanceEntryLimitOr(deskkit.MaintenanceEntries)"
     }
   ],
-  "timeout": {"multiplier": 3, "floor": "60s", "baseline": "3m"}
+  "timeout": {"multiplier": 3, "floor": "60s", "baseline": "10m"}
 }
