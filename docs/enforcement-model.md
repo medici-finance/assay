@@ -252,12 +252,21 @@ A merge commit inside a delivery counts as nobody's work only when git makes the
 The rule is one for open and for landed changes. Two things have to hold. Git makes exactly the same files
 again from the two sides, without a conflict and without any setting, attribute or driver, and no step of it
 rests on a guess that a file was renamed. And each side was on the default branch before the delivery landed,
-or is judged with it. Every other merge counts like any commit, as work of its author: one that settled a
-conflict or has a change of its own, one of more than two sides, and one that cannot be made again, for
-example because a part of the history is missing or git is older than 2.38. "Could not check" never means
-"wrote nothing". In an open change such a merge counts with the files that it wrote itself: those that differ
-from what git makes of its sides, and those on which the sides are in conflict. Where git makes nothing of
-the sides, or only by a guess, they are the files that differ from any side. A merge whose files cannot be
+or is judged with it. Every other merge inside a delivery counts like any commit, as work of its author: one
+that settled a conflict or has a change of its own, one of more than two sides, one whose sides parted at
+more than one commit or at none (two branches that had merged each other before), and one that cannot be made
+again, for example because a part of the history is missing or git is older than 2.38. "Could not check"
+never means "wrote nothing".
+
+One commit is not asked: the merge commit that lands a delivery of several commits. It is the merge button's
+own and is taken to have written nothing. In two cases the answer can be stricter than the rule. An older git
+looks for renames although it is told not to, so where files moved it can call a merge work that a newer one
+calls nobody's. And in an open change, a squash that has such a merge without an account among its parts
+leaves open who wrote it, which it does not once it has landed.
+
+In an open change a merge that is somebody's work counts with the files that it wrote itself: those that
+differ from what git makes of its sides, and those on which the sides are in conflict. Where git makes
+nothing of the sides, or only by a guess or from several commits where they parted, they are the files that differ from any side. A merge whose files cannot be
 read counts as one that touched every file. In a landed delivery a merge that names an account counts as work
 of that account in any case.
 
