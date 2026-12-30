@@ -23,6 +23,103 @@ Pending notable changes are recorded as one-file-per-PR fragments under
 here at release time. This section is written only by the release workflow;
 do not add highlight bullets to it directly.
 
+## v1.0.112 — 2026-12-30
+
+### Added
+- A scripted check of `cellctl drain` on a really running cell, `tools/cellctl/tests/drain-live.test.sh` (#5472). It brings up a throwaway house cell with stand-in desks and one fixture claim in a tmux server of its own, drains it with silent desks and with a held claim, checks that every desk hands over and stops, and brings it up again. `go test` runs it where tmux is installed.
+- The desk tools work with a GitLab behind a gateway that asks for a header. They send the `http.https://<host>/.extraHeader` of your global Git configuration to that host, as Git does. A header that says who is asking, such as `Authorization`, is still ignored.
+- `deskpr create` and `deskpr update` print a `signed-commit: NOTICE` line when a commit about to be pushed is authored by a role App and carries a signature. It is a notice only; nothing is refused.
+
+### Fixed
+- A cell with a refused name (a `.` or a `:` included) does not load until the name is changed with `cellctl set <cell> TMUX_SESSION=<name>`. A session that still runs under the old name has to be ended by hand; `docs/cellctl.md` has the two commands.
+- A repository without any commit no longer stops `deskinbox merge` and new work: it counts as read, with no
+  standing order, when the forge says in two ways that it is empty. Every other failure still holds everything.
+- A test now holds `statusgen lint` to naming a Verify row whose Command cell is empty and whose Expect cell is not (`check-decidable`, and `check-decidable-new` for a row a change adds). Lint behaviour is unchanged.
+- Check 3 of brief desk-containers/12 no longer passes when the unattended overlay does not build. It read a failed `kubectl kustomize` as "no StatefulSet left"; it now needs the build to succeed before it counts. (#9476)
+- Check 5 of brief desk-tools/69 passes again: no package outside tests imports the one that can build a trusted root for the release check. A helper of our own tests did since the release work; only tests used it, so no program that ships was affected.
+- Code comments on `ASSAY_REPO_ALIASES` and `ASSAY_REPO_FORGES`, and the GitLab adoption guide, no longer say a malformed value refuses the whole roster. It empties that one key and deactivates only the components that require it, which is what the desk tools already did. Text on the alias map also no longer calls it display-only, since short labels form dispatch claim keys. No behaviour change.
+- Commands the desk tools print for you to paste now quote paths, branch names, remote names and URLs that a shell would split or act on: the push-URL remedies, the commit-email fix, the worktree removal and branch lines, the boot merge and root-drift lines, and the commands written into agent prompts. A plain value reads as before.
+- Every pass over a cell's Go cache now counts up to 1,048,576 entries per tree, not 262,144. A large cache within its byte budget could go over the old limit; the pass then gave up and recorded that, and no desk could start until a clean with a larger limit.
+- No change that the release train makes, and nothing in a folder that it copies, has a name that Windows or macOS would read as git's folder or as `.gitmodules`, or a name with control characters or bytes that are no UTF-8. A copied folder holds only folders and regular files.
+- One merge of the default branch that wrote nothing and names no account no longer makes every yes to a changed check, every run and every review of its brief count for nothing.
+- Tests now hold `statusgen --lint` to the current base branch when it judges a
+  pull request (#9756): a delivered check that main changed after the branch was
+  cut is not reported as the pull request's edit, an undeclared edit of its own
+  still is, and a merge ref whose parents are not in the clone is refused.
+- The JSON that `cellctl cache`, a launch and `deskdispatch` print about the Go
+  cache writes DEL, C1 and bidi characters in the name of a cache entry as JSON
+  escapes, so that such a name cannot act on the terminal. The value is the same.
+- The Kubernetes verifier can run host checks that declare disposable PostgreSQL when the order grants the database address and the pod supplies a fresh server for each execution.
+- The attach line that `cellctl desk` prints for a scrubbed cell works as pasted when the cells root has a space in its path.
+- The cellctl shell suites create their fixture repositories with git's automatic maintenance turned off, so a detached maintenance run can no longer remove a lock file while a suite copies or deletes the tree (the `cannot stat ... maintenance.lock` failure of the parity matrix). A new line-level test flags a `git init` or `git clone` in `tools/cellctl/tests/` that lacks the setting.
+- The commit commands a role session is given (the shared desk shell reference, the worker prompts and the pr-shepherd merge step) now pass `-c commit.gpgsign=false` on commits and merges. Before, a host whose git config sets `commit.gpgsign=true` signed a role App's commit with that config's key, usually the operator's own. An App with its own signing key keeps signing.
+- The offline `cellctl` consent test now catches a missing terminal guard on `cycle` and checks lifecycle flags such as `drain --now`, `restart --now` and `resume --foreign` individually.
+- The publish-identity gate's commit listing passes `--no-show-signature`, so a host that sets `log.showSignature=true` no longer puts verifier output into the commit names it reads.
+- The setup for GitLab says that `GITLAB_API_BASE` has to be the server's external URL, or the issues that a merge request closes count as unread, and `deskdispatch --pr` goes on although a standing order may hold one of them.
+- The setup of the merging lane says more exactly what its App could change with the rights that it must never have: with Administration also which branches may use its key, with Environments write also the key itself.
+- Two desk tools check the host of the origin address. `deskmerge` pushes only to a plain address on the host the repository is fetched from. `deskevidence flip --acceptance-forge` obtains its GitHub credential only when the origin is on `github.com`; a repository that the roster maps to GitLab is not affected. Both refuse an SSH host alias in these places; set the remote to `https://<host>/<owner>/<repo>.git`.
+- With `--forge`, statusgen fetches the commits of squashed pull requests that name no account from the origin, once. If the origin lacks one of them, it still fetches the others. No branch or tag moves.
+- `cellctl cache <cell> wipe` with no live consumer also empties the managed
+  `GOTMPDIR`, which nothing did before for leftovers younger than the trim age.
+- `cellctl cache` no longer holds the cell's cache lock while it looks through
+  and removes leftover build and test directories under the managed `GOTMPDIR`.
+  With gigabytes of leftovers it held the lock for minutes, even for `status`,
+  and every launch in that time was refused as busy. It now walks and removes
+  without the lock and takes it only to decide, and one pass spends at most 30
+  seconds on them; the report says when some were not reached.
+- `cellctl desk <cell> verify-desk` makes a per-session verify root again when
+  its folder is gone while git still has it locked with `cellctl`'s own lock for
+  that cell. Before, it stopped on git's "missing but locked worktree". A tree
+  somebody else locked, one that was at a commit `origin/main` does not have, or
+  one whose record cannot be read, is still refused.
+- `cellctl drain --timeout` bounds the whole wait, work in flight and handoff records together (#5472), and so does `cycle --drain-timeout`. All desks are waited for at once. Before, each desk that wrote no record added up to `--handoff-wait` on top: five silent desks held a `--timeout 2m` drain for five minutes. A desk that writes no record in time still gets a fallback record, and the result and the confirm plan now name it, the plan of `drain --now` included. A role with work in flight still stays up.
+- `cellctl up` also shows why a role did not start when its launch is refused over
+  `CELL_ROLE_SECRETS`. Before, it waited and said only that no role lease was
+  taken.
+- `cellctl up` shows why a role did not start. A `cellctl desk` that ends before
+  its role child starts leaves the error it printed, as one bounded line without
+  anything that looks like a credential, and `up` puts it in the role's row at once. Before, the
+  row said only that the role lease was released or, after two minutes, never
+  taken, and the reason was in a window that had closed.
+- `cellctl up`, `desk` and scratch launches that refuse for storage say what helps. When the clean they run themselves cannot finish, the refusal names what failed, how much free space is missing in GB, and the command to type, with the cell's name in it. After a clean that did finish, a refusal over size or free space says what is left to do instead of asking for that clean again.
+- `cellctl` finds its tmux windows without a UTF-8 locale (#5472). With `LC_ALL=C` or no locale set, tmux prints a tab as `_`, so the per-role `down`, `drain` and `cycle` refused with "no tmux window is live" while the window was open, and the comms teardown took its window for closed and left it. There is now one reader with a printable separator, and an answer it cannot split is an error that says so.
+- `cellctl` names a tmux session exactly. tmux takes the start of a longer name for a name it cannot find, so with a cell's own session gone and a session `demo-cell2` running, `cellctl down demo` ended `demo-cell2`, and `cellctl up demo` opened its windows in it. Every tmux target now goes through one helper that asks for exactly that session, a test finds any that does not, and the attach line `up` and `desk` print is exact, too.
+- `cellctl` refuses `TMUX_SESSION` names that tmux takes for a client or a
+  console: `client-<number>`, `tty1`, `ttyS0`.
+- `cellctl` refuses a `TMUX_SESSION` with a `.` in it, as it does with a `:`. Versions of tmux before 3.7a write `_` in its place, so the session was not found again.
+- `cellctl` refuses a `TMUX_SESSION` with a `:` in it, in `set` and when it loads the cell (#5472). tmux ends a session name at a `:`, so `cellctl` never found such a session again: `up` could not add a window to it and `down` left it open.
+- `cellctl` refuses more values of `TMUX_SESSION` that tmux reads as something else: a `\`, a `$` in front, a `;` at the end, a `#` that tmux expands, and the name of a terminal. With `$0`, `cellctl down` ended whatever session had that id. The refusal says which names are not possible and how to change one.
+- `desk-containers/16` check 6a no longer claims the delivered consumer routing is all true. It asserts the one claim the delivery contradicts, checks the corrected routing for the `the-desk` skill body, and can still fail. The brief moves to version 3; a person has to approve the changed check before the brief can close (#8137).
+- `deskd`: the send test for a session change during a wait no longer fails on poll timing; the "session gone" and "session replaced" cases are now forced separately.
+- `deskevidence` lands the run of a brief whose checks call a script of `verify.d`. It compared the record with the check as the brief's page has it, and the runner records it together with the text of the script, so every such run was refused. It now reads the scripts from the admitted commit; a record of another script text is still refused, and nothing lands when git cannot read the commit, or a script that the commit lists.
+- `deskinbox merge` names all repositories whose orders could not be read for the same cause in one line, and says
+  what the person can do.
+- `deskrebaseline` no longer offers a larger count as safe when the check counts through a script of `verify.d`: the command doesn't name the files that the script reads.
+- `main-rerun.yml`, which runs the checks of delivered briefs again on main every night, had not run a single check: its pool lets no process make a user namespace, and every check needs one. It now runs on GitHub's `ubuntu-24.04` machines, where an AppArmor profile allows it for statusgen alone (and for the `unshare` that tries it first), in twenty parts of which ten run at once. A download that breaks off is tried again.
+- `statusgen verifyrun` no longer holds a check that runs `go -C <dir>` because a repository beside this one has a folder with the name of the package. The packages behind `go -C <dir>`, and the paths behind `git -C <dir>` and `make -C <dir>`, are looked for in that folder and not at the top of the repository. That holds for a folder that is written out and lies below the top. With any other, such as a variable, the paths are read as before. The lint of a brief's `inputs` and the conversion of old briefs read these paths the same way.
+
+### Changed
+- A merge commit inside a delivery counts as nobody's work only when git makes the same files from its sides, in open and in landed changes alike. Each side also has to be on the default branch before, or be judged with the delivery. Every other merge inside a delivery is work of its author, on the files it wrote itself: one that settled a conflict, one with a change of its own, and one that cannot be made again. The merge commit that lands a delivery is taken to have written nothing, as before. A merge whose files cannot be read counts as one that touched every file.
+- After marking a pull request ready, `deskflip`, `deskpost ready` and `desktrain` no longer comment that the merge verdict "could not be checked" when GitHub shows `BLOCKED` only to them. If the App can read that the base branch limits who may push and that it is not on that list, only the tool's own output says so. If it cannot read the list, one short comment says that the required reviews and checks have passed and that the app itself may probably not merge. A comment still names a merge requirement that is missing, still open or could not be read. What is marked ready or returned to draft, and the exit codes, stay the same.
+- An order that cannot be read no longer hides the others, whoever merged it. Work that one of them holds is reported
+  as held, with the driver's reason; all other work still counts as "could not check" and does not start. A job beside
+  an unreadable order is shown as `NOT NOW`. That the driver did not merge an order, or that somebody took one away, is
+  said only when that could be read.
+- Brief desk-tools/67 now links the recorded ruling on its decision issue (#9641), so the board can offer it for dispatch.
+- Brief statusgen/33 is withdrawn on the ruling on its decision issue (#9811): the rebuilt tool already keeps each rule's severity in one table.
+- Brief statusgen/47 records the ruling that a gated brief is held at both hand-out and merge, and gains its approved design record.
+- The Assay installer now pairs statusgen and desk-tools with v1.0.111. The verification image, the base desk image input and all five compatibility desk images use the same published release.
+- The lists of changed files that `deskmerge`, `deskpr`, `deskscanbody`, `deskpushguard` and `deskdispatch` read
+  name every added file.
+- The message about a file name that git tools refuse gives the whole path.
+- The outbound check of a push covers every path that the push adds, renames or gives another mode, and the
+  added lines of every file that is text now, whatever its name is. A file that was binary and is text now is read
+  whole. The content of a file that is binary now is not read. The check takes the paths from git's data.
+- To see that, statusgen needs git 2.38 or newer and the whole history. With an older git or in a shallow clone every merge counts as work of its author.
+- `CONTRIBUTING.md` now says how to add the changelog fragment that the required `changelog` check asks for, and the pull-request template reminds a contributor to add one.
+- `cellctl drain` and `cycle` now use the same replaceable lifecycle interface for pause ownership, handoffs, stops and restart checks. The command syntax and confirmation requirements stay the same.
+- `deskpushguard` escapes every character of a name that cannot be printed.
+
 ## v1.0.111 — 2026-12-29
 
 ### Added
