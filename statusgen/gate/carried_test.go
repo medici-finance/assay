@@ -44,10 +44,11 @@ func (w *world) squash(b *tree.Brief, by fact.Actor, file string) {
 func (w *world) land() *world {
 	first, tip := w.Base.Rev, w.Git.Head
 	c := w.push(ada)
-	c.Parents, c.PR = []string{first, tip}, 40
+	c.Parents, c.PR, c.Net = []string{first, tip}, 40, []string{}
 	w.Git.Landing = map[*tree.Commit]*tree.Commit{}
 	for x := w.Git.ByHash[tip]; x != nil && x.Hash != first && len(x.Parents) > 0; x = w.Git.ByHash[x.Parents[0]] {
 		w.Git.Landing[x] = c
+		c.Net = append(c.Net, x.Files...)
 	}
 	w.Forge.PRs[40] = &tree.PR{Number: 40, Comments: tree.Read[tree.Comment](), State: "closed", Merge: c.Hash, Author: builder, MergedAt: c.At, BodyRead: true, HeadSHA: tip}
 	w.Base = nil

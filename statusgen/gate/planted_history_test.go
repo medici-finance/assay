@@ -241,7 +241,7 @@ func TestWhatABriefPlanned(t *testing.T) {
 		w = w.branch()
 		b = w.ByID[b.ID]
 		b.Files = append(slices.Clone(b.Files), "new/")
-		if got := New(w.Tree).subject(b).planned((&tree.Commit{Files: []string{file}}).AsWork()); got != want {
+		if got := New(w.Tree).subject(b).plans(file); got != want {
 			t.Errorf("%s: %t", file, got)
 		}
 		if g := New(w.Tree); want {

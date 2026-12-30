@@ -50,7 +50,7 @@ ASSAY_SCAN_REPOS=example-org/tracker,example-org/agents,example-org/examples,med
 # uses; issueboard now renders labels through it rather than its own switch. These
 # house labels reproduce the boards' pre-conversion display; test files may carry
 # them, non-test source may not.
-ASSAY_REPO_ALIASES=tracker=:tracker,agents=:tracker,examples=:demo,console=:assay,assay=:demo,example-k8s=ledger:ledger,example-reconciler=recon:example-reconciler,org-slides=:demo,proposals=props:demo,platform=:demo,demo-slides=:demo,assay-slides=:assay,example-reconciler-slides=:example-reconciler
+ASSAY_REPO_ALIASES=tracker=:tracker,agents=:tracker,examples=:demo,console=:assay,assay=:demo,example-k8s=lambda:lambda,example-reconciler=recon:example-reconciler,org-slides=:demo,proposals=props:demo,platform=:demo,demo-slides=:demo,assay-slides=:assay,example-reconciler-slides=:example-reconciler
 `
 
 // plantFixtureRoster writes the fixture roster under home. A test that relocates

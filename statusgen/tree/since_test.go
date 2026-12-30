@@ -55,6 +55,18 @@ func TestSinceLanding(t *testing.T) {
 			r.commit("meanwhile")
 			r.git("merge", "-q", "--no-ff", "-m", "Merge pull request #8 from o/side", "side")
 		}, true, 1},
+		"by a merge itself": {func(r repo, _ string) {
+			r.git("checkout", "-q", "-b", "side")
+			r.write("z", "z")
+			r.commit("other work")
+			r.press(8, func() {
+				r.write("x", old)
+				r.git("rm", "-q", "new")
+			})
+			r.write("x", work+"five\n") // it is there again, and was gone all the same
+			r.write("new", "new\n")
+			r.commit("again")
+		}, true, 1},
 		"the brief asks for more": {func(r repo, _ string) { r.write(page, briefText("a/01", "version: 2\n")); r.commit("more") }, false, 1},
 	} {
 		r := newRepo(t)
@@ -73,6 +85,26 @@ func TestSinceLanding(t *testing.T) {
 		got, err := tr.SinceLanding(tr.ByID["a/01"], tr.Git.ByHash[h])
 		if err != nil || (got.Undone != "") != c.gone || got.Revision != c.rev {
 			t.Errorf("%s: %+v %v", name, got, err)
+		}
+		if by := tr.Git.ByHash[got.Undone]; by != nil && (len(by.Parents) > 1) != (name == "by a merge itself") {
+			t.Errorf("%s: it was %s", name, by.Subject)
+		}
+	}
+	for _, back := range []bool{true, false} { // the merge wrote the work itself
+		r := newRepo(t)
+		r.stream("a", "| 01 | [T](brief-01.md) | 1 | M | todo | | |")
+		r.write(page, briefText("a/01", ""))
+		r.commit("start")
+		r.git("checkout", "-q", "-b", "side")
+		r.commit("nothing yet")
+		h := r.press(5, func() { r.write("x", work) })
+		if back {
+			r.git("rm", "-q", "x")
+			r.commit("tidy")
+		}
+		tr := r.load(Options{})
+		if got, err := tr.SinceLanding(tr.ByID["a/01"], tr.Git.ByHash[h]); err != nil || (got.Undone != "") != back {
+			t.Errorf("a merge wrote it, taken back %t: %+v %v", back, got, err)
 		}
 	}
 	r := newRepo(t) // the page came after the work, and nothing but pages of the board landed

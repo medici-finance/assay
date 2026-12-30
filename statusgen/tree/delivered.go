@@ -105,6 +105,14 @@ type landing struct {
 	work    []string
 }
 
+// files are those that each commit of it changed, and those that the merge did.
+func (m *landing) files() (out [][]string) {
+	for _, c := range m.commits {
+		out = append(out, c.Files)
+	}
+	return append(out, m.Net)
+}
+
 // delivered tells whether a change that a report ties to a brief did deliver it: it holds work,
 // and the brief's row became implemented with it or after it. moved are the changes that moved
 // the row so. The report alone proves neither.
@@ -145,6 +153,11 @@ func (g *Git) landings() []landing {
 			}
 			for _, p := range c.Parents {
 				todo = append(todo, g.ByHash[p])
+			}
+		}
+		for _, f := range m.Net {
+			if IsWork(f) && !slices.Contains(l.work, f) {
+				l.work = append(l.work, f)
 			}
 		}
 		out = append(out, l)
