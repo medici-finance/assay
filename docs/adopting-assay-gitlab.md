@@ -1169,13 +1169,14 @@ If the pasted line ends with `Could not resolve host`, `Connection timed out` or
 reach raw.githubusercontent.com. Let it through to raw.githubusercontent.com, github.com and
 release-assets.githubusercontent.com; that is all the upgrade needs.
 
-Where that is not possible, fetch these files of the
+Where that is not possible, fetch these files, all but one of the
 [newest release](https://github.com/medici-finance/assay/releases/latest) on another machine and bring them
 over. For `vX.Y.Z` on Linux:
 
 | File | Goes into |
 |---|---|
 | `checksums.txt` | `~/.cache/assay/releases/`, under the name `vX.Y.Z.checksums.txt` |
+| `checksums.txt` of the release that you have now; the first version number in `.assay-versions` names it | the same folder, under that release's name, as in `v1.0.99.checksums.txt` |
 | `desk-tools-linux-amd64.tar.gz`, `statusgen-linux-amd64`, `qualgen-linux-amd64`, and the `.sigstore.json` file of each of the three | `~/.cache/assay/vX.Y.Z/assets/` |
 
 Then start the command from them:
