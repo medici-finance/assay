@@ -30,7 +30,7 @@ approve: true only if the change does what the brief asks, completely, is correc
 - the change makes security worse
 - a check passes by something else than the work: see below
 These are no reasons to reject:
-- what main has already, or what the change shares with other code because it merely uses it, such as a habit of a library that every command here has
+- what main has already, or what the change shares with other code because it merely uses it, such as a habit of a library that every command here has. A fault that the change copies or brings to a place that did not have it is the change's own
 - a case that no user would meet in ordinary use, unless it can lose data, leak a secret or give somebody access
 - work that belongs to another brief, or that this brief does not ask for
 - an improvement, another way to do it, style
