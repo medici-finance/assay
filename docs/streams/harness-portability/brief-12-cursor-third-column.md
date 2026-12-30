@@ -27,7 +27,7 @@ exec-tier-why: >-
   coverage roster vs the skills tree, the binding cells vs the packaged set, and the
   neutrality lint over the bodies must all agree; the failure mode is a skew no
   single-file test sees.
-version: 1
+version: 2
 id: 4c63c55e-ceac-42ba-a7f8-72e27fde4083
 files:
     - docs/research/cursor-harness-capabilities.md
@@ -91,12 +91,16 @@ checks:
       the `resident` and `codex` verbs still pass beside the new one
   - id: "8"
     class: host
-    run: grep -qi 'Running Assay on Cursor' docs/adopting-assay.md && grep -qF 'plugins/assay/cursor/' docs/adopting-assay.md
+    run: |-
+      s=$(awk '/^#+ /{on = /^#+ Running Assay on Cursor/} on' docs/adopting-assay.md)
+      echo "$s" | grep -E -e '^deskinstall --harness cursor --release [^ ]+ .*--fetch$' || { echo 'no install command'; exit 1; }
+      echo "$s" | grep -F -e '.cursor/rules/assay.mdc' || { echo 'the generated rule is not named'; exit 1; }
+      test -s plugins/assay/cursor/assay.mdc
     expect:
       - {kind: exit, op: ==, value: "0"}
     text: |-
       Adopt path present:
-      the Cursor install scenario + the generated-rule step both present. (Retarget: the adopter-facing install scenario landed in `docs/adopting-assay.md` — §"Running Assay on Cursor — a second first-class harness" — after `plugins/assay/skills/adopt/SKILL.md` was converted to a thin router; the generated-rule step is the referenced `plugins/assay/cursor/` output, home of the generated `assay.mdc`.)
+      the section "Running Assay on Cursor" of `docs/adopting-assay.md` has the install command and names the generated rule that it places, `.cursor/rules/assay.mdc`; the source of that rule, `plugins/assay/cursor/assay.mdc`, is there. (Retarget: the install command places the rule since #2702, so the section names the place in the adopter's repository and no longer the folder `plugins/assay/cursor/`.)
   - id: 8a
     class: host
     run: grep -qF 'plugins/assay/cursor-no-such-token' docs/adopting-assay.md

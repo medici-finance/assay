@@ -26,7 +26,7 @@ sources:
   - "freshness-checked 2026-09-17 @ 57509073 — `forge_github.go` runs on go-gh with a minted token (not a shelled gh); `forgeban` ceiling is 5 (down from 24); the desk verbs are ~mostly migrated; `grep -rn 'exec.Command(\"gh\"' statusgen --include='*.go'` excluding tests finds 26 sites in 15 files, and statusgen is NOT under forgeban"
 exec-tier: any
 domain: complicated
-version: 1
+version: 2
 id: 4041a2e5-62b9-47de-9d42-82e530c571b9
 files:
     - docs/streams/desktools-v2/inventory.md
@@ -67,11 +67,22 @@ checks:
     text: exit 0; prints `all-present` (every non-test statusgen file that shells `gh` IN THE TREE AT VERIFY TIME appears in the inventory — the set is derived from the tree, not from a list written here, so no file can be silently omitted)
   - id: "6"
     class: host
-    run: bash -c 'for r in $(grep -oE -e "tools/desk/[A-Za-z0-9_./-]+\.go:[0-9]+" -e "statusgen/[A-Za-z0-9_./-]+\.go:[0-9]+" docs/streams/desktools-v2/inventory.md); do f=${r%%:*}; n=${r##*:}; if [ ! -f "$f" ]; then exit 1; fi; if [ "$(wc -l < "$f")" -lt "$n" ]; then exit 1; fi; done; echo ok'
+    run: |-
+      C=f91a949f3ace9a252c8580fb6b1dfd1685d3fb5e
+      I=docs/streams/desktools-v2/inventory.md
+      git cat-file -e "$C^{commit}" 2>/dev/null || { echo "could-not-check: $C is not in this clone"; exit 3; }
+      n=0; bad=0
+      for r in $(grep -oE -e 'tools/desk/[A-Za-z0-9_./-]+\.go:[0-9]+' -e 'statusgen/[A-Za-z0-9_./-]+\.go:[0-9]+' "$I"); do
+        n=$((n+1))
+        test "$(git show "$C:${r%%:*}" 2>/dev/null | wc -l)" -ge "${r##*:}" || { bad=$((bad+1)); echo "unresolved: $r"; }
+      done
+      echo "cited=$n unresolved=$bad"
+      test "$n" -ge 1 && test "$bad" -eq 0
     expect:
       - {kind: exit, op: ==, value: "0"}
-      - {kind: stdout, op: contains, value: ok}
-    text: exit 0; prints `ok` (every cited desk/statusgen file:line resolves to a real line in the tree — the dereferencing check; fails on an invented citation)
+      - {kind: exit, op: unknown, value: "3"}
+      - {kind: stdout, op: regex, value: '(?m)^cited=[1-9][0-9]* unresolved=0$'}
+    text: exit 0; prints `cited=<n> unresolved=0` with n at least 1 — every desk/statusgen file:line that the inventory cites is a real line of the tree at the commit that edited the inventory last. The inventory is frozen, and the code has moved on since then. An invented citation is printed as `unresolved` and fails, and so does an inventory without citations. A clone without that commit is could-not-check (exit 3)
   - id: "7"
     class: host
     run: grep -c 'forge-neutral/18' docs/streams/desktools-v2/inventory.md
