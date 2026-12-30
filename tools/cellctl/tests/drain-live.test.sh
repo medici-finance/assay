@@ -63,6 +63,7 @@ LOG_DIR="${DRAIN_LIVE_LOG_DIR:-}"
 LOCALE="${DRAIN_LIVE_LOCALE:-C}"
 [[ -z "$LOG_DIR" || "$LOG_DIR" == /* ]] || LOG_DIR="$PWD/$LOG_DIR"
 
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # Fail closed before the EXIT trap, as every suite here does (#6161).
 made="$(mktemp -d "${TMPDIR:-/tmp}/drain-live.XXXXXX")" || exit 1
 [ -n "$made" ] && [ -d "$made" ] || exit 1
@@ -135,6 +136,8 @@ done
 export HOME="$T/home" TMPDIR="$T/tmp" SHELL=/bin/sh TERM=xterm LC_ALL="$LOCALE" GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0
 mkdir -p "$HOME/.config/gh" "$TMPDIR" "$T/bin" "$T/log" "$T/op" "$T/desk-tools"
 printf '[user]\n\tname = Example Operator\n\temail = operator@example.invalid\n' > "$HOME/.gitconfig"
+source "$HERE/quiet-git.sh"
+quiet_git "$T" || cannot "no quiet git template"
 export ASSAY_CONFIG_HOME="$T/operator-config"; mkdir -p "$ASSAY_CONFIG_HOME"
 printf 'ASSAY_BLESS_LOGIN=example-human:1\nASSAY_TRUSTED_LOGINS=example-human:1\n' > "$ASSAY_CONFIG_HOME/roster.env"
 

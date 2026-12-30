@@ -256,6 +256,12 @@ func originNames(url, repo string) bool {
 		strings.HasSuffix(u, ":"+strings.ToLower(repo))
 }
 
+// isLocalRemote reports whether a remote URL is a local repository: an absolute path or a
+// file:// URL.
+func isLocalRemote(url string) bool {
+	return filepath.IsAbs(url) || strings.HasPrefix(strings.ToLower(url), "file://")
+}
+
 // completeTempRef lets tests supply a cleanup refusal independently of the installed Git.
 var completeTempRef = (*gitmaintenance.TempRef).Complete
 
@@ -316,7 +322,7 @@ func fetchFromOrigin(root, repo string, refSpecs []string) error {
 			return eerr
 		}
 		opts.URL, opts.Auth = ep.Opts.URL, ep.Opts.Auth
-	case filepath.IsAbs(url) || strings.HasPrefix(lower, "file://"):
+	case isLocalRemote(url):
 		opts.URL = url
 	default:
 		return fmt.Errorf("origin %s is not an https URL or a local repository — no in-process transport carries it",

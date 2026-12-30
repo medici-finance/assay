@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -153,5 +154,94 @@ func TestAPodReadsOnlyWhatWasOrdered(t *testing.T) {
 		if a, _, err := r.Fill(t.Context(), raw); err == nil {
 			t.Errorf("%s was exchanged: %+v", what, a.Checks)
 		}
+	}
+}
+
+// The conversion kept the host class on journal checks. Preserve their hashes
+// and start a fresh database for each execution, including the parent.
+func TestOrderedHostWithDisposablePostgres(t *testing.T) {
+	const dsn = "ASSAY_TEST_POSTGRES_DSN"
+	rp := newRepo(t)
+	rp.commit(map[string]string{"f": "old"})
+	head := rp.commit(map[string]string{"f": "new"})
+	db := one("1", "host", "test -n \"$ASSAY_TEST_POSTGRES_DSN\"")
+	db.Env = "service:disposable-postgres:" + dsn
+	tree := one("7", "host", "env -u ASSAY_TEST_POSTGRES_DSN true")
+	tree.Env = ""
+	r := testRunner(t, rp)
+	starts, stops := 0, 0
+	r.Lanes["service"] = Lane{Target: "disposable-postgres", Fresh: func(context.Context) (string, func() error, error) {
+		if starts != stops {
+			t.Fatal("previous database is still running")
+		}
+		starts++
+		return "fixture", func() error { stops++; return nil }, nil
+	}}
+	r.Grant = []string{dsn}
+	req := Request{Brief: "s/01", Checks: []fact.Check{db, tree}, Commit: head, Delivery: head, Base: []string{"1"}, By: verifier}
+	order, err := r.Order(t.Context(), req, someImage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fill := func(o Order) Answer {
+		t.Helper()
+		raw, err := json.Marshal(o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a, _, err := r.Fill(t.Context(), raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+	// Outside a network-isolated pod the sealed sandbox refuses to execute.
+	// The hook still starts and stops around each attempt.
+	a := fill(order)
+	box := (Sealed{someImage}).Name()
+	if starts != 2 || stops != 2 || a.Checks[0].Hash != db.Hash() || a.Checks[1].Hash != tree.Hash() ||
+		a.Checks[0].Sandbox != box || a.Checks[1].Sandbox != box {
+		t.Fatalf("starts %d stops %d results %+v", starts, stops, a.Checks)
+	}
+	// The host reads the answer against its own order, even if the pod
+	// reports an execution it could not have started.
+	exit := 0
+	answered := fact.CheckResult{ID: db.ID, Hash: db.Hash(), Result: fact.Pass, Exit: &exit, Sandbox: box, Output: "sha256:" + someImage[len(someImage)-64:]}
+	if why := order.impossible(order.Checks[0], answered); why != "" {
+		t.Fatal(why)
+	}
+	for _, change := range []func(*Order){
+		func(o *Order) { o.Grant = nil },
+		func(o *Order) { o.Service = "lab" },
+		func(o *Order) { o.Grant = []string{dsn, "OTHER"} },
+		func(o *Order) { o.Checks[0].Check.Target = "lab" },
+		func(o *Order) { o.Checks[0].Check.Env = "host:disposable-postgres:" + dsn },
+		func(o *Order) { o.Checks[0].Check.Env = "service:disposable-postgres:OTHER" },
+		func(o *Order) { o.Checks[0].Check.Needs = []string{needs.Cluster} },
+	} {
+		o := order
+		o.Checks = []Ordered{order.Checks[0]}
+		change(&o)
+		want := o.Checks[0]
+		forged := answered
+		forged.Hash = want.Check.Hash()
+		if o.impossible(want, forged) == "" {
+			t.Errorf("accepted an impossible service result for %+v", want.Check)
+		}
+		res := fill(o).Checks[0]
+		if starts != 2 || res.Result == fact.Pass || res.Result == fact.Fail || res.Base == fact.Fail {
+			t.Errorf("unexpected execution with target %q grant %v: %+v", o.Service, o.Grant, res)
+		}
+	}
+	r.Lanes["service"] = Lane{Fresh: func(context.Context) (string, func() error, error) {
+		return "", nil, errors.New("could not start")
+	}}
+	if got := fill(order).Checks[0]; got.Result != fact.Unknown || got.Base != fact.Unknown {
+		t.Errorf("service unavailable: %+v", got)
+	}
+	r.Host = append(r.Host, dsn+"=ambient")
+	r.Lanes["service"] = Lane{}
+	if got := fill(order).Checks[0]; got.Result != fact.Held || got.Base != fact.Unknown {
+		t.Errorf("no service hook: %+v", got)
 	}
 }

@@ -15,7 +15,7 @@ gate: model
 risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}
 issues: []
 schema: brief-v2
-version: 4
+version: 5
 authored: 2026-09-23 by the-desk (assay:author-brief, opus-5.5; requested by the driver)
 sources:
   - "Driver request 2026-09-23: examples for installing assay via Argo CD and Flux, aimed at helping adopters run it in their own clusters"
@@ -49,7 +49,7 @@ checks:
       - {kind: stdout, op: ==, value: "5"}
   - id: "3"
     class: host
-    run: 'kubectl kustomize containers/k8s/overlays/unattended | grep -c ''^kind: StatefulSet''; test $? -eq 1'
+    run: 'out=$(kubectl kustomize containers/k8s/overlays/unattended) && { grep -c ''^kind: StatefulSet'' <<<"$out"; test $? -eq 1; }'
     expect:
       - {kind: exit, op: ==, value: "0"}
     text: no StatefulSet survives the component

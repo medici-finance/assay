@@ -67,7 +67,8 @@ preflight, worker-App token mint, read-only board fetch, worktree currency, firs
 (roster forge mapping, desk-tools pin). The first red step stops the boot and names
 itself; it refuses to boot in the shared checkout. Two residues it does not carry: `export
 KUBECONFIG=/dev/null` (the environment half of the offline envelope; every dispatched agent
-gets the same rule from the common-clauses kit) and inline `-c` commit identity per commit
+gets the same rule from the common-clauses kit) and inline `-c` commit identity, with
+`-c commit.gpgsign=false`, per commit and merge
 (never `git config user.*` in a linked worktree — it clobbers every concurrent session's identity).
 
 **Two things the boot owes before the first sweep:** arm the standing wake (§Cadence and wake) so the

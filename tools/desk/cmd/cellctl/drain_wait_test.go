@@ -43,7 +43,7 @@ func (w *lcWorld) record(role string) string {
 // timedDrain runs the drain and returns how much of the fake clock it used.
 func (w *lcWorld) timedDrain(o drainOpts) (drainReport, time.Duration) {
 	began := w.clock
-	rep := w.lc.drain(o)
+	rep := w.verbs().drain(o)
 	return rep, w.clock.Sub(began)
 }
 
@@ -202,7 +202,7 @@ func TestDrainNowNamesSilent(t *testing.T) {
 			w.deskWrites("worker-desk")
 		}
 	}
-	actions, err := w.lc.drainNowPlan([]string{"worker-desk", "review-desk", "verify-desk"}, w.clock, time.Minute, "")
+	actions, err := w.verbs().drainNowPlan([]string{"worker-desk", "review-desk", "verify-desk"}, w.clock, time.Minute, "")
 	if err != nil || len(actions) != 3 {
 		t.Fatalf("plan %+v, %v", actions, err)
 	}
@@ -335,7 +335,7 @@ func TestDrainConfirmedNamesSilent(t *testing.T) {
 		rep, _ := w.timedDrain(drainOpts{Roles: []string{"worker-desk"}, Timeout: time.Minute, HandoffWait: 10 * time.Second})
 		r := cellop.NewResult("drain", w.c.Name, w.clock)
 		r.Finish(outcome, "", "", w.clock)
-		w.lc.afterDrainConfirm(rep, &r)
+		w.verbs().afterDrainConfirm(rep, &r)
 		if got := strings.Contains(detailOf(r), "from worker-desk"); got != named || len(r.Roles) != 1 {
 			t.Errorf("%s: detail %q, roles %v; want the silent desk named: %v", outcome, detailOf(r), r.Roles, named)
 		}
