@@ -33,6 +33,7 @@ var (
 	toolsDir  = deskkit.DefaultDeskToolsBin
 	rootOwned = deskkit.HotfixRootOwned()
 	forgeFor  = deskkit.ForgeFor
+	accountOf = deskkit.SelfAccount
 	pushTo    = deskkit.ForgeGitEndpointForCheckout
 	signed    = func(bundle []byte, sum, tag string) error {
 		_, err := releaseattest.Verify(bundle, sum, tag, releaseattest.Embedded())
@@ -193,6 +194,9 @@ func (u *upgrade) request(commit, title, body string) (bool, error) {
 			pr = &deskkit.PullRequest{Number: ref.Number, NodeID: ref.NodeID, URL: ref.URL, Draft: true}
 		}
 		if pr.Draft {
+			if err := deskkit.HoldUntilGate(pr.Body, repo, f); err != nil {
+				return false, err
+			}
 			if err := f.MarkReadyForReview(pr.NodeID); err != nil {
 				return false, err
 			}

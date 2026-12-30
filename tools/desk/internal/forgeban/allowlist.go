@@ -169,6 +169,42 @@ var AllowedInvocations = []Allowance{
 // a LEDGER of blind spots, not a permit — see the file header.
 var UnresolvedArgv = []Allowance{
 	{
+		Key:    "cmd/cellctl/upgrade.go::shEnv::<unresolved>",
+		Reason: "the local programs that `cellctl upgrade` drives: git, and the statusgen and upgrade-assay of the release that it checked by hash and signature. What it reads or writes on a forge goes through the Forge interface.",
+	},
+	{
+		Key:    "cmd/cellctl/upgrade_do.go::upgrade.cellctl::<unresolved>",
+		Reason: "`cellctl` itself, by its full path, of the old or the new release: the upgrade closes and starts the desks with it.",
+	},
+	{
+		Key:    "cmd/cellctl/upgrade_do.go::upgrade.rootLine::<unresolved>",
+		Reason: "the installed, root-owned deskinstall, asked with --help whether it knows --assets.",
+	},
+	{
+		Key:    "cmd/cellctl/upgrade_do.go::upgrade.asRoot::<unresolved>",
+		Reason: "sudo or, for root, deskinstall or /bin/sh with the fixed text asRootScript, which starts the deskinstall of the release that main pins. None speaks to a forge with a token.",
+	},
+	{
+		Key:    "cmd/cellctl/upgrade_look.go::releaseOf::<unresolved>",
+		Reason: "one of our own programs with --version.",
+	},
+	{
+		Key:    "cmd/cellctl/upgrade_look.go::upgrade.look::<unresolved>",
+		Reason: "the `cellctl` of the release that was checked by hash and signature; it does the rest of the upgrade.",
+	},
+	{
+		Key:    "cmd/cellctl/upgrade_look.go::upgrade.stage::<unresolved>",
+		Reason: "deskinstall --stage, which fetches the public files of a release and checks them.",
+	},
+	{
+		Key:    "cmd/cellctl/upgrade_look.go::gitIs::<unresolved>",
+		Reason: "a git by its path, with `version`.",
+	},
+	{
+		Key:    "cmd/deskinstall/stage.go::pinnedInstall.release::<unresolved>",
+		Reason: "the installed deskinstall with --version.",
+	},
+	{
 		Key: "internal/cellcontainer/authority_runtime.go::AuthorityRuntime.command::<unresolved>",
 		Reason: "the existing closed local-authority container adapter runs the trusted operator's " +
 			"explicit absolute DockerBinary with an empty CLI configuration, explicit local engine, " +

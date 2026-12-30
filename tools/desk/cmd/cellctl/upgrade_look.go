@@ -496,7 +496,7 @@ func (u *upgrade) lookGitLab() {
 	}
 	tokens, _ := filepath.Glob(filepath.Join(u.c.Env.Get("GITLAB_TOKEN_STORE"), "gitlab-*.token"))
 	for _, t := range tokens {
-		if who, err := u.account(t); err != nil {
+		if who, err := u.account(strings.TrimSuffix(strings.TrimPrefix(filepath.Base(t), "gitlab-"), ".token")); err != nil {
 			u.need("The account behind %s could not be read: %v. Give the role a new token: tools/renew-fleet-gitlab-tokens.sh in the assay repository", t, err)
 		} else if who.Type != "Bot" {
 			u.need("The role of %s uses the ordinary account %s, which counts as a person. Make a service account for it: docs/adopting-assay-gitlab.md, step 2.", filepath.Base(t), who.Login)
@@ -504,13 +504,13 @@ func (u *upgrade) lookGitLab() {
 	}
 }
 
-// account is the one that a token file on GitLab belongs to.
-func (u *upgrade) account(file string) (deskkit.Account, error) {
-	token, err := os.ReadFile(file)
+// account is the one that a role's token belongs to.
+func (u *upgrade) account(role string) (deskkit.Account, error) {
+	f, err := forgeFor(u.repo(), role)
 	if err != nil {
 		return deskkit.Account{}, err
 	}
-	return (&deskkit.GitLabForge{Token: strings.TrimSpace(string(token)), BaseURL: u.c.ForgeAPIBase}).Self()
+	return accountOf(f)
 }
 
 // build makes the change of the repository on top of main, in a checkout of its own, and names its
@@ -571,7 +571,7 @@ func (u *upgrade) needWriter() {
 	sha, mail, _ := strings.Cut(said, " ")
 	var who deskkit.Account
 	if u.c.Forge == "gitlab" { // the cell may hold that account's token
-		if me, err := u.account(filepath.Join(u.c.Env.Get("GITLAB_TOKEN_STORE"), "gitlab-board-writer.token")); err == nil && mail != "" && strings.EqualFold(me.Email, mail) {
+		if me, err := u.account("board-writer"); err == nil && mail != "" && strings.EqualFold(me.Email, mail) {
 			who = me
 		}
 	}

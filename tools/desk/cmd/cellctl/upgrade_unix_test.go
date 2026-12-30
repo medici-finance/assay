@@ -119,9 +119,9 @@ func newUpgradeWorld(t *testing.T, forge string) *upgradeWorld {
 		w.write("cells/acme/cell.env", w.read("cells/acme/cell.env")+"GITLAB_API_BASE="+w.gl.API()+"\n")
 	}
 	t.Cleanup(func() { named = "" })
-	a, b, c, d, e, f, g, h, i := toolsDir, rootOwned, forgeFor, pushTo, gitIs, upgradePoll, upgradeGrace, signed, euid
+	a, b, c, d, e, f, g, h, i, j := toolsDir, rootOwned, forgeFor, pushTo, gitIs, upgradePoll, upgradeGrace, signed, euid, accountOf
 	t.Cleanup(func() {
-		toolsDir, rootOwned, forgeFor, pushTo, gitIs, upgradePoll, upgradeGrace, signed, euid = a, b, c, d, e, f, g, h, i
+		toolsDir, rootOwned, forgeFor, pushTo, gitIs, upgradePoll, upgradeGrace, signed, euid, accountOf = a, b, c, d, e, f, g, h, i, j
 	})
 	euid = func() int { return 0 }
 	signed = func(bundle []byte, sum, tag string) error {
@@ -137,11 +137,23 @@ func newUpgradeWorld(t *testing.T, forge string) *upgradeWorld {
 	pushTo = func(string, string, string) (deskkit.ForgeGitEndpoint, error) {
 		return deskkit.ForgeGitEndpoint{Opts: gitcore.ListOpts{URL: w.dir + "/origin.git"}}, nil
 	}
-	forgeFor = func(deskkit.ForgeRepo, string, ...deskkit.RequestObserver) (deskkit.Forge, error) {
-		f := deskkit.Forge(&deskkit.GitLabForge{Token: "glpat-worker", BaseURL: w.gl.API()})
-		return &personForge{Forge: f, w: w}, nil
+	forgeFor = func(_ deskkit.ForgeRepo, role string, _ ...deskkit.RequestObserver) (deskkit.Forge, error) {
+		f, err := w.roleForge(role)
+		return &personForge{Forge: f, w: w}, err
+	}
+	accountOf = func(f deskkit.Forge) (deskkit.Account, error) {
+		if p, ok := f.(*personForge); ok {
+			f = p.Forge
+		}
+		return deskkit.SelfAccount(f)
 	}
 	return w
+}
+
+// roleForge is what ForgeFor gives for a role whose token file is there.
+func (w *upgradeWorld) roleForge(role string) (deskkit.Forge, error) {
+	token, err := os.ReadFile(filepath.Join(w.dir, "config", "gitlab-"+role+".token"))
+	return deskkit.OutboundChecked(&deskkit.GitLabForge{Token: strings.TrimSpace(string(token)), BaseURL: w.gl.API()}, role), err
 }
 
 // personForge is the forge, on which a person acts on the request as soon as somebody looks at it.
@@ -1184,8 +1196,8 @@ func TestUpgradeNamesTheWriterOfTheBoard(t *testing.T) {
 			sha := w.sh(w.app, "git", "rev-parse", "HEAD")
 			w.gl.Commits[sha] = gitlabtest.Commit{SHA: sha, AuthorEmail: "ada@example.test"}
 			w.gl.Changes[40] = &gitlabtest.Change{Issue: gitlabtest.Issue{IID: 40, Author: 12, State: "merged"}, Source: "board/reconcile", Target: "main", SHA: sha, Commits: []string{sha}, Merged: time.Now(), Merge: strings.Repeat("b", 40)}
-			forgeFor = func(deskkit.ForgeRepo, string, ...deskkit.RequestObserver) (deskkit.Forge, error) {
-				return deskkit.OutboundChecked(&deskkit.GitLabForge{Token: "glpat-worker", BaseURL: w.gl.API()}, "worker"), nil
+			forgeFor = func(_ deskkit.ForgeRepo, role string, _ ...deskkit.RequestObserver) (deskkit.Forge, error) {
+				return w.roleForge(role)
 			}
 			w.write("fail", "statusgen migrate records-v1")
 			t.Setenv("FAILS", "held-unread: the roster names no board writer")
@@ -1220,7 +1232,7 @@ func TestUpgradeNamesTheWriterOfTheBoard(t *testing.T) {
 			sha := w.sh(w.app, "git", "rev-parse", "HEAD")
 			w.gl.Commits[sha] = gitlabtest.Commit{SHA: sha, AuthorEmail: mail}
 			forgeFor = func(_ deskkit.ForgeRepo, role string, _ ...deskkit.RequestObserver) (deskkit.Forge, error) {
-				return deskkit.OutboundChecked(&deskkit.GitLabForge{Token: "glpat-worker", BaseURL: w.gl.API()}, role), nil
+				return w.roleForge(role)
 			}
 			if c[0] != "" {
 				w.write("config/gitlab-board-writer.token", "glpat-board\n")

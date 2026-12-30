@@ -89,7 +89,7 @@ type Account struct {
 	// gate, which refuses a sign-off artifact whose author is not a User (freeze rule: fields,
 	// not methods — this lands with its call site).
 	Type string `json:",omitempty"`
-	// Email is the address of a token's own account on GitLab. Only Self sets it.
+	// Email is the address of a token's own account on GitLab. Only SelfAccount reads it.
 	Email string `json:",omitempty"`
 	// State is the forge's own account-status word where the read reports one — GitLab's
 	// users API reports "active", "blocked" or "deactivated" — and EMPTY where it does not
