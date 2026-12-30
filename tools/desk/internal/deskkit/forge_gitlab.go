@@ -194,6 +194,7 @@ func gitlabNoRedirectClient(base *http.Client) *http.Client {
 	// boundedCopy: a zero Timeout is no deadline, so every GitLab call is bounded like the GitHub
 	// backend's (ForgeRequestTimeout) and a stalled forge cannot hold a desk write verb's audit lock.
 	c := boundedCopy(base)
+	c.Transport = gatewayTransport(c.Transport)
 	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	return c
 }
