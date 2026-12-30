@@ -238,6 +238,10 @@ func (c *Controller) follow(ctx context.Context, tx pgx.Tx, j known, b brief.Job
 			h := sha256.Sum256([]byte(sum + w.Brief))
 			seen = hex.EncodeToString(h[:])
 		}
+		if same && j.seen != "" { // it is as it was again, so the next change is a new one
+			_, err := tx.Exec(ctx, `UPDATE jobs SET brief_seen='' WHERE id=$1`, j.id)
+			return "", err
+		}
 		if same || j.seen == seen || j.state == "cancelled" {
 			return "", nil
 		}
@@ -247,8 +251,9 @@ func (c *Controller) follow(ctx context.Context, tx pgx.Tx, j known, b brief.Job
 		} else if b.Unread {
 			what = "The brief cannot be read on main (" + main[:12] + ") any more. The job keeps the text and the checks it started with. " + w.Hold
 		}
-		// What the owner wants may be another thing by now, so it does not land unseen.
+		// What the owner wants may be another thing by now, so it does not land unseen, and an approval from before does not count.
 		if _, err := tx.Exec(ctx, `UPDATE jobs SET brief_seen=$2, gate=CASE WHEN state='done' THEN gate ELSE 'human' END,
+			approved_sha=CASE WHEN state='done' THEN approved_sha ELSE '' END, approved_by=CASE WHEN state='done' THEN approved_by ELSE '' END,
 			reason=CASE WHEN state='ready' THEN left(ltrim(reason||' '||$3),2000) ELSE reason END WHERE id=$1`, j.id, seen, what); err != nil {
 			return "", err
 		}

@@ -129,7 +129,7 @@ test fails for a route that is not in its list. Adding one: a line there and a l
 ## Rules that must always hold (each has a test)
 
 1. A job has at most one live attempt (partial unique index).
-2. Results are accepted only from the live attempt, in the same transaction that ends it.
+2. Results are accepted only from the live attempt, in the same transaction that ends it. The commit of a build must have the author, committer and message that the worker writes.
 3. Every forge write is a row in `effects`, unique by key, written in the same transaction as the state change that wants it.
    Before running one, the executor looks at the forge to see whether it already happened. After an unknown outcome it looks again.
 4. A candidate's parent never contains another candidate of the same job. With compare-and-swap on main, a job can therefore land
@@ -176,7 +176,7 @@ test fails for a route that is not in its list. Adding one: a line there and a l
 10. The hourly write cap and the forge concurrency limit are counted in the database, across everything.
 11. Approvals are written only by the reviewer account, which may not be the account that lands code. If it is not set up, nothing is
     written in its name, and jobs land without. The fleet asks the forge every hour whose keys it has: a wrong or dead one is shown on the board. Nothing is written into the briefs and their records.
-12. Nothing lands before every check that the forge requires on `main` has passed on the head of the pull request. It is read before the job joins the line and again right before the push; what cannot be read has not passed.
+12. Nothing lands before every check that the forge requires on `main` has passed on the head of the pull request. It is read before the job joins the line and again right before the push; what cannot be read has not passed. Of several runs of one check the newest counts, and beside it the newest of each other workflow that has a job of that name.
 
 ## What may land without a person
 
@@ -271,7 +271,7 @@ With `intake=on` the controller reads the briefs whenever main moves, and every 
 briefs that can start and landed ones whose checks are owed; not one that an open pull request names in a `Brief:` line, or that
 a branch is named after. A job that
 no worker has had follows its brief: text, checks and gate are replaced, and it is cancelled when the brief is removed or parked, and
-queued again when the brief comes back. After that the brief is frozen and a change is only noted in the job's history. What the
+queued again when the brief comes back. After that the brief is frozen. A change is noted in the job's history, and ends an approval that was given before: the owner is asked again. What the
 owner cancelled or released stays so, but a job that no worker has had and whose brief cannot be read is not released: the owner is told why. Files that look like briefs and are none, because they have no number or lie below the stream's own directory, are named in the note of the pass. Two files with one number hold that brief, also when one of them is in `done/` or in the archive, and so do briefs that wait for each other in a circle. The whole pass is one transaction; when main cannot be read, nothing changes and the board says why.
 
 ## What the fleet asks statusgen
@@ -344,7 +344,8 @@ answers. The fleet could offer the pod. The order and the record would still be 
 * `POST /attempt/checkpoint` body = git bundle; saved so a replacement attempt resumes from it.
 * `POST /attempt/result` multipart-free JSON `Result`; bundle is base64 (limit 64 MiB). 200 also for an identical repeat.
 * `GET  /git/repo/...` read-only smart HTTP: `main` and `refs/fleet/attempt/<attempt>` (base, or candidate for checks), and for a build that was sent back `refs/fleet/earlier/<attempt>`
-* `POST /attempt/usage` only with a subscription or a pool of Codex logins: what one run used -> `{"usd":what is left of today}`. For Codex also whether its login was refused, is at its limit or was turned away.
+* `POST /attempt/usage` only with a subscription or a pool of Codex logins, and only from a live build or review: what one run used, at most 1000 USD and a billion tokens each way -> `{"usd":what is left of today}`. For Codex also whether its login was refused, is at its limit or was turned away.
 * `POST /attempt/login?n=<number of the save>` only with a pool of Codex logins: a renewed `auth.json`. The number rises by one. 200 = OpenBao has it; 422 = it is not the login that was given out; 503 = try again, also when a later save is there already. With `?lost=1` the body is the reason why it cannot be kept.
 * `POST /model/v1/messages` Anthropic Messages API, key added by the controller, usage recorded per job. Refused with a subscription or a pool of Codex logins.
-* `CONNECT api.anthropic.com:443` only with a subscription, with the model token as proxy password. With a pool of Codex logins the hosts of the attempt's login instead.
+* `CONNECT api.anthropic.com:443` only with a subscription, with the model token as proxy password. With a pool of Codex logins the hosts of the attempt's login instead. A TLS client that then names another server is cut off (`internal/server/hello.go`); one that names none passes.
+* One attempt may have 4 heartbeats, 6 model calls, 6 other requests and 4 openings of a tunnel at a time (`internal/server/limits.go`), fewer than the database has connections. More wait up to 15 s and are then told to come again.

@@ -3,6 +3,7 @@ package control
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -542,4 +543,23 @@ func TestAChangedBriefDoesNotLandByItself(t *testing.T) {
 	r.takes(t, c)
 	r.expect(t, "the jobs", "s/01 model Its note., s/02 human Its note. The brief changed on main, s/03 model Its note.",
 		`SELECT string_agg(key||' '||gate||' '||left(reason,35),', ' ORDER BY key) FROM jobs`)
+}
+
+// An approval is for the brief as it was then. A change on main ends it, each one anew, also after the brief was as before for a while.
+func TestAnApprovalEndsWithAChangeOfTheBrief(t *testing.T) {
+	r, c := intakeRig(t)
+	same, other := testBrief{status: "todo"}, testBrief{status: "todo", words: "more"}
+	r.board(t, "active", map[string]testBrief{"01": same, "02": same, "03": same})
+	r.takes(t, c)
+	for _, k := range []string{"s/01", "s/02", "s/03"} {
+		r.attempt(t, k, "build", "x")
+	}
+	r.sql(t, `UPDATE jobs SET state=CASE key WHEN 's/03' THEN 'done' ELSE 'ready' END, landed_sha=CASE key WHEN 's/03' THEN 'x' ELSE '' END, head_sha='h'`)
+	for i, now := range []testBrief{same, other, other, same, other} {
+		r.sql(t, `UPDATE jobs SET approved_sha='h', approved_by='kim'`)
+		r.board(t, "active", map[string]testBrief{"01": same, "02": now, "03": now})
+		r.takes(t, c)
+		want := []string{"h kim", " ", "h kim", "h kim", " "}[i]
+		r.expect(t, fmt.Sprint("the approvals after step ", i), "h kim,"+want+",h kim", `SELECT string_agg(approved_sha||' '||approved_by,',' ORDER BY key) FROM jobs`)
+	}
 }

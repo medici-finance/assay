@@ -37,12 +37,13 @@ func TestAStepOnOneJobTouchesNoOther(t *testing.T) {
 	ctx := context.Background()
 	main, err := c.Main(ctx)
 	ok(t, err)
-	head, bundle := r.work(t, main, func(d string) { ok(t, os.WriteFile(filepath.Join(d, "new"), []byte("x"), 0o644)) })
 	sum := strings.Repeat("a", 64)
 	send := func(kind string, res api.Result) func(int64) error {
 		return func(job int64) error {
-			if kind != "build" {
-				res.Subject = "h"
+			res.Subject = "h"
+			if kind == "build" { // its commit names the job
+				res.Subject = ""
+				res.Head, res.Bundle = r.work(t, main, func(d string) { ok(t, os.WriteFile(filepath.Join(d, "new"), []byte("x"), 0o644)) }, r.text(t, `SELECT key FROM jobs WHERE id=$1`, job))
 			}
 			b, err := json.Marshal(res)
 			ok(t, err)
@@ -76,7 +77,7 @@ func TestAStepOnOneJobTouchesNoOther(t *testing.T) {
 		{"lost worker", "building", "build", "queued", all, func(j int64) error {
 			return c.Lose(ctx, int64(r.count(t, `SELECT id FROM attempts WHERE job_id=$1 AND live`, j)), "gone")
 		}},
-		{"build", "building", "build", "publishing", "push open_pr approve_pr land claim unclaim push open_pr", send("build", api.Result{Outcome: "ok", Head: head, Bundle: bundle})},
+		{"build", "building", "build", "publishing", "push open_pr approve_pr land claim unclaim push open_pr", send("build", api.Result{Outcome: "ok"})},
 		{"wrong build", "building", "build", "queued", all, send("build", api.Result{Outcome: "wrong", Detail: "no"})},
 		{"review", "reviewing", "review", "ready", "push open_pr land claim unclaim approve_pr", send("review", api.Result{Outcome: "ok", Rows: review(true)})},
 		{"wrong review", "reviewing", "review", "queued", all, send("review", api.Result{Outcome: "wrong", Rows: review(false)})},

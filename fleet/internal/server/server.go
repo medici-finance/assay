@@ -57,6 +57,8 @@ type Server struct {
 
 const maxBody = 96 << 20 // the owner's requests
 
+const beatRoute = "POST /attempt/heartbeat"
+
 // caller says whose token opens a route.
 type caller int
 
@@ -84,6 +86,14 @@ func (s *Server) Handler() http.Handler {
 			if need != "" {
 				http.Error(w, need+" token needed", http.StatusUnauthorized)
 				return
+			}
+			if attempt != 0 {
+				done, err := s.lim.of(rt).take(r.Context(), attempt, slotWait)
+				if err != nil {
+					s.fail(w, err)
+					return
+				}
+				defer done()
 			}
 			s.fail(w, rt.f(w, r, attempt))
 		})
@@ -149,7 +159,7 @@ func (s *Server) routes() []route {
 			return nil
 		}},
 		{"GET /attempt", worker, s.spec},
-		{"POST /attempt/heartbeat", worker, func(w http.ResponseWriter, r *http.Request, id int64) error {
+		{beatRoute, worker, func(w http.ResponseWriter, r *http.Request, id int64) error {
 			if err := s.C.Seen(r.Context(), id); err != nil {
 				return err
 			}

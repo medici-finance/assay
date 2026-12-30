@@ -49,7 +49,7 @@ func New(s Site, token TokenSource) (Forge, error) {
 		tr.TLSClientConfig = &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
 	}
 	c, err := forgechange.NewLanding(forgechange.LandingConfig{Forge: s.Kind, URL: s.API, Repository: s.Repo, Tokens: credential{token},
-		HTTPClient: &http.Client{Transport: hides{tr}, Timeout: 30 * time.Second}, AllowHTTP: true}) // a forge inside the cluster may have no certificate
+		HTTPClient: &http.Client{Transport: hides{tr}, Timeout: 30 * time.Second}, AllowHTTP: true}) // cmd/fleet asks for leave first
 	if err != nil {
 		return nil, err
 	}

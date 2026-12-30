@@ -22,7 +22,7 @@ func TestOnlyLowRiskLandsByItself(t *testing.T) {
 	for _, k := range []string{"low", "more"} {
 		head, bundle := r.work(t, main, func(d string) {
 			ok(t, os.WriteFile(filepath.Join(d, k+".go"), []byte("package x\n"), 0o600))
-		})
+		}, k)
 		send := func(kind, subject string, res api.Result) {
 			t.Helper()
 			res.Outcome, res.Subject = "ok", subject

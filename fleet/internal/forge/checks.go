@@ -20,9 +20,9 @@ type need struct {
 	app     int64 // who has to have run it; 0 is anybody
 }
 
-// cannotTell are rules of GitHub about how checks turned out whose state the fleet does not read. A push by an App that may pass the rules
+// cannotTell are rules of GitHub about how checks and deployments turned out whose state the fleet does not read. A push by an App that may pass the rules
 // by would not meet them, so with one of these nothing lands. The other kinds are about how main is written to, not about the work.
-var cannotTell = []string{"workflows", "code_scanning", "code_quality", "code_coverage"}
+var cannotTell = []string{"workflows", "code_scanning", "code_quality", "code_coverage", "required_deployments"}
 
 // Required follows GitHub's own rule: success, neutral and skipped are passed, and a name that is both a check run and a commit status has
 // to pass as both.
@@ -42,6 +42,9 @@ func (g *gitHub) Required(ctx context.Context, repo, branch, sha string, _ int) 
 		return c, nil
 	}
 	all, err := g.results(ctx, sha)
+	if err == nil {
+		all, err = g.standing(ctx, sha, needs, all)
+	}
 	if err != nil {
 		return c, fmt.Errorf("the checks of %s: %w", sha, err)
 	}
@@ -60,11 +63,11 @@ func (g *gitHub) Required(ctx context.Context, repo, branch, sha string, _ int) 
 				continue
 			}
 			seen = true
-			switch r.word {
-			case "success", "neutral", "skipped":
-			case "failure", "timed_out":
+			switch {
+			case r.passed():
+			case r.word == "failure" || r.word == "timed_out":
 				failed = cmp.Or(failed, name+": "+r.word+link(r.link))
-			case "": // it runs, or will
+			case r.word == "": // it runs, or will
 				waits = cmp.Or(waits, name)
 			default:
 				waits = cmp.Or(waits, name+" ("+short(r.word)+")")
@@ -179,25 +182,96 @@ func (g *gitHub) needs(ctx context.Context, branch string) (needs []need, others
 type result struct {
 	name, word, link string
 	app              int64
-	old              bool // a commit status that somebody else has set anew since: there is one for each name, whoever sets it
+	id, suite        int64 // of a check run. Each run of a workflow has a suite of its own, and running it once more by hand keeps the suite
+	old              bool  // a commit status that somebody else has set anew since: there is one for each name, whoever sets it
+}
+
+func (r result) passed() bool {
+	return r.word == "success" || r.word == "neutral" || r.word == "skipped"
+}
+
+// standing leaves out the older check runs of one name and App that do not count any more. An event such as an edit of the pull request starts
+// a workflow again in a new suite, and then the newest run counts. Another workflow may have a job of the same name, and that has to pass too.
+// Only GitHub's list of workflow runs tells the two apart, so it is read when the newest has passed and an older one has not.
+func (g *gitHub) standing(ctx context.Context, sha string, needs []need, all []result) (out []result, err error) {
+	type key struct {
+		name string
+		app  int64
+	}
+	newest := map[key]result{}
+	for _, r := range all {
+		if k := (key{r.name, r.app}); r.suite != 0 && r.id > newest[k].id {
+			newest[k] = r
+		}
+	}
+	var flows map[int64]int64 // the workflow of a suite
+	var closed *apiError
+	for _, r := range all {
+		last := newest[key{r.name, r.app}]
+		if r.suite == 0 || r.id == last.id {
+			out = append(out, r)
+			continue
+		}
+		if r.passed() || !last.passed() || !slices.ContainsFunc(needs, func(n need) bool { return n.context == r.name && (n.app == 0 || n.app == r.app) }) {
+			continue // it makes no difference
+		}
+		if flows == nil && closed == nil {
+			if flows, err = g.workflows(ctx, sha); err != nil && !errors.As(err, &closed) {
+				return nil, err
+			}
+		}
+		if closed != nil {
+			r.word = "an older run has not passed; to see whether it still counts the App needs Actions: Read-only"
+		} else if w := flows[r.suite]; w != 0 && slices.ContainsFunc(all, func(o result) bool { return o.name == r.name && o.app == r.app && o.id > r.id && flows[o.suite] == w }) {
+			continue
+		}
+		out = append(out, r)
+	}
+	return out, nil
+}
+
+// workflows says which workflow each suite of GitHub Actions for a commit belongs to. The suites of other Apps are not in it.
+func (g *gitHub) workflows(ctx context.Context, sha string) (map[int64]int64, error) {
+	of := map[int64]int64{}
+	for page := 1; page <= maxPages; page++ {
+		var got struct {
+			Runs []struct {
+				Suite    int64 `json:"check_suite_id"`
+				Workflow int64 `json:"workflow_id"`
+			} `json:"workflow_runs"`
+		}
+		if err := g.ask(ctx, fmt.Sprintf("/repos/%s/actions/runs?head_sha=%s&per_page=100&page=%d", g.repo, url.QueryEscape(sha), page), &got); err != nil {
+			return nil, err
+		}
+		if got.Runs == nil {
+			return nil, errors.New("the forge answered without a list of workflow runs")
+		}
+		for _, r := range got.Runs {
+			of[r.Suite] = r.Workflow
+		}
+		if len(got.Runs) < 100 {
+			return of, nil
+		}
+	}
+	return nil, errors.New("a list of the forge has no end")
 }
 
 // avatarApp: a commit status does not say which App set it. The picture of an App's account does, and only GitHub writes that.
 var avatarApp = regexp.MustCompile(`/in/([0-9]+)(\?|$)`)
 
-// results are the newest check runs, one for each name and App, and the newest commit statuses, likewise. The higher number is the newer:
+// results are the newest check runs, one for each name, App and suite, and the newest commit statuses, one for each name and App. The higher number is the newer:
 // one that waits to start has no time yet.
 func (g *gitHub) results(ctx context.Context, sha string) ([]result, error) {
 	at := "/repos/" + g.repo + "/commits/" + url.PathEscape(sha)
 	type key struct {
-		name string
-		app  int64
+		name       string
+		app, suite int64
 	}
 	var all []result
 	newest := func() func(id, app int64, r result) {
 		ids, place := map[key]int64{}, map[key]int{}
 		return func(id, app int64, r result) {
-			k := key{r.name, app}
+			k := key{r.name, app, r.suite}
 			i, ok := place[k]
 			if !ok {
 				i = len(all)
@@ -224,6 +298,9 @@ func (g *gitHub) results(ctx context.Context, sha string) ([]result, error) {
 				App        *struct {
 					ID int64 `json:"id"`
 				} `json:"app"`
+				Suite struct {
+					ID int64 `json:"id"`
+				} `json:"check_suite"`
 			} `json:"check_runs"`
 		}
 		if err := g.ask(ctx, fmt.Sprintf("%s/check-runs?per_page=100&page=%d", at, page), &got); err != nil {
@@ -240,7 +317,7 @@ func (g *gitHub) results(ctx context.Context, sha string) ([]result, error) {
 			if r.SHA != sha {
 				continue
 			}
-			one := result{name: r.Name, link: r.Link}
+			one := result{name: r.Name, link: r.Link, id: r.ID, suite: r.Suite.ID}
 			if r.Status == "completed" {
 				if one.word = "no result"; r.Conclusion != nil && *r.Conclusion != "" {
 					one.word = *r.Conclusion

@@ -53,7 +53,7 @@ func (c *Config) codexPrice(model string) (Price, bool) {
 
 // usedCodex records what a run of Codex used, and what it says about its login.
 func (s *Server) usedCodex(w http.ResponseWriter, r *http.Request, id int64, u api.Usage) error {
-	if u.Cached < 0 || u.Write < 0 || u.Cached+u.Write > u.In {
+	if u.Cached < 0 || u.Write < 0 || u.Cached > u.In || u.Write > u.In-u.Cached {
 		http.Error(w, "usage: a number is out of range", http.StatusBadRequest)
 		return nil
 	}
@@ -65,6 +65,7 @@ func (s *Server) usedCodex(w http.ResponseWriter, r *http.Request, id int64, u a
 	usd := 0.0
 	if priced {
 		usd = (float64(u.In-u.Cached-u.Write)*price.In + float64(u.Cached)*price.CacheRead + float64(u.Write)*price.CacheWrite + float64(u.Out)*price.Out) / 1e6
+		usd = min(usd, maxRunUSD) // cached tokens may be counted at the full price here, so this is no reason to refuse
 	}
 	if err := s.book(r.Context(), id, model, u.In, u.Out, usd); err != nil {
 		return err

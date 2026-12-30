@@ -362,7 +362,7 @@ func simWorker(t *testing.T, scratch string, noTool bool) func(context.Context, 
 		r := api.Result{Outcome: "ok", Subject: s.Subject}
 		m := string(c.Mirror)
 		run := func(dir string, args ...string) (string, error) {
-			out, err := exec.CommandContext(ctx, "git", append([]string{"-C", dir, "-c", "user.name=w", "-c", "user.email=w@localhost"}, args...)...).Output()
+			out, err := exec.CommandContext(ctx, "git", append([]string{"-C", dir, "-c", "user.name=Assay fleet", "-c", "user.email=fleet@localhost"}, args...)...).Output()
 			return strings.TrimSpace(string(out)), err
 		}
 		file := "f/" + s.Title + ".txt"
@@ -393,7 +393,7 @@ func simWorker(t *testing.T, scratch string, noTool bool) func(context.Context, 
 					return err
 				}
 			}
-			for _, a := range [][]string{{"add", "."}, {"commit", "-qm", s.Title}, {"branch", "result"}, {"bundle", "create", "-q", "b", s.Base + "..result"}} {
+			for _, a := range [][]string{{"add", "."}, {"commit", "-qm", s.Title + "\n\nFleet-Job: " + s.Key}, {"branch", "result"}, {"bundle", "create", "-q", "b", s.Base + "..result"}} {
 				if _, err := run(dir, a...); err != nil {
 					return err
 				}

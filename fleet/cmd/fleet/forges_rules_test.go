@@ -25,16 +25,24 @@ func TestWordsAboutAWrongSite(t *testing.T) {
 		t.Fatal(err)
 	}
 	const lab, own = "https://lab.example.com", " must be an address such as https://gitlab.example.com, without a user, a question mark or a #"
+	const open = ": over http:// the fleet's key for the forge travels unencrypted. Use https://, or set FORGE_PLAIN_HTTP=on if you accept that"
 	for _, c := range []struct {
 		kind, api, git, repo, ca string
+		plain                    string
 		want                     forge.Site
 		fail                     string
 	}{
 		{kind: "", git: "https://mirror.example.com/", repo: "Own/Repo", want: forge.Site{Kind: "github", API: "https://api.github.com", Git: "https://mirror.example.com", Repo: "Own/Repo"}},
-		{kind: "github", api: "http://gh", repo: "o/r", ca: good, want: forge.Site{Kind: "github", API: "http://gh", Git: "http://gh", Repo: "o/r", CA: good}},
-		{kind: "gitlab", api: lab + "//", git: "http://inside:8080/x/", repo: "g/s/p", want: forge.Site{Kind: "gitlab", API: lab, Git: "http://inside:8080/x", Repo: "g/s/p"}},
+		{kind: "github", api: "http://gh", repo: "o/r", ca: good, plain: "on", want: forge.Site{Kind: "github", API: "http://gh", Git: "http://gh", Repo: "o/r", CA: good}},
+		{kind: "gitlab", api: lab + "//", git: "http://inside:8080/x/", repo: "g/s/p", plain: "on", want: forge.Site{Kind: "gitlab", API: lab, Git: "http://inside:8080/x", Repo: "g/s/p"}},
 		{kind: "gitlab", api: "https://notgithub.com", repo: "g/p", want: forge.Site{Kind: "gitlab", API: "https://notgithub.com", Git: "https://notgithub.com", Repo: "g/p"}},
 		{kind: "gitlab", api: "https://github.com.example.com", repo: "g/p", want: forge.Site{Kind: "gitlab", API: "https://github.com.example.com", Git: "https://github.com.example.com", Repo: "g/p"}},
+		{kind: "github", api: "http://127.0.0.1:81", git: "http://localhost:82", repo: "o/r", want: forge.Site{Kind: "github", API: "http://127.0.0.1:81", Git: "http://localhost:82", Repo: "o/r"}},
+		{kind: "github", api: "http://[::1]:81", repo: "o/r", plain: "off", want: forge.Site{Kind: "github", API: "http://[::1]:81", Git: "http://[::1]:81", Repo: "o/r"}},
+		{kind: "github", api: "HTTP://gh", repo: "o/r", fail: "FORGE_URL is HTTP://gh" + open},
+		{kind: "gitlab", api: "http://localhost.example.com", repo: "g/p", plain: "off", fail: "FORGE_URL is http://localhost.example.com" + open},
+		{kind: "gitlab", api: lab, git: "http://inside:8080/x/", repo: "g/p", fail: "FORGE_GIT_URL is http://inside:8080/x" + open},
+		{kind: "gitlab", api: lab, repo: "g/p", plain: "yes", fail: `FORGE_PLAIN_HTTP must be on or off, not "yes"`},
 		{kind: "gitlab", repo: "g/p", fail: "FORGE=gitlab needs FORGE_URL, the address of the GitLab server, as in https://gitlab.example.com"},
 		{kind: "gitea", api: lab, repo: "g/p", fail: `FORGE must be github or gitlab, not "gitea"`},
 		{kind: "gitlab", api: "https://WWW.GitHub.com/x", repo: "g/p", fail: "FORGE=gitlab, but FORGE_URL is https://WWW.GitHub.com/x"},
@@ -53,7 +61,7 @@ func TestWordsAboutAWrongSite(t *testing.T) {
 		{kind: "gitlab", api: lab, repo: "g/p\n", fail: `FLEET_REPO: "g/p\n" is not the name of a repository on gitlab, as in owner/name`},
 		{kind: "github", repo: "o/r", ca: dir, fail: "read " + dir + ": is a directory"},
 	} {
-		for k, v := range map[string]string{"FORGE": c.kind, "FORGE_URL": c.api, "FORGE_GIT_URL": c.git, "FORGE_CA_FILE": c.ca} {
+		for k, v := range map[string]string{"FORGE": c.kind, "FORGE_URL": c.api, "FORGE_GIT_URL": c.git, "FORGE_CA_FILE": c.ca, "FORGE_PLAIN_HTTP": c.plain} {
 			t.Setenv(k, v)
 		}
 		s, err := site(c.repo)

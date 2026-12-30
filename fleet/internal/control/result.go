@@ -8,15 +8,19 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"os/exec"
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
 	"github.com/medici-finance/assay/fleet/internal/api"
 	"github.com/medici-finance/assay/fleet/internal/brief"
 	"github.com/medici-finance/assay/fleet/internal/gitx"
+	"github.com/medici-finance/assay/fleet/internal/pgroup"
 	"github.com/medici-finance/assay/fleet/internal/redact"
 	"github.com/medici-finance/assay/fleet/internal/store"
 )
@@ -274,6 +278,9 @@ func (c *Controller) takeBundle(ctx context.Context, job, attempt int64, base, o
 	if len(changed) == 0 {
 		return "", fmt.Errorf("%w: nothing changed", ErrBad)
 	}
+	if err := c.signed(ctx, job, head); err != nil {
+		return "", err
+	}
 	if err := c.Mirror.SetRef(ctx, headRef(job), head); err != nil {
 		return "", err
 	}
@@ -290,6 +297,49 @@ func (c *Controller) takeBundle(ctx context.Context, job, attempt int64, base, o
 		why = append(why, "the change makes links, not files: "+strings.Join(links, ", "))
 	}
 	return strings.Join(slices.DeleteFunc(why, func(s string) bool { return s == "" }), "; "), nil
+}
+
+// signed compares what a build's commit says of itself with what the worker writes there (snapshot and build in internal/worker): the change
+// lands with it. The dates are the worker's own.
+func (c *Controller) signed(ctx context.Context, job int64, head string) error {
+	var title, key string
+	if err := c.DB.QueryRow(ctx, `SELECT title, key FROM jobs WHERE id=$1`, job).Scan(&title, &key); err != nil {
+		return err
+	}
+	author, committer, message, err := words(ctx, c.Mirror, head)
+	if err != nil {
+		return err
+	}
+	const fleet = "Assay fleet <fleet@localhost>"
+	if author != fleet || committer != fleet || message != title+"\n\nFleet-Job: "+key+"\n" {
+		return fmt.Errorf("%w: author, committer or message of %s are not those that a worker writes", ErrBad, head)
+	}
+	return nil
+}
+
+// words are what a commit says besides its content: author and committer as "name <address>", and the message as it stands.
+func words(ctx context.Context, r gitx.Repo, sha string) (author, committer, message string, err error) {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "git", "-C", string(r), "cat-file", "commit", sha)
+	cmd.Env = append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "LC_ALL=C")
+	var out, errb bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errb
+	if err := pgroup.Run(ctx, cmd); err != nil {
+		return "", "", "", fmt.Errorf("git cat-file: %w: %s", err, strings.TrimSpace(errb.String()))
+	}
+	head, message, _ := strings.Cut(out.String(), "\n\n")
+	for l := range strings.SplitSeq(head, "\n") {
+		what, who, _ := strings.Cut(l, " ")
+		who = who[:strings.LastIndexByte(who, '>')+1] // the date follows
+		switch what {
+		case "author":
+			author = who
+		case "committer":
+			committer = who
+		}
+	}
+	return author, committer, message, nil
 }
 
 // risk says why the change is no low-risk one, "" when it is.
