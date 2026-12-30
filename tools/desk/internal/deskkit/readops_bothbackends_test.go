@@ -83,7 +83,11 @@ func TestReadOpsBothBackends(t *testing.T) {
 		}
 		// GitLab raw diff (ChangeDiff).
 		if r.Method == http.MethodGet && strings.HasSuffix(p, "/merge_requests/7/raw_diffs") {
-			_, _ = io.WriteString(w, "diff --git a/a.go b/a.go\n")
+			_, _ = io.WriteString(w, "diff --git a/a.go b/a.go\nnew file mode 100644\n")
+			return
+		}
+		if r.Method == http.MethodGet && strings.HasSuffix(p, "/merge_requests/7/diffs") {
+			_, _ = io.WriteString(w, `[{"old_path":"a.go","new_path":"a.go","new_file":true,"diff":""}]`)
 			return
 		}
 		// GitLab open-MR list (ListOpenChanges, degraded shape) — the project merge_requests

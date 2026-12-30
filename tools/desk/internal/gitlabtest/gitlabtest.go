@@ -547,8 +547,19 @@ func (s *Server) item(w http.ResponseWriter, r *http.Request, change bool, n int
 		w.Header().Set("Content-Type", "text/plain")
 		for _, f := range c.Files {
 			_, _ = fmt.Fprintf(w, "diff --git a/%s b/%s\n", f.Old, f.New)
+			was, now := "a/"+f.Old, "b/"+f.New
+			switch {
+			case f.Added:
+				was = "/dev/null"
+				_, _ = io.WriteString(w, "new file mode 100644\n")
+			case f.Removed:
+				now = "/dev/null"
+				_, _ = io.WriteString(w, "deleted file mode 100644\n")
+			case f.Old != f.New:
+				_, _ = fmt.Fprintf(w, "rename from %s\nrename to %s\n", f.Old, f.New)
+			}
 			if f.Diff != "" {
-				_, _ = fmt.Fprintf(w, "--- a/%s\n+++ b/%s\n%s", f.Old, f.New, f.Diff)
+				_, _ = fmt.Fprintf(w, "--- %s\n+++ %s\n%s", was, now, f.Diff)
 			}
 		}
 		return

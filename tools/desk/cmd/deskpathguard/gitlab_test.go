@@ -13,7 +13,7 @@ import (
 // diff as soon as a change touches a brief, and once called every such merge request unreadable.
 func TestCheckReadsBriefsOnGitLab(t *testing.T) {
 	const brief = "docs/streams/polls/brief-01-store.md"
-	table := verifyTableEditDiff[strings.Index(verifyTableEditDiff, "@@"):]
+	table := strings.Replace(verifyTableEditDiff[strings.Index(verifyTableEditDiff, "@@"):], "@@ -40,7 +40,7 @@", "@@ -40,3 +40,3 @@", 1) // the lines it has
 	planned := []gitlabtest.File{
 		{Old: brief, New: brief, Diff: "@@ -0,0 +1,3 @@\n+# Store\n+\n+## Verify\n", Added: true},
 		{Old: "docs/streams/polls/records/.gitkeep", New: "docs/streams/polls/records/.gitkeep", Added: true},

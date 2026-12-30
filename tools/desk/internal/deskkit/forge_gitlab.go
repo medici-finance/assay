@@ -3073,8 +3073,13 @@ func (g *GitLabForge) hardeningWalk(repo ForgeRepo, kind HardeningReadKind, path
 }
 
 // ChangeDiff returns the merge request's raw unified diff from GitLab's raw_diffs endpoint, which
-// GitLab 17.9 and later serve. It is what Git prints for the whole change, so no file is cut or
-// collapsed as in ListChangedFiles. An older GitLab answers 404, which is returned as that error.
+// GitLab 17.9 and later serve. It has the text of files that ListChangedFiles gives without one. An
+// older GitLab answers 404, which is returned as that error.
+//
+// GitLab streams the text, and when that fails it has said 200 already: the answer is then empty or
+// stops early, with nothing that says so. So the text is held against the list of changed files, and
+// one that lacks a file or changed lines of it is could-not-check. One case is not seen: a file that
+// the list gives without text and whose changes stop exactly between two hunks at the end of the diff.
 func (g *GitLabForge) ChangeDiff(repo ForgeRepo, number int) (string, error) {
 	cl, err := g.client()
 	if err != nil {
@@ -3088,6 +3093,13 @@ func (g *GitLabForge) ChangeDiff(repo ForgeRepo, number int) (string, error) {
 	// Plain text is not checked by any decoder, so a page from a proxy would pass for a diff.
 	if len(raw) > 0 && !bytes.HasPrefix(raw, []byte("diff --git ")) {
 		return "", Unverifiable(fmt.Sprintf("could-not-check: GET %s answered with something other than a diff", path), nil)
+	}
+	files, err := g.ListChangedFiles(repo, number)
+	if err != nil {
+		return "", err
+	}
+	if lacks := missingFromDiff(string(raw), files); lacks != "" {
+		return "", Unverifiable(fmt.Sprintf("could-not-check: GET %s gave only a part of the diff: %s", path, lacks), nil)
 	}
 	return string(raw), nil
 }
