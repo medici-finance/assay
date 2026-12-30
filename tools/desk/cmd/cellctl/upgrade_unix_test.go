@@ -1198,7 +1198,7 @@ func TestUpgradeNamesTheWriterOfTheBoard(t *testing.T) {
 			w.sh(w.dir, "/bin/sh", "-c", line)
 			vals := w.read("config/roster.env")
 			bots := lineOf(vals, "ASSAY_TRUSTED_BOT_SLUGS")
-			if strings.Count(vals, "board-writer=gitlab:keeper:12") != 1 || strings.Count(vals, "board-writer=ada@example.test") != 1 || roster != "" && !strings.Contains(vals[bots[0]:bots[1]], "worker=gitlab:worker:10") {
+			if strings.Count(vals, "board-writer=gitlab:keeper:12") != 1 || strings.Count(vals, "board-writer=gitlab") != 1 || strings.Count(vals, "board-writer=ada@example.test") != 1 || roster != "" && !strings.Contains(vals[bots[0]:bots[1]], "worker=gitlab:worker:10") {
 				t.Errorf("%s\ngave\n%s", line, vals)
 			}
 		})
