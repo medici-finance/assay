@@ -85,6 +85,7 @@ checks:
     expect:
       - {kind: exit, op: ==, value: "0"}
     text: 'vet is clean, the neighbouring packages pass in full, and the skill''s refusal table has an exit-11 row. Red at base: the table has no 11 row'
+    timeout: 30m
   - id: "5"
     class: ci
     tags: [mutation]
