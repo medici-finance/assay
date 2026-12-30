@@ -34,14 +34,14 @@
     {
       "name": "a lost tree under cellctl's own lock is not made again",
       "file": "cmd/cellctl/sessionroots.go",
-      "old": "return []string{\"--force\", \"--force\"}, nil",
-      "new": "return []string{\"--force\"}, nil"
+      "old": "force = []string{\"--force\", \"--force\"}",
+      "new": "force = []string{\"--force\"}"
     },
     {
       "name": "a lost tree without a lock is not made again",
       "file": "cmd/cellctl/sessionroots.go",
-      "old": "\t\treturn []string{\"--force\"}, nil",
-      "new": "\t\treturn nil, nil"
+      "old": "\t\t\tforce = []string{\"--force\"}\n",
+      "new": "\t\t\tforce = nil\n"
     },
     {
       "name": "a lost tree is not found through a link",
@@ -130,12 +130,12 @@
     {
       "name": "the refusal of a lost tree prints what git's record holds as it is",
       "file": "cmd/cellctl/sessionroots.go",
-      "old": "errors.New(graphicText(err.Error()))",
+      "old": "errors.New(deskkit.GraphicText(err.Error()))",
       "new": "err"
     },
     {
       "name": "a refusal shows C1 and bidi characters as they are",
-      "file": "cmd/cellctl/launch_death.go",
+      "file": "internal/deskkit/graphic.go",
       "old": "|| !strconv.IsGraphic(r) {",
       "new": "|| r < 0x20 {"
     },
@@ -216,6 +216,24 @@
       "file": "cmd/cellctl/up_converge.go",
       "old": "line := c.launchDied(role, since); line != \"\" {",
       "new": "line := c.launchDied(role, since); line != \"\" && sawLease && time.Now().After(deadline) {"
+    },
+    {
+      "name": "only the first record of a lost tree's path is judged",
+      "file": "cmd/cellctl/sessionroots.go",
+      "old": "\t\t} else if force == nil {\n\t\t\tforce = []string{\"--force\"}\n\t\t}\n",
+      "new": "\t\t} else if force == nil {\n\t\t\tforce = []string{\"--force\"}\n\t\t}\n\t\tbreak\n"
+    },
+    {
+      "name": "a link that leads nowhere counts as a missing tree",
+      "file": "cmd/cellctl/sessionroots.go",
+      "old": "os.Lstat(r.WT); errors.Is(",
+      "new": "os.Stat(r.WT); errors.Is("
+    },
+    {
+      "name": "a refusal of the first gate leaves no record",
+      "file": "cmd/cellctl/desk.go",
+      "old": "\tif c.houseMechanics() && c.Env.Get(\"DRY_RUN\") != \"1\" {\n\t\tdefer c.noteLaunchDeath(role)\n\t}\n\n\t// Role secrets bind only on",
+      "new": "\tif c.houseMechanics() && c.Env.Get(\"DRY_RUN\") != \"1\" && !c.roleSecretsConfigured() {\n\t\tdefer c.noteLaunchDeath(role)\n\t}\n\n\t// Role secrets bind only on"
     }
   ]
 }

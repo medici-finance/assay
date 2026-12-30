@@ -147,6 +147,9 @@ func (t *Tree) Share() {
 	if t.nextTo == nil {
 		t.nextTo = &memo[string, nextTo]{}
 	}
+	if t.works == nil {
+		t.works = &memo[*Commit, Work]{}
+	}
 }
 
 // pageCommits are those that touched the page of a brief, wherever it was, or, when asked, a script of any

@@ -108,7 +108,8 @@ func RecordOf(rel string) (id fact.ID, ok bool) {
 }
 
 // Checks reads the typed checks of a brief. native is false for a brief that has none, which
-// is every brief whose checks still are a Verify table.
+// is every brief whose checks still are a Verify table. The page does not hold the scripts that a
+// check runs, so whoever compares a hash with a record asks ChecksAt.
 func Checks(content string) (checks []fact.Check, native bool, err error) {
 	front, _, err := briefdoc.Split(content)
 	if err != nil || !strings.Contains("\n"+front, "\nchecks:") {
@@ -119,6 +120,16 @@ func Checks(content string) (checks []fact.Check, native bool, err error) {
 		return nil, true, fmt.Errorf("frontmatter: %w", err)
 	}
 	checks, err = fact.DecodeChecks(m["checks"])
+	return checks, true, err
+}
+
+// ChecksAt is Checks with the scripts of verify.d that the checks run, as the commit of the checkout
+// at root has them. Only these have the hashes that the runner writes.
+func ChecksAt(ctx context.Context, root, commit, content string) (checks []fact.Check, native bool, err error) {
+	if checks, native, err = Checks(content); err != nil || !native {
+		return nil, native, err
+	}
+	checks, err = tree.ScriptedIn(ctx, root, commit, checks)
 	return checks, true, err
 }
 
