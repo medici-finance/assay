@@ -75,3 +75,11 @@ func TestK8sUpReportsADeskThatDidNotStart(t *testing.T) {
 		t.Errorf("a desk that started is not up: %+v", rows[1])
 	}
 }
+
+func TestADeskIsNotUpWhenProcessesCannotBeRead(t *testing.T) {
+	c := k8sCell(t)
+	c.Dir = "not/absolute" // the process list refuses such a cell
+	if err := c.awaitMarkedRole("the-desk", time.Second); err == nil || !strings.Contains(err.Error(), "could not check") {
+		t.Fatalf("an unreadable process table reads as a started desk: %v", err)
+	}
+}

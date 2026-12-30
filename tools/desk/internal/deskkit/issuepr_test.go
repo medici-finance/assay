@@ -154,6 +154,7 @@ func TestDispatchIssueAfterIntake(t *testing.T) {
 		"intake, still open":       {"OPEN", intake, nil, true},
 		"with code":                {"MERGED", with(cfAdded("app.py")), nil, true},
 		"with a document":          {"MERGED", with(cfAdded(at + "audit.md")), nil, true},
+		"with a script in records": {"MERGED", with(cfAdded(at + "records/run.sh")), nil, true},
 		"with a deeper file":       {"MERGED", with(cfAdded(at + "records/x/y.py")), nil, true},
 		"code moved into the lane": {"MERGED", with(ChangedFile{Filename: at + "app-issue-3.md", PreviousFilename: "app.py", Status: "renamed"}), nil, true},
 		"another issue's intake":   {"MERGED", []ChangedFile{cfAdded(at + "app-issue-2.md")}, nil, true},
@@ -168,6 +169,46 @@ func TestDispatchIssueAfterIntake(t *testing.T) {
 		got, err := idx.Match(DispatchIssue{Repo: "example-org/app", Number: 1})
 		if held := got.Number == 7 || err != nil; held != tt.held || (err != nil) != (tt.err != nil) {
 			t.Errorf("%s: %+v, %v", name, got, err)
+		}
+	}
+}
+
+// TestDispatchIssueAfterIntakePastTheWindow: a cut list that shows only the intake change says nothing
+// about a delivery, so the full search decides, and an issue is held while that cannot be read.
+func TestDispatchIssueAfterIntakePastTheWindow(t *testing.T) {
+	intake, code := []ChangedFile{cfAdded("docs/streams/issue-loop/app-issue-1.md")}, []ChangedFile{cfAdded("app.py")}
+	first := PRRef{7, "MERGED", "Issue: #1"}
+	for name, tt := range map[string]struct {
+		found []PRRef
+		err   error // of the search
+		files error // of the read of a found change
+		want  int
+	}{
+		"delivery merged":       {[]PRRef{first, {5, "MERGED", "Issue: #1"}}, nil, nil, 5},
+		"delivery open":         {[]PRRef{first, {5, "OPEN", "Issue: #1"}}, nil, nil, 5},
+		"no delivery":           {[]PRRef{first}, nil, nil, 0},
+		"delivery not readable": {[]PRRef{{5, "MERGED", "Issue: #1"}, first}, nil, errors.New("forge down"), 0},
+		"search failed":         {nil, errors.New("forge down"), nil, 0},
+	} {
+		searches := 0
+		idx := IssuePRIndex{
+			List:   func(string) ([]PRRef, bool, error) { return []PRRef{first}, true, nil },
+			Lookup: func(string, string) ([]PRRef, error) { searches++; return tt.found, tt.err },
+			Files: func(_ string, n int) ([]ChangedFile, error) {
+				if n == 7 {
+					return intake, nil
+				}
+				return code, tt.files
+			},
+		}
+		for range 2 { // the second answer comes from the first search, unless that failed
+			got, err := idx.Match(DispatchIssue{Repo: "example-org/app", Number: 1})
+			if got.Number != tt.want || (err != nil) != (tt.err != nil || tt.files != nil) {
+				t.Errorf("%s: %+v, %v", name, got, err)
+			}
+		}
+		if tt.err == nil && searches != 1 {
+			t.Errorf("%s: %d searches", name, searches)
 		}
 	}
 }

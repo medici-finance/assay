@@ -87,6 +87,10 @@ var everySaying = []saying{
 		t.Streams[1].Status, t.Config.StreamCap = "active", 2
 		t.Streams[1].Briefs = []*tree.Brief{{ID: "beta/issue-7", Path: "docs/streams/beta/issue-7.md", Stream: t.Streams[1], Placeholder: true, State: fact.State{Status: fact.Todo}}}
 	}, ""},
+	{"a stream of scanned issues that names a lost spec", true, func(t *tree.Tree) {
+		t.Streams[1].Status, t.Streams[1].Spec, t.Config.StreamCap = "active", "docs/lost.md", 2
+		t.Streams[1].Briefs = []*tree.Brief{{ID: "beta/issue-7", Path: "docs/streams/beta/issue-7.md", Stream: t.Streams[1], Placeholder: true, State: fact.State{Status: fact.Todo}}}
+	}, "stream-source " + beta + " spec | was not found"},
 	{"a stream of a scanned issue and a brief", true, func(t *tree.Tree) {
 		t.Streams[1].Status, t.Config.StreamCap = "active", 2
 		t.Streams[1].Briefs = append(t.Streams[1].Briefs, &tree.Brief{ID: "beta/issue-7", Path: "docs/streams/beta/issue-7.md", Stream: t.Streams[1], Placeholder: true, State: fact.State{Status: fact.Todo}},

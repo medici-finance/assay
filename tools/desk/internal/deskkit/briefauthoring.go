@@ -71,7 +71,8 @@ func BriefAuthoringOnly(briefID string, files []ChangedFile, catalogs ...WorkCat
 
 // IssueIntakeOnly reports whether a change touching `files` only put issue n on the board. It is
 // BriefAuthoringOnly for an issue: the change adds that issue's placeholder, and touches nothing but
-// what intake writes, which is an authoring path, a placeholder, its handoff, and a stream's records.
+// what intake writes, which is an authoring path, a placeholder, its handoff, and the
+// file that holds a new stream's empty records folder.
 func IssueIntakeOnly(n int, files []ChangedFile) bool {
 	added := false
 	for _, f := range files {
@@ -95,8 +96,8 @@ func isIntakePath(p string) bool {
 	if !ok || !nested || stream == "" {
 		return false
 	}
-	if record, ok := strings.CutPrefix(rest, "records/"); ok {
-		return !strings.Contains(record, "/")
+	if rest == "records/.gitkeep" {
+		return true
 	}
 	stem, ok := strings.CutSuffix(rest, ".handoff.json")
 	if !ok {

@@ -244,7 +244,7 @@ func TestALongMergeRequestIsReadInFull(t *testing.T) {
 	}))
 	defer gitlab.Close()
 	env := []string{"CI_MERGE_REQUEST_IID=7", "CI_MERGE_REQUEST_PROJECT_PATH=acme/app", "CI_MERGE_REQUEST_DESCRIPTION=Long",
-		"CI_MERGE_REQUEST_DESCRIPTION_IS_TRUNCATED=true", "CI_PROJECT_ID=4", "CI_JOB_TOKEN=job-secret", "CI_API_V4_URL=" + gitlab.URL + "/api/v4"}
+		"CI_MERGE_REQUEST_DESCRIPTION_IS_TRUNCATED=true", "CI_PROJECT_ID=9", "CI_MERGE_REQUEST_PROJECT_ID=4", "CI_JOB_TOKEN=job-secret", "CI_API_V4_URL=" + gitlab.URL + "/api/v4"}
 	for name, c := range map[string]struct {
 		answer string
 		code   int

@@ -168,8 +168,8 @@ func (idx *IssuePRIndex) Match(issue DispatchIssue) (RepresentedPR, error) {
 	if w.err != nil {
 		return RepresentedPR{}, w.err
 	}
-	links := DropDeclaredPartials(w.byNumber[issue.Number], issue.partial)
-	if len(links) == 0 && !w.searched[issue.Number] && w.incomplete {
+	pr, err := idx.delivery(issue, w.byNumber[issue.Number])
+	if err == nil && pr.Number == 0 && !w.searched[issue.Number] && w.incomplete {
 		if idx.exhausted != nil {
 			return RepresentedPR{}, idx.exhausted
 		}
@@ -185,8 +185,15 @@ func (idx *IssuePRIndex) Match(issue DispatchIssue) (RepresentedPR, error) {
 		}
 		w.searched[issue.Number] = true
 		w.byNumber[issue.Number] = issueLinks(issue.Repo, prs)[issue.Number]
-		links = DropDeclaredPartials(w.byNumber[issue.Number], issue.partial)
+		return idx.delivery(issue, w.byNumber[issue.Number])
 	}
+	return pr, err
+}
+
+// delivery picks the change that carries or delivered the issue. It is none when every link is a
+// declared partial or the change that only put the issue on the board.
+func (idx *IssuePRIndex) delivery(issue DispatchIssue, links []RepresentedPR) (RepresentedPR, error) {
+	links = DropDeclaredPartials(links, issue.partial)
 	// Active work is resumable even when an earlier linked change also merged.
 	for _, link := range links {
 		if !link.Merged {

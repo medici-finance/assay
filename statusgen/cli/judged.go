@@ -131,7 +131,7 @@ type request struct {
 // whole reads the text of merge request n. GitLab gives a job the first 2,700 characters, and the
 // job's own token may read the rest.
 func (c *Call) whole(n string) (string, error) {
-	at, project, token := c.env("CI_API_V4_URL"), c.env("CI_PROJECT_ID"), c.env("CI_JOB_TOKEN")
+	at, project, token := c.env("CI_API_V4_URL"), c.env("CI_MERGE_REQUEST_PROJECT_ID"), c.env("CI_JOB_TOKEN")
 	if at == "" || project == "" || token == "" {
 		return "", errors.New("it has no address or token to read the rest")
 	}
