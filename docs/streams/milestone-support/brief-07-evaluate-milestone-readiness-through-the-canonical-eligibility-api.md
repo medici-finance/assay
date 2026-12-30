@@ -75,6 +75,7 @@ checks:
   - id: F2
     class: model
     target: 'Does check 1 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 1: bypassing a required hold fails. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
+    waits: No milestone ever counts as reached, because nothing reads its acceptance.
 ---
 
 # Brief 07 — Evaluate milestone readiness through the canonical eligibility API

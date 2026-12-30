@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "verifyrun-services/03",
+  "at": "2026-12-30T14:20:52.608406Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "F3",
+    "old": "",
+    "new": "d4e960a10e8211af9a3fc48b1a1d7c7ce94cf2a3",
+    "why": "New: the part of F2 about checks 2 to 7, word for word. It waits as long as they do."
+  }
+}
