@@ -54,6 +54,7 @@ const usage = `deskdisposition — record and read machine-readable PR dispositi
 USAGE:
   deskdisposition set   -R <owner/repo> --pr <N> --verdict <V> --evidence <url|owner/repo#N>
                         [--by <who>] [--date YYYY-MM-DD] [--dry-run]
+                        [--force-scan-override "<why>"]
   deskdisposition read  -R <owner/repo> --pr <N>
   deskdisposition sweep -R <owner/repo> [--limit 100]
   deskdisposition --version
@@ -70,6 +71,8 @@ Waiting-on-input is represented by its hold label, not a terminal verdict.
 set    — requires the same session-role App read as read, then uses gh to write the label
          and marker on GitHub. An identical, complete record is a no-op (exit 0).
          It never closes the PR — that is deskclose's human-authorized act.
+         The label and the marker pass the common outbound check first, --dry-run included;
+         a refusal writes nothing. --force-scan-override proceeds past it, audited.
 
 read   — label and latest visible marker from a roster-matched account, for deskclose.
 

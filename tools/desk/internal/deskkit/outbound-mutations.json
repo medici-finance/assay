@@ -1,5 +1,5 @@
 {
-  "test": "go test ./internal/deskkit/ -count=1 -timeout 600s -run 'TestOutboundConformance|TestOutboundForgeWrapsEveryWriteMethod|TestOverrideAuditRowHoldsDigestNotText|TestOutboundNumberHint|TestOutboundWriteFileChecksBranch|TestOutboundWritesCarryNumber|TestBackendReadsThroughLanding|TestReadTreeListing'",
+  "test": "go test ./internal/deskkit/ ./cmd/deskdigest/ ./cmd/deskdisposition/ -count=1 -timeout 600s -run 'TestOutboundConformance|TestOutboundForgeWrapsEveryWriteMethod|TestOverrideAuditRowHoldsDigestNotText|TestOutboundNumberHint|TestOutboundWriteFileChecksBranch|TestOutboundWritesCarryNumber|TestBackendReadsThroughLanding|TestReadTreeListing|TestFalseGitRemoteIsAnEmail|TestUsualCloneAddressPasses|TestPhoneAreaCodeParens|TestOutboundCheckGatesDigest|TestOutboundCheckGatesSet'",
   "control": {
     "name": "CONTROL — the outbound check passes every write (a refusal is computed and then dropped)",
     "file": "internal/deskkit/outbound.go",
@@ -102,6 +102,48 @@
       "file": "internal/deskkit/treelisting.go",
       "old": "if w.Truncated == nil || *w.Truncated || w.Tree == nil {",
       "new": "if w.Tree == nil {"
+    },
+    {
+      "name": "a remote in scp position needs no repository shape (user@host:hello is a git remote) — #1989",
+      "file": "internal/deskkit/personaldata.go",
+      "old": "\t\t\t\tlooksLikeGitRemote(user, host, remotePath(s[end+1:]))",
+      "new": "\t\t\t\t(true || looksLikeGitRemote(user, host, remotePath(s[end+1:])))"
+    },
+    {
+      "name": "a remote in URL position needs no repository shape (https://user@host is a git remote) — #1989",
+      "file": "internal/deskkit/personaldata.go",
+      "old": "\t\tlooksLikeGitRemote(user, host, remotePath(s[authorityEnd:]))",
+      "new": "\t\t(true || looksLikeGitRemote(user, host, remotePath(s[authorityEnd:])))"
+    },
+    {
+      "name": "any URL scheme is a git transport — #1989",
+      "file": "internal/deskkit/personaldata.go",
+      "old": "\tif !reGitScheme.MatchString(prefix[:scheme]) {",
+      "new": "\tif false && !reGitScheme.MatchString(prefix[:scheme]) {"
+    },
+    {
+      "name": "a second address in the path is part of the remote — #1989",
+      "file": "internal/deskkit/personaldata.go",
+      "old": "if len(segments) == 0 || strings.Contains(path, \"@\") {",
+      "new": "if len(segments) == 0 {"
+    },
+    {
+      "name": "a parenthesised area code is not a telephone number — #1989",
+      "file": "internal/deskkit/personaldata.go",
+      "old": "\t\tif countDigits(span) < 8 {",
+      "new": "\t\tif true || countDigits(span) < 8 {"
+    },
+    {
+      "name": "the weekly digest is written without the outbound check — #1989",
+      "file": "cmd/deskdigest/post.go",
+      "old": "\tif oerr := outboundCheck(write); oerr != nil {",
+      "new": "\tif oerr := outboundCheck(write); false && oerr != nil {"
+    },
+    {
+      "name": "a disposition record is written without the outbound check — #1989",
+      "file": "cmd/deskdisposition/verbs.go",
+      "old": "\t\tif err := deskkit.OutboundCheck(w); err != nil {",
+      "new": "\t\tif err := deskkit.OutboundCheck(w); false && err != nil {"
     }
   ]
 }

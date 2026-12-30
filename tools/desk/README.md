@@ -1369,8 +1369,8 @@ Boundaries mirror the push-transport gate's:
 
 ### The logged scan override (`--force-scan-override`)
 
-`deskpr create`, `deskpr update`, `deskpr edit` and `deskreply` accept
-`--force-scan-override "<why>"`, which proceeds past a **secret-scan refusal** and writes
+`deskpr create`, `deskpr update`, `deskpr edit`, `deskreply`, `deskdigest --post` and
+`deskdisposition set` accept `--force-scan-override "<why>"`, which proceeds past a **secret-scan refusal** and writes
 an audit row naming the tool, the verb, the surface digest, the stated reason and the
 identity that stated it. The reason is required and must be long enough to be one.
 
@@ -5705,7 +5705,8 @@ and is named rather than performed:
 `TestReportOnlyNeverMutates` enumerates every argv the read paths construct and fails on any
 mutating gh verb, which is what makes this a property of the binary rather than a claim in a
 comment. The write path itself is `gh issue create` **or** `gh issue edit`, on the tool's own
-weekly issue and nothing else.
+weekly issue and nothing else. Because that path is `gh` and not the checking forge library,
+`--post` calls the common outbound check itself, over the title and the body, before it writes.
 
 ### Weekly lifecycle
 

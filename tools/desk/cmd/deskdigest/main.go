@@ -77,6 +77,8 @@ USAGE:
                      The file states a CLAIM; deskdigest never treats it as authority.
   --now <RFC3339>    freeze the clock (week id, ages, veto/default dates).
   --week <ISO>       override the ISO week id, e.g. 2026-W33.
+  --force-scan-override "<why>"
+                     proceed past an outbound-check refusal of --post; writes an audit row.
 
 INPUT. Open issues labelled ` + "`needs-decision`" + ` plus open issues labelled
 ` + "`human-only`" + ` (infra only the human can perform: App permissions, token rotation,
