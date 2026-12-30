@@ -1,3 +1,3 @@
 ### Fixed
 
-- `statusgen --lint` prints a `cmd-marker-ambiguous` notice for a Verify row whose Command cell is empty and whose Expect cell is not. The witness runner refuses such a row, and the lint said nothing about it.
+- A test now holds `statusgen lint` to naming a Verify row whose Command cell is empty and whose Expect cell is not (`check-decidable`, and `check-decidable-new` for a row a change adds). Lint behaviour is unchanged.
