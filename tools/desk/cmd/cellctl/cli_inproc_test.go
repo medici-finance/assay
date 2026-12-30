@@ -38,7 +38,7 @@ func runTreeWith(t *testing.T, args []string, mutate func(root *cobra.Command)) 
 // the exit code of a refusal to the caller (whose recover reads it as a refusal).
 func newArgv(args []string) {
 	if code := inproc(append([]string{"new"}, args...)...); code != 0 {
-		panic(exitCode{code})
+		panic(exitCode{code: code})
 	}
 }
 
@@ -61,7 +61,7 @@ func treeHelpText() string {
 // the caller, as the pre-migration handlers that took raw words did.
 func argv(verb, cell string, args ...string) {
 	if code := inproc(append([]string{verb, cell}, args...)...); code != 0 {
-		panic(exitCode{code})
+		panic(exitCode{code: code})
 	}
 }
 

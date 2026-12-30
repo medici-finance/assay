@@ -28,6 +28,46 @@ why: >-
   to add.
 version: 1
 id: edc0d376-9699-4fa4-aa64-d10c8006f318
+files:
+    - tools/desk/cmd/fanoutloop/
+    - tools/desk/internal/loopengine/
+holds:
+    - id: Q1
+      ask: Is four hours the right age for calling work orphaned? No source says why, and the code does not enforce it yet.
+      why: 'orphan age threshold = >4h @ tools/desk/cmd/fanoutloop/adapter.go:50 (and board.go:129) — OPEN QUESTION for the gate: the value exists only in comments and in the brief''s facts; the code does not enforce it, because the orphan source returns nil in the offline reference build (adapter.go:481, "wired at cutover"). No source says why 4 hours is right, and there is no literal in code to derive against until the cutover wires the orphan sweep.'
+      state: open
+      on-card: true
+checks:
+  - id: "1"
+    class: host
+    run: cd tools/desk && GOWORK=off go test ./... -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: host
+    run: cd tools/desk && GOWORK=off go test ./cmd/fanoutloop/... -run Pool -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)--- PASS: .*refill'}
+      - {kind: stdout, op: regex, value: '(?m)--- PASS: .*resume-priority'}
+    text: ≥2 (standing-pool + orphan-priority both exercised)
+  - id: "3"
+    class: host
+    run: cd tools/desk && GOWORK=off go test ./cmd/fanoutloop/... -run 'Serial' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: (out-of-repo second-in-flight refused)
+  - id: "5"
+    class: host
+    run: cd tools/desk && GOWORK=off go test ./cmd/fanoutloop/... -run 'DispatchPrompt_CarriesSkill' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: (the dispatch template carries the batch worker essentials and the gate:human cutover stop-point; the staged batch-fanout skill repoint diff is the human cutover's input, read at the gate, not by this row)
+  - id: "6"
+    class: host
+    run: cd statusgen && go run . --root .. --lint
+    expect:
+      - {kind: exit, op: ==, value: "0"}
 ---
 
 # Brief 02 — batch-fanout as second engine consumer
@@ -81,14 +121,6 @@ facts:
 4. Stage the batch-fanout skill repoint diff (irreducibles stay) in the PR body.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `cd tools/desk && GOWORK=off go test ./... -count=1` | exit 0 |
-| 2 | `cd tools/desk && GOWORK=off go test ./cmd/fanoutloop/... -run 'Pool' -count=1 -v 2>&1 \| grep -cE -e 'refill' -e 'resume-priority'` | ≥2 (standing-pool + orphan-priority both exercised) |
-| 3 | `cd tools/desk && GOWORK=off go test ./cmd/fanoutloop/... -run 'Serial' -count=1` | exit 0 (out-of-repo second-in-flight refused) |
-| 4 | `git diff --stat origin/main -- tools/desk/internal/loopengine/ \| tail -1` | empty (contract untouched — the validation claim) |
-| 5 | `cd tools/desk && GOWORK=off go test ./cmd/fanoutloop/... -run 'DispatchPrompt_CarriesSkill' -count=1` | exit 0 (the dispatch template carries the batch worker essentials and the gate:human cutover stop-point; the staged batch-fanout skill repoint diff is the human cutover's input, read at the gate, not by this row) |
-| 6 | `cd statusgen && go run . --root .. --lint; echo $?` | 0 |
 
 ## Evidence
 <!-- appended at verification time by a NON-implementer: one row per Verify item. -->
@@ -104,25 +136,9 @@ darwin/arm64, offline (KUBECONFIG=/dev/null). Execution witness below is the ver
 direct runs and the reading of each row. gate: human — Evidence only; the status stays `implemented` and the
 sign-off belongs to the human gate.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && GOWORK=off go test ./... -count=1` | could-not-run exit=- — timed out after 10m0s — no verdict was produced | sha256:e1a0c49f19ad | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && GOWORK=off go test ./cmd/fanoutloop/... -run 'Pool' -count=1 -v 2>&1 \| grep -cE -e 'refill' -e 'resume-priority'` | pass exit=0 | sha256:06e9d52c1720 | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && GOWORK=off go test ./cmd/fanoutloop/... -run 'Serial' -count=1` | pass exit=0 | sha256:116175433f83 | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `git diff --stat origin/main -- tools/desk/internal/loopengine/ \| tail -1` | pass exit=0 | sha256:e3b0c44298fc | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `PR body contains the staged batch-fanout skill diff + cutover stop-point` | fail exit=1 | sha256:41dd5011f49f | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `cd statusgen && go run . --root .. --lint; echo $?` | pass exit=0 | sha256:9b9e71858974 | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (on-behalf-of human:ian) (forge-identity) |
 
 Hand-written rows (direct, non-hermetic runs at the same tree):
 
-| # | Command | Expected | Observed (exit + key output) | Date | Runner |
-|---|---------|----------|------------------------------|------|--------|
-| 1 | `cd tools/desk && GOWORK=off go test ./... -count=1` | exit 0 | COULD-NOT-CHECK (environment) — the witness row timed out at its 10m limit on a host at load average ~50 (many concurrent test runs). Direct run: exit 1 after 8m40s — 83 packages ok, 2 FAIL, both 5-second wedge-deadline assertions: loopengine TestDrain ("engine did not stop within deadline") and commsloop TestRunDoesNotBusySpinOnEmptyQueue ("loopengine.Run did not stop within deadline"). Re-running exactly those two packages in isolation: exit 0 (loopengine ok 13.5s, commsloop ok 9.6s). Matches the tracked load-induced timing flake (#612, #1232); no fanoutloop failure | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 2 | `cd tools/desk && GOWORK=off go test ./cmd/fanoutloop/... -run 'Pool' -count=1 -v 2>&1 \| grep -cE -e 'refill' -e 'resume-priority'` | ≥2 | PASS — exit 0, count 6 (≥2). Key lines: "refill: a standing pool of 2 drained 5 items by refill-on-completion"; "resume-priority: the orphan resume preempted the fresh brief (order=[resume:pr-1234 fresh/01])"; the fills-to-standing-pool-of-8 subtest holds exactly 8 in flight under 12 eligible | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 3 | `cd tools/desk && GOWORK=off go test ./cmd/fanoutloop/... -run 'Serial' -count=1` | exit 0 | PASS — exit 0, "--- PASS: TestSerial" (second out-of-repo in-flight declaration refused) | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 4 | `git diff --stat origin/main -- tools/desk/internal/loopengine/ \| tail -1` | empty | PASS as written — exit 0, empty output. Caveat for the gate: post-merge this compares merged main against itself, so it is vacuous here. The claim it stands for (the adapter added no engine hook) holds on reading: the out-of-repo serialization rides the engine's existing WorkEvidence config seam (adapter.go workEvidence) and the adapter implements only the existing Loop methods. The loopengine package has since changed through later briefs (2817 insertions since the home-handoff import 8a36708d3); those are not attributable to this brief | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 5 | PR body contains the staged batch-fanout skill diff + cutover stop-point | present | COULD-NOT-CHECK (check-definition) — the row is prose, not a command; the witness executed it as a shell line and recorded fail exit=1, which is not an observation about the PR body. The delivering PR predates this repository's public tree (the code arrived with the home-handoff import 8a36708d3), so its body is not readable from this repository. Suggested amendment: rewrite row 5 as a check that runs in this tree, or mark it a human-read row naming where the body lives | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 6 | `cd statusgen && go run . --root .. --lint; echo $?` | 0 | PASS — exit 0, no PROBLEM line | 2026-09-25 | assay-verifier-app[bot] @ 893cd6114b03 (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
 
 Risk-bearing values (enumerated over the fanoutloop adapter: adapter.go, tier.go, board.go, plus the worker-desk width policy it reads; risk metadata: irreversible no, all flags no — every entry below is a reversible operational knob, fixable by an edit and a redeploy):
 
@@ -139,3 +155,9 @@ failed its purpose and files the design issue instead), (b) upstream-applied pol
 staleness) is consumed, never re-implemented, (c) orphan-resume priority and out-of-repo
 serialization are typed checks with negative tests, (d) gate:human briefs dispatch normally with
 the cutover stop-point protocol in the prompt template.
+
+## Withdrawn checks
+
+Nobody has to do these any more, and none of them holds the brief up. What they last answered stays in its records.
+
+- **Check 4:** Withdrawn by the owner on 25 December 2026. The check was to show that the work left the shared engine alone. The work arrived on 18 August in one import that also changed the engine, so no range of commits can show it; today the check compares main with itself.

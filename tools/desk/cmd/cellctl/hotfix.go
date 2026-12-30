@@ -374,7 +374,7 @@ func hotfixInstall(args []string, stdout, stderr io.Writer) int {
 	}
 	tag := deskkit.HotfixTag(pin, o.source)
 	for _, tool := range o.tools {
-		sum, err := installHotfixBinary(inv, overlay, tool, filepath.Join(built.out, tool), tag)
+		sum, err := installHotfixBinary(inv, overlay, tool, filepath.Join(built.out, tool), tag, built.builtAt, built.expires)
 		if err != nil {
 			_, _ = fmt.Fprintf(stderr, "cellctl: hotfix install: %v\n", err)
 			return deskkit.HotfixCodeOf(err)
@@ -721,9 +721,13 @@ func hotfixFail(code int, format string, a ...any) error {
 }
 
 // installHotfixBinary copies built into a root-only staging file inside the overlay, checks its
-// --version prints exactly tag, sha256s it, and renames it into place 0755. The bytes checked
-// are the bytes installed: the staging file is never writable by the invoking user.
-func installHotfixBinary(inv hotfixInvoker, overlay, tool, built, tag string) (string, error) {
+// --version prints exactly tag and that it holds every stamp, sha256s it, and renames it into
+// place 0755. The bytes checked are the bytes installed: the staging file is never writable by the
+// invoking user.
+//
+// The linker ignores a stamp for a variable that the program does not have or never reads. Such a
+// hotfix would not know when it ends, so a stamp that is not in the file is a refusal.
+func installHotfixBinary(inv hotfixInvoker, overlay, tool, built, tag string, stamps ...string) (string, error) {
 	binDir := filepath.Join(overlay, "bin")
 	stage, err := os.CreateTemp(binDir, "."+tool+".staging-")
 	if err != nil {
@@ -756,6 +760,15 @@ func installHotfixBinary(inv hotfixInvoker, overlay, tool, built, tag string) (s
 	}
 	if got != tag {
 		return "", hotfixFail(hotfixExitRefused, "staged %s --version prints release tag %q, want exactly %s", tool, got, tag)
+	}
+	body, err := os.ReadFile(name)
+	if err != nil {
+		return "", hotfixFail(hotfixExitRefused, "staged %s: %v", tool, err)
+	}
+	for _, s := range stamps {
+		if s == "" || !bytes.Contains(body, []byte(s)) {
+			return "", hotfixFail(hotfixExitRefused, "the build of %s took no notice of the stamp %q, so it would not end by itself; its source must read the variable that cellctl stamps", tool, s)
+		}
 	}
 	sum, err := deskkit.FileSHA256(name)
 	if err != nil {

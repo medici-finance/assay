@@ -1,13 +1,21 @@
 ---
 brief: example-service/02
 title: Prod half-probe honesty
+why: A worked example of the brief format. A real brief says here what makes the work worth doing.
 wave: 1
-depends: []
+depends: ["example-service/01"]
 unblocks: []
 effort: S
 gate: model
 risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}
 issues: []
+files: [internal/identity/result.go]
+checks:
+  - id: "1"
+    class: ci
+    run: go test ./...
+    expect: [{kind: exit, op: "==", value: "0"}]
+    text: every test of the service passes
 schema: brief-v1
 authored: 2026-07-09 by scaffold example
 sources: ["example-scoping-note"]
@@ -16,7 +24,6 @@ sources: ["example-scoping-note"]
 # Brief 02 — Prod half-probe honesty
 
 ## Context
-files: internal/identity/result.go (new)
 facts:
 - Placeholder scaffold brief demonstrating the brief-v1 format for an adopter.
 
@@ -27,14 +34,3 @@ facts:
 
 ## Task
 1. Placeholder.
-
-## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `go test ./...` | exit 0 |
-
-## Evidence
-<!-- appended at implementation time by a NON-implementer. -->
-
-## Review
-Gate: model (from frontmatter).

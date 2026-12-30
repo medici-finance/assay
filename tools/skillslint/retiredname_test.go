@@ -168,8 +168,27 @@ func TestRetiredNameTransientUnused(t *testing.T) {
 	}
 }
 
+// TestRetiredNameOnTheBoard — the generated board may name the retired loop, and
+// is as good when it no longer does. A board elsewhere is no generated one.
+func TestRetiredNameOnTheBoard(t *testing.T) {
+	allow := realEntries(t, "docs/streams/", "STATUS.md")
+	for _, board := range []string{"| pr-review-desk |", "| review-desk |"} {
+		for at, want := range map[string]int{"STATUS.md": 0, "docs/STATUS.md": strings.Count(board, "pr-review-desk")} {
+			root := writeTree(t, map[string]string{"docs/streams/x/brief-01.md": "ran pr-review-desk", at: board})
+			_, issues, err := RetiredNameIssues(root, allow)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(issues) != want {
+				t.Errorf("%s with %q: want %d issues, got %v", at, board, want, issues)
+			}
+		}
+	}
+}
+
 // regression: #8411
-// TestRetiredNameOtherStale — the exemption reaches only the fragment glob. Run
+// TestRetiredNameOtherStale — the exemption reaches only the fragment glob and
+// the generated board. Run
 // the whole real allowlist over a tree that names the retired loop nowhere:
 // every other entry is still stale, and so is each planted entry, including
 // changelog/ paths a release never removes.
@@ -211,10 +230,10 @@ func TestRetiredNameOtherStale(t *testing.T) {
 				found = true
 			}
 		}
-		if a.Pattern == "changelog/*.md" {
+		if a.Pattern == "changelog/*.md" || a.Pattern == "STATUS.md" {
 			exempt++
 			if found {
-				t.Error("changelog/*.md reported stale")
+				t.Errorf("%s reported stale", a.Pattern)
 			}
 			continue
 		}
@@ -222,8 +241,8 @@ func TestRetiredNameOtherStale(t *testing.T) {
 			t.Errorf("entry %q not reported stale", a.Pattern)
 		}
 	}
-	if exempt != 1 || len(issues) != len(allow)-1 {
-		t.Fatalf("want %d stale issues and one exempt entry, got %d and %d",
-			len(allow)-1, len(issues), exempt)
+	if exempt != 2 || len(issues) != len(allow)-2 {
+		t.Fatalf("want %d stale issues and two exempt entries, got %d and %d",
+			len(allow)-2, len(issues), exempt)
 	}
 }

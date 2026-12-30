@@ -34,6 +34,36 @@ consumers:
   - "plugins/assay/paired-versions.yaml: follow-up milestone-support/14 (this delivery; replace with fixed-here in implementation)"
   - "spec/milestone-v1.md: follow-up milestone-support/14 (this delivery; replace with fixed-here in implementation)"
   - "spec/brief-v1.md: follow-up milestone-support/14 (this delivery; replace with fixed-here in implementation)"
+files:
+    - statusgen/testdata/milestone-support/14/
+    - tools/desk/cmd/deskinstall/
+    - tools/desk/internal/cursorbundle/
+    - containers/
+    - docs/milestone-adoption.md
+    - plugins/assay/paired-versions.yaml
+    - spec/milestone-v1.md
+    - spec/brief-v1.md
+    - changelog/milestone-support-14.md
+    - statusgen/testdata/milestone-support/14-mutations.json
+    - Makefile
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap ''rm -f "$milestone_verify_out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestMilestoneBundleCompat$'' ./cmd/deskinstall/... > "$milestone_verify_out" && grep -q -- ''--- PASS: TestMilestoneBundleCompat '' "$milestone_verify_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and named PASS; actual temporary candidate/adopter paths verify supported pairs and zero writes on incompatible readers; missing sibling module/unsupported feature fails.
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd statusgen && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap ''rm -f "$milestone_verify_out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestMilestoneTwoRootPilot$'' . > "$milestone_verify_out" && grep -q -- ''--- PASS: TestMilestoneTwoRootPilot '' "$milestone_verify_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and named PASS; actual CLI fixtures cover consumer-preserving split, missing receipt, legacy regression, exact versions and incomplete coverage; planted alias duplication/blanket gate or false acceptance fails.
+  - id: F2
+    class: model
+    target: 'Does check 2 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 2: planted alias duplication/blanket gate or false acceptance fails. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 14 — Qualify the two-binary rollout and prepare release adoption
@@ -94,10 +124,6 @@ Consume only delivered prerequisite APIs at reviewed revisions. Shared core func
 
 The following named tests, fixtures and executable mutation maps are FUTURE DELIVERABLES. They are not authoring-time results. Each test must exercise the production entrypoint/API named in Task and fail under its stated wrong-but-plausible mutation. A named PASS guard prevents an absent `-run` target from appearing green. Record concrete mutation commands in this brief's declared mutation manifest; no test may prove completion by file existence alone.
 
-| # | Class | Shell | Command | Expect |
-|---|---|---|---|---|
-| 1 | check:ci +flow +mutation | sh | `(cd tools/desk && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap 'rm -f "$milestone_verify_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestMilestoneBundleCompat$' ./cmd/deskinstall/... > "$milestone_verify_out" && grep -q -- '--- PASS: TestMilestoneBundleCompat ' "$milestone_verify_out")` | exit 0 and named PASS; actual temporary candidate/adopter paths verify supported pairs and zero writes on incompatible readers; missing sibling module/unsupported feature fails. |
-| 2 | check:ci +flow +mutation | sh | `(cd statusgen && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap 'rm -f "$milestone_verify_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestMilestoneTwoRootPilot$' . > "$milestone_verify_out" && grep -q -- '--- PASS: TestMilestoneTwoRootPilot ' "$milestone_verify_out")` | exit 0 and named PASS; actual CLI fixtures cover consumer-preserving split, missing receipt, legacy regression, exact versions and incomplete coverage; planted alias duplication/blanket gate or false acceptance fails. |
 
 ## Pre-mortem and dispatch check
 

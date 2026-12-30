@@ -1,0 +1,24 @@
+# What all checks together may use, and what one container may. Size them for the site:
+# -max-active runs must fit inside the quota.
+apiVersion: v1
+kind: ResourceQuota
+metadata: {name: verify-checks, namespace: verify-checks}
+spec:
+  hard:
+    pods: "6"
+    persistentvolumeclaims: "4"
+    requests.storage: 40Gi
+    limits.memory: 24Gi
+    requests.cpu: "8"
+---
+apiVersion: v1
+kind: LimitRange
+metadata: {name: verify-checks, namespace: verify-checks}
+spec:
+  limits:
+    - type: Container
+      # Disk covers a witness's two 5Gi scratch volumes and its log. Without it a check that
+      # prints without end fills the node.
+      default: {cpu: "4", memory: 1Gi, ephemeral-storage: 12Gi}
+      defaultRequest: {cpu: 100m, memory: 256Mi, ephemeral-storage: 256Mi}
+      max: {cpu: "4", memory: 8Gi, ephemeral-storage: 12Gi}

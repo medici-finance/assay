@@ -36,6 +36,49 @@ consumers:
 - 'standing desk bindings: follow-up graph-execution/27'
 version: 2
 id: 64e79118-7a61-43d3-b9a8-5ec8aed75ea7
+files:
+    - loopadmin/runner/
+    - loopadmin/testdata/runner/
+    - spec/loop-admin-runner-v1.md
+    - schemas/loop-admin-runner-v1.json
+    - loopadmin/README.md
+    - changelog/graph-execution-20-runner-contract.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd loopadmin && routing_out=$(mktemp) && trap ''rm -f "$routing_out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestRunnerConformanceUnknownLaunch$" ./... > "$routing_out" && grep -q -- "--- PASS: TestRunnerConformanceUnknownLaunch " "$routing_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; unknown launch requires reconcile and cannot create a concurrent replacement; mutation: map a lost launch acknowledgment to definite failure — the named test must fail'
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd loopadmin && routing_out=$(mktemp) && trap ''rm -f "$routing_out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestRunnerConformanceLateResultDenied$" ./... > "$routing_out" && grep -q -- "--- PASS: TestRunnerConformanceLateResultDenied " "$routing_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; fenced generation cannot be accepted even when its result is well formed; mutation: skip the generation fence when accepting a result — the named test must fail'
+  - id: "3"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd loopadmin && routing_out=$(mktemp) && trap ''rm -f "$routing_out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestRunnerConformanceCredentialAndUsage$" ./... > "$routing_out" && grep -q -- "--- PASS: TestRunnerConformanceCredentialAndUsage " "$routing_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; secrets are rejected and missing usage remains unknown; mutation: default missing usage to zero — the named test must fail'
+  - id: "4"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd loopadmin && routing_out=$(mktemp) && trap ''rm -f "$routing_out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestRunnerBothModesWithoutGraph$" ./... > "$routing_out" && grep -q -- "--- PASS: TestRunnerBothModesWithoutGraph " "$routing_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; standing-desk request works with no graph fields; workflow-stage request missing canonical references is refused; shared mandatory capability checks reject both modes; mutation: make canonical work references optional in workflow-stage mode — the named test must fail'
+  - id: "5"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd loopadmin && routing_out=$(mktemp) && trap ''rm -f "$routing_out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestRunnerCallerRecheck$" ./... > "$routing_out" && grep -q -- "--- PASS: TestRunnerCallerRecheck " "$routing_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; with the contract''s generation fence bypassed, a fenced attempt''s well-formed result reported as success is refused by the caller''s own claim-generation check; mutation: accept the result in the caller without rechecking its claim generation — the named test must fail'
 ---
 
 # Brief 20 — Shared loop-admin runner protocol and offline conformance kit
@@ -120,13 +163,6 @@ Add `loopadmin/go.mod` (planned) and `.github/workflows/loopadmin.yml` (planned)
 
 ## Verify
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow +mutation | `(cd loopadmin && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestRunnerConformanceUnknownLaunch$" ./... > "$routing_out" && grep -q -- "--- PASS: TestRunnerConformanceUnknownLaunch " "$routing_out")` | exit 0; named PASS; unknown launch requires reconcile and cannot create a concurrent replacement; mutation: map a lost launch acknowledgment to definite failure — the named test must fail |
-| 2 | check:ci +flow +mutation | `(cd loopadmin && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestRunnerConformanceLateResultDenied$" ./... > "$routing_out" && grep -q -- "--- PASS: TestRunnerConformanceLateResultDenied " "$routing_out")` | exit 0; named PASS; fenced generation cannot be accepted even when its result is well formed; mutation: skip the generation fence when accepting a result — the named test must fail |
-| 3 | check:ci +flow +mutation | `(cd loopadmin && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestRunnerConformanceCredentialAndUsage$" ./... > "$routing_out" && grep -q -- "--- PASS: TestRunnerConformanceCredentialAndUsage " "$routing_out")` | exit 0; named PASS; secrets are rejected and missing usage remains unknown; mutation: default missing usage to zero — the named test must fail |
-| 4 | check:ci +flow +mutation | `(cd loopadmin && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestRunnerBothModesWithoutGraph$" ./... > "$routing_out" && grep -q -- "--- PASS: TestRunnerBothModesWithoutGraph " "$routing_out")` | exit 0; named PASS; standing-desk request works with no graph fields; workflow-stage request missing canonical references is refused; shared mandatory capability checks reject both modes; mutation: make canonical work references optional in workflow-stage mode — the named test must fail |
-| 5 | check:ci +flow +mutation | `(cd loopadmin && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestRunnerCallerRecheck$" ./... > "$routing_out" && grep -q -- "--- PASS: TestRunnerCallerRecheck " "$routing_out")` | exit 0; named PASS; with the contract's generation fence bypassed, a fenced attempt's well-formed result reported as success is refused by the caller's own claim-generation check; mutation: accept the result in the caller without rechecking its claim generation — the named test must fail |
 
 ## Pre-mortem and dispatch checks
 
@@ -140,13 +176,6 @@ The plausible wrong implementations are the negative cases named in Verify: stal
 
 Subject: merged main d18adcd974d1 (git HEAD equals the forge API main head), loopadmin module landed by #2082. Each row ran its brief command verbatim from the loopadmin module directory with GOWORK=off. Test names are abbreviated below: TRC stands for TestRunnerConformance and TR for TestRunner. Host: darwin/arm64, go1.27.1. Linux witness: golang:1.25-bookworm (go1.25.14), network none, read-only mount.
 
-| # | Command | Expected | Observed | Date / Runner |
-|---|---|---|---|---|
-| 1 | Verify row 1 command (go test -run the TRC UnknownLaunch test, grep for its named PASS) | exit 0; named PASS; lost ack mapped to definite failure turns it red | exit 0; `--- PASS: TRC UnknownLaunch`. Mutation map entry (lost ack read as definite failure) KILLED. Independent mutation (every adapter Start error becomes definite failure) KILLED: the test reports that a lost ack got launch definitely failed, wanting reconcile required | 2026-10-03 assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 2 | Verify row 2 command (TRC LateResultDenied) | exit 0; named PASS; skipping the generation fence turns it red | exit 0; `--- PASS: TRC LateResultDenied`. Map entry (fence compare replaced by false) KILLED. Independent mutation (fence compare weakened from not-equal to less-than, so an older attempt passes) KILLED: late output from a fenced attempt got nil, wanting the fenced-generation refusal | 2026-10-03 assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 3 | Verify row 3 command (TRC CredentialAndUsage) | exit 0; named PASS; missing usage defaulted to zero turns it red | exit 0; `--- PASS: TRC CredentialAndUsage`. Map entry (usage sum treats a nil figure as 0) KILLED. Independent mutation at a different site (the observation reading step maps a nil figure to 0) KILLED: missing cost must stay unknown, got known=true | 2026-10-03 assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 4 | Verify row 4 command (TR BothModesWithoutGraph) | exit 0; named PASS; optional workflow references turn it red | exit 0; `--- PASS: TR BothModesWithoutGraph`. Map entry (workflow reference check disabled) KILLED. Independent mutation (only the work ID required, node and attempt IDs dropped) KILLED: a workflow request missing a canonical reference was not refused with the references error | 2026-10-03 assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 5 | Verify row 5 command (TR CallerRecheck) | exit 0; named PASS; caller accepting without the claim recheck turns it red | exit 0; `--- PASS: TR CallerRecheck`. Map entry (caller recheck replaced by false) KILLED. Independent mutation (caller recheck weakened from not-equal to less-than) KILLED: the caller's own claim-generation check must refuse the fenced result, got nil | 2026-10-03 assay-verifier-app[bot] (on-behalf-of human:ian) |
 
 Supporting checks, same subject:
 - Implementer mutation gate (go run ./mutate -map testdata/mutations.json, run in a scratch copy): exit 0, 196 of 196 mutations KILLED, none survived or errored.
@@ -168,13 +197,6 @@ Risk-bearing value: the trigger did not fire. Risk metadata is present and every
 
 Subject: merged main 91f04b81ba064394aa121a4940cf11a138b55402 (fetched 2026-10-07; the loopadmin module, spec, schema and staged workflow are byte-identical to the 2026-10-03 subject d18adcd974d1). Each row ran its brief command verbatim from the repo root with GOWORK=off. Host: darwin/arm64, go1.27.1. Linux witness: golang:1.25-bookworm (go1.25.14), network none, read-only mount of a scratch clone at the same head.
 
-| # | Command | Expected | Observed | Date | Runner |
-|---|---|---|---|---|---|
-| 1 | `(cd loopadmin && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestRunnerConformanceUnknownLaunch$" ./... > "$routing_out" && grep -q -- "--- PASS: TestRunnerConformanceUnknownLaunch " "$routing_out")` | exit 0; named PASS; lost ack mapped to definite failure turns it red | exit 0; named PASS line present (UnknownLaunch case, 0.00s). Map mutation (lost ack read as definite failure) KILLED. Independent mutation (held-authority guard disabled, so a replacement can launch beside an unknown attempt) KILLED | 2026-10-07 | assay-verifier-app[bot] @ 91f04b81ba06 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd loopadmin && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestRunnerConformanceLateResultDenied$" ./... > "$routing_out" && grep -q -- "--- PASS: TestRunnerConformanceLateResultDenied " "$routing_out")` | exit 0; named PASS; skipping the generation fence turns it red | exit 0; named PASS line present (LateResultDenied case). Map mutation (fence compare replaced by false) KILLED. Independent mutation (fence compare fires only when the fence reads zero) KILLED with: late output from a fenced attempt: got nil, want runner: result is from a fenced authority generation | 2026-10-07 | assay-verifier-app[bot] @ 91f04b81ba06 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd loopadmin && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestRunnerConformanceCredentialAndUsage$" ./... > "$routing_out" && grep -q -- "--- PASS: TestRunnerConformanceCredentialAndUsage " "$routing_out")` | exit 0; named PASS; missing usage defaulted to zero turns it red | exit 0; named PASS line present (CredentialAndUsage case). Map mutations (usage sum treats a nil figure as 0; credential pattern match always says no) both KILLED. Independent mutation (Add sums cost with an unknown side read as zero) KILLED | 2026-10-07 | assay-verifier-app[bot] @ 91f04b81ba06 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd loopadmin && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestRunnerBothModesWithoutGraph$" ./... > "$routing_out" && grep -q -- "--- PASS: TestRunnerBothModesWithoutGraph " "$routing_out")` | exit 0; named PASS; optional workflow references turn it red | exit 0; named PASS line present (BothModesWithoutGraph case). Map mutation (workflow reference check disabled) KILLED. Independent mutation (attempt id alone dropped from the workflow reference check) KILLED | 2026-10-07 | assay-verifier-app[bot] @ 91f04b81ba06 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `(cd loopadmin && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestRunnerCallerRecheck$" ./... > "$routing_out" && grep -q -- "--- PASS: TestRunnerCallerRecheck " "$routing_out")` | exit 0; named PASS; caller accepting without the claim recheck turns it red | exit 0; named PASS line present (CallerRecheck case). Map mutation (caller recheck replaced by false) KILLED. Independent mutation (caller reads the generation from the accepted result instead of its own claim record) KILLED with: the caller's own claim-generation check must refuse the fenced result, got nil | 2026-10-07 | assay-verifier-app[bot] @ 91f04b81ba06 (on-behalf-of human:ian) (forge-identity) |
 
 Supporting checks, same subject:
 - Implementer mutation gate (go run ./mutate -map testdata/mutations.json from the loopadmin directory; the gate copies the module to a temp dir per entry and counts a build failure as an error, never a kill): exit 0, 196 of 196 KILLED, none survived or errored.
@@ -202,13 +224,6 @@ Verification-Attestation: medici-finance/assay#2599 run=9be0fd70ead45fd7d4d7fc58
 
 Each row's command was taken character for character from the Verify table and run with bash from the repo root of the home. Host: darwin/arm64, go1.27.1, git 2.56.0. Each row also got a diagnostic rerun with GIT_CONFIG_GLOBAL=/dev/null and GIT_CONFIG_NOSYSTEM=1, so that host git signing config could not affect it. Both runs gave the same result on every row.
 
-| # | Command | Expected | Observed | Date | Runner |
-|---|---|---|---|---|---|
-| 1 | `(cd loopadmin && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestRunnerConformanceUnknownLaunch$" ./... > "$routing_out" && grep -q -- "--- PASS: TestRunnerConformanceUnknownLaunch " "$routing_out")` | exit 0; named PASS; lost ack mapped to definite failure turns it red | as written: exit 0, named PASS line present (UnknownLaunch, 0.00s); diagnostic rerun without global git config: exit 0. Map mutation (lost ack read as definite failure) KILLED. Independent mutation IND-1 (the ack-lost branch deletes the held authority before it returns reconcile-required) KILLED with: concurrent replacement under the same authority: got nil, want runner: unknown or unfinished launch requires reconcile | 2026-10-11 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| 2 | `(cd loopadmin && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestRunnerConformanceLateResultDenied$" ./... > "$routing_out" && grep -q -- "--- PASS: TestRunnerConformanceLateResultDenied " "$routing_out")` | exit 0; named PASS; skipping the generation fence turns it red | as written: exit 0, named PASS line present (LateResultDenied); diagnostic rerun: exit 0. Map mutation (fence compare replaced by false) KILLED. Independent mutation IND-2 (the fence reads the attempt's own generation instead of calling the caller's Fence, so the fence trusts the attempt's word) KILLED with: late output from a fenced attempt: got nil, want runner: result is from a fenced authority generation | 2026-10-11 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| 3 | `(cd loopadmin && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestRunnerConformanceCredentialAndUsage$" ./... > "$routing_out" && grep -q -- "--- PASS: TestRunnerConformanceCredentialAndUsage " "$routing_out")` | exit 0; named PASS; missing usage defaulted to zero turns it red | as written: exit 0, named PASS line present (CredentialAndUsage); diagnostic rerun: exit 0. Map mutations (usage sum treats a nil figure as 0; credential pattern match always says no) both KILLED. Independent mutation IND-3 (Usage.Complete reports known when any one figure is known) KILLED with: missing cost must stay unknown, got CostMicros nil known=true | 2026-10-11 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| 4 | `(cd loopadmin && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestRunnerBothModesWithoutGraph$" ./... > "$routing_out" && grep -q -- "--- PASS: TestRunnerBothModesWithoutGraph " "$routing_out")` | exit 0; named PASS; optional workflow references turn it red | as written: exit 0, named PASS line present (BothModesWithoutGraph); diagnostic rerun: exit 0. Map mutation (workflow reference check disabled) KILLED. Independent mutation IND-4 (a workflow-stage request with no work block at all is admitted; only a partly filled block is checked) KILLED with: workflow request with no references: got reconcile-required, want runner: references do not match execution mode | 2026-10-11 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| 5 | `(cd loopadmin && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestRunnerCallerRecheck$" ./... > "$routing_out" && grep -q -- "--- PASS: TestRunnerCallerRecheck " "$routing_out")` | exit 0; named PASS; caller accepting without the claim recheck turns it red | as written: exit 0, named PASS line present (CallerRecheck); diagnostic rerun: exit 0. Map mutation (caller recheck replaced by false) KILLED. Independent mutation IND-5 (the reference caller overwrites its own claim record with the accepted result's generation before it rechecks) KILLED with: the caller's own claim-generation check must refuse the fenced result, got nil | 2026-10-11 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
 
 Supporting checks, same subject:
 - Implementer mutation gate: go run ./mutate -map testdata/mutations.json from the loopadmin directory, with TMPDIR set to a verifier scratch directory outside the home. Exit 0; 196 of 196 KILLED; none survived or errored. Both scratch TMPDIRs were empty afterwards, so the #2506 per-run GOCACHE quarantine removed its cache as designed.
@@ -235,13 +250,6 @@ Verification-Attestation: medici-finance/assay#2896 run=af935d658fa5c965ec966e55
 
 Each row's command was copied character for character from the Verify table and run with bash from the repo root of the home, with TMPDIR set to verifier scratch outside the home. Host: darwin/arm64, go1.27.2, git 2.56.0. The home was clean afterwards.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---|---|---|---|---|
-| 1 | `(cd loopadmin && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestRunnerConformanceUnknownLaunch$" ./... > "$routing_out" && grep -q -- "--- PASS: TestRunnerConformanceUnknownLaunch " "$routing_out")` | pass exit=0 | exit 0; named PASS line present (UnknownLaunch case, 0.00s). Map mutation (lost ack read as definite failure) KILLED. Independent mutation IND-A (an unknown invocation no longer counts as holding its authority) KILLED | 2026-10-14 | assay-verifier-app[bot] @ 0cb90058470f (on-behalf-of human:ian) (git-config) |
-| 2 | `(cd loopadmin && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestRunnerConformanceLateResultDenied$" ./... > "$routing_out" && grep -q -- "--- PASS: TestRunnerConformanceLateResultDenied " "$routing_out")` | pass exit=0 | exit 0; named PASS line present (LateResultDenied case, 0.00s). Map mutation (fence compare replaced by false) KILLED. Independent mutation IND-B (the fence tolerates one generation of drift: refuses only when current exceeds the attempt by more than one) KILLED | 2026-10-14 | assay-verifier-app[bot] @ 0cb90058470f (on-behalf-of human:ian) (git-config) |
-| 3 | `(cd loopadmin && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestRunnerConformanceCredentialAndUsage$" ./... > "$routing_out" && grep -q -- "--- PASS: TestRunnerConformanceCredentialAndUsage " "$routing_out")` | pass exit=0 | exit 0; named PASS line present (CredentialAndUsage case, 0.00s). Map mutations (missing usage defaulted to zero; credential pattern match always says no) both KILLED. Independent mutation IND-C (acceptance reports usage known when input tokens alone are known) KILLED | 2026-10-14 | assay-verifier-app[bot] @ 0cb90058470f (on-behalf-of human:ian) (git-config) |
-| 4 | `(cd loopadmin && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestRunnerBothModesWithoutGraph$" ./... > "$routing_out" && grep -q -- "--- PASS: TestRunnerBothModesWithoutGraph " "$routing_out")` | pass exit=0 | exit 0; named PASS line present (BothModesWithoutGraph case, 0.00s). Map mutation (workflow reference check disabled) KILLED. Independent mutation IND-D (workflow references refused only when all three are blank together) KILLED | 2026-10-14 | assay-verifier-app[bot] @ 0cb90058470f (on-behalf-of human:ian) (git-config) |
-| 5 | `(cd loopadmin && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestRunnerCallerRecheck$" ./... > "$routing_out" && grep -q -- "--- PASS: TestRunnerCallerRecheck " "$routing_out")` | pass exit=0 | exit 0; named PASS line present (CallerRecheck case, 0.00s). Map mutation (caller accepts without its claim recheck) KILLED. Independent mutation IND-E (the reference caller tolerates one generation of drift between its claim and the result) KILLED | 2026-10-14 | assay-verifier-app[bot] @ 0cb90058470f (on-behalf-of human:ian) (git-config) |
 
 Supporting checks, same subject:
 - Implementer mutation gate: go run ./mutate -map testdata/mutations.json from the loopadmin directory of a no-hardlinks scratch clone at this head, TMPDIR in verifier scratch. Exit 0; 196 of 196 KILLED; none survived or errored.
@@ -268,13 +276,6 @@ Subject: merged main 3d29dd923ab71561ad9a0fc7eec3965367587f76, a detached home c
 
 Verification-Attestation: medici-finance/assay#3555 run=1fb61b2f5760b856bf6c167fc45a01731c4f78f95f8a5005cf0969cc6e61f74b source=3d29dd923ab71561ad9a0fc7eec3965367587f76 brief=docs/streams/graph-execution/brief-20-runner-contract.md model=claude-opus-5-5 tier=strong
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd loopadmin && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestRunnerConformanceUnknownLaunch$" ./... > "$routing_out" && grep -q -- "--- PASS: TestRunnerConformanceUnknownLaunch " "$routing_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-19 | assay-verifier-app[bot] @ 3d29dd923ab7 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd loopadmin && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestRunnerConformanceLateResultDenied$" ./... > "$routing_out" && grep -q -- "--- PASS: TestRunnerConformanceLateResultDenied " "$routing_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-19 | assay-verifier-app[bot] @ 3d29dd923ab7 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd loopadmin && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestRunnerConformanceCredentialAndUsage$" ./... > "$routing_out" && grep -q -- "--- PASS: TestRunnerConformanceCredentialAndUsage " "$routing_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-19 | assay-verifier-app[bot] @ 3d29dd923ab7 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd loopadmin && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestRunnerBothModesWithoutGraph$" ./... > "$routing_out" && grep -q -- "--- PASS: TestRunnerBothModesWithoutGraph " "$routing_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-19 | assay-verifier-app[bot] @ 3d29dd923ab7 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `(cd loopadmin && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestRunnerCallerRecheck$" ./... > "$routing_out" && grep -q -- "--- PASS: TestRunnerCallerRecheck " "$routing_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-19 | assay-verifier-app[bot] @ 3d29dd923ab7 (on-behalf-of human:ian) (forge-identity) |
 
 The substance is the 2026-10-14 by-hand Evidence block above at merged main 0cb90058470f: all 5 Verify rows exit 0 with their named PASS and every map and independent mutation killed, held only on the execution environment.
 
@@ -286,13 +287,6 @@ Subject: merged main b73d90d774fca8aec8974ef410da63ebcb10eece, a detached home c
 
 Verification-Attestation: medici-finance/assay#3605 run=139baab1c8ae750cbe8aba2fdb29b3982fa5427b9682068172a23d7df1faac7b source=b73d90d774fca8aec8974ef410da63ebcb10eece brief=docs/streams/graph-execution/brief-20-runner-contract.md model=claude-opus-5-5 tier=strong
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd loopadmin && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestRunnerConformanceUnknownLaunch$" ./... > "$routing_out" && grep -q -- "--- PASS: TestRunnerConformanceUnknownLaunch " "$routing_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-20 | assay-verifier-app[bot] @ b73d90d774fc (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd loopadmin && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestRunnerConformanceLateResultDenied$" ./... > "$routing_out" && grep -q -- "--- PASS: TestRunnerConformanceLateResultDenied " "$routing_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-20 | assay-verifier-app[bot] @ b73d90d774fc (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd loopadmin && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestRunnerConformanceCredentialAndUsage$" ./... > "$routing_out" && grep -q -- "--- PASS: TestRunnerConformanceCredentialAndUsage " "$routing_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-20 | assay-verifier-app[bot] @ b73d90d774fc (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd loopadmin && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestRunnerBothModesWithoutGraph$" ./... > "$routing_out" && grep -q -- "--- PASS: TestRunnerBothModesWithoutGraph " "$routing_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-20 | assay-verifier-app[bot] @ b73d90d774fc (on-behalf-of human:ian) (forge-identity) |
-| 5 | `(cd loopadmin && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestRunnerCallerRecheck$" ./... > "$routing_out" && grep -q -- "--- PASS: TestRunnerCallerRecheck " "$routing_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-20 | assay-verifier-app[bot] @ b73d90d774fc (on-behalf-of human:ian) (forge-identity) |
 
 The substance is the 2026-10-14 by-hand Evidence block above at merged main 0cb90058470f: all 5 Verify rows exit 0 with their named PASS and every map and independent mutation killed, held then only on the execution environment.
 

@@ -160,3 +160,31 @@ func TestWakeRepoSourceStreamlessCheckout(t *testing.T) {
 		t.Fatal("an unconfigured deliverable checkout must stay could-not-check")
 	}
 }
+
+// The admitted checkout stands before the operator's own of the same repository, and every other
+// one that the operator named is there too, each by a path that holds in any directory.
+func TestNeighbourRoots(t *testing.T) {
+	twoSiblingRoster(t)
+	here, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name, roots, checkouts, repo, dir, want string
+		bad                                     bool
+	}{
+		{name: "nothing is named"},
+		{name: "only the admitted one", repo: "example-org/one", dir: "/admitted/one", want: "example-org/one=/admitted/one"},
+		{name: "in place of the operator's", roots: "example-org/tracking=/t,example-org/one=/desk/one", repo: "Example-Org/One", dir: "/admitted/one",
+			want: "Example-Org/One=/admitted/one,example-org/tracking=/t"},
+		{name: "both lists", roots: "example-org/tracking=/t", checkouts: "example-org/one=../one", want: "example-org/tracking=/t,example-org/one=" + filepath.Join(here, "../one")},
+		{name: "a path that cannot be said", repo: "example-org/one", dir: "/a,b", bad: true},
+		{name: "a list that does not read", checkouts: "example-org/one", bad: true},
+	} {
+		t.Setenv(RootsEnv, c.roots)
+		t.Setenv(CheckoutsEnv, c.checkouts)
+		if got, err := NeighbourRoots(c.repo, c.dir); got != c.want || (err != nil) != c.bad {
+			t.Errorf("%s: %q, %v", c.name, got, err)
+		}
+	}
+}

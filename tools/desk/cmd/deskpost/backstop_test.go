@@ -161,8 +161,33 @@ func TestReadyBlockedReqUnread(t *testing.T) {
 	assertReadyBlockedReverted(t, f, code, errBuf, "could not be read")
 }
 
-// Every requirement met: the BLOCKED read is the viewer-relative case. The PR stays ready with
-// one could-not-check comment (#6508).
+// pushClosedJSON answers the push-restriction read: a list of who may push that does not name
+// the reading App.
+const pushClosedJSON = `{"data":{"viewer":{"login":"assay-reviewer-app[bot]"},"repository":{"pullRequest":{"baseRef":` +
+	`{"branchProtectionRule":{"restrictsPushes":true,"pushAllowances":{"totalCount":1,"nodes":[{"actor":` +
+	`{"__typename":"User"}}]}}}}}}}`
+
+// Every requirement met and the list of who may push read without this App on it: the PR stays
+// ready, stderr says why the forge reports BLOCKED, and nothing is posted.
+func TestReadyBlockedExplained(t *testing.T) {
+	fakeBackstopClock(t)
+	f, errBuf := setupFake(t)
+	f.reviews = []reviewInfo{appReview("APPROVED", testHead, okReviewBody)}
+	f.status = greenStatus()
+	f.mergeStates = []string{"blocked"}
+	f.mergeReqJSON = mergeReqJSON(t, testHead, "MERGEABLE", "APPROVED", [2]string{"build-test", "SUCCESS"})
+	f.pushJSON = pushClosedJSON
+	code := run(readyArgs(exampleRepo))
+	if code != 0 || f.flips != 1 || f.converts != 0 || len(bodies(f)) != 0 {
+		t.Fatalf("exit=%d flips=%d converts=%d comments=%q, want 0/1/0/none\n%s", code, f.flips, f.converts, bodies(f), errBuf)
+	}
+	if !strings.Contains(errBuf.String(), "not on the base branch's list of who may push") {
+		t.Errorf("stderr does not say why the forge reports BLOCKED:\n%s", errBuf)
+	}
+}
+
+// Every requirement met and the push restriction unread: the PR stays ready with one plain
+// comment (#6508).
 //
 // regression: #6508
 func TestReadyBlockedAllMet(t *testing.T) {
@@ -172,8 +197,8 @@ func TestReadyBlockedAllMet(t *testing.T) {
 			code, f.converts, f.mergeReads, f.mergeReqReads, errBuf)
 	}
 	cs := bodies(f)
-	if len(cs) != 1 || !strings.Contains(cs[0], "Could not check") || !strings.Contains(cs[0], "BLOCKED") {
-		t.Errorf("comments = %q, want ONE could-not-check comment naming BLOCKED", cs)
+	if len(cs) != 1 || !strings.HasPrefix(cs[0], "Ready to merge at head ") {
+		t.Errorf("comments = %q, want ONE plain ready comment", cs)
 	}
 	if !strings.Contains(errBuf.String(), "could-not-verify") {
 		t.Errorf("no could-not-verify notice on stderr:\n%s", errBuf)

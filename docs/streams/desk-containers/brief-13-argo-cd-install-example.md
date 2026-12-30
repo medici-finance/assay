@@ -25,6 +25,80 @@ sources:
 domain: complicated
 consumers:
   - "docs/docker.md (Kubernetes section gains a one-line pointer to docs/install-argocd.md): follow-up desk-containers/13 (this brief; flips to fixed-here when the implementation edits the path)"
+files:
+    - examples/gitops/argocd/overlay/kustomization.yaml
+    - examples/gitops/argocd/application.yaml
+    - examples/gitops/argocd/appproject.yaml
+    - examples/gitops/check.sh
+    - docs/install-argocd.md
+    - docs/docker.md
+    - changelog/desk-containers-13-argocd-example.md
+checks:
+  - id: "1"
+    class: host
+    run: sh examples/gitops/check.sh
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the example overlay builds against this tree's base and component
+  - id: "2"
+    class: host
+    tags: [dereference]
+    run: kubeconform -strict -summary -schema-location default -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' examples/gitops/argocd/application.yaml examples/gitops/argocd/appproject.yaml
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: both resources validate against Argo CD's published CRD schema
+  - id: "3"
+    class: host
+    run: grep -c -E 'ref=v[0-9]+\.[0-9]+\.[0-9]+' examples/gitops/argocd/overlay/kustomization.yaml
+    expect:
+      - {kind: stdout, op: '>=', value: "1"}
+    text: ≥ 1 — the base is pinned to a release tag
+  - id: "4"
+    class: host
+    run: 'grep -c -e ''ref=main'' -e ''ref=HEAD'' -e ''targetRevision: main'' -e ''targetRevision: HEAD'' examples/gitops/argocd/overlay/kustomization.yaml examples/gitops/argocd/application.yaml; test $? -eq 1'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: nothing tracks a moving branch
+  - id: "5"
+    class: host
+    tags: [dereference]
+    run: t=$(grep -oE 'ref=v[0-9]+\.[0-9]+\.[0-9]+' examples/gitops/argocd/overlay/kustomization.yaml | head -1 | cut -d= -f2); git fetch -q origin tag "$t" && git cat-file -e "$t:containers/k8s/kustomization.yaml"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    needs: [network]
+    text: the pinned tag exists and contains the base (could-not-check before the first release that ships it)
+  - id: "6"
+    class: host
+    run: grep -c -e 'ghs_' -e 'ghp_' -e 'github_pat_' -e 'sk-ant-' -e 'PRIVATE KEY' $(find examples/gitops -type f) docs/install-argocd.md; test $? -eq 1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: no credential-shaped value
+  - id: "7"
+    class: host
+    run: statusgen --root . --lint
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: including link checks on the new doc and pointer
+  - id: 7a
+    class: host
+    run: statusgen --root . --consumers --brief desk-containers/13
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the `consumers:` routing holds against the branch diff
+  - id: "8"
+    class: model
+    tags: [flow]
+    target: 'In a throwaway `kind` cluster: install Argo CD at the version the doc names, create the two Secrets with fake values, apply the AppProject and an Application pointed at a local copy of the example overlay, and wait for sync'
+    text: |-
+      What to look at: In a throwaway `kind` cluster: install Argo CD at the version the doc names, create both Secrets with fake values, apply the AppProject and an Application pointed at a local copy of the example overlay, wait for sync. Pass: the Application reports `Synced` and the namespace holds five CronJobs; both `kubectl get` outputs are recorded. No docker: could not check.
+      the Application reports `Synced` and the namespace holds five CronJobs. Record `kubectl get applications` and `kubectl get cronjobs` output. No docker → could-not-check.
+  - id: "9"
+    class: model
+    tags: [dereference]
+    target: Follow `docs/install-argocd.md` (planned) literally, as a reader, against the row-8 cluster
+    text: |-
+      What to look at: Follow `docs/install-argocd.md` literally against the row 8 cluster. Pass: every command in it runs as written and no step needs knowledge the doc does not give; any such step is quoted and fails the row.
+      every command in the doc runs as written. A step that needs knowledge not in the doc is a failure, quoted in Evidence.
 ---
 
 # Brief 13 — Argo CD install example
@@ -61,18 +135,6 @@ facts:
 4. Add the pointer line to `docs/docker.md`, and write the changelog fragment.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check | `sh examples/gitops/check.sh` | exit 0 — the example overlay builds against this tree's base and component |
-| 2 | check +dereference | `kubeconform -strict -summary -schema-location default -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' examples/gitops/argocd/application.yaml examples/gitops/argocd/appproject.yaml` | exit 0 — both resources validate against Argo CD's published CRD schema |
-| 3 | check | `grep -c -E 'ref=v[0-9]+\.[0-9]+\.[0-9]+' examples/gitops/argocd/overlay/kustomization.yaml` | ≥ 1 — the base is pinned to a release tag |
-| 4 | check | `grep -c -e 'ref=main' -e 'ref=HEAD' -e 'targetRevision: main' -e 'targetRevision: HEAD' examples/gitops/argocd/overlay/kustomization.yaml examples/gitops/argocd/application.yaml; test $? -eq 1` | exit 0 — nothing tracks a moving branch |
-| 5 | check +dereference | `t=$(grep -oE 'ref=v[0-9]+\.[0-9]+\.[0-9]+' examples/gitops/argocd/overlay/kustomization.yaml \| head -1 \| cut -d= -f2); git fetch -q origin tag "$t" && git cat-file -e "$t:containers/k8s/kustomization.yaml"` | exit 0 — the pinned tag exists and contains the base (could-not-check before the first release that ships it) |
-| 6 | check | `grep -c -e 'ghs_' -e 'ghp_' -e 'github_pat_' -e 'sk-ant-' -e 'PRIVATE KEY' $(find examples/gitops -type f) docs/install-argocd.md; test $? -eq 1` | exit 0 — no credential-shaped value |
-| 7 | check | `statusgen --root . --lint` | exit 0 — including link checks on the new doc and pointer |
-| 7a | check | `statusgen --root . --consumers --brief desk-containers/13` | exit 0 — the `consumers:` routing holds against the branch diff |
-| 8 | gate:model +flow | In a throwaway `kind` cluster: install Argo CD at the version the doc names, create the two Secrets with fake values, apply the AppProject and an Application pointed at a local copy of the example overlay, and wait for sync | the Application reports `Synced` and the namespace holds five CronJobs. Record `kubectl get applications` and `kubectl get cronjobs` output. No docker → could-not-check. |
-| 9 | gate:model +dereference | Follow `docs/install-argocd.md` (planned) literally, as a reader, against the row-8 cluster | every command in the doc runs as written. A step that needs knowledge not in the doc is a failure, quoted in Evidence. |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item

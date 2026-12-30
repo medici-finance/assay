@@ -5,8 +5,12 @@ import (
 	"testing"
 
 	"github.com/medici-finance/assay/tools/desk/internal/gitquiet"
+	"github.com/medici-finance/assay/tools/desk/internal/installtest"
 )
 
 // TestMain stops git's automatic background maintenance in every repository these tests
 // create, so a detached repack cannot race t.TempDir's cleanup (see package gitquiet).
-func TestMain(m *testing.M) { os.Exit(gitquiet.Run(m)) }
+func TestMain(m *testing.M) {
+	systemGit = installtest.Git
+	os.Exit(gitquiet.Run(m))
+}

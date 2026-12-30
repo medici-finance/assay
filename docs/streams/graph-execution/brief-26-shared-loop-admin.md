@@ -66,6 +66,193 @@ consumers:
 - 'drainloop/ instance-generation work records and role pacing estimate: follow-up graph-execution/26 (desk-instance follow-on from completed graph-execution/16; flips to fixed-here when the implementation edits the path)'
 version: 13
 id: bcbee0b0-8f12-4e7a-b028-0637b2bab0c3
+files:
+    - loopadmin/supervisor/
+    - loopadmin/process/
+    - tools/desk/internal/cellprocess/
+    - tools/desk/cmd/cellctl/cadence.go
+    - tools/desk/go.mod
+    - tools/desk/go.sum
+    - tools/desk/internal/forgeban/allowlist.go
+    - tools/desk/internal/deskkit/forge_surface_test.go
+    - docs/cellctl-cadence.md
+    - loopadmin/journal/
+    - loopadmin/control/
+    - loopadmin/cmd/loop-admin/
+    - loopadmin/testdata/supervisor/
+    - loopadmin/README.md
+    - docs/loop-admin.md
+    - .github/workflows/loopadmin.yml
+    - changelog/graph-execution-26-loop-admin.md
+    - loopadmin/journal/migrations/
+    - tools/desk/cmd/cellctl/up.go
+    - tools/desk/cmd/cellctl/down.go
+    - tools/desk/cmd/cellctl/launch.go
+    - tools/desk/cmd/cellctl/scratch_launch.go
+    - tools/desk/cmd/cellctl/perf.go
+    - tools/desk/cmd/cellctl/telemetry.go
+    - tools/desk/cmd/cellctl/prepare_test.go
+    - tools/desk/cmd/cellctl/launch_perf_test.go
+    - tools/desk/internal/cellscratch/
+    - tools/desk/internal/cellcache/
+    - tools/desk/internal/deskkit/perf.go
+    - perfrec/
+    - tools/desk/README.md
+    - drainloop/
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd loopadmin && routing_out=$(mktemp) && trap ''rm -f "$routing_out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestLoopAdminBothModesNoGraph$" ./... > "$routing_out" && grep -q -- "--- PASS: TestLoopAdminBothModesNoGraph " "$routing_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; both caller modes launch via one fake adapter; standing mode starts with the instance store absent; mutation: import the workflow module from the supervisor — the named test must fail'
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd loopadmin && routing_out=$(mktemp) && trap ''rm -f "$routing_out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestLoopAdminUnknownRestartAndAccounting$" ./... > "$routing_out" && grep -q -- "--- PASS: TestLoopAdminUnknownRestartAndAccounting " "$routing_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; crash between caller intent and launch receipt reconciles once; unknown cancel blocks relaunch; usage and limits survive restart; mutation: relaunch on restart when the launch receipt is missing — the named test must fail'
+  - id: "3"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd loopadmin && routing_out=$(mktemp) && trap ''rm -f "$routing_out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestLoopAdminCallerIsolationAndDirectBypass$" ./... > "$routing_out" && grep -q -- "--- PASS: TestLoopAdminCallerIsolationAndDirectBypass " "$routing_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; a direct lower-boundary call cannot change role/profile, reuse another caller receipt or exceed shared capacity; operator actions are unreachable; mutation: skip the caller-namespace check on receipt lookup — the named test must fail'
+  - id: "4"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && routing_out=$(mktemp) && trap ''rm -f "$routing_out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestProcessLaunchAuditCoversLoopAdmin$" ./... > "$routing_out" && grep -q -- "--- PASS: TestProcessLaunchAuditCoversLoopAdmin " "$routing_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; the process-launch audit scans `loopadmin/` as well as `tools/desk`, finds the moved runner''s exec site in its register, and fails on an unregistered exec site planted in a `loopadmin/` fixture; mutation: drop the `loopadmin/` root from the audit''s scan — the named test must fail'
+  - id: "5"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd loopadmin && routing_out=$(mktemp) && trap ''rm -f "$routing_out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestLoopAdminFailClosed$" ./... > "$routing_out" && grep -q -- "--- PASS: TestLoopAdminFailClosed " "$routing_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; an unrecognised caller, an unreadable profile or role-binding configuration and an absent budget each refuse the launch and start no child; mutation: treat an absent budget as unlimited — the named test must fail'
+  - id: "6"
+    class: service
+    tags: [flow, mutation]
+    env: service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN
+    run: 'cd loopadmin && : "${ASSAY_TEST_POSTGRES_DSN:?address of a disposable PostgreSQL server that the runner starts for this check, as postgres://user:password@127.0.0.1:port/postgres with a superuser}" && GOWORK=off go test -count=1 -v -run ''^TestJournalSharedStoreRestart$'' ./...'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestJournalSharedStoreRestart \('}
+      - {kind: output, op: excludes, value: '--- SKIP:'}
+    needs: [database]
+    text: 'named PASS against a real disposable PostgreSQL; launch intent and receipt commit in one transaction before the child starts, a restart with the database intact reconciles once, and after the journal database is dropped an unknown launch holds instead of relaunching; mutation: relaunch a child whose launch intent row is missing after database loss — the named test must fail'
+    unmatched:
+      - 'Only inside the test, not in its output: launch intent and receipt commit in one transaction before the child starts, a restart with the database intact reconciles once, and after the journal database is dropped an unknown launch holds instead of relaunching.'
+      - 'Not run by this command, the verifier plants it: mutation: relaunch a child whose launch intent row is missing after database loss — the named test must fail.'
+  - id: "7"
+    class: service
+    tags: [flow, mutation]
+    env: service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN
+    run: 'cd loopadmin && : "${ASSAY_TEST_POSTGRES_DSN:?address of a disposable PostgreSQL server that the runner starts for this check, as postgres://user:password@127.0.0.1:port/postgres with a superuser}" && GOWORK=off go test -count=1 -v -run ''^TestJournalIncarnationPaused$'' ./...'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestJournalIncarnationPaused \('}
+      - {kind: output, op: excludes, value: '--- SKIP:'}
+    needs: [database]
+    text: 'named PASS; a journal restored from backup under a mismatched or missing operator incarnation starts paused and launches no child until rotation and confirmed group stop; mutation: resume launches when an activation record is present but its incarnation mismatches — the named test must fail'
+    unmatched:
+      - 'Only inside the test, not in its output: a journal restored from backup under a mismatched or missing operator incarnation starts paused and launches no child until rotation and confirmed group stop.'
+      - 'Not run by this command, the verifier plants it: mutation: resume launches when an activation record is present but its incarnation mismatches — the named test must fail.'
+  - id: "8"
+    class: ci
+    tags: [mutation]
+    run: '(cd loopadmin && routing_out=$(mktemp) && trap ''rm -f "$routing_out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestNoEmbeddedJournalEngine$" ./... > "$routing_out" && grep -q -- "--- PASS: TestNoEmbeddedJournalEngine " "$routing_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; no loopadmin package imports a SQLite or other embedded database driver or the `workflow` module; mutation: add an embedded-driver import under `loopadmin/journal` — the named test must fail'
+  - id: "9"
+    class: service
+    tags: [flow, mutation]
+    env: service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN
+    run: 'cd loopadmin && : "${ASSAY_TEST_POSTGRES_DSN:?address of a disposable PostgreSQL server that the runner starts for this check, as postgres://user:password@127.0.0.1:port/postgres with a superuser}" && GOWORK=off go test -count=1 -v -run ''^TestLoopAdminLaunchBudgetBrake$'' ./...'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestLoopAdminLaunchBudgetBrake \('}
+      - {kind: output, op: excludes, value: '--- SKIP:'}
+    needs: [database]
+    text: 'named PASS against a real disposable PostgreSQL journal; with the child-launch usage unreadable the launch is refused and no child starts; repeated supervisor restarts within one window cannot launch beyond the configured budget or regain consumed allowance; a seeded pacing estimate alone does not refuse an authorized launch; mutation: treat an unavailable child-launch count as under budget — the named test must fail'
+    unmatched:
+      - 'Only inside the test, not in its output: with the child-launch usage unreadable the launch is refused and no child starts; repeated supervisor restarts within one window cannot launch beyond the configured budget or regain consumed allowance; a seeded pacing estimate alone does not refuse an authorized launch.'
+      - 'Not run by this command, the verifier plants it: mutation: treat an unavailable child-launch count as under budget — the named test must fail.'
+  - id: "10"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestCellPrepBounded$'' ./... > "$o" && grep -F -- ''--- PASS: TestCellPrepBounded '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS. Production up/direct/cadence fixtures satisfy item 5 of §Cell preparation and startup acceptance at 1x/10x history and with maintenance held mid-scan; zero recursive walks in admission and on finish/`down`, and one compatible shared preparation. Mutation: restore Sweep in beginScratch, restore Sweep in `scratchLaunch.finish`, or a full cache walk at enrollment; each fails the test.'
+  - id: "11"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestCellPrepFences$'' ./... > "$o" && grep -F -- ''--- PASS: TestCellPrepFences '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS. Concurrent starts, stale preparation, changed profiles, missing accounting and interrupted down preserve per-role leases, stop/authority gates and protected hashes. Mutation: accept a stale preparation receipt as a current role lease or reclaim unacknowledged work; test fails.'
+  - id: "12"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestCellLaunchTelemetry$'' ./... > "$o" && grep -F -- ''--- PASS: TestCellLaunchTelemetry '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS. Config-only opt-in records preparation through confirmed child start; missing/unknown child starts remain incomplete, shared work counted once, no-opt-in writes nothing and slow/failed sink changes no launch result. Mutation: gate parent recording only on ambient environment or omit final enrollment; test fails.'
+  - id: "13"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd loopadmin && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestLoopAdminWaitDoesNotInvokeModel$'' ./... > "$o" && grep -F -- ''--- PASS: TestLoopAdminWaitDoesNotInvokeModel '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS. Production supervisor timers, unchanged observations and repeated receipts do not call adapter Start; one admitted invocation starts once and completion is delivered without a model waiter. Mutation: start a model on each observe timeout; the named test fails.'
+  - id: I1
+    class: host
+    tags: [flow, mutation]
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && cd loopadmin && GOWORK=off go test -count=1 -v ./supervisor/... -run ''^TestDeskInstanceOwners$'' > "$o" 2>&1 && grep -F -- ''--- PASS: TestDeskInstanceOwners '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestDeskInstanceOwners \('}
+    text: 'Named test executes (zero matching tests is not a pass); Distinct mixed-profile peers run, duplicate same-instance starts produce one owner, wrong generation/profile refuses below the caller, and predecessor child usage remains counted during successor start. Mutation: key ownership only by role or treat unknown stop as released makes the test fail.'
+    unmatched:
+      - 'Only inside the test, not in its output: one owner per instance, wrong generation refused, child usage kept.'
+      - 'Not run by this command: keying ownership only by role, or reading an unknown stop as released.'
+      - 'Only inside the test: distinct peers with mixed profiles run.'
+  - id: I2
+    class: host
+    tags: [flow, mutation]
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && cd drainloop && GOWORK=off go test -count=1 -v ./... -run ''^TestDeskRoleCapacity$'' > "$o" 2>&1 && grep -E -- ''^ *--- PASS: TestDeskRoleCapacity[ /]'' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestDeskRoleCapacity \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestDeskRoleCapacity/two_desks_fill_the_last_gap_with_different_items \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestDeskRoleCapacity/counts_every_instance_and_draining_work \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestDeskRoleCapacity/an_overestimate_is_corrected_by_refresh_and_by_expiry \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestDeskRoleCapacity/refill_is_bounded_by_the_burst_and_the_gap \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestDeskRoleCapacity/a_failed_refresh_never_blocks_refill \('}
+    text: 'Named test executes (zero matching tests is not a pass); two workers read active seven at target eight and each launch a different claimed task: actual nine is accepted. Fresh observations/completions stop and later resume refill toward eight; a stale overestimate also corrects. Counter-update failure does not block unrelated authorized work. Mutations: require a centralized capacity lease/mutex, count only per-instance work, never correct stale estimates or make counter maintenance fatal; each fails. Per-item duplicate ownership still refuses independently.'
+    unmatched:
+      - 'Only inside the test: that duplicate ownership of one item is still refused on its own.'
+      - 'Not run by this command: a central capacity lock, per-instance counting, uncorrected estimates, fatal counter maintenance.'
+  - id: I3
+    class: host
+    tags: [flow, dereference]
+    run: test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && statusgen --root . --consumers --brief graph-execution/26 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: zero disproved. The independent verifier resolves each required consumer against the actual merged delivery and its first parent. Unchecked required integration holds.
+  - id: F1
+    class: model
+    target: 'Do checks 6, 7, 9, I1 and I2 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 6: mutation: relaunch a child whose launch intent row is missing after database loss — the named test must fail. Check 7: mutation: resume launches when an activation record is present but its incarnation mismatches — the named test must fail. Check 9: mutation: treat an unavailable child-launch count as under budget — the named test must fail. Check I1: Mutation: key ownership only by role or treat unknown stop as released makes the test fail. Check I2: Mutations: require a centralized capacity lease/mutex, count only per-instance work, never correct stale estimates or make counter maintenance fatal; each fails. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
+  - id: F2
+    class: model
+    target: 'Do checks 1, 2, 3, 4, 5, 8, 10, 11, 12 and 13 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 1: mutation: import the workflow module from the supervisor — the named test must fail. Check 2: mutation: relaunch on restart when the launch receipt is missing — the named test must fail. Check 3: mutation: skip the caller-namespace check on receipt lookup — the named test must fail. Check 4: mutation: drop the `loopadmin/` root from the audit''s scan — the named test must fail. Check 5: mutation: treat an absent budget as unlimited — the named test must fail. Check 8: mutation: add an embedded-driver import under `loopadmin/journal` — the named test must fail. Check 10: Mutation: restore Sweep in beginScratch, restore Sweep in `scratchLaunch.finish`, or a full cache walk at enrollment; each fails the test. Check 11: Mutation: accept a stale preparation receipt as a current role lease or reclaim unacknowledged work; test fails. Check 12: Mutation: gate parent recording only on ambient environment or omit final enrollment; test fails. Check 13: Mutation: start a model on each observe timeout; the named test fails. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 26 — Shared loop-admin launch supervision for desks and workflows
@@ -273,24 +460,6 @@ All new rows are implementation deliverables and must demonstrate the named nega
 
 ## Verify
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow +mutation | `(cd loopadmin && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestLoopAdminBothModesNoGraph$" ./... > "$routing_out" && grep -q -- "--- PASS: TestLoopAdminBothModesNoGraph " "$routing_out")` | exit 0; named PASS; both caller modes launch via one fake adapter; standing mode starts with the instance store absent; mutation: import the workflow module from the supervisor — the named test must fail |
-| 2 | check:ci +flow +mutation | `(cd loopadmin && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestLoopAdminUnknownRestartAndAccounting$" ./... > "$routing_out" && grep -q -- "--- PASS: TestLoopAdminUnknownRestartAndAccounting " "$routing_out")` | exit 0; named PASS; crash between caller intent and launch receipt reconciles once; unknown cancel blocks relaunch; usage and limits survive restart; mutation: relaunch on restart when the launch receipt is missing — the named test must fail |
-| 3 | check:ci +flow +mutation | `(cd loopadmin && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestLoopAdminCallerIsolationAndDirectBypass$" ./... > "$routing_out" && grep -q -- "--- PASS: TestLoopAdminCallerIsolationAndDirectBypass " "$routing_out")` | exit 0; named PASS; a direct lower-boundary call cannot change role/profile, reuse another caller receipt or exceed shared capacity; operator actions are unreachable; mutation: skip the caller-namespace check on receipt lookup — the named test must fail |
-| 4 | check:ci +flow +mutation | `(cd tools/desk && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestProcessLaunchAuditCoversLoopAdmin$" ./... > "$routing_out" && grep -q -- "--- PASS: TestProcessLaunchAuditCoversLoopAdmin " "$routing_out")` | exit 0; named PASS; the process-launch audit scans `loopadmin/` as well as `tools/desk`, finds the moved runner's exec site in its register, and fails on an unregistered exec site planted in a `loopadmin/` fixture; mutation: drop the `loopadmin/` root from the audit's scan — the named test must fail |
-| 5 | check:ci +flow +mutation | `(cd loopadmin && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestLoopAdminFailClosed$" ./... > "$routing_out" && grep -q -- "--- PASS: TestLoopAdminFailClosed " "$routing_out")` | exit 0; named PASS; an unrecognised caller, an unreadable profile or role-binding configuration and an absent budget each refuse the launch and start no child; mutation: treat an absent budget as unlimited — the named test must fail |
-| 6 | check:ci +flow +mutation | `(cd loopadmin && test -n "$ASSAY_TEST_POSTGRES_DSN" && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestJournalSharedStoreRestart$" ./... > "$routing_out" && grep -q -- "--- PASS: TestJournalSharedStoreRestart " "$routing_out")` | exit 0; named PASS against a real disposable PostgreSQL; launch intent and receipt commit in one transaction before the child starts, a restart with the database intact reconciles once, and after the journal database is dropped an unknown launch holds instead of relaunching; mutation: relaunch a child whose launch intent row is missing after database loss — the named test must fail |
-| 7 | check:ci +flow +mutation | `(cd loopadmin && test -n "$ASSAY_TEST_POSTGRES_DSN" && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestJournalIncarnationPaused$" ./... > "$routing_out" && grep -q -- "--- PASS: TestJournalIncarnationPaused " "$routing_out")` | exit 0; named PASS; a journal restored from backup under a mismatched or missing operator incarnation starts paused and launches no child until rotation and confirmed group stop; mutation: resume launches when an activation record is present but its incarnation mismatches — the named test must fail |
-| 8 | check:ci +mutation | `(cd loopadmin && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestNoEmbeddedJournalEngine$" ./... > "$routing_out" && grep -q -- "--- PASS: TestNoEmbeddedJournalEngine " "$routing_out")` | exit 0; named PASS; no loopadmin package imports a SQLite or other embedded database driver or the `workflow` module; mutation: add an embedded-driver import under `loopadmin/journal` — the named test must fail |
-| 9 | check:ci +flow +mutation | `(cd loopadmin && test -n "$ASSAY_TEST_POSTGRES_DSN" && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestLoopAdminLaunchBudgetBrake$" ./... > "$routing_out" && grep -q -- "--- PASS: TestLoopAdminLaunchBudgetBrake " "$routing_out")` | exit 0; named PASS against a real disposable PostgreSQL journal; with the child-launch usage unreadable the launch is refused and no child starts; repeated supervisor restarts within one window cannot launch beyond the configured budget or regain consumed allowance; a seeded pacing estimate alone does not refuse an authorized launch; mutation: treat an unavailable child-launch count as under budget — the named test must fail |
-| 10 | check:ci +flow +mutation | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestCellPrepBounded$' ./... > "$o" && grep -F -- '--- PASS: TestCellPrepBounded ' "$o")` | exit 0; named PASS. Production up/direct/cadence fixtures satisfy item 5 of §Cell preparation and startup acceptance at 1x/10x history and with maintenance held mid-scan; zero recursive walks in admission and on finish/`down`, and one compatible shared preparation. Mutation: restore Sweep in beginScratch, restore Sweep in `scratchLaunch.finish`, or a full cache walk at enrollment; each fails the test. |
-| 11 | check:ci +flow +mutation | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestCellPrepFences$' ./... > "$o" && grep -F -- '--- PASS: TestCellPrepFences ' "$o")` | exit 0; named PASS. Concurrent starts, stale preparation, changed profiles, missing accounting and interrupted down preserve per-role leases, stop/authority gates and protected hashes. Mutation: accept a stale preparation receipt as a current role lease or reclaim unacknowledged work; test fails. |
-| 12 | check:ci +flow +mutation | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestCellLaunchTelemetry$' ./... > "$o" && grep -F -- '--- PASS: TestCellLaunchTelemetry ' "$o")` | exit 0; named PASS. Config-only opt-in records preparation through confirmed child start; missing/unknown child starts remain incomplete, shared work counted once, no-opt-in writes nothing and slow/failed sink changes no launch result. Mutation: gate parent recording only on ambient environment or omit final enrollment; test fails. |
-| 13 | check:ci +flow +mutation | `(cd loopadmin && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestLoopAdminWaitDoesNotInvokeModel$' ./... > "$o" && grep -F -- '--- PASS: TestLoopAdminWaitDoesNotInvokeModel ' "$o")` | exit 0; named PASS. Production supervisor timers, unchanged observations and repeated receipts do not call adapter Start; one admitted invocation starts once and completion is delivered without a model waiter. Mutation: start a model on each observe timeout; the named test fails. |
-| I1 | check +flow +mutation | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && cd loopadmin && GOWORK=off go test -count=1 -v ./supervisor/... -run '^TestDeskInstanceOwners$' > "$o" 2>&1 && grep -F -- '--- PASS: TestDeskInstanceOwners ' "$o")` | Named test executes (zero matching tests is not a pass); Distinct mixed-profile peers run, duplicate same-instance starts produce one owner, wrong generation/profile refuses below the caller, and predecessor child usage remains counted during successor start. Mutation: key ownership only by role or treat unknown stop as released makes the test fail. |
-| I2 | check +flow +mutation | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && cd drainloop && GOWORK=off go test -count=1 -v ./... -run '^TestDeskRoleCapacity$' > "$o" 2>&1 && grep -F -- '--- PASS: TestDeskRoleCapacity ' "$o")` | Named test executes (zero matching tests is not a pass); two workers read active seven at target eight and each launch a different claimed task: actual nine is accepted. Fresh observations/completions stop and later resume refill toward eight; a stale overestimate also corrects. Counter-update failure does not block unrelated authorized work. Mutations: require a centralized capacity lease/mutex, count only per-instance work, never correct stale estimates or make counter maintenance fatal; each fails. Per-item duplicate ownership still refuses independently. |
-| I3 | check +flow +dereference | `test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && statusgen --root . --consumers --brief graph-execution/26 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"` | exit 0, zero disproved. The independent verifier resolves each required consumer against the actual merged delivery and its first parent. Unchecked required integration holds. |
 
 ## Pre-mortem and dispatch checks
 

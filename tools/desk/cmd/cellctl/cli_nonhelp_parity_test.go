@@ -546,7 +546,7 @@ var deliberateDiffs = map[string]deliberateDiff{
 	// GOFLAGS (-trimpath by default) and, since #7275, the managed GOTMPDIR
 	// opt-in; all other transcript bytes stay identical. The policy's budget and floor
 	// read the fixture's pins (cacheSpacePin): test hermeticity, not a product change.
-	"cache-enabled/3": {code: 6, stdoutReplace: cacheEnabledFields, stderrReplace: []string{"", ""}, why: "#2879: reports carry the build trim age and trimmed bytes; " + whySpacePin},
+	"cache-enabled/3": {code: 6, stdoutReplace: cacheEnabledFields, stderrReplace: []string{"cellctl cache <cell> status", "cellctl cache example status"}, why: "#2879: reports carry the build trim age and trimmed bytes; the command in a storage refusal names the cell; " + whySpacePin},
 	"cache-enabled/4": {code: 0, stdoutReplace: cacheEnabledFields, stderrReplace: []string{"", ""}, why: "#2879: reports carry the build trim age and trimmed bytes; " + whySpacePin},
 	"version-flag/0":  {code: 0, stderr: "", why: whyNoEcho},
 	"version-verb/0":  {code: 0, stderr: "", why: whyNoEcho},

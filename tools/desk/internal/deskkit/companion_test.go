@@ -196,3 +196,129 @@ func TestPairedEvidenceWrite(t *testing.T) {
 		})
 	}
 }
+
+// TestCommitFiles — the records of a round of verification runs: several new files on a new
+// branch are one commit on both backends, and one that the forge turns down because the branch
+// moved writes none of them.
+func TestCommitFiles(t *testing.T) {
+	const branch = "verify-desk/batch-20260907T0200Z"
+	head, next := strings.Repeat("a", 40), strings.Repeat("b", 40)
+	repo := ForgeRepo{Owner: "example-org", Name: "tracker"}
+	in := WriteFileInput{File: "docs/streams/x/records/01/a.json", Content: []byte("a\n"), Branch: branch, StartBranch: "main", ExpectAbsent: true, Message: "Evidence",
+		Companions: []CompanionFile{{File: "docs/streams/x/records/02/b.json", Content: []byte("b\n")}, {File: "docs/streams/y/records/03/c.json", Content: []byte("c\n")}}}
+	want := "docs/streams/x/records/01/a.json=a\n|docs/streams/x/records/02/b.json=b\n|docs/streams/y/records/03/c.json=c\n"
+
+	for _, moved := range []bool{false, true} {
+		t.Run(fmt.Sprintf("github/moved=%v", moved), func(t *testing.T) {
+			var commits, cut int
+			var added []string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				body, _ := io.ReadAll(r.Body)
+				switch refs := "/repos/example-org/tracker/git/ref"; {
+				case r.Method == "GET" && r.URL.Path == refs+"/heads/main", r.Method == "GET" && r.URL.Path == refs+"/heads/"+branch && cut == 1:
+					_ = json.NewEncoder(w).Encode(map[string]any{"ref": "refs/heads/x", "object": map[string]any{"sha": head, "type": "commit"}})
+				case r.Method == "GET" && (r.URL.Path == refs+"/heads/"+branch || strings.Contains(r.URL.Path, "/contents/")):
+					w.WriteHeader(http.StatusNotFound)
+				case r.Method == "POST" && r.URL.Path == refs+"s":
+					if !strings.Contains(string(body), head) || !strings.Contains(string(body), "refs/heads/"+branch) {
+						t.Errorf("cut %s", body)
+					}
+					cut++
+					w.WriteHeader(http.StatusCreated)
+					_, _ = w.Write([]byte("{}"))
+				case r.Method == "POST" && r.URL.Path == "/graphql" && strings.Contains(string(body), "createCommitOnBranch"):
+					if commits++; moved {
+						_ = json.NewEncoder(w).Encode(map[string]any{"errors": []any{map[string]any{"type": "STALE_DATA", "message": "Expected branch to point to another commit"}}})
+						return
+					}
+					var req struct {
+						Variables struct {
+							Input struct {
+								ExpectedHeadOid string
+								FileChanges     struct {
+									Additions []struct{ Path, Contents string }
+								}
+							}
+						}
+					}
+					_ = json.Unmarshal(body, &req)
+					if req.Variables.Input.ExpectedHeadOid != head {
+						t.Errorf("the commit is on top of %q, want the head that was read", req.Variables.Input.ExpectedHeadOid)
+					}
+					for _, a := range req.Variables.Input.FileChanges.Additions {
+						raw, _ := base64.StdEncoding.DecodeString(a.Contents)
+						added = append(added, a.Path+"="+string(raw))
+					}
+					_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"createCommitOnBranch": map[string]any{"commit": map[string]any{
+						"oid": next, "parents": map[string]any{"nodes": []any{map[string]any{"oid": head}}}}}}})
+				default:
+					t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+				}
+			}))
+			defer srv.Close()
+			res, err := (&GitHubForge{Token: "fixture", BaseURL: srv.URL, Client: srv.Client()}).WriteFile(repo, in)
+			if commits != 1 || cut != 1 {
+				t.Fatalf("%d commits on %d new branches", commits, cut)
+			}
+			if moved {
+				if err == nil || res != nil {
+					t.Fatalf("a commit on a moved branch counts as landed: %+v", res)
+				}
+				return
+			}
+			if err != nil || !res.Changed || string(res.CommitSHA) != next || strings.Join(added, "|") != want {
+				t.Fatalf("res=%+v err=%v carried %q", res, err, added)
+			}
+		})
+		t.Run(fmt.Sprintf("gitlab/moved=%v", moved), func(t *testing.T) {
+			var commits int
+			var actions []string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				p := r.URL.EscapedPath()
+				switch {
+				case r.Method == "GET" && strings.HasSuffix(p, "/projects/example-org%2Ftracker"):
+					_ = json.NewEncoder(w).Encode(map[string]any{"visibility": "private", "default_branch": "main"})
+				case r.Method == "GET":
+					w.WriteHeader(http.StatusNotFound)
+				case r.Method == "POST" && strings.HasSuffix(p, "/repository/commits"):
+					if commits++; moved {
+						w.WriteHeader(http.StatusBadRequest)
+						_, _ = w.Write([]byte(`{"message":"A file with this name already exists"}`))
+						return
+					}
+					var in struct {
+						Branch      string `json:"branch"`
+						StartBranch string `json:"start_branch"`
+						Actions     []struct {
+							Action   string `json:"action"`
+							FilePath string `json:"file_path"`
+							Content  string `json:"content"`
+							Encoding string `json:"encoding"`
+						} `json:"actions"`
+					}
+					if err := json.NewDecoder(r.Body).Decode(&in); err != nil || in.Branch != branch || in.StartBranch != "main" {
+						t.Errorf("commit on %s from %s (%v)", in.Branch, in.StartBranch, err)
+					}
+					for _, a := range in.Actions {
+						raw := []byte(a.Content)
+						if a.Encoding == "base64" {
+							raw, _ = base64.StdEncoding.DecodeString(a.Content)
+						}
+						if a.Action == "create" {
+							actions = append(actions, a.FilePath+"="+string(raw))
+						}
+					}
+					w.WriteHeader(http.StatusCreated)
+					_ = json.NewEncoder(w).Encode(map[string]any{"id": next})
+				default:
+					t.Errorf("unexpected %s %s", r.Method, p)
+				}
+			}))
+			defer srv.Close()
+			res, err := (&GitLabForge{Token: "fixture", BaseURL: srv.URL, Client: srv.Client()}).WriteFile(repo, in)
+			if commits != 1 || moved != (err != nil) || !moved && (string(res.CommitSHA) != next || strings.Join(actions, "|") != want) {
+				t.Fatalf("%d commits, res=%+v err=%v carried %q", commits, res, err, actions)
+			}
+		})
+	}
+}

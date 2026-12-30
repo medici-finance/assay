@@ -32,6 +32,86 @@ consumers:
   - "tools/desk/cmd/cellctl/cell.go, policy_enforce.go, check.go: fixed-here"
   - "tools/desk/internal/celllaunch/: fixed-here"
   - "cellctl-windows/06: follow-up cellctl-windows/06"
+files:
+    - tools/desk/cmd/cellctl/shims.go
+    - tools/desk/cmd/cellctl/cell.go
+    - tools/desk/internal/celllaunch/
+    - tools/desk/cmd/cellctl/env.go
+    - tools/desk/cmd/cellctl/launch.go
+    - tools/desk/cmd/cellctl/new.go
+    - tools/desk/cmd/cellctl/policy_enforce.go
+    - tools/desk/cmd/cellctl/check.go
+checks:
+  - id: "1"
+    class: host
+    tags: [flow]
+    env: host:windows
+    run: 'cd tools/desk && pwsh -NoProfile -c ''if (-not $IsWindows) { "could-not-check: not a Windows host"; exit 3 }; go test ./cmd/cellctl -run "^TestWindowsWrapperFlow$" -count=1 -v; exit $LASTEXITCODE'''
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestWindowsWrapperFlow \('}
+      - {kind: output, op: excludes, value: '--- SKIP:'}
+      - {kind: exit, op: unknown, value: "3"}
+    text: native executable dispatch preserves argv, cwd, stdio and exit status without Bash or symlinks
+    unmatched:
+      - 'Only inside the test, not in its output: native executable dispatch preserves argv, cwd, stdio and exit status without Bash or symlinks.'
+  - id: "2"
+    class: host
+    tags: [flow]
+    env: host:windows
+    run: 'cd tools/desk && pwsh -NoProfile -c ''if (-not $IsWindows) { "could-not-check: not a Windows host"; exit 3 }; go test ./cmd/cellctl -run "^TestWindowsCredentialPrecedence$" -count=1 -v; exit $LASTEXITCODE'''
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestWindowsCredentialPrecedence \('}
+      - {kind: output, op: excludes, value: '--- SKIP:'}
+      - {kind: exit, op: unknown, value: "3"}
+    text: explicit role credential wins; ambient credential is scoped to forge child; no secret in argv/records/logs
+    unmatched:
+      - 'Only inside the test, not in its output: explicit role credential wins; ambient credential is scoped to forge child; no secret in argv/records/logs.'
+  - id: "3"
+    class: host
+    tags: [flow]
+    env: host:windows
+    run: 'cd tools/desk && pwsh -NoProfile -c ''if (-not $IsWindows) { "could-not-check: not a Windows host"; exit 3 }; go test ./cmd/cellctl -run "^TestWindowsEnvironmentAndConfig$" -count=1 -v; exit $LASTEXITCODE'''
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestWindowsEnvironmentAndConfig \('}
+      - {kind: output, op: excludes, value: '--- SKIP:'}
+      - {kind: exit, op: unknown, value: "3"}
+    text: PATH, mixed-case env keys, OS variables, drive/UNC paths, inert kubeconfig and config roundtrip pass
+    unmatched:
+      - 'Only inside the test, not in its output: PATH, mixed-case env keys, OS variables, drive/UNC paths, inert kubeconfig and config roundtrip pass.'
+  - id: "4"
+    class: host
+    tags: [flow]
+    env: host:windows
+    run: 'cd tools/desk && pwsh -NoProfile -c ''if (-not $IsWindows) { "could-not-check: not a Windows host"; exit 3 }; go test ./cmd/cellctl -run "^TestWindowsPolicyFailClosed$" -count=1 -v; exit $LASTEXITCODE'''
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestWindowsPolicyFailClosed \('}
+      - {kind: output, op: excludes, value: '--- SKIP:'}
+      - {kind: exit, op: unknown, value: "3"}
+    text: missing hook runner, conflicting managed policy and denied model block launch; positive allowed case passes
+    unmatched:
+      - 'Only inside the test, not in its output: missing hook runner, conflicting managed policy and denied model block launch; positive allowed case passes.'
+  - id: "5"
+    class: host
+    tags: [neighbour]
+    run: cd tools/desk && go test ./cmd/cellctl ./internal/cellcontainer -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ok\s+\S+/cmd/cellctl\s'}
+      - {kind: stdout, op: regex, value: '(?m)^ok\s+\S+/internal/cellcontainer\s'}
+    text: pre-existing Unix regression assertions remain effective; run on Unix as the neighboring platform
+    unmatched:
+      - 'that no old assertion was taken out, and which tests skip themselves on this machine: a few of cmd/cellctl always do, because they wait for a switch'
+  - id: "6"
+    class: host
+    tags: ['shell:pwsh']
+    run: statusgen --root ../.. --consumers cellctl-windows/01
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: declared consumer routing corroborates the implementation diff
 ---
 
 # Brief 01 — Go wrappers and native Windows cell environment
@@ -89,14 +169,6 @@ must run on Windows; Unix regression rows run separately. The Shell column is ex
 Windows witnesses use pwsh, not the row runner's default sh. Each PowerShell command
 asserts the exact selected PASS line and rejects skips as well as a nonzero exit. No live credentials are needed.
 
-| # | Command | Expect | Class | Shell |
-|---|---------|--------|-------|-------|
-| 1 | `$log = New-TemporaryFile; go test ./cmd/cellctl -run '^TestWindowsWrapperFlow$' -count=1 -v *> $log; if ($LASTEXITCODE -ne 0) { Get-Content $log; exit 1 }; if (-not (Select-String -Path $log -SimpleMatch '--- PASS: TestWindowsWrapperFlow ')) { exit 1 }; if (Select-String -Path $log -SimpleMatch '--- SKIP:') { exit 1 }` | exit 0; native executable dispatch preserves argv, cwd, stdio and exit status without Bash or symlinks | check +flow | pwsh |
-| 2 | `$log = New-TemporaryFile; go test ./cmd/cellctl -run '^TestWindowsCredentialPrecedence$' -count=1 -v *> $log; if ($LASTEXITCODE -ne 0) { Get-Content $log; exit 1 }; if (-not (Select-String -Path $log -SimpleMatch '--- PASS: TestWindowsCredentialPrecedence ')) { exit 1 }; if (Select-String -Path $log -SimpleMatch '--- SKIP:') { exit 1 }` | exit 0; explicit role credential wins; ambient credential is scoped to forge child; no secret in argv/records/logs | check +flow | pwsh |
-| 3 | `$log = New-TemporaryFile; go test ./cmd/cellctl -run '^TestWindowsEnvironmentAndConfig$' -count=1 -v *> $log; if ($LASTEXITCODE -ne 0) { Get-Content $log; exit 1 }; if (-not (Select-String -Path $log -SimpleMatch '--- PASS: TestWindowsEnvironmentAndConfig ')) { exit 1 }; if (Select-String -Path $log -SimpleMatch '--- SKIP:') { exit 1 }` | exit 0; PATH, mixed-case env keys, OS variables, drive/UNC paths, inert kubeconfig and config roundtrip pass | check +flow | pwsh |
-| 4 | `$log = New-TemporaryFile; go test ./cmd/cellctl -run '^TestWindowsPolicyFailClosed$' -count=1 -v *> $log; if ($LASTEXITCODE -ne 0) { Get-Content $log; exit 1 }; if (-not (Select-String -Path $log -SimpleMatch '--- PASS: TestWindowsPolicyFailClosed ')) { exit 1 }; if (Select-String -Path $log -SimpleMatch '--- SKIP:') { exit 1 }` | exit 0; missing hook runner, conflicting managed policy and denied model block launch; positive allowed case passes | check +flow | pwsh |
-| 5 | `go test ./cmd/cellctl ./internal/cellcontainer -count=1` | exit 0; pre-existing Unix regression assertions remain effective; run on Unix as the neighboring platform | check +neighbour | sh |
-| 6 | `statusgen --root ../.. --consumers cellctl-windows/01` | exit 0; declared consumer routing corroborates the implementation diff | check | pwsh |
 
 ## Threat model / pre-mortem
 

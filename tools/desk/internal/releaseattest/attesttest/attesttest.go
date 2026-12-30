@@ -1,6 +1,7 @@
 // Package attesttest is a TEST-ONLY stand-in for the public-good Sigstore
 // instance: a Fulcio-shaped CA, a Rekor-shaped log key, a trusted root that
-// trusts them, and a bundle builder. Nothing here touches the network.
+// trusts them, a bundle builder, and a release home that serves releases signed by
+// it (release.go). Nothing here touches the network.
 //
 // It is the one place outside releaseattest that can build a trusted root, so it
 // is imported only from _test.go files. Code that ships must never import it.
@@ -155,6 +156,8 @@ type Options struct {
 	MutateBody    func(b map[string]any) // edits the log body BEFORE the SET is signed over it
 	EKUs          []x509.ExtKeyUsage     // leaf extended key usages; default code signing
 	ExtraURIs     []string               // URI SANs added after the signer SAN
+	Commit        string                 // the certificate's source commit; none when empty
+	RunURI        string                 // the certificate's workflow run; none when empty
 }
 
 // Doc is the v0.3 bundle shape, built as plain maps so a test can
@@ -221,6 +224,17 @@ func (s *Sigstore) Bundle(t testing.TB, tag string, o Options) []byte {
 		ExtraExtensions: []pkix.Extension{
 			{Id: oidIssuerV2, Value: issuerExt},
 		},
+	}
+	for id, text := range map[int]string{13: o.Commit, 21: o.RunURI} {
+		if text == "" {
+			continue
+		}
+		value, err := asn1.MarshalWithParams(text, "utf8")
+		if err != nil {
+			t.Fatal(err)
+		}
+		leafTmpl.ExtraExtensions = append(leafTmpl.ExtraExtensions,
+			pkix.Extension{Id: asn1.ObjectIdentifier{1, 3, 6, 1, 4, 1, 57264, 1, id}, Value: value})
 	}
 	leafDER, err := x509.CreateCertificate(rand.Reader, leafTmpl, o.LeafFrom.caCert, &leafKey.PublicKey, o.LeafFrom.caKey)
 	if err != nil {

@@ -53,18 +53,21 @@ func TestPushTokenPagedList(t *testing.T) {
 			t.Fatalf("check rc=%d\n%s", rc, h.text())
 		}
 	})
-	t.Run("--create never mints a second live token", func(t *testing.T) {
-		f := newPTFake(t)
-		ptHistory(f, 150)
-		h := newPTHarness(t, f)
-		if rc := h.rotate("--create"); rc != exitOK {
-			t.Fatalf("rc=%d want 0\n%s", rc, h.text())
-		}
-		if n := f.count("POST", "/access_tokens"); n != 0 {
-			t.Errorf("%d token creates, want 0 (the live token exists past page one)", n)
-		}
-		ptOneActive(t, f)
-	})
+	for _, pageCap := range []int{0, 40} { // 40: no page is full, and each names the next one
+		t.Run(fmt.Sprintf("--create never mints a second live token, page cap %d", pageCap), func(t *testing.T) {
+			f := newPTFake(t)
+			f.pageCap = pageCap
+			ptHistory(f, 150)
+			h := newPTHarness(t, f)
+			if rc := h.rotate("--create"); rc != exitOK {
+				t.Fatalf("rc=%d want 0\n%s", rc, h.text())
+			}
+			if n := f.count("POST", "/access_tokens"); n != 0 {
+				t.Errorf("%d token creates, want 0 (the live token exists past page one)", n)
+			}
+			ptOneActive(t, f)
+		})
+	}
 	faults := []struct {
 		name, want string
 		setup      func(f *ptFake)

@@ -122,7 +122,11 @@ func collectReviewQueue(feedbackPath string) (*Report, error) {
 		r := rf.Repository{Provider: string(resolution.Kind), Host: "github.com", Repository: strings.ToLower(repo)}
 		part := partials[i]
 		if part.truncated || len(part.external) != 0 {
-			return nil, deskkit.Unverifiable("review-queue: truncated or quarantined population cannot support a complete observation", nil)
+			why := " has quarantined PRs"
+			if part.truncated {
+				why = fmt.Sprintf(" has more than %d open PRs (medici-finance/assay#6041)", deskkit.OpenChangesCeiling)
+			}
+			return nil, deskkit.Unverifiable("review-queue: truncated or quarantined population cannot support a complete observation: "+repo+why, nil)
 		}
 		in.Requested = append(in.Requested, r)
 		in.Admitted = append(in.Admitted, r)

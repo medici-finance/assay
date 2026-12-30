@@ -20,6 +20,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -70,13 +71,6 @@ const securityFailMarker = "Security-Review: fail"
 // lists under one spelling while the carve-out reads another is a silent divergence
 // between what the desk can see and what it may annotate.
 const verifyGateLabel = deskkit.VerifyGateLabel
-
-// prListLimit caps the open-PR read explicitly. A >prListLimit-PR board would truncate and the
-// desk would sweep an incomplete queue with no signal (#80, same silent-truncation class as
-// #79). The read is a cursor walk of small pages up to this ceiling (#3096); when the forge
-// still reports more open PRs at the ceiling, fetchOpenPRs logs a truncation WARN so widening
-// is never left to guesswork. It must match the deskkit open-change read's own ceiling.
-const prListLimit = 100
 
 // ---------------------------------------------------------------------------
 // data model (mirrors the gh JSON shapes)
@@ -212,11 +206,21 @@ type review struct {
 // `checkSuite { workflowRun … }` sub-selection, so the read does not depend on `actions:read`
 // (see the GitHub backend's ghOpenChangesQuery for that rationale).
 func fetchOpenPRs(repo string) (prs []prBase, truncated bool, err error) {
+	return readOpenPRs(repo, deskkit.Forge.ListOpenChanges)
+}
+
+// fetchOpenPRHeads is fetchOpenPRs for a caller that needs which PRs are open and at which head,
+// and nothing the forge works out per PR: checks, merge state, body and labels are not read.
+func fetchOpenPRHeads(repo string) (prs []prBase, truncated bool, err error) {
+	return readOpenPRs(repo, deskkit.OpenChangeRows)
+}
+
+func readOpenPRs(repo string, read func(deskkit.Forge, deskkit.ForgeRepo) (*deskkit.OpenChanges, error)) (prs []prBase, truncated bool, err error) {
 	f, fr, ferr := forgeFor(repo)
 	if ferr != nil {
 		return nil, false, ferr
 	}
-	oc, oerr := f.ListOpenChanges(fr)
+	oc, oerr := read(f, fr)
 	if oerr != nil {
 		return nil, false, deskkit.Unverifiable("cannot read open PRs for "+repo, oerr)
 	}
@@ -224,14 +228,15 @@ func fetchOpenPRs(repo string) (prs []prBase, truncated bool, err error) {
 	for _, c := range oc.Changes {
 		prs = append(prs, prBaseFromChange(c))
 	}
-	return prs, warnTruncated(repo, len(prs), oc.TruncatedAtCap, oc.Cap), nil
+	return prs, warnTruncated(repo, len(prs), oc.TruncatedAtCap), nil
 }
 
-// warnTruncated emits the open-PR cap banner (#80) and returns whether the read truncated.
-func warnTruncated(repo string, n int, truncated bool, limit int) bool {
+// warnTruncated says on stderr that a repo has more open PRs than one read takes, and returns
+// whether it does. No setting raises deskkit.OpenChangesCeiling, so the text names none (#6041).
+func warnTruncated(repo string, n int, truncated bool) bool {
 	if truncated {
-		fmt.Fprintf(os.Stderr, "deskboard: WARNING %s returned %d open PRs at the first:%d cap — "+
-			"the board may be TRUNCATED; widen prListLimit or paginate (#80)\n", repo, n, limit)
+		fmt.Fprintf(os.Stderr, "deskboard: WARNING %s has more open PRs than the %d that one read takes — "+
+			"its part of the board is TRUNCATED (medici-finance/assay#6041)\n", repo, n)
 	}
 	return truncated
 }
@@ -315,7 +320,7 @@ func fetchReviewQueue(repo string, monitor ...bool) (prs []prBase, reviews map[i
 			reviews[c.Number] = reviewsFromForge(c.Reviews)
 		}
 	}
-	return prs, reviews, warnTruncated(repo, len(prs), q.TruncatedAtCap, q.Cap), q.Visibility, nil
+	return prs, reviews, warnTruncated(repo, len(prs), q.TruncatedAtCap), q.Visibility, nil
 }
 
 // outOfInstallationMarkers are the phrases GitHub uses when the authenticated identity
@@ -388,9 +393,9 @@ func renderCoverageLine(w io.Writer, c *repoCoverage) {
 //
 //   - the field is ABSENT — this verb read no PR list at all (queue, nextup, scope, health);
 //     never "the population was complete";
-//   - complete=true — every PR list read came back under the cap;
-//   - complete=false + truncatedRepos — those repos returned exactly `cap` PRs, so the board
-//     may be missing rows, and every count derived from them is a floor, not a total.
+//   - complete=true — every PR list was read to its end;
+//   - complete=false + truncatedRepos — those repos have more than `cap` open PRs, so the board
+//     is missing rows, and every count derived from them is a floor, not a total.
 type prPopulation struct {
 	Complete       bool     `json:"complete"`
 	Cap            int      `json:"cap"`
@@ -403,7 +408,7 @@ type prPopulation struct {
 func newPRPopulation(truncatedRepos []string) *prPopulation {
 	return &prPopulation{
 		Complete:       len(truncatedRepos) == 0,
-		Cap:            prListLimit,
+		Cap:            deskkit.OpenChangesCeiling,
 		TruncatedRepos: truncatedRepos,
 	}
 }
@@ -415,8 +420,8 @@ func renderPopulationLine(w io.Writer, p *prPopulation) {
 	if p == nil || p.Complete {
 		return
 	}
-	fmt.Fprintf(w, "POPULATION TRUNCATED: %s returned open PRs at the --limit %d cap — rows and every "+
-		"count below are a FLOOR, not a total; widen prListLimit or paginate (#80)\n",
+	_, _ = fmt.Fprintf(w, "POPULATION TRUNCATED: %s has more open PRs than the %d that one read takes — rows and every "+
+		"count below are a FLOOR, not a total (medici-finance/assay#6041)\n",
 		strings.Join(p.TruncatedRepos, ", "), p.Cap)
 }
 
@@ -854,7 +859,7 @@ type reviewState struct {
 // stands" — and CI green stays the board's own CI verdict, never the citation's.
 //
 // A `Security-Review: fail` CR at head is routed to the SECURITY lane's decision instead
-// (deskkit.EvaluateSecurityBodyClearance, the one deskflip's securityBodyCRCleared runs,
+// (deskkit.EvaluateSecurityBodyClearance, the one deskkit.ClearedAtHead runs for deskflip,
 // #5092): it is cleared only by the reviewer's later security-marked reviews, never by a
 // correctness APPROVE, and a correctness CR is never cleared by a security pass. Because a
 // marked security fail can be the LAST decisive review at head — APPROVE, then the fail, then
@@ -862,7 +867,7 @@ type reviewState struct {
 // suspectNoOp; it requires instead, as rule 1 of the gate does, that the reviewer's last
 // correctness-lane APPROVED/CHANGES_REQUESTED is an APPROVED at head.
 //
-// DIFFERENCE FROM THE GATE, security lane. deskflip's securityBodyCRCleared also requires the
+// DIFFERENCE FROM THE GATE, security lane. deskkit.ClearedAtHead also requires the
 // security-verdict reduction (securityVerdictStanding) to read a pass at head; the board has
 // no such check. The two agree on outcome, because when the shared decision clears, no fail
 // follows the clearing pass, so that reduction reads a pass at head. But it leaves the reviewer filter
@@ -1437,6 +1442,7 @@ type Report struct {
 	// html renders the self-contained page of --html; nil when a report has none.
 	html   func(io.Writer) error
 	detail string
+	unread bool // a source was not read: the report is written, and the exit is could-not-check
 }
 
 // table writes the report's table to w and returns the write error a renderTo
@@ -1976,7 +1982,8 @@ func classifyPRFrom(repo string, p prBase, snapReviews []review, haveReviews boo
 	// the allowed-repo set; (2) every PR on a public repo is unconditionally risk-classed
 	// and needs a `Security-Review: pass` at head before any flip, whatever the diff
 	// touches; (3) branch protection and a human merge — a posted verdict is not a merge,
-	// and no desk tool merges. A widened author set still cannot reach an unlisted repo,
+	// and the one desk tool that merges (`deskinbox merge`) takes only the driver's own login and
+	// marks what an unlisted author wrote. A widened author set still cannot reach an unlisted repo,
 	// still cannot flip past a failing Security-Review, and still cannot merge itself in.
 	authorTrusted := deskkit.TrustedAuthor(p.Author.Login)
 	if !authorTrusted {
@@ -2120,8 +2127,9 @@ func classifyPRFrom(repo string, p prBase, snapReviews []review, haveReviews boo
 		// It is reachable on any forge and routine on GitLab, which cannot always pin a
 		// verdict to a head and says so by leaving CommitID EMPTY rather than stamping
 		// the current sha (forge_gitlab.ReviewsAtHead: an approval carries no sha and
-		// survives a push unless the project resets approvals, so stamping it would
-		// manufacture the at-head evidence the flip gate exists to require). The empty
+		// survives a push unless the project resets approvals, so stamping one that
+		// GitLab does not date after that push would manufacture the at-head evidence
+		// the flip gate exists to require). The empty
 		// sha is therefore the CORRECT reading, not a gap to fill in the backend — it is
 		// this consumer that had no arm for it. GitLab reviewer verdicts only became
 		// visible to this reduction once the role's expected login resolved per-forge
@@ -2383,7 +2391,7 @@ func actionsSweep(hdr *Header, mergeNowThreshold, unreviewedThreshold time.Durat
 	// #209 tombstones: any PR a prior deskboard run (within the trailing hour) saw
 	// OPEN but which is no longer open (merged/closed) gets a "drop from your list"
 	// row, so a desk quoting a stale ready-list is contradicted by the next run.
-	rep.Tombstones = tombstonesFor(currentOpen, deskkit.AllowedRepos())
+	rep.Tombstones = tombstonesFor(currentOpen, deskkit.AllowedRepos(), truncatedRepos...)
 	sortExternal(rep.External)
 
 	// post-sort MERGE-NOW counts + decay alarm. Approval is perishable — a
@@ -2571,7 +2579,10 @@ func actionsSweep(hdr *Header, mergeNowThreshold, unreviewedThreshold time.Durat
 // so in the shipped binary this branch is unreachable. It is kept because the guard and
 // the unsound inference live in different files: the inference must be safe on its own
 // terms, not because of a check somewhere else that a later caller may not go through.
-func tombstonesFor(currentOpen map[string]bool, scope []string) []tombstone {
+//
+// truncated names the repos of that set whose list was cut: a PR missing from such a list may sit
+// past the cut, so its absence infers nothing (#6041).
+func tombstonesFor(currentOpen map[string]bool, scope []string, truncated ...string) []tombstone {
 	if len(scope) == 0 {
 		return nil
 	}
@@ -2599,7 +2610,7 @@ func tombstonesFor(currentOpen map[string]bool, scope []string) []tombstone {
 			continue
 		}
 		repo, num, ok := splitID(id)
-		if !ok {
+		if !ok || slices.Contains(truncated, repo) {
 			continue
 		}
 		// #247: absence proves the PR left the open set, never HOW. Ask.
@@ -2640,7 +2651,7 @@ type reviewsReport struct {
 
 func cmdReviews(hdr Header, repo string, num int) (*Report, error) {
 	// The current head is needed to mark which verdicts land at head.
-	prs, truncated, err := fetchOpenPRs(repo) // single repo; still GET-only
+	prs, truncated, err := fetchOpenPRHeads(repo) // single repo; still GET-only
 	if err != nil {
 		return nil, err
 	}
@@ -2900,11 +2911,11 @@ func cmdFiles(hdr Header, repo string, num int, path string) (*Report, error) {
 
 // headOfPR resolves a PR's current head sha (open PRs only; a closed/merged PR is not
 // a reviewer read target and returns exit 6). The bool return states whether the open-PR
-// list this read rests on was truncated at the --limit cap (#400 U1) — the caller reads a
+// list this read rests on was truncated at its ceiling (#400 U1) — the caller reads a
 // PR list here exactly as `reviews`/`prs`/`actions` do, and owes the same population
 // statement rather than leaving it silently unset on this one path.
 func headOfPR(repo string, num int) (string, bool, error) {
-	prs, truncated, err := fetchOpenPRs(repo)
+	prs, truncated, err := fetchOpenPRHeads(repo)
 	if err != nil {
 		return "", truncated, err
 	}
@@ -2918,8 +2929,8 @@ func headOfPR(repo string, num int) (string, bool, error) {
 	// we happened to get. Both are exit 6, but they must not say the same thing.
 	if truncated {
 		return "", truncated, deskkit.Unverifiable(fmt.Sprintf(
-			"cannot tell whether %s#%d is open: the open-PR list for %s came back at the --limit %d cap, "+
-				"so it may be TRUNCATED and this PR may simply be past the cut (#80)", repo, num, repo, prListLimit), nil)
+			"cannot tell whether %s#%d is open: %s has more open PRs than the %d that one read takes, "+
+				"so the list is TRUNCATED and this PR may simply be past the cut (medici-finance/assay#6041)", repo, num, repo, len(prs)), nil)
 	}
 	return "", truncated, deskkit.Unverifiable(fmt.Sprintf("%s#%d is not an open PR", repo, num), nil)
 }

@@ -32,6 +32,59 @@ consumers:
   - "tools/desk/internal/forgeexecutor/: follow-up forge-neutral/40"
   - "statusgen/: out-of-scope (no credential memo is linked into this process; deskread inherits the provider)"
   - "tools/desk/README.md: follow-up desktools-v2/59"
+files:
+    - tools/desk/internal/credential/
+    - tools/desk/internal/deskkit/roletoken.go
+    - tools/desk/internal/deskkit/roletoken_memo_test.go
+    - tools/desk/cmd/deskboard/tokenforks_test.go
+    - tools/desk/README.md
+    - changelog/credential-concurrency.md
+    - "tools/desk/cmd/deskflip/*token*_test.go"
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation, dereference]
+    run: '(cd tools/desk && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestConcurrentCredentialLookupSingleFlight$'' ./internal/credential/... > "$out" && grep -F -- ''--- PASS: TestConcurrentCredentialLookupSingleFlight '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS; six barrier-synchronized equivalent calls perform exactly one lookup and two identities progress independently; disabling keyed sharing fails
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestCredentialExpiryAndRefreshGeneration$'' ./internal/credential/... > "$out" && grep -F -- ''--- PASS: TestCredentialExpiryAndRefreshGeneration '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS; near-expiry cached credentials expire at their original boundary and an old in-flight completion cannot overwrite --fresh; planted age reset fails
+  - id: "3"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestCredentialFailureCancellationRecovery$'' ./internal/credential/... > "$out" && grep -F -- ''--- PASS: TestCredentialFailureCancellationRecovery '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS; failed flight wakes waiters, the next lookup recovers and cancellation of one waiter preserves others; planted persistent negative cache fails
+  - id: "4"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestConcurrentBoardCredentialFlow$'' ./cmd/deskboard/ > "$out" && grep -F -- ''--- PASS: TestConcurrentBoardCredentialFlow '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS; production concurrent repository sweep with fake providers shares only equivalent custody; a role/scope-only key fails the distinct-identity cases
+  - id: "5"
+    class: ci
+    run: cd tools/desk && GOWORK=off go test -race -count=1 ./internal/credential/...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: no data races or stuck keyed-flight state on the concurrency suite.
+  - id: "6"
+    class: host
+    tags: [dereference]
+    run: statusgen --root . --consumers --brief desktools-v2/59
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: actual implementation diff corroborates declared routing; out-of-scope sufficiency remains review, and no unavailable check is recorded as a pass.
+  - id: F2
+    class: model
+    target: 'Do checks 1, 2 and 3 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 1: disabling keyed sharing fails. Check 2: planted age reset fails. Check 3: planted persistent negative cache fails. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 59 — Share concurrent credential lookups and bound reuse by credential expiry
@@ -117,14 +170,6 @@ Named tests are planned deliverables. Each command requires its exact PASS line;
 selector is failure. Negative controls must exercise the production owner with the stated
 break planted, not a duplicate checker.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow +mutation +dereference | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestConcurrentCredentialLookupSingleFlight$' ./internal/credential/... > "$out" && grep -F -- '--- PASS: TestConcurrentCredentialLookupSingleFlight ' "$out")` | exit 0; named PASS; six barrier-synchronized equivalent calls perform exactly one lookup and two identities progress independently; disabling keyed sharing fails |
-| 2 | check:ci +flow +mutation | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestCredentialExpiryAndRefreshGeneration$' ./internal/credential/... > "$out" && grep -F -- '--- PASS: TestCredentialExpiryAndRefreshGeneration ' "$out")` | exit 0; named PASS; near-expiry cached credentials expire at their original boundary and an old in-flight completion cannot overwrite --fresh; planted age reset fails |
-| 3 | check:ci +flow +mutation | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestCredentialFailureCancellationRecovery$' ./internal/credential/... > "$out" && grep -F -- '--- PASS: TestCredentialFailureCancellationRecovery ' "$out")` | exit 0; named PASS; failed flight wakes waiters, the next lookup recovers and cancellation of one waiter preserves others; planted persistent negative cache fails |
-| 4 | check:ci +flow +mutation | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestConcurrentBoardCredentialFlow$' ./cmd/deskboard/ > "$out" && grep -F -- '--- PASS: TestConcurrentBoardCredentialFlow ' "$out")` | exit 0; named PASS; production concurrent repository sweep with fake providers shares only equivalent custody; a role/scope-only key fails the distinct-identity cases |
-| 5 | check:ci | `cd tools/desk && GOWORK=off go test -race -count=1 ./internal/credential/...` | exit 0; no data races or stuck keyed-flight state on the concurrency suite. |
-| 6 | check +dereference | `statusgen --root . --consumers --brief desktools-v2/59` | exit 0; actual implementation diff corroborates declared routing; out-of-scope sufficiency remains review, and no unavailable check is recorded as a pass. |
 
 ## Pre-mortem and detection
 

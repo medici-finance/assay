@@ -44,6 +44,54 @@ consumers:
   - "tools/desk/cmd/deskpost: follow-up (the blocked deskpost-verdict wiring routes its trust-gate precondition through the now-real Forge `PRTrustEvents`; that wiring is the downstream this unblocks, not delivered here)"
 version: 2
 id: 6d5026cf-4953-466e-a265-b72b84412c96
+files:
+    - tools/desk/internal/deskkit/forge_gitlab.go
+    - tools/desk/internal/deskkit/forge_github.go
+    - tools/desk/internal/deskkit/trust.go
+    - tools/desk/internal/deskkit/trustfetch.go
+checks:
+  - id: "1"
+    class: host
+    run: go build ./... && go test ./tools/...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: host
+    run: cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run TestForgeGitlabTrustEvents -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: '`PASS` — `PRTrustEvents` on a GitLab MR fixture returns a real `TrustPayload` (a non-nil result with `Events` carrying a rendered author login AND a non-zero numeric `AuthorID`, a `BodyEdited` time, and `Complete`), NOT a `could-not-check` stub; the `IssueTrustEvents` twin returns a real payload on an issue fixture'
+  - id: "3"
+    class: host
+    run: cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run TestForgeGitlabTrustParity -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: '`PASS` — `deskkit.Blessed` on the GitLab payload draws the SAME verdict as GitHub on equivalent content: a note edited by an untrusted author AFTER the blessing re-quarantines, and a label/assignee event does NOT re-quarantine (no spurious re-quarantine from a body `updated_at`)'
+  - id: "4"
+    class: host
+    run: cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run TestForgeGitlabGetCommitAuthorLogin -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: '`PASS` — `GetCommit` on a GitLab commit fixture whose author/committer resolve to instance accounts returns NON-EMPTY `AuthorLogin`/`CommitterLogin`; a fixture whose email resolves to no account leaves them EMPTY (per-field could-not-check, never fabricated)'
+  - id: "5"
+    class: host
+    run: cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run TestForgeGitlabTrustReadTierErrors -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: '`PASS` — a permission/transport failure on the trust or commit read surfaces `could-not-check`, distinct from an empty read (no notes / unresolved email) and from a real payload; a read failure is never a clean empty trust set'
+  - id: "6"
+    class: host
+    run: cd tools/desk && GOWORK=off go test ./... -run TestNoForgeCLIShellout -v && go test ./internal/deskkit/ -run TestForgeNoPassthrough -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: on both; `PASS` — the trust/commit reads add no `glab` shell-out and no arbitrary-endpoint passthrough method
+  - id: "7"
+    class: host
+    run: grep -cE -e 'does not serve PRTrustEvents' -e 'does not serve IssueTrustEvents' tools/desk/internal/deskkit/forge_gitlab.go
+    expect:
+      - {kind: lines, op: contains, value: "0"}
+      - {kind: exit, op: ==, value: "1"}
+    text: 'exit 1 (grep exits 1 when nothing matches); output is `0` — the `trustEventsGap` refusal is gone; the GitLab backend serves both trust reads. Command and Expect re-written 2026-10-03 (#1862): the earlier basic-regex pattern joined its two phrases with a pipe, which a basic regex reads as a literal character, so it matched nothing whether or not the refusal strings were present; two `-e` patterns match each phrase. A missing file exits 2 and fails the row.'
 ---
 
 # Brief 10 — GitLab trust-events + commit author-login
@@ -165,15 +213,6 @@ keeps its could-not-check posture until the ruling, exactly as it does today.
    tests green (no `glab` shell, no arbitrary-endpoint method).
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `go build ./... && go test ./tools/...` | exit 0 |
-| 2 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run TestForgeGitlabTrustEvents -v` | exit 0; `PASS` — `PRTrustEvents` on a GitLab MR fixture returns a real `TrustPayload` (a non-nil result with `Events` carrying a rendered author login AND a non-zero numeric `AuthorID`, a `BodyEdited` time, and `Complete`), NOT a `could-not-check` stub; the `IssueTrustEvents` twin returns a real payload on an issue fixture |
-| 3 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run TestForgeGitlabTrustParity -v` | exit 0; `PASS` — `deskkit.Blessed` on the GitLab payload draws the SAME verdict as GitHub on equivalent content: a note edited by an untrusted author AFTER the blessing re-quarantines, and a label/assignee event does NOT re-quarantine (no spurious re-quarantine from a body `updated_at`) |
-| 4 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run TestForgeGitlabGetCommitAuthorLogin -v` | exit 0; `PASS` — `GetCommit` on a GitLab commit fixture whose author/committer resolve to instance accounts returns NON-EMPTY `AuthorLogin`/`CommitterLogin`; a fixture whose email resolves to no account leaves them EMPTY (per-field could-not-check, never fabricated) |
-| 5 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run TestForgeGitlabTrustReadTierErrors -v` | exit 0; `PASS` — a permission/transport failure on the trust or commit read surfaces `could-not-check`, distinct from an empty read (no notes / unresolved email) and from a real payload; a read failure is never a clean empty trust set |
-| 6 | `cd tools/desk && GOWORK=off go test ./... -run TestNoForgeCLIShellout -v && go test ./internal/deskkit/ -run TestForgeNoPassthrough -v` | exit 0 on both; `PASS` — the trust/commit reads add no `glab` shell-out and no arbitrary-endpoint passthrough method |
-| 7 | `grep -cE -e 'does not serve PRTrustEvents' -e 'does not serve IssueTrustEvents' tools/desk/internal/deskkit/forge_gitlab.go` | exit 1 (grep exits 1 when nothing matches); output is `0` — the `trustEventsGap` refusal is gone; the GitLab backend serves both trust reads. Command and Expect re-written 2026-10-03 (#1862): the earlier basic-regex pattern joined its two phrases with a pipe, which a basic regex reads as a literal character, so it matched nothing whether or not the refusal strings were present; two `-e` patterns match each phrase. A missing file exits 2 and fails the row. |
 
 ## Evidence
 <!-- one row per Verify item — filled by a NON-implementer -->
@@ -181,15 +220,6 @@ keeps its could-not-check posture until the ruling, exactly as it does today.
 
 Runner ≠ implementer. Own detached temp worktree off origin/main. Offline (KUBECONFIG=/dev/null). No live network calls -- all tests run against httptest fixtures.
 
-| # | Command | Expect | Observed | Date | Runner |
-|---|---------|--------|----------|------|--------|
-| 1 | build + full test suite | exit 0 | exit 0 both, 70+ packages ok, 0 FAIL | 2026-09-15 | sonnet-5-verifier |
-| 2 | trust-events fixtures return real payloads | exit 0 PASS, non-stub | exit 0, both MR and issue fixtures return real non-nil payloads with correct field population | 2026-09-15 | sonnet-5-verifier |
-| 3 | trust parity vs GitHub semantics | exit 0 PASS | exit 0, all 9 parity + 3 completeness cases pass | 2026-09-15 | sonnet-5-verifier |
-| 4 | commit author-login resolution | exit 0 PASS | exit 0, resolvable cases fill logins, unresolvable/ambiguous leave fields empty, memoisation confirmed | 2026-09-15 | sonnet-5-verifier |
-| 5 | transport-error vs empty-read distinction | exit 0 PASS | exit 0, all error classes correctly could-not-check, distinct from real-empty payloads | 2026-09-15 | sonnet-5-verifier |
-| 6 | no shell-out, no passthrough | exit 0 both | exit 0 both, frozen op surface confirmed | 2026-09-15 | sonnet-5-verifier |
-| 7 | refusal stub gone | count 0 | count 0 | 2026-09-15 | sonnet-5-verifier |
 
 RISK-VALUE: DERIVED -- enumerated every re-quarantine trigger at file:line (blessing-time computation by numeric authority id not login, body-edit detection via an exact system-note-body match rather than a generic updatedAt field, separate comment/activity GraphQL connections so system notes can never leak into content events); ranked the description-edit wording-match as highest fragility (a real but out-of-scope-for-this-brief dependency on GitLab's exact system-note string) and numeric-id pinning against login-recycling as directly tested; derived the GitLab implementation reproduces GitHub's semantics by construction (verified via real HTTP transport fixtures and a genuine cross-backend comparison using the SAME shared reducer against independently-built GitLab and GitHub payloads), not merely by returning non-empty data.
 

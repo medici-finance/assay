@@ -312,9 +312,11 @@ var awsKeyIDFixture = "AK" + "IAIOSFODNN7EXAMPLE"
 func TestScrubRedactsEveryTransportShape(t *testing.T) {
 	secret := "ghp_" + strings.Repeat("B", 36)
 	urlPw := "s3cr3t" + "value" // concatenated: no URL-userinfo password sits in the source
+	lab := "glpat-" + strings.Repeat("B", 20)
 	cases := []struct {
 		name, in, mustNotContain, mustContain string
 	}{
+		{"gitlab token", "remote said: " + lab + " rejected", lab, "rejected"},
 		{"github token", "remote said: " + secret + " rejected", secret, "rejected"},
 		{"url userinfo", "https://x-access-token:" + secret + "@github.com/o/r.git",
 			secret, "x-access-token"},

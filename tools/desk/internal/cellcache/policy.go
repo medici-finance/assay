@@ -310,11 +310,24 @@ func FromEnv(env []string) (*Policy, error) {
 type Deferred struct{ Report Report }
 
 func (d *Deferred) Error() string {
-	// A reason that carries a headroom remedy already says what can work; the
-	// generic advice after it would contradict it.
+	// A reason that carries a headroom remedy, or the command to run, already
+	// says what can work; the generic advice after it would contradict it.
 	advice := "; free space or wait for consumers"
-	if s := d.Report.LaunchShortfall; s != nil && strings.Contains(d.Report.Reason, s.Remedy) {
+	if s := d.Report.LaunchShortfall; strings.Contains(d.Report.Reason, cleanCommand) || s != nil && strings.Contains(d.Report.Reason, s.Remedy) {
 		advice = ""
 	}
 	return fmt.Sprintf("storage-deferred: %s; inspect cellctl cache <cell> status%s, then retry the same item (nothing claimed)", d.Report.Reason, advice)
+}
+
+// AfterClean rewords a refusal that came although the launch had just run the
+// clean itself: the remedy no longer starts with running it.
+func (d *Deferred) AfterClean() {
+	const again = cleanFirst + "; if it still refuses, "
+	const now = "the clean this launch just ran was not enough: "
+	d.Report.Reason = strings.Replace(d.Report.Reason, again, now, 1)
+	if s := d.Report.LaunchShortfall; s != nil {
+		reworded := *s
+		reworded.Remedy = strings.Replace(s.Remedy, again, now, 1)
+		d.Report.LaunchShortfall = &reworded
+	}
 }

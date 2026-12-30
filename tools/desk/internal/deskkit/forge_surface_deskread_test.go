@@ -103,7 +103,10 @@ func TestForgeSurfaceUnchangedByDeskread(t *testing.T) {
 	// all of it — and its cmd/deskmerge/exec.go::runGH::gh permit was REMOVED with the
 	// reach-around — a narrowing of the permit list, re-based in the change that made it, as this
 	// test's own message asks.
-	const baseCeiling = 6
+	//
+	// Re-based 6→7 by `deskinbox merge`: its permit cmd/deskinbox/merge.go::driverLogin::gh reads the
+	// driver's own login, because no desk's token may merge in his name.
+	const baseCeiling = 7
 	if c := forgeban.Ceiling(); c != baseCeiling {
 		t.Fatalf("forgeban.Ceiling() = %d, want %d — this diff must not move the shell-exec ban's "+
 			"ceiling (statusgen is a separate module with no allowlist rows to migrate here; any "+

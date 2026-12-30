@@ -33,6 +33,79 @@ consumers:
   - "The routed edge's own downstream board-side consumption is an adopter-configured follow-on, not code in this brief: follow-up spec-routing/01"
 version: 1
 id: 90a3660c-e856-4750-a5da-e53532e636be
+files:
+    - statusgen/
+    - statusgen/lintaudit.go
+    - statusgen/decisionissues.go
+checks:
+  - id: "1"
+    class: host
+    run: git grep -niE 'routes-to' -- statusgen/
+    expect:
+      - {kind: exit, op: ==, value: "1"}
+      - {kind: stdout, op: ==, value: ""}
+    text: 'exit 1, no output — **DEREFERENCE, true at authoring (2026-08-30 @ `814c0cb`)**: no `**Routes-to:**`/header enforcement exists in the lint today. Inverts at implementation'
+  - id: "2"
+    class: host
+    run: grep -n '^## 8. Spec and scoping-doc lifecycle' spec/lifecycle-v1.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'one hit — **DEREFERENCE**: the normative convention this brief enforces is on `main`, so the authority exists and is not asserted'
+  - id: "3"
+    class: host
+    run: git grep -niE 'authoring.?owed|owed-issues' -- statusgen/
+    expect:
+      - {kind: exit, op: ==, value: "1"}
+      - {kind: stdout, op: ==, value: ""}
+    text: 'exit 1, no output — **DEREFERENCE**: no owed-detector or `--owed-issues` mode exists today, so building it is genuinely this brief. Inverts at implementation'
+  - id: "4"
+    class: host
+    run: git grep -n 'decisionMarker(' statusgen/decisionissues.go
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'DEREFERENCE**: the marker-deduped issue-emitter family the emit-mode extends really ships, so `--owed-issues` reuses a mechanism rather than inventing one'
+  - id: "5"
+    class: host
+    run: git grep -n 'unattributed:' statusgen/lintaudit.go
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'DEREFERENCE**: untagged lint lines really fall into an unattributed bucket, which is why the new PROBLEM/NOTICE lines must carry a `[rule-tag]`'
+  - id: "6"
+    class: host
+    run: go test ./statusgen/ -run 'SpecStatusHeader' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'header parser tests pass: first-token classification, the ` — <prose>` tail discarded for the machine value, and a non-set first token yielding **unclassified** rather than a real state'
+  - id: "7"
+    class: host
+    run: go test ./statusgen/ -run 'RoutesToRequired' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: an `approved`/`routed` document missing `**Routes-to:**` reddens the lint; a `draft` does not
+  - id: "8"
+    class: host
+    run: go test ./statusgen/ -run 'AuthoringOwed' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'positive control**: an `approved`+uncited document is owed; adding a brief whose `sources:` contains its path flips it to not-owed; `draft`/`routed` are never owed'
+  - id: "9"
+    class: host
+    run: go test ./statusgen/ -run 'OwedIssueMarkerDedup' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'positive control**: a document whose owed-marker is already in the existing-markers set emits NO payload (exactly one open issue per owed document)'
+  - id: "10"
+    class: host
+    run: statusgen --root . --lint
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: '`rc=0` — the new checks do not red this repo''s own tree: unclassified/legacy specs are ignored, never defaulted up to `approved` (§8.6)'
+  - id: "11"
+    class: host
+    run: statusgen --root . --consumers --brief spec-routing/01
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: '`1 corroborated, 0 disproved` — the brief''s single self-routed `consumers:` claim is corroborated against the diff, not asserted; the routed edge''s downstream consumption is a `follow-up <self>`, so no external consumer is enumerated'
 ---
 
 # Brief 01 — Enforce the §8 lifecycle: the linter and the authoring-owed emitter
@@ -154,19 +227,6 @@ facts:
    up to `approved`.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `git grep -niE 'routes-to' -- statusgen/` | exit 1, no output — **DEREFERENCE, true at authoring (2026-08-30 @ `814c0cb`)**: no `**Routes-to:**`/header enforcement exists in the lint today. Inverts at implementation |
-| 2 | `grep -n '^## 8. Spec and scoping-doc lifecycle' spec/lifecycle-v1.md` | exit 0; one hit — **DEREFERENCE**: the normative convention this brief enforces is on `main`, so the authority exists and is not asserted |
-| 3 | `git grep -niE 'authoring.?owed\|owed-issues' -- statusgen/` | exit 1, no output — **DEREFERENCE**: no owed-detector or `--owed-issues` mode exists today, so building it is genuinely this brief. Inverts at implementation |
-| 4 | `git grep -n 'decisionMarker(' statusgen/decisionissues.go` | exit 0 — **DEREFERENCE**: the marker-deduped issue-emitter family the emit-mode extends really ships, so `--owed-issues` reuses a mechanism rather than inventing one |
-| 5 | `git grep -n 'unattributed:' statusgen/lintaudit.go` | exit 0 — **DEREFERENCE**: untagged lint lines really fall into an unattributed bucket, which is why the new PROBLEM/NOTICE lines must carry a `[rule-tag]` |
-| 6 | `go test ./statusgen/ -run 'SpecStatusHeader' -count=1` | exit 0 — header parser tests pass: first-token classification, the ` — <prose>` tail discarded for the machine value, and a non-set first token yielding **unclassified** rather than a real state |
-| 7 | `go test ./statusgen/ -run 'RoutesToRequired' -count=1` | exit 0 — an `approved`/`routed` document missing `**Routes-to:**` reddens the lint; a `draft` does not |
-| 8 | `go test ./statusgen/ -run 'AuthoringOwed' -count=1` | exit 0 — **positive control**: an `approved`+uncited document is owed; adding a brief whose `sources:` contains its path flips it to not-owed; `draft`/`routed` are never owed |
-| 9 | `go test ./statusgen/ -run 'OwedIssueMarkerDedup' -count=1` | exit 0 — **positive control**: a document whose owed-marker is already in the existing-markers set emits NO payload (exactly one open issue per owed document) |
-| 10 | `statusgen --root . --lint; echo rc=$?` | `rc=0` — the new checks do not red this repo's own tree: unclassified/legacy specs are ignored, never defaulted up to `approved` (§8.6) |
-| 11 | `statusgen --root . --consumers --brief spec-routing/01` | exit 0; `1 corroborated, 0 disproved` — the brief's single self-routed `consumers:` claim is corroborated against the diff, not asserted; the routed edge's downstream consumption is a `follow-up <self>`, so no external consumer is enumerated |
 
 ## Evidence
 <!-- appended at implementation time: one row per Verify item —
@@ -177,19 +237,6 @@ facts:
 
 Runner != implementer. Offline (KUBECONFIG=/dev/null). statusgen built from the merged tree (stale-oracle avoidance). gate: model, risk {all no}, irreversible: no.
 
-| # | Command | Exit | Key output | Date | Runner |
-|---|---------|------|-----------|------|--------|
-| 1 | git grep -niE routes-to -- statusgen/ | 0 | matches in lifecycleheader.go, lifecyclelint.go, owedissues.go (+tests) — header enforcement exists (inverts) | 2026-09-04 | opus-4.8[1m]-verifier |
-| 2 | grep -n '^## 8. Spec and scoping-doc lifecycle' spec/lifecycle-v1.md | 0 | 289 — authority present on main | 2026-09-04 | opus-4.8[1m]-verifier |
-| 3 | git grep -niE authoring-owed owed-issues -- statusgen/ | 0 | owedissues.go, lifecyclelint.go, main.go (--owed-issues flag) — inverts | 2026-09-04 | opus-4.8[1m]-verifier |
-| 4 | git grep -n 'decisionMarker(' statusgen/decisionissues.go | 0 | defined :38, used :72,:183 | 2026-09-04 | opus-4.8[1m]-verifier |
-| 5 | git grep -n 'unattributed:' statusgen/lintaudit.go | 0 | :67 | 2026-09-04 | opus-4.8[1m]-verifier |
-| 6 | go test . -run SpecStatusHeader (in statusgen/) | 0 | PASS 9 subtests (uppercase-DRAFT->unclassified, prose-tail discarded, empty Routes-to not counted) | 2026-09-04 | opus-4.8[1m]-verifier |
-| 7 | go test . -run RoutesToRequired | 0 | PASS | 2026-09-04 | opus-4.8[1m]-verifier |
-| 8 | go test . -run AuthoringOwed | 0 | PASS 4 subtests (citing-brief flips owed->not-owed; title-mention/substring-path do NOT clear) | 2026-09-04 | opus-4.8[1m]-verifier |
-| 9 | go test . -run OwedIssueMarkerDedup | 0 | PASS | 2026-09-04 | opus-4.8[1m]-verifier |
-| 10 | statusgen --root . --lint | 0 | LINT: PASS — legacy DRAFT specs fire lifecycle-unclassified NOTICEs, IGNORED not defaulted up (§8.6); no lifecycle PROBLEMs | 2026-09-04 | opus-4.8[1m]-verifier |
-| 11 | statusgen --root . --consumers --brief spec-routing/01 | 0 | via merged-brief recipe (b256012 vs 814c0cb): 1 corroborated, 0 disproved; the self-routed follow-up CORROBORATED | 2026-09-04 | opus-4.8[1m]-verifier |
 
 **VERIFY: PASS** — all 11 rows checked-clean; §8.6 legacy-ignore, §8.5 dereference, and --owed-issues idempotency positively controlled; tree stays green.
 

@@ -36,6 +36,43 @@ consumers:
   - "plugins/assay/skills/pr-review-desk/SKILL.md: follow-up desk-tools/43"
   - "plugins/assay/scripts/pr-monitor.sh: follow-up desk-tools/43"
   - "tools/desk/cmd/deskboard/throughput.go: follow-up desk-tools/43"
+files:
+    - tools/desk/cmd/deskboard/
+    - tools/desk/cmd/reviewloop/
+    - tools/desk/internal/reviewflow/
+    - tools/desk/internal/reviewtest/
+    - docs/deskboard.md
+    - docs/desk-workflow-efficiency-spec.md
+    - changelog/desk-tools-40.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestQueuePlanBridge$'' ./internal/reviewtest/... > "$o" && grep -F -- ''--- PASS: TestQueuePlanBridge '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Fake provider -> real review-queue command -> saved observation -> offline plan produces exact oracle once; deleting any required head/scope/action input fails rather than yielding idle.
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestQueuePartialAndDepth$'' ./internal/reviewtest/... > "$o" && grep -F -- ''--- PASS: TestQueuePartialAndDepth '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Partial/denied/overflow/stale/schema faults refuse complete or idle claims; report depth equals same uncapped population. Legacy actions/prs/plan stdout and exit contracts remain qualified.
+  - id: "3"
+    class: ci
+    tags: [dereference]
+    run: statusgen --root . --consumers --brief desk-tools/40 --delivery c243d2d116fcbb2d3add310c18dd863013eee31f --base 3e24567bbc4e1c53c508e4f74d8ad04d3364d494
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: implementation consumer routing is corroborated against the actual diff. Out-of-scope judgments remain review obligations.
+  - id: "4"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestReviewPlanNoFetch$'' ./... > "$o" && grep -F -- ''--- PASS: TestReviewPlanNoFetch '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. after one real fake-provider collection, repeat pure selection for slot completion and a policy-only reorder with zero additional GH attempts. Source/access/expiry invalidation requests bounded refresh or holds; a hidden actions/prs reread and stale-as-idle mutation each fail.
 ---
 
 # Brief 40 — Deliver one review queue observation and offline planning bridge
@@ -127,12 +164,6 @@ Run from the public repository root; each named test is a planned deliverable an
 line is mandatory (zero selected tests is a failure). No authoring-time execution Evidence
 is asserted. Each test covers production flow plus the stated wrong-but-plausible mutation.
 
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check:ci +flow +mutation | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestQueuePlanBridge$' ./internal/reviewtest/... > "$o" && grep -F -- '--- PASS: TestQueuePlanBridge ' "$o")` | exit 0; named PASS. Fake provider -> real review-queue command -> saved observation -> offline plan produces exact oracle once; deleting any required head/scope/action input fails rather than yielding idle. |
-| 2 | check:ci +flow +mutation | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestQueuePartialAndDepth$' ./internal/reviewtest/... > "$o" && grep -F -- '--- PASS: TestQueuePartialAndDepth ' "$o")` | exit 0; named PASS. Partial/denied/overflow/stale/schema faults refuse complete or idle claims; report depth equals same uncapped population. Legacy actions/prs/plan stdout and exit contracts remain qualified. |
-| 3 | check:ci +dereference | `statusgen --root . --consumers --brief desk-tools/40 --delivery c243d2d116fcbb2d3add310c18dd863013eee31f --base 3e24567bbc4e1c53c508e4f74d8ad04d3364d494` | exit 0; implementation consumer routing is corroborated against the actual diff. Out-of-scope judgments remain review obligations. |
-| 4 | check:ci +flow +mutation | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestReviewPlanNoFetch$' ./... > "$o" && grep -F -- '--- PASS: TestReviewPlanNoFetch ' "$o")` | exit 0; named PASS. after one real fake-provider collection, repeat pure selection for slot completion and a policy-only reorder with zero additional GH attempts. Source/access/expiry invalidation requests bounded refresh or holds; a hidden actions/prs reread and stale-as-idle mutation each fail. |
 
 ## Pre-mortem and detection
 
@@ -154,12 +185,6 @@ Verification-Table: delivery=c243d2d116fcbb2d3add310c18dd863013eee31f base=3e245
 
 All four rows are check:ci, and this darwin host has no `unshare --net`, so all four ran through the container-netns admission bracket: host `--open-bracket` with `--module-cache` and `--history-out`, then a `--network none --read-only` container on the linux/arm64 manifest of the pinned verify-runner v1.0.87 image (the Container-Image line below) with `--fail-first --delivering-commit c243d2d116fc --history-pack`, every input mounted read-only, then host `--close-bracket`. `statusgen verifyrun --bracket-digest` on the closed witness reports `verdict=match` (exit 0). The witness bytes follow unchanged.
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestQueuePlanBridge$' ./internal/reviewtest/... > "$o" && grep -F -- '--- PASS: TestQueuePlanBridge ' "$o")` | pass exit=0 sandbox=container-netns | sha256:13d60e75da71 | 2026-11-18 | assay-verifier-app[bot] @ 3a9ae0dec7fb (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=3e24567bbc4e unproven · head=3a9ae0dec7fb |
-| 2 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestQueuePartialAndDepth$' ./internal/reviewtest/... > "$o" && grep -F -- '--- PASS: TestQueuePartialAndDepth ' "$o")` | pass exit=0 sandbox=container-netns | sha256:335a419d4ee1 | 2026-11-18 | assay-verifier-app[bot] @ 3a9ae0dec7fb (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=3e24567bbc4e unproven · head=3a9ae0dec7fb |
-| 3 | `statusgen --root . --consumers --brief desk-tools/40` | fail exit=2 sandbox=container-netns | sha256:39c6b8099f6e | 2026-11-18 | assay-verifier-app[bot] @ 3a9ae0dec7fb (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=3e24567bbc4e red rc=2 · head=3a9ae0dec7fb · delivering=c243d2d116fc |
-| 4 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestReviewPlanNoFetch$' ./... > "$o" && grep -F -- '--- PASS: TestReviewPlanNoFetch ' "$o")` | pass exit=0 sandbox=container-netns | sha256:516b477721f2 | 2026-11-18 | assay-verifier-app[bot] @ 3a9ae0dec7fb (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=3e24567bbc4e unproven · head=3a9ae0dec7fb |
 Tree-Digest: sha256:f5adc530563f3ac4ef06dbff6db23b96609d310fe9d6e583b49b785858ebf5ce
 Container-Image: sha256:3cfd931fc8fb2277df25eafbc68eccfe84ce7d7b92379b927b8c1841d99854d1
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6

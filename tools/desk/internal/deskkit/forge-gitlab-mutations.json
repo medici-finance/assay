@@ -14,22 +14,28 @@
       "new": "\t\treturn n, true"
     },
     {
+      "name": "take an approval from before the last push for one of the head",
+      "file": "internal/deskkit/forge_gitlab.go",
+      "old": "a.ApprovedAt != nil && !a.ApprovedAt.Before(*headArrivedAt) &&",
+      "new": "a.ApprovedAt != nil &&"
+    },
+    {
       "name": "stamp every approval with the MR head regardless of the project's approval-reset policy",
       "file": "internal/deskkit/forge_gitlab.go",
-      "old": "\t\tif approvalsArePinned {",
-      "new": "\t\tif true {"
+      "old": "\t\tif approvalsArePinned || headArrivedAt",
+      "new": "\t\tif true || approvalsArePinned || headArrivedAt"
     },
     {
       "name": "stamp every note with the head, ignoring when the head actually landed",
       "file": "internal/deskkit/forge_gitlab.go",
       "old": "\t\tif headArrivedAt != nil && n.CreatedAt != nil && !n.CreatedAt.Before(*headArrivedAt) {",
-      "new": "\t\tif true {"
+      "new": "\t\tif headArrivedAt == nil || true {"
     },
     {
       "name": "default an unresolvable award author to a human (a bot's award would satisfy a human-only caller)",
       "file": "internal/deskkit/forge_gitlab.go",
-      "old": "\tif err != nil || u == nil {\n\t\treturn \"\"\n\t}",
-      "new": "\tif err != nil || u == nil {\n\t\treturn \"User\"\n\t}"
+      "old": "|| u.Username == gitlabDeletedAccount {\n\t\treturn \"\"\n\t}",
+      "new": "|| u.Username == gitlabDeletedAccount {\n\t\treturn \"User\"\n\t}"
     },
     {
       "name": "drop the award-emoji name mapping (GitLab's thumbsup never becomes the +1 a reaction caller matches)",
@@ -88,7 +94,7 @@
     {
       "name": "route a typed ISSUE note at the merge-request notes endpoint (deskfile attach --kind issue lands on !N, the wrong object)",
       "file": "internal/deskkit/forge_gitlab.go",
-      "old": "\t\tpath := fmt.Sprintf(\"/projects/%s/issues/%d/notes\", g.projectPath(repo), number)\n\t\tnote, _, perr := cl.Notes.CreateIssueNote(repo.Slug(), int64(number),\n\t\t\t&gitlab.CreateIssueNoteOptions{Body: gitlab.Ptr(body)})\n\t\tif perr != nil {\n\t\t\treturn nil, g.mapErr(http.MethodPost, path, perr)\n\t\t}\n\t\treturn &CommentRef{DatabaseID: note.ID}, nil\n\tcase TargetChange:",
+      "old": "\t\tpath := fmt.Sprintf(\"/projects/%s/issues/%d/notes\", g.projectPath(repo), number)\n\t\tnote, _, perr := cl.Notes.CreateIssueNote(repo.Slug(), int64(number),\n\t\t\t&gitlab.CreateIssueNoteOptions{Body: gitlab.Ptr(GitLabText(body))})\n\t\tif perr != nil {\n\t\t\treturn nil, g.mapErr(http.MethodPost, path, perr)\n\t\t}\n\t\treturn &CommentRef{DatabaseID: note.ID}, nil\n\tcase TargetChange:",
       "new": "\t\tfallthrough\n\tcase TargetChange:"
     },
     {
@@ -136,7 +142,7 @@
     {
       "name": "release a merge-hold by resolving the discussion BEFORE posting the reply (a resolve that succeeds and a reply that fails would silently lift the gate with no recorded head)",
       "file": "internal/deskkit/forge_gitlab.go",
-      "old": "\t\tbody := mergeHoldReleasedMarker + \"\\n\" + mergeHoldHeadPrefix + head\n\t\tif _, _, nerr := cl.Discussions.AddMergeRequestDiscussionNote(repo.Slug(), int64(number), hold.ID,\n\t\t\t&gitlab.AddMergeRequestDiscussionNoteOptions{Body: gitlab.Ptr(body)}); nerr != nil {\n\t\t\treturn g.mapErr(http.MethodPost, notePath, nerr)\n\t\t}\n\t\tif _, _, rerr := cl.Discussions.ResolveMergeRequestDiscussion(repo.Slug(), int64(number), hold.ID,\n\t\t\t&gitlab.ResolveMergeRequestDiscussionOptions{Resolved: gitlab.Ptr(true)}); rerr != nil {",
+      "old": "\t\tbody := mergeHoldReleasedMarker + \"\\n\" + mergeHoldHeadPrefix + head\n\t\tif _, _, nerr := cl.Discussions.AddMergeRequestDiscussionNote(repo.Slug(), int64(number), hold.ID,\n\t\t\t&gitlab.AddMergeRequestDiscussionNoteOptions{Body: gitlab.Ptr(GitLabText(body))}); nerr != nil {\n\t\t\treturn g.mapErr(http.MethodPost, notePath, nerr)\n\t\t}\n\t\tif _, _, rerr := cl.Discussions.ResolveMergeRequestDiscussion(repo.Slug(), int64(number), hold.ID,\n\t\t\t&gitlab.ResolveMergeRequestDiscussionOptions{Resolved: gitlab.Ptr(true)}); rerr != nil {",
       "new": "\t\tif _, _, rerr := cl.Discussions.ResolveMergeRequestDiscussion(repo.Slug(), int64(number), hold.ID,\n\t\t\t&gitlab.ResolveMergeRequestDiscussionOptions{Resolved: gitlab.Ptr(true)}); rerr != nil {"
     },
     {
@@ -185,7 +191,7 @@
       "name": "serve the could-not-check sentinel for every change regardless of the head pipeline (the board reads CI-UNKNOWN on a green MR)",
       "file": "internal/deskkit/forge_gitlab.go",
       "old": "\tsc, ok := gitlabPipelineStatusAt(headPipeline, sha)\n\tif !ok {",
-      "new": "\tsc, ok := gitlabPipelineStatusAt(headPipeline, sha)\n\tif true {"
+      "new": "\tsc, ok := gitlabPipelineStatusAt(headPipeline, sha)\n\tif true || !ok {"
     },
     {
       "name": "apply a label with no name instead of refusing (the ensure step creates a nameless project label and the queue/escalation stamp lands as an empty string) — pinned by apply_labels_refuses_unnamed_label",
@@ -256,8 +262,8 @@
     {
       "name": "stop following X-Next-Page on the protected-branches/tags walk (a rule on page 2 is never checked; GitLab hardening reads)",
       "file": "internal/deskkit/forge_gitlab.go",
-      "old": "\t\tif resp == nil || resp.NextPage == 0 {\n\t\t\treturn json.Marshal(all)",
-      "new": "\t\tif true {\n\t\t\treturn json.Marshal(all)"
+      "old": "\t\t} else if last {\n\t\t\treturn json.Marshal(all)",
+      "new": "\t\t} else if last || true {\n\t\t\treturn json.Marshal(all)"
     },
     {
       "name": "hand back a PARTIAL protected-branches list at the page ceiling instead of refusing (GitLab hardening reads)",
@@ -348,6 +354,48 @@
       "file": "internal/deskkit/forge_gitlab.go",
       "old": "if cmp == nil || cmp.CompareTimeout {",
       "new": "if cmp == nil {"
+    },
+    {
+      "name": "post a text to GitLab without its text form",
+      "file": "internal/deskkit/forge_gitlab.go",
+      "old": "&gitlab.UpdateMergeRequestNoteOptions{Body: gitlab.Ptr(GitLabText(body))}",
+      "new": "&gitlab.UpdateMergeRequestNoteOptions{Body: gitlab.Ptr(body)}"
+    },
+    {
+      "name": "leave an indented slash as it is",
+      "file": "internal/deskkit/gitlabtext.go",
+      "old": "(?m)^([\\s\\pZ\\pC]*)/",
+      "new": "(?m)^()/"
+    },
+    {
+      "name": "take a carriage return for a part of the line",
+      "file": "internal/deskkit/gitlabtext.go",
+      "old": "strings.ReplaceAll(strings.ReplaceAll(s, \"\\r\\n\", \"\\n\"), \"\\r\", \"\\n\")",
+      "new": "strings.ReplaceAll(s, \"\\r\\n\", \"\\n\")"
+    },
+    {
+      "name": "take a person's click for an approval of the head",
+      "file": "internal/deskkit/forge_gitlab.go",
+      "old": "types.resolve(r.Author).Type == \"Bot\" {",
+      "new": "types.resolve(r.Author).Type != \"\" {"
+    },
+    {
+      "name": "take an internal review note for an approval",
+      "file": "internal/deskkit/forge_gitlab.go",
+      "old": "&& !n.hidden() && !n.Imported)",
+      "new": "&& !n.Imported)"
+    },
+    {
+      "name": "take an imported review note for an approval",
+      "file": "internal/deskkit/forge_gitlab.go",
+      "old": "&& !n.hidden() && !n.Imported)",
+      "new": "&& !n.hidden())"
+    },
+    {
+      "name": "give the author of an imported note a type",
+      "file": "internal/deskkit/forge_gitlab.go",
+      "old": "if !notes[i].Imported {",
+      "new": "if true || !notes[i].Imported {"
     }
   ]
 }

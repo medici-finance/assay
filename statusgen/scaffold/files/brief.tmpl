@@ -1,0 +1,37 @@
+---
+brief: {{stream}}/01
+title: Your first brief
+why: A worked example so the board renders and lint passes. Replace it with a real brief
+  whose motivation a non-engineer could justify in one to three lines.
+wave: 0
+depends: []
+unblocks: []
+effort: S
+gate: model
+risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}
+issues: []
+files: [.assay-versions]
+schema: brief-v1
+checks:
+  - id: "1"
+    class: ci
+    run: "! grep -n '^[^#]*REPLACE_WITH' .assay-versions"
+    expect: [{kind: exit, op: "==", value: "0"}]
+    text: every line of the pin file names a release and a checksum
+authored: 2026-01-01 by statusgen init
+sources: ["{{stream}}"]
+---
+
+# Brief 01 — Your first brief
+
+## Context
+- Replace this brief with your own. Keep it self-contained: scope, rules, task, checks.
+- `files:` above names what the brief may change, and `checks:` what shows that it is done.
+
+## Ground rules
+- NEVER git push / trigger workflows. Commit per the task instructions only.
+- Stop at `implemented` — whoever builds a brief never verifies it.
+- If anything is unclear or contradicts repo state: report NEEDS_CONTEXT, don't guess.
+
+## Task
+1. Pin the tools in `.assay-versions`: a release tag and a checksum on every line.

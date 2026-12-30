@@ -32,6 +32,75 @@ consumers:
   - "tools/desk/cmd/cellctl (new gc verb): follow-up desk-containers/24 (this brief)"
   - "docs/cellctl.md: follow-up desk-containers/24 (this brief)"
   - "the console cockpit (a housekeeping panel over `gc --plan`): out-of-scope (the console cockpit lives in a separate repository; follow-up PR there)"
+files:
+    - tools/desk/cmd/cellctl/gc.go
+    - tools/desk/cmd/cellctl/cobra.go
+    - docs/cellctl.md
+    - changelog/desk-containers-24-gc.md
+    - tools/desk/cmd/cellctl/gc_test.go
+checks:
+  - id: "1"
+    class: host
+    run: go -C tools/desk test ./cmd/cellctl/ -run 'TestGCPlan' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS'}
+    text: plain `gc` lists all six categories and leaves the file tree hash unchanged
+  - id: "2"
+    class: host
+    run: go -C tools/desk test ./cmd/cellctl/ -run 'TestGCSkipsAliveAtApply' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS'}
+    text: a claim whose session comes alive between plan and apply is skipped and reported, not released
+  - id: "3"
+    class: host
+    run: go -C tools/desk test ./cmd/cellctl/ -run 'TestGCKeepsDirtyWorktree' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS'}
+    text: a worktree with an uncommitted file survives `gc --run`
+  - id: "4"
+    class: model
+    tags: [flow, dereference]
+    target: 'On a disposable house cell seeded with an over-budget cache, a dead claim, a merged-branch worktree and a marked orphan: `cellctl gc <cell>`, then `cellctl gc <cell> --run` on a TTY, type the plan''s confirm code'
+    text: |-
+      What to look at: Seed the cell with an over-budget cache, a dead claim, a merged-branch worktree and a marked orphan; run `cellctl gc <cell>`, then `--run` with the confirm code. Pass: the plan lists every seeded item; afterwards `cellctl doctor <cell>` reports none of them; the bytes reclaimed are recorded.
+      the plan lists every seeded item; after the run, `cellctl doctor <cell>` reports none of them; record bytes reclaimed
+  - id: 3b
+    class: host
+    run: go -C tools/desk test ./cmd/cellctl/ -run 'TestGCRunRefusesOffTTY' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS'}
+    text: '`gc <cell> --run` with stdin or stdout not a TTY is refused `not-interactive`, and nothing is reclaimed'
+  - id: 5j
+    class: host
+    run: go -C tools/desk test ./cmd/cellctl/ -run 'TestGcEmitsCellOpV1' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS'}
+    text: '`gc --json` output validates against `schemas/cell-op-v1.json` (planned) and stdout carries nothing else; this brief owns its verb''s adoption of the desk-containers/15 contract'
+  - id: "5"
+    class: host
+    run: statusgen --root . --lint
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: 5a
+    class: host
+    run: statusgen --root . --consumers --brief desk-containers/24
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the `consumers:` routing holds against the branch diff
+  - id: I1
+    class: host
+    tags: [flow, mutation]
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run ''^TestGCDeskInstances$'' > "$o" 2>&1 && grep -F -- ''--- PASS: TestGCDeskInstances '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestGCDeskInstances \('}
+    text: 'Named test executes (zero matching tests is not a pass); Paused/draining/unknown predecessor resources survive GC, while proven retired resources become eligible without affecting peers. Mutation: classify removal from desired population as stopped makes the test fail.'
+    unmatched:
+      - 'What the test itself contains, which its PASS line does not show: paused, draining and unknown predecessor resources survive GC, while proven retired resources become eligible without affecting peers'
+      - 'Mutation, not run by this command: classify removal from the desired population as stopped; the test must fail'
+  - id: F1
+    class: model
+    target: 'Does check I1 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check I1: Mutation: classify removal from desired population as stopped makes the test fail. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 24 — `cellctl gc <cell>`
@@ -77,17 +146,6 @@ Read the [instance contract](../../proposals/non-ci-architecture/30-desk-instanc
 - **Instance amendment:** Inventory and retire resources by instance/generation, retaining names/workspaces/claims for paused, draining and unknown members and replacement history. A missing desired entry is not proof of safe retirement. Reuse the existing retirement authority and exact plan preconditions; never reclaim a shared role workspace while a peer uses it.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check | `go -C tools/desk test ./cmd/cellctl/ -run 'TestGCPlan' -count=1 -v` | `--- PASS` — plain `gc` lists all six categories and leaves the file tree hash unchanged |
-| 2 | check | `go -C tools/desk test ./cmd/cellctl/ -run 'TestGCSkipsAliveAtApply' -count=1 -v` | `--- PASS` — a claim whose session comes alive between plan and apply is skipped and reported, not released |
-| 3 | check | `go -C tools/desk test ./cmd/cellctl/ -run 'TestGCKeepsDirtyWorktree' -count=1 -v` | `--- PASS` — a worktree with an uncommitted file survives `gc --run` |
-| 4 | gate:model +flow +dereference | On a disposable house cell seeded with an over-budget cache, a dead claim, a merged-branch worktree and a marked orphan: `cellctl gc <cell>`, then `cellctl gc <cell> --run` on a TTY, type the plan's confirm code | the plan lists every seeded item; after the run, `cellctl doctor <cell>` reports none of them; record bytes reclaimed |
-| 3b | check | `go -C tools/desk test ./cmd/cellctl/ -run 'TestGCRunRefusesOffTTY' -count=1 -v` | `--- PASS` — `gc <cell> --run` with stdin or stdout not a TTY is refused `not-interactive`, and nothing is reclaimed |
-| 5j | check | `go -C tools/desk test ./cmd/cellctl/ -run 'TestGcEmitsCellOpV1' -count=1 -v` | `--- PASS` — `gc --json` output validates against `schemas/cell-op-v1.json` (planned) and stdout carries nothing else; this brief owns its verb's adoption of the desk-containers/15 contract |
-| 5 | check | `statusgen --root . --lint` | exit 0 |
-| 5a | check | `statusgen --root . --consumers --brief desk-containers/24` | exit 0 — the `consumers:` routing holds against the branch diff |
-| I1 | check +flow +mutation | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestGCDeskInstances$' > "$o" 2>&1 && grep -F -- '--- PASS: TestGCDeskInstances ' "$o")` | Named test executes (zero matching tests is not a pass); Paused/draining/unknown predecessor resources survive GC, while proven retired resources become eligible without affecting peers. Mutation: classify removal from desired population as stopped makes the test fail. |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item

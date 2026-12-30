@@ -39,6 +39,63 @@ consumers:
   - "tools/desk/cmd/verifyloop/queueclass.go: fixed-here (this implementation brief)"
   - "tools/desk/internal/deskkit/citrigger_test.go: fixed-here (this implementation brief)"
   - "changelog/verify-queue-contract.md: fixed-here (this implementation brief)"
+files:
+    - statusgen/main.go
+    - statusgen/awaiting_bucket.go
+    - statusgen/gatescores_e2e_test.go
+    - tools/desk/cmd/deskboard/roots.go
+    - tools/desk/cmd/deskboard/throughput.go
+    - tools/desk/cmd/verifyloop/main.go
+    - tools/desk/cmd/verifyloop/queueclass.go
+    - tools/desk/internal/deskkit/citrigger_test.go
+    - changelog/verify-queue-contract.md
+    - statusgen/flow_45_test.go
+    - tools/desk/cmd/deskboard/flow_45_test.go
+    - tools/desk/cmd/verifyloop/flow_45_test.go
+checks:
+  - id: "1"
+    class: ci
+    tags: [mutation, flow, dereference]
+    run: 'cd statusgen && go test ./... -run "^TestFlowQueue$" -count=1 -v > "${TMPDIR:-/tmp}/flow-45-statusgen-allallall.log" 2>&1 && grep -F -e "--- PASS: TestFlowQueue " "${TMPDIR:-/tmp}/flow-45-statusgen-allallall.log"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    waits: The verify queue has no mark yet for a brief whose state record can't be read.
+    text: 'output contains the named PASS line. Cases: all base buckets, paused/parked and unknown; existing JSON fields remain compatible; corrupt Evidence does not become an empty queue'
+  - id: "2"
+    class: ci
+    tags: [mutation, flow, dereference]
+    run: 'cd tools/desk && go test ./cmd/deskboard -run "^TestFlowQueue$" -count=1 -v > "${TMPDIR:-/tmp}/flow-45-tools-desk-cmd-deskboard.log" 2>&1 && grep -F -e "--- PASS: TestFlowQueue " "${TMPDIR:-/tmp}/flow-45-tools-desk-cmd-deskboard.log"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'output contains the named PASS line. Cases: ./cmd/deskboard ./cmd/verifyloop: one fixture is consistently classified by both consumers; missing fields/roots suppress widening and preserve partial coverage'
+  - id: "3"
+    class: ci
+    tags: [mutation, flow, dereference]
+    run: 'cd tools/desk && go test ./cmd/verifyloop -run "^TestFlowQueue$" -count=1 -v > "${TMPDIR:-/tmp}/flow-45-tools-desk-cmd-verifyloop.log" 2>&1 && grep -F -e "--- PASS: TestFlowQueue " "${TMPDIR:-/tmp}/flow-45-tools-desk-cmd-verifyloop.log"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'output contains the named PASS line. Cases: ./cmd/deskboard ./cmd/verifyloop: one fixture is consistently classified by both consumers; missing fields/roots suppress widening and preserve partial coverage'
+  - id: "4"
+    class: host
+    tags: [flow, dereference]
+    run: 'git merge-base --is-ancestor 27bbd0f0430ab7b234efb2bbda7ff18ed1d105f2 HEAD && test "$(git rev-parse ''27bbd0f0430ab7b234efb2bbda7ff18ed1d105f2^1'')" = "6393b774630c612714639eb1e369388547f8168b" && ! grep -q -e ''[:] follow-up '' docs/streams/desk-tools/brief-45-expose-the-canonical-verification-queue-to-its-consumers.md && o=$(mktemp) && trap ''rm -f "$o"'' 0 && statusgen --root . --consumers --brief desk-tools/45 --delivery 27bbd0f0430ab7b234efb2bbda7ff18ed1d105f2 --base 6393b774630c612714639eb1e369388547f8168b > "$o" 2>&1 && grep -F -e ''summary: 12 corroborated, 0 disproved, 0 unchecked'' "$o"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: exact delivering head/base, no deferred route, and all 12 consumer sites corroborated by the implementation diff. Zero unchecked residue; missing implementation, an empty diff or a routing-only authoring tree must not pass
+  - id: "5"
+    class: ci
+    tags: [mutation, dereference]
+    run: 'o=$(mktemp) || exit 1; trap ''rm -f "$o"'' 0; (cd statusgen && GOWORK=off go test ./cli -run ''^(TestConsumers)$'' -count=1 -v) > "$o" 2>&1; s=$?; tail -n 25 "$o"; test $s -eq 0 && for t in TestConsumers; do grep -q -e "^--- PASS: $t " "$o" || exit 1; done'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'A line `fixed-here` about a file that exists but isn''t in the change exits 1, and one about a file that is in the change exits 0: the named test runs and passes'
+  - id: "6"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestVerifyPlanParity$'' ./... > "$o" && grep -F -- ''--- PASS: TestVerifyPlanParity '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. canonical observation and plan values match an independent base-queue oracle under explicit policy, with second-root work visible. Missing repair-source coverage is unknown and cannot establish whole-desk idle. Unsupported base contracts and copied classifiers fail. Actual repair/skill integration belongs to dependent /51 and discrete integration to graph-execution/27, not this upstream test. Existing positive consumer-count proof remains unchanged.
 ---
 
 # Brief 45 — Expose the canonical verification queue to its consumers
@@ -116,14 +173,6 @@ Consumer-diff provenance (command amendment for #4905): row 4 pins the landed im
 
 The consumer diff's first-parent base is distinct from the acceptance table's divergence-base coordinate in `Verification-Table:`. Derive that protected record and the separately landed version-4 amendment approval under `docs/protected-paths.md`; neither this source edit nor its merge grants acceptance. Record the immutable coordinates and actual output in fresh independent Evidence only after approval. The literal twelve-site expectation and row 5's negative control are unchanged; unchecked residue is never a pass.
 
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `cd statusgen && go test ./... -run "^TestFlowQueue$" -count=1 -v > "${TMPDIR:-/tmp}/flow-45-statusgen-allallall.log" 2>&1 && grep -F -e "--- PASS: TestFlowQueue " "${TMPDIR:-/tmp}/flow-45-statusgen-allallall.log"` | exit 0; output contains the named PASS line. Cases: all base buckets, paused/parked and unknown; existing JSON fields remain compatible; corrupt Evidence does not become an empty queue | check:ci +mutation +flow +dereference |
-| 2 | `cd tools/desk && go test ./cmd/deskboard -run "^TestFlowQueue$" -count=1 -v > "${TMPDIR:-/tmp}/flow-45-tools-desk-cmd-deskboard.log" 2>&1 && grep -F -e "--- PASS: TestFlowQueue " "${TMPDIR:-/tmp}/flow-45-tools-desk-cmd-deskboard.log"` | exit 0; output contains the named PASS line. Cases: ./cmd/deskboard ./cmd/verifyloop: one fixture is consistently classified by both consumers; missing fields/roots suppress widening and preserve partial coverage | check:ci +mutation +flow +dereference |
-| 3 | `cd tools/desk && go test ./cmd/verifyloop -run "^TestFlowQueue$" -count=1 -v > "${TMPDIR:-/tmp}/flow-45-tools-desk-cmd-verifyloop.log" 2>&1 && grep -F -e "--- PASS: TestFlowQueue " "${TMPDIR:-/tmp}/flow-45-tools-desk-cmd-verifyloop.log"` | exit 0; output contains the named PASS line. Cases: ./cmd/deskboard ./cmd/verifyloop: one fixture is consistently classified by both consumers; missing fields/roots suppress widening and preserve partial coverage | check:ci +mutation +flow +dereference |
-| 4 | `git merge-base --is-ancestor 27bbd0f0430ab7b234efb2bbda7ff18ed1d105f2 HEAD && test "$(git rev-parse '27bbd0f0430ab7b234efb2bbda7ff18ed1d105f2^1')" = "6393b774630c612714639eb1e369388547f8168b" && ! grep -q -e '[:] follow-up ' docs/streams/desk-tools/brief-45-expose-the-canonical-verification-queue-to-its-consumers.md && o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desk-tools/45 --delivery 27bbd0f0430ab7b234efb2bbda7ff18ed1d105f2 --base 6393b774630c612714639eb1e369388547f8168b > "$o" 2>&1 && grep -F -e 'summary: 12 corroborated, 0 disproved, 0 unchecked' "$o"` | exit 0; exact delivering head/base, no deferred route, and all 12 consumer sites corroborated by the implementation diff. Zero unchecked residue; missing implementation, an empty diff or a routing-only authoring tree must not pass | check +flow +dereference |
-| 5 | `cd statusgen && GOWORK=off go test . -run "^TestConsumersGateFiresOnFalseFixedHere$" -count=1 -v > "${TMPDIR:-/tmp}/flow-45-consumer-negative.log" 2>&1 && grep -F -e "--- PASS: TestConsumersGateFiresOnFalseFixedHere " "${TMPDIR:-/tmp}/flow-45-consumer-negative.log"` | exit 0; named PASS. Negative control: an owed fixed-here consumer exists but is absent from the implementation diff, so corroboration must exit 1; adding that path to the diff restores exit 0 | check:ci +mutation +dereference |
-| 6 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestVerifyPlanParity$' ./... > "$o" && grep -F -- '--- PASS: TestVerifyPlanParity ' "$o")` | exit 0; named PASS. canonical observation and plan values match an independent base-queue oracle under explicit policy, with second-root work visible. Missing repair-source coverage is unknown and cannot establish whole-desk idle. Unsupported base contracts and copied classifiers fail. Actual repair/skill integration belongs to dependent /51 and discrete integration to graph-execution/27, not this upstream test. Existing positive consumer-count proof remains unchanged. | check:ci +flow +mutation |
 
 
 ## Evidence
@@ -135,13 +184,6 @@ Non-implementer verifier run under admission `run=6d588edf42fc` on source `5fdae
 
 Container lane, rows 1, 2, 3, 5 and 6: the darwin desk host has no `unshare` network sandbox, so these `check:ci` rows ran inside one admission bracket in the pinned verify-runner image v1.0.67 (image id below) with `--network none`, the source and its git directory mounted read-only, `GOPROXY=off`, `GOFLAGS=-mod=readonly`, `KUBECONFIG=/dev/null` and no forge token in the environment. Every row exited 0 under `sandbox=container-netns`, and `--bracket-digest` reported `verdict=match`. The primary logs show the named PASS lines with every listed subtest passing: statusgen TestFlowQueue (6 subtests), deskboard TestFlowQueue (7), verifyloop TestFlowQueue (7, including `landing_guard_holds_with_planner_bypassed`), the consumer negative control (DISPROVED then CORROBORATED), and TestVerifyPlanParity.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd statusgen && go test ./... -run "^TestFlowQueue$" -count=1 -v > "${TMPDIR:-/tmp}/flow-45-statusgen-allallall.log" 2>&1 && grep -F -e "--- PASS: TestFlowQueue " "${TMPDIR:-/tmp}/flow-45-statusgen-allallall.log"` | pass exit=0 sandbox=container-netns | sha256:830ed34557cd | 2026-10-30 | assay-verifier-app[bot] @ 5fdae0d07b58 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && go test ./cmd/deskboard -run "^TestFlowQueue$" -count=1 -v > "${TMPDIR:-/tmp}/flow-45-tools-desk-cmd-deskboard.log" 2>&1 && grep -F -e "--- PASS: TestFlowQueue " "${TMPDIR:-/tmp}/flow-45-tools-desk-cmd-deskboard.log"` | pass exit=0 sandbox=container-netns | sha256:d505e861a6a1 | 2026-10-30 | assay-verifier-app[bot] @ 5fdae0d07b58 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && go test ./cmd/verifyloop -run "^TestFlowQueue$" -count=1 -v > "${TMPDIR:-/tmp}/flow-45-tools-desk-cmd-verifyloop.log" 2>&1 && grep -F -e "--- PASS: TestFlowQueue " "${TMPDIR:-/tmp}/flow-45-tools-desk-cmd-verifyloop.log"` | pass exit=0 sandbox=container-netns | sha256:203780a1b274 | 2026-10-30 | assay-verifier-app[bot] @ 5fdae0d07b58 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd statusgen && GOWORK=off go test . -run "^TestConsumersGateFiresOnFalseFixedHere$" -count=1 -v > "${TMPDIR:-/tmp}/flow-45-consumer-negative.log" 2>&1 && grep -F -e "--- PASS: TestConsumersGateFiresOnFalseFixedHere " "${TMPDIR:-/tmp}/flow-45-consumer-negative.log"` | pass exit=0 sandbox=container-netns | sha256:1004d9ad5c89 | 2026-10-30 | assay-verifier-app[bot] @ 5fdae0d07b58 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestVerifyPlanParity$' ./... > "$o" && grep -F -- '--- PASS: TestVerifyPlanParity ' "$o")` | pass exit=0 sandbox=container-netns | sha256:a8493cc13e57 | 2026-10-30 | assay-verifier-app[bot] @ 5fdae0d07b58 (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:cfdf07f40a2df989e39bf8731b9ab1560820a9f060814e7bcda533b83a0590da
 Container-Image: sha256:b4c22f9a7914874a0002b2205532cfaa1eee499fd11a65ceaabee20e86dc5e4f
 Verification-Attestation: medici-finance/assay#5002 run=6d588edf42fc64c832b1cdfce9feb5c25987aaf2006f44af4fe4eee04eba840a source=5fdae0d07b58aba9042b112258727ac33862bd93 brief=docs/streams/desk-tools/brief-45-expose-the-canonical-verification-queue-to-its-consumers.md model=claude-opus-5-5 tier=strong
@@ -167,18 +209,8 @@ Acceptance-Changes: 4=Command
 Verification-Table: delivery=27bbd0f0430ab7b234efb2bbda7ff18ed1d105f2 base=1304d40f5c32cae5136e87f6b1f0cbe5a008c72a original=1304d40f5c32cae5136e87f6b1f0cbe5a008c72a
 Acceptance-Transition: amendment=c0327f233dd19132a59e20ab815ba059578db4ae approval=https://github.com/medici-finance/assay/issues/4905#issuecomment-6512561669
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 4 | `git merge-base --is-ancestor 27bbd0f0430ab7b234efb2bbda7ff18ed1d105f2 HEAD && test "$(git rev-parse '27bbd0f0430ab7b234efb2bbda7ff18ed1d105f2^1')" = "6393b774630c612714639eb1e369388547f8168b" && ! grep -q -e '[:] follow-up ' docs/streams/desk-tools/brief-45-expose-the-canonical-verification-queue-to-its-consumers.md && o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desk-tools/45 --delivery 27bbd0f0430ab7b234efb2bbda7ff18ed1d105f2 --base 6393b774630c612714639eb1e369388547f8168b > "$o" 2>&1 && grep -F -e 'summary: 12 corroborated, 0 disproved, 0 unchecked' "$o"` | pass exit=0 | sha256:b298d8f9e4bf | 2026-11-04 | assay-verifier-app[bot] @ 06b5fd87c1f08931928d3aaf26ab1a59cff33b35 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#5460 run=d04119a95865c824f5da8e906ffc4273a59935e21d7d18f53c855dc1dfa6c29f source=06b5fd87c1f08931928d3aaf26ab1a59cff33b35 brief=docs/streams/desk-tools/brief-45-expose-the-canonical-verification-queue-to-its-consumers.md model=claude-opus-5-5 tier=strong
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd statusgen && go test ./... -run "^TestFlowQueue$" -count=1 -v > "${TMPDIR:-/tmp}/flow-45-statusgen-allallall.log" 2>&1 && grep -F -e "--- PASS: TestFlowQueue " "${TMPDIR:-/tmp}/flow-45-statusgen-allallall.log"` | pass exit=0 sandbox=container-netns | sha256:830ed34557cd | 2026-11-04 | assay-verifier-app[bot] @ 06b5fd87c1f0 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && go test ./cmd/deskboard -run "^TestFlowQueue$" -count=1 -v > "${TMPDIR:-/tmp}/flow-45-tools-desk-cmd-deskboard.log" 2>&1 && grep -F -e "--- PASS: TestFlowQueue " "${TMPDIR:-/tmp}/flow-45-tools-desk-cmd-deskboard.log"` | pass exit=0 sandbox=container-netns | sha256:830ed34557cd | 2026-11-04 | assay-verifier-app[bot] @ 06b5fd87c1f0 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && go test ./cmd/verifyloop -run "^TestFlowQueue$" -count=1 -v > "${TMPDIR:-/tmp}/flow-45-tools-desk-cmd-verifyloop.log" 2>&1 && grep -F -e "--- PASS: TestFlowQueue " "${TMPDIR:-/tmp}/flow-45-tools-desk-cmd-verifyloop.log"` | pass exit=0 sandbox=container-netns | sha256:4de829c2b689 | 2026-11-04 | assay-verifier-app[bot] @ 06b5fd87c1f0 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd statusgen && GOWORK=off go test . -run "^TestConsumersGateFiresOnFalseFixedHere$" -count=1 -v > "${TMPDIR:-/tmp}/flow-45-consumer-negative.log" 2>&1 && grep -F -e "--- PASS: TestConsumersGateFiresOnFalseFixedHere " "${TMPDIR:-/tmp}/flow-45-consumer-negative.log"` | pass exit=0 sandbox=container-netns | sha256:8649a376e5ac | 2026-11-04 | assay-verifier-app[bot] @ 06b5fd87c1f0 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestVerifyPlanParity$' ./... > "$o" && grep -F -- '--- PASS: TestVerifyPlanParity ' "$o")` | pass exit=0 sandbox=container-netns | sha256:f83645ac5d13 | 2026-11-04 | assay-verifier-app[bot] @ 06b5fd87c1f0 (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:d848b3ca2fc2a92b913a56c4d930c47c5f28b1103583e5e81e2a79b9391648d1
 Container-Image: sha256:100dde7f1f3a8be53ae45e9c1ff21fcd9fc82760595c91c422670db36c25d8d9
 Verification-Attestation: medici-finance/assay#5460 run=d04119a95865c824f5da8e906ffc4273a59935e21d7d18f53c855dc1dfa6c29f source=06b5fd87c1f08931928d3aaf26ab1a59cff33b35 brief=docs/streams/desk-tools/brief-45-expose-the-canonical-verification-queue-to-its-consumers.md model=claude-opus-5-5 tier=strong

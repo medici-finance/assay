@@ -28,6 +28,96 @@ consumers:
   - "docs/contributor-trust.md: follow-up contributor-trust/08 (this brief; the published model gains a note that counts are published and identities are not)"
   - "statusgen/nextup.go and the other board renderers: out-of-scope (this view is a new section rendered through the existing generated-section mechanism; no existing renderer changes, which is what keeps a board regression out of scope)"
 version: 1
+files:
+    - statusgen/externalpr.go
+    - statusgen/externalpr_test.go
+    - statusgen/testdata/
+    - docs/contributor-trust.md
+    - changelog/contributor-trust-metrics.md
+checks:
+  - id: "1"
+    class: host
+    run: cd statusgen && GOWORK=off go test . -run 'ExternalPR' -count=1
+    expect:
+      - {kind: stdout, op: contains, value: ok}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains `ok`
+  - id: "2"
+    class: host
+    run: cd statusgen && GOWORK=off go test . -run 'ExternalPREmptyWindow' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: PASS}
+      - {kind: stdout, op: excludes, value: could-not-check}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains `PASS`; output does not contain `could-not-check`
+  - id: "3"
+    class: host
+    tags: [mutation]
+    run: cd statusgen && GOWORK=off go test . -run 'ExternalPRUnreadableWindow' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: could-not-check}
+      - {kind: stdout, op: excludes, value: 0 opened}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains `could-not-check`; output does not contain `0 opened`
+  - id: "4"
+    class: host
+    tags: [mutation]
+    run: cd statusgen && GOWORK=off go test . -run 'ExternalPRNoIdentityRendered' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: PASS}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains `PASS` (no login appears in any rendered fixture)
+  - id: "5"
+    class: host
+    run: cd statusgen && GOWORK=off go test . -run 'ExternalPRTierAtOpen' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: PASS}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains `PASS` (a later promotion does not re-bucket a closed item)
+  - id: "6"
+    class: ci
+    run: cd statusgen && GOWORK=off go build . && GOWORK=off go vet .
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "7"
+    class: ci
+    tags: [neighbour]
+    run: statusgen --root . --lint; echo rc=$?
+    expect:
+      - {kind: stdout, op: contains, value: rc=0}
+      - {kind: stdout, op: contains, value: 'LINT: PASS'}
+    text: 'output contains `rc=0`; output contains `LINT: PASS` (the new generated section does not disturb the board lint)'
+  - id: "8"
+    class: host
+    run: grep -n -i 'counts are not attributions' docs/contributor-trust.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: at least one matching line
+  - id: "9"
+    class: host
+    tags: [dereference]
+    run: cd statusgen && GOWORK=off go test . -run 'ExternalPRRenderedCountsMatchFixture' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: PASS}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains `PASS` (the test compares each number in the rendered section against the fixture it was computed from, so a renderer that prints a plausible wrong total fails)
+  - id: "10"
+    class: host
+    tags: [flow]
+    run: cd statusgen && GOWORK=off go test . -run 'ExternalPRSectionRendersThroughBoard' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: PASS}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains `PASS` (the section is produced through the shared generated-section mechanism as the board renderer drives it, not by calling the new renderer directly)
+  - id: "11"
+    class: host
+    run: statusgen --root . --consumers --brief assay:assay:contributor-trust:08
+    expect:
+      - {kind: stdout, op: excludes, value: DISPROVED}
+      - {kind: stdout, op: excludes, value: 'COULD-NOT-CHECK:'}
+      - {kind: stdout, op: contains, value: corroborated}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output does not contain `DISPROVED`; output does not contain `COULD-NOT-CHECK:`; output contains `corroborated` (the fully-qualified key is required — the short `<stream>/<NN>` form answers `no brief-v1 file` and exits 2, so it can never corroborate anything)
 ---
 
 # Brief 08 — External-contribution metrics
@@ -76,19 +166,6 @@ facts:
 4. The note in the published model, and the changelog fragment.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `cd statusgen && GOWORK=off go test . -run 'ExternalPR' -count=1` | exit 0; output contains `ok` | check |
-| 2 | `cd statusgen && GOWORK=off go test . -run 'ExternalPREmptyWindow' -count=1 -v` | exit 0; output contains `PASS`; output does not contain `could-not-check` | check |
-| 3 | `cd statusgen && GOWORK=off go test . -run 'ExternalPRUnreadableWindow' -count=1 -v` | exit 0; output contains `could-not-check`; output does not contain `0 opened` | check +mutation |
-| 4 | `cd statusgen && GOWORK=off go test . -run 'ExternalPRNoIdentityRendered' -count=1 -v` | exit 0; output contains `PASS` (no login appears in any rendered fixture) | check +mutation |
-| 5 | `cd statusgen && GOWORK=off go test . -run 'ExternalPRTierAtOpen' -count=1 -v` | exit 0; output contains `PASS` (a later promotion does not re-bucket a closed item) | check |
-| 6 | `cd statusgen && GOWORK=off go build . && GOWORK=off go vet .` | exit 0 | check:ci |
-| 7 | `statusgen --root . --lint; echo rc=$?` | output contains `rc=0`; output contains `LINT: PASS` (the new generated section does not disturb the board lint) | check:ci +neighbour |
-| 8 | `grep -n -i 'counts are not attributions' docs/contributor-trust.md` | exit 0; at least one matching line | check |
-| 9 | `cd statusgen && GOWORK=off go test . -run 'ExternalPRRenderedCountsMatchFixture' -count=1 -v` | exit 0; output contains `PASS` (the test compares each number in the rendered section against the fixture it was computed from, so a renderer that prints a plausible wrong total fails) | check +dereference |
-| 10 | `cd statusgen && GOWORK=off go test . -run 'ExternalPRSectionRendersThroughBoard' -count=1 -v` | exit 0; output contains `PASS` (the section is produced through the shared generated-section mechanism as the board renderer drives it, not by calling the new renderer directly) | check +flow |
-| 11 | `statusgen --root . --consumers --brief assay:assay:contributor-trust:08` | exit 0; output does not contain `DISPROVED`; output does not contain `COULD-NOT-CHECK:`; output contains `corroborated` (the fully-qualified key is required — the short `<stream>/<NN>` form answers `no brief-v1 file` and exits 2, so it can never corroborate anything) | check |
 
 Pre-mortem to detection map. "A window the lister could not read renders as a clean set of
 zeroes, so a broken counter looks like a quiet month" is caught by row 3. "A login leaks into

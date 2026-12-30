@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/medici-finance/assay/statusgen/briefdoc"
+	"github.com/medici-finance/assay/statusgen/needs"
 	"github.com/medici-finance/assay/tools/desk/internal/verifycmd"
 )
 
@@ -96,7 +97,7 @@ func lastLine(out string) string {
 // one-line evidence record and ok=true only when every step positively holds.
 func countAdditionsOnly(repoRoot string, row verifyRow) (evidence string, ok bool) {
 	rel, ok := briefRel(repoRoot, row.BriefPath)
-	if !ok {
+	if !ok || needs.RunsScript(row.Command) { // what a script counts, its command does not name
 		return "", false
 	}
 	// The brief's lines are blamed at HEAD, so the file on disk must be HEAD's, and the
@@ -107,34 +108,15 @@ func countAdditionsOnly(repoRoot string, row verifyRow) (evidence string, ok boo
 	if sh, ok := gitOutput(repoRoot, "-C", repoRoot, "rev-parse", "--is-shallow-repository"); !ok || sh != "false" {
 		return "", false
 	}
-	raw, err := os.ReadFile(filepath.Join(repoRoot, rel))
-	if err != nil {
-		return "", false
+	var evSha string
+	if row.Check != nil {
+		evSha, ok = recordedPass(repoRoot, row)
+	} else {
+		evSha, ok = tablePass(repoRoot, rel, row)
 	}
-	lines := strings.Split(string(raw), "\n")
-
-	rowLine, ok := verifyRowLine(lines, row.Num)
 	if !ok {
 		return "", false
 	}
-	evLine, ok := evidencePassLine(lines, row)
-	if !ok {
-		return "", false
-	}
-	rowSha, ok := blameLine(repoRoot, rel, rowLine)
-	if !ok {
-		return "", false
-	}
-	evSha, ok := blameLine(repoRoot, rel, evLine)
-	if !ok {
-		return "", false
-	}
-	// The Verify row must be the one the Evidence recorded: it was last written at or before
-	// the Evidence commit. A row edited after its Evidence has no Evidence of its own.
-	if _, ok := gitOutput(repoRoot, "-C", repoRoot, "merge-base", "--is-ancestor", rowSha, evSha); !ok {
-		return "", false
-	}
-
 	targets := countTargets(row.Command)
 	if len(targets) == 0 {
 		return "", false
@@ -168,6 +150,39 @@ func countAdditionsOnly(repoRoot string, row verifyRow) (evidence string, ok boo
 		short = short[:12]
 	}
 	return fmt.Sprintf("Evidence commit %s..HEAD: %d target(s), +%d -0 lines, no rename, delete, mode or binary change", short, len(targets), added), true
+}
+
+// tablePass is the commit that recorded the last pass of a table row, when the row was not edited
+// since.
+func tablePass(repoRoot, rel string, row verifyRow) (sha string, ok bool) {
+	raw, err := os.ReadFile(filepath.Join(repoRoot, rel))
+	if err != nil {
+		return "", false
+	}
+	lines := strings.Split(string(raw), "\n")
+
+	rowLine, ok := verifyRowLine(lines, row.Num)
+	if !ok {
+		return "", false
+	}
+	evLine, ok := evidencePassLine(lines, row)
+	if !ok {
+		return "", false
+	}
+	rowSha, ok := blameLine(repoRoot, rel, rowLine)
+	if !ok {
+		return "", false
+	}
+	evSha, ok := blameLine(repoRoot, rel, evLine)
+	if !ok {
+		return "", false
+	}
+	// The Verify row must be the one the Evidence recorded: it was last written at or before
+	// the Evidence commit. A row edited after its Evidence has no Evidence of its own.
+	if _, ok := gitOutput(repoRoot, "-C", repoRoot, "merge-base", "--is-ancestor", rowSha, evSha); !ok {
+		return "", false
+	}
+	return evSha, true
 }
 
 // briefRel returns the brief's path relative to repoRoot, or ok=false when it has none or
