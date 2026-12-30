@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "statusgen/50",
+  "at": "2026-12-30T14:20:48.289619Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "9",
+    "old": "c3e211ed3e8f70588ed8b7d7e64a3b000a2649af",
+    "new": "293e3d6cdfd9caffb72e97ebd1f5e941e04cdcd5",
+    "why": "One of the 18 faults lies in how the list of users is asked on Linux, and its test runs there only. On a Mac it changes nothing, so the check failed there whatever the code did. Now the check says on any other system that it could not look, by the exit that already meant that. On Linux it is the same."
+  }
+}

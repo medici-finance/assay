@@ -104,6 +104,7 @@ checks:
   - id: F2
     class: model
     target: 'Do checks 1, 2, 3, 4 and 5 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 1: mutations: add back an undeclared `ASSAY_TEST_*` name; add a declared name back on an untagged row; pass another `ASSAY_*` name through; each must fail the named test. Check 2: mutation: drop the `ASSAY_TEST_DOCKER_` exclusion from the add-back, or from the allow-list, and the named test must fail. Check 3: mutation: accept the undeclared cell, and the named test must fail. Check 4: mutations: stop counting `ASSAY_TEST_*` in `admittedRowScrubbedRefs`; pass the run-wide env instead of the row''s to that call; let a declared, unset name run; each must fail the named test. Check 5: mutations: leave an inherited value out of the redaction set; record a value with the wrong origin; add a value back without the redaction and origin path; each must fail the named test. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
+    waits: Its tests went with the old statusgen. The new command is written and needs new tests, which come with the next change to statusgen.
 ---
 
 # Brief 02 — Per-row redaction, origin record and declared-name add-back for admitted rows

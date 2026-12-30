@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "desktools-v2/01",
+  "at": "2026-12-30T14:20:34.580833Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "6",
+    "old": "8808c2b5793073660f4e888c1419d3825b8c48ea",
+    "new": "797c1e40db8c32b6d94d8981b3d7464ba34819fc",
+    "why": "The inventory is frozen, and the code that it cites has moved on since the rebuild of statusgen. The command reads the code of fabe4926e, the commit that the inventory names as its tree state. It fails on an invented citation as before, and now also when the inventory cites nothing, line 0 or a path with two dots. It ends with 3, could not check, when the clone lacks that commit or its code can't be unpacked."
+  }
+}
