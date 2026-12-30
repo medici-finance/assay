@@ -166,7 +166,9 @@ func (p *pinnedInstall) run(checkout string, allowOlder bool) error {
 		return fmt.Errorf("nothing was installed: %s at %.12s: %w", deskkit.AssayVersionsFile, at, err)
 	}
 	tag := pins[0].tag
-	_, _ = fmt.Fprintf(p.stdout, "installed: %s; pinned by main at %.12s: %s\n", cmp.Or(p.installed, "nothing"), at, tag)
+	if p.assets == "" {
+		_, _ = fmt.Fprintf(p.stdout, "installed: %s; pinned by main at %.12s: %s\n", cmp.Or(p.installed, "nothing"), at, tag)
+	}
 	if order, ok := deskkit.CompareReleaseTags(tag, p.installed); p.installed != "" && tag != p.installed && !allowOlder {
 		if !ok {
 			return fmt.Errorf("nothing was installed: %s has no place in the release order, so %s may be a step back; add --allow-older to install it anyway", p.installed, tag)

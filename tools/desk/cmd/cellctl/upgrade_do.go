@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -100,7 +101,7 @@ func (u *upgrade) keep() error {
 	if err := os.RemoveAll(to); err != nil {
 		return err
 	}
-	for name, from := range map[string]string{"cell": u.c.Dir, "config": realConfigHome(u.c.Env)} {
+	for name, from := range map[string]string{"cell": u.c.Dir, "config": configOf(u.c)} {
 		if err := copySettings(from, filepath.Join(to, name)); err != nil {
 			return fmt.Errorf("The settings could not be saved, so nothing is changed: %w", err)
 		}
@@ -182,7 +183,9 @@ func (u *upgrade) request(commit, title, body string) (bool, error) {
 			return false, err
 		}
 		if pr == nil {
+			quiet := deskkit.SetOutboundNoticeWriter(io.Discard) // the text is this program's own
 			ref, err := f.CreateDraftChange(repo, deskkit.DraftChangeInput{Title: title, Body: body, Head: branch, Base: "main"})
+			quiet()
 			if err != nil {
 				return false, err
 			}
@@ -202,7 +205,11 @@ func (u *upgrade) request(commit, title, body string) (bool, error) {
 	}
 	say("\nMerge this: %s", u.st.URL)
 	if u.convert && u.blocked != "" {
-		say("One check stays red, because only a person may let the conversion of the briefs through. For this merge switch off \"Pipelines must succeed\" at %s, and on again after it.", u.blocked)
+		u.st.Red = u.blocked
+		if err := u.save(); err != nil {
+			return false, err
+		}
+		say("One check stays red, because only a person may let the conversion of the briefs through. For this merge switch off \"Pipelines must succeed\" at %s, and on again after it; I remind you.", u.blocked)
 	}
 	say("I'm waiting and go on by myself.")
 	silent := false
@@ -399,8 +406,71 @@ func (u *upgrade) config() string {
 	return u.st.Config
 }
 
+// aside makes the old programs that a shell of the person would still find links to the new ones. They
+// stand in a folder beside them, for the way back.
+func (u *upgrade) aside() error {
+	ours, err := os.ReadDir(deskkit.DefaultDeskToolsBin)
+	if err != nil {
+		return err
+	}
+	for _, dir := range append(filepath.SplitList(os.Getenv("PATH")), u.st.Old) {
+		if dir == "" || dir == deskkit.DefaultDeskToolsBin || strings.HasPrefix(dir, releaseCache()) || !exists(filepath.Join(dir, "deskboot")) && !exists(filepath.Join(dir, "statusgen")) && !exists(filepath.Join(dir, "cellctl")) {
+			continue
+		}
+		if real, err := filepath.EvalSymlinks(dir); err != nil || real == deskkit.DefaultDeskToolsBin {
+			continue
+		}
+		old := filepath.Join(dir, oldDir)
+		if !slices.Contains(u.st.Moved, dir) {
+			if err := errors.Join(os.RemoveAll(old), os.Mkdir(old, 0o755)); err != nil {
+				u.stale = append(u.stale, dir)
+				continue
+			}
+			u.st.Moved = append(u.st.Moved, dir)
+			if err := u.save(); err != nil {
+				return err
+			}
+		}
+		for _, e := range ours {
+			p, now := filepath.Join(dir, e.Name()), filepath.Join(deskkit.DefaultDeskToolsBin, e.Name())
+			if at, _ := os.Readlink(p); e.IsDir() || at == now || !exists(p) {
+				continue
+			}
+			if err := errors.Join(os.Rename(p, filepath.Join(old, e.Name())), os.Symlink(now, p)); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+const oldDir = ".assay-before"
+
+// aback puts the old programs back.
+func (u *upgrade) aback() error {
+	for _, dir := range u.st.Moved {
+		olds, err := os.ReadDir(filepath.Join(dir, oldDir))
+		if err != nil {
+			return err
+		}
+		for _, e := range olds {
+			if err := os.Rename(filepath.Join(dir, oldDir, e.Name()), filepath.Join(dir, e.Name())); err != nil {
+				return err
+			}
+		}
+		if err := os.Remove(filepath.Join(dir, oldDir)); err != nil {
+			return err
+		}
+	}
+	u.st.Moved = nil
+	return u.save()
+}
+
 // set writes the settings that the new version needs.
 func (u *upgrade) set() error {
+	if err := u.aside(); err != nil {
+		return err
+	}
 	if err := os.RemoveAll(filepath.Join(u.c.Dir, "shim")); err != nil { // the old wrappers; the copy has them
 		return err
 	}
@@ -500,15 +570,24 @@ func (u *upgrade) sweep() error {
 // tidy ends the upgrade. What the way back needs stays.
 func (u *upgrade) tidy() error {
 	err := errors.Join(u.save(), os.Rename(u.statePath(), u.lastPath()), os.RemoveAll(filepath.Join(releaseCache(), u.st.To)), u.sweep())
-	say("\nAssay %s is running. To look at the desks: cellctl up %s", u.st.To, u.c.Name)
+	say("\nAssay %s is running. The desks need a moment to boot; to look at them: cellctl up %s", u.st.To, u.c.Name)
 	if u.missing != "" {
 		say("But the cell lacks something, so not every desk may do all its work:\n%s", u.missing)
+	}
+	if u.behind {
+		say("Your checkout %s is still at the old main, because there is work of yours in it. When that is done: git -C %s pull", u.c.Repo, bashQuote(u.c.Repo))
+	}
+	for _, dir := range u.stale {
+		say("Your shell still finds the old programs in %s. This replaces them: sudo ln -sf %s/* %s/", dir, deskkit.DefaultDeskToolsBin, bashQuote(dir))
+	}
+	if u.st.Red != "" {
+		say("Switch \"Pipelines must succeed\" on again at %s", u.st.Red)
 	}
 	if len(u.st.Keys) > 0 {
 		say("One thing can wait: the checks on the forge have their own copy of the settings. Until it is new too, they count briefs with a risk as not verified.\n%s", u.copyHint())
 	}
 	if lostWithThePod() {
-		say("This pod has its tools from an image, so they are the old ones again when the pod is made anew. This line in its Dockerfile keeps them:\n%s", imageLine)
+		say("This pod has its tools from an image, so they are the old ones again when the pod is made anew. This line in its Dockerfile keeps the new ones:\n%s", u.imageLine())
 	}
 	return err
 }
@@ -537,7 +616,9 @@ func (u *upgrade) webBase() string {
 	return "https://" + host + "/" + slug
 }
 
-const imageLine = "COPY --from=ghcr.io/medici-finance/assay/desk-tools:latest /usr/local/bin/ /opt/desk-tools/bin/"
+func (u *upgrade) imageLine() string {
+	return "COPY --from=ghcr.io/medici-finance/assay/desk-tools:" + u.st.To + " /usr/local/bin/ /opt/desk-tools/bin/"
+}
 
 // lostWithThePod: this is a container, and the tools do not lie on a volume of their own.
 func lostWithThePod() bool {
@@ -610,13 +691,16 @@ func (u *upgrade) goBack() error {
 		if !merged {
 			return errors.Join(plainf("The request was closed, so the cell stays at %s. Type `cellctl upgrade` to start it again.", u.st.To), os.Rename(u.statePath(), u.lastPath()))
 		}
+		if err := errors.Join(u.readMain(), u.follow()); err != nil {
+			return err
+		}
 	}
 	if u.st.Old == deskkit.DefaultDeskToolsBin && releaseOf(filepath.Join(u.st.Old, "deskboot")) != u.st.From {
 		if err := u.asRoot("--pinned", u.c.Repo, "--assets", u.dir, "--back"); err != nil {
 			return err
 		}
 	}
-	if err := u.restore(); err != nil {
+	if err := errors.Join(u.aback(), u.restore()); err != nil {
 		return err
 	}
 	if err := u.pluginTo(u.st.From); err != nil {

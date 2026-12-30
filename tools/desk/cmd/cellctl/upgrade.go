@@ -29,15 +29,17 @@ import (
 
 // upgradeState is what an upgrade that was broken off cannot find out again.
 type upgradeState struct {
-	From   string `json:"from"`
-	To     string `json:"to"`
-	Main   string `json:"main"`   // what main was before
-	Old    string `json:"old"`    // the folder of the old programs
-	Config string `json:"config"` // the Claude configuration the desks ran with
-	Copy   string `json:"copy"`   // the saved settings
-	Number int    `json:"number"` // the request
-	URL    string `json:"url"`
-	Back   bool   `json:"back"` // on the way back
+	From   string   `json:"from"`
+	To     string   `json:"to"`
+	Main   string   `json:"main"`   // what main was before
+	Old    string   `json:"old"`    // the folder of the old programs
+	Config string   `json:"config"` // the Claude configuration the desks ran with
+	Copy   string   `json:"copy"`   // the saved settings
+	Moved  []string `json:"moved"`  // folders whose old programs now stand aside
+	Red    string   `json:"red"`    // where the person let GitLab merge while a check is red
+	Number int      `json:"number"` // the request
+	URL    string   `json:"url"`
+	Back   bool     `json:"back"` // on the way back
 	// Changes are what the requests changed: main before, and the commit.
 	Changes [][2]string `json:"changes"`
 	Keys    []string    `json:"keys"` // the roster's lines that are new
@@ -53,13 +55,15 @@ type upgrade struct {
 	st       upgradeState
 	agreed   bool // the file was there: the person said yes before
 
-	installed, main string // the release in use, the commit of main
-	pinned          string // the release that main pins, "" for none or a mix
-	pins            []byte // main's pin file
-	convert         bool   // main keeps briefs in tables
-	approves        int    // of these, those whose changed checks a merge commit on GitHub approves
-	missing         string // what the new version's check says the cell lacks
-	blocked         string // where GitLab is told not to merge while a check is red
+	installed, main string   // the release in use, the commit of main
+	pinned          string   // the release that main pins, "" for none or a mix
+	pins            []byte   // main's pin file
+	convert         bool     // main keeps briefs in tables
+	approves        int      // of these, those whose changed checks a merge commit on GitHub approves
+	behind          bool     // the person's own checkout has work in it, so it stays as it is
+	stale           []string // folders with old programs that this person may not change
+	missing         string   // what the new version's check says the cell lacks
+	blocked         string   // where GitLab is told not to merge while a check is red
 	settings        [][2]string
 	roster          string // the new text of the roster file, "" when it stays
 	models          string // to be named as strong, "" when somebody did
@@ -141,16 +145,14 @@ func newUpgrade(args []string, to string) (*upgrade, error) {
 		return nil, err
 	}
 	c := loadCell(name)
-	if !c.houseMechanics() {
-		return nil, plainf("The cell %s is of the kind %s. `cellctl upgrade` can only do cells of the kind house; the tools of the others come with their image.", c.Name, c.Kind)
+	if !c.houseMechanics() && (c.Kind != "k8s" || c.Env.Get("CELL_KUBERNETES_CONFIG") != "") {
+		return nil, plainf("The desks of the cell %s bring their tools with them (it is of the kind %s), so there is nothing on this machine to upgrade. Start it from the newest image: docs/docker.md names it.", c.Name, c.Kind)
 	}
 	// What talks to the forge here reads these from the process, as in a role window.
 	if c.Forge == "gitlab" {
 		_ = os.Setenv("GITLAB_API_BASE", c.ForgeAPIBase)
 	}
-	if home := c.Env.Get("ASSAY_CONFIG_HOME"); home != "" {
-		_ = os.Setenv("ASSAY_CONFIG_HOME", home)
-	}
+	_ = os.Setenv("ASSAY_CONFIG_HOME", configOf(c))
 	self, err := os.Executable()
 	if err == nil {
 		self, err = filepath.EvalSymlinks(self)
@@ -171,13 +173,23 @@ func newUpgrade(args []string, to string) (*upgrade, error) {
 	return u, err
 }
 
+// configOf is where the desks of the cell read their settings: its own folder, which in most cells
+// is a link to the person's.
+func configOf(c *Cell) string {
+	if at, err := filepath.EvalSymlinks(c.Config); err == nil {
+		return at
+	}
+	return realConfigHome(c.Env)
+}
+
 // theCell is the one cell of this machine, or the named one. The folder of the cells is looked up
 // where a person usually has it, so that nobody has to type CELLS_ROOT.
 func theCell(e *Env, args []string) (string, error) {
 	roots := []string{cellsRoot(e)}
 	if e.Get("CELLS_ROOT") == "" {
-		for _, p := range []string{"cells", "*/cells", "*/*/cells"} {
-			more, _ := filepath.Glob(filepath.Join(hostHome(e), p))
+		here, _ := os.Getwd()
+		for _, p := range []string{here, filepath.Join(hostHome(e), "cells"), filepath.Join(hostHome(e), "*/cells"), filepath.Join(hostHome(e), "*/*/cells")} {
+			more, _ := filepath.Glob(p)
 			roots = append(roots, more...)
 		}
 	}
@@ -198,15 +210,14 @@ func theCell(e *Env, args []string) (string, error) {
 		}
 		return found[0][1], nil
 	case 0:
-		return "", plainf("I found no cell in %s. If yours is in another folder: CELLS_ROOT=/path/to/cells cellctl upgrade", roots[0])
+		return "", plainf("I found no cell in %s. Go into the folder that holds the folder of your cell, and type there: cellctl upgrade", roots[0])
 	}
 	msg := "There is more than one cell here. Type one of these:"
 	for _, f := range found {
-		at := ""
-		if f[0] != cellsRoot(e) {
-			at = "CELLS_ROOT=" + bashQuote(f[0]) + " "
+		msg += "\n  cellctl upgrade " + f[1]
+		if n := slices.IndexFunc(found, func(o [2]string) bool { return o[1] == f[1] && o != f }); n >= 0 {
+			msg += "   (in " + f[0] + ": go into that folder first, there are two of this name)"
 		}
-		msg += "\n  " + at + "cellctl upgrade " + f[1]
 	}
 	return "", plain(msg)
 }
@@ -261,14 +272,15 @@ func plainf(format string, a ...any) error { return plain(fmt.Sprintf(format, a.
 
 func say(format string, a ...any) { fmt.Println(again(fmt.Sprintf(format, a...))) }
 
-// again names the way back in. As long as the installed cellctl is from before this command, that is
-// the line the person pasted.
+const pasted = `f=$(mktemp) && curl -fsSLo "$f" https://raw.githubusercontent.com/medici-finance/assay/main/scripts/upgrade.sh && sh "$f"`
+
+// again names the way back in. As long as the cellctl on the person's PATH is from before this
+// command, that is the line the person pasted.
 func again(s string) string {
-	const typed = "type `cellctl upgrade`"
-	if !strings.Contains(strings.ToLower(s), typed) || exec.Command("cellctl", "upgrade", "--help").Run() == nil {
+	if !strings.Contains(s, "cellctl upgrade") || exec.Command("cellctl", "upgrade", "--help").Run() == nil {
 		return s
 	}
-	return strings.NewReplacer(typed, "paste the same line", "T"+typed[1:], "Paste the same line").Replace(s)
+	return strings.ReplaceAll(s, "cellctl upgrade", pasted)
 }
 
 // ending is the last n lines of what a program said, without the settings that ours begin with.
@@ -351,16 +363,21 @@ func (u *upgrade) run() error {
 			return err
 		}
 	}
-	// The person's own checkout follows main where nothing of his stands in the way.
-	if on, _ := gitOut(u.c.Repo, "symbolic-ref", "--short", "HEAD"); on == "main" {
-		_, _ = sh(u.c.Repo, "git", "merge", "--ff-only", "--quiet", u.main)
-	}
-	for _, step := range []func() error{u.rest, u.keep, u.tools, u.set, u.plugin, u.start} {
+	for _, step := range []func() error{u.follow, u.rest, u.keep, u.tools, u.set, u.plugin, u.start} {
 		if err := step(); err != nil {
 			return err
 		}
 	}
 	return u.tidy()
+}
+
+// follow brings the person's own checkout to the new main where no work of his stands in the way.
+func (u *upgrade) follow() error {
+	if on, _ := gitOut(u.c.Repo, "symbolic-ref", "--short", "HEAD"); on == "main" {
+		_, err := sh(u.c.Repo, "git", "merge", "--ff-only", "--quiet", u.main)
+		u.behind = err != nil
+	}
+	return nil
 }
 
 func (u *upgrade) list() string {
@@ -373,13 +390,15 @@ func (u *upgrade) list() string {
 
 // plan says in a few lines what will happen.
 func (u *upgrade) plan(request bool) []string {
-	out := []string{"the desk tools in " + deskkit.DefaultDeskToolsBin}
+	var out []string
+	if u.installed != u.st.To {
+		out = append(out, "the desk tools in "+deskkit.DefaultDeskToolsBin, "the Assay plugin")
+	}
 	if request && u.convert {
 		out = append(out, "the pins of "+u.slug()+", and how it stores its briefs: each check and result becomes a record. Old versions cannot read that")
 	} else if request {
 		out = append(out, "the pins of "+u.slug())
 	}
-	out = append(out, "the Assay plugin")
 	for _, kv := range u.settings {
 		out = append(out, "the cell's setting "+kv[0]+": "+kv[1])
 	}
@@ -429,7 +448,11 @@ func (u *upgrade) report(cmd *cobra.Command) {
 	case len(u.person) > 0:
 		r.Finish(cellop.Refused, cellop.ReasonUnmeasured, u.list(), time.Now())
 	default:
-		r.Finish(cellop.OK, "", fmt.Sprintf("%s -> %s; type `cellctl upgrade` in a terminal", orWord(u.st.From, "(unknown)"), u.st.To), time.Now())
+		what := fmt.Sprintf("%s -> %s; a person types `cellctl upgrade` in a terminal", orWord(u.st.From, "(unknown)"), u.st.To)
+		if len(u.plan(u.st.To != u.pinned || u.convert)) == 0 {
+			what = u.st.To + " is here; there is nothing to upgrade"
+		}
+		r.Finish(cellop.OK, "", what, time.Now())
 		for i, l := range u.plan(u.st.To != u.pinned || u.convert) {
 			r.Actions = append(r.Actions, actionResult(u.c.Name, fmt.Sprintf("change-%d", i+1), cellop.ActionNotRun, l))
 		}

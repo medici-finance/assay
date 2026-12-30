@@ -44,8 +44,11 @@ func (u *upgrade) fetch(dir string, args ...string) error {
 	if u.c.Forge == "gitlab" && isReadable(u.c.Env.Get("DESKD_GITLAB_TOKEN_FILE")) && u.c.gitlabGit(args...).Run() == nil {
 		return nil
 	}
-	_, err := shEnv(dir, []string{"GIT_TERMINAL_PROMPT=0"}, "git", args...)
-	return err
+	if out, err := shEnv(dir, []string{"GIT_TERMINAL_PROMPT=0"}, "git", args...); err != nil {
+		url, _ := gitOut(dir, "remote", "get-url", "origin")
+		return plainf("%s does not let this shell fetch (%s). When this works, the upgrade does too: git -C %s fetch origin", url, ending(out, 1), bashQuote(dir))
+	}
+	return nil
 }
 
 const mainRef = "refs/remotes/origin/main"
@@ -185,7 +188,11 @@ func (u *upgrade) pin(root, to string) error {
 	if local := filepath.Join(releaseCache(), "releases"); isDir(local) {
 		args = append(args, "--releases", local)
 	}
-	_, err := sh(root, u.tool("upgrade-assay"), args...)
+	out, err := sh(root, u.tool("upgrade-assay"), args...)
+	var ee *exec.ExitError
+	if errors.As(err, &ee) && ee.ExitCode() == 11 {
+		return plainf("The release that was fetched does not carry the right signature, so it is not used and nothing was changed. Please report it at https://github.com/medici-finance/assay/security with these lines:\n%s", ending(out, 4))
+	}
 	return err
 }
 
@@ -270,12 +277,12 @@ func (u *upgrade) look1() {
 	}
 	for _, r := range rootEntries(c.Env.Get("CELL_ROOTS")) {
 		if err := u.fetch(r[1], "origin", "+refs/heads/main:"+mainRef); err != nil {
-			u.need("The branch main of %s could not be fetched in %s: %s", r[0], r[1], ending(err.Error(), 2))
+			u.need("%v", err)
 			continue
 		}
 		if s, _ := gitOut(r[1], "rev-parse", "--is-shallow-repository"); s == "true" { // adds history, changes none
 			if err := u.fetch(r[1], "--unshallow", "origin"); err != nil {
-				u.need("The history of %s in %s is cut short and the rest could not be fetched: %s", r[0], r[1], ending(err.Error(), 2))
+				u.need("The history of %s in %s is cut short, and the rest could not be fetched. %v", r[0], r[1], err)
 			}
 		}
 	}
@@ -328,12 +335,14 @@ func (u *upgrade) lookRoot() {
 		u.need("Nobody but root may change /opt, where the desk tools go: %v. Correct it with: sudo chown root /opt && sudo chmod go-w /opt", err)
 	}
 	if os.Geteuid() != 0 && !onPath("sudo") {
-		u.need("The new tools must be placed by root, and there is no sudo here. Put this line into the image of the pod instead, and start the pod again:\n%s", imageLine)
+		u.need("The new tools must be placed by root, and there is no sudo here. Put this line into the image of the pod instead, and start the pod again:\n%s", u.imageLine())
 	}
+	seen := ""
 	for _, dir := range []string{"/opt", hostHome(u.c.Env)} {
-		// POSIX df: the fourth word of the second line is what is free, in KB.
+		// POSIX df: the second line begins with the disk, and its fourth word is what is free, in KB.
 		out, _ := exec.Command("df", "-Pk", dir).Output()
-		if w := strings.Fields(string(out)); len(w) > 10 {
+		if w := strings.Fields(string(out)); len(w) > 10 && w[7] != seen {
+			seen = w[7]
 			if free, err := strconv.Atoi(w[10]); err == nil && free < 4000<<10 {
 				u.need("There are %d MB free on the disk of %s, and the upgrade needs about 4000. Free some space there.", free>>10, dir)
 			}
@@ -356,7 +365,7 @@ func (u *upgrade) lookCells() {
 	}
 }
 
-func (u *upgrade) rosterPath() string { return filepath.Join(realConfigHome(u.c.Env), "roster.env") }
+func (u *upgrade) rosterPath() string { return filepath.Join(configOf(u.c), "roster.env") }
 
 var allowedLine = regexp.MustCompile(`(?m)^(\s*(?:export\s+)?ASSAY_ALLOWED_REPOS=)(.*)$`)
 
