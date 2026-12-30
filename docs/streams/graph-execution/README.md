@@ -88,7 +88,7 @@ or removing any human gate (spec §5 states the divergence).
 | 05 | [Offline two-pattern experiment on frozen fixtures](brief-05-offline-experiment.md) | 10 | L | todo | — | — |
 | 06 | [Run records and the replay/learning loop](brief-06-run-records-and-replay.md) | 11 | L | todo | — | — |
 | 07 | [Flow instruments — service/wait split, CI-slot saturation, gate catch/override](brief-07-flow-instruments.md) | 1 | M | withdrawn | — | — |
-| 08 | [Signal-triggered pattern — incident and regression](brief-08-signal-triggered-pattern.md) | 2 | M | implemented | — | — |
+| 08 | [Signal-triggered pattern — incident and regression](brief-08-signal-triggered-pattern.md) | 2 | M | verified | 2026-12-30 assay-verifier-app[bot] @ 3c4dc3597983 (dispatched as claude-opus-5-6 by assay-desk-app[bot]) | — |
 | 09 | [Versioned workflow instances and shared identity](brief-09-instance-contract.md) | 1 | M | verified | 2026-11-02 assay-verifier-app[bot] @ 2c6c21336a60 (claude-opus-5-5) | — |
 | 10 | [Typed advice and separate deterministic policy records](brief-10-decision-contract.md) | 0 | M | done | 2026-09-30 assay-verifier-app[bot] @ b0088804294b | 2026-09-30 assay-reviewer-app[bot] (approved PR #1499 @ f4c4e5222b775331f2d255daf981984b029023b3) |
 | 11 | [Optional pinned Laya provider with explicit CPU and GPU profiles](brief-11-laya-local-provider.md) | 1 | M | blocked | — | — |
