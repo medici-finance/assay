@@ -50,6 +50,11 @@ does not know. It changes no state, but the board does not offer such a brief wh
 Without `--forge` or `--forge-snapshot` nothing is read from the network, and whatever depends on the
 forge is called unknown. The forge is read by `deskread`, which must lie in the same directory as this
 binary; a program of that name elsewhere on the search path is not used.
+With `--forge`, commits of squashed pull requests that name no account are also fetched from the origin, once,
+to see which of them are merges that wrote nothing. No branch or tag moves. If one of them cannot be fetched,
+a notice says so and who wrote it stays unknown.
+To see whether a merge wrote something, statusgen makes it again. That needs git 2.38 or newer and the whole
+history; with less, every merge counts as work of its author.
 
 ## Packages
 

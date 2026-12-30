@@ -859,6 +859,26 @@ func TestOnlyItsOwnWords(t *testing.T) {
 	}
 }
 
+// Whose pull request a change is, its commits tell. A merge among them is asked about when it wrote something.
+func TestNeedOfAChangeWithAMerge(t *testing.T) {
+	landed, work := &tree.Commit{Hash: "landed"}, &tree.Commit{Hash: "work", Parents: []string{"landed"}}
+	merge := &tree.Commit{Hash: "merge", Parents: []string{"work", "landed"}}
+	base := &tree.Git{Commits: []*tree.Commit{landed}, ByHash: map[string]*tree.Commit{"landed": landed}}
+	b := &tree.Brief{ID: "x/1"}
+	for _, own := range []error{nil, errors.New("the merge holds something of its own")} {
+		tr := &tree.Tree{Repo: "acme/app", Streams: []*tree.Stream{{Briefs: []*tree.Brief{b}}}, ByID: map[fact.ID]*tree.Brief{b.ID: b}, Base: &tree.Tree{Repo: "acme/app", Git: base},
+			Git: &tree.Git{Commits: []*tree.Commit{merge, work, landed}, ByHash: map[string]*tree.Commit{"landed": landed, "work": work, "merge": merge}}}
+		tr.RemadeBy(func(string) (sides, files []string, err error) { return merge.Parents, nil, own })
+		want := []string{"work"}
+		if own != nil {
+			want = []string{"merge", "work"}
+		}
+		if n := NeedOf(tr, nil, b); !n.Merged || !slices.Equal(n.Commits, want) {
+			t.Errorf("%v: asks about %q, want %q", own, n.Commits, want)
+		}
+	}
+}
+
 // A brief that a change deletes is gone from the board, and a person agrees to that on its issue.
 func TestNeedOfReadsTheIssueOfADeletedBrief(t *testing.T) {
 	was := &tree.Tree{Repo: "acme/app", ByID: map[fact.ID]*tree.Brief{"x/1": {ID: "x/1", DecisionIssue: 4}, "x/2": {ID: "x/2"}}}

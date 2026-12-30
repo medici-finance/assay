@@ -679,9 +679,12 @@ func (s *subject) writers(e *fact.Event) (out []*tree.Commit, err error) {
 		return nil, nil
 	}
 	if !s.landedEvent(e) {
-		return slices.DeleteFunc(slices.Clone(s.commitsHere()), func(c *tree.Commit) bool {
-			return !slices.ContainsFunc(c.Files, func(f string) bool { _, ok := files[f]; return ok })
-		}), nil
+		for _, c := range s.commitsHere() {
+			if c.Touches(func(f string) bool { _, ok := files[f]; return ok }) {
+				out = append(out, c.Commit)
+			}
+		}
+		return out, nil
 	}
 	put := func(file, line string) {
 		c, bad := s.t.LineOwner(file, line)
@@ -1279,8 +1282,8 @@ func (s *subject) editsHeld() []Reason {
 			changers, by = append(changers, c.Author), append(by, c)
 		}
 		for _, c := range s.commitsHere() { // the newest edit does not hide the ones before it
-			if slices.Contains(c.Files, s.b.Path) {
-				changers = append(changers, c.Author)
+			if c.Touches(s.isPage) {
+				changers, by = append(changers, c.Author), append(by, c.Commit)
 			}
 		}
 		for _, c := range s.t.ScriptEdits(s.b, s.was) {
@@ -1312,8 +1315,8 @@ func (s *subject) fixed() bool {
 // with work, and in any brief those that landed before any of the work did.
 func (s *subject) agentsMay(diff []fact.CheckChange) bool {
 	if !s.flags.guarded() {
-		return len(diff) == 0 || !slices.ContainsFunc(s.commitsHere(), func(c *tree.Commit) bool {
-			return c.Code || slices.ContainsFunc(c.Files, func(f string) bool { return tree.IsWork(f) && !needs.RunsScript(f) })
+		return len(diff) == 0 || !slices.ContainsFunc(s.commitsHere(), func(c tree.Work) bool {
+			return c.Code() || c.Touches(func(f string) bool { return tree.IsWork(f) && !needs.RunsScript(f) })
 		})
 	}
 	if len(diff) > 0 && s.isDelivered(s.was) {

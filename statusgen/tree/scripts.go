@@ -253,10 +253,9 @@ func (t *Tree) ScriptEdits(b, was *Brief) (out []*Commit) {
 	if t.Git == nil || !slices.ContainsFunc(b.Checks, func(c fact.Check) bool { old, there := then[c.ID]; return there && old != c.Script }) {
 		return nil
 	}
-	landed := t.Landed().ByHash
-	for _, c := range t.Git.Commits {
-		if landed[c.Hash] == nil && slices.ContainsFunc(c.Files, needs.RunsScript) {
-			out = append(out, c)
+	for _, w := range t.Coming() {
+		if w.Touches(needs.RunsScript) {
+			out = append(out, w.Commit)
 		}
 	}
 	return out
