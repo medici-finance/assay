@@ -21,7 +21,7 @@ func entryLimit() (int, error) {
 // partial is the reason of a pass that did not measure or clean in full: what
 // failed, how much space a launch is short of, and the command that helps.
 func (m *manager) partial(what string, r Report) string {
-	parts := []string{what + ": " + failureText(r.Failures)}
+	parts := []string{what + ": " + failureText(r)}
 	free := r.After.AvailableBytes
 	if free == nil {
 		free = r.Before.AvailableBytes
@@ -68,13 +68,14 @@ func (m *manager) partialRemedy(failures []string) string {
 // failureText is the failures on one line: the first few, and how many more. A
 // failure can carry the name of a cache entry, which a confined role chooses, and
 // this text goes to a terminal beside the command to run: one with a character
-// that is not graphic is quoted (deskkit.DisplayPath).
-func failureText(failures []string) string {
+// that is not graphic is quoted (deskkit.DisplayPath). A record keeps only the first few
+// failures and counts the rest in Omitted.
+func failureText(r Report) string {
 	const shown = 3
 	var out []string
-	for i, f := range failures {
+	for i, f := range r.Failures {
 		if i == shown {
-			out = append(out, fmt.Sprintf("and %d more", len(failures)-shown))
+			out = append(out, fmt.Sprintf("and %d more", len(r.Failures)+r.Omitted["failures"]-shown))
 			break
 		}
 		out = append(out, deskkit.DisplayPath(clip(strings.ReplaceAll(f, "\n", ", "))))

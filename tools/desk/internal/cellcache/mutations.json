@@ -682,7 +682,7 @@
     {
       "name": "an incomplete pass does not say what failed",
       "file": "internal/cellcache/partial.go",
-      "old": "what + \": \" + failureText(r.Failures)",
+      "old": "what + \": \" + failureText(r)",
       "new": "what"
     },
     {
@@ -762,6 +762,12 @@
       "file": "internal/cellcache/admit.go",
       "old": "Report{overtaken: true}",
       "new": "Report{}"
+    },
+    {
+      "name": "a refusal does not count the failures that the record left out",
+      "file": "internal/cellcache/partial.go",
+      "old": "+r.Omitted[\"failures\"]",
+      "new": ""
     }
   ]
 }

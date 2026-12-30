@@ -227,7 +227,7 @@ func precheck(p Policy, dry bool, env admitEnv, bound time.Duration) (Report, st
 			return no("last recorded pass was a wipe that did not end in a clean full measurement (outcome %q), so a clean must follow the wipe", rep.Outcome)
 		}
 		if len(rep.Failures) > 0 {
-			return no("last recorded pass was not a clean full measurement (%s)", failureText(rep.Failures))
+			return no("last recorded pass was not a clean full measurement (%s)", failureText(rep))
 		}
 		return no("last recorded pass was not a clean full measurement")
 	}

@@ -160,16 +160,19 @@ func TestCacheRefusalNamesRecordedFailure(t *testing.T) {
 	if err := json.Unmarshal(raw, &r); err != nil {
 		t.Fatal(err)
 	}
-	r.Outcome, r.Failures = "could-not-check", []string{"measure build: one", "two\nlines", "three", "four", "five"}
-	if raw, err = json.Marshal(r); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(p.ReportPath(), raw, 0600); err != nil {
-		t.Fatal(err)
-	}
-	_, err = Prepare(p)
-	if want := "(measure build: one, two, lines, three, and 2 more); " + cleanFirst; err == nil || !strings.Contains(err.Error(), want) {
-		t.Fatalf("want %q in %v", want, err)
+	five := []string{"measure build: one", "two\nlines", "three", "four", "five"}
+	for more, failures := range map[string][]string{"2": five, "7": append(five, five...)} { // a record keeps eight
+		r.Outcome, r.Failures = "could-not-check", failures
+		if raw, err = json.Marshal(r.bounded()); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p.ReportPath(), raw, 0600); err != nil {
+			t.Fatal(err)
+		}
+		_, err = Prepare(p)
+		if want := "(measure build: one, two, lines, three, and " + more + " more); " + cleanFirst; err == nil || !strings.Contains(err.Error(), want) {
+			t.Fatalf("want %q in %v", want, err)
+		}
 	}
 }
 
@@ -227,7 +230,7 @@ func TestCacheRefusalQuotesEntryNames(t *testing.T) {
 			t.Errorf("%s: want the quoted name %s and the command in %q", name, shown, err)
 		}
 	}
-	checkGraphic(t, failureText([]string{"measure build: x\x9b2K", "\xff\xfe"})) // not UTF-8
+	checkGraphic(t, failureText(Report{Failures: []string{"measure build: x\x9b2K", "\xff\xfe"}})) // not UTF-8
 }
 
 // A cache directory that cannot be printed as it is comes quoted, not in a command.
