@@ -221,10 +221,7 @@ func releaseCache() string {
 // look looks at everything and fetches the release. Afterwards the programs are those of the
 // release To; without them, its own cellctl has done the rest.
 func (u *upgrade) look() error {
-	if err := u.lookOnly(); err != nil || len(u.person) > 0 {
-		if err == nil {
-			err = plain(u.list() + "\n\nNothing was changed. Do these, then type `cellctl upgrade` again.")
-		}
+	if err := errors.Join(u.lookOnly(), u.onlyYou()); err != nil {
 		return err
 	}
 	if !u.agreed && u.installed == u.st.To && u.pinned == u.st.To && releaseOf(filepath.Join(toolsDir, "deskboot")) == u.st.To {

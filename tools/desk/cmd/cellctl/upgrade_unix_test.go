@@ -108,6 +108,7 @@ func newUpgradeWorld(t *testing.T, forge string) *upgradeWorld {
 	if forge == "gitlab" {
 		w.write("cells/acme/cell.env", w.read("cells/acme/cell.env")+"GITLAB_API_BASE="+w.gl.API()+"\n")
 	}
+	t.Cleanup(func() { named = "" })
 	a, b, c, d, e, f, g := toolsDir, rootOwned, forgeFor, pushTo, gitIs, upgradePoll, upgradeGrace
 	t.Cleanup(func() { toolsDir, rootOwned, forgeFor, pushTo, gitIs, upgradePoll, upgradeGrace = a, b, c, d, e, f, g })
 	toolsDir = filepath.Join(w.dir, "opt", "desk-tools", "bin")
@@ -224,10 +225,7 @@ func (w *upgradeWorld) types(answers string, back bool) error {
 		return err
 	}
 	u.beside = filepath.Join(w.dir, "beside")
-	if back {
-		return u.goBack()
-	}
-	return u.run()
+	return u.whole(back)
 }
 
 // steps is the log without what only looks.
@@ -342,6 +340,26 @@ func TestUpgradeListsEverythingAtOnce(t *testing.T) {
 	w.unchanged("y\n", "ordinary account worker", "git must be version", "MB free", "uid 7", "Nothing was changed.")
 }
 
+func TestUpgradeConversionRefused(t *testing.T) {
+	w := newUpgradeWorld(t, "gitlab")
+	w.write("fail", "statusgen migrate records-v1")
+	w.unchanged("y\n", "could not be turned into records", "planted", "Nothing was changed.")
+}
+
+// Whoever has to leave the upgrade with the desks closed is told so, and how the old ones start again.
+func TestUpgradeSaysThatTheDesksAreClosed(t *testing.T) {
+	w := newUpgradeWorld(t, "gitlab")
+	w.write("fail", "deskinstall --pinned")
+	const closed = "Until then the desks of this cell are closed."
+	if err := w.types("y\n", false); err == nil || !strings.Contains(err.Error(), closed+" `cellctl upgrade --back` starts them") {
+		t.Errorf("got %v", err)
+	}
+	if err := w.types("", false); err != nil {
+		t.Fatal(err)
+	}
+	w.upgraded()
+}
+
 func TestUpgradeShaMismatchStops(t *testing.T) {
 	w := newUpgradeWorld(t, "gitlab")
 	w.write("fail", "deskinstall --stage")
@@ -452,6 +470,9 @@ func TestUpgradeSharedCellCameUpAfterPlan(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.upgraded()
+	if !strings.Contains(w.said, "wants its own upgrade now: cellctl upgrade other") {
+		t.Errorf("said:\n%s", w.said)
+	}
 }
 
 // The pins are those of the forge's main, whatever this machine has under that name.
@@ -696,6 +717,10 @@ func TestUpgradeNamesTheWayBackIn(t *testing.T) {
 	w := newUpgradeWorld(t, "gitlab")
 	w.write("old/cellctl", "#!/bin/sh\nexit 1\n")
 	if got := again("Type `cellctl upgrade --back`."); got != "Type `"+pasted+" --back`." {
+		t.Error(got)
+	}
+	named = " acme"
+	if got := again("Type `cellctl upgrade` again, or `cellctl upgrade --back`."); got != "Type `"+pasted+" acme` again, or `"+pasted+" acme --back`." {
 		t.Error(got)
 	}
 	doc, err := os.ReadFile("../../../../scripts/upgrade.sh")

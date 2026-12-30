@@ -60,6 +60,7 @@ type upgrade struct {
 	convert         bool     // main keeps briefs in tables
 	approves        int      // of these, those whose changed checks a merge commit on GitHub approves
 	behind          bool     // the person's own checkout has work in it, so it stays as it is
+	closed          bool     // its desks do not run now
 	stale           []string // folders with old programs that this person may not change
 	missing         string   // what the new version's check says the cell lacks
 	blocked         string   // where GitLab is told not to merge while a check is red
@@ -109,19 +110,15 @@ func upgradeCmd() *cobra.Command {
 			go func() {
 				<-stop
 				if u.agreed {
-					say("\nStopped. Type `cellctl upgrade` to go on from here.")
+					say("\nStopped. Type `cellctl upgrade` to go on from here.%s", u.closedNow())
 				}
 				os.Exit(130)
 			}()
-			switch {
-			case cmd.Flags().Changed("plan"): // --plan=false too: the gate for a terminal lets every --plan pass
+			if cmd.Flags().Changed("plan") { // --plan=false too: the gate for a terminal lets every --plan pass
 				u.report(cmd)
 				return nil
-			case v.Bool("back"):
-				err = u.goBack()
-			default:
-				err = u.run()
 			}
+			err = u.whole(v.Bool("back"))
 		}
 		if err != nil {
 			exitBecause(5, plain(again(err.Error())))
@@ -129,6 +126,28 @@ func upgradeCmd() *cobra.Command {
 		return nil
 	}
 	return cmd
+}
+
+func (u *upgrade) whole(back bool) error {
+	do := u.run
+	if back {
+		do = u.goBack
+	}
+	if err := do(); err != nil {
+		return plain(err.Error() + u.closedNow())
+	}
+	return nil
+}
+
+// closedNow is what a person has to know whenever the program ends before its work does.
+func (u *upgrade) closedNow() string {
+	switch {
+	case !u.closed:
+		return ""
+	case u.st.Back:
+		return "\nUntil then the desks of this cell are closed."
+	}
+	return "\nUntil then the desks of this cell are closed. `cellctl upgrade --back` starts them again with the old version."
 }
 
 func newUpgrade(args []string, to string) (*upgrade, error) {
@@ -142,6 +161,9 @@ func newUpgrade(args []string, to string) (*upgrade, error) {
 	}
 	if err := upgradeLoadable(name); err != nil {
 		return nil, err
+	}
+	if len(args) > 0 {
+		named = " " + bashQuote(name)
 	}
 	c := loadCell(name)
 	if !c.houseMechanics() && (c.Kind != "k8s" || c.Env.Get("CELL_KUBERNETES_CONFIG") != "") {
@@ -273,9 +295,15 @@ func say(format string, a ...any) { fmt.Println(again(fmt.Sprintf(format, a...))
 
 const pasted = `f=$(mktemp) && curl -fsSLo "$f" https://raw.githubusercontent.com/medici-finance/assay/main/scripts/upgrade.sh && sh "$f"`
 
+var (
+	named = "" // the cell, where the person had to name it
+	wayIn = regexp.MustCompile("cellctl upgrade(`| --)")
+)
+
 // again names the way back in. As long as the cellctl on the person's PATH is from before this
 // command, that is the line the person pasted.
 func again(s string) string {
+	s = wayIn.ReplaceAllString(s, "cellctl upgrade"+strings.ReplaceAll(named, "$", "$$")+"$1")
 	if !strings.Contains(s, "cellctl upgrade") || exec.Command("cellctl", "upgrade", "--help").Run() == nil {
 		return s
 	}
@@ -319,14 +347,14 @@ func (u *upgrade) run() error {
 		return nil
 	}
 	want, err := u.build()
-	if err != nil {
+	if err = errors.Join(err, u.onlyYou()); err != nil {
 		return err
-	}
-	if len(u.person) > 0 {
-		return plain(u.list() + "\n\nNothing was changed. Do these, then type `cellctl upgrade` again.")
 	}
 	if want == "" && u.installed == u.st.To && len(u.settings) == 0 && u.roster == "" && !u.agreed {
 		say("Assay %s is already here, in the tools and in the pins. There is nothing to upgrade.", u.st.To)
+		if !u.running() {
+			say("The desks of this cell are closed. To start them: cellctl up %s", u.c.Name)
+		}
 		return nil
 	}
 	if u.agreed {
@@ -379,8 +407,20 @@ func (u *upgrade) follow() error {
 	return nil
 }
 
+// onlyYou ends the run where something is in the way that this program cannot mend.
+func (u *upgrade) onlyYou() error {
+	if len(u.person) == 0 {
+		return nil
+	}
+	msg := u.list() + "\n\nDo that, then type `cellctl upgrade` again."
+	if !u.agreed {
+		msg += " Nothing was changed."
+	}
+	return plain(msg)
+}
+
 func (u *upgrade) list() string {
-	msg := "Before the upgrade can start, only you can do this:"
+	msg := "Before the upgrade can go on, only you can do this:"
 	for i, p := range u.person {
 		msg += fmt.Sprintf("\n%d. %s", i+1, strings.ReplaceAll(p, "\n", "\n   "))
 	}

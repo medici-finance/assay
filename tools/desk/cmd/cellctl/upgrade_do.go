@@ -67,12 +67,14 @@ func (u *upgrade) running() bool {
 // rest lets running work finish and closes the desks.
 func (u *upgrade) rest() error {
 	if !u.running() {
+		u.closed = true
 		return nil
 	}
 	say("Letting running work finish; the desks take nothing new.")
 	u.c.Env.Put("DESK_TOOLS_BIN", u.programs) // the new tools read the claims
-	for {
-		rep := u.c.lifecycleVerbs().drain(drainOpts{Roles: u.c.upRoles(false), Timeout: drainDefaultTimeout, HandoffWait: drainDefaultHandoffWait, Owner: upgradeOwner})
+	busy := ""
+	for wait := drainDefaultHandoffWait + 30*time.Second; ; wait = drainDefaultTimeout {
+		rep := u.c.lifecycleVerbs().drain(drainOpts{Roles: u.c.upRoles(false), Timeout: wait, HandoffWait: drainDefaultHandoffWait, Owner: upgradeOwner})
 		r := rep.Result
 		if r.Outcome == cellop.OK {
 			break
@@ -82,7 +84,16 @@ func (u *upgrade) rest() error {
 			why = *r.Detail
 		}
 		if r.Reason != nil && *r.Reason == cellop.ReasonRoleBusy {
-			say("Some desks still work, so I keep waiting: %s", why)
+			now := ""
+			for _, a := range r.Actions {
+				if role, ok := strings.CutPrefix(a.ID, "wait:"); ok {
+					now += " " + role
+				}
+			}
+			if now != busy {
+				say("Still at work:%s. I wait as long as that takes. If you want to stop it instead: Ctrl-C, and then `cellctl upgrade --back`.", now)
+			}
+			busy = now
 			continue
 		}
 		if r.Outcome != cellop.CouldNotCheck {
@@ -104,6 +115,7 @@ func (u *upgrade) rest() error {
 			return plain("A desk of this cell is still at work, so its tools stay as they are. Type `cellctl upgrade` again in some minutes.")
 		}
 	}
+	u.closed = true
 	return nil
 }
 
@@ -341,7 +353,7 @@ func (u *upgrade) asRoot(args ...string) error {
 			return nil
 		}
 		if line[0] != "sudo" || !errors.As(err, &ee) || ee.ExitCode() != 1 || asked == 100 {
-			return plainf("The new tools were not put in place; the lines above say why. The old ones are still there. Type `cellctl upgrade` again to try it again.")
+			return plainf("The tools in %s were not exchanged; the lines above say why. When that is mended, type `cellctl upgrade` again.", toolsDir)
 		}
 		fmt.Print("The password was not given. Press Enter when you have it at hand, or Ctrl-C to go on another time. ")
 		if _, err := readLine(); err != nil {
@@ -370,8 +382,9 @@ func (u *upgrade) tools() error {
 		return nil
 	}
 	u.person = nil
-	if u.lookCells(); len(u.person) > 0 {
-		return plain(u.list() + "\n\nThen type `cellctl upgrade` again.")
+	u.lookCells()
+	if err := u.onlyYou(); err != nil {
+		return err
 	}
 	from, err := u.pinCheckout()
 	if err != nil {
@@ -577,10 +590,11 @@ func (u *upgrade) up(bin string) error {
 		return plainf("The desks could not be let go again: %s", *r.Detail)
 	}
 	said, err := u.child(bin, "up", u.c.Name, "--no-attach")
-	if err == nil {
+	failed := regexp.MustCompile(`(?m)^\[up\] (\S+ +failed .*)$`).FindAllStringSubmatch(said, -1)
+	if u.closed = err != nil && failed == nil; err == nil {
 		return nil
 	}
-	if failed := regexp.MustCompile(`(?m)^\[up\] (\S+ +failed .*)$`).FindAllStringSubmatch(said, -1); failed != nil {
+	if failed != nil {
 		msg := "These desks did not start; the others run:"
 		for _, f := range failed {
 			msg += "\n  " + f[1]
@@ -623,6 +637,15 @@ func (u *upgrade) tidy() error {
 	for _, dir := range u.stale {
 		say("Your shell still finds the old programs in %s. This replaces them: sudo ln -sf %s/* %s/", dir, toolsDir, bashQuote(dir))
 	}
+	envs, _ := filepath.Glob(filepath.Join(u.c.Root, "*", "cell.env"))
+	for _, p := range envs {
+		var had upgradeState
+		raw, _ := os.ReadFile(filepath.Join(filepath.Dir(p), "upgrade", "last.json"))
+		_ = json.Unmarshal(raw, &had)
+		if name := filepath.Base(filepath.Dir(p)); had.To != u.st.To && name != u.c.Ref {
+			say("The cell %[1]s has the new tools too, and wants its own upgrade now: cellctl upgrade %[1]s", name)
+		}
+	}
 	if u.st.Red != "" {
 		say("Switch \"Pipelines must succeed\" on again at %s", u.st.Red)
 	}
@@ -651,9 +674,6 @@ func (u *upgrade) copyHint() string {
 }
 
 func (u *upgrade) webBase() string {
-	if i := strings.Index(u.st.URL, "/"+u.slug()+"/"); i > 0 {
-		return u.st.URL[:i] + "/" + u.slug()
-	}
 	url, _ := gitOut(u.c.Repo, "remote", "get-url", "origin")
 	host, slug := remoteParts(url)
 	return "https://" + host + "/" + slug
@@ -764,7 +784,7 @@ func (u *upgrade) stay(why string) error {
 		return err
 	}
 	if releaseOf(filepath.Join(toolsDir, "deskboot")) != u.st.To {
-		return plainf("%s\nThe cell is between two versions, and its desks are closed. Type `cellctl upgrade` to go forward to %s.", why, u.st.To)
+		return plainf("%s\nThe cell is between two versions. Type `cellctl upgrade` to go forward to %s.", why, u.st.To)
 	}
 	if err := errors.Join(os.Rename(u.statePath(), u.lastPath()), u.up(toolsDir)); err != nil {
 		return err
