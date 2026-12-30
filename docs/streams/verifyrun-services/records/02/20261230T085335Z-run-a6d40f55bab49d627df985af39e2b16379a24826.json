@@ -1,0 +1,55 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "verifyrun-services/02",
+  "at": "2026-12-30T08:53:35Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "3c4dc3597983e73c3594682f92303059e5d2e57b",
+  "basis": "recorded",
+  "run": {
+    "tree": "d6d4c08680b3a5a7ca7bdaff8e9e0e945322a29a",
+    "checks": [
+      {
+        "id": "7",
+        "hash": "ac3400ae3dd699a964be3e35122ac92f2ed37d12",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97",
+        "base": "fail"
+      },
+      {
+        "id": "9",
+        "hash": "16d64f154cb2045595f1bf1c7eec0626bb9eb986",
+        "result": "fail",
+        "exit": 1,
+        "output": "sha256:d36e539c7ace4a5d88f1c2a444721b3ba9ebc77a80e83681a8df5155881f5853",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97",
+        "base": "fail"
+      },
+      {
+        "id": "F2",
+        "hash": "c05d746c21da3a418200937aa213f8443a655552",
+        "result": "fail",
+        "answer": {
+          "asked": "011f74b6079ea58c23d47d4326ac0aecfeeafb7a",
+          "path": "docs/streams/verifyrun-services/brief-02-per-row-redaction-origin-record-and-declared-name-add-back.md",
+          "lines": "45-84",
+          "reason": "No: the five tests named by checks 1-5 do not exist at this commit and no committed list of faults covers them. In an unchanged copy each command already exits 1 (go test says 'no tests to run', then grep finds no PASS line), so no planted fault can turn a check red and taking it out cannot turn it green. A result names no origin of a value either, so 'wrong origin' cannot be planted. Similar tests in statusgen/runner/declared_test.go have other names and no check runs them."
+        }
+      }
+    ],
+    "started": "2026-12-30T08:52:34Z",
+    "verdict": "fail",
+    "base_commit": "42ba97dfdee40e6f2d1aa5350c057d964f332d07",
+    "tool": "statusgen v1.0.111",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}
