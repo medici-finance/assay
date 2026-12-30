@@ -237,7 +237,6 @@ func TestCacheTmpSweepTimeLimit(t *testing.T) {
 // age, without a time limit, and leaves tmp/ itself and what custody refuses.
 // With a live consumer it takes no more than any other pass.
 func TestCacheWipeEmptiesTmp(t *testing.T) {
-	setFor(t, &tmpSweepFor, 0)
 	p := enrolled(t)
 	young := time.Now().Add(-time.Minute)
 	build := workDir(t, p, "go-build111", young)
@@ -255,6 +254,7 @@ func TestCacheWipeEmptiesTmp(t *testing.T) {
 	}
 	must(t, l.Finish(true))
 
+	setFor(t, &tmpSweepFor, 0)
 	for _, dry := range []bool{true, false} {
 		r, err = Wipe(p, dry)
 		must(t, err)

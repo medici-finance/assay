@@ -109,8 +109,9 @@ var (
 // directory and every member, walked through the verified root — changed
 // within the policy's build trim age. That covers a GOTMPDIR user the records
 // cannot see (a shell that copied the variables), and keeps a live build's
-// directory well clear of the cut. A wipe with no live record waives the age,
-// as it does for build/ and mod/, and never the proof.
+// directory well clear of the cut. wipe, which the caller sets only when no
+// consumer is live, waives the age, as a wipe does for build/ and mod/, and
+// never the proof.
 //
 // A condemned directory is renamed under the lock, so a consumer that enrolls
 // afterwards cannot meet it under its old name, half removed or whole; it is
@@ -125,7 +126,7 @@ var (
 //
 // A directory that is held or refused is walked again on every pass, so a pass
 // has a time limit and takes the directories in random order: whatever stays
-// cannot keep a later pass from the rest. A wipe has no limit.
+// cannot keep a later pass from the rest. With wipe there is no limit.
 func (m *manager) sweepTmp(now time.Time, dry, wipe bool) *TmpSweep {
 	if !m.p.GoTmp {
 		return nil
@@ -145,13 +146,7 @@ func (m *manager) sweepTmp(now time.Time, dry, wipe bool) *TmpSweep {
 	}
 	s := &tmpSweeper{m: m, dry: dry, res: &TmpSweep{}, ageCut: now.Add(-m.p.BuildAge())}
 	if wipe {
-		active, err := m.active()
-		if err != nil {
-			return &TmpSweep{Reason: "could-not-check: consumer records: " + err.Error()}
-		}
-		if len(active) == 0 {
-			s.ageCut = now
-		}
+		s.ageCut = now
 	}
 	if s.cut, s.holder, err = m.tmpCut(s.ageCut); err != nil {
 		return &TmpSweep{Reason: "could-not-check: consumer records: " + err.Error()}

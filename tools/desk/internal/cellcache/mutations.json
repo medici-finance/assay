@@ -651,21 +651,21 @@
     },
     {
       "name": "a wipe waives the age under a live consumer",
-      "file": "internal/cellcache/tmpsweep.go",
-      "old": "if len(active) == 0 {",
-      "new": "if len(active) >= 0 {"
+      "file": "internal/cellcache/cache.go",
+      "old": "wipe && recordsErr == nil && len(live) == 0",
+      "new": "wipe && recordsErr == nil"
     },
     {
       "name": "a wipe leaves young build work directories",
       "file": "internal/cellcache/tmpsweep.go",
-      "old": "\t\t\ts.ageCut = now\n",
-      "new": "\t\t\t_ = now\n"
+      "old": "\t\ts.ageCut = now\n",
+      "new": "\t\t_ = now\n"
     },
     {
       "name": "a stale record holds the leftovers of its own pass",
       "file": "internal/cellcache/cache.go",
-      "old": "\tif !dry {\n\t\t_, stale, _ = m.liveRecords(false)",
-      "new": "\tif false {\n\t\t_, stale, _ = m.liveRecords(false)"
+      "old": "live, stale, recordsErr := m.liveRecords(dry)",
+      "new": "live, stale, recordsErr := m.liveRecords(true)"
     },
     {
       "name": "a record swept before the GOTMPDIR sweep is not reported",
