@@ -19,10 +19,11 @@ package deskkit
 //
 //   - OFF BY DEFAULT. PerfEnabled is ASSAY_TELEMETRY == "1" exactly. Off, PerfRun calls the
 //     verb and returns, and nothing is created: no directory, no day file, no install id.
-//   - NO FREE TEXT. Every PerfRecord string field is a constant, a compiled-in roster member,
-//     a build stamp or random hex. tool, verb, role and result each pass through a mapper
-//     whose return is one of its own constants, never any part of its input (and perfrec's
-//     Label gate behind it for perf-v2).
+//   - NO FREE TEXT. With no profile selected, every PerfRecord string field is a constant, a
+//     compiled-in roster member, a timestamp, a build or release stamp or random hex; the
+//     workflow profile also records work references and ids set for the invocation. tool,
+//     verb, role and result each pass through a mapper whose return is one of its own
+//     constants, never any part of its input (and perfrec's Label gate behind it for perf-v2).
 //   - LOCAL ONLY. Nothing here opens a socket; there is no sender and no endpoint. The forge
 //     round-trip COUNTER lives beside the transport seam (forgetransport.go) so this file
 //     needs no network import at all.

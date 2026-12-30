@@ -14,9 +14,11 @@
 //
 //   - OFF BY DEFAULT. Enabled is ASSAY_TELEMETRY == "1" exactly. Off, nothing is created: no
 //     directory, no day file, no install id.
-//   - NO FREE TEXT. Record has six string fields and each is a constant, a roster member
-//     the caller compiled in, a build stamp constrained to hex, or random hex. The mappers
-//     here return one of their own constants or a roster member, never any part of their input.
+//   - NO FREE TEXT. With no profile selected, each string field of a Record is a constant, a
+//     roster member the caller compiled in, a timestamp, a build or release stamp of a fixed
+//     shape, or random hex. The mappers here return one of their own constants or a roster
+//     member, never any part of their input. The workflow profile (context.go) also records
+//     work references and ids set for the invocation, each checked against a fixed shape.
 //   - LOCAL ONLY. The package imports nothing that can open a socket or start a process
 //     (TestClosureCarriesNothingOnline); there is no sender and no endpoint.
 //   - NEVER LOAD-BEARING. Append returns nothing. A failure to resolve, create, open or write
@@ -75,8 +77,8 @@ const (
 	exitUnverifiable = 6
 )
 
-// Record is one line of the perf history, in either schema. Schema decides which fields the
-// line carries and what they mean; the JSON codec (schema.go) writes exactly that schema's
+// Record is one line of the perf history, in any of its schemas. Schema decides which fields
+// the line carries and what they mean; the JSON codec (schema.go) writes exactly that schema's
 // field set and refuses a record that carries another schema's fields.
 //
 // perf-v1 (legacy): every field down to Install except the v2-only block. cpuMs alone is
@@ -90,6 +92,14 @@ const (
 //
 // perf-v5: exactly the perf-v2 field set plus ReleaseTag — the release tag the writing binary
 // was stamped with, which only WithRelease sets and no other schema carries.
+//
+// perf-v3: the interval fields plus V3, written only when a profile is selected
+// (ASSAY_PERF_PROFILE or --perf-profile) as well as ASSAY_TELEMETRY=1. The tool profile adds a random
+// invocation id and request timings. The workflow profile may also carry the repository, the
+// brief id or issue number, the forge's host name, and session, agent and parent ids. Both
+// settings are off by default, and the file stays on the local machine.
+//
+// perf-v4: the same content as perf-v3 under the same profiles, held in V4.
 type Record struct {
 	Schema      string `json:"schema"`
 	TS          string `json:"ts"`

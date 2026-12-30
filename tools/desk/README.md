@@ -568,7 +568,8 @@ deskperf report --tool deskpr --days 2 --top 5
 deskperf boot --role worker-desk --json
 ```
 
-**What is recorded** — and nothing else, enforced by the record's type: the schema tag, a
+**What is recorded** while no profile is selected (the default) — and nothing else, enforced
+by the record's type: the schema tag, a
 second-resolution UTC timestamp, the tool (canonical key, else `other`), the verb (the verb's
 own registered subcommand, else `other`; boot steps as `step:<name>`), the role (`$DESK_LOOP`
 canonical name, else `none`), the exit code and its fixed result word, the build stamp (hex,
@@ -593,10 +594,19 @@ HTTP client is outside both seams and is not counted: `deskboot`'s boot-step chi
 `desktoken`'s token mint, `deskpost`'s posts, and the repository-visibility read when no
 client is injected. A `0` from those means "not counted", not "none made".
 
-**What is never recorded:** argv, flags or their values, repo, PR or issue numbers, branch,
-path, title, body, error text, session tag, any environment value, hostname, user name, or
-any token. Every string field passes through a mapper whose return is one of its OWN
-constants — an unknown input becomes `other` / `none`, never the input.
+**What is never recorded** while no profile is selected: argv, flags or their values, repo, PR
+or issue numbers, branch, path, title, body, error text, session tag, any environment value,
+hostname, user name, or any token. The tool, verb, role and result each pass through a mapper
+whose return is one of its OWN constants — an unknown input becomes `other` / `none`, never
+the input.
+
+**What the workflow profile adds:** with `ASSAY_TELEMETRY=1` and also
+`ASSAY_PERF_PROFILE=workflow` (or `--perf-profile workflow`), a record may carry the
+repository, the brief id or issue number, the forge's host name (such as `github.com`), and
+session, agent and parent ids. Such a file identifies the work and is not anonymous. The
+`tool` profile adds none of these. Both settings are off by default, and the files
+stay on the local machine either way. Details:
+[Local perf-v3 profiles](../../docs/telemetry.md#local-perf-v3-profiles--19-october-2026).
 
 **Where it lives:** `<state dir>/perf/<YYYY-MM-DD>.jsonl` (state dir: `~/.config/assay`), files
 0600 in a 0700 directory, plus `perf/install-id`. With the switch off, nothing is created —
