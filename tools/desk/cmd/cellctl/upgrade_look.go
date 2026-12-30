@@ -214,8 +214,7 @@ func (u *upgrade) noWay() string {
 
 // releaseCache is where the first-time line puts the release too.
 func releaseCache() string {
-	e := newEnvFromProcess()
-	return filepath.Join(orWord(e.Get("XDG_CACHE_HOME"), filepath.Join(hostHome(e), ".cache")), "assay")
+	return filepath.Join(hostHome(newEnvFromProcess()), ".cache", "assay")
 }
 
 // look looks at everything and fetches the release. Afterwards the programs are those of the
@@ -293,10 +292,11 @@ func (u *upgrade) look1() {
 			}
 		}
 	}
-	for _, k := range []string{"CELL_ROOTS", "GITLAB_API_BASE"} {
-		if v := os.Getenv(k); v != "" && c.Env.Source(k) != layerCellEnv && (k == "CELL_ROOTS" || c.forgeEndpointBase() == "") {
-			u.settings = append(u.settings, [2]string{k, v})
-		}
+	if v := os.Getenv("CELL_ROOTS"); v != "" && c.Env.Source("CELL_ROOTS") != layerCellEnv {
+		u.settings = append(u.settings, [2]string{"CELL_ROOTS", v})
+	}
+	if v := os.Getenv("GITLAB_API_BASE"); v != "" && c.forgeEndpointBase() == "" {
+		u.settings = append(u.settings, [2]string{"GITLAB_API_BASE", v})
 	}
 	if v := deskToolsBin(c.Env); v != deskkit.DefaultDeskToolsBin {
 		u.settings = append(u.settings, [2]string{"DESK_TOOLS_BIN", deskkit.DefaultDeskToolsBin})
@@ -304,7 +304,7 @@ func (u *upgrade) look1() {
 	if c.Harness == "claude" && !onPath("claude") {
 		u.need("The program claude is not on your PATH, so the plugin cannot be updated. Open a shell where `claude --version` works.")
 	}
-	if name, err := ownSession(); err == nil && name == c.Session {
+	if u.inOwnWindow() {
 		u.need("This window belongs to the cell, and the upgrade closes the cell's desks. Open another terminal window and type it there.")
 	}
 	u.lookRoot()
@@ -562,11 +562,11 @@ func (u *upgrade) identity(wt string) []string {
 	return []string{"-c", "user.name=cellctl upgrade", "-c", "user.email=cellctl@localhost"}
 }
 
-// ownSession names the tmux session that this terminal is a part of.
-func ownSession() (string, error) {
-	if os.Getenv("TMUX") == "" {
-		return "", nil
-	}
-	out, err := exec.Command("tmux", "display-message", "-p", "#S").Output()
-	return strings.TrimSpace(string(out)), err
+// inOwnWindow: this terminal is one of the cell's own windows.
+func (u *upgrade) inOwnWindow() bool {
+	tty := exec.Command("tty")
+	tty.Stdin = os.Stdin
+	mine, err := tty.Output()
+	panes, _ := exec.Command("tmux", "list-panes", "-s", "-F", "#{pane_tty}", "-t", tmuxTarget(u.c.Session)).Output()
+	return err == nil && slices.Contains(strings.Fields(string(panes)), strings.TrimSpace(string(mine)))
 }

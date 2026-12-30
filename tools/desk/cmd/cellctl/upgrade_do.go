@@ -128,7 +128,10 @@ func copySettings(from, to string) error {
 		}
 		if d.Type() == fs.ModeSymlink {
 			link, err := os.Readlink(p)
-			return errors.Join(err, os.Symlink(link, dst))
+			if err == nil {
+				_, err = newLinker().link(link, dst)
+			}
+			return err
 		}
 		fi, err := d.Info()
 		if err != nil || !fi.Mode().IsRegular() || fi.Size() > 10<<20 || strings.Contains(name, "token") || strings.Contains(name, "secret") || strings.HasSuffix(name, ".pem") || strings.HasSuffix(name, ".key") {
@@ -419,7 +422,7 @@ func (u *upgrade) aside() error {
 	for _, dir := range u.oldFolders() {
 		old := filepath.Join(dir, oldDir)
 		if !slices.Contains(u.st.Moved, dir) {
-			if err := errors.Join(os.RemoveAll(old), os.Mkdir(old, 0o755)); err != nil {
+			if err := errors.Join(os.RemoveAll(old), os.MkdirAll(old, 0o755)); err != nil {
 				u.stale = append(u.stale, dir)
 				continue
 			}
@@ -433,7 +436,10 @@ func (u *upgrade) aside() error {
 			if at, _ := os.Readlink(p); e.IsDir() || at == now || !exists(p) {
 				continue
 			}
-			if err := errors.Join(os.Rename(p, filepath.Join(old, e.Name())), os.Symlink(now, p)); err != nil {
+			if err := os.Rename(p, filepath.Join(old, e.Name())); err != nil {
+				return err
+			}
+			if _, err := newLinker().link(now, p); err != nil {
 				return err
 			}
 		}
@@ -641,7 +647,7 @@ func (u *upgrade) imageLine() string {
 
 // lostWithThePod: this is a container, and the tools do not lie on a volume of their own.
 func lostWithThePod() bool {
-	if !exists("/.dockerenv") && !exists("/run/.containerenv") && os.Getenv("KUBERNETES_SERVICE_HOST") == "" {
+	if hosts, _ := os.ReadFile("/etc/hosts"); !exists("/.dockerenv") && !exists("/run/.containerenv") && !strings.Contains(string(hosts), "Kubernetes-managed") {
 		return false
 	}
 	mounts, _ := os.ReadFile("/proc/self/mounts")

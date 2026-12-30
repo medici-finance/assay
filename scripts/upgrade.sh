@@ -15,7 +15,7 @@ case "$(uname -s)-$(uname -m)" in
 esac
 [ -z "${SUDO_USER:-}" ] || stop "Type it without sudo, as yourself: it asks for the root password when it needs it."
 
-cache=${XDG_CACHE_HOME:-$HOME/.cache}/assay
+cache=$HOME/.cache/assay
 mkdir -p "$cache"
 curl -fsSLo "$cache/paired-versions.yaml" https://raw.githubusercontent.com/medici-finance/assay/main/plugins/assay/paired-versions.yaml ||
   stop "The list of versions could not be fetched from raw.githubusercontent.com. Let this machine through to it, then type the line again."

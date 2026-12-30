@@ -330,6 +330,16 @@ converge the cell: open a window for every role that is not already up
   --with-the-desk                     open the the-desk window (the default; accepted for compatibility)
 ```
 
+## `cellctl upgrade [cell]`
+
+upgrade a cell to the newest release, with one command
+
+```
+  --back                              go back to the version before the last upgrade
+  --json                              with --plan: print the report as cell-op-v1 JSON
+  --plan                              only say what would be done; changes nothing and works off a terminal
+```
+
 ## `cellctl version`
 
 print the release tag this copy ships at

@@ -73,8 +73,12 @@ var cellopEnumerated = []cellopInvocation{
 	{path: "cellctl drain"}, {path: "cellctl pause"}, {path: "cellctl resume"}, {path: "cellctl restart"},
 	{path: "cellctl doctor", flag: "apply"},
 	{path: "cellctl gc", flag: "run"}, {path: "cellctl gc", flag: "apply"},
-	{path: "cellctl upgrade", flag: "apply"},
+	{path: "cellctl upgrade"},
 }
+
+// cellopOneYes asks its one question itself and stores no plan: the person merges what it proposes and
+// types the root password. The terminal and desk-session gates hold for it as for every other verb.
+const cellopOneYes = "cellctl upgrade"
 
 // cellopConsentNames are the flag names that must always be annotated where they appear.
 var cellopConsentNames = []string{"apply", "run", "now", "foreign"}

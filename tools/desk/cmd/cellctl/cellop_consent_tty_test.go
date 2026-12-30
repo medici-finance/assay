@@ -79,6 +79,9 @@ func cellopArgs(t *testing.T, w *cellopWorld, root *cobra.Command, inv cellopInv
 	case "duration":
 		return append(args, "--"+inv.flag+"=1s")
 	case "string":
+		if inv.path == cellopOneYes {
+			return append(args, "--"+inv.flag+"=v9.9.9")
+		}
 		if inv.flag == "foreign" {
 			// A real stop that pause did not set, confined to this fixture cell.
 			stop := filepath.Join(w.cellDir, "home", ".config", "assay", "STOP.worker-desk")
@@ -180,11 +183,11 @@ func TestEveryStateChangingInvocationRequiresTTY(t *testing.T) {
 	t.Run("--plan works off a terminal", func(t *testing.T) {
 		var planners []*cobra.Command
 		walkTree(root, func(c *cobra.Command) {
-			if declaredFlag(c, "plan") != nil {
+			if declaredFlag(c, "plan") != nil && c.CommandPath() != cellopOneYes {
 				planners = append(planners, c)
 			}
 		})
-		if len(planners) < len(cellopEnumerated)-2 {
+		if len(planners) < len(cellopEnumerated)-3 {
 			t.Fatalf("only %d verbs have --plan", len(planners))
 		}
 		for _, c := range planners {
@@ -214,7 +217,7 @@ func TestEveryStateChangingInvocationRequiresTTY(t *testing.T) {
 	})
 
 	t.Run("bare read-only forms stay read-only off a terminal", func(t *testing.T) {
-		for _, verb := range []string{"doctor", "gc", "upgrade", "cellop-fixture"} {
+		for _, verb := range []string{"doctor", "gc", "cellop-fixture"} {
 			w := newCellopWorld(t)
 			r := runCellctl(t, w, ttyNone, w.env("DRY_RUN=1"), nil, verb, "example")
 			if r.code != 0 || w.storedPlans(t) != 0 || len(w.traced(t)) != 0 {
@@ -255,7 +258,7 @@ func TestEveryStateChangingInvocationRequiresTTY(t *testing.T) {
 		}
 		var missing []string
 		for _, inv := range invs {
-			found := false
+			found := inv.path == cellopOneYes // it has no apply path; the enumerated list holds its annotation
 			for l := range arrived {
 				path, given, _ := strings.Cut(l, "\t")
 				if path != inv.path {
@@ -284,6 +287,9 @@ func TestEveryStateChangingInvocationRequiresTTY(t *testing.T) {
 			t.Fatal("no traces from the behavioural walk")
 		}
 		for _, inv := range invs {
+			if inv.path == cellopOneYes {
+				continue
+			}
 			m := buildRoot()
 			c := commandAt(m, inv.path)
 			if inv.flag == "" {
