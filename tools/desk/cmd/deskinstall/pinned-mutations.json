@@ -220,8 +220,8 @@
     {
       "name": "exchanges the directories in two steps",
       "file": "cmd/deskinstall/pinned.go",
-      "old": "if err := p.swap(next, p.bin); err != nil || p.assets == \"\"",
-      "new": "_ = os.RemoveAll(p.bin)\n\tif err := os.Rename(next, p.bin); err != nil || p.assets == \"\""
+      "old": "\terr = p.swap(next, p.bin)\n\tif errors.Is",
+      "new": "\terr = errors.Join(os.Rename(p.bin, p.bin+\".old\"), os.Rename(next, p.bin), os.Rename(p.bin+\".old\", next))\n\tif errors.Is"
     },
     {
       "name": "the one-step exchange is a plain rename",
@@ -635,7 +635,7 @@
       "name": "gives up on a folder that comes with an image",
       "file": "cmd/deskinstall/pinned.go",
       "old": "if errors.Is(err, syscall.EXDEV) { // it comes",
-      "new": "if false { // it comes"
+      "new": "if errors.Is(err, syscall.EXDEV) && false { // it comes"
     },
     {
       "name": "does not finish a rebuild that was cut off",
