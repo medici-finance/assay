@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "graph-execution/13",
+  "at": "2026-12-30T21:22:02.354957Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "2",
+    "old": "813c1f6d119d4f09c2d8f0fc11b9aa7e12f302bf",
+    "new": "691c1c1257591a1014c8445e8bc7166acd759d06",
+    "why": "The command went through every package to reach one test in internal/deskkit, and it did not finish in 10 minutes on a busy machine. It also passed when that test did not exist, so it could not show that the work is missing. It tests only that package now, runs that one test by its full name, and wants the line that says the test passed."
+  }
+}
