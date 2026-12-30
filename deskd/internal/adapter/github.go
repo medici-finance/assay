@@ -192,6 +192,9 @@ type FetchResult struct {
 	// is in full: a caller that failed to store, or never calls it, is never
 	// told "not modified" about rows it does not have.
 	Stored func()
+	// Forget makes the repo's next read a full one. It is set only on a "not
+	// modified" result, for a caller that no longer has the rows it stored.
+	Forget func()
 }
 
 // FetchEscalations runs one repo's poll cycle.
@@ -234,6 +237,7 @@ func (c *Client) FetchEscalations(ctx context.Context, repo Repo) FetchResult {
 		res.Health = RepoHealth{Repo: repo.String(), CheckedAt: now, NotModified: true, Assessment: domain.Clean(p)}
 		res.Candidates = domain.NewCount(len(numbers), p)
 		res.Derived = domain.NewCount(0, derivationProbe(repo, 0))
+		res.Forget = func() { c.keep(repo, nil) }
 		return res
 	}
 

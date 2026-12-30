@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/medici-finance/assay/deskd/internal/adapter"
+	"github.com/medici-finance/assay/deskd/internal/domain"
 	"github.com/medici-finance/assay/deskd/internal/index"
 	"github.com/medici-finance/assay/deskd/internal/priority"
 )
@@ -102,6 +103,57 @@ func TestFailedStoreIsReread(t *testing.T) {
 	wantRows(t, p, 4)
 	cycle(true, 0)
 	wantRows(t, p, 4)
+}
+
+// --rebuild-derived beside a live server drops the rows under it. An unchanged
+// list must not leave the inbox empty.
+//
+// regression: #9674
+func TestDroppedRowsAreReread(t *testing.T) {
+	p, _, _, full := shippedPoller(t, newFixtureAPI())
+	cycle := func(wantFull int32) {
+		t.Helper()
+		full.Store(0)
+		if res := p.PollOnce(context.Background()); res.Outcome != "ok" {
+			t.Fatalf("outcome %q, want ok", res.Outcome)
+		}
+		if got := full.Load(); got != wantFull {
+			t.Errorf("%d list requests were unconditional, want %d", got, wantFull)
+		}
+		wantRows(t, p, 3)
+	}
+	cycle(4)
+	cycle(0)
+	if err := p.DB.DropDerived(); err != nil {
+		t.Fatal(err)
+	}
+	wantRows(t, p, 0)
+	cycle(4)
+	cycle(0)
+}
+
+// unchangedSource always says "not modified" and has no Forget.
+type unchangedSource int
+
+func (n unchangedSource) FetchEscalations(_ context.Context, repo adapter.Repo) adapter.FetchResult {
+	pr := domain.Probe{Source: "test double", Method: domain.MethodRESTList, Window: "fixture"}
+	return adapter.FetchResult{
+		Repo:       repo,
+		Health:     adapter.RepoHealth{Repo: repo.String(), NotModified: true, Assessment: domain.Clean(pr)},
+		Candidates: domain.NewCount(int(n), pr),
+	}
+}
+
+// regression: #9674
+func TestUnchangedWithoutRows(t *testing.T) {
+	db, _ := openTemp(t)
+	if res := newPoller(db, unchangedSource(0)).PollOnce(context.Background()); res.Outcome != "ok" {
+		t.Errorf("unchanged empty list: outcome %q, want ok", res.Outcome)
+	}
+	res := newPoller(db, unchangedSource(2)).PollOnce(context.Background())
+	if h := res.Health[0]; res.Outcome == "ok" || h.NotModified || h.Assessment.Confidence != domain.CouldNotCheck {
+		t.Errorf("two listed issues, no rows: outcome %q, health %+v, want could-not-check", res.Outcome, h)
+	}
 }
 
 // beforeFetch runs a hook ahead of each repo fetch.
