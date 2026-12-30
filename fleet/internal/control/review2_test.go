@@ -20,7 +20,7 @@ func TestReview2ApproveModeHoldsAWaitingLanding(t *testing.T) {
 	ctx := context.Background()
 	c, done := r.controller(t)
 	defer done()
-	set(t, c, "auto", 10, 2) // the push and the pull request, not the landing
+	set(t, c, "auto", 10, 3) // the push, the pull request and the approval, not the landing
 	r.submit(t, c, 1)
 	eventually(t, "a landing waits", func() bool {
 		return r.count(t, `SELECT count(*) FROM effects WHERE kind='land' AND state='wanted' AND error<>''`) == 1
