@@ -24,7 +24,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/medici-finance/assay/tools/desk/internal/cellop"
-	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
 // upgradeState is what an upgrade that was broken off cannot find out again.
@@ -176,7 +175,7 @@ func newUpgrade(args []string, to string) (*upgrade, error) {
 // configOf is where the desks of the cell read their settings: its own folder, which in most cells
 // is a link to the person's.
 func configOf(c *Cell) string {
-	if at, err := filepath.EvalSymlinks(c.Config); err == nil {
+	if at, err := filepath.EvalSymlinks(c.Config); err == nil && exists(filepath.Join(at, "roster.env")) {
 		return at
 	}
 	return realConfigHome(c.Env)
@@ -392,7 +391,7 @@ func (u *upgrade) list() string {
 func (u *upgrade) plan(request bool) []string {
 	var out []string
 	if u.installed != u.st.To {
-		out = append(out, "the desk tools in "+deskkit.DefaultDeskToolsBin)
+		out = append(out, "the desk tools in "+toolsDir)
 		if old := u.oldFolders(); len(old) > 0 {
 			out[0] += "; those in " + strings.Join(old, " and ") + " become links to them"
 		}

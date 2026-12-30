@@ -140,7 +140,7 @@ func (u *upgrade) lookOnly() error {
 	}
 	u.installed = releaseOf(filepath.Join(u.st.Old, "deskboot"))
 	if u.agreed { // the new ones may be there already
-		u.installed = releaseOf(filepath.Join(deskkit.DefaultDeskToolsBin, "deskboot"))
+		u.installed = releaseOf(filepath.Join(toolsDir, "deskboot"))
 	}
 	if u.st.From == "" {
 		u.st.From = u.installed
@@ -226,8 +226,8 @@ func (u *upgrade) look() error {
 		}
 		return err
 	}
-	if !u.agreed && u.installed == u.st.To && u.pinned == u.st.To && releaseOf(filepath.Join(deskkit.DefaultDeskToolsBin, "deskboot")) == u.st.To {
-		u.programs = deskkit.DefaultDeskToolsBin // nothing to fetch
+	if !u.agreed && u.installed == u.st.To && u.pinned == u.st.To && releaseOf(filepath.Join(toolsDir, "deskboot")) == u.st.To {
+		u.programs = toolsDir // nothing to fetch
 		return nil
 	}
 	stage := filepath.Join(releaseCache(), u.st.To)
@@ -298,8 +298,11 @@ func (u *upgrade) look1() {
 	if v := os.Getenv("GITLAB_API_BASE"); v != "" && c.forgeEndpointBase() == "" {
 		u.settings = append(u.settings, [2]string{"GITLAB_API_BASE", v})
 	}
-	if v := deskToolsBin(c.Env); v != deskkit.DefaultDeskToolsBin {
-		u.settings = append(u.settings, [2]string{"DESK_TOOLS_BIN", deskkit.DefaultDeskToolsBin})
+	if v := deskToolsBin(c.Env); v != toolsDir {
+		u.settings = append(u.settings, [2]string{"DESK_TOOLS_BIN", toolsDir})
+	}
+	if c.Harness == "claude" {
+		u.config() // it stops here, and not after the merge, where there is none
 	}
 	if c.Harness == "claude" && !onPath("claude") {
 		u.need("The program claude is not on your PATH, so the plugin cannot be updated. Open a shell where `claude --version` works.")
@@ -317,7 +320,7 @@ func (u *upgrade) look1() {
 	if c.Forge == "gitlab" {
 		u.lookGitLab()
 	} else if u.pinned != u.st.To || u.convert { // there will be a request
-		f, err := deskkit.ForgeFor(u.repo(), "worker")
+		f, err := forgeFor(u.repo(), "worker")
 		if err == nil {
 			_, err = f.OpenChangeForBranch(u.repo(), u.branch())
 		}
@@ -328,7 +331,7 @@ func (u *upgrade) look1() {
 }
 
 // gitIs says whether the program is git 2.minor or later.
-func gitIs(program string, minor int) bool {
+var gitIs = func(program string, minor int) bool {
 	said, _ := exec.Command(program, "version").Output()
 	var major, has int
 	_, err := fmt.Sscanf(string(said), "git version %d.%d", &major, &has)
@@ -337,12 +340,12 @@ func gitIs(program string, minor int) bool {
 
 // lookRoot: the tools must be root's own, so somebody has to be able to become root here.
 func (u *upgrade) lookRoot() {
-	if releaseOf(filepath.Join(deskkit.DefaultDeskToolsBin, "deskboot")) == u.st.To {
+	if releaseOf(filepath.Join(toolsDir, "deskboot")) == u.st.To {
 		return
 	}
-	if err := deskkit.HotfixRootOwned()("/usr/bin"); err != nil {
+	if err := rootOwned("/usr/bin"); err != nil {
 		u.need("The desk tools must belong to root and this machine cannot show that: %v. A pod needs its own user namespace switched off (hostUsers: true).", err)
-	} else if err := deskkit.HotfixRootOwned()("/opt"); err != nil && exists("/opt") {
+	} else if err := rootOwned("/opt"); err != nil && exists("/opt") {
 		u.need("Nobody but root may change /opt, where the desk tools go: %v. Correct it with: sudo chown root /opt && sudo chmod go-w /opt", err)
 	}
 	if os.Geteuid() != 0 && !onPath("sudo") {
@@ -396,7 +399,7 @@ func (u *upgrade) lookRoster() {
 			}
 			owner, name, _ := strings.Cut(parts[0], "/")
 			repo := deskkit.ForgeRepo{Owner: owner, Name: name}
-			if f, err := deskkit.ForgeFor(repo, "worker"); err == nil {
+			if f, err := forgeFor(repo, "worker"); err == nil {
 				if v, err := f.RepoVisibility(repo); err == nil && deskkit.ParseVisibility(v) != deskkit.VisibilityUnknown {
 					return entry + ":" + v
 				}
@@ -424,7 +427,7 @@ func (u *upgrade) lookRoster() {
 // lookGitLab: what the new release needs of the project and of the accounts of the roles.
 func (u *upgrade) lookGitLab() {
 	slug := u.slug()
-	f, err := deskkit.ForgeFor(u.repo(), "worker")
+	f, err := forgeFor(u.repo(), "worker")
 	var raw json.RawMessage
 	if err == nil {
 		raw, err = f.RepoHardeningRead(u.repo(), deskkit.HardeningReadProject)

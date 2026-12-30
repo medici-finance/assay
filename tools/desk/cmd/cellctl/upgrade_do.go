@@ -28,6 +28,12 @@ const upgradeOwner = "upgrade" // of the pauses that this command sets, and lift
 var (
 	upgradePoll  = 20 * time.Second // between two looks at the request
 	upgradeGrace = 2 * time.Minute  // for a desk that cannot say whether it works
+
+	// The tests put their own in place of these.
+	toolsDir  = deskkit.DefaultDeskToolsBin
+	rootOwned = deskkit.HotfixRootOwned()
+	forgeFor  = deskkit.ForgeFor
+	pushTo    = deskkit.ForgeGitEndpointForCheckout
 )
 
 // child runs one of the cell's own commands and returns what it said.
@@ -166,7 +172,7 @@ func (u *upgrade) branch() string {
 // it. When main moves on meanwhile and the change no longer fits, it is made anew on the same branch.
 func (u *upgrade) request(commit, title, body string) (bool, error) {
 	repo, branch := u.repo(), u.branch()
-	f, err := deskkit.ForgeFor(repo, "worker")
+	f, err := forgeFor(repo, "worker")
 	if err != nil {
 		return false, err
 	}
@@ -175,7 +181,8 @@ func (u *upgrade) request(commit, title, body string) (bool, error) {
 		if pr, err := ask(); err != nil {
 			return false, err
 		} else if pr.Merged {
-			u.st.Number = 0 // it is in main; this is another change
+			u.st.Number = 0 // what main lacks now is another change
+			return true, u.save()
 		} else if pr.State == "closed" {
 			return false, nil
 		}
@@ -264,7 +271,7 @@ func (u *upgrade) push(commit, branch string) error {
 	if err != nil {
 		return err
 	}
-	end, err := deskkit.ForgeGitEndpointForCheckout(u.slug(), "worker", url)
+	end, err := pushTo(u.slug(), "worker", url)
 	if err != nil {
 		return err
 	}
@@ -298,11 +305,11 @@ func (u *upgrade) push(commit, branch string) error {
 
 // asRootScript gives root a program that no user can change while it runs: a copy in a folder of
 // root's own, which is started only when it is the one that was checked before.
-const asRootScript = `set -e; umask 077; PATH=/usr/bin:/bin:/usr/sbin:/sbin; mkdir -p /opt; d=$(mktemp -d /opt/.assay-upgrade.XXXXXX)
+const asRootScript = `set -e; umask 077; PATH=/usr/bin:/bin:/usr/sbin:/sbin; mkdir -p "$3"; d=$(mktemp -d "$3/.assay-upgrade.XXXXXX")
 trap 'rm -rf "$d"' EXIT; cp "$1" "$d/deskinstall"; chmod 755 "$d" "$d/deskinstall"
 have=$( (sha256sum "$d/deskinstall" 2>/dev/null || shasum -a 256 "$d/deskinstall") | cut -d' ' -f1)
 [ "$have" = "$2" ] || { echo "the program changed while it was copied; nothing was installed" >&2; exit 5; }
-shift 2; "$d/deskinstall" "$@"`
+shift 3; "$d/deskinstall" "$@"`
 
 // asRoot runs deskinstall as root. sudo asks the person for the password.
 func (u *upgrade) asRoot(args ...string) error {
@@ -310,8 +317,8 @@ func (u *upgrade) asRoot(args ...string) error {
 	if err != nil {
 		return err
 	}
-	line := []string{"/bin/sh", "-c", asRootScript, "sh", filepath.Join(u.programs, "deskinstall"), fmt.Sprintf("%x", sha256.Sum256(program))}
-	if installed := filepath.Join(deskkit.DefaultDeskToolsBin, "deskinstall"); u.beside == deskkit.DefaultDeskToolsBin && deskkit.HotfixRootOwned()(installed) == nil {
+	line := []string{"/bin/sh", "-c", asRootScript, "sh", filepath.Join(u.programs, "deskinstall"), fmt.Sprintf("%x", sha256.Sum256(program)), filepath.Dir(filepath.Dir(toolsDir))}
+	if installed := filepath.Join(toolsDir, "deskinstall"); u.beside == toolsDir && rootOwned(installed) == nil {
 		line = []string{installed}
 	}
 	line = append(line, args...)
@@ -352,7 +359,7 @@ func readLine() (string, error) {
 
 // tools puts the new programs in place.
 func (u *upgrade) tools() error {
-	if releaseOf(filepath.Join(deskkit.DefaultDeskToolsBin, "deskboot")) == u.st.To && deskkit.HotfixRootOwned()(filepath.Join(deskkit.DefaultDeskToolsBin, "deskboot")) == nil {
+	if releaseOf(filepath.Join(toolsDir, "deskboot")) == u.st.To && rootOwned(filepath.Join(toolsDir, "deskboot")) == nil {
 		return nil
 	}
 	u.person = nil
@@ -364,7 +371,7 @@ func (u *upgrade) tools() error {
 		return err
 	}
 	if os.Geteuid() != 0 {
-		say("\nNow the new tools go into %s. For that, sudo asks for your password.", deskkit.DefaultDeskToolsBin)
+		say("\nNow the new tools go into %s. For that, sudo asks for your password.", toolsDir)
 	}
 	args := []string{"--pinned", from, "--assets", filepath.Join(filepath.Dir(u.programs), "assets")}
 	if _, err := gitOut(u.c.Repo, "cat-file", "-e", u.main+":tools/plugin-sync.sh"); err == nil {
@@ -415,7 +422,7 @@ func (u *upgrade) config() string {
 // aside makes the old programs that a shell of the person would still find links to the new ones. They
 // stand in a folder beside them, for the way back.
 func (u *upgrade) aside() error {
-	ours, err := os.ReadDir(deskkit.DefaultDeskToolsBin)
+	ours, err := os.ReadDir(toolsDir)
 	if err != nil {
 		return err
 	}
@@ -432,7 +439,7 @@ func (u *upgrade) aside() error {
 			}
 		}
 		for _, e := range ours {
-			p, now := filepath.Join(dir, e.Name()), filepath.Join(deskkit.DefaultDeskToolsBin, e.Name())
+			p, now := filepath.Join(dir, e.Name()), filepath.Join(toolsDir, e.Name())
 			if at, _ := os.Readlink(p); e.IsDir() || at == now || !exists(p) {
 				continue
 			}
@@ -454,7 +461,7 @@ func (u *upgrade) oldFolders() []string {
 	var out []string
 	for _, dir := range append(filepath.SplitList(os.Getenv("PATH")), u.st.Old) {
 		dir, err := filepath.EvalSymlinks(dir)
-		if err != nil || !filepath.IsAbs(dir) || dir == deskkit.DefaultDeskToolsBin || strings.HasPrefix(dir, releaseCache()) || slices.Contains(out, dir) {
+		if err != nil || !filepath.IsAbs(dir) || dir == toolsDir || strings.HasPrefix(dir, releaseCache()) || slices.Contains(out, dir) {
 			continue
 		}
 		if exists(filepath.Join(dir, "deskboot")) || exists(filepath.Join(dir, "statusgen")) || exists(filepath.Join(dir, "cellctl")) {
@@ -543,10 +550,10 @@ func (u *upgrade) pluginTo(tag string) error {
 
 // start brings the desks up with the new version, and asks its own check what the cell lacks.
 func (u *upgrade) start() error {
-	if err := u.up(deskkit.DefaultDeskToolsBin); err != nil {
+	if err := u.up(toolsDir); err != nil {
 		return err
 	}
-	if said, err := u.child(deskkit.DefaultDeskToolsBin, "check", u.c.Name); err != nil {
+	if said, err := u.child(toolsDir, "check", u.c.Name); err != nil {
 		if u.missing = strings.Join(regexp.MustCompile(`(?m)^ +MISS .*$`).FindAllString(said, -1), "\n"); u.missing == "" {
 			u.missing = ending(said, 8)
 		}
@@ -603,7 +610,7 @@ func (u *upgrade) tidy() error {
 		say("Your checkout %s is still at the old main, because there is work of yours in it. When that is done: git -C %s pull", u.c.Repo, bashQuote(u.c.Repo))
 	}
 	for _, dir := range u.stale {
-		say("Your shell still finds the old programs in %s. This replaces them: sudo ln -sf %s/* %s/", dir, deskkit.DefaultDeskToolsBin, bashQuote(dir))
+		say("Your shell still finds the old programs in %s. This replaces them: sudo ln -sf %s/* %s/", dir, toolsDir, bashQuote(dir))
 	}
 	if u.st.Red != "" {
 		say("Switch \"Pipelines must succeed\" on again at %s", u.st.Red)
@@ -680,7 +687,7 @@ func (u *upgrade) goBack() error {
 		u.programs = u.beside
 	}
 	if u.st.Number != 0 && !u.st.Back {
-		f, err := deskkit.ForgeFor(u.repo(), "worker")
+		f, err := forgeFor(u.repo(), "worker")
 		if err != nil {
 			return err
 		}
@@ -721,7 +728,7 @@ func (u *upgrade) goBack() error {
 			return err
 		}
 	}
-	if u.st.Old == deskkit.DefaultDeskToolsBin && releaseOf(filepath.Join(u.st.Old, "deskboot")) != u.st.From {
+	if u.st.Old == toolsDir && releaseOf(filepath.Join(u.st.Old, "deskboot")) != u.st.From {
 		if err := u.asRoot("--pinned", u.c.Repo, "--assets", u.dir, "--back"); err != nil {
 			return err
 		}
@@ -745,10 +752,10 @@ func (u *upgrade) stay(why string) error {
 	if err := u.save(); err != nil {
 		return err
 	}
-	if releaseOf(filepath.Join(deskkit.DefaultDeskToolsBin, "deskboot")) != u.st.To {
+	if releaseOf(filepath.Join(toolsDir, "deskboot")) != u.st.To {
 		return plainf("%s\nThe cell is between two versions, and its desks are closed. Type `cellctl upgrade` to go forward to %s.", why, u.st.To)
 	}
-	if err := errors.Join(os.Rename(u.statePath(), u.lastPath()), u.up(deskkit.DefaultDeskToolsBin)); err != nil {
+	if err := errors.Join(os.Rename(u.statePath(), u.lastPath()), u.up(toolsDir)); err != nil {
 		return err
 	}
 	return plainf("%s\nThe cell stays at %s, and its desks run.", why, u.st.To)
