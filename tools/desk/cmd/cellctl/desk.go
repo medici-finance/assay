@@ -47,6 +47,11 @@ func cmdDesk(c *Cell, role string, o deskInputs) {
 		die("unknown role '%s'", role)
 	}
 
+	// Before the first refusal, so that `up` can show each of them (launch_death.go).
+	if c.houseMechanics() && c.Env.Get("DRY_RUN") != "1" {
+		defer c.noteLaunchDeath(role)
+	}
+
 	// Role secrets bind only on a verified container surface; every other surface refuses here,
 	// before anything is composed (the native plan re-verifies the files itself).
 	c.roleSecretLaunchGate()
@@ -160,7 +165,7 @@ func cmdDesk(c *Cell, role string, o deskInputs) {
 	// modelOverrides. deskLaunch re-runs it against the role worktree once that exists.
 	if err := claudePolicyPreflight(policyRes, cfg, c.Repo); err != nil {
 		fmt.Fprintln(os.Stderr, err)
-		die("model policy settings preflight failed")
+		die("model policy settings preflight failed: %s", firstOutLine(err.Error()))
 	}
 
 	if policyRes != nil {
@@ -436,6 +441,7 @@ func cmdDesk(c *Cell, role string, o deskInputs) {
 			die("desk: %v", err)
 		}
 		defer lease.Close()
+		defer c.noteLaunchDeath(role) // before the lease is let go
 		c.cadenceLease = lease
 	}
 	c.deskLaunch(role, harness, model, modelDisp, session, wt, cfg, provider, prov, deskRoots, persist, persistKVs, policyRes, cockpit, o.Performance)

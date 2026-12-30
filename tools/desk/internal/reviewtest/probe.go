@@ -64,8 +64,8 @@ func Read(t *testing.T) Request {
 	if err := json.Unmarshal(b, &r); err != nil {
 		t.Fatal(err)
 	}
-	if r.Size < 1 || r.Size > 200 {
-		t.Fatal("fixture size must be 1..200")
+	if r.Size < 1 || r.Size > 2000 {
+		t.Fatal("fixture size must be 1..2000")
 	}
 	return r
 }

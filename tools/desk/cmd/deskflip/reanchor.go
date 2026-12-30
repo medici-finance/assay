@@ -46,22 +46,8 @@ func headCommittedAtReader(fg deskkit.Forge, fr deskkit.ForgeRepo, head string) 
 	}
 }
 
-// isGrantAtHead reports whether r is a GRANTING review by the reviewer pinned at head: an
-// APPROVED (the correctness grant), or a `Security-Review: pass` (the security grant). A body
-// carrying a `Security-Review: fail` is never a grant, whatever its state — the security
-// reduction reads it as a standing retraction, and dropping it would loosen that lane.
-func isGrantAtHead(r reviewInfo, reviewerLogin, head string) bool {
-	if head == "" || r.CommitID != head || !deskkit.SameActor(r.User.Login, reviewerLogin) {
-		return false
-	}
-	if deskkit.HasSecurityReviewFail(r.Body) {
-		return false
-	}
-	return r.State == "APPROVED" || deskkit.HasSecurityReviewPass(r.Body)
-}
-
-// withoutStaleGrants returns reviews with every STALE grant at head removed: a grant (see
-// isGrantAtHead) whose submitted_at predates the head commit's committer date. It ONLY ever
+// withoutStaleGrants returns reviews with every STALE grant at head removed: a grant (an
+// APPROVED or a `Security-Review: pass`) whose submitted_at predates the head commit's committer date. It ONLY ever
 // removes grants — a CHANGES_REQUESTED, a failing security marker, a COMMENTED finding, and
 // any review not pinned at head pass through untouched — so every reduction downstream can
 // only refuse more, never less.
@@ -75,16 +61,12 @@ func isGrantAtHead(r reviewInfo, reviewerLogin, head string) bool {
 // a stale APPROVED body is still a finding.
 func withoutStaleGrants(reviews []reviewInfo, reviewerLogin, head, cond string,
 	headAt func() (time.Time, error)) ([]reviewInfo, error) {
-	grants := 0
-	for _, r := range reviews {
-		if isGrantAtHead(r, reviewerLogin, head) {
-			grants++
-		}
-	}
-	if grants == 0 {
-		return reviews, nil
-	}
-	at, err := headAt()
+	kept, err := deskkit.WithoutStaleGrants(forgeReviews(reviews), deskkit.Account{Login: reviewerLogin}, head, headAt, func(r deskkit.Review, at time.Time) {
+		fmt.Fprintf(os.Stderr, "deskflip: NOTE: ignoring %s's %s review reported at head %s — it was "+
+			"submitted %s, BEFORE the head commit's committer date %s, so the forge re-anchored it from an "+
+			"older head and it verifies nothing at this one (#3093).\n",
+			reviewerLogin, r.State, short(head), r.SubmittedAt, at.UTC().Format(time.RFC3339))
+	})
 	if err != nil {
 		return nil, deskkit.Unverifiable(fmt.Sprintf(
 			"condition %s: %s has a grant (APPROVED or Security-Review pass) pinned at head %s, but the head "+
@@ -93,16 +75,9 @@ func withoutStaleGrants(reviews []reviewInfo, reviewerLogin, head, cond string,
 				"newer head (#3093). could-not-check is never an approval.",
 			cond, reviewerLogin, short(head), firstLine(err.Error())), err)
 	}
-	out := make([]reviewInfo, 0, len(reviews))
-	for _, r := range reviews {
-		if isGrantAtHead(r, reviewerLogin, head) && deskkit.ReviewPredatesHead(r.SubmittedAt, at) {
-			fmt.Fprintf(os.Stderr, "deskflip: NOTE: ignoring %s's %s review reported at head %s — it was "+
-				"submitted %s, BEFORE the head commit's committer date %s, so the forge re-anchored it from an "+
-				"older head and it verifies nothing at this one (#3093).\n",
-				reviewerLogin, r.State, short(head), r.SubmittedAt, at.UTC().Format(time.RFC3339))
-			continue
-		}
-		out = append(out, r)
+	out := make([]reviewInfo, 0, len(kept))
+	for _, r := range kept {
+		out = append(out, asReviewInfo(r))
 	}
 	return out, nil
 }

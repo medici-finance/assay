@@ -77,6 +77,7 @@ const (
 	NotRun   = "accepted-not-run"
 	Unproven = "accepted-unproven" // it passed, and nothing shows that it can fail
 	Refused  = "approval-refused"  // a person said no
+	Mixed    = "approval-mixed"    // a person said yes and no, and has to say what holds
 )
 
 // Judge is the gate.
@@ -151,7 +152,7 @@ func Plan(t *tree.Tree, k Kind, bodies string, judge Judge) []Card {
 				continue
 			}
 			// after a person's no the card waits: their next word decides whether it holds again
-			overtaken = found && undone(b) && !slices.ContainsFunc(judge.Answers(b), func(a Answer) bool { return a.Code == Refused })
+			overtaken = found && undone(b) && !slices.ContainsFunc(judge.Answers(b), func(a Answer) bool { return a.Code == Refused || a.Code == Mixed })
 		}
 		if !overtaken && !k.due(b, judge) {
 			continue
@@ -259,22 +260,6 @@ func (g Gate) design(b *tree.Brief, judge Judge) (d *Design, fits bool) {
 		return d, true
 	}
 	return nil, !open && g.HoldsDigest == binding(b, nil).HoldsDigest
-}
-
-// Stale lists the open sign-off cards that a new one replaces. Closing them settles nothing.
-func Stale(t *tree.Tree, issues []*tree.Issue, judge Judge) (out []int) {
-	for _, i := range issues {
-		part, ok := strings.CutPrefix(plain(i.Body), Acceptance.open())
-		if !ok || strings.EqualFold(i.State, "closed") || !slices.Contains(i.Labels, Acceptance.label) {
-			continue
-		}
-		if b := t.ByID[fact.ID(keyOf(part))]; b != nil {
-			if r, _ := Current(t, b, i.Body, judge); r == fact.Fail {
-				out = append(out, i.Number)
-			}
-		}
-	}
-	return out
 }
 
 // rendered makes each card about the brief in text again. found: one of them is the same. holds: so

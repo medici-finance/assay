@@ -17,7 +17,8 @@ var (
 	// behind a variable of the shell itself.
 	rosterWriteRe  = regexp.MustCompile(`(>|\btee\b[^|;&\n]*\s|\b(cp|mv|install)\b[^|;&\n]*\s|\b(sed|perl)\b[^|;&\n]*\s-\S*i[^|;&\n]*\s)\s*["']?[^\s"']*roster\.env\b`)
 	repoVariableRe = regexp.MustCompile(`\bgh\b[^|;&\n]*\bvariable\s+(set|delete|remove)\b`)
-	variablesAPIRe = regexp.MustCompile(`\bactions/variables\b`)
+	// The variables of a repository or an organisation, and those of an Environment.
+	variablesAPIRe = regexp.MustCompile(`\b(actions|environments/[^/|;&\n]+)/variables\b`)
 	apiWriteRe     = regexp.MustCompile(`(^|\s)(-X\s*|--method[= ]\s*)?(POST|PATCH|PUT|DELETE)\b|\s(-f|-F|--field|--raw-field|--input|-d|--data\S*)\b`)
 )
 

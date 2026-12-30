@@ -132,7 +132,7 @@ func (h *fakeHub) serve(w http.ResponseWriter, r *http.Request) {
 		list := []any{}
 		for _, x := range at["commits"].([]any) {
 			c := x.(obj)["commit"].(obj)
-			list = append(list, obj{"sha": c["oid"], "author": c["rest"], "committer": c["rest"], "commit": obj{"verification": obj{"verified": true, "reason": "valid"}}})
+			list = append(list, obj{"sha": c["oid"], "author": c["rest"], "committer": c["rest"], "commit": obj{"author": obj{"date": c["authoredDate"]}, "verification": obj{"verified": true, "reason": "valid"}}})
 		}
 		send(list)
 	case m[3] == "reviews":

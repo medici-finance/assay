@@ -1,0 +1,3 @@
+### Fixed
+- `cellctl up`, `desk` and scratch launches that refuse for storage say what helps. When the clean they run themselves cannot finish, the refusal names what failed, how much free space is missing in GB, and the command to type, with the cell's name in it. After a clean that did finish, a refusal over size or free space says what is left to do instead of asking for that clean again.
+- Every pass over a cell's Go cache now counts up to 1,048,576 entries per tree, not 262,144. A large cache within its byte budget could go over the old limit; the pass then gave up and recorded that, and no desk could start until a clean with a larger limit.

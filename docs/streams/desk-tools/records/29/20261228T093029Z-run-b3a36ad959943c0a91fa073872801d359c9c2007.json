@@ -1,0 +1,36 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "desk-tools/29",
+  "at": "2026-12-28T09:30:29Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "09b206ccb8ddbac2892b5cd3043d7b43f63c662d",
+  "basis": "recorded",
+  "run": {
+    "tree": "268bbf35f8f4e1e92be902a2b3f05514f7422568",
+    "checks": [
+      {
+        "id": "F2",
+        "hash": "ecdfa8ef83db853fe4c4c863c2107421cead4d06",
+        "result": "pass",
+        "answer": {
+          "asked": "a4394d7ab52595bcc1b8bd4720a2875cf0634fe6",
+          "path": "tools/desk/cmd/verifyloop/verdictunsigned_test.go",
+          "lines": "180-198",
+          "reason": "M1-M17, each planted alone in a scratch copy, failed in the named case; taken out, passed. Lines: verdictunsigned_test 63 (M1), 181 (M3), 186 (M8), 295 (M4), 316 (M9), 358 (M14); _unix_test 139/153 (M2, M5); signbinding_test 65 (M6, M7, M12); signpaths 112, 89, 165, 196 (M10, M11, M13, M15); binary_unix 83, 101 (M16, M17). M8 stops at (c), so (d) does not run; with (c) made non-fatal in the copy, (d) failed at 197."
+        }
+      }
+    ],
+    "started": "2026-12-28T09:30:29Z",
+    "verdict": "pass",
+    "tool": "statusgen v1.0.110",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}

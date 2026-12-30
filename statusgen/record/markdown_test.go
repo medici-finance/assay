@@ -1,6 +1,7 @@
 package record
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -110,6 +111,28 @@ func TestOtherRegions(t *testing.T) {
 	r.write(board1, r.read(board1)+begin+"\n")
 	if _, _, err := r.writer().Readmes(regions); err == nil {
 		t.Error("a region with two beginnings was accepted")
+	}
+}
+
+func TestLines(t *testing.T) {
+	r, log := demo(t, false), "docs/streams/log.jsonl"
+	if err := r.writer().Lines(log, "", "a\n"); err == nil {
+		t.Error("a log was made that nobody keeps")
+	}
+	r.write(log, "")
+	for _, step := range []struct{ was, want string }{{"", "a\n"}, {"a\n", "a\na\n"}, {"b", "b\na\n"}} {
+		r.write(log, step.was)
+		if err := r.writer().Lines(log, step.was, "a\n"); err != nil || r.read(log) != step.want {
+			t.Errorf("%q: %v, %q", step.was, err, r.read(log))
+		}
+	}
+	if err := r.writer().Lines(log, "b", "c\n"); err == nil || r.read(log) != "b\na\n" {
+		t.Errorf("a line that somebody else wrote was lost: %v, %q", err, r.read(log))
+	}
+	w := r.writer()
+	w.Main = false
+	if err := w.Lines(log, r.read(log), "c\n"); !errors.Is(err, ErrBranch) {
+		t.Error("written beside the main branch", err)
 	}
 }
 

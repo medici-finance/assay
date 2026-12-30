@@ -4,6 +4,10 @@
       "method": "GET",
       "path": "/api/v4/projects/medici-finance%2Fassay/issues/7/notes",
       "query": "order_by=created_at\u0026page=1\u0026per_page=100\u0026sort=asc"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v4/users/42"
     }
   ],
   "result": [

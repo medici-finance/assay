@@ -639,7 +639,7 @@ func (g *GitLabForge) postInlineDiscussion(repo ForgeRepo, number int, author in
 	}
 	path := fmt.Sprintf("/projects/%s/merge_requests/%d/discussions", g.projectPath(repo), number)
 	discussion, _, derr := cl.Discussions.CreateMergeRequestDiscussion(repo.Slug(), int64(number),
-		&gitlab.CreateMergeRequestDiscussionOptions{Body: gitlab.Ptr(p.body), Position: p.position})
+		&gitlab.CreateMergeRequestDiscussionOptions{Body: gitlab.Ptr(GitLabText(p.body)), Position: p.position})
 	if derr != nil {
 		return 0, g.mapErr(http.MethodPost, path, derr)
 	}

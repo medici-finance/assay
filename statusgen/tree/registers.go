@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
 
@@ -69,8 +70,8 @@ func (l *loader) registers() {
 				*m.to = append(*m.to, Record{ID: e.ID, Path: p, Title: e.Title, Status: e.Status, Date: d, Affects: e.Affects,
 					Fields: map[string]any{"id": e.ID, "date": e.Date, "title": e.Title, "ack": e.Ack}})
 			}
-		} else if !errors.Is(err, fs.ErrNotExist) || m.dir == "intake" { // no intake at all is not an empty intake
-			l.gap(p, err, false)
+		} else if none := errors.Is(err, fs.ErrNotExist); !none || m.dir == "intake" { // no intake at all is not an empty intake
+			l.gap(p, err, !none)
 		}
 	}
 	l.aliases()
@@ -293,8 +294,11 @@ func (l *loader) publication() {
 	l.t.Reg.Publication = append([]Publication{}, d.Rows...)
 }
 
+// notShown is why a repository is not opened that readers of this one may not know of.
+const notShown = "nothing here says that readers of this repository may see it"
+
 // siblings reads the boards of the repositories our briefs point at, when they are checked out next
-// to this one. A repository nothing points at is not opened.
+// to this one. A repository nothing points at is not opened, and neither is one that the answer may not tell of.
 func (t *Tree) siblings() {
 	need := map[string]bool{}
 	want := func(ref string) {
@@ -328,25 +332,64 @@ func (t *Tree) siblings() {
 			a.Why = "its name is not published"
 		case !need[names[i]]:
 			a.Why = "nothing here points at it"
+		case a.Unpublished || t.keeps(a.Repo):
+			a.Why = notShown
 		default:
-			s := newTree(dir, t.Now)
-			l := newLoader(&disk{root: dir}, s)
-			if _, err := l.src.list("."); err != nil {
-				a.Why = "no checkout at " + dir
-			} else if err := l.board(); err != nil {
-				a.Why = err.Error()
-			} else {
-				a.Streams, a.ByID = s.Streams, s.ByID
-				if a.Streams == nil {
-					a.Why = "the checkout at " + dir + " has no streams"
-				}
-			}
+			a.beside(dir, t.Now)
 		}
 		got[i] = a
 	})
 	for i, n := range names {
 		t.Reg.Aliases[n] = got[i]
 	}
+}
+
+// beside reads the board of the checkout in dir.
+func (a *Alias) beside(dir string, now time.Time) {
+	s := newTree(dir, now)
+	l := newLoader(&disk{root: dir}, s)
+	if _, err := l.src.list("."); err != nil {
+		a.Why = "no checkout at " + dir
+	} else if err := l.board(); err != nil {
+		a.Why = err.Error()
+	} else if a.Streams, a.ByID, a.tree = s.Streams, s.ByID, s; a.Streams == nil {
+		a.Why = "the checkout at " + dir + " has no streams"
+	}
+}
+
+// NextTo is a repository of the register, read from its checkout next to this one, or nil and why not. One
+// that readers of this repository may not know of is not opened, so that nothing here can tell of it, unless
+// the answer stays on this computer.
+func (t *Tree) NextTo(alias string) (*Tree, string) {
+	t.Share()
+	got := t.nextTo.get(alias, func() nextTo {
+		a, ok := t.Reg.Aliases[alias]
+		switch {
+		case !ok:
+			return nextTo{why: "it is not in docs/streams/graph-repos.yaml"}
+		case a.Unpublished || a.Repo == "":
+			return nextTo{why: "docs/streams/graph-repos.yaml does not publish which repository it is"}
+		case t.keeps(a.Repo):
+			return nextTo{why: notShown}
+		case a.tree == nil:
+			a.beside(filepath.Join(filepath.Dir(t.Root), path.Base(a.Repo)), t.Now)
+		}
+		switch s := a.tree; {
+		case s == nil:
+			return nextTo{why: "no checkout of it could be read next to this one"}
+		case s.Reg.Cell != a.Cell || !strings.EqualFold(t.Reg.Aliases[s.Reg.Self].Repo, a.Repo):
+			return nextTo{why: "its own docs/streams/graph-repos.yaml calls it something else"}
+		default:
+			s.Repo = a.Repo
+			return nextTo{tree: s}
+		}
+	})
+	return got.tree, got.why
+}
+
+type nextTo struct {
+	tree *Tree
+	why  string
 }
 
 // ownRepo works out which repository this is when origin does not say: the alias most briefs use

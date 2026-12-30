@@ -451,5 +451,5 @@ func sweepAt(t *testing.T, p Policy, now time.Time, dry bool) *TmpSweep {
 		t.Fatal(err)
 	}
 	defer m.close()
-	return m.sweepTmp(now, dry)
+	return m.sweepTmp(now, dry, false)
 }
