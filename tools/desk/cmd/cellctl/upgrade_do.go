@@ -4,12 +4,10 @@ package main
 // looks first whether it is done already, so that a second run may start at any of them.
 
 import (
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -21,6 +19,7 @@ import (
 	"github.com/medici-finance/assay/gitcore"
 	"github.com/medici-finance/assay/tools/desk/internal/cellop"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
+	"github.com/medici-finance/assay/tools/desk/internal/releaseattest"
 )
 
 const upgradeOwner = "upgrade" // of the pauses that this command sets, and lifts again
@@ -30,14 +29,19 @@ var (
 	upgradeGrace = 2 * time.Minute  // for a desk that cannot say whether it works
 
 	// The tests put their own in place of these.
+	euid      = os.Geteuid
 	toolsDir  = deskkit.DefaultDeskToolsBin
 	rootOwned = deskkit.HotfixRootOwned()
 	forgeFor  = deskkit.ForgeFor
 	pushTo    = deskkit.ForgeGitEndpointForCheckout
+	signed    = func(bundle []byte, sum, tag string) error {
+		_, err := releaseattest.Verify(bundle, sum, tag, releaseattest.Embedded())
+		return err
+	}
 )
 
 // child runs one of the cell's own commands and returns what it said.
-func (u *upgrade) child(dir string, args ...string) (string, error) {
+func (u *upgrade) cellctl(dir string, args ...string) (string, error) {
 	cmd := exec.Command(filepath.Join(dir, "cellctl"), args...) // without a terminal, so `up` does not attach
 	for _, kv := range os.Environ() {
 		switch k, _, _ := strings.Cut(kv, "="); k {
@@ -53,6 +57,14 @@ func (u *upgrade) child(dir string, args ...string) (string, error) {
 	if dir == u.st.Old { // the person's profile may be what named this folder to the desks
 		cmd.Env = append(cmd.Env, "DESK_TOOLS_BIN="+dir)
 	}
+	return u.apart(cmd)
+}
+
+// apart runs a program of the person without this terminal.
+func (u *upgrade) apart(cmd *exec.Cmd) (string, error) {
+	ownSession(cmd)
+	u.child = cmd
+	defer func() { u.child = nil }()
 	out, err := cmd.CombinedOutput()
 	return string(out), err
 }
@@ -106,7 +118,7 @@ func (u *upgrade) rest() error {
 		time.Sleep(upgradeGrace)
 		break
 	}
-	if said, err := u.child(u.beside, "down", u.c.Name); err != nil {
+	if said, err := u.cellctl(u.beside, "down", u.c.Name); err != nil {
 		if u.pinned != u.st.To { // nothing is merged, so the old desks may go on
 			_ = u.c.lifecycleVerbs().liftOwnStops(u.c.upRoles(false), upgradeOwner)
 		}
@@ -120,53 +132,6 @@ func (u *upgrade) rest() error {
 	}
 	u.closed = true
 	return nil
-}
-
-// keep saves the settings as they were: never a token, and never what can be made again.
-func (u *upgrade) keep() error {
-	if u.st.Copy != "" {
-		return nil
-	}
-	to := filepath.Join(u.dir, "before-"+u.st.To)
-	if err := os.RemoveAll(to); err != nil {
-		return err
-	}
-	for name, from := range map[string]string{"cell": u.c.Dir, "config": configOf(u.c)} {
-		if err := copySettings(from, filepath.Join(to, name)); err != nil {
-			return plainf("The settings could not be saved, so nothing is changed: %v", err)
-		}
-	}
-	u.st.Copy = to
-	return u.save()
-}
-
-func copySettings(from, to string) error {
-	return filepath.WalkDir(from, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		rel, _ := filepath.Rel(from, p)
-		dst, name := filepath.Join(to, rel), strings.ToLower(d.Name())
-		if d.IsDir() {
-			if rel != "." && slices.Contains([]string{"upgrade", "worktrees", "worktree", "run", "logs", "cells", ".git"}, name) {
-				return filepath.SkipDir
-			}
-			return os.MkdirAll(dst, 0o700)
-		}
-		if d.Type() == fs.ModeSymlink {
-			link, err := os.Readlink(p)
-			if err == nil {
-				_, err = newLinker().link(link, dst)
-			}
-			return err
-		}
-		fi, err := d.Info()
-		if err != nil || !fi.Mode().IsRegular() || fi.Size() > 10<<20 || strings.Contains(name, "token") || strings.Contains(name, "secret") || strings.HasSuffix(name, ".pem") || strings.HasSuffix(name, ".key") {
-			return err
-		}
-		b, err := os.ReadFile(p)
-		return errors.Join(err, os.WriteFile(dst, b, fi.Mode().Perm()&^0o077))
-	})
 }
 
 func (u *upgrade) requestText() string {
@@ -202,8 +167,7 @@ func (u *upgrade) request(commit, title, body string) (bool, error) {
 		if pr, err := ask(); err != nil {
 			return false, err
 		} else if pr.Merged {
-			u.st.Number = 0 // what main lacks now is another change
-			return true, u.save()
+			return u.merged(pr)
 		} else if pr.State == "closed" {
 			return false, nil
 		}
@@ -215,6 +179,9 @@ func (u *upgrade) request(commit, title, body string) (bool, error) {
 		pr, err := f.OpenChangeForBranch(repo, branch)
 		if err != nil {
 			return false, err
+		}
+		if pr != nil && pr.BaseRef != "main" {
+			return false, plainf("The request %s comes from the branch %s and does not go to main. Close it, then type `cellctl upgrade` again.", pr.URL, branch)
 		}
 		if pr == nil {
 			quiet := deskkit.SetOutboundNoticeWriter(io.Discard) // the text is this program's own
@@ -237,18 +204,11 @@ func (u *upgrade) request(commit, title, body string) (bool, error) {
 	if err := u.save(); err != nil {
 		return false, err
 	}
-	say("\nMerge this: %s", u.st.URL)
-	if u.convert && u.blocked != "" {
-		u.st.Red = u.blocked
-		if err := u.save(); err != nil {
-			return false, err
+	silent, told := false, false
+	for n, strange := 0, 0; ; n++ {
+		if n > 0 {
+			time.Sleep(upgradePoll)
 		}
-		say("One check stays red, because only a person may let the conversion of the briefs through. For this merge switch off \"Pipelines must succeed\" at %s, and on again after it; I remind you.", u.blocked)
-	}
-	say("I'm waiting and go on by myself.")
-	silent := false
-	for n := 1; ; n++ {
-		time.Sleep(upgradePoll)
 		pr, err := ask()
 		if err != nil {
 			if !silent {
@@ -258,8 +218,23 @@ func (u *upgrade) request(commit, title, body string) (bool, error) {
 			continue
 		}
 		silent = false
-		if pr.Merged || pr.State == "closed" {
-			return pr.Merged, nil
+		if pr.Merged {
+			return u.merged(pr)
+		} else if pr.State == "closed" {
+			return false, nil
+		}
+		if !u.ours(pr) { // a forge may need a moment to see what was pushed
+			if strange++; strange < 4 {
+				continue
+			}
+			return false, plainf("The newest commit of the request %s is %.12s, and I did not put it there. Don't merge it. Type `cellctl upgrade` again: then the request holds the upgrade alone.", u.st.URL, pr.HeadSHA)
+		}
+		strange = 0
+		if !told {
+			if err := u.tell(); err != nil {
+				return false, err
+			}
+			told = true
 		}
 		if was := u.main; n%3 == 0 && u.readMain() == nil && u.main != was {
 			again, err := u.build()
@@ -281,6 +256,63 @@ func (u *upgrade) request(commit, title, body string) (bool, error) {
 	}
 }
 
+// tell sends the person to the request.
+func (u *upgrade) tell() error {
+	say("\nMerge this: %s", u.st.URL)
+	if u.convert && u.blocked != "" {
+		if err := writePrivateFile(u.redPath(), []byte(u.blocked)); err != nil {
+			return err
+		}
+		say("One check stays red, because only a person may let the conversion of the briefs through. For this merge switch off \"Pipelines must succeed\" at %s, and on again after it; I remind you.", u.blocked)
+	}
+	say("I'm waiting and go on by myself.")
+	return nil
+}
+
+// redPath is there while GitLab may have been told to merge although a check is red.
+func (u *upgrade) redPath() string { return filepath.Join(u.dir, "merges-red") }
+
+// remind ends every run, until GitLab says that it is strict again.
+func (u *upgrade) remind() {
+	at, err := os.ReadFile(u.redPath())
+	if err != nil {
+		return
+	}
+	strict := make(chan bool, 1)
+	go func() {
+		_, on, err := u.strict()
+		strict <- on && err == nil
+	}()
+	select {
+	case on := <-strict:
+		if on {
+			if !exists(u.statePath()) { // else the merge may still be to come
+				_ = os.Remove(u.redPath())
+			}
+			return
+		}
+	case <-time.After(10 * time.Second):
+	}
+	say("\nSwitch \"Pipelines must succeed\" on again at %s", at)
+}
+
+// ours: the request brings to main what this program put on its branch.
+func (u *upgrade) ours(pr *deskkit.PullRequest) bool {
+	return slices.Contains(u.st.Heads, pr.HeadSHA) && pr.BaseRef == "main" && pr.CrossRepo != deskkit.CrossRepoFork
+}
+
+// merged ends the wait. What main lacks after it is another change, of another request.
+func (u *upgrade) merged(pr *deskkit.PullRequest) (bool, error) {
+	u.st.Number = 0
+	if err := u.save(); err != nil {
+		return false, err
+	}
+	if !u.ours(pr) {
+		return false, plainf("The request %s was merged with the commit %.12s, and I did not put that there. Look at what came into main with it. To go on with main as it is now, type `cellctl upgrade` again.", u.st.URL, pr.HeadSHA)
+	}
+	return true, nil
+}
+
 func (u *upgrade) tree(commit string) string {
 	t, _ := gitOut(u.c.Repo, "rev-parse", commit+"^{tree}")
 	return t
@@ -300,7 +332,9 @@ func (u *upgrade) push(commit, branch string) error {
 	// Without the branch the fetch fails; for any other reason the push fails too, and says it.
 	if u.fetch(u.c.Repo, "origin", "+refs/heads/"+branch+":"+seen) == nil {
 		if u.tree(seen) == u.tree(commit) {
-			return nil
+			at, err := gitOut(u.c.Repo, "rev-parse", seen)
+			u.st.Heads = append(u.st.Heads, at)
+			return err
 		}
 		if _, err := gitOut(u.c.Repo, "merge-base", "--is-ancestor", seen, commit); err != nil {
 			out, err := sh(u.c.Repo, "git", append(u.identity(u.c.Repo), "commit-tree", commit+"^{tree}", "-p", commit, "-p", seen, "-m", "Bring the request up to date with main")...)
@@ -321,30 +355,56 @@ func (u *upgrade) push(commit, branch string) error {
 	if _, err := g.PushUpdated(gitcore.PushOpts{URL: end.Opts.URL, RefSpecs: []string{commit + ":refs/heads/" + branch}, Auth: end.Opts.Auth}); err != nil {
 		return plainf("The branch %s could not be brought to %s: %v", branch, u.slug(), err)
 	}
-	return nil
+	u.st.Heads = append(u.st.Heads, commit)
+	return u.save()
 }
 
-// asRootScript gives root a program that no user can change while it runs: a copy in a folder of
-// root's own, which is started only when it is the one that was checked before.
-const asRootScript = `set -e; umask 077; PATH=/usr/bin:/bin:/usr/sbin:/sbin; mkdir -p "$3"; d=$(mktemp -d "$3/.assay-upgrade.XXXXXX")
-trap 'rm -rf "$d"' EXIT; cp "$1" "$d/deskinstall"; chmod 755 "$d" "$d/deskinstall"
-have=$( (sha256sum "$d/deskinstall" 2>/dev/null || shasum -a 256 "$d/deskinstall") | cut -d' ' -f1)
-[ "$have" = "$2" ] || { echo "the program changed while it was copied; nothing was installed" >&2; exit 5; }
-shift 3; "$d/deskinstall" "$@"`
+// asRootScript gives root the deskinstall of a release: out of a copy of the archive that no user
+// can change, and only when that one is what main pins. sudo itself ends with 1.
+const asRootScript = `set -e; PATH=/usr/bin:/bin:/usr/sbin:/sbin; d=; trap 'r=$?; [ -z "$d" ] || rm -rf "$d"; [ $r != 1 ] || r=5; exit $r' EXIT
+umask 022; mkdir -p "$3"; umask 077; d=$(mktemp -d "$4/.assay-upgrade.XXXXXX"); cp "$1" "$d/release"
+have=$( (sha256sum "$d/release" 2>/dev/null || shasum -a 256 "$d/release") | cut -d' ' -f1)
+[ "$have" = "$2" ] || { echo "$1 is not the file that main pins; nothing was installed" >&2; exit 5; }
+tar -xzOf "$d/release" ./deskinstall > "$d/deskinstall"; rm "$d/release"; chmod 755 "$d" "$d/deskinstall"
+shift 4; "$d/deskinstall" "$@"`
 
-// asRoot runs deskinstall as root. sudo asks the person for the password.
+// rootLine starts deskinstall as root does it: the installed one, which is root's own, where it knows
+// this mode, and else the one in the release that main pins, whose signature is checked here.
+func (u *upgrade) rootLine() ([]string, error) {
+	installed := filepath.Join(toolsDir, "deskinstall")
+	if exists(installed) && rootOwned(installed) == nil {
+		if help, _ := exec.Command(installed, "--help").CombinedOutput(); strings.Contains(string(help), "--assets") {
+			return []string{installed}, nil
+		}
+	}
+	tag, sum, _, err := deskkit.ReleaseAssetPin(u.pins, deskkit.AssayVersionsFile, "desk-tools", u.platform)
+	if err != nil {
+		return nil, err
+	}
+	file := filepath.Join(u.assets(), "desk-tools-"+u.platform+".tar.gz")
+	bundle, err := os.ReadFile(file + releaseattest.BundleAssetExt)
+	if err == nil {
+		err = signed(bundle, sum, tag)
+	}
+	if err != nil {
+		return nil, plainf("The release %s that main pins does not carry the right signature here, so root does not start it: %v", tag, err)
+	}
+	return []string{"/bin/sh", "-c", asRootScript, "sh", file, sum, filepath.Dir(filepath.Dir(toolsDir)), u.rootFolder()}, nil
+}
+
+// asRoot runs deskinstall as root. sudo asks the person for the password every time, and what he
+// types counts for this one program.
 func (u *upgrade) asRoot(args ...string) error {
-	program, err := os.ReadFile(filepath.Join(u.programs, "deskinstall"))
+	line, err := u.rootLine()
 	if err != nil {
 		return err
 	}
-	line := []string{"/bin/sh", "-c", asRootScript, "sh", filepath.Join(u.programs, "deskinstall"), fmt.Sprintf("%x", sha256.Sum256(program)), filepath.Dir(filepath.Dir(toolsDir))}
-	if installed := filepath.Join(toolsDir, "deskinstall"); u.beside == toolsDir && rootOwned(installed) == nil {
-		line = []string{installed}
-	}
 	line = append(line, args...)
-	if os.Geteuid() != 0 {
-		line = append([]string{"sudo"}, line...)
+	if euid() != 0 {
+		line = append([]string{"sudo", "-k"}, line...)
+		forget := func() { _ = exec.Command("sudo", "-k").Run() }
+		forget()
+		defer forget()
 		say("\nNow the tools in %s are exchanged. For that, sudo asks for your password.", toolsDir)
 	}
 	for asked := 1; ; asked++ {
@@ -381,19 +441,24 @@ func readLine() (string, error) {
 
 // tools puts the new programs in place.
 func (u *upgrade) tools() error {
-	if releaseOf(filepath.Join(toolsDir, "deskboot")) == u.st.To && rootOwned(filepath.Join(toolsDir, "deskboot")) == nil {
+	if u.placed() {
+		u.programs = toolsDir
 		return nil
 	}
-	u.person = nil
-	u.lookCells()
-	if err := u.onlyYou(); err != nil {
+	if err := errors.Join(u.others(), u.readMain()); err != nil {
+		return err
+	}
+	if tag, _, _, err := deskkit.ReleaseAssetPin(u.pins, deskkit.AssayVersionsFile, "desk-tools", u.platform); err != nil || tag != u.st.To {
+		return errors.Join(err, plainf("The main branch of %s pins %s now and not %s. Type `cellctl upgrade` again.", u.slug(), orWord(tag, "no release"), u.st.To))
+	}
+	if err := errors.Join(os.WriteFile(filepath.Join(u.dir, "pins", deskkit.AssayVersionsFile), u.pins, 0o600), u.stage()); err != nil {
 		return err
 	}
 	from, err := u.pinCheckout()
 	if err != nil {
 		return err
 	}
-	args := []string{"--pinned", from, "--assets", filepath.Join(filepath.Dir(u.programs), "assets")}
+	args := []string{"--pinned", from, "--assets", u.assets()}
 	if _, err := gitOut(u.c.Repo, "cat-file", "-e", u.main+":tools/plugin-sync.sh"); err == nil {
 		args = append(args, "--cells-root", u.c.Root, "--claude-config-dirs", u.config())
 	}
@@ -404,7 +469,14 @@ func (u *upgrade) tools() error {
 		return errors.Join(plainf("The tools in %s say that they are %s and not %s, so the desks are not started and the old tools come back. Please report it at %s", toolsDir, orWord(now, "of no release"), u.st.To, reportAt),
 			u.asRoot("--pinned", from, "--assets", u.dir, "--back"))
 	}
+	u.programs = toolsDir
 	return nil
+}
+
+// placed: the tools are those of the release To, and root's own.
+func (u *upgrade) placed() bool {
+	p := filepath.Join(toolsDir, "deskboot")
+	return releaseOf(p) == u.st.To && rootOwned(p) == nil
 }
 
 // pinCheckout is where the install reads what main pins. It fetches main itself and cannot answer a
@@ -523,31 +595,26 @@ func (u *upgrade) set() error {
 	if err := u.aside(); err != nil {
 		return err
 	}
-	if err := os.RemoveAll(filepath.Join(u.c.Dir, "shim")); err != nil { // the old wrappers; the copy has them
+	if err := os.RemoveAll(filepath.Join(u.c.Dir, "shim")); err != nil { // the old wrappers
 		return err
 	}
 	for _, kv := range u.settings {
-		if _, err := shEnv(u.c.Dir, []string{"CELLS_ROOT=" + u.c.Root}, filepath.Join(u.programs, "cellctl"), "set", u.c.Name, kv[0]+"="+kv[1]); err != nil {
+		if err := u.put(filepath.Join(u.c.Dir, "cell.env"), kv[0], kv[0]+"="+kv[1]); err != nil {
 			return err
 		}
 	}
 	u.roster, u.models = "", ""
 	u.lookRoster() // as the file is now
-	if u.roster == "" && u.models == "" {
-		return nil
-	}
-	raw, err := os.ReadFile(u.rosterPath())
-	if err != nil {
-		return err
-	}
-	text := string(raw)
 	if u.roster != "" {
-		text, u.st.Keys = u.roster, append(u.st.Keys, "ASSAY_ALLOWED_REPOS")
+		at := lineOf(u.roster, "ASSAY_ALLOWED_REPOS")
+		if err := u.put(u.rosterPath(), "ASSAY_ALLOWED_REPOS", u.roster[at[0]:at[1]]); err != nil {
+			return err
+		}
 	}
 	if u.models != "" {
-		text, u.st.Keys = strings.TrimRight(text, "\n")+"\nASSAY_STRONG_MODELS="+u.models+"\n", append(u.st.Keys, "ASSAY_STRONG_MODELS")
+		return u.put(u.rosterPath(), "ASSAY_STRONG_MODELS", "ASSAY_STRONG_MODELS="+u.models)
 	}
-	return errors.Join(u.save(), os.WriteFile(u.rosterPath(), []byte(text), 0o600))
+	return nil
 }
 
 func (u *upgrade) plugin() error { return u.pluginTo(u.st.To) }
@@ -556,9 +623,14 @@ func (u *upgrade) pluginTo(tag string) error {
 	if u.c.Harness != "claude" {
 		return nil
 	}
-	env := []string{"CLAUDE_CONFIG_DIR=" + u.config()}
 	claude := func(args ...string) (string, error) {
-		return shEnv(u.c.Repo, env, "claude", append([]string{"plugin"}, args...)...)
+		cmd := exec.Command("claude", append([]string{"plugin"}, args...)...)
+		cmd.Dir, cmd.Env = u.c.Repo, append(os.Environ(), "CLAUDE_CONFIG_DIR="+u.config())
+		out, err := u.apart(cmd)
+		if err != nil {
+			err = fmt.Errorf("claude plugin %s: %w\n%s", strings.Join(args, " "), err, ending(out, 6))
+		}
+		return out, err
 	}
 	said, err := claude("list", "--json")
 	if err == nil && regexp.MustCompile(`"id":\s*"assay@assay"`).MatchString(said) && strings.Count(said, `"assay@assay"`) == strings.Count(said, `"`+strings.TrimPrefix(tag, "v")+`"`) {
@@ -580,7 +652,7 @@ func (u *upgrade) start() error {
 	if err := u.up(toolsDir, u.st.To); err != nil {
 		return err
 	}
-	if said, err := u.child(toolsDir, "check", u.c.Name); err != nil {
+	if said, err := u.cellctl(toolsDir, "check", u.c.Name); err != nil {
 		if u.missing = strings.Join(regexp.MustCompile(`(?m)^ +MISS .*$`).FindAllString(said, -1), "\n"); u.missing == "" {
 			u.missing = ending(said, 8)
 		}
@@ -593,7 +665,7 @@ func (u *upgrade) up(bin, want string) error {
 	if r := u.c.lifecycleVerbs().liftOwnStops(u.c.upRoles(false), upgradeOwner); r.Outcome != cellop.ActionOK {
 		return plainf("The desks could not be let go again: %s", *r.Detail)
 	}
-	said, err := u.child(bin, "up", u.c.Name, "--no-attach")
+	said, err := u.cellctl(bin, "up", u.c.Name, "--no-attach")
 	failed := regexp.MustCompile(`(?m)^\[up\] (\S+ +failed .*)$`).FindAllStringSubmatch(said, -1)
 	if u.closed = err != nil && failed == nil; err == nil {
 		if got := releaseOf(filepath.Join(u.c.Dir, "shim", "deskboot")); got != want && got != "" && want != "" {
@@ -653,10 +725,7 @@ func (u *upgrade) tidy() error {
 			say("The cell %[1]s has the new tools too, and wants its own upgrade now: cellctl upgrade %[1]s", name)
 		}
 	}
-	if u.st.Red != "" {
-		say("Switch \"Pipelines must succeed\" on again at %s", u.st.Red)
-	}
-	if len(u.st.Keys) > 0 {
+	if slices.ContainsFunc(u.st.Lines, func(l wrote) bool { return l.File == u.rosterPath() }) {
 		say("One thing can wait: the checks on the forge have their own copy of the settings. Until it is new too, they count briefs with a risk as not verified.\n%s", u.copyHint())
 	}
 	if lostWithThePod() {
@@ -670,19 +739,17 @@ func (u *upgrade) copyHint() string {
 	if u.c.Forge == "gitlab" {
 		return fmt.Sprintf("Open %s/-/settings/ci_cd > Variables > STATUSGEN_ROSTER_ENV and put in the text of %s", web, u.rosterPath())
 	}
-	raw, _ := os.ReadFile(u.rosterPath())
 	msg := fmt.Sprintf("Open %s/settings/variables/actions and set:", web)
-	for _, k := range u.st.Keys {
-		if m := regexp.MustCompile(`(?m)^\s*(?:export\s+)?` + k + `=.*$`).Find(raw); m != nil {
-			msg += "\n  " + strings.TrimSpace(string(m))
+	for _, l := range u.st.Lines {
+		if l.File == u.rosterPath() {
+			msg += "\n  " + strings.TrimSpace(l.Now)
 		}
 	}
 	return msg
 }
 
 func (u *upgrade) webBase() string {
-	url, _ := gitOut(u.c.Repo, "remote", "get-url", "origin")
-	host, slug := remoteParts(url)
+	host, slug := origin(u.c.Repo)
 	return "https://" + host + "/" + slug
 }
 
@@ -722,8 +789,10 @@ func (u *upgrade) goBack() error {
 	if err := u.readMain(); err != nil {
 		return err
 	}
-	u.programs = filepath.Join(releaseCache(), u.st.To, "bin")
-	if !isExecFile(filepath.Join(u.programs, "deskinstall")) {
+	switch {
+	case u.placed():
+		u.programs = toolsDir
+	case !isDir(u.assets()) || u.stage() != nil:
 		u.programs = u.beside
 	}
 	if u.st.Number != 0 && !u.st.Back {
@@ -750,6 +819,14 @@ func (u *upgrade) goBack() error {
 	if err := u.save(); err != nil {
 		return err
 	}
+	exchange := func() bool {
+		return u.st.Old == toolsDir && releaseOf(filepath.Join(toolsDir, "deskboot")) != u.st.From
+	}
+	if exchange() {
+		if err := u.others(); err != nil {
+			return err
+		}
+	}
 	if err := u.rest(); err != nil {
 		return err
 	}
@@ -768,7 +845,10 @@ func (u *upgrade) goBack() error {
 			return err
 		}
 	}
-	if u.st.Old == toolsDir && releaseOf(filepath.Join(u.st.Old, "deskboot")) != u.st.From {
+	if exchange() {
+		if err := u.others(); err != nil {
+			return err
+		}
 		if err := u.asRoot("--pinned", u.c.Repo, "--assets", u.dir, "--back"); err != nil {
 			return err
 		}
@@ -850,26 +930,72 @@ func (u *upgrade) undo() (string, error) {
 	return head, nil
 }
 
-// restore puts back the settings that the upgrade changed.
-func (u *upgrade) restore() error {
-	if u.st.Copy == "" {
+// put writes one line of a settings file, and keeps the one that it takes the place of.
+func (u *upgrade) put(file, key, now string) error {
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		return err
+	}
+	fi, err := os.Stat(file)
+	if err != nil {
+		return err
+	}
+	text, was := string(raw), ""
+	if at := lineOf(text, key); at != nil {
+		was, text = text[at[0]:at[1]], text[:at[0]]+now+text[at[1]:]
+	} else {
+		text = strings.TrimRight(text, "\n") + "\n" + now + "\n"
+	}
+	if was == now {
 		return nil
 	}
-	for from, to := range map[string]string{
-		filepath.Join(u.st.Copy, "cell", "cell.env"):     filepath.Join(u.c.Dir, "cell.env"),
-		filepath.Join(u.st.Copy, "config", "roster.env"): u.rosterPath(),
-	} {
-		b, err := os.ReadFile(from)
+	i := slices.IndexFunc(u.st.Lines, func(l wrote) bool { return l.File == file && l.Key == key })
+	if i < 0 {
+		i, u.st.Lines = len(u.st.Lines), append(u.st.Lines, wrote{File: file, Key: key, Was: was})
+	} else if was != u.st.Lines[i].Now {
+		u.st.Lines[i].Was = was
+	}
+	u.st.Lines[i].Now = now
+	if err := u.save(); err != nil {
+		return err
+	}
+	return writeFileAtomic(file, []byte(text), fi.Mode().Perm())
+}
+
+// restore puts back the lines that the upgrade wrote, where they are still as it wrote them. The
+// wrappers of the tools go; the old version makes its own when it starts.
+func (u *upgrade) restore() error {
+	var kept []string
+	for _, l := range u.st.Lines {
+		raw, err := os.ReadFile(l.File)
 		if err != nil {
 			return err
 		}
-		if err := os.WriteFile(to, b, 0o600); err != nil {
+		fi, err := os.Stat(l.File)
+		if err != nil {
+			return err
+		}
+		text, have := string(raw), ""
+		at := lineOf(text, l.Key)
+		if at != nil {
+			have = text[at[0]:at[1]]
+		}
+		if have == l.Was {
+			continue
+		} else if have != l.Now {
+			kept = append(kept, l.Key+" in "+l.File)
+			continue
+		}
+		after := text[at[1]:]
+		if l.Was == "" {
+			after = strings.TrimPrefix(after, "\n")
+		}
+		if err := writeFileAtomic(l.File, []byte(text[:at[0]]+l.Was+after), fi.Mode().Perm()); err != nil {
 			return err
 		}
 	}
-	shim := filepath.Join(u.st.Copy, "cell", "shim")
-	if isDir(shim) && !exists(filepath.Join(u.c.Dir, "shim")) {
-		return copySettings(shim, filepath.Join(u.c.Dir, "shim"))
+	if len(kept) > 0 {
+		say("These settings were changed after the upgrade, so I leave them as they are now: %s", strings.Join(kept, ", "))
 	}
-	return nil
+	return os.RemoveAll(filepath.Join(u.c.Dir, "shim"))
 }

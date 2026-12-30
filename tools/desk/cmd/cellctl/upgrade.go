@@ -24,6 +24,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/medici-finance/assay/tools/desk/internal/cellop"
+	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
 // upgradeState is what an upgrade that was broken off cannot find out again.
@@ -33,16 +34,18 @@ type upgradeState struct {
 	Main   string   `json:"main"`   // what main was before
 	Old    string   `json:"old"`    // the folder of the old programs
 	Config string   `json:"config"` // the Claude configuration the desks ran with
-	Copy   string   `json:"copy"`   // the saved settings
 	Moved  []string `json:"moved"`  // folders whose old programs now stand aside
-	Red    string   `json:"red"`    // where the person let GitLab merge while a check is red
 	Number int      `json:"number"` // the request
 	URL    string   `json:"url"`
 	Back   bool     `json:"back"` // on the way back
 	// Changes are what the requests changed: main before, and the commit.
 	Changes [][2]string `json:"changes"`
-	Keys    []string    `json:"keys"` // the roster's lines that are new
+	Heads   []string    `json:"heads"` // what this program put on the branches of its requests
+	Lines   []wrote     `json:"lines"`
 }
+
+// wrote is a line that the upgrade put into a settings file, and the one that was there.
+type wrote struct{ File, Key, Was, Now string }
 
 type upgrade struct {
 	c        *Cell
@@ -68,6 +71,8 @@ type upgrade struct {
 	roster          string // the new text of the roster file, "" when it stays
 	models          string // to be named as strong, "" when somebody did
 	person          []string
+	child           *exec.Cmd // the program that has a session of its own now
+	handed          bool      // the cellctl of the new release does the rest
 }
 
 const upgradeLong = `Upgrade a cell to the newest Assay release: the desk tools, the pins, the briefs' storage, the
@@ -108,11 +113,19 @@ func upgradeCmd() *cobra.Command {
 			stop := make(chan os.Signal, 1)
 			signal.Notify(stop, os.Interrupt)
 			go func() {
-				<-stop
-				if u.agreed {
-					say("\nStopped. Type `cellctl upgrade` to go on from here.%s", u.closedNow())
+				for range stop {
+					if u.handed {
+						continue
+					}
+					if c := u.child; c != nil && c.Process != nil {
+						endSession(c)
+					}
+					if u.agreed {
+						say("\nStopped. Type `cellctl upgrade` to go on from here.%s", u.closedNow())
+					}
+					u.remind()
+					os.Exit(130)
 				}
-				os.Exit(130)
 			}()
 			if cmd.Flags().Changed("plan") { // --plan=false too: the gate for a terminal lets every --plan pass
 				u.report(cmd)
@@ -133,7 +146,9 @@ func (u *upgrade) whole(back bool) error {
 	if back {
 		do = u.goBack
 	}
-	if err := do(); err != nil {
+	err := do()
+	u.remind()
+	if err != nil {
 		return plain(err.Error() + u.closedNow())
 	}
 	return nil
@@ -152,7 +167,7 @@ func (u *upgrade) closedNow() string {
 
 func newUpgrade(args []string, to string) (*upgrade, error) {
 	e := newEnvFromProcess()
-	if os.Geteuid() == 0 && os.Getenv("SUDO_USER") != "" {
+	if euid() == 0 && os.Getenv("SUDO_USER") != "" {
 		return nil, plain("Type it without sudo, as yourself: it asks for the root password when it needs it.")
 	}
 	name, err := theCell(e, args)
@@ -300,10 +315,22 @@ var (
 	wayIn = regexp.MustCompile("cellctl upgrade(`| --)")
 )
 
+var userinfo = regexp.MustCompile(`(://)[^/\s]*@`)
+
+// clean is text for the screen: without a name or token in an address, and with no character that
+// moves the cursor, whoever wrote it.
+func clean(s string) string {
+	lines := strings.Split(strings.ReplaceAll(userinfo.ReplaceAllString(s, "$1"), "\t", " "), "\n")
+	for i, l := range lines {
+		lines[i] = deskkit.GraphicText(l)
+	}
+	return strings.Join(lines, "\n")
+}
+
 // again names the way back in. As long as the cellctl on the person's PATH is from before this
 // command, that is the line the person pasted.
 func again(s string) string {
-	s = wayIn.ReplaceAllString(s, "cellctl upgrade"+strings.ReplaceAll(named, "$", "$$")+"$1")
+	s = wayIn.ReplaceAllString(clean(s), "cellctl upgrade"+strings.ReplaceAll(named, "$", "$$")+"$1")
 	if !strings.Contains(s, "cellctl upgrade") || exec.Command("cellctl", "upgrade", "--help").Run() == nil {
 		return s
 	}
@@ -343,9 +370,6 @@ func (u *upgrade) run() error {
 	if err := u.look(); err != nil {
 		return err
 	}
-	if u.programs == "" { // another program took over
-		return nil
-	}
 	want, err := u.build()
 	if err = errors.Join(err, u.onlyYou()); err != nil {
 		return err
@@ -372,9 +396,6 @@ func (u *upgrade) run() error {
 				return err
 			}
 		}
-		if err := u.keep(); err != nil {
-			return err
-		}
 		merged, err := u.request(want, "Upgrade Assay to "+u.st.To, u.requestText())
 		if err != nil {
 			return err
@@ -390,7 +411,7 @@ func (u *upgrade) run() error {
 			return err
 		}
 	}
-	for _, step := range []func() error{u.follow, u.rest, u.keep, u.tools, u.set, u.plugin, u.start} {
+	for _, step := range []func() error{u.follow, u.rest, u.tools, u.set, u.plugin, u.start} {
 		if err := step(); err != nil {
 			return err
 		}
@@ -487,9 +508,9 @@ func (u *upgrade) report(cmd *cobra.Command) {
 	err := u.lookOnly()
 	switch {
 	case err != nil:
-		r.Finish(cellop.CouldNotCheck, cellop.ReasonUnmeasured, err.Error(), time.Now())
+		r.Finish(cellop.CouldNotCheck, cellop.ReasonUnmeasured, clean(err.Error()), time.Now())
 	case len(u.person) > 0:
-		r.Finish(cellop.Refused, cellop.ReasonUnmeasured, u.list(), time.Now())
+		r.Finish(cellop.Refused, cellop.ReasonUnmeasured, clean(u.list()), time.Now())
 	default:
 		what := fmt.Sprintf("%s -> %s; a person types `cellctl upgrade` in a terminal", orWord(u.st.From, "(unknown)"), u.st.To)
 		if len(u.plan(u.st.To != u.pinned || u.convert)) == 0 {
@@ -497,7 +518,7 @@ func (u *upgrade) report(cmd *cobra.Command) {
 		}
 		r.Finish(cellop.OK, "", what, time.Now())
 		for i, l := range u.plan(u.st.To != u.pinned || u.convert) {
-			r.Actions = append(r.Actions, actionResult(u.c.Name, fmt.Sprintf("change-%d", i+1), cellop.ActionNotRun, l))
+			r.Actions = append(r.Actions, actionResult(u.c.Name, fmt.Sprintf("change-%d", i+1), cellop.ActionNotRun, clean(l)))
 		}
 	}
 	emitResult(cmd, r)

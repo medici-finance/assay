@@ -3,12 +3,15 @@
 package main
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -36,18 +39,19 @@ const upgradeStub = `#!/bin/sh
 # a program of release REL
 W=WORLD; name=$(basename "$0"); [ "$1" = --version ] && { echo "$name releaseTag=REL"; exit 0; }
 [ "$name $1 $2" != "cellctl upgrade --help" ] || exit 0
+[ "$name $1" != "deskinstall --help" ] || { [ REL = v1.0.0 ] || echo "  --assets"; exit 0; }
 [ "$name $1" = "cellctl check" ] || echo "$name-REL $*" >> $W/log
 fail=$(cat $W/fail 2>/dev/null); case "$name $*" in "${fail:-none}"*) rm $W/fail; echo "planted: ${FAILS:-broken off}" >&2; exit 1 ;; esac
 case "$name $1" in
 "cellctl up") touch $W/running; T=$(cat $W/mixed 2>/dev/null || echo ${DESK_TOOLS_BIN:-$W/opt/desk-tools/bin})
-  mkdir -p $W/cells/acme/shim; cp $T/deskboot $W/cells/acme/shim/ ;;
+  mkdir -p $W/cells/acme/shim; cp $T/* $W/cells/acme/shim/ ;;
 "cellctl down") rm -f $W/running ;;
-"cellctl set") sed -i.bak "/^${3%%=*}=/d" $W/cells/acme/cell.env; echo "$3" >> $W/cells/acme/cell.env ;;
 "upgrade-assay --root") [ -f $W/release ] || { echo "no release" >&2; exit 2; }
-  { echo "assay v2.0.0"; grep -v '^assay ' "$2/.assay-versions"; } > $W/pins; cat $W/pins > "$2/.assay-versions" ;;
+  { echo "assay v2.0.0"; cat $W/asset; grep -v '^assay \|^desk-tools' "$2/.assay-versions"; } > $W/pins; cat $W/pins > "$2/.assay-versions" ;;
 "statusgen migrate") [ $2 = records-v1 ] || exit 0
   for b in docs/streams/*/brief-*.md; do r=$(dirname $b)/records/$(basename $b .md); [ -d $r ] || { mkdir -p $r; echo '{"kind":"approval"}' > $r/import.jsonl; }; done ;;
-"deskinstall --stage") mkdir -p $2/bin; cp $W/new/* $2/bin/ ;;
+"deskinstall --stage") rm -rf $2/bin; mkdir -p $2/bin $2/assets; cp $W/new/* $2/bin/; cp $W/release.tar.gz $2/assets/$(cut -d' ' -f1 $W/asset).tar.gz
+  echo signed > $2/assets/$(cut -d' ' -f1 $W/asset).tar.gz.sigstore.json ;;
 "deskinstall --pinned") B=$W/opt/desk-tools/bin; case "$*" in
   *--back) mv $B $B.next; mv $B.before $B; mv $B.next $B.before ;;
   *) mkdir -p $(dirname $B); rm -rf $B.before; [ ! -d $B ] || mv $B $B.before; mkdir $B; cp $W/new/* $B/ ;; esac ;;
@@ -80,11 +84,15 @@ func newUpgradeWorld(t *testing.T, forge string) *upgradeWorld {
 		}
 	}
 	// git itself would name the stand-in's folder, which the configuration puts in place of the address.
+	w.write("new/desknew", "only the new release has it\n")
+	w.sh(w.dir, "tar", "-czf", "release.tar.gz", "-C", "new", "./deskinstall")
+	archive := sha256.Sum256([]byte(w.read("release.tar.gz")))
+	w.write("asset", fmt.Sprintf("desk-tools-%s-%s v2.0.0 %x\n", runtime.GOOS, runtime.GOARCH, archive))
 	w.write("bin/git", "#!/bin/sh\ncase \"$*\" in *\"remote get-url origin\") echo https://"+host+"/acme/app.git ;; *) exec "+realGit+" \"$@\" ;; esac\n")
 	w.write("bin/claude", "#!/bin/sh\ncase \"$*\" in *list*) cat "+w.dir+"/plugin ;; *add*) echo \"claude $*\" >> "+w.dir+"/log; echo \"\\\"id\\\": \\\"assay@assay\\\" \\\"${4##*@v}\\\"\" > "+w.dir+"/plugin ;; esac\n")
 	w.write("plugin", `"id": "assay@assay" "1.0.0"`)
 	w.write("bin/tmux", "#!/bin/sh\ncase \"$1 $3\" in \"has-session =acme-cell:\") test -f "+w.dir+"/running ;; \"has-session =other-cell:\") test -f "+w.dir+"/other ;; *) exit 1 ;; esac\n")
-	w.write("bin/sudo", "#!/bin/sh\necho sudo >> "+w.dir+"/log\nexec \"$@\"\n")
+	w.write("bin/sudo", "#!/bin/sh\necho sudo $1 $2 >> "+w.dir+"/log\nshift; [ $# = 0 ] || exec \"$@\"\n")
 	w.write("bin/df", "#!/bin/sh\nprintf 'a b c d e f g\\n/dev/x 1 1 9000000 1%% /\\n'\n")
 	w.write(".claude/settings.json", "{}")
 	w.write("running", "")
@@ -110,8 +118,17 @@ func newUpgradeWorld(t *testing.T, forge string) *upgradeWorld {
 		w.write("cells/acme/cell.env", w.read("cells/acme/cell.env")+"GITLAB_API_BASE="+w.gl.API()+"\n")
 	}
 	t.Cleanup(func() { named = "" })
-	a, b, c, d, e, f, g := toolsDir, rootOwned, forgeFor, pushTo, gitIs, upgradePoll, upgradeGrace
-	t.Cleanup(func() { toolsDir, rootOwned, forgeFor, pushTo, gitIs, upgradePoll, upgradeGrace = a, b, c, d, e, f, g })
+	a, b, c, d, e, f, g, h, i := toolsDir, rootOwned, forgeFor, pushTo, gitIs, upgradePoll, upgradeGrace, signed, euid
+	t.Cleanup(func() {
+		toolsDir, rootOwned, forgeFor, pushTo, gitIs, upgradePoll, upgradeGrace, signed, euid = a, b, c, d, e, f, g, h, i
+	})
+	euid = func() int { return 0 }
+	signed = func(bundle []byte, sum, tag string) error {
+		if string(bundle) != "signed\n" || sum != fmt.Sprintf("%x", archive) || tag != "v2.0.0" {
+			return errors.New("not signed")
+		}
+		return nil
+	}
 	toolsDir = filepath.Join(w.dir, "opt", "desk-tools", "bin")
 	rootOwned = func(string) error { return nil }
 	gitIs = func(string, int) bool { return true }
@@ -151,6 +168,9 @@ func (w *upgradeWorld) person(n int) {
 		w.onRequest = nil
 		f()
 		return
+	}
+	if w.gl.Head != nil && !c.Fork {
+		c.SHA = w.gl.Head(c.Source)
 	}
 	switch {
 	case w.close:
@@ -199,6 +219,11 @@ func (w *upgradeWorld) commit(message string) {
 func (w *upgradeWorld) main(name string) string {
 	out, _ := sh(w.dir+"/origin.git", "git", "show", "main:"+name)
 	return strings.TrimSpace(out)
+}
+
+func (w *upgradeWorld) pin() string {
+	first, _, _ := strings.Cut(w.main(".assay-versions"), "\n")
+	return first
 }
 
 // types runs the command as a person who answers with these lines.
@@ -251,7 +276,7 @@ cellctl-v2.0.0 up`
 
 func (w *upgradeWorld) upgraded() {
 	w.t.Helper()
-	if got := w.main(".assay-versions"); got != "assay v2.0.0" {
+	if got := w.pin(); got != "assay v2.0.0" {
 		w.t.Errorf("main pins %q", got)
 	}
 	if !strings.Contains(w.main("docs/streams/one/records/brief-01/import.jsonl"), "approval") {
@@ -372,7 +397,7 @@ func TestUpgradeShaMismatchStops(t *testing.T) {
 	w := newUpgradeWorld(t, "gitlab")
 	w.write("fail", "deskinstall --stage")
 	t.Setenv("FAILS", "sha256 mismatch")
-	w.unchanged("y\n", "not the one that was released", "nothing was changed")
+	w.unchanged("y\n", "not the one that was released", "Nothing was changed.")
 }
 
 func TestUpgradeWrongSignatureStops(t *testing.T) {
@@ -577,7 +602,7 @@ func TestUpgradeEmitsCellOpV1(t *testing.T) {
 
 // Broken off at any step, the same command goes on: one request, and each step once.
 func TestUpgradeGoesOn(t *testing.T) {
-	for _, step := range []string{"cellctl down", "deskinstall --pinned", "cellctl set acme DESK_TOOLS_BIN", "cellctl up"} {
+	for _, step := range []string{"cellctl down", "deskinstall --pinned", "cellctl up"} {
 		t.Run(step, func(t *testing.T) {
 			w := newUpgradeWorld(t, "gitlab")
 			w.write("fail", step)
@@ -618,7 +643,7 @@ func TestUpgradeRequestClosed(t *testing.T) {
 	if got := w.steps(); got != "cellctl-v2.0.0 down\ncellctl-v1.0.0 up" {
 		t.Errorf("steps:\n%s", got)
 	}
-	if w.main(".assay-versions") != "assay v1.0.0" || releaseOf("cellctl") != "v1.0.0" || exists(toolsDir) {
+	if w.pin() != "assay v1.0.0" || releaseOf("cellctl") != "v1.0.0" || exists(toolsDir) {
 		t.Error("the old version is not whole")
 	}
 	w.startedOld()
@@ -626,7 +651,7 @@ func TestUpgradeRequestClosed(t *testing.T) {
 	if err := w.types("y\n", false); err != nil {
 		t.Fatal(err)
 	}
-	if w.main(".assay-versions") != "assay v2.0.0" {
+	if w.pin() != "assay v2.0.0" {
 		t.Error("the second time did not go through")
 	}
 }
@@ -690,6 +715,52 @@ func TestUpgradeBack(t *testing.T) {
 			t.Errorf("steps:\n%s", w.steps())
 		}
 		w.startedOld()
+		if exists(filepath.Join(w.dir, "cells/acme/shim/desknew")) {
+			t.Error("a program of the new release is still among the wrappers of the desks")
+		}
+	})
+	t.Run("settings that somebody changed since stay", func(t *testing.T) {
+		w := newUpgradeWorld(t, "gitlab")
+		w.write("config/roster.env", w.read("config/roster.env")+"ASSAY_TRUSTED_LOGINS=ada:1,bob:2\n")
+		if err := w.types("y\n", false); err != nil {
+			t.Fatal(err)
+		}
+		w.write("config/roster.env", "ASSAY_ALLOWED_REPOS=acme/app:ci:private,acme/more:private\nASSAY_TRUSTED_LOGINS=ada:1\n")
+		now := w.read("config/roster.env")
+		if err := w.types("y\n", true); err != nil {
+			t.Fatal(err, "\n", w.said)
+		}
+		if w.read("config/roster.env") != now || !strings.Contains(w.said, "I leave them as they are now: ASSAY_ALLOWED_REPOS in ") {
+			t.Errorf("roster:\n%s\nsaid:\n%s", w.read("config/roster.env"), w.said)
+		}
+		if got := w.read("cells/acme/cell.env"); !strings.Contains(got, "DESK_TOOLS_BIN="+w.dir+"/old\n") || strings.Contains(got, "CELL_ROOTS") {
+			t.Errorf("cell.env:\n%s", got)
+		}
+	})
+	t.Run("another cell runs with the tools", func(t *testing.T) {
+		w := newUpgradeWorld(t, "gitlab")
+		w.other()
+		w.installed("v1.0.0")
+		if err := w.types("y\n", false); err != nil {
+			t.Fatal(err)
+		}
+		w.write("log", "")
+		w.write("other", "")
+		if err := w.types("y\n", true); err == nil || !strings.Contains(err.Error(), "cellctl down other") || w.steps() != "" {
+			t.Errorf("got %v\n%s", err, w.steps())
+		}
+		_ = os.Remove(filepath.Join(w.dir, "other"))
+		w.onRequest = func() { w.write("other", "") }
+		if err := w.types("", true); err == nil || !strings.Contains(err.Error(), "cellctl down other") || strings.Contains(w.steps(), "root back") {
+			t.Errorf("got %v\n%s", err, w.steps())
+		}
+		_ = os.Remove(filepath.Join(w.dir, "other"))
+		if err := w.types("", true); err != nil {
+			t.Fatal(err, "\n", w.said)
+		}
+		if got := releaseOf(filepath.Join(toolsDir, "deskboot")); got != "v1.0.0" {
+			t.Errorf("installed: %s", got)
+		}
 	})
 	t.Run("the desks got other tools", func(t *testing.T) {
 		w := newUpgradeWorld(t, "gitlab")
@@ -703,7 +774,7 @@ func TestUpgradeBack(t *testing.T) {
 	})
 	t.Run("another one's pin stays", func(t *testing.T) {
 		w := newUpgradeWorld(t, "gitlab")
-		w.write("app/.assay-versions", "assay v2.0.0\n")
+		w.write("app/.assay-versions", "assay v2.0.0\n"+w.read("asset"))
 		w.write("app/docs/streams/one/records/brief-01/import.jsonl", "{}\n")
 		w.commit("Somebody pins the new release")
 		if err := w.types("y\n", false); err != nil {
@@ -778,6 +849,7 @@ func TestUpgradeNamesTheWayBackIn(t *testing.T) {
 func TestUpgradeSavesNoToken(t *testing.T) {
 	w := newUpgradeWorld(t, "gitlab")
 	w.write("config/worker-app.pem", "glpat-worker")
+	w.write("cells/acme/cell.env", w.read("cells/acme/cell.env")+"ANTHROPIC_CUSTOM_HEADERS=glpat-worker\n")
 	if err := w.types("y\n", false); err != nil {
 		t.Fatal(err)
 	}
@@ -788,5 +860,304 @@ func TestUpgradeSavesNoToken(t *testing.T) {
 	var st upgradeState
 	if err := json.Unmarshal([]byte(w.read("cells/acme/upgrade/last.json")), &st); err != nil || st.From != "v1.0.0" {
 		t.Errorf("last.json: %+v, %v", st, err)
+	}
+}
+
+// installed puts a release into the place of the tools, as an install of root's leaves it.
+func (w *upgradeWorld) installed(release string) {
+	for _, name := range []string{"cellctl", "deskboot", "statusgen", "deskinstall"} {
+		w.write("opt/desk-tools/bin/"+name, strings.NewReplacer("REL", release, "WORLD", w.dir).Replace(upgradeStub))
+	}
+	w.write("cells/acme/cell.env", strings.ReplaceAll(w.read("cells/acme/cell.env"), w.dir+"/old", toolsDir))
+	if err := os.RemoveAll(filepath.Join(w.dir, "old")); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+// What the user can write is only read by root, and what root starts is what main pins now.
+func TestUpgradeWhatRootStarts(t *testing.T) {
+	const cache = ".cache/assay/v2.0.0/"
+	t.Run("not what stands in the cache", func(t *testing.T) {
+		w := newUpgradeWorld(t, "gitlab")
+		w.onRequest = func() {
+			for _, name := range []string{"deskinstall", "cellctl"} {
+				w.write(cache+"bin/"+name, "#!/bin/sh\necho planted >> "+w.dir+"/log\n")
+			}
+		}
+		if err := w.types("y\n", false); err != nil {
+			t.Fatal(err)
+		}
+		w.upgraded()
+		if strings.Contains(w.read("log"), "planted") {
+			t.Errorf("it was started:\n%s", w.read("log"))
+		}
+	})
+	t.Run("an archive without the signature", func(t *testing.T) {
+		w := newUpgradeWorld(t, "gitlab")
+		signed = func([]byte, string, string) error { return errors.New("not signed") }
+		if err := w.types("y\n", false); err == nil || !strings.Contains(err.Error(), "right signature") || strings.Contains(w.steps(), "root") {
+			t.Errorf("got %v\n%s", err, w.steps())
+		}
+	})
+	for name, owned := range map[string]error{"the installed one": nil, "an installed one that others can change": errors.New("uid 7")} {
+		t.Run(name, func(t *testing.T) {
+			w := newUpgradeWorld(t, "gitlab")
+			w.installed("v1.5.0")
+			rootOwned = func(p string) error {
+				if p == filepath.Join(toolsDir, "deskinstall") {
+					return owned
+				}
+				return nil
+			}
+			if err := w.types("y\n", false); err != nil {
+				t.Fatal(err)
+			}
+			want := map[bool]string{true: "deskinstall-v1.5.0 --pinned", false: "deskinstall-v2.0.0 --pinned"}[owned == nil]
+			if !strings.Contains(w.read("log"), want) {
+				t.Errorf("want %s in:\n%s", want, w.read("log"))
+			}
+		})
+	}
+	t.Run("main pins another release by now", func(t *testing.T) {
+		w := newUpgradeWorld(t, "gitlab")
+		w.write("fail", "deskinstall --pinned")
+		if err := w.types("y\n", false); err == nil {
+			t.Fatal("it did not stop")
+		}
+		w.sh(w.app, "git", "pull", "-q", "--ff-only", "origin", "main")
+		w.write("app/.assay-versions", strings.ReplaceAll(w.read("app/.assay-versions"), "desk-tools", "other-tools"))
+		w.commit("Another pin")
+		w.write("beside/upgrade-assay", "#!/bin/sh\nexit 0\n")
+		w.write("log", "")
+		if err := w.types("", false); err == nil || !strings.Contains(err.Error(), "pins no release now and not v2.0.0") || strings.Contains(w.steps(), "root") {
+			t.Errorf("got %v\n%s", err, w.steps())
+		}
+	})
+}
+
+func TestUpgradeRootScript(t *testing.T) {
+	w := newUpgradeWorld(t, "gitlab")
+	w.write("new/deskinstall", "#!/bin/sh\necho \"started $*\"; dirname $0; exit 7\n")
+	w.sh(w.dir, "tar", "-czf", "release.tar.gz", "-C", "new", "./deskinstall")
+	sum := fmt.Sprintf("%x", sha256.Sum256([]byte(w.read("release.tar.gz"))))
+	file, opt := filepath.Join(w.dir, "release.tar.gz"), filepath.Join(w.dir, "root", "opt")
+	run := func(sum, in string) (string, int) {
+		cmd := exec.Command("/bin/sh", "-c", asRootScript, "sh", file, sum, opt, in, "--pinned", "a b")
+		out, _ := cmd.CombinedOutput()
+		return string(out), cmd.ProcessState.ExitCode()
+	}
+	if out, code := run(sum, opt); code != 7 || !strings.HasPrefix(out, "started --pinned a b\n"+opt+"/") {
+		t.Errorf("exit %d: %s", code, out)
+	}
+	if fi, err := os.Stat(opt); err != nil || fi.Mode().Perm() != 0o755 {
+		t.Errorf("the folder that it made is closed to the person: %v, %v", fi, err)
+	}
+	if left, _ := os.ReadDir(opt); len(left) != 0 {
+		t.Errorf("left: %v", left)
+	}
+	if out, code := run(strings.Repeat("0", 64), opt); code != 5 || strings.Contains(out, "started") {
+		t.Errorf("another archive: exit %d: %s", code, out)
+	}
+	// 1 is what sudo says without a password.
+	if out, code := run(sum, file); code != 5 || strings.Contains(out, "started") {
+		t.Errorf("no place for it: exit %d: %s", code, out)
+	}
+}
+
+// The password is asked for every time and counts for the one program. What runs after it has no
+// terminal.
+func TestUpgradeSudo(t *testing.T) {
+	w := newUpgradeWorld(t, "gitlab")
+	euid = func() int { return 1000 }
+	sudo := w.read("bin/sudo")
+	w.write("bin/sudo", strings.Replace(sudo, "shift;", "shift; [ $# = 0 ] || [ -f "+w.dir+"/typed ] || { touch "+w.dir+"/typed; exit 1; };", 1))
+	if err := w.types("y\n\n", false); err != nil {
+		t.Fatal(err)
+	}
+	w.upgraded()
+	var got []string
+	for _, l := range strings.Split(w.read("log"), "\n") {
+		if strings.HasPrefix(l, "sudo") || strings.Contains(l, " --pinned") || strings.HasPrefix(l, "claude") {
+			got = append(got, strings.Join(strings.Fields(l)[:2], " ")+map[bool]string{true: " and a program"}[strings.Contains(l, "/bin/sh")])
+		}
+	}
+	if want := "sudo -k|sudo -k and a program|sudo -k and a program|deskinstall-v2.0.0 --pinned|sudo -k|claude plugin"; strings.Join(got, "|") != want {
+		t.Errorf("got  %s\nwant %s", strings.Join(got, "|"), want)
+	}
+	if n := strings.Count(w.said, "The password was not given."); n != 1 {
+		t.Errorf("said %d times", n)
+	}
+	out, err := (&upgrade{}).apart(exec.Command("/bin/sh", "-c", "echo $$; ps -o pgid= -p $$; tty"))
+	if f := strings.Fields(out); err == nil || len(f) < 2 || f[0] != f[1] {
+		t.Errorf("not in a session of its own: %q, %v", out, err)
+	}
+}
+
+func TestUpgradeNoPlaceForTheTools(t *testing.T) {
+	if !isDir("/proc/self") {
+		t.Skip("could-not-check: no folder here in which root cannot write")
+	}
+	w := newUpgradeWorld(t, "gitlab")
+	toolsDir = "/proc/desk-tools/bin"
+	w.unchanged("y\n", "nothing can be written there", "COPY --from=")
+}
+
+// The person is sent only to a request that brings what this program pushed.
+func TestUpgradeOnlyItsOwnRequest(t *testing.T) {
+	const branch = "assay-upgrade-v2.0.0"
+	foreign := func(w *upgradeWorld) {
+		git := w.dir + "/origin.git"
+		c := w.sh(git, "git", "commit-tree", "main^{tree}", "-p", branch, "-m", "something else")
+		w.sh(git, "git", "update-ref", "refs/heads/"+branch, c)
+	}
+	t.Run("one of a fork", func(t *testing.T) {
+		w := newUpgradeWorld(t, "gitlab")
+		w.gl.Changes[50] = &gitlabtest.Change{Issue: gitlabtest.Issue{IID: 50, Author: 1, State: "opened"}, Source: branch, Target: "main", Fork: true, SHA: strings.Repeat("a", 40)}
+		if err := w.types("y\n", false); err != nil {
+			t.Fatal(err)
+		}
+		if w.pin() != "assay v2.0.0" || w.gl.Changes[50].State != "opened" || strings.Contains(w.said, "merge_requests/50") {
+			t.Errorf("said:\n%s", w.said)
+		}
+	})
+	t.Run("one that goes elsewhere", func(t *testing.T) {
+		w := newUpgradeWorld(t, "gitlab")
+		w.gl.Changes[50] = &gitlabtest.Change{Issue: gitlabtest.Issue{IID: 50, Author: 1, State: "opened"}, Source: branch, Target: "other", SHA: strings.Repeat("a", 40)}
+		if err := w.types("y\n", false); err == nil || !strings.Contains(err.Error(), "does not go to main") || strings.Contains(w.said, "Merge this") {
+			t.Errorf("got %v\n%s", err, w.said)
+		}
+	})
+	t.Run("another commit while it waits", func(t *testing.T) {
+		w := newUpgradeWorld(t, "gitlab")
+		w.merge = false
+		w.onRequest = func() { foreign(w) }
+		if err := w.types("y\n", false); err == nil || !strings.Contains(err.Error(), "Don't merge it.") {
+			t.Errorf("got %v\n%s", err, w.said)
+		}
+		w.onRequest = func() { w.merge = true }
+		if err := w.types("", false); err != nil {
+			t.Fatal(err)
+		}
+		w.upgraded()
+	})
+	t.Run("another commit is merged", func(t *testing.T) {
+		w := newUpgradeWorld(t, "gitlab")
+		w.onRequest = func() { foreign(w) }
+		if err := w.types("y\n", false); err == nil || !strings.Contains(err.Error(), "Look at what came into main with it.") || strings.Contains(w.steps(), "root") {
+			t.Errorf("got %v\n%s", err, w.steps())
+		}
+		if err := w.types("", false); err != nil {
+			t.Fatal(err)
+		}
+		if w.pin() != "assay v2.0.0" || !strings.Contains(w.said, "Assay v2.0.0 is running.") {
+			t.Errorf("said:\n%s", w.said)
+		}
+	})
+}
+
+// No part of an address that is a name or a token, and nothing that moves the cursor, reaches the screen.
+func TestUpgradeCleanScreen(t *testing.T) {
+	if got := clean("a https://me:glpat-1@h.test/x\tb\nssh://git@h/y \x1b[2J\u202e"); got != `a https://h.test/x b`+"\n"+`ssh://h/y \x1b[2J\u202e` {
+		t.Errorf("%q", got)
+	}
+	w := newUpgradeWorld(t, "github")
+	git := w.read("bin/git")
+	w.write("bin/git", strings.Replace(strings.Replace(git, "https://", "https://me:glpat-1@", 1), "case \"$*\" in", "case \"$*\" in *fetch*) echo https://me:glpat-1@github.com refuses >&2; exit 1 ;;", 1))
+	if err := w.types("y\n", false); err == nil || !strings.Contains(err.Error(), "github.com does not let this shell fetch acme/app") || strings.Contains(again(err.Error()), "glpat-1") {
+		t.Errorf("got %v", err)
+	}
+	if out, _ := w.binary("--plan", "--json"); strings.Contains(out, "glpat-1") || !strings.Contains(out, "acme/app") {
+		t.Errorf("the report:\n%s", out)
+	}
+}
+
+// GitLab was told to merge while a check is red. Every end says so until it is strict again.
+func TestUpgradeRemindsOfTheSwitch(t *testing.T) {
+	const words = "Switch \"Pipelines must succeed\" on again at "
+	strict := func(w *upgradeWorld, on bool) {
+		w.gl.Settings = map[string]any{"only_allow_merge_if_pipeline_succeeds": on}
+	}
+	for name, how := range map[string]struct {
+		close, back bool
+	}{"merged": {}, "closed": {close: true}, "taken back": {back: true}} {
+		t.Run(name, func(t *testing.T) {
+			w := newUpgradeWorld(t, "gitlab")
+			strict(w, true)
+			w.close = how.close
+			w.onRequest = func() { strict(w, false) }
+			says := func(want bool) {
+				t.Helper()
+				if strings.Contains(w.said, words+w.gl.URL) != want {
+					t.Errorf("want %v; said:\n%s", want, w.said)
+				}
+			}
+			if err := w.types("y\n", false); err != nil {
+				t.Fatal(err)
+			}
+			says(true)
+			if how.back {
+				if err := w.types("y\n", true); err != nil {
+					t.Fatal(err)
+				}
+				says(true)
+			}
+			_ = w.types("", false)
+			says(true)
+			strict(w, true)
+			for range 2 {
+				_ = w.types("", false)
+				says(false)
+			}
+			strict(w, false)
+			_ = w.types("", false)
+			says(false) // the person's own choice by now
+		})
+	}
+	t.Run("stopped", func(t *testing.T) {
+		w := newUpgradeWorld(t, "gitlab")
+		strict(w, true)
+		w.onRequest = func() { strict(w, false) }
+		w.write("fail", "deskinstall --pinned")
+		if err := w.types("y\n", false); err == nil || !strings.Contains(w.said, words) {
+			t.Errorf("got %v\n%s", err, w.said)
+		}
+	})
+}
+
+// The board's list of work without a record can be read once the roster names its writer: the command
+// that does it has nothing to fill in.
+func TestUpgradeNamesTheWriterOfTheBoard(t *testing.T) {
+	for name, roster := range map[string]string{
+		"nothing there":    "",
+		"others there":     "ASSAY_TRUSTED_BOT_SLUGS=\"worker=gitlab:worker:10\"\nASSAY_GITLAB_ROLE_EMAILS=worker=w@h.test\n",
+		"without a number": "export ASSAY_TRUSTED_BOT_SLUGS=worker=gitlab:worker:10,board-writer=gitlab:keeper\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newUpgradeWorld(t, "gitlab")
+			w.write("config/roster.env", w.read("config/roster.env")+roster)
+			w.gl.Users = append(w.gl.Users, gitlabtest.User{ID: 12, Username: "keeper", Bot: true})
+			w.write("app/other", "x")
+			w.commit("chore(board): reconcile 2030-01-01")
+			sha := w.sh(w.app, "git", "rev-parse", "HEAD")
+			w.gl.Commits[sha] = gitlabtest.Commit{SHA: sha, AuthorEmail: "ada@example.test"}
+			w.gl.Changes[40] = &gitlabtest.Change{Issue: gitlabtest.Issue{IID: 40, Author: 12, State: "merged"}, Source: "board/reconcile", Target: "main", SHA: sha, Commits: []string{sha}, Merged: time.Now(), Merge: strings.Repeat("b", 40)}
+			forgeFor = func(deskkit.ForgeRepo, string, ...deskkit.RequestObserver) (deskkit.Forge, error) {
+				return &deskkit.GitLabForge{Token: "glpat-worker", BaseURL: w.gl.API()}, nil
+			}
+			w.write("fail", "statusgen migrate records-v1")
+			t.Setenv("FAILS", "held-unread: the roster names no board writer")
+			err := w.types("y\n", false)
+			if err == nil || !strings.Contains(err.Error(), "It was keeper.") || strings.Contains(err.Error(), "held-unread") {
+				t.Fatalf("got %v", err)
+			}
+			_, line, _ := strings.Cut(err.Error(), "type:\n   ")
+			line, _, _ = strings.Cut(line, "\n")
+			w.sh(w.dir, "/bin/sh", "-c", line)
+			vals := w.read("config/roster.env")
+			bots := lineOf(vals, "ASSAY_TRUSTED_BOT_SLUGS")
+			if strings.Count(vals, "board-writer=gitlab:keeper:12") != 1 || strings.Count(vals, "board-writer=ada@example.test") != 1 || roster != "" && !strings.Contains(vals[bots[0]:bots[1]], "worker=gitlab:worker:10") {
+				t.Errorf("%s\ngave\n%s", line, vals)
+			}
+		})
 	}
 }

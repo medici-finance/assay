@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/medici-finance/assay/tools/desk/internal/cellcadence"
@@ -26,9 +27,14 @@ func (u *upgrade) need(format string, a ...any) {
 	u.person = append(u.person, fmt.Sprintf(format, a...))
 }
 
+// origin is where the forge has the repository in dir.
+func origin(dir string) (host, slug string) {
+	url, _ := gitOut(dir, "remote", "get-url", "origin")
+	return remoteParts(url)
+}
+
 func (u *upgrade) slug() string {
-	url, _ := gitOut(u.c.Repo, "remote", "get-url", "origin")
-	_, slug := remoteParts(url)
+	_, slug := origin(u.c.Repo)
 	return slug
 }
 
@@ -44,8 +50,8 @@ func (u *upgrade) fetch(dir string, args ...string) error {
 		return nil
 	}
 	if out, err := shEnv(dir, []string{"GIT_TERMINAL_PROMPT=0"}, "git", args...); err != nil {
-		url, _ := gitOut(dir, "remote", "get-url", "origin")
-		return plainf("%s does not let this shell fetch (%s). When this works, the upgrade does too: git -C %s fetch origin", url, ending(out, 1), bashQuote(dir))
+		host, slug := origin(dir)
+		return plainf("%s does not let this shell fetch %s (%s). When this works, the upgrade does too: git -C %s fetch origin", host, slug, ending(out, 1), bashQuote(dir))
 	}
 	return nil
 }
@@ -226,38 +232,45 @@ func (u *upgrade) look() error {
 		u.programs = toolsDir // nothing to fetch
 		return nil
 	}
-	stage := filepath.Join(releaseCache(), u.st.To)
-	if !isExecFile(filepath.Join(stage, "bin", "cellctl")) {
-		if isDir(filepath.Join(stage, "first")) {
-			say("Checking the hash and the signature.")
-		} else {
-			say("Fetching Assay %s, about 800 MB, and checking its hash and signature.", u.st.To)
-		}
+	if err := u.stage(); err != nil && !u.agreed {
+		return plainf("%v\nNothing was changed.", err)
+	} else if err != nil || !newer(u.st.To, cellctlVersion) {
+		return err
 	}
+	// The new release knows best what it needs.
+	next := exec.Command(filepath.Join(u.programs, "cellctl"), "upgrade", u.c.Name, "--to", u.st.To)
+	next.Stdin, next.Stdout, next.Stderr, next.Env = os.Stdin, os.Stdout, os.Stderr, append(os.Environ(), "CELLS_ROOT="+u.c.Root)
+	u.handed = true
+	err := next.Run()
+	var ee *exec.ExitError
+	if err != nil && !errors.As(err, &ee) {
+		return err
+	}
+	exitWith(next.ProcessState.ExitCode())
+	return nil
+}
+
+func (u *upgrade) assets() string { return filepath.Join(releaseCache(), u.st.To, "assets") }
+
+// stage fetches what is missing of the release To, checks all of it and unpacks its programs anew.
+func (u *upgrade) stage() error {
+	if isDir(u.assets()) {
+		say("Checking the hash and the signature of Assay %s.", u.st.To)
+	} else {
+		say("Fetching Assay %s, about 800 MB, and checking its hash and signature.", u.st.To)
+	}
+	stage := filepath.Dir(u.assets())
 	u.programs = filepath.Join(stage, "bin")
 	cmd := exec.Command(u.tool("deskinstall"), "--stage", stage, "--pins", filepath.Join(u.dir, "pins", deskkit.AssayVersionsFile))
 	var said strings.Builder
 	cmd.Stdout, cmd.Stderr = os.Stdout, &said
 	if err := cmd.Run(); err != nil {
 		if strings.Contains(said.String(), "sha256 mismatch") {
-			return plainf("A file that was fetched is not the one that was released, so nothing of it is used and nothing was changed. If that stays so when you try again later, report it at %s with these lines:\n%s", reportAt, ending(said.String(), 4))
+			return plainf("A file that was fetched is not the one that was released, so nothing of it is used. If that stays so when you try again later, report it at %s with these lines:\n%s", reportAt, ending(said.String(), 4))
 		}
-		fmt.Fprintln(os.Stderr, ending(said.String(), 12))
-		return plainf("The release could not be fetched and checked; the lines above say why. Nothing was changed. Type `cellctl upgrade` again to try it again.")
+		return plainf("%s\nThe release could not be fetched and checked; the lines above say why. Type `cellctl upgrade` again to try it again.", ending(said.String(), 12))
 	}
-	if !newer(u.st.To, cellctlVersion) {
-		return nil
-	}
-	// The new release knows best what it needs.
-	next := exec.Command(filepath.Join(u.programs, "cellctl"), "upgrade", u.c.Name, "--to", u.st.To)
-	next.Stdin, next.Stdout, next.Stderr, next.Env = os.Stdin, os.Stdout, os.Stderr, append(os.Environ(), "CELLS_ROOT="+u.c.Root)
-	u.programs = ""
-	err := next.Run()
-	var ee *exec.ExitError
-	if errors.As(err, &ee) {
-		exitWith(ee.ExitCode())
-	}
-	return err
+	return nil
 }
 
 // look1 fills the list of what only a person can do, and what this program mends itself.
@@ -344,7 +357,13 @@ func (u *upgrade) lookRoot() {
 	} else if err := rootOwned("/opt"); err != nil && exists("/opt") {
 		u.need("Nobody but root may change /opt, where the desk tools go: %v. Correct it with: sudo chown root /opt && sudo chmod go-w /opt", err)
 	}
-	if os.Geteuid() != 0 && !onPath("sudo") {
+	try, err := os.MkdirTemp(u.rootFolder(), ".assay-")
+	if err == nil {
+		err = os.Remove(try)
+	}
+	if errors.Is(err, syscall.EROFS) || euid() == 0 && err != nil {
+		u.need("The new tools go into %s, and nothing can be written there: %v. Put this line into the image of the pod instead, and start the pod again:\n%s", filepath.Dir(toolsDir), err, u.imageLine())
+	} else if euid() != 0 && !onPath("sudo") {
 		u.need("The new tools must be placed by root, and there is no sudo here. Put this line into the image of the pod instead, and start the pod again:\n%s", u.imageLine())
 	}
 	seen := ""
@@ -358,6 +377,23 @@ func (u *upgrade) lookRoot() {
 			}
 		}
 	}
+}
+
+// rootFolder is where root can prepare the exchange of the tools: the folder nearest to them that is
+// there and that nobody else can change.
+func (u *upgrade) rootFolder() string {
+	dir := filepath.Dir(toolsDir)
+	for dir != filepath.Dir(dir) && (!isDir(dir) || rootOwned(dir) != nil) {
+		dir = filepath.Dir(dir)
+	}
+	return dir
+}
+
+// others ends the run where another cell runs with the tools that are to be exchanged.
+func (u *upgrade) others() error {
+	u.person = nil
+	u.lookCells()
+	return u.onlyYou()
 }
 
 // lookCells: programs that are exchanged under a running desk make it fail in the middle of its work.
@@ -380,7 +416,13 @@ func (u *upgrade) lookCells() {
 	}
 }
 
-func (u *upgrade) rosterPath() string { return filepath.Join(configOf(u.c), "roster.env") }
+func (u *upgrade) rosterPath() string {
+	p := filepath.Join(configOf(u.c), "roster.env")
+	if at, err := filepath.EvalSymlinks(p); err == nil {
+		return at
+	}
+	return p
+}
 
 var allowedLine = regexp.MustCompile(`(?m)^(\s*(?:export\s+)?ASSAY_ALLOWED_REPOS=)(.*)$`)
 
@@ -425,28 +467,32 @@ func (u *upgrade) lookRoster() {
 	u.models = strings.Join(strong, ",")
 }
 
-// lookGitLab: what the new release needs of the project and of the accounts of the roles.
-func (u *upgrade) lookGitLab() {
-	slug := u.slug()
-	f, err := forgeFor(u.repo(), "worker")
-	var raw json.RawMessage
-	if err == nil {
-		raw, err = f.RepoHardeningRead(u.repo(), deskkit.HardeningReadProject)
-	}
-	if err != nil {
-		u.need("GitLab at %s could not be asked about %s: %v", u.c.ForgeAPIBase, slug, err)
-		return
-	}
+// strict asks GitLab where it can be told to merge while a check is red, and whether it does not now.
+func (u *upgrade) strict() (at string, on bool, err error) {
 	var p struct {
 		Web      string `json:"web_url"`
 		Pipeline bool   `json:"only_allow_merge_if_pipeline_succeeds"`
 	}
-	if err := json.Unmarshal(raw, &p); err != nil {
-		u.need("GitLab answered something else than the project %s: %v", slug, err)
+	f, err := forgeFor(u.repo(), "worker")
+	if err != nil {
+		return "", false, err
+	}
+	raw, err := f.RepoHardeningRead(u.repo(), deskkit.HardeningReadProject)
+	if err == nil {
+		err = json.Unmarshal(raw, &p)
+	}
+	return p.Web + "/-/settings/merge_requests", p.Pipeline, err
+}
+
+// lookGitLab: what the new release needs of the project and of the accounts of the roles.
+func (u *upgrade) lookGitLab() {
+	at, on, err := u.strict()
+	if err != nil {
+		u.need("GitLab at %s could not be asked about %s: %v", u.c.ForgeAPIBase, u.slug(), err)
 		return
 	}
-	if p.Pipeline {
-		u.blocked = p.Web + "/-/settings/merge_requests"
+	if on {
+		u.blocked = at
 	}
 	tokens, _ := filepath.Glob(filepath.Join(u.c.Env.Get("GITLAB_TOKEN_STORE"), "gitlab-*.token"))
 	for _, t := range tokens {
@@ -490,7 +536,10 @@ func (u *upgrade) build() (string, error) {
 		return "", err
 	}
 	if u.convert {
-		if _, err := sh(wt, statusgen, "migrate", "records-v1", "--root", "."); err != nil {
+		if _, err := sh(wt, statusgen, "migrate", "records-v1", "--root", "."); err != nil && strings.Contains(err.Error(), "held-unread") {
+			u.needWriter()
+			return "", nil
+		} else if err != nil {
 			u.need("The briefs could not be turned into records. %s", ending(err.Error(), 12))
 			return "", nil
 		}
@@ -508,6 +557,59 @@ func (u *upgrade) build() (string, error) {
 		return "", err
 	}
 	return head, nil
+}
+
+// needWriter: main has reports of the job that keeps the board, which list work without a record.
+// They are read only when the roster names the account that wrote them; the forge knows which it is.
+func (u *upgrade) needWriter() {
+	const bots, mails = "ASSAY_TRUSTED_BOT_SLUGS", "ASSAY_GITLAB_ROLE_EMAILS"
+	said, _ := gitOut(u.c.Repo, "log", "-1", "--format=%H %ae", "--grep=^chore(board): reconcile ", u.main)
+	sha, mail, _ := strings.Cut(said, " ")
+	var who deskkit.Account
+	if f, err := forgeFor(u.repo(), "worker"); err == nil && sha != "" {
+		if read := deskkit.ReadCommits(f, u.repo(), []string{sha}, 1); len(read) == 1 && read[0].Err == nil {
+			if who = read[0].Author; who.ID == 0 && len(read[0].Changes) == 1 {
+				who = read[0].Changes[0].Author
+			}
+		}
+	}
+	name := strings.TrimSuffix(who.Login, "[bot]")
+	add := [][2]string{{bots, fmt.Sprintf("board-writer=%s:%s:%d", orWord(u.c.Forge, "github"), name, who.ID)}}
+	if u.c.Forge == "gitlab" {
+		add = append(add, [2]string{mails, "board-writer=" + mail})
+	}
+	file := u.rosterPath()
+	why := "The board of " + u.slug() + " lists work that has no record, and your roster does not name the account that keeps it, so that list cannot be read."
+	if who.ID == 0 || !regexp.MustCompile(`^[\w.+@-]+$`).MatchString(name+mail) {
+		u.need("%s The forge does not say who %s is. Add that account to %s in %s, as board-writer=NAME:NUMBER.", why, orWord(mail, "it"), bots, file)
+		return
+	}
+	raw, _ := os.ReadFile(file)
+	var edits, new []string
+	for _, kv := range add {
+		at := lineOf(string(raw), kv[0])
+		switch {
+		case at == nil:
+			new = append(new, "echo "+bashQuote(kv[0]+"="+kv[1])+" >> "+bashQuote(file))
+		case strings.Contains(string(raw)[at[0]:at[1]], "board-writer="):
+			edits = append(edits, "-e "+bashQuote("s/^\\([^#]*"+kv[0]+"=.*\\)board-writer=[A-Za-z0-9:.@+_-]*/\\1"+kv[1]+"/"))
+		default:
+			edits = append(edits, "-e "+bashQuote("s/^\\([^#]*"+kv[0]+"=[^A-Za-z]*\\)/\\1"+kv[1]+",/"))
+		}
+	}
+	if len(edits) > 0 {
+		new = append([]string{"sed -i.bak " + strings.Join(edits, " ") + " " + bashQuote(file)}, new...)
+	}
+	u.need("%s It was %s. If you trust that account with the board, type:\n%s", why, who.Login, strings.Join(new, " && "))
+}
+
+// lineOf finds the line that sets key; the last one counts.
+func lineOf(text, key string) []int {
+	all := regexp.MustCompile(`(?m)^[ \t]*(?:export[ \t]+)?`+key+`=.*$`).FindAllStringIndex(text, -1)
+	if len(all) == 0 {
+		return nil
+	}
+	return all[len(all)-1]
 }
 
 // checkout makes a fresh working tree of main at wt.

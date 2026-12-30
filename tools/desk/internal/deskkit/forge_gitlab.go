@@ -829,7 +829,8 @@ func (g *GitLabForge) GetIssueTyped(repo ForgeRepo, number int, kind TargetKind)
 }
 
 // OpenChangeForBranch resolves the single OPEN merge request whose SOURCE branch is `branch`
-// (`GET /projects/:id/merge_requests?source_branch=…&state=opened`). NONE open → (nil, nil).
+// (`GET /projects/:id/merge_requests?source_branch=…&state=opened`). A fork's branch may have the
+// same name; as on GitHub, only a branch of the project itself counts. NONE open → (nil, nil).
 // MORE THAN ONE → a could-not-check REFUSAL: GitLab, like GitHub, permits more than one open MR
 // on a source branch, and a silent first-match would route deskpr's follow-up at whichever the
 // list returned first. The list form carries no `changes_count`, so the returned change's
@@ -861,7 +862,7 @@ func (g *GitLabForge) OpenChangeForBranch(repo ForgeRepo, branch string) (*PullR
 	}
 	open := make([]*gitlab.BasicMergeRequest, 0, len(mrs))
 	for _, mr := range mrs {
-		if mr != nil {
+		if mr != nil && mr.SourceProjectID == mr.TargetProjectID {
 			open = append(open, mr)
 		}
 	}
