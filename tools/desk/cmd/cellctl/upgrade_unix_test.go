@@ -349,11 +349,18 @@ func TestUpgradeConversionRefused(t *testing.T) {
 // Whoever has to leave the upgrade with the desks closed is told so, and how the old ones start again.
 func TestUpgradeSaysThatTheDesksAreClosed(t *testing.T) {
 	w := newUpgradeWorld(t, "gitlab")
-	w.write("fail", "deskinstall --pinned")
-	const closed = "Until then the desks of this cell are closed."
-	if err := w.types("y\n", false); err == nil || !strings.Contains(err.Error(), closed+" `cellctl upgrade --back` starts them") {
-		t.Errorf("got %v", err)
+	push := pushTo
+	pushTo = func(string, string, string) (deskkit.ForgeGitEndpoint, error) {
+		return deskkit.ForgeGitEndpoint{}, errors.New("no way to the forge")
 	}
+	for _, step := range []string{"before the merge", "after it"} {
+		if err := w.types("y\n", false); err == nil || !strings.Contains(err.Error(), "Until then the desks of this cell are closed. `cellctl upgrade --back` starts them") {
+			t.Errorf("%s: got %v", step, err)
+		}
+		pushTo = push
+		w.write("fail", "deskinstall --pinned")
+	}
+	w.write("fail", "")
 	if err := w.types("", false); err != nil {
 		t.Fatal(err)
 	}
