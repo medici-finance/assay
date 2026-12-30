@@ -43,6 +43,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/medici-finance/assay/gitcore"
 )
 
 // GitLabRequest is the explicit snapshot a GitLab custody operation runs against.
@@ -324,6 +326,7 @@ func noRedirect(c *http.Client) *http.Client {
 	if cp.Timeout <= 0 {
 		cp.Timeout = RequestTimeout
 	}
+	cp.Transport = gitcore.GatewayTransport(cp.Transport) // the header of a gateway in front of GitLab
 	cp.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	return &cp
 }
