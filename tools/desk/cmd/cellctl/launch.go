@@ -152,8 +152,7 @@ func (c *Cell) deskLaunch(role, harness, model, modelDisp, session, wt, cfg, pro
 	// Refuse storage-heavy boot work before fetch/worktree creation as well as
 	// atomically rechecking at child enrollment in the process supervisor.
 	if err := launchStep("launch-storage-admission", func() error { _, err := c.launchPrepareLaunch(); return err }); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		exitWith(6)
+		exitBecause(6, err)
 	}
 	if persist {
 		applyEnvKVs(c.Env, filepath.Join(c.Dir, "cell.env"), false, persistKVs)
@@ -223,7 +222,7 @@ func (c *Cell) deskLaunch(role, harness, model, modelDisp, session, wt, cfg, pro
 	// and every parent directory's — are rechecked before the harness starts.
 	if err := claudePolicyPreflight(policyRes, cfg, wt); err != nil {
 		fmt.Fprintln(os.Stderr, err)
-		die("model policy settings preflight failed")
+		die("model policy settings preflight failed: %s", firstOutLine(err.Error()))
 	}
 	providerDisp := provider
 	if policyRes != nil {
@@ -493,7 +492,14 @@ func (c *Cell) scrubbedDeskLaunchWithOptions(role, harness, model, session, wt, 
 		runForeground([]string{"tmux", "-S", sockpath, "attach", "-t", tmuxTarget(sessname)}, os.Environ(), "")
 		return
 	}
-	fmt.Printf("[cell] attach: tmux -S %s attach -t %s   ·   down: cellctl down %s\n", sockpath, paneShellFor(runtime.GOOS, "tmux").quote(tmuxTarget(sessname)), c.Name)
+	fmt.Printf("[cell] attach: %s   ·   down: cellctl down %s\n", privateAttachLine(sockpath, sessname), c.Name)
+}
+
+// privateAttachLine is the command that attaches to a session on a private socket, for a person to
+// paste: the cells root is part of the socket's path and may hold a space.
+func privateAttachLine(sockpath, sessname string) string {
+	sh := paneShellFor(runtime.GOOS, "tmux")
+	return fmt.Sprintf("tmux -S %s attach -t %s", sh.quote(sockpath), sh.quote(tmuxTarget(sessname)))
 }
 
 // runForeground replaces this process with argv as far as the caller can tell: it hands over

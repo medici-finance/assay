@@ -391,7 +391,7 @@ func (t *Tree) checksAround(ctx context.Context) Around {
 				if err != nil {
 					return decoded{nil, true, err}
 				}
-				checks, err := scripted(d.checks, cat.at(commit))
+				checks, err := scripted(d.checks, cat.scriptsAt(commit))
 				return decoded{checks, true, err}
 			})
 		}
@@ -426,7 +426,7 @@ func (t *Tree) checksAround(ctx context.Context) Around {
 		}
 		checks, err := checksOf(f, body)
 		if err == nil && runsScript(checks) {
-			checks, err = scripted(checks, cat.at(commit))
+			checks, err = scripted(checks, cat.scriptsAt(commit))
 		}
 		return checks, made, err
 	}

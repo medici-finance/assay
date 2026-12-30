@@ -1,6 +1,7 @@
 // Package attesttest is a TEST-ONLY stand-in for the public-good Sigstore
 // instance: a Fulcio-shaped CA, a Rekor-shaped log key, a trusted root that
-// trusts them, and a bundle builder. Nothing here touches the network.
+// trusts them, a bundle builder, and a release home that serves releases signed by
+// it (release.go). Nothing here touches the network.
 //
 // It is the one place outside releaseattest that can build a trusted root, so it
 // is imported only from _test.go files. Code that ships must never import it.

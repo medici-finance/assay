@@ -32,17 +32,29 @@ var cellctlVersion = unstampedVersion
 
 // exitCode is the panic payload die() raises; main recovers it so every exit path runs deferred
 // cleanup (the session lock, above all) instead of calling os.Exit from deep in a call tree.
-type exitCode struct{ code int }
+// why is the message the exit was taken with, empty when the caller only passed a code; a role
+// launch leaves it for `cellctl up` (launch_death.go).
+type exitCode struct {
+	code int
+	why  string
+}
 
 // die prints the oracle's refusal shape — "cellctl: <msg>" on stderr — and exits 3.
 func die(format string, args ...any) {
-	fmt.Fprintf(os.Stderr, "cellctl: "+format+"\n", args...)
-	panic(exitCode{3})
+	why := fmt.Sprintf(format, args...)
+	fmt.Fprintln(os.Stderr, "cellctl: "+why)
+	panic(exitCode{code: 3, why: why})
 }
 
 // exitWith leaves with a specific code without the "cellctl: " prefix (the caller has already
 // printed whatever it wanted to say). Exit 4 is the session-lock refusal.
-func exitWith(code int) { panic(exitCode{code}) }
+func exitWith(code int) { panic(exitCode{code: code}) }
+
+// exitBecause prints err and leaves with code.
+func exitBecause(code int, err error) {
+	fmt.Fprintln(os.Stderr, err)
+	panic(exitCode{code: code, why: err.Error()})
+}
 
 func main() {
 	selected := perfrec.ResolveContext(perfrec.ContextInput{})
