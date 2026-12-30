@@ -243,7 +243,9 @@ func (p *pinnedInstall) replace(pins []pin, tag string) error {
 		return err
 	}
 	defer func() { _ = os.RemoveAll(next) }() // the new one after a failure, the old one after success
-	_, _ = fmt.Fprintln(p.stdout, "downloading and checking it; this can take some minutes")
+	if p.assets == "" {
+		_, _ = fmt.Fprintln(p.stdout, "downloading and checking it; this can take some minutes")
+	}
 	// Its messages say "installed" about the new directory, which is not in place yet.
 	fetch := p.fetch
 	if p.assets != "" {

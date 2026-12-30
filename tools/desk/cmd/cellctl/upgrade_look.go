@@ -224,7 +224,11 @@ func (u *upgrade) look() error {
 	}
 	stage := filepath.Join(releaseCache(), u.st.To)
 	if !isExecFile(filepath.Join(stage, "bin", "cellctl")) {
-		say("Fetching Assay %s and checking its hash and signature. That is about 800 MB.", u.st.To)
+		if isDir(filepath.Join(stage, "first")) {
+			say("Checking the hash and the signature.")
+		} else {
+			say("Fetching Assay %s, about 800 MB, and checking its hash and signature.", u.st.To)
+		}
 	}
 	u.programs = filepath.Join(stage, "bin")
 	cmd := exec.Command(u.tool("deskinstall"), "--stage", stage, "--pins", filepath.Join(u.dir, "pins", deskkit.AssayVersionsFile))
@@ -253,23 +257,16 @@ func (u *upgrade) look1() {
 	if runtime.GOOS == "linux" && runtime.GOARCH != "amd64" {
 		u.need("There is no release for linux on %s. Move the cell to a machine with an amd64 processor.", runtime.GOARCH)
 	}
-	least := 38
-	if c.Forge == "gitlab" {
-		least = 46
-	}
-	said, _ := exec.Command("/usr/bin/git", "version").Output()
-	v, minor := regexp.MustCompile(`(\d+)\.(\d+)\S*`).FindStringSubmatch(string(said)), 0
-	if v != nil {
-		minor, _ = strconv.Atoi(v[2])
-	}
-	if v == nil || v[1] < "2" || v[1] == "2" && minor < least {
-		how := "in the image or with the package manager"
+	// The one that the programs of root use, and the one that gives a role its worktree.
+	system := map[string]int{"gitlab": 46}[c.Forge]
+	if !gitIs("/usr/bin/git", max(38, system)) || !gitIs("git", 46) {
+		how := "Install a newer git in the image or with the package manager"
 		if runtime.GOOS == "darwin" {
-			how = "with: sudo rm -rf /Library/Developer/CommandLineTools && xcode-select --install"
+			how = "Install the Command Line Tools for Xcode in System Settings > General > Software Update, and with Homebrew: brew upgrade git"
 		} else if raw, _ := os.ReadFile("/etc/os-release"); strings.Contains(string(raw), "ID=ubuntu") {
-			how = "with: sudo add-apt-repository -y ppa:git-core/ppa && sudo apt-get update && sudo apt-get install -y git"
+			how = "Update it with: sudo add-apt-repository -y ppa:git-core/ppa && sudo apt-get update && sudo apt-get install -y git"
 		}
-		u.need("/usr/bin/git must be version 2.%d or later; it says %q. Update it %s", least, strings.TrimSpace(string(said)), how)
+		u.need("/usr/bin/git must be version 2.%d or later, and the git on your PATH 2.46 or later. %s", max(38, system), how)
 	}
 	for _, r := range rootEntries(c.Env.Get("CELL_ROOTS")) {
 		if err := u.fetch(r[1], "origin", "+refs/heads/main:"+mainRef); err != nil {
@@ -301,7 +298,23 @@ func (u *upgrade) look1() {
 	u.lookRoster()
 	if c.Forge == "gitlab" {
 		u.lookGitLab()
+	} else if u.pinned != u.st.To || u.convert { // there will be a request
+		f, err := deskkit.ForgeFor(u.repo(), "worker")
+		if err == nil {
+			_, err = f.OpenChangeForBranch(u.repo(), u.branch())
+		}
+		if err != nil {
+			u.need("GitHub does not let the worker app of this cell read the pull requests of %s: %v", u.slug(), ending(err.Error(), 3))
+		}
 	}
+}
+
+// gitIs says whether the program is git 2.minor or later.
+func gitIs(program string, minor int) bool {
+	said, _ := exec.Command(program, "version").Output()
+	var major, has int
+	_, err := fmt.Sscanf(string(said), "git version %d.%d", &major, &has)
+	return err == nil && (major > 2 || major == 2 && has >= minor)
 }
 
 // lookRoot: the tools must be root's own, so somebody has to be able to become root here.

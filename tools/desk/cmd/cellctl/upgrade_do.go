@@ -148,13 +148,17 @@ func (u *upgrade) requestText() string {
 	return text
 }
 
+func (u *upgrade) branch() string {
+	if u.st.Back {
+		return "assay-upgrade-" + u.st.To + "-back"
+	}
+	return "assay-upgrade-" + u.st.To
+}
+
 // request brings commit to the forge as one request and waits until a person has merged or closed
 // it. When main moves on meanwhile and the change no longer fits, it is made anew on the same branch.
 func (u *upgrade) request(commit, title, body string) (bool, error) {
-	repo, branch := u.repo(), "assay-upgrade-"+u.st.To
-	if u.st.Back {
-		branch += "-back"
-	}
+	repo, branch := u.repo(), u.branch()
 	f, err := deskkit.ForgeFor(repo, "worker")
 	if err != nil {
 		return false, err
@@ -178,10 +182,7 @@ func (u *upgrade) request(commit, title, body string) (bool, error) {
 			return false, err
 		}
 		if pr == nil {
-			notes := os.Stderr // that some words are not looked for; the text is this program's own
-			os.Stderr, _ = os.OpenFile(os.DevNull, os.O_WRONLY, 0)
 			ref, err := f.CreateDraftChange(repo, deskkit.DraftChangeInput{Title: title, Body: body, Head: branch, Base: "main"})
-			os.Stderr = notes
 			if err != nil {
 				return false, err
 			}
@@ -452,14 +453,17 @@ func (u *upgrade) pluginTo(tag string) error {
 	return nil
 }
 
-// start brings the desks up with the new version, after its own check.
+// start brings the desks up with the new version, and asks its own check what the cell lacks.
 func (u *upgrade) start() error {
-	bin := deskkit.DefaultDeskToolsBin
-	if said, err := u.child(bin, "check", u.c.Name); err != nil {
-		missing := strings.Join(regexp.MustCompile(`(?m)^ +MISS .*$`).FindAllString(said, -1), "\n")
-		return plainf("%s\nAssay %s is in place, but this is missing, so the desks stay closed. Mend it, then type `cellctl upgrade` again. To take the upgrade back: cellctl upgrade --back", orWord(missing, ending(said, 8)), u.st.To)
+	if err := u.up(deskkit.DefaultDeskToolsBin); err != nil {
+		return err
 	}
-	return u.up(bin)
+	if said, err := u.child(deskkit.DefaultDeskToolsBin, "check", u.c.Name); err != nil {
+		if u.missing = strings.Join(regexp.MustCompile(`(?m)^ +MISS .*$`).FindAllString(said, -1), "\n"); u.missing == "" {
+			u.missing = ending(said, 8)
+		}
+	}
+	return nil
 }
 
 func (u *upgrade) up(bin string) error {
@@ -474,16 +478,11 @@ func (u *upgrade) up(bin string) error {
 }
 
 func (u *upgrade) startOld() error {
-	if u.running() {
-		return u.up2()
+	if u.running() { // they were only paused
+		u.c.lifecycleVerbs().liftOwnStops(u.c.upRoles(false), upgradeOwner)
+		return nil
 	}
 	return u.up(u.st.Old)
-}
-
-// up2 lets desks that were only paused go on.
-func (u *upgrade) up2() error {
-	u.c.lifecycleVerbs().liftOwnStops(u.c.upRoles(false), upgradeOwner)
-	return nil
 }
 
 func (u *upgrade) lastPath() string { return filepath.Join(u.dir, "last.json") }
@@ -502,6 +501,9 @@ func (u *upgrade) sweep() error {
 func (u *upgrade) tidy() error {
 	err := errors.Join(u.save(), os.Rename(u.statePath(), u.lastPath()), os.RemoveAll(filepath.Join(releaseCache(), u.st.To)), u.sweep())
 	say("\nAssay %s is running. To look at the desks: cellctl up %s", u.st.To, u.c.Name)
+	if u.missing != "" {
+		say("But the cell lacks something, so not every desk may do all its work:\n%s", u.missing)
+	}
 	if len(u.st.Keys) > 0 {
 		say("One thing can wait: the checks on the forge have their own copy of the settings. Until it is new too, they count briefs with a risk as not verified.\n%s", u.copyHint())
 	}
@@ -591,7 +593,7 @@ func (u *upgrade) goBack() error {
 		}
 		u.st.Number, u.st.URL = 0, ""
 	}
-	u.st.Back = true
+	u.st.Back, u.agreed = true, true
 	if err := u.save(); err != nil {
 		return err
 	}

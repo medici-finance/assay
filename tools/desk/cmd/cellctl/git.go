@@ -277,7 +277,8 @@ func (c *Cell) worktreeViaDeskwt(role, session string) (string, bool) {
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
-		die("desk: deskwt role-init %s failed: %v — %s; boot STOPPED", role, err, ending(stderr.String(), 12))
+		fmt.Fprint(os.Stderr, stderr.String()) // `up` shows one line: the last says why
+		die("desk: deskwt role-init %s failed: %v — %s; boot STOPPED", role, err, ending(stderr.String(), 1))
 	}
 	lines := strings.Split(strings.TrimRight(string(out), "\n"), "\n")
 	last := strings.TrimSpace(lines[len(lines)-1])
