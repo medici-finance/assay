@@ -44,6 +44,51 @@ consumers:
   - "tools/desk/cmd/deskpr/deskpr.go: fixed-here (scanWrite maps the branch-diff finding through the index before reporting)"
   - "tools/desk/README.md: fixed-here (the deskpr row states what the refusal location names)"
 id: 69746756-158a-4edf-b128-117ea60e45ad
+files:
+    - tools/desk/internal/deskkit/outboundpush.go
+    - tools/desk/internal/deskkit/difflines_test.go
+    - tools/desk/cmd/deskpr/deskpr.go
+    - tools/desk/cmd/deskpr/difffinding_test.go
+    - tools/desk/cmd/deskpr/difffinding-mutations.json
+    - tools/desk/README.md
+checks:
+  - id: "1"
+    class: ci
+    run: 'cd tools/desk && go test ./internal/deskkit/ -run ''^TestDiffLineIndex'' -count=1 -v > "${TMPDIR:-/tmp}/dt62-idx.log" 2>&1 && grep -F -e ''--- PASS: TestDiffLineIndex '' "${TMPDIR:-/tmp}/dt62-idx.log" && grep -F -e ''--- PASS: TestDiffLineIndexStrips '' "${TMPDIR:-/tmp}/dt62-idx.log" && go test ./internal/deskkit/ -run ''^TestAddedLinesParity$'' -count=1 -v > "${TMPDIR:-/tmp}/dt62-par.log" 2>&1 && grep -F -e ''--- PASS: TestAddedLinesParity '' "${TMPDIR:-/tmp}/dt62-par.log"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: all three named PASS lines; the index numbers every side correctly, its added lines match the outbound reader's, and its stripped text is byte-identical to what deskpr scanned before
+  - id: "2"
+    class: ci
+    tags: [flow]
+    run: 'cd tools/desk && go test ./cmd/deskpr -run ''^TestDiffFinding'' -count=1 -v > "${TMPDIR:-/tmp}/dt62-find.log" 2>&1 && grep -F -e ''--- PASS: TestDiffFindingFileLine '' "${TMPDIR:-/tmp}/dt62-find.log" && grep -F -e ''--- PASS: TestDiffFindingVerdicts '' "${TMPDIR:-/tmp}/dt62-find.log"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: both named PASS lines; the refusal names the file, line and side, and the verdict is unchanged
+  - id: "3"
+    class: ci
+    tags: [mutation]
+    run: 'O=$(mktemp) && trap ''rm -f "$O"'' 0 && cd tools/desk && go run ./cmd/muhar -spec cmd/deskpr/difffinding-mutations.json > "$O" 2>&1 && grep -F -e ''Harness healthy: baseline GREEN, positive control CAUGHT.'' "$O" && grep -F -e ''Totals: 4 caught, 0 NOT CAUGHT, 0 could-not-mutate.'' "$O"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: all four mutants caught
+  - id: "4"
+    class: ci
+    tags: [neighbour]
+    run: 'cd tools/desk && test -f internal/deskkit/difflines_test.go && go test ./internal/deskkit/ -count=1 && go test ./cmd/deskpr -count=1 && go test ./cmd/muhar -run ''^TestSpecAnchorsLand$'' -count=1 -v > "${TMPDIR:-/tmp}/dt62-anch.log" 2>&1 && grep -F -e ''--- PASS: TestSpecAnchorsLand '' "${TMPDIR:-/tmp}/dt62-anch.log"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the outbound check's added-line tests, deskpr's remote-scan and override tests, and every mutation anchor still pass
+  - id: "5"
+    class: host
+    tags: [flow, dereference]
+    run: git merge-base --is-ancestor 6335d2d8e3cdaac8897d21f8603d99ff3a0edcae HEAD && test -f tools/desk/cmd/deskpr/difffinding_test.go && git cat-file -e "6335d2d8e3cdaac8897d21f8603d99ff3a0edcae:tools/desk/internal/deskkit/bodycheck.go" && git cat-file -e "6335d2d8e3cdaac8897d21f8603d99ff3a0edcae:tools/desk/internal/deskkit/structured.go" && git cat-file -e "6335d2d8e3cdaac8897d21f8603d99ff3a0edcae:tools/desk/internal/deskkit/testdata" && git diff --quiet "41aaa64abad93ce902e5024346dc5c90a93e8f85" "6335d2d8e3cdaac8897d21f8603d99ff3a0edcae" -- tools/desk/internal/deskkit/bodycheck.go tools/desk/internal/deskkit/structured.go tools/desk/internal/deskkit/testdata && echo "untouched by the delivery" && git cat-file -e "6335d2d8e3cdaac8897d21f8603d99ff3a0edcae:docs/streams/desk-tools/brief-62-diff-finding-file-line.md" && echo "follow-ups=$(git show "6335d2d8e3cdaac8897d21f8603d99ff3a0edcae:docs/streams/desk-tools/brief-62-diff-finding-file-line.md" | grep -c -e '[:] follow-up ')" && statusgen --root . --consumers --brief desk-tools/62 --delivery "6335d2d8e3cdaac8897d21f8603d99ff3a0edcae" --base "41aaa64abad93ce902e5024346dc5c90a93e8f85"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: untouched by the delivery}
+      - {kind: lines, op: contains, value: follow-ups=0}
+      - {kind: stdout, op: regex, value: '(?m)^summary: 2 corroborated, 0 disproved, 0 unchecked\b'}
+    text: the scanner and its fixtures are untouched, and deskpr and its README row are in the delivering diff
 ---
 
 # Brief 62 — Name the file, line and side of a branch-diff refusal
@@ -160,13 +205,6 @@ Default if no answer: option 1 after 2026-11-17. Neither option changes what is 
    entries to `fixed-here` in the implementation PR.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci | `cd tools/desk && go test ./internal/deskkit/ -run '^TestDiffLineIndex' -count=1 -v > "${TMPDIR:-/tmp}/dt62-idx.log" 2>&1 && grep -F -e '--- PASS: TestDiffLineIndex ' "${TMPDIR:-/tmp}/dt62-idx.log" && grep -F -e '--- PASS: TestDiffLineIndexStrips ' "${TMPDIR:-/tmp}/dt62-idx.log" && go test ./internal/deskkit/ -run '^TestAddedLinesParity$' -count=1 -v > "${TMPDIR:-/tmp}/dt62-par.log" 2>&1 && grep -F -e '--- PASS: TestAddedLinesParity ' "${TMPDIR:-/tmp}/dt62-par.log"` | exit 0; all three named PASS lines; the index numbers every side correctly, its added lines match the outbound reader's, and its stripped text is byte-identical to what deskpr scanned before |
-| 2 | check:ci +flow | `cd tools/desk && go test ./cmd/deskpr -run '^TestDiffFinding' -count=1 -v > "${TMPDIR:-/tmp}/dt62-find.log" 2>&1 && grep -F -e '--- PASS: TestDiffFindingFileLine ' "${TMPDIR:-/tmp}/dt62-find.log" && grep -F -e '--- PASS: TestDiffFindingVerdicts ' "${TMPDIR:-/tmp}/dt62-find.log"` | exit 0; both named PASS lines; the refusal names the file, line and side, and the verdict is unchanged |
-| 3 | check:ci +mutation | `O=$(mktemp) && trap 'rm -f "$O"' 0 && cd tools/desk && go run ./cmd/muhar -spec cmd/deskpr/difffinding-mutations.json > "$O" 2>&1 && grep -F -e 'Harness healthy: baseline GREEN, positive control CAUGHT.' "$O" && grep -F -e 'Totals: 4 caught, 0 NOT CAUGHT, 0 could-not-mutate.' "$O"` | exit 0; all four mutants caught |
-| 4 | check:ci +neighbour | `cd tools/desk && test -f internal/deskkit/difflines_test.go && go test ./internal/deskkit/ -count=1 && go test ./cmd/deskpr -count=1 && go test ./cmd/muhar -run '^TestSpecAnchorsLand$' -count=1 -v > "${TMPDIR:-/tmp}/dt62-anch.log" 2>&1 && grep -F -e '--- PASS: TestSpecAnchorsLand ' "${TMPDIR:-/tmp}/dt62-anch.log"` | exit 0; the outbound check's added-line tests, deskpr's remote-scan and override tests, and every mutation anchor still pass |
-| 5 | check +flow +dereference | `test -n "${DELIVERY_HEAD:-}" && test -n "${DELIVERY_BASE:-}" && test "$(git rev-parse HEAD)" = "$DELIVERY_HEAD" && git merge-base --is-ancestor "$DELIVERY_BASE" "$DELIVERY_HEAD" && git diff --quiet "$DELIVERY_BASE" "$DELIVERY_HEAD" -- tools/desk/internal/deskkit/bodycheck.go tools/desk/internal/deskkit/structured.go tools/desk/internal/deskkit/testdata && ! grep -q -e '[:] follow-up ' docs/streams/desk-tools/brief-62-diff-finding-file-line.md && o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desk-tools/62 --delivery "$DELIVERY_HEAD" --base "$DELIVERY_BASE" > "$o" 2>&1 && grep -F -e 'summary: 2 corroborated, 0 disproved, 0 unchecked' "$o"` | exit 0; the scanner and its fixtures are untouched, and deskpr and its README row are in the delivering diff |
 
 ## Evidence
 <!-- Independent verifier appends exact commands, outputs, source/run identity, date and runner. This authoring PR claims no future implementation test executed. -->
@@ -177,12 +215,6 @@ Independent post-merge verifier, not the implementer. Delivering PR #6766, merge
 
 Rows 1–4 ran in one admitted container-netns bracket (network none, read-only root and source mount, release-pinned runner image). The closed witness bytes follow verbatim. `--bracket-digest` on them reports `verdict=match span-lines=tree-digest:1,container-image:1,attestation:1`.
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestDiffLineIndex' -count=1 -v > "${TMPDIR:-/tmp}/dt62-idx.log" 2>&1 && grep -F -e '--- PASS: TestDiffLineIndex ' "${TMPDIR:-/tmp}/dt62-idx.log" && grep -F -e '--- PASS: TestDiffLineIndexStrips ' "${TMPDIR:-/tmp}/dt62-idx.log" && go test ./internal/deskkit/ -run '^TestAddedLinesParity$' -count=1 -v > "${TMPDIR:-/tmp}/dt62-par.log" 2>&1 && grep -F -e '--- PASS: TestAddedLinesParity ' "${TMPDIR:-/tmp}/dt62-par.log"` | pass exit=0 sandbox=container-netns | sha256:e8166d77ccd2 | 2026-11-18 | assay-verifier-app[bot] @ 10b5d50b7a4f (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=41aaa64abad9 red rc=1 · head=10b5d50b7a4f · delivering=6335d2d8e3cd |
-| 2 | `cd tools/desk && go test ./cmd/deskpr -run '^TestDiffFinding' -count=1 -v > "${TMPDIR:-/tmp}/dt62-find.log" 2>&1 && grep -F -e '--- PASS: TestDiffFindingFileLine ' "${TMPDIR:-/tmp}/dt62-find.log" && grep -F -e '--- PASS: TestDiffFindingVerdicts ' "${TMPDIR:-/tmp}/dt62-find.log"` | pass exit=0 sandbox=container-netns | sha256:a8ad99f38ff6 | 2026-11-18 | assay-verifier-app[bot] @ 10b5d50b7a4f (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=41aaa64abad9 red rc=1 · head=10b5d50b7a4f · delivering=6335d2d8e3cd |
-| 3 | `O=$(mktemp) && trap 'rm -f "$O"' 0 && cd tools/desk && go run ./cmd/muhar -spec cmd/deskpr/difffinding-mutations.json > "$O" 2>&1 && grep -F -e 'Harness healthy: baseline GREEN, positive control CAUGHT.' "$O" && grep -F -e 'Totals: 4 caught, 0 NOT CAUGHT, 0 could-not-mutate.' "$O"` | fail exit=1 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-18 | assay-verifier-app[bot] @ 10b5d50b7a4f (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=41aaa64abad9 red rc=1 · head=10b5d50b7a4f · delivering=6335d2d8e3cd |
-| 4 | `cd tools/desk && test -f internal/deskkit/difflines_test.go && go test ./internal/deskkit/ -count=1 && go test ./cmd/deskpr -count=1 && go test ./cmd/muhar -run '^TestSpecAnchorsLand$' -count=1 -v > "${TMPDIR:-/tmp}/dt62-anch.log" 2>&1 && grep -F -e '--- PASS: TestSpecAnchorsLand ' "${TMPDIR:-/tmp}/dt62-anch.log"` | fail exit=1 sandbox=container-netns | sha256:e9df66579ca6 | 2026-11-18 | assay-verifier-app[bot] @ 10b5d50b7a4f (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=41aaa64abad9 red rc=1 · head=10b5d50b7a4f · delivering=6335d2d8e3cd |
 Tree-Digest: sha256:770bbc0b6ff600a8be94b7502ecee59b1266bd1562c594b0b2dbbfb8d346b86a
 Container-Image: sha256:c67baa7a3c8ba3d514128f31340489146525a50c29ebb641a68899c650d354a1
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
@@ -195,9 +227,6 @@ Row 5 is host-only (it reads git history). It ran no command. `statusgen verifyr
 statusgen verifyrun: --fail-first: --delivering-commit "6335d2d8e3cdaac8897d21f8603d99ff3a0edcae" is refused: it cannot be read through the library read path (native discovery/config/shallow environment profile): GIT_CONFIG_COUNT is set in the environment, which selects a native Git profile the library does not qualify; unset it (with any GIT_CONFIG_KEY_<n>/GIT_CONFIG_VALUE_<n> it carries) and re-run
 ```
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 5 | see Verify row 5 | could-not-run: tool refusal before the row ran (rc=2); the declared verifier Git environment sets GIT_CONFIG_COUNT=0, which the fail-first library read path refuses | none | 2026-11-18 | assay-verifier-app[bot] @ 10b5d50b7a4f (host) (on-behalf-of human:ian) | unproven: not run |
 
 This is the open class #6851. The declared row environment was not changed to get past the refusal. Row 5's definition also has a separate defect, independent of the refusal. Its guard requires `HEAD = DELIVERY_HEAD`, so post-merge DELIVERY_HEAD has to be the verified source, not the delivering merge. Its `git diff --quiet DELIVERY_BASE DELIVERY_HEAD -- <scanner and fixtures>` then also covers later main commits that changed the scanner. Those commits are unrelated to this delivery. So the row cannot express "untouched by the delivering diff" after merge (compare the class #6099). Static reading aid, not evidence: the delivering diff 41aaa64..6335d2d8 does not list the scanner, the structured-body module or the deskkit fixtures.
 

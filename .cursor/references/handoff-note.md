@@ -4,8 +4,8 @@
 <!-- assay:harnesslint non-matrix-reference — harness-neutral handoff record shape written on a cell drain and read at boot, not a per-harness capability binding -->
 
 `cellctl drain <cell>` pauses a cell's roles, waits for each to go idle, and then stops them.
-Before a role is stopped, the drain waits (bounded by `--handoff-wait`, 60s by default) for
-that desk to write its **handoff record**. The next session for the role reads the record at
+Before a role is stopped, the drain waits (up to `--handoff-wait`, 60s by default, and never past
+the drain's own `--timeout`) for that desk to write its **handoff record**. The next session for the role reads the record at
 boot, before its first sweep. The record exists so that a terminal or an agent chat is never the
 only memory of what a desk was doing.
 

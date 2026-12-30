@@ -36,6 +36,143 @@ consumers:
   - "durable coordination store (workflow/store): follow-up graph-execution/19 (non-CI R2 amendment, 2026-10-13; keys its records on this contract)"
   - "runtime controller: out-of-scope (the non-CI R5 follow-up consumes this contract; see the amendment manifest)"
 id: fefddc8e-4cd2-4438-8c26-965b24ffd5dc
+files:
+    - spec/verification-domain-v1.md
+    - schemas/verification-domain-v1.json
+    - statusgen/domain/
+    - statusgen/testdata/domain/
+    - statusgen/internal/testschema/schema.go
+    - statusgen/contexthandoff/jsonschema_test.go
+    - docs/contracts.md
+    - docs/lifecycle.md
+    - docs/streams/desktools-v2/cli-migration.json
+    - changelog/k8s-verifier-domain-contracts.md
+    - tools/desk/cmd/deskwt/maintenancecustody_unix_test.go
+checks:
+  - id: "2"
+    class: ci
+    tags: [mutation]
+    run: cd statusgen && GOWORK=off go test ./gate -run '^(TestUnknownNeverPasses|TestMissingEvidenceIsNamedAsUnread|TestPassIsBoundToCheckAndCode)$' -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestUnknownNeverPasses \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestMissingEvidenceIsNamedAsUnread \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestPassIsBoundToCheckAndCode \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestPassIsBoundToCheckAndCode/only_some_checks \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestPassIsBoundToCheckAndCode/a_pass,_then_a_run_nobody_could_read \('}
+    text: 'named PASS; a brief is held when a required answer is missing and when it could not be read; mutation: treat could-not-check as present — the test must fail'
+  - id: "3"
+    class: ci
+    tags: [flow, mutation]
+    run: |-
+      d=$(mktemp -d) || exit 1; trap 'rm -rf "$d"' 0; cd statusgen || exit 1
+      cat > "$d/x.go" <<'EOF'
+      package domain
+
+      import (
+      	"strings"
+      	"testing"
+      )
+
+      func TestAcceptanceBindsTheWholeCandidate(t *testing.T) {
+      	c, sum := strings.Repeat("a", 40), "sha256:"+strings.Repeat("a", 64)
+      	for name, edit := range map[string]func(*Candidate){
+      		"repository":  func(x *Candidate) { x.Repository = "example-org/other" },
+      		"base-commit": func(x *Candidate) { x.BaseCommit = c },
+      		"base-tree":   func(x *Candidate) { x.BaseTree = c },
+      		"commit":      func(x *Candidate) { x.Commit = c },
+      		"tree":        func(x *Candidate) { x.Tree = c },
+      		"manifest":    func(x *Candidate) { x.ManifestDigest = sum },
+      	} {
+      		t.Run(name, func(t *testing.T) {
+      			r, a := currentAssessment(t)
+      			if err := a.CheckCurrent(r); err != nil {
+      				t.Fatal(err)
+      			}
+      			edit(&r.Candidate)
+      			a.Candidate = r.Candidate
+      			requireCode(t, a.CheckCurrent(r), "candidate-mismatch")
+      		})
+      	}
+      	r, a := currentAssessment(t)
+      	a.Work.Brief = "example:other:build:07"
+      	requireCode(t, a.CheckCurrent(r), "assessment-subject")
+      }
+      EOF
+      test ! -e domain/zz_binds_test.go || exit 1
+      printf '{"Replace": {"%s": "%s"}}' "$PWD/domain/zz_binds_test.go" "$d/x.go" > "$d/overlay"
+      GOWORK=off go test -overlay "$d/overlay" ./domain -run '^(TestAcceptanceBindsTheWholeCandidate|TestAssessmentIsOfThisSubject)$' -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestAcceptanceBindsTheWholeCandidate \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestAcceptanceBindsTheWholeCandidate/repository \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestAcceptanceBindsTheWholeCandidate/base-commit \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestAcceptanceBindsTheWholeCandidate/base-tree \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestAcceptanceBindsTheWholeCandidate/commit \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestAcceptanceBindsTheWholeCandidate/tree \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestAcceptanceBindsTheWholeCandidate/manifest \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestAssessmentIsOfThisSubject \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestAssessmentIsOfThisSubject/assessment-acceptance#01 \('}
+    text: 'named PASS; acceptance bound to candidate A is refused for candidate B when any one of repository, base commit, base tree, commit, tree or manifest differs; mutation: compare branch names instead of commit and tree — the test must fail'
+  - id: "4"
+    class: ci
+    tags: [mutation]
+    run: |-
+      d=$(mktemp -d) || exit 1; trap 'rm -rf "$d"' 0
+      (cd statusgen && GOWORK=off go build -o "$d/sg" .) || exit 1
+      s="$d/r/docs/streams"; mkdir -p "$d/h/.config/assay" "$s/dp/records/01" && : > "$s/dp/records/01/import.jsonl" || exit 1
+      (umask 077; echo '# nobody is trusted' > "$d/h/.config/assay/roster.env")
+      echo '# Spec' > "$d/r/docs/spec.md"; echo old > "$d/r/STATUS.md"
+      printf '%s\n' 'schema: graph-repos-v1' 'cell: acme' 'repos:' '  app: {cell: acme, repo: acme/app}' > "$s/graph-repos.yaml"
+      printf '%s\n' --- 'stream: dp' 'title: Made up' 'serves: app' 'status: active' 'priority: P1' 'repo: acme/app' 'board: generated' --- '# Made up' '' '<!-- statusgen:briefs:begin -->' '<!-- statusgen:briefs:end -->' > "$s/dp/README.md"
+      brief() { printf '%s\n' --- 'schema: brief-v2' "brief: acme:app:dp:$1" "title: Part $1" 'authored: 2026-12-01' 'wave: 1' 'effort: S' 'gate: model' 'risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}' 'risk-why: nothing here can hurt' 'exec-tier: any' 'value: med' 'issues: []' 'depends: []' 'unblocks: []' 'outcome: none' 'sources: ["docs/spec.md"]' 'checks:' '  - {id: c1, class: ci, run: "test -f src/a.txt", expect: [{kind: exit, value: "0"}]}' > "$s/dp/brief-$1-x.md"; f="$s/dp/brief-$1-x.md"; shift; printf '%s\n' "$@" --- '# Made up' >> "$f"; }
+      brief 01; brief 02; brief 03
+      sed 's|^depends: .*|depends: [dp/01]|' "$s/dp/brief-02-x.md" > "$d/x" && cat "$d/x" > "$s/dp/brief-02-x.md"
+      echo '{"v":1,"kind":"state","brief":"dp/01","at":"2026-12-01T00:00:00Z","by":{},"basis":"imported","state":{"to":"withdrawn"}}' > "$s/dp/records/01/import.jsonl"
+      git init -q -b main "$d/r" && git -C "$d/r" config remote.origin.url https://github.com/acme/app.git && git -C "$d/r" config "url.$d/r.insteadOf" https://github.com/acme/app.git && git -C "$d/r" add -A && git -C "$d/r" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -qm start || exit 1
+      env HOME="$d/h" "$d/sg" --root "$d/r" --eligibility || exit 1
+      cd statusgen && GOWORK=off go test ./gate -run '^(TestHonestPaths|TestReviewMustBeIndependentAndCurrent)$' -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestHonestPaths \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestReviewMustBeIndependentAndCurrent \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestReviewMustBeIndependentAndCurrent/typed_as_an_event \('}
+      - {kind: lines, op: contains, value: dp/02  held  held by dp/01(unsatisfied)}
+      - {kind: lines, op: contains, value: dp/03  eligible}
+    text: 'named PASS; a brief whose checks pass is not done without a review or a person''s word, and withdrawing one never counts as its acceptance: work that waits for it stays held; mutation: derive acceptance from execution success — the test must fail'
+  - id: "5"
+    class: ci
+    tags: [mutation]
+    run: cd statusgen && GOWORK=off go test ./gate ./fact ./domain -run '^(TestAssessmentIsOfThisSubject|TestPassIsBoundToCheckAndCode|TestARunIsBoundToTheLatestDelivery|TestReduceAfterAnEdit)$' -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestAssessmentIsOfThisSubject \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestAssessmentIsOfThisSubject/stale-generation \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestAssessmentIsOfThisSubject/stale-generation#01 \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestPassIsBoundToCheckAndCode \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestPassIsBoundToCheckAndCode/the_delivery_before_the_latest \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestPassIsBoundToCheckAndCode/another_version_of_the_check \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestARunIsBoundToTheLatestDelivery \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestARunIsBoundToTheLatestDelivery/a_run_on_the_follow-up_that_landed_first \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestReduceAfterAnEdit \('}
+    text: 'named PASS; a result recorded at an older reevaluation generation is refused as current, and so is one from before the latest delivery or from before the check changed; mutation: skip the generation comparison — the test must fail'
+  - id: "7"
+    class: ci
+    tags: [mutation]
+    run: (cd statusgen && name=$(GOWORK=off go list -f '{{.Name}}' ./domain/) && test "$name" = domain && bad=$(GOWORK=off go list -f '{{range .Imports}}{{if or (eq . "os") (eq . "os/exec") (eq . "net") (eq . "net/http") (eq . "syscall") (eq . "io/ioutil") (eq . "path/filepath")}}{{.}} {{end}}{{end}}' ./domain/) && test -z "$bad")
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'the package exists and imports no filesystem, process or network package; mutation: add an `os` import to the package — the row must fail'
+  - id: "10"
+    class: host
+    tags: [flow]
+    run: test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && statusgen --root . --consumers --brief graph-execution/28 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: only for the named landed delivery and its actual first parent; record exact corroborated/disproved/unchecked counts, 0 disproved; unchecked required candidate-workspace, regression-adapter and durable-store consumers stay held; the unchanged evaluator and deferred runtime-controller exclusions remain reviewer judgments, and omitted consumers remain a review obligation
+  - id: Q1
+    class: model
+    target: Does every refusal of these records have a test that fails when the refusal is switched off? A good answer switches off each refusal in turn and names its test.
 ---
 
 # Brief 28 — Verifier domain contracts with qualified identities and candidate-bound acceptance
@@ -225,18 +362,6 @@ and resolve unchecked required consumers separately; zero disproofs alone is not
 flow coverage. A pre-merge PR-range check is local sanity only and is not row-10 delivery
 evidence. The writer of this brief does not assert post-merge verification here.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestDomainPathIsNotIdentity$" ./domain/ > "$out" && grep -F -- "--- PASS: TestDomainPathIsNotIdentity " "$out")` | exit 0; named PASS; a renamed brief file keeps its qualified identity and two files claiming one identity are refused; mutation: derive identity from the file path — the test must fail |
-| 2 | check:ci +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestDomainMissingFactHolds$" ./domain/ > "$out" && grep -F -- "--- PASS: TestDomainMissingFactHolds " "$out")` | exit 0; named PASS; missing and could-not-check required facts both hold; mutation: treat could-not-check as present — the test must fail |
-| 3 | check:ci +flow +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestDomainAcceptanceBindsCandidate$" ./domain/ > "$out" && grep -F -- "--- PASS: TestDomainAcceptanceBindsCandidate " "$out")` | exit 0; named PASS; acceptance bound to candidate A is refused for candidate B with the same branch name; mutation: compare branch names instead of commit and tree — the test must fail |
-| 4 | check:ci +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestDomainExecutionIsNotAcceptance$" ./domain/ > "$out" && grep -F -- "--- PASS: TestDomainExecutionIsNotAcceptance " "$out")` | exit 0; named PASS; a succeeded execution with no acceptance record stays unaccepted, and retirement never implies acceptance; mutation: derive acceptance from execution success — the test must fail |
-| 5 | check:ci +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestDomainReevaluationGeneration$" ./domain/ > "$out" && grep -F -- "--- PASS: TestDomainReevaluationGeneration " "$out")` | exit 0; named PASS; a result recorded at an older reevaluation generation is refused as current; mutation: skip the generation comparison — the test must fail |
-| 6 | check:ci +flow +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestDomainEvaluationSeam$" ./domain/ > "$out" && grep -F -- "--- PASS: TestDomainEvaluationSeam " "$out")` | exit 0; named PASS; `Assess` drives the real `statusgen/evaluation` functions on frozen fixtures, the result names `evaluation.CurrentIdentity()`, and a witness at a different revision holds; mutation: map the candidate commit into the evaluator in place of the tree revision — the test must fail |
-| 7 | check:ci +mutation | `(cd statusgen && name=$(GOWORK=off go list -f '{{.Name}}' ./domain/) && test "$name" = domain && bad=$(GOWORK=off go list -f '{{range .Imports}}{{if or (eq . "os") (eq . "os/exec") (eq . "net") (eq . "net/http") (eq . "syscall") (eq . "io/ioutil") (eq . "path/filepath")}}{{.}} {{end}}{{end}}' ./domain/) && test -z "$bad")` | exit 0; the package exists and imports no filesystem, process or network package; mutation: add an `os` import to the package — the row must fail |
-| 8 | check:ci +dereference | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestDomainSchemaFixtures$" ./domain/ > "$out" && grep -F -- "--- PASS: TestDomainSchemaFixtures " "$out")` | exit 0; named PASS; every fixture under `statusgen/testdata/domain/` (planned) validates (positive) or is refused (negative) against `schemas/verification-domain-v1.json` (planned), and the spec names each schema record |
-| 9 | check:ci +flow +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestDomainStageSeparation$" ./domain/ > "$out" && grep -Fq -- "--- PASS: TestDomainStageSeparation " "$out")` | exit 0; named PASS; the three stage combinations remain distinct; mutation: map execution success directly to accepted — the test fails |
-| 10 | check +flow | `test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && statusgen --root . --consumers --brief graph-execution/28 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"` | exit 0 only for the named landed delivery and its actual first parent; record exact corroborated/disproved/unchecked counts, 0 disproved; unchecked required candidate-workspace, regression-adapter and durable-store consumers stay held; the unchanged evaluator and deferred runtime-controller exclusions remain reviewer judgments, and omitted consumers remain a review obligation |
 
 ## Pre-mortem
 
@@ -268,18 +393,6 @@ Native deskpathguard rederive against that immutable baseline exited 0: original
 
 Command preflight found rows 1–9 require check:ci network-off execution through Linux unshare. This host is Darwin, so those exact rows and their required mutation controls cannot run in the installed envelope. No alternate sandbox, container, selector or direct go-test run was substituted. The required native witness was executed as `statusgen verifyrun --root . --brief docs/streams/graph-execution/brief-28-verifier-domain-contracts.md --fail-first --base 0580e0a02df8dce18bd2d65359225e49d525bcd6 --dry-run` and exited 2. It printed the following witness; --dry-run did not append it. The captured table is preserved here with row 10's original native pass classification explicitly corrected to its independently rederived supplemental disposition. Native fail-first reports no risk-bearing row selected by its tag predicate; all base cells are not-selected. That statement does not establish any mutation kill or red-at-base evidence.
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestDomainPathIsNotIdentity$" ./domain/ > "$out" && grep -F -- "--- PASS: TestDomainPathIsNotIdentity " "$out")` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-21 | assay-verifier-app[bot] @ a62c2a851c52 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=a62c2a851c52 |
-| 2 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestDomainMissingFactHolds$" ./domain/ > "$out" && grep -F -- "--- PASS: TestDomainMissingFactHolds " "$out")` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-21 | assay-verifier-app[bot] @ a62c2a851c52 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=a62c2a851c52 |
-| 3 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestDomainAcceptanceBindsCandidate$" ./domain/ > "$out" && grep -F -- "--- PASS: TestDomainAcceptanceBindsCandidate " "$out")` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-21 | assay-verifier-app[bot] @ a62c2a851c52 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=a62c2a851c52 |
-| 4 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestDomainExecutionIsNotAcceptance$" ./domain/ > "$out" && grep -F -- "--- PASS: TestDomainExecutionIsNotAcceptance " "$out")` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-21 | assay-verifier-app[bot] @ a62c2a851c52 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=a62c2a851c52 |
-| 5 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestDomainReevaluationGeneration$" ./domain/ > "$out" && grep -F -- "--- PASS: TestDomainReevaluationGeneration " "$out")` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-21 | assay-verifier-app[bot] @ a62c2a851c52 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=a62c2a851c52 |
-| 6 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestDomainEvaluationSeam$" ./domain/ > "$out" && grep -F -- "--- PASS: TestDomainEvaluationSeam " "$out")` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-21 | assay-verifier-app[bot] @ a62c2a851c52 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=a62c2a851c52 |
-| 7 | `(cd statusgen && name=$(GOWORK=off go list -f '{{.Name}}' ./domain/) && test "$name" = domain && bad=$(GOWORK=off go list -f '{{range .Imports}}{{if or (eq . "os") (eq . "os/exec") (eq . "net") (eq . "net/http") (eq . "syscall") (eq . "io/ioutil") (eq . "path/filepath")}}{{.}} {{end}}{{end}}' ./domain/) && test -z "$bad")` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-21 | assay-verifier-app[bot] @ a62c2a851c52 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=a62c2a851c52 |
-| 8 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestDomainSchemaFixtures$" ./domain/ > "$out" && grep -F -- "--- PASS: TestDomainSchemaFixtures " "$out")` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-21 | assay-verifier-app[bot] @ a62c2a851c52 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=a62c2a851c52 |
-| 9 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestDomainStageSeparation$" ./domain/ > "$out" && grep -Fq -- "--- PASS: TestDomainStageSeparation " "$out")` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-21 | assay-verifier-app[bot] @ a62c2a851c52 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=a62c2a851c52 |
-| 10 | `test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && statusgen --root . --consumers --brief graph-execution/28 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"` | author-added; execution exit=0 sandbox=none; no acceptance credit | sha256:dc7c78017bbe | 2026-10-21 | assay-verifier-app[bot] @ a62c2a851c52 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=a62c2a851c52 |
 
 Row10's exact command also ran directly at the observed source, exited 0, and printed: `summary: 10 corroborated, 0 disproved, 2 unchecked, 0 brief(s) claiming nothing`. It checked the immutable delivered snapshot 0580e0a02df8dce18bd2d65359225e49d525bcd6..3ced448e5ff83c6fbbd2a7c08d6d4b9dc6e2fdaf. All 12 declared consumers are accounted for: seven fixed-here paths corroborated; /23,/29,/19 follow-up ownership corroborated; unchanged evaluation and deferred runtime-controller exclusions remain two unchecked reviewer judgments. Ownership corroboration does not show the three required downstream implementations import/use this contract. Those actual consumption obligations remain held. Workflow candidate spec and workflow/store are absent at this source; /29 remains planned in its owning brief. Zero disproofs is insufficient for complete flow coverage. Fresh issue read confirms medici-finance/assay#3731 remains the row 10 wording advisory; its older synthetic counts are not this run's counts. Disposition added 2026-10-26: these downstream actual-use obligations are deferred to graph-execution/23, graph-execution/29 and graph-execution/19 by the approved local-acceptance boundary (medici-finance/assay#4452); this does not discharge them.
 
@@ -322,18 +435,6 @@ Original table: at the delivery base the Verify table has 9 rows. Rows 1–9 at 
 
 Execution envelope: the check:ci class requires network-off execution, and this Darwin host has no unshare. Rows 1–9 therefore ran in a local Linux container (golang 1.27.2 based image, linux/arm64) started with --network none; only loopback and a down tunnel interface were present. The worktree was mounted read-only and the host module cache read-only. The commands were extracted verbatim from the brief and each ran in a fresh bash at the repo root. Separately, statusgen verifyrun --sandbox container-netns --dry-run (built from the observed source, version dev) ran on a depth-1 copy of the same commit, which has the same tree as the home, inside the same --network none container. That witness reported rows 1–9 as "pass exit=0 sandbox=container-netns". Its row 10 exit 1 is an artifact of the copy: the delivery env vars were not set there and the depth-1 copy has no delivery objects. Row 10 is class check (not check:ci) and its result below comes from the host, which has the full object store.
 
-| # | Command | Expect | Observed | Date | Runner |
-|---|---|---|---|---|---|
-| 1 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestDomainPathIsNotIdentity$" ./domain/ > "$out" && grep -F -- "--- PASS: TestDomainPathIsNotIdentity " "$out")` | exit 0; named PASS; mutation (identity from path) turns it red | exit 0; printed "--- PASS: TestDomainPathIsNotIdentity (0.00s)"; mutation path-identity (key := item.Path + q.String()) KILLED with --- FAIL: TestDomainPathIsNotIdentity | 2026-10-21 | assay-verifier-app[bot] @ 1f0b54e745d84a9f58d15f5d4bb2f9e84a5b52a1 (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 2 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestDomainMissingFactHolds$" ./domain/ > "$out" && grep -F -- "--- PASS: TestDomainMissingFactHolds " "$out")` | exit 0; named PASS; mutation (could-not-check treated as present) turns it red | exit 0; printed "--- PASS: TestDomainMissingFactHolds (0.00s)"; mutation unknown-fact KILLED with --- FAIL: TestDomainMissingFactHolds | 2026-10-21 | assay-verifier-app[bot] @ 1f0b54e745d84a9f58d15f5d4bb2f9e84a5b52a1 (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 3 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestDomainAcceptanceBindsCandidate$" ./domain/ > "$out" && grep -F -- "--- PASS: TestDomainAcceptanceBindsCandidate " "$out")` | exit 0; named PASS; mutation (compare locator instead of commit and tree) turns it red | exit 0; printed "--- PASS: TestDomainAcceptanceBindsCandidate (0.00s)"; in-tree mutation candidate-binding (repository-only compare) KILLED; independent mutation comparing repository, base and manifest but not commit and tree: row exit 1, subtests commit and tree FAIL | 2026-10-21 | assay-verifier-app[bot] @ 1f0b54e745d84a9f58d15f5d4bb2f9e84a5b52a1 (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 4 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestDomainExecutionIsNotAcceptance$" ./domain/ > "$out" && grep -F -- "--- PASS: TestDomainExecutionIsNotAcceptance " "$out")` | exit 0; named PASS; mutation (acceptance from execution success) turns it red | exit 0; printed "--- PASS: TestDomainExecutionIsNotAcceptance (0.00s)"; mutation success-acceptance KILLED with --- FAIL: TestDomainExecutionIsNotAcceptance | 2026-10-21 | assay-verifier-app[bot] @ 1f0b54e745d84a9f58d15f5d4bb2f9e84a5b52a1 (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 5 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestDomainReevaluationGeneration$" ./domain/ > "$out" && grep -F -- "--- PASS: TestDomainReevaluationGeneration " "$out")` | exit 0; named PASS; mutation (skip generation comparison) turns it red | exit 0; printed "--- PASS: TestDomainReevaluationGeneration (0.00s)"; mutation generation (all three comparisons disabled) KILLED with --- FAIL: TestDomainReevaluationGeneration | 2026-10-21 | assay-verifier-app[bot] @ 1f0b54e745d84a9f58d15f5d4bb2f9e84a5b52a1 (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 6 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestDomainEvaluationSeam$" ./domain/ > "$out" && grep -F -- "--- PASS: TestDomainEvaluationSeam " "$out")` | exit 0; named PASS; real evaluator seam; mutation (commit in place of tree revision) turns it red | exit 0; printed "--- PASS: TestDomainEvaluationSeam (0.00s)"; mutation commit-for-tree KILLED with --- FAIL: TestDomainEvaluationSeam | 2026-10-21 | assay-verifier-app[bot] @ 1f0b54e745d84a9f58d15f5d4bb2f9e84a5b52a1 (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 7 | `(cd statusgen && name=$(GOWORK=off go list -f '{{.Name}}' ./domain/) && test "$name" = domain && bad=$(GOWORK=off go list -f '{{range .Imports}}{{if or (eq . "os") (eq . "os/exec") (eq . "net") (eq . "net/http") (eq . "syscall") (eq . "io/ioutil") (eq . "path/filepath")}}{{.}} {{end}}{{end}}' ./domain/) && test -z "$bad")` | exit 0; package exists with no effect imports; mutation (add os import) makes the row fail | exit 0, no output; independent mutation (planted package-domain file importing os, in a scratch copy) made the exact row exit 1; in-tree effect-import mutation also KILLED TestDomainPureImports | 2026-10-21 | assay-verifier-app[bot] @ 1f0b54e745d84a9f58d15f5d4bb2f9e84a5b52a1 (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 8 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestDomainSchemaFixtures$" ./domain/ > "$out" && grep -F -- "--- PASS: TestDomainSchemaFixtures " "$out")` | exit 0; named PASS; every fixture validates or is refused against the schema | exit 0; printed "--- PASS: TestDomainSchemaFixtures (0.01s)"; schema-open mutation (additionalProperties true) KILLED with --- FAIL: TestDomainSchemaFixtures | 2026-10-21 | assay-verifier-app[bot] @ 1f0b54e745d84a9f58d15f5d4bb2f9e84a5b52a1 (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 9 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestDomainStageSeparation$" ./domain/ > "$out" && grep -Fq -- "--- PASS: TestDomainStageSeparation " "$out")` | exit 0; named PASS; three stage combinations distinct; mutation (execution success to accepted) turns it red | exit 0 (grep -q, silent); verifyrun witness "pass exit=0 sandbox=container-netns"; mutation stage-conflation KILLED with --- FAIL: TestDomainStageSeparation | 2026-10-21 | assay-verifier-app[bot] @ 1f0b54e745d84a9f58d15f5d4bb2f9e84a5b52a1 (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 10 | `test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && statusgen --root . --consumers --brief graph-execution/28 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"` | exit 0 for the landed delivery and its first parent; exact counts; 0 disproved | author-added, no acceptance credit; host run with ASSAY_DELIVERY_SHA=3ced448e5ff83c6fbbd2a7c08d6d4b9dc6e2fdaf and ASSAY_DELIVERY_BASE_SHA=0580e0a02df8dce18bd2d65359225e49d525bcd6: exit 0; "summary: 10 corroborated, 0 disproved, 2 unchecked, 0 brief(s) claiming nothing" | 2026-10-21 | assay-verifier-app[bot] @ 1f0b54e745d84a9f58d15f5d4bb2f9e84a5b52a1 (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
 
 Mutation controls: the in-tree offline runner (python3 -I statusgen/domain/mutate.py, network-off container) exited 0 and printed KILLED for all 11 mutations. It copies its inputs into its own temporary directory: path-identity, unknown-fact, candidate-binding, success-acceptance, generation, commit-for-tree, stage-conflation, effect-import, schema-open, schema-drift and canonical-order. Each failed its named test, and none was a build failure. Two further mutations were independent of the runner and were applied to a scratch copy in a fresh temporary dir. The first planted an os import, which made the exact row 7 command exit 1. The second dropped commit and tree from the candidate equality while keeping repository, base and manifest; the exact row 3 command exited 1, with commit and tree subtests FAIL. The brief's row 3 wording ("branch names") has no direct field in the record. The candidate carries no branch, and the test comments that the record cannot express that mutable locator. The independent mutation is the faithful translation: compare everything except the frozen commit and tree.
 
@@ -364,25 +465,11 @@ Acceptance boundary: per the driver ruling recorded in this brief's Context (htt
 
 Runner class: local container, `--network none`. Rows 1–9 (check:ci) ran inside a closed admission bracket: `statusgen verifyrun --open-bracket` on the host, then `statusgen verifyrun --sandbox=container-netns --rows 1,2,3,4,5,6,7,8,9` inside the container, then `statusgen verifyrun --close-bracket` on the host, with no edit to the home between the steps. The image is the published verify-runner v1.0.60 image, run by digest (ghcr.io/medici-finance/verify-runner@sha256:4cb3f129e71ff220b62995c587fd4716e2c73c81267bc583df3f544f6fdd5ae3; linux/amd64, Debian 12, go1.27.2, its own installed statusgen v1.0.60, the same release as the host's), under the engine's default seccomp profile with no added privileges. `<home>` was bind-mounted read-only at its own path, the module cache (filled on the host from the observed source) read-only, the admission receipt read-only; the only writable mount was a new directory for the witness file. GOPROXY=off, GOFLAGS=-mod=readonly, GOTOOLCHAIN=local, KUBECONFIG=/dev/null. The container's admission step recomputed the mounted home's tree digest and matched the value the host recorded at the open step. Row 10 needs git history, so it ran on the host with `statusgen verifyrun --rows 10`, with ASSAY_DELIVERY_SHA=3ced448e5ff83c6fbbd2a7c08d6d4b9dc6e2fdaf and ASSAY_DELIVERY_BASE_SHA=0580e0a02df8dce18bd2d65359225e49d525bcd6 (the actual first parent of the merge of #3728, an ancestor of the observed source). The two selections are disjoint and together cover the table.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestDomainPathIsNotIdentity$" ./domain/ > "$out" && grep -F -- "--- PASS: TestDomainPathIsNotIdentity " "$out")` | pass exit=0 sandbox=container-netns | sha256:30640e44a49b | 2026-10-25 | assay-verifier-app[bot] @ c5d83e122127 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestDomainMissingFactHolds$" ./domain/ > "$out" && grep -F -- "--- PASS: TestDomainMissingFactHolds " "$out")` | pass exit=0 sandbox=container-netns | sha256:9ea43021c397 | 2026-10-25 | assay-verifier-app[bot] @ c5d83e122127 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestDomainAcceptanceBindsCandidate$" ./domain/ > "$out" && grep -F -- "--- PASS: TestDomainAcceptanceBindsCandidate " "$out")` | pass exit=0 sandbox=container-netns | sha256:762acb9363ef | 2026-10-25 | assay-verifier-app[bot] @ c5d83e122127 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestDomainExecutionIsNotAcceptance$" ./domain/ > "$out" && grep -F -- "--- PASS: TestDomainExecutionIsNotAcceptance " "$out")` | pass exit=0 sandbox=container-netns | sha256:95d989fc9be8 | 2026-10-25 | assay-verifier-app[bot] @ c5d83e122127 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestDomainReevaluationGeneration$" ./domain/ > "$out" && grep -F -- "--- PASS: TestDomainReevaluationGeneration " "$out")` | pass exit=0 sandbox=container-netns | sha256:17238e0eb24d | 2026-10-25 | assay-verifier-app[bot] @ c5d83e122127 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestDomainEvaluationSeam$" ./domain/ > "$out" && grep -F -- "--- PASS: TestDomainEvaluationSeam " "$out")` | pass exit=0 sandbox=container-netns | sha256:2ba2a5fd8c3e | 2026-10-25 | assay-verifier-app[bot] @ c5d83e122127 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `(cd statusgen && name=$(GOWORK=off go list -f '{{.Name}}' ./domain/) && test "$name" = domain && bad=$(GOWORK=off go list -f '{{range .Imports}}{{if or (eq . "os") (eq . "os/exec") (eq . "net") (eq . "net/http") (eq . "syscall") (eq . "io/ioutil") (eq . "path/filepath")}}{{.}} {{end}}{{end}}' ./domain/) && test -z "$bad")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-25 | assay-verifier-app[bot] @ c5d83e122127 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestDomainSchemaFixtures$" ./domain/ > "$out" && grep -F -- "--- PASS: TestDomainSchemaFixtures " "$out")` | pass exit=0 sandbox=container-netns | sha256:e1ecf4456a55 | 2026-10-25 | assay-verifier-app[bot] @ c5d83e122127 (on-behalf-of human:ian) (forge-identity) |
-| 9 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestDomainStageSeparation$" ./domain/ > "$out" && grep -Fq -- "--- PASS: TestDomainStageSeparation " "$out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-25 | assay-verifier-app[bot] @ c5d83e122127 (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:e13c2aa24cd418b72b9939cd7ab753e7a3b111c16fb6515c16037a239c06ec60
 Container-Image: sha256:4cb3f129e71ff220b62995c587fd4716e2c73c81267bc583df3f544f6fdd5ae3
 Verification-Attestation: medici-finance/assay#4458 run=237ac90d704d15f6b3d7d2f2a0b056b487587659b12ff7f3cd44e8d05b19fea1 source=c5d83e12212768fbc9f92b2d66d1399ec5526ffb brief=docs/streams/graph-execution/brief-28-verifier-domain-contracts.md model=claude-opus-5-5 tier=strong
 Admission-Bracket: run=237ac90d704d15f6b3d7d2f2a0b056b487587659b12ff7f3cd44e8d05b19fea1 source=c5d83e12212768fbc9f92b2d66d1399ec5526ffb tree=sha256:e13c2aa24cd418b72b9939cd7ab753e7a3b111c16fb6515c16037a239c06ec60 witness=sha256:319fbed214b58b7a064d6ffbc8ab39b7d5a8a688178787f576cbf95249923037 opened=2026-10-25T22:06:50Z closed=2026-10-25T22:07:35Z before=receipt after=check-verifier
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 10 | `test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && statusgen --root . --consumers --brief graph-execution/28 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"` | pass exit=0 | sha256:90eca4416afe | 2026-10-25 | assay-verifier-app[bot] @ c5d83e122127 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#4458 run=237ac90d704d15f6b3d7d2f2a0b056b487587659b12ff7f3cd44e8d05b19fea1 source=c5d83e12212768fbc9f92b2d66d1399ec5526ffb brief=docs/streams/graph-execution/brief-28-verifier-domain-contracts.md model=claude-opus-5-5 tier=strong
 
 Row 10 detail (supplemental, no acceptance credit): the same command, re-run once on the host at the same source, exited 0 with the same output digest and printed `consumers corroboration — base 0580e0a02df8dce18bd2d65359225e49d525bcd6..3ced448e5ff83c6fbbd2a7c08d6d4b9dc6e2fdaf (immutable delivered snapshot)` and `summary: 10 corroborated, 0 disproved, 2 unchecked, 0 brief(s) claiming nothing`. Seven fixed-here entries are corroborated by the delivered diff. The /23, /29 and /19 follow-up entries are corroborated as owning-brief routing only; that is not proof those briefs consume this contract, so the candidate-workspace, regression-adapter and durable-store consumption stays held with graph-execution/23, /29 and /19. The two out-of-scope entries (unchanged statusgen/evaluation; the deferred runtime controller) are UNCHECKED and remain reviewer judgments. Omitted consumers remain a review obligation. Disposition added 2026-10-26: these downstream actual-use obligations are deferred to graph-execution/23, graph-execution/29 and graph-execution/19 by the approved local-acceptance boundary (medici-finance/assay#4452); this does not discharge them.
@@ -417,24 +504,10 @@ Source: 8663d6ae05797bb259dd6af3535b15e8111c67b1, fetched merged main. The indep
 
 Verification-Table: delivery=3ced448e5ff83c6fbbd2a7c08d6d4b9dc6e2fdaf base=0580e0a02df8dce18bd2d65359225e49d525bcd6 original=0580e0a02df8dce18bd2d65359225e49d525bcd6
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 10 | `test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && statusgen --root . --consumers --brief graph-execution/28 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"` | author-added; execution exit=0; no acceptance credit | sha256:dc7c78017bbe | 2026-10-26 | assay-verifier-app[bot] @ 8663d6ae0579 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#4533 run=a4b43053394e5a840170b3dad515dfa7ee4262fd2dffa77a046531748d3055b7 source=8663d6ae05797bb259dd6af3535b15e8111c67b1 brief=docs/streams/graph-execution/brief-28-verifier-domain-contracts.md model=gpt-6.1-sol tier=strong
 
 
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestDomainPathIsNotIdentity$" ./domain/ > "$out" && grep -F -- "--- PASS: TestDomainPathIsNotIdentity " "$out")` | pass exit=0 sandbox=container-netns | sha256:30640e44a49b | 2026-10-26 | assay-verifier-app[bot] @ 8663d6ae0579 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestDomainMissingFactHolds$" ./domain/ > "$out" && grep -F -- "--- PASS: TestDomainMissingFactHolds " "$out")` | pass exit=0 sandbox=container-netns | sha256:9ea43021c397 | 2026-10-26 | assay-verifier-app[bot] @ 8663d6ae0579 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestDomainAcceptanceBindsCandidate$" ./domain/ > "$out" && grep -F -- "--- PASS: TestDomainAcceptanceBindsCandidate " "$out")` | pass exit=0 sandbox=container-netns | sha256:762acb9363ef | 2026-10-26 | assay-verifier-app[bot] @ 8663d6ae0579 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestDomainExecutionIsNotAcceptance$" ./domain/ > "$out" && grep -F -- "--- PASS: TestDomainExecutionIsNotAcceptance " "$out")` | pass exit=0 sandbox=container-netns | sha256:95d989fc9be8 | 2026-10-26 | assay-verifier-app[bot] @ 8663d6ae0579 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestDomainReevaluationGeneration$" ./domain/ > "$out" && grep -F -- "--- PASS: TestDomainReevaluationGeneration " "$out")` | pass exit=0 sandbox=container-netns | sha256:17238e0eb24d | 2026-10-26 | assay-verifier-app[bot] @ 8663d6ae0579 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestDomainEvaluationSeam$" ./domain/ > "$out" && grep -F -- "--- PASS: TestDomainEvaluationSeam " "$out")` | pass exit=0 sandbox=container-netns | sha256:2ba2a5fd8c3e | 2026-10-26 | assay-verifier-app[bot] @ 8663d6ae0579 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `(cd statusgen && name=$(GOWORK=off go list -f '{{.Name}}' ./domain/) && test "$name" = domain && bad=$(GOWORK=off go list -f '{{range .Imports}}{{if or (eq . "os") (eq . "os/exec") (eq . "net") (eq . "net/http") (eq . "syscall") (eq . "io/ioutil") (eq . "path/filepath")}}{{.}} {{end}}{{end}}' ./domain/) && test -z "$bad")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-26 | assay-verifier-app[bot] @ 8663d6ae0579 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestDomainSchemaFixtures$" ./domain/ > "$out" && grep -F -- "--- PASS: TestDomainSchemaFixtures " "$out")` | pass exit=0 sandbox=container-netns | sha256:e1ecf4456a55 | 2026-10-26 | assay-verifier-app[bot] @ 8663d6ae0579 (on-behalf-of human:ian) (forge-identity) |
-| 9 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestDomainStageSeparation$" ./domain/ > "$out" && grep -Fq -- "--- PASS: TestDomainStageSeparation " "$out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-26 | assay-verifier-app[bot] @ 8663d6ae0579 (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:a5142d6f9fbf011bca58ebacf26a193eafe13b971683acd0975acf7696debbad
 Container-Image: sha256:3a3cb3913f1311f1a9bf13ddd53c4f27361566f74ac90c89f78991e5452644b8
 Verification-Attestation: medici-finance/assay#4533 run=a4b43053394e5a840170b3dad515dfa7ee4262fd2dffa77a046531748d3055b7 source=8663d6ae05797bb259dd6af3535b15e8111c67b1 brief=docs/streams/graph-execution/brief-28-verifier-domain-contracts.md model=gpt-6.1-sol tier=strong
@@ -520,22 +593,8 @@ Delivery provenance, resolved from the forge this run: PR #3728 merged=true at 2
 
 Verification-Table: delivery=3ced448e5ff83c6fbbd2a7c08d6d4b9dc6e2fdaf base=0580e0a02df8dce18bd2d65359225e49d525bcd6 original=0580e0a02df8dce18bd2d65359225e49d525bcd6
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 10 | `test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && statusgen --root . --consumers --brief graph-execution/28 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"` | author-added; execution exit=0; no acceptance credit | sha256:dc7c78017bbe | 2026-10-27 | assay-verifier-app[bot] @ e25479a69d69 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#4589 run=56423fba222ddeebf76569a4505ae958212663343e742add547b5dd6a8a76343 source=e25479a69d69ad678c15253309fcac6b7b0c86b0 brief=docs/streams/graph-execution/brief-28-verifier-domain-contracts.md model=claude-opus-5-5 tier=strong
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestDomainPathIsNotIdentity$" ./domain/ > "$out" && grep -F -- "--- PASS: TestDomainPathIsNotIdentity " "$out")` | pass exit=0 sandbox=container-netns | sha256:30640e44a49b | 2026-10-27 | assay-verifier-app[bot] @ e25479a69d69 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestDomainMissingFactHolds$" ./domain/ > "$out" && grep -F -- "--- PASS: TestDomainMissingFactHolds " "$out")` | pass exit=0 sandbox=container-netns | sha256:9ea43021c397 | 2026-10-27 | assay-verifier-app[bot] @ e25479a69d69 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestDomainAcceptanceBindsCandidate$" ./domain/ > "$out" && grep -F -- "--- PASS: TestDomainAcceptanceBindsCandidate " "$out")` | pass exit=0 sandbox=container-netns | sha256:762acb9363ef | 2026-10-27 | assay-verifier-app[bot] @ e25479a69d69 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestDomainExecutionIsNotAcceptance$" ./domain/ > "$out" && grep -F -- "--- PASS: TestDomainExecutionIsNotAcceptance " "$out")` | pass exit=0 sandbox=container-netns | sha256:95d989fc9be8 | 2026-10-27 | assay-verifier-app[bot] @ e25479a69d69 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestDomainReevaluationGeneration$" ./domain/ > "$out" && grep -F -- "--- PASS: TestDomainReevaluationGeneration " "$out")` | pass exit=0 sandbox=container-netns | sha256:17238e0eb24d | 2026-10-27 | assay-verifier-app[bot] @ e25479a69d69 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestDomainEvaluationSeam$" ./domain/ > "$out" && grep -F -- "--- PASS: TestDomainEvaluationSeam " "$out")` | pass exit=0 sandbox=container-netns | sha256:2ba2a5fd8c3e | 2026-10-27 | assay-verifier-app[bot] @ e25479a69d69 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `(cd statusgen && name=$(GOWORK=off go list -f '{{.Name}}' ./domain/) && test "$name" = domain && bad=$(GOWORK=off go list -f '{{range .Imports}}{{if or (eq . "os") (eq . "os/exec") (eq . "net") (eq . "net/http") (eq . "syscall") (eq . "io/ioutil") (eq . "path/filepath")}}{{.}} {{end}}{{end}}' ./domain/) && test -z "$bad")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-27 | assay-verifier-app[bot] @ e25479a69d69 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestDomainSchemaFixtures$" ./domain/ > "$out" && grep -F -- "--- PASS: TestDomainSchemaFixtures " "$out")` | pass exit=0 sandbox=container-netns | sha256:e1ecf4456a55 | 2026-10-27 | assay-verifier-app[bot] @ e25479a69d69 (on-behalf-of human:ian) (forge-identity) |
-| 9 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestDomainStageSeparation$" ./domain/ > "$out" && grep -Fq -- "--- PASS: TestDomainStageSeparation " "$out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-27 | assay-verifier-app[bot] @ e25479a69d69 (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:d515aab7266fbd4c6aebadc70cda8c12add58886b41248b41fc9b63dc2a03d0d
 Container-Image: sha256:3a3cb3913f1311f1a9bf13ddd53c4f27361566f74ac90c89f78991e5452644b8
 Verification-Attestation: medici-finance/assay#4589 run=56423fba222ddeebf76569a4505ae958212663343e742add547b5dd6a8a76343 source=e25479a69d69ad678c15253309fcac6b7b0c86b0 brief=docs/streams/graph-execution/brief-28-verifier-domain-contracts.md model=claude-opus-5-5 tier=strong
@@ -586,22 +645,8 @@ Delivery provenance, resolved from the forge this run: PR #3728 state MERGED at 
 
 Verification-Table: delivery=3ced448e5ff83c6fbbd2a7c08d6d4b9dc6e2fdaf base=0580e0a02df8dce18bd2d65359225e49d525bcd6 original=0580e0a02df8dce18bd2d65359225e49d525bcd6
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 10 | `test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && statusgen --root . --consumers --brief graph-execution/28 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"` | author-added; execution exit=0; no acceptance credit | sha256:0bbf2befc10f | 2026-10-28 | assay-verifier-app[bot] @ 8db7d356334e (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#4773 run=c0ad26b395e522e2fb67dfacbb866da4d527edb6f5e26bce3641bdb93b3498f9 source=8db7d356334ebd5f59dd1213f4e5c9cf69adbcc1 brief=docs/streams/graph-execution/brief-28-verifier-domain-contracts.md model=claude-opus-5-5 tier=strong
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestDomainPathIsNotIdentity$" ./domain/ > "$out" && grep -F -- "--- PASS: TestDomainPathIsNotIdentity " "$out")` | pass exit=0 sandbox=container-netns | sha256:30640e44a49b | 2026-10-28 | assay-verifier-app[bot] @ 8db7d356334e (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestDomainMissingFactHolds$" ./domain/ > "$out" && grep -F -- "--- PASS: TestDomainMissingFactHolds " "$out")` | pass exit=0 sandbox=container-netns | sha256:9ea43021c397 | 2026-10-28 | assay-verifier-app[bot] @ 8db7d356334e (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestDomainAcceptanceBindsCandidate$" ./domain/ > "$out" && grep -F -- "--- PASS: TestDomainAcceptanceBindsCandidate " "$out")` | pass exit=0 sandbox=container-netns | sha256:59d96a074195 | 2026-10-28 | assay-verifier-app[bot] @ 8db7d356334e (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestDomainExecutionIsNotAcceptance$" ./domain/ > "$out" && grep -F -- "--- PASS: TestDomainExecutionIsNotAcceptance " "$out")` | pass exit=0 sandbox=container-netns | sha256:95d989fc9be8 | 2026-10-28 | assay-verifier-app[bot] @ 8db7d356334e (on-behalf-of human:ian) (forge-identity) |
-| 5 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestDomainReevaluationGeneration$" ./domain/ > "$out" && grep -F -- "--- PASS: TestDomainReevaluationGeneration " "$out")` | pass exit=0 sandbox=container-netns | sha256:17238e0eb24d | 2026-10-28 | assay-verifier-app[bot] @ 8db7d356334e (on-behalf-of human:ian) (forge-identity) |
-| 6 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestDomainEvaluationSeam$" ./domain/ > "$out" && grep -F -- "--- PASS: TestDomainEvaluationSeam " "$out")` | pass exit=0 sandbox=container-netns | sha256:2ba2a5fd8c3e | 2026-10-28 | assay-verifier-app[bot] @ 8db7d356334e (on-behalf-of human:ian) (forge-identity) |
-| 7 | `(cd statusgen && name=$(GOWORK=off go list -f '{{.Name}}' ./domain/) && test "$name" = domain && bad=$(GOWORK=off go list -f '{{range .Imports}}{{if or (eq . "os") (eq . "os/exec") (eq . "net") (eq . "net/http") (eq . "syscall") (eq . "io/ioutil") (eq . "path/filepath")}}{{.}} {{end}}{{end}}' ./domain/) && test -z "$bad")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-28 | assay-verifier-app[bot] @ 8db7d356334e (on-behalf-of human:ian) (forge-identity) |
-| 8 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestDomainSchemaFixtures$" ./domain/ > "$out" && grep -F -- "--- PASS: TestDomainSchemaFixtures " "$out")` | pass exit=0 sandbox=container-netns | sha256:d4b9a79dff2f | 2026-10-28 | assay-verifier-app[bot] @ 8db7d356334e (on-behalf-of human:ian) (forge-identity) |
-| 9 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestDomainStageSeparation$" ./domain/ > "$out" && grep -Fq -- "--- PASS: TestDomainStageSeparation " "$out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-28 | assay-verifier-app[bot] @ 8db7d356334e (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:343e3f0afab4d279155c1a0154dfaaf4ca15b797bc40653fa0b88034f646bd16
 Container-Image: sha256:a00e65af51fd8d6d7ddcfd71627486f08d70c7a9bd6bd136f944d1ff526957a0
 Verification-Attestation: medici-finance/assay#4773 run=c0ad26b395e522e2fb67dfacbb866da4d527edb6f5e26bce3641bdb93b3498f9 source=8db7d356334ebd5f59dd1213f4e5c9cf69adbcc1 brief=docs/streams/graph-execution/brief-28-verifier-domain-contracts.md model=claude-opus-5-5 tier=strong
@@ -637,22 +682,8 @@ Delivery provenance, resolved from local objects this run (no forge read): 3ced4
 
 Verification-Table: delivery=3ced448e5ff83c6fbbd2a7c08d6d4b9dc6e2fdaf base=0580e0a02df8dce18bd2d65359225e49d525bcd6 original=0580e0a02df8dce18bd2d65359225e49d525bcd6
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 10 | `test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && statusgen --root . --consumers --brief graph-execution/28 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"` | author-added; execution exit=0; no acceptance credit | sha256:34c3691a849b | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#5267 run=23207de935204e9dc83e7ddffd4b9e6e5b4ac84a70192a6ed11f05e4b82a18ee source=2c6c21336a606e64df057294f21177f16db7b9f8 brief=docs/streams/graph-execution/brief-28-verifier-domain-contracts.md model=claude-opus-5-5 tier=strong
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestDomainPathIsNotIdentity$" ./domain/ > "$out" && grep -F -- "--- PASS: TestDomainPathIsNotIdentity " "$out")` | pass exit=0 sandbox=container-netns | sha256:30640e44a49b | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestDomainMissingFactHolds$" ./domain/ > "$out" && grep -F -- "--- PASS: TestDomainMissingFactHolds " "$out")` | pass exit=0 sandbox=container-netns | sha256:53527bb6e971 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestDomainAcceptanceBindsCandidate$" ./domain/ > "$out" && grep -F -- "--- PASS: TestDomainAcceptanceBindsCandidate " "$out")` | pass exit=0 sandbox=container-netns | sha256:255449248929 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestDomainExecutionIsNotAcceptance$" ./domain/ > "$out" && grep -F -- "--- PASS: TestDomainExecutionIsNotAcceptance " "$out")` | pass exit=0 sandbox=container-netns | sha256:0e09fbd7d2e7 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestDomainReevaluationGeneration$" ./domain/ > "$out" && grep -F -- "--- PASS: TestDomainReevaluationGeneration " "$out")` | pass exit=0 sandbox=container-netns | sha256:5f803ce41aaf | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestDomainEvaluationSeam$" ./domain/ > "$out" && grep -F -- "--- PASS: TestDomainEvaluationSeam " "$out")` | pass exit=0 sandbox=container-netns | sha256:cfaae76662de | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `(cd statusgen && name=$(GOWORK=off go list -f '{{.Name}}' ./domain/) && test "$name" = domain && bad=$(GOWORK=off go list -f '{{range .Imports}}{{if or (eq . "os") (eq . "os/exec") (eq . "net") (eq . "net/http") (eq . "syscall") (eq . "io/ioutil") (eq . "path/filepath")}}{{.}} {{end}}{{end}}' ./domain/) && test -z "$bad")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestDomainSchemaFixtures$" ./domain/ > "$out" && grep -F -- "--- PASS: TestDomainSchemaFixtures " "$out")` | pass exit=0 sandbox=container-netns | sha256:f5e8c8b53051 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 9 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestDomainStageSeparation$" ./domain/ > "$out" && grep -Fq -- "--- PASS: TestDomainStageSeparation " "$out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:00db919c4f01b7d0ca700588c3fe7179fcb48d21a54716b11a24810e056a27bf
 Container-Image: sha256:097db7d3e20415bc7a2c524250e2ad89158ed93a31a7d8cd861e6cd38fc3b3b4
 Verification-Attestation: medici-finance/assay#5267 run=23207de935204e9dc83e7ddffd4b9e6e5b4ac84a70192a6ed11f05e4b82a18ee source=2c6c21336a606e64df057294f21177f16db7b9f8 brief=docs/streams/graph-execution/brief-28-verifier-domain-contracts.md model=claude-opus-5-5 tier=strong
@@ -672,3 +703,12 @@ Risk-value inventory: the fail-safe trigger does not fire. The brief carries ris
 
 Gate: model (all four risk answers no). The reviewer confirms that no second identity, evaluator
 or candidate record was introduced, and that every refusal above has a failing control.
+
+## Withdrawn checks
+
+Nobody has to do these any more, and none of them holds the brief up. What they last answered stays in its records.
+
+- **Check 1:** This check tests a part of the common record for a judgement that was dropped. The check asked: A moved brief keeps its identity. The driver decided on 25 December that it stays out and that the pass counts as proof of the delivery.
+- **Check 6:** The common judging function, which this check tests, was dropped. The check asked: The result names the judge, and evidence for another version doesn't count. The driver decided on 25 December that it stays out and that the pass counts as proof of the delivery.
+- **Check 8:** This check tests a part of the common record for a judgement that was dropped. The check asked: The program and the written format agree. The driver decided on 25 December that it stays out and that the pass counts as proof of the delivery.
+- **Check 9:** This check tests a part of the common record for a judgement that was dropped. The check asked: Checked, published and retired are three separate stages. The driver decided on 25 December that it stays out and that the pass counts as proof of the delivery.

@@ -28,6 +28,47 @@ domain: complicated
 value: med
 version: 2
 id: 666a7cba-7992-475b-ac9c-e5435b6e4be8
+files:
+    - statusgen/brieffile.go
+    - statusgen/testdata/
+checks:
+  - id: "1"
+    class: host
+    run: cd statusgen && go test . -run TestStaleFailVsMissingCard -count=1
+    expect:
+      - {kind: stdout, op: contains, value: ok}
+      - {kind: exit, op: ==, value: "0"}
+    waits: When a sign-off card is missing, the new statusgen asks for a decision issue instead, which the old check forbade.
+    text: exit 0; output contains "ok"
+  - id: "2"
+    class: host
+    run: 'cd statusgen && go test . -run TestStaleFailVsMissingCard -count=1 -v 2>&1 | grep -c ''^--- PASS: TestStaleFailVsMissingCard'''
+    expect:
+      - {kind: stdout, op: ==, value: "1"}
+      - {kind: exit, op: ==, value: "0"}
+    waits: When a sign-off card is missing, the new statusgen asks for a decision issue instead, which the old check forbade.
+    text: prints `1`, exit 0 (the test's own `--- PASS:` line is present, so all three fixture-state assertions ran and passed and a renamed or missing test cannot pass vacuously). `grep -c` reads the whole stream, so the row holds under `pipefail`, where the earlier `grep -q` closed the pipe early and `go test` took SIGPIPE (exit 141). Re-baselined 2026-10-16
+  - id: "3"
+    class: host
+    run: ls statusgen/testdata/*stale*fail* statusgen/testdata/*missing*card* >/dev/null 2>&1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    waits: When a sign-off card is missing, the new statusgen asks for a decision issue instead, which the old check forbade.
+    text: (a fixture tree exists per state)
+  - id: "4"
+    class: host
+    run: 'o=$(mktemp) || exit 1; trap ''rm -f "$o"'' 0; (cd statusgen && GOWORK=off go test ./rules -run ''^(TestAllThatIsSaid|TestPlantedDefects)$/^(failed-then-changed)?$'' -count=1 -v) > "$o" 2>&1; s=$?; tail -n 25 "$o"; test $s -eq 0 && grep -q -e ''^--- PASS: TestAllThatIsSaid '' "$o" && for t in failed,_then_changed failed,_then_repaired_by_other_work; do grep -q -e "^ *--- PASS: TestPlantedDefects/failed-then-changed/$t " "$o" || exit 1; done'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'The notice about a failure that is older than the last change of the work is given, with the date and the commit: the named tests run and pass'
+  - id: "5"
+    class: host
+    tags: [mutation]
+    run: cd statusgen && bash testdata/stalefail-mutation.sh
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    waits: The test that looked for a second place asking for a decision issue is gone.
+    text: planted second route is detected
 ---
 
 # Brief 04 — Derive the stale-FAIL vs missing-card lint state
@@ -80,13 +121,6 @@ facts:
    red-then-green run under `## Evidence`.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `cd statusgen && go test . -run TestStaleFailVsMissingCard -count=1` | exit 0; output contains "ok" | check |
-| 2 | `cd statusgen && go test . -run TestStaleFailVsMissingCard -count=1 -v 2>&1 \| grep -c '^--- PASS: TestStaleFailVsMissingCard'` | prints `1`, exit 0 (the test's own `--- PASS:` line is present, so all three fixture-state assertions ran and passed and a renamed or missing test cannot pass vacuously). `grep -c` reads the whole stream, so the row holds under `pipefail`, where the earlier `grep -q` closed the pipe early and `go test` took SIGPIPE (exit 141). Re-baselined 2026-10-16 | check |
-| 3 | `ls statusgen/testdata/*stale*fail* statusgen/testdata/*missing*card* >/dev/null 2>&1` | exit 0 (a fixture tree exists per state) | check |
-| 4 | `cd statusgen && go test . -run TestStaleFailVsMissingCard -count=1 -v 2>&1 \| grep -c 'stale FAIL'` | prints a count >= 1, exit 0 (the stale-FAIL branch's message is exercised); the same `pipefail`-safe `grep -c` form as row 2. Re-baselined 2026-10-16 | check |
-| 5 | `cd statusgen && bash testdata/stalefail-mutation.sh` | exit 0; planted second route is detected | check +mutation |
 
 ## Evidence
 Implementer validation (2026-10-05); independent verification remains pending.
@@ -116,13 +150,6 @@ missing or shallow history is reported as could-not-check without network access
 
 Non-implementer verifier, merged main e399dc816b72 (implementing PR #2238, merge 8e20f91571c9). Rows run by hand in plain bash and by the canonical witness (statusgen verifyrun v1.0.32, pipefail). Implementation behaviour is correct; rows 2 and 4 as authored exit 141 under the witness.
 
-| # | Command | Expect | Observed | Date | Runner |
-|---|---------|--------|----------|------|--------|
-| 1 | `cd statusgen && go test . -run TestStaleFailVsMissingCard -count=1` | exit 0; output contains "ok" | exit 0; "ok github.com/medici-finance/assay/statusgen 1.420s"; witness pass exit=0 | 2026-10-07 | assay-verifier-app[bot] @ e399dc816b72 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd statusgen && go test . -run TestStaleFailVsMissingCard -count=1 -v 2>&1 \| grep -q 'PASS'` | exit 0 | plain bash exit 0; witness (pipefail) fail exit=141, reproduced 3 of 3 under bash -o pipefail: grep -q closes the pipe on first match and go test takes SIGPIPE. Content holds: same pipeline with grep -c exits 0 counting 5 PASS lines; subtests stale-fail, missing-card, current-fail all ran and passed | 2026-10-07 | assay-verifier-app[bot] @ e399dc816b72 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `ls statusgen/testdata/*stale*fail* statusgen/testdata/*missing*card* >/dev/null 2>&1` | exit 0 | exit 0; matches stale-fail, missing-card fixture dirs and stalefail-mutation.sh; current-fail fixture also present; witness pass exit=0 | 2026-10-07 | assay-verifier-app[bot] @ e399dc816b72 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd statusgen && go test . -run TestStaleFailVsMissingCard -count=1 -v 2>&1 \| grep -q 'stale FAIL'` | exit 0 | plain bash exit 0; witness (pipefail) fail exit=141, reproduced 3 of 3, same SIGPIPE cause as row 2. Content holds: verbose log carries "brief check/01 has stale FAIL — newest relevant main commit ed659a6 postdates Evidence 2026-08-01; a non-implementer RE-VERIFY supersedes it" | 2026-10-07 | assay-verifier-app[bot] @ e399dc816b72 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd statusgen && bash testdata/stalefail-mutation.sh` | exit 0; planted second route detected | exit 0; "unclassified waiting-brief route in planted_route_ZIHC6K.go:plantedRoute" then "PASS: the planted second route was detected"; witness pass exit=0; tree clean after | 2026-10-07 | assay-verifier-app[bot] @ e399dc816b72 (on-behalf-of human:ian) (forge-identity) |
 
 Extra checks (verifier's own, not Verify rows):
 - TestFailHistoryRoutes + TestFailNoticeClass + TestStaleFailVsMissingCard together: exit 0.
@@ -146,24 +173,10 @@ Desk cross-check: the brief and statusgen/ are unchanged between e399dc816b72 an
 
 Non-implementer re-verification on merged main 40b45182b3c011cef823309c4e1c8d1aecbf6967, gate: model, all four risk answers no. Admitted by the dispatcher's pre-work check (attestation line below). First table: the `statusgen verifyrun` execution witness (statusgen v1.0.39, macOS arm64, go1.27.1, git 2.56.0), landed verbatim. Second table: the hand run in plain bash from the checkout root. Since the 2026-10-07 FAIL, the only statusgen change touching these files is 551a403df (a read memo in brieffile.go); stalefail.go, its test, the three fixture trees, the mutation script and the Verify table are unchanged since 8e20f91571c9. Issue #2241 is still open.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd statusgen && go test . -run TestStaleFailVsMissingCard -count=1` | pass exit=0 | sha256:4b111b112a63 | 2026-10-11 | assay-verifier-app[bot] @ 40b45182b3c0 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd statusgen && go test . -run TestStaleFailVsMissingCard -count=1 -v 2>&1 \| grep -q 'PASS'` | fail exit=141 | sha256:e3b0c44298fc | 2026-10-11 | assay-verifier-app[bot] @ 40b45182b3c0 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `ls statusgen/testdata/*stale*fail* statusgen/testdata/*missing*card* >/dev/null 2>&1` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-11 | assay-verifier-app[bot] @ 40b45182b3c0 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd statusgen && go test . -run TestStaleFailVsMissingCard -count=1 -v 2>&1 \| grep -q 'stale FAIL'` | fail exit=141 | sha256:e3b0c44298fc | 2026-10-11 | assay-verifier-app[bot] @ 40b45182b3c0 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd statusgen && bash testdata/stalefail-mutation.sh` | pass exit=0 | sha256:d67604cc84e8 | 2026-10-11 | assay-verifier-app[bot] @ 40b45182b3c0 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#2622 run=a5e845ec41ac980394212ba19a5a5903069bed5d30afbe11a081d046d7e7e027 source=40b45182b3c011cef823309c4e1c8d1aecbf6967 brief=docs/streams/measured-status/brief-04-stale-fail-lint-derivation.md model=claude-opus-5-5 tier=any
 
 Hand run (each Go row also re-run with GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 as a diagnostic; results identical):
 
-| # | Command | Expect | Observed | Date | Runner |
-|---|---------|--------|----------|------|--------|
-| 1 | `cd statusgen && go test . -run TestStaleFailVsMissingCard -count=1` | exit 0; output contains "ok" | exit 0; "ok github.com/medici-finance/assay/statusgen 0.571s". Isolated-git-config rerun: exit 0, "ok … 0.437s" | 2026-10-11 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| 2 | `cd statusgen && go test . -run TestStaleFailVsMissingCard -count=1 -v 2>&1 \| grep -q 'PASS'` | exit 0 | plain bash exit 0; under bash -o pipefail exit 141, 3 of 3 runs (grep -q exits on first match, go test takes SIGPIPE), which matches the witness. Content holds: the verbose log exits 0 with 5 PASS lines; subtests stale-fail, missing-card and current-fail all ran and passed. Isolated-git-config rerun: plain bash exit 0 | 2026-10-11 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| 3 | `ls statusgen/testdata/*stale*fail* statusgen/testdata/*missing*card* >/dev/null 2>&1` | exit 0 | exit 0; the glob matches the stale-fail and missing-card fixture dirs and stalefail-mutation.sh; the current-fail fixture dir is also present | 2026-10-11 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| 4 | `cd statusgen && go test . -run TestStaleFailVsMissingCard -count=1 -v 2>&1 \| grep -q 'stale FAIL'` | exit 0 | plain bash exit 0; under bash -o pipefail exit 141, 3 of 3 runs, same SIGPIPE cause as row 2. Content holds: the verbose log carries "brief check/01 has stale FAIL — newest relevant main commit ed659a6 postdates Evidence 2026-08-01; a non-implementer RE-VERIFY supersedes it". Isolated-git-config rerun: plain bash exit 0 | 2026-10-11 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| 5 | `cd statusgen && bash testdata/stalefail-mutation.sh` | exit 0; planted second route is detected | exit 0; "unclassified waiting-brief route in planted_route_5VTjPL.go:plantedRoute" then "PASS: the planted second route was detected"; tree clean afterwards. Isolated-git-config rerun: exit 0, same PASS line | 2026-10-11 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
 
 Risk-bearing values. Risk metadata is present and all four answers are no, including irreversible: no. Enumerated over the 8e20f91571c9 diff to brieffile.go and stalefail.go, re-located at 40b45182b3c0:
 - date.AddDate(0, 0, 1) @ statusgen/stalefail.go:111 — a fix commit counts only if it lands on a later UTC day than the Evidence date
@@ -184,13 +197,6 @@ The implementation meets the brief's contract. The defect is in the Verify table
 
 Non-implementer re-verification on merged main 65a6418cd90c921153db509370212b1cdcd4f5e1 against the re-baselined Verify table (rows 2 and 4 now use the pipefail-safe `grep -c` form, re-baselined 2026-10-16). Gate: model; all four risk answers no. Every row was run under `bash -o pipefail` from the checkout root (go1.27.2 darwin/arm64, git 2.56.0), and rows 2 and 4 were run again in plain bash with the same results. stalefail.go, its test, the three fixture trees and the mutation script are unchanged since 8e20f91571c9. The tree was clean after every row.
 
-| # | Command | Expect | Observed | Date | Runner |
-|---|---------|--------|----------|------|--------|
-| 1 | `cd statusgen && go test . -run TestStaleFailVsMissingCard -count=1` | exit 0; output contains "ok" | exit 0 under pipefail; "ok github.com/medici-finance/assay/statusgen 0.980s" | 2026-10-21 | assay-verifier-app[bot] @ 65a6418cd90c921153db509370212b1cdcd4f5e1 (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 2 | `cd statusgen && go test . -run TestStaleFailVsMissingCard -count=1 -v 2>&1 \| grep -c '^--- PASS: TestStaleFailVsMissingCard'` | prints `1`, exit 0 | prints 1, exit 0 under pipefail (no SIGPIPE); plain bash also prints 1, exit 0. Subtests stale-fail, missing-card and current-fail each show --- PASS | 2026-10-21 | assay-verifier-app[bot] @ 65a6418cd90c921153db509370212b1cdcd4f5e1 (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 3 | `ls statusgen/testdata/*stale*fail* statusgen/testdata/*missing*card* >/dev/null 2>&1` | exit 0 | exit 0; the glob matches the stale-fail and missing-card fixture dirs and stalefail-mutation.sh; the current-fail fixture dir is also present | 2026-10-21 | assay-verifier-app[bot] @ 65a6418cd90c921153db509370212b1cdcd4f5e1 (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 4 | `cd statusgen && go test . -run TestStaleFailVsMissingCard -count=1 -v 2>&1 \| grep -c 'stale FAIL'` | prints a count >= 1, exit 0 | prints 1, exit 0 under pipefail; plain bash also prints 1, exit 0. The matched line reads "brief check/01 has stale FAIL — newest relevant main commit ed659a6 postdates Evidence 2026-08-01; a non-implementer RE-VERIFY supersedes it" | 2026-10-21 | assay-verifier-app[bot] @ 65a6418cd90c921153db509370212b1cdcd4f5e1 (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 5 | `cd statusgen && bash testdata/stalefail-mutation.sh` | exit 0; planted second route is detected | exit 0 under pipefail; "unclassified waiting-brief route in planted_route_2PxuLq.go:plantedRoute" then "PASS: the planted second route was detected"; tree clean afterwards | 2026-10-21 | assay-verifier-app[bot] @ 65a6418cd90c921153db509370212b1cdcd4f5e1 (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
 
 Verification-Attestation: medici-finance/assay#3882 run=8d6199a753d839b4e786e1525773e5785224231bbddd326cf183fae75c657a94 source=65a6418cd90c921153db509370212b1cdcd4f5e1 brief=docs/streams/measured-status/brief-04-stale-fail-lint-derivation.md model=claude-opus-5-5 tier=strong
 
@@ -213,13 +219,6 @@ The Verify-table defect behind the 2026-10-07 and 2026-10-11 FAILs (rows 2 and 4
 
 Non-implementer re-verification on merged main 471fa0febe6d4370b973cf2380a0513f6a1d7efd, admitted by the dispatcher's pre-work check (attestation line below). Gate: model; all four risk answers no. Every row was run under `bash -o pipefail` from the checkout root (go1.27.2 darwin/arm64, git 2.56.0). Between 65a6418cd90c and 471fa0febe6d the only statusgen changes are to the dorajson files; stalefail.go, its test, the three fixture trees and the mutation script are unchanged since 8e20f91571c9. The tree was clean after every row.
 
-| # | Command | Expect | Observed | Date | Runner |
-|---|---------|--------|----------|------|--------|
-| 1 | `cd statusgen && go test . -run TestStaleFailVsMissingCard -count=1` | exit 0; output contains "ok" | exit 0 under pipefail; "ok github.com/medici-finance/assay/statusgen 0.690s" | 2026-10-21 | assay-verifier-app[bot] @ 471fa0febe6d (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 2 | `cd statusgen && go test . -run TestStaleFailVsMissingCard -count=1 -v 2>&1 \| grep -c '^--- PASS: TestStaleFailVsMissingCard'` | prints `1`, exit 0 | prints 1, exit 0 under pipefail; subtests stale-fail, missing-card and current-fail each show --- PASS | 2026-10-21 | assay-verifier-app[bot] @ 471fa0febe6d (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 3 | `ls statusgen/testdata/*stale*fail* statusgen/testdata/*missing*card* >/dev/null 2>&1` | exit 0 | exit 0; the glob matches the stale-fail and missing-card fixture dirs and stalefail-mutation.sh; the current-fail fixture dir is also present | 2026-10-21 | assay-verifier-app[bot] @ 471fa0febe6d (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 4 | `cd statusgen && go test . -run TestStaleFailVsMissingCard -count=1 -v 2>&1 \| grep -c 'stale FAIL'` | prints a count >= 1, exit 0 | prints 1, exit 0 under pipefail; the matched line reads "brief check/01 has stale FAIL — newest relevant main commit ed659a6 postdates Evidence 2026-08-01; a non-implementer RE-VERIFY supersedes it", distinct from the missing-card line ("sign-off card missing — verify-desk lands the marker") and the current-fail line ("no decision-issue — file one via --decision-issues") | 2026-10-21 | assay-verifier-app[bot] @ 471fa0febe6d (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 5 | `cd statusgen && bash testdata/stalefail-mutation.sh` | exit 0; planted second route is detected | exit 0 under pipefail; "unclassified waiting-brief route in planted_route_CTjOIa.go:plantedRoute" then "PASS: the planted second route was detected"; tree clean afterwards | 2026-10-21 | assay-verifier-app[bot] @ 471fa0febe6d (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
 
 Verification-Attestation: medici-finance/assay#3988 run=5086aedb5aacce807de66169de97685930e7ac12331cbcd838d20c682a524752 source=471fa0febe6d4370b973cf2380a0513f6a1d7efd brief=docs/streams/measured-status/brief-04-stale-fail-lint-derivation.md model=claude-opus-5-5 tier=strong
 
@@ -240,13 +239,6 @@ RISK-VALUE: DERIVED — date.AddDate(0, 0, 1) = 1 day @ statusgen/stalefail.go:1
 
 Non-implementer re-verification on merged main 05dc9fbc88f2b1b23cd78bebc8634c564327eca4, admitted by the dispatcher's pre-work check (rc 0 before the rows and again after this section was written, same binding; attestation line below). Gate: model; all four risk answers no. The table below is the write-mode `statusgen verifyrun` witness (v1.0.54), run from the admitted home on a clean tree, exactly as the tool wrote it. No Verify row is classed check:ci, so the network-off container sandbox does not apply to this table. Between 471fa0febe6d and 05dc9fbc88f2 there is no change to stalefail.go, its test, brieffile.go, the three fixture trees or the mutation script.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd statusgen && go test . -run TestStaleFailVsMissingCard -count=1` | pass exit=0 | sha256:9b7e7968f3a6 | 2026-10-22 | assay-verifier-app[bot] @ 05dc9fbc88f2 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd statusgen && go test . -run TestStaleFailVsMissingCard -count=1 -v 2>&1 \| grep -c '^--- PASS: TestStaleFailVsMissingCard'` | pass exit=0 | sha256:4355a46b19d3 | 2026-10-22 | assay-verifier-app[bot] @ 05dc9fbc88f2 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `ls statusgen/testdata/*stale*fail* statusgen/testdata/*missing*card* >/dev/null 2>&1` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-22 | assay-verifier-app[bot] @ 05dc9fbc88f2 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd statusgen && go test . -run TestStaleFailVsMissingCard -count=1 -v 2>&1 \| grep -c 'stale FAIL'` | pass exit=0 | sha256:4355a46b19d3 | 2026-10-22 | assay-verifier-app[bot] @ 05dc9fbc88f2 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd statusgen && bash testdata/stalefail-mutation.sh` | pass exit=0 | sha256:2e917c088a3b | 2026-10-22 | assay-verifier-app[bot] @ 05dc9fbc88f2 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#4060 run=f577c76cc64165ec3662c5d54386c92b36153d4d499ecc2e5dff7ef6f6056f3b source=05dc9fbc88f2b1b23cd78bebc8634c564327eca4 brief=docs/streams/measured-status/brief-04-stale-fail-lint-derivation.md model=claude-opus-5-5 tier=strong
 
 Supplemental, no credit: a hand run of rows 2 and 4 under `bash -o pipefail` printed 1 for each, and the verbose test log carries three distinct route lines: "has stale FAIL — newest relevant main commit ed659a6 postdates Evidence 2026-08-01; a non-implementer RE-VERIFY supersedes it", "sign-off card missing — verify-desk lands the marker / verify-gate-open files the card" and "is gate:human at implemented but has no decision-issue — file one via --decision-issues".
@@ -267,13 +259,6 @@ RISK-VALUE: DERIVED — date.AddDate(0, 0, 1) = 1 day @ statusgen/stalefail.go:1
 
 Non-implementer re-verification on merged main 52719b9592b4443a784d246813117bf4023fb410, admitted by the dispatcher's pre-work check (attestation line below). Gate: model; all four risk answers no. Delivery: #2238, merge 8e20f91571c9 (parent 40d0063ef8a0, resolved from the forge). The table below is the `statusgen verifyrun` witness (v1.0.63, darwin arm64, go1.27.2, git 2.56.0), run from the admitted home on a clean tree, exactly as the tool printed it. No Verify row is classed check:ci, so the network-off container sandbox does not apply. No row carries a risk-bearing, live, mutating or end-to-end tag and no brief-wide risk answer is yes, so no row is risk-bearing and no fail-first witness is owed. Since 05dc9fbc88f2, stalefail.go, its test, the three fixture trees and the mutation script are unchanged; brieffile.go changed in four commits, and its only call into the waiting-brief route (waitingBriefNotice) is unchanged.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd statusgen && go test . -run TestStaleFailVsMissingCard -count=1` | pass exit=0 | sha256:4fe86a6f9705 | 2026-10-27 | assay-verifier-app[bot] @ 52719b9592b4 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd statusgen && go test . -run TestStaleFailVsMissingCard -count=1 -v 2>&1 \| grep -c '^--- PASS: TestStaleFailVsMissingCard'` | pass exit=0 | sha256:4355a46b19d3 | 2026-10-27 | assay-verifier-app[bot] @ 52719b9592b4 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `ls statusgen/testdata/*stale*fail* statusgen/testdata/*missing*card* >/dev/null 2>&1` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-27 | assay-verifier-app[bot] @ 52719b9592b4 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd statusgen && go test . -run TestStaleFailVsMissingCard -count=1 -v 2>&1 \| grep -c 'stale FAIL'` | pass exit=0 | sha256:4355a46b19d3 | 2026-10-27 | assay-verifier-app[bot] @ 52719b9592b4 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd statusgen && bash testdata/stalefail-mutation.sh` | pass exit=0 | sha256:88eb56247c87 | 2026-10-27 | assay-verifier-app[bot] @ 52719b9592b4 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#4566 run=3b0887f1be44e1026b6ec66c69a7109a719ee41c72d300911e4958c21d569dd7 source=52719b9592b4443a784d246813117bf4023fb410 brief=docs/streams/measured-status/brief-04-stale-fail-lint-derivation.md model=claude-opus-5-5 tier=strong
 
 Supplemental, no credit: a hand run of every row under `bash -o pipefail` gave the same exits. Row 1 printed "ok github.com/medici-finance/assay/statusgen 0.434s"; rows 2 and 4 each printed 1; row 3 matched the stale-fail and missing-card fixture dirs and stalefail-mutation.sh; row 5 printed "unclassified waiting-brief route in planted_route_wRLZ2W.go:plantedRoute" then "PASS: the planted second route was detected". The verbose test log carries three distinct route lines, one per subtest (stale-fail, missing-card, current-fail, each --- PASS): "has stale FAIL — newest relevant main commit ed659a6 postdates Evidence 2026-08-01; a non-implementer RE-VERIFY supersedes it", "sign-off card missing — verify-desk lands the marker / verify-gate-open files the card" and "is gate:human at implemented but has no decision-issue — file one via --decision-issues". The tree was clean after every row.
@@ -295,13 +280,6 @@ RISK-VALUE: DERIVED — date.AddDate(0, 0, 1) = 1 day @ statusgen/stalefail.go:1
 
 Batch re-witness by a non-implementer verifier on merged main 2c6c21336a606e64df057294f21177f16db7b9f8, admitted by the dispatcher's pre-work check (attestation line below). Gate: model; all four risk answers no. The table below is the `statusgen verifyrun` write-mode witness (v1.0.69, darwin arm64), run from the admitted home on a clean tree, exactly as the tool printed it. No Verify row is classed check:ci, so the network-off container bracket does not apply and every row ran on the host. Since 52719b9592b4, stalefail.go changed (the stale-FAIL history reads moved to the shared Git graph reader); its test, the three fixture trees and the mutation script are unchanged.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd statusgen && go test . -run TestStaleFailVsMissingCard -count=1` | pass exit=0 | sha256:8e84780f9afd | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd statusgen && go test . -run TestStaleFailVsMissingCard -count=1 -v 2>&1 \| grep -c '^--- PASS: TestStaleFailVsMissingCard'` | pass exit=0 | sha256:4355a46b19d3 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `ls statusgen/testdata/*stale*fail* statusgen/testdata/*missing*card* >/dev/null 2>&1` | pass exit=0 | sha256:e3b0c44298fc | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd statusgen && go test . -run TestStaleFailVsMissingCard -count=1 -v 2>&1 \| grep -c 'stale FAIL'` | pass exit=0 | sha256:4355a46b19d3 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd statusgen && bash testdata/stalefail-mutation.sh` | pass exit=0 | sha256:b258669554cc | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#5276 run=1079082dbfd1b3c616275feb18cecabf4484d1d73d67726f2e73b73020dc8b6e source=2c6c21336a606e64df057294f21177f16db7b9f8 brief=docs/streams/measured-status/brief-04-stale-fail-lint-derivation.md model=claude-opus-5-5 tier=strong
 
 Supplemental, no credit: a hand run of every row under `bash -o pipefail` gave the same exits. Row 1 printed "ok github.com/medici-finance/assay/statusgen 0.474s"; rows 2 and 4 each printed 1; row 5 printed "unclassified waiting-brief route in planted_route_IqCxGx.go:plantedRoute" then "PASS: the planted second route was detected". The tree held only this Evidence edit after every row.

@@ -1,0 +1,147 @@
+{
+  "contract": "milestone-report/v1",
+  "selected": "assay:assay:desk-containers:m-01@1",
+  "repo": "medici-finance/assay",
+  "generatedAt": "2026-07-24T12:00:00Z",
+  "provenance": {
+    "availability": "could-not-check",
+    "observed_at": "2026-07-24T12:00:00Z",
+    "reason": "stream did not opt in to milestone-v1"
+  },
+  "coverage": "unknown",
+  "unknowns": [
+    "stream did not opt in to milestone-v1"
+  ],
+  "milestone": null,
+  "timezone": "UTC",
+  "points": [
+    {
+      "kind": "period",
+      "label": "2026-07-03 UTC",
+      "at": "2026-07-03T23:59:59.999999999Z",
+      "counts": null,
+      "incomplete": false,
+      "unknownLifecycle": 0,
+      "unknown": [
+        "the milestone has no canonical record, so it has no membership history",
+        "assay:assay:desk-containers:m-01@1: no membership observation at or before this point"
+      ]
+    },
+    {
+      "kind": "period",
+      "label": "2026-07-10 UTC",
+      "at": "2026-07-10T23:59:59.999999999Z",
+      "counts": null,
+      "incomplete": false,
+      "unknownLifecycle": 0,
+      "unknown": [
+        "the milestone has no canonical record, so it has no membership history",
+        "assay:assay:desk-containers:m-01@1: no membership observation at or before this point"
+      ]
+    },
+    {
+      "kind": "period",
+      "label": "2026-07-17 UTC",
+      "at": "2026-07-17T23:59:59.999999999Z",
+      "counts": null,
+      "incomplete": false,
+      "unknownLifecycle": 0,
+      "unknown": [
+        "the milestone has no canonical record, so it has no membership history",
+        "assay:assay:desk-containers:m-01@1: no membership observation at or before this point"
+      ]
+    },
+    {
+      "kind": "day",
+      "label": "2026-07-18 UTC",
+      "at": "2026-07-18T23:59:59.999999999Z",
+      "counts": null,
+      "incomplete": false,
+      "unknownLifecycle": 0,
+      "unknown": [
+        "the milestone has no canonical record, so it has no membership history",
+        "assay:assay:desk-containers:m-01@1: no membership observation at or before this point"
+      ]
+    },
+    {
+      "kind": "day",
+      "label": "2026-07-19 UTC",
+      "at": "2026-07-19T23:59:59.999999999Z",
+      "counts": null,
+      "incomplete": false,
+      "unknownLifecycle": 0,
+      "unknown": [
+        "the milestone has no canonical record, so it has no membership history",
+        "assay:assay:desk-containers:m-01@1: no membership observation at or before this point"
+      ]
+    },
+    {
+      "kind": "day",
+      "label": "2026-07-20 UTC",
+      "at": "2026-07-20T23:59:59.999999999Z",
+      "counts": null,
+      "incomplete": false,
+      "unknownLifecycle": 0,
+      "unknown": [
+        "the milestone has no canonical record, so it has no membership history",
+        "assay:assay:desk-containers:m-01@1: no membership observation at or before this point"
+      ]
+    },
+    {
+      "kind": "day",
+      "label": "2026-07-21 UTC",
+      "at": "2026-07-21T23:59:59.999999999Z",
+      "counts": null,
+      "incomplete": false,
+      "unknownLifecycle": 0,
+      "unknown": [
+        "the milestone has no canonical record, so it has no membership history",
+        "assay:assay:desk-containers:m-01@1: no membership observation at or before this point"
+      ]
+    },
+    {
+      "kind": "day",
+      "label": "2026-07-22 UTC",
+      "at": "2026-07-22T23:59:59.999999999Z",
+      "counts": null,
+      "incomplete": false,
+      "unknownLifecycle": 0,
+      "unknown": [
+        "the milestone has no canonical record, so it has no membership history",
+        "assay:assay:desk-containers:m-01@1: no membership observation at or before this point"
+      ]
+    },
+    {
+      "kind": "day",
+      "label": "2026-07-23 UTC",
+      "at": "2026-07-23T23:59:59.999999999Z",
+      "counts": null,
+      "incomplete": false,
+      "unknownLifecycle": 0,
+      "unknown": [
+        "the milestone has no canonical record, so it has no membership history",
+        "assay:assay:desk-containers:m-01@1: no membership observation at or before this point"
+      ]
+    },
+    {
+      "kind": "day",
+      "label": "2026-07-24 UTC",
+      "at": "2026-07-24T12:00:00Z",
+      "counts": null,
+      "incomplete": false,
+      "unknownLifecycle": 0,
+      "unknown": [
+        "the milestone has no canonical record, so it has no membership history",
+        "assay:assay:desk-containers:m-01@1: no membership observation at or before this point"
+      ]
+    }
+  ],
+  "criticalPath": {
+    "nodes": [],
+    "weight": 0,
+    "provisional": true,
+    "reasons": [
+      "the selected milestone could not be read"
+    ]
+  }
+}

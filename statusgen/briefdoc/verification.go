@@ -84,9 +84,20 @@ func SplitRowEscaped(line string) []string {
 // command.
 func CodeSpan(cell string) string {
 	s := strings.TrimSpace(cell)
+	before, span, _, _ := nextSpan(s)
+	if before == s {
+		return s
+	}
+	return strings.TrimSpace(span)
+}
+
+// nextSpan splits s at its first run of backticks: the text before the run, the
+// text up to the next run of the same length, and the text after that one. A run
+// that nothing closes spans all that follows it.
+func nextSpan(s string) (before, span, after string, closed bool) {
 	start := strings.Index(s, "`")
 	if start < 0 {
-		return s
+		return s, "", "", false
 	}
 	// Support ``…`` fences (used when the command itself contains a backtick).
 	ticks := 0
@@ -97,9 +108,9 @@ func CodeSpan(cell string) string {
 	rest := s[start+ticks:]
 	end := strings.Index(rest, fence)
 	if end < 0 {
-		return strings.TrimSpace(rest)
+		return s[:start], rest, "", false
 	}
-	return strings.TrimSpace(rest[:end])
+	return s[:start], rest[:end], rest[end+ticks:], true
 }
 
 // ---------------------------------------------------------------------------
@@ -153,22 +164,12 @@ func CodeSpans(cell string) []string {
 	var out []string
 	s := cell
 	for {
-		start := strings.Index(s, "`")
-		if start < 0 {
+		_, span, after, closed := nextSpan(s)
+		if !closed {
 			return out
 		}
-		ticks := 0
-		for start+ticks < len(s) && s[start+ticks] == '`' {
-			ticks++
-		}
-		fence := strings.Repeat("`", ticks)
-		rest := s[start+ticks:]
-		end := strings.Index(rest, fence)
-		if end < 0 {
-			return out
-		}
-		out = append(out, strings.TrimSpace(rest[:end]))
-		s = rest[end+ticks:]
+		out = append(out, strings.TrimSpace(span))
+		s = after
 	}
 }
 
@@ -178,23 +179,13 @@ func proseOutsideSpans(cell string) string {
 	var b strings.Builder
 	s := cell
 	for {
-		start := strings.Index(s, "`")
-		if start < 0 {
+		before, _, after, closed := nextSpan(s)
+		if !closed {
 			b.WriteString(s)
 			break
 		}
-		b.WriteString(s[:start])
-		ticks := 0
-		for start+ticks < len(s) && s[start+ticks] == '`' {
-			ticks++
-		}
-		rest := s[start+ticks:]
-		end := strings.Index(rest, strings.Repeat("`", ticks))
-		if end < 0 {
-			b.WriteString(s[start:])
-			break
-		}
-		s = rest[end+ticks:]
+		b.WriteString(before)
+		s = after
 	}
 	return strings.TrimSpace(b.String())
 }
@@ -391,33 +382,6 @@ func MarkedCommands(cell string) []string {
 	return out
 }
 
-// OnlyCommandMarkerAdded checks a proposed edit against the command chosen
-// by VerifyCommand. The only difference allowed is one visible marker before
-// the same text in an existing span of a multi-span cell.
-func OnlyCommandMarkerAdded(prior, amended, command string) bool {
-	if command == "" || RawMarkerPresent(prior) || VerifyCommand(amended) != command ||
-		len(MarkedCommands(amended)) != 1 || MarkerOverridesCommandSpan(amended) != "" {
-		return false
-	}
-	const prefix = CommandMarker + " "
-	before, plain := RenderedCodeSpans(prior)
-	after, visible := RenderedCodeSpans(amended)
-	if !plain || !visible || len(before) < 2 || len(before) != len(after) {
-		return false
-	}
-	edits := 0
-	for i, span := range before {
-		if span == after[i] {
-			continue
-		}
-		if !span.SpaceLed || !span.CleanEnd || span.Text != command || after[i].Text != prefix+span.Text {
-			return false
-		}
-		edits++
-	}
-	return edits == 1 && strings.Replace(amended, "`"+prefix, "`", 1) == prior
-}
-
 // RawMarkerPresent reports whether a raw-backtick scan of cell finds a
 // `cmd:`-marked span — including one the rendered cell does not show as code.
 // It is the lint's half of the hidden-marker check: raw marker present, but
@@ -430,30 +394,6 @@ func RawMarkerPresent(cell string) bool {
 		}
 	}
 	return false
-}
-
-// MarkerOverridesCommandSpan returns the cell's first rendered code span when a
-// honoured marker overrides it AND that first span is itself command-shaped
-// (multi-word), or "" otherwise. The shape the marker exists for has one-token
-// MENTIONS ahead of it; a multi-word first span that the marker silently
-// replaces is what a reader of the rendered table would take for the command
-// (#1808 review, SR-1808-1).
-func MarkerOverridesCommandSpan(cell string) string {
-	if len(MarkedCommands(cell)) == 0 {
-		return ""
-	}
-	spans, _ := RenderedCodeSpans(cell)
-	if len(spans) == 0 {
-		return ""
-	}
-	first := spans[0].Text
-	if _, ok := markerContent(first); ok {
-		return ""
-	}
-	if !strings.ContainsAny(first, " \t") {
-		return ""
-	}
-	return first
 }
 
 // Markup-like tags, character references and links can change which text a
@@ -633,22 +573,6 @@ func ShellNoOp(cmd string) bool {
 		return true
 	}
 	return f[0] == ":" && !strings.ContainsAny(c, ";&|\n")
-}
-
-// ProseLedRemedy is the fix a prose-led NOTICE, could-not-run note or check:ci
-// refusal names for its reason: a comment-led cell needs the real command marked
-// (or stays a manual procedure); a marked comment needs the comment REPLACED, since
-// the row is already marked; any other mention needs the marker.
-func ProseLedRemedy(why string) string {
-	switch {
-	case strings.HasSuffix(why, ShellNoOpDetail):
-		return "Replace the no-op with the command that performs the check"
-	case strings.HasSuffix(why, ShellCommentMarkedWhy):
-		return "Replace the cmd:-marked comment with the command that performs the check"
-	case strings.HasSuffix(why, ShellCommentWhy):
-		return "Mark the real command with a cmd: code span where one exists; otherwise keep the row a manual procedure with its evidence, never a command that merely exits 0"
-	}
-	return "Mark the command with a cmd: code span"
 }
 
 // ShellCommentOnly reports whether a lifted command is a shell comment: its first

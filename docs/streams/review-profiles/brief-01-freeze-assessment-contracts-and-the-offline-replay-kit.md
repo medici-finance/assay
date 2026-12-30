@@ -19,6 +19,42 @@ exec-tier-why: "Cross-profile evidence, algorithm and authority judgments requir
 domain: "complicated"
 outcome: "none"
 consumers: ["spec/review-assessment-v1.md: follow-up review-profiles/01", "schemas/review-assessment-v1.json: follow-up review-profiles/01", "tools/desk/internal/reviewprofile/contract.go: follow-up review-profiles/01", "tools/desk/internal/reviewprofile/contract_test.go: follow-up review-profiles/01", "tools/desk/internal/reviewprofile/testdata/: follow-up review-profiles/01"]
+files:
+    - spec/review-assessment-v1.md
+    - schemas/review-assessment-v1.json
+    - tools/desk/internal/reviewprofile/contract.go
+    - tools/desk/internal/reviewprofile/contract_test.go
+    - tools/desk/internal/reviewprofile/testdata/
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow]
+    run: '(cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && go test -count=1 -v -run ''^TestAssessmentContract$'' ./internal/reviewprofile > "$o" && grep -F -- ''--- PASS: TestAssessmentContract '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestAssessmentContract \('}
+    text: Wrong subject/contract and absent required evidence are rejected; unknown optional usage stays unknown; clean fixture round-trips offline.
+    unmatched:
+      - 'Only inside the test, not in its output: the wrong-subject refusals and the offline round trip.'
+      - 'Only inside the test: absent required evidence is refused, and unknown optional usage stays unknown.'
+  - id: "2"
+    class: ci
+    run: cd tools/desk && go test -count=1 ./internal/arch ./internal/deskkit
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ok\s+\S*/tools/desk/internal/arch\s'}
+      - {kind: stdout, op: regex, value: '(?m)^ok\s+\S*/tools/desk/internal/deskkit\s'}
+    text: Existing ownership, dependency, scope and finding tests remain green; do not weaken controls to pass.
+    unmatched:
+      - 'That no existing test was weakened or removed to pass: the reviewer reads the diff of the test files.'
+  - id: "3"
+    class: ci
+    tags: [dereference]
+    run: statusgen --root . --consumers --brief review-profiles/01 --delivery 8aab45ce2471ddf4d8962b01e356151a880a3876 --base bc9152af379ff17faf38c8b9869f9bb2f33661e4
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: output, op: regex, value: '(?m)^summary: [1-9][0-9]* corroborated, 0 disproved'}
+    text: the brief's routing claims are corroborated against the implementation diff, including each changed consumer.
 ---
 
 # Brief 01 — Freeze assessment contracts and the offline replay kit
@@ -70,11 +106,6 @@ Versioned, scoped inputs and exact source revisions → explained assessment wit
 
 The named tests below are implementation deliverables, not claims that they exist today. Each must contain positive, negative and flow assertions described in Task; an empty test selection is not a pass.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && go test -count=1 -v -run '^TestAssessmentContract$' ./internal/reviewprofile > "$o" && grep -F -- '--- PASS: TestAssessmentContract ' "$o")` | Wrong subject/contract and absent required evidence are rejected; unknown optional usage stays unknown; clean fixture round-trips offline. |
-| 2 | check:ci | `cd tools/desk && go test -count=1 ./internal/arch ./internal/deskkit` | Existing ownership, dependency, scope and finding tests remain green; do not weaken controls to pass. |
-| 3 | check:ci +dereference | `statusgen --root . --consumers --brief review-profiles/01` | exit 0; the brief's routing claims are corroborated against the implementation diff, including each changed consumer. |
 
 ## Definition of done
 
@@ -84,11 +115,6 @@ All Task cases are demonstrated through the Verify tests and a reproducible loca
 
 Independent verifier appends evidence after implementation; none is claimed by authoring.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && go test -count=1 -v -run '^TestAssessmentContract$' ./internal/reviewprofile > "$o" && grep -F -- '--- PASS: TestAssessmentContract ' "$o")` | pass exit=0 sandbox=container-netns | sha256:b7d0e8e2bcba | 2026-12-16 | assay-verifier-app[bot] @ 265acf69f983 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && go test -count=1 ./internal/arch ./internal/deskkit` | fail exit=1 sandbox=container-netns | sha256:5516099a30f5 | 2026-12-16 | assay-verifier-app[bot] @ 265acf69f983 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `statusgen --root . --consumers --brief review-profiles/01` | pass exit=0 sandbox=container-netns | sha256:c1bf75dce9f5 | 2026-12-16 | assay-verifier-app[bot] @ 265acf69f983 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:9ef74242b4736fe75fe315aea6cc8ab7afe78b51a5fd0b4d31b5b65188aedc25
 Container-Image: sha256:76763eba817411284ea7a54d2b773d67753743150ef38a212cc4e6fd1347e88c
 Module-Cache: sha256:3c2a7f823efd8df887d5141dbbccf5a698b4f70a6e36342f82bb8cd7269fb1ed
@@ -105,11 +131,6 @@ Row 2 is could-not-run in an admissible lane. In the bracket it exited 1. intern
 
 Supplemental diagnostics, no acceptance credit:
 
-| # | Command | Expected | Observed | Date | Runner |
-|---|---------|----------|----------|------|--------|
-| S1 | row 2 command run again in the same pinned image, mounts and network-off flags, with an explicit -timeout 15m, output kept outside the home | locate the failing test | exit 1; internal/arch ok; internal/deskkit FAIL with only TestSharedReadLowerScope failing, at sharedread_test.go line 94 (no forge for the synthetic repository: no ASSAY_REPO_FORGES entry and no origin remote) | 2026-12-16 | assay-verifier-app[bot] @ 265acf69f983 (on-behalf-of human:ian) |
-| S2 | go test -count=1 -timeout 5m -v -run '^TestSharedReadLowerScope$' ./internal/deskkit, on the host in tools/desk, GOPROXY=off, with the fresh module cache | isolate the environment dependency | exit 0; --- PASS: TestSharedReadLowerScope | 2026-12-16 | assay-verifier-app[bot] @ 265acf69f983 (on-behalf-of human:ian) |
-| S3 | row 3 command run again on the host in the declared verifier Git environment, output kept outside the home | read the routing result behind the witness hash | exit 0; delivery derived from history, base bc9152af379f..8aab45ce2471 (immutable delivered snapshot); CORROBORATED for spec/review-assessment-v1.md, schemas/review-assessment-v1.json, contract.go, contract_test.go and testdata/ (10 paths); summary: 5 corroborated, 0 disproved, 0 unchecked | 2026-12-16 | assay-verifier-app[bot] @ 265acf69f983 (on-behalf-of human:ian) |
 
 Risk-bearing values (gate model; the risk frontmatter is present with every key no, irreversible no). Enumerated over the delivered contract.go, replay.go and the schema:
 

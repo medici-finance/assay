@@ -18,6 +18,45 @@ exec-tier-why: "Cross-component scheduling state must survive partial failure wi
 domain: "complicated"
 version: 1
 id: "c9f365b7-d488-4442-9f90-a4b27fdcbe7c"
+files:
+    - tools/desk/internal/deskkit/repairobligation.go
+    - tools/desk/cmd/verifyloop/land.go
+    - tools/desk/cmd/fanoutloop/adapter.go
+    - tools/desk/cmd/fanoutloop/board.go
+    - tools/desk/cmd/deskdispatch/dispatch.go
+    - tools/desk/cmd/deskdispatch/prompt.go
+    - tools/desk/cmd/fanoutloop/repair_test.go
+    - plugins/assay/skills/worker-desk/SKILL.md
+    - plugins/assay/skills/verify-desk/SKILL.md
+    - docs/streams/desk-supervision/repair-obligation-v1.md
+    - tools/desk/README.md
+    - changelog/verification-repair-handoff.md
+checks:
+  - id: "1"
+    class: ci
+    run: cd tools/desk && GOWORK=off go test ./cmd/fanoutloop/ -run ^TestRepairObligationFailToWorker$ -v -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS for TestRepairObligationFailToWorker; one verifier failure creates exactly one rework item with its reproduction and target repository
+  - id: "2"
+    class: ci
+    run: cd tools/desk && GOWORK=off go test ./cmd/fanoutloop/ -run ^TestRepairObligationRestartAndDuplicate$ -v -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS for TestRepairObligationRestartAndDuplicate; duplicate delivery and lost response reconcile to one obligation; replacement worker can resume after dead claim
+  - id: "3"
+    class: ci
+    run: cd tools/desk && GOWORK=off go test ./cmd/fanoutloop/ -run ^TestRepairObligationMergeIsNotResolved$ -v -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS for TestRepairObligationMergeIsNotResolved; repair merge wakes independent verification; same-actor or wrong-revision pass cannot resolve; valid independent pass resolves
+  - id: "4"
+    class: ci
+    tags: [flow]
+    run: cd tools/desk && GOWORK=off go test ./cmd/fanoutloop/ -run ^TestRepairObligationCrossRepoFollowUp$ -v -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS for TestRepairObligationCrossRepoFollowUp; failed work delivered in a sibling with a merged original PR produces the correct repo, new branch and linked repair; no duplicate original work
 ---
 
 # Brief 17 — Verification failures create durable worker repair obligations
@@ -81,12 +120,6 @@ Check-definition defects route to a worker to amend the check under the existing
 
 All named tests below are planned deliverables. The verifier must observe each named PASS line; exit zero with no tests run is not a pass. Tests use injected forge/clock state, no production services.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci | `cd tools/desk && GOWORK=off go test ./cmd/fanoutloop/ -run ^TestRepairObligationFailToWorker$ -v -count=1` | exit 0; named PASS for TestRepairObligationFailToWorker; one verifier failure creates exactly one rework item with its reproduction and target repository |
-| 2 | check:ci | `cd tools/desk && GOWORK=off go test ./cmd/fanoutloop/ -run ^TestRepairObligationRestartAndDuplicate$ -v -count=1` | exit 0; named PASS for TestRepairObligationRestartAndDuplicate; duplicate delivery and lost response reconcile to one obligation; replacement worker can resume after dead claim |
-| 3 | check:ci | `cd tools/desk && GOWORK=off go test ./cmd/fanoutloop/ -run ^TestRepairObligationMergeIsNotResolved$ -v -count=1` | exit 0; named PASS for TestRepairObligationMergeIsNotResolved; repair merge wakes independent verification; same-actor or wrong-revision pass cannot resolve; valid independent pass resolves |
-| 4 | check:ci +flow | `cd tools/desk && GOWORK=off go test ./cmd/fanoutloop/ -run ^TestRepairObligationCrossRepoFollowUp$ -v -count=1` | exit 0; named PASS for TestRepairObligationCrossRepoFollowUp; failed work delivered in a sibling with a merged original PR produces the correct repo, new branch and linked repair; no duplicate original work |
 
 Pre-mortem → detection: Issue filing succeeds but worker sees nothing: row 1. Restart duplicates work: row 2. Merge masquerades as verified completion: row 3. Repair targets the tracking repo: row 4.
 
@@ -98,12 +131,6 @@ Pending implementation and independent verification. No acceptance result claime
 
 Runner is not the implementer (implementing commit ebd3e8637, PR #1399, by the worker App). Isolated detached worktree cut off `origin/main` at the merged head (HEAD == origin/main == `9585b4b6cc2ea8d35d367fb912e7c8216a765ba3`), offline envelope (`KUBECONFIG=/dev/null`), read-only. `gate: model`, all four risk answers `no`. All four rows are `check:ci` rows whose hermetic `statusgen verifyrun` witness could-not-run on darwin (it needs a Linux `unshare --net` network-off sandbox); the non-hermetic direct run passed for each, recorded below as supporting-only.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && GOWORK=off go test ./cmd/fanoutloop/ -run ^TestRepairObligationFailToWorker$ -v -count=1` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-27 | assay-verifier-app[bot] @ 9585b4b6cc2e (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && GOWORK=off go test ./cmd/fanoutloop/ -run ^TestRepairObligationRestartAndDuplicate$ -v -count=1` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-27 | assay-verifier-app[bot] @ 9585b4b6cc2e (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && GOWORK=off go test ./cmd/fanoutloop/ -run ^TestRepairObligationMergeIsNotResolved$ -v -count=1` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-27 | assay-verifier-app[bot] @ 9585b4b6cc2e (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/desk && GOWORK=off go test ./cmd/fanoutloop/ -run ^TestRepairObligationCrossRepoFollowUp$ -v -count=1` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-27 | assay-verifier-app[bot] @ 9585b4b6cc2e (on-behalf-of human:ian) (forge-identity) |
 
 Per-row key output, non-hermetic direct run on the host (supporting-only; same commands, same merged head, 2026-09-27, go1.27.1):
 
@@ -137,19 +164,7 @@ VERIFY: BLOCKED — 0/4 pass hermetically, 4 could-not-check (check:ci hermetic 
 
 Non-implementer re-verify on merged main 35496323b8fc591651e44537baf51206cc22bbdd. First table: the `statusgen verifyrun` execution witness, landed verbatim. It ran on Linux (golang:1.25-bookworm, `--network none`, a full clone pinned to this SHA, statusgen built from main's own source) and passed 4/4. Second table: the hand run on the host (darwin/arm64, go1.27.1).
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && GOWORK=off go test ./cmd/fanoutloop/ -run ^TestRepairObligationFailToWorker$ -v -count=1` | pass exit=0 | sha256:675e97b84419 | 2026-09-30 | assay-verifier-app[bot] @ 35496323b8fc (on-behalf-of human:ian) (git-config) |
-| 2 | `cd tools/desk && GOWORK=off go test ./cmd/fanoutloop/ -run ^TestRepairObligationRestartAndDuplicate$ -v -count=1` | pass exit=0 | sha256:78e9bb627f0e | 2026-09-30 | assay-verifier-app[bot] @ 35496323b8fc (on-behalf-of human:ian) (git-config) |
-| 3 | `cd tools/desk && GOWORK=off go test ./cmd/fanoutloop/ -run ^TestRepairObligationMergeIsNotResolved$ -v -count=1` | pass exit=0 | sha256:86dffbdb72fc | 2026-09-30 | assay-verifier-app[bot] @ 35496323b8fc (on-behalf-of human:ian) (git-config) |
-| 4 | `cd tools/desk && GOWORK=off go test ./cmd/fanoutloop/ -run ^TestRepairObligationCrossRepoFollowUp$ -v -count=1` | pass exit=0 | sha256:4861c2f1ffff | 2026-09-30 | assay-verifier-app[bot] @ 35496323b8fc (on-behalf-of human:ian) (git-config) |
 
-| # | Verify row | Expected | Observed | Date | Runner |
-|---|---|---|---|---|---|
-| 1 | row 1 as written (exact command in the witness table above) | exit 0; named PASS; one failure -> exactly one rework item with reproduction + target repo | exit 0 — "--- PASS: Test Repair Obligation Fail To Worker (0.00s)", "ok .../tools/desk/cmd/fanoutloop 0.411s" (host, go1.27.1 darwin/arm64). Network-off Linux re-run (docker --network none, GOPROXY=off, only lo + unconfigured tunl0 in the netns, go1.25.14 linux/arm64): exit 0, same named PASS line. Hermetic statusgen verifyrun witness: could-not-check, see note W | 2026-09-30 | assay-verifier-app[bot] (claude-opus-5-5) @ 35496323b8fc (on-behalf-of human:ian) |
-| 2 | row 2 as written (exact command in the witness table above) | exit 0; named PASS; duplicate + lost response reconcile to one; replacement resumes after dead claim | exit 0 — "--- PASS: Test Repair Obligation Restart And Duplicate (0.00s)", "ok ... 0.215s" (host). Network-off Linux re-run: exit 0, same named PASS line | 2026-09-30 | assay-verifier-app[bot] (claude-opus-5-5) @ 35496323b8fc (on-behalf-of human:ian) |
-| 3 | row 3 as written (exact command in the witness table above) | exit 0; named PASS; merge wakes verification only; same-actor / wrong-revision pass refused; independent pass resolves | exit 0 — "--- PASS: Test Repair Obligation Merge Is Not Resolved (0.00s)", "ok ... 0.220s" (host). Network-off Linux re-run: exit 0, same named PASS line | 2026-09-30 | assay-verifier-app[bot] (claude-opus-5-5) @ 35496323b8fc (on-behalf-of human:ian) |
-| 4 | row 4 as written (exact command in the witness table above) | exit 0; named PASS; sibling repo, new branch, linked repair, no duplicate | exit 0 — "--- PASS: Test Repair Obligation Cross Repo Follow Up (0.02s)", "ok ... 0.530s" (host). Network-off Linux re-run: exit 0, same named PASS line | 2026-09-30 | assay-verifier-app[bot] (claude-opus-5-5) @ 35496323b8fc (on-behalf-of human:ian) |
 
 Execution witness: `statusgen verifyrun` on linux, network-off, 4/4 pass at 35496323b8fc. This supersedes the hand run's could-not-check note on the hermetic witness.
 
@@ -171,12 +186,6 @@ VERIFY: PASS
 
 Runner is not the implementer (implementing commit ebd3e8637, PR #1399, authored by the worker App). Detached worktree at merged main, read-only, offline envelope (KUBECONFIG=/dev/null). Host: darwin/arm64, go1.27.1. Each row was executed exactly as authored, with HOME and TMPDIR redirected to a throwaway scratch directory outside any checkout (the desk test tree otherwise writes to the live audit log). `gate: model`; risk answers regulatory / customer / irreversible / sensitive-data all `no`.
 
-| # | Command | Expect | Observed (exit + key output line) | Date / runner |
-|---|---|---|---|---|
-| 1 | `cd tools/desk && GOWORK=off go test ./cmd/fanoutloop/ -run ^TestRepairObligationFailToWorker$ -v -count=1` | exit 0; named PASS for TestRepairObligationFailToWorker | exit 0 — "--- PASS: TestRepairObligationFailToWorker (0.00s)", "ok github.com/medici-finance/assay/tools/desk/cmd/fanoutloop 0.112s" (host run, darwin; supporting the landed Linux witness, see below) | 2026-10-02 assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 2 | `cd tools/desk && GOWORK=off go test ./cmd/fanoutloop/ -run ^TestRepairObligationRestartAndDuplicate$ -v -count=1` | exit 0; named PASS for TestRepairObligationRestartAndDuplicate | exit 0 — "--- PASS: TestRepairObligationRestartAndDuplicate (0.00s)", "ok ... 0.108s" (host run, darwin) | 2026-10-02 assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 3 | `cd tools/desk && GOWORK=off go test ./cmd/fanoutloop/ -run ^TestRepairObligationMergeIsNotResolved$ -v -count=1` | exit 0; named PASS for TestRepairObligationMergeIsNotResolved | exit 0 — "--- PASS: TestRepairObligationMergeIsNotResolved (0.00s)", "ok ... 0.108s" (host run, darwin) | 2026-10-02 assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 4 | `cd tools/desk && GOWORK=off go test ./cmd/fanoutloop/ -run ^TestRepairObligationCrossRepoFollowUp$ -v -count=1` | exit 0; named PASS for TestRepairObligationCrossRepoFollowUp | exit 0 — "--- PASS: TestRepairObligationCrossRepoFollowUp (0.00s)", "ok ... 0.113s" (host run, darwin) | 2026-10-02 assay-verifier-app[bot] (on-behalf-of human:ian) |
 
 Execution witness (`statusgen verifyrun --brief ... --dry-run`, statusgen v1.0.31, host darwin, exit 2):
 
@@ -228,21 +237,9 @@ Revisions: the by-hand rows in the table below ran on the darwin host at ade741f
  1 file changed, 6 insertions(+), 5 deletions(-)
 ```
 
-| # | Command | Expect | Observed (exit + key output line) | Date / runner |
-|---|---|---|---|---|
-| 1 | `cd tools/desk && GOWORK=off go test ./cmd/fanoutloop/ -run ^TestRepairObligationFailToWorker$ -v -count=1` | exit 0; named PASS for TestRepairObligationFailToWorker; one verifier failure creates exactly one rework item with its reproduction and target repository | exit 0 — "--- PASS: TestRepairObligationFailToWorker (0.00s)", "ok github.com/medici-finance/assay/tools/desk/cmd/fanoutloop 0.341s" (host, darwin). Linux network-off witness at 70deba75a577: pass exit=0, sha256:c9c8309610cc | 2026-10-04 assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| 2 | `cd tools/desk && GOWORK=off go test ./cmd/fanoutloop/ -run ^TestRepairObligationRestartAndDuplicate$ -v -count=1` | exit 0; named PASS for TestRepairObligationRestartAndDuplicate; duplicate delivery and lost response reconcile to one obligation; replacement worker resumes after dead claim | exit 0 — "--- PASS: TestRepairObligationRestartAndDuplicate (0.00s)", "ok ... 0.143s" (host, darwin). Linux network-off witness at 70deba75a577: pass exit=0, sha256:71f52877fc99 | 2026-10-04 assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| 3 | `cd tools/desk && GOWORK=off go test ./cmd/fanoutloop/ -run ^TestRepairObligationMergeIsNotResolved$ -v -count=1` | exit 0; named PASS for TestRepairObligationMergeIsNotResolved; merge wakes verification only; same-actor / wrong-revision pass refused; independent pass resolves | exit 0 — "--- PASS: TestRepairObligationMergeIsNotResolved (0.00s)", "ok ... 0.105s" (host, darwin). Linux network-off witness at 70deba75a577: pass exit=0, sha256:e90cdc750731 | 2026-10-04 assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| 4 | `cd tools/desk && GOWORK=off go test ./cmd/fanoutloop/ -run ^TestRepairObligationCrossRepoFollowUp$ -v -count=1` | exit 0; named PASS for TestRepairObligationCrossRepoFollowUp; sibling deliverable repo, fresh follow-up branch, linked repair, no duplicate | exit 0 — "--- PASS: TestRepairObligationCrossRepoFollowUp (0.01s)", "ok ... 0.119s" (host, darwin). Linux network-off witness at 70deba75a577: pass exit=0, sha256:c7b0e9e9cd5d | 2026-10-04 assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
 
 Execution witness: `statusgen verifyrun --brief` (write mode, `--timeout 300s`, GOFLAGS=-count=1, GOPROXY=off), run inside golang:1.25-trixie (go1.25.14 linux/arm64) with `docker --network none`. The checkout was a throwaway clone detached at merged main 70deba75a5775d50574695d2fb24efeb757c552f, with origin/main pinned to the same sha. statusgen was built inside the container from the clone's own `statusgen/` source. The host module cache and the roster (`roster.env`) were mounted read-only; no credential, token or key was mounted. The table is copied byte-for-byte from the clone's brief, where verifyrun appended it. 4/4 pass, exit 0:
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && GOWORK=off go test ./cmd/fanoutloop/ -run ^TestRepairObligationFailToWorker$ -v -count=1` | pass exit=0 | sha256:c9c8309610cc | 2026-10-04 | assay-verifier-app[bot] @ 70deba75a577 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && GOWORK=off go test ./cmd/fanoutloop/ -run ^TestRepairObligationRestartAndDuplicate$ -v -count=1` | pass exit=0 | sha256:71f52877fc99 | 2026-10-04 | assay-verifier-app[bot] @ 70deba75a577 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && GOWORK=off go test ./cmd/fanoutloop/ -run ^TestRepairObligationMergeIsNotResolved$ -v -count=1` | pass exit=0 | sha256:e90cdc750731 | 2026-10-04 | assay-verifier-app[bot] @ 70deba75a577 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/desk && GOWORK=off go test ./cmd/fanoutloop/ -run ^TestRepairObligationCrossRepoFollowUp$ -v -count=1` | pass exit=0 | sha256:c7b0e9e9cd5d | 2026-10-04 | assay-verifier-app[bot] @ 70deba75a577 (on-behalf-of human:ian) (forge-identity) |
 
 Correction: an earlier copy of this witness had the on-behalf-of annotation inserted by hand; this table is the unedited output of a re-run with the roster mounted read-only.
 
@@ -282,12 +279,6 @@ The runner is not the implementer. The implementing commit is ebd3e8637 (PR #139
 
 Why this re-run: the 2026-10-04 BLOCKED record (at ade741f44372) is stale. Since then, these declared inputs changed on main: the brief (the 2026-10-04 Evidence was appended), the verify-desk and worker-desk skill bodies, tools/desk/README.md, deskdispatch dispatch.go and prompt.go, fanoutloop board.go, verifyloop land.go, deskkit repairobligation.go, and the desk module's go.mod. Across the code the rows compile, the repairobligation.go change only re-aligns three struct-field tags with gofmt, and the board.go change only renames classifyAwaiting to bucketAwaiting in comments. The verifyloop land.go change binds the verifier attestation into landed Evidence; no row compiles that package. go.mod adds a local replace for the forgeread module. The test file repair_test.go and the rework source repair.go have had no commit since ebd3e8637.
 
-| # | Command | Expected | Observed (exit + key output line) | Date | Runner |
-|---|---|---|---|---|---|
-| 1 | `cd tools/desk && GOWORK=off go test ./cmd/fanoutloop/ -run ^TestRepairObligationFailToWorker$ -v -count=1` | exit 0; named PASS for TestRepairObligationFailToWorker; one verifier failure creates exactly one rework item with its reproduction and target repository | exit 0 — "=== RUN TestRepairObligationFailToWorker", "--- PASS: TestRepairObligationFailToWorker (0.00s)", "ok github.com/medici-finance/assay/tools/desk/cmd/fanoutloop 0.226s" (host, darwin) | 2026-10-11 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| 2 | `cd tools/desk && GOWORK=off go test ./cmd/fanoutloop/ -run ^TestRepairObligationRestartAndDuplicate$ -v -count=1` | exit 0; named PASS for TestRepairObligationRestartAndDuplicate; duplicate delivery and lost response reconcile to one obligation; replacement worker can resume after dead claim | exit 0 — "=== RUN TestRepairObligationRestartAndDuplicate", "--- PASS: TestRepairObligationRestartAndDuplicate (0.00s)", "ok ... 0.129s" (host, darwin) | 2026-10-11 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| 3 | `cd tools/desk && GOWORK=off go test ./cmd/fanoutloop/ -run ^TestRepairObligationMergeIsNotResolved$ -v -count=1` | exit 0; named PASS for TestRepairObligationMergeIsNotResolved; repair merge wakes independent verification; same-actor or wrong-revision pass cannot resolve; valid independent pass resolves | exit 0 — "=== RUN TestRepairObligationMergeIsNotResolved", "--- PASS: TestRepairObligationMergeIsNotResolved (0.00s)", "ok ... 0.131s" (host, darwin) | 2026-10-11 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| 4 | `cd tools/desk && GOWORK=off go test ./cmd/fanoutloop/ -run ^TestRepairObligationCrossRepoFollowUp$ -v -count=1` | exit 0; named PASS for TestRepairObligationCrossRepoFollowUp; failed work delivered in a sibling with a merged original PR produces the correct repo, new branch and linked repair; no duplicate original work | exit 0 — "=== RUN TestRepairObligationCrossRepoFollowUp", "--- PASS: TestRepairObligationCrossRepoFollowUp (0.00s)", "ok ... 0.119s" (host, darwin) | 2026-10-11 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
 
 Execution witness (`statusgen verifyrun --brief docs/streams/desk-supervision/brief-17-verification-repair-obligations.md --dry-run`, statusgen v1.0.37, darwin host, exit 2):
 
@@ -342,12 +333,6 @@ Grounding (written from the brief before reading the tests): each row must compi
 
 Why this re-run: since the 2026-10-11 run at 251e9473928e, these declared inputs changed on main: the desk module's go.mod and go.sum (Go floor 1.25.0 to 1.27.0; go-git 5.19.2 to 5.19.3 and x/ dependency bumps, PR #2707), deskdispatch dispatch.go and prompt.go, the verify-desk and worker-desk skill bodies, and tools/desk/README.md. None of the changed lines in dispatch.go, prompt.go, the worker-desk skill or the README mention repair, obligation or rework; the verify-desk skill gained three lines about a verifier correcting its own blocking verdict, which do not touch the obligation contract. fanoutloop/repair.go, repair_test.go and deskkit/repairobligation.go have no commit since 251e9473928e; fanoutloop's in-repo dependencies (deskkit, loopengine, gitcore, topology, forgeread) did change, so the rows were run again.
 
-| # | Command | Expected | Observed (exit + key output line) | Date | Runner |
-|---|---|---|---|---|---|
-| 1 | `cd tools/desk && GOWORK=off go test ./cmd/fanoutloop/ -run ^TestRepairObligationFailToWorker$ -v -count=1` | exit 0; named PASS for TestRepairObligationFailToWorker; one verifier failure creates exactly one rework item with its reproduction and target repository | exit 0 — "=== RUN TestRepairObligationFailToWorker", "--- PASS: TestRepairObligationFailToWorker (0.00s)", "ok github.com/medici-finance/assay/tools/desk/cmd/fanoutloop 0.195s" (host, darwin; one RUN line) | 2026-10-15 | assay-verifier-app[bot] (claude-opus-5-5 verifier, on behalf of verify-desk) (on-behalf-of human:ian) |
-| 2 | `cd tools/desk && GOWORK=off go test ./cmd/fanoutloop/ -run ^TestRepairObligationRestartAndDuplicate$ -v -count=1` | exit 0; named PASS for TestRepairObligationRestartAndDuplicate; duplicate delivery and lost response reconcile to one obligation; replacement worker can resume after dead claim | exit 0 — "=== RUN TestRepairObligationRestartAndDuplicate", "--- PASS: TestRepairObligationRestartAndDuplicate (0.00s)", "ok ... 0.149s" (host, darwin; one RUN line) | 2026-10-15 | assay-verifier-app[bot] (claude-opus-5-5 verifier, on behalf of verify-desk) (on-behalf-of human:ian) |
-| 3 | `cd tools/desk && GOWORK=off go test ./cmd/fanoutloop/ -run ^TestRepairObligationMergeIsNotResolved$ -v -count=1` | exit 0; named PASS for TestRepairObligationMergeIsNotResolved; repair merge wakes independent verification; same-actor or wrong-revision pass cannot resolve; valid independent pass resolves | exit 0 — "=== RUN TestRepairObligationMergeIsNotResolved", "--- PASS: TestRepairObligationMergeIsNotResolved (0.00s)", "ok ... 0.151s" (host, darwin; one RUN line) | 2026-10-15 | assay-verifier-app[bot] (claude-opus-5-5 verifier, on behalf of verify-desk) (on-behalf-of human:ian) |
-| 4 | `cd tools/desk && GOWORK=off go test ./cmd/fanoutloop/ -run ^TestRepairObligationCrossRepoFollowUp$ -v -count=1` | exit 0; named PASS for TestRepairObligationCrossRepoFollowUp; failed work delivered in a sibling with a merged original PR produces the correct repo, new branch and linked repair; no duplicate original work | exit 0 — "=== RUN TestRepairObligationCrossRepoFollowUp", "--- PASS: TestRepairObligationCrossRepoFollowUp (0.00s)", "ok ... 0.157s" (host, darwin; one RUN line) | 2026-10-15 | assay-verifier-app[bot] (claude-opus-5-5 verifier, on behalf of verify-desk) (on-behalf-of human:ian) |
 
 Each row ran as its own separate `go test` invocation, exactly as authored, from the home's tools/desk directory.
 
@@ -388,12 +373,6 @@ Verification-Attestation: medici-finance/assay#3000 run=5c71001adc311481b112971e
 
 This is a mechanical close under the driver's 2026-10-19 interim-runner and substance-over-environment rulings (recorded on the private house tracker). Runner class: a local docker container, image assay-verify:go1.27 (id sha256:955fd6c46c93, built FROM golang:1.27.2-trixie, git 2.47), run with `--network none`, GOPROXY=off and GOTOOLCHAIN=local, the engine's default seccomp profile, and `statusgen verifyrun --sandbox container-netns`. statusgen and the desk tools were built inside the container from a throwaway clone of the home at source 2f44050f8a706d0865e1a95ca3cd8709abe1bd2f. The pre-work `deskdispatch --check-verifier` admission returned exit 0; its binding is the Verification-Attestation line at the end of this section. Each row's named test is defined exactly once in the fanoutloop repair_test.go at this source, so no anchored `-run` pattern can pass vacuously. The table below is the unedited verifyrun witness, and `statusgen verifyrun --check` reports 4 pass, 0 fail, 0 could-not-run/missing (of 4 Verify rows).
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && GOWORK=off go test ./cmd/fanoutloop/ -run ^TestRepairObligationFailToWorker$ -v -count=1` | pass exit=0 sandbox=container-netns | sha256:9129f3af1200 | 2026-10-19 | assay-verifier-app[bot] @ 2f44050f8a70 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && GOWORK=off go test ./cmd/fanoutloop/ -run ^TestRepairObligationRestartAndDuplicate$ -v -count=1` | pass exit=0 sandbox=container-netns | sha256:34fced902da7 | 2026-10-19 | assay-verifier-app[bot] @ 2f44050f8a70 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && GOWORK=off go test ./cmd/fanoutloop/ -run ^TestRepairObligationMergeIsNotResolved$ -v -count=1` | pass exit=0 sandbox=container-netns | sha256:86dffbdb72fc | 2026-10-19 | assay-verifier-app[bot] @ 2f44050f8a70 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/desk && GOWORK=off go test ./cmd/fanoutloop/ -run ^TestRepairObligationCrossRepoFollowUp$ -v -count=1` | pass exit=0 sandbox=container-netns | sha256:5493e7bceb86 | 2026-10-19 | assay-verifier-app[bot] @ 2f44050f8a70 (on-behalf-of human:ian) (forge-identity) |
 
 The substance is the 2026-10-15 by-hand Evidence block above, at merged main 8a1c4aa15569d489e0b19444875a8f461dbb7e10: all four rows passed with their named PASS lines and 0 fail, and the only gap was the hermetic witness this run supplies. Since 8a1c4aa15569 the forge-transition step moved from fanoutloop repair.go into deskkit repairobligation.go (ApplyForgeObservation) and gained a guard that keeps a resolved obligation resolved; this witness runs all four rows over that change. repairLeaseTTL = 45m is still NAMED, NOT DERIVED and routed to medici-finance/assay#1897; it is a reversible knob that ranks last.
 
@@ -405,12 +384,6 @@ Verification-Attestation: medici-finance/assay#3566 run=f8d3205ab94b802e495073dd
 
 This is a fresh, complete mechanical pass at merged main b73d90d774fc under the driver's 2026-10-19 interim-runner and substance-over-environment rulings (recorded on the private house tracker), so that this brief's verify-outcome receipt can be derived at a current source. The latest prior Evidence on main is the 2026-10-19 execution witness above at 2f44050f8a70, landed by medici-finance/assay#3581. Runner class: a local docker container, image assay-verify:go1.27 (id sha256:955fd6c46c93, built FROM golang:1.27.2-trixie, git 2.47), run with `--network none`, GOPROXY=off and GOTOOLCHAIN=local, the engine's default seccomp profile, and `statusgen verifyrun --sandbox container-netns`. statusgen and the desk tools were built inside the container from a throwaway clone of the home at source b73d90d774fca8aec8974ef410da63ebcb10eece. The pre-work `deskdispatch --check-verifier` admission returned exit 0; its binding is the Verification-Attestation line at the end of this section. Each row's named test is defined exactly once in the fanoutloop repair_test.go at this source, so no anchored `-run` pattern can pass vacuously. Since 2f44050f8a70 the only change to the rows' inputs is the desk module's go.mod gaining a local replace for the shared gitquiet test-fixture module (medici-finance/assay#3586); fanoutloop repair.go, repair_test.go, deskkit repairobligation.go and verifyloop repair.go are unchanged. The table below is the unedited verifyrun witness, and `statusgen verifyrun --check` reports 4 pass, 0 fail, 0 could-not-run/missing (of 4 Verify rows).
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && GOWORK=off go test ./cmd/fanoutloop/ -run ^TestRepairObligationFailToWorker$ -v -count=1` | pass exit=0 sandbox=container-netns | sha256:c9c8309610cc | 2026-10-20 | assay-verifier-app[bot] @ b73d90d774fc (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && GOWORK=off go test ./cmd/fanoutloop/ -run ^TestRepairObligationRestartAndDuplicate$ -v -count=1` | pass exit=0 sandbox=container-netns | sha256:0bfdb2fe2ca9 | 2026-10-20 | assay-verifier-app[bot] @ b73d90d774fc (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && GOWORK=off go test ./cmd/fanoutloop/ -run ^TestRepairObligationMergeIsNotResolved$ -v -count=1` | pass exit=0 sandbox=container-netns | sha256:431e78846a47 | 2026-10-20 | assay-verifier-app[bot] @ b73d90d774fc (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/desk && GOWORK=off go test ./cmd/fanoutloop/ -run ^TestRepairObligationCrossRepoFollowUp$ -v -count=1` | pass exit=0 sandbox=container-netns | sha256:1c3d3f31b116 | 2026-10-20 | assay-verifier-app[bot] @ b73d90d774fc (on-behalf-of human:ian) (forge-identity) |
 
 The substance is the 2026-10-15 by-hand Evidence block above, at merged main 8a1c4aa15569d489e0b19444875a8f461dbb7e10: all four rows passed with their named PASS lines and 0 fail, and the only gap was the hermetic witness, which this run supplies again at b73d90d774fc. The risk-bearing literals were re-read at this source and are unchanged: SchemaRepairV1 = "repair-obligation-v1" (deskkit repairobligation.go:37), the 16-hex-character obligation and receipt id truncations (deskkit repairobligation.go:137, verifyloop repair.go:136), and repairLeaseTTL = 45 * time.Minute (fanoutloop repair.go:46) with its twin repairObligationLeaseTTL (deskdispatch repairadmission.go:66). The lease value is still NAMED, NOT DERIVED and routed to medici-finance/assay#1897; it is a reversible knob that ranks last.
 
@@ -424,12 +397,6 @@ This is the one-time batch re-witness (medici-finance/assay#2026) at the pinned 
 
 All four rows are check:ci and ran inside one closed admission bracket in a network-off container (`--network none`, default seccomp profile, `statusgen verifyrun --sandbox=container-netns --rows 1,2,3,4`) on the release-pinned verify-runner image (statusgen v1.0.69, go1.27.3, linux/amd64). The home and its git directory were mounted read-only; GOPROXY=off, GOTOOLCHAIN=local, and HOME, TMPDIR and GOCACHE pointed outside the home. The table below is the unedited verifyrun witness. No Runner cell is hand-written.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && GOWORK=off go test ./cmd/fanoutloop/ -run ^TestRepairObligationFailToWorker$ -v -count=1` | pass exit=0 sandbox=container-netns | sha256:cc24f4ff021e | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && GOWORK=off go test ./cmd/fanoutloop/ -run ^TestRepairObligationRestartAndDuplicate$ -v -count=1` | pass exit=0 sandbox=container-netns | sha256:5a2bf5fd125d | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && GOWORK=off go test ./cmd/fanoutloop/ -run ^TestRepairObligationMergeIsNotResolved$ -v -count=1` | pass exit=0 sandbox=container-netns | sha256:e7f345447760 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/desk && GOWORK=off go test ./cmd/fanoutloop/ -run ^TestRepairObligationCrossRepoFollowUp$ -v -count=1` | pass exit=0 sandbox=container-netns | sha256:c763c3adc7a4 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:ddf14768e4b78f02e94f6fae4c310c08dc06e0a8db50a2fb68244111759cd68c
 Container-Image: sha256:1fa7c335e14f97410f83f6097187c9b4eac1863c016f6b59a1c87fd311a0d653
 Verification-Attestation: medici-finance/assay#5244 run=7dbb2e3561460b7c91928643623a3b98656df28d0a895c5668e475c31b954121 source=2c6c21336a606e64df057294f21177f16db7b9f8 brief=docs/streams/desk-supervision/brief-17-verification-repair-obligations.md model=claude-opus-5-5 tier=strong

@@ -1,8 +1,7 @@
 package main
 
 import (
-	"strings"
-
+	"github.com/medici-finance/assay/tools/desk/internal/briefstore"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
@@ -15,12 +14,31 @@ type pendingBrief struct {
 // Copy the IDs by value, independent of any later refresh of the forge object.
 type changeRevisions struct{ base, head string }
 
-func readRevisions(fg deskkit.Forge, repo deskkit.ForgeRepo, number int) changeRevisions {
+// readRevisions also returns how many files the forge counts in the change, -1 when that is unread.
+func readRevisions(fg deskkit.Forge, repo deskkit.ForgeRepo, number int) (at changeRevisions, files int) {
 	pr, err := fg.GetPullRequest(repo, number)
-	if err != nil || pr == nil || !deskkit.IsFullSHA(pr.BaseSHA) || !deskkit.IsFullSHA(pr.HeadSHA) {
-		return changeRevisions{}
+	if err != nil || pr == nil {
+		return at, -1
 	}
-	return changeRevisions{pr.BaseSHA, pr.HeadSHA}
+	if deskkit.IsFullSHA(pr.BaseSHA) && deskkit.IsFullSHA(pr.HeadSHA) {
+		at = changeRevisions{pr.BaseSHA, pr.HeadSHA}
+	}
+	return at, pr.ChangedFiles
+}
+
+// typedChecks reports whether a brief at the head keeps its checks in its frontmatter, where a
+// diff names no section around an edit. A brief that cannot be read counts as one that does.
+// Without a known head the default branch answers: moving the checks shows in the diff itself.
+func typedChecks(fg deskkit.Forge, repo deskkit.ForgeRepo, path, head string) bool {
+	if head == "" {
+		head, _ = fg.RepoDefaultBranch(repo)
+	}
+	f, err := fg.ReadFile(repo, deskkit.ReadFileInput{File: path, Ref: head})
+	if err != nil || f == nil || !f.Exists || f.Kind != deskkit.FileKindRegular {
+		return true
+	}
+	_, native, err := briefstore.Checks(string(f.Content))
+	return native || err != nil
 }
 
 // Only an identical Verify section at both revisions can clear a pending brief.
@@ -36,7 +54,7 @@ func resolveBriefs(fg deskkit.Forge, repo deskkit.ForgeRepo, number int, before 
 	note := func(b pendingBrief, outcome string) {
 		outcomes = append(outcomes, "verify-comparison: "+b.path+" "+outcome)
 	}
-	after := readRevisions(fg, repo, number)
+	after, _ := readRevisions(fg, repo, number)
 	if before == (changeRevisions{}) || before != after {
 		reason := "could-not-compare (change revisions unavailable)"
 		if before.base != "" && after.base != "" {
@@ -52,13 +70,8 @@ func resolveBriefs(fg deskkit.Forge, repo deskkit.ForgeRepo, number int, before 
 		if err != nil || f == nil || !f.Exists || f.Kind != deskkit.FileKindRegular {
 			return "", false
 		}
-		// Blank lines at the section's edges hold no cell; everything else counts.
-		text := strings.TrimSpace(extractVerifySection(string(f.Content)))
-		rows, err := parseVerifyTable(text)
-		if err != nil || len(rows) == 0 {
-			return "", false
-		}
-		return text, true
+		rows, text, err := readChecks(string(f.Content))
+		return text, err == nil && len(rows) > 0
 	}
 	for _, b := range pending {
 		from := b.path

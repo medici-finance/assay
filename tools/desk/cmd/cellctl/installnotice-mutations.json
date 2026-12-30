@@ -1,0 +1,65 @@
+{
+  "test": "go test ./cmd/cellctl -count=1 -timeout 240s -run '^TestInstallNotice'",
+  "control": {
+    "name": "CONTROL — nothing is ever said",
+    "file": "cmd/cellctl/installnotice.go",
+    "old": "if order, ok := deskkit.CompareReleaseTags(pinned, installed); !ok || order <= 0 {",
+    "new": "if order, ok := deskkit.CompareReleaseTags(pinned, installed); true || !ok || order <= 0 {"
+  },
+  "mutations": [
+    {
+      "name": "says it when the pin is not newer",
+      "file": "cmd/cellctl/installnotice.go",
+      "old": "!ok || order <= 0 {",
+      "new": "!ok || order < -9 {"
+    },
+    {
+      "name": "says it when the installed release is unknown",
+      "file": "cmd/cellctl/installnotice.go",
+      "old": "!ok || order <= 0 {",
+      "new": "ok && order <= 0 {"
+    },
+    {
+      "name": "says it again from every desk",
+      "file": "cmd/cellctl/installnotice.go",
+      "old": "os.O_CREATE|os.O_EXCL|os.O_WRONLY",
+      "new": "os.O_CREATE|os.O_WRONLY"
+    },
+    {
+      "name": "counts a notice that failed as said",
+      "file": "cmd/cellctl/installnotice.go",
+      "old": "return errors.Join(err, os.Remove(told)) // nobody was told",
+      "new": "return err"
+    },
+    {
+      "name": "says it for a repository that pins only a part",
+      "file": "cmd/cellctl/installnotice.go",
+      "old": "!found || pinned",
+      "new": "!found && false || pinned"
+    },
+    {
+      "name": "names a release while two are pinned",
+      "file": "cmd/cellctl/installnotice.go",
+      "old": "pinned != \"\" && tag != pinned",
+      "new": "false && tag != pinned"
+    },
+    {
+      "name": "reads the checkout's own branch",
+      "file": "cmd/cellctl/installnotice.go",
+      "old": "repo.FileAt(\"refs/remotes/origin/main\"",
+      "new": "repo.FileAt(\"HEAD\""
+    },
+    {
+      "name": "interactive supervisor does not watch",
+      "file": "cmd/cellctl/cadence.go",
+      "old": "\t\tdefer c.startInstallNotice(child)()\n",
+      "new": ""
+    },
+    {
+      "name": "cadence supervisor does not watch",
+      "file": "cmd/cellctl/cadence.go",
+      "old": "\tdefer c.startInstallNotice(ctx)()\n",
+      "new": "\t_ = 0\n"
+    }
+  ]
+}

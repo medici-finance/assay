@@ -5,8 +5,8 @@ be able to tell them apart:
 
 - **Review** — is this well-built? A quality judgement on the finished change, from an
   identity the implementer cannot write on its own behalf.
-- **Verification** — do the outputs meet the inputs? A non-implementer re-runs the brief's
-  `## Verify` table on merged trunk; merging is explicitly not verification.
+- **Verification** — do the outputs meet the inputs? A non-implementer runs the brief's
+  checks on merged trunk; merging is explicitly not verification.
 - **Validation** — did the change achieve the purpose the requirement existed for, in the
   setting it will be used in?
 
@@ -21,7 +21,7 @@ missing, and is honest about the part of it that remains the adopter's.
 Verification asks *did we build the thing right* — do the outputs satisfy the inputs the
 brief wrote down. Validation asks *did we build the right thing* — does the result meet the
 **requirement** the work existed for, in its real setting. The two come apart exactly when
-a change is correct against its brief and still does not achieve the ask: the Verify table
+a change is correct against its brief and still does not achieve the ask: the list of checks
 is green, the review passed, and the requirement is still not met.
 
 Validation could not be named before the requirement object existed, because validation is

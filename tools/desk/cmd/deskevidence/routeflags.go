@@ -24,6 +24,7 @@ import (
 const (
 	routeEvidenceFile  = "--evidence-file"
 	routeOutcomeRecord = "--outcome-record"
+	routeRunRecord     = "--run-record"
 	// routeRemoveSuperseded removes one superseded outcome record (removesuperseded.go).
 	routeRemoveSuperseded = "--remove-superseded"
 )
@@ -35,6 +36,7 @@ var routeHonours = map[string][]string{
 		"evidence-file", "brief-path", "root", "append-only", "allow-shrink", "dry-run", "row",
 		deskkit.ScanOverrideFlag,
 	},
+	routeRunRecord: {"run-record", "root", "dry-run", deskkit.ScanOverrideFlag},
 	routeOutcomeRecord: {
 		"outcome-record", "outcome-only", "flip-verified", "root", "dry-run",
 		deskkit.ScanOverrideFlag,

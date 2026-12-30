@@ -2,22 +2,22 @@ package main
 
 // flow_45_test.go — the deskboard half of the verification-queue contract (brief 45).
 //
-// The classification is statusgen's (statusgen/awaiting_bucket.go queueFor); this test pins
-// that deskboard CONSUMES it rather than re-deriving it. The fixture is the one the
-// statusgen and verifyloop tests share, statusgen/testdata/flowqueue/gate-scores.golden.json,
-// so the three consumers are checked against ONE set of rows covering every class.
+// The classification is statusgen's (statusgen/verifyqueue); this test pins that deskboard
+// CONSUMES it rather than re-deriving it. The fixture is the one the verifyloop tests use,
+// so both consumers are checked against ONE set of rows covering every class.
 
 import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
-const flowGolden = "../../../../statusgen/testdata/flowqueue/gate-scores.golden.json"
+const flowGolden = "../verifyloop/testdata/flowqueue/gate-scores.golden.json"
 
 // flowRows loads the shared golden and completes each projected row into the full
 // --gate-scores shape (stream and a descending synthetic score).
@@ -114,10 +114,11 @@ func TestFlowQueue(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		// The shared fixture holds two rows statusgen could not classify: that is a
-		// degraded reading with those rows counted as unknown, never a clean one.
-		if c := rep.QueueCoverage[0]; c.State != rootDegraded || c.Unknown != 2 || rep.QueueGaps != 1 {
-			t.Fatalf("coverage = %+v, want degraded with 2 unknown rows", rep.QueueCoverage)
+		// The shared fixture holds one brief whose record statusgen could not read: that is a
+		// degraded reading with that row counted as unknown, never a clean one. The two whose
+		// last run failed are read, and count as nothing unknown.
+		if c := rep.QueueCoverage[0]; c.State != rootDegraded || c.Unknown != 1 || rep.QueueGaps != 1 {
+			t.Fatalf("coverage = %+v, want degraded with 1 unknown row", rep.QueueCoverage)
 		}
 		if len(rep.Rows) != len(golden) {
 			t.Fatalf("rows = %d, want %d", len(rep.Rows), len(golden))
@@ -165,7 +166,11 @@ func TestFlowQueue(t *testing.T) {
 			t.Fatalf("depth %d equals the whole queue %d: non-actionable rows were counted", depth, all)
 		}
 
-		// With the unclassifiable rows back, the same depth is a flagged lower bound.
+		if failed := slices.IndexFunc(readable, func(r gateScoreRow) bool { return r.Brief == "flowq/09" }); failed < 0 || !strings.Contains(readable[failed].QueueNextAct, "checks 1") {
+			t.Fatal("a brief whose last run failed is read, and its next act names the check")
+		}
+
+		// With the unreadable record back, the same depth is a flagged lower bound.
 		putRows(t, root, golden)
 		rep, err = flowReport(t, true)
 		if err != nil {

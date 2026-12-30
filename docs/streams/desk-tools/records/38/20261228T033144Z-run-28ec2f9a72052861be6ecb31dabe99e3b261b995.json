@@ -1,0 +1,36 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "desk-tools/38",
+  "at": "2026-12-28T03:31:44Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "09b206ccb8ddbac2892b5cd3043d7b43f63c662d",
+  "basis": "recorded",
+  "run": {
+    "tree": "268bbf35f8f4e1e92be902a2b3f05514f7422568",
+    "checks": [
+      {
+        "id": "F2",
+        "hash": "aa0444bf19891af823679321033b7d56cee41dbb",
+        "result": "pass",
+        "answer": {
+          "asked": "8c947c05102756383940090c885062499405894c",
+          "path": "tools/desk/internal/reviewtest/perf_test.go",
+          "lines": "313-333",
+          "reason": "Each fault planted alone in perf.go in a copy: check 2's command exit 1, exit 0 once removed. Skipped work: perf_test.go:318 'ordinary deskboard/intake/deskdispatch work missing'. Erased history: perf_test.go:318 'seeded audit history changed' for all 3 tools. The test also plants both itself: mutation_skips_ordinary_work, mutation_erases_budget_history."
+        }
+      }
+    ],
+    "started": "2026-12-28T03:31:44Z",
+    "verdict": "pass",
+    "tool": "statusgen v1.0.110",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}

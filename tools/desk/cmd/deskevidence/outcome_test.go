@@ -53,6 +53,7 @@ func TestVerifiedOutcomeRealStatusgen(t *testing.T) {
 }
 
 func TestVerifiedOutcomeClosureGuard(t *testing.T) {
+	const edited = "check 1 changed and no check-change record says so; statusgen check-change writes it [gate-check-edited]"
 	const success = "{\"brief\":\"test/01\",\"outcome\":\"verified\"}\n"
 	const failure = "{\"brief\":\"test/01\",\"outcome\":\"verify-fail\"}\n"
 	for _, tc := range []struct {
@@ -68,12 +69,18 @@ func TestVerifiedOutcomeClosureGuard(t *testing.T) {
 		{name: "lint-refused", after: success, lintRed: true, wantErr: true},
 		// regression: #4823 — a PROBLEM on a brief this record does not close is
 		// that brief's to fix; one on the closed brief (or unattributed) still refuses.
-		{name: "foreign-brief-problem", after: success, lint: "PROBLEM: other/37: protected table: x"},
-		{name: "foreign-stream-problem", after: success, lint: "PROBLEM: test-b/01: protected table: x"},
-		{name: "own-brief-problem", after: success, lint: "PROBLEM: test/01: protected table: x", wantErr: true},
-		{name: "own-brief-padded", after: success, lint: "PROBLEM: test/1: protected table: x", wantErr: true},
-		{name: "own-among-foreign", after: success, lint: "PROBLEM: other/37: x\nPROBLEM: test/01: x", wantErr: true},
-		{name: "unattributed-problem", after: success, lint: "PROBLEM: docs/streams/test/README.md: x", wantErr: true},
+		{name: "foreign-brief-problem", after: success, lint: "PROBLEM: other/37 (checks): " + edited},
+		{name: "foreign-stream-problem", after: success, lint: "PROBLEM: test-b/01 (checks): " + edited},
+		{name: "own-brief-problem", after: success, lint: "PROBLEM: test/01 (checks): " + edited, wantErr: true},
+		{name: "own-brief-padded", after: success, lint: "PROBLEM: test/1 (checks): " + edited, wantErr: true},
+		{name: "own-among-foreign", after: success, lint: "PROBLEM: other/37 (checks): " + edited + "\nPROBLEM: test/01 (checks): " + edited, wantErr: true},
+		{name: "unattributed-problem", after: success, lint: "PROBLEM: docs/streams/test/README.md (priority): " + edited, wantErr: true},
+		{name: "foreign-brief-form", after: success, lint: "PROBLEM: other/37 (effort): effort is \"Q\": want one of S, M, L. [brief-schema]", wantErr: true},
+		{name: "foreign-brief-identity", after: success, lint: "PROBLEM: other/37 (brief): brief is \"test/01\" but the file name says \"other/37\". [brief-identity]", wantErr: true},
+		{name: "foreign-brief-no-check", after: success, lint: "PROBLEM: other/37 (checks): it has no check: say what shows that the work is done. [no-check]", wantErr: true},
+		{name: "foreign-brief-reference", after: success, lint: "PROBLEM: other/37 (depends other/99): depends: other/99 names no brief. [ref-resolves]", wantErr: true},
+		{name: "foreign-brief-state", after: success, lint: "PROBLEM: other/37 (done): could-not-check: check 1 has not been run [gate-check-not-run]", wantErr: true},
+		{name: "foreign-brief-in-the-text", after: success, lint: "PROBLEM: docs/streams/other/README.md (rows): other/37 (checks): " + edited, wantErr: true},
 		{name: "failure-after-history", before: success, after: success + failure, closureErr: true},
 		{name: "duplicate-new-success", before: success, after: success + success, closureErr: true, wantErr: true},
 		// regression: S-2266-8 — a link served as its target's bytes matches the local

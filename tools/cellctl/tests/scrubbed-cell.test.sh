@@ -477,7 +477,7 @@ case_down(){
   local wt="$C/worktrees/worker-desk"
   assert "down: the role worktree exists before down" '[[ -e "$wt/.git" ]]'
   "$CELLCTL" down "$cell" >/dev/null 2>&1
-  assert "down: the private-socket tmux session is gone" '! tmux -S "$C/run/tmux.sock" has-session -t "${cell}-cell" 2>/dev/null'
+  assert "down: the private-socket tmux session is gone" '! tmux -S "$C/run/tmux.sock" has-session -t "=${cell}-cell:" 2>/dev/null'
   assert "down: the lock dir is cleared" '[[ ! -d "$C/run/lock.d" ]]'
   assert "down: the worktree under <cell>/worktrees/ is KEPT" '[[ -e "$wt/.git" ]]'
 }

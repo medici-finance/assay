@@ -34,7 +34,7 @@ consumers:
   - "gitquiet/: out-of-scope (reuse the existing public quiet-fixture implementation; the desk internal adapter remains its consumer)"
   - "statusgen/: fixed-here (link the canonical owner for qualified raw/header, HEAD, discovery/prefix, tree-entry, resolution and parent reads; each native operation keeps its own documented boundary)"
   - "statusgen/verifyflip.go: fixed-here (retain full-history and every-best-base semantics at the existing choke point; do not substitute a different history verdict)"
-  - "statusgen/scripts/count-git-launch.sh: fixed-here (source-only offline counter entrypoint used by original Verify row 4)"
+  - "statusgen/internal/gitlaunch/main.go: fixed-here (source-only offline counter that check 4 starts)"
   - "statusgen/internal/gitlaunch/: fixed-here (source-only AST inventory, exact per-operation routing and down-only ceiling controls)"
   - "statusgen/git-launches.json: fixed-here (one reasoned operation inventory; distinguish qualified typed defaults, counted native compatibility branches and concrete retained capability/output boundaries)"
   - "docs/streams/desktools-v2/cli-migration.json: fixed-here (only the two exact /76 test routes; preserve the independent statusgen/26 workload route and owner)"
@@ -55,6 +55,104 @@ consumers:
   - "tools/desk/scripts/count-git-exec.sh: out-of-scope (desk-tools' counter and its gate flip belong to desktools-go-git/08; this brief adds statusgen's own ratchet beside it)"
   - "statusgen/evaluation/: out-of-scope (pure evaluation; reads no repository)"
 decision-issue: 4655
+files:
+    - gitcore/
+    - tools/desk/go.mod
+    - tools/desk/go.sum
+    - gitcore/ackguard_test.go
+    - gitcore/claimref_guard_test.go
+    - gitcore/fetchtags_guard_test.go
+    - tools/desk/internal/gitquiet/
+    - tools/desk/internal/deskkit/ambienttoken_guard_test.go
+    - tools/desk/internal/deskkit/forge_surface_test.go
+    - tools/desk/internal/deskkit/citrigger_test.go
+    - statusgen/go.mod
+    - statusgen/go.sum
+    - statusgen/gitcore_read.go
+    - statusgen/gitbatch.go
+    - statusgen/gitinfo.go
+    - statusgen/verifyflip.go
+    - statusgen/registercorroborate.go
+    - statusgen/scripts/count-git-launch.sh
+    - statusgen/internal/gitlaunch/
+    - statusgen/git-launches.json
+    - statusgen/gogit-mutations.json
+    - statusgen/history-mutations.json
+    - statusgen/stalefail_history_test.go
+    - statusgen/gogit_discovery_parity_test.go
+    - docs/streams/desktools-v2/cli-migration.json
+    - tools/desk/internal/clicontract/gitlaunch_test.go
+    - tools/go-analysis/pins.env
+    - tools/go-analysis/runner.py
+    - scripts/tests/go-analysis.py
+    - scripts/tests/go-analysis-mutations.py
+    - Dockerfile
+    - images/assay-harness/Dockerfile
+    - images/verify-runner/Dockerfile
+    - statusgen/testdata/verification-handoff/mutate.py
+    - .github/workflows/ci.yml
+    - .github/workflows/assay-statusgen.yml
+    - ci/staged-workflows/assay-statusgen.yml
+    - changelog/statusgen-go-git.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation]
+    run: cd statusgen && GOWORK=off go test ./tree -run '^TestGoGitReadParity$' -count=1 -v -timeout 300s
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestGoGitReadParity \('}
+    text: '`TestGoGitReadParity` in statusgen/tree (planned): every moved site returns results that equal, byte for byte, those of the git command it replaced, over the made-up repositories; one planted off-by-one in a moved walk fails'
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: cd statusgen && GOWORK=off go test ./tree -run '^TestFlipHistoryParity$' -count=1 -v -timeout 300s
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestFlipHistoryParity \('}
+    text: '`TestFlipHistoryParity` in statusgen/tree (planned): the commits that the history reader of statusgen/tree finds match `rev-list --full-history` on every golden history, including a merge that drops the path; a walk without full-history semantics fails'
+  - id: "3"
+    class: ci
+    tags: [flow, mutation]
+    run: cd statusgen && GOWORK=off go test ./tree -run '^TestMergeBaseChokePoint$' -count=1 -v -timeout 300s
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestMergeBaseChokePoint \('}
+    text: '`TestMergeBaseChokePoint` in statusgen/tree (planned): a merge base is computed in one place only, and its criss-cross and replace-ref goldens return every best base and ignore replace refs; a single-base result fails'
+  - id: "4"
+    class: host
+    tags: [mutation]
+    run: cd statusgen && GOWORK=off GOPROXY=off GOSUMDB=off go run -mod=readonly ./internal/gitlaunch "$PWD" && GOWORK=off go test ./internal/gitlaunch -run '^TestInventoryPlants$' -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^statusgen git launches: [0-9]+ literal Git spawn definitions \(ceiling [0-9]+\)'}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestInventoryPlants \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestInventoryPlants/direct \('}
+    text: exit 0 on the clean tree, printing the counts at or under the recorded ceilings; a planted `exec.Command("git", …)` in a file of statusgen that is no test is reported
+  - id: "5"
+    class: ci
+    run: (cd tools/desk && GOWORK=off go build ./...)
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: desk-tools builds against the lifted `gitcore`
+  - id: "6"
+    class: host
+    tags: [dereference]
+    run: D=fa97b9dea9eb56a694ffa1ca5632eff645ffdc36 && B=a7438bf77755f425997a17f2475434129197faf6 && for f in Dockerfile images/assay-harness/Dockerfile images/verify-runner/Dockerfile; do ! git diff --quiet "$B" "$D" -- "$f" || exit 1; done && echo "dockerfiles changed" && statusgen --root . --consumers --brief desktools-v2/76 --delivery "$D" --base "$B"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: 'summary: 22 corroborated, 0 disproved, 5 unchecked, 0 brief(s) claiming nothing'}
+      - {kind: stdout, op: regex, value: '\A(?:[^ \n][^\n]*\n|\n| {16}[^\n]*\n|  CORROBORATED [^\n]*\n|  UNCHECKED [^\n]*: ?(?:out-of-scope)\b[^\n]*\n|  UNCHECKED     Dockerfile, images/assay-harness/Dockerfile, images/verify-runner/Dockerfile: fixed-here[^\n]*\n)*\z'}
+      - {kind: lines, op: contains, value: dockerfiles changed}
+      - {kind: exit, op: unknown, value: "2"}
+    text: 'pre-merge, on the implementation branch: exit 0; the declared routing corroborates the actual diff; out-of-scope judgments remain UNCHECKED and reviewer-owned; a could-not-check is never recorded as a pass'
+    unmatched:
+      - Whether the out-of-scope reasons hold (reviewer).
+      - That the pinned commit is the delivery of this brief (reviewer).
+      - The tool cannot resolve the entry for the three Dockerfiles; that they changed is checked beside it.
+  - id: F2
+    class: model
+    target: 'Do checks 1 and 4 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 1: one planted off-by-one in a moved walk fails. Check 4: a planted `exec.Command("git", …)` in a new non-test statusgen file makes it exit non-zero. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 76 — Move statusgen's git launches to go-git and ratchet git launches down
@@ -187,14 +285,6 @@ ceiling only goes down.
 
 Named tests are planned deliverables; each needs its exact PASS line.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -timeout 300s -v -run '^TestGoGitReadParity$' . > "$out" && grep -F -- '--- PASS: TestGoGitReadParity ' "$out")` | exit 0; named PASS; every moved site returns byte-equal results to the git command it replaced over the synthetic repositories; one planted off-by-one in a moved walk fails |
-| 2 | check:ci +flow +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -timeout 300s -v -run '^TestFlipHistoryParity$' . > "$out" && grep -F -- '--- PASS: TestFlipHistoryParity ' "$out")` | exit 0; named PASS; `flipJudgeHistory`'s commit set matches `rev-list --full-history` on every golden history, including a merge that drops the path; a walk without full-history semantics fails |
-| 3 | check:ci +flow +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -timeout 300s -v -run '^TestMergeBaseChokePoint$' . > "$out" && grep -F -- '--- PASS: TestMergeBaseChokePoint ' "$out")` | exit 0; named PASS; the existing SEC-2013-4 guard still holds, and if `flipMergeBases` moved, its criss-cross and replace-ref goldens return every best base and ignore replace refs; a single-base result fails |
-| 4 | check +mutation | `sh statusgen/scripts/count-git-launch.sh` | exit 0 on the clean tree, printing the count at or under the recorded ceiling; a planted `exec.Command("git", …)` in a new non-test statusgen file makes it exit non-zero |
-| 5 | check:ci | `(cd tools/desk && GOWORK=off go build ./...)` | exit 0; desk-tools builds against the lifted `gitcore` |
-| 6 | check +dereference | `statusgen --root . --consumers --brief desktools-v2/76 --base "$(git merge-base refs/remotes/origin/main HEAD)"` | pre-merge, on the implementation branch: exit 0; the declared routing corroborates the actual diff; out-of-scope judgments remain UNCHECKED and reviewer-owned; a could-not-check is never recorded as a pass |
 
 ## Pre-mortem and detection
 

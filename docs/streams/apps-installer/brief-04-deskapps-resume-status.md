@@ -29,6 +29,74 @@ consumers:
   - "docs/desk-tools/deskapps.md: fixed-here (§ Resume, § Status, § Page verbs)"
 version: 1
 id: 6d3dad6c-3dcf-4e4f-b02e-fb171d909da6
+files:
+    - tools/desk/cmd/deskapps/state.go
+    - tools/desk/cmd/deskapps/resume.go
+    - tools/desk/cmd/deskapps/status.go
+    - tools/desk/cmd/deskapps/verbs.go
+    - tools/desk/cmd/deskapps/page/
+    - docs/desk-tools/deskapps.md
+checks:
+  - id: "1"
+    class: host
+    run: cd tools/desk && go build ./... && go test ./cmd/deskapps/ -run State -count=1 && go test ./cmd/deskapps/ -run Resume -count=1 && go test ./cmd/deskapps/ -run Verb -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: host
+    run: cd tools/desk && go test ./cmd/deskapps/ -run 'TestStateTable' -count=1 -v 2>&1 | grep -cE -e 'posted->paused' -e 'paused->pending' -e 'posted->posted.*expired' -e 'verified->installed'
+    expect:
+      - {kind: stdout, op: '>=', value: "4"}
+  - id: "3"
+    class: host
+    run: cd tools/desk && go build -o /tmp/deskapps ./cmd/deskapps && HOME=$(mktemp -d) sh -c 'mkdir -p $HOME/.config/assay; cp tools/desk/cmd/deskapps/testdata/state-two-paused.json $HOME/.config/assay/apps.state.json; /tmp/deskapps status; echo rc=$?' 2>&1 | grep -cE -e 'paused' -e 'rc=5'
+    expect:
+      - {kind: stdout, op: '>=', value: "2"}
+  - id: "4"
+    class: host
+    run: cd tools/desk && go test ./cmd/deskapps/ -run 'TestInitExitsZeroWhenPaused' -count=1 -v 2>&1 | grep -cE -e 'paused by GitHub' -e 'deskapps resume'
+    expect:
+      - {kind: stdout, op: '>=', value: "2"}
+  - id: "5"
+    class: host
+    run: cd tools/desk && go test ./cmd/deskapps/ -run 'TestResumeReconcilesMissingPem' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a `keyed` row with no PEM on disk is demoted to `pending` and the reason printed (independent layer over the state file)
+  - id: "6"
+    class: host
+    run: cd tools/desk && go test ./cmd/deskapps/ -run 'TestVerbHandler' -count=1 -v 2>&1 | grep -cE -e 'unknown verb.*400' -e 'bad state.*403' -e 'page → resume requested'
+    expect:
+      - {kind: stdout, op: '>=', value: "3"}
+  - id: "7"
+    class: host
+    run: cd tools/desk && go test ./cmd/deskapps/ -run 'TestPortFallbackRedirect' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: with the default port occupied, the bound port differs and every rendered manifest's `redirect_url` carries the bound port
+  - id: "8"
+    class: host
+    run: grep -cE -e '^## Resume' -e '^## Status' -e '^## Page verbs' docs/desk-tools/deskapps.md
+    expect:
+      - {kind: stdout, op: ==, value: "3"}
+  - id: "9"
+    class: host
+    run: cd tools/desk && go test ./cmd/deskapps/ -run 'Mutation' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: both mutants caught
+  - id: "10"
+    class: host
+    run: statusgen --root . --consumers --brief apps-installer/04
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: (routing claims corroborated against the diff)
+  - id: "11"
+    class: host
+    run: 'cd tools/desk && go test ./cmd/deskapps/ -run ''TestTeamResumeAddsReviewOnly'' -count=1 -v 2>&1 | grep -c -- ''--- PASS: TestTeamResumeAddsReviewOnly'''
+    expect:
+      - {kind: stdout, op: ==, value: "1"}
+    text: a state file with read and act keyed gains one pending `example-review` row; neither keyed row changes state
 ---
 
 # Brief 04 — Resume and status
@@ -81,19 +149,6 @@ facts:
 8. `mutations.json`: remove the reconciliation step → row 5 red; accept a fifth verb → row 6 red.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `cd tools/desk && go build ./... && go test ./cmd/deskapps/ -run State -count=1 && go test ./cmd/deskapps/ -run Resume -count=1 && go test ./cmd/deskapps/ -run Verb -count=1` | exit 0 |
-| 2 | `cd tools/desk && go test ./cmd/deskapps/ -run 'TestStateTable' -count=1 -v 2>&1 \| grep -cE -e 'posted->paused' -e 'paused->pending' -e 'posted->posted.*expired' -e 'verified->installed'` | ≥ 4 |
-| 3 | `cd tools/desk && go build -o /tmp/deskapps ./cmd/deskapps && HOME=$(mktemp -d) sh -c 'mkdir -p $HOME/.config/assay; cp tools/desk/cmd/deskapps/testdata/state-two-paused.json $HOME/.config/assay/apps.state.json; /tmp/deskapps status; echo rc=$?' 2>&1 \| grep -cE -e 'paused' -e 'rc=5'` | ≥ 2 |
-| 4 | `cd tools/desk && go test ./cmd/deskapps/ -run 'TestInitExitsZeroWhenPaused' -count=1 -v 2>&1 \| grep -cE -e 'paused by GitHub' -e 'deskapps resume'` | ≥ 2 |
-| 5 | `cd tools/desk && go test ./cmd/deskapps/ -run 'TestResumeReconcilesMissingPem' -count=1` | exit 0 — a `keyed` row with no PEM on disk is demoted to `pending` and the reason printed (independent layer over the state file) |
-| 6 | `cd tools/desk && go test ./cmd/deskapps/ -run 'TestVerbHandler' -count=1 -v 2>&1 \| grep -cE -e 'unknown verb.*400' -e 'bad state.*403' -e 'page → resume requested'` | ≥ 3 |
-| 7 | `cd tools/desk && go test ./cmd/deskapps/ -run 'TestPortFallbackRedirect' -count=1` | exit 0 — with the default port occupied, the bound port differs and every rendered manifest's `redirect_url` carries the bound port |
-| 8 | `grep -cE -e '^## Resume' -e '^## Status' -e '^## Page verbs' docs/desk-tools/deskapps.md` | 3 |
-| 9 | `cd tools/desk && go test ./cmd/deskapps/ -run 'Mutation' -count=1` | exit 0 — both mutants caught |
-| 10 | `statusgen --root . --consumers --brief apps-installer/04` | exit 0 (routing claims corroborated against the diff) |
-| 11 | `cd tools/desk && go test ./cmd/deskapps/ -run 'TestTeamResumeAddsReviewOnly' -count=1 -v 2>&1 \| grep -c -- '--- PASS: TestTeamResumeAddsReviewOnly'` | 1 — a state file with read and act keyed gains one pending `example-review` row; neither keyed row changes state |
 
 ## Evidence
 <!-- appended at implementation time -->

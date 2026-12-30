@@ -130,7 +130,7 @@ func runPerRoot[T any](rs rootSet, work func(deskkit.RootConfig) (T, error)) ([]
 // Queue-contract coverage (brief 45).
 //
 // `statusgen --gate-scores` rows carry the verification queue's classification
-// (statusgen/awaiting_bucket.go queueFor). A root is only COUNTED toward a queue
+// (statusgen decides which). A root is only COUNTED toward a queue
 // depth when it delivered that classification; every other state is a named
 // coverage gap, never a zero. The states, per root:
 //

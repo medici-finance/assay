@@ -19,6 +19,41 @@ outcome: "none"
 consumers: ["loopadmin/experiments/harnessrefinement: fixed-here", "docs/reports/agent-execution/harness-refinement.md: fixed-here", "performance-collection/09 proposal loop: out-of-scope (retains proposal scheduling, approved effects and promotion; this investigation only supplies experimental evidence)", "installed skills and runtime profiles: out-of-scope (no live edit or promotion in this brief)"]
 version: 2
 id: "a39c5fdb-370a-4459-a7a7-59b083eb7585"
+files:
+    - loopadmin/experiments/harnessrefinement/
+    - loopadmin/testdata/harnessrefinement/
+    - docs/reports/agent-execution/harness-refinement.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation, dereference]
+    run: '(cd loopadmin && refinement_out=$(mktemp) && trap ''rm -f "$refinement_out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestHarnessRefinementProtectedBundle$" ./experiments/harnessrefinement/... > "$refinement_out" && grep -q -- "--- PASS: TestHarnessRefinementProtectedBundle " "$refinement_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; proposed control edits fail; with filtering bypassed the executor still has no operator/effect authority; mutation: allow a candidate to overwrite a protected policy artifact — named test must fail'
+  - id: "2"
+    class: ci
+    tags: [flow, mutation, dereference]
+    run: '(cd loopadmin && refinement_out=$(mktemp) && trap ''rm -f "$refinement_out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestHarnessRefinementHeldoutAndContamination$" ./experiments/harnessrefinement/... > "$refinement_out" && grep -q -- "--- PASS: TestHarnessRefinementHeldoutAndContamination " "$refinement_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; probe-only overfit and a regressing composition are detected independently; forbidden rubric-read requests are refused and observed leakage invalidates the trial; mutation: let the executor read held-out expected results — named test must fail'
+  - id: "3"
+    class: ci
+    tags: [flow, mutation, dereference]
+    run: '(cd loopadmin && refinement_out=$(mktemp) && trap ''rm -f "$refinement_out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestHarnessRefinementCostAndEvidence$" ./experiments/harnessrefinement/... > "$refinement_out" && grep -q -- "--- PASS: TestHarnessRefinementCostAndEvidence " "$refinement_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; all experimental stages and failed attempts remain in totals; unknown figures stay unknown and mutated source/result evidence invalidates the report; mutation: omit probe and reflection cost from the comparison — named test must fail'
+  - id: "4"
+    class: ci
+    run: 'test -s loopadmin/experiments/harnessrefinement/bundle.go && test -s docs/reports/agent-execution/harness-refinement.md && git merge-base --is-ancestor 8482d34428ba0af26fb24b22275279cafce4e1a5 HEAD && o=$(mktemp) && trap ''rm -f "$o"'' 0 && statusgen --root . --consumers --brief agent-execution/07 --delivery 8482d34428ba0af26fb24b22275279cafce4e1a5 --base 3a7573be64ab8c86957eeae9b3d25aacc915a819 > "$o" 2>&1 && grep -F -e ''summary: 2 corroborated, 0 disproved, 2 unchecked,'' "$o" && test "$(grep -c -F -e ''  CORROBORATED  loopadmin/experiments/harnessrefinement: fixed-here'' -e ''  CORROBORATED  docs/reports/agent-execution/harness-refinement.md: fixed-here'' -e ''  UNCHECKED     performance-collection/09 proposal loop: out-of-scope'' -e ''  UNCHECKED     installed skills and runtime profiles: out-of-scope'' "$o")" -eq 4'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: delivery sites corroborate; out-of-scope scheduling and promotion judgments remain UNCHECKED and reviewer-owned
+  - id: F2
+    class: model
+    target: 'Do checks 1, 2 and 3 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 1: mutation: allow a candidate to overwrite a protected policy artifact — named test must fail. Check 2: mutation: let the executor read held-out expected results — named test must fail. Check 3: mutation: omit probe and reflection cost from the comparison — named test must fail. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 07 — Evaluate governed harness refinement with isolated offline fixtures
@@ -62,12 +97,6 @@ Immutable proposed bundle, trial manifest and scoped fixture observations enter;
 
 Named tests and fixtures below are implementation deliverables. Each production experiment-validator path must fail under its stated mutation; report claims must dereference pinned source fixtures or actual retained trial results. Human review owns the adequacy of the proposed live trial.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow +mutation +dereference | `(cd loopadmin && refinement_out=$(mktemp) && trap 'rm -f "$refinement_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestHarnessRefinementProtectedBundle$" ./experiments/harnessrefinement/... > "$refinement_out" && grep -q -- "--- PASS: TestHarnessRefinementProtectedBundle " "$refinement_out")` | exit 0; named PASS; proposed control edits fail; with filtering bypassed the executor still has no operator/effect authority; mutation: allow a candidate to overwrite a protected policy artifact — named test must fail |
-| 2 | check:ci +flow +mutation +dereference | `(cd loopadmin && refinement_out=$(mktemp) && trap 'rm -f "$refinement_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestHarnessRefinementHeldoutAndContamination$" ./experiments/harnessrefinement/... > "$refinement_out" && grep -q -- "--- PASS: TestHarnessRefinementHeldoutAndContamination " "$refinement_out")` | exit 0; named PASS; probe-only overfit and a regressing composition are detected independently; forbidden rubric-read requests are refused and observed leakage invalidates the trial; mutation: let the executor read held-out expected results — named test must fail |
-| 3 | check:ci +flow +mutation +dereference | `(cd loopadmin && refinement_out=$(mktemp) && trap 'rm -f "$refinement_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestHarnessRefinementCostAndEvidence$" ./experiments/harnessrefinement/... > "$refinement_out" && grep -q -- "--- PASS: TestHarnessRefinementCostAndEvidence " "$refinement_out")` | exit 0; named PASS; all experimental stages and failed attempts remain in totals; unknown figures stay unknown and mutated source/result evidence invalidates the report; mutation: omit probe and reflection cost from the comparison — named test must fail |
-| 4 | check:ci | `test -s loopadmin/experiments/harnessrefinement/bundle.go && test -s docs/reports/agent-execution/harness-refinement.md && git merge-base --is-ancestor 8482d34428ba0af26fb24b22275279cafce4e1a5 HEAD && o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief agent-execution/07 --delivery 8482d34428ba0af26fb24b22275279cafce4e1a5 --base 3a7573be64ab8c86957eeae9b3d25aacc915a819 > "$o" 2>&1 && grep -F -e 'summary: 2 corroborated, 0 disproved, 2 unchecked,' "$o" && test "$(grep -c -F -e '  CORROBORATED  loopadmin/experiments/harnessrefinement: fixed-here' -e '  CORROBORATED  docs/reports/agent-execution/harness-refinement.md: fixed-here' -e '  UNCHECKED     performance-collection/09 proposal loop: out-of-scope' -e '  UNCHECKED     installed skills and runtime profiles: out-of-scope' "$o")" -eq 4` | exit 0; delivery sites corroborate; out-of-scope scheduling and promotion judgments remain UNCHECKED and reviewer-owned |
 
 ## Pre-mortem and dispatch checks
 
@@ -77,12 +106,6 @@ Probe overfit, contaminated grading, harmful composition, control edits and omit
 
 <!-- Independent verifier records exact command, result, subject/environment and date. -->
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd loopadmin && refinement_out=$(mktemp) && trap 'rm -f "$refinement_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestHarnessRefinementProtectedBundle$" ./experiments/harnessrefinement/... > "$refinement_out" && grep -q -- "--- PASS: TestHarnessRefinementProtectedBundle " "$refinement_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-19 | assay-verifier-app[bot] @ 645bb0f94808 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd loopadmin && refinement_out=$(mktemp) && trap 'rm -f "$refinement_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestHarnessRefinementHeldoutAndContamination$" ./experiments/harnessrefinement/... > "$refinement_out" && grep -q -- "--- PASS: TestHarnessRefinementHeldoutAndContamination " "$refinement_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-19 | assay-verifier-app[bot] @ 645bb0f94808 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd loopadmin && refinement_out=$(mktemp) && trap 'rm -f "$refinement_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestHarnessRefinementCostAndEvidence$" ./experiments/harnessrefinement/... > "$refinement_out" && grep -q -- "--- PASS: TestHarnessRefinementCostAndEvidence " "$refinement_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-19 | assay-verifier-app[bot] @ 645bb0f94808 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `statusgen --consumers --brief agent-execution/07 --base $(git merge-base origin/main HEAD)` | fail exit=2 sandbox=container-netns | sha256:ff892dfc5fcb | 2026-12-19 | assay-verifier-app[bot] @ 645bb0f94808 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:d0aad7d23b545bb24bf5ca5cf1556a1df1edf819bd5f4fc6caedf02ea4d052d0
 Container-Image: sha256:41fdda8a038ceed37bcc8344ffc3b9c08b66e803d7527a3faa77ec69e1f44ae5
 Module-Cache: sha256:fa061f93bab3c7bbb108068bea51d4d8e3eb51221990e012a2593ed34fe6c7ff

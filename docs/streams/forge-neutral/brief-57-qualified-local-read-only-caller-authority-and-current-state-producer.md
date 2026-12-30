@@ -46,6 +46,139 @@ consumers:
 - "full executor/custody acceptance: follow-up forge-neutral/40 (reuse this local read-only boundary; write authority remains separate)"
 - "remote OIDC, workload ingress and mounted API authentication: out-of-scope (R7 retains its distinct caller class and acceptance)"
 - "operator policy/quota provisioning, effects, reconstruction and activation: out-of-scope (no new identity, policy value or runtime entitlement)"
+files:
+    - tools/desk/internal/forgeservice/auth/
+    - tools/desk/internal/forgeservice/auth/testdata/local_authority_mutations.py
+    - tools/desk/internal/forgeservice/auth/testdata/qualify_fixture.py
+    - tools/desk/internal/celllaunch/
+    - tools/desk/internal/cellcontainer/
+    - forgeread/refresh/types.go
+    - tools/desk/internal/arch/markers.txt
+    - tools/desk/internal/deskkit/citrigger_test.go
+    - tools/desk/internal/forgeban/allowlist.go
+    - tools/desk/internal/commstransport/
+    - docs/workspace-callers.md
+    - .github/workflows/ci.yml
+    - .github/workflows/assay-workflow.yml
+    - spec/forge-local-authority-v1.md
+    - docs/forge-local-authority.md
+    - docs/contracts.md
+    - changelog/forge-local-authority.md
+checks:
+  - id: "1"
+    class: host
+    tags: [flow, mutation]
+    run: '(cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestForgeLocalAuthorityClaims$'' ./internal/forgeservice/auth > "$o" && grep -E -- ''^ *--- PASS: TestForgeLocalAuthorityClaims[ /]'' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestForgeLocalAuthorityClaims \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestForgeLocalAuthorityClaims/constructor-cell \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestForgeLocalAuthorityClaims/audience \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestForgeLocalAuthorityClaims/role \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestForgeLocalAuthorityClaims/source \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestForgeLocalAuthorityClaims/access-epoch \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestForgeLocalAuthorityClaims/config-epoch \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestForgeLocalAuthorityClaims/policy-epoch \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestForgeLocalAuthorityClaims/query-repository \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestForgeLocalAuthorityClaims/query-admission \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestForgeLocalAuthorityClaims/query-kind \('}
+    text: Named PASS; Actual producer binds every declared local claim; forged/foreign cell, audience, repository, source/admission, operation, role and epoch refuse. Removing each binding fails an independent runtime witness.
+    unmatched:
+      - 'The refusal of another operation: it is not a case of this test (TestForgeLocalAuthorityClosedCodec has it).'
+      - 'Not run by this command: removing each binding; row 7 plants those faults.'
+  - id: "2"
+    class: host
+    tags: [flow, mutation, neighbour]
+    run: '(cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestForgeLocalAuthorityCurrent$'' ./internal/forgeservice/auth > "$o" && grep -E -- ''^ *--- PASS: TestForgeLocalAuthorityCurrent[ /]'' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestForgeLocalAuthorityCurrent \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestForgeLocalAuthorityCurrent/revoke \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestForgeLocalAuthorityCurrent/epoch \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestForgeLocalAuthorityCurrent/wall-expiry \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestForgeLocalAuthorityCurrent/during-current-expiry \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestForgeLocalAuthorityCurrent/unavailable-current \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestForgeLocalAuthorityCurrent/wall-release \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestForgeLocalAuthorityCurrent/cancel-release \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestForgeLocalAuthorityCurrent/gate-replacement \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestForgeLocalAuthorityCurrent/challenge-replay \('}
+    text: Named PASS; Actual current-state source refuses revoked, expired, restored/stale incarnation, unavailable and changed epochs, including changes during I/O and final release. Previously valid authority cannot be replayed after restart.
+    unmatched:
+      - 'Only inside the test: which case stands for a restored or stale incarnation; and no case is named for a replay after a restart.'
+  - id: "3"
+    class: host
+    tags: [dereference, flow, mutation]
+    env: service:container-engine:ASSAY_TEST_ENGINE_ENDPOINT
+    run: '(e="${ASSAY_TEST_ENGINE_ENDPOINT:?UNQUALIFIED: explicit local engine endpoint required, a unix:// socket}" && { command -v docker > /dev/null && docker --host "$e" info > /dev/null 2>&1 || exit 3; } && w=$(mktemp -d) && s="$w/source" && trap ''git worktree remove --force "$s" 2>/dev/null; rm -rf "$w"'' 0 && git worktree add -q --detach "$s" HEAD && python3 "$s/tools/desk/internal/forgeservice/auth/testdata/qualify_fixture.py" --source "$s" --work "$w/q" --go "$(command -v go)" --python "$(command -v python3)" --docker "$(command -v docker)" --endpoint "$e" --platform "linux/$(go env GOARCH)" --module-cache "$(go env GOMODCACHE)" --go-cache "$(go env GOCACHE)" && grep -F -- ''--- PASS: TestForgeLocalAuthorityCustody '' "$w/q/actual-flow.stdout")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^\s*--- PASS: TestForgeLocalAuthorityCustody \('}
+      - {kind: exit, op: unknown, value: "3"}
+    needs: [containers]
+    text: Named PASS; Actual independently isolated producer/profile denies sibling-role signing-key reads, current-state writes and grant upgrades; positive in-scope local verification works. Same-UID ACL-only or mock proof is rejected/unqualified. No operational key/role is touched. The row itself builds the owned source-bound packet through `qualify_fixture.py` on a fresh linked worktree of HEAD against the verifier-named local engine `ASSAY_TEST_ENGINE_ENDPOINT` (a `unix://` socket); unset endpoint, SKIP or a hand-supplied packet does not pass.
+    unmatched:
+      - 'Only inside the run: sibling-role key reads, state writes and grant upgrades denied, and the allowed local verification works.'
+      - 'Only inside the run: same-user, permission-only or mock proof is refused, and no operational key or role is touched.'
+  - id: "4"
+    class: host
+    tags: [flow, mutation]
+    run: '(cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestForgeLocalAuthorityLaunch$'' ./internal/forgeservice/auth > "$o" && grep -E -- ''^ *--- PASS: TestForgeLocalAuthorityLaunch[ /]'' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestForgeLocalAuthorityLaunch \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestForgeLocalAuthorityLaunch/policy \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestForgeLocalAuthorityLaunch/issuer \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestForgeLocalAuthorityLaunch/profile \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestForgeLocalAuthorityLaunch/lease \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestForgeLocalAuthorityLaunch/frame \('}
+    text: Named PASS; Existing launcher composes only explicit qualified local profile. Missing/unknown configuration makes zero listener/source/key discovery calls; no default endpoint, remote login or effect grant.
+    unmatched:
+      - 'Only inside the test, not in its output: zero listener, source or key calls, no default endpoint, remote login or effect grant.'
+  - id: "5"
+    class: host
+    tags: [dereference, flow]
+    run: '(cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestForgeLocalAuthorityCompatibility$'' ./internal/forgeservice/auth > "$o" && grep -F -- ''--- PASS: TestForgeLocalAuthorityCompatibility '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestForgeLocalAuthorityCompatibility \('}
+    text: Named PASS; Dereference actual retained21/22 requirements and selected primitive/producer contract against closed witnesses for local versus external caller classes, all claims, custody and revocation. Raw primitive presence/default TTL does not qualify the profile.
+    unmatched:
+      - 'Only inside the test, not in its output: the closed witnesses for local and external callers.'
+      - 'Only inside the test: all claims, custody and revocation are covered, and a bare primitive or a default lifetime does not qualify the profile.'
+  - id: "6"
+    class: ci
+    tags: [dereference, flow]
+    run: '(cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestForgeLocalAuthorityCI$'' ./internal/forgeservice/auth > "$o" && grep -F -- ''--- PASS: TestForgeLocalAuthorityCI '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestForgeLocalAuthorityCI \('}
+    text: Named PASS; Actual workflow reaches every primitive/launcher/current-state/custody input and requires qualified named containment PASS. Missing producer/profile and ordinary skips are explicitly unqualified.
+    unmatched:
+      - 'Only inside the test, not in its output: the workflow reaches every input.'
+      - 'Only inside the test: the named containment PASS is required, and a missing producer or an ordinary skip is reported as unqualified.'
+  - id: "7"
+    class: host
+    tags: [mutation]
+    env: service:container-engine:ASSAY_TEST_ENGINE_ENDPOINT
+    run: '(e="${ASSAY_TEST_ENGINE_ENDPOINT:?UNQUALIFIED: explicit local engine endpoint required, a unix:// socket}" && { command -v docker > /dev/null && docker --host "$e" info > /dev/null 2>&1 || exit 3; } && w=$(mktemp -d) && s="$w/source" && trap ''git worktree remove --force "$s" 2>/dev/null; rm -rf "$w"'' 0 && git worktree add -q --detach "$s" HEAD && python3 "$s/tools/desk/internal/forgeservice/auth/testdata/qualify_fixture.py" --source "$s" --work "$w/q" --go "$(command -v go)" --python "$(command -v python3)" --docker "$(command -v docker)" --endpoint "$e" --platform "linux/$(go env GOARCH)" --module-cache "$(go env GOMODCACHE)" --go-cache "$(go env GOCACHE)" && cat "$w/q/production-controls.stdout" && grep -F -- ''PASS: local authority production controls killed; exact bytes restored'' "$w/q/production-controls.stdout")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: 'PASS: local authority production controls killed; exact bytes restored'}
+      - {kind: stdout, op: regex, value: '(?s)(CAUGHT and restored: .*){33}'}
+      - {kind: exit, op: unknown, value: "3"}
+    needs: [containers]
+    text: Owned clean linked feature worktree; every named production guard fault compiles and fails its independent passing runtime witness. Exact bytes restore; absent containment/setup failures do not count. The packet is produced inside the row as in row 3, never hand-supplied; the controls run only after the named custody PASS.
+    unmatched:
+      - 'That setup failures were not counted: the script stops on them, which only its source shows.'
+  - id: "8"
+    class: host
+    tags: [dereference]
+    run: git merge-base --is-ancestor 4680203b0542bc63742fa61bac21ed2fecc38113 HEAD && git merge-base --is-ancestor 7c935394fbc9eaea3425886ffef0cebb155626fc HEAD && d=$(mktemp -d) && (cd statusgen && GOWORK=off go build -o "$d/sg" .) && "$d/sg" --root . --consumers --brief forge-neutral/57 --delivery 4680203b0542bc63742fa61bac21ed2fecc38113 --base 4682059231e9c18b333fbd843102bfd88a2d1540 && "$d/sg" --root . --consumers --brief forge-neutral/57 --delivery 7c935394fbc9eaea3425886ffef0cebb155626fc --base 51796c3a14846070fcfb76a99255513ca7b54710
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?s)(summary: [1-9][0-9]* corroborated, 0 disproved, .*){2}'}
+      - {kind: exit, op: unknown, value: "2"}
+    text: Actual producer/profile/launcher edges corroborate or remain explicitly held. Bind independently established immutable delivery/base for post-merge verification; mocks and routing are not auth, deployment or parent acceptance. Any forge lookup uses the verifier's explicit managed identity.
 ---
 
 # Brief 57 — Qualified local read-only caller authority and current-state producer
@@ -138,7 +271,7 @@ Rows 3 and 7 consume the owned source-bound custody packet, and its only produce
 comes from outside the row, so each row now runs that producer itself: a fresh
 detached linked worktree of HEAD, a new private work directory, the verifier's own Go,
 Python and container CLI, the host architecture as the declared Linux platform, and
-one explicit local engine named by `AUTH57_ENGINE_ENDPOINT` (a `unix://` socket; no
+one explicit local engine named by `ASSAY_TEST_ENGINE_ENDPOINT` (a `unix://` socket; no
 default is selected). The producer's own checks are unchanged: a clean immutable
 source, a matching engine platform, a named custody PASS with no SKIP, every compiling
 production control caught with exact bytes restored, and exact owned cleanup. Row 3
@@ -211,16 +344,6 @@ The concrete R3 owner supplies a trusted construction path for local caller/curr
 
 These are prospective implementation commands. Qualification uses the actual selected producer/profile with ephemeral owned fixture material. A missing test/profile, skip, fake authority or mere signing primitive is not a pass.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check +flow +mutation | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestForgeLocalAuthorityClaims$' ./internal/forgeservice/auth > "$o" && grep -F -- '--- PASS: TestForgeLocalAuthorityClaims ' "$o")` | Named PASS; Actual producer binds every declared local claim; forged/foreign cell, audience, repository, source/admission, operation, role and epoch refuse. Removing each binding fails an independent runtime witness. |
-| 2 | check +flow +mutation +neighbour | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestForgeLocalAuthorityCurrent$' ./internal/forgeservice/auth > "$o" && grep -F -- '--- PASS: TestForgeLocalAuthorityCurrent ' "$o")` | Named PASS; Actual current-state source refuses revoked, expired, restored/stale incarnation, unavailable and changed epochs, including changes during I/O and final release. Previously valid authority cannot be replayed after restart. |
-| 3 | check +dereference +flow +mutation | `(e="${AUTH57_ENGINE_ENDPOINT:?UNQUALIFIED: explicit local engine endpoint required}" && w=$(mktemp -d) && s="$w/source" && trap 'git worktree remove --force "$s" 2>/dev/null; rm -rf "$w"' 0 && git worktree add -q --detach "$s" HEAD && python3 "$s/tools/desk/internal/forgeservice/auth/testdata/qualify_fixture.py" --source "$s" --work "$w/q" --go "$(command -v go)" --python "$(command -v python3)" --docker "$(command -v docker)" --endpoint "$e" --platform "linux/$(go env GOARCH)" --module-cache "$(go env GOMODCACHE)" --go-cache "$(go env GOCACHE)" && grep -F -- '--- PASS: TestForgeLocalAuthorityCustody ' "$w/q/actual-flow.stdout")` | Named PASS; Actual independently isolated producer/profile denies sibling-role signing-key reads, current-state writes and grant upgrades; positive in-scope local verification works. Same-UID ACL-only or mock proof is rejected/unqualified. No operational key/role is touched. The row itself builds the owned source-bound packet through `qualify_fixture.py` on a fresh linked worktree of HEAD against the verifier-named local engine `AUTH57_ENGINE_ENDPOINT` (a `unix://` socket); unset endpoint, SKIP or a hand-supplied packet does not pass. |
-| 4 | check +flow +mutation | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestForgeLocalAuthorityLaunch$' ./internal/forgeservice/auth > "$o" && grep -F -- '--- PASS: TestForgeLocalAuthorityLaunch ' "$o")` | Named PASS; Existing launcher composes only explicit qualified local profile. Missing/unknown configuration makes zero listener/source/key discovery calls; no default endpoint, remote login or effect grant. |
-| 5 | check +dereference +flow | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestForgeLocalAuthorityCompatibility$' ./internal/forgeservice/auth > "$o" && grep -F -- '--- PASS: TestForgeLocalAuthorityCompatibility ' "$o")` | Named PASS; Dereference actual retained21/22 requirements and selected primitive/producer contract against closed witnesses for local versus external caller classes, all claims, custody and revocation. Raw primitive presence/default TTL does not qualify the profile. |
-| 6 | check:ci +dereference +flow | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestForgeLocalAuthorityCI$' ./internal/forgeservice/auth > "$o" && grep -F -- '--- PASS: TestForgeLocalAuthorityCI ' "$o")` | Named PASS; Actual workflow reaches every primitive/launcher/current-state/custody input and requires qualified named containment PASS. Missing producer/profile and ordinary skips are explicitly unqualified. |
-| 7 | check +mutation | `(e="${AUTH57_ENGINE_ENDPOINT:?UNQUALIFIED: explicit local engine endpoint required}" && w=$(mktemp -d) && s="$w/source" && trap 'git worktree remove --force "$s" 2>/dev/null; rm -rf "$w"' 0 && git worktree add -q --detach "$s" HEAD && python3 "$s/tools/desk/internal/forgeservice/auth/testdata/qualify_fixture.py" --source "$s" --work "$w/q" --go "$(command -v go)" --python "$(command -v python3)" --docker "$(command -v docker)" --endpoint "$e" --platform "linux/$(go env GOARCH)" --module-cache "$(go env GOMODCACHE)" --go-cache "$(go env GOCACHE)" && cat "$w/q/production-controls.stdout" && grep -F -- 'PASS: local authority production controls killed; exact bytes restored' "$w/q/production-controls.stdout")` | Owned clean linked feature worktree; every named production guard fault compiles and fails its independent passing runtime witness. Exact bytes restore; absent containment/setup failures do not count. The packet is produced inside the row as in row 3, never hand-supplied; the controls run only after the named custody PASS. |
-| 8 | check +dereference | `GOWORK=off go -C statusgen run . --root .. --consumers --brief forge-neutral/57 --base "$(git merge-base refs/remotes/origin/main HEAD)"` | Actual producer/profile/launcher edges corroborate or remain explicitly held. Bind independently established immutable delivery/base for post-merge verification; mocks and routing are not auth, deployment or parent acceptance. Any forge lookup uses the verifier's explicit managed identity. |
 
 ## Evidence
 <!-- Independent non-implementer evidence; authoring and primitive-only tests pass no caller/custody row. -->
@@ -229,20 +352,8 @@ These are prospective implementation commands. Qualification uses the actual sel
 
 Delivering merges on main: #5452 (4680203b0542) and #5524 (7c935394fbc9). Fail-first base: 4682059231e9, the first parent of the #5452 merge, before any of tools/desk/internal/forgeservice/ existed. The brief's risk line answers `sensitive-data: yes`, so every row is risk-bearing and carries a fail-first witness. Rows 1-5, 7 and 8 ran on the host; row 6 (check:ci) ran in the container-netns admission bracket below.
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestForgeLocalAuthorityClaims$' ./internal/forgeservice/auth > "$o" && grep -F -- '--- PASS: TestForgeLocalAuthorityClaims ' "$o")` | pass exit=0 | sha256:52afd43c052f | 2026-11-08 | assay-verifier-app[bot] @ 2e1ddcbd72c2 (on-behalf-of human:ian) (forge-identity) | base=4682059231e9 red rc=1 · head=2e1ddcbd72c2 |
-| 2 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestForgeLocalAuthorityCurrent$' ./internal/forgeservice/auth > "$o" && grep -F -- '--- PASS: TestForgeLocalAuthorityCurrent ' "$o")` | pass exit=0 | sha256:92cbb7c2cea5 | 2026-11-08 | assay-verifier-app[bot] @ 2e1ddcbd72c2 (on-behalf-of human:ian) (forge-identity) | base=4682059231e9 red rc=1 · head=2e1ddcbd72c2 |
-| 3 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestForgeLocalAuthorityCustody$' ./internal/forgeservice/auth > "$o" && grep -F -- '--- PASS: TestForgeLocalAuthorityCustody ' "$o")` | fail exit=1 | sha256:e3b0c44298fc | 2026-11-08 | assay-verifier-app[bot] @ 2e1ddcbd72c2 (on-behalf-of human:ian) (forge-identity) | base=4682059231e9 red rc=1 · head=2e1ddcbd72c2 |
-| 4 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestForgeLocalAuthorityLaunch$' ./internal/forgeservice/auth > "$o" && grep -F -- '--- PASS: TestForgeLocalAuthorityLaunch ' "$o")` | pass exit=0 | sha256:412b6161d818 | 2026-11-08 | assay-verifier-app[bot] @ 2e1ddcbd72c2 (on-behalf-of human:ian) (forge-identity) | base=4682059231e9 red rc=1 · head=2e1ddcbd72c2 |
-| 5 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestForgeLocalAuthorityCompatibility$' ./internal/forgeservice/auth > "$o" && grep -F -- '--- PASS: TestForgeLocalAuthorityCompatibility ' "$o")` | pass exit=0 | sha256:5b31fcabce1a | 2026-11-08 | assay-verifier-app[bot] @ 2e1ddcbd72c2 (on-behalf-of human:ian) (forge-identity) | base=4682059231e9 red rc=1 · head=2e1ddcbd72c2 |
-| 7 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && python3 internal/forgeservice/auth/testdata/local_authority_mutations.py > "$o" && cat "$o" && grep -F -- 'PASS: local authority production controls killed; exact bytes restored' "$o")` | fail exit=1 | sha256:c3956c61bb75 | 2026-11-08 | assay-verifier-app[bot] @ 2e1ddcbd72c2 (on-behalf-of human:ian) (forge-identity) | base=4682059231e9 red rc=2 · head=2e1ddcbd72c2 |
-| 8 | `GOWORK=off go -C statusgen run . --root .. --consumers --brief forge-neutral/57 --base "$(git merge-base refs/remotes/origin/main HEAD)"` | pass exit=0 | sha256:223966c9fc4b | 2026-11-08 | assay-verifier-app[bot] @ 2e1ddcbd72c2 (on-behalf-of human:ian) (forge-identity) | base=4682059231e9 red rc=1 · head=2e1ddcbd72c2 |
 Verification-Attestation: medici-finance/assay#5813 run=4659e50fc8aa98cd716a486b435efd8a83a5c5c14ca4f4d28ec9a28651f66851 source=2e1ddcbd72c2dbe2674821bd7eac6c16c6189e0f brief=docs/streams/forge-neutral/brief-57-qualified-local-read-only-caller-authority-and-current-state-producer.md model=claude-opus-5-5 tier=strong
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 6 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestForgeLocalAuthorityCI$' ./internal/forgeservice/auth > "$o" && grep -F -- '--- PASS: TestForgeLocalAuthorityCI ' "$o")` | could-not-run exit=1 sandbox=container-netns — image module cache predates go.sum (github.com/mattn/go-isatty v0.0.24 vs v0.0.20): the row stopped on module resolution before its check ran. Re-run in the verify-runner image of a release whose tools/desk go.mod and go.sum match the verified tree, normally the first release that contains the verified commit | sha256:1dd2902cb92e | 2026-11-08 | assay-verifier-app[bot] @ 2e1ddcbd72c2 (on-behalf-of human:ian) (forge-identity) | base=4682059231e9 red rc=1 · head=2e1ddcbd72c2 |
 Tree-Digest: sha256:1d843a770e690a7bd01d131ad76d41f0ed001b69b9bdc86fdb9bd443b1d0db82
 Container-Image: sha256:576cb2e49407447769b79a32af370a23e1c108d62842b8f1772a809d1d3b7617
 Verification-Attestation: medici-finance/assay#5813 run=4659e50fc8aa98cd716a486b435efd8a83a5c5c14ca4f4d28ec9a28651f66851 source=2e1ddcbd72c2dbe2674821bd7eac6c16c6189e0f brief=docs/streams/forge-neutral/brief-57-qualified-local-read-only-caller-authority-and-current-state-producer.md model=claude-opus-5-5 tier=strong

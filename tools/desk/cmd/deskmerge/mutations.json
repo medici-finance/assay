@@ -32,16 +32,16 @@
       "new": "\tif false && len(t.Unlisted) > 0 {\n\t\treturn deskkit.Refused(\n\t\t\t\"refused: resolveRegenerable called with unlisted conflicts present"
     },
     {
-      "name": "drop the conflict-marker check (a no-op generator launders `<<<<<<< HEAD` into the head)",
+      "name": "drop the conflict-marker check (a broken copy on the base puts `<<<<<<< HEAD` into the head)",
       "file": "cmd/deskmerge/merge.go",
-      "old": "\t\tif hasConflictMarkers(body) {",
-      "new": "\t\tif false && hasConflictMarkers(body) {"
+      "old": "\t\tif hasConflictMarkers([]byte(body)) {",
+      "new": "\t\tif false && hasConflictMarkers([]byte(body)) {"
     },
     {
-      "name": "swallow a failing generator (a partial resolution is committed as transport)",
+      "name": "swallow an unreadable base copy (an empty file is committed as transport)",
       "file": "cmd/deskmerge/merge.go",
-      "old": "\t\tif _, err := runCmdIn(t.wt.dir, r.Tool, r.Argv...); err != nil {",
-      "new": "\t\tif _, err := runCmdIn(t.wt.dir, r.Tool, r.Argv...); false && err != nil {"
+      "old": "\t\tbody, err := repo.FileAt(t.rep.BaseSHA, path)\n\t\tif err != nil {",
+      "new": "\t\tbody, err := repo.FileAt(t.rep.BaseSHA, path)\n\t\tif false && err != nil {"
     },
     {
       "name": "drop the whole-tree residual-conflict check after regeneration",
@@ -202,8 +202,8 @@
     {
       "name": "stop walking the typed change-thread read (a sign-off past comment 100 reads as deleted) \u2014 F1-signoff-first-100",
       "file": "internal/deskkit/forge_github.go",
-      "old": "\tcase next != nil:\n\t\tquery = ghChangeCommentsWalkQuery\n",
-      "new": "\tcase next != nil:\n\t\tquery = ghCommentsQuery\n"
+      "old": "\tnext.hasNext = conn.Comments.PageInfo.HasNextPage\n",
+      "new": "\tnext.hasNext = conn.Comments.PageInfo.HasNextPage && kind == TargetIssue\n"
     },
     {
       "name": "map a fork head to same in ghCrossRepo (a fork pull request passes the fork refusal) \u2014 SEC-F1-fork-mapping-unpinned",

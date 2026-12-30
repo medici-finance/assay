@@ -181,7 +181,7 @@ func (d disposition) whyItWaits() string {
 	case dispWaitReceipt:
 		return "a failed/blocked verification (a wake receipt or the Evidence verdict) whose wake condition is unchanged — re-verifying now reproduces the same non-verdict; the line names the blocker, the next actor, and what will wake it"
 	case dispBaseHeld:
-		return "the canonical verification queue classes it as something other than judge-dispatch work (runner, continuation, human action, paused or parked) — the line names the class, owner and next act"
+		return "the canonical verification queue classes it as something other than judge-dispatch work (runner, continuation, human action, paused or parked), or an order of the driver holds it — the line names the class, owner and next act, or the order"
 	case dispAwaitingMerge:
 		return "current-source verifier Evidence is in an open PR — merge or a source/input wake owns the next action; no lifecycle verdict is granted"
 	default:
@@ -216,11 +216,12 @@ func (d disposition) whyItWaits() string {
 //     one whose Evidence is gathered and whose latest record is a complete explicit-recheck
 //     receipt naming the bound verifier App. Every other flagged item is awaiting-human. The wake
 //     state below never decides a flagged item.
+//     A hold a human has not ruled on is awaiting-human too, whatever the gate: no run moves it.
 //  3. stuck-flip — the sidecar already records a verified outcome and the Evidence is filled;
 //     only the flip is missing, and a re-run cannot land it.
 //  4. in-repair — a pipeline owns the table; do not race it.
 //  5. Evidence verdict (evidenceHeld) — with no wake receipt deciding, a live FAIL or BLOCKED
-//     is held (WAIT, or could-not-check when no outcome is recorded) and an online-only
+//     is held (WAIT, or could-not-check for a BLOCKED with no recorded outcome) and an online-only
 //     could-not-check residual awaits its online lane.
 //  6. online lane — no offline verdict is possible.
 //  7. otherwise DISPATCH.
@@ -233,6 +234,9 @@ func classifyItem(it loopengine.Item, tier loopengine.Tier) (disposition, string
 	}
 	if ref := payloadValue(it, "awaiting_merge"); ref != "" {
 		return dispAwaitingMerge, "awaiting-merge " + ref
+	}
+	if why := payloadValue(it, holdKey); why != "" {
+		return dispAwaitingHuman, why
 	}
 	if tier == loopengine.TierHuman || loopengine.GateIsHuman(it.Gate) || it.Risk.Any() {
 		if evidenceOnlyDispatchable(it) {
@@ -278,8 +282,10 @@ func classifyItem(it loopengine.Item, tier loopengine.Tier) (disposition, string
 //
 //   - online-only residual (no live PASS/FAIL; every could-not-check row an online-lane row) →
 //     awaiting-online-lane: an offline re-run cannot settle those rows.
-//   - live FAIL or BLOCKED with no verify-outcome record → could-not-check: the blocker class
-//     is unrecorded (the board's reading of the same Evidence).
+//   - live BLOCKED with no verify-outcome record → could-not-check: the blocker class is
+//     unrecorded.
+//   - live FAIL with no verify-outcome record → WAIT for the implementer: it failed and names no
+//     blocker, so the work or the check is wrong (the board puts the brief to rework).
 //   - live FAIL or BLOCKED with a recorded outcome but no wake receipt → WAIT: a re-run
 //     reproduces the same non-verdict; an explicit recheck receipt wakes it.
 //
@@ -302,7 +308,10 @@ func evidenceHeld(it loopengine.Item) (disposition, string, bool) {
 		return 0, "", false
 	}
 	outcome := payloadValue(it, "sidecar_outcome")
-	if outcome == "" {
+	switch {
+	case outcome == "" && word == "FAIL":
+		return dispWaitReceipt, "Evidence's last verdict is FAIL and no blocker is recorded — next: implementer; an explicit recheck receipt wakes it", true
+	case outcome == "":
 		return dispCouldNotCheck, "Evidence's last verdict is " + word +
 			" but no verify-outcome record names this brief — the blocker class is unrecorded; record it, never re-run to rediscover it", true
 	}
@@ -319,8 +328,12 @@ func stuckFlip(it loopengine.Item) (string, bool) {
 	if evaluation.ClassifyOutcome(payloadValue(it, "sidecar_outcome")) != evaluation.OutcomePass || payloadValue(it, "evidence_empty") != "no" {
 		return "", false
 	}
-	return "sidecar outcome verified " + payloadValue(it, "sidecar_ts") + " (sha " + payloadValue(it, "sidecar_sha") +
-		"), Evidence filled, status still " + payloadValue(it, "status"), true
+	why := "sidecar outcome verified " + payloadValue(it, "sidecar_ts") + " (sha " + payloadValue(it, "sidecar_sha") +
+		"), Evidence filled, status still " + payloadValue(it, "status")
+	if doubt := payloadValue(it, doubtKey); doubt != "" {
+		why += "; not known yet whether the pass counts: " + doubt
+	}
+	return why, true
 }
 
 // humanReason is the DISPATCH-FOR-EVIDENCE header reason: the risk answers that are yes, else

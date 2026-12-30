@@ -39,6 +39,57 @@ exec-tier: any
 domain: complicated
 outcome: none
 id: 49524710-280e-46af-b473-5a3526411fc2
+files:
+    - spec/lifecycle-v1.md
+    - docs/gate-ladder.md
+    - plugins/assay/skills/pr-review-desk/SKILL.md
+checks:
+  - id: "1"
+    class: host
+    tags: [flow]
+    run: 'test "$(grep -cF ''threshold: not set'' docs/gate-ladder.md)" -eq 4 && test "$(grep -cF ''threshold: '' docs/gate-ladder.md)" -eq 4 && test "$(grep -cF ''ruled-by: — '' docs/gate-ladder.md)" -eq 4'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: four rungs, every one unset and unruled, and no other text carries the threshold cell's literal
+  - id: "2"
+    class: host
+    tags: [dereference]
+    run: 'n=0; for c in docs-only board-only tool-code core-system; do test "$(grep -c "^| $c | .*| threshold: " docs/gate-ladder.md)" -eq 1 && n=$((n+1)); done; test "$n" -eq 4'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: for each class, exactly one row has the bare class token as its first cell and also carries the threshold cell
+  - id: "3"
+    class: host
+    tags: [dereference]
+    run: sed -n '/^### 9.4 Operate is human/,/^## 10\./p' spec/lifecycle-v1.md > "${TMPDIR:-/tmp}/op94.md" && for p in pager 'incident response' 'irreversible mutation' 'deploy authority' '../docs/gate-ladder.md'; do grep -qF "$p" "${TMPDIR:-/tmp}/op94.md" || exit 1; done; test -f docs/gate-ladder.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 9.4 names all four human-owned powers and links a ladder that exists
+  - id: "4"
+    class: host
+    run: cat plugins/assay/skills/*review-desk/SKILL.md 2>/dev/null | grep -cF 'claims a relaxation'
+    expect:
+      - {kind: stdout, op: '>=', value: "2"}
+    text: ≥ 2 (the register row and its definition, under either role name, see facts)
+  - id: "5"
+    class: host
+    tags: [dereference]
+    run: grep -rlF '| claims a relaxation | blocking |' plugins/assay/skills/ | grep -cF 'review-desk/SKILL.md'
+    expect:
+      - {kind: stdout, op: '>=', value: "1"}
+    text: ≥ 1 — the class is registered as `blocking` in the review role's skill (either role name, see facts)
+  - id: "6"
+    class: ci
+    run: 'cd tools/skillslint && go run . --root ../.. > "${TMPDIR:-/tmp}/sl60.out" 2>&1 && ! grep -qF '': FAIL'' "${TMPDIR:-/tmp}/sl60.out" && grep -cF ''HOUSE-VALUES: PASS'' "${TMPDIR:-/tmp}/sl60.out"'
+    expect:
+      - {kind: stdout, op: ==, value: "1"}
+    text: 'skill lint exits 0, prints no `: FAIL` line, and the house-value check passes over the edited skill'
+  - id: "7"
+    class: ci
+    run: 'cd tools/desk && go run ./cmd/deskinstall --harness cursor --forge github --repo ../.. --bundle ../../plugins/assay --check 2>&1 | grep -cF ''deskinstall --harness cursor --check: clean'''
+    expect:
+      - {kind: stdout, op: ==, value: "1"}
+    text: the derived bundle matches the edited skill
 ---
 
 # Brief 60 — Operate is human, and the gate ladder
@@ -183,15 +234,6 @@ Default if no answer: none — blocks until answered.
 Run every row from a `medici-finance/assay` checkout. Rows 1–5 are FAIL-FIRST on the
 authoring base (no ladder, no 9.4, no register row).
 
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check +flow | `test "$(grep -cF 'threshold: not set' docs/gate-ladder.md)" -eq 4 && test "$(grep -cF 'threshold: ' docs/gate-ladder.md)" -eq 4 && test "$(grep -cF 'ruled-by: — ' docs/gate-ladder.md)" -eq 4` | exit 0 — four rungs, every one unset and unruled, and no other text carries the threshold cell's literal |
-| 2 | check +dereference | `n=0; for c in docs-only board-only tool-code core-system; do test "$(grep -c "^\| $c \| .*\| threshold: " docs/gate-ladder.md)" -eq 1 && n=$((n+1)); done; test "$n" -eq 4` | exit 0 — for each class, exactly one row has the bare class token as its first cell and also carries the threshold cell |
-| 3 | check +dereference | `sed -n '/^### 9.4 Operate is human/,/^## 10\./p' spec/lifecycle-v1.md > "${TMPDIR:-/tmp}/op94.md" && for p in pager 'incident response' 'irreversible mutation' 'deploy authority' '../docs/gate-ladder.md'; do grep -qF "$p" "${TMPDIR:-/tmp}/op94.md" \|\| exit 1; done; test -f docs/gate-ladder.md` | exit 0 — 9.4 names all four human-owned powers and links a ladder that exists |
-| 4 | check | `cat plugins/assay/skills/*review-desk/SKILL.md 2>/dev/null \| grep -cF 'claims a relaxation'` | ≥ 2 (the register row and its definition, under either role name, see facts) |
-| 5 | check +dereference | `grep -rlF '\| claims a relaxation \| blocking \|' plugins/assay/skills/ \| grep -cF 'review-desk/SKILL.md'` | ≥ 1 — the class is registered as `blocking` in the review role's skill (either role name, see facts) |
-| 6 | check:ci | `cd tools/skillslint && go run . --root ../.. > "${TMPDIR:-/tmp}/sl60.out" 2>&1 && ! grep -qF ': FAIL' "${TMPDIR:-/tmp}/sl60.out" && grep -cF 'HOUSE-VALUES: PASS' "${TMPDIR:-/tmp}/sl60.out"` | `1` — skill lint exits 0, prints no `: FAIL` line, and the house-value check passes over the edited skill |
-| 7 | check:ci | `cd tools/desk && go run ./cmd/deskinstall --harness cursor --forge github --repo ../.. --bundle ../../plugins/assay --check 2>&1 \| grep -cF 'deskinstall --harness cursor --check: clean'` | `1` — the derived bundle matches the edited skill |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item

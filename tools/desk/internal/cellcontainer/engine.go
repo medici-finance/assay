@@ -1,6 +1,7 @@
 package cellcontainer
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -28,9 +29,11 @@ func Docker(host string) Engine {
 			defer cancel()
 			cmd := exec.CommandContext(ctx, "docker", append([]string{"--host", host}, args...)...)
 			cmd.Env = CleanEnv()
-			b, err := cmd.CombinedOutput()
+			var said bytes.Buffer // docker warns on stderr, and the callers read the answer
+			cmd.Stderr = &said
+			b, err := cmd.Output()
 			if err != nil {
-				return nil, fmt.Errorf("docker %s: %w: %s", args[0], err, strings.TrimSpace(string(b)))
+				return nil, fmt.Errorf("docker %s: %w: %s", args[0], err, strings.TrimSpace(said.String()+string(b)))
 			}
 			return b, nil
 		},

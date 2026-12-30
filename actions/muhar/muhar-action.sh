@@ -20,18 +20,19 @@
 #            is not written)
 #
 # The exit-code contract this script reads is muhar's own (tools/desk/cmd/muhar/main.go):
-#   0  harness healthy; the verdicts and the Totals line are on stdout
+#   0  harness healthy, every mutation caught; the verdicts and the Totals line are on stdout
+#   3  harness healthy, at least one mutation NOT CAUGHT or could-not-mutate; same stdout
 #   2  HARNESS BROKEN (red baseline or uncaught control) — no verdict is trustworthy
 #   1  usage, spec or IO error
-# A healthy run that still has NOT CAUGHT or could-not-mutate mutations exits 0, so
-# this script reads the Totals line to decide those.
+# The two verdicts behind exit 3 have an opt-out each, and a muhar from before exit 3 says 0
+# there, so this script reads the Totals line to decide those.
 #
 # This script's own exit codes:
 #   0  every spec ran healthy and nothing the inputs ask to fail on was found
 #   2  at least one spec's harness was broken — never read as clean
 #   1  anything else that fails the step: a NOT CAUGHT or could-not-mutate the
 #      inputs fail on, a Totals line that could not be read, a bad input, or a muhar
-#      exit other than 0 or 2 (that exit code is passed through when it is not 0/1/2)
+#      exit other than 0, 2 or 3 (that exit code is passed through when it is not 0/1/2/3)
 set -uo pipefail
 
 # The Totals line exactly as Report.Summary prints it. The per-mutant lines are
@@ -157,15 +158,17 @@ cmd_run() {
 
 		c=- n=- m=-
 		case $rc in
-		0)
-			if t=$(parse_totals "$out"); then
+		0 | 3) # healthy; since muhar has exit 3, it says that n or m below is not 0
+			if t=$(parse_totals "$out") && { [ "$rc" -eq 0 ] || [[ $t != *" 0 0" ]]; }; then
 				read -r c n m <<<"$t"
 				sum_c=$((sum_c + c)) sum_n=$((sum_n + n)) sum_m=$((sum_m + m))
 				status=healthy
 			else
-				status="could-not-check: no Totals line"
+				status="could-not-check: no Totals line that fits exit $rc"
 				errored=1
-				printf '::error::%s\n' "$(escape_cmd "muhar exited 0 for $spec but printed no single Totals line this action can read — could-not-check, not clean")"
+				why="printed no single Totals line this action can read"
+				[ -z "$t" ] || why="its Totals line says that every mutation was caught, which contradicts that exit code"
+				printf '::error::%s\n' "$(escape_cmd "muhar exited $rc for $spec but $why — could-not-check, not clean")"
 			fi
 			;;
 		2)
@@ -193,7 +196,7 @@ cmd_run() {
 
 		rows+=("| <code>$(printf '%s' "$spec" | escape_html)</code> | $status | $c | $n | $m |")
 		summary "### <code>$(printf '%s' "$spec" | escape_html)</code> — $status" "" "<pre>" "$(escape_html <"$out")" "</pre>" ""
-		if [ "$rc" -ne 0 ] && [ -s "$err" ]; then
+		if [ "$rc" -ne 0 ] && [ "$status" != healthy ] && [ -s "$err" ]; then
 			summary "<details><summary>muhar stderr (last 40 lines)</summary>" "" "<pre>" "$(tail -n 40 "$err" | escape_html)" "</pre>" "</details>" ""
 		fi
 	done

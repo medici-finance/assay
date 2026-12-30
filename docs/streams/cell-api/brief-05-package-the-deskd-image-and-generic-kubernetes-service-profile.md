@@ -53,6 +53,89 @@ consumers:
   - "scripts/build-windows.ps1: follow-up cell-api/05"
   - "tools/desk/internal/deskkit/citrigger_test.go: follow-up cell-api/05"
   - "legacy source consumers: out-of-scope (private source owner retains their exact crosswalk; this brief records public dispositions and does not edit them)"
+files:
+    - images/deskd/
+    - containers/k8s/components/cell-api/release-images.json
+    - scripts/build-windows.ps1
+    - tools/desk/internal/deskkit/citrigger_test.go
+    - containers/k8s/components/cell-api/
+    - containers/k8s/components/postgres/
+    - containers/k8s/components/postgres-networkpolicy/
+    - containers/k8s/qualify.sh
+    - tools/desk/internal/cellapi/
+    - tools/desk/testdata/cellapi/
+    - docs/cell-api-kubernetes.md
+    - docs/postgres.md
+    - changelog/cell-api-image.md
+    - Makefile
+checks:
+  - id: "1"
+    class: ci
+    tags: [dereference, mutation]
+    run: '(cd tools/desk && o=$(mktemp) && GOWORK=off go test -timeout 90s -count=1 -v -run ''^TestDeskdProfileRender$'' ./internal/cellapi/... > "$o" && grep -F -- ''--- PASS: TestDeskdProfileRender '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Actual image and rendered components contain no credential values and reference only the scoped read-role Secret plus TLS trust; planted owner/admin/human/publisher Secret, wildcard privilege or second SQLite runtime fails. Missing default-deny ingress/egress, widened peer selectors, agent peer, host network/port, Ingress, NodePort, LoadBalancer or external IP each fails a named negative fixture.
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && o=$(mktemp) && GOWORK=off go test -timeout 90s -count=1 -v -run ''^TestDeskdHealthStates$'' ./internal/cellapi/... > "$o" && grep -F -- ''--- PASS: TestDeskdHealthStates '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Real service health distinguishes alive, ready and stale/unavailable projection; private counts are absent and injected false-ready behavior fails.
+  - id: "3"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && o=$(mktemp) && GOWORK=off go test -timeout 90s -count=1 -v -run ''^TestDeskdRestart$'' ./internal/cellapi/... > "$o" && grep -F -- ''--- PASS: TestDeskdRestart '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Real disposable service restart/disconnect/resync under dependency failure creates zero dispatch/effect/lease renewal; old cursor and inaccessible cache fail safely.
+  - id: "4"
+    class: ci
+    tags: [dereference]
+    run: test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && git merge-base --is-ancestor "$ASSAY_DELIVERY_SHA" refs/remotes/origin/main && statusgen --root . --consumers --brief cell-api/05 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: only for the named landed implementation delivery and its first parent; record exact corroborated/disproved/unchecked counts, 0 disproved; unchecked required consumers stay held and omitted consumers require review.
+  - id: "5"
+    class: host
+    run: statusgen --root . --lint
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: no PROBLEM; no generated lifecycle cell or historical Evidence hand-edited.
+  - id: "6"
+    class: ci
+    tags: [flow, mutation, neighbour, risk-bearing]
+    run: '(cd tools/desk && o=$(mktemp) && GOWORK=off go test -timeout 90s -count=1 -v -run ''^TestDeskdDatabaseScope$'' ./internal/cellapi/... > "$o" && grep -F -- ''--- PASS: TestDeskdDatabaseScope '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS with a real disposable PostgreSQL fixture and production grant templates. Bypass HTTP and connect with the service role: approved projection SELECT succeeds; DML/DDL/TEMP, owner SET ROLE, mutating functions, non-allowlisted data and foreign-cell database access fail. Planted owner-role Secret or inherited/PUBLIC/default write grant fails the oracle; absent database fixture fails, never skips.'
+  - id: "7"
+    class: human
+    tags: [flow, mutation, neighbour]
+    run: test -n "$ASSAY_CELL_API_PROFILE" && test -n "$ASSAY_CELL_API_KUBECONFIG" && test -n "$ASSAY_CELL_API_CONTEXT" && test -n "$ASSAY_CELL_API_RECEIPT" && sh containers/k8s/components/cell-api/qualify.sh --allow-cluster-queries --profile "$ASSAY_CELL_API_PROFILE" --kubeconfig "$ASSAY_CELL_API_KUBECONFIG" --context "$ASSAY_CELL_API_CONTEXT" --receipt "$ASSAY_CELL_API_RECEIPT"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: only with human authorization and receipt-bound API/TLS identity in the owned disposable profile. Actual CNI allows qualified client-to-service and service-to-projection reads; agent/foreign-namespace ingress, agent-to-database/publisher and unauthorized service egress fail with application ingress bypassed. Missing/widened policy mutations fail; record exact image/profile/grants-bound receipt and controls. An offline render pass, absent receipt or unavailable probe cannot satisfy this row.
+  - id: "8"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && o=$(mktemp) && GOWORK=off go test -timeout 90s -count=1 -v -run ''^TestDeskdDeployRefusesUnboundTargets$'' ./internal/cellapi/... > "$o" && grep -F -- ''--- PASS: TestDeskdDeployRefusesUnboundTargets '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS over the real `deskd-deploy` recipe from the root `Makefile`, run under `/bin/sh` with a temporary HOME and a recording fake `kubectl`. Each of these exits non-zero with a named reason and records zero kubectl calls: missing profile, missing kubeconfig, missing context, missing receipt, ambient `KUBECONFIG` only, default kubeconfig file only, shared or production context, unreadable or schema-invalid receipt, receipt recording a failing or could-not-check result, foreign receipt (profile hash, image reference, context, endpoint or TLS identity not equal to the deploy''s), substituted kubeconfig, image reference absent from or different from the pinned release record, release record whose sha256 differs from the pin or that has no deskd entry, local image ID, `assay-deskd:` local or `-dirty` tag, an image override argument, and mutable image tag. The bound disposable fixture prints context, endpoint, namespace, image reference and profile hash before its first kubectl call, and every call carries explicit `--kubeconfig` and `--context`. A static scan of every tracked file (`git ls-files`) finds no `deskd-deploy` invocation outside an explicit allowlist: the root `Makefile`, the Windows refusal handler in `scripts/build-windows.ps1`, documentation under `docs/` and `changelog/`, and the test''s own source and fixtures. A planted invocation in a scratch file under `scripts/`, `containers/` or `deskd/` fails the scan. Deleting any one refusal clause from a scratch copy of the recipe fails the test.'
+  - id: "9"
+    class: ci
+    tags: [neighbour]
+    run: (cd tools/winparity && GOWORK=off go run . --root ../..)
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: contains, value: 'winparity: OK'}
+      - {kind: stdout, op: contains, value: deskd-deploy}
+    text: 'exit 0; prints `winparity: OK`. The Makefile `.PHONY` set and the Windows parity block are equal and include `deskd-deploy`, and the Windows handler is a named refusal, never a silent success.'
+  - id: F1
+    class: human
+    target: 'Does check 7 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 7: Missing/widened policy mutations fail. Only in the owned disposable profile, and with the same authorization as check 7. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 05 — Package the deskd image and generic Kubernetes service profile
@@ -178,17 +261,6 @@ snapshot. Missing, unknown, not-yet-landed or wrong-parent inputs fail closed. R
 exact corroborated/disproved/unchecked counts; unchecked required consumers remain held
 and omitted consumers remain a review obligation. These are future delivery inputs.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +dereference +mutation | `(cd tools/desk && o=$(mktemp) && GOWORK=off go test -timeout 90s -count=1 -v -run '^TestDeskdProfileRender$' ./internal/cellapi/... > "$o" && grep -F -- '--- PASS: TestDeskdProfileRender ' "$o")` | exit 0; named PASS. Actual image and rendered components contain no credential values and reference only the scoped read-role Secret plus TLS trust; planted owner/admin/human/publisher Secret, wildcard privilege or second SQLite runtime fails. Missing default-deny ingress/egress, widened peer selectors, agent peer, host network/port, Ingress, NodePort, LoadBalancer or external IP each fails a named negative fixture. |
-| 2 | check:ci +flow +mutation | `(cd tools/desk && o=$(mktemp) && GOWORK=off go test -timeout 90s -count=1 -v -run '^TestDeskdHealthStates$' ./internal/cellapi/... > "$o" && grep -F -- '--- PASS: TestDeskdHealthStates ' "$o")` | exit 0; named PASS. Real service health distinguishes alive, ready and stale/unavailable projection; private counts are absent and injected false-ready behavior fails. |
-| 3 | check:ci +flow +mutation | `(cd tools/desk && o=$(mktemp) && GOWORK=off go test -timeout 90s -count=1 -v -run '^TestDeskdRestart$' ./internal/cellapi/... > "$o" && grep -F -- '--- PASS: TestDeskdRestart ' "$o")` | exit 0; named PASS. Real disposable service restart/disconnect/resync under dependency failure creates zero dispatch/effect/lease renewal; old cursor and inaccessible cache fail safely. |
-| 4 | check:ci +dereference | `test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && git merge-base --is-ancestor "$ASSAY_DELIVERY_SHA" refs/remotes/origin/main && statusgen --root . --consumers --brief cell-api/05 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"` | exit 0 only for the named landed implementation delivery and its first parent; record exact corroborated/disproved/unchecked counts, 0 disproved; unchecked required consumers stay held and omitted consumers require review. |
-| 5 | check | `statusgen --root . --lint` | exit 0; no PROBLEM; no generated lifecycle cell or historical Evidence hand-edited. |
-| 6 | check:ci +flow +mutation +neighbour | `(cd tools/desk && o=$(mktemp) && GOWORK=off go test -timeout 90s -count=1 -v -run '^TestDeskdDatabaseScope$' ./internal/cellapi/... > "$o" && grep -F -- '--- PASS: TestDeskdDatabaseScope ' "$o")` | exit 0; named PASS with a real disposable PostgreSQL fixture and production grant templates. Bypass HTTP and connect with the service role: approved projection SELECT succeeds; DML/DDL/TEMP, owner SET ROLE, mutating functions, non-allowlisted data and foreign-cell database access fail. Planted owner-role Secret or inherited/PUBLIC/default write grant fails the oracle; absent database fixture fails, never skips. |
-| 7 | gate:human +flow +mutation +neighbour | `test -n "$ASSAY_CELL_API_PROFILE" && test -n "$ASSAY_CELL_API_KUBECONFIG" && test -n "$ASSAY_CELL_API_CONTEXT" && test -n "$ASSAY_CELL_API_RECEIPT" && sh containers/k8s/components/cell-api/qualify.sh --allow-cluster-queries --profile "$ASSAY_CELL_API_PROFILE" --kubeconfig "$ASSAY_CELL_API_KUBECONFIG" --context "$ASSAY_CELL_API_CONTEXT" --receipt "$ASSAY_CELL_API_RECEIPT"` | exit 0 only with human authorization and receipt-bound API/TLS identity in the owned disposable profile. Actual CNI allows qualified client-to-service and service-to-projection reads; agent/foreign-namespace ingress, agent-to-database/publisher and unauthorized service egress fail with application ingress bypassed. Missing/widened policy mutations fail; record exact image/profile/grants-bound receipt and controls. An offline render pass, absent receipt or unavailable probe cannot satisfy this row. |
-| 8 | check:ci +flow +mutation | `(cd tools/desk && o=$(mktemp) && GOWORK=off go test -timeout 90s -count=1 -v -run '^TestDeskdDeployRefusesUnboundTargets$' ./internal/cellapi/... > "$o" && grep -F -- '--- PASS: TestDeskdDeployRefusesUnboundTargets ' "$o")` | exit 0; named PASS over the real `deskd-deploy` recipe from the root `Makefile`, run under `/bin/sh` with a temporary HOME and a recording fake `kubectl`. Each of these exits non-zero with a named reason and records zero kubectl calls: missing profile, missing kubeconfig, missing context, missing receipt, ambient `KUBECONFIG` only, default kubeconfig file only, shared or production context, unreadable or schema-invalid receipt, receipt recording a failing or could-not-check result, foreign receipt (profile hash, image reference, context, endpoint or TLS identity not equal to the deploy's), substituted kubeconfig, image reference absent from or different from the pinned release record, release record whose sha256 differs from the pin or that has no deskd entry, local image ID, `assay-deskd:` local or `-dirty` tag, an image override argument, and mutable image tag. The bound disposable fixture prints context, endpoint, namespace, image reference and profile hash before its first kubectl call, and every call carries explicit `--kubeconfig` and `--context`. A static scan of every tracked file (`git ls-files`) finds no `deskd-deploy` invocation outside an explicit allowlist: the root `Makefile`, the Windows refusal handler in `scripts/build-windows.ps1`, documentation under `docs/` and `changelog/`, and the test's own source and fixtures. A planted invocation in a scratch file under `scripts/`, `containers/` or `deskd/` fails the scan. Deleting any one refusal clause from a scratch copy of the recipe fails the test. |
-| 9 | check:ci +neighbour | `(cd tools/winparity && GOWORK=off go run . --root ../..)` | exit 0; prints `winparity: OK`. The Makefile `.PHONY` set and the Windows parity block are equal and include `deskd-deploy`, and the Windows handler is a named refusal, never a silent success. |
 
 ## Threat model and detection
 

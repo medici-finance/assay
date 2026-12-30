@@ -11,6 +11,7 @@ import (
 	"github.com/medici-finance/assay/deskcore/issueflow"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	"github.com/medici-finance/assay/tools/desk/internal/loopengine"
+	"github.com/medici-finance/assay/tools/desk/internal/orders"
 )
 
 // FanoutLoop is the worker-desk (batch-fanout) SECOND consumer of the deterministic drain engine
@@ -41,6 +42,7 @@ type FanoutLoop struct {
 	issueIndex     *deskkit.IssuePRIndex
 	issueBoardRepo string
 	issuePRHolds   []string
+	pass           *pass
 	Root           string // repo root the default board read scans (STATUS.md + brief files)
 	TargetSHA      string // merged-main SHA stamped onto every dispatched Item
 	// RunnerID is intentionally EMPTY for batch-fanout: authorship differs per worker (each draft
@@ -122,6 +124,9 @@ type FanoutLoop struct {
 	// dedupes against, beside Root. nil reads deskkit.ConfiguredRoots. An error, or a root that
 	// cannot be resolved, is could-not-check and holds the inbox lane.
 	PlaceholderRoots func() ([]deskkit.RootConfig, error)
+	// Orders are the driver's standing orders, and ordersRepo the repository of the board; nil is none.
+	Orders     *orders.List
+	ordersRepo string
 	// DecisionHolds are decision holds carried from an earlier tick. SelectQueue re-reads each
 	// one's decision issue on EVERY call: a closed issue carrying `human-decided` lifts the hold;
 	// an open one (or one closed without that label, or an unreadable one) keeps it, and the held
@@ -255,6 +260,8 @@ func (f *FanoutLoop) Name() string { return "worker-desk" }
 // `review-request` token belongs to the review loop, not here) and anything already handed off.
 // It adds NO scoring pass of its own — the order it returns is the order the boards agreed on.
 func (f *FanoutLoop) SelectQueue() ([]loopengine.Item, error) {
+	f.pass = newPass(f.Root, f.TargetSHA) // the board is read once, and never from an earlier pass
+	defer func() { f.pass = nil }()
 	// Reset the plan diagnostics up front so a re-poll never reports a stale run's landed/held state.
 	f.mu.Lock()
 	f.landedUnreconciled = nil
@@ -477,7 +484,9 @@ func openResumeItem(r BoardRow, pr int) loopengine.Item {
 			"brief %s/%s already has an OPEN PR (#%d) — resume it rather than fresh-dispatch (the board row lagged the forge, #1339)",
 			r.Stream, r.Num, pr),
 	}
-	return o.toItem()
+	it := o.toItem()
+	it.Payload["brief"] = r.Stream + "/" + r.Num // so that an order about the brief finds it
+	return it
 }
 
 // inboxRole is the desk role whose `to:<role>` inbox this loop leads with — the App role
@@ -607,7 +616,7 @@ func (f *FanoutLoop) boardSource() ([]BoardRow, error) {
 	if f.Board != nil {
 		return f.Board()
 	}
-	return readNextUp(f.Root, f.TargetSHA)
+	return f.thisPass().next()
 }
 
 func (f *FanoutLoop) orphanSource() ([]OrphanPR, error) {
@@ -621,7 +630,16 @@ func (f *FanoutLoop) reworkSource() ([]BoardRow, error) {
 	if f.Rework != nil {
 		return f.Rework()
 	}
-	return readAwaitingRework(f.Root)
+	return f.thisPass().rework()
+}
+
+// thisPass is the one that SelectQueue has under way. Whoever asks outside of it gets an answer of
+// their own, which nobody keeps.
+func (f *FanoutLoop) thisPass() *pass {
+	if f.pass == nil {
+		return newPass(f.Root, f.TargetSHA)
+	}
+	return f.pass
 }
 
 // repairSource returns the ASSIGNABLE repair obligations as rework items, evaluated against this

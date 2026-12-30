@@ -41,6 +41,55 @@ consumers:
   - "each adopter's reviewer App permission set or GitLab settings: out-of-scope (a human, admin-side act per installation; no tool in this tree performs it)"
 version: 1
 id: 183da2db-7fc2-4834-ac56-11d3c576a431
+files:
+    - docs/streams/forge-neutral/reviewer-write-boundary.md
+checks:
+  - id: "1"
+    class: host
+    run: grep -c -F '**Status:** approved' docs/streams/forge-neutral/reviewer-write-boundary.md
+    expect:
+      - {kind: stdout, op: ==, value: "1"}
+    text: the spec this brief implements is approved; `0` means STOP, do not start
+  - id: "2"
+    class: human
+    target: 'On the fixture cell: `deskpreflight --version` and `deskclaim-ref --version`'
+    text: both print a `releaseTag` that is the published release N, not `dev`
+  - id: "3"
+    class: human
+    tags: [flow, dereference]
+    target: '**FIXTURE ONLY.** Cell on `file`, reviewer App at repository read, fresh re-mint; boot the reviewer role'
+    text: '`app-scopes-vs-duties` checked-clean; detail carries `claim store: file` and the declared-not-verified notice'
+  - id: "4"
+    class: human
+    tags: [flow]
+    target: '**FIXTURE ONLY.** Same cell: dispatch a review of an open change; then `deskclaim-ref show fixture--issue-1` and `desksupervise status`'
+    text: claim-acquire OK with `store file`; both readers show the holder; `git ls-remote` of the fixture shows no claim ref
+  - id: "5"
+    class: human
+    tags: [flow]
+    target: '**FIXTURE ONLY.** A second cell on `service` (serve mode on loopback), reviewer at repository read: boot and dispatch'
+    text: 'clean boot with `claim store: service`; dispatch succeeds; no claim ref on the fixture'
+  - id: "6"
+    class: human
+    tags: [flow]
+    target: '`git push origin HEAD:refs/heads/probe-cutover`'
+    text: |-
+      **FIXTURE ONLY.** Same reviewer credential, plain git:
+      REFUSED by the forge for lack of write access, quoting the forge's text (spec V11)
+  - id: "7"
+    class: human
+    tags: [risk-bearing]
+    target: '**FIXTURE ONLY.** While a live forge claim exists for the repo, set the store key to `file` and dispatch'
+    text: refused before any worktree, naming the live forge claim and the drain — the half-done migration is loud
+  - id: "8"
+    class: human
+    target: '**FIXTURE ONLY.** Cell with no store key, reviewer at repository read, boot'
+    text: 'refused at boot naming both remedies, and the removal NOTICE names a release — the wrong-order case is loud. Record the named release: brief 32 targets exactly that one'
+  - id: "9"
+    class: host
+    run: (cd statusgen && go build -o /tmp/statusgen-fn30 .) && /tmp/statusgen-fn30 --root . --consumers --brief forge-neutral/30
+    expect:
+      - {kind: exit, op: ==, value: "0"}
 ---
 
 # Brief 30 — Release-N cutover
@@ -116,17 +165,6 @@ not narrowed on any real installation.
    release named by the removal NOTICE (row 8).
 
 ## Verify (executable — no prose-only DoD items)
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check | `grep -c -F '**Status:** approved' docs/streams/forge-neutral/reviewer-write-boundary.md` | `1` — the spec this brief implements is approved; `0` means STOP, do not start |
-| 2 | check | On the fixture cell: `deskpreflight --version` and `deskclaim-ref --version` | both print a `releaseTag` that is the published release N, not `dev` |
-| 3 | check +flow +dereference | **FIXTURE ONLY.** Cell on `file`, reviewer App at repository read, fresh re-mint; boot the reviewer role | `app-scopes-vs-duties` checked-clean; detail carries `claim store: file` and the declared-not-verified notice |
-| 4 | check +flow | **FIXTURE ONLY.** Same cell: dispatch a review of an open change; then `deskclaim-ref show fixture--issue-1` and `desksupervise status` | claim-acquire OK with `store file`; both readers show the holder; `git ls-remote` of the fixture shows no claim ref |
-| 5 | check +flow | **FIXTURE ONLY.** A second cell on `service` (serve mode on loopback), reviewer at repository read: boot and dispatch | clean boot with `claim store: service`; dispatch succeeds; no claim ref on the fixture |
-| 6 | check +flow | **FIXTURE ONLY.** Same reviewer credential, plain git: `git push origin HEAD:refs/heads/probe-cutover` | REFUSED by the forge for lack of write access, quoting the forge's text (spec V11) |
-| 7 | check | **FIXTURE ONLY.** While a live forge claim exists for the repo, set the store key to `file` and dispatch | refused before any worktree, naming the live forge claim and the drain — the half-done migration is loud |
-| 8 | check | **FIXTURE ONLY.** Cell with no store key, reviewer at repository read, boot | refused at boot naming both remedies, and the removal NOTICE names a release — the wrong-order case is loud. Record the named release: brief 32 targets exactly that one |
-| 9 | check | `(cd statusgen && go build -o /tmp/statusgen-fn30 .) && /tmp/statusgen-fn30 --root . --consumers --brief forge-neutral/30` | exit 0 |
 
 ## Pre-mortem → detection map
 | Failure mode of the work | Caught by |

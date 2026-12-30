@@ -27,6 +27,56 @@ consumers:
   - "docs/streams/apps-installer/design.md: fixed-here"
 version: 2
 id: a45786fd-217c-4794-9e43-1391edcd0d95
+files:
+    - tools/desk/internal/avatar/generate.go
+    - tools/desk/internal/avatar/team_test.go
+    - tools/desk/internal/avatar/avatar_test.go
+    - tools/desk/internal/avatar/testdata/golden/team-20px.png
+    - tools/desk/cmd/deskavatar/main.go
+    - docs/desk-tools/deskavatar.md
+    - docs/streams/apps-installer/design.md
+checks:
+  - id: "1"
+    class: host
+    tags: [flow]
+    run: cd tools/desk && d=$(mktemp -d) && trap 'rm -rf "$d"' EXIT && go build -o "$d/deskavatar" ./cmd/deskavatar && "$d/deskavatar" --org example --tier team --out "$d/av" --sizes 200 && ls "$d/av" | grep -cE -e '^example-read\.' -e '^example-act\.' -e '^example-review\.'
+    expect:
+      - {kind: stdout, op: ==, value: "6"}
+  - id: "2"
+    class: host
+    run: 'cd tools/desk && go test ./internal/avatar/ -run ''TestTeam.*Proof'' -count=1 -v 2>&1 | grep -c -- ''--- PASS: TestTeam.*Proof'''
+    expect:
+      - {kind: stdout, op: '>=', value: "1"}
+    text: ≥ 1 — the three-tile team set passes the 20 px proof for org logins `example`, `acme`, `a`, and a 39-character login
+  - id: "3"
+    class: host
+    tags: [dereference]
+    run: 'cd tools/desk && go test ./internal/avatar/ -run ''TestTeamReadActUnchanged'' -count=1 -v 2>&1 | grep -c -- ''--- PASS: TestTeamReadActUnchanged'''
+    expect:
+      - {kind: stdout, op: ==, value: "1"}
+    text: the read and act SVG bytes for org `example` equal golden files captured from origin/main before this change
+  - id: "4"
+    class: host
+    tags: [mutation]
+    run: 'cd tools/desk && go test ./internal/avatar/ -run ''TestProofRejects'' -count=1 -v 2>&1 | grep -c -- ''--- PASS: TestProofRejects'''
+    expect:
+      - {kind: stdout, op: '>=', value: "1"}
+    text: ≥ 1 — a forced review tile identical to read (same glyph and colours) makes `Generate` return a `*ProofError` naming both Apps
+  - id: "5"
+    class: host
+    run: cd tools/desk && go test ./internal/avatar/ -count=1 && test "$(od -An -j19 -N1 -tu1 internal/avatar/testdata/golden/team-20px.png | tr -d ' ')" = 60
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the whole package, including the updated `TestGenerateTeamNamesAndCount` and `TestGolden20px` against the regenerated team strip
+  - id: "6"
+    class: host
+    run: 'o=$(statusgen --root . --consumers --brief apps-installer/10 --delivery f52610f4e036de6b8e01e16c6f7aadde168b5b25 --base 59246f0b7a95c5ac600ef209d6731fd378125e6e 2>&1) && printf ''%s\n'' "$o" | grep -q ''^summary: 4 corroborated, 0 disproved, 0 unchecked'''
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: routing claims corroborated against the diff
+  - id: Q1
+    class: model
+    target: Is the small golden strip drawn as people see it? The drawing library does not scale line widths, so at 20 pixels the frame covers the tiles and the read tile loses its star. A good answer shows a strip rendered large and then shrunk, with three distinct tiles, and the legibility proof run again on it.
 ---
 
 # Brief 10 — Team-tier review avatar
@@ -72,14 +122,6 @@ facts:
 4. Update the help text, deskavatar.md and design.md §5 to describe three team tiles.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `cd tools/desk && d=$(mktemp -d) && trap 'rm -rf "$d"' EXIT && go build -o "$d/deskavatar" ./cmd/deskavatar && "$d/deskavatar" --org example --tier team --out "$d/av" --sizes 200 && ls "$d/av" \| grep -cE -e '^example-read\.' -e '^example-act\.' -e '^example-review\.'` | 6 | check +flow |
-| 2 | `cd tools/desk && go test ./internal/avatar/ -run 'TestTeam.*Proof' -count=1 -v 2>&1 \| grep -c -- '--- PASS: TestTeam.*Proof'` | ≥ 1 — the three-tile team set passes the 20 px proof for org logins `example`, `acme`, `a`, and a 39-character login | check |
-| 3 | `cd tools/desk && go test ./internal/avatar/ -run 'TestTeamReadActUnchanged' -count=1 -v 2>&1 \| grep -c -- '--- PASS: TestTeamReadActUnchanged'` | 1 — the read and act SVG bytes for org `example` equal golden files captured from origin/main before this change | check +dereference |
-| 4 | `cd tools/desk && go test ./internal/avatar/ -run 'TestProofRejects' -count=1 -v 2>&1 \| grep -c -- '--- PASS: TestProofRejects'` | ≥ 1 — a forced review tile identical to read (same glyph and colours) makes `Generate` return a `*ProofError` naming both Apps | check +mutation |
-| 5 | `cd tools/desk && go test ./internal/avatar/ -count=1 && test "$(od -An -j19 -N1 -tu1 internal/avatar/testdata/golden/team-20px.png \| tr -d ' ')" = 60` | exit 0 — the whole package, including the updated `TestGenerateTeamNamesAndCount` and `TestGolden20px` against the regenerated team strip | check |
-| 6 | `o=$(statusgen --root . --consumers --brief apps-installer/10 --delivery f52610f4e036de6b8e01e16c6f7aadde168b5b25 --base 59246f0b7a95c5ac600ef209d6731fd378125e6e 2>&1) && printf '%s\n' "$o" \| grep -q '^summary: 4 corroborated, 0 disproved, 0 unchecked'` | exit 0 — routing claims corroborated against the diff | check |
 
 ## Evidence
 <!-- appended at implementation time: one row per Verify item -->
@@ -92,14 +134,6 @@ Verification-Table: delivery=f52610f4e036de6b8e01e16c6f7aadde168b5b25 base=59246
 
 Table re-derivation: 6 rows, 0 author-added. The delivery changed only row 4's Class (check to check +mutation); every Command and Expect is byte-identical to the base. The Verify section is unchanged between the delivery and the observed source. The proof thresholds file is untouched by the delivery.
 
-| # | Command | Expected | Observed | Date | Runner |
-|---|---------|----------|----------|------|--------|
-| 1 | `cd tools/desk && go build -o /tmp/deskavatar ./cmd/deskavatar && rm -rf /tmp/av10 && /tmp/deskavatar --org example --tier team --out /tmp/av10 --sizes 200 && ls /tmp/av10 \| grep -cE -e '^example-read\.' -e '^example-act\.' -e '^example-review\.'` | 6 | exit 0; printed 6 (example-act, example-read, example-review, each as .svg and .png) | 2026-10-21 | assay-verifier-app[bot] @ 3cea6aa621ec0364fb7a6cbd1196141829ba6c4c (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 2 | `cd tools/desk && go test ./internal/avatar/ -run 'TestTeam.*Proof' -count=1 -v 2>&1 \| grep -c -- '--- PASS: TestTeam.*Proof'` | ≥ 1 | exit 0; printed 2 (TestTeamThreeTileProof and TestTeamProofEveryHue both PASS) | 2026-10-21 | assay-verifier-app[bot] @ 3cea6aa621ec0364fb7a6cbd1196141829ba6c4c (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 3 | `cd tools/desk && go test ./internal/avatar/ -run 'TestTeamReadActUnchanged' -count=1 -v 2>&1 \| grep -c -- '--- PASS: TestTeamReadActUnchanged'` | 1 | exit 0; printed 1 | 2026-10-21 | assay-verifier-app[bot] @ 3cea6aa621ec0364fb7a6cbd1196141829ba6c4c (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 4 | `cd tools/desk && go test ./internal/avatar/ -run 'TestProofRejects' -count=1 -v 2>&1 \| grep -c -- '--- PASS: TestProofRejects'` | ≥ 1 | exit 0; printed 1 (TestProofRejectsReviewLikeRead PASS) | 2026-10-21 | assay-verifier-app[bot] @ 3cea6aa621ec0364fb7a6cbd1196141829ba6c4c (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 5 | `cd tools/desk && go test ./internal/avatar/ -count=1` | exit 0 | exit 0; ok github.com/medici-finance/assay/tools/desk/internal/avatar 2.516s | 2026-10-21 | assay-verifier-app[bot] @ 3cea6aa621ec0364fb7a6cbd1196141829ba6c4c (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 6 | `statusgen --root . --consumers --brief apps-installer/10` | exit 0 | exit 2 (statusgen v1.0.54): COULD-NOT-CHECK, the committed Evidence carried no Verification-Table marker naming the delivery, so no claim was corroborated or disproved. Could-not-run accounting: this row earns no credit at this source. Supplemental probe (no acceptance credit): the same command with --delivery f52610f4e036de6b8e01e16c6f7aadde168b5b25 --base 59246f0b7a95c5ac600ef209d6731fd378125e6e exited 0 with 4 corroborated, 0 disproved, 0 unchecked | 2026-10-21 | assay-verifier-app[bot] @ 3cea6aa621ec0364fb7a6cbd1196141829ba6c4c (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
 
 Row 6 diagnostic (no acceptance credit): re-running the row 6 command with this block present but uncommitted exited 0 and reported 0 corroborated, 0 disproved, 4 unchecked, because the uncommitted brief edit puts the brief in the working-tree diff; unchecked is not corroborated, so row 6 stays without credit until the marker is committed.
 
@@ -132,14 +166,6 @@ Verification-Table: delivery=f52610f4e036de6b8e01e16c6f7aadde168b5b25 base=59246
 
 Execution witness (written by `statusgen verifyrun` in write mode at the observed source; copied here unchanged):
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && go build -o /tmp/deskavatar ./cmd/deskavatar && rm -rf /tmp/av10 && /tmp/deskavatar --org example --tier team --out /tmp/av10 --sizes 200 && ls /tmp/av10 \| grep -cE -e '^example-read\.' -e '^example-act\.' -e '^example-review\.'` | pass exit=0 | sha256:06e9d52c1720 | 2026-10-22 | assay-verifier-app[bot] @ 05dc9fbc88f2 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && go test ./internal/avatar/ -run 'TestTeam.*Proof' -count=1 -v 2>&1 \| grep -c -- '--- PASS: TestTeam.*Proof'` | pass exit=0 | sha256:53c234e5e847 | 2026-10-22 | assay-verifier-app[bot] @ 05dc9fbc88f2 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && go test ./internal/avatar/ -run 'TestTeamReadActUnchanged' -count=1 -v 2>&1 \| grep -c -- '--- PASS: TestTeamReadActUnchanged'` | pass exit=0 | sha256:4355a46b19d3 | 2026-10-22 | assay-verifier-app[bot] @ 05dc9fbc88f2 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/desk && go test ./internal/avatar/ -run 'TestProofRejects' -count=1 -v 2>&1 \| grep -c -- '--- PASS: TestProofRejects'` | pass exit=0 | sha256:4355a46b19d3 | 2026-10-22 | assay-verifier-app[bot] @ 05dc9fbc88f2 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/desk && go test ./internal/avatar/ -count=1` | pass exit=0 | sha256:bc3846af1f2a | 2026-10-22 | assay-verifier-app[bot] @ 05dc9fbc88f2 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `statusgen --root . --consumers --brief apps-installer/10` | fail exit=2 | sha256:0924b02dd9af | 2026-10-22 | assay-verifier-app[bot] @ 05dc9fbc88f2 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#4019 run=9bffeb5e922f00ada84db069ac0bebb16038e03c6b7aa2680b9736a70b72d387 source=05dc9fbc88f2b1b23cd78bebc8634c564327eca4 brief=docs/streams/apps-installer/brief-10-team-review-avatar.md model=claude-opus-5-5 tier=strong
 `statusgen verifyrun --check` on the witnessed brief: 5 pass, 1 fail, 0 could-not-run/missing (of 6 Verify rows); 0 author-added with no acceptance credit; exit 1.
 
@@ -184,14 +210,6 @@ Verification-Table: delivery=f52610f4e036de6b8e01e16c6f7aadde168b5b25 base=59246
 
 Execution witness (written by `statusgen verifyrun --fail-first --base 59246f0b7a95c5ac600ef209d6731fd378125e6e` at the observed source; copied here unchanged):
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `cd tools/desk && go build -o /tmp/deskavatar ./cmd/deskavatar && rm -rf /tmp/av10 && /tmp/deskavatar --org example --tier team --out /tmp/av10 --sizes 200 && ls /tmp/av10 \| grep -cE -e '^example-read\.' -e '^example-act\.' -e '^example-review\.'` | pass exit=0 | sha256:06e9d52c1720 | 2026-10-26 | assay-verifier-app[bot] @ f2e232039c99 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=f2e232039c99 |
-| 2 | `cd tools/desk && go test ./internal/avatar/ -run 'TestTeam.*Proof' -count=1 -v 2>&1 \| grep -c -- '--- PASS: TestTeam.*Proof'` | pass exit=0 | sha256:53c234e5e847 | 2026-10-26 | assay-verifier-app[bot] @ f2e232039c99 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=f2e232039c99 |
-| 3 | `cd tools/desk && go test ./internal/avatar/ -run 'TestTeamReadActUnchanged' -count=1 -v 2>&1 \| grep -c -- '--- PASS: TestTeamReadActUnchanged'` | pass exit=0 | sha256:4355a46b19d3 | 2026-10-26 | assay-verifier-app[bot] @ f2e232039c99 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=f2e232039c99 |
-| 4 | `cd tools/desk && go test ./internal/avatar/ -run 'TestProofRejects' -count=1 -v 2>&1 \| grep -c -- '--- PASS: TestProofRejects'` | pass exit=0 | sha256:4355a46b19d3 | 2026-10-26 | assay-verifier-app[bot] @ f2e232039c99 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=f2e232039c99 |
-| 5 | `cd tools/desk && go test ./internal/avatar/ -count=1` | pass exit=0 | sha256:9c01145ff420 | 2026-10-26 | assay-verifier-app[bot] @ f2e232039c99 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=f2e232039c99 |
-| 6 | `statusgen --root . --consumers --brief apps-installer/10` | pass exit=0 | sha256:15b833db4d20 | 2026-10-26 | assay-verifier-app[bot] @ f2e232039c99 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=f2e232039c99 |
 Verification-Attestation: medici-finance/assay#4556 run=31eaba7bee4d0b6f2f289a755419be8631b51bec2f9b49b919b74962fd6cacac source=f2e232039c99455b0b9a7dacfe639f9f68b164d2 brief=docs/streams/apps-installer/brief-10-team-review-avatar.md model=claude-opus-5-5 tier=strong
 `statusgen verifyrun --check` on the witnessed brief: docs/streams/apps-installer/brief-10-team-review-avatar.md: 6 pass, 0 fail, 0 could-not-run/missing (of 6 Verify rows); 0 author-added with no acceptance credit; exit 0.
 
@@ -242,26 +260,10 @@ Verification-Table: delivery=f52610f4e036de6b8e01e16c6f7aadde168b5b25 base=59246
 
 Execution witness (written by `statusgen verifyrun --fail-first --base 59246f0b7a95c5ac600ef209d6731fd378125e6e` at the observed source; copied here unchanged):
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `cd tools/desk && go build -o /tmp/deskavatar ./cmd/deskavatar && rm -rf /tmp/av10 && /tmp/deskavatar --org example --tier team --out /tmp/av10 --sizes 200 && ls /tmp/av10 \| grep -cE -e '^example-read\.' -e '^example-act\.' -e '^example-review\.'` | pass exit=0 | sha256:06e9d52c1720 | 2026-10-29 | assay-verifier-app[bot] @ 4264d1027198 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=4264d1027198 |
-| 2 | `cd tools/desk && go test ./internal/avatar/ -run 'TestTeam.*Proof' -count=1 -v 2>&1 \| grep -c -- '--- PASS: TestTeam.*Proof'` | pass exit=0 | sha256:53c234e5e847 | 2026-10-29 | assay-verifier-app[bot] @ 4264d1027198 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=4264d1027198 |
-| 3 | `cd tools/desk && go test ./internal/avatar/ -run 'TestTeamReadActUnchanged' -count=1 -v 2>&1 \| grep -c -- '--- PASS: TestTeamReadActUnchanged'` | pass exit=0 | sha256:4355a46b19d3 | 2026-10-29 | assay-verifier-app[bot] @ 4264d1027198 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=4264d1027198 |
-| 4 | `cd tools/desk && go test ./internal/avatar/ -run 'TestProofRejects' -count=1 -v 2>&1 \| grep -c -- '--- PASS: TestProofRejects'` | pass exit=0 | sha256:4355a46b19d3 | 2026-10-29 | assay-verifier-app[bot] @ 4264d1027198 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=4264d1027198 |
-| 5 | `cd tools/desk && go test ./internal/avatar/ -count=1` | pass exit=0 | sha256:55351267b92b | 2026-10-29 | assay-verifier-app[bot] @ 4264d1027198 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=4264d1027198 |
-| 6 | `statusgen --root . --consumers --brief apps-installer/10` | pass exit=0 | sha256:12b570a80a8f | 2026-10-29 | assay-verifier-app[bot] @ 4264d1027198 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=4264d1027198 |
 Verification-Attestation: medici-finance/assay#4852 run=4489eb2d883a41ade4022bdee4374f244c64e15b7029859fb6d1be4d3bc09221 source=4264d1027198b8f257a95e1630f07cac358fcd6f brief=docs/streams/apps-installer/brief-10-team-review-avatar.md model=claude-opus-5-5 tier=strong
 
 Output inspection (the witness records hashes only; each row was re-executed at the same source with its primary output captured outside the home):
 
-| # | Command | Expected | Observed | Date | Runner |
-|---|---------|----------|----------|------|--------|
-| 1 | row 1 command, as in the witness | 6 | exit 0; printed 6 (example-act, example-read and example-review, each as .svg and .png); sha256 of "6" plus newline = 06e9d52c1720, equal to the witness | 2026-10-29 | assay-verifier-app[bot] @ 4264d1027198 (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 2 | row 2 command, as in the witness | ≥ 1 | exit 0; printed 2: TestTeamThreeTileProof (logins example, acme, a and a 39-character login, the length asserted in the test) and TestTeamProofEveryHue (all 360 hues) both PASS; hash 53c234e5e847, equal to the witness | 2026-10-29 | assay-verifier-app[bot] @ 4264d1027198 (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 3 | row 3 command, as in the witness | 1 | exit 0; printed 1 (TestTeamReadActUnchanged PASS, comparing the read and act SVG bytes with the pre-change goldens team-example-read.svg and team-example-act.svg); hash 4355a46b19d3, equal to the witness | 2026-10-29 | assay-verifier-app[bot] @ 4264d1027198 (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 4 | row 4 command, as in the witness | ≥ 1 | exit 0; printed 1 (TestProofRejectsReviewLikeRead PASS: the forced review-equals-read set makes Generate return a *ProofError naming both Apps); hash 4355a46b19d3, equal to the witness | 2026-10-29 | assay-verifier-app[bot] @ 4264d1027198 (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 5 | row 5 command, as in the witness | exit 0 | exit 0; printed `ok github.com/medici-finance/assay/tools/desk/internal/avatar` (the hash varies run to run with the elapsed-time suffix) | 2026-10-29 | assay-verifier-app[bot] @ 4264d1027198 (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 6 | row 6 command, as in the witness | exit 0 | exit 0; combined output reproduced in a clean clone at the same source with origin/main at that source, sha256 12b570a80a8f, equal to the witness; it reports base 59246f0b7a95c5ac600ef209d6731fd378125e6e..f52610f4e036de6b8e01e16c6f7aadde168b5b25 (immutable delivered snapshot), 4 corroborated (generate.go, deskavatar main.go, deskavatar.md, design.md, all fixed-here), 0 disproved, 0 unchecked | 2026-10-29 | assay-verifier-app[bot] @ 4264d1027198 (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
 
 Row 6 closure status: the row passes on observation, but its definition still fails the closure rule recorded in the 2026-10-27 section. `statusgen --lint` at this source (same clean clone) reports `Verify row 6 [consumer-delivery-range] consumer command has no explicit --base (the default becomes HEAD on merged main); post-merge consumer checks must name --brief and pin both --delivery and its first-parent --base`. That is a NOTICE at `implemented` and becomes a PROBLEM on a verified closure, so a verified flip would be refused again. The fix is the reviewed row 6 amendment tracked in #4560 (a driver act on the protected-amendment path). No acceptance obligation failed.
 
@@ -291,26 +293,10 @@ Verification-Table: delivery=f52610f4e036de6b8e01e16c6f7aadde168b5b25 base=59246
 
 Execution witness (written by `statusgen verifyrun --fail-first --base 59246f0b7a95c5ac600ef209d6731fd378125e6e` at the observed source; copied here unchanged):
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `cd tools/desk && go build -o /tmp/deskavatar ./cmd/deskavatar && rm -rf /tmp/av10 && /tmp/deskavatar --org example --tier team --out /tmp/av10 --sizes 200 && ls /tmp/av10 \| grep -cE -e '^example-read\.' -e '^example-act\.' -e '^example-review\.'` | pass exit=0 | sha256:06e9d52c1720 | 2026-10-30 | assay-verifier-app[bot] @ 0006683ef1c8 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=0006683ef1c8 |
-| 2 | `cd tools/desk && go test ./internal/avatar/ -run 'TestTeam.*Proof' -count=1 -v 2>&1 \| grep -c -- '--- PASS: TestTeam.*Proof'` | pass exit=0 | sha256:53c234e5e847 | 2026-10-30 | assay-verifier-app[bot] @ 0006683ef1c8 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=0006683ef1c8 |
-| 3 | `cd tools/desk && go test ./internal/avatar/ -run 'TestTeamReadActUnchanged' -count=1 -v 2>&1 \| grep -c -- '--- PASS: TestTeamReadActUnchanged'` | pass exit=0 | sha256:4355a46b19d3 | 2026-10-30 | assay-verifier-app[bot] @ 0006683ef1c8 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=0006683ef1c8 |
-| 4 | `cd tools/desk && go test ./internal/avatar/ -run 'TestProofRejects' -count=1 -v 2>&1 \| grep -c -- '--- PASS: TestProofRejects'` | pass exit=0 | sha256:4355a46b19d3 | 2026-10-30 | assay-verifier-app[bot] @ 0006683ef1c8 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=0006683ef1c8 |
-| 5 | `cd tools/desk && go test ./internal/avatar/ -count=1` | pass exit=0 | sha256:33a8fe083034 | 2026-10-30 | assay-verifier-app[bot] @ 0006683ef1c8 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=0006683ef1c8 |
-| 6 | `statusgen --root . --consumers --brief apps-installer/10` | pass exit=0 | sha256:1688c4225857 | 2026-10-30 | assay-verifier-app[bot] @ 0006683ef1c8 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=0006683ef1c8 |
 Verification-Attestation: medici-finance/assay#5041 run=f95e2aad5512a62445869c79e564ac20ca528cf29521c93e41e4d8babe3ed61d source=0006683ef1c8dc7341d0c2e67a4cb6b566e7814e brief=docs/streams/apps-installer/brief-10-team-review-avatar.md model=claude-opus-5-5 tier=any
 
 Output inspection (the witness records hashes only; each row was also executed at the same source, immediately before the witness run, with its primary output read directly):
 
-| # | Command | Expected | Observed | Date | Runner |
-|---|---------|----------|----------|------|--------|
-| 1 | row 1 command, as in the witness | 6 | exit 0; printed 6 (example-act, example-read and example-review, each as .svg and .png); hash 06e9d52c1720 equals the sha256 of "6" plus newline | 2026-10-30 | assay-verifier-app[bot] @ 0006683ef1c8 (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 2 | row 2 command, as in the witness | ≥ 1 | exit 0; printed 2: TestTeamThreeTileProof (logins example, acme, a and a 39-character login, the length asserted in the test) and TestTeamProofEveryHue both PASS; hash 53c234e5e847 | 2026-10-30 | assay-verifier-app[bot] @ 0006683ef1c8 (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 3 | row 3 command, as in the witness | 1 | exit 0; printed 1 (TestTeamReadActUnchanged PASS, comparing the read and act SVG bytes with the pre-change goldens team-example-read.svg and team-example-act.svg); hash 4355a46b19d3 | 2026-10-30 | assay-verifier-app[bot] @ 0006683ef1c8 (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 4 | row 4 command, as in the witness | ≥ 1 | exit 0; printed 1 (TestProofRejectsReviewLikeRead PASS: the forced review-equals-read set for org acme makes Generate return a *ProofError naming both Apps); hash 4355a46b19d3 | 2026-10-30 | assay-verifier-app[bot] @ 0006683ef1c8 (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 5 | row 5 command, as in the witness | exit 0 | exit 0; printed `ok github.com/medici-finance/assay/tools/desk/internal/avatar` (the hash varies run to run with the elapsed-time suffix) | 2026-10-30 | assay-verifier-app[bot] @ 0006683ef1c8 (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 6 | row 6 command, as in the witness | exit 0 | exit 0; combined output reproduced in a clean clone at the same source with origin/main at that source, sha256 1688c4225857, equal to the witness; it reports base 59246f0b7a95c5ac600ef209d6731fd378125e6e..f52610f4e036de6b8e01e16c6f7aadde168b5b25 (immutable delivered snapshot) and 4 corroborated, 0 disproved, 0 unchecked | 2026-10-30 | assay-verifier-app[bot] @ 0006683ef1c8 (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
 
 Supplemental dereference of row 3 (no acceptance credit): the deskavatar command built from the delivery's parent 59246f0b7a95c5ac600ef209d6731fd378125e6e, run with `--org example --tier team --sizes 20`, wrote example-read.svg and example-act.svg byte-identical (cmp) to the two goldens and to the row 1 output at this source. The goldens' only commit is the delivery f52610f4e036.
 
@@ -344,14 +330,6 @@ Verification-Table: delivery=f52610f4e036de6b8e01e16c6f7aadde168b5b25 base=59246
 
 Execution witness (written by `statusgen verifyrun --fail-first --base 59246f0b7a95c5ac600ef209d6731fd378125e6e` at the observed source, over the current table; left as the tool wrote it):
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `cd tools/desk && d=$(mktemp -d) && trap 'rm -rf "$d"' EXIT && go build -o "$d/deskavatar" ./cmd/deskavatar && "$d/deskavatar" --org example --tier team --out "$d/av" --sizes 200 && ls "$d/av" \| grep -cE -e '^example-read\.' -e '^example-act\.' -e '^example-review\.'` | pass exit=0 | sha256:06e9d52c1720 | 2026-11-06 | assay-verifier-app[bot] @ 7ded00183785 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=7ded00183785 |
-| 2 | `cd tools/desk && go test ./internal/avatar/ -run 'TestTeam.*Proof' -count=1 -v 2>&1 \| grep -c -- '--- PASS: TestTeam.*Proof'` | pass exit=0 | sha256:53c234e5e847 | 2026-11-06 | assay-verifier-app[bot] @ 7ded00183785 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=7ded00183785 |
-| 3 | `cd tools/desk && go test ./internal/avatar/ -run 'TestTeamReadActUnchanged' -count=1 -v 2>&1 \| grep -c -- '--- PASS: TestTeamReadActUnchanged'` | pass exit=0 | sha256:4355a46b19d3 | 2026-11-06 | assay-verifier-app[bot] @ 7ded00183785 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=7ded00183785 |
-| 4 | `cd tools/desk && go test ./internal/avatar/ -run 'TestProofRejects' -count=1 -v 2>&1 \| grep -c -- '--- PASS: TestProofRejects'` | pass exit=0 | sha256:4355a46b19d3 | 2026-11-06 | assay-verifier-app[bot] @ 7ded00183785 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=7ded00183785 |
-| 5 | `cd tools/desk && go test ./internal/avatar/ -count=1 && test "$(od -An -j19 -N1 -tu1 internal/avatar/testdata/golden/team-20px.png \| tr -d ' ')" = 60` | pass exit=0 | sha256:46c3fe0877fb | 2026-11-06 | assay-verifier-app[bot] @ 7ded00183785 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=7ded00183785 |
-| 6 | `o=$(statusgen --root . --consumers --brief apps-installer/10 --delivery f52610f4e036de6b8e01e16c6f7aadde168b5b25 --base 59246f0b7a95c5ac600ef209d6731fd378125e6e 2>&1) && printf '%s\n' "$o" \| grep -q '^summary: 4 corroborated, 0 disproved, 0 unchecked'` | pass exit=0 | sha256:e3b0c44298fc | 2026-11-06 | assay-verifier-app[bot] @ 7ded00183785 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=7ded00183785 |
 Verification-Attestation: medici-finance/assay#5567 run=ce14adebe9d47080b8fade446c1910290821e4d88281ee6197ed8e4eca08216b source=7ded001837854dcc54ac5a242a4a28235064770e brief=docs/streams/apps-installer/brief-10-team-review-avatar.md model=claude-opus-5-5 tier=any
 
 Output inspection. The witness records hashes only. The small outputs were checked against their hashes, and the package was run verbosely once more at the same source, with output kept outside the home:
@@ -400,14 +378,6 @@ Verification-Table: delivery=f52610f4e036de6b8e01e16c6f7aadde168b5b25 base=59246
 
 Execution witness (written by `statusgen verifyrun --fail-first --base 59246f0b7a95c5ac600ef209d6731fd378125e6e --delivering-commit f52610f4e036de6b8e01e16c6f7aadde168b5b25` at the observed source, over the current table; left as the tool wrote it):
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `cd tools/desk && d=$(mktemp -d) && trap 'rm -rf "$d"' EXIT && go build -o "$d/deskavatar" ./cmd/deskavatar && "$d/deskavatar" --org example --tier team --out "$d/av" --sizes 200 && ls "$d/av" \| grep -cE -e '^example-read\.' -e '^example-act\.' -e '^example-review\.'` | pass exit=0 | sha256:06e9d52c1720 | 2026-12-04 | assay-verifier-app[bot] @ 76a42880d740 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=76a42880d740 |
-| 2 | `cd tools/desk && go test ./internal/avatar/ -run 'TestTeam.*Proof' -count=1 -v 2>&1 \| grep -c -- '--- PASS: TestTeam.*Proof'` | pass exit=0 | sha256:53c234e5e847 | 2026-12-04 | assay-verifier-app[bot] @ 76a42880d740 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=76a42880d740 |
-| 3 | `cd tools/desk && go test ./internal/avatar/ -run 'TestTeamReadActUnchanged' -count=1 -v 2>&1 \| grep -c -- '--- PASS: TestTeamReadActUnchanged'` | pass exit=0 | sha256:4355a46b19d3 | 2026-12-04 | assay-verifier-app[bot] @ 76a42880d740 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=76a42880d740 |
-| 4 | `cd tools/desk && go test ./internal/avatar/ -run 'TestProofRejects' -count=1 -v 2>&1 \| grep -c -- '--- PASS: TestProofRejects'` | pass exit=0 | sha256:4355a46b19d3 | 2026-12-04 | assay-verifier-app[bot] @ 76a42880d740 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=76a42880d740 |
-| 5 | `cd tools/desk && go test ./internal/avatar/ -count=1 && test "$(od -An -j19 -N1 -tu1 internal/avatar/testdata/golden/team-20px.png \| tr -d ' ')" = 60` | pass exit=0 | sha256:bbb8227a538e | 2026-12-04 | assay-verifier-app[bot] @ 76a42880d740 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=76a42880d740 |
-| 6 | `o=$(statusgen --root . --consumers --brief apps-installer/10 --delivery f52610f4e036de6b8e01e16c6f7aadde168b5b25 --base 59246f0b7a95c5ac600ef209d6731fd378125e6e 2>&1) && printf '%s\n' "$o" \| grep -q '^summary: 4 corroborated, 0 disproved, 0 unchecked'` | pass exit=0 | sha256:e3b0c44298fc | 2026-12-04 | assay-verifier-app[bot] @ 76a42880d740 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=76a42880d740 |
 Verification-Attestation: medici-finance/assay#8414 run=64bf1df178f855219e52f0fe6ce55ce04f3a1a8f645e0413b0b4e48bcda968a8 source=76a42880d7402753e595157fde2d17fc79b3b292 brief=docs/streams/apps-installer/brief-10-team-review-avatar.md model=claude-opus-5-5 tier=strong
 
 Ran by: non-implementer verifier on merged main

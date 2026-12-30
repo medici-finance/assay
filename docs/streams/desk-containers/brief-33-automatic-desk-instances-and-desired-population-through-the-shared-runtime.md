@@ -35,6 +35,119 @@ consumers:
   - "tools/desk/cmd/cellctl/ compatibility Kubernetes routing: out-of-scope (desk-containers/31; stays singleton per role here)"
   - "managed Kubernetes renderer/operator: follow-up desk-containers/28"
   - "served schema/public client: follow-up cell-api/01 (its instance extension and I1 consume this contract after I4)"
+files:
+    - cellconfig/
+    - tools/desk/cmd/cellctl/cell.go
+    - tools/desk/cmd/cellctl/cobra.go
+    - tools/desk/cmd/cellctl/desk.go
+    - tools/desk/cmd/cellctl/up.go
+    - tools/desk/cmd/cellctl/up_converge.go
+    - tools/desk/cmd/cellctl/launch.go
+    - tools/desk/go.mod
+    - tools/desk/go.sum
+    - tools/desk/cmd/cellctl/instances.go
+    - tools/desk/cmd/cellctl/instances_test.go
+    - tools/desk/cmd/cellctl/drain.go
+    - tools/desk/internal/deskkit/
+    - tools/desk/internal/cellop/
+    - spec/cell-op-v1.md
+    - schemas/cell-op-v1.json
+    - docs/cellctl.md
+    - docs/cellctl-desk-instances.md
+    - docs/proposals/non-ci-architecture/desk-instance-words.txt
+    - tools/cellctl/testdata/
+    - tools/desk/cmd/cellctl/testdata/
+    - .github/workflows/ci.yml
+    - changelog/desk-instances.md
+checks:
+  - id: I1
+    class: host
+    tags: [flow, mutation]
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C cellconfig test -count=1 -v ./... -run ''^TestDeskPopulation$'' > "$o" 2>&1 && grep -F -- ''--- PASS: TestDeskPopulation '' "$o" && awk ''/^[[:space:]]*--- SKIP: TestDeskPopulation/ {bad=1} /^--- PASS: TestDeskPopulation [(]/ {ok++} END {exit !(ok==1 && !bad)}'' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestDeskPopulation \('}
+    text: 'Named PASS. Legacy ROLES normalizes aliases and deduplicates. Two mixed-profile workers, three reviewers and a paused entry survive. Mixed inputs, duplicate explicit singletons and unsupported required versions refuse before effects. At both cell.env ingestion paths, feed literal command substitution, backticks and shell separators with a harmless private marker-file probe. Require refusal or literal data and no marker. Mutations: collapse by role, evaluate values as shell.'
+    unmatched:
+      - 'Only inside the test, which its PASS line does not show: legacy ROLES normalizes aliases and removes doubles; two mixed-profile workers, three reviewers and a paused entry survive; mixed inputs, doubled explicit singletons and unsupported required versions refuse before effects; at both cell.env reading paths, command substitution, backticks and shell separators are refused or kept as plain text, and the harmless marker file is never made.'
+      - 'Mutation, not run by this command: collapse by role; evaluate values as shell. The test must fail for each.'
+      - The implementer creates TestDeskPopulation under this name; it is not in the tree today.
+  - id: I2
+    class: host
+    tags: [flow, mutation, risk-bearing]
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run ''^TestDeskNames$'' > "$o" 2>&1 && grep -F -- ''--- PASS: TestDeskNames '' "$o" && awk ''/^[[:space:]]*--- SKIP: TestDeskNames/ {bad=1} /^--- PASS: TestDeskNames [(]/ {ok++} END {exit !(ok==1 && !bad)}'' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestDeskNames \('}
+    text: 'Named PASS. Check 200 distinct 3–4 letter words, concurrent collision retry, reserved names, exhaustion hold, stable repeated up, ambiguous short selectors and long Kubernetes locators. Mutations: overwrite a live binding, regenerate on every up.'
+    unmatched:
+      - 'Only inside the test, which its PASS line does not show: 200 distinct words of 3 to 4 letters, retry on a concurrent collision, reserved names, hold on exhaustion, a stable name on repeated up, ambiguous short selectors and long Kubernetes locators.'
+      - 'Mutation, not run by this command: overwrite a live binding; make a new name on every up. The test must fail for each.'
+      - The implementer creates TestDeskNames under this name; it is not in the tree today.
+  - id: I3
+    class: host
+    tags: [flow, mutation]
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run ''^TestDeskPopulationUp$'' > "$o" 2>&1 && grep -F -- ''--- PASS: TestDeskPopulationUp '' "$o" && awk ''/^[[:space:]]*--- SKIP: TestDeskPopulationUp/ {bad=1} /^--- PASS: TestDeskPopulationUp [(]/ {ok++} END {exit !(ok==1 && !bad)}'' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestDeskPopulationUp \('}
+    text: 'Named PASS. Exercise real config/client/supervisor fixtures. Preserve paused and draining peers and reuse IDs. Refuse spoofed names, mismatched bindings and stale generations below the caller. Pace across both repositories, tolerate temporary over/under and correct after refresh. Even under stale estimates, item claims, effect fences and hard brakes hold. Mutations: clear pause, key leases by role, trust a name, multiply the role target per instance, count only local work, ignore a hard brake.'
+    unmatched:
+      - 'Only inside the test, which its PASS line does not show: the real config, client and supervisor fixtures; paused and draining peers kept and IDs reused; spoofed names, mismatched bindings and stale generations refused below the caller; pacing across both repositories that tolerates a temporary over or under and corrects after refresh; item claims, effect fences and hard brakes hold even under stale estimates.'
+      - 'Mutation, not run by this command: clear a pause; key leases by role; trust a name; multiply the role target by instance; count only local work; ignore a hard brake. The test must fail for each.'
+      - The implementer creates TestDeskPopulationUp under this name; it is not in the tree today.
+  - id: I4
+    class: host
+    tags: [flow, neighbour]
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C tools/desk test -count=1 -v ./internal/cellop/... -run ''^TestDeskInstanceReaders$'' > "$o" 2>&1 && grep -F -- ''--- PASS: TestDeskInstanceReaders '' "$o" && awk ''/^[[:space:]]*--- SKIP: TestDeskInstanceReaders/ {bad=1} /^--- PASS: TestDeskInstanceReaders [(]/ {ok++} END {exit !(ok==1 && !bad)}'' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestDeskInstanceReaders \('}
+    text: Named PASS. Real result/plan and adjacent readers retain role, instance, generation, desired revision, profile and replacement link. Reject stale plans and unsupported required state before writes. Check legacy singleton goldens and ensure no reader flattens multiple entries.
+    unmatched:
+      - 'Only inside the test, which its PASS line does not show: real result, plan and adjacent readers keep role, instance, generation, desired revision, profile and replacement link; stale plans and unsupported required state are refused before writes; legacy singleton goldens hold; no reader flattens several entries.'
+      - The implementer creates TestDeskInstanceReaders under this name; it is not in the tree today.
+  - id: I5
+    class: host
+    tags: [flow, mutation]
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run ''^TestDeskInstanceStops$'' > "$o" 2>&1 && grep -F -- ''--- PASS: TestDeskInstanceStops '' "$o" && awk ''/^[[:space:]]*--- SKIP: TestDeskInstanceStops/ {bad=1} /^--- PASS: TestDeskInstanceStops [(]/ {ok++} END {exit !(ok==1 && !bad)}'' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestDeskInstanceStops \('}
+    text: 'Named PASS. Pause one worker across repeated up. Its peer continues. Bypass the iteration check and call deskkit.Guard directly for each worker. Repeat separately with a machine, cell or role stop active. Instance resume and up leave each stronger stop intact and both matching workers blocked at both layers. Foreign stops survive. Mutations: stop the whole role for a single pause, omit the Guard check, let resume clear a stronger stop.'
+    unmatched:
+      - 'Only inside the test, which its PASS line does not show: one worker stays paused across repeated up while its peer continues; the direct call of deskkit.Guard for each worker, without the iteration check; the same again with a machine, cell and role stop active; instance resume and up leave each stronger stop and both matching workers blocked at both layers; foreign stops survive.'
+      - 'Mutation, not run by this command: stop the whole role for a single pause; leave out the Guard check; let resume clear a stronger stop. The test must fail for each.'
+      - The implementer creates TestDeskInstanceStops under this name; it is not in the tree today.
+  - id: I6
+    class: host
+    tags: [flow, mutation]
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run ''^TestDrainDeskInstance$'' > "$o" 2>&1 && grep -F -- ''--- PASS: TestDrainDeskInstance '' "$o" && awk ''/^[[:space:]]*--- SKIP: TestDrainDeskInstance/ {bad=1} /^--- PASS: TestDrainDeskInstance [(]/ {ok++} END {exit !(ok==1 && !bad)}'' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestDrainDeskInstance \('}
+    text: 'Named PASS. After the admission barrier reject new dispatch, retain child claims to completion and keep a peer running. Unknown handoff or stop, identity mismatch and timeout hold the owner. For both drain --now and abandon, off-TTY permits only a read-only plan. Missing or wrong confirmation, foreign ownership and changed generation refuse without effects. Exact terminal confirmation affects only the planned subject. Mutations: close peers, admit past the barrier, report unknown as drained, skip the plan, bypass TTY or confirmation.'
+    unmatched:
+      - 'Only inside the test, which its PASS line does not show: new dispatch refused after the admission barrier, child claims kept to completion, a peer kept running; unknown handoff or stop, identity mismatch and timeout hold the owner; drain --now and abandon permit only a read-only plan without a terminal; a missing or wrong confirmation, foreign ownership and a changed generation refuse without effects; an exact confirmation touches only the planned subject.'
+      - 'Mutation, not run by this command: close peers; admit past the barrier; report unknown as drained; skip the plan; bypass the terminal or the confirmation. The test must fail for each.'
+      - The implementer creates TestDrainDeskInstance under this name; it is not in the tree today.
+  - id: I7
+    class: host
+    run: statusgen --root . --lint
+    expect:
+      - {kind: stdout, op: contains, value: 'LINT: PASS'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains "LINT: PASS"'
+  - id: I8
+    class: host
+    tags: [flow, dereference]
+    run: test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && statusgen --root . --consumers --brief desk-containers/33 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: zero disproved and independent resolution of every required consumer at the pinned delivery and first parent. Unchecked is never proof.
+  - id: F1
+    class: model
+    target: 'Do checks I1, I2, I3, I5 and I6 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check I1: Mutations: collapse by role, evaluate values as shell. Check I2: Mutations: overwrite a live binding, regenerate on every up. Check I3: Mutations: clear pause, key leases by role, trust a name, multiply the role target per instance, count only local work, ignore a hard brake. Check I5: Mutations: stop the whole role for a single pause, omit the Guard check, let resume clear a stronger stop. Check I6: Mutations: close peers, admit past the barrier, report unknown as drained, skip the plan, bypass TTY or confirmation. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 33 — Automatic desk instances and desired population
@@ -202,16 +315,6 @@ both pins and corroborated, disproved and unchecked counts. Inspect the actual
 reader or call path for each required integration. Hold any unchecked required
 consumer. Reviewers judge out-of-scope claims separately.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| I1 | check +flow +mutation | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C cellconfig test -count=1 -v ./... -run '^TestDeskPopulation$' > "$o" 2>&1 && grep -F -- '--- PASS: TestDeskPopulation ' "$o" && awk '/^[[:space:]]*--- SKIP: TestDeskPopulation/ {bad=1} /^--- PASS: TestDeskPopulation [(]/ {ok++} END {exit !(ok==1 && !bad)}' "$o")` | Named PASS. Legacy ROLES normalizes aliases and deduplicates. Two mixed-profile workers, three reviewers and a paused entry survive. Mixed inputs, duplicate explicit singletons and unsupported required versions refuse before effects. At both cell.env ingestion paths, feed literal command substitution, backticks and shell separators with a harmless private marker-file probe. Require refusal or literal data and no marker. Mutations: collapse by role, evaluate values as shell. |
-| I2 | check +flow +mutation | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestDeskNames$' > "$o" 2>&1 && grep -F -- '--- PASS: TestDeskNames ' "$o" && awk '/^[[:space:]]*--- SKIP: TestDeskNames/ {bad=1} /^--- PASS: TestDeskNames [(]/ {ok++} END {exit !(ok==1 && !bad)}' "$o")` | Named PASS. Check 200 distinct 3–4 letter words, concurrent collision retry, reserved names, exhaustion hold, stable repeated up, ambiguous short selectors and long Kubernetes locators. Mutations: overwrite a live binding, regenerate on every up. |
-| I3 | check +flow +mutation | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestDeskPopulationUp$' > "$o" 2>&1 && grep -F -- '--- PASS: TestDeskPopulationUp ' "$o" && awk '/^[[:space:]]*--- SKIP: TestDeskPopulationUp/ {bad=1} /^--- PASS: TestDeskPopulationUp [(]/ {ok++} END {exit !(ok==1 && !bad)}' "$o")` | Named PASS. Exercise real config/client/supervisor fixtures. Preserve paused and draining peers and reuse IDs. Refuse spoofed names, mismatched bindings and stale generations below the caller. Pace across both repositories, tolerate temporary over/under and correct after refresh. Even under stale estimates, item claims, effect fences and hard brakes hold. Mutations: clear pause, key leases by role, trust a name, multiply the role target per instance, count only local work, ignore a hard brake. |
-| I4 | check +flow +neighbour | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./internal/cellop/... -run '^TestDeskInstanceReaders$' > "$o" 2>&1 && grep -F -- '--- PASS: TestDeskInstanceReaders ' "$o" && awk '/^[[:space:]]*--- SKIP: TestDeskInstanceReaders/ {bad=1} /^--- PASS: TestDeskInstanceReaders [(]/ {ok++} END {exit !(ok==1 && !bad)}' "$o")` | Named PASS. Real result/plan and adjacent readers retain role, instance, generation, desired revision, profile and replacement link. Reject stale plans and unsupported required state before writes. Check legacy singleton goldens and ensure no reader flattens multiple entries. |
-| I5 | check +flow +mutation | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestDeskInstanceStops$' > "$o" 2>&1 && grep -F -- '--- PASS: TestDeskInstanceStops ' "$o" && awk '/^[[:space:]]*--- SKIP: TestDeskInstanceStops/ {bad=1} /^--- PASS: TestDeskInstanceStops [(]/ {ok++} END {exit !(ok==1 && !bad)}' "$o")` | Named PASS. Pause one worker across repeated up. Its peer continues. Bypass the iteration check and call deskkit.Guard directly for each worker. Repeat separately with a machine, cell or role stop active. Instance resume and up leave each stronger stop intact and both matching workers blocked at both layers. Foreign stops survive. Mutations: stop the whole role for a single pause, omit the Guard check, let resume clear a stronger stop. |
-| I6 | check +flow +mutation | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestDrainDeskInstance$' > "$o" 2>&1 && grep -F -- '--- PASS: TestDrainDeskInstance ' "$o" && awk '/^[[:space:]]*--- SKIP: TestDrainDeskInstance/ {bad=1} /^--- PASS: TestDrainDeskInstance [(]/ {ok++} END {exit !(ok==1 && !bad)}' "$o")` | Named PASS. After the admission barrier reject new dispatch, retain child claims to completion and keep a peer running. Unknown handoff or stop, identity mismatch and timeout hold the owner. For both drain --now and abandon, off-TTY permits only a read-only plan. Missing or wrong confirmation, foreign ownership and changed generation refuse without effects. Exact terminal confirmation affects only the planned subject. Mutations: close peers, admit past the barrier, report unknown as drained, skip the plan, bypass TTY or confirmation. |
-| I7 | check | `statusgen --root . --lint` | exit 0; output contains "LINT: PASS" |
-| I8 | check +flow +dereference | `test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && statusgen --root . --consumers --brief desk-containers/33 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"` | exit 0, zero disproved and independent resolution of every required consumer at the pinned delivery and first parent. Unchecked is never proof. |
 
 ## Definition of Done
 

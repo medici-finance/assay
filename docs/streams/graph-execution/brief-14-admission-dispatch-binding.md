@@ -46,6 +46,79 @@ consumers:
 - 'workflow/controller: follow-up graph-execution/21'
 version: 5
 id: 00bb0ac0-ea54-437e-9274-629839c91ada
+files:
+    - tools/desk/internal/deskkit/graphadmission.go
+    - tools/desk/internal/deskkit/graphadmission_test.go
+    - tools/desk/internal/loopengine/
+    - tools/desk/cmd/deskdispatch/
+    - docs/enforcement-model.md
+    - changelog/graph-execution-14-admission-dispatch-binding.md
+checks:
+  - id: "1"
+    class: ci
+    run: cd tools/desk && GOWORK=off go test -count=1 -v -run "^TestGraphAdmission" ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: output includes PASS for TestGraphAdmission, with no [no tests to run] for its owning package
+  - id: "2"
+    class: ci
+    tags: [mutation]
+    run: cd tools/desk && GOWORK=off go test -count=1 -v -run "^TestGraphAdmissionDirectBypassDenied" ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: output includes PASS for TestGraphAdmissionDirectBypassDenied, with no [no tests to run] for its owning package
+  - id: "3"
+    class: ci
+    tags: [flow]
+    run: cd tools/desk && GOWORK=off go test -count=1 -v -run "^TestGraphAdmissionDispatchReceipt" ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: output includes PASS for TestGraphAdmissionDispatchReceipt, with no [no tests to run] for its owning package
+  - id: "4"
+    class: ci
+    tags: [flow]
+    run: '(cd tools/desk && wi_out=$(mktemp "${TMPDIR:-/tmp}/assay-TestGraphAdmissionDuplicateAndRetry.XXXXXX") && trap ''rm -f "$wi_out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestGraphAdmissionDuplicateAndRetry$" ./... > "$wi_out" && grep -q -- "--- PASS: TestGraphAdmissionDuplicateAndRetry " "$wi_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS; duplicate same-state events launch once; a failed launch retries under a new attempt
+  - id: "5"
+    class: ci
+    tags: [mutation]
+    run: '(cd tools/desk && wi_out=$(mktemp "${TMPDIR:-/tmp}/assay-TestGraphAdmissionMovedHeadAtAcceptance.XXXXXX") && trap ''rm -f "$wi_out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestGraphAdmissionMovedHeadAtAcceptance$" ./... > "$wi_out" && grep -q -- "--- PASS: TestGraphAdmissionMovedHeadAtAcceptance " "$wi_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; head movement after launch prevents stale result acceptance at the lower boundary; mutation: bypass the acceptance-boundary head comparison — the named test must fail'
+  - id: "6"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && routing_out=$(mktemp) && trap ''rm -f "$routing_out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestGraphAdmissionDeskProgramRace$" ./... > "$routing_out" && grep -q -- "--- PASS: TestGraphAdmissionDeskProgramRace " "$routing_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; concurrent desk/program claims permit one owner and one launch; direct stale invocation is denied; mutation: skip the claim-generation compare on the program path — the named test must fail'
+  - id: "7"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestAdmissionContext$" ./internal/deskkit/ > "$out" && grep -F -- "--- PASS: TestAdmissionContext " "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; expired or incomplete evaluation context holds, while a current authorized context permits the existing admission path; mutation: accept a cached eligibility flag'
+  - id: "8"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestAdmissionDuty$" ./internal/deskkit/ > "$out" && grep -F -- "--- PASS: TestAdmissionDuty " "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; same principal under different keys and uncorroborated caller provenance cannot satisfy independent evidence; mutation: compare only role labels'
+  - id: "9"
+    class: ci
+    tags: [mutation]
+    run: '(cd tools/desk && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestGraphAdmissionHumanFloorMerge$" ./internal/deskkit/ > "$out" && grep -F -- "--- PASS: TestGraphAdmissionHumanFloorMerge " "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; an agent node `{kind: dispatch, target: merge-commit}` in a category that permits `dispatch`, fed to admission with the pattern lint and instance validator bypassed, is not admitted to the agent at any disposition (reason `human-floor:merge`), and a recorded decision does not authorize it; mutation: remove the floor-artifact derivation so the node''s operation is its effect kind `dispatch` — the named test must fail'
+  - id: F2
+    class: model
+    target: 'Do checks 5, 6, 7, 8 and 9 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 5: mutation: bypass the acceptance-boundary head comparison — the named test must fail. Check 6: mutation: skip the claim-generation compare on the program path — the named test must fail. Check 7: mutation: accept a cached eligibility flag. Check 8: mutation: compare only role labels. Check 9: mutation: remove the floor-artifact derivation so the node''s operation is its effect kind `dispatch` — the named test must fail. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 14 — Bind admission and graph eligibility at the dispatch boundary
@@ -54,7 +127,7 @@ id: 00bb0ac0-ea54-437e-9274-629839c91ada
 
 files: `tools/desk/internal/deskkit/graphadmission.go` (planned), `tools/desk/internal/deskkit/graphadmission_test.go` (planned), `tools/desk/internal/loopengine/`, `tools/desk/cmd/deskdispatch/`, `docs/enforcement-model.md`, `changelog/graph-execution-14-admission-dispatch-binding.md` (planned)
 
-facts: Use the existing executor and graph evaluator; do not create a second scheduler. 16 supplies enforceable ownership/budget reservations; 09 supplies subject-bound instances.
+facts: Use the existing executor and statusgen's own answers (`statusgen/board`: may it start; `statusgen/gate`: is it proven); do not create a second scheduler or evaluator. 16 supplies enforceable ownership/budget reservations; 09 supplies subject-bound instances.
 
 single-point-of-failure: the new contract or policy alone cannot establish safe execution — independent boundary enforcement and independently read fixture/evidence results must still reject a bypass.
 
@@ -98,8 +171,11 @@ Implement the named failure/flow case below in the declared test surface. This a
 
 ## Public runtime context/provenance amendment — 2026-10-14
 
-Use /30's complete evaluation context and /31's corroborated accountable-principal/proof
-records before dispatch and at acceptance/effect admission. Keep the existing evaluator,
+Use a complete evaluation context (`spec/evaluation-context-v1.md`, the format of /30) and /31's
+corroborated accountable-principal/proof records before dispatch and at acceptance/effect
+admission. The code of /30 left with the statusgen rebuild on 25 December 2026: whichever of this
+brief and /19 comes first writes the reader and the validity check for that format in
+`statusgen/domain`, and the other uses them. Keep statusgen's evaluators, and the
 lease/incarnation and role controls. Obtain current time/access/ownership from trusted
 composition; a cached eligible result or model-supplied actor cannot authorize work.
 Expired bounds, changed membership/policy, incomplete context and missing independence
@@ -150,17 +226,6 @@ Every shared consumer above must be reconciled against the implementing diff. Pl
 
 ## Verify
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci | `cd tools/desk && GOWORK=off go test -count=1 -v -run "^TestGraphAdmission" ./...` | exit 0; output includes PASS for TestGraphAdmission, with no [no tests to run] for its owning package |
-| 2 | check:ci +mutation | `cd tools/desk && GOWORK=off go test -count=1 -v -run "^TestGraphAdmissionDirectBypassDenied" ./...` | exit 0; output includes PASS for TestGraphAdmissionDirectBypassDenied, with no [no tests to run] for its owning package |
-| 3 | check:ci +flow | `cd tools/desk && GOWORK=off go test -count=1 -v -run "^TestGraphAdmissionDispatchReceipt" ./...` | exit 0; output includes PASS for TestGraphAdmissionDispatchReceipt, with no [no tests to run] for its owning package |
-| 4 | check:ci +flow | `(cd tools/desk && wi_out=$(mktemp "${TMPDIR:-/tmp}/assay-TestGraphAdmissionDuplicateAndRetry.XXXXXX") && trap 'rm -f "$wi_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestGraphAdmissionDuplicateAndRetry$" ./... > "$wi_out" && grep -q -- "--- PASS: TestGraphAdmissionDuplicateAndRetry " "$wi_out")` | exit 0; named PASS; duplicate same-state events launch once; a failed launch retries under a new attempt |
-| 5 | check:ci +mutation | `(cd tools/desk && wi_out=$(mktemp "${TMPDIR:-/tmp}/assay-TestGraphAdmissionMovedHeadAtAcceptance.XXXXXX") && trap 'rm -f "$wi_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestGraphAdmissionMovedHeadAtAcceptance$" ./... > "$wi_out" && grep -q -- "--- PASS: TestGraphAdmissionMovedHeadAtAcceptance " "$wi_out")` | exit 0; named PASS; head movement after launch prevents stale result acceptance at the lower boundary; mutation: bypass the acceptance-boundary head comparison — the named test must fail |
-| 6 | check:ci +flow +mutation | `(cd tools/desk && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestGraphAdmissionDeskProgramRace$" ./... > "$routing_out" && grep -q -- "--- PASS: TestGraphAdmissionDeskProgramRace " "$routing_out")` | exit 0; named PASS; concurrent desk/program claims permit one owner and one launch; direct stale invocation is denied; mutation: skip the claim-generation compare on the program path — the named test must fail |
-| 7 | check:ci +flow +mutation | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestAdmissionContext$" ./internal/deskkit/ > "$out" && grep -F -- "--- PASS: TestAdmissionContext " "$out")` | exit 0; named PASS; expired or incomplete evaluation context holds, while a current authorized context permits the existing admission path; mutation: accept a cached eligibility flag |
-| 8 | check:ci +flow +mutation | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestAdmissionDuty$" ./internal/deskkit/ > "$out" && grep -F -- "--- PASS: TestAdmissionDuty " "$out")` | exit 0; named PASS; same principal under different keys and uncorroborated caller provenance cannot satisfy independent evidence; mutation: compare only role labels |
-| 9 | check:ci +mutation | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestGraphAdmissionHumanFloorMerge$" ./internal/deskkit/ > "$out" && grep -F -- "--- PASS: TestGraphAdmissionHumanFloorMerge " "$out")` | exit 0; named PASS; an agent node `{kind: dispatch, target: merge-commit}` in a category that permits `dispatch`, fed to admission with the pattern lint and instance validator bypassed, is not admitted to the agent at any disposition (reason `human-floor:merge`), and a recorded decision does not authorize it; mutation: remove the floor-artifact derivation so the node's operation is its effect kind `dispatch` — the named test must fail |
 
 
 The flow row must call production contract code across the seam; isolated serializers or a hand-built expected JSON are insufficient. Negative rows must prove a distinct lower boundary where applicable, not merely repeat the upper validator.

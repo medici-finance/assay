@@ -1,3 +1,7 @@
+---
+status: approved
+---
+
 # desktools-v2 — scoping document
 
 **Status:** approved — ruled 2026-09-21 on #1319.

@@ -26,6 +26,27 @@ consumers:
   - "statusgen/contexthandoff: follow-up statusgen/23"
   - "statusgen/portfolio: follow-up statusgen/24"
   - "statusgen/operations: follow-up continuing-operations/01"
+files:
+    - spec/registers-v1.md
+    - schemas/product-intent-v1.json
+    - statusgen/productintent/
+    - statusgen/requirements.go
+    - statusgen/requirements_test.go
+    - docs/contracts.md
+    - changelog/statusgen-22-portfolio.md
+checks:
+  - id: "1"
+    class: host
+    tags: [flow, mutation]
+    run: |-
+      M=d8a4d0a941a1c312ebfbce16ecda782a5111eadb; git cat-file -e "$M^{commit}" 2>/dev/null || { echo 'COULD-NOT-CHECK: the delivery commit is not in this clone'; exit 75; }
+      T=$(mktemp -d) && git archive "$M" | tar -x -C "$T" && cd "$T/statusgen" && export GOWORK=off || exit 1
+      go test . -run '^TestProductIntentLegacyAndRevisionFlow$' -count=1 -v
+    expect:
+      - {kind: exit, op: unknown, value: "75"}
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestProductIntentLegacyAndRevisionFlow \('}
+    text: 'exit 0 and a named PASS of the test, in the program as delivered: legacy REQ parsing and new extension resolve through the actual reader; two target revisions keep their original direction and evidence'
 ---
 
 # Brief 22 — Product target records and compatible requirement parsing
@@ -79,11 +100,6 @@ Run from the repository root after implementation. Each named test asserts the s
 behavior and includes the specified failing mutation. A missing test/package or absent
 named PASS fails the row; do not substitute a skipped or zero-test run.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow +mutation | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestProductIntentLegacyAndRevisionFlow$" . > "$check_output" && grep -F -- "--- PASS: TestProductIntentLegacyAndRevisionFlow " "$check_output")` | exit 0; named PASS; legacy REQ parsing and new extension resolve through the actual reader; two target revisions keep their original direction and evidence; mutation: overwrite prior target history |
-| 2 | check:ci +flow +mutation | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestProductIntentApprovalAndUnknown$" ./productintent/ > "$check_output" && grep -F -- "--- PASS: TestProductIntentApprovalAndUnknown " "$check_output")` | exit 0; named PASS; a self-declared approval, unavailable decision or unsupported mandatory version cannot become an approved target; mutation: trust the supplied approved flag |
-| 3 | check:ci +flow +mutation | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestProductIntentSchemaParity$" ./productintent/ > "$check_output" && grep -F -- "--- PASS: TestProductIntentSchemaParity " "$check_output")` | exit 0; named PASS; same valid/invalid corpus through JSON schema and parser; include wrong-kind operational reference and withdrawn identity; mutation: permit missing target revision |
 
 ## Evidence
 
@@ -93,11 +109,6 @@ named PASS fails the row; do not substitute a skipped or zero-test run.
 
 Subject: merged main d8a4d0a941a1c312ebfbce16ecda782a5111eadb (delivering change medici-finance/assay#3296). Verifier is not the implementer. Runtime: go1.27.2 darwin/arm64 on Darwin 27.0.0 (host); go1.27.2 linux/arm64 in a container started with `--network none` (loopback the only interface, tree mounted read-only, GOPROXY=off) for the network-off re-run. No live endpoint was contacted.
 
-| # | Command | Expected | Observed | Date / runner |
-|---|---------|----------|----------|---------------|
-| 1 | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestProductIntentLegacyAndRevisionFlow$" . > "$check_output" && grep -F -- "--- PASS: TestProductIntentLegacyAndRevisionFlow " "$check_output")` | exit 0; named PASS; mutation overwrite-prior-target caught | host exit 0, `--- PASS: TestProductIntentLegacyAndRevisionFlow (0.00s)`; network-off container exit 0, same named PASS. Test drives parseRequirementsDir (the actual reader), legacy entry resolves unbound, two target revisions keep directions d1/d2 and their own observed evidence, CheckHistory refuses a prior-target overwrite. Planted overwrite-prior-target in a scratch snapshot: CAUGHT (exit 1). | 2026-10-19 assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| 2 | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestProductIntentApprovalAndUnknown$" ./productintent/ > "$check_output" && grep -F -- "--- PASS: TestProductIntentApprovalAndUnknown " "$check_output")` | exit 0; named PASS; mutation trust-record-claim caught | host exit 0, `--- PASS: TestProductIntentApprovalAndUnknown (0.00s)`; network-off container exit 0, same named PASS. Self-claim with no evidence stays unknown; unavailable, wrong-revision, wrong-kind, unauthorized, shared-reference and conflicting decisions stay unknown; mandatory product-intent-v2 resolves unsupported with no targets. Planted trust-record-claim and return-stored-record: both CAUGHT (exit 1). | 2026-10-19 assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| 3 | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestProductIntentSchemaParity$" ./productintent/ > "$check_output" && grep -F -- "--- PASS: TestProductIntentSchemaParity " "$check_output")` | exit 0; named PASS; mutation permit-missing-revision caught | host exit 0, `--- PASS: TestProductIntentSchemaParity (0.87s)`; network-off container exit 0, `--- PASS: TestProductIntentSchemaParity (0.43s)`. One frozen corpus goes through the conform schema validator bridge and the parser; it includes wrong-operational-kind (invalid) and withdrawn (valid). Planted permit-missing-revision, allow-case-alias and schema-missing-revision: all CAUGHT (exit 1). | 2026-10-19 assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
 
 Mutation harness: the shipped productintent/testdata/mutate.py was run unmodified against a git-archive snapshot of d8a4d0a94 in verifier scratch, never in this tree. Result: exit 0, 13/13 plants CAUGHT, each by its named test.
 
@@ -117,19 +128,9 @@ Verification-Attestation: medici-finance/assay#3438 run=31eb8fda42e94edb8df9ea07
 
 Subject: merged main 4b15482af5c6c71b9312ca7df0f23b219de3f840; the delivery files from medici-finance/assay#3296 are byte-identical to the earlier subject d8a4d0a94 (only docs/contracts.md rows for other rules changed in the declared scope). Verifier is not the implementer. Runner: a local docker container started with `--network none`, GOPROXY=off, GOTOOLCHAIN=local, the engine's default seccomp profile, statusgen and the desk tools built from this tree inside the container, and `statusgen verifyrun --sandbox container-netns` run for real (go1.27.2 linux/arm64), per the driver's 2026-10-19 interim-runner ruling (recorded on the private house tracker). verifyrun exited 0 and wrote the witness table below; `verifyrun --check` in the container reported 3 pass, 0 fail of 3 Verify rows. Admission: `deskdispatch --check-verifier` exited 0 on the host before and after the container run, binding attestation run 264eac3beb7d (full binding on the Verification-Attestation line at the end of this subsection).
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestProductIntentLegacyAndRevisionFlow$" . > "$check_output" && grep -F -- "--- PASS: TestProductIntentLegacyAndRevisionFlow " "$check_output")` | pass exit=0 sandbox=container-netns | sha256:4ad9581a91d6 | 2026-10-19 | assay-verifier-app[bot] @ 4b15482af5c6 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestProductIntentApprovalAndUnknown$" ./productintent/ > "$check_output" && grep -F -- "--- PASS: TestProductIntentApprovalAndUnknown " "$check_output")` | pass exit=0 sandbox=container-netns | sha256:09bf6758cd27 | 2026-10-19 | assay-verifier-app[bot] @ 4b15482af5c6 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestProductIntentSchemaParity$" ./productintent/ > "$check_output" && grep -F -- "--- PASS: TestProductIntentSchemaParity " "$check_output")` | pass exit=0 sandbox=container-netns | sha256:ad3bb01cdeaa | 2026-10-19 | assay-verifier-app[bot] @ 4b15482af5c6 (on-behalf-of human:ian) (forge-identity) |
 
 By-hand runs at 4b15482af5c6 on the host (go1.27.2 darwin/arm64), each Verify command run exactly as written, once plainly and once under a sandbox-exec profile that denies outbound network (control: curl to a public host under the same profile exited 6, could not resolve host).
 
-| # | Command | Expected | Observed | Date / runner |
-|---|---------|----------|----------|---------------|
-| 1 | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestProductIntentLegacyAndRevisionFlow$" . > "$check_output" && grep -F -- "--- PASS: TestProductIntentLegacyAndRevisionFlow " "$check_output")` | exit 0; named PASS; mutation overwrite-prior-target caught | host exit 0, `--- PASS: TestProductIntentLegacyAndRevisionFlow (0.01s)`; deny-network sandbox exit 0, same named PASS. Shipped mutation harness in a scratch clone at 4b15482af5c6: overwrite-prior-target CAUGHT (exit 1). | 2026-10-19 assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| 2 | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestProductIntentApprovalAndUnknown$" ./productintent/ > "$check_output" && grep -F -- "--- PASS: TestProductIntentApprovalAndUnknown " "$check_output")` | exit 0; named PASS; mutation trust-record-claim caught | host exit 0, `--- PASS: TestProductIntentApprovalAndUnknown (0.00s)`; deny-network sandbox exit 0, same named PASS. Mutation harness: trust-record-claim and return-stored-record both CAUGHT (exit 1). | 2026-10-19 assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| 3 | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestProductIntentSchemaParity$" ./productintent/ > "$check_output" && grep -F -- "--- PASS: TestProductIntentSchemaParity " "$check_output")` | exit 0; named PASS; mutation permit-missing-revision caught | host exit 0, `--- PASS: TestProductIntentSchemaParity (0.73s)`; deny-network sandbox exit 0, `--- PASS: TestProductIntentSchemaParity (0.75s)`. Mutation harness: permit-missing-revision, allow-case-alias and schema-missing-revision all CAUGHT (exit 1). | 2026-10-19 assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
 
 Mutation harness: the shipped mutate.py under statusgen/productintent/testdata, run unmodified in a scratch clone at 4b15482af5c6 outside this tree: exit 0, 13/13 plants CAUGHT.
 
@@ -147,11 +148,6 @@ Verification-Attestation: medici-finance/assay#3486 run=264eac3beb7d2d4fbd252a37
 
 Subject: merged main e460818e309a9c585c3f4ddcbb2146ae6f860248. The delivery files from medici-finance/assay#3296 (statusgen/productintent, statusgen/requirements.go and its test, schemas/product-intent-v1.json, spec/registers-v1.md) are byte-identical to the prior subject 4b15482af5c6; only docs/contracts.md rows for other rules changed in the declared scope. Verifier is not the implementer. This is a fresh receipt-bearing pass at current main; the latest prior Evidence on main is the 2026-10-19 container-netns witness subsection above at 4b15482af5c6, landed by medici-finance/assay#3488. Runner: a local docker container, image assay-verify:go1.27 (id sha256:955fd6c46c93, built from golang:1.27.2-trixie, git 2.47), started with `--network none`, GOPROXY=off, GOTOOLCHAIN=local and the engine's default seccomp profile; statusgen and the desk tools were built from this tree inside the container and `statusgen verifyrun --sandbox container-netns` ran for real, per the driver's 2026-10-19 interim-runner and substance-over-environment rulings (recorded on the private house tracker). verifyrun exited 0 and wrote the witness table below; `verifyrun --check` in the container reported 3 pass, 0 fail, 0 could-not-run of 3 Verify rows. Admission: `deskdispatch --check-verifier` exited 0 on the host before and after the container run, binding attestation medici-finance/assay#3654.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestProductIntentLegacyAndRevisionFlow$" . > "$check_output" && grep -F -- "--- PASS: TestProductIntentLegacyAndRevisionFlow " "$check_output")` | pass exit=0 sandbox=container-netns | sha256:4ad9581a91d6 | 2026-10-20 | assay-verifier-app[bot] @ e460818e309a (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestProductIntentApprovalAndUnknown$" ./productintent/ > "$check_output" && grep -F -- "--- PASS: TestProductIntentApprovalAndUnknown " "$check_output")` | pass exit=0 sandbox=container-netns | sha256:09bf6758cd27 | 2026-10-20 | assay-verifier-app[bot] @ e460818e309a (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestProductIntentSchemaParity$" ./productintent/ > "$check_output" && grep -F -- "--- PASS: TestProductIntentSchemaParity " "$check_output")` | pass exit=0 sandbox=container-netns | sha256:228d75f91292 | 2026-10-20 | assay-verifier-app[bot] @ e460818e309a (on-behalf-of human:ian) (forge-identity) |
 
 Substance: the by-hand runs dated 2026-10-19 at source 4b15482af5c6 (each Verify command exactly as written, on the host and under deny-network, 3/3 named PASS, 13/13 mutations caught) are the by-hand Evidence this witness re-confirms mechanically at e460818e309a; the risk-value enumeration and its two DERIVED verdicts stand, every literal re-read at the same file:line at this source.
 
@@ -163,11 +159,6 @@ Verification-Attestation: medici-finance/assay#3654 run=27d6f290fc7b6e7e45052e73
 
 Subject: merged main 2c6c21336a606e64df057294f21177f16db7b9f8, the batch re-witness pin. Verifier is not the implementer. Admission: deskdispatch --check-verifier exited 0 on the host before the bracket, and the close step re-admitted the same run. Runner: the closed admission bracket. statusgen v1.0.69 opened and closed it on the darwin host. In between, the pinned arm64 verify-runner image (digest on the Container-Image line) ran all 3 Verify rows exactly as written, as uid 501:20 under docker --network none with --sandbox=container-netns, GOPROXY=off and GOTOOLCHAIN=local, with the home mounted read-only. No live endpoint was contacted. The table below is the witness file's bytes. statusgen verifyrun --bracket-digest reported verdict=match.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestProductIntentLegacyAndRevisionFlow$" . > "$check_output" && grep -F -- "--- PASS: TestProductIntentLegacyAndRevisionFlow " "$check_output")` | pass exit=0 sandbox=container-netns | sha256:4ad9581a91d6 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestProductIntentApprovalAndUnknown$" ./productintent/ > "$check_output" && grep -F -- "--- PASS: TestProductIntentApprovalAndUnknown " "$check_output")` | pass exit=0 sandbox=container-netns | sha256:09bf6758cd27 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestProductIntentSchemaParity$" ./productintent/ > "$check_output" && grep -F -- "--- PASS: TestProductIntentSchemaParity " "$check_output")` | pass exit=0 sandbox=container-netns | sha256:6cdba5cb7ed0 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:ddf14768e4b78f02e94f6fae4c310c08dc06e0a8db50a2fb68244111759cd68c
 Container-Image: sha256:097db7d3e20415bc7a2c524250e2ad89158ed93a31a7d8cd861e6cd38fc3b3b4
 Verification-Attestation: medici-finance/assay#5283 run=0c95a7257a5332fc80e46a6312edd47b0a998bf2923e6e30d16b7819968159db source=2c6c21336a606e64df057294f21177f16db7b9f8 brief=docs/streams/statusgen/brief-22-product-target-records-and-compatible-requirement-parsing.md model=claude-opus-5-5 tier=strong
@@ -186,3 +177,10 @@ RISK-VALUE: DERIVED — operational-reference kinds = "journey", "operational-wo
 Gate: model; all risk answers no because this slice processes synthetic/explicit offline
 snapshots and makes no live policy, publication or deployment change. Review semantic
 compatibility and the real consumer flow; later live integration derives its own risk gate.
+
+## Withdrawn checks
+
+Nobody has to do these any more, and none of them holds the brief up. What they last answered stays in its records.
+
+- **Check 2:** The program for product goals and the ledger of work, which this check tests, was dropped. The check asked: Nobody can declare his own goal approved. The driver decided on 25 December that it stays out and that the pass counts as proof of the delivery.
+- **Check 3:** The program for product goals and the ledger of work, which this check tests, was dropped. The check asked: The program and the written format agree. The driver decided on 25 December that it stays out and that the pass counts as proof of the delivery.

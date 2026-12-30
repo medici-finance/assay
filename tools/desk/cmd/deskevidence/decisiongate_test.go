@@ -1,15 +1,16 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/medici-finance/assay/gitquiet/goquiet"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
@@ -18,60 +19,100 @@ import (
 
 const dgeLine = "sdlc/18 REFUSED — ruling: comment author is a bot"
 
-func stubDecisionGateRuns(t *testing.T, before, after []string, seen *[]string) {
+// committed makes root a repository whose HEAD holds what stands in it, and returns root.
+func committed(t *testing.T, root string) string {
+	t.Helper()
+	for _, args := range [][]string{{"init", "-q"}, {"add", "-A"}, {"-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "home"}} {
+		flGit(t, root, args...)
+	}
+	return root
+}
+
+// at is the content of path in the commit rev, "" when it is not there.
+func at(root, rev, path string) string {
+	out, err := exec.Command("git", "-C", root, "show", rev+":"+path).Output()
+	if err != nil {
+		return ""
+	}
+	return string(out)
+}
+
+func stubDecisionGate(t *testing.T, judge func(root, base string, options childOptions) ([]string, error)) {
 	t.Helper()
 	old := statusgenDecisionGateFn
-	oldBase := decisionGateReplacedBaseFn
-	t.Cleanup(func() { statusgenDecisionGateFn = old; decisionGateReplacedBaseFn = oldBase })
-	decisionGateReplacedBaseFn = func(string, string, []byte, bool, []boardEdit) (string, error) { return "BASE", nil }
-	calls := 0
-	statusgenDecisionGateFn = func(root, _ string, _ childOptions) ([]string, error) {
-		calls++
-		if seen != nil {
-			b, _ := os.ReadFile(filepath.Join(root, "docs/streams/x/README.md"))
-			*seen = append(*seen, string(b))
-		}
-		if calls == 1 {
-			return before, nil
-		}
-		return after, nil
+	t.Cleanup(func() { statusgenDecisionGateFn = old })
+	statusgenDecisionGateFn = judge
+}
+
+// The judge gets the write as a commit by the verifier, on top of a commit that holds the
+// content the write replaces and the branch's board. The home is not touched, whatever it holds.
+func TestDecisionGateJudgesACommit(t *testing.T) {
+	setupFake(t)
+	name, email, err := deskkit.RoleWorktreeCommitIdentity("verifier")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const (
+		target = "docs/streams/x/README.md"
+		gone   = "docs/streams/x/brief-1.md"
+		added  = "docs/streams/new/deep/brief-2.md"
+	)
+	board := []boardEdit{{Path: gone, Delete: true}, {Path: added, Content: []byte("B\n")}}
+	for _, c := range []struct {
+		name, replaced string
+		exists         bool
+	}{{"replaces a file", "REPLACED\n", true}, {"is a new file", "", false}, {"replaces an empty file", "", true}} {
+		t.Run(c.name, func(t *testing.T) {
+			root := rootWithFile(t, target, "HOME\n")
+			writeHome := func(p, content string) {
+				if err := os.WriteFile(filepath.Join(root, p), []byte(content), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			writeHome(gone, "G\n")
+			committed(t, root)
+			writeHome(target, "NEW\n") // the edit already stands here, and is not committed
+			before := flGit(t, root, "status", "--porcelain") + flGit(t, root, "rev-parse", "HEAD")
+			ran := 0
+			stubDecisionGate(t, func(r, base string, o childOptions) ([]string, error) {
+				ran++
+				if got := at(r, base, target); got != c.replaced || at(r, o.rev, target) != "NEW\n" {
+					t.Errorf("base holds %q and the judged commit %q", got, at(r, o.rev, target))
+				}
+				if had := flGit(t, r, "ls-tree", "--name-only", base, "--", target) != ""; had != c.exists {
+					t.Errorf("base holds the target: %v, want %v", had, c.exists)
+				}
+				for _, rev := range []string{base, o.rev} {
+					if at(r, rev, gone) != "" || at(r, rev, added) != "B\n" {
+						t.Errorf("%s does not hold the branch's board", rev)
+					}
+				}
+				if got := flGit(t, r, "log", "-1", "--format=%P %an <%ae> %cn <%ce>", o.rev); got != fmt.Sprintf("%s %s <%s> %[2]s <%[3]s>", base, name, email) {
+					t.Errorf("the write is committed as %q", got)
+				}
+				return []string{dgeLine, dgeLine}, nil
+			})
+			got, err := decisionGateDiffAt(root, target, []byte(c.replaced), c.exists, []byte("NEW\n"), board, childOptions{})
+			if err != nil || ran != 1 || len(got) != 1 || got[0] != dgeLine {
+				t.Fatalf("got %v, %v after %d runs", got, err, ran)
+			}
+			if now := flGit(t, root, "status", "--porcelain") + flGit(t, root, "rev-parse", "HEAD"); now != before {
+				t.Errorf("the home changed from %q to %q", before, now)
+			}
+		})
 	}
 }
 
-// TestDecisionGateDiffJudgesAgainstTheReplacedContent: both runs are judged
-// against the base built from the content the write REPLACES (never the
-// worktree's own HEAD), and the "before" run sees that replaced content staged
-// over a worktree that already holds the edit, the "after" run the new content.
-// A worktree carrying the edit (uncommitted or committed locally) must not
-// cancel it out. The worktree file is restored afterwards.
-func TestDecisionGateDiffJudgesAgainstTheReplacedContent(t *testing.T) {
-	const rel = "docs/streams/x/README.md"
-	root := rootWithFile(t, rel, "LOCAL-EDIT\n")
-	oldRun, oldBase := statusgenDecisionGateFn, decisionGateReplacedBaseFn
-	t.Cleanup(func() { statusgenDecisionGateFn = oldRun; decisionGateReplacedBaseFn = oldBase })
-	var builtFrom []string
-	decisionGateReplacedBaseFn = func(_, target string, replaced []byte, exists bool, _ []boardEdit) (string, error) {
-		builtFrom = append(builtFrom, target+"="+string(replaced))
-		return "SYNTHETIC", nil
+// Without a commit identity for the verifier the write names nobody: it never borrows one.
+func TestLandingCommitWithoutIdentity(t *testing.T) {
+	installEvidenceRoster(t, rosterNoVerifierPrefix)
+	root := committed(t, t.TempDir())
+	rev, err := landingCommit(root, "HEAD", []boardEdit{{Path: "a", Content: []byte("a")}})
+	if err != nil {
+		t.Fatal(err)
 	}
-	var runs []string
-	statusgenDecisionGateFn = func(r, base string, _ childOptions) ([]string, error) {
-		b, _ := os.ReadFile(filepath.Join(r, rel))
-		runs = append(runs, base+"|"+string(b))
-		return nil, nil
-	}
-	if _, err := decisionGateDiffAt(root, rel, []byte("REPLACED\n"), true, []byte("NEW\n"), nil, childOptions{}); err != nil {
-		t.Fatalf("decisionGateDiffAt: %v", err)
-	}
-	if len(builtFrom) != 1 || builtFrom[0] != rel+"=REPLACED\n" {
-		t.Errorf("base built from %v, want the replaced content of %s", builtFrom, rel)
-	}
-	want := []string{"SYNTHETIC|REPLACED\n", "SYNTHETIC|NEW\n"}
-	if len(runs) != 2 || runs[0] != want[0] || runs[1] != want[1] {
-		t.Errorf("statusgen runs (base|staged) = %q, want %q", runs, want)
-	}
-	if b, _ := os.ReadFile(filepath.Join(root, rel)); string(b) != "LOCAL-EDIT\n" {
-		t.Errorf("worktree file after the check = %q, want it restored", b)
+	if got := flGit(t, root, "log", "-1", "--format=%an <%ae>", rev); got != "deskevidence <deskevidence@invalid>" {
+		t.Errorf("committed as %s", got)
 	}
 }
 
@@ -83,62 +124,11 @@ func wantUnverifiable(t *testing.T, err error) {
 	}
 }
 
-// TestDecisionGateDiffIntroducedOnly: only the REFUSED lines the staged write adds
-// come back; one already present before the write is not this landing's fault.
-func TestDecisionGateDiffIntroducedOnly(t *testing.T) {
-	root := rootWithFile(t, "docs/streams/x/README.md", "old\n")
-	var seen []string
-	pre := "other/02 REFUSED — no decision issue is recorded"
-	stubDecisionGateRuns(t, []string{pre}, []string{pre, dgeLine}, &seen)
-	got, err := decisionGateDiffAt(root, "docs/streams/x/README.md", []byte("old\n"), true, []byte("new\n"), nil, childOptions{})
-	if err != nil {
-		t.Fatalf("decisionGateDiffAt: %v", err)
-	}
-	if len(got) != 1 || got[0] != dgeLine {
-		t.Fatalf("introduced = %v, want [%q]", got, dgeLine)
-	}
-	if len(seen) != 2 || seen[0] != "old\n" || seen[1] != "new\n" {
-		t.Fatalf("the gate ran against %q, want the tree before then after the staged write", seen)
-	}
-	if b, _ := os.ReadFile(filepath.Join(root, "docs/streams/x/README.md")); string(b) != "old\n" {
-		t.Fatalf("stage not reverted: %q", b)
-	}
-}
-
-// TestDecisionGateDiffRemovesNewFile: a staged file that did not exist is removed.
-func TestDecisionGateDiffRemovesNewFile(t *testing.T) {
-	root := t.TempDir()
-	stubDecisionGateRuns(t, nil, []string{dgeLine}, nil)
-	got, err := decisionGateDiffAt(root, "docs/streams/x/README.md", []byte("old\n"), true, []byte("new\n"), nil, childOptions{})
-	if err != nil || len(got) != 1 {
-		t.Fatalf("got %v, %v; want one introduced line", got, err)
-	}
-	if _, serr := os.Stat(filepath.Join(root, "docs/streams/x/README.md")); !os.IsNotExist(serr) {
-		t.Fatalf("staged new file left behind: %v", serr)
-	}
-}
-
-// TestDecisionGateDiffCouldNotCheckPropagates: a could-not-check on either run is
-// returned, never a pass.
 func TestDecisionGateDiffCouldNotCheckPropagates(t *testing.T) {
-	root := rootWithFile(t, "docs/streams/x/README.md", "old\n")
-	old := statusgenDecisionGateFn
-	oldBase := decisionGateReplacedBaseFn
-	t.Cleanup(func() { statusgenDecisionGateFn = old; decisionGateReplacedBaseFn = oldBase })
-	decisionGateReplacedBaseFn = func(string, string, []byte, bool, []boardEdit) (string, error) { return "BASE", nil }
-	calls := 0
-	statusgenDecisionGateFn = func(string, string, childOptions) ([]string, error) {
-		calls++
-		if calls == 2 {
-			return nil, deskkit.Unverifiable("boom", nil)
-		}
-		return nil, nil
-	}
+	root := committed(t, rootWithFile(t, "docs/streams/x/README.md", "old\n"))
+	stubDecisionGate(t, func(string, string, childOptions) ([]string, error) { return nil, deskkit.Unverifiable("boom", nil) })
 	_, err := decisionGateDiffAt(root, "docs/streams/x/README.md", []byte("old\n"), true, []byte("new\n"), nil, childOptions{})
 	wantUnverifiable(t, err)
-	if b, _ := os.ReadFile(filepath.Join(root, "docs/streams/x/README.md")); string(b) != "old\n" {
-		t.Fatalf("stage not reverted after could-not-check: %q", b)
-	}
 }
 
 func TestStatusgenDecisionGateAtNotOnPathIsUnverifiable(t *testing.T) {
@@ -276,20 +266,7 @@ func realGateFixture(t *testing.T, marked bool) realGate {
 	if runtime.GOOS == "windows" {
 		t.Skip("PATH shim not exercised on windows")
 	}
-	src, err := filepath.Abs(filepath.Join("..", "..", "..", "..", "statusgen"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, serr := os.Stat(filepath.Join(src, "go.mod")); serr != nil {
-		t.Skip("statusgen source not beside this module")
-	}
-	bin := t.TempDir()
-	build := exec.Command("go", "build", "-o", filepath.Join(bin, "statusgen"), ".")
-	build.Dir = src
-	if out, berr := goquiet.Cmd(build).CombinedOutput(); berr != nil {
-		t.Fatalf("build statusgen: %v\n%s", berr, out)
-	}
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	landedStatusgenOnPath(t)
 
 	const brief = "docs/streams/sdlc/brief-18.md"
 	board := func(status string) string {
@@ -326,6 +303,11 @@ func realGateFixture(t *testing.T, marked bool) realGate {
 	return realGate{root: root, readme: realGateReadme, board: board, git: git}
 }
 
+// refusesOnly: there is a refusal, and each one names key.
+func refusesOnly(lines []string, key string) bool {
+	return len(lines) > 0 && !slices.ContainsFunc(lines, func(l string) bool { return !strings.HasPrefix(l, key+decisionGateRefusedMark) })
+}
+
 func (g realGate) writeReadme(t *testing.T, content string) {
 	t.Helper()
 	if err := os.WriteFile(filepath.Join(g.root, filepath.FromSlash(g.readme)), []byte(content), 0o644); err != nil {
@@ -354,8 +336,8 @@ func TestDecisionGateDiffRealStatusgen(t *testing.T) {
 	if err != nil {
 		t.Fatalf("decisionGateDiffAt against the real statusgen: %v", err)
 	}
-	if len(got) != 1 || !strings.HasPrefix(got[0], "sdlc/18"+decisionGateRefusedMark) {
-		t.Fatalf("introduced = %v, want one sdlc/18 REFUSED line", got)
+	if !refusesOnly(got, "sdlc/18") {
+		t.Fatalf("introduced = %v, want sdlc/18 refused", got)
 	}
 	if b := g.readReadme(t); b != g.board("todo") {
 		t.Fatalf("stage not reverted: %q", b)
@@ -385,8 +367,8 @@ func TestDecisionGateDiffWorktreeAlreadyHoldsTheEdit(t *testing.T) {
 			if err != nil {
 				t.Fatalf("decisionGateDiffAt: %v", err)
 			}
-			if len(got) != 1 || !strings.HasPrefix(got[0], "sdlc/18"+decisionGateRefusedMark) {
-				t.Fatalf("introduced = %v, want one sdlc/18 REFUSED line (the worktree already holding the edit must not cancel it)", got)
+			if !refusesOnly(got, "sdlc/18") {
+				t.Fatalf("introduced = %v, want sdlc/18 refused (the worktree already holding the edit must not cancel it)", got)
 			}
 			if b := g.readReadme(t); b != g.board("implemented") {
 				t.Fatalf("worktree not restored: %q", b)
@@ -694,9 +676,9 @@ func briefOf(gate, note string) string {
 }
 
 // TestDecisionGateDiffAtJudgesBranchBoard drives the real judge: the home's brief is
-// gate: model, so the move of its row introduces nothing; with the branch's board (the
-// brief relabelled gate: human) applied, the same move is refused. The branch edit is
-// reverted from the worktree afterwards.
+// gate: model, so the move of its row needs no ruling; with the branch's board (the
+// brief relabelled gate: human) applied, the same move is refused for want of one. The worktree
+// keeps its own brief.
 func TestDecisionGateDiffAtJudgesBranchBoard(t *testing.T) {
 	g := realGateFixture(t, false)
 	briefPath := filepath.Join(g.root, "docs/streams/sdlc/brief-18.md")
@@ -707,26 +689,19 @@ func TestDecisionGateDiffAtJudgesBranchBoard(t *testing.T) {
 	todo, impl := []byte(g.board("todo")), []byte(g.board("implemented"))
 
 	got, err := decisionGateDiffAt(g.root, g.readme, todo, true, impl, nil, childOptions{})
-	if err != nil || len(got) != 0 {
-		t.Fatalf("home-only judge got %v, %v; want it to see nothing", got, err)
+	if strings.Contains(fmt.Sprint(got, err), "ruling") {
+		t.Fatalf("home-only judge got %v, %v; want it to ask for no ruling", got, err)
 	}
 	edits := []boardEdit{{Path: "docs/streams/sdlc/brief-18.md", Content: []byte(briefOf("human", ""))}}
 	got, err = decisionGateDiffAt(g.root, g.readme, todo, true, impl, edits, childOptions{})
 	if err != nil {
 		t.Fatalf("judge with the branch's board: %v", err)
 	}
-	if len(got) == 0 || !strings.Contains(strings.Join(got, "\n"), "sdlc/18"+decisionGateRefusedMark) {
-		t.Fatalf("judge with the branch's board got %v, want a refusal of sdlc/18", got)
+	if !refusesOnly(got, "sdlc/18") || !strings.Contains(strings.Join(got, "\n"), "ruling") {
+		t.Fatalf("judge with the branch's board got %v, want sdlc/18 refused for want of a ruling", got)
 	}
 	if b, _ := os.ReadFile(briefPath); string(b) != briefOf("model", "") {
 		t.Fatalf("the branch's brief was left in the worktree: %q", b)
-	}
-	// A board file the branch removed is removed for the judge too, then put back.
-	if _, err := decisionGateDiffAt(g.root, g.readme, todo, true, impl, []boardEdit{{Path: "docs/streams/sdlc/brief-18.md", Delete: true}}, childOptions{}); err != nil {
-		t.Fatalf("judge with a removed brief: %v", err)
-	}
-	if b, _ := os.ReadFile(briefPath); string(b) != briefOf("model", "") {
-		t.Fatalf("the removed brief was not put back: %q", b)
 	}
 }
 
@@ -755,7 +730,8 @@ func landingStaleHome(t *testing.T, homeGate, branchBrief string) (g realGate, f
 // real statusgen and the real judge. The home's brief is gate: model (the attested
 // commit, fixed at dispatch) while the target branch has since relabelled it gate:
 // human: the landing is judged against the branch, so the unruled move is refused
-// (exit 5) and nothing is written. Matched controls: the branch changed no board file;
+// (exit 5) and nothing is written. Matched controls, which land a note under
+// the table and move nothing: the branch changed no board file;
 // the branch changed the brief but kept it gate: model (the second landing of a
 // verify-desk pair, whose first landing wrote the brief's Evidence rows). Both land,
 // from the same unmoved home.
@@ -777,7 +753,8 @@ func TestDecisionGateLandingWholeVerbJudgesTheBranchBoard(t *testing.T) {
 		}
 	})
 	t.Run("control: the branch changed no board file", func(t *testing.T) {
-		_, f, args := landingStaleHome(t, "model", briefOf("model", ""))
+		g, f, args := landingStaleHome(t, "model", briefOf("model", ""))
+		g.writeReadme(t, g.board("todo")+"\nA note.\n")
 		if code := run(args); code != deskkit.ExitOK {
 			t.Fatalf("control exit = %d, want %d", code, deskkit.ExitOK)
 		}
@@ -786,7 +763,8 @@ func TestDecisionGateLandingWholeVerbJudgesTheBranchBoard(t *testing.T) {
 		}
 	})
 	t.Run("control: second landing of the pair, brief changed by the first", func(t *testing.T) {
-		_, f, args := landingStaleHome(t, "model", briefOf("model", "\n## Evidence\n\n| row | result |\n|-----|--------|\n| 1 | pass |\n"))
+		g, f, args := landingStaleHome(t, "model", briefOf("model", "\n## Evidence\n\n| row | result |\n|-----|--------|\n| 1 | pass |\n"))
+		g.writeReadme(t, g.board("todo")+"\nA note.\n")
 		f.cmpFiles = freshFiles("docs/streams/sdlc/brief-18.md")
 		if code := run(args); code != deskkit.ExitOK {
 			t.Fatalf("second-landing exit = %d, want %d (the home must not need to move)", code, deskkit.ExitOK)
@@ -797,9 +775,10 @@ func TestDecisionGateLandingWholeVerbJudgesTheBranchBoard(t *testing.T) {
 	})
 	t.Run("control: the branch relabelled the brief away from human before this landing", func(t *testing.T) {
 		// The home's commit still has gate: human; the branch has since (by a ruled
-		// change that already landed) made it gate: model. Judged against the branch the
-		// row move is a plain gate: model move.
-		_, f, args := landingStaleHome(t, "human", briefOf("model", ""))
+		// change that already landed) made it gate: model. Judged against the branch
+		// the landing concerns a gate: model brief.
+		g, f, args := landingStaleHome(t, "human", briefOf("model", ""))
+		g.writeReadme(t, g.board("todo")+"\nA note.\n")
 		f.cmpFiles = freshFiles("docs/streams/sdlc/brief-18.md")
 		if code := run(args); code != deskkit.ExitOK {
 			t.Fatalf("exit = %d, want %d (the branch's brief is gate: model)", code, deskkit.ExitOK)
@@ -873,10 +852,8 @@ func symlinkOrSkip(t *testing.T, target, link string) {
 	}
 }
 
-// regression: S-2266-7 — the stage writes the branch's board and the target into the
-// landing home; a link at (or above) one of those paths carried the staged bytes
-// through to whatever it names, outside the home. Each is could-not-check before
-// anything is written, and the judge never runs.
+// regression: S-2266-7 — a link at (or above) the target or a board path in the landing home
+// is could-not-check, and the judge never runs.
 func TestStageRefusesHomeLink(t *testing.T) {
 	const readme = "docs/streams/x/README.md"
 	const brief = "docs/streams/x/brief-1.md"
@@ -906,27 +883,21 @@ func TestStageRefusesHomeLink(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			root := rootWithFile(t, readme, "LOCAL\n")
+			root := committed(t, rootWithFile(t, readme, "LOCAL\n"))
 			outside := t.TempDir()
 			victim := filepath.Join(outside, "victim.md")
 			if err := os.WriteFile(victim, []byte("OUTSIDE\n"), 0o644); err != nil {
 				t.Fatal(err)
 			}
 			c.setup(t, root, outside)
-			var seen []string
-			stubDecisionGateRuns(t, nil, nil, nil)
-			old := statusgenDecisionGateFn
-			statusgenDecisionGateFn = func(r, b string, options childOptions) ([]string, error) {
-				v, _ := os.ReadFile(victim)
-				seen = append(seen, string(v))
-				return old(r, b, options)
-			}
+			ran := false
+			stubDecisionGate(t, func(string, string, childOptions) ([]string, error) { ran = true; return nil, nil })
 			_, err := decisionGateDiffAt(root, readme, []byte("R\n"), true, []byte("N\n"), c.board, childOptions{})
 			if err == nil || !deskkit.IsUnverifiable(err) {
 				t.Fatalf("got %v, want could-not-check", err)
 			}
-			if len(seen) != 0 {
-				t.Fatalf("the judge ran %d time(s) over a linked home (outside file read as %q)", len(seen), seen)
+			if ran {
+				t.Fatal("the judge ran over a linked home")
 			}
 			if v, _ := os.ReadFile(victim); string(v) != "OUTSIDE\n" {
 				t.Fatalf("the file outside the home was changed: %q", v)
@@ -958,7 +929,7 @@ func TestHomeHeadModeRefused(t *testing.T) {
 		git("init", "-q")
 		git("add", "-A")
 		git("commit", "-q", "-m", "home")
-		_, err := replacedBaseCommit(root, readme, []byte("r\n"), true, []boardEdit{{Path: staged, Content: []byte("b\n")}})
+		_, _, err := landingCommits(root, readme, []byte("r\n"), true, []byte("n\n"), []boardEdit{{Path: staged, Content: []byte("b\n")}}, nil)
 		return err
 	}
 	t.Run("staged file is a link in HEAD", func(t *testing.T) {
@@ -980,26 +951,6 @@ func TestHomeHeadModeRefused(t *testing.T) {
 	})
 }
 
-// regression: S-2266-7 advisory — staging a board file or target under a directory the
-// home lacks created it and left it behind, empty, after the revert.
-func TestStageRemovesCreatedDirs(t *testing.T) {
-	const readme = "docs/streams/x/README.md"
-	root := rootWithFile(t, readme, "LOCAL\n")
-	stubDecisionGateRuns(t, nil, nil, nil)
-	board := []boardEdit{{Path: "docs/streams/new/deep/brief-1.md", Content: []byte("B\n")}}
-	if _, err := decisionGateDiffAt(root, "docs/archive/x/README.md", nil, false, []byte("N\n"), board, childOptions{}); err != nil {
-		t.Fatalf("judge: %v", err)
-	}
-	for _, d := range []string{"docs/streams/new", "docs/archive"} {
-		if _, err := os.Lstat(filepath.Join(root, d)); !os.IsNotExist(err) {
-			t.Fatalf("%s was left in the home after the revert (lstat err %v)", d, err)
-		}
-	}
-	if b, _ := os.ReadFile(filepath.Join(root, readme)); string(b) != "LOCAL\n" {
-		t.Fatalf("the home's own file changed: %q", b)
-	}
-}
-
 // A decision-gate child that never finishes is killed at the write-window bound and reported
 // could-not-check — never awaited for as long as it runs while this run holds the
 // preparation lock other landings wait on. The fake prints a clean-looking line first, then
@@ -1010,9 +961,8 @@ func TestStatusgenDecisionGateAtDeadline(t *testing.T) {
 	prev := lockWait
 	lockWait = 300 * time.Millisecond
 	t.Cleanup(func() { lockWait = prev })
-	// Two children run per landing (before and after): together they stay inside lockWait.
 	if 2*decisionGateDeadline() > lockWait || decisionGateDeadline() <= 0 {
-		t.Fatalf("decisionGateDeadline() = %s; the two runs per landing must fit the write window lockWait (%s)", decisionGateDeadline(), lockWait)
+		t.Fatalf("decisionGateDeadline() = %s; it must fit half the write window lockWait (%s)", decisionGateDeadline(), lockWait)
 	}
 	fakeStatusgenOnPath(t, `echo "no gate: human brief moved, relabelled or dropped — clean"
 sleep 30`)

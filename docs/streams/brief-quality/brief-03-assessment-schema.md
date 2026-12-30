@@ -26,6 +26,35 @@ sources: ["docs/streams/brief-quality/spec.md", "freshness-checked 2026-09-26 @ 
 exec-tier: "strong"
 exec-tier-why: "Cross-contract design and attribution errors can survive happy-path tests."
 outcome: "none"
+files:
+    - spec/brief-v1.md
+    - docs/brief-template.md
+    - statusgen/brieffile.go
+    - statusgen/briefv2.go
+    - statusgen/newbrief.go
+    - statusgen/schemas/brief-v1.json
+    - statusgen/schemas/brief-v2.json
+    - statusgen/briefquality_test.go
+checks:
+  - id: "1"
+    class: host
+    tags: [flow]
+    run: 'cd statusgen && go test -run ''^TestAssessmentMalformed$'' -v ./... > "${TMPDIR:-/tmp}/bq03a.out" 2>&1 && grep -q -F -- ''--- PASS: TestAssessmentMalformed'' "${TMPDIR:-/tmp}/bq03a.out" && go test -run ''^TestAssessmentContradictory$'' -v ./... > "${TMPDIR:-/tmp}/bq03b.out" 2>&1 && grep -q -F -- ''--- PASS: TestAssessmentContradictory'' "${TMPDIR:-/tmp}/bq03b.out" && go test -run ''^TestAssessmentLegacyNotAssessed$'' -v ./... > "${TMPDIR:-/tmp}/bq03c.out" 2>&1 && grep -q -F -- ''--- PASS: TestAssessmentLegacyNotAssessed'' "${TMPDIR:-/tmp}/bq03c.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a missing test fails the row instead of passing vacuously
+  - id: "2"
+    class: host
+    run: cd statusgen && go test ./... -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: existing graph, generator and requirement outcome semantics preserved
+  - id: "90"
+    class: host
+    run: statusgen --root . --consumers --brief brief-quality/03
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: on the implementation branch after dispositions are updated to match the actual diff; inherited/out-of-scope claims remain explicitly unchecked
 ---
 
 # Brief 03 — Extend brief parsing, lint and templates with six dimensions
@@ -65,11 +94,6 @@ layering: Extend existing tools; pure assessment/reduction rules in qualgen/brie
 
 Run from the repository root unless the command changes directory. Proposed test names are deliverables, not claims that tests exist today. Doc-only checks establish presence; review owns semantic adequacy.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check +flow | `cd statusgen && go test -run '^TestAssessmentMalformed$' -v ./... > "${TMPDIR:-/tmp}/bq03a.out" 2>&1 && grep -q -F -- '--- PASS: TestAssessmentMalformed' "${TMPDIR:-/tmp}/bq03a.out" && go test -run '^TestAssessmentContradictory$' -v ./... > "${TMPDIR:-/tmp}/bq03b.out" 2>&1 && grep -q -F -- '--- PASS: TestAssessmentContradictory' "${TMPDIR:-/tmp}/bq03b.out" && go test -run '^TestAssessmentLegacyNotAssessed$' -v ./... > "${TMPDIR:-/tmp}/bq03c.out" 2>&1 && grep -q -F -- '--- PASS: TestAssessmentLegacyNotAssessed' "${TMPDIR:-/tmp}/bq03c.out"` | exit 0; a missing test fails the row instead of passing vacuously |
-| 2 | check | `cd statusgen && go test ./... -count=1` | exit 0; existing graph, generator and requirement outcome semantics preserved |
-| 90 | check | `statusgen --root . --consumers --brief brief-quality/03` | exit 0 on the implementation branch after dispositions are updated to match the actual diff; inherited/out-of-scope claims remain explicitly unchecked |
 
 ## Pre-mortem
 

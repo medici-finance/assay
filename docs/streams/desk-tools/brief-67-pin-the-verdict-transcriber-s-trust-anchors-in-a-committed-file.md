@@ -38,12 +38,66 @@ exec-tier: strong
 exec-tier-why: "It changes the input of a trust control, must fail closed on every missing, malformed or disagreeing anchor, and the file read, the equality check and the fallback must agree on one normal form."
 domain: complicated
 consumers:
-  - "statusgen/rosterconfig.go: follow-up desk-tools/67 (this brief; scanReadRawConfig gains the committed-file read ahead of the Actions environment read for the CI class)"
-  - "statusgen/transcribeverdict.go: follow-up desk-tools/67 (this brief; the transcriber's three anchor reads go through the one pinned reader and refuse on a disagreement)"
-  - "statusgen/main.go: follow-up desk-tools/67 (this brief; the --pubkey flag is checked against the pinned key when the file exists)"
+  - "statusgen/tree/config.go: follow-up desk-tools/67 (this brief; the reader of the roster gains the committed-file read ahead of the Actions environment read for the CI class)"
+  - "statusgen/intake: follow-up desk-tools/67 (this brief; the transcriber's three anchor reads go through the one pinned reader and refuse on a disagreement)"
+  - "statusgen/cli/intake.go: follow-up desk-tools/67 (this brief; the --pubkey flag is checked against the pinned key when the file exists)"
   - "docs/contracts.md: follow-up desk-tools/67 (this brief; gains a section naming the file and the precedence, as the planned transcriber configuration contract)"
-  - "statusgen/evaluation/witness.go: out-of-scope (the witness record binds a verdict's outcome, not the transcriber's anchors)"
+  - "statusgen/evaluation/witness_json.go: out-of-scope (the witness record binds a verdict's outcome, not the transcriber's anchors)"
   - "the other roster entries (trusted logins, the remaining bot slugs): out-of-scope (they stay as Actions configuration, the residual this brief does not claim to close)"
+files:
+    - statusgen/tree/config.go
+    - statusgen/intake/
+    - statusgen/cli/intake.go
+    - docs/contracts.md
+    - docs/streams/desk-tools/brief-30-verify-desk-landing-by-verdict-issue.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, risk-bearing]
+    run: 'test -f statusgen/trustanchors_test.go && L=$(mktemp) && cd statusgen && go test . -run ''^TestTrustAnchors'' -count=1 -v > "$L" 2>&1 && grep -F -e ''--- PASS: TestTrustAnchorsFileWins '' "$L" && grep -F -e ''--- PASS: TestTrustAnchorsEnvFallback '' "$L" && grep -F -e ''--- PASS: TestTrustAnchorsDisagreeRefuses '' "$L" && grep -F -e ''--- PASS: TestTrustAnchorsMalformedRefuses '' "$L" && grep -F -e ''--- PASS: TestTrustAnchorsUnsetCopyAgrees '' "$L" && grep -F -e ''--- PASS: TestTrustAnchorsKeyFormsEqual '' "$L" && grep -F -e ''--- PASS: TestTrustAnchorsFlagDisagreeRefuses '' "$L" && grep -F -e ''--- PASS: TestTrustAnchorsSourceLine '' "$L" && ! grep -F -e ''--- FAIL'' "$L"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: risk-bearing; the file is the source when present, the environment is read when it is absent and the source line says so, a differing Actions copy refuses and names the anchor, an unset copy and an equal copy do not, a PEM string and a base64-of-PEM value for one key compare equal, and a differing `--pubkey` refuses. The log is a fresh `mktemp` file and every grep runs only after the suite passed, so a red suite or a stale log fails the row. Red at the delivery base (no such test file)
+  - id: "2"
+    class: ci
+    tags: [neighbour, risk-bearing]
+    run: cd statusgen && GOWORK=off go test ./intake ./tree ./cli -run '^(TestVerdict|TestSettingsOfTheRoster|TestRosterVectors|TestEvidenceVerdict|TestASignedVerdictVerifies)$' -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestVerdict \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestSettingsOfTheRoster \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestRosterVectors \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestEvidenceVerdict \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestASignedVerdictVerifies \('}
+    text: The existing tests of the transcriber, the roster and the verdicts pass unchanged beside the new reader, so a repository with no pinned file behaves as before
+  - id: "3"
+    class: ci
+    tags: [mutation, risk-bearing]
+    run: 'T=$(mktemp -d) && (cd tools/desk && go build -o "$T/muhar" ./cmd/muhar) && cd statusgen && "$T/muhar" -spec trustanchors-mutations.json -j 4 > "$T/out" 2>&1; rc=$?; L=$(tail -1 "$T/out"); echo "$L"; [ $rc -eq 0 ] && grep -F -e ''positive control CAUGHT'' "$T/out" && [ "$L" = ''Totals: 5 caught, 0 NOT CAUGHT, 0 could-not-mutate.'' ]'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: risk-bearing; the five mutants (file ignored, disagreement skipped, environment copy preferred over the file, key forms compared as text, flag skipped) and the positive control are caught, so each fail-closed rule has a test that fires. Red at the delivery base (no spec)
+  - id: "4"
+    class: host
+    tags: [dereference, risk-bearing]
+    env: service:trust-anchors:ASSAY_TEST_ANCHORS_FILE
+    run: f="HEAD:${ASSAY_TEST_ANCHORS_FILE:?path of the pinned anchors file, from the root of this repository, as the recorded answer to the question of this brief names it}" && git cat-file -e "$f" && c=$(git show "$f") && for a in ASSAY_BLESS_LOGIN ASSAY_VERIFIER_PUBKEY ASSAY_TRUSTED_BOT_SLUGS; do echo "$a=$(printf '%s\n' "$c" | grep -c -e "^$a=")"; done && echo "private-keys=$(printf '%s\n' "$c" | grep -c -e "PRIVATE KEY")"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: ASSAY_BLESS_LOGIN=1}
+      - {kind: lines, op: contains, value: ASSAY_VERIFIER_PUBKEY=1}
+      - {kind: lines, op: contains, value: ASSAY_TRUSTED_BOT_SLUGS=1}
+      - {kind: lines, op: contains, value: private-keys=0}
+    text: risk-bearing; the committed file carries each of the three anchors exactly once and no private key. `PINNED_FILE` is the path the answer names, set by the verifier from the recorded answer; the row re-baselines under rule 14 once the answer is recorded
+  - id: "5"
+    class: host
+    tags: [flow, dereference, risk-bearing]
+    run: 'p=docs/streams/desk-tools/brief-67-pin-the-verdict-transcriber-s-trust-anchors-in-a-committed-file.md; echo "follow-ups=$(grep -c -e ''[:] follow-up '' "$p")"; o=$(statusgen --root . --consumers --brief desk-tools/67 --delivery "${ASSAY_DELIVERY_SHA:?no delivery yet}" --base "${ASSAY_DELIVERY_BASE_SHA:?no delivery yet}" 2>&1); printf ''%s\n'' "$o" | grep ''^summary: '''
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: follow-ups=0}
+      - {kind: stdout, op: regex, value: '(?m)^summary: [1-9][0-9]* corroborated, 0 disproved, 2 unchecked,'}
+    text: The summary reads `0 disproved, 2 unchecked`. The two unchecked entries are the `out-of-scope` consumers (the reader of witness records in statusgen/evaluation, and the other roster entries), which the tool leaves to the reviewer; every other consumer is in the change that delivers this brief. Before the delivery the consumers still read follow-up
 ---
 
 # Brief 67 — Pin the verdict transcriber's trust anchors in a committed file
@@ -56,9 +110,9 @@ consumers:
 ## Context
 
 files:
-- `statusgen/rosterconfig.go` — `scanReadRawConfig`, `scanRosterReadKeys`, the `ASSAY_BLESS_LOGIN` parse
-- `statusgen/transcribeverdict.go` — `verdictPubkeyVar`, `verdictResolvePubkey`, `verdictVerifierIdentity`, `transcribeVerdictEnactmentGate`, `runTranscribeVerdict`
-- `statusgen/main.go` — the `--pubkey` flag
+- `statusgen/tree/config.go` (when this was written `statusgen/rosterconfig.go`) — `scanReadRawConfig`, `scanRosterReadKeys`, the `ASSAY_BLESS_LOGIN` parse
+- `statusgen/intake/`, `statusgen/cli/intake.go` (when this was written `statusgen/transcribeverdict.go`) — `verdictPubkeyVar`, `verdictResolvePubkey`, `verdictVerifierIdentity`, `transcribeVerdictEnactmentGate`, `runTranscribeVerdict`
+- `statusgen/cli/intake.go` — the `--pubkey` flag
 - `docs/contracts.md` — the destination (Task step 8) for the transcriber's configuration contract, which does not exist today
 - `docs/streams/desk-tools/brief-30-verify-desk-landing-by-verdict-issue.md` — the accepted residual
 - **add** — `statusgen/trustanchors.go` (planned), `statusgen/trustanchors_test.go` (planned), `statusgen/trustanchors-mutations.json` (planned)
@@ -224,13 +278,6 @@ Every row is risk-bearing, and rows 1 and 3 red at the delivery base, where the 
 the mutation spec do not exist. The verifier records them with `verifyrun --fail-first` against
 the parent of the delivering merge.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow | `test -f statusgen/trustanchors_test.go && L=$(mktemp) && cd statusgen && go test . -run '^TestTrustAnchors' -count=1 -v > "$L" 2>&1 && grep -F -e '--- PASS: TestTrustAnchorsFileWins ' "$L" && grep -F -e '--- PASS: TestTrustAnchorsEnvFallback ' "$L" && grep -F -e '--- PASS: TestTrustAnchorsDisagreeRefuses ' "$L" && grep -F -e '--- PASS: TestTrustAnchorsMalformedRefuses ' "$L" && grep -F -e '--- PASS: TestTrustAnchorsUnsetCopyAgrees ' "$L" && grep -F -e '--- PASS: TestTrustAnchorsKeyFormsEqual ' "$L" && grep -F -e '--- PASS: TestTrustAnchorsFlagDisagreeRefuses ' "$L" && grep -F -e '--- PASS: TestTrustAnchorsSourceLine ' "$L" && ! grep -F -e '--- FAIL' "$L"` | exit 0; risk-bearing; the file is the source when present, the environment is read when it is absent and the source line says so, a differing Actions copy refuses and names the anchor, an unset copy and an equal copy do not, a PEM string and a base64-of-PEM value for one key compare equal, and a differing `--pubkey` refuses. The log is a fresh `mktemp` file and every grep runs only after the suite passed, so a red suite or a stale log fails the row. Red at the delivery base (no such test file) |
-| 2 | check:ci +neighbour | `L=$(mktemp) && cd statusgen && go test . -run 'TranscribeVerdict' -count=1 -v > "$L" 2>&1 && grep -q -F -e '--- PASS' "$L" && ! grep -F -e '--- FAIL' "$L" && go test . -run 'Roster' -count=1 -v > "$L" 2>&1 && grep -q -F -e '--- PASS' "$L" && ! grep -F -e '--- FAIL' "$L" && go test . -run 'Verdict' -count=1 -v > "$L" 2>&1 && grep -q -F -e '--- PASS' "$L" && ! grep -F -e '--- FAIL' "$L"` | exit 0; risk-bearing; the existing transcriber, roster and verdict suites each run at least one passing test and none fails, unchanged beside the new reader, so a repository with no pinned file behaves as before. Every link is chained with `&&` into a fresh `mktemp` log |
-| 3 | check:ci +mutation | `T=$(mktemp -d) && (cd tools/desk && go build -o "$T/muhar" ./cmd/muhar) && cd statusgen && "$T/muhar" -spec trustanchors-mutations.json -j 4 > "$T/out" 2>&1; rc=$?; L=$(tail -1 "$T/out"); echo "$L"; [ $rc -eq 0 ] && grep -F -e 'positive control CAUGHT' "$T/out" && [ "$L" = 'Totals: 5 caught, 0 NOT CAUGHT, 0 could-not-mutate.' ]` | exit 0; risk-bearing; the five mutants (file ignored, disagreement skipped, environment copy preferred over the file, key forms compared as text, flag skipped) and the positive control are caught, so each fail-closed rule has a test that fires. Red at the delivery base (no spec) |
-| 4 | check +dereference | `test -n "${PINNED_FILE:-}" && test -f "$PINNED_FILE" && [ "$(grep -c -e '^ASSAY_BLESS_LOGIN=' "$PINNED_FILE")" = 1 ] && [ "$(grep -c -e '^ASSAY_VERIFIER_PUBKEY=' "$PINNED_FILE")" = 1 ] && [ "$(grep -c -e '^ASSAY_TRUSTED_BOT_SLUGS=' "$PINNED_FILE")" = 1 ] && ! grep -q -e 'PRIVATE KEY' "$PINNED_FILE"` | exit 0; risk-bearing; the committed file carries each of the three anchors exactly once and no private key. `PINNED_FILE` is the path the answer names, set by the verifier from the recorded answer; the row re-baselines under rule 14 once the answer is recorded |
-| 5 | check +flow +dereference | `test -n "${DELIVERY_HEAD:-}" && test -n "${DELIVERY_BASE:-}" && ! grep -q -e '[:] follow-up ' docs/streams/desk-tools/brief-67-pin-the-verdict-transcriber-s-trust-anchors-in-a-committed-file.md && o=$(mktemp) && statusgen --root . --consumers --brief desk-tools/67 --delivery "$DELIVERY_HEAD" --base "$DELIVERY_BASE" > "$o" 2>&1; grep -F -e ' 0 disproved, 2 unchecked' "$o"` | exit 0; risk-bearing; the summary reads `0 disproved, 2 unchecked`. The two unchecked entries are the `out-of-scope` consumers (`statusgen/evaluation/witness.go` and the other roster entries), which the tool leaves to the reviewer; every other consumer is in the delivering diff. Red at the delivery base: the consumers still read follow-up |
 
 ## Threat model and detection
 

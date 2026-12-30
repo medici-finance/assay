@@ -40,7 +40,7 @@ func crossVerifierFixture(t *testing.T) (source, tracking, brief string) {
 func TestCrossVerifierClaimsTracking(t *testing.T) {
 	source, tracking, brief := crossVerifierFixture(t)
 	o := dispatchOpts{root: source, claimRoot: tracking, repo: "example-org/source", brief: brief,
-		model: "gpt-6-astra", tier: "strong", kit: "verifier", item: "sample/01", dryRun: true,
+		model: "gpt-6-astra", tier: "any", kit: "verifier", item: "sample/01", dryRun: true,
 		promptFile: filepath.Join(t.TempDir(), "preview.md")}
 	var err error
 	out := captureStdout(t, func() { err = dispatch(o) })
@@ -91,7 +91,7 @@ func TestCrossMismatchNamesRepo(t *testing.T) {
 	_ = source
 	for _, root := range []string{tracking, source} {
 		o := dispatchOpts{root: root, claimRoot: tracking, repo: "example-org/tracking", brief: brief,
-			model: "gpt-6-astra", tier: "strong", kit: "verifier", item: "sample/01", dryRun: true,
+			model: "gpt-6-astra", tier: "any", kit: "verifier", item: "sample/01", dryRun: true,
 			promptFile: filepath.Join(t.TempDir(), "preview.md")}
 		err := dispatch(o)
 		if !deskkit.IsRefused(err) {

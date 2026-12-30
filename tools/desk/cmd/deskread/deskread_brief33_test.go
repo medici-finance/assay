@@ -84,7 +84,7 @@ func (f *recForge) ListChanges(repo deskkit.ForgeRepo, states deskkit.ChangeStat
 	return &deskkit.ChangeList{Changes: []deskkit.ChangeRef{
 		{Number: 21, State: "MERGED", HeadSHA: "abc", HeadRef: "feat/x", Title: "t", Body: "Brief: x",
 			MergedAt: "2026-09-04T00:00:00Z", UpdatedAt: "2026-09-05T00:00:00Z", Author: deskkit.Account{Login: "example-app[bot]", ID: 300000001, Type: "Bot"},
-			BaseRef: "main", CrossRepo: deskkit.CrossRepoFork},
+			BaseRef: "main", CrossRepo: deskkit.CrossRepoFork, MergeCommitSHA: "m3rg3"},
 	}, Incomplete: false, PageCap: 5}, nil
 }
 
@@ -249,8 +249,8 @@ func TestDeskreadNewKindsRoundTrip(t *testing.T) {
 			t.Fatalf("changes = %+v", r.Changes)
 		}
 		c := r.Changes[0]
-		if c.Author == nil || c.Author.Type != "Bot" || c.BaseRef != "main" || c.CrossRepo != deskkit.CrossRepoFork || c.HeadRepo != "" || c.Body != "Brief: x" || c.UpdatedAt != "2026-09-05T00:00:00Z" {
-			t.Errorf("change = %+v, want author type, base, fork facts, body; empty headRepo stays empty", c)
+		if c.Author == nil || c.Author.Type != "Bot" || c.BaseRef != "main" || c.CrossRepo != deskkit.CrossRepoFork || c.HeadRepo != "" || c.Body != "Brief: x" || c.UpdatedAt != "2026-09-05T00:00:00Z" || c.MergeCommitSHA != "m3rg3" {
+			t.Errorf("change = %+v, want author type, base, fork facts, body, merge commit; empty headRepo stays empty", c)
 		}
 		if r.Incomplete == nil || *r.Incomplete || r.PageCap != 5 {
 			t.Errorf("incomplete/pageCap = %v/%d, want an explicit false and 5", r.Incomplete, r.PageCap)
@@ -261,6 +261,19 @@ func TestDeskreadNewKindsRoundTrip(t *testing.T) {
 		calls := f.recorded()
 		if len(calls) != 2 || calls[0].Detail != fmt.Sprintf("%+v", deskkit.ChangeStates{Merged: true}) {
 			t.Errorf("calls = %+v, want ListChanges(merged only)", calls)
+		}
+	})
+
+	t.Run("changes in each state", func(t *testing.T) {
+		for word, want := range map[string]deskkit.ChangeStates{
+			"open": {Open: true}, "merged": {Merged: true}, "closed": {Closed: true},
+			"all": {Open: true, Merged: true, Closed: true},
+		} {
+			f := stubRec(t)
+			_, code, _ := runEnvelope(t, "changes", "--repo", "example-org/alpha", "--state", word)
+			if calls := f.recorded(); code != deskkit.ExitOK || len(calls) != 1 || calls[0].Detail != fmt.Sprintf("%+v", want) {
+				t.Errorf("%s: exit=%d calls=%+v, want %+v", word, code, calls, want)
+			}
 		}
 	})
 
@@ -400,7 +413,6 @@ func TestDeskreadNewKindsAddressingRefusals(t *testing.T) {
 		{"issue-list two --state", []string{"issue-list", "--repo", "example-org/alpha", "--state", "open", "--state", "all"}},
 		{"changes with no --state", []string{"changes", "--repo", "example-org/alpha"}},
 		{"changes unknown --state", []string{"changes", "--repo", "example-org/alpha", "--state", "bogus"}},
-		{"changes an issue state", []string{"changes", "--repo", "example-org/alpha", "--state", "open"}},
 		{"changes with --label", []string{"changes", "--repo", "example-org/alpha", "--state", "merged", "--label", "x"}},
 		{"changes with --change", []string{"changes", "--change", "example-org/alpha#1", "--state", "all"}},
 		{"default-branch with --state", []string{"default-branch", "--repo", "example-org/alpha", "--state", "all"}},
