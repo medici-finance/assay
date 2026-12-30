@@ -313,7 +313,7 @@ func readStream(src source, dir string) (*Stream, []row, error) {
 	s.Priority, s.Track, s.External = strings.ToUpper(f.str("priority")), f.word("track"), f.str("external")
 	s.Tiering, s.Theme, s.Owner = f.str("tiering"), f.str("theme"), f.str("owner")
 	s.Board, s.Spec, s.Traced = f.str("board"), f.str("spec"), f.flag("traced")
-	s.Marked = strings.Contains(body, "<!-- statusgen:briefs:begin -->") && strings.Contains(body, "<!-- statusgen:briefs:end -->")
+	s.Marked = strings.Contains(body, BoardBegin) && strings.Contains(body, BoardEnd)
 	s.Issues, s.MaxConcurrent = f.list("issues"), f.num("max-concurrent")
 	s.Meta, s.Extra = f.m, maps.Clone(f.m)
 	for _, k := range []string{"stream", "status", "priority", "track", "issues", "external", "tiering",

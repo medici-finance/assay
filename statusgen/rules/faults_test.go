@@ -83,6 +83,15 @@ var everySaying = []saying{
 	{"over the limit as before", true, func(t *tree.Tree) { t.Streams[1].Status, t.Base.Streams[1].Status = "active", "active" }, "stream-cap docs/streams cap"},
 	{"over the limit now", true, func(t *tree.Tree) { t.Streams[1].Status, t.Streams[1].Spec = "active", "docs/spec.md" }, "stream-cap-new " + beta + " cap"},
 	{"a stream without a spec", true, func(t *tree.Tree) { t.Streams[1].Status, t.Config.StreamCap = "active", 2 }, "stream-source " + beta + " spec | names the spec it carries out"},
+	{"a stream of scanned issues", true, func(t *tree.Tree) {
+		t.Streams[1].Status, t.Config.StreamCap = "active", 2
+		t.Streams[1].Briefs = []*tree.Brief{{ID: "beta/issue-7", Path: "docs/streams/beta/issue-7.md", Stream: t.Streams[1], Placeholder: true, State: fact.State{Status: fact.Todo}}}
+	}, ""},
+	{"a stream of a scanned issue and a brief", true, func(t *tree.Tree) {
+		t.Streams[1].Status, t.Config.StreamCap = "active", 2
+		t.Streams[1].Briefs = append(t.Streams[1].Briefs, &tree.Brief{ID: "beta/issue-7", Path: "docs/streams/beta/issue-7.md", Stream: t.Streams[1], Placeholder: true, State: fact.State{Status: fact.Todo}},
+			&tree.Brief{ID: "beta/09", Path: "docs/streams/beta/brief-09-x.md", Stream: t.Streams[1], State: fact.State{Status: fact.Todo}})
+	}, "stream-source " + beta + " spec | names the spec it carries out"},
 	{"a stream of a spec that is lost", true, func(t *tree.Tree) {
 		t.Streams[1].Status, t.Streams[1].Spec, t.Config.StreamCap = "active", "docs/lost.md", 2
 	}, "stream-source " + beta + " spec | was not found"},

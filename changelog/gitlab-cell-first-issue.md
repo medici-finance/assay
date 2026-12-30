@@ -1,0 +1,7 @@
+### Fixed
+- A new repository's first issue scan no longer writes a stream that `statusgen --lint` refuses. Where the repository keeps records, the scan makes the `issue-loop` stream one of records with a generated board, and an active stream of scanned issues needs no `spec:`, because each issue is its own spec. Before, the only way past lint was to park the stream, and parked work is never handed out.
+- `deskgitlab` and `deskfleet` create the `issue-loop` and `intake-loop` GitLab accounts as Developer with `api` and `write_repository`, as `docs/adopting-assay-gitlab.md` already said. As Reporter they could not push the branch of their first merge request. Raise the two existing accounts by hand: re-running the provisioner is not needed.
+- `cellctl` gives `deskwt role-init` the cell's own GitLab address, so a desk of a self-hosted GitLab cell starts.
+- `cellctl up` on a `k8s` cell leaves a desk that already runs alone, and reports a desk whose process did not start as failed. It opened a second desk for the same role, and called every role up after two seconds.
+- `cellctl check` on a `k8s` cell reports a missing `/opt/desk-tools/bin/deskclaim-ref` and a `/usr/bin/git` older than 2.46. Both stop the first dispatch of a desk that booted green.
+- The verify desk's resync guard takes `https://<host>:443/…` and `https://<host>/…` as one origin. `deskwt` writes the port, so the guard stopped every resync on a checkout without it.
