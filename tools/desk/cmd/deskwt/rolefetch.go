@@ -81,7 +81,8 @@ func fetchRoleHTTPS(dir, role, origin, username, path string) error {
 	for _, entry := range os.Environ() {
 		key, _, _ := strings.Cut(entry, "=")
 		key = strings.ToUpper(key)
-		if key == "HOME" || key == "USERPROFILE" || key == "XDG_CONFIG_HOME" || key == "NETRC" || strings.HasPrefix(key, "GIT_CONFIG") {
+		if key == "HOME" || key == "USERPROFILE" || key == "XDG_CONFIG_HOME" || key == "NETRC" || strings.HasPrefix(key, "GIT_CONFIG") ||
+			key == "GIT_TRACE_CURL" || key == "GIT_CURL_VERBOSE" { // these print a gateway's header, and an error repeats it
 			continue
 		}
 		env = append(env, entry)

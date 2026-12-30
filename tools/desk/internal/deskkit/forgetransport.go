@@ -16,7 +16,11 @@ package deskkit
 // or a non-2xx it maps to a ForgeAPIError. It is never applied to the CI workflow-token
 // backend (ReadOnlyForgeForCIToken) or to the GitLab backend.
 
-import "net/http"
+import (
+	"net/http"
+
+	"github.com/medici-finance/assay/gitcore"
+)
 
 // GitHubTransportWrapper wraps the base round-tripper a resolved GitHub backend sends
 // through and returns the one it should use instead.
@@ -84,6 +88,16 @@ func countRoundTrips(rt http.RoundTripper) http.RoundTripper {
 		return rt
 	}
 	return countingTransport{next: rt}
+}
+
+// gatewayTransport adds the header of a gateway in front of GitLab. A transport already counting
+// stays recognisable as one, so countRoundTrips does not count it again.
+func gatewayTransport(rt http.RoundTripper) http.RoundTripper {
+	switch rt.(type) {
+	case countingTransport, countedTransport:
+		return countedTransport{next: gitcore.GatewayTransport(rt)}
+	}
+	return gitcore.GatewayTransport(rt)
 }
 
 // countingClient returns a COPY of c whose transport counts round-trips (a fresh client on

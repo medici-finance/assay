@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"unicode"
 
 	format "github.com/go-git/go-git/v5/plumbing/format/config"
 )
@@ -57,11 +58,11 @@ type gatewayTransport struct {
 
 func (t *gatewayTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	if add := matchGateway(t.headers, r.URL); len(add) > 0 {
-		// A copy: net/http carries the original's headers to wherever a redirect leads.
-		r = r.Clone(r.Context())
+		own := r.Header
+		r = r.Clone(r.Context()) // a RoundTripper must not change its request
 		for _, h := range add {
-			if len(r.Header.Values(h.Name)) == 0 {
-				r.Header.Set(h.Name, h.Value)
+			if len(own.Values(h.Name)) == 0 {
+				r.Header.Add(h.Name, h.Value)
 			}
 		}
 	}
@@ -99,7 +100,7 @@ func readGatewayHeaders() (out []GatewayHeader) {
 		}
 		cfg := format.New()
 		if format.NewDecoder(bytes.NewReader(text)).Decode(cfg) != nil {
-			continue // Git refuses this file too, and says why
+			continue // Git reads some files that this refuses, such as one with a [branch.name] section
 		}
 		for _, sub := range cfg.Section("http").Subsections {
 			u, err := url.Parse(sub.Name)
@@ -113,7 +114,10 @@ func readGatewayHeaders() (out []GatewayHeader) {
 				}
 				name, value, _ := strings.Cut(line, ":")
 				name, value = strings.TrimSpace(name), strings.TrimSpace(value)
-				if name != "" && value != "" && !slices.Contains(identityHeaders, strings.ToLower(name)) {
+				if strings.ContainsFunc(name+value, unicode.IsControl) { // a line break would hide a second header
+					continue
+				}
+				if name != "" && value != "" && !slices.Contains(identityHeaders, strings.ReplaceAll(strings.ToLower(name), "_", "-")) {
 					out = append(out, GatewayHeader{name, value, httpsHost(u)})
 				}
 			}

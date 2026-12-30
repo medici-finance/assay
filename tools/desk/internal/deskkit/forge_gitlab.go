@@ -22,7 +22,6 @@ import (
 
 	"github.com/medici-finance/assay/forgeread/adapters"
 	glissues "github.com/medici-finance/assay/forgeread/adapters/gitlab"
-	"github.com/medici-finance/assay/gitcore"
 )
 
 // forge_gitlab.go — the GitLab implementation of Forge, seated on the OFFICIAL GitLab Go
@@ -195,7 +194,7 @@ func gitlabNoRedirectClient(base *http.Client) *http.Client {
 	// boundedCopy: a zero Timeout is no deadline, so every GitLab call is bounded like the GitHub
 	// backend's (ForgeRequestTimeout) and a stalled forge cannot hold a desk write verb's audit lock.
 	c := boundedCopy(base)
-	c.Transport = gitcore.GatewayTransport(c.Transport) // the header of a gateway in front of GitLab
+	c.Transport = gatewayTransport(c.Transport)
 	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	return c
 }

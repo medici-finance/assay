@@ -138,7 +138,12 @@ Git, `cellctl`, `deskgitlab`, `deskfleet` and the other desk tools then send it 
 address and to no other. A house cell links your `~/.gitconfig`, so its desks send it too. The
 key is stored in that file as plain text.
 
+- Give the address of the whole host, with no path and no user name. Git also accepts
+  `https://gitlab.example.com/group/`, but the desk tools ignore it without a message.
 - Put it in `~/.gitconfig` itself: the desk tools do not follow an `include`.
+- If Git gets through and the desk tools do not, look for an old-style section such as
+  `[branch.main]` in that file. Git reads it, but the desk tools then skip the whole file.
+- `GIT_CONFIG_GLOBAL=/dev/null` hides the setting from Git, but not from the desk tools.
 - The desk tools ignore a header that says who is asking, such as `Authorization` or
   `PRIVATE-TOKEN`. A desk acts as its own role only.
 - A peer cell refuses it, because it takes no HTTP header from Git configuration. Container

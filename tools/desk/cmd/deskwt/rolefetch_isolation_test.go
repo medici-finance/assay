@@ -91,6 +91,7 @@ func TestRoleFetchCredentialIsolation(t *testing.T) {
 			case "gateway":
 				mustGit(t, work, "config", "--global", "http."+srv.URL+"/.extraHeader", "X-Key: k")
 				mustGit(t, work, "config", "--global", "--add", "http."+srv.URL+"/.extraHeader", "Authorization: Basic YW1iaWVudDpwdWJsaWM=")
+				mustGit(t, work, "config", "--global", "--add", "http."+srv.URL+"/.extraHeader", "X-Two: 2\nAuthorization: Basic YW1iaWVudDpwdWJsaWM=")
 			case "header-env":
 				t.Setenv("GIT_CONFIG_COUNT", "1")
 				t.Setenv("GIT_CONFIG_KEY_0", "http."+srv.URL+".extraHeader")
