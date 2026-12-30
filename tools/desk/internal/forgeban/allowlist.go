@@ -91,7 +91,10 @@ type Allowance struct {
 // PR-state read onto GetPullRequest and the R-5 sign-off read onto ListCommentsTyped — through
 // a token minted for the repository's installation, and DELETED its runGH reach-around in the same change, so its
 // permit came off and the ceiling went down with it.
-const allowedInvocationCeiling = 6
+//
+// 7 = cmd/deskinbox/merge.go::driverLogin::gh, the driver's own login for `deskinbox merge`. No other
+// permit is authorized by that raise.
+const allowedInvocationCeiling = 7
 
 // AllowedInvocations permits a resolved forge-CLI invocation at a named call site. TARGET: 0.
 var AllowedInvocations = []Allowance{
@@ -134,6 +137,14 @@ var AllowedInvocations = []Allowance{
 			"token, so routing its writes through the seam is a token-custody decision.",
 	},
 	{
+		Key: "cmd/deskinbox/merge.go::driverLogin::gh",
+		Reason: "TODO(forge-surface): `gh auth token` READS the driver's own stored login, for the one program that merges under his " +
+			"name and only at his word. A minted App token is exactly what must not be able to do that, so there " +
+			"is no Forge method this could move to. The merge itself stays inside that command for the same " +
+			"reason: as an enumerated op it would hand every desk tool the ability to merge. Retires if this " +
+			"command is removed or gets the driver's login in another way.",
+	},
+	{
 		Key: "cmd/deskpushguard/main.go::fetchPR::gh",
 		Reason: "TODO(forge-surface): `pr view <branch> --json state,number` resolves a PR from a BRANCH NAME. " +
 			"No enumerated op does that — every read on the interface is keyed by number. Needs a typed " +
@@ -169,6 +180,11 @@ var UnresolvedArgv = []Allowance{
 	{
 		Key:    "internal/confinement/command.go::Scope.Command::<unresolved>",
 		Reason: "LookPath resolves a local payload before constructing the platform sandbox arguments. The lookup starts no process and does not certify the payload.",
+	},
+	{
+		Key: "cmd/desktrain/hold.go::held::<unresolved>",
+		Reason: "the reader of the standing orders (internal/orders/check), which the workflow builds from the same checkout and names " +
+			"with --orders-check. It is no forge CLI: it reads this one repository through deskkit's read-only CI backend.",
 	},
 	{Key: "cmd/cellctl/comms_repin.go::probeCodex::<unresolved>", Reason: "The Codex executable resolved from PATH is hashed and queried with --version to pin the contained reader. It is a local harness version probe, not a forge CLI; no inference or authentication command is invoked."},
 	{

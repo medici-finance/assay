@@ -74,7 +74,9 @@ func (r Runner) Order(ctx context.Context, req Request, image string) (Order, er
 	if err != nil {
 		return Order{}, err
 	}
-	head.main, head.branch = defaultBranch(ctx, r.Repo)
+	if head.main, head.branch, err = defaultBranch(ctx, r.Repo); err != nil {
+		return Order{}, err
+	}
 	before, err := head.firstParent(ctx, req.Delivery)
 	if err != nil {
 		if len(req.Base) > 0 {

@@ -17,16 +17,15 @@ accepted:
   - "`deskrelease cut` is retained UNCHANGED as the manual break-glass path; its tag grammar and guards are not touched. The two workflow files land via the sanctioned staged-copy route (`ci/staged-workflows/`) and a maintainer promote, until desk-supervision/11–12 retire that route in favour of the workflow-App PR path — this record does not depend on that retirement."
 ---
 
-**Status:** proposed
+**Status:** dropped
 
-**This record is NOT approved.** No design-approval ruling has been recorded. It is proposed
-for the driver (`human:<name>`) to weigh. While it is proposed, the citing brief (iso-9001/07)
-carries status `blocked` (lifecycle-v1.md §2.0 — "MUST NOT be offered" in Next-up), not `todo`
-or `implemented`: that reader-checkable board signal, not this sentence, is what holds the brief
-until a ruling is recorded here and `decided-by` is confirmed. The staged implementation on the
-brief's PR is complete and reviewable; ratifying this record (and provisioning the release-cutter
-App, and promoting the two staged workflow files) is the human act that unblocks the move to
-`implemented`.
+Never approved, and dropped on the day the pull request that says so is merged: the release train
+(`tools/desk/README.md`, desktrain) starts releases by itself and a person approves each one in the
+`release` environment, so a second way in is not needed. The train dispatches `release.yml` with
+the workflow's own token, which this record had ruled against for two reasons. The first was that the starting identity would become the
+authorizer: `release.yml` now records the person who approved the run instead, and publishes nothing
+without one. The second was the broad `actions: write` right: one small job holds it, on main only.
+The staged `release-on-merge.yml` stays as a record and is not to be activated.
 
 ## The problem
 

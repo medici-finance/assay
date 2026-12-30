@@ -196,9 +196,16 @@ func TestRowRedactionAndOrigin(t *testing.T) {
 		}
 	}
 
-	for _, vars := range [][]string{{pgVar + "=abc"}, {pgVar + "=redacted"}, {pgVar + "=" + long, pgVar + "=" + short}} {
-		serviceSetup(t, vars...).run(t, serviceRow(pgTag, "exit 3"), fact.Unknown)
+	// The digest is of both streams as one text, so a value split over them must go too.
+	res := x.run(t, serviceRow(pgTag, "printf sample-; printf address >&2"), fact.Pass)
+	if res.Output != (runner.Outcome{Stdout: []byte("[redacted]")}).Digest() {
+		t.Errorf("the digest is of a value split over two streams: %+v", res)
 	}
+
+	for _, value := range []string{"abc", "redacted"} {
+		serviceSetup(t, pgVar+"="+value).run(t, serviceRow(pgTag, "exit 3"), fact.Held)
+	}
+	serviceSetup(t, pgVar+"="+long, pgVar+"="+short).run(t, serviceRow(pgTag, "exit 3"), fact.Unknown)
 	x.run(t, serviceRow(pgTag+","+pgVar, "exit 3"), fact.Unknown)
 }
 

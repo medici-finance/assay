@@ -282,6 +282,9 @@ func dispatch(o dispatchOpts) error {
 	if err := roleSecretPinHead(admittedHead, plan); err != nil {
 		return err
 	}
+	if err := orderAdmit(o, plan); err != nil {
+		return err
+	}
 	repo, branch, wtName := plan.repo, plan.branch, plan.wtName
 	plan.now, plan.entropy = dispatchClock, dispatchEntropy
 	role := "implement"
@@ -1409,8 +1412,8 @@ func validateCallerPreconditions(o dispatchOpts) (dispatchPlan, error) {
 				"step %s: no decision helper is available, so the human-decision gate cannot be ensured — %s. "+
 					"Dispatching a human-gated item with nothing in front of the human is the failure this "+
 					"gate exists to close, so this refuses rather than skip the gate%s. Installing desk-tools "+
-					"puts %s on PATH.",
-				stepDecisionGate, helperLocationsTried(o, decisionScriptRel, scriptsRoot), claimRootHint(o), goDecisionBinary), portErr)
+					"puts %s in %s.",
+				stepDecisionGate, helperLocationsTried(o, decisionScriptRel, scriptsRoot), claimRootHint(o), goDecisionBinary, deskkit.DefaultDeskToolsBin), portErr)
 		}
 		// A recorded ruling is parsed and its corroborating tool probed HERE, before the claim, so a
 		// line this gate cannot accept costs nothing durable (#2079).
@@ -1421,7 +1424,7 @@ func validateCallerPreconditions(o dispatchOpts) (dispatchPlan, error) {
 		if ruling != nil {
 			if _, lerr := lookPath(statusgenBinary); lerr != nil {
 				return plan, deskkit.Unverifiable(fmt.Sprintf(
-					"step %s: %s records a ruling, but %s is not on PATH, so the ruling cannot be corroborated — "+
+					"step %s: %s records a ruling, but %s cannot be started, so the ruling cannot be corroborated — "+
 						"this refuses rather than take the ruling on the brief's word. Nothing was claimed.",
 					stepDecisionGate, ruling.where(briefArg(g)), statusgenBinary), lerr)
 			}
@@ -2542,10 +2545,10 @@ var consumerHelpers = []consumerHelper{
 
 // helperLocationsTried states every location this verb looked for the consumer helper rel, for
 // a missing-helper refusal: the file under the resolved root (naming which flag chose that
-// root, and that an explicit --claim-root is authoritative) and PATH — the port that was
-// looked up, or that no port exists to look up. Locations are named in the resolver's order:
-// the PATH port first when one exists, then the file. Both refusals (the claim tool's and the
-// decision gate's) are phrased through this one function.
+// root, and that an explicit --claim-root is authoritative) and the install folder — for the port
+// that was looked up, or that no port exists to look up. The refusal ends on why the port was not
+// taken. Locations are named in the resolver's order: the port first when one exists, then the file.
+// Both refusals (the claim tool's and the decision gate's) are phrased through this one function.
 func helperLocationsTried(o dispatchOpts, rel, scriptsRoot string) string {
 	under := "under --root, since no --claim-root was given"
 	if strings.TrimSpace(o.claimRoot) != "" {
@@ -2565,7 +2568,7 @@ func helperLocationsTried(o dispatchOpts, rel, scriptsRoot string) string {
 		}
 	}
 	if port != "" {
-		return fmt.Sprintf("the pure-Go %s binary is not on PATH, and %s", port, file)
+		return fmt.Sprintf("the pure-Go %s binary cannot be started from %s (why is at the end), and %s", port, deskkit.DefaultDeskToolsBin, file)
 	}
 	return fmt.Sprintf("%s, and no pure-Go port of %s ships, so PATH holds no fallback", file, rel)
 }

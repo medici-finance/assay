@@ -17,12 +17,16 @@ import subprocess
 import sys
 import tempfile
 
-RUNS_ON = 'medici-builder-public'
+RUNS_ON = 'ubuntu-24.04'
 HERE = pathlib.Path(__file__).resolve().parent
 SCRIPT = (HERE / 'main-rerun.py').read_text(encoding='utf-8')
 ROSTER = ['GITHUB_ACTIONS', *(f'ASSAY_{k}' for k in ('BLESS_LOGIN', 'TRUSTED_LOGINS', 'TRUSTED_BOT_SLUGS', 'ALLOWED_REPOS', 'HUMAN_LOGIN_MAP', 'STRONG_MODELS', 'VERIFIER_PUBKEY', 'HOME_REPO'))]
 PLACES = [HERE.parents[1] / d / 'main-rerun.yml' for d in ('ci/staged-workflows', '.github/workflows-staged', '.github/workflows')]
 WORKFLOW = next((p for p in PLACES if p.exists()), None)
+
+FOLDER = '/opt/main-rerun'  # of root, for the programs that may make a user namespace
+
+PROFILE = 'abi <abi/4.0>, include <tunables/global> profile main-rerun ' + FOLDER + '/{bin/statusgen,unshare} flags=(unconfined) { userns, }'
 
 STATUSGEN = r'''#!/usr/bin/env python3
 import json, os, pathlib, re, sys, time
@@ -198,6 +202,29 @@ def script_cases(at, script):
     n = night(a_02=[said('1: ' + lacks.format('./tools/x.sh').replace('command not found', 'No such file or directory'), 2)] * 2)
     yield 'a script of the repository that is gone: red', n.code == 1 and '- a/02, check 1:' in n.under('Passed before and could not be run now'), n
 
+    refuses = 'every test that failed needs something that a sandbox does not give: bwrap: setting up uid map: Read-only file system (1ms)\n'
+    refused = said('1: unknown ' + refuses + 'VERIFY: UNKNOWN\n', 2)
+    n, top = night(a_02=[refused]), lambda n: n.summary.splitlines()[2]
+    yield 'tests that need what no sandbox gives, and passed there before: green, left out', n.code == 0 and '- a/02, check 1: `every test that failed needs' in n.under('Left out: they need more') and '| still pass | 3 |' in n.summary, n
+    yield 'named at the top as newly left out, with the reason and what this job does not know', top(n).startswith('**Newly left out: a/02 check 1, `every test that failed needs something') and '(passes here at ' in top(n) and 'keeps nothing from one night to the next' in top(n) and '::warning title=a/02 check 1 passed before and is left out now::' in n.out and not n.errors(), n
+    n = night(a_02=[refused], then_a_02=[refused])
+    yield 'the same, and not possible where it passed before either: left out, and not new', n.code == 0 and 'Newly' not in n.summary and '- a/02, check 1:' in n.under('Left out: they need more') and '| do not pass here, nor where they passed before | 0 |' in n.summary, n
+    yield 'the same: no warning', '::warning' not in n.out, n
+    chown = lambda folder: said('1: unknown ' + refuses.split('bwrap')[0] + f'chown /tmp/{folder}/x.sock: invalid argument (1ms)\nVERIFY: UNKNOWN\n', 2)
+    n = night(a_02=[chown('T1')], then_a_02=[chown('T2')])
+    yield 'the same in another temporary folder: not new', n.code == 0 and 'Newly' not in n.summary and '- a/02, check 1:' in n.under('Left out: they need more'), n
+    for name, then in {'was refused something else there': chown('T1'), 'fails there for another reason': said('1: fail no docker here (1ms)\nVERIFY: FAIL\n', 1), 'could not be run there for another reason': said('1: unknown Go modules could not be downloaded: x (1ms)\nVERIFY: UNKNOWN\n', 2), 'gave no answer there': said('', 1)}.items():
+        n = night(a_02=[refused], then_a_02=[then])
+        yield f'the same, and it {name}: named at the top, as nobody knows', n.code == 0 and top(n).startswith('**Newly left out: a/02 check 1, ') and '(not compared with ' in top(n), n
+    n = night(a_02=[refused], record={'kind': 'state'})
+    yield 'the same, and nobody knows where it passed: named at the top', n.code == 0 and '(no commit is known where it passed)' in top(n) and top(n).startswith('**Newly left out: a/02 check 1, '), n
+    n = night(a_02=[refused | {'sleep': 3}], minutes='0.03')
+    yield 'the same, and no time to compare: named at the top', '(not compared with ' in top(n) and top(n).startswith('**Newly left out: a/02 check 1, '), n
+    n = night(a_02=[no, no], then_a_02=[refused])
+    yield 'it fails now, and at the old commit it only lacked a sandbox: red', n.code == 1 and '- a/02, check 1: `exit: want 0, got 7 (at ' in n.under('Passed before and fail now'), n
+    n = night(a_02=[said('1: fail ' + refuses + 'VERIFY: FAIL\n', 1)] * 2)
+    yield 'the same words in a failure: red, and not left out', n.code == 1 and 'Newly' not in n.summary and '- a/02, check 1:' in n.under('Passed before and fail now'), n
+
     lie = said('1: fail exit: want 0, got 1 (1s)\n2: pass  (1s)\n2: fail no (1s)\nVERIFY: FAIL\n', 1)
     n = night(a_01=[lie, lie])
     yield 'output that looks like an answer makes that answer unknown, never a pass', n.code == 1 and '- a/01, check 2: `its answer could not be told' in n.under('Passed before and could not be run now'), n
@@ -244,17 +271,29 @@ def workflow_cases(text):
     yield 'it starts at night and by hand, and by nothing else', re.search(r'(?m)^on:\n(( +.*)?\n)*', head) and re.findall(r'(?m)^  (\w+):', head.split('\non:\n', 1)[-1].split('\npermissions:', 1)[0]) == ['schedule', 'workflow_dispatch']
     yield 'its token reads the repository and nothing else', '\npermissions:\n  contents: read\n\n' in head and code.count('permissions:') == 1 and 'write' not in code
     yield 'one job, for merged code only', re.findall(r'(?m)^  (\w+):$', jobs) == ['rerun'] and "github.ref == 'refs/heads/main'" in jobs.split('steps:')[0]
-    yield 'on its pool', re.findall(r'runs-on: (.*)', code) == [RUNS_ON]
+    yield 'on a machine that is new each time and can be told to close a check', re.findall(r'runs-on: (.*)', code) == [RUNS_ON]
     yield 'no part ends another', 'fail-fast: false' in code and 'cancel-in-progress: false' in code
     parts = [int(n) for n in re.search(r'part: \[(.*)\]', code)[1].split(',')]
     yield 'the parts are 1 to n, and each knows n', parts == list(range(1, len(parts) + 1)) and 'PART: ${{ matrix.part }}/${{ strategy.job-total }}' in last
     minutes, limit = int(re.search(r'MINUTES: "(\d+)"', code)[1]), int(re.search(r'timeout-minutes: (\d+)', code)[1])
-    yield 'the job outlives its last check and the preparation', limit >= minutes + 45 + 30
+    yield 'the job outlives its last check and the preparation, and GitHub outlives the job', minutes + 45 + 30 <= limit <= 360
     yield 'the job has the roster to give', all(re.search(rf'(?m)^          {k}: \$\{{\{{ vars\.{k}\b', code) for k in ROSTER[1:])
     yield 'no secret, and no token where checks run', 'secrets.' not in code and all('token' not in s.lower() for s in steps[2:]) and 'github.token' not in head
     yield 'a login is not left in the clone', 'actions/checkout' not in code or 'persist-credentials: false' in code
     yield 'nothing goes on after a step that failed', 'continue-on-error' not in code and not re.search(r'if: .*(always|failure|cancelled)', code) and '|| true' not in code
-    yield 'it tries first whether a check can be closed', any('unshare --user' in s and 'exit 1' in s for s in steps[:-1])
+    yield 'it tries first whether a check can be closed', any(f'if ! {FOLDER}/unshare --user --map-root-user --net --pid --mount --fork --mount-proc true; then\n' in s and 'exit 1' in s for s in steps[:-1])
+    give = next((n for n, s in enumerate(steps) if 'apparmor_parser --replace' in s), len(steps))
+    rules = re.findall(r"(?s)<<'PROFILE'\n(.*?)\n *PROFILE\n", code)
+    yield 'only these two programs may make a user namespace, in a folder of root', [r.split() for r in rules] == [PROFILE.split()] and all(re.search(rf'(?m)^ *sudo install (-D )?-o root -g root -m 0755 \S+ {FOLDER}/{f}$', code) for f in ('bin/statusgen', 'unshare')) and 'sysctl' not in code
+    yield 'root installs the two programs, writes and loads the profile, and does nothing else', [s.split()[0] for s in re.findall(r'\bsudo (.*)', code)] == ['install', 'install', 'tee', 'apparmor_parser']
+    yield 'they may before it is tried', give < next((n for n, s in enumerate(steps) if '/unshare --user' in s), -1)
+    yield 'the checks are run by that statusgen, and find it', f'--statusgen {FOLDER}/bin/statusgen' in last and f'echo {FOLDER}/bin\n' in code
+    yield 'the checks get the files of the commit: sums that the download noted are taken back, and any other change ends it', re.search(r"(?m)^ *done\n *git checkout --quiet -- '\*go\.sum'\n *git diff --stat --exit-code$", code)
+    yield 'the files are those of the commit that the run is about', re.search(r'(?m)^ *again git clone .*\\\n.*/src"\n *git -C "\$\{RUNNER_TEMP\}/src" checkout -q --detach "\$GITHUB_SHA"$', code)
+    yield 'Go is unpacked only after its checksum was compared', re.search(r'(?m)^  GO_LINUX_AMD64_SHA256: "[0-9a-f]{64}"$', head) and re.search(r'(?s)\n *set -euo pipefail\n *curl [^\n]* -o "(\S+/go\.tar\.gz)"\n *echo "\$\{GO_LINUX_AMD64_SHA256\}  \1" \| sha256sum -c -\n.*-xzf "\1"', code)
+    yield 'go compares each module with its sum, and a new sum with the database', not re.search(r'GO(NO)?SUM|GOPRIVATE|GOINSECURE|-mod(file)?=', code) and re.findall(r'GOFLAGS.*', code) == ['GOFLAGS="']
+    yield 'an action is named by its commit', all(re.fullmatch(r'[\w./-]+@[0-9a-f]{40}( #.*)?', u) for u in re.findall(r'\buses: *(.*)', code))
+    yield 'a download that breaks off is tried again', all('--retry 5 --retry-all-errors' in c for c in re.findall(r'\bcurl .*', code)) and all(c.startswith('again ') for c in re.findall(r'(?:again )?(?:git clone|go mod download)\b', code)) and all('again() {' in s for s in steps if 'again g' in s)
     yield 'the whole Go toolchain is on the path, or the sandbox hides it', re.search(r'echo "\$\{RUNNER_TEMP\}/go-toolchain/go"\n', code)
     yield 'it ends with the script', 'python3 -I .github/scripts/main-rerun.py' in last and all(f'--{f} ' in last for f in ('root', 'part', 'minutes', 'module-cache', 'build-cache'))
 
@@ -285,6 +324,11 @@ SCRIPT_BREAKS = [
     ("c.get('id') == check and ", ''), ("if (commit := last.get('commit')) and known(commit):", "if commit := last.get('commit'):"),
     (".replace('T00:00:00Z', 'T23:59:59Z')", ''), ('if landed and known(landed) and', 'if False and'), ('elif never and not still:', 'elif False:'),
     ("self.git('checkout', '-q', head, '--', *now, at=at)", 'pass'), ('(path, records(brief), REGISTER)', '(path, records(brief))'), ('shutil.rmtree(at, ignore_errors=True)', 'pass'), ('return self.ask(brief, ids, at)', 'return self.ask(brief, ids)'),
+    (" or got[i][1].startswith(REFUSED):", ':'), ("elif got[i][0] == 'held' and PATH.sub('/', before[i][1]) == PATH.sub('/', got[i][1]):", "elif got[i][0] == 'held':"), ("elif got[i][0] == 'held' and PATH.sub('/', before[i][1]) == PATH.sub('/', got[i][1]):", "elif got[i][0] == 'held' and before[i][1].startswith(REFUSED):"), ("PATH.sub('/', before[i][1]) == PATH.sub('/', got[i][1])", 'before[i][1] == got[i][1]'), ('                        refused.add(i)', '                        pass'),
+    ("elif got[i][0] == 'fail' and before[i][1].startswith(REFUSED):", 'elif False:'), (' and i not in refused]', ' and False]'), ("if result == 'held' and why.startswith(REFUSED) and", "if result == 'held' and"), ("if result == 'held' and why", 'if why'),
+    (" for i in bad if got[i][0] == 'held'}", ' for i in ()}'), (", why, 'warning')", ', why)'),
+    ('        if gone:', '        if False:'), ('text[1:1] =', 'text +='),
+    ("if r == 'unknown' and why.startswith(REFUSED)", 'if False'), ("if r == 'unknown' and why.startswith(REFUSED)", 'if why.startswith(REFUSED)'),
     (' and m[1] not in PROVIDED', ''), ("(m := MISSING.search(why))", "(m := re.search('(exit 127)', why))"), ('return got | {', 'return got or {'),
     ("shaky += [", "_ = ["), ("if result == 'pass' or why == ASKED:", "if result == 'pass':"),
     ("print(f'::stop-commands::{word}\\n{out}\\n::{word}::', flush=True)", 'print(out, flush=True)'),
@@ -298,7 +342,19 @@ WORKFLOW_BREAKS = [
     ("github.ref == 'refs/heads/main'", 'true'), (f'runs-on: {RUNS_ON}', 'runs-on: ubuntu-latest'),
     ('fail-fast: false', 'fail-fast: true'), ('part: [1, 2,', 'part: [1, 3,'), ('/${{ strategy.job-total }}', '/2'),
     ('timeout-minutes: ', 'timeout-minutes: 1 #'), ('        env:\n          TMPDIR', '        env:\n          GH_TOKEN: ${{ github.token }}\n          TMPDIR'),
-    ('unshare --user', 'true --user'), ('            echo "${RUNNER_TEMP}/go-toolchain/go"\n', ''), ('--minutes "$MINUTES"', ''),
+    ('unshare --user', 'true --user'), ('timeout-minutes: 330', 'timeout-minutes: 400'),
+    ('{bin/statusgen,unshare}', '**'), ('            userns,\n', ''), ('sudo install -D -o root -g root', 'install -D'), ('sudo install -o root -g root', 'sudo install'),
+    ('sudo apparmor_parser --replace', 'echo'), ('sudo apparmor_parser --replace /etc/apparmor.d/main-rerun', 'sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0'),
+    ('if ! /opt/main-rerun/unshare', 'if ! unshare'), ('--statusgen /opt/main-rerun/bin/statusgen', '--statusgen "${RUNNER_TEMP}/statusgen"'), ('            echo /opt/main-rerun/bin\n', ''),
+    ('          git -C "${RUNNER_TEMP}/src" checkout -q --detach "$GITHUB_SHA"\n', ''), ('--detach "$GITHUB_SHA"', '--detach origin/main'),
+    ('          echo "${GO_LINUX_AMD64_SHA256}  ${RUNNER_TEMP}/go.tar.gz" | sha256sum -c -\n', ''), (' | sha256sum -c -\n', ' | sha256sum -c - || true\n'),
+    ('            echo "GOFLAGS="\n', '            echo "GOFLAGS="\n            echo "GOSUMDB=off"\n'), ('      GOWORK: "off"\n', '      GOWORK: "off"\n      GONOSUMDB: "*"\n'), ('echo "GOFLAGS="', 'echo "GOFLAGS=-mod=mod"'), ('          go build -o', '          go build -mod=mod -o'),
+    ('          PROFILE\n', '          profile more /usr/bin/bash flags=(unconfined) {\n            userns,\n          }\n          PROFILE\n'), ('          sudo apparmor_parser', '          echo "profile more /usr/bin/bash flags=(unconfined) { userns, }" | sudo tee /etc/apparmor.d/more\n          sudo apparmor_parser'),
+    ('/opt/main-rerun/unshare\n', '/opt/main-rerun/unshare\n          sudo chmod -R a+w /opt/main-rerun\n'), (' --net --pid', ' --pid'),
+    ('    steps:\n', '    steps:\n      - uses: actions/cache@v4\n'), ('    steps:\n', '    steps:\n      - name: more\n        uses: actions/setup-go@main # v6\n'),
+    ("          git checkout --quiet -- '*go.sum'\n", ''), ('git diff --stat --exit-code', 'git diff --stat'),
+    (' --retry 5 --retry-all-errors', ''), ('again git clone', 'git clone'), ('              again go mod download', '              go mod download'), ('          again go mod download\n', '          go mod download\n'),
+    ('          again() { for n', '          once() { for n'), ('            echo "${RUNNER_TEMP}/go-toolchain/go"\n', ''), ('--minutes "$MINUTES"', ''),
     ('      - name: Run the checks again\n', '      - name: Run the checks again\n        if: always()\n'),
 ]
 

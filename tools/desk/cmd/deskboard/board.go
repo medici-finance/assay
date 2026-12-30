@@ -859,7 +859,7 @@ type reviewState struct {
 // stands" — and CI green stays the board's own CI verdict, never the citation's.
 //
 // A `Security-Review: fail` CR at head is routed to the SECURITY lane's decision instead
-// (deskkit.EvaluateSecurityBodyClearance, the one deskflip's securityBodyCRCleared runs,
+// (deskkit.EvaluateSecurityBodyClearance, the one deskkit.ClearedAtHead runs for deskflip,
 // #5092): it is cleared only by the reviewer's later security-marked reviews, never by a
 // correctness APPROVE, and a correctness CR is never cleared by a security pass. Because a
 // marked security fail can be the LAST decisive review at head — APPROVE, then the fail, then
@@ -867,7 +867,7 @@ type reviewState struct {
 // suspectNoOp; it requires instead, as rule 1 of the gate does, that the reviewer's last
 // correctness-lane APPROVED/CHANGES_REQUESTED is an APPROVED at head.
 //
-// DIFFERENCE FROM THE GATE, security lane. deskflip's securityBodyCRCleared also requires the
+// DIFFERENCE FROM THE GATE, security lane. deskkit.ClearedAtHead also requires the
 // security-verdict reduction (securityVerdictStanding) to read a pass at head; the board has
 // no such check. The two agree on outcome, because when the shared decision clears, no fail
 // follows the clearing pass, so that reduction reads a pass at head. But it leaves the reviewer filter
@@ -1982,7 +1982,8 @@ func classifyPRFrom(repo string, p prBase, snapReviews []review, haveReviews boo
 	// the allowed-repo set; (2) every PR on a public repo is unconditionally risk-classed
 	// and needs a `Security-Review: pass` at head before any flip, whatever the diff
 	// touches; (3) branch protection and a human merge — a posted verdict is not a merge,
-	// and no desk tool merges. A widened author set still cannot reach an unlisted repo,
+	// and the one desk tool that merges (`deskinbox merge`) takes only the driver's own login and
+	// marks what an unlisted author wrote. A widened author set still cannot reach an unlisted repo,
 	// still cannot flip past a failing Security-Review, and still cannot merge itself in.
 	authorTrusted := deskkit.TrustedAuthor(p.Author.Login)
 	if !authorTrusted {
@@ -2126,8 +2127,9 @@ func classifyPRFrom(repo string, p prBase, snapReviews []review, haveReviews boo
 		// It is reachable on any forge and routine on GitLab, which cannot always pin a
 		// verdict to a head and says so by leaving CommitID EMPTY rather than stamping
 		// the current sha (forge_gitlab.ReviewsAtHead: an approval carries no sha and
-		// survives a push unless the project resets approvals, so stamping it would
-		// manufacture the at-head evidence the flip gate exists to require). The empty
+		// survives a push unless the project resets approvals, so stamping one that
+		// GitLab does not date after that push would manufacture the at-head evidence
+		// the flip gate exists to require). The empty
 		// sha is therefore the CORRECT reading, not a gap to fill in the backend — it is
 		// this consumer that had no arm for it. GitLab reviewer verdicts only became
 		// visible to this reduction once the role's expected login resolved per-forge

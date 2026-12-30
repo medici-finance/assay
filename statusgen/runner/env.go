@@ -1,9 +1,12 @@
 package runner
 
 import (
+	"maps"
 	"net/url"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/medici-finance/assay/statusgen/fact"
@@ -73,6 +76,18 @@ var places = map[string][]string{
 	needs.Containers: {"DOCKER_HOST"},
 }
 
+// public reports a variable that a check asks for and that is a number, as of a pull request, or only says
+// where a thing is, like DEVENV_PGHOST. One that is named after a login or a user is neither.
+func public(name, value string) bool {
+	if needs.Login(name) {
+		return false
+	} else if needs.Input(name) && strings.Trim(value, "0123456789") == "" {
+		return true
+	}
+	_, name, _ = strings.Cut(name, "_")
+	return slices.ContainsFunc(slices.Collect(maps.Values(places)), func(names []string) bool { return slices.Contains(names, name) })
+}
+
 // inputs are the variables a check asks for. Each may say after "=" what its value is, which is
 // for the reader of the check.
 func inputs(e fact.Env) (names []string) {
@@ -88,67 +103,21 @@ func taken(names []string) []string {
 	return slices.DeleteFunc(names, func(n string) bool { return needs.Delivery(n) || strings.HasPrefix(n, needs.FolderNames) })
 }
 
-// serviceValues builds all three together: nothing enters the environment
-// without a known origin and a literal to remove from the record. A fresh
-// address replaces the caller's value, even when that value is ambiguous.
-type serviceValues struct {
-	env, hide, origins []string
-}
-
-func serviceInputs(host, declared, grants []string, fresh *string) (serviceValues, *answer) {
-	var values serviceValues
-	refuse := func(a answer) (serviceValues, *answer) { return serviceValues{}, &a }
-	for i, name := range declared {
-		if !needs.Input(name) || slices.Contains(declared[:i], name) {
-			return refuse(unknown(BlockDefinition, "cannot build the origin record for "+name))
-		}
-		var entries []string
-		origin := "inherited"
-		if fresh == nil {
-			entries = hostValues(host, name)
-		} else {
-			entries, origin = []string{*fresh}, "generated"
-		}
-		if len(entries) > 1 {
-			return refuse(unknown(BlockEnvironment, "cannot build the origin record: "+name+" is set more than once"))
-		}
-		if len(entries) == 0 || entries[0] == "" {
-			return refuse(held(BlockEnvironment, "the check declares "+name+", but this run has no value for it"))
-		}
-		if !slices.Contains(grants, name) {
-			return serviceValues{}, notGranted(name, name)
-		}
-		value := entries[0]
-		for _, part := range literals(value) {
-			if len(part) < 4 || strings.Contains("[redacted]", part) {
-				return refuse(unknown(BlockEnvironment, "cannot build the redaction set for "+name))
-			}
-			values.hide = append(values.hide, part)
-		}
-		values.origins = append(values.origins, name+"="+origin)
-		values.env = append(values.env, name+"="+value)
+// origins say where the value of each declared variable came from, and never what it is.
+func origins(declared []string, fresh bool) (out []string) {
+	from := "inherited"
+	if fresh {
+		from = "generated"
 	}
-	return values, nil
-}
-
-// Match a whole service address and any password a client might echo
-// separately. Literal replacement guards against accidents, not re-encoding.
-func literals(value string) []string {
-	parts := []string{value}
-	if u, err := url.Parse(value); err == nil && u.User != nil {
-		if password, ok := u.User.Password(); ok && password != "" {
-			parts = append(parts, password)
-			if _, encoded, found := strings.Cut(u.User.String(), ":"); found && encoded != password {
-				parts = append(parts, encoded)
-			}
-		}
+	for _, name := range declared {
+		out = append(out, name+"="+from)
 	}
-	return parts
+	return out
 }
 
 // buildEnv returns the check's environment and the values that must never be printed, or
 // why the check cannot have it.
-func buildEnv(host []string, t Traits, fill *strings.Replacer, uses []string) (env, secrets []string, no *answer) {
+func buildEnv(host []string, t Traits, fill *strings.Replacer, declared, granted, uses []string) (env, secrets []string, no *answer) {
 	lookup := func(name string) (string, bool) {
 		for _, kv := range slices.Backward(host) {
 			if k, v, _ := strings.Cut(kv, "="); k == name {
@@ -171,15 +140,44 @@ func buildEnv(host []string, t Traits, fill *strings.Replacer, uses []string) (e
 		}
 		env = append(env, r.name+"="+v)
 	}
+	var plain *answer // one of them could not be hidden
 	give := func(name string, secret bool) bool {
 		v, _ := lookup(name)
 		if v == "" {
 			return false
 		}
-		if env = append(env, name+"="+v); secret {
-			secrets = append(secrets, v)
+		if env = append(env, name+"="+v); !secret || len(v) < leastSecret && public(name, v) {
+			return true
+		}
+		if secrets = append(secrets, v); plain == nil {
+			plain = unhidden(name, v)
+		}
+		for _, p := range passwords(v) { // a program may print it without the rest
+			if secrets = append(secrets, p); plain == nil {
+				plain = unhidden("the password in "+name, p)
+			}
 		}
 		return true
+	}
+	for i, name := range declared {
+		if slices.Contains(declared[:i], name) {
+			a := unknown(BlockDefinition, "the check declares "+name+" twice, so the record cannot say where its value came from")
+			return nil, nil, &a
+		}
+		if values := hostValues(host, name); len(slices.Compact(values)) > 1 {
+			a := unknown(BlockEnvironment, name+" is set to more than one value, so the record cannot say where its value came from")
+			return nil, nil, &a
+		}
+		if !give(name, true) {
+			a := held(BlockEnvironment, "the check declares "+name+", but this run has no value for it: give it in the environment of the call")
+			return nil, nil, &a
+		}
+		if !slices.Contains(granted, name) {
+			return nil, nil, notGranted(name, name)
+		}
+		if plain != nil {
+			return nil, nil, plain
+		}
 	}
 	for _, thing := range uses {
 		in := len(logins[thing]) == 0
@@ -191,6 +189,8 @@ func buildEnv(host []string, t Traits, fill *strings.Replacer, uses []string) (e
 			return nil, nil, &a
 		} else if !in {
 			return nil, nil, lacking(fact.LacksLogin, "needs "+label(thing)+", which is missing here")
+		} else if plain != nil {
+			return nil, nil, plain
 		}
 		for _, name := range places[thing] {
 			give(name, false)
@@ -198,6 +198,61 @@ func buildEnv(host []string, t Traits, fill *strings.Replacer, uses []string) (e
 	}
 	return env, secrets, nil
 }
+
+const leastSecret = 4 // bytes
+
+const redacted = "[redacted]"
+
+// unhidden says why a value cannot be hidden wherever the check prints it, or nil. A short one is part of
+// other words, and one of several lines comes out line by line.
+func unhidden(what, value string) *answer {
+	why := ""
+	switch {
+	case strings.ContainsAny(value, "\r\n"):
+		why = "has several lines"
+	case len(value) < leastSecret:
+		why = "is shorter than " + strconv.Itoa(leastSecret) + " bytes"
+	case strings.Contains(redacted, value):
+		why = "is part of the word that takes its place"
+	default:
+		return nil
+	}
+	a := held(BlockEnvironment, "the value of "+what+" "+why+", so it could not be hidden in what the check prints: give another one")
+	return &a
+}
+
+// passwordRe finds the password in the address of a service: in a URL, or user:password@, in its query, and
+// among words of the form name=value.
+var passwordRe = regexp.MustCompile(`://[^/@:\s]*:([^/\s]*)@|^[^/@:\s]*:([^/\s]\S*)@|[?&](?:ssl)?password=([^&#\s]*)|(?:^|\s)(?:ssl)?password\s*=\s*(?:'((?:[^'\\]|\\.)*)'|([^\s']\S*))`)
+
+// imageRe is an image by name, tag and digest.
+var imageRe = regexp.MustCompile(`^[^@\s]*@sha256:[0-9a-f]{64}$`)
+
+// passwords are the ones in an address, as they stand there and as they are typed.
+func passwords(at string) (out []string) {
+	if imageRe.MatchString(at) {
+		return nil
+	}
+	for _, m := range passwordRe.FindAllStringSubmatch(at, -1) {
+		typed := []func(string) (string, error){url.PathUnescape, same, url.QueryUnescape, unquoted, unquoted}
+		for i, v := range m[1:] {
+			if v == "" {
+				continue
+			}
+			out = append(out, v)
+			if t, err := typed[i](v); err == nil && t != v {
+				out = append(out, t)
+			}
+		}
+	}
+	return out
+}
+
+func same(s string) (string, error) { return s, nil }
+
+func unquoted(s string) (string, error) { return escapeRe.ReplaceAllString(s, "$1"), nil }
+
+var escapeRe = regexp.MustCompile(`\\(.)`)
 
 // sockets are where a thing answers that no variable names.
 var sockets = map[string]string{needs.Containers: "/var/run/docker.sock", needs.Database: "/var/run/postgresql"}

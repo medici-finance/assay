@@ -3,11 +3,6 @@
  "dynamic_ceiling": 3,
  "seam_ceiling": 83,
  "reasons": {
-  "cli-admission-method": {
-   "operation": "find the mark of a home that was made for a verifier",
-   "why": "only git knows where the private folder of a worktree is",
-   "owner": "statusgen/cli"
-  },
   "cli-consumers-method": {
    "operation": "see whether a commit is in the history of this checkout, or has landed",
    "why": "a delivery or an ordered commit from elsewhere says nothing about this repository",
@@ -24,7 +19,7 @@
    "owner": "statusgen/cli"
   },
   "cli-intake-method": {
-   "operation": "see whether this is the shared checkout, and where it pushes",
+   "operation": "see where this checkout pushes",
    "why": "the scan may only write in a worktree of its own",
    "owner": "statusgen/cli"
   },
@@ -36,6 +31,11 @@
   "cli-load-method-git": {
    "operation": "the wrapper of the commands",
    "why": "it adds the time limit and the measuring",
+   "owner": "statusgen/cli"
+  },
+  "cli-load-method-gitpaths": {
+   "operation": "find git's own folders and the mark of a home that was made for a verifier",
+   "why": "only git knows where the private folder of a worktree is, and which one the worktrees share",
    "owner": "statusgen/cli"
   },
   "cli-plans-method": {
@@ -148,6 +148,16 @@
    "why": "lead times, deliveries and the merge base come from it",
    "owner": "statusgen/tree"
   },
+  "tree-history-none": {
+   "operation": "see whether there is a commit at all",
+   "why": "only git can tell a repository before its first commit from a history that it failed to read",
+   "owner": "statusgen/tree"
+  },
+  "tree-history-files": {
+   "operation": "compare the commits of the history with their parents",
+   "why": "that takes git most of the time of a load, so several do it, each for a thousand commits",
+   "owner": "statusgen/tree"
+  },
   "tree-load-load": {
    "operation": "read the address of origin",
    "why": "the repository says who it is",
@@ -163,14 +173,9 @@
    "why": "what only a merge breaks is found before it lands",
    "owner": "statusgen/tree"
   },
-  "tree-proposed-method-reader": {
-   "operation": "read a file of a commit after loading",
-   "why": "the batch is closed by then",
-   "owner": "statusgen/tree"
-  },
   "tree-source-git": {
-   "operation": "the text form of GitCmd",
-   "why": "a wrapper that turns a failure into a message",
+   "operation": "one read, with a time limit",
+   "why": "every read ends, and turns a failure into a message",
    "owner": "statusgen/tree"
   },
   "tree-source-gitcmd": {
@@ -196,11 +201,6 @@
   "tree-there-method-clone": {
    "operation": "recognise a neighbouring clone",
    "why": "a directory of the right name can be another repository",
-   "owner": "statusgen/tree"
-  },
-  "tree-there-method-neighbours": {
-   "operation": "read what landed in a neighbour",
-   "why": "a brief may be delivered in another repository",
    "owner": "statusgen/tree"
   },
   "tree-versions-method-versions": {
@@ -316,12 +316,6 @@
  },
  "sites": [
   {
-   "key": "cli/admission.go::method.admitted::seam#1",
-   "expression": "c.git(root, \"rev-parse\", \"--path-format=absolute\", \"--git-path\", \"assay-verifier-attestation.json\")",
-   "disposition": "retained",
-   "reason": "cli-admission-method"
-  },
-  {
    "key": "cli/consumers.go::method.within::seam#1",
    "expression": "c.git(root, \"merge-base\", \"--is-ancestor\", commit, ref)",
    "disposition": "retained",
@@ -342,12 +336,6 @@
   {
    "key": "cli/intake.go::method.publish::seam#1",
    "expression": "c.git(t.Root, \"remote\", \"get-url\", \"--push\", \"--all\", \"origin\")",
-   "disposition": "retained",
-   "reason": "cli-intake-method"
-  },
-  {
-   "key": "cli/intake.go::method.shared::seam#1",
-   "expression": "c.git(root, \"rev-parse\", \"--path-format=absolute\", \"--git-dir\", \"--git-common-dir\")",
    "disposition": "retained",
    "reason": "cli-intake-method"
   },
@@ -374,6 +362,12 @@
    "expression": "tree.GitCmd(ctx, root, args...)",
    "disposition": "retained",
    "reason": "cli-load-method-git"
+  },
+  {
+   "key": "cli/load.go::method.gitPaths::seam#1",
+   "expression": "c.git(root, append([]string{\"rev-parse\", \"--path-format=absolute\"}, args...)...)",
+   "disposition": "retained",
+   "reason": "cli-load-method-gitpaths"
   },
   {
    "key": "cli/load.go::method.heads::seam#1",
@@ -730,8 +724,20 @@
    "reason": "tree-edits-methodx"
   },
   {
-   "key": "tree/history.go::readHistory::seam#1",
-   "expression": "GitCmd(ctx, root, \"log\", \"--no-renames\", \"--relative\", \"--raw\", \"--no-abbrev\", logFormat, rev, \"--\")",
+   "key": "tree/history.go::nothingYet::seam#1",
+   "expression": "git(ctx, root, \"log\", \"-1\", \"--format=%H\")",
+   "disposition": "retained",
+   "reason": "tree-history-none"
+  },
+  {
+   "key": "tree/history.go::readFiles::seam#1",
+   "expression": "gitRead(ctx, root, strings.NewReader(ask.String()), func(p io.Reader) (err error) {\n\tout, err = io.ReadAll(p)\n\treturn err\n}, append([]string{\"diff-tree\", \"--stdin\", \"--always\", \"-r\", \"--root\"}, rawFiles...)...)",
+   "disposition": "retained",
+   "reason": "tree-history-files"
+  },
+  {
+   "key": "tree/history.go::scanLog::seam#1",
+   "expression": "gitRead(ctx, root, nil, func(p io.Reader) error { return g.scan(p, each) }, slices.Concat([]string{\"log\", logFormat}, args, []string{\"--\"})...)",
    "disposition": "retained",
    "reason": "tree-history"
   },
@@ -743,7 +749,7 @@
   },
   {
    "key": "tree/load.go::method.Unlogged::seam#1",
-   "expression": "GitCmd(ctx, t.Root, args...)",
+   "expression": "git(ctx, t.Root, args...)",
    "disposition": "retained",
    "reason": "tree-load-method"
   },
@@ -755,7 +761,7 @@
   },
   {
    "key": "tree/owners.go::method.lineOwners::seam#1",
-   "expression": "GitCmd(ctx, root, \"log\", \"-p\", \"-U0\", \"-M\", \"--relative\", \"--no-color\", \"--no-ext-diff\", \"--no-textconv\", \"--format=%x01%H\",\n\tcmp.Or(rev, \"HEAD\"), \"--\", streamsDir+\"/*/brief-*.md\", streamsDir+\"/*/README.md\", archiveDir+\"/*/brief-*.md\", archiveDir+\"/*/README.md\", outcomeLog)",
+   "expression": "gitRead(ctx, t.Root, nil, func(p io.Reader) (err error) {\n\th, err = t.Git.lines(p)\n\treturn err\n}, \"log\", \"-p\", \"-U0\", \"-M\", \"--relative\", \"--no-color\", \"--no-ext-diff\", \"--no-textconv\", \"--format=%x01%H\",\n\tcmp.Or(rev, \"HEAD\"), \"--\", streamsDir+\"/*/brief-*.md\", streamsDir+\"/*/README.md\", archiveDir+\"/*/brief-*.md\", archiveDir+\"/*/README.md\", outcomeLog)",
    "disposition": "retained",
    "reason": "tree-owners"
   },
@@ -784,12 +790,6 @@
    "reason": "tree-proposed-merge"
   },
   {
-   "key": "tree/proposed.go::method.reader::seam#1",
-   "expression": "git(context.WithoutCancel(ctx), t.Root, \"cat-file\", \"blob\", h)",
-   "disposition": "retained",
-   "reason": "tree-proposed-method-reader"
-  },
-  {
    "key": "tree/source.go::GitCmd::direct#1",
    "expression": "exec.CommandContext(ctx, \"git\", append([]string{\"-C\", root, \"-c\", \"core.quotePath=false\", \"-c\", \"diff.algorithm=myers\", \"-c\", \"log.showRoot=true\"}, args...)...)",
    "disposition": "retained",
@@ -797,13 +797,19 @@
   },
   {
    "key": "tree/source.go::git::seam#1",
+   "expression": "gitRead(ctx, root, nil, func(p io.Reader) (err error) {\n\tout, err = io.ReadAll(p)\n\treturn err\n}, args...)",
+   "disposition": "retained",
+   "reason": "tree-source-git"
+  },
+  {
+   "key": "tree/source.go::gitRead::seam#1",
    "expression": "GitCmd(ctx, root, args...)",
    "disposition": "retained",
    "reason": "tree-source-git"
   },
   {
    "key": "tree/source.go::openCat::seam#1",
-   "expression": "GitCmd(ctx, root, \"cat-file\", \"--batch\")",
+   "expression": "GitCmd(ctx, root, \"cat-file\", \"--batch-command\")",
    "disposition": "retained",
    "reason": "tree-source-opencat"
   },
@@ -830,12 +836,6 @@
    "expression": "git(ctx, dir, \"config\", \"--local\", \"--get\", \"remote.origin.url\")",
    "disposition": "retained",
    "reason": "tree-there-method-clone"
-  },
-  {
-   "key": "tree/there.go::method.neighbours::seam#1",
-   "expression": "GitCmd(ctx, n.dir, \"log\", \"--first-parent\", logFormat, n.main, \"--\")",
-   "disposition": "retained",
-   "reason": "tree-there-method-neighbours"
   },
   {
    "key": "tree/versions.go::method.Versions::seam#1",

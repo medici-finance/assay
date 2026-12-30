@@ -142,7 +142,9 @@ func (r Runner) Run(ctx context.Context, req Request) (fact.Event, error) {
 		return fact.Event{}, err
 	}
 	if head.main, head.branch = req.Main, req.Branch; req.Main == "" {
-		head.main, head.branch = defaultBranch(ctx, r.Repo)
+		if head.main, head.branch, err = defaultBranch(ctx, r.Repo); err != nil {
+			return fact.Event{}, err
+		}
 	}
 	base, err := head.firstParent(ctx, req.Delivery)
 	if err != nil && len(req.Base) > 0 && (req.Delivery != "" || len(req.There) == 0) {
@@ -473,12 +475,17 @@ func (s *session) check(ctx context.Context, c fact.Check, at source, without *p
 		res.Blocker = &fact.Blocker{Kind: a.blocker.Kind, Ref: "it reads a repository that this record may not name; the runner's own output has the reason"}
 	}
 	if a.ran {
-		res.Exit, res.Output = &a.out.Exit, a.out.Digest()
+		shown := a.out // the digest is of what may be shown
+		if len(a.secrets) > 0 {
+			// As one text, or a value that is split over the two streams would stay.
+			shown.Stdout, shown.Stderr = []byte(mask(string(shown.both()), a.secrets)), nil
+		}
+		res.Exit, res.Output = &a.out.Exit, shown.Digest()
 	}
 	if s.Watch != nil {
 		o := Observation{Check: c.ID, Base: without != nil, Result: a.result, Why: a.why, Blocker: a.blocker, Took: time.Since(start)}
 		if a.result != fact.Pass {
-			o.Tail = tail(a.out.both(), nil)
+			o.Tail = tail(a.out.both(), a.secrets)
 		}
 		s.Watch(o)
 	}
@@ -492,6 +499,7 @@ type answer struct {
 	sandbox string
 	ran     bool
 	out     Outcome
+	secrets []string
 	repos   []fact.Beside
 	inputs  []string
 	main    string // the commit it ran with instead of the one asked about
@@ -807,21 +815,13 @@ func (s *session) execute(ctx context.Context, c fact.Check, at source, without 
 	if fresh && len(declared) != 1 {
 		return unknown(BlockDefinition, "a check of a service declares the one variable that says where the service is")
 	}
-	var values serviceValues
 	if fresh {
-		// Check the grant before starting a service. The hook supplies the
-		// only address; do not even read the inherited one.
-		if !slices.Contains(s.Grant, declared[0]) {
-			return *notGranted(declared[0], declared[0])
-		}
-	} else {
-		var no *answer
-		if values, no = serviceInputs(host, declared, s.Grant, nil); no != nil {
-			return *no
-		}
+		// The hook gives the only address, so what the caller has is not even read.
+		host = slices.DeleteFunc(slices.Clone(host), func(kv string) bool { return strings.HasPrefix(kv, declared[0]+"=") })
+		host = append(host, declared[0]+"=not yet")
 	}
 	fill := strings.NewReplacer("{home}", files.At+"/home", "{tmp}", temp.At, "{gocache}", build.At, "{modcache}", mods.At)
-	env, secrets, no := buildEnv(host, box.Traits(), fill, uses)
+	env, secrets, no := buildEnv(host, box.Traits(), fill, declared, s.Grant, uses)
 	if no != nil {
 		return *no
 	}
@@ -887,13 +887,12 @@ func (s *session) execute(ctx context.Context, c fact.Check, at source, without 
 			return unknown(BlockEnvironment, "could not start the service: "+err.Error())
 		}
 		done = stop
-		if values, no = serviceInputs(host, declared, s.Grant, &value); no != nil {
+		host[len(host)-1] = declared[0] + "=" + value
+		if env, secrets, no = buildEnv(host, box.Traits(), fill, declared, s.Grant, uses); no != nil {
 			return *no
 		}
 	}
-	env = append(append(append(env, values.env...), given.env...), s.delivery...)
-	secrets = append(append(values.hide, given.hide...), secrets...)
-	slices.SortFunc(secrets, func(a, b string) int { return len(b) - len(a) })
+	env, secrets = append(append(env, given.env...), s.delivery...), append(given.hide, secrets...)
 	limited, cancel := context.WithTimeout(ctx, s.limit(c))
 	defer cancel()
 	watch, front, err := s.watchGo(box, filepath.Join(dir, "go"), files.At+"/go")
@@ -926,19 +925,10 @@ func (s *session) execute(ctx context.Context, c fact.Check, at source, without 
 	notes, _ := fileIn(filepath.Join(dir, "go"), gowatch.Notes)
 	// Without the delivery a pass is an answer: the check proves nothing.
 	hollow := without == nil && gowatch.Hollow(notes)
-	a = decide(c, evidence{out, filepath.Join(src, start), hollow}, box.Traits().Offline, gaps, without != nil && without.brought)
-	// Judge the original streams. Only the masked capture, including a
-	// value split across stdout and stderr, may reach a digest or tail.
-	if len(secrets) > 0 {
-		out.Stdout = []byte(mask(string(out.both()), secrets))
-		out.Stderr = nil
-	}
-	a.out, a.ran, a.inputs = out, out.Blocked == nil, append(given.named, values.origins...)
+	a = decide(c, evidence{out, filepath.Join(src, start), hollow, secrets}, box.Traits().Offline, gaps, without != nil && without.brought)
+	a.out, a.secrets, a.ran, a.inputs = out, secrets, out.Blocked == nil, append(given.named, origins(declared, fresh)...)
 	if a.why = mask(a.why, secrets); a.blocker != nil {
 		a.blocker = &fact.Blocker{Kind: a.blocker.Kind, Ref: mask(a.blocker.Ref, secrets), Lacks: a.blocker.Lacks}
-		if a.out.Blocked != nil {
-			a.out.Blocked = a.blocker
-		}
 	}
 	return a
 }
@@ -1004,6 +994,14 @@ func decide(c fact.Check, e evidence, offline bool, gaps []string, brought bool)
 		return unknown(BlockEnvironment, "go did not find its own library, so it did nothing")
 	}
 	result, why := judge(c.Expect, e)
+	lacks := ""
+	if result == fact.Fail && offline {
+		lacks = refused(c, e)
+	}
+	lost := "" // a line of the output, so it is printed and never goes into the record
+	if result != fact.Pass {
+		lost = gone(c.Run, e)
+	}
 	switch {
 	case result == fact.Pass && (e.hollow || ranNoTests(c.Run, e.Outcome)):
 		return unknown(BlockDefinition, "a go test found no tests to run, or does not show that it ran any (-v names them)")
@@ -1013,10 +1011,14 @@ func decide(c fact.Check, e evidence, offline bool, gaps []string, brought bool)
 		return unknown(BlockEnvironment, "it asks for a Go module that no go.sum of the commit names, and only those are downloaded, before it runs")
 	case result == fact.Fail && offline && missingRe.Match(e.both()):
 		return unknown(BlockEnvironment, "it looked for something that is not in a sandbox: "+string(missingRe.Find(e.both())))
+	case lacks != "":
+		return unknown(BlockEnvironment, "every test that failed needs something that a sandbox does not give: "+lacks)
 	case result == fact.Unknown:
-		return unknown(BlockDefinition, why)
+		a := unknown(BlockDefinition, why)
+		a.why += lost
+		return a
 	}
-	return answer{result: result, why: why}
+	return answer{result: result, why: why + lost}
 }
 
 const tailBytes = 2048
@@ -1036,9 +1038,10 @@ func tail(b []byte, secrets []string) string {
 	}, s)
 }
 
+// mask takes the longest first, or what one value has more than another would stay.
 func mask(s string, secrets []string) string {
-	for _, v := range secrets {
-		s = strings.ReplaceAll(s, v, "[redacted]")
+	for _, v := range slices.SortedFunc(slices.Values(secrets), func(a, b string) int { return len(b) - len(a) }) {
+		s = strings.ReplaceAll(s, v, redacted)
 	}
 	return s
 }

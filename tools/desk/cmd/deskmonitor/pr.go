@@ -99,8 +99,10 @@ type prConfig struct {
 // forge). The page cap matters only when it sits BELOW the configured limit.
 type prSnapshot struct {
 	feedback   map[int]deskkit.MonitorFeedback
-	marks      []string // prwatch.go: what the next cycle knows of each PR
-	unread     string   // prwatch.go: whose reviews, checks and merge state could not be read, and why
+	late       map[int]bool      // prwatch.go: read in full for the first time after its push or opening was reported
+	merge      map[string]string // prwatch.go: by PR number, a merge state that is learnt late and needs no line
+	marks      []string          // prwatch.go: what the next cycle knows of each PR
+	unread     string            // prwatch.go: whose reviews, checks and merge state could not be read, and why
 	source     string
 	rows       []prRow
 	forgeCapAt int
@@ -129,15 +131,13 @@ var fetchPRRows = func(repo string, known prKnown, limit int) (prSnapshot, error
 	if err != nil {
 		return prSnapshot{}, err
 	}
-	snap := prSnapshot{source: string(resolution.Kind), feedback: make(map[int]deskkit.MonitorFeedback)}
+	snap := prSnapshot{source: string(resolution.Kind)}
 	reviewer, _ := deskkit.RoleAppLogin("reviewer")
 	if oc.TruncatedAtCap {
 		snap.forgeCapAt = oc.Cap
 	}
 	for _, c := range oc.Changes {
-		snap.feedback[c.Number] = c.MonitorFeedback(reviewer)
-		snap.rows = append(snap.rows, prRowOf(c.OpenChange, c.MergeStateStatus))
-		snap.marks = append(snap.marks, markOf(c, known.cycle+1).line(c.Number))
+		snap.addRead(c.OpenChange, c, known, reviewer)
 	}
 	return snap, nil
 }
@@ -317,7 +317,8 @@ func prCycle(cfg prConfig, repos []string, out io.Writer) (bool, error) {
 			// moving window, so the same fail-closed treatment. It is asked first, because a
 			// higher --limit does not help there and the message must not say so.
 			forgeCapped = snap.forgeCapAt > 0 && snap.forgeCapAt <= cfg.limit
-			atLimit = cfg.observed == nil && !forgeCapped && curN >= cfg.limit
+			// At or above that ceiling the read ends by itself, so a queue of just that many is whole.
+			atLimit = cfg.observed == nil && !forgeCapped && curN >= cfg.limit && cfg.limit < deskkit.OpenChangesCeiling
 		}
 		snap.rows = cur
 		lines := make([]string, len(cur))
@@ -381,7 +382,7 @@ func prCycle(cfg prConfig, repos []string, out io.Writer) (bool, error) {
 		if err := checkpointFeedback(cfg.stateDir, repo, snap, prev, out); err != nil {
 			return degraded, err
 		}
-		for _, ev := range prEvents(repo, prev, lines) {
+		for _, ev := range prEvents(repo, snap.learnt(prev), lines) {
 			fmt.Fprintln(out, ev)
 		}
 		if err := writeState(cfg.stateDir, repo, lines); err != nil {

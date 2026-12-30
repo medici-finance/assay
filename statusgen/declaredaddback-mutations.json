@@ -10,8 +10,8 @@
     {
       "name": "undeclared service variable reaches a different row",
       "file": "runner/env.go",
-      "old": "values.env = append(values.env, name+\"=\"+value)",
-      "new": "values.env = append(values.env, name+\"=\"+value,\"ASSAY_TEST_UNDECLARED=other\")"
+      "old": "if env = append(env, name+\"=\"+v); !secret",
+      "new": "if env = append(env, name+\"=\"+v, \"ASSAY_TEST_UNDECLARED=other\"); !secret"
     },
     {
       "name": "untagged check receives a service value",
@@ -40,8 +40,8 @@
     {
       "name": "allow missing declared values",
       "file": "runner/env.go",
-      "old": "if len(entries) == 0 || entries[0] == \"\" {",
-      "new": "if len(entries)==0 || entries[0]==\"\" {continue}; if false {"
+      "old": "if !give(name, true) {",
+      "new": "if !give(name, true) && false {"
     },
     {
       "name": "do not hold a read of an undeclared service name",
@@ -52,25 +52,25 @@
     {
       "name": "forget the inherited address",
       "file": "runner/env.go",
-      "old": "values.hide = append(values.hide, part)",
-      "new": "if name!=\"ASSAY_TEST_POSTGRES_DSN\" { values.hide = append(values.hide, part) }"
+      "old": "if secrets = append(secrets, v); plain == nil {",
+      "new": "if name != \"ASSAY_TEST_POSTGRES_DSN\" { secrets = append(secrets, v) }; if plain == nil {"
     },
     {
       "name": "attribute inherited addresses to the generator",
       "file": "runner/env.go",
-      "old": "origin := \"inherited\"",
-      "new": "origin := \"generated\""
+      "old": "from := \"inherited\"",
+      "new": "from := \"generated\""
     },
     {
       "name": "withhold password from redaction",
       "file": "runner/env.go",
-      "old": "if password, ok := u.User.Password(); ok && password != \"\" {",
-      "new": "if password, ok := u.User.Password(); ok && password != \"\" && false {"
+      "old": "if secrets = append(secrets, p); plain == nil {",
+      "new": "if plain == nil {"
     },
     {
       "name": "discard origin even though a value was passed",
       "file": "runner/runner.go",
-      "old": "append(given.named, values.origins...)",
+      "old": "append(given.named, origins(declared, fresh)...)",
       "new": "given.named"
     },
     {
@@ -96,6 +96,36 @@
       "file": "runner/order.go",
       "old": "!o.origins(command, res)",
       "new": "false"
+    },
+    {
+      "name": "attribute a generated address to the caller",
+      "file": "runner/env.go",
+      "old": "if fresh {\n\t\tfrom = \"generated\"",
+      "new": "if false {\n\t\tfrom = \"generated\""
+    },
+    {
+      "name": "hash each stream on its own",
+      "file": "runner/runner.go",
+      "old": "[]byte(mask(string(shown.both()), a.secrets)), nil",
+      "new": "[]byte(mask(string(shown.Stdout), a.secrets)), []byte(mask(string(shown.Stderr), a.secrets))"
+    },
+    {
+      "name": "accept two values of one variable",
+      "file": "runner/env.go",
+      "old": "len(slices.Compact(values)) > 1",
+      "new": "false"
+    },
+    {
+      "name": "accept a variable declared twice",
+      "file": "runner/env.go",
+      "old": "if slices.Contains(declared[:i], name) {",
+      "new": "if false {"
+    },
+    {
+      "name": "accept a value that is part of the replacement",
+      "file": "runner/env.go",
+      "old": "case strings.Contains(redacted, value):",
+      "new": "case false:"
     }
   ]
 }

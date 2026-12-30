@@ -4,7 +4,10 @@ package testfixture
 
 import (
 	"os"
+	"os/exec"
 	"runtime"
+	"strings"
+	"sync"
 	"testing"
 )
 
@@ -26,5 +29,14 @@ func MissingBubblewrap(t *testing.T) bool {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if out, err := broken(); err != nil {
+		t.Fatalf("/usr/bin/bwrap cannot make a sandbox here (%v): %s", err, out)
+	}
 	return false
 }
+
+// broken makes the smallest sandbox once, so that every test that needs one names what refused it.
+var broken = sync.OnceValues(func() (string, error) {
+	out, err := exec.Command("/usr/bin/bwrap", "--die-with-parent", "--unshare-all", "--ro-bind", "/", "/", "/bin/true").CombinedOutput()
+	return strings.TrimSpace(string(out)), err
+})

@@ -703,7 +703,7 @@ func TestTheClusterHasNoParent(t *testing.T) {
 	head := rp.commit(map[string]string{"probe.sh": "exit 0\n"})
 	r := clusterRunner(t, rp, "none")
 	lane := r.Lanes["service"]
-	lane.Fresh = func(context.Context) (string, func() error, error) { return "test-address", func() error { return nil }, nil }
+	lane.Fresh = func(context.Context) (string, func() error, error) { return "here", func() error { return nil }, nil }
 	r.Lanes["service"] = lane
 	c := one("1", "service", "bash probe.sh")
 	c.Env, c.Needs = "service:dev:ASSAY_TEST_X", []string{"cluster"}

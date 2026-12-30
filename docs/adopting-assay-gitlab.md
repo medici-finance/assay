@@ -343,6 +343,11 @@ https://gitlab.example.com/api/v4   # self-hosted
 https://gitlab.com/api/v4           # gitlab.com SaaS
 ```
 
+Use the server's external URL, the one that it gives in its own links, not an internal name or
+address of the same server. The tools compare the two when they read which issues a merge request
+closes. When they differ, those issues count as unread, so the tools can't tell whether a
+[standing order](../tools/desk/README.md#deskboard-orders--the-drivers-standing-orders) holds one of them.
+
 It is a plain **environment variable**, read directly from the process environment at call
 time (`os.Getenv("GITLAB_API_BASE")`) — never a `roster.env` key. `roster.env` only recognises
 a fixed, namespaced allowlist of keys (`ASSAY_*`); an unrecognised key in that namespace fails
@@ -681,6 +686,9 @@ protected branch). Refusing rather than guessing.
   `POST api/v4/projects/:id/variables` with `key=STATUSGEN_PUSH_TOKEN`, `masked=true`,
   `protected=true` (a GitLab adopter cell's review found a masked-only variable in the field;
   that variable is now protected).
+
+**What may be merged without you?** On GitLab nothing, so there is nothing to set yet:
+[`what-merges-without-you.md`](what-merges-without-you.md#gitlab).
 
 **Failure classes — what a red regen job is telling you.** Before it regenerates the
 board, the regen job checks the token: it asks GitLab about the token itself

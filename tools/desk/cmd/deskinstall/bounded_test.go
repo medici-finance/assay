@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/medici-finance/assay/tools/desk/internal/releaseattest"
 )
@@ -89,15 +90,44 @@ func TestHTTPFetchBundleBounded(t *testing.T) {
 	}
 }
 
+// TestHTTPFetchLimits: a release asset has a largest size and a longest time.
+func TestHTTPFetchLimits(t *testing.T) {
+	size, wait := maxAssetBytes, downloadTime
+	t.Cleanup(func() { maxAssetBytes, downloadTime = size, wait })
+	if size != 4<<30 || wait != 30*time.Minute {
+		t.Errorf("limits are %d and %v; the changelog says 4 GiB and 30 minutes", size, wait)
+	}
+	hold := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/stalled" {
+			<-hold
+		}
+		_, _ = w.Write([]byte("1234"))
+	}))
+	defer srv.Close()
+	defer close(hold)
+	maxAssetBytes = 4
+	if b, err := httpFetch(srv.URL); err != nil || string(b) != "1234" {
+		t.Errorf("at the limit: %q, %v", b, err)
+	}
+	maxAssetBytes = 3
+	if _, err := httpFetch(srv.URL); err == nil || !strings.Contains(err.Error(), "-byte bound") {
+		t.Errorf("over the limit: %v", err)
+	}
+	downloadTime = 50 * time.Millisecond
+	if _, err := httpFetch(srv.URL + "/stalled"); err == nil {
+		t.Error("a stalled server was waited for")
+	}
+}
+
 // TestUnboundedReadSitesAllowList is the class guard for unbounded reads of a
 // network response. Every io.ReadAll in this package's non-test source is
-// listed here by file and count: readBounded's one (behind io.LimitReader) and
-// httpGet's asset branch (unbounded on purpose: the sha256 pin decides those
-// bytes). A new io.ReadAll anywhere in the package fails this test until a
+// listed here by file and count: only readBounded's one (behind io.LimitReader).
+// A new io.ReadAll anywhere in the package fails this test until a
 // reviewer adds it to the list, which is the moment to ask whether it reads
 // something a remote party controls.
 func TestUnboundedReadSitesAllowList(t *testing.T) {
-	allowed := map[string]int{"install.go": 2}
+	allowed := map[string]int{"install.go": 1}
 
 	got := map[string]int{}
 	files, err := filepath.Glob("*.go")

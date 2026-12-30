@@ -32,6 +32,7 @@ type Options struct {
 	Forge  *Forge    // one read of the forge, when the caller made one
 	Claims []string  // open branch names alone, when that is all the caller could read
 	Env    []string  // KEY=VALUE roster entries to use instead of the machine's own roster
+	Here   bool      // see Tree.Here; without it nothing tells of a repository that readers of this one may not know of
 	Files  Files     // read the working tree as if these were already written; not with Rev
 }
 
@@ -67,7 +68,9 @@ type loader struct {
 }
 
 func newTree(root string, now time.Time) *Tree {
-	return &Tree{Root: root, Now: now, ByID: map[fact.ID]*Brief{}}
+	t := &Tree{Root: root, Now: now, ByID: map[fact.ID]*Brief{}}
+	t.Share()
+	return t
 }
 
 func newLoader(src source, t *Tree) *loader {
@@ -119,7 +122,14 @@ func bornNew(files []file, rows []row) bool {
 }
 
 // Load reads the repository. An error means there is no board to speak of; anything smaller that
-// could not be read is in Gaps.
+// could not be read is in Gaps. A read that git broke off is an error: it belongs to no file, and what it
+// would have said looks as if it were not there. A clone that was cut off on purpose is none, see Git.Shallow.
+//
+// Of the gaps that do not block, the board is right without each of these: what only the lint reads
+// (the documents, the sizes, the list of all files, topology.yaml); the roster, whose mistakes make
+// fewer people count and never more; a repository next door, which need not be there at all; an
+// entry that says nothing readable, in a file that was read, which the gate reports for its brief or
+// which names none; and a page that a repository does not have.
 func Load(ctx context.Context, o Options) (*Tree, error) {
 	root, err := filepath.Abs(cmp.Or(o.Root, "."))
 	if err != nil {
@@ -129,10 +139,12 @@ func Load(ctx context.Context, o Options) (*Tree, error) {
 		return nil, errors.New("proposed files go over the working tree, not over a commit")
 	}
 	t := newTree(root, o.Now)
+	t.Here = o.Here
 	if t.Now.IsZero() {
 		t.Now = time.Now().UTC()
 	}
 	t.Rev, t.Repo, t.Forge = o.Rev, o.Repo, o.Forge
+	t.listed = t.commits(context.WithoutCancel(ctx))
 	if t.Forge == nil && o.Claims != nil {
 		const why = "only branch names were read"
 		t.Forge = &Forge{Branches: Read(o.Claims...), At: t.Now, Missing: map[string]string{"prs": why, "issues": why}}
@@ -143,7 +155,10 @@ func Load(ctx context.Context, o Options) (*Tree, error) {
 	go func() {
 		if o.Repo == "" {
 			// Local, or a variable could name another repository, whose comments would then count as approvals.
-			out, _ := git(ctx, root, "config", "--local", "--get", "remote.origin.url") // no origin is normal
+			out, err := git(ctx, root, "config", "--local", "--get", "remote.origin.url")
+			if err != nil && !absent(err) { // no origin is normal
+				t.failed.note("the origin of this repository", err)
+			}
 			origin <- string(out)
 			return
 		}
@@ -155,13 +170,16 @@ func Load(ctx context.Context, o Options) (*Tree, error) {
 		src = &proposed{disk: &disk{root: root}, files: o.Files}
 	}
 	if o.Rev != "" {
-		if src, err = openCommit(ctx, root, o.Rev, nil); err != nil {
+		cat, err := t.cat()
+		if err == nil {
+			src, err = openCommit(ctx, root, o.Rev, cat)
+		}
+		if err != nil {
 			<-hist
 			return nil, err
 		}
 	}
-	defer src.close()
-	t.read = t.reader(ctx, src)
+	t.read = t.reader(src)
 	var bad []string
 	t.Config, bad = readConfig(o.Env) // before the board: a placeholder without a gate takes it from the risk words
 	l := newLoader(src, t)
@@ -178,8 +196,14 @@ func Load(ctx context.Context, o Options) (*Tree, error) {
 	if t.Git = <-hist; err != nil {
 		return nil, err
 	}
-	if t.Git.Err != nil {
-		l.gap("", fmt.Errorf("git history: %w", t.Git.Err), false)
+	if err := t.Git.Err; err != nil {
+		if !nothingYet(ctx, root, err) {
+			return nil, fmt.Errorf("the history: %w", err)
+		}
+		l.gap("", fmt.Errorf("git history: %w", err), false)
+		t.failed.mu.Lock()
+		t.failed.none = true
+		t.failed.mu.Unlock()
 	}
 	for _, b := range slices.Concat(bad, t.Config.Notes) {
 		l.gap(rosterFile, errors.New(b), false)
@@ -192,16 +216,26 @@ func Load(ctx context.Context, o Options) (*Tree, error) {
 	t.Config.names(t.Git.Commits)
 	t.Git.name(t.Local)
 	t.Git.deliver()
+	if first := t.Git.first; first != nil && !t.Git.Shallow { // while the rest goes on
+		go func() { _, _ = t.listed(first.Hash) }()
+	}
+	t.nearby = t.neighbours(context.WithoutCancel(ctx))
+	theirs := t.elsewhere()
 	t.touch()
 	l.asAsked(ctx, root)
 	l.fullIDs()
-	l.scripts(ctx, root)
+	l.scripts()
 	t.owners = sync.OnceValues(func() (*lineHistory, error) {
-		return t.Git.lineOwners(context.WithoutCancel(ctx), root, o.Rev)
+		return t.lineOwners(context.WithoutCancel(ctx), o.Rev)
 	})
 	t.around, t.logged = t.checksAround(ctx), l.outcome
 	t.erased = t.erasedFrom(ctx)
-	side.Go(t.siblings)
+	side.Go(func() {
+		t.siblings()
+		for repo := range theirs { // which clone is whose depends on them
+			go t.nearby(repo)
+		}
+	})
 	if o.Docs {
 		l.readDocs()
 	}
@@ -212,16 +246,18 @@ func Load(ctx context.Context, o Options) (*Tree, error) {
 			l.gap("", fmt.Errorf("merge base with %s: %w", o.Base, err), true)
 		}
 	}
-	l.asConverted(ctx, t.Landed())
+	l.asConverted(t.Landed())
 	l.held()
 	l.delivered(ctx)
-	t.nearby = t.neighbours(context.WithoutCancel(ctx))
 	l.landedThere(ctx)
 	t.nextDoor = sync.OnceValues(func() (map[fact.ID][]Landing, []string) { return t.readNextDoor(context.WithoutCancel(ctx)) })
 	if t.Base != nil {
 		t.Base.nextDoor = t.nextDoor
 	}
 	slices.SortFunc(t.Gaps, func(a, b Gap) int { return cmp.Or(cmp.Compare(a.Path, b.Path), cmp.Compare(a.Why, b.Why)) })
+	if err := t.Broken(); err != nil {
+		return nil, err
+	}
 	return t, nil
 }
 
@@ -234,7 +270,7 @@ func (l *loader) board() error {
 	}
 	archived, err := l.streams(archiveDir, true)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		l.gap(archiveDir, err, false)
+		l.gap(archiveDir, err, true)
 	}
 	l.t.Streams, l.t.Archived = active, archived
 	for _, s := range slices.Concat(active, archived) { // active first: it wins a shared name
@@ -334,7 +370,7 @@ func (l *loader) streams(dir string, archived bool) ([]*Stream, error) {
 			s.Native, rows, err = true, nil, nativeErr(err)
 		}
 		if err != nil {
-			l.gap(path.Join(d, "README.md"), err, !archived)
+			l.gap(path.Join(d, "README.md"), err, !archived || errors.As(err, new(*fs.PathError)))
 		}
 		l.join(s, rows, own, archived)
 		out = append(out, s)
@@ -460,7 +496,7 @@ func (l *loader) readLogs() {
 	read := func(p string, f func(n int, l []byte)) {
 		raw, err := l.src.read(p)
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			l.gap(p, err, false)
+			l.gap(p, err, true)
 		}
 		lines(raw, f)
 	}
@@ -480,14 +516,17 @@ func (l *loader) readLogs() {
 	read(outcomeLog, func(n int, raw []byte) { outcome(fmt.Sprintf("%s:%d", outcomeLog, n), raw) })
 
 	var paths []string
-	dirs, _ := l.src.list(outcomeDir)
+	dirs, err := l.src.list(outcomeDir)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		l.gap(outcomeDir, err, true)
+	}
 	for _, d := range dirs {
 		if !d.dir {
 			continue
 		}
 		es, err := l.src.list(path.Join(outcomeDir, d.name))
 		if err != nil {
-			l.gap(path.Join(outcomeDir, d.name), err, false)
+			l.gap(path.Join(outcomeDir, d.name), err, true)
 		}
 		for _, e := range es {
 			if strings.HasSuffix(e.name, ".json") {
@@ -500,7 +539,7 @@ func (l *loader) readLogs() {
 	each(len(paths), func(i int) { raws[i], errs[i] = l.src.read(paths[i]) })
 	for i, p := range paths {
 		if errs[i] != nil {
-			l.gap(p, errs[i], false)
+			l.gap(p, errs[i], true)
 			continue
 		}
 		outcome(p, bytes.TrimSpace(raws[i]))
@@ -546,7 +585,7 @@ func (t *Tree) Unlogged(ctx context.Context) (map[fact.ID][]Unlogged, error) {
 	commit := ""
 	log := func(line func(string) error, args ...string) error {
 		args = append([]string{"log", "--first-parent", "--diff-merges=first-parent", "--relative", "--no-renames", "--format=%x01%H"}, args...)
-		raw, err := GitCmd(ctx, t.Root, args...).Output()
+		raw, err := git(ctx, t.Root, args...)
 		for l := range strings.Lines(string(raw)) {
 			if h, ok := strings.CutPrefix(strings.TrimSpace(l), "\x01"); ok {
 				commit = h
@@ -565,11 +604,10 @@ func (t *Tree) Unlogged(ctx context.Context) (map[fact.ID][]Unlogged, error) {
 	if err != nil {
 		return nil, err
 	}
-	cat, err := openCat(ctx, t.Root)
+	cat, err := t.cat()
 	if err != nil {
 		return nil, err
 	}
-	defer cat.close()
 	return out, log(func(l string) error {
 		p := strings.TrimSpace(l)
 		if p == "" {
@@ -592,12 +630,18 @@ func (l *loader) facts() {
 			all = append(all, b)
 		}
 	}
+	var native []*Stream
 	for _, s := range slices.Concat(l.t.Streams, l.t.Archived) {
 		if s.Native {
-			l.nativeFacts(s)
+			native = append(native, s)
 		} else {
 			all = append(all, s.Briefs...)
 		}
+	}
+	shelved := make([]map[fact.ID][]fact.Event, len(native))
+	each(len(native), func(i int) { shelved[i] = l.nativeFacts(native[i]) })
+	for _, of := range shelved { // the last one that has it, as always
+		maps.Copy(l.shelved, of)
 	}
 	unread := make([][]string, len(all))
 	l.inputs = map[*Brief]legacy.Input{}
@@ -693,17 +737,13 @@ func (l *loader) asAsked(ctx context.Context, root string) {
 	if len(all) == 0 {
 		return
 	}
-	cat, err := openCat(ctx, root)
+	cat, err := l.t.cat()
 	if err != nil {
-		l.gap("", fmt.Errorf("older versions of the briefs: %w", err), false)
-		return
+		return // the tree is Broken
 	}
-	defer cat.close()
-	var mu sync.Mutex
 	each(len(all), func(i int) {
 		b := all[i]
 		in := l.inputs[b]
-		mu.Lock()
 		names := make([]string, len(want[b]))
 		for i, v := range want[b] {
 			names[i] = v.name
@@ -711,8 +751,8 @@ func (l *loader) asAsked(ctx context.Context, root string) {
 		old, err := cat.get(names)
 		if err != nil && !errors.Is(err, errNoObject) { // a commit that removed the file has no version of it
 			l.gap(b.Path, fmt.Errorf("older versions: %w", err), false)
+			return
 		}
-		mu.Unlock()
 		for i, o := range old {
 			if o.hash != "" {
 				in.Earlier = append(in.Earlier, legacy.Version{At: want[b][i].at, Commit: want[b][i].commit, Body: strings.ReplaceAll(string(o.data), "\r\n", "\n")})

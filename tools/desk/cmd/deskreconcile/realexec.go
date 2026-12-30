@@ -5,7 +5,6 @@ package main
 import (
 	"fmt"
 	"os/exec"
-	"strings"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
@@ -30,9 +29,9 @@ func RealExec(dir, name string, args ...string) (string, error) {
 		return "", fmt.Errorf("deskreconcile: refusing to launch %q — the reconcile executor launches only its declared toolset (git, statusgen, deskpr)", name)
 	}
 	cmd.Dir = dir
-	b, err := cmd.CombinedOutput()
+	out, err := deskkit.StdoutOf(cmd) // the callers read the answer, and a notice on stderr is none
 	if err != nil {
-		return string(b), fmt.Errorf("%s %s: %w: %s", name, deskkit.RedactRemoteArgv(args), err, deskkit.RedactRemoteUserinfo(strings.TrimSpace(string(b))))
+		return out, fmt.Errorf("%s %s: %w", name, deskkit.RedactRemoteArgv(args), err)
 	}
-	return string(b), nil
+	return out, nil
 }

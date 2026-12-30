@@ -164,7 +164,7 @@ func (c *Cell) nativeLifecycleRole(e cellcontainer.Engine, cfg *cellcontainer.Co
 	}
 	socket, session := c.nativeConsole(key)
 	if isSocket(socket) {
-		out, err := exec.Command("tmux", "-S", socket, "kill-session", "-t", session).CombinedOutput()
+		out, err := exec.Command("tmux", "-S", socket, "kill-session", "-t", tmuxTarget(session)).CombinedOutput()
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "[container] console cleanup: %s\n", strings.TrimSpace(string(out)))
 		}
@@ -198,14 +198,18 @@ func (c *Cell) nativeContainerUp(p *cellcontainer.Plan, role string) {
 	lock := containerLock(filepath.Join(c.Dir, "run", "console.lock"))
 	defer lock.Close()
 	tmux := func(args ...string) ([]byte, error) {
-		return exec.Command("tmux", append([]string{"-f", "/dev/null", "-S", socket}, args...)...).CombinedOutput()
+		out, err := deskkit.StdoutOf(exec.Command("tmux", append([]string{"-f", "/dev/null", "-S", socket}, args...)...))
+		if err != nil {
+			return []byte(err.Error()), err
+		}
+		return []byte(out), nil
 	}
-	state, err := tmux("list-panes", "-t", session, "-F", "#{pane_dead}")
+	state, err := tmux("list-panes", "-t", tmuxTarget(session), "-F", "#{pane_dead}")
 	alive := err == nil && strings.TrimSpace(string(state)) == "0"
 	if !alive {
 		if err == nil {
 			// Retain diagnostics until the next explicit up. A dead pane is never a live console.
-			if out, err := tmux("kill-session", "-t", session); err != nil {
+			if out, err := tmux("kill-session", "-t", tmuxTarget(session)); err != nil {
 				die("remove dead console: %s", out)
 			}
 		} else if isSocket(socket) && !strings.Contains(string(state), "no server running") && !strings.Contains(string(state), "can't find") && !strings.Contains(string(state), "no sessions") && !strings.Contains(string(state), "No such file") {
@@ -215,17 +219,17 @@ func (c *Cell) nativeContainerUp(p *cellcontainer.Plan, role string) {
 		if out, err := tmux("new-session", "-d", "-s", session, "-c", c.Dir, "sleep 86400"); err != nil {
 			die("create container console: %s", out)
 		}
-		if out, err := tmux("set-option", "-w", "-t", session, "remain-on-exit", "on"); err != nil {
+		if out, err := tmux("set-option", "-w", "-t", tmuxTarget(session), "remain-on-exit", "on"); err != nil {
 			die("retain container errors: %s", out)
 		}
-		if out, err := tmux(append([]string{"respawn-pane", "-k", "-t", session}, c.nativeConsoleArgv(p, role)...)...); err != nil {
+		if out, err := tmux(append([]string{"respawn-pane", "-k", "-t", tmuxTarget(session)}, c.nativeConsoleArgv(p, role)...)...); err != nil {
 			die("start container console: %s", out)
 		}
 	}
 	// Release only the short creation lock before interactive attach.
 	_ = lock.Close()
 	if isTTY(os.Stdin) {
-		runForeground([]string{"tmux", "-S", socket, "attach-session", "-t", session}, os.Environ(), "")
+		runForeground([]string{"tmux", "-S", socket, "attach-session", "-t", tmuxTarget(session)}, os.Environ(), "")
 	} else {
 		fmt.Printf("[container] console ready; attach with cellctl desk %s %s\n", c.Name, role)
 	}

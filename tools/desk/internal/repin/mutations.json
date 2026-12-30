@@ -1,0 +1,197 @@
+{
+  "test": "go test ./internal/repin -skip TestOwnRulesFit -count=1 -timeout 240s",
+  "control": {
+    "name": "CONTROL — any head is taken",
+    "file": "internal/repin/repin.go",
+    "old": "if c.Head != head {",
+    "new": "if false {"
+  },
+  "mutations": [
+    {
+      "name": "the signature is not checked",
+      "file": "internal/repin/release.go",
+      "old": "\tif err != nil {\n\t\treturn fail(\"its attestation does not verify: %v\", err)",
+      "new": "\tif false {\n\t\treturn fail(\"its attestation does not verify: %v\", err)"
+    },
+    {
+      "name": "the signed commit may be anything",
+      "file": "internal/repin/release.go",
+      "old": "!commitShape.MatchString(signer.Commit) || run == nil",
+      "new": "run == nil"
+    },
+    {
+      "name": "the list of images is not the signed one",
+      "file": "internal/repin/release.go",
+      "old": "if sha(record) != rel.Sums[recordAsset] {",
+      "new": "if false {"
+    },
+    {
+      "name": "another commit in the list of images",
+      "file": "internal/repin/release.go",
+      "old": " || r.Revision != rel.Commit",
+      "new": ""
+    },
+    {
+      "name": "an image of another tag",
+      "file": "internal/repin/release.go",
+      "old": "m == nil || m[1] != tag ||",
+      "new": "m == nil ||"
+    },
+    {
+      "name": "an older release replaces a newer pin",
+      "file": "internal/repin/repin.go",
+      "old": "\tif !newer {",
+      "new": "\tif false && !newer {"
+    },
+    {
+      "name": "what must come first is not awaited",
+      "file": "internal/repin/repin.go",
+      "old": "if _, err := b.find(b.Base, w); err != nil {",
+      "new": "if _, err := b.find(b.Base, w); false && err != nil {"
+    },
+    {
+      "name": "a pattern may match any number of times",
+      "file": "internal/repin/repin.go",
+      "old": "if len(found) != r.Count {",
+      "new": "if false {"
+    },
+    {
+      "name": "a second report is ignored",
+      "file": "internal/repin/repin.go",
+      "old": "if len(found) != 1 {\n\t\treturn fmt.Errorf(\"%d files match",
+      "new": "if len(found) == 0 {\n\t\treturn fmt.Errorf(\"%d files match"
+    },
+    {
+      "name": "a report that needs a person is taken",
+      "file": "internal/repin/repin.go",
+      "old": "m := re.FindString(text); m != \"\"",
+      "new": "m := re.FindString(text); false && m != \"\""
+    },
+    {
+      "name": "what the smoke test measured may have changed",
+      "file": "internal/repin/repin.go",
+      "old": "if there != here {",
+      "new": "if false && there != here {"
+    },
+    {
+      "name": "a new file overwrites one",
+      "file": "internal/repin/repin.go",
+      "old": "} else if there != \"\" {\n\t\t\treturn nil, errors.New(\"is there already\")",
+      "new": "} else if false && there != \"\" {\n\t\t\treturn nil, errors.New(\"is there already\")"
+    },
+    {
+      "name": "a file that main changed since is ignored",
+      "file": "internal/repin/repin.go",
+      "old": "if then != now {",
+      "new": "if false && then != now {"
+    },
+    {
+      "name": "new files that would be deleted are ignored",
+      "file": "internal/repin/repin.go",
+      "old": "if !slices.Equal(then, now) {",
+      "new": "if false && !slices.Equal(then, now) {"
+    },
+    {
+      "name": "anybody may vouch for a record",
+      "file": "internal/repin/site.go",
+      "old": "state != \"success\" || by != r.By",
+      "new": "state != \"success\""
+    },
+    {
+      "name": "a failed smoke test is taken",
+      "file": "internal/repin/site.go",
+      "old": "state != \"success\" || by != r.By",
+      "new": "by != r.By"
+    },
+    {
+      "name": "the pull request may be somewhere else",
+      "file": "internal/repin/site.go",
+      "old": "\tif got != head {",
+      "new": "\tif false {"
+    },
+    {
+      "name": "an unknown key in the rules is ignored",
+      "file": "internal/repin/rules.go",
+      "old": "d.KnownFields(true)",
+      "new": "d.KnownFields(false)"
+    },
+    {
+      "name": "two kinds of edit at once",
+      "file": "internal/repin/rules.go",
+      "old": "kinds != 1",
+      "new": "kinds < 1"
+    },
+    {
+      "name": "a failed read makes the pull request again",
+      "file": "internal/repin/site.go",
+      "old": "if err == nil || errors.Is(err, ErrUnread) {",
+      "new": "if err == nil {"
+    },
+    {
+      "name": "a branch that has moved is made again",
+      "file": "internal/repin/site.go",
+      "old": "if errors.Is(err, errMoved) {",
+      "new": "if false {"
+    },
+    {
+      "name": "a failed fetch is an answer",
+      "file": "internal/repin/site.go",
+      "old": "\tif err := s.Fetch(\"+\" + from + \":\" + to); err != nil {\n\t\treturn \"\", unread(err)",
+      "new": "\tif err := s.Fetch(\"+\" + from + \":\" + to); err != nil {\n\t\treturn \"\", err"
+    },
+    {
+      "name": "a file of the release that could not be read is an answer",
+      "file": "internal/repin/repin.go",
+      "old": "\t\traw, err := b.Source(e.Mirror)\n\t\tif err != nil {\n\t\t\treturn nil, unread(err)",
+      "new": "\t\traw, err := b.Source(e.Mirror)\n\t\tif err != nil {\n\t\t\treturn nil, err"
+    },
+    {
+      "name": "a status that could not be read is an answer",
+      "file": "internal/repin/site.go",
+      "old": "s.Status(at, r.Status)\n\tif err != nil {\n\t\treturn \"\", unread(err)",
+      "new": "s.Status(at, r.Status)\n\tif err != nil {\n\t\treturn \"\", err"
+    },
+    {
+      "name": "a folder in place of a file is unread for ever",
+      "file": "internal/repin/repin.go",
+      "old": "!strings.HasPrefix(id, \"100\")",
+      "new": "false"
+    },
+    {
+      "name": "a history of its own is unread for ever",
+      "file": "internal/repin/site.go",
+      "old": "if strings.Contains(err.Error(), \"no common ancestor\") {",
+      "new": "if false {"
+    },
+    {
+      "name": "what the old file says is filled in",
+      "file": "internal/repin/repin.go",
+      "old": "b.fill(r.With, func(s string) string { return string(re.ExpandString(nil, s, old, m)) }, plain)",
+      "new": "b.expand(string(re.ExpandString(nil, r.With, old, m)), plain)"
+    },
+    {
+      "name": "the rules may change themselves",
+      "file": "internal/repin/repin.go",
+      "old": "return c.Path == RulesPath",
+      "new": "return false"
+    },
+    {
+      "name": "a rule about the rules is read",
+      "file": "internal/repin/rules.go",
+      "old": "at == RulesPath || e.Delete && err == nil && hit",
+      "new": "e.Delete && err == nil && hit"
+    },
+    {
+      "name": "a pattern that deletes the rules is read",
+      "file": "internal/repin/rules.go",
+      "old": "at == RulesPath || e.Delete && err == nil && hit",
+      "new": "at == RulesPath || false && err == nil && hit"
+    },
+    {
+      "name": "another spelling of the rules is read",
+      "file": "internal/repin/rules.go",
+      "old": "at := path.Clean(e.Path)",
+      "new": "at := e.Path"
+    }
+  ]
+}

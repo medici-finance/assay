@@ -1,7 +1,7 @@
-"""Merge one reviewed pull request of a named category.
+"""Find the ready pull requests of the allowed categories, and merge one of them.
 
-Called only by the reviewed main workflow, with the token of an App that may push
-to main and is on no ruleset bypass list. Every merge carries the inspected head
+Called only by a reviewed workflow of main: find() with a token that reads, run() with
+the token of an App that may push to main and is on no ruleset bypass list. Every merge carries the inspected head
 SHA; GitHub enforces branch protection again at the write, including changes made
 after these read-only checks. The categories differ in who opens the pull request
 and in what it may contain; everything else is one path.
@@ -20,14 +20,30 @@ GO_SPACE = " \t\n\v\f\r\x85\xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\
 
 ROOT = Path(__file__).resolve().parents[2]
 
-# author: the one identity whose pull requests the category covers. branch: the one
-# head branch, or None for any. rebuilt: the content is not judged by its paths but
+# author: the role whose App opens the pull requests that the category covers. branch: the one
+# head branch, or None for any. rebuilt: the content is not judged by RECORD but
 # compared with a rebuild from the signed release, and every check the branch
 # requires must have succeeded; one that is missing, skipped or neutral holds it.
 CATEGORIES = {
-    "evidence": {"author": "assay-verifier-app[bot]", "branch": None, "rebuilt": False},
-    "versions": {"author": "assay-release-app[bot]", "branch": "release-train/pins", "rebuilt": True},
+    "evidence": {"author": "verifier", "branch": None, "rebuilt": False},
+    "versions": {"author": "release", "branch": "release-train/pins", "rebuilt": True},
 }
+
+# The operator's answer to "what may be merged without you?"
+# (docs/what-merges-without-you.md). This lane merges no low-risk change; the word is known here
+# so that it is no typing error.
+SETTING = "AUTOMERGE_CATEGORIES"
+ANSWERS = {*CATEGORIES, "low-risk"}
+
+# All that the category "evidence" may contain: a new file that statusgen wrote for one run of a
+# brief's checks. Everything else under docs/streams/ waits for a person: what the brief asks for,
+# rulings, registers, tables, and the records of approvals and of changes of state.
+RECORD = re.compile(r"docs/streams/\w[\w.-]*/records/\w[\w-]*/[0-9]{8}T[0-9]{6}Z-run-[0-9a-f]{40}\.json", re.ASCII)
+
+# Whose Apps these are: the roster of the repository, an Actions variable with entries
+# role=slug:id. Who reviews and who merges is asked for every category.
+ROSTER = "ASSAY_TRUSTED_BOT_SLUGS"
+REVIEWER, MERGER = "reviewer", "release"
 
 # In no category: what people order is theirs to write and to lift.
 ORDERS = "docs/orders/"
@@ -37,6 +53,65 @@ FIELDS = "id,headRefOid,state,isDraft,baseRefName,mergeable,mergeStateStatus,rev
 
 class BaseMoved(RuntimeError):
     """Another merge reached main first. Nothing was merged; the reads are stale."""
+
+
+class NotThere(RuntimeError):
+    """GitHub answered that there is no such thing."""
+
+
+def allowed(value):
+    """What the operator's answer lets merge. No answer is nothing; a word that is not known is an error."""
+    words = {word.strip() for word in (value or "").split(",")} - {""}
+    if words - ANSWERS - {"none"} or "none" in words and len(words) > 1:
+        raise ValueError(SETTING + " holds a word that is not known, so nothing merges")
+    return words - {"none"}
+
+
+# [role=][forge:]name[:number]. The desks' reader takes more spellings, "@name" or the number 012 for example.
+# Here they are errors, so that the same App under two spellings can't pass for two.
+ENTRY = re.compile(r"(?:([a-z0-9][a-z0-9_-]*)=)?(?:(github|gitlab):)?([a-z0-9][a-z0-9._-]*)(?::([1-9][0-9]{0,17}))?", re.ASCII | re.IGNORECASE)
+
+
+def lane_apps(kind):
+    """The Apps of the roles that this category needs, as {role: {login, id}}. Each has to be an App of its own."""
+    named, accounts = {}, []
+    for entry in filter(None, re.split("[,; \t\r\n]+", os.environ.get(ROSTER, ""))):
+        plain = ENTRY.fullmatch(entry)
+        if not plain:
+            raise ValueError(ROSTER + " holds an entry that is not [role=][forge:]name[:number]: " + ascii(entry) + "; nothing merges")
+        role, forge, slug, number = ((part or "").lower() for part in plain.groups())
+        if role:
+            named.setdefault(role, []).append((forge, slug, number))
+        accounts.append((role, slug, number))
+    needed = {CATEGORIES[kind]["author"], REVIEWER, MERGER}
+    for says, roles in (("names no App for", needed - set(named)),
+                        ("names more than one App for", {role for role in needed & set(named) if len(named[role]) > 1})):
+        if roles:
+            raise ValueError(ROSTER + " " + says + " the role " + ", ".join(sorted(roles)) + "; nothing merges")
+    for role in sorted(needed):
+        forge, slug, number = named[role][0]
+        if forge == "gitlab" or not re.fullmatch("[a-z0-9][a-z0-9-]*", slug) or not number:
+            raise ValueError(ROSTER + " does not give the App of the role " + role + " as slug:id; nothing merges")
+        if any(other != role and (slug == its_slug or number == its_number) for other, its_slug, its_number in accounts):
+            raise ValueError(ROSTER + " gives the App of the role " + role + " another role too; nothing merges")
+    return {role: {"login": slug + "[bot]", "id": int(number)} for role in needed for _, slug, number in named[role]}
+
+
+def is_app(user, app):
+    return (user.get("login"), user.get("id"), user.get("type")) == (app["login"], app["id"], "Bot")
+
+
+def operator_allows(call, repo, kind):
+    """The answer as it is now, so that a stricter one also stops what already waits."""
+    try:
+        value = call(["api", "repos/" + repo + "/actions/variables/" + SETTING])["value"]
+    except NotThere:
+        value = ""
+    answer = allowed(value)
+    print("the operator lets these merge without a person: " + (", ".join(sorted(answer)) or "nothing"))
+    if kind not in answer:
+        print("clean merge held: " + kind + " waits for a person (" + SETTING + ")")
+    return kind in answer
 
 
 def command_json(args, body=None):
@@ -49,7 +124,7 @@ def command_json(args, body=None):
         if body is not None and re.search(r"HTTP 40[35]", said):
             said += (" (the merging App must be on main's list of who can push, and the"
                      " branch rules must be met; this lane has no bypass)")
-        raise RuntimeError("GitHub read/write refused: " + said)
+        raise (NotThere if "HTTP 404" in said else RuntimeError)("GitHub read/write refused: " + said)
     return json.loads(result.stdout)
 
 
@@ -152,7 +227,7 @@ def declaration_clear(body, labels):
     return True
 
 
-def reviewed(reviews, head, body="", labels=()):
+def reviewed(reviews, head, reviewer, body="", labels=()):
     if not declaration_clear(body, labels):
         return False
     security, correctness, correctness_blocked = None, None, False
@@ -161,7 +236,12 @@ def reviewed(reviews, head, body="", labels=()):
     for review in reviews:
         if not isinstance(review, dict):
             raise ValueError("invalid review")
-        if review.get("user", {}).get("login") != "assay-reviewer-app[bot]" or review.get("user", {}).get("type") != "Bot":
+        user = review.get("user", "")
+        if user is None:
+            continue  # its account is deleted, which can neither approve nor object any more
+        if not isinstance(user, dict) or [type(user.get(key)) for key in ("login", "id", "type")] != [str, int, str]:
+            raise ValueError("a review does not say who wrote it")
+        if not is_app(user, reviewer):
             continue
         if not isinstance(review.get("body"), str) or not isinstance(review.get("submitted_at"), str):
             raise ValueError("incomplete review")
@@ -299,16 +379,17 @@ def read_checks(call, repo, head):
     return entries
 
 
-def required_contexts(call, repo):
-    """The checks main requires, from its rules and from the calling workflow."""
-    names = {name.strip() for name in os.environ.get("REQUIRED_CHECKS", "").split(",")}
+def required_contexts(call, repo, named=""):
+    """The checks main requires, and those that are named. Without a rule that asks for an approval there is no answer."""
+    names = {name.strip() for name in named.split(",")} - {""}
     rules = pages(call(["api", "--paginate", "--slurp", "repos/" + repo + "/rules/branches/main?per_page=100"]))
+    if not any(rule["type"] == "pull_request" and rule["parameters"]["required_approving_review_count"] > 0 for rule in rules):
+        raise ValueError("no ruleset of main requires an approval; nothing merges")
     for rule in rules:
         if rule["type"] == "required_status_checks":
             names.update(check["context"] for check in rule["parameters"]["required_status_checks"])
-    names.discard("")
     if not names:
-        raise ValueError("no required check is known for main")
+        raise ValueError("main requires no check, and no other is named; nothing merges")
     return names
 
 
@@ -335,20 +416,29 @@ def checks_green(entries, leak_sweep=True):
     return True
 
 
-def docs_only(files):
-    if not files:
-        return False
-    for file in files:
-        if not isinstance(file, dict):
-            raise ValueError("invalid changed-file entry")
-        for path in [file.get("filename"), *([file.get("previous_filename")] if file.get("status") == "renamed" else [])]:
-            if not isinstance(path, str) or not path.startswith("docs/streams/"):
-                return False
-            if path in ("docs/streams/FINDINGS.md", "docs/streams/INTAKE.md"):
-                return False
-            if any(part in (".", "..", "") for part in path.split("/")):
-                return False
-    return True
+def only_records(files):
+    """Whether the change does nothing but add records of checks. Prints what is none."""
+    if not all(isinstance(file, dict) and isinstance(file.get("filename"), str) for file in files):
+        raise ValueError("invalid changed-file entry")
+    others = [file["filename"] for file in files if file.get("status") != "added" or not RECORD.fullmatch(file["filename"])]
+    if others:
+        print("clean merge held: not a new record of a check: " + ", ".join(map(repr, others[:5]))
+              + (" and " + str(len(others) - 5) + " more" if len(others) > 5 else ""))
+    return bool(files) and not others
+
+
+def plain_files(call, repo, head, files):
+    """The list of changed files does not tell a link or a submodule from a file; the tree does."""
+    modes = {}
+    for folder in sorted({file["filename"].rpartition("/")[0] for file in files}):
+        listing = call(["api", "repos/" + repo + "/git/trees/" + head + ":" + folder])
+        if listing.get("truncated") is not False:
+            raise ValueError("incomplete listing of " + folder)
+        modes.update((folder + "/" + entry["path"], entry["mode"]) for entry in listing["tree"])
+    if all(modes[file["filename"]] == "100644" for file in files):
+        return True
+    print("clean merge held: a link, a submodule or a program stands where a record should be")
+    return False
 
 
 def touches_orders(files):
@@ -356,11 +446,13 @@ def touches_orders(files):
                for file in files for key in ("filename", "previous_filename"))
 
 
-def tool(name, args):
+def tool(name, args, says=None):
     """Runs a built program of this repository without the merging token.
 
     Never through `go run`, which turns every refusal into exit 1. It runs in the
     clone, because the programs learn from the origin there which forge they ask.
+    With says, exit 0 counts only when standard output is exactly that: a program
+    that did nothing also ends without an error.
     """
     env = {k: v for k, v in os.environ.items() if k not in ("GH_TOKEN", "GITHUB_TOKEN")}
     result = subprocess.run([os.environ[name], *args], env=env, cwd=clone(), text=True, capture_output=True, timeout=900)
@@ -369,6 +461,8 @@ def tool(name, args):
         return False
     if result.returncode:
         raise RuntimeError(name + " could not decide: " + (result.stderr or result.stdout).strip()[-2000:])
+    if says is not None and result.stdout.strip() != says:
+        raise RuntimeError(name + " could not decide: it does not say \"" + says + "\"")
     return True
 
 
@@ -384,7 +478,8 @@ def free_of_orders(call, repo, pr):
                                  text=True, capture_output=True, timeout=300)
         if fetched.returncode:
             raise RuntimeError("main could not be fetched for its orders: " + fetched.stderr.strip())
-        return tool("ORDERS_CHECK", ["--root", clone(), repo + "#" + pr])
+        item = repo + "#" + pr
+        return tool("ORDERS_CHECK", ["--root", clone(), item], says="free: " + item)
     if orders_unread(call, repo):
         print("clean merge held: main holds an order under " + ORDERS + " and this run has no reader for it")
         return False
@@ -406,12 +501,11 @@ def rebuilt(repo, pr, head):
     return tool("DESKTRAIN", ["check", "--repo", repo, "--pr", pr, "--head", head, "--root", clone()])
 
 
-def candidate_eligible(metadata, view, node, repo, category=CATEGORIES["evidence"]):
+def candidate_eligible(metadata, view, node, repo, category, author):
     head = metadata.get("head", {}).get("sha")
     return (metadata.get("node_id") == node == view.get("id")
-                    and metadata.get("user", {}).get("login") == category["author"]
+                    and is_app(metadata.get("user") or {}, author)
                     and category["branch"] in (None, metadata.get("head", {}).get("ref"))
-                    and metadata.get("user", {}).get("type") == "Bot"
                     and metadata.get("head", {}).get("repo", {}).get("full_name") == repo
                     and metadata.get("state") == "open" and metadata.get("draft") is False
                     and metadata.get("base", {}).get("ref") == "main"
@@ -422,12 +516,14 @@ def candidate_eligible(metadata, view, node, repo, category=CATEGORIES["evidence
                     and isinstance(head, str) and re.fullmatch(r"[a-f0-9]{40}", head))
 
 
-def merge_once(call, repo, pr, node, category):
+def merge_once(call, repo, pr, node, kind, apps):
+    category = CATEGORIES[kind]
+    author = apps[category["author"]]
     prefix = "repos/" + repo + "/pulls/" + pr
     metadata = call(["api", prefix])
     view = call(["pr", "view", pr, "--repo", repo, "--json", FIELDS])
     head = metadata.get("head", {}).get("sha")
-    if not candidate_eligible(metadata, view, node, repo, category):
+    if not candidate_eligible(metadata, view, node, repo, category, author):
         print("clean merge held: candidate state changed or approvals are incomplete (GitHub says "
               + ", ".join(str(view.get(key)) for key in ("mergeStateStatus", "mergeable", "reviewDecision")) + ")")
         return
@@ -435,7 +531,7 @@ def merge_once(call, repo, pr, node, category):
         if snapshot:
             metadata = call(["api", prefix])
             view = call(["pr", "view", pr, "--repo", repo, "--json", FIELDS])
-            if metadata.get("head", {}).get("sha") != head or not candidate_eligible(metadata, view, node, repo, category):
+            if metadata.get("head", {}).get("sha") != head or not candidate_eligible(metadata, view, node, repo, category, author):
                 print("clean merge held: candidate changed during clearance reads")
                 return
         if not isinstance(metadata.get("body"), (str, type(None))) or "body" not in metadata or not isinstance(metadata.get("labels"), list):
@@ -449,20 +545,23 @@ def merge_once(call, repo, pr, node, category):
         if touches_orders(files):
             print("clean merge held: " + ORDERS + " is for people to write and to lift")
             return
+        if not category["rebuilt"] and not (only_records(files) and plain_files(call, repo, head, files)):
+            return
         # The slow comparison first, so that the reads of what people said and of
         # the checks are the last ones before the write.
         if category["rebuilt"] and not rebuilt(repo, pr, head):
             return
+        required = required_contexts(call, repo, os.environ.get("REQUIRED_CHECKS", "") if category["rebuilt"] else "")
         reviews = pages(call(["api", "--paginate", "--slurp", prefix + "/reviews?per_page=100"]))
         checks = read_checks(call, repo, head)
-        if (not category["rebuilt"] and not docs_only(files) or not reviewed(reviews, head, metadata["body"] or "", labels)
-                or not checks_green(checks, leak_sweep=not category["rebuilt"])):
-            print("clean merge held: scope, current-head review lanes or checks are incomplete")
+        if (not reviewed(reviews, head, apps[REVIEWER], metadata["body"] or "", labels)
+                or not checks_green(checks, leak_sweep=not category["rebuilt"] and "leak-sweep" in required)):
+            print("clean merge held: current-head review lanes or checks are incomplete")
             return
-        if category["rebuilt"] and not required_green(checks, required_contexts(call, repo)):
+        if category["rebuilt"] and not required_green(checks, required):
             print("clean merge held: a required check is missing, skipped or not successful")
             return
-        if not free_of_orders(call, repo, pr):
+        if not free_of_orders(call, repo, pr) or not operator_allows(call, repo, kind):
             return
     # The token of this step belongs to an App with no bypass: the REST write
     # independently enforces protection and atomically rejects a different head SHA.
@@ -477,18 +576,61 @@ def merge_once(call, repo, pr, node, category):
 
 
 def run(call=command_json):
+    # The older workflow names neither a category nor any App. It has no lane, and nobody has to act on that.
+    # A caller that names one of them, even with nothing in it, wants the lane, and is told what is missing.
+    if not {"CATEGORY", ROSTER, "MERGING_APP"} & set(os.environ):
+        print("clean merge held: no lane is set up in this workflow, so it merges nothing")
+        return 0
     try:
         repo, pr, node = (os.environ[k] for k in ("REPO", "PR", "PR_NODE_ID"))
         if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo) or not re.fullmatch(r"[1-9][0-9]*", pr) or not node:
             raise ValueError("invalid candidate identity")
-        category = CATEGORIES[os.environ.get("CATEGORY", "evidence")]
+        kind = os.environ.get("CATEGORY", "evidence")
+        if kind not in CATEGORIES:
+            raise ValueError("unknown category")
+        apps = lane_apps(kind)
+        if os.environ.get("MERGING_APP", "") + "[bot]" != apps[MERGER]["login"]:
+            raise ValueError("the token belongs to another App than " + ROSTER + " gives the role " + MERGER)
         try:
-            merge_once(call, repo, pr, node, category)
+            merge_once(call, repo, pr, node, kind, apps)
         except BaseMoved:
             # Once, and from the first read on: main is another commit now.
             print("another merge reached main first; reading everything again")
-            merge_once(call, repo, pr, node, category)
+            merge_once(call, repo, pr, node, kind, apps)
         return 0
     except (KeyError, TypeError, ValueError, AttributeError, RuntimeError, OSError, subprocess.TimeoutExpired) as error:
         print("::error::could-not-check or refused clean merge: " + str(error))
+        return 1
+
+
+def find(call=command_json):
+    """Hands the ready pull requests of the allowed categories to the merging job. It only reads."""
+    try:
+        words = {word.strip() for word in os.environ["ENABLED"].split(",")} - {""}
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
+            out.write(SETTING + ", as this run got it: " + (", ".join(sorted(words)) or "no answer, so nothing")
+                      + ". Right before each merge the repository's own value decides.\n")
+        # A workflow that serves only some categories names them, whatever else the answer allows.
+        served = set(CATEGORIES) & set(os.environ.get("SERVED", ",".join(CATEGORIES)).split(","))
+        authors = {kind: lane_apps(kind)[CATEGORIES[kind]["author"]] for kind in sorted(allowed(os.environ["ENABLED"]) & served)}
+        candidates = {}
+        for pr in pages(call(["api", "--paginate", "--slurp", "repos/" + os.environ["REPO"] + "/pulls?state=open&base=main&per_page=100"])):
+            kinds = [kind for kind, author in authors.items() if is_app(pr.get("user") or {}, author)]
+            if not kinds or pr.get("draft") is not False or pr.get("state") != "open" or pr.get("base", {}).get("ref") != "main":
+                continue
+            number, node = pr.get("number"), pr.get("node_id")
+            if type(number) is not int or number < 1 or not isinstance(node, str) or not node:
+                raise ValueError("eligible PR has invalid identity")
+            candidate = {"number": number, "node_id": node, "category": kinds[0], "author": authors[kinds[0]]["login"]}
+            if candidates.setdefault(number, candidate) != candidate:
+                raise ValueError("conflicting PR identities")
+        if len(candidates) > 256:
+            raise ValueError("more candidates than the Actions matrix limit")
+        with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+            out.write("matrix=" + json.dumps({"include": list(candidates.values())}, separators=(",", ":")) + "\n")
+            out.write("eligible=" + ("true" if candidates else "false") + "\n")
+        print("ready PRs of the allowed kinds: " + str(len(candidates)))
+        return 0
+    except (KeyError, TypeError, ValueError, AttributeError, RuntimeError, OSError, subprocess.TimeoutExpired) as error:
+        print("::error::could-not-check: " + str(error))
         return 1

@@ -37,9 +37,11 @@ func (m prMark) line(number int) string {
 	return fmt.Sprintf("%d %s %s %d %t", number, cmp.Or(m.head, "-"), cmp.Or(m.updated, "-"), m.cycle, m.settled)
 }
 
-// prKnown is what the earlier cycles left: the marks, and the merge states of the primary baseline.
+// prKnown is what the earlier cycles left: the marks, and the heads and merge states of the primary
+// baseline.
 type prKnown struct {
 	marks      map[int]prMark
+	head       map[int]string
 	mergeState map[int]string
 	cycle      int
 }
@@ -57,7 +59,7 @@ func readKnown(dir, repo string) prKnown {
 	if err != nil {
 		return prKnown{}
 	}
-	k := prKnown{marks: map[int]prMark{}, mergeState: map[int]string{}}
+	k := prKnown{marks: map[int]prMark{}, head: map[int]string{}, mergeState: map[int]string{}}
 	for _, l := range lines {
 		f := strings.Fields(l)
 		if len(f) != 5 {
@@ -75,7 +77,7 @@ func readKnown(dir, repo string) prKnown {
 	for _, l := range primary {
 		f := prFields(l)
 		if n, err := strconv.Atoi(f[0]); err == nil {
-			k.mergeState[n] = f[4]
+			k.head[n], k.mergeState[n] = f[1], f[4]
 		}
 	}
 	return k
@@ -108,6 +110,40 @@ func markOf(c deskkit.QueuedChange, cycle int) prMark {
 		}
 	}
 	return prMark{head: c.HeadSHA, updated: c.UpdatedAt, cycle: cycle, settled: settled}
+}
+
+// addRead adds a PR that was read in full. c is how the list shows it.
+func (s *prSnapshot) addRead(c deskkit.OpenChange, q deskkit.QueuedChange, known prKnown, reviewer string) {
+	if s.feedback == nil {
+		s.feedback, s.late, s.merge = map[int]deskkit.MonitorFeedback{}, map[int]bool{}, map[string]string{}
+	}
+	s.feedback[c.Number] = q.MonitorFeedback(reviewer)
+	s.rows = append(s.rows, prRowOf(c, q.MergeStateStatus))
+	s.marks = append(s.marks, markOf(q, known.cycle+1).line(c.Number))
+
+	m, seen := known.marks[c.Number]
+	if !seen {
+		return
+	}
+	s.late[c.Number] = c.HeadSHA != "" && known.head[c.Number] == c.HeadSHA && m.head != c.HeadSHA
+	// The state of a PR never read before was unknown to this monitor, which is no news of the PR.
+	// What asks for work is.
+	if m.head == "-" && known.mergeState[c.Number] == "UNKNOWN" && q.MergeStateStatus != "DIRTY" && q.MergeStateStatus != "BEHIND" {
+		s.merge[strconv.Itoa(c.Number)] = q.MergeStateStatus
+	}
+}
+
+// learnt is the baseline with the merge states in it that need no line.
+func (s prSnapshot) learnt(baseline []string) []string {
+	out := slices.Clone(baseline)
+	for i, l := range out {
+		f := prFields(l)
+		if state, ok := s.merge[f[0]]; ok {
+			f[4] = state
+			out[i] = strings.Join(f[:], " ")
+		}
+	}
+	return out
 }
 
 // choosePRs picks the PRs to read in full this cycle.
@@ -146,13 +182,13 @@ func watchPRs(f deskkit.Forge, fr deskkit.ForgeRepo, known prKnown, limit int) (
 	if err != nil {
 		return prSnapshot{}, err
 	}
-	snap := prSnapshot{source: string(resolution.Kind), feedback: map[int]deskkit.MonitorFeedback{}}
+	snap := prSnapshot{source: string(resolution.Kind)}
 	if list.TruncatedAtCap {
 		snap.forgeCapAt = list.Cap
 	}
 	var got deskkit.ChosenChanges
 	chosen := map[int]bool{}
-	if !list.TruncatedAtCap && len(list.Changes) < limit { // else the cycle takes nothing from this read
+	if !list.TruncatedAtCap && (len(list.Changes) < limit || limit >= list.Cap) { // else the cycle takes nothing from this read
 		pick := choosePRs(list.Changes, known.marks)
 		for _, c := range pick {
 			chosen[c.Number] = true
@@ -171,9 +207,7 @@ func watchPRs(f deskkit.Forge, fr deskkit.ForgeRepo, known prKnown, limit int) (
 	reviewer, _ := deskkit.RoleAppLogin("reviewer")
 	for _, c := range list.Changes {
 		if q, ok := got.Read[c.Number]; ok && q.HeadSHA == c.HeadSHA {
-			snap.feedback[c.Number] = q.MonitorFeedback(reviewer)
-			snap.rows = append(snap.rows, prRowOf(c, q.MergeStateStatus))
-			snap.marks = append(snap.marks, markOf(q, known.cycle+1).line(c.Number))
+			snap.addRead(c, q, known, reviewer)
 			continue
 		}
 		mergeState, seen := known.mergeState[c.Number]
