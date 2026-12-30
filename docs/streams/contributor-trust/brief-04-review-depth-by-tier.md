@@ -34,6 +34,101 @@ consumers:
   - "plugins/assay/skills/pr-review-desk/SKILL.md: fixed-here (one neutral paragraph: lane depth is tier-keyed, the tier source resolved from the project layer, never inlined)"
   - "tools/desk/internal/deskkit/trusttier.go: out-of-scope (defined by contributor-trust/02; this brief is a consumer of that reader and adds nothing to it)"
 version: 2
+files:
+    - tools/desk/internal/deskkit/reviewlanes.go
+    - tools/desk/internal/deskkit/reviewlanes_test.go
+    - tools/desk/cmd/deskdispatch/references/review-lanes.md
+    - plugins/assay/skills/pr-review-desk/SKILL.md
+    - changelog/contributor-trust-review-depth.md
+checks:
+  - id: "1"
+    class: host
+    run: cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ReviewLanes' -count=1
+    expect:
+      - {kind: stdout, op: contains, value: ok}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains `ok`
+  - id: "2"
+    class: host
+    run: cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ReviewLanesUnknownTier' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: fact-check}
+      - {kind: stdout, op: contains, value: fail-first}
+      - {kind: stdout, op: contains, value: security}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains `fact-check`; output contains `fail-first`; output contains `security`
+  - id: "3"
+    class: host
+    tags: [mutation]
+    run: cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ReviewLanesContributorTier' -count=1 -v
+    expect:
+      - {kind: stdout, op: excludes, value: fail-first}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output does not contain `fail-first` (negative control: a known contributor keeps the standard path)'
+  - id: "4"
+    class: host
+    tags: [mutation]
+    run: cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ClaimStateUnverifiedIsRepresentable' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: PASS}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains `PASS` (an unverifiable claim has its own state and is never rounded to confirmed)
+  - id: "5"
+    class: host
+    run: cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ClaimEveryClaimCarriesAState' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: PASS}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains `PASS`
+  - id: "6"
+    class: host
+    run: grep -n 'unverified' tools/desk/cmd/deskdispatch/references/review-lanes.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: at least one matching line
+  - id: "7"
+    class: host
+    run: grep -n 'merge base' tools/desk/cmd/deskdispatch/references/review-lanes.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: at least one matching line (the fail-first reproduction names both records)
+  - id: "8"
+    class: ci
+    run: cd tools/desk && GOWORK=off go build ./... && GOWORK=off go vet ./internal/deskkit/
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "9"
+    class: ci
+    tags: [neighbour]
+    run: cd tools/skillslint && go run . --root ../..; echo rc=$?
+    expect:
+      - {kind: stdout, op: contains, value: rc=0}
+    text: output contains `rc=0` (the skill-body edit keeps the parity and unresolved-house-value checks green)
+  - id: "10"
+    class: host
+    tags: [dereference]
+    run: cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ReviewLanesReferenceMatchesTable' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: PASS}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains `PASS` (the test parses the per-tier lane sets out of the dispatch reference and compares them to `LanesFor`, so a reference document that describes a lane set the dispatcher does not select fails)
+  - id: "11"
+    class: host
+    tags: [flow]
+    run: cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ReviewLanesDispatchEndToEnd' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: PASS}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains `PASS` (tier in, lane set out, through the dispatcher's own selection path rather than through `LanesFor` alone)
+  - id: "12"
+    class: host
+    run: d=; d=$(mktemp -d "${TMPDIR:-/tmp}/ct04-consumers.XXXXXX") && git clone -q --shared --no-checkout . "$d" && git -C "$d" checkout -q --detach 2083064fdeb279d886f4b40e5761b3e958961c61 && statusgen --consumers --root "$d" --brief assay:assay:contributor-trust:04 --base cabdc0b8455aa532fcb9267946c0e8da2e93bb5f; s=$?; test -n "$d" && rm -rf "$d"; exit $s
+    expect:
+      - {kind: stdout, op: contains, value: 'summary: 3 corroborated, 0 disproved, 1 unchecked'}
+      - {kind: stdout, op: excludes, value: DISPROVED}
+      - {kind: stdout, op: excludes, value: COULD-NOT-CHECK}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains `summary: 3 corroborated, 0 disproved, 1 unchecked`; output does not contain `DISPROVED`; output does not contain `COULD-NOT-CHECK` (the `consumers:` claims are judged against the change that delivered them: a throwaway shared clone, made in owned scratch outside the checkout and removed afterwards, checked out at 2083064fdeb2, the squash that implemented this brief, with the base pinned to its parent cabdc0b8455a, so the diff it reads is exactly the implementing change, never main''s later commits and never the runner''s own working tree. The three `fixed-here` entries are corroborated by that diff; the one UNCHECKED entry is the `out-of-scope` trusttier.go line, which that diff does not touch by design and which stays the reviewer''s call per brief-rule 9, never a pass. Row re-authored 2026-10-14: the earlier unpinned form ran against the runner''s own head, where a merged brief is no longer in the diff, so it could only ever answer COULD-NOT-CHECK with exit 2 after the merge; the pinned form gives the same answer before and after the merge)'
 ---
 
 # Brief 04 — Review depth by tier
@@ -95,20 +190,6 @@ facts:
 5. The changelog fragment.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ReviewLanes' -count=1` | exit 0; output contains `ok` | check |
-| 2 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ReviewLanesUnknownTier' -count=1 -v` | exit 0; output contains `fact-check`; output contains `fail-first`; output contains `security` | check |
-| 3 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ReviewLanesContributorTier' -count=1 -v` | exit 0; output does not contain `fail-first` (negative control: a known contributor keeps the standard path) | check +mutation |
-| 4 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ClaimStateUnverifiedIsRepresentable' -count=1 -v` | exit 0; output contains `PASS` (an unverifiable claim has its own state and is never rounded to confirmed) | check +mutation |
-| 5 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ClaimEveryClaimCarriesAState' -count=1 -v` | exit 0; output contains `PASS` | check |
-| 6 | `grep -n 'unverified' tools/desk/cmd/deskdispatch/references/review-lanes.md` | exit 0; at least one matching line | check |
-| 7 | `grep -n 'merge base' tools/desk/cmd/deskdispatch/references/review-lanes.md` | exit 0; at least one matching line (the fail-first reproduction names both records) | check |
-| 8 | `cd tools/desk && GOWORK=off go build ./... && GOWORK=off go vet ./internal/deskkit/` | exit 0 | check:ci |
-| 9 | `cd tools/skillslint && go run . --root ../..; echo rc=$?` | output contains `rc=0` (the skill-body edit keeps the parity and unresolved-house-value checks green) | check:ci +neighbour |
-| 10 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ReviewLanesReferenceMatchesTable' -count=1 -v` | exit 0; output contains `PASS` (the test parses the per-tier lane sets out of the dispatch reference and compares them to `LanesFor`, so a reference document that describes a lane set the dispatcher does not select fails) | check +dereference |
-| 11 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ReviewLanesDispatchEndToEnd' -count=1 -v` | exit 0; output contains `PASS` (tier in, lane set out, through the dispatcher's own selection path rather than through `LanesFor` alone) | check +flow |
-| 12 | `d=; d=$(mktemp -d "${TMPDIR:-/tmp}/ct04-consumers.XXXXXX") && git clone -q --shared --no-checkout . "$d" && git -C "$d" checkout -q --detach 2083064fdeb279d886f4b40e5761b3e958961c61 && statusgen --consumers --root "$d" --brief assay:assay:contributor-trust:04 --base cabdc0b8455aa532fcb9267946c0e8da2e93bb5f; s=$?; test -n "$d" && rm -rf "$d"; exit $s` | exit 0; output contains `summary: 3 corroborated, 0 disproved, 1 unchecked`; output does not contain `DISPROVED`; output does not contain `COULD-NOT-CHECK` (the `consumers:` claims are judged against the change that delivered them: a throwaway shared clone, made in owned scratch outside the checkout and removed afterwards, checked out at 2083064fdeb2, the squash that implemented this brief, with the base pinned to its parent cabdc0b8455a, so the diff it reads is exactly the implementing change, never main's later commits and never the runner's own working tree. The three `fixed-here` entries are corroborated by that diff; the one UNCHECKED entry is the `out-of-scope` trusttier.go line, which that diff does not touch by design and which stays the reviewer's call per brief-rule 9, never a pass. Row re-authored 2026-10-14: the earlier unpinned form ran against the runner's own head, where a merged brief is no longer in the diff, so it could only ever answer COULD-NOT-CHECK with exit 2 after the merge; the pinned form gives the same answer before and after the merge) | check |
 
 Pre-mortem to detection map. "Every tier silently gets the deep lane, so the change is a
 blanket slowdown nobody asked for" is caught by row 3, the negative control. "A claim the
@@ -126,20 +207,6 @@ contract only requires that every claim it does extract carries a state.
      "verified" status in the stream README requires this section filled
      by someone who did NOT implement. -->
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ReviewLanes' -count=1` | pass exit=0 | sha256:1d28d7abce26 | 2026-09-27 | assay-verifier-app[bot] @ 9585b4b6cc2e+dirty (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ReviewLanesUnknownTier' -count=1 -v` | pass exit=0 | sha256:e810c326c4dc | 2026-09-27 | assay-verifier-app[bot] @ 9585b4b6cc2e+dirty (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ReviewLanesContributorTier' -count=1 -v` | pass exit=0 | sha256:8224ef7de39d | 2026-09-27 | assay-verifier-app[bot] @ 9585b4b6cc2e+dirty (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ClaimStateUnverifiedIsRepresentable' -count=1 -v` | pass exit=0 | sha256:6e93c1cff359 | 2026-09-27 | assay-verifier-app[bot] @ 9585b4b6cc2e+dirty (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ClaimEveryClaimCarriesAState' -count=1 -v` | pass exit=0 | sha256:c179bd682b79 | 2026-09-27 | assay-verifier-app[bot] @ 9585b4b6cc2e+dirty (on-behalf-of human:ian) (forge-identity) |
-| 6 | `grep -n 'unverified' tools/desk/cmd/deskdispatch/references/review-lanes.md` | pass exit=0 | sha256:affec666f7bd | 2026-09-27 | assay-verifier-app[bot] @ 9585b4b6cc2e+dirty (on-behalf-of human:ian) (forge-identity) |
-| 7 | `grep -n 'merge base' tools/desk/cmd/deskdispatch/references/review-lanes.md` | pass exit=0 | sha256:fb5b5d540866 | 2026-09-27 | assay-verifier-app[bot] @ 9585b4b6cc2e+dirty (on-behalf-of human:ian) (forge-identity) |
-| 8 | `cd tools/desk && GOWORK=off go build ./... && GOWORK=off go vet ./internal/deskkit/` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-27 | assay-verifier-app[bot] @ 9585b4b6cc2e+dirty (on-behalf-of human:ian) (forge-identity) |
-| 9 | `cd tools/skillslint && go run . --root ../..; echo rc=$?` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-27 | assay-verifier-app[bot] @ 9585b4b6cc2e+dirty (on-behalf-of human:ian) (forge-identity) |
-| 10 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ReviewLanesReferenceMatchesTable' -count=1 -v` | pass exit=0 | sha256:211b5cfcb106 | 2026-09-27 | assay-verifier-app[bot] @ 9585b4b6cc2e+dirty (on-behalf-of human:ian) (forge-identity) |
-| 11 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ReviewLanesDispatchEndToEnd' -count=1 -v` | pass exit=0 | sha256:d6b6c1ac458c | 2026-09-27 | assay-verifier-app[bot] @ 9585b4b6cc2e+dirty (on-behalf-of human:ian) (forge-identity) |
-| 12 | `statusgen --root . --consumers --brief assay:assay:contributor-trust:04` | fail exit=2 | sha256:d76e499494f5 | 2026-09-27 | assay-verifier-app[bot] @ 9585b4b6cc2e+dirty (on-behalf-of human:ian) (forge-identity) |
 
 Verifier observations, 2026-09-27, claude-opus-5-5 (dispatched non-implementer verifier), against merged
 main 9585b4b6cc2ea8d35d367fb912e7c8216a765ba3; implementing change: squash commit 2083064fd
@@ -175,20 +242,6 @@ VERIFY: FAIL — row 12 only, and stale-shaped (check-definition): the row's com
 
 Re-run triggered by a changed declared input (the pr-review-desk skill body) since the 2026-09-27 verify-fail. Every row executed by hand on the host (darwin/arm64, go1.27.1, statusgen v1.0.31), offline envelope; the Go test rows ran under a throwaway HOME.
 
-| # | Command | Expect | Observed (exit + key output line) | Date / Runner |
-|---|---------|--------|-----------------------------------|---------------|
-| 1 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ReviewLanes' -count=1` | exit 0; contains `ok` | exit 0; `ok  github.com/medici-finance/assay/tools/desk/internal/deskkit 0.409s` | 2026-10-02 assay-verifier-app[bot] |
-| 2 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ReviewLanesUnknownTier' -count=1 -v` | exit 0; contains `fact-check`, `fail-first`, `security` | exit 0; `--- PASS: TestReviewLanesUnknownTierGetsTheDeepSet`; logged lanes correctness, security, fact-check, fail-first | 2026-10-02 assay-verifier-app[bot] |
-| 3 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ReviewLanesContributorTier' -count=1 -v` | exit 0; no `fail-first` | exit 0; `--- PASS: TestReviewLanesContributorTierKeepsTheStandardPath`; logged lanes correctness and security only, zero occurrences of fail-first | 2026-10-02 assay-verifier-app[bot] |
-| 4 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ClaimStateUnverifiedIsRepresentable' -count=1 -v` | exit 0; contains `PASS` | exit 0; `--- PASS: TestClaimStateUnverifiedIsRepresentable` | 2026-10-02 assay-verifier-app[bot] |
-| 5 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ClaimEveryClaimCarriesAState' -count=1 -v` | exit 0; contains `PASS` | exit 0; `--- PASS: TestClaimEveryClaimCarriesAState`; `extracted 6 claims from the sample body` | 2026-10-02 assay-verifier-app[bot] |
-| 6 | `grep -n 'unverified' tools/desk/cmd/deskdispatch/references/review-lanes.md` | exit 0; at least one line | exit 0; 4 matching lines (63, 70, 82, 101); line 63 reads "unverified — it could not be checked from the change alone." | 2026-10-02 assay-verifier-app[bot] |
-| 7 | `grep -n 'merge base' tools/desk/cmd/deskdispatch/references/review-lanes.md` | exit 0; at least one line | exit 0; 2 matching lines (93, 99); line 93 reads "Base, failing. Run the reported failing case at the merge base of the" | 2026-10-02 assay-verifier-app[bot] |
-| 8 | `cd tools/desk && GOWORK=off go build ./... && GOWORK=off go vet ./internal/deskkit/` | exit 0 | exit 0; no output (direct host execution; the witness's network-off re-execution of this check:ci row needs a Linux runner, see witness below) | 2026-10-02 assay-verifier-app[bot] |
-| 9 | `cd tools/skillslint && go run . --root ../..; echo rc=$?` | contains `rc=0` | exit 0; `rc=0`; `HOUSE-VALUES: PASS — 39 markdown file(s) under plugins/`; advisory soft-budget NOTICE lines only (direct host execution; witness as row 8) | 2026-10-02 assay-verifier-app[bot] |
-| 10 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ReviewLanesReferenceMatchesTable' -count=1 -v` | exit 0; contains `PASS` | exit 0; `--- PASS: TestReviewLanesReferenceMatchesTable` | 2026-10-02 assay-verifier-app[bot] |
-| 11 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ReviewLanesDispatchEndToEnd' -count=1 -v` | exit 0; contains `PASS` | exit 0; `--- PASS: TestReviewLanesDispatchEndToEnd`; absent ledger gives tier=unknown lanes=[correctness security fact-check fail-first]; roster identity gives tier=maintainer lanes=[correctness security] | 2026-10-02 assay-verifier-app[bot] |
-| 12 | `statusgen --root . --consumers --brief assay:assay:contributor-trust:04` | exit 0; no `DISPROVED`; no `COULD-NOT-CHECK`; contains `corroborated` | **FAIL** — exit 2; `statusgen: --consumers: COULD-NOT-CHECK: assay:assay:contributor-trust:04 is not in the diff against 5a108baba705…, so this run carries no evidence about its claims — no entry was corroborated and none was disproved.` | 2026-10-02 assay-verifier-app[bot] |
 
 **Execution witness** (`statusgen verifyrun --brief`, v1.0.31, exit 2): 9 of 12 rows pass (1–7, 10, 11). Rows 8 and 9: could-not-run — the witness re-executes check:ci rows network-off via `unshare --net`, a Linux facility, and this host is darwin; both pass by direct host execution above, and the hermetic re-execution belongs to a Linux runner. Row 12: fail exit=2, expected 0. The witness table was captured and its write to this brief discarded.
 
@@ -211,20 +264,6 @@ VERIFY: FAIL — row 12 only (check-definition): `statusgen --consumers --brief`
 
 Re-run triggered by changed inputs since the 2026-10-02 verify-fail (six pr-review-desk skill-body commits; statusgen v1.0.31 to v1.0.32 on this host). Every row executed by hand on the host (darwin/arm64, statusgen v1.0.32), offline envelope; the Go test rows ran under a throwaway HOME. The lane table source, its test file and the dispatch reference are byte-unchanged since 5a108baba705.
 
-| # | Command | Expect | Observed (exit + key output line) | Date | Runner |
-|---|---------|--------|-----------------------------------|------|--------|
-| 1 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ReviewLanes' -count=1` | exit 0; contains `ok` | exit 0; `ok  github.com/medici-finance/assay/tools/desk/internal/deskkit 0.995s` | 2026-10-07 | assay-verifier-app[bot] @ 91f04b81ba06 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ReviewLanesUnknownTier' -count=1 -v` | exit 0; contains `fact-check`, `fail-first`, `security` | exit 0; `--- PASS: TestReviewLanesUnknownTierGetsTheDeepSet`; logged lanes correctness, security, fact-check, fail-first | 2026-10-07 | assay-verifier-app[bot] @ 91f04b81ba06 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ReviewLanesContributorTier' -count=1 -v` | exit 0; no `fail-first` | exit 0; `--- PASS: TestReviewLanesContributorTierKeepsTheStandardPath`; logged lanes correctness and security only; zero occurrences of fail-first in output | 2026-10-07 | assay-verifier-app[bot] @ 91f04b81ba06 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ClaimStateUnverifiedIsRepresentable' -count=1 -v` | exit 0; contains `PASS` | exit 0; `--- PASS: TestClaimStateUnverifiedIsRepresentable` | 2026-10-07 | assay-verifier-app[bot] @ 91f04b81ba06 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ClaimEveryClaimCarriesAState' -count=1 -v` | exit 0; contains `PASS` | exit 0; `--- PASS: TestClaimEveryClaimCarriesAState`; `extracted 6 claims from the sample body` | 2026-10-07 | assay-verifier-app[bot] @ 91f04b81ba06 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `grep -n 'unverified' tools/desk/cmd/deskdispatch/references/review-lanes.md` | exit 0; at least one line | exit 0; 4 matching lines (63, 70, 82, 101); line 63 reads "unverified — it could not be checked from the change alone." | 2026-10-07 | assay-verifier-app[bot] @ 91f04b81ba06 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `grep -n 'merge base' tools/desk/cmd/deskdispatch/references/review-lanes.md` | exit 0; at least one line | exit 0; 2 matching lines (93, 99); line 93 reads "Base, failing. Run the reported failing case at the merge base of the" | 2026-10-07 | assay-verifier-app[bot] @ 91f04b81ba06 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `cd tools/desk && GOWORK=off go build ./... && GOWORK=off go vet ./internal/deskkit/` | exit 0 | exit 0; no output (direct host execution; the witness's network-off re-execution of this check:ci row needs a Linux runner, see witness note) | 2026-10-07 | assay-verifier-app[bot] @ 91f04b81ba06 (on-behalf-of human:ian) (forge-identity) |
-| 9 | `cd tools/skillslint && go run . --root ../..; echo rc=$?` | contains `rc=0` | exit 0; `rc=0`; `HOUSE-VALUES: PASS — 40 markdown file(s) under plugins/`; SKILLSLINT, HIDDEN-CHARS, GUARDRAILS, ENFORCEMENT-BLOCK, POSIX-TOKEN all PASS; advisory NOTICE lines only (direct host execution; witness as row 8) | 2026-10-07 | assay-verifier-app[bot] @ 91f04b81ba06 (on-behalf-of human:ian) (forge-identity) |
-| 10 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ReviewLanesReferenceMatchesTable' -count=1 -v` | exit 0; contains `PASS` | exit 0; `--- PASS: TestReviewLanesReferenceMatchesTable` | 2026-10-07 | assay-verifier-app[bot] @ 91f04b81ba06 (on-behalf-of human:ian) (forge-identity) |
-| 11 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ReviewLanesDispatchEndToEnd' -count=1 -v` | exit 0; contains `PASS` | exit 0; `--- PASS: TestReviewLanesDispatchEndToEnd`; absent ledger gives tier=unknown lanes=[correctness security fact-check fail-first]; contributor row gives [correctness security]; blessed-once row gives the deep set; broken ledger gives tier=unknown deep set; roster identity gives tier=maintainer lanes=[correctness security] | 2026-10-07 | assay-verifier-app[bot] @ 91f04b81ba06 (on-behalf-of human:ian) (forge-identity) |
-| 12 | `statusgen --root . --consumers --brief assay:assay:contributor-trust:04` | exit 0; no `DISPROVED`; no `COULD-NOT-CHECK`; contains `corroborated` | **FAIL** — exit 2 (statusgen v1.0.32, same with the real HOME and a throwaway HOME); `statusgen: --consumers: COULD-NOT-CHECK: assay:assay:contributor-trust:04 is not in the diff against 91f04b81ba064394aa121a4940cf11a138b55402, so this run carries no evidence about its claims — no entry was corroborated and none was disproved.` | 2026-10-07 | assay-verifier-app[bot] @ 91f04b81ba06 (on-behalf-of human:ian) (forge-identity) |
 
 **Execution witness** (`statusgen verifyrun --brief`, v1.0.32, exit 2): 9 of 12 rows pass (1–7, 10, 11). Rows 8 and 9: could-not-run — the witness re-executes check:ci rows network-off via `unshare --net`, a Linux facility, and this host is darwin; both pass by direct host execution above, and the hermetic re-execution belongs to a Linux runner. Row 12: fail exit=2, expected 0. The witness table was captured and its write to this brief discarded.
 
@@ -254,20 +293,6 @@ Verification-Attestation: medici-finance/assay#2557 run=f94fe30c1723798e00a3b3cc
 
 Re-run on changed inputs since the 2026-10-07 verify-fail at 91f04b81ba06: seven pr-review-desk skill-body commits, one new test in reviewlanes_test.go (TestEveryTierLaneSetIncludesCorrectness, from #2445), and statusgen v1.0.32 to v1.0.37 on this host. reviewlanes.go and the dispatch reference are byte-unchanged since 91f04b81ba06. Admission: `deskdispatch --check-verifier` exit 0 at source bfef0dab238a. Every row ran by hand on the host (darwin/arm64, go1.27.1, GOPROXY=off, statusgen v1.0.37), offline envelope, home clean before and after.
 
-| # | Command | Expect | Observed (exit + key output line) | Date | Runner |
-|---|---------|--------|-----------------------------------|------|--------|
-| 1 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ReviewLanes' -count=1` | exit 0; contains `ok` | exit 0; `ok  github.com/medici-finance/assay/tools/desk/internal/deskkit 0.324s` | 2026-10-11 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| 2 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ReviewLanesUnknownTier' -count=1 -v` | exit 0; contains `fact-check`, `fail-first`, `security` | exit 0; `--- PASS: TestReviewLanesUnknownTierGetsTheDeepSet`; logged lanes correctness, security, fact-check, fail-first | 2026-10-11 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| 3 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ReviewLanesContributorTier' -count=1 -v` | exit 0; no `fail-first` | exit 0; `--- PASS: TestReviewLanesContributorTierKeepsTheStandardPath`; logged lanes correctness and security only; zero occurrences of fail-first in output. Mutation probe (scratch clone at bfef0dab238a, contributor row given LaneFailFirst): exit 1, `LanesFor(contributor) = [correctness security fail-first], want the standard path [correctness security]`, mutant killed | 2026-10-11 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| 4 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ClaimStateUnverifiedIsRepresentable' -count=1 -v` | exit 0; contains `PASS` | exit 0; `--- PASS: TestClaimStateUnverifiedIsRepresentable`. Mutation probe (scratch clone, both extraction sites seed ClaimConfirmed): exit 1, `extracted at state confirmed — extraction must start every claim unverified, never confirm it`, mutant killed | 2026-10-11 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| 5 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ClaimEveryClaimCarriesAState' -count=1 -v` | exit 0; contains `PASS` | exit 0; `--- PASS: TestClaimEveryClaimCarriesAState`; `extracted 6 claims from the sample body` | 2026-10-11 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| 6 | `grep -n 'unverified' tools/desk/cmd/deskdispatch/references/review-lanes.md` | exit 0; at least one line | exit 0; 4 matching lines (63, 70, 82, 101); line 63 reads "unverified — it could not be checked from the change alone." | 2026-10-11 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| 7 | `grep -n 'merge base' tools/desk/cmd/deskdispatch/references/review-lanes.md` | exit 0; at least one line | exit 0; 2 matching lines (93, 99); line 93 reads "Base, failing. Run the reported failing case at the merge base of the" | 2026-10-11 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| 8 | `cd tools/desk && GOWORK=off go build ./... && GOWORK=off go vet ./internal/deskkit/` | exit 0 | exit 0; no output (direct host execution; the witness's network-off re-execution of this check:ci row came back could-not-run on this darwin host, see witness note) | 2026-10-11 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| 9 | `cd tools/skillslint && go run . --root ../..; echo rc=$?` | contains `rc=0` | exit 0; `rc=0`; SKILLSLINT PASS (16 skill files), HIDDEN-CHARS, `HOUSE-VALUES: PASS — 42 markdown file(s) under plugins/`, GUARDRAILS, ENFORCEMENT-BLOCK, POSIX-TOKEN all PASS; advisory NOTICE lines only (direct host execution; witness as row 8) | 2026-10-11 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| 10 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ReviewLanesReferenceMatchesTable' -count=1 -v` | exit 0; contains `PASS` | exit 0; `--- PASS: TestReviewLanesReferenceMatchesTable` | 2026-10-11 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| 11 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ReviewLanesDispatchEndToEnd' -count=1 -v` | exit 0; contains `PASS` | exit 0; `--- PASS: TestReviewLanesDispatchEndToEnd`; absent ledger gives tier=unknown lanes=[correctness security fact-check fail-first]; contributor row gives [correctness security]; blessed-once row gives the deep set; broken ledger gives tier=unknown deep set; roster identity gives tier=maintainer lanes=[correctness security] | 2026-10-11 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
-| 12 | `statusgen --root . --consumers --brief assay:assay:contributor-trust:04` | exit 0; no `DISPROVED`; no `COULD-NOT-CHECK`; contains `corroborated` | **FAIL**: exit 2 (statusgen v1.0.37); `statusgen: --consumers: COULD-NOT-CHECK: assay:assay:contributor-trust:04 is not in the diff against bfef0dab238ad5aad468f736d78daa8c4c236dd7, so this run carries no evidence about its claims — no entry was corroborated and none was disproved.` | 2026-10-11 | assay-verifier-app[bot] (claude-opus-5-5) (on-behalf-of human:ian) |
 
 **Execution witness** (`statusgen verifyrun --brief`, v1.0.37, `--dry-run`, exit 2): 9 of 12 rows pass (1–7, 10, 11), with output hashes for rows 6 and 7 identical to the 2026-09-27 and 2026-10-07 witnesses. Rows 8 and 9: could-not-run, `sandbox=unshare`. The witness re-executes check:ci rows network-off via `unshare --net`, which is Linux-only, and this host is darwin. Both rows pass by direct host execution above; the hermetic re-execution belongs to a Linux runner. Row 12: fail exit=2, expected 0. The dry run printed the witness table without writing it into this brief.
 
@@ -292,20 +317,6 @@ Verification-Attestation: medici-finance/assay#2926 run=b59e23808fc348b4da0ed28f
 
 Re-run on merged main c690023a864b, 145 commits after the 2026-10-11 verify at bfef0dab238a. Since then the review code, its tests, the dispatch reference and the trust-tier reader have not changed a byte. The one relevant input that moved is the pr-review-desk skill body (+23/-8 lines, from #2548, #2598 and #2795). Its tier-keyed paragraph is still at SKILL.md line 401, and row 9 lints it green. Admission: `deskdispatch --check-verifier` exit 0 at source c690023a864b, run b59e2380…7f41, model claude-opus-5-5, tier strong. Every row ran by hand on the host (darwin/arm64, go1.27.2, statusgen v1.0.42) with KUBECONFIG=/dev/null. The home was clean before and after. Mutation probes and the supporting consumers check ran in separate scratch clones, not in the home. The changelog fragment from the implementing commit 2083064fdeb2 is no longer in changelog/ because the v1.0.16 aggregation folded it into CHANGELOG.md (36da06d35). Its three bullets are present there.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ReviewLanes' -count=1` | pass exit=0 | `ok  github.com/medici-finance/assay/tools/desk/internal/deskkit 0.271s` | 2026-10-14 | assay-verifier-app[bot] @ c690023a864b (on-behalf-of human:ian) (git-config) |
-| 2 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ReviewLanesUnknownTier' -count=1 -v` | pass exit=0 | `--- PASS` for Test Review Lanes Unknown Tier Gets The Deep Set; logged unknown-tier lanes: correctness, security, fact-check, fail-first (each of fact-check, fail-first, security present) | 2026-10-14 | assay-verifier-app[bot] @ c690023a864b (on-behalf-of human:ian) (git-config) |
-| 3 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ReviewLanesContributorTier' -count=1 -v` | pass exit=0 | `--- PASS` for Test Review Lanes Contributor Tier Keeps The Standard Path; logged lanes correctness and security only; 0 occurrences of fail-first in output. Mutation probe (scratch clone at c690023a864b, contributor row given the deep set): exit 1, `LanesFor(contributor) = [correctness security fact-check fail-first], want the standard path [correctness security]`, mutant killed | 2026-10-14 | assay-verifier-app[bot] @ c690023a864b (on-behalf-of human:ian) (git-config) |
-| 4 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ClaimStateUnverifiedIsRepresentable' -count=1 -v` | pass exit=0 | `--- PASS` for Test Claim State Unverified Is Representable. Mutation probes (scratch clone): prose extraction seeded at confirmed gives exit 1, `extracted at state confirmed — extraction must start every claim unverified, never confirm it`, killed; state check accepting any value gives exit 1, killed (row 5's test also fails) | 2026-10-14 | assay-verifier-app[bot] @ c690023a864b (on-behalf-of human:ian) (git-config) |
-| 5 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ClaimEveryClaimCarriesAState' -count=1 -v` | pass exit=0 | `--- PASS` for Test Claim Every Claim Carries A State; `extracted 6 claims from the sample body` | 2026-10-14 | assay-verifier-app[bot] @ c690023a864b (on-behalf-of human:ian) (git-config) |
-| 6 | `grep -n 'unverified' tools/desk/cmd/deskdispatch/references/review-lanes.md` | pass exit=0 | 4 matching lines (63, 70, 82, 101); line 63 reads "unverified — it could not be checked from the change alone." | 2026-10-14 | assay-verifier-app[bot] @ c690023a864b (on-behalf-of human:ian) (git-config) |
-| 7 | `grep -n 'merge base' tools/desk/cmd/deskdispatch/references/review-lanes.md` | pass exit=0 | 2 matching lines (93, 99); line 93 reads "Base, failing. Run the reported failing case at the merge base of the" | 2026-10-14 | assay-verifier-app[bot] @ c690023a864b (on-behalf-of human:ian) (git-config) |
-| 8 | `cd tools/desk && GOWORK=off go build ./... && GOWORK=off go vet ./internal/deskkit/` | pass exit=0 | no output (direct host execution) | 2026-10-14 | assay-verifier-app[bot] @ c690023a864b (on-behalf-of human:ian) (git-config) |
-| 9 | `cd tools/skillslint && go run . --root ../..; echo rc=$?` | pass exit=0 | `rc=0`; SKILLSLINT PASS (17 skill files), `HOUSE-VALUES: PASS — 45 markdown file(s) under plugins/`, GUARDRAILS, ENFORCEMENT-BLOCK, POSIX-TOKEN PASS; only advisory soft-budget NOTICE lines | 2026-10-14 | assay-verifier-app[bot] @ c690023a864b (on-behalf-of human:ian) (git-config) |
-| 10 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ReviewLanesReferenceMatchesTable' -count=1 -v` | pass exit=0 | `--- PASS` for Test Review Lanes Reference Matches Table. Mutation probe (scratch clone, fail-first dropped from the unknown tier): this test, row 2's test and row 11's test all FAIL, exit 1, killed | 2026-10-14 | assay-verifier-app[bot] @ c690023a864b (on-behalf-of human:ian) (git-config) |
-| 11 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ReviewLanesDispatchEndToEnd' -count=1 -v` | pass exit=0 | `--- PASS` for Test Review Lanes Dispatch End To End; absent ledger: tier=unknown provenance=default-absent lanes=[correctness security fact-check fail-first]; contributor row: [correctness security]; blessed-once row: deep set; broken ledger: tier=unknown provenance=default-unreadable, deep set; roster identity: tier=maintainer lanes=[correctness security] | 2026-10-14 | assay-verifier-app[bot] @ c690023a864b (on-behalf-of human:ian) (git-config) |
-| 12 | `statusgen --root . --consumers --brief assay:assay:contributor-trust:04` | fail exit=2 | statusgen v1.0.42: `statusgen: --consumers: COULD-NOT-CHECK: assay:assay:contributor-trust:04 is not in the diff against c690023a864b1c1cfdd55c0a28e19d22e572048d, so this run carries no evidence about its claims — no entry was corroborated and none was disproved.` | 2026-10-14 | assay-verifier-app[bot] @ c690023a864b (on-behalf-of human:ian) (git-config) |
 
 **Findings.**
 
@@ -330,20 +341,6 @@ Verification-Attestation: medici-finance/assay#3124 run=96084351840c0c63e4c08918
 
 Run on merged main 446ceaa76f9f, 161 commits after the 2026-10-14 run at c690023a864b. Over that span the review code, its tests, the dispatch reference and the trust-tier reader are byte-identical. Two relevant inputs moved: this brief (row 12 re-authored to the pinned form) and the pr-review-desk skill body (+13/-5 lines), whose tier-keyed paragraph now sits at SKILL.md line 409 and which row 9 lints green. Admission: `deskdispatch --check-verifier` exit 0 at source 446ceaa76f9f, run 96084351…bf41, model claude-opus-5-5, tier any. Expected outcomes were written from the brief text before the implementing diff was read; row 12's expected 3/0/1 split was re-derived from the diff of 2083064fdeb2 against its parent cabdc0b8455a, which touches all three fixed-here paths and leaves trusttier.go alone. Every row ran by hand on the host (darwin/arm64, go1.27.2, statusgen v1.0.45) with KUBECONFIG=/dev/null and a throwaway HOME/TMPDIR outside the home. The home was clean before and after. Mutation probes ran in a separate scratch clone.
 
-| # | Command | Expected | Observed | Runner |
-|---|---------|----------|----------|--------|
-| 1 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ReviewLanes' -count=1` | exit 0; output contains ok | exit 0; `ok  github.com/medici-finance/assay/tools/desk/internal/deskkit 0.349s` | 2026-10-16 assay-verifier-app[bot] (claude-opus-5-5 verifier) |
-| 2 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ReviewLanesUnknownTier' -count=1 -v` | exit 0; output contains fact-check, fail-first, security | exit 0; `--- PASS: TestReviewLanesUnknownTierGetsTheDeepSet`; logged unknown-tier lanes correctness, security, fact-check, fail-first (all three required words present) | 2026-10-16 assay-verifier-app[bot] (claude-opus-5-5 verifier) |
-| 3 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ReviewLanesContributorTier' -count=1 -v` | exit 0; output does not contain fail-first | exit 0; `--- PASS: TestReviewLanesContributorTierKeepsTheStandardPath`; logged lanes correctness and security only; 0 occurrences of fail-first. Mutation probe (scratch clone, contributor row given the deep set): exit 1, `LanesFor(contributor) = [correctness security fact-check fail-first], want the standard path [correctness security]`, mutant killed | 2026-10-16 assay-verifier-app[bot] (claude-opus-5-5 verifier) |
-| 4 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ClaimStateUnverifiedIsRepresentable' -count=1 -v` | exit 0; output contains PASS | exit 0; `--- PASS: TestClaimStateUnverifiedIsRepresentable`. Mutation probe (scratch clone, prose extraction seeded at confirmed): exit 1, `extracted at state confirmed — extraction must start every claim unverified, never confirm it`, mutant killed | 2026-10-16 assay-verifier-app[bot] (claude-opus-5-5 verifier) |
-| 5 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ClaimEveryClaimCarriesAState' -count=1 -v` | exit 0; output contains PASS | exit 0; `--- PASS: TestClaimEveryClaimCarriesAState`; `extracted 6 claims from the sample body` | 2026-10-16 assay-verifier-app[bot] (claude-opus-5-5 verifier) |
-| 6 | `grep -n 'unverified' tools/desk/cmd/deskdispatch/references/review-lanes.md` | exit 0; at least one matching line | exit 0; 4 matching lines (63, 70, 82, 101); line 63 reads "unverified — it could not be checked from the change alone." | 2026-10-16 assay-verifier-app[bot] (claude-opus-5-5 verifier) |
-| 7 | `grep -n 'merge base' tools/desk/cmd/deskdispatch/references/review-lanes.md` | exit 0; at least one matching line | exit 0; 2 matching lines (93, 99); line 93 reads "Base, failing. Run the reported failing case at the merge base of the" | 2026-10-16 assay-verifier-app[bot] (claude-opus-5-5 verifier) |
-| 8 | `cd tools/desk && GOWORK=off go build ./... && GOWORK=off go vet ./internal/deskkit/` | exit 0 | exit 0; no output | 2026-10-16 assay-verifier-app[bot] (claude-opus-5-5 verifier) |
-| 9 | `cd tools/skillslint && go run . --root ../..; echo rc=$?` | output contains rc=0 | exit 0; `rc=0`; SKILLSLINT PASS (17 skill files), `HOUSE-VALUES: PASS — 45 markdown file(s) under plugins/`, HIDDEN-CHARS, GUARDRAILS, ENFORCEMENT-BLOCK, AMBIENT-AUTH, POSIX-TOKEN PASS; only advisory soft-budget NOTICE lines | 2026-10-16 assay-verifier-app[bot] (claude-opus-5-5 verifier) |
-| 10 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ReviewLanesReferenceMatchesTable' -count=1 -v` | exit 0; output contains PASS | exit 0; `--- PASS: TestReviewLanesReferenceMatchesTable` | 2026-10-16 assay-verifier-app[bot] (claude-opus-5-5 verifier) |
-| 11 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ReviewLanesDispatchEndToEnd' -count=1 -v` | exit 0; output contains PASS | exit 0; `--- PASS: TestReviewLanesDispatchEndToEnd`; absent ledger tier=unknown provenance=default-absent deep set; contributor row [correctness security]; blessed-once row deep set; broken ledger tier=unknown provenance=default-unreadable deep set; roster identity tier=maintainer [correctness security] | 2026-10-16 assay-verifier-app[bot] (claude-opus-5-5 verifier) |
-| 12 | `d=; d=$(mktemp -d "${TMPDIR:-/tmp}/ct04-consumers.XXXXXX") && git clone -q --shared --no-checkout . "$d" && git -C "$d" checkout -q --detach 2083064fdeb279d886f4b40e5761b3e958961c61 && statusgen --consumers --root "$d" --brief assay:assay:contributor-trust:04 --base cabdc0b8455aa532fcb9267946c0e8da2e93bb5f; s=$?; test -n "$d" && rm -rf "$d"; exit $s` | exit 0; output contains summary: 3 corroborated, 0 disproved, 1 unchecked; no DISPROVED line; no unresolved-marker line | exit 0; `summary: 3 corroborated, 0 disproved, 1 unchecked, 0 brief(s) claiming nothing`; CORROBORATED for review-lanes.md, reviewlanes.go and the pr-review-desk SKILL.md; UNCHECKED only for the out-of-scope trusttier.go entry; 0 matches for DISPROVED and 0 for the forbidden marker; scratch clone removed by the command | 2026-10-16 assay-verifier-app[bot] (claude-opus-5-5 verifier) |
 
 Risk-bearing values. The risk frontmatter is present with all four answers `no`, and irreversible is `no`. The trigger still fires because the implementing diff touches tools/desk/internal/deskkit/, a security-trigger path. Enumeration covered the implementing diff 2083064fdeb2 (reviewlanes.go, the dispatch reference, mutations.json), re-read at 446ceaa76f9f where reviewlanes.go is unchanged. Literals found: lane names "correctness", "security", "fact-check", "fail-first" (reviewlanes.go lines 71, 78, 86, 94); ExecTier "strong" (lines 80, 88, 96, 105); the laneTable rows (lines 119–122); the out-of-range fallback (line 137); the ClaimState strings (lines 182–184); claimMarkerRe (line 232). No numeric constant exists. Every entry is undone by an edit and a redeploy; the lane table and its fallback rank first because they decide how much review an external author gets.
 
@@ -361,20 +358,6 @@ Verification-Attestation: medici-finance/assay#3565 run=88eca35830f1c9bc29460e42
 
 This is a mechanical execution witness on merged main 2f44050f8a70, not a fresh review, recorded under the driver's 2026-10-19 interim-runner and substance-over-environment rulings (recorded on the private house tracker). Runner class: a local docker container, image assay-verify:go1.27 (built FROM golang:1.27.2-trixie, git 2.47), started with `--network none`, GOPROXY=off, GOTOOLCHAIN=local, the engine's default seccomp profile, with statusgen and the desk tools built from the attested tree inside the container; `statusgen verifyrun --sandbox container-netns` ran every Verify row in a throwaway clone at the attested source and wrote the table below. Admission: `deskdispatch --check-verifier` exit 0 at source 2f44050f8a70 before the witness, under the attestation above.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ReviewLanes' -count=1` | pass exit=0 sandbox=container-netns | sha256:54f60be27166 | 2026-10-19 | assay-verifier-app[bot] @ 2f44050f8a70 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ReviewLanesUnknownTier' -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:a424870b6cfb | 2026-10-19 | assay-verifier-app[bot] @ 2f44050f8a70 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ReviewLanesContributorTier' -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:e3fb8719f9ee | 2026-10-19 | assay-verifier-app[bot] @ 2f44050f8a70 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ClaimStateUnverifiedIsRepresentable' -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:f5fbf7a23417 | 2026-10-19 | assay-verifier-app[bot] @ 2f44050f8a70 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ClaimEveryClaimCarriesAState' -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:572de86e2dd2 | 2026-10-19 | assay-verifier-app[bot] @ 2f44050f8a70 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `grep -n 'unverified' tools/desk/cmd/deskdispatch/references/review-lanes.md` | pass exit=0 sandbox=container-netns | sha256:affec666f7bd | 2026-10-19 | assay-verifier-app[bot] @ 2f44050f8a70 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `grep -n 'merge base' tools/desk/cmd/deskdispatch/references/review-lanes.md` | pass exit=0 sandbox=container-netns | sha256:fb5b5d540866 | 2026-10-19 | assay-verifier-app[bot] @ 2f44050f8a70 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `cd tools/desk && GOWORK=off go build ./... && GOWORK=off go vet ./internal/deskkit/` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-19 | assay-verifier-app[bot] @ 2f44050f8a70 (on-behalf-of human:ian) (forge-identity) |
-| 9 | `cd tools/skillslint && go run . --root ../..; echo rc=$?` | pass exit=0 sandbox=container-netns | sha256:6544fd42ba12 | 2026-10-19 | assay-verifier-app[bot] @ 2f44050f8a70 (on-behalf-of human:ian) (forge-identity) |
-| 10 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ReviewLanesReferenceMatchesTable' -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:99fd5c396464 | 2026-10-19 | assay-verifier-app[bot] @ 2f44050f8a70 (on-behalf-of human:ian) (forge-identity) |
-| 11 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ReviewLanesDispatchEndToEnd' -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:cb66bcd6e7a1 | 2026-10-19 | assay-verifier-app[bot] @ 2f44050f8a70 (on-behalf-of human:ian) (forge-identity) |
-| 12 | `d=; d=$(mktemp -d "${TMPDIR:-/tmp}/ct04-consumers.XXXXXX") && git clone -q --shared --no-checkout . "$d" && git -C "$d" checkout -q --detach 2083064fdeb279d886f4b40e5761b3e958961c61 && statusgen --consumers --root "$d" --brief assay:assay:contributor-trust:04 --base cabdc0b8455aa532fcb9267946c0e8da2e93bb5f; s=$?; test -n "$d" && rm -rf "$d"; exit $s` | pass exit=0 sandbox=container-netns | sha256:cdb3314a95e5 | 2026-10-19 | assay-verifier-app[bot] @ 2f44050f8a70 (on-behalf-of human:ian) (forge-identity) |
 
 The substance is the existing by-hand Evidence block of 2026-10-16 on merged main 446ceaa76f9f above, where all 12 rows passed with 0 fail, both mutation probes were killed and the risk-bearing values were enumerated; this witness adds only the execution record on a network-off runner.
 
@@ -386,20 +369,6 @@ Verification-Attestation: medici-finance/assay#3934 run=7b8cae8fe43fd21fd4bef479
 
 Run on merged main 116a2f1494fc. Admission: `deskdispatch --check-verifier` exit 0 at that source before any row. Runner class: every row ran in a local docker container, image assay-verify:go1.27-py (go1.27.2 linux/arm64, git 2.47.3), started with `--network none`, GOPROXY=off, GOTOOLCHAIN=local, KUBECONFIG=/dev/null, a pre-populated module cache mounted read-only, and a fresh clone of the attested source mounted read-only; statusgen for row 12 was built inside the container from that tree. Each Command cell ran verbatim from the clone root. reviewlanes.go is unchanged since the implementing squash 2083064fdeb2. Both mutation probes ran in separate scratch clones in the same network-off container. The home was left with only this Evidence edit.
 
-| # | Command | Expect | Observed | Date | Runner |
-|---|---------|--------|----------|------|--------|
-| 1 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ReviewLanes' -count=1` | exit 0; output contains ok | exit 0; `ok  github.com/medici-finance/assay/tools/desk/internal/deskkit 0.041s` | 2026-10-21 | assay-verifier-app[bot] @ 116a2f1494fca6c97209f10883861467f729216d (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 2 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ReviewLanesUnknownTier' -count=1 -v` | exit 0; output contains fact-check, fail-first, security | exit 0; `--- PASS: TestReviewLanesUnknownTierGetsTheDeepSet`; logged unknown-tier lanes correctness, security, fact-check, fail-first (each required word present) | 2026-10-21 | assay-verifier-app[bot] @ 116a2f1494fca6c97209f10883861467f729216d (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 3 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ReviewLanesContributorTier' -count=1 -v` | exit 0; output does not contain fail-first | exit 0; `--- PASS: TestReviewLanesContributorTierKeepsTheStandardPath`; logged lanes correctness and security only; 0 occurrences of fail-first. Mutation probe (separate scratch clone, contributor row given the deep set): exit 1, `LanesFor(contributor) = [correctness security fact-check fail-first], want the standard path`, mutant killed | 2026-10-21 | assay-verifier-app[bot] @ 116a2f1494fca6c97209f10883861467f729216d (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 4 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ClaimStateUnverifiedIsRepresentable' -count=1 -v` | exit 0; output contains PASS | exit 0; `--- PASS: TestClaimStateUnverifiedIsRepresentable`. Mutation probe (separate scratch clone, prose-sentence extraction seeded at confirmed): exit 1, claim extracted at state confirmed, test FAIL, mutant killed | 2026-10-21 | assay-verifier-app[bot] @ 116a2f1494fca6c97209f10883861467f729216d (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 5 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ClaimEveryClaimCarriesAState' -count=1 -v` | exit 0; output contains PASS | exit 0; `--- PASS: TestClaimEveryClaimCarriesAState`; `extracted 6 claims from the sample body` | 2026-10-21 | assay-verifier-app[bot] @ 116a2f1494fca6c97209f10883861467f729216d (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 6 | `grep -n 'unverified' tools/desk/cmd/deskdispatch/references/review-lanes.md` | exit 0; at least one matching line | exit 0; 4 matching lines (63, 70, 82, 101); line 63 reads "unverified — it could not be checked from the change alone." | 2026-10-21 | assay-verifier-app[bot] @ 116a2f1494fca6c97209f10883861467f729216d (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 7 | `grep -n 'merge base' tools/desk/cmd/deskdispatch/references/review-lanes.md` | exit 0; at least one matching line | exit 0; 2 matching lines (93, 99); line 93 reads "Base, failing. Run the reported failing case at the merge base of the" | 2026-10-21 | assay-verifier-app[bot] @ 116a2f1494fca6c97209f10883861467f729216d (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 8 | `cd tools/desk && GOWORK=off go build ./... && GOWORK=off go vet ./internal/deskkit/` | exit 0 | exit 0; no output (network-off container) | 2026-10-21 | assay-verifier-app[bot] @ 116a2f1494fca6c97209f10883861467f729216d (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 9 | `cd tools/skillslint && go run . --root ../..; echo rc=$?` | output contains rc=0 | exit 0; `rc=0`; SKILLSLINT PASS (17 skill files), `HOUSE-VALUES: PASS — 46 markdown file(s) under plugins/`, ENFORCEMENT-BLOCK, ACT-BLOCK, AMBIENT-AUTH, POSIX-TOKEN PASS (network-off container) | 2026-10-21 | assay-verifier-app[bot] @ 116a2f1494fca6c97209f10883861467f729216d (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 10 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ReviewLanesReferenceMatchesTable' -count=1 -v` | exit 0; output contains PASS | exit 0; `--- PASS: TestReviewLanesReferenceMatchesTable` | 2026-10-21 | assay-verifier-app[bot] @ 116a2f1494fca6c97209f10883861467f729216d (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 11 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ReviewLanesDispatchEndToEnd' -count=1 -v` | exit 0; output contains PASS | exit 0; `--- PASS: TestReviewLanesDispatchEndToEnd`; broken ledger tier=unknown provenance=default-unreadable deep set; roster identity tier=maintainer [correctness security] | 2026-10-21 | assay-verifier-app[bot] @ 116a2f1494fca6c97209f10883861467f729216d (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 12 | `d=; d=$(mktemp -d "${TMPDIR:-/tmp}/ct04-consumers.XXXXXX") && git clone -q --shared --no-checkout . "$d" && git -C "$d" checkout -q --detach 2083064fdeb279d886f4b40e5761b3e958961c61 && statusgen --consumers --root "$d" --brief assay:assay:contributor-trust:04 --base cabdc0b8455aa532fcb9267946c0e8da2e93bb5f; s=$?; test -n "$d" && rm -rf "$d"; exit $s` | exit 0; output contains summary: 3 corroborated, 0 disproved, 1 unchecked; no DISPROVED line; no unresolved-marker line | exit 0; `summary: 3 corroborated, 0 disproved, 1 unchecked, 0 brief(s) claiming nothing`; CORROBORATED for review-lanes.md, reviewlanes.go and the pr-review-desk SKILL.md; UNCHECKED only for the out-of-scope trusttier.go entry; 0 DISPROVED lines and 0 forbidden-marker lines; scratch clone removed by the command | 2026-10-21 | assay-verifier-app[bot] @ 116a2f1494fca6c97209f10883861467f729216d (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
 
 Risk-bearing values. The risk frontmatter is present with all four answers `no` and irreversible `no`; the trigger fires because the implementing diff touches tools/desk/internal/deskkit/, a security-trigger path. Enumeration covered the implementing diff 2083064fdeb2 against cabdc0b8455a (reviewlanes.go, the dispatch reference), re-read at 116a2f1494fc where reviewlanes.go is byte-identical. Literals: ExecTier "strong" (reviewlanes.go lines 80, 88, 96, 105); the laneTable rows (lines 119-122); the out-of-range fallback (line 137); the ClaimState strings (lines 182-184); claimMarkerRe (line 232); the per-claim seed State ClaimUnverified (lines 270, 277). No numeric constant exists. Every entry is undone by an edit and a redeploy; the lane table and its fallback rank first because they decide how much review an external author gets.
 
@@ -415,20 +384,6 @@ RISK-VALUE: NAMED, NOT DERIVED — claimMarkerRe (the assertion-marker word list
 
 Run on merged main 05dc9fbc88f2. Admission: `deskdispatch --check-verifier` exit 0 at that source before any row, under the Verification-Attestation line below. The table below is the `statusgen verifyrun` execution witness, written by the tool in write mode from the admitted home on a clean tree at the attested source; its rows, stamps and attestation line are as the tool wrote them.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ReviewLanes' -count=1` | pass exit=0 | sha256:d6b9c13e9223 | 2026-10-22 | assay-verifier-app[bot] @ 05dc9fbc88f2 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ReviewLanesUnknownTier' -count=1 -v` | pass exit=0 | sha256:7e157c9c5ef7 | 2026-10-22 | assay-verifier-app[bot] @ 05dc9fbc88f2 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ReviewLanesContributorTier' -count=1 -v` | pass exit=0 | sha256:f55fc48464a7 | 2026-10-22 | assay-verifier-app[bot] @ 05dc9fbc88f2 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ClaimStateUnverifiedIsRepresentable' -count=1 -v` | pass exit=0 | sha256:d68a27cf706d | 2026-10-22 | assay-verifier-app[bot] @ 05dc9fbc88f2 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ClaimEveryClaimCarriesAState' -count=1 -v` | pass exit=0 | sha256:75769fe8c732 | 2026-10-22 | assay-verifier-app[bot] @ 05dc9fbc88f2 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `grep -n 'unverified' tools/desk/cmd/deskdispatch/references/review-lanes.md` | pass exit=0 | sha256:affec666f7bd | 2026-10-22 | assay-verifier-app[bot] @ 05dc9fbc88f2 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `grep -n 'merge base' tools/desk/cmd/deskdispatch/references/review-lanes.md` | pass exit=0 | sha256:fb5b5d540866 | 2026-10-22 | assay-verifier-app[bot] @ 05dc9fbc88f2 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `cd tools/desk && GOWORK=off go build ./... && GOWORK=off go vet ./internal/deskkit/` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-22 | assay-verifier-app[bot] @ 05dc9fbc88f2 (on-behalf-of human:ian) (forge-identity) |
-| 9 | `cd tools/skillslint && go run . --root ../..; echo rc=$?` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-22 | assay-verifier-app[bot] @ 05dc9fbc88f2 (on-behalf-of human:ian) (forge-identity) |
-| 10 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ReviewLanesReferenceMatchesTable' -count=1 -v` | pass exit=0 | sha256:e2febbb07e7f | 2026-10-22 | assay-verifier-app[bot] @ 05dc9fbc88f2 (on-behalf-of human:ian) (forge-identity) |
-| 11 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ReviewLanesDispatchEndToEnd' -count=1 -v` | pass exit=0 | sha256:3012acc990f4 | 2026-10-22 | assay-verifier-app[bot] @ 05dc9fbc88f2 (on-behalf-of human:ian) (forge-identity) |
-| 12 | `d=; d=$(mktemp -d "${TMPDIR:-/tmp}/ct04-consumers.XXXXXX") && git clone -q --shared --no-checkout . "$d" && git -C "$d" checkout -q --detach 2083064fdeb279d886f4b40e5761b3e958961c61 && statusgen --consumers --root "$d" --brief assay:assay:contributor-trust:04 --base cabdc0b8455aa532fcb9267946c0e8da2e93bb5f; s=$?; test -n "$d" && rm -rf "$d"; exit $s` | pass exit=0 | sha256:1556222c6ec2 | 2026-10-22 | assay-verifier-app[bot] @ 05dc9fbc88f2 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#4037 run=99ebd76b0392867f8e82ef9961a3069dcb04b320bb9769c2b1453af22eda987e source=05dc9fbc88f2b1b23cd78bebc8634c564327eca4 brief=docs/streams/contributor-trust/brief-04-review-depth-by-tier.md model=claude-opus-5-5 tier=strong
 
 Which rows rest on what. Rows 1–7 and 10–12 rest on the witness above (pass exit=0, on the darwin host at the attested source). Rows 8 and 9 are check:ci rows; the witness records them could-not-run because the host is darwin and has no `unshare --net`. They were then run by hand, verbatim, from the root of a fresh scratch clone of the attested source 05dc9fbc88f2 (clean tree), in a local docker container, image assay-verify:go1.27-py (go1.27.2 linux/arm64, git 2.47.3), started with `--network none` (only loopback and a down tunnel interface present), GOPROXY=off, GOTOOLCHAIN=local, KUBECONFIG=/dev/null, the source mounted read-only and a module cache pre-populated on the host mounted read-only. Hand-run observations, recorded here as prose only: row 8 exit 0 with no output; row 9 printed `rc=0` with SKILLSLINT PASS (17 skill files), `HOUSE-VALUES: PASS — 46 markdown file(s) under plugins/`, ENFORCEMENT-BLOCK PASS, and HIDDEN-CHARS, GUARDRAILS, ACT-BLOCK, AMBIENT-AUTH and POSIX-TOKEN PASS (advisory budget NOTICE lines only). A first container attempt of row 9 printed ENFORCEMENT-BLOCK COULD-NOT-CHECK because the module cache lacked one linux-only dependency of statusgen; after that dependency was added to the host-side cache the row was re-run on a clean clone and passed as above. Rows 8 and 9 therefore rest on this hand run only, not on the witness.
@@ -451,20 +406,6 @@ This addendum supersedes how the section above accounts for rows 8 and 9. That s
 
 Admission: `deskdispatch --check-verifier` exit 0 on the admitted home before and after this run, with the binding unchanged (medici-finance/assay#4037, run 99ebd76b0392, source 05dc9fbc88f2, model claude-opus-5-5, tier strong; the Verification-Attestation line above). Runner class: a local docker container, image assay-verify:go1.27-py (go1.27.2 linux/arm64, git 2.47.3), started with `--network none` (only loopback up; a down tunnel interface present), GOPROXY=off, GOTOOLCHAIN=local, KUBECONFIG=/dev/null, the engine's default seccomp profile. statusgen was built inside that container from the source of the pinned release v1.0.54 (0f6d392aad13). The rows ran in a throwaway clone of the home, checked out detached at the attested source 05dc9fbc88f2 with a clean tree. `statusgen verifyrun --sandbox container-netns` ran every Verify row there and wrote the table below; `statusgen verifyrun --check` on that tree then reported 12 pass, 0 fail, 0 could-not-run (of 12 Verify rows). The clone carries no admission record, so the tool wrote no attestation line under this table; admission is the host check above. The module cache was filled before the witness by `go mod download` in a separate, networked container and mounted read-only into the network-off one; no row had network access. The table is as the tool wrote it.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ReviewLanes' -count=1` | pass exit=0 sandbox=container-netns | sha256:bc87af0e7a86 | 2026-10-22 | assay-verifier-app[bot] @ 05dc9fbc88f2 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ReviewLanesUnknownTier' -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:0a74ac63f217 | 2026-10-22 | assay-verifier-app[bot] @ 05dc9fbc88f2 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ReviewLanesContributorTier' -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:36ab5f5aa622 | 2026-10-22 | assay-verifier-app[bot] @ 05dc9fbc88f2 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ClaimStateUnverifiedIsRepresentable' -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:c18a66497401 | 2026-10-22 | assay-verifier-app[bot] @ 05dc9fbc88f2 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ClaimEveryClaimCarriesAState' -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:7066acb9bd8e | 2026-10-22 | assay-verifier-app[bot] @ 05dc9fbc88f2 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `grep -n 'unverified' tools/desk/cmd/deskdispatch/references/review-lanes.md` | pass exit=0 sandbox=container-netns | sha256:affec666f7bd | 2026-10-22 | assay-verifier-app[bot] @ 05dc9fbc88f2 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `grep -n 'merge base' tools/desk/cmd/deskdispatch/references/review-lanes.md` | pass exit=0 sandbox=container-netns | sha256:fb5b5d540866 | 2026-10-22 | assay-verifier-app[bot] @ 05dc9fbc88f2 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `cd tools/desk && GOWORK=off go build ./... && GOWORK=off go vet ./internal/deskkit/` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-22 | assay-verifier-app[bot] @ 05dc9fbc88f2 (on-behalf-of human:ian) (forge-identity) |
-| 9 | `cd tools/skillslint && go run . --root ../..; echo rc=$?` | pass exit=0 sandbox=container-netns | sha256:e87980e61acd | 2026-10-22 | assay-verifier-app[bot] @ 05dc9fbc88f2 (on-behalf-of human:ian) (forge-identity) |
-| 10 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ReviewLanesReferenceMatchesTable' -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:76e300f2b9da | 2026-10-22 | assay-verifier-app[bot] @ 05dc9fbc88f2 (on-behalf-of human:ian) (forge-identity) |
-| 11 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ReviewLanesDispatchEndToEnd' -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:194b8b3f92b2 | 2026-10-22 | assay-verifier-app[bot] @ 05dc9fbc88f2 (on-behalf-of human:ian) (forge-identity) |
-| 12 | `d=; d=$(mktemp -d "${TMPDIR:-/tmp}/ct04-consumers.XXXXXX") && git clone -q --shared --no-checkout . "$d" && git -C "$d" checkout -q --detach 2083064fdeb279d886f4b40e5761b3e958961c61 && statusgen --consumers --root "$d" --brief assay:assay:contributor-trust:04 --base cabdc0b8455aa532fcb9267946c0e8da2e93bb5f; s=$?; test -n "$d" && rm -rf "$d"; exit $s` | pass exit=0 sandbox=container-netns | sha256:cdb3314a95e5 | 2026-10-22 | assay-verifier-app[bot] @ 05dc9fbc88f2 (on-behalf-of human:ian) (forge-identity) |
 
 Rows 8 and 9 now rest on this witness. Row 8: pass exit=0, sandbox=container-netns, output hash sha256:e3b0c44298fc (empty output). Row 9: pass exit=0, sandbox=container-netns, output hash sha256:e87980e61acd. The row 9 command ends in `echo rc=$?`, so its exit status alone cannot show `rc=0`. As a labelled supplemental capture (no acceptance credit of its own), the same command ran again in the same kind of network-off container on the same clean clone. Its combined output hashed to the same sha256:e87980e61acd and contained `rc=0`, SKILLSLINT PASS (17 skill files), `HOUSE-VALUES: PASS — 46 markdown file(s) under plugins/`, ENFORCEMENT-BLOCK PASS, and HIDDEN-CHARS, GUARDRAILS, ACT-BLOCK, AMBIENT-AUTH and POSIX-TOKEN PASS. Rows 1–7 and 10–12 passed again under this witness, as they did under the witness above. The mutation probes for rows 3 and 4 (both killed) and the risk-bearing values are as recorded in the section above; this run changes neither.
 
@@ -553,24 +494,8 @@ Drift since the implementing squash 2083064fdeb2:
 - The skill body plugins/assay/skills/pr-review-desk/SKILL.md has changed heavily over 67 commits. Its tier-keyed paragraph ("Lane depth is tier-keyed for external authors") is still present, starting at line 479 of b1d3c0a44a01.
 - No Verify row depends on the other changes to that file.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ReviewLanes' -count=1` | pass exit=0 | sha256:21f564b8ffeb | 2026-10-27 | assay-verifier-app[bot] @ b1d3c0a44a01 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ReviewLanesUnknownTier' -count=1 -v` | pass exit=0 | sha256:2d1ef11bdf1e | 2026-10-27 | assay-verifier-app[bot] @ b1d3c0a44a01 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ReviewLanesContributorTier' -count=1 -v` | pass exit=0 | sha256:4c7170681293 | 2026-10-27 | assay-verifier-app[bot] @ b1d3c0a44a01 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ClaimStateUnverifiedIsRepresentable' -count=1 -v` | pass exit=0 | sha256:665eb1fdbd2e | 2026-10-27 | assay-verifier-app[bot] @ b1d3c0a44a01 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ClaimEveryClaimCarriesAState' -count=1 -v` | pass exit=0 | sha256:9839994b50d0 | 2026-10-27 | assay-verifier-app[bot] @ b1d3c0a44a01 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `grep -n 'unverified' tools/desk/cmd/deskdispatch/references/review-lanes.md` | pass exit=0 | sha256:affec666f7bd | 2026-10-27 | assay-verifier-app[bot] @ b1d3c0a44a01 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `grep -n 'merge base' tools/desk/cmd/deskdispatch/references/review-lanes.md` | pass exit=0 | sha256:fb5b5d540866 | 2026-10-27 | assay-verifier-app[bot] @ b1d3c0a44a01 (on-behalf-of human:ian) (forge-identity) |
-| 10 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ReviewLanesReferenceMatchesTable' -count=1 -v` | pass exit=0 | sha256:65696c25e294 | 2026-10-27 | assay-verifier-app[bot] @ b1d3c0a44a01 (on-behalf-of human:ian) (forge-identity) |
-| 11 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ReviewLanesDispatchEndToEnd' -count=1 -v` | pass exit=0 | sha256:edc0a7cdcac6 | 2026-10-27 | assay-verifier-app[bot] @ b1d3c0a44a01 (on-behalf-of human:ian) (forge-identity) |
-| 12 | `d=; d=$(mktemp -d "${TMPDIR:-/tmp}/ct04-consumers.XXXXXX") && git clone -q --shared --no-checkout . "$d" && git -C "$d" checkout -q --detach 2083064fdeb279d886f4b40e5761b3e958961c61 && statusgen --consumers --root "$d" --brief assay:assay:contributor-trust:04 --base cabdc0b8455aa532fcb9267946c0e8da2e93bb5f; s=$?; test -n "$d" && rm -rf "$d"; exit $s` | pass exit=0 | sha256:b360781282de | 2026-10-27 | assay-verifier-app[bot] @ b1d3c0a44a01 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#4637 run=301a1b1f3ee6de758534e5ef74567db85b99ad715aaa3e872de27f101605be6e source=b1d3c0a44a01a8fbf65f030c5e08a1e520037e07 brief=docs/streams/contributor-trust/brief-04-review-depth-by-tier.md model=claude-opus-5-5 tier=strong
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 8 | `cd tools/desk && GOWORK=off go build ./... && GOWORK=off go vet ./internal/deskkit/` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-27 | assay-verifier-app[bot] @ b1d3c0a44a01 (on-behalf-of human:ian) (forge-identity) |
-| 9 | `cd tools/skillslint && go run . --root ../..; echo rc=$?` | pass exit=0 sandbox=container-netns | sha256:eee17459bd5d | 2026-10-27 | assay-verifier-app[bot] @ b1d3c0a44a01 (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:5af4c9a39564d9634cb1089d5ad22ee79687d28690cd5905982c88f2b4a0b8ed
 Container-Image: sha256:3a3cb3913f1311f1a9bf13ddd53c4f27361566f74ac90c89f78991e5452644b8
 Verification-Attestation: medici-finance/assay#4637 run=301a1b1f3ee6de758534e5ef74567db85b99ad715aaa3e872de27f101605be6e source=b1d3c0a44a01a8fbf65f030c5e08a1e520037e07 brief=docs/streams/contributor-trust/brief-04-review-depth-by-tier.md model=claude-opus-5-5 tier=strong
@@ -588,24 +513,8 @@ Tally: 12 met, 0 fail, 0 not run, of 12 Verify rows, at b1d3c0a44a01. Rows 1–7
 
 **VERIFY: PASS** — 12/12 rows pass at b1d3c0a44a01: rows 1–7 and 10–12 on the admitted host witness, check:ci rows 8 and 9 on the admission-bracketed container-netns witness; 0 fail, 0 could-not-run. Both mutation probes killed. Gate is model; risk all no.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ReviewLanes' -count=1` | pass exit=0 | sha256:f9ce087c78e7 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ReviewLanesUnknownTier' -count=1 -v` | pass exit=0 | sha256:e810c326c4dc | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ReviewLanesContributorTier' -count=1 -v` | pass exit=0 | sha256:94b9c7660445 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ClaimStateUnverifiedIsRepresentable' -count=1 -v` | pass exit=0 | sha256:d07fe901e9c7 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ClaimEveryClaimCarriesAState' -count=1 -v` | pass exit=0 | sha256:2360e46c7d08 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `grep -n 'unverified' tools/desk/cmd/deskdispatch/references/review-lanes.md` | pass exit=0 | sha256:affec666f7bd | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `grep -n 'merge base' tools/desk/cmd/deskdispatch/references/review-lanes.md` | pass exit=0 | sha256:fb5b5d540866 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 10 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ReviewLanesReferenceMatchesTable' -count=1 -v` | pass exit=0 | sha256:2611e35e23f8 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 11 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ReviewLanesDispatchEndToEnd' -count=1 -v` | pass exit=0 | sha256:adbbf2cdd7ae | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 12 | `d=; d=$(mktemp -d "${TMPDIR:-/tmp}/ct04-consumers.XXXXXX") && git clone -q --shared --no-checkout . "$d" && git -C "$d" checkout -q --detach 2083064fdeb279d886f4b40e5761b3e958961c61 && statusgen --consumers --root "$d" --brief assay:assay:contributor-trust:04 --base cabdc0b8455aa532fcb9267946c0e8da2e93bb5f; s=$?; test -n "$d" && rm -rf "$d"; exit $s` | pass exit=0 | sha256:ff31e38ba17c | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#5241 run=3d16ed539a81d06af7f77b2363a2f72bba47faed93c89271ce0e7ee7982e9c93 source=2c6c21336a606e64df057294f21177f16db7b9f8 brief=docs/streams/contributor-trust/brief-04-review-depth-by-tier.md model=claude-opus-5-5 tier=strong
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 8 | `cd tools/desk && GOWORK=off go build ./... && GOWORK=off go vet ./internal/deskkit/` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 9 | `cd tools/skillslint && go run . --root ../..; echo rc=$?` | pass exit=0 sandbox=container-netns | sha256:c501f3246bef | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:abe7ab86639d6b1b63009dfdd618b21f1e1a993fd259362ec0cd646671ce1611
 Container-Image: sha256:f073d208c69e1e2f5ce5b680ad536d7a3cef3c80756823b9643cab4f7d1068aa
 Verification-Attestation: medici-finance/assay#5241 run=3d16ed539a81d06af7f77b2363a2f72bba47faed93c89271ce0e7ee7982e9c93 source=2c6c21336a606e64df057294f21177f16db7b9f8 brief=docs/streams/contributor-trust/brief-04-review-depth-by-tier.md model=claude-opus-5-5 tier=strong

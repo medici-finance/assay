@@ -253,7 +253,7 @@ unported:
 #
 #   plugins/assay/hooks/resident-rules.payload.txt   (GENERATED — do not edit)
 #     The Claude Code SessionStart payload; inject-resident-rules.sh wraps it as
-#     the {systemMessage: …} JSON. Byte-identical to the pre-refactor heredoc.
+#     the hook's JSON output. Byte-identical to the pre-refactor heredoc.
 #
 #   plugins/assay/codex/AGENTS-assay.md              (GENERATED — do not edit)
 #     The Codex AGENTS.md fragment (HP/03 ruling A1: Codex CLI for v1), framed

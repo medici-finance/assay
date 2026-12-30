@@ -6,7 +6,8 @@ package deskkit
 // would be a second route from "some token in the environment" to a forge client. The
 // constructor's own checks (installation-token shape, same repository, GitHub only) and the
 // read-only decorator still bind such a caller, but the kind allowlist and the CI gate live in
-// deskread. This guard keeps the caller set at exactly one reviewed function, the same pattern as
+// deskread, and a second caller needs a gate of its own. This guard keeps the caller set at the
+// reviewed functions below, the same pattern as
 // githubMinterAllow in roletokenguard_test.go: widening it is a diff someone argues for here.
 //
 // It also fails any use of SetCITokenAPIBaseForTest from a non-test file: that seam repoints the
@@ -28,11 +29,15 @@ import (
 )
 
 // ciTokenConstructorAllow is the allow-list, keyed "<path relative to the scanned root>:<enclosing
-// func>". Exactly one entry: the deskread function on the CI path.
+// func>". Two entries: the deskread function on the CI path, and the check of the standing orders.
 var ciTokenConstructorAllow = map[string]string{
 	"cmd/deskread/forge.go:ciForgeFor": "the one function on deskread's CI path: reached only after ciGate " +
 		"(flag, CI job, not pull_request_target, installation-token shape, listed kind) and the same-repository " +
 		"check, and it returns a read-only backend",
+	"internal/orders/check/main.go:run": "asks for a workflow whether a standing order holds a pull request or the " +
+		"release, and no desk custody exists there. It has the gates of deskread's CI path (CI job, numeric run id, " +
+		"not pull_request_target, installation-token shape, the job's own repository), takes the token from " +
+		"ORDERS_TOKEN only, and does no other reads than those of the orders and of the pull request in question",
 }
 
 // scanCITokenConstructorUse walks the non-test Go files under root and returns the "<rel>:<func>"
@@ -111,7 +116,7 @@ func TestCITokenConstructorConfined(t *testing.T) {
 		seen[key] = true
 		if _, ok := ciTokenConstructorAllow[key]; !ok {
 			t.Errorf("%s references ReadOnlyForgeForCIToken. The CI workflow-token backend is built from a "+
-				"caller-supplied token and is reachable from deskread's CI path only; widening the set is a "+
+				"caller-supplied token and is reachable from the reviewed callers only; widening the set is a "+
 				"reviewed entry in ciTokenConstructorAllow, never a way to go green.", key)
 		}
 	}

@@ -31,6 +31,77 @@ consumers:
 
 outcome: none
 
+files:
+    - containers/k8s/qualify.sh
+    - containers/k8s/testdata/qualification/
+    - docs/kubernetes-desk-qualification.md
+    - docs/docker.md
+    - docs/cellctl.md
+    - changelog/kubernetes-desk-qualification.md
+checks:
+  - id: "1"
+    class: host
+    tags: [flow, mutation]
+    run: sh containers/k8s/qualify.sh --offline --suite lifecycle
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: actual operator/adapter fixture proves five roles, immutable execution identity and disconnect/restart recovery; planted duplicate-launch/old-UID acceptance fails
+  - id: "2"
+    class: host
+    tags: [flow, mutation]
+    run: sh containers/k8s/qualify.sh --offline --suite authority-recovery
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: production-code fake-API paths hold missing/unknown authority and old execution; planted ambient-target fallback, stop-on-delete assumption or direct publisher bypass fails
+  - id: "3"
+    class: host
+    tags: [flow, mutation]
+    run: sh containers/k8s/qualify.sh --offline --suite efficiency
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: matched role fixtures preserve policy/coverage, zero idle/reconnect model calls and bounded work; duplicate usage, recursive finish scan or required-read removal fails
+  - id: "4"
+    class: human
+    tags: [flow, mutation, dereference]
+    run: sh containers/k8s/qualify.sh --kubeconfig "$ASSAY_DISPOSABLE_KUBECONFIG" --context "$ASSAY_DISPOSABLE_CONTEXT" --allow-cluster-queries --suite real-profile
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: only with explicit authorization, kubeconfig/context, receipt-bound API/TLS identity and complete independent evidence; real terminal, transcript/API/node/downstream log custody (including denied readers and planted shared-log leakage), hostile containment, reschedule, partition, CNPG restore and fenced rollback satisfy operator-declared objectives. The worker-review-handoff journey records the same ready-actor, pickup and first-consumer-test observations as W1, bound to this run's role executions; the ready actor is read from the forge's ready-for-review event and must be the worker App. Missing target/evidence holds; no production or default context contact
+  - id: "5"
+    class: host
+    tags: [flow]
+    run: test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && statusgen --root . --consumers --brief desk-containers/29 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: only for the named landed delivery and its first parent; record exact corroborated/disproved/unchecked counts, 0 disproved; unchecked required consumers stay held and omitted consumers remain a review obligation
+  - id: I1
+    class: host
+    tags: [flow, mutation]
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run ''^TestDeskInstancesJourney$'' > "$o" 2>&1 && grep -F -- ''--- PASS: TestDeskInstancesJourney '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestDeskInstancesJourney \('}
+    text: 'Named test executes (zero matching tests is not a pass); Production-path disposable fixture traverses desired population → supervisor → fake Kubernetes → claims/capacity → instance/API status and replacement. Mutation: duplicate one review assignment, permanently omit observed draining work from the estimate or resume a paused peer makes the journey fail. Actual activation additionally requires the existing independent effective-profile proof.'
+    unmatched:
+      - 'What the test itself contains, which its PASS line does not show: a production-path disposable fixture goes from desired population through the supervisor, fake Kubernetes, claims and capacity to instance and API status and replacement'
+      - 'Mutation, not run by this command: duplicate one review assignment, permanently omit observed draining work from the estimate, or resume a paused peer; the journey must fail'
+      - Real activation also needs the existing independent effective-profile proof, which this test does not give.
+  - id: W1
+    class: host
+    tags: [flow, mutation]
+    run: sh containers/k8s/qualify.sh --offline --suite worker-review-handoff
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: The named journey exercises production entrypoints with fake providers. The fake forge records the actor of the ready-for-review event, and that actor must be the worker App, after the worker's own recheck; a ready event recorded under the reviewer App, or a worker call that presents the `review-desk` loop or a reviewer credential, makes the suite exit non-zero. A ready act by the controller or reviewer principal, a ready act by the worker with no controller request, a ready act by the worker on an unenrolled PR, an approval authored by the worker principal, an approval of an earlier head or base, or missing or stale required CI, makes the suite exit non-zero; in each of those cases the PR stays draft with its reason on the work record. A profile without the worker's recheck also exits non-zero. A profile without the operator's credential-separated record must refuse the worker caller before any credential is minted, with the PR left in draft; if that refusal is missing, the suite exits non-zero. A wrong-consumer receipt or moved review subject prevents pickup. The valid case records one pickup and the first consumer test result. Row 4 repeats this journey on the authorized profile and binds the observations to its role executions.
+  - id: F1
+    class: model
+    target: 'Does check I1 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check I1: Mutation: duplicate one review assignment, permanently omit observed draining work from the estimate or resume a paused peer makes the journey fail. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
+  - id: F2
+    class: model
+    target: 'Do checks 1 and 2 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 1: planted duplicate-launch/old-UID acceptance fails. Check 2: planted ambient-target fallback, stop-on-delete assumption or direct publisher bypass fails. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
+  - id: F3
+    class: model
+    target: 'Does check 3 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 3: duplicate usage, recursive finish scan or required-read removal fails. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 29 — Kubernetes desk cell, efficiency and recovery qualification
@@ -207,15 +278,6 @@ checkout; absent/unknown provenance fails closed. Retain exact consumer result c
 resolve unchecked required consumers separately; zero disproofs alone is not complete flow
 coverage. These inputs are future implementation-verification evidence, not claims made here.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check +flow +mutation | `sh containers/k8s/qualify.sh --offline --suite lifecycle` | exit 0; actual operator/adapter fixture proves five roles, immutable execution identity and disconnect/restart recovery; planted duplicate-launch/old-UID acceptance fails |
-| 2 | check +flow +mutation | `sh containers/k8s/qualify.sh --offline --suite authority-recovery` | exit 0; production-code fake-API paths hold missing/unknown authority and old execution; planted ambient-target fallback, stop-on-delete assumption or direct publisher bypass fails |
-| 3 | check +flow +mutation | `sh containers/k8s/qualify.sh --offline --suite efficiency` | exit 0; matched role fixtures preserve policy/coverage, zero idle/reconnect model calls and bounded work; duplicate usage, recursive finish scan or required-read removal fails |
-| 4 | gate:human +flow +mutation +dereference | `sh containers/k8s/qualify.sh --kubeconfig "$ASSAY_DISPOSABLE_KUBECONFIG" --context "$ASSAY_DISPOSABLE_CONTEXT" --allow-cluster-queries --suite real-profile` | exit 0 only with explicit authorization, kubeconfig/context, receipt-bound API/TLS identity and complete independent evidence; real terminal, transcript/API/node/downstream log custody (including denied readers and planted shared-log leakage), hostile containment, reschedule, partition, CNPG restore and fenced rollback satisfy operator-declared objectives. The worker-review-handoff journey records the same ready-actor, pickup and first-consumer-test observations as W1, bound to this run's role executions; the ready actor is read from the forge's ready-for-review event and must be the worker App. Missing target/evidence holds; no production or default context contact |
-| 5 | check +flow | `test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && statusgen --root . --consumers --brief desk-containers/29 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"` | exit 0 only for the named landed delivery and its first parent; record exact corroborated/disproved/unchecked counts, 0 disproved; unchecked required consumers stay held and omitted consumers remain a review obligation |
-| I1 | check +flow +mutation | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestDeskInstancesJourney$' > "$o" 2>&1 && grep -F -- '--- PASS: TestDeskInstancesJourney ' "$o")` | Named test executes (zero matching tests is not a pass); Production-path disposable fixture traverses desired population → supervisor → fake Kubernetes → claims/capacity → instance/API status and replacement. Mutation: duplicate one review assignment, permanently omit observed draining work from the estimate or resume a paused peer makes the journey fail. Actual activation additionally requires the existing independent effective-profile proof. |
-| W1 | check +flow +mutation | `sh containers/k8s/qualify.sh --offline --suite worker-review-handoff` | exit 0. The named journey exercises production entrypoints with fake providers. The fake forge records the actor of the ready-for-review event, and that actor must be the worker App, after the worker's own recheck; a ready event recorded under the reviewer App, or a worker call that presents the `review-desk` loop or a reviewer credential, makes the suite exit non-zero. A ready act by the controller or reviewer principal, a ready act by the worker with no controller request, a ready act by the worker on an unenrolled PR, an approval authored by the worker principal, an approval of an earlier head or base, or missing or stale required CI, makes the suite exit non-zero; in each of those cases the PR stays draft with its reason on the work record. A profile without the worker's recheck also exits non-zero. A profile without the operator's credential-separated record must refuse the worker caller before any credential is minted, with the PR left in draft; if that refusal is missing, the suite exits non-zero. A wrong-consumer receipt or moved review subject prevents pickup. The valid case records one pickup and the first consumer test result. Row 4 repeats this journey on the authorized profile and binds the observations to its role executions. |
 
 ## Pre-mortem
 

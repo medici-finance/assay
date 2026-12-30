@@ -160,19 +160,6 @@ nothing is mutated:
   security-verdict  on a RISK-CLASSED PR (a public repo is always one), an App review at
                     the CURRENT head carries the literal Security-Review: pass line. An
                     explicit fail at head blocks the flip whether risk-classed or not.
-  lifecycle-preflight
-                    binds only where the base branch's required status checks
-                    include lifecycle-preflight (adoption is read from the server; an
-                    unreadable required set refuses). There, a Brief: or
-                    Cross-repo-brief: PR must carry a completed, successful
-                    lifecycle-preflight CHECK RUN created by the github-actions App at
-                    the current head. A commit status, a run from any other App, and a
-                    missing, skipped, pending or failed run never grant a flip; a PR
-                    that changes .github/workflows/ or .github/actions/ is refused
-                    (its own job could produce the run). Authors:/Issue: PRs are
-                    exempt; statusgen owns authoring-only, partial-delivery and
-                    lifecycle policy. A Cross-repo-brief: PR is refused there with
-                    the maintainer lane named: the check never judges it.
   not-reverted      the post-flip check (below) has not already returned the PR to draft at
                     the CURRENT head: its revert comment carries a hidden marker naming the
                     head and the cause it reverted for (mergeable, review, checks, rules,
@@ -210,7 +197,11 @@ that still shows the PR as a draft is never a revert.
                     verdict of UNKNOWN (the forge recomputing after the base moved) is
                     re-read within the same 30s bound; still UNKNOWN then, it is
                     could-not-check and never a recorded cause. All met, with no such
-                    rule: the PR stays ready with a could-not-check comment and notice.
+                    rule: the PR stays ready. When the base branch's list of who may push
+                    is read and this App is not on it, that explains BLOCKED: a notice
+                    says so and nothing is posted. When the list cannot be read, one short
+                    comment says what has passed; when it does not stop this App, the
+                    comment says that nothing explains BLOCKED.
   CLEAN, HAS_HOOKS, UNSTABLE, BEHIND
                     (and NOT a draft) the PR stays ready.
   anything else     still unsettled at 30s (UNKNOWN, or still a draft), or unreadable: the

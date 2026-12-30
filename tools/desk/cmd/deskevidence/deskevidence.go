@@ -173,6 +173,7 @@ func admitVerifierEvidence(root, repo, target string, fg deskkit.Forge, ac *audi
 // the landing takes as input to its write: the local evidence file, the branch content, the
 // merge and the gates over them all follow admission.
 func admitLanding(root, repoSlug, owner, name, target, branch string, ac *auditCtx) (deskkit.Forge, deskkit.ForgeRepo, deskkit.VerifierReceipt, error) {
+	ac.options.repo = repoSlug
 	credential, merr := mintTokenFn(repoSlug)
 	if merr != nil {
 		return nil, deskkit.ForgeRepo{}, deskkit.VerifierReceipt{}, merr
@@ -353,6 +354,7 @@ func cmdEvidence(args []string, ac *auditCtx) (err error) {
 	// It is counted (onceString): the preparation lock is keyed on this parsed value, and a
 	// repeated --root (in any spelling the flag package accepts: --root, -root, --root=…) would
 	// leave the landing on the last one while a reader of the command line saw the first.
+	runRecord := fs.String("run-record", "", "absolute path, outside --root, of the run record statusgen verifyrun wrote for a converted stream; it lands unchanged under its own name")
 	var rootFlag onceString
 	fs.Var(&rootFlag, "root", "the dispatched verifier home: admission is checked here and a repo-relative --evidence-file resolves against it instead of the current working directory (a --brief-path fragment may be an absolute path outside it)")
 	root := &rootFlag.value
@@ -400,20 +402,8 @@ func cmdEvidence(args []string, ac *auditCtx) (err error) {
 	// Preparation lock on the PARSED --root (the value admission and the local read use),
 	// before admission reads the home. The root the landing stages into is locked as well once
 	// admission names it (enterPrep is a no-op when that is the same directory).
-	if perr := ac.enterPrep(*root); perr != nil {
+	if perr := ac.enterRoot(*root); perr != nil {
 		return perr
-	}
-	// Capability preflight reads only the local tree at that root and the tool version: it runs
-	// under the preparation lock, before landing reads, credentials and effects, and a refused
-	// attempt still leaves one row. It reads the PARSED root, so every spelling of the flag
-	// checks the tree the landing uses.
-	preflightRoot := *root
-	if preflightRoot == "" {
-		preflightRoot = "."
-	}
-	var diagnostic strings.Builder
-	if code := deskkit.RefuseIfTreeV2BelowV1([]string{preflightRoot}, deskkit.EffectiveToolVersion(version), "deskevidence", &diagnostic); code != 0 {
-		return capabilityError(code, diagnostic.String())
 	}
 
 	// --outcome-record is a SEPARATE landing shape from --evidence-file/--brief-path: it
@@ -432,6 +422,12 @@ func cmdEvidence(args []string, ac *auditCtx) (err error) {
 			return ferr
 		}
 		return cmdOutcomeRecordRemove(*removeSuperseded, *supersededBy, repoSlug, owner, name, branch, *root, *dryRun, ac)
+	}
+	if *runRecord != "" {
+		if ferr := refuseUnhonouredFlags(fs, routeRunRecord); ferr != nil {
+			return ferr
+		}
+		return cmdRunRecord(*runRecord, repoSlug, owner, name, branch, *root, *dryRun, ac)
 	}
 	if *outcomeRecord != "" {
 		if *evidenceFile != "" || *briefPath != "" {
@@ -508,6 +504,9 @@ func cmdEvidence(args []string, ac *auditCtx) (err error) {
 	evidenceRoot := receipt.EvidenceRoot(*root)
 	if receipt.Binding.Version == 2 && strings.TrimSpace(evidenceRoot) == "" {
 		return deskkit.Unverifiable("admission supplied no Evidence read root", nil)
+	}
+	if cerr := refuseConverted(evidenceRoot, receipt); cerr != nil {
+		return cerr
 	}
 	// The gates below stage into this root (lintRoot); lock it before anything reads it.
 	if perr := ac.enterPrep(evidenceRoot); perr != nil {
@@ -875,6 +874,9 @@ func cmdEvidence(args []string, ac *auditCtx) (err error) {
 	if perr != nil {
 		return perr
 	}
+	for _, c := range companions {
+		ac.options.with = append(ac.options.with, boardEdit{Path: c.File, Content: c.Content})
+	}
 
 	// statusgen PROBLEM-diff guard (deskevidence: refuse a landing that adds a statusgen
 	// PROBLEM or lands outside docs/streams/). Diffs the PROBLEM set statusgen --lint
@@ -1095,7 +1097,7 @@ func cmdEvidence(args []string, ac *auditCtx) (err error) {
 		Companions:  companions,
 	}
 	writeInput.ExpectedHead = landedHead
-	res, cerr := fg.WriteFile(fr, writeInput)
+	res, cerr := landWrite(fg, fr, writeInput)
 	if cerr != nil {
 		return cerr
 	}
@@ -1270,6 +1272,7 @@ type auditCtx struct {
 	successResult string          // ResultOK unless a noop set it to ResultNoop
 	draftRoute    bool            // main is human-gated and unsanctioned: land on a side branch (gateMain)
 	gatedDryRun   bool            // a --dry-run the main-branch gate would refuse: previewed, never written (gateMain)
+	batch         string          // what lands, when it is the records of several runs (batch.go)
 	brief         string          // the attested brief path, for a draft change's link trailer
 	lock          *auditLock      // held from enterWriteWindow through the audit append
 	lockWaited    time.Duration   // lock waiting spent so far; the run's total is bounded by lockWait
@@ -1312,6 +1315,9 @@ func (a *auditCtx) log(result, detail string) {
 }
 
 func (a *auditCtx) finalize(err error) {
+	if deskkit.IsHelpRequest(err) {
+		return // a help screen is not a landing
+	}
 	if err == nil {
 		result := a.successResult
 		if result == "" {

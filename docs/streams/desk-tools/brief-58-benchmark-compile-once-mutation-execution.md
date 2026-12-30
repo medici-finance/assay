@@ -22,6 +22,52 @@ sources:
 exec-tier: strong
 exec-tier-why: "Build overlays, test-binary reuse and schemata can change observable mutation semantics; adoption needs parity and resource measurements across modes."
 domain: complex
+files:
+    - tools/desk/cmd/muhar/main.go
+    - tools/desk/cmd/muhar/harness.go
+    - tools/desk/cmd/muhar/runner.go
+    - tools/desk/cmd/muhar/schemata.go
+    - tools/desk/cmd/muhar/buildmode_test.go
+    - tools/desk/cmd/muhar/classification_test.go
+    - tools/desk/cmd/muhar/schemata_e2e_test.go
+    - tools/desk/cmd/muhar/schemata_test.go
+    - tools/desk/cmd/muhar/README.md
+    - changelog/muhar-build-modes.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [mutation]
+    run: 'cd tools/desk && X=$(mktemp -d "${TMPDIR:-/tmp}/dt58.XXXXXX") && mkdir "$X/real" && ln -s "$X/real" "$X/link" && L=$(mktemp "${TMPDIR:-/tmp}/dt58-schema.XXXXXX") && TMPDIR="$X/link/" go test ./cmd/muhar -run ''^TestSchema'' -count=1 -v > "$L" 2>&1 && grep -F -- ''--- PASS: TestSchemataOneBuildPerWorker '' "$L" && grep -F -- ''--- PASS: TestSchemaPositionsMatchClassic '' "$L"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: with the temp root forced through a symlink (the failure trigger, on any runner class); named PASS lines; one-build and source-position contracts hold under an unresolved path
+  - id: "2"
+    class: ci
+    tags: [mutation, flow]
+    run: 'cd tools/desk && d=$(mktemp -d "${TMPDIR:-/tmp}/dt58.XXXXXX") && go test ./cmd/muhar -run ''^TestDirect'' -count=1 -v > "$d/direct.log" 2>&1 && grep -F -- ''--- PASS: TestDirectParity '' "$d/direct.log" && grep -F -- ''--- PASS: TestDirectUnsupported '' "$d/direct.log" && rm -rf "$d"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: both named PASS lines; supported parity and loud classic fallback are exercised
+  - id: "3"
+    class: ci
+    tags: [dereference]
+    run: 'cd tools/desk && L=$(mktemp "${TMPDIR:-/tmp}/dt58-bench.XXXXXX") && go test ./cmd/muhar -run ''^$'' -bench ''^BenchmarkMutationBuildModes$'' -benchtime 1x -timeout 30m > "$L" 2>&1 && grep -F ''BenchmarkMutationBuildModes/classic'' "$L" && grep -F ''BenchmarkMutationBuildModes/direct'' "$L" && grep -F ''BenchmarkMutationBuildModes/schemata'' "$L" && test "$(grep -c -F ''mode-eligibility: '' "$L")" -eq 3'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: all three mode sub-benchmarks and three mode-eligibility lines present, so only a benchmark that measures every mode and states its eligibility passes
+  - id: "4"
+    class: ci
+    tags: [neighbour]
+    run: 'cd tools/desk && d=$(mktemp -d "${TMPDIR:-/tmp}/dt58.XXXXXX") && go test ./cmd/muhar -run ''^TestSpecAnchorsLand$'' -count=1 -v > "$d/anchors.log" 2>&1 && grep -F -- ''--- PASS: TestSpecAnchorsLand '' "$d/anchors.log" && rm -rf "$d"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: existing manifests and their execution defaults remain valid
+  - id: "5"
+    class: ci
+    run: 'cd tools/desk && test "$(grep -c -e ''build-mode default: classic, decided on'' -e ''build-mode default: direct, decided on'' cmd/muhar/README.md)" -eq 1'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: exactly the shipped default is recorded against the measured decision, not left implicit
 ---
 
 # Brief 58 — Benchmark compile-once mutation execution
@@ -58,13 +104,6 @@ design-fit:
 6. Document remaining limitations and the separate adoption evidence required for real manifests. Do not change `prune-mutations.json`, `-select`, timeout policy, or the classic CI lane.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `cd tools/desk && X=$(mktemp -d "${TMPDIR:-/tmp}/dt58.XXXXXX") && mkdir "$X/real" && ln -s "$X/real" "$X/link" && L=$(mktemp "${TMPDIR:-/tmp}/dt58-schema.XXXXXX") && TMPDIR="$X/link/" go test ./cmd/muhar -run '^TestSchema' -count=1 -v > "$L" 2>&1 && grep -F -- '--- PASS: TestSchemataOneBuildPerWorker ' "$L" && grep -F -- '--- PASS: TestSchemaPositionsMatchClassic ' "$L"` | exit 0 with the temp root forced through a symlink (the failure trigger, on any runner class); named PASS lines; one-build and source-position contracts hold under an unresolved path | check:ci +mutation |
-| 2 | `cd tools/desk && d=$(mktemp -d "${TMPDIR:-/tmp}/dt58.XXXXXX") && go test ./cmd/muhar -run '^TestDirect' -count=1 -v > "$d/direct.log" 2>&1 && grep -F -- '--- PASS: TestDirectParity ' "$d/direct.log" && grep -F -- '--- PASS: TestDirectUnsupported ' "$d/direct.log" && rm -rf "$d"` | exit 0; both named PASS lines; supported parity and loud classic fallback are exercised | check:ci +mutation +flow |
-| 3 | `cd tools/desk && L=$(mktemp "${TMPDIR:-/tmp}/dt58-bench.XXXXXX") && go test ./cmd/muhar -run '^$' -bench '^BenchmarkMutationBuildModes$' -benchtime 1x -timeout 30m > "$L" 2>&1 && grep -F 'BenchmarkMutationBuildModes/classic' "$L" && grep -F 'BenchmarkMutationBuildModes/direct' "$L" && grep -F 'BenchmarkMutationBuildModes/schemata' "$L" && test "$(grep -c -F 'mode-eligibility: ' "$L")" -eq 3` | exit 0; all three mode sub-benchmarks and three mode-eligibility lines present, so only a benchmark that measures every mode and states its eligibility passes | check:ci +dereference |
-| 4 | `cd tools/desk && d=$(mktemp -d "${TMPDIR:-/tmp}/dt58.XXXXXX") && go test ./cmd/muhar -run '^TestSpecAnchorsLand$' -count=1 -v > "$d/anchors.log" 2>&1 && grep -F -- '--- PASS: TestSpecAnchorsLand ' "$d/anchors.log" && rm -rf "$d"` | exit 0; existing manifests and their execution defaults remain valid | check:ci +neighbour |
-| 5 | `cd tools/desk && test "$(grep -c -e 'build-mode default: classic, decided on' -e 'build-mode default: direct, decided on' cmd/muhar/README.md)" -eq 1` | exit 0; exactly the shipped default is recorded against the measured decision, not left implicit | check:ci |
 
 ## Evidence
 <!-- Independent verifier appends exact commands, outputs, source/run identity, date and runner. This authoring PR claims no future implementation test executed. -->
@@ -74,13 +113,6 @@ Verifier: claude-opus-5-5, tier strong, non-implementer. Subject: merged main 76
 
 Container witness (rows 1 to 5, all class check:ci, closed admission bracket, in verify-runner v1.0.98 sha256:0355cf391177 as its native linux/arm64 image; module cache from a fresh empty directory, mounted read-only; home, git common dir and receipt mounted read-only; --network none, --read-only, --cap-drop ALL, --tmpfs /tmp:exec, --user 501:20, GOPROXY=off, GOTOOLCHAIN=local, GOFLAGS=-mod=readonly, GOCACHE=/tmp/gocache, per-row timeout 45m; bracket-digest verdict=match, span-lines=tree-digest:1,container-image:1,attestation:1; container 22:19:27Z to 22:22:18Z; bytes as emitted):
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && X=$(mktemp -d "${TMPDIR:-/tmp}/dt58.XXXXXX") && mkdir "$X/real" && ln -s "$X/real" "$X/link" && L=$(mktemp "${TMPDIR:-/tmp}/dt58-schema.XXXXXX") && TMPDIR="$X/link/" go test ./cmd/muhar -run '^TestSchema' -count=1 -v > "$L" 2>&1 && grep -F -- '--- PASS: TestSchemataOneBuildPerWorker ' "$L" && grep -F -- '--- PASS: TestSchemaPositionsMatchClassic ' "$L"` | pass exit=0 sandbox=container-netns | sha256:cfe44e7f8d9b | 2026-12-04 | assay-verifier-app[bot] @ 76a42880d740 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && d=$(mktemp -d "${TMPDIR:-/tmp}/dt58.XXXXXX") && go test ./cmd/muhar -run '^TestDirect' -count=1 -v > "$d/direct.log" 2>&1 && grep -F -- '--- PASS: TestDirectParity ' "$d/direct.log" && grep -F -- '--- PASS: TestDirectUnsupported ' "$d/direct.log" && rm -rf "$d"` | pass exit=0 sandbox=container-netns | sha256:cf2d1f9d69b8 | 2026-12-04 | assay-verifier-app[bot] @ 76a42880d740 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && L=$(mktemp "${TMPDIR:-/tmp}/dt58-bench.XXXXXX") && go test ./cmd/muhar -run '^$' -bench '^BenchmarkMutationBuildModes$' -benchtime 1x -timeout 30m > "$L" 2>&1 && grep -F 'BenchmarkMutationBuildModes/classic' "$L" && grep -F 'BenchmarkMutationBuildModes/direct' "$L" && grep -F 'BenchmarkMutationBuildModes/schemata' "$L" && test "$(grep -c -F 'mode-eligibility: ' "$L")" -eq 3` | pass exit=0 sandbox=container-netns | sha256:29b04939b78a | 2026-12-04 | assay-verifier-app[bot] @ 76a42880d740 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/desk && d=$(mktemp -d "${TMPDIR:-/tmp}/dt58.XXXXXX") && go test ./cmd/muhar -run '^TestSpecAnchorsLand$' -count=1 -v > "$d/anchors.log" 2>&1 && grep -F -- '--- PASS: TestSpecAnchorsLand ' "$d/anchors.log" && rm -rf "$d"` | pass exit=0 sandbox=container-netns | sha256:239a8326c4cd | 2026-12-04 | assay-verifier-app[bot] @ 76a42880d740 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/desk && test "$(grep -c -e 'build-mode default: classic, decided on' -e 'build-mode default: direct, decided on' cmd/muhar/README.md)" -eq 1` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-04 | assay-verifier-app[bot] @ 76a42880d740 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:887e5bb3632bfb4e748c75a116d9350f1772a9d2d26e9b72e1f6e2c638433e3a
 Container-Image: sha256:0355cf391177868757f3fbc408ff97e6e52af8329d53b5f0e2efa6c40becd503
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6

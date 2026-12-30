@@ -37,6 +37,64 @@ exec-tier-why: >-
 domain: complicated
 version: 1
 id: e2a63c73-00e1-4541-8131-3e9232bfa8fd
+files:
+    - tools/desk/scripts/forge-ban.sh
+    - .github/workflows/forge-surface-control.yml
+    - docs/streams/desktools-v2/seam-contract.md
+checks:
+  - id: "1"
+    class: host
+    run: test -x tools/desk/scripts/forge-ban.sh
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: '`rc=0` (the counter is present and executable)'
+  - id: "2"
+    class: host
+    run: sh tools/desk/scripts/forge-ban.sh
+    expect:
+      - {kind: stdout, op: contains, value: 'forge reach-around sites: <N>'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'prints `forge reach-around sites: <N>`; `rc=0` (advisory/counting mode — does not fail the build)'
+  - id: "3"
+    class: host
+    run: sh -c 'for p in forge_github.go forge_gitlab.go; do grep -qF -- "$p" tools/desk/scripts/forge-ban.sh; rc=$?; if [ "$rc" -ne 0 ]; then echo "MISSING $p"; exit 1; fi; done; echo both-exempt'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: contains, value: both-exempt}
+    text: exit 0; prints `both-exempt` (each backend is checked SEPARATELY — one name on two lines cannot pass for both)
+  - id: "4"
+    class: host
+    run: grep -c 'forge-ban' .github/workflows/forge-surface-control.yml
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: '>=', value: "1"}
+    text: count >= 1 (the counter is wired into the existing forge-surface job)
+  - id: "5"
+    class: host
+    run: 'sh tools/desk/scripts/forge-ban.sh > /tmp/dv2-fb.txt 2>&1; grep -oE ''reach-around sites: [0-9]+'' /tmp/dv2-fb.txt'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'prints `reach-around sites: <N>` with N a real integer (the counter emits a number, not a placeholder — the dereferencing check against the inventory baseline)'
+  - id: "6"
+    class: host
+    run: test -f docs/streams/desktools-v2/seam-contract.md && grep -cE -e 'origin' -e 'pullRequest' -e 'api.github.com' docs/streams/desktools-v2/seam-contract.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: '>=', value: "1"}
+    text: count >= 1 (the contract names the banned fact classes)
+  - id: "7"
+    class: host
+    run: sh tools/desk/scripts/forge-ban.sh --baseline && grep -cE '^desktools-v2/02 [0-9]+$' docs/streams/desktools-v2/forge-ban-baseline.txt
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: ==, value: "1"}
+    text: exit 0; count = 1 (the baseline later briefs compare against is a machine-readable line, not a PR-body sentence)
+  - id: "8"
+    class: host
+    run: 'sh tools/desk/scripts/forge-ban.sh > /tmp/dv2-fb2s.txt 2>&1; grep -oE ''statusgen sites: [0-9]+'' /tmp/dv2-fb2s.txt'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'prints `statusgen sites: <N>` with N a real integer (the statusgen half is counted and reported on its own line)'
 ---
 
 # Brief 02 — the v2 seam contract + the ban-lint
@@ -109,43 +167,13 @@ facts:
 4. Record the baseline N and the per-class breakdown in the PR body.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `test -x tools/desk/scripts/forge-ban.sh; echo rc=$?` | `rc=0` (the counter is present and executable) |
-| 2 | `sh tools/desk/scripts/forge-ban.sh; echo rc=$?` | prints `forge reach-around sites: <N>`; `rc=0` (advisory/counting mode — does not fail the build) |
-| 3 | `sh -c 'for p in forge_github.go forge_gitlab.go; do grep -qF -- "$p" tools/desk/scripts/forge-ban.sh; rc=$?; if [ "$rc" -ne 0 ]; then echo "MISSING $p"; exit 1; fi; done; echo both-exempt'` | exit 0; prints `both-exempt` (each backend is checked SEPARATELY — one name on two lines cannot pass for both) |
-| 4 | `grep -c 'forge-ban' .github/workflows/forge-surface-control.yml` | exit 0; count >= 1 (the counter is wired into the existing forge-surface job) |
-| 5 | `sh tools/desk/scripts/forge-ban.sh > /tmp/dv2-fb.txt 2>&1; grep -oE 'reach-around sites: [0-9]+' /tmp/dv2-fb.txt` | exit 0; prints `reach-around sites: <N>` with N a real integer (the counter emits a number, not a placeholder — the dereferencing check against the inventory baseline) |
-| 6 | `test -f docs/streams/desktools-v2/seam-contract.md && grep -cE -e 'origin' -e 'pullRequest' -e 'api.github.com' docs/streams/desktools-v2/seam-contract.md` | exit 0; count >= 1 (the contract names the banned fact classes) |
-| 7 | `sh tools/desk/scripts/forge-ban.sh --baseline && grep -cE '^desktools-v2/02 [0-9]+$' docs/streams/desktools-v2/forge-ban-baseline.txt` | exit 0; count = 1 (the baseline later briefs compare against is a machine-readable line, not a PR-body sentence) |
-| 8 | `sh tools/desk/scripts/forge-ban.sh > /tmp/dv2-fb2s.txt 2>&1; grep -oE 'statusgen sites: [0-9]+' /tmp/dv2-fb2s.txt` | exit 0; prints `statusgen sites: <N>` with N a real integer (the statusgen half is counted and reported on its own line) |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item. -->
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `test -x tools/desk/scripts/forge-ban.sh; echo rc=$?` | pass exit=0 | sha256:93ff7811a209 | 2026-09-27 | assay-verifier-app[bot] @ 9585b4b6cc2e+dirty (on-behalf-of human:ian) (forge-identity) |
-| 2 | `sh tools/desk/scripts/forge-ban.sh; echo rc=$?` | pass exit=0 | sha256:8b61c43e2c87 | 2026-09-27 | assay-verifier-app[bot] @ 9585b4b6cc2e+dirty (on-behalf-of human:ian) (forge-identity) |
-| 3 | `sh -c 'for p in forge_github.go forge_gitlab.go; do grep -qF -- "$p" tools/desk/scripts/forge-ban.sh; rc=$?; if [ "$rc" -ne 0 ]; then echo "MISSING $p"; exit 1; fi; done; echo both-exempt'` | pass exit=0 | sha256:ad42e1c04e97 | 2026-09-27 | assay-verifier-app[bot] @ 9585b4b6cc2e+dirty (on-behalf-of human:ian) (forge-identity) |
-| 4 | `grep -c 'forge-ban' .github/workflows/forge-surface-control.yml` | pass exit=0 | sha256:53c234e5e847 | 2026-09-27 | assay-verifier-app[bot] @ 9585b4b6cc2e+dirty (on-behalf-of human:ian) (forge-identity) |
-| 5 | `sh tools/desk/scripts/forge-ban.sh > /tmp/dv2-fb.txt 2>&1; grep -oE 'reach-around sites: [0-9]+' /tmp/dv2-fb.txt` | pass exit=0 | sha256:8443c9eb04b0 | 2026-09-27 | assay-verifier-app[bot] @ 9585b4b6cc2e+dirty (on-behalf-of human:ian) (forge-identity) |
-| 6 | `test -f docs/streams/desktools-v2/seam-contract.md && grep -cE -e 'origin' -e 'pullRequest' -e 'api.github.com' docs/streams/desktools-v2/seam-contract.md` | pass exit=0 | sha256:917df3320d77 | 2026-09-27 | assay-verifier-app[bot] @ 9585b4b6cc2e+dirty (on-behalf-of human:ian) (forge-identity) |
-| 7 | `sh tools/desk/scripts/forge-ban.sh --baseline && grep -cE '^desktools-v2/02 [0-9]+$' docs/streams/desktools-v2/forge-ban-baseline.txt` | pass exit=0 | sha256:16607f48fa96 | 2026-09-27 | assay-verifier-app[bot] @ 9585b4b6cc2e+dirty (on-behalf-of human:ian) (forge-identity) |
-| 8 | `sh tools/desk/scripts/forge-ban.sh > /tmp/dv2-fb2s.txt 2>&1; grep -oE 'statusgen sites: [0-9]+' /tmp/dv2-fb2s.txt` | pass exit=0 | sha256:b00167580a83 | 2026-09-27 | assay-verifier-app[bot] @ 9585b4b6cc2e+dirty (on-behalf-of human:ian) (forge-identity) |
 
 Verifier detail (desktools-v2/02 — NON-implementer, merged main 9585b4b6cc2e, 2026-09-27):
 
-| # | Command | Expected | Observed | Date / Runner |
-|---|---------|----------|----------|---------------|
-| 1 | `test -x tools/desk/scripts/forge-ban.sh; echo rc=$?` | rc=0 | exit 0; printed `rc=0` | 2026-09-27 assay-verifier-app[bot] (claude-opus-5-5) @ 9585b4b6cc2e |
-| 2 | `sh tools/desk/scripts/forge-ban.sh; echo rc=$?` | prints `forge reach-around sites: <N>`; rc=0 | exit 0; printed `forge reach-around sites: 61 (desk: 29, statusgen: 32)` then per-class lines (a: desk=18 statusgen=29; b: desk=2 statusgen=1; c: desk=1 statusgen=0; d: desk=8 statusgen=2) and `rc=0` | 2026-09-27 assay-verifier-app[bot] (claude-opus-5-5) @ 9585b4b6cc2e |
-| 3 | `sh -c 'for p in forge_github.go forge_gitlab.go; do grep -qF -- "$p" tools/desk/scripts/forge-ban.sh; ...; done; echo both-exempt'` | exit 0; `both-exempt` | exit 0; printed `both-exempt` (each backend name found separately) | 2026-09-27 assay-verifier-app[bot] (claude-opus-5-5) @ 9585b4b6cc2e |
-| 4 | `grep -c 'forge-ban' .github/workflows/forge-surface-control.yml` | exit 0; count >= 1 | exit 0; printed `2` (advisory step "Forge reach-around counter (forge-ban, advisory)" runs the script with no failing gate) | 2026-09-27 assay-verifier-app[bot] (claude-opus-5-5) @ 9585b4b6cc2e |
-| 5 | `sh tools/desk/scripts/forge-ban.sh > /tmp/dv2-fb.txt 2>&1; grep -oE 'reach-around sites: [0-9]+' /tmp/dv2-fb.txt` | exit 0; `reach-around sites: <N>`, N an integer | exit 0; printed `reach-around sites: 61` | 2026-09-27 assay-verifier-app[bot] (claude-opus-5-5) @ 9585b4b6cc2e |
-| 6 | `test -f docs/streams/desktools-v2/seam-contract.md && grep -cE -e 'origin' -e 'pullRequest' -e 'api.github.com' docs/streams/desktools-v2/seam-contract.md` | exit 0; count >= 1 | exit 0; printed `10` (the contract's class table names all of classes b, c, d) | 2026-09-27 assay-verifier-app[bot] (claude-opus-5-5) @ 9585b4b6cc2e |
-| 7 | `sh tools/desk/scripts/forge-ban.sh --baseline && grep -cE '^desktools-v2/02 [0-9]+$' docs/streams/desktools-v2/forge-ban-baseline.txt` | exit 0; count = 1 | exit 0; printed `baseline written: desktools-v2/02 61` then `1` (upsert keeps one line; the verifier's worktree copy of the baseline file was restored to its committed value afterwards) | 2026-09-27 assay-verifier-app[bot] (claude-opus-5-5) @ 9585b4b6cc2e |
-| 8 | `sh tools/desk/scripts/forge-ban.sh > /tmp/dv2-fb2s.txt 2>&1; grep -oE 'statusgen sites: [0-9]+' /tmp/dv2-fb2s.txt` | exit 0; `statusgen sites: <N>`, N an integer | exit 0; printed `statusgen sites: 32` | 2026-09-27 assay-verifier-app[bot] (claude-opus-5-5) @ 9585b4b6cc2e |
 
 Execution witness: `statusgen verifyrun --dry-run` (v1.0.27) on the same head: rows 1-8 all `pass exit=0` (output hashes 93ff7811a209, 8b61c43e2c87, ad42e1c04e97, 53c234e5e847, 8443c9eb04b0, 917df3320d77, 16607f48fa96, b00167580a83).
 

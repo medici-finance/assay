@@ -47,6 +47,82 @@ consumers:
   - "docs/contributor-provenance.md: follow-up contributor-trust/01 (this brief; the published description of what the card measures and what it deliberately does not)"
   - ".github/workflows/inbound-triage.yml: out-of-scope (the card is posted by a desk verb under a role identity, not by a workflow; folding it into the pull_request_target job would put signal-gathering network reads next to a write-capable token, which that job's safety argument rests on not doing)"
 version: 2
+files:
+    - tools/desk/internal/deskkit/provenance.go
+    - tools/desk/internal/deskkit/provenance_test.go
+    - tools/desk/cmd/deskprovenance/main.go
+    - tools/desk/cmd/deskprovenance/testdata/
+    - docs/contributor-provenance.md
+    - changelog/contributor-provenance-card.md
+checks:
+  - id: "1"
+    class: host
+    run: 'o=$(mktemp) && cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run ''Provenance'' -count=1 -v > "$o" 2>&1; s=$?; tail -n 15 "$o"; test $s -eq 0 && test "$(grep -E -e ''^--- PASS: (TestProvenanceExcludedSignals|TestProvenanceRegistryHasNoAggregateField|TestProvenanceCardAlwaysCarriesAbstention|TestProvenanceOverallCouldNotCheckDominates|TestProvenanceOverallFlaggedBeatsClean|TestProvenanceOverallAllCleanIsClean|TestProvenanceExitCodes|TestProvenanceGatherOrdinaryAuthorIsClean|TestProvenanceGatherBulkSweepIsFlagged|TestProvenanceGatherUnreadableIsCouldNotCheck|TestProvenanceGatherCIPathsIsFlagged|TestProvenanceCardIsDeterministic|TestProvenanceCleanCardNeverMentionsFlagged) '' "$o" | sort -u -k3,3 | wc -l)" -eq 13'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains `ok`
+  - id: "2"
+    class: host
+    tags: [flow]
+    run: d=$(mktemp -d) && (cd tools/desk && GOWORK=off go build -o "$d/p" ./cmd/deskprovenance) && { "$d/p" --dry-run --fixture tools/desk/cmd/deskprovenance/testdata/ordinary-author.json > "$d/o" 2>&1; s=$?; cat "$d/o"; test $s -eq 0 && test -s "$d/o" && ! grep -q flagged "$d/o"; }
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: output contains `rc=0`; output does not contain `flagged`
+  - id: "3"
+    class: host
+    tags: [dereference]
+    run: d=$(mktemp -d) && (cd tools/desk && GOWORK=off go build -o "$d/p" ./cmd/deskprovenance) && { "$d/p" --dry-run --fixture tools/desk/cmd/deskprovenance/testdata/bulk-sweep-author.json > "$d/o" 2>&1; s=$?; cat "$d/o"; test $s -eq 1 && test -s "$d/o" && ! grep -q -e score -e verdict "$d/o"; }
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: output contains `rc=1`; output does not contain `score`; output does not contain `verdict`
+  - id: "4"
+    class: host
+    tags: [mutation]
+    run: d=$(mktemp -d) && (cd tools/desk && GOWORK=off go build -o "$d/p" ./cmd/deskprovenance) && { "$d/p" --dry-run --fixture tools/desk/cmd/deskprovenance/testdata/unreadable-signals.json > "$d/o" 2>&1; s=$?; cat "$d/o"; test $s -eq 6 && test -s "$d/o" && grep -q could-not-check "$d/o"; }
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: output contains `rc=6`; output contains `could-not-check`; output does not contain `rc=0`
+  - id: "5"
+    class: host
+    run: d=$(mktemp -d) && (cd tools/desk && GOWORK=off go build -o "$d/p" ./cmd/deskprovenance) && { "$d/p" --dry-run --fixture tools/desk/cmd/deskprovenance/testdata/ci-paths-touched.json > "$d/o" 2>&1; s=$?; cat "$d/o"; test $s -eq 1 && test -s "$d/o" && grep -q continuous-integration "$d/o"; }
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 1; output contains `continuous-integration`
+  - id: "6"
+    class: host
+    tags: [mutation]
+    run: cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ProvenanceExcludedSignals' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: PASS}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains `PASS` (the denylist test: an identity-adjacent signal in the registry fails the build)'
+  - id: "7"
+    class: host
+    run: d=$(mktemp -d) && (cd tools/desk && GOWORK=off go build -o "$d/p" ./cmd/deskprovenance) && { "$d/p" --dry-run --fixture tools/desk/cmd/deskprovenance/testdata/bulk-sweep-author.json > "$d/o" 2>&1; s=$?; cat "$d/o"; test $s -eq 1 && test -s "$d/o" && grep -q 'not a judgement of the change' "$d/o"; }
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 1; output contains `not a judgement of the change` (the abstention is present on the flagged path, which is the path where it matters)
+  - id: "8"
+    class: host
+    run: test -s tools/desk/internal/deskkit/provenance.go && { git grep -n -e follower -e employer -e geograph -- tools/desk/internal/deskkit/provenance.go; test $? -eq 1; }
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: no matching line (the excluded categories appear nowhere in the gatherer)
+  - id: "9"
+    class: host
+    run: grep -n 'deliberately' docs/contributor-provenance.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: at least one matching line naming the excluded signals
+  - id: "10"
+    class: host
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && statusgen --root . --consumers --brief assay:assay:contributor-trust:01 --delivery 01da8dfd6625f2fd70f1a70cf929170a2ef7c8a7 --base 4bf9c299243b41a9300ce058723d1e4b9083c77e > "$o" && cat "$o" && grep -Fxq ''summary: 3 corroborated, 0 disproved, 1 unchecked, 0 brief(s) claiming nothing'' "$o")'
+    expect:
+      - {kind: stdout, op: excludes, value: DISPROVED}
+      - {kind: stdout, op: excludes, value: COULD-NOT-CHECK}
+      - {kind: stdout, op: contains, value: corroborated}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output does not contain `DISPROVED`; output does not contain `COULD-NOT-CHECK`; output contains `corroborated` (the fully-qualified key is required — the short `<stream>/<NN>` form answers `no brief-v1 file` and exits 2, so it can never corroborate anything)
 ---
 
 # Brief 01 — Contributor provenance probe
@@ -159,18 +235,6 @@ until this is decided.
 5. `docs/contributor-provenance.md` (planned), and the changelog fragment.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'Provenance' -count=1` | exit 0; output contains `ok` | check |
-| 2 | `cd tools/desk && GOWORK=off go build ./cmd/deskprovenance && ./deskprovenance --dry-run --fixture cmd/deskprovenance/testdata/ordinary-author.json; echo rc=$?` | output contains `rc=0`; output does not contain `flagged` | check +flow |
-| 3 | `cd tools/desk && ./deskprovenance --dry-run --fixture cmd/deskprovenance/testdata/bulk-sweep-author.json; echo rc=$?` | output contains `rc=1`; output does not contain `score`; output does not contain `verdict` | check +dereference |
-| 4 | `cd tools/desk && ./deskprovenance --dry-run --fixture cmd/deskprovenance/testdata/unreadable-signals.json; echo rc=$?` | output contains `rc=6`; output contains `could-not-check`; output does not contain `rc=0` | check +mutation |
-| 5 | `cd tools/desk && ./deskprovenance --dry-run --fixture cmd/deskprovenance/testdata/ci-paths-touched.json` | exit 1; output contains `continuous-integration` | check |
-| 6 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ProvenanceExcludedSignals' -count=1 -v` | exit 0; output contains `PASS` (the denylist test: an identity-adjacent signal in the registry fails the build) | check +mutation |
-| 7 | `cd tools/desk && ./deskprovenance --dry-run --fixture cmd/deskprovenance/testdata/bulk-sweep-author.json` | exit 1; output contains `not a judgement of the change` (the abstention is present on the flagged path, which is the path where it matters) | check |
-| 8 | `git -C . grep -n -e follower -e employer -e geograph -- tools/desk/internal/deskkit/provenance.go` | exit 1; no matching line (the excluded categories appear nowhere in the gatherer) | check |
-| 9 | `grep -n 'deliberately' docs/contributor-provenance.md` | exit 0; at least one matching line naming the excluded signals | check |
-| 10 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief assay:assay:contributor-trust:01 --delivery 01da8dfd6625f2fd70f1a70cf929170a2ef7c8a7 --base 4bf9c299243b41a9300ce058723d1e4b9083c77e > "$o" && cat "$o" && grep -Fxq 'summary: 3 corroborated, 0 disproved, 1 unchecked, 0 brief(s) claiming nothing' "$o")` | exit 0; output does not contain `DISPROVED`; output does not contain `COULD-NOT-CHECK`; output contains `corroborated` (the fully-qualified key is required — the short `<stream>/<NN>` form answers `no brief-v1 file` and exits 2, so it can never corroborate anything) | check |
 
 Pre-mortem to detection map. "A signal fails to read and the card says everything is fine" is
 caught by row 4, which requires both the third exit state and the visible token. "The card
@@ -205,18 +269,6 @@ fails to build (`undefined: signalRegistry`, `undefined: ProvenanceInput`, `unde
 locally against the branch tree (`go build`/`go test` from this repo's `tools/desk/`, not an
 installed binary):
 
-| # | Command | Expect | Observed | Date | Runner |
-|---|---------|--------|----------|------|--------|
-| 1 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'Provenance' -count=1` | exit 0; `ok` | exit 0; `ok` (13 subtests) | 2026-09-13 | assay-worker-app[bot] |
-| 2 | `go build ./cmd/deskprovenance && ./deskprovenance --dry-run --fixture cmd/deskprovenance/testdata/ordinary-author.json; echo rc=$?` | `rc=0`; no `flagged` | `rc=0`; card state `clean`, no `flagged` substring anywhere | 2026-09-13 | assay-worker-app[bot] |
-| 3 | `./deskprovenance --dry-run --fixture cmd/deskprovenance/testdata/bulk-sweep-author.json; echo rc=$?` | `rc=1`; no `score`/`verdict` | `rc=1`; card state `flagged`, 6 of 7 signals notable; no `score`/`verdict` | 2026-09-13 | assay-worker-app[bot] |
-| 4 | `./deskprovenance --dry-run --fixture cmd/deskprovenance/testdata/unreadable-signals.json; echo rc=$?` | `rc=6`; `could-not-check`; no `rc=0` | `rc=6`; card state `could-not-check` (4 signals unreadable, 0 flagged); no `rc=0` | 2026-09-13 | assay-worker-app[bot] |
-| 5 | `./deskprovenance --dry-run --fixture cmd/deskprovenance/testdata/ci-paths-touched.json` | exit 1; `continuous-integration` | exit 1; `build-and-dependency-paths-touched` line reads "touches continuous-integration configuration…" | 2026-09-13 | assay-worker-app[bot] |
-| 6 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ProvenanceExcludedSignals' -count=1 -v` | exit 0; `PASS` | exit 0; `--- PASS: TestProvenanceExcludedSignals` | 2026-09-13 | assay-worker-app[bot] |
-| 7 | `./deskprovenance --dry-run --fixture cmd/deskprovenance/testdata/bulk-sweep-author.json` | exit 1; `not a judgement of the change` | exit 1; abstention line present verbatim | 2026-09-13 | assay-worker-app[bot] |
-| 8 | `git grep -n -e follower -e employer -e geograph -- tools/desk/internal/deskkit/provenance.go` | exit 1; no match | exit 1 (git-grep's no-match code); no line printed | 2026-09-13 | assay-worker-app[bot] |
-| 9 | `grep -n 'deliberately' docs/contributor-provenance.md` | exit 0; ≥1 match | exit 0; 2 matches (lines 6 and 39) | 2026-09-13 | assay-worker-app[bot] |
-| 10 | `statusgen --root . --consumers --brief assay:assay:contributor-trust:01` | exit 0; `corroborated`; no `DISPROVED`/`COULD-NOT-CHECK` | run against the branch's own diff vs. `refs/remotes/origin/main` post-commit (see PR) | 2026-09-13 | assay-worker-app[bot] |
 
 Also ran, given the corpus-leak guard's known trip on a stream's own brief/decision paths quoted
 in `tools/desk` source comments (precedent: contributor-trust/02's Evidence section): `go test

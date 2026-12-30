@@ -38,6 +38,107 @@ exec-tier-why: >-
   to prove is exactly the failure class this stream exists to prevent.
 version: 1
 id: ab8934e7-cfe3-4a52-bb3e-679ceb33a414
+files:
+    - docs/cursor-smoke-protocol.md
+    - docs/adopting-assay.md
+    - plugins/assay/PARITY.md
+    - plugins/assay/RELEASE-NOTES.md
+    - docs/streams/harness-portability/README.md
+holds:
+    - id: Q1
+      ask: Have you provided a computer with the Cursor editor and a scratch repository for the test run? No run is on record, so Cursor support is unproven.
+      why: '**BLOCKED-ON-HUMAN** — needs a live Cursor environment (`cursor-agent` CLI + IDE install + `<Ian-named scratch repo>`) Ian provides/sanctions; the desk runs it under that sanction. No run log exists'
+      state: could-not-check
+      on-card: true
+checks:
+  - id: "1"
+    class: host
+    run: test -f docs/cursor-smoke-protocol.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: run in the de-housed tool source tree per the re-home note (same posture as HP/07 row 1)
+  - id: "2"
+    class: host
+    run: s=$(grep -cE '^#### Step [0-9]+' docs/cursor-smoke-protocol.md); e=$(grep -cE '^Expect:' docs/cursor-smoke-protocol.md); echo "$s $e"; test "$s" -ge 8 -a "$s" -eq "$e"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      Every step has an Expect, and the full-desk-loop step is present:
+      at least the eight minimum steps (HP/07's seven plus the full-desk-loop step), step-count equals Expect-count
+  - id: "3"
+    class: host
+    run: grep -A3 -E '^#### Step 8' docs/cursor-smoke-protocol.md | grep -qiE 'draft PR' && grep -A3 -E '^#### Step 8' docs/cursor-smoke-protocol.md | grep -qiE 'pr-review-desk|review'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      **Dereferencing (rule 11) — the desk-loop step is real, not vacuous**:
+      step 8's own Expect line names a draft PR AND a review cycle, not just "invoked a skill"; a protocol that only re-tests per-skill invocation (HP/07's shape unmodified) fails this row
+  - id: 3a
+    class: host
+    run: grep -qF 'draft-PR-no-such-token' docs/cursor-smoke-protocol.md
+    expect:
+      - {kind: exit, op: ==, value: "1"}
+    text: '**Positive control for row 3**:'
+  - id: "4"
+    class: host
+    run: grep -nF 'cursor-smoke-protocol.md' docs/adopting-assay.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '\]\([^)]*cursor-smoke-protocol\.md\)'}
+    text: '`docs/adopting-assay.md` no longer carries the bare unlinked mention: `grep -qF ''cursor-smoke-protocol.md'' docs/adopting-assay.md; echo $?`'
+    unmatched:
+      - That no other, unlinked mention of the smoke protocol is left.
+  - id: 4a
+    class: host
+    run: grep -qF 'cursor-smoke-protocol-no-such-file.md' docs/adopting-assay.md
+    expect:
+      - {kind: exit, op: ==, value: "1"}
+    text: '**Positive control for row 4**:'
+  - id: "5"
+    class: host
+    run: |-
+      [ "$(git rev-parse --is-shallow-repository)" = false ] || exit 6
+      v() { git show "$1:plugins/assay/.claude-plugin/plugin.json" 2>/dev/null | jq -er .version; }
+      for c in $(git log --first-parent -m --format=%H -G'([Cc]ursor.*[Ss]moke|[Ss]moke.*[Cc]ursor)' HEAD -- plugins/assay/RELEASE-NOTES.md); do
+        git diff "$c^1" "$c" -- plugins/assay/RELEASE-NOTES.md | grep -qiE '^[+].*(cursor.*smoke|smoke.*cursor)' || continue
+        base=$(v "$c^1") && cur=$(v "$c") && [ "$cur" != "$base" ] && [ "$(printf '%s\n' "$base" "$cur" | sort -t. -k1,1n -k2,2n -k3,3n | tail -1)" = "$cur" ] || continue
+        echo "$(git log -1 --format=%h "$c"): $base -> $cur"; echo "bumped=1"; exit 0
+      done
+      echo "bumped=0"; exit 1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: exit, op: unknown, value: "6"}
+      - {kind: lines, op: contains, value: bumped=1}
+    text: The change that wrote Cursor's live smoke into plugins/assay/RELEASE-NOTES.md also raised the version in plugins/assay/.claude-plugin/plugin.json above the one that main carried before it. A later release that raises the version does not count.
+  - id: "6"
+    class: host
+    tags: [risk-bearing]
+    run: V=$(jq -r .version plugins/assay/.claude-plugin/plugin.json); awk -v v="$V" '/^## v/{p = ($0 ~ ("v" v))} p' plugins/assay/RELEASE-NOTES.md | grep -qiE 'cursor.*smoke|smoke.*cursor'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      The CURRENT version's own RELEASE-NOTES section names Cursor's live smoke:
+      scoped to the section headed by the CURRENT version, not a whole-file grep (mirrors HP/07 row 6's guard against 12's own version-bump entry passing this vacuously)
+  - id: "7"
+    class: host
+    run: 'grep -E ''^\| *13 *\| *\[[^]]*\]\(brief-13-cursor-live-desk-smoke\.md\)'' docs/streams/harness-portability/README.md && grep -E ''03,? 07,? .*13.*gate: human'' docs/streams/harness-portability/README.md'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^\| *13 *\|'}
+      - {kind: stdout, op: regex, value: '03,? 07,? .*13.*gate: human'}
+    text: '`docs/streams/harness-portability/README.md` carries this brief''s row + the updated gate-distribution line: `grep -qF ''13'' docs/streams/harness-portability/README.md && grep -qE ''03,? 07,? and 13 are.*gate: human|03.*07.*13.*human'' docs/streams/harness-portability/README.md; echo $?`'
+  - id: 8a
+    class: host
+    tags: [risk-bearing]
+    run: 'f=$(ls docs/cursor-smoke-runs/*.md 2>/dev/null | grep -v -e ''/README\.md$'' -e ''/TEMPLATE\.md$'' | head -1) && test -n "$f" && s=$(grep -cE ''^#### Step [0-9]+'' docs/cursor-smoke-protocol.md) && awk -v want="$s" ''function end(){ if (steps && !res) {print "NO RESULT step " cur; bad=1} } /^[#[:space:]]*Step [0-9]+:/{end(); res=0; steps++; cur=$0; sub(/^[#[:space:]]*Step /,"",cur); cur+=0} /^[[:space:]]*Result: (PASS|FAIL|BLOCKED)[^|]*$/{n++; res=1} cur==8 && /(pull|merge_requests)\/[0-9]+/{pr=1} END{end(); print "protocol=" want " results=" n+0 " steps=" steps+0 " step8-pr=" pr+0; exit (bad || n!=want || steps!=want || !pr)}'' "$f"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^protocol=[1-9][0-9]* results=[1-9][0-9]* steps=[1-9][0-9]* step8-pr=1$'}
+    text: The first Cursor run log (not the README or the template) has a result for every protocol step, and step 8 carries a pull request link.
+  - id: 8b
+    class: human
+    tags: [risk-bearing]
+    target: A person confirms the log records a real run on a live Cursor, and that the step 8 pull request is real, has a real diff and got one reviewer verdict.
 ---
 
 # Brief 13 — Cursor live-desk-smoke protocol + first run
@@ -156,18 +257,6 @@ revisit window on a date nobody ruled on.
 
 ## Verify (executable — no prose-only DoD items)
 
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `test -f docs/cursor-smoke-protocol.md; echo $?` | `0` — run in the de-housed tool source tree per the re-home note (same posture as HP/07 row 1) |
-| 2 | Every step has an Expect, and the full-desk-loop step is present: `s=$(grep -cE '^#### Step [0-9]+' docs/cursor-smoke-protocol.md); e=$(grep -cE '^Expect:' docs/cursor-smoke-protocol.md); echo "$s $e"; test "$s" -ge 8 -a "$s" -eq "$e"; echo $?` | `0` — at least the eight minimum steps (HP/07's seven plus the full-desk-loop step), step-count equals Expect-count |
-| 3 | **Dereferencing (rule 11) — the desk-loop step is real, not vacuous**: `grep -A3 -E '^#### Step 8' docs/cursor-smoke-protocol.md \| grep -qiE 'draft PR' && grep -A3 -E '^#### Step 8' docs/cursor-smoke-protocol.md \| grep -qiE 'pr-review-desk\|review'; echo $?` | `0` — step 8's own Expect line names a draft PR AND a review cycle, not just "invoked a skill"; a protocol that only re-tests per-skill invocation (HP/07's shape unmodified) fails this row |
-| 3a | **Positive control for row 3**: `grep -qF 'draft-PR-no-such-token' docs/cursor-smoke-protocol.md; echo $?` | `1` |
-| 4 | `docs/adopting-assay.md` no longer carries the bare unlinked mention: `grep -qF 'cursor-smoke-protocol.md' docs/adopting-assay.md; echo $?` | `0` |
-| 4a | **Positive control for row 4**: `grep -qF 'cursor-smoke-protocol-no-such-file.md' docs/adopting-assay.md; echo $?` | `1` |
-| 5 | Version bumped past what `origin/main` already carried when this brief started: `base=$(git show origin/main:plugins/assay/.claude-plugin/plugin.json \| jq -r .version); cur=$(jq -r .version plugins/assay/.claude-plugin/plugin.json); test "$cur" != "$base"; echo $?` | `0` |
-| 6 | The CURRENT version's own RELEASE-NOTES section names Cursor's live smoke: `V=$(jq -r .version plugins/assay/.claude-plugin/plugin.json); awk -v v="$V" '/^## v/{p = ($0 ~ ("v" v))} p' plugins/assay/RELEASE-NOTES.md \| grep -qiE 'cursor.*smoke\|smoke.*cursor'; echo $?` | `0` — scoped to the section headed by the CURRENT version, not a whole-file grep (mirrors HP/07 row 6's guard against 12's own version-bump entry passing this vacuously) |
-| 7 | `docs/streams/harness-portability/README.md` carries this brief's row + the updated gate-distribution line: `grep -qF '13' docs/streams/harness-portability/README.md && grep -qE '03,? 07,? and 13 are.*gate: human\|03.*07.*13.*human' docs/streams/harness-portability/README.md; echo $?` | `0` |
-| 8 | **BLOCKED (needs live Cursor + Ian)** — the first run log exists and is complete: `ls docs/cursor-smoke-runs/ && f=$(ls docs/cursor-smoke-runs/ \| head -1) && grep -cE -e '^Result: PASS' -e '^Result: FAIL' -e '^Result: BLOCKED' "docs/cursor-smoke-runs/$f"` | count equals the protocol's step count, every step carries a `Result:`, and step 8 (the full desk loop) carries a real draft-PR URL/number in its transcript excerpt. Until the environment exists this row is BLOCKED — it is this brief's acceptance row and is never greened from the protocol text alone |
 
 ## Evidence
 
@@ -183,18 +272,6 @@ this stream's de-housed code deliverables — the protocol doc plus the bundle's
 this **public** tree, where `docs/adopting-assay.md` and this README already live. Row 8 stays
 BLOCKED — the live run is the desk's, under the human gate's sanction.
 
-| # | Command | Exit | Output | Date | Runner |
-|---|---------|------|--------|------|--------|
-| 1 | `test -f docs/cursor-smoke-protocol.md` | 0 | file present (tool source tree) | 2026-09-07 | assay-worker-app[bot] opus-4.8[1m] |
-| 2 | step-count == Expect-count, ≥8 | 0 | `steps=8 expects=8` | 2026-09-07 | assay-worker-app[bot] opus-4.8[1m] |
-| 3 | Step 8 names a draft PR AND a review cycle | 0 | matched `draft PR` + `pr-review-desk`/`review` within Step 8 | 2026-09-07 | assay-worker-app[bot] opus-4.8[1m] |
-| 3a | positive control `draft-PR-no-such-token` absent | 1 | token absent (as required) | 2026-09-07 | assay-worker-app[bot] opus-4.8[1m] |
-| 4 | `grep -qF 'cursor-smoke-protocol.md' docs/adopting-assay.md` | 0 | reference present in the Cursor section (public tree) | 2026-09-07 | assay-worker-app[bot] opus-4.8[1m] |
-| 4a | positive control `cursor-smoke-protocol-no-such-file.md` absent | 1 | token absent (as required) | 2026-09-07 | assay-worker-app[bot] opus-4.8[1m] |
-| 5 | version bumped past `origin/main`'s | 0 | `base=0.3.0 cur=0.4.0` (tool source tree) | 2026-09-07 | assay-worker-app[bot] opus-4.8[1m] |
-| 6 | current version's RELEASE-NOTES names Cursor smoke | 0 | v0.4.0 section names "Cursor live-desk-smoke" (tool source tree) | 2026-09-07 | assay-worker-app[bot] opus-4.8[1m] |
-| 7 | README carries row 13 + gate-distribution line | 0 | row 13 present; "03, 07, 13 and 14 are `gate: human`" present (public tree) | 2026-09-07 | assay-worker-app[bot] opus-4.8[1m] |
-| 8 | first run log complete (live desk loop) | — | **BLOCKED-ON-HUMAN** — needs a live Cursor environment (`cursor-agent` CLI + IDE install + `<Ian-named scratch repo>`) Ian provides/sanctions; the desk runs it under that sanction. No run log exists by design — never greened from the protocol text alone (this stream's vacuous-green bar). | — | — |
 
 ## Review
 

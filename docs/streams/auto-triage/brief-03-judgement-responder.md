@@ -42,6 +42,70 @@ consumers:
   - "tools/autotriage/ (the Classify seam from brief 01): follow-up auto-triage/03 (this brief; consumes 01's output schema, flips to fixed-here when the router implementation reads it)"
 version: 1
 id: 2b1b6409-6509-4d8e-a91d-9d0fc08f40a2
+files:
+    - tools/autotriage/
+    - tools/autotriage/testdata/
+checks:
+  - id: "1"
+    class: host
+    run: cd tools/autotriage && go build ./... && go vet ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: host
+    run: cd tools/autotriage && go test ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: all green
+  - id: "3"
+    class: host
+    run: cd tools/autotriage && go test -run TestJudgementRoutesWithDefault -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'the #612 flake culprit yields an issue body naming the check + `file:line` AND a concrete recommended default (re-run/quarantine) — dereferences the route content, not a presence count'
+  - id: "4"
+    class: host
+    run: cd tools/autotriage && go test -run TestNeverDraftsFixNeverMerges -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: asserts NO code path drafts a fix, merges, or flips ready (mutation/negative row)
+  - id: "5"
+    class: host
+    run: cd tools/autotriage && go test -run TestLeakSweepRoutedWithoutLeakingDetail -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the leak-sweep fixture routes with `file` null and a body containing NO token and NO fixture file content — the public-repo safety row, proven by asserting the withheld synthetic marker is absent from the routed body
+  - id: "6"
+    class: host
+    run: cd tools/autotriage && go test -run TestRouteWithoutDefaultIsError -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a route constructed with no recommended default is rejected by the router (proves "every route carries a default")
+  - id: "7"
+    class: host
+    run: cd tools/autotriage && go test -run TestRefusesIneligibleOrigin -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a Culprit whose `origin.trigger` is `pull_request` (or `origin` absent) is refused and files nothing — independent of brief 01's or brief 02's own refusal
+  - id: "8"
+    class: host
+    run: cd tools/autotriage && go test -run TestRefusesPushToNonMainRef -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a Culprit whose `origin.trigger` is `push` but whose `origin.ref` is a non-`main` branch is refused and files nothing — proving this router's independent check gates on `ref` as well as `trigger`, matching briefs 01 and 02
+  - id: "9"
+    class: host
+    tags: [risk-bearing]
+    run: cd tools/autotriage && go test -run TestRoutedBodySanitizesParsedText -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a NON-leak-sweep judgement culprit's routed body wraps the parsed `problem` text in a fenced block with no live markdown link or directive content passed through — the sanitize rule applies beyond the opaque-red path
+  - id: "10"
+    class: host
+    run: cd tools/autotriage && go test -run TestCeilingFailsClosedToEscalation -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: once the open-issue ceiling or the per-window rate is hit, the router files NOTHING further and instead emits the escalation signal brief 04 observes
 ---
 
 # Brief 03 — judgement responder
@@ -143,18 +207,6 @@ facts:
 7. Assert in tests that no code path drafts a fix, merges, or flips ready.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `cd tools/autotriage && go build ./... && go vet ./...` | exit 0 |
-| 2 | `cd tools/autotriage && go test ./...` | exit 0; all green |
-| 3 | `cd tools/autotriage && go test -run TestJudgementRoutesWithDefault -v` | exit 0; the #612 flake culprit yields an issue body naming the check + `file:line` AND a concrete recommended default (re-run/quarantine) — dereferences the route content, not a presence count |
-| 4 | `cd tools/autotriage && go test -run TestNeverDraftsFixNeverMerges -v` | exit 0; asserts NO code path drafts a fix, merges, or flips ready (mutation/negative row) |
-| 5 | `cd tools/autotriage && go test -run TestLeakSweepRoutedWithoutLeakingDetail -v` | exit 0; the leak-sweep fixture routes with `file` null and a body containing NO token and NO fixture file content — the public-repo safety row, proven by asserting the withheld synthetic marker is absent from the routed body |
-| 6 | `cd tools/autotriage && go test -run TestRouteWithoutDefaultIsError -v` | exit 0; a route constructed with no recommended default is rejected by the router (proves "every route carries a default") |
-| 7 | `cd tools/autotriage && go test -run TestRefusesIneligibleOrigin -v` | exit 0; a Culprit whose `origin.trigger` is `pull_request` (or `origin` absent) is refused and files nothing — independent of brief 01's or brief 02's own refusal |
-| 8 | `cd tools/autotriage && go test -run TestRefusesPushToNonMainRef -v` | exit 0; a Culprit whose `origin.trigger` is `push` but whose `origin.ref` is a non-`main` branch is refused and files nothing — proving this router's independent check gates on `ref` as well as `trigger`, matching briefs 01 and 02 |
-| 9 | `cd tools/autotriage && go test -run TestRoutedBodySanitizesParsedText -v` | exit 0; a NON-leak-sweep judgement culprit's routed body wraps the parsed `problem` text in a fenced block with no live markdown link or directive content passed through — the sanitize rule applies beyond the opaque-red path |
-| 10 | `cd tools/autotriage && go test -run TestCeilingFailsClosedToEscalation -v` | exit 0; once the open-issue ceiling or the per-window rate is hit, the router files NOTHING further and instead emits the escalation signal brief 04 observes |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item.

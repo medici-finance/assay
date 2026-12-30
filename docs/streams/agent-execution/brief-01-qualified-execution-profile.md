@@ -19,6 +19,43 @@ outcome: "none"
 consumers: ["loopadmin/runner: fixed-here", "statusgen/portfolio: fixed-here", "loopadmin/workspace: follow-up agent-execution/02", "loopadmin/supervisor: follow-up agent-execution/03", "tools/desk/internal/cellop: follow-up agent-execution/05", "loopadmin/adapters/axcompat: follow-up agent-execution/06"]
 version: 2
 id: "b402ec83-8a07-4551-b382-5dc017a45315"
+files:
+    - spec/loop-admin-execution-profile-v1.md
+    - schemas/loop-admin-execution-profile-v1.json
+    - loopadmin/runner/executionprofile.go
+    - loopadmin/runner/executionprofile_test.go
+    - loopadmin/runner/conformance/
+    - loopadmin/testdata/executionprofile/
+    - loopadmin/testdata/mutations.json
+    - loopadmin/README.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation, dereference]
+    run: '(cd loopadmin && execution_out=$(mktemp) && trap ''rm -f "$execution_out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestExecutionProfileV1Compatibility$" ./... > "$execution_out" && grep -q -- "--- PASS: TestExecutionProfileV1Compatibility " "$execution_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; old v1 requests still work, while an old adapter refuses a required extension before launch; mutation: ignore the new mandatory extension — the named test must fail'
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd loopadmin && execution_out=$(mktemp) && trap ''rm -f "$execution_out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestExecutionProfilePreservationFlow$" ./... > "$execution_out" && grep -q -- "--- PASS: TestExecutionProfilePreservationFlow " "$execution_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; file-only restoration cannot satisfy conversation or process preservation in either caller mode; mutation: treat every resume declaration as full process preservation — the named test must fail'
+  - id: "3"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd loopadmin && execution_out=$(mktemp) && trap ''rm -f "$execution_out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestExecutionProfileBindingAndSchema$" ./... > "$execution_out" && grep -q -- "--- PASS: TestExecutionProfileBindingAndSchema " "$execution_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; a substituted backend/profile and drifted schema are rejected; bypassing the client check still leaves adapter/caller checks effective; mutation: accept a mismatched qualified profile digest — the named test must fail'
+  - id: "4"
+    class: ci
+    run: '(consumer_out=$(mktemp) && trap ''rm -f "$consumer_out"'' 0 && statusgen --root . --consumers --brief agent-execution/01 --delivery 65ca2b848584b1ccde22f28afa4137767317fe4b --base b1a7e42333a4384da45d399bc723e33f4dc3a3f7 > "$consumer_out" && cat "$consumer_out" && grep -Fqx -- "summary: 6 corroborated, 0 disproved, 0 unchecked, 0 brief(s) claiming nothing" "$consumer_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: declared implementation sites and follow-up references corroborate; out-of-scope judgments remain UNCHECKED and reviewer-owned; completeness is not proved
 ---
 
 # Brief 01 — Qualified harness, model and backend capability contract
@@ -61,12 +98,6 @@ A pinned caller/invocation, profile and externally validated ownership enter. Ty
 
 These named tests, fixtures and mutations are deliverables of this brief; they have not been run at authoring time. Each row must exercise the production path and fail under its named mutation, rather than merely checking a file exists. Reports use the resulting evidence; independent review owns design adequacy. The consumer row reads the immutable delivered snapshot and its first-parent base explicitly; it never uses an empty main-to-main diff.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow +mutation +dereference | `(cd loopadmin && execution_out=$(mktemp) && trap 'rm -f "$execution_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestExecutionProfileV1Compatibility$" ./... > "$execution_out" && grep -q -- "--- PASS: TestExecutionProfileV1Compatibility " "$execution_out")` | exit 0; named PASS; old v1 requests still work, while an old adapter refuses a required extension before launch; mutation: ignore the new mandatory extension — the named test must fail |
-| 2 | check:ci +flow +mutation | `(cd loopadmin && execution_out=$(mktemp) && trap 'rm -f "$execution_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestExecutionProfilePreservationFlow$" ./... > "$execution_out" && grep -q -- "--- PASS: TestExecutionProfilePreservationFlow " "$execution_out")` | exit 0; named PASS; file-only restoration cannot satisfy conversation or process preservation in either caller mode; mutation: treat every resume declaration as full process preservation — the named test must fail |
-| 3 | check:ci +flow +mutation | `(cd loopadmin && execution_out=$(mktemp) && trap 'rm -f "$execution_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestExecutionProfileBindingAndSchema$" ./... > "$execution_out" && grep -q -- "--- PASS: TestExecutionProfileBindingAndSchema " "$execution_out")` | exit 0; named PASS; a substituted backend/profile and drifted schema are rejected; bypassing the client check still leaves adapter/caller checks effective; mutation: accept a mismatched qualified profile digest — the named test must fail |
-| 4 | check:ci | `(consumer_out=$(mktemp) && trap 'rm -f "$consumer_out"' 0 && statusgen --root . --consumers --brief agent-execution/01 --delivery 65ca2b848584b1ccde22f28afa4137767317fe4b --base b1a7e42333a4384da45d399bc723e33f4dc3a3f7 > "$consumer_out" && cat "$consumer_out" && grep -Fqx -- "summary: 6 corroborated, 0 disproved, 0 unchecked, 0 brief(s) claiming nothing" "$consumer_out")` | exit 0; declared implementation sites and follow-up references corroborate; out-of-scope judgments remain UNCHECKED and reviewer-owned; completeness is not proved |
 
 ## Command amendment — 2026-10-27
 
@@ -90,11 +121,6 @@ Runner class: local container, `--network none`. Every row is check:ci and the d
 
 Rows 1–3 (bracket 1). The Output digest is of the row's stdout, which is empty because each command redirects the test log and greps it quietly; exit 0 means the named `--- PASS:` line was present.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd loopadmin && execution_out=$(mktemp) && trap 'rm -f "$execution_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestExecutionProfileV1Compatibility$" ./... > "$execution_out" && grep -q -- "--- PASS: TestExecutionProfileV1Compatibility " "$execution_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-26 | assay-verifier-app[bot] @ 8a22d6b5a16b (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd loopadmin && execution_out=$(mktemp) && trap 'rm -f "$execution_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestExecutionProfilePreservationFlow$" ./... > "$execution_out" && grep -q -- "--- PASS: TestExecutionProfilePreservationFlow " "$execution_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-26 | assay-verifier-app[bot] @ 8a22d6b5a16b (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd loopadmin && execution_out=$(mktemp) && trap 'rm -f "$execution_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestExecutionProfileBindingAndSchema$" ./... > "$execution_out" && grep -q -- "--- PASS: TestExecutionProfileBindingAndSchema " "$execution_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-26 | assay-verifier-app[bot] @ 8a22d6b5a16b (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:bfa735da8c688e96c61feafd9fe6b183a981dc5f1445e00dc3460fbade1cefa2
 Container-Image: sha256:c704b01c271a8b76c04afbcff6396f3bd88ea91d33a9cad56fccb9fadc12b219
 Verification-Attestation: medici-finance/assay#4508 run=2a7bb40ea8691af9141de2e068436e27f50d7f5557bf8843fe24818d0925e33b source=8a22d6b5a16bc3f41e80c4c757376ff195659bb2 brief=docs/streams/agent-execution/brief-01-qualified-execution-profile.md model=claude-opus-5-5 tier=strong
@@ -102,9 +128,6 @@ Admission-Bracket: run=2a7bb40ea8691af9141de2e068436e27f50d7f5557bf8843fe24818d0
 
 Row 4 (bracket 2). The witness records `fail exit=2`. Exit 2 is the consumers gate's COULD-NOT-CHECK exit ("the diff could not be taken"), not a disproved claim. Observed stdout of the same command in the same image and mounts, outside the bracket: `statusgen: --consumers: COULD-NOT-CHECK: assay:assay:agent-execution:01 is not in the diff against 8a22d6b5a16bc3f41e80c4c757376ff195659bb2, so this run carries no evidence about its claims — no entry was corroborated and none was disproved.` On merged main, `$(git merge-base origin/main HEAD)` resolves to HEAD itself, so the command diffs main against main. The brief's own Verify preamble says post-merge verification uses the retained delivery branch and base, not an empty main-to-main diff, but the command as written cannot reach that branch from an admitted home detached at merged main. Setting ASSAY_DELIVERY_SHA and ASSAY_DELIVERY_BASE_SHA in the container does not change this: the command passes neither `--delivery` nor those variables. Row 4 therefore has no acceptance result in this run. This is a row-definition gap, routed to the desk for a reviewed definition repair; the command was not rewritten here.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 4 | `statusgen --consumers --brief agent-execution/01 --base $(git merge-base origin/main HEAD)` | fail exit=2 sandbox=container-netns | sha256:bc6eb88ec0a7 | 2026-10-26 | assay-verifier-app[bot] @ 8a22d6b5a16b (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:bfa735da8c688e96c61feafd9fe6b183a981dc5f1445e00dc3460fbade1cefa2
 Container-Image: sha256:c704b01c271a8b76c04afbcff6396f3bd88ea91d33a9cad56fccb9fadc12b219
 Verification-Attestation: medici-finance/assay#4508 run=2a7bb40ea8691af9141de2e068436e27f50d7f5557bf8843fe24818d0925e33b source=8a22d6b5a16bc3f41e80c4c757376ff195659bb2 brief=docs/streams/agent-execution/brief-01-qualified-execution-profile.md model=claude-opus-5-5 tier=strong
@@ -149,12 +172,6 @@ Runner class: local container, `--network none`. Every row is check:ci and the d
 
 Rows 1–3: the Output digest is of the row's stdout, which is empty because each command redirects the test log and greps it quietly; exit 0 means the named `--- PASS:` line was present. Row 4: the witness records `fail exit=2`. Exit 2 is the consumers gate's COULD-NOT-CHECK exit ("the diff could not be taken"), not a disproved claim. Observed output of the same command in the same image and mounts, outside the bracket: `merge-base=47ef38f961aa1006ff296034d118630efdc177cb head=47ef38f961aa1006ff296034d118630efdc177cb` and `statusgen: --consumers: COULD-NOT-CHECK: assay:assay:agent-execution:01 is not in the diff against 47ef38f961aa1006ff296034d118630efdc177cb, so this run carries no evidence about its claims — no entry was corroborated and none was disproved.` On merged main the command's `$(git merge-base origin/main HEAD)` resolves to HEAD itself, so it diffs main against main. The row-definition gap run 1 recorded is unchanged; the command was not rewritten here.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd loopadmin && execution_out=$(mktemp) && trap 'rm -f "$execution_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestExecutionProfileV1Compatibility$" ./... > "$execution_out" && grep -q -- "--- PASS: TestExecutionProfileV1Compatibility " "$execution_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-27 | assay-verifier-app[bot] @ 47ef38f961aa (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd loopadmin && execution_out=$(mktemp) && trap 'rm -f "$execution_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestExecutionProfilePreservationFlow$" ./... > "$execution_out" && grep -q -- "--- PASS: TestExecutionProfilePreservationFlow " "$execution_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-27 | assay-verifier-app[bot] @ 47ef38f961aa (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd loopadmin && execution_out=$(mktemp) && trap 'rm -f "$execution_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestExecutionProfileBindingAndSchema$" ./... > "$execution_out" && grep -q -- "--- PASS: TestExecutionProfileBindingAndSchema " "$execution_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-27 | assay-verifier-app[bot] @ 47ef38f961aa (on-behalf-of human:ian) (forge-identity) |
-| 4 | `statusgen --consumers --brief agent-execution/01 --base $(git merge-base origin/main HEAD)` | fail exit=2 sandbox=container-netns | sha256:1ae085d926d9 | 2026-10-27 | assay-verifier-app[bot] @ 47ef38f961aa (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:a284f4ec3df000d33368cb25837ba8237ac42a3d4307c251726ecf208aa795fd
 Container-Image: sha256:3a3cb3913f1311f1a9bf13ddd53c4f27361566f74ac90c89f78991e5452644b8
 Verification-Attestation: medici-finance/assay#4577 run=caa921043e380e3b6a9e3afa72b64aceb11b71a08a3942219c0a15b9e5957086 source=47ef38f961aa1006ff296034d118630efdc177cb brief=docs/streams/agent-execution/brief-01-qualified-execution-profile.md model=claude-opus-5-5 tier=strong
@@ -195,16 +212,8 @@ Fresh independent run after the exact human approval recorded on issue #4703. So
 Verification-Table: delivery=65ca2b848584b1ccde22f28afa4137767317fe4b base=b1a7e42333a4384da45d399bc723e33f4dc3a3f7 original=6ae7933e2f92aecce05ac80858690a1e31ba304b
 Acceptance-Transition: amendment=04c831abcd9dffa7f4ef86fce2d1c91231eda221 approval=https://github.com/medici-finance/assay/issues/4703#issuecomment-6455692591
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 4 | `(consumer_out=$(mktemp) && trap 'rm -f "$consumer_out"' 0 && statusgen --root . --consumers --brief agent-execution/01 --delivery 65ca2b848584b1ccde22f28afa4137767317fe4b --base b1a7e42333a4384da45d399bc723e33f4dc3a3f7 > "$consumer_out" && cat "$consumer_out" && grep -Fqx -- "summary: 6 corroborated, 0 disproved, 0 unchecked, 0 brief(s) claiming nothing" "$consumer_out")` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-27 | assay-verifier-app[bot] @ 384d5eda2ca230e7e748750fdaed6ba4d1d50ed8 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#4704 run=d61352f30225d34b46bdbe6c942b9a3922485483fbb4ccaa8bd78e77e808521e source=384d5eda2ca230e7e748750fdaed6ba4d1d50ed8 brief=docs/streams/agent-execution/brief-01-qualified-execution-profile.md model=gpt-6.1-sol tier=strong
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd loopadmin && execution_out=$(mktemp) && trap 'rm -f "$execution_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestExecutionProfileV1Compatibility$" ./... > "$execution_out" && grep -q -- "--- PASS: TestExecutionProfileV1Compatibility " "$execution_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-27 | assay-verifier-app[bot] @ 384d5eda2ca2 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd loopadmin && execution_out=$(mktemp) && trap 'rm -f "$execution_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestExecutionProfilePreservationFlow$" ./... > "$execution_out" && grep -q -- "--- PASS: TestExecutionProfilePreservationFlow " "$execution_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-27 | assay-verifier-app[bot] @ 384d5eda2ca2 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd loopadmin && execution_out=$(mktemp) && trap 'rm -f "$execution_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestExecutionProfileBindingAndSchema$" ./... > "$execution_out" && grep -q -- "--- PASS: TestExecutionProfileBindingAndSchema " "$execution_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-27 | assay-verifier-app[bot] @ 384d5eda2ca2 (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:6963ad5593dc6a427eb55e64b98194a327862d2882567ed257475fd4810eb876
 Container-Image: sha256:3a3cb3913f1311f1a9bf13ddd53c4f27361566f74ac90c89f78991e5452644b8
 Verification-Attestation: medici-finance/assay#4704 run=d61352f30225d34b46bdbe6c942b9a3922485483fbb4ccaa8bd78e77e808521e source=384d5eda2ca230e7e748750fdaed6ba4d1d50ed8 brief=docs/streams/agent-execution/brief-01-qualified-execution-profile.md model=gpt-6.1-sol tier=strong
@@ -229,18 +238,10 @@ Acceptance-Changes: 4=Command
 Verification-Table: delivery=65ca2b848584b1ccde22f28afa4137767317fe4b base=b1a7e42333a4384da45d399bc723e33f4dc3a3f7 original=6ae7933e2f92aecce05ac80858690a1e31ba304b
 Acceptance-Transition: amendment=04c831abcd9dffa7f4ef86fce2d1c91231eda221 approval=https://github.com/medici-finance/assay/issues/4703#issuecomment-6455692591
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 4 | `(consumer_out=$(mktemp) && trap 'rm -f "$consumer_out"' 0 && statusgen --root . --consumers --brief agent-execution/01 --delivery 65ca2b848584b1ccde22f28afa4137767317fe4b --base b1a7e42333a4384da45d399bc723e33f4dc3a3f7 > "$consumer_out" && cat "$consumer_out" && grep -Fqx -- "summary: 6 corroborated, 0 disproved, 0 unchecked, 0 brief(s) claiming nothing" "$consumer_out")` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-29 | assay-verifier-app[bot] @ 2f1ede291fb4296a9bf657df59a7a20857627dcb (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#4863 run=bfdc87ce44c31a05b4fc9b22dffeecaa18bcc3e91851d61b086920c6a3427cb2 source=2f1ede291fb4296a9bf657df59a7a20857627dcb brief=docs/streams/agent-execution/brief-01-qualified-execution-profile.md model=claude-opus-5-5 tier=strong
 
 Rows 1–3, container bracket. The Output digest is of the row's stdout, which is empty because each command redirects the test log and greps it quietly; exit 0 means the named `--- PASS:` line was present.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd loopadmin && execution_out=$(mktemp) && trap 'rm -f "$execution_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestExecutionProfileV1Compatibility$" ./... > "$execution_out" && grep -q -- "--- PASS: TestExecutionProfileV1Compatibility " "$execution_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-29 | assay-verifier-app[bot] @ 2f1ede291fb4 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd loopadmin && execution_out=$(mktemp) && trap 'rm -f "$execution_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestExecutionProfilePreservationFlow$" ./... > "$execution_out" && grep -q -- "--- PASS: TestExecutionProfilePreservationFlow " "$execution_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-29 | assay-verifier-app[bot] @ 2f1ede291fb4 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd loopadmin && execution_out=$(mktemp) && trap 'rm -f "$execution_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestExecutionProfileBindingAndSchema$" ./... > "$execution_out" && grep -q -- "--- PASS: TestExecutionProfileBindingAndSchema " "$execution_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-29 | assay-verifier-app[bot] @ 2f1ede291fb4 (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:2d978c9cba4dbbec14f5b15af4ea5c0d911aab5be9f4c5a5173bddb8a8b1b3e9
 Container-Image: sha256:1af55e60c9222ad09dab8376b629725135c54912bb3583c13591833db90f2d8f
 Verification-Attestation: medici-finance/assay#4863 run=bfdc87ce44c31a05b4fc9b22dffeecaa18bcc3e91851d61b086920c6a3427cb2 source=2f1ede291fb4296a9bf657df59a7a20857627dcb brief=docs/streams/agent-execution/brief-01-qualified-execution-profile.md model=claude-opus-5-5 tier=strong
@@ -279,18 +280,10 @@ Acceptance-Changes: 4=Command
 Verification-Table: delivery=65ca2b848584b1ccde22f28afa4137767317fe4b base=b1a7e42333a4384da45d399bc723e33f4dc3a3f7 original=6ae7933e2f92aecce05ac80858690a1e31ba304b
 Acceptance-Transition: amendment=04c831abcd9dffa7f4ef86fce2d1c91231eda221 approval=https://github.com/medici-finance/assay/issues/4703#issuecomment-6455692591
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 4 | `(consumer_out=$(mktemp) && trap 'rm -f "$consumer_out"' 0 && statusgen --root . --consumers --brief agent-execution/01 --delivery 65ca2b848584b1ccde22f28afa4137767317fe4b --base b1a7e42333a4384da45d399bc723e33f4dc3a3f7 > "$consumer_out" && cat "$consumer_out" && grep -Fqx -- "summary: 6 corroborated, 0 disproved, 0 unchecked, 0 brief(s) claiming nothing" "$consumer_out")` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-30 | assay-verifier-app[bot] @ 0006683ef1c8dc7341d0c2e67a4cb6b566e7814e (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#5042 run=ead977796518bf8da3919a983fd71592065d885bc3c1931bc4748eedfa617069 source=0006683ef1c8dc7341d0c2e67a4cb6b566e7814e brief=docs/streams/agent-execution/brief-01-qualified-execution-profile.md model=claude-opus-5-5 tier=strong
 
 Rows 1–3, container bracket. The Output digest is of the row's stdout, which is empty because each command redirects the test log and greps it quietly; exit 0 means the named `--- PASS:` line was present.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd loopadmin && execution_out=$(mktemp) && trap 'rm -f "$execution_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestExecutionProfileV1Compatibility$" ./... > "$execution_out" && grep -q -- "--- PASS: TestExecutionProfileV1Compatibility " "$execution_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-30 | assay-verifier-app[bot] @ 0006683ef1c8 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd loopadmin && execution_out=$(mktemp) && trap 'rm -f "$execution_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestExecutionProfilePreservationFlow$" ./... > "$execution_out" && grep -q -- "--- PASS: TestExecutionProfilePreservationFlow " "$execution_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-30 | assay-verifier-app[bot] @ 0006683ef1c8 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd loopadmin && execution_out=$(mktemp) && trap 'rm -f "$execution_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestExecutionProfileBindingAndSchema$" ./... > "$execution_out" && grep -q -- "--- PASS: TestExecutionProfileBindingAndSchema " "$execution_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-30 | assay-verifier-app[bot] @ 0006683ef1c8 (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:43331633ff79d183de9bb98544ed3f7f2af71a445a0b56b4bfb723059587daa8
 Container-Image: sha256:f073d208c69e1e2f5ce5b680ad536d7a3cef3c80756823b9643cab4f7d1068aa
 Verification-Attestation: medici-finance/assay#5042 run=ead977796518bf8da3919a983fd71592065d885bc3c1931bc4748eedfa617069 source=0006683ef1c8dc7341d0c2e67a4cb6b566e7814e brief=docs/streams/agent-execution/brief-01-qualified-execution-profile.md model=claude-opus-5-5 tier=strong
@@ -327,9 +320,6 @@ Acceptance-Changes: 4=Command
 Verification-Table: delivery=65ca2b848584b1ccde22f28afa4137767317fe4b base=b1a7e42333a4384da45d399bc723e33f4dc3a3f7 original=6ae7933e2f92aecce05ac80858690a1e31ba304b
 Acceptance-Transition: amendment=04c831abcd9dffa7f4ef86fce2d1c91231eda221 approval=https://github.com/medici-finance/assay/issues/4703#issuecomment-6455692591
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 4 | `(consumer_out=$(mktemp) && trap 'rm -f "$consumer_out"' 0 && statusgen --root . --consumers --brief agent-execution/01 --delivery 65ca2b848584b1ccde22f28afa4137767317fe4b --base b1a7e42333a4384da45d399bc723e33f4dc3a3f7 > "$consumer_out" && cat "$consumer_out" && grep -Fqx -- "summary: 6 corroborated, 0 disproved, 0 unchecked, 0 brief(s) claiming nothing" "$consumer_out")` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-11-04 | assay-verifier-app[bot] @ 8a2f2701513c45f9fc83c39f155854b41ddb00ba (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#5467 run=ffab366b751b0525a69280f4998f7ecba056320109432d37c4f13348becec0fa source=8a2f2701513c45f9fc83c39f155854b41ddb00ba brief=docs/streams/agent-execution/brief-01-qualified-execution-profile.md model=claude-opus-5-5 tier=strong
 
 Row 4, Linux runner attempt. Row 4 was also taken to an independently prepared Linux runner that provides `unshare --net` (a loopback-only network namespace was observed there): a fresh clone of the home at 8a2f2701513c on the runner's own disk with no host filesystem share, an identical index listing, statusgen and desk-tools v1.0.73 linux-amd64 release assets verified against that release's checksums.txt, and the verifier App's minted credential as the only forge credential. Admission refused there before row 4 ran, so that runner produced no witness; the credential and the clone were removed from it afterwards.
@@ -340,11 +330,6 @@ Row 4, Linux runner attempt. Row 4 was also taken to an independently prepared L
 
 Rows 1–3, container bracket. The Output digest is of the row's stdout, which is empty because each command redirects the test log and greps it quietly; exit 0 means the named `--- PASS:` line was present.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd loopadmin && execution_out=$(mktemp) && trap 'rm -f "$execution_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestExecutionProfileV1Compatibility$" ./... > "$execution_out" && grep -q -- "--- PASS: TestExecutionProfileV1Compatibility " "$execution_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-04 | assay-verifier-app[bot] @ 8a2f2701513c (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd loopadmin && execution_out=$(mktemp) && trap 'rm -f "$execution_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestExecutionProfilePreservationFlow$" ./... > "$execution_out" && grep -q -- "--- PASS: TestExecutionProfilePreservationFlow " "$execution_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-04 | assay-verifier-app[bot] @ 8a2f2701513c (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd loopadmin && execution_out=$(mktemp) && trap 'rm -f "$execution_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestExecutionProfileBindingAndSchema$" ./... > "$execution_out" && grep -q -- "--- PASS: TestExecutionProfileBindingAndSchema " "$execution_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-04 | assay-verifier-app[bot] @ 8a2f2701513c (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:80541987d593211c3967d172f7df837ec7255e5b32539a5f0c32fd5c6dd2a7e4
 Container-Image: sha256:100dde7f1f3a8be53ae45e9c1ff21fcd9fc82760595c91c422670db36c25d8d9
 Verification-Attestation: medici-finance/assay#5467 run=ffab366b751b0525a69280f4998f7ecba056320109432d37c4f13348becec0fa source=8a2f2701513c45f9fc83c39f155854b41ddb00ba brief=docs/streams/agent-execution/brief-01-qualified-execution-profile.md model=claude-opus-5-5 tier=strong
@@ -384,11 +369,6 @@ The invocation printed the approval target and then refused before execution pla
 
 Rows 1–3, container bracket. The Output digest is of the row's stdout. It is empty because each command redirects the test log to a file and greps it quietly, so exit 0 means the named `--- PASS:` line was present.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd loopadmin && execution_out=$(mktemp) && trap 'rm -f "$execution_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestExecutionProfileV1Compatibility$" ./... > "$execution_out" && grep -q -- "--- PASS: TestExecutionProfileV1Compatibility " "$execution_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-06 | assay-verifier-app[bot] @ 8592383261fb (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd loopadmin && execution_out=$(mktemp) && trap 'rm -f "$execution_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestExecutionProfilePreservationFlow$" ./... > "$execution_out" && grep -q -- "--- PASS: TestExecutionProfilePreservationFlow " "$execution_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-06 | assay-verifier-app[bot] @ 8592383261fb (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd loopadmin && execution_out=$(mktemp) && trap 'rm -f "$execution_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestExecutionProfileBindingAndSchema$" ./... > "$execution_out" && grep -q -- "--- PASS: TestExecutionProfileBindingAndSchema " "$execution_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-06 | assay-verifier-app[bot] @ 8592383261fb (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:27598ceee2eaa30e2851ab3f18afc14ee7e8128caf4757c1f91d8f2452d12392
 Container-Image: sha256:732786a33ebfa6dc1d80d396781df1f31c5331f67a8c0bd97518785f5a72b173
 Verification-Attestation: medici-finance/assay#5561 run=fd44d889e4b18f76015d3222a8df4428f2d1564a1fa99894cdfdbb10c9d2546f source=8592383261fb8f59c261b785cae5f22169654852 brief=docs/streams/agent-execution/brief-01-qualified-execution-profile.md model=claude-opus-5-5 tier=strong
@@ -433,18 +413,10 @@ Acceptance-Changes: 4=Command
 Verification-Table: delivery=65ca2b848584b1ccde22f28afa4137767317fe4b base=b1a7e42333a4384da45d399bc723e33f4dc3a3f7 original=6ae7933e2f92aecce05ac80858690a1e31ba304b
 Acceptance-Transition: amendment=04c831abcd9dffa7f4ef86fce2d1c91231eda221 approval=https://github.com/medici-finance/assay/issues/4703#issuecomment-6455692591
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 4 | `(consumer_out=$(mktemp) && trap 'rm -f "$consumer_out"' 0 && statusgen --root . --consumers --brief agent-execution/01 --delivery 65ca2b848584b1ccde22f28afa4137767317fe4b --base b1a7e42333a4384da45d399bc723e33f4dc3a3f7 > "$consumer_out" && cat "$consumer_out" && grep -Fqx -- "summary: 6 corroborated, 0 disproved, 0 unchecked, 0 brief(s) claiming nothing" "$consumer_out")` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-11-10 | assay-verifier-app[bot] @ a3741ab4571829f9ff70f32ce800fabe0351f5b5 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#5927 run=24700f6acef1ca7280cfc31503a6c3cb0c733d52df1493632162c5b077af2add source=a3741ab4571829f9ff70f32ce800fabe0351f5b5 brief=docs/streams/agent-execution/brief-01-qualified-execution-profile.md model=claude-opus-5-5 tier=strong
 
 Rows 1–3, container bracket. These are the closed witness file's bytes, Admission-Bracket line included. The Output digest is of the row's stdout. It is empty because each command redirects the test log to a file and greps it quietly, so exit 0 means the named `--- PASS:` line was present.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd loopadmin && execution_out=$(mktemp) && trap 'rm -f "$execution_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestExecutionProfileV1Compatibility$" ./... > "$execution_out" && grep -q -- "--- PASS: TestExecutionProfileV1Compatibility " "$execution_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-10 | assay-verifier-app[bot] @ a3741ab45718 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd loopadmin && execution_out=$(mktemp) && trap 'rm -f "$execution_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestExecutionProfilePreservationFlow$" ./... > "$execution_out" && grep -q -- "--- PASS: TestExecutionProfilePreservationFlow " "$execution_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-10 | assay-verifier-app[bot] @ a3741ab45718 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd loopadmin && execution_out=$(mktemp) && trap 'rm -f "$execution_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestExecutionProfileBindingAndSchema$" ./... > "$execution_out" && grep -q -- "--- PASS: TestExecutionProfileBindingAndSchema " "$execution_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-10 | assay-verifier-app[bot] @ a3741ab45718 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:7f8c648af2bdaaec92804cfa0f7a6812cc044fea8bd251465c1fb8857e4d5c86
 Container-Image: sha256:03a2949dfe483f2645e14b85369c1923f1fb4710c7e5ea37a9b915d0073dde59
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
@@ -489,18 +461,10 @@ Acceptance-Changes: 4=Command
 Verification-Table: delivery=65ca2b848584b1ccde22f28afa4137767317fe4b base=b1a7e42333a4384da45d399bc723e33f4dc3a3f7 original=6ae7933e2f92aecce05ac80858690a1e31ba304b
 Acceptance-Transition: amendment=04c831abcd9dffa7f4ef86fce2d1c91231eda221 approval=https://github.com/medici-finance/assay/issues/4703#issuecomment-6455692591
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 4 | `(consumer_out=$(mktemp) && trap 'rm -f "$consumer_out"' 0 && statusgen --root . --consumers --brief agent-execution/01 --delivery 65ca2b848584b1ccde22f28afa4137767317fe4b --base b1a7e42333a4384da45d399bc723e33f4dc3a3f7 > "$consumer_out" && cat "$consumer_out" && grep -Fqx -- "summary: 6 corroborated, 0 disproved, 0 unchecked, 0 brief(s) claiming nothing" "$consumer_out")` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-11-11 | assay-verifier-app[bot] @ cb4946581f6e4a95d9aa8d896fae3d0741c14e77 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#6130 run=60740797a833a474148bca3e60e32ebf1f94bbd54cbe9abd3696bc71b3459af0 source=cb4946581f6e4a95d9aa8d896fae3d0741c14e77 brief=docs/streams/agent-execution/brief-01-qualified-execution-profile.md model=claude-opus-5-5 tier=strong
 
 Rows 1–3, container bracket. These are the closed witness file's bytes, Admission-Bracket line included. The Output digest is of the row's stdout. It is empty because each command redirects the test log to a file and greps it quietly, so exit 0 means the named `--- PASS:` line was present.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd loopadmin && execution_out=$(mktemp) && trap 'rm -f "$execution_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestExecutionProfileV1Compatibility$" ./... > "$execution_out" && grep -q -- "--- PASS: TestExecutionProfileV1Compatibility " "$execution_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-11 | assay-verifier-app[bot] @ cb4946581f6e (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd loopadmin && execution_out=$(mktemp) && trap 'rm -f "$execution_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestExecutionProfilePreservationFlow$" ./... > "$execution_out" && grep -q -- "--- PASS: TestExecutionProfilePreservationFlow " "$execution_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-11 | assay-verifier-app[bot] @ cb4946581f6e (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd loopadmin && execution_out=$(mktemp) && trap 'rm -f "$execution_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestExecutionProfileBindingAndSchema$" ./... > "$execution_out" && grep -q -- "--- PASS: TestExecutionProfileBindingAndSchema " "$execution_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-11 | assay-verifier-app[bot] @ cb4946581f6e (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:0ab0243b9bdf0f0a7acfd487ced068a6376d92b623b4a055e6eea136c9d1b6c2
 Container-Image: sha256:43db6da8cd159b2c822af62bb859f1a305637c066ea1a750df16dfd5d7b99563
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
@@ -548,12 +512,6 @@ Acceptance-Changes: 4=Command
 Verification-Table: delivery=65ca2b848584b1ccde22f28afa4137767317fe4b base=b1a7e42333a4384da45d399bc723e33f4dc3a3f7 original=6ae7933e2f92aecce05ac80858690a1e31ba304b
 Acceptance-Transition: amendment=04c831abcd9dffa7f4ef86fce2d1c91231eda221 approval=https://github.com/medici-finance/assay/issues/4703#issuecomment-6455692591
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd loopadmin && execution_out=$(mktemp) && trap 'rm -f "$execution_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestExecutionProfileV1Compatibility$" ./... > "$execution_out" && grep -q -- "--- PASS: TestExecutionProfileV1Compatibility " "$execution_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-18 | assay-verifier-app[bot] @ c5df2f7f09bb355c9fcd4aad94994a781112c191 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd loopadmin && execution_out=$(mktemp) && trap 'rm -f "$execution_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestExecutionProfilePreservationFlow$" ./... > "$execution_out" && grep -q -- "--- PASS: TestExecutionProfilePreservationFlow " "$execution_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-18 | assay-verifier-app[bot] @ c5df2f7f09bb355c9fcd4aad94994a781112c191 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd loopadmin && execution_out=$(mktemp) && trap 'rm -f "$execution_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestExecutionProfileBindingAndSchema$" ./... > "$execution_out" && grep -q -- "--- PASS: TestExecutionProfileBindingAndSchema " "$execution_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-18 | assay-verifier-app[bot] @ c5df2f7f09bb355c9fcd4aad94994a781112c191 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(consumer_out=$(mktemp) && trap 'rm -f "$consumer_out"' 0 && statusgen --root . --consumers --brief agent-execution/01 --delivery 65ca2b848584b1ccde22f28afa4137767317fe4b --base b1a7e42333a4384da45d399bc723e33f4dc3a3f7 > "$consumer_out" && cat "$consumer_out" && grep -Fqx -- "summary: 6 corroborated, 0 disproved, 0 unchecked, 0 brief(s) claiming nothing" "$consumer_out")` | pass exit=0 sandbox=container-netns | sha256:1bf595918ab8 | 2026-11-18 | assay-verifier-app[bot] @ c5df2f7f09bb355c9fcd4aad94994a781112c191 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:7c7e183bae944b0f117d30fa67dcb4c314e684db1bf5f58d432e001ea5a208ec
 Container-Image: sha256:c67baa7a3c8ba3d514128f31340489146525a50c29ebb641a68899c650d354a1
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
@@ -601,12 +559,6 @@ Acceptance-Changes: 4=Command
 Verification-Table: delivery=65ca2b848584b1ccde22f28afa4137767317fe4b base=b1a7e42333a4384da45d399bc723e33f4dc3a3f7 original=6ae7933e2f92aecce05ac80858690a1e31ba304b
 Acceptance-Transition: amendment=04c831abcd9dffa7f4ef86fce2d1c91231eda221 approval=https://github.com/medici-finance/assay/issues/4703#issuecomment-6455692591
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd loopadmin && execution_out=$(mktemp) && trap 'rm -f "$execution_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestExecutionProfileV1Compatibility$" ./... > "$execution_out" && grep -q -- "--- PASS: TestExecutionProfileV1Compatibility " "$execution_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-25 | assay-verifier-app[bot] @ b03d8dace34d491cf14b46e9d9d96243a7a3b752 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd loopadmin && execution_out=$(mktemp) && trap 'rm -f "$execution_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestExecutionProfilePreservationFlow$" ./... > "$execution_out" && grep -q -- "--- PASS: TestExecutionProfilePreservationFlow " "$execution_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-25 | assay-verifier-app[bot] @ b03d8dace34d491cf14b46e9d9d96243a7a3b752 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd loopadmin && execution_out=$(mktemp) && trap 'rm -f "$execution_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestExecutionProfileBindingAndSchema$" ./... > "$execution_out" && grep -q -- "--- PASS: TestExecutionProfileBindingAndSchema " "$execution_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-25 | assay-verifier-app[bot] @ b03d8dace34d491cf14b46e9d9d96243a7a3b752 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(consumer_out=$(mktemp) && trap 'rm -f "$consumer_out"' 0 && statusgen --root . --consumers --brief agent-execution/01 --delivery 65ca2b848584b1ccde22f28afa4137767317fe4b --base b1a7e42333a4384da45d399bc723e33f4dc3a3f7 > "$consumer_out" && cat "$consumer_out" && grep -Fqx -- "summary: 6 corroborated, 0 disproved, 0 unchecked, 0 brief(s) claiming nothing" "$consumer_out")` | pass exit=0 sandbox=container-netns | sha256:39a5b7c1cf1f | 2026-11-25 | assay-verifier-app[bot] @ b03d8dace34d491cf14b46e9d9d96243a7a3b752 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:007edb0104afa72e62bfc880083c700fecec91a78f95c845b3652ce5953c6cae
 Container-Image: sha256:79e23ec185b1d5afe40cd92a25d9f7b18fd824f5678bf6c945443753ee6f509a
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
@@ -653,12 +605,6 @@ Acceptance-Changes: 4=Command
 Verification-Table: delivery=65ca2b848584b1ccde22f28afa4137767317fe4b base=b1a7e42333a4384da45d399bc723e33f4dc3a3f7 original=6ae7933e2f92aecce05ac80858690a1e31ba304b
 Acceptance-Transition: amendment=04c831abcd9dffa7f4ef86fce2d1c91231eda221 approval=https://github.com/medici-finance/assay/issues/4703#issuecomment-6455692591
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd loopadmin && execution_out=$(mktemp) && trap 'rm -f "$execution_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestExecutionProfileV1Compatibility$" ./... > "$execution_out" && grep -q -- "--- PASS: TestExecutionProfileV1Compatibility " "$execution_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-25 | assay-verifier-app[bot] @ 2fcfb752bbb895773fdd53ecedb2b6eaa8c0ed8b (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd loopadmin && execution_out=$(mktemp) && trap 'rm -f "$execution_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestExecutionProfilePreservationFlow$" ./... > "$execution_out" && grep -q -- "--- PASS: TestExecutionProfilePreservationFlow " "$execution_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-25 | assay-verifier-app[bot] @ 2fcfb752bbb895773fdd53ecedb2b6eaa8c0ed8b (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd loopadmin && execution_out=$(mktemp) && trap 'rm -f "$execution_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestExecutionProfileBindingAndSchema$" ./... > "$execution_out" && grep -q -- "--- PASS: TestExecutionProfileBindingAndSchema " "$execution_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-25 | assay-verifier-app[bot] @ 2fcfb752bbb895773fdd53ecedb2b6eaa8c0ed8b (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(consumer_out=$(mktemp) && trap 'rm -f "$consumer_out"' 0 && statusgen --root . --consumers --brief agent-execution/01 --delivery 65ca2b848584b1ccde22f28afa4137767317fe4b --base b1a7e42333a4384da45d399bc723e33f4dc3a3f7 > "$consumer_out" && cat "$consumer_out" && grep -Fqx -- "summary: 6 corroborated, 0 disproved, 0 unchecked, 0 brief(s) claiming nothing" "$consumer_out")` | pass exit=0 sandbox=container-netns | sha256:d2ed96de91b9 | 2026-11-25 | assay-verifier-app[bot] @ 2fcfb752bbb895773fdd53ecedb2b6eaa8c0ed8b (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:d605ae1a9a1c54b62e4a423f62c8ccd2af5cc5db3b90d4461ad215382541618d
 Container-Image: sha256:79e23ec185b1d5afe40cd92a25d9f7b18fd824f5678bf6c945443753ee6f509a
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
@@ -707,12 +653,6 @@ Acceptance-Changes: 4=Command
 Verification-Table: delivery=65ca2b848584b1ccde22f28afa4137767317fe4b base=b1a7e42333a4384da45d399bc723e33f4dc3a3f7 original=6ae7933e2f92aecce05ac80858690a1e31ba304b
 Acceptance-Transition: amendment=04c831abcd9dffa7f4ef86fce2d1c91231eda221 approval=https://github.com/medici-finance/assay/issues/4703#issuecomment-6455692591
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd loopadmin && execution_out=$(mktemp) && trap 'rm -f "$execution_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestExecutionProfileV1Compatibility$" ./... > "$execution_out" && grep -q -- "--- PASS: TestExecutionProfileV1Compatibility " "$execution_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-28 | assay-verifier-app[bot] @ 7c898ad4973ffff3afc873a76c07bb0a0e2db54a (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd loopadmin && execution_out=$(mktemp) && trap 'rm -f "$execution_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestExecutionProfilePreservationFlow$" ./... > "$execution_out" && grep -q -- "--- PASS: TestExecutionProfilePreservationFlow " "$execution_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-28 | assay-verifier-app[bot] @ 7c898ad4973ffff3afc873a76c07bb0a0e2db54a (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd loopadmin && execution_out=$(mktemp) && trap 'rm -f "$execution_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestExecutionProfileBindingAndSchema$" ./... > "$execution_out" && grep -q -- "--- PASS: TestExecutionProfileBindingAndSchema " "$execution_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-28 | assay-verifier-app[bot] @ 7c898ad4973ffff3afc873a76c07bb0a0e2db54a (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(consumer_out=$(mktemp) && trap 'rm -f "$consumer_out"' 0 && statusgen --root . --consumers --brief agent-execution/01 --delivery 65ca2b848584b1ccde22f28afa4137767317fe4b --base b1a7e42333a4384da45d399bc723e33f4dc3a3f7 > "$consumer_out" && cat "$consumer_out" && grep -Fqx -- "summary: 6 corroborated, 0 disproved, 0 unchecked, 0 brief(s) claiming nothing" "$consumer_out")` | pass exit=0 sandbox=container-netns | sha256:4c9cb9e308ba | 2026-11-28 | assay-verifier-app[bot] @ 7c898ad4973ffff3afc873a76c07bb0a0e2db54a (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:5a657b0e2073f1b119e2fd20b60aec19638e77249f35d1d407db5a04b30b8801
 Container-Image: sha256:1033e8b37a44fdb0bdd1e2d894c230d6f5d3545d86f61ca4862ce99b2f05a847
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6

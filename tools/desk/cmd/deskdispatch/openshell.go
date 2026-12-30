@@ -10,6 +10,7 @@ import (
 	"github.com/medici-finance/assay/gitcore"
 	"github.com/medici-finance/assay/statusgen/briefdoc"
 	"github.com/medici-finance/assay/statusgen/evaluation"
+	"github.com/medici-finance/assay/tools/desk/internal/briefstore"
 )
 
 // The pilot enrolls exactly one Verify row. A local observation can stop a
@@ -147,6 +148,9 @@ func openShellRow(e evaluation.OpenShellEnrollment, producer string) bool {
 	if err != nil || fields["brief"] != e.Namespace+":"+strings.ReplaceAll(e.Producer, "/", ":") {
 		return false
 	}
+	if rows, native, err := briefstore.Rows(producer); native {
+		return err == nil && openShellCheck(e, rows)
+	}
 	found := false
 	for _, row := range briefdoc.CompileVerification(briefdoc.Section(body, "Verify", true)) {
 		if row.ID != strconv.Itoa(e.Row) {
@@ -160,4 +164,14 @@ func openShellRow(e evaluation.OpenShellEnrollment, producer string) bool {
 		found = true
 	}
 	return found
+}
+
+func openShellCheck(e evaluation.OpenShellEnrollment, rows []briefstore.Row) bool {
+	for _, r := range rows {
+		if r.ID == strconv.Itoa(e.Row) {
+			return r.Class == "check" && r.Class == e.Class && r.Command != "" && r.Refused == "" && r.Check.Env == "" &&
+				evaluation.ReadSetDigest([]byte(r.Command)) == e.Command
+		}
+	}
+	return false // ids are unique: a list with a repeated one does not read
 }

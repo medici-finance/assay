@@ -3,7 +3,7 @@
 **Version:** v1.0-draft
 **Status:** DRAFT — published for review. v1.0-draft is unstable: breaking changes MAY be
 made without a major-version bump; no stability commitment.
-**Describes reference implementation:** `statusgen patterns` (graph-execution/02)
+**Describes reference implementation:** `assay-workflow patterns` (graph-execution/02)
 
 ## 1. Scope
 
@@ -239,7 +239,7 @@ caller MUST observe liveness again for each node, and a result from an earlier n
 not count. A hold never blocks a person: it stops the calling automation's next step, and
 never a person acting, including at a `human` decision node.
 
-**Rules (MUST).** Each is a `statusgen patterns --lint` rule, reported even when the schema
+**Rules (MUST).** Each is a `assay-workflow patterns --lint` rule, reported even when the schema
 also refuses the same node:
 
 1. `pattern-signal-input`: an input item names exactly one of `artifact` or `signal`. A

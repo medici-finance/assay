@@ -23,6 +23,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/medici-finance/assay/gitcore"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
@@ -115,6 +116,7 @@ func NewHTTPTransport(forge, base string, hc *http.Client, token string) (Transp
 	if c.Timeout <= 0 {
 		c.Timeout = defaultTimeout
 	}
+	c.Transport = gitcore.GatewayTransport(c.Transport)
 	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	t := &httpTransport{base: base, hc: &c}
 	switch forge {
@@ -162,7 +164,7 @@ func (t *httpTransport) Do(method, path string, body any) (Response, error) {
 	if err != nil {
 		return Response{Status: resp.StatusCode}, fmt.Errorf("%s %s: read response: %v", method, path, err)
 	}
-	return Response{Status: resp.StatusCode, Body: b}, nil
+	return Response{Status: resp.StatusCode, Body: b, More: deskkit.HasNextPage(resp.Header)}, nil
 }
 
 // causeOf strips a *url.Error to its cause, so every error here reads "method path: cause".

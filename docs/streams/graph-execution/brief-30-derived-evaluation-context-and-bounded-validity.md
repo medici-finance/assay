@@ -31,6 +31,28 @@ consumers:
   - "workflow/store and workflow/bindings: follow-up graph-execution/19"
   - "workflow/controller: follow-up graph-execution/21 (through admission /14)"
   - "forgeread source/index caches: out-of-scope (forge-neutral/42–43 own those caches; this contract grants no source access)"
+files:
+    - spec/evaluation-context-v1.md
+    - schemas/evaluation-context-v1.json
+    - statusgen/domain/context.go
+    - statusgen/domain/context_test.go
+    - statusgen/testdata/domain/context/
+    - docs/contracts.md
+    - docs/lifecycle.md
+    - changelog/graph-execution-30-evaluation-context.md
+checks:
+  - id: "3"
+    class: host
+    tags: [flow, mutation]
+    run: |-
+      M=214bd419e6ec53d7d9145fb34f41624bb9a4ec36; git cat-file -e "$M^{commit}" 2>/dev/null || { echo 'COULD-NOT-CHECK: the delivery commit is not in this clone'; exit 75; }
+      T=$(mktemp -d) && git archive "$M" | tar -x -C "$T" && cd "$T/statusgen" && export GOWORK=off || exit 1
+      go test ./domain/ -run '^TestContextAdmissionFlow$' -count=1 -v
+    expect:
+      - {kind: exit, op: unknown, value: "75"}
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestContextAdmissionFlow \('}
+    text: 'exit 0 and a named PASS of the test, in the program as delivered: real Assess/evaluator flow preserves candidate binding; a synthetic current-authority check refuses an expired grant even with the upper context validator bypassed'
 ---
 
 # Brief 30 — Derived evaluation context and bounded validity
@@ -112,13 +134,6 @@ succeed. Future adapters refuse unsupported mandatory fields and retain invalida
 
 Named tests and files below are implementation deliverables; no PASS is asserted at authoring.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestContextInputs$" ./domain/ > "$out" && grep -F -- "--- PASS: TestContextInputs " "$out")` | exit 0; named PASS; each declared input changes the fingerprint or applicability; missing membership/coverage is held; mutation: omit evaluator identity |
-| 2 | check:ci +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestContextExpiry$" ./domain/ > "$out" && grep -F -- "--- PASS: TestContextExpiry " "$out")` | exit 0; named PASS; unchanged source hashes at and after lease/access expiry are unusable; unavailable time is held; mutation: skip expiry comparison |
-| 3 | check:ci +flow +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestContextAdmissionFlow$" ./domain/ > "$out" && grep -F -- "--- PASS: TestContextAdmissionFlow " "$out")` | exit 0; named PASS; real Assess/evaluator flow preserves candidate binding; a synthetic current-authority check refuses an expired grant even with the upper context validator bypassed; mutation: treat a hit as authority |
-| 4 | check:ci +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestContextMembership$" ./domain/ > "$out" && grep -F -- "--- PASS: TestContextMembership " "$out")` | exit 0; named PASS; removed and newly discovered dependencies force reevaluation; incomplete coverage never selectively releases; mutation: compare only surviving dependencies |
-| 5 | check:ci +dereference +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestContextSchema$" ./domain/ > "$out" && grep -F -- "--- PASS: TestContextSchema " "$out")` | exit 0; named PASS; positive/negative fixtures agree with schema and spec field inventory; no secret material is serialized; mutation: remove a mandatory schema field |
 
 ## Definition of Done
 
@@ -138,13 +153,6 @@ incomplete membership (row 4), and a schema that omits fields (row 5) have named
 
 Subject: medici-finance/assay main at 5729430698d44ffd874bb25275d056f5a5404dc6 (delivered by PR #4785, merge 214bd419e). Environment: all five rows executed by statusgen verifyrun v1.0.65 inside a closed admission bracket, in a `--network none` container from image ghcr.io/medici-finance/verify-runner v1.0.65 (linux/amd64, go1.27.3), with the home mounted read-only; the darwin host cannot provide the unshare sandbox. Witness table below as written by the tool, bracket line included.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestContextInputs$" ./domain/ > "$out" && grep -F -- "--- PASS: TestContextInputs " "$out")` | pass exit=0 sandbox=container-netns | sha256:56de9c5d614b | 2026-10-29 | assay-verifier-app[bot] @ 5729430698d4 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestContextExpiry$" ./domain/ > "$out" && grep -F -- "--- PASS: TestContextExpiry " "$out")` | pass exit=0 sandbox=container-netns | sha256:59d39acae129 | 2026-10-29 | assay-verifier-app[bot] @ 5729430698d4 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestContextAdmissionFlow$" ./domain/ > "$out" && grep -F -- "--- PASS: TestContextAdmissionFlow " "$out")` | pass exit=0 sandbox=container-netns | sha256:07b7a5ba64d6 | 2026-10-29 | assay-verifier-app[bot] @ 5729430698d4 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestContextMembership$" ./domain/ > "$out" && grep -F -- "--- PASS: TestContextMembership " "$out")` | pass exit=0 sandbox=container-netns | sha256:18efc50ed45b | 2026-10-29 | assay-verifier-app[bot] @ 5729430698d4 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestContextSchema$" ./domain/ > "$out" && grep -F -- "--- PASS: TestContextSchema " "$out")` | pass exit=0 sandbox=container-netns | sha256:fad0048954dd | 2026-10-29 | assay-verifier-app[bot] @ 5729430698d4 (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:14caf0ea56811f25c67d30cc8f736f33e114ece3a6504c05fc4a241f9def8d9f
 Container-Image: sha256:1af55e60c9222ad09dab8376b629725135c54912bb3583c13591833db90f2d8f
 Verification-Attestation: medici-finance/assay#4820 run=e710fefb1bda78d9050783666668962e41cc19c0c7b9625f7b4248129ad7ed06 source=5729430698d44ffd874bb25275d056f5a5404dc6 brief=docs/streams/graph-execution/brief-30-derived-evaluation-context-and-bounded-validity.md model=claude-opus-5-5 tier=strong
@@ -152,10 +160,6 @@ Admission-Bracket: run=e710fefb1bda78d9050783666668962e41cc19c0c7b9625f7b4248129
 
 Supplemental host observations (no acceptance credit; diagnostic only, outside the bracket):
 
-| Probe | Command | Observed | Date | Runner |
-|---|---|---|---|---|
-| S1 mutation controls | `python3 -B -I statusgen/domain/mutate.py` (host go1.27.2 darwin/arm64, scratch copies outside the home) | exit 0; PASS unmutated snapshot; all 11 context mutations KILLED, each failing its named test: context-evaluator and context-currency-check and context-requires-set fail TestContextInputs (row 1); context-expiry, context-time-guard, context-bound-order, context-cached-cutoff and context-currency-key fail TestContextExpiry (row 2); context-authority fails TestContextAdmissionFlow (row 3); context-membership fails TestContextMembership (row 4); context-schema fails TestContextSchema (row 5); the 20 earlier /28 and /31 mutations also KILLED | 2026-10-29 | assay-verifier-app[bot] @ 5729430698d4 (model verifier) (on-behalf-of human:ian) |
-| S2 declared docs | read of the merged tree | spec/evaluation-context-v1.md and schemas/evaluation-context-v1.json exist; docs/contracts.md S-verification-domain row and docs/lifecycle.md line 73 cite evaluation-context-v1; the changelog fragment was folded into CHANGELOG.md line 31 by the v1.0.65 aggregation (commit a7438bf77) | 2026-10-29 | assay-verifier-app[bot] @ 5729430698d4 (model verifier) (on-behalf-of human:ian) |
 
 Note on row 3: its named mutation (treat a hit as authority) is planted in the test-local synthetic currentAuthority helper in statusgen/domain/context_test.go, which is what the brief asks for (a synthetic current-authority check); no production admission authority exists in this package.
 
@@ -174,13 +178,6 @@ Risk-bearing values (risk metadata present, irreversible: no; enumeration over t
 
 Subject: medici-finance/assay main at 011f14965ef2cf173ee6be4ec3d4f319bb55ccae. Environment: all five rows executed by statusgen verifyrun v1.0.67 inside a closed admission bracket, in a `--network none` container from image ghcr.io/medici-finance/verify-runner v1.0.67 (linux/amd64, go1.27.3), with the home mounted read-only; the darwin host cannot provide the unshare sandbox. Witness table below as written by the tool, bracket line included. No discarded or uncredited attempt in this run.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestContextInputs$" ./domain/ > "$out" && grep -F -- "--- PASS: TestContextInputs " "$out")` | pass exit=0 sandbox=container-netns | sha256:56de9c5d614b | 2026-10-30 | assay-verifier-app[bot] @ 011f14965ef2 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestContextExpiry$" ./domain/ > "$out" && grep -F -- "--- PASS: TestContextExpiry " "$out")` | pass exit=0 sandbox=container-netns | sha256:59d39acae129 | 2026-10-30 | assay-verifier-app[bot] @ 011f14965ef2 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestContextAdmissionFlow$" ./domain/ > "$out" && grep -F -- "--- PASS: TestContextAdmissionFlow " "$out")` | pass exit=0 sandbox=container-netns | sha256:49071e6d9634 | 2026-10-30 | assay-verifier-app[bot] @ 011f14965ef2 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestContextMembership$" ./domain/ > "$out" && grep -F -- "--- PASS: TestContextMembership " "$out")` | pass exit=0 sandbox=container-netns | sha256:18efc50ed45b | 2026-10-30 | assay-verifier-app[bot] @ 011f14965ef2 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestContextSchema$" ./domain/ > "$out" && grep -F -- "--- PASS: TestContextSchema " "$out")` | pass exit=0 sandbox=container-netns | sha256:fad0048954dd | 2026-10-30 | assay-verifier-app[bot] @ 011f14965ef2 (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:8efeda67ba2e48ea5955b3b46beac792fba116f581ab6029ab97c0c654ca294d
 Container-Image: sha256:f073d208c69e1e2f5ce5b680ad536d7a3cef3c80756823b9643cab4f7d1068aa
 Verification-Attestation: medici-finance/assay#5066 run=a12a7ce7f5bf3dc21225835f4f7e3710e4759ca7a39e6ac8502b3d601ea32655 source=011f14965ef2cf173ee6be4ec3d4f319bb55ccae brief=docs/streams/graph-execution/brief-30-derived-evaluation-context-and-bounded-validity.md model=claude-opus-5-5 tier=strong
@@ -188,10 +185,6 @@ Admission-Bracket: run=a12a7ce7f5bf3dc21225835f4f7e3710e4759ca7a39e6ac8502b3d601
 
 Supplemental host observations (no acceptance credit; diagnostic only, outside the bracket):
 
-| Probe | Command | Observed | Date | Runner |
-|---|---|---|---|---|
-| S1 mutation controls | `python3 -B -I statusgen/domain/mutate.py` (host go1.27.2 darwin/arm64, throwaway HOME and TMPDIR outside the home; the script copies its inputs to scratch) | exit 0; PASS unmutated snapshot; all 11 context mutations KILLED, each failing its named test: context-evaluator and context-currency-check and context-requires-set fail TestContextInputs (row 1); context-expiry, context-time-guard, context-bound-order, context-cached-cutoff and context-currency-key fail TestContextExpiry (row 2); context-authority fails TestContextAdmissionFlow (row 3); context-membership fails TestContextMembership (row 4); context-schema fails TestContextSchema (row 5); the 20 other /28 and /31 mutations also KILLED (31 of 31) | 2026-10-30 | assay-verifier-app[bot] @ 011f14965ef2 (model verifier) (on-behalf-of human:ian) |
-| S2 declared docs | read of the merged tree | spec/evaluation-context-v1.md, schemas/evaluation-context-v1.json and the context fixture directory exist; docs/contracts.md line 168 and docs/lifecycle.md line 75 carry the contract, lifecycle lines 82 onward and spec lines 75-77 state /14 and /19 consumption; the planned changelog fragment is absent as a file because the release aggregation folded it into CHANGELOG.md line 107 | 2026-10-30 | assay-verifier-app[bot] @ 011f14965ef2 (model verifier) (on-behalf-of human:ian) |
 
 Note on row 3: its named mutation (treat a hit as authority) is planted in the test-local synthetic currentAuthority helper in statusgen/domain/context_test.go, which is what the brief asks for; the test also drives the real Assess and refuses a moved candidate. This package holds no production admission authority.
 
@@ -209,13 +202,6 @@ Risk-bearing values (risk metadata present, irreversible: no; enumerated over st
 
 Subject: medici-finance/assay main at 1bfcf9a4dcb5689ed5c9172e35abf95fc2241a88; statusgen/domain, the context spec, schema and statusgen/evaluation are byte-identical to the 2026-10-30 verified source 011f14965ef2. Environment: all five rows executed by statusgen verifyrun v1.0.67 inside a closed admission bracket, in a `--network none` container from image ghcr.io/medici-finance/verify-runner v1.0.67 (linux/amd64, go1.27.3, emulated), on the host's default docker context (the OrbStack engine socket, per the interim container-lane ruling), with the home and its git common dir mounted read-only and HOME, TMPDIR and GOCACHE on a container tmpfs. The darwin host cannot provide the unshare sandbox. An earlier container pass in the same bracket that also set GOFLAGS=-mod=mod and GOPROXY=off was discarded and is not landed; the witness below is from the rerun with the image's default Go environment. The witness block below is the closed witness file, byte for byte; bracket-digest verdict=match.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestContextInputs$" ./domain/ > "$out" && grep -F -- "--- PASS: TestContextInputs " "$out")` | pass exit=0 sandbox=container-netns | sha256:56de9c5d614b | 2026-11-01 | assay-verifier-app[bot] @ 1bfcf9a4dcb5 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestContextExpiry$" ./domain/ > "$out" && grep -F -- "--- PASS: TestContextExpiry " "$out")` | pass exit=0 sandbox=container-netns | sha256:549ad1a053c7 | 2026-11-01 | assay-verifier-app[bot] @ 1bfcf9a4dcb5 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestContextAdmissionFlow$" ./domain/ > "$out" && grep -F -- "--- PASS: TestContextAdmissionFlow " "$out")` | pass exit=0 sandbox=container-netns | sha256:07b7a5ba64d6 | 2026-11-01 | assay-verifier-app[bot] @ 1bfcf9a4dcb5 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestContextMembership$" ./domain/ > "$out" && grep -F -- "--- PASS: TestContextMembership " "$out")` | pass exit=0 sandbox=container-netns | sha256:ad28d5b7cf9a | 2026-11-01 | assay-verifier-app[bot] @ 1bfcf9a4dcb5 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestContextSchema$" ./domain/ > "$out" && grep -F -- "--- PASS: TestContextSchema " "$out")` | pass exit=0 sandbox=container-netns | sha256:06d8f7a1a7b2 | 2026-11-01 | assay-verifier-app[bot] @ 1bfcf9a4dcb5 (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:93796457ee1c2fb9b349ec6bbef3bfdc96fa55c7877b4c2ac9082ed859095fb0
 Container-Image: sha256:f073d208c69e1e2f5ce5b680ad536d7a3cef3c80756823b9643cab4f7d1068aa
 Verification-Attestation: medici-finance/assay#5189 run=cdf9071d27c1ffbad1cb62e9278a5f29412024e31391c492976497ea1ae9baec source=1bfcf9a4dcb5689ed5c9172e35abf95fc2241a88 brief=docs/streams/graph-execution/brief-30-derived-evaluation-context-and-bounded-validity.md model=claude-opus-5-5 tier=strong
@@ -223,10 +209,6 @@ Admission-Bracket: run=cdf9071d27c1ffbad1cb62e9278a5f29412024e31391c492976497ea1
 
 Supplemental host observations (no acceptance credit; diagnostic only, outside the bracket):
 
-| Probe | Command | Observed | Date | Runner |
-|---|---|---|---|---|
-| S1 mutation controls | `python3 -B -I statusgen/domain/mutate.py` (host go1.27.2 darwin/arm64, run from scratch outside the home with throwaway HOME, TMPDIR and GOCACHE; the script snapshots its inputs into temporary directories) | exit 0; PASS unmutated snapshot; all 11 context mutations KILLED, each failing its named test: context-currency-check, context-requires-set and context-evaluator fail TestContextInputs (row 1, the row's named mutation omit evaluator identity is context-evaluator); context-cached-cutoff, context-time-guard, context-bound-order, context-currency-key and context-expiry fail TestContextExpiry (row 2, skip expiry comparison is context-expiry); context-authority fails TestContextAdmissionFlow (row 3, treat a hit as authority); context-membership fails TestContextMembership (row 4, compare only surviving dependencies); context-schema fails TestContextSchema (row 5, remove a mandatory schema field) | 2026-11-01 | assay-verifier-app[bot] @ 1bfcf9a4dcb5 (model verifier claude-opus-5-5) (on-behalf-of human:ian) |
-| S2 declared docs | read of the merged tree | spec/evaluation-context-v1.md, schemas/evaluation-context-v1.json and the context fixture directory (valid, current and six negative fixtures plus fingerprint.txt) exist; docs/contracts.md line 168 and docs/lifecycle.md line 75 carry evaluation-context-v1; spec lines 73-77 state offline cutoff semantics and /14, /19 consumption | 2026-11-01 | assay-verifier-app[bot] @ 1bfcf9a4dcb5 (model verifier claude-opus-5-5) (on-behalf-of human:ian) |
 
 Note on row 3: TestContextAdmissionFlow calls the real Assess for the cached, fresh and moved-candidate records, and its named mutation is planted in the test-local synthetic currentAuthority helper in statusgen/domain/context_test.go (line 243), which is the synthetic current-authority check the brief asks for. This package holds no production admission authority.
 
@@ -245,13 +227,6 @@ Risk-bearing values (risk metadata present, irreversible: no; enumerated over st
 
 Subject: medici-finance/assay main at 2c6c21336a606e64df057294f21177f16db7b9f8, the batch re-witness pin (medici-finance/assay#2026). Admission: deskdispatch --check-verifier passed on the detached home before any row. Environment: all five rows executed by statusgen verifyrun v1.0.66 inside a closed admission bracket (host open and close by statusgen v1.0.69), in a `--network none` container from image ghcr.io/medici-finance/verify-runner v1.0.66 (linux/arm64, go1.27.3, OrbStack engine), run as uid 501, with the home mounted read-only; the darwin host cannot provide the unshare sandbox. Witness table below as written by the tool, bracket line included.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestContextInputs$" ./domain/ > "$out" && grep -F -- "--- PASS: TestContextInputs " "$out")` | pass exit=0 sandbox=container-netns | sha256:a93695722818 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestContextExpiry$" ./domain/ > "$out" && grep -F -- "--- PASS: TestContextExpiry " "$out")` | pass exit=0 sandbox=container-netns | sha256:33258a953d2f | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestContextAdmissionFlow$" ./domain/ > "$out" && grep -F -- "--- PASS: TestContextAdmissionFlow " "$out")` | pass exit=0 sandbox=container-netns | sha256:8476ee43bb12 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestContextMembership$" ./domain/ > "$out" && grep -F -- "--- PASS: TestContextMembership " "$out")` | pass exit=0 sandbox=container-netns | sha256:3a8b71f3668c | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestContextSchema$" ./domain/ > "$out" && grep -F -- "--- PASS: TestContextSchema " "$out")` | pass exit=0 sandbox=container-netns | sha256:33ebd00135cc | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:ddf14768e4b78f02e94f6fae4c310c08dc06e0a8db50a2fb68244111759cd68c
 Container-Image: sha256:097db7d3e20415bc7a2c524250e2ad89158ed93a31a7d8cd861e6cd38fc3b3b4
 Verification-Attestation: medici-finance/assay#5271 run=878418113b29ae501e82279c95f6218b4604f3d46fa21d7c874fe8987db29be0 source=2c6c21336a606e64df057294f21177f16db7b9f8 brief=docs/streams/graph-execution/brief-30-derived-evaluation-context-and-bounded-validity.md model=claude-opus-5-5 tier=strong
@@ -259,9 +234,6 @@ Admission-Bracket: run=878418113b29ae501e82279c95f6218b4604f3d46fa21d7c874fe8987
 
 Supplemental observations (no acceptance credit; diagnostic only, outside the bracket):
 
-| Probe | Command | Observed | Date | Runner |
-|---|---|---|---|---|
-| S1 mutation controls | `python3 -B -I statusgen/domain/mutate.py` (same image, `--network none`, home mounted read-only, throwaway HOME, TMPDIR and GOCACHE on a container tmpfs; the script copies its inputs into temporary directories) | exit 0; PASS unmutated snapshot; all 11 context mutations KILLED, each failing its named test: context-evaluator, context-currency-check and context-requires-set fail TestContextInputs (row 1); context-expiry, context-time-guard, context-bound-order, context-cached-cutoff and context-currency-key fail TestContextExpiry (row 2); context-authority fails TestContextAdmissionFlow (row 3); context-membership fails TestContextMembership (row 4); context-schema fails TestContextSchema (row 5); the 20 /28 and /31 mutations in the same script also KILLED | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (model verifier) (on-behalf-of human:ian) |
 
 Risk-bearing values (risk metadata present, irreversible: no; enumerated afresh over statusgen/domain/context.go at this source and the brief's Deliverables; ranked by what a wrong value would release):
 
@@ -277,13 +249,6 @@ Risk-bearing values (risk metadata present, irreversible: no; enumerated afresh 
 
 Subject: medici-finance/assay main at 612750a12406f19a96a83e6ea7687d794f772f9f. Since the 2026-11-02 verified source 2c6c21336a60, statusgen/domain/context.go, statusgen/domain/context_test.go, spec/evaluation-context-v1.md, schemas/evaluation-context-v1.json and the context fixtures are unchanged; the evaluation package gained the milestone graph and read-set code, EvaluatorVersion moved from statusgen-evaluation/4 to statusgen-evaluation/5, and mutate.py now also snapshots the readercaps package. Admission: deskdispatch --check-verifier passed on the detached home before any row (medici-finance/assay#6018), and deskpathguard rederive returned the 5 original rows, 0 author-added, base 612750a12406. Environment: all five rows executed by statusgen verifyrun v1.0.81 inside a closed admission bracket (host open and close by statusgen v1.0.81), in a `--network none` container from the release-pinned image ghcr.io/medici-finance/verify-runner v1.0.81 (linux/arm64, go1.27.3, OrbStack engine), with the home and its git common dir mounted read-only, a fresh module cache from the open step mounted read-only, GOPROXY=off and GOTOOLCHAIN=local; the darwin host cannot provide the unshare sandbox. One attempt, no discarded or uncredited attempt. Witness table below is the closed witness file, byte for byte; bracket-digest verdict=match.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestContextInputs$" ./domain/ > "$out" && grep -F -- "--- PASS: TestContextInputs " "$out")` | pass exit=0 sandbox=container-netns | sha256:a93695722818 | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestContextExpiry$" ./domain/ > "$out" && grep -F -- "--- PASS: TestContextExpiry " "$out")` | pass exit=0 sandbox=container-netns | sha256:33258a953d2f | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestContextAdmissionFlow$" ./domain/ > "$out" && grep -F -- "--- PASS: TestContextAdmissionFlow " "$out")` | pass exit=0 sandbox=container-netns | sha256:8476ee43bb12 | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestContextMembership$" ./domain/ > "$out" && grep -F -- "--- PASS: TestContextMembership " "$out")` | pass exit=0 sandbox=container-netns | sha256:3a8b71f3668c | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 5 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestContextSchema$" ./domain/ > "$out" && grep -F -- "--- PASS: TestContextSchema " "$out")` | pass exit=0 sandbox=container-netns | sha256:da1b89ddf540 | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:bbf58e1999a2879bff899fd22c5d41834fbc884451654c5085000f4eedc075b6
 Container-Image: sha256:03a2949dfe483f2645e14b85369c1923f1fb4710c7e5ea37a9b915d0073dde59
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
@@ -292,10 +257,6 @@ Admission-Bracket: run=27791fa3e2bb4539a32333fd624580debb9b28218c2c6ed1a7dd95764
 
 Supplemental observations (no acceptance credit; diagnostic only, outside the bracket):
 
-| Probe | Command | Observed | Date | Runner |
-|---|---|---|---|---|
-| S1 mutation controls | `python3 -B -I statusgen/domain/mutate.py` (same image, `--network none`, home mounted read-only, the open step's module cache read-only, HOME, TMPDIR and GOCACHE on a container tmpfs; the script copies its inputs into temporary directories) | exit 0; PASS unmutated snapshot; all 11 context mutations KILLED, each failing its named test: context-evaluator (omit evaluator identity), context-currency-check and context-requires-set fail TestContextInputs (row 1); context-expiry (skip expiry comparison), context-time-guard, context-bound-order, context-cached-cutoff and context-currency-key fail TestContextExpiry (row 2); context-authority (treat a hit as authority) fails TestContextAdmissionFlow (row 3); context-membership (compare only surviving dependencies) fails TestContextMembership (row 4); context-schema (remove a mandatory schema field) fails TestContextSchema (row 5); the 20 /28 and /31 mutations in the same script also KILLED (31 of 31) | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (model verifier claude-opus-5-5) (on-behalf-of human:ian) |
-| S2 declared docs | read of the merged tree | spec/evaluation-context-v1.md, schemas/evaluation-context-v1.json and the context fixture directory (valid, current and six negative fixtures plus fingerprint.txt) exist; docs/contracts.md line 170 (S-verification-domain row) and docs/lifecycle.md line 75 carry evaluation-context-v1; the changelog fragment was folded into CHANGELOG.md line 497 by release aggregation | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (model verifier claude-opus-5-5) (on-behalf-of human:ian) |
 
 Note on row 3: TestContextAdmissionFlow drives the real Assess for the cached, fresh and moved-candidate records; its named mutation is planted in the test-local synthetic currentAuthority helper in statusgen/domain/context_test.go, which is the synthetic current-authority check the brief asks for. This package holds no production admission authority.
 
@@ -314,13 +275,6 @@ Risk-bearing values (risk metadata present, irreversible: no; enumerated afresh 
 
 Subject: medici-finance/assay main at 84af92982ad6. Delivered by PR #4785 (merge 214bd419e6ec). Since the 2026-11-10 verified source 612750a12406, statusgen/domain, spec/evaluation-context-v1.md, schemas/evaluation-context-v1.json and the domain fixtures are byte-identical; statusgen/evaluation gained readiness and outcome code, and EvaluatorVersion moved from statusgen-evaluation/5 to statusgen-evaluation/6. Admission: deskdispatch --check-verifier passed on the detached home before any row (medici-finance/assay#7197); deskpathguard rederive returned 5 original rows, 0 author-added, base 84af92982ad6. Environment: host darwin/arm64, git 2.56.1, statusgen v1.0.88 for the host open and close, kit verifier Git environment, KUBECONFIG=/dev/null. The rows ran in one `--network none --read-only` container, all capabilities dropped, on verify-runner v1.0.88 (index digest below, linux/arm64, go1.27.4, statusgen v1.0.88), with the home and its git common dir mounted read-only, the receipt read-only, the open step's fresh module cache read-only, GOPROXY=off, GOTOOLCHAIN=local and GOFLAGS=-mod=readonly. One attempt; no host row run, no discarded attempt. The witness table below is the closed witness file, byte for byte; bracket-digest verdict=match.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestContextInputs$" ./domain/ > "$out" && grep -F -- "--- PASS: TestContextInputs " "$out")` | pass exit=0 sandbox=container-netns | sha256:a93695722818 | 2026-11-19 | assay-verifier-app[bot] @ 84af92982ad6 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestContextExpiry$" ./domain/ > "$out" && grep -F -- "--- PASS: TestContextExpiry " "$out")` | pass exit=0 sandbox=container-netns | sha256:33258a953d2f | 2026-11-19 | assay-verifier-app[bot] @ 84af92982ad6 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestContextAdmissionFlow$" ./domain/ > "$out" && grep -F -- "--- PASS: TestContextAdmissionFlow " "$out")` | pass exit=0 sandbox=container-netns | sha256:8476ee43bb12 | 2026-11-19 | assay-verifier-app[bot] @ 84af92982ad6 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestContextMembership$" ./domain/ > "$out" && grep -F -- "--- PASS: TestContextMembership " "$out")` | pass exit=0 sandbox=container-netns | sha256:3a8b71f3668c | 2026-11-19 | assay-verifier-app[bot] @ 84af92982ad6 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 5 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestContextSchema$" ./domain/ > "$out" && grep -F -- "--- PASS: TestContextSchema " "$out")` | pass exit=0 sandbox=container-netns | sha256:33ebd00135cc | 2026-11-19 | assay-verifier-app[bot] @ 84af92982ad6 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:24b94a4a0dff0ac6b174eb23bd134bd5627c8ae804bef00f1771919f3ff6dd8e
 Container-Image: sha256:dd758003b77fc718ec5b9b3e3a34529a422eb87316a605207bdad2560ca169bc
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
@@ -329,9 +283,6 @@ Admission-Bracket: run=bdcbc4042312d757ace3964bbd0c57fd3b335d628ab36cd54348833e0
 
 Supplemental observation (no acceptance credit; diagnostic only, outside the bracket):
 
-| Probe | Command | Observed | Date | Runner |
-|---|---|---|---|---|
-| S1 mutation controls | `python3 -B -I statusgen/domain/mutate.py` (same image, `--network none --read-only`, home and the open step's module cache mounted read-only, HOME, TMPDIR and GOCACHE on a container tmpfs) | exit 0; PASS unmutated snapshot; 31 of 31 mutations KILLED, including each row's named mutation: context-evaluator fails TestContextInputs (row 1), context-expiry fails TestContextExpiry (row 2), context-authority fails TestContextAdmissionFlow (row 3), context-membership fails TestContextMembership (row 4), context-schema fails TestContextSchema (row 5) | 2026-11-19 | assay-verifier-app[bot] @ 84af92982ad6 (model verifier claude-opus-5-5) (on-behalf-of human:ian) |
 
 Risk-bearing values (risk metadata present, all no; statusgen/domain/context.go is byte-identical to the 2026-11-10 source, so the enumeration there stands; each literal re-read at this source):
 
@@ -347,3 +298,12 @@ Risk-bearing values (risk metadata present, all no; statusgen/domain/context.go 
 ## Review
 
 Gate: model; no live authority or data is changed. Confirm no second evaluator/cache owner.
+
+## Withdrawn checks
+
+Nobody has to do these any more, and none of them holds the brief up. What they last answered stays in its records.
+
+- **Check 1:** The part that said whether an earlier judgement may be used again was dropped. The check asked: Every input changes the fingerprint. The driver decided on 25 December that it stays out and that the pass counts as proof of the delivery.
+- **Check 2:** The part that said whether an earlier judgement may be used again was dropped. The check asked: After its end date a judgement is no longer usable. The driver decided on 25 December that it stays out and that the pass counts as proof of the delivery.
+- **Check 4:** The part that said whether an earlier judgement may be used again was dropped. The check asked: A dependency added or removed forces a new judgement. The driver decided on 25 December that it stays out and that the pass counts as proof of the delivery.
+- **Check 5:** The part that said whether an earlier judgement may be used again was dropped. The check asked: The program and the written format agree. The driver decided on 25 December that it stays out and that the pass counts as proof of the delivery.

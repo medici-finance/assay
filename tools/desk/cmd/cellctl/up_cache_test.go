@@ -5,13 +5,17 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/medici-finance/assay/tools/desk/internal/cellcache"
+	"golang.org/x/sys/unix"
 )
 
 // upCleanLines returns the `up cache clean:` lines in stderr; each is one
@@ -128,6 +132,10 @@ func TestCacheUpStillOverBudgetRefuses(t *testing.T) {
 	lines := upCleanLines(stderr)
 	if len(lines) != 1 {
 		t.Fatalf("want exactly one clean, got %d:\n%s", len(lines), stderr)
+	}
+	// The clean has just run, so the refusal does not start with running it.
+	if !strings.Contains(err.Error(), "the clean this launch just ran was not enough: wait until") || strings.Contains(err.Error(), "run cellctl cache") {
+		t.Fatalf("the refusal asks for the clean that just ran: %v", err)
 	}
 	if !strings.Contains(lines[0], "logical bytes before 900000, after 900000") {
 		t.Fatalf("clean line does not name the unchanged size: %s", lines[0])
@@ -248,5 +256,114 @@ func TestCacheUpModShortfall(t *testing.T) {
 	c.Env.Put("CELL_GO_CACHE_BYTES", "1200000")
 	if _, err = c.upPrepareLaunch(); err != nil {
 		t.Fatalf("the named budget did not admit: %v", err)
+	}
+}
+
+// The case of a cell on a nearly full disk: less free space than a launch needs,
+// and a cache wider than the entry limit, so the launch's own clean cannot
+// finish. The refusal says what failed, how much is missing and what to type,
+// with the cell's name in it; the next launch, which finds that pass recorded,
+// names the failure too. Desk and scratch launches speak the same way.
+//
+// regression: cache-partial-says-what-helps
+func TestCacheLaunchSaysWhatHelps(t *testing.T) {
+	for name, launch := range map[string]func(*Cell) (bool, error){"up": (*Cell).upPrepareLaunch, "desk": (*Cell).launchPrepareLaunch} {
+		t.Run(name, func(t *testing.T) {
+			c, p := admissionCell(t)
+			c.Name = "example"
+			must(t, os.MkdirAll(filepath.Join(p.Root, "build"), 0700))
+			for i := 0; i < 65; i++ {
+				must(t, os.WriteFile(filepath.Join(p.Root, "build", fmt.Sprintf("wide-%03d", i)), []byte("x"), 0600))
+			}
+			if name == "desk" {
+				must(t, os.Remove(p.ReportPath())) // a desk launch cleans only for a missing or stale measurement
+			}
+			// Free space above the floor and about 2 GB below what a launch needs.
+			var st unix.Statfs_t
+			must(t, unix.Statfs(p.Root, &st))
+			free := st.Bavail * uint64(st.Bsize)
+			c.Env.Put("CELL_GO_CACHE_MIN_FREE", strconv.FormatUint(free/2, 10))
+			c.Env.Put("CELL_GO_CACHE_BYTES", strconv.FormatUint(4*(free-free/2+2_000_000_000), 10))
+			t.Setenv("ASSAY_MAINTENANCE_ENTRY_LIMIT", "32")
+
+			var err error
+			stderr := captureStderrOf(t, func() { _, err = launch(c) })
+			if err == nil || !strings.Contains(stderr, "logical bytes before unknown") {
+				t.Fatalf("want a clean that could not finish and a refusal, got %v\n%s", err, stderr)
+			}
+			var d *cellcache.Deferred
+			if !errors.As(err, &d) {
+				t.Fatalf("the refusal lost its type: %T", err)
+			}
+			for _, want := range []string{"more than 32 entries", "run ASSAY_MAINTENANCE_ENTRY_LIMIT=1048576 cellctl cache example clean before retrying launch"} {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("the refusal does not say %q:\n%v", want, err)
+				}
+			}
+			if !regexp.MustCompile(`free space is \d+ bytes \(\d+\.\d GB\) short`).MatchString(err.Error()) {
+				t.Errorf("the refusal does not say how much is missing:\n%v", err)
+			}
+			if strings.Contains(err.Error(), "<cell>") {
+				t.Errorf("the refusal leaves the cell's name to the reader:\n%v", err)
+			}
+			if _, err = launch(c); err == nil || !strings.Contains(err.Error(), "more than 32 entries") || !strings.Contains(err.Error(), "run cellctl cache example clean") {
+				t.Errorf("the next launch does not say what failed: %v", err)
+			}
+		})
+	}
+}
+
+// The name of a cache entry, which a confined role can choose, cannot act on the
+// terminal of the operator who starts the cell.
+//
+// regression: cache-refusal-raw-control-characters
+func TestCacheLaunchQuotesEntryNames(t *testing.T) {
+	c, p := admissionCell(t)
+	c.Name = "example"
+	must(t, os.MkdirAll(filepath.Join(p.Root, "build"), 0700))
+	if err := os.Symlink("/", filepath.Join(p.Root, "build", "x\r\x1b[2K\x7f\u009b2K\u202egnp")); err != nil {
+		t.Skipf("this file system does not take the name: %v", err)
+	}
+	for _, launch := range []string{"first", "next"} {
+		var err error
+		stderr := captureStderrOf(t, func() { _, err = c.upPrepareLaunch() })
+		if err == nil || !strings.Contains(err.Error(), `x\r\x1b[2K\x7f\u009b2K\u202egnp`) || !strings.Contains(err.Error(), "run cellctl cache example clean") {
+			t.Fatalf("%s launch: want the quoted name and the command, got %q", launch, err)
+		}
+		for _, r := range err.Error() + strings.ReplaceAll(stderr, "\n", "") {
+			if !strconv.IsGraphic(r) {
+				t.Errorf("%s launch: %U reaches the terminal: %q\n%q", launch, r, err, stderr)
+				break
+			}
+		}
+	}
+}
+
+// The report that `cellctl cache` prints names what lies under tmp/, too. It is JSON as before, and
+// nothing in it acts on the terminal.
+//
+// regression: cache-refusal-raw-control-characters
+func TestCacheReportEscapesEntryNames(t *testing.T) {
+	const hostile = "go-build\r\x1b[2K\x7f\u009b2K\u202egnp"
+	w := newCLIWorld(t, "CELL_GO_CACHE=on\n"+cacheSpacePin+"\n")
+	if r := w.run(t, nil, "cache", "example", "clean"); r.Code != 0 {
+		t.Fatalf("clean: %d\n%s%s", r.Code, r.Stdout, r.Stderr)
+	}
+	dir := filepath.Join(w.cellDir, "go-cache", "tmp", hostile)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Skipf("this file system does not take the name: %v", err)
+	}
+	must(t, os.Symlink("x", filepath.Join(dir, "link")))
+	old := time.Now().Add(-72 * time.Hour)
+	must(t, os.Chtimes(dir, old, old))
+	r := w.run(t, nil, "cache", "example", "status")
+	for _, c := range strings.TrimSuffix(r.Stdout, "\n") {
+		if !strconv.IsGraphic(c) {
+			t.Fatalf("%U reaches the terminal: %q", c, r.Stdout)
+		}
+	}
+	var rep cellcache.Report
+	if err := json.Unmarshal([]byte(r.Stdout), &rep); err != nil || rep.Tmp == nil || !strings.Contains(rep.Tmp.Reason, hostile) {
+		t.Fatalf("the report lost the name (%v):\n%s%s", err, r.Stdout, r.Stderr)
 	}
 }

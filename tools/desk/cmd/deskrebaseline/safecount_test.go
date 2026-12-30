@@ -117,6 +117,21 @@ func TestSafeCount(t *testing.T) {
 	}
 }
 
+// TestCountInAScript — a script counts a file in which lines were replaced, and only the script itself
+// gained lines. The command names no other file, so nothing shows that the growth is additions alone.
+func TestCountInAScript(t *testing.T) {
+	const script = "docs/streams/s/verify.d/01.sh"
+	data := map[string]string{script: fileCmd + "\n", "data/list.txt": listData["data/list.txt"]}
+	f, got, _ := countCase(t, countBrief("sh "+script, "output is `2`"), countEvidence("sh "+script, "pass exit=0"), data,
+		func(root string) {
+			writeFile(t, root, "data/list.txt", "item a\nitem x\nitem c\n")
+			appendTo(t, root, script, "# a line more\n")
+		}, true)
+	if !f.CountShaped || got.Verdict.IsSafe() {
+		t.Fatalf("got %s (%q); facts=%+v", got.Verdict, got.Reason, f)
+	}
+}
+
 // TestSafeCountDirAdds — a directory target that only gained a new file is additions-only.
 //
 // regression: #5529

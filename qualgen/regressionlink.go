@@ -277,7 +277,7 @@ func frontmatterBlock(content string) string {
 		return ""
 	}
 	for i := 1; i < len(lines); i++ {
-		if strings.TrimSpace(lines[i]) == "---" {
+		if strings.TrimRight(lines[i], " \t\r") == "---" {
 			return strings.Join(lines[1:i], "\n")
 		}
 	}

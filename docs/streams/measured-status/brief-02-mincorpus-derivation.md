@@ -30,6 +30,43 @@ consumers:
   - "qualgen/riskscore/learned.go (Train under-corpus gate, len(examples) < cfg.MinCorpus): fixed-here"
 version: 2
 id: 81c2396f-a641-49ce-ae17-9683f990dfa2
+files:
+    - qualgen/riskscore/learned.go
+    - qualgen/riskscore/features.go
+    - qualgen/riskscore/learned_test.go
+checks:
+  - id: "1"
+    class: host
+    tags: [dereference]
+    run: 'cd qualgen && go test ./riskscore/ -run ''^TestMinCorpusDerivedFromFeatureCount$'' -count=1 -v 2>&1 | grep -c ''^--- PASS: TestMinCorpusDerivedFromFeatureCount'''
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: (the test's own `--- PASS:` line is present, so a renamed or missing test cannot pass vacuously)
+  - id: "2"
+    class: host
+    tags: [flow]
+    run: 'cd qualgen && go test ./riskscore/ -run ''^TestMinCorpusGovernsLearnedSwitch$'' -count=1 -v 2>&1 | grep -c ''^--- PASS: TestMinCorpusGovernsLearnedSwitch'''
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: (a corpus one below the derived floor stays heuristic-only/could-not-learn and one at the floor trains — the value actually governs the switch end to end)
+  - id: "3"
+    class: host
+    run: cd qualgen && go build ./riskscore/
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "4"
+    class: host
+    run: grep -q 'Derivation:' qualgen/riskscore/learned.go
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: (a written derivation exists next to the value)
+  - id: "5"
+    class: host
+    run: statusgen --root . --consumers --brief assay:assay:measured-status:02 --delivery a11ac41674c09aadb2a940bc7d1edbcd5e4c1402 --base a7b4bed48f3075336958b812617964306274f188
+    expect:
+      - {kind: stdout, op: excludes, value: DISPROVED}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output does not contain "DISPROVED" (the fixed-here consumer routing is corroborated, not contradicted)
 ---
 
 # Brief 02 — Derive MinCorpus against the feature vector
@@ -82,13 +119,6 @@ facts:
    `docs/streams/apps-installer/brief-01-role-app-indirection.md`).
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `cd qualgen && go test ./riskscore/ -run '^TestMinCorpusDerivedFromFeatureCount$' -count=1 -v 2>&1 \| grep -c '^--- PASS: TestMinCorpusDerivedFromFeatureCount'` | exit 0 (the test's own `--- PASS:` line is present, so a renamed or missing test cannot pass vacuously) | check +dereference |
-| 2 | `cd qualgen && go test ./riskscore/ -run '^TestMinCorpusGovernsLearnedSwitch$' -count=1 -v 2>&1 \| grep -c '^--- PASS: TestMinCorpusGovernsLearnedSwitch'` | exit 0 (a corpus one below the derived floor stays heuristic-only/could-not-learn and one at the floor trains — the value actually governs the switch end to end) | check +flow |
-| 3 | `cd qualgen && go build ./riskscore/` | exit 0 | check |
-| 4 | `grep -q 'Derivation:' qualgen/riskscore/learned.go` | exit 0 (a written derivation exists next to the value) | check |
-| 5 | `statusgen --root . --consumers --brief assay:assay:measured-status:02 --delivery a11ac41674c09aadb2a940bc7d1edbcd5e4c1402 --base a7b4bed48f3075336958b812617964306274f188` | exit 0; output does not contain "DISPROVED" (the fixed-here consumer routing is corroborated, not contradicted) | check |
 
 ## Evidence
 Option taken (implementer record, 2026-10-02): **Task 1 — derive the floor.**
@@ -122,13 +152,6 @@ Implementer's run of the Verify table follows as an execution witness (`statusge
 verifyrun`). The independent verifier re-runs on merged main; this record does not set
 `verified`.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd qualgen && go test ./riskscore/ -run TestMinCorpusDerivedFromFeatureCount -count=1` | pass exit=0 | sha256:19a150b66c99 | 2026-10-02 | assay-worker-app[bot] @ ecca15f0e94d (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd qualgen && go test ./riskscore/ -run TestMinCorpusGovernsLearnedSwitch -count=1 -v 2>&1 \| grep -c '^--- PASS: TestMinCorpusGovernsLearnedSwitch'` | pass exit=0 | sha256:4355a46b19d3 | 2026-10-02 | assay-worker-app[bot] @ ecca15f0e94d (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd qualgen && go build ./riskscore/` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-02 | assay-worker-app[bot] @ ecca15f0e94d (on-behalf-of human:ian) (forge-identity) |
-| 4 | `grep -q 'Derivation:' qualgen/riskscore/learned.go` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-02 | assay-worker-app[bot] @ ecca15f0e94d (on-behalf-of human:ian) (forge-identity) |
-| 5 | `statusgen --root . --consumers --brief assay:assay:measured-status:02` | pass exit=0 | sha256:024a79653f52 | 2026-10-02 | assay-worker-app[bot] @ ecca15f0e94d (on-behalf-of human:ian) (forge-identity) |
 
 Verify rows 1 and 2 re-authored again (same class, check-definition): `statusgen --root .
 --lint` raised `gotest-run-vacuous` on row 1 — `go test -run <name>` exits 0 with `[no tests
@@ -140,36 +163,15 @@ mutation A applied, exit 1 with the test renamed; row 2 exit 0 at this head, exi
 mutation B applied. Every scratch edit was restored before the witness below, which
 supersedes the table above for rows 1 and 2 (that table stays as the log of what ran).
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd qualgen && go test ./riskscore/ -run '^TestMinCorpusDerivedFromFeatureCount$' -count=1 -v 2>&1 \| grep -c '^--- PASS: TestMinCorpusDerivedFromFeatureCount'` | pass exit=0 | sha256:4355a46b19d3 | 2026-10-02 | assay-worker-app[bot] @ 65ea85b7ff98 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd qualgen && go test ./riskscore/ -run '^TestMinCorpusGovernsLearnedSwitch$' -count=1 -v 2>&1 \| grep -c '^--- PASS: TestMinCorpusGovernsLearnedSwitch'` | pass exit=0 | sha256:4355a46b19d3 | 2026-10-02 | assay-worker-app[bot] @ 65ea85b7ff98 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd qualgen && go build ./riskscore/` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-02 | assay-worker-app[bot] @ 65ea85b7ff98 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `grep -q 'Derivation:' qualgen/riskscore/learned.go` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-02 | assay-worker-app[bot] @ 65ea85b7ff98 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `statusgen --root . --consumers --brief assay:assay:measured-status:02` | pass exit=0 | sha256:b1e69629fd94 | 2026-10-02 | assay-worker-app[bot] @ 65ea85b7ff98 (on-behalf-of human:ian) (forge-identity) |
 ### Non-implementer verifier run — 2026-10-06 claude-opus-5-5[1m]
 
 Verified SHA: merged main `fc5afe37f9e48681b39007ef694ac73fc4ef562e` (implementation landed in a11ac4167, #2054; squash parent a7b4bed48). The runner is not the implementer. It ran in its own detached temporary worktree cut from origin/main, run time 2026-10-05 ~20:45Z UTC. Toolchain: host go1.27.1 darwin/arm64 (the qualgen module pins go 1.25.0), statusgen v1.0.32. Offline: `KUBECONFIG=/dev/null`, no endpoint contacted. Every row ran under `bash -o pipefail`.
 
 Grounding, written from the brief text before the implementer's tests were read: Task 1 expects a named `EventsPerVariable` constant of about 10, with `MinCorpus = EventsPerVariable * len(features)`. The tree has 15 features (`FeatureNames()` in `qualgen/riskscore/features.go` lists 15 names, and `JITFeatures.Vector()` returns 15 entries), so the expected floor is 10 x 15 = 150. The tree carries exactly that. `EventsPerVariable = 10`, `DerivedMinCorpus()` returns `EventsPerVariable * len(FeatureNames())`, `DefaultConfig().MinCorpus` calls it, and the bare 40 is gone. The Train gate (`len(examples) < cfg.MinCorpus`) did not change and reads the derived value through `cfg`.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd qualgen && go test ./riskscore/ -run '^TestMinCorpusDerivedFromFeatureCount$' -count=1 -v 2>&1 \| grep -c '^--- PASS: TestMinCorpusDerivedFromFeatureCount'` | pass exit=0 | prints `1`; stream shows `--- PASS: TestMinCorpusDerivedFromFeatureCount (0.00s)`, `ok .../qualgen/riskscore`. Fail-first re-done by this runner: with EventsPerVariable 10 -> 9 (scratch edit, restored with git checkout) the row exits 1 and prints `0`, `learned_test.go:330: EventsPerVariable = 9, documented derivation says 10` | 2026-10-05 | assay-verifier-app[bot] @ fc5afe37f9e4 (on-behalf-of human:ian) (claude-opus-5-5[1m]) |
-| 2 | `cd qualgen && go test ./riskscore/ -run '^TestMinCorpusGovernsLearnedSwitch$' -count=1 -v 2>&1 \| grep -c '^--- PASS: TestMinCorpusGovernsLearnedSwitch'` | pass exit=0 | prints `1`; `--- PASS: TestMinCorpusGovernsLearnedSwitch (0.00s)`. Fail-first re-done: with the Train gate hard-coded to `< 40` the row exits 1 and prints `0`, `learned_test.go:358: Train with 149 examples (floor 150) must refuse as under-corpus, got <nil>`, so the floor really governs the switch | 2026-10-05 | assay-verifier-app[bot] @ fc5afe37f9e4 (on-behalf-of human:ian) (claude-opus-5-5[1m]) |
-| 3 | `cd qualgen && go build ./riskscore/` | pass exit=0 | no output | 2026-10-05 | assay-verifier-app[bot] @ fc5afe37f9e4 (on-behalf-of human:ian) (claude-opus-5-5[1m]) |
-| 4 | `grep -q 'Derivation:' qualgen/riskscore/learned.go` | pass exit=0 | match present; Derivation blocks sit on EventsPerVariable (learned.go line 39) and on Config.MinCorpus (line 68) | 2026-10-05 | assay-verifier-app[bot] @ fc5afe37f9e4 (on-behalf-of human:ian) (claude-opus-5-5[1m]) |
-| 5 | `statusgen --root . --consumers --brief assay:assay:measured-status:02` | fail exit=2 (could-not-check) | `--consumers: COULD-NOT-CHECK: assay:assay:measured-status:02 is not in the diff against fc5afe37f9e4..., so this run carries no evidence about its claims — no entry was corroborated and none was disproved.` Expect (exit 0) is not met as written: on merged main the default base is main, so there is no diff to read. Diagnostic only, not the row: with `--base a7b4bed48` (the squash parent of the implementing commit) the tool exits 0 with `0 corroborated, 0 disproved, 1 unchecked`. The one consumers entry, the Train gate, is unchanged text that reads the changed `cfg.MinCorpus`, and nothing is disproved. Same check-definition class as #1915 | 2026-10-05 | assay-verifier-app[bot] @ fc5afe37f9e4 (on-behalf-of human:ian) (claude-opus-5-5[1m]) |
 
 Execution witness (`statusgen verifyrun`, non-dry, clean tree at fc5afe37f9e4):
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd qualgen && go test ./riskscore/ -run '^TestMinCorpusDerivedFromFeatureCount$' -count=1 -v 2>&1 \| grep -c '^--- PASS: TestMinCorpusDerivedFromFeatureCount'` | pass exit=0 | sha256:4355a46b19d3 | 2026-10-05 | assay-verifier-app[bot] @ fc5afe37f9e4 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd qualgen && go test ./riskscore/ -run '^TestMinCorpusGovernsLearnedSwitch$' -count=1 -v 2>&1 \| grep -c '^--- PASS: TestMinCorpusGovernsLearnedSwitch'` | pass exit=0 | sha256:4355a46b19d3 | 2026-10-05 | assay-verifier-app[bot] @ fc5afe37f9e4 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd qualgen && go build ./riskscore/` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-05 | assay-verifier-app[bot] @ fc5afe37f9e4 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `grep -q 'Derivation:' qualgen/riskscore/learned.go` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-05 | assay-verifier-app[bot] @ fc5afe37f9e4 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `statusgen --root . --consumers --brief assay:assay:measured-status:02` | fail exit=2 | sha256:98fe379a1224 | 2026-10-05 | assay-verifier-app[bot] @ fc5afe37f9e4 (on-behalf-of human:ian) (forge-identity) |
 
 Risk-bearing value. The brief's risk answers are all present and all `no`, and the item is not irreversible, so the fail-safe trigger does not fire. The enumeration was done anyway.
 
@@ -195,13 +197,6 @@ Re-check of the previous FAIL (2026-10-06, row 5 exit 2 could-not-check): row 5 
 
 Grounding was written from the brief text and the main source before the tests were read. It expected `EventsPerVariable` of about 10 and `MinCorpus = EventsPerVariable * len(features)` = 10 x 15 = 150, with no bare 40. Main matches. EventsPerVariable = 10 is at learned.go line 46. DerivedMinCorpus() returns EventsPerVariable * len(FeatureNames()) (lines 59-61). DefaultConfig's MinCorpus calls DerivedMinCorpus() (line 81). The Train gate reads cfg.MinCorpus (line 185). FeatureNames() lists 15 names (features.go lines 161-168).
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd qualgen && go test ./riskscore/ -run '^TestMinCorpusDerivedFromFeatureCount$' -count=1 -v 2>&1 \| grep -c '^--- PASS: TestMinCorpusDerivedFromFeatureCount'` | pass exit=0 | prints `1`. Fail-first re-done by this runner: with EventsPerVariable changed from 10 to 9 (scratch edit, restored with git checkout) the test prints `0` and exits 1, with `learned_test.go:330: EventsPerVariable = 9, documented derivation says 10` and `--- FAIL: TestMinCorpusDerivedFromFeatureCount` | 2026-10-07 | assay-verifier-app[bot] @ 91f04b81ba06 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd qualgen && go test ./riskscore/ -run '^TestMinCorpusGovernsLearnedSwitch$' -count=1 -v 2>&1 \| grep -c '^--- PASS: TestMinCorpusGovernsLearnedSwitch'` | pass exit=0 | prints `1` | 2026-10-07 | assay-verifier-app[bot] @ 91f04b81ba06 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd qualgen && go build ./riskscore/` | pass exit=0 | no output | 2026-10-07 | assay-verifier-app[bot] @ 91f04b81ba06 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `grep -q 'Derivation:' qualgen/riskscore/learned.go` | pass exit=0 | match present; Derivation blocks are on EventsPerVariable (learned.go line 39) and on Config.MinCorpus (line 68) | 2026-10-07 | assay-verifier-app[bot] @ 91f04b81ba06 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `statusgen --root . --consumers --brief assay:assay:measured-status:02` | fail exit=2 (could-not-check) | `--consumers: COULD-NOT-CHECK: assay:assay:measured-status:02 is not in the diff against 91f04b81ba06..., so this run carries no evidence about its claims — no entry was corroborated and none was disproved.` The Expect (exit 0) is not met as written, because on merged main there is no diff to read (class #1915). A separate diagnostic run, which is not the row: with the tree at a11ac4167 and `--base a7b4bed48` the tool exits 0 with `0 corroborated, 0 disproved, 1 unchecked`. The single consumers entry, the Train gate, is UNCHECKED, and nothing is disproved | 2026-10-07 | assay-verifier-app[bot] @ 91f04b81ba06 (on-behalf-of human:ian) (forge-identity) |
 
 Risk-bearing value. All of the brief's risk answers are present and all are `no`, and the item is not irreversible, so the fail-safe trigger does not fire. The enumeration was done anyway, over the a11ac4167 changes to the riskscore learned layer and its test plus the Deliverables:
 - `EventsPerVariable = 10` @ qualgen/riskscore/learned.go:46
@@ -222,23 +217,9 @@ Filed: #1915 (row 5 instance not covered by #2300; issuecomment-6029774563)
 
 Merged source: 024b15e1c783d4f0694a215e4e32a8f94ce11e91. Fresh non-implementer, dispatcher admission #2683, selected tier any. Host macOS arm64; Go 1.27.1 (module requires 1.25.0), git 2.56.0, statusgen v1.0.39. All authored rows ran unchanged under Bash with pipefail and KUBECONFIG=/dev/null. No source, index, module or tool edits; no independent source-mutation claim is made. Task 5's earlier implementer record was read as an archival record, never as this run's observation.
 
-| # | Command | Expected | Observed | Date and runner |
-|---|---------|----------|----------|-----------------|
-| 1 | `cd qualgen && go test ./riskscore/ -run '^TestMinCorpusDerivedFromFeatureCount$' -count=1 -v 2>&1 \| grep -c '^--- PASS: TestMinCorpusDerivedFromFeatureCount'` | exit 0; named test PASS line present | exit 0; prints 1 | 2026-10-12 assay-verifier-app[bot] (gpt-6.1-sol) @ 024b15e1c783 |
-| 2 | `cd qualgen && go test ./riskscore/ -run '^TestMinCorpusGovernsLearnedSwitch$' -count=1 -v 2>&1 \| grep -c '^--- PASS: TestMinCorpusGovernsLearnedSwitch'` | exit 0; below-floor fallback and at-floor learned switch | exit 0; prints 1 | 2026-10-12 assay-verifier-app[bot] (gpt-6.1-sol) @ 024b15e1c783 |
-| 3 | `cd qualgen && go build ./riskscore/` | exit 0 | exit 0; no output | 2026-10-12 assay-verifier-app[bot] (gpt-6.1-sol) @ 024b15e1c783 |
-| 4 | `grep -q 'Derivation:' qualgen/riskscore/learned.go` | exit 0; written derivation present | exit 0; no output | 2026-10-12 assay-verifier-app[bot] (gpt-6.1-sol) @ 024b15e1c783 |
-| 5 | `statusgen --root . --consumers --brief assay:assay:measured-status:02` | exit 0; no DISPROVED | could-not-check, exit 2; COULD-NOT-CHECK: brief is not in the diff against 024b15e1c783d4f0694a215e4e32a8f94ce11e91; no entry was corroborated and none was disproved | 2026-10-12 assay-verifier-app[bot] (gpt-6.1-sol) @ 024b15e1c783 |
 
 Execution witness: actual statusgen verifyrun --dry-run output below, retained for Evidence landing. Its literal `fail exit=2` row-5 label records the mismatch with Expect exit 0; the command's observed COULD-NOT-CHECK diagnostic means no consumer verdict was obtained. verifyrun itself exited 1. That label is not an observed riskscore defect.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd qualgen && go test ./riskscore/ -run '^TestMinCorpusDerivedFromFeatureCount$' -count=1 -v 2>&1 \| grep -c '^--- PASS: TestMinCorpusDerivedFromFeatureCount'` | pass exit=0 | sha256:4355a46b19d3 | 2026-10-12 | assay-verifier-app[bot] @ 024b15e1c783 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd qualgen && go test ./riskscore/ -run '^TestMinCorpusGovernsLearnedSwitch$' -count=1 -v 2>&1 \| grep -c '^--- PASS: TestMinCorpusGovernsLearnedSwitch'` | pass exit=0 | sha256:4355a46b19d3 | 2026-10-12 | assay-verifier-app[bot] @ 024b15e1c783 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd qualgen && go build ./riskscore/` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-12 | assay-verifier-app[bot] @ 024b15e1c783 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `grep -q 'Derivation:' qualgen/riskscore/learned.go` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-12 | assay-verifier-app[bot] @ 024b15e1c783 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `statusgen --root . --consumers --brief assay:assay:measured-status:02` | fail exit=2 | sha256:9ece27b27192 | 2026-10-12 | assay-verifier-app[bot] @ 024b15e1c783 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#2683 run=50126dba0b55ca5917ab33aabeba75c1dfa678efb709f4ec38373feeec99c4c8 source=024b15e1c783d4f0694a215e4e32a8f94ce11e91 brief=docs/streams/measured-status/brief-02-mincorpus-derivation.md model=gpt-6.1-sol tier=any
 
 Supplementary diagnostic only: the two unfiltered named tests print their own `--- PASS:` lines and the package reports `ok`. This diagnostic is not a replacement for either authored grep row. No supplemental --base command was used.
@@ -270,13 +251,6 @@ RISK-VALUE: DERIVED — documentedEPV = 10 @ qualgen/riskscore/learned_test.go:3
 
 ### Non-implementer verifier re-run — 2026-10-19 claude-opus-5-5[1m]
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd qualgen && go test ./riskscore/ -run '^TestMinCorpusDerivedFromFeatureCount$' -count=1 -v 2>&1 \| grep -c '^--- PASS: TestMinCorpusDerivedFromFeatureCount'` | pass exit=0 sandbox=container-netns | sha256:4355a46b19d3 | 2026-10-19 | assay-verifier-app[bot] @ 8eb028b49bc5 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd qualgen && go test ./riskscore/ -run '^TestMinCorpusGovernsLearnedSwitch$' -count=1 -v 2>&1 \| grep -c '^--- PASS: TestMinCorpusGovernsLearnedSwitch'` | pass exit=0 sandbox=container-netns | sha256:4355a46b19d3 | 2026-10-19 | assay-verifier-app[bot] @ 8eb028b49bc5 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd qualgen && go build ./riskscore/` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-19 | assay-verifier-app[bot] @ 8eb028b49bc5 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `grep -q 'Derivation:' qualgen/riskscore/learned.go` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-19 | assay-verifier-app[bot] @ 8eb028b49bc5 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `statusgen --root . --consumers --brief assay:assay:measured-status:02` | fail exit=2 sandbox=container-netns | sha256:3e4f11ddc077 | 2026-10-19 | assay-verifier-app[bot] @ 8eb028b49bc5 (on-behalf-of human:ian) (forge-identity) |
 
 The table above is the execution witness for this re-run: `statusgen verifyrun --sandbox container-netns`, non-dry, in a throwaway clone of merged main `8eb028b49bc5e7d45e470cc25dc8b4f531605238`. Runner: a local docker container, image assay-verify:go1.27 (id sha256:955fd6c46c93, built FROM golang:1.27.2-trixie, git 2.47), `--network none`, sandbox=container-netns, default seccomp, GOPROXY=off, statusgen and the desk tools built from the tree. It ran under the driver's 2026-10-19 interim-runner and substance-over-environment rulings (recorded on the private house tracker). The runner is not the implementer. Dispatcher admission passed before and after the witness (medici-finance/assay#3545). The rows were also run by hand under `bash -o pipefail` in a separate scratch clone at the same sha (host go1.27.2 darwin/arm64, statusgen v1.0.51, `KUBECONFIG=/dev/null`). Rows 1 and 2 printed `1`, rows 3 and 4 exited 0, and row 5 exited 2.
 
@@ -298,13 +272,6 @@ Outcome record: owed, not on this branch. The owed receipt is the next admitted 
 
 ### Non-implementer verifier re-run — 2026-10-21 claude-opus-5-5
 
-| # | Command | Expect | Observed | Date | Runner |
-|---|---------|--------|----------|------|--------|
-| 1 | `cd qualgen && go test ./riskscore/ -run '^TestMinCorpusDerivedFromFeatureCount$' -count=1 -v 2>&1 \| grep -c '^--- PASS: TestMinCorpusDerivedFromFeatureCount'` | exit 0 (the test's own `--- PASS:` line is present) | pass: exit 0, printed 1 (network-off container) | 2026-10-21 | assay-verifier-app[bot] @ c82a8c5f807bbaadfc7dd6a0f0f82bc388ab0c0a (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 2 | `cd qualgen && go test ./riskscore/ -run '^TestMinCorpusGovernsLearnedSwitch$' -count=1 -v 2>&1 \| grep -c '^--- PASS: TestMinCorpusGovernsLearnedSwitch'` | exit 0 (one below the floor is could-not-learn, one at the floor trains) | pass: exit 0, printed 1 (network-off container) | 2026-10-21 | assay-verifier-app[bot] @ c82a8c5f807bbaadfc7dd6a0f0f82bc388ab0c0a (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 3 | `cd qualgen && go build ./riskscore/` | exit 0 | pass: exit 0, no output (network-off container) | 2026-10-21 | assay-verifier-app[bot] @ c82a8c5f807bbaadfc7dd6a0f0f82bc388ab0c0a (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 4 | `grep -q 'Derivation:' qualgen/riskscore/learned.go` | exit 0 | pass: exit 0 (network-off container) | 2026-10-21 | assay-verifier-app[bot] @ c82a8c5f807bbaadfc7dd6a0f0f82bc388ab0c0a (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 5 | `statusgen --root . --consumers --brief assay:assay:measured-status:02` | exit 0; no "DISPROVED" | could-not-check: exit 2, "COULD-NOT-CHECK: assay:assay:measured-status:02 is not in the diff against c82a8c5f807b..., and the brief's delivery could not be derived: the committed Evidence has no Verification-Table marker naming the delivery. No routing claim was corroborated and none was disproved." | 2026-10-21 | assay-verifier-app[bot] @ c82a8c5f807bbaadfc7dd6a0f0f82bc388ab0c0a (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
 
 Runner environment: docker image assay-verify:go1.27-py (go1.27.2 linux/arm64, git 2.47.3), `--network none`, GOPROXY=off, GOTOOLCHAIN=local, the source tree and module cache mounted read-only, statusgen built inside the container from the tree at this sha. The rows ran in a throwaway clone of merged main at c82a8c5f807bbaadfc7dd6a0f0f82bc388ab0c0a with refs/remotes/origin/main at the same sha, because the linked admitted home's git backlink does not resolve inside the container. Runner is not the implementer. Output log sha256:7d77d4f1989b (kept outside the tree).
 
@@ -326,13 +293,6 @@ Verification-Attestation: medici-finance/assay#3962 run=601383e826e9a6a1d84e10d9
 
 Witness (installed `statusgen verifyrun` v1.0.56, host, admitted home detached at 4b7568de01248b514f48493efea7734ce0149823; throwaway HOME carrying a roster copy, real Go caches). Runner is not the implementer.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd qualgen && go test ./riskscore/ -run '^TestMinCorpusDerivedFromFeatureCount$' -count=1 -v 2>&1 \| grep -c '^--- PASS: TestMinCorpusDerivedFromFeatureCount'` | pass exit=0 | sha256:4355a46b19d3 | 2026-10-23 | assay-verifier-app[bot] @ 4b7568de0124 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd qualgen && go test ./riskscore/ -run '^TestMinCorpusGovernsLearnedSwitch$' -count=1 -v 2>&1 \| grep -c '^--- PASS: TestMinCorpusGovernsLearnedSwitch'` | pass exit=0 | sha256:4355a46b19d3 | 2026-10-23 | assay-verifier-app[bot] @ 4b7568de0124 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd qualgen && go build ./riskscore/` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-23 | assay-verifier-app[bot] @ 4b7568de0124 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `grep -q 'Derivation:' qualgen/riskscore/learned.go` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-23 | assay-verifier-app[bot] @ 4b7568de0124 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `statusgen --root . --consumers --brief assay:assay:measured-status:02` | pass exit=0 | sha256:f32c3af8eb1f | 2026-10-23 | assay-verifier-app[bot] @ 4b7568de0124 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#4196 run=2f1aba480d397201dad557e9ac5729c6b6074ce2ed6970eccc43083c9500ab56 source=4b7568de01248b514f48493efea7734ce0149823 brief=docs/streams/measured-status/brief-02-mincorpus-derivation.md model=claude-opus-5-5 tier=strong
 
 Observed per row (all five rows executed by the witness above, each exit 0): row 1 printed 1 (the test's own `--- PASS:` line); row 2 printed 1; row 3 no output; row 4 matched; row 5 output hash sha256:f32c3af8eb1f, which is byte-identical to a hand capture on a clean clone at this sha: `base a7b4bed48f30..a11ac41674c0 (immutable delivered snapshot)`, `CORROBORATED  qualgen/riskscore/learned.go (Train under-corpus gate, len(examples) < cfg.MinCorpus): fixed-here`, `summary: 1 corroborated, 0 disproved, 0 unchecked, 0 brief(s) claiming nothing`. No DISPROVED. The instrument pins to the delivery named by the committed 2026-10-21 marker above. The same command on a tree with an uncommitted Evidence edit reads base 4b7568de0124 with the working tree and reports `UNCHECKED` (0 corroborated, exit 0). That is the unfailable shape the closure lint below refuses.
@@ -368,13 +328,6 @@ RISK-VALUE: DERIVED — EventsPerVariable = 10 @ qualgen/riskscore/learned.go:46
 
 ### Non-implementer verifier re-run — 2026-10-28 claude-opus-5-5
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `cd qualgen && go test ./riskscore/ -run '^TestMinCorpusDerivedFromFeatureCount$' -count=1 -v 2>&1 \| grep -c '^--- PASS: TestMinCorpusDerivedFromFeatureCount'` | pass exit=0 | sha256:4355a46b19d3 | 2026-10-28 | assay-verifier-app[bot] @ 9363e5df55fa (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9363e5df55fa |
-| 2 | `cd qualgen && go test ./riskscore/ -run '^TestMinCorpusGovernsLearnedSwitch$' -count=1 -v 2>&1 \| grep -c '^--- PASS: TestMinCorpusGovernsLearnedSwitch'` | pass exit=0 | sha256:4355a46b19d3 | 2026-10-28 | assay-verifier-app[bot] @ 9363e5df55fa (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9363e5df55fa |
-| 3 | `cd qualgen && go build ./riskscore/` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-28 | assay-verifier-app[bot] @ 9363e5df55fa (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9363e5df55fa |
-| 4 | `grep -q 'Derivation:' qualgen/riskscore/learned.go` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-28 | assay-verifier-app[bot] @ 9363e5df55fa (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9363e5df55fa |
-| 5 | `statusgen --root . --consumers --brief assay:assay:measured-status:02 --delivery a11ac41674c09aadb2a940bc7d1edbcd5e4c1402 --base a7b4bed48f3075336958b812617964306274f188` | pass exit=0 | sha256:69323c53f98d | 2026-10-28 | assay-verifier-app[bot] @ 9363e5df55fa (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9363e5df55fa |
 Verification-Attestation: medici-finance/assay#4754 run=29d7109809f8b9a3484c681821e499ab984b1edbbec2e1068d53752a72abff42 source=9363e5df55fa6f6a9b39cf87d83e4f5648fa6065 brief=docs/streams/measured-status/brief-02-mincorpus-derivation.md model=claude-opus-5-5 tier=strong
 
 Witness: the table directly above, written by installed `statusgen verifyrun` v1.0.64 with `--fail-first --base a7b4bed48f3075336958b812617964306274f188` on a darwin-arm64 host, in the admitted home detached at merged main 9363e5df55fa6f6a9b39cf87d83e4f5648fa6065, real Go module and build caches. The base is the first parent of the delivering squash a11ac41674c09aadb2a940bc7d1edbcd5e4c1402 (PR #2054), resolved from the forge. Runner is not the implementer. This run supersedes the re-verify on PR #4731, which was admitted under the prior tool release and whose follow-up could not be admitted; its witness is not credited here.
@@ -418,13 +371,6 @@ RISK-VALUE: DERIVED — EventsPerVariable = 10 @ qualgen/riskscore/learned.go:46
 
 ### Non-implementer verifier re-run — 2026-10-30 claude-opus-5-5
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd qualgen && go test ./riskscore/ -run '^TestMinCorpusDerivedFromFeatureCount$' -count=1 -v 2>&1 \| grep -c '^--- PASS: TestMinCorpusDerivedFromFeatureCount'` | pass exit=0 | sha256:4355a46b19d3 | 2026-10-30 | assay-verifier-app[bot] @ 40925e8233c8 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd qualgen && go test ./riskscore/ -run '^TestMinCorpusGovernsLearnedSwitch$' -count=1 -v 2>&1 \| grep -c '^--- PASS: TestMinCorpusGovernsLearnedSwitch'` | pass exit=0 | sha256:4355a46b19d3 | 2026-10-30 | assay-verifier-app[bot] @ 40925e8233c8 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd qualgen && go build ./riskscore/` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-30 | assay-verifier-app[bot] @ 40925e8233c8 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `grep -q 'Derivation:' qualgen/riskscore/learned.go` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-30 | assay-verifier-app[bot] @ 40925e8233c8 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `statusgen --root . --consumers --brief assay:assay:measured-status:02 --delivery a11ac41674c09aadb2a940bc7d1edbcd5e4c1402 --base a7b4bed48f3075336958b812617964306274f188` | pass exit=0 | sha256:2cda6caf8f34 | 2026-10-30 | assay-verifier-app[bot] @ 40925e8233c8 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#4972 run=a68ec8144950b7092cb7df107a7e5bb6cc6f0939b03e800789091560a32dda3b source=40925e8233c8a63d70682e77ca333e665f1f955e brief=docs/streams/measured-status/brief-02-mincorpus-derivation.md model=claude-opus-5-5 tier=strong
 
 Witness: the table directly above, written by installed `statusgen verifyrun` v1.0.66 on a darwin-arm64 host (go1.27.2), in the admitted home detached at merged main 40925e8233c8a63d70682e77ca333e665f1f955e, real Go module and build caches, no forge token in the run environment. Runner is not the implementer. All five Verify rows are `check` class (none `check:ci`), so the host run is the admitted lane.

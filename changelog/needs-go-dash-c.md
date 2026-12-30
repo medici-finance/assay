@@ -1,0 +1,2 @@
+### Fixed
+- `statusgen verifyrun` no longer holds a check that runs `go -C <dir>` because a repository beside this one has a folder with the name of the package. The packages behind `go -C <dir>`, and the paths behind `git -C <dir>` and `make -C <dir>`, are looked for in that folder and not at the top of the repository. That holds for a folder that is written out and lies below the top. With any other, such as a variable, the paths are read as before. The lint of a brief's `inputs` and the conversion of old briefs read these paths the same way.

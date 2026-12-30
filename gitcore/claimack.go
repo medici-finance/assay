@@ -124,7 +124,7 @@ func claimClient(ep *transport.Endpoint, r *RefReceipt) (transport.Transport, *a
 	if ep.InsecureSkipTLS || len(ep.CaBundle) != 0 || len(ep.ClientCert) != 0 || len(ep.ClientKey) != 0 || ep.Proxy.URL != "" {
 		return nil, nil, fmt.Errorf("gitcore: unsupported custom claim HTTP transport options")
 	}
-	observer := &ackTransport{base: http.DefaultTransport, receipt: r}
+	observer := &ackTransport{base: GatewayTransport(http.DefaultTransport), receipt: r}
 	// A private client preserves go-git's default initial-only redirect policy,
 	// auth application and session behavior; global protocol registration is untouched.
 	return githttp.NewClient(&http.Client{Transport: observer}), observer, nil

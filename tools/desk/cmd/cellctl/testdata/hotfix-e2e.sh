@@ -140,7 +140,7 @@ boot_step() { # runs boot step 10 against the cell; prints its lines
 step "1. install the overlay (cellctl hotfix install deskboard)"
 ( cd "$tmp/repo" && "$tmp/pinned/cellctl" hotfix install deskboard --source "$sha" ) 2>&1 | tee "$tmp/work/install.out"
 expect install "$tmp/work/install.out" "v1.0.41+hotfix-${sha:0:12}"
-"$tmp/overlay/bin/deskboard" --version 2>&1 | tee "$tmp/work/overlay-version.out" | head -3
+( cd "$tmp/repo" && "$tmp/overlay/bin/deskboard" --version ) 2>&1 | tee "$tmp/work/overlay-version.out" | head -3
 expect overlay-version "$tmp/work/overlay-version.out" "v1.0.41+hotfix-${sha:0:12}"
 
 step "2. shim generation points the cell's deskboard at the overlay"

@@ -41,6 +41,93 @@ consumers:
   - "tools/release/README.md: follow-up desktools-v2/80 (quoted usage reconciled)"
   - "docs/streams/desktools-v2/cli-migration.json: follow-up desktools-v2/80 (owned row flips to migrated)"
   - "docs/performance-entrypoints.json: follow-up desktools-v2/80 (parser state mirrors the registry row)"
+files:
+    - tools/release/stamp-spec-header-version.sh
+    - tools/release/stamp-spec-header-version.test.sh
+    - tools/release/check-spec-header-version.sh
+    - tools/desk/cmd/deskchangelog/stamp_readback_test.go
+    - tools/desk/cmd/deskchangelog/cli_test.go
+    - tools/desk/internal/clicontract/testdata/mutations/desktools-v2-80.json
+    - docs/streams/desktools-v2/cli-migration.json
+    - docs/performance-entrypoints.json
+    - changelog/cli-spec-header-stamp.md
+checks:
+  - id: "1"
+    class: host
+    tags: [dereference]
+    run: 'f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/deskchangelog -run ''^TestCLIHelpOffline$'' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLIHelpOffline " "$f")" -eq 1'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: TestCLIHelpOffline PASS and covers the stamp verb's help under absent and malformed config with zero file reads or writes
+  - id: "2"
+    class: host
+    tags: [flow]
+    run: 'f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/deskchangelog -run ''^TestCLIConfigFlow$'' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLIConfigFlow " "$f")" -eq 1'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: TestCLIConfigFlow PASS; the stamp verb's tag and spec path reach the typed handler with the expected values, and the read-back path is not settable
+  - id: "3"
+    class: host
+    tags: [flow]
+    run: 'f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/deskchangelog -run ''^TestCLILegacyForms$'' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLILegacyForms " "$f")" -eq 1'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: TestCLILegacyForms PASS; the one- and two-positional forms, a dot-slash relative spec file whose name starts with a dash, Windows and POSIX paths, the zero- and three-argument refusals at exit 2 (including `<tag> -- <file>`), and a bare dash-leading spec file exiting 2 with nothing written all behave as the script did, and no `--` form is accepted
+  - id: "4"
+    class: host
+    tags: [mutation]
+    run: '(cd tools/desk && s=internal/clicontract/testdata/mutations/desktools-v2-80.json && n=$(jq -e ''.mutations | length'' "$s") && test "$n" -gt 0 && o=$(mktemp) && trap ''rm -f "$o"'' 0 && { go run ./cmd/muhar -j 1 -spec "$s" > "$o"; r=$?; cat "$o"; test "$r" -eq 0; } && test "$(tail -n 1 "$o")" = "Totals: $n caught, 0 NOT CAUGHT, 0 could-not-mutate.")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'and the last line reads `Totals: N caught, 0 NOT CAUGHT, 0 could-not-mutate.` with N equal to the spec''s mutation count; the harness proves the baseline green and its positive control caught, then plants: help running after a spec-file read, an undeclared config key binding, the two-positional form dropped, the read-back call removed, the read-back result ignored; the first three redden the owner tests named for them (TestCLIHelpOffline, TestCLIConfigFlow, TestCLILegacyForms) and the two read-back plants must redden TestStampReadBack, which the spec names as their catching test; the command compares muhar''s last line itself (`n` is the spec''s mutation count), because muhar exits 0 when a mutation survives or cannot be applied'
+  - id: "5"
+    class: host
+    run: cd tools/desk && go test -count=1 ./cmd/deskchangelog/...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: every pre-existing test in the package still passes
+  - id: "6"
+    class: host
+    tags: [flow]
+    run: bash tools/release/stamp-spec-header-version.test.sh && bash tools/release/check-spec-header-version.test.sh
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'the script''s existing offline suites pass against the adapter: stamp-then-check agreement, only the header token changing, idempotence, the pre-write refusals leaving the file untouched, and the default path. These suites do not exercise the read-back; row 11 does'
+  - id: "7"
+    class: host
+    run: cd tools/desk && GOOS=windows go vet ./cmd/deskchangelog
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the package compiles for Windows (native Windows behaviour runs on the CI lane, not here)
+  - id: "8"
+    class: host
+    tags: [dereference]
+    run: 'f=$(mktemp) && cd tools/desk && CLI_OWNER=desktools-v2/80 go test -count=1 -v ./internal/clicontract -run ''^TestCLIOwnerMigrated$'' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIOwnerMigrated " "$f"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: TestCLIOwnerMigrated PASS; the row this brief owns is migrated, the registry validates and the contract tests pass in the package
+  - id: "9"
+    class: host
+    run: bash tools/desk/internal/regression/check-floor.sh
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: every inherited floor seed still runs and passes
+  - id: "10"
+    class: host
+    run: statusgen --root . --consumers
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: no declared consumer routing disproved by the change
+  - id: "11"
+    class: host
+    tags: [mutation]
+    run: 'f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/deskchangelog -run ''^TestStampReadBack$'' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestStampReadBack " "$f")" -eq 1'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'TestStampReadBack PASS: a failing check gives exit 2 with the file already rewritten (no rollback), a passing check gives exit 0, and the production binding is the in-process check. Row 4''s two read-back plants must turn this test red'
+  - id: F1
+    class: model
+    target: 'Does check 11 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 11: Row 4''s two read-back plants must turn this test red. The two are the read-back call removed and its result ignored. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 80 — Port the release spec-header stamp script
@@ -97,19 +184,6 @@ exist.
 6. Add the stamp verb's cases to TestCLIHelpOffline, TestCLIConfigFlow and TestCLILegacyForms in the package, using the fixture cases listed in cli-contract.md. Flip this brief's registry row to migrated, with `migrated_to` naming the Go entrypoint, only after they and TestStampReadBack pass; update the row's `parser_state` in `docs/performance-entrypoints.json` to match, then reconcile `tools/release/README.md`'s quoted usage.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check +dereference | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/deskchangelog -run '^TestCLIHelpOffline$' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLIHelpOffline " "$f")" -eq 1` | exit 0; TestCLIHelpOffline PASS and covers the stamp verb's help under absent and malformed config with zero file reads or writes |
-| 2 | check +flow | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/deskchangelog -run '^TestCLIConfigFlow$' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLIConfigFlow " "$f")" -eq 1` | exit 0; TestCLIConfigFlow PASS; the stamp verb's tag and spec path reach the typed handler with the expected values, and the read-back path is not settable |
-| 3 | check +flow | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/deskchangelog -run '^TestCLILegacyForms$' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLILegacyForms " "$f")" -eq 1` | exit 0; TestCLILegacyForms PASS; the one- and two-positional forms, a dot-slash relative spec file whose name starts with a dash, Windows and POSIX paths, the zero- and three-argument refusals at exit 2 (including `<tag> -- <file>`), and a bare dash-leading spec file exiting 2 with nothing written all behave as the script did, and no `--` form is accepted |
-| 4 | check +mutation | `(cd tools/desk && s=internal/clicontract/testdata/mutations/desktools-v2-80.json && n=$(jq -e '.mutations \| length' "$s") && test "$n" -gt 0 && o=$(mktemp) && trap 'rm -f "$o"' 0 && { go run ./cmd/muhar -j 1 -spec "$s" > "$o"; r=$?; cat "$o"; test "$r" -eq 0; } && test "$(tail -n 1 "$o")" = "Totals: $n caught, 0 NOT CAUGHT, 0 could-not-mutate.")` | exit 0 and the last line reads `Totals: N caught, 0 NOT CAUGHT, 0 could-not-mutate.` with N equal to the spec's mutation count; the harness proves the baseline green and its positive control caught, then plants: help running after a spec-file read, an undeclared config key binding, the two-positional form dropped, the read-back call removed, the read-back result ignored; the first three redden the owner tests named for them (TestCLIHelpOffline, TestCLIConfigFlow, TestCLILegacyForms) and the two read-back plants must redden TestStampReadBack, which the spec names as their catching test; the command compares muhar's last line itself (`n` is the spec's mutation count), because muhar exits 0 when a mutation survives or cannot be applied |
-| 5 | check | `cd tools/desk && go test -count=1 ./cmd/deskchangelog/...` | exit 0; every pre-existing test in the package still passes |
-| 6 | check +flow | `bash tools/release/stamp-spec-header-version.test.sh && bash tools/release/check-spec-header-version.test.sh` | exit 0; the script's existing offline suites pass against the adapter: stamp-then-check agreement, only the header token changing, idempotence, the pre-write refusals leaving the file untouched, and the default path. These suites do not exercise the read-back; row 11 does |
-| 7 | check | `cd tools/desk && GOOS=windows go vet ./cmd/deskchangelog` | exit 0; the package compiles for Windows (native Windows behaviour runs on the CI lane, not here) |
-| 8 | check +dereference | `f=$(mktemp) && cd tools/desk && CLI_OWNER=desktools-v2/80 go test -count=1 -v ./internal/clicontract -run '^TestCLIOwnerMigrated$' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIOwnerMigrated " "$f"` | exit 0; TestCLIOwnerMigrated PASS; the row this brief owns is migrated, the registry validates and the contract tests pass in the package |
-| 9 | check | `bash tools/desk/internal/regression/check-floor.sh` | exit 0; every inherited floor seed still runs and passes |
-| 10 | check | `statusgen --root . --consumers` | exit 0; no declared consumer routing disproved by the change |
-| 11 | check +mutation | `f=$(mktemp) && cd tools/desk && go test -count=1 -v ./cmd/deskchangelog -run '^TestStampReadBack$' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestStampReadBack " "$f")" -eq 1` | exit 0; TestStampReadBack PASS: a failing check gives exit 2 with the file already rewritten (no rollback), a passing check gives exit 0, and the production binding is the in-process check. Row 4's two read-back plants must turn this test red |
 
 ## Pre-mortem
 

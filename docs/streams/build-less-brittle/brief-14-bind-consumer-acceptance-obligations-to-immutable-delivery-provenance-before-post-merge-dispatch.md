@@ -31,6 +31,106 @@ exec-tier: strong
 exec-tier-why: "(a) the binding mechanism is not pre-specified; (b) correctness spans the checker, the protected-table evaluator and the verifier's independence; (c) a subtle error here either weakens protected-table authority or lets a wrong delivery earn credit; (d) raised by an error-class trigger (strike two)."
 domain: complicated
 outcome: none
+files:
+    - docs/streams/build-less-brittle/design-delivery-binding.md
+checks:
+  - id: "1"
+    class: host
+    run: grep -q -x -F '## Instance census' docs/streams/build-less-brittle/design-delivery-binding.md && grep -q -x -F '## Alternatives' docs/streams/build-less-brittle/design-delivery-binding.md && grep -q -x -F '## Recommended design' docs/streams/build-less-brittle/design-delivery-binding.md && grep -q -x -F '## Independent layers' docs/streams/build-less-brittle/design-delivery-binding.md && grep -q -x -F '## Decisions owed' docs/streams/build-less-brittle/design-delivery-binding.md && grep -q -x -F '## Implementation briefs' docs/streams/build-less-brittle/design-delivery-binding.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: each of the six headings is present as a whole line of its own
+  - id: "2"
+    class: host
+    run: grep -c -E '^[0-9a-f]{40}$' docs/streams/build-less-brittle/design-delivery-binding.md
+    expect:
+      - {kind: stdout, op: '>=', value: "3"}
+    text: output is at least 3 (the commits the census cites, one full id per line in a fenced block)
+  - id: "3"
+    class: host
+    tags: [dereference]
+    run: test "$(grep -E '^[0-9a-f]{40}$' docs/streams/build-less-brittle/design-delivery-binding.md | git cat-file --batch-check | grep -c ' commit ')" = "$(grep -c -E '^[0-9a-f]{40}$' docs/streams/build-less-brittle/design-delivery-binding.md)"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: every commit the record cites resolves to a commit object in the repository
+  - id: "4"
+    class: host
+    run: |-
+      d=$(mktemp -d) || exit 1; trap 'rm -rf "$d"' 0
+      (cd statusgen && GOWORK=off go build -o "$d/sg" .) || exit 1
+      s="$d/r/docs/streams"; mkdir -p "$d/h/.config/assay" "$s/dp" "$d/r/web" || exit 1
+      (umask 077; printf '%s\n' ASSAY_BLESS_LOGIN=ada:20 ASSAY_TRUSTED_LOGINS=ada:20 > "$d/h/.config/assay/roster.env")
+      export HOME="$d/h" GIT_CONFIG_NOSYSTEM=1
+      echo '# Spec' > "$d/r/docs/spec.md"
+      printf '%s\n' 'schema: graph-repos-v1' 'cell: acme' 'repos:' '  app: {cell: acme, repo: acme/app}' > "$s/graph-repos.yaml"
+      printf '%s\n' --- 'stream: dp' 'title: Made up' 'serves: app' 'status: active' 'priority: P1' 'repo: acme/app' 'board: generated' --- '# Made up' '' '<!-- statusgen:briefs:begin -->' '<!-- statusgen:briefs:end -->' > "$s/dp/README.md"
+      g() { git -C "$d/r" add -A && git -C "$d/r" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -qm "$1"; }
+      cat > "$s/dp/brief-01-x.md" <<'B'
+      ---
+      schema: brief-v2
+      brief: acme:app:dp:01
+      depends: []
+      consumers:
+        - "web/fixed.go: fixed-here"
+      title: Made up
+      authored: 2026-12-01
+      wave: 1
+      effort: S
+      gate: model
+      risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}
+      risk-why: nothing here can hurt
+      exec-tier: any
+      value: med
+      issues: []
+      unblocks: []
+      outcome: none
+      sources: ["docs/spec.md"]
+      checks:
+        - {id: c1, class: ci, run: "test -f web/fixed.go", expect: [{kind: exit, value: "0"}]}
+      ---
+      # Made up
+      B
+      echo old > "$d/r/web/fixed.go"; echo old > "$d/r/web/other.go"
+      git init -q -b main "$d/r" && git -C "$d/r" remote add origin https://github.com/acme/app.git && g start || exit 1
+      echo new > "$d/r/web/fixed.go"; g 'first delivery' && first=$(git -C "$d/r" rev-parse HEAD) || exit 1
+      echo new > "$d/r/web/other.go"; g 'second delivery' && second=$(git -C "$d/r" rev-parse HEAD) || exit 1
+      ask() { # the conversion writes this record once, so each question starts from a history without one
+        git -C "$d/r" reset -q --hard "$second" && mkdir -p "$s/dp/records/01" || exit 1
+        printf '{"v":1,"kind":"delivery","brief":"dp/01","at":"2026-12-02T00:00:00Z","by":{},"basis":"imported","commit":"%s","delivery":{"pr":7,"merge":"%s"}}\n' "$2" "$2" > "$s/dp/records/01/import.jsonl"
+        g "the record names the $1 delivery" && git -C "$d/r" update-ref refs/remotes/origin/main HEAD || exit 1
+        "$d/sg" --consumers --brief dp/01 --root "$d/r" > "$d/out" 2>&1; echo "$1: rc=$?"; sed -e "s/$2/DELIVERY/g" -e "s/^/$1: /" "$d/out"
+      }
+      ask first "$first"; ask second "$second"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: 'first: rc=0'}
+      - {kind: lines, op: contains, value: 'second: rc=1'}
+      - {kind: lines, op: contains, value: 'second: consumers corroboration — base DELIVERY^..DELIVERY (immutable delivered snapshot), 1 brief(s)'}
+      - {kind: stdout, op: regex, value: '(?m)^first:   CORROBORATED  web/fixed\.go: fixed-here$'}
+      - {kind: stdout, op: regex, value: '(?m)^second:   DISPROVED     web/fixed\.go: fixed-here$'}
+    text: 'Without a named commit, `--consumers --brief` asks the delivery on record and compares it with its own parent, not with an older state. If the record names the second delivery, which didn''t touch the file, the line `web/fixed.go: fixed-here` is disproved; if it names the first, which did, it is corroborated'
+  - id: "5"
+    class: host
+    run: cd statusgen && GOWORK=off go test ./cli -run '^(TestWhichChangeTheConsumersAreAskedOf)$' -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestWhichChangeTheConsumersAreAskedOf \('}
+    text: The named test runs and passes. When the delivery isn't on record, can't be read, never landed, or two different ones are on record, the command ends with 2 and gives no judgement.
+  - id: "6"
+    class: host
+    run: statusgen --root . --lint
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: no PROBLEM line names `build-less-brittle/14`
+  - id: "7"
+    class: host
+    run: test "$(grep -c -F 'needs-decision' docs/streams/build-less-brittle/design-delivery-binding.md)" -ge 1 && ! grep -F 'needs-decision' docs/streams/build-less-brittle/design-delivery-binding.md | grep -q -v -e 'https://github\.com/medici-finance/assay/issues/[0-9]' -e 'medici-finance/assay#[0-9]'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: at least one owed decision is recorded, and every `needs-decision` line names its filed issue by full reference
+  - id: Q1
+    class: model
+    target: Which single protection decides what change delivered a brief, and does a row show a lower layer catching a wrong answer when that protection misses it? A good answer names the protection and a row that exists, and tries each kind of wrong answer that the design record lists.
 ---
 
 # Brief 14 — Bind consumer acceptance obligations to immutable delivery provenance before post-merge dispatch
@@ -139,15 +239,6 @@ design-fit:
    `## Decisions owed`, `## Implementation briefs` (Verify row 1 matches whole lines).
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `grep -q -x -F '## Instance census' docs/streams/build-less-brittle/design-delivery-binding.md && grep -q -x -F '## Alternatives' docs/streams/build-less-brittle/design-delivery-binding.md && grep -q -x -F '## Recommended design' docs/streams/build-less-brittle/design-delivery-binding.md && grep -q -x -F '## Independent layers' docs/streams/build-less-brittle/design-delivery-binding.md && grep -q -x -F '## Decisions owed' docs/streams/build-less-brittle/design-delivery-binding.md && grep -q -x -F '## Implementation briefs' docs/streams/build-less-brittle/design-delivery-binding.md` | exit 0 — each of the six headings is present as a whole line of its own | check |
-| 2 | `grep -c -E '^[0-9a-f]{40}$' docs/streams/build-less-brittle/design-delivery-binding.md` | output is at least 3 (the commits the census cites, one full id per line in a fenced block) | check |
-| 3 | `test "$(grep -E '^[0-9a-f]{40}$' docs/streams/build-less-brittle/design-delivery-binding.md \| git cat-file --batch-check \| grep -c ' commit ')" = "$(grep -c -E '^[0-9a-f]{40}$' docs/streams/build-less-brittle/design-delivery-binding.md)"` | exit 0 — every commit the record cites resolves to a commit object in the repository | check +dereference |
-| 4 | `cd statusgen && go test . -run 'TestDerivedDeliveryPinsRecordedDeliveryParent$' -count=1 -v \| grep -c -E '^--- PASS: TestDerivedDeliveryPinsRecordedDeliveryParent \('` | output is 1 — the derived-path behaviour the record builds on still holds as described (the anchored pattern counts the top-level result line only, never a subtest's) | check |
-| 5 | `cd statusgen && go test . -run 'TestDerivedDeliveryCouldNotCheck$' -count=1 -v \| grep -c -E '^--- PASS: TestDerivedDeliveryCouldNotCheck \('` | output is 1 — the derived path still refuses to pass when its source is unavailable (the anchored pattern counts the top-level result line only, never a subtest's) | check |
-| 6 | `statusgen --root . --lint` | exit 0; no PROBLEM line names `build-less-brittle/14` | check |
-| 7 | `test "$(grep -c -F 'needs-decision' docs/streams/build-less-brittle/design-delivery-binding.md)" -ge 1 && ! grep -F 'needs-decision' docs/streams/build-less-brittle/design-delivery-binding.md \| grep -q -v -e 'https://github\.com/medici-finance/assay/issues/[0-9]' -e 'medici-finance/assay#[0-9]'` | exit 0 — at least one owed decision is recorded, and every `needs-decision` line names its filed issue by full reference | check |
 
 <!--
 Pre-mortem → detection map (author-brief B5)
@@ -165,15 +256,6 @@ Pre-mortem → detection map (author-brief B5)
 <!-- appended at implementation time by a NON-implementer: one row per Verify item
      (command, exit code, output line(s) or hash, date, runner). -->
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `grep -q -x -F '## Instance census' docs/streams/build-less-brittle/design-delivery-binding.md && grep -q -x -F '## Alternatives' docs/streams/build-less-brittle/design-delivery-binding.md && grep -q -x -F '## Recommended design' docs/streams/build-less-brittle/design-delivery-binding.md && grep -q -x -F '## Independent layers' docs/streams/build-less-brittle/design-delivery-binding.md && grep -q -x -F '## Decisions owed' docs/streams/build-less-brittle/design-delivery-binding.md && grep -q -x -F '## Implementation briefs' docs/streams/build-less-brittle/design-delivery-binding.md` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-26 | assay-verifier-app[bot] @ e07782de22a5 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `grep -c -E '^[0-9a-f]{40}$' docs/streams/build-less-brittle/design-delivery-binding.md` | pass exit=0 | sha256:68ca3fba3b7e | 2026-10-26 | assay-verifier-app[bot] @ e07782de22a5 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `test "$(grep -E '^[0-9a-f]{40}$' docs/streams/build-less-brittle/design-delivery-binding.md \| git cat-file --batch-check \| grep -c ' commit ')" = "$(grep -c -E '^[0-9a-f]{40}$' docs/streams/build-less-brittle/design-delivery-binding.md)"` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-26 | assay-verifier-app[bot] @ e07782de22a5 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd statusgen && go test . -run 'TestDerivedDeliveryPinsRecordedDeliveryParent$' -count=1 -v \| grep -c -E '^--- PASS: TestDerivedDeliveryPinsRecordedDeliveryParent \('` | pass exit=0 | sha256:4355a46b19d3 | 2026-10-26 | assay-verifier-app[bot] @ e07782de22a5 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd statusgen && go test . -run 'TestDerivedDeliveryCouldNotCheck$' -count=1 -v \| grep -c -E '^--- PASS: TestDerivedDeliveryCouldNotCheck \('` | pass exit=0 | sha256:4355a46b19d3 | 2026-10-26 | assay-verifier-app[bot] @ e07782de22a5 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `statusgen --root . --lint` | pass exit=0 | sha256:d5af1ef92beb | 2026-10-26 | assay-verifier-app[bot] @ e07782de22a5 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `test "$(grep -c -F 'needs-decision' docs/streams/build-less-brittle/design-delivery-binding.md)" -ge 1 && ! grep -F 'needs-decision' docs/streams/build-less-brittle/design-delivery-binding.md \| grep -q -v -e 'https://github\.com/medici-finance/assay/issues/[0-9]' -e 'medici-finance/assay#[0-9]'` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-26 | assay-verifier-app[bot] @ e07782de22a5 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#4476 run=8542649cbda1282cca80e292b5e3158b9fe9f501ffeda7a328d881e7510aa025 source=e07782de22a53254ec4c3aa28db66da850d2266e brief=docs/streams/build-less-brittle/brief-14-bind-consumer-acceptance-obligations-to-immutable-delivery-provenance-before-post-merge-dispatch.md model=claude-opus-5-5 tier=strong
 
 First verification of this brief, on merged main e07782de22a5, all seven rows run on the host (every row is classed check, none check:ci, so no container bracket applies). Output readings against each Expect: row 1 exit 0, all six headings present as whole lines; row 2 printed 24 (sha256:68ca3fba3b7e is the digest of "24"), at least 3 required; row 3 exit 0, all 24 cited ids resolve to commit objects; rows 4 and 5 each printed 1 (sha256:4355a46b19d3 is the digest of "1"), so the derived path still pins the recorded delivery parent and still refuses to pass when its source is unavailable; row 6 exit 0 with LINT: PASS and zero PROBLEM lines, none naming build-less-brittle/14; row 7 exit 0, three owed-decision lines, each naming a filed issue by full reference (medici-finance/assay#4380, medici-finance/assay#4381).
@@ -182,15 +264,6 @@ RISK-VALUE: N/A — enumeration over the delivered diff (the design record, its 
 
 **VERIFY: PASS** — 7 of 7 rows pass.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `grep -q -x -F '## Instance census' docs/streams/build-less-brittle/design-delivery-binding.md && grep -q -x -F '## Alternatives' docs/streams/build-less-brittle/design-delivery-binding.md && grep -q -x -F '## Recommended design' docs/streams/build-less-brittle/design-delivery-binding.md && grep -q -x -F '## Independent layers' docs/streams/build-less-brittle/design-delivery-binding.md && grep -q -x -F '## Decisions owed' docs/streams/build-less-brittle/design-delivery-binding.md && grep -q -x -F '## Implementation briefs' docs/streams/build-less-brittle/design-delivery-binding.md` | pass exit=0 | sha256:e3b0c44298fc | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `grep -c -E '^[0-9a-f]{40}$' docs/streams/build-less-brittle/design-delivery-binding.md` | pass exit=0 | sha256:68ca3fba3b7e | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `test "$(grep -E '^[0-9a-f]{40}$' docs/streams/build-less-brittle/design-delivery-binding.md \| git cat-file --batch-check \| grep -c ' commit ')" = "$(grep -c -E '^[0-9a-f]{40}$' docs/streams/build-less-brittle/design-delivery-binding.md)"` | pass exit=0 | sha256:e3b0c44298fc | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd statusgen && go test . -run 'TestDerivedDeliveryPinsRecordedDeliveryParent$' -count=1 -v \| grep -c -E '^--- PASS: TestDerivedDeliveryPinsRecordedDeliveryParent \('` | pass exit=0 | sha256:4355a46b19d3 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd statusgen && go test . -run 'TestDerivedDeliveryCouldNotCheck$' -count=1 -v \| grep -c -E '^--- PASS: TestDerivedDeliveryCouldNotCheck \('` | pass exit=0 | sha256:4355a46b19d3 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `statusgen --root . --lint` | fail exit=1 | sha256:408fc09fa58b | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `test "$(grep -c -F 'needs-decision' docs/streams/build-less-brittle/design-delivery-binding.md)" -ge 1 && ! grep -F 'needs-decision' docs/streams/build-less-brittle/design-delivery-binding.md \| grep -q -v -e 'https://github\.com/medici-finance/assay/issues/[0-9]' -e 'medici-finance/assay#[0-9]'` | pass exit=0 | sha256:e3b0c44298fc | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#5240 run=8aada0f5ff764796159d525d83fc77c5762b857e315b42977bbf6490d106a432 source=2c6c21336a606e64df057294f21177f16db7b9f8 brief=docs/streams/build-less-brittle/brief-14-bind-consumer-acceptance-obligations-to-immutable-delivery-provenance-before-post-merge-dispatch.md model=claude-opus-5-5 tier=strong
 
 Ruling basis (row 6):

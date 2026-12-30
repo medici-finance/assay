@@ -52,6 +52,167 @@ consumers:
   - "docs/streams/forge-gitlab/brief-05-live-pilot-parity-walk.md: out-of-scope (downstream beneficiary — the live pilot's verbs-only round trip, which pilot-report §2 records running on hand-built curl for want of a verb, needs these three verbs' GitLab backends; the typed in-stream edge that proves the property first is the unblocks on forge-neutral/10)"
 version: 2
 id: 20be4cba-88b9-4210-8715-588b25f983f8
+files:
+    - tools/desk/cmd/deskpr/exec.go
+    - tools/desk/cmd/deskpr/deskpr.go
+    - tools/desk/cmd/deskpr/edit.go
+    - tools/desk/cmd/deskfile/exec.go
+    - tools/desk/cmd/deskfile/deskfile.go
+    - tools/desk/cmd/deskfile/matcher.go
+    - tools/desk/cmd/deskclose/exec.go
+    - tools/desk/cmd/deskclose/authority.go
+    - tools/desk/cmd/deskclose/github.go
+    - tools/desk/cmd/deskclose/superseded.go
+    - tools/desk/internal/deskkit/forge.go
+    - tools/desk/internal/deskkit/forgeresolve.go
+    - tools/desk/internal/forgeban/allowlist.go
+    - docs/streams/forge-gitlab/inventory.md
+checks:
+  - id: "1"
+    class: ci
+    run: cd tools/desk && go build ./... && go test ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: ci
+    run: cd tools/desk && go test ./cmd/deskpr/... ./cmd/deskfile/... ./cmd/deskclose/... -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the three migrated suites are green
+  - id: "3"
+    class: ci
+    run: 'o=$(mktemp) && cd tools/desk && GOWORK=off go test -count=1 -v -run ''^(TestForgeNoPassthrough|TestNoForgeCLIShellout)$'' ./internal/deskkit/ > "$o" 2>&1; s=$?; grep -e ''^ok'' -e FAIL -e ''^--- '' "$o"; test $s -eq 0 && grep -q -F -e "--- PASS: TestNoForgeCLIShellout (" "$o" && grep -q -F -e "--- PASS: TestForgeNoPassthrough (" "$o" && for m in OpenChangeForBranch SearchIssues ListLabels EditChange; do grep -q -E -e "^[[:space:]]+$m\(" internal/deskkit/forge.go || { echo "missing $m"; exit 1; }; done'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the seam grows four ops and stays closed (no generic/endpoint method, no extra exported backend method)
+  - id: "4"
+    class: ci
+    tags: [dereference]
+    run: cd tools/desk && GOWORK=off go test -count=1 -v -run '^(TestForgeGithubGolden|TestForgeGitlabCoverage|TestForgeGitlabGolden)$' ./internal/deskkit/
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: contains, value: '--- PASS: TestForgeGitlabCoverage ('}
+      - {kind: stdout, op: contains, value: '--- PASS: TestForgeGithubGolden/edit_change ('}
+      - {kind: stdout, op: contains, value: '--- PASS: TestForgeGithubGolden/list_labels ('}
+      - {kind: stdout, op: contains, value: '--- PASS: TestForgeGithubGolden/open_change_for_branch ('}
+      - {kind: stdout, op: contains, value: '--- PASS: TestForgeGithubGolden/open_change_for_branch_ambiguous_refuses ('}
+      - {kind: stdout, op: contains, value: '--- PASS: TestForgeGithubGolden/open_change_for_branch_none ('}
+      - {kind: stdout, op: contains, value: '--- PASS: TestForgeGithubGolden/search_issues ('}
+      - {kind: stdout, op: contains, value: '--- PASS: TestForgeGitlabGolden/edit_change ('}
+      - {kind: stdout, op: contains, value: '--- PASS: TestForgeGitlabGolden/list_labels ('}
+      - {kind: stdout, op: contains, value: '--- PASS: TestForgeGitlabGolden/open_change_for_branch ('}
+      - {kind: stdout, op: contains, value: '--- PASS: TestForgeGitlabGolden/open_change_for_branch_ambiguous_refuses ('}
+      - {kind: stdout, op: contains, value: '--- PASS: TestForgeGitlabGolden/open_change_for_branch_none ('}
+      - {kind: stdout, op: contains, value: '--- PASS: TestForgeGitlabGolden/search_issues ('}
+    text: '`open_change_for_branch` / `edit_change` / `search_issues` / `list_labels` golden cases pin both backends'' wire, and coverage reconciles the seam against the inventory (rows 33–36)'
+  - id: "5"
+    class: host
+    run: for r in 58b87de b7a82c025^ b7a82c025 HEAD; do git show "$r:tools/desk/internal/forgeban/allowlist.go" | sed -n 's/^const allowedInvocationCeiling = \([0-9][0-9]*\)$/\1/p'; done
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '\A12\n12\n9\n[0-9]+\n?\z'}
+      - {kind: stdout, op: <=, value: "9"}
+    text: shows a value **3 lower than the base** (= 9 at `58b87de`)
+    unmatched:
+      - As written, on the current file, the row can no longer pass.
+  - id: "6"
+    class: host
+    run: f=tools/desk/internal/forgeban/allowlist.go; test -f $f && ! grep -n -e 'cmd/deskclose/exec.go::runGH::gh' -e 'cmd/deskfile/exec.go::gh::gh' -e 'cmd/deskpr/exec.go::gh::gh' $f
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: prints `0` — all three permit rows are gone
+  - id: "7"
+    class: ci
+    run: cd tools/desk && go test ./internal/forgeban/... -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the ratchet passes at the lowered ceiling
+  - id: "8"
+    class: host
+    run: test -d tools/desk/cmd/deskpr -a -d tools/desk/cmd/deskfile -a -d tools/desk/cmd/deskclose && { grep -rn -e 'runCmd("gh"' -e 'runGH(' tools/desk/cmd/deskpr tools/desk/cmd/deskfile tools/desk/cmd/deskclose --include='*.go' || [ $? -eq 1 ]; } | { grep -v _test.go || [ $? -eq 1 ]; } | wc -l
+    expect:
+      - {kind: lines, op: contains, value: "0"}
+    text: 'output is `0` — no verb shells `gh` through its wrapper any more (the `#274` grep-form gap, closed against the wrapper). Re-written 2026-10-03 (#1862): every grep stage tolerates only the no-match status, so a missing path or a grep error fails the row instead of passing it. The `test -d` leg covers BSD grep, which stays silent on an absent directory under `--include`.'
+  - id: "9"
+    class: ci
+    run: |-
+      f=$(find tools/desk/cmd/deskpr -name '*.go' ! -name '*_test.go') && [ -n "$f" ] || { echo "no source of deskpr found"; exit 1; }
+      w=$(mktemp) && cat $f > "$w.all" && sed -E 's,(^|[[:space:]])//.*,,' "$w.all" > "$w" || exit 1
+      p='asApp|\[--as-app|["`]-{0,2}as-app(=[^"`]*)?["`]'
+      echo "code-lines=$(grep -c '[^[:space:]]' "$w")"
+      echo "control=$(printf '%s\n' 'x := fs.Bool("as-app", true, "")' 'if a == "--as-app=false" {' '  deskpr update [--as-app=false]' 'if *asApp { // x' | grep -cE "$p")"
+      echo "option=$(grep -cE "$p" "$w")"; rm -f "$w" "$w.all"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^code-lines=[1-9][0-9]*$'}
+      - {kind: lines, op: contains, value: control=4}
+      - {kind: lines, op: contains, value: option=0}
+    text: '`deskpr` neither offers nor reads the option `--as-app` any more: outside comments and the prose of messages, no source file of the command defines it, compares an argument with it, shows it in a usage line, or holds the variable `asApp`'
+  - id: "10"
+    class: ci
+    run: cd tools/desk && go test ./cmd/deskpr/... -run TestDeskprRefusesWithoutMintedToken -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestDeskprRefusesWithoutMintedToken \('}
+    text: 'negative path**: with the custody binding yielding no token, `deskpr` REFUSES (non-zero) and performs no forge write — asserted by the recording fake forge showing zero calls; there is no ambient fall-through'
+    unmatched:
+      - 'What the test itself contains, which its PASS line does not show: the refusal is non-zero, the recording fake forge shows zero calls, and there is no ambient fall-through'
+  - id: "11"
+    class: ci
+    tags: [flow]
+    run: cd tools/desk && go test ./cmd/deskfile/... -run TestDeskfileFilesOnGitLabThroughBackend -count=1 -v && go test ./cmd/deskfile/... -run TestDeskfileRefusesWithoutMintedToken -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'POSITIVE: on a GitLab-configured repo `deskfile` FILES via the backend (the `#691` refusal is superseded); NEGATIVE: with no minted token the backend refuses, no ambient fallback'
+  - id: "12"
+    class: ci
+    run: cd tools/desk && go test ./cmd/deskclose/... -run TestDeskcloseClosesThroughBackend -count=1 -v && go test ./cmd/deskclose/... -run TestDeskcloseActingLoginFromRoster -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: deskclose closes through `CloseIssue`, and its acting login comes from the minted role (not a `viewer{login}` forge read)
+  - id: "13"
+    class: ci
+    run: cd tools/desk && go test ./internal/deskkit/ -run 'TestOpenChangeForBranchAmbiguousRefuses' -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestOpenChangeForBranchAmbiguousRefuses \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestOpenChangeForBranchAmbiguousRefuses/github \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestOpenChangeForBranchAmbiguousRefuses/gitlab \('}
+    text: 'negative path**: two open changes on one source branch → a could-not-check REFUSAL naming the ambiguity, not a silent first-match'
+    unmatched:
+      - 'What the test itself contains, which its PASS lines do not show: the refusal is could-not-check and names the ambiguity'
+  - id: "14"
+    class: ci
+    tags: [dereference]
+    run: git merge-base --is-ancestor b7a82c025cbdefdd3626b605b17ced67ee1119f7 HEAD && statusgen --root . --consumers --brief forge-neutral/13 --delivery b7a82c025cbdefdd3626b605b17ced67ee1119f7 --base dd72e048697cea7cbf7f5e4bb50bf3aed55dbd77
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: output, op: regex, value: '(?m)^summary: [1-9][0-9]* corroborated, 0 disproved'}
+    text: every `consumers:` routing claim is corroborated against this branch's own diff
+  - id: "15"
+    class: host
+    tags: [mutation]
+    run: '(F=cmd/deskclose/superseded.go; T=$(mktemp -d) && trap ''rm -rf "$T"'' 0 && mkdir "$T/m" && git archive HEAD | tar -x -C "$T/m" && cd "$T/m/tools/desk" && t() { GOWORK=off go test ./cmd/deskclose/... -count=1 -v; } && t > "$T/one" 2>&1; echo "unmutated rc=$?"; echo "tests passed: $(grep -c ''^--- PASS: '' "$T/one")"; cp "$F" "$T/keep"; sed ''s/^\([[:space:]]*\)if who\.role == roleWorker {/\1if false \&\& who.role == roleWorker {/'' "$T/keep" > "$F"; [ "$(diff "$T/keep" "$F" | grep -c ''^>'')" -eq 1 ] && GOWORK=off go build ./cmd/deskclose/ || { echo ''setup failed''; exit 3; }; echo ''mutant builds''; t > "$T/two" 2>&1; echo "mutant rc=$?"; grep -E ''^ *--- FAIL'' "$T/two"; cp "$T/keep" "$F"; t > "$T/three" 2>&1; echo "restored rc=$?")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: unmutated rc=0}
+      - {kind: stdout, op: regex, value: '(?m)^tests passed: [1-9][0-9]*$'}
+      - {kind: lines, op: contains, value: mutant builds}
+      - {kind: lines, op: contains, value: mutant rc=1}
+      - {kind: stdout, op: regex, value: '(?m)^--- FAIL: TestSupersededWorkerProposes \('}
+      - {kind: lines, op: contains, value: restored rc=0}
+    text: |-
+      `cd tools/desk && go test ./cmd/deskclose/... -count=1` — the test command this mutation row is judged by. **Mutation demonstration for the deskclose two-role close-authority gate this brief carries onto the resolver.** In `runSupersededLane` (`tools/desk/cmd/deskclose/superseded.go`, the `if who.role == roleWorker {` guard) disable the worker-half check — change it to `if false && who.role == roleWorker {`, the pre-guard shape in which a worker token drives the single-actor close reserved for the reviewer half — then run the command above; restore the file and re-run it
+      on the unmutated tree (the run the execution witness makes); exit **1** on the mutant: the deskclose suite fails (a worker token falls through to the reviewer half, collapsing the propose≠confirm two-role separation the re-seat must preserve), exit **0** again after restoring. Proves the close-authority control reddens when broken rather than passing because nothing exercises it. The same `./cmd/deskclose/...` suite exercises the `authority.go` `IsBlessAuthorityIDStrict` id-pin this brief extends (`ListComments` now carries the author's numeric id for it)
+    unmatched:
+      - That the suite exercises `IsBlessAuthorityIDStrict`.
+  - id: "16"
+    class: ci
+    run: '(cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && go test -count=1 -v ./internal/deskkit/ ./cmd/deskclose/ -run ''^(TestForgeForMissingTokenRefuses|TestWriteVerbsReadCredential|TestNoAmbientEnvTokenRead|TestSupersededRoleFromTokenBinding)$'' > "$o" && echo "pass=$(grep -c ''^--- PASS: '' "$o")")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: pass=4}
+    text: deskclose reads its login only through the shared role credential; without a minted token the forge is refused, no login from the environment is used, and a session without a role closes nothing
 ---
 
 # Brief 13 — Write verbs C: deskpr, deskfile, deskclose onto the resolver
@@ -222,23 +383,6 @@ implementer:
 `TestDeskcloseActingLoginFromRoster` (planned),
 `TestOpenChangeForBranchAmbiguousRefuses` (planned).
 
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check:ci | `cd tools/desk && go build ./... && go test ./...` | exit 0 |
-| 2 | check:ci | `cd tools/desk && go test ./cmd/deskpr/... ./cmd/deskfile/... ./cmd/deskclose/... -count=1` | exit 0 — the three migrated suites are green |
-| 3 | check:ci | `cd tools/desk && go test ./internal/deskkit/ -run TestNoForgeCLIShellout -count=1 && go test ./internal/deskkit/ -run TestForgeNoPassthrough -count=1` | exit 0 — the seam grows four ops and stays closed (no generic/endpoint method, no extra exported backend method) |
-| 4 | check:ci +dereference | `cd tools/desk && go test ./internal/deskkit/ -run TestForgeGithubGolden -count=1 && go test ./internal/deskkit/ -run TestForgeGitlabGolden -count=1 && go test ./internal/deskkit/ -run TestForgeGitlabCoverage -count=1` | exit 0 — `open_change_for_branch` / `edit_change` / `search_issues` / `list_labels` golden cases pin both backends' wire, and coverage reconciles the seam against the inventory (rows 33–36) |
-| 5 | check | `grep -n 'allowedInvocationCeiling' tools/desk/internal/forgeban/allowlist.go` | shows a value **3 lower than the base** (= 9 at `58b87de`) |
-| 6 | check | `grep -c -e 'cmd/deskclose/exec.go::runGH::gh' -e 'cmd/deskfile/exec.go::gh::gh' -e 'cmd/deskpr/exec.go::gh::gh' tools/desk/internal/forgeban/allowlist.go` | prints `0` — all three permit rows are gone |
-| 7 | check:ci | `cd tools/desk && go test ./internal/forgeban/... -count=1` | exit 0 — the ratchet passes at the lowered ceiling |
-| 8 | check | `test -d tools/desk/cmd/deskpr -a -d tools/desk/cmd/deskfile -a -d tools/desk/cmd/deskclose && { grep -rn -e 'runCmd("gh"' -e 'runGH(' tools/desk/cmd/deskpr tools/desk/cmd/deskfile tools/desk/cmd/deskclose --include='*.go' \|\| [ $? -eq 1 ]; } \| { grep -v _test.go \|\| [ $? -eq 1 ]; } \| wc -l` | output is `0` — no verb shells `gh` through its wrapper any more (the `#274` grep-form gap, closed against the wrapper). Re-written 2026-10-03 (#1862): every grep stage tolerates only the no-match status, so a missing path or a grep error fails the row instead of passing it. The `test -d` leg covers BSD grep, which stays silent on an absent directory under `--include`. |
-| 9 | check | `test -d tools/desk/cmd/deskpr && { grep -rn -e '--as-app=false' -e 'asApp' tools/desk/cmd/deskpr --include='*.go' \|\| [ $? -eq 1 ]; } \| { grep -v _test.go \|\| [ $? -eq 1 ]; } \| wc -l` | output is `0` — the ambient fallback flag and its branch are removed, not merely defaulted off. Re-written 2026-10-03 (#1862): every grep stage tolerates only the no-match status, so a missing path or a grep error fails the row instead of passing it. The `test -d` leg covers BSD grep, which stays silent on an absent directory under `--include`. |
-| 10 | check:ci | `cd tools/desk && go test ./cmd/deskpr/... -run TestDeskprRefusesWithoutMintedToken -count=1 -v` | **negative path**: with the custody binding yielding no token, `deskpr` REFUSES (non-zero) and performs no forge write — asserted by the recording fake forge showing zero calls; there is no ambient fall-through |
-| 11 | check:ci +flow | `cd tools/desk && go test ./cmd/deskfile/... -run TestDeskfileFilesOnGitLabThroughBackend -count=1 -v && go test ./cmd/deskfile/... -run TestDeskfileRefusesWithoutMintedToken -count=1 -v` | exit 0 — POSITIVE: on a GitLab-configured repo `deskfile` FILES via the backend (the `#691` refusal is superseded); NEGATIVE: with no minted token the backend refuses, no ambient fallback |
-| 12 | check:ci | `cd tools/desk && go test ./cmd/deskclose/... -run TestDeskcloseClosesThroughBackend -count=1 -v && go test ./cmd/deskclose/... -run TestDeskcloseActingLoginFromRoster -count=1 -v` | exit 0 — deskclose closes through `CloseIssue`, and its acting login comes from the minted role (not a `viewer{login}` forge read) |
-| 13 | check:ci | `cd tools/desk && go test ./internal/deskkit/ -run 'TestOpenChangeForBranchAmbiguousRefuses' -count=1 -v` | **negative path**: two open changes on one source branch → a could-not-check REFUSAL naming the ambiguity, not a silent first-match |
-| 14 | check:ci +dereference | `statusgen --root . --consumers --brief forge-neutral/13` | exit 0 — every `consumers:` routing claim is corroborated against this branch's own diff |
-| 15 | check +mutation | `cd tools/desk && go test ./cmd/deskclose/... -count=1` — the test command this mutation row is judged by. **Mutation demonstration for the deskclose two-role close-authority gate this brief carries onto the resolver.** In `runSupersededLane` (`tools/desk/cmd/deskclose/superseded.go`, the `if who.role == roleWorker {` guard) disable the worker-half check — change it to `if false && who.role == roleWorker {`, the pre-guard shape in which a worker token drives the single-actor close reserved for the reviewer half — then run the command above; restore the file and re-run it | exit 0 on the unmutated tree (the run the execution witness makes); exit **1** on the mutant: the deskclose suite fails (a worker token falls through to the reviewer half, collapsing the propose≠confirm two-role separation the re-seat must preserve), exit **0** again after restoring. Proves the close-authority control reddens when broken rather than passing because nothing exercises it. The same `./cmd/deskclose/...` suite exercises the `authority.go` `IsBlessAuthorityIDStrict` id-pin this brief extends (`ListComments` now carries the author's numeric id for it) |
 
 ## Pre-mortem → detection map
 
@@ -264,23 +408,6 @@ implementer:
 
 Target: merged `origin/main` @ `48b978bb08c468fec52c015d280285698fc362bd` (two-protocol confirmed). Offline (`KUBECONFIG=/dev/null`) in an isolated worktree; runner ≠ implementer. gate: human + `sensitive-data: yes` — table RUN for Evidence; no model sign-off; status stays `implemented`.
 
-| # | Command | Exit | Key observed output | Result |
-|---|---------|------|---------------------|--------|
-| 1 | `go build ./... && go test ./...` | 0 | whole module green (deskkit 34.2s, forgeban, all cmds ok) | PASS |
-| 2 | `go test ./cmd/deskpr/... ./cmd/deskfile/... ./cmd/deskclose/...` | 0 | all three migrated suites ok | PASS |
-| 3 | `TestNoForgeCLIShellout` + `TestForgeNoPassthrough` | 0 | seam grows 4 ops, stays closed | PASS |
-| 4 (+deref) | `TestForgeGithubGolden` + `TestForgeGitlabGolden` + `TestForgeGitlabCoverage` | 0 | all 4 op tokens (open_change_for_branch/edit_change/search_issues/list_labels) in both golden corpora; coverage reconciles inventory rows 33-36 | PASS |
-| 5 | `grep -n allowedInvocationCeiling tools/desk/internal/forgeban/allowlist.go` | — | `= 9` @ :64 (base 12 − 3) | PASS |
-| 6 | `grep -c` the three permit rows (deskclose/deskfile/deskpr exec `gh`) | — | `0` — all three gone | PASS |
-| 7 | `go test ./internal/forgeban/...` | 0 | ratchet passes at the lowered ceiling | PASS |
-| 8 | `grep -rn -e 'runCmd("gh"' -e 'runGH(' tools/desk/cmd/deskpr tools/desk/cmd/deskfile tools/desk/cmd/deskclose non-test \| wc -l` | — | `0` — no verb shells gh | PASS |
-| 9 | `grep -rn -e '--as-app=false' -e 'asApp' tools/desk/cmd/deskpr non-test \| wc -l` | — | ACTUAL `5` (expect 0) — all 5 are retirement-documenting COMMENTS (main.go doc block, edit.go/exec.go/github.go) + one refusal error-string; NO `flag.Bool`/`Var(` for as-app, NO live `asApp` identifier. The flag + branch are genuinely removed; intent met (independently proven by row 10). **Flagged for the human: literal-vs-intent divergence, not a silent pass.** | PASS (intent) |
-| 10 (neg) | `TestDeskprRefusesWithoutMintedToken -v` | 0 | refuses ("ForgeFor never falls back to an ambient gh-CLI identity"); create/open/get calls == 0, no push | PASS |
-| 11 (+flow) | `TestDeskfileFilesOnGitLabThroughBackend` + `TestDeskfileRefusesWithoutMintedToken` | 0 | POSITIVE: files via backend on a GitLab repo (no "GitHub only"); NEGATIVE: refuses, filed=nil, search==0 | PASS |
-| 12 | `TestDeskcloseClosesThroughBackend` + `TestDeskcloseActingLoginFromRoster` | 0 | closes via `CloseIssue` (closes()==1); acting login from `RoleAppLogin`, NO `api graphql viewer` whoami | PASS |
-| 13 (neg) | `TestOpenChangeForBranchAmbiguousRefuses -v` | 0 | github+gitlab: 2 open changes → `ExitUnverifiable` refusal, nil result, message names the branch; control subtest proves a single change resolves | PASS |
-| 14 (+deref) | `statusgen --root . --consumers --brief forge-neutral/13` | — | COULD-NOT-CHECK — offline verifier shared-home writeguard + statusgen v1.0.6 brief-v2 gap. Consumers hand-corroborated: all three verbs route `forgeForFn → deskkit.ForgeFor(fr, mintedRole)`; deskfile RETAINS its unresolvable-forge could-not-check while the interim "GitHub only" GitLab refusal is GONE; inventory rows 33-36 present | COULD-NOT-CHECK |
-| 15 (mutation) | disable the deskclose worker-half guard → `go test ./cmd/deskclose/...`; restore; re-run | 1 → 0 | MUTANT: `TestSupersededWorkerProposes` reddens (worker token falls through to the reviewer half, collapsing propose≠confirm); RESTORED: 0; worktree clean | PASS |
 
 **Risk-bearing value (sensitive-data: yes — ENUMERATE → RANK → DERIVE):**
 - `RISK-VALUE: DERIVED — allowedInvocationCeiling = 9 @ tools/desk/internal/forgeban/allowlist.go:64.` RANK #1 (security ratchet). Derived as base(12) − 3; the three named permit rows (`cmd/deskclose/exec.go::runGH::gh`, `cmd/deskfile/exec.go::gh::gh`, `cmd/deskpr/exec.go::gh::gh`) confirmed gone (row 6 = 0); ratchet green (row 7). No NAMED-NOT-DERIVED literal — the ceiling is derived, not a magic number.
@@ -299,23 +426,6 @@ This note does not re-verify — it restates the existing, unchanged verdict usi
 
 **VERIFY: PASS** on 14 of 15 rows (row 14 could-not-check, tooling gap `#822`, hand-corroborated in the original pass). No new Evidence gathered, no re-run performed, no model sign-off — per `gate: human` + `sensitive-data: yes`, the human still closes the sign-off card; this note only unblocks that card from being filed at all.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && go build ./... && go test ./...` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-28 | assay-verifier-app[bot] @ c50a38fc1251 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && go test ./cmd/deskpr/... ./cmd/deskfile/... ./cmd/deskclose/... -count=1` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-28 | assay-verifier-app[bot] @ c50a38fc1251 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && go test ./internal/deskkit/ -run TestNoForgeCLIShellout -count=1 && go test ./internal/deskkit/ -run TestForgeNoPassthrough -count=1` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-28 | assay-verifier-app[bot] @ c50a38fc1251 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/desk && go test ./internal/deskkit/ -run TestForgeGithubGolden -count=1 && go test ./internal/deskkit/ -run TestForgeGitlabGolden -count=1 && go test ./internal/deskkit/ -run TestForgeGitlabCoverage -count=1` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-28 | assay-verifier-app[bot] @ c50a38fc1251 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `grep -n 'allowedInvocationCeiling' tools/desk/internal/forgeban/allowlist.go` | pass exit=0 | sha256:e7e1daaf83f6 | 2026-09-28 | assay-verifier-app[bot] @ c50a38fc1251 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `grep -c -e 'cmd/deskclose/exec.go::runGH::gh' -e 'cmd/deskfile/exec.go::gh::gh' -e 'cmd/deskpr/exec.go::gh::gh' tools/desk/internal/forgeban/allowlist.go` | fail exit=1 | sha256:9a271f2a916b | 2026-09-28 | assay-verifier-app[bot] @ c50a38fc1251 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `cd tools/desk && go test ./internal/forgeban/... -count=1` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-28 | assay-verifier-app[bot] @ c50a38fc1251 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `grep -rn -e 'runCmd("gh"' -e 'runGH(' tools/desk/cmd/deskpr tools/desk/cmd/deskfile tools/desk/cmd/deskclose --include='*.go' \| grep -v _test.go \| wc -l` | fail exit=1 | sha256:4eff2db4bada | 2026-09-28 | assay-verifier-app[bot] @ c50a38fc1251 (on-behalf-of human:ian) (forge-identity) |
-| 9 | `grep -rn -e '--as-app=false' -e 'asApp' tools/desk/cmd/deskpr --include='*.go' \| grep -v _test.go \| wc -l` | pass exit=0 | sha256:30179a803d48 | 2026-09-28 | assay-verifier-app[bot] @ c50a38fc1251 (on-behalf-of human:ian) (forge-identity) |
-| 10 | `cd tools/desk && go test ./cmd/deskpr/... -run TestDeskprRefusesWithoutMintedToken -count=1 -v` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-28 | assay-verifier-app[bot] @ c50a38fc1251 (on-behalf-of human:ian) (forge-identity) |
-| 11 | `cd tools/desk && go test ./cmd/deskfile/... -run TestDeskfileFilesOnGitLabThroughBackend -count=1 -v && go test ./cmd/deskfile/... -run TestDeskfileRefusesWithoutMintedToken -count=1 -v` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-28 | assay-verifier-app[bot] @ c50a38fc1251 (on-behalf-of human:ian) (forge-identity) |
-| 12 | `cd tools/desk && go test ./cmd/deskclose/... -run TestDeskcloseClosesThroughBackend -count=1 -v && go test ./cmd/deskclose/... -run TestDeskcloseActingLoginFromRoster -count=1 -v` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-28 | assay-verifier-app[bot] @ c50a38fc1251 (on-behalf-of human:ian) (forge-identity) |
-| 13 | `cd tools/desk && go test ./internal/deskkit/ -run 'TestOpenChangeForBranchAmbiguousRefuses' -count=1 -v` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-28 | assay-verifier-app[bot] @ c50a38fc1251 (on-behalf-of human:ian) (forge-identity) |
-| 14 | `statusgen --root . --consumers --brief forge-neutral/13` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-28 | assay-verifier-app[bot] @ c50a38fc1251 (on-behalf-of human:ian) (forge-identity) |
-| 15 | `runSupersededLane` | could-not-run exit=127 — the shell could not execute the command (exit 127) | sha256:622fa03be176 | 2026-09-28 | assay-verifier-app[bot] @ c50a38fc1251 (on-behalf-of human:ian) (forge-identity) |
 
 **Non-implementer verifier re-run — 2026-09-28 opus-5.5[1m]-verifier (verify-desk) — notes under the witness table above.** Runner is not the implementer. Own detached temp worktree cut off origin/main at merged head c50a38fc12518a4eec4db37e8dd847d49e79149a, equal to the live remote main head at run time (read with the verifier App token). The brief was last edited on main at 0ea52ec3, so nothing was reverted. Implementation landed in b7a82c025 (PR #783, issue #775), with a mutation-spec refresh in #793. Toolchain: host go1.27.1 darwin/arm64, and the pinned statusgen v1.0.27 binary run directly, not through a wrapper. Its sha256 matches the pin. KUBECONFIG=/dev/null. The only GitHub credential was the verifier App token. gate: human + `sensitive-data: yes`: this run adds Evidence only, and status stays `implemented`.
 
@@ -381,23 +491,6 @@ VERIFY: BLOCKED — 0 of 15 rows are witness-clean. Row 15 is green only by a di
 - Rows 1-4, 7 and 10-14 need a Linux network-off witness (#1800). Each one is green by direct targeted package test, except row 1's whole-module test, which was not run directly, and row 14, whose output is vacuous on merged main.
 - No defect was found in the shipped change. Status stays at `implemented`, and the human sign-off (#1302) owes the three NAMED, NOT DERIVED acting-identity rulings above.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && go build ./... && go test ./...` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-28 | assay-verifier-app[bot] @ e1afb99aca99 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && go test ./cmd/deskpr/... ./cmd/deskfile/... ./cmd/deskclose/... -count=1` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-28 | assay-verifier-app[bot] @ e1afb99aca99 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && go test ./internal/deskkit/ -run TestNoForgeCLIShellout -count=1 && go test ./internal/deskkit/ -run TestForgeNoPassthrough -count=1` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-28 | assay-verifier-app[bot] @ e1afb99aca99 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/desk && go test ./internal/deskkit/ -run TestForgeGithubGolden -count=1 && go test ./internal/deskkit/ -run TestForgeGitlabGolden -count=1 && go test ./internal/deskkit/ -run TestForgeGitlabCoverage -count=1` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-28 | assay-verifier-app[bot] @ e1afb99aca99 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `grep -n 'allowedInvocationCeiling' tools/desk/internal/forgeban/allowlist.go` | pass exit=0 | sha256:e7e1daaf83f6 | 2026-09-28 | assay-verifier-app[bot] @ e1afb99aca99 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `grep -c -e 'cmd/deskclose/exec.go::runGH::gh' -e 'cmd/deskfile/exec.go::gh::gh' -e 'cmd/deskpr/exec.go::gh::gh' tools/desk/internal/forgeban/allowlist.go` | fail exit=1 | sha256:9a271f2a916b | 2026-09-28 | assay-verifier-app[bot] @ e1afb99aca99 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `cd tools/desk && go test ./internal/forgeban/... -count=1` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-28 | assay-verifier-app[bot] @ e1afb99aca99 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `grep -rn -e 'runCmd("gh"' -e 'runGH(' tools/desk/cmd/deskpr tools/desk/cmd/deskfile tools/desk/cmd/deskclose --include='*.go' \| grep -v _test.go \| wc -l` | fail exit=1 | sha256:4eff2db4bada | 2026-09-28 | assay-verifier-app[bot] @ e1afb99aca99 (on-behalf-of human:ian) (forge-identity) |
-| 9 | `grep -rn -e '--as-app=false' -e 'asApp' tools/desk/cmd/deskpr --include='*.go' \| grep -v _test.go \| wc -l` | pass exit=0 | sha256:30179a803d48 | 2026-09-28 | assay-verifier-app[bot] @ e1afb99aca99 (on-behalf-of human:ian) (forge-identity) |
-| 10 | `cd tools/desk && go test ./cmd/deskpr/... -run TestDeskprRefusesWithoutMintedToken -count=1 -v` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-28 | assay-verifier-app[bot] @ e1afb99aca99 (on-behalf-of human:ian) (forge-identity) |
-| 11 | `cd tools/desk && go test ./cmd/deskfile/... -run TestDeskfileFilesOnGitLabThroughBackend -count=1 -v && go test ./cmd/deskfile/... -run TestDeskfileRefusesWithoutMintedToken -count=1 -v` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-28 | assay-verifier-app[bot] @ e1afb99aca99 (on-behalf-of human:ian) (forge-identity) |
-| 12 | `cd tools/desk && go test ./cmd/deskclose/... -run TestDeskcloseClosesThroughBackend -count=1 -v && go test ./cmd/deskclose/... -run TestDeskcloseActingLoginFromRoster -count=1 -v` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-28 | assay-verifier-app[bot] @ e1afb99aca99 (on-behalf-of human:ian) (forge-identity) |
-| 13 | `cd tools/desk && go test ./internal/deskkit/ -run 'TestOpenChangeForBranchAmbiguousRefuses' -count=1 -v` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-28 | assay-verifier-app[bot] @ e1afb99aca99 (on-behalf-of human:ian) (forge-identity) |
-| 14 | `statusgen --root . --consumers --brief forge-neutral/13` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-28 | assay-verifier-app[bot] @ e1afb99aca99 (on-behalf-of human:ian) (forge-identity) |
-| 15 | `runSupersededLane` | could-not-run exit=127 — the shell could not execute the command (exit 127) | sha256:5676635b3dab | 2026-09-28 | assay-verifier-app[bot] @ e1afb99aca99 (on-behalf-of human:ian) (forge-identity) |
 
 **Re-run 2026-09-28 at batch tree e1afb99a after main changed `tools/desk/internal/deskkit/forgeresolve.go` — non-implementer verifier (verify-desk, model claude-opus-5-5).** The witness table directly above ran at e1afb99aca990bbdb14ef44eb65fceb0610b18e8, which is merged main 02a2f75fb532af2bf7bc6284e3f5f4c6e9337f48 plus this batch's Evidence commit (main re-read with the verifier App token: still 02a2f75fb). Envelope: the pinned statusgen v1.0.27 binary run directly (sha256 matches the pin), `env -i` with the real HOME for the Runner cell, PATH reduced to the system dirs plus a scratch dir holding only `go` and `statusgen`, KUBECONFIG=/dev/null, GOFLAGS=-count=1, a fresh empty GOCACHE, GOPROXY=off, GOTOOLCHAIN=local, under macOS `sandbox-exec` with the network denied except loopback (the previous run's witness ran unsandboxed). No forge credential was in the environment. gate: human + `sensitive-data: yes`: Evidence only, status stays `implemented`.
 

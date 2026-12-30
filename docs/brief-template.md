@@ -26,12 +26,8 @@ id: <uuid>                          # minted ONCE at authoring, never reused —
                                     # it: a uuid added later is a uuid with no history.
 supersedes: []                      # object lineage: the briefs this one splits or re-baselines.
                                     # RESERVED, optional; --lint validates shape only.
-version: 1                          # this brief's own revision. Bump on EVERY edit to Task or Verify
-                                    # after first dispatch (re-baselines bump it); --lint PROBLEMs a
-                                    # Task/Verify diff whose version did not change. Evidence and
-                                    # witness rows record the version they ran against — a witness for
-                                    # an older version renders `unknown (witness for vN, brief is vM)`,
-                                    # never `verified`.
+version: 1                          # this brief's own revision. Bump on EVERY edit to the task or the checks
+                                    # after first dispatch (re-baselines bump it).
 title: <one line>
 wave: <int>                         # 0 = no dependencies; N = depends only on briefs in waves < N.
 depends: []                         # typed IDs only: ["<stream>:<NN>", ...] (elided or fuller forms).
@@ -41,6 +37,16 @@ effort: S | M | L                   # scheduling + execution tier. S may run inl
 gate: model | human                 # DERIVED, not chosen: any risk answer `yes` => human; all four `no` => model.
 risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}   # record all four answers; the gate is their conclusion.
 issues: []                          # tracker IDs this brief closes (optional).
+files: []                           # REQUIRED. What the work may change: files, folders (ending in /) or patterns.
+                                    # Whether the brief touches a risk path is read from here.
+checks:                             # REQUIRED. What shows that the work is done; see "The checks" below.
+  - id: "1"                         # its results are filed under this name: never reuse or renumber one
+    class: ci                       # ci | host | service | cluster | model | human
+    run: <literal command a non-implementer can run>
+    expect:                         # all of them must hold; nothing in `text` decides anything
+      - {kind: exit, op: "==", value: "0"}
+      - {kind: output, op: contains, value: "<literal>"}
+    text: <for people: what this check shows>
 schema: brief-v2                    # required on every brief in a v2 tree — an old pinned statusgen
                                     # REFUSES a v2 tree instead of silently ignoring it (fail-closed).
 blocked-by: env                     # OPTIONAL, and `env` is the ONLY accepted value (anything else fails --lint).
@@ -82,20 +88,18 @@ sources: []                         # provenance: scoping doc / finding IDs / in
 # consumers: []                     # OPTIONAL — required only when this brief changes a SHARED VALUE (brief-rules.md rule 9).
 #                                   # Each item: "<path-or-component>: fixed-here | follow-up <stream>/<NN> | out-of-scope (<why>)".
 #                                   # Every entry is CORROBORATED against the branch diff by `statusgen --consumers`, which exits 1
-#                                   # on a claim the diff contradicts — so add the Verify row below that runs it, and put the part
-#                                   # no diff can settle (out-of-scope judgements, out-of-repo paths) in that row's Expect column.
+#                                   # on a claim the diff contradicts — so add a check that runs it, and put the part
+#                                   # no diff can settle (out-of-scope judgements, out-of-repo paths) in a check of class human or model.
 #                                   # A site naming a SET (glob/braces) claims the whole set; a directory site matches its contents;
 #                                   # entries unchanged since the merge-base belong to the branch that wrote them and read UNCHECKED.
 # Deliberately NO `status:` key — a frontmatter status would be a cache of GitHub state committed
-# to git, and a cache is what the phantom rows were; the lifecycle cell is DERIVED from witnesses
+# to git, and a cache is what the phantom rows were; the state is DERIVED from the records
 # (brief-rules.md rule 30), never asserted. There is no sidecar status file either, same reason.
 ---
 
 # Brief <NN> — <title>
 
 ## Context
-files: <exact paths the implementer touches — no repo exploration should be needed>
-inputs: <OPTIONAL — literal repo-relative files/dirs (dir ends in /) the Verify Commands read; narrows a v2 witness's scope. Omit for whole-tree. No globs.>
 facts: <the 3-5 project facts required to execute — key: value, no narrative>
 design-fit:                         # REQUIRED on every NEW brief (spec/brief-v1.md §4.1); legacy briefs are not back-filled.
   owner: statusgen/evaluation/eligibility.go   # example — the ONE module that owns the meaning this brief touches, or n/a
@@ -105,7 +109,7 @@ design-fit:                         # REQUIRED on every NEW brief (spec/brief-v1
   why-add: n/a                      # REQUIRED when any delta is positive: why it cannot live in the owner,
                                     # and what removal was considered instead; n/a otherwise
 # Retiring a control at a trust boundary names the layer still refusing the same threat, with a
-# Verify row proving it with the retired layer absent (spec/brief-v1.md §4.1, design-fit rule 2).
+# check proving it with the retired layer absent (spec/brief-v1.md §4.1, design-fit rule 2).
 # If this brief changes a SHARED VALUE (a party/identity, env-var name, config key, a
 # field's meaning, a wire/JSON format, a default — anything another component reads),
 # fill the consumers: frontmatter field above — grep for every reader and route each one.
@@ -123,103 +127,60 @@ design-fit:                         # REQUIRED on every NEW brief (spec/brief-v1
 ## Task
 <what to build/change — explicit steps. A brief is a contract, not a step-by-step plan;
 keep it to scope + intent, not a keystroke script.>
-
-## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | <literal command a non-implementer can run> | exit 0; output contains "<literal>" |
-# OPTIONAL `id` / `target` per row (RESERVED under brief-v2; --lint validates shape only):
-# `id` (`v1`, `v2`, …) names the row so a witness points at THE row it ran; `target` names
-# the verify substrate when it is not this repo's tree (a sibling repo, a live cluster) —
-# the could-not-check-by-design class becomes a field instead of a NOTICE.
-# OPTIONAL `Class` column (`<stream>/NN`; the row-classes spec lives with that stream's
-# design docs in the authoring repo and is staged separately).
-# A table may declare each row's CLASS so the verdict lane can route it — add a `Class`
-# column right after `#`:  | # | Class | Command | Expect |
-#   - check:ci   HERMETIC: tree-only, no environment beyond the checkout. CI re-executes it
-#                network-off and refuses the verdict on mismatch. Prefer this for rows that
-#                CAN be hermetic (unit tests, a lint over the tree, a signature check).
-#   - check      DETERMINISTIC but ENV-BOUND: needs a live PEM, a real queue, a tool on PATH.
-#                A runner executes it; CI skips it (its verdict rests on authorship+signature).
-#   - gate:model / gate:human  JUDGMENT rows a model / a human reads and decides. gate:human
-#                stays on the verify-gate issue pair, outside the transcription lane.
-# A table WITHOUT a Class column is legacy: every row is treated as `check`. Nothing is forced.
-# OPTIONAL `Shell` column (issue #1424): declare the shell a row runs under — add a `Shell`
-# column, e.g. | # | Shell | Command | Expect |. Values sh (POSIX bash, the DEFAULT when the
-# column is absent or the cell is empty) / cmd (Windows cmd.exe) / pwsh (PowerShell). Use it for
-# a native-Windows row (e.g. `findstr /c:"…" a\b.md`) that only works under cmd, not bash. A
-# cmd/pwsh row on a non-Windows runner is could-not-run (never fail); an unknown marker is a
-# `statusgen --lint` PROBLEM. The shell is never guessed from the command text.
-# AUTHORING: prefer `grep -F` and forward-slash paths for portable checks. Native Windows
-# syntax MUST have explicit `cmd` or `pwsh` in the Shell cell from the first draft; never
-# leave `findstr /c:"…" a\b.md` on implicit sh. Evidence-only edits cannot change the shell.
-# OPTIONAL `Env` column (issue #6065): WHERE a row runs, so a non-implementer knows where to
-# witness it — | # | Class | Env | Command | Expect |. Values: tree (the checkout alone,
-# network-off: what CI re-executes) / host or host:<name> (the witness's own machine) /
-# service:<name> (a NAMED NON-PRODUCTION instance — a database, an API, a staging deployment —
-# described in ## Context) / cluster:<name> (a live cluster, the pod runner). Add it whenever a
-# row needs more than the checkout. `statusgen --lint` PROBLEMs a check:ci row naming anything
-# but tree, an env-bound check / check:cluster row with an empty Env, a non-tree Env in a table
-# with no Class column (legacy rows are CI re-executed), and any Env outside this grammar.
-# DECLARED NAMES (desk-containers/35): a service:<name> cell may carry the cell dev-env names the
-# row needs, service:<name>:<NAME>[,<NAME>…] — e.g. service:pg-local:DEVENV_PGHOST,DEVENV_PGPORT.
-# A row that declares none receives none. Names match DEVENV_[A-Z0-9_]+ (from the dev-env file)
-# or ASSAY_TEST_[A-Z0-9_]+ (a test-service name the verifier's run supplies, never from the file;
-# never ASSAY_TEST_DOCKER_*), and nothing else (deny by default); pass each one to its tool
-# explicitly in the Command (PGHOST="$DEVENV_PGHOST" psql …). The lint PROBLEMs a malformed or
-# duplicate name, a name outside the allow-list (naming its class: PATH, a loader, interpreter
-# or tool-configuration variable, SSH_AUTH_SOCK, any other ASSAY_*; an ASSAY_TEST_DOCKER_* name
-# as a container engine), and names on any kind but service. The file itself:
-# containers/secrets.md §4.5.
-# (The frontmatter `target` above stays reserved and unenforced; Env is the enforced per-row field.)
-# SCRIPTED rows: a check:ci / check row may be a reviewed script instead of an inline command —
-#   docs/streams/<stream>/verify.d/brief-NN/row-K.sh  (executable, exit 0 = PASS)
-# and then the row's Command cell IS that script path. The reviewer who approves the brief
-# approves the script. An unknown class, or a scripted row whose script is missing/not +x on a
-# non-todo brief, is a `statusgen --lint` PROBLEM.
-# For PROSE deliverables (docs, articles) the Verify table is a PRESENCE gate, not a
-# quality gate: it checks required elements exist (a file, a section, a token). State that
-# honestly here — quality is owned by the human review gate. Posing grep rows as quality DoD is checkmark-DoD.
-# DEREFERENCING vs PRESENCE rows (brief-rules.md rule 43) — two different things that both
-# look like an ordinary Verify row:
-#   - PRESENCE/formatting: `grep -c`, `wc -w`, "section exists" — proves the doc is well-formed.
-#     Cannot fail on a wrong-but-well-formed doc: a confident falsehood in the right section, at
-#     the right length, passes exactly like the truth would.
-#   - DEREFERENCING: fetch a link and check what it actually serves; run a documented command
-#     and compare its real output/exit code to the specific claim made in the doc; check a
-#     documented ID against the live system it names. CAN fail on a wrong-but-well-formed doc.
-# If this brief's deliverable makes a checkable factual claim (a setup/config guide, a market
-# or competitive analysis, a spec — anything asserting "X is true" a reader could act on), at
-# least ONE Verify row MUST dereference something, not just count it. Triggering evidence: a
-# Verify table built entirely of grep-presence rows passed 8/8 on a guide that was factually
-# wrong in 4 places, one load-bearing (`<stream>/NN`); the sibling failure mode is a
-# citation link left unresolved (`<stream>/NN`). Skip this only for genuinely
-# presence-only content with no factual claim to dereference (a docs reformat, a template
-# scaffold). This is a different axis from the row-runner rules (brief-rules.md 25-29): those
-# read the command text and are linted; this one is a judgement call and is not.
-# If this brief changes a shared value, add a FLOW-level row: not "the changed site behaves"
-# but "the cross-component flow that depends on this value still completes end-to-end."
-# For same-repository post-merge corroboration, first test the delivered behavior, then run
-# `statusgen --root . --consumers --brief <stream>/<NN> --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"`.
-# Assert exact summary counts. Name each UNCHECKED entry in Expect for the reviewer.
-# verifyrun --fail-first --delivering-commit <landed-sha> supplies both IDs on both runs.
-# Label a branch-only check pre-merge and pin its --base. See brief-rules.md rule 9.
-# If this brief adds a CHECK or guard, add a MUTATION-TEST row (brief-rules.md rule 16):
-# revert the fix or break the guarded thing, confirm the check goes RED.
-# If this brief touches a shared lister/flag/query, add a NEIGHBOUR row (brief-rules.md rule 17):
-# one row exercises the adjacent consumer of the shared code path, not the deliverable.
-
-## Evidence
-<!-- appended at implementation time: one row per Verify item —
-     (command, exit code, output line(s) or hash, date, runner). Witness rows record
-     the brief `version:` they ran against.
-     The `verified` status in the stream README requires this section filled
-     by someone who did NOT implement. -->
-
-## Review
-Gate: <model|human> (from frontmatter). Reviewer records verdict + date in the stream
-README table. Human gate is MANDATORY when any risk answer is yes.
 ```
+
+## The checks
+
+A brief has no `## Verify`, `## Evidence` or `## Review` section. Its checks are in the frontmatter,
+and every run, review and approval is a small file that statusgen writes under
+`docs/streams/<stream>/records/`. Nobody types a result, a date or a runner into a brief. A brief
+that still has these tables is read as it is until its repository is converted
+(`statusgen migrate records-v1`).
+
+**`class` says who answers a check, or where it must run.** Prefer `ci`.
+
+| Class | Meaning |
+|---|---|
+| `ci` | The checkout is enough: no network, no other tool than the ones the image has. Unit tests, a lint over the tree, a signature check. |
+| `host`, `host:<name>` in `env` | The verifier's own machine: a real queue, a key, a tool on `PATH`. |
+| `service` | A named instance that is not production, described in `## Context`. `env: service:<name>:<NAME>,<NAME>` also names the variables it hands over. Names match `DEVENV_[A-Z0-9_]+` or `ASSAY_TEST_[A-Z0-9_]+`, and nothing else gets through (never `ASSAY_TEST_DOCKER_*`); pass each one on in `run`: `PGHOST="$DEVENV_PGHOST" psql …`. See containers/secrets.md §4.5. |
+| `cluster` | A live cluster, by the pod runner. |
+| `model` | A model reads the code and answers the question in `target`, with a place in the code. |
+| `human` | A person answers the question in `target`, on the sign-off card. |
+
+**`expect` decides.** Each entry compares one thing: `kind` is `exit`, `stdout`, `stderr`, `output`,
+`lines`, `jsonpath`, `digest` or `compare`; `op` is `==`, `>=`, `<=`, `contains`, `excludes` or
+`regex`. `{kind: exit, op: unknown, value: "2"}` names an exit code by which the command says that it could
+not look; that is neither a pass nor a failure. `text` is for people and never decides a result.
+
+**More keys.** `tags` says what kind of proof it is (`mutation`, `flow`, `dereference`, `neighbour`,
+`risk-bearing`), or the shell when it is not bash (`shell:cmd`, `shell:pwsh`): Windows syntax such as
+`findstr /c:"…" a\b.md` needs one from the first draft, and the shell is never guessed. `repos` lists
+repositories it reads beside this one, and `in` the one it starts in. `needs` lists what the runner
+must grant (`forge`, `cluster`, `database`, `containers`, `network`). `timeout` allows more time than usual.
+
+**A long command goes into a script** that the reviewer of the brief approves with it, such as
+`docs/streams/<stream>/verify.d/brief-NN/check-K.sh`, executable, exit 0 for a pass.
+
+**Which checks a brief needs:**
+
+- For prose the checks only show that something is there: a file, a section, a word. Say so. Quality is
+  the review's business. A grep that is sold as proof of quality is no proof.
+- A document that claims facts (a setup guide, an analysis, a spec) needs at least one check that
+  can fail on a well-written wrong claim: fetch the link and look at what it serves, run the documented
+  command and compare its real output, look the ID up in the system it names. Tag it `dereference`.
+  Triggering evidence: a table of grep rows passed 8 of 8 on a guide that was wrong in 4 places.
+- A brief that changes a shared value needs a check of the whole flow that depends on it (`flow`),
+  and one that runs `statusgen --root . --consumers --brief <stream>/<NN> --delivery
+  "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"`, with the exact counts in `expect`.
+  The runner supplies both variables. See brief-rules.md rule 9.
+- A brief that adds a check or a guard needs one that breaks the guarded thing and sees it go red
+  (`mutation`, brief-rules.md rule 16).
+- A brief that touches a shared lister, flag or query needs one that uses its neighbour (`neighbour`,
+  rule 17).
+
+After the delivery a changed check needs the approval of somebody else (`docs/protected-paths.md`), and it runs again:
+`statusgen check-change <stream>/<NN> --reason <id>="<why>"`.
 
 ## Notes on filling it in
 
@@ -228,22 +189,22 @@ README table. Human gate is MANDATORY when any risk answer is yes.
   the full four-segment form; references may elide leading segments (each omitted prefix
   means "same as the declaring brief").
 - **`version` is the brief's own revision counter**, not the schema's: `schema` names the
-  contract the file is written against, `version` counts edits to the contract's
-  observable surface (Task/Verify) after first dispatch. Witnesses record the version
-  they ran against, so a stale witness reads as `unknown`, never as `verified`.
+  contract the file is written against, `version` counts edits to the task and the checks
+  after first dispatch. A run counts for the check as it was worded then, so a changed check
+  has to run again.
 - **`id`/`supersedes`/`gates`/`feathers` are RESERVED keys**: parsed, type-checked, and
   lint-validated under brief-v2, but nothing gates on them yet — that behaviour is the
   graph stream's (see `docs/dependency-graph-design.md`). Reserve cheap now over
   retrofit expensive later; do mint `id` at authoring.
 - **The lifecycle cell is never a frontmatter field** — the board derives it from
-  witnesses (brief-rules.md rule 30); see the note at the foot of the template block.
+  the records (brief-rules.md rule 30); see the note at the foot of the template block.
 - **`wave`** is derivable from `depends` (max dependency wave + 1) — keep them consistent.
 - **`gate` is a conclusion, not an opinion**: compute it from the four `risk` answers.
 - **`sources`** must name at least one origin (scoping doc, finding `F-NN`, intake `I-NN`),
   or no one can tell why the work exists or whether it is still needed.
-- **Verify rows must be runnable by someone who did not do the work** — a row with no
-  literal command and no expected exit/output is a hope, not a check.
+- **A check must be runnable by someone who did not do the work** — one with no
+  literal command and no expected exit or output is a hope, not a check.
 - **The authoring act has its own rules**: `mistake-proofing.md`'s B1-B10 bind
-  alongside `brief-rules.md`. Two to run before dispatch — the pre-mortem mapped to Verify
-  rows (**B5**) and the negative control that confirms this table goes red on a
+  alongside `brief-rules.md`. Two to run before dispatch — the pre-mortem mapped to
+  checks (**B5**) and the negative control that confirms these checks go red on a
   wrong-but-plausible deliverable (**B6**).

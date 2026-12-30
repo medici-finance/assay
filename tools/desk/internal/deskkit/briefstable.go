@@ -3,7 +3,7 @@ package deskkit
 // briefstable.go: the generated Briefs table of a stream README, shared by the
 // row-scoped landing (deskevidence) and verifier admission at Evidence time.
 // Both bind the same property: only the named rows' lifecycle cells change.
-// The markers are statusgen's own convention (statusgen/readmetable.go, a
+// The markers are statusgen's own convention (statusgen/tree, a
 // separate module); deskevidence's TestRowScopeMarkersMatchStatusgen pins them.
 
 import (

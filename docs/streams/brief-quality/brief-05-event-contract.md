@@ -23,6 +23,31 @@ sources: ["docs/streams/brief-quality/spec.md", "freshness-checked 2026-09-26 @ 
 exec-tier: "strong"
 exec-tier-why: "Cross-contract design and attribution errors can survive happy-path tests."
 outcome: "none"
+files:
+    - qualgen/briefquality/events.go
+    - qualgen/briefquality/store.go
+    - qualgen/briefquality/events_test.go
+    - qualgen/briefquality/testdata/
+    - qualgen/telemetry/source.go
+checks:
+  - id: "1"
+    class: host
+    run: 'cd qualgen && go test -run ''^TestBriefQualityEventMissingRejected$'' -v ./briefquality/... > "${TMPDIR:-/tmp}/bq05a1.out" 2>&1 && grep -q -F -- ''--- PASS: TestBriefQualityEventMissingRejected'' "${TMPDIR:-/tmp}/bq05a1.out" && go test -run ''^TestBriefQualityEventConflictingIncomplete$'' -v ./briefquality/... > "${TMPDIR:-/tmp}/bq05a2.out" 2>&1 && grep -q -F -- ''--- PASS: TestBriefQualityEventConflictingIncomplete'' "${TMPDIR:-/tmp}/bq05a2.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a missing test fails the row instead of passing vacuously
+  - id: "2"
+    class: host
+    run: 'cd qualgen && go test -race -run ''^TestBriefQualityEventConcurrentWritersRetainUnique$'' -v ./briefquality/... > "${TMPDIR:-/tmp}/bq05b.out" 2>&1 && grep -q -F -- ''--- PASS: TestBriefQualityEventConcurrentWritersRetainUnique'' "${TMPDIR:-/tmp}/bq05b.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a missing test fails the row instead of passing vacuously
+  - id: "90"
+    class: host
+    run: statusgen --root . --consumers --brief brief-quality/05
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: on the implementation branch after dispositions are updated to match the actual diff; inherited/out-of-scope claims remain explicitly unchecked
 ---
 
 # Brief 05 — Add portable brief-quality events and immutable snapshots
@@ -59,11 +84,6 @@ layering: Extend existing tools; pure assessment/reduction rules in qualgen/brie
 
 Run from the repository root unless the command changes directory. Proposed test names are deliverables, not claims that tests exist today. Doc-only checks establish presence; review owns semantic adequacy.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check | `cd qualgen && go test -run '^TestBriefQualityEventMissingRejected$' -v ./briefquality/... > "${TMPDIR:-/tmp}/bq05a1.out" 2>&1 && grep -q -F -- '--- PASS: TestBriefQualityEventMissingRejected' "${TMPDIR:-/tmp}/bq05a1.out" && go test -run '^TestBriefQualityEventConflictingIncomplete$' -v ./briefquality/... > "${TMPDIR:-/tmp}/bq05a2.out" 2>&1 && grep -q -F -- '--- PASS: TestBriefQualityEventConflictingIncomplete' "${TMPDIR:-/tmp}/bq05a2.out"` | exit 0; a missing test fails the row instead of passing vacuously |
-| 2 | check | `cd qualgen && go test -race -run '^TestBriefQualityEventConcurrentWritersRetainUnique$' -v ./briefquality/... > "${TMPDIR:-/tmp}/bq05b.out" 2>&1 && grep -q -F -- '--- PASS: TestBriefQualityEventConcurrentWritersRetainUnique' "${TMPDIR:-/tmp}/bq05b.out"` | exit 0; a missing test fails the row instead of passing vacuously |
-| 90 | check | `statusgen --root . --consumers --brief brief-quality/05` | exit 0 on the implementation branch after dispositions are updated to match the actual diff; inherited/out-of-scope claims remain explicitly unchecked |
 
 ## Pre-mortem
 
