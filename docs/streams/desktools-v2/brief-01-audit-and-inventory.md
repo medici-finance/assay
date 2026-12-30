@@ -74,13 +74,10 @@ checks:
       T=$(mktemp -d) || exit 3
       trap 'rm -rf "$T"' 0
       git archive "$C" tools/desk statusgen | tar -x -C "$T" || exit 3
-      n=0; bad=0
-      for r in $(grep -oE -e 'tools/desk/[A-Za-z0-9_./-]+\.go:[0-9]+' -e 'statusgen/[A-Za-z0-9_./-]+\.go:[0-9]+' "$I"); do
-        n=$((n+1))
-        test -f "$T/${r%%:*}" && test "$(wc -l < "$T/${r%%:*}")" -ge "${r##*:}" || { bad=$((bad+1)); echo "unresolved: $r"; }
-      done
-      echo "cited=$n unresolved=$bad"
-      test "$n" -ge 1 && test "$bad" -eq 0
+      grep -oE -e 'tools/desk/[A-Za-z0-9_./-]+\.go:[0-9]+' -e 'statusgen/[A-Za-z0-9_./-]+\.go:[0-9]+' "$I" | awk -F: -v T="$T" '
+        !($1 in lines) { f = T "/" $1; k = 0; while ((getline x < f) > 0) k++; close(f); lines[$1] = k }
+        { n++; if ($2 < 1 || $2 > lines[$1]) { bad++; print "unresolved: " $0 } }
+        END { print "cited=" n+0 " unresolved=" bad+0; exit !(n > 0 && bad == 0) }'
     expect:
       - {kind: exit, op: ==, value: "0"}
       - {kind: exit, op: unknown, value: "3"}
