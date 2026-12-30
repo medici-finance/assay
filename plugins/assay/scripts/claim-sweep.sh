@@ -7,8 +7,10 @@
 # a command that anyone can run again. Run --help for the contract.
 #
 # Needs bash 3.2 or later, git, a POSIX awk, tr, cat, and sha256sum or shasum.
-# Read-only and offline: it writes no file, and every git call runs with
-# GIT_OPTIONAL_LOCKS=0, so it never takes the index lock of the tree it reads.
+# Offline, and it writes no file: every git call runs with GIT_OPTIONAL_LOCKS=0,
+# so it never takes the index lock of the tree it reads. One command it does not
+# choose can run: git diff applies a clean filter that your own git configuration
+# defines, if the tree's attributes select it. The tree cannot define one.
 #
 # Three states. Exit 0 = no normalised match, 1 = at least one hit, 2 = could
 # not check. Results are held back until the whole sweep has finished, so an
@@ -37,15 +39,20 @@ Looks for each PATTERN, a fixed string, in every tracked file of a git tree.
                          copy by accident, not a hostile one.
   -h, --help             print this text.
 
-Text and patterns are normalised the same way: leading whitespace and leading
-// # > * -- ; markers are stripped from each line, lines are joined with one
-space, and each run of whitespace becomes one space. Bidirectional controls and
-invisible code points are deleted from the text. A pattern that holds a control
-byte, one of those code points or malformed UTF-8 is refused.
+Text and patterns are normalised the same way: lines are joined with one space,
+each run of whitespace becomes one space, and any of / # > * - ; at the start of
+a word is dropped. A claim is therefore found wherever its lines break between
+words, but --force and force, or /tmp and tmp, count as the same word: read the
+hits. Bidirectional controls and invisible code points are deleted from the text.
+A pattern that holds a control byte, one of those code points or malformed UTF-8
+is refused.
 
-Known misses: a non-breaking space, or emphasis markers (* _ `) inside the
-claim, are not normalised; pass that spelling as a pattern of its own. Symlinks,
-submodules, untracked files and binary files are not swept.
+Known misses: a non-breaking space; emphasis markers (* _ `) other than * at the
+start of a word; a line break inside a word, as after a hyphen; and anything else
+between two lines of the claim, such as a | or <!-- at the start of a line or the
+quotes of a string split over lines. Pass such a spelling, or a part of the claim
+that lies on one line, as a pattern of its own. Symlinks, submodules, untracked
+files and binary files are not swept.
 
 Exit: 0 no normalised match (never proof that the claim is gone), 1 at least one
 hit, 2 could not check.
@@ -131,14 +138,18 @@ function esc(s,  n, i, k, b, x, cp, need, lo, hi, out) {
   }
   return out
 }
-# norm(s): one line, with hidden code points, leading markers and whitespace
-# runs removed.
+# norm(s): one line, with hidden code points, whitespace runs and the markers at
+# the start of each word removed. Word by word, never only at the start of the
+# line: the text and the pattern break their lines in different places, so a rule
+# that looked at the line start would treat the same word in two ways. Single
+# characters, not // and --, so that a pattern cut off inside a marker still fits.
 function norm(s) {
   if (s ~ /[\200-\377]/)
     gsub(/(\302\255|\330\234|\342\200[\213-\217\252-\256]|\342\201[\240-\244\246-\251]|\357\273\277|\363\240[\200\201][\200-\277])/, "", s)
-  sub(/^([ \t\r\v\f]|\/\/|#|>|\*|--|;)+/, "", s)
+  s = " " s
   gsub(/[ \t\r\v\f]+/, " ", s)
-  return s
+  gsub(/ [\/#>*;-][ \/#>*;-]*/, " ", s)
+  return substr(s, 2)
 }
 # sweep(path, label): one file, as one long line held in a window just wide
 # enough for the longest pattern. Offsets are counted from the start of the file.
@@ -182,6 +193,7 @@ BEGIN {
       esc(s)
       if (UNSAFE) { print "pattern " (i - 1) " holds a control byte, a display control, an invisible code point or malformed UTF-8"; exit 3 }
       s = norm(s)
+      sub(/ $/, "", s)                         # the text may end before that space
       if (s == "") { print "pattern " (i - 1) " is empty once markers and whitespace are stripped"; exit 3 }
       print s
     }
@@ -364,6 +376,8 @@ sweep_nul() {
 }
 # behind_link PATH: some parent directory of PATH is a symlink, so opening PATH
 # could leave the tree. git lists files by directory, so one answer is kept.
+# A parent that cannot be searched makes every file under it look deleted, so it
+# ends the sweep here.
 last_dir=""; last_link=1
 behind_link() {
   local dir rest at=""
@@ -373,28 +387,34 @@ behind_link() {
   while [ -n "$rest" ]; do
     at=$at${rest%%/*}; rest=${rest#*/}
     if [ -L "$at" ]; then last_link=0; break; fi
+    [ ! -d "$at" ] || [ -x "$at" ] || die 'a directory that holds a tracked file cannot be searched'
     at=$at/
   done
   return "$last_link"
 }
 
-# The last record is git's exit status. Its leading slash keeps it apart from
-# any path git lists.
+# Each record is a one-letter tag, a space and a path; S marks a path that a
+# sparse checkout leaves out. The last record is git's exit status, and its
+# leading slash keeps it apart from any tag.
 listed=""; prev=""
 while IFS= read -r -d '' f <&3; do
   case $f in /rc=*) listed=${f#/rc=}; continue ;; esac
+  tag=${f%% *}; f=${f#* }
   [ "$f" != "$prev" ] || continue             # an unmerged path is listed per stage
   prev=$f
   if behind_link "$f"; then irregular=$((irregular + 1)); missing=1; continue; fi
   if [ -L "$f" ] || [ ! -f "$f" ]; then
     irregular=$((irregular + 1))
-    [ -e "$f" ] || [ -L "$f" ] || missing=1
+    if [ ! -e "$f" ] && [ ! -L "$f" ]; then
+      [ "$tag" != S ] || die 'a sparse checkout leaves out a tracked file'
+      missing=1
+    fi
     continue
   fi
   [ -r "$f" ] || die 'a tracked file cannot be read'
   batch[nbatch]=./$f; nbatch=$((nbatch + 1)); batch_len=$((batch_len + ${#f} + 3))
   if [ "$nbatch" -ge 500 ] || [ "$batch_len" -ge 60000 ]; then flush; fi
-done 3< <(git ls-files -z 2>/dev/null; printf '/rc=%s\0' "$?")
+done 3< <(git ls-files -z -t 2>/dev/null; printf '/rc=%s\0' "$?")
 [ "$listed" = 0 ] || die 'git ls-files failed'
 flush
 [ "$scanned" -gt 0 ] || die 'zero files were scanned'

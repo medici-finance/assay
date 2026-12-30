@@ -152,7 +152,8 @@ reliably caught an inverted or false desk claim.
   target's public-surface rules withhold) the `rerun:` and `hit:` lines are never pasted on a
   public surface: paste the `tree:`, `scanned:`, `helper-sha256:` and `trust:` lines and the
   exit value, say that the patterns are withheld, and keep the full output in the project's
-  private record; exit 1 means the class is not fixed yet, exit 2 means you could not check.
+  private record; exit 1 means the class is not fixed yet, exit 2 means you could not check, and
+  so does an installed bundle without the script, or a withheld pattern with no private record.
 - Climb the reuse ladder and stop at the first rung that satisfies the item: (1) does this
   need to exist at all — except that the item's own declared scope outranks this rung, a
   briefed deliverable is never re-litigated as YAGNI; (2) is it already in this repo;

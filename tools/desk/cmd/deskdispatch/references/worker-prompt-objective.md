@@ -255,7 +255,8 @@ reliably caught an inverted or false desk claim.
   target's public-surface rules withhold) the `rerun:` and `hit:` lines are never pasted on a
   public surface: paste the `tree:`, `scanned:`, `helper-sha256:` and `trust:` lines and the
   exit value, say that the patterns are withheld, and keep the full output in the project's
-  private record; exit 1 means the class is not fixed yet, exit 2 means you could not check.
+  private record; exit 1 means the class is not fixed yet, exit 2 means you could not check, and
+  so does an installed bundle without the script, or a withheld pattern with no private record.
 - **Strike two — a second fix in one class is a design note, not a fix.** Before coding a defect
   fix, read the item's `error-class` issue (none linked: search for an open one naming the
   mechanism). If it records a merged fix, STOP — the one carve-out from "never re-litigated": post

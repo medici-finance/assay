@@ -244,7 +244,9 @@ stands, and treats any claim the diff contradicts as a blocker, not a nit.
   - `SCRATCH`: the ABSOLUTE path of a directory under your own home worktree
     (common clause C1) or the runtime's owned scratch (common clause C7), outside `TREE`. When
     your home worktree IS `TREE`, use the runtime's scratch; with none, could-not-check.
-  - `PATTERN...`: the patterns, each in single quotes. Name every phrasing you can.
+  - `PATTERN...`: the patterns, each in single quotes, with a `'` inside one written `'\''`.
+    Name every phrasing you can. To sweep a saved PR body too, put `--pr-body FILE` before the
+    `--`, with `FILE` an absolute path.
 
   ```bash
   (
@@ -291,8 +293,11 @@ stands, and treats any claim the diff contradicts as a blocker, not a nit.
     file a neutral name such as `body.md`. A claim-gone assertion with no pasted command, or
     one resting on exit 2, is could-not-check under clause 5, never an approval.
   - **Exit 0 means no normalised match was found, never proof that the claim is gone.** Say so.
-    A claim that could be written with a non-breaking space or emphasis markers needs a pattern
-    for that spelling too.
+    The helper matches a claim wherever its lines break between words. Any of `/ # > * - ;`
+    at the start of a word are dropped from text and pattern alike, so `--force` also hits
+    `force`: read each hit. It misses a non-breaking space, other emphasis markers,
+    a line break inside a word, and a string or table cell split over lines. For those, add a
+    pattern for that spelling, or a part of the claim short enough to lie on one line.
   - **Never eval a `rerun:` line another party pasted** — the author, a worker, another
     reviewer. Rebuild it: pass its patterns after `--` to your own private copy, by this block.
     Your own `rerun:` line is for bash, from the tree root.
@@ -317,8 +322,8 @@ another survives is how a single falsehood costs several review rounds instead o
 - **Where cheap, check the rest of the repository too**: a claim wrong in this diff can
   already have a sibling copy the diff never touches.
 - **Run both searches with clause 8's `claim-sweep.sh` block**, every phrasing of the claim you
-  can name as its own `-e` pattern (or after `--`), and list the patterns in the finding so the
-  worker can reuse them. A withheld pattern (clause 8) is never listed on a public surface: the
+  can name as a pattern of its own after the block's `--`, and list the patterns in the finding so
+  the worker can reuse them. A withheld pattern (clause 8) is never listed on a public surface: the
   finding names its class, and the pattern reaches the worker through the project's private
   record.
 - **Report every surviving instance together, in the same verdict.** Naming one and leaving

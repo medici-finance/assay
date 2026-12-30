@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# claim-sweep.test.sh — the proof that claim-sweep.sh finds a claim however it
-# was wrapped, says "could not check" whenever it did not look at everything,
-# and prints nothing that a file name or a pattern could forge.
+# claim-sweep.test.sh — the proof that claim-sweep.sh finds a claim wherever its
+# lines break between words, says "could not check" whenever it could not read a
+# tracked file, and prints nothing that a file name or a pattern could forge.
 #
 # Hermetic: temporary git repositories under ${TMPDIR:-/tmp}, no network. CI
 # runs it through the plugin shell-suite glob.
@@ -105,6 +105,39 @@ case_comment_continuation() {
 case_blockquote_continuation() {
   repo_with '> the gate is\n> > fully\n>\n> automatic\n'
   run --tree "$R" -e '> gate is fully automatic'
+  rc_is 1; hits_are 1; has 'hit: gate is fully automatic a.md:1'
+}
+# A word that itself starts with a marker, first on its line. The pattern holds
+# that word in mid-line, so a strip at the line start alone would never match it.
+case_wrap_before_marker_word() {
+  repo_with 'you must pass\n--tree to the tool\n\nas issue\n#1234 says\n\na page\n**bold words** end\n\nsizes\n> 5 are\n'
+  run --tree "$R" -e 'pass --tree to the tool' -e 'as issue #1234 says' -e 'a page **bold words** end' -e 'sizes > 5 are'
+  rc_is 1; hits_are 4
+  has 'hit: pass tree to the tool a.md:1'; has 'hit: as issue 1234 says a.md:4'
+  has 'hit: a page bold words** end a.md:7'; has 'hit: sizes 5 are a.md:10'
+  rerun_matches "$R"
+}
+# One sentence, broken before each of its words in turn, plain and as a comment.
+# Every tail of it must hit every file that holds it on or after its first word.
+case_wrap_before_every_word() {
+  local text='use --force or -x with #12 > // and **bold** ; then /usr/bin -- */ end' head tail n=0
+  new_repo; head=""; tail=$text
+  while [[ "$tail" == *' '* ]]; do
+    head="$head${tail%% *} "; tail=${tail#* }; n=$((n + 1))
+    printf '%s\n%s\n' "${head% }" "$tail" >"$R/plain$n"
+    printf '/// %s\n/// %s\n' "${head% }" "$tail" >"$R/comment$n"
+  done
+  [[ "$n" -eq 15 ]] || bad "the sentence broke in $n places"
+  commit "$R"
+  run --tree "$R" -e "$text"; rc_is 1; hits_are "$((2 * n))"
+  # A pattern cut off inside a marker, or right after one.
+  for tail in 'use -' 'use --' 'then /' 'and *' 'with #12 >'; do
+    run --tree "$R" -e "$tail"; rc_is 1; hits_are "$((2 * n))"
+  done
+}
+case_block_comment_on_each_line() {
+  repo_with '/* the gate is */\n/* fully automatic */\n'
+  run --tree "$R" -e 'gate is fully automatic'
   rc_is 1; hits_are 1; has 'hit: gate is fully automatic a.md:1'
 }
 case_tabs_and_runs() {
@@ -278,6 +311,30 @@ case_unreadable_tracked_file_exits_2() {
   fi
   run --tree "$R" -e gate; refused; err_has 'cannot be read'
 }
+# A file under a directory that cannot be searched looks deleted, at any depth.
+case_unsearchable_directory_exits_2() {
+  local d
+  repo_with 'x\n'
+  mkdir -p "$R/d/e"; echo gate >"$R/d/e/f"; commit "$R"
+  for d in d/e d; do
+    chmod 000 "$R/$d"
+    if [[ -x "$R/$d" ]]; then
+      echo "       (could not make the directory unsearchable, as for root: nothing more asserted)"
+      return
+    fi
+    run --tree "$R" -e gate; refused; err_has 'cannot be searched'
+    chmod 755 "$R/$d"
+  done
+  run --tree "$R" -e gate; rc_is 1
+}
+case_sparse_checkout_exits_2() {
+  repo_with 'x\n'
+  echo gate >"$R/b"; commit "$R"
+  git -C "$R" update-index --skip-worktree b
+  run --tree "$R" -e gate; rc_is 1
+  rm "$R/b"
+  run --tree "$R" -e gate; refused; err_has 'sparse checkout'
+}
 case_ls_files_failure_exits_2() {
   repo_with 'x\n'
   mkdir "$ROOT/lsf"
@@ -319,15 +376,16 @@ case_rerun_line_has_no_machine_path() {
 case_rerun_line_hostile_patterns_inert() {
   local sentinel="$ROOT/SENTINEL" p
   local -a ps args
-  # A leading ; is a comment marker, so that one is planted mid-pattern.
-  ps=("it's here" 'say "hi"' "\$(touch $sentinel)" "\`touch $sentinel\`" "x; touch $sentinel;" 'c\nd\' '-lead' '~root' '=cmd')
+  # A marker at the start of a word is dropped, so ; is planted at the end of one,
+  # -lead is reported as lead, and the path is quoted so that it keeps its slash.
+  ps=("it's here" 'say "hi"' "\$(touch \"$sentinel\")" "\`touch \"$sentinel\"\`" "x; touch \"$sentinel\";" 'c\nd\' '-lead' '~root' '=cmd')
   new_repo; args=()
   for p in "${ps[@]}"; do printf 'word %s\n' "$p"; done >"$R/a.md"
   commit "$R"
   for p in "${ps[@]}"; do args+=(-e "$p"); done
   run --tree "$R" "${args[@]}"
   rc_is 1; hits_are "${#ps[@]}"
-  for p in "${ps[@]}"; do has_part "hit: $p a.md:"; done
+  for p in "${ps[@]}"; do has_part "hit: ${p#-} a.md:"; done
   rerun_matches "$R"
   [[ ! -e "$sentinel" ]] || bad "evaluating the rerun line ran a pattern"
 }

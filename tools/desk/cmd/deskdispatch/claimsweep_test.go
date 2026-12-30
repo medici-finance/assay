@@ -39,6 +39,8 @@ var clause8Pins = []string{
 	"other than 0 or 1 is could-not-check", "never pasted on a public surface",
 	// The withheld-pattern exception holds only where a private record exists.
 	"with no such record it is",
+	// What the helper cannot match, so exit 0 is not read as more than it is.
+	"at the start of a word are dropped", "a line break inside a word", `'\''`,
 }
 
 // clause8Deletions are the plain spellings of a deletion or a home path. They are a
@@ -60,7 +62,8 @@ const workerSweepSentence = "Before replying that a false-claim class is fixed, 
 	"  target's public-surface rules withhold) the `rerun:` and `hit:` lines are never pasted on a\n" +
 	"  public surface: paste the `tree:`, `scanned:`, `helper-sha256:` and `trust:` lines and the\n" +
 	"  exit value, say that the patterns are withheld, and keep the full output in the project's\n" +
-	"  private record; exit 1 means the class is not fixed yet, exit 2 means you could not check.\n"
+	"  private record; exit 1 means the class is not fixed yet, exit 2 means you could not check, and\n" +
+	"  so does an installed bundle without the script, or a withheld pattern with no private record.\n"
 
 func reviewClauses(t *testing.T, lane string) (clause8, clause9 string) {
 	t.Helper()
