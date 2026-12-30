@@ -237,6 +237,16 @@
       "reason": "offline SBOM writer and release workflow wiring fixtures executed by build-test through the regression package; never an operator entrypoint (#4716)"
     },
     {
+      "class": "library",
+      "pattern": "tools/release/gate.py",
+      "reason": "internal wait for the smoke test and reader of the release's approver, imported by fixed release workflow Python calls; no shebang, main guard, argument parser or independent operator entrypoint"
+    },
+    {
+      "class": "test",
+      "pattern": "tools/release/gate_test.py",
+      "reason": "offline fixtures of that wait and checks of the release workflow with its patch; never an operator entrypoint"
+    },
+    {
       "class": "test",
       "pattern": "tools/release/desk_manifest_test.py",
       "reason": "offline desk-tools tarball manifest fixtures executed by build-test through the regression package; never an operator entrypoint (#6604)"
@@ -362,6 +372,11 @@
       "reason": "plan and triage helper built and run only by tools/gremlins/run.sh (issue #2647); not released and not an operator entrypoint"
     },
     {
+      "class": "library",
+      "pattern": "tools/desk/internal/orders/check",
+      "reason": "says to a workflow whether a standing order of its repository holds a pull request or the release; built from source in the jobs of this repository, and released as orders-check in the linux-amd64 desk tools for the jobs of others; not an operator entrypoint"
+    },
+    {
       "class": "test",
       "pattern": "actions/go-analysis/test_action.py",
       "reason": "offline wrapper tests for the go-analysis composite action (desk-tools/34); CI and verifiers run them, never an operator entrypoint"
@@ -440,6 +455,11 @@
       "class": "library",
       "pattern": "tools/cellctl/tests/private-path.sh",
       "reason": "private_path helper sourced by the cellctl shell suites to stub tmux and herdr ahead of the inherited PATH (issue #1927); no shebang, never executed"
+    },
+    {
+      "class": "library",
+      "pattern": "tools/cellctl/tests/quiet-git.sh",
+      "reason": "quiet_git helper sourced by the cellctl scripts to turn git automatic maintenance off in their fixture repositories (issue #9740); no shebang, never executed"
     },
     {
       "pattern": "deskd/cmd/deskd/mutate-route-walk.sh",
@@ -3071,6 +3091,22 @@
       "complexity": "simple",
       "basis": "406 lines at 056d7b634c12",
       "owner": "desktools-v2/55",
+      "state": "pending"
+    },
+    {
+      "executable": "desktrain",
+      "path": "tools/desk/cmd/desktrain",
+      "kind": "go",
+      "module": "tools/desk",
+      "release": "desk-tools release archive (release.yml cmd/* loop) and Makefile DESK_CMDS",
+      "consumers": [
+        "ci/staged-workflows/release-train.yml",
+        "tools/desk/README.md"
+      ],
+      "parser": "Cobra through tools/desk/internal/cli; generic owner fixture qualification pending",
+      "complexity": "simple",
+      "basis": "3 verbs (start, follow, check), 9 command flags; the rules belong to internal/train and internal/repin, shared CLI qualification to this owner",
+      "owner": "desktools-v2/56",
       "state": "pending"
     },
     {

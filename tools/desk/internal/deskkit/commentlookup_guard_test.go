@@ -12,8 +12,9 @@ package deskkit
 //     EVERY kind it accepts to the end of the thread or refuses — it never returns a first page.
 //   - this test: no shipped FUNCTION under tools/desk both looks a comment up by id (a
 //     `.DatabaseID` compared with == or !=) and reads the thread through ListComments — the
-//     untyped read, which on GitHub is still the single first-100 request the golden corpus
-//     pins. An id lookup must read through ListCommentsTyped. TARGET and ceiling: 0 permits.
+//     untyped read. It states no kind: a permalink to an issue would be looked up on the change
+//     that shares its number. An id lookup must read through ListCommentsTyped. TARGET and
+//     ceiling: 0 permits.
 //
 // The positive control (testdata/commentlookup/planted.go.txt) holds one planted instance; a
 // matcher that silently stopped matching fails there instead of reporting the tree clean.
@@ -36,10 +37,9 @@ func TestNoIDLookupOnFirstPage(t *testing.T) {
 		t.Fatalf("the comment-lookup guard could not scan the desk tree: %v — could-not-check, NOT clean", err)
 	}
 	for _, key := range found {
-		t.Errorf("%s looks a comment up by id on a ListComments read. On GitHub that read is a pull "+
-			"request's FIRST 100 comments, so \"not found\" there is not absence — a sign-off past comment "+
-			"100 reads as deleted (F1-signoff-first-100). Read the thread through ListCommentsTyped, which "+
-			"walks every kind to the end or refuses.", key)
+		t.Errorf("%s looks a comment up by id on a ListComments read. That read states no kind, so on "+
+			"the number of an issue it searches the wrong thread and \"not found\" there is not absence. Read "+
+			"the thread through ListCommentsTyped, which walks every kind to the end or refuses.", key)
 	}
 }
 

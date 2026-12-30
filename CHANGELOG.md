@@ -23,6 +23,257 @@ Pending notable changes are recorded as one-file-per-PR fragments under
 here at release time. This section is written only by the release workflow;
 do not add highlight bullets to it directly.
 
+## v1.0.112 — 2026-12-30
+
+### Added
+- A scripted check of `cellctl drain` on a really running cell, `tools/cellctl/tests/drain-live.test.sh` (#5472). It brings up a throwaway house cell with stand-in desks and one fixture claim in a tmux server of its own, drains it with silent desks and with a held claim, checks that every desk hands over and stops, and brings it up again. `go test` runs it where tmux is installed.
+- The desk tools work with a GitLab behind a gateway that asks for a header. They send the `http.https://<host>/.extraHeader` of your global Git configuration to that host, as Git does. A header that says who is asking, such as `Authorization`, is still ignored.
+- `deskpr create` and `deskpr update` print a `signed-commit: NOTICE` line when a commit about to be pushed is authored by a role App and carries a signature. It is a notice only; nothing is refused.
+
+### Fixed
+- A cell with a refused name (a `.` or a `:` included) does not load until the name is changed with `cellctl set <cell> TMUX_SESSION=<name>`. A session that still runs under the old name has to be ended by hand; `docs/cellctl.md` has the two commands.
+- A repository without any commit no longer stops `deskinbox merge` and new work: it counts as read, with no
+  standing order, when the forge says in two ways that it is empty. Every other failure still holds everything.
+- A test now holds `statusgen lint` to naming a Verify row whose Command cell is empty and whose Expect cell is not (`check-decidable`, and `check-decidable-new` for a row a change adds). Lint behaviour is unchanged.
+- Check 3 of brief desk-containers/12 no longer passes when the unattended overlay does not build. It read a failed `kubectl kustomize` as "no StatefulSet left"; it now needs the build to succeed before it counts. (#9476)
+- Check 5 of brief desk-tools/69 passes again: no package outside tests imports the one that can build a trusted root for the release check. A helper of our own tests did since the release work; only tests used it, so no program that ships was affected.
+- Code comments on `ASSAY_REPO_ALIASES` and `ASSAY_REPO_FORGES`, and the GitLab adoption guide, no longer say a malformed value refuses the whole roster. It empties that one key and deactivates only the components that require it, which is what the desk tools already did. Text on the alias map also no longer calls it display-only, since short labels form dispatch claim keys. No behaviour change.
+- Commands the desk tools print for you to paste now quote paths, branch names, remote names and URLs that a shell would split or act on: the push-URL remedies, the commit-email fix, the worktree removal and branch lines, the boot merge and root-drift lines, and the commands written into agent prompts. A plain value reads as before.
+- Every pass over a cell's Go cache now counts up to 1,048,576 entries per tree, not 262,144. A large cache within its byte budget could go over the old limit; the pass then gave up and recorded that, and no desk could start until a clean with a larger limit.
+- No change that the release train makes, and nothing in a folder that it copies, has a name that Windows or macOS would read as git's folder or as `.gitmodules`, or a name with control characters or bytes that are no UTF-8. A copied folder holds only folders and regular files.
+- One merge of the default branch that wrote nothing and names no account no longer makes every yes to a changed check, every run and every review of its brief count for nothing.
+- Tests now hold `statusgen --lint` to the current base branch when it judges a
+  pull request (#9756): a delivered check that main changed after the branch was
+  cut is not reported as the pull request's edit, an undeclared edit of its own
+  still is, and a merge ref whose parents are not in the clone is refused.
+- The JSON that `cellctl cache`, a launch and `deskdispatch` print about the Go
+  cache writes DEL, C1 and bidi characters in the name of a cache entry as JSON
+  escapes, so that such a name cannot act on the terminal. The value is the same.
+- The Kubernetes verifier can run host checks that declare disposable PostgreSQL when the order grants the database address and the pod supplies a fresh server for each execution.
+- The attach line that `cellctl desk` prints for a scrubbed cell works as pasted when the cells root has a space in its path.
+- The cellctl shell suites create their fixture repositories with git's automatic maintenance turned off, so a detached maintenance run can no longer remove a lock file while a suite copies or deletes the tree (the `cannot stat ... maintenance.lock` failure of the parity matrix). A new line-level test flags a `git init` or `git clone` in `tools/cellctl/tests/` that lacks the setting.
+- The commit commands a role session is given (the shared desk shell reference, the worker prompts and the pr-shepherd merge step) now pass `-c commit.gpgsign=false` on commits and merges. Before, a host whose git config sets `commit.gpgsign=true` signed a role App's commit with that config's key, usually the operator's own. An App with its own signing key keeps signing.
+- The offline `cellctl` consent test now catches a missing terminal guard on `cycle` and checks lifecycle flags such as `drain --now`, `restart --now` and `resume --foreign` individually.
+- The publish-identity gate's commit listing passes `--no-show-signature`, so a host that sets `log.showSignature=true` no longer puts verifier output into the commit names it reads.
+- The setup for GitLab says that `GITLAB_API_BASE` has to be the server's external URL, or the issues that a merge request closes count as unread, and `deskdispatch --pr` goes on although a standing order may hold one of them.
+- The setup of the merging lane says more exactly what its App could change with the rights that it must never have: with Administration also which branches may use its key, with Environments write also the key itself.
+- Two desk tools check the host of the origin address. `deskmerge` pushes only to a plain address on the host the repository is fetched from. `deskevidence flip --acceptance-forge` obtains its GitHub credential only when the origin is on `github.com`; a repository that the roster maps to GitLab is not affected. Both refuse an SSH host alias in these places; set the remote to `https://<host>/<owner>/<repo>.git`.
+- With `--forge`, statusgen fetches the commits of squashed pull requests that name no account from the origin, once. If the origin lacks one of them, it still fetches the others. No branch or tag moves.
+- `cellctl cache <cell> wipe` with no live consumer also empties the managed
+  `GOTMPDIR`, which nothing did before for leftovers younger than the trim age.
+- `cellctl cache` no longer holds the cell's cache lock while it looks through
+  and removes leftover build and test directories under the managed `GOTMPDIR`.
+  With gigabytes of leftovers it held the lock for minutes, even for `status`,
+  and every launch in that time was refused as busy. It now walks and removes
+  without the lock and takes it only to decide, and one pass spends at most 30
+  seconds on them; the report says when some were not reached.
+- `cellctl desk <cell> verify-desk` makes a per-session verify root again when
+  its folder is gone while git still has it locked with `cellctl`'s own lock for
+  that cell. Before, it stopped on git's "missing but locked worktree". A tree
+  somebody else locked, one that was at a commit `origin/main` does not have, or
+  one whose record cannot be read, is still refused.
+- `cellctl drain --timeout` bounds the whole wait, work in flight and handoff records together (#5472), and so does `cycle --drain-timeout`. All desks are waited for at once. Before, each desk that wrote no record added up to `--handoff-wait` on top: five silent desks held a `--timeout 2m` drain for five minutes. A desk that writes no record in time still gets a fallback record, and the result and the confirm plan now name it, the plan of `drain --now` included. A role with work in flight still stays up.
+- `cellctl up` also shows why a role did not start when its launch is refused over
+  `CELL_ROLE_SECRETS`. Before, it waited and said only that no role lease was
+  taken.
+- `cellctl up` shows why a role did not start. A `cellctl desk` that ends before
+  its role child starts leaves the error it printed, as one bounded line without
+  anything that looks like a credential, and `up` puts it in the role's row at once. Before, the
+  row said only that the role lease was released or, after two minutes, never
+  taken, and the reason was in a window that had closed.
+- `cellctl up`, `desk` and scratch launches that refuse for storage say what helps. When the clean they run themselves cannot finish, the refusal names what failed, how much free space is missing in GB, and the command to type, with the cell's name in it. After a clean that did finish, a refusal over size or free space says what is left to do instead of asking for that clean again.
+- `cellctl` finds its tmux windows without a UTF-8 locale (#5472). With `LC_ALL=C` or no locale set, tmux prints a tab as `_`, so the per-role `down`, `drain` and `cycle` refused with "no tmux window is live" while the window was open, and the comms teardown took its window for closed and left it. There is now one reader with a printable separator, and an answer it cannot split is an error that says so.
+- `cellctl` names a tmux session exactly. tmux takes the start of a longer name for a name it cannot find, so with a cell's own session gone and a session `demo-cell2` running, `cellctl down demo` ended `demo-cell2`, and `cellctl up demo` opened its windows in it. Every tmux target now goes through one helper that asks for exactly that session, a test finds any that does not, and the attach line `up` and `desk` print is exact, too.
+- `cellctl` refuses `TMUX_SESSION` names that tmux takes for a client or a
+  console: `client-<number>`, `tty1`, `ttyS0`.
+- `cellctl` refuses a `TMUX_SESSION` with a `.` in it, as it does with a `:`. Versions of tmux before 3.7a write `_` in its place, so the session was not found again.
+- `cellctl` refuses a `TMUX_SESSION` with a `:` in it, in `set` and when it loads the cell (#5472). tmux ends a session name at a `:`, so `cellctl` never found such a session again: `up` could not add a window to it and `down` left it open.
+- `cellctl` refuses more values of `TMUX_SESSION` that tmux reads as something else: a `\`, a `$` in front, a `;` at the end, a `#` that tmux expands, and the name of a terminal. With `$0`, `cellctl down` ended whatever session had that id. The refusal says which names are not possible and how to change one.
+- `desk-containers/16` check 6a no longer claims the delivered consumer routing is all true. It asserts the one claim the delivery contradicts, checks the corrected routing for the `the-desk` skill body, and can still fail. The brief moves to version 3; a person has to approve the changed check before the brief can close (#8137).
+- `deskd`: the send test for a session change during a wait no longer fails on poll timing; the "session gone" and "session replaced" cases are now forced separately.
+- `deskevidence` lands the run of a brief whose checks call a script of `verify.d`. It compared the record with the check as the brief's page has it, and the runner records it together with the text of the script, so every such run was refused. It now reads the scripts from the admitted commit; a record of another script text is still refused, and nothing lands when git cannot read the commit, or a script that the commit lists.
+- `deskinbox merge` names all repositories whose orders could not be read for the same cause in one line, and says
+  what the person can do.
+- `deskrebaseline` no longer offers a larger count as safe when the check counts through a script of `verify.d`: the command doesn't name the files that the script reads.
+- `main-rerun.yml`, which runs the checks of delivered briefs again on main every night, had not run a single check: its pool lets no process make a user namespace, and every check needs one. It now runs on GitHub's `ubuntu-24.04` machines, where an AppArmor profile allows it for statusgen alone (and for the `unshare` that tries it first), in twenty parts of which ten run at once. A download that breaks off is tried again.
+- `statusgen verifyrun` no longer holds a check that runs `go -C <dir>` because a repository beside this one has a folder with the name of the package. The packages behind `go -C <dir>`, and the paths behind `git -C <dir>` and `make -C <dir>`, are looked for in that folder and not at the top of the repository. That holds for a folder that is written out and lies below the top. With any other, such as a variable, the paths are read as before. The lint of a brief's `inputs` and the conversion of old briefs read these paths the same way.
+
+### Changed
+- A merge commit inside a delivery counts as nobody's work only when git makes the same files from its sides, in open and in landed changes alike. Each side also has to be on the default branch before, or be judged with the delivery. Every other merge inside a delivery is work of its author, on the files it wrote itself: one that settled a conflict, one with a change of its own, and one that cannot be made again. The merge commit that lands a delivery is taken to have written nothing, as before. A merge whose files cannot be read counts as one that touched every file.
+- After marking a pull request ready, `deskflip`, `deskpost ready` and `desktrain` no longer comment that the merge verdict "could not be checked" when GitHub shows `BLOCKED` only to them. If the App can read that the base branch limits who may push and that it is not on that list, only the tool's own output says so. If it cannot read the list, one short comment says that the required reviews and checks have passed and that the app itself may probably not merge. A comment still names a merge requirement that is missing, still open or could not be read. What is marked ready or returned to draft, and the exit codes, stay the same.
+- An order that cannot be read no longer hides the others, whoever merged it. Work that one of them holds is reported
+  as held, with the driver's reason; all other work still counts as "could not check" and does not start. A job beside
+  an unreadable order is shown as `NOT NOW`. That the driver did not merge an order, or that somebody took one away, is
+  said only when that could be read.
+- Brief desk-tools/67 now links the recorded ruling on its decision issue (#9641), so the board can offer it for dispatch.
+- Brief statusgen/33 is withdrawn on the ruling on its decision issue (#9811): the rebuilt tool already keeps each rule's severity in one table.
+- Brief statusgen/47 records the ruling that a gated brief is held at both hand-out and merge, and gains its approved design record.
+- The Assay installer now pairs statusgen and desk-tools with v1.0.111. The verification image, the base desk image input and all five compatibility desk images use the same published release.
+- The lists of changed files that `deskmerge`, `deskpr`, `deskscanbody`, `deskpushguard` and `deskdispatch` read
+  name every added file.
+- The message about a file name that git tools refuse gives the whole path.
+- The outbound check of a push covers every path that the push adds, renames or gives another mode, and the
+  added lines of every file that is text now, whatever its name is. A file that was binary and is text now is read
+  whole. The content of a file that is binary now is not read. The check takes the paths from git's data.
+- To see that, statusgen needs git 2.38 or newer and the whole history. With an older git or in a shallow clone every merge counts as work of its author.
+- `CONTRIBUTING.md` now says how to add the changelog fragment that the required `changelog` check asks for, and the pull-request template reminds a contributor to add one.
+- `cellctl drain` and `cycle` now use the same replaceable lifecycle interface for pause ownership, handoffs, stops and restart checks. The command syntax and confirmation requirements stay the same.
+- `deskpushguard` escapes every character of a name that cannot be printed.
+
+## v1.0.111 — 2026-12-29
+
+### Added
+- **A running `cellctl` desk on macOS shows one notification for each release that main pins and the machine does not have**, with the command that installs it.
+- **Standing orders.** The driver no longer pastes instructions into the windows of his desks. An
+  order is a small file in `docs/orders/` that he merges: `hold` (leave these briefs, pull requests
+  or the next release out), `first`, `limit` or `job`, each with its reason and its end (a merged pull
+  request, a closed issue, an installed version or a day). `deskdispatch`, `fanoutloop plan`,
+  `deskboard dispatch` and `verifyloop plan` follow them, `deskroster width` and the planners' numbers follow a limit,
+  `deskboot` prints them, and the new `deskboard orders` shows what is in force and what has ended.
+  A hold ends when its `until` comes, whoever brings that about, or when the driver merges a change of
+  the folder without it. Work whose orders cannot be read does not start. That includes a shallow
+  checkout, a folder in `DESK_ROOTS` without a repository, and work of a repository that is no
+  configured root, also when there is no order at all. A hold on a release is only shown until a maintainer has activated the
+  release train. The train asks the orders before it starts a release and again after its approval.
+- **The release train.** A release now starts by itself when changes that ship are waiting: a repair
+  after two quiet hours, everything else within a week, one a day at most, and never while a standing
+  order holds the release. A person still approves every release, and is asked only after the smoke test
+  passed for exactly that commit, unless a person started it with `without_smoke_test`. After the approval
+  the orders are asked once more, before anything is published. The new tool
+  `desktrain` then opens the pull requests that pin the release, made from the signed release and a small rules file (`.assay-repin.yaml`), and proves right before
+  the merge that nothing else is in them. It stands still until a maintainer has activated the staged
+  workflows and set `ASSAY_RELEASE_TRAIN` to `on`.
+- **`sudo /opt/desk-tools/bin/deskinstall --pinned <checkout>` installs the release that the checkout's origin pins on main**, from any folder and whatever branch the checkout is on (macOS and Linux). desk-tools, statusgen and qualgen must match the pinned sha256 and carry the release workflow's attestation, the new programs must start, and the complete directory is then exchanged in one step, so the programs a release ships change together. One install runs at a time, and a release of which a program is missing or differs, has another mode or can be changed by others is installed again; if all files match the manifest in the directory, the command says that it checked no signature this time. A program the release does not ship stays as it is and is named. An older release than the installed one, or one whose order is unknown, needs `--allow-older`. `--claude-config-dirs` and `--cells-root` name the folders for the plugin sync that runs last, and exit code 7 says that only this sync failed. An interrupt ends what the command started as the user before another install can run, except a program that left its process group, as `timeout` does; then the command says that something may still be running.
+- A test on every pull request checks that each Go mutation of every list still type-checks together with the tests of its package, not only that its text is found. One that doesn't compile tests nothing.
+- One question at set-up: "What may be merged without you?" The operator answers nothing, records of checks and version pins, or also low-risk changes, in the repository variable `AUTOMERGE_CATEGORIES`, and can change it at any time. The merge helper reads it again right before each merge and prints the answer that it followed. `docs/what-merges-without-you.md` has the choices and the one definition of "low-risk". No tool in this release merges low-risk changes; that needs the fleet.
+- Other operators can let reviewed records of checks merge by themselves, with their own Apps. They copy `tools/evidence-automerge/workflow-for-your-repository.yml`, which fetches the merge helper at a fixed commit, and name the Apps of the roles `verifier`, `reviewer` and `release` in `ASSAY_TRUSTED_BOT_SLUGS`. Nothing merges until that and the answer in `AUTOMERGE_CATEGORIES` are there. `docs/what-merges-without-you.md` has the steps. GitHub only.
+- The lint rule `check-neighbour-new`: a check that a change adds, or closes a brief on, names every repository beside this one that its command reads.
+- The same lane can merge the release App's version pull requests, only when the head is exactly the commit that a rebuild from the latest signed release gives and every required check succeeded.
+- `deskevidence batch` lands the run records of a verification round in one draft pull request with one commit, instead of one pull request per run. Every entry passes the checks of a single landing; one that is refused is named and left out. `--drop` takes one entry out of a batch under review. The roster key `ASSAY_EVIDENCE_BATCH` sets the window and the most entries (default `15m/10`).
+- `deskinbox merge` shows the driver the pull requests that the review desk released and that nothing
+  holds, with risky ones marked, and merges the ones he picks. The others are named with what they wait
+  for. Each is read again right before its merge, and one that changed since the list was made is left out.
+  The answer `all` leaves out the risky ones, and `everything` takes them, too, after it named them again.
+  An order on an issue or a brief holds every pull request that GitHub links to it or that names it in a
+  line such as `Fixes:` or `Brief:`. One that only has the words for it in the title, the description or
+  the branch is marked.
+- `deskread`: `change` also gives when a change was opened (`createdAt`), and the commits of `change-commits` and `commit` when they were made (`authoredAt`).
+- `forgechange` has a client for services that open, approve and land changes by themselves, on GitHub and on a self-hosted GitLab: `NewLanding`. It finds, opens and closes a branch's change, approves exactly one commit, lists every open change, and says whose credential it uses and when that ends. Each failure is told apart as moved, refused, rate limited or unknown. `forgechange/forgetest` has the test cases for its callers, with a fake of each forge.
+- `statusgen --lint` has a new rule, `order-reads`: an order reads, and names work that exists.
+- `statusgen roadmap`: the page and the JSON begin with the exceptions, all streams that aren't green with their colour and the reason, or say that there are none.
+- `writeguard` refuses an agent's command that would change the answer.
+- `writeguard` refuses an agent's command that would change the variable `ASSAY_TRUSTED_BOT_SLUGS`. This and its other rules for variables hold for those of an Environment too.
+- statusgen: `--write-and-record` and `--record` add a line to `docs/streams/.dora-timing.jsonl` for each pull request that was merged into `main` and has none yet, in a repository that keeps this file. They look back 14 days, or to the newest line if that is older, at most 45 days. What can't be read is named and gets no line. Times to restore are not recorded.
+
+### Fixed
+- **Needed on every forge:** run `statusgen migrate records-v1` once, in a pull request of its own that a person merges. Until then no brief can be verified. A GitLab repository that comes from v1.0.99 also needs the tools in `/opt/desk-tools/bin`, git 2.46 or later at `/usr/bin/git`, user namespaces for `ci` checks, and `ASSAY_STRONG_MODELS` only after the last old program is gone. The steps are in `migrations/0006-v1.0.110-to-v1.0.111-records-on-gitlab.md`.
+- A branch that stayed on origin after its merge, or after its merge request was closed, no longer counts as work under way, on GitLab as on GitHub. It counts again when somebody pushes to it, and it still counts where the merge went into another branch than `main` or is not proven.
+- A check or a hold of a brief may quote a risk answer such as `sensitive-data: yes`. The desk tools no longer call such a brief unreadable.
+- A folder of a commit that the desk tools could not load was taken for the end of the list. Lists of
+  files, diffs, history packs and pinned checkouts were then too short, without an error. They now fail,
+  and so does the question whether a checkout has changes. `deskpushguard` still checks the
+  changed files that it can compare, refuses a push for what it finds there, and says so when it could
+  not read the rest; it now says that for ids that two branches claim, too.
+- A line that starts with a slash is now sent to GitLab as text, in issues, merge requests, comments and reviews. The desk tools put a backslash before that slash. GitLab does not show it, except in code, where `/usr/bin` reads `\/usr/bin`. Every write to GitLab takes the same path for this.
+- A repository that still has more than one read takes is reported as could-not-check. `deskboard --delta` no longer reports its unseen pull requests as removed and `deskboard actions` no longer looks for them among the merged ones. The other repositories are not affected.
+- A run in which a check failed counts as failed everywhere, also when the run calls itself held or a pass. A sign-off from before stands, and the board shows the run beside it.
+- A verifier dispatch refused before its attestation no longer leaves its new worktree behind, which stopped the next try with `target already exists`. (#9820)
+- Desk commands that read the answer of another program read its stdout only. `deskreconcile` failed as soon as `statusgen` printed a notice; the same mistake is mended in `scanloop`, `deskpreflight`, `verifyloop` and `cellctl`. What the program wrote to stderr stands in the error when it fails. `deskreconcile --dry-run` no longer leaves a branch in the checkout.
+- On GitLab a brief can reach `verified`. `deskread` now says of the author of every comment, change, issue and commit whether that is a person or a bot. GitLab's comments do not say it, so it comes from the account's own record, asked once per account; an account whose record cannot be read stays unknown, and unknown approves nothing.
+- On GitLab a review note that approves counts only as it was posted. After an edit it is a comment, and so is an internal note or one that came with an import; a note that rejects counts either way. The author of an imported comment stays unknown.
+- On GitLab an approval that `approved_at` dates at or after the newest version of the merge request counts for its head commit. The Community Edition cannot end approvals with a push, so before this no approval there counted for the merged commit, and no brief got from `verified` to `done` on a review. This holds for the account of a role. A person approves with a comment, `Verdict: approve` on the merge request: a click on the page does not say which commit was read, and counts only where the project removes approvals at every push. `statusgen` now says what to write. An approval from before the last push, or without a time, still does not count.
+- The `deadline` control of the regression floor finds its place in `shell_test.go` again. Since the shell is looked up first it had found nothing, so the control ended with an error.
+- The board no longer shows a brief whose last run failed as could-not-check. Where nothing says what blocks it, the brief is under implementer rework and the next act names the failed checks; `deskboard throughput` no longer calls the verify depth a lower bound because of it, and `verifyloop plan` holds it for the implementer in the same way. (#9947)
+- The clone of the tracking repository that a cross-repository verifier works in now takes its `origin/main` from the source checkout's `origin/main`. It took the checkout's local `main`, so with an old local branch a run on landed work was noted as not landed, and with one that was ahead unlanded work could count as landed (#9823).
+- The desk tools read a pull request's comments to the end, or say that they could not. On GitHub they stopped at the first 100 without a word, so on a long thread `deskreply --workpad`, `deskboard stalled`, `deskdispatch`, `deskprovenance` and `deskautolane` missed the newest ones. On GitLab the same happened past 2500.
+- The desk tools read every open pull request of a repository, up to 1000, on GitHub and GitLab. They stopped at the newest 100, so on a repository with more, `deskmonitor pr` reported no event at all and the boards missed the older ones.
+- The deskd shortlist scans up to 1000 open pull requests of a repository, where it stopped at 250. When there are more, the page says so and for how many repositories.
+- The lane that merges reviewed Evidence pull requests works again where `main` restricts who can push. The staged workflow merges with an App that is on that list and on no ruleset bypass list, so GitHub still demands the approval and the required checks. It also runs on every push to `main`, merges one at a time and tries once more when another merge came first. It no longer arms GitHub's auto-merge, which could merge a later push without a security pass at it. It is not live until a maintainer promotes it; `tools/evidence-automerge/README.md` has the steps. (#1625, #1799, #4486)
+- The parity suite of `cellctl` compares confined cells as on a host without bubblewrap when it runs inside a sandbox, where bubblewrap cannot start another one. A bubblewrap that is broken in any other way is still a failure.
+- The reader of the standing orders says `free: <item>` when nothing holds it, and the release train and the merging lane go on only after that line. Before, a reader that ended without an error and said nothing was enough.
+- The runner downloads Go modules at `mvdan.cc`, `cel.dev` and `gomodules.xyz`. Before, checks that need one could not run.
+- The setup of the merging lane says that its App must never have the right to write Environments.
+- When a desk tool cannot be started, the refusal names `/opt/desk-tools/bin` and what is wrong there: a link, another owner, a file or folder that others can write, or nothing of that name. It said "not on PATH" of a tool that was on PATH. Tools still start from the install folder only.
+- `.assay-repin.yaml`: a rule that would change this file itself is refused when the rules are read, not only when a change is made.
+- `cellctl` no longer links the cell's own `bin/deskd` and `bin/deskcli` into the cell's `shim/` directory, where `deskboot` refused them and started no desk of the cell. A link that an earlier launch made is not removed: `cellctl check`, and any launch but a Codex one, names it with the `rm` command to run once. What `deskboot` accepts is unchanged. (#9798)
+- `check-floor.sh` no longer lets a row that needs a sandbox of its own skip itself: where none starts, the row fails and says why. The rows after such a row still run.
+- `deskdispatch --root .` with an absolute `--brief` in the same checkout no longer fails as a cross-repository verifier.
+- `deskdispatch` can again dispatch a brief that records its human's ruling: it now gives `statusgen` the brief's id, `<stream>/<NN>`, where it gave a path that `statusgen` refuses. A ruling made for another brief is still refused, and so, before the claim, is a brief whose id is not its own; that id is now checked more strictly. (#9820)
+- `deskevidence --acceptance-forge` works on GitLab, for landings and for `flip`. The verifier's credential is not handed to `statusgen` there: that asks GitLab through `deskread`, which takes the credential itself. The checks that `deskevidence` starts now also get `GITLAB_API_BASE`, so they ask the same GitLab. `--flip-verified` still needs GitHub.
+- `deskinstall --pinned` on macOS no longer takes a plugin sync for clean that ended its own process group; it exits with 7.
+- `deskmonitor pr` no longer reports `merge-state UNKNOWN -> X` for a new pull request only because the monitor had not read it yet. `DIRTY` and `BEHIND` are still reported, because they ask for work.
+- `deskmonitor pr` stays quick on a long queue. It lists every open pull request each cycle, and reads reviews, checks and merge state for 100 of them: first those that changed or whose checks still run, then those not read for longest.
+- `deskmonitor pr` takes a queue of exactly 1000 open pull requests as the whole queue. It was reported as cut and gave no events.
+- `deskmonitor pr` tells what it finds when it reads a pull request in full only after its push or opening was reported. Checks that had finished in between, or a verdict, gave no event.
+- `deskread comments` gives GitLab's times to the millisecond, so an edit within the second counts as one, and marks an internal note with `"internal": true`. For `statusgen` an internal note never says yes; a no in one still counts.
+- `desktrain follow` reads the reviews once more as the last thing before a pull request leaves its draft, so changes requested or an approval withdrawn meanwhile keep it a draft.
+- `statusgen --check` names the first page that is out of date, always the same one.
+- `statusgen lint` names a `.statusgen-pushcred` or `.statusgen-boardadd` anchor in `.gitlab-ci.yml` that differs from the running statusgen's copy, and the command that refreshes it. It is a notice and fails nothing.
+- `statusgen lint`: a brief that depends on one with the same number in another repository isn't reported as waiting for itself.
+- `statusgen verifyrun` sees that a check reads a repository beside this one also when the command writes it as the default of a variable (`${X:-../name}`), sets or loops over a variable for it, or hands it to a shell. Such a check is held until its `repos:` names the repository. Before, it ran without the repository and counted as failed.
+- `statusgen` reads the rows of the board job's report in both of its layouts, so a brief in a stream that is not converted keeps the merge that the job moved it for.
+- `statusgen`: a change that finishes a brief also asks the forge who reviewed a later change of that brief's fields. Until now the gate found that such a review was not read, and held the change.
+- `statusgen`: a git read that gets no answer in time ends, and so does one that runs when statusgen itself is told to end, other than the git that hands out single objects: that one ends when it is asked for nothing more. After a Ctrl-C statusgen ends by that signal, so no caller takes its output for an answer. At a terminal git may still ask for a passphrase.
+- `statusgen`: a read of this repository's history that fails no longer looks like a history without that entry. No board is written then, and every command that reads the board, such as `queue`, `decisions` and `waiting`, names the failed read and exits with 2. This also goes for a git that takes longer than five minutes. A shallow clone, a repository before its first commit and a folder without git are read as before. The branches at the forge are the exception: without them the board is written, and statusgen says beside it, as the queue does, that claims are unknown.
+- `statusgen`: the parts of one brief count together. A last part that brings only the pages of a brief finishes it when the parts before it brought the code; pages alone still do not finish a brief about code.
+- `statusgen`: when the review of such a later change can't be judged, the reason says what is missing and how a person can settle it.
+- `statusgen`: where a pull request of a delivery or an issue was not read from the forge, the reason also says what the forge answered.
+- `statusgen`: where no merge on record names a brief, the gate says so and names the comment that settles it. It used to say that the forge was not read.
+- `statusgen`: where the newest pass of a check does not count, the gate now says why, and with which comment it would. It used to report an older run instead, as "blocked" or "last answered fail". A sign-off card still marks the check as failed, and still lists what a person was asked to do.
+- `statusgen`: while git can't tell whether others use a checkout, it counts as shared.
+- `statusgen`: while git can't tell which branch is the default one of a clone, a check isn't run there and nothing is recorded; the reason names the failed read.
+
+### Changed
+- A release that a program started names the person who approved it as its authorizer.
+- In `deskinbox merge` a review whose account no longer exists counts for nobody.
+- That workflow merges **nothing** until the operator allows it. Before, an unset `AUTOMERGE_CATEGORIES` meant `evidence`. Upgrade note: whoever already runs a copy of this workflow sets the variable and gives the App that merges the right to read Variables, or nothing merges any more.
+- The Assay installer now pairs statusgen and desk-tools with v1.0.110. The verification image, the base desk image input and all five compatibility desk images use the same published release.
+- The board and `statusgen lint` read the milestones that a brief waits for from their records (`docs/streams/<stream>/milestones/`, `spec/milestone-v1.md`), here and in the neighbouring repositories that are checked out next to this one. Milestones that wait for themselves, also across repositories, are a problem in the lint, and the board holds the briefs that wait for them. What can't be read is unknown and holds too. A `milestones:` list in a stream's README no longer counts, and still no milestone counts as reached.
+- The merge helper takes the Apps from `ASSAY_TRUSTED_BOT_SLUGS` instead of fixed names and compares their account numbers too. A role that is missing, named twice or shared with another role stops it with an error that names the role, and an entry that is not spelled `[role=][forge:]name[:number]` with one that names the entry. A review that does not say who wrote it stops the merge; one of a deleted account does not count. It also merges nothing where no ruleset of `main` requires an approval. Upgrade note: whoever runs a copy of the staged workflow or calls the helper passes `ASSAY_TRUSTED_BOT_SLUGS` and `MERGING_APP` to it, and adds the role `release` to that variable.
+- The merge job for evidence and version pull requests also holds one whose issue, brief or stream a standing
+  order holds, one that may be about such a thing, and one whose linked issues, or whose line for an issue
+  or a brief, can't be read while an order holds one. It says why, and a person can still merge it. The
+  rules are those of `deskinbox merge`. This takes effect when the staged workflow is activated.
+- The nightly run of `main-rerun.yml` lists a check whose failed tests all need what a sandbox does not give (a sandbox of their own, a file of another user) under "Left out", and is no longer red for it. Unless it is refused in the same way at the commit where it passed last, the summary names it at the top as newly left out, with a warning, every night until a newer run is on record. A check that fails now and was only refused there is red. The price: a check that comes to depend on a sandbox of its own by mistake is named there too, and the job stays green.
+- The staged release-by-merge lane is dropped: the release train starts releases, and a person approves
+  each one.
+- The staged workflow that merges Evidence pull requests, and the merge helper, take only pull requests that add new records of checks (`docs/streams/<stream>/records/<NN>/<time>-run-<digest>.json`) as plain files. Briefs, rulings, registers, READMEs and every other record wait for a person, also when the verifier's App changes them. Before, everything under `docs/streams/` but two generated files could merge. Evidence of a stream without a `records/` directory is therefore merged by a person.
+- When a check does not pass and a tool said that it found no tests to run, or no such file or package, the reason that `statusgen verifyrun` gives says so. The result is the same.
+- `.assay-surfaces` names every place of this repository that decides, checks, merges, signs, builds or
+  ships something, or tells agents what to do.
+- `STATUS.md` and `statusgen decisions`: "Delivered, record owed" leaves out a brief that the next `statusgen reconcile --apply` moves on. It is still not offered as new work. Where a problem of the brief stops that step, only `STATUS.md` takes that into account and keeps it in the list.
+- `STATUS.md`, the lint and the reasons of the gate no longer print the account name of a person, and neither does what `flip` prints, with or without `--dry-run`. A comment is named by its link, a run or a review says `a person`, and apps keep their names. A check that a person accepted although it did not run is shown as accepted by a person. Who it was stays in the record and on the forge.
+- `could-not-check` on the board now means that a brief's page or records cannot be read, and the next act names the file. Such a brief was shown before as if it had never run.
+- `deskdispatch --pr` is stopped by an order on the issue or the brief that the pull request is linked to or
+  names, not only by one on its number. On GitLab the linked issues are those that the account may see.
+- `deskflip` now reads a security pass by the same rule as the other desk tools. Its rule for whose
+  review takes a pull request out of its draft is in one place that other tools can use too.
+- `deskgit heads` also gives the commit that each branch points to.
+- `deskinbox merge` no longer lists a pull request as ready when an order holds an issue and GitHub names a
+  linked issue without its number or repository.
+- `deskinstall --pinned` now looks at every file in the install directory when the pinned release is already there. If `MANIFEST.sha256` has another mode or owner than it was placed with, the release is installed again. A file that the release does not ship and that is not a plain file only root can change is refused, and if the release itself is whole, before any download.
+- `deskinstall` waits up to 30 minutes for one download instead of two, which was too short for the desk-tools archive on a slow line, refuses one over 4 GiB, and gives the programs it places mode 0755 whatever the umask.
+- `deskread changes` also gives the commit that a merge made.
+- `muhar` ends with the new exit code `3` when its harness was healthy but a mutation was not caught, or could not be planted or built. Until now it ended with `0`, so a caller that looked only at the exit code took such a run for clean. The full report is on stdout as before, and then once more on stderr, so that a script which captures stdout and stops at the exit code still shows it. `0` now means that every mutation of the run was caught; `1`, `2` and `130` keep their meaning. `actions/muhar` reads `3` as it read `0`: same result, same counts, and its inputs `fail-on-not-caught` and `fail-on-could-not-mutate` work as before. Upgrade note: a script that runs `muhar` under `set -e` and accepts open mutations has to accept `3`. The action builds `muhar` at its own commit, so the two always fit.
+- `statusgen --consumers`: for a folder that a brief names, the report gives the number of changed files in it and names up to five of them, with `+N more` after that.
+- `statusgen --lint`: `decision-unfiled` says what comes next. After a run that passed the sign-off card is missing, and `verify-gate-open` files it once that run counts and nothing else is open. After a failure that a later commit on the brief's files or issues may have mended, it names that commit and asks for a new run by somebody else. When the date or the history can't be read, it says so.
+- `statusgen --lint`: `requirement-waits` names an accepted requirement that no brief works on from the first day, with its impact and its age, and the gravest comes first.
+- `statusgen brief`: two files with one number are an error that names both. A brief in the oldest format says `"schema": "legacy"`. When one of several briefs can't be found, the error output names the ones that were found too, and nothing is printed.
+- `statusgen verifyrun --grant`: a granted value, and a password in it, has one line and at least 4 bytes. Host and database names (`DEVENV_PGHOST` and the like) and numbers may be shorter, but not where the name of the variable speaks of a login or a user.
+- `statusgen verifyrun` records a check as unknown, not as failed, when every Go test that failed in it needs something that its sandbox does not give: a sandbox of its own, a file given to another user, or a root folder that is known to belong to root. This holds only for a command that is a plain chain of `cd`, `export`, `go vet`, `go build`, `go list`, `go test` and a look at `gofmt -l`, joined by `&&`, and for `check-floor.sh`. Any other command stays failed, and so does a check with one test that failed for another reason, an expected line that no such test would have printed, anything that a package says behind its tests, or, with `-v`, a line that a test printed where `go test` itself would not have written it.
+- `statusgen verifyrun`: where a check prints a granted value, or the path of a folder that the operator opened, the digest in the record is that of the output with `[redacted]` in its place, as the output is shown. For all other checks the digest stays what it was.
+- `statusgen` reads a repository's history and pages once and works on every core. In a repository of the size of assay, `statusgen queue` takes about 3 seconds instead of 9 on four cores.
+- `statusgen`: a brief may wait for a pull request by its number, as it may for an issue. The board shows it as a person's to merge or close while it is open, and asks for a new run once it is merged or closed. A gate or a feather that names one is settled by a merge into `main`. A merge into another branch does not settle it, and where the forge does not say which branch it was, that is unknown.
+- `statusgen`: a comment that opens with an approval and also says "no", "not" or "never" to something, without refusing the brief, is no longer read as a refusal of the whole brief. Neither is an approval with a condition, such as "approve x/1 delivery once the log is green". Both are no approval either: they hold the brief with the new reason `approval-mixed`, and a person has to say what holds. This counts for "ok for x/1, but ...", "LGTM x/1", "agreed: x/1", "go ahead with x/1" and "yes to x/1" too. A plain no to the brief, such as "approve x/1, but hold it until Monday" or "ok, x/1 is not ready", stays a refusal.
+- `statusgen`: a person who accepts that nobody but its author verified a brief says why: `approve <brief> own-brief <digest> because <reason>`. The change to `verified` keeps the person and the reason, and the board, the lint (`gate-own-brief-alone`) and `verifyclosure` show that a person accepted it, and why.
+- `statusgen`: a run by somebody else than the author goes on counting when the author runs the checks again after it.
+- `statusgen`: such an earlier run counts when it has a record of its own, its check still reads the same, the forge said who made its record, and no run by anybody ended that check in anything but a pass since. Where the forge gave no answer, the refusal says so.
+- `statusgen`: the board reads the state and the labels of issues in other repositories that a brief waits for. It keeps no title or text of them, and a CI job goes on reading its own repository only. A public repository does this only for repositories that `ASSAY_ALLOWED_REPOS` lists as `:public`; what a brief waits for in another one is unknown on its board. The same holds for the briefs that the board reads from a checkout next to this one: state the visibility of each neighbour whose briefs a public repository waits for. `queue`, `waiting`, `eligibility`, `decisions` and `launch` still tell it when they run on your own computer, so no brief drops out of the queue there; in a CI job they answer as the board does.
+- `statusgen`: the reports count a merged pull request only if it was merged into `main`. One that was merged into another branch is counted with the pull request that brings that branch to `main`.
+- `statusgen`: where a run stopped for a person's approval of changed checks, the board first asks whether that approval is on record since. If it is, the next step is a new run by the verify desk, also while the issue that asked for it stays open.
+- `statusgen`: where the page of a brief came in with an address that names no account, the lint says that the author cannot be told from the verifier (`gate-own-brief-unread`).
+- statusgen: the branch of a merged or closed pull request no longer keeps its brief off the queue, unless a pull request from it is still open, something was pushed after that, it was merged into another branch than `main`, or the merge is not in this history. A pull request that was closed unmerged counts for this only when an account of the roster opened it. When this can't be read the branch still counts, and the board names the brief and the reason.
+
 ## v1.0.110 — 2026-12-28
 
 ### Fixed

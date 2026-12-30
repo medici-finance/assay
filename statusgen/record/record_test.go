@@ -550,4 +550,8 @@ func TestDispatchedAs(t *testing.T) {
 			t.Errorf("%q, want %q", got, want)
 		}
 	}
+	// A person who started the runner is in the record and not in the table.
+	if got := dispatchedAs(fact.Event{Basis: fact.Recorded, Run: &fact.Run{Model: "oak-7", Dispatcher: "ann"}}); got != "dispatched as oak-7" {
+		t.Errorf("%q", got)
+	}
 }

@@ -115,7 +115,7 @@ func TestMutantTimeoutIsReported(t *testing.T) {
 	bin := muharTestBinary(t)
 	cmd := exec.Command(bin, "-spec", specPath)
 	output, err := cmd.CombinedOutput()
-	if err != nil {
+	if err := healthyRun(err, string(output)); err != nil {
 		t.Fatalf("muhar returned %v; want a healthy report\n%s", err, output)
 	}
 	text := string(output)
@@ -169,7 +169,7 @@ func TestSuiteCutShortByBuildIsNotCaught(t *testing.T) {
 		"if grep -q 'return 0' pkg/p.go; then exit 1; fi; sleep 1.5",
 		"sleep 2",
 		map[string]any{"multiplier": 0.01, "floor": "3s", "baseline": "30s"})
-	if code != 0 || !regexp.MustCompile(`NOT_CAUGHT +survivor`).MatchString(out) || !strings.Contains(out, "Totals: 0 caught, 1 NOT CAUGHT, 0 could-not-mutate.") {
+	if code != exitOpen || !regexp.MustCompile(`NOT_CAUGHT +survivor`).MatchString(out) || !strings.Contains(out, "Totals: 0 caught, 1 NOT CAUGHT, 0 could-not-mutate.") {
 		t.Fatalf("a suite cut short by the build's share of the limit was counted as caught (exit %d)\n%s", code, out)
 	}
 }
@@ -241,7 +241,7 @@ func TestSchemataFallbackGetsWholeLimit(t *testing.T) {
 	specPath := filepath.Join(root, "spec.json")
 	writeFixture(t, specPath, string(body))
 	output, err := exec.Command(muharTestBinary(t), "-j", "2", "-spec", specPath).CombinedOutput()
-	if err != nil {
+	if err := healthyRun(err, string(output)); err != nil {
 		t.Fatalf("muhar returned %v; want a healthy report\n%s", err, output)
 	}
 	text := string(output)
@@ -289,7 +289,7 @@ func runCompileFixture(t *testing.T, schemata bool, test string) {
 	bin := muharTestBinary(t)
 	cmd := exec.Command(bin, "-spec", specPath)
 	output, err := cmd.CombinedOutput()
-	if err != nil {
+	if err := healthyRun(err, string(output)); err != nil {
 		t.Fatalf("muhar returned %v; want a healthy report\n%s", err, output)
 	}
 	text := string(output)
@@ -404,7 +404,7 @@ func TestBuildFollowsLeadingCd(t *testing.T) {
 	} {
 		_, root := cdFixture(t)
 		out, code := runCdSpec(t, root, test)
-		if code != 0 || !strings.Contains(out, "Harness healthy: baseline GREEN, positive control CAUGHT.") || !strings.Contains(out, "COULD_NOT_MUTATE bad-build") || !strings.Contains(out, "Totals: 1 caught, 0 NOT CAUGHT, 1 could-not-mutate.") {
+		if code != exitOpen || !strings.Contains(out, "Harness healthy: baseline GREEN, positive control CAUGHT.") || !strings.Contains(out, "COULD_NOT_MUTATE bad-build") || !strings.Contains(out, "Totals: 1 caught, 0 NOT CAUGHT, 1 could-not-mutate.") {
 			t.Errorf("suite %q: the mutant build did not follow the leading cd (exit %d)\n%s", test, code, out)
 		}
 	}
@@ -613,7 +613,7 @@ func TestBuildNoCheckoutFailsClosed(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(repo, ".git"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if out, code := runCdSpec(t, root, test); code != 0 || !strings.Contains(out, "Totals: 1 caught, 0 NOT CAUGHT, 1 could-not-mutate.") {
+	if out, code := runCdSpec(t, root, test); code != exitOpen || !strings.Contains(out, "Totals: 1 caught, 0 NOT CAUGHT, 1 could-not-mutate.") {
 		t.Fatalf("with a .git at the export root the cd was not followed (exit %d)\n%s", code, out)
 	}
 }
@@ -661,7 +661,7 @@ func TestBuildCdUnderSymlinkRoot(t *testing.T) {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
 	out, code := runCdSpec(t, filepath.Join(alias, "desk"), "cd ../other && go test -count=1 .")
-	if code != 0 || !strings.Contains(out, "COULD_NOT_MUTATE bad-build") || !strings.Contains(out, "Totals: 1 caught, 0 NOT CAUGHT, 1 could-not-mutate.") {
+	if code != exitOpen || !strings.Contains(out, "COULD_NOT_MUTATE bad-build") || !strings.Contains(out, "Totals: 1 caught, 0 NOT CAUGHT, 1 could-not-mutate.") {
 		t.Fatalf("a root reached through a symlink did not build the followed mutant (exit %d)\n%s", code, out)
 	}
 }
@@ -680,7 +680,7 @@ func TestBuildCdSymlinkedPackageDir(t *testing.T) {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
 	out, code := runCdSpecOn(t, root, "cd ../other && go test -count=1 ./sub", "../other/sub/p.go")
-	if code != 0 || !strings.Contains(out, "Harness healthy: baseline GREEN, positive control CAUGHT.") || !strings.Contains(out, "COULD_NOT_MUTATE bad-build") || !strings.Contains(out, "Totals: 1 caught, 0 NOT CAUGHT, 1 could-not-mutate.") {
+	if code != exitOpen || !strings.Contains(out, "Harness healthy: baseline GREEN, positive control CAUGHT.") || !strings.Contains(out, "COULD_NOT_MUTATE bad-build") || !strings.Contains(out, "Totals: 1 caught, 0 NOT CAUGHT, 1 could-not-mutate.") {
 		t.Fatalf("a symlinked package directory under the followed cd did not build (exit %d)\n%s", code, out)
 	}
 }
@@ -703,7 +703,7 @@ func TestBuildCdHonoursCdpathEnv(t *testing.T) {
 	test := "cd nested && go test -count=1 ."
 
 	t.Setenv("CDPATH", "")
-	if out, code := runCdSpecOn(t, root, test, "nested/p.go"); code != 0 || !strings.Contains(out, "Totals: 1 caught, 0 NOT CAUGHT, 1 could-not-mutate.") {
+	if out, code := runCdSpecOn(t, root, test, "nested/p.go"); code != exitOpen || !strings.Contains(out, "Totals: 1 caught, 0 NOT CAUGHT, 1 could-not-mutate.") {
 		t.Fatalf("with no CDPATH the cd was not followed (exit %d)\n%s", code, out)
 	}
 

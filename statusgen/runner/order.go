@@ -61,6 +61,15 @@ type Answer struct {
 	Checks []fact.CheckResult `json:"checks"`
 }
 
+// podDatabase limits the host-class exception to the service the witness
+// supplies. The host applies the same rule when reading the answer.
+func podDatabase(c fact.Check, target string, grants []string) bool {
+	const dsn = "ASSAY_TEST_POSTGRES_DSN"
+	return c.Class == "host" && c.Env == "service:disposable-postgres:"+dsn &&
+		target == "disposable-postgres" && (c.Target == "" || c.Target == target) &&
+		slices.Equal(grants, []string{dsn}) && slices.Equal(needs.Uses(c), []string{needs.Database})
+}
+
 // Order fixes req for a pod started from image.
 func (r Runner) Order(ctx context.Context, req Request, image string) (Order, error) {
 	checks, err := req.selected()
@@ -74,7 +83,9 @@ func (r Runner) Order(ctx context.Context, req Request, image string) (Order, er
 	if err != nil {
 		return Order{}, err
 	}
-	head.main, head.branch = defaultBranch(ctx, r.Repo)
+	if head.main, head.branch, err = defaultBranch(ctx, r.Repo); err != nil {
+		return Order{}, err
+	}
 	before, err := head.firstParent(ctx, req.Delivery)
 	if err != nil {
 		if len(req.Base) > 0 {
@@ -206,7 +217,7 @@ func Accept(order, answer []byte, said map[string]fact.CheckResult) (Order, fact
 	run.Verdict = overall(run.Checks)
 	// The pod's clock proves nothing. Dated at the order, an old answer cannot outrank a newer run.
 	return o, fact.Event{V: 1, Kind: fact.KRun, Brief: o.Brief, At: o.At, By: o.By, Commit: o.Commit, Basis: fact.Recorded, Run: run,
-		Note: "ran in a pod, taken over by " + o.By.Login}, nil
+		Note: "ran in a pod, taken over by " + o.By.Called()}, nil
 }
 
 // impossible says why no run of this check in a pod ends with res.
@@ -222,6 +233,8 @@ func (o Order) impossible(asked Ordered, res fact.CheckResult) string {
 		return fmt.Sprintf("the pod's file has %.40q in its place", res.ID)
 	case res.Hash != c.Hash():
 		return "the pod's file answers another wording"
+	case (answered || res.Base != fact.Unknown) && c.Class == "host" && c.Env != "" && c.Env != "tree" && !podDatabase(c, o.Service, o.Grant):
+		return "the order did not grant this host check a disposable database"
 	case answered && (class.judged && (!runs || res.Result == fact.Pass) || slices.ContainsFunc(needs.Uses(command), func(t string) bool { return t != needs.Database }) || slices.ContainsFunc(c.Repos, o.beside)):
 		return "a pod cannot answer it"
 	case answered && (res.Exit == nil || res.Output == "" || res.Blocker != nil || res.Sandbox != box):

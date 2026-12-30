@@ -1,0 +1,119 @@
+{
+  "test": "go test ./internal/orders -count=1 -timeout 240s",
+  "control": {
+    "name": "CONTROL — an order of somebody else gives its reason",
+    "file": "internal/orders/orders.go",
+    "old": "\t\t\tout[i].Why = \"\" // no text of somebody else goes to a desk",
+    "new": "\t\t\t_ = i // no text of somebody else goes to a desk"
+  },
+  "mutations": [
+    {
+      "name": "the walk ends at a change that could not be read",
+      "file": "internal/orders/orders.go",
+      "old": "\t\tif !his && n == maxLater {",
+      "new": "\t\tif bad != nil {\n\t\t\treturn false, bad\n\t\t}\n\t\tif !his && n == maxLater {"
+    },
+    {
+      "name": "what could not be read is forgotten when the walk is over",
+      "file": "internal/orders/orders.go",
+      "old": "\terr = cmp.Or(unread, err)\n",
+      "new": "\t_ = unread\n"
+    },
+    {
+      "name": "only the last change that was read counts as unread",
+      "file": "internal/orders/orders.go",
+      "old": "unread = cmp.Or(unread, bad)",
+      "new": "unread = bad"
+    },
+    {
+      "name": "an order is taken away though the newest state could not be read",
+      "file": "internal/orders/orders.go",
+      "old": "Gone: whole && !has(newest, o)",
+      "new": "Gone: (whole || true) && !has(newest, o)"
+    },
+    {
+      "name": "the driver's last change counts as read whole",
+      "file": "internal/orders/orders.go",
+      "old": "\t\t\tsure = all\n",
+      "new": "\t\t\t_ = all\n"
+    },
+    {
+      "name": "a walk that broke off counts as whole",
+      "file": "internal/orders/orders.go",
+      "old": "\tsure = sure && err == nil\n",
+      "new": ""
+    },
+    {
+      "name": "an order of an unknown merger still waits for the driver",
+      "file": "internal/orders/orders.go",
+      "old": "out[i].Unread, out[i].Waiting = unsure, false",
+      "new": "out[i].Unread = unsure"
+    },
+    {
+      "name": "the driver did not merge it, though nobody could tell",
+      "file": "internal/orders/orders.go",
+      "old": "if o.Foreign && o.Unread != unsure {",
+      "new": "if o.Foreign {"
+    },
+    {
+      "name": "a job beside a file that does not read is followed",
+      "file": "internal/orders/orders.go",
+      "old": "if err != nil && out[i].Unread == \"\" {",
+      "new": "if false {"
+    },
+    {
+      "name": "a list of files with an error is empty",
+      "file": "internal/orders/orders.go",
+      "old": "range gitcore.PartRead(files, unread) {",
+      "new": "range files {"
+    },
+    {
+      "name": "a list of files with an error counts as whole",
+      "file": "internal/orders/orders.go",
+      "old": "\twhole = unread == nil\n",
+      "new": "\twhole = true\n"
+    },
+    {
+      "name": "a file that cannot be loaded leaves the state whole",
+      "file": "internal/orders/orders.go",
+      "old": "\t\t\twhole, unread = false, cmp.Or(unread, err)\n",
+      "new": "\t\t\tunread = cmp.Or(unread, err)\n"
+    },
+    {
+      "name": "a file that cannot be loaded is passed over",
+      "file": "internal/orders/orders.go",
+      "old": "\t\t\twhole, unread = false, cmp.Or(unread, err)\n",
+      "new": "\t\t\twhole = false\n"
+    },
+    {
+      "name": "a file that is no order is passed over",
+      "file": "internal/orders/orders.go",
+      "old": "\t\t\tunread = cmp.Or(unread, fmt.Errorf(\"%s is no order that reads; statusgen --lint says why\", p))\n",
+      "new": "\t\t\t_ = p\n"
+    },
+    {
+      "name": "a repository counts as empty though the forge could not be read",
+      "file": "internal/orders/orders.go",
+      "old": "\treturn deskkit.IsForgeEmptyRepo(err)\n",
+      "new": "\treturn err != nil || deskkit.IsForgeEmptyRepo(err)\n"
+    },
+    {
+      "name": "a repository without main counts as empty whatever the forge says",
+      "file": "internal/orders/orders.go",
+      "old": "\treturn deskkit.IsForgeEmptyRepo(err)\n",
+      "new": "\treturn err == nil || deskkit.IsForgeEmptyRepo(err)\n"
+    },
+    {
+      "name": "a damaged main counts as a missing one",
+      "file": "internal/orders/orders.go",
+      "old": "err != nil || has {",
+      "new": "err != nil && has {"
+    },
+    {
+      "name": "a checkout that has its main goes by a forge that calls the repository empty",
+      "file": "internal/orders/orders.go",
+      "old": "\t\treturn false, errors.New(\"the forge says that the repository is empty, but this checkout has its main\")",
+      "new": "\t\treturn false, nil"
+    }
+  ]
+}

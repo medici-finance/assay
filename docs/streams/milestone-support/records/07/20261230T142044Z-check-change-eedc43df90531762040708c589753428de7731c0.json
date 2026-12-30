@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "milestone-support/07",
+  "at": "2026-12-30T14:20:44.27479Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "F2",
+    "old": "ba04ea0390b52eb4f4fcf24a2c394a47fe0b196f",
+    "new": "63c3b0d0f64a9fb63d5fc0f5d20c61ccd48eb19b",
+    "why": "The question asks about check 1, which waits, so it waits too, for the same reason."
+  }
+}

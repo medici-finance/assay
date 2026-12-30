@@ -72,6 +72,22 @@ The rulings, quoted as written:
   > service:disposable-postgres Env tag per brief, each through the existing
   > acceptance-transition route, after the lane ships.
 
+**D7 extension for graph-execution/41.** The driver
+[approved the execution design](https://github.com/medici-finance/assay/issues/8271#issuecomment-7962166099)
+for verifyrun-services/05. Checks 1, 2, 4, 5 and 8 use disposable PostgreSQL.
+Check 7 runs with the DSN unset. The container must compare the seven original
+obligations at the delivery parent and head, retain the results and use a fresh
+instance for each database execution. An unavailable service leaves the
+comparison unproven. The supplemental runtime grants check needs a separate
+result at head and earns no acceptance credit.
+
+The [records conversion](https://github.com/medici-finance/assay/pull/9787)
+already declared the service on these five checks. Its runner treats check 8
+as an ordinary check of a risk-bearing brief. The execution design does not
+authorize an exception to the current gate. Keep the [amendment](https://github.com/medici-finance/assay/issues/9588)
+open until that difference is resolved. Approval of the landed change and
+fresh independent verification remain separate requirements.
+
 **Not decided here.** The span-lines evidence format
 ([docs/proposals/verifyrun-service-evidence-span-lines/README.md](../../proposals/verifyrun-service-evidence-span-lines/README.md))
 keeps its open decisions O1–O6, revised in medici-finance/assay#8326; D4 settles only that

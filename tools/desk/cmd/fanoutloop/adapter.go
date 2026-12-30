@@ -11,6 +11,7 @@ import (
 	"github.com/medici-finance/assay/deskcore/issueflow"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	"github.com/medici-finance/assay/tools/desk/internal/loopengine"
+	"github.com/medici-finance/assay/tools/desk/internal/orders"
 )
 
 // FanoutLoop is the worker-desk (batch-fanout) SECOND consumer of the deterministic drain engine
@@ -123,6 +124,9 @@ type FanoutLoop struct {
 	// dedupes against, beside Root. nil reads deskkit.ConfiguredRoots. An error, or a root that
 	// cannot be resolved, is could-not-check and holds the inbox lane.
 	PlaceholderRoots func() ([]deskkit.RootConfig, error)
+	// Orders are the driver's standing orders, and ordersRepo the repository of the board; nil is none.
+	Orders     *orders.List
+	ordersRepo string
 	// DecisionHolds are decision holds carried from an earlier tick. SelectQueue re-reads each
 	// one's decision issue on EVERY call: a closed issue carrying `human-decided` lifts the hold;
 	// an open one (or one closed without that label, or an unreadable one) keeps it, and the held
@@ -480,7 +484,9 @@ func openResumeItem(r BoardRow, pr int) loopengine.Item {
 			"brief %s/%s already has an OPEN PR (#%d) — resume it rather than fresh-dispatch (the board row lagged the forge, #1339)",
 			r.Stream, r.Num, pr),
 	}
-	return o.toItem()
+	it := o.toItem()
+	it.Payload["brief"] = r.Stream + "/" + r.Num // so that an order about the brief finds it
+	return it
 }
 
 // inboxRole is the desk role whose `to:<role>` inbox this loop leads with — the App role

@@ -77,12 +77,13 @@ func balancedDelimiters(s string) (string, bool) {
 // and the two trust-gate queries the typed trust ops run.
 func TestForgeGraphQLQueriesBalanced(t *testing.T) {
 	for name, q := range map[string]string{
-		"ghOpenChangesQuery": ghOpenChangesQuery,
-		"ghReviewQueueQuery": ghReviewQueueQuery,
-		"ghListChangesQuery": ghListChangesQuery,
-		"PRTrustQuery":       PRTrustQuery,
-		"IssueTrustQuery":    IssueTrustQuery,
-		"ghCommentsQuery":    ghCommentsQuery,
+		"ghOpenChangesQuery":        ghOpenChangesQuery,
+		"ghReviewQueueQuery":        ghReviewQueueQuery,
+		"ghListChangesQuery":        ghListChangesQuery,
+		"PRTrustQuery":              PRTrustQuery,
+		"IssueTrustQuery":           IssueTrustQuery,
+		"ghChangeCommentsWalkQuery": ghChangeCommentsWalkQuery,
+		"changeCommentTimeQuery":    changeCommentTimeQuery,
 	} {
 		if msg, ok := balancedDelimiters(q); !ok {
 			t.Errorf("%s has unbalanced delimiters: %s\nquery: %s", name, msg, q)

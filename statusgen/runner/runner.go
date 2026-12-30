@@ -142,7 +142,9 @@ func (r Runner) Run(ctx context.Context, req Request) (fact.Event, error) {
 		return fact.Event{}, err
 	}
 	if head.main, head.branch = req.Main, req.Branch; req.Main == "" {
-		head.main, head.branch = defaultBranch(ctx, r.Repo)
+		if head.main, head.branch, err = defaultBranch(ctx, r.Repo); err != nil {
+			return fact.Event{}, err
+		}
 	}
 	base, err := head.firstParent(ctx, req.Delivery)
 	if err != nil && len(req.Base) > 0 && (req.Delivery != "" || len(req.There) == 0) {
@@ -473,7 +475,11 @@ func (s *session) check(ctx context.Context, c fact.Check, at source, without *p
 		res.Blocker = &fact.Blocker{Kind: a.blocker.Kind, Ref: "it reads a repository that this record may not name; the runner's own output has the reason"}
 	}
 	if a.ran {
-		res.Exit, res.Output = &a.out.Exit, a.out.Digest()
+		shown := a.out // the digest is of what may be shown
+		if len(a.secrets) > 0 {
+			shown.Stdout, shown.Stderr = []byte(mask(string(shown.Stdout), a.secrets)), []byte(mask(string(shown.Stderr), a.secrets))
+		}
+		res.Exit, res.Output = &a.out.Exit, shown.Digest()
 	}
 	if s.Watch != nil {
 		o := Observation{Check: c.ID, Base: without != nil, Result: a.result, Why: a.why, Blocker: a.blocker, Took: time.Since(start)}
@@ -646,6 +652,13 @@ func (s *session) surroundings(ctx context.Context, c fact.Check, at source, pla
 
 	offline := classes[c.Class].offline
 	lane = s.Lanes[c.Class]
+	// Converted host checks can declare a service. Use only the pod's sealed
+	// lane with a fresh hook, without installing a general host lane.
+	if pg := s.Lanes["service"]; pg.Fresh != nil && podDatabase(c, pg.Target, s.Grant) {
+		if _, sealed := pg.Sandbox.(Sealed); sealed {
+			lane = pg
+		}
+	}
 	// What asks for nothing special is better off where nothing special can be reached.
 	if ci := s.Lanes["ci"]; c.Class == "host" && len(uses) == 0 && (place.Kind == "" || place.Kind == "tree") &&
 		ci.Sandbox != nil && ci.Sandbox.Traits().Offline && s.probe(ctx, ci.Sandbox) == nil {
@@ -911,7 +924,7 @@ func (s *session) execute(ctx context.Context, c fact.Check, at source, without 
 		out.Exit, out.Blocked = -1, environment("it asks who is trusted, and there is no roster here that reads")
 	}
 	notes, _ := fileIn(filepath.Join(dir, "go"), gowatch.Notes)
-	e := evidence{out, filepath.Join(src, start), gowatch.Hollow(notes)}
+	e := evidence{Outcome: out, tree: filepath.Join(src, start), hollow: gowatch.Hollow(notes), hide: secrets}
 	if without == nil {
 		a = decide(c, e, box.Traits().Offline, gaps, false)
 	} else {
@@ -985,6 +998,14 @@ func decide(c fact.Check, e evidence, offline bool, gaps []string, brought bool)
 		return unknown(BlockEnvironment, "go did not find its own library, so it did nothing")
 	}
 	result, why := judge(c.Expect, e)
+	lacks := ""
+	if result == fact.Fail && offline {
+		lacks = refused(c, e)
+	}
+	lost := "" // a line of the output, so it is printed and never goes into the record
+	if result != fact.Pass {
+		lost = gone(c.Run, e)
+	}
 	switch {
 	case result == fact.Pass && (e.hollow || ranNoTests(c.Run, e.Outcome)):
 		return unknown(BlockDefinition, "a go test found no tests to run, or does not show that it ran any (-v names them)")
@@ -994,10 +1015,14 @@ func decide(c fact.Check, e evidence, offline bool, gaps []string, brought bool)
 		return unknown(BlockEnvironment, "it asks for a Go module that no go.sum of the commit names, and only those are downloaded, before it runs")
 	case result == fact.Fail && offline && missingRe.Match(e.both()):
 		return unknown(BlockEnvironment, "it looked for something that is not in a sandbox: "+string(missingRe.Find(e.both())))
+	case lacks != "":
+		return unknown(BlockEnvironment, "every test that failed needs something that a sandbox does not give: "+lacks)
 	case result == fact.Unknown:
-		return unknown(BlockDefinition, why)
+		a := unknown(BlockDefinition, why)
+		a.why += lost
+		return a
 	}
-	return answer{result: result, why: why}
+	return answer{result: result, why: why + lost}
 }
 
 const tailBytes = 2048
@@ -1017,8 +1042,9 @@ func tail(b []byte, secrets []string) string {
 	}, s)
 }
 
+// mask takes the longest first, or what one value has more than another would stay.
 func mask(s string, secrets []string) string {
-	for _, v := range secrets {
+	for _, v := range slices.SortedFunc(slices.Values(secrets), func(a, b string) int { return len(b) - len(a) }) {
 		s = strings.ReplaceAll(s, v, "[redacted]")
 	}
 	return s

@@ -38,7 +38,7 @@ func autoFlip(c *Call) int {
 		}
 		for _, e := range events {
 			if e.State != nil {
-				c.say("%s "+word+" %s→%s — %s", e.Brief, e.State.From, e.State.To, e.State.Why)
+				c.say("%s "+word+" %s→%s — %s", e.Brief, e.State.From, e.State.To, gate.Unnamed(e.State.Why))
 			}
 		}
 	}
@@ -71,7 +71,7 @@ func autoFlip(c *Call) int {
 // and what the gate does not judge but the reader may know better.
 func (c *Call) flips(t *tree.Tree, events []fact.Event) {
 	var ids []fact.ID
-	path, reviews := map[fact.ID]string{}, map[fact.ID][]*fact.Event{}
+	path, note, reviews := map[fact.ID]string{}, map[fact.ID]string{}, map[fact.ID][]*fact.Event{}
 	closing := 0
 	for i := range events {
 		e := &events[i]
@@ -81,6 +81,9 @@ func (c *Call) flips(t *tree.Tree, events []fact.Event) {
 				ids, path[e.Brief] = append(ids, e.Brief), string(e.State.From)
 			}
 			path[e.Brief] += "→" + string(e.State.To)
+			if _, more, ok := strings.Cut(e.State.Why, "; "); ok {
+				note[e.Brief] = gate.Unnamed(more)
+			}
 			if e.State.To == fact.Done {
 				closing++
 			}
@@ -112,11 +115,14 @@ func (c *Call) flips(t *tree.Tree, events []fact.Event) {
 					n++
 				}
 			}
-			c.say("  checked:         %d of %d checks pass at %.9s, %s, by %s", n, len(b.Checks), r.Commit, r.At.Format("2006-01-02"), r.By.Login)
+			c.say("  checked:         %d of %d checks pass at %.9s, %s, by %s", n, len(b.Checks), r.Commit, r.At.Format("2006-01-02"), r.By.Called())
+		}
+		if note[id] != "" {
+			c.say("  note:            %s", oneLine(note[id]))
 		}
 		for _, r := range reviews[id] {
 			known[r.Approval.Issue] = true
-			c.say("  approved:        #%d, %s, by %s", r.Approval.Issue, r.At.Format("2006-01-02"), r.By.Login)
+			c.say("  approved:        #%d, %s, by %s", r.Approval.Issue, r.At.Format("2006-01-02"), r.By.Called())
 		}
 		for _, m := range alsoChanged(t, id, known) {
 			c.say("  also changed by: %s; %s", landed(t, m), c.inRun(t, m, runs))
@@ -161,7 +167,7 @@ func alsoChanged(t *tree.Tree, id fact.ID, known map[int]bool) []*tree.Commit {
 
 func (c *Call) inRun(t *tree.Tree, m *tree.Commit, runs []*fact.Event) string {
 	for _, r := range runs {
-		if _, err := c.git(t.Root, "merge-base", "--is-ancestor", m.Hash, r.Commit); err != nil {
+		if c.within(t.Root, m.Hash, r.Commit) != nil {
 			return "NOT shown to be in the commit that was checked"
 		}
 	}

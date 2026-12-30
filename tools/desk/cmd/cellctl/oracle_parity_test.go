@@ -11,7 +11,55 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/medici-finance/assay/tools/desk/internal/confinement/testfixture"
 )
+
+// insideSandbox is how the suite says that it copes without a sandbox of its own.
+const insideSandbox = "parity: inside a sandbox"
+
+// onlyScrubbed: nothing but cells that need a sandbox went wrong, so one that cannot work explains it,
+// unless the suite already did without one.
+func onlyScrubbed(only, out string) bool {
+	if strings.Contains(out, insideSandbox) {
+		return false
+	}
+	if only != "" {
+		return strings.HasPrefix(only, "scrubbed/")
+	}
+	cells := strings.Split(out, "DIVERGENT  ")[1:]
+	for _, cell := range cells {
+		if !strings.HasPrefix(cell, "scrubbed/") {
+			return false
+		}
+	}
+	return len(cells) > 0
+}
+
+// A cell that diverges where the suite copes without a sandbox is a fault, and nothing may explain it away.
+func TestOnlyScrubbed(t *testing.T) {
+	suite, err := os.ReadFile("../../../cellctl/tests/parity.test.sh")
+	if err != nil || !strings.Contains(string(suite), `echo "`+insideSandbox) {
+		t.Fatalf("the suite does not say %q: %v", insideSandbox, err)
+	}
+	const scrubbed, other = "DIVERGENT  scrubbed/claude/tmux/desk\n", "DIVERGENT  house/claude/tmux/check\n"
+	for _, c := range []struct {
+		only, out string
+		want      bool
+	}{
+		{"", scrubbed, true},
+		{"", scrubbed + other, false},
+		{"", "parity: 200 cells, 0 divergent\n", false},
+		{"scrubbed/claude/tmux/desk", scrubbed, true},
+		{"house/claude/tmux/check", other, false},
+		{"", insideSandbox + ", so\n" + scrubbed, false},
+		{"scrubbed/claude/tmux/desk", insideSandbox + ", so\n" + scrubbed, false},
+	} {
+		if got := onlyScrubbed(c.only, c.out); got != c.want {
+			t.Errorf("%q, %q: %v, want %v", c.only, c.out, got, c.want)
+		}
+	}
+}
 
 // regression: #6455
 // regression: #9132
@@ -44,7 +92,11 @@ func TestShellOracleParity(t *testing.T) {
 			}
 		}
 		if got != code || !strings.Contains(string(out), want) {
-			t.Fatalf("parity exit=%d want=%d: %v\n%s", got, code, err, out)
+			t.Errorf("parity exit=%d want=%d: %v\n%s", got, code, err, out)
+			if onlyScrubbed(only, string(out)) {
+				testfixture.MissingBubblewrap(t) // the suite knows a missing one; this names one that cannot work
+			}
+			t.FailNow()
 		}
 		t.Log(want)
 	}
@@ -134,6 +186,46 @@ func TestParityRunsUnderSh(t *testing.T) {
 			if got != tc.code || !strings.Contains(string(out), tc.want) {
 				t.Fatalf("%v parity exit=%d want=%d (%s)\n%s", sh, got, tc.code, tc.want, out)
 			}
+		}
+	}
+}
+
+// The parity suite copies its fixture repository with a strict `cp -pRP`. A commit that forks
+// `git maintenance run --auto` leaves a detached process creating and removing
+// objects/maintenance.lock under that copy, so no commit in the suite may start one.
+// regression: #9740
+func TestParityFixtureQuiet(t *testing.T) {
+	t.Parallel()
+	suite, err := filepath.Abs("../../../cellctl/tests/parity.test.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	oracle, err := filepath.Abs("../../../cellctl/testdata/cellctl-shell-oracle.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	trace := filepath.Join(t.TempDir(), "git.trace")
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "bash", suite)
+	cmd.Dir = t.TempDir()
+	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "CELLCTL_A=" + oracle, "CELLCTL_B=" + oracle, "PARITY_ONLY=house/claude/tmux/check",
+		"KUBECONFIG=/dev/null", "ASSAY_REQUIRE_BWRAP=" + os.Getenv("ASSAY_REQUIRE_BWRAP"), "GIT_TRACE=" + trace}
+	out, err := cmd.CombinedOutput()
+	if err != nil || !strings.Contains(string(out), "parity: 1 cells, 0 divergent") {
+		t.Fatalf("parity: %v\n%s", err, out)
+	}
+	body, err := os.ReadFile(trace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Control: without the fixture's commit in the trace, a clean trace says nothing.
+	if !strings.Contains(string(body), "commit -qm init") {
+		t.Fatalf("could not check: the trace does not show the fixture commit:\n%s", body)
+	}
+	for _, line := range strings.Split(string(body), "\n") {
+		if strings.Contains(line, "maintenance run --auto") || strings.Contains(line, "gc --auto") {
+			t.Fatalf("a parity fixture commit started automatic maintenance: %s", line)
 		}
 	}
 }

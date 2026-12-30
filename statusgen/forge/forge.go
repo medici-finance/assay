@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"reflect"
@@ -32,24 +33,27 @@ const Schema = 1
 
 // Need says what the caller will ask about.
 type Need struct {
-	Repo     string   // owner/name
-	File     string   // read this snapshot instead of the forge
-	Issues   []int    // read these with their comments
-	PRs      []int    // read these with their comments, reviews and body history
-	Merges   []int    // the same without the comments: nobody is asked there
-	Told     []int    // read the comments of these pull requests: who ran the checks may say so there
-	ToldBy   []string // the same for those that hold these commits, whose number nothing here gives
-	Commits  []string // read who the forge says made these
-	OpenAll  bool     // list every open issue
-	Merged   bool     // list merged pull requests
-	Labelled bool     // list the issues that report a bug and those that ask a person, closed ones too
-	OpenPRs  bool     // list open pull requests
-	Files    bool     // with OpenPRs, the files of each
-	History  bool     // read the edits and the label log of Issues too
-	Edits    []int    // read these like Issues, and whether their text was edited
-	Labels   []int    // read these with their label log, and without their comments
-	Ended    []int    // read whether these are closed, by whom and as what, and their labels
+	Repo     string           // owner/name
+	File     string           // read this snapshot instead of the forge
+	Issues   []int            // read these with their comments
+	PRs      []int            // read these with their comments, reviews and body history
+	Merges   []int            // the same without the comments: nobody is asked there
+	Told     []int            // read the comments of these pull requests: who ran the checks may say so there
+	ToldBy   []string         // the same for those that hold these commits, whose number nothing here gives
+	Commits  []string         // read who the forge says made these
+	OpenAll  bool             // list every open issue
+	Merged   bool             // list merged pull requests
+	Labelled bool             // list the issues that report a bug and those that ask a person, closed ones too
+	OpenPRs  bool             // list open pull requests
+	Files    bool             // with OpenPRs, the files of each
+	History  bool             // read the edits and the label log of Issues too
+	Edits    []int            // read these like Issues, and whether their text was edited
+	Labels   []int            // read these with their label log, and without their comments
+	Ended    []int            // read whether these are closed, by whom and as what, and their labels
+	Others   map[string][]int // the same for issues of other repositories; a job has no token for them
 	Branches bool
+	Heads    *tree.Forge                 // the branches, where the caller read them already
+	Holds    func(branch string) bool    // with the branches, read the pull requests made from those that hold a brief
 	Names    func(ref string) bool       // with Merged, read those that name one of these briefs like Merges
 	Hears    func(ref string) bool       // the same, like Told
 	Inside   func(merge string) []string // what a merge brought in, to ask who wrote it when a pull request names one that Hears
@@ -78,13 +82,23 @@ func Load(ctx context.Context, n Need) *tree.Forge {
 			f = empty(n.Now)
 			f.Missing["all"] = err.Error()
 		}
+		n.heads(f)
 		return f
 	}
+	used := usage{}
+	r := n.reader(&used)
+	n.heads(r.f)
+	r.all(ctx)
+	r.f.Used = used.String()
+	return r.f
+}
+
+func (n Need) reader(used *usage) *reader {
 	r := &reader{Need: n, f: empty(n.Now)}
 	if r.Run == nil {
 		r.Run = run
 	}
-	do, used := r.Run, usage{}
+	do := r.Run
 	r.Run = func(ctx context.Context, name string, args ...string) ([]byte, error) {
 		if name != "deskread" {
 			return do(ctx, name, args...)
@@ -96,9 +110,19 @@ func Load(ctx context.Context, n Need) *tree.Forge {
 		used.add(raw)
 		return raw, err
 	}
-	r.all(ctx)
-	r.f.Used = used.String()
-	return r.f
+	return r
+}
+
+// heads takes over the branches that the caller read.
+func (n Need) heads(f *tree.Forge) {
+	if n.Heads == nil {
+		return
+	}
+	f.Branches, f.Tips = n.Heads.Branches, n.Heads.Tips
+	delete(f.Missing, "branches")
+	if why := n.Heads.Missing["branches"]; why != "" {
+		f.Missing["branches"] = why
+	}
 }
 
 // usage adds up what the reads cost, so that somebody sees the forge's limit coming.
@@ -164,27 +188,43 @@ func ReadFile(path, repo string) (*tree.Forge, error) {
 	case s.Forge == nil:
 		return nil, errors.New("the forge snapshot is empty")
 	}
-	base := empty(s.Forge.At)
-	if s.Forge.PRs == nil {
-		s.Forge.PRs = base.PRs
+	if err := sound(s.Forge); err != nil {
+		return nil, err
 	}
-	if s.Forge.Issues == nil {
-		s.Forge.Issues = base.Issues
-	}
-	if s.Forge.Missing == nil {
-		s.Forge.Missing = base.Missing
-	}
-	for n, p := range s.Forge.PRs {
-		if p == nil || p.Number != n {
-			return nil, fmt.Errorf("the forge snapshot files a pull request under the wrong number %d", n)
-		}
-	}
-	for n, i := range s.Forge.Issues {
-		if i == nil || i.Number != n {
-			return nil, fmt.Errorf("the forge snapshot files an issue under the wrong number %d", n)
+	for _, repo := range slices.Sorted(maps.Keys(s.Forge.Elsewhere)) {
+		o := s.Forge.Elsewhere[repo]
+		if o == nil || repo != strings.ToLower(repo) || len(o.Elsewhere) > 0 {
+			return nil, fmt.Errorf("the forge snapshot does not say what it read of %q", repo)
+		} else if err := sound(o); err != nil {
+			return nil, err
 		}
 	}
 	return s.Forge, nil
+}
+
+// sound fills in what was left out and refuses an item under a wrong number.
+func sound(f *tree.Forge) error {
+	base := empty(f.At)
+	if f.PRs == nil {
+		f.PRs = base.PRs
+	}
+	if f.Issues == nil {
+		f.Issues = base.Issues
+	}
+	if f.Missing == nil {
+		f.Missing = base.Missing
+	}
+	for n, p := range f.PRs {
+		if p == nil || p.Number != n {
+			return fmt.Errorf("the forge snapshot files a pull request under the wrong number %d", n)
+		}
+	}
+	for n, i := range f.Issues {
+		if i == nil || i.Number != n {
+			return fmt.Errorf("the forge snapshot files an issue under the wrong number %d", n)
+		}
+	}
+	return nil
 }
 
 // Encode is the file form of a snapshot.
@@ -260,6 +300,7 @@ func plain(why string) string {
 type reader struct {
 	Need
 	f    *tree.Forge
+	seen map[string]listing      // the pull requests, by the state that was asked for
 	held map[string]map[int]item // what a record gave already, by kind, flag and number
 }
 
@@ -281,7 +322,7 @@ func (r *reader) all(ctx context.Context) {
 		return
 	}
 	// What nobody asked for is not known either; each read below takes its own word back.
-	for area, asked := range map[string]bool{"issues": r.OpenAll, "prs": r.Merged, "open-prs": r.OpenPRs, "cards": len(r.Cards) > 0, "branches": r.Branches, tree.BugIssues: r.Labelled, tree.DecisionIssues: r.Labelled} {
+	for area, asked := range map[string]bool{"issues": r.OpenAll, "prs": r.Merged, "open-prs": r.OpenPRs, "cards": len(r.Cards) > 0, "branches": r.Branches || r.Heads != nil, tree.BugIssues: r.Labelled, tree.DecisionIssues: r.Labelled} {
 		if !asked {
 			r.f.Missing[area] = tree.NotAsked
 		}
@@ -304,8 +345,9 @@ func (r *reader) all(ctx context.Context) {
 	r.Issues = append(slices.Clone(r.Issues), signOffs...)
 	r.record(ctx, "issue-record", "--issue", slices.Concat(r.Issues, r.Labels, r.Ended))
 	r.items(ctx, "issue", "--issue", slices.Concat(r.Issues, r.Labels, r.Ended), r.issue)
-	r.items(ctx, "comments", "--issue", r.Issues, r.issueComments)
-	r.items(ctx, "issue-states", "--issue", slices.Concat(signOffs, r.Ended), r.states)
+	r.pulls(ctx, slices.Concat(r.Issues, r.Ended))
+	r.items(ctx, "comments", "--issue", slices.DeleteFunc(slices.Clone(r.Issues), r.isPull), r.issueComments)
+	r.items(ctx, "issue-states", "--issue", slices.DeleteFunc(slices.Concat(signOffs, r.Ended), r.isPull), r.states)
 	if r.History {
 		signOffs = r.Issues
 	}
@@ -326,20 +368,129 @@ func (r *reader) all(ctx context.Context) {
 	r.items(ctx, "change-trust", "--change", all, r.bodyHistory)
 	r.commits(ctx)
 	r.toldBy(ctx)
+	r.elsewhere(ctx)
 	if r.Branches {
 		raw, err := r.Run(ctx, "deskgit", "heads", "--repo", r.Repo)
-		var heads []string
+		var heads forgeread.HeadsEnvelope
 		if err == nil {
 			heads, err = forgeread.ParseHeadsEnvelope(raw, r.Repo)
 		}
 		if err != nil {
 			r.lost("heads", "branches", err.Error())
 		} else {
-			r.f.Branches = tree.Read[string]()
+			r.f.Branches, r.f.Tips = Heads(heads)
 		}
-		for _, h := range heads {
-			r.f.Branches.Add(strings.TrimPrefix(h, "refs/heads/"))
+		delete(r.seen, "open") // made needs a list that is younger than the branches
+	}
+	r.made(ctx)
+}
+
+// Heads is a branch advertisement as the tree holds it: the names, and where each branch stands.
+func Heads(env forgeread.HeadsEnvelope) (names tree.List[string], tips tree.List[tree.Tip]) {
+	names.Add()
+	for _, h := range env.Heads {
+		name := strings.TrimPrefix(h, "refs/heads/")
+		names.Add(name)
+		if tip := env.Tips[h]; tip != "" {
+			tips.Add(tree.Tip{Branch: name, SHA: tip})
 		}
+	}
+	return names, tips
+}
+
+// made reads the pull requests that were made from the branches that hold a brief, so that the board
+// can tell a branch whose work is over. The open ones are listed after the branches, so that one opened
+// for a push in between is among them. A failure is only noted here, because the claims
+// then stay and nothing is decided on them.
+func (r *reader) made(ctx context.Context) {
+	heads, read := r.f.Branches.All()
+	if !read || r.Holds == nil {
+		return
+	}
+	left := map[string]bool{}
+	for _, h := range heads {
+		if r.Holds(h) {
+			left[h] = true
+		}
+	}
+	found := tree.Read[tree.BranchPR]()
+	for _, state := range []string{"open", "merged", "closed"} { // one with an open pull request needs no other
+		if len(left) == 0 {
+			break
+		}
+		l, err := r.list(ctx, state)
+		if err == nil && l.Incomplete && state == "open" {
+			err = errors.New("there are more open pull requests than one read returns")
+		}
+		if err != nil {
+			r.f.Missing[tree.BranchPRs] = plain(err.Error())
+			return
+		}
+		if l.Incomplete {
+			r.f.Missing[tree.OlderBranchPRs] = "only the finished pull requests that changed last were read"
+		}
+		over := map[string]bool{}
+		for _, c := range l.Changes {
+			if !left[c.HeadRef] {
+				continue
+			}
+			from := c.CrossRepo
+			if from == "same" && c.HeadRepo != "" && !strings.EqualFold(c.HeadRepo, r.Repo) {
+				from = "" // the forge says two things
+			}
+			p := tree.BranchPR{Number: c.Number, Branch: c.HeadRef, Commit: c.HeadSHA, Merge: c.MergeCommitSHA, State: strings.ToUpper(c.State), From: from, Into: c.BaseRef}
+			if c.Author != nil {
+				p.Author = c.Author.actor()
+			}
+			found.Add(p)
+			over[c.HeadRef] = over[c.HeadRef] || p.State == "OPEN" && from != "fork"
+		}
+		maps.DeleteFunc(left, func(h string, _ bool) bool { return over[h] })
+	}
+	r.f.Made = found
+}
+
+// pulls reads those of the numbers that turned out to be pull requests: "#5" does not say which it is.
+func (r *reader) pulls(ctx context.Context, nums []int) {
+	r.items(ctx, "change", "--change", slices.DeleteFunc(slices.Clone(nums), func(n int) bool {
+		return !r.isPull(n) || r.f.PRs[n] != nil || slices.Contains(r.PRs, n) || slices.Contains(r.Merges, n)
+	}), r.change)
+}
+
+// isPull: the read of issues said that this number is a pull request.
+func (r *reader) isPull(n int) bool {
+	return strings.Contains(r.f.Missing["issue issue "+strconv.Itoa(n)], tree.IsAChange)
+}
+
+// elsewhere reads the state and the labels, and keeps no text: the board that shows them may be public
+// where the other repository is not. What fails there says nothing about the reads of this repository.
+func (r *reader) elsewhere(ctx context.Context) {
+	if r.Workflow {
+		return
+	}
+	for _, repo := range slices.Sorted(maps.Keys(r.Others)) {
+		o := &reader{Need: Need{Repo: repo, Ended: r.Others[repo], Run: r.Run}, f: empty(r.f.At)}
+		o.items(ctx, "issue", "--issue", o.Ended, o.issue)
+		o.pulls(ctx, o.Ended)
+		closed := slices.DeleteFunc(slices.Clone(o.Ended), func(n int) bool { return o.f.Issues[n] == nil || !strings.EqualFold(o.f.Issues[n].State, "closed") })
+		o.items(ctx, "issue-states", "--issue", closed, o.states)
+		for _, i := range o.f.Issues {
+			i.Title, i.Body, i.Author = "", "", fact.Actor{}
+			states, read := i.States.All()
+			for k := range states {
+				states[k].By = fact.Actor{}
+			}
+			if read {
+				i.States = tree.Read(states...)
+			}
+		}
+		for n, p := range o.f.PRs {
+			o.f.PRs[n] = &tree.PR{Number: n, State: p.State, MergedAt: p.MergedAt, Into: p.Into}
+		}
+		if r.f.Elsewhere == nil {
+			r.f.Elsewhere = map[string]*tree.Forge{}
+		}
+		r.f.Elsewhere[repo] = o.f
 	}
 }
 
@@ -421,7 +572,11 @@ type change struct {
 	HeadRef        string   `json:"headRef"`
 	Title          string   `json:"title"`
 	Body           string   `json:"body"`
+	BaseRef        string   `json:"baseRef"`
 	CrossRepo      string   `json:"crossRepo"`
+	HeadRepo       string   `json:"headRepo"`
+	CreatedAt      string   `json:"createdAt"`
+	UpdatedAt      string   `json:"updatedAt"`
 	MergedAt       string   `json:"mergedAt"`
 	MergeCommitSHA string   `json:"mergeCommitSha"`
 	Author         *account `json:"author"`
@@ -433,7 +588,7 @@ func (r *reader) put(c change) error {
 		pr = &tree.PR{Number: c.Number}
 		r.f.PRs[c.Number] = pr
 	}
-	pr.Title, pr.Body, pr.State, pr.Head, pr.HeadSHA = c.Title, c.Body, c.State, c.HeadRef, c.HeadSHA
+	pr.Title, pr.Body, pr.State, pr.Head, pr.Into, pr.HeadSHA = c.Title, c.Body, c.State, c.HeadRef, c.BaseRef, c.HeadSHA
 	pr.Briefs, pr.Fork = Briefs(c.Body), pr.Fork || c.CrossRepo == "fork"
 	if c.MergeCommitSHA != "" {
 		pr.Merge = c.MergeCommitSHA
@@ -463,52 +618,73 @@ func (r *reader) merged(ctx context.Context) {
 	}
 }
 
-// changes lists the pull requests in one state and returns their numbers.
-func (r *reader) changes(ctx context.Context, state, area string) (nums []int) {
-	type list struct {
-		Repo       string   `json:"repo"`
-		Changes    []change `json:"changes"`
-		Incomplete bool     `json:"incomplete"`
+// listing is the answer about the pull requests in one state, those that changed last first.
+type listing struct {
+	Repo       string   `json:"repo"`
+	Changes    []change `json:"changes"`
+	Incomplete bool     `json:"incomplete"`
+}
+
+// list asks once for the pull requests in one state.
+func (r *reader) list(ctx context.Context, state string) (l listing, err error) {
+	if l, there := r.seen[state]; there {
+		return l, nil
 	}
 	var env struct {
 		Schema  int                     `json:"schema"`
-		Repos   []list                  `json:"repos"`
+		Repos   []listing               `json:"repos"`
 		Partial []forgeread.Unavailable `json:"partial"`
 	}
-	raw, err := r.Run(ctx, "deskread", "changes", "--repo", r.Repo, "--state", state)
-	if err == nil {
-		err = decode(raw, &env, &env.Schema)
+	if err := r.ask(ctx, &env, &env.Schema, "changes", "--repo", r.Repo, "--state", state); err != nil {
+		return l, err
 	}
+	err = errors.New("the read answered nothing for this repository")
+	for _, u := range env.Partial {
+		err = errors.New(u.Reason)
+	}
+	for _, rp := range env.Repos {
+		if strings.EqualFold(rp.Repo, r.Repo) {
+			l.Changes, l.Incomplete, err = append(l.Changes, rp.Changes...), l.Incomplete || rp.Incomplete, nil
+		}
+	}
+	if err == nil {
+		if r.seen == nil {
+			r.seen = map[string]listing{}
+		}
+		r.seen[state] = l
+	}
+	return l, err
+}
+
+// changes lists the pull requests in one state and returns their numbers.
+func (r *reader) changes(ctx context.Context, state, area string) (nums []int) {
+	l, err := r.list(ctx, state)
 	if err != nil {
 		r.lost("changes", area, err.Error())
 		return nil
 	}
-	why := "the read answered nothing for this repository"
-	for _, u := range env.Partial {
-		why = u.Reason
+	if l.Incomplete && state == "merged" {
+		// A long-lived repository always has more. What is here can be used; what is not here is not known.
+		r.f.Missing[tree.OlderPRs] = "only the " + strconv.Itoa(len(l.Changes)) + " merged pull requests that changed last were read"
+	} else if l.Incomplete {
+		r.f.Missing[area] = "there are more " + state + " pull requests than one read returns"
 	}
-	own := func(x list) bool { return strings.EqualFold(x.Repo, r.Repo) }
-	if !slices.ContainsFunc(env.Repos, own) {
-		r.lost("changes", area, why)
-	}
-	for _, rp := range env.Repos {
-		if !own(rp) {
-			continue
+	for _, c := range l.Changes {
+		if err := r.put(c); err != nil {
+			r.f.Missing[area] = err.Error()
 		}
-		if rp.Incomplete && state == "merged" {
-			// A long-lived repository always has more. What is here can be used; what is not here is not known.
-			r.f.Missing[tree.OlderPRs] = "only the " + strconv.Itoa(len(rp.Changes)) + " merged pull requests that changed last were read"
-		} else if rp.Incomplete {
-			r.f.Missing[area] = "there are more " + state + " pull requests than one read returns"
-		}
-		for _, c := range rp.Changes {
-			if err := r.put(c); err != nil {
-				r.f.Missing[area] = err.Error()
-			}
-			nums = append(nums, c.Number)
-		}
+		nums = append(nums, c.Number)
 	}
 	return nums
+}
+
+// ask runs one read of the forge into env, which holds the schema.
+func (r *reader) ask(ctx context.Context, env any, schema *int, args ...string) error {
+	raw, err := r.Run(ctx, "deskread", args...)
+	if err != nil {
+		return err
+	}
+	return decode(raw, env, schema)
 }
 
 func decode(raw []byte, env any, schema *int) error {
@@ -534,6 +710,7 @@ type item struct {
 		UpdatedAt   string `json:"updatedAt"`
 		Body        string `json:"body"`
 		DatabaseID  int64  `json:"databaseId"`
+		Internal    bool   `json:"internal"`
 	} `json:"comments"`
 	Issue *struct {
 		State  string   `json:"state"`
@@ -611,8 +788,7 @@ func (r *reader) record(ctx context.Context, kind, flag string, nums []int) {
 		Items   []item `json:"items"`
 		Partial []item `json:"partial"`
 	}
-	raw, err := r.Run(ctx, "deskread", args...)
-	if err != nil || decode(raw, &env, &env.Schema) != nil {
+	if r.ask(ctx, &env, &env.Schema, args...) != nil {
 		return
 	}
 	if r.held == nil {
@@ -680,10 +856,7 @@ func (r *reader) items(ctx context.Context, kind, flag string, nums []int, take 
 	}
 	var err error
 	if len(args) > 1 {
-		var raw []byte
-		if raw, err = r.Run(ctx, "deskread", args...); err == nil {
-			err = decode(raw, &env, &env.Schema)
-		}
+		err = r.ask(ctx, &env, &env.Schema, args...)
 	}
 	if err != nil {
 		for n := range left {
@@ -714,7 +887,7 @@ func (r *reader) items(ctx context.Context, kind, flag string, nums []int, take 
 		delete(left, it.Number)
 	}
 	// Of a number asked for as both, the answer to one of the two is always no; all sees whether both are.
-	sure := slices.DeleteFunc(slices.Clone(nums), r.either)
+	sure := slices.DeleteFunc(slices.Clone(nums), func(n int) bool { return r.either(n) || strings.Contains(left[n], tree.IsAChange) })
 	if len(left) == len(nums) && (err != nil || len(sure) > 1) {
 		r.lost(kind, "", left[nums[0]])
 	}
@@ -739,11 +912,7 @@ func (r *reader) issue(it item) error {
 	if it.Issue == nil {
 		return errNoAnswer
 	}
-	i := r.f.Issues[it.Number]
-	if i == nil {
-		i = &tree.Issue{Number: it.Number}
-		r.f.Issues[it.Number] = i
-	}
+	i := r.madeIssue(it.Number)
 	i.State, i.Title, i.Body, i.Labels = it.Issue.State, it.Issue.Title, it.Issue.Body, it.Issue.Labels
 	if it.Issue.Author != nil {
 		i.Author = it.Issue.Author.actor()
@@ -766,7 +935,7 @@ func comments(it item) (out tree.List[tree.Comment], err error) {
 		at, err1 := time.Parse(time.RFC3339, c.CreatedAt)
 		up, err2 := time.Parse(time.RFC3339, c.UpdatedAt)
 		m := tree.Comment{ID: c.DatabaseID, Author: who.actor(),
-			Body: c.Body, At: at, Edited: err1 != nil || err2 != nil || !up.Equal(at)}
+			Body: c.Body, At: at, Internal: c.Internal, Edited: err1 != nil || err2 != nil || !up.Equal(at)}
 		if m.Edited && err2 == nil {
 			m.EditedAt = up
 		}
@@ -776,13 +945,26 @@ func comments(it item) (out tree.List[tree.Comment], err error) {
 }
 
 func (r *reader) issueComments(it item) error {
-	i := r.f.Issues[it.Number]
-	if i == nil {
-		return errors.New("the issue itself was not read")
+	i, err := r.readIssue(it.Number)
+	if err == nil {
+		i.Comments, err = comments(it)
 	}
-	var err error
-	i.Comments, err = comments(it)
 	return err
+}
+
+// madeIssue is the issue in the snapshot, which starts empty when nothing told of it before.
+func (r *reader) madeIssue(n int) *tree.Issue {
+	if r.f.Issues[n] == nil {
+		r.f.Issues[n] = &tree.Issue{Number: n}
+	}
+	return r.f.Issues[n]
+}
+
+func (r *reader) readIssue(n int) (*tree.Issue, error) {
+	if i := r.f.Issues[n]; i != nil {
+		return i, nil
+	}
+	return nil, errors.New("the issue itself was not read")
 }
 
 func (r *reader) pr(n int) (*tree.PR, error) {
@@ -859,6 +1041,18 @@ func Briefs(body string) []fact.ID {
 		}
 	}
 	return out
+}
+
+// other asks for the issue that ref names if it is one of another repository.
+func (n *Need) other(t *tree.Tree, ref string) {
+	repo, i := t.Elsewhere(ref)
+	if i == 0 || slices.Contains(n.Others[repo], i) {
+		return
+	}
+	if n.Others == nil {
+		n.Others = map[string][]int{}
+	}
+	n.Others[repo] = append(n.Others[repo], i)
 }
 
 // NeedOf is what the gate will ask about the briefs that can still move, or about some of them.
@@ -975,6 +1169,7 @@ func NeedOf(t *tree.Tree, about func(*tree.Brief) bool, named ...*tree.Brief) Ne
 				if i := t.Issue(e.Ref); i > 0 {
 					n.Issues, n.Ended = append(n.Issues, i), append(n.Ended, i)
 				}
+				n.other(t, e.Ref)
 			}
 			for _, e := range b.Events { // the board says whose turn it is, also where no verdict hinges on it
 				if e.Run != nil && e.Run.Blocker != nil && strings.EqualFold(e.Run.Blocker.Kind, "human-action") && (st == fact.Implemented || st == fact.Verified) {
@@ -982,6 +1177,7 @@ func NeedOf(t *tree.Tree, about func(*tree.Brief) bool, named ...*tree.Brief) Ne
 					if i := t.Issue(at); i > 0 {
 						n.Issues = append(n.Issues, i)
 					}
+					n.other(t, at)
 				}
 			}
 			if about != nil && !about(b) {
@@ -1077,7 +1273,8 @@ func NeedOf(t *tree.Tree, about func(*tree.Brief) bool, named ...*tree.Brief) Ne
 					}
 				}
 			}
-			if judged && (st == fact.Implemented || st == fact.Verified) { // a change of its fields since needs a review
+			finishes := st == fact.Done && t.Base != nil && (was == nil || was.State.Status != fact.Done)
+			if judged && (st == fact.Implemented || st == fact.Verified || finishes) { // a change of its fields since needs a review
 				if first := t.FirstDelivery(b); first != nil {
 					edits, _ := t.PageEdits(b, first)
 					for _, e := range edits {
@@ -1148,10 +1345,8 @@ func NeedOf(t *tree.Tree, about func(*tree.Brief) bool, named ...*tree.Brief) Ne
 		}
 	}
 	if n.Merged = len(open) > 0; n.Merged && t.Base != nil && t.Git != nil { // whose pull request the change is
-		for _, c := range t.Git.Commits {
-			if len(c.Parents) < 2 && t.Landed().ByHash[c.Hash] == nil {
-				n.Commits = append(n.Commits, c.Hash)
-			}
+		for _, c := range t.Coming() {
+			n.Commits = append(n.Commits, c.Hash)
 		}
 	}
 	return n

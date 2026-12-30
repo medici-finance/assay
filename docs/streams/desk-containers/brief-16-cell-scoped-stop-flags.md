@@ -22,7 +22,7 @@ ruling: "https://github.com/medici-finance/assay/issues/4401#issuecomment-639933
 design: DR-cell-stop-flags
 issues: []
 schema: brief-v2
-version: 2
+version: 3
 authored: 2026-10-14 by a worker-desk fan-out session (assay:author-brief, opus-5.5; requested by the driver)
 sources:
   - "Driver request 2026-10-14: a `drain <cell>` that drains the loops first and then shuts down; the driver's stated preference (relayed, pending ratification via the medici-finance/assay#2890 merge): drain/pause/resume/restart/handoff are runner-lifecycle states and transitions, with today's STOP-flag/cadence mechanism labelled interim"
@@ -48,7 +48,8 @@ consumers:
   - "the runner lifecycle and ownership contract (target owner of pause/resume): out-of-scope (graph-execution runtime-coordination/runner packages R2/R3; this brief is the interim adapter and is retired when that contract ships, per docs/proposals/non-ci-architecture/21-cell-operator-surface.md)"
   - "tools/desk/internal/deskkit (Guard and the stop-flag reader): follow-up desk-containers/16 (this brief)"
   - "plugins/assay/skills/{pr-review-desk,verify-desk,worker-desk}/SKILL.md iteration-boundary check (the three with an existing STOP check): follow-up desk-containers/16 (this brief; one added line each, beside the existing two)"
-  - "plugins/assay/skills/{intake-desk,the-desk}/SKILL.md: out-of-scope (they have no iteration-boundary STOP check today; adding one is new loop behaviour this brief does not take on — for these two the Guard is the only layer, as it already is for STOP and STOP.<loop>)"
+  - "plugins/assay/skills/intake-desk/SKILL.md: out-of-scope (no iteration-boundary STOP check today; adding one is new loop behaviour this brief does not take on — the Guard is the only layer, as it already is for STOP and STOP.<loop>)"
+  - "plugins/assay/skills/the-desk/SKILL.md precedence prose: follow-up desk-containers/16 (this brief; its one stop-flag precedence sentence names the two cell flags. That is prose only: the body has no iteration-boundary STOP check and this brief adds none, so the Guard is the only layer)"
   - ".cursor/skills/** (generated mirror of the skill bodies): follow-up desk-containers/16 (this brief; regenerated with `deskinstall --harness cursor`, never hand-edited)"
   - "tools/desk/cmd/deskboard (STOP display, inert-name marking): follow-up desk-containers/16 (this brief; shows cell-scoped flags and marks a malformed cell name or unknown loop inert, and a cell unregistered under its cells root with that root named)"
   - "tools/desk/cmd/cellctl launch environment (`ASSAY_CELL`, `ASSAY_CELL_DIR`, `ASSAY_CELL_ROLE`): out-of-scope (#2880 / PR #2884 sets them; this brief only reads `ASSAY_CELL` and `ASSAY_CELL_ROLE`)"
@@ -120,10 +121,12 @@ checks:
       - {kind: exit, op: ==, value: "0"}
   - id: 6a
     class: host
-    run: statusgen --root . --consumers --brief desk-containers/16 --delivery ab8c472905b1e57c1c6b89f9f13fbd08486c2a01 --base 06696f067b409a1fd40ddf8e9fe5b63481fb31a6
+    run: 'statusgen --root . --consumers --brief desk-containers/16 --delivery ab8c472905b1e57c1c6b89f9f13fbd08486c2a01 --base 06696f067b409a1fd40ddf8e9fe5b63481fb31a6; test $? -eq 1 && test "$(git grep -l -F -e config/assay/STOP ab8c472905b1e57c1c6b89f9f13fbd08486c2a01 -- plugins/assay/skills/intake-desk/SKILL.md plugins/assay/skills/the-desk/SKILL.md plugins/assay/skills/worker-desk/SKILL.md)" = ab8c472905b1e57c1c6b89f9f13fbd08486c2a01:plugins/assay/skills/worker-desk/SKILL.md && grep -e ''^  - "plugins/assay/skills/intake-desk/SKILL.md: out-of-scope ('' docs/streams/desk-containers/brief-16-cell-scoped-stop-flags.md && grep -e ''^  - "plugins/assay/skills/the-desk/SKILL.md precedence prose: follow-up desk-containers/16 ('' docs/streams/desk-containers/brief-16-cell-scoped-stop-flags.md && ! grep -e ''^  - "plugins/assay/skills/{intake-desk,the-desk}/SKILL.md'' docs/streams/desk-containers/brief-16-cell-scoped-stop-flags.md'
     expect:
       - {kind: exit, op: ==, value: "0"}
-    text: the `consumers:` routing holds against the branch diff
+      - {kind: stdout, op: regex, value: '(?m)^summary: 4 corroborated, 1 disproved, 3 unchecked, 0 brief\(s\) claiming nothing$'}
+      - {kind: stdout, op: regex, value: '(?m)^  DISPROVED     plugins/assay/skills/\{intake-desk,the-desk\}/SKILL\.md: out-of-scope .*\n +↳ it is out of scope, but the change touches plugins/assay/skills/the-desk/SKILL\.md$'}
+    text: 'judged at the pinned delivery, the delivered `consumers:` list reads 4 corroborated, 1 disproved and 3 unchecked, and the one disproved claim is its combined intake-desk and the-desk out-of-scope entry. That entry is corrected in this brief''s frontmatter (#8137): the-desk gained one prose sentence on stop-flag precedence, and neither body has an iteration-boundary STOP check'
   - id: 6b
     class: host
     tags: [mutation, risk-bearing]

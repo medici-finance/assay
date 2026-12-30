@@ -57,13 +57,9 @@ var declaredListCaps = []ListCap{
 	// `gh` CLI onto the typed ListOpenIssues op (the read-verbs-on-the-seam migration), which
 	// paginates the REST issues endpoint to exhaustion rather than capping at 1000. There is no
 	// silent-cap instance left in that file, so its register row is retired with the flag.
-	{
-		File:        "cmd/deskboard/board.go",
-		Needle:      "const prListLimit = 100",
-		Occurrences: 1,
-		Cap:         100,
-		Effect:      "the PR inventory truncates at 100 open PRs per repo. At the cap, 'how many PRs are open' is unanswerable from this verb, which is why pr-inventory-count declares its limit rather than reporting the length as a total",
-	},
+	// deskboard's open-PR read is no longer a cap: it walks to the end of the list, and past
+	// deskkit.OpenChangesCeiling it reports prPopulation.complete=false, which classifyPRCount
+	// answers with could-not-check (#6041).
 	{
 		File:        "cmd/deskboard/scope.go",
 		Needle:      "const searchLimit = 200",

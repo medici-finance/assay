@@ -89,7 +89,7 @@ func (f *HTTPGitLabAccountFetcher) client() *http.Client {
 	if f.Client != nil {
 		return gitlabNoRedirectClient(f.Client)
 	}
-	return gitlabAccountFetcherDefaultClient
+	return gitlabNoRedirectClient(gitlabAccountFetcherDefaultClient)
 }
 
 // gitlabUserWire is the subset of GitLab's users-list payload this fetcher reads.

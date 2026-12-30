@@ -1,0 +1,160 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "windows-port/12",
+  "at": "2026-12-30T07:49:05Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "3c4dc3597983e73c3594682f92303059e5d2e57b",
+  "basis": "recorded",
+  "run": {
+    "tree": "d6d4c08680b3a5a7ca7bdaff8e9e0e945322a29a",
+    "checks": [
+      {
+        "id": "1",
+        "hash": "70296e7aa545201252350e0fa6df920ba5fcd28b",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "2",
+        "hash": "5cc3eb416579c59b5d3d0c3538aea97570e714ab",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:53c234e5e8472b6ac51c1ae1cab3fe06fad053beb8ebfd8977b010655bfdd3c3",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "3",
+        "hash": "76525766f260573047e84b67e20fc8d39f331b2b",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "4",
+        "hash": "819c57796fe7094ae84f848ac6d83babba53ec55",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "5",
+        "hash": "332a90247fa167c93d55559c777f3916e48daa7a",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "6",
+        "hash": "69ef0b2ec59ec4f8491612e120d37060d95ca1dc",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "7",
+        "hash": "71f7bd996236671a396b7addba912e9aaba58029",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "8",
+        "hash": "1dc942e7b020493285227bb5d472d34690d38672",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97",
+        "base": "fail"
+      },
+      {
+        "id": "9",
+        "hash": "0a35f91fe9a1a70d66248e88371f18bb205cafae",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:53c234e5e8472b6ac51c1ae1cab3fe06fad053beb8ebfd8977b010655bfdd3c3",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "10",
+        "hash": "814055c9ded65d0f1e5f0a0188b9ae5d0ea143ef",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "11",
+        "hash": "15b4010c962a9db9a7d61157cfe059a7256e6bdb",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97",
+        "base": "fail"
+      },
+      {
+        "id": "12",
+        "hash": "ebd3a2e25c4e82bb1bc0224d132429e5f09161cd",
+        "result": "held",
+        "blocker": {
+          "kind": "human-action",
+          "ref": "a human answers this check"
+        }
+      },
+      {
+        "id": "13",
+        "hash": "20b9fb279d1389d7d3ccc3f4e863979ba43e8d82",
+        "result": "held",
+        "blocker": {
+          "kind": "human-action",
+          "ref": "a human answers this check"
+        }
+      },
+      {
+        "id": "Q1",
+        "hash": "f5bfc9c413eb1f3ee6ac1a560da8b23442fd2fbf",
+        "result": "pass",
+        "answer": {
+          "asked": "167e4e07d514aeeef615b1af4d46d749919871bf",
+          "path": "tools/desk/cmd/deskpushguard/hookmigration_test.go",
+          "lines": "208-270",
+          "reason": "Fresh repo, documented hook-install: pushes from main, a linked worktree and one added later all ran the guard; TestHookInstallCoversLinkedWorktrees does the same. With relative core.hooksPath an uncovered existing worktree is named, exit 5. Limit: with that setting and an uncommitted hook, a worktree added later has no guard and no warning; the install steps do not set it."
+        }
+      },
+      {
+        "id": "F2",
+        "hash": "62aa5b30889bcd07af2dd1eb022c33c072d6dbb3",
+        "result": "pass",
+        "answer": {
+          "asked": "4fe0f94034844bad4f90fe3e8511c32411f777b0",
+          "path": "tools/desk/cmd/deskpushguard/hookinstall_test.go",
+          "lines": "124-126",
+          "reason": "Check 7, never-matching pattern: posixtoken_test.go:38: notices = 0, want 3, count 0, exit 1. Check 11: 'if force {' is now 'case force ||' (hookinstall.go:318); as 'case true || force ||' it gives hookinstall_test.go:125: writeHooks over a foreign hook without --force should refuse, got no error, count 0, exit 1. Each passes again when restored."
+        }
+      }
+    ],
+    "started": "2026-12-30T07:43:14Z",
+    "verdict": "held",
+    "base_commit": "2cc3064cbf388d3ef626818cc371757cc4d1214a",
+    "blocker": {
+      "kind": "human-action",
+      "ref": "12: a human answers this check"
+    },
+    "tool": "statusgen v1.0.111",
+    "model": "claude-opus-5-6",
+    "tier": "any",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}

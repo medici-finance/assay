@@ -202,19 +202,19 @@ func TestApprovalCannotBeTyped(t *testing.T) {
 			w.approval(b, c, scopeDelivery)
 		}},
 		"the human's login under another id": {"not-mapped", func(w *world, b *tree.Brief) {
-			w.approval(b, w.say(b, fact.Actor{Login: "ada", UID: 99, Kind: "human"}, "approve x/1 delivery"), scopeDelivery)
+			w.approval(b, w.say(b, fact.Actor{Login: "ada-login", UID: 99, Kind: "human"}, "approve x/1 delivery"), scopeDelivery)
 		}},
 		"the human's login without an id": {"author-unknown", func(w *world, b *tree.Brief) {
-			w.approval(b, w.say(b, fact.Actor{Login: "ada", Kind: "human"}, "approve x/1 delivery"), scopeDelivery)
+			w.approval(b, w.say(b, fact.Actor{Login: "ada-login", Kind: "human"}, "approve x/1 delivery"), scopeDelivery)
 		}},
 		"an account of unknown kind": {"author-unknown", func(w *world, b *tree.Brief) {
-			w.approval(b, w.say(b, fact.Actor{Login: "ada", UID: 1}, "approve x/1 delivery"), scopeDelivery)
+			w.approval(b, w.say(b, fact.Actor{Login: "ada-login", UID: 1}, "approve x/1 delivery"), scopeDelivery)
 		}},
 		"a bot speaking for the human": {"not-human", func(w *world, b *tree.Brief) {
 			w.approval(b, w.say(b, fact.Actor{Login: "builder[bot]", UID: 10, Kind: "app", For: "ada"}, "approve x/1 delivery"), scopeDelivery)
 		}},
 		"an app posting with the human's account": {"not-human", func(w *world, b *tree.Brief) {
-			w.approval(b, w.say(b, fact.Actor{Login: "ada", UID: 1, Kind: "human", For: "ada"}, "approve x/1 delivery"), scopeDelivery)
+			w.approval(b, w.say(b, fact.Actor{Login: "ada-login", UID: 1, Kind: "human", For: "ada"}, "approve x/1 delivery"), scopeDelivery)
 		}},
 		"a bot mapped as a human": {"not-human", func(w *world, b *tree.Brief) {
 			w.Config.Humans["bot"] = builder
@@ -223,6 +223,21 @@ func TestApprovalCannotBeTyped(t *testing.T) {
 		"an edited comment": {"comment-edited", func(w *world, b *tree.Brief) {
 			c := w.say(b, ada, "approve x/1 delivery")
 			c.Edited = true
+			w.approval(b, c, scopeDelivery)
+		}},
+		"an internal comment": {"comment-internal", func(w *world, b *tree.Brief) {
+			c := w.say(b, ada, "approve x/1 delivery")
+			c.Internal = true
+			w.approval(b, c, scopeDelivery)
+		}},
+		"an internal no after the yes": {"approval-refused", func(w *world, b *tree.Brief) {
+			w.approval(b, w.say(b, ada, "approve x/1 delivery"), scopeDelivery)
+			w.say(b, ada, "reject x/1").Internal = true
+		}},
+		"an internal yes after a no": {"approval-refused", func(w *world, b *tree.Brief) {
+			w.say(b, ada, "reject x/1")
+			c := w.say(b, ada, "approve x/1 delivery")
+			c.Internal = true
 			w.approval(b, c, scopeDelivery)
 		}},
 		"a comment for another brief": {"no-decision", func(w *world, b *tree.Brief) {
@@ -255,7 +270,7 @@ func TestApprovalCannotBeTyped(t *testing.T) {
 		"a refusal that contains the word": {"no-decision", func(w *world, b *tree.Brief) {
 			w.approval(b, w.say(b, ada, "I do not approve x/1 delivery"), scopeDelivery)
 		}},
-		"a condition": {"approval-refused", func(w *world, b *tree.Brief) {
+		"a condition": {"approval-mixed", func(w *world, b *tree.Brief) {
 			w.approval(b, w.say(b, ada, "approve x/1 delivery once the tests pass"), scopeDelivery)
 		}},
 		"a rejection called a pass": {"approval-refused", func(w *world, b *tree.Brief) {
@@ -291,7 +306,7 @@ func TestApprovalCannotBeTyped(t *testing.T) {
 			w.Forge.Issues = map[int]*tree.Issue{}
 		}},
 		"a human known only by login": {"human-unpinned", func(w *world, b *tree.Brief) {
-			w.Config.Humans["ada"] = fact.Actor{Login: "ada"}
+			w.Config.Humans["ada"] = fact.Actor{Login: "ada-login"}
 			w.approval(b, w.say(b, ada, "approve x/1 delivery"), scopeDelivery)
 		}},
 	} {
@@ -424,6 +439,9 @@ func TestReviewMustBeIndependentAndCurrent(t *testing.T) {
 			w.review(b, reviewer)
 			pr.HeadSHA = "pushed-later"
 		}},
+		"of no named commit": {"review-stale", func(w *world, b *tree.Brief, pr *tree.PR) {
+			pr.Reviews.Add(tree.Review{Author: reviewer, State: "APPROVED"})
+		}},
 		"then changes requested": {"changes-requested", func(w *world, b *tree.Brief, pr *tree.PR) {
 			w.review(b, reviewer)
 			pr.Reviews.Add(tree.Review{Author: reviewer, State: "CHANGES_REQUESTED", Commit: pr.HeadSHA})
@@ -462,7 +480,7 @@ func TestWhoMayReviewTheDelivery(t *testing.T) {
 		"that person's own work":                   {ada, ada, false},
 		"the app's own work":                       {reviewer, reviewer, false},
 		"an account that is not listed":            {builder, mallory, false},
-		"a person's account that is not listed":    {builder, fact.Actor{Login: "zed", UID: 987654, Kind: "human"}, false},
+		"a person's account that is not listed":    {builder, fact.Actor{Login: "zed-login", UID: 987654, Kind: "human"}, false},
 		"the name of a listed person, another id":  {builder, fact.Actor{Login: ada.Login, UID: ada.UID + 100000, Kind: "human"}, false},
 		"the name of a listed person, and no id":   {builder, fact.Actor{Login: ada.Login, Kind: "human"}, false},
 		"the name of the reviewer app, another id": {builder, fact.Actor{Login: reviewer.Login, UID: reviewer.UID + 100000, Kind: "app"}, false},
@@ -474,6 +492,21 @@ func TestWhoMayReviewTheDelivery(t *testing.T) {
 		w.review(b, c.by)
 		if v := Decide(w.Tree, b.ID, fact.Done); (v.Result == fact.Pass) != c.counts || !c.counts && !has(v.Reasons, "needs-review") {
 			t.Errorf("%s: %s %v", name, v.Result, v.Reasons)
+		}
+	}
+}
+
+// An approval that names no commit takes nothing from the one before it, and does not lift a no.
+func TestAnApprovalWithoutItsCommit(t *testing.T) {
+	for before, code := range map[string]string{"APPROVED": "", "CHANGES_REQUESTED": "review-stale", "DISMISSED": "review-stale"} {
+		w := newWorld()
+		b := w.brief("1", nil)
+		pr := w.Forge.PRs[w.deliver(b, builder).PR]
+		w.pass(b)
+		pr.Reviews.Add(tree.Review{Author: ada, State: before, Commit: pr.HeadSHA})
+		pr.Reviews.Add(tree.Review{Author: ada, State: "APPROVED"})
+		if v := Decide(w.Tree, b.ID, fact.Done); (v.Result == fact.Pass) != (code == "") || code != "" && !has(v.Reasons, code) {
+			t.Errorf("after %s: %s %v", before, v.Result, v.Reasons)
 		}
 	}
 }
@@ -544,7 +577,7 @@ func TestPassIsBoundToCheckAndCode(t *testing.T) {
 			w.pass(b)
 			w.add(b, w.result(b, fact.Held, w.Git.Head), verifier)
 		}},
-		"a failure, then the author's own pass": {"check-fail", func(w *world, b *tree.Brief) {
+		"a failure, then the author's own pass": {"own-work", func(w *world, b *tree.Brief) {
 			w.add(b, w.result(b, fact.Fail, w.Git.Head), verifier)
 			e := w.result(b, fact.Pass, w.Git.Head)
 			e.By = builder
@@ -1161,7 +1194,7 @@ func TestLinksToADecisionAreFixed(t *testing.T) {
 		"approved by a stranger": {func(w *world, b *tree.Brief) {
 			b.Design = ""
 			w.push(builder, b.Path)
-			w.say(b, fact.Actor{Login: "who", UID: 99, Kind: "human"}, line(b))
+			w.say(b, fact.Actor{Login: "who-login", UID: 99, Kind: "human"}, line(b))
 		}, "needs-second"},
 		"nobody read the forge": {func(w *world, b *tree.Brief) { b.Design = ""; w.Forge = nil }, "forge-unread"},
 		"the brief goes":        {func(w *world, _ *tree.Brief) { w.Streams[0].Briefs = nil; clear(w.ByID) }, "history-rewritten"},
@@ -1245,6 +1278,10 @@ func TestDesignRecord(t *testing.T) {
 	refused(t, w, b.ID, fact.InProgress, "no-such-comment")
 	w.Reg.Decisions = rec("human:ada", "https://github.com/acme/app/issues/7#issuecomment-"+fmtInt(id))
 	allowed(t, w, b.ID, fact.InProgress)
+	words := *first(w.Forge.Issues[7].Comments)
+	words.Body = "approve DR-a\nRuling-Subject: DR-a"
+	w.Forge.Issues[7].Comments = tree.Read(words)
+	refused(t, w, b.ID, fact.InProgress, "ruling-unbound") // nobody can tell what it is about
 
 	// A date typed in the change does not take a brief out of the gate.
 	w.Reg.Decisions = nil
@@ -1675,12 +1712,12 @@ func TestABlockerStandsUntilTheCheckPasses(t *testing.T) {
 		"no later run":                 {[]step{blocked}, "blocked", fact.Held},
 		"a pass after it":              {[]step{blocked, run(fact.Pass, verifier, false)}, "", fact.Pass},
 		"a pass before it":             {[]step{run(fact.Pass, verifier, false), blocked}, "blocked", fact.Held},
-		"the author's own pass":        {[]step{blocked, run(fact.Pass, builder, false)}, "blocked", fact.Held},
+		"the author's own pass":        {[]step{blocked, run(fact.Pass, builder, false)}, "own-work", fact.Fail},
 		"a pass that names a blocker":  {[]step{run(fact.Pass, verifier, true)}, "blocked", fact.Unknown},
 		"a later failure":              {[]step{blocked, run(fact.Fail, verifier, false)}, "blocked", fact.Fail},
 		"a failure after it was ended": {[]step{blocked, run(fact.Pass, verifier, false), run(fact.Fail, verifier, false)}, "check-fail", fact.Fail},
 		"a pass, and no forge":         {[]step{blocked, run(fact.Pass, verifier, false), offline}, "forge-unread", fact.Unknown},
-		"the author's, and no forge":   {[]step{blocked, run(fact.Pass, builder, false), offline}, "blocked", fact.Held},
+		"the author's, and no forge":   {[]step{blocked, run(fact.Pass, builder, false), offline}, "own-work", fact.Fail},
 		"no pass, and no forge":        {[]step{blocked, offline}, "blocked", fact.Held},
 		"the check changed after it":   {[]step{blocked, func(_ *world, b *tree.Brief) { b.Checks[0].Run = "false" }}, "blocked", fact.Unknown},
 	} {
@@ -1791,8 +1828,8 @@ func TestReviewIsTiedToTheMergedCommit(t *testing.T) {
 		"another merge commit":      {"review-unproven", func(_ *world, pr *tree.PR, _ *tree.Review) { pr.Merge = "other" }},
 		"the pull request not read": {"review-unproven", func(w *world, pr *tree.PR, _ *tree.Review) { delete(w.Forge.PRs, pr.Number) }},
 		"nobody the forge knows": {"needs-review", func(w *world, _ *tree.PR, r *tree.Review) {
-			w.Config.Humans["bob"] = fact.Actor{Login: "bob"} // a map entry without an id matches nobody
-			r.Author = fact.Actor{Login: "bob"}
+			w.Config.Humans["bob"] = fact.Actor{Login: "bob-login"} // a map entry without an id matches nobody
+			r.Author = fact.Actor{Login: "bob-login"}
 		}},
 	} {
 		w := newWorld()
@@ -1804,6 +1841,42 @@ func TestReviewIsTiedToTheMergedCommit(t *testing.T) {
 		why := New(w.Tree).subject(b).reviewed(fact.Done)
 		if c.code == "" && len(why) != 0 || c.code != "" && !has(why, c.code) {
 			t.Errorf("%s: %+v, want %q", name, why, c.code)
+		}
+	}
+}
+
+// What the forge did not give is reported with the forge's own reason, where it has one.
+func TestUnreadSaysWhy(t *testing.T) {
+	for _, c := range []struct{ area, why, after string }{
+		{"", "", ""}, {"change change ", "no answer", ": no answer"}, {"issue issue ", "no answer", ": no answer"}, {"all", "no answer", ": no answer"},
+	} {
+		w := newWorld()
+		b := w.brief("1", func(b *tree.Brief) { b.Issues = []string{repo + "#70"} })
+		n := w.deliver(b, builder).PR
+		delete(w.Forge.PRs, n)
+		delete(w.Forge.Issues, 70)
+		number := map[string]string{"change change ": strconv.Itoa(n), "issue issue ": "70"}[c.area]
+		if c.area != "" {
+			w.Forge.Missing = map[string]string{c.area + number: c.why}
+		}
+		s := New(w.Tree).subject(b)
+		for area, said := range map[string]struct {
+			why   []Reason
+			start string
+		}{
+			"change change ": {s.reviewed(fact.Done), "the pull request of a delivery was not read from the forge"},
+			"issue issue ":   {s.calm(fact.InProgress), "the labels of " + repo + "#70 were not read from the forge"},
+		} {
+			want := said.start
+			if c.area == area || c.area == "all" {
+				want += c.after
+			}
+			if !slices.ContainsFunc(said.why, func(r Reason) bool {
+				rest, ok := strings.CutPrefix(r.Detail, want)
+				return ok && !strings.HasPrefix(rest, ":")
+			}) {
+				t.Errorf("%q: %+v, want %q", c.area, said.why, want)
+			}
 		}
 	}
 }
