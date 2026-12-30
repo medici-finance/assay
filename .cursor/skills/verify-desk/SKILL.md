@@ -21,7 +21,7 @@ desk's deliverable is the witness (the Evidence row, the verifyrun log, the App 
 hand-edits a board cell, and the board follows the witness.
 
 **Streams that keep records.** Where `docs/streams/<stream>/records/` exists, a run is one record
-file that `statusgen verifyrun` writes and `deskevidence --run-record` lands, on GitHub with
+file that `statusgen verifyrun` writes and `deskevidence --run-record` lands with
 `--acceptance-forge`. There the verifier's part of
 [`../../references/records.md`](../../references/records.md) replaces every step below that
 appends an Evidence row, writes an outcome record or edits a table row.
@@ -297,7 +297,8 @@ existing grants.
    risk-bearing rows fans out into per-row sub-verifications inside that dispatched pass (the
    table-size branch — see **Verification quality** below), still one verifier session per item.
 3. **Land each verdict as it returns**, by **Landing** (below): the verdict lane where armed,
-   `deskevidence` otherwise — never a wave buffered to the end.
+   `deskevidence` otherwise — never a wave buffered to the end. Run records that land by PR land
+   once per round, as one batch (**Run records: one draft PR per round** below).
    **How many verifiers may be in flight at once is `deskroster width --role verify-desk`, re-read
    every tick.** This desk's declared default is the MEASURED SAFE WIDTH — the shipped default in
    the tools' width table is the number (measured: a parallel drain of six ran a full window
@@ -862,7 +863,7 @@ where admission is checked. The admitted forms are:
 - Outcome record: `--outcome-record <absolute file outside the home>`.
 - Verified flip and outcome record: `--outcome-record <absolute file outside the home> --flip-verified`
   after the strict PASS Evidence lands on the same branch.
-For GitHub, pass `--acceptance-forge` explicitly on every form and on `deskevidence flip`
+Pass `--acceptance-forge` explicitly on every form and on `deskevidence flip`
 on the host. On a stream that keeps records, flip asks the forge without the flag too. The full landed closure lint may need fresh corroboration of an approved
 transition; the emitted outcome command carries that permission too. An outcome record
 refuses on a lint PROBLEM naming the brief it closes or naming no brief; a PROBLEM naming
@@ -874,13 +875,12 @@ missing capability; never retry by stripping Git configuration, changing the ori
 borrowing a stored human login. Diagnose the run environment separately from the missing
 opt-in, because the flag cannot resolve an authority-bearing Git include.
 Opted-in approval audits and recorded human rulings use the landing invocation's own
-minted GitHub verifier credential; missing, foreign or unknown forge custody is withheld
+minted verifier credential; missing or unknown forge custody is withheld
 before the child starts. Without opt-in, audits receive only a noncredential refusal marker
 that closes stored-login fallback; a decision gate requiring a recorded ruling remains held
 because it cannot authenticate. Local flip corroboration
 requires the existing verifier session's own authority and a proven authorized origin,
 and never changes a worker's role.
-Other forges retain the ordinary landing path; unsupported GitHub approval reads remain held.
 Release the home only after the last landing for its run.
 
 **Leave Runner cells unannotated; `deskevidence` owns the on-behalf-of principal.** Never type an
@@ -1030,7 +1030,34 @@ as it is, and an extra merge only adds another re-review round.
 **Land-as-each-verdict-arrives still applies** — the PR replaces the push, not the cadence. Buffering a
 wave of Evidence PRs to the end of the pass is the same defect as buffering pushes: a PASS in hand and
 not on a branch within one landing cycle is phantom verification debt. One brief = one branch = one
-draft PR, as everywhere else in the fleet.
+draft PR, as everywhere else in the fleet, except for run records.
+
+**Run records: one draft PR per round.** A PR per run costs a review, a CI run and a merge for one
+small file. So on a stream that keeps records (`references/records.md`), land the runs of a round together:
+
+1. When the round's verifiers have returned, or a batch window is over, whichever is first, list the
+   finished runs in a JSON file outside every home:
+   `[{"run_record": "<absolute file>", "root": "<verifier home>"}, …]`. Never hold a finished run
+   back for a verifier that is still running; it goes into the next batch.
+2. Run `deskevidence batch <owner/repo> --manifest <file>`, on GitHub with `--acceptance-forge`. The
+   tool checks each run as `--run-record` does, then all together, and opens ONE draft PR with one
+   commit on `verify-desk/batch-<window>`. How long a window is and how many runs a batch takes is
+   the owner's setting, `ASSAY_EVIDENCE_BATCH` in the roster; do not set it.
+3. Act on every line it prints. `landed` and `already landed`: release the home. `deferred`: put it in
+   the next manifest. `refused`: handle it as a refused single landing. `could-not-check`: repair the
+   cause, then the next manifest.
+4. **When a round breaks off**, keep the homes and the record files, and run the SAME manifest in the
+   next window. The tool names what already landed and lands the rest. Never run the checks again
+   for a record that is only not landed yet.
+5. **Never add to a batch**, by the tool or by a push: a reviewer may have read it. The tool refuses a
+   branch that is there already.
+6. When a review names a bad entry, take it out with
+   `deskevidence batch <owner/repo> --drop <stream>/<NN> --branch <the batch's branch>`, say so on the
+   PR, and handle that run as refused. The others stay and wait for a review of the new head. If it
+   is the last entry, or the tool refuses the drop (it always does on GitLab), close the PR. A run whose
+   home still stands lands in the next window; any other is made again.
+
+A status flip, and a landing on a stream without records, is never part of a batch: one brief, one PR.
 
 ## `gate: human` — the two stamps: local-tier drain, floor-tier re-verify, THEN the sign-off card
 

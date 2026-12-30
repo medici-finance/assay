@@ -59,7 +59,7 @@ func secBodyStub(t *testing.T) *stub {
 func wantSecRefused(t *testing.T, s *stub, why, clause string) {
 	t.Helper()
 	if clause != "" {
-		live := liveBodyRead{Body: s.pr.Body, EditedAt: func() (string, error) { return s.bodyEditedAt, nil }}
+		live := deskkit.LiveBody{Body: s.pr.Body, EditedAt: func() (string, error) { return s.bodyEditedAt, nil }}
 		err := checkReviewerApproved(reviewerBot(t), s.reviews, headSHA, live, 7, nil)
 		if err == nil || !strings.Contains(err.Error(), clause) {
 			t.Fatalf("%s: rule 2 err = %v, want a refusal naming %q", why, err, clause)
@@ -195,7 +195,7 @@ func TestSecFailNotClearedByApprove(t *testing.T) {
 	cr := secReview(t, "CHANGES_REQUESTED", secMarkedFailBody(), headSHA, secFailAt)
 	approve := citingApprove(t, bodyEditApproveBody(), secPassAt)
 	err := checkReviewerApproved(reviewerBot(t), []reviewInfo{cr, approve}, headSHA,
-		liveBodyRead{Body: bodyAfterEdit, EditedAt: func() (string, error) { return bodyEditedAt, nil }}, 7, nil)
+		deskkit.LiveBody{Body: bodyAfterEdit, EditedAt: func() (string, error) { return bodyEditedAt, nil }}, 7, nil)
 	if err == nil || deskkit.ExitCodeOf(err) != deskkit.ExitRefused {
 		t.Fatalf("a correctness APPROVE cleared a security fail: err = %v", err)
 	}
@@ -212,7 +212,7 @@ func TestSecFailCheckOnlyNotCleared(t *testing.T) {
 		return []deskkit.CheckRun{{ID: "41234567890", Name: "changelog", Status: "completed", Conclusion: "success",
 			CompletedAt: "2026-01-01T00:15:00Z"}}, nil
 	}
-	err := checkReviewerApproved(reviewerBot(t), []reviewInfo{cr, approve}, headSHA, liveBodyRead{Body: bodyAfterEdit}, 7, runs)
+	err := checkReviewerApproved(reviewerBot(t), []reviewInfo{cr, approve}, headSHA, deskkit.LiveBody{Body: bodyAfterEdit}, 7, runs)
 	if err == nil || !strings.Contains(err.Error(), "never clears a security fail") {
 		t.Fatalf("a correctness APPROVE cleared a check-only security fail: err = %v", err)
 	}

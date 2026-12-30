@@ -514,6 +514,7 @@ func TestBriefNamedAboveTheLastParagraph(t *testing.T) {
 }
 
 func TestSibling(t *testing.T) {
+	open := []string{ReposKey + "=o/here:public,o/there:public,o/lost:public"}
 	r := newRepo(t)
 	r.dir = filepath.Join(r.dir, "here")
 	r.write("x", "")
@@ -524,12 +525,28 @@ func TestSibling(t *testing.T) {
 	r.commit("x")
 	there := repo{t, filepath.Join(filepath.Dir(r.dir), "there")}
 	there.stream("s", "| 02 | y | 1 | M | done | | |")
-	al := r.load(Options{}).Reg.Aliases
+	al := r.load(Options{Env: open}).Reg.Aliases
 	if b := al["there"].ByID["s/02"]; b == nil || b.State.Status != fact.Done {
 		t.Errorf("sibling: %+v", al["there"])
 	}
 	if al["lost"].ByID != nil || !strings.Contains(al["lost"].Why, "no checkout") {
 		t.Errorf("a missing checkout must say so: %+v", al["lost"])
+	}
+	for _, roster := range []string{"", "o/here:public,o/there", "o/here:public,o/there:private", "o/there:internal"} {
+		if a := r.load(Options{Env: []string{ReposKey + "=" + roster}}).Reg.Aliases["there"]; a.ByID != nil || a.Why != notShown {
+			t.Errorf("%q: readers here may not know of it: %+v", roster, a)
+		}
+	}
+	for _, roster := range []string{"", "o/here:public,o/there:private"} {
+		if a := r.load(Options{Here: true, Env: []string{ReposKey + "=" + roster}}).Reg.Aliases["there"]; a.ByID["s/02"] == nil {
+			t.Errorf("%q: the answer stays here, and it is there: %+v", roster, a)
+		}
+	}
+	if a := r.load(Options{Env: private}).Reg.Aliases["there"]; a.ByID != nil {
+		t.Errorf("a roster that speaks of other repositories: %+v", a)
+	}
+	if a := r.load(Options{Env: []string{ReposKey + "=o/here:private,o/there:private"}}).Reg.Aliases["there"]; a.ByID["s/02"] == nil {
+		t.Errorf("a private one may be shown to a private one: %+v", a)
 	}
 }
 
@@ -978,6 +995,18 @@ func TestARewordedCheckIsNotAnswered(t *testing.T) {
 	}
 }
 
+// Where the older versions cannot be asked for, the brief says so.
+func TestOlderVersionsThatCannotBeRead(t *testing.T) {
+	r := newRepo(t)
+	r.stream("a", "| 01 | [T a/01](brief-01.md) | 1 | M | implemented | | |")
+	r.write("docs/streams/a/brief-01-a\u0085b.md", briefText("a/01", "")+"\n## Verify\n| # | Command | Expect |\n|---|---|---|\n| 1 | `make a` | exit 0 |\n\n## Evidence\n### x\n"+
+		"| # | Command | Result | Output | Date | Runner |\n|---|---|---|---|---|---|\n| 1 | `make a` | pass exit=0 | sha256:0123456789ab | 2026-01-02 | v[bot] @ 0123456 |\n")
+	r.commit("ran")
+	if tr := r.load(Options{}); !slices.ContainsFunc(tr.Gaps, func(g Gap) bool { return strings.HasPrefix(g.Why, "older versions: ") && !g.Blocks }) {
+		t.Errorf("gaps %+v", tr.Gaps)
+	}
+}
+
 // Which landed changes hold a finished brief's work, and how sure that is.
 // The job's report of a move proves a delivery only when git shows the work and the move.
 func TestReportedDelivery(t *testing.T) {
@@ -1031,24 +1060,28 @@ func TestReportedDelivery(t *testing.T) {
 			board(r, "implemented")
 			return w
 		}, ""},
+		"a merge that is not here": {func(r repo) string { work(r); board(r, "implemented"); return strings.Repeat("ab", 20) }, ""},
 	} {
-		r := newRepo(t)
-		board(r, "todo")
-		r.write("docs/streams/a/brief-01.md", briefText("a/01", ""))
-		r.write("docs/streams/graph-repos.yaml", "schema: graph-repos-v1\nself: self\ncell: c\nrepos:\n  self: {repo: o/n}\n")
-		r.commit("the plan")
-		merge := c.act(r)
-		r.git("add", "-A")
-		r.git("-c", "user.name=writer[bot]", "-c", "user.email=71+writer[bot]@users.noreply."+"github.com", "commit", "-q", "--allow-empty", "-m",
-			"chore(board): reconcile 2026-01-02\n\nreconcile --apply: wrote 1 row(s)\n  c:self:a:01   todo -> implemented   docs/streams/a/README.md   [PR #7 (merged "+merge[:9]+")]\n")
-		got := ""
-		for _, e := range r.load(Options{Repo: "o/n", Env: []string{"ASSAY_TRUSTED_BOT_SLUGS=board-writer=github:writer:71"}}).ByID["a/01"].Events {
-			if e.Kind == fact.KDelivery && e.Commit == merge {
-				got = string(e.Basis)
+		for _, form := range []string{"  c:self:a:01   todo -> implemented   docs/streams/a/README.md   [PR #7 (merged %.9s)]",
+			"  a/02 implemented -> done   [signed off on #5]\n  a/01 todo -> implemented   [#7 @ %s]"} {
+			r := newRepo(t)
+			board(r, "todo")
+			r.write("docs/streams/a/brief-01.md", briefText("a/01", ""))
+			r.write("docs/streams/graph-repos.yaml", "schema: graph-repos-v1\nself: self\ncell: c\nrepos:\n  self: {repo: o/n}\n")
+			r.commit("the plan")
+			merge := strings.TrimSpace(c.act(r))
+			r.git("add", "-A")
+			r.git("-c", "user.name=writer[bot]", "-c", "user.email=71+writer[bot]@users.noreply."+"github.com", "commit", "-q", "--allow-empty", "-m",
+				"chore(board): reconcile 2026-01-02\n\nreconcile --apply: wrote 2 row(s)\n"+fmt.Sprintf(form, merge)+"\n")
+			got := ""
+			for _, e := range r.load(Options{Repo: "o/n", Env: []string{"ASSAY_TRUSTED_BOT_SLUGS=board-writer=github:writer:71"}}).ByID["a/01"].Events {
+				if e.Kind == fact.KDelivery && strings.HasPrefix(e.Delivery.Merge, merge[:9]) {
+					got = string(e.Basis)
+				}
 			}
-		}
-		if got != c.want {
-			t.Errorf("%s: %q, want %q", name, got, c.want)
+			if got != c.want {
+				t.Errorf("%s, %s: %q, want %q", name, form, got, c.want)
+			}
 		}
 	}
 }

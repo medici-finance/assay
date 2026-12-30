@@ -46,8 +46,8 @@ func (t *Tree) Read(p string) ([]byte, error) {
 // ReadBy gives a tree that was not loaded from a directory its files.
 func (t *Tree) ReadBy(read func(p string) ([]byte, error)) { t.read = read }
 
-// reader outlives Load, so at a commit it asks git again instead of the closed batch.
-func (t *Tree) reader(ctx context.Context, src source) func(string) ([]byte, error) {
+// reader outlives Load.
+func (t *Tree) reader(src source) func(string) ([]byte, error) {
 	c, ok := src.(*commit)
 	if !ok {
 		return src.read
@@ -57,7 +57,15 @@ func (t *Tree) reader(ctx context.Context, src source) func(string) ([]byte, err
 		if !ok {
 			return nil, fmt.Errorf("%s at %s: %w", p, c.rev, fs.ErrNotExist)
 		}
-		return git(context.WithoutCancel(ctx), t.Root, "cat-file", "blob", h)
+		cat, err := t.cat()
+		if err != nil {
+			return nil, err
+		}
+		got, err := cat.get([]string{h})
+		if err != nil {
+			return nil, err
+		}
+		return slices.Clone(got[0].data), nil
 	}
 }
 

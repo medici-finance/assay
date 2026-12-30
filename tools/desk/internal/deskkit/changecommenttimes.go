@@ -6,12 +6,12 @@ import (
 	"strings"
 )
 
-// ChangeCommentTimeBatchSize bounds read-ahead. Each change retains ListComments'
-// first-100 comment window; this is not the walked issue-escalation history.
+// ChangeCommentTimeBatchSize bounds read-ahead. A batch reads the first 100 comments of each
+// change; a change with more is read on its own through ListComments, to the end or not at all.
 const ChangeCommentTimeBatchSize = 5
 
 type ChangeCommentTimes struct {
-	// Only Author and CreatedAt are selected; body/edit/minimization fields are unavailable.
+	// Only Author and CreatedAt can be relied on: a batch selects no other field.
 	Comments []Comment
 	Err      error
 }
@@ -71,7 +71,7 @@ var changeCommentTimeQuery = func() string {
 	var vars, fields strings.Builder
 	for i := 0; i < ChangeCommentTimeBatchSize; i++ {
 		fmt.Fprintf(&vars, ",$n%d:Int!,$use%d:Boolean!", i, i)
-		fmt.Fprintf(&fields, "a%d:pullRequest(number:$n%d) @include(if:$use%d){number comments(first:100){nodes{createdAt author{login __typename ...on User{databaseId} ...on Bot{databaseId}}}}} ", i, i, i)
+		fmt.Fprintf(&fields, "a%d:pullRequest(number:$n%d) @include(if:$use%d){number comments(first:100){pageInfo{hasNextPage} nodes{createdAt author{login __typename ...on User{databaseId} ...on Bot{databaseId}}}}} ", i, i, i)
 	}
 	return `query($owner:String!,$name:String!` + vars.String() + `){repository(owner:$owner,name:$name){` + fields.String() + `}}`
 }()
@@ -79,6 +79,9 @@ var changeCommentTimeQuery = func() string {
 type changeCommentTimeWire struct {
 	Number   int `json:"number"`
 	Comments *struct {
+		PageInfo *struct {
+			HasNextPage bool `json:"hasNextPage"`
+		} `json:"pageInfo"`
 		Nodes *[]struct {
 			CreatedAt string    `json:"createdAt"`
 			Author    *gqlActor `json:"author"`
@@ -132,8 +135,13 @@ func (g *GitHubForge) changeCommentTimes(repo ForgeRepo, numbers []int) (map[int
 			}
 		}
 		row := wire.Data.Repository[alias]
-		if bad || row == nil || row.Number != n || row.Comments == nil || row.Comments.Nodes == nil || len(*row.Comments.Nodes) > 100 {
+		if bad || row == nil || row.Number != n || row.Comments == nil || row.Comments.PageInfo == nil || row.Comments.Nodes == nil || len(*row.Comments.Nodes) > 100 {
 			out[n] = ChangeCommentTimes{Err: Unverifiable("cannot read change comment activity for "+repo.Slug()+fmt.Sprintf("#%d", n), nil)}
+			continue
+		}
+		if row.Comments.PageInfo.HasNextPage {
+			comments, err := g.ListComments(repo, n)
+			out[n] = ChangeCommentTimes{Comments: comments, Err: err}
 			continue
 		}
 		result := ChangeCommentTimes{Comments: []Comment{}}

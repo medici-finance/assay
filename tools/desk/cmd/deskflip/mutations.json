@@ -63,27 +63,27 @@
     },
     {
       "name": "check-only CR (a): infer 'check-only' from PROSE when no declaration is present — the exact heuristic the authorization forbids (an ordinary CR that merely mentions the check becomes exempt — reddens TestProseIsNotADeclaration)",
-      "file": "cmd/deskflip/flip.go",
-      "old": "\tcheck := deskkit.BlockedOnCheckName(cr.Body)\n\tif check == \"\" {",
-      "new": "\tcheck := deskkit.BlockedOnCheckName(cr.Body)\n\tif check == \"\" && strings.Contains(cr.Body, \"changelog\") {\n\t\tcheck = \"changelog\"\n\t}\n\tif check == \"\" {"
+      "file": "internal/deskkit/reviewerclearance.go",
+      "old": "\tcheck := BlockedOnCheckName(cr.Body)\n\tif check == \"\" {",
+      "new": "\tcheck := BlockedOnCheckName(cr.Body)\n\tif check == \"\" && strings.Contains(cr.Body, \"changelog\") {\n\t\tcheck = \"changelog\"\n\t}\n\tif check == \"\" {"
     },
     {
       "name": "check-only CR (b): drop the requirement that the re-approve CITE a run (a bare at-head re-approve clears a declared CR — reddens TestReApproveCitesNoRun)",
-      "file": "cmd/deskflip/flip.go",
-      "old": "\tif len(cited) == 0 {\n\t\treturn standingCRRefusal(reviewerLogin, head, fmt.Sprintf(",
-      "new": "\tif len(cited) == 0 {\n\t\treturn nil\n\t}\n\tif false {\n\t\treturn standingCRRefusal(reviewerLogin, head, fmt.Sprintf("
+      "file": "internal/deskkit/reviewerclearance.go",
+      "old": "\tif len(cited) == 0 {\n\t\treturn standingCRRefusal(reviewer, head, fmt.Sprintf(",
+      "new": "\tif len(cited) == 0 {\n\t\treturn nil\n\t}\n\tif false {\n\t\treturn standingCRRefusal(reviewer, head, fmt.Sprintf("
     },
     {
       "name": "check-only CR (b): drop the AFTER-the-CR test on the cited run's completion (a run the reviewer already had when they blocked clears it — reddens TestCitedRunPredatesTheCR)",
-      "file": "cmd/deskflip/flip.go",
+      "file": "internal/deskkit/reviewerclearance.go",
       "old": "\t\tif !doneAt.After(crAt) {",
       "new": "\t\tif false && !doneAt.After(crAt) {"
     },
     {
       "name": "check-only CR (b): accept a cited run that did not finish green (the superseded FAILED run of a check that later went green clears the CR — reddens TestCitedRunNotGreen and TestCitedRunStillRunning)",
-      "file": "cmd/deskflip/flip.go",
-      "old": "\t\tif !checkRunGreen(run) {",
-      "new": "\t\tif false && !checkRunGreen(run) {"
+      "file": "internal/deskkit/reviewerclearance.go",
+      "old": "\t\tif !strings.EqualFold(strings.TrimSpace(run.Status), \"COMPLETED\") || !ConclusionGreen(run.Conclusion) {",
+      "new": "\t\tif false {"
     },
     {
       "name": "check-only CR (c): read the exemption's rollup at a FIXED sha instead of the reviewed head (a run on another head becomes evidence about this one — reddens TestCitedRunNotAtHead)",
@@ -93,7 +93,7 @@
     },
     {
       "name": "check-only CR (d): drop the requirement that the cited run BE the check the CR named (any green run on the head clears any check-only CR — reddens TestCitedRunWrongCheck)",
-      "file": "cmd/deskflip/flip.go",
+      "file": "internal/deskkit/reviewerclearance.go",
       "old": "\t\tif !strings.EqualFold(run.Name, check) {",
       "new": "\t\tif false && !strings.EqualFold(run.Name, check) {"
     },
@@ -129,37 +129,37 @@
     },
     {
       "name": "body-edit class: stop gating undeclared CRs once any CR claims the class (an ordinary / check-only / code CR at head clears — reddens TestBodyEdit_OrdinaryCRNotExempt, TestBodyEdit_CodeFindingCRStillStands)",
-      "file": "cmd/deskflip/flip.go",
-      "old": "\t\t\tif err := checkOnlyCRCleared(reviewerLogin, r, reviews, head, runsAtHead); err != nil {\n\t\t\t\treturn err\n\t\t\t}",
-      "new": "\t\t\t_ = checkOnlyCRCleared"
+      "file": "internal/deskkit/reviewerclearance.go",
+      "old": "\t\treturn checkOnlyCRCleared(reviewer, r, reviews, head, runsAtHead)",
+      "new": "\t\treturn nil"
     },
     {
       "name": "body-edit class: clear on a mere declaration (an undocumented re-approve clears — reddens TestBodyEdit_UndocumentedReApprove)",
-      "file": "cmd/deskflip/flip.go",
+      "file": "internal/deskkit/reviewerclearance.go",
       "old": "\tif dec.Cleared {\n\t\treturn nil\n\t}",
       "new": "\tif dec.Declared {\n\t\treturn nil\n\t}"
     },
     {
       "name": "body-edit class: re-check against the FIRST body read (a body edited before the mutation clears — reddens TestBodyEdit_BodyEditedAgainBeforeMutation)",
       "file": "cmd/deskflip/flip.go",
-      "old": "liveBodyRead{Body: body2, EditedAt: bodyEditedAt}",
-      "new": "liveBodyRead{Body: body2[:0] + pr.Body, EditedAt: bodyEditedAt}"
+      "old": "deskkit.LiveBody{Body: body2, EditedAt: bodyEditedAt}",
+      "new": "deskkit.LiveBody{Body: body2[:0] + pr.Body, EditedAt: bodyEditedAt}"
     },
     {
       "name": "body-edit class: let a security-marked APPROVE clear the body CR (with a plain correctness APPROVE beside it the PR flips — reddens TestBodyEdit_SecMarkedApprove_BesidePlainApprove)",
-      "file": "cmd/deskflip/flip.go",
-      "old": "\t\tif r.State != \"APPROVED\" || hasSecurityMarker(r.Body) {\n\t\t\tcontinue\n\t\t}\n\t\tapproves = append(approves, deskkit.BodyEditApprove{",
-      "new": "\t\tif r.State != \"APPROVED\" {\n\t\t\tcontinue\n\t\t}\n\t\tapproves = append(approves, deskkit.BodyEditApprove{"
+      "file": "internal/deskkit/reviewerclearance.go",
+      "old": "\t\tif r.State != \"APPROVED\" || hasSecurityVerdictMarker(r.Body) {\n\t\t\tcontinue\n\t\t}\n\t\tapproves = append(approves, BodyEditApprove{",
+      "new": "\t\tif r.State != \"APPROVED\" {\n\t\t\tcontinue\n\t\t}\n\t\tapproves = append(approves, BodyEditApprove{"
     },
     {
       "name": "body-edit class: never read the forge's body edit time, assume an edit (an unedited body with a slipped CR digest flips — reddens TestBodyEdit_UneditedBody_SlippedCRDigest, TestBodyEdit_EditTimeUnreadableRefuses)",
-      "file": "cmd/deskflip/flip.go",
+      "file": "internal/deskkit/reviewerclearance.go",
       "old": "\teditedAt := \"\"\n\tif live.EditedAt != nil {",
       "new": "\teditedAt := \"9999-01-01T00:00:00Z\"\n\tif false && live.EditedAt != nil {"
     },
     {
       "name": "body-edit class: read an unreadable body edit time as 'never edited' instead of could-not-check (reddens TestBodyEdit_EditTimeUnreadableRefuses)",
-      "file": "cmd/deskflip/flip.go",
+      "file": "internal/deskkit/reviewerclearance.go",
       "old": "if editedAt, err = live.EditedAt(); err != nil {",
       "new": "if editedAt, err = live.EditedAt(); err != nil && false {"
     },
@@ -220,14 +220,14 @@
     {
       "name": "#3093 M12: the pre-mutation re-read's correctness gate reads the UNFILTERED reviews",
       "file": "cmd/deskflip/flip.go",
-      "old": "\t\tif err := checkReviewerApproved(reviewerLogin, grantReviews2, head, liveBodyRead{Body: body2, EditedAt: bodyEditedAt}, o.pr, runsAtHead); err != nil {",
-      "new": "\t\tif err := checkReviewerApproved(reviewerLogin, reviews2, head, liveBodyRead{Body: body2, EditedAt: bodyEditedAt}, o.pr, runsAtHead); err != nil {"
+      "old": "\t\tif err := checkReviewerApproved(reviewerLogin, grantReviews2, head, deskkit.LiveBody{Body: body2, EditedAt: bodyEditedAt}, o.pr, runsAtHead); err != nil {",
+      "new": "\t\tif err := checkReviewerApproved(reviewerLogin, reviews2, head, deskkit.LiveBody{Body: body2, EditedAt: bodyEditedAt}, o.pr, runsAtHead); err != nil {"
     },
     {
       "name": "#3093 X-Fmain: the main pass's correctness gate reads the UNFILTERED reviews",
       "file": "cmd/deskflip/flip.go",
-      "old": "\t\tif err := checkReviewerApproved(reviewerLogin, grantReviews, head, liveBodyRead{Body: pr.Body, EditedAt: bodyEditedAt}, o.pr, runsAtHead); err != nil {",
-      "new": "\t\tif err := checkReviewerApproved(reviewerLogin, reviews, head, liveBodyRead{Body: pr.Body, EditedAt: bodyEditedAt}, o.pr, runsAtHead); err != nil {"
+      "old": "\t\tif err := checkReviewerApproved(reviewerLogin, grantReviews, head, deskkit.LiveBody{Body: pr.Body, EditedAt: bodyEditedAt}, o.pr, runsAtHead); err != nil {",
+      "new": "\t\tif err := checkReviewerApproved(reviewerLogin, reviews, head, deskkit.LiveBody{Body: pr.Body, EditedAt: bodyEditedAt}, o.pr, runsAtHead); err != nil {"
     },
     {
       "name": "#7096: deskflip passes no fresh merge-requirement read to the not-reverted condition (a revert whose cause cleared holds the head forever — reddens TestReflipRecordedCauseCleared and TestReflipLegacyMarker)",

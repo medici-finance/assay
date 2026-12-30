@@ -1,0 +1,33 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "statusgen/24",
+  "at": "2026-12-28T04:39:23Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "09b206ccb8ddbac2892b5cd3043d7b43f63c662d",
+  "basis": "recorded",
+  "run": {
+    "tree": "268bbf35f8f4e1e92be902a2b3f05514f7422568",
+    "checks": [
+      {
+        "id": "3",
+        "hash": "689cd1f094a9273edb263e145c750f51c2ba3f2b",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:d526f94c4149926d62ec20bc29785c02358b2528c9819c296314fb196e56dfcf",
+        "sandbox": "none"
+      }
+    ],
+    "started": "2026-12-28T04:39:01Z",
+    "verdict": "pass",
+    "tool": "statusgen v1.0.110",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}

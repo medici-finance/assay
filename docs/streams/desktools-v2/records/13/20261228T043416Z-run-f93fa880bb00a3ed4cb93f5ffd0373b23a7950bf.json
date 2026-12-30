@@ -1,0 +1,49 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "desktools-v2/13",
+  "at": "2026-12-28T04:34:16Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "09b206ccb8ddbac2892b5cd3043d7b43f63c662d",
+  "basis": "recorded",
+  "run": {
+    "tree": "268bbf35f8f4e1e92be902a2b3f05514f7422568",
+    "checks": [
+      {
+        "id": "4",
+        "hash": "8089f0eb43e6ad8828d2a0a9df62dd2ff5033fa3",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:df26954dfed83f62c4c7552695df0b2e75391ead54fab79c0ac86a5bc1c190a4",
+        "sandbox": "none"
+      },
+      {
+        "id": "5",
+        "hash": "89d47b45f8dc233fc12b8961635da094fcd3ea77",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:55b8826933686bcfc67c089d0f5e3cb907b0fcb62e9b3651b092303ec6f69368",
+        "sandbox": "none"
+      },
+      {
+        "id": "7",
+        "hash": "72804d87dfd9772c6d3f38b23c382c7453d8bda0",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:43b6289046b4e266a7e38606e031a002bb7be2b799369a7263e06588482ecf49",
+        "sandbox": "none"
+      }
+    ],
+    "started": "2026-12-28T04:33:37Z",
+    "verdict": "pass",
+    "tool": "statusgen v1.0.110",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}

@@ -13,6 +13,7 @@ import (
 	"github.com/medici-finance/assay/tools/desk/internal/cachequiet"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	"github.com/medici-finance/assay/tools/desk/internal/gitquiet"
+	"github.com/medici-finance/assay/tools/desk/internal/installtest"
 )
 
 // fixture_test.go — a REAL git world, on purpose.
@@ -37,7 +38,9 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, "cannot install the fixture roster:", err)
 		os.Exit(1)
 	}
+	remove := installtest.Install()
 	code := gitquiet.Run(m)
+	remove()
 	cleanup()
 	os.Exit(code)
 }
