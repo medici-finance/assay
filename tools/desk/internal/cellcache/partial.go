@@ -48,6 +48,8 @@ func (m *manager) partialRemedy(failures []string) string {
 		for _, tree := range []struct{ name, env, flag string }{{"build", "GOCACHE", "-cache"}, {"mod", "GOMODCACHE", "-modcache"}} {
 			if strings.HasPrefix(f, "measure "+tree.name+":") {
 				path := filepath.Join(m.p.Root, tree.name)
+				// DisplayPath quotes a path with a character that is not graphic, a double
+				// quote or a backslash; none of those goes into a command to paste.
 				if shown := deskkit.DisplayPath(path); shown != path {
 					empty = append(empty, fmt.Sprintf("go clean %s and %s set to the directory %s", tree.flag, tree.env, shown))
 					continue
@@ -67,9 +69,9 @@ func (m *manager) partialRemedy(failures []string) string {
 
 // failureText is the failures on one line: the first few, and how many more. A
 // failure can carry the name of a cache entry, which a confined role chooses, and
-// this text goes to a terminal beside the command to run: one with a character
-// that is not graphic is quoted (deskkit.DisplayPath). A record keeps only the first few
-// failures and counts the rest in Omitted.
+// this text goes to a terminal beside the command to run: a character that is
+// not graphic is escaped (deskkit.GraphicText). A record keeps only the first
+// few failures and counts the rest in Omitted.
 func failureText(r Report) string {
 	const shown = 3
 	var out []string
@@ -78,7 +80,7 @@ func failureText(r Report) string {
 			out = append(out, fmt.Sprintf("and %d more", len(r.Failures)+r.Omitted["failures"]-shown))
 			break
 		}
-		out = append(out, deskkit.DisplayPath(clip(strings.ReplaceAll(f, "\n", ", "))))
+		out = append(out, deskkit.GraphicText(clip(strings.ReplaceAll(f, "\n", ", "))))
 	}
 	return strings.Join(out, ", ")
 }

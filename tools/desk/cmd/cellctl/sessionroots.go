@@ -12,6 +12,7 @@ import (
 
 	"github.com/medici-finance/assay/gitcore"
 	"github.com/medici-finance/assay/tools/desk/internal/cellcache"
+	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
 // Per-session verifier roots.
@@ -167,7 +168,8 @@ func (r sessionRoot) lostTree(sha string) ([]string, error) {
 	if dir, err := filepath.EvalSymlinks(filepath.Dir(r.WT)); err == nil {
 		at = filepath.Join(dir, filepath.Base(r.WT))
 	}
-	for _, w := range known {
+	var force []string
+	for _, w := range known { // git can have two records of one path; each has to allow it
 		if w.Path != r.WT && w.Path != at {
 			continue
 		}
@@ -193,11 +195,12 @@ func (r sessionRoot) lostTree(sha string) ([]string, error) {
 			return nil, fmt.Errorf("%s is missing and was at %s, which origin/main does not contain — left as is", r.WT, short8(head))
 		}
 		if w.Locked {
-			return []string{"--force", "--force"}, nil // git asks for two to replace a locked one
+			force = []string{"--force", "--force"} // git asks for two to replace a locked one
+		} else if force == nil {
+			force = []string{"--force"}
 		}
-		return []string{"--force"}, nil
 	}
-	return nil, nil
+	return force, nil
 }
 
 // refreshSessionRootsPass moves every per-session tree to the root's freshly fetched
@@ -243,14 +246,14 @@ func refreshSessionRoot(r sessionRoot) (string, error) {
 		}
 		force, err := r.lostTree(sha)
 		if err != nil {
-			return "", errors.New(graphicText(err.Error())) // it names what git's record holds
+			return "", errors.New(deskkit.GraphicText(err.Error())) // it names what git's record holds
 		}
 		args := append([]string{"-C", r.Src, "worktree", "add", "--quiet", "--detach"}, force...)
 		if out, err := exec.Command("git", append(args, r.WT, sha)...).CombinedOutput(); err != nil {
 			return "", fmt.Errorf("could not create %s: %v: %s", r.WT, err, strings.TrimSpace(string(out)))
 		}
 		if len(force) > 0 {
-			fmt.Printf("[roots] %s: %s was gone from disk; made again\n", graphicText(r.Name), graphicText(r.WT))
+			fmt.Printf("[roots] %s: %s was gone from disk; made again\n", deskkit.GraphicText(r.Name), deskkit.GraphicText(r.WT))
 		}
 		r.lock()
 		if err := r.wire(); err != nil {

@@ -211,7 +211,7 @@ func checkGraphic(t *testing.T, text string) {
 //
 // regression: cache-refusal-raw-control-characters
 func TestCacheRefusalQuotesEntryNames(t *testing.T) {
-	const shown = `x\r\x1b[2K\x7f\u009b2K\u202egnp`
+	const shown = `cache entry "x\r\x1b[2K\x7f\u009b2K\u202egnp"`
 	p := fixture(t)
 	if _, err := Prepare(p); err != nil {
 		t.Fatal(err)

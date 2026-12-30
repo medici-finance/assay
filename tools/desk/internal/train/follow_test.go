@@ -19,8 +19,8 @@ import (
 	"github.com/medici-finance/assay/gitcore"
 	"github.com/medici-finance/assay/gitcore/gittest"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
+	"github.com/medici-finance/assay/tools/desk/internal/releaseattest/attesttest"
 	"github.com/medici-finance/assay/tools/desk/internal/repin"
-	"github.com/medici-finance/assay/tools/desk/internal/repin/repintest"
 )
 
 // hub is a small GitHub: pull requests from one branch, issues, and workflow runs.
@@ -287,7 +287,7 @@ func newRound(t *testing.T) *round {
 	h := newHub(t, forge)
 	h.runs[trainWorkflow] = "[" + oneRun(1, "completed", "success", time.Minute) + "]"
 	h.runs[ReleaseWorkflow] = "[" + oneRun(2, "completed", "success", time.Hour) + "]"
-	w := repintest.Publish(t, repintest.Release{Tag: "v1.0.1"})
+	w := attesttest.Publish(t, attesttest.Release{Tag: "v1.0.1"})
 	place := deskkit.ForgeRepo{Owner: "o", Name: "place"}
 	return &round{h, &Follower{
 		Access: access(t, "home", "house", "place"), Sleep: func(time.Duration) {}, Git: func(deskkit.ForgeRepo) string { return forge.Dir },

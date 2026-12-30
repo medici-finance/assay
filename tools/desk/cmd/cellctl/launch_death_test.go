@@ -24,6 +24,7 @@ func TestDeskLeavesWhyItDied(t *testing.T) {
 	}{
 		{"under the lease", "", true, "desk: fetch of origin main in "},
 		{"before the lease", "CELL_ROOTS=malformed\n", false, "cell.env: CELL_ROOTS is malformed"},
+		{"at the first gate", "CELL_ROLE_SECRETS=malformed\n", false, "desk: role secrets: "},
 		{"no space", "CELL_GO_CACHE=on\nCELL_GO_CACHE_MIN_FREE=900000000000000\n", true, "storage-deferred: "},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -118,20 +119,6 @@ func TestLaunchDeathLine(t *testing.T) {
 	}
 	if got := oneErrorLine("a\x9bb"); got != "ab" { // a record cannot hold it: JSON has no such byte
 		t.Errorf("a stray C1 byte: %q", got)
-	}
-}
-
-// TestGraphicText: text without such characters is not touched, and each of them shows.
-func TestGraphicText(t *testing.T) {
-	for in, want := range map[string]string{
-		`/cells/é a/"b"\c \n`:    `/cells/é a/"b"\c \n`,
-		"a\x1b[2Kb\r\nc\td\x7f":  `a\x1b[2Kb\r\nc\td\x7f`,
-		"a\u009bb\u202ec\u2028d": `a\u009bb\u202ec\u2028d`,
-		"a\x9bb":                 `a\x9bb`,
-	} {
-		if got := graphicText(in); got != want {
-			t.Errorf("%q\n got %s\nwant %s", in, got, want)
-		}
 	}
 }
 

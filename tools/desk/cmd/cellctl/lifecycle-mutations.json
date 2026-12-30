@@ -310,44 +310,56 @@
     {
       "name": "13d session-name-refused: a dot is taken",
       "file": "cmd/cellctl/cell.go",
-      "old": "`[:.\\\\]|^\\$|;$|#([#(,{}hDFHIPSTW]|$)|^(/dev/.*|pts/[0-9]+|ttys[0-9]+)$`",
-      "new": "`[:\\\\]|^\\$|;$|#([#(,{}hDFHIPSTW]|$)|^(/dev/.*|pts/[0-9]+|ttys[0-9]+)$`"
+      "old": "`[:.\\\\]|^\\$|;$|#([#(,{}hDFHIPSTW]|$)|^(/dev/.*|pts/[0-9]+|tty(s|S|USB|ACM|AMA)?[0-9]+|client-[0-9]+)$`",
+      "new": "`[:\\\\]|^\\$|;$|#([#(,{}hDFHIPSTW]|$)|^(/dev/.*|pts/[0-9]+|tty(s|S|USB|ACM|AMA)?[0-9]+|client-[0-9]+)$`"
     },
     {
       "name": "13e session-name-refused: a session's id is taken",
       "file": "cmd/cellctl/cell.go",
-      "old": "`[:.\\\\]|^\\$|;$|#([#(,{}hDFHIPSTW]|$)|^(/dev/.*|pts/[0-9]+|ttys[0-9]+)$`",
-      "new": "`[:.\\\\]|;$|#([#(,{}hDFHIPSTW]|$)|^(/dev/.*|pts/[0-9]+|ttys[0-9]+)$`"
+      "old": "`[:.\\\\]|^\\$|;$|#([#(,{}hDFHIPSTW]|$)|^(/dev/.*|pts/[0-9]+|tty(s|S|USB|ACM|AMA)?[0-9]+|client-[0-9]+)$`",
+      "new": "`[:.\\\\]|;$|#([#(,{}hDFHIPSTW]|$)|^(/dev/.*|pts/[0-9]+|tty(s|S|USB|ACM|AMA)?[0-9]+|client-[0-9]+)$`"
     },
     {
       "name": "13f session-name-refused: a backslash is taken",
       "file": "cmd/cellctl/cell.go",
-      "old": "`[:.\\\\]|^\\$|;$|#([#(,{}hDFHIPSTW]|$)|^(/dev/.*|pts/[0-9]+|ttys[0-9]+)$`",
-      "new": "`[:.]|^\\$|;$|#([#(,{}hDFHIPSTW]|$)|^(/dev/.*|pts/[0-9]+|ttys[0-9]+)$`"
+      "old": "`[:.\\\\]|^\\$|;$|#([#(,{}hDFHIPSTW]|$)|^(/dev/.*|pts/[0-9]+|tty(s|S|USB|ACM|AMA)?[0-9]+|client-[0-9]+)$`",
+      "new": "`[:.]|^\\$|;$|#([#(,{}hDFHIPSTW]|$)|^(/dev/.*|pts/[0-9]+|tty(s|S|USB|ACM|AMA)?[0-9]+|client-[0-9]+)$`"
     },
     {
       "name": "13g session-name-refused: a semicolon at the end is taken",
       "file": "cmd/cellctl/cell.go",
-      "old": "`[:.\\\\]|^\\$|;$|#([#(,{}hDFHIPSTW]|$)|^(/dev/.*|pts/[0-9]+|ttys[0-9]+)$`",
-      "new": "`[:.\\\\]|^\\$|#([#(,{}hDFHIPSTW]|$)|^(/dev/.*|pts/[0-9]+|ttys[0-9]+)$`"
+      "old": "`[:.\\\\]|^\\$|;$|#([#(,{}hDFHIPSTW]|$)|^(/dev/.*|pts/[0-9]+|tty(s|S|USB|ACM|AMA)?[0-9]+|client-[0-9]+)$`",
+      "new": "`[:.\\\\]|^\\$|#([#(,{}hDFHIPSTW]|$)|^(/dev/.*|pts/[0-9]+|tty(s|S|USB|ACM|AMA)?[0-9]+|client-[0-9]+)$`"
     },
     {
       "name": "13h session-name-refused: a format is taken",
       "file": "cmd/cellctl/cell.go",
-      "old": "`[:.\\\\]|^\\$|;$|#([#(,{}hDFHIPSTW]|$)|^(/dev/.*|pts/[0-9]+|ttys[0-9]+)$`",
-      "new": "`[:.\\\\]|^\\$|;$|^(/dev/.*|pts/[0-9]+|ttys[0-9]+)$`"
+      "old": "`[:.\\\\]|^\\$|;$|#([#(,{}hDFHIPSTW]|$)|^(/dev/.*|pts/[0-9]+|tty(s|S|USB|ACM|AMA)?[0-9]+|client-[0-9]+)$`",
+      "new": "`[:.\\\\]|^\\$|;$|^(/dev/.*|pts/[0-9]+|tty(s|S|USB|ACM|AMA)?[0-9]+|client-[0-9]+)$`"
     },
     {
       "name": "13i session-name-refused: a terminal's name is taken",
       "file": "cmd/cellctl/cell.go",
-      "old": "`[:.\\\\]|^\\$|;$|#([#(,{}hDFHIPSTW]|$)|^(/dev/.*|pts/[0-9]+|ttys[0-9]+)$`",
+      "old": "`[:.\\\\]|^\\$|;$|#([#(,{}hDFHIPSTW]|$)|^(/dev/.*|pts/[0-9]+|tty(s|S|USB|ACM|AMA)?[0-9]+|client-[0-9]+)$`",
       "new": "`[:.\\\\]|^\\$|;$|#([#(,{}hDFHIPSTW]|$)`"
+    },
+    {
+      "name": "13m session-name-refused: the name of a client is taken",
+      "file": "cmd/cellctl/cell.go",
+      "old": "|client-[0-9]+)$`",
+      "new": ")$`"
+    },
+    {
+      "name": "13n session-name-refused: a console's name is taken",
+      "file": "cmd/cellctl/cell.go",
+      "old": "tty(s|S|USB|ACM|AMA)?[0-9]+",
+      "new": "ttys[0-9]+"
     },
     {
       "name": "13j session-name-refused: every # is refused, so names that work stop working",
       "file": "cmd/cellctl/cell.go",
-      "old": "`[:.\\\\]|^\\$|;$|#([#(,{}hDFHIPSTW]|$)|^(/dev/.*|pts/[0-9]+|ttys[0-9]+)$`",
-      "new": "`[:.\\\\]|^\\$|;$|#|^(/dev/.*|pts/[0-9]+|ttys[0-9]+)$`"
+      "old": "`[:.\\\\]|^\\$|;$|#([#(,{}hDFHIPSTW]|$)|^(/dev/.*|pts/[0-9]+|tty(s|S|USB|ACM|AMA)?[0-9]+|client-[0-9]+)$`",
+      "new": "`[:.\\\\]|^\\$|;$|#|^(/dev/.*|pts/[0-9]+|tty(s|S|USB|ACM|AMA)?[0-9]+|client-[0-9]+)$`"
     },
     {
       "name": "13k tmux-exact-target: the window's name is a guess",

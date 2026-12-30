@@ -47,6 +47,11 @@ func cmdDesk(c *Cell, role string, o deskInputs) {
 		die("unknown role '%s'", role)
 	}
 
+	// Before the first refusal, so that `up` can show each of them (launch_death.go).
+	if c.houseMechanics() && c.Env.Get("DRY_RUN") != "1" {
+		defer c.noteLaunchDeath(role)
+	}
+
 	// Role secrets bind only on a verified container surface; every other surface refuses here,
 	// before anything is composed (the native plan re-verifies the files itself).
 	c.roleSecretLaunchGate()
@@ -57,9 +62,6 @@ func cmdDesk(c *Cell, role string, o deskInputs) {
 		c.kubeOptions(o)
 		c.kubeStart(role)
 		return
-	}
-	if c.houseMechanics() && c.Env.Get("DRY_RUN") != "1" {
-		defer c.noteLaunchDeath(role)
 	}
 
 	// --model overrides the cell.env pin for THIS run only; DESK_MODEL_OVERRIDE is the
