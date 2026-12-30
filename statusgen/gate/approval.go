@@ -222,12 +222,13 @@ var conditions = []string{"if", "unless", "until", "till", "once", "provided", "
 	"as long", "so long", "as soon", "subject to", "in case", "only then", "given that", "for now"}
 
 // noTo reads the words of a no. One that names nothing it could be told by, and no other brief, is
-// about nothing here. Where only the brief is clear, or only a digest, it is about all of the brief.
+// about nothing here. Where only the brief is clear, or only a digest, it is about all of the brief. The
+// id of a commit looks like a digest, and tells nothing in a line that does not name the brief.
 func (g *Gate) noTo(words []string, named func(string) bool) (out []decision) {
 	i := slices.IndexFunc(words, named)
 	digests := slices.DeleteFunc(slices.Clone(words), func(w string) bool { return !isDigest(w) })
 	if i < 0 {
-		if len(digests) == 0 || slices.ContainsFunc(words, namesBrief) {
+		if !slices.ContainsFunc(digests, func(w string) bool { return !g.isCommit(w) }) || slices.ContainsFunc(words, namesBrief) {
 			return nil
 		}
 		return []decision{{verdict: fact.Fail}}
@@ -258,6 +259,22 @@ func namesBrief(w string) bool {
 // isDigest keeps "delivery if it passes" a condition, and not a list nobody has.
 func isDigest(s string) bool {
 	return fact.IsDigest(strings.ToLower(s))
+}
+
+// isCommit: the word is the id of a commit in the history here, or of the head of a pull request, which a
+// squash leaves out of it. One that is neither may be a digest.
+func (g *Gate) isCommit(w string) bool {
+	if g.t.Git != nil && g.t.Git.ByHash[strings.ToLower(w)] != nil {
+		return true
+	}
+	if g.t.Forge != nil {
+		for _, p := range g.t.Forge.PRs {
+			if strings.EqualFold(p.HeadSHA, w) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // covers: the line speaks of this scope. A no that names none speaks of all of them.

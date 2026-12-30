@@ -433,3 +433,66 @@ func TestALineOfTheToolIsNotPartOfTheComment(t *testing.T) {
 		refused(t, w, b.ID, fact.Done, "approval-refused")
 	}
 }
+
+// A commit and a digest look alike. A line that refuses something, names no brief and holds the id of a
+// commit is about that commit, as in the notice that a tool posts when it marks a pull request ready. A no
+// that names the brief, or a digest that is no commit here, stays one.
+//
+// regression: #4276
+func TestACommitIsNoDigest(t *testing.T) {
+	const head = "647189cf43ad096e3bb010cd3eaf80574261b98a"
+	const notice = "Could not check the forge's merge verdict after this change was marked ready, at head `" + head + "`: the forge reported BLOCKED."
+	late := t0.AddDate(0, 0, 40)
+	record := fact.Sum([]byte("a record"))
+	for body, no := range map[string]bool{
+		notice: false, strings.ReplaceAll(notice, head, strings.ToUpper(head)): false, "Hold: " + head + " is not built yet": false, "Not merged yet, at MERGE": false,
+
+		"reject x/1": true, "Do not take x/1 at " + head: true, notice + "\nreject x/1": true, "x/1: no, " + head + " is red": true,
+		"reject " + record: true, "I refuse the run " + record: true, "The run " + record + " did not start from " + head: true,
+	} {
+		t.Run(body, func(t *testing.T) {
+			// A person says it on the pull request that delivered the work.
+			w, b := ready()
+			w.Now = t0.AddDate(0, 3, 0)
+			c := w.deliver(b, builder)
+			w.review(b, reviewer)
+			w.pass(b)
+			w.Forge.PRs[c.PR].HeadSHA = head
+			first(w.Forge.PRs[c.PR].Reviews).Commit = head
+			said := strings.ReplaceAll(body, "MERGE", c.Hash)
+			w.say(b, ada, "approve x/1 delivery").At = t0.AddDate(0, 0, 39)
+			allowed(t, w, b.ID, fact.Done)
+			w.on(c.PR, ada, said).At = late
+			if v := Decide(w.Tree, b.ID, fact.Done); (v.Result != fact.Pass) != no || no && !has(v.Reasons, "approval-refused") {
+				t.Errorf("%q, by a person: %s (%s)", said, v.Result, codes(v.Reasons))
+			}
+
+			// An app of the roster says it where a second agent may agree.
+			w = newWorld()
+			w.Now = t0.AddDate(0, 3, 0)
+			b = w.brief("1", func(b *tree.Brief) { b.Design = "DR-1" })
+			c = w.deliver(b, builder)
+			w.Forge.PRs[c.PR].HeadSHA = head
+			w = w.branch()
+			b = w.ByID["x/1"]
+			b.Design = ""
+			w.push(builder, b.Path)
+			w.say(b, reviewer, strings.ReplaceAll(body, "MERGE", c.Hash)).At = late
+			if no {
+				stopped(t, w, "approval-refused")
+			} else {
+				stopped(t, w, "needs-second")
+			}
+			w.say(b, reviewer, "approve x/1 relink "+fact.Digest([3]string{b.Design, b.Ruling, "7"})).At = late.Add(1)
+			clean(t, w)
+		})
+	}
+
+	// Behind the brief's name a commit stays what the no is about.
+	w := newWorld()
+	b := w.brief("1", nil)
+	merge := w.deliver(b, builder).Hash
+	if ds := New(w.Tree).subject(b).decides(&tree.Comment{Body: "reject x/1 delivered-by " + merge, At: late}); len(ds) != 1 || ds[0].verdict != fact.Fail || ds[0].bound != merge {
+		t.Errorf("%+v", ds)
+	}
+}

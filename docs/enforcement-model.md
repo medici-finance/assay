@@ -179,7 +179,8 @@ generously:
   `no` at its start or before `to`. What else it says does not matter, so a harmless remark can count as a no; that
   costs one more yes. On the brief's own decision issue and on its card a line that starts with such a
   word needs no name. In comments from before December 2026 the word has to start the line, and on an
-  issue the line has to name the brief. A no that
+  issue the line has to name the brief. The full id of a known commit is not the digest of a run or a
+  change, so by itself it does not make a line a no to the brief. A no that
   does not say to what holds the whole brief. It counts in the same places and on every pull request that
   delivers the brief, except a no to `lift-hold`, `delivered-by` or `relabel`: which pull requests
   deliver the brief can depend on those, so say such a no on the issue. A no stands until a person says
