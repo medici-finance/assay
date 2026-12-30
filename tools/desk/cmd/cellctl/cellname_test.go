@@ -259,9 +259,24 @@ func TestCellNameRuleBindsContainerCellsAndTheCellValue(t *testing.T) {
 	}
 }
 
-// TestSessionNameRefused: a tmux session name with a ":" or a "." is refused by the loader, whether the
-// cell's file or the launching shell gives it, and by `set`, which writes nothing.
+// acceptedSessionNames are names that look odd and that every tmux tried keeps and finds.
+var acceptedSessionNames = []string{"demo-cell", "a_b", "my cell", "team/demo", "/a", "pts/x", "ttys", "a;b", ";a", "cell#1", "#a", "#[a]",
+	"=a", "@1", "%1", "-a", "~a", "a*b", "{a}", "a'b", `a"b`, "a+b", "a,b", "a%Hb", "é"}
+
+// TestSessionNameRefused: a session name that tmux reads as something else is refused by the loader,
+// whether the cell's file or the launching shell gives it, and by `set`, which writes nothing.
 func TestSessionNameRefused(t *testing.T) {
+	for _, name := range []string{"a:b", "a.b", `a\b`, `\a`, "$0", "$a", "a;", ";", `a\;`, "a#", "a##b", "#{pid}", "#(id)", "a#,b", "a#}b",
+		"#h", "#D", "#F", "#H", "#I", "#P", "#S", "#T", "#W", "/dev/pts/2", "/dev/ttys003", "pts/2", "ttys003"} {
+		if sessionNameOK(name) {
+			t.Errorf("%q was taken", name)
+		}
+	}
+	for _, name := range acceptedSessionNames {
+		if !sessionNameOK(name) {
+			t.Errorf("%q was refused, and works", name)
+		}
+	}
 	_, root := cellNameRoot(t)
 	const why = "is not usable as a tmux session name"
 	load := func(what, session string, ok bool) {
@@ -278,6 +293,8 @@ func TestSessionNameRefused(t *testing.T) {
 	load("cell.env", "my:session", false)
 	writeCell(t, root, "demo", demoCell+"TMUX_SESSION=my.session\n")
 	load("cell.env, a dot", "my.session", false)
+	writeCell(t, root, "demo", demoCell+"TMUX_SESSION='$0'\n")
+	load("cell.env, a session's id", "$0", false)
 
 	// `set` mends the cell, and never writes such a name itself, with --force or without.
 	if msg, refused := tryRefusal(t, func() { captureStdout(t, func() { setArgv("demo", []string{"TMUX_SESSION=my-session"}) }) }); refused {
@@ -288,10 +305,13 @@ func TestSessionNameRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, args := range [][]string{{"TMUX_SESSION=a:b"}, {"TMUX_SESSION=a:b", "--force"}, {"TMUX_SESSION=a.b"}} {
+	for _, args := range [][]string{{"TMUX_SESSION=a:b"}, {"TMUX_SESSION=a:b", "--force"}, {"TMUX_SESSION=a.b"}, {"TMUX_SESSION=$0"}} {
 		msg, refused := tryRefusal(t, func() { captureStdout(t, func() { setArgv("demo", args) }) })
 		if !refused || !strings.Contains(msg, "set: "+strings.Replace(args[0], "=", "='", 1)+"' "+why) {
 			t.Errorf("set %v: want the name refused:\n%s", args, msg)
+		}
+		if !strings.Contains(msg, "cellctl set <cell> TMUX_SESSION=<name>") {
+			t.Errorf("set %v: the refusal does not say what to do:\n%s", args, msg)
 		}
 	}
 	if after, err := os.ReadFile(envfile); err != nil || string(after) != string(before) {

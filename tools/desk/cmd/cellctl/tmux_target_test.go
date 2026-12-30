@@ -19,7 +19,7 @@ import (
 )
 
 // tmuxFlagInText is a -t inside a longer piece of text: a command line for a person or a shell.
-var tmuxFlagInText = regexp.MustCompile(`(^|\s)-t(\s|%|=|$)`)
+var tmuxFlagInText = regexp.MustCompile(`(^|\s)-[adkpP]*t(\s|%|=|$)`)
 
 // looseTmuxTargets lists the places of a Go source that hand tmux a -t whose value is not built by
 // tmuxTarget or tmuxWindowTarget. The id tmux itself gave a window (a receipt's Surface, the comms
@@ -107,7 +107,7 @@ func looseTmuxTargets(name, src string) ([]string, error) {
 
 // A target in a script is exact when it starts with "=", or is one of tmux's own ids.
 var (
-	scriptTarget = regexp.MustCompile(`(?i)tmux.*?\s(?:-t|detach-client.*?-s)\s+(\S+)`)
+	scriptTarget = regexp.MustCompile(`(?i)tmux.*?\s(?:-[adkpP]*t|detach-client.*?-s)(?:\s+|["'])(\S+)`)
 	exactTarget  = regexp.MustCompile(`^["']?(=[^:]+:|[@%][0-9])`)
 )
 
@@ -144,6 +144,11 @@ func TestTmuxTargetsAreExact(t *testing.T) {
 		`run([]string{"tmux", "attach", "-t", s})`:                                1,
 		`fmt.Printf("tmux attach -t %s\n", s)`:                                    1,
 		`run("tmux attach -t " + quote(s))`:                                       1,
+		`exec.Command("tmux", "new-window", "-dt", s)`:                            1,
+		`exec.Command("tmux", "new-window", "-dt", tmuxTarget(s))`:                0,
+		`exec.Command("tmux", "capture-pane", "-pt", s)`:                          1,
+		`run("tmux capture-pane -pt " + quote(s))`:                                1,
+		`exec.Command("tmux", "capture-pane", "-pt", tmuxTarget(s))`:              0,
 		`exec.Command("tmux", "a", "-t", tmuxTarget(s), "b", "-t", other(s))`:     1,
 		`exec.Command("tmux", "has-session", "-t", s); run("x", tmuxTarget(s))`:   1,
 		`if ok { run("tmux attach -t "+s) } else { run("tmux ", tmuxTarget(s)) }`: 1,
@@ -157,11 +162,16 @@ func TestTmuxTargetsAreExact(t *testing.T) {
 		`tmux kill-session -t "=$name:"`: 0, `"$REAL_TMUX" -L "$S" send-keys -t "=$1:" Enter`: 0, `tmux kill-window -t @7`: 0,
 		`tmux detach-client -s "=$s:"`: 0, `tmux new-session -d -s "$name"`: 0,
 		`tmux kill-session -t "$name"`: 1, `"$REAL_TMUX" -L "$S" send-keys -t "$1" Enter`: 1, `tmux has-session -t "=$name"`: 1,
+		`tmux kill-session -t"$s"`: 1, `tmux kill-session -t"=$s:"`: 0, `tmux new-window -dt "$s"`: 1, `tmux capture-pane -pt "$s"`: 1,
 		`tmux detach-client -s "$s"`: 1, `x -t "=$a:"; tmux list-panes -t $b`: 1,
 	} {
 		if got := looseScriptTargets("planted.sh", src); len(got) != want {
 			t.Errorf("%s: found %v, want %d", src, got, want)
 		}
+	}
+
+	if got := tmuxWindowTarget("cell", "desk"); got != "=cell:=desk" {
+		t.Errorf("the target of a window is %q: the window's name is not exact", got)
 	}
 
 	goFiles, scripts := 0, 0
@@ -316,4 +326,53 @@ func TestTmuxNeighbourSessionUntouched(t *testing.T) {
 		t.Fatal(err)
 	}
 	check("comms in a session of its own", 1)
+}
+
+// What sessionNameOK takes, tmux keeps and finds again, and no other session with it.
+// regression: session-name-refused
+func TestTmuxFindsAcceptedNames(t *testing.T) {
+	_, tmux := realTmux(t)
+	list := func() string {
+		t.Helper()
+		out, err := tmux("-u", "list-sessions", "-F", "#{session_name}")
+		if err != nil {
+			t.Fatalf("list-sessions: %v\n%s", err, out)
+		}
+		return out
+	}
+	if out, err := tmux("new-session", "-d", "-s", "other", "sleep 600"); err != nil {
+		t.Fatalf("new-session: %v\n%s", err, out)
+	}
+	for _, name := range acceptedSessionNames {
+		if out, err := tmux("new-session", "-d", "-s", name, "sleep 600"); err != nil {
+			t.Errorf("%q: new-session: %v\n%s", name, err, out)
+			continue
+		}
+		if got := "\n" + list() + "\n"; !strings.Contains(got, "\n"+name+"\n") {
+			t.Errorf("%q: tmux named the session differently:%s", name, got)
+		}
+		for _, args := range [][]string{{"has-session", "-t", tmuxTarget(name)}, {"kill-session", "-t", tmuxTarget(name)}} {
+			if out, err := tmux(args...); err != nil {
+				t.Errorf("%q: tmux %v: %v\n%s", name, args, err, out)
+			}
+		}
+		if got := list(); got != "other" {
+			t.Fatalf("%q: want only the other session left, got:\n%s", name, got)
+		}
+	}
+}
+
+// The line printed for a cell with a private socket works as pasted, with a space in the cells root.
+// regression: attach-line-socket-unquoted
+func TestPrivateAttachLinePastes(t *testing.T) {
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "tmux"), []byte("#!/bin/sh\nprintf '[%s]' \"$@\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("/bin/sh", "-c", privateAttachLine("/my cells/demo/run/tmux.sock", "demo-cell"))
+	cmd.Env = []string{"PATH=" + bin}
+	out, err := cmd.CombinedOutput()
+	if want := "[-S][/my cells/demo/run/tmux.sock][attach][-t][=demo-cell:]"; err != nil || string(out) != want {
+		t.Fatalf("got %s (%v), want %s", out, err, want)
+	}
 }
