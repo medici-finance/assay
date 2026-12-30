@@ -56,6 +56,7 @@ drainloop/**
 loopadmin/**
 deskcore/**
 deskd/**
+fleet/**
 gitcore/**
 gitquiet/**
 forgeread/**

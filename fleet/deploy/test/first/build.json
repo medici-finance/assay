@@ -1,0 +1,23 @@
+[
+ {
+  "key": "first/01",
+  "title": "Read a length of time as seconds",
+  "gate": "human",
+  "priority": 1,
+  "brief": "---\nschema: brief-v2\nbrief: first/01\ntitle: \"Read a length of time as seconds\"\nwhy: \"a first job for the fleet, small enough to read in a minute\"\nwave: 0\ndepends: []\nunblocks: []\neffort: S\ngate: human\nrisk: {regulatory: \"no\", customer: \"no\", irreversible: \"no\", sensitive-data: \"no\"}\nissues: []\nauthored: 2026-12-28\nsources: []\nfiles:\n  - duration.py\n  - test_duration.py\nchecks:\n  - id: \"1\"\n    class: ci\n    run: \"python3 -m unittest -v test_duration\"\n    expect:\n      - {kind: exit, op: ==, value: \"0\"}\n---\n# Read a length of time as seconds\n\nWrite `duration.py` with a function `seconds(text)` that turns a length of time such as `90s`, `5m`, `1h30m` or `2d` into a whole number\nof seconds. The units are `d`, `h`, `m` and `s`, each at most once and in this order. Anything else, also an empty text, a sign or a number\nwithout a unit, raises `ValueError`.\n\nWrite `test_duration.py` with `unittest`: every unit, a mix, and the texts that must be refused.\n",
+  "checks": [
+   {
+    "id": "1",
+    "class": "ci",
+    "run": "python3 -m unittest -v test_duration",
+    "expect": [
+     {
+      "kind": "exit",
+      "op": "==",
+      "value": "0"
+     }
+    ]
+   }
+  ]
+ }
+]
