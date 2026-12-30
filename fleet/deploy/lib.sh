@@ -19,10 +19,12 @@ choose_context() {
 
 k() { kubectl --context "$context" "$@"; }
 
-# ours NS: 0 = exists and was made by this installer, 1 = does not exist. Stops if it is someone else's.
+# ours NS: 0 = exists and was made by this installer, 1 = does not exist. Stops if it is someone else's, or if the cluster does not say:
+# inside a condition "set -e" does not see that a read failed.
 ours() {
   local label
-  label=$(k get namespace "$1" --ignore-not-found -o jsonpath='{.metadata.name}/{.metadata.labels.app\.kubernetes\.io/part-of}')
+  label=$(k get namespace "$1" --ignore-not-found -o jsonpath='{.metadata.name}/{.metadata.labels.app\.kubernetes\.io/part-of}') ||
+    die "cannot read namespace '$1' on cluster '$context', so it is not known what is there; nothing changed"
   case $label in
     "") return 1 ;;
     "$1/assay-fleet") return 0 ;;

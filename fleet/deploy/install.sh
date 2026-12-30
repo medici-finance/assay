@@ -4,6 +4,7 @@
 #   install.sh --context NAME --set FLEET_REPO=owner/name [--image REGISTRY/fleet:TAG] [--set KEY=VALUE]...
 #   install.sh --context NAME --test        fake GitHub and fake model, for a throwaway cluster
 #   install.sh --context NAME --test-gitlab the same with a fake GitLab
+# A fleet for tests never goes over a real one, nor a real one over a fleet for tests.
 #
 # It asks what may merge without a person, once; --merging approve (nothing, the default until you answer) or
 # --merging auto (low-risk jobs) answers it here. Change it later on the board or with "fleet set merge_mode=...".
@@ -28,7 +29,7 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"
-usage() { sed -n '2,27s/^# \{0,1\}//p' "$0"; exit 2; }
+usage() { sed -n '2,28s/^# \{0,1\}//p' "$0"; exit 2; }
 context= test= image= sets= renew= merging= timeout=300s
 while [ $# -gt 0 ]; do
   case $1 in
@@ -70,6 +71,18 @@ ours fleet-work || true
 have=
 [ -n "$fresh" ] || have=$(k -n fleet get secret fleet-secrets --ignore-not-found -o go-template='{{range $k,$v := .data}}{{$k}} {{end}}')
 has() { case " $have " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
+# A fleet for tests and a real one share their names, so one must not be put over the other. A test one has TEST_ONLY in its secret; those made
+# before that have the volume of the fake forge, which uninstall.sh keeps as long as the secret.
+if [ -z "$fresh" ]; then
+  there=$have$(k -n fleet get configmap fleet-config --ignore-not-found -o name) # without the secret it was not made by this script
+  fake=; ! has TEST_ONLY || fake=1
+  [ -n "$fake" ] || fake=$(k -n fleet get persistentvolumeclaim fake-forge --ignore-not-found -o name)
+  if [ -n "$test" ] && [ -n "$there" ] && [ -z "$fake" ]; then
+    die "there is a real fleet on '$context', and --$test would replace its forge and model by fakes; use a throwaway cluster. Nothing changed"
+  elif [ -z "$test" ] && [ -n "$fake" ]; then
+    die "the fleet on '$context' is one for tests, with made-up keys and data; remove it first with uninstall.sh --delete-data. Nothing changed"
+  fi
+fi
 overlay=../base database=../components/bundled-database
 [ -z "$test" ] || { overlay=../overlays/$test; database=; } # that overlay has the database already
 live=
@@ -231,11 +244,14 @@ fi
 for key in $renew; do
   [ -f "$tmp/new/$key" ] || die "--renew $key: give the new one in $key or ${key}_FILE; and only a key that this installation uses can be renewed"
 done
+[ -z "$test" ] || has TEST_ONLY || printf yes >"$tmp/new/TEST_ONLY"
 for key in OPERATOR_TOKEN ATTEMPT_SECRET; do
   has $key || openssl rand -hex 32 | tr -d '\n' >"$tmp/new/$key"
 done
 if ! has POSTGRES_PASSWORD; then
-  [ -n "$fresh" ] || [ -z "$(k -n fleet get pvc data-postgres-0 --ignore-not-found -o name)" ] ||
+  volume=
+  [ -n "$fresh" ] || volume=$(k -n fleet get pvc data-postgres-0 --ignore-not-found -o name)
+  [ -z "$volume" ] ||
     die "the database exists but its password is gone from secret fleet-secrets; restore POSTGRES_PASSWORD first"
   openssl rand -hex 24 | tr -d '\n' >"$tmp/new/POSTGRES_PASSWORD"
 fi
@@ -267,7 +283,6 @@ fi
 if [ -n "$codex" ] && [ -n "${OPENBAO_CA_FILE:-}" ]; then
   k -n fleet create configmap fleet-openbao-ca --from-file=ca.crt="$OPENBAO_CA_FILE" --dry-run=client -o yaml | k apply -f - >/dev/null
 fi
-k label --overwrite namespace fleet fleet-work app.kubernetes.io/part-of=assay-fleet >/dev/null
 if [ -n "$(ls "$tmp/new")" ]; then
   if [ -z "$have" ] && [ -z "$(k -n fleet get secret fleet-secrets --ignore-not-found -o name)" ]; then
     k -n fleet create secret generic fleet-secrets --from-file="$tmp/new" >/dev/null
@@ -284,7 +299,8 @@ k apply -f "$tmp/all.yaml"
 # Settings, secrets and a re-pushed tag do not restart a running pod by themselves. Restarting is safe.
 [ -z "$existed" ] || k -n fleet rollout restart $existed
 
-for w in statefulset/postgres $(k -n fleet get deployment -l app.kubernetes.io/part-of=assay-fleet -o name); do
+all=$(k -n fleet get deployment -l app.kubernetes.io/part-of=assay-fleet -o name)
+for w in statefulset/postgres $all; do
   k -n fleet rollout status "$w" --timeout "$timeout" || {
     k -n fleet get pods
     # A controller that refuses to start says why in its log only.
@@ -301,7 +317,9 @@ done
 
 # --- what may merge without a person: the operator says it, never this script ---
 fleet() { k -n fleet exec deploy/fleet-controller -- fleet "$@"; }
-if [ -z "$merging$test" ] && fleet status | grep -q '"merge_by": *""'; then
+state=
+[ -n "$merging$test" ] || state=$(fleet status) || die "it runs, but does not say whether you have answered what may merge without you: look at the board"
+if printf %s "$state" | grep -q '"merge_by": *""'; then
   if [ -t 0 ]; then
     cat <<'EOF'
 
