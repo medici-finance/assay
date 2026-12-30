@@ -588,6 +588,24 @@
       "file": "cmd/deskinstall/root_unix.go",
       "old": "asked.Add(userDelay)",
       "new": "asked.Add(3 * userDelay)"
+    },
+    {
+      "name": "lets git ask for a login on a terminal that is not there",
+      "file": "cmd/deskinstall/root_unix.go",
+      "old": "export GIT_TERMINAL_PROMPT=0; ",
+      "new": ""
+    },
+    {
+      "name": "does not say what a failed fetch ran without",
+      "file": "cmd/deskinstall/pinned.go",
+      "old": "checkout, err, fetchHint)",
+      "new": "checkout, err, fetchHint[:0])"
+    },
+    {
+      "name": "blames the login for an interrupted fetch",
+      "file": "cmd/deskinstall/pinned.go",
+      "old": "&commit, p.stderr); errors.Is(err, errInterrupted) {",
+      "new": "&commit, p.stderr); false {"
     }
   ]
 }

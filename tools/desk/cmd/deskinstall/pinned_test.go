@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -341,6 +343,64 @@ func TestPinnedRefuses(t *testing.T) {
 				t.Errorf("a half-built directory was left behind: %v", err)
 			}
 		})
+	}
+}
+
+// regression: #10344
+// TestPinnedFetchNeedsLogin: a fetch without a credential stops with git's own word for it, not
+// with a failed open of a terminal, and says what git ran without and what works there.
+func TestPinnedFetchNeedsLogin(t *testing.T) {
+	f := newPinnedFixture(t)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("WWW-Authenticate", `Basic realm="test"`)
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	t.Cleanup(server.Close)
+	f.git("-C", f.checkout, "remote", "set-url", "origin", server.URL+"/x.git")
+	f.git("-C", f.checkout, "config", "http.proxy", "")
+	for k, v := range map[string]string{"GIT_CONFIG_GLOBAL": os.DevNull, "GIT_CONFIG_SYSTEM": os.DevNull, "GIT_CONFIG_NOSYSTEM": "1",
+		"GIT_CONFIG_COUNT": "0", "GIT_CONFIG_PARAMETERS": "", "GIT_ASKPASS": "", "SSH_ASKPASS": "", "LC_ALL": "C",
+		"GIT_TERMINAL_PROMPT": "1"} { // the user's own setting does not bring a terminal back
+		t.Setenv(k, v)
+	}
+	before := f.installed()
+	err := f.p.run(f.checkout, false)
+	if err == nil || !strings.Contains(f.out.String(), "terminal prompts disabled") {
+		t.Fatalf("got %v, want git's message about the missing login:\n%s", err, &f.out)
+	}
+	for _, want := range []string{"nothing was installed: fetching main in " + f.checkout, "without a terminal", "keychain", "may not work", "SSH URL with a key file"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the refusal does not say %q:\n%v", want, err)
+		}
+	}
+	if !maps.Equal(before, f.installed()) {
+		t.Error("the installed directory changed")
+	}
+}
+
+// regression: #10344
+// TestPinnedNeverPrompts: every program started as the user, the plugin sync too, has the setting.
+func TestPinnedNeverPrompts(t *testing.T) {
+	t.Setenv("GIT_TERMINAL_PROMPT", "1")
+	f := newPinnedFixture(t)
+	real, scripts := f.p.asUser, 0
+	f.p.asUser = func(user, script string, stdout, stderr io.Writer) error {
+		scripts++
+		return real(user, `[ "$GIT_TERMINAL_PROMPT" = 0 ] || { echo "git may ask" >&2; exit 9; }; `+script, stdout, stderr)
+	}
+	f.syncScript("echo \"sync has $GIT_TERMINAL_PROMPT\"\n")
+	if err := f.p.run(f.checkout, false); err != nil || scripts == 0 || !strings.Contains(f.out.String(), "sync has 0\n") || strings.Contains(f.out.String(), "git may ask") {
+		t.Errorf("%d scripts, %v\n%s", scripts, err, &f.out)
+	}
+}
+
+// regression: #10344
+// TestPinnedFetchInterrupted: a fetch that the operator stopped is not put down to the login.
+func TestPinnedFetchInterrupted(t *testing.T) {
+	f := newPinnedFixture(t)
+	f.p.asUser = func(string, string, io.Writer, io.Writer) error { return errInterrupted }
+	if err := f.p.run(f.checkout, false); !errors.Is(err, errInterrupted) || strings.Contains(err.Error(), "keychain") {
+		t.Errorf("got %v", err)
 	}
 }
 
