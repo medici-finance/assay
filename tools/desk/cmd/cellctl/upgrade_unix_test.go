@@ -39,7 +39,8 @@ W=WORLD; name=$(basename "$0"); [ "$1" = --version ] && { echo "$name releaseTag
 [ "$name $1" = "cellctl check" ] || echo "$name-REL $*" >> $W/log
 fail=$(cat $W/fail 2>/dev/null); case "$name $*" in "${fail:-none}"*) rm $W/fail; echo "planted: ${FAILS:-broken off}" >&2; exit 1 ;; esac
 case "$name $1" in
-"cellctl up") touch $W/running; echo "$DESK_TOOLS_BIN" > $W/tools-of-up ;;
+"cellctl up") touch $W/running; T=$(cat $W/mixed 2>/dev/null || echo ${DESK_TOOLS_BIN:-$W/opt/desk-tools/bin})
+  mkdir -p $W/cells/acme/shim; cp $T/deskboot $W/cells/acme/shim/ ;;
 "cellctl down") rm -f $W/running ;;
 "cellctl set") sed -i.bak "/^${3%%=*}=/d" $W/cells/acme/cell.env; echo "$3" >> $W/cells/acme/cell.env ;;
 "upgrade-assay --root") [ -f $W/release ] || { echo "no release" >&2; exit 2; }
@@ -433,8 +434,8 @@ func TestUpgradePluginPinnedOrRefused(t *testing.T) {
 // person said it.
 func (w *upgradeWorld) startedOld() {
 	w.t.Helper()
-	if !exists(filepath.Join(w.dir, "running")) || strings.TrimSpace(w.read("tools-of-up")) != filepath.Join(w.dir, "old") {
-		w.t.Errorf("started with DESK_TOOLS_BIN=%q", w.read("tools-of-up"))
+	if got := releaseOf(filepath.Join(w.dir, "cells/acme/shim/deskboot")); !exists(filepath.Join(w.dir, "running")) || got != "v1.0.0" {
+		w.t.Errorf("the desks have the tools of %q", got)
 	}
 }
 
@@ -689,6 +690,16 @@ func TestUpgradeBack(t *testing.T) {
 			t.Errorf("steps:\n%s", w.steps())
 		}
 		w.startedOld()
+	})
+	t.Run("the desks got other tools", func(t *testing.T) {
+		w := newUpgradeWorld(t, "gitlab")
+		if err := w.types("y\n", false); err != nil {
+			t.Fatal(err)
+		}
+		w.write("mixed", w.dir+"/new")
+		if err := w.types("y\n", true); err == nil || !strings.Contains(err.Error(), "the tools of v2.0.0 and not with those of v1.0.0") || strings.Contains(w.said, "is back") {
+			t.Errorf("got %v\n%s", err, w.said)
+		}
 	})
 	t.Run("another one's pin stays", func(t *testing.T) {
 		w := newUpgradeWorld(t, "gitlab")

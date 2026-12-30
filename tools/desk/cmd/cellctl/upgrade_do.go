@@ -577,7 +577,7 @@ func (u *upgrade) pluginTo(tag string) error {
 
 // start brings the desks up with the new version, and asks its own check what the cell lacks.
 func (u *upgrade) start() error {
-	if err := u.up(toolsDir); err != nil {
+	if err := u.up(toolsDir, u.st.To); err != nil {
 		return err
 	}
 	if said, err := u.child(toolsDir, "check", u.c.Name); err != nil {
@@ -588,13 +588,17 @@ func (u *upgrade) start() error {
 	return nil
 }
 
-func (u *upgrade) up(bin string) error {
+// up starts the desks with the programs in bin, and looks which release they really got.
+func (u *upgrade) up(bin, want string) error {
 	if r := u.c.lifecycleVerbs().liftOwnStops(u.c.upRoles(false), upgradeOwner); r.Outcome != cellop.ActionOK {
 		return plainf("The desks could not be let go again: %s", *r.Detail)
 	}
 	said, err := u.child(bin, "up", u.c.Name, "--no-attach")
 	failed := regexp.MustCompile(`(?m)^\[up\] (\S+ +failed .*)$`).FindAllStringSubmatch(said, -1)
 	if u.closed = err != nil && failed == nil; err == nil {
+		if got := releaseOf(filepath.Join(u.c.Dir, "shim", "deskboot")); got != want && got != "" && want != "" {
+			return plainf("The desks were started with the tools of %s and not with those of %s. Close them with: cellctl down %s\nAnd please report it with these lines at https://github.com/medici-finance/assay/issues", got, want, u.c.Name)
+		}
 		return nil
 	}
 	if failed != nil {
@@ -612,7 +616,7 @@ func (u *upgrade) startOld() error {
 		u.c.lifecycleVerbs().liftOwnStops(u.c.upRoles(false), upgradeOwner)
 		return nil
 	}
-	return u.up(u.st.Old)
+	return u.up(u.st.Old, u.st.From)
 }
 
 func (u *upgrade) lastPath() string { return filepath.Join(u.dir, "last.json") }
@@ -794,7 +798,7 @@ func (u *upgrade) stay(why string) error {
 	if releaseOf(filepath.Join(toolsDir, "deskboot")) != u.st.To {
 		return plainf("%s\nThe cell is between two versions. Type `cellctl upgrade` to go forward to %s.", why, u.st.To)
 	}
-	if err := errors.Join(os.Rename(u.statePath(), u.lastPath()), u.up(toolsDir)); err != nil {
+	if err := errors.Join(os.Rename(u.statePath(), u.lastPath()), u.up(toolsDir, u.st.To)); err != nil {
 		return err
 	}
 	return plainf("%s\nThe cell stays at %s, and its desks run.", why, u.st.To)
