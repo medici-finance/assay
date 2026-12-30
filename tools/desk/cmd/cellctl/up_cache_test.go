@@ -312,3 +312,29 @@ func TestCacheLaunchSaysWhatHelps(t *testing.T) {
 		})
 	}
 }
+
+// The name of a cache entry, which a confined role can choose, cannot act on the
+// terminal of the operator who starts the cell.
+//
+// regression: cache-refusal-raw-control-characters
+func TestCacheLaunchQuotesEntryNames(t *testing.T) {
+	c, p := admissionCell(t)
+	c.Name = "example"
+	must(t, os.MkdirAll(filepath.Join(p.Root, "build"), 0700))
+	if err := os.Symlink("/", filepath.Join(p.Root, "build", "x\r\x1b[2K\x7f\u009b2K\u202egnp")); err != nil {
+		t.Skipf("this file system does not take the name: %v", err)
+	}
+	for _, launch := range []string{"first", "next"} {
+		var err error
+		stderr := captureStderrOf(t, func() { _, err = c.upPrepareLaunch() })
+		if err == nil || !strings.Contains(err.Error(), `x\r\x1b[2K\x7f\u009b2K\u202egnp`) || !strings.Contains(err.Error(), "run cellctl cache example clean") {
+			t.Fatalf("%s launch: want the quoted name and the command, got %q", launch, err)
+		}
+		for _, r := range err.Error() + strings.ReplaceAll(stderr, "\n", "") {
+			if !strconv.IsGraphic(r) {
+				t.Errorf("%s launch: %U reaches the terminal: %q\n%q", launch, r, err, stderr)
+				break
+			}
+		}
+	}
+}

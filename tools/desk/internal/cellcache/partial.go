@@ -38,14 +38,21 @@ func (m *manager) partialRemedy(failures []string) string {
 	var empty []string
 	wide := false
 	for _, f := range failures {
-		if !strings.Contains(f, deskkit.ErrScanLimit.Error()) || strings.Contains(f, deskkit.ErrScanDepth.Error()) {
+		// A failure is "<step>: <error>", and an error can carry the name of an
+		// entry: only one that begins with the limit is about the limit.
+		_, what, _ := strings.Cut(f, ": ")
+		if !strings.HasPrefix(what, deskkit.ErrScanLimit.Error()) || strings.HasPrefix(what, deskkit.ErrScanDepth.Error()) {
 			continue
 		}
 		wide = true
 		for _, tree := range []struct{ name, env, flag string }{{"build", "GOCACHE", "-cache"}, {"mod", "GOMODCACHE", "-modcache"}} {
 			if strings.HasPrefix(f, "measure "+tree.name+":") {
-				path := strings.ReplaceAll(filepath.Join(m.p.Root, tree.name), "'", `'\''`)
-				empty = append(empty, fmt.Sprintf("%s='%s' go clean %s", tree.env, path, tree.flag))
+				path := filepath.Join(m.p.Root, tree.name)
+				if shown := deskkit.DisplayPath(path); shown != path {
+					empty = append(empty, fmt.Sprintf("go clean %s and %s set to the directory %s", tree.flag, tree.env, shown))
+					continue
+				}
+				empty = append(empty, fmt.Sprintf("%s=%s go clean %s", tree.env, deskkit.ShellSingleQuote(path), tree.flag))
 			}
 		}
 	}
@@ -58,7 +65,10 @@ func (m *manager) partialRemedy(failures []string) string {
 	return cleanFirst
 }
 
-// failureText is the failures on one line: the first few, and how many more.
+// failureText is the failures on one line: the first few, and how many more. A
+// failure can carry the name of a cache entry, which a confined role chooses, and
+// this text goes to a terminal beside the command to run: one with a character
+// that is not graphic is quoted (deskkit.DisplayPath).
 func failureText(failures []string) string {
 	const shown = 3
 	var out []string
@@ -67,7 +77,7 @@ func failureText(failures []string) string {
 			out = append(out, fmt.Sprintf("and %d more", len(failures)-shown))
 			break
 		}
-		out = append(out, clip(strings.ReplaceAll(f, "\n", ", ")))
+		out = append(out, deskkit.DisplayPath(clip(strings.ReplaceAll(f, "\n", ", "))))
 	}
 	return strings.Join(out, ", ")
 }

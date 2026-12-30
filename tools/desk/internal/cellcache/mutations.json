@@ -700,7 +700,7 @@
     {
       "name": "a tree that is too deep is offered a larger entry limit",
       "file": "internal/cellcache/partial.go",
-      "old": " || strings.Contains(f, deskkit.ErrScanDepth.Error())",
+      "old": " || strings.HasPrefix(what, deskkit.ErrScanDepth.Error())",
       "new": ""
     },
     {
@@ -732,6 +732,36 @@
       "file": "internal/cellcache/partial.go",
       "old": "withGB(n, tenthGB-1)",
       "new": "withGB(n, 0)"
+    },
+    {
+      "name": "a refusal prints the name of a cache entry with its control characters",
+      "file": "internal/cellcache/partial.go",
+      "old": "deskkit.DisplayPath(clip(",
+      "new": "(clip("
+    },
+    {
+      "name": "a refusal strips only what the board lines strip, not C1 and bidi characters",
+      "file": "internal/cellcache/partial.go",
+      "old": "deskkit.DisplayPath(clip(",
+      "new": "deskkit.StripControl(clip("
+    },
+    {
+      "name": "a cache directory with control characters is printed in the command",
+      "file": "internal/cellcache/partial.go",
+      "old": "shown != path {",
+      "new": "false {"
+    },
+    {
+      "name": "the name of an entry is taken for the entry limit",
+      "file": "internal/cellcache/partial.go",
+      "old": "!strings.HasPrefix(what, deskkit.ErrScanLimit.Error())",
+      "new": "!strings.Contains(what, deskkit.ErrScanLimit.Error())"
+    },
+    {
+      "name": "new empty directories inside the clock slack are refused",
+      "file": "internal/cellcache/admit.go",
+      "old": "Report{overtaken: true}",
+      "new": "Report{}"
     }
   ]
 }

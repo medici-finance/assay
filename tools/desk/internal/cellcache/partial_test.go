@@ -8,9 +8,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
@@ -74,6 +76,9 @@ func TestCachePartialNamesOnlyWhatHelps(t *testing.T) {
 	m := wideShort(t, "build", 0)
 	if got := m.partialRemedy([]string{"measure build: " + deskkit.ErrScanDepth.Error()}); got != cleanFirst {
 		t.Errorf("a larger limit offered for a tree that is too deep: %s", got)
+	}
+	if got := m.partialRemedy([]string{"measure build: foreign, linked or unsupported cache entry x: " + deskkit.ErrScanLimit.Error()}); got != cleanFirst {
+		t.Errorf("the name of an entry was taken for the entry limit: %s", got)
 	}
 	m.free = func(string) (uint64, error) { return 1 << 40, nil }
 	if err := os.Symlink("/", filepath.Join(m.p.Root, "build", "foreign")); err != nil {
@@ -181,5 +186,59 @@ func TestCacheSized(t *testing.T) {
 		if got := about(n); got != want {
 			t.Errorf("%d: got %q, want %q", n, got, want)
 		}
+	}
+}
+
+// hostileName is a legal file name with what a terminal acts on: a carriage
+// return, an escape sequence, DEL, a C1 control and a bidi override.
+const hostileName = "x\r\x1b[2K\x7f\u009b2K\u202egnp"
+
+// checkGraphic fails when text has a character that a terminal acts on.
+func checkGraphic(t *testing.T, text string) {
+	t.Helper()
+	for i, r := range text {
+		if !strconv.IsGraphic(r) || r == utf8.RuneError {
+			t.Errorf("%U at byte %d of %q", r, i, text)
+		}
+	}
+}
+
+// The name of an entry cannot act on the terminal through the refusal, neither
+// the first one nor the one that repeats the record.
+//
+// regression: cache-refusal-raw-control-characters
+func TestCacheRefusalQuotesEntryNames(t *testing.T) {
+	const shown = `x\r\x1b[2K\x7f\u009b2K\u202egnp`
+	p := fixture(t)
+	if _, err := Prepare(p); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("/", filepath.Join(p.Root, "build", hostileName)); err != nil {
+		t.Skipf("this file system does not take the name: %v", err)
+	}
+	_, first := Check(p, false)
+	_, again := Prepare(p)
+	for name, err := range map[string]error{"first": first, "from the record": again} {
+		if err == nil {
+			t.Fatalf("%s: no refusal", name)
+		}
+		checkGraphic(t, err.Error())
+		if !strings.Contains(err.Error(), shown) || !strings.Contains(err.Error(), cleanFirst) {
+			t.Errorf("%s: want the quoted name %s and the command in %q", name, shown, err)
+		}
+	}
+	checkGraphic(t, failureText([]string{"measure build: x\x9b2K", "\xff\xfe"})) // not UTF-8
+}
+
+// A cache directory that cannot be printed as it is comes quoted, not in a command.
+//
+// regression: cache-refusal-raw-control-characters
+func TestCachePartialQuotesItsPath(t *testing.T) {
+	m := wideShort(t, "build", 0)
+	m.p.Root = "/cells/" + hostileName
+	got := m.partialRemedy([]string{"measure build: " + deskkit.ErrScanLimit.Error()})
+	checkGraphic(t, got)
+	if !strings.Contains(got, `go clean -cache and GOCACHE set to the directory "/cells/x\r`) || !strings.HasSuffix(got, cleanFirst) {
+		t.Errorf("got %s", got)
 	}
 }

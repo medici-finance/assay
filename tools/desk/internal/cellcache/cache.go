@@ -82,6 +82,9 @@ type Report struct {
 	// recorded measurement cannot be leaned on: aged, unstamped, future-dated
 	// or missing. A stale refusal is also reclaimable. It is not serialized.
 	stale bool
+	// overtaken marks a refusal of the pre-check whose reason is a top-level
+	// change since the recorded measurement. It is not serialized.
+	overtaken bool
 }
 
 // Stale reports whether this bounded launch refusal is only that the recorded

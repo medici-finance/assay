@@ -510,7 +510,8 @@ cannot finish, up refuses: `up preparation: storage-deferred: …; no windows
 launched`. A refusal after a clean that finished gives what is left to do, not
 the clean that just ran. A refusal after one that could not finish says
 
-- what failed, the first three failures and how many more;
+- what failed, the first three failures and how many more; a failure with a character that a terminal could act on,
+  as the name of a cache entry can hold one, is quoted with that character escaped;
 - how much free space a launch is short of, in bytes and in GB, when it is;
 - the command to run, with the cell's name in it.
 
@@ -642,8 +643,8 @@ prints no `--- FAIL:` and judges nothing: a mutant no other package catches is
 timeouts is reported `COULD-NOT-CHECK` for those packages rather than as a broken
 harness. The spec's `-timeout` is sized to its slowest package (the cache package
 took about 180s on a loaded developer host, so it is 600s). A full run takes
-hours, not minutes: it runs the suite 123 times (the baseline, the control and the
-spec's 121 mutations), each run about as long as its slowest package, and each one
+hours, not minutes: it runs the suite 128 times (the baseline, the control and the
+spec's 126 mutations), each run about as long as its slowest package, and each one
 is capped by the suite limit above, by default 1200s for the shipped spec. A
 `--shard i/n` slice still runs the baseline and the control. The gate exits 1 on
 any `MISSED` or `COULD-NOT-MUTATE`, and on a could-not-check baseline. The spec's
