@@ -98,6 +98,12 @@ func (u *upgrade) rest() error {
 		}
 		return plainf("%s\nThe desks could not be closed; the lines above say why. When that is mended, type `cellctl upgrade` again.", ending(said, 8))
 	}
+	// A desk without a window ends when its present pass does.
+	for end := time.Now().Add(upgradeGrace); u.running(); time.Sleep(upgradePoll / 4) {
+		if time.Now().After(end) {
+			return plain("A desk of this cell is still at work, so its tools stay as they are. Type `cellctl upgrade` again in some minutes.")
+		}
+	}
 	return nil
 }
 
@@ -375,7 +381,14 @@ func (u *upgrade) tools() error {
 	if _, err := gitOut(u.c.Repo, "cat-file", "-e", u.main+":tools/plugin-sync.sh"); err == nil {
 		args = append(args, "--cells-root", u.c.Root, "--claude-config-dirs", u.config())
 	}
-	return u.asRoot(args...)
+	if err := u.asRoot(args...); err != nil {
+		return err
+	}
+	if now := releaseOf(filepath.Join(toolsDir, "deskboot")); now != u.st.To {
+		return errors.Join(plainf("The tools in %s say that they are %s and not %s, so the desks are not started and the old tools come back. Please report it at %s", toolsDir, orWord(now, "of no release"), u.st.To, reportAt),
+			u.asRoot("--pinned", from, "--assets", u.dir, "--back"))
+	}
+	return nil
 }
 
 // pinCheckout is where the install reads what main pins. It fetches main itself and cannot answer a

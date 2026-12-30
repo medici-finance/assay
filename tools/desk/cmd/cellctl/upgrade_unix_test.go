@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/medici-finance/assay/gitcore"
+	"github.com/medici-finance/assay/tools/desk/internal/cellcadence"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	"github.com/medici-finance/assay/tools/desk/internal/gitlabtest"
 )
@@ -28,6 +29,7 @@ type upgradeWorld struct {
 	said         string
 	merge, close bool // what the person does with an open request
 	onRequest    func()
+	args         []string
 }
 
 const upgradeStub = `#!/bin/sh
@@ -217,7 +219,7 @@ func (w *upgradeWorld) types(answers string, back bool) error {
 		_, _ = r.Close(), f.Close()
 		w.said = w.read("out")
 	}()
-	u, err := newUpgrade(nil, "")
+	u, err := newUpgrade(w.args, "")
 	if err != nil {
 		return err
 	}
@@ -299,55 +301,239 @@ func TestUpgradeInOneRun(t *testing.T) {
 	}
 }
 
-// Without a yes, or with anything in the way, nothing is changed; and everything in the way is said at once.
-func TestUpgradeChangesNothingFirst(t *testing.T) {
-	for name, c := range map[string]struct {
-		plant  func(w *upgradeWorld)
-		answer string
-		want   []string
-	}{
-		"no": {func(*upgradeWorld) {}, "n\n", []string{"Nothing was changed."}},
-		"several": {func(w *upgradeWorld) {
-			w.gl.Users[1].Bot = false
-			w.write("other", "")
-			w.write("cells/other/cell.env", "CELL_KIND=house\n")
-			w.write("bin/df", "#!/bin/sh\nprintf 'a b c d e f g\\n/dev/x 1 1 9 1%% /\\n'\n")
-			gitIs = func(string, int) bool { return false }
-		}, "", []string{"ordinary account worker", "cellctl down other", "git must be version", "MB free", "Nothing was changed."}},
-		"not root's":      {func(*upgradeWorld) { rootOwned = func(string) error { return errors.New("uid 7") } }, "", []string{"uid 7", "Nothing was changed."}},
-		"broken download": {func(w *upgradeWorld) { w.write("fail", "deskinstall --stage"); t.Setenv("FAILS", "sha256 mismatch") }, "", []string{"not the one that was released", "nothing was changed"}},
-		"wrong signature": {func(w *upgradeWorld) {
-			w.write("beside/upgrade-assay", "#!/bin/sh\nexit 11\n")
-		}, "", []string{"right signature", "nothing was changed"}},
+// unchanged runs the command, which must stop with these words and leave everything as it was.
+func (w *upgradeWorld) unchanged(answers string, want ...string) {
+	w.t.Helper()
+	state := func() string {
+		return w.main(".assay-versions") + w.read("config/roster.env") + w.read("cells/acme/cell.env") + w.read("opt/desk-tools/bin/deskboot")
+	}
+	before, steps := state(), w.steps()
+	err := w.types(answers, false)
+	for _, s := range want {
+		if err == nil || !strings.Contains(err.Error(), s) {
+			w.t.Errorf("want %q in: %v", s, err)
+		}
+	}
+	if state() != before || w.steps() != steps || len(w.gl.Changes) != 0 || exists(filepath.Join(w.dir, "cells/acme/upgrade/state.json")) {
+		w.t.Errorf("something was changed; steps: %s", w.steps())
+	}
+}
+
+// Before the one question the plan says what will change, and without a yes nothing does.
+func TestUpgradePlan(t *testing.T) {
+	for _, answer := range []string{"", "n\n", "\n", "maybe\n"} {
+		w := newUpgradeWorld(t, "gitlab")
+		w.unchanged(answer, "Nothing was changed.")
+		for _, want := range []string{"Assay v1.0.0 -> v2.0.0", "the desk tools in ", "how it stores its briefs", "CELL_ROOTS", "ASSAY_ALLOWED_REPOS"} {
+			if !strings.Contains(w.said, want) {
+				t.Errorf("the plan does not say %q:\n%s", want, w.said)
+			}
+		}
+	}
+}
+
+// What only the person can do is said at once, before anything is changed.
+func TestUpgradeListsEverythingAtOnce(t *testing.T) {
+	w := newUpgradeWorld(t, "gitlab")
+	w.gl.Users[1].Bot = false
+	w.write("bin/df", "#!/bin/sh\nprintf 'a b c d e f g\\n/dev/x 1 1 9 1%% /\\n'\n")
+	gitIs = func(string, int) bool { return false }
+	rootOwned = func(string) error { return errors.New("uid 7") }
+	w.unchanged("y\n", "ordinary account worker", "git must be version", "MB free", "uid 7", "Nothing was changed.")
+}
+
+func TestUpgradeShaMismatchStops(t *testing.T) {
+	w := newUpgradeWorld(t, "gitlab")
+	w.write("fail", "deskinstall --stage")
+	t.Setenv("FAILS", "sha256 mismatch")
+	w.unchanged("y\n", "not the one that was released", "nothing was changed")
+}
+
+func TestUpgradeWrongSignatureStops(t *testing.T) {
+	w := newUpgradeWorld(t, "gitlab")
+	w.write("beside/upgrade-assay", "#!/bin/sh\nexit 11\n")
+	w.unchanged("y\n", "right signature", "nothing was changed")
+}
+
+// lyingRelease has a deskboot that does not say the new version.
+func lyingRelease(t *testing.T) *upgradeWorld {
+	w := newUpgradeWorld(t, "gitlab")
+	if err := os.MkdirAll(toolsDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	w.write("opt/desk-tools/bin/deskboot", w.read("old/deskboot"))
+	w.write("new/deskboot", strings.ReplaceAll(w.read("new/deskboot"), "v2.0.0", "v1.5.0"))
+	if err := w.types("y\n", false); err == nil || !strings.Contains(err.Error(), "v1.5.0 and not v2.0.0") {
+		t.Errorf("got %v", err)
+	}
+	return w
+}
+
+func TestUpgradeVersionVerifyGatesRestart(t *testing.T) {
+	if w := lyingRelease(t); strings.Contains(w.steps(), " up") {
+		t.Errorf("the desks were started:\n%s", w.steps())
+	}
+}
+
+func TestUpgradeRestoreOnFailure(t *testing.T) {
+	w := lyingRelease(t)
+	if got := releaseOf(filepath.Join(toolsDir, "deskboot")); got != "v1.0.0" || !strings.HasSuffix(w.steps(), "root back") {
+		t.Errorf("installed %s; steps:\n%s", got, w.steps())
+	}
+	if !strings.Contains(w.read("plugin"), "1.0.0") {
+		t.Errorf("the plugin is %s", w.read("plugin"))
+	}
+}
+
+// The plugin comes from the release's own tag. When Claude Code does not take it, no desk starts with
+// new tools and the old plugin.
+func TestUpgradePluginPinnedOrRefused(t *testing.T) {
+	w := newUpgradeWorld(t, "gitlab")
+	claude := w.read("bin/claude")
+	w.write("bin/claude", "#!/bin/sh\ncase \"$*\" in *list*) cat "+w.dir+"/plugin ;; *) echo no such tag >&2; exit 1 ;; esac\n")
+	if err := w.types("y\n", false); err == nil || !strings.Contains(err.Error(), "no such tag") || strings.Contains(w.steps(), " up") {
+		t.Errorf("got %v\n%s", err, w.steps())
+	}
+	w.write("bin/claude", claude)
+	if err := w.types("", false); err != nil {
+		t.Fatal(err)
+	}
+	w.upgraded()
+	if !strings.Contains(w.steps(), "claude plugin marketplace add medici-finance/assay@v2.0.0") {
+		t.Errorf("steps:\n%s", w.steps())
+	}
+}
+
+func (w *upgradeWorld) other() {
+	w.write("cells/other/cell.env", "CELL_KIND=house\n")
+	w.args = []string{"acme"}
+}
+
+// The tools belong to all cells of the machine. While another one runs, or it cannot be told, they stay.
+func TestUpgradeRefusesLiveSharedCells(t *testing.T) {
+	for name, plant := range map[string]func(w *upgradeWorld){
+		"in tmux": func(w *upgradeWorld) { w.write("other", "") },
+		"a desk without a window": func(w *upgradeWorld) {
+			lease, err := cellcadence.Acquire(filepath.Join(w.dir, "cells/other/run/cadence/worker-desk"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = lease.Close() })
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newUpgradeWorld(t, "gitlab")
-			c.plant(w)
-			before := w.main(".assay-versions") + w.read("config/roster.env") + w.read("cells/acme/cell.env")
-			args := []string{}
-			if name == "several" {
-				args = []string{"acme"}
-			}
-			err := func() error {
-				if len(args) == 0 {
-					return w.types(c.answer, false)
-				}
-				u, err := newUpgrade(args, "")
-				if err != nil {
-					return err
-				}
-				u.beside = filepath.Join(w.dir, "beside")
-				return u.run()
-			}()
-			for _, want := range c.want {
-				if err == nil || !strings.Contains(err.Error(), want) {
-					t.Errorf("want %q in: %v", want, err)
-				}
-			}
-			if after := w.main(".assay-versions") + w.read("config/roster.env") + w.read("cells/acme/cell.env"); after != before || w.steps() != "" || len(w.gl.Changes) != 0 || exists(filepath.Join(w.dir, "cells/acme/upgrade/state.json")) {
-				t.Errorf("something was changed; steps: %s", w.steps())
-			}
+			w.other()
+			plant(w)
+			w.unchanged("y\n", "The cell other runs with the same tools", "cellctl down other")
 		})
+	}
+}
+
+func TestUpgradeUnknownLivenessRefuses(t *testing.T) {
+	w := newUpgradeWorld(t, "gitlab")
+	w.other()
+	if err := os.MkdirAll(filepath.Join(w.dir, "cells/other/run/cadence/worker-desk/owner.lock"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	w.unchanged("y\n", "The cell other runs with the same tools")
+}
+
+// It is looked at again right before the tools are exchanged; when the other cell is down, it goes on.
+func TestUpgradeSharedCellCameUpAfterPlan(t *testing.T) {
+	w := newUpgradeWorld(t, "gitlab")
+	w.other()
+	w.onRequest = func() { w.write("other", "") }
+	if err := w.types("y\n", false); err == nil || !strings.Contains(err.Error(), "cellctl down other") || strings.Contains(w.steps(), "root install") {
+		t.Errorf("got %v\n%s", err, w.steps())
+	}
+	_ = os.Remove(filepath.Join(w.dir, "other"))
+	if err := w.types("", false); err != nil {
+		t.Fatal(err)
+	}
+	w.upgraded()
+}
+
+// The pins are those of the forge's main, whatever this machine has under that name.
+func TestUpgradePinsFromFetchedRef(t *testing.T) {
+	w := newUpgradeWorld(t, "gitlab")
+	w.write("app/.assay-versions", "assay v3.0.0\n")
+	w.sh(w.app, "git", "commit", "-qam", "not pushed")
+	w.sh(w.app, "git", "update-ref", mainRef, "HEAD")
+	w.write("app/.assay-versions", "assay v4.0.0\n")
+	if err := w.types("y\n", false); err != nil {
+		t.Fatal(err)
+	}
+	w.upgraded()
+	if w.read("app/.assay-versions") != "assay v4.0.0\n" || !strings.Contains(w.said, "there is work of yours in it") {
+		t.Errorf("the person's work: %q\n%s", w.read("app/.assay-versions"), w.said)
+	}
+}
+
+// A pause that somebody else set outlives the upgrade, the upgrade's own does not; and the tools stay
+// while a desk that was told to close still works with them.
+func TestUpgradeDeskInstances(t *testing.T) {
+	t.Run("a desk still at work", func(t *testing.T) {
+		w := newUpgradeWorld(t, "gitlab")
+		lease, err := cellcadence.Acquire(filepath.Join(w.dir, "cells/acme/run/cadence/worker-desk"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := w.types("y\n", false); err == nil || !strings.Contains(err.Error(), "still at work") || strings.Contains(w.steps(), "root install") {
+			t.Errorf("got %v\n%s", err, w.steps())
+		}
+		if err := lease.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if err := w.types("", false); err != nil {
+			t.Fatal(err)
+		}
+		w.upgraded()
+	})
+	w := newUpgradeWorld(t, "gitlab")
+	flag := "cells/acme/home/.config/assay/STOP.worker-desk"
+	w.write(flag, "the person\n")
+	if err := w.types("y\n", false); err != nil {
+		t.Fatal(err)
+	}
+	stops, _ := filepath.Glob(filepath.Join(w.dir, "cells/acme/home/.config/assay/STOP*"))
+	if w.read(flag) != "the person\n" || len(stops) != 1 {
+		t.Errorf("%q, %v", w.read(flag), stops)
+	}
+}
+
+func (w *upgradeWorld) binary(args ...string) (string, int) {
+	cmd := exec.Command(cellctlBinary(w.t), append([]string{"upgrade", "acme"}, args...)...)
+	out, err := cmd.Output()
+	var ee *exec.ExitError
+	if errors.As(err, &ee) {
+		return string(out) + string(ee.Stderr), ee.ExitCode()
+	}
+	return string(out), 0
+}
+
+// The upgrade itself needs a person at a terminal.
+func TestUpgradeApplyRefusesOffTTY(t *testing.T) {
+	w := newUpgradeWorld(t, "gitlab")
+	for _, args := range [][]string{nil, {"--back"}, {"--json"}} {
+		if out, code := w.binary(args...); code != 5 || !strings.Contains(out, "not-interactive") {
+			t.Errorf("%v off a terminal: exit %d\n%s", args, code, out)
+		}
+	}
+	if w.steps() != "" || len(w.gl.Changes) != 0 {
+		t.Errorf("it did something: %s", w.steps())
+	}
+}
+
+// Programs get a report, an agent too.
+func TestUpgradeEmitsCellOpV1(t *testing.T) {
+	w := newUpgradeWorld(t, "gitlab")
+	out, _ := w.binary("--plan", "--json")
+	if r := upDoc(t, out); r.Verb != "upgrade" || r.Cell != "acme" {
+		t.Errorf("%+v", r)
+	}
+	if w.steps() != "" || len(w.gl.Changes) != 0 {
+		t.Errorf("a report did something: %s", w.steps())
 	}
 }
 

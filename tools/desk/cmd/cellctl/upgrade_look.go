@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/medici-finance/assay/gitcore"
+	"github.com/medici-finance/assay/tools/desk/internal/cellcadence"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
@@ -365,15 +366,20 @@ func (u *upgrade) lookRoot() {
 }
 
 // lookCells: programs that are exchanged under a running desk make it fail in the middle of its work.
+// A cell of which it cannot be told counts as running.
 func (u *upgrade) lookCells() {
 	envs, _ := filepath.Glob(filepath.Join(u.c.Root, "*", "cell.env"))
 	for _, p := range envs {
-		name := filepath.Base(filepath.Dir(p))
+		dir := filepath.Dir(p)
+		name := filepath.Base(dir)
 		if name == u.c.Ref {
 			continue
 		}
-		out, err := shEnv(u.dir, []string{"CELLS_ROOT=" + u.c.Root}, "tmux", "has-session", "-t", tmuxTarget(name+"-cell"))
-		if err == nil && out == "" {
+		roles, _ := filepath.Glob(filepath.Join(dir, "run", "cadence", "*"))
+		if exec.Command("tmux", "has-session", "-t", tmuxTarget(name+"-cell")).Run() == nil || slices.ContainsFunc(roles, func(role string) bool {
+			busy, err := cellcadence.Probe(role)
+			return busy || err != nil
+		}) {
 			u.need("The cell %s runs with the same tools. When its work is done, stop it with: CELLS_ROOT=%s cellctl down %s", name, bashQuote(u.c.Root), name)
 		}
 	}
