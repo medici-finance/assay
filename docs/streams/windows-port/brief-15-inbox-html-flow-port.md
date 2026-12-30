@@ -18,6 +18,7 @@ depends: ["windows-port/13"]
 unblocks: ["windows-port/14"]
 effort: L
 gate: model
+decision-issue: 10376
 risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}
 issues: [1435]
 schema: brief-v2
