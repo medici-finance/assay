@@ -4,8 +4,10 @@
 # effect-bearing merge step — the artifact itself is the deliverable, so the
 # pattern's join is the review, not a separate integration check.
 #
-# Validate: `statusgen patterns --lint --root .` (Go) and, independently,
+# Validate: `assay-workflow patterns --lint --root .` (Go) and, independently,
 # `python3 -c 'import json,yaml,jsonschema; jsonschema.validate(yaml.safe_load(open("spec/workflow-patterns/research-v1.yaml")), json.load(open("schemas/workflow-pattern-v1.json")))'`.
+# No release carries `assay-workflow`. Build it from the repository root, then run it
+# from there: `(cd workflow && go build -o /tmp/assay-workflow ./cmd/assay-workflow)`.
 schema: workflow-pattern-v1
 pattern: research
 version: 1
