@@ -1011,7 +1011,7 @@ func renderFlowText(w io.Writer, m flowModel) {
 		if row.FlowPartial {
 			atLeast = "AT LEAST "
 		}
-		fmt.Fprintf(w, "  flow in window: arrivals %s%s -> ... -> completions %s%s%s\n",
+		_, _ = fmt.Fprintf(w, "  flow in window: arrivals %s%s -> ... -> completions %s%s%s\n",
 			atLeast, nOf(row.Arrivals), atLeast, nOf(row.Completions), flowSuffix)
 		interior := ""
 		for _, a := range row.Arrows {
