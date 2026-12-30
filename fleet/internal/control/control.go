@@ -756,7 +756,9 @@ func (c *Controller) SpecFor(ctx context.Context, attempt int64) (api.Spec, erro
 	defer c.git.Unlock()
 	switch s.Kind {
 	case "review":
-		err = c.needHead(ctx, s.Job, s.Subject)
+		if err = c.needHead(ctx, s.Job, s.Subject); err == nil {
+			err = c.rejected(ctx, &s)
+		}
 	case "check":
 		if err = c.needCandidate(ctx, s.Subject); err == nil && !built {
 			if s.Old, err = c.old(ctx, s.Subject, s.Brief, s.Checks); err == nil {
@@ -785,6 +787,36 @@ func (c *Controller) SpecFor(ctx context.Context, attempt int64) (api.Spec, erro
 		return s, err
 	}
 	return s, c.Mirror.SetRef(ctx, s.SubjectRef, s.Subject)
+}
+
+// rejectedLimit is how much of what earlier reviews said the next one is told, in characters. One of them has at most 4000.
+const rejectedLimit = 12000
+
+// rejected adds what earlier reviews of this job sent back, so that a review sees first whether that was put right and does not begin anew each
+// time. If it is too much, the oldest are left out.
+func (c *Controller) rejected(ctx context.Context, s *api.Spec) error {
+	rows, err := c.DB.Query(ctx, `SELECT subject, detail FROM (SELECT id, subject, detail, sum(length(detail)) OVER (ORDER BY id DESC) AS n FROM attempts
+		WHERE job_id=$1 AND kind='review' AND outcome='wrong' AND id<$2) x WHERE n<=$3 ORDER BY id`, s.Job, s.Attempt, rejectedLimit)
+	if err != nil {
+		return err
+	}
+	if s.Rejected, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (x api.Rejection, err error) {
+		err = r.Scan(&x.Commit, &x.Findings)
+		x.Findings = clean(x.Findings)
+		return x, err
+	}); err != nil || len(s.Rejected) == 0 {
+		return err
+	}
+	if err := c.DB.QueryRow(ctx, `SELECT coalesce((SELECT detail FROM attempts WHERE job_id=$1 AND kind='build' AND outcome='ok' ORDER BY id DESC LIMIT 1),'')`, s.Job).Scan(&s.Claim); err != nil {
+		return err
+	}
+	s.Claim = clean(s.Claim)
+	// Another controller may have made that commit known, and then it is not here. The findings say enough without it.
+	if last := s.Rejected[len(s.Rejected)-1].Commit; last != s.Subject && c.Mirror.Has(ctx, last) {
+		s.SeenRef = earlierRef(s.Attempt)
+		return c.Mirror.SetRef(ctx, s.SeenRef, last)
+	}
+	return nil
 }
 
 // earlier adds the last commit that a build of this job made, so that what was said about it can be put right there. Without one, or with

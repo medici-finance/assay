@@ -39,7 +39,7 @@ class Sim {
       const bad = this.rnd() < .1;
       if (a.kind === 'build') { this.end(a, 'ok'); j.head_sha = this.sha('head', j.id, a.id); this.move(j, 'publishing', 'controller'); }
       else if (a.kind === 'review') {
-        this.rows(a, 'review', ['review'], bad && 'review'); this.end(a, bad ? 'wrong' : 'ok', bad ? 'The new rule has no test.' : '');
+        this.rows(a, 'review', ['review'], bad && 'review'); this.rows(a, 'review', ['notes']); this.evidence[this.evidence.length - 1].output = 'The parser has an old quirk that this change does not touch.\n<img src=x onerror=alert(1)>'; this.end(a, bad ? 'wrong' : 'ok', bad ? 'The new rule has no test.' : '');
         if (bad) this.back(j, 'review: The new rule has no test.'); else { this.move(j, 'ready', 'reviewer'); }
       } else {
         this.rows(a, 'check', ['unit', 'lint', 'brief-row-1'], bad && 'unit'); this.end(a, bad ? 'wrong' : 'ok');

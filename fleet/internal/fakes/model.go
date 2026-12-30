@@ -27,6 +27,7 @@ type Verdict struct {
 	Approve  bool   `json:"approve"`
 	Security string `json:"security"` // pass or fail; a script may leave it out for pass
 	Findings string `json:"findings"`
+	Notes    string `json:"notes,omitempty"`
 }
 
 // ModelState is what /_fake/state shows.

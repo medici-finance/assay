@@ -98,6 +98,11 @@ func (c *Controller) Accept(ctx context.Context, attempt int64, raw []byte) erro
 				}
 			}
 		}
+		if kind == "review" && r.Notes != "" { // no verdict: it stands beside the rows that are one, and nobody has to act on it
+			if _, err := tx.Exec(ctx, `INSERT INTO evidence (job_id,attempt_id,commit_sha,kind,row_id,pass,output) VALUES ($1,$2,$3,$4,'notes',true,left($5,16384))`, job, attempt, subject, kind, r.Notes); err != nil {
+				return err
+			}
+		}
 		if kind == "check" {
 			// The merge train decides what a failure means: only one on top of real main counts against the job.
 			verdict := map[string]string{"ok": "pass", "wrong": "fail"}[r.Outcome]
@@ -138,7 +143,11 @@ func (c *Controller) Accept(ctx context.Context, attempt int64, raw []byte) erro
 			if err := tx.QueryRow(ctx, `SELECT coalesce((SELECT detail FROM events WHERE job_id=$1 AND kind='brief-changed' ORDER BY id DESC LIMIT 1),'')`, job).Scan(&changed); err != nil {
 				return err
 			}
-			return store.Move(ctx, tx, job, state, "ready", "reviewer", strings.Join(strings.Fields(brief.Unread(checks)+" "+changed+" "+risk+" "+idle), " "))
+			notes := r.Notes
+			if notes != "" {
+				notes = "The review notes: " + notes
+			}
+			return store.Move(ctx, tx, job, state, "ready", "reviewer", strings.Join(strings.Fields(brief.Unread(checks)+" "+changed+" "+risk+" "+idle+" "+notes), " "))
 		}
 		if _, err := tx.Exec(ctx, `UPDATE jobs SET head_sha=$2, feedback='', losses=0, turned=0 WHERE id=$1`, job, r.Head); err != nil {
 			return err

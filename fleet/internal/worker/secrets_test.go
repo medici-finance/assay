@@ -103,13 +103,16 @@ func TestSecretsLeaveNoWorker(t *testing.T) {
 			if n == 1 {
 				return 200, say("tool_use", bash("t1", "echo x > new.txt; echo it is; echo "+base64.StdEncoding.EncodeToString([]byte(all))+" | base64 -d"))
 			}
-			said, _ := json.Marshal(map[string]any{"approve": false, "security": "pass", "findings": "I saw " + all})
+			said, _ := json.Marshal(map[string]any{"approve": false, "security": "pass", "findings": "I saw " + all, "notes": "Also " + all})
 			return 200, say("end_turn", text("I saw "+all+string(said)))
 		}
 		r := c.finish()
 		readable(kind, raw(r))
 		if kind == "review" && !strings.Contains(r.Detail, "I saw [redacted]") {
 			t.Errorf("the findings are %s", r.Detail)
+		}
+		if kind == "review" && !strings.Contains(r.Notes, "Also [redacted]") || kind == "build" && !strings.Contains(r.Detail, "[redacted]") {
+			t.Errorf("%s: %+v", kind, r)
 		}
 		told, _, _ := strings.Cut(c.requests[1][strings.Index(c.requests[1], `"tool_result"`):], "[exit 0]")
 		readable("to the model", told)
