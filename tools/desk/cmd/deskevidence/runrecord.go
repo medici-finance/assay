@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -79,7 +80,7 @@ func checkRunRecord(raw []byte, evidenceRoot, principal string, receipt deskkit.
 	if err != nil {
 		return fact.Event{}, "", deskkit.Unverifiable("cannot read the admitted brief "+b.Brief, err)
 	}
-	checks, native, err := briefstore.Checks(string(brief))
+	checks, native, err := briefstore.ChecksAt(context.Background(), evidenceRoot, receipt.BriefSource(), string(brief))
 	if err != nil || !native {
 		return fact.Event{}, "", deskkit.Unverifiable("the admitted brief "+b.Brief+" has no typed checks that can be read", err)
 	}
@@ -89,7 +90,7 @@ func checkRunRecord(raw []byte, evidenceRoot, principal string, receipt deskkit.
 	}
 	for _, c := range e.Run.Checks {
 		if asked, known := byID[c.ID]; !known || asked.Hash() != c.Hash {
-			return refuse("reports check %s, which is not a check of the admitted brief as it is worded; run the checks again", c.ID)
+			return refuse("reports check %s, which is not a check of the admitted brief as it is worded, with the script it runs there; run the checks again", c.ID)
 		}
 	}
 	if err := checkWorkRead(e.Run.Checks, byID, receipt); err != nil {

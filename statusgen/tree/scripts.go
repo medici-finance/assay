@@ -86,6 +86,22 @@ func (t *Tree) ScriptedAt(_ context.Context, commit string, checks []fact.Check)
 	return scripted(checks, cat.at(commit))
 }
 
+// ScriptedIn is ScriptedAt for whoever has only the checkout at root and needs no tree of it. Of a commit
+// that is not there nobody can say which scripts it has.
+func ScriptedIn(ctx context.Context, root, commit string, checks []fact.Check) ([]fact.Check, error) {
+	t := &Tree{Root: root}
+	if runsScript(checks) {
+		cat, err := t.cat()
+		if err != nil {
+			return nil, err
+		}
+		if _, err := cat.get([]string{commit + "^{commit}"}); err != nil {
+			return nil, err
+		}
+	}
+	return t.ScriptedAt(ctx, commit, checks)
+}
+
 func (c *catFile) at(commit string) func([]string) ([][]byte, error) {
 	return func(paths []string) ([][]byte, error) {
 		got, err := files(c.get, commit, paths)

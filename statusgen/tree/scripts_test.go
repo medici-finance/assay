@@ -61,6 +61,32 @@ func TestAScriptIsPartOfItsCheck(t *testing.T) {
 	}
 }
 
+// Who has no tree gets the scripts that one gives, and no answer about a commit that is not there.
+func TestScriptsWithoutATree(t *testing.T) {
+	r := newRepo(t)
+	const script = "docs/streams/a/verify.d/01.sh"
+	r.write(script, "test it\n")
+	at := r.commit("a script")
+	r.write(script, "true\n")
+	r.commit("weaker")
+	checks := []fact.Check{{ID: "1", Run: "sh " + script}, {ID: "2", Run: "make a"}}
+	want, err := r.load(Options{}).ScriptedAt(context.Background(), at, checks)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := ScriptedIn(context.Background(), r.dir, at, checks)
+	if err != nil || got[0].Script == "" || got[0].Script != want[0].Script || got[1].Script != "" || checks[0].Script != "" {
+		t.Errorf("%+v, %v; want %+v", got, err, want)
+	}
+	nowhere := strings.Repeat("d", 40)
+	if got, err := ScriptedIn(context.Background(), r.dir, nowhere, checks); err == nil {
+		t.Errorf("a commit that is not there: %+v", got)
+	}
+	if got, err := ScriptedIn(context.Background(), r.dir, nowhere, checks[1:]); err != nil || len(got) != 1 {
+		t.Errorf("no script to read: %+v, %v", got, err)
+	}
+}
+
 func TestCheckEditsShowScripts(t *testing.T) {
 	r := newRepo(t)
 	page, script := "docs/streams/a/brief-01-x.md", "docs/streams/b/verify.d/it.sh"

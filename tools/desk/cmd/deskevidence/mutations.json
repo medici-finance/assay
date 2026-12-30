@@ -744,6 +744,30 @@
       "file": "cmd/deskevidence/deskevidence.go",
       "old": "\tif *briefPath == \"\" && remoteExists {\n\t\tif err := refuseStaleBrief(",
       "new": "\tif false && *briefPath == \"\" && remoteExists {\n\t\tif err := refuseStaleBrief("
+    },
+    {
+      "name": "a check is read without its script, so no run of one lands",
+      "file": "cmd/deskevidence/runrecord.go",
+      "old": "briefstore.ChecksAt(context.Background(), evidenceRoot, receipt.BriefSource(), string(brief))",
+      "new": "briefstore.ChecksAt(context.Background(), evidenceRoot, receipt.BriefSource(), strings.ReplaceAll(string(brief), \"verify.d\", \"verify-d\"))"
+    },
+    {
+      "name": "a check of the same number passes with another text of its script",
+      "file": "cmd/deskevidence/runrecord.go",
+      "old": "!known || asked.Hash() != c.Hash",
+      "new": "!known || asked.Script == \"\" && asked.Hash() != c.Hash"
+    },
+    {
+      "name": "the scripts come from what is checked out, not from the admitted commit",
+      "file": "cmd/deskevidence/runrecord.go",
+      "old": "evidenceRoot, receipt.BriefSource(), string(brief)",
+      "new": "evidenceRoot, \"HEAD\", string(brief)"
+    },
+    {
+      "name": "a commit that is not there counts as one without scripts",
+      "file": "../../statusgen/tree/scripts.go",
+      "old": "if _, err := cat.get([]string{commit + \"^{commit}\"}); err != nil {",
+      "new": "if _, err := cat.get([]string{commit + \"^{commit}\"}); false && err != nil {"
     }
   ]
 }
