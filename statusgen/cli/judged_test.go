@@ -239,7 +239,7 @@ func TestALongMergeRequestIsReadInFull(t *testing.T) {
 		case q.URL.Path != "/api/v4/projects/4/merge_requests/7" || q.Header.Get("JOB-TOKEN") != "job-secret" || answer == "":
 			http.NotFound(w, q)
 		default:
-			io.WriteString(w, answer)
+			_, _ = io.WriteString(w, answer) // the reader stops at its limit
 		}
 	}))
 	defer gitlab.Close()

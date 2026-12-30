@@ -148,7 +148,7 @@ func (c *Call) whole(n string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	defer answer.Body.Close()
+	defer func() { _ = answer.Body.Close() }()
 	if answer.StatusCode != http.StatusOK {
 		return "", fmt.Errorf("GitLab answered %s for the rest", answer.Status)
 	}
