@@ -255,6 +255,25 @@ func IsForgeEmptyRepo(err error) bool {
 	return errors.Is(err, ErrForgeEmptyRepo)
 }
 
+// GitHubSaysEmpty reports whether an answer is GitHub's "this repository has no commits". It gives 409 for
+// a repository that is unavailable too, so whoever frees something by it also asks isEmpty.
+func GitHubSaysEmpty(status int, message string) bool {
+	return status == http.StatusConflict && strings.HasPrefix(strings.TrimSpace(message), "Git Repository is empty")
+}
+
+// isEmpty is the second question: only a plain yes counts.
+func (g *GitHubForge) isEmpty(repo ForgeRepo) bool {
+	var got struct {
+		Data   struct{ Repository struct{ IsEmpty bool } }
+		Errors []json.RawMessage
+	}
+	err := g.doJSON(http.MethodPost, "/graphql", map[string]any{
+		"query":     `query($owner:String!,$name:String!){repository(owner:$owner,name:$name){isEmpty}}`,
+		"variables": map[string]any{"owner": repo.Owner, "name": repo.Name},
+	}, &got)
+	return err == nil && len(got.Errors) == 0 && got.Data.Repository.IsEmpty
+}
+
 // doJSON performs one REST call through the go-gh client, decoding a 2xx body into out (if
 // non-nil and non-empty). A non-2xx is mapped to a *ForgeAPIError carrying the status, method
 // and path — go-gh surfaces a non-2xx as its own *api.HTTPError, which is translated back to
@@ -2753,7 +2772,8 @@ func (g *GitHubForge) GetCommit(repo ForgeRepo, sha string) (*RepoCommit, error)
 }
 
 // ListFileCommits reads ONE page of the commits reachable from ref that touched file, newest
-// first (`GET /repos/{o}/{r}/commits?sha=<ref>&path=<file>&per_page=<limit>`).
+// first (`GET /repos/{o}/{r}/commits?sha=<ref>&path=<file>&per_page=<limit>`). A repository
+// without any commit gives ErrForgeEmptyRepo, if GitHub says so twice.
 func (g *GitHubForge) ListFileCommits(repo ForgeRepo, ref, file string, limit int) ([]RepoCommit, error) {
 	if limit <= 0 || limit > forgeFileCommitsMax {
 		return nil, Unverifiable(fmt.Sprintf("ListFileCommits needs a limit in [1, %d]", forgeFileCommitsMax), nil)
@@ -2765,6 +2785,10 @@ func (g *GitHubForge) ListFileCommits(repo ForgeRepo, ref, file string, limit in
 	path := fmt.Sprintf("/repos/%s/%s/commits?sha=%s&path=%s&per_page=%d", repo.Owner, repo.Name,
 		url.QueryEscape(ref), url.QueryEscape(file), limit)
 	if err := g.doJSON(http.MethodGet, path, nil, &chunk); err != nil {
+		var ae *ForgeAPIError
+		if errors.As(err, &ae) && GitHubSaysEmpty(ae.Status, ae.Message) && g.isEmpty(repo) {
+			return nil, fmt.Errorf("%s: %w", repo.Slug(), ErrForgeEmptyRepo)
+		}
 		return nil, err
 	}
 	out := make([]RepoCommit, 0, len(chunk))

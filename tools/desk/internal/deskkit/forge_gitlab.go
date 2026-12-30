@@ -2664,7 +2664,9 @@ func (g *GitLabForge) GetCommit(repo ForgeRepo, sha string) (*RepoCommit, error)
 
 // ListFileCommits reads ONE page of the commits reachable from ref that touched file, newest
 // first (`GET /projects/:id/repository/commits?ref_name=<ref>&path=<file>`). SHA and
-// committed_date map 1:1; no account is resolved (the consumer reads only the SHA).
+// committed_date map 1:1; no account is resolved (the consumer reads only the SHA). GitLab gives
+// the same empty list for a file that was never there, a ref that is not there, and a project
+// without any commit, so only a project without a branch gives ErrForgeEmptyRepo.
 func (g *GitLabForge) ListFileCommits(repo ForgeRepo, ref, file string, limit int) ([]RepoCommit, error) {
 	cl, err := g.client()
 	if err != nil {
@@ -2682,8 +2684,12 @@ func (g *GitLabForge) ListFileCommits(repo ForgeRepo, ref, file string, limit in
 		RefName:     gitlab.Ptr(ref),
 		Path:        gitlab.Ptr(file),
 	})
-	if cerr != nil {
-		return nil, g.mapErr(http.MethodGet, path, cerr)
+	err = g.mapErr(http.MethodGet, path, cerr)
+	if (err == nil && len(commits) == 0 || IsForgeNotFound(err)) && noBranch(cl, repo) {
+		return nil, fmt.Errorf("%s: %w", repo.Slug(), ErrForgeEmptyRepo)
+	}
+	if err != nil {
+		return nil, err
 	}
 	out := make([]RepoCommit, 0, len(commits))
 	for _, c := range commits {
@@ -2693,6 +2699,12 @@ func (g *GitLabForge) ListFileCommits(repo ForgeRepo, ref, file string, limit in
 		out = append(out, RepoCommit{SHA: c.ID, CommittedDate: gitlabTime(c.CommittedDate)})
 	}
 	return out, nil
+}
+
+// noBranch reports whether GitLab says that the project has no branch. No answer, or half of one, is a no.
+func noBranch(cl *gitlab.Client, repo ForgeRepo) bool {
+	branches, _, err := cl.Branches.ListBranches(repo.Slug(), &gitlab.ListBranchesOptions{ListOptions: gitlab.ListOptions{PerPage: 1}})
+	return err == nil && branches != nil && len(branches) == 0
 }
 
 // ListCommitChanges reads the merge requests GitLab associates with one commit
