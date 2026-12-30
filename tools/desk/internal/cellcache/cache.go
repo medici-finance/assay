@@ -225,6 +225,14 @@ func (m *manager) close() {
 	m.r.Close()
 }
 
+// dropCustody lets the lock go; takeCustody takes it again.
+func (m *manager) dropCustody() {
+	if m.lock != nil {
+		_ = m.lock.Release()
+		m.lock = nil
+	}
+}
+
 func (m *manager) takeCustody() error {
 	if m.lock != nil {
 		m.lock.Release()
@@ -384,6 +392,17 @@ func (m *manager) checkMode(dry, wipe bool) Report {
 		m.scanLimit = limit
 		defer func() { m.scanLimit = 0 }()
 	}
+	// Leftover build work directories go first, because the sweep gives up
+	// custody and every decision below needs it unbroken from measure's return.
+	// They are outside the byte budget. Stale records go before them, so that a
+	// released consumer holds nothing; an unreadable one fails the pass below.
+	// The sweep goes by the policy as it was read under this same lock; one that a
+	// launch records while the sweep runs is applied below, and by the next sweep.
+	live, stale, recordsErr := m.liveRecords(dry)
+	r.Tmp = m.sweepTmp(time.Now(), dry, wipe && recordsErr == nil && len(live) == 0, stale...)
+	if dry {
+		stale = nil // still there: the probe below reports it
+	}
 	r.Before, r.Failures = m.measure()
 	if m.lock == nil {
 		r.Outcome = "could-not-check"
@@ -409,12 +428,10 @@ func (m *manager) checkMode(dry, wipe bool) Report {
 	}
 	var err error
 	r.SkippedActive, r.SweptStale, err = m.liveRecords(dry)
+	r.SweptStale = append(stale, r.SweptStale...)
 	if err != nil {
 		r.Failures = append(r.Failures, "active custody: "+err.Error())
 	}
-	// Leftover build work directories, under the same custody; outside the
-	// byte budget, so the sweep never changes the measurement below.
-	r.Tmp = m.sweepTmp(time.Now(), dry)
 	removed := false
 	// acted is set the moment any trim or removal is attempted, even one that
 	// fails part way: a partial removal changes what a second measurement sees.
