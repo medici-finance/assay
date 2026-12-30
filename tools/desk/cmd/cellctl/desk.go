@@ -58,6 +58,9 @@ func cmdDesk(c *Cell, role string, o deskInputs) {
 		c.kubeStart(role)
 		return
 	}
+	if c.houseMechanics() && c.Env.Get("DRY_RUN") != "1" {
+		defer c.noteLaunchDeath(role)
+	}
 
 	// --model overrides the cell.env pin for THIS run only; DESK_MODEL_OVERRIDE is the
 	// equivalent env form for a wrapper that cannot pass a flag, and an explicit --model wins
@@ -160,7 +163,7 @@ func cmdDesk(c *Cell, role string, o deskInputs) {
 	// modelOverrides. deskLaunch re-runs it against the role worktree once that exists.
 	if err := claudePolicyPreflight(policyRes, cfg, c.Repo); err != nil {
 		fmt.Fprintln(os.Stderr, err)
-		die("model policy settings preflight failed")
+		die("model policy settings preflight failed: %s", firstOutLine(err.Error()))
 	}
 
 	if policyRes != nil {
@@ -436,6 +439,7 @@ func cmdDesk(c *Cell, role string, o deskInputs) {
 			die("desk: %v", err)
 		}
 		defer lease.Close()
+		defer c.noteLaunchDeath(role) // before the lease is let go
 		c.cadenceLease = lease
 	}
 	c.deskLaunch(role, harness, model, modelDisp, session, wt, cfg, provider, prov, deskRoots, persist, persistKVs, policyRes, cockpit, o.Performance)

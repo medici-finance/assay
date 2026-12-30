@@ -152,8 +152,7 @@ func (c *Cell) deskLaunch(role, harness, model, modelDisp, session, wt, cfg, pro
 	// Refuse storage-heavy boot work before fetch/worktree creation as well as
 	// atomically rechecking at child enrollment in the process supervisor.
 	if err := launchStep("launch-storage-admission", func() error { _, err := c.launchPrepareLaunch(); return err }); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		exitWith(6)
+		exitBecause(6, err)
 	}
 	if persist {
 		applyEnvKVs(c.Env, filepath.Join(c.Dir, "cell.env"), false, persistKVs)
@@ -223,7 +222,7 @@ func (c *Cell) deskLaunch(role, harness, model, modelDisp, session, wt, cfg, pro
 	// and every parent directory's — are rechecked before the harness starts.
 	if err := claudePolicyPreflight(policyRes, cfg, wt); err != nil {
 		fmt.Fprintln(os.Stderr, err)
-		die("model policy settings preflight failed")
+		die("model policy settings preflight failed: %s", firstOutLine(err.Error()))
 	}
 	providerDisp := provider
 	if policyRes != nil {
