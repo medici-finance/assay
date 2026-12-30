@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "statusgen/55",
+  "at": "2026-12-30T04:35:42.441852Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "4",
+    "old": "b842de6afa584c1849bf2c657336b53a5f3cfb1c",
+    "new": "61cba85eddebb63369e91334d1cb74f2000fb5f2",
+    "why": "it ended in grep -q, which prints nothing, while the check asks for the PASS line on stdout, so a passing test was graded fail; it now prints that line, matched from the start of the line with the whole test name"
+  }
+}
