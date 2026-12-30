@@ -141,10 +141,10 @@ checks:
     text: while the request is open, and after it is closed without a merge, the old version is whole and its desks start again
   - id: U4
     class: host
-    run: go -C tools/desk test ./cmd/cellctl/ -run 'TestUpgradeMainMovesWhileItWaits' -count=1 -v
+    run: go -C tools/desk test ./cmd/cellctl/ -run 'TestUpgradeMainMovesWhileItWaits|TestUpgradeMergedBetweenTwoLooks' -count=1 -v
     expect:
       - {kind: stdout, op: contains, value: '--- PASS'}
-    text: what others merge meanwhile is converted too, and the branch of the request only moves forwards
+    text: what others merge meanwhile is converted too, the branch of the request only moves forwards, and a merge that comes between two looks is seen
   - id: U5
     class: host
     run: go -C tools/desk test ./cmd/cellctl/ -run 'TestUpgradeBack' -count=1 -v
