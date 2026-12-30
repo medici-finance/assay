@@ -1,0 +1,100 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "desktools-v2/09",
+  "at": "2026-12-30T08:26:49Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "3c4dc3597983e73c3594682f92303059e5d2e57b",
+  "basis": "recorded",
+  "run": {
+    "tree": "d6d4c08680b3a5a7ca7bdaff8e9e0e945322a29a",
+    "checks": [
+      {
+        "id": "1",
+        "hash": "e2b0807e1ea974e1d08fc4c807173eae6a916c72",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "2",
+        "hash": "8ec93c993f1943f54f6b4bb0ec49577e8778f15d",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:1cc5a8f30613887cd5c745afcc3ea8ffb61b53b4cfb0bc78a80bde18239b63bf",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "3",
+        "hash": "905929ea0976d5b5c5a1c2abe3937b43a223adeb",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:ae90020d5548b4fa9b9dcbcfe3325f7ab0829d7759e1bc2a1944dbd1e0346c52",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "4",
+        "hash": "2dd1b3d190d2d580ac6872f5ff2d92b637960535",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:14d87f5f55f07365e01b09119383f1a6da7e7eb1fa7e0568c4e264afc1297210",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "5",
+        "hash": "60c6dca4bc1c5ceee481362a0e43186db2f52354",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:6a62edb7cced66dab2524f6a7b8bb7247f76bf6d5e02255be2259e4dc619f263",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "6",
+        "hash": "bfb363d733262c0ec580be77d9d7edc0acba6b9a",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:e8b2d23f1d16422fa8e267065c95cb3821bebfabced31f3959f00cbb54f3d396",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "7",
+        "hash": "5c662feb075dbd9ab176e0558ccdb25d03310374",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:39856a014cfe61c830c66768ac345c72b6ba03b19f5cafaca15f56ac287faaeb",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "8",
+        "hash": "616b3ca9a87991191f130e5af17fac5e250066b8",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "Q1",
+        "hash": "47a7dd2ed5cd4c2b92607b7d74f61d468953f41c",
+        "result": "fail",
+        "answer": {
+          "asked": "7066926d5b767ef463b5270a93bd4ea8a720c28e",
+          "path": "docs/streams/desktools-v2/query-cost.md",
+          "lines": "58-66",
+          "reason": "Lines 58-61 add 25 a page and 4 calls for 100 changes, but say the points are computed, not live-measured; no points are measured for any page size. Lines 36, 38, 65 and 66 still say 1 call per repo and a flat 4 points with N capped at 100, which the walk (forge_github.go:897, 1132-1133) contradicts. No check compares the numbers: check 5 only greps four phrases."
+        }
+      }
+    ],
+    "started": "2026-12-30T08:09:42Z",
+    "verdict": "fail",
+    "tool": "statusgen v1.0.111",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}
