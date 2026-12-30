@@ -1,6 +1,7 @@
 package gate
 
 import (
+	"errors"
 	"io/fs"
 	"reflect"
 	"slices"
@@ -708,6 +709,16 @@ func TestTheConversionApprovesWhatItRewrote(t *testing.T) {
 			w.Git.Landing[c] = c
 			w.pass(b)
 		}, "change-unproven"},
+		"a later merge wrote the file itself": {func(w *world, b *tree.Brief, _ *tree.Commit) {
+			c := w.push(ada)
+			c.Parents, c.Net = append(c.Parents, hash(1)), []string{"docs/streams/x/records/1/import.jsonl"}
+			w.pass(b)
+		}, "change-unproven"},
+		"a later merge wrote another one": {func(w *world, b *tree.Brief, _ *tree.Commit) {
+			c := w.push(ada)
+			c.Parents, c.Net = append(c.Parents, hash(1)), []string{"docs/x.md"}
+			w.pass(b)
+		}, ""},
 		"the check was weakened since": {func(w *world, b *tree.Brief, _ *tree.Commit) {
 			b.Checks[0].Run = "true"
 			w.fold()
@@ -1095,5 +1106,92 @@ func TestWithoutTheForgeAMoveNeedsALink(t *testing.T) {
 		if found != c.waits {
 			t.Errorf("%s: refused %t, want %t", name, found, c.waits)
 		}
+	}
+}
+
+// Whoever changed the file that tells of a rewritten check cannot approve that, with a commit or in a merge.
+func TestWhoWroteARewrittenCheck(t *testing.T) {
+	const file = "docs/streams/x/records/1/import.jsonl"
+	own := errors.New("the merge holds something of its own")
+	merged := func(net, wrote []string, err error) func(w *world, by fact.Actor) {
+		return func(w *world, by fact.Actor) {
+			m := w.push(by)
+			m.Parents, m.Net = append(m.Parents, w.Git.Commits[0].Parents...), net
+			w.Forge.Commits[m.Hash].Changes = tree.Read(tree.Change{Number: 61, Merge: m.Hash, Opener: writer})
+			w.RemadeBy(func(sha string) (sides, _ []string, _ error) {
+				if sha != m.Hash {
+					return w.made(sha)
+				} else if err != nil {
+					return nil, wrote, err
+				}
+				return m.Parents, nil, nil
+			})
+		}
+	}
+	for name, c := range map[string]struct {
+		later func(w *world, by fact.Actor)
+		want  string
+	}{
+		"nothing came later":                  {func(*world, fact.Actor) {}, ""},
+		"a commit":                            {func(w *world, by fact.Actor) { w.push(by, file) }, "own-approval"},
+		"a commit, and another one after it":  {func(w *world, by fact.Actor) { w.push(by, file); w.push(writer, file) }, "own-approval"},
+		"a commit on something else":          {func(w *world, by fact.Actor) { w.push(by, "docs/x.md") }, ""},
+		"a merge that wrote it":               {merged([]string{file}, []string{file}, own), "own-approval"},
+		"a merge that brought it in":          {merged([]string{file}, nil, nil), ""},
+		"a merge that wrote something else":   {merged([]string{file, "docs/x.md"}, []string{"docs/x.md"}, own), ""},
+		"a merge of which nobody can tell":    {merged([]string{file}, nil, errors.New("an object is missing")), "own-approval"},
+		"nobody knows what the merge brought": {merged(nil, []string{file}, own), "own-approval"},
+		"a commit of another on the approver's pull request": {func(w *world, by fact.Actor) {
+			c := w.push(writer, file)
+			w.Forge.Commits[c.Hash].Changes = tree.Read(tree.Change{Number: 61, Opener: by})
+		}, "own-approval"},
+		"a merge on the branch that landed": {func(w *world, by fact.Actor) {
+			first := w.Git.Commits[len(w.Git.Commits)-1]
+			inner := &tree.Commit{Hash: "inner", Parents: []string{w.Git.Head, first.Hash}, Author: by}
+			m := w.push(writer)
+			w.Git.ByHash["inner"], w.Git.Commits, w.Git.Landing[inner] = inner, append(w.Git.Commits, inner), m
+			w.Forge.Commits["inner"] = signedBy(by)
+			w.Forge.Commits["inner"].Changes = tree.Read(tree.Change{Number: 61, Merge: m.Hash, Opener: writer})
+			m.Parents, m.Net = append(m.Parents, "inner"), []string{file}
+			w.RemadeBy(func(sha string) (sides, _ []string, _ error) {
+				if sha == "inner" {
+					return nil, []string{file}, own
+				}
+				return m.Parents, nil, nil
+			})
+		}, "own-approval"},
+		"nor that, and it wrote nothing": {merged(nil, nil, nil), ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w, b, _ := rewritten()
+			c.later(w, reviewer)
+			w.Git.Converted = nil
+			b.DecisionIssue = 7
+			w.say(b, reviewer, "approve x/1 check-change "+ChecksDigest(b.Checks))
+			got := New(w.Tree).subject(b).rewritten(rewriting(b))
+			if c.want == "" && got != nil || c.want != "" && !strings.Contains(codes(got), c.want) {
+				t.Errorf("%v, want %q", got, c.want)
+			}
+		})
+	}
+
+	// It is the same while the change is still open.
+	for _, wrote := range []string{file, "docs/x.md"} {
+		w, _, _ := rewritten()
+		w = w.branch()
+		merged([]string{}, []string{wrote}, own)(w, reviewer)
+		b := w.ByID["x/1"]
+		w.Landed().Converted, b.DecisionIssue = nil, 7
+		w.say(b, reviewer, "approve x/1 check-change "+ChecksDigest(b.Checks))
+		if got := New(w.Tree).subject(b).rewritten(rewriting(b)); strings.Contains(codes(got), "own-approval") != (wrote == file) {
+			t.Errorf("an open merge wrote %s: %v", wrote, got)
+		}
+	}
+
+	// Without a history nobody is known to have written it.
+	w, b, _ := rewritten()
+	w.Git = nil
+	if got := New(w.Tree).subject(b).rewritten(rewriting(b)); got == nil {
+		t.Error("nobody can tell who changed it")
 	}
 }

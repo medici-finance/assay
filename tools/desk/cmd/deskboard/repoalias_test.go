@@ -60,12 +60,12 @@ func TestProductDelegatesToSharedResolver(t *testing.T) {
 
 // TestGroupingGenericDefaultWhenAliasesUnset: with ASSAY_REPO_ALIASES unset the labels
 // and products are the generic derivation (last path segment / owner) — NO house label
-// like "ledger" or "recon" appears, and the labels are still injective over the census.
+// like "lambda" or "recon" appears, and the labels are still injective over the census.
 func TestGroupingGenericDefaultWhenAliasesUnset(t *testing.T) {
 	plantRosterNoAliases(t)
 
 	generic := map[string]string{
-		"example-org/example-k8s":        "example-k8s", // NOT "ledger" — that lived only in config
+		"example-org/example-k8s":        "example-k8s", // NOT "lambda" — that lived only in config
 		"example-org/example-reconciler": "example-reconciler",
 		"example-org/proposals":          "proposals",
 		"medici-finance/assay":           "assay",

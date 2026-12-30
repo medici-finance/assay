@@ -1,0 +1,19 @@
+{
+  "v": 1,
+  "kind": "state",
+  "brief": "desk-containers/17",
+  "at": "2026-12-30T15:22:40.348941Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app"
+  },
+  "commit": "c43d655e21438f97e79f4bdbb34d82a293d2a786",
+  "basis": "recorded",
+  "state": {
+    "to": "verified",
+    "from": "implemented",
+    "why": "every requirement holds",
+    "run": "20261230T080736Z-run-690beee1e96ed2261a1a1b64db0acf698da3b94c.json"
+  }
+}

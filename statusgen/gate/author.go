@@ -16,18 +16,28 @@ type pages struct {
 	known []fact.Actor            // who wrote a finished brief or ran its checks
 }
 
-// origin is the commit that brought a page in. A move from another place is not one.
-func (p *pages) origin(page string) *tree.Commit {
+// origin is the commit that brought a page in. A move from another place is not one. It is nil where that is
+// not known, also of several merges.
+func (g *Gate) origin(p *pages, page string) *tree.Commit {
 	c := p.first[page]
 	for c != nil {
-		i := slices.IndexFunc(c.Files, func(f string) bool { return f != page && p.first[f] != c && tree.SamePage(f, page) })
+		files := slices.Concat(c.Files, c.Net)
+		i := slices.IndexFunc(files, func(f string) bool { return f != page && p.first[f] != c && tree.SamePage(f, page) })
 		if i < 0 {
 			break
 		}
-		page = c.Files[i]
+		page = files[i]
 		c = p.first[page]
 	}
-	return c
+	if c == nil || len(c.Parents) < 2 {
+		return c
+	}
+	commits, _ := g.introduced(c)
+	by := slices.DeleteFunc(g.t.Works(commits), func(w tree.Work) bool { return !w.Touches(func(f string) bool { return f == page }) })
+	if len(by) != 1 {
+		return nil
+	}
+	return by[0].Commit
 }
 
 func (g *Gate) readPages() *pages {
@@ -42,6 +52,18 @@ func (g *Gate) readPages() *pages {
 			}
 		}
 	}
+	line := g.lane()
+	for i := range line.brought { // oldest first; what no commit brought in by then, a merge of that landing did
+		in := line.brought[i][0]
+		for _, f := range in.Net {
+			c := p.first[f]
+			if c == nil {
+				p.first[f] = in
+			} else if at, landed := line.at[c.Hash]; !landed || at > i {
+				p.first[f] = in
+			}
+		}
+	}
 	see := func(a fact.Actor) {
 		if a != (fact.Actor{}) && !slices.ContainsFunc(p.known, func(k fact.Actor) bool { return k.Same(a) == fact.Pass }) {
 			p.known = append(p.known, a)
@@ -51,7 +73,7 @@ func (g *Gate) readPages() *pages {
 		if b.State.Status.Rank() < fact.Verified.Rank() {
 			continue
 		}
-		if c := p.origin(b.Path); c != nil {
+		if c := g.origin(p, b.Path); c != nil {
 			see(c.Author)
 		}
 		for i := range b.Events {
@@ -142,7 +164,7 @@ func (s *subject) ownPage() (is fact.Result, author fact.Actor, runs []*fact.Eve
 		return fact.Fail, author, nil, nil
 	}
 	p := s.pages()
-	c := p.origin(s.b.Path)
+	c := s.origin(p, s.b.Path)
 	if c == nil {
 		return fact.Unknown, author, runs, nil
 	}
