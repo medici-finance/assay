@@ -567,13 +567,16 @@ row not marked deferred. It found those words in free prose, behind six exclusio
 residual it left: a prose count such as "Could-not-check (3)". The source was the driver's ruling on
 the originating house issue, which asked the gate to read a structured disposition instead of prose.
 `statusgen/49` later moved the flip to the Result cell, and #9656 completed that reading
-(#9653).
+(#9653). The statusgen rebuild (#9769) has since replaced that reader: runs are now kept as records,
+and `statusgen/legacy` reads the older Evidence tables.
 
 | Brief | What it does | Gate |
 |---|---|---|
-| [65](brief-65-structured-verify-disposition.md) | Proposed: `verifyrun` writes a `disp=` field into each witness Result cell (pass, fail, held, could-not-check, or deferred with an issue reference), and the flip reads that field. A missing, unknown or contradictory field refuses as could-not-check. Runs without the field keep the prose rules until 2027-01-31, then refuse. | withdrawn 2026-12-22: `statusgen/49` made the flip read the Result cell (completed by #9656), and `statusgen/52` moves the other readers |
+| [65](brief-65-structured-verify-disposition.md) | Proposed: `verifyrun` writes a `disp=` field into each witness Result cell (pass, fail, held, could-not-check, or deferred with an issue reference), and the flip reads that field. A missing, unknown or contradictory field refuses as could-not-check. Runs without the field keep the prose rules until 2027-01-31, then refuse. | withdrawn 2026-12-22: `statusgen/49` made the flip read the Result cell (completed by #9656), and `statusgen/52` was to move the other readers (itself withdrawn 2026-12-25) |
 
-Close-verify, the card emitter and autoflip keep the prose rules until `statusgen/52` lands.
+At the withdrawal, close-verify, the card emitter and autoflip still used the prose rules, and
+`statusgen/52` was to change that. It was withdrawn on 2026-12-25 because the rebuild left none of
+those readers.
 
 ## Pinned verdict-transcriber trust anchors — 22 November 2026
 
