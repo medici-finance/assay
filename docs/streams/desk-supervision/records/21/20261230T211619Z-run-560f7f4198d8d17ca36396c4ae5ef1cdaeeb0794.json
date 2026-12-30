@@ -1,0 +1,71 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "desk-supervision/21",
+  "at": "2026-12-30T21:16:19Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "b23b0deda616fad856034c61e230ce78f39f4bf8",
+  "basis": "recorded",
+  "run": {
+    "tree": "9095725650f351049f8e53e331d49e0d79778f5c",
+    "checks": [
+      {
+        "id": "1",
+        "hash": "0fa124c86f58203a90595f95dd92c5e157ff0f46",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:acc07357492f8c843a5f61778a1b269f395b3610a63b2f2794597027b296e719",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "2",
+        "hash": "bd5e9ee76066477878640d94d9be22df9996ce4c",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:979a5886312c0d00fb6768a783f55e22fd0471e80ada953d31b71fa6fbae4b62",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "3",
+        "hash": "02f941b293f177e086f81276e3dbb567cc8fe939",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:eeb89c20dd16d5f0de7bf7a2a4ffe22388098539ab516f13ac6f08b62bea3d03",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "4",
+        "hash": "3eabb7520bbad10456969241600afdc309534926",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:2a314fabeff0709617bf451b703fc2bfe3f808e0dafacc7a0509d4b68a08e6ef",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "5",
+        "hash": "682db0ec53b11c87852d4522ac7f128de4212036",
+        "result": "unknown",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97",
+        "blocker": {
+          "kind": "environment",
+          "ref": "timed out"
+        }
+      }
+    ],
+    "started": "2026-12-30T20:52:31Z",
+    "verdict": "unknown",
+    "blocker": {
+      "kind": "environment",
+      "ref": "5: timed out"
+    },
+    "tool": "statusgen v1.0.112",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}
