@@ -51,6 +51,44 @@ func TestRiskAnswerOutsideRiskMapping(t *testing.T) {
 	}
 }
 
+// A check or a hold may quote a risk answer. Anywhere else such a text still makes the brief
+// unreadable, and so does a risk key among the checks.
+func TestRiskAnswerQuotedInAList(t *testing.T) {
+	quoted := "checks:\n  - id: \"1\"\n    text: '10b says `sensitive-data: yes`'\n"
+	f, err := ParseFields("gate: model\n" + quoted + "effort: S")
+	if err != nil || f.Risk.SensitiveData || f.Values["effort"] != "S" {
+		t.Errorf("a check that quotes a risk answer: %+v %v", f, err)
+	}
+	if _, err := ParseFields("holds:\n  - id: Q1\n    why: 'once irreversible: yes is ruled'"); err != nil {
+		t.Errorf("a hold that quotes a risk answer: %v", err)
+	}
+	if _, err := ParseFields("holds:\n- id: Q1\n  why: 'once\n\n  irreversible: yes is ruled'\n-\n  id: Q2\n  why: 'customer: yes'"); err != nil {
+		t.Errorf("holds that begin at the margin: %v", err)
+	}
+	for _, input := range []string{
+		quoted + "why: 'sensitive-data: yes'",
+		"why: 'sensitive-data: yes'\n" + quoted,
+		"why: |\n  checks:\n  sensitive-data: yes",
+		"checks:\n  - sensitive-data: yes",
+		quoted + "# sensitive-data: yes",
+		quoted + "... # sensitive-data: yes",
+		"checks:\n  - text: \"a\u2028b\"\nwhy: 'sensitive-data: yes'",
+		"{checks: [], why: 'sensitive-data: yes'}",
+		quoted + "risk: {customer: yes}\nextra:\n  customer: no",
+		quoted + "-x: 'sensitive-data: yes'",
+		quoted + "\"why\": 'sensitive-data: yes'",
+		"holds:\n  - id: Q1\n    why: 'a rule says\nrisk:\n  irreversible: yes'",
+		"checks:\n- id: \"1\"\n  text: \"a rule says\nirreversible: yes\"",
+		"why: 'x\nchecks:\n  sensitive-data: yes'",
+		"why: 'x\nholds:\n  sensitive-data: yes'",
+		"{holds: [], why: 'sensitive-data: yes'}",
+	} {
+		if _, err := ParseFields(input); err == nil {
+			t.Errorf("a risk answer outside the lists was accepted: %q", input)
+		}
+	}
+}
+
 // multiDocument are frontmatter blocks whose second YAML document carries a
 // risk answer or a human gate. A single-document decode would drop it.
 var multiDocument = []string{
@@ -301,6 +339,14 @@ var lineKeys = []struct{ hidden, later string }{
 // parsed mapping is refused, with or without a later top-level line for that
 // key and with or without a risk mapping; and that ordinary spellings those
 // readers and the parser read alike are not.
+func TestAnIndentedLineOfDashesEndsNothing(t *testing.T) {
+	const page = "---\nrun: |\n  printf x\n  ---\ngate: human\n---\nfiles: [a]\n"
+	front, body, err := Split(page)
+	if err != nil || !strings.HasSuffix(front, "\ngate: human") || body != "files: [a]\n" {
+		t.Errorf("Split: %q %q %v", front, body, err)
+	}
+}
+
 func TestLineReadersAgree(t *testing.T) {
 	const riskNo = "risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}\n"
 	for name, shape := range lineShapes {

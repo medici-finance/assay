@@ -88,9 +88,7 @@ def build_images(root, version, source, prefix, verify_image, artifacts, out, pu
         raise ValueError(".release-images already exists; use a clean release checkout")
     bins = stage / "harness"
     bins.mkdir(parents=True)
-    built_at = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    stamps = ["--build-arg", f"VERSION={version}", "--build-arg", f"SOURCE_SHA={source}",
-              "--build-arg", f"BUILT_AT={built_at}"]
+    stamps = version_stamps(version, source)
     artifacts = Path(artifacts).resolve()
     # The build job supplies the exact binaries that the final release publishes.
     # Read regular executable members only; never extract paths or links from tar.
@@ -174,7 +172,7 @@ def build_images(root, version, source, prefix, verify_image, artifacts, out, pu
     import_native_runner(native, version, source, runner_refs["linux/arm64"])
     platform = "linux/amd64"
     ref = runner_refs[platform]
-    build_runner(root, platform, ref)
+    build_runner(root, platform, ref, stamps)
     checks = [(name, ref, "linux/amd64") for name, ref in refs.items()
               if name not in ("verify-runner", "deskd")]
     checks.append(("verify-runner " + platform, ref, platform))
@@ -261,9 +259,15 @@ def check_deskd(ref, source):
                          f"output tail: {tail!r}")
 
 
-def build_runner(root, platform, ref):
+def version_stamps(version, source):
+    built_at = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return ["--build-arg", f"VERSION={version}", "--build-arg", f"SOURCE_SHA={source}",
+            "--build-arg", f"BUILT_AT={built_at}"]
+
+
+def build_runner(root, platform, ref, stamps):
     # Each platform must push as ONE manifest, not a provenance/SBOM index.
-    docker_build("--platform", platform,
+    docker_build("--platform", platform, *stamps,
         "--provenance=false", "--sbom=false", "-t", ref,
         "-f", root / "images/verify-runner/Dockerfile", root)
     check_runner_platform(ref, platform)
@@ -374,7 +378,7 @@ def build_native_runner(root, version, source, verify_image, artifacts, out, pla
     shutil.copyfile(artifacts / asset, bins / asset)
     (bins / asset).chmod(0o755)
     ref = f"{verify_image}:{version}-linux-arm64"
-    build_runner(root, platform, ref)
+    build_runner(root, platform, ref, version_stamps(version, source))
     check_version("verify-runner " + platform, ref, platform, version)
     check_runner(root, ref, platform)
     image_id = run("docker", "image", "inspect", "--format", "{{.Id}}", ref, capture=True).strip()

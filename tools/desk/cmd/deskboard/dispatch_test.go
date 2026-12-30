@@ -85,6 +85,7 @@ func TestMergeDispatch_MergesAttributesAndSums(t *testing.T) {
 	resolved := []deskkit.RootConfig{
 		{Repo: "medici-finance/a", Path: "/roots/a"},
 		{Repo: "medici-finance/b", Path: "/roots/b"},
+		{Repo: "medici-finance/c", Path: "/roots/c"},
 	}
 	views := []dispatchView{
 		{
@@ -99,7 +100,12 @@ func TestMergeDispatch_MergesAttributesAndSums(t *testing.T) {
 			Rows: []statusgenDispRow{
 				{Brief: "s2/02", Stream: "s2", Status: "in-progress", Score: 3000},
 			},
-			Eligible: 2, Shown: 1, HeldBySpan: 1, ClaimsKnown: false, ClaimsReason: "origin unreachable",
+			Eligible: 2, Shown: 1, HeldBySpan: 1, ClaimsKnown: true,
+		},
+		{
+			Repo:        "medici-finance/c",
+			Rows:        []statusgenDispRow{{Brief: "s3/03", Stream: "s3", Status: "todo", Score: 4000}},
+			ClaimsKnown: false, ClaimsReason: "origin unreachable",
 		},
 	}
 	rep, err := mergeDispatch(dispatchHdrFixture(), "dispatch", resolved, views,
@@ -126,8 +132,8 @@ func TestMergeDispatch_MergesAttributesAndSums(t *testing.T) {
 		t.Errorf("held-back sums wrong: eligible=%d shown=%d streamCap=%d span=%d",
 			rep.Eligible, rep.Shown, rep.HeldByStreamCap, rep.HeldBySpan)
 	}
-	// Degraded root collected (its rows are an unfiltered superset).
-	if len(rep.ClaimsDegraded) != 1 || rep.ClaimsDegraded[0].Repo != "medici-finance/b" {
+	// The root whose claims were not read is named, and none of its rows is shown.
+	if len(rep.ClaimsDegraded) != 1 || rep.ClaimsDegraded[0].Repo != "medici-finance/c" {
 		t.Fatalf("claims-degraded not collected: %+v", rep.ClaimsDegraded)
 	}
 	if rep.ClaimsDegraded[0].Reason != "origin unreachable" {

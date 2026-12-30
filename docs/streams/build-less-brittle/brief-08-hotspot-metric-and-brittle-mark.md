@@ -33,6 +33,73 @@ consumers:
   - "docs/streams/findings/ entries of the form F-brittle-<module>: follow-up build-less-brittle/08 (this brief; the board renders them with no statusgen change)"
   - "build-less-brittle/04 intake procedure (module: line on class instances): follow-up build-less-brittle/04 (amended by this stream; see its Task step 2)"
   - "build-less-brittle/06 review stage (brittle-module trigger): follow-up build-less-brittle/06 (amended; see its facts)"
+files:
+    - tools/desk/internal/hotspot/hotspot.go
+    - tools/desk/internal/hotspot/hotspot_test.go
+    - tools/desk/internal/hotspot/testdata/log.txt
+    - docs/contracts.md
+    - changelog/build-less-brittle-08.md
+checks:
+  - id: "1"
+    class: host
+    run: cd tools/desk && go test ./internal/hotspot/ -count=1
+    expect:
+      - {kind: stdout, op: contains, value: ok}
+  - id: "2"
+    class: host
+    run: 'cd tools/desk && go test ./internal/hotspot/ -run TestHotspotFixture -count=1 -v > /tmp/bl08-r2.out && go test ./internal/hotspot/ -run TestCouplingFixture -count=1 -v >> /tmp/bl08-r2.out && grep -c -e ''^--- PASS: TestHotspotFixture '' -e ''^--- PASS: TestCouplingFixture '' /tmp/bl08-r2.out'
+    expect:
+      - {kind: stdout, op: ==, value: "2"}
+    text: (two single-pattern runs, chained; each top-level test passes once)
+  - id: "3"
+    class: host
+    run: 'cd tools/desk && go test ./internal/hotspot/ -run TestPrintHotspots -count=1 -v -args -since=2026-06-26 -until=2026-09-24 -top=5 | grep -cE ''^ *hotspot_test.go:[0-9]+: hotspot: rank=[1-5] score=[0-9]+ churn=[0-9]+ fixes=[0-9]+ complexity=[0-9]+ lines=[0-9]+ pct=[0-9.]+ tools/desk/'''
+    expect:
+      - {kind: stdout, op: ==, value: "5"}
+  - id: "4"
+    class: host
+    run: top=$(cd tools/desk && go test ./internal/hotspot/ -run TestPrintHotspots -count=1 -v -args -since=2026-06-26 -until=2026-09-24 -top=1 | grep -oE 'churn=[0-9]+ .* (tools/desk/[^ ]+)$' | sed -E 's/churn=([0-9]+) .* (tools\/desk\/[^ ]+)$/\1 \2/'); c=${top%% *}; f=${top##* }; s=$(git log --first-parent --since=2026-06-26 --until=2026-09-24 --format=%H refs/remotes/origin/main -- "$f" | wc -l | tr -d ' '); test "$c" = "$s" && echo MATCH || echo "counter=$c shell=$s"
+    expect:
+      - {kind: stdout, op: contains, value: MATCH}
+    text: (the top file's churn equals an independent first-parent count)
+  - id: "5"
+    class: host
+    run: cd tools/desk && go test ./internal/hotspot/ -run TestHotspotFixture -count=1 -v | grep -c 'prefix-decoy fixes=0'
+    expect:
+      - {kind: stdout, op: ==, value: "1"}
+    text: (a subject containing "prefix" does not count as a fix)
+  - id: "6"
+    class: host
+    run: d=$(mktemp -d) && git clone -q --depth 1 file://"$PWD" "$d/shallow" && cd tools/desk && go test ./internal/hotspot/ -run TestPrintHotspots -count=1 -v -args -root="$d/shallow" | grep -c 'could-not-check (shallow)'
+    expect:
+      - {kind: stdout, op: ==, value: "1"}
+    needs: [network]
+    text: (a shallow clone is could-not-check, never an empty ranking)
+  - id: "7"
+    class: host
+    run: grep -c '^## Brittle marks$' docs/contracts.md && sed -n '/^## Brittle marks/,$p' docs/contracts.md | grep -c -e 'nominated' -e 'confirmed' -e 'watch' -e 'cleared'
+    text: '`1`, then ≥ `4`'
+  - id: "8"
+    class: host
+    run: 'd=$(mktemp -d) && trap ''rm -rf "$d"'' 0 && mkdir -p -m 700 "$d/h/.config/assay" && printf ''%s\n'' ASSAY_BLESS_LOGIN=ada:2001 ASSAY_TRUSTED_LOGINS=ada:2001 ASSAY_ALLOWED_REPOS=medici-finance/assay:ci:public > "$d/h/.config/assay/roster.env" && chmod 600 "$d/h/.config/assay/roster.env" && (cd statusgen && GOWORK=off go build -o "$d/sg" .) && git clone -q --shared . "$d/r" && git -C "$d/r" update-ref refs/remotes/origin/main HEAD && mkdir -p "$d/r/docs/streams/findings" && printf -- ''---\nid: F-brittle-example\ndate: "2026-09-24"\ntitle: "brittle: example module"\naffects: []\nack: ""\nresolved: false\n---\nbody\n'' > "$d/r/docs/streams/findings/2026-09-24-brittle-example.md" || exit 3; HOME="$d/h" "$d/sg" --root "$d/r" --lint; echo "exit=$?"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: 'LINT: PASS'}
+      - {kind: lines, op: contains, value: exit=0}
+    text: The lint passes on a clone of this repository that has a finding named F-brittle-example.
+  - id: 8a
+    class: host
+    run: 'd=$(mktemp -d) && trap ''rm -rf "$d"'' 0 && mkdir -p -m 700 "$d/h/.config/assay" && printf ''%s\n'' ASSAY_BLESS_LOGIN=ada:2001 ASSAY_TRUSTED_LOGINS=ada:2001 ASSAY_ALLOWED_REPOS=medici-finance/assay:ci:public > "$d/h/.config/assay/roster.env" && chmod 600 "$d/h/.config/assay/roster.env" && (cd statusgen && GOWORK=off go build -o "$d/sg" .) && git clone -q --shared . "$d/r" && git -C "$d/r" update-ref refs/remotes/origin/main HEAD && mkdir -p "$d/r/docs/streams/findings" && printf ''no frontmatter\n'' > "$d/r/docs/streams/findings/2026-09-24-brittle-example.md" || exit 3; out=$(HOME="$d/h" "$d/sg" --root "$d/r" --lint 2>&1); rc=$?; test "$rc" -eq 1 || { echo "lint rc=$rc, want 1"; exit 1; }; printf ''%s\n'' "$out" | grep ''^PROBLEM: .*findings/2026-09-24-brittle-example\.md'' '
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^PROBLEM: docs/streams/findings/2026-09-24-brittle-example\.md .*no frontmatter'}
+    text: 'In the same clone, that finding without its header must fail the lint: it ends with 1, not with any other code, and names the file. This shows that the lint reads that folder.'
+  - id: "9"
+    class: host
+    run: 'impl=$(git log --first-parent --format=%H --grep=''^Brief: build-less-brittle/08$'' refs/remotes/origin/main -- . '':!docs/streams'' '':!changelog'' | tail -1); base=${impl:+$impl~1}; base=${base:-$(git merge-base refs/remotes/origin/main HEAD)}; tip=${impl:-HEAD}; test "$(git rev-parse "$base")" != "$(git rev-parse "$tip")" && test "$(git diff --name-only "$base" "$tip" -- tools/desk/cmd | grep -v _test.go | wc -l | tr -d '' '')" = 0 && echo NO-CMD-CHANGE'
+    expect:
+      - {kind: stdout, op: contains, value: NO-CMD-CHANGE}
+    text: '(no shipped verb or flag changed; the package is test-only. The base is derived, never `HEAD~1`: on merged main it is the parent of the squash commit carrying `Brief: build-less-brittle/08`, before merge it is the merge-base)'
 ---
 
 # Brief 08 — Hotspot metric and the brittle mark
@@ -156,56 +223,18 @@ independent shell count. Row 5 is the negative control for the `fix` proxy. Row 
 three-state behaviour. Row 8 is the neighbour row: the findings loader still lints a
 `F-brittle-` entry shape; row 8a is its negative control.
 
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `cd tools/desk && go test ./internal/hotspot/ -count=1` | `ok` |
-| 2 | `cd tools/desk && go test ./internal/hotspot/ -run TestHotspotFixture -count=1 -v > /tmp/bl08-r2.out && go test ./internal/hotspot/ -run TestCouplingFixture -count=1 -v >> /tmp/bl08-r2.out && grep -c -e '^--- PASS: TestHotspotFixture ' -e '^--- PASS: TestCouplingFixture ' /tmp/bl08-r2.out` | `2` (two single-pattern runs, chained; each top-level test passes once) |
-| 3 | `cd tools/desk && go test ./internal/hotspot/ -run TestPrintHotspots -count=1 -v -args -since=2026-06-26 -until=2026-09-24 -top=5 \| grep -cE '^ *hotspot_test.go:[0-9]+: hotspot: rank=[1-5] score=[0-9]+ churn=[0-9]+ fixes=[0-9]+ complexity=[0-9]+ lines=[0-9]+ pct=[0-9.]+ tools/desk/'` | `5` |
-| 4 | `top=$(cd tools/desk && go test ./internal/hotspot/ -run TestPrintHotspots -count=1 -v -args -since=2026-06-26 -until=2026-09-24 -top=1 \| grep -oE 'churn=[0-9]+ .* (tools/desk/[^ ]+)$' \| sed -E 's/churn=([0-9]+) .* (tools\/desk\/[^ ]+)$/\1 \2/'); c=${top%% *}; f=${top##* }; s=$(git log --first-parent --since=2026-06-26 --until=2026-09-24 --format=%H refs/remotes/origin/main -- "$f" \| wc -l \| tr -d ' '); test "$c" = "$s" && echo MATCH \|\| echo "counter=$c shell=$s"` | `MATCH` (the top file's churn equals an independent first-parent count) |
-| 5 | `cd tools/desk && go test ./internal/hotspot/ -run TestHotspotFixture -count=1 -v \| grep -c 'prefix-decoy fixes=0'` | `1` (a subject containing "prefix" does not count as a fix) |
-| 6 | `d=$(mktemp -d) && git clone -q --depth 1 file://"$PWD" "$d/shallow" && cd tools/desk && go test ./internal/hotspot/ -run TestPrintHotspots -count=1 -v -args -root="$d/shallow" \| grep -c 'could-not-check (shallow)'` | `1` (a shallow clone is could-not-check, never an empty ranking) |
-| 7 | `grep -c '^## Brittle marks$' docs/contracts.md && sed -n '/^## Brittle marks/,$p' docs/contracts.md \| grep -c -e 'nominated' -e 'confirmed' -e 'watch' -e 'cleared'` | `1`, then ≥ `4` |
-| 8 | `cd statusgen && go build -o /tmp/bl08-statusgen . && cd .. && rm -rf /tmp/bl08 && mkdir -p /tmp/bl08 && git archive HEAD \| tar -x -C /tmp/bl08 && mkdir -p /tmp/bl08/docs/streams/findings && printf -- '---\nid: F-brittle-example\ndate: "2026-09-24"\ntitle: "brittle: example module"\naffects: []\nack: ""\nresolved: false\n---\nbody\n' > /tmp/bl08/docs/streams/findings/2026-09-24-brittle-example.md && /tmp/bl08-statusgen --root /tmp/bl08 --lint; echo "exit=$?"` | output is `exit=0` (an `F-brittle-<module>` entry is a valid findings entry as the board loader stands; no statusgen change. The fixture is a full copy of the tree at `HEAD`, because the lint resolves every backticked path against its root, and it creates `docs/streams/findings/`, which this repository does not have yet). Expect re-written 2026-10-03 (#1862). |
-| 8a | `test -x /tmp/bl08-statusgen && test -d /tmp/bl08/docs/streams/findings && printf 'no frontmatter\n' > /tmp/bl08/docs/streams/findings/2026-09-24-brittle-example.md && { out=$(/tmp/bl08-statusgen --root /tmp/bl08 --lint 2>&1); rc=$?; test "$rc" -eq 1 \|\| { echo "lint rc=$rc, want 1"; false; }; } && printf '%s\n' "$out" \| grep -c 'parsing findings/2026-09-24-brittle-example.md'` | output is `1` (negative control, run after row 8: the loader does read that directory, so a malformed entry there is reported and row 8's `exit=0` is not vacuous). The lint must also FAIL on the malformed entry: its status is captured and must be `1`, so a lint that prints the parse line but still passes fails this row, and a lint that crashes with another status fails it too. _Re-written 2026-09-30 per #1862: the former row piped the lint straight into `grep -c`. The lint returns `1` on purpose here, and the witness shell runs with `pipefail`, so the pipeline took the lint's status and the row failed on its own success path even though `grep -c` printed `1`. The lint now runs outside the pipeline, its status is asserted rather than discarded, and only the captured output is piped to `grep -c`._ |
-| 9 | `impl=$(git log --first-parent --format=%H --grep='^Brief: build-less-brittle/08$' refs/remotes/origin/main -- . ':!docs/streams' ':!changelog' \| tail -1); base=${impl:+$impl~1}; base=${base:-$(git merge-base refs/remotes/origin/main HEAD)}; tip=${impl:-HEAD}; test "$(git rev-parse "$base")" != "$(git rev-parse "$tip")" && test "$(git diff --name-only "$base" "$tip" -- tools/desk/cmd \| grep -v _test.go \| wc -l \| tr -d ' ')" = 0 && echo NO-CMD-CHANGE` | `NO-CMD-CHANGE` (no shipped verb or flag changed; the package is test-only. The base is derived, never `HEAD~1`: on merged main it is the parent of the squash commit carrying `Brief: build-less-brittle/08`, before merge it is the merge-base) |
 
 ## Evidence
 <!-- appended at implementation time: one row per Verify item — (command, exit code,
      output line(s) or hash, date, runner). "verified" requires a NON-implementer. -->
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
 ### Non-implementer verifier run — VERIFY: PASS — 10/10 rows pass by hand, held (#1862) — 2026-09-30 claude-opus-5-5-verifier
 
 Runner is not the implementer. Merged main 43420f7ecd743f5c930dc479f54f5ef5ca7b82ed (cross-checked against the forge's `commits/main`); implementing commit b6f8f3c4e (#1850). `gate: model`, all risk answers `no`. The first table is the `statusgen verifyrun --dry-run` execution witness, landed verbatim. It was run on Linux (linux/arm64 golang image, `--network none`, statusgen built from main's own source, the adopter roster mounted read-only): 9/10 pass. Row 8a records `fail exit=1` because of its own definition, not the product: the row pipes a lint that exits 1 on purpose into `grep -c`, and under verifyrun's `bash -o pipefail` the lint's exit wins even though grep prints `1`. Run without pipefail the same row prints `1` and exits 0. **Held at implemented on row 8a alone**; the row rewrite is routed on #1862.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && go test ./internal/hotspot/ -count=1` | pass exit=0 | sha256:7349450258d6 | 2026-09-30 | assay-verifier-app[bot] @ 43420f7ecd74 (on-behalf-of human:ian) (git-config) |
-| 2 | `cd tools/desk && go test ./internal/hotspot/ -run TestHotspotFixture -count=1 -v > /tmp/bl08-r2.out && go test ./internal/hotspot/ -run TestCouplingFixture -count=1 -v >> /tmp/bl08-r2.out && grep -c -e '^--- PASS: TestHotspotFixture ' -e '^--- PASS: TestCouplingFixture ' /tmp/bl08-r2.out` | pass exit=0 | sha256:53c234e5e847 | 2026-09-30 | assay-verifier-app[bot] @ 43420f7ecd74 (on-behalf-of human:ian) (git-config) |
-| 3 | `cd tools/desk && go test ./internal/hotspot/ -run TestPrintHotspots -count=1 -v -args -since=2026-06-26 -until=2026-09-24 -top=5 \| grep -cE '^ *hotspot_test.go:[0-9]+: hotspot: rank=[1-5] score=[0-9]+ churn=[0-9]+ fixes=[0-9]+ complexity=[0-9]+ lines=[0-9]+ pct=[0-9.]+ tools/desk/'` | pass exit=0 | sha256:f0b5c2c2211c | 2026-09-30 | assay-verifier-app[bot] @ 43420f7ecd74 (on-behalf-of human:ian) (git-config) |
-| 4 | `top=$(cd tools/desk && go test ./internal/hotspot/ -run TestPrintHotspots -count=1 -v -args -since=2026-06-26 -until=2026-09-24 -top=1 \| grep -oE 'churn=[0-9]+ .* (tools/desk/[^ ]+)$' \| sed -E 's/churn=([0-9]+) .* (tools\/desk\/[^ ]+)$/\1 \2/'); c=${top%% *}; f=${top##* }; s=$(git log --first-parent --since=2026-06-26 --until=2026-09-24 --format=%H refs/remotes/origin/main -- "$f" \| wc -l \| tr -d ' '); test "$c" = "$s" && echo MATCH \|\| echo "counter=$c shell=$s"` | pass exit=0 | sha256:9160780d5c50 | 2026-09-30 | assay-verifier-app[bot] @ 43420f7ecd74 (on-behalf-of human:ian) (git-config) |
-| 5 | `cd tools/desk && go test ./internal/hotspot/ -run TestHotspotFixture -count=1 -v \| grep -c 'prefix-decoy fixes=0'` | pass exit=0 | sha256:4355a46b19d3 | 2026-09-30 | assay-verifier-app[bot] @ 43420f7ecd74 (on-behalf-of human:ian) (git-config) |
-| 6 | `d=$(mktemp -d) && git clone -q --depth 1 file://"$PWD" "$d/shallow" && cd tools/desk && go test ./internal/hotspot/ -run TestPrintHotspots -count=1 -v -args -root="$d/shallow" \| grep -c 'could-not-check (shallow)'` | pass exit=0 | sha256:1561438aeff1 | 2026-09-30 | assay-verifier-app[bot] @ 43420f7ecd74 (on-behalf-of human:ian) (git-config) |
-| 7 | `grep -c '^## Brittle marks$' docs/contracts.md && sed -n '/^## Brittle marks/,$p' docs/contracts.md \| grep -c -e 'nominated' -e 'confirmed' -e 'watch' -e 'cleared'` | pass exit=0 | sha256:8df72a86e2c3 | 2026-09-30 | assay-verifier-app[bot] @ 43420f7ecd74 (on-behalf-of human:ian) (git-config) |
-| 8 | `cd statusgen && go build -o /tmp/bl08-statusgen . && cd .. && rm -rf /tmp/bl08 && mkdir -p /tmp/bl08 && git archive HEAD \| tar -x -C /tmp/bl08 && mkdir -p /tmp/bl08/docs/streams/findings && printf -- '---\nid: F-brittle-example\ndate: "2026-09-24"\ntitle: "brittle: example module"\naffects: []\nack: ""\nresolved: false\n---\nbody\n' > /tmp/bl08/docs/streams/findings/2026-09-24-brittle-example.md && /tmp/bl08-statusgen --root /tmp/bl08 --lint; echo "exit=$?"` | pass exit=0 | sha256:9caf8f729f8b | 2026-09-30 | assay-verifier-app[bot] @ 43420f7ecd74 (on-behalf-of human:ian) (git-config) |
-| 8a | `test -x /tmp/bl08-statusgen && test -d /tmp/bl08/docs/streams/findings && printf 'no frontmatter\n' > /tmp/bl08/docs/streams/findings/2026-09-24-brittle-example.md && /tmp/bl08-statusgen --root /tmp/bl08 --lint 2>&1 \| grep -c 'parsing findings/2026-09-24-brittle-example.md'` | fail exit=1 | sha256:4355a46b19d3 | 2026-09-30 | assay-verifier-app[bot] @ 43420f7ecd74 (on-behalf-of human:ian) (git-config) |
-| 9 | `impl=$(git log --first-parent --format=%H --grep='^Brief: build-less-brittle/08$' refs/remotes/origin/main -- . ':!docs/streams' ':!changelog' \| tail -1); base=${impl:+$impl~1}; base=${base:-$(git merge-base refs/remotes/origin/main HEAD)}; tip=${impl:-HEAD}; test "$(git rev-parse "$base")" != "$(git rev-parse "$tip")" && test "$(git diff --name-only "$base" "$tip" -- tools/desk/cmd \| grep -v _test.go \| wc -l \| tr -d ' ')" = 0 && echo NO-CMD-CHANGE` | pass exit=0 | sha256:80a91942d970 | 2026-09-30 | assay-verifier-app[bot] @ 43420f7ecd74 (on-behalf-of human:ian) (git-config) |
 
 Verifier detail (build-less-brittle/08 — NON-implementer, merged main 43420f7ecd74, 2026-09-30; host rows ran on darwin/arm64, offline):
 
-| # | Command | Expected | Observed | Date / Runner |
-|---|---------|----------|----------|---------------|
-| 1 | row 1 hotspot package tests | ok | exit 0; `ok` for the hotspot package | 2026-09-30 assay-verifier-app[bot] (claude-opus-5-5) @ 43420f7ecd74 |
-| 2 | row 2 fixture tests, count both PASS lines | 2 | exit 0; printed `2` | 2026-09-30 assay-verifier-app[bot] (claude-opus-5-5) @ 43420f7ecd74 |
-| 3 | row 3 report over the fixed window, top 5 | 5 ranked lines | exit 0; printed `5`; header ref=refs/remotes/origin/main commits=1308 ranked=538; rank 1 is forge_gitlab.go at churn 38 | 2026-09-30 assay-verifier-app[bot] (claude-opus-5-5) @ 43420f7ecd74 |
-| 4 | row 4 top file churn vs an independent first-parent git count | MATCH | exit 0; `MATCH` (38 and 38) | 2026-09-30 assay-verifier-app[bot] (claude-opus-5-5) @ 43420f7ecd74 |
-| 5 | row 5 prefix decoy is not a fix | 1 | exit 0; printed `1` | 2026-09-30 assay-verifier-app[bot] (claude-opus-5-5) @ 43420f7ecd74 |
-| 6 | row 6 shallow clone reads could-not-check | 1 | exit 0; printed `1`; temp clone removed | 2026-09-30 assay-verifier-app[bot] (claude-opus-5-5) @ 43420f7ecd74 |
-| 7 | row 7 contracts section plus its four states | 1 then >= 4 | exit 0; printed `1` then `10` | 2026-09-30 assay-verifier-app[bot] (claude-opus-5-5) @ 43420f7ecd74 |
-| 8 | row 8 findings loader accepts a brittle entry | LINT: PASS, exit=0 | exit 0; `LINT: PASS` / `exit=0` | 2026-09-30 assay-verifier-app[bot] (claude-opus-5-5) @ 43420f7ecd74 |
-| 8a | row 8a findings loader rejects a malformed entry | 1 | by hand exit 0, printed `1` (`parsing findings/2026-09-24-brittle-example.md: no frontmatter`); under pipefail exit 1 (row definition, #1862) | 2026-09-30 assay-verifier-app[bot] (claude-opus-5-5) @ 43420f7ecd74 |
-| 9 | row 9 no shipped verb changed | NO-CMD-CHANGE | exit 0; `NO-CMD-CHANGE` (impl b6f8f3c4e touches nothing under tools/desk/cmd) | 2026-09-30 assay-verifier-app[bot] (claude-opus-5-5) @ 43420f7ecd74 |
 
 Execution witness: `statusgen verifyrun --dry-run` (main-source build, Linux network-off) on 43420f7ecd74: rows 1-8 and 9 `pass exit=0`; row 8a `fail exit=1` (pipefail, see above).
 
@@ -225,31 +254,7 @@ VERIFY: PASS on all ten rows by hand; held at implemented until row 8a is rewrit
 
 Non-implementer re-verify on merged main 35496323b8fc591651e44537baf51206cc22bbdd of #1850 (b6f8f3c4e). The row 8a rewrite landed as #1865 (dd9f8b630, for #1862). The prior pass held on row 8a alone. The pass grounded on the brief and re-derived the fixture ranking and coupling by hand before reading the tests; both match. First table: the `statusgen verifyrun` execution witness, landed verbatim. It ran on Linux (golang:1.25-bookworm, `--network none`, a full clone pinned to this SHA, statusgen built from main's own source) and passed 10/10. Second table: the hand run on the host.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && go test ./internal/hotspot/ -count=1` | pass exit=0 | sha256:001504dd781d | 2026-09-30 | assay-verifier-app[bot] @ 35496323b8fc (on-behalf-of human:ian) (git-config) |
-| 2 | `cd tools/desk && go test ./internal/hotspot/ -run TestHotspotFixture -count=1 -v > /tmp/bl08-r2.out && go test ./internal/hotspot/ -run TestCouplingFixture -count=1 -v >> /tmp/bl08-r2.out && grep -c -e '^--- PASS: TestHotspotFixture ' -e '^--- PASS: TestCouplingFixture ' /tmp/bl08-r2.out` | pass exit=0 | sha256:53c234e5e847 | 2026-09-30 | assay-verifier-app[bot] @ 35496323b8fc (on-behalf-of human:ian) (git-config) |
-| 3 | `cd tools/desk && go test ./internal/hotspot/ -run TestPrintHotspots -count=1 -v -args -since=2026-06-26 -until=2026-09-24 -top=5 \| grep -cE '^ *hotspot_test.go:[0-9]+: hotspot: rank=[1-5] score=[0-9]+ churn=[0-9]+ fixes=[0-9]+ complexity=[0-9]+ lines=[0-9]+ pct=[0-9.]+ tools/desk/'` | pass exit=0 | sha256:f0b5c2c2211c | 2026-09-30 | assay-verifier-app[bot] @ 35496323b8fc (on-behalf-of human:ian) (git-config) |
-| 4 | `top=$(cd tools/desk && go test ./internal/hotspot/ -run TestPrintHotspots -count=1 -v -args -since=2026-06-26 -until=2026-09-24 -top=1 \| grep -oE 'churn=[0-9]+ .* (tools/desk/[^ ]+)$' \| sed -E 's/churn=([0-9]+) .* (tools\/desk\/[^ ]+)$/\1 \2/'); c=${top%% *}; f=${top##* }; s=$(git log --first-parent --since=2026-06-26 --until=2026-09-24 --format=%H refs/remotes/origin/main -- "$f" \| wc -l \| tr -d ' '); test "$c" = "$s" && echo MATCH \|\| echo "counter=$c shell=$s"` | pass exit=0 | sha256:9160780d5c50 | 2026-09-30 | assay-verifier-app[bot] @ 35496323b8fc (on-behalf-of human:ian) (git-config) |
-| 5 | `cd tools/desk && go test ./internal/hotspot/ -run TestHotspotFixture -count=1 -v \| grep -c 'prefix-decoy fixes=0'` | pass exit=0 | sha256:4355a46b19d3 | 2026-09-30 | assay-verifier-app[bot] @ 35496323b8fc (on-behalf-of human:ian) (git-config) |
-| 6 | `d=$(mktemp -d) && git clone -q --depth 1 file://"$PWD" "$d/shallow" && cd tools/desk && go test ./internal/hotspot/ -run TestPrintHotspots -count=1 -v -args -root="$d/shallow" \| grep -c 'could-not-check (shallow)'` | pass exit=0 | sha256:4355a46b19d3 | 2026-09-30 | assay-verifier-app[bot] @ 35496323b8fc (on-behalf-of human:ian) (git-config) |
-| 7 | `grep -c '^## Brittle marks$' docs/contracts.md && sed -n '/^## Brittle marks/,$p' docs/contracts.md \| grep -c -e 'nominated' -e 'confirmed' -e 'watch' -e 'cleared'` | pass exit=0 | sha256:8df72a86e2c3 | 2026-09-30 | assay-verifier-app[bot] @ 35496323b8fc (on-behalf-of human:ian) (git-config) |
-| 8 | `cd statusgen && go build -o /tmp/bl08-statusgen . && cd .. && rm -rf /tmp/bl08 && mkdir -p /tmp/bl08 && git archive HEAD \| tar -x -C /tmp/bl08 && mkdir -p /tmp/bl08/docs/streams/findings && printf -- '---\nid: F-brittle-example\ndate: "2026-09-24"\ntitle: "brittle: example module"\naffects: []\nack: ""\nresolved: false\n---\nbody\n' > /tmp/bl08/docs/streams/findings/2026-09-24-brittle-example.md && /tmp/bl08-statusgen --root /tmp/bl08 --lint; echo "exit=$?"` | pass exit=0 | sha256:fb6032af40d7 | 2026-09-30 | assay-verifier-app[bot] @ 35496323b8fc (on-behalf-of human:ian) (git-config) |
-| 8a | `test -x /tmp/bl08-statusgen && test -d /tmp/bl08/docs/streams/findings && printf 'no frontmatter\n' > /tmp/bl08/docs/streams/findings/2026-09-24-brittle-example.md && { out=$(/tmp/bl08-statusgen --root /tmp/bl08 --lint 2>&1); rc=$?; test "$rc" -eq 1 \|\| { echo "lint rc=$rc, want 1"; false; }; } && printf '%s\n' "$out" \| grep -c 'parsing findings/2026-09-24-brittle-example.md'` | pass exit=0 | sha256:4355a46b19d3 | 2026-09-30 | assay-verifier-app[bot] @ 35496323b8fc (on-behalf-of human:ian) (git-config) |
-| 9 | `impl=$(git log --first-parent --format=%H --grep='^Brief: build-less-brittle/08$' refs/remotes/origin/main -- . ':!docs/streams' ':!changelog' \| tail -1); base=${impl:+$impl~1}; base=${base:-$(git merge-base refs/remotes/origin/main HEAD)}; tip=${impl:-HEAD}; test "$(git rev-parse "$base")" != "$(git rev-parse "$tip")" && test "$(git diff --name-only "$base" "$tip" -- tools/desk/cmd \| grep -v _test.go \| wc -l \| tr -d ' ')" = 0 && echo NO-CMD-CHANGE` | pass exit=0 | sha256:80a91942d970 | 2026-09-30 | assay-verifier-app[bot] @ 35496323b8fc (on-behalf-of human:ian) (git-config) |
 
-| # | Verify row | Expected | Observed | Date | Runner |
-|---|---|---|---|---|---|
-| 1 | row 1 as written (exact command in the witness table above) | ok | exit 0; "ok github.com/medici-finance/assay/tools/desk/internal/hotspot 9.109s" | 2026-09-30 | assay-verifier-app[bot] (claude-opus-5-5) @ 35496323b8fc (on-behalf-of human:ian) |
-| 2 | row 2 as written (exact command in the witness table above) | 2 | exit 0; printed 2 ("--- PASS: TestHotspotFixture", "--- PASS: TestCouplingFixture") | 2026-09-30 | assay-verifier-app[bot] (claude-opus-5-5) @ 35496323b8fc (on-behalf-of human:ian) |
-| 3 | row 3 as written (exact command in the witness table above) | 5 | exit 0; printed 5. Header: ref=refs/remotes/origin/main tip=d227828fe3ae (last first-parent commit at until) commits=1308 ranked=538. Rank 1: score=173318 churn=38 fixes=15 complexity=4561 forge_gitlab.go | 2026-09-30 | assay-verifier-app[bot] (claude-opus-5-5) @ 35496323b8fc (on-behalf-of human:ian) |
-| 4 | row 4 as written (exact command in the witness table above) | MATCH | exit 0; c=38 f=tools/desk/internal/deskkit/forge_gitlab.go s=38; printed MATCH | 2026-09-30 | assay-verifier-app[bot] (claude-opus-5-5) @ 35496323b8fc (on-behalf-of human:ian) |
-| 5 | row 5 as written (exact command in the witness table above) | 1 | exit 0; printed 1 ("prefix-decoy fixes=0 churn=2 complexity=1 lines=6 score=2 rank=6 pct=100.0") | 2026-09-30 | assay-verifier-app[bot] (claude-opus-5-5) @ 35496323b8fc (on-behalf-of human:ian) |
-| 6 | row 6 as written (exact command in the witness table above) | 1 | exit 0; printed 1. Clone confirmed shallow (is-shallow-repository = true); the test logs "could-not-check (shallow): <clone path>" and passes without ranking; temp clone removed afterwards | 2026-09-30 | assay-verifier-app[bot] (claude-opus-5-5) @ 35496323b8fc (on-behalf-of human:ian) |
-| 7 | row 7 as written (exact command in the witness table above) | 1, then >= 4 | exit 0; printed 1 then 10 | 2026-09-30 | assay-verifier-app[bot] (claude-opus-5-5) @ 35496323b8fc (on-behalf-of human:ian) |
-| 8 | row 8 as written (exact command in the witness table above) | exit=0 | exit 0; "LINT: PASS" then "exit=0" (NOTICE lines only, none about findings) | 2026-09-30 | assay-verifier-app[bot] (claude-opus-5-5) @ 35496323b8fc (on-behalf-of human:ian) |
-| 8a | row 8a as written (exact command in the witness table above) | output 1, lint rc 1 | exit 0 under pipefail; printed 1. Lint line: "statusgen: parsing findings/2026-09-24-brittle-example.md: no frontmatter: first line must be ---" / "LINT: FAIL 1 problem(s)". Also exit 0 and 1 without pipefail. Mutation check with a stand-in lint that prints the parse line: rc 0 made the row exit 1 ("lint rc=0, want 1"), and rc 2 made it exit 1 ("lint rc=2, want 1"). The status assertion bites both ways | 2026-09-30 | assay-verifier-app[bot] (claude-opus-5-5) @ 35496323b8fc (on-behalf-of human:ian) |
-| 9 | row 9 as written (exact command in the witness table above) | NO-CMD-CHANGE | exit 0; impl=b6f8f3c4e86d base=impl~1 tip=impl; printed NO-CMD-CHANGE | 2026-09-30 | assay-verifier-app[bot] (claude-opus-5-5) @ 35496323b8fc (on-behalf-of human:ian) |
 
 Execution witness: `statusgen verifyrun` on linux, network-off, 10/10 pass at 35496323b8fc. Row 8a now passes. A mutation check with lint rc 0 and rc 2 shows its status assertion bites both ways.
 

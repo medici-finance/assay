@@ -38,9 +38,9 @@
       "new": "\n"
     },
     {
-      "name": "TestHotfixIneligibleMatch: statusgen's version gate is hotfix-eligible",
+      "name": "TestHotfixIneligibleMatch: statusgen's record format is hotfix-eligible",
       "file": "internal/deskkit/version.go",
-      "old": "\t\"statusgen/versiongate.go\",\n",
+      "old": "\t\"statusgen/record/\",\n",
       "new": "\n"
     },
     {
@@ -50,15 +50,9 @@
       "new": "\n"
     },
     {
-      "name": "S4: TestHotfixIneligibleMatch: the network-off helper (owner-rule argv) is hotfix-eligible",
+      "name": "S4: TestHotfixIneligibleMatch: the sandbox helper is hotfix-eligible",
       "file": "internal/deskkit/version.go",
-      "old": "\t\"statusgen/netns.go\",\n",
-      "new": "\n"
-    },
-    {
-      "name": "S4: TestHotfixIneligibleMatch: the refusal's exit path (exitProcess) is hotfix-eligible",
-      "file": "internal/deskkit/version.go",
-      "old": "\t\"statusgen/perfrecord.go\",\n",
+      "old": "\t\"statusgen/runner/sandbox_linux.go\",\n",
       "new": "\n"
     },
     {

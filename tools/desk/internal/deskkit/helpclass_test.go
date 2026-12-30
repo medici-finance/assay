@@ -44,7 +44,6 @@ import (
 var helpClassExempt = map[string]string{
 	"deskdigest/finalize":      "read-only digest verb; not one of the six verbs of the help retrofit — open gap",
 	"deskdigest/parseOpts":     "read-only digest verb; not one of the six verbs of the help retrofit — open gap",
-	"deskevidence/finalize":    "verify-desk Evidence verb; not one of the six verbs of the help retrofit — open gap",
 	"deskevidence/cmdEvidence": "verify-desk Evidence verb; not one of the six verbs of the help retrofit — open gap",
 	"deskgit/finalize":         "git transport verb; not one of the six verbs of the help retrofit — open gap",
 	"deskgit/cmdFetch":         "git transport verb; not one of the six verbs of the help retrofit — open gap",

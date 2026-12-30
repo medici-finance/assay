@@ -1,5 +1,8 @@
 # context-handoff-v1 — the spec-to-brief handoff and its amendment manifest
 
+**Retired.** No tool in this repository reads or writes this format any more. The text stays so that a
+record somebody kept can still be read; the code and fixtures it names are gone.
+
 Status: v1, implemented as a pure, tested library in `statusgen/contexthandoff/`. No command,
 lint check or skill reads or writes these records yet: the `statusgen context` resolver that
 produces and rechecks them is statusgen/20, and the authoring skills that emit and consume them

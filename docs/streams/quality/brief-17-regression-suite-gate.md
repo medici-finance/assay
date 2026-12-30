@@ -34,6 +34,82 @@ consumers:
   - "plugins/assay/skills/author-brief/SKILL.md: follow-up quality/17 (this brief; the fix-brief class-guard Verify row gains a pointer to the convention)"
   - ".github/workflows/regression-suite.yml: follow-up quality/17 (this brief; new workflow)"
   - "tools/desk/cmd/deskwt/roleinitgitlabcred_test.go: follow-up quality/17 (this brief; the seed rename)"
+files:
+    - tools/regsuite/
+    - .github/workflows/regression-suite.yml
+    - docs/test-policy.md
+    - plugins/assay/skills/author-brief/SKILL.md
+    - tools/desk/cmd/deskwt/roleinitgitlabcred_test.go
+    - "tools/regsuite/testdata/*.txtar"
+checks:
+  - id: "1"
+    class: ci
+    run: cd tools/regsuite && go build ./... && go vet ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: ci
+    tags: [mutation]
+    run: 'cd tools/regsuite && go test -count=1 -timeout 300s -run ''^TestGate_PlantedDeletion_Red$'' -v ./... > "${TMPDIR:-/tmp}/q17-TestGate_PlantedDeletion_Red.out" 2>&1 && grep -F -e ''--- PASS: TestGate_PlantedDeletion_Red'' "${TMPDIR:-/tmp}/q17-TestGate_PlantedDeletion_Red.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the test asserts gate exit 1 on a base with 2 regression tests and a head with 1, and that the output names the missing test
+  - id: "3"
+    class: ci
+    tags: [mutation]
+    run: 'cd tools/regsuite && go test -count=1 -timeout 300s -run ''^TestGate_PlantedVacuousSelector_Red$'' -v ./... > "${TMPDIR:-/tmp}/q17-TestGate_PlantedVacuousSelector_Red.out" 2>&1 && grep -F -e ''--- PASS: TestGate_PlantedVacuousSelector_Red'' "${TMPDIR:-/tmp}/q17-TestGate_PlantedVacuousSelector_Red.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the test asserts gate exit 1 with `vacuous` in the output when `--selector` matches nothing in a module whose listed count is > 0
+  - id: "4"
+    class: ci
+    tags: [mutation]
+    run: 'cd tools/regsuite && go test -count=1 -timeout 300s -run ''^TestGate_FailingRegressionTest_Red$'' -v ./... > "${TMPDIR:-/tmp}/q17-TestGate_FailingRegressionTest_Red.out" 2>&1 && grep -F -e ''--- PASS: TestGate_FailingRegressionTest_Red'' "${TMPDIR:-/tmp}/q17-TestGate_FailingRegressionTest_Red.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a fixture regression test that fails makes the gate exit 1
+  - id: "5"
+    class: ci
+    run: 'cd tools/regsuite && go test -count=1 -timeout 300s -run ''^TestGate_RenameKeepsPrefix_Clean$'' -v ./... > "${TMPDIR:-/tmp}/q17-TestGate_RenameKeepsPrefix_Clean.out" 2>&1 && grep -F -e ''--- PASS: TestGate_RenameKeepsPrefix_Clean'' "${TMPDIR:-/tmp}/q17-TestGate_RenameKeepsPrefix_Clean.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'negative control: base and head differ only by a prefixed rename, and the gate exits 0 (proves the count is compared, not the name set)'
+  - id: "6"
+    class: ci
+    run: 'cd tools/regsuite && go test -count=1 -timeout 300s -run ''^TestGate_BrokenModule_CouldNotCheck$'' -v ./... > "${TMPDIR:-/tmp}/q17-TestGate_BrokenModule_CouldNotCheck.out" 2>&1 && grep -F -e ''--- PASS: TestGate_BrokenModule_CouldNotCheck'' "${TMPDIR:-/tmp}/q17-TestGate_BrokenModule_CouldNotCheck.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a head module that does not compile yields gate exit 2 with `could-not-check` in the output, never exit 0
+  - id: "7"
+    class: ci
+    run: 'cd tools/regsuite && go test -count=1 -timeout 300s -run ''^TestGate_TestdataModulesExcluded$'' -v ./... > "${TMPDIR:-/tmp}/q17-TestGate_TestdataModulesExcluded.out" 2>&1 && grep -F -e ''--- PASS: TestGate_TestdataModulesExcluded'' "${TMPDIR:-/tmp}/q17-TestGate_TestdataModulesExcluded.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a module under a `testdata/` path is not discovered
+  - id: "8"
+    class: host
+    tags: [flow]
+    run: cd tools/regsuite && go build -o "${TMPDIR:-/tmp}/regsuite17" . && cd ../.. && "${TMPDIR:-/tmp}/regsuite17" gate --head . --base . --module tools/desk > "${TMPDIR:-/tmp}/regsuite17.out" && grep -F 'TestRegression_assay_1573_RoleInitGitLabReadsCustodyNeverGitHubMinter' "${TMPDIR:-/tmp}/regsuite17.out"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the real gate over this repo's `tools/desk` module exits 0 and names the seeded test among those EXECUTED (it was found and run, not only listed)
+  - id: "9"
+    class: ci
+    tags: [dereference]
+    run: 'cd tools/regsuite && go test -count=1 -timeout 120s -run ''^TestConvention_DocMatchesConstant$'' -v ./... > "${TMPDIR:-/tmp}/q17-TestConvention_DocMatchesConstant.out" 2>&1 && grep -F -e ''--- PASS: TestConvention_DocMatchesConstant'' "${TMPDIR:-/tmp}/q17-TestConvention_DocMatchesConstant.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the test reads `../../docs/test-policy.md` and asserts it states the tool's prefix constant and shape regex byte-for-byte (drift guard between doc and code)
+  - id: "10"
+    class: ci
+    run: grep -n 'Regression suite' plugins/assay/skills/author-brief/SKILL.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the class-guard Verify-row paragraph points at the test-policy section
+  - id: "11"
+    class: model
+    target: Read the PR's commit trail and the `regression-gate` check runs on it
+    text: the planted-deletion commit's `regression-gate` run is red with the seed test's name in its log, and the revert commit's run is green. This is the in-CI fail-first evidence the issue requires
 ---
 
 # Brief 17 — regression suite: TestRegression_ naming convention + count-can't-drop / vacuous-selector CI gate
@@ -166,19 +242,6 @@ Every row that runs a named test anchors its selector (`^Name$`), writes the out
 asserts that test's `--- PASS:` line. A test that is missing or misnamed then fails the row.
 A bare `-run` would print `no tests to run` and exit 0 (the vacuous pass statusgen/14 lints for).
 
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `cd tools/regsuite && go build ./... && go vet ./...` | exit 0 | check:ci |
-| 2 | `cd tools/regsuite && go test -count=1 -timeout 300s -run '^TestGate_PlantedDeletion_Red$' -v ./... > "${TMPDIR:-/tmp}/q17-TestGate_PlantedDeletion_Red.out" 2>&1 && grep -F -e '--- PASS: TestGate_PlantedDeletion_Red' "${TMPDIR:-/tmp}/q17-TestGate_PlantedDeletion_Red.out"` | exit 0; the test asserts gate exit 1 on a base with 2 regression tests and a head with 1, and that the output names the missing test | check:ci +mutation |
-| 3 | `cd tools/regsuite && go test -count=1 -timeout 300s -run '^TestGate_PlantedVacuousSelector_Red$' -v ./... > "${TMPDIR:-/tmp}/q17-TestGate_PlantedVacuousSelector_Red.out" 2>&1 && grep -F -e '--- PASS: TestGate_PlantedVacuousSelector_Red' "${TMPDIR:-/tmp}/q17-TestGate_PlantedVacuousSelector_Red.out"` | exit 0; the test asserts gate exit 1 with `vacuous` in the output when `--selector` matches nothing in a module whose listed count is > 0 | check:ci +mutation |
-| 4 | `cd tools/regsuite && go test -count=1 -timeout 300s -run '^TestGate_FailingRegressionTest_Red$' -v ./... > "${TMPDIR:-/tmp}/q17-TestGate_FailingRegressionTest_Red.out" 2>&1 && grep -F -e '--- PASS: TestGate_FailingRegressionTest_Red' "${TMPDIR:-/tmp}/q17-TestGate_FailingRegressionTest_Red.out"` | exit 0; a fixture regression test that fails makes the gate exit 1 | check:ci +mutation |
-| 5 | `cd tools/regsuite && go test -count=1 -timeout 300s -run '^TestGate_RenameKeepsPrefix_Clean$' -v ./... > "${TMPDIR:-/tmp}/q17-TestGate_RenameKeepsPrefix_Clean.out" 2>&1 && grep -F -e '--- PASS: TestGate_RenameKeepsPrefix_Clean' "${TMPDIR:-/tmp}/q17-TestGate_RenameKeepsPrefix_Clean.out"` | exit 0; negative control: base and head differ only by a prefixed rename, and the gate exits 0 (proves the count is compared, not the name set) | check:ci |
-| 6 | `cd tools/regsuite && go test -count=1 -timeout 300s -run '^TestGate_BrokenModule_CouldNotCheck$' -v ./... > "${TMPDIR:-/tmp}/q17-TestGate_BrokenModule_CouldNotCheck.out" 2>&1 && grep -F -e '--- PASS: TestGate_BrokenModule_CouldNotCheck' "${TMPDIR:-/tmp}/q17-TestGate_BrokenModule_CouldNotCheck.out"` | exit 0; a head module that does not compile yields gate exit 2 with `could-not-check` in the output, never exit 0 | check:ci |
-| 7 | `cd tools/regsuite && go test -count=1 -timeout 300s -run '^TestGate_TestdataModulesExcluded$' -v ./... > "${TMPDIR:-/tmp}/q17-TestGate_TestdataModulesExcluded.out" 2>&1 && grep -F -e '--- PASS: TestGate_TestdataModulesExcluded' "${TMPDIR:-/tmp}/q17-TestGate_TestdataModulesExcluded.out"` | exit 0; a module under a `testdata/` path is not discovered | check:ci |
-| 8 | `cd tools/regsuite && go build -o "${TMPDIR:-/tmp}/regsuite17" . && cd ../.. && "${TMPDIR:-/tmp}/regsuite17" gate --head . --base . --module tools/desk > "${TMPDIR:-/tmp}/regsuite17.out" && grep -F 'TestRegression_assay_1573_RoleInitGitLabReadsCustodyNeverGitHubMinter' "${TMPDIR:-/tmp}/regsuite17.out"` | exit 0; the real gate over this repo's `tools/desk` module exits 0 and names the seeded test among those EXECUTED (it was found and run, not only listed) | check +flow |
-| 9 | `cd tools/regsuite && go test -count=1 -timeout 120s -run '^TestConvention_DocMatchesConstant$' -v ./... > "${TMPDIR:-/tmp}/q17-TestConvention_DocMatchesConstant.out" 2>&1 && grep -F -e '--- PASS: TestConvention_DocMatchesConstant' "${TMPDIR:-/tmp}/q17-TestConvention_DocMatchesConstant.out"` | exit 0; the test reads `../../docs/test-policy.md` and asserts it states the tool's prefix constant and shape regex byte-for-byte (drift guard between doc and code) | check:ci +dereference |
-| 10 | `grep -n 'Regression suite' plugins/assay/skills/author-brief/SKILL.md` | exit 0; the class-guard Verify-row paragraph points at the test-policy section | check:ci |
-| 11 | Read the PR's commit trail and the `regression-gate` check runs on it | the planted-deletion commit's `regression-gate` run is red with the seed test's name in its log, and the revert commit's run is green. This is the in-CI fail-first evidence the issue requires | gate:model |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item

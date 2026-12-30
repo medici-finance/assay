@@ -241,23 +241,29 @@ func TestAuditChildrenRemint(t *testing.T) {
 			verifiedClosureCheckFn = func(_, _ string, o childOptions) (closureVerdict, string, error) {
 				return closureAccepted, "", clk.child(auditClosure, o, 0, false)
 			}
-			verifyOutcomeFlipPlanFn = func(_, _, _, _, _ string, _ []byte, o childOptions) (outcomeFlipPlan, error) {
-				return outcomeFlipPlan{Readme: board, Updated: []byte("# verified\n")}, clk.child(auditFlip, o, 0, false)
+			verifyOutcomeFlipPlanFn = func(_, _, _, _, _ string, o childOptions) (outcomeFlipPlan, error) {
+				return outcomeFlipPlan{Record: board, Updated: []byte("# verified\n")}, clk.child(auditFlip, o, 0, false)
 			}
 
-			root := rootWithFile(t, board, "# board\n")
-			if _, err := stageBoardEdits(root, []boardEdit{{Path: brief, Content: []byte("# brief\n\n## Evidence\n| 1 | a | a |\n")}}); err != nil {
+			receipt, err := verifierEvidenceAdmissionFn("", "", "docs/streams/verify-outcomes/example-stream/14-stub.json", nil)
+			if err != nil {
 				t.Fatal(err)
 			}
+			ran := "# brief\n\n## Evidence\n| 1 | a | a |\n\n" + receipt.EvidenceBinding() + "\n\n**VERIFY: PASS**\n"
+			root := rootWithFile(t, board, "# board\n")
+			if _, err := stageBoardEdits(root, []boardEdit{{Path: brief, Content: []byte(ran)}}); err != nil {
+				t.Fatal(err)
+			}
+			committed(t, root)
 			f.setFile(board, "# board\n")
-			f.setFile(brief, "# brief\n\n## Evidence\n| 1 | a | a |\n")
+			f.setFile(brief, ran)
 			args := []string{"example-org/tracker", "main", "--acceptance-forge", "--root", root}
 			wantLints := 2
 			if tc.shape == "evidence" {
 				args = append(args, "--evidence-file", brief)
 				f.setFile(brief, "# brief\n\n## Evidence\n")
 			} else {
-				line := `{"ts":"2026-09-07T02:00:00Z","brief":"example-stream/14","outcome":"verified","rows_passed":5,"rows_total":5,"sha":"0000002"}`
+				line := `{"ts":"2026-09-07T02:00:00Z","brief":"example-stream/14","outcome":"verified","rows_passed":5,"rows_total":5,"sha":"0000002","source_sha":"` + receipt.Binding.Source + `"}`
 				args = append(args, "--outcome-record", writeRepoFile(t, "record.json", line+"\n"))
 			}
 			switch tc.shape {

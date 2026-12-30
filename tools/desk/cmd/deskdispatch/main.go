@@ -77,12 +77,13 @@ import (
 
 	"github.com/medici-finance/assay/tools/desk/internal/cli"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
+	"github.com/medici-finance/assay/tools/desk/internal/orders"
 )
 
 // perfVerbs is deskdispatch's registered first-argument set for the opt-in local perf record
 // (deskkit.PerfRun): args[0] is recorded only when it is one of these, and as
 // "other" otherwise, so no argv text can reach the record.
-var perfVerbs = []string{"--stamp-only", "--check-verifier", "--attest-verifier", "--stage-npm", "--signal-gate", "--kits", "--version", "--help", "-h", "help", "-version", "dispatch:worker", "dispatch:worker-objective", "dispatch:review", "dispatch:verifier", "stamp-only:worker", "stamp-only:worker-objective", "stamp-only:review", "stamp-only:verifier"}
+var perfVerbs = []string{"--stamp-only", "--check-verifier", "--attest-verifier", "--run-checks", "--stage-npm", "--signal-gate", "--kits", "--version", "--help", "-h", "help", "-version", "dispatch:worker", "dispatch:worker-objective", "dispatch:review", "dispatch:verifier", "stamp-only:worker", "stamp-only:worker-objective", "stamp-only:review", "stamp-only:verifier"}
 
 func main() {
 	// Wire the phantom check's PR-list transport LIVE for the shipped binary (represented_live.go).
@@ -101,6 +102,8 @@ func main() {
 	// ...and the brief-admission decision hold's read (briefadmission.go). Unwired, a
 	// human-gated brief is never held on its decision issue.
 	decisionWaitForgeFn = liveDecisionWaitForge
+	// ...and the driver's standing orders (standingorders.go). Unwired, no order holds anything.
+	standingOrders = orders.ForSession
 	args := os.Args[1:]
 	selected := perfrec.ResolveContext(perfrec.ContextInput{})
 	// main owns the declared class, echo and activation discovery. Cobra invokes

@@ -285,7 +285,7 @@ func ghListOpenPRs(fullRepo string) ([]PRInfo, error) {
 	if err != nil {
 		return nil, err
 	}
-	oc, err := f.ListOpenChanges(fr)
+	oc, err := deskkit.OpenChangeRows(f, fr) // number, title and state are all it shows
 	if err != nil {
 		return nil, err
 	}

@@ -25,6 +25,60 @@ sources:
   - "docs/streams/quality/spec.md §3.2 — three-state instrument invariant"
 version: 1
 id: 502291f1-e230-4745-9cf8-1ffeba03e3fe
+files:
+    - qualgen/artifacts.go
+    - qualgen/artifacts_test.go
+    - qualgen/report.go
+    - qualgen/report_test.go
+    - qualgen/testdata/report/
+checks:
+  - id: "1"
+    class: host
+    run: cd qualgen && go build ./... && go vet ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: host
+    run: cd qualgen && go test ./... -run Artifacts && go test ./... -run Report
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: schema + render tests pass
+  - id: "3"
+    class: host
+    run: cd qualgen && go test ./... -run TestReport_RendersKnownMetric -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the render of `testdata/report/` produces a `QUALITY.md` string containing the SPECIFIC expected value from the fixture (e.g. the known copy/paste ratio `0.42` rendered beside its industry baseline) — a DEREFERENCE of a real rendered number, not a presence check
+  - id: "4"
+    class: host
+    run: cd qualgen && go test ./... -run TestReport_IndustryBesideLocal -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a metric with a published baseline renders BOTH the local number and the industry-comparable number on the same row; the header text reads "per GitClear's published definitions" (not "GitClear-equivalent")
+  - id: "5"
+    class: host
+    run: cd qualgen && go test ./... -run TestReport_LocalRunDiscards -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a local (non-CI) `report` run does NOT write the committed `QUALITY.md` — the file on disk is byte-identical before and after; the CI-writer guard is the only path that writes
+  - id: "6"
+    class: host
+    run: cd qualgen && go test ./... -run TestArtifacts_AppendOnly -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a second `mine`/emit run APPENDS to `metrics.jsonl` (record count strictly increases, prior records unchanged), never rewrites the baseline
+  - id: "7"
+    class: host
+    run: cd qualgen && go test ./... -run TestArtifacts_ThreeStateField -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a could-not-measure metric serializes with the unmeasured state and renders as unmeasured (never `0`)
+  - id: "8"
+    class: host
+    run: cd qualgen && go test ./... -run TestArtifacts_SchemaDeclaresDefectsAndAttribution -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the `defects.jsonl` record (with evidence tier + confidence fields) and the `attribution/` per-defect file shape are declared and round-trip, ready for quality/06–07 and /10
 ---
 
 # Brief 05 — QUALITY.md single-writer trend view + metrics artifacts
@@ -85,16 +139,6 @@ facts:
    render can be checked against specific expected rendered strings.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `cd qualgen && go build ./... && go vet ./...` | exit 0 |
-| 2 | `cd qualgen && go test ./... -run Artifacts && go test ./... -run Report` | exit 0; schema + render tests pass |
-| 3 | `cd qualgen && go test ./... -run TestReport_RendersKnownMetric -v` | exit 0; the render of `testdata/report/` produces a `QUALITY.md` string containing the SPECIFIC expected value from the fixture (e.g. the known copy/paste ratio `0.42` rendered beside its industry baseline) — a DEREFERENCE of a real rendered number, not a presence check |
-| 4 | `cd qualgen && go test ./... -run TestReport_IndustryBesideLocal -v` | exit 0; a metric with a published baseline renders BOTH the local number and the industry-comparable number on the same row; the header text reads "per GitClear's published definitions" (not "GitClear-equivalent") |
-| 5 | `cd qualgen && go test ./... -run TestReport_LocalRunDiscards -v` | exit 0; a local (non-CI) `report` run does NOT write the committed `QUALITY.md` — the file on disk is byte-identical before and after; the CI-writer guard is the only path that writes |
-| 6 | `cd qualgen && go test ./... -run TestArtifacts_AppendOnly -v` | exit 0; a second `mine`/emit run APPENDS to `metrics.jsonl` (record count strictly increases, prior records unchanged), never rewrites the baseline |
-| 7 | `cd qualgen && go test ./... -run TestArtifacts_ThreeStateField -v` | exit 0; a could-not-measure metric serializes with the unmeasured state and renders as unmeasured (never `0`) |
-| 8 | `cd qualgen && go test ./... -run TestArtifacts_SchemaDeclaresDefectsAndAttribution -v` | exit 0; the `defects.jsonl` record (with evidence tier + confidence fields) and the `attribution/` per-defect file shape are declared and round-trip, ready for quality/06–07 and /10 |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item —
@@ -103,16 +147,6 @@ facts:
 
 Independently verified 2026-08-30 by opus-4.8[1m]-verifier (verify-desk, non-implementer) against merged head 5f01bad4 (deliverable #252 @ 1ed8d97). Offline (KUBECONFIG=/dev/null). VERIFY: PASS 8/8 as-written; zero could-not-check. Deliverables present: qualgen/artifacts.go, report.go, their tests, qualgen/testdata/report/.
 
-| # | Command | Exit | Output | Date · Runner |
-|---|---------|------|--------|---------------|
-| 1 | cd qualgen && go build ./... && go vet ./... | 0 | both clean | 2026-08-30 · opus-4.8[1m]-verifier |
-| 2 | go test -run Artifacts; -run Report | 0 | ok qualgen (both) | 2026-08-30 · opus-4.8[1m]-verifier |
-| 3 | go test -run TestReport_RendersKnownMetric -v | 0 | PASS — render carries "Copy/paste ratio \| 0.42"; superseded 0.99 absent (real latest-snapshot dereference) | 2026-08-30 · opus-4.8[1m]-verifier |
-| 4 | go test -run TestReport_IndustryBesideLocal -v | 0 | PASS — "0.42 \| 0.1"; header "computed per GitClear's published definitions; not a GitClear-equivalence claim"; GitClear-equivalent absent | 2026-08-30 · opus-4.8[1m]-verifier |
-| 5 | go test -run TestReport_LocalRunDiscards -v + LIVE: qualgen report --out fix --write (env unset) | 0 (test); 2 (live) | PASS — live --write with QUALGEN_QUALITY_WRITER unset → REFUSED, exit 2, QUALITY.md untouched; env=ci → writes (exit 0). CI is the only writer | 2026-08-30 · opus-4.8[1m]-verifier |
-| 6 | go test -run TestArtifacts_AppendOnly -v | 0 | PASS — record count strictly increases, prior records unchanged | 2026-08-30 · opus-4.8[1m]-verifier |
-| 7 | go test -run TestArtifacts_ThreeStateField -v | 0 | PASS — could-not-measure renders "not measured (...)", never 0 | 2026-08-30 · opus-4.8[1m]-verifier |
-| 8 | go test -run TestArtifacts_SchemaDeclaresDefectsAndAttribution -v | 0 | PASS — defects.jsonl + attribution/ shapes declared + round-trip | 2026-08-30 · opus-4.8[1m]-verifier |
 
 Single-writer guard (the load-bearing row) confirmed real + fail-closed: local --write refuses with exit 2 and leaves the committed QUALITY.md untouched; the default local run (no --write) renders to stdout and writes nothing. Known collateral #223 (TestTopologyDriftRegistry) NOT triggered — rows are qualgen-scoped, no repo-root go test.
 

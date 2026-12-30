@@ -51,6 +51,102 @@ consumers:
   - "docs/contributor-trust.md: follow-up contributor-trust/05 (this brief; the per-tier capability list gains the concrete posture)"
   - "Repository workflow-approval settings: out-of-scope (a forge setting a human applies; this brief documents the required setting and asserts the in-tree half, and never changes a repository setting itself)"
 version: 1
+files:
+    - tools/workflowaudit/
+    - tools/workflowaudit/testdata/
+    - .github/workflows/
+    - .github/workflows/fork-risky-paths.yml
+    - tools/desk/internal/deskkit/forkbuildguard.go
+    - plugins/assay/resident-rules.md
+    - docs/fork-ci-posture.md
+    - docs/contributor-trust.md
+    - changelog/contributor-trust-fork-ci.md
+checks:
+  - id: "1"
+    class: host
+    run: cd tools/workflowaudit && GOWORK=off go test . -count=1
+    expect:
+      - {kind: stdout, op: contains, value: ok}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains `ok`
+  - id: "2"
+    class: ci
+    tags: [flow]
+    run: cd tools/workflowaudit && GOWORK=off go run . --root ../..; echo rc=$?
+    expect:
+      - {kind: stdout, op: contains, value: rc=0}
+    text: 'output contains `rc=0` (every workflow in this repository classifies safe after the audit''s corrections land: the audit reads the real `.github/workflows/` tree, so this row exercises the tool and the workflows together rather than a fixture)'
+  - id: "3"
+    class: host
+    tags: [mutation]
+    run: cd tools/workflowaudit && GOWORK=off go run . --root testdata/unsafe-target-checkout; echo rc=$?
+    expect:
+      - {kind: stdout, op: excludes, value: rc=0}
+      - {kind: stdout, op: contains, value: pull_request_target}
+    text: output does not contain `rc=0`; output contains `pull_request_target`
+  - id: "4"
+    class: host
+    tags: [mutation]
+    run: cd tools/workflowaudit && GOWORK=off go run . --root testdata/unclassifiable; echo rc=$?
+    expect:
+      - {kind: stdout, op: contains, value: could-not-check}
+      - {kind: stdout, op: excludes, value: rc=0}
+    text: output contains `could-not-check`; output does not contain `rc=0`
+  - id: "5"
+    class: host
+    tags: [mutation]
+    run: cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ForkRiskyPathOverridesTier' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: PASS}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains `PASS` (a risky-path fork change takes the strictest posture at every tier)
+  - id: "6"
+    class: host
+    tags: [mutation]
+    run: cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ForkBuildGuardUnblessed' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: PASS}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains `PASS`
+  - id: "7"
+    class: host
+    run: cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ForkBuildGuardBlessedPasses' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: PASS}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains `PASS` (positive control: a blessed head is not refused)'
+  - id: "8"
+    class: host
+    tags: [mutation]
+    run: cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ForkPostureSecretReachNeverAuto' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: PASS}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains `PASS` (no tier auto-approves a workflow that can reach a secret)
+  - id: "9"
+    class: host
+    tags: [dereference]
+    run: grep -n 'not a sandbox' docs/fork-ci-posture.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: at least one matching line
+  - id: "10"
+    class: host
+    tags: [neighbour]
+    run: git ls-files --error-unmatch -- .github/workflows/inbound-triage.yml >/dev/null || exit 3; git -C . grep -n 'actions/checkout' -- .github/workflows/inbound-triage.yml
+    expect:
+      - {kind: exit, op: ==, value: "1"}
+      - {kind: stdout, op: ==, value: ""}
+    text: no matching line (the existing metadata-only workflow still checks out nothing)
+  - id: "11"
+    class: host
+    run: statusgen --root . --consumers --brief assay:assay:contributor-trust:05
+    expect:
+      - {kind: stdout, op: excludes, value: DISPROVED}
+      - {kind: stdout, op: excludes, value: 'COULD-NOT-CHECK:'}
+      - {kind: stdout, op: contains, value: corroborated}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output does not contain `DISPROVED`; output does not contain `COULD-NOT-CHECK:`; output contains `corroborated` (the fully-qualified key is required — the short `<stream>/<NN>` form answers `no brief-v1 file` and exits 2, so it can never corroborate anything)
 ---
 
 # Brief 05 — Fork-safe continuous-integration posture
@@ -167,19 +263,6 @@ the project's machines without a human present.
    changelog fragment.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `cd tools/workflowaudit && GOWORK=off go test . -count=1` | exit 0; output contains `ok` | check |
-| 2 | `cd tools/workflowaudit && GOWORK=off go run . --root ../..; echo rc=$?` | output contains `rc=0` (every workflow in this repository classifies safe after the audit's corrections land: the audit reads the real `.github/workflows/` tree, so this row exercises the tool and the workflows together rather than a fixture) | check:ci +flow |
-| 3 | `cd tools/workflowaudit && GOWORK=off go run . --root testdata/unsafe-target-checkout; echo rc=$?` | output does not contain `rc=0`; output contains `pull_request_target` | check +mutation |
-| 4 | `cd tools/workflowaudit && GOWORK=off go run . --root testdata/unclassifiable; echo rc=$?` | output contains `could-not-check`; output does not contain `rc=0` | check +mutation |
-| 5 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ForkRiskyPathOverridesTier' -count=1 -v` | exit 0; output contains `PASS` (a risky-path fork change takes the strictest posture at every tier) | check +mutation |
-| 6 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ForkBuildGuardUnblessed' -count=1 -v` | exit 0; output contains `PASS` | check +mutation |
-| 7 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ForkBuildGuardBlessedPasses' -count=1 -v` | exit 0; output contains `PASS` (positive control: a blessed head is not refused) | check |
-| 8 | `cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ForkPostureSecretReachNeverAuto' -count=1 -v` | exit 0; output contains `PASS` (no tier auto-approves a workflow that can reach a secret) | check +mutation |
-| 9 | `grep -n 'not a sandbox' docs/fork-ci-posture.md` | exit 0; at least one matching line | check +dereference |
-| 10 | `git -C . grep -n 'actions/checkout' -- .github/workflows/inbound-triage.yml` | exit 1; no matching line (the existing metadata-only workflow still checks out nothing) | check +neighbour |
-| 11 | `statusgen --root . --consumers --brief assay:assay:contributor-trust:05` | exit 0; output does not contain `DISPROVED`; output does not contain `COULD-NOT-CHECK:`; output contains `corroborated` (the fully-qualified key is required — the short `<stream>/<NN>` form answers `no brief-v1 file` and exits 2, so it can never corroborate anything) | check |
 
 Pre-mortem to detection map. "The audit passes because it only looks at triggers and never at
 whether a job checks out the head" is caught by row 3, a fixture combining the event with a

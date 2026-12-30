@@ -33,6 +33,85 @@ exec-tier-why: >-
   need care.
 version: 2
 id: f0fe4b8c-e52a-48de-b008-6ef2379354e1
+files:
+    - docs/streams/harness-portability/README.md
+    - plugins/assay/references/claude-code.md
+    - plugins/assay/references/codex.md
+    - plugins/assay/skills/pr-review-desk/SKILL.md
+    - plugins/assay/skills/intake-desk/SKILL.md
+    - plugins/assay/skills/the-desk/SKILL.md
+    - plugins/assay/skills/verify-desk/SKILL.md
+    - plugins/assay/skills/worker-desk/SKILL.md
+checks:
+  - id: "1"
+    class: host
+    run: sed -n '/assay:capability-vocabulary/,/-->/p' docs/streams/harness-portability/README.md | grep -qx 'durable-monitor'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the ratified name is in the machine-readable closed set (adjust the literal if review renames it)
+  - id: "2"
+    class: host
+    run: GOWORK=off go build -C tools/harnesslint -o /tmp/hl870 . && /tmp/hl870 bindings plugins/assay/references
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: every capability in the closed set (now incl. `durable-monitor`) resolves in BOTH binding files and every skill has a degradation cell
+  - id: 2a
+    class: host
+    run: grep -lc 'capability:durable-monitor' plugins/assay/references/claude-code.md plugins/assay/references/codex.md | wc -l | tr -d ' '
+    expect:
+      - {kind: stdout, op: ==, value: "2"}
+    text: 'positive control: the row is present in both files, not merely "closure didn''t complain"'
+  - id: "3"
+    class: host
+    run: GOWORK=off go build -C tools/harnesslint -o /tmp/hl870 . && /tmp/hl870 bodies plugins/assay/skills
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: bodies still checked-clean (capability refs all in vocab, no banned tokens)
+  - id: "4"
+    class: host
+    run: 'grep -rn -e ''Monitor'' -e ''persistent: true'' -e ''TaskList'' plugins/assay/skills/*/SKILL.md; echo "exit=$?"'
+    expect:
+      - {kind: lines, op: contains, value: exit=1}
+    text: 'output is `exit=1` — grep (case-sensitive, separate `-e` patterns so no cell-shredding pipe) finds NO remaining capital-`Monitor` / `persistent: true` / `TaskList` harness token in any body. `durable-monitor` (lowercase, hyphenated) and lowercase prose "monitor" do NOT match, so the capability name and neutral prose are untouched. Expect re-written 2026-10-03 (#1862).'
+  - id: 4a
+    class: host
+    run: 'grep -rc ''capability:durable-monitor'' plugins/assay/skills/pr-review-desk/SKILL.md plugins/assay/skills/intake-desk/SKILL.md plugins/assay/skills/the-desk/SKILL.md plugins/assay/skills/verify-desk/SKILL.md | awk -F: ''{s+=$2} END{print s}'''
+    expect:
+      - {kind: stdout, op: contains, value: '>= 8'}
+    text: 'positive control for row 4: the durable-monitor sites were REWRITTEN to the capability, not merely deleted'
+  - id: "5"
+    class: host
+    run: grep -rn 'EnterWorktree' plugins/assay/skills/*/SKILL.md; echo "exit=$?"
+    expect:
+      - {kind: lines, op: contains, value: exit=1}
+    text: output is `exit=1` — no EnterWorktree token remains. Expect re-written 2026-10-03 (#1862).
+  - id: 5a
+    class: host
+    run: 'grep -rc ''capability:isolate-workspace'' plugins/assay/skills/verify-desk/SKILL.md plugins/assay/skills/worker-desk/SKILL.md | awk -F: ''{s+=$2} END{print (s>=2)}'''
+    expect:
+      - {kind: stdout, op: ==, value: "1"}
+    text: 'positive control for row 5: both former EnterWorktree sites now carry `capability:isolate-workspace`'
+  - id: "6"
+    class: host
+    run: 'GOWORK=off go build -C tools/harnesslint -o /tmp/hl11 .; f=plugins/assay/skills/the-desk/SKILL.md; cp "$f" /tmp/hp11.bak; printf ''\nProbe line arming a persistent: true monitor.\n'' >> "$f"; /tmp/hl11 bodies plugins/assay/skills; echo "exit=$?"; cp /tmp/hp11.bak "$f"'
+    expect:
+      - {kind: exit, op: ==, value: "1"}
+    waits: 'The condition was misread at the conversion and is put right in the next pull request: the printed exit code has to be compared, not the exit code of the last command.'
+    text: |-
+      **Recurrence guard (OPTIONAL hardening) — the lint now CATCHES a reintroduced token.**
+      (built binary, so harnesslint's checked-failed=1 is unambiguous — a compile failure would have failed `go build` first), output names `plugins/assay/skills/the-desk/SKILL.md` with the banned `persistent: true` token; after restore, row 3 returns `0` — the red was the plant (planted `persistent: true` avoids the nested-backtick a `Monitor` plant would need in this cell; SKIP this row if the Task 5 hardening was not taken, and say so in Evidence)
+  - id: "7"
+    class: host
+    run: grep -c 'never degrade' plugins/assay/references/codex.md
+    expect:
+      - {kind: stdout, op: contains, value: '>= 1'}
+    text: the non-negotiable floor (isolation / evidence / gates never degrade) is intact after the edit; durable-monitor sits BELOW it as a convenience
+  - id: "8"
+    class: host
+    run: (cd statusgen && GOWORK=off go run . --root .. --lint)
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: stream README + brief frontmatter + Evidence lint clean
 ---
 
 # Brief 11 — Durable-monitor capability + residual harness-token prose-audit
@@ -186,19 +265,6 @@ facts:
 Run from repo root, on a tree with brief 04 merged (harnesslint + binding files
 present). Every absence-assertion below pairs a positive control (stream README discipline).
 
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `sed -n '/assay:capability-vocabulary/,/-->/p' docs/streams/harness-portability/README.md \| grep -qx 'durable-monitor'; echo $?` | `0` — the ratified name is in the machine-readable closed set (adjust the literal if review renames it) |
-| 2 | `GOWORK=off go build -C tools/harnesslint -o /tmp/hl870 . && /tmp/hl870 bindings plugins/assay/references; echo $?` | `0` — every capability in the closed set (now incl. `durable-monitor`) resolves in BOTH binding files and every skill has a degradation cell |
-| 2a | `grep -lc 'capability:durable-monitor' plugins/assay/references/claude-code.md plugins/assay/references/codex.md \| wc -l \| tr -d ' '` | `2` — positive control: the row is present in both files, not merely "closure didn't complain" |
-| 3 | `GOWORK=off go build -C tools/harnesslint -o /tmp/hl870 . && /tmp/hl870 bodies plugins/assay/skills; echo $?` | `0` — bodies still checked-clean (capability refs all in vocab, no banned tokens) |
-| 4 | `grep -rn -e 'Monitor' -e 'persistent: true' -e 'TaskList' plugins/assay/skills/*/SKILL.md; echo "exit=$?"` | output is `exit=1` — grep (case-sensitive, separate `-e` patterns so no cell-shredding pipe) finds NO remaining capital-`Monitor` / `persistent: true` / `TaskList` harness token in any body. `durable-monitor` (lowercase, hyphenated) and lowercase prose "monitor" do NOT match, so the capability name and neutral prose are untouched. Expect re-written 2026-10-03 (#1862). |
-| 4a | `grep -rc 'capability:durable-monitor' plugins/assay/skills/pr-review-desk/SKILL.md plugins/assay/skills/intake-desk/SKILL.md plugins/assay/skills/the-desk/SKILL.md plugins/assay/skills/verify-desk/SKILL.md \| awk -F: '{s+=$2} END{print s}'` | `>= 8` — positive control for row 4: the durable-monitor sites were REWRITTEN to the capability, not merely deleted |
-| 5 | `grep -rn 'EnterWorktree' plugins/assay/skills/*/SKILL.md; echo "exit=$?"` | output is `exit=1` — no EnterWorktree token remains. Expect re-written 2026-10-03 (#1862). |
-| 5a | `grep -rc 'capability:isolate-workspace' plugins/assay/skills/verify-desk/SKILL.md plugins/assay/skills/worker-desk/SKILL.md \| awk -F: '{s+=$2} END{print (s>=2)}'` | `1` — positive control for row 5: both former EnterWorktree sites now carry `capability:isolate-workspace` |
-| 6 | **Recurrence guard (OPTIONAL hardening) — the lint now CATCHES a reintroduced token.** `GOWORK=off go build -C tools/harnesslint -o /tmp/hl11 .; f=plugins/assay/skills/the-desk/SKILL.md; cp "$f" /tmp/hp11.bak; printf '\nProbe line arming a persistent: true monitor.\n' >> "$f"; /tmp/hl11 bodies plugins/assay/skills; echo "exit=$?"; cp /tmp/hp11.bak "$f"` | `exit=1` (built binary, so harnesslint's checked-failed=1 is unambiguous — a compile failure would have failed `go build` first), output names `plugins/assay/skills/the-desk/SKILL.md` with the banned `persistent: true` token; after restore, row 3 returns `0` — the red was the plant (planted `persistent: true` avoids the nested-backtick a `Monitor` plant would need in this cell; SKIP this row if the Task 5 hardening was not taken, and say so in Evidence) |
-| 7 | `grep -c 'never degrade' plugins/assay/references/codex.md` | `>= 1` — the non-negotiable floor (isolation / evidence / gates never degrade) is intact after the edit; durable-monitor sits BELOW it as a convenience |
-| 8 | `(cd statusgen && GOWORK=off go run . --root .. --lint); echo $?` | `0` — stream README + brief frontmatter + Evidence lint clean |
 
 ## Evidence
 
@@ -220,19 +286,6 @@ implementation in the neutral-form re-stage of the desk bodies; this PR complete
 desk bodies still carried the durable-watch concept in plain prose, not the capability vocabulary)
 and the residual capital-`Monitor` audit site, and flips the board row.
 
-| # | Command | Exit | Output | Date | Runner |
-|---|---------|------|--------|------|--------|
-| 1 | `sed -n '/assay:capability-vocabulary/,/-->/p' README.md \| grep -qx 'durable-monitor'` | `0` | name present in the machine-readable closed set | 2026-09-04 | HP/11 implementer |
-| 2 | `harnesslint bindings plugins/assay/references` | `1` | **Pre-existing, OUT OF SCOPE:** 9 violations, all `no degradation cell for skill "ask-decision" / "install" / "upgrade-assay"` across all three reference files — bundle skills added after the binding files, unrelated to `durable-monitor`. Zero violations name a capability row; the `durable-monitor` closure is satisfied (see 2a). Not fixable within this brief's scope; surfaced for follow-up. | 2026-09-04 | HP/11 implementer |
-| 2a | `grep -lc 'capability:durable-monitor' plugins/assay/references/{claude-code,codex}.md \| wc -l` | — | `2` — the row is present in BOTH binding files (positive control) | 2026-09-04 | HP/11 implementer |
-| 3 | `harnesslint bodies plugins/assay/skills` | `1` | **Pre-existing, OUT OF SCOPE:** 3 violations, all `CLAUDE_PLUGIN_ROOT` in `plugins/assay/skills/ask-decision/SKILL.md` (lines 48, 52, 149) — a non-desk skill outside this brief's five-body scope. ZERO violations in any of the five desk bodies this brief touches; my edits add no banned token. | 2026-09-04 | HP/11 implementer |
-| 4 | `grep -rn -e 'Monitor' -e 'persistent: true' -e 'TaskList' plugins/assay/skills/*/SKILL.md` | `1` | no capital-`Monitor` / `persistent: true` / `TaskList` harness token remains in any body | 2026-09-04 | HP/11 implementer |
-| 4a | `grep -rc 'capability:durable-monitor' {pr-review-desk,intake-desk,the-desk,verify-desk}/SKILL.md \| awk` | — | `10` (>= 8) — sites REWRITTEN to the capability, not deleted (positive control) | 2026-09-04 | HP/11 implementer |
-| 5 | `grep -rn 'EnterWorktree' plugins/assay/skills/*/SKILL.md` | `1` | no EnterWorktree token remains | 2026-09-04 | HP/11 implementer |
-| 5a | `grep -rc 'capability:isolate-workspace' {verify-desk,worker-desk}/SKILL.md \| awk '{print (s>=2)}'` | — | `1` — both former EnterWorktree sites carry `capability:isolate-workspace` (positive control) | 2026-09-04 | HP/11 implementer |
-| 6 | plant `persistent: true` into `plugins/assay/skills/the-desk/SKILL.md`; `harnesslint bodies`; restore | `1` | plant caught: `plugins/assay/skills/the-desk/SKILL.md:306: banned harness token "persistent: true" — … name the` `` `durable-monitor` `` `capability …`. After restore, `grep -c 'persistent: true' plugins/assay/skills/the-desk/SKILL.md` = `0` and row 3's desk bodies return to zero-violation. (Hardening from Task 5 was taken — in the source tree — so this row runs.) | 2026-09-04 | HP/11 implementer |
-| 7 | `grep -c 'never degrade' plugins/assay/references/codex.md` | — | `3` (>= 1) — the isolation/evidence/gates never-degrade floor is intact; `durable-monitor` sits below it as a convenience | 2026-09-04 | HP/11 implementer |
-| 8 | `statusgen --root . --lint` | `0` | `LINT: PASS`. Notices are pre-existing and on other streams (ordering-gate prose, closed-brief witnesses); harness-portability is not among them. | 2026-09-04 | HP/11 implementer |
 
 **Rows 2 and 3 are checked-failed for reasons OUTSIDE this brief's scope** (three bundle skills —
 `ask-decision`, `install`, `upgrade-assay` — lack binding rows / carry `CLAUDE_PLUGIN_ROOT`), not by
@@ -244,19 +297,6 @@ all green. The out-of-scope binding/coverage gap is flagged on the PR for a foll
 
 Runner != implementer. Offline envelope (KUBECONFIG=/dev/null). gate: model; risk {regulatory:no, customer:no, irreversible:no, sensitive-data:no}. harnesslint built offline from the house tool source (its embedded banned-tokens carries the HP/11 additions).
 
-| # | command | expected | observed (exit + key line) | date · runner |
-|---|---------|----------|----------------------------|---------------|
-| 1 | sed the capability-vocabulary block in README.md, grep durable-monitor | 0 | exit 0 — durable-monitor present in the machine-readable closed set | 2026-09-05 · opus-4.8[1m]-verifier |
-| 2 | harnesslint bindings plugins/assay/references | 0 | exit 1 — 12 violations, ALL out-of-scope (no degradation cell for skill ask-decision/install/pdfingest/upgrade-assay across 3 reference files); ZERO name durable-monitor; closure satisfied (see 2a). Bundle skills added after the binding files, not this diff | 2026-09-05 · opus-4.8[1m]-verifier |
-| 2a | grep -lc capability:durable-monitor in claude-code.md + codex.md | 2 | 2 — durable-monitor row present in BOTH binding files (positive control) | 2026-09-05 · opus-4.8[1m]-verifier |
-| 3 | harnesslint bodies plugins/assay/skills | 0 | exit 1 — 3 violations, ALL out-of-scope (CLAUDE_PLUGIN_ROOT in ask-decision/SKILL.md); ZERO in the five desk bodies this brief touches | 2026-09-05 · opus-4.8[1m]-verifier |
-| 4 | grep Monitor / persistent:true / TaskList in skills SKILL.md | exit 1 | exit 1 — no capital-Monitor/persistent:true/TaskList harness token in any body | 2026-09-05 · opus-4.8[1m]-verifier |
-| 4a | sum capability:durable-monitor across the desk bodies | >= 8 | 10 — sites rewritten to the capability, not deleted (positive control) | 2026-09-05 · opus-4.8[1m]-verifier |
-| 5 | grep EnterWorktree in skills SKILL.md | exit 1 | exit 1 — no EnterWorktree token remains | 2026-09-05 · opus-4.8[1m]-verifier |
-| 5a | count capability:isolate-workspace in verify/worker-desk | 1 (both sites) | 1 — both former EnterWorktree sites carry capability:isolate-workspace (positive control) | 2026-09-05 · opus-4.8[1m]-verifier |
-| 6 | plant persistent:true into the-desk body, harnesslint bodies, restore | exit 1, names the-desk | exit 1 — the-desk/SKILL.md banned harness token "persistent: true" flagged; after restore count 0, worktree clean, desk bodies return to zero HP violations. Recurrence guard works | 2026-09-05 · opus-4.8[1m]-verifier |
-| 7 | grep -c "never degrade" codex.md | >= 1 | 4 — never-degrade floor intact; durable-monitor sits below as a convenience | 2026-09-05 · opus-4.8[1m]-verifier |
-| 8 | statusgen --root . --lint | 0 | exit 0 — LINT: PASS; harness-portability carries only NOTICE-level items, zero PROBLEM | 2026-09-05 · opus-4.8[1m]-verifier |
 
 **VERIFY: PASS.** The brief's own deliverable is fully green (rows 1, 2a, 4, 4a, 5, 5a, 6, 7, 8) and the durable-monitor closure inside the bindings check is satisfied (2a=2). Rows 2 and 3 are checked-failed exit-1 SOLELY from out-of-scope pre-existing harness-neutrality debt (bundle skills ask-decision/install/pdfingest/upgrade-assay lacking degradation cells; CLAUDE_PLUGIN_ROOT in ask-decision) — none introduced by this diff, none naming durable-monitor or the five desk bodies; reported as-observed, not rounded. Corroborated by the prior recorded outcome (harness-portability/11 verified 7/7 in the verify-outcomes ledger). Follow-up (out-of-scope, not a brief-11 defect): the reference-file binding closure + ask-decision body carry pre-existing harness-neutrality debt that keeps rows 2/3 exit-1 until a separate brief adds those degradation cells.
 

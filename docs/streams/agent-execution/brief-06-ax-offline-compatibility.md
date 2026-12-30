@@ -19,6 +19,42 @@ outcome: "none"
 consumers: ["loopadmin/adapters/axcompat: fixed-here", "docs/reports/agent-execution/ax-compatibility.md: fixed-here", "production AX adapter: out-of-scope (requires separately authored implementation and authorized qualification after this report)", "celld S5 and S6 experiments: out-of-scope (existing remote/cluster questions and authorization remain separate)"]
 version: 1
 id: "acdc950e-3762-4ab4-ac30-fab52bfc86d7"
+files:
+    - loopadmin/adapters/axcompat/
+    - loopadmin/testdata/axcompat/
+    - docs/reports/agent-execution/ax-compatibility.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation, dereference]
+    run: '(cd loopadmin && execution_out=$(mktemp) && trap ''rm -f "$execution_out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestAXCompatibilityMapping$" ./... > "$execution_out" && grep -q -- "--- PASS: TestAXCompatibilityMapping " "$execution_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; offline mapping preserves invocation/profile/receipt identity and refuses missing mandatory inputs; mutation: drop the invocation identity from the mapped task — the named test must fail'
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd loopadmin && execution_out=$(mktemp) && trap ''rm -f "$execution_out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestAXCompatibilityResumeAndTrustGaps$" ./... > "$execution_out" && grep -q -- "--- PASS: TestAXCompatibilityResumeAndTrustGaps " "$execution_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; file restoration does not imply process continuation and documented API/custody gaps cannot qualify production; mutation: classify task-visible credentials as a qualified custody boundary — the named test must fail'
+  - id: "3"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd loopadmin && execution_out=$(mktemp) && trap ''rm -f "$execution_out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestAXCompatibilityEvidenceBindings$" ./... > "$execution_out" && grep -q -- "--- PASS: TestAXCompatibilityEvidenceBindings " "$execution_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; report classifications dereference exact pinned fixture content and hashes; mutated sources invalidate affected claims; mutation: ignore a source hash mismatch when retaining a positive classification — the named test must fail'
+  - id: "4"
+    class: ci
+    run: statusgen --root . --consumers --brief agent-execution/06 --delivery 46f6cd397f8df6daf9bef1da6d4b2ee73e44a5e0 --base 11f287605987bd1ef489a194714664887f622be5
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: output, op: regex, value: '(?m)^summary: [1-9][0-9]* corroborated, 0 disproved'}
+    text: declared implementation sites and follow-up references corroborate; out-of-scope judgments remain UNCHECKED and reviewer-owned; completeness is not proved
+  - id: F2
+    class: model
+    target: 'Do checks 1, 2 and 3 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 1: mutation: drop the invocation identity from the mapped task — the named test must fail. Check 2: mutation: classify task-visible credentials as a qualified custody boundary — the named test must fail. Check 3: mutation: ignore a source hash mismatch when retaining a positive classification — the named test must fail. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 06 — Investigate AX compatibility through offline contract fixtures
@@ -61,12 +97,6 @@ A pinned caller/invocation, profile and externally validated ownership enter. Ty
 
 These named tests, fixtures and mutations are deliverables of this brief; they have not been run at authoring time. Each row must exercise the production path and fail under its named mutation, rather than merely checking a file exists. Reports use the resulting evidence; independent review owns design adequacy. The consumer row runs on the delivery branch against its pre-merge base; post-merge verification uses that retained branch/base, not an empty main-to-main diff.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow +mutation +dereference | `(cd loopadmin && execution_out=$(mktemp) && trap 'rm -f "$execution_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestAXCompatibilityMapping$" ./... > "$execution_out" && grep -q -- "--- PASS: TestAXCompatibilityMapping " "$execution_out")` | exit 0; named PASS; offline mapping preserves invocation/profile/receipt identity and refuses missing mandatory inputs; mutation: drop the invocation identity from the mapped task — the named test must fail |
-| 2 | check:ci +flow +mutation | `(cd loopadmin && execution_out=$(mktemp) && trap 'rm -f "$execution_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestAXCompatibilityResumeAndTrustGaps$" ./... > "$execution_out" && grep -q -- "--- PASS: TestAXCompatibilityResumeAndTrustGaps " "$execution_out")` | exit 0; named PASS; file restoration does not imply process continuation and documented API/custody gaps cannot qualify production; mutation: classify task-visible credentials as a qualified custody boundary — the named test must fail |
-| 3 | check:ci +flow +mutation | `(cd loopadmin && execution_out=$(mktemp) && trap 'rm -f "$execution_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestAXCompatibilityEvidenceBindings$" ./... > "$execution_out" && grep -q -- "--- PASS: TestAXCompatibilityEvidenceBindings " "$execution_out")` | exit 0; named PASS; report classifications dereference exact pinned fixture content and hashes; mutated sources invalidate affected claims; mutation: ignore a source hash mismatch when retaining a positive classification — the named test must fail |
-| 4 | check:ci | `statusgen --consumers --brief agent-execution/06 --base $(git merge-base origin/main HEAD)` | exit 0; declared implementation sites and follow-up references corroborate; out-of-scope judgments remain UNCHECKED and reviewer-owned; completeness is not proved |
 
 ## Pre-mortem and dispatch checks
 

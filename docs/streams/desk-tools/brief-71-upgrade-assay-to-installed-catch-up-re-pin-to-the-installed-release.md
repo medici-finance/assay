@@ -39,6 +39,55 @@ consumers:
   - ".cursor/skills/upgrade-assay/SKILL.md: follow-up desk-tools/71 (this brief; generated copy)"
   - "plugins/assay/skills/cut-release/SKILL.md: follow-up desk-tools/71 (this brief; section 5 names the catch-up as the re-pin for a cell whose desks already run the release)"
   - ".cursor/skills/cut-release/SKILL.md: follow-up desk-tools/71 (this brief; generated copy)"
+files:
+    - tools/desk/cmd/upgrade-assay/main.go
+    - tools/desk/cmd/upgrade-assay/catchup.go
+    - tools/desk/cmd/upgrade-assay/hotfixreaders_test.go
+    - tools/desk/internal/deskkit/testdata/hotfix-readers.json
+    - tools/desk/cmd/deskboot/binarypin.go
+    - plugins/assay/skills/upgrade-assay/SKILL.md
+    - plugins/assay/skills/cut-release/SKILL.md
+    - changelog/upgrade-assay-to-installed.md
+    - tools/desk/cmd/upgrade-assay/catchup_test.go
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow]
+    run: 'cd tools/desk && L=$(mktemp) && trap ''rm -f "$L"'' 0 && go test ./cmd/upgrade-assay/ -run ''^TestToInstalledRepins$'' -count=1 -v -timeout 300s > "$L" 2>&1; grep -F -e ''--- PASS: TestToInstalledRepins '' "$L" && ! grep -F -e ''--- FAIL'' "$L"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'With `deskkit.ReleaseTag` set to a newer bare tag, a test release home that serves `checksums.txt` plus a test-signed bundle, and a fixture repo, every pin line carries the new tag and its digest from the file. Comment lines and trailing comments are byte-identical. The settings ref reads the new tag, every other settings byte is unchanged, CheckPins is clean, and the receipt has each field in Task 5. Red at base: the test does not exist'
+  - id: "2"
+    class: ci
+    tags: [mutation]
+    run: 'cd tools/desk && L=$(mktemp) && trap ''rm -f "$L"'' 0 && for t in TestToInstalledRefusals TestToInstalledAtPinNoop TestToInstalledHotfixReaders; do go test ./cmd/upgrade-assay/ -run "^$t\$" -count=1 -v -timeout 300s >> "$L" 2>&1; done; grep -F -e ''--- PASS: TestToInstalledRefusals '' "$L" && grep -F -e ''--- PASS: TestToInstalledRefusals/hotfix_message '' "$L" && grep -F -e ''--- PASS: TestToInstalledAtPinNoop '' "$L" && grep -F -e ''--- PASS: TestToInstalledHotfixReaders '' "$L" && ! grep -F -e ''--- FAIL'' "$L"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'These exit 12: dev, hotfix, malformed stamp, an install behind the pin, and a span with a migration in the fixture''s `migrations/`. The migration subtest also asserts that the message names the migration and `--to`, that the file the migration would edit is byte-identical, and that the fake release home saw no request. `--to-installed` with `--harness` is refused. No `--fetch` exits 8. A missing or invalid bundle exits 11. A `checksums.txt` not bound to the target tag exits 11. A non-default `--release-home` exits 11 before any fetch. A disagreeing local `releases/<tag>.checksums.txt` exits 5. A non-release settings ref exits 5. A failed CheckPins exits 5 with both files restored. In each case `.assay-versions` and `.claude/settings.json` are byte-identical to before. At the pin: exit 0, nothing written, and a settings ref at another tag is named. The `hotfix_message` subtest (planned) stamps a hotfix tag and asserts exit 12 and the hotfix-specific message, not only the exit code. Red at base: the tests do not exist. Mutation: delete the `IsHotfix` refusal. The stamp then falls through to the not-`bareUmbrella` refusal, which still exits 12, so the `hotfix_message` subtest must fail on the message. A second mutation: skip the migration refusal, and the migration subtest must fail'
+  - id: "3"
+    class: host
+    tags: [flow]
+    run: cd tools/desk && D=$(mktemp -d) && trap 'rm -rf "$D"' 0 && go build -o "$D/ua" ./cmd/upgrade-assay && go build -ldflags "-X github.com/medici-finance/assay/tools/desk/internal/deskkit.ReleaseTag=v1.0.41+build.7" -o "$D/uam" ./cmd/upgrade-assay && mkdir "$D/r" && printf 'assay v1.0.40\n' > "$D/r/.assay-versions" && "$D/ua" --root "$D/r" --to-installed --fetch --release-home example.invalid/none --dry-run 2> "$D/e1"; c1=$?; "$D/uam" --root "$D/r" --to-installed --fetch --release-home example.invalid/none --dry-run 2> "$D/e2"; c2=$?; [ "$c1" -eq 12 ] && [ "$c2" -eq 12 ] && grep -q -e dev "$D/e1" && grep -q -e 'v1.0.41+build.7' "$D/e2"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'A real unstamped build and a real build stamped with a non-release tag both refuse with exit 12, and each names its stamp. Both refuse before the release-home check and before any fetch. The home given is not the default one, so reaching the release-home check would exit 11, never 12. A hotfix-stamped build is covered by row 2 only, because the hotfix self-check in `deskkit` init stops a hotfix binary with no expiry stamp before `run`. Red at base: the unknown flag exits 7'
+  - id: "4"
+    class: ci
+    tags: [neighbour]
+    run: cd tools/desk && go vet ./cmd/upgrade-assay/ ./cmd/deskboot/ && L=$(mktemp) && trap 'rm -f "$L"' 0 && go test ./cmd/upgrade-assay/ ./cmd/deskboot/ ./internal/deskkit/ ./cmd/deskinstall/ -count=1 -timeout 1200s > "$L" 2>&1 && ! grep -E -e '^(--- )?FAIL' "$L" && grep -q -e 'to-installed' cmd/deskboot/binarypin.go && cd ../.. && grep -E -e '^[|] 12 [|]' plugins/assay/skills/upgrade-assay/SKILL.md && grep -q -e 'to-installed' plugins/assay/skills/cut-release/SKILL.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'The neighbouring packages pass in full, including every hotfix-readers test over the widened matrix. deskboot''s ahead remedy names the verb. The skill documents exit 12 and cut-release points at the catch-up. Red at base: no `to-installed` anywhere'
+  - id: "5"
+    class: host
+    tags: [flow, dereference]
+    run: test -n "${ASSAY_DELIVERY_SHA:-}" && test -n "${ASSAY_DELIVERY_BASE_SHA:-}" && ! grep -q -e '[:] follow-up ' docs/streams/desk-tools/brief-71-upgrade-assay-to-installed-catch-up-re-pin-to-the-installed-release.md && o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desk-tools/71 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA" > "$o" 2>&1 && grep -F -e '0 disproved, 0 unchecked' "$o"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'Red at base: the consumers still read follow-up'
+  - id: F2
+    class: model
+    target: 'Does check 2 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 2: Mutation: delete the `IsHotfix` refusal. The stamp then falls through to the not-`bareUmbrella` refusal, which still exits 12, so the `hotfix_message` subtest must fail on the message. A second mutation: skip the migration refusal, and the migration subtest must fail. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 71 — upgrade-assay --to-installed: catch-up re-pin to the installed release
@@ -181,13 +230,6 @@ facts:
    --fetch`. Add the changelog fragment.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow | `cd tools/desk && L=$(mktemp) && trap 'rm -f "$L"' 0 && go test ./cmd/upgrade-assay/ -run '^TestToInstalledRepins$' -count=1 -v -timeout 300s > "$L" 2>&1; grep -F -e '--- PASS: TestToInstalledRepins ' "$L" && ! grep -F -e '--- FAIL' "$L"` | exit 0. With `deskkit.ReleaseTag` set to a newer bare tag, a test release home that serves `checksums.txt` plus a test-signed bundle, and a fixture repo, every pin line carries the new tag and its digest from the file. Comment lines and trailing comments are byte-identical. The settings ref reads the new tag, every other settings byte is unchanged, CheckPins is clean, and the receipt has each field in Task 5. Red at base: the test does not exist |
-| 2 | check:ci +mutation | `cd tools/desk && L=$(mktemp) && trap 'rm -f "$L"' 0 && for t in TestToInstalledRefusals TestToInstalledAtPinNoop TestToInstalledHotfixReaders; do go test ./cmd/upgrade-assay/ -run "^$t\$" -count=1 -v -timeout 300s >> "$L" 2>&1; done; grep -F -e '--- PASS: TestToInstalledRefusals ' "$L" && grep -F -e '--- PASS: TestToInstalledRefusals/hotfix_message ' "$L" && grep -F -e '--- PASS: TestToInstalledAtPinNoop ' "$L" && grep -F -e '--- PASS: TestToInstalledHotfixReaders ' "$L" && ! grep -F -e '--- FAIL' "$L"` | exit 0. These exit 12: dev, hotfix, malformed stamp, an install behind the pin, and a span with a migration in the fixture's `migrations/`. The migration subtest also asserts that the message names the migration and `--to`, that the file the migration would edit is byte-identical, and that the fake release home saw no request. `--to-installed` with `--harness` is refused. No `--fetch` exits 8. A missing or invalid bundle exits 11. A `checksums.txt` not bound to the target tag exits 11. A non-default `--release-home` exits 11 before any fetch. A disagreeing local `releases/<tag>.checksums.txt` exits 5. A non-release settings ref exits 5. A failed CheckPins exits 5 with both files restored. In each case `.assay-versions` and `.claude/settings.json` are byte-identical to before. At the pin: exit 0, nothing written, and a settings ref at another tag is named. The `hotfix_message` subtest (planned) stamps a hotfix tag and asserts exit 12 and the hotfix-specific message, not only the exit code. Red at base: the tests do not exist. Mutation: delete the `IsHotfix` refusal. The stamp then falls through to the not-`bareUmbrella` refusal, which still exits 12, so the `hotfix_message` subtest must fail on the message. A second mutation: skip the migration refusal, and the migration subtest must fail |
-| 3 | check +flow | `cd tools/desk && D=$(mktemp -d) && trap 'rm -rf "$D"' 0 && go build -o "$D/ua" ./cmd/upgrade-assay && go build -ldflags "-X github.com/medici-finance/assay/tools/desk/internal/deskkit.ReleaseTag=v1.0.41+build.7" -o "$D/uam" ./cmd/upgrade-assay && mkdir "$D/r" && printf 'assay v1.0.40\n' > "$D/r/.assay-versions" && "$D/ua" --root "$D/r" --to-installed --fetch --release-home example.invalid/none --dry-run 2> "$D/e1"; c1=$?; "$D/uam" --root "$D/r" --to-installed --fetch --release-home example.invalid/none --dry-run 2> "$D/e2"; c2=$?; [ "$c1" -eq 12 ] && [ "$c2" -eq 12 ] && grep -q -e dev "$D/e1" && grep -q -e 'v1.0.41+build.7' "$D/e2"` | exit 0. A real unstamped build and a real build stamped with a non-release tag both refuse with exit 12, and each names its stamp. Both refuse before the release-home check and before any fetch. The home given is not the default one, so reaching the release-home check would exit 11, never 12. A hotfix-stamped build is covered by row 2 only, because the hotfix self-check in `deskkit` init stops a hotfix binary with no expiry stamp before `run`. Red at base: the unknown flag exits 7 |
-| 4 | check:ci +neighbour | `cd tools/desk && go vet ./cmd/upgrade-assay/ ./cmd/deskboot/ && L=$(mktemp) && trap 'rm -f "$L"' 0 && go test ./cmd/upgrade-assay/ ./cmd/deskboot/ ./internal/deskkit/ ./cmd/deskinstall/ -count=1 -timeout 1200s > "$L" 2>&1 && ! grep -E -e '^(--- )?FAIL' "$L" && grep -q -e 'to-installed' cmd/deskboot/binarypin.go && cd ../.. && grep -E -e '^[\|] 12 [\|]' plugins/assay/skills/upgrade-assay/SKILL.md && grep -q -e 'to-installed' plugins/assay/skills/cut-release/SKILL.md` | exit 0. The neighbouring packages pass in full, including every hotfix-readers test over the widened matrix. deskboot's ahead remedy names the verb. The skill documents exit 12 and cut-release points at the catch-up. Red at base: no `to-installed` anywhere |
-| 5 | check +flow +dereference | `test -n "${DELIVERY_HEAD:-}" && test -n "${DELIVERY_BASE:-}" && ! grep -q -e '[:] follow-up ' docs/streams/desk-tools/brief-71-upgrade-assay-to-installed-catch-up-re-pin-to-the-installed-release.md && o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desk-tools/71 --delivery "$DELIVERY_HEAD" --base "$DELIVERY_BASE" > "$o" 2>&1 && grep -F -e '0 disproved, 0 unchecked' "$o"` | exit 0. Red at base: the consumers still read follow-up |
 
 ## Threat model and detection
 

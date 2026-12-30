@@ -1,0 +1,10 @@
+# Applied second, once the admin layer is in place. The controller starts at zero
+# replicas: scale it up only after the Pod admission test passes on this cluster.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - namespaces.yaml
+  - rbac.yaml
+  - network.yaml
+  - limits.yaml
+  - controller.yaml

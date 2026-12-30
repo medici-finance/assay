@@ -21,6 +21,42 @@ domain: "complicated"
 consumers: ["ci/tests/migration_contract.py: follow-up ci-tooling/07", "ci/migration/inventory.json: follow-up ci-tooling/07", "ci/README.md: follow-up ci-tooling/07", "ci/staged-workflows/: follow-up ci-tooling/07", "docs/distribution.md: follow-up ci-tooling/07", "docs/contracts.md: follow-up ci-tooling/07", "docs/library-first.md: follow-up ci-tooling/07"]
 gate-why: "This changes publication, workflow execution or private-data handling boundaries; review the concrete pins, scope and negative controls before activation."
 decision-trigger: "start"
+files:
+    - ci/tests/migration_contract.py
+    - ci/migration/inventory.json
+    - ci/README.md
+    - ci/staged-workflows/
+    - docs/distribution.md
+    - docs/contracts.md
+    - docs/library-first.md
+    - changelog/ci-tooling-07.md
+checks:
+  - id: "1"
+    class: host
+    tags: [flow, dereference]
+    run: python3 ci/tests/migration_contract.py
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: MIGRATION PASS; all premature-retirement controls rejected, including retirement before an observed promoted run
+  - id: "2"
+    class: host
+    tags: [neighbour, risk-bearing]
+    run: python3 ci/tests/live_coverage.py
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: LIVE COVERAGE PASS; after any retirement, the live `.github/workflows/` wiring selects every relocated control's unit suite and real-tree job at its new authoritative path
+  - id: "3"
+    class: host
+    run: statusgen --root . --lint
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: no new documentation/consumer problems
+  - id: "4"
+    class: host
+    run: statusgen --root . --consumers
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: consumer routing corroborated against the implementation diff
 ---
 
 # Brief 07 — Workflow adoption and source retirement qualification
@@ -77,12 +113,6 @@ Activation blocks until answered.
 
 ## Verify
 
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `python3 ci/tests/migration_contract.py` | exit 0; MIGRATION PASS; all premature-retirement controls rejected, including retirement before an observed promoted run | check +flow +dereference |
-| 2 | `python3 ci/tests/live_coverage.py` | exit 0; LIVE COVERAGE PASS; after any retirement, the live `.github/workflows/` wiring selects every relocated control's unit suite and real-tree job at its new authoritative path | check +neighbour |
-| 3 | `statusgen --root . --lint` | exit 0; no new documentation/consumer problems | check |
-| 4 | `statusgen --root . --consumers` | exit 0; consumer routing corroborated against the implementation diff | check |
 
 ## Evidence
 

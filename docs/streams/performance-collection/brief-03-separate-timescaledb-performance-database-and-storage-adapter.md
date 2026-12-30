@@ -40,6 +40,83 @@ consumers:
   - "docs/performance-storage.md: follow-up performance-collection/03"
   - "docs/performance-collection.md: follow-up performance-collection/03"
   - "tools/desk/internal/deskkit/audit.go: out-of-scope (required audit and budget authority unchanged)"
+files:
+    - perfdata/postgres/
+    - perfdata/postgres/migrations/
+    - perfdata/postgres/testdata/
+    - perfdata/go.mod
+    - perfdata/go.sum
+    - perfdata/deploy/compose.yaml
+    - perfdata/deploy/cnpg/
+    - perfdata/deploy/versions.json
+    - perfdata/scripts/
+    - docs/performance-storage.md
+    - docs/performance-collection.md
+    - changelog/performance-collection-03.md
+checks:
+  - id: "1"
+    class: host
+    tags: [flow, mutation]
+    env: service:disposable-timescale:ASSAY_TEST_PERF_DSN
+    run: 'cd perfdata && : "${ASSAY_TEST_PERF_DSN:?address of a disposable Timescale database on this machine, made from the pinned profile in perfdata/deploy and holding nothing else}" && GOWORK=off go test -count=1 -v -run ''^TestStoreDedupe$'' ./postgres/...'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestStoreDedupe \('}
+      - {kind: output, op: excludes, value: '--- SKIP:'}
+    needs: [database]
+    text: 'named PASS. Real database: concurrent duplicates, conflict, crash between event/receipt writes and retry leave one committed logical event and stable result.'
+    unmatched:
+      - 'Only inside the test, not in its output: Real database: concurrent duplicates, conflict, crash between event/receipt writes and retry leave one committed logical event and stable result.'
+      - 'Not run by this command: the planted fault that the mutation tag of this row asks for.'
+  - id: "2"
+    class: host
+    tags: [flow, mutation]
+    env: service:disposable-timescale:ASSAY_TEST_PERF_DSN
+    run: 'cd perfdata && : "${ASSAY_TEST_PERF_DSN:?address of a disposable Timescale database on this machine, made from the pinned profile in perfdata/deploy and holding nothing else}" && GOWORK=off go test -count=1 -v -run ''^TestDatabaseSeparation$'' ./postgres/...'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestDatabaseSeparation \('}
+      - {kind: output, op: excludes, value: '--- SKIP:'}
+    needs: [database]
+    text: named PASS. Actual SQL roles cannot connect to/read cell data; collector outage or performance DB removal leaves disposable cell operations working.
+    unmatched:
+      - 'Only inside the test, not in its output: Actual SQL roles cannot connect to/read cell data; collector outage or performance DB removal leaves disposable cell operations working.'
+      - 'Not run by this command: the planted fault that the mutation tag of this row asks for.'
+  - id: "3"
+    class: host
+    tags: [flow, mutation]
+    env: service:disposable-timescale:ASSAY_TEST_PERF_DSN
+    run: 'cd perfdata && : "${ASSAY_TEST_PERF_DSN:?address of a disposable Timescale database on this machine, made from the pinned profile in perfdata/deploy and holding nothing else}" && GOWORK=off go test -count=1 -v -run ''^TestRetentionReplay$'' ./postgres/...'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestRetentionReplay \('}
+      - {kind: output, op: excludes, value: '--- SKIP:'}
+    needs: [database]
+    text: named PASS. Advance fixture time through raw and dedup expiry, replay too-old and late events, and verify rollups do not double-count or vanish unexpectedly.
+    unmatched:
+      - 'Only inside the test, not in its output: Advance fixture time through raw and dedup expiry, replay too-old and late events, and verify rollups do not double-count or vanish unexpectedly.'
+      - 'Not run by this command: the planted fault that the mutation tag of this row asks for.'
+  - id: "4"
+    class: host
+    tags: [flow, mutation]
+    env: service:disposable-timescale:ASSAY_TEST_PERF_DSN
+    run: 'cd perfdata && : "${ASSAY_TEST_PERF_DSN:?address of a disposable Timescale database on this machine, made from the pinned profile in perfdata/deploy and holding nothing else}" && GOWORK=off go test -count=1 -v -run ''^TestStoreRestore$'' ./postgres/...'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestStoreRestore \('}
+      - {kind: output, op: excludes, value: '--- SKIP:'}
+    needs: [database]
+    text: named PASS. Real backup restore of source metadata, events and receipts preserves known totals/coverage and exposes the declared recovery gap.
+    unmatched:
+      - 'Only inside the test, not in its output: Real backup restore of source metadata, events and receipts preserves known totals/coverage and exposes the declared recovery gap.'
+      - 'Not run by this command: the planted fault that the mutation tag of this row asks for.'
+  - id: "5"
+    class: ci
+    tags: [dereference]
+    run: statusgen --root . --consumers --brief performance-collection/03
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: routing claims corroborated against the implementation diff, including each changed consumer.
 ---
 
 # Brief 03 — Separate TimescaleDB performance database and storage adapter
@@ -133,13 +210,6 @@ provisioning, and the DSN host must be loopback or the local container host. A m
 refuses instead of acting on a real instance. Isolation rows also provision a separate
 synthetic cell database and actual restricted roles on that instance.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check +flow +mutation | `(cd perfdata && test -n "$ASSAY_TEST_PERF_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestStoreDedupe$' ./postgres/... > "$o" && grep -F -- '--- PASS: TestStoreDedupe ' "$o")` | exit 0; named PASS. Real database: concurrent duplicates, conflict, crash between event/receipt writes and retry leave one committed logical event and stable result. |
-| 2 | check +flow +mutation | `(cd perfdata && test -n "$ASSAY_TEST_PERF_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestDatabaseSeparation$' ./postgres/... > "$o" && grep -F -- '--- PASS: TestDatabaseSeparation ' "$o")` | exit 0; named PASS. Actual SQL roles cannot connect to/read cell data; collector outage or performance DB removal leaves disposable cell operations working. |
-| 3 | check +flow +mutation | `(cd perfdata && test -n "$ASSAY_TEST_PERF_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestRetentionReplay$' ./postgres/... > "$o" && grep -F -- '--- PASS: TestRetentionReplay ' "$o")` | exit 0; named PASS. Advance fixture time through raw and dedup expiry, replay too-old and late events, and verify rollups do not double-count or vanish unexpectedly. |
-| 4 | check +flow +mutation | `(cd perfdata && test -n "$ASSAY_TEST_PERF_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestStoreRestore$' ./postgres/... > "$o" && grep -F -- '--- PASS: TestStoreRestore ' "$o")` | exit 0; named PASS. Real backup restore of source metadata, events and receipts preserves known totals/coverage and exposes the declared recovery gap. |
-| 5 | check:ci +dereference | `statusgen --root . --consumers --brief performance-collection/03` | exit 0; routing claims corroborated against the implementation diff, including each changed consumer. |
 
 ## Pre-mortem and detection
 

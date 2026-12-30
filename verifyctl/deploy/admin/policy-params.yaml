@@ -1,0 +1,24 @@
+# Site values for the admission policies. If this object is missing every guarded
+# request is refused.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: verify-policy
+  namespace: kube-system
+data:
+  # The controller's ServiceAccount.
+  controller: system:serviceaccount:verify-control:verifyctl
+  # The identities the cluster's Job and ReplicaSet controllers create Pods with. These are
+  # the usual ones; where the controller manager runs without --use-service-account-credentials
+  # both are system:kube-controller-manager. `verifyctl preflight` checks which it is.
+  jobController: system:serviceaccount:kube-system:job-controller
+  replicaSetController: system:serviceaccount:kube-system:replicaset-controller
+  # Replace: runner images must start with this and be pinned by digest. End it with
+  # "@sha256:" to allow one repository only.
+  imagePrefix: registry.example/verify/
+  # Replace: the same for the controller's own image.
+  controllerImagePrefix: registry.example/verify/
+  # The only forge the controller may send a credential to: its -source-base-url and
+  # -records-base-url, and its -github-api.
+  forge: https://github.com
+  forgeAPI: https://api.github.com

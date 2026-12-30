@@ -37,6 +37,75 @@ consumers:
   - "docs/adopting-assay.md: follow-up windows-port/05 (the doc points at the green Windows CI as the 'CI-proven' evidence)"
 version: 2
 id: 570ade9d-9904-423e-95fc-2c25344fe236
+files:
+    - .github/workflows/
+checks:
+  - id: "1"
+    class: host
+    run: grep -rlE 'windows-(latest|[0-9]+|11-arm)|runs-on:.*windows' .github/workflows/; echo "exit=$?"
+    expect:
+      - {kind: lines, op: contains, value: exit=1}
+    text: |-
+      **Retired — native Windows execution is no longer CI-proven.** The leg this brief built was removed with the rest of the native-Windows CI (#4106, ruling A). No workflow runs on a Windows runner:
+      output is `exit=1` — no workflow file is listed. Nothing in CI runs `statusgen --lint` or a desk verb on native Windows.
+  - id: 1a
+    class: host
+    tags: [mutation]
+    run: 'd=$(mktemp -d) && mkdir -p "$d/.github/workflows" && printf ''jobs:\n  plant:\n    strategy:\n      matrix:\n        os: [ubuntu-latest, windows-latest]\n    runs-on: ${{ matrix.os }}\n'' > "$d/.github/workflows/plant.yml" && (cd "$d" && grep -rlE ''windows-(latest|[0-9]+|11-arm)|runs-on:.*windows'' .github/workflows/; echo "exit=$?")'
+    text: |-
+      **Mutation for row 1** — row 1's check goes red when a Windows workflow is planted back (a scratch tree; the working tree is not touched):
+      prints the planted `plant.yml` path, then `exit=0` — the opposite of row 1's `exit=1`, so row 1 would catch a native-Windows job added without a new ruling. The plant uses the matrix form (`runs-on: ${{ matrix.os }}` with a `windows-latest` entry) because it is the harder case: the pattern also catches a plain `runs-on: windows-…` line
+  - id: "2"
+    class: host
+    run: cd statusgen && GOOS=windows GOARCH=amd64 go build -o /dev/null . ; echo "exit=$?"
+    expect:
+      - {kind: lines, op: contains, value: exit=0}
+    text: |-
+      **Linux-side remainder — the Windows statusgen still builds** (a cross-compile, not a native run):
+      output is `exit=0`. A build proves nothing about native Windows execution, which is no longer CI-proven (#4106).
+  - id: "3"
+    class: host
+    expect:
+      - {kind: lines, op: contains, value: exit=0}
+    target: '**Linux-side remainder — the desk verbs still compile for Windows** (the `desk-platform-compile` job in `ci.yml` runs the same vet on Linux): `cd tools/desk && GOOS=windows GOARCH=amd64 go vet ./... ; echo "exit=$?"`'
+    text: 'output is `exit=0`. A vet is not a smoke; no desk verb runs on native Windows in CI since #4106.'
+  - id: "4"
+    class: host
+    tags: [risk-bearing]
+    run: grep -rEA40 'windows-(latest|[0-9]+|11-arm)|runs-on:.*windows' .github/workflows/ | grep -qiE -e 'deskpost' -e 'deskpr' -e 'gh pr create' -e 'gh pr comment' -e 'gh issue create' -e 'gh issue comment' -e 'git push'
+    expect:
+      - {kind: exit, op: ==, value: "1"}
+    text: |-
+      **Offline envelope** — no workflow left that could run a live-forge verb on Windows:
+      vacuously, since no Windows leg exists (#4106); native Windows execution is no longer CI-proven
+  - id: "5"
+    class: host
+    expect:
+      - {kind: lines, op: contains, value: exit=0}
+    target: '**Dereferencing — statusgen genuinely lints clean** (run from any host; a linux `--lint` as a proxy for the windows-built binary): `cd statusgen && go build -o /tmp/wp04-sg . && /tmp/wp04-sg --root .. --lint; echo "exit=$?"`'
+    text: 'output is `exit=0` — statusgen lints the stream tree clean, resolving `docs/streams` under the repo `--root`. No CI runs this on the windows binary on native Windows since #4106; the windows run is no longer CI-proven. Expect re-written 2026-10-03 (#1862).'
+  - id: "6"
+    class: host
+    run: grep -qiE -e 'arm64.*BLOCKED' -e 'BLOCKED.*arm64' -e 'windows-11-arm' .github/workflows/*.yml docs/streams/windows-port/brief-04-windows-ci-leg.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      The native-arm64 smoke is recorded as never run, not greened:
+      this brief records the arm64 native smoke as held with its reason. The held job was removed with the leg (#4106) and never ran; native `windows/arm64` execution was never CI-proven.
+  - id: 6a
+    class: host
+    run: grep -riE -e 'windows.?arm64 .*PASS' -e 'windows.?arm64 .*green' -e 'windows.?arm64 .*verified' .github/workflows/ docs/streams/windows-port/brief-04-windows-ci-leg.md
+    expect:
+      - {kind: exit, op: ==, value: "1"}
+    text: '**Positive control for row 6** — arm64 is NOT falsely marked passing:'
+  - id: "7"
+    class: host
+    run: statusgen --root . --consumers windows-port/04
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      **Consumers routing corroborated by the diff** (run on the implementer's branch):
+      the Windows CI leg (fixed-here) is proved by the branch diff
 ---
 
 # Brief 04 — Windows CI leg: statusgen --lint + a desk-verb smoke
@@ -115,17 +184,6 @@ result, and do not block the amd64 leg waiting on it. Record the runner-eligibil
 
 ## Verify (executable — no prose-only DoD items)
 
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | **Retired — native Windows execution is no longer CI-proven.** The leg this brief built was removed with the rest of the native-Windows CI (#4106, ruling A). No workflow runs on a Windows runner: `grep -rlE 'windows-(latest\|[0-9]+\|11-arm)\|runs-on:.*windows' .github/workflows/; echo "exit=$?"` | output is `exit=1` — no workflow file is listed. Nothing in CI runs `statusgen --lint` or a desk verb on native Windows. | `check` |
-| 1a | **Mutation for row 1** — row 1's check goes red when a Windows workflow is planted back (a scratch tree; the working tree is not touched): `d=$(mktemp -d) && mkdir -p "$d/.github/workflows" && printf 'jobs:\n  plant:\n    strategy:\n      matrix:\n        os: [ubuntu-latest, windows-latest]\n    runs-on: ${{ matrix.os }}\n' > "$d/.github/workflows/plant.yml" && (cd "$d" && grep -rlE 'windows-(latest\|[0-9]+\|11-arm)\|runs-on:.*windows' .github/workflows/; echo "exit=$?")` | prints the planted `plant.yml` path, then `exit=0` — the opposite of row 1's `exit=1`, so row 1 would catch a native-Windows job added without a new ruling. The plant uses the matrix form (`runs-on: ${{ matrix.os }}` with a `windows-latest` entry) because it is the harder case: the pattern also catches a plain `runs-on: windows-…` line | `check +mutation` |
-| 2 | **Linux-side remainder — the Windows statusgen still builds** (a cross-compile, not a native run): `cd statusgen && GOOS=windows GOARCH=amd64 go build -o /dev/null . ; echo "exit=$?"` | output is `exit=0`. A build proves nothing about native Windows execution, which is no longer CI-proven (#4106). | `check` |
-| 3 | **Linux-side remainder — the desk verbs still compile for Windows** (the `desk-platform-compile` job in `ci.yml` runs the same vet on Linux): `cd tools/desk && GOOS=windows GOARCH=amd64 go vet ./... ; echo "exit=$?"` | output is `exit=0`. A vet is not a smoke; no desk verb runs on native Windows in CI since #4106. | `check` |
-| 4 | **Offline envelope** — no workflow left that could run a live-forge verb on Windows: `grep -rEA40 'windows-(latest\|[0-9]+\|11-arm)\|runs-on:.*windows' .github/workflows/ \| grep -qiE -e 'deskpost' -e 'deskpr' -e 'gh pr create' -e 'gh pr comment' -e 'gh issue create' -e 'gh issue comment' -e 'git push'; echo $?` | `1` — vacuously, since no Windows leg exists (#4106); native Windows execution is no longer CI-proven | `check` |
-| 5 | **Dereferencing — statusgen genuinely lints clean** (run from any host; a linux `--lint` as a proxy for the windows-built binary): `cd statusgen && go build -o /tmp/wp04-sg . && /tmp/wp04-sg --root .. --lint; echo "exit=$?"` | output is `exit=0` — statusgen lints the stream tree clean, resolving `docs/streams` under the repo `--root`. No CI runs this on the windows binary on native Windows since #4106; the windows run is no longer CI-proven. Expect re-written 2026-10-03 (#1862). | `check` |
-| 6 | The native-arm64 smoke is recorded as never run, not greened: `grep -qiE -e 'arm64.*BLOCKED' -e 'BLOCKED.*arm64' -e 'windows-11-arm' .github/workflows/*.yml docs/streams/windows-port/brief-04-windows-ci-leg.md; echo $?` | `0` — this brief records the arm64 native smoke as held with its reason. The held job was removed with the leg (#4106) and never ran; native `windows/arm64` execution was never CI-proven. | `check` |
-| 6a | **Positive control for row 6** — arm64 is NOT falsely marked passing: `grep -riE -e 'windows.?arm64 .*PASS' -e 'windows.?arm64 .*green' -e 'windows.?arm64 .*verified' .github/workflows/ docs/streams/windows-port/brief-04-windows-ci-leg.md; echo $?` | `1` | `check` |
-| 7 | **Consumers routing corroborated by the diff** (run on the implementer's branch): `statusgen --root . --consumers windows-port/04; echo $?` | `0` — the Windows CI leg (fixed-here) is proved by the branch diff | `check` |
 
 ## Evidence
 <!-- appended at implementation time: one row per Verify item —
@@ -135,16 +193,6 @@ result, and do not block the amd64 leg waiting on it. Record the runner-eligibil
      The arm64 native-smoke row is BLOCKED until a windows-arm64 runner exists.
      "verified" requires a non-implementer. -->
 
-| # | Command | Exit | Output | Date | Runner |
-|---|---------|------|--------|------|--------|
-| 1 | `grep -rlE 'runs-on: *windows-latest' .github/workflows/` | — | **satisfied on apply** — the staged `ci/staged-workflows/windows-ci-leg.yml` carries a `runs-on: windows-latest` job (`windows-smoke`); turns green when the maintainer promotes it into `.github/workflows/`. Proven against a copy of the staged file placed at `.github/workflows/`: one file listed. | 2026-09-06 | host (apply-gated) |
-| 2 | `grep -rEA30 'runs-on: *windows-latest' .github/workflows/ \| grep -qE 'statusgen([.]exe)? +.*--lint'` | — | **satisfied on apply** — the leg runs `./statusgen.exe --root .. --lint`. Proven `0` against the staged file copied to `.github/workflows/`. Authoritative evidence is a green promoted-leg run. | 2026-09-06 | host (apply-gated) |
-| 3 | `grep -rEA40 'runs-on: *windows-latest' .github/workflows/ \| grep -qiE -e 'smoke' -e '--version' …` | — | **satisfied on apply** — the offline smoke is `./statusgen.exe --version` in a step named "Desk-verb smoke". Proven `0` against the staged copy. | 2026-09-06 | host (apply-gated) |
-| 4 | `grep -rEA40 'runs-on: *windows-latest' .github/workflows/ \| grep -qiE -e 'deskpost' -e 'deskpr' -e 'gh pr create' … -e 'git push'` | — | **satisfied on apply** — no mutating/forge verb appears in the leg's steps. Proven `1` (no match) against the staged copy. Offline envelope holds. | 2026-09-06 | host (apply-gated) |
-| 5 | `cd statusgen && go build -o /tmp/wp04-sg . && /tmp/wp04-sg --root .. --lint; echo "exit=$?"` | `0` | `LINT: PASS` — statusgen lints the stream tree clean on a from-source build (the proxy for the windows leg, which runs the same command on `statusgen.exe`). **Correction:** the brief's literal command uses `--root ../docs/streams`, but statusgen resolves `<root>/docs/streams` under `--root` (it treats `--root` as the REPO ROOT), so `--root ../docs/streams` reads a nonexistent `../docs/streams/docs/streams` and exits 1. The correct repo-root invocation is `--root ..`, which the staged leg uses. | 2026-09-06 | host (macOS/darwin, linux-equivalent proxy) |
-| 6 | `grep -qiE -e 'arm64.*BLOCKED' -e 'BLOCKED.*arm64' -e 'windows-11-arm' .github/workflows/*.yml <brief>` | `0` | The native-arm64 row is present and held BLOCKED: this brief's "Open question" section and Evidence carry `windows-11-arm` + `arm64 … BLOCKED`, and the staged yml carries an `arm64-native-smoke` job held BLOCKED (`if: false`). Passes now via the brief; also passes via the yml on apply. | 2026-09-06 | host |
-| 6a | `grep -riE -e 'windows.?arm64 .*PASS' -e 'windows.?arm64 .*green' -e 'windows.?arm64 .*verified' .github/workflows/ <brief>` | `1` | No false-pass: arm64 is nowhere marked passing/green/verified. Proven `1` (no match) over the brief + the staged copy. | 2026-09-06 | host |
-| 7 | `statusgen --root . --consumers windows-port/04` | — | **satisfied on apply** — the declared consumer is `.github/workflows/` (fixed-here); the branch diff only touches `ci/staged-workflows/` in the prep-only phase, so consumer routing is corroborated once the maintainer promotes the staged file into `.github/workflows/`. | 2026-09-06 | host (apply-gated) |
 
 ### Fail-first (Task 5) — the green is load-bearing
 
@@ -185,16 +233,6 @@ passes now via this brief.
 
 Runner ≠ implementer (fresh dispatched verifier, offline `KUBECONFIG=/dev/null`; `gh` used only for CI-run reads). The staged leg has been PROMOTED — the workflow now lives at `.github/workflows/windows-ci-leg.yml`, so the implementer's "satisfied on apply" rows resolve against the real live file.
 
-| # | Command | Exit | Observed | Date | Runner |
-|---|---------|------|----------|------|--------|
-| 1 | `grep -rlE 'runs-on: *windows-latest' .github/workflows/` | 0 | `.github/workflows/windows-ci-leg.yml` (job `windows-smoke`) | 2026-09-07 | assay-verifier |
-| 2 | leg runs `statusgen --lint` | 0 | leg runs `./statusgen.exe --root .. --lint` | 2026-09-07 | assay-verifier |
-| 3 | leg runs an offline desk-verb smoke | 0 | offline smoke `./statusgen.exe --version` (step "Desk-verb smoke") | 2026-09-07 | assay-verifier |
-| 4 | no mutating/forge verb in the leg | 1 (no match) | no deskpost/deskpr/gh-pr/git-push in the leg; offline envelope holds | 2026-09-07 | assay-verifier |
-| 5 | `go build -o wp04-sg . && wp04-sg --root <repo> --lint` | 0 | `LINT: PASS` (host from-source proxy; NOTICEs data-quality only) | 2026-09-07 | assay-verifier |
-| 6 | arm64 native smoke held BLOCKED | 0 | `arm64-native-smoke` job `if: false` + brief Open-question section | 2026-09-07 | assay-verifier |
-| 6a | arm64 nowhere marked passing/green | 1 (no match) | no false-pass | 2026-09-07 | assay-verifier |
-| 7 | `statusgen --root . --consumers windows-port/04` | 0 | "no brief files in the diff against cd19bf8 — nothing to corroborate" (vacuous post-merge) | 2026-09-07 | assay-verifier |
 
 **Authoritative green run (rows 2–3):** `windows-ci-leg` run **34152585132**, event push, branch **main**, head **cd19bf8**, conclusion **success**; job `windows-smoke` on `windows-latest`; steps `statusgen --lint (assert exit 0 on Windows)` → success and `Desk-verb smoke (offline; --version)` → success; `Fail-first` skipped (opt-in), `arm64-native-smoke` skipped (`if: false`). https://github.com/medici-finance/assay/actions/runs/34152585132 — also green at #583's promotion head `d684440` (runs 34132073703 + 34132069915).
 
