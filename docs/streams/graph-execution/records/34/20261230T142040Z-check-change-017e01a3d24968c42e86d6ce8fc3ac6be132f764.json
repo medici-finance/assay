@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "graph-execution/34",
+  "at": "2026-12-30T14:20:40.388863Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "12",
+    "old": "5be519820e7754a83923adc81bdf7012955b6926",
+    "new": "ec869f0f336471e7503729c5865ba316057e1b1a",
+    "why": "The text says that exit 3 means \"could not check\", because yaml or jsonschema isn't installed or an example is missing. The condition did not say it, so that exit counted as a failure. The command also ended with 3 on every crash, so a missing or broken schema would have read as \"could not check\" too. It ends with 5 there now, which is a failure."
+  }
+}
