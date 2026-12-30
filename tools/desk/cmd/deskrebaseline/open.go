@@ -237,6 +237,9 @@ func openRebaselinePR(root, repo string, lb loadedBrief, row verifyRow, f RowFac
 	if code != deskkit.ExitOK {
 		return code
 	}
+	if row.Check != nil {
+		return openTyped(root, rel, lb, row, f, cls)
+	}
 	newCommand, newExpect, changed := computeNewRow(root, row, f, cls)
 	if !changed {
 		fmt.Fprintf(stderr, "deskrebaseline: %s classified safe but no concrete row edit could be computed — refusing rather than committing a no-op\n", cls.Verdict)
@@ -270,7 +273,7 @@ func openRebaselinePR(root, repo string, lb loadedBrief, row verifyRow, f RowFac
 		return deskkit.ExitUnverifiable
 	}
 
-	body, err := writePRBody(stream, nn, row.Num, cls, f, oldLine, newLine, evidenceDate(lb.Content))
+	body, err := writePRBody(stream, nn, row.Num, cls, f, oldLine, newLine, evidenceDate(lb.Content), "")
 	if err != nil {
 		fmt.Fprintf(stderr, "deskrebaseline: %v\n", err)
 		return deskkit.ExitUnverifiable
@@ -285,7 +288,7 @@ func openRebaselinePR(root, repo string, lb loadedBrief, row verifyRow, f RowFac
 // the original Evidence date, the old and new row, the intactness evidence, and the Brief:
 // trailer. It carries no path off this machine and no private identifier — the brief slug and
 // the two row lines only — so it passes the public-repo self-containment scan deskpr runs.
-func writePRBody(stream, nn string, row int, cls Classification, f RowFacts, oldLine, newLine, evDate string) (string, error) {
+func writePRBody(stream, nn string, row int, cls Classification, f RowFacts, oldLine, newLine, evDate, approve string) (string, error) {
 	tmp, err := os.CreateTemp("", "rebaseline-body.*.md")
 	if err != nil {
 		return "", fmt.Errorf("could not mint PR body file: %w", err)
@@ -296,8 +299,12 @@ func writePRBody(stream, nn string, row int, cls Classification, f RowFacts, old
 	fmt.Fprintf(&b, "- Original Evidence date: %s\n", evDate)
 	fmt.Fprintf(&b, "- Classification: `%s` — %s\n\n", cls.Verdict, cls.Reason)
 	fmt.Fprintf(&b, "## Row change\n\n")
-	fmt.Fprintf(&b, "Old:\n\n    %s\n\n", oldLine)
-	fmt.Fprintf(&b, "New:\n\n    %s\n\n", newLine)
+	indent := strings.NewReplacer("\n", "\n    ")
+	fmt.Fprintf(&b, "Old:\n\n    %s\n\n", indent.Replace(oldLine))
+	fmt.Fprintf(&b, "New:\n\n    %s\n\n", indent.Replace(newLine))
+	if approve != "" {
+		fmt.Fprintf(&b, "The gate holds this change until an account that neither made it nor wrote the delivery comments on the sign-off card or the decision issue:\n\n    %s\n\n", indent.Replace(approve))
+	}
 	fmt.Fprintf(&b, "## Intactness evidence\n\n")
 	if f.PathRef != "" && f.RenameHop != "" {
 		fmt.Fprintf(&b, "- Pinned path `%s` moved by a single rename hop to `%s` (git rename detection).\n", f.PathRef, f.RenameHop)

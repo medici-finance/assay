@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -103,6 +104,27 @@ func TestReadCredentialFile(t *testing.T) {
 		}
 		if _, err := ReadCredentialFile("F", wide); err == nil {
 			t.Error("a group/world-readable credential file was accepted")
+		}
+	}
+}
+
+// A page with room left is not the last one while the forge names another.
+func TestLabelsFollowTheNextPage(t *testing.T) {
+	for header, value := range map[string]string{"Link": `<https://example.invalid/?page=2>; rel="next"`, "X-Next-Page": "2"} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Query().Get("page") == "1" {
+				w.Header().Set(header, value)
+			}
+			_, _ = w.Write([]byte(`[{"name":"x"}]`))
+		}))
+		tr, err := NewHTTPTransport("gitlab", srv.URL, srv.Client(), "s3cret-example")
+		if err != nil {
+			t.Fatal(err)
+		}
+		names, err := listPages(func(page int) (Response, error) { return tr.Do("GET", "/labels?page="+strconv.Itoa(page), nil) })
+		srv.Close()
+		if err != nil || len(names) != 2 {
+			t.Errorf("%s: %d labels of two pages, %v", header, len(names), err)
 		}
 	}
 }

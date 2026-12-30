@@ -9,12 +9,14 @@
   "result": [
     {
       "SHA": "ccc333",
+      "Message": "",
       "CommittedDate": "2026-09-02T10:00:00Z",
       "AuthorLogin": "",
       "CommitterLogin": ""
     },
     {
       "SHA": "bbb222",
+      "Message": "",
       "CommittedDate": "2026-09-01T10:00:00Z",
       "AuthorLogin": "",
       "CommitterLogin": ""

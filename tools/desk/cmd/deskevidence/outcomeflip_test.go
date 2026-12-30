@@ -4,9 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"testing"
 
@@ -23,12 +21,10 @@ func TestOutcomeRecordWithVerifiedFlip(t *testing.T) {
 		{name: "record and row in one write"},
 		{name: "dry run", dryRun: true},
 		{name: "dry run on gated main", dryRun: true, gated: true},
-		{name: "mixed conditional write"},
-		{name: "mixed missing host binding", refusal: "latest PASS must name exactly the admitted"},
-		{name: "wrong observation", refusal: "candidate outcome record source_sha"},
-		{name: "different attestation", refusal: "latest PASS must name exactly the admitted"},
-		{name: "newer blocked record", refusal: "candidate outcome record is not the latest"},
-		{name: "human gate", refusal: "gate is human"},
+		{name: "wrong observation", refusal: "source_sha is the admitted source"},
+		{name: "different attestation", refusal: "names this dispatch's attestation and no other"},
+		{name: "newer blocked record", refusal: "its latest run is not at"},
+		{name: "human gate", refusal: "no human ruling"},
 		{name: "head moved", refusal: "head moved"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -42,12 +38,7 @@ func TestOutcomeRecordWithVerifiedFlip(t *testing.T) {
 				// regression: dry-run before gateMain — previewed, never refused by the gate.
 				t.Setenv("VERIFIER_MAIN_OK", "")
 			}
-			mixed := strings.HasPrefix(tc.name, "mixed ")
-			var extra []string
-			if mixed {
-				extra = []string{"| 2 | `echo example` | exit 0 |"}
-			}
-			root, source, head, files := landedFixtureRow(t, false, "true", func(string) string { return "pass exit=0" }, extra...)
+			root, source, head, files := landedFixtureRow(t, false, "true", func(string) string { return "pass exit=0" })
 			const brief = "docs/streams/vf/brief-01-check.md"
 			const readme = "docs/streams/vf/README.md"
 			receipt := deskkit.VerifierReceipt{
@@ -68,11 +59,7 @@ func TestOutcomeRecordWithVerifiedFlip(t *testing.T) {
 			if tc.name == "different attestation" {
 				binding = strings.Replace(binding, "#41", "#42", 1)
 			}
-			if mixed {
-				files[brief] = mixedOutcomeBrief(t, files[brief], receipt, tc.name == "mixed missing host binding")
-			} else {
-				files[brief] = strings.Replace(files[brief], "**VERIFY: PASS**", binding+"\n\n**VERIFY: PASS**", 1)
-			}
+			files[brief] = strings.Replace(files[brief], "**VERIFY: PASS**", binding+"\n\n**VERIFY: PASS**", 1)
 			if tc.name == "different attestation" {
 				// The admitted marker exists in Evidence, outside the selected PASS.
 				files[brief] = strings.Replace(files[brief], "\n\n## Review", "\n\n"+receipt.EvidenceBinding()+"\n\n## Review", 1)
@@ -92,7 +79,7 @@ func TestOutcomeRecordWithVerifiedFlip(t *testing.T) {
 			}
 			flGit(t, root, "add", "--", readme, brief)
 			if tc.name == "newer blocked record" {
-				raw := []byte(fmt.Sprintf(`{"brief":"vf/01","ts":"2026-09-22T03:01:00Z","outcome":"blocked","sha":%q,"source_sha":%q}`, head, source))
+				raw := []byte(fmt.Sprintf(`{"brief":"vf/01","ts":"2026-09-22T03:01:00Z","outcome":"blocked","sha":%q,"source_sha":%q}`, head, strings.Repeat("0", 39)+"1"))
 				name, err := deskkit.RecordName(raw)
 				if err != nil {
 					t.Fatal(err)
@@ -172,33 +159,26 @@ func TestOutcomeRecordWithVerifiedFlip(t *testing.T) {
 	}
 }
 
-// mixedOutcomeBrief adds the closed container block for row 2 to the landed
-// host witness for row 1. Both bind the dispatch receipt checked by the writer.
-func mixedOutcomeBrief(t *testing.T, body string, receipt deskkit.VerifierReceipt, omitHostBinding bool) string {
-	t.Helper()
-	_, evidence, ok := strings.Cut(body, "## Evidence\n")
-	if !ok {
-		t.Fatal("missing fixture Evidence")
+// The run whose verdict stands last must be this dispatch's own, and a PASS.
+func TestPassOf(t *testing.T) {
+	const mine, other = "Verification-Attestation: mine", "Verification-Attestation: other"
+	for _, c := range []struct {
+		evidence string
+		want     bool
+	}{
+		{mine + "\n\n**VERIFY: PASS**", true},
+		{other + "\n\n**VERIFY: FAIL**\n\n" + mine + "\n\n**VERIFY: PASS**", true},
+		{other + "\n\n**VERIFY: PASS**\n\n" + mine, false},
+		{mine + "\n" + other + "\n\n**VERIFY: PASS**", false},
+		{mine + "\n\n**VERIFY: PASS**\n\n" + other + "\n\n**VERIFY: PASS**", false},
+		{mine + "\n\n**VERIFY: PASS**\n\n**VERIFY: BLOCKED**", false},
+		{mine + "\n\n**VERIFY: FAIL**", false},
+		{"**VERIFY: PASS**", false},
+		{"```\n" + mine + "\n```\n**VERIFY: PASS**", false},
+		{"", false},
+	} {
+		if got := passOf([]byte("# B\n\n"+mine+"\n\n## Evidence\n"+c.evidence+"\n\n## Review\nVERIFY: PASS\n"), mine); got != c.want {
+			t.Errorf("%v for\n%s", got, c.evidence)
+		}
 	}
-	original, _, _ := strings.Cut(strings.TrimSpace(evidence), "\n\n**VERIFY: PASS**")
-	host := strings.Replace(original, "|---|---|---|---|---|---|", "|---|---------|--------|--------|------|--------|", 1)
-	header, sepRows, _ := strings.Cut(host, "\n")
-	sep, row, _ := strings.Cut(sepRows, "\n")
-	row = strings.NewReplacer("| 1 | `true` |", "| 2 | `echo example` |", "pass exit=0", "pass exit=0 sandbox=container-netns").Replace(row)
-	tree := "sha256:" + strings.Repeat("d", 64)
-	binding := receipt.EvidenceBinding()
-	span := strings.Join([]string{header, sep, row, "Tree-Digest: " + tree, "Container-Image: sha256:" + strings.Repeat("c", 64), binding}, "\n")
-	// Ask the installed statusgen built by the test for the immutable span's
-	// actual digest. A draft bracket with an empty digest must report mismatch.
-	draft := writeRepoFile(t, "witness.md", span+"\nAdmission-Bracket: witness=none\n")
-	out, err := exec.Command("statusgen", "verifyrun", "--bracket-digest", "--witness", draft).CombinedOutput()
-	digest := regexp.MustCompile(` witness=(sha256:[a-f0-9]{64}) recorded=none verdict=mismatch`).FindSubmatch(out)
-	if err == nil || len(digest) != 2 {
-		t.Fatalf("no digest for the fixture span: %v %s", err, out)
-	}
-	bracket := fmt.Sprintf("Admission-Bracket: run=%s source=%s tree=%s witness=%s opened=2026-09-22T01:00:00Z closed=2026-09-22T01:01:00Z before=receipt after=check-verifier", receipt.Binding.Run, receipt.Binding.Source, tree, digest[1])
-	if !omitHostBinding {
-		host += "\n" + binding
-	}
-	return strings.Replace(body, original+"\n\n**VERIFY: PASS**", host+"\n\n"+span+"\n"+bracket+"\n\n**VERIFY: PASS**", 1)
 }

@@ -2,6 +2,7 @@ package deskkit
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 )
@@ -224,5 +225,101 @@ func TestDecodeMergeReqsAssayMain(t *testing.T) {
 	}
 	if u := m.Unmet(); len(u) != 0 || len(m.Required) != 3 {
 		t.Errorf("unmet = %q required = %v, want nothing unmet and three required checks", u, m.Required)
+	}
+}
+
+// pushWire answers readerPushQuery: login reads, and rule is the base branch's classic rule.
+func pushWire(t *testing.T, login string, rule any) string {
+	t.Helper()
+	b, err := json.Marshal(map[string]any{"data": map[string]any{"viewer": map[string]any{"login": login},
+		"repository": map[string]any{"pullRequest": map[string]any{"baseRef": map[string]any{"branchProtectionRule": rule}}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func pushRule(total int, actors ...any) map[string]any {
+	nodes := []any{}
+	for _, a := range actors {
+		nodes = append(nodes, map[string]any{"actor": a})
+	}
+	return map[string]any{"restrictsPushes": true, "pushAllowances": map[string]any{"totalCount": total, "nodes": nodes}}
+}
+
+// readReqs runs ReadMergeRequirements against scripted answers, an "ERR" answer failing the
+// request, and returns the queries it sent.
+func readReqs(t *testing.T, answers ...string) (*MergeRequirements, []string, error) {
+	t.Helper()
+	var sent []string
+	m, err := ReadMergeRequirements(func(body, out any) error {
+		in := body.(map[string]any)
+		vars := in["variables"].(map[string]any)
+		if vars["owner"] != "o" || vars["name"] != "r" || vars["number"] != 7 {
+			t.Errorf("variables = %v", vars)
+		}
+		sent = append(sent, in["query"].(string))
+		a := answers[len(sent)-1]
+		if a == "ERR" {
+			return errors.New("HTTP 502\nmore")
+		}
+		*out.(*json.RawMessage) = json.RawMessage(a)
+		return nil
+	}, "o", "r", 7)
+	return m, sent, err
+}
+
+// The push restriction reads as closed only on a whole list that does not name the reading App;
+// every gap in the answer leaves it unread with a reason, and none fails the requirement read.
+func TestReadReaderPush(t *testing.T) {
+	const me = "assay-reviewer-app[bot]"
+	app := func(slug string) any { return map[string]any{"__typename": "App", "slug": slug} }
+	user := map[string]any{"__typename": "User"}
+	met := string(mrWire(t, "MERGEABLE", "APPROVED", nil, nil))
+	for name, c := range map[string]struct {
+		answer string
+		want   ReaderPush
+		why    string
+	}{
+		"not on the list":        {pushWire(t, me, pushRule(2, user, app("another-app"))), ReaderPushClosed, ""},
+		"nobody on the list":     {pushWire(t, me, pushRule(0)), ReaderPushClosed, ""},
+		"on the list":            {pushWire(t, me, pushRule(2, user, app("Assay-Reviewer-App"))), ReaderPushOpen, ""},
+		"no push restriction":    {pushWire(t, me, map[string]any{"restrictsPushes": false}), ReaderPushOpen, ""},
+		"no rule shown":          {pushWire(t, me, nil), ReaderPushUnread, "no branch protection"},
+		"restriction not served": {pushWire(t, me, map[string]any{}), ReaderPushUnread, "no branch protection"},
+		"list not served":        {pushWire(t, me, map[string]any{"restrictsPushes": true}), ReaderPushUnread, "not returned whole"},
+		"list cut short":         {pushWire(t, me, pushRule(101, app("another-app"))), ReaderPushUnread, "not returned whole"},
+		"hidden entry":           {pushWire(t, me, pushRule(1, nil)), ReaderPushUnread, "cannot see"},
+		"App without a name":     {pushWire(t, me, pushRule(1, app(""))), ReaderPushUnread, "cannot see"},
+		"a person reads":         {pushWire(t, "someone", pushRule(1, app("another-app"))), ReaderPushUnread, "not known to be an App"},
+		"no reader named":        {pushWire(t, "", pushRule(1, app("another-app"))), ReaderPushUnread, "not known to be an App"},
+		"a refused field": {strings.Replace(pushWire(t, me, pushRule(0)), "{", `{"errors":[{"message":"Resource not accessible"}],`, 1),
+			ReaderPushUnread, "Resource not accessible"},
+		"not JSON":       {"<html>", ReaderPushUnread, "could not be decoded"},
+		"request failed": {"ERR", ReaderPushUnread, "HTTP 502"},
+	} {
+		m, sent, err := readReqs(t, met, c.answer)
+		if err != nil || len(m.Unmet()) != 0 || len(sent) != 2 {
+			t.Errorf("%s: err=%v unmet=%v requests=%d, want the met requirements after two requests", name, err, m.Unmet(), len(sent))
+			continue
+		}
+		if m.Push != c.want || !strings.Contains(m.PushUnread, c.why) || (c.why == "") != (m.PushUnread == "") ||
+			strings.Contains(m.PushUnread, "\n") {
+			t.Errorf("%s: push=%q why=%q, want %q %q", name, m.Push, m.PushUnread, c.want, c.why)
+		}
+	}
+}
+
+// The push restriction is read only for a change whose every requirement is met, and the
+// requirement read's own failure is still an error.
+func TestReadReqsOneRequestUnlessMet(t *testing.T) {
+	m, sent, err := readReqs(t, string(mrWire(t, "MERGEABLE", "REVIEW_REQUIRED", nil, nil)))
+	if err != nil || len(m.Unmet()) != 1 || m.Push != ReaderPushUnread || len(sent) != 1 {
+		t.Errorf("m=%+v err=%v requests=%d, want the unmet review after ONE request", m, err, len(sent))
+	}
+	for _, a := range []string{"ERR", `{"errors":[{"message":"boom"}]}`} {
+		if m, sent, err := readReqs(t, a); err == nil || m != nil || len(sent) != 1 {
+			t.Errorf("%s: m=%+v err=%v requests=%d, want an error after ONE request", a, m, err, len(sent))
+		}
 	}
 }

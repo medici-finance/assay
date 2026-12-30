@@ -32,6 +32,67 @@ consumers:
   - "service bridge: follow-up delivery-profiles/04"
   - "qualification runner: follow-up delivery-profiles/06"
   - "cell-api/02 service placement: out-of-scope (producer retains migration ownership; checkpoint actual host paths before adding lifecycle glue)"
+files:
+    - tools/desk/internal/cellapi/deliveryprofile/
+    - tools/desk/cmd/deskd/
+    - tools/desk/testdata/cellapi/deliveryprofiles/
+    - tools/desk/go.mod
+    - tools/desk/go.sum
+    - docs/delivery-profiles.md
+    - changelog/delivery-profiles-03.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestProfileLifecycle$'' ./internal/cellapi/deliveryprofile/... > "$out" && grep -F -- ''--- PASS: TestProfileLifecycle '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and named PASS. Real host lifecycle starts/resets/stops disposable fixtures; partial-start and interrupt cases leave no owned running resource.
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestProfileContain$'' ./internal/cellapi/deliveryprofile/... > "$out" && grep -F -- ''--- PASS: TestProfileContain '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and named PASS. With outer validator bypassed, remote dial/ambient credential attempt is refused at actual I/O boundary; sentinel files survive.
+  - id: "3"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestProfileHost$'' ./cmd/deskd/... > "$out" && grep -F -- ''--- PASS: TestProfileHost '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and named PASS. Actual host entrypoint requires opt-in; ordinary startup contract unchanged; repeated teardown and unowned-process negative controls pass.
+  - id: "4"
+    class: ci
+    tags: [dereference]
+    run: statusgen --root . --consumers --brief delivery-profiles/03
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^summary: [1-9][0-9]* corroborated, 0 disproved, [0-9]+ unchecked, 0 brief\(s\) claiming nothing$'}
+      - {kind: exit, op: unknown, value: "2"}
+    text: pre-merge only; exit 0 at implementation diff; actual edited consumers corroborate routing. Out-of-scope rationale remains a reviewer judgment.
+    unmatched:
+      - Whether each out-of-scope reason holds (reviewer).
+      - 'Entries whose site is prose, not a path, always print UNCHECKED; the reviewer checks them: service bridge, qualification runner.'
+      - The tool prints UNCHECKED for every entry the branch leaves word for word, so the change must reword at least one entry with a path (for example to `fixed-here`), or this fails; a branch that does not touch the brief file gets exit 2.
+      - 'Runs on the implementation branch only: once the brief is merged there is nothing left to compare with `origin/main` and it answers could not check (exit 2), so from then on it must name the merge with `--delivery <merge commit> --base <its first parent>`.'
+  - id: "5"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestProfileOrdinaryDeny$'' ./internal/cellapi/... > "$out" && grep -F -- ''--- PASS: TestProfileOrdinaryDeny '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and named PASS. Ordinary-mode production mux refuses profile routes and profile-audience credential, with a positive opt-in-profile control; planted ordinary-mode acceptance fails.
+  - id: "6"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestProfilePrincipalFence$'' ./internal/cellapi/... > "$out" && grep -F -- ''--- PASS: TestProfilePrincipalFence '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'and named PASS. Bypass ingress and directly exercise lower store/claim/effect admission: synthetic principal cannot read or mutate non-profile cells/claims/stores; counters show zero access and scoped disposable positive control succeeds.'
+  - id: F2
+    class: model
+    target: 'Does check 5 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 5: planted ordinary-mode acceptance fails. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 03 — Build the isolated local profile lifecycle in the existing service host
@@ -100,14 +161,6 @@ must exercise the production seam and fail under the specified wrong-but-plausib
 mutation. Implement executable mutation recipes under the selected module's testdata,
 record actual commands/digests and restore each mutation before the next check.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow +mutation | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestProfileLifecycle$' ./internal/cellapi/deliveryprofile/... > "$out" && grep -F -- '--- PASS: TestProfileLifecycle ' "$out")` | exit 0 and named PASS. Real host lifecycle starts/resets/stops disposable fixtures; partial-start and interrupt cases leave no owned running resource. |
-| 2 | check:ci +flow +mutation | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestProfileContain$' ./internal/cellapi/deliveryprofile/... > "$out" && grep -F -- '--- PASS: TestProfileContain ' "$out")` | exit 0 and named PASS. With outer validator bypassed, remote dial/ambient credential attempt is refused at actual I/O boundary; sentinel files survive. |
-| 3 | check:ci +flow +mutation | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestProfileHost$' ./cmd/deskd/... > "$out" && grep -F -- '--- PASS: TestProfileHost ' "$out")` | exit 0 and named PASS. Actual host entrypoint requires opt-in; ordinary startup contract unchanged; repeated teardown and unowned-process negative controls pass. |
-| 4 | check:ci +dereference | `statusgen --root . --consumers --brief delivery-profiles/03` | pre-merge only; exit 0 at implementation diff; actual edited consumers corroborate routing. Out-of-scope rationale remains a reviewer judgment. |
-| 5 | check:ci +flow +mutation | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestProfileOrdinaryDeny$' ./internal/cellapi/... > "$out" && grep -F -- '--- PASS: TestProfileOrdinaryDeny ' "$out")` | exit 0 and named PASS. Ordinary-mode production mux refuses profile routes and profile-audience credential, with a positive opt-in-profile control; planted ordinary-mode acceptance fails. |
-| 6 | check:ci +flow +mutation | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestProfilePrincipalFence$' ./internal/cellapi/... > "$out" && grep -F -- '--- PASS: TestProfilePrincipalFence ' "$out")` | exit 0 and named PASS. Bypass ingress and directly exercise lower store/claim/effect admission: synthetic principal cannot read or mutate non-profile cells/claims/stores; counters show zero access and scoped disposable positive control succeeds. |
 
 Coordination: /03 owns `tools/desk/internal/cellapi/deliveryprofile/` lifecycle setup; /04 owns the host-to-supervisor bridge. Checkpoint the common package/interface with the other worker before editing; do not dispatch both into shared package changes without an agreed serialization.
 

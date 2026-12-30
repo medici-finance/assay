@@ -21,7 +21,7 @@ func landedSubstrate(brief string) SubstrateReport {
 		Brief:  brief,
 		Status: "done",
 		Source: askassay.Source{
-			Cmd: "statusgen --root <root> --json", Probe: "the status field of the brief entry",
+			Cmd: "statusgen export --root <root>", Probe: "the status field of the brief entry",
 			Window: "the working tree at <sha>", Limit: "none on rows — every brief file is walked",
 		},
 		Stamp: testStamp(),

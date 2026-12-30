@@ -1,3 +1,7 @@
+---
+status: draft
+---
+
 # Desk-process improvement — future-state amendment
 
 **Status:** draft — proposal of 2026-10-17. Adds a reviewable capability delta to the current future

@@ -1,0 +1,9 @@
+# Shows that the network plugin does what the policies say. It changes nothing else, and
+# it is thrown away afterwards:
+#   kubectl delete namespace verify-probe --ignore-not-found
+#   kubectl apply -k deploy/probe
+#   verifyctl preflight
+# Set the image to a runner image, and the targets to the controller's -probe-targets.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources: [probe.yaml]

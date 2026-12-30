@@ -40,6 +40,84 @@ consumers:
   - "docs/contributor-trust.md: fixed-here (this change lands the provenance-card hop — the published model gains its contributor-facing entry point into what a submission is measured on)"
   - "SECURITY.md: out-of-scope (the reporting path is unchanged; the new sections link to it rather than restating it, since a second copy of a security contact is the copy that goes stale)"
 version: 2
+files:
+    - CONTRIBUTING.md
+    - .github/PULL_REQUEST_TEMPLATE.md
+    - docs/contributor-trust.md
+    - changelog/contributor-trust-docs.md
+checks:
+  - id: "1"
+    class: host
+    run: test -f .github/PULL_REQUEST_TEMPLATE.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: host
+    run: grep -n -i 'how you verified' .github/PULL_REQUEST_TEMPLATE.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: at least one matching line
+  - id: "3"
+    class: host
+    run: grep -n -i 'automated' .github/PULL_REQUEST_TEMPLATE.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: at least one matching line (the assistance-disclosure field)
+  - id: "4"
+    class: host
+    run: grep -n -i 'provenance' CONTRIBUTING.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: at least one matching line
+  - id: "5"
+    class: host
+    tags: [neighbour]
+    run: grep -n -i 'advisory' CONTRIBUTING.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: at least one matching line (the existing guidelines are still described as advisory)
+  - id: "6"
+    class: host
+    tags: [dereference]
+    run: grep -n -i 'not published' CONTRIBUTING.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: at least one matching line (the disclosure boundary is stated to the contributor, not only in the design record)
+  - id: "7"
+    class: host
+    run: grep -n 'changelog' CONTRIBUTING.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: at least one matching line (the fork proxy is explained from the contributor's side)
+  - id: "8"
+    class: host
+    run: git -C . grep -n -i -e assay-desk-app -e assay-worker-app -e assay-reviewer-app -- CONTRIBUTING.md .github/PULL_REQUEST_TEMPLATE.md docs/contributor-trust.md
+    expect:
+      - {kind: exit, op: ==, value: "1"}
+    text: no matching line (contributor-facing pages name no internal automation identity)
+  - id: "9"
+    class: host
+    tags: [neighbour]
+    run: grep -n -i 'SECURITY.md' CONTRIBUTING.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: at least one matching line (the reporting path is linked, not restated)
+  - id: "10"
+    class: host
+    tags: [flow]
+    run: grep -n -i 'contributor-trust' CONTRIBUTING.md && grep -n -i 'provenance' docs/contributor-trust.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: at least one matching line from each (the contributor's path runs `CONTRIBUTING.md` to the published model to the description of what the provenance comment measures, and every hop exists)
+  - id: "11"
+    class: host
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && statusgen --root . --consumers --brief assay:assay:contributor-trust:06 --delivery a5c8286832514bf1e1ce2dad552612389bbc02b1 --base 7e5f189e36e774a13925beb3ab85e7ed8c6720b4 > "$o" && cat "$o" && grep -Fxq ''summary: 3 corroborated, 0 disproved, 1 unchecked, 0 brief(s) claiming nothing'' "$o")'
+    expect:
+      - {kind: stdout, op: excludes, value: DISPROVED}
+      - {kind: stdout, op: excludes, value: COULD-NOT-CHECK}
+      - {kind: stdout, op: contains, value: corroborated}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output does not contain `DISPROVED`; output does not contain `COULD-NOT-CHECK`; output contains `corroborated` (the fully-qualified key is required — the short `<stream>/<NN>` form answers `no brief-v1 file` and exits 2, so it can never corroborate anything)
 ---
 
 # Brief 06 — Contributor-facing documents
@@ -139,19 +217,6 @@ This table gates PRESENCE — that the required statements and sections exist an
 disclosure boundary holds. It does not gate whether the prose reads well or lands kindly;
 that is the review gate's judgement.
 
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `test -f .github/PULL_REQUEST_TEMPLATE.md` | exit 0 | check |
-| 2 | `grep -n -i 'how you verified' .github/PULL_REQUEST_TEMPLATE.md` | exit 0; at least one matching line | check |
-| 3 | `grep -n -i 'automated' .github/PULL_REQUEST_TEMPLATE.md` | exit 0; at least one matching line (the assistance-disclosure field) | check |
-| 4 | `grep -n -i 'provenance' CONTRIBUTING.md` | exit 0; at least one matching line | check |
-| 5 | `grep -n -i 'advisory' CONTRIBUTING.md` | exit 0; at least one matching line (the existing guidelines are still described as advisory) | check +neighbour |
-| 6 | `grep -n -i 'not published' CONTRIBUTING.md` | exit 0; at least one matching line (the disclosure boundary is stated to the contributor, not only in the design record) | check +dereference |
-| 7 | `grep -n 'changelog' CONTRIBUTING.md` | exit 0; at least one matching line (the fork proxy is explained from the contributor's side) | check |
-| 8 | `git -C . grep -n -i -e assay-desk-app -e assay-worker-app -e assay-reviewer-app -- CONTRIBUTING.md .github/PULL_REQUEST_TEMPLATE.md docs/contributor-trust.md` | exit 1; no matching line (contributor-facing pages name no internal automation identity) | check |
-| 9 | `grep -n -i 'SECURITY.md' CONTRIBUTING.md` | exit 0; at least one matching line (the reporting path is linked, not restated) | check +neighbour |
-| 10 | `grep -n -i 'contributor-trust' CONTRIBUTING.md && grep -n -i 'provenance' docs/contributor-trust.md` | exit 0; at least one matching line from each (the contributor's path runs `CONTRIBUTING.md` to the published model to the description of what the provenance comment measures, and every hop exists) | check +flow |
-| 11 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief assay:assay:contributor-trust:06 --delivery a5c8286832514bf1e1ce2dad552612389bbc02b1 --base 7e5f189e36e774a13925beb3ab85e7ed8c6720b4 > "$o" && cat "$o" && grep -Fxq 'summary: 3 corroborated, 0 disproved, 1 unchecked, 0 brief(s) claiming nothing' "$o")` | exit 0; output does not contain `DISPROVED`; output does not contain `COULD-NOT-CHECK`; output contains `corroborated` (the fully-qualified key is required — the short `<stream>/<NN>` form answers `no brief-v1 file` and exits 2, so it can never corroborate anything) | check |
 
 Pre-mortem to detection map. "The new section quietly describes an advisory guideline as
 enforced, so the page promises something the repository does not do" is caught by row 5. "The
@@ -188,33 +253,7 @@ the branch head. Rows 1–3, 5, 7 and 9 assert content that predates this change
 and the partial's CONTRIBUTING sections) and were green at the base; this change does not alter
 what they pin. No code, no test suite: the changed paths are markdown only.
 
-| # | Command | Expect | Observed | Date | Runner |
-|---|---------|--------|----------|------|--------|
-| 1 | `test -f .github/PULL_REQUEST_TEMPLATE.md` | exit 0 | exit 0 (present since the partial) | 2026-09-20 | glm-5.3[1m]-worker |
-| 2 | `grep -n -i 'how you verified' .github/PULL_REQUEST_TEMPLATE.md` | exit 0; ≥1 line | exit 0; line 11 `## Claims and how you verified them` (+ lines 14, 18) | 2026-09-20 | glm-5.3[1m]-worker |
-| 3 | `grep -n -i 'automated' .github/PULL_REQUEST_TEMPLATE.md` | exit 0; ≥1 line | exit 0; line 20 `## Automated assistance` | 2026-09-20 | glm-5.3[1m]-worker |
-| 4 | `grep -n -i 'provenance' CONTRIBUTING.md` | exit 0; ≥1 line | exit 0; lines 58, 70 (`provenance card`, link to `docs/contributor-provenance.md`); RED (rc=1) at base | 2026-09-20 | glm-5.3[1m]-worker |
-| 5 | `grep -n -i 'advisory' CONTRIBUTING.md` | exit 0; ≥1 line | exit 0; lines 35, 41, 44 — unchanged by this PR; the new section restates "the guidelines stay advisory" | 2026-09-20 | glm-5.3[1m]-worker |
-| 6 | `grep -n -i 'not published' CONTRIBUTING.md` | exit 0; ≥1 line | exit 0; line 78 `**Who holds which tier is not published**`; RED (rc=1) at base | 2026-09-20 | glm-5.3[1m]-worker |
-| 7 | `grep -n 'changelog' CONTRIBUTING.md` | exit 0; ≥1 line | exit 0; lines 76, 103–104 (proxy note landed by the partial; the new section links it) | 2026-09-20 | glm-5.3[1m]-worker |
-| 8 | `git -C . grep -n -i -e assay-desk-app -e assay-worker-app -e assay-reviewer-app -- CONTRIBUTING.md .github/PULL_REQUEST_TEMPLATE.md docs/contributor-trust.md` | exit 1; no match | exit 1; no line printed (also no match at base) | 2026-09-20 | glm-5.3[1m]-worker |
-| 9 | `grep -n -i 'SECURITY.md' CONTRIBUTING.md` | exit 0; ≥1 line | exit 0; line 24 (pre-existing) + line 91 (new section links it, does not restate the path) | 2026-09-20 | glm-5.3[1m]-worker |
-| 10 | `grep -n -i 'contributor-trust' CONTRIBUTING.md && grep -n -i 'provenance' docs/contributor-trust.md` | exit 0; ≥1 line each | exit 0; line 76 (link to `docs/contributor-trust.md`) and lines 69, 74 (`provenance card`, link to `contributor-provenance.md`); both halves RED (rc=1) at base | 2026-09-20 | glm-5.3[1m]-worker |
-| 11 | `statusgen --root . --consumers --brief assay:assay:contributor-trust:06` | exit 0; `corroborated`; no `DISPROVED`/`COULD-NOT-CHECK` | exit 0; `summary: 3 corroborated, 0 disproved, 1 unchecked` against merge-base `e4109205` (the unchecked entry is SECURITY.md `out-of-scope`, byte-identical to the merge-base — a reviewer judgement by design, never a pass); requires the brief file itself in the branch diff, which its Evidence edit supplies | 2026-09-20 | glm-5.3[1m]-worker |
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `test -f .github/PULL_REQUEST_TEMPLATE.md` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-20 | assay-verifier-app[bot] @ 75cc11f14233 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `grep -n -i 'how you verified' .github/PULL_REQUEST_TEMPLATE.md` | pass exit=0 sandbox=container-netns | sha256:53b118f6a842 | 2026-10-20 | assay-verifier-app[bot] @ 75cc11f14233 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `grep -n -i 'automated' .github/PULL_REQUEST_TEMPLATE.md` | pass exit=0 sandbox=container-netns | sha256:aecab1b99705 | 2026-10-20 | assay-verifier-app[bot] @ 75cc11f14233 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `grep -n -i 'provenance' CONTRIBUTING.md` | pass exit=0 sandbox=container-netns | sha256:d48a4d2609ca | 2026-10-20 | assay-verifier-app[bot] @ 75cc11f14233 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `grep -n -i 'advisory' CONTRIBUTING.md` | pass exit=0 sandbox=container-netns | sha256:4fe4a447f3e5 | 2026-10-20 | assay-verifier-app[bot] @ 75cc11f14233 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `grep -n -i 'not published' CONTRIBUTING.md` | pass exit=0 sandbox=container-netns | sha256:69a77305e0b0 | 2026-10-20 | assay-verifier-app[bot] @ 75cc11f14233 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `grep -n 'changelog' CONTRIBUTING.md` | pass exit=0 sandbox=container-netns | sha256:acf59439d849 | 2026-10-20 | assay-verifier-app[bot] @ 75cc11f14233 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `git -C . grep -n -i -e assay-desk-app -e assay-worker-app -e assay-reviewer-app -- CONTRIBUTING.md .github/PULL_REQUEST_TEMPLATE.md docs/contributor-trust.md` | pass exit=1 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-20 | assay-verifier-app[bot] @ 75cc11f14233 (on-behalf-of human:ian) (forge-identity) |
-| 9 | `grep -n -i 'SECURITY.md' CONTRIBUTING.md` | pass exit=0 sandbox=container-netns | sha256:b5a307cd7646 | 2026-10-20 | assay-verifier-app[bot] @ 75cc11f14233 (on-behalf-of human:ian) (forge-identity) |
-| 10 | `grep -n -i 'contributor-trust' CONTRIBUTING.md && grep -n -i 'provenance' docs/contributor-trust.md` | pass exit=0 sandbox=container-netns | sha256:2f7979d9dc24 | 2026-10-20 | assay-verifier-app[bot] @ 75cc11f14233 (on-behalf-of human:ian) (forge-identity) |
-| 11 | `statusgen --root . --consumers --brief assay:assay:contributor-trust:06` | fail exit=2 sandbox=container-netns | sha256:d3f384fc21ae | 2026-10-20 | assay-verifier-app[bot] @ 75cc11f14233 (on-behalf-of human:ian) (forge-identity) |
 
 Verifier pass, 2026-10-20, a fresh non-implementer verifier (claude-opus-5-5, strong tier) at merged
 main source 75cc11f1423301ea8ba0b111d48c8d5b8a303537, admitted by dispatcher attestation run

@@ -37,7 +37,7 @@
 #   pin --manifest <paired-versions.yaml> --pins <.assay-versions> [--kind statusgen|desk-tools]
 #       [--platform <os-arch>]
 #       Write the platform's channel-E line from the manifest into the pin file. An identical
-#       line is left untouched; EVERY scaffold placeholder line of that kind (`statusgen init`
+#       line is left untouched; EVERY scaffold placeholder line of either kind (`statusgen init`
 #       writes several, plus the bare `statusgen` line, which always takes the manifest's
 #       `statusgen-linux-amd64` digest whatever --platform is) is filled from the manifest, or the
 #       step refuses naming the ones it cannot fill; a DIFFERENT real line refuses (a re-pin is
@@ -45,6 +45,8 @@
 #   acquire --pins <.assay-versions> --dest <bindir> [--kind statusgen|desk-tools]
 #       [--platform <os-arch>] [--release-home <owner/repo>] [--base-url <url>]
 #       Fetch the pinned asset, verify its sha256 against the pin file, install on match.
+#       A <bindir> that does not exist is made with mode 0755; one that every account can write
+#       is refused, as /usr/local/bin on GitHub's hosted Linux runners is.
 #   rehearse --target <repo> [--manifest <paired-versions.yaml>] [--forge github|gitlab]
 #       [--base-url <url>] [--workdir <dir>]
 #       The autonomous install steps end to end against a SCRATCH COPY of the target (kept
@@ -202,7 +204,12 @@ cmd_acquire() {
   fi
   say "verified: sha256 $got matches the pin — installing"
 
-  mkdir -p "$dest" || unverifiable "cannot create --dest '$dest'"
+  (umask 022 && mkdir -p "$dest") || unverifiable "cannot create --dest '$dest'"
+  local mode
+  mode=$(ls -ldL "$dest") || unverifiable "cannot read who may write $dest — nothing installed"
+  case "$mode" in ????????w*)
+    refuse "every account can write $dest, so the installed tools would not start each other from there — nothing installed. Give --dest a new folder (this script makes it with mode 0755), or run chmod go-w on this one" ;;
+  esac
   case "$kind" in
     statusgen)
       local name=statusgen
@@ -309,11 +316,11 @@ cmd_pin() {
     refuse "$pins already pins $asset differently ('$(printf '%s' "$existing" | tr -s ' \t' ' ')'); a re-pin is a reviewed change, never an in-place edit — leaving it untouched"
   fi
 
-  # Build the new file in a temp copy. Every scaffold placeholder line of this kind is filled
-  # from the manifest (`statusgen init` writes several, and a half-filled file fails --lint's
+  # Build the new file in a temp copy. Every scaffold placeholder line of either kind is filled
+  # from the manifest (`statusgen init` writes both kinds, and a half-filled file fails --lint's
   # same-tag check); one the manifest cannot fill is a refusal, and the pin file is left
   # byte-identical. Nothing is written until the whole file is decided.
-  local tmpf l key tag fill unfillable="" hostdone=0 changed=0 notes="" umbrella=0 offtag utmp
+  local tmpf l key tag keykind fill unfillable="" hostdone=0 changed=0 notes="" umbrella=0 offtag utmp
   tmpf=$(mktemp "${TMPDIR:-/tmp}/assay-pins.XXXXXX") || unverifiable "cannot create a temp file"
   if [ -f "$pins" ]; then
     while IFS= read -r l || [ -n "$l" ]; do
@@ -322,7 +329,12 @@ cmd_pin() {
       tag=$(printf '%s\n' "$l" | awk '{print $2}')
       [ "$key" = assay ] && umbrella=1
       if is_placeholder "$tag"; then
-        fill=$(pin_fill "$manifest" "$kind" "$key")
+        case "$key" in
+          desk-tools-*) keykind=desk-tools ;;
+          statusgen|statusgen-*) keykind=statusgen ;;
+          *) keykind=$kind ;;
+        esac
+        fill=$(pin_fill "$manifest" "$keykind" "$key")
         if [ -n "$fill" ]; then
           printf '%s\n' "$fill" >> "$tmpf"
           notes="${notes}pinned (replaced the scaffold placeholder): $fill
@@ -332,8 +344,8 @@ cmd_pin() {
           continue
         fi
         case "$key" in
-          "$kind"-*) unfillable="${unfillable:+$unfillable, }$key" ;;
-          statusgen) [ "$kind" = statusgen ] && unfillable="${unfillable:+$unfillable, }$key (the bare line needs the manifest's statusgen-linux-amd64 line)" ;;
+          "$keykind"-*) unfillable="${unfillable:+$unfillable, }$key" ;;
+          statusgen) unfillable="${unfillable:+$unfillable, }$key (the bare line needs the manifest's statusgen-linux-amd64 line)" ;;
         esac
       fi
       [ "$key" = "$asset" ] && hostdone=1

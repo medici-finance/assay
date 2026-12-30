@@ -1,0 +1,497 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.23.0
+  name: verifyruns.verify.assay.dev
+spec:
+  group: verify.assay.dev
+  names:
+    kind: VerifyRun
+    listKind: VerifyRunList
+    plural: verifyruns
+    shortNames:
+    - vr
+    singular: verifyrun
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.check.id
+      name: Check
+      type: string
+    - jsonPath: .spec.purpose
+      name: Purpose
+      type: string
+    - jsonPath: .status.phase
+      name: Phase
+      type: string
+    - jsonPath: .status.try
+      name: Try
+      type: integer
+    - jsonPath: .status.exitCode
+      name: Exit
+      type: integer
+    - jsonPath: .status.outcome
+      name: Outcome
+      type: string
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: VerifyRun is one run of one check.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: VerifyRunSpec is one run of one check. It never changes after
+              creation.
+            properties:
+              attempt:
+                description: |-
+                  Attempt tells deliberate reruns at identical inputs apart. Infrastructure
+                  retries stay inside one run (status.try).
+                format: int32
+                minimum: 0
+                type: integer
+              check:
+                description: |-
+                  Check is a typed check. Its canonical JSON is what SpecDigest covers, so it never
+                  holds a resolved commit or image digest: runs at the base and at main share it.
+                properties:
+                  amended:
+                    description: Amended says why the command or expectation is not
+                      the one in the brief's row.
+                    type: string
+                  apiVersion:
+                    enum:
+                    - assay.dev/check/v1
+                    type: string
+                  converted-from:
+                    description: ConvertedFrom is <brief path>#<row>@<row-digest>,
+                      on a check made by import.
+                    type: string
+                  credentials:
+                    description: 'Credentials must be empty: only the online lane
+                      may name a grant.'
+                    items:
+                      type: string
+                    maxItems: 0
+                    type: array
+                  discriminates:
+                    description: Discriminates is base (must FAIL at the delivery
+                      base) or guard (with a reason).
+                    enum:
+                    - base
+                    - guard
+                    type: string
+                  expect:
+                    description: Expect is the typed assertion, evaluated by the controller
+                      outside the pod.
+                    properties:
+                      exit:
+                        format: int32
+                        type: integer
+                      output:
+                        description: 'Output matches the container log: stdout and
+                          stderr together, as the kubelet recorded them.'
+                        properties:
+                          absent:
+                            description: Absent lists literal strings that must not
+                              be in the output.
+                            items:
+                              type: string
+                            type: array
+                          compare_to:
+                            description: CompareTo derives the expected output from
+                              a second command at the same commit.
+                            properties:
+                              argv:
+                                items:
+                                  type: string
+                                minItems: 1
+                                type: array
+                              shell:
+                                description: Shell must be true when argv runs a shell
+                                  command string.
+                                type: boolean
+                            required:
+                            - argv
+                            type: object
+                          contains:
+                            description: Contains lists literal strings that must
+                              all be in the output.
+                            items:
+                              type: string
+                            type: array
+                          digest:
+                            description: Digest is the digest of the exact output
+                              bytes.
+                            pattern: ^sha256:[0-9a-f]{64}$
+                            type: string
+                          equals:
+                            description: Equals is the whole output, ignoring one
+                              final newline.
+                            type: string
+                          jsonpath:
+                            description: JSONPath reads single values out of an output
+                              that is one JSON document.
+                            items:
+                              description: JSONPathMatch is one value in a JSON output.
+                              properties:
+                                equals:
+                                  description: 'Equals is the value: a string as it
+                                    is, anything else as compact JSON.'
+                                  type: string
+                                path:
+                                  description: Path is a Kubernetes JSONPath template,
+                                    such as {.items[0].name}, that selects one value.
+                                  type: string
+                              required:
+                              - equals
+                              - path
+                              type: object
+                            type: array
+                          lines:
+                            description: 'Lines is a line count with an optional operator:
+                              "3", ">=3" or "<=3".'
+                            pattern: ^(>=|<=)?[0-9]+$
+                            type: string
+                          number:
+                            description: Number bounds the last integer on the last
+                              non-empty line, with the operators of Lines.
+                            pattern: ^(>=|<=)?[0-9]+$
+                            type: string
+                          regex:
+                            description: Regex is an RE2 expression in multi-line
+                              mode.
+                            type: string
+                        type: object
+                    required:
+                    - exit
+                    type: object
+                  fixtures:
+                    description: Fixtures are files mounted read-only at /fixtures/<name>.
+                    items:
+                      description: Fixture is one input file that is the same at the
+                        base and on main.
+                      properties:
+                        name:
+                          pattern: ^[A-Za-z0-9][A-Za-z0-9._-]*$
+                          type: string
+                        ref:
+                          description: Ref is git:<path>, a file in the subject repository
+                            at the delivery head.
+                          pattern: ^git:.+$
+                          type: string
+                      required:
+                      - name
+                      - ref
+                      type: object
+                    type: array
+                  guardReason:
+                    type: string
+                  id:
+                    minLength: 1
+                    type: string
+                  image:
+                    description: Image is the runner image's name; the digest is resolved
+                      into the run's spec.
+                    minLength: 1
+                    type: string
+                  intent:
+                    type: string
+                  lane:
+                    enum:
+                    - offline
+                    type: string
+                  row-digest:
+                    description: |-
+                      RowDigest is the digest of the brief's Verify row this check is for, as the row
+                      stood when the check was written. It gives the check no lane.
+                    pattern: ^sha256:[0-9a-f]{64}$
+                    type: string
+                  run:
+                    description: CheckRun is the command and its whole environment.
+                    properties:
+                      argv:
+                        items:
+                          type: string
+                        minItems: 1
+                        type: array
+                      env:
+                        additionalProperties:
+                          type: string
+                        type: object
+                      resources:
+                        additionalProperties:
+                          type: string
+                        description: Resources are the witness container's cpu request
+                          and memory limit.
+                        type: object
+                      shell:
+                        description: Shell must be true when argv runs a shell command
+                          string.
+                        type: boolean
+                      timeout:
+                        type: string
+                    required:
+                    - argv
+                    - timeout
+                    type: object
+                  sources:
+                    description: |-
+                      Sources lists every repository the check reads. The first is the subject and
+                      the working directory.
+                    items:
+                      description: CheckSource is one declared repository.
+                      properties:
+                        at:
+                          description: |-
+                            At says how the commit is chosen, once, before the run is created: subject;
+                            pin:<file>, the commit that file of the subject names; or main, the first commit
+                            on the first-parent history of the repository's main that is not newer than the
+                            subject's commit. The run and its record hold the full sha.
+                          type: string
+                        modules:
+                          description: Modules lists the Go module directories whose
+                            dependencies the staging Job downloads.
+                          items:
+                            type: string
+                          type: array
+                        path:
+                          description: Path is where the check sees the repository,
+                            always /src/<name>.
+                          pattern: ^/src/[A-Za-z0-9_][A-Za-z0-9._-]*$
+                          type: string
+                        repo:
+                          type: string
+                      required:
+                      - at
+                      - path
+                      - repo
+                      type: object
+                    minItems: 1
+                    type: array
+                  triggers:
+                    items:
+                      type: string
+                    type: array
+                required:
+                - apiVersion
+                - discriminates
+                - expect
+                - id
+                - image
+                - lane
+                - row-digest
+                - run
+                - sources
+                type: object
+              delivery:
+                description: Delivery names the change the check has to prove.
+                properties:
+                  base:
+                    description: Base is empty only for a converted check with no
+                      recorded base.
+                    pattern: ^([0-9a-f]{40})?$
+                    type: string
+                  head:
+                    pattern: ^[0-9a-f]{40}$
+                    type: string
+                required:
+                - head
+                type: object
+              image:
+                description: Image is the resolved runner image.
+                pattern: ^[^@\s]+@sha256:[0-9a-f]{64}$
+                type: string
+              purpose:
+                description: Purpose says why a run was made. It decides which side
+                  of a pair a record can be on.
+                enum:
+                - author
+                - premerge-head
+                - premerge-base
+                - impact
+                - postmerge
+                - postmerge-base
+                - drift
+                - backfill-base
+                - backfill-main
+                type: string
+              sources:
+                description: Sources gives the commit of every source in Check, in
+                  the same order.
+                items:
+                  description: ResolvedSource is the exact commit of one declared
+                    source.
+                  properties:
+                    commit:
+                      pattern: ^[0-9a-f]{40}$
+                      type: string
+                    repo:
+                      type: string
+                  required:
+                  - commit
+                  - repo
+                  type: object
+                type: array
+              specDigest:
+                description: SpecDigest is the digest of Check. The controller recomputes
+                  it.
+                pattern: ^sha256:[0-9a-f]{64}$
+                type: string
+            required:
+            - check
+            - delivery
+            - image
+            - purpose
+            - sources
+            - specDigest
+            type: object
+          status:
+            description: VerifyRunStatus is the durable state of the run.
+            properties:
+              compareJob:
+                description: JobRef names one created Job. The UID is what makes "created
+                  once" checkable.
+                properties:
+                  name:
+                    type: string
+                  uid:
+                    type: string
+                required:
+                - name
+                - uid
+                type: object
+              conditions:
+                items:
+                  description: Condition contains details for one aspect of the current
+                    state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: |-
+                        lastTransitionTime is the last time the condition transitioned from one status to another.
+                        This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: |-
+                        message is a human readable message indicating details about the transition.
+                        This may be an empty string.
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      description: |-
+                        observedGeneration represents the .metadata.generation that the condition was set based upon.
+                        For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                        with respect to the current state of the instance.
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      description: |-
+                        reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                        Producers of specific condition types may define expected values and meanings for this field,
+                        and whether the values are considered a guaranteed API.
+                        The value should be a CamelCase string.
+                        This field may not be empty.
+                      maxLength: 1024
+                      minLength: 1
+                      pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      maxLength: 316
+                      pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+              exitCode:
+                format: int32
+                type: integer
+              infraFailures:
+                format: int32
+                type: integer
+              notBefore:
+                description: NotBefore delays the next try. A Held run with no NotBefore
+                  is final.
+                format: date-time
+                type: string
+              outcome:
+                description: Outcome is how a run ended.
+                type: string
+              phase:
+                description: Phase is where a run is in its life.
+                type: string
+              reason:
+                type: string
+              recordDigest:
+                type: string
+              stageJob:
+                description: JobRef names one created Job. The UID is what makes "created
+                  once" checkable.
+                properties:
+                  name:
+                    type: string
+                  uid:
+                    type: string
+                required:
+                - name
+                - uid
+                type: object
+              stagedDigest:
+                type: string
+              try:
+                description: Try counts staging+witness rounds; it is part of the
+                  Job names.
+                format: int32
+                type: integer
+              witnessJob:
+                description: JobRef names one created Job. The UID is what makes "created
+                  once" checkable.
+                properties:
+                  name:
+                    type: string
+                  uid:
+                    type: string
+                required:
+                - name
+                - uid
+                type: object
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

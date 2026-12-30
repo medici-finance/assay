@@ -7,6 +7,7 @@ import (
 	"github.com/medici-finance/assay/deskd/internal/domain"
 	"github.com/medici-finance/assay/deskd/internal/index"
 	"github.com/medici-finance/assay/deskd/internal/priority"
+	"html/template"
 	"os"
 	"path/filepath"
 	"strings"
@@ -89,4 +90,26 @@ func (previewPipeline) BoardFiles(ctx context.Context, r adapter.Repo, sha strin
 		"docs/streams/inbox/brief-11-labels.md":  "---\nbrief: inbox/11\ntitle: Date approval labels\ngate: human\n---",
 	}
 	return files, nil
+}
+
+// A repository whose PR list was cut is named as such on the page, in plain words.
+func TestPrioritySaysWhenTheQueueWasCut(t *testing.T) {
+	tmpl, err := template.New("").Funcs(funcMap()).ParseFS(assets, "templates/*.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for cut, want := range map[int]string{
+		0: "",
+		1: "1 repository has more than 1000 open PRs. Only the oldest 1000 were scanned.",
+		2: "2 repositories have more than 1000 open PRs. Only the oldest 1000 were scanned.",
+	} {
+		var out strings.Builder
+		vm := priorityVM{List: priority.List{Coverage: priority.Coverage{Enabled: true, Cut: cut}}}
+		if err := tmpl.ExecuteTemplate(&out, "priority.html", vm); err != nil {
+			t.Fatal(err)
+		}
+		if want == "" && strings.Contains(out.String(), "Only the oldest") || !strings.Contains(out.String(), want) {
+			t.Errorf("%d cut: the page does not say %q", cut, want)
+		}
+	}
 }

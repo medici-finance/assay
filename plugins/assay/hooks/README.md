@@ -26,14 +26,16 @@ exists to catch (#730).
 The hook registers `SessionStart` with `"matcher": "*"`. Once the plugin is
 installed there is no per-project or per-skill narrowing: **every session you
 start, in every project, receives the injected rules** — not just sessions that
-invoke an `assay:*` skill. This adds a `systemMessage` of a couple thousand
-characters to the context of each of those sessions; the exact size moves with
-the rule text and the plugin version, so measure it rather than trust a number
-written down here:
+invoke an `assay:*` skill. The hook output has two readers. The full rules go to
+the model as `hookSpecificOutput.additionalContext`, a couple thousand characters
+in the context of each of those sessions. The person sees one line,
+`systemMessage`, naming the plugin version and the rule count. The exact size
+moves with the rule text and the plugin version, so measure it rather than trust
+a number written down here:
 
 ```sh
-bash hooks/inject-resident-rules.sh | jq -r '.systemMessage | length'        # characters
-bash hooks/inject-resident-rules.sh | jq -j  .systemMessage | wc -c          # bytes UTF-8
+bash hooks/inject-resident-rules.sh | jq -r '.hookSpecificOutput.additionalContext | length'  # characters
+bash hooks/inject-resident-rules.sh | jq -j  .hookSpecificOutput.additionalContext | wc -c    # bytes UTF-8
 ```
 
 If you want the rules only in desk sessions, do not install the plugin
@@ -49,4 +51,4 @@ the `assay:*` skill bodies alone.
   README is where the requirement is recorded.
 - The script runs under `bash` with `set -euo pipefail`. If `jq` is missing the
   script exits non-zero and emits nothing, so the session starts without the
-  rules rather than with a malformed `systemMessage`. It fails closed.
+  rules rather than with malformed hook output. It fails closed.

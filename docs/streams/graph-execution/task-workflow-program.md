@@ -1,3 +1,7 @@
+---
+status: routed
+---
+
 # Task workflow program — routed execution extension
 
 **Routes-to:** docs/streams/graph-execution/

@@ -17,6 +17,7 @@ accepted:
   - "A nil environment means an empty environment, never permission to inherit the parent's variables. The residue test pins this."
   - "The process-launch audit scans loopadmin, and its one moved exec site is re-keyed. An unresolved argv stays could-not-check, never a forge permit."
   - "Windows containment is cross-compiled and vetted here. Native Windows runtime qualification is owed separately and reported as unavailable, never as passed."
+status: approved
 ---
 
 **Status:** approved — the driver ruled on the brief's decision issue, #6583, from their own

@@ -8,7 +8,10 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
+
+	"gopkg.in/yaml.v3"
 
 	"github.com/medici-finance/assay/statusgen/briefdoc"
 )
@@ -74,9 +77,38 @@ func fromBriefdoc(err error) error {
 
 // BriefDeclaredFiles reads only declaration positions in Context's files field.
 // Unsupported declarations are errors, never an accidentally empty input scope.
+// A brief with a typed files list declares exactly that list.
 func BriefDeclaredFiles(content string) ([]string, error) {
+	if front := "\n" + briefdoc.Frontmatter(content); strings.Contains(front, "\nfiles:") {
+		return typedDeclaredFiles(front)
+	}
 	out, err := briefdoc.DeclaredFiles(content)
 	return out, fromBriefdoc(err)
+}
+
+func typedDeclaredFiles(front string) ([]string, error) {
+	var typed struct {
+		Files []string `yaml:"files"`
+	}
+	if err := yaml.Unmarshal([]byte(front), &typed); err != nil {
+		return nil, Refused("refused: the brief's files list does not read: " + err.Error())
+	}
+	for i, f := range typed.Files {
+		// A folder stands with a slash in the list and without one in a declaration.
+		decl := strings.TrimSuffix(f, "/")
+		_, rel, sibling := briefdoc.SiblingDeclaration(decl)
+		if !sibling {
+			rel = decl
+		}
+		if !canonicalRepoPath(rel) {
+			return nil, Refused("refused: the brief's files list names " + strconv.Quote(f) + ", which is not a path in a repository")
+		}
+		typed.Files[i] = decl
+	}
+	if len(typed.Files) == 0 {
+		return nil, Refused("refused: the brief's files list is empty")
+	}
+	return typed.Files, nil
 }
 
 // TrimScopeAnnotation drops the trailing " (...)" annotation an author wrote
@@ -132,8 +164,9 @@ func declaresSibling(siblings []string, repo string) bool {
 // unchanged. A marker beside any repo-source: key, a marker naming no declared
 // sibling, or any other marker value is refused.
 func CheckSiblingCoverage(siblings []string, inputs map[string]string) error {
-	crossRepo := false
+	crossRepo, withheld := false, false
 	for k := range inputs {
+		withheld = withheld || withheldSource(k)
 		crossRepo = crossRepo || strings.HasPrefix(k, InputKeyRepoSourcePrefix)
 	}
 	declared := map[string]bool{}
@@ -157,6 +190,9 @@ func CheckSiblingCoverage(siblings []string, inputs map[string]string) error {
 			}
 		}
 		unbound := name != "" && !crossRepo && inputs[InputKeyDeclaredPrefix+decl] == DeclaredUnbound
+		if bound != 1 && !unbound && withheld {
+			return Unverifiable("could-not-check: "+withheldHelp, nil)
+		}
 		if bound != 1 && !unbound {
 			return Refused("refused: Context files: path " + fmt.Sprintf("%q", decl) + " names a sibling repository this run's cross-repository source does not bind")
 		}

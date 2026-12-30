@@ -16,6 +16,7 @@ import (
 	"os"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
+	"github.com/medici-finance/assay/tools/desk/internal/orders"
 )
 
 const usage = `deskroster — self-declared open-work → session roster (out-of-git).
@@ -99,6 +100,7 @@ func main() {
 		// the roster, so it is ciEligible=false: it reads the config-home file and never
 		// the environment, in CI as well as locally.
 		deskkit.SetToolClass(deskkit.ClassForTool(false))
+		standingOrders = orders.ForSession
 		// P3: echo the effective roster once per run. Every tool that reads a configured
 		// control surface echoes it — a value that lives in settings rather than in a diff
 		// is only visible at RUN time, and a NARROWING must be as visible as a widening.

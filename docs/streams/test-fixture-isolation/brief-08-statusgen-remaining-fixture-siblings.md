@@ -24,6 +24,34 @@ sources:
   - "freshness-checked 2026-11-17 @ d7a10023e92ace806ab6d11e670025aa4c6b800a (origin/main)"
 consumers:
   - "tools/test-fixture-environment.sh: follow-up test-fixture-isolation/04 (full-suite caller)"
+files:
+    - changelog/statusgen-remaining-fixture-isolation.md
+    - "statusgen/*_test.go"
+checks:
+  - id: "1"
+    class: ci
+    run: cd statusgen && GOWORK=off go test -count=1 ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: all module packages execute without omission
+  - id: "2"
+    class: ci
+    run: cd statusgen && GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=grep.patternType GIT_CONFIG_VALUE_0=default GIT_CONFIG_KEY_1=grep.extendedRegexp GIT_CONFIG_VALUE_1=false GIT_NO_REPLACE_OBJECTS=1 GOWORK=off go test -count=1 ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: full non-race module suite executes under admitted-style inputs
+  - id: "3"
+    class: ci
+    tags: [mutation]
+    run: 'o=$(mktemp) && (cd statusgen && GOWORK=off go test -v -count=1 -run ''^TestFixtureSiblingParentIsolation08$'' .) > "$o" 2>&1 && grep -F -- ''--- PASS: TestFixtureSiblingParentIsolation08'' "$o"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named consumer controls execute, victims unchanged, intentional authority rejection retained
+  - id: "4"
+    class: ci
+    run: cd statusgen && GOWORK=off go vet ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
 ---
 
 # Brief 08 — Statusgen remaining fixture siblings
@@ -67,12 +95,6 @@ The brief 01 lifecycle bound (Install's environment-cache compaction, accepted b
 
 Run from the repository root with prepared offline Go dependencies and synthetic fixtures.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-|1|check:ci|`cd statusgen && GOWORK=off go test -count=1 ./...`|exit 0; all module packages execute without omission|
-|2|check:ci|`cd statusgen && GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=grep.patternType GIT_CONFIG_VALUE_0=default GIT_CONFIG_KEY_1=grep.extendedRegexp GIT_CONFIG_VALUE_1=false GIT_NO_REPLACE_OBJECTS=1 GOWORK=off go test -count=1 ./...`|exit 0; full non-race module suite executes under admitted-style inputs|
-|3|check:ci +mutation|`o=$(mktemp) && (cd statusgen && GOWORK=off go test -v -count=1 -run '^TestFixtureSiblingParentIsolation08$' .) > "$o" 2>&1 && grep -F -- '--- PASS: TestFixtureSiblingParentIsolation08' "$o"`|exit 0; named consumer controls execute, victims unchanged, intentional authority rejection retained|
-|4|check:ci|`cd statusgen && GOWORK=off go vet ./...`|exit 0|
 
 ## Evidence
 

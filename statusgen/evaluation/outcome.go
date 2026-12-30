@@ -1,29 +1,5 @@
 package evaluation
 
-// outcome.go — the verification-outcome protocol: the ONE owner of how a verify-outcome record
-// is named, parsed, classified and reduced (contracts S-evidence-coverage and
-// S-verification-domain).
-//
-// Before this file the same rules were copied by hand into four places: the desk-tools record
-// layer (tools/desk/internal/deskkit/verifyoutcomes.go), statusgen's own copy of it, statusgen's
-// outcome classifier (awaiting_bucket.go), and the held-row reduction that the outcome writer
-// (deskkit's verifyoutcomejoin.go) and the verifyloop queue reader (briefscan.go) each carried.
-// The copies disagreed in the way copies do: the writer accepted any outcome word while the
-// readers recognised six, and the closure guard compared one exact spelling while the readers
-// compared case-insensitively. A record the writer admitted could therefore be one a reader
-// could not interpret, or one that skipped the verified-closure check the readers would have
-// run. This file owns the shared meaning; deskkit and statusgen keep only source and
-// publication adapters (a filesystem root, a git tree, a forge write) that feed it explicit
-// observations.
-//
-// PURITY. Nothing here opens a file, decodes JSON, runs a process or reads a clock or the
-// environment: this file holds only the vocabulary, the brief-key grammar and the reductions.
-// The record codec (JSON decode, the io/fs.FS reader, clock skew) lives in the outcomerecord
-// subpackage, which builds on these rules. A value the caller cannot supply is
-// reported as unavailable, never rounded to a pass. Reduction grants nothing: a record that
-// classifies as a pass is a closure CANDIDATE, accepted only by the protected-closure check at
-// the state-changing boundary, and no outcome ever demotes an accepted delivery.
-
 import (
 	"fmt"
 	"regexp"
@@ -31,8 +7,6 @@ import (
 	"strconv"
 	"strings"
 )
-
-// --- outcome vocabulary ------------------------------------------------------------------
 
 // OutcomeClass is the meaning of a verify-outcome record's `outcome` value.
 type OutcomeClass int
@@ -119,10 +93,6 @@ func IsFailedOrHeld(outcome string) bool {
 	return c == OutcomeFail || c == OutcomeHold
 }
 
-// IsNonDecisive reports whether the value is a held outcome (blocked or needs-context), the
-// only kind that may be recorded for an already-verified delivery without Evidence.
-func IsNonDecisive(outcome string) bool { return ClassifyOutcome(outcome) == OutcomeHold }
-
 // NonDecisiveVerdictWord maps a held outcome to the Evidence verdict word a run with that outcome
 // records (BLOCKED, NEEDS-CONTEXT); "" for a decisive or unrecognised outcome.
 func NonDecisiveVerdictWord(outcome string) string {
@@ -134,58 +104,6 @@ func NonDecisiveVerdictWord(outcome string) string {
 	}
 	return ""
 }
-
-// Lifecycle is the accepted state of a delivery as the board holds it. Outcome records never
-// change it; only the protected-closure rules at the state-changing boundary do.
-type Lifecycle int
-
-const (
-	LifecycleOpen     Lifecycle = iota // not accepted
-	LifecycleAccepted                  // verified or done
-)
-
-// Role is what an appended outcome observation is FOR.
-type Role int
-
-const (
-	// RoleDiagnostic: an append-only observation. It never changes accepted lifecycle.
-	RoleDiagnostic Role = iota
-	// RoleClosureCandidate: a pass. It must clear the current protected-closure checks at the
-	// boundary that would act on it; the record alone authorizes nothing.
-	RoleClosureCandidate
-	// RoleUnreadable: an outcome no reader can interpret; it is refused or surfaced as
-	// could-not-check, never acted on.
-	RoleUnreadable
-)
-
-// Disposition is the reduction of one observation against the delivery's accepted lifecycle.
-type Disposition struct {
-	Class OutcomeClass
-	Role  Role
-	// Next is the lifecycle after the observation. It always equals the prior lifecycle: a later
-	// BLOCKED diagnostic neither demotes an accepted delivery nor, being a diagnostic, authorizes
-	// a new verified flip; a pass is only a candidate until the closure check accepts it.
-	Next Lifecycle
-	// NeedsClosure is true exactly when the observation must be checked against the protected
-	// closure before anything acts on it.
-	NeedsClosure bool
-}
-
-// Dispose classifies one appended outcome against the prior accepted lifecycle.
-func Dispose(prior Lifecycle, outcome string) Disposition {
-	d := Disposition{Class: ClassifyOutcome(outcome), Next: prior}
-	switch d.Class {
-	case OutcomePass:
-		d.Role, d.NeedsClosure = RoleClosureCandidate, true
-	case OutcomeFail, OutcomeHold:
-		d.Role = RoleDiagnostic
-	default:
-		d.Role = RoleUnreadable
-	}
-	return d
-}
-
-// --- row identity and row results --------------------------------------------------------
 
 // Row result vocabulary of a verify-wake receipt's row_results entries.
 const (
@@ -575,8 +493,6 @@ func ReduceRun(outcome string, rows RowSet) (RunReduction, *RowFault) {
 	}
 	return run, nil
 }
-
-// --- brief-key grammar -------------------------------------------------------------------
 
 var (
 	outcomeStreamRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)

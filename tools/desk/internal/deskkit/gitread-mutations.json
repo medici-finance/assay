@@ -69,15 +69,15 @@
     },
     {
       "name": "explicit desk flag ignored",
-      "file": "../../statusgen/gitinfo.go",
-      "old": "roleClaimReads || os.Getenv(\"DESK_LOOP\") != \"\"",
-      "new": "false || os.Getenv(\"DESK_LOOP\") != \"\""
+      "file": "../../statusgen/cli/load.go",
+      "old": "c.Claims || c.env(\"DESK_LOOP\") != \"\"",
+      "new": "false || c.env(\"DESK_LOOP\") != \"\""
     },
     {
       "name": "desk loop ignored",
-      "file": "../../statusgen/gitinfo.go",
-      "old": "roleClaimReads || os.Getenv(\"DESK_LOOP\") != \"\"",
-      "new": "roleClaimReads || false"
+      "file": "../../statusgen/cli/load.go",
+      "old": "c.Claims || c.env(\"DESK_LOOP\") != \"\"",
+      "new": "c.Claims || false"
     },
     {
       "name": "partial branch advertisement accepted",

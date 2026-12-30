@@ -28,6 +28,44 @@ consumers:
   - "tools/desk/cmd/deskevidence/landed_test.go: follow-up test-fixture-isolation/03"
   - "tools/desk/cmd/deskwt/: follow-up test-fixture-isolation/03 (maintenance fixture ownership)"
   - "statusgen/autonomy_gather_test.go: follow-up test-fixture-isolation/02 (different module and worker)"
+files:
+    - tools/desk/cmd/deskdispatch/decisionauth_test.go
+    - tools/desk/cmd/deskdispatch/claimauth_test.go
+    - tools/desk/cmd/deskdispatch/deskdispatch_test.go
+    - tools/desk/cmd/cellctl/helper_custody_test.go
+    - tools/desk/cmd/deskevidence/landed_test.go
+    - tools/desk/cmd/deskevidence/flip_test.go
+    - tools/desk/cmd/deskwt/deskwt_test.go
+    - tools/desk/cmd/deskwt/maintenance_test.go
+    - tools/desk/cmd/deskwt/maintenancehooks_test.go
+    - changelog/desk-fixture-environment.md
+checks:
+  - id: "1"
+    class: ci
+    run: cd tools/desk && GOWORK=off go test -count=1 -run 'TestDecisionChild' ./cmd/deskdispatch
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: fake-child receipts show intended tool and credential selection
+  - id: "2"
+    class: ci
+    run: cd tools/desk && GOWORK=off go test -count=1 -run 'TestDeskdCoordinateUsesCellOriginNotCallerDirectory|TestLandedApprovalContext' ./cmd/cellctl ./cmd/deskevidence
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: both real authority-reader fixture paths execute
+  - id: "3"
+    class: ci
+    tags: [mutation]
+    run: cd tools/desk && GOWORK=off go test -count=1 -run '^TestMaintenanceFixtureGlobalVictim$' ./cmd/deskwt
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: inherited control modifies only disposable victim; isolated fixture leaves victim unchanged
+  - id: "4"
+    class: ci
+    tags: [mutation]
+    run: cd tools/desk && GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=grep.patternType GIT_CONFIG_VALUE_0=default GIT_CONFIG_KEY_1=grep.extendedRegexp GIT_CONFIG_VALUE_1=false GIT_NO_REPLACE_OBJECTS=1 GOWORK=off go test -count=1 -run 'TestDeskdCoordinateUsesCellOriginNotCallerDirectory|TestLandedApprovalContext|TestDecisionChild|TestMaintenanceHookPolicy|TestMaintenanceFixtureGlobalVictim' ./cmd/cellctl ./cmd/deskevidence ./cmd/deskdispatch ./cmd/deskwt
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: real named suites run under admitted-style Git inputs, fake-child receipts retained and explicit origin refusal still rejects
 ---
 
 # Brief 03 — Desk fixture migration
@@ -70,12 +108,6 @@ Sibling disposition: deskperf, deskpushguard, deskreply and verifyloop fixture f
 
 New test names below are obligations to implement. No command contacts a live forge or cluster.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci | `cd tools/desk && GOWORK=off go test -count=1 -run 'TestDecisionChild' ./cmd/deskdispatch` | exit 0; fake-child receipts show intended tool and credential selection |
-| 2 | check:ci | `cd tools/desk && GOWORK=off go test -count=1 -run 'TestDeskdCoordinateUsesCellOriginNotCallerDirectory\|TestLandedApprovalContext' ./cmd/cellctl ./cmd/deskevidence` | exit 0; both real authority-reader fixture paths execute |
-| 3 | check:ci +mutation | `cd tools/desk && GOWORK=off go test -count=1 -run '^TestMaintenanceFixtureGlobalVictim$' ./cmd/deskwt` | exit 0; inherited control modifies only disposable victim; isolated fixture leaves victim unchanged |
-| 4 | check:ci +mutation | `cd tools/desk && GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=grep.patternType GIT_CONFIG_VALUE_0=default GIT_CONFIG_KEY_1=grep.extendedRegexp GIT_CONFIG_VALUE_1=false GIT_NO_REPLACE_OBJECTS=1 GOWORK=off go test -count=1 -run 'TestDeskdCoordinateUsesCellOriginNotCallerDirectory\|TestLandedApprovalContext\|TestDecisionChild\|TestMaintenanceHookPolicy\|TestMaintenanceFixtureGlobalVictim' ./cmd/cellctl ./cmd/deskevidence ./cmd/deskdispatch ./cmd/deskwt` | exit 0; real named suites run under admitted-style Git inputs, fake-child receipts retained and explicit origin refusal still rejects |
 
 ## Evidence
 

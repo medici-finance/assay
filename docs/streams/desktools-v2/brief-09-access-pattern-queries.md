@@ -37,6 +37,79 @@ exec-tier-why: >-
 domain: complicated
 version: 3
 id: 264e1b84-3155-4369-8c68-059a35e70645
+files:
+    - tools/desk/internal/deskkit/forge.go
+    - tools/desk/internal/deskkit/forge_github.go
+    - tools/desk/internal/deskkit/forge_gitlab.go
+    - docs/streams/desktools-v2/query-cost.md
+checks:
+  - id: "1"
+    class: host
+    run: cd tools/desk && go build ./... && go vet ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: host
+    run: cd tools/desk && go test -timeout 10m ./internal/deskkit/
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the new op's backend tests + the migrated consumer's tests pass
+  - id: "3"
+    class: host
+    run: cd tools/desk && go test ./internal/deskkit/ -run TestAccessPatternSingleRoundTrip -v
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestAccessPatternSingleRoundTrip'}
+    text: 'output contains the literal line `--- PASS: TestAccessPatternSingleRoundTrip` (assert on that line, not the exit status — a `-run` selector matching nothing exits 0) proving the op resolves in ONE round-trip / one consistent snapshot — the dereferencing row for the freshness claim'
+  - id: "4"
+    class: host
+    run: cd tools/desk && go test ./internal/deskkit/ -run TestForgeNoRawQueryInSignature -v
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestForgeNoRawQueryInSignature'}
+    text: 'output contains the literal line `--- PASS: TestForgeNoRawQueryInSignature` (same rule) asserting the access-pattern op signatures carry typed inputs/results only, no raw query string — the "no raw query crosses the seam" row'
+  - id: "5"
+    class: host
+    run: sh -c 'for p in "calls before" "calls after" "points before" "points after"; do grep -qiF -- "$p" docs/streams/desktools-v2/query-cost.md; rc=$?; if [ "$rc" -ne 0 ]; then echo "MISSING $p"; exit 1; fi; done; echo all-present'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: contains, value: all-present}
+    text: exit 0; prints `all-present` — each of the four measurements is checked SEPARATELY in `docs/streams/desktools-v2/query-cost.md` (planned), so one word repeated cannot stand in for a missing measurement
+  - id: "6"
+    class: host
+    run: 'D="${D:-05c937307aa6}"; test -n "$D" && git rev-parse -q --verify "$D^1^{commit}" >/dev/null && git rev-parse -q --verify "$D^{commit}" >/dev/null && { n0=; n1=; for r in "$D^1" "$D"; do t=$(mktemp -d) && git archive -o "$t.tar" "$r" && tar -xf "$t.tar" -C "$t" && cp tools/desk/scripts/forge-ban.sh "$t/tools/desk/scripts/forge-ban.sh" && sh "$t/tools/desk/scripts/forge-ban.sh" > "$t.out" 2>&1; n=$(sed -n ''s/.*reach-around sites: \([0-9][0-9]*\).*/\1/p'' "$t.out"); rm -rf "$t" "$t.tar" "$t.out"; if [ -z "$n" ]; then echo "$r NO-COUNT"; exit 1; fi; echo "$r reach-around sites: $n"; if [ -z "$n0" ]; then n0=$n; else n1=$n; fi; done; if [ "$n1" -le "$n0" ]; then echo "NOT-HIGHER $n0 -> $n1"; else echo "HIGHER $n0 -> $n1"; exit 1; fi; }'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: ==, value: "3"}
+      - {kind: stdout, op: regex, value: '(?m)^\S+\^1 reach-around sites: [0-9]+$'}
+      - {kind: stdout, op: regex, value: '(?m)^[0-9a-f]+ reach-around sites: [0-9]+$'}
+      - {kind: stdout, op: regex, value: '(?m)^NOT-HIGHER [0-9]+ -> [0-9]+$'}
+    text: |-
+      `D="${D:-05c937307aa6}"; test -n "$D" && git rev-parse -q --verify "$D^1^{commit}" >/dev/null && git rev-parse -q --verify "$D^{commit}" >/dev/null && { n0=; n1=; for r in "$D^1" "$D"; do t=$(mktemp -d) && git archive -o "$t.tar" "$r" && tar -xf "$t.tar" -C "$t" && cp tools/desk/scripts/forge-ban.sh "$t/tools/desk/scripts/forge-ban.sh" && sh "$t/tools/desk/scripts/forge-ban.sh" > "$t.out" 2>&1; n=$(sed -n 's/.*reach-around sites: \([0-9][0-9]*\).*/\1/p' "$t.out"); rm -rf "$t" "$t.tar" "$t.out"; if [ -z "$n" ]; then echo "$r NO-COUNT"; exit 1; fi; echo "$r reach-around sites: $n"; if [ -z "$n0" ]; then n0=$n; else n1=$n; fi; done; if [ "$n1" -le "$n0" ]; then echo "NOT-HIGHER $n0 -> $n1"; else echo "HIGHER $n0 -> $n1"; exit 1; fi; }` — run from a main checkout; `D` defaults to this brief's delivering commit on main, `05c937307aa6` (#1851), and a verifier re-verifying a later delivery sets `D` to that commit instead
+      prints three lines, `<D>^1 reach-around sites: N0`, `<D> reach-around sites: N1`, then `NOT-HIGHER N0 -> N1`, with N1 NOT HIGHER than N0 — adding typed ops introduces no reach-past site (the query documents stay inside the backends). The command decides the verdict itself: it exits 1 on `HIGHER`, on a tree that prints no count, and on a `D` that does not resolve to a commit with a parent. Both trees are measured with the SAME current script, and the reference is the count at the delivering commit's own merge parent, not the `desktools-v2/02` line in `docs/streams/desktools-v2/forge-ban-baseline.txt`, so sites other PRs add or remove before or after cannot move the verdict (#1529; the line went stale twice, 53 then 60, before this row stopped reading it). Evidence cites `D`, the parent sha, N0 and N1
+  - id: "7"
+    class: host
+    run: cd tools/desk && go test ./internal/deskkit/ -run '^TestReadPatternBackends$' -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestReadPatternBackends \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestReadPatternBackends/github \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestReadPatternBackends/gitlab \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestReadPatternBackends/gitlab/ce_404_approvals \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestReadPatternBackends/gitlab/free_tier_403 \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestReadPatternBackends/gitlab/last_pipeline_empty \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestReadPatternBackends/gitlab/last_pipeline_absent \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestReadPatternBackends/gitlab/x_next_page \('}
+    text: output must contain the named top-level or subtest `--- PASS:` line (a missing selector is failure); top-level TestReadPatternBackends PASS; GitHub single document, GitLab bounded REST population with explicitly incomplete reviews, CE-404, Free-403, empty/absent pipeline and X-Next-Page (desktools-v2/12 GitLab row)
+    unmatched:
+      - 'Only inside the test, not in its output: the single GitHub document and the explicitly incomplete GitLab reviews.'
+  - id: "8"
+    class: host
+    run: d=$(mktemp -d) && cd tools/desk && GOOS=windows GOARCH=amd64 go test -c -o "$d/accesspattern.test.exe" ./internal/deskkit/ && test -s "$d/accesspattern.test.exe"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and nonempty Windows access-pattern test binary; compile only, no Windows execution claim (desktools-v2/12 Windows row)
+  - id: Q1
+    class: model
+    target: Is the cost page right again? It states one call and computed points, but the read now fetches 25 changes a page, so 100 open pull requests take 4 calls, and row 5 only looks for four phrases. A good answer gives measured points for each page size and a row that compares them. Rows 3, 4 and 6 were answered with yes.
 ---
 
 # Brief 09 — purpose-built access-pattern query operations
@@ -97,16 +170,6 @@ facts:
    sequential reads.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `cd tools/desk && go build ./... && go vet ./...` | exit 0 |
-| 2 | `cd tools/desk && go test -timeout 10m ./internal/deskkit/` | exit 0; the new op's backend tests + the migrated consumer's tests pass |
-| 3 | `cd tools/desk && go test ./internal/deskkit/ -run TestAccessPatternSingleRoundTrip -v` | output contains the literal line `--- PASS: TestAccessPatternSingleRoundTrip` (assert on that line, not the exit status — a `-run` selector matching nothing exits 0) proving the op resolves in ONE round-trip / one consistent snapshot — the dereferencing row for the freshness claim |
-| 4 | `cd tools/desk && go test ./internal/deskkit/ -run TestForgeNoRawQueryInSignature -v` | output contains the literal line `--- PASS: TestForgeNoRawQueryInSignature` (same rule) asserting the access-pattern op signatures carry typed inputs/results only, no raw query string — the "no raw query crosses the seam" row |
-| 5 | `sh -c 'for p in "calls before" "calls after" "points before" "points after"; do grep -qiF -- "$p" docs/streams/desktools-v2/query-cost.md; rc=$?; if [ "$rc" -ne 0 ]; then echo "MISSING $p"; exit 1; fi; done; echo all-present'` | exit 0; prints `all-present` — each of the four measurements is checked SEPARATELY in `docs/streams/desktools-v2/query-cost.md` (planned), so one word repeated cannot stand in for a missing measurement |
-| 6 | `D="${D:-05c937307aa6}"; test -n "$D" && git rev-parse -q --verify "$D^1^{commit}" >/dev/null && git rev-parse -q --verify "$D^{commit}" >/dev/null && { n0=; n1=; for r in "$D^1" "$D"; do t=$(mktemp -d) && git archive -o "$t.tar" "$r" && tar -xf "$t.tar" -C "$t" && cp tools/desk/scripts/forge-ban.sh "$t/tools/desk/scripts/forge-ban.sh" && sh "$t/tools/desk/scripts/forge-ban.sh" > "$t.out" 2>&1; n=$(sed -n 's/.*reach-around sites: \([0-9][0-9]*\).*/\1/p' "$t.out"); rm -rf "$t" "$t.tar" "$t.out"; if [ -z "$n" ]; then echo "$r NO-COUNT"; exit 1; fi; echo "$r reach-around sites: $n"; if [ -z "$n0" ]; then n0=$n; else n1=$n; fi; done; if [ "$n1" -le "$n0" ]; then echo "NOT-HIGHER $n0 -> $n1"; else echo "HIGHER $n0 -> $n1"; exit 1; fi; }` — run from a main checkout; `D` defaults to this brief's delivering commit on main, `05c937307aa6` (#1851), and a verifier re-verifying a later delivery sets `D` to that commit instead | exit 0; prints three lines, `<D>^1 reach-around sites: N0`, `<D> reach-around sites: N1`, then `NOT-HIGHER N0 -> N1`, with N1 NOT HIGHER than N0 — adding typed ops introduces no reach-past site (the query documents stay inside the backends). The command decides the verdict itself: it exits 1 on `HIGHER`, on a tree that prints no count, and on a `D` that does not resolve to a commit with a parent. Both trees are measured with the SAME current script, and the reference is the count at the delivering commit's own merge parent, not the `desktools-v2/02` line in `docs/streams/desktools-v2/forge-ban-baseline.txt`, so sites other PRs add or remove before or after cannot move the verdict (#1529; the line went stale twice, 53 then 60, before this row stopped reading it). Evidence cites `D`, the parent sha, N0 and N1 |
-| 7 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestReadPatternBackends$' -v` | output must contain the named top-level or subtest `--- PASS:` line (a missing selector is failure); top-level TestReadPatternBackends PASS; GitHub single document, GitLab bounded REST population with explicitly incomplete reviews, CE-404, Free-403, empty/absent pipeline and X-Next-Page (desktools-v2/12 GitLab row) |
-| 8 | `d=$(mktemp -d) && cd tools/desk && GOOS=windows GOARCH=amd64 go test -c -o "$d/accesspattern.test.exe" ./internal/deskkit/ && test -s "$d/accesspattern.test.exe"` | exit 0 and nonempty Windows access-pattern test binary; compile only, no Windows execution claim (desktools-v2/12 Windows row) |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item. -->
@@ -114,14 +177,6 @@ facts:
 
 Runner is not the implementer. Isolated worktree at merged main `43420f7ecd743f5c930dc479f54f5ef5ca7b82ed` (HEAD == the forge's `commits/main`). Implementing commit 05c937307 (#1851). `gate: model`, all risk answers `no`. Offline, `KUBECONFIG=/dev/null`; no check:ci row. Status stays `implemented`.
 
-| # | Command | Expect | Observed | Date | Runner |
-|---|---------|--------|----------|------|--------|
-| 1 | `cd tools/desk && go build ./... && go vet ./...` | exit 0 | PASS — exit 0, no output | 2026-09-30 | claude-opus-5-5-verifier |
-| 2 | `cd tools/desk && go test -timeout 10m ./internal/deskkit/` | ok, consumer tests pass | PASS — `ok .../internal/deskkit 70.157s`; the migrated consumer's package (`./cmd/deskboard/`, not in the row's command) also run: exit 0, `ok 59.089s` | 2026-09-30 | claude-opus-5-5-verifier |
-| 3 | `cd tools/desk && go test ./internal/deskkit/ -run TestAccessPatternSingleRoundTrip -v` | PASS | PASS — `--- PASS: TestAccessPatternSingleRoundTrip`, 3 subtests incl. the tear control | 2026-09-30 | claude-opus-5-5-verifier |
-| 4 | `cd tools/desk && go test ./internal/deskkit/ -run TestForgeNoRawQueryInSignature -v` | PASS | PASS — `--- PASS: TestForgeNoRawQueryInSignature` | 2026-09-30 | claude-opus-5-5-verifier |
-| 5 | row 5 command verbatim (the `sh -c` loop over the four phrases in `docs/streams/desktools-v2/query-cost.md`) | all-present | PASS — `all-present` | 2026-09-30 | claude-opus-5-5-verifier |
-| 6 | row 6 command (forge-ban.sh output to a temp file, then `grep -oE 'reach-around sites: [0-9]+'`) | count NOT HIGHER than the `desktools-v2/02` baseline line | **FAIL** — `reach-around sites: 61` (desk 29, statusgen 32) against baseline `desktools-v2/02 53` | 2026-09-30 | claude-opus-5-5-verifier |
 
 RISK-VALUE: DERIVED — forgeQueueReviewsCap = 100 @ tools/desk/internal/deskkit/forge_github.go:694 — equals the connection's `first:`, so the `hasNextPage` check and the length check agree; 100 is the GraphQL maximum; overflow falls back to `ReviewsAtHead`.
 RISK-VALUE: DERIVED — reviews(first:100) @ tools/desk/internal/deskkit/forge_github.go:683 — the GraphQL maximum; `hasNextPage` is selected, so overflow is detected rather than read as complete.
@@ -135,14 +190,6 @@ What moved since the last run: #1870 (54dc9e703) refreshed the `desktools-v2/02`
 
 The runner is not the implementer. I ran from a detached, isolated worktree at merged main `b5e53a6a2dbc18763b3dfa45b8623c2b5e524389` (the fetched `refs/remotes/origin/main`). Everything ran offline with `KUBECONFIG=/dev/null`. go1.27.1 darwin/arm64. `gate: model`, and all four risk answers are `no`. Rows 1-5 were run from the checkout root with the `cd` shown. Row 6 was run verbatim from the checkout root, as its own note requires.
 
-| # | Command | Expect | Observed | Date | Runner |
-|---|---------|--------|----------|------|--------|
-| 1 | `cd tools/desk && go build ./... && go vet ./...` | exit 0 | Verify row 1: exit 0, no output | 2026-10-01 | assay-verifier-app[bot] @ b5e53a6a2dbc (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 2 | `cd tools/desk && go test -timeout 10m ./internal/deskkit/` | exit 0; the new op's backend tests and the migrated consumer's tests pass | Verify row 2: exit 0, `ok github.com/medici-finance/assay/tools/desk/internal/deskkit 90.387s`. Also ran for this row's Expect clause (the consumer package is outside the row's command): `cd tools/desk && go test -timeout 10m ./cmd/deskboard/` gave exit 0, `ok github.com/medici-finance/assay/tools/desk/cmd/deskboard 23.226s` | 2026-10-01 | assay-verifier-app[bot] @ b5e53a6a2dbc (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 3 | `cd tools/desk && go test ./internal/deskkit/ -run TestAccessPatternSingleRoundTrip -v` | output contains the literal `--- PASS:` line for the named test | Verify row 3: exit 0. The `--- PASS:` line for the selected test is present, with 3 subtests passing: snapshot is one round trip and consistent; control sequential per-item reads tear; snapshot reviews equal per-item reviews at one instant | 2026-10-01 | assay-verifier-app[bot] @ b5e53a6a2dbc (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 4 | `cd tools/desk && go test ./internal/deskkit/ -run TestForgeNoRawQueryInSignature -v` | output contains the literal `--- PASS:` line for the named test | Verify row 4: exit 0. The `--- PASS:` line for the selected test is present (0.00s), then `PASS` and `ok` | 2026-10-01 | assay-verifier-app[bot] @ b5e53a6a2dbc (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 5 | `sh -c 'for p in "calls before" "calls after" "points before" "points after"; do grep -qiF -- "$p" docs/streams/desktools-v2/query-cost.md; rc=$?; if [ "$rc" -ne 0 ]; then echo "MISSING $p"; exit 1; fi; done; echo all-present'` | exit 0; prints `all-present` | Verify row 5: exit 0, `all-present` | 2026-10-01 | assay-verifier-app[bot] @ b5e53a6a2dbc (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 6 | `D="${D:-05c937307aa6}"; test -n "$D" && git rev-parse -q --verify "$D^1^{commit}" >/dev/null && git rev-parse -q --verify "$D^{commit}" >/dev/null && { n0=; n1=; for r in "$D^1" "$D"; do t=$(mktemp -d) && git archive -o "$t.tar" "$r" && tar -xf "$t.tar" -C "$t" && cp tools/desk/scripts/forge-ban.sh "$t/tools/desk/scripts/forge-ban.sh" && sh "$t/tools/desk/scripts/forge-ban.sh" > "$t.out" 2>&1; n=$(sed -n 's/.*reach-around sites: \([0-9][0-9]*\).*/\1/p' "$t.out"); rm -rf "$t" "$t.tar" "$t.out"; if [ -z "$n" ]; then echo "$r NO-COUNT"; exit 1; fi; echo "$r reach-around sites: $n"; if [ -z "$n0" ]; then n0=$n; else n1=$n; fi; done; if [ "$n1" -le "$n0" ]; then echo "NOT-HIGHER $n0 -> $n1"; else echo "HIGHER $n0 -> $n1"; exit 1; fi; }` | exit 0; three lines ending `NOT-HIGHER N0 -> N1` | Verify row 6: exit 0, with `D` left at its default. Output: `05c937307aa6^1 reach-around sites: 61`, then `05c937307aa6 reach-around sites: 61`, then `NOT-HIGHER 61 -> 61`. `D` = 05c937307aa65274ae615d650d9d3c8db61b9810 (squash, one parent). Parent = 61d700db1712e4a2512904efdd8659a29e87ad40. N0 = 61, N1 = 61 | 2026-10-01 | assay-verifier-app[bot] @ b5e53a6a2dbc (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
 
 **Scope traceability.** Each row above discharges the Verify row with the same number. The extra `./cmd/deskboard/` run belongs to row 2's Expect clause (the migrated consumer's tests), not to any new scope.
 
@@ -177,25 +224,9 @@ What moved since the last run: the Verify table itself did not change. The hand-
 
 The runner is not the implementer. I ran from a detached, isolated worktree at the fetched `refs/remotes/origin/main` = ca81ea0a960387bb34f9dbc22b188802097d5251, offline with `KUBECONFIG=/dev/null`, on go1.27.1 darwin/arm64. I built statusgen from that tree and ran `statusgen verifyrun --root <worktree> --brief docs/streams/desktools-v2/brief-09-access-pattern-queries.md` in its writing form, not `--dry-run`, which exited 0. The witness table below is copied exactly as that command wrote it. The runner attribution comes from the worktree's git identity. The witness Date is in UTC.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && go build ./... && go vet ./...` | pass exit=0 | sha256:e3b0c44298fc | 2026-09-30 | assay-verifier-app[bot] @ ca81ea0a9603 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && go test -timeout 10m ./internal/deskkit/` | pass exit=0 | sha256:d0b56d896a9b | 2026-09-30 | assay-verifier-app[bot] @ ca81ea0a9603 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && go test ./internal/deskkit/ -run TestAccessPatternSingleRoundTrip -v` | pass exit=0 | sha256:822a7c5c6cf5 | 2026-09-30 | assay-verifier-app[bot] @ ca81ea0a9603 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/desk && go test ./internal/deskkit/ -run TestForgeNoRawQueryInSignature -v` | pass exit=0 | sha256:49b43756b72f | 2026-09-30 | assay-verifier-app[bot] @ ca81ea0a9603 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `sh -c 'for p in "calls before" "calls after" "points before" "points after"; do grep -qiF -- "$p" docs/streams/desktools-v2/query-cost.md; rc=$?; if [ "$rc" -ne 0 ]; then echo "MISSING $p"; exit 1; fi; done; echo all-present'` | pass exit=0 | sha256:6a62edb7cced | 2026-09-30 | assay-verifier-app[bot] @ ca81ea0a9603 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `D="${D:-05c937307aa6}"; test -n "$D" && git rev-parse -q --verify "$D^1^{commit}" >/dev/null && git rev-parse -q --verify "$D^{commit}" >/dev/null && { n0=; n1=; for r in "$D^1" "$D"; do t=$(mktemp -d) && git archive -o "$t.tar" "$r" && tar -xf "$t.tar" -C "$t" && cp tools/desk/scripts/forge-ban.sh "$t/tools/desk/scripts/forge-ban.sh" && sh "$t/tools/desk/scripts/forge-ban.sh" > "$t.out" 2>&1; n=$(sed -n 's/.*reach-around sites: \([0-9][0-9]*\).*/\1/p' "$t.out"); rm -rf "$t" "$t.tar" "$t.out"; if [ -z "$n" ]; then echo "$r NO-COUNT"; exit 1; fi; echo "$r reach-around sites: $n"; if [ -z "$n0" ]; then n0=$n; else n1=$n; fi; done; if [ "$n1" -le "$n0" ]; then echo "NOT-HIGHER $n0 -> $n1"; else echo "HIGHER $n0 -> $n1"; exit 1; fi; }` | pass exit=0 | sha256:ecdef79cb26a | 2026-09-30 | assay-verifier-app[bot] @ ca81ea0a9603 (on-behalf-of human:ian) (forge-identity) |
 
 The witness only checks exit status for rows 3, 4 and 6. Their Expect cells also need specific output lines, which a `-run` selector that matches nothing would not print. So I re-ran those rows, plus row 5, from the same checkout at the same head to confirm the key lines. The table below gives the result for each row.
 
-| # | Command | Expect | Observed | Date | Runner |
-|---|---------|--------|----------|------|--------|
-| 1 | `cd tools/desk && go build ./... && go vet ./...` | exit 0 | Verify row 1: passed. Witness gave `pass exit=0`, and the output hash is the empty-output digest (no output) | 2026-09-30 | assay-verifier-app[bot] @ ca81ea0a9603 (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 2 | `cd tools/desk && go test -timeout 10m ./internal/deskkit/` | exit 0; the new op's backend tests and the migrated consumer's tests pass | Verify row 2: passed. Witness gave `pass exit=0`. The Expect also names the migrated consumer's tests, whose package is outside this row's command. So at this head I also ran `cd tools/desk && go test -timeout 10m ./cmd/deskboard/`, which exited 0 with `ok github.com/medici-finance/assay/tools/desk/cmd/deskboard 11.659s` | 2026-09-30 | assay-verifier-app[bot] @ ca81ea0a9603 (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 3 | `cd tools/desk && go test ./internal/deskkit/ -run TestAccessPatternSingleRoundTrip -v` | output contains the literal `--- PASS:` line for the named test | Verify row 3: passed. Witness gave `pass exit=0`; the confirming run printed the `--- PASS:` line for the selected test (0.01s), then `ok` | 2026-09-30 | assay-verifier-app[bot] @ ca81ea0a9603 (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 4 | `cd tools/desk && go test ./internal/deskkit/ -run TestForgeNoRawQueryInSignature -v` | output contains the literal `--- PASS:` line for the named test | Verify row 4: passed. Witness gave `pass exit=0`; the confirming run printed the `--- PASS:` line for the selected test (0.00s), then `ok` | 2026-09-30 | assay-verifier-app[bot] @ ca81ea0a9603 (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 5 | `sh -c 'for p in "calls before" "calls after" "points before" "points after"; do grep -qiF -- "$p" docs/streams/desktools-v2/query-cost.md; rc=$?; if [ "$rc" -ne 0 ]; then echo "MISSING $p"; exit 1; fi; done; echo all-present'` | exit 0; prints `all-present` | Verify row 5: passed. Witness gave `pass exit=0`; the confirming run exited 0 and printed `all-present` | 2026-09-30 | assay-verifier-app[bot] @ ca81ea0a9603 (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 6 | row 6 command verbatim (identical to witness row 6 above), run from the checkout root with `D` left at its default | exit 0; three lines ending `NOT-HIGHER N0 -> N1` | Verify row 6: passed. Witness gave `pass exit=0`; the confirming run exited 0 and printed `05c937307aa6^1 reach-around sites: 61`, `05c937307aa6 reach-around sites: 61`, `NOT-HIGHER 61 -> 61`. `D` = 05c937307aa6 (#1851), parent 61d700db1712e4a2512904efdd8659a29e87ad40, N0 = 61, N1 = 61 | 2026-09-30 | assay-verifier-app[bot] @ ca81ea0a9603 (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
 
 **Scope traceability.** Each witness row, and each result row, discharges the Verify row with the same number. The extra deskboard run belongs to row 2's Expect clause, not to any new scope. The hand-run block's findings above still apply unchanged: F2 (GitLab's degraded half of Task 2 has no Verify row), F3 (query points are computed, not live-measured) and F4 (row 2's command leaves out the consumer package).
 
@@ -213,16 +244,6 @@ The runner is not the implementer. Delivering commit 05c937307aa6 (#1851). `gate
 
 **Grounding, written before reading the implementation.** From the brief text the merged work should produce: (a) at least one typed access-pattern op on the shared Forge interface with a typed result and no raw query in the signature; (b) one tuned query per backend, the document private to the backend; (c) exactly one consumer migrated onto the op with identical output; (d) a cost record carrying calls and points, before and after; (e) a test that would tear under N sequential reads; (f) no new reach-past site under the ban-lint; (g, version 3) a named GitLab/GitHub backend contract test and a Windows compile of the test binary. Observed in the tree: `ReviewQueueSnapshot` on the interface (forge.go:1471) with typed `ReviewQueue` / `QueuedChange` results, one GraphQL document in the GitHub backend, a declared-degraded GitLab implementation, one consumer call site (deskboard board.go:282), and the cost record file.
 
-| # | Command | Expect | Result (exit + real output line) | Date | Runner |
-|---|---------|--------|----------------------------------|------|--------|
-| 1 | `cd tools/desk && go build ./... && go vet ./...` | exit 0 | Verify row 1: exit 0, no output | 2026-10-02 | claude-opus-5-5-verifier @ cca9028244d9 |
-| 2 | `cd tools/desk && go test -timeout 10m ./internal/deskkit/` | exit 0; the new op's backend tests + the migrated consumer's tests pass | Verify row 2: exit 0, `ok github.com/medici-finance/assay/tools/desk/internal/deskkit 68.557s`. For the Expect clause's consumer tests (their package is outside the row's command) I also ran `cd tools/desk && go test -timeout 10m ./cmd/deskboard/`: exit 0, `ok github.com/medici-finance/assay/tools/desk/cmd/deskboard 20.632s` | 2026-10-02 | claude-opus-5-5-verifier @ cca9028244d9 |
-| 3 | `cd tools/desk && go test ./internal/deskkit/ -run TestAccessPatternSingleRoundTrip -v` | output contains the literal line `--- PASS: TestAccessPatternSingleRoundTrip` | Verify row 3: exit 0. Output contains `--- PASS: TestAccessPatternSingleRoundTrip (0.00s)` with 3 passing subtests: snapshot_is_one_round_trip_and_consistent, control_sequential_per_item_reads_tear, snapshot_reviews_equal_per_item_reviews_at_one_instant | 2026-10-02 | claude-opus-5-5-verifier @ cca9028244d9 |
-| 4 | `cd tools/desk && go test ./internal/deskkit/ -run TestForgeNoRawQueryInSignature -v` | output contains the literal line `--- PASS: TestForgeNoRawQueryInSignature` | Verify row 4: exit 0. Output contains `--- PASS: TestForgeNoRawQueryInSignature (0.00s)`, then `PASS` and `ok` | 2026-10-02 | claude-opus-5-5-verifier @ cca9028244d9 |
-| 5 | `sh -c 'for p in "calls before" "calls after" "points before" "points after"; do grep -qiF -- "$p" docs/streams/desktools-v2/query-cost.md; rc=$?; if [ "$rc" -ne 0 ]; then echo "MISSING $p"; exit 1; fi; done; echo all-present'` | exit 0; prints `all-present` | Verify row 5: exit 0, `all-present` | 2026-10-02 | claude-opus-5-5-verifier @ cca9028244d9 |
-| 6 | row 6 command verbatim (the `D="${D:-05c937307aa6}"; ...` forge-ban comparison of `D^1` against `D`), run from the checkout root with `D` left at its default | exit 0; three lines ending `NOT-HIGHER N0 -> N1`, N1 not higher than N0 | Verify row 6: exit 0. Output: `05c937307aa6^1 reach-around sites: 61`, `05c937307aa6 reach-around sites: 61`, `NOT-HIGHER 61 -> 61`. `D` = 05c937307aa65274ae615d650d9d3c8db61b9810 (#1851, one parent). Parent = 61d700db1712e4a2512904efdd8659a29e87ad40. N0 = 61, N1 = 61 | 2026-10-02 | claude-opus-5-5-verifier @ cca9028244d9 |
-| 7 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestReadPatternBackends$' -v` | output contains the named top-level `--- PASS:` line; GitHub single document, GitLab bounded REST population with explicitly incomplete reviews, CE-404, Free-403, empty/absent pipeline and X-Next-Page | Verify row 7: exit 0. Output contains `--- PASS: TestReadPatternBackends (0.01s)` and seven passing subtests: github, gitlab, gitlab/ce_404_approvals, gitlab/free_tier_403, gitlab/last_pipeline_empty, gitlab/last_pipeline_absent, gitlab/x_next_page. Read of the test body against the Expect: the github subtest asserts exactly 1 request for 2 changes, each complete and consistent at head; the gitlab subtest asserts exactly 2 requests, `ReviewsComplete` false with zero reviews, no approvals or notes path requested, and the population equal to `ListOpenChanges` | 2026-10-02 | claude-opus-5-5-verifier @ cca9028244d9 |
-| 8 | `d=$(mktemp -d) && cd tools/desk && GOOS=windows GOARCH=amd64 go test -c -o "$d/accesspattern.test.exe" ./internal/deskkit/ && test -s "$d/accesspattern.test.exe"` | exit 0 and nonempty Windows access-pattern test binary; compile only | Verify row 8: exit 0, no output. The binary is 38029824 bytes and `file` reports `PE32+ executable (console) x86-64, for MS Windows`. Compile only, as the row specifies; no Windows execution is claimed | 2026-10-02 | claude-opus-5-5-verifier @ cca9028244d9 |
 
 **Scope traceability.** Each row above discharges the Verify row with the same number. The extra deskboard run belongs to row 2's Expect clause (the migrated consumer's tests), not to new scope.
 
@@ -273,38 +294,8 @@ rows_passed=8 rows_total=8
 
 VERIFY: PASS — all eight Verify rows pass by hand and in the dry-run witness at cca9028244d9; the committed witness table still lacks rows 7 and 8.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && go build ./... && go vet ./...` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-02 | assay-verifier-app[bot] @ b7121137cffc (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && go test -timeout 10m ./internal/deskkit/` | pass exit=0 | sha256:fb2f5cc03d5a | 2026-10-02 | assay-verifier-app[bot] @ b7121137cffc (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && go test ./internal/deskkit/ -run TestAccessPatternSingleRoundTrip -v` | pass exit=0 | sha256:822a7c5c6cf5 | 2026-10-02 | assay-verifier-app[bot] @ b7121137cffc (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/desk && go test ./internal/deskkit/ -run TestForgeNoRawQueryInSignature -v` | pass exit=0 | sha256:49b43756b72f | 2026-10-02 | assay-verifier-app[bot] @ b7121137cffc (on-behalf-of human:ian) (forge-identity) |
-| 5 | `sh -c 'for p in "calls before" "calls after" "points before" "points after"; do grep -qiF -- "$p" docs/streams/desktools-v2/query-cost.md; rc=$?; if [ "$rc" -ne 0 ]; then echo "MISSING $p"; exit 1; fi; done; echo all-present'` | pass exit=0 | sha256:6a62edb7cced | 2026-10-02 | assay-verifier-app[bot] @ b7121137cffc (on-behalf-of human:ian) (forge-identity) |
-| 6 | `D="${D:-05c937307aa6}"; test -n "$D" && git rev-parse -q --verify "$D^1^{commit}" >/dev/null && git rev-parse -q --verify "$D^{commit}" >/dev/null && { n0=; n1=; for r in "$D^1" "$D"; do t=$(mktemp -d) && git archive -o "$t.tar" "$r" && tar -xf "$t.tar" -C "$t" && cp tools/desk/scripts/forge-ban.sh "$t/tools/desk/scripts/forge-ban.sh" && sh "$t/tools/desk/scripts/forge-ban.sh" > "$t.out" 2>&1; n=$(sed -n 's/.*reach-around sites: \([0-9][0-9]*\).*/\1/p' "$t.out"); rm -rf "$t" "$t.tar" "$t.out"; if [ -z "$n" ]; then echo "$r NO-COUNT"; exit 1; fi; echo "$r reach-around sites: $n"; if [ -z "$n0" ]; then n0=$n; else n1=$n; fi; done; if [ "$n1" -le "$n0" ]; then echo "NOT-HIGHER $n0 -> $n1"; else echo "HIGHER $n0 -> $n1"; exit 1; fi; }` | pass exit=0 | sha256:ecdef79cb26a | 2026-10-02 | assay-verifier-app[bot] @ b7121137cffc (on-behalf-of human:ian) (forge-identity) |
-| 7 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestReadPatternBackends$' -v` | pass exit=0 | sha256:594cb4d6a4df | 2026-10-02 | assay-verifier-app[bot] @ b7121137cffc (on-behalf-of human:ian) (forge-identity) |
-| 8 | `d=$(mktemp -d) && cd tools/desk && GOOS=windows GOARCH=amd64 go test -c -o "$d/accesspattern.test.exe" ./internal/deskkit/ && test -s "$d/accesspattern.test.exe"` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-02 | assay-verifier-app[bot] @ b7121137cffc (on-behalf-of human:ian) (forge-identity) |
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && go build ./... && go vet ./...` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-02 | assay-verifier-app[bot] @ 9b413ae02993 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && go test -timeout 10m ./internal/deskkit/` | pass exit=0 | sha256:d679365ac568 | 2026-10-02 | assay-verifier-app[bot] @ 9b413ae02993 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && go test ./internal/deskkit/ -run TestAccessPatternSingleRoundTrip -v` | pass exit=0 | sha256:686fead3023a | 2026-10-02 | assay-verifier-app[bot] @ 9b413ae02993 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/desk && go test ./internal/deskkit/ -run TestForgeNoRawQueryInSignature -v` | pass exit=0 | sha256:005b391351de | 2026-10-02 | assay-verifier-app[bot] @ 9b413ae02993 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `sh -c 'for p in "calls before" "calls after" "points before" "points after"; do grep -qiF -- "$p" docs/streams/desktools-v2/query-cost.md; rc=$?; if [ "$rc" -ne 0 ]; then echo "MISSING $p"; exit 1; fi; done; echo all-present'` | pass exit=0 | sha256:6a62edb7cced | 2026-10-02 | assay-verifier-app[bot] @ 9b413ae02993 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `D="${D:-05c937307aa6}"; test -n "$D" && git rev-parse -q --verify "$D^1^{commit}" >/dev/null && git rev-parse -q --verify "$D^{commit}" >/dev/null && { n0=; n1=; for r in "$D^1" "$D"; do t=$(mktemp -d) && git archive -o "$t.tar" "$r" && tar -xf "$t.tar" -C "$t" && cp tools/desk/scripts/forge-ban.sh "$t/tools/desk/scripts/forge-ban.sh" && sh "$t/tools/desk/scripts/forge-ban.sh" > "$t.out" 2>&1; n=$(sed -n 's/.*reach-around sites: \([0-9][0-9]*\).*/\1/p' "$t.out"); rm -rf "$t" "$t.tar" "$t.out"; if [ -z "$n" ]; then echo "$r NO-COUNT"; exit 1; fi; echo "$r reach-around sites: $n"; if [ -z "$n0" ]; then n0=$n; else n1=$n; fi; done; if [ "$n1" -le "$n0" ]; then echo "NOT-HIGHER $n0 -> $n1"; else echo "HIGHER $n0 -> $n1"; exit 1; fi; }` | pass exit=0 | sha256:ecdef79cb26a | 2026-10-02 | assay-verifier-app[bot] @ 9b413ae02993 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestReadPatternBackends$' -v` | pass exit=0 | sha256:fbdc664b5ee4 | 2026-10-02 | assay-verifier-app[bot] @ 9b413ae02993 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `d=$(mktemp -d) && cd tools/desk && GOOS=windows GOARCH=amd64 go test -c -o "$d/accesspattern.test.exe" ./internal/deskkit/ && test -s "$d/accesspattern.test.exe"` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-02 | assay-verifier-app[bot] @ 9b413ae02993 (on-behalf-of human:ian) (forge-identity) |
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && go build ./... && go vet ./...` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-02 | assay-verifier-app[bot] @ cd435f006a68 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && go test -timeout 10m ./internal/deskkit/` | pass exit=0 | sha256:e133eaadf4d6 | 2026-10-02 | assay-verifier-app[bot] @ cd435f006a68 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && go test ./internal/deskkit/ -run TestAccessPatternSingleRoundTrip -v` | pass exit=0 | sha256:726468417040 | 2026-10-02 | assay-verifier-app[bot] @ cd435f006a68 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/desk && go test ./internal/deskkit/ -run TestForgeNoRawQueryInSignature -v` | pass exit=0 | sha256:12a85c02740b | 2026-10-02 | assay-verifier-app[bot] @ cd435f006a68 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `sh -c 'for p in "calls before" "calls after" "points before" "points after"; do grep -qiF -- "$p" docs/streams/desktools-v2/query-cost.md; rc=$?; if [ "$rc" -ne 0 ]; then echo "MISSING $p"; exit 1; fi; done; echo all-present'` | pass exit=0 | sha256:6a62edb7cced | 2026-10-02 | assay-verifier-app[bot] @ cd435f006a68 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `D="${D:-05c937307aa6}"; test -n "$D" && git rev-parse -q --verify "$D^1^{commit}" >/dev/null && git rev-parse -q --verify "$D^{commit}" >/dev/null && { n0=; n1=; for r in "$D^1" "$D"; do t=$(mktemp -d) && git archive -o "$t.tar" "$r" && tar -xf "$t.tar" -C "$t" && cp tools/desk/scripts/forge-ban.sh "$t/tools/desk/scripts/forge-ban.sh" && sh "$t/tools/desk/scripts/forge-ban.sh" > "$t.out" 2>&1; n=$(sed -n 's/.*reach-around sites: \([0-9][0-9]*\).*/\1/p' "$t.out"); rm -rf "$t" "$t.tar" "$t.out"; if [ -z "$n" ]; then echo "$r NO-COUNT"; exit 1; fi; echo "$r reach-around sites: $n"; if [ -z "$n0" ]; then n0=$n; else n1=$n; fi; done; if [ "$n1" -le "$n0" ]; then echo "NOT-HIGHER $n0 -> $n1"; else echo "HIGHER $n0 -> $n1"; exit 1; fi; }` | pass exit=0 | sha256:ecdef79cb26a | 2026-10-02 | assay-verifier-app[bot] @ cd435f006a68 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestReadPatternBackends$' -v` | pass exit=0 | sha256:190e38c72c39 | 2026-10-02 | assay-verifier-app[bot] @ cd435f006a68 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `d=$(mktemp -d) && cd tools/desk && GOOS=windows GOARCH=amd64 go test -c -o "$d/accesspattern.test.exe" ./internal/deskkit/ && test -s "$d/accesspattern.test.exe"` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-02 | assay-verifier-app[bot] @ cd435f006a68 (on-behalf-of human:ian) (forge-identity) |
 
 ### Execution witness @ c6ac80b45107 — 2026-10-08 assay-verifier-app[bot] @ c6ac80b45107 (claude-opus-5-5) (on-behalf-of human:ian)
 
@@ -321,44 +312,14 @@ RISK-VALUE: DERIVED — points 3 -> 4 @ docs/streams/desktools-v2/query-cost.md:
 
 VERIFY: PASS
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && go build ./... && go vet ./...` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-08 | assay-verifier-app[bot] @ c6ac80b45107+dirty (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && go test -timeout 10m ./internal/deskkit/` | fail exit=1 | sha256:146475e4b837 | 2026-10-08 | assay-verifier-app[bot] @ c6ac80b45107+dirty (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && go test ./internal/deskkit/ -run TestAccessPatternSingleRoundTrip -v` | pass exit=0 | sha256:99ae00255292 | 2026-10-08 | assay-verifier-app[bot] @ c6ac80b45107+dirty (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/desk && go test ./internal/deskkit/ -run TestForgeNoRawQueryInSignature -v` | pass exit=0 | sha256:49b43756b72f | 2026-10-08 | assay-verifier-app[bot] @ c6ac80b45107+dirty (on-behalf-of human:ian) (forge-identity) |
-| 5 | `sh -c 'for p in "calls before" "calls after" "points before" "points after"; do grep -qiF -- "$p" docs/streams/desktools-v2/query-cost.md; rc=$?; if [ "$rc" -ne 0 ]; then echo "MISSING $p"; exit 1; fi; done; echo all-present'` | pass exit=0 | sha256:6a62edb7cced | 2026-10-08 | assay-verifier-app[bot] @ c6ac80b45107+dirty (on-behalf-of human:ian) (forge-identity) |
-| 6 | `D="${D:-05c937307aa6}"; test -n "$D" && git rev-parse -q --verify "$D^1^{commit}" >/dev/null && git rev-parse -q --verify "$D^{commit}" >/dev/null && { n0=; n1=; for r in "$D^1" "$D"; do t=$(mktemp -d) && git archive -o "$t.tar" "$r" && tar -xf "$t.tar" -C "$t" && cp tools/desk/scripts/forge-ban.sh "$t/tools/desk/scripts/forge-ban.sh" && sh "$t/tools/desk/scripts/forge-ban.sh" > "$t.out" 2>&1; n=$(sed -n 's/.*reach-around sites: \([0-9][0-9]*\).*/\1/p' "$t.out"); rm -rf "$t" "$t.tar" "$t.out"; if [ -z "$n" ]; then echo "$r NO-COUNT"; exit 1; fi; echo "$r reach-around sites: $n"; if [ -z "$n0" ]; then n0=$n; else n1=$n; fi; done; if [ "$n1" -le "$n0" ]; then echo "NOT-HIGHER $n0 -> $n1"; else echo "HIGHER $n0 -> $n1"; exit 1; fi; }` | pass exit=0 | sha256:e8b2d23f1d16 | 2026-10-08 | assay-verifier-app[bot] @ c6ac80b45107+dirty (on-behalf-of human:ian) (forge-identity) |
-| 7 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestReadPatternBackends$' -v` | pass exit=0 | sha256:1bfe04932f6a | 2026-10-08 | assay-verifier-app[bot] @ c6ac80b45107+dirty (on-behalf-of human:ian) (forge-identity) |
-| 8 | `d=$(mktemp -d) && cd tools/desk && GOOS=windows GOARCH=amd64 go test -c -o "$d/accesspattern.test.exe" ./internal/deskkit/ && test -s "$d/accesspattern.test.exe"` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-08 | assay-verifier-app[bot] @ c6ac80b45107+dirty (on-behalf-of human:ian) (forge-identity) |
 
 Second run, build cache outside the tree (the only change from the first):
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && go build ./... && go vet ./...` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-08 | assay-verifier-app[bot] @ c6ac80b45107+dirty (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && go test -timeout 10m ./internal/deskkit/` | pass exit=0 | sha256:da47db8916c8 | 2026-10-08 | assay-verifier-app[bot] @ c6ac80b45107+dirty (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && go test ./internal/deskkit/ -run TestAccessPatternSingleRoundTrip -v` | pass exit=0 | sha256:65d98a3469f7 | 2026-10-08 | assay-verifier-app[bot] @ c6ac80b45107+dirty (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/desk && go test ./internal/deskkit/ -run TestForgeNoRawQueryInSignature -v` | pass exit=0 | sha256:bc5633e1272b | 2026-10-08 | assay-verifier-app[bot] @ c6ac80b45107+dirty (on-behalf-of human:ian) (forge-identity) |
-| 5 | `sh -c 'for p in "calls before" "calls after" "points before" "points after"; do grep -qiF -- "$p" docs/streams/desktools-v2/query-cost.md; rc=$?; if [ "$rc" -ne 0 ]; then echo "MISSING $p"; exit 1; fi; done; echo all-present'` | pass exit=0 | sha256:6a62edb7cced | 2026-10-08 | assay-verifier-app[bot] @ c6ac80b45107+dirty (on-behalf-of human:ian) (forge-identity) |
-| 6 | `D="${D:-05c937307aa6}"; test -n "$D" && git rev-parse -q --verify "$D^1^{commit}" >/dev/null && git rev-parse -q --verify "$D^{commit}" >/dev/null && { n0=; n1=; for r in "$D^1" "$D"; do t=$(mktemp -d) && git archive -o "$t.tar" "$r" && tar -xf "$t.tar" -C "$t" && cp tools/desk/scripts/forge-ban.sh "$t/tools/desk/scripts/forge-ban.sh" && sh "$t/tools/desk/scripts/forge-ban.sh" > "$t.out" 2>&1; n=$(sed -n 's/.*reach-around sites: \([0-9][0-9]*\).*/\1/p' "$t.out"); rm -rf "$t" "$t.tar" "$t.out"; if [ -z "$n" ]; then echo "$r NO-COUNT"; exit 1; fi; echo "$r reach-around sites: $n"; if [ -z "$n0" ]; then n0=$n; else n1=$n; fi; done; if [ "$n1" -le "$n0" ]; then echo "NOT-HIGHER $n0 -> $n1"; else echo "HIGHER $n0 -> $n1"; exit 1; fi; }` | pass exit=0 | sha256:e8b2d23f1d16 | 2026-10-08 | assay-verifier-app[bot] @ c6ac80b45107+dirty (on-behalf-of human:ian) (forge-identity) |
-| 7 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestReadPatternBackends$' -v` | pass exit=0 | sha256:5abeda244d3f | 2026-10-08 | assay-verifier-app[bot] @ c6ac80b45107+dirty (on-behalf-of human:ian) (forge-identity) |
-| 8 | `d=$(mktemp -d) && cd tools/desk && GOOS=windows GOARCH=amd64 go test -c -o "$d/accesspattern.test.exe" ./internal/deskkit/ && test -s "$d/accesspattern.test.exe"` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-08 | assay-verifier-app[bot] @ c6ac80b45107+dirty (on-behalf-of human:ian) (forge-identity) |
 
 ### Execution witness @ cff4646b5488 — 2026-11-02 re-witness (claude-opus-5-5, non-implementer)
 
 A fresh, admitted non-implementer pass ran the whole eight-row Verify table through `statusgen verifyrun` (v1.0.69, writing form) in a detached home at main cff4646b548853c3dcbf45de1585f7ade809d300, offline, with the Go build cache and temp directory outside the tree. No row carries a `check:ci` class, so no container bracket was needed. The table below is exactly as the tool wrote it: 8 pass, 0 fail, 0 could-not-run.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && go build ./... && go vet ./...` | pass exit=0 | sha256:e3b0c44298fc | 2026-11-02 | assay-verifier-app[bot] @ cff4646b5488 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && go test -timeout 10m ./internal/deskkit/` | pass exit=0 | sha256:6f3bb342af7c | 2026-11-02 | assay-verifier-app[bot] @ cff4646b5488 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && go test ./internal/deskkit/ -run TestAccessPatternSingleRoundTrip -v` | pass exit=0 | sha256:ed1765942474 | 2026-11-02 | assay-verifier-app[bot] @ cff4646b5488 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/desk && go test ./internal/deskkit/ -run TestForgeNoRawQueryInSignature -v` | pass exit=0 | sha256:49b43756b72f | 2026-11-02 | assay-verifier-app[bot] @ cff4646b5488 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `sh -c 'for p in "calls before" "calls after" "points before" "points after"; do grep -qiF -- "$p" docs/streams/desktools-v2/query-cost.md; rc=$?; if [ "$rc" -ne 0 ]; then echo "MISSING $p"; exit 1; fi; done; echo all-present'` | pass exit=0 | sha256:6a62edb7cced | 2026-11-02 | assay-verifier-app[bot] @ cff4646b5488 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `D="${D:-05c937307aa6}"; test -n "$D" && git rev-parse -q --verify "$D^1^{commit}" >/dev/null && git rev-parse -q --verify "$D^{commit}" >/dev/null && { n0=; n1=; for r in "$D^1" "$D"; do t=$(mktemp -d) && git archive -o "$t.tar" "$r" && tar -xf "$t.tar" -C "$t" && cp tools/desk/scripts/forge-ban.sh "$t/tools/desk/scripts/forge-ban.sh" && sh "$t/tools/desk/scripts/forge-ban.sh" > "$t.out" 2>&1; n=$(sed -n 's/.*reach-around sites: \([0-9][0-9]*\).*/\1/p' "$t.out"); rm -rf "$t" "$t.tar" "$t.out"; if [ -z "$n" ]; then echo "$r NO-COUNT"; exit 1; fi; echo "$r reach-around sites: $n"; if [ -z "$n0" ]; then n0=$n; else n1=$n; fi; done; if [ "$n1" -le "$n0" ]; then echo "NOT-HIGHER $n0 -> $n1"; else echo "HIGHER $n0 -> $n1"; exit 1; fi; }` | pass exit=0 | sha256:e8b2d23f1d16 | 2026-11-02 | assay-verifier-app[bot] @ cff4646b5488 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestReadPatternBackends$' -v` | pass exit=0 | sha256:0d768a0a3eea | 2026-11-02 | assay-verifier-app[bot] @ cff4646b5488 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `d=$(mktemp -d) && cd tools/desk && GOOS=windows GOARCH=amd64 go test -c -o "$d/accesspattern.test.exe" ./internal/deskkit/ && test -s "$d/accesspattern.test.exe"` | pass exit=0 | sha256:e3b0c44298fc | 2026-11-02 | assay-verifier-app[bot] @ cff4646b5488 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#5291 run=75a7dad73b8d3b03ea5dc51def48dca16cabef75015e0f11032b66207e715be9 source=cff4646b548853c3dcbf45de1585f7ade809d300 brief=docs/streams/desktools-v2/brief-09-access-pattern-queries.md model=claude-opus-5-5 tier=strong
 
 The witness keeps an output hash only, so the Expect cells that name literal lines were confirmed by hand at the same commit, outside the witness. Row 3 printed `--- PASS: TestAccessPatternSingleRoundTrip`. Row 4 printed `--- PASS: TestForgeNoRawQueryInSignature`. Row 7 printed `--- PASS: TestReadPatternBackends` with subtests github, gitlab, gitlab/ce_404_approvals, gitlab/free_tier_403, gitlab/last_pipeline_empty, gitlab/last_pipeline_absent and gitlab/x_next_page, all passing. Row 6, with `D` left at its default, exited 0 and printed `05c937307aa6^1 reach-around sites: 66`, `05c937307aa6 reach-around sites: 66`, `NOT-HIGHER 66 -> 66`. So D = 05c937307aa6, parent 61d700db1712e4a2512904efdd8659a29e87ad40, N0 = 66, N1 = 66.
