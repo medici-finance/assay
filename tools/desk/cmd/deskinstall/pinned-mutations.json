@@ -3,8 +3,8 @@
   "control": {
     "name": "CONTROL — the new directory is never exchanged with the installed one",
     "file": "cmd/deskinstall/pinned.go",
-    "old": "if err := p.swap(next, p.bin); err != nil || p.assets == \"\"",
-    "new": "if err := error(nil); err != nil || p.assets == \"\""
+    "old": "\terr = p.swap(next, p.bin)\n\tif errors.Is(err, syscall.EXDEV)",
+    "new": "\terr = nil\n\tif errors.Is(err, syscall.EXDEV)"
   },
   "mutations": [
     {
@@ -622,8 +622,8 @@
     {
       "name": "installs beside what others can write",
       "file": "cmd/deskinstall/stage.go",
-      "old": "fi.IsDir() && p.owned(dir) == nil {",
-      "new": "fi.IsDir() {"
+      "old": "fi.IsDir() && p.owned(dir) == nil && (own",
+      "new": "fi.IsDir() && (own"
     },
     {
       "name": "starts a program that others can change",
