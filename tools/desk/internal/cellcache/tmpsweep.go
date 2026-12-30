@@ -5,8 +5,6 @@ import (
 	"os"
 	"strings"
 	"time"
-
-	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
 // tmpDir is the managed GOTMPDIR, beside build/, mod/ and gopath/.
@@ -271,7 +269,7 @@ func sweepTmpLocked(p Policy, now time.Time) *TmpSweep {
 	}
 	defer m.close()
 	if m.scanLimit == 0 {
-		limit, err := deskkit.MaintenanceEntryLimit()
+		limit, err := entryLimit()
 		if err != nil {
 			return &TmpSweep{Reason: "could-not-check: " + err.Error()}
 		}
