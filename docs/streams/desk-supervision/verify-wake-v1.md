@@ -42,7 +42,7 @@ retired — see desk-supervision/24's Task step 8). Either shape's content is ex
 | Field | Meaning |
 |---|---|
 | `receipt_id` | stable ID; a duplicate ID is the SAME event, never a second one |
-| `repo`, `brief` | owner/repo and `<stream>/<NN>` the receipt is for |
+| `repo`, `brief` | owner/repo (one slash, see "Join keys") and `<stream>/<NN>` the receipt is for |
 | `verifier` | the TRUSTED-WRITER identity (the engine's RunnerID / signed verdict principal), never a free-text assertion |
 | `outcome` | observed outcome (`verify-fail` / `blocked` / …) |
 | `rows` | exact Verify-row identities held by this receipt (empty = the whole brief); positive integers retain their JSON number form, suffixed IDs use strings such as `"6a"`; `6` and `6a` never alias |
@@ -137,6 +137,11 @@ to the run that produced it: `prs` (or an explicit `prs: []` with `prs_unknown_r
   not the register is could-not-check (exit 6), not "does not exist"; only a not-found answer in the
   register's own repository is the exit-5 refusal. `dispatch_ref` is only
   shape-checked.
+- **A repository is `owner/name`.** It has exactly one slash, and each part is 1 to 100 of the
+  characters `A-Z a-z 0-9 . _ -` and is neither `.` nor `..`. This holds for `repo` in every `prs`
+  entry. The register that a record lands in must have exactly one slash too. A GitLab project in
+  nested groups (`group/subgroup/project`) has more, so the writer refuses it with exit 5 before it
+  reads anything from the forge. Nested groups are not supported here.
 - **"Ancestry" by forge.** On GitHub, a change in the register's own repository must have its merge
   commit as an ancestor of the record's `sha`; a change in another repository, an ancestor of that
   repository's default-branch tip. GitLab has no compare read here, so the writer instead requires
@@ -160,11 +165,32 @@ to the run that produced it: `prs` (or an explicit `prs: []` with `prs_unknown_r
     `public`; every other entry becomes `{withheld: sha256("<repo>#<number>@<merge_sha>")}`, and
     `dispatch_ref` is dropped and not hashed.
 
-  Redaction runs before the outbound content scan, so a private repository named in `prs` or
-  `dispatch_ref` is rewritten, not refused. Only those two fields are rewritten: a private name in
-  any other free-text field (for example `blocker_ref`) is not, and the outbound content scan or the
-  public-repo gate refuses the record instead. A private register keeps every `prs` entry in clear,
-  on the assumption that the register's audience may see every repository the verifier delivered to.
+  Then the writer goes through **every other value** of the record, at any depth and under any key
+  (`blocker_ref` and `recheck_reason`, for example). In a register that is not private, a reference
+  to another repository stays only when that repository is exactly `public`; otherwise `withheld`
+  stands in its place. A reference is one of these:
+  - a value that is `owner/name` and nothing else, except a brief such as `example-stream/14` and a
+    `model` named `vendor/model`;
+  - `owner/name#1`, `owner/name!1` or `owner/name@<commit>` anywhere in a text;
+  - a page of a forge. The host is a forge when its name contains `github` or `gitlab`, or when it is
+    the host of the roster's GitLab instance (`GITLAB_API_BASE`), whatever that is called. On any
+    other host a page counts when its path has the form of a forge page, such as
+    `owner/name/issues/1` or `group/project/-/`;
+  - a bare `owner/name` inside a text, also as the start of a longer path, after the name of a forge
+    host, or in the address of any other page, when the roster names the owner. The owner of the
+    register counts as named. The roster names owners in `ASSAY_ALLOWED_REPOS` (`owner/*`
+    included), `ASSAY_SCAN_REPOS`, `ASSAY_HOME_REPO`, `ASSAY_RELEASE_REPO` and `ASSAY_REPO_FORGES`.
+    With any other owner it stays, because text such as `and/or` has the same form. A file path that
+    starts with a directory named like such an owner is taken for a repository.
+
+  **Names of members (the keys) stay as they are**, with one exception: a `repo-source:<repo>` key of
+  `inputs` becomes `repo-source:withheld`. The outbound content scan is what covers a private name in
+  any other key, and a private name in a text that has none of the forms above.
+
+  Redaction runs before the outbound content scan, so a private repository that has one of these
+  forms is rewritten, not refused. A private register keeps every `prs` entry and every other
+  reference in clear, on the assumption that the register's audience may see every repository the
+  verifier delivered to.
   A rewritten record is re-encoded compactly with its object keys in sorted order and without HTML
   escaping of `<`, `>` and `&`, so its bytes may differ from the submitted ones in key order and whitespace; a record
   with nothing to rewrite lands byte for byte. Caveat: the register's visibility is read at write time only. A private

@@ -501,6 +501,7 @@ func TestRecordsNameNoHiddenRepository(t *testing.T) {
 	if err := json.Unmarshal(raw, &in); err != nil || len(in.Cases) == 0 {
 		t.Fatal(err)
 	}
+	t.Setenv("GITLAB_API_BASE", "https://code.example.net/api/v4") // as the cases have it
 	for _, own := range []string{"public", "private", "unknown", ""} {
 		for why, want := range in.Cases {
 			if own == "private" {

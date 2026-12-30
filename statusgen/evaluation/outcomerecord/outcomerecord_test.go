@@ -3,8 +3,10 @@ package outcomerecord
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"io/fs"
+	"maps"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -156,4 +158,52 @@ func (f failingFS) Open(name string) (fs.File, error) {
 		return nil, errors.New("permission denied")
 	}
 	return f.MapFS.Open(name)
+}
+
+// addedKeys are the join keys that verify-wake-v1.md gives a record beyond recA, each with a value.
+const addedKeys = `,"wake_schema":"verify-wake-v1","prs":[{"repo":"example-org/project","number":7,"merge_sha":"0123456789abcdef0123456789abcdef01234567"}],` +
+	`"prs_unknown_reason":"no-pr-delivery","verifier_tier":"strong","started":"2026-10-06T08:00:00Z","finished":"2026-10-06T09:00:00Z",` +
+	`"rows_passed":1,"rows_total":2,"row_results":[{"row":1,"result":"pass"},{"row":2,"result":"fail"}],` +
+	`"attempts":[{"attempt":1,"disposition":"credited","started":"2026-10-06T08:00:00Z","finished":"2026-10-06T09:00:00Z","rows_run":2}],` +
+	`"dispatch_ref":"alpha--01@20261006T080000Z.0123456789ab","dispatch_ref_sha256":"00"}`
+
+// regression: #10207
+func TestVerifyOutcomes_AdditiveKeys(t *testing.T) {
+	latest := func(lines ...string) map[string]string {
+		t.Helper()
+		files := fstest.MapFS{}
+		for _, line := range lines {
+			name, text := recordFile(t, line)
+			files[name] = &fstest.MapFile{Data: []byte(text)}
+		}
+		records, skipped, err := ReadRecords(files, "ROOT")
+		if err != nil || len(skipped) != 0 || len(records) != len(lines) {
+			t.Fatalf("%d records of %d, skipped %v, %v", len(records), len(lines), skipped, err)
+		}
+		out := map[string]string{}
+		latest, future := LatestPerBrief(records, time.Date(2026, 10, 7, 0, 0, 0, 0, time.UTC))
+		if len(future) != 0 {
+			t.Fatalf("in the future: %v", future)
+		}
+		for brief, r := range latest {
+			var is struct{ TS, Outcome, SHA string }
+			if err := json.Unmarshal(r.Raw, &is); err != nil {
+				t.Fatal(err)
+			}
+			out[brief] = is.TS + " " + is.Outcome + " " + is.SHA
+		}
+		return out
+	}
+	with := func(line string) string { return strings.TrimSuffix(line, "}") + addedKeys }
+	want := map[string]string{"alpha/01": "2026-10-06T11:00:00Z verified bbb", "beta/02": "2026-10-06T09:00:00Z blocked ccc"}
+	for name, lines := range map[string][]string{
+		"none has them":       {recA, recB, recC},
+		"the older has them":  {with(recA), recB, recC},
+		"the latest has them": {recA, with(recB), with(recC)},
+		"all have them":       {with(recA), with(recB), with(recC)},
+	} {
+		if got := latest(lines...); !maps.Equal(got, want) {
+			t.Errorf("%s: got %v, want %v", name, got, want)
+		}
+	}
 }

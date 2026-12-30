@@ -9,6 +9,9 @@ import (
 
 const register = "example-org/register"
 
+// named is the roster that the shared cases are about.
+var named = NewRoster([]string{"example-org/open", "neighbour/*"}, "https://code.example.net/api/v4")
+
 // visibilities reads the cases that every writer of records tests itself with.
 func visibilities(t *testing.T, of string) (map[string]string, Visibility) {
 	t.Helper()
@@ -40,7 +43,7 @@ func TestHide(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		out, err := Hide(raw, register, open)
+		out, err := Hide(raw, register, named, open)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -54,7 +57,7 @@ func TestHide(t *testing.T) {
 		if in == want && string(out) != string(raw) {
 			t.Errorf("%s: the bytes changed though nothing was hidden", in)
 		}
-		if kept, err := Hide(raw, register, closed); err != nil || string(kept) != string(raw) {
+		if kept, err := Hide(raw, register, named, closed); err != nil || string(kept) != string(raw) {
 			t.Errorf("%s: a private register got %s, %v", in, kept, err)
 		}
 	}
@@ -68,7 +71,7 @@ func TestHideByMember(t *testing.T) {
 		`{"model":"m","repo":"vendor/model-1"}`:           `{"model":"m","repo":"withheld"}`,
 		`{"model":"m","list":["a/b","example-org/open"]}`: `{"model":"m","list":["withheld","example-org/open"]}`,
 	} {
-		if got, err := Hide([]byte(in), register, open); err != nil || string(got) != want {
+		if got, err := Hide([]byte(in), register, named, open); err != nil || string(got) != want {
 			t.Errorf("%s: got %s, %v", in, got, err)
 		}
 	}
@@ -77,13 +80,13 @@ func TestHideByMember(t *testing.T) {
 func TestHideCannotTell(t *testing.T) {
 	_, silent := visibilities(t, "")
 	var unread *RegisterError
-	if _, err := Hide([]byte(`"example-org/open#7"`), register, silent); !errors.As(err, &unread) {
+	if _, err := Hide([]byte(`"example-org/open#7"`), register, named, silent); !errors.As(err, &unread) {
 		t.Errorf("a register of unknown visibility: %v", err)
 	}
-	if got, err := Hide([]byte(`"example-org/open#7"`), register, nil); err != nil || string(got) != `"withheld"` {
+	if got, err := Hide([]byte(`"example-org/open#7"`), register, named, nil); err != nil || string(got) != `"withheld"` {
 		t.Errorf("nothing can be read: %s, %v", got, err)
 	}
-	if _, err := Hide([]byte(`{`), register, nil); !errors.Is(err, ErrNotJSON) {
+	if _, err := Hide([]byte(`{`), register, named, nil); !errors.Is(err, ErrNotJSON) {
 		t.Errorf("no JSON: %v", err)
 	}
 }

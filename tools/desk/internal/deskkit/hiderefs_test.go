@@ -42,6 +42,7 @@ func visibilities(t *testing.T, register string) func(ForgeRepo) (string, error)
 }
 
 func TestHideReferences(t *testing.T) {
+	t.Setenv("GITLAB_API_BASE", "https://code.example.net/api/v4") // as the cases have it
 	cases, _ := sharedCases(t)
 	for in, want := range cases {
 		raw, err := json.Marshal([]string{in})
@@ -142,5 +143,59 @@ func TestNoFieldOfAnEventNamesAHiddenRepository(t *testing.T) {
 	out, err := HideReferences(raw, "example-org/register", visibilities(t, "public"))
 	if err != nil || strings.Contains(string(out), "closed") {
 		t.Fatalf("%v: %s", err, out)
+	}
+}
+
+// hideText hides one text for a public register on GitHub, with no forge host but the well-known ones
+// and the GitLab instance of the environment.
+func hideText(t *testing.T, text string) string {
+	t.Helper()
+	raw, err := json.Marshal(text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := HideReferences(raw, "example-org/register", visibilities(t, "public"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(out, &text); err != nil {
+		t.Fatal(err)
+	}
+	return text
+}
+
+// regression: #10207
+func TestHideNamedForgeHost(t *testing.T) {
+	t.Setenv("GITLAB_API_BASE", "https://Code.example.net:8443/api/v4")
+	for in, want := range map[string]string{
+		"https://code.example.net/group/closed":                     "withheld",
+		"https://code.example.net:8443/group/part/project":          "withheld",
+		"see https://CODE.example.net/group/closed?tab=1 then stop": "see withheld then stop",
+		"https://someone@code.example.net/group/closed.git":         "withheld",
+		"https://code.example.net/example-org/open":                 "https://code.example.net/example-org/open",
+		"https://docs.example.net/guide/start":                      "https://docs.example.net/guide/start",
+	} {
+		if got := hideText(t, in); got != want {
+			t.Errorf("%s: got %s, want %s", in, got, want)
+		}
+	}
+}
+
+// regression: #10207
+func TestHideBareNameInText(t *testing.T) {
+	roster := goldenRoster()
+	roster[EnvAllowedRepos] += ",neighbour/one:ci:private,wide/*"
+	roster[EnvScanRepos] = "scanned/one"
+	withRoster(t, roster)
+	for in, want := range map[string]string{
+		"waits for example-org/closed to land":          "waits for withheld to land",
+		"waits for Example-Org/Closed.":                 "waits for withheld.",
+		"neighbour/two, wide/any and scanned/two moved": "withheld, withheld and withheld moved",
+		"waits for example-org/open. Then stop":         "waits for example-org/open. Then stop",
+		"this and/or that, see docs/streams/a.md":       "this and/or that, see docs/streams/a.md",
+	} {
+		if got := hideText(t, in); got != want {
+			t.Errorf("%s: got %s, want %s", in, got, want)
+		}
 	}
 }

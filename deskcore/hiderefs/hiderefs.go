@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"regexp"
 	"strings"
 )
@@ -16,10 +17,12 @@ import (
 const Withheld = "withheld"
 
 var (
-	// refRe finds, in any text, a page of a forge (1, 2), and owner/name followed by #1, !1 or
-	// @commit (3). A project of nested groups has more than one slash.
+	// refRe finds, in any text, a page of a forge (1, 2), owner/name followed by #1, !1 or
+	// @commit (3), and every other run of words with slashes (4), which is a reference only when
+	// the roster names its owner. A project of nested groups has more than one slash.
 	refRe = regexp.MustCompile(`https?://([^/\s"]+)/([\w.-]+(?:/[\w.-]+)+)[^\s"')\]>]*` +
-		`|([\w.-]+(?:/[\w.-]+)+)(?:[#!][0-9]+|@[0-9a-f]{7,40}\b)`)
+		`|([\w.-]+(?:/[\w.-]+)+)(?:[#!][0-9]+|@[0-9a-f]{7,40}\b)` +
+		`|([\w.-]+(?:/[\w.-]+)+)`)
 	refPageRe  = regexp.MustCompile(`^([\w.-]+/[\w.-]+)/(?:issues|pull|actions|commit|compare|tree|blob|releases)\b|^(.+?)/-(?:/|$)`)
 	refSlugRe  = regexp.MustCompile(`^[\w.-]+/[\w.-]+$`)
 	refBriefRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*/[0-9]+[a-z]?$`)
@@ -28,6 +31,61 @@ var (
 
 // Visibility says whether a repository, owner/name, is public, private or something else.
 type Visibility func(slug string) (string, error)
+
+// Roster is what the roster tells about names in a text: the hosts of forges, which every page there
+// belongs to whatever the host is called, and the owners whose repositories go by a bare owner/name.
+type Roster struct {
+	hosts, owners map[string]bool
+}
+
+// NewRoster takes the repositories, owner/name or owner/*, that the roster names under any key, and
+// the address of its GitLab instance (GITLAB_API_BASE), or "".
+func NewRoster(repos []string, gitlab string) Roster {
+	r := Roster{map[string]bool{}, map[string]bool{}}
+	for _, repo := range repos {
+		if owner, _, ok := strings.Cut(strings.TrimSpace(repo), "/"); ok && owner != "" {
+			r.owners[strings.ToLower(owner)] = true
+		}
+	}
+	if gitlab = strings.TrimSpace(gitlab); gitlab != "" && !strings.Contains(gitlab, "://") {
+		gitlab = "https://" + gitlab
+	}
+	if u, err := url.Parse(gitlab); err == nil && u.Hostname() != "" {
+		r.hosts[strings.ToLower(u.Hostname())] = true
+	}
+	return r
+}
+
+// forge reports whether a page at this authority, [user@]host[:port], is one of a forge.
+func (r Roster) forge(authority string) bool {
+	host := strings.ToLower(authority[strings.LastIndexByte(authority, '@')+1:])
+	host, _, _ = strings.Cut(host, ":")
+	return r.hosts[strings.TrimSuffix(host, ".")] || forgeHost.MatchString(host)
+}
+
+// bare is the repository that a run of words with slashes names without a #1 or @commit: it begins
+// with owner/name, or with the host of a forge and then owner/name, and the roster names the owner.
+// It is "" for any other run, such as and/or.
+func (h *hider) bare(run string) string {
+	parts := strings.Split(strings.TrimLeft(run, "._-/"), "/")
+	if len(parts) > 2 && strings.Contains(parts[0], ".") && h.roster.forge(parts[0]) {
+		parts = parts[1:]
+	}
+	if len(parts) < 2 {
+		return ""
+	}
+	owner, name := parts[0], strings.TrimRight(parts[1], ".")
+	if strings.HasPrefix(run, "_") { // _owner/name_ is emphasis
+		name = strings.TrimRight(name, "_.")
+	}
+	name = strings.TrimSuffix(name, ".git")
+	repo := owner + "/" + name
+	known := h.roster.owners[strings.ToLower(owner)] || strings.EqualFold(owner, h.owner)
+	if name == "" || !known || refBriefRe.MatchString(repo) {
+		return ""
+	}
+	return repo
+}
 
 // RegisterError is a register that did not say whether it is public.
 type RegisterError struct {
@@ -47,12 +105,14 @@ var ErrNotJSON = errors.New("the record is not JSON")
 // depth and under any name, that refers to another repository is kept only when that repository
 // is exactly public. All other bytes stay as they are, and a private register keeps everything.
 // Names of members are not values; they are left alone, as is a model that is named vendor/model.
-// A nil visibility is one that can read nothing.
-func Hide(raw []byte, register string, visibility Visibility) ([]byte, error) {
+// The outbound scan covers the names of members. The owner of the register counts as one that the
+// roster names. A nil visibility is one that can read nothing.
+func Hide(raw []byte, register string, roster Roster, visibility Visibility) ([]byte, error) {
 	if !json.Valid(raw) {
 		return nil, ErrNotJSON
 	}
-	h := hider{register: register, visibility: visibility, public: map[string]bool{}}
+	owner, _, _ := strings.Cut(register, "/")
+	h := hider{register: register, owner: owner, roster: roster, visibility: visibility, public: map[string]bool{}}
 	var out bytes.Buffer
 	member := ""
 	for rest := raw; len(rest) > 0; {
@@ -100,6 +160,8 @@ func Hide(raw []byte, register string, visibility Visibility) ([]byte, error) {
 
 type hider struct {
 	register   string
+	owner      string // of the register
+	roster     Roster
 	visibility Visibility
 	private    *bool // the register is private; nil before anybody asked
 	public     map[string]bool
@@ -115,23 +177,31 @@ func (h *hider) text(s string) string {
 	}
 	return refRe.ReplaceAllStringFunc(s, func(ref string) string {
 		m := refRe.FindStringSubmatch(ref)
-		repo := m[3]
-		if m[2] != "" {
+		repo, end := m[3], ""
+		switch {
+		case m[4] != "":
+			if repo = h.bare(m[4]); repo == "" {
+				return ref
+			}
+			end = ref[len(strings.TrimRight(ref, ".")):] // of the sentence
+		case m[2] != "":
 			page := refPageRe.FindStringSubmatch(strings.TrimPrefix(ref[strings.Index(ref, "://")+3:], m[1]+"/"))
 			switch {
 			case page != nil:
 				repo = page[1] + page[2]
-			case forgeHost.MatchString(m[1]):
+			case h.roster.forge(m[1]):
 				parts := strings.SplitN(m[2], "/", 3)
 				repo = strings.TrimSuffix(parts[0]+"/"+parts[1], ".git")
 			default:
-				return ref
+				if repo = h.bare(m[2]); repo == "" {
+					return ref
+				}
 			}
 		}
 		if h.shown(repo) {
 			return ref
 		}
-		return Withheld
+		return Withheld + end
 	})
 }
 
