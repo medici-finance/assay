@@ -68,7 +68,7 @@ checks:
   - id: "6"
     class: host
     run: |-
-      C=f91a949f3ace9a252c8580fb6b1dfd1685d3fb5e
+      C=fabe4926eb07253a2dda6d52f88c1a377793f5d4
       I=docs/streams/desktools-v2/inventory.md
       git cat-file -e "$C^{commit}" 2>/dev/null || { echo "could-not-check: $C is not in this clone"; exit 3; }
       T=$(mktemp -d) || exit 3
@@ -76,13 +76,13 @@ checks:
       git archive "$C" tools/desk statusgen | tar -x -C "$T" || exit 3
       grep -oE -e 'tools/desk/[A-Za-z0-9_./-]+\.go:[0-9]+' -e 'statusgen/[A-Za-z0-9_./-]+\.go:[0-9]+' "$I" | awk -F: -v T="$T" '
         !($1 in lines) { f = T "/" $1; k = 0; while ((getline x < f) > 0) k++; close(f); lines[$1] = k }
-        { n++; if ($2 < 1 || $2 > lines[$1]) { bad++; print "unresolved: " $0 } }
+        { n++; if ($1 ~ /[.][.]/ || $2 < 1 || $2 > lines[$1]) { bad++; print "unresolved: " $0 } }
         END { print "cited=" n+0 " unresolved=" bad+0; exit !(n > 0 && bad == 0) }'
     expect:
       - {kind: exit, op: ==, value: "0"}
       - {kind: exit, op: unknown, value: "3"}
       - {kind: stdout, op: regex, value: '(?m)^cited=[1-9][0-9]* unresolved=0$'}
-    text: exit 0; prints `cited=<n> unresolved=0` with n at least 1 — every desk/statusgen file:line that the inventory cites is a real line of the tree at the commit that edited the inventory last. The inventory is frozen, and the code has moved on since then. An invented citation is printed as `unresolved` and fails, and so does an inventory without citations. A clone without that commit is could-not-check (exit 3)
+    text: exit 0; prints `cited=<n> unresolved=0` with n at least 1 — every desk/statusgen file:line that the inventory cites is a real line of the tree at `fabe4926e`, the commit that the inventory names as its tree state. The inventory is frozen, and the code has moved on since then. An invented citation is printed as `unresolved` and fails, and so do a path with `..` and an inventory without citations. A clone without that commit is could-not-check (exit 3)
   - id: "7"
     class: host
     run: grep -c 'forge-neutral/18' docs/streams/desktools-v2/inventory.md
