@@ -118,6 +118,10 @@ func TestTheHistoryIsReadInPartsAsInOne(t *testing.T) {
 	if err := readFiles(t.Context(), r.dir, []*Commit{{Hash: strings.Repeat("1", 40)}}); err == nil {
 		t.Error("nobody said that a commit could not be read")
 	}
+	merge := &Commit{Hash: strings.Repeat("1", 40), Parents: []string{r.git("rev-parse", "HEAD"), strings.Repeat("2", 40)}}
+	if readNets(t.Context(), r.dir, []*Commit{merge}); merge.Net != nil {
+		t.Errorf("a merge that git cannot read is taken for one that changed nothing: %q", merge.Net)
+	}
 }
 
 // Whoever asks gets what was asked for, in order, however many ask at once.

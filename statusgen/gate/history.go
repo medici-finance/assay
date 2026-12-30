@@ -250,6 +250,18 @@ func (m merge) withButton() merge {
 	return m
 }
 
+// author is the one that the record of a delivery names. Where nobody else did any of it, that is whoever made
+// the landing, also when no account is known for them. It is empty when nothing says who that was.
+func (m merge) author() fact.Actor {
+	if len(m.authors) == 0 {
+		m = m.withButton()
+	}
+	if len(m.authors) == 0 {
+		return fact.Actor{}
+	}
+	return m.authors[0]
+}
+
 // writerOf is who wrote a commit: the account it names, and only when it names none the one that is said
 // to have pushed it. Where two are said, nobody knows.
 func writerOf(sha string, author fact.Actor, pushed []fact.Pushed) fact.Actor {
@@ -894,10 +906,13 @@ func (s *subject) wrote(a fact.Actor, converted bool) fact.Result {
 }
 
 // by tells whether the account wrote part of it. It provably did not only where everybody who did is known,
-// or where those who are named will do.
+// or where those who are named will do, and somebody is.
 func (m merge) by(a fact.Actor, named bool) fact.Result {
+	if len(m.authors) == 0 {
+		m = m.withButton()
+	}
 	out := fact.Fail
-	if !m.sure && !named {
+	if !m.sure && !named || len(m.authors) == 0 {
 		out = fact.Unknown
 	}
 	for _, w := range m.authors {

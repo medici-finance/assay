@@ -195,4 +195,61 @@ func TestAPageThatAMergeMoved(t *testing.T) {
 	if got := g.origin(g.readPages(), old); got != m {
 		t.Errorf("%+v", got)
 	}
+
+	// Of two merges of one landing that both wrote it, nobody can tell which brought it in.
+	inner := &tree.Commit{Hash: "inner", Author: mallory, Parents: []string{m.Parents[0], "side"}}
+	w.Git.ByHash["inner"], w.Git.Commits, m.Parents[1] = inner, append(w.Git.Commits, inner), "inner"
+	g = New(w.Tree)
+	if got := g.origin(g.readPages(), old); got != nil {
+		t.Errorf("%+v", got)
+	}
+}
+
+// Where the branch brought in nothing that anybody wrote, the delivery is of whoever made the landing. They are
+// its author wherever one is asked for, and who is not known stays unknown for everybody.
+func TestALandingWithoutAnotherAuthor(t *testing.T) {
+	wrote := errors.New("the merge holds something of its own")
+	nobody := fact.Actor{Login: "a@b", Kind: "unknown"}
+	for name, c := range map[string]struct {
+		by   fact.Actor
+		own  error // of the landing
+		want fact.Actor
+		is   fact.Result // whether ada wrote it
+	}{
+		"a known account":           {ada, wrote, ada, fact.Pass},
+		"another one":               {mallory, wrote, mallory, fact.Unknown},
+		"nobody the forge names":    {nobody, wrote, nobody, fact.Unknown},
+		"it cannot be made again":   {nobody, errors.New("an object is missing"), nobody, fact.Unknown},
+		"nothing says who wrote it": {ada, nil, fact.Actor{}, fact.Unknown},
+	} {
+		w := newWorld()
+		b := w.brief("1", nil)
+		start := w.Git.Head
+		main := w.push(writer, "docs/x.md")
+		m := w.push(c.by)
+		inner := &tree.Commit{Hash: "inner", Parents: []string{start, main.Hash}, Author: nobody}
+		w.Git.ByHash["inner"], w.Git.Commits = inner, append(w.Git.Commits, inner)
+		m.Parents, m.Net, m.Code, m.Briefs = append(m.Parents, "inner"), []string{"app/x.go"}, true, []fact.ID{b.ID}
+		w.Git.Delivered[b.ID] = []*tree.Commit{m}
+		w.RemadeBy(func(sha string) (sides, own []string, _ error) {
+			if sha == m.Hash && c.own != nil {
+				return nil, m.Net, c.own
+			}
+			return w.made(sha)
+		})
+		w.Forge = nil
+
+		events, _ := Reconcile(w.Tree, writer)
+		if len(events) == 0 || events[0].Delivery == nil || events[0].Delivery.Merge != m.Hash || events[0].Delivery.Author != c.want {
+			t.Errorf("%s: %+v", name, events)
+			continue
+		}
+		at := New(w.Tree).mergeAt(m)
+		if got := at.by(ada, false); got != c.is {
+			t.Errorf("%s: ada wrote it: %v, want %v", name, got, c.is)
+		}
+		if got := at.by(mallory, true); (got == fact.Fail) != (c.want == ada || c.want == nobody) {
+			t.Errorf("%s: mallory wrote it, by those who are named: %v", name, got)
+		}
+	}
 }

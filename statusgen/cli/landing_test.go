@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"encoding/json"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -91,6 +93,61 @@ func TestWhoeverPressedTheButton(t *testing.T) {
 			_, out, errs := r.run("--auto-flip-model", "--forge-snapshot", read())
 			if ready := strings.Contains(out, "alpha/01 FLIPPED verified→done"); ready != (c.says == "") || !strings.Contains(out+errs, c.says) {
 				t.Errorf("ready: %t, want %q\n%s%s", ready, c.says, out, errs)
+			}
+		})
+	}
+}
+
+// A branch may bring in nothing but main itself, merged by nobody the forge names. What the merge that lands it
+// holds of its own is then all of the delivery, by whoever made that merge: the same as for a commit on main.
+func TestALandingThatNobodyElseWorkedOn(t *testing.T) {
+	const passer, stranger = "33+passer[bot]@users.noreply." + "github.com", "somebody@example.org"
+	for name, c := range map[string]struct {
+		press string
+		merge bool
+		want  fact.Actor
+	}{
+		"a merge of a known account":     {passer, true, fact.Actor{Login: "passer[bot]", UID: 33, Kind: "app"}},
+		"a commit of a known account":    {passer, false, fact.Actor{Login: "passer[bot]", UID: 33, Kind: "app"}},
+		"a merge of an unknown account":  {stranger, true, fact.Actor{Login: stranger, Kind: "unknown"}},
+		"a commit of an unknown account": {stranger, false, fact.Actor{Login: stranger, Kind: "unknown"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRepo(t)
+			jobRoster(t)
+			r.git("branch", "work")
+			r.write("docs/spec.md", "# Spec\nmore\n")
+			r.commit(worker, "on main")
+			if c.merge {
+				r.git("checkout", "-q", "work")
+				r.identity(stranger)
+				r.git("merge", "-q", "--no-ff", "-m", "Merge branch 'main' into work", "main")
+				r.git("checkout", "-q", "main")
+				r.write("docs/spec.md", "# Spec\nmore\nand more\n")
+				r.commit(worker, "on main again")
+				r.identity(c.press)
+				r.git("merge", "-q", "--no-ff", "--no-commit", "work")
+			}
+			r.write("src/01.txt", "done\n")
+			r.commit(c.press, "Merge pull request #7 from acme/work\n\nadd it\n\nBrief: alpha/01")
+			if got := strings.Count(r.git("log", "-1", "--format=%P"), " "); (got == 1) != c.merge {
+				t.Fatalf("it has %d parents", got+1)
+			}
+			for _, args := range []string{"reconcile", "waiting", "queue", "eligibility", "lint", "board", "board --check", "reconcile --apply", "reconcile", "board", "board --check"} {
+				if code, out, errs := r.run(strings.Fields(args)...); code != Yes {
+					t.Errorf("%s: %d\n%s%s", args, code, out, errs)
+				}
+			}
+			records, _ := filepath.Glob(filepath.Join(r.dir, "docs/streams/alpha/records/01/*-delivery-*.json"))
+			if len(records) != 1 {
+				t.Fatalf("%q", records)
+			}
+			var e fact.Event
+			if err := json.Unmarshal([]byte(r.read("docs/streams/alpha/records/01/"+filepath.Base(records[0]))), &e); err != nil {
+				t.Fatal(err)
+			}
+			if e.Delivery.Author != c.want || e.Delivery.Merge != strings.TrimSpace(r.git("rev-parse", "HEAD")) {
+				t.Errorf("%+v", e.Delivery)
 			}
 		})
 	}

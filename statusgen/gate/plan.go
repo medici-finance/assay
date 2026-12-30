@@ -48,10 +48,10 @@ func (g *Gate) reconcile(b *tree.Brief, by fact.Actor) (out []fact.Event, skips 
 	for _, m := range merges {
 		if m.there != nil {
 			now.Events = append(now.Events, fact.Event{V: 1, Kind: fact.KDelivery, Brief: b.ID, At: m.at.UTC(), By: by, Basis: fact.Recorded,
-				Delivery: &fact.Delivery{Repo: m.there.Repo, PR: m.number, Merge: m.there.Hash, Author: m.authors[0]}})
+				Delivery: &fact.Delivery{Repo: m.there.Repo, PR: m.number, Merge: m.there.Hash, Author: m.author()}})
 			continue
 		}
-		d := fact.Delivery{Repo: g.t.Repo, PR: m.number, Merge: m.commit.Hash, Author: m.authors[0]}
+		d := fact.Delivery{Repo: g.t.Repo, PR: m.number, Merge: m.commit.Hash, Author: m.author()}
 		now.Events = append(now.Events, fact.Event{V: 1, Kind: fact.KDelivery, Brief: b.ID, At: m.at.UTC(), By: by,
 			Commit: m.commit.Hash, Basis: fact.Recorded, Delivery: &d})
 	}

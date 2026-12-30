@@ -216,6 +216,32 @@ func TestAResultThatOnlyAMergeTouched(t *testing.T) {
 	}
 }
 
+// Of a result that came and went with merges of which none wrote anything, nobody is known. No list has a gap.
+func TestAResultOfNobody(t *testing.T) {
+	const own = "docs/streams/verify-outcomes/a/01-20260903T000000Z-aa.json"
+	r := newRepo(t)
+	r.stream("a", "| 01 | [One](brief-01.md) | 1 | S | verified | | |")
+	r.write("docs/streams/a/brief-01.md", fmt.Sprintf(evidencePage, evidenceHead+evidenceRow("1", "pass exit=0", "2026-09-01")))
+	r.commit("start")
+	for i, do := range []func(){
+		func() {
+			r.write(own, `{"ts": "2026-09-03T01:00:00Z", "brief": "a/01", "outcome": "verify-fail", "rows_passed": 1, "rows_total": 2, "sha": "abcdef0"}`+"\n")
+		},
+		func() { r.git("rm", "-q", "-f", own) },
+	} {
+		r.git("checkout", "-q", "-B", "side")
+		r.write("x", fmt.Sprint(i))
+		r.commit("branch")
+		r.press(8+i, do)
+	}
+	tr := r.load(Options{})
+	tr.RemadeBy(func(sha string) (sides, own []string, err error) { return tr.Git.ByHash[sha].Parents, nil, nil })
+	got, err := tr.Erased(tr.ByID["a/01"])
+	if err != nil || len(got) != 1 || len(got[0].Wrote)+len(got[0].Gone) != 0 {
+		t.Errorf("%+v, %v", got, err)
+	}
+}
+
 // So does a merge on the branch, and a landing that brings two branches together says nothing of the other one.
 func TestAResultThatAMergeOnTheBranchTook(t *testing.T) {
 	const own = "docs/streams/verify-outcomes/a/01-20260903T000000Z-aa.json"

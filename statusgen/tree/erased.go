@@ -210,7 +210,11 @@ func (t *Tree) erasedFrom(ctx context.Context) func(*Brief) ([]Erased, error) {
 			}
 		}
 		for k, by := range wrote {
-			record(text[k], Erased{Wrote: by, Gone: []*Commit{last[k[0]]}})
+			x := Erased{Wrote: by}
+			if took := last[k[0]]; took != nil {
+				x.Gone = []*Commit{took}
+			}
+			record(text[k], x)
 		}
 
 		var pages []version
