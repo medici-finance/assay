@@ -17,7 +17,13 @@ import (
 const MaintenanceEntries = 262144
 const maintenanceDepth = 64
 
+// MaintenanceEntriesMax is the largest entry budget ASSAY_MAINTENANCE_ENTRY_LIMIT takes.
+const MaintenanceEntriesMax = 1048576
+
 var ErrScanLimit = errors.New("maintenance inventory limit exceeded; accounting incomplete")
+
+// ErrScanDepth is the ErrScanLimit that a larger entry budget cannot mend.
+var ErrScanDepth = fmt.Errorf("%w: deeper than %d directory levels", ErrScanLimit, maintenanceDepth)
 
 // ReadDirBounded never asks the filesystem to materialize an entire directory.
 // It returns no partial listing on overflow, so callers cannot act on a prefix.
@@ -64,8 +70,11 @@ func walkDir(fsys fs.FS, name string, limit, page int, next func() error, fn fs.
 	remaining, seen := limit, 0
 	var visit func(string, fs.DirEntry, int) error
 	visit = func(name string, d fs.DirEntry, depth int) error {
-		if remaining == 0 || depth >= maintenanceDepth {
-			return ErrScanLimit
+		if depth >= maintenanceDepth {
+			return ErrScanDepth
+		}
+		if remaining == 0 {
+			return fmt.Errorf("%w: more than %d entries", ErrScanLimit, limit)
 		}
 		if remaining > 0 {
 			remaining--
@@ -126,13 +135,16 @@ func walkDir(fsys fs.FS, name string, limit, page int, next func() error, fn fs.
 
 // MaintenanceEntryLimit is an explicit maintenance-only recovery budget. It is
 // not persisted as launch policy, and has no unlimited or invalid-value fallback.
-func MaintenanceEntryLimit() (int, error) {
+func MaintenanceEntryLimit() (int, error) { return MaintenanceEntryLimitOr(MaintenanceEntries) }
+
+// MaintenanceEntryLimitOr is MaintenanceEntryLimit for a caller with a default of its own.
+func MaintenanceEntryLimitOr(unset int) (int, error) {
 	raw := os.Getenv("ASSAY_MAINTENANCE_ENTRY_LIMIT")
 	if raw == "" {
-		return MaintenanceEntries, nil
+		return unset, nil
 	}
 	n, err := strconv.Atoi(raw)
-	if err != nil || n < 1 || n > 1048576 {
+	if err != nil || n < 1 || n > MaintenanceEntriesMax {
 		return 0, errors.New("ASSAY_MAINTENANCE_ENTRY_LIMIT must be 1..1048576")
 	}
 	return n, nil

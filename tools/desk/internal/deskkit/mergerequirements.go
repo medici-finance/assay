@@ -35,7 +35,26 @@ type MergeRequirements struct {
 	// reviews reviewDecision already reflects. Each counts as unmet, so a change blocked by
 	// such a rule reverts (#6509, security review).
 	Unevaluated []string
+	// Push says whether the base branch lets the reading identity push. It explains a BLOCKED
+	// read and is never a requirement: Unmet does not look at it. It is read only when every
+	// requirement is met (ReadMergeRequirements).
+	Push ReaderPush
+	// PushUnread is why Push is ReaderPushUnread, or "" when the read was not made.
+	PushUnread string
 }
+
+// ReaderPush is what the base branch's push restriction says about the reading identity.
+type ReaderPush string
+
+const (
+	// ReaderPushUnread: it could not be read, or was not. It never reads as one of the others.
+	ReaderPushUnread ReaderPush = ""
+	// ReaderPushClosed: the branch restricts who can push, and the complete list of who may was
+	// read and does not name the reading App. GitHub shows that App BLOCKED on every change.
+	ReaderPushClosed ReaderPush = "closed"
+	// ReaderPushOpen: the branch restricts no pushes, or its list names the reading App.
+	ReaderPushOpen ReaderPush = "open"
+)
 
 // rulesetRulePushOnly lists the ruleset rule types that govern pushing to or deleting the
 // base branch and never what a pull request needs before it merges. They are skipped.
@@ -166,8 +185,8 @@ const mergeRequirementsQuery = `query($owner:String!,$name:String!,$number:Int!)
 	`... on CheckRun{name status conclusion startedAt isRequired(pullRequestNumber:$number)} ` +
 	`... on StatusContext{context state createdAt isRequired(pullRequestNumber:$number)}}}}}}}}}}`
 
-// MergeRequirementsRequest is the GraphQL request body for MergeRequirements on GitHub. Both
-// GitHub clients (GitHubForge and deskpost's App client) send it, so they cannot diverge.
+// MergeRequirementsRequest is the GraphQL request body for MergeRequirements on GitHub, which
+// ReadMergeRequirements sends.
 func MergeRequirementsRequest(owner, name string, number int) map[string]any {
 	return map[string]any{"query": mergeRequirementsQuery,
 		"variables": map[string]any{"owner": owner, "name": name, "number": number}}
@@ -282,7 +301,8 @@ func DecodeMergeRequirements(raw []byte) (*MergeRequirements, error) {
 			// Classic settings that can hold a merge and that no field above evaluates. The
 			// approval, code-owner, stale-review and last-push settings are reflected in
 			// reviewDecision. Restricting who may push is the per-reader cause of BLOCKED
-			// that this read exists to see past (#6508). The rest govern pushes only.
+			// that this read exists to see past (#6508); ReaderPush reads it, as an
+			// explanation and never as a requirement. The rest govern pushes only.
 			for _, f := range []struct {
 				on   bool
 				what string
@@ -359,4 +379,96 @@ func DecodeMergeRequirements(raw []byte) (*MergeRequirements, error) {
 		out.Required = append(out.Required, r)
 	}
 	return out, nil
+}
+
+// readerPushQuery reads who the reading identity is and the base branch's push restriction. It is
+// a request of its own, so that a refused field here cannot fail the requirement read.
+const readerPushQuery = `query($owner:String!,$name:String!,$number:Int!){viewer{login} ` +
+	`repository(owner:$owner,name:$name){pullRequest(number:$number){baseRef{branchProtectionRule{` +
+	`restrictsPushes pushAllowances(first:100){totalCount nodes{actor{__typename ... on App{slug}}}}}}}}}`
+
+// ReadMergeRequirements reads the merge requirements of one change through post, which sends one
+// GraphQL request. Both GitHub clients (GitHubForge and deskpost's App client) call it, so they
+// cannot diverge. When every requirement is met it also reads the push restriction; a failure of
+// that second read only leaves Push unread.
+func ReadMergeRequirements(post func(body, out any) error, owner, name string, number int) (*MergeRequirements, error) {
+	var raw json.RawMessage
+	if err := post(MergeRequirementsRequest(owner, name, number), &raw); err != nil {
+		return nil, err
+	}
+	m, err := DecodeMergeRequirements(raw)
+	if err != nil || len(m.unmet()) > 0 {
+		return m, err
+	}
+	raw = nil
+	if err := post(map[string]any{"query": readerPushQuery,
+		"variables": map[string]any{"owner": owner, "name": name, "number": number}}, &raw); err != nil {
+		m.PushUnread = firstLineOf(err.Error())
+		return m, nil
+	}
+	m.Push, m.PushUnread = decodeReaderPush(raw)
+	return m, nil
+}
+
+// decodeReaderPush maps the answer to readerPushQuery. Anything short of a complete answer about
+// an App is ReaderPushUnread with the reason.
+func decodeReaderPush(raw []byte) (push ReaderPush, unread string) {
+	var w struct {
+		Data struct {
+			Viewer struct {
+				Login string `json:"login"`
+			} `json:"viewer"`
+			Repository struct {
+				PullRequest struct {
+					BaseRef struct {
+						Rule *struct {
+							RestrictsPushes *bool `json:"restrictsPushes"`
+							PushAllowances  *struct {
+								TotalCount int `json:"totalCount"`
+								Nodes      []struct {
+									Actor *struct {
+										Typename string `json:"__typename"`
+										Slug     string `json:"slug"`
+									} `json:"actor"`
+								} `json:"nodes"`
+							} `json:"pushAllowances"`
+						} `json:"branchProtectionRule"`
+					} `json:"baseRef"`
+				} `json:"pullRequest"`
+			} `json:"repository"`
+		} `json:"data"`
+		Errors []struct {
+			Message string `json:"message"`
+		} `json:"errors"`
+	}
+	if err := json.Unmarshal(raw, &w); err != nil {
+		return ReaderPushUnread, "the answer could not be decoded"
+	}
+	if len(w.Errors) > 0 {
+		return ReaderPushUnread, firstLineOf(w.Errors[0].Message)
+	}
+	rule := w.Data.Repository.PullRequest.BaseRef.Rule
+	if rule == nil || rule.RestrictsPushes == nil {
+		return ReaderPushUnread, "the forge showed no branch protection to this identity"
+	}
+	if !*rule.RestrictsPushes {
+		return ReaderPushOpen, ""
+	}
+	slug, isApp := strings.CutSuffix(w.Data.Viewer.Login, "[bot]")
+	if !isApp || slug == "" {
+		return ReaderPushUnread, "the reading identity is not known to be an App"
+	}
+	list := rule.PushAllowances
+	if list == nil || list.TotalCount != len(list.Nodes) {
+		return ReaderPushUnread, "the list of who may push was not returned whole"
+	}
+	for _, n := range list.Nodes {
+		switch {
+		case n.Actor == nil || n.Actor.Typename == "" || (n.Actor.Typename == "App" && n.Actor.Slug == ""):
+			return ReaderPushUnread, "the list of who may push has an entry this identity cannot see"
+		case n.Actor.Typename == "App" && strings.EqualFold(n.Actor.Slug, slug):
+			return ReaderPushOpen, ""
+		}
+	}
+	return ReaderPushClosed, ""
 }

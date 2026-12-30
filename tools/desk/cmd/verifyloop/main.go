@@ -29,10 +29,12 @@ import (
 	"github.com/medici-finance/assay/perfrec"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	"github.com/medici-finance/assay/tools/desk/internal/loopengine"
+	"github.com/medici-finance/assay/tools/desk/internal/orders"
 )
 
 func main() {
 	ctx := perfrec.ResolveContext(perfrec.ContextInput{})
+	standingOrders = orders.ForSession
 	os.Exit(deskkit.PerfRunMeasured("verifyloop", verifyPerfVerbs, os.Args[1:], performanceCallback(ctx, startVerifyloop), verifyPerfPhases...))
 }
 

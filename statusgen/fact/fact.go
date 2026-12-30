@@ -372,6 +372,15 @@ type Run struct {
 	Signed     string `json:"signed,omitempty"`     // the issue with the signed statement that says all this, as owner/name#N
 }
 
+// Outcome is what the run says of the work. A check that failed in it is a failure, whatever the run
+// calls itself: held, or even a pass.
+func (r *Run) Outcome() Result {
+	if slices.ContainsFunc(r.Checks, func(c CheckResult) bool { return c.Result == Fail }) {
+		return Fail
+	}
+	return r.Verdict
+}
+
 // Edited: the files that ran were not those of a commit.
 func (r *Run) Edited() bool { return strings.Contains(r.Tree, "+") }
 

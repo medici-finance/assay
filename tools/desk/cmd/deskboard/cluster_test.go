@@ -1884,7 +1884,7 @@ func TestPRPopulation_TruncationIsInBand_400T2(t *testing.T) {
 
 	for _, verb := range []string{"prs", "actions"} {
 		t.Run(verb+" — fires at the cap, in the JSON a machine reads", func(t *testing.T) {
-			install(t, prListLimit)
+			install(t, fixtureListCap)
 			var out, errb bytes.Buffer
 			if code := run([]string{verb}, &out, &errb); code != deskkit.ExitOK {
 				t.Fatalf("run(%s) = exit %d: %s", verb, code, errb.String())
@@ -1900,7 +1900,7 @@ func TestPRPopulation_TruncationIsInBand_400T2(t *testing.T) {
 			}
 			if pop["complete"] != false {
 				t.Errorf("%s: prPopulation.complete = %v over a read AT the %d cap — at the boundary a "+
-					"complete population and a truncated one look identical", verb, pop["complete"], prListLimit)
+					"complete population and a truncated one look identical", verb, pop["complete"], fixtureListCap)
 			}
 			repos, _ := pop["truncatedRepos"].([]any)
 			if len(repos) != 1 || repos[0] != cappedRepo {
@@ -1910,7 +1910,7 @@ func TestPRPopulation_TruncationIsInBand_400T2(t *testing.T) {
 		})
 
 		t.Run(verb+" --table says it too", func(t *testing.T) {
-			install(t, prListLimit)
+			install(t, fixtureListCap)
 			var out, errb bytes.Buffer
 			if code := run([]string{verb, "--table"}, &out, &errb); code != deskkit.ExitOK {
 				t.Fatalf("run(%s --table) = exit %d: %s", verb, code, errb.String())
@@ -1956,7 +1956,7 @@ func TestPRPopulation_TruncationIsInBand_400T2(t *testing.T) {
 	// review found the inventory above never exercised it — deleting its PRPopulation
 	// assignment left the suite green. Pinned directly, same shape as the loop above.
 	t.Run("reviews — fires at the cap, in the JSON a machine reads", func(t *testing.T) {
-		install(t, prListLimit)
+		install(t, fixtureListCap)
 		var out, errb bytes.Buffer
 		if code := run([]string{"reviews", cappedRepo, "1"}, &out, &errb); code != deskkit.ExitOK {
 			t.Fatalf("run(reviews) = exit %d: %s", code, errb.String())
@@ -1971,7 +1971,7 @@ func TestPRPopulation_TruncationIsInBand_400T2(t *testing.T) {
 				"count rests on is unstated (#400 U2); header keys: %v", keysOf(m))
 		}
 		if pop["complete"] != false {
-			t.Errorf("reviews: prPopulation.complete = %v over a read AT the %d cap", pop["complete"], prListLimit)
+			t.Errorf("reviews: prPopulation.complete = %v over a read AT the %d cap", pop["complete"], fixtureListCap)
 		}
 		repos, _ := pop["truncatedRepos"].([]any)
 		if len(repos) != 1 || repos[0] != cappedRepo {
@@ -1980,7 +1980,7 @@ func TestPRPopulation_TruncationIsInBand_400T2(t *testing.T) {
 	})
 
 	t.Run("reviews --table says it too", func(t *testing.T) {
-		install(t, prListLimit)
+		install(t, fixtureListCap)
 		var out, errb bytes.Buffer
 		if code := run([]string{"reviews", cappedRepo, "1", "--table"}, &out, &errb); code != deskkit.ExitOK {
 			t.Fatalf("run(reviews --table) = exit %d: %s", code, errb.String())
@@ -2017,7 +2017,7 @@ func TestPRPopulation_TruncationIsInBand_400T2(t *testing.T) {
 	// on the path branch only — `files <repo> <n>` with no path reads a per-PR files
 	// endpoint instead and must stay silent (asserted separately below).
 	t.Run("files <path> — fires at the cap, in the JSON a machine reads", func(t *testing.T) {
-		install(t, prListLimit)
+		install(t, fixtureListCap)
 		var out, errb bytes.Buffer
 		if code := run([]string{"files", cappedRepo, "1", "README.md"}, &out, &errb); code != deskkit.ExitOK {
 			t.Fatalf("run(files <path>) = exit %d: %s", code, errb.String())
@@ -2032,7 +2032,7 @@ func TestPRPopulation_TruncationIsInBand_400T2(t *testing.T) {
 				"(#400 U1); header keys: %v", keysOf(m))
 		}
 		if pop["complete"] != false {
-			t.Errorf("files <path>: prPopulation.complete = %v over a read AT the %d cap", pop["complete"], prListLimit)
+			t.Errorf("files <path>: prPopulation.complete = %v over a read AT the %d cap", pop["complete"], fixtureListCap)
 		}
 	})
 
@@ -2053,7 +2053,7 @@ func TestPRPopulation_TruncationIsInBand_400T2(t *testing.T) {
 	})
 
 	t.Run("files (no path) omits the field entirely", func(t *testing.T) {
-		install(t, prListLimit)
+		install(t, fixtureListCap)
 		var out, errb bytes.Buffer
 		if code := run([]string{"files", cappedRepo, "1"}, &out, &errb); code != deskkit.ExitOK {
 			t.Fatalf("run(files) = exit %d: %s", code, errb.String())
@@ -2071,7 +2071,7 @@ func TestPRPopulation_TruncationIsInBand_400T2(t *testing.T) {
 	// The verbs that read NO PR list must OMIT the field. Absent is the third state:
 	// "this verb read no population", never "the population was complete".
 	t.Run("queue omits the field entirely", func(t *testing.T) {
-		install(t, prListLimit)
+		install(t, fixtureListCap)
 		var out, errb bytes.Buffer
 		if code := run([]string{"queue"}, &out, &errb); code != deskkit.ExitOK {
 			t.Fatalf("run(queue) = exit %d: %s", code, errb.String())
@@ -2091,7 +2091,7 @@ func TestPRPopulation_TruncationIsInBand_400T2(t *testing.T) {
 		for _, c := range []struct {
 			n    int
 			want bool
-		}{{prListLimit, true}, {prListLimit - 1, false}, {0, false}} {
+		}{{fixtureListCap, true}, {fixtureListCap - 1, false}, {0, false}} {
 			n := c.n
 			stubForgeList(t, func(repo string) (*deskkit.OpenChanges, error) {
 				return openChangesFromPRListJSON(prList(n), repo)
@@ -2104,7 +2104,7 @@ func TestPRPopulation_TruncationIsInBand_400T2(t *testing.T) {
 				t.Fatalf("n=%d: got %d PRs", c.n, len(prs))
 			}
 			if truncated != c.want {
-				t.Errorf("n=%d (cap %d): truncated = %v, want %v", c.n, prListLimit, truncated, c.want)
+				t.Errorf("n=%d (cap %d): truncated = %v, want %v", c.n, fixtureListCap, truncated, c.want)
 			}
 		}
 	})
@@ -2113,7 +2113,7 @@ func TestPRPopulation_TruncationIsInBand_400T2(t *testing.T) {
 	// COMPLETE. Over a capped read, "not an open PR" is a statement about the page.
 	t.Run("headOfPR distinguishes absent-from-a-complete-list from absent-from-a-capped-one", func(t *testing.T) {
 		stubForgeList(t, func(repo string) (*deskkit.OpenChanges, error) {
-			return openChangesFromPRListJSON(prList(prListLimit), repo)
+			return openChangesFromPRListJSON(prList(fixtureListCap), repo)
 		})
 		_, truncated, err := headOfPR("o/r", 999999)
 		if err == nil {

@@ -1,0 +1,3 @@
+### Fixed
+- `cellctl` names a tmux session exactly. tmux takes the start of a longer name for a name it cannot find, so with a cell's own session gone and a session `demo-cell2` running, `cellctl down demo` ended `demo-cell2`, and `cellctl up demo` opened its windows in it. Every tmux target now goes through one helper that asks for exactly that session, a test finds any that does not, and the attach line `up` and `desk` print is exact, too.
+- `cellctl` refuses a `TMUX_SESSION` with a `.` in it, as it does with a `:`. Versions of tmux before 3.7a write `_` in its place, so the session was not found again.

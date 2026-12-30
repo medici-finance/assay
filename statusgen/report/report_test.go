@@ -147,6 +147,8 @@ func TestFigures(t *testing.T) {
 		{"cynefin", "domains.clear.briefs", 0.0}, // finished briefs are not active
 		{"cynefin", "domains.disorder.briefs", 2.0},
 		{"autonomy", "merged_by.app.changes", 2.0},
+		{"autonomy", "merged_by.human.changes", 1.0},
+		{"autonomy", "merged_by.unknown.changes", 1.0},
 		{"intake-debt", "untriaged", 2.0},
 		{"intake-debt", "over_threshold", 1.0},
 		{"intake-debt", "oldest_days", 10.0},
@@ -356,8 +358,8 @@ func TestExportOf(t *testing.T) {
 	b.State = fact.Reduce(b.Checks, b.Events)
 	s.Briefs = []*tree.Brief{b}
 	forge := &tree.Forge{PRs: map[int]*tree.PR{
-		3: {Number: 3, MergedAt: ago(1), Author: fact.Actor{Login: "ada", UID: 1, Kind: "human"}, Briefs: []fact.ID{"one/01"}, Reviews: tree.Read(tree.Review{State: "CHANGES_REQUESTED"}, tree.Review{State: "APPROVED"})},
-		4: {Number: 4, MergedAt: ago(1), Briefs: []fact.ID{"one/01"}}, 5: {Number: 5},
+		3: {Number: 3, MergedAt: ago(1), Into: "main", Author: fact.Actor{Login: "ada", UID: 1, Kind: "human"}, Briefs: []fact.ID{"one/01"}, Reviews: tree.Read(tree.Review{State: "CHANGES_REQUESTED"}, tree.Review{State: "APPROVED"})},
+		4: {Number: 4, MergedAt: ago(1), Into: "main", Briefs: []fact.ID{"one/01"}}, 5: {Number: 5}, 6: {Number: 6, MergedAt: ago(1), Into: "wip"},
 	}, Issues: map[int]*tree.Issue{8: {Number: 8, Created: ago(2)}, 9: {Number: 9}}, Bugs: tree.Read(9), Decisions: tree.Read(8)}
 	x := Of(&tree.Tree{Now: now, Streams: []*tree.Stream{s}, Forge: forge}, Sources{Queues: map[fact.ID]Queue{}, Delivered: map[int][]fact.ID{3: {"one/01"}}, Timing: []byte{}})
 	got := x.Briefs[0]
@@ -375,5 +377,28 @@ func TestExportOf(t *testing.T) {
 	}
 	if len(x.Questions) != 1 || len(x.Bugs) != 1 || len(x.Unread) != 0 {
 		t.Errorf("questions = %v, unread = %v", x.Questions, x.Unread)
+	}
+	delete(forge.PRs, 3)
+	forge.PRs[4].Into = "master"
+	if x := Of(&tree.Tree{Now: now, Streams: []*tree.Stream{s}, Forge: forge}, Sources{Queues: map[fact.ID]Queue{}, Timing: []byte{}}); len(x.Changes) != 0 || x.Unread[partChanges] == "" {
+		t.Errorf("the main branch has another name: %+v, unread = %v", x.Changes, x.Unread)
+	}
+	forge.PRs[4].Into, forge.PRs[6].Into = "main", ""
+	if x := Of(&tree.Tree{Now: now, Streams: []*tree.Stream{s}, Forge: forge}, Sources{Queues: map[fact.ID]Queue{}, Timing: []byte{}}); len(x.Changes) != 1 || x.Unread[partChanges] == "" {
+		t.Errorf("nobody read where one was merged: %+v, unread = %v", x.Changes, x.Unread)
+	}
+	forge.Missing = map[string]string{tree.OlderPRs: "only the last 3 were read"}
+	if x := Of(&tree.Tree{Now: now, Streams: []*tree.Stream{s}, Forge: forge}, Sources{Queues: map[fact.ID]Queue{}, Timing: []byte{}}); !strings.Contains(x.Unread[partChanges], "only the last 3") || !strings.Contains(x.Unread[partChanges], "into which branch") {
+		t.Errorf("nor all of them: unread = %v", x.Unread)
+	}
+}
+
+func TestARunWithAFailedCheckIsExportedAsFailed(t *testing.T) {
+	b := &tree.Brief{ID: "a/01", Path: "docs/streams/a/brief-01-x.md", Events: []fact.Event{{Kind: fact.KRun, At: ago(1), Brief: "a/01",
+		Run: &fact.Run{Verdict: fact.Held, Checks: []fact.CheckResult{{ID: "1", Result: fact.Fail}}}}}}
+	b.Stream = &tree.Stream{Name: "a", Path: "docs/streams/a", Status: "active", Native: true, Briefs: []*tree.Brief{b}}
+	x := Of(&tree.Tree{Now: ago(0), Repo: "o/r", Streams: []*tree.Stream{b.Stream}, ByID: map[fact.ID]*tree.Brief{b.ID: b}, Config: &tree.Config{}}, Sources{})
+	if len(x.Briefs) != 1 || len(x.Briefs[0].Runs) != 1 || x.Briefs[0].Runs[0].Verdict != fact.Fail {
+		t.Errorf("%+v", x.Briefs)
 	}
 }

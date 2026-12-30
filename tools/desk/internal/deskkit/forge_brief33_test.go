@@ -112,9 +112,15 @@ func TestListIssuesIncompleteIsNotAbsence(t *testing.T) {
 		if err != nil {
 			t.Fatalf("ListIssues: %v", err)
 		}
-		if !got.Incomplete || got.PageCap != 25 || len(s.requests) != 25 {
+		lists := 0
+		for _, r := range s.requests {
+			if lIssueRoot.MatchString(r.Path) {
+				lists++
+			}
+		}
+		if !got.Incomplete || got.PageCap != 25 || lists != 25 {
 			t.Fatalf("a GitLab population past 25 pages must read Incomplete with PageCap 25: "+
-				"Incomplete=%v PageCap=%d requests=%d", got.Incomplete, got.PageCap, len(s.requests))
+				"Incomplete=%v PageCap=%d requests=%d", got.Incomplete, got.PageCap, lists)
 		}
 	})
 	t.Run("comma_label_refused_with_zero_calls", func(t *testing.T) {
@@ -885,5 +891,29 @@ func TestIssueStateEventsSayWhatClosedIt(t *testing.T) {
 				t.Errorf("closed via %q for %q, want %q for %q", e.Via, e.Reason, tc.via, tc.reason)
 			}
 		})
+	}
+}
+
+// Who merged a change is told for a merged one only.
+func TestMergedBy(t *testing.T) {
+	who := map[string]any{"login": "driver", "id": 7, "type": "User"}
+	for _, merged := range []bool{true, false} {
+		gh := newB33GitHub(t, func(w http.ResponseWriter, r *http.Request, body string) {
+			b33Enc(w, map[string]any{"number": 7, "merged": merged, "merged_by": who, "head": map[string]any{"sha": "abc"}})
+		})
+		s := newGLServer(t)
+		s.mr = glMR(map[string]any{"state": map[bool]string{true: "merged", false: "opened"}[merged], "merge_user": map[string]any{"id": 7, "username": "driver"}})
+		for forge, read := range map[string]func() (*PullRequest, error){
+			"github": func() (*PullRequest, error) { return gh.forge().GetPullRequest(forgeTestRepo, 7) },
+			"gitlab": func() (*PullRequest, error) { return s.forge().GetPullRequest(glRepo, 7) },
+		} {
+			pr, err := read()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := pr.MergedBy; (got != nil) != merged || merged && (got.Login != "driver" || got.ID != 7) {
+				t.Errorf("%s, merged %v: %+v", forge, merged, got)
+			}
+		}
 	}
 }

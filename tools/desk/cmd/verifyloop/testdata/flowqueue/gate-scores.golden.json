@@ -160,15 +160,14 @@
     "stream": "flowq",
     "status": "implemented",
     "queueVersion": 1,
-    "queueClass": "unreadable",
-    "queueBucket": "could-not-check",
-    "queueOwner": "verify-desk",
-    "queueNextAct": "record what blocks it: the last run failed and nobody said why",
+    "queueClass": "continuation",
+    "queueBucket": "implementer rework",
+    "queueOwner": "worker",
+    "queueNextAct": "mend what made checks 1 fail: the work, or the check where it asks for the wrong thing",
     "queueGate": "model",
     "queueRisk": false,
     "queueIrreversible": false,
-    "queueValid": false,
-    "queueWhy": "record what blocks it: the last run failed and nobody said why"
+    "queueValid": true
   },
   {
     "brief": "flowq/10",
@@ -225,15 +224,14 @@
     "stream": "flowq",
     "status": "implemented",
     "queueVersion": 1,
-    "queueClass": "unreadable",
-    "queueBucket": "could-not-check",
-    "queueOwner": "verify-desk",
-    "queueNextAct": "record what blocks it: the last run failed and nobody said why",
+    "queueClass": "continuation",
+    "queueBucket": "implementer rework",
+    "queueOwner": "worker",
+    "queueNextAct": "mend what made checks 1 fail: the work, or the check where it asks for the wrong thing",
     "queueGate": "model",
     "queueRisk": false,
     "queueIrreversible": false,
-    "queueValid": false,
-    "queueWhy": "record what blocks it: the last run failed and nobody said why"
+    "queueValid": true
   },
   {
     "brief": "flowq/14",
@@ -258,13 +256,14 @@
     "stream": "flowq",
     "status": "implemented",
     "queueVersion": 1,
-    "queueClass": "runnable-offline",
-    "queueBucket": "runner-pending",
-    "queueOwner": "verify runner",
-    "queueNextAct": "none",
+    "queueClass": "unreadable",
+    "queueBucket": "could-not-check",
+    "queueOwner": "verify-desk",
+    "queueNextAct": "mend the record, if it reads the same in a full clone of main: docs/streams/flowq/brief-15-verdict-without-rows.md could not be read: verdict-without-rows: a verdict of fail has no rows and no date",
     "queueGate": "model",
     "queueRisk": false,
     "queueIrreversible": false,
-    "queueValid": true
+    "queueValid": false,
+    "queueWhy": "mend the record, if it reads the same in a full clone of main: docs/streams/flowq/brief-15-verdict-without-rows.md could not be read: verdict-without-rows: a verdict of fail has no rows and no date"
   }
 ]

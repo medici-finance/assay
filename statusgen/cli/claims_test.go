@@ -79,6 +79,7 @@ func TestRoleClaims(t *testing.T) {
 		`echo '{"schema":1,"repo":"acme/app","complete":true,"heads":null}'`,
 		`echo '{"schema":1,"repo":"acme/app","complete":true,"heads":["refs/heads/x","refs/heads/x"]}'`,
 		`echo '{"schema":1,"repo":"acme/app","complete":true,"heads":["refs/tags/v1"]}'`,
+		`echo '{"schema":1,"repo":"acme/app","complete":true,"heads":["refs/heads/x"],"tips":{"refs/heads/y":"1"}}'`,
 		"echo '{'",
 	} {
 		if out, raw := r.asRole(bad); raw || !strings.Contains(out, `"claimsKnown":false`) {

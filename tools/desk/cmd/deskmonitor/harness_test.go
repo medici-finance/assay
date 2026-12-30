@@ -47,6 +47,31 @@ type fixturePR struct {
 	IsDraft          bool   `json:"isDraft"`
 	State            string `json:"state,omitempty"` // default OPEN
 	MergeStateStatus string `json:"mergeStateStatus"`
+	UpdatedAt        string `json:"updatedAt,omitempty"`
+	Check            string `json:"check,omitempty"` // the conclusion of its one check run, or RUNNING
+}
+
+// node is the PR as the forge's GraphQL answer gives it.
+func (p fixturePR) node() map[string]any {
+	state := p.State
+	if state == "" {
+		state = "OPEN"
+	}
+	commits := []any{}
+	if p.Check != "" {
+		run := map[string]any{"__typename": "CheckRun", "databaseId": 11, "name": "build", "status": "COMPLETED", "conclusion": p.Check}
+		if p.Check == "RUNNING" {
+			run["status"], run["conclusion"] = "IN_PROGRESS", ""
+		}
+		commits = append(commits, map[string]any{"commit": map[string]any{"oid": p.HeadRefOid,
+			"statusCheckRollup": map[string]any{"contexts": map[string]any{"nodes": []any{run}}}}})
+	}
+	return map[string]any{
+		"number": p.Number, "title": "fixture pr", "body": "", "state": state, "isDraft": p.IsDraft,
+		"createdAt": "2026-01-01T00:00:00Z", "updatedAt": p.UpdatedAt, "lastEditedAt": "", "author": map[string]any{"login": "someone", "__typename": "User"},
+		"mergeStateStatus": p.MergeStateStatus, "headRefOid": p.HeadRefOid, "headRefName": "feat", "baseRefName": "main",
+		"labels": map[string]any{"nodes": []any{}}, "commits": map[string]any{"nodes": commits},
+	}
 }
 
 // fixtureRead is one repo's answer in one cycle. With no failure field set it is a successful read
@@ -134,7 +159,14 @@ type forgeFake struct {
 	mu    sync.Mutex
 	cycle fixtureCycle
 	reads []string // repo per read, in order (pagination collapsed)
-	auths []string // every Authorization header seen
+	asked []string // per GraphQL request: "queue", "rows" or the numbers of the chosen changes
+	// fault, when set, may answer a GraphQL request of the given kind with a status instead; 200 is
+	// GitHub's secondary rate limit as GraphQL gives it, an answer that holds the error.
+	fault func(asked string) int
+	// In a chosen-change read only: broken PRs come with an error of their own, moved ones at
+	// another head than the list gave.
+	broken, moved map[int]bool
+	auths         []string // every Authorization header seen
 }
 
 func newForgeFake(t *testing.T) *forgeFake {
@@ -176,15 +208,16 @@ func (f *forgeFake) serve(w http.ResponseWriter, r *http.Request) {
 
 	var repo string
 	isIssues := false
+	var body struct {
+		Query     string         `json:"query"`
+		Variables map[string]any `json:"variables"`
+	}
 	switch {
 	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/repos/") && strings.HasSuffix(r.URL.Path, "/issues"):
 		parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
 		repo = parts[1] + "/" + parts[2]
 		isIssues = true
 	case r.Method == http.MethodPost && r.URL.Path == "/graphql":
-		var body struct {
-			Variables map[string]any `json:"variables"`
-		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		repo = fmt.Sprint(body.Variables["owner"]) + "/" + fmt.Sprint(body.Variables["name"])
 	default:
@@ -272,24 +305,80 @@ func (f *forgeFake) serve(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(items)
 		return
 	}
-	// The open-changes GraphQL read, newest first (number descending stands in for createdAt).
+	// The chosen-change read: a slot per number, null where no such PR is recorded.
+	if strings.Contains(body.Query, "a0:pullRequest(") {
+		slots, asked, errs := map[string]any{}, []string{}, []any{}
+		for i := 0; ; i++ {
+			use, sent := body.Variables[fmt.Sprintf("use%d", i)].(bool)
+			if !sent {
+				break
+			}
+			if !use {
+				continue
+			}
+			n := int(body.Variables[fmt.Sprintf("n%d", i)].(float64))
+			asked = append(asked, strconv.Itoa(n))
+			slots[fmt.Sprintf("a%d", i)] = nil
+			for _, p := range rd.PRs {
+				if p.Number != n {
+					continue
+				}
+				if f.moved[n] {
+					p.HeadRefOid = strings.Repeat("e", 40)
+				}
+				slots[fmt.Sprintf("a%d", i)] = p.node()
+				if f.broken[n] {
+					errs = append(errs, map[string]any{"message": "timed out", "path": []any{"repository", fmt.Sprintf("a%d", i), "commits"}})
+				}
+			}
+		}
+		if f.answered(w, strings.Join(asked, " ")) {
+			return
+		}
+		out := map[string]any{"data": map[string]any{"repository": slots}}
+		if len(errs) > 0 {
+			out["errors"] = errs
+		}
+		_ = json.NewEncoder(w).Encode(out)
+		return
+	}
+	// The two lists of open changes, newest first (number descending stands in for createdAt), a
+	// page at a time.
+	kind := "rows"
+	if strings.Contains(body.Query, "statusCheckRollup") {
+		kind = "queue"
+	}
+	if f.answered(w, kind) {
+		return
+	}
 	prs := append([]fixturePR(nil), rd.PRs...)
 	sort.Slice(prs, func(i, j int) bool { return prs[i].Number > prs[j].Number })
-	nodes := make([]map[string]any, 0, len(prs))
-	for _, p := range prs {
-		state := p.State
-		if state == "" {
-			state = "OPEN"
-		}
-		nodes = append(nodes, map[string]any{
-			"number": p.Number, "title": "fixture pr", "body": "", "state": state, "isDraft": p.IsDraft,
-			"createdAt": "2026-01-01T00:00:00Z", "lastEditedAt": "", "author": map[string]any{"login": "someone", "__typename": "User"},
-			"mergeStateStatus": p.MergeStateStatus, "headRefOid": p.HeadRefOid, "headRefName": "feat", "baseRefName": "main",
-			"labels": map[string]any{"nodes": []any{}}, "commits": map[string]any{"nodes": []any{}},
-		})
+	first, _ := body.Variables["first"].(float64)
+	after, _ := body.Variables["after"].(string)
+	lo, _ := strconv.Atoi(after)
+	hi := min(lo+int(first), len(prs))
+	nodes := []map[string]any{}
+	for _, p := range prs[lo:hi] {
+		nodes = append(nodes, p.node())
 	}
 	_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"repository": map[string]any{
-		"pullRequests": map[string]any{"nodes": nodes}}}})
+		"pullRequests": map[string]any{"nodes": nodes,
+			"pageInfo": map[string]any{"hasNextPage": hi < len(prs), "endCursor": strconv.Itoa(hi)}}}}})
+}
+
+// answered notes a GraphQL request and says whether the fault took its place.
+func (f *forgeFake) answered(w http.ResponseWriter, asked string) bool {
+	f.asked = append(f.asked, asked)
+	if f.fault != nil {
+		if code := f.fault(asked); code != 0 {
+			w.WriteHeader(code)
+			if code == http.StatusOK {
+				_, _ = fmt.Fprint(w, `{"errors":[{"type":"RATE_LIMITED","message":"You have exceeded a secondary rate limit"}]}`)
+			}
+			return true
+		}
+	}
+	return false
 }
 
 // ghStub is the oracle-side replay: a stub `gh` on PATH reading the current cycle's rendered

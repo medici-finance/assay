@@ -29,8 +29,8 @@ func cmdDown(cell string, v *cli.Values, extra []string, given bool) {
 		}
 		sockpath := filepath.Join(c.Dir, "run", "tmux.sock")
 		sessname := c.Name + "-cell"
-		if isSocket(sockpath) && exec.Command("tmux", "-S", sockpath, "has-session", "-t", sessname).Run() == nil {
-			_ = exec.Command("tmux", "-S", sockpath, "kill-session", "-t", sessname).Run()
+		if isSocket(sockpath) && exec.Command("tmux", "-S", sockpath, "has-session", "-t", tmuxTarget(sessname)).Run() == nil {
+			_ = exec.Command("tmux", "-S", sockpath, "kill-session", "-t", tmuxTarget(sessname)).Run()
 			fmt.Printf("[cell] %s killed (private socket)\n", sessname)
 		} else {
 			fmt.Printf("[cell] no session %s\n", sessname)
@@ -117,8 +117,8 @@ func (c *Cell) closeCockpits(cockpitFlag string) bool {
 	// taken down after another cockpit was installed must still stop, and a kill-session on a
 	// name that does not exist is a no-op, not an error.
 	closed := false
-	if exec.Command("tmux", "has-session", "-t", c.Session).Run() == nil {
-		_ = exec.Command("tmux", "kill-session", "-t", c.Session).Run()
+	if exec.Command("tmux", "has-session", "-t", tmuxTarget(c.Session)).Run() == nil {
+		_ = exec.Command("tmux", "kill-session", "-t", tmuxTarget(c.Session)).Run()
 		fmt.Printf("[cell] %s killed\n", c.Session)
 		closed = true
 	} else {
