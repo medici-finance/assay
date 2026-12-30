@@ -8,14 +8,21 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/medici-finance/assay/tools/desk/internal/gitquiet"
 )
 
-// repoCreateRE matches a line that creates a git repository: `git init` or `git clone`, through
-// the real-git variable a spying suite keeps, or as a Python argument list.
-var repoCreateRE = regexp.MustCompile(`(?:\bgit|"\$REALGIT")(?:\s+-[cC]\s+\S+)*\s+(?:init|clone)\s|'git',\s*'(?:init|clone)'`)
+// gitWordRE matches git as a shell line names it: the bare word, or a variable with GIT in its
+// name, which is how a suite that puts its own git on PATH keeps the real one.
+const gitWordRE = `(?:\bgit|\$\{?\w*GIT\w*\}?"?)`
+
+// repoCreateRE matches a line that creates a git repository: `git init` or `git clone`, options
+// before the verb included, or the same as a Python argument list.
+var repoCreateRE = regexp.MustCompile(gitWordRE + `(?:\s+-[cC]\s+(?:"[^"]*"|'[^']*'|\S+)|\s+--[\w-]+=(?:"[^"]*"|\S+))*\s+(?:init|clone)(?:[\s;)&|]|$)` +
+	`|['"]git['"](?:,\s*['"]-[cC]['"],\s*[^,]+)*,\s*['"](?:init|clone)['"]`)
 
 var (
-	repoCommitRE  = regexp.MustCompile(`(?:\bgit|"\$REALGIT")\s.*\bcommit\s|'commit'`)
+	repoCommitRE  = regexp.MustCompile(gitWordRE + `\s.*\bcommit(?:\s|$)|['"]commit['"]`)
 	noAutoMaintRE = regexp.MustCompile(`maintenance\.auto[' ,]+false\b`)
 	noAutoGCRE    = regexp.MustCompile(`gc\.auto[' ,]+0\b`)
 )
@@ -97,12 +104,24 @@ func TestCellctlSuitesQuiet(t *testing.T) {
 		`git -C "$T/repo" commit -qm x`,
 		`# git init -q "$T/comment"`,
 		`subprocess.run(['git','init','-q',str(repo)])`, // 11: nothing set
+		// 12 to 18: the other spellings, nothing set
+		`"$REAL_GIT" clone -q "$T/origin.git" "$T/checkout"`,
+		`cd "$T/r" && git init`,
+		`(cd "$T/r"; ${GIT} init; true)`,
+		`git -C "$T/a b" init -q`,
+		`git --git-dir="$T/g" init`,
+		`subprocess.run(["git", "init", "-q", str(repo)])`,
+		`subprocess.run(['git','-C',str(repo),'init'])`,
+		`echo "git initial state"; git config --get init.defaultBranch`, // creates nothing
 		`quiet_git "$T"`,
 		`git init -q "$T/covered"`,
 	}, "\n")
-	got := strings.Join(noisyRepoFaults("plant.sh", []byte(planted)), "\n")
-	if strings.Count(got, "\n") != 2 || !strings.Contains(got, "plant.sh:1:") || !strings.Contains(got, "plant.sh:2:") || !strings.Contains(got, "plant.sh:11:") {
-		t.Errorf("planted controls: want exactly lines 1, 2 and 11 flagged, got:\n%s", got)
+	var got []string
+	for _, fault := range noisyRepoFaults("plant.sh", []byte(planted)) {
+		got = append(got, strings.SplitN(fault, ":", 3)[1])
+	}
+	if want := "1 2 11 12 13 14 15 16 17 18"; strings.Join(got, " ") != want {
+		t.Errorf("planted controls: flagged lines %v, want %s", got, want)
 	}
 }
 
@@ -125,7 +144,8 @@ func TestQuietGitHelper(t *testing.T) {
 		t.Fatalf("quiet_git: %v\n%s", err, out)
 	}
 	for _, repo := range []string{"bare.git", "clone"} {
-		for key, want := range map[string]string{"maintenance.auto": "false", "gc.auto": "0"} {
+		for _, kv := range gitquiet.Settings { // the Go fixtures' own list, so the two cannot drift
+			key, want := kv[0], kv[1]
 			get := exec.Command("git", "-C", filepath.Join(dir, repo), "config", "--local", "--default", "missing", "--get", key)
 			get.Env = FixtureEnv(env...)
 			out, err := get.CombinedOutput()
