@@ -149,8 +149,15 @@ func (c *Controller) Accept(ctx context.Context, attempt int64, raw []byte) erro
 		if _, err := tx.Exec(ctx, `DELETE FROM bundles WHERE job_id=$1 AND kind='checkpoint'`, job); err != nil {
 			return err
 		}
-		if hold != "" {
-			return store.Move(ctx, tx, job, state, "held", "controller", hold)
+		if hold = clean(hold); hold != "" {
+			seen, err := letThrough(ctx, tx, job, hold)
+			if err != nil {
+				return err
+			}
+			if !seen {
+				return store.Move(ctx, tx, job, state, "held", "controller", hold)
+			}
+			risk = strings.TrimSuffix(hold+"; "+risk, "; ") // what is in them may be new, so the owner is told before it lands
 		}
 		if risk != "" {
 			if _, err := tx.Exec(ctx, `UPDATE jobs SET gate='human' WHERE id=$1`, job); err != nil {
@@ -162,6 +169,22 @@ func (c *Controller) Accept(ctx context.Context, attempt int64, raw []byte) erro
 		}
 		return c.publish(ctx, tx, job, state, r.Head)
 	})
+}
+
+// askAgain: a person is asked each time, since what such a file holds can act or loosen a check before anybody looks at the merge, or since the
+// text does not name all that it is about. What stays are fixtures under testdata, and files that the brief does not name.
+func askAgain(hold string) bool {
+	return regexp.MustCompile(`\(|\bmore$|\bmore;|makes links|cannot be read|no files list`).MatchString(strings.ReplaceAll(hold, " (a golden fixture)", ""))
+}
+
+// letThrough: this job was held for exactly the same before, and a person let it go on. Without this, every try after a review would wait anew.
+func letThrough(ctx context.Context, tx pgx.Tx, job int64, hold string) (yes bool, err error) {
+	if askAgain(hold) {
+		return false, nil
+	}
+	err = tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM events h WHERE h.job_id=$1 AND h.kind='state' AND h.from_state='building' AND h.to_state='held' AND h.detail=$2
+		AND (SELECT n.kind FROM events n WHERE n.job_id=$1 AND n.id>h.id AND n.kind IN ('state','released') ORDER BY n.id LIMIT 1)='released')`, job, hold).Scan(&yes)
+	return yes, err
 }
 
 var shaRE = regexp.MustCompile(`^[0-9a-f]{0,64}$`)

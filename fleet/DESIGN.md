@@ -186,7 +186,9 @@ as "no":
 * The checks noticed wrong results, and nothing else in the next section was found that the owner has to look at.
 * The reviewer approved exactly this commit, that approval is posted, and all checks passed on the candidate that lands.
 
-Anything else waits for a person, who sees why. A person who releases a held commit has looked at it: it then goes on like any other.
+Anything else waits for a person, who sees why. A person who releases a held commit has looked at it: it then goes on like any other. If it is built
+again later and is held for word for word the same, it is not held a second time, but waits for a person before it lands. That is only for fixtures and
+files that the brief does not name; anything that can act or loosen a check before the merge is asked about each time (`askAgain`).
 
 ## What the checks notice
 
