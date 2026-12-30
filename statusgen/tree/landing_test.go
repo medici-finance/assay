@@ -156,6 +156,7 @@ func TestAResultThatOnlyAMergeTouched(t *testing.T) {
 	}{
 		"commits wrote it and took it away": {line, "", "=", "=", "start", "branch"},
 		"only the merge wrote it":           {"", "=", line, better, "Merge", "after"},
+		"only a merge ever wrote it":        {"", "=", line, "", "Merge", "after"},
 		"only the merge took it away":       {line, "=", "", "=", "start", "Merge"},
 		"the merge says pass":               {line, "=", better, "=", "start", "Merge"},
 		"it wrote another file":             {line, "", "+", "=", "start", "branch"},
