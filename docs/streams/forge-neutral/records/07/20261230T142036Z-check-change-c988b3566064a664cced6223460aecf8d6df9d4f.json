@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "forge-neutral/07",
+  "at": "2026-12-30T14:20:36.612537Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "8",
+    "old": "7ccbaacc9da507635832790eee0b87d68ab662ca",
+    "new": "0f92b0e10f9ff6e96643d33f26a189781f299f15",
+    "why": "A Mac pads the output of `wc -l` with spaces, so `written: 0` never matched there. The spaces are taken out."
+  }
+}

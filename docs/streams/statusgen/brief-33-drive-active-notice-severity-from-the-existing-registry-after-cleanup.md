@@ -7,6 +7,8 @@ depends: []
 unblocks: []
 effort: M
 gate: human
+decision-issue: 9811
+ruling: "https://github.com/medici-finance/assay/issues/9811#issuecomment-8135768664"
 risk: {regulatory: no, customer: yes, irreversible: no, sensitive-data: no}
 issues: []
 schema: brief-v2

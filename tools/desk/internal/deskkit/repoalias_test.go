@@ -7,8 +7,9 @@ package deskkit
 //     name is compiled in, so an unconfigured tree groups by owner/basename and nothing else.
 //   - CONFIGURED override unions on top: a repo named in ASSAY_REPO_ALIASES takes the
 //     configured short/product; an EMPTY facet keeps the generic default for that facet.
-//   - FAIL-CLOSED parse: a malformed entry refuses the WHOLE roster, exactly as a bad
-//     ASSAY_ALLOWED_REPOS entry does — never a silent fall-back to generic derivation.
+//   - NEVER PARTIAL parse: a malformed or duplicate entry does not refuse the roster (this
+//     is an extension key). It is recorded on Config.Ext and the WHOLE alias map reads
+//     empty, so the generic default applies, as if the key were unset.
 //   - P3 echo carries the effective alias set (a settings-only change is visible on the run).
 
 import (
