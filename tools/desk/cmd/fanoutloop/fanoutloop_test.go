@@ -710,7 +710,7 @@ func TestReadNextUp_ParsesRowsAndDetectsOutOfRepo(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	rows, err := readNextUp(root, "abc123")
+	rows, err := newPass(root, "abc123").next()
 	if err != nil {
 		t.Fatalf("readNextUp: %v", err)
 	}
@@ -788,7 +788,7 @@ func TestReadNextUp_ReadsBoardFromOriginMainNotStaleWorkingTree(t *testing.T) {
 		"| live | 01 — genuine todo row | 1 | 2000 |\n" +
 		"| stale | 01 — already merged, phantom | 1 | 1900 |\n")
 
-	rows, err := readNextUp(root, "sha")
+	rows, err := newPass(root, "sha").next()
 	if err != nil {
 		t.Fatalf("readNextUp: %v", err)
 	}
@@ -815,7 +815,7 @@ func TestReadNextUp_FallsBackToWorkingTreeWhenNoOriginMain(t *testing.T) {
 		0o644); err != nil {
 		t.Fatal(err)
 	}
-	rows, err := readNextUp(root, "sha")
+	rows, err := newPass(root, "sha").next()
 	if err != nil {
 		t.Fatalf("readNextUp: %v", err)
 	}
@@ -880,7 +880,7 @@ func TestReadNextUp_DropsRowsWhoseOwnReadmeStatusHasMovedOn(t *testing.T) {
 	// `git fetch origin` would have left behind (same technique as #1674's regression test above).
 	git("update-ref", "refs/remotes/origin/main", "HEAD")
 
-	rows, err := readNextUp(root, "sha")
+	rows, err := newPass(root, "sha").next()
 	if err != nil {
 		t.Fatalf("readNextUp: %v", err)
 	}
@@ -961,7 +961,7 @@ func TestReadAwaitingRework_DropsRowsWhoseLiveReadmeStatusMovedOn(t *testing.T) 
 	git("commit", "-qm", "board")
 	git("update-ref", "refs/remotes/origin/main", "HEAD")
 
-	rows, err := readAwaitingRework(root)
+	rows, err := newPass(root, "sha").rework()
 	if err != nil {
 		t.Fatalf("readAwaitingRework: %v", err)
 	}
@@ -1220,13 +1220,10 @@ func TestForeignDispatchTokenDiscriminatesOnLabel(t *testing.T) {
 	}
 }
 
-// TestParserReadsStatusgenEmitterOutput is the emitter-to-parser drift guard.
-// statusgen (a separate module, so no import) pins its rendered Awaiting section
-// in statusgen/testdata/awaiting_board_golden.md; this feeds that exact file to
-// the parser the dispatcher reads. A header or heading change on either side
-// turns one of the two tests red instead of silently emptying the rework lane.
+// TestParserReadsStatusgenEmitterOutput feeds a rendered Awaiting section to the parser the
+// dispatcher reads. TestParserReadsTheBoardStatusgenRenders does it with the live renderer.
 func TestParserReadsStatusgenEmitterOutput(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "statusgen", "testdata", "awaiting_board_golden.md"))
+	raw, err := os.ReadFile(filepath.Join("testdata", "awaiting_board_golden.md"))
 	if err != nil {
 		t.Fatalf("read statusgen golden: %v", err)
 	}

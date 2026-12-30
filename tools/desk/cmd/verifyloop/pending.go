@@ -71,7 +71,7 @@ func (c *pendingChanges) file(f deskkit.Forge, repo deskkit.ForgeRepo, file, sha
 		read.content, read.err = pendingFile(f, repo, file, sha)
 		read.content = bytes.Clone(read.content)
 		if read.err == nil {
-			read.bindings = deskkit.VerifierEvidenceBindings(read.content)
+			read.bindings, read.err = pendingBindings(f, repo, file, sha, read.content)
 		}
 		c.files[key] = read
 	}
@@ -121,7 +121,8 @@ func (c *pendingChanges) indexChanges(verifier string) {
 		for _, file := range read.files {
 			if file.Status != "removed" && !seen[file.Filename] {
 				seen[file.Filename] = true
-				c.byBrief[file.Filename] = append(c.byBrief[file.Filename], candidate)
+				subject := pendingSubject(file.Filename)
+				c.byBrief[subject] = append(c.byBrief[subject], candidate)
 			}
 		}
 	}
@@ -190,7 +191,7 @@ func (s *forgeIssueSource) PendingEvidence(root, slug string, it loopengine.Item
 		}
 	}
 	var uncertain error
-	for _, change := range cache.changesFor(it.BriefPath) {
+	for _, change := range cache.changesFor(pendingItemSubject(it)) {
 		// Only the pinned verifier App can author admitted Evidence: the Evidence writer
 		// requires that identity. A change by anyone else (a worker, the desk, a human, a
 		// fork or deleted account) carries no hold and no uncertainty, and is filtered on
@@ -207,13 +208,13 @@ func (s *forgeIssueSource) PendingEvidence(root, slug string, it loopengine.Item
 			continue
 		}
 		files, pr := read.files, read.pr
-		touches := false
+		var touched []string
 		for _, file := range files {
-			if file.Filename == it.BriefPath && file.Status != "removed" {
-				touches = true
+			if pendingSubject(file.Filename) == pendingItemSubject(it) && file.Status != "removed" {
+				touched = append(touched, file.Filename)
 			}
 		}
-		if !touches {
+		if len(touched) == 0 {
 			continue
 		}
 		// The list read named the verifier; the change read must confirm that identity by
@@ -222,56 +223,58 @@ func (s *forgeIssueSource) PendingEvidence(root, slug string, it loopengine.Item
 			uncertain = fmt.Errorf("%s %w", ref, err)
 			continue
 		}
-		file, e := cache.file(f, repo, it.BriefPath, pr.HeadSHA)
-		if e != nil {
-			uncertain = e
-			continue
-		}
-		content, bindings := file.content, file.bindings
-		if len(bindings) == 0 {
-			uncertain = fmt.Errorf("%s has no admitted Evidence binding", ref)
-			continue
-		}
-		for _, line := range bindings {
-			fields := strings.Fields(line)
-			if len(fields) < 2 {
-				continue
-			}
-			recordRef, e := deskkit.ParseBlockerRef(fields[1], "", "")
-			if e != nil || recordRef.Repo() != repo || recordRef.Kind == "change" {
-				uncertain = fmt.Errorf("%s has an invalid attestation reference", ref)
-				continue
-			}
-			receipt, e := cache.attestation(f, repo, recordRef.Number, s.performance)
+		for _, name := range touched {
+			file, e := cache.file(f, repo, name, pr.HeadSHA)
 			if e != nil {
 				uncertain = e
 				continue
 			}
-			if receipt.Binding.Brief != it.BriefPath {
+			content, bindings := file.content, file.bindings
+			if len(bindings) == 0 {
+				uncertain = fmt.Errorf("%s has no admitted Evidence binding", ref)
 				continue
 			}
-			if receipt.EvidenceBinding() != line {
-				uncertain = fmt.Errorf("%s Evidence differs from its exact attested run", ref)
-				continue
+			for _, line := range bindings {
+				fields := strings.Fields(line)
+				if len(fields) < 2 {
+					continue
+				}
+				recordRef, e := deskkit.ParseBlockerRef(fields[1], "", "")
+				if e != nil || recordRef.Repo() != repo || recordRef.Kind == "change" {
+					uncertain = fmt.Errorf("%s has an invalid attestation reference", ref)
+					continue
+				}
+				receipt, e := cache.attestation(f, repo, recordRef.Number, s.performance)
+				if e != nil {
+					uncertain = e
+					continue
+				}
+				if receipt.Binding.Brief != it.BriefPath {
+					continue
+				}
+				if receipt.EvidenceBinding() != line {
+					uncertain = fmt.Errorf("%s Evidence differs from its exact attested run", ref)
+					continue
+				}
+				wait, e := pendingRunOf(f, repo, root, it, receipt, name, content, files, pr.HeadSHA, now, inputs, s, cache)
+				if e != nil {
+					uncertain = e
+					continue
+				}
+				if !wait {
+					continue
+				}
+				// The changed-file listing cannot be pinned by the Forge interface. Reconcile
+				// its head again after immutable file reads; movement is never a stale hold.
+				after, e := f.GetPullRequest(repo, change.Number)
+				if e != nil {
+					return "", e
+				}
+				if after == nil || after.HeadSHA != pr.HeadSHA || after.BaseRef != cache.base || after.State != "open" || after.Merged {
+					return "", fmt.Errorf("%s moved during pending Evidence read", ref)
+				}
+				return ref, nil
 			}
-			wait, e := pendingRun(f, repo, root, it, receipt, content, files, pr.HeadSHA, now, inputs, s, cache)
-			if e != nil {
-				uncertain = e
-				continue
-			}
-			if !wait {
-				continue
-			}
-			// The changed-file listing cannot be pinned by the Forge interface. Reconcile
-			// its head again after immutable file reads; movement is never a stale hold.
-			after, e := f.GetPullRequest(repo, change.Number)
-			if e != nil {
-				return "", e
-			}
-			if after == nil || after.HeadSHA != pr.HeadSHA || after.BaseRef != cache.base || after.State != "open" || after.Merged {
-				return "", fmt.Errorf("%s moved during pending Evidence read", ref)
-			}
-			return ref, nil
 		}
 	}
 	cache.indexChanges(verifier)
@@ -338,37 +341,9 @@ func pendingRun(f deskkit.Forge, repo deskkit.ForgeRepo, root string, it loopeng
 	if err := receipt.CheckObservedBrief(original); err != nil {
 		return false, err
 	}
-	if b.Version == 2 {
-		if b.Repo != payloadValue(it, "repo") || b.SourceRepo != payloadValue(it, "source_repo") || payloadValue(it, "tracking_sha") == "" || payloadValue(it, "source_root") == "" {
-			return false, fmt.Errorf("cross-repository Evidence has no exact queued association")
-		}
-	} else if payloadValue(it, "source_repo") != "" {
-		return false, fmt.Errorf("cross-repository queue item has only a same-repository attestation")
-	}
-	currentSHA, err := pendingGit(root, "rev-parse", "HEAD")
+	currentSHA, exactSource, err := pendingExactSource(root, it, b)
 	if err != nil {
 		return false, err
-	}
-	exact := strings.TrimSpace(string(currentSHA)) == tracking
-	if b.Version == 2 {
-		exact = exact && it.TargetSHA == b.Source
-	}
-	if it.TargetSHA != "" && b.Version == 1 {
-		exact = exact && it.TargetSHA == b.Source
-	}
-	exactSource := func() (bool, error) {
-		if !exact {
-			return false, nil
-		}
-		if err := deskkit.CheckVerifierSourceTree(root, tracking); err != nil {
-			return false, err
-		}
-		if b.Version == 2 {
-			if err := deskkit.CheckVerifierSourceTree(payloadValue(it, "source_root"), b.Source); err != nil {
-				return false, err
-			}
-		}
-		return true, nil
 	}
 	// With no failed/blocked wake receipt, whole-source identity is the only
 	// freshness fact. No dependency heuristic makes a pass survive source change.
@@ -468,7 +443,7 @@ func pendingRun(f deskkit.Forge, repo deskkit.ForgeRepo, root string, it loopeng
 		// Reuse the writer's declaration expansion at current main too: a new
 		// file in a declared directory (or a formerly absent declared path) must
 		// wake rather than disappear from the old receipt's set of file keys.
-		currentRecord, err := deskkit.BuildOutcomeRecord(raw, in, pendingTree{root: root, sha: strings.TrimSpace(string(currentSHA))})
+		currentRecord, err := deskkit.BuildOutcomeRecord(raw, in, pendingTree{root: root, sha: currentSHA})
 		if err != nil {
 			return false, err
 		}
@@ -491,7 +466,10 @@ func pendingRun(f deskkit.Forge, repo deskkit.ForgeRepo, root string, it loopeng
 	// Its Evidence-free brief: digest (when the receipt carries one) is the writer's too.
 	reader := pendingInputs{WakeInputs: inputs, brief: "file:" + b.Brief, digest: deskkit.Sha256Hex(content),
 		briefKey: deskkit.InputKeyBriefPrefix + b.Brief, briefDigest: deskkit.BriefInputDigest(content)}
-	parsedRows := parseVerifyRowsIn(extractVerify(string(current)))
+	parsedRows, err := scheduledRows(string(current))
+	if err != nil {
+		return false, err
+	}
 	var signals briefFrontmatter
 	deriveContentSignalsRows(&signals, parsedRows)
 	p := map[string]string{"deferred_rows": signals.DeferredRows}
@@ -507,6 +485,48 @@ func pendingRun(f deskkit.Forge, repo deskkit.ForgeRepo, root string, it loopeng
 		return false, fmt.Errorf("%s", p["wake_reason"])
 	}
 	return false, nil
+}
+
+// pendingExactSource checks that the run was admitted for this queue item, and returns the
+// current commit and the question whether the whole source is still the one that was run.
+func pendingExactSource(root string, it loopengine.Item, b deskkit.VerifierBinding) (current string, exactSource func() (bool, error), err error) {
+	tracking := b.Source
+	if b.Version == 2 {
+		tracking = b.TrackingSource
+	}
+	if b.Version == 2 {
+		if b.Repo != payloadValue(it, "repo") || b.SourceRepo != payloadValue(it, "source_repo") || payloadValue(it, "tracking_sha") == "" || payloadValue(it, "source_root") == "" {
+			return "", nil, fmt.Errorf("cross-repository Evidence has no exact queued association")
+		}
+	} else if payloadValue(it, "source_repo") != "" {
+		return "", nil, fmt.Errorf("cross-repository queue item has only a same-repository attestation")
+	}
+	currentSHA, err := pendingGit(root, "rev-parse", "HEAD")
+	if err != nil {
+		return "", nil, err
+	}
+	current = strings.TrimSpace(string(currentSHA))
+	exact := current == tracking
+	if b.Version == 2 {
+		exact = exact && it.TargetSHA == b.Source
+	}
+	if it.TargetSHA != "" && b.Version == 1 {
+		exact = exact && it.TargetSHA == b.Source
+	}
+	return current, func() (bool, error) {
+		if !exact {
+			return false, nil
+		}
+		if err := deskkit.CheckVerifierSourceTree(root, tracking); err != nil {
+			return false, err
+		}
+		if b.Version == 2 {
+			if err := deskkit.CheckVerifierSourceTree(payloadValue(it, "source_root"), b.Source); err != nil {
+				return false, err
+			}
+		}
+		return true, nil
+	}, nil
 }
 
 type pendingInputs struct {
@@ -632,7 +652,8 @@ func (s *forgeIssueSource) preparePendingEvidence(items []loopengine.Item, fallb
 		if byRepo[slug] == nil {
 			byRepo[slug] = map[string][]loopengine.Item{}
 		}
-		byRepo[slug][it.BriefPath] = append(byRepo[slug][it.BriefPath], it)
+		subject := pendingItemSubject(it)
+		byRepo[slug][subject] = append(byRepo[slug][subject], it)
 	}
 	s.pendingTargets = byRepo
 }
@@ -656,7 +677,7 @@ func (s *forgeIssueSource) preparePendingRepository(f deskkit.Forge, repo deskki
 				continue
 			}
 			relevant := false
-			for _, it := range briefs[file.Filename] {
+			for _, it := range briefs[pendingSubject(file.Filename)] {
 				if pendingChangeProvenance(read.pr, change, cache.base, repo.Slug(), verifier, it.Implementer) == nil {
 					relevant = true
 					break

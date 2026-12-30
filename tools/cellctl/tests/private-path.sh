@@ -59,3 +59,37 @@ private_deskwt_finish(){
   assert "normal cases never called deskwt" '[[ ! -s "$DESKWT_CALLS" ]]'
   [[ "$fails" -eq 0 ]]
 }
+
+# live_windows <dir> lets a cockpit stub do what a real cockpit does: run the command line a role
+# window is handed. The Go `cellctl up` opens windows one at a time and waits for each role to
+# take its lease and start its harness (ea4d3339c, docs/cellctl.md "converges"), so against a stub
+# that only records the call every role waits out --lease-wait (2m) and `up` exits 1. A cockpit stub
+# calls `<dir>/cockpit-window '<command line>'`; a harness stub calls `<dir>/window-hold` to stay
+# up, as a session does, until stop_windows.
+live_windows(){
+  WINDOWS_DIR="$1"
+  : > "$WINDOWS_DIR/windows.pids"
+  cat > "$WINDOWS_DIR/cockpit-window" <<EOF_WINDOW
+#!/usr/bin/env bash
+touch "$WINDOWS_DIR/windows.up"
+bash -c "\$1" </dev/null >> "$WINDOWS_DIR/windows.log" 2>&1 &
+echo "\$!" >> "$WINDOWS_DIR/windows.pids"
+EOF_WINDOW
+  cat > "$WINDOWS_DIR/window-hold" <<EOF_HOLD
+#!/usr/bin/env bash
+while [[ -e "$WINDOWS_DIR/windows.up" ]]; do sleep 0.1; done
+EOF_HOLD
+  chmod +x "$WINDOWS_DIR/cockpit-window" "$WINDOWS_DIR/window-hold"
+}
+
+# stop_windows ends every window live_windows opened and waits (20s at most) until each has exited,
+# so the next `up` finds no live role and the suite's scratch directory has no writer left.
+stop_windows(){
+  [[ -n "${WINDOWS_DIR:-}" && -e "$WINDOWS_DIR/windows.pids" ]] || return 0
+  rm -f "$WINDOWS_DIR/windows.up"
+  local pid i
+  while read -r pid; do
+    for ((i = 0; i < 200; i++)); do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done
+  done < "$WINDOWS_DIR/windows.pids"
+  : > "$WINDOWS_DIR/windows.pids"
+}

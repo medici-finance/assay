@@ -13,7 +13,7 @@ import "regexp"
 // point every diagnostic passes through rather than at each print site.
 //
 // This is the same posture bodycheck.go takes on outward writes, and it reuses bodycheck's
-// own token pattern (reGitHubToken, reJWT, reAWSKeyID) rather than restating it: one pattern
+// own token pattern (reGitHubToken, reGitLabToken, reJWT, reAWSKeyID) rather than restating it: one pattern
 // set, so a prefix added there is redacted here on the same commit. What it adds are the
 // three TRANSPORT shapes that never appear in a body but always appear in a command line —
 // URL userinfo, an Authorization header, and a secret-shaped environment assignment.
@@ -75,6 +75,7 @@ func Scrub(s string) string {
 	s = reSecretEnvAssign.ReplaceAllString(s, "${1}"+redactedMarker)
 	// Then the value shapes, reused verbatim from the body scanner.
 	s = reGitHubToken.ReplaceAllString(s, redactedMarker)
+	s = reGitLabToken.ReplaceAllString(s, redactedMarker)
 	s = reJWT.ReplaceAllString(s, redactedMarker)
 	s = reAWSKeyID.ReplaceAllString(s, redactedMarker)
 	return s

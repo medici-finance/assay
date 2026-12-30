@@ -35,6 +35,80 @@ sources:
   - "freshness-checked 2026-08-25 @ 657cab1 (origin/main) — the stale claim is live in `plugins/assay/skills/author-brief/SKILL.md`, the check that contradicts it ships at `statusgen/consumers.go`, and no generator or byte-diff exists between them."
 version: 1
 id: a0b2049f-4a71-4dd3-a3de-9d80a8956c56
+files:
+    - statusgen/
+    - plugins/assay/skills/author-brief/SKILL.md
+    - .github/workflows/ci.yml
+    - tools/skillslint/
+checks:
+  - id: "1"
+    class: host
+    tags: [risk-bearing]
+    run: grep -n 'No lint enforces this yet' plugins/assay/skills/author-brief/SKILL.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'one hit — **DEREFERENCE, true at authoring (2026-08-25 @ `657cab1`)**: the stale claim is live in the guidance today. Must be gone (or generated-and-correct) at implementation'
+  - id: "2"
+    class: host
+    run: test -f statusgen/consumers.go
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'DEREFERENCE**: the shipped check that contradicts the claim in row 1 really exists, so the contradiction is real and not asserted'
+  - id: "3"
+    class: host
+    run: 'git grep -n ''guardrail: '' -- tools/skillslint/guardrail.go'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'DEREFERENCE**: the block-delimiter convention this brief reuses ships today'
+  - id: "4"
+    class: host
+    run: git grep -c 'skillslint' -- .github/workflows/
+    expect:
+      - {kind: exit, op: ==, value: "1"}
+      - {kind: stdout, op: ==, value: ""}
+    text: 'exit 1, no output — **DEREFERENCE**: no workflow calls the byte-diff tool today, so wiring the gate is genuinely part of this brief. Inverts at implementation'
+  - id: "5"
+    class: host
+    run: git grep -n 'ruleTagFor' -- statusgen/lintaudit.go
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'DEREFERENCE**: the stable rule-tag convention the generated table keys on really exists'
+  - id: "6"
+    class: host
+    run: git grep -n 'unattributed:' -- statusgen/lintaudit.go
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'DEREFERENCE**: untagged rules really do fall into an unattributed bucket, which is why task step 1 must make them visible'
+  - id: "7"
+    class: host
+    run: go test ./statusgen/ -run 'EnforcementStatus' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the emitter's tests pass, including the three-value status set and the stable ordering
+  - id: "8"
+    class: host
+    run: go test ./tools/skillslint/ -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the generator and its byte-diff pass, with the new block included
+  - id: "9"
+    class: host
+    run: go test ./tools/skillslint/ -run 'GeneratedBlockDiffFailsOnHandEdit' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'positive control**: a hand-edited generated block reddens the gate; a freshly generated one does not'
+  - id: "10"
+    class: host
+    run: go test ./statusgen/ -run 'EnforcementStatusTracksTheLint' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'flipping one rule''s enforcement status in the source changes the generated block: the claim is derived, not merely present'
+  - id: "11"
+    class: host
+    run: grep -c 'nothing enforces this yet' plugins/assay/skills/author-brief/SKILL.md
+    expect:
+      - {kind: exit, op: ==, value: "1"}
+    text: (zero hits) at implementation — the instruction to write deliberately non-conforming entries on a now-false premise is gone. One hit today (2026-08-25 @ `657cab1`), which is the defect
 ---
 
 # Brief 04 — Derived enforcement status for authoring guidance
@@ -119,19 +193,6 @@ facts:
    (a CI workflow, a desk-side guard) will read as not-enforced here unless it is registered.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `grep -n 'No lint enforces this yet' plugins/assay/skills/author-brief/SKILL.md` | exit 0; one hit — **DEREFERENCE, true at authoring (2026-08-25 @ `657cab1`)**: the stale claim is live in the guidance today. Must be gone (or generated-and-correct) at implementation |
-| 2 | `test -f statusgen/consumers.go` | exit 0 — **DEREFERENCE**: the shipped check that contradicts the claim in row 1 really exists, so the contradiction is real and not asserted |
-| 3 | `git grep -n 'guardrail: ' -- tools/skillslint/guardrail.go` | exit 0 — **DEREFERENCE**: the block-delimiter convention this brief reuses ships today |
-| 4 | `git grep -c 'skillslint' -- .github/workflows/` | exit 1, no output — **DEREFERENCE**: no workflow calls the byte-diff tool today, so wiring the gate is genuinely part of this brief. Inverts at implementation |
-| 5 | `git grep -n 'ruleTagFor' -- statusgen/lintaudit.go` | exit 0 — **DEREFERENCE**: the stable rule-tag convention the generated table keys on really exists |
-| 6 | `git grep -n 'unattributed:' -- statusgen/lintaudit.go` | exit 0 — **DEREFERENCE**: untagged rules really do fall into an unattributed bucket, which is why task step 1 must make them visible |
-| 7 | `go test ./statusgen/ -run 'EnforcementStatus' -count=1` | exit 0 — the emitter's tests pass, including the three-value status set and the stable ordering |
-| 8 | `go test ./tools/skillslint/ -count=1` | exit 0 — the generator and its byte-diff pass, with the new block included |
-| 9 | `go test ./tools/skillslint/ -run 'GeneratedBlockDiffFailsOnHandEdit' -count=1` | exit 0 — **positive control**: a hand-edited generated block reddens the gate; a freshly generated one does not |
-| 10 | `go test ./statusgen/ -run 'EnforcementStatusTracksTheLint' -count=1` | exit 0 — flipping one rule's enforcement status in the source changes the generated block: the claim is derived, not merely present |
-| 11 | `grep -c 'nothing enforces this yet' plugins/assay/skills/author-brief/SKILL.md` | exit 1 (zero hits) at implementation — the instruction to write deliberately non-conforming entries on a now-false premise is gone. One hit today (2026-08-25 @ `657cab1`), which is the defect |
 
 ## Evidence
 <!-- appended at implementation time: one row per Verify item —
@@ -142,19 +203,6 @@ facts:
 
 Runner != implementer. Offline (KUBECONFIG=/dev/null). gate: model, risk {all no}, irreversible: no.
 
-| # | Command | Exit | Key output | Date | Runner |
-|---|---------|------|-----------|------|--------|
-| 1 | grep -n 'No lint enforces this yet' plugins/assay/skills/author-brief/SKILL.md | 1 | no hits — stale claim removed | 2026-09-04 | opus-4.8[1m]-verifier |
-| 2 | test -f statusgen/consumers.go | 0 | present | 2026-09-04 | opus-4.8[1m]-verifier |
-| 3 | git grep -n 'guardrail: ' -- tools/skillslint/guardrail.go | 0 | 4 hits | 2026-09-04 | opus-4.8[1m]-verifier |
-| 4 | git grep -c skillslint -- .github/workflows/ | 0 | ci.yml:8 — gate wired into PR workflow (inverts) | 2026-09-04 | opus-4.8[1m]-verifier |
-| 5 | git grep -n ruleTagFor -- statusgen/lintaudit.go | 0 | 5 hits | 2026-09-04 | opus-4.8[1m]-verifier |
-| 6 | git grep -n 'unattributed:' -- statusgen/lintaudit.go | 0 | lintaudit.go:67 | 2026-09-04 | opus-4.8[1m]-verifier |
-| 7 | go test ./statusgen/ -run EnforcementStatus -count=1 | 0 | ok statusgen 17.243s | 2026-09-04 | opus-4.8[1m]-verifier |
-| 8 | go test ./tools/skillslint/ -count=1 | 0 | ok tools/skillslint 72.883s | 2026-09-04 | opus-4.8[1m]-verifier |
-| 9 | go test ./tools/skillslint/ -run GeneratedBlockDiffFailsOnHandEdit -count=1 | 0 | PASS | 2026-09-04 | opus-4.8[1m]-verifier |
-| 10 | go test ./statusgen/ -run EnforcementStatusTracksTheLint -count=1 | 0 | PASS | 2026-09-04 | opus-4.8[1m]-verifier |
-| 11 | grep -c 'nothing enforces this yet' plugins/assay/skills/author-brief/SKILL.md | 1 | 0 — instruction gone | 2026-09-04 | opus-4.8[1m]-verifier |
 
 **VERIFY: PASS** — all 11 rows ran; dereference rows 1/4/11 inverted authoring->implementation as specified.
 

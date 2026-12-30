@@ -118,7 +118,7 @@ func TestPlan_HeldLandedNamesKey(t *testing.T) {
 			t.Errorf("the lint-held landed row does not name the missing %s (#5853):\n%s", key, s)
 		}
 	}
-	if strings.Contains(s, "reconcile --backfill --apply") {
+	if strings.Contains(s, "reconcile --apply") {
 		t.Errorf("a lint-held landed row was still sent to the reconcile (#5853):\n%s", s)
 	}
 }

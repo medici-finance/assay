@@ -35,6 +35,57 @@ consumers:
   - "docs/report-packs.md: follow-up performance-collection/08"
   - "docs/performance-collection.md: follow-up performance-collection/08"
   - "changelog/daily-operating-report.md: follow-up performance-collection/08"
+files:
+    - perfdata/reportpack/
+    - perfdata/cmd/perfdata/
+    - perfdata/testdata/reportpack/
+    - components/perfdata/
+    - ci/staged-workflows/perfdata-reports.yml
+    - docs/report-packs.md
+    - docs/performance-collection.md
+    - changelog/daily-operating-report.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow]
+    run: '(cd perfdata && o=$(mktemp) && trap ''rm -f "$o"'' 0 && go test -count=1 -v ./reportpack/... -run ''^TestDailyManualParity$'' > "$o" && grep -F -- ''--- PASS: TestDailyManualParity '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS; all three panels and source manifests agree for the same saved snapshot
+  - id: "2"
+    class: ci
+    tags: [flow]
+    run: '(cd perfdata && o=$(mktemp) && trap ''rm -f "$o"'' 0 && go test -count=1 -v ./reportpack/... -run ''^TestReportPublicationRecovery$'' > "$o" && grep -F -- ''--- PASS: TestReportPublicationRecovery '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS; duplicate triggers/concurrent publishers/crash preserve one current artifact and previous good version
+  - id: "3"
+    class: ci
+    run: '(cd perfdata && o=$(mktemp) && trap ''rm -f "$o"'' 0 && go test -count=1 -v ./reportpack/... -run ''^TestReportCoverageAndRetention$'' > "$o" && grep -F -- ''--- PASS: TestReportCoverageAndRetention '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS; 90-day trends preserve distribution/coverage; missing capture and expired raw are not zero
+  - id: "4"
+    class: ci
+    tags: [flow]
+    run: '(cd perfdata && o=$(mktemp) && trap ''rm -f "$o"'' 0 && go test -count=1 -v ./reportpack/... -run ''^TestReportPackWriterBoundary$'' > "$o" && grep -F -- ''--- PASS: TestReportPackWriterBoundary '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS; unapproved canonical writes refuse; PR render and explicit manual export remain usable without network
+  - id: "5"
+    class: ci
+    tags: [flow]
+    run: '(cd perfdata && o=$(mktemp) && trap ''rm -f "$o"'' 0 && go test -count=1 -v ./reportpack/... -run ''^TestReportPackRedaction$'' > "$o" && grep -F -- ''--- PASS: TestReportPackRedaction '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS; seeded credential-, prompt-, title- and error-shaped strings are absent from the committed daily JSON, HTML and manifest
+  - id: "6"
+    class: ci
+    tags: [dereference]
+    run: statusgen --root . --consumers --brief performance-collection/08
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: routing claims corroborated against the implementation diff, including each changed consumer.
 ---
 
 # Brief 08 — Daily report generation and report-pack qualification
@@ -95,14 +146,6 @@ Acceptance/activation remains held; offline implementation can proceed.
 
 Named commands below are implementation deliverables. Each must run the named test (not succeed with no matching tests).
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow | `(cd perfdata && o=$(mktemp) && trap 'rm -f "$o"' 0 && go test -count=1 -v ./reportpack/... -run '^TestDailyManualParity$' > "$o" && grep -F -- '--- PASS: TestDailyManualParity ' "$o")` | exit 0; named PASS; all three panels and source manifests agree for the same saved snapshot |
-| 2 | check:ci +flow | `(cd perfdata && o=$(mktemp) && trap 'rm -f "$o"' 0 && go test -count=1 -v ./reportpack/... -run '^TestReportPublicationRecovery$' > "$o" && grep -F -- '--- PASS: TestReportPublicationRecovery ' "$o")` | exit 0; named PASS; duplicate triggers/concurrent publishers/crash preserve one current artifact and previous good version |
-| 3 | check:ci | `(cd perfdata && o=$(mktemp) && trap 'rm -f "$o"' 0 && go test -count=1 -v ./reportpack/... -run '^TestReportCoverageAndRetention$' > "$o" && grep -F -- '--- PASS: TestReportCoverageAndRetention ' "$o")` | exit 0; named PASS; 90-day trends preserve distribution/coverage; missing capture and expired raw are not zero |
-| 4 | check:ci +flow | `(cd perfdata && o=$(mktemp) && trap 'rm -f "$o"' 0 && go test -count=1 -v ./reportpack/... -run '^TestReportPackWriterBoundary$' > "$o" && grep -F -- '--- PASS: TestReportPackWriterBoundary ' "$o")` | exit 0; named PASS; unapproved canonical writes refuse; PR render and explicit manual export remain usable without network |
-| 5 | check:ci +flow | `(cd perfdata && o=$(mktemp) && trap 'rm -f "$o"' 0 && go test -count=1 -v ./reportpack/... -run '^TestReportPackRedaction$' > "$o" && grep -F -- '--- PASS: TestReportPackRedaction ' "$o")` | exit 0; named PASS; seeded credential-, prompt-, title- and error-shaped strings are absent from the committed daily JSON, HTML and manifest |
-| 6 | check:ci +dereference | `statusgen --root . --consumers --brief performance-collection/08` | exit 0; routing claims corroborated against the implementation diff, including each changed consumer. |
 
 ## Perf-v3 delivery amendment — 19 October 2026
 

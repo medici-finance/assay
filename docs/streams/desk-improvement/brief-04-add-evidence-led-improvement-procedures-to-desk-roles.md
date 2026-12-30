@@ -21,6 +21,52 @@ outcome: "none"
 consumers: ["plugins/assay/references/desk-improvement.md: follow-up desk-improvement/04", "plugins/assay/skills/the-desk/SKILL.md: follow-up desk-improvement/04", "plugins/assay/skills/intake-desk/SKILL.md: follow-up desk-improvement/04", "plugins/assay/skills/worker-desk/SKILL.md: follow-up desk-improvement/04", "plugins/assay/skills/pr-review-desk/SKILL.md: follow-up desk-improvement/04", "plugins/assay/skills/verify-desk/SKILL.md: follow-up desk-improvement/04", "tools/skillslint/desk_improvement_test.go: follow-up desk-improvement/04"]
 gate-why: "Changes shipped role procedure references; maintainer confirms the concrete opt-in profile, independence and adoption obligations before activation."
 decision-trigger: "spec"
+files:
+    - plugins/assay/references/desk-improvement.md
+    - plugins/assay/skills/the-desk/SKILL.md
+    - plugins/assay/skills/intake-desk/SKILL.md
+    - plugins/assay/skills/worker-desk/SKILL.md
+    - plugins/assay/skills/pr-review-desk/SKILL.md
+    - plugins/assay/skills/verify-desk/SKILL.md
+    - tools/skillslint/desk_improvement_test.go
+    - changelog/desk-improvement-04.md
+checks:
+  - id: "1"
+    class: host
+    tags: [flow]
+    run: 'cd tools/skillslint && go test -v ./... -run ''^TestDeskProfileRoutes$'' > "${TMPDIR:-/tmp}/di-04-TestDeskProfileRoutes.out" && grep -F -- ''--- PASS: TestDeskProfileRoutes'' "${TMPDIR:-/tmp}/di-04-TestDeskProfileRoutes.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named positive and wrong-but-plausible negative/source-flow cases actually execute
+  - id: "2"
+    class: host
+    tags: [mutation]
+    run: 'cd tools/skillslint && go test -v ./... -run ''^TestDeskCycleNoAdopt$'' > "${TMPDIR:-/tmp}/di-04-TestDeskCycleNoAdopt.out" && grep -F -- ''--- PASS: TestDeskCycleNoAdopt'' "${TMPDIR:-/tmp}/di-04-TestDeskCycleNoAdopt.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named positive and wrong-but-plausible negative/source-flow cases actually execute
+  - id: "3"
+    class: host
+    tags: [mutation]
+    run: 'cd tools/skillslint && go test -v ./... -run ''^TestDeskEvidenceGap$'' > "${TMPDIR:-/tmp}/di-04-TestDeskEvidenceGap.out" && grep -F -- ''--- PASS: TestDeskEvidenceGap'' "${TMPDIR:-/tmp}/di-04-TestDeskEvidenceGap.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named positive and wrong-but-plausible negative/source-flow cases actually execute
+  - id: "4"
+    class: human
+    tags: [dereference]
+    target: check:manual — independent reviewer dereferences the original source/contract and output claims, including upstream prerequisites
+    text: |-
+      What to look at: Open the source and contract behind each output claim, upstream prerequisites included. Pass: for every claim the exact evidence, the supported scope and the unresolved limits are recorded; a file or test merely existing does not count as truth or deployment.
+      Record exact evidence, supported scope and unresolved limits; shape/test presence is not truth or deployment
+    unmatched:
+      - Which claims must be checked is not listed by the row; the reviewer names them.
+  - id: "90"
+    class: host
+    run: statusgen --root . --consumers --brief desk-improvement/04
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: after implementation routing matches the actual diff; omitted consumers still require review
 ---
 
 # Brief 04 — Add evidence-led improvement procedures to desk roles
@@ -90,13 +136,6 @@ Canonical source/contract revisions → validated evidence/assessment projection
 
 Rows run from this repository root. Named tests must actually execute; future implementation supplies them. Independent review assesses label/permission/benefit claims beyond structural validity.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check +flow | `cd tools/skillslint && go test -v ./... -run '^TestDeskProfileRoutes$' > "${TMPDIR:-/tmp}/di-04-TestDeskProfileRoutes.out" && grep -F -- '--- PASS: TestDeskProfileRoutes' "${TMPDIR:-/tmp}/di-04-TestDeskProfileRoutes.out"` | exit 0; named positive and wrong-but-plausible negative/source-flow cases actually execute |
-| 2 | check +mutation | `cd tools/skillslint && go test -v ./... -run '^TestDeskCycleNoAdopt$' > "${TMPDIR:-/tmp}/di-04-TestDeskCycleNoAdopt.out" && grep -F -- '--- PASS: TestDeskCycleNoAdopt' "${TMPDIR:-/tmp}/di-04-TestDeskCycleNoAdopt.out"` | exit 0; named positive and wrong-but-plausible negative/source-flow cases actually execute |
-| 3 | check +mutation | `cd tools/skillslint && go test -v ./... -run '^TestDeskEvidenceGap$' > "${TMPDIR:-/tmp}/di-04-TestDeskEvidenceGap.out" && grep -F -- '--- PASS: TestDeskEvidenceGap' "${TMPDIR:-/tmp}/di-04-TestDeskEvidenceGap.out"` | exit 0; named positive and wrong-but-plausible negative/source-flow cases actually execute |
-| 4 | gate:human +dereference | check:manual — independent reviewer dereferences the original source/contract and output claims, including upstream prerequisites | Record exact evidence, supported scope and unresolved limits; shape/test presence is not truth or deployment |
-| 90 | check | `statusgen --root . --consumers --brief desk-improvement/04` | exit 0 after implementation routing matches the actual diff; omitted consumers still require review |
 
 ## Definition of done
 

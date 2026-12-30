@@ -37,6 +37,73 @@ sources:
   - "freshness-checked 2026-08-25 @ 657cab1 (origin/main) — the closed class set holds exactly four values, none of them an obligation class; no obligation derivation exists."
 version: 1
 id: bcf746f9-3f42-4198-b416-8bfb93872f33
+files:
+    - statusgen/
+    - plugins/assay/skills/author-brief/SKILL.md
+checks:
+  - id: "1"
+    class: host
+    run: git grep -c -e classMutation -e classFlow -e classDereference -e classNeighbour -- statusgen/
+    expect:
+      - {kind: exit, op: ==, value: "1"}
+      - {kind: stdout, op: ==, value: ""}
+    waits: The files it searches are gone with the switch, so it finds nothing and would pass. By its own text the search has to find something once the work is delivered. That is put right in the next pull request.
+    text: 'exit 1, no output — **DEREFERENCE, true at authoring (2026-08-25 @ `657cab1`)**: no obligation class exists in the closed set. Inverts at implementation'
+  - id: "2"
+    class: host
+    run: git grep -n 'knownRowClasses' -- statusgen/rowclass.go
+    expect:
+      - {kind: stdout, op: contains, value: knownRowClasses}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains `knownRowClasses` — **DEREFERENCE**: the closed-set seam this brief extends really exists'
+  - id: "3"
+    class: host
+    run: git grep -n 'legacyRowClass' -- statusgen/rowclass.go
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'DEREFERENCE**: the legacy-default hinge this brief must preserve is real and named in source'
+  - id: "4"
+    class: host
+    run: git grep -n 'func verifyRowClassProblems' -- statusgen/rowclass.go
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'DEREFERENCE**: the check that hard-fails an unknown class value is where the new values plug in'
+  - id: "5"
+    class: host
+    run: git grep -n 'changedPathsSince' -- statusgen/consumers.go
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'DEREFERENCE**: the branch-diff helper the obligation derivation reuses ships today; no new diff machinery is needed'
+  - id: "6"
+    class: host
+    run: go test ./statusgen/ -run 'RowClass' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the extended class parser's tests pass, including the four new values and the unknown-value refusal
+  - id: "7"
+    class: host
+    run: go test ./statusgen/ -run 'RowClassLegacyDefaultUnchanged' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'regression control**: a fixture table with no class column resolves exactly as before the change'
+  - id: "8"
+    class: host
+    run: go test ./statusgen/ -run 'ObligationDerivation' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'positive control**: for each derived obligation, the triggering diff shape with the row absent reports it, and with the row present is silent'
+  - id: "9"
+    class: host
+    run: go test ./statusgen/ -run 'ObligationDerivationCouldNotCheck' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: an unavailable diff reports could-not-check, never "nothing is owed"
+  - id: "10"
+    class: host
+    run: git grep -c 'adequacy' -- statusgen/rowclass.go
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a non-zero count — the D7 boundary (presence is the control, adequacy is review) is stated in the source the messages come from. Zero hits today (2026-08-25 @ `657cab1`); inverts at implementation
 ---
 
 # Brief 03 — Typed Verify-row obligation classes
@@ -133,18 +200,6 @@ facts:
    that column, and a hand-written status line here becomes the next stale second copy.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `git grep -c -e classMutation -e classFlow -e classDereference -e classNeighbour -- statusgen/` | exit 1, no output — **DEREFERENCE, true at authoring (2026-08-25 @ `657cab1`)**: no obligation class exists in the closed set. Inverts at implementation |
-| 2 | `git grep -n 'knownRowClasses' -- statusgen/rowclass.go` | exit 0; output contains `knownRowClasses` — **DEREFERENCE**: the closed-set seam this brief extends really exists |
-| 3 | `git grep -n 'legacyRowClass' -- statusgen/rowclass.go` | exit 0 — **DEREFERENCE**: the legacy-default hinge this brief must preserve is real and named in source |
-| 4 | `git grep -n 'func verifyRowClassProblems' -- statusgen/rowclass.go` | exit 0 — **DEREFERENCE**: the check that hard-fails an unknown class value is where the new values plug in |
-| 5 | `git grep -n 'changedPathsSince' -- statusgen/consumers.go` | exit 0 — **DEREFERENCE**: the branch-diff helper the obligation derivation reuses ships today; no new diff machinery is needed |
-| 6 | `go test ./statusgen/ -run 'RowClass' -count=1` | exit 0 — the extended class parser's tests pass, including the four new values and the unknown-value refusal |
-| 7 | `go test ./statusgen/ -run 'RowClassLegacyDefaultUnchanged' -count=1` | exit 0 — **regression control**: a fixture table with no class column resolves exactly as before the change |
-| 8 | `go test ./statusgen/ -run 'ObligationDerivation' -count=1` | exit 0 — **positive control**: for each derived obligation, the triggering diff shape with the row absent reports it, and with the row present is silent |
-| 9 | `go test ./statusgen/ -run 'ObligationDerivationCouldNotCheck' -count=1` | exit 0 — an unavailable diff reports could-not-check, never "nothing is owed" |
-| 10 | `git grep -c 'adequacy' -- statusgen/rowclass.go` | exit 0; a non-zero count — the D7 boundary (presence is the control, adequacy is review) is stated in the source the messages come from. Zero hits today (2026-08-25 @ `657cab1`); inverts at implementation |
 
 ## Evidence
 <!-- appended at implementation time: one row per Verify item —
@@ -155,18 +210,6 @@ facts:
 
 Runner != implementer. Offline (KUBECONFIG=/dev/null). gate: model, risk {all no}, irreversible: no. Rows 6-9 run inside the statusgen/ module.
 
-| # | Command | Exit | Key output | Date | Runner |
-|---|---------|------|-----------|------|--------|
-| 1 | git grep -c classMutation classFlow classDereference classNeighbour -- statusgen/ | 0 | matches in rowclass.go, obligationderivation.go (+tests) | 2026-09-04 | opus-4.8[1m]-verifier |
-| 2 | git grep -n knownRowClasses -- statusgen/rowclass.go | 0 | rowclass.go:90 | 2026-09-04 | opus-4.8[1m]-verifier |
-| 3 | git grep -n legacyRowClass -- statusgen/rowclass.go | 0 | rowclass.go:86 const legacyRowClass = classCheck | 2026-09-04 | opus-4.8[1m]-verifier |
-| 4 | git grep -n 'func verifyRowClassProblems' -- statusgen/rowclass.go | 0 | rowclass.go:311 | 2026-09-04 | opus-4.8[1m]-verifier |
-| 5 | git grep -n changedPathsSince -- statusgen/consumers.go | 0 | consumers.go:949 | 2026-09-04 | opus-4.8[1m]-verifier |
-| 6 | go test ./statusgen/ -run RowClass -count=1 | 0 | ok statusgen; 15 tests 0 FAIL | 2026-09-04 | opus-4.8[1m]-verifier |
-| 7 | go test ./statusgen/ -run RowClassLegacyDefaultUnchanged -count=1 | 0 | ok; legacy no-class resolves unchanged | 2026-09-04 | opus-4.8[1m]-verifier |
-| 8 | go test ./statusgen/ -run ObligationDerivation -count=1 | 0 | ok; 11 tests | 2026-09-04 | opus-4.8[1m]-verifier |
-| 9 | go test ./statusgen/ -run ObligationDerivationCouldNotCheck -count=1 | 0 | ok; unavailable diff -> could-not-check | 2026-09-04 | opus-4.8[1m]-verifier |
-| 10 | git grep -c adequacy -- statusgen/rowclass.go | 0 | count 2 (D7 boundary stated) | 2026-09-04 | opus-4.8[1m]-verifier |
 
 **VERIFY: PASS** — all 10 rows ran; dereference rows 1/4/10 inverted authoring->implementation as specified. Advisory.
 

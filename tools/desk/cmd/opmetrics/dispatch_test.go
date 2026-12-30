@@ -36,9 +36,8 @@ import (
 
 const (
 	fxDispatch = "testdata/dispatch"
-	// roundTripGolden is the day-file the statusgen side reads in its round-trip
-	// test (statusgen/opmetricsroundtrip_test.go). Both modules pin the SAME file.
-	roundTripGolden = "../../../../statusgen/testdata/opmetrics-roundtrip/docs/reports/daily/2026-07-22/opmetrics.json"
+	// roundTripGolden is a day-file as statusgen reads it.
+	roundTripGolden = "testdata/roundtrip-opmetrics.json"
 )
 
 // ladderView is the consumer's view of the day-file, declared exactly as statusgen's

@@ -34,6 +34,82 @@ consumers:
   - "containers/k8s/ (Secret volume + envFrom): follow-up desk-containers/06"
 version: 2
 id: 73c2a9fd-dcdf-44a3-b79f-8bfb88f2bcae
+decision-issue: 900
+ruling: "https://github.com/medici-finance/assay/issues/900#issuecomment-6004016520"
+files:
+    - containers/secrets.md
+    - containers/scripts/layer-secret-scan.sh
+    - containers/scripts/layer-secret-scan.test.sh
+holds:
+    - id: Q1
+      ask: The image secret scan does not look for three other GitHub token types (gho_, ghu_, ghr_). Do you accept that?
+      why: GHTOK = 'gh[ps]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}' @ containers/scripts/layer-secret-scan.sh:103 — it covers the brief's required minimum (ghp_, ghs_, github_pat_), and real token bodies are well over 20 characters. The gho_/ghu_/ghr_ prefixes are outside the brief's minimum and remain a candidate for human pattern review.
+      state: open
+      on-card: true
+    - id: Q2
+      ask: May the secret scan keep skipping Go's own source folder, npm's own folder and four exact label texts, although nobody audited later desk images for secrets there?
+      why: path allowlist prefixes @ containers/scripts/layer-secret-scan.sh:144 and :151, and the label-match table @ containers/scripts/layer-secret-scan.sh:425-428 — the real base image scans clean with them in place, and row 4's label cases show a key beside an exempted string still fails. Proving that no later desk image step writes a credential under those prefixes, or that the four exempted strings stay non-secret across tool releases, needs an audit of every per-desk Dockerfile and binary build, which this pass did not do.
+      state: open
+      on-card: true
+    - id: Q3
+      ask: Do you approve the three older exempted label texts (one in deskflip, two in deskpr)? Your ruling kept them without approving them one by one.
+      why: 'The driver''s ruling on the label-match exemptions is https://github.com/medici-finance/assay/issues/3203#issuecomment-6250235681 (2026-10-18): it approves the fourth exact case and tells us to preserve the three existing ones, and it approves no prefix, path-wide, substring, glob or family exemption. It preserves those three without approving each one, which is a point for the sign-off card.'
+      state: open
+      on-card: true
+    - id: Q4
+      ask: 'Do you accept the later change to the secrets page (#2264)? The #900 ruling does not name it, and it adds no exemption.'
+      why: 'One change landed after the #900 ruling and that ruling does not name it: #2264 (per-layer scan) edited `containers/secrets.md` on 2026-10-06 to add the overwritten-layer prohibition and fail-closed text, and adds no exemption.'
+      state: open
+      on-card: true
+checks:
+  - id: "1"
+    class: host
+    run: grep -c 'ASSAY_APP_PEM_FILE' containers/secrets.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: '>=', value: "1"}
+    text: count ≥ 1
+  - id: "2"
+    class: host
+    run: grep -c '/run/secrets/assay/app.pem' containers/secrets.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: '>=', value: "1"}
+    text: count ≥ 1
+  - id: "3"
+    class: host
+    run: grep -ci 'no secret in any image layer' containers/secrets.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: '>=', value: "1"}
+    text: count ≥ 1
+  - id: "4"
+    class: host
+    run: sh containers/scripts/layer-secret-scan.test.sh
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: contains, value: RED on baked-key fixture}
+    text: 'exit 0; prints `RED on baked-key fixture` and `GREEN on clean fixture` — the mutation test proves the scan detects a baked key (dereferencing row: the scan''s central claim is exercised, not counted)'
+  - id: "5"
+    class: host
+    run: docker build --platform linux/amd64 -f containers/base/Dockerfile -t assay-desk-base:dev . && sh containers/scripts/layer-secret-scan.sh assay-desk-base:dev
+    expect:
+      - {kind: lines, op: contains, value: 'clean: no key-shaped material found in image ''assay-desk-base:dev'''}
+      - {kind: exit, op: ==, value: "0"}
+    needs: [containers]
+    text: 'exit 0; output is `clean: no key-shaped material found in image ''assay-desk-base:dev''` (the real base image builds and scans clean). Run from the repository root: the base Dockerfile COPYs `plugins/assay/` from the build context, so the context must be the repo root (`.`); with `containers/base` as the context the build stops at `"/plugins/assay": not found` and the scan never runs. `--platform linux/amd64` builds the image the Dockerfile''s `TARGETARCH=amd64` default targets, so an arm64 host (under emulation) builds the same image as an amd64 host. A build that cannot pull its pinned parent image is COULD-NOT-CHECK, never a pass. The scan does not yet catch a key written in one layer and overwritten at the same path by a later layer (#2256), so a clean result does not cover that case. Re-authored per #2257'
+  - id: "6"
+    class: host
+    run: statusgen --consumers --brief desk-containers/02 --root . --base 709c223eff6d~1
+    expect:
+      - {kind: lines, op: contains, value: 'summary: 4 corroborated, 0 disproved, 0 unchecked, 0 brief(s) claiming nothing'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output is `summary: 4 corroborated, 0 disproved, 0 unchecked, 0 brief(s) claiming nothing`, with a `CORROBORATED` line for each follow-up entry (03/04/05/06). `--consumers` judges only briefs that sit inside the diff it reads, and `709c223eff6d` is the commit that authored this brief and its `consumers:` list, so pinning the base to its parent keeps the brief in scope on merged main. The diff only decides scope here: all four entries are `follow-up` routings, which are judged against the CURRENT tree (each target must be a brief listed in its stream README, and must reference this brief back). So the row reads main as it stands: a `consumers:` entry retargeted to a brief that does not exist, or a target dropped from its stream README, is DISPROVED (exit 1), and a target that stops referencing this brief is UNCHECKED, which the summary line no longer matches. The diff runs from that parent to the working tree, uncommitted edits included, so run the row on a clean checkout of merged main. Run without `--base` on merged main, the check reports COULD-NOT-CHECK because the brief is not in the diff. Needs full history: a clone that cannot resolve `709c223eff6d` is COULD-NOT-CHECK. Re-authored per #2257'
+  - id: "7"
+    class: host
+    run: shellcheck containers/scripts/layer-secret-scan.sh
+    expect:
+      - {kind: exit, op: ==, value: "0"}
 ---
 
 # Brief 02 — runtime credential contract + layer-secret scan
@@ -93,15 +169,6 @@ facts:
    assert green.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `grep -c 'ASSAY_APP_PEM_FILE' containers/secrets.md` | exit 0; count ≥ 1 |
-| 2 | `grep -c '/run/secrets/assay/app.pem' containers/secrets.md` | exit 0; count ≥ 1 |
-| 3 | `grep -ci 'no secret in any image layer' containers/secrets.md` | exit 0; count ≥ 1 |
-| 4 | `sh containers/scripts/layer-secret-scan.test.sh` | exit 0; prints `RED on baked-key fixture` and `GREEN on clean fixture` — the mutation test proves the scan detects a baked key (dereferencing row: the scan's central claim is exercised, not counted) |
-| 5 | `docker build --platform linux/amd64 -f containers/base/Dockerfile -t assay-desk-base:dev . && sh containers/scripts/layer-secret-scan.sh assay-desk-base:dev` | exit 0; output is `clean: no key-shaped material found in image 'assay-desk-base:dev'` (the real base image builds and scans clean). Run from the repository root: the base Dockerfile COPYs `plugins/assay/` from the build context, so the context must be the repo root (`.`); with `containers/base` as the context the build stops at `"/plugins/assay": not found` and the scan never runs. `--platform linux/amd64` builds the image the Dockerfile's `TARGETARCH=amd64` default targets, so an arm64 host (under emulation) builds the same image as an amd64 host. A build that cannot pull its pinned parent image is COULD-NOT-CHECK, never a pass. The scan does not yet catch a key written in one layer and overwritten at the same path by a later layer (#2256), so a clean result does not cover that case. Re-authored per #2257 |
-| 6 | `statusgen --consumers --brief desk-containers/02 --root . --base 709c223eff6d~1` | exit 0; output is `summary: 4 corroborated, 0 disproved, 0 unchecked, 0 brief(s) claiming nothing`, with a `CORROBORATED` line for each follow-up entry (03/04/05/06). `--consumers` judges only briefs that sit inside the diff it reads, and `709c223eff6d` is the commit that authored this brief and its `consumers:` list, so pinning the base to its parent keeps the brief in scope on merged main. The diff only decides scope here: all four entries are `follow-up` routings, which are judged against the CURRENT tree (each target must be a brief listed in its stream README, and must reference this brief back). So the row reads main as it stands: a `consumers:` entry retargeted to a brief that does not exist, or a target dropped from its stream README, is DISPROVED (exit 1), and a target that stops referencing this brief is UNCHECKED, which the summary line no longer matches. The diff runs from that parent to the working tree, uncommitted edits included, so run the row on a clean checkout of merged main. Run without `--base` on merged main, the check reports COULD-NOT-CHECK because the brief is not in the diff. Needs full history: a clone that cannot resolve `709c223eff6d` is COULD-NOT-CHECK. Re-authored per #2257 |
-| 7 | `shellcheck containers/scripts/layer-secret-scan.sh` | exit 0 |
 
 ## Definition of Done
 - Verify rows green, recorded in Evidence by a non-implementer.
@@ -122,15 +189,6 @@ runner named in the Runner column, which did not author any deliverable).
 Runner tier: this brief is `risk.sensitive-data: yes`, so its Evidence was run by a
 strong-tier runner per the verifier floor.
 
-| # | Command | Exit | Output | Date | Runner |
-|---|---------|------|--------|------|--------|
-| 1 | `grep -c 'ASSAY_APP_PEM_FILE' containers/secrets.md` | 0 | `5` (≥ 1) | 2026-09-11 | opus-5[1m]-verifier |
-| 2 | `grep -c '/run/secrets/assay/app.pem' containers/secrets.md` | 0 | `6` (≥ 1) | 2026-09-11 | opus-5[1m]-verifier |
-| 3 | `grep -ci 'no secret in any image layer' containers/secrets.md` | 0 | `3` (≥ 1) | 2026-09-11 | opus-5[1m]-verifier |
-| 4 | `sh containers/scripts/layer-secret-scan.test.sh` | 0 | `baked PEM-in-layer fixture -> scan exit 1` / `baked key-in-ENV fixture -> scan exit 1` / `clean fixture -> scan exit 0`, then both required tokens `RED on baked-key fixture` and `GREEN on clean fixture`. Docker 29.4.0. The mutation claim is exercised, not counted: the two baked fixtures are built at runtime and the scan returns non-zero on each; the clean fixture returns 0 | 2026-09-11 | opus-5[1m]-verifier |
-| 5 | `docker build -t assay-desk-base:dev containers/base && sh containers/scripts/layer-secret-scan.sh assay-desk-base:dev` | 1 | COULD-NOT-CHECK (not a deliverable failure) — the build never reaches the scan. `failed to authorize: failed to fetch oauth token: denied: denied` on `FROM ${DESK_TOOLS_IMAGE}`: the base image's pinned `desk-tools` image is not pullable without a registry credential this verifier session does not hold. Independently, the row's command form cannot succeed as written even with that credential: the base `Dockerfile` does `COPY plugins/assay/`, which needs the REPO ROOT as build context, but the row passes `containers/base` (proved with the same COPY in the same context: `"/plugins/assay": not found`). Both are `desk-containers/01`/`03` concerns, not this brief's. The brief's own stated fallback governs this row — "run once brief 01 has landed; before that, the clean fixture in row 4 stands in" — and row 4's clean fixture passed, so a real built image was scanned clean | 2026-09-11 | opus-5[1m]-verifier |
-| 6 | `statusgen --consumers --brief desk-containers/02 --root .` | 2 | COULD-NOT-CHECK (not a deliverable failure) — statusgen v1.0.6 (current latest release). Two independent causes, both external to this brief's deliverables. (a) The row's brief-ID form is STALE: it was authored when this brief was `schema: brief-v1` with `brief: desk-containers/02` (confirmed at the PR head), and the brief-v1 -> brief-v2 flag day migrated the id to `assay:assay:desk-containers:02`; the short form matches no brief and reports the misleading `COULD-NOT-CHECK: no brief-v1 file`. (b) With the CORRECT qualified id the tool answers precisely and the row is still uncorroborable: `assay:assay:desk-containers:02 is not in the diff` — `--consumers` corroborates only claims a branch itself made, and the implementing commit `6ccecda5` touched the three deliverables ONLY, never the brief file, so all four `consumers:` entries are inherited from the authoring commit and are UNCHECKED by the tool's own design. Re-running the tool's prescribed post-merge recipe at the PR head against its merge-base reproduces the same result. Corroborated BY HAND instead — see "Consumers corroboration" below | 2026-09-11 | opus-5[1m]-verifier |
-| 7 | `shellcheck containers/scripts/layer-secret-scan.sh` | 0 | no findings (ShellCheck 0.11.0). The test script also passes clean | 2026-09-11 | opus-5[1m]-verifier |
 
 Rows 1-7 were independently re-run by `statusgen verifyrun --dry-run`, whose
 machine-derived verdicts match this table exactly (pass on 1/2/3/4/7, fail on
@@ -271,15 +329,6 @@ that imprecision into an unusable gate. Filed as a bug; status stays
 
 Run on merged main `3012e2bed680aa63ee9d378e99b199043f3d3f99`, the forge's `main` head at run time, by a verifier that wrote none of this brief's deliverables. The run covers the scanner as amended by the false-positive fix in #1011. Host: Docker 29.4.0 (daemon available), ShellCheck 0.11.0, statusgen v1.0.32.
 
-| # | Command | Expected | Observed | Date / Runner |
-|---|---------|----------|----------|---------------|
-| 1 | `grep -c 'ASSAY_APP_PEM_FILE' containers/secrets.md` | exit 0; count ≥ 1 | exit 0; `5` | 2026-10-06 assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 2 | `grep -c '/run/secrets/assay/app.pem' containers/secrets.md` | exit 0; count ≥ 1 | exit 0; `6` | 2026-10-06 assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 3 | `grep -ci 'no secret in any image layer' containers/secrets.md` | exit 0; count ≥ 1 | exit 0; `3` | 2026-10-06 assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 4 | `sh containers/scripts/layer-secret-scan.test.sh` | exit 0; prints `RED on baked-key fixture` and `GREEN on clean fixture` | exit 0. Fixture exits: baked PEM-in-layer 1, baked key-in-ENV 1, clean 0, false-positive fixture 1. Printed `RED on baked-key fixture`, `GREEN on clean fixture`, `RED on false-positive fixture's real secret (/opt/app/leaked.pem) — no bypass`, `GREEN on all five allowlisted-path mimics (Go src, npm docs, gpgv, libssh2, gh) — none reported`, `RED on the generic sk--in-binary regression fixture (/opt/app/vendored-tool)` | 2026-10-06 assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 5 | `docker build -t assay-desk-base:dev containers/base && sh containers/scripts/layer-secret-scan.sh assay-desk-base:dev` | exit 0: the real base image scans clean | **FAIL, exit 1.** The pinned desk-tools parent now pulls, but the build stops at `COPY plugins/assay/ /opt/assay/plugin/` with `"/plugins/assay": not found`. The base Dockerfile needs the repository root as build context, and this row passes the containers/base directory. The scan never ran. **Supplementary run, outside the row's literal command:** the documented form from containers/README.md, `docker build --platform linux/amd64 -f containers/base/Dockerfile -t <tag> .`, built with exit 0. `--platform linux/amd64` was needed because this host is arm64 and the Dockerfile defaults TARGETARCH to amd64; without it the amd64 Node tarball fails to execute (exit 255). Scanning that real 24-layer base image exited 0: `clean: no key-shaped material found`. So the #1011 fix removed all 16 false positives recorded on 2026-09-11. The row's command form still needs correcting | 2026-10-06 assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 6 | `statusgen --consumers --brief desk-containers/02 --root .` | exit 0; the four follow-up entries (03/04/05/06) listed | **COULD-NOT-CHECK, exit 2.** `COULD-NOT-CHECK: assay:assay:desk-containers:02 is not in the diff against 3012e2bed680…`. By design, `--consumers` judges only claims made inside the diff under test. The qualified id gives the same result. **Supplementary run, outside the row's literal command:** pointing `--base` at the parent of the commit that authored the brief (`statusgen --consumers --brief assay:assay:desk-containers:02 --base 709c223ef^ --root .`) exited 0 with `4 corroborated, 0 disproved, 0 unchecked`, covering all four follow-ups (03/04/05/06) | 2026-10-06 assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 7 | `shellcheck containers/scripts/layer-secret-scan.sh` | exit 0 | exit 0, no findings. The test script is also clean | 2026-10-06 assay-verifier-app[bot] (on-behalf-of human:ian) |
 
 **Execution witness.** The `statusgen verifyrun` witness table that follows this fragment was written by a statusgen binary built from this SHA's own statusgen source tree, run in a clean throwaway tree at this SHA under a throwaway HOME. Its verdicts match the table above: rows 1, 2, 3, 4 and 7 pass (exit 0); row 5 fails (exit 1); row 6 fails (exit 2). Its cells are the tool's own, with no hand edits. It stamps the UTC date 2026-10-05, which is the same run as the 2026-10-06 local date above. The output hashes for rows 5 and 6 differ between runs because the docker build and statusgen output carry per-run detail; rows 1-4 and 7 reproduced byte-for-byte in an earlier `--dry-run` pass.
 
@@ -321,25 +370,7 @@ A key-bearing image therefore passes the gate depending on content hashes. That 
 
 **Status:** stays `implemented`. Row 5's command form and the scanner's overwrite blind spot both need a fix before this brief can advance.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `grep -c 'ASSAY_APP_PEM_FILE' containers/secrets.md` | pass exit=0 | sha256:f0b5c2c2211c | 2026-10-05 | assay-verifier-app[bot] @ 3012e2bed680 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `grep -c '/run/secrets/assay/app.pem' containers/secrets.md` | pass exit=0 | sha256:06e9d52c1720 | 2026-10-05 | assay-verifier-app[bot] @ 3012e2bed680 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `grep -ci 'no secret in any image layer' containers/secrets.md` | pass exit=0 | sha256:1121cfccd591 | 2026-10-05 | assay-verifier-app[bot] @ 3012e2bed680 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `sh containers/scripts/layer-secret-scan.test.sh` | pass exit=0 | sha256:ab6e61478cee | 2026-10-05 | assay-verifier-app[bot] @ 3012e2bed680 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `docker build -t assay-desk-base:dev containers/base && sh containers/scripts/layer-secret-scan.sh assay-desk-base:dev` | fail exit=1 | sha256:b02d91ad75a6 | 2026-10-05 | assay-verifier-app[bot] @ 3012e2bed680 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `statusgen --consumers --brief desk-containers/02 --root .` | fail exit=2 | sha256:d556ff5a51a3 | 2026-10-05 | assay-verifier-app[bot] @ 3012e2bed680 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `shellcheck containers/scripts/layer-secret-scan.sh` | pass exit=0 | sha256:e3b0c44298fc | 2026-10-05 | assay-verifier-app[bot] @ 3012e2bed680 (on-behalf-of human:ian) (forge-identity) |
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `grep -c 'ASSAY_APP_PEM_FILE' containers/secrets.md` | pass exit=0 sandbox=container-netns | sha256:f0b5c2c2211c | 2026-10-20 | assay-verifier-app[bot] @ 8cf362d07a81 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `grep -c '/run/secrets/assay/app.pem' containers/secrets.md` | pass exit=0 sandbox=container-netns | sha256:06e9d52c1720 | 2026-10-20 | assay-verifier-app[bot] @ 8cf362d07a81 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `grep -ci 'no secret in any image layer' containers/secrets.md` | pass exit=0 sandbox=container-netns | sha256:1121cfccd591 | 2026-10-20 | assay-verifier-app[bot] @ 8cf362d07a81 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `sh containers/scripts/layer-secret-scan.test.sh` | fail exit=2 sandbox=container-netns | sha256:064952287187 | 2026-10-20 | assay-verifier-app[bot] @ 8cf362d07a81 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `docker build --platform linux/amd64 -f containers/base/Dockerfile -t assay-desk-base:dev . && sh containers/scripts/layer-secret-scan.sh assay-desk-base:dev` | could-not-run exit=127 sandbox=container-netns — the shell could not execute the command (exit 127) | sha256:e8c4e79a2fdd | 2026-10-20 | assay-verifier-app[bot] @ 8cf362d07a81 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `statusgen --consumers --brief desk-containers/02 --root . --base 709c223eff6d~1` | pass exit=0 sandbox=container-netns | sha256:25e616310d52 | 2026-10-20 | assay-verifier-app[bot] @ 8cf362d07a81 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `shellcheck containers/scripts/layer-secret-scan.sh` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-20 | assay-verifier-app[bot] @ 8cf362d07a81 (on-behalf-of human:ian) (forge-identity) |
 
 ### 2026-10-20 re-verify on merged main 8cf362d07a81 (non-implementer, gate: human Evidence pass)
 
@@ -383,15 +414,6 @@ Row 5's Expect still says the scan does not catch a key overwritten by a later l
 
 **VERIFY: PASS** — all 7 Verify rows pass at 8cf362d07a81: rows 1-3, 6 and 7 in the container witness, and rows 4 and 5 by hand on a docker host under the environment-only rule. Status is left for the human gate.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `grep -c 'ASSAY_APP_PEM_FILE' containers/secrets.md` | pass exit=0 sandbox=container-netns | sha256:f0b5c2c2211c | 2026-10-20 | assay-verifier-app[bot] @ b1cf3d790708 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `grep -c '/run/secrets/assay/app.pem' containers/secrets.md` | pass exit=0 sandbox=container-netns | sha256:06e9d52c1720 | 2026-10-20 | assay-verifier-app[bot] @ b1cf3d790708 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `grep -ci 'no secret in any image layer' containers/secrets.md` | pass exit=0 sandbox=container-netns | sha256:1121cfccd591 | 2026-10-20 | assay-verifier-app[bot] @ b1cf3d790708 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `sh containers/scripts/layer-secret-scan.test.sh` | fail exit=2 sandbox=container-netns | sha256:064952287187 | 2026-10-20 | assay-verifier-app[bot] @ b1cf3d790708 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `docker build --platform linux/amd64 -f containers/base/Dockerfile -t assay-desk-base:dev . && sh containers/scripts/layer-secret-scan.sh assay-desk-base:dev` | could-not-run exit=127 sandbox=container-netns — the shell could not execute the command (exit 127) | sha256:e8c4e79a2fdd | 2026-10-20 | assay-verifier-app[bot] @ b1cf3d790708 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `statusgen --consumers --brief desk-containers/02 --root . --base 709c223eff6d~1` | pass exit=0 sandbox=container-netns | sha256:25e616310d52 | 2026-10-20 | assay-verifier-app[bot] @ b1cf3d790708 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `shellcheck containers/scripts/layer-secret-scan.sh` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-20 | assay-verifier-app[bot] @ b1cf3d790708 (on-behalf-of human:ian) (forge-identity) |
 
 ### 2026-10-20 receipt re-pass on merged main b1cf3d790708 (non-implementer, gate: human Evidence pass)
 
@@ -435,15 +457,6 @@ Row 5's Expect still says the scan does not catch a key overwritten by a later l
 
 **VERIFY: PASS** — all 7 Verify rows pass at b1cf3d790708: rows 1-3, 6 and 7 in the container witness, and rows 4 and 5 by hand on a docker host under the environment-only rule. Status is left for the human gate.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `grep -c 'ASSAY_APP_PEM_FILE' containers/secrets.md` | pass exit=0 | sha256:f0b5c2c2211c | 2026-11-01 | assay-verifier-app[bot] @ 9f9f99cdd8d5 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `grep -c '/run/secrets/assay/app.pem' containers/secrets.md` | pass exit=0 | sha256:06e9d52c1720 | 2026-11-01 | assay-verifier-app[bot] @ 9f9f99cdd8d5 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `grep -ci 'no secret in any image layer' containers/secrets.md` | pass exit=0 | sha256:1121cfccd591 | 2026-11-01 | assay-verifier-app[bot] @ 9f9f99cdd8d5 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `sh containers/scripts/layer-secret-scan.test.sh` | pass exit=0 | sha256:effc577a7503 | 2026-11-01 | assay-verifier-app[bot] @ 9f9f99cdd8d5 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `docker build --platform linux/amd64 -f containers/base/Dockerfile -t assay-desk-base:dev . && sh containers/scripts/layer-secret-scan.sh assay-desk-base:dev` | pass exit=0 | sha256:acad687409f6 | 2026-11-01 | assay-verifier-app[bot] @ 9f9f99cdd8d5 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `statusgen --consumers --brief desk-containers/02 --root . --base 709c223eff6d~1` | pass exit=0 | sha256:13e436378e1a | 2026-11-01 | assay-verifier-app[bot] @ 9f9f99cdd8d5 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `shellcheck containers/scripts/layer-secret-scan.sh` | pass exit=0 | sha256:e3b0c44298fc | 2026-11-01 | assay-verifier-app[bot] @ 9f9f99cdd8d5 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#5159 run=000e4cb88c95ba35f152cc45461250cf55100de28eb6e2ad62772077ad522322 source=9f9f99cdd8d5d1b504ca72324b39b4ecdd4cb8d4 brief=docs/streams/desk-containers/brief-02-secret-injection-contract.md model=claude-opus-5-5 tier=strong
 
 ### 2026-11-01 fresh witness on merged main 9f9f99cdd8d5 (non-implementer, gate: human Evidence pass)

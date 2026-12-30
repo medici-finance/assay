@@ -13,8 +13,12 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/medici-finance/assay/gitcore"
 	"github.com/medici-finance/assay/statusgen/briefdoc"
 	"github.com/medici-finance/assay/statusgen/evaluation"
+	"github.com/medici-finance/assay/statusgen/fact"
+	"github.com/medici-finance/assay/statusgen/tree"
+	"github.com/medici-finance/assay/tools/desk/internal/briefstore"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	"github.com/medici-finance/assay/tools/desk/internal/loopengine"
 	"github.com/medici-finance/assay/tools/desk/internal/verifycmd"
@@ -39,6 +43,14 @@ type briefRow struct {
 	// an unchanged receipt are still runnable, so the brief dispatches for them while the held
 	// rows stay held. Empty when the Verify table is absent or unparseable.
 	verifyRows []deskkit.VerifyRowID
+
+	// Set for a brief of a converted stream: its last run stands where the sidecar and the
+	// Evidence section stood, and covered means every current check passed.
+	record, covered bool
+	doubt           string // why a covering pass may still not count, when only the forge can say
+	checks          []fact.Check
+	git             *gitcore.Repo // reads the run's commit in this process; nil starts git instead
+	run             *fact.Event
 }
 
 // briefFrontmatter is the subset of brief-v1 frontmatter the verify adapter needs. It is
@@ -83,6 +95,8 @@ type briefFrontmatter struct {
 	// (pass, fail, blocked, or empty) read by briefdoc.LastVerdict — the one reader the board
 	// shares (docs/verifyloop-evidence-verdict.md).
 	EvidenceVerdict string
+	// Holds are what a human must rule on before the brief moves.
+	Holds []tree.Hold
 	// OnlineResidual is NOT a frontmatter field: when the Evidence has no live PASS or FAIL,
 	// leaves at least one Verify row could-not-check, and every could-not-check row is an
 	// online-lane row, it names those rows ("<id>: online lane (<lane>); …"). An offline
@@ -168,8 +182,17 @@ func scanAwaitingPass(r deskkit.RootConfig, homeRepo, targetSHA string, reader d
 		return nil, oerr
 	}
 	var rows []briefRow
+	board := &recordBoard{root: root}
 	for _, e := range entries {
 		if !e.IsDir() {
+			continue
+		}
+		if briefstore.StreamConverted(root, e.Name()) {
+			native, err := board.rows(e.Name())
+			if err != nil {
+				return nil, fmt.Errorf("records of %s: %w", e.Name(), err)
+			}
+			rows = append(rows, native...)
 			continue
 		}
 		readme := filepath.Join(streamsDir, e.Name(), "README.md")
@@ -229,8 +252,13 @@ func scanAwaitingPass(r deskkit.RootConfig, homeRepo, targetSHA string, reader d
 		if s := strings.ToLower(strings.TrimSpace(br.Status)); s == "verified" || s == "done" {
 			payload[nonDecisiveKey] = nonDecisiveOutcomeOnly
 		}
+		if br.record {
+			payload[recordsKey] = "yes"
+		}
 		if br.couldNotCheck != "" {
 			payload["could_not_check"] = br.couldNotCheck
+		} else if br.record {
+			deriveRunPayload(payload, br, root, firstNonEmpty(r.Repo, homeRepo), reader, issues, now)
 		} else if futureOutcomes[br.Stream+"/"+br.Num] {
 			// SR-1803-2: a verify-outcome record for this brief carries a `ts` more than
 			// deskkit.MaxClockSkew ahead of now. deskkit.LatestPerBrief already refused to let it
@@ -239,7 +267,7 @@ func scanAwaitingPass(r deskkit.RootConfig, homeRepo, targetSHA string, reader d
 			payload["could_not_check"] = "verify-outcome record for " + br.Stream + "/" + br.Num +
 				" carries a ts more than the clock-skew tolerance ahead of now — could-not-check, never let win (#1803 SR-1803-2)"
 		}
-		if oc, ok := outcomes[br.Stream+"/"+br.Num]; ok {
+		if oc, ok := outcomes[br.Stream+"/"+br.Num]; ok && !br.record {
 			if oc.wakeError != "" && payload["could_not_check"] == "" {
 				payload["could_not_check"] = oc.wakeError
 			}
@@ -251,7 +279,7 @@ func scanAwaitingPass(r deskkit.RootConfig, homeRepo, targetSHA string, reader d
 		// whether re-running is worth a slot. Evaluated here (where the reader + clock live) and
 		// carried onto the payload as strings, so classifyItem reads it exactly like the other
 		// queue-truthfulness markers. A verified receipt is the stuck-flip lane's, not this one.
-		if rec, ok := receipts[br.Stream+"/"+br.Num]; ok && rec.IsFailedOrBlocked() {
+		if rec, ok := receipts[br.Stream+"/"+br.Num]; ok && !br.record && rec.IsFailedOrBlocked() {
 			defaultRepo := rec.Repo
 			if defaultRepo == "" {
 				defaultRepo = r.Repo
@@ -272,6 +300,9 @@ func scanAwaitingPass(r deskkit.RootConfig, homeRepo, targetSHA string, reader d
 			if reason, ok := trustedRecheckReason(rec, rootRepo); ok {
 				payload[recheckReceiptKey] = reason
 			}
+		}
+		if why := briefstore.HoldReason(br.fm.Holds, payload["sidecar_outcome"] == "verified"); why != "" {
+			payload[holdKey] = why
 		}
 		if r.Repo != "" {
 			id = r.Repo + ":" + id
@@ -361,6 +392,15 @@ func yesNo(b bool) string {
 	return "no"
 }
 
+// recordsKey marks an item whose brief keeps records, so a run lands as a record.
+const recordsKey = "records"
+
+// doubtKey says why a pass that covers every check may still not count.
+const doubtKey = "pass_doubt"
+
+// holdKey says why no run can move the brief: a human has to rule first.
+const holdKey = "hold"
+
 // workClass returns 0 for tier-1 (the real verify work: implemented with an EMPTY Evidence
 // section) and 1 for tier-2 (verified free-closes + Evidence-present-but-unpromoted). Tier-1
 // must never be crowded out by tier-2.
@@ -374,7 +414,7 @@ func workClass(r briefRow) int {
 var sepRe = regexp.MustCompile(`^\s*\|?\s*-{2,}`)
 
 // parseStreamTable extracts the stream name (frontmatter `stream:`) and the brief-table rows
-// from a stream README. It mirrors statusgen/parse.go's column-by-header approach: it finds
+// from a stream README. It mirrors statusgen's column-by-header approach: it finds
 // the pipe table whose header carries both "brief" and "status", then reads rows by column
 // name so column order/extra columns do not matter.
 func parseStreamTable(content, dirName string) (string, []briefRow) {
@@ -545,7 +585,11 @@ const wakeClassificationPass = "classification pass, writes a receipt"
 //   - a receipt that is absent from the table's shape — legacy, incomplete, or a
 //     relevant-input-changed receipt without a blocker_ref → no wake_state, wake_reason
 //     "classification pass, writes a receipt": one ordinary pass, never a fabricated hold.
-//   - complete, inputs changed → fire, "inputs changed: <path>".
+//   - complete, inputs changed → fire, "inputs changed: <path>" — except a source-only change
+//     behind an environment, check-definition or human-action blocker that is read open with no
+//     reply since the held run began, when the hold covers the whole brief: that one holds. A
+//     brief change, a closed blocker, a reply, a runnable row, or an input, blocker, thread or
+//     row set that cannot be read all still fire.
 //   - complete, inputs could-not-check → wake_state=could-not-check (held, surfaced).
 //   - complete, inputs unchanged, blocker closed → fire, "blocker closed: <ref>".
 //   - complete, inputs unchanged, blocker open → hold (a WAIT row naming the ref and the next
@@ -578,15 +622,56 @@ func deriveWakePayload(payload map[string]string, rec deskkit.WakeReceipt, verif
 	}
 	ref := strings.TrimSpace(rec.BlockerRef)
 	inState, inWhy := deskkit.Unchanged(rec, reader)
+	// sourceOnly is the changed source path(s) when the change cannot move this blocker by
+	// itself: the blocker kind waits for its issue, every input was read, and no brief input
+	// changed. Such a change wakes only together with a closed blocker or a reply on it.
+	sourceOnly := ""
 	switch inState {
 	case deskkit.InputsChanged:
-		fire("inputs changed: " + strings.TrimPrefix(inWhy, "changed "))
-		return
+		if !deskkit.HoldsThroughSourceChange(rec.BlockerKind) || !deskkit.SourceOnlyChange(rec, reader) {
+			fire("inputs changed: " + strings.TrimPrefix(inWhy, "changed "))
+			return
+		}
+		sourceOnly = strings.TrimPrefix(inWhy, "changed ")
 	case deskkit.InputsCouldNotCheck:
 		cnc("inputs " + inWhy + " — held, never rounded to unchanged; next: " + rec.NextActor())
 		return
 	}
 	blState, blWhy := deskkit.ReadBlocker(ref, defaultRepo, issues)
+	if sourceOnly != "" {
+		// The narrowed hold needs two positive reads: the blocker is open, and its thread holds
+		// no reply since the hold. Any other answer wakes the brief as a changed input always has.
+		if blState != deskkit.BlockerOpen {
+			fire("inputs changed: " + sourceOnly)
+			return
+		}
+		switch act, actWhy := deskkit.ReadBlockerActivity(rec, defaultRepo, issues); act {
+		case deskkit.BlockerActivityNone:
+		case deskkit.BlockerActivitySeen:
+			fire("inputs changed: " + sourceOnly)
+			return
+		default:
+			fire("inputs changed: " + sourceOnly + " (replies on " + ref + " could-not-check: " + actWhy + ")")
+			return
+		}
+		// Earlier PASS rows were seen at the old source, so a partial run must not reuse them.
+		// The hold is taken only when it holds the whole brief; a runnable row, or row coverage
+		// that does not reconcile, is the full run a changed input has always dispatched.
+		held := map[string]string{"deferred_rows": payload["deferred_rows"]}
+		holdOrPartial(held, rec, verifyRows, "blocker "+ref+" open ("+rec.BlockerKind+"); next: "+rec.NextActor()+
+			"; "+sourceOnly+" changed, which cannot clear this blocker; wakes when "+ref+
+			" closes, the brief changes, or a source input changes after a reply on "+ref)
+		if held["wake_state"] != "hold" {
+			fire("inputs changed: " + sourceOnly)
+			return
+		}
+		for _, k := range []string{"wake_state", "wake_reason", "wake_held_rows"} {
+			if v, ok := held[k]; ok {
+				payload[k] = v
+			}
+		}
+		return
+	}
 	switch blState {
 	case deskkit.BlockerClosed:
 		fire("blocker closed: " + ref)
@@ -595,8 +680,11 @@ func deriveWakePayload(payload map[string]string, rec deskkit.WakeReceipt, verif
 		cnc("blocker " + ref + " could-not-check: " + blWhy + " — held, never read as closed; next: " + rec.NextActor())
 		return
 	}
-	reason := "blocker " + ref + " open (" + rec.BlockerKind + "); next: " + rec.NextActor() +
-		"; wakes when " + ref + " closes or a declared input changes"
+	wakes := "; wakes when " + ref + " closes or a declared input changes"
+	if deskkit.HoldsThroughSourceChange(rec.BlockerKind) {
+		wakes = "; wakes when " + ref + " closes, the brief changes, or a source input changes after a reply on " + ref
+	}
+	reason := "blocker " + ref + " open (" + rec.BlockerKind + "); next: " + rec.NextActor() + wakes
 	holdOrPartial(payload, rec, verifyRows, reason)
 }
 

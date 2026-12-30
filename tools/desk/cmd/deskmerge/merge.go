@@ -87,7 +87,7 @@ func cmdMerge(args []string, out io.Writer) error {
 			strings.Join(t.Unlisted, "\n  "), joinOrNone(t.Listed)))
 	case mergeRegenerable:
 		if err := resolveRegenerable(t); err != nil {
-			_ = auditNoop(o, p, t, "regenerator-failed")
+			_ = auditNoop(o, p, t, "base-copy-failed")
 			return err
 		}
 	case mergeClean:
@@ -167,63 +167,53 @@ func assertPushableBranch(p prInfo) error {
 	return nil
 }
 
-// resolveRegenerable re-runs each conflicted path's generator and requires the result to
-// be a fully-resolved index with NO hunks left anywhere.
+// resolveRegenerable gives each conflicted path the content it has on the base branch and
+// requires the result to be a fully-resolved index with NO hunks left anywhere.
 //
 // The final check is the load-bearing one and it is deliberately about the WHOLE tree,
-// not about the listed paths: a generator that resolved its own file while leaving
-// another unmerged would otherwise produce a commit that is part transport and part
-// abandoned merge.
+// not about the listed paths: anything still unmerged would otherwise be committed as part
+// transport and part abandoned merge.
 func resolveRegenerable(t *trial) error {
 	if len(t.Unlisted) > 0 {
 		return deskkit.Refused(
 			"refused: resolveRegenerable called with unlisted conflicts present — refusing rather " +
 				"than resolving half a merge")
 	}
+	repo, err := gitcore.Open(t.wt.dir)
+	if err != nil {
+		return deskkit.Unverifiable("could-not-check: cannot open the merge worktree", err)
+	}
 	for _, path := range t.Listed {
-		r, ok := regenerable[path]
-		if !ok {
+		if !regenerable[path] {
 			return deskkit.Refused("refused: " + deskkit.StripControl(path) +
 				" is not on the regenerable list")
 		}
-		if _, err := runCmdIn(t.wt.dir, r.Tool, r.Argv...); err != nil {
-			return deskkit.Refused(fmt.Sprintf(
-				"refused: the generator for %s (%s) failed, so the conflict is UNRESOLVED. deskmerge "+
-					"commits nothing — a partial resolution would be desk-authored content wearing a "+
-					"transport commit's clothes: %s",
-				deskkit.StripControl(path), r.Tool, deskkit.StripControl(firstLines(err.Error(), 2))))
+		body, err := repo.FileAt(t.rep.BaseSHA, path)
+		if err != nil {
+			return deskkit.Unverifiable("could-not-check: the base branch has no readable "+
+				deskkit.StripControl(path)+", so the conflict is UNRESOLVED and nothing is committed", err)
 		}
-		// THE MARKER CHECK, and it is not decoration. `git add` on a still-conflicted
-		// path marks it RESOLVED with git's conflict markers left in the content, so
-		// the "no unmerged paths remain" check below passes for a generator that did
-		// nothing at all — and the markers ride into the commit and out to the remote.
-		// This exact defect was caught by TestRegenerableCarveout's no-op generator
-		// case before it shipped; the case stays as its positive control.
-		body, rerr := os.ReadFile(filepath.Join(t.wt.dir, path))
-		if rerr != nil {
-			return deskkit.Unverifiable("could-not-check: cannot read the regenerated "+
-				deskkit.StripControl(path)+" back", rerr)
-		}
-		if hasConflictMarkers(body) {
+		if hasConflictMarkers([]byte(body)) {
 			return deskkit.Refused(fmt.Sprintf(
-				"refused: %s still carries git conflict markers after its generator ran, so the "+
-					"generator did not regenerate it. Staging that would put merge markers in the "+
-					"PR's head under a transport commit's message. Nothing committed.",
+				"refused: %s carries git conflict markers on the base branch itself. Repair it there; nothing is committed.",
 				deskkit.StripControl(path)))
+		}
+		if err := os.WriteFile(filepath.Join(t.wt.dir, path), []byte(body), 0o644); err != nil {
+			return deskkit.Unverifiable("could-not-check: cannot write "+deskkit.StripControl(path)+" in the merge worktree", err)
 		}
 		if _, err := runGit(t.wt.dir, "add", "--", path); err != nil {
 			return deskkit.Unverifiable(
-				"could-not-check: cannot stage the regenerated "+deskkit.StripControl(path), err)
+				"could-not-check: cannot stage "+deskkit.StripControl(path), err)
 		}
 	}
 	left, err := runGit(t.wt.dir, "diff", "--name-only", "--diff-filter=U")
 	if err != nil {
 		return deskkit.Unverifiable(
-			"could-not-check: cannot confirm the regenerated tree has no conflicts left", err)
+			"could-not-check: cannot confirm the merged tree has no conflicts left", err)
 	}
 	if strings.TrimSpace(left) != "" {
 		return deskkit.Refused(
-			"refused: hunks remain unmerged after regeneration: " +
+			"refused: hunks remain unmerged: " +
 				deskkit.StripControl(strings.Join(strings.Fields(left), " ")))
 	}
 	return nil
@@ -254,7 +244,7 @@ func commitMerge(t *trial, g grant, p prInfo) (string, error) {
 	disposition := "a clean auto-merge with zero conflict hunks"
 	if len(t.Listed) > 0 {
 		disposition = "conflicts confined to the regenerable list (" +
-			strings.Join(t.Listed, " ") + "), resolved by re-running each generator"
+			strings.Join(t.Listed, " ") + "), each resolved to the copy on " + p.BaseRefName
 	}
 	msg := fmt.Sprintf(`Merge %s into %s (merge-currency)
 

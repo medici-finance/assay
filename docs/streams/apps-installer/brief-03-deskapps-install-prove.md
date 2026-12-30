@@ -33,6 +33,75 @@ consumers:
   - "tools/desk/internal/deskkit/preflight.go: out-of-scope (called, not changed)"
 version: 1
 id: f474eb0c-4e03-4c10-9199-d3e0e609bc66
+files:
+    - tools/desk/cmd/deskapps/install.go
+    - tools/desk/cmd/deskapps/page/
+    - docs/desk-tools/deskapps.md
+    - tools/desk/cmd/deskapps/prove.go
+    - tools/desk/cmd/deskapps/roster.go
+checks:
+  - id: "1"
+    class: host
+    run: cd tools/desk && go build ./... && go test ./cmd/deskapps/ -run Install -count=1 && go test ./cmd/deskapps/ -run Prove -count=1 && go test ./cmd/deskapps/ -run Roster -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: host
+    run: cd tools/desk && go test ./cmd/deskapps/ -run 'TestInstallPollWrongOrg' -count=1 -v 2>&1 | grep -cE -e 'installed on other-org' -e 'still waiting'
+    expect:
+      - {kind: stdout, op: '>=', value: "2"}
+  - id: "3"
+    class: host
+    run: cd tools/desk && go test ./cmd/deskapps/ -run 'TestProveMissingGrant' -count=1 -v 2>&1 | grep -cE -e 'contents=read \(want write' -e 'exit 5'
+    expect:
+      - {kind: stdout, op: '>=', value: "2"}
+  - id: "4"
+    class: host
+    run: cd tools/desk && go test ./cmd/deskapps/ -run 'TestRosterBlock' -count=1 -v 2>&1 | grep -cE -e 'reviewer=example-review:4444' -e 'worker=example-act:4242' -e 'read=example-read:4343'
+    expect:
+      - {kind: stdout, op: excludes, value: reviewer=example-act}
+      - {kind: stdout, op: '>=', value: "3"}
+    text: ≥ 3 (4242/4343/4444 are the fake bot USER ids, not the fake App ids 1/2/3); the same output never contains `reviewer=example-act`
+  - id: "5"
+    class: host
+    run: cd tools/desk && go test ./cmd/deskapps/ -run 'TestRosterNeverOverwrites' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: an existing `ASSAY_TRUSTED_BOT_SLUGS` line is untouched and the block is printed instead
+  - id: "6"
+    class: host
+    run: cd tools/desk && go test ./cmd/deskapps/ -run 'TestPreflightCatchesSkippedProve' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: with `--skip-prove` and a fake grant missing `issues:write`, a subsequent `deskroster preflight` (in-process) reports `app-scopes-vs-duties` FAILED (the independent lower layer)
+  - id: "7"
+    class: host
+    run: cd tools/desk && go test ./cmd/deskapps/ -run 'TestPerOrgInstallIDs' -count=1 -v 2>&1 | grep -cE -e 'EXAMPLE_ACT_INSTALL_ID=' -e 'EXAMPLE_ACT_INSTALL_ID_ORG2='
+    expect:
+      - {kind: stdout, op: '>=', value: "2"}
+  - id: "8"
+    class: host
+    run: grep -cE -e '^## Install' -e '^## Prove' docs/desk-tools/deskapps.md
+    expect:
+      - {kind: stdout, op: ==, value: "2"}
+  - id: "9"
+    class: host
+    run: cd tools/desk && go test ./cmd/deskapps/ -run 'Mutation' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the id-swap mutant is caught by row 4
+  - id: "10"
+    class: host
+    run: statusgen --root . --consumers --brief apps-installer/03
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: (routing claims corroborated against the diff)
+  - id: "11"
+    class: host
+    run: 'cd tools/desk && go test ./cmd/deskapps/ -run ''TestProveDistinctApps'' -count=1 -v 2>&1 | grep -c -- ''--- PASS: TestProveDistinctApps'''
+    expect:
+      - {kind: stdout, op: '>=', value: "1"}
+    text: ≥ 1 — a fake `GET /apps/<slug>` returning the same `id` for `example-act` and `example-review` exits 5 naming both; a permissions set differing from the manifest exits 5 naming the permission
 ---
 
 # Brief 03 — Install and prove
@@ -100,19 +169,6 @@ facts:
 7. `mutations.json`: swap App id and bot user id in the roster write → row 4 red.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `cd tools/desk && go build ./... && go test ./cmd/deskapps/ -run Install -count=1 && go test ./cmd/deskapps/ -run Prove -count=1 && go test ./cmd/deskapps/ -run Roster -count=1` | exit 0 |
-| 2 | `cd tools/desk && go test ./cmd/deskapps/ -run 'TestInstallPollWrongOrg' -count=1 -v 2>&1 \| grep -cE -e 'installed on other-org' -e 'still waiting'` | ≥ 2 |
-| 3 | `cd tools/desk && go test ./cmd/deskapps/ -run 'TestProveMissingGrant' -count=1 -v 2>&1 \| grep -cE -e 'contents=read \(want write' -e 'exit 5'` | ≥ 2 |
-| 4 | `cd tools/desk && go test ./cmd/deskapps/ -run 'TestRosterBlock' -count=1 -v 2>&1 \| grep -cE -e 'reviewer=example-review:4444' -e 'worker=example-act:4242' -e 'read=example-read:4343'` | ≥ 3 (4242/4343/4444 are the fake bot USER ids, not the fake App ids 1/2/3); the same output never contains `reviewer=example-act` |
-| 5 | `cd tools/desk && go test ./cmd/deskapps/ -run 'TestRosterNeverOverwrites' -count=1` | exit 0 — an existing `ASSAY_TRUSTED_BOT_SLUGS` line is untouched and the block is printed instead |
-| 6 | `cd tools/desk && go test ./cmd/deskapps/ -run 'TestPreflightCatchesSkippedProve' -count=1` | exit 0 — with `--skip-prove` and a fake grant missing `issues:write`, a subsequent `deskroster preflight` (in-process) reports `app-scopes-vs-duties` FAILED (the independent lower layer) |
-| 7 | `cd tools/desk && go test ./cmd/deskapps/ -run 'TestPerOrgInstallIDs' -count=1 -v 2>&1 \| grep -cE -e 'EXAMPLE_ACT_INSTALL_ID=' -e 'EXAMPLE_ACT_INSTALL_ID_ORG2='` | ≥ 2 |
-| 8 | `grep -cE -e '^## Install' -e '^## Prove' docs/desk-tools/deskapps.md` | 2 |
-| 9 | `cd tools/desk && go test ./cmd/deskapps/ -run 'Mutation' -count=1` | exit 0 — the id-swap mutant is caught by row 4 |
-| 10 | `statusgen --root . --consumers --brief apps-installer/03` | exit 0 (routing claims corroborated against the diff) |
-| 11 | `cd tools/desk && go test ./cmd/deskapps/ -run 'TestProveDistinctApps' -count=1 -v 2>&1 \| grep -c -- '--- PASS: TestProveDistinctApps'` | ≥ 1 — a fake `GET /apps/<slug>` returning the same `id` for `example-act` and `example-review` exits 5 naming both; a permissions set differing from the manifest exits 5 naming the permission |
 
 ## Evidence
 <!-- appended at implementation time -->

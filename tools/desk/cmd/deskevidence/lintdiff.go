@@ -1,16 +1,18 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path"
-	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
+	"github.com/medici-finance/assay/tools/desk/internal/briefstore"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
@@ -19,25 +21,24 @@ import (
 // docs/streams/). Same-day main-red episodes traced to deskevidence landing an Evidence
 // row that reddened `statusgen --lint` — a bare sibling-path row, missing the `../<repo>/`
 // prefix the lint requires — with no check catching it before the commit landed. The fix
-// asks statusgen itself, twice: once against the landing worktree as it stands, once with
-// the pending write staged, and refuses only what the second run adds.
+// asks statusgen itself, twice: once at the landing worktree's HEAD, once at a commit on top
+// of it that holds the pending write, and refuses only what the second run adds.
 //
 // Two layers, two seams, matching this file's existing style (mintTokenFn, forgeForFn,
 // publicRepoGateFn in deskevidence.go):
 //
-//   - lintDiffFn (production: lintDiffAt) is what cmdEvidence calls. It owns staging the
-//     pending write into the worktree, running the before/after lint, diffing the PROBLEM
-//     sets, and reverting the stage — the whole check as cmdEvidence sees it.
+//   - lintDiffFn (production: lintDiffAt) is what cmdEvidence calls. It owns building that
+//     commit, running the before/after lint and diffing the PROBLEM sets: the whole check
+//     as cmdEvidence sees it.
 //   - statusgenLintFn (production: statusgenLintAt) is the one thing lintDiffAt calls
-//     twice: a single `statusgen --root <dir> --lint` shell, returning the PROBLEM: lines
-//     printed. Exposed as its own seam so lintDiffAt's staging/diff/revert mechanics can be
-//     tested against a real temp directory without needing a real statusgen on PATH.
+//     twice: a single `statusgen --root <dir> --lint --all --rev <commit>` shell, returning the
+//     PROBLEM: lines printed. Exposed as its own seam so lintDiffAt can be tested against a
+//     real temp repository without needing a real statusgen on PATH.
 //
 // Mirrors deskpreflight's own statusgen --lint shell (cmd/deskpreflight/main.go,
 // runStatusgenLint): same neutral cwd (os.TempDir()), same "not on PATH is
-// could-not-check, never a silent pass" rule (C-4 of the three-state instrument rule), same
-// "a nonzero exit is a normal 'problems found' run, not a runner failure" reading — reused
-// rather than reinvented, just applied twice and diffed instead of once and reported.
+// could-not-check, never a silent pass" rule (C-4 of the three-state instrument rule), just
+// applied twice and diffed instead of once and reported.
 
 // lintDiffFn is the seam cmdEvidence calls for the whole statusgen PROBLEM-diff check.
 // Tests stub it (see setupFake in deskevidence_test.go) so calling cmdEvidence never shells
@@ -47,67 +48,56 @@ import (
 var lintDiffFn = lintDiffAt
 
 // statusgenLintFn is the seam for ONE statusgen --lint shell; lintDiffAt calls it twice
-// (before and after staging the pending write). Production: statusgenLintAt.
+// (before and after the pending write). Production: statusgenLintAt.
 var statusgenLintFn = statusgenLintAt
 
-// lintDiffAt runs statusgenLintFn(root) to get the PROBLEM set the landing worktree
-// reports BEFORE this write (the pre-landing base), stages newContent at
-// <root>/<targetRepoPath> (creating parent directories as needed), runs statusgenLintFn(root)
-// again, and returns exactly the PROBLEM lines present after the stage but absent before it
-// — what THIS landing would introduce. A PROBLEM already standing in the tree before the
-// write is real, but it is not this landing's to block: that is the whole point of diffing
-// against the pre-landing base rather than refusing on any red statusgen reports.
+// lintDiffAt lints the landing worktree's HEAD and then a commit on top of it that holds the
+// write (landingCommit), and returns exactly the PROBLEM lines the second run adds. A PROBLEM
+// already there is real, but it is not this landing's to block.
 //
-// Because the underlying statusgen PROBLEM: lines are returned VERBATIM (never
-// re-summarised), a sibling-path PROBLEM introduced by this landing carries statusgen's own
-// "prefix it ../<repo>/%s" hint unchanged — deskevidence does not need to know that hint's
-// wording, only pass the line through.
-//
-// The stage is ALWAYS reverted before return — a deferred restore, on every path (a clean
-// diff, an introduced-PROBLEM refusal, or a could-not-check from the second lint run) —
-// because deskevidence's real write rides the GitHub Contents API, never this local
-// mutation: the landing worktree must come back exactly as this function found it. Same
-// discipline --root's own #1709 fix established for deskevidence: a tool that leaves a
-// worktree silently different from what a human or another session expects has already
-// caused one class of main-red.
+// The lines are returned VERBATIM (never re-summarised), so statusgen's own hints stay in
+// them. The worktree is not touched: the real write rides the forge's API.
 func lintDiffAt(root, targetRepoPath string, newContent []byte, options childOptions) (introduced []string, err error) {
-	before, err := statusgenLintFn(root, options)
+	before, after, err := lintPair(root, []boardEdit{{Path: targetRepoPath, Content: newContent}}, options, nil)
 	if err != nil {
 		return nil, err
 	}
-
-	abs := filepath.Join(root, filepath.FromSlash(targetRepoPath))
-	origContent, rerr := os.ReadFile(abs)
-	origExists := rerr == nil
-	if rerr != nil && !os.IsNotExist(rerr) {
-		return nil, deskkit.Unverifiable("cannot read local "+abs+" to stage the statusgen PROBLEM-diff check", rerr)
+	written := []string{targetRepoPath}
+	for _, e := range options.with {
+		written = append(written, e.Path)
 	}
-
-	if merr := os.MkdirAll(filepath.Dir(abs), 0o755); merr != nil {
-		return nil, deskkit.Unverifiable("cannot create local directories under "+root+" to stage the statusgen PROBLEM-diff check", merr)
-	}
-	if werr := os.WriteFile(abs, newContent, 0o644); werr != nil {
-		return nil, deskkit.Unverifiable("cannot stage the statusgen PROBLEM-diff check at "+abs, werr)
-	}
-	defer func() {
-		if origExists {
-			_ = os.WriteFile(abs, origContent, 0o644)
-		} else {
-			_ = os.Remove(abs)
-		}
-	}()
-
-	after, aerr := statusgenLintFn(root, options)
-	if aerr != nil {
-		return nil, aerr
-	}
-
-	introduced, excused := attributeIntroduced(before, after, landingScopeOf(targetRepoPath))
+	introduced, excused := attributeIntroduced(before, after, landingScopeOf(written...))
 	printExcused(lintDiffStderr, targetRepoPath, excused)
 	if len(introduced) > 0 {
 		printBeforeSet(targetRepoPath, before, introduced)
 	}
 	return introduced, nil
+}
+
+// lintPair returns the PROBLEM lines at root's HEAD and at a commit on top of it that holds
+// edits. between, when given, is asked about that commit first.
+func lintPair(root string, edits []boardEdit, options childOptions, between func(childOptions) error) (before, after []string, err error) {
+	for _, e := range edits {
+		if err := refuseLinkedHomePath(root, e.Path); err != nil {
+			return nil, nil, err
+		}
+	}
+	if options.rev, err = landingHead(root); err != nil || options.rev == "" {
+		return nil, nil, deskkit.Unverifiable("cannot resolve HEAD in "+root+" for the statusgen PROBLEM-diff check", err)
+	}
+	if before, err = statusgenLintFn(root, options); err != nil {
+		return nil, nil, err
+	}
+	if options.rev, err = landingCommit(root, options.rev, slices.Concat(edits, options.with)); err != nil {
+		return nil, nil, err
+	}
+	if between != nil {
+		if err := between(options); err != nil {
+			return nil, nil, err
+		}
+	}
+	after, err = statusgenLintFn(root, options)
+	return before, after, err
 }
 
 // printBeforeSet writes the before-landing PROBLEM set to lintDiffStderr beside the lines
@@ -143,12 +133,12 @@ var lintDiffStderr io.Writer = os.Stderr
 // lintDiffAt, and the flip) attributes after-only lines by brief key, with the parser the
 // closure gate's splitClosureProblems uses (outcome.go): an after-only could-not-check from
 // a KNOWN producer (couldNotCheckRe) on a brief OUTSIDE what the write touches is reported,
-// not refused. Everything else still refuses — any line in scope (the write's own brief, or
-// every brief of a stream whose README it writes), any finding that is not a known
-// producer's could-not-check wherever it lands, every
-// line when the write names no brief or stream, and every line while either run reports a
-// stream whose frontmatter name differs from its directory (statusgen keys lines by the
-// frontmatter name, the scope by the directory, so they could not be matched).
+// not refused. Every other after-only line still refuses — any line in scope (the write's own
+// brief, or every brief of a stream whose README it writes), any finding that is not a known
+// producer's could-not-check wherever it lands, every line when the write names no brief or
+// stream, and every line while either run reports a stream whose frontmatter name differs from
+// its directory (which of the two a line means by its key is then in doubt). A line that both
+// runs print in the same words is not compared further, in scope or not.
 
 // landingScope is what a write touches, in statusgen's keys: whole briefs, and whole
 // streams (a README is an input of every brief on its board).
@@ -186,15 +176,25 @@ var (
 	outcomeFileName = regexp.MustCompile(`^([0-9]+[a-z]?)-[^/]*\.json$`)
 )
 
-// landingScopeOf names what a landing at targetRepoPath touches: the brief of a brief file
+// landingScopeOf names what a landing at these paths touches: of each, the brief of a brief file
 // docs/streams/<stream>/brief-<num>-*.md or of a per-file outcome record
 // <deskkit.OutcomeRecordsDir>/<stream>/<num>-*.json, or the whole stream of a board
 // docs/streams/<stream>/README.md. Any other path names nothing, and nothing is excused.
-func landingScopeOf(targetRepoPath string) landingScope {
-	var s landingScope
+func landingScopeOf(paths ...string) (s landingScope) {
+	for _, p := range paths {
+		s.addPath(p)
+	}
+	return s
+}
+
+func (s *landingScope) addPath(targetRepoPath string) {
 	cleaned := path.Clean(targetRepoPath)
 	dir, file := path.Dir(cleaned), path.Base(cleaned)
 	stream := path.Base(dir)
+	if id, ok := briefstore.RecordOf(cleaned); ok {
+		s.addBrief(string(id))
+		return
+	}
 	switch {
 	case path.Dir(dir) == deskkit.OutcomeRecordsDir:
 		if m := outcomeFileName.FindStringSubmatch(file); m != nil {
@@ -208,24 +208,18 @@ func landingScopeOf(targetRepoPath string) landingScope {
 			s.addBrief(stream + "/" + m[1])
 		}
 	}
-	return s
 }
 
-// couldNotCheckRe is an allow-list of the KNOWN could-not-check producers, matched from
-// the start of the text after the brief key: statusgen's acceptance-transition authority
-// reads (statusgen/acceptancetransition.go acceptanceStep), in the legacy form the closure
-// lint wraps as "protected table: acceptance transition: " and the chained form it returns
-// unwrapped as "acceptance transition: link <n>: " (statusgen/protectedclosure.go); and,
-// inside either form, the Evidence-repair approval read, which names its repair commit as
-// "evidence repair <12 hex>: " (statusgen/evidencerepair.go corroborateEvidenceRepairs).
-// It is not a lexical match on the marker: a line excuses only when it starts with one of
-// these exact producer prefixes. A producer not listed here, including a new one, is
-// refused until it is added to this list.
-var couldNotCheckRe = regexp.MustCompile(`^(?:protected table: acceptance transition|acceptance transition: link [1-9][0-9]*)(?:: evidence repair [0-9a-f]{12})?: could-not-check (?:repository|human) authority: `)
+// foreignCouldNotCheck knows one producer of could-not-check: the read of the approval that a
+// change of a brief's checks needs, which statusgen's gate reports about the brief's checks as
+// `could-not-check: … [gate-forge-unread]`. It is not a lexical match on the marker: what the line
+// is about, the start of its text and the rule that ends it must all be this producer's. Any other
+// could-not-check, including a new one, is refused until it is added here.
+var couldNotCheckRe = regexp.MustCompile(`^could-not-check: .* \[gate-forge-unread\]$`)
 
 // streamDirMismatch reports whether a lint run names a stream whose frontmatter name
-// differs from its directory (statusgen/checks.go).
-var streamDirMismatch = regexp.MustCompile(`: frontmatter stream "[^"]*" != directory name "`)
+// differs from its directory.
+var streamDirMismatch = regexp.MustCompile(`^PROBLEM: docs/streams/[^/ ]+/README\.md \(stream\): .* \[stream-schema\]$`)
 
 // attributeIntroduced is after minus before, by exact line, except that an after-only
 // could-not-check on a brief outside scope is returned as excused rather than introduced.
@@ -254,8 +248,8 @@ func attributeIntroduced(before, after []string, scope landingScope) (introduced
 }
 
 func foreignCouldNotCheck(problem string, scope landingScope) bool {
-	key, rest := problemBriefKey(problem)
-	return key != "" && !scope.owns(key) && couldNotCheckRe.MatchString(rest)
+	key, about, rest := problemBriefKey(problem)
+	return key != "" && !scope.owns(key) && about == changedChecks && couldNotCheckRe.MatchString(rest)
 }
 
 // printExcused writes one NOTICE per excused line: reported, never silently dropped.
@@ -266,64 +260,101 @@ func printExcused(w io.Writer, target string, excused []string) {
 	}
 }
 
+// unjudged reports whether a lint line says that statusgen did not judge the root as a whole: no
+// stream was found, or something could not be read that the board or the judgement of a change is
+// made of. Every [unreadable] line counts, but for those of oneFileRe. Of what the lint only gives
+// a notice about, the archive and what a whole run is judged by count: the files, the history and
+// the older versions of the briefs.
+//
+// The rule's id is read only as the last word of the line, where statusgen writes it, and what the
+// line is about only at its start: `PROBLEM: <path> (<why>): … [<rule>]`, without a path
+// `PROBLEM: <why>: … [<rule>]`.
+func unjudged(line string) bool {
+	switch rule := line[strings.LastIndexByte(line, ' ')+1:]; {
+	case strings.HasPrefix(line, "PROBLEM: "):
+		return rule == "[empty-root]" || rule == "[unreadable]" && (!oneFileRe.MatchString(line) || lostBriefRe.MatchString(line))
+	case strings.HasPrefix(line, "NOTICE: "):
+		return rule == "[not-checked]" && wholeRunRe.MatchString(line)
+	}
+	return false
+}
+
+var (
+	// oneFileRe: one file's own trouble, which leaves every brief on the board. That is a record, a
+	// decision, a requirement, an intake entry, and the checks of a brief whose file is read. It does
+	// not stop a landing elsewhere, and a landing that causes it is refused by the comparison.
+	oneFileRe = regexp.MustCompile(`^PROBLEM: docs/(?:streams/(?:decisions|requirements|intake)/[^ ]+ \(|` +
+		`(?:streams|archive)/[^/ ]+/(?:records/[^ ]+ \(|brief-[^/ ]+\.md \((?:checks|verify-hidden): ))`)
+
+	// lostBriefRe: records whose brief is not on the board.
+	lostBriefRe = regexp.MustCompile(`^PROBLEM: [^ ]+ \(records for a brief that has no file\): `)
+
+	wholeRunRe = regexp.MustCompile(`^NOTICE: (?:listing files: |git history: |older versions of the briefs: |docs/archive \(|` +
+		`docs/archive/[^/ ]+/README\.md \((?:yaml: |frontmatter is not closed))`)
+)
+
 // statusgenLintAt shells `statusgen --root <root> --lint` from a neutral working directory
 // (os.TempDir(), exactly as deskpreflight's runStatusgenLint does — cmd/deskpreflight/main.go
 // — so statusgen scans exactly root and never the calling process's own cwd) and returns the
 // PROBLEM: lines it printed. statusgen not being on PATH is Unverifiable (could-not-check,
 // never a silent pass — C-4 of the three-state instrument rule, docs/three-state-instrument-rule.md).
 //
-// A nonzero exit is read against the PROBLEM: lines it carries:
+// The exit code is read before the lines:
 //
-//   - exit 0                    → the tree linted clean; return no problems.
-//   - exit nonzero, ≥1 PROBLEM: → the normal "problems found" outcome, not a runner
-//     failure; return those PROBLEM lines. statusgen's own inner lint
-//     (statusgen/innerlint.go, collectInnerLint) is stricter: it also refuses a run
-//     whose verdict disagrees or that says it stopped early. Neither is checked here.
-//   - exit nonzero, 0 PROBLEM:  → statusgen could not EVALUATE this root at all. It printed
-//     a structural diagnostic (`statusgen: reading …/docs/streams: no such file or
-//     directory`, `statusgen: stream directory x has no README.md`, …) and `LINT: FAIL`,
-//     but no board PROBLEM — the lint never ran over an evaluable board. This is
-//     could-not-check (Unverifiable), NOT "0 problems / clean": folding it into a clean
-//     report is the exact silent-pass #1078 caught, where a landing run against a root that
-//     is not a full, current checkout of the target repo (the scratchpad / bare-cwd
-//     invocation verify-desk's own skill documents) would sail EVERY landing through,
-//     including the sibling-path bug this guard exists to catch. Reporting it Unverifiable
-//     makes cmdEvidence refuse the landing (exit 6) rather than trust an un-evaluable lint.
+//   - exit 0 → the tree linted clean; return no problems.
+//   - exit 1 → the normal "problems found" outcome, not a runner failure; return the PROBLEM
+//     lines. None at all is could-not-check.
+//   - any other exit → statusgen could not EVALUATE this root or refused its own
+//     configuration. It may have printed PROBLEM lines before that, and they are not its
+//     whole answer. This is could-not-check too.
+//
+// A line that says that statusgen could not judge this root as a whole (unjudged) is
+// could-not-check whatever the exit code.
+//
+// Could-not-check is Unverifiable, NOT "0 problems / clean" and not a set of lines to compare:
+// folding it into a report is the exact silent-pass #1078 caught, where a landing run against
+// a root that is not a full, current checkout of the target repo (the scratchpad / bare-cwd
+// invocation verify-desk's own skill documents) would sail EVERY landing through. Reporting it
+// Unverifiable makes cmdEvidence refuse the landing (exit 6) rather than trust an
+// un-evaluable lint.
 func statusgenLintAt(root string, options childOptions) ([]string, error) {
 	if _, err := exec.LookPath("statusgen"); err != nil {
 		return nil, deskkit.Unverifiable("statusgen is not on PATH — cannot check this landing for introduced PROBLEMs", err)
 	}
-	cmd := statusgenAudit(context.Background(), auditLint, root, options)
+	// --all: without it only the first few notices of a rule are listed, and one of the rest may count (unjudged).
+	cmd := statusgenAudit(context.Background(), auditLint, root, options, "--all")
 	cmd.Dir = os.TempDir()
 	out, cerr := cmd.CombinedOutput()
-	exitedNonZero := false
+	exit := 0
 	if cerr != nil {
-		if _, ok := cerr.(*exec.ExitError); !ok {
+		ee, ok := cerr.(*exec.ExitError)
+		if !ok {
 			return nil, deskkit.Unverifiable("could not run statusgen --lint at "+root, cerr)
 		}
-		exitedNonZero = true
+		exit = ee.ExitCode()
 	}
 	var problems []string
-	var diag string // first structural/summary line, for the could-not-evaluate message
+	var diag, unread string // the first structural or summary line, and the first unjudged one
 	for _, ln := range strings.Split(string(out), "\n") {
 		t := strings.TrimSpace(ln)
+		if unread == "" && unjudged(t) {
+			unread = t
+		}
 		if strings.HasPrefix(t, "PROBLEM:") {
 			problems = append(problems, t)
 			continue
 		}
-		if diag == "" && (strings.HasPrefix(t, "statusgen:") || strings.HasPrefix(t, "LINT: FAIL")) {
+		if diag == "" && (strings.HasPrefix(t, "statusgen:") || strings.HasPrefix(t, "LINT: ")) {
 			diag = t
 		}
 	}
-	if exitedNonZero && len(problems) == 0 {
-		msg := "statusgen --lint could not evaluate " + root +
-			" for the landing PROBLEM-diff — it exited nonzero with no PROBLEM lines, " +
-			"meaning the root has no evaluable docs/streams tree (an incomplete or absent " +
-			"checkout of the target repo), so a clean report cannot be trusted"
-		if diag != "" {
-			msg += ": " + diag
-		}
-		return nil, deskkit.Unverifiable(msg, nil)
+	if unread == "" && (exit == 0 || exit == 1 && len(problems) > 0) {
+		return problems, nil
 	}
-	return problems, nil
+	msg := fmt.Sprintf("statusgen --lint could not evaluate %s for the landing PROBLEM-diff (exit %d, %d PROBLEM line(s)). "+
+		"The root may be an incomplete or absent checkout of the target repo, so what it says cannot be compared", root, exit, len(problems))
+	if why := cmp.Or(unread, diag); why != "" {
+		msg += ": " + why
+	}
+	return nil, deskkit.Unverifiable(msg, nil)
 }

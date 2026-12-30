@@ -45,6 +45,93 @@ consumers:
   - "duties of the roles other than the reviewer: follow-up forge-neutral/31 (the audit their later narrowing is authored from)"
 version: 1
 id: 9d0d6fdb-3db6-4e8e-87df-265bcc49ad38
+files:
+    - tools/desk/internal/deskkit/preflight.go
+    - tools/desk/internal/deskkit/roleapp_binding_test.go
+    - tools/desk/cmd/deskpreflight/mutations.json
+    - tools/desk/README.md
+checks:
+  - id: "1"
+    class: host
+    run: grep -c -F '**Status:** approved' docs/streams/forge-neutral/reviewer-write-boundary.md
+    expect:
+      - {kind: stdout, op: ==, value: "1"}
+    text: the spec this brief implements is approved; `0` means STOP, do not start
+  - id: "2"
+    class: ci
+    run: cd tools/desk && go test ./internal/deskkit/ -run 'TestDutiesForRoleAndStore' -count=1 -timeout 120s -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: one subtest per role × store; unknown role gets the full set; every non-reviewer role is identical across stores
+  - id: "3"
+    class: ci
+    run: cd tools/desk && go test ./internal/deskkit/ -run 'TestAppScopesNamesClaimStore' -count=1 -timeout 120s -v
+    expect:
+      - {kind: stdout, op: contains, value: 'claim store: file'}
+      - {kind: stdout, op: contains, value: 'claim store: service'}
+      - {kind: stdout, op: contains, value: 'claim store: forge-ref (legacy'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains `claim store: file`, `claim store: service`, and `claim store: forge-ref (legacy` (spec V9)'
+  - id: "4"
+    class: ci
+    run: cd tools/desk && go test ./internal/deskkit/ -run 'TestReviewerReadGrantRefusedUnderLegacyStore' -count=1 -timeout 120s
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'checked-failed naming both remedies: restore the grant, or set the cell''s claim store (spec V9, negative path)'
+  - id: "5"
+    class: ci
+    run: cd tools/desk && go test ./internal/deskkit/ -run 'TestStandingNoticesFireEveryBoot' -count=1 -timeout 120s -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: each notice appears on two consecutive boots; the removal NOTICE is absent once a store key is set (spec V3, V8)
+  - id: "6"
+    class: ci
+    tags: [mutation]
+    run: cd tools/desk && for p in "duties-verifier-gets-reviewer-read-set|go test ./internal/deskkit/ -run '^TestDutiesForRoleAndStore$' -count=1"; do n=${p%%|*}; t=${p#*|}; f=$(grep -rlF --include='*mutations.json' -e "\"$n\"" .) && m=$(mktemp) && jq -e --arg n "$n" --arg t "$t" '.mutations |= map(select(.name==$n)) | select((.mutations|length)==1) | .test=$t | .control=.mutations[0] | del(.schemata,.select)' "$f" > "$m" && go run ./cmd/muhar -spec "$m" || exit 1; done
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^  CAUGHT +duties-verifier-gets-reviewer-read-set$'}
+      - {kind: stdout, op: contains, value: positive control CAUGHT}
+      - {kind: stdout, op: excludes, value: NOT_CAUGHT}
+      - {kind: stdout, op: excludes, value: COULD_NOT_MUTATE}
+      - {kind: stdout, op: regex, value: '(?s)(Totals: 1 caught, 0 NOT CAUGHT, 0 could-not-mutate\..*){1}'}
+    text: |-
+      the `mutations.json` entry named `duties-verifier-gets-reviewer-read-set`
+      the verifier subtest of row 2 goes RED
+    unmatched:
+      - 'That it is the verifier subtest that goes red: the tool reports the test, not the subtest.'
+  - id: "7"
+    class: ci
+    tags: [neighbour]
+    run: cd tools/desk && go test ./internal/deskkit/ -run 'TestMultiRoleSharedGrantPassesEveryBoundRole' -count=1 -timeout 120s
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a full shared grant still passes every bound role
+  - id: "8"
+    class: host
+    tags: [flow, dereference]
+    run: |-
+      d=$(mktemp -d) && mkdir "$d/bin" "$d/home" && (cd tools/desk && go build -o "$d/deskroster" ./cmd/deskroster) || exit 1
+      printf '%s\n' '#!/bin/sh' "printf x > '$d/reviewer.tok'" "printf '%s' '{\"pull_requests\":\"write\",\"issues\":\"write\",\"contents\":\"write\"}' > '$d/reviewer.tok.perms'" "echo '$d/reviewer.tok'" > "$d/bin/desktoken" && chmod +x "$d/bin/desktoken"
+      mkdir -p "$d/home/.config/assay" && printf '%s\n' ASSAY_BLESS_LOGIN=example-human:1 ASSAY_TRUSTED_LOGINS=example-human:1 ASSAY_TRUSTED_BOT_SLUGS=github:example-reviewer:2 ASSAY_ALLOWED_REPOS=example-org/example-repo > "$d/home/.config/assay/roster.env" && chmod 600 "$d/home/.config/assay/roster.env"
+      git init -q "$d/r" && git -C "$d/r" remote add origin https://github.com/example-org/example-repo.git
+      env HOME="$d/home" "$d/deskroster" preflight --help > "$d/help" 2>&1; echo "help lines naming --role: $(grep -c -e '-role' "$d/help")"
+      env -u ASSAY_CLAIM_STORE HOME="$d/home" PATH="$d/bin:$PATH" "$d/deskroster" preflight --role reviewer --root "$d/r" --repo example-org/example-repo --verbose > "$d/out" 2>&1; grep -E -e '^app-scopes-vs-duties ' -e 'ASSAY_CLAIM_STORE' "$d/out"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^help lines naming --role: [1-9][0-9]*$'}
+      - {kind: stdout, op: regex, value: '(?m)^app-scopes-vs-duties +checked-clean .*claim store: forge-ref \(legacy'}
+      - {kind: stdout, op: regex, value: '(?m)^.*NOTICE: ASSAY_CLAIM_STORE is unset, .*stops resolving in release '}
+    text: |-
+      , then run it for the reviewer role against a fixture config home holding a full grant and no store key
+      `app-scopes-vs-duties` is checked-clean with `claim store: forge-ref (legacy` and the removal NOTICE — an unchanged install boots as before, and is told
+    unmatched:
+      - The release named at the end of the removal notice.
+  - id: "9"
+    class: host
+    run: (cd statusgen && go build -o /tmp/statusgen-fn25 .) && /tmp/statusgen-fn25 --root . --consumers --brief forge-neutral/25
+    expect:
+      - {kind: exit, op: ==, value: "0"}
 ---
 
 # Brief 25 — Store-aware duties
@@ -117,17 +204,6 @@ Default if no answer: none — blocks until answered.
 5. README preflight table.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check | `grep -c -F '**Status:** approved' docs/streams/forge-neutral/reviewer-write-boundary.md` | `1` — the spec this brief implements is approved; `0` means STOP, do not start |
-| 2 | check:ci | `cd tools/desk && go test ./internal/deskkit/ -run 'TestDutiesForRoleAndStore' -count=1 -timeout 120s -v` | exit 0; one subtest per role × store; unknown role gets the full set; every non-reviewer role is identical across stores |
-| 3 | check:ci | `cd tools/desk && go test ./internal/deskkit/ -run 'TestAppScopesNamesClaimStore' -count=1 -timeout 120s -v` | exit 0; output contains `claim store: file`, `claim store: service`, and `claim store: forge-ref (legacy` (spec V9) |
-| 4 | check:ci | `cd tools/desk && go test ./internal/deskkit/ -run 'TestReviewerReadGrantRefusedUnderLegacyStore' -count=1 -timeout 120s` | exit 0 — checked-failed naming both remedies: restore the grant, or set the cell's claim store (spec V9, negative path) |
-| 5 | check:ci | `cd tools/desk && go test ./internal/deskkit/ -run 'TestStandingNoticesFireEveryBoot' -count=1 -timeout 120s -v` | exit 0; each notice appears on two consecutive boots; the removal NOTICE is absent once a store key is set (spec V3, V8) |
-| 6 | check:ci +mutation | the `mutations.json` entry named `duties-verifier-gets-reviewer-read-set` | the verifier subtest of row 2 goes RED |
-| 7 | check:ci +neighbour | `cd tools/desk && go test ./internal/deskkit/ -run 'TestMultiRoleSharedGrantPassesEveryBoundRole' -count=1 -timeout 120s` | exit 0 — a full shared grant still passes every bound role |
-| 8 | check +flow +dereference | `cd tools/desk && go build -o /tmp/deskpreflight-fn25 ./cmd/deskpreflight && /tmp/deskpreflight-fn25 --help`, then run it for the reviewer role against a fixture config home holding a full grant and no store key | `app-scopes-vs-duties` is checked-clean with `claim store: forge-ref (legacy` and the removal NOTICE — an unchanged install boots as before, and is told |
-| 9 | check | `(cd statusgen && go build -o /tmp/statusgen-fn25 .) && /tmp/statusgen-fn25 --root . --consumers --brief forge-neutral/25` | exit 0 |
 
 ## Pre-mortem → detection map
 | Failure mode of the work | Caught by |

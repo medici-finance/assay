@@ -39,6 +39,7 @@ import (
 	"time"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
+	"github.com/medici-finance/assay/tools/desk/internal/orders"
 )
 
 // stageRow is one pipeline stage's throughput reading.
@@ -287,6 +288,10 @@ func cmdThroughput(hdr Header, mergeNowThreshold, unreviewedThreshold time.Durat
 			dispatchStage.Blind = appendBlind(dispatchStage.Blind, fmt.Sprintf("existing PRs could not be checked for %d issue rows; depth is a lower bound", dv.IssuePRUnknown))
 		}
 		rep.Roots = dv.Roots
+		if len(dv.MergesUnread) > 0 {
+			dispatchStage.Blind = appendBlind(dispatchStage.Blind,
+				fmt.Sprintf("depth is a lower bound: the merged pull requests were not read for %d root(s)", len(dv.MergesUnread)))
+		}
 		if len(dv.ClaimsDegraded) > 0 {
 			dispatchStage.Blind = appendBlind(dispatchStage.Blind,
 				fmt.Sprintf("depth is an UNFILTERED superset: the claim read did not run for %d root(s)",
@@ -346,8 +351,24 @@ func cmdThroughput(hdr Header, mergeNowThreshold, unreviewedThreshold time.Durat
 		"depth: not read — `issueboard intake` owns this population and is a separate binary")
 
 	landAt := time.Now().UTC()
+	var limits *orders.List
+	if standingOrders != nil {
+		limits = standingOrders("deskboard")
+	}
 	for _, s := range []*stageRow{&dispatchStage, &reviewStage, &verifyStage, &intakeStage} {
 		slotsFor(s)
+		if limits != nil {
+			n, by, unread := limits.Width(s.Loop, s.MaxSlots)
+			if by != "" { // so that no advice goes above the limit
+				s.MaxSlots, s.BoundBy = n, by
+				if n < s.Slots {
+					s.Slots, s.SlotsSource = n, by
+				}
+			}
+			if unread != "" {
+				s.Blind = appendBlind(s.Blind, "slots: "+unread)
+			}
+		}
 		landingFor(s, landAt)
 		s.finish()
 		rep.Stages = append(rep.Stages, *s)

@@ -109,6 +109,33 @@ RUN set -eu; \
     chmod -R go-w /out; \
     test "$(/out/bin/node --version)" = "v${NODE_VERSION}"
 
+# ---- deskread and deskgit --------------------------------------------------
+# statusgen starts both, and only from its own folder, never from PATH. They are
+# built here from the release checkout, for this platform, with the stamps the
+# desk-tools release gives them: the release publishes no arm64 suite to copy.
+FROM ${RUNNER_BASE} AS desktools
+ARG VERSION=dev
+ARG SOURCE_SHA=unknown
+ARG BUILT_AT=unknown
+WORKDIR /src
+COPY comms/ ./comms/
+COPY deskcore/ ./deskcore/
+COPY forgeread/ ./forgeread/
+COPY gitcore/ ./gitcore/
+COPY gitquiet/ ./gitquiet/
+COPY loopadmin/ ./loopadmin/
+COPY perfrec/ ./perfrec/
+COPY workflow/ ./workflow/
+COPY workspace/ ./workspace/
+COPY statusgen/ ./statusgen/
+COPY tools/desk/ ./tools/desk/
+RUN set -eux; \
+    pkg="github.com/medici-finance/assay/tools/desk/internal/deskkit"; \
+    cd tools/desk; mkdir -p /out; \
+    CGO_ENABLED=0 GOWORK=off GOTOOLCHAIN=local go build -trimpath -o /out/ \
+      -ldflags "-X ${pkg}.SourceSHA=${SOURCE_SHA} -X ${pkg}.BuiltAt=${BUILT_AT} -X ${pkg}.ReleaseTag=${VERSION}" \
+      ./cmd/deskread ./cmd/deskgit
+
 # ---- The runner ------------------------------------------------------------
 FROM ${RUNNER_BASE}
 # Dependency admission and update policy: issue #3469. Install only at build time.
@@ -284,22 +311,18 @@ RUN set -eu; \
 # the cache stays read-only and world-readable for a non-root row user.
 #
 # The roots come from the source's own images/verify-runner/go-module-roots.txt,
-# copied in and read by the loop below: it is the one list, also read by
-# `statusgen verifyrun --open-bracket --module-cache`, so no root is named here.
+# copied in and read by the loop below: it is the one list, so no root is named
+# here.
 #
 # The cache matches the go.mod files of THIS build's source. A tree verified
 # later may require versions this cache does not hold, and offline rows cannot
-# fetch them (#4683). The open step therefore downloads the verified tree's own
-# module set into a fresh cache that the run mounts read-only over /go/pkg/mod.
-# A run without that mount still reads go-module-roots.txt, compares each
-# root's go.mod in the verified tree with this cache, and records a row that
-# stops on a missing module as could-not-run, naming the module and both
-# versions.
+# fetch them (#4683). `statusgen verifyrun` therefore downloads the tree's own
+# modules on the host, and a pod gets a staged cache mounted read-only. A check
+# that stops on a missing module is unknown, never failed.
 ENV GOMODCACHE=/go/pkg/mod
 COPY --chmod=0644 images/verify-runner/go-module-roots.txt /usr/local/share/verify-runner/go-module-roots.txt
 COPY tools/desk/go.mod tools/desk/go.sum /tmp/modsrc/tools/desk/
 COPY statusgen/go.mod statusgen/go.sum /tmp/modsrc/statusgen/
-COPY statusgen/testdata/skewbaseline/go.mod statusgen/testdata/skewbaseline/go.sum /tmp/modsrc/statusgen/testdata/skewbaseline/
 COPY qualgen/go.mod qualgen/go.sum /tmp/modsrc/qualgen/
 COPY workflow/go.mod workflow/go.sum /tmp/modsrc/workflow/
 COPY gitcore/go.mod gitcore/go.sum /tmp/modsrc/gitcore/
@@ -329,6 +352,7 @@ RUN set -eu; \
     rm -rf /tmp/modsrc /root/.cache
 
 COPY --chmod=0755 .release-images/verify-runner/statusgen-linux-${TARGETARCH} /usr/local/bin/statusgen
+COPY --from=desktools --chown=0:0 --chmod=0755 /out/deskread /out/deskgit /usr/local/bin/
 
 # git from the gitbuild stage, over /usr. The check script stays in the image so a
 # running home can re-check itself. Every COPY from the build context into an

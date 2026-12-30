@@ -13,10 +13,10 @@ import (
 	"github.com/medici-finance/assay/statusgen/streamview"
 )
 
-// mrpFixture is one document the statusgen reader test wrote and checks.
+// mrpFixture is one report document. streamview, which writes them, also decodes it here.
 func mrpFixture(t *testing.T, name string) (string, *streamview.MilestoneReport) {
 	t.Helper()
-	p := filepath.Join("..", "..", "..", "..", "statusgen", "testdata", "milestone-support", "13", name+".json")
+	p := filepath.Join("testdata", "milestone-report", name+".json")
 	b, err := os.ReadFile(p)
 	if err != nil {
 		t.Fatal(err)

@@ -296,6 +296,38 @@ func classifyPlan(plan string) string {
 	return "unknown"
 }
 
+// maxAccountPages bounds the walk of a group's service accounts, 100 a page.
+const maxAccountPages = 100
+
+// serviceAccountID is the id of the group's service account user, 0 when the whole list has none.
+func (p *provisioner) serviceAccountID(gpath, role, user string) (int64, *stopError) {
+	for page := 1; page <= maxAccountPages; page++ {
+		resp, err := p.gl.do("GET", gpath+"/service_accounts?per_page=100&page="+strconv.Itoa(page), nil)
+		if err != nil {
+			return 0, stop("listing service accounts (role %s): %v", role, err)
+		}
+		if resp.Status != 200 {
+			return 0, stop("listing service accounts (role %s): %s", role, statusText(resp))
+		}
+		var accounts []struct {
+			ID       int64  `json:"id"`
+			Username string `json:"username"`
+		}
+		if err := json.Unmarshal(resp.Body, &accounts); err != nil {
+			return 0, stop("listing service accounts (role %s): unreadable response", role)
+		}
+		for _, a := range accounts {
+			if a.Username == user {
+				return a.ID, nil
+			}
+		}
+		if !resp.More && len(accounts) < 100 {
+			return 0, nil
+		}
+	}
+	return 0, stop("listing service accounts (role %s): the list runs past %d pages", role, maxAccountPages)
+}
+
 // provisionRole runs one role: service account, membership, and — for an account created
 // by this run — the PAT, its custody write and its read-back. Any failure STOPS the loop.
 func (p *provisioner) provisionRole(r fleetRole) *stopError {
@@ -303,26 +335,9 @@ func (p *provisioner) provisionRole(r fleetRole) *stopError {
 	gpath := "/groups/" + strconv.FormatInt(p.groupID, 10)
 
 	// Service account: idempotent on username.
-	resp, err := p.gl.do("GET", gpath+"/service_accounts?per_page=100", nil)
-	if err != nil {
-		return stop("listing service accounts (role %s): %v", r.Role, err)
-	}
-	if resp.Status != 200 {
-		return stop("listing service accounts (role %s): %s", r.Role, statusText(resp))
-	}
-	var accounts []struct {
-		ID       int64  `json:"id"`
-		Username string `json:"username"`
-	}
-	if err := json.Unmarshal(resp.Body, &accounts); err != nil {
-		return stop("listing service accounts (role %s): unreadable response", r.Role)
-	}
-	var userID int64
-	for _, a := range accounts {
-		if a.Username == user {
-			userID = a.ID
-			break
-		}
+	userID, stopped := p.serviceAccountID(gpath, r.Role, user)
+	if stopped != nil {
+		return stopped
 	}
 	createdNow := false
 	if userID != 0 {
@@ -365,7 +380,7 @@ func (p *provisioner) provisionRole(r fleetRole) *stopError {
 
 	// Group membership: idempotent existence check.
 	mpath := gpath + "/members/" + strconv.FormatInt(userID, 10)
-	resp, err = p.gl.do("GET", mpath, nil)
+	resp, err := p.gl.do("GET", mpath, nil)
 	if err != nil {
 		return stopCreated(stop("reading group membership of %s: %v", user, err))
 	}

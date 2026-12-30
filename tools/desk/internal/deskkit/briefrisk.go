@@ -90,6 +90,29 @@ type BriefRisk struct {
 // `<...>:<stream>:<NN>` are accepted. A `Cross-repo-brief:` trailer names a brief homed in
 // another repo, which this repo's root cannot consult, so it is always risk-classed Unverifiable.
 func BriefRiskFromBody(repo, body string) BriefRisk {
+	return BriefRiskFrom(repo, body, func(stream, nn string) (string, error) {
+		owning, root := stream+"/"+nn, RootForRepo(repo)
+		if root == "" {
+			return "", errors.New("owning brief " + owning + " is declared but this process has " +
+				"no configured stream root for " + repo + " — the brief could not be consulted")
+		}
+		matches, _ := filepath.Glob(filepath.Join(root, "docs", "streams", stream, "brief-"+nn+"-*.md"))
+		if len(matches) == 0 {
+			return "", errors.New("owning brief " + owning + " is declared but no brief file " +
+				"resolves under " + repo + "'s configured stream root")
+		}
+		raw, err := os.ReadFile(matches[0])
+		if err != nil {
+			return "", errors.New("owning brief " + owning + " resolved to a file that could not " +
+				"be read (" + err.Error() + ")")
+		}
+		return string(raw), nil
+	})
+}
+
+// BriefRiskFrom is BriefRiskFromBody for a caller that reads the brief <stream>/<NN> elsewhere than
+// under a stream root. An error of read is the reason why the brief is unverifiable.
+func BriefRiskFrom(repo, body string, read func(stream, nn string) (string, error)) BriefRisk {
 	trs, err := ParseTrailers([]byte(body))
 	if err != nil {
 		// A malformed trailer SET. If a Brief: trailer is implicated, a brief is declared but
@@ -130,22 +153,11 @@ func BriefRiskFromBody(repo, body string) BriefRisk {
 	}
 	owning := stream + "/" + nn
 
-	root := RootForRepo(repo)
-	if root == "" {
-		return unverifiableBrief(owning, "owning brief "+owning+" is declared but this process has "+
-			"no configured stream root for "+repo+" — the brief could not be consulted")
-	}
-	matches, _ := filepath.Glob(filepath.Join(root, "docs", "streams", stream, "brief-"+nn+"-*.md"))
-	if len(matches) == 0 {
-		return unverifiableBrief(owning, "owning brief "+owning+" is declared but no brief file "+
-			"resolves under "+repo+"'s configured stream root")
-	}
-	raw, rerr := os.ReadFile(matches[0])
+	raw, rerr := read(stream, nn)
 	if rerr != nil {
-		return unverifiableBrief(owning, "owning brief "+owning+" resolved to a file that could not "+
-			"be read ("+rerr.Error()+")")
+		return unverifiableBrief(owning, rerr.Error())
 	}
-	classed, reason, hasFrontmatter := briefFrontmatterRisk(string(raw))
+	classed, reason, hasFrontmatter := briefFrontmatterRisk(raw)
 	if !hasFrontmatter {
 		return unverifiableBrief(owning, "owning brief "+owning+" has no parseable frontmatter fence — "+
 			"its gate/risk declaration cannot be read")

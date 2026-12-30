@@ -27,6 +27,101 @@ consumers:
   - "statusgen/incident.go (planned), read by statusgen --lint over docs/streams/findings/ in this repo and in every adopter's CI lint step: follow-up statusgen/48 (a new PROBLEM class; no existing entry in this repo declares `kind: incident`)"
   - "statusgen/registerentries.go, which builds the generated FINDINGS.md view: follow-up statusgen/48 (the incident fields round-trip through findingEntry with omitempty, so an ordinary finding's view is unchanged)"
   - "statusgen/decisionruling.go, the section 7.5 ruling lane of statusgen --corroborate: follow-up statusgen/48 (reads an incident's `postmortem-ruling` with F-<slug> in place of DR-<slug>; no new channel)"
+files:
+    - statusgen/registerentries.go
+    - statusgen/incident.go
+    - statusgen/incident_test.go
+    - statusgen/testdata/incident/
+    - statusgen/decisionruling.go
+    - statusgen/corroborate.go
+    - spec/README.md
+    - docs/registers.md
+    - changelog/registers-incident-lint.md
+checks:
+  - id: "1"
+    class: ci
+    run: 'out=$(GOWORK=off GOPROXY=off go -C statusgen test -count=1 -v -run ''^TestIncidentFieldRules$'' . 2>&1) && case "$out" in *''--- PASS: TestIncidentFieldRules (''*) true;; *) false;; esac'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'Each required field missing is flagged; `sev: severe` is flagged naming `severe`; an undated timeline event, a `root-cause` equal to `trigger` in another case, a prose `actions-become` entry and an `I-<slug>` that no INTAKE entry defines are each flagged; an empty `affects:` on an incident is not'
+  - id: "2"
+    class: ci
+    tags: [dereference]
+    run: 'out=$(GOWORK=off GOPROXY=off go -C statusgen test -count=1 -v -run ''^TestPostmortemGate$'' . 2>&1) && case "$out" in *''--- PASS: TestPostmortemGate (''*) true;; *) false;; esac'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'Refused: no `postmortem-by`; a `postmortem-by` with no `human:` token, naming a model or role identity instead (condition 1: `postmortem-by: assay-verifier-app[bot]`, and `postmortem-by: role:verifier`); `postmortem-by: human:<Name>` with `run-by: [human:<name>]` (one person, case differing); a placeholder on either side, including agent-only `run-by` (`independence-unchecked`); a hyphenated `human:<first>-<last>` on either side (`stamp-unparsed`, never read as `<first>`); a closed incident failing a step-2 rule; a true `resolved` spelled other than `true`. Passed: real-name signer with agent-only `run-by`; real-name signer absent from real-name `run-by`'
+  - id: "3"
+    class: ci
+    run: 'out=$(GOWORK=off GOPROXY=off go -C statusgen test -count=1 -v -run ''^TestIncidentOrdinaryFindingUnchanged$'' . 2>&1) && case "$out" in *''--- PASS: TestIncidentOrdinaryFindingUnchanged (''*) true;; *) false;; esac'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      NEIGHBOUR (rule 17):
+      A finding without `kind: incident` produces the same lint output and the same generated view line as before the change, including the empty-`affects:` divergence that §9.2 item 8 still records. An entry whose `kind:` is any value other than exactly `incident` (`Incident`, `incidents`) is likewise an ordinary finding, outside the field rules and the gate
+  - id: "4"
+    class: host
+    run: 'd=$(mktemp -d) && trap ''rm -rf "$d"'' 0 && (cd tools/desk && GOWORK=off go build -o "$d/muhar" ./cmd/muhar) && cd statusgen && jq -e --arg a "incident gate: condition 2 passes whenever postmortem-by is set" --arg b "incident gate: condition 1 accepts any non-empty postmortem-by" --arg t "go test . -run ''^TestPostmortemGate$'' -count=1" ''.mutations |= map(select(.name == $a or .name == $b)) | select((.mutations | length) == 2) | .test = $t | .control = .mutations[0] | del(.build, .schemata, .select)'' incident-mutations.json > "$d/spec.json" && GOWORK=off GOPROXY=off "$d/muhar" -spec "$d/spec.json"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: positive control CAUGHT}
+      - {kind: stdout, op: regex, value: '(?m)^  CAUGHT +incident gate: condition 2 passes whenever postmortem-by is set$'}
+      - {kind: stdout, op: regex, value: '(?m)^  CAUGHT +incident gate: condition 1 accepts any non-empty postmortem-by$'}
+      - {kind: stdout, op: regex, value: '(?m)^Totals: 2 caught, 0 NOT CAUGHT, 0 could-not-mutate\.$'}
+    text: |-
+      MUTATION (rule 16): in the gate, (a) make condition 2 return a pass whenever `postmortem-by` is set, then re-run row 2; revert; (b) make condition 1 accept any non-empty `postmortem-by`, then re-run row 2
+      Row 2 fails under each mutant. Revert after each. Proves the self-signed and could-not-check refusals come from the independence check, and the non-human refusal from condition 1, not from a missing-field rule
+    unmatched:
+      - The implementer creates statusgen/incident-mutations.json with entries of exactly these two names; the lines they change cannot be named before the code exists.
+      - 'Which refusal turns the test red: the tool reports the test, not the case.'
+  - id: "5"
+    class: host
+    tags: [dereference]
+    run: '! grep -q -F ''§4.6 and §9.2.13'' spec/README.md'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: The known-divergence row is gone. At the source above this exits 1, because the row is present
+  - id: "6"
+    class: host
+    run: grep -cE -e 'sev' -e 'actions-become' spec/registers-v1.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: '>=', value: "2"}
+    text: count >= 2. The incident object stays specified
+  - id: "7"
+    class: host
+    tags: [dereference]
+    run: 'd=$(mktemp -d) && trap ''rm -rf "$d"'' 0 && GOWORK=off go -C statusgen build -o "$d/sg" . && { "$d/sg" --root . --lint > "$d/out" 2>&1; c=$?; grep -E -e ''^LINT: '' -e ''^PROBLEM'' "$d/out"; echo "rc=$c"; [ "$c" != 5 ] || exit 5; echo "control forms: $(grep -cE -e ''control:'' spec/registers-v1.md)"; }'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: rc=0}
+      - {kind: stdout, op: regex, value: '(?m)^LINT: PASS$'}
+      - {kind: lines, op: contains, value: 'control forms: 7'}
+      - {kind: exit, op: unknown, value: "5"}
+    text: |-
+      `sg=$(mktemp) && GOWORK=off go -C statusgen build -o "$sg" . && "$sg" --root . --lint; echo rc=$?` then `grep -cE -e 'control:' spec/registers-v1.md`
+      `rc=0`, and the `control:` count prints `7`, unchanged from the source above: the three valid `control:` forms are still three
+    unmatched:
+      - 'That the seven lines still describe the same three valid `control:` forms: the reviewer reads the diff of the spec.'
+  - id: "8"
+    class: host
+    run: test -f statusgen/incident.go && ! git grep -n -e 'os/exec' -e 'net/http' -e 'exec\.Command' -- statusgen/incident.go
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: The file exists, and the incident code records and gates; it runs and contacts nothing
+  - id: "9"
+    class: ci
+    tags: [flow]
+    run: 'delivery=$(git log --first-parent --diff-filter=A --format=%H HEAD -- statusgen/incident.go) && test "${#delivery}" -eq 40 && base=$(git rev-parse "$delivery^1") && out=$(statusgen --root . --consumers --brief statusgen/48 --delivery "$delivery" --base "$base" 2>&1) && echo "$out" && case "$out" in *''summary: ''[1-9]*'' corroborated, 0 disproved, ''*) true;; *) false;; esac'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'and a `summary:` line reporting at least one corroborated and zero disproved routes, evaluated on the single first-parent change that introduces `statusgen/incident.go` (planned) against that commit''s actual first parent. Each `consumers:` site starts with the repository path the delivery carries and routes to this brief, so a site corroborates only where that change''s diff touches its path; the `statusgen/incident.go` (planned) site corroborates on any change that adds the file, and an untouched site reads UNCHECKED, never corroborated. This row checks the brief''s declared consumer routes against the delivery diff and nothing more: it does not run the lint, and it does not establish the producer (statusgen prints that as could-not-check). The lint reading an incident entry is covered by rows 2, 3, 4 and 7. Record each routed consumer and the unchecked count; UNCHECKED entries are the reviewer''s call, not a pass. Missing or multiple introduction commits refuse'
+  - id: "10"
+    class: ci
+    run: 'out=$(GOWORK=off GOPROXY=off go -C statusgen test -count=1 -v -run ''^TestPostmortemRulingLane$'' . 2>&1) && case "$out" in *''--- PASS: TestPostmortemRulingLane (''*) true;; *) false;; esac'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'Task 4: a `postmortem-ruling` is read through the section 7.5 lane with `F-<slug>`; only `<!-- decision-gate: F-<slug> -->` satisfies condition 6, and a `DR-<slug>` marker or a bare mention of the slug does not. If Task 4 reports NEEDS_CONTEXT instead, that report on the PR replaces this row and the brief stays `in-progress`'
 ---
 
 # Brief 48 — Enforce the incident object and its postmortem gate in the register lint
@@ -134,18 +229,6 @@ the spec makes it a PROBLEM and nothing here relaxes that.
 Run from the repository root. Check each named test actually ran; an empty `go test -run`
 match is not a pass.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci | `out=$(GOWORK=off GOPROXY=off go -C statusgen test -count=1 -v -run '^TestIncidentFieldRules$' . 2>&1) && case "$out" in *'--- PASS: TestIncidentFieldRules ('*) true;; *) false;; esac` | Exit 0. Each required field missing is flagged; `sev: severe` is flagged naming `severe`; an undated timeline event, a `root-cause` equal to `trigger` in another case, a prose `actions-become` entry and an `I-<slug>` that no INTAKE entry defines are each flagged; an empty `affects:` on an incident is not |
-| 2 | check:ci +dereference | `out=$(GOWORK=off GOPROXY=off go -C statusgen test -count=1 -v -run '^TestPostmortemGate$' . 2>&1) && case "$out" in *'--- PASS: TestPostmortemGate ('*) true;; *) false;; esac` | Exit 0. Refused: no `postmortem-by`; a `postmortem-by` with no `human:` token, naming a model or role identity instead (condition 1: `postmortem-by: assay-verifier-app[bot]`, and `postmortem-by: role:verifier`); `postmortem-by: human:<Name>` with `run-by: [human:<name>]` (one person, case differing); a placeholder on either side, including agent-only `run-by` (`independence-unchecked`); a hyphenated `human:<first>-<last>` on either side (`stamp-unparsed`, never read as `<first>`); a closed incident failing a step-2 rule; a true `resolved` spelled other than `true`. Passed: real-name signer with agent-only `run-by`; real-name signer absent from real-name `run-by` |
-| 3 | check:ci | NEIGHBOUR (rule 17): `out=$(GOWORK=off GOPROXY=off go -C statusgen test -count=1 -v -run '^TestIncidentOrdinaryFindingUnchanged$' . 2>&1) && case "$out" in *'--- PASS: TestIncidentOrdinaryFindingUnchanged ('*) true;; *) false;; esac` | Exit 0. A finding without `kind: incident` produces the same lint output and the same generated view line as before the change, including the empty-`affects:` divergence that §9.2 item 8 still records. An entry whose `kind:` is any value other than exactly `incident` (`Incident`, `incidents`) is likewise an ordinary finding, outside the field rules and the gate |
-| 4 | check | MUTATION (rule 16): in the gate, (a) make condition 2 return a pass whenever `postmortem-by` is set, then re-run row 2; revert; (b) make condition 1 accept any non-empty `postmortem-by`, then re-run row 2 | Row 2 fails under each mutant. Revert after each. Proves the self-signed and could-not-check refusals come from the independence check, and the non-human refusal from condition 1, not from a missing-field rule |
-| 5 | check +dereference | `! grep -q -F '§4.6 and §9.2.13' spec/README.md` | Exit 0. The known-divergence row is gone. At the source above this exits 1, because the row is present |
-| 6 | check | `grep -cE -e 'sev' -e 'actions-become' spec/registers-v1.md` | Exit 0; count >= 2. The incident object stays specified |
-| 7 | check +dereference | `sg=$(mktemp) && GOWORK=off go -C statusgen build -o "$sg" . && "$sg" --root . --lint; echo rc=$?` then `grep -cE -e 'control:' spec/registers-v1.md` | `rc=0`, and the `control:` count prints `7`, unchanged from the source above: the three valid `control:` forms are still three |
-| 8 | check | `test -f statusgen/incident.go && ! git grep -n -e 'os/exec' -e 'net/http' -e 'exec\.Command' -- statusgen/incident.go` | Exit 0. The file exists, and the incident code records and gates; it runs and contacts nothing |
-| 9 | check:ci +flow | `delivery=$(git log --first-parent --diff-filter=A --format=%H HEAD -- statusgen/incident.go) && test "${#delivery}" -eq 40 && base=$(git rev-parse "$delivery^1") && out=$(statusgen --root . --consumers --brief statusgen/48 --delivery "$delivery" --base "$base" 2>&1) && echo "$out" && case "$out" in *'summary: '[1-9]*' corroborated, 0 disproved, '*) true;; *) false;; esac` | Exit 0 and a `summary:` line reporting at least one corroborated and zero disproved routes, evaluated on the single first-parent change that introduces `statusgen/incident.go` (planned) against that commit's actual first parent. Each `consumers:` site starts with the repository path the delivery carries and routes to this brief, so a site corroborates only where that change's diff touches its path; the `statusgen/incident.go` (planned) site corroborates on any change that adds the file, and an untouched site reads UNCHECKED, never corroborated. This row checks the brief's declared consumer routes against the delivery diff and nothing more: it does not run the lint, and it does not establish the producer (statusgen prints that as could-not-check). The lint reading an incident entry is covered by rows 2, 3, 4 and 7. Record each routed consumer and the unchecked count; UNCHECKED entries are the reviewer's call, not a pass. Missing or multiple introduction commits refuse |
-| 10 | check:ci | `out=$(GOWORK=off GOPROXY=off go -C statusgen test -count=1 -v -run '^TestPostmortemRulingLane$' . 2>&1) && case "$out" in *'--- PASS: TestPostmortemRulingLane ('*) true;; *) false;; esac` | Exit 0. Task 4: a `postmortem-ruling` is read through the section 7.5 lane with `F-<slug>`; only `<!-- decision-gate: F-<slug> -->` satisfies condition 6, and a `DR-<slug>` marker or a bare mention of the slug does not. If Task 4 reports NEEDS_CONTEXT instead, that report on the PR replaces this row and the brief stays `in-progress` |
 
 Pre-mortem (threat model):
 - **A responder signs their own postmortem.** Case differs (`Ann`/`ann`) or the stamp carries

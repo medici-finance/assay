@@ -13,7 +13,8 @@ depends: ["statusgen/49"]
 unblocks: []
 effort: L
 gate: human
-decision-issue: 8244
+decision-issue: 9778
+ruling: "https://github.com/medici-finance/assay/issues/9778#issuecomment-8068492219"
 design: DR-statusgen-52
 risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}
 gate-why: >-
@@ -26,7 +27,10 @@ gate-why: >-
 decision-trigger: spec
 issues: [7910, 4200, 4721, 4993, 6767, 9117, 8244]
 regression-of: "#7910 (a negative-path row refused by the whole-entry scan), the second point fix in the held-scan class after statusgen/49"
-schema: brief-v2
+schema: brief-v3
+withdrawn-date: "2026-12-25"
+superseded-by: []
+withdrawn-reason: "It moves six readers of holds in Evidence prose onto one structured reader, and the rebuilt statusgen (medici-finance/assay#9769) keeps results as records, so none of those readers is left."
 outcome: none
 version: 1
 authored: 2026-12-18 by the worker desk (design brief answering #8244, ruling proceed)
@@ -50,9 +54,169 @@ consumers:
   - "statusgen/flipreader.go: follow-up statusgen/52 (this brief; flipRunHeld becomes the first-row view of the one shared reader)"
   - "docs/witness-readers.md: follow-up statusgen/52 (this brief; the census lists one hold reader)"
 id: c2a71f8b-35a3-4542-8276-f50f785d7e39
+files:
+    - statusgen/flipreader.go
+    - statusgen/verifyissues.go
+    - statusgen/heldscope.go
+    - statusgen/heldjoin.go
+    - statusgen/acceptancerouteclose.go
+    - statusgen/acceptanceroutesource.go
+    - statusgen/humangatewitness.go
+    - statusgen/awaiting_bucket.go
+    - statusgen/autoflip.go
+    - statusgen/holdreader_test.go
+    - statusgen/holdcorpus_test.go
+    - statusgen/holdreader-mutations.json
+    - statusgen/testdata/holdcorpus/
+    - statusgen/flipreader-mutations.json
+    - statusgen/autoflip-mutations.json
+    - statusgen/heldscope-mutations.json
+    - statusgen/heldrisk-mutations.json
+    - statusgen/heldjoin-mutations.json
+    - statusgen/acceptancerouteintegration_test.go
+    - statusgen/heldannot_test.go
+    - statusgen/heldbrief02_test.go
+    - statusgen/heldcarry_7578_test.go
+    - statusgen/heldinlinecode_test.go
+    - statusgen/heldjoin_test.go
+    - statusgen/heldlatest_consumers_test.go
+    - statusgen/heldlatest_readers_test.go
+    - statusgen/heldlatest_scope_test.go
+    - statusgen/heldnonzero_test.go
+    - statusgen/heldprotected_test.go
+    - statusgen/heldquotedmsg_test.go
+    - statusgen/heldrefusals_test.go
+    - statusgen/heldscansite_guard_test.go
+    - statusgen/heldscope_test.go
+    - statusgen/heldsupersede_test.go
+    - statusgen/heldwitness_test.go
+    - statusgen/supersededheld_test.go
+    - statusgen/verifyissues_test.go
+    - statusgen/verifyissuesadjudication_test.go
+    - statusgen/heldlatest_test.go
+    - statusgen/verifieradmission_test.go
+    - statusgen/failfirst_absent_test.go
+    - statusgen/failfirst_delivering_test.go
+    - docs/witness-readers.md
+    - changelog/statusgen-52-hold-reader.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [mutation]
+    run: 'cd statusgen && go test . -run ''^TestHoldCorpusAdmit$'' -count=1 -v > "${TMPDIR:-/tmp}/sg52-r1.out" 2>&1 && grep -E ''^--- PASS: TestHoldCorpusAdmit \('' "${TMPDIR:-/tmp}/sg52-r1.out"'
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestHoldCorpusAdmit'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains "--- PASS: TestHoldCorpusAdmit" — every `want: admit` case is admitted at all six readers, including the #7910 negative-path row under each of the five expectation headers'
+  - id: "2"
+    class: ci
+    tags: [mutation]
+    run: 'cd statusgen && go test . -run ''^TestHoldCorpusRefuse$'' -count=1 -v > "${TMPDIR:-/tmp}/sg52-r2.out" 2>&1 && grep -E ''^--- PASS: TestHoldCorpusRefuse \('' "${TMPDIR:-/tmp}/sg52-r2.out"'
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestHoldCorpusRefuse'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains "--- PASS: TestHoldCorpusRefuse" — a credited run whose Result cell reads held, could-not-check, blocked or an unknown token refuses at every one of the six readers, not only the flip'
+  - id: "3"
+    class: ci
+    tags: [mutation]
+    run: 'cd statusgen && go test . -run ''^TestHoldRunScope$'' -count=1 -v > "${TMPDIR:-/tmp}/sg52-r3.out" 2>&1 && grep -E ''^--- PASS: TestHoldRunScope \('' "${TMPDIR:-/tmp}/sg52-r3.out"'
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestHoldRunScope'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains "--- PASS: TestHoldRunScope" — a superseded earlier run''s hold does not leak into a later PASS, and a later HELD is not masked by an earlier PASS, at every reader; a table with no Result column decides nothing'
+  - id: "4"
+    class: ci
+    tags: [neighbour]
+    run: 'cd statusgen && go test . -run ''^TestHoldReadersAgreeWithFlip$'' -count=1 -v > "${TMPDIR:-/tmp}/sg52-r4.out" 2>&1 && grep -E ''^--- PASS: TestHoldReadersAgreeWithFlip \('' "${TMPDIR:-/tmp}/sg52-r4.out"'
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestHoldReadersAgreeWithFlip'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains "--- PASS: TestHoldReadersAgreeWithFlip" — on every statusgen/49 flip corpus case and every hold corpus case, each of the six readers gives the same hold answer as `flipRunHeld`'
+  - id: "5"
+    class: ci
+    tags: [dereference]
+    run: 'cd statusgen && go test . -run ''^TestHoldReadersShareOne$'' -count=1 -v > "${TMPDIR:-/tmp}/sg52-r5.out" 2>&1 && grep -E ''^--- PASS: TestHoldReadersShareOne \('' "${TMPDIR:-/tmp}/sg52-r5.out"'
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestHoldReadersShareOne'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains "--- PASS: TestHoldReadersShareOne" — the test parses the package source and fails if any of the six call sites still reaches `scanHeldSignals`, `scanHeldRefusals`, `unroutedHeldLine` or `verifyPassHeldContradiction` for a hold decision, or if any retirement-list symbol still has a definition'
+  - id: "6"
+    class: host
+    tags: [mutation]
+    run: 'd=$(mktemp -d "${TMPDIR:-/tmp}/sg52-muhar.XXXXXX") && (cd tools/desk && GOWORK=off go build -o "$d/muhar" ./cmd/muhar) && (cd statusgen && "$d/muhar" -spec holdreader-mutations.json -j 4 > "$d/out" 2>&1); rc=$?; tail -1 "$d/out"; test "$rc" -eq 0 && grep -qE ''^Totals: [1-9][0-9]* caught, 0 NOT CAUGHT, 0 could-not-mutate'' "$d/out" && ! grep -qE ''^Totals: [0-9] caught'' "$d/out" && ! grep -qE ''^Totals: 1[01] caught'' "$d/out" && sed -nE ''s/^Totals: ([0-9]+) caught, .*/caught \1/p'' "$d/out"'
+    expect:
+      - {kind: stdout, op: contains, value: '0 NOT CAUGHT, 0 could-not-mutate'}
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: '>=', value: "12"}
+    text: 'exit 0; output contains `0 NOT CAUGHT, 0 could-not-mutate`; the last line reads `caught <n>` with n at least 12, the count taken from muhar''s `Totals: <n> caught, 0 NOT CAUGHT, 0 could-not-mutate.` line (the twelve Task 5 mutants, including the D2 and D3 mutants, the two re-homed `latestPassRunFrom` mutants, the autoflip witness-drop mutant and the three re-homed #3841 line-ending mutants; the positive control is reported on its own line); the command itself exits non-zero on a `Totals` count below 12'
+  - id: "7"
+    class: ci
+    tags: [neighbour]
+    run: 'cd statusgen && go test . -run ''^TestFlipCorpusAdmit$'' -count=1 -v > "${TMPDIR:-/tmp}/sg52-r7.out" 2>&1 && grep -E ''^--- PASS: TestFlipCorpusAdmit \('' "${TMPDIR:-/tmp}/sg52-r7.out" && go test . -run ''^TestFlipCorpusRefuse$'' -count=1 -v > "${TMPDIR:-/tmp}/sg52-r7.out" 2>&1 && grep -E ''^--- PASS: TestFlipCorpusRefuse \('' "${TMPDIR:-/tmp}/sg52-r7.out" && go test . -run ''^TestCheckVerifiedAgrees$'' -count=1 -v > "${TMPDIR:-/tmp}/sg52-r7.out" 2>&1 && grep -E ''^--- PASS: TestCheckVerifiedAgrees \('' "${TMPDIR:-/tmp}/sg52-r7.out"'
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestCheckVerifiedAgrees'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains "--- PASS: TestCheckVerifiedAgrees" — the statusgen/49 flip corpus (admit and refuse) and the check-verified agreement test keep every answer, so the shared reader did not loosen or tighten the flip'
+  - id: "8"
+    class: host
+    tags: [dereference]
+    run: 'cd statusgen && go test . -run ''^TestHoldCorpusSources$'' -count=1 -v > "${TMPDIR:-/tmp}/sg52-r8.out" 2>&1 && grep -E ''^--- PASS: TestHoldCorpusSources \('' "${TMPDIR:-/tmp}/sg52-r8.out"'
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestHoldCorpusSources'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains "--- PASS: TestHoldCorpusSources" — each non-planted fixture''s `evidence.md` equals the Evidence section of `case.json`''s brief at `case.json`''s commit, read with git (needs full history, so not check:ci)'
+  - id: "9"
+    class: host
+    tags: [flow]
+    run: test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && d=$(mktemp -d "${TMPDIR:-/tmp}/sg52-sg.XXXXXX") && (cd statusgen && go build -o "$d/statusgen" .) && "$d/statusgen" --root . --consumers --brief statusgen/52 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'post-merge: `ASSAY_DELIVERY_SHA` is the merged delivery commit and `ASSAY_DELIVERY_BASE_SHA` its first parent. Each `consumers:` path routed to this brief is corroborated by the delivery diff'
+  - id: "10"
+    class: ci
+    tags: [mutation]
+    run: 'cd statusgen && go test . -run ''^TestHoldNoCreditedRun$'' -count=1 -v > "${TMPDIR:-/tmp}/sg52-r10.out" 2>&1 && grep -E ''^--- PASS: TestHoldNoCreditedRun \('' "${TMPDIR:-/tmp}/sg52-r10.out"'
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestHoldNoCreditedRun'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains "--- PASS: TestHoldNoCreditedRun" — on Evidence where `flipLatestPass` selects no run, close-verify refuses on both the `verified` and the `implemented` path, the verify-gate card reports the brief held and the sign-off card offers no sign-off; a reader that clears on no credited run fails it (D2, Task 5 mutant 5)'
+  - id: "11"
+    class: ci
+    tags: [mutation]
+    run: 'cd statusgen && go test . -run ''^TestHoldRouteDigest$'' -count=1 -v > "${TMPDIR:-/tmp}/sg52-r11.out" 2>&1 && grep -E ''^--- PASS: TestHoldRouteDigest \('' "${TMPDIR:-/tmp}/sg52-r11.out"'
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestHoldRouteDigest'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains "--- PASS: TestHoldRouteDigest" — the acceptance route''s refusal for a held row carries that row''s Evidence line and the SHA-256 of exactly that line, and an adjudicated close bound to a refusal the shared reader no longer makes refuses as stale, never closes (D3, Task 5 mutant 6)'
+  - id: "12"
+    class: host
+    tags: [mutation]
+    run: 'd=$(mktemp -d "${TMPDIR:-/tmp}/sg52-sg49muhar.XXXXXX") && (cd tools/desk && GOWORK=off go build -o "$d/muhar" ./cmd/muhar) && (cd statusgen && "$d/muhar" -spec flipreader-mutations.json -j 4 > "$d/out" 2>&1); rc=$?; tail -1 "$d/out"; test "$rc" -eq 0 && grep -qE ''^Totals: [1-9][0-9]* caught, 0 NOT CAUGHT, 0 could-not-mutate'' "$d/out" && ! grep -qE ''^Totals: [0-4] caught'' "$d/out" && sed -nE ''s/^Totals: ([0-9]+) caught, .*/caught \1/p'' "$d/out"'
+    expect:
+      - {kind: stdout, op: contains, value: '0 NOT CAUGHT, 0 could-not-mutate'}
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: '>=', value: "5"}
+    text: exit 0; output contains `0 NOT CAUGHT, 0 could-not-mutate`; the last line reads `caught <n>` with n at least 5 — statusgen/49's mutation spec, as its Verify row 8 runs it, still compiles and catches every mutant after the retired scan is gone (Task 4's rewrite of its whole-entry mutant)
+  - id: "13"
+    class: host
+    tags: [mutation]
+    run: 'd=$(mktemp -d "${TMPDIR:-/tmp}/sg52-hsmuhar.XXXXXX") && (cd tools/desk && GOWORK=off go build -o "$d/muhar" ./cmd/muhar) && (cd statusgen && "$d/muhar" -spec heldscope-mutations.json -j 4 > "$d/out" 2>&1); rc=$?; tail -1 "$d/out"; test "$rc" -eq 0 && grep -qE ''^Totals: [1-9][0-9]* caught, 0 NOT CAUGHT, 0 could-not-mutate'' "$d/out" && ! grep -qE ''^Totals: [0-9] caught'' "$d/out" && ! grep -qE ''^Totals: [1-5][0-9] caught'' "$d/out" && sed -nE ''s/^Totals: ([0-9]+) caught, .*/caught \1/p'' "$d/out"'
+    expect:
+      - {kind: stdout, op: contains, value: '0 NOT CAUGHT, 0 could-not-mutate'}
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: '>=', value: "60"}
+    text: 'exit 0; output contains `0 NOT CAUGHT, 0 could-not-mutate`; the last line reads `caught <n>` with n at least 60, the count taken from muhar''s `Totals: <n> caught, 0 NOT CAUGHT, 0 could-not-mutate.` line — the trimmed heldscope-mutations.json (Task 4), whose 60 mutants edit the code this brief keeps (`heldRunFrom` and what it reaches, the package data `heldCarryView` reads, and `heldRowKey`), still compiles and is caught by tests that survive this brief; the command itself exits non-zero on a `Totals` count below 60'
 ---
 
 # Brief 52 — Read every Evidence hold through the run-scoped Result-cell reader: close-verify, autoflip, verify-gate card, human-gate witness and acceptance route
+
+> **Withdrawn 2026-12-25.** It moves six readers of holds in Evidence prose onto one structured
+> reader, and the rebuilt statusgen (medici-finance/assay#9769) keeps results as records, so none
+> of those readers is left. Not executable.
+>
+> The question to the driver was: may the briefs whose subject the rebuilt statusgen no longer has
+> be withdrawn? The driver's merge of the change that adds this note is the decision. Evidence and
+> stamps below stay as they are.
 
 ## Context
 files: statusgen/flipreader.go, statusgen/verifyissues.go, statusgen/heldscope.go, statusgen/heldjoin.go, statusgen/acceptancerouteclose.go, statusgen/acceptanceroutesource.go, statusgen/humangatewitness.go, statusgen/awaiting_bucket.go, statusgen/autoflip.go, statusgen/holdreader_test.go (new), statusgen/holdcorpus_test.go (new), statusgen/holdreader-mutations.json (new), statusgen/testdata/holdcorpus/** (new), statusgen/flipreader-mutations.json, statusgen/autoflip-mutations.json, statusgen/heldscope-mutations.json (trimmed), statusgen/heldrisk-mutations.json (removed), statusgen/heldjoin-mutations.json (removed), statusgen/acceptancerouteintegration_test.go, statusgen/heldannot_test.go, statusgen/heldbrief02_test.go, statusgen/heldcarry_7578_test.go, statusgen/heldinlinecode_test.go, statusgen/heldjoin_test.go, statusgen/heldlatest_consumers_test.go, statusgen/heldlatest_readers_test.go, statusgen/heldlatest_scope_test.go, statusgen/heldnonzero_test.go, statusgen/heldprotected_test.go, statusgen/heldquotedmsg_test.go, statusgen/heldrefusals_test.go, statusgen/heldscansite_guard_test.go, statusgen/heldscope_test.go, statusgen/heldsupersede_test.go, statusgen/heldwitness_test.go, statusgen/supersededheld_test.go, statusgen/verifyissues_test.go, statusgen/verifyissuesadjudication_test.go, statusgen/heldlatest_test.go, statusgen/verifieradmission_test.go, statusgen/failfirst_absent_test.go, statusgen/failfirst_delivering_test.go, docs/witness-readers.md, changelog/statusgen-52-hold-reader.md
@@ -197,21 +361,6 @@ This brief is `gate: human`, so it is risk-gated (spec/brief-v1.md section 4.7).
 | A real held run is refused today only by a retired rule, and the Result column does not carry the hold | no row; review-only (Task 1's per-rule coverage record; NEEDS_CONTEXT stop) |
 
 ## Verify (executable — no prose-only DoD items)
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check:ci +mutation | `cd statusgen && go test . -run '^TestHoldCorpusAdmit$' -count=1 -v > "${TMPDIR:-/tmp}/sg52-r1.out" 2>&1 && grep -E '^--- PASS: TestHoldCorpusAdmit \(' "${TMPDIR:-/tmp}/sg52-r1.out"` | exit 0; output contains "--- PASS: TestHoldCorpusAdmit" — every `want: admit` case is admitted at all six readers, including the #7910 negative-path row under each of the five expectation headers |
-| 2 | check:ci +mutation | `cd statusgen && go test . -run '^TestHoldCorpusRefuse$' -count=1 -v > "${TMPDIR:-/tmp}/sg52-r2.out" 2>&1 && grep -E '^--- PASS: TestHoldCorpusRefuse \(' "${TMPDIR:-/tmp}/sg52-r2.out"` | exit 0; output contains "--- PASS: TestHoldCorpusRefuse" — a credited run whose Result cell reads held, could-not-check, blocked or an unknown token refuses at every one of the six readers, not only the flip |
-| 3 | check:ci +mutation | `cd statusgen && go test . -run '^TestHoldRunScope$' -count=1 -v > "${TMPDIR:-/tmp}/sg52-r3.out" 2>&1 && grep -E '^--- PASS: TestHoldRunScope \(' "${TMPDIR:-/tmp}/sg52-r3.out"` | exit 0; output contains "--- PASS: TestHoldRunScope" — a superseded earlier run's hold does not leak into a later PASS, and a later HELD is not masked by an earlier PASS, at every reader; a table with no Result column decides nothing |
-| 4 | check:ci +neighbour | `cd statusgen && go test . -run '^TestHoldReadersAgreeWithFlip$' -count=1 -v > "${TMPDIR:-/tmp}/sg52-r4.out" 2>&1 && grep -E '^--- PASS: TestHoldReadersAgreeWithFlip \(' "${TMPDIR:-/tmp}/sg52-r4.out"` | exit 0; output contains "--- PASS: TestHoldReadersAgreeWithFlip" — on every statusgen/49 flip corpus case and every hold corpus case, each of the six readers gives the same hold answer as `flipRunHeld` |
-| 5 | check:ci +dereference | `cd statusgen && go test . -run '^TestHoldReadersShareOne$' -count=1 -v > "${TMPDIR:-/tmp}/sg52-r5.out" 2>&1 && grep -E '^--- PASS: TestHoldReadersShareOne \(' "${TMPDIR:-/tmp}/sg52-r5.out"` | exit 0; output contains "--- PASS: TestHoldReadersShareOne" — the test parses the package source and fails if any of the six call sites still reaches `scanHeldSignals`, `scanHeldRefusals`, `unroutedHeldLine` or `verifyPassHeldContradiction` for a hold decision, or if any retirement-list symbol still has a definition |
-| 6 | check +mutation | `d=$(mktemp -d "${TMPDIR:-/tmp}/sg52-muhar.XXXXXX") && (cd tools/desk && GOWORK=off go build -o "$d/muhar" ./cmd/muhar) && (cd statusgen && "$d/muhar" -spec holdreader-mutations.json -j 4 > "$d/out" 2>&1); rc=$?; tail -1 "$d/out"; test "$rc" -eq 0 && grep -qE '^Totals: [1-9][0-9]* caught, 0 NOT CAUGHT, 0 could-not-mutate' "$d/out" && ! grep -qE '^Totals: [0-9] caught' "$d/out" && ! grep -qE '^Totals: 1[01] caught' "$d/out" && sed -nE 's/^Totals: ([0-9]+) caught, .*/caught \1/p' "$d/out"` | exit 0; output contains `0 NOT CAUGHT, 0 could-not-mutate`; the last line reads `caught <n>` with n at least 12, the count taken from muhar's `Totals: <n> caught, 0 NOT CAUGHT, 0 could-not-mutate.` line (the twelve Task 5 mutants, including the D2 and D3 mutants, the two re-homed `latestPassRunFrom` mutants, the autoflip witness-drop mutant and the three re-homed #3841 line-ending mutants; the positive control is reported on its own line); the command itself exits non-zero on a `Totals` count below 12 |
-| 7 | check:ci +neighbour | `cd statusgen && go test . -run '^TestFlipCorpusAdmit$' -count=1 -v > "${TMPDIR:-/tmp}/sg52-r7.out" 2>&1 && grep -E '^--- PASS: TestFlipCorpusAdmit \(' "${TMPDIR:-/tmp}/sg52-r7.out" && go test . -run '^TestFlipCorpusRefuse$' -count=1 -v > "${TMPDIR:-/tmp}/sg52-r7.out" 2>&1 && grep -E '^--- PASS: TestFlipCorpusRefuse \(' "${TMPDIR:-/tmp}/sg52-r7.out" && go test . -run '^TestCheckVerifiedAgrees$' -count=1 -v > "${TMPDIR:-/tmp}/sg52-r7.out" 2>&1 && grep -E '^--- PASS: TestCheckVerifiedAgrees \(' "${TMPDIR:-/tmp}/sg52-r7.out"` | exit 0; output contains "--- PASS: TestCheckVerifiedAgrees" — the statusgen/49 flip corpus (admit and refuse) and the check-verified agreement test keep every answer, so the shared reader did not loosen or tighten the flip |
-| 8 | check +dereference | `cd statusgen && go test . -run '^TestHoldCorpusSources$' -count=1 -v > "${TMPDIR:-/tmp}/sg52-r8.out" 2>&1 && grep -E '^--- PASS: TestHoldCorpusSources \(' "${TMPDIR:-/tmp}/sg52-r8.out"` | exit 0; output contains "--- PASS: TestHoldCorpusSources" — each non-planted fixture's `evidence.md` equals the Evidence section of `case.json`'s brief at `case.json`'s commit, read with git (needs full history, so not check:ci) |
-| 9 | check +flow | `test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && d=$(mktemp -d "${TMPDIR:-/tmp}/sg52-sg.XXXXXX") && (cd statusgen && go build -o "$d/statusgen" .) && "$d/statusgen" --root . --consumers --brief statusgen/52 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"` | exit 0, post-merge: `ASSAY_DELIVERY_SHA` is the merged delivery commit and `ASSAY_DELIVERY_BASE_SHA` its first parent. Each `consumers:` path routed to this brief is corroborated by the delivery diff |
-| 10 | check:ci +mutation | `cd statusgen && go test . -run '^TestHoldNoCreditedRun$' -count=1 -v > "${TMPDIR:-/tmp}/sg52-r10.out" 2>&1 && grep -E '^--- PASS: TestHoldNoCreditedRun \(' "${TMPDIR:-/tmp}/sg52-r10.out"` | exit 0; output contains "--- PASS: TestHoldNoCreditedRun" — on Evidence where `flipLatestPass` selects no run, close-verify refuses on both the `verified` and the `implemented` path, the verify-gate card reports the brief held and the sign-off card offers no sign-off; a reader that clears on no credited run fails it (D2, Task 5 mutant 5) |
-| 11 | check:ci +mutation | `cd statusgen && go test . -run '^TestHoldRouteDigest$' -count=1 -v > "${TMPDIR:-/tmp}/sg52-r11.out" 2>&1 && grep -E '^--- PASS: TestHoldRouteDigest \(' "${TMPDIR:-/tmp}/sg52-r11.out"` | exit 0; output contains "--- PASS: TestHoldRouteDigest" — the acceptance route's refusal for a held row carries that row's Evidence line and the SHA-256 of exactly that line, and an adjudicated close bound to a refusal the shared reader no longer makes refuses as stale, never closes (D3, Task 5 mutant 6) |
-| 12 | check +mutation | `d=$(mktemp -d "${TMPDIR:-/tmp}/sg52-sg49muhar.XXXXXX") && (cd tools/desk && GOWORK=off go build -o "$d/muhar" ./cmd/muhar) && (cd statusgen && "$d/muhar" -spec flipreader-mutations.json -j 4 > "$d/out" 2>&1); rc=$?; tail -1 "$d/out"; test "$rc" -eq 0 && grep -qE '^Totals: [1-9][0-9]* caught, 0 NOT CAUGHT, 0 could-not-mutate' "$d/out" && ! grep -qE '^Totals: [0-4] caught' "$d/out" && sed -nE 's/^Totals: ([0-9]+) caught, .*/caught \1/p' "$d/out"` | exit 0; output contains `0 NOT CAUGHT, 0 could-not-mutate`; the last line reads `caught <n>` with n at least 5 — statusgen/49's mutation spec, as its Verify row 8 runs it, still compiles and catches every mutant after the retired scan is gone (Task 4's rewrite of its whole-entry mutant) |
-| 13 | check +mutation | `d=$(mktemp -d "${TMPDIR:-/tmp}/sg52-hsmuhar.XXXXXX") && (cd tools/desk && GOWORK=off go build -o "$d/muhar" ./cmd/muhar) && (cd statusgen && "$d/muhar" -spec heldscope-mutations.json -j 4 > "$d/out" 2>&1); rc=$?; tail -1 "$d/out"; test "$rc" -eq 0 && grep -qE '^Totals: [1-9][0-9]* caught, 0 NOT CAUGHT, 0 could-not-mutate' "$d/out" && ! grep -qE '^Totals: [0-9] caught' "$d/out" && ! grep -qE '^Totals: [1-5][0-9] caught' "$d/out" && sed -nE 's/^Totals: ([0-9]+) caught, .*/caught \1/p' "$d/out"` | exit 0; output contains `0 NOT CAUGHT, 0 could-not-mutate`; the last line reads `caught <n>` with n at least 60, the count taken from muhar's `Totals: <n> caught, 0 NOT CAUGHT, 0 could-not-mutate.` line — the trimmed heldscope-mutations.json (Task 4), whose 60 mutants edit the code this brief keeps (`heldRunFrom` and what it reaches, the package data `heldCarryView` reads, and `heldRowKey`), still compiles and is caught by tests that survive this brief; the command itself exits non-zero on a `Totals` count below 60 |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item

@@ -256,8 +256,8 @@ func (c *Cell) openCommsSurface(surface *commsSurface) error {
 	label := surface.Label
 	switch cockpit {
 	case "tmux":
-		args := []string{"new-window", "-P", "-F", "#{window_id}", "-t", c.Session, "-n", label, "-c", c.Dir, cmd}
-		if exec.Command("tmux", "has-session", "-t", c.Session).Run() != nil {
+		args := []string{"new-window", "-P", "-F", "#{window_id}", "-t", tmuxTarget(c.Session), "-n", label, "-c", c.Dir, cmd}
+		if exec.Command("tmux", "has-session", "-t", tmuxTarget(c.Session)).Run() != nil {
 			args = []string{"new-session", "-d", "-P", "-F", "#{window_id}", "-s", c.Session, "-n", label, "-c", c.Dir, cmd}
 		}
 		out, err := exec.Command("tmux", args...).Output()
@@ -496,16 +496,15 @@ func readOrcaComms(out []byte) (orcaCommsReply, error) {
 func (c *Cell) closeCommsSurface(s *commsSurface) error {
 	switch s.Cockpit {
 	case "tmux":
-		out, err := exec.Command("tmux", "list-windows", "-a", "-F", "#{window_id}\t#{window_name}").Output()
+		ws, err := tmuxWindows(liveCockpit{}.exec)
 		if err != nil {
 			return fmt.Errorf("cannot inspect comms tmux window: %w", err)
 		}
-		for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-			id, name, ok := strings.Cut(line, "\t")
-			if id != s.Handle {
+		for _, w := range ws {
+			if w.ID != s.Handle {
 				continue
 			}
-			if !ok || name != s.Label {
+			if w.Name != s.Label {
 				return fmt.Errorf("comms tmux window identity changed")
 			}
 			return exec.Command("tmux", "kill-window", "-t", s.Handle).Run()
