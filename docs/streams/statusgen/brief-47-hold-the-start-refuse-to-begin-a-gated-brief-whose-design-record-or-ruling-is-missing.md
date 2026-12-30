@@ -113,7 +113,7 @@ checks:
       - {kind: lines, op: contains, value: follow-ups=0}
       - {kind: stdout, op: regex, value: '(?m)^summary: [1-9][0-9]* corroborated, 0 disproved, '}
       - {kind: exit, op: unknown, value: "2"}
-    text: 'pre-merge, on the authoring branch: exit 0; summary 0 corroborated, 0 disproved, 9 unchecked. The delivery PR re-routes each `follow-up statusgen/47` entry to `fixed-here` and pins this row to `--delivery` (its merge commit) and `--base` (that commit''s first parent); it then expects every one of those paths to be corroborated, none disproved'
+    text: 'pre-merge, on the authoring branch: exit 0; summary 0 corroborated, 0 disproved, 13 unchecked. The delivery PR re-routes each `follow-up statusgen/47` entry to `fixed-here` and pins this row to `--delivery` (its merge commit) and `--base` (that commit''s first parent); it then expects every one of those paths to be corroborated, none disproved'
     unmatched:
       - The implementer creates TestStartHoldMutation, which row 4 of the brief names; it is not in the tree today.
   - id: "8"
