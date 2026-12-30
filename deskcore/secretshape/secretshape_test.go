@@ -6,6 +6,7 @@ import (
 )
 
 // The values are put together here, so that nothing in the tree has the form of a secret.
+// regression: #10207
 func TestOf(t *testing.T) {
 	x := strings.Repeat("aB3", 14)
 	digits := strings.Repeat("A1", 8)
@@ -24,6 +25,9 @@ func TestOf(t *testing.T) {
 		if got := Of(c.text); got != c.name {
 			t.Errorf("%s: %q", c.name, got)
 		}
+		if got := Of("send this:\n" + c.text + "\nand stop"); got != c.name {
+			t.Errorf("%s on a later line: %q", c.name, got)
+		}
 		if cut := Cut("see "+c.text, "-"); strings.Contains(cut, x) && c.name != "private key" && !strings.Contains(c.text, ": ") {
 			t.Errorf("%s: %q still holds it", c.name, cut)
 		}
@@ -31,6 +35,57 @@ func TestOf(t *testing.T) {
 	for _, plain := range []string{
 		"", "the token is in the vault", "TOKEN=$GH_TOKEN", "password=<from the operator>", `api_key="${KEY}"`, "https://example.invalid/a@b", "https://example.invalid:8443/x",
 		"https://user:$PASS@example.invalid", "needs authorization: ask the owner", "sha256:" + strings.Repeat("0a", 32), "task-skeleton-for-the-first-release",
+	} {
+		if got := Of(plain); got != "" {
+			t.Errorf("%q is a %s", plain, got)
+		}
+	}
+}
+
+// A header that does not start the value, and an address whose user is the credential.
+// regression: #10207
+func TestOfAnywhere(t *testing.T) {
+	name, made := "Authori"+"zation", "opaque-"+strings.Repeat("z", 6)
+	code := "made0up" + strings.Repeat("z", 6)
+	key := "made-up-" + strings.Repeat("z", 12)
+	for want, texts := range map[string][]string{
+		"authorization header": {
+			"curl -H '" + name + ": token " + made + "' https://example.invalid", `curl -H "` + name + ": " + made + `" https://example.invalid`,
+			"curl -H '" + name + `: Digest username="a", response="` + made + `"'`, "curl -H " + name + ":" + made + " https://example.invalid",
+			"curl --header=" + name + ":" + made, "curl -H 'Proxy-" + name + ": Negotiate " + made + "'", `run "curl -H \"` + name + ": token " + made + `\""`,
+			"send this:\n" + name + ": token " + made, "send this:\r\n" + name + ": " + made + "\r\nAccept: text/plain", "send this:\n  " + strings.ToLower(name) + ": " + made,
+			"send this:\n" + name + `: Digest username="$USER", response="` + made + `"`, "trace:\n> " + name + ": token " + made, "send this:\n" + name + `: Digest username="a", response="` + made + `"`,
+			`{"` + name + `": "token ` + made + `"}`, "http GET example.invalid " + name + ":" + made,
+			"send " + name + ": token " + code + " with it", "send " + name + `: Digest username="a", response="` + made + `" with it`,
+			"send " + name + ": " + strings.Repeat("z9", 10) + " with it", "push, then " + name + ": hmac " + strings.Repeat("z", 20),
+		},
+		"login in an address": {
+			"https://" + key + "@example.invalid/b", "clone https://" + key + ":@example.invalid/b.git now", "redis://" + key + "@example.invalid",
+			"https://example.invalid:8443/cb?next=https://" + key + "@example.invalid",
+		},
+	} {
+		for _, text := range texts {
+			if got := Of(text); got != want {
+				t.Errorf("%q is %q, want %q", text, got, want)
+			}
+			cut := Cut(text, "-")
+			for _, v := range []string{made, code, key} {
+				if strings.Contains(cut, v) {
+					t.Errorf("%q still holds it", cut)
+				}
+			}
+		}
+	}
+	for _, plain := range []string{
+		"needs authorization: ask the owner", "Not started. Authorization: ask the owner first", "Scope: one file\nAuthorization: ask the owner",
+		"Scope: one file\n- authorization: requires approval from the owner", "says authorization: token required for a push",
+		"needs authorization: token refresh fails", "the authorization: digest mismatch is known", "needs authorization: see docs/streams/example/brief-09.md",
+		"needs authorization: 2026-12-30 at the latest", `the "authorization: ask the owner" line`, "the authorization header is missing", "authorizations: 12345678 of them",
+		"curl -H 'Authorization: token $GH_TOKEN' https://example.invalid", `curl -H "Authorization: Bearer ${API_TOKEN}"`, "curl -H 'Authorization: token <from the operator>'",
+		"send this:\nAuthorization: token $GH_TOKEN", "send this:\nAuthorization: Digest username=\"$USER\"", "curl -H 'Authorization: ***'", `{"Authorization": "token {{ .Token }}"}`,
+		"https://user@example.invalid/o/r", "https://x-access-token@example.invalid/o/r.git", "ssh://git@example.invalid/o/r.git", "postgres://postgres:@example.invalid/db",
+		"https://$GH_TOKEN_OF_THE_ROLE@example.invalid", "https://${GH_TOKEN_OF_THE_ROLE}@example.invalid", "https://<token of the role>@example.invalid", "https://<token-of-the-role>:@example.invalid",
+		"https://a-long-name.example.invalid/a@b", "https://a-long-name.example.invalid?to=a@b", "git@example.invalid:example-org/project.git",
 	} {
 		if got := Of(plain); got != "" {
 			t.Errorf("%q is a %s", plain, got)

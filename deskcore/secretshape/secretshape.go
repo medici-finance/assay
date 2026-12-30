@@ -15,6 +15,21 @@ type Shape struct {
 	re   *regexp.Regexp
 }
 
+// The parts of an authorization header. Its name also occurs in prose ("needs authorization: ask the
+// owner"), so away from the start of a value the name alone is not enough: either the header stands
+// where a header stands (a line of its own, a quoted argument, after -H), or what follows it is not
+// words. A value with $, < or { in it is a reference such as "token $NAME", and is none.
+const (
+	headerName  = `(?:proxy-)?authorization`
+	headerPlace = `(?:^[\s>*-]*|["'\x60]|(?:^|\s)(?:-H|--header)[ =]?)`
+	headerWord  = `[^\s"'\x60\\$<{\[*][^\s"'\x60\\$<{]{7,}`
+	headerPairs = `(?:[a-z0-9_-]+=[^,\r\n]*,[ \t]*)*[a-z0-9_-]+=\\?["']?[^\s"'\\$<{].*` // username="...", response="..."
+	headerPlain = `[a-z0-9._~+/=-]`
+	headerKinds = `(?:token|digest|negotiate|ntlm|api-?key|hawk|oauth|hmac|signature|aws4-hmac-sha256)`
+	// A run that is not a word: a digit in the middle of it, or longer than words are.
+	headerCode = `(?:` + headerPlain + `*[0-9]` + headerPlain + `{4,}|` + headerPlain + `{4,}[0-9]` + headerPlain + `*|` + headerPlain + `{20,})`
+)
+
 // Shapes are the known forms. None matches a reference such as $NAME or <name>.
 var Shapes = []Shape{
 	{"github token", regexp.MustCompile(`\b(gh[pousr]_|github_pat_)[A-Za-z0-9_]{16,}`)},
@@ -28,8 +43,14 @@ var Shapes = []Shape{
 	{"private key", regexp.MustCompile(`-{5}BEGIN [A-Z ]*PRIVATE KEY`)},
 	{"signed token", regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+`)},
 	{"authorization header", regexp.MustCompile(`(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}`)},
+	{"authorization header", regexp.MustCompile(`(?im)` + headerPlace + headerName + `\\?["']?[ \t]*:[ \t]*\\?["'\x60]?` +
+		`(?:[a-z0-9-]+[ \t]+` + headerPairs + `|(?:[a-z0-9-]+[ \t]+)?` + headerWord + `[ \t\r]*(?:\\?["'\x60](?:[^$<{]|$)|$))`)},
+	{"authorization header", regexp.MustCompile(`(?i)\b` + headerName + `(?::` + headerPlain + `{8,}|[ \t]*:[ \t]*(?:` +
+		headerKinds + `[ \t]+(?:` + headerCode + `|` + headerPairs + `)|[a-z0-9_+=~]{20,}))`)},
 	{"authorization header", regexp.MustCompile(`(?i)^\s*(proxy-)?authorization\s*:|\b(private-token|job-token|x-api-key|set-cookie|cookie)\s*:\s*\S{8,}`)},
 	{"login in an address", regexp.MustCompile(`(?i)://[^/\s:@]*:[^\s@$<{][^\s@]*@`)},
+	// A user with no password, or an empty one, is the credential itself when it is as long as a token.
+	{"login in an address", regexp.MustCompile(`(?i)://[^/\s:@$<{?#"'\x60()\[\],]{16,}:?@`)},
 	{"value of a secret name", regexp.MustCompile(`(?i)[a-z0-9_-]*(token|secret|password|passwd|api[-_]?key|access[-_]?key|private[-_]?key|credentials?)[a-z0-9_-]*\s*=\s*["']?[^\s"'$<{(]{6,}`)},
 }
 

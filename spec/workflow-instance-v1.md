@@ -278,7 +278,10 @@ The reference implementation is `assay-workflow instance validate --file PATH [-
 - The credential scan is pattern-based and catches common formats; it is one layer. The
   roster binding remains what authorizes a write, and no instance or packet ever carries
   the credential that would. Message redaction removes what the scan recognises; a value it
-  does not recognise as credential-shaped is quoted like any other value.
+  does not recognise as credential-shaped is quoted like any other value. Two forms cannot be
+  told from ordinary text and pass: an unquoted header inside a sentence whose value is a
+  plain word or whose scheme is not a known one, and a URL whose user is shorter than 16
+  characters and has no password, which looks like a user name.
 - The export seal is an unkeyed digest (§7). It does not authenticate a document: a party
   able to edit an exported document can re-seal it, and import then checks only what the
   document states — its Cell, its trust provenance, its contract. Authenticating where a

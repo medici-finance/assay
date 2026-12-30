@@ -665,6 +665,7 @@ func TestInstanceUnknownCapability(t *testing.T) {
 }
 
 // credential material refused in record, packet, handoff
+// regression: #10207
 func TestInstanceCredentialRejected(t *testing.T) {
 	inst := mustDecodeInstance(t, instPath("valid.yaml"))
 	schema, _ := instanceSchema()
@@ -707,6 +708,34 @@ func TestInstanceCredentialRejected(t *testing.T) {
 	bad.Nodes[0].Attempts[0].NextSafeAction = "push with " + secret
 	if _, err := projectPacket(bad, bad.Nodes[0].ID, pinnedObservations(bad)); err == nil {
 		t.Fatal("a packet carrying credential material was projected")
+	}
+	// A header that does not start the value, and an address whose user is the credential: refused in
+	// every field that takes free text, by the packet and by the import of an export.
+	made := "made-up-" + strings.Repeat("z", 12)
+	for _, text := range []string{
+		"push with curl -H 'Authorization: token " + made + "'", "push with this:\nAuthorization: " + made,
+		"push with this:\nAuthorization: Digest username=\"a\", response=\"" + made + "\"",
+		"clone https://" + made + "@example.invalid/b", "clone https://" + made + ":@example.invalid/b",
+	} {
+		for field, set := range map[string]func(*workflowInstance){
+			"intent":           func(i *workflowInstance) { i.Work.Intent = text },
+			"next safe action": func(i *workflowInstance) { i.Nodes[0].Attempts[0].NextSafeAction = text },
+			"omission reason": func(i *workflowInstance) {
+				i.Nodes[0].Attempts[0].Omissions = []instanceOmission{{Ref: "artifact/a", Reason: text}}
+			},
+			"budget ref": func(i *workflowInstance) { i.Budget.Ref = text },
+		} {
+			i := mustDecodeInstance(t, instPath("valid.yaml"))
+			set(&i)
+			_, perr := projectPacket(i, i.Nodes[0].ID, pinnedObservations(i))
+			raw, _ := exportInstance(i)
+			_, ierr := importInstance(raw, i.Work.Cell)
+			for step, err := range map[string]error{"packet": perr, "import": ierr} {
+				if err == nil || !strings.Contains(err.Error(), ruleInstanceCredential) || strings.Contains(err.Error(), made) {
+					t.Errorf("%s of %q in the %s: %v", step, text, field, err)
+				}
+			}
+		}
 	}
 	// In the handoff: a result carrying a secret is never bound.
 	pkt, err := projectPacket(inst, inst.Nodes[0].ID, pinnedObservations(inst))

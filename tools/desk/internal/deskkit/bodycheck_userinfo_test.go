@@ -103,6 +103,21 @@ func TestBodyCheckURLUserinfo(t *testing.T) {
 	}
 }
 
+// TestBodyCheckSharedShapesProse: a body may talk about a header or a long user name. The shared list
+// names both forms, and issuedToken leaves them to the arms above it.
+func TestBodyCheckSharedShapesProse(t *testing.T) {
+	for _, text := range []string{
+		"the token is in the vault", "TOKEN=$GH_TOKEN", "password=<from the operator>", `api_key="${KEY}"`, "https://example.invalid/a@b",
+		"https://user:$PASS@example.invalid", "needs authorization: ask the owner", "Scope: one file\nAuthorization: requires approval",
+		"the test sends 'Authorization: token placeholder' and expects a refusal", "curl -H 'Authorization: token $GH_TOKEN' https://example.invalid",
+		"clone https://a-user-of-the-mirror@example.invalid/b", "clone https://a-user-of-the-mirror:@example.invalid/b",
+	} {
+		if err := BodyCheck([]byte(text)); err != nil {
+			t.Errorf("BodyCheck(%q) = %v, want nil", text, err)
+		}
+	}
+}
+
 // regression: url-userinfo arm
 // TestBodyCheckUserinfoArmOrder: the arm runs after every other arm, so a token-prefixed
 // password keeps its github-token rule id, and ScanSurfaceSecrets (the outbound check's
