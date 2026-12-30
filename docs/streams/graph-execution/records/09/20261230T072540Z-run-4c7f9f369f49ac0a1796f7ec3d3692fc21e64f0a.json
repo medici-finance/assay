@@ -1,0 +1,84 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "graph-execution/09",
+  "at": "2026-12-30T07:25:40Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "3c4dc3597983e73c3594682f92303059e5d2e57b",
+  "basis": "recorded",
+  "run": {
+    "tree": "d6d4c08680b3a5a7ca7bdaff8e9e0e945322a29a",
+    "checks": [
+      {
+        "id": "1",
+        "hash": "0f9a5dd13432a73fa48eb2dc6699ac54080df1d3",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:daee635c50e3d6a7f6cee87670c2321d15085e2d630c9053b47fbe03f343190e",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "2",
+        "hash": "d29635f8caf2888ae293af079edebca630f1930a",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:539a0aefe3400a20e589244d98a95b6341caa015a2c5bea63e4fce28b7fad212",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "3",
+        "hash": "82d65e40e68b07e9d60819d43e41be633fe283a4",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:eaf62ad2d1b5120ee89ac46ff1db5defe823cf567fcca7fd405b77d140ac2f10",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "4",
+        "hash": "7c6bc1aa2f67f7518742104aa17e22b5893db929",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:ca3111ac2e871d0f951182563f30ee52499490d0cf97f8a1666ae50b2d0e6004",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "5",
+        "hash": "643f373c216ec72a2a077cd15deaf955314dd309",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:e15c376f204e8655a493c3eb6e98848e45bc7422e6deeb56a3ef5abacc684970",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "6",
+        "hash": "e53b840fed9d756adf8728b8ea6d05947d768825",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:ef1999de3f86aab2fbff5889bad0b1c6cbe7534dcebcdefe0279ea3b60f70e9d",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "Q1",
+        "hash": "eb796797e2a43ea15fb00a641c4dcaf4f89223b4",
+        "result": "fail",
+        "answer": {
+          "asked": "9443e6df1569aa75c70406fa98f69901ea20e7b9",
+          "path": "deskcore/secretshape/secretshape.go",
+          "lines": "31-32",
+          "reason": "Spec 9.1 forbids authorization headers and URLs with embedded credentials. With made-up values, projectPacket exported a header of scheme token, digest or none when it is not at the start of the value (in a command, on line 2), and a URL whose user part alone is the credential. Bearer, basic, user:password, vendor tokens and private keys were refused. TestInstanceCredentialRejected and TestOf try neither gap."
+        }
+      }
+    ],
+    "started": "2026-12-30T07:23:44Z",
+    "verdict": "fail",
+    "tool": "statusgen v1.0.111",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}
