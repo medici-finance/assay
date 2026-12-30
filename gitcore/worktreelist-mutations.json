@@ -1,0 +1,72 @@
+{
+  "build": "GOWORK=off GOPROXY=off GOSUMDB=off go test -mod=readonly -vet=off -c -o /dev/null .",
+  "test": "GOWORK=off GOPROXY=off GOSUMDB=off go test -mod=readonly -count=1 -timeout=120s -run '^(TestLinkedWorktrees.*|TestWorktreePath)$' .",
+  "control": {
+    "name": "CONTROL a worktree's path is dropped",
+    "file": "worktreelist.go",
+    "old": "w := LinkedWorktree{Path: worktreePath(admin, path)}",
+    "new": "w := LinkedWorktree{}"
+  },
+  "mutations": [
+    {
+      "name": "a lock is not seen",
+      "file": "worktreelist.go",
+      "old": "w.Locked, w.LockReason = true, strings",
+      "new": "_, w.LockReason = true, strings"
+    },
+    {
+      "name": "the reason of a lock is dropped",
+      "file": "worktreelist.go",
+      "old": "w.Locked, w.LockReason = true, strings.TrimSpace(string(raw))",
+      "new": "w.Locked, _ = true, strings.TrimSpace(string(raw))"
+    },
+    {
+      "name": "a lock that cannot be read counts as no lock",
+      "file": "worktreelist.go",
+      "old": "\t\t\tif err != nil {\n\t\t\t\treturn nil, fmt.Errorf(\"gitcore: read the lock",
+      "new": "\t\t\tif err != nil {\n\t\t\t\tout = append(out, w)\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\tif err != nil {\n\t\t\t\treturn nil, fmt.Errorf(\"gitcore: read the lock"
+    },
+    {
+      "name": "a HEAD that cannot be read is passed over",
+      "file": "worktreelist.go",
+      "old": "head, err := readAdminFile(admin, \"HEAD\")\n\t\tif err != nil {",
+      "new": "head, err := readAdminFile(admin, \"HEAD\")\n\t\tif false {"
+    },
+    {
+      "name": "a path that cannot be read is passed over",
+      "file": "worktreelist.go",
+      "old": "path, err := readAdminFile(admin, \"gitdir\")\n\t\tif err != nil {",
+      "new": "path, err := readAdminFile(admin, \"gitdir\")\n\t\tif false {"
+    },
+    {
+      "name": "a list that cannot be read counts as empty",
+      "file": "worktreelist.go",
+      "old": "if errors.Is(err, fs.ErrNotExist) {\n\t\treturn nil, nil",
+      "new": "if err != nil {\n\t\treturn nil, nil"
+    },
+    {
+      "name": "a record without a path is listed",
+      "file": "worktreelist.go",
+      "old": "if path == \"\" {",
+      "new": "if false {"
+    },
+    {
+      "name": "a HEAD that is no commit id is passed on",
+      "file": "worktreelist.go",
+      "old": "} else if isHexObjectID(head) {",
+      "new": "} else {"
+    },
+    {
+      "name": "a branch is not named",
+      "file": "worktreelist.go",
+      "old": "w.Branch = strings.TrimSpace(ref)",
+      "new": "_ = ref"
+    },
+    {
+      "name": "a relative path stays relative",
+      "file": "worktreelist.go",
+      "old": "if !filepath.IsAbs(p) {",
+      "new": "if false {"
+    }
+  ]
+}

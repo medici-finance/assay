@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,7 +10,7 @@ import (
 
 // TestSessionRootsLostTree: a per-session tree whose folder is gone while git still has it is made
 // again when cellctl's own lock for this cell, or none, is on it. Anybody else's lock, and a
-// commit of the lost tree that origin/main does not contain, leave git's record as it is.
+// commit of the lost tree that origin/main does not contain, and a record that cannot be read, leave git's record as it is.
 func TestSessionRootsLostTree(t *testing.T) {
 	const name = "example-org/example-repo"
 	relock := func(args ...string) func(t *testing.T, shared, wt string) {
@@ -18,6 +19,11 @@ func TestSessionRootsLostTree(t *testing.T) {
 			if len(args) > 0 {
 				srGit(t, shared, append(append([]string{"worktree"}, args...), wt)...)
 			}
+		}
+	}
+	record := func(file, content string) func(t *testing.T, shared, wt string) {
+		return func(t *testing.T, shared, _ string) {
+			must(t, os.WriteFile(filepath.Join(shared, ".git", "worktrees", "example-org--example-repo", file), []byte(content), 0o600))
 		}
 	}
 	for _, tc := range []struct {
@@ -33,6 +39,18 @@ func TestSessionRootsLostTree(t *testing.T) {
 		{"own lock and a local commit", func(t *testing.T, _, wt string) {
 			srGit(t, wt, "commit", "-q", "--allow-empty", "-m", "local")
 		}, "does not contain"},
+		{"on a branch of main", func(t *testing.T, _, wt string) { srGit(t, wt, "checkout", "-q", "-b", "kept") }, ""},
+		{"on a branch with a local commit", func(t *testing.T, _, wt string) {
+			srGit(t, wt, "checkout", "-q", "-b", "kept")
+			srGit(t, wt, "commit", "-q", "--allow-empty", "-m", "local")
+		}, "does not contain"},
+		{"on a branch that is gone", record("HEAD", "ref: refs/heads/gone\n"), "refs/heads/gone, which it was on, cannot be read"},
+		{"no commit in the record", record("HEAD", "origin/main\n"), "does not say at which commit"},
+		{"unreadable lock", func(t *testing.T, shared, _ string) {
+			locked := filepath.Join(shared, ".git", "worktrees", "example-org--example-repo", "locked")
+			must(t, os.Remove(locked))
+			must(t, os.Mkdir(locked, 0o700))
+		}, "cannot be read"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			origin, shared := srWorld(t)
@@ -42,7 +60,7 @@ func TestSessionRootsLostTree(t *testing.T) {
 			wt := c.sessionRootPath(name)
 			tc.before(t, shared, wt)
 			must(t, os.RemoveAll(wt))
-			known := srGit(t, shared, "worktree", "list", "--porcelain")
+			known := srRecords(t, shared)
 			next := srPushMain(t, origin, "two")
 
 			err := c.refreshSessionRootsPass()
@@ -50,7 +68,7 @@ func TestSessionRootsLostTree(t *testing.T) {
 				if err == nil || !strings.Contains(err.Error(), tc.refuse) {
 					t.Fatalf("err = %v, want %q", err, tc.refuse)
 				}
-				if now := srGit(t, shared, "worktree", "list", "--porcelain"); now != known {
+				if now := srRecords(t, shared); now != known {
 					t.Fatalf("git's record changed:\n%s\nwas\n%s", now, known)
 				}
 				if _, err := os.Lstat(wt); !os.IsNotExist(err) {
@@ -67,6 +85,22 @@ func TestSessionRootsLostTree(t *testing.T) {
 			}
 		})
 	}
+}
+
+// srRecords is everything git keeps about the linked worktrees of repo, by file.
+func srRecords(t *testing.T, repo string) string {
+	t.Helper()
+	var out strings.Builder
+	must(t, filepath.WalkDir(filepath.Join(repo, ".git", "worktrees"), func(path string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			fmt.Fprintln(&out, path)
+			return err
+		}
+		b, err := os.ReadFile(path)
+		fmt.Fprintf(&out, "%s %q\n", path, b)
+		return err
+	}))
+	return out.String()
 }
 
 // TestSessionRootsLostTreeUnderALink: git records a tree by its path with links resolved, so the

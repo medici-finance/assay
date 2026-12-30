@@ -158,41 +158,41 @@ func (r sessionRoot) lock() {
 // refused, and so is one whose HEAD origin/main (sha) does not contain, as a tree that is still
 // there would be.
 func (r sessionRoot) lostTree(sha string) ([]string, error) {
-	out, err := exec.Command("git", "-C", r.Src, "worktree", "list", "--porcelain").Output()
+	known, err := gitcore.LinkedWorktrees(r.Src)
 	if err != nil {
-		return nil, fmt.Errorf("cannot list the worktrees of %s: %v", r.Src, err)
+		return nil, fmt.Errorf("%s is missing, and the worktrees of %s cannot be read: %v — left as is", r.WT, r.Src, err)
 	}
 	// git records the path with its links resolved; the folder itself is missing.
 	at := r.WT
 	if dir, err := filepath.EvalSymlinks(filepath.Dir(r.WT)); err == nil {
 		at = filepath.Join(dir, filepath.Base(r.WT))
 	}
-	for _, entry := range strings.Split(string(out), "\n\n") {
-		lines := strings.Split(entry, "\n")
-		if p := strings.TrimPrefix(lines[0], "worktree "); p != r.WT && p != at {
+	for _, w := range known {
+		if w.Path != r.WT && w.Path != at {
 			continue
 		}
-		head, locked, reason := "", false, ""
-		for _, l := range lines[1:] {
-			key, value, _ := strings.Cut(l, " ")
-			switch key {
-			case "HEAD":
-				head = value
-			case "locked":
-				locked, reason = true, value
-			}
-		}
-		if locked && (r.LockReason == "" || reason != r.LockReason) {
-			return nil, fmt.Errorf("%s is missing, and git holds it locked for another reason (%q) — left as is", r.WT, reason)
+		if w.Locked && (r.LockReason == "" || w.LockReason != r.LockReason) {
+			return nil, fmt.Errorf("%s is missing, and git holds it locked for another reason (%q) — left as is", r.WT, w.LockReason)
 		}
 		repo, err := gitcore.Open(r.Src)
 		if err != nil {
 			return nil, fmt.Errorf("cannot open %s: %v", r.Src, err)
 		}
+		head := w.Head
+		if w.Branch != "" {
+			h, err := repo.Resolve(w.Branch)
+			if err != nil {
+				return nil, fmt.Errorf("%s is missing, and %s, which it was on, cannot be read: %v — left as is", r.WT, w.Branch, err)
+			}
+			head = h.String()
+		}
+		if head == "" {
+			return nil, fmt.Errorf("%s is missing, and git's record does not say at which commit it was — left as is", r.WT)
+		}
 		if ok, err := repo.IsAncestor(head, sha); err != nil || !ok {
 			return nil, fmt.Errorf("%s is missing and was at %s, which origin/main does not contain — left as is", r.WT, short8(head))
 		}
-		if locked {
+		if w.Locked {
 			return []string{"--force", "--force"}, nil // git asks for two to replace a locked one
 		}
 		return []string{"--force"}, nil

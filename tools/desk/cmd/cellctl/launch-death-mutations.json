@@ -10,20 +10,20 @@
     {
       "name": "a tree locked by somebody else is replaced",
       "file": "cmd/cellctl/sessionroots.go",
-      "old": "if locked && (r.LockReason == \"\" || reason != r.LockReason) {",
-      "new": "if locked && false {"
+      "old": "if w.Locked && (r.LockReason == \"\" || w.LockReason != r.LockReason) {",
+      "new": "if w.Locked && false {"
     },
     {
       "name": "a lock without a reason passes for cellctl's own",
       "file": "cmd/cellctl/sessionroots.go",
-      "old": "if locked && (r.LockReason == \"\" || reason != r.LockReason) {",
-      "new": "if locked && reason != \"\" && reason != r.LockReason {"
+      "old": "if w.Locked && (r.LockReason == \"\" || w.LockReason != r.LockReason) {",
+      "new": "if w.Locked && w.LockReason != \"\" && w.LockReason != r.LockReason {"
     },
     {
       "name": "another cell's lock passes for this cell's",
       "file": "cmd/cellctl/sessionroots.go",
-      "old": "|| reason != r.LockReason) {",
-      "new": "|| !strings.HasPrefix(reason, \"cellctl \")) {"
+      "old": "|| w.LockReason != r.LockReason) {",
+      "new": "|| !strings.HasPrefix(w.LockReason, \"cellctl \")) {"
     },
     {
       "name": "a lost tree's local commit is thrown away",
@@ -48,6 +48,30 @@
       "file": "cmd/cellctl/sessionroots.go",
       "old": "at = filepath.Join(dir, filepath.Base(r.WT))",
       "new": "_ = dir"
+    },
+    {
+      "name": "worktree records that cannot be read count as none",
+      "file": "cmd/cellctl/sessionroots.go",
+      "old": "\tif err != nil {\n\t\treturn nil, fmt.Errorf(\"%s is missing, and the worktrees of",
+      "new": "\tif false {\n\t\treturn nil, fmt.Errorf(\"%s is missing, and the worktrees of"
+    },
+    {
+      "name": "a lost tree's branch is not looked at",
+      "file": "cmd/cellctl/sessionroots.go",
+      "old": "if w.Branch != \"\" {",
+      "new": "if false && w.Branch != \"\" {"
+    },
+    {
+      "name": "a lost tree whose commit is not known is made again",
+      "file": "cmd/cellctl/sessionroots.go",
+      "old": "\t\tif head == \"\" {\n\t\t\treturn nil,",
+      "new": "\t\tif head == \"\" {\n\t\t\treturn []string{\"--force\", \"--force\"}, nil\n\t\t}\n\t\tif head == \"\" {\n\t\t\treturn nil,"
+    },
+    {
+      "name": "a lost tree on a branch that is gone is made again",
+      "file": "cmd/cellctl/sessionroots.go",
+      "old": "\t\t\tif err != nil {\n\t\t\t\treturn nil, fmt.Errorf(\"%s is missing, and %s, which",
+      "new": "\t\t\tif err != nil {\n\t\t\t\treturn []string{\"--force\", \"--force\"}, nil\n\t\t\t}\n\t\t\tif err != nil {\n\t\t\t\treturn nil, fmt.Errorf(\"%s is missing, and %s, which"
     },
     {
       "name": "a tree made again is left unlocked",
