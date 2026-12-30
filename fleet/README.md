@@ -37,6 +37,8 @@ many approvals are owed.
 The fleet writes nothing into the briefs or their records. Whether a landed brief counts as verified on main is still decided by
 `statusgen verifyrun` and the verify desk (see "Records of runs" in [DESIGN.md](DESIGN.md)).
 
+One fleet serves one repository; the plan for a whole cell is in [CELLS.md](CELLS.md).
+
 For the first run on real GitHub or on a GitLab server, follow [SETUP.md](SETUP.md). `FORGE` chooses which of the two it is.
 
 ## With your own database and secrets
