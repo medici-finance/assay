@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -37,6 +38,13 @@ func (s *Server) tunnel(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "model token needed", http.StatusProxyAuthRequired)
 		return
 	}
+	asked, err := s.lim.asks.take(ctx, id, slotWait)
+	if err != nil {
+		http.Error(w, "too many connections of this attempt", http.StatusTooManyRequests)
+		return
+	}
+	asked = sync.OnceFunc(asked)
+	defer asked()
 	may, err := s.mayReach(r, id)
 	if err != nil {
 		s.fail(w, err)
@@ -58,6 +66,7 @@ func (s *Server) tunnel(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "checks run without a model", http.StatusForbidden)
 		return
 	}
+	asked()
 	done, err := s.lim.tunnels.take(ctx, id, slotWait)
 	if err != nil {
 		http.Error(w, "too many connections of this attempt", http.StatusTooManyRequests)
@@ -100,7 +109,19 @@ func (s *Server) tunnel(w http.ResponseWriter, r *http.Request) {
 	over := make(chan struct{})
 	var once sync.Once
 	end := func() { once.Do(func() { close(over) }) }
-	go func() { _, _ = io.Copy(out, buf); end() }()
+	go func() {
+		defer end()
+		first, names, err := hello(buf)
+		for _, n := range names {
+			if host, _, _ := net.SplitHostPort(r.Host); !strings.EqualFold(strings.TrimSuffix(n, "."), host) {
+				s.Log.Warn("a tunnel was to be used for another server", "attempt", id, "host", r.Host, "name", fmt.Sprintf("%.100q", n))
+				return
+			}
+		}
+		if _, werr := out.Write(first); err == nil && werr == nil {
+			_, _ = io.Copy(out, buf)
+		}
+	}()
 	go func() { _, _ = io.Copy(in, out); end() }()
 	seen := time.Now()
 	for {
@@ -132,17 +153,35 @@ func (s *Server) budget(ctx context.Context) (usd float64, err error) {
 	return usd, err
 }
 
-// used records what a run of Claude Code on the subscription used, as the worker tells it, and answers with what is left of the day.
+// The most that one run can have used. A run has the time of one attempt, so even the dearest stays far below.
+const (
+	maxRunUSD    = 1000
+	maxRunTokens = 1_000_000_000
+)
+
+// used records what a run of Claude Code on the subscription used, as the worker tells it, and answers with what is left of the day. The worker
+// tells it before it sends its result, so an attempt that is over has nothing more to tell.
 func (s *Server) used(w http.ResponseWriter, r *http.Request, id int64) error {
 	if s.Cfg.Login == "" && s.C.Pool == nil {
 		http.Error(w, "only for a fleet that uses a subscription", http.StatusForbidden)
+		return nil
+	}
+	a, err := s.who(r.Context(), id)
+	if err != nil {
+		return err
+	}
+	if !a.live {
+		return control.ErrGone
+	}
+	if a.kind != "build" && a.kind != "review" {
+		http.Error(w, "only builds and reviews use a model", http.StatusForbidden)
 		return nil
 	}
 	var u api.Usage
 	if err := decode(w, r, &u); err != nil {
 		return err
 	}
-	if !(u.USD >= 0 && u.USD <= 10000) || u.In < 0 || u.Out < 0 {
+	if !(u.USD >= 0 && u.USD <= maxRunUSD) || u.In < 0 || u.In > maxRunTokens || u.Out < 0 || u.Out > maxRunTokens {
 		http.Error(w, "usage: a number is out of range", http.StatusBadRequest)
 		return nil
 	}
