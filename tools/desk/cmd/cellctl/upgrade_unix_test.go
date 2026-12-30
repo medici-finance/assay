@@ -1057,7 +1057,7 @@ func TestUpgradeOnlyItsOwnRequest(t *testing.T) {
 
 // No part of an address that is a name or a token, and nothing that moves the cursor, reaches the screen.
 func TestUpgradeCleanScreen(t *testing.T) {
-	if got := clean("a https://me:glpat-1@h.test/x\tb\nssh://git@h/y \x1b[2J\u202e"); got != `a https://h.test/x b`+"\n"+`ssh://h/y \x1b[2J\u202e` {
+	if got := clean("a https://me:glpat-1@h.test/x\tb\nssh://git@github.com/y \x1b[2J\u202e"); got != `a https://h.test/x b`+"\n"+`ssh://github.com/y \x1b[2J\u202e` {
 		t.Errorf("%q", got)
 	}
 	w := newUpgradeWorld(t, "github")
