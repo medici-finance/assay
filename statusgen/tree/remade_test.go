@@ -247,6 +247,10 @@ func TestRemade(t *testing.T) {
 			if got := err == nil; got != c.want {
 				t.Fatalf("wrote nothing: %t, want %t (%v)", got, c.want, err)
 			}
+			known := &Tree{Root: r.dir, Git: readHistory(t.Context(), r.dir, head)} // where the history was read, most of it is seen without git
+			if sides, _, err := known.remake(t.Context())(head); (err == nil) != c.want || !slices.Equal(sides, parents) {
+				t.Errorf("with its history: %v %v, want %v %t", sides, err, parents, c.want)
+			}
 			if c.want && !slices.Equal(parents, strings.Fields(r.git("log", "-1", "--format=%P", "HEAD"))) || !c.want && parents != nil {
 				t.Errorf("its sides are %v", parents)
 			}

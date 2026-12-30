@@ -201,6 +201,8 @@ func (t *Tree) joining() func(merge string) joint {
 					case was == one && one == other && other == is:
 						continue
 					case one == was && is == other, other == was && is == one:
+					case one == was || other == was:
+						return joint{base: base}
 					case one == other && is == one, was.isFile() && one.isFile() && other.isFile() && (is == treeEntry{} || is.isFile()):
 						both = true
 					case was.isTree() && one.isTree() && other.isTree() && is.isTree():

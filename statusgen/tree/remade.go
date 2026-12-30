@@ -285,9 +285,7 @@ func remade(ctx context.Context, at, prefix, merge, base string, scattered bool)
 		return nil, nil, cmp.Or(odd, errors.New("it is not a merge"))
 	}
 	again, told := "", []string(nil)
-	if scattered {
-		err = errScattered
-	} else if len(parents) == 2 {
+	if len(parents) == 2 {
 		if told, err = mergeTree(ctx, at, base, parents); fullHash(told[0]) {
 			again = told[0]
 		}
@@ -296,6 +294,8 @@ func remade(ctx context.Context, at, prefix, merge, base string, scattered bool)
 	}
 	if err == nil && again != made {
 		err = errWrote
+	} else if err == nil && scattered {
+		again, err = "", errScattered
 	} else if err == nil {
 		if err = plain(ctx, at, merge, base, parents); err != nil {
 			again = "" // git made it by more than what each side did to each path
@@ -320,15 +320,18 @@ func remade(ctx context.Context, at, prefix, merge, base string, scattered bool)
 // mergeTree makes a merge of two sides. It gives the tree and behind it, with an error, on what they are in conflict.
 // Git finds the base itself where it is not known, and up to 2.39 it cannot be told.
 func mergeTree(ctx context.Context, at, base string, sides []string) (told []string, err error) {
-	how := []string{"merge-tree", "--write-tree", "--no-messages", "-z"}
-	if base != "" {
-		out, err := plainGit(ctx, at, nil, slices.Concat(how, []string{"--merge-base=" + base}, sides)...)
+	for _, from := range slices.Compact([]string{base, ""}) {
+		how := []string{"merge-tree", "--write-tree", "--no-messages", "-z"}
+		if from != "" {
+			how = append(how, "--merge-base="+from)
+		}
+		var out string
+		out, err = plainGit(ctx, at, nil, append(how, sides...)...)
 		if told = strings.Split(out, "\x00"); fullHash(told[0]) {
-			return told, err
+			break
 		}
 	}
-	out, err := plainGit(ctx, at, nil, slices.Concat(how, sides)...)
-	return strings.Split(out, "\x00"), err
+	return told, err
 }
 
 // plain tells whether a merge that git makes again rests on nothing but what each side did to each path

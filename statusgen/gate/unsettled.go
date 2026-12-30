@@ -355,7 +355,7 @@ func (s *subject) reviewedConversion() bool {
 	m := s.mergeAt(s.t.Landed().Converted)
 	pr, r, _ := s.reviewOf(m)
 	changers, _, err := s.checkEditors()
-	return r != nil && !r.At.After(pr.MergedAt) && err == nil && m.by(r.Author) == fact.Fail &&
+	return r != nil && !r.At.After(pr.MergedAt) && err == nil && m.by(r.Author, false) == fact.Fail &&
 		!slices.ContainsFunc(changers, func(a fact.Actor) bool { return a.UID == 0 || a.Same(r.Author) != fact.Fail })
 }
 

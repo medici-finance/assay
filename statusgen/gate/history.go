@@ -879,8 +879,7 @@ func (s *subject) wrote(a fact.Actor, converted bool) fact.Result {
 	}
 	out := fact.Fail
 	for _, m := range ms {
-		m.sure = m.sure || converted
-		switch m.by(a) {
+		switch m.by(a, converted) {
 		case fact.Pass:
 			return fact.Pass
 		case fact.Unknown:
@@ -890,10 +889,11 @@ func (s *subject) wrote(a fact.Actor, converted bool) fact.Result {
 	return out
 }
 
-// by tells whether the account wrote part of it. It provably did not only where everybody who did is known.
-func (m merge) by(a fact.Actor) fact.Result {
+// by tells whether the account wrote part of it. It provably did not only where everybody who did is known,
+// or where those who are named will do.
+func (m merge) by(a fact.Actor, named bool) fact.Result {
 	out := fact.Fail
-	if !m.sure {
+	if !m.sure && !named {
 		out = fact.Unknown
 	}
 	for _, w := range m.authors {
@@ -904,8 +904,8 @@ func (m merge) by(a fact.Actor) fact.Result {
 			out = fact.Unknown
 		}
 	}
-	if out == fact.Fail && m.pressed != nil {
-		return m.withButton().by(a)
+	if m.pressed != nil && (out == fact.Fail || a.Same(m.commit.Author) == fact.Pass) {
+		return m.withButton().by(a, named)
 	}
 	return out
 }

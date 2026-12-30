@@ -144,6 +144,12 @@ func (t *Tree) erasedFrom(ctx context.Context) func(*Brief) ([]Erased, error) {
 			return &o[0], nil
 		}
 
+		with := func(in *Commit) []*Commit { // a merge in an open change stands for itself
+			if all := t.touchers().with[in]; all != nil {
+				return slices.Clone(all)
+			}
+			return []*Commit{in}
+		}
 		last, wrote, text := map[string]*Commit{}, map[[2]string][]*Commit{}, map[[2]string]string{}
 		var merged []version // what no commit wrote shows only of them
 		for _, v := range files[strings.TrimSuffix(outcomeLog, ".jsonl")+"/"+string(b.ID)] {
@@ -167,16 +173,29 @@ func (t *Tree) erasedFrom(ctx context.Context) func(*Brief) ([]Erased, error) {
 				return nil, err
 			}
 			by := last[v.file]
-			switch {
-			case o == nil && (by == nil || age[v.by] < age[by]):
-				if was, err := read(version{v.file, by}); by == nil || err != nil || was != nil {
-					last[v.file] = v.by
+			if by != nil {
+				if was, err := read(version{v.file, by}); err != nil {
+					return nil, err
+				} else if was == nil && o == nil || was != nil && o != nil && was.hash == o.hash {
+					continue // as that commit left it
 				}
-			case o != nil && wrote[[2]string{v.file, o.hash}] == nil:
-				k := [2]string{v.file, o.hash}
-				if wrote[k], text[k] = []*Commit{v.by}, string(o.data); by == nil || age[v.by] < age[by] {
-					last[v.file] = v.by
+			}
+			var own []*Commit // the merges of that landing that did it themselves
+			for _, w := range t.Works(slices.DeleteFunc(with(v.by), func(c *Commit) bool { return len(c.Parents) < 2 })) {
+				if w.Touches(func(f string) bool { return f == v.file }) {
+					own = append(own, w.Commit)
 				}
+			}
+			if o != nil {
+				if k := [2]string{v.file, o.hash}; wrote[k] == nil {
+					wrote[k], text[k] = own, string(o.data)
+					if own == nil {
+						wrote[k] = []*Commit{v.by}
+					}
+				}
+			}
+			if own != nil && (by == nil || age[own[0]] < age[by]) {
+				last[v.file] = own[0]
 			}
 		}
 		for k, by := range wrote {
