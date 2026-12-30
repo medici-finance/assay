@@ -146,9 +146,9 @@ func silentNote(silent []string) string {
 // fallback record and named. A cadence role is stopped here; an interactive role is returned for
 // the operator's confirm, whose typing no bound here covers. Work still in flight at the timeout
 // is listed and its role stays up and paused: nothing in flight is cancelled.
-func (l *interimLifecycle) drain(o drainOpts) drainReport {
+func (l lifecycleVerbs) drain(o drainOpts) drainReport {
 	since := l.now()
-	cell := l.c.Name
+	cell := l.cell
 	r := cellop.NewResult("drain", cell, since)
 	rep := drainReport{Since: since}
 	targets := lifecycleTargets(o.Roles)
@@ -156,7 +156,7 @@ func (l *interimLifecycle) drain(o drainOpts) drainReport {
 	for _, role := range targets {
 		state[role], _ = lifecycleStep(stateRunning, evDrain)
 	}
-	if _, err := l.pauseAs(o.Roles, o.Owner); err != nil {
+	if _, err := l.PauseAs(o.Roles, o.Owner); err != nil {
 		finishErr(&r, err, l.now())
 		rep.Result = r
 		return rep
@@ -239,7 +239,7 @@ func (l *interimLifecycle) drain(o drainOpts) drainReport {
 			break
 		}
 		if wait := l.drainPollWait(o, deadline, asked); wait > 0 {
-			l.probes.sleep(wait)
+			l.sleep(wait)
 		}
 	}
 	r.Roles = drainRoles(targets, state, last)
@@ -270,7 +270,7 @@ func (l *interimLifecycle) drain(o drainOpts) drainReport {
 
 // afterDrainConfirm completes the result of the confirmed stops with what the drain measured: the
 // roles, and the desks that wrote no record. It lifts the drain's own stops once every stop applied.
-func (l *interimLifecycle) afterDrainConfirm(rep drainReport, r *cellop.Result) {
+func (l lifecycleVerbs) afterDrainConfirm(rep drainReport, r *cellop.Result) {
 	r.Roles = rep.Result.Roles
 	if r.Outcome != cellop.OK {
 		return
@@ -284,7 +284,7 @@ func (l *interimLifecycle) afterDrainConfirm(rep drainReport, r *cellop.Result) 
 // drainPollWait is the sleep before the drain's next pass: the timeout's poll interval, the
 // handoff wait's shorter one while a desk's record is awaited, and never past the moment a
 // desk's wait or the timeout ends.
-func (l *interimLifecycle) drainPollWait(o drainOpts, deadline time.Time, asked map[string]time.Time) time.Duration {
+func (l lifecycleVerbs) drainPollWait(o drainOpts, deadline time.Time, asked map[string]time.Time) time.Duration {
 	wait := drainPollCap(o.Timeout)
 	if len(asked) > 0 {
 		wait = min(wait, drainPollCap(o.HandoffWait))
@@ -327,12 +327,12 @@ func stopAction(cell, role string, rd idleReading) cellop.Action {
 // drainNowPlan is `drain --now`'s plan: every claim still held becomes an abandon action, an
 // unknown outcome to reconcile, ahead of the stop of its role.
 // owner stamps any pause flag the plan creates, as drainOpts.Owner does ("" for `drain --now`).
-func (l *interimLifecycle) drainNowPlan(roles []string, since time.Time, handoffWait time.Duration, owner string) ([]cellop.Action, error) {
-	cell := l.c.Name
-	if _, err := l.pauseAs(roles, owner); err != nil {
+func (l lifecycleVerbs) drainNowPlan(roles []string, since time.Time, handoffWait time.Duration, owner string) ([]cellop.Action, error) {
+	cell := l.cell
+	if _, err := l.PauseAs(roles, owner); err != nil {
 		return nil, err
 	}
-	claims, err := l.probes.claims()
+	claims, err := l.Claims()
 	if err != nil {
 		return nil, refuseWith(cellop.ReasonUnmeasured, "dispatch claims: %v", err)
 	}
@@ -340,12 +340,12 @@ func (l *interimLifecycle) drainNowPlan(roles []string, since time.Time, handoff
 	var actions []cellop.Action
 	for _, role := range lifecycleTargets(roles) {
 		held := claimsOf(cell, role, claims)
-		cr, err := l.probes.cadence(role)
+		active, err := l.Active(role)
 		if err != nil {
 			return nil, refuseWith(cellop.ReasonUnmeasured, "%s: cadence checkpoint: %v", role, err)
 		}
 		note := ""
-		if cr.Held || len(held) > 0 {
+		if active || len(held) > 0 {
 			wait := deadline.Sub(l.now())
 			if wait < 0 {
 				wait = 0
@@ -414,7 +414,7 @@ func actionRole(kind, arg string) error {
 }
 
 // measureAction re-measures one planned lifecycle action's preconditions.
-func (l *interimLifecycle) measureAction(a cellop.Action) ([]cellop.Precondition, error) {
+func (l lifecycleVerbs) measureAction(a cellop.Action) ([]cellop.Precondition, error) {
 	kind, arg, _ := strings.Cut(a.ID, ":")
 	if err := actionRole(kind, arg); err != nil {
 		return nil, err
@@ -434,19 +434,19 @@ func (l *interimLifecycle) measureAction(a cellop.Action) ([]cellop.Precondition
 		}
 		return []cellop.Precondition{{Key: "idle:" + arg, Value: rd.String()}}, nil
 	case "stop-now":
-		claims, err := l.probes.claims()
+		claims, err := l.Claims()
 		if err != nil {
 			return nil, err
 		}
-		return []cellop.Precondition{{Key: "claims:" + arg, Value: claimKeys(claimsOf(l.c.Name, arg, claims))}}, nil
+		return []cellop.Precondition{{Key: "claims:" + arg, Value: claimKeys(claimsOf(l.cell, arg, claims))}}, nil
 	case "abandon":
-		claims, err := l.probes.claims()
+		claims, err := l.Claims()
 		if err != nil {
 			return nil, err
 		}
 		for _, cl := range claims {
 			if cl.Key == arg {
-				return []cellop.Precondition{{Key: "claim:" + arg, Value: "held by " + claimRole(l.c.Name, cl.Holder)}}, nil
+				return []cellop.Precondition{{Key: "claim:" + arg, Value: "held by " + claimRole(l.cell, cl.Holder)}}, nil
 			}
 		}
 		return []cellop.Precondition{{Key: "claim:" + arg, Value: "released"}}, nil
@@ -455,7 +455,7 @@ func (l *interimLifecycle) measureAction(a cellop.Action) ([]cellop.Precondition
 }
 
 // runAction runs one applied lifecycle action.
-func (l *interimLifecycle) runAction(a cellop.Action) (string, error) {
+func (l lifecycleVerbs) runAction(a cellop.Action) (string, error) {
 	kind, arg, _ := strings.Cut(a.ID, ":")
 	if err := actionRole(kind, arg); err != nil {
 		return "", err
@@ -532,27 +532,11 @@ func stoppedRoles(r *cellop.Result) []string {
 // stopped (stoppedRoles); an empty set lifts nothing. The cell-wide stop is lifted only when no
 // role of the cell outside the stopped set is still up (a role just closed may still read held
 // for a moment while its supervisor exits, so the stopped set is not re-probed).
-func (l *interimLifecycle) liftAfterStop(stopped []string) {
+func (l lifecycleVerbs) liftAfterStop(stopped []string) {
 	if len(stopped) == 0 {
 		return
 	}
-	allowed := map[string]bool{}
-	for _, role := range stopped {
-		allowed[l.pauseFlag(role)] = true
-	}
-	up := false
-	for _, role := range knownRoles {
-		if valueIn(role, stopped) {
-			continue
-		}
-		if cr, err := l.probes.cadence(role); err != nil || cr.Held {
-			up = true
-		}
-	}
-	if !up {
-		allowed[l.pauseFlag("")] = true
-	}
-	if _, _, err := l.resumeOnly(allowed); err != nil {
+	if err := l.ReleaseStopped(stopped); err != nil {
 		fmt.Fprintf(os.Stderr, "NOTICE: lifting the drain's own stops: %v\n", err)
 	}
 }
@@ -569,7 +553,7 @@ func lifecycleBindings(extra ...cli.Binding) []cli.Binding {
 
 // lifecycleApply applies a stored plan of verb through the one apply path.
 func lifecycleApply(cmd *cobra.Command, c *Cell, verb, id string, after func(*Cell, *cellop.Result)) {
-	lc := c.lifecycle()
+	lc := c.lifecycleVerbs()
 	cellopApply(cmd, c, cellopVerb{
 		Verb:    verb,
 		Measure: func(_ *Cell, a cellop.Action) ([]cellop.Precondition, error) { return lc.measureAction(a) },
@@ -642,7 +626,7 @@ func pauseCmd() *cobra.Command {
 			lifecycleApply(cmd, c, "pause", v.String("apply"), nil)
 			return nil
 		}
-		lc := c.lifecycle()
+		lc := c.lifecycleVerbs()
 		r := cellop.NewResult("pause", c.Name, time.Now())
 		for _, a := range actions {
 			d, err := lc.runAction(a)
@@ -679,7 +663,7 @@ func resumeCmd() *cobra.Command {
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		v := resolve(set, nil)
 		c := lifecycleCell("resume", args)
-		lc := c.lifecycle()
+		lc := c.lifecycleVerbs()
 		actions := []cellop.Action{{ID: "resume", Cell: c.Name, Summary: "lift the stops pause set whose identity still matches"}}
 		foreign := cmd.Flags().Changed("foreign")
 		if foreign {
@@ -748,7 +732,7 @@ func drainCmd() *cobra.Command {
 		c := lifecycleCell("drain", args)
 		roles := args[1:]
 		checkRoles("drain", roles)
-		lc := c.lifecycle()
+		lc := c.lifecycleVerbs()
 		if cmd.Flags().Changed("apply") {
 			lifecycleApply(cmd, c, "drain", v.String("apply"), func(c *Cell, r *cellop.Result) {
 				if r.Outcome == cellop.OK {
@@ -764,7 +748,7 @@ func drainCmd() *cobra.Command {
 		if v.Bool("plan") {
 			var actions []cellop.Action
 			if v.Bool("now") {
-				claims, err := lc.probes.claims()
+				claims, err := lc.Claims()
 				if err != nil {
 					die("drain --plan: dispatch claims could not be read: %v", err)
 				}
@@ -827,7 +811,7 @@ func cmdDownRoles(cmd *cobra.Command, c *Cell, roles []string) {
 	}
 	cmd.Annotations[stateChanging] = "1"
 	gateStateChanging(cmd, append([]string{c.Name}, roles...))
-	lc := c.lifecycle()
+	lc := c.lifecycleVerbs()
 	var actions []cellop.Action
 	for _, role := range roles {
 		paused, err := lc.Paused(role)

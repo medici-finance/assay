@@ -12,6 +12,7 @@ import (
 
 	"github.com/medici-finance/assay/tools/desk/internal/cellcache"
 	"github.com/medici-finance/assay/tools/desk/internal/cellrunner"
+	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
 func (c *Cell) cachePolicy() (*cellcache.Policy, error) {
@@ -65,7 +66,7 @@ func (c *Cell) printCachePolicy() {
 	}
 	if p != nil {
 		b, _ := json.Marshal(p)
-		fmt.Printf("[go-cache] %s (logical bytes; checked before each managed launch and dispatch)\n", b)
+		fmt.Printf("[go-cache] %s (logical bytes; checked before each managed launch and dispatch)\n", deskkit.GraphicJSON(b))
 	}
 }
 
@@ -85,7 +86,7 @@ func (c *Cell) cacheAdmission() error {
 	}
 	r, err := cellcache.Prepare(*p)
 	b, _ := json.Marshal(r)
-	fmt.Fprintf(os.Stderr, "storage-admission %s\n", b)
+	fmt.Fprintf(os.Stderr, "storage-admission %s\n", deskkit.GraphicJSON(b))
 	return err
 }
 
@@ -190,7 +191,7 @@ func (c *Cell) cadenceCacheMaintenance(ctx context.Context) error {
 		r.Policy, r.Outcome, r.Reason = *p, "could-not-check", "cache maintenance did not complete"
 	}
 	b, _ := json.Marshal(r)
-	fmt.Fprintf(os.Stderr, "cadence-cache-maintenance %s\n", b)
+	fmt.Fprintf(os.Stderr, "cadence-cache-maintenance %s\n", deskkit.GraphicJSON(b))
 	return err
 }
 
@@ -229,7 +230,11 @@ func cmdCache(cell string, args []string) {
 	} else {
 		report, err = cellcache.Check(*p, args[0] == "status")
 	}
-	if e := json.NewEncoder(os.Stdout).Encode(report); e != nil {
+	b, e := json.Marshal(report)
+	if e == nil {
+		_, e = fmt.Printf("%s\n", deskkit.GraphicJSON(b))
+	}
+	if e != nil {
 		die("cache report: %v", e)
 	}
 	if err != nil {

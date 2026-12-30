@@ -125,6 +125,31 @@ personal namespace cannot host that fleet. Create (or use) a top-level **group**
 adopter project in it, then pass `--group` / `--project` as `group/project`. Moving a
 personal project into a group is a human GitLab act, not something the script infers.
 
+## 0.3 A GitLab behind a gateway that asks for a header
+
+Some gateways turn away every request that lacks a header with a key. Set it once, in your own
+global Git configuration, for the address of your GitLab only:
+
+```
+git config --global http.https://gitlab.example.com/.extraHeader "X-Gateway-Key: <key>"
+```
+
+Git, `cellctl`, `deskgitlab`, `deskfleet` and the other desk tools then send it to that https
+address and to no other. A house cell links your `~/.gitconfig`, so its desks send it too. The
+key is stored in that file as plain text.
+
+- Give the address of the whole host, with no path and no user name. Git also accepts
+  `https://gitlab.example.com/group/`, but the desk tools ignore it without a message.
+- Put it in `~/.gitconfig` itself: the desk tools do not follow an `include`.
+- If Git gets through and the desk tools do not, look for an old-style section such as
+  `[branch.main]` in that file. Git reads it, but the desk tools then skip the whole file.
+- `GIT_CONFIG_GLOBAL=/dev/null` hides the setting from Git, but not from the desk tools.
+- The desk tools ignore a header that says who is asking, such as `Authorization` or
+  `PRIVATE-TOKEN`. A desk acts as its own role only.
+- A peer cell refuses it, because it takes no HTTP header from Git configuration. Container
+  and Kubernetes cells do not get it.
+- CI jobs do not get it. A runner behind the same gateway needs its own way to GitLab.
+
 ## 1. Identity model
 
 GitLab has no App-manifest analog (no manifest flow, no per-resource permission matrix,
@@ -429,10 +454,12 @@ the default forge or refuses could-not-check — the symptom this key exists to 
 
 - **Required value shape.** A comma-separated list of `<owner>/<name>=gitlab` (or
   `=github`) entries — **full slug only**, a bare basename is refused. This key is held to
-  a stricter grammar than the display-only `ASSAY_REPO_ALIASES`: it chooses which minted
-  credential a write is performed as, so a malformed entry, an unrecognised forge value, or
-  a repo bound twice refuses the WHOLE roster rather than degrading one feature. Example,
-  for a single-project cell:
+  a stricter grammar than `ASSAY_REPO_ALIASES`, because it chooses which minted credential
+  a write is performed as. It is an extension key: a malformed entry, an unrecognised forge
+  value, or a repo bound twice does not refuse the roster. The desk tools drop **every**
+  binding in the value, so each repo resolves as if the key were unset, and only a component
+  that requires the key goes inactive. One bad entry therefore leaves a self-hosted GitLab
+  project without its forge. Example, for a single-project cell:
 
   ```
   ASSAY_REPO_FORGES=mygroup/myproject=gitlab

@@ -267,7 +267,8 @@ var acceptedSessionNames = []string{"demo-cell", "a_b", "my cell", "team/demo", 
 // whether the cell's file or the launching shell gives it, and by `set`, which writes nothing.
 func TestSessionNameRefused(t *testing.T) {
 	for _, name := range []string{"a:b", "a.b", `a\b`, `\a`, "$0", "$a", "a;", ";", `a\;`, "a#", "a##b", "#{pid}", "#(id)", "a#,b", "a#}b",
-		"#h", "#D", "#F", "#H", "#I", "#P", "#S", "#T", "#W", "/dev/pts/2", "/dev/ttys003", "pts/2", "ttys003"} {
+		"#h", "#D", "#F", "#H", "#I", "#P", "#S", "#T", "#W", "/dev/pts/2", "/dev/ttys003", "pts/2", "ttys003",
+		"tty1", "ttyS0", "ttyUSB0", "client-27992"} {
 		if sessionNameOK(name) {
 			t.Errorf("%q was taken", name)
 		}

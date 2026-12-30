@@ -60,6 +60,8 @@ EOF
 chmod 600 "$work/home/.config/assay/roster.env"
 printf '#!/usr/bin/env bash\nprintf "3.0.0 (scratch stub)\\n"\n' >"$work/bin/claude"
 chmod +x "$work/bin/claude"
+source "$(dirname "${BASH_SOURCE[0]}")/quiet-git.sh"
+quiet_git "$work"
 git init -q -b main "$work/repo"
 printf 'scratch input\n' >"$work/repo/README.md"
 git -C "$work/repo" add README.md

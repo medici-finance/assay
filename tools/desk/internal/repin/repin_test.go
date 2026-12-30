@@ -14,44 +14,44 @@ import (
 	"github.com/medici-finance/assay/gitcore/gittest"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	"github.com/medici-finance/assay/tools/desk/internal/releaseattest"
-	"github.com/medici-finance/assay/tools/desk/internal/repin/repintest"
+	"github.com/medici-finance/assay/tools/desk/internal/releaseattest/attesttest"
 )
 
-const source = repintest.Source
+const source = attesttest.Source
 
 func TestLatestRefuses(t *testing.T) {
-	page := func(asset, content string) func(*repintest.Web, string) {
-		return func(w *repintest.Web, tag string) { w.Pages[repintest.URL(tag, asset)] = content }
+	page := func(asset, content string) func(*attesttest.Web, string) {
+		return func(w *attesttest.Web, tag string) { w.Pages[attesttest.URL(tag, asset)] = content }
 	}
 	for name, c := range map[string]struct {
-		r    repintest.Release
+		r    attesttest.Release
 		want string
 	}{
-		"changed checksums": {repintest.Release{After: func(w *repintest.Web, tag string) {
-			w.Pages[repintest.URL(tag, deskkit.ChecksumsAsset)] += repintest.Hex("x") + "  extra\n"
+		"changed checksums": {attesttest.Release{After: func(w *attesttest.Web, tag string) {
+			w.Pages[attesttest.URL(tag, deskkit.ChecksumsAsset)] += attesttest.Hex("x") + "  extra\n"
 		}}, "attestation does not verify"},
-		"no attestation": {repintest.Release{After: func(w *repintest.Web, tag string) {
-			delete(w.Pages, repintest.URL(tag, deskkit.ChecksumsAsset+releaseattest.BundleAssetExt))
+		"no attestation": {attesttest.Release{After: func(w *attesttest.Web, tag string) {
+			delete(w.Pages, attesttest.URL(tag, deskkit.ChecksumsAsset+releaseattest.BundleAssetExt))
 		}}, "attestation could not be read"},
-		"no commit in it":           {repintest.Release{Commit: "main"}, "which commit and run"},
-		"a run elsewhere":           {repintest.Release{Run: "https://github.com/example/fork/actions/runs/1/attempts/1"}, "which commit and run"},
-		"changed list of images":    {repintest.Release{After: page(recordAsset, "{}")}, "is not the file that checksums.txt names"},
-		"another commit":            {repintest.Release{Commit: strings.Repeat("a", 40)}, "not this tag and the signed commit"},
-		"an asset twice":            {repintest.Release{Assets: []string{"a", "a"}}, "an asset twice"},
-		"an odd line":               {repintest.Release{Sums: func(s string) string { return "hello\n" + s }}, "a line that is not"},
-		"an image without a digest": {repintest.Release{Images: map[string]string{"runner": "ghcr.io/medici-finance/runner:v1.0.1"}}, "not by tag and digest"},
-		"an image of another tag":   {repintest.Release{Images: map[string]string{"runner": "ghcr.io/medici-finance/runner:v1.0.0@sha256:" + repintest.Hex("x")}}, "not by tag and digest"},
-		"an image elsewhere":        {repintest.Release{Images: map[string]string{"runner": "ghcr.io/other/runner:v1.0.1@sha256:" + repintest.Hex("x")}}, "not by tag and digest"},
+		"no commit in it":           {attesttest.Release{Commit: "main"}, "which commit and run"},
+		"a run elsewhere":           {attesttest.Release{Run: "https://github.com/example/fork/actions/runs/1/attempts/1"}, "which commit and run"},
+		"changed list of images":    {attesttest.Release{After: page(recordAsset, "{}")}, "is not the file that checksums.txt names"},
+		"another commit":            {attesttest.Release{Commit: strings.Repeat("a", 40)}, "not this tag and the signed commit"},
+		"an asset twice":            {attesttest.Release{Assets: []string{"a", "a"}}, "an asset twice"},
+		"an odd line":               {attesttest.Release{Sums: func(s string) string { return "hello\n" + s }}, "a line that is not"},
+		"an image without a digest": {attesttest.Release{Images: map[string]string{"runner": "ghcr.io/medici-finance/runner:v1.0.1"}}, "not by tag and digest"},
+		"an image of another tag":   {attesttest.Release{Images: map[string]string{"runner": "ghcr.io/medici-finance/runner:v1.0.0@sha256:" + attesttest.Hex("x")}}, "not by tag and digest"},
+		"an image elsewhere":        {attesttest.Release{Images: map[string]string{"runner": "ghcr.io/other/runner:v1.0.1@sha256:" + attesttest.Hex("x")}}, "not by tag and digest"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			c.r.Tag = "v1.0.1"
-			w := repintest.Publish(t, c.r)
+			w := attesttest.Publish(t, c.r)
 			if _, err := Latest(w.Get, w.Root); err == nil || !strings.Contains(err.Error(), c.want) {
 				t.Errorf("got %v, want %q", err, c.want)
 			}
 		})
 	}
-	w := repintest.Publish(t, repintest.Release{Tag: "v1.0.1"})
+	w := attesttest.Publish(t, attesttest.Release{Tag: "v1.0.1"})
 	if _, err := Latest(w.Get, releaseattest.Embedded()); err == nil {
 		t.Error("a release that somebody else signed was taken")
 	}
@@ -95,7 +95,7 @@ pull: {title: "Pin {new}", body: "From {old} to {new}, checksums {sums_sha256}, 
 
 // town is a repository that pins v1.0.0, a forge that holds it, and a release v1.0.1.
 type town struct {
-	*repintest.Web
+	*attesttest.Web
 	site      *Site
 	forge     *gittest.Fixture
 	state, by string
@@ -130,14 +130,14 @@ func newTown(t *testing.T, change func(files, record map[string]string)) *town {
 	t.Helper()
 	files := map[string]string{
 		RulesPath: testRules, "stamp": "1.0.2\n", "image": "old\n", "copy.sh": "echo v1.0.0\n", "measure": "set\n", "other": "1\n",
-		"pins":              "assay v1.0.0\ntool-linux v1.0.0 " + repintest.Hex("1") + "\ntool-darwin v1.0.0 " + repintest.Hex("2") + "\n",
+		"pins":              "assay v1.0.0\ntool-linux v1.0.0 " + attesttest.Hex("1") + "\ntool-darwin v1.0.0 " + attesttest.Hex("2") + "\n",
 		"reports/2026-1.md": "old report\n",
 	}
 	record := map[string]string{"reports/x-" + source[:12] + ".md": "VERDICT: PASS\n## Results\nall good\n", "runs/last/1": "one\n"}
 	if change != nil {
 		change(files, record)
 	}
-	tw := &town{Web: repintest.Publish(t, repintest.Release{Tag: "v1.0.1"}), forge: gittest.NewFixture(t), state: "success", by: "gate"}
+	tw := &town{Web: attesttest.Publish(t, attesttest.Release{Tag: "v1.0.1"}), forge: gittest.NewFixture(t), state: "success", by: "gate"}
 	git(t, tw.forge, "branch", "-M", "main")
 	put(t, tw.forge, files, "base")
 	git(t, tw.forge, "checkout", "-q", "-b", "smoke/"+source[:12])
@@ -181,8 +181,8 @@ func TestMakeThenCheck(t *testing.T) {
 	}
 	recordAt := git(t, tw.forge, "rev-parse", "smoke/"+source[:12])
 	for p, want := range map[string]string{
-		"pins":              "assay v1.0.1\ntool-linux v1.0.1 " + repintest.Hex("tool-linuxv1.0.1") + "\ntool-darwin v1.0.1 " + repintest.Hex("tool-darwinv1.0.1") + "\n# v1.0.0 to v1.0.1, run 4711\n",
-		"image":             "ghcr.io/medici-finance/runner:v1.0.1@sha256:" + repintest.Hex("runnerv1.0.1") + " sha256:" + repintest.Hex("runnerv1.0.1") + "\n",
+		"pins":              "assay v1.0.1\ntool-linux v1.0.1 " + attesttest.Hex("tool-linuxv1.0.1") + "\ntool-darwin v1.0.1 " + attesttest.Hex("tool-darwinv1.0.1") + "\n# v1.0.0 to v1.0.1, run 4711\n",
+		"image":             "ghcr.io/medici-finance/runner:v1.0.1@sha256:" + attesttest.Hex("runnerv1.0.1") + " sha256:" + attesttest.Hex("runnerv1.0.1") + "\n",
 		"copy.sh":           "echo v1.0.1\n",
 		"notes/v1.0.1.md":   source + " " + rel.Time.Format("2006-01-02") + "\n",
 		"runs/last/1":       "one\n",
@@ -291,7 +291,7 @@ func TestMakeKeepsBracesOfTheOldFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, err := tw.site.Repo.FileAt(c.Head, "pins"); err != nil || !strings.Contains(got, "\nnote v1.0.1 {new} {password} $1 ${1} $1 "+repintest.Hex("tool-linuxv1.0.1")+"\n") {
+	if got, err := tw.site.Repo.FileAt(c.Head, "pins"); err != nil || !strings.Contains(got, "\nnote v1.0.1 {new} {password} $1 ${1} $1 "+attesttest.Hex("tool-linuxv1.0.1")+"\n") {
 		t.Errorf("%q, %v", got, err)
 	}
 }
@@ -307,7 +307,7 @@ func TestCheckRefusesEveryChange(t *testing.T) {
 	}
 	for name, e := range map[string]edit{
 		"one more file":       add(map[string]string{"evil.sh": "x\n"}),
-		"another digest":      add(map[string]string{"image": "ghcr.io/medici-finance/runner:v1.0.1@sha256:" + repintest.Hex("evil") + "\n"}),
+		"another digest":      add(map[string]string{"image": "ghcr.io/medici-finance/runner:v1.0.1@sha256:" + attesttest.Hex("evil") + "\n"}),
 		"other rules":         add(map[string]string{RulesPath: strings.Replace(testRules, "count: 2", "count: 3", 1)}),
 		"another message":     run("commit", "-q", "--amend", "-m", "other"),
 		"another author":      run("commit", "-q", "--amend", "--no-edit", "--author", "a <a@example.test>"),
@@ -346,7 +346,7 @@ func TestCheckRefusesEveryChange(t *testing.T) {
 			t.Fatal(err)
 		}
 		tw.open(t, c.Head)
-		tw.Web = repintest.Publish(t, repintest.Release{Tag: "v1.0.2"})
+		tw.Web = attesttest.Publish(t, attesttest.Release{Tag: "v1.0.2"})
 		tw.site.Get, tw.site.Root = tw.Get, tw.Root
 		if _, err := tw.site.Check(5, c.Head); err == nil {
 			t.Error("it was still taken")
@@ -381,8 +381,8 @@ func TestMakeRefuses(t *testing.T) {
 		"a newer pin":              {change: file("pins", "assay v1.0.10\n"), is: ErrDone},
 		"no pin":                   {change: file("pins", "nothing\n"), want: "nowhere instead of once"},
 		"two pins":                 {change: file("pins", "assay v1.0.0\nassay v1.0.0\n"), want: "more than once"},
-		"one line fewer":           {change: file("pins", "assay v1.0.0\ntool-linux v1.0.0 "+repintest.Hex("1")+"\n"), want: "stands there 1 times instead of 2"},
-		"an unknown asset":         {change: file("pins", "assay v1.0.0\ntool-linux v1.0.0 "+repintest.Hex("1")+"\ntool-plan9 v1.0.0 "+repintest.Hex("2")+"\n"), want: `has no asset "tool-plan9"`},
+		"one line fewer":           {change: file("pins", "assay v1.0.0\ntool-linux v1.0.0 "+attesttest.Hex("1")+"\n"), want: "stands there 1 times instead of 2"},
+		"an unknown asset":         {change: file("pins", "assay v1.0.0\ntool-linux v1.0.0 "+attesttest.Hex("1")+"\ntool-plan9 v1.0.0 "+attesttest.Hex("2")+"\n"), want: `has no asset "tool-plan9"`},
 		"a new file that is there": {change: file("notes/v1.0.1.md", "x\n"), want: "is there already"},
 		"no record": {spoil: func(tw *town) {
 			if _, err := tw.forge.Git("branch", "-D", "smoke/"+source[:12]); err != nil {
@@ -492,12 +492,12 @@ func TestOwnRulesFit(t *testing.T) {
 	images, assets := map[string]string{}, []string{}
 	all := strings.Join(slices.Collect(maps.Values(files)), "\n")
 	for _, m := range regexp.MustCompile(`ghcr\.io/medici-finance/((?:assay/)?([a-z-]+)):v`).FindAllStringSubmatch(all, -1) {
-		images[m[2]] = "ghcr.io/medici-finance/" + m[1] + ":" + next + "@sha256:" + repintest.Hex(m[2])
+		images[m[2]] = "ghcr.io/medici-finance/" + m[1] + ":" + next + "@sha256:" + attesttest.Hex(m[2])
 	}
 	for _, m := range regexp.MustCompile(`(?m)^    [a-z0-9-]+: +(\S+) +v\S+ +[0-9a-f]{64}$`).FindAllStringSubmatch(files[rules.Pinned.Path], -1) {
 		assets = append(assets, m[1])
 	}
-	w := repintest.Publish(t, repintest.Release{Tag: next, Images: images, Assets: assets})
+	w := attesttest.Publish(t, attesttest.Release{Tag: next, Images: images, Assets: assets})
 	rel, err := Latest(w.Get, w.Root)
 	if err != nil {
 		t.Fatal(err)

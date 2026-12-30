@@ -128,3 +128,24 @@ func TestLabelsFollowTheNextPage(t *testing.T) {
 		}
 	}
 }
+
+func TestHTTPTransportSendsTheGatewayHeader(t *testing.T) {
+	var got string
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.Header.Get("X-Key")
+		_, _ = w.Write([]byte("[]"))
+	}))
+	defer srv.Close()
+	file := filepath.Join(t.TempDir(), "config")
+	if err := os.WriteFile(file, []byte("[http \""+srv.URL+"/\"]\n\textraHeader = X-Key: k\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", file)
+	tr, err := NewHTTPTransport("gitlab", srv.URL, srv.Client(), "s3cret-example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tr.Do("GET", "/labels", nil); err != nil || got != "k" {
+		t.Fatalf("the server got %q, error %v", got, err)
+	}
+}

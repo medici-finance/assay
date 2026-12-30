@@ -296,7 +296,7 @@ var UnresolvedArgv = []Allowance{
 			"compiled local fixture. It launches no model session and is not a forge CLI.",
 	},
 	{
-		Key: "cmd/cellctl/cycle.go::Cell.cycleRestart::<unresolved>",
+		Key: "cmd/cellctl/lifecycle.go::interimLifecycle.Restart::<unresolved>",
 		Reason: "`cellctl cycle` re-executes cellctl itself (os.Executable()) as `up <cell> --role <role> " +
 			"--no-attach --json` to reopen a role window the way up does. argv[0] is this binary's own " +
 			"path, not a forge CLI; the child inherits the caller's environment and mints nothing beyond " +

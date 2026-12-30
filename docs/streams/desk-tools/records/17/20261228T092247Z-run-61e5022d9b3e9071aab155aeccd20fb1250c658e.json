@@ -1,0 +1,36 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "desk-tools/17",
+  "at": "2026-12-28T09:22:47Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "09b206ccb8ddbac2892b5cd3043d7b43f63c662d",
+  "basis": "recorded",
+  "run": {
+    "tree": "268bbf35f8f4e1e92be902a2b3f05514f7422568",
+    "checks": [
+      {
+        "id": "F2",
+        "hash": "51dcf2f8e37ccd11a0b36328436209e137af06c1",
+        "result": "pass",
+        "answer": {
+          "asked": "9362e54e91aa4cd4e6131260056dff579362399e",
+          "path": "tools/desk/cmd/deskboard/publicauthorgate_test.go",
+          "lines": "88-91",
+          "reason": "Planted alone in a copy: authorTrusted := true at cmd/deskboard/board.go:1982. The command of check 4 then exits 1: \"publicauthorgate_test.go:90: an arbitrary fork author on a public repo must still be quarantined - the gate is ALIGNED, not removed\", --- FAIL: TestUnlistedAuthorStillQuarantined. Fault taken out: exit 0, ok."
+        }
+      }
+    ],
+    "started": "2026-12-28T09:22:47Z",
+    "verdict": "pass",
+    "tool": "statusgen v1.0.110",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}

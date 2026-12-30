@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/medici-finance/assay/statusgen/briefdoc"
+	"github.com/medici-finance/assay/statusgen/needs"
 	"github.com/medici-finance/assay/tools/desk/internal/verifycmd"
 )
 
@@ -96,7 +97,7 @@ func lastLine(out string) string {
 // one-line evidence record and ok=true only when every step positively holds.
 func countAdditionsOnly(repoRoot string, row verifyRow) (evidence string, ok bool) {
 	rel, ok := briefRel(repoRoot, row.BriefPath)
-	if !ok {
+	if !ok || needs.RunsScript(row.Command) { // what a script counts, its command does not name
 		return "", false
 	}
 	// The brief's lines are blamed at HEAD, so the file on disk must be HEAD's, and the

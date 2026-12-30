@@ -874,13 +874,13 @@
     {
       "name": "a refusal prints the name of a cache entry with its control characters",
       "file": "internal/cellcache/partial.go",
-      "old": "deskkit.DisplayPath(clip(",
+      "old": "deskkit.GraphicText(clip(",
       "new": "(clip("
     },
     {
       "name": "a refusal strips only what the board lines strip, not C1 and bidi characters",
       "file": "internal/cellcache/partial.go",
-      "old": "deskkit.DisplayPath(clip(",
+      "old": "deskkit.GraphicText(clip(",
       "new": "deskkit.StripControl(clip("
     },
     {
@@ -906,6 +906,30 @@
       "file": "internal/cellcache/partial.go",
       "old": "+r.Omitted[\"failures\"]",
       "new": ""
+    },
+    {
+      "name": "the name of a refused cache entry has no marks around it",
+      "file": "internal/cellcache/platform_unix.go",
+      "old": "cache entry %q\", st.Name())",
+      "new": "cache entry %s\", st.Name())"
+    },
+    {
+      "name": "a report shows DEL, C1 and bidi characters as they are",
+      "file": "internal/deskkit/graphic.go",
+      "old": "case strconv.IsGraphic(r) || r == '\\n'",
+      "new": "case strconv.IsGraphic(r) || r >= 0x7f || r == '\\n'"
+    },
+    {
+      "name": "cellctl cache prints its report as encoding/json writes it",
+      "file": "cmd/cellctl/cache.go",
+      "old": "_, e = fmt.Printf(\"%s\\n\", deskkit.GraphicJSON(b))",
+      "new": "_, e = fmt.Printf(\"%s\\n\", b)"
+    },
+    {
+      "name": "the dispatch prints its admission as encoding/json writes it",
+      "file": "cmd/deskdispatch/storage.go",
+      "old": "storage-admission %s\\n\", deskkit.GraphicJSON(b))",
+      "new": "storage-admission %s\\n\", b)"
     }
   ]
 }

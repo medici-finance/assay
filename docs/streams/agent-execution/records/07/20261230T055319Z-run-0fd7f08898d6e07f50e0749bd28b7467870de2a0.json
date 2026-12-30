@@ -1,0 +1,68 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "agent-execution/07",
+  "at": "2026-12-30T05:53:19Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "3c4dc3597983e73c3594682f92303059e5d2e57b",
+  "basis": "recorded",
+  "run": {
+    "tree": "d6d4c08680b3a5a7ca7bdaff8e9e0e945322a29a",
+    "checks": [
+      {
+        "id": "1",
+        "hash": "4d072004bdb24dbd6cf88633f6fe9a8655aa6698",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "2",
+        "hash": "2710ab01e249038483bb702a609661187a88554c",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "3",
+        "hash": "e33593edafaf95ecb5234a80b32a2c18114664da",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "4",
+        "hash": "5751f7e696aa818417cff86ab7c8367333e675bd",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:fa8c33f662be64b76f69d7e897a8d7085fc0857c6e218c1413adc07e8e4dacb4",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "F2",
+        "hash": "89c0b840d8ff11c3254d6326ba3a7b7d53a055ec",
+        "result": "pass",
+        "answer": {
+          "asked": "b7e0e741fe3dbb5bfec97f646a882eeb4a8d9825",
+          "path": "loopadmin/testdata/mutations.json",
+          "lines": "2067-2108",
+          "reason": "Planted alone in a throwaway copy, each fault made its check exit 1; taken out, exit 0. harnessrefinement_test.go: check 1 line 111 Compose(c-policy edits) = \u003cnil\u003e, want ErrProtected; check 2 line 221 Read(evaluator/expected/h1) = \u003cnil\u003e, want ErrForbiddenRead; check 3 line 323 RunTrial: arm totals do not sum to the ledger total (with that sum check off too, line 333: executor runs = 6, want 15)."
+        }
+      }
+    ],
+    "started": "2026-12-30T05:52:39Z",
+    "verdict": "pass",
+    "tool": "statusgen v1.0.111",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}

@@ -34,7 +34,7 @@ func storageAdmission(dry bool, root string) error {
 	}
 	r, err := cellcache.Admit(*p, dry)
 	b, _ := json.Marshal(r)
-	fmt.Fprintf(os.Stderr, "storage-admission %s\n", b)
+	fmt.Fprintf(os.Stderr, "storage-admission %s\n", deskkit.GraphicJSON(b))
 	if err != nil {
 		return deskkit.Unverifiable(err.Error(), err)
 	}
@@ -65,7 +65,7 @@ func storageVolumes(root string, floor uint64, dry bool, measure func(string) (u
 			report.Outcome = "storage-deferred"
 		}
 		b, _ := json.Marshal(report)
-		fmt.Fprintf(os.Stderr, "storage-volume %s\n", b)
+		fmt.Fprintf(os.Stderr, "storage-volume %s\n", deskkit.GraphicJSON(b))
 		if err != nil {
 			return deskkit.Unverifiable("storage-deferred: cannot measure available space at "+path, err)
 		}

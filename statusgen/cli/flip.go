@@ -167,7 +167,7 @@ func alsoChanged(t *tree.Tree, id fact.ID, known map[int]bool) []*tree.Commit {
 
 func (c *Call) inRun(t *tree.Tree, m *tree.Commit, runs []*fact.Event) string {
 	for _, r := range runs {
-		if _, err := c.git(t.Root, "merge-base", "--is-ancestor", m.Hash, r.Commit); err != nil {
+		if c.within(t.Root, m.Hash, r.Commit) != nil {
 			return "NOT shown to be in the commit that was checked"
 		}
 	}
