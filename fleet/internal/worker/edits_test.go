@@ -3,6 +3,7 @@
 package worker
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -68,6 +69,139 @@ func TestWhatAChangeLeavesOut(t *testing.T) {
 		}
 		if e, err := w.edits(t.Context(), from, from); err != nil || len(e.changed) != 0 {
 			t.Errorf("no change: %+v %v", e, err)
+		}
+	}
+}
+
+// The same in a repository of several modules, none of them at the top. An ordinary change of a go.mod asks for nothing, whatever other
+// modules are like, and what go cannot list is said.
+func TestWhatAChangeLeavesOutOfOneOfSeveralModules(t *testing.T) {
+	mod := func(name, more string) string { return "module example.com/" + name + "\n\ngo 1.25\n" + more }
+	all := map[string]string{
+		"svc/go.mod": mod("svc", ""), "svc/a.go": "package svc\n", "svc/api/a.go": "package api\n", "svc/api/a_test.go": "package api\n",
+		"lib/go.mod": mod("lib", ""), "lib/a.go": "package lib\n", "lib/in/a.go": "package in\n",
+		"old/go.mod": "not one\n", "old/a.go": "package old\n",
+	}
+	with := func(more map[string]string) map[string]string {
+		m := maps.Clone(all)
+		maps.Copy(m, more)
+		return m
+	}
+	const takes, silent = `The change takes packages out of what the checks test with "./...": `, "go does not say which packages"
+	work := "go 1.25\n\nuse (\n\t./svc\n\t./lib\n)\n"
+	fine := map[string]string{"old/go.mod": mod("old", "")}
+	for name, k := range map[string]struct {
+		was, is map[string]string
+		want    string
+	}{
+		"a requirement":                {nil, map[string]string{"svc/go.mod": mod("svc", "require example.com/none v1.2.3\n"), "svc/a.go": "package svc\n\nimport _ \"example.com/none\"\n"}, ""},
+		"a new module":                 {nil, map[string]string{"new/go.mod": mod("new", ""), "new/a.go": "package new\n"}, ""},
+		"a package is deleted":         {nil, map[string]string{"svc/go.mod": mod("svc", "// x\n"), "svc/api/a.go": "", "svc/api/a_test.go": ""}, ""},
+		"a module is deleted":          {nil, map[string]string{"svc/go.mod": "", "svc/a.go": "", "svc/api/a.go": "", "svc/api/a_test.go": ""}, ""},
+		"one that failed is put right": {nil, map[string]string{"lib/go.mod": mod("lib", "// x\n"), "old/a.go": "package old // x\n"}, ""},
+		"an ignore line":               {nil, map[string]string{"svc/go.mod": mod("svc", "ignore ./api\n")}, takes + "svc/api."},
+		"everything ignored":           {nil, map[string]string{"lib/go.mod": mod("lib", "ignore ./in\n"), "svc/go.mod": mod("svc", "ignore ./api\n")}, takes + "lib/in, svc/api."},
+		"a module in a module":         {nil, map[string]string{"svc/api/go.mod": mod("api", "")}, takes + "svc/api."},
+		"no module any more":           {nil, map[string]string{"svc/go.mod": ""}, takes + "svc, svc/api."},
+		"it cannot be read now":        {nil, map[string]string{"svc/go.mod": "neither\n"}, silent + ` "./..." means in svc,`},
+		"it could not be read before":  {nil, map[string]string{"old/go.mod": mod("old", "")}, silent + ` "./..." means in old,`},
+		"a workspace of all":           {fine, map[string]string{"go.work": "go 1.25\n\nuse (\n\t./svc\n\t./lib\n\t./old\n)\n"}, ""},
+		"a workspace without one":      {fine, map[string]string{"go.work": work}, takes + "old."},
+		"less in the workspace":        {map[string]string{"go.work": work}, map[string]string{"go.work": "go 1.25\n\nuse ./svc\n"}, takes + "lib, lib/in."},
+		"an ignore line in one":        {map[string]string{"go.work": work}, map[string]string{"svc/go.mod": mod("svc", "ignore ./api\n")}, takes + "svc/api."},
+		"a requirement in one":         {map[string]string{"go.work": work}, map[string]string{"svc/go.mod": mod("svc", "require example.com/none v1.2.3\n")}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := newController(t, "check")
+			src := filepath.Join(t.TempDir(), "src")
+			run(t, "", "git", "clone", "-q", c.repo, src)
+			run(t, c.repo, "git", "config", "receive.denyCurrentBranch", "ignore")
+			commit := func(files map[string]string) string {
+				for n, text := range files {
+					if text == "" {
+						_ = os.Remove(filepath.Join(src, n))
+						continue
+					}
+					_ = os.MkdirAll(filepath.Dir(filepath.Join(src, n)), 0o755)
+					if err := os.WriteFile(filepath.Join(src, n), []byte(text), 0o644); err != nil {
+						t.Fatal(err)
+					}
+				}
+				run(t, src, "git", "add", "-A")
+				run(t, src, "git", "commit", "-qm", "x")
+				return run(t, src, "git", "rev-parse", "HEAD")
+			}
+			from := commit(with(k.was))
+			c.spec.Base, c.spec.Subject = from, commit(k.is)
+			run(t, src, "git", "push", "-q", "--force", c.repo, "HEAD:"+c.spec.SubjectRef, from+":refs/heads/main")
+			w := inside(t, c)
+			if err := w.checkout(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			e, err := w.edits(t.Context(), from, c.spec.Subject)
+			if err != nil || (e.leavesOut == "") != (k.want == "") || !strings.Contains(e.leavesOut, k.want) {
+				t.Errorf("%q %v", e.leavesOut, err)
+			}
+			if err := w.atSubject(t.Context()); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+}
+
+// A changed program that nobody could look into is named. Data of any size, and a file that is gone or new, are nothing to ask about.
+func TestWhatWasNotLookedInto(t *testing.T) {
+	c := newController(t, "check")
+	src := filepath.Join(t.TempDir(), "src")
+	run(t, "", "git", "clone", "-q", c.repo, src)
+	run(t, c.repo, "git", "config", "receive.denyCurrentBranch", "ignore")
+	put := func(n, text string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(src, n), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	commit := func() string {
+		run(t, src, "git", "add", "-A")
+		run(t, src, "git", "commit", "-qm", "x")
+		return run(t, src, "git", "rev-parse", "HEAD")
+	}
+	long := strings.Repeat("x = 1\n", plantBytes/6+1)
+	put("gone.py", "x = 1\n")
+	put("small.py", "x = 1\n")
+	put("shrunk.py", long)
+	from := commit()
+	_ = os.Remove(filepath.Join(src, "gone.py"))
+	put("small.py", "x = 2\n")
+	put("new.py", "x = 2\n")
+	put("data.json", long)
+	put("notes", long)
+	plain := commit()
+	put("shrunk.py", "x = 1\n")
+	put("long.py", long)
+	put("tool", "#!/usr/bin/env python3\n"+long)
+	c.spec.Base, c.spec.Subject = from, commit()
+	run(t, src, "git", "push", "-q", "--force", c.repo, "HEAD:"+c.spec.SubjectRef, from+":refs/heads/main")
+	w := inside(t, c)
+	if err := w.checkout(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []struct {
+		from, to string
+		want     []string
+	}{
+		{from, plain, nil},
+		{from, c.spec.Subject, []string{"too large to be looked into: long.py, shrunk.py, tool."}},
+		{strings.Repeat("0", 40), plain, []string{"git gave an error or there was no time: ", "small.py"}},
+	} {
+		w.spec.Subject, w.spec.Old = k.to, &api.Old{Parent: k.from}
+		var err error
+		if w.mine, err = w.edits(t.Context(), from, k.to); err != nil {
+			t.Fatal(err)
+		}
+		why := strings.Join(w.hidden(t.Context(), nil, nil), " ")
+		if (why == "") != (k.want == nil) || slices.ContainsFunc(k.want, func(s string) bool { return !strings.Contains(why, s) }) {
+			t.Errorf("%s..%s: %q", k.from, k.to, why)
 		}
 	}
 }

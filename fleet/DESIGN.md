@@ -21,7 +21,8 @@ Inside a worker pod, code under test is kept from the token and from later check
 * `fleet worker` is PID 1, without capabilities and closed to ptrace and `/proc` reads; it refuses to start otherwise
   (`FLEET_WORKER_ALLOW_UNSAFE=1` is for tests). No init or shell may be put in front of it. The root file system is read-only.
 * Every check gets a new checkout with all history and `origin/main`, made from the fetched pack (held only as an open file of the
-  worker, and hashed again each time), and its own HOME, TMPDIR and GOCACHE. Everything the last one could write is deleted and every process killed first. A
+  worker, and hashed again each time), and its own HOME, TMPDIR and GOCACHE. Everything the last one could write is deleted and every process killed first, and so is what
+  the worker's user has in System V shared memory, semaphores and message queues and in POSIX message queues (those only where `/dev/mqueue` is mounted, as container runtimes do). A
   check therefore cannot use a file that an earlier one built.
 * An outside agent (`FLEET_AGENT_CMD`) gets `model_token`, which is good for model calls only, never the attempt token.
 
@@ -35,6 +36,9 @@ shipped (`internal/worker/claude.go`), and its connection goes, encrypted from e
 * **The login is in the worker.** The code that a build or a review runs there works as the same user and can read it. A check never gets it,
   because checks run code that nobody has read yet, and need no model. Work that contains the login as it is written is not sent on. A job that means
   harm could still send it, or your code, to an account of its own at Anthropic, as that is the one address that is open.
+* **The verdict of a review comes from Claude Code, and what the review runs works as the same user.** Nothing in the pod keeps the two apart. So the text of a
+  review is only as good as the code under review lets it be. The same holds for Codex and for an outside agent (`FLEET_AGENT_CMD`), and a fresh home for each run would not change it. With the fleet's own agent (a model key) the answers of the
+  model come to the worker itself, which that code cannot reach; it can then only mislead the model by what it prints. The checks run elsewhere, without a login, and do not depend on a review.
 * The tunnel leads to `api.anthropic.com:443` and nowhere else. It opens for a live build or review only, and is cut within about 2 seconds of a
   stop or the end of the attempt. The network policy stays as it is.
 * **The daily budget holds less exactly.** Each run may use what is left of the day, and Claude Code stops itself there. It counts at list prices, which
@@ -146,8 +150,9 @@ test fails for a route that is not in its list. Adding one: a line there and a l
      brief names and that is itself such work stays, and a named old test raises the question only when it finds a wrong value, not when it
      lacks the new case or no longer fits the new names. An edit of an old test or helper that the brief does not name always asks.
    The owner also looks at a new symbolic link; when all checks only compare files that the change wrote (`brief.OwnFiles`); when `./...` no longer
-   means a package that it meant before; when the program asks whether it is being tested, a new remark switches a check off, or new tests
-   are run by no check (`hidden.go`); when a failing test counts as passed because it is marked as still to do; and when a command that is
+   means a package that it meant before, which go is asked wherever a `go.mod` or `go.work` that the change touches counts, or when go cannot say
+   that (`edits.go`); when the program asks whether it is being tested, a new remark switches a check off, or new tests
+   are run by no check (`hidden.go`), or when a changed program file is over 1 MB or cannot be read, so that nobody looked for these; when a failing test counts as passed because it is marked as still to do; and when a command that is
    meant to refuse crashed.
    What none of this sees is left to the review, whose instructions name it, and to the owner for as long as `merge_mode` is `approve`: an
    answer written into the program for the tested case, a wrong expectation in a new test, a check that is right only today or only sometimes, a program

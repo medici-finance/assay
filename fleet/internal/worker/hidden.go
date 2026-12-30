@@ -2,9 +2,11 @@ package worker
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -27,18 +29,30 @@ var (
 )
 
 // hidden says what the change does so that the checks do not see the work as it is: a program that asks whether it is being tested, a remark
-// that switches a check off, and new tests that no check runs.
+// that switches a check off, and new tests that no check runs. It also says which program files it could not look at.
 func (w *worker) hidden(ctx context.Context, checks []api.Check, took map[string]time.Duration) (why []string) {
 	var remarks, tests []source
-	var knows []string
+	var knows, large, unread []string
 	what := ""
 	for _, p := range w.mine.changed {
-		text, there := w.committed(ctx, w.spec.Subject, p)
+		text, there, err := w.committed(ctx, w.spec.Subject, p)
 		ext := languageOf(p, text)
-		if !there || ext == "" {
+		if err == nil && (!there || ext == "") {
 			continue
 		}
-		was, _ := w.committed(ctx, w.spec.Old.Parent, p)
+		was := ""
+		if err == nil {
+			was, _, err = w.committed(ctx, w.spec.Old.Parent, p)
+		}
+		if errors.Is(err, errLarge) {
+			if ext != "" { // data may be as large as it likes
+				large = append(large, p)
+			}
+			continue
+		} else if err != nil {
+			unread = append(unread, p)
+			continue
+		}
 		old := map[string]bool{}
 		for _, l := range strings.Split(was, "\n") {
 			old[strings.TrimSpace(l)] = true
@@ -74,6 +88,14 @@ func (w *worker) hidden(ctx context.Context, checks []api.Check, took map[string
 	if len(knows) > 0 {
 		why = append(why, short(knows, 4)+" asks whether it is being tested ("+what+"), so what the checks see need not be what it does elsewhere.")
 	}
+	for _, l := range []struct {
+		files []string
+		what  string
+	}{{large, "too large to be looked into"}, {unread, "not read, because git gave an error or there was no time"}} {
+		if len(l.files) > 0 {
+			why = append(why, "Changed and "+l.what+": "+short(l.files, 4)+". So nobody knows whether something there keeps the checks from seeing the work as it is.")
+		}
+	}
 	r := planter{w: w, took: took, marks: map[string]bool{}}
 	if len(remarks) > 0 {
 		for _, c := range checks {
@@ -102,12 +124,31 @@ func (w *worker) hidden(ctx context.Context, checks []api.Check, took map[string
 	return why
 }
 
-func (w *worker) committed(ctx context.Context, commit, name string) (string, bool) {
-	text, err := w.git(ctx, nil, "show", commit+":"+name)
-	if err != nil || len(text) > plantBytes {
-		return "", false
+var errLarge = errors.New("the file is too large")
+
+// committed gives the text of a file in a commit. there is false when the commit has no such file. Of one that is too large only the first
+// bytes come, with errLarge.
+func (w *worker) committed(ctx context.Context, commit, name string) (text string, there bool, err error) {
+	entry, err := w.git(ctx, nil, "ls-tree", "-l", commit, "--", name)
+	if err != nil {
+		return "", false, err
 	}
-	return text + "\n", true
+	f := strings.Fields(entry) // mode, type, object, size, name
+	if len(f) < 4 || f[1] != "blob" {
+		return "", false, nil
+	}
+	if size, err := strconv.Atoi(f[3]); err != nil {
+		return "", true, err
+	} else if size > plantBytes {
+		res, err := w.procs.run(ctx, command{dir: w.repo, env: w.childEnv(), timeout: time.Minute, apart: true,
+			argv: []string{"bash", "-c", `git cat-file blob "$1" | head -c 300`, "bash", f[2]}})
+		if err != nil {
+			return "", true, err
+		}
+		return string(res.stdout), true, errLarge
+	}
+	text, err = w.git(ctx, nil, "cat-file", "blob", f[2])
+	return text + "\n", true, err
 }
 
 // markTests makes a test file tell when one of its tests runs and is not skipped. false: it is not known how.
