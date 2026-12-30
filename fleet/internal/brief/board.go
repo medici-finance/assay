@@ -391,7 +391,8 @@ func circles(jobs []Job) {
 
 // mayHold: d, read as a folder, may have something of the risk path p in it, or lies in p itself. Nothing in a name says whether it is a folder.
 func mayHold(d, p string) bool {
-	ds, ps := strings.Split(strings.Trim(d, "/"), "/"), strings.Split(strings.Trim(p, "/"), "/")
+	split := func(s string) []string { return strings.Split(strings.Trim(strings.ToLower(s), "/"), "/") }
+	ds, ps := split(d), split(p)
 	for i := range min(len(ds), len(ps)) {
 		if ok, err := path.Match(ds[i], ps[i]); !ok && err == nil && !strings.ContainsAny(ps[i], "*?[") {
 			return false

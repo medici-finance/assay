@@ -9,11 +9,19 @@ import (
 
 // A low-risk change stays inside the files that its brief names, whatever kind of file it is, and off the risk paths.
 func TestNotLow(t *testing.T) {
-	const front = "---\nbrief: a/1\nfiles: [a.go, docs/, k8s/]\n---\n# B\n"
+	const front = "---\nbrief: a/1\nfiles: [a.go, docs/, k8s/, topology.yaml, .claude/, CLAUDE.md]\n---\n# B\n"
 	for changed, want := range map[string]string{
 		"a.go":                          "",
 		"a.go docs/x.md":                "",
 		"k8s/app/service.yaml":          "",
+		"topology.yaml":                 "it changes topology.yaml, which says how work here is done or judged.",
+		"docs/AGENTS.md":                "it changes docs/AGENTS.md, which says how work here is done or judged.",
+		".claude/settings.json":         "it changes .claude/settings.json, which says how work here is done or judged.",
+		"CLAUDE.md":                     "it changes CLAUDE.md, which says how work here is done or judged.",
+		"docs/agents.md.txt":            "",
+		"docs/topology.yaml":            "",
+		"k8s/app/RBAC.yaml":             "it changes k8s/app/RBAC.yaml, which is a risk path.",
+		"docs/Inner/x.md":               "it changes docs/Inner/x.md, which is a risk path.",
 		"docs/inner2/x.md":              "",
 		"docs/inner/x.md":               "it changes docs/inner/x.md, which is a risk path.",
 		"b.go":                          "does not name: b.go.",

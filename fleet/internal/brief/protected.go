@@ -24,7 +24,7 @@ func Protected(p string) string {
 	switch {
 	case clean == "" || strings.Contains("/"+p+"/", "/../"):
 		return "a path that cannot be read"
-	case in(".github"):
+	case in(".github"), in(".gitlab"), in(".gitea"), in(".forgejo"), in(".circleci"), in(".buildkite"), in("ci/staged-workflows"), otherCI.MatchString(clean):
 		return "continuous integration"
 	case in(".claude/guardrails"), in("tools/skillslint"):
 		return "a guardrail"
@@ -164,6 +164,13 @@ func Judges(text string, changed, existing []string, checks []api.Check) (restor
 	return restore, drop
 }
 
+var (
+	otherCI = regexp.MustCompile(`^(\.gitlab-ci[^/]*\.ya?ml|jenkinsfile[^/]*|azure-pipelines[^/]*\.ya?ml|bitbucket-pipelines\.ya?ml|\.travis\.yml|\.drone\.ya?ml|\.woodpecker[^/]*(/.*)?)$`)
+	// steers are the files that say what is a risk, what an agent is told, and what a build is made of. A person looks before they land, but the
+	// work on them need not wait: they do nothing before that.
+	steers = regexp.MustCompile(`^(topology\.yaml|\.assay-surfaces)$|(^|/)(claude(\.local)?\.md|agents(\.override)?\.md|\.gitmodules|go\.work)$|(^|/)\.(claude|codex)/`)
+)
+
 // NotLow says why a change is no low-risk one, "" when it is: it touches a file that its brief does not name, or a risk path. What else makes
 // a job more than that is known from its brief (Board.Jobs) or holds it at once (CheckPaths, Undeclared). own are the risk paths of the
 // repository itself, see RiskPaths: they are looked at here too, whatever the brief called the files.
@@ -174,11 +181,16 @@ func NotLow(text string, changed, own []string) string {
 	} else if len(out) > 0 {
 		why = append(why, "it changes files that its brief does not name: "+some(out))
 	}
-	risk := slices.DeleteFunc(slices.Clone(changed), func(p string) bool {
-		return !slices.ContainsFunc(riskpath.Union(riskpath.Base(), own), func(r string) bool { return riskpath.Match(r, p) })
-	})
-	if len(risk) > 0 {
-		why = append(why, "it changes "+some(risk)+", which is a risk path")
+	of := func(is func(p string) bool) string {
+		return some(slices.DeleteFunc(slices.Clone(changed), func(p string) bool { return !is(strings.ToLower(p)) }))
+	}
+	if l := of(func(p string) bool {
+		return slices.ContainsFunc(riskpath.Union(riskpath.Base(), own), func(r string) bool { return riskpath.Match(strings.ToLower(r), p) })
+	}); l != "" {
+		why = append(why, "it changes "+l+", which is a risk path")
+	}
+	if l := of(steers.MatchString); l != "" {
+		why = append(why, "it changes "+l+", which says how work here is done or judged")
 	}
 	if len(why) == 0 {
 		return ""

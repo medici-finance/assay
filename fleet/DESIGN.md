@@ -187,7 +187,8 @@ as "no":
   name may be that of a folder. If `topology.yaml` cannot be read, nothing is low risk.
 * The change stays inside the files that the brief names, whatever kind of file it is, and off all of these risk paths, as they are
   where the work began and on `main` when it is done (`brief.NotLow`). It touches no
-  protected path (`brief.CheckPaths`) and makes no links.
+  protected path (`brief.CheckPaths`) and makes no links. It leaves alone what says how work is done or judged: `topology.yaml`, `CLAUDE.md`,
+  `AGENTS.md`, `go.work` and their like.
 * The brief has not changed on `main` since work started. With `intake=off` nobody looks at that, as nobody looks for new briefs.
 * The checks noticed wrong results, and nothing else in the next section was found that the owner has to look at.
 * The reviewer approved exactly this commit, that approval is posted, and all checks passed on the candidate that lands.
