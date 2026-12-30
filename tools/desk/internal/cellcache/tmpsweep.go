@@ -1,8 +1,12 @@
 package cellcache
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
+	"math/rand/v2"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -36,8 +40,10 @@ func (p Policy) consumerDirs() []string {
 // whoever created it, so the bound is the oldest live record's lifetime and
 // the report says so. HeldCount and HeldBytes total them: the recorded report
 // keeps only the first few of each list (see Report.bounded). Reason is set
-// when the sweep could not run or refused a directory: it is could-not-check for
-// what it names, never a clean result.
+// when the sweep could not run, refused a directory or stopped early: it is
+// could-not-check for what it names, never a clean result. Unreached counts the
+// entries a pass that stopped early did not look at, and Condemned the
+// directories set aside for removal that are still there.
 type TmpSweep struct {
 	Removed      []string `json:"removed,omitempty"`
 	RemovedBytes int64    `json:"removed_bytes"`
@@ -45,6 +51,8 @@ type TmpSweep struct {
 	Held         []string `json:"held,omitempty"`
 	HeldCount    int      `json:"held_count"`
 	HeldBytes    int64    `json:"held_bytes"`
+	Unreached    int      `json:"unreached,omitempty"`
+	Condemned    int      `json:"condemned,omitempty"`
 	Reason       string   `json:"reason,omitempty"`
 	Other        TmpOther `json:"other"`
 }
@@ -65,8 +73,23 @@ type TmpOther struct {
 	Refused      int   `json:"refused"`
 }
 
-// sweepTmp removes the directories under tmp/ that no live consumer can hold. It runs under the root's custody lock, which is also the
-// lock every consumer enrolls under, so the set of active records it reads
+// condemnedPrefix names a directory the sweep has set aside for removal: its
+// proof was made under custody, and only the removal is left to do.
+const condemnedPrefix = "cellcache-removing-"
+
+// tmpSweepFor bounds one pass over tmp/, checked between directories, and
+// tmpBatchFor how long a directory found removable waits for the lock.
+// Package variables only as test seams.
+var (
+	tmpSweepFor = 30 * time.Second
+	tmpBatchFor = time.Second
+)
+
+// sweepTmp removes the directories under tmp/ that no live consumer can hold.
+// It is called with the root's custody lock held and gives it up: walking and
+// removing leftovers takes as long as there are leftovers, and every launch
+// needs the lock. Only the decision is made under it (condemn): the lock is the
+// one every consumer enrolls under, so the set of active records read there
 // cannot change while it decides.
 //
 // Liveness, proved rather than guessed. cmd/go creates a build's work
@@ -86,14 +109,24 @@ type TmpOther struct {
 // directory and every member, walked through the verified root — changed
 // within the policy's build trim age. That covers a GOTMPDIR user the records
 // cannot see (a shell that copied the variables), and keeps a live build's
-// directory well clear of the cut.
+// directory well clear of the cut. A wipe with no live record waives the age,
+// as it does for build/ and mod/, and never the proof.
+//
+// A condemned directory is renamed under the lock, so a consumer that enrolls
+// afterwards cannot meet it under its old name, half removed or whole; it is
+// removed after the lock is let go. One left behind by a killed pass keeps its
+// condemned name and the next pass finishes it.
 //
 // Custody is the trim's: every member must pass checkEntry before anything is
 // removed, a bad member refuses that one directory (named in Reason), and
 // removal goes through removeTree. A directory its owner removes during the
 // pass is neither kept nor refused (vanished). A refusal never fails the pass: tmp/ is
 // outside the byte budget and must not hold admission hostage.
-func (m *manager) sweepTmp(now time.Time, dry bool) *TmpSweep {
+//
+// A directory that is held or refused is walked again on every pass, so a pass
+// has a time limit and takes the directories in random order: whatever stays
+// cannot keep a later pass from the rest. A wipe has no limit.
+func (m *manager) sweepTmp(now time.Time, dry, wipe bool) *TmpSweep {
 	if !m.p.GoTmp {
 		return nil
 	}
@@ -110,78 +143,210 @@ func (m *manager) sweepTmp(now time.Time, dry bool) *TmpSweep {
 	if err = checkEntry(st, m.dev); err != nil || !st.IsDir() {
 		return &TmpSweep{Reason: "could-not-check: invalid managed GOTMPDIR"}
 	}
-	ageCut := now.Add(-m.p.BuildAge())
-	cut, holder, err := m.tmpCut(ageCut)
-	if err != nil {
+	s := &tmpSweeper{m: m, dry: dry, res: &TmpSweep{}, ageCut: now.Add(-m.p.BuildAge())}
+	if wipe {
+		active, err := m.active()
+		if err != nil {
+			return &TmpSweep{Reason: "could-not-check: consumer records: " + err.Error()}
+		}
+		if len(active) == 0 {
+			s.ageCut = now
+		}
+	}
+	if s.cut, s.holder, err = m.tmpCut(s.ageCut); err != nil {
 		return &TmpSweep{Reason: "could-not-check: consumer records: " + err.Error()}
 	}
 	names, err := m.subdirNames(tmpDir)
 	if err != nil {
 		return &TmpSweep{Reason: "could-not-check: " + err.Error()}
 	}
-	res := &TmpSweep{}
-	var refused []string
-	keep := func(other bool) {
-		if other {
-			res.Other.Kept++
-		} else {
-			res.Kept++
+	m.dropCustody()
+	rand.Shuffle(len(names), func(i, j int) { names[i], names[j] = names[j], names[i] })
+	s.run(names, wipe)
+	return s.res
+}
+
+// tmpSweeper is one pass of sweepTmp after it gave up custody.
+type tmpSweeper struct {
+	m       *manager
+	dry     bool
+	res     *TmpSweep
+	ageCut  time.Time
+	cut     time.Time
+	holder  string
+	batch   []idleDir
+	refused []string
+	stopped string
+}
+
+func (s *tmpSweeper) run(names []string, wipe bool) {
+	began := time.Now()
+	var oldest time.Time // when the batch's first directory was found removable
+	for i, name := range names {
+		if s.stopped == "" && !wipe && time.Since(began) >= tmpSweepFor {
+			s.stopped = fmt.Sprintf("stopped after %s", tmpSweepFor)
 		}
-	}
-	refuse := func(name string, other bool, err error) {
-		if m.vanished(tmpDir+"/"+name, err) {
-			return
+		if s.stopped != "" {
+			s.res.Unreached = len(names) - i
+			break
 		}
-		keep(other)
-		if other {
-			// One example, not a list: see TmpOther.
-			if res.Other.Refused++; res.Other.Refused > 1 {
-				return
+		if strings.HasPrefix(name, condemnedPrefix) {
+			if s.dry {
+				s.res.Condemned++
+			} else {
+				s.discard(name, name, true)
 			}
+			continue
 		}
-		refused = append(refused, fmt.Sprintf("%s: %v", name, err))
-	}
-	for _, name := range names {
-		other := !strings.HasPrefix(name, goBuildPrefix)
-		path := tmpDir + "/" + name
-		size, newest, removable, err := m.idleWorkDir(path, ageCut, other)
+		d, removable, err := s.m.idleWorkDir(name, s.ageCut)
 		switch {
 		case err != nil:
-			refuse(name, other, err)
+			s.refuse(name, d.other, err)
 			continue
 		case !removable:
-			keep(other)
+			s.keep(d.other)
 			continue
-		case !newest.Before(cut):
-			keep(other)
-			if other {
-				res.Other.Held++
-				res.Other.HeldBytes += size
-				continue
-			}
-			res.HeldCount++
-			res.HeldBytes += size
-			res.Held = append(res.Held, fmt.Sprintf("%s: past the %s build trim age, but last changed after active record %s enrolled; kept until it is released", name, m.p.BuildAge(), holder))
+		case !d.newest.Before(s.cut):
+			s.hold(d)
+			continue
+		case s.dry:
+			s.removed(d)
 			continue
 		}
-		if !dry {
-			if err := m.removeTree(path); err != nil {
-				refuse(name, other, fmt.Errorf("remove: %w", err))
-				continue
-			}
+		if len(s.batch) == 0 {
+			oldest = time.Now()
 		}
-		if other {
-			res.Other.Removed++
-			res.Other.RemovedBytes += size
-			continue
+		s.batch = append(s.batch, d)
+		if time.Since(oldest) >= tmpBatchFor {
+			s.condemn()
 		}
-		res.Removed = append(res.Removed, name)
-		res.RemovedBytes += size
 	}
-	if len(refused) > 0 {
-		res.Reason = "could-not-check: refused " + strings.Join(refused, "; ")
+	s.condemn()
+	slices.Sort(s.res.Removed)
+	slices.Sort(s.res.Held)
+	var why []string
+	if len(s.refused) > 0 {
+		slices.Sort(s.refused)
+		why = append(why, "refused "+strings.Join(s.refused, "; "))
 	}
-	return res
+	if s.stopped != "" {
+		why = append(why, fmt.Sprintf("%s, %d entries not looked at; the next pass goes on", s.stopped, s.res.Unreached))
+	}
+	if len(why) > 0 {
+		s.res.Reason = "could-not-check: " + strings.Join(why, "; ")
+	}
+}
+
+// condemn takes custody, proves every directory of the batch again and renames
+// the ones that still pass, then lets custody go and removes them. The records
+// are read anew, so a consumer that enrolled since the walk counts. The walk is
+// not repeated under the lock: the directory must be the one that was walked,
+// with the times it had then.
+func (s *tmpSweeper) condemn() {
+	batch := s.batch
+	s.batch = nil
+	if len(batch) == 0 {
+		return
+	}
+	m := s.m
+	err := m.takeCustody()
+	if err == nil {
+		s.cut, s.holder, err = m.tmpCut(s.ageCut)
+	}
+	if err != nil {
+		m.dropCustody()
+		s.stopped = "custody not proven: " + err.Error()
+		for _, d := range batch {
+			s.keep(d.other)
+		}
+		return
+	}
+	type condemned struct {
+		idleDir
+		as string
+	}
+	var gone []condemned
+	for _, d := range batch {
+		same, err := m.unchanged(d)
+		switch {
+		case err != nil:
+			s.refuse(d.name, d.other, err)
+			continue
+		case !same:
+			s.keep(d.other)
+			continue
+		case !d.newest.Before(s.cut):
+			s.hold(d)
+			continue
+		}
+		as := fmt.Sprintf("%s%016x", condemnedPrefix, rand.Uint64())
+		if err := m.r.Rename(tmpDir+"/"+d.name, tmpDir+"/"+as); err != nil {
+			s.refuse(d.name, d.other, fmt.Errorf("set aside: %w", err))
+			continue
+		}
+		gone = append(gone, condemned{d, as})
+	}
+	m.dropCustody()
+	for _, d := range gone {
+		if s.discard(d.as, d.name, d.other) {
+			s.removed(d.idleDir)
+		}
+	}
+}
+
+// discard removes the condemned directory as, reported under name. Another
+// pass may be removing it too: a member that is gone is that pass's work.
+func (s *tmpSweeper) discard(as, name string, other bool) bool {
+	if err := s.m.remove(tmpDir + "/" + as); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		s.res.Condemned++
+		s.refuse(name, other, fmt.Errorf("remove: %w", err))
+		return false
+	}
+	return true
+}
+
+func (s *tmpSweeper) keep(other bool) {
+	if other {
+		s.res.Other.Kept++
+	} else {
+		s.res.Kept++
+	}
+}
+
+func (s *tmpSweeper) refuse(name string, other bool, err error) {
+	if s.m.vanished(tmpDir+"/"+name, err) {
+		return
+	}
+	s.keep(other)
+	if other {
+		// One example, not a list: see TmpOther.
+		if s.res.Other.Refused++; s.res.Other.Refused > 1 {
+			return
+		}
+	}
+	s.refused = append(s.refused, fmt.Sprintf("%s: %v", name, err))
+}
+
+func (s *tmpSweeper) hold(d idleDir) {
+	s.keep(d.other)
+	if d.other {
+		s.res.Other.Held++
+		s.res.Other.HeldBytes += d.size
+		return
+	}
+	s.res.HeldCount++
+	s.res.HeldBytes += d.size
+	s.res.Held = append(s.res.Held, fmt.Sprintf("%s: past the %s build trim age, but last changed after active record %s enrolled; kept until it is released", d.name, s.m.p.BuildAge(), s.holder))
+}
+
+func (s *tmpSweeper) removed(d idleDir) {
+	if d.other {
+		s.res.Other.Removed++
+		s.res.Other.RemovedBytes += d.size
+		return
+	}
+	s.res.Removed = append(s.res.Removed, d.name)
+	s.res.RemovedBytes += d.size
 }
 
 // tmpCut is the time before which a work directory may go: ageCut (now less
@@ -221,37 +386,68 @@ func (m *manager) tmpCut(ageCut time.Time) (time.Time, string, error) {
 	return cut, holder, nil
 }
 
-// idleWorkDir reports whether the work directory at path is past the build
-// trim age: a directory whose own modification time and every member's are
-// before ageCut, every member passing checkEntry (verifiedTreeSize, the
-// trim's custody walk). It returns the directory's logical size and its
-// newest member time, which the caller compares with the records' cut. With
-// byChange the directory's own inode change time counts as a member time.
-func (m *manager) idleWorkDir(path string, ageCut time.Time, byChange bool) (int64, time.Time, bool, error) {
-	st, err := m.r.Lstat(path)
-	if err != nil {
-		return 0, time.Time{}, false, err
+// idleDir is a directory under tmp/ as the walk of it found it: the
+// directory's own state before the walk, its logical size, and the newest time
+// in it, which the caller compares with the records' cut. other marks one that
+// cmd/go did not name; its own inode change time counts in newest.
+type idleDir struct {
+	name   string
+	other  bool
+	st     os.FileInfo
+	size   int64
+	newest time.Time
+}
+
+// idleWorkDir reports whether the work directory name is past the build trim
+// age: a directory whose own modification time and every member's are before
+// ageCut, every member passing checkEntry (verifiedTreeSize, the trim's custody
+// walk).
+func (m *manager) idleWorkDir(name string, ageCut time.Time) (idleDir, bool, error) {
+	path := tmpDir + "/" + name
+	d := idleDir{name: name, other: !strings.HasPrefix(name, goBuildPrefix)}
+	var err error
+	if d.st, err = m.r.Lstat(path); err != nil {
+		return d, false, err
 	}
-	if err = checkEntry(st, m.dev); err != nil || !st.IsDir() {
-		return 0, time.Time{}, false, fmt.Errorf("not an owned directory")
+	if err = checkEntry(d.st, m.dev); err != nil || !d.st.IsDir() {
+		return d, false, fmt.Errorf("not an owned directory")
 	}
-	if !st.ModTime().Before(ageCut) {
-		return 0, st.ModTime(), false, nil
+	if !d.st.ModTime().Before(ageCut) {
+		return d, false, nil
 	}
-	total, newest, err := m.verifiedTreeSize(path)
-	if err != nil {
-		return 0, time.Time{}, false, err
+	if d.size, d.newest, err = m.verifiedTreeSize(path); err != nil {
+		return d, false, err
 	}
-	if byChange {
+	if d.other {
 		changed, err := changeTime(m.r, path)
 		if err != nil {
-			return 0, time.Time{}, false, err
+			return d, false, err
 		}
-		if changed.After(newest) {
-			newest = changed
+		if changed.After(d.newest) {
+			d.newest = changed
 		}
 	}
-	return total, newest, newest.Before(ageCut), nil
+	return d, d.newest.Before(ageCut), nil
+}
+
+// unchanged reports whether d's name still leads to the directory that was
+// walked, with the times it had then.
+func (m *manager) unchanged(d idleDir) (bool, error) {
+	path := tmpDir + "/" + d.name
+	st, err := m.r.Lstat(path)
+	if err != nil {
+		return false, err
+	}
+	if !os.SameFile(st, d.st) || !st.ModTime().Equal(d.st.ModTime()) {
+		return false, nil
+	}
+	if d.other {
+		changed, err := changeTime(m.r, path)
+		if err != nil || changed.After(d.newest) {
+			return false, err
+		}
+	}
+	return true, nil
 }
 
 // sweepTmpLocked is sweepTmp for the lock-free maintenance path: it takes
@@ -277,5 +473,5 @@ func sweepTmpLocked(p Policy, now time.Time) *TmpSweep {
 		}
 		m.scanLimit = limit
 	}
-	return m.sweepTmp(now, false)
+	return m.sweepTmp(now, false, false)
 }
