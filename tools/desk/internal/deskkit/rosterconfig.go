@@ -170,7 +170,7 @@ const (
 	// names and product buckets that used to be hardwired into the boards'
 	// switches live HERE instead. `repo` matches either a full `owner/name` slug
 	// or a bare basename (last path segment). An empty short or product keeps the
-	// generic default for THAT facet (e.g. `repo=:ledger` overrides only the
+	// generic default for THAT facet (e.g. `repo=:lambda` overrides only the
 	// product). It is display-only — no security decision reads it — but a
 	// malformed entry REFUSES the whole configuration like any other roster error,
 	// so broken config never silently mis-groups.
