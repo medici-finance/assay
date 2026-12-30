@@ -16,6 +16,8 @@ gate-why: >-
   cost, is the driver's call. `irreversible: no`: the hold is a reader change a revert removes.
 decision-trigger: creation
 issues: [8008]
+decision-issue: 9613
+ruling: "https://github.com/medici-finance/assay/issues/9613#issuecomment-7978608608"
 schema: brief-v2
 version: 1
 authored: 2026-12-01 by statusgen newbrief
@@ -67,7 +69,7 @@ checks:
     run: '(cd statusgen && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -timeout 900s -v -run ''^TestStartHoldEligibility$'' ./board > "$out" && grep -F -- "--- PASS: TestStartHoldEligibility " "$out")'
     expect:
       - {kind: exit, op: ==, value: "0"}
-    text: 'PASS line printed. The world of the test has the forge read. A todo brief that needs a design is held, absent from Next-up and named once with its owner when it has no `design:`, when its record has no approval, when a person took the approval back, and (as could-not-check) when the thread of the ruling was not read. A brief whose landed record is approved, a brief authored on or before the cutover, and a brief without risk are offered. The same brief at in-progress keeps its place in the queue, with the reason shown as advisory'
+    text: 'PASS line printed. The world of the test has the forge read. A todo brief that needs a design is held, absent from Next-up and named once with its owner when it has no `design:`, when its `design:` names a record that does not exist, when its record has no approval, when the ruling of its record names only the brief although that record has landed, when a person took the approval back, and (as could-not-check) when the thread of the ruling was not read. A brief whose landed record has a ruling that names the record, a brief authored on or before the cutover, and a brief without risk are offered. The same brief at in-progress keeps its place in the queue, with the reason shown as advisory'
   - id: "2"
     class: ci
     run: '(cd tools/desk && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -timeout 900s -v -run ''^TestDispatchHoldsNoDesign$'' ./cmd/deskdispatch/ > "$out" && grep -F -- "--- PASS: TestDispatchHoldsNoDesign " "$out")'
@@ -127,13 +129,13 @@ checks:
     run: '(cd statusgen && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -timeout 900s -v -run ''^TestStartHoldOffline$'' ./board > "$out" && grep -F -- "--- PASS: TestStartHoldOffline " "$out")'
     expect:
       - {kind: exit, op: ==, value: "0"}
-    text: 'PASS line printed. Without the forge, a brief whose landed design record is approved is offered and carries one advisory reason that says whether the approval was taken back was not read; a brief with no `design:`, and one whose record nobody approved, are held as with the forge'
+    text: 'PASS line printed. Without the forge, a brief whose landed design record is approved is offered and carries one advisory reason that says two things were not read: whether the ruling names the record, and whether the approval was taken back; a brief with no `design:`, and one whose record nobody approved, are held as with the forge'
   - id: "10"
     class: ci
     run: '(cd statusgen && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -timeout 900s -v -run ''^TestRulingNamesTheRecord$'' ./gate > "$out" && grep -F -- "--- PASS: TestRulingNamesTheRecord " "$out")'
     expect:
       - {kind: exit, op: ==, value: "0"}
-    text: 'PASS line printed. A new design record whose ruling comment names only a brief that cites it is refused, and the refusal quotes the words to write. A comment that names the `DR-` id is accepted with no `Ruling-Subject:` line and also with one for a brief that cites the record. A record that landed before the change, with a ruling that names only the brief, still counts'
+    text: 'PASS line printed. A new design record whose ruling comment names only a brief that cites it is refused, and the refusal quotes the words to write. A comment that names the `DR-` id is accepted with no `Ruling-Subject:` line and also with one for a brief that cites the record. In the lint of a pull request, a record that landed before the change with a ruling that names only the brief is not judged again; the same record does not count at the start of a brief'
   - id: "11"
     class: ci
     tags: [flow]
@@ -178,7 +180,12 @@ facts (3c4dc35979, 30 December 2026):
   `{ref, type, reason, state, owner}`. A reason with a new code is not printed until it is added there.
 - `ruledBy` in `statusgen/gate/linked.go` accepts a design record's ruling that names only a brief that
   cites the record. That is wider than spec/registers-v1.md section 7.5, condition 5, and than the
-  decided text below. A record that has landed is not judged by it again.
+  decided text below. A record that has landed is not judged by it again, so today the start of a
+  brief would pass on such a ruling.
+- Of the 10 open briefs whose record was approved, 4 rest on a ruling that does not name the record:
+  desktools-v2/75, /76 and /77 and forge-neutral/56, all on DR-forge-library. None of them can start
+  today for other reasons. One comment of the driver that names DR-forge-library, linked as the
+  `ruling:` of that record, frees all four.
 - `deskdispatch` runs `statusgen --eligibility --consumer-receipts --forge --json` in
   `runConsumerReceiptEligibility` (`receiptpickup.go`), for a fresh worker dispatch and only in a
   tree that declares handoffs. That one subprocess call is an audited entry of the guard list.
@@ -195,7 +202,7 @@ change itself, so work started by hand is still caught before it merges (check 3
 design-fit:
   owner: statusgen/gate (what an approved design and a ruling are); statusgen/board and deskdispatch only ask
   contract: none — the semantic-owner index has no row for it; spec/lifecycle-v1.md section 4.4 is the rule
-  retires: ["a design record's ruling that names only the brief, for records that have not landed"]
+  retires: ["a design record's ruling that names only the brief: at the start for every record, in the lint for records that have not landed"]
   weight: "verbs 0, flags 0, refusals +1 (dispatch: design not approved), reason codes +1, rule-text lines about +10"
   why-add: "section 4.4 binds a move that never happens in practice, so today nothing holds the start; a second judge in deskkit was considered and left out"
 
@@ -271,10 +278,12 @@ This tightens a gate for every adopter, so it waits for a ruling.
   fails other briefs.
 - A run without the forge is not a failed read. It holds what the tree alone shows to be missing,
   and takes a landed, approved record and a well-formed ruling link at their word, with an advisory
-  reason. Otherwise every gated brief leaves the queue on such a run, the approved ones too.
+  reason that says what was not read. Otherwise every gated brief leaves the queue on such a run, the approved ones too.
 - Approval means a design record whose `ruling:` comment names its `DR-<slug>`
-  (spec/registers-v1.md section 7.5, condition 5) and is written by a person. Records that landed
-  before this change keep the judgment they landed with.
+  (spec/registers-v1.md section 7.5, condition 5) and is written by a person. At the start of a brief
+  this holds for every record, landed or not: the ruling makes no exception. Only the lint of a pull
+  request leaves a landed record as it was judged when it landed (section 7.5), so that no merged
+  record turns red.
 - Add no back-fill duty for already-delivered held rows (medici-finance/assay#5145, option A).
 - Isolated branch and draft PR. Stop at `implemented`; a different identity verifies.
 - If anything is unclear or contradicts repo state: report NEEDS_CONTEXT, do not guess.
@@ -283,7 +292,8 @@ This tightens a gate for every adopter, so it waits for a ruling.
 
 1. **Ask the gate.** In `statusgen/gate/approval.go`, add one exported method that answers for the
    start of a brief: the design judgment always, and the ruling judgment only for a `gate: human`
-   brief with a `decision-issue:`. Return the two apart, so that a reader can tell which is missing.
+   brief with a `decision-issue:`. For the design it reads the ruling comment of the record also when
+   the record has landed, by the rule of step 4 (`decided`, not only `takenBack`). Return the two apart, so that a reader can tell which is missing.
    `Ruled` and its other callers stay as they are.
 2. **Hold in the queue.** In `decide`, add those reasons to an open brief under one new code, with
    the edge type `design` or `ruling`, the record or decision issue as the reference, and the
@@ -299,9 +309,11 @@ This tightens a gate for every adopter, so it waits for a ruling.
    Ignore a hold of type `ruling`: `BriefDecisionWait` keeps that question. Resume (`--pr`), review and
    verify dispatches are not held.
 4. **Name the record.** In `ruledBy`, stop accepting a comment that names only a brief that cites
-   the record. A comment that names the `DR-` id counts with or without a `Ruling-Subject:` line. Leave
-   the path of a landed record alone. Run the lint of this repository before and after: no record
-   that landed may turn red.
+   the record. A comment that names the `DR-` id counts with or without a `Ruling-Subject:` line. In the
+   lint, leave the path of a landed record alone. `decided` also reads the link of a citing brief for a
+   record without its own, so compare the lint and the queue of this repository before and after: no
+   record that landed may turn red, and the only briefs with an approved record that the queue with
+   the forge newly holds are those whose ruling does not name it.
 5. **Prove the finish.** Add the test of check 3. Expect no change of `transitions.go`; if a path
    turns out not to be judged, report NEEDS_CONTEXT with the path.
 6. Add the tests of the other checks, with a seam that switches each new condition off for check 4,
@@ -327,6 +339,7 @@ so a selector that matches nothing fails the check.
 - No brief authored on or before the section 4.4 cutover is held by the change.
 - On this repository, Next-up without the forge still offers each brief whose landed design record
   is approved, if nothing else holds it.
+- With the forge, no brief is offered or dispatched on a ruling that does not name its design record.
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item
