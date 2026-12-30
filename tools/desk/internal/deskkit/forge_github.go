@@ -83,6 +83,9 @@ type GitHubForge struct {
 	// elapsed time; production leaves both nil (time.Now / time.Sleep).
 	now   func() time.Time
 	sleep func(time.Duration)
+
+	// ignoreEnv is for a service, which has nobody to read what GH_DEBUG asks for.
+	ignoreEnv bool
 }
 
 var _ Forge = (*GitHubForge)(nil)
@@ -125,8 +128,10 @@ func (g *GitHubForge) restClient() (*ghapi.RESTClient, error) {
 	rc, err := ghapi.NewRESTClient(ghapi.ClientOptions{
 		Host:      host,
 		AuthToken: g.Token,
-		Transport: capForgeBodies(sameItemTransport{observedTransport(countRoundTrips(transport), g.Observer, "provider", false)}),
-		Timeout:   g.requestTimeout(),
+		// go-gh writes every request to stderr when GH_DEBUG is set.
+		LogIgnoreEnv: g.ignoreEnv,
+		Transport:    capForgeBodies(sameItemTransport{observedTransport(countRoundTrips(transport), g.Observer, "provider", false)}),
+		Timeout:      g.requestTimeout(),
 	})
 	if err != nil {
 		return nil, Unverifiable("cannot build go-gh REST client", err)
@@ -380,13 +385,19 @@ type ghPullWire struct {
 		Repo *ghPullRepoWire `json:"repo"`
 	} `json:"base"`
 	HTMLURL   string `json:"html_url"`
+	CreatedAt string `json:"created_at"`
 	UpdatedAt string `json:"updated_at"`
 	MergedAt  string `json:"merged_at"`
 	Merged    bool   `json:"merged"`
 	// MergeCommitSHA is GitHub's `merge_commit_sha`, which on an OPEN pull names a TEST-merge
 	// commit no merge produced; ghPullFromWire keeps it only when Merged is true.
 	MergeCommitSHA string `json:"merge_commit_sha"`
-	Labels         []struct {
+	MergedBy       *struct {
+		Login string `json:"login"`
+		ID    int64  `json:"id"`
+		Type  string `json:"type"`
+	} `json:"merged_by"`
+	Labels []struct {
 		Name string `json:"name"`
 	} `json:"labels"`
 	// Mergeable is GitHub's THREE-state answer rendered as a JSON tri-state: true, false,
@@ -647,7 +658,12 @@ func ghPullFromWire(w ghPullWire) *PullRequest {
 	for _, l := range w.Labels {
 		labels = append(labels, l.Name)
 	}
+	var mergedBy *Account
+	if w.Merged && w.MergedBy != nil {
+		mergedBy = &Account{Login: w.MergedBy.Login, ID: w.MergedBy.ID, Type: w.MergedBy.Type}
+	}
 	return &PullRequest{
+		MergedBy:     mergedBy,
 		Number:       w.Number,
 		State:        w.State,
 		Draft:        w.Draft,
@@ -657,6 +673,7 @@ func ghPullFromWire(w ghPullWire) *PullRequest {
 		ChangedFiles: w.ChangedFiles,
 		Author:       Account{Login: w.User.Login, ID: w.User.ID},
 		HeadSHA:      w.Head.SHA,
+		CreatedAt:    w.CreatedAt,
 		UpdatedAt:    w.UpdatedAt,
 		MergedAt:     w.MergedAt,
 		Merged:       w.Merged,
@@ -930,7 +947,7 @@ const ghOpenChangeRowsQuery = `query($owner:String!,$name:String!,$first:Int!,$a
 // added the base branch (baseRefName), the fork facts (isCrossRepository, headRepository) and
 // the author with its kind and numeric id (the Actor interface carries no databaseId, so the id
 // is read through the concrete-type fragments) — still no rollup.
-const ghListChangesQuery = `query($owner:String!,$name:String!,$first:Int!,$after:String,$states:[PullRequestState!],$head:String){repository(owner:$owner,name:$name){pullRequests(states:$states,headRefName:$head,first:$first,after:$after,orderBy:{field:UPDATED_AT,direction:DESC}){pageInfo{hasNextPage endCursor} nodes{number state headRefOid headRefName baseRefName title body mergedAt updatedAt isCrossRepository headRepository{nameWithOwner} author{login __typename ...on User{databaseId} ...on Bot{databaseId}}}}}}`
+const ghListChangesQuery = `query($owner:String!,$name:String!,$first:Int!,$after:String,$states:[PullRequestState!],$head:String){repository(owner:$owner,name:$name){pullRequests(states:$states,headRefName:$head,first:$first,after:$after,orderBy:{field:UPDATED_AT,direction:DESC}){pageInfo{hasNextPage endCursor} nodes{number state headRefOid headRefName baseRefName title body mergedAt mergeCommit{oid} updatedAt isCrossRepository headRepository{nameWithOwner} author{login __typename ...on User{databaseId} ...on Bot{databaseId}}}}}}`
 
 // ghReviewQueueReviewsSel is the ONE selection ReviewQueueSnapshot adds to the open-changes
 // read. It is held as its own constant so a test can prove the snapshot query is EXACTLY
@@ -1330,6 +1347,9 @@ type ghListChangeNode struct {
 	Body        string `json:"body"`
 	MergedAt    string `json:"mergedAt"`
 	UpdatedAt   string `json:"updatedAt"`
+	MergeCommit *struct {
+		Oid string `json:"oid"`
+	} `json:"mergeCommit"`
 	// Pointers so a null stays distinguishable from false / absent.
 	IsCrossRepository *bool `json:"isCrossRepository"`
 	HeadRepository    *struct {
@@ -1429,6 +1449,9 @@ func (g *GitHubForge) ListChanges(repo ForgeRepo, states ChangeStates) (*ChangeL
 		}
 		if n.HeadRepository != nil {
 			ref.HeadRepo = n.HeadRepository.NameWithOwner
+		}
+		if n.MergeCommit != nil && ref.State == "MERGED" {
+			ref.MergeCommitSHA = n.MergeCommit.Oid
 		}
 		out.Changes = append(out.Changes, ref)
 	}
@@ -2204,7 +2227,7 @@ func (g *GitHubForge) labelTimeline(repo ForgeRepo, number int) ([]LabelEvent, b
 	return out, false, nil
 }
 
-// ghCommentsQuery reads a change's comments with the two properties REST does not carry: the
+// ghChangeCommentsWalkQuery reads a change's comments with the two properties REST does not carry: the
 // GraphQL node id an edit targets, and `isMinimized`. A minimised (hidden/collapsed) comment
 // must never be picked up and edited — it was hidden deliberately — and REST's issue-comments
 // listing has no field for that state at all, so this read is GraphQL by necessity rather
@@ -2219,36 +2242,11 @@ func (g *GitHubForge) labelTimeline(repo ForgeRepo, number int) ([]LabelEvent, b
 // every call (#747). This is the same fold `ghOpenChangesQuery`
 // already applies to a PR/review author.
 //
-// `first: 100` is the same bound the call site it replaces used, and the same stated
-// residual for ListComments: a change with more than 100 comments is read as its first 100,
-// never silently re-ordered. ListCommentsTyped does NOT carry that residual — it walks the
-// change thread with ghChangeCommentsWalkQuery.
-const ghCommentsQuery = `query($owner:String!, $name:String!, $number:Int!) {
-  repository(owner: $owner, name: $name) {
-    pullRequest(number: $number) {
-      comments(first: 100) {
-        nodes {
-          id
-          databaseId
-          body
-          isMinimized
-          createdAt
-          url
-          author { login __typename ... on User { databaseId } ... on Bot { databaseId } ... on Organization { databaseId } ... on Mannequin { databaseId } }
-        }
-      }
-    }
-  }
-}`
-
-// ghChangeCommentsWalkQuery is ghCommentsQuery with the walk: a `pageInfo` and an `$after`
-// cursor, the node selection identical plus `updatedAt` (forge-neutral brief 33 Task 2.8: every
-// query ListCommentsTyped walks selects the update time; ListComments' golden-pinned first-100
-// query does not, so its comments carry an EMPTY UpdatedAt — could-not-check, never unedited). It serves ListCommentsTyped(…, TargetChange) — the
-// typed read an authorization lookup goes through (cmd/deskmerge's R-5 and cmd/deskclose's R-1
-// sign-off reads match a comment by id on the thread the permalink names, and a first-page read
-// reported a sign-off past comment 100 as absent). ListComments keeps the single first-100
-// request the golden corpus pins; only the typed read walks.
+// It is walked, for ListComments and for ListCommentsTyped(…, TargetChange) alike: an authorization
+// lookup matches a comment by id on the thread the permalink names (cmd/deskmerge's R-5 and
+// cmd/deskclose's R-1), a workpad or a claim is found by its marker, and the newest comments are
+// the ones a first page drops. The node selection carries `updatedAt` (forge-neutral brief 33
+// Task 2.8).
 const ghChangeCommentsWalkQuery = `query($owner:String!, $name:String!, $number:Int!, $after:String) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
@@ -2269,15 +2267,14 @@ const ghChangeCommentsWalkQuery = `query($owner:String!, $name:String!, $number:
   }
 }`
 
-// ghIssueCommentsQuery is ghCommentsQuery's ISSUE half. GitHub's GraphQL schema keeps
+// ghIssueCommentsQuery is ghChangeCommentsWalkQuery's ISSUE half. GitHub's GraphQL schema keeps
 // `issue` and `pullRequest` as separate selections on a repository, so one query cannot
 // serve both; the node selection below is byte-identical to ghChangeCommentsWalkQuery's (both
 // carry `updatedAt`, forge-neutral brief 33), so the two reads produce the same Comment shape and
 // nothing downstream has to know which ran.
 //
-// Unlike ListComments' change read, the issue half is WALKED (as is the typed change read,
-// ghChangeCommentsWalkQuery): it carries a `pageInfo` and an `$after` cursor and
-// listCommentsGQL follows it to the end of the thread under forgeMaxEventPages.
+// Both are WALKED: each carries a `pageInfo` and an `$after` cursor, and listCommentsGQL follows
+// it to the end of the thread under forgeMaxEventPages.
 // An issue thread is read for its NEWEST answer (statusgen's un-block lane keys on the newest
 // blessing-authority comment, and GitLab's listNotes already walks every page), and the
 // newest comments are exactly the ones a first-100 read drops on a long thread — the defect
@@ -2321,10 +2318,7 @@ type ghCommentNodeWire struct {
 	} `json:"author"`
 }
 
-// ghCommentsConnWire is the `comments` connection hanging off one noteable. PageInfo is
-// selected only by the two WALKED queries (issue, and the typed change read); ListComments'
-// golden-pinned change query does not ask for it, so it decodes to the zero value — no next
-// page — and that read stays a single request.
+// ghCommentsConnWire is the `comments` connection hanging off one noteable.
 type ghCommentsConnWire struct {
 	Comments struct {
 		PageInfo struct {
@@ -2352,13 +2346,12 @@ type ghCommentsRespWire struct {
 }
 
 // listCommentsGQL walks the comments query for ONE kind to the end of the thread and maps its
-// nodes. It is the body of ListCommentsTyped (either kind): an ISSUE thread with
-// ghIssueCommentsQuery, a CHANGE thread with ghChangeCommentsWalkQuery. ListComments does not
-// come through here — it is the single first-100 change request the golden corpus pins.
+// nodes. It is the body of ListComments and ListCommentsTyped: an ISSUE thread with
+// ghIssueCommentsQuery, a CHANGE thread with ghChangeCommentsWalkQuery.
 //
 // A thread still advertising a next page at forgeMaxEventPages, or advertising one with no
-// cursor, is could-not-check: a typed read is what an authorization lookup trusts to be the
-// WHOLE thread, so it never hands back the head of one as if it were all of it.
+// cursor, is could-not-check: a caller trusts this read to be the WHOLE thread (an
+// authorization lookup above all), so it never hands back the head of one as if it were all of it.
 func (g *GitHubForge) listCommentsGQL(repo ForgeRepo, number int, kind TargetKind) ([]Comment, error) {
 	var res []Comment
 	after := ""
@@ -2401,16 +2394,11 @@ type pageCursor struct {
 // listCommentsPage runs ONE request of the comments query for one kind and maps its nodes.
 // after is the page cursor ("" for the first page, which is then sent with no `after`
 // variable at all, so the first request of an issue walk carries only the three coordinates);
-// next, when non-nil, receives the page's continuation.
+// next receives the page's continuation.
 func (g *GitHubForge) listCommentsPage(repo ForgeRepo, number int, kind TargetKind, after string, next *pageCursor) ([]Comment, error) {
-	// next == nil is ListComments' single request: the golden-pinned query with no cursor
-	// variable. A walked page (next != nil) selects pageInfo for its kind.
-	query := ghCommentsQuery
-	switch {
-	case kind == TargetIssue:
+	query := ghChangeCommentsWalkQuery
+	if kind == TargetIssue {
 		query = ghIssueCommentsQuery
-	case next != nil:
-		query = ghChangeCommentsWalkQuery
 	}
 	vars := map[string]any{
 		"owner": repo.Owner, "name": repo.Name, "number": number,
@@ -2448,10 +2436,8 @@ func (g *GitHubForge) listCommentsPage(repo ForgeRepo, number int, kind TargetKi
 			"could-not-check: %s carries no %s at number %d, so its comment thread could not be read",
 			repo.Slug(), kindNoun(kind), number), nil)
 	}
-	if next != nil {
-		next.hasNext = conn.Comments.PageInfo.HasNextPage
-		next.cursor = conn.Comments.PageInfo.EndCursor
-	}
+	next.hasNext = conn.Comments.PageInfo.HasNextPage
+	next.cursor = conn.Comments.PageInfo.EndCursor
 	return ghCommentsFromNodes(conn.Comments.Nodes), nil
 }
 
@@ -2482,7 +2468,7 @@ func ghCommentsFromNodes(nodes []ghCommentNodeWire) []Comment {
 }
 
 func (g *GitHubForge) ListComments(repo ForgeRepo, number int) ([]Comment, error) {
-	return g.listCommentsPage(repo, number, TargetChange, "", nil)
+	return g.listCommentsGQL(repo, number, TargetChange)
 }
 
 // ListCommentsTyped reads the thread of the object of the STATED kind. On GitHub the two

@@ -69,8 +69,8 @@ The closure lint covers the whole landed tree, including other briefs' transitio
 For the closure being recorded, unknown repository authority and unavailable or
 refuted approvals still refuse;
 this flag neither isolates Git configuration nor falls back to a human login.
-Opted-in audits receive only this invocation's minted GitHub verifier credential. Without
-opt-in, audits receive a noncredential refusal marker, closing stored-login fallback;
+Opted-in audits receive only this invocation's minted verifier credential on GitHub, and no
+credential on GitLab, where deskread takes the verifier's own. Without opt-in, audits receive a noncredential refusal marker, closing stored-login fallback;
 a decision gate requiring a recorded human ruling remains held because it cannot authenticate.
 Local flip corroboration requires an existing
 verifier session and a proven, authorized repository origin; it never changes roles.
@@ -214,7 +214,7 @@ func (o childOptions) unasked() string {
 	if o.acceptanceForge {
 		return ""
 	}
-	return "; statusgen was not permitted to ask the forge: on GitHub, add --acceptance-forge and land it again"
+	return "; statusgen was not permitted to ask the forge: add --acceptance-forge and land it again"
 }
 
 func run(args []string) int {

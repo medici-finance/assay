@@ -178,6 +178,18 @@ func (l Landing) delivery(m []string, by fact.Actor, own func(string) (fact.ID, 
 	return fact.Event{V: 1, Kind: fact.KDelivery, Brief: id, At: at.UTC(), By: by, Commit: hash, Delivery: &fact.Delivery{Repo: m[3], PR: pr, Merge: hash}}, true
 }
 
+// writtenRe is a row of the job's report since it names the merge in full. It doesn't name the
+// repository, so only a merge that is on this one's line says which change it was.
+var writtenRe = regexp.MustCompile(`^  (\S+) (?:todo|in-progress) -> implemented   \[#(\d+) @ ([0-9a-f]{40,64})\]$`)
+
+// written matches a row in either layout, with the groups of reportRe.
+func written(line string) []string {
+	if m := writtenRe.FindStringSubmatch(line); m != nil {
+		return []string{m[0], m[1], m[0], "", m[2], m[3]}
+	}
+	return reportRe.FindStringSubmatch(line)
+}
+
 // Wrote reads the briefs the job did move to implemented, from every report one of its writers
 // made, with the change it found each one delivered by.
 func Wrote(landings []Landing, writers []fact.Actor, own func(string) (fact.ID, bool), merge func(string) (string, time.Time)) (out []fact.Event) {
@@ -189,7 +201,10 @@ func Wrote(landings []Landing, writers []fact.Actor, own func(string) (fact.ID, 
 		_, rows, _ := strings.Cut("\n"+l.Body, "\nreconcile --apply: wrote ")
 		_, rows, _ = strings.Cut(rows, "\n")
 		for line := range strings.SplitSeq(rows, "\n") {
-			m := reportRe.FindStringSubmatch(line)
+			m := written(line)
+			if m == nil && strings.HasPrefix(line, "  ") { // another move
+				continue
+			}
 			if m == nil || m[2] == "" {
 				break
 			}

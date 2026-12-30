@@ -44,7 +44,7 @@ type inventory struct {
 // nativeSeams are the functions that hand their arguments to git: tree.GitCmd, the one for this
 // repository, and the ones named git around it, in runner and in cli. A call counts under any
 // receiver or package, since these names are used for nothing else.
-var nativeSeams = map[string]bool{"git": true, "gitBytes": true, "GitCmd": true, "baselineGit": true}
+var nativeSeams = map[string]bool{"git": true, "gitBytes": true, "gitRead": true, "GitCmd": true, "baselineGit": true}
 
 type bindings struct {
 	info   *types.Info

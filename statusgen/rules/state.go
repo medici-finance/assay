@@ -1,8 +1,10 @@
 package rules
 
 import (
+	"cmp"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -115,8 +117,19 @@ func unproven(t *tree.Tree, b *tree.Brief, out say) {
 // failedThenChanged: a failure from before the last change to the work may no longer be true.
 func failedThenChanged(t *tree.Tree, b *tree.Brief, out say) {
 	run := b.State.LastRun
-	if b.State.Status != fact.Implemented || run == nil || run.Run.Verdict != fact.Fail || t.Git == nil {
+	if b.State.Status != fact.Implemented || run == nil || run.Run.Outcome() != fact.Fail || unasked(t, b) { // decision-unfiled says it
 		return
+	}
+	if c, _ := changedAfter(t, b, run); c != nil {
+		out("checks", "its last run failed on %s and %s changed the work after that: run the checks again.", run.At.Format(time.DateOnly), short(c.Hash))
+	}
+}
+
+// changedAfter is the newest commit after the run that changed the brief's files, delivered it or
+// changed code and names an issue of it. known: without one, the history shows that there is none.
+func changedAfter(t *tree.Tree, b *tree.Brief, run *fact.Event) (newest *tree.Commit, known bool) {
+	if t.Git == nil || run.At.IsZero() {
+		return nil, false
 	}
 	changes := slices.Clone(t.Git.Delivered[b.ID])
 	for _, f := range b.Files {
@@ -124,16 +137,25 @@ func failedThenChanged(t *tree.Tree, b *tree.Brief, out say) {
 			changes = append(changes, c)
 		}
 	}
+	named := b.Issues
+	for _, ref := range named {
+		n := cmp.Or(t.Issue(ref), t.Issue("#"+ref)) // a number alone is an issue here
+		for _, c := range t.Git.Commits {
+			if n > 0 && c.Code && fact.HasWord(c.Subject, "#"+strconv.Itoa(n)) {
+				changes = append(changes, c)
+			}
+		}
+	}
 	after := run.At
 	if run.DateOnly { // the run may have come after anything else that day
 		after = after.AddDate(0, 0, 1)
 	}
 	for _, c := range changes {
-		if c.At.After(after) {
-			out("checks", "its last run failed on %s and %s changed the work after that: run the checks again.", run.At.Format(time.DateOnly), short(c.Hash))
-			return
+		if c.At.After(after) && (newest == nil || c.At.After(newest.At)) {
+			newest = c
 		}
 	}
+	return newest, len(b.Files)+len(b.Issues)+len(changes) > 0 && t.Git.Err == nil && !t.Git.Shallow
 }
 
 // lastWork is the newest commit that changed the file, but for the one that converted the
@@ -186,18 +208,40 @@ func landedNextDoor(t *tree.Tree, report emit) {
 	}
 }
 
-// decisionUnfiled: the question is due once nothing else stands before the work.
-func decisionUnfiled(t *tree.Tree, b *tree.Brief, out say) {
+// unasked: a person decides the brief, it names no issue that asks them, and the question is due,
+// because nothing else stands before the work.
+func unasked(t *tree.Tree, b *tree.Brief) bool {
 	if b.Gate != "human" || b.DecisionIssue != 0 || isPlaceholder(b) || b.State.Status == fact.Blocked {
-		return
+		return false
 	}
-	due := b.State.Status.Rank() > 0 || !slices.ContainsFunc(b.Depends, func(d string) bool {
+	return b.State.Status.Rank() > 0 || !slices.ContainsFunc(b.Depends, func(d string) bool {
 		to := resolve(t, d).brief
 		return to == nil || to.State.Status.Rank() < fact.Verified.Rank()
 	})
-	if due {
-		out("decision-issue", "a person decides this brief but it names no decision-issue: open the issue so that they are asked.")
+}
+
+// decisionUnfiled names what comes next: once the checks passed it is the sign-off card, and a
+// failure that later work may have mended comes before any question.
+func decisionUnfiled(t *tree.Tree, b *tree.Brief, out say) {
+	if !unasked(t, b) {
+		return
 	}
+	failed := func(c fact.Check) bool { return b.State.Result[c.ID].Result == fact.Fail } // and the last run may leave it out
+	if run := b.State.LastRun; run != nil && run.Run.Outcome() == fact.Pass && !slices.ContainsFunc(b.Checks, failed) {
+		out("decision-issue", "a person decides this brief and its last run passed, but the sign-off card is missing: verify-gate-open files it once that run counts and nothing else is open.")
+		return
+	} else if run != nil && run.Run.Outcome() == fact.Fail {
+		c, known := changedAfter(t, b, run)
+		switch {
+		case c != nil:
+			out("decision-issue", "its last run failed on %s and %s changed the work after that, so the failure is stale: let somebody who did not do the work run the checks again.", run.At.Format(time.DateOnly), short(c.Hash))
+			return
+		case !known:
+			out("decision-issue", "its last run failed, and whether the failure is stale is not known, because the date of the run or the history of the work could not be read: let somebody who did not do the work run the checks again.")
+			return
+		}
+	}
+	out("decision-issue", "a person decides this brief but it names no decision-issue: open the issue so that they are asked.")
 }
 
 func dependsWithdrawn(t *tree.Tree, b *tree.Brief, out say) {

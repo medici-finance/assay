@@ -515,6 +515,15 @@ func cellNameLocal(name string) bool {
 // cellNameNotLocal is the refusal for a name cellNameLocal rejects: the name, then the root.
 const cellNameNotLocal = "cell name '%s' is not a valid cell name under the cells root %s — a cell is named by ONE directory under the cells root, spelled with lower-case letters, digits and '-' only ([a-z0-9-]); never a nested path (team/demo), an upper-case letter or '_', an absolute path, the root itself, or a path that leaves the root through '..'"
 
+// sessionNameOK reports whether tmux keeps a session of this name findable. In a tmux target a ":"
+// ends the session's name and a "." the window's, and before 3.7a tmux writes "_" in place of either
+// when it opens the session, so cellctl would not find the session it opened. A ":" also separates
+// the fields of the window list (tmuxWindowsFormat).
+func sessionNameOK(name string) bool { return !strings.ContainsAny(name, ":.") }
+
+// sessionNameRefused is the refusal, by the loader and by `set`, of a name sessionNameOK rejects.
+const sessionNameRefused = "TMUX_SESSION='%s' is not usable as a tmux session name — ':' and '.' end a name for tmux, so cellctl could not find the session again; use a name without them, or leave it unset for the default <cell>-cell"
+
 // cellAddress is the (cells root, name) pair that loads the cell named name again: the root the
 // load resolved, made absolute, and the name cleaned — its path under that root. name is one
 // cellNameLocal accepted, so the pair names the directory the load read, and no other.
@@ -710,6 +719,9 @@ func loadCell(name string) *Cell {
 	}
 
 	c.Session = e.GetOr("TMUX_SESSION", c.Name+"-cell")
+	if !sessionNameOK(c.Session) {
+		die(sessionNameRefused, c.Session)
+	}
 	c.Repo = e.Get("CELL_REPO")
 	if c.Repo == "" {
 		die("cell.env: CELL_REPO (the checkout roles worktree from) is not set")

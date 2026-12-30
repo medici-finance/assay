@@ -726,7 +726,7 @@ runtime records are the ones that `assay-workflow rules` lists.
 | `finding-unproven` | A fix is shown to work. | fatal |
 | `gate-ambiguous`, `gate-identity-changed`, `gate-no-brief`, `gate-no-successor` | One id means one brief, for good. | fatal |
 | `gate-approval-elsewhere`, `gate-approval-refused`, `gate-approval-too-early`, `gate-closed-by-merge`, `gate-close-unexplained` | An approval covers this delivery, comes after it, and was not taken back. | fatal |
-| `gate-bad-ruling`, `gate-ruling-elsewhere`, `gate-wrong-issue`, `gate-wrong-repo`, `gate-no-decision`, `gate-no-such-comment`, `gate-comment-edited`, `gate-comment-unclear`, `gate-ruling-unbound` | A decision is a person's own unedited words about this revision of this brief, in this repository. | fatal |
+| `gate-bad-ruling`, `gate-ruling-elsewhere`, `gate-wrong-issue`, `gate-wrong-repo`, `gate-no-decision`, `gate-no-such-comment`, `gate-comment-edited`, `gate-comment-internal`, `gate-comment-unclear`, `gate-approval-mixed`, `gate-ruling-unbound` | A decision is a person's own unedited words about this revision of this brief, in this repository. | fatal |
 | `gate-bad-status`, `gate-blocked-after-done`, `gate-open-archive`, `gate-not-records`, `gate-generated` | A state is one that the brief may move to, and a file of the board job is written by nobody else. | fatal |
 | `gate-card-edited`, `gate-card-incomplete`, `gate-card-outdated`, `gate-card-remarked`, `gate-card-unread`, `gate-card-app-unknown` | Closing a sign-off card counts only for what the card showed. | fatal |
 | `gate-check-edited`, `gate-change-unproven`, `gate-author-added`, `gate-changed-since` | A check of delivered work changes only with its reason on record and the approval of somebody else, and one that the work added, changed or dropped counts once somebody else has read that. | fatal |
@@ -743,6 +743,7 @@ runtime records are the ones that `assay-workflow rules` lists.
 | `gate-no-witness`, `gate-check-not-run`, `gate-check-stale`, `gate-check-waits`, `gate-run-contradicts`, `gate-run-unplaced`, `gate-no-checks` | A verified brief has a run on record that passed every check as it reads now. | fatal |
 | `gate-not-human`, `gate-not-mapped`, `gate-human-unpinned`, `gate-author-unknown`, `gate-not-owner`, `gate-owner-unknown` | Whoever approves is a person whom the roster names with their forge id; a run that lacks its proof only the owner accepts. | fatal |
 | `gate-on-hold`, `gate-hold-dropped`, `gate-holds-unruled`, `gate-sent-back`, `gate-answer-missing`, `gate-answer-edited`, `gate-answer-conditional`, `gate-answer-too-early`, `gate-answer-elsewhere`, `gate-answer-ambiguous` | A hold ends when a person rules on it by name, in an answer that says yes without conditions. | fatal |
+| `gate-own-brief-alone` | A brief that only its author verified is named, with the reason why a person accepted that. | advisory |
 | `gate-own-brief-unread` | The history shows who wrote a verified brief and who ran its checks. | advisory |
 | `gate-own-brief` | Whoever wrote a brief is not the only one who verifies it. | fatal |
 | `gate-own-work`, `gate-actor-forged`, `gate-actor-unknown`, `gate-actor-unlisted`, `gate-actor-unnamed`, `gate-runner-unconfirmed`, `gate-runner-unread`, `gate-no-principal`, `gate-principal-unlisted`, `gate-signed-unread`, `gate-signed-refused` | Whoever did the work does not verify it, for themselves or through an app; the forge says who ran the checks. | fatal |
@@ -754,6 +755,7 @@ runtime records are the ones that `assay-workflow rules` lists.
 | `gate-weak-tier`, `gate-tier-unknown` | Risky work is verified by a model that the owner listed as strong. | fatal |
 | `gate-wrong-code`, `gate-not-fail-first`, `gate-proves-nothing`, `gate-no-difference`, `gate-order-spent`, `gate-order-unplaced` | A run tested the delivered code, a check that must first fail did, and an order for a run is used once. | fatal |
 | `generated-edited` | Only the board job writes generated files. | fatal |
+| `gitlab-anchors` | The scripts inside a GitLab job file are the ones of the running statusgen. | advisory |
 | `guard-unproven` | A change to a guard has a check that sees the guard fail. | fatal |
 | `handoff` | Both briefs of a handoff agree, and a check proves it. | fatal |
 | `history-edited` | Recorded events are only ever added to. | fatal |
@@ -761,10 +763,11 @@ runtime records are the ones that `assay-workflow rules` lists.
 | `intake-waits` | Intake moves on. | advisory |
 | `issue-hidden` | No open issue is put away as done. | fatal |
 | `landed` | Work already on main, here or next door, is not offered again. | advisory |
-| `milestone-resolves` | A brief waits only for a milestone somebody declared. | fatal |
+| `milestone-resolves` | A brief waits only for a milestone that has a record and doesn't wait for itself. | fatal |
 | `no-check` | Every brief says how it is checked. | fatal |
 | `not-checked` | Says what this run could not look at. | advisory |
 | `opmetrics-stale` | The load of the operator is measured every day. | advisory |
+| `order-reads` | An order of the driver reads, and is about work that exists. | fatal |
 | `pins` | The pinned tools come from one release. | fatal |
 | `placeholder-done` | A closed issue leaves the board. | advisory |
 | `placeholder-schema` | An issue placeholder matches its file and issue. | fatal |

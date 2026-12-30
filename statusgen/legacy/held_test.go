@@ -1,6 +1,7 @@
 package legacy
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -111,5 +112,62 @@ func TestBoardRow(t *testing.T) {
 		if n, s := BoardRow(line); n+" "+string(s) != want {
 			t.Errorf("%s: %q %q", line, n, s)
 		}
+	}
+}
+
+func TestWrote(t *testing.T) {
+	at := time.Date(2030, 1, 2, 0, 0, 0, 0, time.UTC)
+	full, longer := strings.Repeat("0123456789", 4), strings.Repeat("01234567", 8)
+	row := func(id, move, at string) string { return "  " + id + " " + move + "   [#7 @ " + at + "]\n" }
+	good := row("demo/02", "todo -> implemented", full)
+	for name, c := range map[string]struct{ rows, want string }{
+		"todo":                 {row("demo/01", "todo -> implemented", full), "demo/01@" + full},
+		"in progress":          {row("demo/01", "in-progress -> implemented", full), "demo/01@" + full},
+		"a longer hash":        {row("demo/01", "todo -> implemented", longer), "demo/01@" + longer},
+		"an older layout":      {"  x:self:demo:01   todo -> implemented   docs/streams/demo/README.md   [PR #7 (merged 0123456)]\n", "demo/01@0123456"},
+		"after another move":   {row("demo/01", "implemented -> verified", full) + good, "demo/02@" + full},
+		"to another state":     {row("demo/01", "todo -> verified", full), ""},
+		"from another state":   {row("demo/01", "blocked -> implemented", full), ""},
+		"a short hash":         {row("demo/01", "todo -> implemented", full[1:]), ""},
+		"no hash":              {row("demo/01", "todo -> implemented", strings.Repeat("g", 40)), ""},
+		"words after it":       {strings.TrimSuffix(row("demo/01", "todo -> implemented", full), "\n") + " x\n", ""},
+		"after the list":       {"notes\n" + good, ""},
+		"after an empty line":  {"\n" + good, ""},
+		"after a line set out": {row("demo/01", "todo -> implemented", full) + " and\n" + good, "demo/01@" + full},
+		"of another repo":      {row("x:other:demo:01", "todo -> implemented", full), ""},
+	} {
+		l := Landing{By: fact.Actor{UID: 71}, At: at, Subject: "chore(board): reconcile 2030-01-02", Body: "reconcile --apply: wrote 1 row(s)\n" + c.rows}
+		got := ""
+		for _, e := range Wrote([]Landing{l}, []fact.Actor{{UID: 71}}, func(s string) (fact.ID, bool) {
+			s = strings.TrimPrefix(s, "x:self:")
+			return fact.ID(strings.ReplaceAll(s, ":", "/")), strings.Count(s, ":") < 2
+		}, func(s string) (string, time.Time) { return s, at }) {
+			got += string(e.Brief) + "@" + e.Commit
+		}
+		if got != c.want {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
+	}
+}
+
+// Checks finds the same in what AskedIn gives as in the whole page.
+func TestAskedInHoldsEveryCheck(t *testing.T) {
+	const verify = "## Verify\n\n| # | Command | Expect |\n|---|---|---|\n| 1 | `make a` | exit 0 |\n| 2 | `make b` | exit 0 |"
+	for name, c := range map[string]struct {
+		body string
+		n    int
+	}{
+		"in the middle": {"# T\n\ntext\n\n" + verify + "\n\n## Evidence\n\nmore\n", 2},
+		"at the end":    {"# T\n\n" + verify, 2},
+		"at the start":  {verify + "\n## Evidence", 2},
+		"none":          {"# T\n\ntext\n", 0},
+	} {
+		whole, asked := Checks(c.body), Checks(AskedIn(c.body))
+		if len(whole) != c.n || !reflect.DeepEqual(whole, asked) {
+			t.Errorf("%s: %+v, want %+v", name, asked, whole)
+		}
+	}
+	if got := AskedIn("# T\n\n" + verify + "\n\n## Evidence\n\nmore\n"); strings.Contains(got, "more") || strings.Contains(got, "# T\n") {
+		t.Errorf("it holds other sections: %q", got)
 	}
 }

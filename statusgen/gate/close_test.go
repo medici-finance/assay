@@ -150,6 +150,9 @@ func TestWhatAPersonDidIsAnswered(t *testing.T) {
 		"a yes that was edited": {func(w *world, _ *tree.Brief, i *tree.Issue) {
 			w.comment(i, ada, "approve x/01 delivery").Edited = true
 		}, "comment-edited", true},
+		"an internal yes": {func(w *world, _ *tree.Brief, i *tree.Issue) {
+			w.comment(i, ada, "approve x/01 delivery").Internal = true
+		}, "comment-internal", true},
 		"a yes before the work": {func(w *world, _ *tree.Brief, i *tree.Issue) {
 			w.comment(i, ada, "approve x/01 delivery").At = w.Now.Add(-1000 * time.Hour)
 		}, "approval-too-early", true},

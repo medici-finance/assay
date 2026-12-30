@@ -82,6 +82,8 @@ type Decision struct {
 	Holds []tree.Hold `json:"open_holds,omitempty"`
 	// Against is a run that failed or was held after the brief was signed off. The sign-off stands.
 	Against *Against `json:"last_run,omitempty"`
+	// Alone: nobody but its author verified the brief, and a person took that.
+	Alone *gate.Alone `json:"author_alone,omitempty"`
 
 	brief    *tree.Brief
 	critical bool
@@ -120,6 +122,7 @@ type Options struct {
 	Limits
 	// Landed are deliveries that history or the forge proves and nobody has recorded yet. The
 	// gate package decides what counts as one; the board only keeps such briefs out of the queue.
+	// A state among them is one that the next run gives.
 	Landed []fact.Event
 	// Unproven are the briefs the gate would not move, each with why. One with no proven delivery
 	// at all may still have landed, so it is not handed out again.
@@ -159,10 +162,10 @@ type Against struct {
 	Commit  string      `json:"commit"`
 	By      string      `json:"by"`
 	Checks  []string    `json:"checks,omitempty"` // that did not pass
-	Took    []string    `json:"took,omitempty"`   // who accepted each of them, "" for nobody; none when nobody took any
+	Took    []string    `json:"took,omitempty"`   // "a person" for each that one accepted, "" for the others; none when nobody took any
 }
 
-// taking adds who accepted a check that did not run.
+// taking adds which of the checks that did not run a person accepted.
 func (a *Against) taking(by func(id string) string) *Against {
 	if a == nil {
 		return nil
@@ -188,10 +191,10 @@ func (a *Against) checks() string {
 
 func against(s fact.State) *Against {
 	e := s.LastRun
-	if s.Status != fact.Verified && s.Status != fact.Done || e == nil || e.Run.Verdict != fact.Fail && e.Run.Verdict != fact.Held {
+	if s.Status != fact.Verified && s.Status != fact.Done || e == nil || e.Run.Outcome() != fact.Fail && e.Run.Outcome() != fact.Held {
 		return nil
 	}
-	a := &Against{Verdict: e.Run.Verdict, At: e.At, Commit: e.Commit, By: e.By.Login}
+	a := &Against{Verdict: e.Run.Outcome(), At: e.At, Commit: e.Commit, By: e.By.Login}
 	for _, r := range e.Run.Checks {
 		if r.Result != fact.Pass {
 			a.Checks = append(a.Checks, r.ID)
@@ -200,13 +203,13 @@ func against(s fact.State) *Against {
 	return a
 }
 
-// notRun gives the person who accepted a check of the brief that did not run.
-func notRun(g *gate.Gate, b *tree.Brief) func(string) string {
+// notRun says whether a person accepted a check of the brief that did not run. The record names them.
+func notRun(taken func(*tree.Brief, fact.Check) *gate.Taken, b *tree.Brief) func(string) string {
 	return func(id string) string {
 		for _, c := range b.Checks {
 			if c.ID == id {
-				if p := g.Taken(b, c); p != nil && p.NotRun != "" {
-					return p.By
+				if p := taken(b, c); p != nil && p.NotRun != "" {
+					return "a person"
 				}
 			}
 		}
@@ -226,12 +229,14 @@ func Build(t *tree.Tree, o Options) *Board {
 	g := gate.New(t)
 	b := &Board{Now: t.Now, Limits: lim, t: t, gate: g, byID: map[fact.ID]*Decision{}}
 	each(t, func(br *tree.Brief) {
-		d := &Decision{ID: br.ID, brief: br, Holds: g.OpenHolds(br), Against: against(br.State).taking(notRun(g, br))}
+		d := &Decision{ID: br.ID, brief: br, Holds: g.OpenHolds(br), Against: against(br.State), Alone: g.Alone(br)}
 		b.Decisions = append(b.Decisions, d)
 		if b.byID[br.ID] == nil {
 			b.byID[br.ID] = d
 		}
 	})
+	failed := slices.DeleteFunc(slices.Clone(b.Decisions), func(d *Decision) bool { return d.Against == nil })
+	g.Each(len(failed), func(g *gate.Gate, i int) { failed[i].Against.taking(notRun(g.Taken, failed[i].brief)) })
 	b.score()
 	b.wait(g)
 	b.Claims = readClaims(t)
@@ -239,12 +244,12 @@ func Build(t *tree.Tree, o Options) *Board {
 	b.decide(landed(t, o.Landed), unproven(o.Unproven))
 	b.queue()
 	b.Drives.Status = driveStatus(b)
-	b.Owed = owed(b)
+	b.mark(o.Problems)
+	b.Owed = owed(b, o.Landed)
 	b.OnlyYou = asksOf(b, g)
 	b.Reruns = reruns(b)
 	b.Unlanded = cmp.Or(unread(t, "prs"), unread(t, tree.OlderPRs))
 	b.Intake = readIntake(t)
-	b.mark(o.Problems)
 	return b
 }
 

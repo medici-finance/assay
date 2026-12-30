@@ -20,6 +20,7 @@ type memoryRole struct {
 	clock   time.Time
 	owner   string
 	blocked bool
+	written bool // the desk's own handoff record
 	events  []string
 }
 
@@ -54,10 +55,11 @@ func (m *memoryRole) Idle(role string) idleReading {
 	m.events = append(m.events, "idle")
 	return idleReading{Role: role, Mode: "cadence"}
 }
-func (m *memoryRole) Handoff(string, time.Time, time.Duration, []roleClaim, bool) (string, error) {
+func (m *memoryRole) Handoff(string, time.Time, time.Duration, []roleClaim, bool) (string, bool, error) {
 	m.events = append(m.events, "handoff")
-	return "memory", nil
+	return "memory", m.written, nil
 }
+func (m *memoryRole) HandoffWritten(string, time.Time) bool { return m.written }
 func (m *memoryRole) Stop(role string, confirmed, force bool) (string, error) {
 	if confirmed || force || role != "worker-desk" {
 		panic("unexpected stop")
@@ -83,10 +85,18 @@ func (*memoryRole) LiftForeign(string) error            { panic("unexpected fore
 // regression: #10161
 func TestLifecycleBackendReplacement(t *testing.T) {
 	m := &memoryRole{clock: time.Unix(1700000000, 0)}
-	verbs := lifecycleVerbs{lifecycle: m, cell: "sample", now: func() time.Time { return m.clock }, sleep: func(time.Duration) { t.Fatal("unexpected wait") }}
+	// The one wait is the drain's, for the desk's record; it ends once the backend has one.
+	sleep := func(d time.Duration) {
+		if m.written {
+			t.Fatal("unexpected wait")
+		}
+		m.events = append(m.events, "wait")
+		m.clock, m.written = m.clock.Add(d), true
+	}
+	verbs := lifecycleVerbs{lifecycle: m, cell: "sample", now: func() time.Time { return m.clock }, sleep: sleep}
 	roles := []string{"worker-desk"}
-	r := verbs.drain(drainOpts{Roles: roles, Timeout: time.Minute})
-	if r.Result.Outcome != cellop.OK || !slices.Equal(m.events, []string{"pause", "idle", "handoff", "stop", "release stopped"}) {
+	r := verbs.drain(drainOpts{Roles: roles, Timeout: time.Minute, HandoffWait: 30 * time.Second})
+	if r.Result.Outcome != cellop.OK || len(r.Silent) != 0 || !slices.Equal(m.events, []string{"pause", "idle", "wait", "idle", "handoff", "stop", "release stopped"}) {
 		t.Fatalf("drain: %v, events %v", r.Result, m.events)
 	}
 	m.events = nil
