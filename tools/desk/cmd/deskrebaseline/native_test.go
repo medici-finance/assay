@@ -46,6 +46,7 @@ func typedRepo(t *testing.T, check string, result fact.Result, change func(root 
 	writeFile(t, root, "docs/streams/s/README.md", "---\nstream: s\nstatus: active\n---\n\n# S\n")
 	writeFile(t, root, "data/list.txt", "item a\nitem b\nother\n")
 	writeFile(t, root, "tools/old/widget.go", "package old\n")
+	writeFile(t, root, "docs/streams/s/verify.d/01.sh", "grep -c item data/list.txt\n")
 	gitCommit(t, root, "brief and data")
 	checks, native, err := briefstore.Checks(brief)
 	if err != nil || !native {
@@ -101,8 +102,12 @@ func TestTypedChecks(t *testing.T) {
 		"grown, last run red":  {count, fact.Fail, grow, RefusedBehaviourChanged, ""},
 		"grown, line replaced": {count, fact.Pass, func(root string) { writeFile(t, root, "data/list.txt", "item a\nitem b\nitem c\n") }, RefusedBehaviourChanged, ""},
 		"shrunk":               {count, fact.Pass, func(root string) { writeFile(t, root, "data/list.txt", "item a\n") }, RefusedBehaviourChanged, ""},
-		"still passes":         {count, fact.Pass, nil, RefusedUnclassified, ""},
-		"needs a forge":        {count + "    needs: [forge]\n", fact.Pass, grow, RefusedUnclassified, ""},
+		"grown, in a script": {typedCheck("sh docs/streams/s/verify.d/01.sh", two), fact.Pass, func(root string) {
+			grow(root)
+			appendTo(t, root, "docs/streams/s/verify.d/01.sh", "# a line more\n")
+		}, RefusedBehaviourChanged, ""},
+		"still passes":  {count, fact.Pass, nil, RefusedUnclassified, ""},
+		"needs a forge": {count + "    needs: [forge]\n", fact.Pass, grow, RefusedUnclassified, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			root := typedRepo(t, c.check, c.last, c.change)

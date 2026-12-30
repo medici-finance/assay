@@ -134,8 +134,8 @@ removed. `status` takes the lock only for a moment.
 The walk is what finds a change deep in a directory, by a `GOTMPDIR` user without
 a record. Such a change after the walk goes unnoticed. The time for it is about a
 second, plus the walk of the directory that is being looked at when the second is
-over, which can be long for a large one, plus the wait for the lock, at most a
-minute.
+over, which can be long for a large one, or the removal of one leftover of a
+killed pass, plus the wait for the lock, at most a minute.
 
 A pass spends at most 30 seconds on `tmp/`, checked between directories. It takes
 them in random order, so directories that are held or refused, and are therefore
@@ -539,8 +539,8 @@ launched`. After a clean that finished, a
 refusal over size or free space gives what is left to do, not the clean that
 just ran. A refusal after one that could not finish says
 
-- what failed, the first three failures and how many more; a failure with a character that a terminal could act on,
-  as the name of a cache entry can hold one, is quoted with that character escaped;
+- what failed, the first three failures and how many more; a character that a
+  terminal could act on, as the name of a cache entry can hold one, is escaped;
 - how much free space a launch is short of, in bytes and in GB, when it is;
 - the command to run, with the cell's name in it.
 
@@ -624,7 +624,8 @@ trim removed, barring a concurrent removal or a partially failed directory
 removal; reclaimed bytes are a before/after difference that concurrent
 builds can blur. Retention
 is bounded; export reports if longer history is needed. Status and dispatch also
-emit current JSON. Failure to persist a live report refuses admission.
+emit current JSON, with every character a terminal could act on as a JSON
+escape. Failure to persist a live report refuses admission.
 
 ### Recorded report size
 
@@ -672,8 +673,8 @@ prints no `--- FAIL:` and judges nothing: a mutant no other package catches is
 timeouts is reported `COULD-NOT-CHECK` for those packages rather than as a broken
 harness. The spec's `-timeout` is sized to its slowest package (the cache package
 took about 180s on a loaded developer host, so it is 600s). A full run takes
-hours, not minutes: it runs the suite 129 times (the baseline, the control and the
-spec's 127 mutations), each run about as long as its slowest package, and each one
+hours, not minutes: it runs the suite 156 times (the baseline, the control and the
+spec's 154 mutations), each run about as long as its slowest package, and each one
 is capped by the suite limit above, by default 1200s for the shipped spec. A
 `--shard i/n` slice still runs the baseline and the control. The gate exits 1 on
 any `MISSED` or `COULD-NOT-MUTATE`, and on a could-not-check baseline. The spec's

@@ -230,6 +230,7 @@ func Load(ctx context.Context, o Options) (*Tree, error) {
 	})
 	t.around, t.logged = t.checksAround(ctx), l.outcome
 	t.erased = t.erasedFrom(ctx)
+	t.remade = t.remake(context.WithoutCancel(ctx))
 	side.Go(func() {
 		t.siblings()
 		for repo := range theirs { // which clone is whose depends on them

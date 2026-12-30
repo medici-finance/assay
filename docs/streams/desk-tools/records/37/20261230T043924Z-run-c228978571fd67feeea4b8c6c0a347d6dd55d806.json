@@ -1,0 +1,57 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "desk-tools/37",
+  "at": "2026-12-30T04:39:24Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "10d091dccba2f2015944a25bd84065cc40d1b1db",
+  "basis": "recorded",
+  "run": {
+    "tree": "66a05f3ba7f947fa6ccef6ab713ab7effe681ad7",
+    "checks": [
+      {
+        "id": "1",
+        "hash": "26f4c0b70d4484ffabd12ed7aa967be715525a5a",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:20657bc192e7370b1e6474ba3389ee032faa802a8281717f9a0aa8de9a2de16e",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "2",
+        "hash": "6cf214508f8a048f125e428b2084f74b07fe3d29",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:91f2d5b49c7e75bf635f1ef9a6d1c94938330cb3a42eb2ef1a0df9c9c70158cf",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "3",
+        "hash": "209589afe3f2049b27d565e9c3b7429076d313ae",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:964dae286336a84ab8e93c9887e31eeb2fd9c3802dd4c6f18b64c31f6e0d1b0b",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "4",
+        "hash": "ebf9cbab160babb8df59388c05fad125aeb0ce35",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:7d7d3d040ffe4fc9c3d9c74fe2f355c94351c0a13e36fdf6bd0c683f724f8090",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      }
+    ],
+    "started": "2026-12-30T04:33:09Z",
+    "verdict": "pass",
+    "tool": "statusgen v1.0.111",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}

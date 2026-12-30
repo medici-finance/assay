@@ -338,3 +338,32 @@ func TestCacheLaunchQuotesEntryNames(t *testing.T) {
 		}
 	}
 }
+
+// The report that `cellctl cache` prints names what lies under tmp/, too. It is JSON as before, and
+// nothing in it acts on the terminal.
+//
+// regression: cache-refusal-raw-control-characters
+func TestCacheReportEscapesEntryNames(t *testing.T) {
+	const hostile = "go-build\r\x1b[2K\x7f\u009b2K\u202egnp"
+	w := newCLIWorld(t, "CELL_GO_CACHE=on\n"+cacheSpacePin+"\n")
+	if r := w.run(t, nil, "cache", "example", "clean"); r.Code != 0 {
+		t.Fatalf("clean: %d\n%s%s", r.Code, r.Stdout, r.Stderr)
+	}
+	dir := filepath.Join(w.cellDir, "go-cache", "tmp", hostile)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Skipf("this file system does not take the name: %v", err)
+	}
+	must(t, os.Symlink("x", filepath.Join(dir, "link")))
+	old := time.Now().Add(-72 * time.Hour)
+	must(t, os.Chtimes(dir, old, old))
+	r := w.run(t, nil, "cache", "example", "status")
+	for _, c := range strings.TrimSuffix(r.Stdout, "\n") {
+		if !strconv.IsGraphic(c) {
+			t.Fatalf("%U reaches the terminal: %q", c, r.Stdout)
+		}
+	}
+	var rep cellcache.Report
+	if err := json.Unmarshal([]byte(r.Stdout), &rep); err != nil || rep.Tmp == nil || !strings.Contains(rep.Tmp.Reason, hostile) {
+		t.Fatalf("the report lost the name (%v):\n%s%s", err, r.Stdout, r.Stderr)
+	}
+}

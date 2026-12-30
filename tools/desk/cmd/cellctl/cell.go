@@ -523,9 +523,9 @@ const cellNameNotLocal = "cell name '%s' is not a valid cell name under the cell
 // sessionNameOther is what tmux reads as something else than the letters of a session's name, or
 // writes differently when it opens the session: a ":" or "." ends a name, a "\" is doubled, a "$" in
 // front is a session's id, a ";" at the end ends the command, a "#" is expanded at the end and before
-// these characters, and the name of a terminal means the session shown there. Everything else is
+// these characters, and the name of a terminal, or of a client without one, means the session shown there. Everything else is
 // left alone, because cells may use it and tmux finds it: "team/demo", "cell#1", "my cell".
-var sessionNameOther = regexp.MustCompile(`[:.\\]|^\$|;$|#([#(,{}hDFHIPSTW]|$)|^(/dev/.*|pts/[0-9]+|ttys[0-9]+)$`)
+var sessionNameOther = regexp.MustCompile(`[:.\\]|^\$|;$|#([#(,{}hDFHIPSTW]|$)|^(/dev/.*|pts/[0-9]+|tty(s|S|USB|ACM|AMA)?[0-9]+|client-[0-9]+)$`)
 
 // sessionNameOK reports whether tmux keeps a session of this name findable. With another name
 // cellctl would not find the session it opened, or would take somebody else's for it. A ":" also
@@ -533,7 +533,7 @@ var sessionNameOther = regexp.MustCompile(`[:.\\]|^\$|;$|#([#(,{}hDFHIPSTW]|$)|^
 func sessionNameOK(name string) bool { return !sessionNameOther.MatchString(name) }
 
 // sessionNameRefused is the refusal, by the loader and by `set`, of a name sessionNameOK rejects.
-const sessionNameRefused = "TMUX_SESSION='%s' is not usable as a tmux session name — tmux reads it as something else, so cellctl could not find the session again, or would find another. Not possible are ':', '.' and '\\', a '$' in front, a ';' at the end, a '#' at the end or before one of #(,{}hDFHIPSTW, and the name of a terminal (/dev/..., pts/2). Letters, digits, '-' and '_' always work: change the name with `cellctl set <cell> TMUX_SESSION=<name>`, or leave it unset for the default <cell>-cell"
+const sessionNameRefused = "TMUX_SESSION='%s' is not usable as a tmux session name — tmux reads it as something else, so cellctl could not find the session again, or would find another. Not possible are ':', '.' and '\\', a '$' in front, a ';' at the end, a '#' at the end or before one of #(,{}hDFHIPSTW, and the name of a terminal (/dev/..., pts/2, ttys003) or of a client (client-<number>). Any other name of letters, digits, '-' and '_' works: change the name with `cellctl set <cell> TMUX_SESSION=<name>`, or leave it unset for the default <cell>-cell"
 
 // cellAddress is the (cells root, name) pair that loads the cell named name again: the root the
 // load resolved, made absolute, and the name cleaned — its path under that root. name is one

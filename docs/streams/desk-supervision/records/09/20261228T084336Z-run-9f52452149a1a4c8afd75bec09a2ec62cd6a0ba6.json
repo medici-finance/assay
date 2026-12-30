@@ -1,0 +1,90 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "desk-supervision/09",
+  "at": "2026-12-28T08:43:36Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "09b206ccb8ddbac2892b5cd3043d7b43f63c662d",
+  "basis": "recorded",
+  "run": {
+    "tree": "268bbf35f8f4e1e92be902a2b3f05514f7422568",
+    "checks": [
+      {
+        "id": "4",
+        "hash": "370b02a19cde36cbf952fd4c6f0763ce3622fe09",
+        "result": "unknown",
+        "exit": 3,
+        "output": "sha256:6c647d65b77b95744f99ed9b75cb2705e936a4a311ae86c4d758328ec780a469",
+        "sandbox": "none",
+        "blocker": {
+          "kind": "check-definition",
+          "ref": "exit 3 means the command could not look"
+        }
+      },
+      {
+        "id": "5",
+        "hash": "83171e4f6fd9d5c417749766a10f6f19ea9ef55b",
+        "result": "fail",
+        "exit": 0,
+        "output": "sha256:4a4e3beb8cc92f1a1505c2ad392a7bacb733ff744fbc1b80eee5ec9a222ae491",
+        "sandbox": "none"
+      },
+      {
+        "id": "8",
+        "hash": "c211380f8508ec7a7e9e47278eda06d8df033a05",
+        "result": "fail",
+        "exit": 1,
+        "output": "sha256:2ccc6a4a8bc0f76d5fa30df8d9a0d4f153ef90f7ee9f3c483a9c75d574ccbd2e",
+        "sandbox": "none"
+      },
+      {
+        "id": "Q1",
+        "hash": "012bd2fa8ab0efb051ca0381228020c481e6a942",
+        "result": "fail",
+        "answer": {
+          "asked": "2c25f18c27fb10f509cf7df2861364c56b408608",
+          "path": "tools/ci-load/activation/README.md",
+          "lines": "61-64",
+          "reason": "Only half is done. The staged assay-statusgen.yml and its copy command are gone, but tools/ci-load/activation/ci.yml is still there, and README.md line 61 still says to copy it to .github/workflows/ci.yml. That copy still skips changes under docs/ and changelog/, CHANGELOG.md and STATUS.md on both triggers."
+        }
+      },
+      {
+        "id": "Q3",
+        "hash": "240add8dcbc17497d528e8e7ddd0127b1bcbdc01",
+        "result": "fail",
+        "answer": {
+          "asked": "42bb179ae6b2e8185f492ab798385b269edad8a2",
+          "path": "docs/streams/desk-supervision/brief-09-ci-fanout-per-push.md",
+          "lines": "17-30",
+          "reason": "The brief still has gate: model with all four risks no, and its sources still say that leak-sweep is the only required check. The staged ci.yml that would skip build-test on changes with only documents is still there with its copy command. So neither good answer is present: the file is not retired, the brief is not narrowed, and the gate is not human."
+        }
+      },
+      {
+        "id": "Q4",
+        "hash": "d5b7f402b8da7f79dcc6d6a1349d83ce14ff81e2",
+        "result": "fail",
+        "answer": {
+          "asked": "00612e2d90d91f6e4df624e7bc7309c775887e5a",
+          "path": "tools/ci-load/activation/ci.yml",
+          "lines": "53-66",
+          "reason": "The staged ci.yml is still there: its pull_request trigger ignores docs/**, changelog/**, CHANGELOG.md and STATUS.md, so it would not start on a pull request with only documents. Its copy command is still at line 61 of the README beside it. The live ci.yml has no such filter on pull_request."
+        }
+      }
+    ],
+    "started": "2026-12-28T08:43:14Z",
+    "verdict": "fail",
+    "blocker": {
+      "kind": "check-definition",
+      "ref": "4: exit 3 means the command could not look"
+    },
+    "tool": "statusgen v1.0.110",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}

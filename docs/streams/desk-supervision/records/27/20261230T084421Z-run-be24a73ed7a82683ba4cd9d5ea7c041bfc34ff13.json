@@ -1,0 +1,114 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "desk-supervision/27",
+  "at": "2026-12-30T08:44:21Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "3c4dc3597983e73c3594682f92303059e5d2e57b",
+  "basis": "recorded",
+  "run": {
+    "tree": "d6d4c08680b3a5a7ca7bdaff8e9e0e945322a29a",
+    "checks": [
+      {
+        "id": "1",
+        "hash": "82da4dc56ed74a712d098c7405f93ce944ee537f",
+        "result": "fail",
+        "exit": 1,
+        "output": "sha256:0806996783c1a18c93d5dcb73f8bf629a56b168cb1d0bf8553aee1a0516c3f8b",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "2",
+        "hash": "ee38f5fb3369d9b9edc322f8c4e83d5cf1d86672",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "3",
+        "hash": "513d4bcead1d2b38c465d49df79b47142cfcef09",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "4",
+        "hash": "6531794e1790acb946c937d07681241c59c5bd55",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "5",
+        "hash": "93cd7b3cd3bd97c34e0db4cf01baf8d5d8acb417",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "7",
+        "hash": "8fa74144817f9faac15bd01d604ff69788d5dedc",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "8",
+        "hash": "dc5935304ebc6b4a6577c2d6a25bb8eee634e60b",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:6d562ce875b0fbe2c9f97cfaa68a1fe5c7af73caa82fd58e093f0d4e3ddb211b",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "9",
+        "hash": "cce0ea1999156e140d6e9f31a43d10be89059e18",
+        "result": "pass",
+        "answer": {
+          "asked": "564a56b8300b2722de62fa3adb6e4cd639ee6e7b",
+          "path": "docs/streams/verify-outcomes/agent-execution/01-20261029T202256Z-7d33ca64cf4a.json",
+          "lines": "1",
+          "reason": "The jq command printed 936 lines (259 different). For the first, medici-finance/assay 4501 65ca2b848584b1ccde22f28afa4137767317fe4b, the public GitHub API answers merged true and the same merge_commit_sha."
+        }
+      },
+      {
+        "id": "Q1",
+        "hash": "4ef114902121cc9e53fe876de2e5d4cd90f0abf1",
+        "result": "fail",
+        "answer": {
+          "asked": "3117e8a7328dc240d7b3e1c6926c18dc091cabdc",
+          "path": "tools/desk/internal/deskkit/verifyoutcomejoin.go",
+          "lines": "259-270",
+          "reason": "validPRRepo refuses a name with a second slash; a probe with prs repo group/sub/project was refused, exit 5. splitRepo (deskevidence.go 1366-1372) refuses such a landing project too. verify-wake-v1.md states neither the one-slash rule nor the 100-character limit; only migrations/0006 says subgroups do not work."
+        }
+      },
+      {
+        "id": "Q2",
+        "hash": "311bf8e68a5918fc78c8718f80f586d4ffc0eb75",
+        "result": "fail",
+        "answer": {
+          "asked": "e80a1899baf7bcf3fad27ae24f4e0a0052cac745",
+          "path": "deskcore/hiderefs/hiderefs.go",
+          "lines": "109-136",
+          "reason": "prs, dispatch_ref (row 5) and references such as owner/name#N in any value (row 1) are hidden. A bare owner/name inside a sentence (recheck_reason, receipt_id, an extra key), an object key, or a page on a host not named github or gitlab is not. In a probe such records landed in a public register naming a private repository; the outbound scan refuses only names the roster lists as private."
+        }
+      }
+    ],
+    "started": "2026-12-30T08:34:25Z",
+    "verdict": "fail",
+    "tool": "statusgen v1.0.111",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}

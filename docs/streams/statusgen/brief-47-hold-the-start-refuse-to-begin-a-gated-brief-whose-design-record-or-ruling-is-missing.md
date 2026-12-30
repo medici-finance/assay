@@ -18,6 +18,7 @@ decision-trigger: creation
 issues: [8008]
 decision-issue: 9613
 ruling: "https://github.com/medici-finance/assay/issues/9613#issuecomment-7978608608"
+design: DR-statusgen-47
 schema: brief-v2
 version: 1
 authored: 2026-12-01 by statusgen newbrief

@@ -2,8 +2,24 @@ package deskkit
 
 import (
 	"os/exec"
+	"strings"
 	"testing"
 )
+
+// The set of characters a word may carry unquoted is pinned exactly, so widening it (adding
+// `;`, `&`, `*`, ...) fails here rather than in a shell.
+//
+// regression: #9665
+func TestShellQuoteBareSet(t *testing.T) {
+	const bare = "ABCDEFGHIJKLMNOPQRSTUVWXYZ" + "abcdefghijklmnopqrstuvwxyz" + "0123456789" + "_./@%+=:,-"
+	for r := rune(0); r < 256; r++ {
+		word := "x" + string(r) + "y"
+		got, want := ShellQuote(word) == word, strings.ContainsRune(bare, r)
+		if got != want {
+			t.Errorf("%q left unquoted = %v, want %v", r, got, want)
+		}
+	}
+}
 
 // A plain path is left as it reads; anything else comes back from a real shell as the one
 // word that went in.

@@ -163,11 +163,11 @@ func (c *Call) judge(word string) int {
 		return c.fail("%v", err)
 	}
 	if c.Onto != "" {
-		at, err := c.git(c.Roots[0], "rev-parse", "--verify", "--end-of-options", c.Onto+"^{commit}")
+		at, err := c.commitAt(c.Roots[0], c.Onto)
 		if err != nil {
 			return c.fail("%v", err)
 		}
-		if t.Base == nil || t.Base.Rev != strings.TrimSpace(at) {
+		if t.Base == nil || t.Base.Rev != at {
 			return c.fail("%s is not in the history of what is judged, so the change to it is not known: commit the write on top of it, as the account that will land it, and name that commit with --rev", c.Onto)
 		}
 	}

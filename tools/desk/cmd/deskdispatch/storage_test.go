@@ -3,9 +3,12 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -160,5 +163,59 @@ func TestStorageAdmissionNoLock(t *testing.T) {
 	defer func() { cellcache.LockWait = old }()
 	if err = storageAdmission(false, ""); err != nil {
 		t.Fatalf("cheap-clean admission waited on the cache lock: %v", err)
+	}
+}
+
+// TestStorageAdmissionEscapesNames: the admission line is JSON for a terminal, whatever a directory
+// in the cache is called.
+func TestStorageAdmissionEscapesNames(t *testing.T) {
+	const hostile = "go-build\r\x1b[2K\x7f\u009b2K\u202egnp"
+	cell, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := cellcache.Resolve(cell, func(k string) string {
+		return map[string]string{"CELL_GO_CACHE": "on", "CELL_GO_CACHE_BYTES": "1048576", "CELL_GO_CACHE_MIN_FREE": "0"}[k]
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = cellcache.Prepare(*p); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(p.Root, "tmp", hostile)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Skipf("this file system does not take the name: %v", err)
+	}
+	old := time.Now().Add(-72 * time.Hour)
+	if err := errors.Join(os.Symlink("x", filepath.Join(dir, "link")), os.Chtimes(dir, old, old)); err != nil {
+		t.Fatal(err)
+	}
+	for _, kv := range p.Env() {
+		k, v, _ := strings.Cut(kv, "=")
+		t.Setenv(k, v)
+	}
+	read, write, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stderr := os.Stderr
+	os.Stderr = write
+	admitErr := storageAdmission(false, "")
+	os.Stderr = stderr
+	_ = write.Close()
+	raw, err := io.ReadAll(read)
+	if err != nil || admitErr != nil {
+		t.Fatalf("%v, %v\n%s", err, admitErr, raw)
+	}
+	line, _, _ := strings.Cut(string(raw), "\n")
+	for _, c := range line {
+		if !strconv.IsGraphic(c) {
+			t.Fatalf("%U reaches the terminal: %q", c, line)
+		}
+	}
+	var rep cellcache.Report
+	if err := json.Unmarshal([]byte(strings.TrimPrefix(line, "storage-admission ")), &rep); err != nil || rep.Tmp == nil || !strings.Contains(rep.Tmp.Reason, hostile) {
+		t.Fatalf("the report lost the name (%v): %s", err, line)
 	}
 }
