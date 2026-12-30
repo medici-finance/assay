@@ -47,9 +47,15 @@ func TestStage(t *testing.T) {
 	if strings.Contains(f.installed()["deskboot"], "v1.0.2") {
 		t.Error("mode 4 installed something")
 	}
+	// Only the attestations are asked for again. Nothing of the programs stays from the time before.
 	f.fetched = 0
-	if err := f.stage(dir); err != nil || f.fetched != 0 {
+	program1 := filepath.Join(dir, "bin", "deskinstall")
+	f.write(program1, program("planted"))
+	if err := f.stage(dir); err != nil || f.fetched != 3 {
 		t.Errorf("a second time: %v, %d downloads", err, f.fetched)
+	}
+	if b, _ := os.ReadFile(program1); string(b) != string(program("v1.0.2")) {
+		t.Errorf("a program that was changed since then stayed: %q", b)
 	}
 	asset := filepath.Join(dir, "assets", "statusgen-"+pinnedPlatform)
 	for name, plant := range map[string]func(){
@@ -57,7 +63,6 @@ func TestStage(t *testing.T) {
 		"a link":  func() { _ = errors.Join(os.Remove(asset), os.Symlink("/etc/hostname", asset)) },
 	} {
 		plant()
-		_ = os.Remove(filepath.Join(dir, "complete"))
 		if err := f.stage(dir); err != nil {
 			t.Fatal(name, err)
 		}
@@ -89,11 +94,7 @@ func TestStageByHand(t *testing.T) {
 	f := newPinnedFixture(t)
 	dir := f.staged()
 	f.p.fetch = func(string) ([]byte, error) { return nil, errors.New("no network") }
-	again := func() error {
-		_ = os.Remove(filepath.Join(dir, "complete"))
-		return f.stage(dir)
-	}
-	if err := again(); err != nil {
+	if err := f.stage(dir); err != nil {
 		t.Fatal(err)
 	}
 	bundles, _ := filepath.Glob(filepath.Join(dir, "assets", "statusgen-*.sigstore*"))
@@ -101,11 +102,11 @@ func TestStageByHand(t *testing.T) {
 		t.Fatalf("the kept attestations of statusgen: %v", bundles)
 	}
 	f.write(bundles[0], []byte("{}"))
-	if err := again(); err == nil {
+	if err := f.stage(dir); err == nil {
 		t.Error("an attestation that proves nothing was accepted")
 	}
-	if exists, _ := os.Stat(filepath.Join(dir, "complete")); exists != nil {
-		t.Error("a refused release is marked complete")
+	if _, err := os.Stat(filepath.Join(dir, "bin", "deskinstall")); err == nil {
+		t.Error("the programs of a refused release are there")
 	}
 }
 
@@ -163,6 +164,38 @@ func TestPinnedUpgradeFirstInstall(t *testing.T) {
 			t.Error("the old programs are gone")
 		}
 	})
+	t.Run("the installed program can be changed by others", func(t *testing.T) {
+		f := newPinnedFixture(t)
+		dir := f.staged()
+		f.write(filepath.Join(f.p.bin, "deskinstall"), []byte("#!/bin/sh\ntouch "+dir+"/started\necho releaseTag=v1.0.1\n"))
+		f.p.self = func() (string, error) { return "/somewhere/deskinstall", nil }
+		installed := filepath.Join(f.p.bin, "deskinstall")
+		old, _ := os.Stat(installed)
+		f.p.owned = func(p string) error {
+			if now, err := os.Stat(p); err == nil && os.SameFile(old, now) {
+				return errors.New("uid 7")
+			}
+			return nil
+		}
+		if err := f.upgrade(dir); err != nil || f.installed()["statusgen"] != string(program("v1.0.2")) {
+			t.Fatalf("%v\n%s", err, &f.out)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "started")); err == nil {
+			t.Error("root started it")
+		}
+	})
+	for name, says := range map[string]string{"is newer": "echo releaseTag=v1.0.9", "names no release": "echo Welcome", "does not start": "exit 1"} {
+		t.Run("the installed one "+name, func(t *testing.T) {
+			f := newPinnedFixture(t)
+			dir := f.staged()
+			f.write(filepath.Join(f.p.bin, "deskinstall"), []byte("#!/bin/sh\n"+says+"\n"))
+			f.p.self = func() (string, error) { return "/somewhere/deskinstall", nil }
+			before := f.installed()["deskboot"]
+			if err := f.upgrade(dir); err == nil || !strings.Contains(err.Error(), "older") || f.installed()["deskboot"] != before {
+				t.Errorf("got %v", err)
+			}
+		})
+	}
 	t.Run("this program can be changed by others", func(t *testing.T) {
 		f := newPinnedFixture(t)
 		dir := f.staged()

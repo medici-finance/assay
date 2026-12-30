@@ -6,6 +6,7 @@ package main
 // attestation counts only as far as it verifies.
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -18,7 +19,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	"github.com/medici-finance/assay/tools/desk/internal/releaseattest"
 )
 
@@ -119,7 +119,7 @@ func readKept(file string, limit int64) ([]byte, error) {
 }
 
 // stageRelease puts the release that pinFile names for platform into dir: its files as published
-// in dir/assets, its programs in dir/bin.
+// in dir/assets, its programs in dir/bin. The programs are unpacked and checked anew every time.
 func stageRelease(dir, pinFile, platform string, k kept, o Options) error {
 	body, err := os.ReadFile(pinFile)
 	if err != nil {
@@ -128,26 +128,16 @@ func stageRelease(dir, pinFile, platform string, k kept, o Options) error {
 	if k.pins, err = releasePins(body, platform); err != nil {
 		return err
 	}
-	want := ""
-	for _, p := range k.pins {
-		want += p.asset + " " + p.tag + " " + p.sha256 + "\n"
-	}
-	bin, done := filepath.Join(dir, "bin"), filepath.Join(dir, "complete")
-	if have, err := os.ReadFile(done); err == nil && string(have) == want {
-		return nil
-	}
+	bin := filepath.Join(dir, "bin")
 	k.dir, k.save = filepath.Join(dir, "assets"), true
-	if err := errors.Join(os.Remove(done), os.RemoveAll(bin)); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := os.RemoveAll(bin); err != nil {
 		return err
 	}
 	if err := os.MkdirAll(k.dir, 0o700); err != nil {
 		return err
 	}
 	o.DestDir, o.pins, o.noHooks, o.Fetch = bin, k.pins, true, k.fetch
-	if err := installFn(o); err != nil {
-		return err
-	}
-	return os.WriteFile(done, []byte(want), 0o600)
+	return installFn(o)
 }
 
 // place makes the install directory ready for a first install by this mode. What is not safe to
@@ -159,7 +149,8 @@ func (p *pinnedInstall) place() error {
 	}
 	for _, dir := range []string{filepath.Dir(p.bin), p.bin} {
 		fi, err := os.Lstat(dir)
-		if err == nil && fi.IsDir() && p.owned(dir) == nil {
+		_, own := p.sound(filepath.Join(dir, "deskinstall")) // root is about to ask it for its release
+		if err == nil && fi.IsDir() && p.owned(dir) == nil && (own == nil || errors.Is(own, os.ErrNotExist)) {
 			continue
 		}
 		if err == nil {
@@ -248,16 +239,24 @@ func (p *pinnedInstall) back() error {
 	return errors.New("no earlier programs are kept on this machine")
 }
 
-// release asks the installed deskinstall which release it is; "" when there is none.
-func (p *pinnedInstall) release() string {
-	var said answer
-	if err := p.asUser(p.user, deskkit.ShellQuote(filepath.Join(p.bin, "deskinstall"))+" --version", &said, io.Discard); err != nil {
-		return ""
+// release asks the installed deskinstall, which place left only as a file of root's own, for its
+// release; "" when there is none.
+func (p *pinnedInstall) release() (string, error) {
+	program := filepath.Join(p.bin, "deskinstall")
+	if _, err := os.Lstat(program); errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	} else if err != nil {
+		return "", err
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, program, "--version")
+	cmd.Dir = "/"
+	said, err := cmd.Output()
 	for _, w := range strings.Fields(string(said)) {
-		if tag, ok := strings.CutPrefix(w, "releaseTag="); ok && reTag.MatchString(tag) {
-			return tag
+		if tag, ok := strings.CutPrefix(w, "releaseTag="); err == nil && ok && reTag.MatchString(tag) {
+			return tag, nil
 		}
 	}
-	return ""
+	return "", fmt.Errorf("%s does not say which release it is (%v), so it cannot be told whether the pinned one is older; to install all the same, move it away: sudo mv %s %s.old", program, err, p.bin, p.bin)
 }

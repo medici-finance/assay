@@ -123,7 +123,9 @@ func (p *pinnedInstall) admit() (*os.File, error) {
 		if err != nil {
 			return nil, errors.Join(fmt.Errorf("nothing was installed: others can change this program: %w", err), lock.Close())
 		}
-		p.installed = p.release()
+		if p.installed, err = p.release(); err != nil {
+			return nil, errors.Join(fmt.Errorf("nothing was installed: %w", err), lock.Close())
+		}
 	}
 	return lock, nil
 }

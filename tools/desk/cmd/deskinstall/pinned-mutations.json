@@ -602,10 +602,22 @@
       "new": "if fi.IsDir() {"
     },
     {
-      "name": "marks a refused release as complete",
+      "name": "keeps the programs of an earlier check",
       "file": "cmd/deskinstall/stage.go",
-      "old": "if err := installFn(o); err != nil {",
-      "new": "if err := installFn(o); err != nil && os.Remove(done) == nil {"
+      "old": "if err := os.RemoveAll(bin); err != nil {",
+      "new": "if _, err := os.Stat(bin); err == nil {\n\t\treturn nil\n\t}\n\tif err := os.RemoveAll(bin); err != nil {"
+    },
+    {
+      "name": "installs over a release that does not say which it is",
+      "file": "cmd/deskinstall/stage.go",
+      "old": "return \"\", fmt.Errorf(\"%s does not say which release it is",
+      "new": "return \"\", nil\n\treturn \"\", fmt.Errorf(\"%s does not say which release it is"
+    },
+    {
+      "name": "lets root start an installed program that others can change",
+      "file": "cmd/deskinstall/stage.go",
+      "old": "&& (own == nil || errors.Is(own, os.ErrNotExist)) {",
+      "new": "&& (own == nil || true) {"
     },
     {
       "name": "installs beside what others can write",
