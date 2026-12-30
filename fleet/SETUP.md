@@ -446,6 +446,9 @@ Work on `main` whose checks fail in your cluster is held for you: often the work
 The fleet now takes the briefs that can start. When a job shows up under *Needs you* on the board, read its pull request and approve it there.
 **Approve on the board, not with the merge button of GitHub or GitLab**: the fleet lands the exact commit it checked.
 
+In a copy of a repository that wants every program file registered, as `assay` does, delete what the small jobs wrote before the first real one: `duration.py`, `test_duration.py`
+and, if you gave the second small job too, `size.py` and `test_size.py`. Otherwise checks fail that have nothing to do with the work.
+
 ## 8. Before you raise the numbers
 
 * Press **Stop** while a worker is busy. Every worker should be gone within 15 seconds. Then press **Resume**.

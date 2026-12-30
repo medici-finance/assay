@@ -101,6 +101,7 @@ func TestWhatAChangeLeavesOutOfOneOfSeveralModules(t *testing.T) {
 		"one that failed is put right": {nil, map[string]string{"lib/go.mod": mod("lib", "// x\n"), "old/a.go": "package old // x\n"}, ""},
 		"an ignore line":               {nil, map[string]string{"svc/go.mod": mod("svc", "ignore ./api\n")}, takes + "svc/api."},
 		"everything ignored":           {nil, map[string]string{"lib/go.mod": mod("lib", "ignore ./in\n"), "svc/go.mod": mod("svc", "ignore ./api\n")}, takes + "lib/in, svc/api."},
+		"names that git would quote":   {map[string]string{"o\"\t/go.mod": mod("o", ""), "o\"\t/p/a.go": "package p\n"}, map[string]string{"o\"\t/go.mod": mod("o", "ignore ./p\n")}, takes + "o\"\t/p."},
 		"a module in a module":         {nil, map[string]string{"svc/api/go.mod": mod("api", "")}, takes + "svc/api."},
 		"no module any more":           {nil, map[string]string{"svc/go.mod": ""}, takes + "svc, svc/api."},
 		"it cannot be read now":        {nil, map[string]string{"svc/go.mod": "neither\n"}, silent + ` "./..." means in svc,`},
@@ -179,6 +180,7 @@ func TestWhatWasNotLookedInto(t *testing.T) {
 	plain := commit()
 	put("shrunk.py", "x = 1\n")
 	put("long.py", long)
+	put(":big.py", long) // not what git calls a pathspec
 	put("tool", "#!/usr/bin/env python3\n"+long)
 	c.spec.Base, c.spec.Subject = from, commit()
 	run(t, src, "git", "push", "-q", "--force", c.repo, "HEAD:"+c.spec.SubjectRef, from+":refs/heads/main")
@@ -191,7 +193,7 @@ func TestWhatWasNotLookedInto(t *testing.T) {
 		want     []string
 	}{
 		{from, plain, nil},
-		{from, c.spec.Subject, []string{"too large to be looked into: long.py, shrunk.py, tool."}},
+		{from, c.spec.Subject, []string{"too large to be looked into: :big.py, long.py, shrunk.py, tool."}},
 		{strings.Repeat("0", 40), plain, []string{"git gave an error or there was no time: ", "small.py"}},
 	} {
 		w.spec.Subject, w.spec.Old = k.to, &api.Old{Parent: k.from}

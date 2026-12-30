@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"iter"
 	"os"
 	"os/exec"
 	"regexp"
@@ -151,7 +152,7 @@ func (c *Controller) Accept(ctx context.Context, attempt int64, raw []byte) erro
 			}
 			alone := ""
 			if c.Reviewer == nil {
-				alone = "No reviewer account is set up that could approve this, so it waits for you."
+				alone = noReviewer
 				if _, err := tx.Exec(ctx, `UPDATE jobs SET gate='human' WHERE id=$1`, job); err != nil {
 					return err
 				}
@@ -172,12 +173,12 @@ func (c *Controller) Accept(ctx context.Context, attempt int64, raw []byte) erro
 			return err
 		}
 		if hold = clean(hold); hold != "" {
-			seen, err := letThrough(ctx, tx, job, hold)
+			fresh, err := letThrough(ctx, tx, job, hold)
 			if err != nil {
 				return err
 			}
-			if !seen {
-				return store.Move(ctx, tx, job, state, "held", "controller", hold)
+			if fresh != "" {
+				return store.Move(ctx, tx, job, state, "held", "controller", fresh)
 			}
 			risk = strings.TrimSuffix(hold+"; "+risk, "; ") // what is in them may be new, so the owner is told before it lands
 		}
@@ -201,14 +202,65 @@ func askAgain(hold string) bool {
 	return regexp.MustCompile(`\(|\bmore$|\bmore;|makes links|cannot be read|no files list`).MatchString(strings.ReplaceAll(hold, " (a golden fixture)", ""))
 }
 
-// letThrough: this job was held for exactly the same before, and a person let it go on. Without this, every try after a review would wait anew.
-func letThrough(ctx context.Context, tx pgx.Tx, job int64, hold string) (yes bool, err error) {
+// letThrough gives what a person still has to be asked, "" when nothing: this job was held for each of these files before, for the same reason,
+// and a person let it go on. Without this, every try after a review would wait anew. Where only some are new, it says which.
+func letThrough(ctx context.Context, tx pgx.Tx, job int64, hold string) (ask string, err error) {
 	if askAgain(hold) {
-		return false, nil
+		return hold, nil
 	}
-	err = tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM events h WHERE h.job_id=$1 AND h.kind='state' AND h.from_state='building' AND h.to_state='held' AND h.detail=$2
-		AND (SELECT n.kind FROM events n WHERE n.job_id=$1 AND n.id>h.id AND n.kind IN ('state','released') ORDER BY n.id LIMIT 1)='released')`, job, hold).Scan(&yes)
-	return yes, err
+	rows, err := tx.Query(ctx, `SELECT h.detail FROM events h WHERE h.job_id=$1 AND h.kind='state' AND h.from_state='building' AND h.to_state='held'
+		AND (SELECT n.kind FROM events n WHERE n.job_id=$1 AND n.id>h.id AND n.kind IN ('state','released') ORDER BY n.id LIMIT 1)='released'`, job)
+	if err != nil {
+		return "", err
+	}
+	before, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return "", err
+	}
+	known := map[string]bool{}
+	for _, h := range before {
+		h, _, _ = strings.Cut(h, onlyNew)
+		if !askAgain(h) {
+			for why, file := range each(h) {
+				known[why+file] = true
+			}
+		}
+	}
+	var fresh []string
+	all := 0
+	for why, file := range each(hold) {
+		if all++; !known[why+file] {
+			fresh = append(fresh, strings.TrimSuffix(file, " (a golden fixture)"))
+		}
+	}
+	switch len(fresh) {
+	case 0:
+		return "", nil
+	case all:
+		return hold, nil
+	}
+	return hold + onlyNew + strings.Join(fresh, ", "), nil
+}
+
+const noReviewer = "No reviewer account is set up that could approve this, so it waits for you."
+
+const onlyNew = ". New since you let it go on: "
+
+// each gives the files of a hold that askAgain does not want asked each time, with the reason that stands before them.
+func each(hold string) iter.Seq2[string, string] {
+	return func(yield func(string, string) bool) {
+		for part := range strings.SplitSeq(hold, "; ") {
+			why, files := "the change touches ", strings.TrimPrefix(part, "the change touches ")
+			if w, f, ok := strings.Cut(part, ": "); ok {
+				why, files = w, f
+			}
+			for f := range strings.SplitSeq(files, ", ") {
+				if !yield(why, f) {
+					return
+				}
+			}
+		}
+	}
 }
 
 var shaRE = regexp.MustCompile(`^[0-9a-f]{0,64}$`)
@@ -340,18 +392,23 @@ func words(ctx context.Context, r gitx.Repo, sha string) (author, committer, mes
 		return "", "", "", fmt.Errorf("git cat-file: %w: %s", err, strings.TrimSpace(errb.String()))
 	}
 	head, message, _ := strings.Cut(out.String(), "\n\n")
+	had := map[string]bool{}
 	for l := range strings.SplitSeq(head, "\n") {
 		what, who, _ := strings.Cut(l, " ")
 		who = who[:strings.LastIndexByte(who, '>')+1] // the date follows
-		switch what {                                 // all that a worker's commit has, each once: a second one or any other makes the author one that nobody is
-		case "tree", "parent":
-		case "author":
-			author += who
-		case "committer":
-			committer += who
+		switch {                                      // all that a worker's commit has, each once: a second one or any other makes the author one that nobody is
+		case what == "parent": // how many there are is looked at elsewhere
+		case had[what]:
+			author += "\n" + l
+		case what == "tree":
+		case what == "author":
+			author = who + author
+		case what == "committer":
+			committer = who
 		default:
-			author += l
+			author += "\n" + l
 		}
+		had[what] = true
 	}
 	return author, committer, message, nil
 }

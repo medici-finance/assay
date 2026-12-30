@@ -54,6 +54,22 @@ func (r Repo) tree(t *testing.T, parents []string, files ...string) string {
 	return sha
 }
 
+// A name may begin or end with a space, also the first and the last of a list.
+func TestNamesWithSpacesAtTheirEnds(t *testing.T) {
+	r, ctx := newRepo(t), t.Context()
+	base := r.tree(t, nil, "100644 a")
+	head := r.tree(t, []string{base}, "120000  first", "100644 a", "120000 last ")
+	got, err := r.Changed(ctx, base, head)
+	if want := []string{" first", "last "}; err != nil || !slices.Equal(got, want) {
+		t.Fatalf("changed: %q %v", got, err)
+	}
+	for what, f := range map[string]func(context.Context, string, []string) ([]string, error){"links": r.Links, "there": r.Existing} {
+		if l, err := f(ctx, head, got); err != nil || !slices.Equal(l, got) {
+			t.Errorf("%s: %q %v", what, l, err)
+		}
+	}
+}
+
 // A job brings its own change to main and nothing else: not what was taken off main after the job began. The commit has the same id
 // each time, so a landing that was cut off can be told from another one.
 func TestMergeBringsOnlyTheChange(t *testing.T) {

@@ -114,6 +114,10 @@ func TestTheWordsOfABuildsCommit(t *testing.T) {
 		{"as a worker writes it", me, "fleet@localhost", me, good, true},
 		{"a second author", "Kim", "fleet@localhost", me, good, false},
 		{"a second committer", me, "fleet@localhost", "Kim", good, false},
+		{"a second author without an address", me, "fleet@localhost", me, good, false},
+		{"a second committer without an address", me, "fleet@localhost", me, good, false},
+		{"a second author who says nothing", me, "fleet@localhost", me, good, false},
+		{"a second tree", me, "fleet@localhost", me, good, false},
 		{"a header of another kind", me, "fleet@localhost", me, good, false},
 	} {
 		cmd := exec.Command("git", "-C", seed, "commit-tree", tree, "-p", main, "-m", k.message)
@@ -121,7 +125,9 @@ func TestTheWordsOfABuildsCommit(t *testing.T) {
 		out, err := cmd.Output()
 		ok(t, err)
 		head := strings.TrimSpace(string(out))
-		if more := map[string]string{"a second author": "author Assay fleet <fleet@localhost> 1 +0000\n", "a second committer": "committer Assay fleet <fleet@localhost> 1 +0000\n", "a header of another kind": "says Kim\n"}[k.what]; more != "" {
+		if more := map[string]string{"a second author": "author Assay fleet <fleet@localhost> 1 +0000\n", "a second committer": "committer Assay fleet <fleet@localhost> 1 +0000\n", "a header of another kind": "says Kim\n",
+			"a second author without an address": "author Kim\n", "a second committer without an address": "committer Kim\n", "a second author who says nothing": "author\n",
+			"a second tree": "tree " + strings.Repeat("1", 40) + "\n"}[k.what]; more != "" {
 			said := git(t, seed, "cat-file", "commit", head) + "\n"
 			at := strings.Index(said, "\n\n") + 1 // git itself refuses one that stands before these
 			cmd := exec.Command("git", "-C", seed, "hash-object", "-t", "commit", "-w", "--stdin", "--literally")

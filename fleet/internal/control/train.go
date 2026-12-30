@@ -31,6 +31,12 @@ type trainJob struct {
 // train keeps a line of candidate commits, each on top of the one before, starting at real main. Candidates are checked at the
 // same time; only the first can land, and only as the exact commit that was checked.
 func (c *Controller) train(ctx context.Context) error {
+	if c.Reviewer == nil { // it may have been taken away after the review; then nobody posts the approval that the job waits for
+		if _, err := c.DB.Exec(ctx, `UPDATE jobs j SET gate='human', reason=$1, updated_at=now() WHERE j.state='ready' AND NOT j.built AND j.gate='model' AND j.reason=''
+			AND EXISTS (SELECT 1 FROM effects a WHERE a.job_id=j.id AND a.kind='approve_pr' AND a.state<>'done' AND a.payload->>'sha'=j.head_sha)`, noReviewer); err != nil {
+			return err
+		}
+	}
 	if err := c.required(ctx); err != nil {
 		return err
 	}

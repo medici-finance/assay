@@ -56,7 +56,12 @@ func TestTheSameHoldIsAskedOnce(t *testing.T) {
 	let()
 	build("publishing human ", "a/testdata/x.go")
 	r.expect(t, "what is said before the merge", fixture, `SELECT detail FROM events WHERE kind='not-low-risk' ORDER BY id DESC LIMIT 1`)
-	build("held model "+both, "a/testdata/x.go", "a/testdata/y.go")
+	build("held model "+both+". New since you let it go on: a/testdata/y.go", "a/testdata/x.go", "a/testdata/y.go")
+	let()
+	build("publishing human ", "a/testdata/x.go", "a/testdata/y.go")
+	build("publishing human ", "a/testdata/y.go") // one of them alone
+	build("held model the change touches a/testdata/y.go (a golden fixture), a/testdata/z.go (a golden fixture). New since you let it go on: a/testdata/z.go", "a/testdata/y.go", "a/testdata/z.go")
+	build("held model the change touches a/testdata/z.go (a golden fixture)", "a/testdata/z.go") // nobody let that one go on
 	build("held model "+ci, ".github/workflows/w.yml")
 	let()
 	build("held model "+ci, ".github/workflows/w.yml") // a workflow can run as soon as it is pushed
