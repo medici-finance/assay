@@ -243,6 +243,24 @@ This is asked beside the rule that whoever did the work does not verify it.
 is `done` without a person's signature, at least one of its deliveries has to change a file that the brief
 names under `files`. If the work ended up elsewhere, somebody corrects the list, or a person signs.
 
+**Whose work a delivery is.** Everybody who made a commit of a delivery counts as one who did the work, and so
+do those who opened its pull requests. If one commit names no account, it is not known who did the work.
+Then no yes to a changed check, no run, no review and no security review of that brief counts, whoever gives
+it.
+
+A merge commit inside a delivery counts as nobody's work only when git makes the same files from its sides.
+The rule is one for open and for landed changes. Two things have to hold. Git makes exactly the same files
+again from the two sides, without a conflict and without any setting, attribute or driver, and no step of it
+rests on a guess that a file was renamed. And each side was on the default branch before the delivery landed,
+or is judged with it. Every other merge counts like any commit, as work of its author: one that settled a
+conflict or has a change of its own, one of more than two sides, and one that cannot be made again, for
+example because a part of the history is missing or git is older than 2.38. "Could not check" never means
+"wrote nothing". In an open change such a merge counts with the files that it wrote itself: those that differ
+from what git makes of its sides, and those on which the sides are in conflict. Where git makes nothing of
+the sides, or only by a guess, they are the files that differ from any side. A merge whose files cannot be
+read counts as one that touched every file. In a landed delivery a merge that names an account counts as work
+of that account in any case.
+
 **The page of a delivered brief changes only with a review.** Its fields say what the delivery is judged by:
 the files, the risk, what it depends on, its version, which merge is a part. Before `done`, every change of
 such a field since the first delivery needs the approval of somebody who neither wrote it nor did the work,
