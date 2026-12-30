@@ -700,11 +700,19 @@ func TestUpgradeMainMovesWhileItWaits(t *testing.T) {
 // The merge comes between the look at the request and the fetch of main.
 func TestUpgradeMergedBetweenTwoLooks(t *testing.T) {
 	w := newUpgradeWorld(t, "gitlab")
-	w.onRequest = func() { w.late = true }
-	if err := w.types("y\n", false); err != nil {
-		t.Fatal(err, "\n", w.said)
+	for _, back := range []bool{false, true} {
+		w.onRequest = func() { w.late = true }
+		if err := w.types("y\n", back); err != nil {
+			t.Fatal(err, "\n", w.said)
+		}
+		if strings.Contains(w.said, "Somebody changed main") {
+			t.Errorf("back %v said:\n%s", back, w.said)
+		}
+		if !back {
+			w.upgraded()
+		}
 	}
-	w.upgraded()
+	w.startedOld()
 }
 
 func TestUpgradeBack(t *testing.T) {
@@ -787,6 +795,25 @@ func TestUpgradeBack(t *testing.T) {
 		if err := w.types("y\n", true); err == nil || !strings.Contains(err.Error(), "the tools of v2.0.0 and not with those of v1.0.0") || strings.Contains(w.said, "is back") {
 			t.Errorf("got %v\n%s", err, w.said)
 		}
+	})
+	t.Run("main moves while it waits", func(t *testing.T) {
+		w := newUpgradeWorld(t, "gitlab")
+		if err := w.types("y\n", false); err != nil {
+			t.Fatal(err)
+		}
+		w.onRequest = func() {
+			w.sh(w.app, "git", "pull", "--quiet", "--ff-only", "origin", "main")
+			w.write("app/README.md", "changed\n")
+			w.write("app/docs/streams/one/records/brief-01/import.jsonl", w.main("docs/streams/one/records/brief-01/import.jsonl")+"\n")
+			w.commit("Work goes on")
+		}
+		if err := w.types("y\n", true); err != nil {
+			t.Fatal(err, "\n", w.said)
+		}
+		if w.pin() != "assay v1.0.0" || w.main("README.md") != "changed" || strings.Contains(w.main(""), "records") {
+			t.Errorf("main:\n%s\nsaid:\n%s", w.main(""), w.said)
+		}
+		w.startedOld()
 	})
 	t.Run("another one's pin stays", func(t *testing.T) {
 		w := newUpgradeWorld(t, "gitlab")

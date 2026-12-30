@@ -204,6 +204,10 @@ func (u *upgrade) request(commit, title, body string) (bool, error) {
 	if err := u.save(); err != nil {
 		return false, err
 	}
+	build := u.build
+	if u.st.Back {
+		build = u.undo
+	}
 	silent, told := false, false
 	for n, strange := 0, 0; ; n++ {
 		if n > 0 {
@@ -237,7 +241,7 @@ func (u *upgrade) request(commit, title, body string) (bool, error) {
 			told = true
 		}
 		if was := u.main; n%3 == 0 && u.readMain() == nil && u.main != was {
-			again, err := u.build()
+			again, err := build()
 			if err == nil && again == "" && len(u.person) == 0 { // merged just now; the next look says so
 				u.main = was
 				continue
