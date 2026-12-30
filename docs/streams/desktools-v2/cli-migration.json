@@ -2248,7 +2248,6 @@
       "consumers": [
         "docs/quality/QUALITY.md",
         ".github/workflows/ci.yml",
-        "tools/ci-load/activation/ci.yml",
         "scripts/build-windows.ps1",
         "Makefile",
         ".claude/guardrails/GUARDRAILS.md"
@@ -2562,8 +2561,7 @@
       "consumers": [
         "docs/quality/QUALITY.md",
         "plugins/assay/commands/inbox.md",
-        ".github/workflows/ci.yml",
-        "tools/ci-load/activation/ci.yml"
+        ".github/workflows/ci.yml"
       ],
       "parser": "bash manual flag loop",
       "complexity": "complex",
@@ -2614,8 +2612,7 @@
         "tools/desk/README.md",
         ".github/workflows/ci.yml",
         "docs/quality/QUALITY.md",
-        "docs/research/jcode-desk-harness-capabilities.md",
-        "tools/ci-load/activation/ci.yml"
+        "docs/research/jcode-desk-harness-capabilities.md"
       ],
       "parser": "bash manual flag loop",
       "complexity": "simple",
@@ -2948,8 +2945,7 @@
       "release": "repo tooling; run by evidence-automerge.yml",
       "consumers": [
         ".github/workflows/evidence-automerge.yml",
-        "ci/staged-workflows/evidence-automerge.yml",
-        "tools/ci-load/activation/evidence-automerge.yml"
+        "ci/staged-workflows/evidence-automerge.yml"
       ],
       "parser": "no arguments (wrapper)",
       "complexity": "simple",

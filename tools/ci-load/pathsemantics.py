@@ -15,6 +15,11 @@ are inversions, which is what makes a green run mean something.
 The filter list is READ FROM the staged workflow files, not retyped — a divergence
 between this check and what actually ships is the failure it would otherwise miss.
 
+It also refuses a staged workflow that puts a REQUIRED check behind a filter on its
+`pull_request` leg. GitHub reports nothing for a workflow that a filter skipped, so the
+check stays pending and the pull request cannot merge. A staged `ci.yml` did exactly
+that once `build-test` became required (#10207).
+
 Usage:  python3 tools/ci-load/pathsemantics.py
 Exit:   0 when all cases match, 1 otherwise (each case printed either way).
 """
@@ -27,7 +32,11 @@ HERE = Path(__file__).resolve().parent
 STAGED = HERE / "activation"
 
 # The workflows whose skip decision this reproduces, and the diff shapes to try.
-TARGETS = ["ci.yml", "plugin-drift.yml"]
+TARGETS = ["plugin-drift.yml"]
+
+# The checks the default branch's rulesets require. The rulesets are the truth and this is
+# a copy, so check 2 of desk-supervision/09 compares it with them.
+REQUIRED = {"leak-sweep", "build-test", "changelog"}
 
 CASES = [
     # (label, changed files, expected "workflow is skipped")
@@ -62,6 +71,40 @@ def read_paths_ignore(path: Path) -> list[str]:
     return out
 
 
+def block(lines: list[str], key: str, indent: int) -> list[str]:
+    """The lines under `key:` at this indent, up to the next key at the same or a lower one."""
+    out: list[str] = []
+    inside = False
+    for ln in lines:
+        text = ln.split(" #")[0].rstrip()
+        if not text.strip() or text.lstrip().startswith("#"):
+            continue
+        depth = len(text) - len(text.lstrip())
+        if inside and depth <= indent:
+            break
+        if inside:
+            out.append(text)
+        elif depth == indent and text.strip() == key + ":":
+            inside = True
+    return out
+
+
+def filtered_required(path: Path) -> list[str]:
+    """The required checks a path filter on the `pull_request` leg would leave unreported."""
+    lines = path.read_text().splitlines()
+    if any(re.match(r"""^(["']?on["']?:\s*\{|["']on["']:|  pull_request:\s*[^\s#])""", ln) for ln in lines):
+        raise ValueError(f"unmodelled trigger shape in {path.name}")
+    leg = block(block(lines, "on", 0), "pull_request", 2)
+    if not any(re.match(r"^\s*paths(-ignore)?:", ln) for ln in leg):
+        return []
+    jobs = block(lines, "jobs", 0)
+    if not jobs:
+        raise ValueError(f"no jobs read from {path.name}")
+    names = {m.group(1) for ln in jobs if (m := re.match(r"^  ([\w-]+):$", ln))}
+    names |= {m.group(1) for ln in jobs if (m := re.match(r"""^    name:\s*["']?(.*?)["']?$""", ln))}
+    return sorted(names & REQUIRED)
+
+
 def ignored(pattern: str, path: str) -> bool:
     """One `paths-ignore` pattern against one changed file.
 
@@ -85,6 +128,13 @@ def skipped(patterns: list[str], files: list[str]) -> bool:
 
 def main() -> int:
     rc = 0
+    for path in sorted(STAGED.glob("*.yml")):
+        behind = filtered_required(path)
+        for check in behind:
+            print(f"FAIL {path.name}: required check {check} is behind a pull_request filter")
+            rc = 1
+        if not behind:
+            print(f"{path.name}: no required check behind a pull_request filter")
     for wf in TARGETS:
         path = STAGED / wf
         pats = read_paths_ignore(path)

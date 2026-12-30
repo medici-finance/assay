@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "desk-supervision/09",
+  "at": "2026-12-30T17:09:01.942069Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "2",
+    "old": "3ec6003622eb884b0e5dbfd8bb2e40d784cda89b",
+    "new": "de745009e286212b487b5e9ff4940320d04cc9ae",
+    "why": "The check waited for a commit that lands the staged ci.yml, and that commit should never exist. It now measures from the merge that limited ci.yml to pushes on main. It also reads the other two required checks, because the live rules name three today."
+  }
+}

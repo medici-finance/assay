@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "desk-supervision/09",
+  "at": "2026-12-30T17:09:01.942074Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "3b",
+    "old": "107b93c57e887d04e767571ac2a720a02b325ce3",
+    "new": "9cfb2a09473679debf09639a61efe29ddcde6019",
+    "why": "The expected output named the staged ci.yml, which is gone. The mutation and the case it must break are the same, for plugin-drift.yml."
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "desk-supervision/09",
+  "at": "2026-12-30T17:09:01.944078Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "5",
+    "old": "83171e4f6fd9d5c417749766a10f6f19ea9ef55b",
+    "new": "c9617818190b8e79d66c525201960312f7419fac",
+    "why": "Four expected lines no longer matched the live workflows: docker-publish.yml is gone, changelog-check.yml and assay-statusgen.yml have other settings, and assay-qualgen.yml changes only when a person lands the staged copy. The line of ci.yml is new."
+  }
+}
