@@ -2,7 +2,7 @@
 # packet is ever current and no handoff acceptable. Synthetic data only.
 # A valid workflow-instance-v1 document: the implementation pattern bound to
 # example-stream/07 in Cell example-cell. Synthetic data only.
-# Validate: statusgen instance validate --file testdata/instances/valid.yaml --root testdata/instances/root --json
+# Validate: assay-workflow instance validate --file testdata/instances/valid.yaml --root testdata/instances/root --json
 schema: workflow-instance-v1
 requires: [packet-view@1, assignment@1, execution-state@1]
 instance:
