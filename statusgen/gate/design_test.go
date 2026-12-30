@@ -256,6 +256,7 @@ func TestTheDesignIsNotAskedYet(t *testing.T) {
 		"the record is gone": func(w *world, _ *tree.Brief) { w.Reg.Decisions = nil },
 		"the link is wrong":  func(_ *world, b *tree.Brief) { b.Ruling = "see the minutes" },
 		"a person said no":   func(w *world, b *tree.Brief) { w.say(b, ada, "reject x/01") },
+		"or half a yes":      func(w *world, b *tree.Brief) { w.say(b, ada, "Approve x/01 design, never on a Monday") },
 		"not built":          func(w *world, b *tree.Brief) { b.State.Status = fact.InProgress; b.Events = nil },
 	} {
 		w, b, _ := unruled(true)

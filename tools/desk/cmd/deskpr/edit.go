@@ -289,13 +289,14 @@ func cmdEdit(args []string) (err error) {
 	// The live body carries a PRIOR edit/create's on-behalf-of trailer (multi-principal/01);
 	// strip it from both sides before the noop compare so an edit that is otherwise
 	// byte-for-byte identical still noops instead of re-posting for a trailer-only delta.
+	// GitLabText on both sides for the same reason: it is the form that GitLab holds.
 	//
 	// --decided (attention-budget/19, review finding F4): an unchanged body is still NOT a no-op
 	// when the desk-decided label is missing — a prior run whose label write failed left the
 	// PR block-without-label (a shape deskflip refuses), and re-running the same edit is the
 	// remedy that failure names. So the no-op only fires when the label is already there; a
 	// missing one falls through to the gates below and a label-only reconcile.
-	bodyUnchanged := deskkit.StripOnBehalfOfSuffix(cur.Body) == string(body) && titleUnchanged
+	bodyUnchanged := deskkit.GitLabText(deskkit.StripOnBehalfOfSuffix(cur.Body)) == deskkit.GitLabText(string(body)) && titleUnchanged
 	labelMissing := *decided != "" && !slices.Contains(cur.Labels, deskkit.DeskDecidedLabel)
 	if bodyUnchanged && !labelMissing {
 		ac.successResult = deskkit.ResultNoop

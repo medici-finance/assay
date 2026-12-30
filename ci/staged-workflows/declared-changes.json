@@ -1,7 +1,7 @@
 {
   "evidence-automerge.yml": {
     "mode": "pending",
-    "reason": "The merges are made by the release App, on every push to main as well, one at a time and with one retry; version pull requests can follow, off by default. Needs the release-app Environment first (tools/evidence-automerge/README.md)."
+    "reason": "The merges are made by the release App, on every push to main as well, one at a time and with one retry; version pull requests can follow. Nothing merges until the operator allows it (AUTOMERGE_CATEGORIES). Needs the release-app Environment first (tools/evidence-automerge/README.md)."
   },
   "gremlins-daily.yml": {
     "mode": "pending",
@@ -13,7 +13,7 @@
   },
   "release-on-merge.yml": {
     "mode": "pending",
-    "reason": "New release-by-merge detector; pending maintainer activation (README Contents)."
+    "reason": "Dropped, not to be activated: the release train starts releases, and a person approves each one (DR-release-by-merge)."
   },
   "release.yml": {
     "mode": "identical"

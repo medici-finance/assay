@@ -61,15 +61,15 @@ func (g *Gate) Answers(b *tree.Brief) []cards.Answer {
 			why, e = same, nil
 		}
 		a := cards.Answer{ID: c.ID, Code: cards.Passed}
-		if _, p := s.awaited(c); p != nil && len(why) > 0 {
-			e = p // the run that the reason speaks of
-		}
 		if e != nil {
 			a.At, a.Commit = e.At.UTC(), e.Commit
 		}
 		if len(why) > 0 {
 			a.Unread = !slices.ContainsFunc(why, func(r Reason) bool { return !NeedsForge(r.Code) })
 			a.Code, a.Failed = why[0].Code, why[0].Code == "check-fail" || why[0].Code == "blocked" && why[0].Result == fact.Fail
+			if e := s.failedLast(c); e != nil && why[0].Result == fact.Fail {
+				a.Failed, a.At, a.Commit = true, e.At.UTC(), e.Commit
+			}
 			about, _ := strings.CutPrefix(why[0].Detail, "check "+c.ID)
 			a.Why = strings.TrimLeft(about, ": ")
 		} else {
@@ -86,6 +86,30 @@ func (g *Gate) Answers(b *tree.Brief) []cards.Answer {
 	return out
 }
 
+// failedLast is the run in which the check failed, if every run since only passed it. The caller knows that
+// none of those counts, and whoever reads the card has to see the failure all the same. A failure of the
+// check in other words is one where something blocked it.
+func (s *subject) failedLast(c fact.Check) *fact.Event {
+	for _, e := range s.runs() {
+		if unexplained(e.Run) {
+			if e.Run.Verdict == fact.Fail {
+				return e
+			}
+			return nil
+		}
+		for _, r := range e.Run.Checks {
+			switch {
+			case r.ID != c.ID || r.Hash != c.Hash() && r.Blocker == nil && e.Run.Blocker == nil:
+			case r.Result == fact.Fail:
+				return e
+			case r.Result != fact.Pass:
+				return nil
+			}
+		}
+	}
+	return nil
+}
+
 func (s *subject) answer(c fact.Check) []Reason {
 	why, _ := s.found(c)
 	if len(why) > 0 && why[0].Code == cards.Yours {
@@ -98,81 +122,73 @@ func (s *subject) answer(c fact.Check) []Reason {
 // settles the question whoever recorded it; a pass that cannot be credited is passed over, never
 // counted. A run that failed as a whole without saying where has answered every check.
 func (s *subject) found(c fact.Check) ([]Reason, *fact.Event) {
+	k := strings.Join([]string{c.ID, c.Hash(), c.Class, c.Waits, c.Text}, "\x00")
+	f := s.outcomes[k]
+	if f == nil {
+		if f = new(outcome); s.outcomes == nil {
+			s.outcomes = map[string]*outcome{}
+		}
+		s.outcomes[k] = f
+	}
+	s.once(&f.mark, func() { f.why, f.run = s.outcome(c) })
+	return slices.Clone(f.why), f.run
+}
+
+func (s *subject) outcome(c fact.Check) ([]Reason, *fact.Event) {
 	runs := s.runs()
 	why, e := s.latest(c, runs)
 	if len(why) == 0 || c.Class == "human" || c.Waits != "" {
 		return why, e
 	}
-	if b := s.blocker(c, runs); b != nil {
-		why = append([]Reason{{"blocked", "check " + c.ID + " is blocked: " + cmp.Or(b.Ref, b.Kind, "the run does not say by what"), ownerOf(b, why[0].Result), why[0].Result}}, why...)
+	if b, at := s.blocker(c, runs); b != nil {
+		by := cmp.Or(b.Ref, b.Kind, "the run does not say by what")
+		if passes(e, c) && slices.Index(runs, at) > slices.Index(runs, e) {
+			return after(why, "before that run it was blocked: "+by, why[0].Result), e
+		}
+		return append([]Reason{{"blocked", "check " + c.ID + " is blocked: " + by, ownerOf(b, why[0].Result), why[0].Result}}, why...), e
 	}
-	return s.approvalFirst(c, why), e
+	return why, e
 }
 
-// awaited is the newest run that answers the check, if it passed as the check reads now and lacks only
-// the approval of its changed text, and what is missing.
-func (s *subject) awaited(c fact.Check) ([]Reason, *fact.Event) {
-	if c.Class == "human" || c.Waits != "" {
-		return nil, nil
-	}
-	for _, e := range s.runs() {
-		if unexplained(e.Run) {
-			return nil, nil
-		}
-		for _, r := range e.Run.Checks {
-			if r.ID != c.ID || r.Result == fact.Pass && r.Hash != c.Hash() {
-				continue
-			} else if r.Result != fact.Pass {
-				return nil, nil
-			}
-			why := s.fitted(c, "check "+c.ID+": ")
-			if !settled(why) || !slices.Equal(why, s.credit(e, c, r)) {
-				return nil, nil
-			}
-			return why, e
-		}
-	}
-	return nil, nil
-}
-
-// approvalFirst names the approval that awaited asks for in place of what older runs said. The brief
-// stands as it did: where one of those failed, that failure holds until then.
-func (s *subject) approvalFirst(c fact.Check, older []Reason) []Reason {
-	missing, _ := s.awaited(c)
-	if missing == nil || len(older) == 0 {
-		return older
-	}
-	why, stands := slices.Clone(missing), verdict(slices.Clone(older)).Result
-	if stands == fact.Fail && why[0].Result != fact.Fail {
-		why[0].Detail += "; until then the failure of an older run stands"
-	}
-	for i := range why {
-		why[i].Result = stands
+// after adds what an older run said to why the newest pass does not count. That pass is what has to be
+// mended, and the brief stands no better for it than it did before.
+func after(why []Reason, older string, res fact.Result) []Reason {
+	why = slices.Clone(why)
+	why[0].Detail += "; " + older
+	if worse(res, why[0].Result) {
+		why[0].Result = res
 	}
 	return why
 }
 
+// passes: the run calls the check, as it reads now, passed, and did not fail as a whole.
+func passes(e *fact.Event, c fact.Check) bool {
+	return e != nil && !unexplained(e.Run) && slices.ContainsFunc(e.Run.Checks, func(r fact.CheckResult) bool {
+		return r.ID == c.ID && r.Hash == c.Hash() && r.Result == fact.Pass
+	})
+}
+
 // blocker is the newest one that stopped the check, if no pass that counts, or may, came after it. A run
 // that names a blocker for some of its checks says nothing of the others.
-func (s *subject) blocker(c fact.Check, runs []*fact.Event) *fact.Blocker {
+func (s *subject) blocker(c fact.Check, runs []*fact.Event) (*fact.Blocker, *fact.Event) {
 	for _, e := range runs {
 		own := slices.ContainsFunc(e.Run.Checks, func(r fact.CheckResult) bool { return r.Blocker != nil })
 		if unexplained(e.Run) && e.Run.Blocker != nil {
-			return e.Run.Blocker
+			return e.Run.Blocker, e
 		}
 		for _, r := range e.Run.Checks {
 			switch {
 			case r.ID != c.ID:
 			case r.Blocker != nil:
-				return r.Blocker
+				return r.Blocker, e
 			case r.Result != fact.Pass && !own && e.Run.Blocker != nil:
-				return e.Run.Blocker
+				return e.Run.Blocker, e
 			case r.Result == fact.Pass && r.Hash == c.Hash() && !slices.ContainsFunc(s.credit(e, c, r), func(w Reason) bool { return !NeedsForge(w.Code) }):
-				return nil // where only the forge can tell whether the pass counts, the forge is what is missing
+				return nil, nil // where only the forge can tell whether the pass counts, the forge is what is missing
 			}
 		}
 	}
-	return nil
+	return nil, nil
 }
 
 func (s *subject) runs() (runs []*fact.Event) {
@@ -193,11 +209,16 @@ func (s *subject) latest(c fact.Check, runs []*fact.Event) ([]Reason, *fact.Even
 	want, stale := c.Hash(), false
 	var why, newer []Reason
 	var by, newerBy *fact.Event
+	last := func(res fact.Result) []Reason {
+		return []Reason{{"check-" + res.String(), "check " + c.ID + " last answered " + res.String(), ownerOf(nil, res), res}}
+	}
 	settled := func(e *fact.Event, res fact.Result) ([]Reason, *fact.Event) {
-		if why != nil && why[0].Result == fact.Unknown {
+		if why == nil {
+			return last(res), e
+		} else if why[0].Result == fact.Unknown {
 			return why, by // whether the newer pass stands is not known, so the older answer may be out of date
 		}
-		return []Reason{{"check-" + res.String(), "check " + c.ID + " last answered " + res.String(), ownerOf(nil, res), res}}, e
+		return after(why, "the answer before that run was "+res.String(), res), by
 	}
 	for _, e := range runs {
 		if unexplained(e.Run) {
@@ -218,6 +239,9 @@ func (s *subject) latest(c fact.Check, runs []*fact.Event) ([]Reason, *fact.Even
 					} else if bad := s.credit(e, c, r); len(bad) == 0 {
 						return nil, e
 					} else {
+						if why != nil && why[0].Result != fact.Unknown { // a person can still take this run, and not that pass
+							res, by = after(last(r.Result), "a newer pass does not count: "+strings.TrimPrefix(why[0].Detail, "check "+c.ID+": "), r.Result), e
+						}
 						for _, b := range bad {
 							res[0].Detail += "; " + b.Detail
 						}
@@ -417,8 +441,8 @@ func (s *subject) credit(e *fact.Event, c fact.Check, r fact.CheckResult) []Reas
 	}
 	// What takes the forge comes last, so that without it every other reason still shows.
 	if wrote == fact.Unknown {
-		if s.unasked() {
-			return unknown("forge-unread", "operator", about+"the forge was not read, so who delivered the work is not known")
+		if why := s.nobody(about); why != nil {
+			return why
 		}
 		return unknown("actor-unknown", "verifier", about+"it cannot be shown that the runner did not write the delivery")
 	}
@@ -621,8 +645,8 @@ func (s *subject) addedBy(e *fact.Event, about string) []Reason {
 		switch is := s.wrote(c.Author, false); {
 		case is == fact.Pass:
 			return fail("own-work", "verifier", about+"a line of the run was written down in commit "+short(c.Hash)+" by someone who wrote the delivery; the verifier writes all of them, the head of the table too")
-		case is == fact.Unknown && c.Author.UID != 0 && s.unasked():
-			return unknown("forge-unread", "operator", about+"the forge was not read, so who delivered the work is not known")
+		case is == fact.Unknown && c.Author.UID != 0 && s.nobody(about) != nil:
+			return s.nobody(about)
 		case is == fact.Unknown || c.Author.UID == 0: // an address of any name differs from the author's
 			return unknown("actor-unknown", "verifier", about+"it cannot be shown that whoever wrote the run down did not write the delivery")
 		}
@@ -630,9 +654,16 @@ func (s *subject) addedBy(e *fact.Event, about string) []Reason {
 	return nil
 }
 
-// unasked: nobody asked the forge who delivered the work, and that is all that is not known of it.
-func (s *subject) unasked() bool {
-	return !slices.ContainsFunc(s.work(), func(m merge) bool { return !m.sure && !m.unasked })
+// nobody says why it is not known who delivered the work, if that is for want of a merge or of the forge.
+func (s *subject) nobody(about string) []Reason {
+	work := s.work()
+	if len(work) == 0 && s.t.Forge.Unread("prs") == "" {
+		return unknown("no-delivery", "human", about+"no merge on record names this brief, so who delivered the work is not known. If one holds the work, a mapped human can comment \"approve "+
+			string(s.b.ID)+" "+scopeMerge+" <its commit>\" on "+s.theIssue())
+	} else if slices.ContainsFunc(work, func(m merge) bool { return !m.sure && !m.unasked }) {
+		return nil
+	}
+	return unknown("forge-unread", "operator", about+"the forge was not read, so who delivered the work is not known")
 }
 
 // writers are the commits that a run on a table came with: of this change those that touched its
@@ -648,9 +679,12 @@ func (s *subject) writers(e *fact.Event) (out []*tree.Commit, err error) {
 		return nil, nil
 	}
 	if !s.landedEvent(e) {
-		return slices.DeleteFunc(slices.Clone(s.commitsHere()), func(c *tree.Commit) bool {
-			return !slices.ContainsFunc(c.Files, func(f string) bool { _, ok := files[f]; return ok })
-		}), nil
+		for _, c := range s.commitsHere() {
+			if c.Touches(func(f string) bool { _, ok := files[f]; return ok }) {
+				out = append(out, c.Commit)
+			}
+		}
+		return out, nil
 	}
 	put := func(file, line string) {
 		c, bad := s.t.LineOwner(file, line)
@@ -1248,8 +1282,8 @@ func (s *subject) editsHeld() []Reason {
 			changers, by = append(changers, c.Author), append(by, c)
 		}
 		for _, c := range s.commitsHere() { // the newest edit does not hide the ones before it
-			if slices.Contains(c.Files, s.b.Path) {
-				changers = append(changers, c.Author)
+			if c.Touches(s.isPage) {
+				changers, by = append(changers, c.Author), append(by, c.Commit)
 			}
 		}
 		for _, c := range s.t.ScriptEdits(s.b, s.was) {
@@ -1281,8 +1315,8 @@ func (s *subject) fixed() bool {
 // with work, and in any brief those that landed before any of the work did.
 func (s *subject) agentsMay(diff []fact.CheckChange) bool {
 	if !s.flags.guarded() {
-		return len(diff) == 0 || !slices.ContainsFunc(s.commitsHere(), func(c *tree.Commit) bool {
-			return c.Code || slices.ContainsFunc(c.Files, func(f string) bool { return tree.IsWork(f) && !needs.RunsScript(f) })
+		return len(diff) == 0 || !slices.ContainsFunc(s.commitsHere(), func(c tree.Work) bool {
+			return c.Code() || c.Touches(func(f string) bool { return tree.IsWork(f) && !needs.RunsScript(f) })
 		})
 	}
 	if len(diff) > 0 && s.isDelivered(s.was) {
@@ -1344,6 +1378,7 @@ func (s *subject) second(scope, bound string, changers []fact.Actor, by []*tree.
 	})
 	switch {
 	case p != nil:
+		s.seconded = p.at
 		return nil
 	case len(why) > 0:
 		return why
@@ -1411,9 +1446,9 @@ func (s *subject) reviewed(fact.Status) []Reason {
 }
 
 // unsureOf names the deliveries of which nobody can say who wrote them.
-func (s *subject) unsureOf() string {
+func unsureOf(of ...merge) string {
 	var which []string
-	for _, m := range s.work() {
+	for _, m := range of {
 		switch {
 		case m.sure:
 		case m.number > 0:
@@ -1436,7 +1471,7 @@ func (s *subject) reviewOf(m merge) (*tree.PR, *tree.Review, []Reason) {
 	}
 	if pr == nil {
 		if pr = s.t.Forge.PRs[m.number]; pr == nil {
-			return pr, nil, unknown("review-unproven", "operator", "the pull request of a delivery was not read from the forge"+m.doubt(s.b))
+			return pr, nil, unknown("review-unproven", "operator", "the pull request of a delivery was not read from the forge"+s.because("change change "+strconv.Itoa(m.number), "prs")+m.doubt(s.b))
 		}
 		if m.commit == nil || pr.Merge != m.commit.Hash {
 			return pr, nil, unknown("review-unproven", "operator", "the delivery cannot be tied to the merge of its pull request"+m.doubt(s.b))
@@ -1453,21 +1488,27 @@ func (s *subject) reviewOf(m merge) (*tree.PR, *tree.Review, []Reason) {
 		return pr, nil, unknown("review-unproven", "operator", "the roster gives no id for a reviewer, so no review can count")
 	}
 	last := map[int64]tree.Review{}
-	stale := false
+	stale, unnamed := false, false
 	for _, r := range reviews {
 		if r.State != "APPROVED" && r.State != "CHANGES_REQUESTED" && r.State != "DISMISSED" || !s.mayReview(r.Author) {
 			continue
+		}
+		if r.State == "APPROVED" && r.Commit == "" && last[r.Author.UID].State == "APPROVED" {
+			continue // it adds nothing to the approval before it, and takes nothing from it
 		}
 		last[r.Author.UID] = r
 	}
 	var best *tree.Review
 	var perhaps string
-	for _, r := range last {
+	for _, id := range slices.Sorted(maps.Keys(last)) { // the reason names the same one each time
+		r := last[id]
 		wrote := s.wrote(r.Author, false)
 		switch {
 		case r.State == "CHANGES_REQUESTED":
 			return pr, nil, fail("changes-requested", "implementer", s.reviewerOf(r)+" asked for changes and has not approved since")
 		case r.State != "APPROVED":
+		case r.Commit == "":
+			unnamed = true
 		case !strings.EqualFold(r.Commit, pr.HeadSHA):
 			stale = true
 		case wrote == fact.Unknown:
@@ -1482,7 +1523,9 @@ func (s *subject) reviewOf(m merge) (*tree.PR, *tree.Review, []Reason) {
 	case best != nil:
 		return pr, best, nil
 	case perhaps != "":
-		return pr, nil, unknown("review-unproven", "operator", perhaps+" approved the delivery, and whether they wrote part of it is not known: "+s.unsureOf())
+		return pr, nil, unknown("review-unproven", "operator", perhaps+" approved the delivery, and whether they wrote part of it is not known: "+unsureOf(s.work()...))
+	case unnamed:
+		return pr, nil, fail("review-stale", "reviewer", "an approval does not say for which commit it was given; approve the change again, on GitLab with the comment \"Verdict: approve\" on the merge request")
 	case stale:
 		return pr, nil, fail("review-stale", "reviewer", "the approval is for an earlier commit than the one that merged")
 	}

@@ -79,14 +79,13 @@ func pageKeys(today, f string) []string {
 
 func (t *Tree) erasedFrom(ctx context.Context) func(*Brief) ([]Erased, error) {
 	var mu sync.Mutex
-	open := sync.OnceValues(func() (*catFile, error) { return openCat(context.WithoutCancel(ctx), t.Root) })
 	var files map[string][]version
 	age := map[*Commit]int{}
 	return func(b *Brief) (out []Erased, err error) {
 		mu.Lock()
 		defer mu.Unlock()
 		lines, err1 := t.owners()
-		cat, err2 := open()
+		cat, err2 := t.cat()
 		if err := errors.Join(err1, err2); err != nil {
 			return nil, err
 		}

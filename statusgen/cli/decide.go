@@ -1,7 +1,8 @@
 package cli
 
 import (
-	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"path"
 	"path/filepath"
@@ -162,11 +163,11 @@ func (c *Call) judge(word string) int {
 		return c.fail("%v", err)
 	}
 	if c.Onto != "" {
-		at, err := c.git(c.Roots[0], "rev-parse", "--verify", "--end-of-options", c.Onto+"^{commit}")
+		at, err := c.commitAt(c.Roots[0], c.Onto)
 		if err != nil {
 			return c.fail("%v", err)
 		}
-		if t.Base == nil || t.Base.Rev != strings.TrimSpace(at) {
+		if t.Base == nil || t.Base.Rev != at {
 			return c.fail("%s is not in the history of what is judged, so the change to it is not known: commit the write on top of it, as the account that will land it, and name that commit with --rev", c.Onto)
 		}
 	}
@@ -266,7 +267,11 @@ func infoOf(b *tree.Brief) briefInfo {
 		risk = map[string]string{"regulatory": yes[b.Risk.Regulatory], "customer": yes[b.Risk.Customer],
 			"irreversible": yes[b.Risk.Irreversible], "sensitive-data": yes[b.Risk.SensitiveData]}
 	}
-	i := briefInfo{string(b.ID), b.Path, b.Schema, b.Title, b.Wave, b.Effort, b.Gate, risk, b.ExecTier, b.ExecTierWhy,
+	schema := b.Schema
+	if schema == "" && b.Path != "" {
+		schema = "legacy" // the oldest format, which does not name itself
+	}
+	i := briefInfo{string(b.ID), b.Path, schema, b.Title, b.Wave, b.Effort, b.Gate, risk, b.ExecTier, b.ExecTierWhy,
 		append([]string{}, b.Depends...), append([]string{}, b.Unblocks...), append([]string{}, b.Issues...), nil}
 	if b.InTable || b.Stream != nil && b.Stream.Native {
 		r := briefRow{Status: b.State.Status, Wave: b.Wave, Effort: b.Effort}
@@ -290,6 +295,24 @@ func by(e *fact.Event) string {
 	return strings.TrimSpace(e.At.Format("2006-01-02") + " " + who + " " + e.Commit)
 }
 
+// onlyFile says when more than one file has the brief's number, so that nobody reads the wrong one.
+func onlyFile(t *tree.Tree, b *tree.Brief) error {
+	if t.Paths == nil {
+		return errors.New("the files were not listed, so whether another one is brief " + string(b.ID) + " too is not known")
+	}
+	var same []string
+	for p := range t.Paths {
+		if hasNumber(p, path.Dir(b.Path), b.ID.Num()) {
+			same = append(same, p)
+		}
+	}
+	if len(same) < 2 {
+		return nil
+	}
+	slices.Sort(same)
+	return fmt.Errorf("more than one file is brief %s: %s", b.ID, strings.Join(same, ", "))
+}
+
 func showBrief(c *Call) int {
 	if len(c.Args) == 0 || c.Attribution && !c.Verified {
 		return c.fail("name at least one brief as <stream>/<NN>; --check-attribution goes with --check-verified")
@@ -302,6 +325,9 @@ func showBrief(c *Call) int {
 	code := Yes
 	for _, ref := range c.Args {
 		b, err := c.brief(t, ref)
+		if err == nil {
+			err = onlyFile(t, b)
+		}
 		if err != nil {
 			code = c.fail("%v", err)
 			continue
@@ -333,18 +359,16 @@ func showBrief(c *Call) int {
 		infos = append(infos, i)
 	}
 	if code != Yes {
+		for _, i := range infos { // so that nobody takes one that is not named for a brief that is not there
+			c.warn("brief: %s was found, in %s; nothing is printed, because of the others\n", i.Key, i.File)
+		}
 		return code
 	}
 	var v any = infos
 	if len(infos) == 1 {
 		v = infos[0]
 	}
-	b, err := json.MarshalIndent(v, "", "  ")
-	if err != nil {
-		return c.fail("%v", err)
-	}
-	c.say("%s", b)
-	return Yes
+	return c.pretty(v)
 }
 
 // humanName says what a person is called in records, by forge account.

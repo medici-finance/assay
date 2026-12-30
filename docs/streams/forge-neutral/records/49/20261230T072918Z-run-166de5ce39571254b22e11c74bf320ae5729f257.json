@@ -1,0 +1,68 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "forge-neutral/49",
+  "at": "2026-12-30T07:29:18Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "3c4dc3597983e73c3594682f92303059e5d2e57b",
+  "basis": "recorded",
+  "run": {
+    "tree": "d6d4c08680b3a5a7ca7bdaff8e9e0e945322a29a",
+    "checks": [
+      {
+        "id": "1",
+        "hash": "bc4c6ea9ff410fcd3472c9fe15141d98cfdfbbf4",
+        "result": "fail",
+        "exit": 0,
+        "output": "sha256:86a8643c6eb39498b0cd6f672f1b75517b2f7eb7746760d42838037a71c9264a",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "2",
+        "hash": "6d65fb853ebdaf89f1170b0ee7439d3d006178d6",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:4479e8c273655845743c2ad12edff5f1e929f8c50c6b30aa0a75f9ddf899fdf2",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "3",
+        "hash": "aefa91f77430b020ce3ea460c8c06460788c93c4",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:9e302717a486fb0fd821bf3adbb2af51f5f87fffb9bd7e0e791f66a717fccbed",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "4",
+        "hash": "19dc8e87677a63d575e77916bbafd648a74ef822",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:308954ef2ef7fc16821a882d3c6abf826db66281996dd06e6a45e90570247ee5",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "F1",
+        "hash": "dcc99f9c408497dfa997f9f6bd31328d4491dca1",
+        "result": "fail",
+        "answer": {
+          "asked": "d7850a801dec2c71bdccffe0a030ae8ee4d4f3c4",
+          "path": "statusgen/scaffold/files/stream.tmpl",
+          "lines": "3",
+          "reason": "Delivered check 1 is red with no fault: init scaffolds stream r as parked, so r/01 is never offered and READ gives offered: 0, not 1. Its UNREAD lines do flip per fault: CLI fallback gives other programs: 1, missing credential as empty gives claimsKnown:true. With the fault out the command still fails, so it never passes; with the fixture stream set active it passes, fails on each fault, and passes again."
+        }
+      }
+    ],
+    "started": "2026-12-30T07:28:19Z",
+    "verdict": "fail",
+    "tool": "statusgen v1.0.111",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}

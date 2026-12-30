@@ -17,7 +17,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/medici-finance/assay/tools/desk/internal/cellcadence"
 	"github.com/medici-finance/assay/tools/desk/internal/cellop"
 	"github.com/medici-finance/assay/tools/desk/internal/cli"
 )
@@ -126,8 +125,8 @@ func orUnmeasured(s string) string {
 
 // cycle runs the whole cycle and returns its result. One role at a time by default: a role that
 // does not come back stops the cycle there, so it never takes down more than that one role.
-func (l *interimLifecycle) cycle(o cycleOpts, ops cycleOps) cellop.Result {
-	cell := l.c.Name
+func (l lifecycleVerbs) cycle(o cycleOpts, ops cycleOps) cellop.Result {
+	cell := l.cell
 	r := cellop.NewResult("cycle", cell, l.now())
 	groups := make([][]string, 0, len(o.Roles))
 	if o.AllAtOnce {
@@ -167,11 +166,11 @@ func (l *interimLifecycle) cycle(o cycleOpts, ops cycleOps) cellop.Result {
 		// A role that is down before the cycle is not cycled: cycle reopens what was open.
 		var live []string
 		for _, role := range group {
-			cr, err := l.probes.cadence(role)
+			active, err := l.Active(role)
 			if err != nil {
 				return finish(cellop.CouldNotCheck, cellop.ReasonUnmeasured, fmt.Sprintf("%s: cadence checkpoint: %v", role, err))
 			}
-			if !cr.Held {
+			if !active {
 				rows = append(rows, cycleRole{role: role, state: stateStopped, drained: "skipped", note: "down before the cycle; not cycled"})
 				continue
 			}
@@ -298,7 +297,7 @@ func (l *interimLifecycle) cycle(o cycleOpts, ops cycleOps) cellop.Result {
 // cycleAdmitActions is the plan the operator confirms before the cycle changes anything: one
 // action per targeted role, saying what the cycle will do to it, with the role's cadence lease
 // (running or down) as the precondition the apply re-measures.
-func (l *interimLifecycle) cycleAdmitActions(o cycleOpts) ([]cellop.Action, error) {
+func (l lifecycleVerbs) cycleAdmitActions(o cycleOpts) ([]cellop.Action, error) {
 	var out []cellop.Action
 	for _, role := range o.Roles {
 		state, err := l.cycleAdmitState(role)
@@ -317,7 +316,7 @@ func (l *interimLifecycle) cycleAdmitActions(o cycleOpts) ([]cellop.Action, erro
 			}
 		}
 		out = append(out, cellop.Action{
-			ID: "cycle:" + role, Cell: l.c.Name, Summary: summary,
+			ID: "cycle:" + role, Cell: l.cell, Summary: summary,
 			Preconditions: []cellop.Precondition{{Key: "cadence:" + role, Value: state}},
 		})
 	}
@@ -325,12 +324,12 @@ func (l *interimLifecycle) cycleAdmitActions(o cycleOpts) ([]cellop.Action, erro
 }
 
 // cycleAdmitState is the admit plan's precondition for role: whether its cadence lease is held.
-func (l *interimLifecycle) cycleAdmitState(role string) (string, error) {
-	cr, err := l.probes.cadence(role)
+func (l lifecycleVerbs) cycleAdmitState(role string) (string, error) {
+	active, err := l.Active(role)
 	if err != nil {
 		return "", fmt.Errorf("%s: cadence checkpoint: %v", role, err)
 	}
-	if cr.Held {
+	if active {
 		return "running", nil
 	}
 	return "down", nil
@@ -347,7 +346,7 @@ func cycleAdmitRole(a cellop.Action) (string, error) {
 }
 
 // measureCycleAdmit re-measures one admit action's precondition.
-func (l *interimLifecycle) measureCycleAdmit(a cellop.Action) ([]cellop.Precondition, error) {
+func (l lifecycleVerbs) measureCycleAdmit(a cellop.Action) ([]cellop.Precondition, error) {
 	role, err := cycleAdmitRole(a)
 	if err != nil {
 		return nil, err
@@ -377,55 +376,6 @@ func cycleNext(parts ...[]string) []string {
 	return next
 }
 
-// cycleBlockingStop finds the first stop flag the cadence guard would read for role
-// (cadenceStopPaths), and says what set it and the verb that clears it. The role's own
-// cadence-directory STOP whose body is downStopReason is skipped: the drain's `down` wrote it,
-// and the launch removes it under the role lease (clearDownStop) before the supervisor reads its
-// guard, by the one reading both use (readDownStop). Any other cadence STOP is an operator's,
-// cleared by `cadence resume`. A config-home flag the pause record holds is cleared by `resume`,
-// which lifts every pause recorded in the cell; one recorded with this cycle's own id is a stop
-// the cycle failed to lift. Any other flag is lifted only by name (`resume --foreign`). An empty
-// flag means no stop is found; err means one could not be read.
-func (l *interimLifecycle) cycleBlockingStop(role, owner string) (flag, why, fix string, err error) {
-	cell := l.c.Name
-	own := filepath.Join(l.c.cadenceDir(role), "STOP")
-	for _, p := range l.c.cadenceStopPaths(role) {
-		if p == own {
-			_, down, derr := readDownStop(p)
-			if derr != nil {
-				return p, "", "", fmt.Errorf("cannot check stop flag %s: %w", p, derr)
-			}
-			if down {
-				continue
-			}
-		}
-		if _, serr := os.Lstat(p); errors.Is(serr, os.ErrNotExist) {
-			continue
-		} else if serr != nil {
-			return p, "", "", fmt.Errorf("cannot check stop flag %s: %w", p, serr)
-		}
-		if p == own {
-			return p, "stopped by an operator's cadence STOP the cycle did not create", "cellctl cadence " + cell + " resume " + role, nil
-		}
-		rec, rerr := l.readPauseRecord()
-		if rerr != nil {
-			return p, "", "", rerr
-		}
-		for _, f := range rec.Flags {
-			if f.Path != p {
-				continue
-			}
-			if owner != "" && f.By == owner {
-				return p, "paused by the cycle's own stop, which it could not lift (cellctl resume lifts every pause recorded in the cell)", "cellctl resume " + cell, nil
-			}
-			return p, "paused by an operator stop the cycle did not create (cellctl resume lifts every pause recorded in the cell, not only this one)", "cellctl resume " + cell, nil
-		}
-		name := filepath.Base(p)
-		return p, "paused by " + name + ", a stop pause did not set", "cellctl resume " + cell + " --foreign " + name, nil
-	}
-	return "", "", "", nil
-}
-
 // cycleRemaining names the cycle of the roles not reached.
 func cycleRemaining(cell string, groups [][]string) []string {
 	var roles []string
@@ -445,7 +395,7 @@ func cycleRemaining(cell string, groups [][]string) []string {
 // pause flags it creates with it, and every lift here (success, decline, timeout) lifts only
 // those, so a stop the cycle did not create (an operator's own pause, set before the cycle or
 // while it waits) is never lifted. Roles stopped are read from the applied result (stoppedRoles).
-func (l *interimLifecycle) cycleDrain(roles []string, o cycleOpts, ops cycleOps, owner string) (string, cellop.Result, bool) {
+func (l lifecycleVerbs) cycleDrain(roles []string, o cycleOpts, ops cycleOps, owner string) (string, cellop.Result, bool) {
 	rep := l.drain(drainOpts{Roles: roles, Timeout: o.DrainTimeout, HandoffWait: o.HandoffWait, Owner: owner})
 	res := rep.Result
 	timedOut := res.Outcome == cellop.Partial && res.Reason != nil && *res.Reason == cellop.ReasonRoleBusy
@@ -471,9 +421,9 @@ func (l *interimLifecycle) cycleDrain(roles []string, o cycleOpts, ops cycleOps,
 			left = append(left, role)
 		}
 	}
-	claims, cerr := l.probes.claims()
+	claims, cerr := l.Claims()
 	for _, role := range left {
-		for _, cl := range claimsOf(l.c.Name, role, claims) {
+		for _, cl := range claimsOf(l.cell, role, claims) {
 			held = append(held, fmt.Sprintf("%s holds claim %s (%s)", role, cl.Key, cl.Repo))
 		}
 	}
@@ -500,14 +450,14 @@ func (l *interimLifecycle) cycleDrain(roles []string, o cycleOpts, ops cycleOps,
 		return "", l.cycleDeclined(res, c, roles, owner), false
 	}
 	res.Actions = append(res.Actions, l.liftOwnStops(stoppedRoles(&res), owner))
-	res.Actions = append(res.Actions, actionResult(l.c.Name, "force:"+strings.Join(left, ","), cellop.ActionOK, "stopped after the timeout: "+heldText))
+	res.Actions = append(res.Actions, actionResult(l.cell, "force:"+strings.Join(left, ","), cellop.ActionOK, "stopped after the timeout: "+heldText))
 	return "forced", res, true
 }
 
 // cycleDeclined is a confirm that did not apply (declined, refused or failed): the roles it did
 // not stop keep running, so the cycle's own stops of those are lifted here, and the verdict is
 // the confirm's. The roles it did stop are lifted by the caller, which reports them down.
-func (l *interimLifecycle) cycleDeclined(res, c cellop.Result, roles []string, owner string) cellop.Result {
+func (l lifecycleVerbs) cycleDeclined(res, c cellop.Result, roles []string, owner string) cellop.Result {
 	var running []string
 	for _, role := range roles {
 		if !stoppedIn(res, role) {
@@ -533,29 +483,20 @@ func newCycleOwner() string {
 // liftOwnStops lifts the per-role stops of roles that this invocation (owner) created, and
 // reports what it did as one action. A stop flag of one of those roles that some other pause
 // created (an operator's, before the cycle or during it) is left in place and named.
-func (l *interimLifecycle) liftOwnStops(roles []string, owner string) cellop.ActionResult {
+func (l lifecycleVerbs) liftOwnStops(roles []string, owner string) cellop.ActionResult {
 	id := "resume:" + strings.Join(roles, ",")
 	if len(roles) == 0 {
-		return actionResult(l.c.Name, id, cellop.ActionOK, "no stop of the cycle's to lift")
+		return actionResult(l.cell, id, cellop.ActionOK, "no stop of the cycle's to lift")
 	}
-	paths := map[string]bool{}
-	for _, role := range roles {
-		paths[l.pauseFlag(role)] = true
-	}
-	if _, _, err := l.resumeWhere(func(f createdFlag) bool { return owner != "" && f.By == owner && paths[f.Path] }); err != nil {
-		return actionResult(l.c.Name, id, cellop.ActionFailed, err.Error())
-	}
-	var kept []string
-	for _, role := range roles {
-		if _, err := os.Lstat(l.pauseFlag(role)); !errors.Is(err, os.ErrNotExist) {
-			kept = append(kept, role) // present, or unreadable: either way not provably lifted
-		}
+	kept, err := l.ReleaseOwned(roles, owner)
+	if err != nil {
+		return actionResult(l.cell, id, cellop.ActionFailed, err.Error())
 	}
 	detail := "lifted the cycle's own stops of " + strings.Join(roles, ", ")
 	if len(kept) > 0 {
 		detail = "lifted the cycle's own stops; kept a pause the cycle did not create for " + strings.Join(kept, ", ")
 	}
-	return actionResult(l.c.Name, id, cellop.ActionOK, detail)
+	return actionResult(l.cell, id, cellop.ActionOK, detail)
 }
 
 // stoppedIn reports whether the applied result stopped role: a stop or a stop-now action of it
@@ -589,7 +530,7 @@ func foldInto(res, c cellop.Result) cellop.Result {
 }
 
 // awaitHeartbeat waits, bounded, for a heartbeat newer than since.
-func (l *interimLifecycle) awaitHeartbeat(role string, since time.Time, wait time.Duration, ops cycleOps) (time.Time, error) {
+func (l lifecycleVerbs) awaitHeartbeat(role string, since time.Time, wait time.Duration, ops cycleOps) (time.Time, error) {
 	deadline := since.Add(wait)
 	var lastErr error
 	for {
@@ -610,28 +551,27 @@ func (l *interimLifecycle) awaitHeartbeat(role string, since time.Time, wait tim
 		if left := deadline.Sub(l.now()); left < step {
 			step = left
 		}
-		l.probes.sleep(step)
+		l.sleep(step)
 	}
 }
 
 // --- the live effects ---------------------------------------------------------------------
 
-func (c *Cell) liveCycleOps(cmd *cobra.Command) cycleOps {
+func (c *Cell) liveCycleOps(cmd *cobra.Command, lc lifecycleVerbs) cycleOps {
 	return cycleOps{
-		admit:     func(actions []cellop.Action) cellop.Result { return c.cycleAdmit(cmd, actions) },
-		confirm:   func(actions []cellop.Action) cellop.Result { return c.cycleConfirm(cmd, actions) },
+		admit:     func(actions []cellop.Action) cellop.Result { return c.cycleAdmit(cmd, lc, actions) },
+		confirm:   func(actions []cellop.Action) cellop.Result { return c.cycleConfirm(cmd, lc, actions) },
 		sync:      c.cycleSync,
-		restart:   c.cycleRestart,
-		heartbeat: c.cycleHeartbeat,
+		restart:   lc.Restart,
+		heartbeat: lc.Heartbeat,
 	}
 }
 
 // cycleAdmit stores the cycle's own plan and applies it on this terminal through the one apply
 // session (cellopApplyResult): the operator sees what the cycle will do to each role and types the
 // confirm code before anything is paused.
-func (c *Cell) cycleAdmit(cmd *cobra.Command, actions []cellop.Action) cellop.Result {
+func (c *Cell) cycleAdmit(cmd *cobra.Command, lc lifecycleVerbs, actions []cellop.Action) cellop.Result {
 	p := cellopNewPlan(c, "cycle", actions)
-	lc := c.lifecycle()
 	v := cellopVerb{
 		Verb:    "cycle",
 		Measure: func(_ *Cell, a cellop.Action) ([]cellop.Precondition, error) { return lc.measureCycleAdmit(a) },
@@ -643,9 +583,8 @@ func (c *Cell) cycleAdmit(cmd *cobra.Command, actions []cellop.Action) cellop.Re
 // cycleConfirm stores the planned stops and applies them on this terminal, through the one
 // apply session (cellopApplyResult, which holds every gate cellopApply does), returning the
 // result instead of exiting.
-func (c *Cell) cycleConfirm(cmd *cobra.Command, actions []cellop.Action) cellop.Result {
+func (c *Cell) cycleConfirm(cmd *cobra.Command, lc lifecycleVerbs, actions []cellop.Action) cellop.Result {
 	p := cellopNewPlan(c, "cycle", actions)
-	lc := c.lifecycle()
 	v := cellopVerb{
 		Verb:    "cycle",
 		Measure: func(_ *Cell, a cellop.Action) ([]cellop.Precondition, error) { return lc.measureAction(a) },
@@ -910,48 +849,6 @@ func cursorSync(wt, pin string, run func(wt, pin string, check bool) (int, strin
 	return s
 }
 
-// cycleRestart reopens role's window the way `up --role` does, and returns up's verdict. The child
-// `up` runs with no stdin, so unless CELL_ATTENDED=1 is already in the environment it runs as an
-// unattended `up` does even when cycle itself is on a terminal: the role window reopens, and a
-// deskd that is down is not stood (standing it needs the operator's own attended `cellctl up`).
-// cycle does not carry an affirmation it was not given into the child.
-func (c *Cell) cycleRestart(role string) error {
-	self, err := os.Executable()
-	if err != nil {
-		return err
-	}
-	cmd := exec.Command(self, "up", c.Name, "--role", role, "--no-attach", "--json")
-	cmd.Stderr = os.Stderr
-	out, runErr := cmd.Output()
-	var doc cellop.Result
-	if err := json.Unmarshal(bytes.TrimSpace(out), &doc); err != nil {
-		if runErr != nil {
-			return fmt.Errorf("up --role %s: %v", role, runErr)
-		}
-		return fmt.Errorf("up --role %s printed no result document: %v", role, err)
-	}
-	if doc.Outcome != cellop.OK {
-		d := string(doc.Outcome)
-		if doc.Detail != nil {
-			d += ": " + *doc.Detail
-		}
-		return fmt.Errorf("up --role %s: %s", role, d)
-	}
-	return nil
-}
-
-// cycleHeartbeat is the heartbeat role's own cadence checkpoint records.
-func (c *Cell) cycleHeartbeat(role string) (time.Time, error) {
-	st, err := cellcadence.Read(c.cadenceDir(role))
-	if err != nil {
-		return time.Time{}, err
-	}
-	if st.Cell != c.Name || st.Role != role {
-		return time.Time{}, errors.New("foreign cadence checkpoint scope")
-	}
-	return st.Heartbeat, nil
-}
-
 // --- the cobra verb -----------------------------------------------------------------------
 
 func cycleCmd() *cobra.Command {
@@ -961,7 +858,7 @@ func cycleCmd() *cobra.Command {
 		Long: "Before it changes anything, the cycle shows its plan (one line per targeted role, running or down) and\n" +
 			"takes the typed confirm code on the terminal; a wrong or absent code ends it with nothing paused, drained,\n" +
 			"stopped or restarted. Then, for each targeted role (default: the cell's roles), one at a time: drain it (drain's stop of new work, wait\n" +
-			"for idle bounded by --drain-timeout, handoff and per-role stop); bring its harness's plugin placement to the\n" +
+			"for idle and the handoff record, both within --drain-timeout, and per-role stop); bring its harness's plugin placement to the\n" +
 			"marketplace pin and check it (claude: the worktree's project record against\n" +
 			"extraKnownMarketplaces.assay.source.ref; cursor: deskinstall --release <pin>, proved by --check; codex has\n" +
 			"no placement mode and reports could-not-check); reopen its window as `up --role` does; and wait for a\n" +
@@ -978,8 +875,8 @@ func cycleCmd() *cobra.Command {
 	}
 	set := declare(cmd,
 		bBool("json", "print the cell-op-v1 document and nothing else on stdout"),
-		cli.Binding{Key: "drain-timeout", Kind: cli.Duration, Flag: "drain-timeout", Default: cycleDefaultDrainTimeout, Usage: "how long to wait for each role's in-flight work (on timeout the role keeps running)"},
-		cli.Binding{Key: "handoff-wait", Kind: cli.Duration, Flag: "handoff-wait", Default: drainDefaultHandoffWait, Usage: "how long to wait for each desk's own handoff record"},
+		cli.Binding{Key: "drain-timeout", Kind: cli.Duration, Flag: "drain-timeout", Default: cycleDefaultDrainTimeout, Usage: "how long each drain may wait, handoff records included (a role still busy then keeps running)"},
+		cli.Binding{Key: "handoff-wait", Kind: cli.Duration, Flag: "handoff-wait", Default: drainDefaultHandoffWait, Usage: "how long an idle desk has to write its own handoff record, inside --drain-timeout"},
 		cli.Binding{Key: "heartbeat-wait", Kind: cli.Duration, Flag: "heartbeat-wait", Default: cycleDefaultHeartbeatWait, Usage: "how long to wait for a heartbeat newer than the restart"},
 		bBool("force-after-timeout", "on a drain timeout, plan the stop with every held claim abandoned (interactive confirm only)"),
 		bBool("all-at-once", "drain every targeted role together instead of one at a time"),
@@ -1003,7 +900,8 @@ func cycleCmd() *cobra.Command {
 		if o.DrainTimeout <= 0 || o.HeartbeatWait <= 0 || o.HandoffWait < 0 {
 			die("cycle: --drain-timeout and --heartbeat-wait must be positive and --handoff-wait not negative")
 		}
-		emitAndExit(cmd, c.lifecycle().cycle(o, c.liveCycleOps(cmd)))
+		lc := c.lifecycleVerbs()
+		emitAndExit(cmd, lc.cycle(o, c.liveCycleOps(cmd, lc)))
 		return nil
 	}
 	return cmd

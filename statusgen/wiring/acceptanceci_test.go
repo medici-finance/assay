@@ -75,6 +75,24 @@ func TestLandingCalls(t *testing.T) {
 	}
 }
 
+// The lint of a pull request compares with the first parent of its merge ref, never with the base
+// the event names: that one stays where main was.
+// regression: #9756
+func TestPullRequestLintBase(t *testing.T) {
+	n := 0
+	for _, st := range stagedWorkflow(t).Jobs["lint"].Steps {
+		if strings.Contains(st.Run, " --lint ") {
+			n++
+			if !strings.Contains(st.Run, " --lint --base HEAD^1 ") {
+				t.Errorf("%s: it compares with another base:\n%s", st.Name, st.Run)
+			}
+		}
+	}
+	if n != 1 {
+		t.Errorf("%d steps lint a pull request, want 1", n)
+	}
+}
+
 // Every start of statusgen in a board job can read the forge, knows who is who and holds no token
 // that can write.
 func TestForgeCalls(t *testing.T) {

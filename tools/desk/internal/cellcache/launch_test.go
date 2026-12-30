@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
 // regression: #3353
@@ -278,13 +280,14 @@ func TestCacheMaintenanceRealWidth(t *testing.T) {
 	if _, err := Prepare(p); err != nil {
 		t.Fatal(err)
 	}
-	// Fixed representative widths from review evidence, not a host-cache probe.
+	// The compiler cache is one entry wider than the budget other maintenance has
+	// by default: a cache within its byte budget can be, and has to be measured.
 	// Empty regular files isolate directory-width accounting without allocating
 	// a compiler cache's payload bytes; existing budget tests own byte pressure.
 	for _, row := range []struct {
 		tree string
 		n    int
-	}{{"build", 150000}, {"mod", 75000}} {
+	}{{"build", deskkit.MaintenanceEntries + 1}, {"mod", 75000}} {
 		for i := 0; i < row.n; i++ {
 			if err := os.WriteFile(filepath.Join(p.Root, row.tree, fmt.Sprintf("entry-%06d", i)), nil, 0600); err != nil {
 				t.Fatal(err)

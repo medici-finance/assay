@@ -93,7 +93,16 @@ func (t *Tree) PageEdits(b *Brief, since *Commit) (out []PageEdit, err error) {
 		}
 		touched[in] = true
 	}
+	var ahead []string
 	for _, in := range g.Chain() { // newest first
+		if in == since {
+			break
+		} else if touched[in] && in != g.Converted && len(in.Parents) > 0 {
+			ahead = append(ahead, in.Parents[0], in.Hash)
+		}
+	}
+	t.Expect(b, ahead)
+	for _, in := range g.Chain() {
 		if in == since {
 			break
 		}
@@ -120,9 +129,27 @@ func (t *Tree) PageEdits(b *Brief, since *Commit) (out []PageEdit, err error) {
 
 // touching are the places in the history of the commits that touched each path, and any script of a check.
 type touching struct {
-	newest  *Commit
 	paths   map[string][]int
 	scripts []int
+}
+
+// Share makes ready what several may then ask of the tree at once.
+func (t *Tree) Share() {
+	if t.objects == nil {
+		t.objects = objectsOf(t.Root)
+	}
+	if t.failed == nil {
+		t.failed = &failure{}
+	}
+	if t.touching == nil {
+		t.touching = &memo[*Commit, touching]{}
+	}
+	if t.nextTo == nil {
+		t.nextTo = &memo[string, nextTo]{}
+	}
+	if t.works == nil {
+		t.works = &memo[*Commit, Work]{}
+	}
 }
 
 // pageCommits are those that touched the page of a brief, wherever it was, or, when asked, a script of any
@@ -132,27 +159,29 @@ func (t *Tree) pageCommits(b *Brief, scripts bool) (out []*Commit) {
 	if len(all) == 0 {
 		return nil
 	}
-	if t.touching.newest != all[0] {
-		t.touching = touching{newest: all[0], paths: map[string][]int{}}
+	t.Share()
+	by := t.touching.get(all[0], func() touching {
+		by := touching{paths: map[string][]int{}}
 		for i, c := range all {
 			for _, f := range c.Files {
-				t.touching.paths[f] = append(t.touching.paths[f], i)
+				by.paths[f] = append(by.paths[f], i)
 			}
 			if slices.ContainsFunc(c.Files, needs.RunsScript) {
-				t.touching.scripts = append(t.touching.scripts, i)
+				by.scripts = append(by.scripts, i)
 			}
 		}
-	}
+		return by
+	})
 	names := []string{b.Path}
 	if t.names != nil {
 		names = t.names(b)
 	}
 	var at []int
 	if scripts {
-		at = slices.Clone(t.touching.scripts)
+		at = slices.Clone(by.scripts)
 	}
 	for _, f := range names {
-		at = append(at, t.touching.paths[f]...)
+		at = append(at, by.paths[f]...)
 	}
 	slices.Sort(at)
 	for _, i := range slices.Compact(at) {

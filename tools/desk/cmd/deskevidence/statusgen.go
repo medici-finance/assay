@@ -42,6 +42,14 @@ func prepareFlipApproval(root string, options childOptions) (childOptions, error
 	if err != nil || !deskkit.IsAllowedRepo(repo) {
 		return options, deskkit.Refused("flip approval repository is not authorized")
 	}
+	// The mint sees the roster but not the origin: unless the roster names GitLab, it returns
+	// the GitHub credential, which the child uses on github.com only.
+	owner, name, _ := strings.Cut(repo, "/")
+	forge, _ := deskkit.ForgeKindForRepoRemote(deskkit.ForgeRepo{Owner: owner, Name: name}, "")
+	if host, err := deskkit.HostOfRemote(origin); forge.Kind != deskkit.ForgeGitLab && (err != nil || host != "github.com") {
+		return options, deskkit.Refused("flip approval requires an origin on github.com for a repository that the " +
+			"roster does not map to GitLab: set it to https://github.com/<owner>/<repo>.git (an SSH host alias is not resolved)")
+	}
 	credential, err := mintTokenFn(repo)
 	if err != nil {
 		return options, err
@@ -66,7 +74,7 @@ var auditChildEnv = auditEnvironment
 
 func auditEnvironment() []string {
 	env := []string{"PATH=" + deskkit.DeskPath, "KUBECONFIG=" + os.DevNull}
-	for _, k := range []string{"HOME", "XDG_CONFIG_HOME", "TMPDIR", "LANG", "DESK_LOOP", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "GIT_CONFIG_SYSTEM"} {
+	for _, k := range []string{"HOME", "XDG_CONFIG_HOME", "TMPDIR", "LANG", "DESK_LOOP", "GITLAB_API_BASE", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "GIT_CONFIG_SYSTEM"} {
 		if v, ok := os.LookupEnv(k); ok {
 			env = append(env, k+"="+v)
 		}
@@ -122,11 +130,17 @@ func statusgenAudit(ctx context.Context, kind closureAudit, root string, options
 			cmd.Err = deskkit.Unverifiable("host audit requires a minted verifier credential; ambient forge credentials are not used", nil)
 			return &auditCmd{Cmd: cmd}
 		}
-		if options.credential.Resolution.Kind != deskkit.ForgeGitHub {
-			cmd.Err = deskkit.Unverifiable("host audit requires GitHub verifier custody; an unknown or foreign-forge credential is not forwarded", nil)
+		switch options.credential.Resolution.Kind {
+		case deskkit.ForgeGitHub:
+			cmd.Env = append(env, "GH_TOKEN="+options.credential.Token, "GH_HOST=github.com")
+		case deskkit.ForgeGitLab:
+			// That this session holds the verifier's credential is the permission. The child does not get
+			// it: statusgen asks GitLab through deskread, which takes the credential itself.
+			cmd.Env = append(env, noStoredLogin...)
+		default:
+			cmd.Err = deskkit.Unverifiable("host audit requires the verifier's credential on a known forge; an unknown one is not used", nil)
 			return &auditCmd{Cmd: cmd}
 		}
-		cmd.Env = append(env, "GH_TOKEN="+options.credential.Token, "GH_HOST=github.com")
 	} else {
 		// A child outside verify-desk may otherwise ask gh's stored login even
 		// after token variables are removed. The noncredential refusal marker

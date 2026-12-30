@@ -1,20 +1,21 @@
 name: evidence-automerge
 # Merges reviewed pull requests of two narrow kinds, each opened by one App:
 #
-#   evidence  the verify desk's Evidence pull requests. Every changed file is under
-#             `docs/streams/` and none is a generated single-writer artifact.
+#   evidence  the verify desk's Evidence pull requests that only add records of checks
+#             (docs/what-merges-without-you.md). The path test in this file is a first
+#             filter, shared with changelog-check.yml; the merge step decides.
 #   versions  the release train's version pull requests. The head is exactly the
-#             commit that a rebuild from the latest signed release gives. This kind is
-#             off until the repository variable below names it.
+#             commit that a rebuild from the latest signed release gives.
 #
 # WHAT HOLDS A MERGE BACK, for both kinds, all read twice, the second time right
 # before the write (`tools/evidence-automerge/merge_clean.py`):
 #
-#   1. author, branch, base, not a draft, and the content rule of its kind;
+#   1. author (by login and account number), branch, base, not a draft, and the content rule of its kind;
 #   2. the reviewer App's approval AND its security pass, both at the current head;
 #   3. every check at the head finished and none failed;
-#   4. nothing under `docs/orders/`, and no order on main that holds it;
-#   5. GitHub itself. The merging App is on main's list of who can push and on NO
+#   4. nothing under `docs/orders/`, and no order on main that holds it or what it is about;
+#   5. the operator's answer, as it is at that moment;
+#   6. GitHub itself. The merging App is on main's list of who can push and on NO
 #      ruleset bypass list, so the required approval and the required checks bind it
 #      as they bind a person. The write names the inspected head, and GitHub refuses
 #      it when the head has moved.
@@ -22,9 +23,13 @@ name: evidence-automerge
 # The lane never approves, never flips a draft ready, and never arms GitHub's
 # auto-merge: an armed request outlives a later push and is not re-checked against it.
 #
-# SWITCHES. Everything off: disable this workflow. One kind off or on: the repository
-# variable `AUTOMERGE_CATEGORIES`, a comma-separated list; unset means `evidence`, and
-# `none` turns both off. Pull requests keep opening and wait for a person.
+# WHOSE APPS: the variable `ASSAY_TRUSTED_BOT_SLUGS` names the Apps of the roles "verifier",
+# "reviewer" and "release" as role=slug:id. A role that is missing, named twice or shared
+# with another role stops the lane with an error that names it.
+#
+# THE OPERATOR'S ANSWER decides what merges here: the repository variable
+# `AUTOMERGE_CATEGORIES` (docs/what-merges-without-you.md). Unset means nothing. Each round
+# prints the value that it got. Pull requests keep opening and wait for a person.
 #
 # TOKENS. The App's key lives in the `release-app` Environment, which admits only
 # main. Its token is minted only in the merging job, for this repository, after the
@@ -79,53 +84,22 @@ jobs:
           tar -C "${RUNNER_TEMP}" -xzf "${RUNNER_TEMP}/gh.tar.gz"
           echo "${RUNNER_TEMP}/gh_2.63.2_linux_amd64/bin" >> "${GITHUB_PATH}"
 
+      - name: Check out the helper of main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: tools/evidence-automerge
+
       - name: Find ready PRs of the enabled kinds on main
         id: candidates
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          EVIDENCE_AUTHOR: assay-verifier-app[bot]
-          VERSIONS_AUTHOR: assay-release-app[bot]
-          ENABLED: ${{ vars.AUTOMERGE_CATEGORIES || 'evidence' }}
+          ASSAY_TRUSTED_BOT_SLUGS: ${{ vars.ASSAY_TRUSTED_BOT_SLUGS }}
+          ENABLED: ${{ vars.AUTOMERGE_CATEGORIES }}
         run: |
-          set -euo pipefail
-          # --slurp retains every paginated response; a failed read fails the
-          # job rather than certifying an incomplete list as idle.
-          gh api --paginate --slurp "repos/${REPO}/pulls?state=open&base=main&per_page=100" > "${RUNNER_TEMP}/open-prs.json"
-          python3 - "${RUNNER_TEMP}/open-prs.json" <<'PY'
-          import json, os, sys
-          pages = json.load(open(sys.argv[1]))
-          if not isinstance(pages, list) or not all(isinstance(page, list) for page in pages):
-              raise SystemExit("could-not-check: invalid paginated PR response")
-          enabled = {word.strip() for word in os.environ["ENABLED"].split(",")} - {""}
-          if enabled - {"evidence", "versions", "none"} or "none" in enabled and len(enabled) > 1:
-              raise SystemExit("could-not-check: AUTOMERGE_CATEGORIES names an unknown kind")
-          authors = {os.environ[kind.upper() + "_AUTHOR"]: kind for kind in enabled - {"none"}}
-          candidates = {}
-          for page in pages:
-              for pr in page:
-                  if not isinstance(pr, dict):
-                      raise SystemExit("could-not-check: invalid PR metadata")
-                  category = authors.get(pr.get("user", {}).get("login"))
-                  if category is None:
-                      continue
-                  if pr.get("draft") is not False or pr.get("state") != "open" or pr.get("base", {}).get("ref") != "main":
-                      continue
-                  number, node = pr.get("number"), pr.get("node_id")
-                  if type(number) is not int or number < 1 or not isinstance(node, str) or not node:
-                      raise SystemExit("could-not-check: eligible PR has invalid identity")
-                  candidate = {"number": number, "node_id": node, "category": category}
-                  if number in candidates and candidates[number] != candidate:
-                      raise SystemExit("could-not-check: conflicting PR identities")
-                  candidates[number] = candidate
-          if len(candidates) > 256:
-              raise SystemExit("could-not-check: more candidates than the Actions matrix limit")
-          matrix = {"include": list(candidates.values())}
-          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
-              out.write("matrix=" + json.dumps(matrix, separators=(",", ":")) + "\n")
-              out.write("eligible=" + ("true" if candidates else "false") + "\n")
-          print("ready PRs of the enabled kinds:", len(candidates))
-          PY
+          python3 -B -c 'import sys; sys.path.insert(0, "tools/evidence-automerge"); import merge_clean; sys.exit(merge_clean.find())'
 
   enable:
     needs: discover
@@ -181,7 +155,8 @@ jobs:
           PR: ${{ matrix.number }}
           PR_NODE_ID: ${{ matrix.node_id }}
           # The one identity whose Evidence PRs this lane covers. It is the
-          # verify desk's App — no other author, bot or human, is eligible.
+          # verify desk's App, which ASSAY_TRUSTED_BOT_SLUGS gives the role
+          # "verifier" — no other author, bot or human, is eligible.
           #
           # DO NOT WIDEN THIS. The author check is the lane's primary scope
           # control: it is what makes "an Evidence PR" a decidable question
@@ -195,7 +170,7 @@ jobs:
           # CREATED under the verifier App's own token. A tool that mints a
           # fixed different role's token authors the PR as that role, and this
           # guard will correctly decline it.
-          EVIDENCE_AUTHOR: assay-verifier-app[bot]
+          EVIDENCE_AUTHOR: ${{ matrix.author }}
         run: |
           set -euo pipefail
           # Default-deny: written first so every early return below leaves
@@ -341,16 +316,13 @@ jobs:
           permission-checks: read
           permission-statuses: read
           permission-actions: read
+          # The action's list of inputs does not know this right and warns, but it passes on
+          # every permission-* input. Without it the answer cannot be read and nothing merges.
+          permission-actions-variables: read
 
-      # A key of the same name stored for the whole repository would be used if the
+      # The helper stops when the token is not that of the App that the roster gives the role
+      # "release": a key of the same name stored for the whole repository would be used if the
       # Environment had none, and it could belong to an App that has a bypass.
-      - name: Check that it is the release App's token
-        if: steps.app-token.outputs.token != ''
-        env:
-          SLUG: ${{ steps.app-token.outputs.app-slug }}
-        run: |
-          [ "$SLUG" = assay-release-app ] || { echo "::error::the key belongs to another App; nothing is merged"; exit 1; }
-
       - name: Merge the reviewed pull request
         if: steps.app-token.outputs.token != ''
         env:
@@ -358,6 +330,8 @@ jobs:
           DESKTRAIN_TOKEN: ${{ github.token }}
           ORDERS_TOKEN: ${{ github.token }}
           ASSAY_BLESS_LOGIN: ${{ vars.ASSAY_BLESS_LOGIN }}
+          ASSAY_TRUSTED_BOT_SLUGS: ${{ vars.ASSAY_TRUSTED_BOT_SLUGS }}
+          MERGING_APP: ${{ steps.app-token.outputs.app-slug }}
           CATEGORY: ${{ matrix.category }}
           PR_NODE_ID: ${{ matrix.node_id }}
           PR: ${{ matrix.number }}

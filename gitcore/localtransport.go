@@ -29,6 +29,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -42,11 +43,16 @@ import (
 	"github.com/go-git/go-git/v5/plumbing/transport"
 	"github.com/go-git/go-git/v5/plumbing/transport/client"
 	"github.com/go-git/go-git/v5/plumbing/transport/file"
+	githttp "github.com/go-git/go-git/v5/plumbing/transport/http"
 	"github.com/go-git/go-git/v5/plumbing/transport/server"
 )
 
 func init() {
 	client.InstallProtocol("file", localTransport{})
+	// With no gateway header configured, https stays on go-git's own client.
+	if rt := GatewayTransport(http.DefaultTransport); rt != http.DefaultTransport {
+		client.InstallProtocol("https", githttp.NewClient(&http.Client{Transport: rt}))
+	}
 }
 
 // localTransport is the in-process "file" protocol. It implements transport.Transport.

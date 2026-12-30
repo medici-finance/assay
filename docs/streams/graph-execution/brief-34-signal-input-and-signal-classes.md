@@ -154,10 +154,11 @@ checks:
   - id: "12"
     class: host
     tags: [mutation]
-    run: 'python3 -c ''import importlib.util as u,sys,os; sys.excepthook=lambda *a: os._exit(3); d="workflow/contract/testdata/patterns/"; sys.exit(3) if not (u.find_spec("yaml") and u.find_spec("jsonschema") and os.path.isfile(d+"good-signal-example.yaml") and os.path.isfile(d+"bad-containment-open.yaml")) else None; import json,yaml,jsonschema; v=jsonschema.Draft202012Validator(json.load(open("schemas/workflow-pattern-v1.json"))); sys.exit(6) if list(v.iter_errors(yaml.safe_load(open(d+"good-signal-example.yaml")))) else None; e=list(v.iter_errors(yaml.safe_load(open(d+"bad-containment-open.yaml")))); sys.exit(4) if not e else None; sys.exit(1 if any("containment" in list(x.absolute_path) and x.validator=="enum" for x in e) else 7)'''
+    run: 'python3 -c ''import importlib.util as u,sys,os; sys.excepthook=lambda *a: os._exit(5); d="workflow/contract/testdata/patterns/"; sys.exit(3) if not (u.find_spec("yaml") and u.find_spec("jsonschema") and os.path.isfile(d+"good-signal-example.yaml") and os.path.isfile(d+"bad-containment-open.yaml")) else None; import json,yaml,jsonschema; v=jsonschema.Draft202012Validator(json.load(open("schemas/workflow-pattern-v1.json"))); sys.exit(6) if list(v.iter_errors(yaml.safe_load(open(d+"good-signal-example.yaml")))) else None; e=list(v.iter_errors(yaml.safe_load(open(d+"bad-containment-open.yaml")))); sys.exit(4) if not e else None; sys.exit(1 if any("containment" in list(x.absolute_path) and x.validator=="enum" for x in e) else 7)'''
     expect:
       - {kind: exit, op: ==, value: "1"}
-    text: The good example fits the schema, and the bad one is refused by the schema alone, on the containment items, so the command ends with 1. 3 = could not check (yaml or jsonschema isn't installed, or an example is missing); 4 = the bad example is accepted; 6 = the good one is refused; 7 = refused for another reason.
+      - {kind: exit, op: unknown, value: "3"}
+    text: The good example fits the schema, and the bad one is refused by the schema alone, on the containment items, so the command ends with 1. 3 = could not check (yaml or jsonschema isn't installed, or an example is missing); 4 = the bad example is accepted; 5 = the schema or an example can't be read; 6 = the good one is refused; 7 = refused for another reason.
   - id: "13"
     class: ci
     run: cd workflow && GOWORK=off go test ./contract -run '^TestPatterns' -count=1 -v

@@ -175,7 +175,7 @@ func TestHotfixSelfCheck(t *testing.T) {
 		BasePin: "v1.0.41", BuiltAt: built, Expires: live, SourceRule: HotfixSourceRule}
 	hfWriteManifest(t, f.overlay, entry)
 	// A temporary fixture shares its ancestors with the system temp directory.
-	fixtureOwner := HotfixOwnedBy(uint32(os.Getuid()))
+	fixtureOwner := ownedHere(uint32(os.Getuid()))
 	owner := func(path string) error {
 		if WithinDir(os.TempDir(), path) || WithinDir(filepath.Dir(filepath.Dir(f.pinned)), path) {
 			return nil
@@ -318,7 +318,7 @@ func TestHotfixSelfCheck(t *testing.T) {
 			reason string
 		}{
 			"wrong-owner": {func(_ *testing.T, _ selfFixture, in *hotfixSelfInput) {
-				in.Owner = HotfixOwnedBy(uint32(os.Getuid()) + 1)
+				in.Owner = ownedHere(uint32(os.Getuid()) + 1)
 			}, HotfixReasonNotRootOwned},
 			"no-owner-check": {func(_ *testing.T, _ selfFixture, in *hotfixSelfInput) { in.Owner = nil }, HotfixReasonNotRootOwned},
 			"writable-by-group": {func(t *testing.T, _ selfFixture, in *hotfixSelfInput) {
@@ -415,7 +415,7 @@ func TestHotfixSelfCheck(t *testing.T) {
 			// A: a stamped copy outside the overlay, whose owner check owns nothing.
 			"stamped-outside-overlay-wrong-owner": {func(in *hotfixSelfInput) {
 				in.Exe = stray
-				in.Owner = HotfixOwnedBy(uint32(os.Getuid()) + 1)
+				in.Owner = ownedHere(uint32(os.Getuid()) + 1)
 			}, HotfixReasonNotRootOwned},
 			// A: the same copy, the overlay holding no manifest at all.
 			"stamped-outside-overlay-no-manifest": {func(in *hotfixSelfInput) {
@@ -465,7 +465,7 @@ func TestHotfixSelfCheck(t *testing.T) {
 		}
 		// D: a staging-named file whose owner check fails is refused, in the overlay or under
 		// a directory the environment names as one.
-		in.Owner = HotfixOwnedBy(uint32(os.Getuid()) + 1)
+		in.Owner = ownedHere(uint32(os.Getuid()) + 1)
 		if v := evaluateHotfixSelf(in); !strings.Contains(v.Reason, HotfixReasonNotRootOwned) {
 			t.Fatalf("staged probe skips the owner check: %+v", v)
 		}
@@ -565,7 +565,7 @@ func hfWriteManifest(t *testing.T, overlay string, e HotfixEntry) {
 
 func TestValidateHotfix(t *testing.T) {
 	now := time.Date(2026, 10, 25, 12, 0, 0, 0, time.UTC)
-	owner := HotfixOwnedBy(uint32(os.Getuid()))
+	owner := ownedHere(uint32(os.Getuid()))
 	mk := func(t *testing.T) (string, HotfixEntry) {
 		f := newSelfFixture(t, "v1.0.41")
 		sum, _ := FileSHA256(HotfixBinaryPath(f.overlay, "deskpr"))
@@ -633,7 +633,7 @@ func TestValidateHotfix(t *testing.T) {
 	})
 	t.Run("not-root-owned", func(t *testing.T) {
 		o, _ := mk(t)
-		_, err := ValidateHotfix(o, "deskpr", "v1.0.41", now, HotfixRootOwned())
+		_, err := ValidateHotfix(o, "deskpr", "v1.0.41", now, ownedHere(0))
 		if os.Getuid() == 0 {
 			t.Skip("running as root")
 		}

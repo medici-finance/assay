@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "graph-execution/03",
+  "at": "2026-12-30T14:20:38.528042Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "F5",
+    "old": "fbf61a64f693fbde7899ee1d5bf0acafb65f37e5",
+    "new": "66fa2763acfc68a915e27aedb48d096331d85b85",
+    "why": "The question asks whether check 13 catches a fault. Check 13 waits for a new command, so its question waits with it, for the same reason."
+  }
+}

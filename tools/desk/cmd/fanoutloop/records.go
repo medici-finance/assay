@@ -4,9 +4,11 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/medici-finance/assay/tools/desk/internal/briefstore"
 )
@@ -68,15 +70,26 @@ func reworkOf(root string, ds []briefstore.Decision) []BoardRow {
 }
 
 func boardRows(root string, ds []briefstore.Decision) []BoardRow {
-	var rows []BoardRow
-	for _, d := range ds {
-		stream, num, _ := strings.Cut(d.ID, "/")
-		br := BoardRow{Stream: stream, Num: num, Title: d.Title, Status: d.Status}
-		if d.Bucket != "" {
-			br.NextAct = d.NextAct
-		}
-		br.BriefPath, br.Effort, br.ExecTier, br.Gate, br.Risk, br.Implementer, br.OutOfRepo, br.WriteScopes = resolveBrief(root, stream, num)
-		rows = append(rows, br)
+	if len(ds) == 0 {
+		return nil
 	}
+	rows := make([]BoardRow, len(ds))
+	var next atomic.Int64
+	var wg sync.WaitGroup
+	for range min(runtime.GOMAXPROCS(0), len(ds)) {
+		wg.Go(func() { // each row reads the page of its brief
+			for i := int(next.Add(1)) - 1; i < len(ds); i = int(next.Add(1)) - 1 {
+				d := ds[i]
+				stream, num, _ := strings.Cut(d.ID, "/")
+				br := BoardRow{Stream: stream, Num: num, Title: d.Title, Status: d.Status}
+				if d.Bucket != "" {
+					br.NextAct = d.NextAct
+				}
+				br.BriefPath, br.Effort, br.ExecTier, br.Gate, br.Risk, br.Implementer, br.OutOfRepo, br.WriteScopes = resolveBrief(root, stream, num)
+				rows[i] = br
+			}
+		})
+	}
+	wg.Wait()
 	return rows
 }

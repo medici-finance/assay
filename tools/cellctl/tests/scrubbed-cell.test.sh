@@ -55,6 +55,8 @@ unset CELL CELL_DIR CELL_HOME CELL_CONFIG CELL_KIND CELL_FORGE CELL_REPO CELL_RO
 export HOME="$T/home"; mkdir -p "$HOME/.config/gh" "$HOME/.claude"
 printf '[user]\n\tname = Example Operator\n\temail = operator@example.invalid\n' > "$HOME/.gitconfig"
 export GIT_CONFIG_NOSYSTEM=1
+source "$HERE/quiet-git.sh"
+quiet_git "$T" || exit 1
 git init -q --bare -b main "$T/origin.git"
 git clone -q "$T/origin.git" "$T/seed" 2>/dev/null
 mkdir -p "$T/seed/docs/streams"; echo "# streams" > "$T/seed/docs/streams/README.md"
@@ -475,7 +477,7 @@ case_down(){
   local wt="$C/worktrees/worker-desk"
   assert "down: the role worktree exists before down" '[[ -e "$wt/.git" ]]'
   "$CELLCTL" down "$cell" >/dev/null 2>&1
-  assert "down: the private-socket tmux session is gone" '! tmux -S "$C/run/tmux.sock" has-session -t "${cell}-cell" 2>/dev/null'
+  assert "down: the private-socket tmux session is gone" '! tmux -S "$C/run/tmux.sock" has-session -t "=${cell}-cell:" 2>/dev/null'
   assert "down: the lock dir is cleared" '[[ ! -d "$C/run/lock.d" ]]'
   assert "down: the worktree under <cell>/worktrees/ is KEPT" '[[ -e "$wt/.git" ]]'
 }

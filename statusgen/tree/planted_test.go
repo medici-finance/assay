@@ -182,6 +182,23 @@ func TestWhoTouchedTheScripts(t *testing.T) {
 	if got := tr.ScriptEdits(run("x"), &Brief{}); got != nil {
 		t.Errorf("the check is new: %v", got)
 	}
+
+	// A merge that wrote a script did so as well.
+	merge := &Commit{Hash: "merge", Parents: []string{"other", "old"}, Files: []string{"b.md"}}
+	tr.Git.Commits = []*Commit{merge, other, old}
+	tr.Git.ByHash = map[string]*Commit{"other": other, "old": old}
+	for _, own := range [][]string{nil, {"b.md"}, old.Files} {
+		tr.works = nil
+		tr.RemadeBy(func(string) (sides, files []string, err error) {
+			if own == nil {
+				return merge.Parents, nil, nil
+			}
+			return nil, own, errWrote
+		})
+		if got := tr.ScriptEdits(run("x"), run("y")); (len(got) == 1 && got[0].Hash == "merge") != slices.Equal(own, old.Files) || len(got) > 1 {
+			t.Errorf("a merge that wrote %q: %v", own, got)
+		}
+	}
 }
 
 // Of a record that two people of the change wrote nobody can tell whose word it is.

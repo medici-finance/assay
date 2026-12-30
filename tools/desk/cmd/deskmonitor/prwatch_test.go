@@ -215,7 +215,7 @@ func TestPRLongQueueSurvivesAFailedDetailRead(t *testing.T) {
 		t.Fatalf("exit %d, %q", code, lines)
 	}
 	w.fake.fault = nil
-	if lines, code, asked := w.poll(repoT); code != 0 || len(lines) != 0 || !slices.Contains(strings.Fields(strings.Join(asked, " ")), "1") {
+	if lines, code, asked := w.poll(repoT); code != 0 || len(lines) != 1 || !strings.HasPrefix(lines[0], "PR-EVENT: "+repoT+"#1 checks - -> ") || !slices.Contains(strings.Fields(strings.Join(asked, " ")), "1") {
 		t.Fatalf("the push was not read once the forge was back: exit %d, %q, asked %q", code, lines, asked)
 	}
 
@@ -231,6 +231,113 @@ func TestPRLongQueueSurvivesAFailedDetailRead(t *testing.T) {
 			w.want(fmt.Sprintf("a rate limit as %d, in the list %v", status, inRows), lines, code, 2,
 				"MONITOR-DEGRADED: "+repoT+" rate-limited, skipped")
 		}
+	}
+}
+
+// A PR read in full only after its push or opening was reported can have settled in between. What
+// that first read finds is told once, and that the monitor did not know the PR before is not.
+func TestPRLongQueueTellsWhatALateReadFinds(t *testing.T) {
+	w := newPRWorld(t, repoT)
+	w.queue(repoT, 150)
+	w.poll(repoT)
+	w.fake.fault = func(asked string) int {
+		if asked == "rows" {
+			return 0
+		}
+		return http.StatusGatewayTimeout
+	}
+	w.prs[repoT][0].HeadRefOid = strings.Repeat("a", 40) // pushed, and its check fails unseen
+	w.prs[repoT][0].Check = "FAILURE"
+	w.prs[repoT][1].HeadRefOid = strings.Repeat("b", 40) // pushed, and its check still runs
+	w.prs[repoT][1].Check = "RUNNING"
+	for i, pr := range []fixturePR{
+		{MergeStateStatus: "CLEAN"},
+		{MergeStateStatus: "BLOCKED", Check: "RUNNING"},
+		{MergeStateStatus: "UNSTABLE", Check: "FAILURE"},
+		{MergeStateStatus: "DIRTY"},
+		{MergeStateStatus: "BEHIND"},
+	} {
+		pr.Number, pr.HeadRefOid, pr.UpdatedAt = 151+i, fmt.Sprintf("%040x", 151+i), "2026-12-02T00:00:00Z"
+		w.prs[repoT] = append(w.prs[repoT], pr)
+	}
+	if lines, code, _ := w.poll(repoT); code != 2 || len(lines) != 8 {
+		t.Fatalf("two pushes, five new PRs and the failed read: exit %d, %q", code, lines)
+	}
+	w.fake.fault = nil
+	var got []string
+	for range 4 { // time enough to read all of them more than once
+		lines, code, _ := w.poll(repoT)
+		if code != 0 {
+			t.Fatalf("exit %d, %q", code, lines)
+		}
+		for _, l := range lines {
+			before, _, _ := strings.Cut(l, " - -> ")
+			got = append(got, before)
+		}
+	}
+	w.want("the first full reads", got, 0, 0,
+		"PR-EVENT: "+repoT+"#1 checks",
+		"PR-EVENT: "+repoT+"#153 checks",
+		"PR-EVENT: "+repoT+"#154 merge-state UNKNOWN -> DIRTY",
+		"PR-EVENT: "+repoT+"#155 merge-state UNKNOWN -> BEHIND")
+	w.prs[repoT][150].MergeStateStatus = "UNKNOWN" // the forge's own word is still reported
+	w.prs[repoT][150].UpdatedAt = "2026-12-03T00:00:00Z"
+	lines, code, _ := w.poll(repoT)
+	w.want("a state in work", lines, code, 0, "PR-EVENT: "+repoT+"#151 merge-state CLEAN -> UNKNOWN")
+	w.prs[repoT][150].MergeStateStatus = "CLEAN"
+	lines, code, _ = w.poll(repoT)
+	w.want("and worked out", lines, code, 0, "PR-EVENT: "+repoT+"#151 merge-state UNKNOWN -> CLEAN")
+}
+
+// A verdict at a head whose push was reported before it could be read is news too; no verdict is not.
+func TestLateReadTellsAVerdict(t *testing.T) {
+	head := strings.Repeat("a", 40)
+	known := prKnown{marks: map[int]prMark{}, head: map[int]string{7: head}, mergeState: map[int]string{7: "CLEAN"}}
+	verdict := deskkit.Review{ID: 3, State: "APPROVED", CommitID: head, Author: deskkit.Account{Login: "reviewer[bot]"}}
+	for name, tc := range map[string]struct {
+		reviews []deskkit.Review
+		read    string // the head last read in full
+		known   string // the head whose push was reported
+		want    int
+	}{
+		"a verdict":                 {[]deskkit.Review{verdict}, "before", head, 1},
+		"none":                      {nil, "before", head, 0},
+		"pushed in this very cycle": {[]deskkit.Review{verdict}, "before", "before", 0},
+		"read before, and the companion file was removed": {[]deskkit.Review{verdict}, head, head, 0},
+	} {
+		known.head[7], known.marks[7] = tc.known, prMark{head: tc.read}
+		c := deskkit.OpenChange{Number: 7, HeadSHA: head, State: "OPEN", MergeStateStatus: "CLEAN"}
+		snap := prSnapshot{source: "github"}
+		snap.addRead(c, deskkit.QueuedChange{OpenChange: c, Reviews: tc.reviews, ReviewsComplete: true, MonitorChecksComplete: true}, known, "reviewer[bot]")
+		var out bytes.Buffer
+		if err := checkpointFeedback(t.TempDir(), repoT, snap, []string{"7 " + tc.known + " ready OPEN CLEAN"}, &out); err != nil {
+			t.Fatal(err)
+		}
+		if n := strings.Count(out.String(), "PR-EVENT: "+repoT+"#7 review - -> "); n != tc.want || strings.Count(out.String(), "\n") != tc.want {
+			t.Errorf("%s: %q, want %d line(s)", name, out.String(), tc.want)
+		}
+	}
+}
+
+// A queue of just as many PRs as one read takes is a whole queue.
+func TestPRQueueOfExactlyTheCeiling(t *testing.T) {
+	w := newPRWorld(t, repoT)
+	w.queue(repoT, deskkit.OpenChangesCeiling)
+	lines, code, _ := w.poll(repoT)
+	w.want("seed", lines, code, 0, "MONITOR-ARMED: 1 repos (pace 0s, cap all)")
+	w.prs[repoT][0].MergeStateStatus, w.prs[repoT][0].UpdatedAt = "DIRTY", "2026-12-02T00:00:00Z"
+	lines, code, asked := w.poll(repoT)
+	w.want("a cycle", lines, code, 0, "PR-EVENT: "+repoT+"#1 merge-state CLEAN -> DIRTY")
+	if len(asked) != deskkit.OpenChangesCeiling/100+prDetailPerCycle/25 {
+		t.Errorf("%d requests", len(asked))
+	}
+
+	// A limit below it still means that a full answer may be a cut one.
+	t.Setenv("PR_MONITOR_LIMIT", "150")
+	w.queue(repoT, 150)
+	lines, code, asked = w.poll(repoT)
+	if code != 2 || len(lines) != 1 || !strings.Contains(lines[0], "returned 150 == --limit 150") || len(asked) != 2 {
+		t.Errorf("a lower limit reached: exit %d, %q, %d requests", code, lines, len(asked))
 	}
 }
 
@@ -352,4 +459,25 @@ func TestPRMarkSettles(t *testing.T) {
 			t.Errorf("%s: settled = %v", name, got)
 		}
 	}
+}
+
+// PRs that stay unreadable have their turn like any other, and do not hold the cycle for ever.
+func TestPRLongQueueUnreadableTakesTurns(t *testing.T) {
+	w := newPRWorld(t, repoT)
+	w.queue(repoT, 300)
+	w.poll(repoT)
+	w.fake.broken = map[int]bool{}
+	for i := range prDetailPerCycle {
+		w.fake.broken[i+1] = true
+		w.prs[repoT][i].UpdatedAt = "2026-12-02T00:00:00Z"
+	}
+	w.prs[repoT][299].MergeStateStatus = "DIRTY" // the light list does not show it
+	want := "PR-EVENT: " + repoT + "#300 merge-state CLEAN -> DIRTY"
+	const cycles = 300 / prTurnPerCycle
+	for cycle := 1; cycle <= cycles; cycle++ {
+		if lines, _, _ := w.poll(repoT); slices.Contains(lines, want) {
+			return
+		}
+	}
+	t.Errorf("%d cycles and #300 was not read: the unreadable PRs hold every place", cycles)
 }
