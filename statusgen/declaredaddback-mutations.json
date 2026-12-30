@@ -113,13 +113,13 @@
       "name": "accept two values of one variable",
       "file": "runner/env.go",
       "old": "len(slices.Compact(values)) > 1",
-      "new": "false"
+      "new": "len(slices.Compact(values)) > 9"
     },
     {
       "name": "accept a variable declared twice",
       "file": "runner/env.go",
       "old": "if slices.Contains(declared[:i], name) {",
-      "new": "if false {"
+      "new": "if slices.Contains(declared[:i], name) && false {"
     },
     {
       "name": "accept a value that is part of the replacement",
