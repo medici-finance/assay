@@ -165,7 +165,7 @@ func TestTheFirstProcessOnlyWatches(t *testing.T) {
 	t.Parallel()
 	cmd := exec.Command("unshare", "--mount", "--pid", "--fork", "--kill-child", "--mount-proc", os.Args[0], "controller")
 	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "FLEET_TEST_MAIN=1", "DATABASE_URL=postgres://x@127.0.0.1:1/x", "OPERATOR_TOKEN=o", "ATTEMPT_SECRET=" + strings.Repeat("s", 32), "FLEET_REPO=o/r",
-		"WORKER_IMAGE=i", "MODEL_URL=http://m.invalid", "MODEL_KEY=k", "FLEET_URL=http://c", "FORGE_URL=http://f.invalid", "FORGE_TOKEN=t"} // it waits for its database
+		"WORKER_IMAGE=i", "MODEL_URL=http://m.invalid", "MODEL_KEY=k", "FLEET_URL=http://c", "FORGE_URL=http://f.invalid", "FORGE_PLAIN_HTTP=on", "FORGE_TOKEN=t"} // it waits for its database
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
