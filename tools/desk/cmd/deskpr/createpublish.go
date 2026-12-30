@@ -63,6 +63,7 @@ func prepareCreatePush(s pushSpec, base string) (pushSpec, error) {
 	if err := publishIdentityGate(s.dir, base, tip, "", head.String()); err != nil {
 		return s, err
 	}
+	noteSignedAppCommits(s.dir, base, tip, head.String())
 	s.proof = &publishProof{destination: dest, url: endpoint.URL, ref: ref, head: head.String(), tip: tip}
 	return s, nil
 }

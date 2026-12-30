@@ -1,0 +1,124 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "desk-supervision/13",
+  "at": "2026-12-30T08:05:03Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "3c4dc3597983e73c3594682f92303059e5d2e57b",
+  "basis": "recorded",
+  "run": {
+    "tree": "d6d4c08680b3a5a7ca7bdaff8e9e0e945322a29a",
+    "checks": [
+      {
+        "id": "1",
+        "hash": "12acad2b6a73404ceaf0c0226200ec20c0da7e98",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:46ea9f7d57e6dc606720707200ed794027837b9387b8a7325814dfb9cd9ca4f9",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "2",
+        "hash": "2c4413e8aa2c823d922b21e6674de5a254830ee6",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:c4a334b788c6abe7f6ac674324d2916102f433fdcf9eeab2405629886df52e78",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "3",
+        "hash": "fe5cf685c169f99f85d55cfd96c49ba68bccd745",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:01572253b85df24238992eecca2aa21c8cf50b56f26b3836c24c15351f099576",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "4",
+        "hash": "089ec2121201aa6240aaa9e3da5a817170d61173",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:e1670bad3cce94e194843b322e4fc41fc1be7834726a959d7dbfb0fbce5d6378",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "5",
+        "hash": "4c845d26b7f4a82e5b913e58f577f02e373d4b93",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:251814bac2da5f993d40f8c6056142e72ae30a0070ca63679fe641a472af0163",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "6",
+        "hash": "3bebb453d7c23dce391d21e8ba3911e46c593288",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:4389d5b57f60d9fff49ea75751fd7eb8e6be159882666e80256eb49d5eddb6a7",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "7",
+        "hash": "896d0ea558087eba34a04b8cb4644e420f319df7",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:a3698821c7f7b28a3b4448e9e1e5c0fa7e1591c1c424dcfebce81be81c4b3e99",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "8",
+        "hash": "40ad237c0734a83041249e9c3c3b6df41cde6bf7",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:dc51b8c96c2d745df3bd5590d990230a482fd247123599548e0632fdbf97fc22",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "9",
+        "hash": "74f3089e27e8ff86a08bf9571d83b9fbf5e65ad8",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:10159baf262b43a92d95db59dae1f72c645127301661e0a3ce4e38b295a97c58",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "10",
+        "hash": "cee5da4916a861b582e7e69f69b34eafe5baf2db",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:7554f66e159c463b574ccfef5134d04ebdaa6698362560bbb8bf018ac3aaaca5",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "11",
+        "hash": "d7a085590e92d41bdca60e0ad03460b691fe965d",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:502998ae44d99a11d9b491a68ee4245b3db9c08f7a4e97ddfdc81b99aef18b25",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "Q1",
+        "hash": "efdbd7842997e1b10185f12fc15107cb9cc6c020",
+        "result": "fail",
+        "answer": {
+          "asked": "f1a9c3bbf8b7849a318aad1b1a5557e9c09c12ff",
+          "path": "tools/desk/cmd/deskroster/roster.go",
+          "lines": "334-348",
+          "reason": "Not refused. parseVitalNumericFloat returns any number strconv.ParseFloat accepts as measured, with no 0 to 100 comparison, so -5 and 250 are written to the beacon by deskroster set (line 492). schemas/desksupervise-status-v1.json lines 94-97 give context_pct_used only type number, no minimum or maximum. status.go passes the value on unchanged. No code uses it as a limit yet."
+        }
+      }
+    ],
+    "started": "2026-12-30T07:54:57Z",
+    "verdict": "fail",
+    "tool": "statusgen v1.0.111",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}

@@ -25,9 +25,10 @@ type LaunchShortfall struct {
 }
 
 const (
-	cleanFirst  = "run cellctl cache <cell> clean before retrying launch"
-	cleanCannot = "a clean alone cannot clear this"
-	wipeOption  = ", or with no live consumer run cellctl cache <cell> wipe"
+	cleanCommand = "cellctl cache <cell> clean"
+	cleanFirst   = "run " + cleanCommand + " before retrying launch"
+	cleanCannot  = "a clean alone cannot clear this"
+	wipeOption   = ", or with no live consumer run cellctl cache <cell> wipe"
 )
 
 // freeNeed is the free space a bounded launch requires. It wraps when the
@@ -96,7 +97,7 @@ func (p Policy) shortfall(size int64, outside *int64, free *uint64) *LaunchShort
 		}
 	}
 	if s.FreeShortBytes > 0 {
-		free := fmt.Sprintf("free at least %d bytes on the cache filesystem", s.FreeShortBytes)
+		free := fmt.Sprintf("free at least %s on the cache filesystem", sized(s.FreeShortBytes))
 		if s.SizeOverBytes == 0 {
 			if !pressed && cannot {
 				free = "a clean trims only compiler-cache entries at this level, so " + free

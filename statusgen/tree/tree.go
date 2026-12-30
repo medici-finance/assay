@@ -51,6 +51,8 @@ type Tree struct {
 	pageAt   func(b *Brief, commit string) (string, error)
 	wasHere  func(b *Brief, landing string) (string, error)
 	since    func(b *Brief, landing *Commit) (Since, error)
+	remade   func(merge string, files bool) (sides, own []string, err error)
+	works    *memo[*Commit, Work]
 	fieldsAt func(b *Brief, commit string) (map[string]any, error)
 	touching *memo[*Commit, touching] // by the newest one
 	nextTo   *memo[string, nextTo]    // by alias

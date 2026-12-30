@@ -155,8 +155,10 @@ func (c *Commit) changed(line []byte, names map[string]string) {
 			c.Wrote = append(c.Wrote, Written{f, x[3]})
 		}
 	}
-	c.Code = c.Code || !kept(b) && f != "STATUS.md"
+	c.Code = c.Code || isCode(f)
 }
+
+func isCode(path string) bool { return !kept([]byte(path)) && path != "STATUS.md" }
 
 // scanLog reads what git log says with these arguments. With each, which it calls for every commit
 // once its message is read, the files come from there.
@@ -620,11 +622,9 @@ func (g *Git) mergeBase(cat *catFile, ref string) (*Commit, error) {
 			if !seen[o.hash] && !visit(o.hash) {
 				continue
 			}
-			for l := range strings.SplitSeq(string(o.data), "\n") {
-				if l == "" {
-					break
-				}
-				if p, ok := strings.CutPrefix(l, "parent "); ok && visit(p) {
+			_, parents, _ := header(string(o.data)) // git walks a commit of any order
+			for _, p := range parents {
+				if visit(p) {
 					level = append(level, p)
 				}
 			}

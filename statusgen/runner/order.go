@@ -61,6 +61,15 @@ type Answer struct {
 	Checks []fact.CheckResult `json:"checks"`
 }
 
+// podDatabase limits the host-class exception to the service the witness
+// supplies. The host applies the same rule when reading the answer.
+func podDatabase(c fact.Check, target string, grants []string) bool {
+	const dsn = "ASSAY_TEST_POSTGRES_DSN"
+	return c.Class == "host" && c.Env == "service:disposable-postgres:"+dsn &&
+		target == "disposable-postgres" && (c.Target == "" || c.Target == target) &&
+		slices.Equal(grants, []string{dsn}) && slices.Equal(needs.Uses(c), []string{needs.Database})
+}
+
 // Order fixes req for a pod started from image.
 func (r Runner) Order(ctx context.Context, req Request, image string) (Order, error) {
 	checks, err := req.selected()
@@ -222,6 +231,8 @@ func (o Order) impossible(asked Ordered, res fact.CheckResult) string {
 		return fmt.Sprintf("the pod's file has %.40q in its place", res.ID)
 	case res.Hash != c.Hash():
 		return "the pod's file answers another wording"
+	case (answered || res.Base != fact.Unknown) && c.Class == "host" && c.Env != "" && c.Env != "tree" && !podDatabase(c, o.Service, o.Grant):
+		return "the order did not grant this host check a disposable database"
 	case answered && (class.judged && (!runs || res.Result == fact.Pass) || slices.ContainsFunc(needs.Uses(command), func(t string) bool { return t != needs.Database }) || slices.ContainsFunc(c.Repos, o.beside)):
 		return "a pod cannot answer it"
 	case answered && (res.Exit == nil || res.Output == "" || res.Blocker != nil || res.Sandbox != box):
@@ -252,6 +263,11 @@ func (o Order) origins(c fact.Check, res fact.CheckResult) bool {
 	names := taken(inputs(e))
 	if len(res.Inputs) == 0 {
 		return len(names) == 0 || res.Exit == nil
+	}
+	// The sealed service hook is the only source for a converted host
+	// check. Apply the same narrow exception as the execution path.
+	if podDatabase(c, o.Service, o.Grant) {
+		return slices.Equal(res.Inputs, origins(names, true))
 	}
 	if !ok || c.Class != "service" || e.Kind != "service" || !strings.EqualFold(e.Name, o.Service) || len(res.Inputs) != len(names) {
 		return false

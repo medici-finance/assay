@@ -1,5 +1,5 @@
 {
-  "test": "go test ./cmd/deskrebaseline ./cmd/verifyloop ./internal/verifycmd -count=1 -timeout=60s -run 'Test(RenameKeepsGuardPath|RenameWholePaths|NumericExitWinsProse|ExpectStaysFailClosed|CommentRenameNeverRuns|RenameJudgesRenamedExpect|EscapedPipeStaysInCommand|CommandColumnLiftsViaLift|RebaselineCommentCells|RunBriefRowsCommentCells|RunnerGetsWholePipeline|RenameRerunsAgainstTarget|ProbeCouldNotRunIsNotChanged|EvidenceKeepsPipedCommand|StreamTableHonoursEscapedPipe|RenameUndecidableExpectRefused|RefusedRenameNeverRuns|SafeCount|SafeCountDirAdds|CountDeletionMixedIn|CountRenameInTarget|CountBinaryInTarget|CountModeChange|CountNoEvidenceCommit|CountShallowHistory|CountRowEditedAfter|CountDirtyTarget|CountNotDrift|SafeIdiom|IdiomRefusals|IdiomListLoads)$'",
+  "test": "go test ./cmd/deskrebaseline ./cmd/verifyloop ./internal/verifycmd -count=1 -timeout=60s -run 'Test(RenameKeepsGuardPath|RenameWholePaths|NumericExitWinsProse|ExpectStaysFailClosed|CommentRenameNeverRuns|RenameJudgesRenamedExpect|EscapedPipeStaysInCommand|CommandColumnLiftsViaLift|RebaselineCommentCells|RunBriefRowsCommentCells|RunnerGetsWholePipeline|RenameRerunsAgainstTarget|ProbeCouldNotRunIsNotChanged|EvidenceKeepsPipedCommand|StreamTableHonoursEscapedPipe|RenameUndecidableExpectRefused|RefusedRenameNeverRuns|SafeCount|SafeCountDirAdds|CountDeletionMixedIn|CountRenameInTarget|CountBinaryInTarget|CountModeChange|CountNoEvidenceCommit|CountShallowHistory|CountRowEditedAfter|CountDirtyTarget|CountNotDrift|CountInAScript|TypedChecks|SafeIdiom|IdiomRefusals|IdiomListLoads)$'",
   "control": {
     "name": "CONTROL: exact path rewrite disabled",
     "file": "cmd/deskrebaseline/rename.go",
@@ -204,6 +204,12 @@
       "file": "cmd/deskrebaseline/classify.go",
       "old": "\t\tcase judgePass:\n\t\t\treturn Classification{SafeIdiom",
       "new": "\t\tcase judgePass, judgeCouldNotRun:\n\t\t\treturn Classification{SafeIdiom"
+    },
+    {
+      "name": "a count that a script makes is taken for one of the command's own files",
+      "file": "cmd/deskrebaseline/count.go",
+      "old": "!ok || needs.RunsScript(row.Command)",
+      "new": "!ok || false && needs.RunsScript(row.Command)"
     }
   ]
 }

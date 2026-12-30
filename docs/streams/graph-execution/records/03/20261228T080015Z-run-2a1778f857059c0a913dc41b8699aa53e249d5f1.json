@@ -1,0 +1,79 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "graph-execution/03",
+  "at": "2026-12-28T08:00:15Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "09b206ccb8ddbac2892b5cd3043d7b43f63c662d",
+  "basis": "recorded",
+  "run": {
+    "tree": "268bbf35f8f4e1e92be902a2b3f05514f7422568",
+    "checks": [
+      {
+        "id": "6",
+        "hash": "f41b6ca47848a9c9b8055d60be84f0ec2216d1df",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:d0572f6356ec39ec3fa948ce489c10f31c8a23edde9c50764aa6ff95419ae7fb",
+        "sandbox": "none"
+      },
+      {
+        "id": "7",
+        "hash": "f0fdfa52a173eff64bbdc47d6a0d6d153faec6f7",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "sandbox": "none"
+      },
+      {
+        "id": "9",
+        "hash": "0348b52a1e9576038ff4c004e9456ec7cd54e0e1",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:4020389e729688d115d788deede7b0cfc7acf64300f936f4195b365ee9617fc7",
+        "sandbox": "none"
+      },
+      {
+        "id": "10",
+        "hash": "f578c6688efb4f7c74b8070fef38d53a95863784",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:542da6432a80cce6c187920baeff43602a75d69ba758ba3964b42f86c6b7c213",
+        "sandbox": "none"
+      },
+      {
+        "id": "Q1",
+        "hash": "37185c205abf2ce917c71bd71621cf238161435d",
+        "result": "fail",
+        "answer": {
+          "asked": "18945f11fe4a85feb3e134c8406b27a188836719",
+          "path": "statusgen/gate/checks.go",
+          "lines": "195-228",
+          "reason": "No. credit (336-362) takes a run at any landed commit that contains the delivery; the brief accepts that in check 1 and in the waits of 13 and 14. But latest also counts a held check that never ran, for want of a login or machine, once the ASSAY_BLESS_LOGIN person approves it (byPerson, idle 842-849). The brief accepts that nowhere; check 1 and Task 1 ask for a pass on every check."
+        }
+      },
+      {
+        "id": "F5",
+        "hash": "fbf61a64f693fbde7899ee1d5bf0acafb65f37e5",
+        "result": "unknown",
+        "answer": {
+          "asked": "186b2c0c83746f8b381c76b8e25a0b7b68bd2534",
+          "path": "docs/streams/graph-execution/brief-03-evidence-coverage-rule.md",
+          "lines": "181-187",
+          "reason": "The fault cannot be planted: this commit has no policy-fingerprint comparison in statusgen and no test TestCoveragePolicyDependencyChanged. In a throwaway copy without any fault, check 13's go test says 'no tests to run' in every package and its grep exits 1. The check waits for a builder."
+        }
+      }
+    ],
+    "started": "2026-12-28T07:59:23Z",
+    "verdict": "fail",
+    "tool": "statusgen v1.0.110",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}

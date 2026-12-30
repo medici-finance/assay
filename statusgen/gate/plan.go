@@ -280,10 +280,15 @@ func (s *subject) changes(m merge) (files []string, whole bool) {
 		files = m.there.Files
 	case m.commit == nil:
 	default:
-		commits := s.commitsHere()
-		if here == nil || here.commit != m.commit {
-			commits, whole = s.introduced(m.commit)
+		if here != nil && here.commit == m.commit {
+			for _, c := range s.commitsHere() {
+				own, read := c.Files()
+				files, whole = append(files, own...), whole && read
+			}
+			return files, whole
 		}
+		commits, all := s.introduced(m.commit)
+		whole = all
 		for _, c := range commits {
 			files = append(files, c.Files...)
 		}

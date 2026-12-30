@@ -1,5 +1,5 @@
 {
-  "test": "go test ./cmd/cellctl -count=1 -timeout 300s -run '^(TestLifecycleTransitions|TestResumeLeavesForeignStops|TestRecordedResumeNotExecuted|TestPerRoleDownClosesOneSurface|TestIdleSignalPerMode|TestDrainWaitsForInFlight|TestDrainTimeoutDoesNotStop|TestInterimMappingPinned|TestDrainEmitsCellOpV1|TestPauseResumeDrainRefuseOffTTY|TestDrainNowInteractiveOnly|TestPerRoleDownRefusesUnpausedRole|TestLiftAfterStopUsesAppliedStops|TestPlanActionRoleChecked|TestSurfaceLabelPerCockpit|TestReceiptNameOldHerdrLabel|TestHerdrDownNewLabel|TestHerdrDownOldLabel|TestHerdrDownForeignLabel|TestDrainWaitsForEveryDeskAtOnce|TestDrainTimeoutCoversHandoffWait|TestDrainTimeoutKeepsBusyNamesSilent|TestDrainDeskBusyAgainStaysUp|TestDrainKeepsDesksOwnRecord|TestTmuxWindowsFields|TestTmuxUnreadableIsNotAbsent|TestTmuxFieldsReadInOnePlace|TestTmuxWindowsAnyLocale|TestTmuxForeignColonNotOurs|TestSessionNameRefused|TestDrainNowNamesSilent|TestDrainRoleEndsWhileAsked|TestDrainOldRecordIsNotNew|TestDrainUnreadableOffersNoStop|TestDrainDownRoleGetsNoRecord|TestDrainSameSecondRecordCounts|TestDrainFailedStopOffersNoStop|TestDrainWaitEndsOnTime|TestDrainConfirmedNamesSilent|TestTmuxTargetsAreExact|TestTmuxNeighbourSessionUntouched)$'",
+  "test": "go test ./cmd/cellctl -count=1 -timeout 300s -run '^(TestLifecycleTransitions|TestResumeLeavesForeignStops|TestRecordedResumeNotExecuted|TestPerRoleDownClosesOneSurface|TestIdleSignalPerMode|TestDrainWaitsForInFlight|TestDrainTimeoutDoesNotStop|TestInterimMappingPinned|TestDrainEmitsCellOpV1|TestPauseResumeDrainRefuseOffTTY|TestDrainNowInteractiveOnly|TestPerRoleDownRefusesUnpausedRole|TestLiftAfterStopUsesAppliedStops|TestPlanActionRoleChecked|TestSurfaceLabelPerCockpit|TestReceiptNameOldHerdrLabel|TestHerdrDownNewLabel|TestHerdrDownOldLabel|TestHerdrDownForeignLabel|TestDrainWaitsForEveryDeskAtOnce|TestDrainTimeoutCoversHandoffWait|TestDrainTimeoutKeepsBusyNamesSilent|TestDrainDeskBusyAgainStaysUp|TestDrainKeepsDesksOwnRecord|TestTmuxWindowsFields|TestTmuxUnreadableIsNotAbsent|TestTmuxFieldsReadInOnePlace|TestTmuxWindowsAnyLocale|TestTmuxForeignColonNotOurs|TestSessionNameRefused|TestDrainNowNamesSilent|TestDrainRoleEndsWhileAsked|TestDrainOldRecordIsNotNew|TestDrainUnreadableOffersNoStop|TestDrainDownRoleGetsNoRecord|TestDrainSameSecondRecordCounts|TestDrainFailedStopOffersNoStop|TestDrainWaitEndsOnTime|TestDrainConfirmedNamesSilent|TestTmuxTargetsAreExact|TestTmuxNeighbourSessionUntouched|TestTmuxFindsAcceptedNames|TestPrivateAttachLinePastes)$'",
   "control": {
     "name": "invert the one-close assertion",
     "file": "cmd/cellctl/lifecycle_test.go",
@@ -310,8 +310,68 @@
     {
       "name": "13d session-name-refused: a dot is taken",
       "file": "cmd/cellctl/cell.go",
-      "old": "strings.ContainsAny(name, \":.\")",
-      "new": "strings.ContainsAny(name, \":\")"
+      "old": "`[:.\\\\]|^\\$|;$|#([#(,{}hDFHIPSTW]|$)|^(/dev/.*|pts/[0-9]+|tty(s|S|USB|ACM|AMA)?[0-9]+|client-[0-9]+)$`",
+      "new": "`[:\\\\]|^\\$|;$|#([#(,{}hDFHIPSTW]|$)|^(/dev/.*|pts/[0-9]+|tty(s|S|USB|ACM|AMA)?[0-9]+|client-[0-9]+)$`"
+    },
+    {
+      "name": "13e session-name-refused: a session's id is taken",
+      "file": "cmd/cellctl/cell.go",
+      "old": "`[:.\\\\]|^\\$|;$|#([#(,{}hDFHIPSTW]|$)|^(/dev/.*|pts/[0-9]+|tty(s|S|USB|ACM|AMA)?[0-9]+|client-[0-9]+)$`",
+      "new": "`[:.\\\\]|;$|#([#(,{}hDFHIPSTW]|$)|^(/dev/.*|pts/[0-9]+|tty(s|S|USB|ACM|AMA)?[0-9]+|client-[0-9]+)$`"
+    },
+    {
+      "name": "13f session-name-refused: a backslash is taken",
+      "file": "cmd/cellctl/cell.go",
+      "old": "`[:.\\\\]|^\\$|;$|#([#(,{}hDFHIPSTW]|$)|^(/dev/.*|pts/[0-9]+|tty(s|S|USB|ACM|AMA)?[0-9]+|client-[0-9]+)$`",
+      "new": "`[:.]|^\\$|;$|#([#(,{}hDFHIPSTW]|$)|^(/dev/.*|pts/[0-9]+|tty(s|S|USB|ACM|AMA)?[0-9]+|client-[0-9]+)$`"
+    },
+    {
+      "name": "13g session-name-refused: a semicolon at the end is taken",
+      "file": "cmd/cellctl/cell.go",
+      "old": "`[:.\\\\]|^\\$|;$|#([#(,{}hDFHIPSTW]|$)|^(/dev/.*|pts/[0-9]+|tty(s|S|USB|ACM|AMA)?[0-9]+|client-[0-9]+)$`",
+      "new": "`[:.\\\\]|^\\$|#([#(,{}hDFHIPSTW]|$)|^(/dev/.*|pts/[0-9]+|tty(s|S|USB|ACM|AMA)?[0-9]+|client-[0-9]+)$`"
+    },
+    {
+      "name": "13h session-name-refused: a format is taken",
+      "file": "cmd/cellctl/cell.go",
+      "old": "`[:.\\\\]|^\\$|;$|#([#(,{}hDFHIPSTW]|$)|^(/dev/.*|pts/[0-9]+|tty(s|S|USB|ACM|AMA)?[0-9]+|client-[0-9]+)$`",
+      "new": "`[:.\\\\]|^\\$|;$|^(/dev/.*|pts/[0-9]+|tty(s|S|USB|ACM|AMA)?[0-9]+|client-[0-9]+)$`"
+    },
+    {
+      "name": "13i session-name-refused: a terminal's name is taken",
+      "file": "cmd/cellctl/cell.go",
+      "old": "`[:.\\\\]|^\\$|;$|#([#(,{}hDFHIPSTW]|$)|^(/dev/.*|pts/[0-9]+|tty(s|S|USB|ACM|AMA)?[0-9]+|client-[0-9]+)$`",
+      "new": "`[:.\\\\]|^\\$|;$|#([#(,{}hDFHIPSTW]|$)`"
+    },
+    {
+      "name": "13m session-name-refused: the name of a client is taken",
+      "file": "cmd/cellctl/cell.go",
+      "old": "|client-[0-9]+)$`",
+      "new": ")$`"
+    },
+    {
+      "name": "13n session-name-refused: a console's name is taken",
+      "file": "cmd/cellctl/cell.go",
+      "old": "tty(s|S|USB|ACM|AMA)?[0-9]+",
+      "new": "ttys[0-9]+"
+    },
+    {
+      "name": "13j session-name-refused: every # is refused, so names that work stop working",
+      "file": "cmd/cellctl/cell.go",
+      "old": "`[:.\\\\]|^\\$|;$|#([#(,{}hDFHIPSTW]|$)|^(/dev/.*|pts/[0-9]+|tty(s|S|USB|ACM|AMA)?[0-9]+|client-[0-9]+)$`",
+      "new": "`[:.\\\\]|^\\$|;$|#|^(/dev/.*|pts/[0-9]+|tty(s|S|USB|ACM|AMA)?[0-9]+|client-[0-9]+)$`"
+    },
+    {
+      "name": "13k tmux-exact-target: the window's name is a guess",
+      "file": "cmd/cellctl/tmux_target.go",
+      "old": "tmuxTarget(session) + \"=\" + window",
+      "new": "tmuxTarget(session) + window"
+    },
+    {
+      "name": "13l attach-line-socket-unquoted: the socket path is not quoted",
+      "file": "cmd/cellctl/launch.go",
+      "old": "sh.quote(sockpath)",
+      "new": "sockpath"
     }
   ]
 }

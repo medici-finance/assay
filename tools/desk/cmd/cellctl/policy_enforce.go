@@ -137,7 +137,7 @@ func policyClaudeSettings(self, root, cellDir string, res *PolicyResolution) (st
 // hookFail prints the oracle's refusal shape and exits with the BLOCKING hook status.
 func hookFail(format string, args ...any) {
 	fmt.Fprintf(os.Stderr, "model-policy: "+format+"\n", args...)
-	panic(exitCode{hookBlockExit})
+	panic(exitCode{code: hookBlockExit})
 }
 
 const modelPolicyUsage = "cellctl model-policy hook <cell-dir> <role> <provider> <requested> <harness> <policy-sha256>  (stdin: a Claude Code hook event)"
@@ -159,7 +159,7 @@ func cmdModelPolicy(args []string) {
 		} else if !ok {
 			fmt.Fprintf(os.Stderr, "model-policy: internal error: %v\n", r)
 		}
-		panic(exitCode{hookBlockExit})
+		panic(exitCode{code: hookBlockExit})
 	}()
 
 	if len(args) != 7 || args[0] != "hook" {

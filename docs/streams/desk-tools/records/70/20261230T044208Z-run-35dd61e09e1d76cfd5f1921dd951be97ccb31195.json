@@ -1,0 +1,73 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "desk-tools/70",
+  "at": "2026-12-30T04:42:08Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "10d091dccba2f2015944a25bd84065cc40d1b1db",
+  "basis": "recorded",
+  "run": {
+    "tree": "66a05f3ba7f947fa6ccef6ab713ab7effe681ad7",
+    "checks": [
+      {
+        "id": "1",
+        "hash": "e2f4fbad5630bf3e3941a80c155971f11f2a9ac1",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:73668537cade8fc5eff65c7bd7e00e78ed95558ab6ae5ec9be4b50c83a7d429c",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97",
+        "base": "fail"
+      },
+      {
+        "id": "2",
+        "hash": "5b24c09732172074b36749b984f51473066e0ca5",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:2be6c7c2f8aa2c04c1a37681189ea58fb55a974b0ee8198b4b1ec60230d0164e",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97",
+        "base": "fail"
+      },
+      {
+        "id": "3",
+        "hash": "574ea9f9211befd9b16afa1db0aa3a670c3a7d6b",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:1d24cfda2b5a95148dc914522353028512f41e2f08e43f9a56197ccd3065e17e",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97",
+        "base": "fail"
+      },
+      {
+        "id": "4",
+        "hash": "8009756304aac5b84470024119707f4f40d924c4",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:0e69a91e5e80e2a5e1cc205458209c82a6dd8adc1b3dac64b6619ad5c3feedb5",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97",
+        "base": "fail"
+      },
+      {
+        "id": "F2",
+        "hash": "d3f2573865d19f9480e32af3e97c9e010acdb855",
+        "result": "pass",
+        "answer": {
+          "asked": "bf2457e7e0ff7ccb7852e07a20893e23d9ccc1e7",
+          "path": "tools/desk/cmd/deskboot/binarypin_test.go",
+          "lines": "626-635",
+          "reason": "In a throwaway copy of 10d091dccba2, swapping the ahead and behind conditions (binarypin.go:331 and 337) made check 2's command exit 1: case ahead failed at binarypin_test.go:628 'stderr does not contain \"ahead of this repo's pin v1.0.42\"' and :633 'stderr contains \"install the pinned release\"', and case behind failed at :628 'stderr does not contain \"lag the pin; install the pinned release\"'; with the swap taken out it exits 0."
+        }
+      }
+    ],
+    "started": "2026-12-30T04:31:54Z",
+    "verdict": "pass",
+    "base_commit": "de77bdcbc35eca3c7b9f40bfd04cf55ca85cdf7b",
+    "tool": "statusgen v1.0.111",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}

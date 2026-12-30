@@ -68,13 +68,12 @@ func qualifyPublication(t *testing.T, dispatch string, split bool) {
 		delivery, front = "example-org/source", "deliverable_repo: source\ndelivery: [{in: \"source#9\", covers: full}]\n"
 	}
 	body := strings.Replace(vgBriefText(""), "---\n", "---\n"+front, 1)
-	body = strings.Replace(body, "| 1 | `true` | exit 0 |", "| 1 | `test -f delivery-marker.txt` | exit 0 |\n| 2 | `test -f required-change.txt` | exit 0 |", 1)
+	body = strings.Replace(body, "| 1 | `true` | exit 0 |", "| 1 | `test -f delivery-marker.txt` | exit 0 |\n| 2 | `sh docs/streams/vg/verify.d/02.sh` | exit 0 |", 1)
 	if split {
 		body = strings.Replace(body, "`test -f delivery-marker.txt`", "`test -f ../source/delivery-marker.txt`", 1)
-		body = strings.Replace(body, "required-change.txt", "source.txt", 1)
 	}
 	body = strings.Replace(body, "## Verify", "## Context\nfiles:\n- `source.txt`\n\n## Verify", 1)
-	files := map[string]string{brief: body, "docs/streams/vg/README.md": vgReadme(board), "docs/streams/graph-repos.yaml": "schema: graph-repos-v1\ncell: track\nself: track\nrepos:\n  track:\n    repo: " + tracker + "\n  source:\n    repo: example-org/source\n", "source.txt": "tracking fixture\n"}
+	files := map[string]string{brief: body, "docs/streams/vg/README.md": vgReadme(board), "docs/streams/vg/verify.d/02.sh": "test -f source.txt\n", "docs/streams/graph-repos.yaml": "schema: graph-repos-v1\ncell: track\nself: track\nrepos:\n  track:\n    repo: " + tracker + "\n  source:\n    repo: example-org/source\n", "source.txt": "tracking fixture\n"}
 	if !split {
 		files["delivery-marker.txt"] = "execution home\n"
 	}
@@ -204,7 +203,7 @@ func qualifyPublication(t *testing.T, dispatch string, split bool) {
 	if split {
 		args[4] = runNextDoor(t, dispatch, srv.URL, prompt, briefRoot)
 	} else {
-		args[4] = handoffRecord(t, body, sourceHead)
+		args[4] = handoffRecord(t, tracking, body, sourceHead)
 	}
 	raw, err := os.ReadFile(args[4])
 	if err != nil {
@@ -318,9 +317,9 @@ func capturedArgs(t *testing.T, command string) []string {
 }
 
 // handoffRecord writes the record of a run that passed every check, outside the home.
-func handoffRecord(t *testing.T, brief, commit string) string {
+func handoffRecord(t *testing.T, root, brief, commit string) string {
 	t.Helper()
-	checks, native, err := briefstore.Checks(brief)
+	checks, native, err := briefstore.ChecksAt(t.Context(), root, commit, brief)
 	if err != nil || !native {
 		t.Fatalf("the converted brief has no checks: %v", err)
 	}

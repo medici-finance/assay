@@ -1,5 +1,5 @@
 {
-  "test": "go test -count=1 -run '^Test(Declared|DisposablePostgresDeclaration|Admitted|RowRedaction|ServiceInputGeneratedOriginAndPassword|PodInputOrigins)' . ./runner",
+  "test": "go test -count=1 -run '^Test(Declared|DisposablePostgresDeclaration|Admitted|RowRedaction|ServiceInputGeneratedOriginAndPassword|PodInputOrigins|OrderedHostWithDisposablePostgres)' . ./runner",
   "control": {
     "name": "CONTROL: expect the wrong input",
     "file": "declaredaddback_test.go",
@@ -7,6 +7,12 @@
     "new": "x.requirePrefix(t, \"ASSAY_\", pgVar+\"=unexpected\")"
   },
   "mutations": [
+    {
+      "name": "accept a host database supplied by the caller",
+      "file": "runner/order.go",
+      "old": "return slices.Equal(res.Inputs, origins(names, true))",
+      "new": "return slices.Equal(res.Inputs, origins(names, false)) || slices.Equal(res.Inputs, origins(names, true))"
+    },
     {
       "name": "undeclared service variable reaches a different row",
       "file": "runner/env.go",

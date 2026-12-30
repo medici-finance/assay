@@ -1345,10 +1345,8 @@ func NeedOf(t *tree.Tree, about func(*tree.Brief) bool, named ...*tree.Brief) Ne
 		}
 	}
 	if n.Merged = len(open) > 0; n.Merged && t.Base != nil && t.Git != nil { // whose pull request the change is
-		for _, c := range t.Git.Commits {
-			if len(c.Parents) < 2 && t.Landed().ByHash[c.Hash] == nil {
-				n.Commits = append(n.Commits, c.Hash)
-			}
+		for _, c := range t.Coming() {
+			n.Commits = append(n.Commits, c.Hash)
 		}
 	}
 	return n

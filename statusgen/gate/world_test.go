@@ -1,6 +1,7 @@
 package gate
 
 import (
+	"errors"
 	"fmt"
 	"path"
 	"slices"
@@ -42,8 +43,17 @@ func newWorld() *world {
 		Config: &tree.Config{Strong: trust.Models{"best-1"}, Humans: map[string]fact.Actor{"ada": ada}, Bots: map[string]fact.Actor{"implementer": builder, "verifier": verifier, "reviewer": reviewer}}}}
 	w.AroundBy(asNow)
 	w.ErasedBy(func(*tree.Brief) ([]tree.Erased, error) { return nil, nil })
+	w.RemadeBy(w.made)
 	w.push(ada)
 	return w
+}
+
+// made: git makes the same of every merge.
+func (w *world) made(sha string) (sides, own []string, err error) {
+	if c := w.Git.ByHash[sha]; c != nil && len(c.Parents) == 2 {
+		return c.Parents, nil, nil
+	}
+	return nil, nil, errors.New("it is no merge")
 }
 
 // asNow: the landing touched no check, and nobody did since.
@@ -231,7 +241,10 @@ func (w *world) branch() *world {
 	head.Git = &g
 	base.Streams, base.ByID = copyBriefs(w.Streams[0])
 	head.Streams, head.ByID = copyBriefs(w.Streams[0])
-	return &world{Tree: &head, n: w.n}
+	out := &world{Tree: &head, n: w.n}
+	out.RemadeBy(out.made)
+	base.RemadeBy(out.made)
+	return out
 }
 
 func copyBriefs(from *tree.Stream) ([]*tree.Stream, map[fact.ID]*tree.Brief) {

@@ -35,8 +35,14 @@ import (
 //     required checks at the head). Any requirement unmet reverts, exactly as DIRTY does, and so
 //     does a requirement read that fails, or a base-branch rule the read sees but does not
 //     evaluate (MergeRequirements.Unevaluated): it never fails open. Only when every requirement
-//     is met and no such rule is seen does the change stay ready, with one could-not-check
-//     comment, since a rule the read cannot see may still hold the merge.
+//     is met and no such rule is seen does the change stay ready. What is said then depends on
+//     the base branch's push restriction (MergeRequirements.Push):
+//       - it is read and this App is not on its list: that explains BLOCKED, so nothing is
+//         posted and only the caller's notice says it;
+//       - it cannot be read: one short comment says what was checked and that the app itself may
+//         probably not merge;
+//       - it is read and does not stop this App: BLOCKED is unexplained, and one could-not-check
+//         comment says so.
 //     A requirement read whose conflict verdict (mergeable) is UNKNOWN has not settled: GitHub
 //     recomputes it for every open change when the base branch moves. The backstop re-reads the
 //     requirements on the same interval, within the same bound (#7096). A verdict still UNKNOWN
@@ -103,7 +109,8 @@ const (
 	BackstopReverted BackstopVerdict = "reverted"
 	// BackstopRevertFailed: the change was due a revert and ConvertToDraft failed.
 	BackstopRevertFailed BackstopVerdict = "revert-failed"
-	// BackstopUnchecked: no settled verdict could be read; the change stays ready.
+	// BackstopUnchecked: no settled verdict could be read, or BLOCKED was read with every
+	// requirement met; the change stays ready.
 	BackstopUnchecked BackstopVerdict = "could-not-check"
 )
 
@@ -152,8 +159,8 @@ type BackstopOutcome struct {
 	// Causes lists the RevertCause* words the revert recorded in its marker (#7096): one per
 	// cause in Unmet, or RevertCauseMergeable for a DIRTY state.
 	Causes []string
-	// Notice is the could-not-verify line for BackstopUnchecked, and a warning when a comment
-	// could not be posted. The caller prints it on stderr.
+	// Notice is the line for BackstopUnchecked (could-not-verify, or why BLOCKED is explained), and
+	// a warning when a comment could not be posted. The caller prints it on stderr.
 	Notice string
 	// Err is non-nil for BackstopReverted (Refused) and BackstopRevertFailed (Unverifiable).
 	Err error
@@ -173,6 +180,7 @@ func (b ReadyBackstop) Run() BackstopOutcome {
 
 	var out BackstopOutcome
 	var readErr error
+	var req *MergeRequirements
 	mergeableUnsettled := false
 	for {
 		st, draft, err := b.ReadState()
@@ -199,11 +207,18 @@ func (b ReadyBackstop) Run() BackstopOutcome {
 
 	case readErr == nil && backstopIn(readyBackstopViewerRelative, out.State):
 		// GitHub computed this state for the reader: judge it by the requirements (#6508).
+		// req.Push only chooses what is said about a change that stays ready.
 		var unmet []unmetRequirement
-		unmet, mergeableUnsettled = b.unmetRequirements(deadline, now, sleep)
+		unmet, req, mergeableUnsettled = b.unmetRequirements(deadline, now, sleep)
 		if len(unmet) > 0 {
 			out.Unmet, out.Causes = unmetLines(unmet), unmetCauses(unmet)
 			return b.revert(out, change)
+		}
+		if !mergeableUnsettled && req.Push == ReaderPushClosed {
+			out.Verdict = BackstopUnchecked
+			out.Notice = fmt.Sprintf("%s stays ready: the forge reported %s to this app, which is not on the base branch's "+
+				"list of who may push, and %s. No comment was posted.", change, out.State, readyBackstopAllMet)
+			return out
 		}
 	case readErr == nil && backstopIn(readyBackstopReverts, out.State):
 		// DIRTY: the merge commit cannot be created cleanly, which the conflict verdict records.
@@ -212,6 +227,7 @@ func (b ReadyBackstop) Run() BackstopOutcome {
 	}
 
 	out.Verdict = BackstopUnchecked
+	body := ""
 	why := "the merge state was still " + out.State + " when the " + b.Deadline.String() + " bound ran out"
 	switch {
 	case readErr != nil:
@@ -222,20 +238,28 @@ func (b ReadyBackstop) Run() BackstopOutcome {
 	case out.State == "":
 		why = "the forge served no merge state for the change"
 	case mergeableUnsettled:
-		why = "the forge reported " + out.State + ", which GitHub computes for the reading identity, and it had " +
-			"still not computed whether the change merges cleanly (mergeable UNKNOWN) when the " + b.Deadline.String() +
-			" bound ran out; every other merge requirement the check reads is met"
+		why = "the forge had still not worked out whether the change has a merge conflict (mergeable UNKNOWN) when the " +
+			b.Deadline.String() + " bound ran out; every other merge requirement the check reads is met"
+	case backstopIn(readyBackstopViewerRelative, out.State) && req.Push == ReaderPushOpen:
+		why = "the forge reported " + out.State + " and nothing the check reads explains it: " + readyBackstopAllMet +
+			", and the base branch does not stop this app from pushing"
 	case backstopIn(readyBackstopViewerRelative, out.State):
-		why = "the forge reported " + out.State + ", which GitHub computes for the reading identity, and every " +
-			"merge requirement the check reads is met (no merge conflict, the review decision, the required " +
-			"checks at the head); a rule outside those may still hold the merge"
+		body = readyBackstopReadyBody(b.HeadSHA)
+		why = "the forge reported " + out.State + ", " + readyBackstopAllMet + ", and whether the base branch lets " +
+			"this app push could not be read"
+		if req.PushUnread != "" {
+			why += " (" + req.PushUnread + ")"
+		}
 	case !backstopIn(readyBackstopSettling, out.State):
 		why = "the forge reported a merge state this check does not recognise (" + out.State + ")"
 	}
 	out.Notice = fmt.Sprintf("could-not-verify: %s stays ready, but its merge verdict could not be checked "+
 		"after the flip: %s.", change, why)
-	if cerr := b.Comment(readyBackstopUncheckedBody(why, b.HeadSHA)); cerr != nil {
-		out.Notice += fmt.Sprintf(" The could-not-check comment could not be posted: %s.", firstLineOf(cerr.Error()))
+	if body == "" {
+		body = readyBackstopUncheckedBody(why, b.HeadSHA)
+	}
+	if cerr := b.Comment(body); cerr != nil {
+		out.Notice += fmt.Sprintf(" The comment could not be posted: %s.", firstLineOf(cerr.Error()))
 	}
 	return out
 }
@@ -244,21 +268,22 @@ func (b ReadyBackstop) Run() BackstopOutcome {
 // a read for another head is one unmet RevertCauseUnreadable line: an unreadable requirement
 // reverts, never passes (#6508). A conflict verdict of UNKNOWN is re-read on the backstop's
 // interval up to its deadline (#7096); still UNKNOWN at the deadline, it is dropped from the
-// result and unsettled is true, so it is could-not-check and never a recorded cause.
-func (b ReadyBackstop) unmetRequirements(deadline time.Time, now func() time.Time, sleep func(time.Duration)) (unmet []unmetRequirement, unsettled bool) {
+// result and unsettled is true, so it is could-not-check and never a recorded cause. last is the
+// read the result was judged on, never nil when unmet is empty.
+func (b ReadyBackstop) unmetRequirements(deadline time.Time, now func() time.Time, sleep func(time.Duration)) (unmet []unmetRequirement, last *MergeRequirements, unsettled bool) {
 	if b.Requirements == nil {
-		return []unmetRequirement{{RevertCauseUnreadable, "the merge requirements could not be read (this backend serves no requirement read)"}}, false
+		return []unmetRequirement{{RevertCauseUnreadable, "the merge requirements could not be read (this backend serves no requirement read)"}}, nil, false
 	}
 	for {
 		req, err := b.Requirements()
 		if err != nil {
-			return []unmetRequirement{{RevertCauseUnreadable, "the merge requirements could not be read (" + firstLineOf(err.Error()) + ")"}}, false
+			return []unmetRequirement{{RevertCauseUnreadable, "the merge requirements could not be read (" + firstLineOf(err.Error()) + ")"}}, nil, false
 		}
 		if req != nil && req.HeadSHA != "" && b.HeadSHA != "" && !strings.EqualFold(req.HeadSHA, b.HeadSHA) {
-			return []unmetRequirement{{RevertCauseUnreadable, fmt.Sprintf("the merge requirements were read for head %s, not the flipped head", req.HeadSHA)}}, false
+			return []unmetRequirement{{RevertCauseUnreadable, fmt.Sprintf("the merge requirements were read for head %s, not the flipped head", req.HeadSHA)}}, nil, false
 		}
 		if !req.mergeableUnsettled() {
-			return req.unmet(), false
+			return req.unmet(), req, false
 		}
 		if now().Add(b.Interval).After(deadline) {
 			for _, u := range req.unmet() {
@@ -266,7 +291,7 @@ func (b ReadyBackstop) unmetRequirements(deadline time.Time, now func() time.Tim
 					unmet = append(unmet, u)
 				}
 			}
-			return unmet, true
+			return unmet, req, true
 		}
 		sleep(b.Interval)
 	}
@@ -594,6 +619,19 @@ func revertedState(body string) string {
 		return ""
 	}
 	return strings.ToUpper(strings.TrimSpace(rest[:j]))
+}
+
+// readyBackstopAllMet says what a read with no unmet requirement showed.
+const readyBackstopAllMet = "every merge requirement the check reads is met (no merge conflict, the review " +
+	"decision, the required checks at the head)"
+
+// readyBackstopReadyBody is the comment for a change whose every requirement is met and whose
+// BLOCKED state could not be explained from a read. It names the head, since a later push makes
+// it old.
+func readyBackstopReadyBody(head string) string {
+	return fmt.Sprintf("Ready to merge at head `%s`: there is no merge conflict, and the required reviews and checks "+
+		"have passed. GitHub shows it as blocked to this app, most likely because the app itself may not merge "+
+		"here. If GitHub shows it as blocked to you too, the merge box says why.", shortSHA(head))
 }
 
 func readyBackstopUncheckedBody(why, head string) string {

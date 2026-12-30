@@ -184,7 +184,7 @@ func CheckPushTransport(in PushTransportInput) error {
 				}
 				shown = fmt.Sprintf("%s, which git resolves to %s through a url rewrite this gate could not "+
 					"attribute — run `git -C %s config --show-origin --get-regexp '^url\\.'` to find it",
-					from, RedactRemoteURL(u), orDot(in.Dir))
+					from, RedactRemoteURL(u), ShellQuote(orDot(in.Dir)))
 			}
 			target := u
 			if len(configured) == 1 && isSSHTransport(configured[0]) {
@@ -211,7 +211,7 @@ func CheckPushTransport(in PushTransportInput) error {
 				"however the commits are authored. Fetch over SSH stays allowed; only the push transport is "+
 				"gated. Remedy: %s\n  (find where the rule is set: git -C %s config --show-origin --get-all %s)",
 			who, remote, key, RedactRemoteURL(rw.from), showRule(rw.ruleKey), RedactRemoteURL(rw.prefix), RedactRemoteURL(u), role, loopEnv, loop,
-			rw.remedy(cfg, in.Dir, remote, u, role), orDot(in.Dir), showRule(rw.ruleKey)))
+			rw.remedy(cfg, in.Dir, remote, u, role), ShellQuote(orDot(in.Dir)), ShellQuote(showRule(rw.ruleKey))))
 	}
 
 	// 5. Not SSH. An https push is the sanctioned transport — but it only carries the App's
@@ -360,7 +360,8 @@ func pushURLRemedy(cfg map[string][]string, dir, remote, target, replace, role, 
 			"https push url does NOT escape it — git applies insteadOf to pushurl values too, and it would "+
 			"rewrite %s into %s — so `remote set-url --push` alone would leave this refusal standing "+
 			"(find it: git -C %s config --show-origin --get-all %s).",
-			showRule(ruleKey), RedactRemoteURL(prefix), RedactRemoteURL(target), RedactRemoteURL(out), orDot(dir), showRule(ruleKey))
+			showRule(ruleKey), RedactRemoteURL(prefix), RedactRemoteURL(target), RedactRemoteURL(out), ShellQuote(orDot(dir)),
+			ShellQuote(showRule(ruleKey)))
 		if ruleAlone {
 			return msg
 		}
@@ -382,7 +383,12 @@ func pushURLRemedy(cfg map[string][]string, dir, remote, target, replace, role, 
 // the value to replace is not one of the configured ones, the only runnable form resets the
 // list first.
 func setPushURLCommand(cfg map[string][]string, dir, remote, target, replace string) string {
-	cmd := fmt.Sprintf("git -C %s remote set-url --push %s %s", orDot(dir), remote, RedactRemoteURL(target))
+	git := "git -C " + ShellQuote(orDot(dir))
+	url := RedactRemoteURL(target)
+	if target != orSuggestHTTPS("", remote) { // the shaped placeholder is not a value: print it as written
+		url = ShellQuote(url)
+	}
+	cmd := fmt.Sprintf("%s remote set-url --push %s %s", git, ShellQuote(remote), url)
 	pushurls := cfg["remote."+remote+".pushurl"]
 	if len(pushurls) < 2 {
 		return cmd
@@ -392,7 +398,7 @@ func setPushURLCommand(cfg map[string][]string, dir, remote, target, replace str
 		// changes nothing, which is safer than printing the credential into a command line.
 		return cmd + " " + ShellSingleQuote("^"+regexp.QuoteMeta(RedactRemoteURL(replace))+"$")
 	}
-	return fmt.Sprintf("git -C %s config --unset-all remote.%s.pushurl && %s", orDot(dir), remote, cmd)
+	return fmt.Sprintf("%s config --unset-all %s && %s", git, ShellQuote("remote."+remote+".pushurl"), cmd)
 }
 
 // ShellSingleQuote renders one literal argument for a command printed for a POSIX shell.

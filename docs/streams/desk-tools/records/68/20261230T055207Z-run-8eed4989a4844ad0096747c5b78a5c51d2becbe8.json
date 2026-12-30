@@ -1,0 +1,87 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "desk-tools/68",
+  "at": "2026-12-30T05:52:07Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "3c4dc3597983e73c3594682f92303059e5d2e57b",
+  "basis": "recorded",
+  "run": {
+    "tree": "d6d4c08680b3a5a7ca7bdaff8e9e0e945322a29a",
+    "checks": [
+      {
+        "id": "1",
+        "hash": "9948668e5f7637dd7279ba900d4af7f98440b5c1",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:2aebaadc80ec28e074a707274e97a91eae59cc4c66ff952490d3e5ab1f8737f4",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "2",
+        "hash": "844147669d9eca4a84e0e7b7dad7ef7223c561f1",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:bb11035cf0ae15352f2a291f21f7f4fa256ae6041936b6f2d8fad94acebcfef1",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "3",
+        "hash": "34548006b7423f4896cbe117efd7f9f1154d9bed",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:81fa322de0046fe9174673bf905858ac38684c56e3d6baa77c915d40e45c1b1c",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "4",
+        "hash": "05d5ad7a834d1a37acc93d80ea18ae2fb355a11d",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "5",
+        "hash": "08651383ebbf4464b9efb0630f07734db75eef5c",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:e2fe3c76c4a401afb58a1cfa609fb040fa45256a00ca8826d793cb007b61914a",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "Q1",
+        "hash": "57672ebbc9cf790e6001795c38604dd4a954b5bc",
+        "result": "fail",
+        "answer": {
+          "asked": "650660da3d366b4a07adf490ad72fa0b7fa91e39",
+          "path": "tools/desk/cmd/deskdispatch/briefadmission.go",
+          "lines": "210-221",
+          "reason": "Not every added path stops: when the added NewItemRepos call fails, briefDecisionHold prints a note and returns nil, so the dispatch goes on (no exit 5 or 6), and no test covers that branch; the resolver itself and the verifier association do return 5 or 6"
+        }
+      },
+      {
+        "id": "Q2",
+        "hash": "2d9fcf6d7d13cb65dfc615f7011a50a7f9c63978",
+        "result": "fail",
+        "answer": {
+          "asked": "10c1168beff2d6419d0a0c81ed8d60481cf101f6",
+          "path": "tools/desk/internal/deskkit/itemrepos.go",
+          "lines": "193-223",
+          "reason": "A DESK_CHECKOUTS value of a single comma skips every entry and returns an empty list with no error, while DESK_ROOTS refuses it (roots.go 100-102); the README says both refuse exactly the same and does not state the letter-case rule"
+        }
+      }
+    ],
+    "started": "2026-12-30T05:48:14Z",
+    "verdict": "fail",
+    "tool": "statusgen v1.0.111",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}

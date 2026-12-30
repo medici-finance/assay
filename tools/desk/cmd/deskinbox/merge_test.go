@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -52,6 +53,7 @@ type fakeGitHub struct {
 	width   int            // of the terminal; 0 = wide enough for every line
 	partial bool           // an answer that also names an error
 	rest    map[string]any // the answers to other GETs, by path; an int is a status
+	says    string         // the message of such an answer; "" = no
 	asked   []string       // the repositories that a run is started with; nil = both
 }
 
@@ -85,7 +87,7 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			answer, known = obj{"number": merged, "merged": p["merged"]}, true
 		}
 		if status, bad := answer.(int); bad || !known && !strings.HasSuffix(r.URL.Path, "/commits") {
-			reply(max(status, 404), obj{"message": "no"})
+			reply(cmp.Or(status, 404), obj{"message": cmp.Or(f.says, "no")})
 			return
 		} else if !known {
 			answer = []obj{}
@@ -917,6 +919,71 @@ func addOrder(t *testing.T, f *fakeGitHub, name, order string) {
 	f.rest["/repos/example-org/open/commits"] = []obj{{"sha": sha}}
 	f.rest["/repos/example-org/open/commits/"+sha+"/pulls"] = []obj{{"number": 50}}
 	f.rest["/repos/example-org/open/pulls/50"] = obj{"number": 50, "merged": true, "merge_commit_sha": sha, "base": obj{"ref": "main"}, "merged_by": obj{"login": "ada", "id": 2001}}
+}
+
+// A repository without any commit holds no order. GitHub has to say that twice, and nothing in a clone may
+// speak against it. Any other answer holds everything, with one line for all repositories of the same cause.
+func TestMergeWithAnEmptyRepository(t *testing.T) {
+	const empty, line = "Git Repository is empty.", "Nothing is offered while a standing order could be missing: the orders of "
+	other := func(isEmpty any, status int, says string) func(t *testing.T, f *fakeGitHub) {
+		return func(_ *testing.T, f *fakeGitHub) {
+			f.repo["example-org/open"], f.says = obj{"isEmpty": isEmpty}, says
+			f.rest["/repos/example-org/open/commits"] = status
+		}
+	}
+	cloned := func(commands ...string) func(t *testing.T, f *fakeGitHub) {
+		return func(t *testing.T, f *fakeGitHub) {
+			other(true, 409, empty)(t, f)
+			root := t.TempDir()
+			t.Setenv("DESK_ROOTS", "example-org/open="+root)
+			inClone(t, root, append([]string{"init -q -b main"}, commands...)...)
+		}
+	}
+	const main = "update-ref refs/remotes/origin/main HEAD"
+	for name, c := range map[string]struct {
+		change func(t *testing.T, f *fakeGitHub)
+		why    string // "" = offered
+	}{
+		"empty":                 {other(true, 409, empty), ""},
+		"empty, with its clone": {cloned(), ""},
+		"never had orders":      {func(*testing.T, *fakeGitHub) {}, ""},
+		"another 409":           {other(true, 409, "Conflict"), "example-org/open could not be read: GitHub answered 409."},
+		"not empty after all":   {other(false, 409, empty), "example-org/open could not be read: GitHub answered 409."},
+		"no second answer":      {other(nil, 409, empty), "example-org/open could not be read: GitHub answered 409."},
+		"second answer with an error": {func(t *testing.T, f *fakeGitHub) {
+			other(true, 409, empty)(t, f)
+			f.partial = true
+		}, "example-org/open could not be read: GitHub answered 409."},
+		"no access":           {other(true, 404, empty), "example-org/open could not be read: GitHub answered 404."},
+		"forbidden":           {other(true, 403, empty), "example-org/open could not be read: GitHub answered 403."},
+		"a clone with a main": {cloned("commit -q --allow-empty -m first", main), "example-org/open could not be read: the forge says that the repository is empty, but this checkout has its main."},
+		"both": {func(_ *testing.T, f *fakeGitHub) {
+			f.rest["/repos/example-org/open/commits"], f.rest["/repos/example-org/inner/commits"] = 403, 403
+		}, "example-org/inner, example-org/open could not be read: GitHub answered 403."},
+		"both, each its own way": {func(_ *testing.T, f *fakeGitHub) {
+			f.rest["/repos/example-org/open/commits"], f.rest["/repos/example-org/inner/commits"] = 403, 500
+		}, "example-org/open could not be read: GitHub answered 403."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, run := mergeWorld(t, good(1))
+			f.asked = []string{"example-org/inner"}
+			c.change(t, f)
+			_, out := run("all\ny\n")
+			if merged := len(f.merges) == 1; merged != (c.why == "") && !f.partial || !f.partial && merged != !strings.Contains(out, "Nothing is ready") {
+				t.Errorf("merged %v\n%s", merged, out)
+			}
+			lines := len(slices.Compact(slices.Collect(maps.Values(f.rest)))) // one for each cause
+			if c.why == "" {
+				lines = 0
+			}
+			if n := strings.Count(out, line); n != lines || c.why != "" && !strings.Contains(out, line+c.why+"\n") {
+				t.Errorf("%d lines, want %d with %q\n%s", n, lines, c.why, out)
+			}
+			if n := strings.Count(out, "What you can do: "); n != min(lines, 1) {
+				t.Errorf("says %d times what to do\n%s", n, out)
+			}
+		})
+	}
 }
 
 func TestMergeFollowsStandingOrders(t *testing.T) {

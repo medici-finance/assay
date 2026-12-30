@@ -28,7 +28,7 @@ profile. Later adoption, profile qualification and activation gates remain separ
 | # | Brief | Wave | Effort | Status | Verified | Reviewed |
 |---|-------|------|--------|--------|----------|----------|
 | 01 | [Qualified harness, model and backend capability contract](brief-01-qualified-execution-profile.md) | 1 | M | verified | 2026-11-28 assay-verifier-app[bot] @ 7c898ad4973f (claude-opus-5-5) | — |
-| 02 | [Prepared-environment receipts and reusable workspace port](brief-02-prepared-environment-receipts.md) | 2 | M | verified | 2026-12-18 assay-verifier-app[bot] @ 6c9b2bdfe7d7 (claude-opus-5-5) | — |
+| 02 | [Prepared-environment receipts and reusable workspace port](brief-02-prepared-environment-receipts.md) | 2 | M | verified | 2026-12-30 assay-verifier-app[bot] @ 3c4dc3597983 (dispatched as claude-opus-5-6 by assay-desk-app[bot]) | — |
 | 03 | [Enforce qualified profiles and workspace readiness in local execution](brief-03-local-readiness-enforcement.md) | 10 | M | todo | — | — |
 | 04 | [Qualify restored execution against ownership and external effects](brief-04-recovery-effect-qualification.md) | 14 | M | todo | — | — |
 | 05 | [Expose preparation, execution, recovery and acceptance separately](brief-05-lifecycle-projection.md) | 15 | M | todo | — | — |

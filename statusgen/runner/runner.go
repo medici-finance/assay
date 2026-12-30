@@ -656,6 +656,13 @@ func (s *session) surroundings(ctx context.Context, c fact.Check, at source, pla
 
 	offline := classes[c.Class].offline
 	lane = s.Lanes[c.Class]
+	// Converted host checks can declare a service. Use only the pod's sealed
+	// lane with a fresh hook, without installing a general host lane.
+	if pg := s.Lanes["service"]; pg.Fresh != nil && podDatabase(c, pg.Target, s.Grant) {
+		if _, sealed := pg.Sandbox.(Sealed); sealed {
+			lane = pg
+		}
+	}
 	// What asks for nothing special is better off where nothing special can be reached.
 	if ci := s.Lanes["ci"]; c.Class == "host" && len(uses) == 0 && (place.Kind == "" || place.Kind == "tree") &&
 		ci.Sandbox != nil && ci.Sandbox.Traits().Offline && s.probe(ctx, ci.Sandbox) == nil {
