@@ -62,7 +62,7 @@ func checkEntry(st os.FileInfo, dev uint64) error {
 	}
 	s := st.Sys().(*syscall.Stat_t)
 	if d != dev || s.Uid != uint32(os.Getuid()) || st.Mode()&os.ModeSymlink != 0 || (!st.IsDir() && !st.Mode().IsRegular()) || (!st.IsDir() && s.Nlink != 1) {
-		return fmt.Errorf("foreign, linked or unsupported cache entry %s", st.Name())
+		return fmt.Errorf("foreign, linked or unsupported cache entry %q", st.Name())
 	}
 	if st.Mode().Perm()&0022 != 0 {
 		return fmt.Errorf("cache entry writable by another principal")
