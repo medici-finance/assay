@@ -31,8 +31,8 @@ for this repository (`ASSAY_REPO_ALIASES`), or the two will not see each other's
 its brief, however old that claim is; its reason on the board says who, and how to end it.
 
 To approve pull requests, the fleet needs one more GitHub App, or on GitLab one more account, a reviewer. Set `REVIEWER`, its App ids and `FLEET_ON_BEHALF_OF` (see
-`deploy/base/fleet.env`), and pass the key as `REVIEWER_FORGE_APP_KEY_FILE`. Without it nothing is approved there, and the board says how
-many approvals are owed.
+`deploy/base/fleet.env`), and pass the key as `REVIEWER_FORGE_APP_KEY_FILE`. Without it nothing is approved there, the board says how
+many approvals are owed, and nothing lands unless you approve it, whatever `merge_mode` says.
 
 The fleet writes nothing into the briefs or their records. Whether a landed brief counts as verified on main is still decided by
 `statusgen verifyrun` and the verify desk (see "Records of runs" in [DESIGN.md](DESIGN.md)).

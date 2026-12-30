@@ -159,7 +159,8 @@ test fails for a route that is not in its list. Adding one: a line there and a l
    that prints its own verdict, a new validator that looks in the wrong place, a pattern that also takes the bad answer, and data or limits
    that the brief names and a check reads. If the owner approves the job, the worker also names every check that passes without the change
    and what it could not measure (`jobs.idle`): it is in the job's history, in what the owner reads when asked again, and in the review
-   of a later commit. The first approval and the first review come before any check has run, so there it is not known yet.
+   of a later commit. The first approval and the first review come before any check has run, so there it is not known yet. Each answer is asked about
+   once for a commit, and one that differs only in its numbers is the same (`jobs.looked`).
 6. Only the exact candidate commit that passed is landed. If main moved, a new candidate is made and checked.
 7. Stop is one database row. It blocks new pods, model calls, uploads and forge writes at once, and all worker pods are deleted. No worker
    outlives it by 15 seconds, whatever is dead or frozen ("How long a stop takes"). After the stop no forge write gets permission.
@@ -173,9 +174,10 @@ test fails for a route that is not in its list. Adding one: a line there and a l
 9. No build starts without the claim that the old tools use too (`refs/dispatch/<repo>--<stream>--<NN>`, `internal/control/claims.go`).
    Only a claim that names this job is ever changed. It is renewed hourly during a build, because the old tool takes over a claim
    after two hours; a build whose claim could not be renewed is ended. Claims are effects, so rules 3, 7 and the cap hold for them.
-10. The hourly write cap and the forge concurrency limit are counted in the database, across everything.
+10. The hourly write cap is counted in the database, across everything. How many forge writes run at once (`FORGE_PARALLEL`) is counted by each controller:
+    while a new one takes over from one that still has writes under way, there can be twice as many for a moment.
 11. Approvals are written only by the reviewer account, which may not be the account that lands code. If it is not set up, nothing is
-    written in its name, and jobs land without. The fleet asks the forge every hour whose keys it has: a wrong or dead one is shown on the board. Nothing is written into the briefs and their records.
+    written in its name, and each job waits for a person, who can let it land without. The fleet asks the forge every hour whose keys it has: a wrong or dead one is shown on the board. Nothing is written into the briefs and their records.
 12. Nothing lands before every check that the forge requires on `main` has passed on the head of the pull request. It is read before the job joins the line and again right before the push; what cannot be read has not passed. Of several runs of one check the newest counts, and beside it the newest of each other workflow that has a job of that name.
 
 ## What may land without a person

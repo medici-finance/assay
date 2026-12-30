@@ -116,9 +116,11 @@ func (c *Controller) Accept(ctx context.Context, attempt int64, raw []byte) erro
 			if _, err := tx.Exec(ctx, `UPDATE jobs SET idle=left($2,2000) WHERE id=$1`, job, idle); err != nil || r.Look == "" {
 				return err
 			}
-			// Also when the owner has approved this commit: they had not been told this. Asked once for each commit.
-			_, err := tx.Exec(ctx, `UPDATE jobs SET gate='human', reason=left($2,2000), looked_sha=head_sha, approved_sha='', approved_by='', updated_at=now()
-				WHERE id=$1 AND state='ready' AND NOT built AND looked_sha<>head_sha`, job, strings.TrimSpace(r.Look+" "+idle))
+			// Also when the owner has approved this commit: they had not been told this. Each answer is asked about once for a commit; one that
+			// differs only in its numbers, as times do, is the same.
+			_, err := tx.Exec(ctx, `UPDATE jobs SET gate='human', reason=left($2,2000), looked_sha=head_sha, approved_sha='', approved_by='', updated_at=now(),
+				looked=(CASE WHEN looked_sha=head_sha THEN looked ELSE '{}' END)||$3::text
+				WHERE id=$1 AND state='ready' AND NOT built AND (looked_sha<>head_sha OR $3<>ALL(looked))`, job, strings.TrimSpace(r.Look+" "+idle), digits.ReplaceAllString(r.Look, "0"))
 			return err
 		}
 		if r.Outcome == "wrong" {
@@ -147,11 +149,18 @@ func (c *Controller) Accept(ctx context.Context, attempt int64, raw []byte) erro
 			if err := tx.QueryRow(ctx, `SELECT coalesce((SELECT detail FROM events WHERE job_id=$1 AND kind='brief-changed' ORDER BY id DESC LIMIT 1),'')`, job).Scan(&changed); err != nil {
 				return err
 			}
+			alone := ""
+			if c.Reviewer == nil {
+				alone = "No reviewer account is set up that could approve this, so it waits for you."
+				if _, err := tx.Exec(ctx, `UPDATE jobs SET gate='human' WHERE id=$1`, job); err != nil {
+					return err
+				}
+			}
 			notes := r.Notes
 			if notes != "" {
 				notes = "The review notes: " + notes
 			}
-			return store.Move(ctx, tx, job, state, "ready", "reviewer", strings.Join(strings.Fields(brief.Unread(checks)+" "+changed+" "+risk+" "+idle+" "+notes), " "))
+			return store.Move(ctx, tx, job, state, "ready", "reviewer", strings.Join(strings.Fields(brief.Unread(checks)+" "+changed+" "+risk+" "+alone+" "+idle+" "+notes), " "))
 		}
 		if _, err := tx.Exec(ctx, `UPDATE jobs SET head_sha=$2, feedback='', losses=0, turned=0 WHERE id=$1`, job, r.Head); err != nil {
 			return err
@@ -183,6 +192,8 @@ func (c *Controller) Accept(ctx context.Context, attempt int64, raw []byte) erro
 		return c.publish(ctx, tx, job, state, r.Head)
 	})
 }
+
+var digits = regexp.MustCompile(`[0-9]+`)
 
 // askAgain: a person is asked each time, since what such a file holds can act or loosen a check before anybody looks at the merge, or since the
 // text does not name all that it is about. What stays are fixtures under testdata, and files that the brief does not name.

@@ -471,6 +471,7 @@ func newRig(t *testing.T) *rig {
 	git(t, seed, "commit", "-qm", "seed")
 	git(t, seed, "push", "-q", bare, "main")
 	r.forge = &localForge{dir: bare, prs: map[string]int{}}
+	r.reviewer = &Identity{Login: "reviewer", Forge: identity{r.forge, "reviewer"}} // without one nothing lands but by a person
 	r.pods = &simPods{t: t, pods: map[string]*simPod{}}
 	r.pods.work = func(ctx context.Context, c *Controller, token string) error {
 		return simWorker(t, r.dir, r.noTool)(ctx, c, token)

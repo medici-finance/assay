@@ -114,10 +114,11 @@ func TestWhatAResultLeaves(t *testing.T) {
 	r.expect(t, "after the review", "ready model 0 <> ", job)
 	r.expect(t, "ready since", "true", `SELECT (ready_at>now()-interval '1 hour')::text FROM jobs`)
 
+	odd := "odd"
 	look := func(sha string) {
 		t.Helper()
 		r.sql(t, `INSERT INTO candidates (job_id,sha,parent_sha,head_sha) VALUES (1,$1,'p',$2)`, sha, head)
-		send("check", sha, api.Result{Outcome: "ok", Look: "odd", Rows: []api.RowResult{{ID: "1", Command: "look", Pass: true, OutputSHA: hash}}})
+		send("check", sha, api.Result{Outcome: "ok", Look: odd, Rows: []api.RowResult{{ID: "1", Command: "look", Pass: true, OutputSHA: hash}}})
 	}
 	approve := func() { t.Helper(); r.sql(t, `UPDATE jobs SET approved_sha='s', approved_by='kim'`) }
 	approve()
@@ -126,6 +127,15 @@ func TestWhatAResultLeaves(t *testing.T) {
 	approve()
 	look("c2")
 	r.expect(t, "the same again", "ready human 0 <> skim", job)
+	odd = "after 12 s"
+	look("d1")
+	r.expect(t, "another answer", "ready human 0 <> ", job)
+	approve()
+	odd = "after 7 s"
+	look("d2")
+	odd = "odd"
+	look("d3")
+	r.expect(t, "both known", "ready human 0 <> skim", job)
 	r.sql(t, `UPDATE jobs SET looked_sha='', gate='model', built=true`)
 	look("c3")
 	r.expect(t, "on main already", "ready model 0 <> skim", job)

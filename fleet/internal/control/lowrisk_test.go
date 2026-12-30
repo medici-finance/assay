@@ -40,6 +40,9 @@ func TestOnlyLowRiskLandsByItself(t *testing.T) {
 	r.expect(t, "after the review", "low ready model , more ready human The brief changed. Not low risk: it changes files that its brief does not name: more.go., wait queued model ",
 		`SELECT string_agg(key||' '||state||' '||gate||' '||reason,', ' ORDER BY key) FROM jobs`)
 	r.train(t, c)
+	r.expect(t, "in the train before the reviewer's approval is posted", "0", `SELECT count(*)::text FROM candidates`)
+	r.sql(t, `UPDATE effects SET state='done' WHERE kind='approve_pr'`)
+	r.train(t, c)
 	r.expect(t, "in the train", "low", `SELECT string_agg(j.key,',') FROM candidates k JOIN jobs j ON j.id=k.job_id`)
 }
 
