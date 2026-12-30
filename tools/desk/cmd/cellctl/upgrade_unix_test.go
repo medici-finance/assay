@@ -33,6 +33,7 @@ type upgradeWorld struct {
 	merge, close bool // what the person does with an open request
 	onRequest    func()
 	args         []string
+	late         bool // the person acts right after a look, not before it
 }
 
 const upgradeStub = `#!/bin/sh
@@ -151,7 +152,12 @@ type personForge struct {
 
 func (f *personForge) GetPullRequest(repo deskkit.ForgeRepo, n int) (*deskkit.PullRequest, error) {
 	f.w.person(n)
-	return f.Forge.GetPullRequest(repo, n)
+	pr, err := f.Forge.GetPullRequest(repo, n)
+	if f.w.late {
+		f.w.late = false
+		f.w.person(n)
+	}
+	return pr, err
 }
 
 func (f *personForge) RepoVisibility(deskkit.ForgeRepo) (string, error) { return "private", nil }
@@ -689,6 +695,16 @@ func TestUpgradeMainMovesWhileItWaits(t *testing.T) {
 	if n := strings.Count(w.said, "Somebody changed main"); n != 1 {
 		t.Errorf("said %d times\n%s", n, w.said)
 	}
+}
+
+// The merge comes between the look at the request and the fetch of main.
+func TestUpgradeMergedBetweenTwoLooks(t *testing.T) {
+	w := newUpgradeWorld(t, "gitlab")
+	w.onRequest = func() { w.late = true }
+	if err := w.types("y\n", false); err != nil {
+		t.Fatal(err, "\n", w.said)
+	}
+	w.upgraded()
 }
 
 func TestUpgradeBack(t *testing.T) {

@@ -238,7 +238,11 @@ func (u *upgrade) request(commit, title, body string) (bool, error) {
 		}
 		if was := u.main; n%3 == 0 && u.readMain() == nil && u.main != was {
 			again, err := u.build()
-			if err != nil || again == "" || len(u.person) > 0 {
+			if err == nil && again == "" && len(u.person) == 0 { // merged just now; the next look says so
+				u.main = was
+				continue
+			}
+			if err != nil || len(u.person) > 0 {
 				return false, errors.Join(err, plain(strings.Join(u.person, "\n")))
 			}
 			if tree, err := gitOut(u.c.Repo, "merge-tree", "--write-tree", u.main, commit); err == nil && tree == u.tree(again) {
