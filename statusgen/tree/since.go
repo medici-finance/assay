@@ -123,12 +123,9 @@ func (t *Tree) readSince(cat *catFile, g *Git, landing *Commit, page string) (ou
 			}
 		}
 	}
-	files := slices.Clone(landing.Files)
+	files, _ := t.Brings(landing).Files()
 	var after []*Commit
 	for _, c := range g.Commits {
-		if g.Landing[c] == landing {
-			files = append(files, c.Files...)
-		}
 		if !before[c] {
 			after = append(after, c)
 		}

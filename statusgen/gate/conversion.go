@@ -165,20 +165,22 @@ func (s *subject) wholeBoard() bool {
 
 // broughtBy is the landing of the newest change to the file of an imported event.
 func (s *subject) broughtBy(e *fact.Event) *tree.Commit {
-	c := s.brought(e)
-	if c == nil {
+	if s.t.Landed() == nil {
 		return nil
 	}
-	return s.t.Landed().Landing[c]
+	return s.t.NewestLanding(srcFile(e))
 }
 
 func (s *subject) brought(e *fact.Event) *tree.Commit {
-	git, file := s.t.Landed(), e.Src
-	if i := strings.LastIndexByte(file, ':'); i > 0 {
-		file = file[:i]
+	if git := s.t.Landed(); git != nil {
+		return git.Touched[srcFile(e)]
 	}
-	if git == nil {
-		return nil
+	return nil
+}
+
+func srcFile(e *fact.Event) string {
+	if i := strings.LastIndexByte(e.Src, ':'); i > 0 {
+		return e.Src[:i]
 	}
-	return git.Touched[file]
+	return e.Src
 }

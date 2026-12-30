@@ -39,7 +39,7 @@ func (t *Tree) Erased(b *Brief) ([]Erased, error) {
 // ErasedBy replaces how Erased reads.
 func (t *Tree) ErasedBy(f func(*Brief) ([]Erased, error)) { t.erased = f }
 
-// version is a file of a brief as a commit left it.
+// version is a file of a brief as a commit left it, or a landing by the merge button.
 type version struct {
 	file string
 	by   *Commit
@@ -50,7 +50,7 @@ type version struct {
 func (t *Tree) filesOf(lines *lineHistory) map[string][]version {
 	own, out := strings.TrimSuffix(outcomeLog, ".jsonl")+"/", map[string][]version{}
 	for _, c := range t.Git.Commits {
-		for _, f := range c.Files {
+		for _, f := range slices.Concat(c.Files, c.Net) {
 			var keys []string
 			if rest, ok := strings.CutPrefix(f, own); ok {
 				stream, name, _ := strings.Cut(rest, "/")
@@ -145,7 +145,12 @@ func (t *Tree) erasedFrom(ctx context.Context) func(*Brief) ([]Erased, error) {
 		}
 
 		last, wrote, text := map[string]*Commit{}, map[[2]string][]*Commit{}, map[[2]string]string{}
+		var merged []version // what no commit wrote shows only of them
 		for _, v := range files[strings.TrimSuffix(outcomeLog, ".jsonl")+"/"+string(b.ID)] {
+			if len(v.by.Parents) > 1 {
+				merged = append(merged, v)
+				continue
+			}
 			if last[v.file] == nil {
 				last[v.file] = v.by
 			}
@@ -154,6 +159,24 @@ func (t *Tree) erasedFrom(ctx context.Context) func(*Brief) ([]Erased, error) {
 			} else if o != nil {
 				k := [2]string{v.file, o.hash}
 				wrote[k], text[k] = append(wrote[k], v.by), string(o.data)
+			}
+		}
+		for _, v := range merged {
+			o, err := read(v)
+			if err != nil {
+				return nil, err
+			}
+			by := last[v.file]
+			switch {
+			case o == nil && (by == nil || age[v.by] < age[by]):
+				if was, err := read(version{v.file, by}); by == nil || err != nil || was != nil {
+					last[v.file] = v.by
+				}
+			case o != nil && wrote[[2]string{v.file, o.hash}] == nil:
+				k := [2]string{v.file, o.hash}
+				if wrote[k], text[k] = []*Commit{v.by}, string(o.data); by == nil || age[v.by] < age[by] {
+					last[v.file] = v.by
+				}
 			}
 		}
 		for k, by := range wrote {

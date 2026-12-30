@@ -45,28 +45,39 @@ func readHistory(ctx context.Context, root, rev string) *Git {
 	var parts sync.WaitGroup
 	var failed atomic.Pointer[error]
 	core := make(chan bool, max(1, runtime.GOMAXPROCS(0)-1)) // the log has the other one
-	var part []*Commit
-	compare := func() {
-		if of := part; len(of) > 0 {
-			part = nil
+	var single, merges []*Commit
+	compare := func(part *[]*Commit) {
+		if of := *part; len(of) > 0 {
+			*part = nil
 			parts.Go(func() {
 				core <- true
 				defer func() { <-core }()
-				if err := readFiles(ctx, root, of); err != nil {
+				if len(of[0].Parents) > 1 {
+					readNets(ctx, root, of)
+				} else if err := readFiles(ctx, root, of); err != nil {
 					failed.Store(&err)
 				}
 			})
 		}
 	}
 	g := scanLog(ctx, root, func(c *Commit) {
+		part := &single
 		if len(c.Parents) > 1 { // the log leaves out what a merge changed
-			return
+			if part = &merges; c.PR == 0 {
+				return
+			}
 		}
-		if part = append(part, c); len(part) == diffBatch {
-			compare()
+		if *part = append(*part, c); len(*part) == diffBatch {
+			compare(part)
 		}
 	}, rev)
-	compare()
+	for _, c := range g.Chain() {
+		if len(c.Parents) > 1 && c.PR == 0 {
+			merges = append(merges, c)
+		}
+	}
+	compare(&single)
+	compare(&merges)
 	parts.Wait()
 	if err := failed.Load(); err != nil && g.Err == nil {
 		g.Err = *err
@@ -103,13 +114,18 @@ func newGit() *Git {
 	return &Git{ByHash: map[string]*Commit{}, Delivered: map[fact.ID][]*Commit{}, Touched: map[string]*Commit{}}
 }
 
-// readFiles adds to each of these commits, which have one parent or none, the files it changed.
+// readFiles adds to each of these commits the files it changed, and to a merge those that differ from its
+// first parent: from the default branch as it was, where that is what it was merged into.
 func readFiles(ctx context.Context, root string, of []*Commit) error {
 	byHash := map[string]*Commit{}
 	var ask strings.Builder
 	for _, c := range of {
 		byHash[c.Hash] = c
-		ask.WriteString(c.Hash + "\n")
+		if ask.WriteString(c.Hash); len(c.Parents) > 1 {
+			ask.WriteString(" " + c.Parents[0])
+			c.Net = []string{}
+		}
+		ask.WriteString("\n")
 	}
 	var out []byte
 	if err := gitRead(ctx, root, strings.NewReader(ask.String()), func(p io.Reader) (err error) {
@@ -146,6 +162,10 @@ func (c *Commit) changed(line []byte, names map[string]string) {
 	if !ok {
 		f = string(b)
 		names[f] = f
+	}
+	if len(c.Parents) > 1 {
+		c.Net = append(c.Net, f)
+		return
 	}
 	c.Files = append(c.Files, f)
 	if x := strings.Fields(string(change)); isRecord(f) && len(x) == 5 {
@@ -507,8 +527,8 @@ func (g *Git) conversion(landed []landing) (first, whole *Commit) {
 	const never = 1 << 30
 	at, imports, born := never, map[string]int{}, map[string]int{}
 	for i, l := range landed {
-		for _, c := range l.commits {
-			for _, f := range c.Files {
+		for _, files := range l.files() {
+			for _, f := range files {
 				dir, name := path.Split(f)
 				switch p := strings.Split(strings.TrimSuffix(dir, "/"), "/"); {
 				case p[0] != "docs":
@@ -551,6 +571,30 @@ func (t *Tree) Landed() *Git {
 		return b.Git
 	}
 	return t.Git
+}
+
+// nets reads what the merges on the first-parent line back from a commit changed there, of those that were
+// not yet known to be on it.
+func (g *Git) nets(ctx context.Context, root, head string) {
+	var of []*Commit
+	for c := g.ByHash[head]; c != nil && len(c.Parents) > 0; c = g.ByHash[c.Parents[0]] {
+		if len(c.Parents) > 1 && c.Net == nil {
+			of = append(of, c)
+		}
+	}
+	if len(of) > 0 {
+		readNets(ctx, root, of)
+	}
+}
+
+// readNets is readFiles for merges. Where it fails, what they changed stays unread, and whoever asks for it
+// has to take them for more than they are.
+func readNets(ctx context.Context, root string, of []*Commit) {
+	if readFiles(ctx, root, of) != nil {
+		for _, c := range of {
+			c.Net = nil
+		}
+	}
 }
 
 // deliver credits each named brief to the first-parent commit that brought its work in.

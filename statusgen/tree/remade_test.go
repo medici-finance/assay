@@ -242,7 +242,8 @@ func TestRemade(t *testing.T) {
 			t.Setenv("TMPDIR", t.TempDir())
 			tr := &Tree{Root: r.dir, Git: newGit()}
 			before := r.git("count-objects", "-v")
-			parents, _, err := tr.remake(t.Context())(head, false)
+			tr.remade = tr.remake(t.Context())
+			parents, _, err := tr.remade(head)
 			if got := err == nil; got != c.want {
 				t.Fatalf("wrote nothing: %t, want %t (%v)", got, c.want, err)
 			}
@@ -292,7 +293,8 @@ func TestRemadeInACloneThatLacksSomething(t *testing.T) {
 		tr := &Tree{Root: to.dir, Git: newGit()}
 		tr.Git.Shallow = isShallow(to.dir)
 		before := to.git("count-objects", "-v")
-		if _, _, err := tr.remake(t.Context())(head, false); (err == nil) != c.want {
+		tr.remade = tr.remake(t.Context())
+		if _, _, err := tr.remade(head); (err == nil) != c.want {
 			t.Errorf("%s: %v", name, err)
 		}
 		if name == "one that holds where they parted" && to.git("merge-base", "HEAD^1", "HEAD^2") == "" {
@@ -434,7 +436,8 @@ func TestACommitWithAnotherHeader(t *testing.T) {
 		if told := r.git("log", "--no-walk", "--format=%T", h); told != strings.ToLower(c.header[5:45]) {
 			t.Fatalf("%s: git reads the tree %s", name, told)
 		}
-		sides, own, err := (&Tree{Root: r.dir, Git: newGit()}).remake(t.Context())(h, true)
+		one := (&Tree{Root: r.dir, Git: newGit()}).remake(t.Context())
+		sides, own, err := one(h)
 		if (err == nil) != c.want || (sides != nil) != c.want || !slices.Equal(own, c.own) || (own == nil) != (c.own == nil) {
 			t.Errorf("%s: %q %q %v", name, sides, own, err)
 		}
@@ -443,7 +446,8 @@ func TestACommitWithAnotherHeader(t *testing.T) {
 	// Only a full id names a commit for good.
 	plain := r.git("rev-parse", "HEAD")
 	for _, name := range []string{"HEAD", plain[:12], "--batch"} {
-		if _, own, err := (&Tree{Root: r.dir, Git: newGit()}).remake(t.Context())(name, true); err == nil || own != nil {
+		one := (&Tree{Root: r.dir, Git: newGit()}).remake(t.Context())
+		if _, own, err := one(name); err == nil || own != nil {
 			t.Errorf("%s: %q %v", name, own, err)
 		}
 	}

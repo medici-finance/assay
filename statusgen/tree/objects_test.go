@@ -61,11 +61,14 @@ func TestTheHistoryIsReadInPartsAsInOne(t *testing.T) {
 	}
 	same := func(dir, rev string) *Git {
 		t.Helper()
-		got, want := readHistory(t.Context(), dir, rev), scanLog(t.Context(), dir, nil, append(slices.Clone(rawFiles), rev)...)
+		got, want := readHistory(t.Context(), dir, rev), scanLog(t.Context(), dir, nil, append(slices.Clone(rawFiles), "--diff-merges=first-parent", rev)...)
 		if got.Err != nil || want.Err != nil || len(got.Commits) != len(want.Commits) {
 			t.Fatalf("%d and %d commits: %v, %v", len(got.Commits), len(want.Commits), got.Err, want.Err)
 		}
 		for i := range want.Commits {
+			if c := want.Commits[i]; len(c.Parents) > 1 && c.Net == nil {
+				c.Net = []string{} // it changed nothing in this folder
+			}
 			if !reflect.DeepEqual(got.Commits[i], want.Commits[i]) {
 				t.Fatalf("commit %d is\n%+v\nand in one go\n%+v", i, got.Commits[i], want.Commits[i])
 			}
@@ -76,7 +79,8 @@ func TestTheHistoryIsReadInPartsAsInOne(t *testing.T) {
 		return got
 	}
 	g := same(r.dir, "main")
-	if first := g.Commits[len(g.Commits)-1]; len(g.Commits) < diffBatch+200 || len(first.Files) != 4 || len(first.Wrote) != 1 || !first.Code || g.Touched["docs/merged.md"] != nil {
+	if first := g.Commits[len(g.Commits)-1]; len(g.Commits) < diffBatch+200 || len(first.Files) != 4 || len(first.Wrote) != 1 || !first.Code || g.Touched["docs/merged.md"] != nil ||
+		!slices.ContainsFunc(g.Commits, func(c *Commit) bool { return c.PR == 7 && slices.Equal(c.Net, []string{"docs/merged.md", "side.txt"}) }) {
 		t.Errorf("%d commits, the first is %+v", len(g.Commits), first)
 	}
 	if at := slices.IndexFunc(g.Commits, func(c *Commit) bool { return slices.Contains(c.Files, "docs/0.md") }); g.Touched["docs/0.md"] != g.Commits[at] {

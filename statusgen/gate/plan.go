@@ -220,9 +220,9 @@ func (s *subject) whole(m merge) fact.Result {
 		}
 		return fact.Pass
 	default:
-		var commits []*tree.Commit
-		commits, whole = s.introduced(m.commit)
-		work = slices.ContainsFunc(commits, isWork)
+		did := s.brings(m.commit)
+		_, whole = did.Files()
+		work = did.HoldsWork()
 	}
 	if !work {
 		return found(false, whole)
@@ -287,11 +287,7 @@ func (s *subject) changes(m merge) (files []string, whole bool) {
 			}
 			return files, whole
 		}
-		commits, all := s.introduced(m.commit)
-		whole = all
-		for _, c := range commits {
-			files = append(files, c.Files...)
-		}
+		return s.brings(m.commit).Files()
 	}
 	return files, whole
 }
@@ -446,10 +442,7 @@ func (s *subject) namedBy(parts bool, over func(merge) bool) (out []merge, unsur
 }
 
 // bringsWork: a merge that only touches the record is a verifier's, not a delivery.
-func (g *Gate) bringsWork(c *tree.Commit) bool {
-	commits, _ := g.introduced(c)
-	return slices.ContainsFunc(commits, isWork)
-}
+func (g *Gate) bringsWork(c *tree.Commit) bool { return g.brings(c).IsWork() }
 
 // counted: a merge older than a converted state was already counted when that was written.
 func (s *subject) counted(m merge) bool {

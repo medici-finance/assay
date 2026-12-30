@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -1114,16 +1115,25 @@ func NeedOf(t *tree.Tree, about func(*tree.Brief) bool, named ...*tree.Brief) Ne
 	}
 	within := func(c *tree.Commit) (out []string) { // whose work it was: others may have added to the branch
 		for _, x := range brought[c] {
-			if x != c {
-				out = append(out, x.Hash)
+			if x == c && len(c.Parents) > 1 { // nor did who pressed the button, unless the merge holds something of its own
+				if _, err := t.Remade(c.Hash); err == nil {
+					continue
+				}
+			} else if x == c {
+				continue
 			}
+			out = append(out, x.Hash)
 		}
 		if out == nil && c != nil {
 			out = []string{c.Hash}
 		}
 		return out
 	}
-	inside := func(c *tree.Commit) { n.Commits = append(n.Commits, within(c)...) }
+	var editors sync.WaitGroup // to see who made the checks takes the longest
+	var one sync.Mutex
+	var edited []string
+	var delivered []*tree.Commit
+	inside := func(c *tree.Commit) { delivered = append(delivered, c) }
 	n.Inside = func(merge string) []string {
 		if g := t.Landed(); g != nil {
 			return within(g.ByHash[merge])
@@ -1305,7 +1315,8 @@ func NeedOf(t *tree.Tree, about func(*tree.Brief) bool, named ...*tree.Brief) Ne
 			if t.Git != nil {
 				// A merge that only its title ties to the brief counts when it changed the brief's files.
 				other := slices.DeleteFunc(slices.Clone(titled[plain(b.ID)]), func(c *tree.Commit) bool {
-					return !slices.ContainsFunc(append(brought[c], c), func(x *tree.Commit) bool { return slices.ContainsFunc(x.Files, b.Plans) })
+					files, _ := t.Brings(c).Files()
+					return !slices.ContainsFunc(files, b.Plans)
 				})
 				landed := slices.Concat(t.Git.Delivered[b.ID], other)
 				for _, c := range landed {
@@ -1335,15 +1346,32 @@ func NeedOf(t *tree.Tree, about func(*tree.Brief) bool, named ...*tree.Brief) Ne
 						first = max(first, slices.Index(chain, c))
 					}
 					if first >= 0 {
-						by, _, _ := t.CheckEditors(b, chain[first], came) // the gate finds the same error and says so
-						for _, c := range by {
-							n.Commits = append(n.Commits, c.Hash)
-						}
+						editors.Go(func() {
+							by, _, _ := t.CheckEditors(b, chain[first], came) // the gate finds the same error and says so
+							one.Lock()
+							defer one.Unlock()
+							for _, c := range by {
+								edited = append(edited, c.Hash)
+							}
+						})
 					}
 				}
 			}
 		}
 	}
+	var merges []string
+	for _, c := range delivered {
+		if c != nil && len(c.Parents) > 1 && len(brought[c]) > 0 {
+			merges = append(merges, c.Hash)
+		}
+	}
+	t.Remake(merges)
+	for _, c := range delivered {
+		n.Commits = append(n.Commits, within(c)...)
+	}
+	editors.Wait()
+	slices.Sort(edited)
+	n.Commits = append(n.Commits, edited...)
 	if n.Merged = len(open) > 0; n.Merged && t.Base != nil && t.Git != nil { // whose pull request the change is
 		for _, c := range t.Coming() {
 			n.Commits = append(n.Commits, c.Hash)

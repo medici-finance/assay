@@ -14,6 +14,7 @@ import (
 
 	"github.com/medici-finance/assay/statusgen/fact"
 	"github.com/medici-finance/assay/statusgen/legacy"
+	"github.com/medici-finance/assay/statusgen/needs"
 )
 
 // Around are the checks of a brief before and after a landing.
@@ -107,9 +108,11 @@ func (t *Tree) pageNames() func(*Brief) []string {
 	read := sync.OnceValue(func() map[string][]string {
 		out := map[string][]string{}
 		for _, c := range t.Git.Commits {
-			for _, f := range c.Files {
-				if k := numbered(f); k != "" && !slices.Contains(out[k], f) {
-					out[k] = append(out[k], f)
+			for _, files := range [][]string{c.Files, c.Net} {
+				for _, f := range files {
+					if k := numbered(f); k != "" && !slices.Contains(out[k], f) {
+						out[k] = append(out[k], f)
+					}
 				}
 			}
 		}
@@ -168,6 +171,10 @@ func (t *Tree) pageBefore(cat *catFile, b *Brief, landing string) (string, error
 	for _, in := range slices.Backward(g.Chain()) {
 		var pages []string // of any brief, that this landing touched
 		here := ""
+		if len(in.Parents) > 1 { // what only the merge itself did shows of nothing but the landing
+			whole := *in
+			whole.Files, came[in] = in.Net, append(slices.DeleteFunc(came[in], func(c *Commit) bool { return c == in }), &whole)
+		}
 		for _, c := range came[in] {
 			var texts []string
 			for _, f := range c.Files {
@@ -449,14 +456,24 @@ func (t *Tree) CheckEditors(b *Brief, first *Commit, came func([]fact.Check) err
 	if g == nil {
 		return nil, "", errors.New("the history was not read")
 	}
-	touched := map[*Commit][]*Commit{}
+	touched := map[*Commit]bool{}
 	for _, c := range t.pageCommits(b, true) {
-		in := cmp.Or(g.Landing[c], c)
-		touched[in] = append(touched[in], c)
+		touched[cmp.Or(g.Landing[c], c)] = true
+	}
+	names := t.pagesOfBrief(b)
+	such := func(f string) bool { return slices.Contains(names, f) || needs.RunsScript(f) }
+	var with []*Commit                             // of the landings that changed them
+	editors := func() ([]*Commit, string, error) { // a merge too, when it wrote some of that itself
+		for _, w := range t.Works(with) {
+			if w.Touches(such) && !slices.Contains(out, w.Commit) {
+				out = append(out, w.Commit)
+			}
+		}
+		return out, last, nil
 	}
 	var ahead []string
 	for _, in := range g.Chain() {
-		if in == first || touched[in] != nil {
+		if in == first || touched[in] {
 			ahead = append(append(ahead, in.Hash), in.Parents...)
 		}
 		if in == first {
@@ -466,7 +483,7 @@ func (t *Tree) CheckEditors(b *Brief, first *Commit, came func([]fact.Check) err
 	}
 	then := ""
 	for _, in := range g.Chain() {
-		if in != first && touched[in] == nil {
+		if in != first && !touched[in] {
 			continue
 		}
 		before, after, err := t.ChecksAround(b, in)
@@ -488,13 +505,13 @@ func (t *Tree) CheckEditors(b *Brief, first *Commit, came func([]fact.Check) err
 			return nil, "", errors.New("the checks changed in a commit that does not name their page")
 		}
 		if in == first {
-			return out, last, nil
+			return editors()
 		}
 		if then = was; was == is {
 			continue
 		}
-		out = append(out, touched[in]...)
-		if len(in.Parents) > 1 && !slices.Contains(out, in) { // whoever merges can write something of their own
+		with = append(with, t.touchers().with[in]...)
+		if len(in.Parents) > 1 { // whoever merges can write something of their own
 			theirs, _, err := t.ChecksAround(b, &Commit{Hash: in.Hash, Parents: in.Parents[1:]})
 			if err != nil {
 				return nil, "", err
@@ -504,7 +521,7 @@ func (t *Tree) CheckEditors(b *Brief, first *Commit, came func([]fact.Check) err
 			}
 		}
 		if brought {
-			return out, last, nil
+			return editors()
 		}
 	}
 	return nil, "", errors.New("the landing is not in the history that was read")

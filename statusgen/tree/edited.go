@@ -1,6 +1,7 @@
 package tree
 
 import (
+	"cmp"
 	"errors"
 	"reflect"
 	"slices"
@@ -127,10 +128,12 @@ func (t *Tree) PageEdits(b *Brief, since *Commit) (out []PageEdit, err error) {
 	return out, nil
 }
 
-// touching are the places in the history of the commits that touched each path, and any script of a check.
+// touching are the places in the history of the commits that touched each path, and any script of a check. A
+// landing is among them for all that it brought in. unread are those of which nobody knows what they did.
 type touching struct {
-	paths   map[string][]int
-	scripts []int
+	paths           map[string][]int
+	scripts, unread []int
+	with            map[*Commit][]*Commit // landing → what it brought in and itself, newest first
 }
 
 // Share makes ready what several may then ask of the tree at once.
@@ -152,35 +155,75 @@ func (t *Tree) Share() {
 	}
 }
 
-// pageCommits are those that touched the page of a brief, wherever it was, or, when asked, a script of any
-// check, in the order of the history.
-func (t *Tree) pageCommits(b *Brief, scripts bool) (out []*Commit) {
-	all := t.Landed().Commits
-	if len(all) == 0 {
-		return nil
+// touchers knows them for what has landed.
+func (t *Tree) touchers() touching {
+	g := t.Landed()
+	if g == nil || len(g.Commits) == 0 {
+		return touching{}
 	}
 	t.Share()
-	by := t.touching.get(all[0], func() touching {
-		by := touching{paths: map[string][]int{}}
-		for i, c := range all {
-			for _, f := range c.Files {
+	return t.touching.get(g.Commits[0], func() touching {
+		landing := map[*Commit]bool{}
+		for _, c := range g.Chain() {
+			landing[c] = true
+		}
+		by := touching{paths: map[string][]int{}, with: map[*Commit][]*Commit{}}
+		for i, c := range g.Commits {
+			in := cmp.Or(g.Landing[c], c)
+			by.with[in] = append(by.with[in], c)
+			files := c.Files
+			if landing[c] && len(c.Parents) > 1 {
+				if files = c.Net; files == nil {
+					by.unread = append(by.unread, i)
+				}
+			}
+			for _, f := range files {
 				by.paths[f] = append(by.paths[f], i)
 			}
-			if slices.ContainsFunc(c.Files, needs.RunsScript) {
+			if slices.ContainsFunc(files, needs.RunsScript) {
 				by.scripts = append(by.scripts, i)
 			}
 		}
 		return by
 	})
-	names := []string{b.Path}
-	if t.names != nil {
-		names = t.names(b)
+}
+
+// Brings is everything that a landing did to the default branch, as one work.
+func (t *Tree) Brings(in *Commit) Work {
+	return Together(in, t.touchers().with[in], !t.Landed().Shallow)
+}
+
+// NewestLanding is the last one that changed a file, or that may have done so.
+func (t *Tree) NewestLanding(file string) *Commit {
+	by, g := t.touchers(), t.Landed()
+	at := slices.Concat(by.paths[file][:min(1, len(by.paths[file]))], by.unread[:min(1, len(by.unread))])
+	if len(at) == 0 {
+		return nil
 	}
-	var at []int
+	c := g.Commits[slices.Min(at)]
+	return cmp.Or(g.Landing[c], c)
+}
+
+// pagesOfBrief are the paths at which its page is or may have been.
+func (t *Tree) pagesOfBrief(b *Brief) []string {
+	if t.names == nil {
+		return []string{b.Path}
+	}
+	return t.names(b)
+}
+
+// pageCommits are those that touched the page of a brief, wherever it was, or, when asked, a script of any
+// check, in the order of the history. A landing is among them for what it brought in.
+func (t *Tree) pageCommits(b *Brief, scripts bool) (out []*Commit) {
+	by, all := t.touchers(), t.Landed().Commits
+	if len(all) == 0 {
+		return nil
+	}
+	at := slices.Clone(by.unread)
 	if scripts {
-		at = slices.Clone(by.scripts)
+		at = append(at, by.scripts...)
 	}
-	for _, f := range names {
+	for _, f := range t.pagesOfBrief(b) {
 		at = append(at, by.paths[f]...)
 	}
 	slices.Sort(at)

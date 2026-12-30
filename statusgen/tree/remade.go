@@ -26,7 +26,7 @@ func (t *Tree) Remade(merge string) (parents []string, err error) {
 	if t.remade == nil {
 		return nil, errNotRead
 	}
-	sides, _, err := t.remade(merge, false)
+	sides, _, err := t.remade(merge)
 	return sides, err
 }
 
@@ -38,6 +38,7 @@ var errNotRead = errors.New("the repository was not read")
 type Work struct {
 	*Commit
 	files  []string
+	code   bool
 	unread bool
 }
 
@@ -50,13 +51,31 @@ func (w Work) Touches(such func(path string) bool) bool {
 }
 
 // Code tells whether it changes code.
-func (w Work) Code() bool { return w.Commit.Code || w.Touches(isCode) }
+func (w Work) Code() bool { return w.code || w.Touches(isCode) }
 
-// IsWork tells whether it changes more than what the board says about briefs.
-func (w Work) IsWork() bool { return w.Code() || w.Touches(IsWork) }
+// IsWork tells whether it changes more than what the board says about briefs, or may do so.
+func (w Work) IsWork() bool { return w.unread || w.HoldsWork() }
+
+// HoldsWork tells whether that is seen of it.
+func (w Work) HoldsWork() bool { return w.code || slices.ContainsFunc(w.files, IsWork) }
 
 // AsWork is a commit with the files that the history has of it.
-func (c *Commit) AsWork() Work { return Work{Commit: c, files: c.Files} }
+func (c *Commit) AsWork() Work { return Work{Commit: c, files: c.Files, code: c.Code} }
+
+// Together is a landing as one work, with every file that it or a commit it brought in changed: that is what it
+// did to the default branch, whoever of them wrote it. whole: with are all that it brought in. Whose work
+// it was, Works tells of the single commits.
+func Together(in *Commit, with []*Commit, whole bool) Work {
+	w := in.AsWork()
+	w.files = slices.Concat(in.Files, in.Net)
+	for _, c := range with {
+		if c != in {
+			w.files, w.code = append(w.files, c.Files...), w.code || c.Code
+		}
+	}
+	w.unread = !whole || len(in.Parents) > 1 && in.Net == nil
+	return w
+}
 
 // Coming are the commits of the change against Base as work, newest first.
 func (t *Tree) Coming() []Work {
@@ -83,12 +102,13 @@ func (t *Tree) Works(cs []*Commit) []Work {
 		out[i] = t.works.get(c, func() Work {
 			var own []string
 			if t.remade != nil {
-				if sides, err := t.Remade(c.Hash); err == nil && len(sides) == 2 && t.Git.ByHash[sides[0]] != nil && t.Git.ByHash[sides[1]] != nil {
+				sides, files, err := t.remade(c.Hash)
+				if err == nil && len(sides) == 2 && t.Git.ByHash[sides[0]] != nil && t.Git.ByHash[sides[1]] != nil {
 					return Work{}
 				}
-				_, own, _ = t.remade(c.Hash, true)
+				own = files
 			}
-			return Work{c, own, own == nil}
+			return Work{Commit: c, files: own, unread: own == nil}
 		})
 	})
 	return slices.DeleteFunc(out, func(w Work) bool { return w.Commit == nil })
@@ -103,29 +123,27 @@ func (t *Tree) Remake(merges []string) {
 // RemadeBy replaces how a merge is made again. Beside an error f gives the files that are the merge's own,
 // or nil when they could not be read.
 func (t *Tree) RemadeBy(f func(merge string) (sides, own []string, err error)) {
-	if t.remade = nil; f == nil {
-		return // then nothing was read
-	}
-	t.remade = func(merge string, _ bool) (sides, own []string, err error) { return f(merge) }
+	t.remade = f // without one nothing was read
 }
 
-// remake answers for each merge once. Which files are its own it says only when asked, as that takes longer.
-func (t *Tree) remake(ctx context.Context) func(merge string, files bool) (sides, own []string, err error) {
+// remake answers for each merge once.
+func (t *Tree) remake(ctx context.Context) func(merge string) (sides, own []string, err error) {
 	type answer struct {
 		sides, own []string
 		err        error
 	}
-	type question struct {
-		merge string
-		files bool
-	}
-	var known memo[question, answer]
+	var known memo[string, answer]
 	objects := sync.OnceValues(func() (store, error) { return objectsIn(ctx, t.Root) })
-	return func(merge string, files bool) ([]string, []string, error) {
-		got := known.get(question{merge, files}, func() (a answer) {
+	joining := sync.OnceValue(t.joining)
+	return func(merge string) ([]string, []string, error) {
+		got := known.get(merge, func() (a answer) {
 			if t.Git == nil || t.Git.Shallow {
 				a.err = errors.New("the history is cut off, so where the two sides parted is not known")
 				return a
+			}
+			j := joining()(merge)
+			if j.sides != nil && j.tree == "" {
+				return answer{sides: j.sides}
 			}
 			a.err = child.Within(ctx, remakeLimit, "making a merge again", func(ctx context.Context) error {
 				from, err := objects()
@@ -133,7 +151,13 @@ func (t *Tree) remake(ctx context.Context) func(merge string, files bool) (sides
 					return err
 				}
 				return apart(from, func(at string) (err error) {
-					a.sides, a.own, err = remade(ctx, at, from.prefix, merge, files)
+					if j.sides != nil {
+						if told, err := mergeTree(ctx, at, j.base, j.sides); err == nil && told[0] == j.tree {
+							a.sides = j.sides
+							return nil
+						}
+					}
+					a.sides, a.own, err = remade(ctx, at, from.prefix, merge, j.base, j.scattered)
 					return err
 				})
 			})
@@ -241,11 +265,14 @@ func header(raw string) (tree string, parents []string, err error) {
 	return tree, parents, nil
 }
 
-var errWrote = errors.New("the merge holds something that git does not make of its two sides")
+var (
+	errWrote     = errors.New("the merge holds something that git does not make of its two sides")
+	errScattered = errors.New("the two sides did not part at one commit")
+)
 
-// remade gives the sides of a merge that wrote nothing. For any other one it says why it is none, and with
-// files, which of those below prefix are its own.
-func remade(ctx context.Context, at, prefix, merge string, files bool) (sides, own []string, err error) {
+// remade gives the sides of a merge that wrote nothing. For any other one it says why it is none, and which of
+// the files below prefix are its own. Of where the sides parted, base and scattered are what is known already.
+func remade(ctx context.Context, at, prefix, merge, base string, scattered bool) (sides, own []string, err error) {
 	if !fullHash(merge) {
 		return nil, nil, fmt.Errorf("%.80q is not a full commit id", merge)
 	}
@@ -258,10 +285,10 @@ func remade(ctx context.Context, at, prefix, merge string, files bool) (sides, o
 		return nil, nil, cmp.Or(odd, errors.New("it is not a merge"))
 	}
 	again, told := "", []string(nil)
-	if len(parents) == 2 {
-		var out string
-		out, err = plainGit(ctx, at, nil, "merge-tree", "--write-tree", "--no-messages", "-z", parents[0], parents[1]) // it fails on a conflict
-		if told = strings.Split(out, "\x00"); fullHash(told[0]) {
+	if scattered {
+		err = errScattered
+	} else if len(parents) == 2 {
+		if told, err = mergeTree(ctx, at, base, parents); fullHash(told[0]) {
 			again = told[0]
 		}
 	} else {
@@ -270,14 +297,12 @@ func remade(ctx context.Context, at, prefix, merge string, files bool) (sides, o
 	if err == nil && again != made {
 		err = errWrote
 	} else if err == nil {
-		if err = plain(ctx, at, merge, parents); err != nil {
+		if err = plain(ctx, at, merge, base, parents); err != nil {
 			again = "" // git made it by more than what each side did to each path
 		}
 	}
 	if err = cmp.Or(odd, err); err == nil {
 		return parents, nil, nil
-	} else if !files {
-		return nil, nil, err
 	}
 	own, unread := ownFiles(ctx, at, prefix, merge, made, again, parents)
 	if unread != nil {
@@ -292,16 +317,31 @@ func remade(ctx context.Context, at, prefix, merge string, files bool) (sides, o
 	return nil, slices.Compact(own), err
 }
 
+// mergeTree makes a merge of two sides. It gives the tree and behind it, with an error, on what they are in conflict.
+// Git finds the base itself where it is not known, and up to 2.39 it cannot be told.
+func mergeTree(ctx context.Context, at, base string, sides []string) (told []string, err error) {
+	how := []string{"merge-tree", "--write-tree", "--no-messages", "-z"}
+	if base != "" {
+		out, err := plainGit(ctx, at, nil, slices.Concat(how, []string{"--merge-base=" + base}, sides)...)
+		if told = strings.Split(out, "\x00"); fullHash(told[0]) {
+			return told, err
+		}
+	}
+	out, err := plainGit(ctx, at, nil, slices.Concat(how, sides)...)
+	return strings.Split(out, "\x00"), err
+}
+
 // plain tells whether a merge that git makes again rests on nothing but what each side did to each path
 // since they parted.
-func plain(ctx context.Context, at, merge string, parents []string) error {
-	bases, err := plainGit(ctx, at, nil, "merge-base", "--all", parents[0], parents[1])
-	if err != nil {
-		return err
-	}
-	base := strings.TrimSpace(bases)
-	if !fullHash(base) {
-		return errors.New("the two sides did not part at one commit")
+func plain(ctx context.Context, at, merge, base string, parents []string) error {
+	if base == "" {
+		bases, err := plainGit(ctx, at, nil, "merge-base", "--all", parents[0], parents[1])
+		if err != nil {
+			return err
+		}
+		if base = strings.TrimSpace(bases); !fullHash(base) {
+			return errScattered
+		}
 	}
 	told, err := diffTrees(ctx, at, parents[0]+" "+base+"\n"+parents[1]+" "+base+"\n"+merge+" "+base+"\n")
 	if err != nil {
