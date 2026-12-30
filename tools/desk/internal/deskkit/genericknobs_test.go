@@ -5,11 +5,12 @@ package deskkit
 // (ASSAY_REPO_ALIASES), the RELEASE home (ASSAY_RELEASE_REPO) and the writeguard
 // dangerous-command CALLOUT (ASSAY_WRITEGUARD_CALLOUT).
 //
-// They differ in stakes and the tests say so. The taxonomy is display-only; the
-// release home selects a target that IsAllowedRepo still screens; the callout sits in
-// front of a write guard. What they share is the property that matters most for a
-// shipped tool: UNSET is a complete configuration, not a degraded one, and each knob's
-// effective value is visible in the P3 echo whether it was set, unset, or refused.
+// They differ in stakes and the tests say so. The taxonomy names and groups repos
+// (its short labels also form claim keys); the release home selects a target that
+// IsAllowedRepo still screens; the callout sits in front of a write guard. What they
+// share is the property that matters most for a shipped tool: UNSET is a complete
+// configuration, not a degraded one, and each knob's effective value is visible in the
+// P3 echo whether it was set, unset, or refused.
 
 import (
 	"bytes"
