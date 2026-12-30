@@ -294,8 +294,8 @@ func (w *worker) gitAll(ctx context.Context, cmds ...[]string) error {
 	return nil
 }
 
-// row runs one check in a checkout, HOME, TMPDIR and GOCACHE of its own, so that nothing it does can change
-// what a later row sees. arrange, if any, changes the checkout first.
+// row runs one check in a checkout, HOME, TMPDIR and GOCACHE of its own. What an earlier row left in files, processes, shared memory,
+// semaphores and message queues is gone before it starts (freshRow). arrange, if any, changes the checkout first.
 func (w *worker) row(ctx context.Context, c api.Check, arrange func() error) (row api.RowResult, o outcome, err error) {
 	row = api.RowResult{ID: c.ID, Command: c.Run, ExitCode: -1, OutputSHA: sha(nil)}
 	if why := brief.Cannot(c); why != "" { // the controller hands out none of these

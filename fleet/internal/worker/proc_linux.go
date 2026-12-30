@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -81,6 +82,62 @@ func deadChild() int {
 func ownedByMe(path string) bool {
 	var st syscall.Stat_t
 	return syscall.Lstat(path, &st) == nil && int(st.Uid) == os.Geteuid()
+}
+
+// removeIPC removes the System V shared memory, semaphores and message queues and the POSIX message queues of this user. They outlive the
+// processes that made them. Only for PID 1: elsewhere the user's other programs have some too.
+func removeIPC() error {
+	me := strconv.Itoa(os.Geteuid())
+	for _, k := range []struct {
+		name string
+		call uintptr
+	}{{"shm", syscall.SYS_SHMCTL}, {"sem", syscall.SYS_SEMCTL}, {"msg", syscall.SYS_MSGCTL}} {
+		b, err := os.ReadFile("/proc/sysvipc/" + k.name)
+		if errors.Is(err, os.ErrNotExist) { // a kernel without them
+			continue
+		} else if err != nil {
+			return err
+		}
+		lines := strings.Split(string(b), "\n")
+		head := strings.Fields(lines[0])
+		uid, cuid := slices.Index(head, "uid"), slices.Index(head, "cuid")
+		if uid < 0 || cuid < 0 {
+			return fmt.Errorf("/proc/sysvipc/%s has another form than known", k.name)
+		}
+		for _, l := range lines[1:] {
+			f := strings.Fields(l)
+			if len(f) != len(head) || f[uid] != me && f[cuid] != me {
+				continue
+			}
+			id, err := strconv.Atoi(f[1])
+			if err != nil {
+				return err
+			}
+			// IPC_RMID is 0, and so is every other argument.
+			if _, _, e := syscall.Syscall6(k.call, uintptr(id), 0, 0, 0, 0, 0); e != 0 && e != syscall.EINVAL && e != syscall.EIDRM {
+				return fmt.Errorf("%s %d: %w", k.name, id, e)
+			}
+		}
+	}
+	// Container runtimes mount this. Where it is not mounted, nobody can list the queues.
+	const queues = "/dev/mqueue"
+	names, err := os.ReadDir(queues)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	for _, n := range names {
+		if !ownedByMe(filepath.Join(queues, n.Name())) {
+			continue
+		}
+		name, err := syscall.BytePtrFromString(n.Name())
+		if err != nil {
+			return err
+		}
+		if _, _, e := syscall.Syscall(syscall.SYS_MQ_UNLINK, uintptr(unsafe.Pointer(name)), 0, 0); e != 0 && e != syscall.ENOENT {
+			return fmt.Errorf("queue %s: %w", n.Name(), e)
+		}
+	}
+	return nil
 }
 
 // alterable reports whether a child could change what is found at path, or put something there.

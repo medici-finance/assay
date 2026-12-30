@@ -29,6 +29,11 @@ func (w *worker) emptyDirs() error {
 			return err
 		}
 	}
+	if os.Getpid() == 1 {
+		if err := removeIPC(); err != nil {
+			return fmt.Errorf("what earlier commands left in shared memory, semaphores or queues: %w", err)
+		}
+	}
 	for _, d := range []string{w.repo, w.home, w.tmp, w.goCache()} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			return err
