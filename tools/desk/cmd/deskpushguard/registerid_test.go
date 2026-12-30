@@ -235,6 +235,89 @@ func TestRun_RefusesPushCarryingRegisterIDCollision(t *testing.T) {
 	}
 }
 
+// Names of files and of branches are printed with every unprintable character escaped.
+func TestRun_NamesArePrintedPlainly(t *testing.T) {
+	dir, _, _ := newRegisterIDCollisionFixture(t, "F-39", "F-39")
+	const folder, odd, oddBranch = "docs/streams/findings/", "x\u202ey\u009bz", "x\u202ey"
+	regIDRunGitT(t, dir, "mv", folder+"2026-08-01-worker-b-finding.md", folder+"b"+odd+".md")
+	regIDRunGitT(t, dir, "commit", "-m", "docs(findings): another name")
+	own := regIDRunGitT(t, dir, "rev-parse", "HEAD")
+	regIDRunGitT(t, dir, "checkout", "-q", "-b", "a-"+oddBranch, "origin/worker-a-branch")
+	regIDRunGitT(t, dir, "mv", folder+"2026-08-01-worker-a-finding.md", folder+"a"+odd+".md")
+	regIDRunGitT(t, dir, "commit", "-m", "docs(findings): another name")
+	regIDRunGitT(t, dir, "push", "origin", "a-"+oddBranch, ":worker-a-branch")
+	regIDRunGitT(t, dir, "fetch", "-q", "--prune", "origin")
+	t.Chdir(dir)
+	t.Setenv("DESKPUSHGUARD_FAKE_STATE", "NONE")
+	branch := "refs/heads/b-" + oddBranch
+	var stderr strings.Builder
+	rc := run([]string{"origin", "https://github.com/medici-finance/assay.git"}, strings.NewReader(branch+" "+own+" "+branch+" "+strings.Repeat("0", 40)+"\n"), &stderr)
+	out := stderr.String()
+	if rc != deskkit.ExitRefused || strings.ContainsAny(out, "\u202e\u009b") {
+		t.Errorf("rc = %d, %q", rc, out)
+	}
+	const shown = `x\u202ey\u009bz`
+	for _, want := range []string{`register entry "` + folder + "b" + shown + `.md" claims`, `claimed by "` + folder + "a" + shown + `.md" on`, `a-x\u202ey`, `b-x\u202ey`} {
+		if !strings.Contains(out, want) {
+			t.Errorf("%s is not in %s", want, out)
+		}
+	}
+	var b strings.Builder
+	if n, err := (plain{&b}).Write([]byte("a\tb\xff\"é\r\n")); n != 9 || err != nil || b.String() != "a\tb\\xff\"é\\r\n" {
+		t.Errorf("%d, %v, %q", n, err, b.String())
+	}
+}
+
+// A folder that does not load hides neither the ids of the pushed change nor those of the other branch, and the
+// check says that it did not see everything.
+func TestRun_RegisterIDsBesideAnUnreadableFolder(t *testing.T) {
+	t.Setenv("DESKPUSHGUARD_FAKE_STATE", "NONE")
+	const said = "COULD-NOT-CHECK all register ids of worker-b-branch"
+	for name, tc := range map[string]struct {
+		theirs, gone string
+		rc           int
+	}{
+		"same id, intact":                       {"F-39", "", deskkit.ExitRefused},
+		"same id, folder of the push missing":   {"F-39", "HEAD:a", deskkit.ExitRefused},
+		"same id, folder of the other missing":  {"F-39", "origin/worker-a-branch:a", deskkit.ExitRefused},
+		"same id, a later folder missing":       {"F-39", "HEAD:zz", deskkit.ExitRefused},
+		"other id, intact":                      {"F-40", "", deskkit.ExitOK},
+		"other id, folder of the push missing":  {"F-40", "HEAD:a", deskkit.ExitOK},
+		"other id, folder of the other missing": {"F-40", "origin/worker-a-branch:a", deskkit.ExitOK},
+		"same id, but its file missing":         {"F-39", "origin/worker-a-branch:docs/streams/findings/2026-08-01-worker-a-finding.md", deskkit.ExitOK},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir, own, _ := newRegisterIDCollisionFixture(t, tc.theirs, "F-39")
+			for _, branch := range []string{"other", own} { // each side has folders before and after its entry
+				if branch == "other" {
+					regIDRunGitT(t, dir, "checkout", "-q", "-b", branch, "origin/worker-a-branch")
+				} else {
+					regIDRunGitT(t, dir, "checkout", "-q", branch)
+				}
+				regIDWriteFile(t, dir, "a/1", branch)
+				regIDWriteFile(t, dir, "zz/1", branch)
+				regIDRunGitT(t, dir, "add", ".")
+				regIDRunGitT(t, dir, "commit", "-m", "docs: add folders")
+			}
+			regIDRunGitT(t, dir, "push", "origin", "other:worker-a-branch")
+			sha := regIDRunGitT(t, dir, "rev-parse", "HEAD")
+			if tc.gone != "" {
+				dropObject(t, dir, tc.gone)
+			}
+			defer chdir(t, dir)()
+			var stderr strings.Builder
+			rc := run([]string{"origin", "https://github.com/example-org/tracker.git"},
+				strings.NewReader("refs/heads/"+own+" "+sha+" refs/heads/"+own+" 0000000000000000000000000000000000000000\n"), &stderr)
+			if rc != tc.rc || strings.Contains(stderr.String(), "claims id") != (tc.rc == deskkit.ExitRefused) {
+				t.Errorf("rc=%d, want %d\n%s", rc, tc.rc, stderr.String())
+			}
+			if strings.Contains(stderr.String(), said) != (tc.gone != "") {
+				t.Errorf("says that it could not read everything: %v\n%s", tc.gone == "", stderr.String())
+			}
+		})
+	}
+}
+
 // TestExtractRegisterID_MatchesStatusgenYAMLSemantics is the #764 item-1 alignment proof:
 // the guard now reads the `id:` the SAME way statusgen's authoritative duplicateIDs gate does
 // (splitFrontmatter + yaml.v3), not the looser unanchored line regex it used before. Each
@@ -245,6 +328,11 @@ func TestExtractRegisterID_MatchesStatusgenYAMLSemantics(t *testing.T) {
 		content string
 		want    string
 	}{
+		{
+			name:    "id below a field that holds an indented line of dashes",
+			content: "---\nnote: |\n  ---\nid: F-1\n---\n\nBody.\n",
+			want:    "F-1",
+		},
 		{
 			name:    "bare id in frontmatter",
 			content: "---\nid: F-1\ndate: \"2026-08-01\"\n---\n\nBody.\n",

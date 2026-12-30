@@ -33,6 +33,67 @@ consumers:
 
 outcome: none
 
+files:
+    - loopadmin/adapters/kubernetes/
+    - loopadmin/testdata/kubernetes/
+    - loopadmin/supervisor/
+    - containers/entrypoint.sh
+    - containers/secrets.md
+    - docs/kubernetes-desk-profile.md
+    - changelog/kubernetes-standing-desks.md
+checks:
+  - id: "1"
+    class: host
+    tags: [flow, mutation]
+    run: '(cd loopadmin && o=$(mktemp) && GOWORK=off go test -count=1 -v ./adapters/kubernetes/... -run ''^TestStandingIdentity$'' > "$o" && grep -F -- ''--- PASS: TestStandingIdentity '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS; actual supervisor/adapter maps all five roles; duplicate up/attach makes one owner and zero extra model calls; accepting another Pod UID makes it fail
+  - id: "2"
+    class: host
+    tags: [flow, mutation]
+    run: '(cd loopadmin && o=$(mktemp) && GOWORK=off go test -count=1 -v ./adapters/kubernetes/... -run ''^TestStandingRecovery$'' > "$o" && grep -F -- ''--- PASS: TestStandingRecovery '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS; lost reply/partition/unknown stop holds replacement; paused state, effects and budgets survive transport/operator restart; treating delete submission as stopped fails
+  - id: "3"
+    class: host
+    tags: [flow, mutation]
+    run: '(cd loopadmin && o=$(mktemp) && GOWORK=off go test -count=1 -v ./adapters/kubernetes/... -run ''^TestKubeProfileIsolation$'' > "$o" && grep -F -- ''--- PASS: TestKubeProfileIsolation '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS; wrong credential/profile and missing opt-in make zero calls, agent cannot reach operator/executor custody with upper caller bypassed, verifier never gains terminal authority; operator rejects compatibility bindings and all exec/port-forward/debug verbs (including get/create/patch/update); forbidden network endpoint or swapped capability fails
+  - id: "4"
+    class: host
+    tags: [flow, neighbour, dereference]
+    run: (cd loopadmin && GOWORK=off go test -count=1 ./runner/conformance/... ./adapters/kubernetes/...)
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: no skipped required profile cases; shared runner negotiation, existing local behavior and legacy image preflight preserved; actual image compatibility checks included by adapter tests
+  - id: "5"
+    class: host
+    tags: [flow]
+    run: test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && statusgen --root . --consumers --brief agent-execution/09 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: only for the named landed delivery and its first parent; record exact corroborated/disproved/unchecked counts, 0 disproved; unchecked required consumers stay held and omitted consumers remain a review obligation
+  - id: I1
+    class: host
+    tags: [flow, mutation]
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && cd loopadmin && GOWORK=off go test -count=1 -v ./adapters/kubernetes/... -run ''^TestKubeDeskInstances$'' > "$o" 2>&1 && grep -F -- ''--- PASS: TestKubeDeskInstances '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestKubeDeskInstances \('}
+    text: 'Named test executes (zero matching tests is not a pass); Two mixed-profile worker Pods and three reviewer Pods have separate workspaces; concurrent up/attach and same-named changed UID cannot duplicate an instance. A successor starts while its predecessor drains without inheriting claims; mutation: key by role, share PVC or accept name without UID makes the test fail.'
+    unmatched:
+      - 'What the test itself contains, which its PASS line does not show: two mixed-profile worker Pods and three reviewer Pods have separate workspaces; concurrent up/attach and a same-named changed UID cannot duplicate an instance; a successor starts while its predecessor drains without inheriting claims'
+      - 'Mutation, not run by this command: key by role, share the PVC, or accept a name without the UID; the test must fail'
+  - id: F1
+    class: model
+    target: 'Does check I1 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check I1: mutation: key by role, share PVC or accept name without UID makes the test fail. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
+  - id: F2
+    class: model
+    target: 'Do checks 1 and 2 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 1: accepting another Pod UID makes it fail. Check 2: treating delete submission as stopped fails. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 09 — Interactive Kubernetes standing desks through the shared runner
@@ -167,14 +228,6 @@ checkout; absent/unknown provenance fails closed. Retain exact consumer result c
 resolve unchecked required consumers separately; zero disproofs alone is not complete flow
 coverage. These inputs are future implementation-verification evidence, not claims made here.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check +flow +mutation | `(cd loopadmin && o=$(mktemp) && GOWORK=off go test -count=1 -v ./adapters/kubernetes/... -run '^TestStandingIdentity$' > "$o" && grep -F -- '--- PASS: TestStandingIdentity ' "$o")` | exit 0, named PASS; actual supervisor/adapter maps all five roles; duplicate up/attach makes one owner and zero extra model calls; accepting another Pod UID makes it fail |
-| 2 | check +flow +mutation | `(cd loopadmin && o=$(mktemp) && GOWORK=off go test -count=1 -v ./adapters/kubernetes/... -run '^TestStandingRecovery$' > "$o" && grep -F -- '--- PASS: TestStandingRecovery ' "$o")` | exit 0, named PASS; lost reply/partition/unknown stop holds replacement; paused state, effects and budgets survive transport/operator restart; treating delete submission as stopped fails |
-| 3 | check +flow +mutation | `(cd loopadmin && o=$(mktemp) && GOWORK=off go test -count=1 -v ./adapters/kubernetes/... -run '^TestKubeProfileIsolation$' > "$o" && grep -F -- '--- PASS: TestKubeProfileIsolation ' "$o")` | exit 0, named PASS; wrong credential/profile and missing opt-in make zero calls, agent cannot reach operator/executor custody with upper caller bypassed, verifier never gains terminal authority; operator rejects compatibility bindings and all exec/port-forward/debug verbs (including get/create/patch/update); forbidden network endpoint or swapped capability fails |
-| 4 | check +flow +neighbour +dereference | `(cd loopadmin && GOWORK=off go test -count=1 ./runner/conformance/... ./adapters/kubernetes/...)` | exit 0, no skipped required profile cases; shared runner negotiation, existing local behavior and legacy image preflight preserved; actual image compatibility checks included by adapter tests |
-| 5 | check +flow | `test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && statusgen --root . --consumers --brief agent-execution/09 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"` | exit 0 only for the named landed delivery and its first parent; record exact corroborated/disproved/unchecked counts, 0 disproved; unchecked required consumers stay held and omitted consumers remain a review obligation |
-| I1 | check +flow +mutation | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && cd loopadmin && GOWORK=off go test -count=1 -v ./adapters/kubernetes/... -run '^TestKubeDeskInstances$' > "$o" 2>&1 && grep -F -- '--- PASS: TestKubeDeskInstances ' "$o")` | Named test executes (zero matching tests is not a pass); Two mixed-profile worker Pods and three reviewer Pods have separate workspaces; concurrent up/attach and same-named changed UID cannot duplicate an instance. A successor starts while its predecessor drains without inheriting claims; mutation: key by role, share PVC or accept name without UID makes the test fail. |
 
 ## Pre-mortem
 

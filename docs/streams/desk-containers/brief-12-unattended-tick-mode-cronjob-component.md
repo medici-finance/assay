@@ -28,6 +28,85 @@ exec-tier: strong
 exec-tier-why: "(a) design decisions the facts do not fully pin — schedule defaults, PVC hand-off from StatefulSet to CronJob, deadline arithmetic against the tick contract's exit reserve"
 domain: complicated
 layering: "Flat config, no code: a Kustomize Component over brief 06's base. It adds nothing an adopter must adopt — the base stays interactive until an overlay lists the component."
+files:
+    - containers/k8s/check.sh
+    - containers/k8s/testdata/unattended/
+    - containers/k8s/components/unattended/kustomization.yaml
+    - containers/k8s/overlays/unattended/kustomization.yaml
+    - docs/docker.md
+    - changelog/desk-containers-12-unattended-component.md
+    - "containers/k8s/components/unattended/*.yaml"
+checks:
+  - id: "1"
+    class: host
+    run: kubectl kustomize containers/k8s/overlays/unattended > /dev/null
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: host
+    run: 'kubectl kustomize containers/k8s/overlays/unattended | grep -c ''^kind: CronJob'''
+    expect:
+      - {kind: stdout, op: ==, value: "5"}
+  - id: "3"
+    class: host
+    run: 'kubectl kustomize containers/k8s/overlays/unattended | grep -c ''^kind: StatefulSet''; test $? -eq 1'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: no StatefulSet survives the component
+  - id: "4"
+    class: host
+    run: 'kubectl kustomize containers/k8s/overlays/unattended | grep -c ''concurrencyPolicy: Forbid'''
+    expect:
+      - {kind: stdout, op: ==, value: "5"}
+  - id: "5"
+    class: host
+    run: kubectl kustomize containers/k8s/overlays/unattended | grep -c '/run/secrets/assay'
+    expect:
+      - {kind: stdout, op: '>=', value: "5"}
+    text: ≥ 5 — every CronJob keeps the PEM mount
+  - id: "6"
+    class: host
+    tags: [neighbour]
+    run: 'kubectl kustomize containers/k8s/ | grep -c ''^kind: StatefulSet'''
+    expect:
+      - {kind: stdout, op: ==, value: "5"}
+    text: the base without the component is unchanged
+  - id: "7"
+    class: host
+    run: sh containers/k8s/check.sh --unattended
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: pinned local render/cached-schema and structured validation of the unattended overlay, no API/discovery call
+  - id: "8"
+    class: host
+    run: grep -c -e 'ghs_' -e 'ghp_' -e 'github_pat_' -e 'sk-ant-' -e 'PRIVATE KEY' $(find containers/k8s/components containers/k8s/overlays -name '*.yaml'); test $? -eq 1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: no credential-shaped value committed
+  - id: "9"
+    class: model
+    tags: [flow]
+    target: 'In a throwaway `kind` cluster: create the namespace and Secrets with obviously fake values, `kubectl apply -k containers/k8s/overlays/unattended`, then `kubectl -n <ns> create job --from=cronjob/worker-desk t1` and read the pod log'
+    text: |-
+      What to look at: In a throwaway `kind` cluster: namespace and Secrets with fake values, `kubectl apply -k containers/k8s/overlays/unattended`, `kubectl -n <ns> create job --from=cronjob/worker-desk t1`, read the pod log. Pass: the pod runs the entrypoint, reaches its credential preflight and exits non-zero with a refusal naming the bad credential; the log line is recorded. A pod that fails earlier, or exits 0, is a fail. No docker: could not check.
+      the pod runs the entrypoint, reaches its credential preflight and exits non-zero with the preflight's refusal naming the bad credential. This proves the mount, env and args wiring end to end without a real key. Record the log line. No docker → could-not-check, never pass.
+  - id: "10"
+    class: model
+    tags: [dereference]
+    target: Compare the CronJob's `activeDeadlineSeconds` and `ASSAY_TICK_DEADLINE` against the exit-reserve arithmetic in `plugins/assay/references/tick-contract.md`
+    text: |-
+      What to look at: Read `activeDeadlineSeconds` and `ASSAY_TICK_DEADLINE` from the rendered CronJobs (all five) and the exit reserve from `plugins/assay/references/tick-contract.md`. Pass: activeDeadlineSeconds is greater than the tick deadline plus the reserve for every one; the numbers and the contract line are quoted.
+      deadline > tick deadline + reserve, with the numbers and the contract line quoted in Evidence
+  - id: "11"
+    class: host
+    tags: [flow, mutation]
+    run: (o=$(mktemp) && trap 'rm -f "$o"' 0 && sh containers/k8s/check.sh --unattended --suite role-separation > "$o" 2>&1 && grep -qF 'PASS role-separation/worker' "$o" && grep -qF 'PASS role-separation/reviewer' "$o" && grep -qF 'PASS role-separation/swapped-credentials' "$o" && grep -qF 'PASS role-separation/shared-claim' "$o" && grep -qF 'PASS role-separation/idle-replay' "$o")
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'and each of the five cases prints its own PASS line. The worker and reviewer cases run with distinct workspaces and credential bindings. The swapped-credentials and shared-claim cases pass only when the check refuses that fixture before either role starts. The idle-replay case records zero model calls. Mutation: accept swapped role bindings or a shared writable claim, and the matching case fails'
+  - id: F2
+    class: model
+    target: 'Does check 11 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 11: Mutation: accept swapped role bindings or a shared writable claim, and the matching case fails. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 12 — Unattended mode: a tick-mode CronJob component
@@ -86,19 +165,6 @@ the `role-separation` suite, one PASS line per case. Keep this packaging check o
 independent of the review bridge and the five-desk qualification.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check | `kubectl kustomize containers/k8s/overlays/unattended > /dev/null` | exit 0 |
-| 2 | check | `kubectl kustomize containers/k8s/overlays/unattended \| grep -c '^kind: CronJob'` | 5 |
-| 3 | check | `kubectl kustomize containers/k8s/overlays/unattended \| grep -c '^kind: StatefulSet'; test $? -eq 1` | exit 0 — no StatefulSet survives the component |
-| 4 | check | `kubectl kustomize containers/k8s/overlays/unattended \| grep -c 'concurrencyPolicy: Forbid'` | 5 |
-| 5 | check | `kubectl kustomize containers/k8s/overlays/unattended \| grep -c '/run/secrets/assay'` | ≥ 5 — every CronJob keeps the PEM mount |
-| 6 | check +neighbour | `kubectl kustomize containers/k8s/ \| grep -c '^kind: StatefulSet'` | 5 — the base without the component is unchanged |
-| 7 | check | `sh containers/k8s/check.sh --unattended` | exit 0; pinned local render/cached-schema and structured validation of the unattended overlay, no API/discovery call |
-| 8 | check | `grep -c -e 'ghs_' -e 'ghp_' -e 'github_pat_' -e 'sk-ant-' -e 'PRIVATE KEY' $(find containers/k8s/components containers/k8s/overlays -name '*.yaml'); test $? -eq 1` | exit 0 — no credential-shaped value committed |
-| 9 | gate:model +flow | In a throwaway `kind` cluster: create the namespace and Secrets with obviously fake values, `kubectl apply -k containers/k8s/overlays/unattended`, then `kubectl -n <ns> create job --from=cronjob/worker-desk t1` and read the pod log | the pod runs the entrypoint, reaches its credential preflight and exits non-zero with the preflight's refusal naming the bad credential. This proves the mount, env and args wiring end to end without a real key. Record the log line. No docker → could-not-check, never pass. |
-| 10 | gate:model +dereference | Compare the CronJob's `activeDeadlineSeconds` and `ASSAY_TICK_DEADLINE` against the exit-reserve arithmetic in `plugins/assay/references/tick-contract.md` | deadline > tick deadline + reserve, with the numbers and the contract line quoted in Evidence |
-| 11 | check +flow +mutation | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && sh containers/k8s/check.sh --unattended --suite role-separation > "$o" 2>&1 && grep -qF 'PASS role-separation/worker' "$o" && grep -qF 'PASS role-separation/reviewer' "$o" && grep -qF 'PASS role-separation/swapped-credentials' "$o" && grep -qF 'PASS role-separation/shared-claim' "$o" && grep -qF 'PASS role-separation/idle-replay' "$o")` | exit 0, and each of the five cases prints its own PASS line. The worker and reviewer cases run with distinct workspaces and credential bindings. The swapped-credentials and shared-claim cases pass only when the check refuses that fixture before either role starts. The idle-replay case records zero model calls. Mutation: accept swapped role bindings or a shared writable claim, and the matching case fails |
 
 Row 9 is the negative-path row: fake credentials must be refused by the entrypoint, not silently accepted.
 

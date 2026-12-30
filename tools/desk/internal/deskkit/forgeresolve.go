@@ -916,6 +916,19 @@ func ReadOnlyForgeForCIToken(repo ForgeRepo, jobRepo, token string) (Forge, Forg
 	return ReadOnly(OutboundChecked(&GitHubForge{Token: token, BaseURL: base, onlyRepo: jobRepo}, "ci-workflow-token")), res, nil
 }
 
+// trainRole is the name under which the release train's writes are checked.
+const trainRole = "release-train"
+
+// ReleaseTrainForge is the release train's one constructor. The token is the one that its job was
+// given; that of a person is refused. It reads no roster, no custody and no environment.
+func ReleaseTrainForge(token string) (TrainForge, error) {
+	if !strings.HasPrefix(token, ciTokenPrefix) {
+		return TrainForge{}, Refused("the release train runs with the token of its job or its App, never with that of a person")
+	}
+	checked := OutboundChecked(&GitHubForge{Token: token, BaseURL: GitHubBaseURLOrDefault(ciTokenAPIBase)}, trainRole)
+	return TrainForge{Forge: checked, hub: backendOf(checked).(*GitHubForge)}, nil
+}
+
 // ForgeKindFor resolves WHICH forge serves repo — the kind and the provenance of the
 // answer — WITHOUT obtaining a credential or constructing a backend. It is the read a
 // caller makes when it needs to KNOW the forge (to branch behaviour, or to refuse a

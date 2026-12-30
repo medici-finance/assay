@@ -55,11 +55,199 @@ consumers:
   - "workflow/store/: follow-up forge-neutral/52 (canonical mirror tables, numbered migration and mirror.Store adapter; this parent consumes that owner)"
   - "workflow/store/: follow-up forge-neutral/54 (canonical refresh Gate and AttemptAuthority; this parent consumes them at trusted deskkit composition)"
   - "workflow/store/ (graph-execution/28 fact-completeness mapping): follow-up forge-neutral/37 (full-parent fact integration remains; no duplicate Store or Gate implementation)"
-  - "statusgen/testdata/regressionfloor/ (as planned by graph-execution/29): follow-up forge-neutral/37 (one frozen mirror-coverage case under 29's inventory rules)"
+  - "statusgen/forge/: follow-up forge-neutral/37 (one test: partial mirror coverage is could-not-check)"
   - "statusgen/: out-of-scope (forge-neutral/18 owns statusgen's forge reads; this brief adds no statusgen link and no deskread kind)"
   - "comments, check and status observations, event delivery and reevaluation demand: follow-up forge-neutral/38"
   - "tools/forge-import-check/: fixed-here (source-only verification helper relocation; not a runtime mirror implementation)"
   - "forgeread/mirror/reviewcoverage_test.go: follow-up forge-neutral/37"
+files:
+    - tools/forge-import-check/check_env_imports.go
+    - tools/forge-import-check/check_env_imports_test.go
+    - forgeread/mirror/
+    - forgeread/mirror/mirrortest/
+    - forgeread/adapters/access.go
+    - forgeread/mirror/reviewcoverage_test.go
+    - forgeread/adapters/github/
+    - forgeread/adapters/gitlab/
+    - forgeread/README.md
+    - tools/desk/internal/deskkit/forge.go
+    - tools/desk/internal/deskkit/forge_github.go
+    - tools/desk/internal/deskkit/forge_gitlab.go
+    - tools/desk/internal/deskkit/sharedread.go
+    - tools/desk/internal/deskkit/mirrorsource.go
+    - tools/desk/internal/deskkit/mirroringest.go
+    - tools/desk/internal/deskkit/forge_response_bounds.go
+    - tools/desk/internal/deskkit/forge_response_bounds_test.go
+    - tools/desk/internal/deskkit/forge_surface_deskread_test.go
+    - docs/streams/forge-gitlab/inventory.md
+    - workflow/store/
+    - statusgen/forge/
+    - changelog/forge-mirror-polling.md
+checks:
+  - id: "1"
+    class: ci
+    run: cd forgeread && GOWORK=off go test -count=1 ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the whole module, root package, adapters and `mirror`, passes with no workspace file
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd forgeread && result=$(mktemp) && trap ''rm -f "$result"'' 0 && GOWORK=off go test -count=1 -v -run "^TestMirrorPaginationEveryPage$" ./mirror/ > "$result" && grep -F -- "--- PASS: TestMirrorPaginationEveryPage " "$result")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS. Both provider fixtures serve three pages, and the scan stores all records and marks the scope `complete`. A ceiling hit yields `partial`/`truncated` with the watermark unchanged. **Mutation**: stop after the first page while still reporting complete, and the test fails. Fails at authoring (test absent)'
+  - id: "3"
+    class: ci
+    tags: [mutation]
+    run: '(cd forgeread && result=$(mktemp) && trap ''rm -f "$result"'' 0 && GOWORK=off go test -count=1 -v -run "^TestMirrorPartialScanKeepsStaleRows$" ./mirror/ > "$result" && grep -F -- "--- PASS: TestMirrorPartialScanKeepsStaleRows " "$result")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS. A scan failing on page 2 keeps every prior row (stale) and deletes none. A record absent only from the partial pages is not marked removed. **Mutation**: treat absence from a partial scan as deletion, and the test fails'
+  - id: "4"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd forgeread && result=$(mktemp) && trap ''rm -f "$result"'' 0 && GOWORK=off go test -count=1 -v -run "^TestMirrorPermissionLossUnavailable$" ./mirror/ > "$result" && grep -F -- "--- PASS: TestMirrorPermissionLossUnavailable " "$result")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS. After a complete scan, the source answers 403 and then repository-level 404. The scope reads `unavailable: permission`, the query answer carries that state and is never a bare empty list, and no record is deleted except as the chosen option directs (row 16 pins that option). **Mutation**: cache the refused read as an empty successful scan, and the test fails'
+  - id: "5"
+    class: ci
+    tags: [mutation]
+    run: '(cd forgeread && result=$(mktemp) && trap ''rm -f "$result"'' 0 && GOWORK=off go test -count=1 -v -run "^TestMirrorOverlapAndInventoryRepair$" ./mirror/ > "$result" && grep -F -- "--- PASS: TestMirrorOverlapAndInventoryRepair " "$result")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS. A record updated inside the overlap window between two polls is caught by the second poll. A record closed without an update event is reconciled by the bounded full inventory. A record missing from a complete inventory reads `not-in-inventory`, not closed. **Mutation**: drop the overlap window, and the straddling update is missed and the test fails'
+  - id: "6"
+    class: ci
+    tags: [mutation]
+    run: '(cd forgeread && result=$(mktemp) && trap ''rm -f "$result"'' 0 && GOWORK=off go test -count=1 -v -run "^TestMirrorRefreshCoalescesNoStorm$" ./mirror/ > "$result" && grep -F -- "--- PASS: TestMirrorRefreshCoalescesNoStorm " "$result")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS. 50 concurrent refresh requests for one scope cause exactly one provider read. With the provider down, every caller receives stale with `unavailable: transport`, and the fake records no second scan inside the backoff. **Mutation**: remove coalescing, and the recorded read count exceeds 1 and the test fails. A healthy cold or insufficient kernel query is fulfilled through the injected refresh port and fake source, with no second source path; source failure is cached during bounded cooldown with no extra provider requests, fake-clock expiry admits one coalesced retry and recovery clears the failure. Disabled read-through, disabled cooldown or failure-as-empty mutations fail. A partial/truncated native read with nil error remains an unfulfilled query, retains prior LastComplete/zero incomplete ObservedUpTo and kernel Partial backoff; only coverage-sufficient recovery clears failure. Per-caller admission/fairness and request-id refusal are separately pinned by /40 row 1, /42 row 4 and /45 row 2; this network-free command proves only the injected kernel refresh/backoff behavior.'
+  - id: "7"
+    class: ci
+    tags: [flow, mutation, risk-bearing]
+    run: '(cd workflow && result=$(mktemp) && trap ''rm -f "$result"'' 0 && GOWORK=off go test -count=1 -v -run "^TestMirrorStoreConformancePostgres$" ./store/... > "$result" && grep -F -- "--- PASS: TestMirrorStoreConformancePostgres " "$result")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS (a skip for a missing harness prints no PASS and fails the row). `mirrortest` passes against real PostgreSQL in graph-execution/19''s disposable harness: restart keeps rows and watermarks, and dropping the mirror tables and rebuilding yields `never-read` everywhere. With the library check bypassed, the store refuses a watermark advance on an incomplete scan record. **Mutation**: remove the store constraint, and the bypassed advance commits and the test fails. Unqualified retained history keeps RetainedFrom unknown even when old visible rows exist; qualified history uses the persisted coverage bound with valid stamp ordering. Mutating production derivation to use the oldest visible row instead of qualified coverage must fail this named PostgreSQL test.'
+  - id: "8"
+    class: ci
+    tags: [mutation]
+    run: '(cd forgeread && result=$(mktemp) && trap ''rm -f "$result"'' 0 && GOWORK=off go test -count=1 -v -run "^TestMirrorConditionalRefresh$" ./... > "$result" && grep -F -- "--- PASS: TestMirrorConditionalRefresh " "$result")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS. A not-modified answer refreshes only that scope''s last-complete time, with rows unchanged. A source without validators reads in full and records `conditional: unsupported`. A not-modified answer to a partial earlier scan does not promote it to complete. **Mutation**: let not-modified promote a partial scope, and the test fails'
+  - id: "9"
+    class: ci
+    tags: [flow, mutation, risk-bearing]
+    run: '(cd tools/desk && result=$(mktemp) && trap ''rm -f "$result"'' 0 && GOWORK=off go test -count=1 -v -run "^TestMirrorSourceLowerScope$" ./internal/deskkit/ > "$result" && grep -F -- "--- PASS: TestMirrorSourceLowerScope " "$result")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS. With the mirror''s scope check bypassed, the composed source refuses a repository outside the credential''s scope before any request (zero requests recorded at the fake), and an in-scope control repository reads. Both provider fixtures give the same mirror records through the adapters and through deskkit''s delegating methods. The real query composition receives authenticated B plus request input claiming A; it supplies B to the mirror and returns permission refusal for A''s scope, while authenticated A is a positive control. **Mutation**: pass the request-supplied admission through instead of deriving it from the authenticated caller, and B reads A''s rows and the test fails. **Mutation**: remove the composition''s scope check, and the request reaches the fake and the test fails. Case-variant GitHub owner/repository inputs through actual composition yield one canonical kernel scope and one admission-bound cache population. A permission hold cannot be bypassed via a differently cased alias. Mutating the production mapper to skip case canonicalization creates a second scope and fails the named test.'
+  - id: "10"
+    class: host
+    tags: [dereference, mutation]
+    run: test -d statusgen && { grep -rnE --include='*.go' --exclude='*_test.go' '"([^"]*/)?forgeread/[^"]+"' statusgen || [ $? -eq 1 ]; } | { grep -v -E '^[^:]+:[0-9]+:[[:space:]]*//' || [ $? -eq 1 ]; } | wc -l
+    expect:
+      - {kind: lines, op: contains, value: "0"}
+    text: 'output is `0`: statusgen links no subpackage of `forgeread`, `mirror` included, so this brief does not rebind forge-neutral/18. It is forge-neutral/36 row 10, unchanged. **Mutation**: a planted statusgen import of `.../forgeread/mirror` counts `1`'
+  - id: "11"
+    class: host
+    tags: [dereference, mutation]
+    run: test -d forgeread/mirror && (cd forgeread && GOWORK=off go list -deps ./mirror > "${TMPDIR:-/tmp}/b37-r11.out") && { grep -x -F -e net/http -e os/exec -e database/sql "${TMPDIR:-/tmp}/b37-r11.out" || [ $? -eq 1 ]; } | wc -l
+    expect:
+      - {kind: lines, op: contains, value: "0"}
+    text: 'output is `0`: the mirror library''s dependency closure has no HTTP client, no process launch and no database driver. Transport and persistence enter only through the source and the store. A missing package prints nothing and fails the row (it fails at authoring). **Mutation**: a mirror file importing `net/http` counts `1`'
+  - id: "12"
+    class: ci
+    tags: [mutation]
+    run: '(cd tools/desk && result=$(mktemp) && trap ''rm -f "$result"'' 0 && GOWORK=off go test -count=1 -v -run "^TestForgeSurfaceUnchangedByDeskread$" ./internal/deskkit/ > "$result" && grep -F -- "--- PASS: TestForgeSurfaceUnchangedByDeskread " "$result" && GOWORK=off go test -count=1 -v -run "^TestForgeGitlabCoverage$" ./internal/deskkit/ > "$result" && grep -F -- "--- PASS: TestForgeGitlabCoverage " "$result" && GOWORK=off go test -count=1 -v -run "^TestAmbientTokenGuardCoversForgeread$" ./internal/deskkit/ > "$result" && grep -F -- "--- PASS: TestAmbientTokenGuardCoversForgeread " "$result")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'the surface want list and the GitLab inventory reconcile with exactly the two new operations, and the ambient-token rule finds no forge-token read in `forgeread/`, `mirror` included. That rule recognises only six forge-token variable names; row 18 covers every other environment read. **Mutation**: add a third operation without an inventory row, and `TestForgeGitlabCoverage` fails. **Mutation**: a mirror file reading `GH_TOKEN` from the environment produces a finding, and `TestAmbientTokenGuardCoversForgeread` fails'
+  - id: "13"
+    class: ci
+    tags: [mutation]
+    run: cd statusgen && GOWORK=off go test ./forge -run '^TestMirrorPartialIsCouldNotCheck$' -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestMirrorPartialIsCouldNotCheck \('}
+    text: '`TestMirrorPartialIsCouldNotCheck` in statusgen/forge (planned): a read of the mirror whose coverage is partial is could-not-check, never pass; the same read with full coverage passes. **Mutation**: let the case expect pass for partial coverage, and the test fails'
+  - id: "14"
+    class: ci
+    tags: [dereference]
+    run: statusgen --consumers --root .
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the diff-aware consumers gate corroborates /37's actual integration/extension consumers against its implementing diff. Kernel/reference creation remains routed to /46; incremental-method/base-source/inventory creation remains routed to /47. Only /37 self-references edited by its integration diff flip to fixed-here; inherited contribution paths do not require duplicate creation or fabricated current-diff evidence. Out-of-scope judgments remain independently reviewed, and no prior contribution/acceptance criterion is waived.
+  - id: "15"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd forgeread && result=$(mktemp) && trap ''rm -f "$result"'' 0 && GOWORK=off go test -count=1 -v -run "^TestMirrorQueryAdmissionScope$" ./mirror/... > "$result" && grep -F -- "--- PASS: TestMirrorQueryAdmissionScope " "$result")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS. A complete scope under admission A contains a canary row; currently authorized A reads it as a positive control. Missing or invalid admission, uncovered B, and **covered-but-different B** each answer `unavailable: permission` with zero rows, never complete-empty. The library refuses before any scope-data query (spy call count zero). With the library check bypassed, the store independently returns the same typed permission refusal for those cases, not just a filtered empty list; with a permissive store double, the library still refuses. After A''s coverage is withdrawn, its next query is refused in each layer. Only authorized A querying a genuinely empty scope may receive complete-empty. This production-path case is part of `mirrortest`, including PostgreSQL under row 7. **Mutation**: remove library admission equality while retaining coverage; covered B reaches the store and the zero-call assertion fails. **Mutation**: turn the store''s nonmatching-admission refusal into a successful empty result; the bypass case fails on coverage/reason even though zero rows remain. **Mutation**: drop the store admission predicate with the library bypassed; B receives A''s canary and the test fails. **Mutation**: cache authorization at ingestion; A still reads after withdrawal and the test fails'
+  - id: "16"
+    class: ci
+    tags: [mutation]
+    run: '(cd forgeread && result=$(mktemp) && trap ''rm -f "$result"'' 0 && GOWORK=off go test -count=1 -v -run "^TestMirrorPermissionLossRetention$" ./mirror/... > "$result" && grep -F -- "--- PASS: TestMirrorPermissionLossRetention " "$result")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS. **Decision-conditional**: the worker implements only after the human decision is recorded, and the edit that records it deletes the unchosen option''s sentence and mutation from this cell. Option 1 (stale, access-checked history): after confirmed permission loss every prior row remains, marked stale and permission-lost, served only with that coverage and only through row 15''s query-time admission check; rows past the configured history window are gone. Option 2 (purge to tombstones): after confirmed permission loss, a scan of every stored field of the scope finds none of the fixture''s private canary strings (titles, bodies, labels, review text), while identities, the coverage gap and the loss time remain. The case is part of `mirrortest`, so it also runs against PostgreSQL under row 7. **Mutation (option 1)**: serve stale rows without the admission check, and the test fails. **Mutation (option 2)**: make the purge a no-op, and a canary is found and the test fails An oversized/truncated 404 with only status classification is an unqualified failure: within the fixture retention window it preserves private canaries and cannot authorize purge or prove authoritative absence. A separately qualified repository-permission-loss positive control still applies the selected policy; status-alone-to-purge mutation fails.'
+  - id: "17"
+    class: host
+    tags: [mutation]
+    run: test -f forgeread/go.mod && { grep -n -w -e require -e replace forgeread/go.mod || [ $? -eq 1 ]; } | wc -l
+    expect:
+      - {kind: lines, op: contains, value: "0"}
+    text: 'output is `0`: `forgeread` keeps no module dependency, so no subpackage can import `statusgen/domain` or a `workflow` package, and no forgeread-to-statusgen require cycle can form. The graph-execution/28 mapping stays in `workflow`. Passes at authoring as an invariant guard. **Mutation**: a planted `require github.com/medici-finance/assay/statusgen v0.0.0` line counts `1`'
+  - id: "18"
+    class: ci
+    tags: [mutation]
+    run: GOWORK=off GOPROXY=off GOTOOLCHAIN=local go run tools/forge-import-check/check_env_imports.go forgeread/mirror
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'and output `0`: the shared source-only checker parses every non-test Go file below the target and decodes each import path with `strconv.Unquote`. No decoded `os` or `syscall` import is allowed, including raw, escaped, plain, aliased and dot imports. Build-constrained files are scanned regardless of the current platform; `*_test.go` files remain excluded. Missing/empty targets, parse/decode/walk errors and symbolic links fail closed with no clean count. It fails at authoring because the target package is absent. The companion `check_env_imports_test.go` compiles synthetic raw/escaped imports offline without calling their environment-read functions, then runs both rows'' exact commands; ordinary aliases, build-tagged files, excluded tests and clean imports remain controls. **Mutation**: use the former literal matcher or stop decoding import literals; compiler-valid raw/escaped `os` and `syscall` plants evade rejection and the fixture test fails. **Mutation**: plant any of those imports in shipped `mirror` source; the row reports a nonzero count and exit status'
+  - id: "19"
+    class: ci
+    tags: [mutation]
+    run: '(cd workflow && result=$(mktemp) && trap ''rm -f "$result"'' 0 && GOWORK=off go test -count=1 -v -run "^TestMirrorCoverageFactMapping$" ./store/... > "$result" && grep -F -- "--- PASS: TestMirrorCoverageFactMapping " "$result")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS. Every mirror coverage state maps to exactly one graph-execution/28 fact-completeness value, and only `complete` inside the freshness window maps to present: `never-read`, `partial`, each `unavailable` reason class and a stale `complete` never do. The mapping lives in `workflow/store/`, not in `forgeread`. **Mutation**: map `partial` to present, and the test fails'
+  - id: "20"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd forgeread && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestMirrorReviewCoverage$'' ./mirror/... > "$o" && grep -F -- ''--- PASS: TestMirrorReviewCoverage '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Admitted review/issue populations preserve exact head and partial/denied/page coverage; removing a required input cannot return complete-empty or leak another admission.
+  - id: "21"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd forgeread && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestRefreshBurstScopeAndCallBudget$'' ./mirror/... > "$out" && grep -F -- ''--- PASS: TestRefreshBurstScopeAndCallBudget '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS; 50 equivalent requests share one paginated inventory, two admissions remain isolated and outage retries stay within the explicit fixture budget; global authorization sharing or per-client scan fallback fails
+  - id: "22"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd forgeread && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestMirrorPlannerReuse$'' ./... > "$o" && grep -F -- ''--- PASS: TestMirrorPlannerReuse '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. compatible prose/discrete consumers query the same mirror cutoff without new provider reads; one changed item refreshes affected scope, and partial/removal/access/expiry failures cannot yield complete idle. Competing caller pollers or hidden producer attempts fail; final refresh requests remain explicit.
+  - id: "23"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestMirrorResponseBounds$'' ./internal/deskkit/ > "$o" && grep -F -- ''--- PASS: TestMirrorResponseBounds '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Actual admitted GitHub and GitLab backend-to-source-to-mapper paths accept a useful below-bound population and an exact-bound JSON control. Every oversized control contains syntactically valid JSON, so decode failure cannot substitute for enforcing the cap. Known-length, absent/false Content-Length and chunked oversized controls, plus supported compressed expansion, refuse before native full-body accumulation/SDK decode; a counting streaming body proves no more than bound plus one sentinel byte is consumed by the guarded read. Both providers return a typed limit/could-not-check, zero successful population and zero ObservedUpTo; the assembled mirror's prior complete watermark stays unchanged. Run each real path with the upper aggregate/mapper budget bypassed so that only its native response guard can catch overflow. Independently mutate the actual GitHub and GitLab native guard composition to bypass the cap (or only trust Content-Length); the named TestMirrorResponseBounds must fail its corresponding oversized control for each bypass, while the restored production guard passes both providers. A valid JSON prefix followed by oversized whitespace must never become complete-empty. No production endpoint or deployed-capacity claim.
+  - id: F2
+    class: model
+    target: 'Do checks 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 16, 17, 18, 19 and 23 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 2: Mutation: stop after the first page while still reporting complete, and the test fails. Check 3: Mutation: treat absence from a partial scan as deletion, and the test fails. Check 4: Mutation: cache the refused read as an empty successful scan, and the test fails. Check 5: Mutation: drop the overlap window, and the straddling update is missed and the test fails. Check 6: Mutation: remove coalescing, and the recorded read count exceeds 1 and the test fails. Disabled read-through, disabled cooldown or failure-as-empty mutations fail. Check 7: Mutation: remove the store constraint, and the bypassed advance commits and the test fails. Mutating production derivation to use the oldest visible row instead of qualified coverage must fail this named PostgreSQL test. Check 8: Mutation: let not-modified promote a partial scope, and the test fails. Check 9: Mutation: pass the request-supplied admission through instead of deriving it from the authenticated caller, and B reads A''s rows and the test fails. Mutation: remove the composition''s scope check, and the request reaches the fake and the test fails. Mutating the production mapper to skip case canonicalization creates a second scope and fails the named test. Check 10: Mutation: a planted statusgen import of `.../forgeread/mirror` counts `1`. Check 11: Mutation: a mirror file importing `net/http` counts `1`. Check 12: Mutation: add a third operation without an inventory row, and `TestForgeGitlabCoverage` fails. Mutation: a mirror file reading `GH_TOKEN` from the environment produces a finding, and `TestAmbientTokenGuardCoversForgeread` fails. Check 13: Mutation: make the case expect pass for partial coverage, and the floor fails. Check 15: Mutation: remove library admission equality while retaining coverage; covered B reaches the store and the zero-call assertion fails. Mutation: turn the store''s nonmatching-admission refusal into a successful empty result; the bypass case fails on coverage/reason even though zero rows remain. Mutation: drop the store admission predicate with the library bypassed; B receives A''s canary and the test fails. Mutation: cache authorization at ingestion; A still reads after withdrawal and the test fails. Check 16: Mutation (option 1): serve stale rows without the admission check, and the test fails. Mutation (option 2): make the purge a no-op, and a canary is found and the test fails An oversized/truncated 404 with only status classification is an unqualified failure: within the fixture retention window it preserves private canaries and cannot authorize purge or prove authoritative absence. status-alone-to-purge mutation fails. Check 17: Mutation: a planted `require github.com/medici-finance/assay/statusgen v0.0.0` line counts `1`. Check 18: Mutation: use the former literal matcher or stop decoding import literals; compiler-valid raw/escaped `os` and `syscall` plants evade rejection and the fixture test fails. Mutation: plant any of those imports in shipped `mirror` source; the row reports a nonzero count and exit status. Check 19: Mutation: map `partial` to present, and the test fails. Check 23: Independently mutate the actual GitHub and GitLab native guard composition to bypass the cap (or only trust Content-Length); the named TestMirrorResponseBounds must fail its corresponding oversized control for each bypass, while the restored production guard passes both providers. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 37 — Scoped forge mirror with persisted freshness, coverage and polling repair
@@ -87,7 +275,7 @@ files:
 - `tools/desk/internal/deskkit/forge_surface_deskread_test.go`
 - `docs/streams/forge-gitlab/inventory.md`
 - `workflow/store/` (planned)
-- `statusgen/testdata/regressionfloor/`
+- `statusgen/forge/`
 - `changelog/forge-mirror-polling.md` (planned)
 
 facts (4696d598e, 2026-10-13):
@@ -434,9 +622,8 @@ existing completed batching/conditional requests are baseline, not this brief's 
    A fixture-only adapter check or /47's post-fetch aggregate accounting does not satisfy row 23;
    source and service activation stay held until both native provider paths pass it.
 
-   Add one frozen case to
-   graph-execution/29's regression
-   inventory: a partial mirror coverage assesses as could-not-check, never pass. Update
+   Add one test to
+   statusgen/forge: a partial mirror coverage assesses as could-not-check, never pass. Update
    `forgeread/README.md` and add the changelog fragment.
 
 
@@ -461,34 +648,7 @@ Named tests are implementation deliverables and fail at authoring (they do not e
 keeps a fail-first mutation and exercises the production path, not a mirror implementation. Fake
 provider transports only.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci | `cd forgeread && GOWORK=off go test -count=1 ./...` | exit 0: the whole module, root package, adapters and `mirror`, passes with no workspace file |
-| 2 | check:ci +flow +mutation | `(cd forgeread && result=$(mktemp) && trap 'rm -f "$result"' 0 && GOWORK=off go test -count=1 -v -run "^TestMirrorPaginationEveryPage$" ./mirror/ > "$result" && grep -F -- "--- PASS: TestMirrorPaginationEveryPage " "$result")` | exit 0; named PASS. Both provider fixtures serve three pages, and the scan stores all records and marks the scope `complete`. A ceiling hit yields `partial`/`truncated` with the watermark unchanged. **Mutation**: stop after the first page while still reporting complete, and the test fails. Fails at authoring (test absent) |
-| 3 | check:ci +mutation | `(cd forgeread && result=$(mktemp) && trap 'rm -f "$result"' 0 && GOWORK=off go test -count=1 -v -run "^TestMirrorPartialScanKeepsStaleRows$" ./mirror/ > "$result" && grep -F -- "--- PASS: TestMirrorPartialScanKeepsStaleRows " "$result")` | exit 0; named PASS. A scan failing on page 2 keeps every prior row (stale) and deletes none. A record absent only from the partial pages is not marked removed. **Mutation**: treat absence from a partial scan as deletion, and the test fails |
-| 4 | check:ci +flow +mutation | `(cd forgeread && result=$(mktemp) && trap 'rm -f "$result"' 0 && GOWORK=off go test -count=1 -v -run "^TestMirrorPermissionLossUnavailable$" ./mirror/ > "$result" && grep -F -- "--- PASS: TestMirrorPermissionLossUnavailable " "$result")` | exit 0; named PASS. After a complete scan, the source answers 403 and then repository-level 404. The scope reads `unavailable: permission`, the query answer carries that state and is never a bare empty list, and no record is deleted except as the chosen option directs (row 16 pins that option). **Mutation**: cache the refused read as an empty successful scan, and the test fails |
-| 5 | check:ci +mutation | `(cd forgeread && result=$(mktemp) && trap 'rm -f "$result"' 0 && GOWORK=off go test -count=1 -v -run "^TestMirrorOverlapAndInventoryRepair$" ./mirror/ > "$result" && grep -F -- "--- PASS: TestMirrorOverlapAndInventoryRepair " "$result")` | exit 0; named PASS. A record updated inside the overlap window between two polls is caught by the second poll. A record closed without an update event is reconciled by the bounded full inventory. A record missing from a complete inventory reads `not-in-inventory`, not closed. **Mutation**: drop the overlap window, and the straddling update is missed and the test fails |
-| 6 | check:ci +mutation | `(cd forgeread && result=$(mktemp) && trap 'rm -f "$result"' 0 && GOWORK=off go test -count=1 -v -run "^TestMirrorRefreshCoalescesNoStorm$" ./mirror/ > "$result" && grep -F -- "--- PASS: TestMirrorRefreshCoalescesNoStorm " "$result")` | exit 0; named PASS. 50 concurrent refresh requests for one scope cause exactly one provider read. With the provider down, every caller receives stale with `unavailable: transport`, and the fake records no second scan inside the backoff. **Mutation**: remove coalescing, and the recorded read count exceeds 1 and the test fails. A healthy cold or insufficient kernel query is fulfilled through the injected refresh port and fake source, with no second source path; source failure is cached during bounded cooldown with no extra provider requests, fake-clock expiry admits one coalesced retry and recovery clears the failure. Disabled read-through, disabled cooldown or failure-as-empty mutations fail. A partial/truncated native read with nil error remains an unfulfilled query, retains prior LastComplete/zero incomplete ObservedUpTo and kernel Partial backoff; only coverage-sufficient recovery clears failure. Per-caller admission/fairness and request-id refusal are separately pinned by /40 row 1, /42 row 4 and /45 row 2; this network-free command proves only the injected kernel refresh/backoff behavior. |
-| 7 | check:ci +flow +mutation | `(cd workflow && result=$(mktemp) && trap 'rm -f "$result"' 0 && GOWORK=off go test -count=1 -v -run "^TestMirrorStoreConformancePostgres$" ./store/... > "$result" && grep -F -- "--- PASS: TestMirrorStoreConformancePostgres " "$result")` | exit 0; named PASS (a skip for a missing harness prints no PASS and fails the row). `mirrortest` passes against real PostgreSQL in graph-execution/19's disposable harness: restart keeps rows and watermarks, and dropping the mirror tables and rebuilding yields `never-read` everywhere. With the library check bypassed, the store refuses a watermark advance on an incomplete scan record. **Mutation**: remove the store constraint, and the bypassed advance commits and the test fails. Unqualified retained history keeps RetainedFrom unknown even when old visible rows exist; qualified history uses the persisted coverage bound with valid stamp ordering. Mutating production derivation to use the oldest visible row instead of qualified coverage must fail this named PostgreSQL test. |
-| 8 | check:ci +mutation | `(cd forgeread && result=$(mktemp) && trap 'rm -f "$result"' 0 && GOWORK=off go test -count=1 -v -run "^TestMirrorConditionalRefresh$" ./... > "$result" && grep -F -- "--- PASS: TestMirrorConditionalRefresh " "$result")` | exit 0; named PASS. A not-modified answer refreshes only that scope's last-complete time, with rows unchanged. A source without validators reads in full and records `conditional: unsupported`. A not-modified answer to a partial earlier scan does not promote it to complete. **Mutation**: let not-modified promote a partial scope, and the test fails |
-| 9 | check:ci +flow +mutation | `(cd tools/desk && result=$(mktemp) && trap 'rm -f "$result"' 0 && GOWORK=off go test -count=1 -v -run "^TestMirrorSourceLowerScope$" ./internal/deskkit/ > "$result" && grep -F -- "--- PASS: TestMirrorSourceLowerScope " "$result")` | exit 0; named PASS. With the mirror's scope check bypassed, the composed source refuses a repository outside the credential's scope before any request (zero requests recorded at the fake), and an in-scope control repository reads. Both provider fixtures give the same mirror records through the adapters and through deskkit's delegating methods. The real query composition receives authenticated B plus request input claiming A; it supplies B to the mirror and returns permission refusal for A's scope, while authenticated A is a positive control. **Mutation**: pass the request-supplied admission through instead of deriving it from the authenticated caller, and B reads A's rows and the test fails. **Mutation**: remove the composition's scope check, and the request reaches the fake and the test fails. Case-variant GitHub owner/repository inputs through actual composition yield one canonical kernel scope and one admission-bound cache population. A permission hold cannot be bypassed via a differently cased alias. Mutating the production mapper to skip case canonicalization creates a second scope and fails the named test. |
-| 10 | check +dereference +mutation | `test -d statusgen && { grep -rnE --include='*.go' --exclude='*_test.go' '"([^"]*/)?forgeread/[^"]+"' statusgen \|\| [ $? -eq 1 ]; } \| { grep -v -E '^[^:]+:[0-9]+:[[:space:]]*//' \|\| [ $? -eq 1 ]; } \| wc -l` | output is `0`: statusgen links no subpackage of `forgeread`, `mirror` included, so this brief does not rebind forge-neutral/18. It is forge-neutral/36 row 10, unchanged. **Mutation**: a planted statusgen import of `.../forgeread/mirror` counts `1` |
-| 11 | check +dereference +mutation | `test -d forgeread/mirror && (cd forgeread && GOWORK=off go list -deps ./mirror > "${TMPDIR:-/tmp}/b37-r11.out") && { grep -x -F -e net/http -e os/exec -e database/sql "${TMPDIR:-/tmp}/b37-r11.out" \|\| [ $? -eq 1 ]; } \| wc -l` | output is `0`: the mirror library's dependency closure has no HTTP client, no process launch and no database driver. Transport and persistence enter only through the source and the store. A missing package prints nothing and fails the row (it fails at authoring). **Mutation**: a mirror file importing `net/http` counts `1` |
-| 12 | check:ci +mutation | `(cd tools/desk && result=$(mktemp) && trap 'rm -f "$result"' 0 && GOWORK=off go test -count=1 -v -run "^TestForgeSurfaceUnchangedByDeskread$" ./internal/deskkit/ > "$result" && grep -F -- "--- PASS: TestForgeSurfaceUnchangedByDeskread " "$result" && GOWORK=off go test -count=1 -v -run "^TestForgeGitlabCoverage$" ./internal/deskkit/ > "$result" && grep -F -- "--- PASS: TestForgeGitlabCoverage " "$result" && GOWORK=off go test -count=1 -v -run "^TestAmbientTokenGuardCoversForgeread$" ./internal/deskkit/ > "$result" && grep -F -- "--- PASS: TestAmbientTokenGuardCoversForgeread " "$result")` | exit 0: the surface want list and the GitLab inventory reconcile with exactly the two new operations, and the ambient-token rule finds no forge-token read in `forgeread/`, `mirror` included. That rule recognises only six forge-token variable names; row 18 covers every other environment read. **Mutation**: add a third operation without an inventory row, and `TestForgeGitlabCoverage` fails. **Mutation**: a mirror file reading `GH_TOKEN` from the environment produces a finding, and `TestAmbientTokenGuardCoversForgeread` fails |
-| 13 | check:ci +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestRegressionFloorOldNewAgree$" . > "$out" && grep -F -- "--- PASS: TestRegressionFloorOldNewAgree " "$out" && grep -rlF 'mirror-partial-is-could-not-check' testdata/regressionfloor/)` | exit 0: graph-execution/29's floor passes with the added frozen case, which names the mirror-partial case file. **Mutation**: make the case expect pass for partial coverage, and the floor fails |
-| 14 | check:ci +dereference | `statusgen --consumers --root .` | exit 0: the diff-aware consumers gate corroborates /37's actual integration/extension consumers against its implementing diff. Kernel/reference creation remains routed to /46; incremental-method/base-source/inventory creation remains routed to /47. Only /37 self-references edited by its integration diff flip to fixed-here; inherited contribution paths do not require duplicate creation or fabricated current-diff evidence. Out-of-scope judgments remain independently reviewed, and no prior contribution/acceptance criterion is waived. |
-| 15 | check:ci +flow +mutation | `(cd forgeread && result=$(mktemp) && trap 'rm -f "$result"' 0 && GOWORK=off go test -count=1 -v -run "^TestMirrorQueryAdmissionScope$" ./mirror/... > "$result" && grep -F -- "--- PASS: TestMirrorQueryAdmissionScope " "$result")` | exit 0; named PASS. A complete scope under admission A contains a canary row; currently authorized A reads it as a positive control. Missing or invalid admission, uncovered B, and **covered-but-different B** each answer `unavailable: permission` with zero rows, never complete-empty. The library refuses before any scope-data query (spy call count zero). With the library check bypassed, the store independently returns the same typed permission refusal for those cases, not just a filtered empty list; with a permissive store double, the library still refuses. After A's coverage is withdrawn, its next query is refused in each layer. Only authorized A querying a genuinely empty scope may receive complete-empty. This production-path case is part of `mirrortest`, including PostgreSQL under row 7. **Mutation**: remove library admission equality while retaining coverage; covered B reaches the store and the zero-call assertion fails. **Mutation**: turn the store's nonmatching-admission refusal into a successful empty result; the bypass case fails on coverage/reason even though zero rows remain. **Mutation**: drop the store admission predicate with the library bypassed; B receives A's canary and the test fails. **Mutation**: cache authorization at ingestion; A still reads after withdrawal and the test fails |
-| 16 | check:ci +mutation | `(cd forgeread && result=$(mktemp) && trap 'rm -f "$result"' 0 && GOWORK=off go test -count=1 -v -run "^TestMirrorPermissionLossRetention$" ./mirror/... > "$result" && grep -F -- "--- PASS: TestMirrorPermissionLossRetention " "$result")` | exit 0; named PASS. **Decision-conditional**: the worker implements only after the human decision is recorded, and the edit that records it deletes the unchosen option's sentence and mutation from this cell. Option 1 (stale, access-checked history): after confirmed permission loss every prior row remains, marked stale and permission-lost, served only with that coverage and only through row 15's query-time admission check; rows past the configured history window are gone. Option 2 (purge to tombstones): after confirmed permission loss, a scan of every stored field of the scope finds none of the fixture's private canary strings (titles, bodies, labels, review text), while identities, the coverage gap and the loss time remain. The case is part of `mirrortest`, so it also runs against PostgreSQL under row 7. **Mutation (option 1)**: serve stale rows without the admission check, and the test fails. **Mutation (option 2)**: make the purge a no-op, and a canary is found and the test fails An oversized/truncated 404 with only status classification is an unqualified failure: within the fixture retention window it preserves private canaries and cannot authorize purge or prove authoritative absence. A separately qualified repository-permission-loss positive control still applies the selected policy; status-alone-to-purge mutation fails. |
-| 17 | check +mutation | `test -f forgeread/go.mod && { grep -n -w -e require -e replace forgeread/go.mod \|\| [ $? -eq 1 ]; } \| wc -l` | output is `0`: `forgeread` keeps no module dependency, so no subpackage can import `statusgen/domain` or a `workflow` package, and no forgeread-to-statusgen require cycle can form. The graph-execution/28 mapping stays in `workflow`. Passes at authoring as an invariant guard. **Mutation**: a planted `require github.com/medici-finance/assay/statusgen v0.0.0` line counts `1` |
-| 18 | check:ci +mutation | `GOWORK=off GOPROXY=off GOTOOLCHAIN=local go run tools/forge-import-check/check_env_imports.go forgeread/mirror` | exit 0 and output `0`: the shared source-only checker parses every non-test Go file below the target and decodes each import path with `strconv.Unquote`. No decoded `os` or `syscall` import is allowed, including raw, escaped, plain, aliased and dot imports. Build-constrained files are scanned regardless of the current platform; `*_test.go` files remain excluded. Missing/empty targets, parse/decode/walk errors and symbolic links fail closed with no clean count. It fails at authoring because the target package is absent. The companion `check_env_imports_test.go` compiles synthetic raw/escaped imports offline without calling their environment-read functions, then runs both rows' exact commands; ordinary aliases, build-tagged files, excluded tests and clean imports remain controls. **Mutation**: use the former literal matcher or stop decoding import literals; compiler-valid raw/escaped `os` and `syscall` plants evade rejection and the fixture test fails. **Mutation**: plant any of those imports in shipped `mirror` source; the row reports a nonzero count and exit status |
-| 19 | check:ci +mutation | `(cd workflow && result=$(mktemp) && trap 'rm -f "$result"' 0 && GOWORK=off go test -count=1 -v -run "^TestMirrorCoverageFactMapping$" ./store/... > "$result" && grep -F -- "--- PASS: TestMirrorCoverageFactMapping " "$result")` | exit 0; named PASS. Every mirror coverage state maps to exactly one graph-execution/28 fact-completeness value, and only `complete` inside the freshness window maps to present: `never-read`, `partial`, each `unavailable` reason class and a stale `complete` never do. The mapping lives in `workflow/store/`, not in `forgeread`. **Mutation**: map `partial` to present, and the test fails |
-| 20 | check:ci +flow +mutation | `(cd forgeread && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestMirrorReviewCoverage$' ./mirror/... > "$o" && grep -F -- '--- PASS: TestMirrorReviewCoverage ' "$o")` | exit 0; named PASS. Admitted review/issue populations preserve exact head and partial/denied/page coverage; removing a required input cannot return complete-empty or leak another admission. |
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 21 | check:ci +flow +mutation | `(cd forgeread && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestRefreshBurstScopeAndCallBudget$' ./mirror/... > "$out" && grep -F -- '--- PASS: TestRefreshBurstScopeAndCallBudget ' "$out")` | exit 0; named PASS; 50 equivalent requests share one paginated inventory, two admissions remain isolated and outage retries stay within the explicit fixture budget; global authorization sharing or per-client scan fallback fails |
-| 22 | check:ci +flow +mutation | `(cd forgeread && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestMirrorPlannerReuse$' ./... > "$o" && grep -F -- '--- PASS: TestMirrorPlannerReuse ' "$o")` | exit 0; named PASS. compatible prose/discrete consumers query the same mirror cutoff without new provider reads; one changed item refreshes affected scope, and partial/removal/access/expiry failures cannot yield complete idle. Competing caller pollers or hidden producer attempts fail; final refresh requests remain explicit. |
-| 23 | check:ci +flow +mutation | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestMirrorResponseBounds$' ./internal/deskkit/ > "$o" && grep -F -- '--- PASS: TestMirrorResponseBounds ' "$o")` | Exit 0; named PASS. Actual admitted GitHub and GitLab backend-to-source-to-mapper paths accept a useful below-bound population and an exact-bound JSON control. Every oversized control contains syntactically valid JSON, so decode failure cannot substitute for enforcing the cap. Known-length, absent/false Content-Length and chunked oversized controls, plus supported compressed expansion, refuse before native full-body accumulation/SDK decode; a counting streaming body proves no more than bound plus one sentinel byte is consumed by the guarded read. Both providers return a typed limit/could-not-check, zero successful population and zero ObservedUpTo; the assembled mirror's prior complete watermark stays unchanged. Run each real path with the upper aggregate/mapper budget bypassed so that only its native response guard can catch overflow. Independently mutate the actual GitHub and GitLab native guard composition to bypass the cap (or only trust Content-Length); the named TestMirrorResponseBounds must fail its corresponding oversized control for each bypass, while the restored production guard passes both providers. A valid JSON prefix followed by oversized whitespace must never become complete-empty. No production endpoint or deployed-capacity claim. |
 
 ## Pre-mortem
 

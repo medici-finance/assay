@@ -39,6 +39,9 @@ printf '[user]\n\tname = Example Operator\n\temail = operator@example.invalid\n'
 export GIT_CONFIG_NOSYSTEM=1
 export ASSAY_CONFIG_HOME="$T/operator-config"; mkdir -p "$ASSAY_CONFIG_HOME"
 export CELLS_ROOT="$T/cells"; mkdir -p "$CELLS_ROOT"
+# `desk` refuses a config directory that does not exist, before it reads a stream root. Without a
+# fixture one the boot rows below ran only where the calling shell carried CLAUDE_CONFIG_DIR.
+export CLAUDE_CONFIG_DIR="$T/claude-config"; mkdir -p "$CLAUDE_CONFIG_DIR"
 git(){ command git -c user.name=x -c user.email=x@example.invalid "$@"; }
 
 # ---------------------------------------------------------------- fixtures
@@ -88,6 +91,9 @@ export DESK_TOOLS_BIN="$T/bin"
 # (desk-containers/10) and an interpreter prefix only works for the shell one. The oracle has a
 # shebang and is executable, so dropping the prefix changes nothing for it.
 run_check(){ env DESK_TOOLS_BIN="$T/bin" "$CELLCTL" check tcell 2>&1; }
+# boot [VAR=value ...]: one desk boot. The claude stub writes $T/launched, and every boot row
+# requires it: a boot refused early leaves the root alone too, and must not read as a pass.
+boot(){ rm -f "$T/launched"; env DESK_TOOLS_BIN="$T/bin" "$@" "$CELLCTL" desk tcell the-desk </dev/null >/dev/null 2>&1 || true; }
 
 # ---------------------------------------------------------------- deskd gating
 out="$(run_check || true)"; rc=0; run_check >/dev/null 2>&1 || rc=$?
@@ -118,12 +124,14 @@ assert 'behind root is reported as a warn row naming the gap' \
 assert 'a behind root does NOT fail check (warn is non-fatal)' '[[ "$rc" == "0" ]]'
 
 # ---------------------------------------------------------------- boot: default leaves roots alone
-env DESK_TOOLS_BIN="$T/bin" "$CELLCTL" desk tcell the-desk >/dev/null 2>&1 || true
+boot
+assert 'the default boot reaches the harness launch' '[[ -s "$T/launched" ]]'
 assert 'without CELL_FF_ROOTS the root is NOT moved' \
   '[[ "$(git -C "$T/root" rev-parse HEAD)" == "$BASE" ]]'
 
 # ---------------------------------------------------------------- boot: opt-in fast-forwards
-env DESK_TOOLS_BIN="$T/bin" CELL_FF_ROOTS=1 "$CELLCTL" desk tcell the-desk >/dev/null 2>&1 || true
+boot CELL_FF_ROOTS=1
+assert 'the CELL_FF_ROOTS=1 boot reaches the harness launch' '[[ -s "$T/launched" ]]'
 assert 'CELL_FF_ROOTS=1 fast-forwards the clean, 0-ahead root' \
   '[[ "$(git -C "$T/root" rev-parse HEAD)" == "$AHEADSHA" ]]'
 assert 'the root is current after the ff, so check reports it ok' \
@@ -134,7 +142,8 @@ echo "local edit" >> "$T/root/docs/streams/README.md"
 before="$(git -C "$T/root" rev-parse HEAD)"
 echo "third" > "$T/pusher/docs/streams/THIRD.md"
 git -C "$T/pusher" add -A && git -C "$T/pusher" commit -q -m third && git -C "$T/pusher" push -q origin main
-env DESK_TOOLS_BIN="$T/bin" CELL_FF_ROOTS=1 "$CELLCTL" desk tcell the-desk >/dev/null 2>&1 || true
+boot CELL_FF_ROOTS=1
+assert 'the boot over a DIRTY root reaches the harness launch' '[[ -s "$T/launched" ]]'
 assert 'a DIRTY root is never fast-forwarded, even with CELL_FF_ROOTS=1' \
   '[[ "$(git -C "$T/root" rev-parse HEAD)" == "$before" ]]'
 git -C "$T/root" checkout -q -- docs/streams/README.md
@@ -143,9 +152,10 @@ git -C "$T/root" merge -q --ff-only origin/main
 echo "mine" > "$T/root/docs/streams/MINE.md"
 git -C "$T/root" add -A && git -C "$T/root" commit -q -m mine
 ahead_sha="$(git -C "$T/root" rev-parse HEAD)"
-env DESK_TOOLS_BIN="$T/bin" CELL_FF_ROOTS=1 "$CELLCTL" desk tcell the-desk >/dev/null 2>&1 || true
+boot CELL_FF_ROOTS=1
+assert 'the boot over an AHEAD root reaches the harness launch' '[[ -s "$T/launched" ]]'
 assert 'an AHEAD root is never moved, even with CELL_FF_ROOTS=1' \
   '[[ "$(git -C "$T/root" rev-parse HEAD)" == "$ahead_sha" ]]'
 
 echo
-if [[ "$fails" == "0" ]]; then echo "root-drift.test.sh: all assertions passed"; else echo "root-drift.test.sh: $fails FAILED"; exit 1; fi
+if [[ "$fails" == "0" ]]; then echo "root-drift.test.sh: OK"; else echo "root-drift.test.sh: $fails FAILED"; exit 1; fi

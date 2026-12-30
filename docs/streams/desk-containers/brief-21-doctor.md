@@ -33,6 +33,84 @@ consumers:
   - "tools/desk/cmd/cellctl (new doctor verb): follow-up desk-containers/21 (this brief)"
   - "docs/cellctl.md: follow-up desk-containers/21 (this brief)"
   - "the console cockpit (a doctor panel rendering findings and showing fix plans (read/plan-only)): out-of-scope (the console cockpit lives in a separate repository; follow-up PR there)"
+files:
+    - tools/desk/cmd/cellctl/doctor.go
+    - tools/desk/cmd/cellctl/cobra.go
+    - docs/cellctl.md
+    - changelog/desk-containers-21-doctor.md
+    - tools/desk/cmd/cellctl/doctor_test.go
+checks:
+  - id: "1"
+    class: host
+    run: go -C tools/desk test ./cmd/cellctl/ -run 'TestDoctorFindings' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS'}
+    text: one fixture per finding code produces that code and its evidence
+  - id: "2"
+    class: host
+    run: go -C tools/desk test ./cmd/cellctl/ -run 'TestDoctorNeverTouchesAlive' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS'}
+    text: an alive or could-not-check record is reported but absent from the fix plan; a mutant that plans a fix for it fails
+  - id: "3"
+    class: host
+    run: go -C tools/desk test ./cmd/cellctl/ -run 'TestDoctorApplyRestale' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS'}
+    text: a record that comes alive between `--plan` and `--apply` makes the apply refuse `plan-stale`
+  - id: 4b
+    class: host
+    run: go -C tools/desk test ./cmd/cellctl/ -run 'TestBareDoctorChangesNothing' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS'}
+    text: bare `doctor` on a pseudo-terminal, with every finding fixable, changes nothing and writes no plan (file-tree, `run/plans/` and process-table snapshots unchanged), and prints no plan id; `doctor --apply` off a TTY is refused `not-interactive`
+  - id: "4"
+    class: host
+    run: go -C tools/desk test ./cmd/cellctl/ -run 'TestDoctorNonTTYReadOnly' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS'}
+    text: off a TTY, plain `doctor` writes nothing (file-tree hash unchanged)
+  - id: "5"
+    class: model
+    tags: [flow, dereference]
+    target: 'Reproduce the 2026-10-14 incident on a disposable house cell: start five stub desks, kill their windows, leave a stub background loop carrying the marker, and hold a cell lock with a stale own-cell process; then `cellctl doctor <cell>` (findings only), then `cellctl doctor <cell> --plan` for the plan id, then `cellctl doctor <cell> --apply <plan-id>` on a TTY, typing the plan''s confirm code'
+    text: |-
+      What to look at: Inject the four faults the row lists, then run `cellctl doctor <cell>`, `--plan`, and `--apply <plan-id>` with the confirm code. Pass: the findings name each injected fault; after the confirm a second `doctor` reports none; `cellctl up <cell>` starts all roles with no prompt.
+      findings name each injected fault; after the confirm, a second `doctor` reports none and `cellctl up <cell>` starts all roles with no prompt
+  - id: 6j
+    class: host
+    run: go -C tools/desk test ./cmd/cellctl/ -run 'TestDoctorEmitsCellOpV1' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS'}
+    text: '`doctor --json` output validates against `schemas/cell-op-v1.json` (planned) and stdout carries nothing else; this brief owns its verb''s adoption of the desk-containers/15 contract'
+  - id: "6"
+    class: host
+    run: statusgen --root . --lint
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: 6a
+    class: host
+    run: statusgen --root . --consumers --brief desk-containers/21
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the `consumers:` routing holds against the branch diff
+  - id: I1
+    class: host
+    tags: [flow, mutation]
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run ''^TestDoctorDeskInstances$'' > "$o" 2>&1 && grep -F -- ''--- PASS: TestDoctorDeskInstances '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestDoctorDeskInstances \('}
+    text: 'Named test executes (zero matching tests is not a pass); Stale repair intent cannot stop a replacement or resume a paused peer; pacing backoff shows the estimated work/target and freshness rather than an exact reserved-slot claim. Mutation: address repairs by role only makes the test fail.'
+    unmatched:
+      - 'What the test itself contains, which its PASS line does not show: a stale repair intent cannot stop a replacement or resume a paused peer; pacing backoff shows estimated work, target and freshness, not an exact reserved-slot claim'
+      - 'Mutation, not run by this command: address repairs by role only; the test must fail'
+  - id: F1
+    class: model
+    target: 'Does check I1 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check I1: Mutation: address repairs by role only makes the test fail. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
+  - id: F2
+    class: model
+    target: 'Does check 2 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 2: a mutant that plans a fix for it fails. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 21 — `cellctl doctor <cell>`
@@ -79,18 +157,6 @@ Read the [instance contract](../../proposals/non-ci-architecture/30-desk-instanc
 - **Instance amendment:** Diagnose instance-specific lease/workspace/UID and desired-population drift plus partial replacement and pacing/backoff observations. Plans bind instance/generation and desired revision; never repair a paused peer by starting it, reclaim another instance or reset a role budget. Retain existing independent precondition remeasurement and plan protections.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check | `go -C tools/desk test ./cmd/cellctl/ -run 'TestDoctorFindings' -count=1 -v` | `--- PASS` — one fixture per finding code produces that code and its evidence |
-| 2 | check | `go -C tools/desk test ./cmd/cellctl/ -run 'TestDoctorNeverTouchesAlive' -count=1 -v` | `--- PASS` — an alive or could-not-check record is reported but absent from the fix plan; a mutant that plans a fix for it fails |
-| 3 | check | `go -C tools/desk test ./cmd/cellctl/ -run 'TestDoctorApplyRestale' -count=1 -v` | `--- PASS` — a record that comes alive between `--plan` and `--apply` makes the apply refuse `plan-stale` |
-| 4b | check | `go -C tools/desk test ./cmd/cellctl/ -run 'TestBareDoctorChangesNothing' -count=1 -v` | `--- PASS` — bare `doctor` on a pseudo-terminal, with every finding fixable, changes nothing and writes no plan (file-tree, `run/plans/` and process-table snapshots unchanged), and prints no plan id; `doctor --apply` off a TTY is refused `not-interactive` |
-| 4 | check | `go -C tools/desk test ./cmd/cellctl/ -run 'TestDoctorNonTTYReadOnly' -count=1 -v` | `--- PASS` — off a TTY, plain `doctor` writes nothing (file-tree hash unchanged) |
-| 5 | gate:model +flow +dereference | Reproduce the 2026-10-14 incident on a disposable house cell: start five stub desks, kill their windows, leave a stub background loop carrying the marker, and hold a cell lock with a stale own-cell process; then `cellctl doctor <cell>` (findings only), then `cellctl doctor <cell> --plan` for the plan id, then `cellctl doctor <cell> --apply <plan-id>` on a TTY, typing the plan's confirm code | findings name each injected fault; after the confirm, a second `doctor` reports none and `cellctl up <cell>` starts all roles with no prompt |
-| 6j | check | `go -C tools/desk test ./cmd/cellctl/ -run 'TestDoctorEmitsCellOpV1' -count=1 -v` | `--- PASS` — `doctor --json` output validates against `schemas/cell-op-v1.json` (planned) and stdout carries nothing else; this brief owns its verb's adoption of the desk-containers/15 contract |
-| 6 | check | `statusgen --root . --lint` | exit 0 |
-| 6a | check | `statusgen --root . --consumers --brief desk-containers/21` | exit 0 — the `consumers:` routing holds against the branch diff |
-| I1 | check +flow +mutation | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestDoctorDeskInstances$' > "$o" 2>&1 && grep -F -- '--- PASS: TestDoctorDeskInstances ' "$o")` | Named test executes (zero matching tests is not a pass); Stale repair intent cannot stop a replacement or resume a paused peer; pacing backoff shows the estimated work/target and freshness rather than an exact reserved-slot claim. Mutation: address repairs by role only makes the test fail. |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item

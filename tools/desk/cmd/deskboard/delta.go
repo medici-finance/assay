@@ -40,6 +40,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -76,6 +77,9 @@ type deltaSet struct {
 	Actionable      int
 	ActionableLabel string
 	RepoSet         []string
+	// NotSeenWhole names the repos of RepoSet whose rows may be missing from Items although they
+	// still exist. A row of theirs that is absent now is could-not-check, never removed (#6041).
+	NotSeenWhole []string
 }
 
 // actionableLabel returns the third-segment label, defaulting to "actionable" so an
@@ -122,6 +126,11 @@ type deltaResult struct {
 	// best-effort; the snapshot only stores IDs+signatures, so removed rows render as
 	// their ID, not a full display line)
 	changed []deltaItem // in both, signature differs
+
+	// kept are rows of the prior snapshot that this run cannot judge, by ID, because their repo is
+	// in unchecked: neither here nor gone. The next snapshot carries them on as they were.
+	kept      map[string]string
+	unchecked []string
 }
 
 // hasDelta reports whether any row changed.
@@ -226,7 +235,7 @@ func saveSnapshot(path string, snap snapshot) error {
 // result mirrors the snapshot assessment: on first-run/reset the added/removed/
 // changed lists are EMPTY (the caller prints full output, not a misleading diff).
 func diffSets(cur deltaSet, prev snapshot, assessment snapshotAssessment) deltaResult {
-	res := deltaResult{assessment: assessment}
+	res := deltaResult{assessment: assessment, kept: map[string]string{}, unchecked: cur.NotSeenWhole}
 	if assessment != snapOK {
 		return res // no meaningful diff against a baseline we could not trust
 	}
@@ -241,10 +250,15 @@ func diffSets(cur deltaSet, prev snapshot, assessment snapshotAssessment) deltaR
 			res.changed = append(res.changed, it)
 		}
 	}
-	for id := range prevSigs {
-		if !curIDs[id] {
-			res.removed = append(res.removed, deltaItem{ID: id})
+	for id, sig := range prevSigs {
+		if curIDs[id] {
+			continue
 		}
+		if repo, _, ok := splitID(id); ok && slices.Contains(cur.NotSeenWhole, repo) {
+			res.kept[id] = sig
+			continue
+		}
+		res.removed = append(res.removed, deltaItem{ID: id})
 	}
 	// Stable order for deterministic output.
 	sortDelta(res.added)
@@ -272,7 +286,25 @@ func sortDelta(s []deltaItem) {
 //	<sub>: <summary> | Δ reset | <actionable> actionable
 func quietLine(sub string, ds deltaSet, dr deltaResult) string {
 	delta := deltaSegment(dr)
-	return fmt.Sprintf("%s: %s | %s | %d %s", sub, ds.Summary, delta, ds.Actionable, ds.actionableLabel())
+	line := fmt.Sprintf("%s: %s | %s | %d %s", sub, ds.Summary, delta, ds.Actionable, ds.actionableLabel())
+	if len(dr.unchecked) > 0 {
+		line += " | could-not-check " + strings.Join(dr.unchecked, ", ")
+	}
+	return line
+}
+
+// renderUnchecked names the repos whose rows this run could not all see, on a delta that has rows
+// and on one that has none: "no change" over a repo that was not read whole says nothing of it.
+func renderUnchecked(w io.Writer, sub string, dr deltaResult) {
+	for _, repo := range dr.unchecked {
+		kept := 0
+		for id := range dr.kept {
+			if r, _, _ := splitID(id); r == repo {
+				kept++
+			}
+		}
+		_, _ = fmt.Fprintf(w, "%s: could-not-check %s — not all of its open PRs were read; %d earlier row(s) not seen now are kept, not reported as removed\n", sub, repo, kept)
+	}
 }
 
 // deltaSegment renders the Δ portion of the quiet line, omitting zero-count
@@ -404,6 +436,9 @@ func runDeltaQuiet(stdout, stderr io.Writer, sub string, rep *Report, delta, qui
 		default:
 			renderDelta(stdout, sub, dr)
 		}
+		if assessment == snapOK { // the full output says it itself
+			renderUnchecked(stdout, sub, dr)
+		}
 	}
 	// Advance the snapshot ONLY on a run that RENDERED the rows (a review
 	// finding). The baseline is "the last state the desk was SHOWN", not
@@ -426,6 +461,9 @@ func runDeltaQuiet(stdout, stderr io.Writer, sub string, rep *Report, delta, qui
 	for _, it := range ds.Items {
 		cur.Items[it.ID] = it.Signature
 	}
+	for id, sig := range dr.kept {
+		cur.Items[id] = sig
+	}
 	if werr := saveSnapshot(path, cur); werr != nil {
 		fmt.Fprintf(stderr, "deskboard: WARNING could not write %s snapshot: %v\n", sub, werr)
 	}
@@ -441,6 +479,13 @@ func deltaAuditDetail(dr deltaResult) string {
 	case snapReset:
 		return " delta=reset"
 	default:
-		return fmt.Sprintf(" delta=+%d~%d-%d", len(dr.added), len(dr.changed), len(dr.removed))
+		return fmt.Sprintf(" delta=+%d~%d-%d", len(dr.added), len(dr.changed), len(dr.removed)) + keptDetail(dr)
 	}
+}
+
+func keptDetail(dr deltaResult) string {
+	if len(dr.kept) == 0 {
+		return ""
+	}
+	return fmt.Sprintf(" kept=%d", len(dr.kept))
 }

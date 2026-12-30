@@ -46,6 +46,126 @@ consumers:
   - "docs/proposals/non-ci-architecture/21-cell-operator-surface.md: follow-up desk-containers/45 (this brief: its two gc table rows)"
   - "the desk supervisor that will call the form: follow-up desk-containers/46 (the schedule)"
   - "the console cockpit, which reads cell-op-v1 results: out-of-scope (separate repository; the new reason value needs a follow-up there)"
+files:
+    - spec/cell-op-v1.md
+    - schemas/cell-op-v1.json
+    - tools/desk/cmd/cellctl/gc.go
+    - tools/desk/cmd/cellctl/cobra.go
+    - tools/desk/cmd/cellctl/cellop_cli.go
+    - tools/desk/cmd/cellctl/consent_flag_test.go
+    - tools/desk/cmd/cellctl/maintain.go
+    - tools/desk/cmd/cellctl/maintain_test.go
+    - tools/desk/internal/cellop/
+    - tools/desk/cmd/deskwt/prune.go
+    - tools/desk/cmd/deskwt/claimfree.go
+    - tools/desk/cmd/deskwt/admissionhold.go
+    - docs/cellctl.md
+    - docs/cellctl-cli-reference.md
+    - docs/cellctl-machine-seam.md
+    - docs/proposals/non-ci-architecture/21-cell-operator-surface.md
+    - docs/streams/decisions/DR-desk-containers-45.md
+    - changelog/cellctl-gc-maintain.md
+checks:
+  - id: "1"
+    class: host
+    tags: [flow, risk-bearing]
+    env: tree
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run ''^TestMaintainFlow$'' > "$o" 2>&1 && grep -F -- ''--- PASS: TestMaintainFlow '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestMaintainFlow \('}
+    text: Named PASS (planned). The test builds the binary and runs it with no terminal and no marker on a fixture cell that holds a finished and a live scratch task, an over-budget cache, and a merged and a dirty worktree. The finished task and the merged worktree are gone. The live task and the dirty worktree remain. Standard output validates against the schema, with one action per target.
+    unmatched:
+      - 'Only inside the test, which its PASS line does not show: the built binary runs with no terminal and no marker on the fixture cell; the finished task and the merged worktree are gone, the live task and the dirty worktree remain; standard output validates against the schema with one action for each target.'
+      - The implementer creates TestMaintainFlow under this name; it is not in the tree today.
+  - id: "2"
+    class: host
+    env: tree
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run ''^TestMaintainRefusals$'' > "$o" 2>&1 && grep -F -- ''--- PASS: TestMaintainRefusals '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestMaintainRefusals \('}
+    text: 'Named PASS (planned). Each case removes nothing and names its reason: each of the three desk markers alone; each stop-flag path; an unreadable stop flag; no role; `--maintain` with `--plan`, `--run` or `--apply`; a cell name that is not this cell. `--run` off a terminal still refuses `not-interactive`.'
+    unmatched:
+      - 'Only inside the test, which its PASS line does not show: each case removes nothing and names its reason: each of the three desk markers alone, each stop-flag path, an unreadable stop flag, no role, `--maintain` with `--plan`, `--run` or `--apply`, and a cell name that is not this cell; `--run` off a terminal still refuses `not-interactive`.'
+      - The implementer creates TestMaintainRefusals under this name; it is not in the tree today.
+  - id: "3"
+    class: host
+    tags: [mutation]
+    env: tree
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run ''^TestMaintainClassClosed$'' > "$o" 2>&1 && grep -F -- ''--- PASS: TestMaintainClassClosed '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestMaintainClassClosed \('}
+    text: Named PASS (planned). The real tree passes. A planted second command carrying `--maintain`, a listed command missing from the tree, and a planted widening flag on gc's form are each reported by name.
+    unmatched:
+      - 'Only inside the test, which its PASS line does not show: the real tree passes; a planted second command with `--maintain`, a listed command missing from the tree and a planted widening flag on the form of gc are each reported by name.'
+      - The implementer creates TestMaintainClassClosed under this name; it is not in the tree today.
+  - id: "4"
+    class: host
+    tags: [mutation, risk-bearing]
+    env: tree
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run ''^TestMaintainRemeasures$'' > "$o" 2>&1 && grep -F -- ''--- PASS: TestMaintainRemeasures '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestMaintainRemeasures \('}
+    text: 'Named PASS (planned). With the gate bypassed, an item that is finished when listed and becomes live before removal is kept, for a scratch task and for a worktree. The worktree cases each change one signal after prune''s first read of it: a lock is taken; the dispatch claim is taken again with no lock; a run is recorded in a worktree that had none, with its claim held; a verifier admission is recorded. Each of the lock, claim and admission reads failing at that point also keeps the worktree. Every kept worktree''s skip names its signal. A control worktree with no change is removed.'
+    unmatched:
+      - 'Only inside the test, which its PASS line does not show: with the gate bypassed, a scratch task and a worktree that become live before removal are kept; each worktree case changes one signal after the first read (a lock, the claim taken again, a run recorded with its claim, a verifier admission); a failed read of the lock, the claim or the admission also keeps it; every skip names its signal; the unchanged control is removed.'
+      - The implementer creates TestMaintainRemeasures under this name; it is not in the tree today.
+  - id: "5"
+    class: host
+    env: tree
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run ''^TestMaintainPartialFailure$'' > "$o" 2>&1 && grep -F -- ''--- PASS: TestMaintainPartialFailure '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestMaintainPartialFailure \('}
+    text: Named PASS (planned). A failing `deskwt` leaves the other targets run and the outcome `partial`. The same holds when the first target is the one that fails. A prune that stood aside for another sweep is `not-run`, and the outcome stays `ok` when nothing failed. When every target fails the outcome is `failed`. The recorded child call carries the role, on `--maintain` and on `--run`.
+    unmatched:
+      - 'Only inside the test, which its PASS line does not show: a failing `deskwt` leaves the other targets run and the outcome `partial`, also when the first target fails; a prune that stood aside is `not-run` and the outcome stays `ok`; when every target fails the outcome is `failed`; the recorded child call carries the role on `--maintain` and on `--run`.'
+      - The implementer creates TestMaintainPartialFailure under this name; it is not in the tree today.
+  - id: "6"
+    class: host
+    tags: [dereference]
+    env: tree
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run ''^TestMaintainSpecMatches$'' > "$o" 2>&1 && grep -F -- ''--- PASS: TestMaintainSpecMatches '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestMaintainSpecMatches \('}
+    text: Named PASS (planned). The table in the spec's Maintenance class section equals the code's list, and the reason enum in the schema, the reasons listed in the spec's §2 and the reasons the code can emit are the same set. A planted extra table row fails, and so does a reason removed from §2 alone.
+    unmatched:
+      - 'Only inside the test, which its PASS line does not show: the table of the spec equals the list in the code; the reasons in the schema, in section 2 of the spec and in the code are the same set; a planted extra table row fails, and so does a reason removed from section 2 alone.'
+      - The implementer creates TestMaintainSpecMatches under this name; it is not in the tree today.
+  - id: "7"
+    class: host
+    env: tree
+    run: 'grep -nH -F -- ''--maintain'' spec/cell-op-v1.md && grep -nH -F -- ''--maintain'' docs/cellctl.md && grep -nH -F -- ''--maintain'' docs/cellctl-cli-reference.md && grep -nH -F -- ''--maintain'' docs/cellctl-machine-seam.md && grep -nH -F -- ''--maintain'' docs/proposals/non-ci-architecture/21-cell-operator-surface.md && grep -E ''^ruling: "https://github.com/medici-finance/assay/issues/[0-9]+#issuecomment-[0-9]+"$'' docs/streams/decisions/DR-desk-containers-45.md'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^spec/cell-op-v1\.md:[0-9]+:.*--maintain'}
+      - {kind: stdout, op: regex, value: '(?m)^docs/cellctl\.md:[0-9]+:.*--maintain'}
+      - {kind: stdout, op: regex, value: '(?m)^docs/cellctl-cli-reference\.md:[0-9]+:.*--maintain'}
+      - {kind: stdout, op: regex, value: '(?m)^docs/cellctl-machine-seam\.md:[0-9]+:.*--maintain'}
+      - {kind: stdout, op: regex, value: '(?m)^docs/proposals/non-ci-architecture/21-cell-operator-surface\.md:[0-9]+:.*--maintain'}
+      - {kind: stdout, op: regex, value: '(?m)^ruling: "https://github\.com/medici-finance/assay/issues/[0-9]+#issuecomment-[0-9]+"$'}
+    text: 'Every grep matches: each of the five documents names the form, and the decision record carries its `ruling:` line. On base none of them names the form, so the first grep fails.'
+    unmatched:
+      - 'That the linked comment is the ruling of the driver: the reviewer opens it.'
+  - id: "8"
+    class: host
+    env: tree
+    run: grep -n -F 'Maintenance class' spec/cell-op-v1.md && statusgen --root . --consumers --brief desk-containers/45 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^[0-9]+:.*Maintenance class'}
+      - {kind: stdout, op: regex, value: '(?m)^summary: 10 corroborated, 0 disproved, 1 unchecked\b'}
+      - {kind: exit, op: unknown, value: "2"}
+    text: The spec section is found (red on base), and the summary reads `10 corroborated, 0 disproved, 1 unchecked`. The one UNCHECKED obligation is the `out-of-scope` console entry.
+    unmatched:
+      - 'That the one unchecked entry is the console entry marked out of scope: the reviewer confirms it.'
+  - id: F1
+    class: model
+    target: 'Do checks 3 and 6 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 3: A planted second command carrying `--maintain`, a listed command missing from the tree, and a planted widening flag on gc''s form are each reported by name. Check 6: A planted extra table row fails, and so does a reason removed from §2 alone. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 45 — An unattended maintenance class in the cell-operation contract, with cellctl gc as its only member
@@ -287,16 +407,6 @@ Default if no answer: none — blocks until answered
 Rows 1 to 7 are planned tests: each must be red on the base because the test does not exist there.
 Exit statuses inside a test are asserted by that test.
 
-| # | Class | Env | Command | Expect |
-|---|---|---|---|---|
-| 1 | check +flow | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestMaintainFlow$' > "$o" 2>&1 && grep -F -- '--- PASS: TestMaintainFlow ' "$o")` | Named PASS (planned). The test builds the binary and runs it with no terminal and no marker on a fixture cell that holds a finished and a live scratch task, an over-budget cache, and a merged and a dirty worktree. The finished task and the merged worktree are gone. The live task and the dirty worktree remain. Standard output validates against the schema, with one action per target. |
-| 2 | check | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestMaintainRefusals$' > "$o" 2>&1 && grep -F -- '--- PASS: TestMaintainRefusals ' "$o")` | Named PASS (planned). Each case removes nothing and names its reason: each of the three desk markers alone; each stop-flag path; an unreadable stop flag; no role; `--maintain` with `--plan`, `--run` or `--apply`; a cell name that is not this cell. `--run` off a terminal still refuses `not-interactive`. |
-| 3 | check +mutation | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestMaintainClassClosed$' > "$o" 2>&1 && grep -F -- '--- PASS: TestMaintainClassClosed ' "$o")` | Named PASS (planned). The real tree passes. A planted second command carrying `--maintain`, a listed command missing from the tree, and a planted widening flag on gc's form are each reported by name. |
-| 4 | check +mutation | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestMaintainRemeasures$' > "$o" 2>&1 && grep -F -- '--- PASS: TestMaintainRemeasures ' "$o")` | Named PASS (planned). With the gate bypassed, an item that is finished when listed and becomes live before removal is kept, for a scratch task and for a worktree. The worktree cases each change one signal after prune's first read of it: a lock is taken; the dispatch claim is taken again with no lock; a run is recorded in a worktree that had none, with its claim held; a verifier admission is recorded. Each of the lock, claim and admission reads failing at that point also keeps the worktree. Every kept worktree's skip names its signal. A control worktree with no change is removed. |
-| 5 | check | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestMaintainPartialFailure$' > "$o" 2>&1 && grep -F -- '--- PASS: TestMaintainPartialFailure ' "$o")` | Named PASS (planned). A failing `deskwt` leaves the other targets run and the outcome `partial`. The same holds when the first target is the one that fails. A prune that stood aside for another sweep is `not-run`, and the outcome stays `ok` when nothing failed. When every target fails the outcome is `failed`. The recorded child call carries the role, on `--maintain` and on `--run`. |
-| 6 | check +dereference | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestMaintainSpecMatches$' > "$o" 2>&1 && grep -F -- '--- PASS: TestMaintainSpecMatches ' "$o")` | Named PASS (planned). The table in the spec's Maintenance class section equals the code's list, and the reason enum in the schema, the reasons listed in the spec's §2 and the reasons the code can emit are the same set. A planted extra table row fails, and so does a reason removed from §2 alone. |
-| 7 | check | tree | `grep -n -F -- '--maintain' spec/cell-op-v1.md && grep -n -F -- '--maintain' docs/cellctl.md && grep -n -F -- '--maintain' docs/cellctl-cli-reference.md && grep -n -F -- '--maintain' docs/cellctl-machine-seam.md && grep -n -F -- '--maintain' docs/proposals/non-ci-architecture/21-cell-operator-surface.md && grep -E '^ruling: "https://github.com/medici-finance/assay/issues/[0-9]+#issuecomment-[0-9]+"$' docs/streams/decisions/DR-desk-containers-45.md` | Every grep matches: each of the five documents names the form, and the decision record carries its `ruling:` line. On base none of them names the form, so the first grep fails. |
-| 8 | check | tree | `grep -n -F 'Maintenance class' spec/cell-op-v1.md && statusgen --root . --consumers --brief desk-containers/45 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"` | The spec section is found (red on base), and the summary reads `10 corroborated, 0 disproved, 1 unchecked`. The one UNCHECKED obligation is the `out-of-scope` console entry. |
 
 The wording of the amended spec sections, and whether the documents still imply the old rule
 somewhere, are the reviewer's to judge; no row can prove them.

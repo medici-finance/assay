@@ -74,6 +74,9 @@ no expansion boundary to get wrong.
   cascade of problems that aborts the whole board regeneration. PR refs, dates and
   sign-offs belong in the Verified/Reviewed columns. A PR whose diff contains no board-row
   change is INCOMPLETE.
+  Where the brief's stream has a `records/` folder, or the brief has `checks:` in its frontmatter,
+  the row is not yours: change none and add no record. The `Brief:` trailer is enough, and
+  statusgen records the delivery after the merge.
 
 ## 5. Lineage self-check before the PR
 

@@ -31,6 +31,50 @@ consumers:
   - "plugins/assay/scripts/pr-monitor.sh: fixed-here"
   - "plugins/assay/scripts/assay-inbox.sh: fixed-here"
   - "tools/desk/cmd/deskboard/throughput.go: fixed-here"
+files:
+    - plugins/assay/skills/pr-review-desk/SKILL.md
+    - plugins/assay/skills/the-desk/SKILL.md
+    - plugins/assay/references/desk-common.md
+    - plugins/assay/references/codex.md
+    - plugins/assay/scripts/pr-monitor.sh
+    - plugins/assay/scripts/assay-inbox.sh
+    - tools/desk/cmd/deskboard/throughput.go
+    - tools/desk/internal/deskkit/reviewcallers_test.go
+    - tools/desk/internal/deskkit/citrigger_test.go
+    - docs/review-efficiency-compatibility.md
+    - changelog/desk-tools-43.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestReviewCallerFlow$'' ./internal/deskkit/... > "$o" && grep -F -- ''--- PASS: TestReviewCallerFlow '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Fixture supervisor uses production queue/plan/preparation path plus monitor/report adapters with one observation per cutoff; no second actions/prs join, overlapping routine watch or duplicate effect occurs.
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestReviewCallerRollback$'' ./internal/deskkit/... > "$o" && grep -F -- ''--- PASS: TestReviewCallerRollback '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Supported version matrix covers old producer/new skill, new producer/old skill and rollback; incompatible schema fails explicitly. Missed completion, stale head and failed watcher cannot produce idle/ready or drop prior findings. One quarantined/degraded PR (including an external public PR) holds the complete cycle visibly; the supported compatibility recipe and recovery are qualified without dropping the PR or duplicating effects.
+  - id: "3"
+    class: ci
+    tags: [dereference]
+    run: statusgen --root . --consumers --brief desk-tools/43
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: implementation consumer routing is corroborated against the actual diff. Out-of-scope judgments remain review obligations.
+  - id: "4"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestReviewDriverParity$'' ./... > "$o" && grep -F -- ''--- PASS: TestReviewDriverParity '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. actual prose/skill recipe adapter and existing reviewloop bridge produce the same limited-slot choices, holds and exact heads. Compatible watcher/caller reuse does not recollect; incompatible scope/time and moved head refresh or refuse. A caller-local ranker or omitted monitor-health obligation fails.
+  - id: F1
+    class: model
+    target: 'Does check 4 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 4: A caller-local ranker or omitted monitor-health obligation fails. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 43 — Migrate review callers with qualified versions and rollback
@@ -163,12 +207,6 @@ Run from the public repository root; each named test is a planned deliverable an
 line is mandatory (zero selected tests is a failure). No authoring-time execution Evidence
 is asserted. Each test covers production flow plus the stated wrong-but-plausible mutation.
 
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check:ci +flow +mutation | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestReviewCallerFlow$' ./internal/deskkit/... > "$o" && grep -F -- '--- PASS: TestReviewCallerFlow ' "$o")` | exit 0; named PASS. Fixture supervisor uses production queue/plan/preparation path plus monitor/report adapters with one observation per cutoff; no second actions/prs join, overlapping routine watch or duplicate effect occurs. |
-| 2 | check:ci +flow +mutation | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestReviewCallerRollback$' ./internal/deskkit/... > "$o" && grep -F -- '--- PASS: TestReviewCallerRollback ' "$o")` | exit 0; named PASS. Supported version matrix covers old producer/new skill, new producer/old skill and rollback; incompatible schema fails explicitly. Missed completion, stale head and failed watcher cannot produce idle/ready or drop prior findings. One quarantined/degraded PR (including an external public PR) holds the complete cycle visibly; the supported compatibility recipe and recovery are qualified without dropping the PR or duplicating effects. |
-| 3 | check:ci +dereference | `statusgen --root . --consumers --brief desk-tools/43` | exit 0; implementation consumer routing is corroborated against the actual diff. Out-of-scope judgments remain review obligations. |
-| 4 | check:ci +flow +mutation | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestReviewDriverParity$' ./... > "$o" && grep -F -- '--- PASS: TestReviewDriverParity ' "$o")` | exit 0; named PASS. actual prose/skill recipe adapter and existing reviewloop bridge produce the same limited-slot choices, holds and exact heads. Compatible watcher/caller reuse does not recollect; incompatible scope/time and moved head refresh or refuse. A caller-local ranker or omitted monitor-health obligation fails. |
 
 ## Pre-mortem and detection
 

@@ -47,6 +47,189 @@ consumers:
   - "tools/desk/cmd/deskboard/admission.go: out-of-scope (pickup holds there are milestone-support/10 design work; this brief adds its recheck at pickupAdmit only)"
   - "merge-time delivery bindings: out-of-scope (not implemented; the receipt derives the delivery itself and reads a binding once one exists)"
   - "desk-containers/29 qualification journey: follow-up desk-containers/29 (consumes the receipt, holds and pickup recheck on a real profile)"
+files:
+    - statusgen/evaluation/eligibility.go
+    - statusgen/nextup.go
+    - statusgen/flow.go
+    - statusgen/drivefrontier.go
+    - statusgen/brieffile.go
+    - schemas/brief-v2.json
+    - schemas/brief-v3.json
+    - schemas/brief-v4.json
+    - statusgen/evidenceactor.go
+    - statusgen/evidenceattr/
+    - statusgen/transcribeverdict.go
+    - statusgen/autoflip.go
+    - statusgen/deliveryfiles.go
+    - statusgen/briefdelivery.go
+    - statusgen/consumerreceipt/
+    - tools/desk/cmd/deskdispatch/pickup.go
+    - spec/brief-v1.md
+    - docs/lifecycle.md
+    - docs/dependency-graph-design.md
+    - docs/contracts.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd statusgen && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestConsumerReceiptDerive$'' ./... > "$o" && grep -q -- ''--- PASS: TestConsumerReceiptDerive'' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    waits: The receipt of a handoff no longer states the parent of the landed commit.
+    text: A fixture repository with a merge commit yields one receipt naming the landing commit, its first parent, the delivering PR and the contract result with its source. Comparing the landing commit without its first parent makes the test fail.
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: cd statusgen && GOWORK=off go test ./board ./tree ./gate -run '^(TestHandoff|TestHandoffRunOnGitLab|TestHandoffOfWorkThatStands|TestOnlyAPassThatCounts|TestSinceLanding|TestPassIsBoundToCheckAndCode|TestNobodyVerifiesTheirOwnWork|TestOnlyAVerifierOrAPersonMayRun|TestHistoryIsAppendOnly|TestAForgeThatSignsNothing|TestARunWithoutWhatDoesNotCount|TestARowIsJudgedByWhoWroteIt)$' -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestHandoff \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestHandoffRunOnGitLab \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestHandoffOfWorkThatStands \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestOnlyAPassThatCounts \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestSinceLanding \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPassIsBoundToCheckAndCode \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestNobodyVerifiesTheirOwnWork \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestOnlyAVerifierOrAPersonMayRun \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestHistoryIsAppendOnly \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestAForgeThatSignsNothing \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestHandoff/not_landed \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestHandoff/landed,_contract_not_run \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestHandoff/run_is_older_than_the_landing \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestHandoff/contract_failed \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestHandoff/contract_passed \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestPassIsBoundToCheckAndCode/code_from_before_the_delivery \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestPassIsBoundToCheckAndCode/code_that_never_landed \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestPassIsBoundToCheckAndCode/an_unnamed_commit \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestPassIsBoundToCheckAndCode/a_dirty_tree \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestPassIsBoundToCheckAndCode/the_delivery_before_the_latest \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestNobodyVerifiesTheirOwnWork/plainly \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestNobodyVerifiesTheirOwnWork/under_the_verifier''s_name \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestNobodyVerifiesTheirOwnWork/under_a_name_with_no_id \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestNobodyVerifiesTheirOwnWork/from_a_commit_whose_author_has_no_id \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestOnlyAVerifierOrAPersonMayRun/with_the_verifier''s_name \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestOnlyAVerifierOrAPersonMayRun/another_role \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestOnlyAVerifierOrAPersonMayRun/mapped_by_login_only \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestHistoryIsAppendOnly/turn_it_into_a_pass \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestAForgeThatSignsNothing/nobody_says_so \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestARunWithoutWhatDoesNotCount \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestARowIsJudgedByWhoWroteIt \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestPassIsBoundToCheckAndCode/a_short_hash \('}
+    text: 'Each case yields one hold code and its owner: no delivery, a partial delivery, no contract Evidence row, a contract row recorded by a non-verifier identity or against another commit, a row whose commit claims the verifier''s login without its pinned numeric id, a row whose `Runner` SHA carries `+dirty` or `+unknown`, a verifier-owned Evidence section with a contract row added by the implementer, a contract row at the landing commit later rewritten to another subject, a same-name check run from another App on the landing commit offered as the result, contract failed, producer version bumped, delivery reverted, later delivery, other consumer. An unreadable forge yields could-not-check with its reason. A roster verifier entry without a numeric id, or a GitLab verifier, yields could-not-check with the reason `verifier-not-id-pinned`, never a receipt. An unrelated pending release check on the producer leaves the consumer admitted. Accepting any consumer id, a contract result from any identity, a section-level actor match in place of the row''s own lines, or a LOGIN-ONLY match makes the test fail.'
+    unmatched:
+      - 'That a check run of the same name by another app, or an open check of a release, changes nothing: the new statusgen reads no such check runs for a handoff.'
+      - 'That a run on `<commit>+unknown` doesn''t count: only `+dirty` and a run without a commit are tested; both go the same way as any commit that isn''t in the history.'
+  - id: "3"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd statusgen && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestEligibilityHandoffEdge$'' ./... > "$o" && grep -q -- ''--- PASS: TestEligibilityHandoffEdge'' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    waits: No test shows that a drive gives the same answer about a handoff as the board, and the report that the rest of the check is about was dropped.
+    text: An edge without a handoff still waits for verified. An edge with a valid receipt observation is satisfied, and the flow and frontier readers agree. With no observation the edge is could-not-check with reason `receipt-unavailable-offline` and unsatisfied. A second unsatisfied edge, a `gates:` entry or an undecided human gate still hold the consumer. Letting a receipt satisfy a release gate makes the test fail.
+  - id: "4"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestPickupRechecksReceipt$'' ./cmd/deskdispatch/ > "$o" && grep -q -- ''--- PASS: TestPickupRechecksReceipt'' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'A replay runs in order: waiting, receipt, pickup, first consumer test against the landing commit. A receipt made stale between snapshot and pickup, or one naming another consumer, holds pickup with no claim. A receipt, digest or contract result supplied in the dispatch request is ignored: with no valid derived receipt, pickup holds. Skipping the recheck, or trusting a supplied digest, makes the test fail.'
+  - id: "5"
+    class: ci
+    tags: [flow, dereference]
+    run: '(cd statusgen && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestBoardDeliveryWaits$'' ./... > "$o" && grep -q -- ''--- PASS: TestBoardDeliveryWaits'' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    waits: The board lists only handoffs that still wait, not the accepted ones with their receipt.
+    text: The golden STATUS.md shows each waiting consumer with either the receipt digest and landing commit or the hold code and owner. A tree without `handoffs:` renders byte-identically to the pre-change golden.
+  - id: "6"
+    class: host
+    tags: [flow]
+    run: test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && statusgen --root . --consumers --brief graph-execution/45 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: only for the named landed delivery and its first parent; every fixed-here entry is touched by the delivery and every follow-up names an existing brief; record exact corroborated/disproved/unchecked counts, 0 disproved
+  - id: "7"
+    class: ci
+    tags: [flow, mutation]
+    run: |-
+      d=$(mktemp -d) || exit 1; trap 'rm -rf "$d"' 0
+      (cd statusgen && GOWORK=off go build -o "$d/sg" .) || exit 1
+      s="$d/r/docs/streams"; mkdir -p "$d/h/.config/assay" "$s/hx/records/01" "$d/r/web" && : > "$s/hx/records/01/import.jsonl" || exit 1
+      (umask 077; printf '%s\n' ASSAY_BLESS_LOGIN=ada:20 ASSAY_TRUSTED_LOGINS=ada:20 > "$d/h/.config/assay/roster.env")
+      export HOME="$d/h" GIT_CONFIG_NOSYSTEM=1
+      echo '# Spec' > "$d/r/docs/spec.md"
+      printf '%s\n' 'schema: graph-repos-v1' 'cell: acme' 'repos:' '  app: {cell: acme, repo: acme/app}' > "$s/graph-repos.yaml"
+      printf '%s\n' --- 'stream: hx' 'title: Made up' 'serves: app' 'status: active' 'priority: P1' 'repo: acme/app' 'board: generated' --- '# Made up' '' '<!-- statusgen:briefs:begin -->' '<!-- statusgen:briefs:end -->' > "$s/hx/README.md"
+      g() { git -C "$d/r" add -A && git -C "$d/r" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -qm "$1"; }
+      page() {
+        case $2 in brief-v1) n="hx/$1"; more=;; brief-v4) n="acme:app:hx:b-$1"; more="id: 0b8f2f0e-6f0e-4b52-9a56-0f6f3b1c2d$1
+      version: 1
+      reader-requirements: {schema: reader-requirements-v1, required: [{operation: syntax, schemas: [brief-v4], semantics: []}]}";; *) n="acme:app:hx:$1"; more=;; esac
+        cat > "$s/hx/brief-$1-x.md" <<B
+      ---
+      schema: $2
+      brief: $n
+      depends: $3
+      $4
+      $more
+      title: Made up
+      authored: 2026-12-01
+      wave: 1
+      effort: S
+      gate: model
+      risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}
+      risk-why: nothing here can hurt
+      exec-tier: any
+      value: med
+      issues: []
+      unblocks: []
+      outcome: none
+      sources: ["docs/spec.md"]
+      checks:
+        - {id: c1, class: ci, run: "test -f web/fixed.go", expect: [{kind: exit, value: "0"}]}
+      ---
+      # Made up
+      B
+      }
+      lint() { "$d/sg" --lint --root "$d/r" > "$d/all" 2>&1; grep -q '^LINT: ' "$d/all" || echo 'not linted'; grep -E '^(PROBLEM|NOTICE)' "$d/all" | grep -v '^NOTICE: these are the rules of statusgen ' > "$1"; }
+      try() { # the lines that lint has more, or no longer, once brief 01 hands over to brief 02
+        page 01 "$1" '[]' ''; page 02 "$1" "$3" ''; lint "$d/bare"
+        page 01 "$1" '[]' "handoffs: [{consumer: hx/02, needs: the interface, contract: $4}]"; lint "$d/with"
+        diff "$d/bare" "$d/with" | grep '^[<>]' > "$d/more"; echo "$1 $2: $(grep -c . "$d/more")"; sed "s/^/$1 $2: /" "$d/more"
+      }
+      page 01 brief-v2 '[]' ''; page 02 brief-v2 '[hx/01]' ''
+      git init -q -b main "$d/r" && git -C "$d/r" remote add origin https://github.com/acme/app.git && g start || exit 1
+      for v in brief-v2 brief-v3 brief-v4; do try $v valid '[hx/01]' c1; try $v not-waiting '[]' c1; try $v no-such-check '[hx/01]' c9; done
+      try brief-v1 valid '[hx/01]' c1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: 'brief-v2 valid: 0'}
+      - {kind: lines, op: contains, value: 'brief-v2 not-waiting: 1'}
+      - {kind: lines, op: contains, value: 'brief-v2 no-such-check: 1'}
+      - {kind: stdout, op: regex, value: '(?m)^brief-v2 not-waiting: > PROBLEM: .*does not list it in depends'}
+      - {kind: stdout, op: regex, value: '(?m)^brief-v2 no-such-check: > PROBLEM: .*contract c9 is not a check of this brief'}
+      - {kind: lines, op: contains, value: 'brief-v3 valid: 0'}
+      - {kind: lines, op: contains, value: 'brief-v3 not-waiting: 1'}
+      - {kind: lines, op: contains, value: 'brief-v3 no-such-check: 1'}
+      - {kind: stdout, op: regex, value: '(?m)^brief-v3 not-waiting: > PROBLEM: .*does not list it in depends'}
+      - {kind: stdout, op: regex, value: '(?m)^brief-v3 no-such-check: > PROBLEM: .*contract c9 is not a check of this brief'}
+      - {kind: lines, op: contains, value: 'brief-v4 valid: 0'}
+      - {kind: lines, op: contains, value: 'brief-v4 not-waiting: 1'}
+      - {kind: lines, op: contains, value: 'brief-v4 no-such-check: 1'}
+      - {kind: stdout, op: regex, value: '(?m)^brief-v4 not-waiting: > PROBLEM: .*does not list it in depends'}
+      - {kind: stdout, op: regex, value: '(?m)^brief-v4 no-such-check: > PROBLEM: .*contract c9 is not a check of this brief'}
+      - {kind: lines, op: contains, value: 'brief-v1 valid: 1'}
+      - {kind: stdout, op: regex, value: '(?m)^brief-v1 valid: > PROBLEM: .*handoffs needs schema brief-v2 or later'}
+      - {kind: stdout, op: excludes, value: not linted}
+    text: Lint of two made-up briefs, with and without a handoff from the first to the second. A valid handoff adds no line under `brief-v2`, `brief-v3` and `brief-v4`. A handoff to a brief that doesn't depend on the first, one whose contract is no check of the first, and any handoff under `brief-v1` each add exactly one PROBLEM. So dropping the depends check, or refusing handoffs under `brief-v3`, fails this check
+  - id: "8"
+    class: ci
+    tags: [dereference]
+    run: grep -qF 'handoffs:' spec/brief-v1.md && grep -qF 'handoffs' schemas/brief-v2.json && grep -qF 'handoffs' schemas/brief-v3.json && grep -qF 'handoffs' schemas/brief-v4.json && grep -qF 'handoff' docs/dependency-graph-design.md && l=$(awk '/^- [*][*]Handoff edge/{on = 1; print; next} /^- |^#/{on = 0} on' docs/lifecycle.md | tr '\n' ' ' | tr -s ' ') && for w in '`handoffs:`' 'consumer receipt' '`statusgen --eligibility --json`' '`awaiting-delivery`' '`awaiting-contract-run`' '`contract-failed`' '`receipt-stale`' '`receipt-wrong-consumer`' '`could-not-check`'; do case $l in *"$w"*) ;; *) echo "docs/lifecycle.md doesn't say $w"; exit 1;; esac; done && grep -F '| S-eligibility |' docs/contracts.md | grep -qF 'A handoff receipt satisfies only the one `depends:` edge'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: each document carries the handoff edge, the receipt format or the could-not-check reasons
 ---
 
 # Brief 45 — A named consumer starts from a receipt for the producer's landed delivery
@@ -281,16 +464,6 @@ first-parent SHA in `ASSAY_DELIVERY_BASE_SHA`. Neither value defaults to HEAD, o
 this authoring PR. Both commits must be available in the verification checkout; absent or
 unknown provenance fails closed.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow +mutation | `(cd statusgen && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestConsumerReceiptDerive$' ./... > "$o" && grep -q -- '--- PASS: TestConsumerReceiptDerive' "$o")` | exit 0. A fixture repository with a merge commit yields one receipt naming the landing commit, its first parent, the delivering PR and the contract result with its source. Comparing the landing commit without its first parent makes the test fail. |
-| 2 | check:ci +flow +mutation | `(cd statusgen && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestConsumerReceiptHolds$' ./... > "$o" && grep -q -- '--- PASS: TestConsumerReceiptHolds' "$o")` | exit 0. Each case yields one hold code and its owner: no delivery, a partial delivery, no contract Evidence row, a contract row recorded by a non-verifier identity or against another commit, a row whose commit claims the verifier's login without its pinned numeric id, a row whose `Runner` SHA carries `+dirty` or `+unknown`, a verifier-owned Evidence section with a contract row added by the implementer, a contract row at the landing commit later rewritten to another subject, a same-name check run from another App on the landing commit offered as the result, contract failed, producer version bumped, delivery reverted, later delivery, other consumer. An unreadable forge yields could-not-check with its reason. A roster verifier entry without a numeric id, or a GitLab verifier, yields could-not-check with the reason `verifier-not-id-pinned`, never a receipt. An unrelated pending release check on the producer leaves the consumer admitted. Accepting any consumer id, a contract result from any identity, a section-level actor match in place of the row's own lines, or a LOGIN-ONLY match makes the test fail. |
-| 3 | check:ci +flow +mutation | `(cd statusgen && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestEligibilityHandoffEdge$' ./... > "$o" && grep -q -- '--- PASS: TestEligibilityHandoffEdge' "$o")` | exit 0. An edge without a handoff still waits for verified. An edge with a valid receipt observation is satisfied, and the flow and frontier readers agree. With no observation the edge is could-not-check with reason `receipt-unavailable-offline` and unsatisfied. A second unsatisfied edge, a `gates:` entry or an undecided human gate still hold the consumer. Letting a receipt satisfy a release gate makes the test fail. |
-| 4 | check:ci +flow +mutation | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestPickupRechecksReceipt$' ./cmd/deskdispatch/ > "$o" && grep -q -- '--- PASS: TestPickupRechecksReceipt' "$o")` | exit 0. A replay runs in order: waiting, receipt, pickup, first consumer test against the landing commit. A receipt made stale between snapshot and pickup, or one naming another consumer, holds pickup with no claim. A receipt, digest or contract result supplied in the dispatch request is ignored: with no valid derived receipt, pickup holds. Skipping the recheck, or trusting a supplied digest, makes the test fail. |
-| 5 | check:ci +flow +dereference | `(cd statusgen && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestBoardDeliveryWaits$' ./... > "$o" && grep -q -- '--- PASS: TestBoardDeliveryWaits' "$o")` | exit 0. The golden STATUS.md shows each waiting consumer with either the receipt digest and landing commit or the hold code and owner. A tree without `handoffs:` renders byte-identically to the pre-change golden. |
-| 6 | check +flow | `test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && statusgen --root . --consumers --brief graph-execution/45 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"` | exit 0 only for the named landed delivery and its first parent; every fixed-here entry is touched by the delivery and every follow-up names an existing brief; record exact corroborated/disproved/unchecked counts, 0 disproved |
-| 7 | check:ci +flow +mutation | `(cd statusgen && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestLintHandoffs$' ./... > "$o" && grep -q -- '--- PASS: TestLintHandoffs' "$o")` | exit 0. Lint fixtures: a handoff whose consumer does not depend on the producer, a missing contract row, and `handoffs:` under `brief-v1` each yield one PROBLEM; a valid entry lints clean under `brief-v2`, `brief-v3` and `brief-v4`; a tree without `handoffs:` lints as before. Dropping the depends check, or refusing `handoffs:` under `brief-v3`, makes the test fail. |
-| 8 | check:ci +dereference | `grep -qF 'handoffs:' spec/brief-v1.md && grep -qF 'handoffs' schemas/brief-v2.json && grep -qF 'handoffs' schemas/brief-v3.json && grep -qF 'handoffs' schemas/brief-v4.json && grep -qF 'consumer-receipt-v1' docs/lifecycle.md && grep -qF 'handoff' docs/dependency-graph-design.md && grep -qF 'receipt-unavailable-offline' docs/contracts.md && grep -qF 'verifier-not-id-pinned' docs/contracts.md` | exit 0; each document carries the handoff edge, the receipt format or the could-not-check reasons |
 
 ## Pre-mortem and dispatch check
 
@@ -308,22 +481,10 @@ unknown provenance fails closed.
 
 Row 6 (check +flow, host) ran with ASSAY_DELIVERY_SHA=1a42d8eeb03289c4db5d5a75749be24c464a4b5d (merge of #8626) and ASSAY_DELIVERY_BASE_SHA=85829134a0b2c6ef9df4b7663d0e950319236a8b (its first parent):
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 6 | `test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && statusgen --root . --consumers --brief graph-execution/45 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"` | pass exit=0 | sha256:9e1f7c85c390 | 2026-12-13 | assay-verifier-app[bot] @ 56d93ff7ef64 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#8819 run=ea68766f895df4936010eaf93f63f75bf9049984ec1a30882c3f1e4ca9ccee18 source=56d93ff7ef6413fa00fea251a7375e4a7196caad brief=docs/streams/graph-execution/brief-45-a-named-consumer-starts-from-a-receipt-for-the-producer-s-landed-delivery.md model=claude-opus-5-5 tier=strong
 
 Rows 1-5, 7 and 8 (check:ci) ran in one closed admission bracket. The witness bytes follow, unedited:
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd statusgen && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestConsumerReceiptDerive$' ./... > "$o" && grep -q -- '--- PASS: TestConsumerReceiptDerive' "$o")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-13 | assay-verifier-app[bot] @ 56d93ff7ef64 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd statusgen && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestConsumerReceiptHolds$' ./... > "$o" && grep -q -- '--- PASS: TestConsumerReceiptHolds' "$o")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-13 | assay-verifier-app[bot] @ 56d93ff7ef64 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd statusgen && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestEligibilityHandoffEdge$' ./... > "$o" && grep -q -- '--- PASS: TestEligibilityHandoffEdge' "$o")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-13 | assay-verifier-app[bot] @ 56d93ff7ef64 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestPickupRechecksReceipt$' ./cmd/deskdispatch/ > "$o" && grep -q -- '--- PASS: TestPickupRechecksReceipt' "$o")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-13 | assay-verifier-app[bot] @ 56d93ff7ef64 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 5 | `(cd statusgen && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestBoardDeliveryWaits$' ./... > "$o" && grep -q -- '--- PASS: TestBoardDeliveryWaits' "$o")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-13 | assay-verifier-app[bot] @ 56d93ff7ef64 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 7 | `(cd statusgen && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestLintHandoffs$' ./... > "$o" && grep -q -- '--- PASS: TestLintHandoffs' "$o")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-13 | assay-verifier-app[bot] @ 56d93ff7ef64 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 8 | `grep -qF 'handoffs:' spec/brief-v1.md && grep -qF 'handoffs' schemas/brief-v2.json && grep -qF 'handoffs' schemas/brief-v3.json && grep -qF 'handoffs' schemas/brief-v4.json && grep -qF 'consumer-receipt-v1' docs/lifecycle.md && grep -qF 'handoff' docs/dependency-graph-design.md && grep -qF 'receipt-unavailable-offline' docs/contracts.md && grep -qF 'verifier-not-id-pinned' docs/contracts.md` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-13 | assay-verifier-app[bot] @ 56d93ff7ef64 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:68e223cae03d4b0ffa41819864a9ff1d21122875e37ba7037920b180da714ef4
 Container-Image: sha256:600a6ae0d9f4bf613099a962f732a39f3aea481941e12d8c04b0293cc282ba6b
 Module-Cache: sha256:60b06f0673d39369c3593655a8a78f352cd5366249188a71a7629639d5949134
@@ -356,22 +517,10 @@ A fresh run of the whole Verify table under desk-tools v1.0.102. No result from 
 
 Row 6 (check +flow) ran on the host through `statusgen verifyrun --rows 6`. ASSAY_DELIVERY_SHA=1a42d8eeb03289c4db5d5a75749be24c464a4b5d is the mainline merge of #8626, the first-parent commit that added statusgen/consumerreceipt/. ASSAY_DELIVERY_BASE_SHA=85829134a0b2c6ef9df4b7663d0e950319236a8b is that merge's own first parent, read from the commit object:
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 6 | `test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && statusgen --root . --consumers --brief graph-execution/45 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"` | pass exit=0 | sha256:9e1f7c85c390 | 2026-12-15 | assay-verifier-app[bot] @ 4272e5091d00 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#8976 run=78bb3e3354c15c9702a1db457ecb7aaa4e02d91f60efddd103ea47379a7bae36 source=4272e5091d0048b0c4d648e7afa8c838d05f453e brief=docs/streams/graph-execution/brief-45-a-named-consumer-starts-from-a-receipt-for-the-producer-s-landed-delivery.md model=claude-opus-5-5 tier=strong
 
 Rows 1-5, 7 and 8 (check:ci) ran in one closed admission bracket. The witness bytes follow, unedited:
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd statusgen && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestConsumerReceiptDerive$' ./... > "$o" && grep -q -- '--- PASS: TestConsumerReceiptDerive' "$o")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-15 | assay-verifier-app[bot] @ 4272e5091d00 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd statusgen && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestConsumerReceiptHolds$' ./... > "$o" && grep -q -- '--- PASS: TestConsumerReceiptHolds' "$o")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-15 | assay-verifier-app[bot] @ 4272e5091d00 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd statusgen && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestEligibilityHandoffEdge$' ./... > "$o" && grep -q -- '--- PASS: TestEligibilityHandoffEdge' "$o")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-15 | assay-verifier-app[bot] @ 4272e5091d00 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestPickupRechecksReceipt$' ./cmd/deskdispatch/ > "$o" && grep -q -- '--- PASS: TestPickupRechecksReceipt' "$o")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-15 | assay-verifier-app[bot] @ 4272e5091d00 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 5 | `(cd statusgen && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestBoardDeliveryWaits$' ./... > "$o" && grep -q -- '--- PASS: TestBoardDeliveryWaits' "$o")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-15 | assay-verifier-app[bot] @ 4272e5091d00 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 7 | `(cd statusgen && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestLintHandoffs$' ./... > "$o" && grep -q -- '--- PASS: TestLintHandoffs' "$o")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-15 | assay-verifier-app[bot] @ 4272e5091d00 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 8 | `grep -qF 'handoffs:' spec/brief-v1.md && grep -qF 'handoffs' schemas/brief-v2.json && grep -qF 'handoffs' schemas/brief-v3.json && grep -qF 'handoffs' schemas/brief-v4.json && grep -qF 'consumer-receipt-v1' docs/lifecycle.md && grep -qF 'handoff' docs/dependency-graph-design.md && grep -qF 'receipt-unavailable-offline' docs/contracts.md && grep -qF 'verifier-not-id-pinned' docs/contracts.md` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-15 | assay-verifier-app[bot] @ 4272e5091d00 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:9ba5dda173f0c710d58c0e9600252e8d9e32b5c3740af4c5e9b89eda0f40fc94
 Container-Image: sha256:76763eba817411284ea7a54d2b773d67753743150ef38a212cc4e6fd1347e88c
 Module-Cache: sha256:3c2a7f823efd8df887d5141dbbccf5a698b4f70a6e36342f82bb8cd7269fb1ed

@@ -49,6 +49,84 @@ consumers:
   - "docs/distribution.md: follow-up desktools-v2/51 (legacy invocation forms kept; quoted help reconciled)"
   - "tools/release/check-spec-header-version.sh: follow-up desktools-v2/51 (legacy invocation forms kept; quoted help reconciled)"
   - "docs/streams/desktools-v2/cli-migration.json: follow-up desktools-v2/51 (owned rows flip to migrated)"
+files:
+    - plugins/assay/hooks/inject-board-state.sh
+    - plugins/assay/hooks/inject-resident-rules.sh
+    - plugins/assay/scripts/pdfingest.sh
+    - plugins/assay/scripts/stamp-plugin-version.sh
+    - tools/desk/cmd/deskplugin/cli_test.go
+    - tools/metrics-harvest/cli_test.go
+    - tools/desk/internal/clicontract/testdata/mutations/desktools-v2-51.json
+    - docs/streams/desktools-v2/cli-migration.json
+    - changelog/cli-plugin.md
+    - tools/metrics-harvest/
+checks:
+  - id: "1"
+    class: host
+    tags: [dereference]
+    run: 'f=$(mktemp) && { (cd tools/metrics-harvest && go test -count=1 -v . -run ''^TestCLIHelpOffline$''); (cd tools/desk && go test -count=1 -v ./cmd/deskplugin -run ''^TestCLIHelpOffline$''); } > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLIHelpOffline " "$f")" -eq 2'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: TestCLIHelpOffline PASS in every migrated package; root and nested help and version under absent and malformed config with zero effects and zero config reads
+  - id: "2"
+    class: host
+    tags: [flow]
+    run: 'f=$(mktemp) && { (cd tools/metrics-harvest && go test -count=1 -v . -run ''^TestCLIConfigFlow$''); (cd tools/desk && go test -count=1 -v ./cmd/deskplugin -run ''^TestCLIConfigFlow$''); } > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLIConfigFlow " "$f")" -eq 2'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: TestCLIConfigFlow PASS in every package; each precedence-matrix row and explicit-empty versus unset case reaches the typed handler with the expected value
+  - id: "3"
+    class: host
+    tags: [flow]
+    run: 'f=$(mktemp) && { (cd tools/metrics-harvest && go test -count=1 -v . -run ''^TestCLILegacyForms$''); (cd tools/desk && go test -count=1 -v ./cmd/deskplugin -run ''^TestCLILegacyForms$''); } > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLILegacyForms " "$f")" -eq 2'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: TestCLILegacyForms PASS in every package; every consumer's legacy form, Windows and POSIX path cases and unknown-flag exits behave as documented
+  - id: "4"
+    class: host
+    tags: [mutation]
+    run: '(cd tools/desk && s=internal/clicontract/testdata/mutations/desktools-v2-51.json && n=$(jq -e ''.mutations | length'' "$s") && test "$n" -gt 0 && o=$(mktemp) && trap ''rm -f "$o"'' 0 && { go run ./cmd/muhar -j 1 -spec "$s" > "$o"; r=$?; cat "$o"; test "$r" -eq 0; } && test "$(tail -n 1 "$o")" = "Totals: $n caught, 0 NOT CAUGHT, 0 could-not-mutate.")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'and the last line reads `Totals: N caught, 0 NOT CAUGHT, 0 could-not-mutate.` with N equal to the spec''s mutation count; the harness proves the baseline green and its positive control caught, then for each owned command plants: help running after a config read, an undeclared config key binding, one legacy flag form dropped; each reddens the owner tests; the command compares muhar''s last line itself (`n` is the spec''s mutation count), because muhar exits 0 when a mutation survives or cannot be applied'
+  - id: "5"
+    class: host
+    run: (cd tools/metrics-harvest && go test -count=1 ./...) && (cd tools/desk && go test -count=1 ./cmd/deskplugin/...)
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: every pre-existing test in the owned packages still passes
+  - id: "6"
+    class: host
+    tags: [flow]
+    run: bash plugins/assay/scripts/stamp-plugin-version.test.sh
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the scripts' existing offline suites pass against the adapters
+  - id: "7"
+    class: host
+    run: (cd tools/metrics-harvest && GOOS=windows go vet .) && (cd tools/desk && GOOS=windows go vet ./cmd/deskplugin)
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the owned packages compile for Windows (native Windows behaviour runs on the CI lane, not here)
+  - id: "8"
+    class: host
+    tags: [dereference]
+    run: 'f=$(mktemp) && cd tools/desk && CLI_OWNER=desktools-v2/51 go test -count=1 -v ./internal/clicontract -run ''^TestCLIOwnerMigrated$'' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIOwnerMigrated " "$f"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: TestCLIOwnerMigrated PASS; every row this brief owns is migrated, the registry validates and the contract tests pass in each migrated package
+  - id: "9"
+    class: host
+    run: bash tools/desk/internal/regression/check-floor.sh
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: every inherited floor seed still runs and passes
+  - id: "10"
+    class: host
+    run: statusgen --root . --consumers
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: no declared consumer routing disproved by the change
 ---
 
 # Brief 51 — Migrate metrics-harvest and the plugin hook scripts
@@ -98,18 +176,6 @@ they already exist.
 6. Declare TestCLIHelpOffline, TestCLIConfigFlow and TestCLILegacyForms in each migrated package, using the fixture cases listed in cli-contract.md. Flip this brief's registry rows to migrated only after they pass, then reconcile any consumer doc that quotes old help text.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check +dereference | `f=$(mktemp) && { (cd tools/metrics-harvest && go test -count=1 -v . -run '^TestCLIHelpOffline$'); (cd tools/desk && go test -count=1 -v ./cmd/deskplugin -run '^TestCLIHelpOffline$'); } > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLIHelpOffline " "$f")" -eq 2` | exit 0; TestCLIHelpOffline PASS in every migrated package; root and nested help and version under absent and malformed config with zero effects and zero config reads |
-| 2 | check +flow | `f=$(mktemp) && { (cd tools/metrics-harvest && go test -count=1 -v . -run '^TestCLIConfigFlow$'); (cd tools/desk && go test -count=1 -v ./cmd/deskplugin -run '^TestCLIConfigFlow$'); } > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLIConfigFlow " "$f")" -eq 2` | exit 0; TestCLIConfigFlow PASS in every package; each precedence-matrix row and explicit-empty versus unset case reaches the typed handler with the expected value |
-| 3 | check +flow | `f=$(mktemp) && { (cd tools/metrics-harvest && go test -count=1 -v . -run '^TestCLILegacyForms$'); (cd tools/desk && go test -count=1 -v ./cmd/deskplugin -run '^TestCLILegacyForms$'); } > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLILegacyForms " "$f")" -eq 2` | exit 0; TestCLILegacyForms PASS in every package; every consumer's legacy form, Windows and POSIX path cases and unknown-flag exits behave as documented |
-| 4 | check +mutation | `(cd tools/desk && s=internal/clicontract/testdata/mutations/desktools-v2-51.json && n=$(jq -e '.mutations \| length' "$s") && test "$n" -gt 0 && o=$(mktemp) && trap 'rm -f "$o"' 0 && { go run ./cmd/muhar -j 1 -spec "$s" > "$o"; r=$?; cat "$o"; test "$r" -eq 0; } && test "$(tail -n 1 "$o")" = "Totals: $n caught, 0 NOT CAUGHT, 0 could-not-mutate.")` | exit 0 and the last line reads `Totals: N caught, 0 NOT CAUGHT, 0 could-not-mutate.` with N equal to the spec's mutation count; the harness proves the baseline green and its positive control caught, then for each owned command plants: help running after a config read, an undeclared config key binding, one legacy flag form dropped; each reddens the owner tests; the command compares muhar's last line itself (`n` is the spec's mutation count), because muhar exits 0 when a mutation survives or cannot be applied |
-| 5 | check | `(cd tools/metrics-harvest && go test -count=1 ./...) && (cd tools/desk && go test -count=1 ./cmd/deskplugin/...)` | exit 0; every pre-existing test in the owned packages still passes |
-| 6 | check +flow | `bash plugins/assay/scripts/stamp-plugin-version.test.sh` | exit 0; the scripts' existing offline suites pass against the adapters |
-| 7 | check | `(cd tools/metrics-harvest && GOOS=windows go vet .) && (cd tools/desk && GOOS=windows go vet ./cmd/deskplugin)` | exit 0; the owned packages compile for Windows (native Windows behaviour runs on the CI lane, not here) |
-| 8 | check +dereference | `f=$(mktemp) && cd tools/desk && CLI_OWNER=desktools-v2/51 go test -count=1 -v ./internal/clicontract -run '^TestCLIOwnerMigrated$' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIOwnerMigrated " "$f"` | exit 0; TestCLIOwnerMigrated PASS; every row this brief owns is migrated, the registry validates and the contract tests pass in each migrated package |
-| 9 | check | `bash tools/desk/internal/regression/check-floor.sh` | exit 0; every inherited floor seed still runs and passes |
-| 10 | check | `statusgen --root . --consumers` | exit 0; no declared consumer routing disproved by the change |
 
 ## Pre-mortem
 

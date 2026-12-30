@@ -147,14 +147,12 @@ newbrief authoring (/04), milestone acceptance, or release/adoption (/14).
 ## Conformance
 
 `readercaps/testdata/conformance.json` is shared positive/negative wire data. The named
-production tests are TestReaderCapsCompat, TestStatusgenCapsTruth and
-TestDeskCapsPreflight (deskkit, deskboard, deskevidence, deskclaim and deskpr). TestReaderCapsSchema checks the shape
+production tests are TestReaderCapsCompat, TestReaderCapsTree and
+TestDeskCapsPreflight (deskkit, deskboard, deskevidence, deskclaim and deskpr). TestPublishedSchema checks the shape
 artifact with the existing validator; decoder tests cover stricter duplicate rules.
 TestReaderCapsBoundary checks direct production imports and the compiled dependency closure.
 The single-reader guard uses module-relative paths and has an explicit basename-collision
 control. Evidence CLI cases cover oversized/control-bearing diagnostics, a following write,
 named/skipped locations, admitted-root selection, remote requirements, and final bytes
 changed after upper admission.
-The executable controls live in `statusgen/testdata/milestone-support/02-mutations.json`.
-Each named behavior must pass unmodified and fail under its plausible mutation.
 These tests are author validation, not independent post-merge Evidence or acceptance.

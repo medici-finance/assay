@@ -35,6 +35,61 @@ sources:
 domain: complicated
 version: 1
 id: 3a5c1e9f-2d47-4b8a-9e16-7c0d5a2f4b81
+files:
+    - docs/streams/server-controls/ruleset-audit.md
+    - docs/streams/server-controls/README.md
+    - changelog/server-controls-01-ruleset-audit.md
+checks:
+  - id: 1a
+    class: host
+    tags: [dereference, risk-bearing]
+    run: gh api repos/medici-finance/assay --jq .full_name > /dev/null || exit 3; gh api repos/medici-finance/assay/rulesets --jq '.[].name' && gh api repos/medici-finance/assay/rulesets/20301257 | jq -e -c '.rules[] | select(.type=="pull_request").parameters | {required_approving_review_count, require_last_push_approval, dismiss_stale_reviews_on_push}'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: protect-main}
+      - {kind: lines, op: contains, value: leak-sweep}
+      - {kind: lines, op: contains, value: protect-release-tags}
+      - {kind: lines, op: contains, value: '{"required_approving_review_count":1,"require_last_push_approval":true,"dismiss_stale_reviews_on_push":true}'}
+      - {kind: exit, op: unknown, value: "3"}
+    needs: [forge]
+    text: The three rulesets exist and protect-main has the three stated review settings.
+  - id: 1b
+    class: model
+    tags: [dereference, risk-bearing]
+    target: The medici-finance/assay row of docs/streams/server-controls/ruleset-audit.md says the same as that live read, cell by cell.
+  - id: "2"
+    class: host
+    run: test -f docs/streams/server-controls/ruleset-audit.md && grep -q 'required signed commits' docs/streams/server-controls/ruleset-audit.md && grep -q 'block-force-push' docs/streams/server-controls/ruleset-audit.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the target-menu definition enumerates the menu items (presence of the definition section)
+  - id: 3a
+    class: host
+    tags: [dereference, risk-bearing]
+    run: 'gh api repos/medici-finance/assay --jq .full_name > /dev/null || exit 3; f=docs/streams/server-controls/ruleset-audit.md && gh api repos/medici-finance/assay/rulesets --jq ''.[].name'' > /dev/null && T=$(grep ''^|'' "$f") && L=$(printf ''%s\n'' "$T" | grep -oE ''medici-finance/[a-z0-9._-]*[a-z0-9_-]'' | sort -u) && test -n "$L" && bad=0 && for r in $L; do n=$(gh api "repos/$r/rulesets" --jq ''.[].name'' 2>/dev/null) || n=; if test -n "$n"; then echo "$r: $(echo $n)"; elif printf ''%s\n'' "$T" | grep -E -e "$r([^a-z0-9._-]|\$)" | grep -c -e ''classic'' -e ''could-not-read'' > /dev/null; then echo "$r: marked"; else echo "UNBACKED $r"; bad=1; fi; done; test "$bad" = 0'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^medici-finance/[a-z0-9._-]+: '}
+      - {kind: stdout, op: excludes, value: UNBACKED}
+      - {kind: exit, op: unknown, value: "3"}
+    needs: [forge]
+    text: Every real repository the audit names returns its ruleset names, or its row is marked classic or could-not-read. It needs a login that may read them.
+  - id: 3b
+    class: model
+    tags: [dereference, risk-bearing]
+    target: Each asserted cell agrees with that repository's live ruleset; a value with no read behind it fails.
+  - id: "4"
+    class: host
+    run: grep -q 'Provisioning ask' docs/streams/server-controls/ruleset-audit.md && grep -q '→' docs/streams/server-controls/ruleset-audit.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the deliverable terminates in a concrete current→target delta list, the human provisioning ask this brief produces
+  - id: "5"
+    class: host
+    run: f=docs/streams/server-controls/ruleset-audit.md; grep -Eiq -e 'recurrence' -e 're-audit' -e 're-run' $f && grep -Eiq 'repo is added' $f
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the recurrence trigger (re-run when a repo is added to the configured set) and its owner are stated, not left implicit
 ---
 
 # Brief 01 — Uniform-ruleset audit
@@ -100,13 +155,6 @@ facts:
 Classes: `check` (runner-executed, network-bound reads), `+dereference` (resolves a claim
 against live state rather than counting presence).
 
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check +dereference | `gh api repos/medici-finance/assay/rulesets --jq '.[].name'` then `gh api repos/medici-finance/assay/rulesets/20301257 --jq '.rules[] \| select(.type=="pull_request").parameters'` | names include `protect-main`, `leak-sweep`, `protect-release-tags`; the pull_request parameters show `required_approving_review_count: 1`, `require_last_push_approval: true`, `dismiss_stale_reviews_on_push: true`. The audit doc's `medici-finance/assay` row matches this live read (dereferences the doc's headline claim, not just its presence) |
-| 2 | check | `test -f docs/streams/server-controls/ruleset-audit.md && grep -q 'required signed commits' docs/streams/server-controls/ruleset-audit.md && grep -q 'block-force-push' docs/streams/server-controls/ruleset-audit.md` | exit 0 — the target-menu definition enumerates the menu items (presence of the definition section) |
-| 3 | check +dereference | `for r in $(grep -oE 'medici-finance/[a-z0-9._-]+' docs/streams/server-controls/ruleset-audit.md \| sort -u); do gh api "repos/$r/rulesets" --jq '.[].name'; done` | for each real repo the audit's table names, the live rulesets read returns its ruleset names, backing that row's asserted cells; a repo returning no menu-naming ruleset is the `classic` / `could-not-read` case the doc must MARK, never assert a value for — a cell typed from memory (no backing read) fails this row |
-| 4 | check | `grep -q 'Provisioning ask' docs/streams/server-controls/ruleset-audit.md && grep -q '→' docs/streams/server-controls/ruleset-audit.md` | exit 0 — the deliverable terminates in a concrete current→target delta list, the human provisioning ask this brief produces |
-| 5 | check | `f=docs/streams/server-controls/ruleset-audit.md; grep -Eiq -e 'recurrence' -e 're-audit' -e 're-run' $f && grep -Eiq 'repo is added' $f` | exit 0 — the recurrence trigger (re-run when a repo is added to the configured set) and its owner are stated, not left implicit |
 
 ## Pre-mortem → detection map
 

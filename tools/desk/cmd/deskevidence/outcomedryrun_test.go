@@ -50,6 +50,10 @@ var dryRunFixtures = map[string]func(t *testing.T, f *fakeForge) []string{
 		line := completeFail(t, `{"ts":"2026-09-07T02:00:00Z","brief":"example-stream/14","outcome":"verify-fail","sha":"0000002"}`)
 		return []string{fixtureRepo, "main", "--outcome-record", writeRepoFile(t, "record.json", line+"\n")}
 	},
+	routeRunRecord: func(t *testing.T, f *fakeForge) []string {
+		args, _, _ := runCase{}.landing(t, f)
+		return args
+	},
 	routeRemoveSuperseded: func(t *testing.T, f *fakeForge) []string {
 		oldLine := completeFail(t, `{"ts":"2026-09-07T02:00:00Z","brief":"example-stream/14","outcome":"verify-fail","sha":"0000002"}`)
 		newLine := completeFail(t, `{"ts":"2026-09-08T02:00:00Z","brief":"example-stream/14","outcome":"verify-fail","sha":"0000003"}`)
@@ -264,6 +268,7 @@ func TestUnhonouredFlagRefused(t *testing.T) {
 		"evidence-file": "docs/streams/x/brief.md", "brief-path": "docs/streams/x/brief.md",
 		"outcome-record": "/nonexistent/record.json", "root": "/nonexistent", "row": "01",
 		deskkit.ScanOverrideFlag: "fixture reason",
+		"run-record":             "/nonexistent/run.json",
 		"remove-superseded":      "docs/streams/verify-outcomes/x/old.json",
 		"superseded-by":          "docs/streams/verify-outcomes/x/new.json",
 	}
@@ -276,6 +281,7 @@ func TestUnhonouredFlagRefused(t *testing.T) {
 	base := map[string][]string{
 		routeEvidenceFile:  {"--evidence-file", "docs/streams/x/brief.md"},
 		routeOutcomeRecord: {"--outcome-record", "/nonexistent/record.json"},
+		routeRunRecord:     {"--run-record", "/nonexistent/run.json"},
 		routeRemoveSuperseded: {"--remove-superseded", "docs/streams/verify-outcomes/x/old.json",
 			"--superseded-by", "docs/streams/verify-outcomes/x/new.json"},
 	}
@@ -310,12 +316,12 @@ func TestUnhonouredFlagRefused(t *testing.T) {
 			// The two routes' selector flags are already mutually exclusive, refused by
 			// their own check. --outcome-only off its route keeps its own, earlier refusal.
 			if fl == "evidence-file" || fl == "brief-path" || fl == "outcome-record" ||
-				fl == "remove-superseded" || fl == "superseded-by" {
+				fl == "run-record" || fl == "remove-superseded" || fl == "superseded-by" {
 				continue
 			}
 			want := "--" + fl + " has no effect"
-			// --remove-superseded routes before that check and refuses it as ignored.
-			if fl == "outcome-only" && route != routeRemoveSuperseded {
+			// --remove-superseded and --run-record route before that check and refuse it as ignored.
+			if fl == "outcome-only" && route != routeRemoveSuperseded && route != routeRunRecord {
 				want = "--outcome-only is valid only with --outcome-record"
 			}
 			cases[route]++

@@ -30,6 +30,32 @@ consumers:
   - "plugins/assay/skills/worker-desk/SKILL.md: follow-up verification-handoff/04 (this delivery; existing owner or planned extension)"
   - "statusgen/testdata/verification-handoff/04-mutations.json: follow-up verification-handoff/04 (this delivery; existing owner or planned extension)"
   - "changelog/verification-handoff-04.md: follow-up verification-handoff/04 (this delivery; existing owner or planned extension)"
+files:
+    - tools/desk/cmd/fanoutloop/
+    - tools/desk/cmd/deskdispatch/
+    - tools/desk/cmd/issueboard/
+    - tools/desk/internal/issueflow/
+    - plugins/assay/skills/worker-desk/SKILL.md
+    - statusgen/testdata/verification-handoff/04-mutations.json
+    - changelog/verification-handoff-04.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && handoff_out=$(mktemp "${TMPDIR:-/tmp}/handoff-verify.XXXXXX") && trap ''rm -f "$handoff_out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestRepairInboxDiscovery$'' ./cmd/fanoutloop > "$handoff_out" && grep -q -- ''--- PASS: TestRepairInboxDiscovery '' "$handoff_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and named PASS; actual default discovery obtains worker inbox items omitted from work-ready and accounts for unreadable roots; label-less STATUS rows cannot masquerade as inbox coverage; removing the inbox read fails.
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && handoff_out=$(mktemp "${TMPDIR:-/tmp}/handoff-verify.XXXXXX") && trap ''rm -f "$handoff_out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestRepairSuccessorClaim$'' ./cmd/deskdispatch > "$handoff_out" && grep -q -- ''--- PASS: TestRepairSuccessorClaim '' "$handoff_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and named PASS; issue/inbox/placeholder aliases reach one canonical claim, existing holder or ambiguous successor blocks effects, one eligible successor launches once; minting a new key for the second view fails.
+  - id: F2
+    class: model
+    target: 'Does check 1 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 1: removing the inbox read fails. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 04 — Discover and claim the successor repair work
@@ -100,10 +126,6 @@ DoD: deliver the production behavior, regression and fault-injection coverage na
 
 These named tests and mutation manifests are FUTURE DELIVERABLES, not authoring-time evidence. Each exercises the actual entrypoint/adapter, with the wrong-but-plausible mutation named in Expect. Implement executable mutation commands in the declared manifest and record fail-first/red/green observations. The named PASS assertion prevents an absent test selector from passing.
 
-| # | Class | Shell | Command | Expect |
-|---|---|---|---|---|
-| 1 | check:ci +flow +mutation | sh | `(cd tools/desk && handoff_out=$(mktemp "${TMPDIR:-/tmp}/handoff-verify.XXXXXX") && trap 'rm -f "$handoff_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestRepairInboxDiscovery$' ./cmd/fanoutloop > "$handoff_out" && grep -q -- '--- PASS: TestRepairInboxDiscovery ' "$handoff_out")` | exit 0 and named PASS; actual default discovery obtains worker inbox items omitted from work-ready and accounts for unreadable roots; label-less STATUS rows cannot masquerade as inbox coverage; removing the inbox read fails. |
-| 2 | check:ci +flow +mutation | sh | `(cd tools/desk && handoff_out=$(mktemp "${TMPDIR:-/tmp}/handoff-verify.XXXXXX") && trap 'rm -f "$handoff_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestRepairSuccessorClaim$' ./cmd/deskdispatch > "$handoff_out" && grep -q -- '--- PASS: TestRepairSuccessorClaim ' "$handoff_out")` | exit 0 and named PASS; issue/inbox/placeholder aliases reach one canonical claim, existing holder or ambiguous successor blocks effects, one eligible successor launches once; minting a new key for the second view fails. |
 
 ## Evidence
 

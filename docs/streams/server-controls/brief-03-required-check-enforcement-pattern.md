@@ -45,6 +45,43 @@ sources:
 domain: complex
 version: 1
 id: 9d4f7a2c-1e83-4b6d-8a05-3f2c9e1d7b40
+files:
+    - docs/streams/server-controls/required-check-pattern.md
+    - docs/streams/server-controls/README.md
+    - changelog/server-controls-03-required-check-pattern.md
+checks:
+  - id: "1"
+    class: host
+    tags: [dereference, risk-bearing]
+    run: gh api repos/medici-finance/assay/rulesets/20872509 --jq '.rules[]|select(.type=="required_status_checks").parameters.required_status_checks[].context'
+    expect:
+      - {kind: lines, op: contains, value: leak-sweep}
+    needs: [forge]
+    text: output is `leak-sweep` — the pattern doc's "this repo runs a live instance" claim dereferenced against the live ruleset, not asserted
+  - id: "2"
+    class: host
+    run: f=docs/streams/server-controls/required-check-pattern.md; test -f $f && grep -iq 'non-author identity' $f && grep -iq 'base repositor' $f && grep -Eiq -e 'protected source' -e 'protected path' $f
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: trust conditions (a)-(c) are present in the pattern doc
+  - id: "3"
+    class: host
+    run: grep -Eiq 'self-attestation' docs/streams/server-controls/required-check-pattern.md && grep -Eiq 'pull_request' docs/streams/server-controls/required-check-pattern.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the failure term and the head-run `pull_request` trap are named
+  - id: "4"
+    class: host
+    run: grep -Eiq 'negative[- ]path' docs/streams/server-controls/required-check-pattern.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the negative-path Verify obligation every application inherits is stated
+  - id: "5"
+    class: host
+    run: f=docs/streams/server-controls/required-check-pattern.md; grep -Eiq 'custod' $f && grep -Eiq -e 'roster' -e 'approver set' $f && grep -Eiq -e 'editable' -e 'policed party can edit' $f
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: condition (d), custodied evidence, is present, names the roster/approver-set case, and states the editable-input failure mode explicitly (not just the runner-side conditions)
 ---
 
 # Brief 03 — The required-check enforcement pattern
@@ -149,13 +186,6 @@ cannot safely start without it.
 
 Classes: `check`, `+dereference`.
 
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check +dereference | `gh api repos/medici-finance/assay/rulesets/20872509 --jq '.rules[]\|select(.type=="required_status_checks").parameters.required_status_checks[].context'` | output is `leak-sweep` — the pattern doc's "this repo runs a live instance" claim dereferenced against the live ruleset, not asserted |
-| 2 | check | `f=docs/streams/server-controls/required-check-pattern.md; test -f $f && grep -iq 'non-author identity' $f && grep -iq 'base repositor' $f && grep -Eiq -e 'protected source' -e 'protected path' $f` | exit 0 — trust conditions (a)-(c) are present in the pattern doc |
-| 3 | check | `grep -Eiq 'self-attestation' docs/streams/server-controls/required-check-pattern.md && grep -Eiq 'pull_request' docs/streams/server-controls/required-check-pattern.md` | exit 0 — the failure term and the head-run `pull_request` trap are named |
-| 4 | check | `grep -Eiq 'negative[- ]path' docs/streams/server-controls/required-check-pattern.md` | exit 0 — the negative-path Verify obligation every application inherits is stated |
-| 5 | check | `f=docs/streams/server-controls/required-check-pattern.md; grep -Eiq 'custod' $f && grep -Eiq -e 'roster' -e 'approver set' $f && grep -Eiq -e 'editable' -e 'policed party can edit' $f` | exit 0 — condition (d), custodied evidence, is present, names the roster/approver-set case, and states the editable-input failure mode explicitly (not just the runner-side conditions) |
 
 ## Pre-mortem → detection map
 

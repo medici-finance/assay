@@ -62,26 +62,13 @@ func opObservations(t *testing.T, deliver string) OperationObservations {
 // regression: #5525
 func TestOperationSubjectMatrix(t *testing.T) {
 	for _, deliver := range []string{opTracker, opProduct} {
-		cross := deliver != opTracker
 		s, err := NewOperationSubject(opObservations(t, deliver))
 		if err != nil {
 			t.Fatalf("deliver=%s: %v", deliver, err)
 		}
-		d, err := s.Dispatch()
-		if err != nil || d.TrackingRepository != opTracker || d.DecisionRepository != opTracker || d.DeliveryRepository != deliver || d.CrossRepository != cross {
-			t.Fatalf("deliver=%s dispatch: %+v %v", deliver, d, err)
-		}
 		r, err := s.Review()
 		if err != nil || r.Repository != deliver || r.Number != 42 || r.Head != opHead || r.Kind != ReviewDelivery {
 			t.Fatalf("deliver=%s review of the delivery PR: %+v %v", deliver, r, err)
-		}
-		p, err := s.PRPublication()
-		if err != nil || p.Repository != deliver || p.TrackingRepository != opTracker || p.CrossRepository != cross || p.Work != "stream:b-01@1" {
-			t.Fatalf("deliver=%s PR publication: %+v %v", deliver, p, err)
-		}
-		e, err := s.EvidencePublication()
-		if err != nil || e.Repository != opTracker || e.Path != opPath || e.Delivery.Repository != deliver || e.Delivery.Commit != opHead {
-			t.Fatalf("deliver=%s outcome publication: %+v %v", deliver, e, err)
 		}
 		if s.Work().Compatibility != "cell:tracker:stream:01" || s.Brief().Version != 1 {
 			t.Fatalf("legacy identifier or exact version lost: %+v", s.Work())
@@ -99,18 +86,6 @@ func TestOperationSubjectMatrix(t *testing.T) {
 		t.Fatalf("authoring review: %+v %v", r, err)
 	}
 
-	// Supplied observations are copied: mutating the caller's candidate after
-	// construction cannot move the subject.
-	in = opObservations(t, opProduct)
-	s, err = NewOperationSubject(in)
-	if err != nil {
-		t.Fatal(err)
-	}
-	in.Delivery.Candidate.Repository = opTracker
-	if e, _ := s.EvidencePublication(); e.Delivery.Repository != opProduct {
-		t.Fatalf("subject not immutable: %+v", e)
-	}
-
 	// Missing coordinates stay unknown in the projection that needs them, and
 	// never fall back to a sibling coordinate (#5525: an unknown tracking or
 	// decision repository refuses instead of using the delivery repository).
@@ -121,13 +96,8 @@ func TestOperationSubjectMatrix(t *testing.T) {
 	}{
 		{"tracking", "tracking-source-unavailable", func(o *OperationObservations) { o.Tracking = TrackingSource{} }, nil},
 		{"brief", "brief-revision-unavailable", func(o *OperationObservations) { o.Brief.Commit = "" }, nil},
-		{"decision", "decision-target-unavailable", func(o *OperationObservations) { o.Decision = DecisionTarget{} }, func(s OperationSubject) error { _, e := s.Dispatch(); return e }},
-		{"delivery-dispatch", "delivery-target-unavailable", func(o *OperationObservations) { o.Delivery = DeliveryTarget{}; o.Review = ReviewTarget{} }, func(s OperationSubject) error { _, e := s.Dispatch(); return e }},
-		{"delivery-pr", "delivery-target-unavailable", func(o *OperationObservations) { o.Delivery = DeliveryTarget{}; o.Review = ReviewTarget{} }, func(s OperationSubject) error { _, e := s.PRPublication(); return e }},
 		{"review", "review-target-unavailable", func(o *OperationObservations) { o.Review = ReviewTarget{} }, func(s OperationSubject) error { _, e := s.Review(); return e }},
 		{"review-head", "review-head-unavailable", func(o *OperationObservations) { o.Review.Head = "" }, func(s OperationSubject) error { _, e := s.Review(); return e }},
-		{"evidence", "evidence-destination-unavailable", func(o *OperationObservations) { o.Evidence = EvidenceDestination{} }, func(s OperationSubject) error { _, e := s.EvidencePublication(); return e }},
-		{"candidate", "delivery-candidate-unavailable", func(o *OperationObservations) { o.Delivery.Candidate = nil }, func(s OperationSubject) error { _, e := s.EvidencePublication(); return e }},
 		{"review-delivery", "delivery-target-unavailable", func(o *OperationObservations) { o.Delivery = DeliveryTarget{} }, nil},
 	}
 	for _, m := range missing {
@@ -278,7 +248,7 @@ func TestOperationSubjectClassGuard(t *testing.T) {
 	if strings.Join(constructors, ",") != "NewOperationSubject" {
 		t.Fatalf("constructor census: %v", constructors)
 	}
-	for _, want := range []string{"Dispatch.decision", "Dispatch.delivery", "Dispatch.tracking", "EvidencePublication.evidence", "PRPublication.delivery", "Review.review"} {
+	for _, want := range []string{"Brief.brief", "Review.review", "Work.work"} {
 		if !contains(readers, want) {
 			t.Fatalf("census does not see the real projection read %s: %v", want, readers)
 		}

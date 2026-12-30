@@ -544,7 +544,7 @@ func latestAppVerdict(reviews []reviewInfo) (state, head string, found, noOpAppr
 		// arrive in ascending submitted order, so seeing a commit_id different from the
 		// one just tracked means the PR head moved since the last decisive review.
 		//
-		// HOW MUCH THIS ASKS OF commit_id, given what statusgen/mergecheck.go's header
+		// HOW MUCH THIS ASKS OF commit_id, given what `statusgen mergecheck`
 		// establishes about that field. mergecheck reports approval currency as
 		// could-not-check because commit_id was observed ONCE to disagree with the head
 		// a review body named, and the direction and frequency of that error are

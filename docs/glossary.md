@@ -75,9 +75,10 @@ how briefs rot at `implemented`. See [`lifecycle.md`](./lifecycle.md).
 
 ## evidence
 
-The section of a brief filled in at implementation time: one row per Verify item with
-command, exit code, output/hash, date and runner. A non-implementer re-fills it on
-merged main to move a brief from `implemented` to `verified`. See
+The record files of a brief under `docs/streams/<stream>/records/<NN>/`: who delivered it, who ran
+its checks on which commit with what result, who approved it. Tools write them, nobody types them.
+A non-implementer's run on merged main moves a brief from `implemented` to `verified`. In a
+repository that is not converted yet it is the `## Evidence` table of the brief. See
 [`brief-template.md`](./brief-template.md) and [`lifecycle.md`](./lifecycle.md).
 
 ## fan-out
@@ -94,8 +95,7 @@ sensitive-data); any `yes` forces `gate: human`. See [`brief-rules.md`](./brief-
 
 ## implemented
 
-The lifecycle state an implementer reaches when finished and the Evidence section is
-filled with its own run. Implementers stop here — verifying your own work is the
+The lifecycle state of a brief whose work has landed on main. Implementers stop here — verifying your own work is the
 narrator grading their own exam. See [`lifecycle.md`](./lifecycle.md).
 
 ## in-progress
@@ -178,18 +178,23 @@ The lifecycle state a brief starts in: authored, unclaimed, dependencies known. 
 
 ## verified
 
-The lifecycle state a **non-implementer** reaches by re-running the Verify table on
-merged main and filling the Evidence section — independent re-execution, the check
+The lifecycle state a **non-implementer** reaches by running the brief's checks on
+merged main and landing the record of it — independent re-execution, the check
 that "works on my machine" survives contact with main. See
 [`lifecycle.md`](./lifecycle.md).
 
 ## verify
 
 The post-merge role that drains the "awaiting verification" queue: a non-implementer
-runs each merged brief's Verify table, fills Evidence, and advances
+runs each merged brief's checks, lands the record, and advances
 `implemented → verified → done`. Merging is not completion. See
 [`lifecycle.md`](./lifecycle.md) and [`adopting-assay.md`](./adopting-assay.md)
 (`install-desk-plugin`).
+
+## verify table
+
+The older name of a brief's checks. They are the `checks:` list in its frontmatter now; other pages
+still say "Verify table" and "Verify row" for them. See [`brief-rules.md`](./brief-rules.md).
 
 ## wave
 

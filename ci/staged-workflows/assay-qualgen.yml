@@ -161,7 +161,7 @@ jobs:
           # retry, and never says main moved. The credential is preflighted (a
           # dry-run push) before the commit is written and before every retry.
           # git's output is shown masked. statusgen/pushcred.sh is the one
-          # testable home of the classes (statusgen/pushcred_test.go).
+          # testable home of the classes (statusgen/wiring/pushcred_test.go).
           . statusgen/pushcred.sh
           pushcred_preflight "qualgen QUALITY.md regen" || exit 1
           attempts=3

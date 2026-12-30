@@ -24,6 +24,7 @@ package deskkit
 
 import (
 	"github.com/medici-finance/assay/statusgen/briefdoc"
+	"github.com/medici-finance/assay/statusgen/fact"
 
 	"fmt"
 	"regexp"
@@ -71,6 +72,7 @@ type BriefAdmission struct {
 	Gate          string // `gate:`, lower-cased, "" when absent
 	DecisionIssue int    // `decision-issue:`, 0 when absent or not a positive number
 	Frontmatter   bool   // the content opened with a frontmatter fence
+	Guarded       bool   // a person signs it off, or it carries a risk
 }
 
 // GatesHuman reports whether the brief declares `gate: human`.
@@ -87,9 +89,10 @@ func ParseBriefAdmission(content string) BriefAdmission {
 		// Unreadable: human-gated and strong, keeping the brief id and decision issue the
 		// line readers find so a decision hold still applies.
 		lf := briefdoc.LineFields(front)
-		return BriefAdmission{Gate: "human", ExecTier: "strong", ID: lf["brief"], DecisionIssue: decisionIssueNumber(lf["decision-issue"])}
+		return BriefAdmission{Gate: "human", Guarded: true, ExecTier: "strong", ID: lf["brief"], DecisionIssue: decisionIssueNumber(lf["decision-issue"])}
 	}
-	return BriefAdmission{Frontmatter: true, ID: f.Values["brief"], ExecTier: f.Values["exec-tier"], Gate: strings.ToLower(f.Values["gate"]), DecisionIssue: decisionIssueNumber(f.Values["decision-issue"])}
+	gate := strings.ToLower(f.Values["gate"])
+	return BriefAdmission{Frontmatter: true, Guarded: gate == "human" || fact.Risk(f.Risk).Any(), ID: f.Values["brief"], ExecTier: f.Values["exec-tier"], Gate: gate, DecisionIssue: decisionIssueNumber(f.Values["decision-issue"])}
 }
 
 // decisionIssueNumber reads a `decision-issue:` value: a positive number, with or without

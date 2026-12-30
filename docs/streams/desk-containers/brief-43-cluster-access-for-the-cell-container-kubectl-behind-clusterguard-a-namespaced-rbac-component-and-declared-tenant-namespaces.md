@@ -45,6 +45,145 @@ design-fit:
   retires: []
   weight: images +0, components +1, verbs +0, flags +0, config keys +2 (the declared namespace list, CELL_CLUSTER_ACCESS, a client-side opt-in switch only), runtime credentials +1 (a projected ServiceAccount credential)
   why-add: No desk pod holds a Kubernetes identity today (the compatibility component's Roles bind human custodian groups only) and no desk image carries a cluster CLI (Context), so the cell container has no way to start a Job or read a tenant namespace.
+files:
+    - containers/base/Dockerfile
+    - containers/base/check.sh
+    - containers/k8s/components/cell-cluster-access/kustomization.yaml
+    - containers/k8s/components/cell-cluster-access/rbac.yaml
+    - containers/k8s/components/cell-cluster-access/network.yaml
+    - containers/k8s/components/cell-cluster-access/check.sh
+    - containers/k8s/components/cell-cluster-access/check.mutate.sh
+    - containers/k8s/components/cell-cluster-access/admission.yaml
+    - containers/k8s/components/cell-cluster-access/admission.check.sh
+    - containers/k8s/components/cell-cluster-access/testdata/job-pinned.yaml
+    - containers/k8s/components/cell-cluster-access/testdata/job-other-sa.yaml
+    - containers/k8s/components/cell-cluster-access/testdata/job-automount.yaml
+    - containers/k8s/components/cell-cluster-access/README.md
+    - containers/cell/entrypoint.sh
+    - containers/secrets.md
+    - containers/README.md
+    - tools/desk/cmd/clusterguard/main.go
+    - tools/desk/internal/deskkit/rosterconfig.go
+checks:
+  - id: "1"
+    class: host
+    env: tree
+    run: |-
+      d=containers/k8s/components/cell-cluster-access
+      T=$(mktemp -d) || exit 3
+      trap 'rm -rf "$T"' 0
+      sh "$d/check.sh" > "$T/out"; rc=$?
+      cat "$T/out"
+      test "$rc" -eq 0 || exit 1
+      kustomize build "$d/example" > "$T/r.yaml" || exit 1
+      awk 'function rule() { if (k == "Role" && v != "") print ns, n, r v; r = v = "" }
+      function role() { rule(); k = n = ns = in_ = "" }
+      /^---/ { role(); next } /^kind: / { k = $2 } /^[^ -]/ { rule(); in_ = $1; next }
+      in_ == "metadata:" && /^  name: / { n = $2 } in_ == "metadata:" && /^  namespace: / { ns = $2 }
+      in_ == "rules:" { if (/^- /) rule(); if (/:$/) { key = $NF; next } gsub(/"/, ""); if (key == "resources:") r = r $NF " "; if (key == "verbs:") v = v $NF " " }
+      END { role() }' "$T/r.yaml" > "$T/rules"
+      test -s "$T/rules" || { echo 'the rendered example has no Role with a rule'; exit 1; }
+      while read -r ns n want; do
+        awk -v me="$ns $n" -v want="$want" 'NR == FNR { role[$1 " " $2] = 1; next }
+        { split("", w); l = $0; gsub(/[^A-Za-z0-9_.\/-]+/, " ", l); c = split(l, p, " "); for (i = 1; i <= c; i++) w[p[i]] = 1
+          for (x in role) { split(x, q, " "); if ((q[1] in w) && (q[2] in w)) at = x }
+          if (at != me) next
+          ok = 1; c = split(want, p, " "); for (i = 1; i <= c; i++) { if (!(p[i] in w)) ok = 0; delete w[p[i]] }
+          c = split("get list watch create update patch delete deletecollection", p, " "); for (i = 1; i <= c; i++) if (p[i] in w) ok = 0
+          if (ok) found = 1 }
+        END { exit !found }' "$T/rules" "$T/out" || { echo "not listed: $want of Role $n in $ns"; exit 1; }
+      done < "$T/rules"
+      grep -i -w secrets "$T/out" > "$T/secrets" || { echo 'no line about secrets'; exit 1; }
+      if grep -v -w get "$T/secrets" || grep -i -w -E 'list|watch|create|update|patch|delete|deletecollection' "$T/secrets"; then echo 'secrets with another right than get'; exit 1; fi
+      echo 'every rule of every Role is listed, and secrets only with get'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: 'every rule of every Role is listed, and secrets only with get'}
+      - {kind: stdout, op: excludes, value: pods/exec}
+      - {kind: stdout, op: excludes, value: '*'}
+    text: on the rendered component; its output lists each Role's rules per namespace, names `secrets` only as `get` in declared namespaces, and names no `pods/exec` or wildcard.
+    unmatched:
+      - 'That the namespaces with a rule on secrets are the declared ones: check.sh itself has to refuse any other, and check 2 plants that.'
+  - id: "2"
+    class: host
+    env: tree
+    run: sh containers/k8s/components/cell-cluster-access/check.mutate.sh
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: every forbidden shape from Task 4 makes `check.sh` fail, one line per mutation.
+  - id: "3"
+    class: host
+    tags: [dereference]
+    env: tree
+    run: 'test "$(kustomize build containers/k8s/components/cell-cluster-access/example | grep -c -E ''^kind: Cluster(Role|RoleBinding)$'')" = 0'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the rendered example holds no cluster-wide grant.
+  - id: "4"
+    class: host
+    env: tree
+    run: sh containers/cell/entrypoint.test.sh
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: including the cases where a declared namespace the bindings do not cover refuses, where each window gets the opt-in level from Task 3, and where no window gets an opt-in without `CELL_CLUSTER_ACCESS=on`.
+  - id: "5"
+    class: host
+    tags: [flow]
+    env: host
+    run: docker build -f containers/base/Dockerfile -t desk-base:verify . && ! docker run --rm --entrypoint kubectl desk-base:verify version --client
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    needs: [containers]
+    text: with no opt-in the shim refuses and kubectl exits non-zero.
+  - id: "6"
+    class: host
+    tags: [flow]
+    env: host
+    run: |-
+      want=$(sed -n 's/^ARG KUBECTL_VERSION=v\{0,1\}//p' containers/base/Dockerfile | head -n 1)
+      test -n "$want" || { echo 'containers/base/Dockerfile pins no KUBECTL_VERSION'; exit 1; }
+      docker build -f containers/base/Dockerfile -t desk-base:verify . || exit 1
+      out=$(docker run --rm -e ASSAY_ALLOW_CLUSTER=1 --entrypoint kubectl desk-base:verify version --client) || exit 1
+      printf '%s\n' "$out"
+      got=$(printf '%s\n' "$out" | sed -n 's/^Client Version: v\{0,1\}//p')
+      test "$got" = "$want" && echo 'kubectl is the pinned version'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: kubectl is the pinned version}
+    needs: [containers]
+    text: prints the pinned client version.
+  - id: "7"
+    class: human
+    env: host
+    target: Driver applies the example overlay to a scratch cluster and lists the cell ServiceAccount's permissions in its home namespace, the verify namespace and one declared namespace
+    text: |-
+      What to look at: Apply the example overlay to a scratch cluster and list the permissions of the cell's ServiceAccount in its home namespace, in the verify namespace and in one declared namespace. Pass, all of it: nothing in the home namespace; no `secrets` in the verify namespace; `secrets` only as `get` in the declared one.
+      The lists match the ruling under Human decision: nothing in the home namespace; no `secrets` in the verify namespace; `secrets` only as `get` in the declared one.
+  - id: "8"
+    class: host
+    env: tree
+    run: test -f containers/k8s/components/cell-cluster-access/check.sh && statusgen --root . --consumers --brief desk-containers/43 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^summary: [1-9][0-9]* corroborated, 0 disproved, '}
+      - {kind: exit, op: unknown, value: "2"}
+    text: 'Pre-merge, on the implementation branch: exit 0.'
+    unmatched:
+      - The entries that the report leaves unchecked stay with the reviewer; the report proves only that the delivery touches the named paths.
+  - id: "9"
+    class: host
+    env: tree
+    run: sh containers/k8s/components/cell-cluster-access/admission.check.sh
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'In a declared namespace, a Job from the cell that names its Job ServiceAccount with `automountServiceAccountToken: false` is admitted. One that names any other ServiceAccount, or leaves the token automounted, is refused. The three cases are the fixtures `job-pinned.yaml`, `job-other-sa.yaml` and `job-automount.yaml` from Task 4.'
+  - id: "10"
+    class: host
+    env: tree
+    run: 'kustomize build containers/k8s/components/cell-cluster-access/example > "${TMPDIR:-/tmp}/cca-example.yaml" && ! grep -q -x ''kind: Secret'' "${TMPDIR:-/tmp}/cca-example.yaml"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the example overlay renders and places no Secret, in the verify namespace or elsewhere.
 ---
 
 # Brief 43 — Cluster access for the cell container: kubectl behind clusterguard, a namespaced RBAC component, and declared tenant namespaces
@@ -258,18 +397,6 @@ All tests below are implementation deliverables (planned). The brief declares
 Decision 1. The narrowing is ruled; the rows themselves are not yet accepted. Each must also
 fail on the implementation's base.
 
-| # | Class | Env | Command | Expect |
-|---|---|---|---|---|
-| 1 | check | tree | `sh containers/k8s/components/cell-cluster-access/check.sh` | exit 0 on the rendered component; its output lists each Role's rules per namespace, names `secrets` only as `get` in declared namespaces, and names no `pods/exec` or wildcard. |
-| 2 | check | tree | `sh containers/k8s/components/cell-cluster-access/check.mutate.sh` | exit 0; every forbidden shape from Task 4 makes `check.sh` fail, one line per mutation. |
-| 3 | check +dereference | tree | `test "$(kustomize build containers/k8s/components/cell-cluster-access/example \| grep -c -E '^kind: Cluster(Role\|RoleBinding)$')" = 0` | exit 0: the rendered example holds no cluster-wide grant. |
-| 4 | check | tree | `sh containers/cell/entrypoint.test.sh` | exit 0, including the cases where a declared namespace the bindings do not cover refuses, where each window gets the opt-in level from Task 3, and where no window gets an opt-in without `CELL_CLUSTER_ACCESS=on`. |
-| 5 | check +flow | host | `docker build -f containers/base/Dockerfile -t desk-base:verify . && ! docker run --rm --entrypoint kubectl desk-base:verify version --client` | exit 0: with no opt-in the shim refuses and kubectl exits non-zero. |
-| 6 | check +flow | host | `docker run --rm -e ASSAY_ALLOW_CLUSTER=1 --entrypoint kubectl desk-base:verify version --client` | exit 0; prints the pinned client version. |
-| 7 | gate:human | host | Driver applies the example overlay to a scratch cluster and lists the cell ServiceAccount's permissions in its home namespace, the verify namespace and one declared namespace | The lists match the ruling under Human decision: nothing in the home namespace; no `secrets` in the verify namespace; `secrets` only as `get` in the declared one. |
-| 8 | check | tree | `statusgen --consumers --brief desk-containers/43 --base $(git merge-base origin/main HEAD)` | Pre-merge, on the implementation branch: exit 0. |
-| 9 | check | tree | `sh containers/k8s/components/cell-cluster-access/admission.check.sh` | exit 0. In a declared namespace, a Job from the cell that names its Job ServiceAccount with `automountServiceAccountToken: false` is admitted. One that names any other ServiceAccount, or leaves the token automounted, is refused. The three cases are the fixtures `job-pinned.yaml`, `job-other-sa.yaml` and `job-automount.yaml` from Task 4. |
-| 10 | check | tree | `kustomize build containers/k8s/components/cell-cluster-access/example > "${TMPDIR:-/tmp}/cca-example.yaml" && ! grep -q -x 'kind: Secret' "${TMPDIR:-/tmp}/cca-example.yaml"` | exit 0: the example overlay renders and places no Secret, in the verify namespace or elsewhere. |
 
 ### Pre-mortem map
 

@@ -961,7 +961,7 @@ func cycleCmd() *cobra.Command {
 		Long: "Before it changes anything, the cycle shows its plan (one line per targeted role, running or down) and\n" +
 			"takes the typed confirm code on the terminal; a wrong or absent code ends it with nothing paused, drained,\n" +
 			"stopped or restarted. Then, for each targeted role (default: the cell's roles), one at a time: drain it (drain's stop of new work, wait\n" +
-			"for idle bounded by --drain-timeout, handoff and per-role stop); bring its harness's plugin placement to the\n" +
+			"for idle and the handoff record, both within --drain-timeout, and per-role stop); bring its harness's plugin placement to the\n" +
 			"marketplace pin and check it (claude: the worktree's project record against\n" +
 			"extraKnownMarketplaces.assay.source.ref; cursor: deskinstall --release <pin>, proved by --check; codex has\n" +
 			"no placement mode and reports could-not-check); reopen its window as `up --role` does; and wait for a\n" +
@@ -978,8 +978,8 @@ func cycleCmd() *cobra.Command {
 	}
 	set := declare(cmd,
 		bBool("json", "print the cell-op-v1 document and nothing else on stdout"),
-		cli.Binding{Key: "drain-timeout", Kind: cli.Duration, Flag: "drain-timeout", Default: cycleDefaultDrainTimeout, Usage: "how long to wait for each role's in-flight work (on timeout the role keeps running)"},
-		cli.Binding{Key: "handoff-wait", Kind: cli.Duration, Flag: "handoff-wait", Default: drainDefaultHandoffWait, Usage: "how long to wait for each desk's own handoff record"},
+		cli.Binding{Key: "drain-timeout", Kind: cli.Duration, Flag: "drain-timeout", Default: cycleDefaultDrainTimeout, Usage: "how long each drain may wait, handoff records included (a role still busy then keeps running)"},
+		cli.Binding{Key: "handoff-wait", Kind: cli.Duration, Flag: "handoff-wait", Default: drainDefaultHandoffWait, Usage: "how long an idle desk has to write its own handoff record, inside --drain-timeout"},
 		cli.Binding{Key: "heartbeat-wait", Kind: cli.Duration, Flag: "heartbeat-wait", Default: cycleDefaultHeartbeatWait, Usage: "how long to wait for a heartbeat newer than the restart"},
 		bBool("force-after-timeout", "on a drain timeout, plan the stop with every held claim abandoned (interactive confirm only)"),
 		bBool("all-at-once", "drain every targeted role together instead of one at a time"),

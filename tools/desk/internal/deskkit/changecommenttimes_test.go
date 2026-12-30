@@ -45,7 +45,7 @@ func TestChangeCommentTimesScope(t *testing.T) {
 }
 
 func TestChangeCommentTimesRows(t *testing.T) {
-	for _, mode := range []string{"ok", "bot", "ghost", "null-row", "wrong-number", "missing-comments", "null-nodes", "partial-error", "root-error", "unexpected-error", "http-error", "cut-body", "oversize", "hundred"} {
+	for _, mode := range []string{"ok", "bot", "ghost", "null-row", "wrong-number", "missing-comments", "null-nodes", "partial-error", "root-error", "unexpected-error", "http-error", "cut-body", "oversize", "hundred", "no-page-info", "long", "long-fails"} {
 		t.Run(mode, func(t *testing.T) {
 			calls := 0
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -59,6 +59,15 @@ func TestChangeCommentTimesRows(t *testing.T) {
 				}
 				if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 					t.Error(err)
+					return
+				}
+				if calls > 1 && in.Query == ghChangeCommentsWalkQuery && in.Variables["number"] == float64(7) {
+					if mode == "long-fails" {
+						http.Error(w, "gone", 404)
+						return
+					}
+					page, _ := in.Variables["after"].(string)
+					_, _ = fmt.Fprint(w, typedCommentsPage(TargetChange, page == "", "TWO", calls))
 					return
 				}
 				if strings.Contains(in.Query, "mutation") || !strings.Contains(in.Query, "comments(first:100)") || strings.Contains(in.Query, "after:") {
@@ -93,20 +102,24 @@ func TestChangeCommentTimesRows(t *testing.T) {
 						nodes = append(nodes, nodes[0])
 					}
 				}
-				row := map[string]any{"number": 7, "comments": map[string]any{"nodes": nodes}}
+				comments := map[string]any{"nodes": nodes, "pageInfo": map[string]any{"hasNextPage": strings.HasPrefix(mode, "long")}}
+				if mode == "no-page-info" || !strings.Contains(in.Query, "pageInfo{hasNextPage}") {
+					delete(comments, "pageInfo")
+				}
+				row := map[string]any{"number": 7, "comments": comments}
 				switch mode {
 				case "wrong-number":
 					row["number"] = 8
 				case "missing-comments":
 					delete(row, "comments")
 				case "null-nodes":
-					row["comments"] = map[string]any{"nodes": nil}
+					comments["nodes"] = nil
 				}
 				a0 := any(row)
 				if mode == "null-row" {
 					a0 = nil
 				}
-				payload := map[string]any{"data": map[string]any{"repository": map[string]any{"a0": a0, "a1": map[string]any{"number": 8, "comments": map[string]any{"nodes": []any{}}}}}}
+				payload := map[string]any{"data": map[string]any{"repository": map[string]any{"a0": a0, "a1": map[string]any{"number": 8, "comments": map[string]any{"nodes": []any{}, "pageInfo": map[string]any{"hasNextPage": false}}}}}}
 				if mode == "partial-error" {
 					payload["errors"] = []any{map[string]any{"message": "unavailable", "path": []any{"repository", "a0", "comments"}}}
 				}
@@ -121,7 +134,14 @@ func TestChangeCommentTimesRows(t *testing.T) {
 			defer srv.Close()
 			f := ReadOnly(OutboundChecked(&GitHubForge{Token: "fixture", BaseURL: srv.URL}, "worker"))
 			got, err := ReadChangeCommentTimes(f, ForgeRepo{Owner: "example", Name: "repo"}, []int{7, 8})
-			if calls != 1 {
+			wantCalls := 1
+			switch mode {
+			case "long": // the batch, then the two pages of that thread
+				wantCalls = 3
+			case "long-fails":
+				wantCalls = 2
+			}
+			if calls != wantCalls {
 				t.Fatal("batch retry/fallback", calls)
 			}
 			if mode == "http-error" || mode == "cut-body" {
@@ -133,7 +153,11 @@ func TestChangeCommentTimesRows(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if mode == "ok" || mode == "bot" || mode == "ghost" || mode == "hundred" {
+			if mode == "long" {
+				if got[7].Err != nil || len(got[7].Comments) != 2 || got[7].Comments[1].DatabaseID != 3 {
+					t.Fatal("a thread past 100 comments was not read to its end", got[7])
+				}
+			} else if mode == "ok" || mode == "bot" || mode == "ghost" || mode == "hundred" {
 				wantCount := 1
 				if mode == "hundred" {
 					wantCount = 100

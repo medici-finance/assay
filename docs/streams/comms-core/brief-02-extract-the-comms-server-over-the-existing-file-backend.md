@@ -31,6 +31,63 @@ consumers:
   - "tools/desk/cmd/deskcomms: follow-up comms-core/03"
   - "comms/config: follow-up comms-core/04"
   - "deskd service host: out-of-scope (later integration after host and custody qualification)"
+files:
+    - comms/backend/file
+    - tools/desk/internal/commsqueue
+    - tools/desk/internal/commstransport
+    - tools/desk/internal/commspolicy
+    - tools/desk/cmd/commsgw
+    - tools/desk/cmd/commsloop
+    - comms/server/testdata
+    - docs/contracts.md
+    - docs/cellctl-comms.md
+    - changelog/comms-server.md
+    - comms/server/
+checks:
+  - id: "1"
+    class: host
+    tags: [flow, dereference]
+    run: 'cd comms && GOWORK=off go test -count=1 -v ./... -run ''^TestServerCompatibilityFlow$'' > ${TMPDIR:-/tmp}/comms-core-02-flow.log 2>&1 && grep -F -- ''--- PASS: TestServerCompatibilityFlow '' ${TMPDIR:-/tmp}/comms-core-02-flow.log'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: '`TestServerCompatibilityFlow` replays legacy accepted/held/acked file-state fixtures through `comms/server` over `comms/backend/file`, then an independently constructed host fixture sends, filters, polls and acknowledges with results equal to the legacy ones'
+  - id: "2"
+    class: host
+    tags: [flow]
+    run: 'cd comms && GOWORK=off go test -count=1 -v ./... -run ''^TestServerBypassRefused$'' > ${TMPDIR:-/tmp}/comms-core-02-boundary.log 2>&1 && grep -F -- ''--- PASS: TestServerBypassRefused '' ${TMPDIR:-/tmp}/comms-core-02-boundary.log'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: '`TestServerBypassRefused` calls the service directly (no CLI, no listener): a missing authorizer, forged identity, unauthorized mailbox and a failing filter each refuse or hold'
+  - id: "3"
+    class: host
+    run: (cd comms && GOWORK=off go test -count=1 ./... ./server ./backend/file && cd ../tools/desk && GOWORK=off go test -count=1 ./cmd/commsgw/... ./cmd/commsloop/... ./internal/commsqueue/... ./internal/commstransport/...)
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: existing and moved tests pass
+  - id: "4"
+    class: host
+    run: (cd comms && GOWORK=off GOOS=windows go vet ./... ./server ./backend/file && cd ../tools/desk && GOWORK=off GOOS=windows go vet ./cmd/deskcomms ./cmd/commsgw ./cmd/commsloop)
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: Windows compile/vet only, not a native-runtime witness
+  - id: "5"
+    class: host
+    tags: [flow]
+    run: 'cd tools/desk && GOWORK=off go test -count=1 -v ./cmd/commsgw -run ''^TestGatewayListenersShareServicePath$'' > ${TMPDIR:-/tmp}/comms-core-02-mounted.log 2>&1 && grep -F -- ''--- PASS: TestGatewayListenersShareServicePath '' ${TMPDIR:-/tmp}/comms-core-02-mounted.log'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'the test runs in the module that owns the gateway host: the local socket/pipe and A2A listeners both reach the same service path, and the quarantine-filing port is satisfied by the Assay adapter, not by the public module'
+  - id: "6"
+    class: host
+    tags: [mutation]
+    run: m=$(mktemp -d)/muhar && cd tools/desk && GOWORK=off go build -o "$m" ./cmd/muhar && GOWORK=off "$m" -j 1 -spec cmd/commsgw/comms-server-mutations.json
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^Totals: (1[2-9]|[2-9][0-9]|[1-9][0-9]{2,}) caught, 0 NOT CAUGHT, 0 could-not-mutate\.$'}
+      - {kind: stdout, op: contains, value: positive control CAUGHT}
+    text: '"Harness healthy: baseline GREEN, positive control CAUGHT."; `Totals: 12 caught, 0 NOT CAUGHT, 0 could-not-mutate.`: dropping the mailbox cell binding, accepting a missing authorizer, delivering on a failing filter, changing record indentation, building the A2A listener off the shared service, dropping the Assay quarantine filer, dropping the local prose filter, checking peer authentication before building the service, reading the queue past an armed stop, retiring a message whose quarantine failed, redelivering an acknowledged notice and dropping commsloop''s quarantine filer each turn a named test red (added with the comms-core/02 implementation)'
+    unmatched:
+      - 'which faults were planted: the run prints the name of each, and the result asks only how many there were'
 ---
 
 # Brief 02 — Extract the comms server over the existing file backend
@@ -107,14 +164,6 @@ test names below are deliverables, not claims they already exist.
 
 ## Verify
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check +flow +dereference | `cd comms && GOWORK=off go test -count=1 -v ./... -run '^TestServerCompatibilityFlow$' > ${TMPDIR:-/tmp}/comms-core-02-flow.log 2>&1 && grep -F -- '--- PASS: TestServerCompatibilityFlow ' ${TMPDIR:-/tmp}/comms-core-02-flow.log` | exit 0; `TestServerCompatibilityFlow` replays legacy accepted/held/acked file-state fixtures through `comms/server` over `comms/backend/file`, then an independently constructed host fixture sends, filters, polls and acknowledges with results equal to the legacy ones |
-| 2 | check +flow | `cd comms && GOWORK=off go test -count=1 -v ./... -run '^TestServerBypassRefused$' > ${TMPDIR:-/tmp}/comms-core-02-boundary.log 2>&1 && grep -F -- '--- PASS: TestServerBypassRefused ' ${TMPDIR:-/tmp}/comms-core-02-boundary.log` | exit 0; `TestServerBypassRefused` calls the service directly (no CLI, no listener): a missing authorizer, forged identity, unauthorized mailbox and a failing filter each refuse or hold |
-| 3 | check | `(cd comms && GOWORK=off go test -count=1 ./... ./server ./backend/file && cd ../tools/desk && GOWORK=off go test -count=1 ./cmd/commsgw/... ./cmd/commsloop/... ./internal/commsqueue/... ./internal/commstransport/...)` | exit 0; existing and moved tests pass |
-| 4 | check | `(cd comms && GOWORK=off GOOS=windows go vet ./... ./server ./backend/file && cd ../tools/desk && GOWORK=off GOOS=windows go vet ./cmd/deskcomms ./cmd/commsgw ./cmd/commsloop)` | exit 0; Windows compile/vet only, not a native-runtime witness |
-| 5 | check +flow | `cd tools/desk && GOWORK=off go test -count=1 -v ./cmd/commsgw -run '^TestGatewayListenersShareServicePath$' > ${TMPDIR:-/tmp}/comms-core-02-mounted.log 2>&1 && grep -F -- '--- PASS: TestGatewayListenersShareServicePath ' ${TMPDIR:-/tmp}/comms-core-02-mounted.log` | exit 0; the test runs in the module that owns the gateway host: the local socket/pipe and A2A listeners both reach the same service path, and the quarantine-filing port is satisfied by the Assay adapter, not by the public module |
-| 6 | check +mutation | `m=$(mktemp -d)/muhar && cd tools/desk && GOWORK=off go build -o "$m" ./cmd/muhar && GOWORK=off "$m" -j 1 -spec cmd/commsgw/comms-server-mutations.json` | exit 0; "Harness healthy: baseline GREEN, positive control CAUGHT."; `Totals: 12 caught, 0 NOT CAUGHT, 0 could-not-mutate.`: dropping the mailbox cell binding, accepting a missing authorizer, delivering on a failing filter, changing record indentation, building the A2A listener off the shared service, dropping the Assay quarantine filer, dropping the local prose filter, checking peer authentication before building the service, reading the queue past an armed stop, retiring a message whose quarantine failed, redelivering an acknowledged notice and dropping commsloop's quarantine filer each turn a named test red (added with the comms-core/02 implementation) |
 
 ## Pre-mortem
 
@@ -131,14 +180,6 @@ line-count assertion.
 <!-- Independent verifier records commands, exits, output, revision, date and identity. -->
 Verification-Table: delivery=b4dde2c24704a110f3a849af00ee8dd329e24dc5 base=7c931a651060349f33baab342723744c531a4018 original=7c931a651060349f33baab342723744c531a4018
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `cd comms && GOWORK=off go test -count=1 -v ./... -run '^TestServerCompatibilityFlow$' > ${TMPDIR:-/tmp}/comms-core-02-flow.log 2>&1 && grep -F -- '--- PASS: TestServerCompatibilityFlow ' ${TMPDIR:-/tmp}/comms-core-02-flow.log` | pass exit=0 | sha256:d41d7f5eceb7 | 2026-12-16 | assay-verifier-app[bot] @ 34785624361f (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=534b354129dc red rc=1 · head=34785624361f · delivering=b4dde2c24704 output=sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 log=row-000001.log |
-| 2 | `cd comms && GOWORK=off go test -count=1 -v ./... -run '^TestServerBypassRefused$' > ${TMPDIR:-/tmp}/comms-core-02-boundary.log 2>&1 && grep -F -- '--- PASS: TestServerBypassRefused ' ${TMPDIR:-/tmp}/comms-core-02-boundary.log` | pass exit=0 | sha256:d2c3a9edccef | 2026-12-16 | assay-verifier-app[bot] @ 34785624361f (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=534b354129dc red rc=1 · head=34785624361f · delivering=b4dde2c24704 output=sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 log=row-000002.log |
-| 3 | `(cd comms && GOWORK=off go test -count=1 ./... && cd ../tools/desk && GOWORK=off go test -count=1 ./cmd/commsgw/... ./cmd/commsloop/... ./internal/commsqueue/... ./internal/commstransport/...)` | pass exit=0 | sha256:50d70951e93b | 2026-12-16 | assay-verifier-app[bot] @ 34785624361f (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=534b354129dc green rc=0 · head=34785624361f · delivering=b4dde2c24704 output=sha256:74e0795b76757842352d7392208f5ef9c74d3dd44777f6fdc45faafab5f384e9 log=row-000003.log |
-| 4 | `(cd comms && GOWORK=off GOOS=windows go vet ./... && cd ../tools/desk && GOWORK=off GOOS=windows go vet ./cmd/deskcomms ./cmd/commsgw ./cmd/commsloop)` | pass exit=0 | sha256:e3b0c44298fc | 2026-12-16 | assay-verifier-app[bot] @ 34785624361f (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=534b354129dc green rc=0 · head=34785624361f · delivering=b4dde2c24704 output=sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 log=row-000004.log |
-| 5 | `cd tools/desk && GOWORK=off go test -count=1 -v ./cmd/commsgw -run '^TestGatewayListenersShareServicePath$' > ${TMPDIR:-/tmp}/comms-core-02-mounted.log 2>&1 && grep -F -- '--- PASS: TestGatewayListenersShareServicePath ' ${TMPDIR:-/tmp}/comms-core-02-mounted.log` | pass exit=0 | sha256:c38ee36b4ad6 | 2026-12-16 | assay-verifier-app[bot] @ 34785624361f (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=534b354129dc red rc=1 · head=34785624361f · delivering=b4dde2c24704 output=sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 log=row-000005.log |
-| 6 | `m=$(mktemp -d)/muhar && cd tools/desk && GOWORK=off go build -o "$m" ./cmd/muhar && GOWORK=off "$m" -j 1 -spec cmd/commsgw/comms-server-mutations.json` | author-added; execution exit=0; no acceptance credit | sha256:c9da94f22cce | 2026-12-16 | assay-verifier-app[bot] @ 34785624361f (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=534b354129dc red rc=1 · head=34785624361f · delivering=b4dde2c24704 output=sha256:d29676a7faee39c5bf89f1fe3a95f83a25597dffc8bb4936d8c4ea41b38f2230 log=row-000006.log |
 Verification-Attestation: medici-finance/assay#9105 run=d8819144d15414b6f0f6d0916bc802a6b0f03cbcc36d3167ae7247f534df5f89 source=34785624361f9adda6fd6f29eeaac17a52e2a514 brief=docs/streams/comms-core/brief-02-extract-the-comms-server-over-the-existing-file-backend.md model=claude-opus-5-5 tier=strong
 
 Ran by: non-implementer verifier on merged main
@@ -159,9 +200,6 @@ The brief carries sensitive-data: yes, so every row is risk-bearing and owes a d
 
 Supplemental consumers witness. This is not a Verify row and earns no acceptance credit:
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| S1 | `statusgen --root . --consumers --brief comms-core/02 --delivery b4dde2c24704a110f3a849af00ee8dd329e24dc5 --base 534b354129dcfc964bbde1248c6e0a51825cb77c` | exit=0; summary: 4 corroborated, 0 disproved, 1 unchecked | sha256:94038f2acb6f | 2026-12-16 | assay-verifier-app[bot] @ 34785624361f (on-behalf-of human:ian) (forge-identity) |
 
 - Corroborated: tools/desk/cmd/commsgw fixed-here, tools/desk/cmd/commsloop fixed-here, tools/desk/cmd/deskcomms follow-up comms-core/03, comms/config follow-up comms-core/04.
 - Unchecked: deskd service host, out-of-scope. That is a judgement for the reviewer.

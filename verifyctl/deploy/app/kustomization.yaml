@@ -1,0 +1,11 @@
+# The tenant layer for a site with a GitHub App, applied instead of deploy/tenant. The App's
+# key goes into Secret verifyctl-app-key. Without an App the controller needs no right to
+# Secrets at all.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../tenant
+  - source-tokens.yaml
+patches:
+  - target: {kind: Deployment, name: verifyctl}
+    path: controller-patch.yaml

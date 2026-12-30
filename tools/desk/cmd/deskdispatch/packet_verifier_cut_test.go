@@ -39,14 +39,13 @@ var vpEvidenceReaders = []struct {
 	where string
 	finds func(line string) bool
 }{
-	// statusgen: brieffile.go, verifyrun.go, evidenceactor.go, transcribeverdict.go; and
-	// tools/desk: cmd/verifyloop/frontmatter.go.
+	// statusgen, and tools/desk: cmd/verifyloop/frontmatter.go.
 	{"the line with its white space off is the heading", func(l string) bool { return strings.TrimSpace(l) == "## Evidence" }},
 	// tools/desk: internal/deskkit/verifierattestation.go.
 	{"a level-two mark, then a title that trims to the word", func(l string) bool {
 		return strings.HasPrefix(l, "## ") && strings.TrimSpace(strings.TrimPrefix(l, "## ")) == "Evidence"
 	}},
-	// statusgen: gitinfo.go.
+	// statusgen.
 	{"the line less a carriage return is the heading", func(l string) bool { return strings.TrimRight(l, "\r") == "## Evidence" }},
 }
 
@@ -55,7 +54,7 @@ var vpVerifyReaders = []struct {
 	where string
 	finds func(line string) bool
 }{
-	// statusgen: verifyissues.go (the section lifted by prefix).
+	// statusgen (the section lifted by prefix).
 	{"trimmed, a level-two mark, then a title that begins with the word", func(l string) bool {
 		rest, ok := strings.CutPrefix(strings.TrimSpace(l), "## ")
 		return ok && strings.HasPrefix(rest, "Verify")

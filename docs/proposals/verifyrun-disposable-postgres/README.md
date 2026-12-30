@@ -16,9 +16,9 @@ could-not-run and the existing tests) and the Job-only signal were read at `main
 ## The gap
 
 An admitted run strips `ASSAY_TEST_POSTGRES_DSN` from every row (it is in the `ASSAY_*`
-family that [`admittedRowEnv`](../../../statusgen/verifieradmission.go) refuses by name).
+family that [`admittedRowEnv`](https://github.com/medici-finance/assay/blob/2b0642c0f5b43a6ae76cf8235bf04c266bedcfa5/statusgen/verifieradmission.go) refuses by name).
 The container lane runs rows in an empty network namespace whose only live interface is
-loopback ([`netns.go`](../../../statusgen/netns.go)), and verifyrun has no way to provide
+loopback ([`netns.go`](https://github.com/medici-finance/assay/blob/2b0642c0f5b43a6ae76cf8235bf04c266bedcfa5/statusgen/netns.go)), and verifyrun has no way to provide
 a database. A row that needs PostgreSQL is therefore recorded could-not-run with the note
 "the row reads ASSAY_TEST_POSTGRES_DSN, which an admitted run removes". CI runs the same
 tests against a throwaway `services: postgres` container
@@ -47,7 +47,7 @@ Job gives a run such a namespace (see "Where it runs").
    its `Env` cell:
    `service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN`. This is the grammar's existing
    declared-name form, `service:<name>:<NAME>[,<NAME>…]`
-   ([`rowclass.go`](../../../statusgen/rowclass.go), issue #6065, desk-containers/35):
+   ([`rowclass.go`](https://github.com/medici-finance/assay/blob/2b0642c0f5b43a6ae76cf8235bf04c266bedcfa5/statusgen/rowclass.go), issue #6065, desk-containers/35):
    `<name>` is the service, and the comma-separated list after the second `:` is every
    variable name the row's tag declares. Under the D1 amendment the `ASSAY_TEST_` names in
    that list are the only ones the scrub leaves for the row, beside its existing allow-list
@@ -72,9 +72,9 @@ Job gives a run such a namespace (see "Where it runs").
    The host's own `--sandbox container-netns` run is not a target lane. That mode exists
    because the engine's default seccomp profile denies the user-namespace `unshare`, and a
    custom seccomp profile is deliberately not the route
-   ([`verifysandbox.go`](../../../statusgen/verifysandbox.go)). In that mode verifyrun skips the wrapper, runs only `loopbackOnlyPrecheck` once, and runs
+   ([`verifysandbox.go`](https://github.com/medici-finance/assay/blob/2b0642c0f5b43a6ae76cf8235bf04c266bedcfa5/statusgen/verifysandbox.go)). In that mode verifyrun skips the wrapper, runs only `loopbackOnlyPrecheck` once, and runs
    every row directly in the container's single namespace (`runWitnessesSandboxed` in
-   [`verifyrun.go`](../../../statusgen/verifyrun.go)). No helper runs there, and that run
+   [`verifyrun.go`](https://github.com/medici-finance/assay/blob/2b0642c0f5b43a6ae76cf8235bf04c266bedcfa5/statusgen/verifyrun.go)). No helper runs there, and that run
    does not carry the Job-only signal below, so a tagged row there is could-not-check by the
    fail-closed rule in step 6, whatever its seccomp profile. This scope is the D3 ruling,
    which keeps the host lane could-not-check for these rows.
@@ -88,7 +88,7 @@ Job gives a run such a namespace (see "Where it runs").
    container run with `seccomp=unconfined` already appears in this tree
    (`statusgen/testdata/heldscope-4294/brief-02.md`, its execution-witness disclosure). So the
    lane is selected by an explicit flag, never by what the environment allows, as property 1
-   in [`verifysandbox.go`](../../../statusgen/verifysandbox.go) requires of the sandbox mode
+   in [`verifysandbox.go`](https://github.com/medici-finance/assay/blob/2b0642c0f5b43a6ae76cf8235bf04c266bedcfa5/statusgen/verifysandbox.go) requires of the sandbox mode
    itself. The flag is `--service-lane witness-job`:
    - `witness.sh` passes it on its brief-run `verifyrun` command line, the one it runs inside
      `netns_run`. No other caller passes it.

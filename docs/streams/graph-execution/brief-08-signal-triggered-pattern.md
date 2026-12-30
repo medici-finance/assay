@@ -35,6 +35,101 @@ consumers:
   - "plugins/assay/skills/ (the desk procedures that would DISPATCH into this pattern): out-of-scope (this brief ships the reviewed pattern definition only; wiring a desk to dispatch on a live signal is a later, not-yet-authored brief, which must depend on graph-execution/35, the run-time layer that refuses a run failing a class's admission, runs only a class's route, and holds an instance whose liveness check is could-not-check)"
 version: 2
 id: 3482df1a-a5e1-4cd5-9c8d-0d423c2541ae
+files:
+    - spec/workflow-patterns/signal-triggered-v1.yaml
+    - statusgen/testdata/patterns/signal-triggered/
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow]
+    run: cd workflow && GOWORK=off go run ./cmd/assay-workflow patterns --lint --root ..
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: '`rc=0` — the signal-triggered file passes the same lint 02''s two patterns pass'
+  - id: "2"
+    class: ci
+    tags: [mutation]
+    run: cd workflow && GOWORK=off go test ./contract -run '^TestSignalTriggeredGuardEditIsRefused$' -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestSignalTriggeredGuardEditIsRefused \('}
+    text: the mutated copy (a) reddens with `pattern-human-role-not-decision` naming the contain node (a human decision carries no effects), and (a2) reddens with `pattern-containment-set`
+  - id: "3"
+    class: ci
+    tags: [mutation]
+    run: cd workflow && GOWORK=off go test ./contract -run '^TestSignalTriggeredFixtureMandatory$' -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestSignalTriggeredFixtureMandatory \('}
+    text: mutated copy (b) reddens with `pattern-replay-not-mandatory` — a root-cause node without a mandatory replay fixture is refused
+  - id: "4"
+    class: ci
+    run: cd workflow && GOWORK=off go test ./contract -run '^TestSignalTriggeredNoMergeEffect$' -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestSignalTriggeredNoMergeEffect \('}
+    text: mutated copy (c) reddens — the propose exit cannot merge
+  - id: "5"
+    class: host
+    tags: [dereference]
+    run: grep -cE -e '^\s+- quarantine$' -e '^\s+- rollback$' -e '^\s+- secondary-auth$' -e '^\s+- stop$' spec/workflow-patterns/signal-triggered-v1.yaml
+    expect:
+      - {kind: stdout, op: ==, value: "4"}
+    text: count 4 — the taxonomy in the shipped file is exactly the four steps, none added, none dropped
+  - id: "6"
+    class: host
+    tags: [dereference]
+    run: 'o=$(mktemp) && grep -oE ''role: [a-z]+'' spec/workflow-patterns/signal-triggered-v1.yaml | sort -u > "$o" && test "$(wc -l < "$o")" -ge 2 && for r in $(cut -d'' '' -f2 "$o"); do [ "$r" = human ] || grep -q -w -e "role: $r" topology.yaml || { echo "unknown role $r"; exit 1; }; done'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'prints nothing — every non-human role the pattern names exists in `topology.yaml`''s `apps:` list, checked against that file''s actual `role: <name>` entries. `human` is skipped, not looked up: `topology.yaml`''s `humans:` list ships empty by design (its header: "SHIPS EMPTY, and that is the fail-closed direction") and its entries, when populated, carry `name`/`login`/`id` keys — never `role:` — so the outage decision''s human owner is never resolved against `topology.yaml`; it is the one node owner this pattern fixes structurally rather than by topology lookup'
+  - id: "7"
+    class: host
+    run: git merge-base --is-ancestor cb38524390cadf3ebf1b54b258af725dc2915fcc HEAD && statusgen --root . --consumers --brief assay:assay:graph-execution:08 --delivery "cb38524390cadf3ebf1b54b258af725dc2915fcc" --base "fe70d7e63c76531a13a545a97b28320ea8dc13d6"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^summary: [1-9][0-9]* corroborated, 0 disproved, '}
+      - {kind: exit, op: unknown, value: "2"}
+      - {kind: stdout, op: regex, value: '(?m)^ +CORROBORATED +spec/workflow-patterns/.*fixed-here'}
+    text: '`rc=0` pre-merge, on the implementing branch with `--base` pinned to its merge-base (a branch-only check; the post-merge run names `--delivery` and its first parent) — the pattern-bank follow-up flipped to fixed-here is corroborated by the diff'
+  - id: "8"
+    class: host
+    run: h=$(mktemp -d) && mkdir -p -m 700 "$h/.config/assay" && printf '%s\n' ASSAY_BLESS_LOGIN=ada:2001 ASSAY_TRUSTED_LOGINS=ada:2001 ASSAY_ALLOWED_REPOS=medici-finance/assay:ci:public > "$h/.config/assay/roster.env" && chmod 600 "$h/.config/assay/roster.env" && HOME="$h" statusgen --root . --lint
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: '`rc=0`'
+  - id: "9"
+    class: ci
+    tags: [mutation]
+    run: cd workflow && GOWORK=off go test ./contract -run '^TestSignalTriggeredGateRedAdmission$' -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestSignalTriggeredGateRedAdmission \('}
+    text: 'mutated copies (d) and (d2) redden: a gate-red input that admits a `pull_request` run, or a push to a non-`main` ref, is refused with `pattern-signal-admission-open` (contract from auto-triage/01)'
+  - id: "10"
+    class: ci
+    tags: [mutation]
+    run: cd workflow && GOWORK=off go test ./contract -run '^TestSignalTriggeredRemedySetClosed$' -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestSignalTriggeredRemedySetClosed \('}
+    text: 'mutated copies (e) and (e2) redden: the gate-red class cannot name a remedy outside the closed set or drop the gate-configuration floor from `refused-paths`, with `pattern-remedy-set-open` (contract from auto-triage/02)'
+  - id: "11"
+    class: ci
+    tags: [mutation]
+    run: cd workflow && GOWORK=off go test ./contract -run '^TestSignalTriggeredJudgementCarriesDefault$' -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestSignalTriggeredJudgementCarriesDefault \('}
+    text: 'mutated copy (f) reddens: a judgement decision without a recommended default is invalid, with `pattern-judgement-no-default` (contract from auto-triage/03)'
+  - id: "12"
+    class: ci
+    tags: [mutation]
+    run: cd workflow && GOWORK=off go test ./contract -run '^TestSignalTriggeredWithheldNeverMechanical$' -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestSignalTriggeredWithheldNeverMechanical \('}
+    text: 'mutated copy (g) reddens: a withheld-detail gate can only be `judgement` with `file: null`, with `pattern-culprit-record` (contract from auto-triage/01)'
 ---
 
 # Brief 08 — Signal-triggered pattern
@@ -105,20 +200,6 @@ implement this contract; where the two differ, the stricter rule applies. The cl
 5. (added 2026-10-18; re-placed onto 34's keys 2026-10-30) Encode the gate-red class per the "Gate-red class" facts as its `signal-classes` entry, as "Where each obligation lives (from 34)" places it: the admission predicate as the class's `admission`, the culprit record as its `culprit-record`, the closed remedy set as its `remedies` with `refused-paths` beside `mechanical-exit: propose`, the default-carrying judgement decision as its `judgement-exit`, and the effect limits as its `limits`. Nothing of the class sits on the `signal` input item or on the propose node. Add mutated copies (d) the gate-red `admission` admitting `pull_request`, (d2) its `push-refs` changed to `[refs/heads/develop]`, (e) the gate-red `remedies` gaining a value outside the closed set, and (e2) its `refused-paths` dropping `.github/`, (f) a judgement decision with no recommended default, (g) a withheld-detail gate classed `mechanical`; tests assert the lint reddens each with the rule name.
 
 ## Verify
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check:ci +flow | cd statusgen && go run . patterns --lint --root .. ; echo rc=$? \| tail -1 | `rc=0` — the signal-triggered file passes the same lint 02's two patterns pass |
-| 2 | check:ci +mutation | cd statusgen && go test -count=1 -v -run '^TestSignalTriggeredGuardEditIsRefused$' ./... 2>&1 \| grep -F -- '--- PASS: TestSignalTriggeredGuardEditIsRefused ' | exit 0; the mutated copy (a) reddens with `pattern-human-role-not-decision` naming the contain node (a human decision carries no effects), and (a2) reddens with `pattern-containment-set` |
-| 3 | check:ci +mutation | cd statusgen && go test -count=1 -v -run '^TestSignalTriggeredFixtureMandatory$' ./... 2>&1 \| grep -F -- '--- PASS: TestSignalTriggeredFixtureMandatory ' | exit 0; mutated copy (b) reddens with `pattern-replay-not-mandatory` — a root-cause node without a mandatory replay fixture is refused |
-| 4 | check:ci | cd statusgen && go test -count=1 -v -run '^TestSignalTriggeredNoMergeEffect$' ./... 2>&1 \| grep -F -- '--- PASS: TestSignalTriggeredNoMergeEffect ' | exit 0; mutated copy (c) reddens — the propose exit cannot merge |
-| 5 | check +dereference | grep -cE -e '^\s+- quarantine$' -e '^\s+- rollback$' -e '^\s+- secondary-auth$' -e '^\s+- stop$' spec/workflow-patterns/signal-triggered-v1.yaml | count 4 — the taxonomy in the shipped file is exactly the four steps, none added, none dropped |
-| 6 | check +dereference | for r in $(grep -oE 'role: [a-z]+' spec/workflow-patterns/signal-triggered-v1.yaml \| sort -u \| cut -d' ' -f2); do [ "$r" = human ] \&\& continue; grep -q "role: $r" topology.yaml \|\| echo "unknown role $r"; done | prints nothing — every non-human role the pattern names exists in `topology.yaml`'s `apps:` list, checked against that file's actual `role: <name>` entries. `human` is skipped, not looked up: `topology.yaml`'s `humans:` list ships empty by design (its header: "SHIPS EMPTY, and that is the fail-closed direction") and its entries, when populated, carry `name`/`login`/`id` keys — never `role:` — so the outage decision's human owner is never resolved against `topology.yaml`; it is the one node owner this pattern fixes structurally rather than by topology lookup |
-| 7 | check | statusgen --root . --consumers --brief assay:assay:graph-execution:08 --base "$(git merge-base HEAD refs/remotes/origin/main)"; echo rc=$? \| tail -1 | `rc=0` pre-merge, on the implementing branch with `--base` pinned to its merge-base (a branch-only check; the post-merge run names `--delivery` and its first parent) — the pattern-bank follow-up flipped to fixed-here is corroborated by the diff |
-| 8 | check | statusgen --root . --lint; echo rc=$? \| tail -1 | `rc=0` |
-| 9 | check:ci +mutation | cd statusgen && go test -count=1 -v -run '^TestSignalTriggeredGateRedAdmission$' ./... 2>&1 \| grep -F -- '--- PASS: TestSignalTriggeredGateRedAdmission ' | exit 0; mutated copies (d) and (d2) redden: a gate-red input that admits a `pull_request` run, or a push to a non-`main` ref, is refused with `pattern-signal-admission-open` (contract from auto-triage/01) |
-| 10 | check:ci +mutation | cd statusgen && go test -count=1 -v -run '^TestSignalTriggeredRemedySetClosed$' ./... 2>&1 \| grep -F -- '--- PASS: TestSignalTriggeredRemedySetClosed ' | exit 0; mutated copies (e) and (e2) redden: the gate-red class cannot name a remedy outside the closed set or drop the gate-configuration floor from `refused-paths`, with `pattern-remedy-set-open` (contract from auto-triage/02) |
-| 11 | check:ci +mutation | cd statusgen && go test -count=1 -v -run '^TestSignalTriggeredJudgementCarriesDefault$' ./... 2>&1 \| grep -F -- '--- PASS: TestSignalTriggeredJudgementCarriesDefault ' | exit 0; mutated copy (f) reddens: a judgement decision without a recommended default is invalid, with `pattern-judgement-no-default` (contract from auto-triage/03) |
-| 12 | check:ci +mutation | cd statusgen && go test -count=1 -v -run '^TestSignalTriggeredWithheldNeverMechanical$' ./... 2>&1 \| grep -F -- '--- PASS: TestSignalTriggeredWithheldNeverMechanical ' | exit 0; mutated copy (g) reddens: a withheld-detail gate can only be `judgement` with `file: null`, with `pattern-culprit-record` (contract from auto-triage/01) |
 
 ## Evidence
 <!-- appended at implementation time: one row per Verify item — (command, exit code, output line(s) or hash, date, runner). "verified" requires this section filled by someone who did NOT implement. -->
@@ -131,16 +212,6 @@ Source 265acf69f9833ab5f4b928da149cbdfbf8a604f3, desk tools v1.0.102. This is th
 
 The check:ci rows 1-4 and 9-12 ran as one admission bracket on darwin arm64. On the host, open-bracket ran at 04:47:58Z with a fresh, empty module cache outside the home (Module-Cache sha256:3c2a7f823efd). The rows then ran in a `--network none --read-only` container started by digest from the pinned verify-runner v1.0.102 image (index sha256:76763eba8174), as the host user, with the module cache mounted read-only, GOPROXY=off, GOTOOLCHAIN=local, a writable build cache outside the home, GOFLAGS carrying -mod=readonly, -count=1 and -timeout=20m, and a 25m per-row limit. close-bracket appended the Admission-Bracket line at 04:49:28Z, and `statusgen verifyrun --bracket-digest` on the closed witness reported verdict=match with span-lines=tree-digest:1,container-image:1,attestation:1. The witness below is the closed file's bytes, unedited.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd statusgen && go run . patterns --lint --root .. ; echo rc=$? \| tail -1` | pass exit=0 sandbox=container-netns | sha256:43965ebaa52e | 2026-12-16 | assay-verifier-app[bot] @ 265acf69f983 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd statusgen && go test -count=1 -v -run '^TestSignalTriggeredGuardEditIsRefused$' ./... 2>&1 \| grep -F -- '--- PASS: TestSignalTriggeredGuardEditIsRefused '` | pass exit=0 sandbox=container-netns | sha256:9bf4763cf595 | 2026-12-16 | assay-verifier-app[bot] @ 265acf69f983 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd statusgen && go test -count=1 -v -run '^TestSignalTriggeredFixtureMandatory$' ./... 2>&1 \| grep -F -- '--- PASS: TestSignalTriggeredFixtureMandatory '` | pass exit=0 sandbox=container-netns | sha256:b007c34f00c0 | 2026-12-16 | assay-verifier-app[bot] @ 265acf69f983 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd statusgen && go test -count=1 -v -run '^TestSignalTriggeredNoMergeEffect$' ./... 2>&1 \| grep -F -- '--- PASS: TestSignalTriggeredNoMergeEffect '` | pass exit=0 sandbox=container-netns | sha256:9bed39a570c5 | 2026-12-16 | assay-verifier-app[bot] @ 265acf69f983 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 9 | `cd statusgen && go test -count=1 -v -run '^TestSignalTriggeredGateRedAdmission$' ./... 2>&1 \| grep -F -- '--- PASS: TestSignalTriggeredGateRedAdmission '` | pass exit=0 sandbox=container-netns | sha256:abc0e86c6d85 | 2026-12-16 | assay-verifier-app[bot] @ 265acf69f983 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 10 | `cd statusgen && go test -count=1 -v -run '^TestSignalTriggeredRemedySetClosed$' ./... 2>&1 \| grep -F -- '--- PASS: TestSignalTriggeredRemedySetClosed '` | pass exit=0 sandbox=container-netns | sha256:31417da169ba | 2026-12-16 | assay-verifier-app[bot] @ 265acf69f983 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 11 | `cd statusgen && go test -count=1 -v -run '^TestSignalTriggeredJudgementCarriesDefault$' ./... 2>&1 \| grep -F -- '--- PASS: TestSignalTriggeredJudgementCarriesDefault '` | pass exit=0 sandbox=container-netns | sha256:85257b49ffbf | 2026-12-16 | assay-verifier-app[bot] @ 265acf69f983 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 12 | `cd statusgen && go test -count=1 -v -run '^TestSignalTriggeredWithheldNeverMechanical$' ./... 2>&1 \| grep -F -- '--- PASS: TestSignalTriggeredWithheldNeverMechanical '` | pass exit=0 sandbox=container-netns | sha256:ff4090915393 | 2026-12-16 | assay-verifier-app[bot] @ 265acf69f983 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:9ef74242b4736fe75fe315aea6cc8ab7afe78b51a5fd0b4d31b5b65188aedc25
 Container-Image: sha256:76763eba817411284ea7a54d2b773d67753743150ef38a212cc4e6fd1347e88c
 Module-Cache: sha256:3c2a7f823efd8df887d5141dbbccf5a698b4f70a6e36342f82bb8cd7269fb1ed
@@ -153,12 +224,6 @@ Ran by: non-implementer verifier on merged main
 
 Rows 5-8 are host-class (`check`) rows. They ran by hand on the host from the home root, 04:49:42Z to 04:53:43Z, each under bash with the declared verifier Git environment (every GIT_ variable and SSH_ASKPASS removed, GIT_CONFIG_GLOBAL=/dev/null, GIT_CONFIG_NOSYSTEM=1, GIT_CONFIG_COUNT=0, GIT_TERMINAL_PROMPT=0) and KUBECONFIG=/dev/null, using the pinned statusgen v1.0.102. Each Output fingerprint is the sha256 of the row's combined output.
 
-| # | Command | Expected | Observed | Date | Runner |
-|---|---------|----------|----------|------|--------|
-| 5 | `grep -cE -e '^\s+- quarantine$' -e '^\s+- rollback$' -e '^\s+- secondary-auth$' -e '^\s+- stop$' spec/workflow-patterns/signal-triggered-v1.yaml` | count 4 | pass: exit 0, printed 4 (sha256:7de1555df0c2). The contain node's list holds quarantine, rollback, secondary-auth and stop, plus the none-needed outcome, which the row does not count | 2026-12-16 | assay-verifier-app[bot] @ 265acf69f983 (on-behalf-of human:ian) |
-| 6 | `for r in $(grep -oE 'role: [a-z]+' spec/workflow-patterns/signal-triggered-v1.yaml \| sort -u \| cut -d' ' -f2); do [ "$r" = human ] \&\& continue; grep -q "role: $r" topology.yaml \|\| echo "unknown role $r"; done` | prints nothing | pass: exit 0, printed nothing (sha256:e3b0c44298fc, the empty digest). The pattern's App roles are reviewer and worker; both appear as role entries in the topology apps list | 2026-12-16 | assay-verifier-app[bot] @ 265acf69f983 (on-behalf-of human:ian) |
-| 7 | `statusgen --root . --consumers --brief assay:assay:graph-execution:08 --base "$(git merge-base HEAD refs/remotes/origin/main)"; echo rc=$? \| tail -1` | rc=0 pre-merge, on the implementing branch (a branch-only check) | could-not-check: the pipeline exited 0 and the gate printed rc=2 (sha256:52b383f06826). On merged main the merge-base of HEAD and origin/main is HEAD itself (265acf69f983), so the diff is empty; the gate reports that this brief is not in that diff and corroborates and disproves nothing. The Expect scopes the row to the implementing branch, so the delivered command cannot produce it post-merge | 2026-12-16 | assay-verifier-app[bot] @ 265acf69f983 (on-behalf-of human:ian) |
-| 8 | `statusgen --root . --lint; echo rc=$? \| tail -1` | rc=0 | could-not-check: the pipeline exited 0 and the lint printed rc=1 with six problems (sha256:dae5f626df4d). Every one is a protected-table acceptance-transition finding whose human authority can be read only from the forge, on agent-execution/01, desk-tools/37, desk-tools/39, desktools-v2/65, forge-neutral/54 and graph-execution/16. None names graph-execution/08, and the brief's own lines are notices only. The command carries a trailing echo-rc pipeline, so it falls outside the rule-51 forge lane's exact command class and no forge-corroborated witness can be made for it | 2026-12-16 | assay-verifier-app[bot] @ 265acf69f983 (on-behalf-of human:ian) |
 Verification-Attestation: medici-finance/assay#9091 run=0da93a04f95880dc49bfff1c98e60c03dab2b257fbbe462ecd4cf70d1a2810f7 source=265acf69f9833ab5f4b928da149cbdfbf8a604f3 brief=docs/streams/graph-execution/brief-08-signal-triggered-pattern.md model=claude-opus-5-5 tier=strong
 
 Ran by: non-implementer verifier on merged main

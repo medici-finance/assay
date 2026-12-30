@@ -42,6 +42,67 @@ consumers:
   - "docs/streams/forge-gitlab/README.md: fixed-here (the status row)"
 version: 2
 id: 83ced764-c760-49c4-8dcf-f1fbc14e5493
+files:
+    - tools/desk/cmd/deskevidence/deskevidence.go
+    - tools/desk/cmd/deskreply/deskreply.go
+    - tools/desk/cmd/deskrelease/cut.go
+    - tools/desk/internal/deskkit/forge_gitlab.go
+    - docs/streams/forge-gitlab/README.md
+    - changelog/forge-gitlab-14-public-repo-gate-on-the-resolved-forge.md
+checks:
+  - id: "1"
+    class: ci
+    run: cd tools/desk && go build ./... && go test ./cmd/deskevidence/... ./cmd/deskreply/... ./internal/deskkit/... -timeout 420s
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: host
+    tags: [dereference]
+    run: cd tools/desk && go test ./cmd/deskevidence/ -run TestPublicRepoGateFetcherRoutesThroughResolvedForge -v -timeout 120s
+    expect:
+      - {kind: stdout, op: contains, value: PASS}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains `PASS` — the fetcher handed to the gate wraps the same backend the verb resolved, and the subtest then EXERCISES its visibility read against the fake backend, so the claim "the gate reads the resolved forge" is resolved rather than asserted (`TestPublicRepoGateFetcherRoutesThroughResolvedForge` (planned))
+  - id: "3"
+    class: host
+    run: cd tools/desk && go test ./cmd/deskreply/ -run TestPublicRepoGateFetcherRoutesThroughResolvedForge -v -timeout 120s
+    expect:
+      - {kind: stdout, op: contains, value: PASS}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains `PASS` — same assertion for the reply verb (`TestPublicRepoGateFetcherRoutesThroughResolvedForge` (planned))
+  - id: "4"
+    class: host
+    tags: [flow]
+    run: cd tools/desk && go test ./cmd/... -run TestPublicRepoGateSitesUseResolvedForge -v -timeout 300s
+    expect:
+      - {kind: stdout, op: contains, value: PASS}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains `PASS` — no gate site across the whole command tree builds a single-forge fetcher outside the named exceptions; this is the cross-command row, walking every verb's gate construction rather than the two this brief edits (`TestPublicRepoGateSitesUseResolvedForge` (planned))
+  - id: "5"
+    class: host
+    tags: [mutation]
+    run: cd tools/desk && go test ./cmd/deskevidence/ -run TestPublicRepoGateFetcherRoutesThroughResolvedForge -count=1 -timeout 120s
+    text: |-
+      run against the pre-swap tree (stash the swap, or check out the parent commit)
+      exit non-zero at the type assertion, BEFORE any network call — proving the test observes the defect it pins
+  - id: "6"
+    class: host
+    run: cd tools/desk && { grep -rn 'GitLabRepoInfoFetcher' --include='*.go' . || [ $? -eq 1 ]; } | { grep -v '_test.go' || [ $? -eq 1 ]; } | wc -l | tr -d ' '
+    expect:
+      - {kind: lines, op: contains, value: "0"}
+    text: 'output is `0` — the superseded single-forge adapter is gone from production code. Re-written 2026-10-03 (#1862): every grep stage tolerates only the no-match status, so a missing path or a grep error fails the row instead of passing it.'
+  - id: "7"
+    class: host
+    run: statusgen --root . --consumers
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "8"
+    class: host
+    run: statusgen --root . --lint
+    expect:
+      - {kind: stdout, op: contains, value: 'LINT: PASS'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains `LINT: PASS`'
 ---
 
 # Brief 14 — The public-repo gate reads the forge that serves the repo
@@ -122,16 +183,6 @@ disclosed or removed.
    the generic adapter, except the sites this brief explicitly ruled out, which the test names.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `cd tools/desk && go build ./... && go test ./cmd/deskevidence/... ./cmd/deskreply/... ./internal/deskkit/... -timeout 420s` | exit 0 | check:ci |
-| 2 | `cd tools/desk && go test ./cmd/deskevidence/ -run TestPublicRepoGateFetcherRoutesThroughResolvedForge -v -timeout 120s` | exit 0; output contains `PASS` — the fetcher handed to the gate wraps the same backend the verb resolved, and the subtest then EXERCISES its visibility read against the fake backend, so the claim "the gate reads the resolved forge" is resolved rather than asserted (`TestPublicRepoGateFetcherRoutesThroughResolvedForge` (planned)) | check +dereference |
-| 3 | `cd tools/desk && go test ./cmd/deskreply/ -run TestPublicRepoGateFetcherRoutesThroughResolvedForge -v -timeout 120s` | exit 0; output contains `PASS` — same assertion for the reply verb (`TestPublicRepoGateFetcherRoutesThroughResolvedForge` (planned)) | check |
-| 4 | `cd tools/desk && go test ./cmd/... -run TestPublicRepoGateSitesUseResolvedForge -v -timeout 300s` | exit 0; output contains `PASS` — no gate site across the whole command tree builds a single-forge fetcher outside the named exceptions; this is the cross-command row, walking every verb's gate construction rather than the two this brief edits (`TestPublicRepoGateSitesUseResolvedForge` (planned)) | check +flow |
-| 5 | `cd tools/desk && go test ./cmd/deskevidence/ -run TestPublicRepoGateFetcherRoutesThroughResolvedForge -count=1 -timeout 120s` run against the pre-swap tree (stash the swap, or check out the parent commit) | exit non-zero at the type assertion, BEFORE any network call — proving the test observes the defect it pins | check +mutation |
-| 6 | `cd tools/desk && { grep -rn 'GitLabRepoInfoFetcher' --include='*.go' . \|\| [ $? -eq 1 ]; } \| { grep -v '_test.go' \|\| [ $? -eq 1 ]; } \| wc -l \| tr -d ' '` | output is `0` — the superseded single-forge adapter is gone from production code. Re-written 2026-10-03 (#1862): every grep stage tolerates only the no-match status, so a missing path or a grep error fails the row instead of passing it. | check |
-| 7 | `statusgen --root . --consumers` | exit 0 | check |
-| 8 | `statusgen --root . --lint` | exit 0; output contains `LINT: PASS` | check |
 
 ### Pre-mortem → detection map
 | Failure mode of the work | Caught by |
@@ -161,16 +212,6 @@ disclosed or removed.
 
 Runner ≠ implementer. Own detached temp worktree off origin/main. Offline (KUBECONFIG=/dev/null). No live GitLab/GitHub API calls.
 
-| # | Command | Expect | Observed | Date | Runner |
-|---|---------|--------|----------|------|--------|
-| 1 | build + package tests | exit 0 | exit 0, all packages ok | 2026-09-15 | sonnet-5-verifier |
-| 2 | fetcher routes through resolved forge (evidence verb) | exit 0 PASS, resolved not asserted | exit 0, PASS -- test actually calls RepoVisibility against the in-memory fake and checks call count/arg, not just a type assertion | 2026-09-15 | sonnet-5-verifier |
-| 3 | same for reply verb | exit 0 PASS | exit 0, PASS | 2026-09-15 | sonnet-5-verifier |
-| 4 | cross-command exhaustive enumeration | exit 0 PASS | exit 0, PASS; independently confirmed via direct repo traversal that the test's glob depth covers every gate site in the current tree (one latent depth-limitation noted below, not a live defect) | 2026-09-15 | sonnet-5-verifier |
-| 5 | anti-vacuity: fails pre-swap | exit non-zero at a type assertion, no network call | exit 1, exact expected failure at the type-assertion line, 0.01s runtime -- confirmed via a scratch-dir revert of just the one production line (test files didn't exist pre-swap, so a parent-commit checkout wasn't possible; used the brief's own documented alternative) | 2026-09-15 | sonnet-5-verifier |
-| 6 | superseded adapter fully removed | count 0 | count 0, only prose mentions remain in test comments | 2026-09-15 | sonnet-5-verifier |
-| 7 | consumers routing | exit 0 | exit 0 | 2026-09-15 | sonnet-5-verifier |
-| 8 | pinned lint | exit 0 | exit 0, LINT: PASS | 2026-09-15 | sonnet-5-verifier |
 
 RISK-VALUE: DERIVED -- enumerated every gate-fetcher construction site fleet-wide (not diff-scoped): two pre-existing sites out of scope, two fixed by this brief (verified), and one (deskrelease/cut.go) deliberately ruled to stay single-forge with the reasoning recorded in-code AND pinned as a named exception in the enumeration test itself -- satisfying the brief's route-or-record requirement. Independently confirmed via full-tree grep that today's tree has no other HTTPRepoInfoFetcher construction site anywhere. Noted (not filed by the verifier, correctly deferred to this desk): the enumeration test's glob only scans one level under cmd/, a latent gap for a hypothetical future nested-package gate site -- currently inert since no such site exists today.
 

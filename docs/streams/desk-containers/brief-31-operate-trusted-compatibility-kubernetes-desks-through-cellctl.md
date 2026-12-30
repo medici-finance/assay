@@ -47,6 +47,130 @@ consumers:
   - "docs/kubernetes-compatibility-preparation.md: fixed-here (reviewed source build and companion placement)"
   - "managed operator and supervisor contracts: out-of-scope (existing desk-containers/28–29 and graph-execution owners retain their stronger promises)"
 id: d75d55ff-3b37-4b25-827c-91a6b2f85139
+files:
+    - tools/desk/internal/kubecompat/
+    - tools/desk/cmd/cellctl/kube_compat.go
+    - tools/desk/cmd/cellctl/kube_compat_test.go
+    - tools/desk/cmd/cellctl/kube_compat_preparation.go
+    - tools/desk/internal/kubecompat/preparation/
+    - tools/desk/cmd/cellctl/cobra.go
+    - tools/desk/cmd/cellctl/envkeys.go
+    - tools/desk/cmd/cellctl/cell.go
+    - tools/desk/cmd/cellctl/desk.go
+    - tools/desk/cmd/cellctl/up.go
+    - tools/desk/cmd/cellctl/status.go
+    - tools/desk/cmd/cellctl/down.go
+    - tools/desk/cmd/cellctl/help/
+    - tools/desk/cmd/cellctl/testdata/cli-nonhelp-golden.json
+    - tools/desk/go.mod
+    - tools/desk/go.sum
+    - containers/k8s/compatibility/desk-session.sh
+    - containers/k8s/compatibility/desk-session.test.sh
+    - containers/k8s/compatibility/prepare.py
+    - containers/k8s/compatibility/cellctl-config.schema.json
+    - containers/k8s/components/compatibility-cellctl/
+    - containers/base/Dockerfile
+    - containers/k8s/check.py
+    - containers/k8s/testdata/
+    - docs/cellctl.md
+    - docs/docker.md
+    - docs/cellctl-cli-reference.md
+    - docs/streams/desktools-v2/cli-migration.json
+    - changelog/desk-containers-31-kubernetes-compatibility.md
+    - tools/desk/cmd/cellctl/kube_compat_preparation_test.go
+    - containers/k8s/compatibility/prepare.test.py
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, dereference]
+    run: '(cd tools/desk && o=$(mktemp) && GOWORK=off go test -count=1 -v ./cmd/cellctl -run ''^TestKubeCompatCellctlLifecycle$'' > "$o" && grep -F -- ''--- PASS: TestKubeCompatCellctlLifecycle '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS; the compiled CLI drives the production adapter through fake API/streams for all five roles, actual agent launch, retained files, resize, detach/reconnect and controlled stop/new start; repeated up/attach creates zero additional agent/model invocations
+  - id: "2"
+    class: ci
+    tags: [mutation, flow]
+    run: '(cd tools/desk && o=$(mktemp) && GOWORK=off go test -count=1 -v ./internal/kubecompat/... -run ''^TestKubeCompatIdentity$'' > "$o" && grep -F -- ''--- PASS: TestKubeCompatIdentity '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS; omitted opt-in/target, wrong TLS identity, foreign namespace/role, stale Pod UID and same-UID new container/restart count refuse; planted ambient fallback or omitted tuple check fails the test
+  - id: "3"
+    class: ci
+    tags: [mutation, flow]
+    run: sh containers/k8s/compatibility/desk-session.test.sh --self-test
+    expect:
+      - {kind: stdout, op: contains, value: 'checked-clean: compatibility launch and execution-group stop'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains "checked-clean: compatibility launch and execution-group stop"; invoking the boot layer without cellctl still refuses same-Pod restart, erased/corrupt history and unconfirmed predecessor; first boot requires positive initialization; controlled stop waits for planted ordinary and detached/reparented descendants (including setsid) and an unclean exit never grants another launch'
+  - id: "4"
+    class: ci
+    tags: [mutation, flow]
+    run: '(cd tools/desk && o=$(mktemp) && GOWORK=off go test -count=1 -v ./cmd/cellctl -run ''^TestKubeCompatStopUncertainty$'' > "$o" && grep -F -- ''--- PASS: TestKubeCompatStopUncertainty '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS; busy/unknown role, missing termination acknowledgement, absent Pod, accepted scale/delete, lost response, partition, surviving execution group and changed identity remain held with zero replacement launch; removing one hold fails the test
+  - id: "5"
+    class: ci
+    tags: [mutation, dereference, risk-bearing]
+    run: sh containers/k8s/check.sh --compatibility-cellctl --self-test
+    expect:
+      - {kind: stdout, op: contains, value: 'checked-clean: compatibility cellctl profile'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output contains "checked-clean: compatibility cellctl profile"; actual rendered component and candidate-image binding pass; hostile live replicas at installation, old shell-only digest, wildcard scope, foreign-role attach/log/debug, broad credential mounts, missing API-token isolation and missing network/terminal/log custody declarations are rejected offline; no discovery/API call. Effective RBAC/network/log custody remains separately human-qualified'
+  - id: "6"
+    class: ci
+    tags: [neighbour]
+    run: '(cd tools/desk && o=$(mktemp) && GOWORK=off go test -count=1 -v ./cmd/cellctl -run ''^TestKubeCompatParity$'' > "$o" && grep -F -- ''--- PASS: TestKubeCompatParity '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS; non-selected k8s/house/container/scrubbed routing and current cell-op JSON/plan/confirmation contract remain unchanged; docs examples replay against the fake production transport
+  - id: "7"
+    class: host
+    tags: [flow]
+    run: test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && statusgen --root . --consumers --brief desk-containers/31 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: only for the actual immutable implementation delivery and its first parent; record exact corroborated/disproved/unchecked counts, 0 disproved, and resolve unchecked required consumers rather than treating them as PASS
+  - id: "8"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && o=$(mktemp) && GOWORK=off go test -count=1 -v ./internal/kubecompat -run ''^TestKubeCompatPreparation$'' > "$o" && grep -F -- ''--- PASS: TestKubeCompatPreparation '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS; all five cold-preparation handoffs use the actual launcher and canonical retained state without invoking an agent/model; plan writes nothing; readback reproduces unused prepared bindings without writes/children and refuses changed inputs/foreign state; package/version, preparer identity, missing inputs, existing descriptor/history and concurrent preparation refuse; bypassing the read-only default or version check fails
+  - id: "9"
+    class: ci
+    tags: [dereference]
+    run: '(cd tools/desk && o=$(mktemp) && GOWORK=off go test -count=1 -v ./internal/clicontract -run ''^TestCLIInventory$'' > "$o" && grep -F -- ''--- PASS: TestCLIInventory '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS; the preparation operator entrypoint is registered `migrated` with an explicit owned route to `tools/desk/cmd/cellctl` and reference/final-gate links; no scanner exception
+  - id: "10"
+    class: host
+    tags: [flow, dereference]
+    run: 'python3 -c ''import json; r=json.load(open("docs/streams/desktools-v2/cli-migration.json")); e=next(x for x in r["entrypoints"] if x["path"]=="containers/k8s/compatibility/prepare.py"); assert e["state"]=="migrated", "preparation parser migration is incomplete"'' && (cd tools/desk && o=$(mktemp) && GOWORK=off go test -count=1 -v ./internal/clicontract -run ''^TestCLIInventory$'' > "$o" && grep -F -- ''--- PASS: TestCLIInventory '' "$o" && GOWORK=off go test -count=1 -v ./cmd/cellctl -run ''^TestCLICompatPreparation$'' > "$o" && grep -F -- ''--- PASS: TestCLICompatPreparation '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: only after the preparation row is migrated to its actual shared-foundation Go entrypoint and both named tests PASS; pending state, a fictitious migration target, retained custom parser, absent parity test or mismatched argv/refusal/read-only behavior fails
+  - id: "11"
+    class: host
+    tags: [mutation, flow]
+    run: (cd tools/desk && GOWORK=off go run ./cmd/muhar -j 1 -spec internal/clicontract/testdata/mutations/desk-containers-31.json)
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: contains, value: 'Harness healthy: baseline GREEN, positive control CAUGHT.'}
+      - {kind: stdout, op: regex, value: '(?m)^Totals: 7 caught, 0 NOT CAUGHT, 0 could-not-mutate\.$'}
+      - {kind: stdout, op: regex, value: '(?m)^\s*CAUGHT\s+help reads operator configuration during command construction\s*$'}
+      - {kind: stdout, op: regex, value: '(?m)^\s*CAUGHT\s+work reads an undeclared environment variable\s*$'}
+      - {kind: stdout, op: regex, value: '(?m)^\s*CAUGHT\s+readback and prepare are no longer mutually exclusive\s*$'}
+      - {kind: stdout, op: regex, value: '(?m)^\s*CAUGHT\s+instructions option no longer reaches the typed handler\s*$'}
+      - {kind: stdout, op: regex, value: '(?m)^\s*CAUGHT\s+domain no longer refuses a foreign preparer\s*$'}
+      - {kind: stdout, op: regex, value: '(?m)^\s*CAUGHT\s+plan performs preparation by default\s*$'}
+      - {kind: stdout, op: regex, value: '(?m)^\s*CAUGHT\s+domain imports modules from the caller working directory\s*$'}
+    text: baseline green, positive control caught, 7/7 mutations caught, zero survived/error; early configuration read, undeclared environment, dropped option/mode refusal, removed domain UID guard, default preparation and dropped interpreter isolation (work-volume module import) each fail the compiled preparation test
+  - id: F2
+    class: model
+    target: 'Do checks 2, 4 and 8 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 2: planted ambient fallback or omitted tuple check fails the test. Check 4: removing one hold fails the test. Check 8: bypassing the read-only default or version check fails. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 31 — Trusted compatibility Kubernetes desks through cellctl
@@ -262,19 +386,6 @@ the remaining /31 gates and the /17 final gate remain in place.
 
 Every named test must execute and emit its named PASS; a go test invocation matching no test is not evidence. The delivery inputs in row 7 come from the actual merged implementation PR that carries genuine candidate pins and closes the required acceptance, and its actual first parent, never a moving main or this authoring change. A source-checkpoint PR merged while those requirements remain held is not that delivery: the later final delivery PR must carry the remaining pins and acceptance, and provide its immutable merge SHA and first parent for row 7. Until then this brief remains blocked.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow +dereference | `(cd tools/desk && o=$(mktemp) && GOWORK=off go test -count=1 -v ./cmd/cellctl -run '^TestKubeCompatCellctlLifecycle$' > "$o" && grep -F -- '--- PASS: TestKubeCompatCellctlLifecycle ' "$o")` | exit 0, named PASS; the compiled CLI drives the production adapter through fake API/streams for all five roles, actual agent launch, retained files, resize, detach/reconnect and controlled stop/new start; repeated up/attach creates zero additional agent/model invocations |
-| 2 | check:ci +mutation +flow | `(cd tools/desk && o=$(mktemp) && GOWORK=off go test -count=1 -v ./internal/kubecompat/... -run '^TestKubeCompatIdentity$' > "$o" && grep -F -- '--- PASS: TestKubeCompatIdentity ' "$o")` | exit 0, named PASS; omitted opt-in/target, wrong TLS identity, foreign namespace/role, stale Pod UID and same-UID new container/restart count refuse; planted ambient fallback or omitted tuple check fails the test |
-| 3 | check:ci +mutation +flow | `sh containers/k8s/compatibility/desk-session.test.sh --self-test` | exit 0; output contains "checked-clean: compatibility launch and execution-group stop"; invoking the boot layer without cellctl still refuses same-Pod restart, erased/corrupt history and unconfirmed predecessor; first boot requires positive initialization; controlled stop waits for planted ordinary and detached/reparented descendants (including setsid) and an unclean exit never grants another launch |
-| 4 | check:ci +mutation +flow | `(cd tools/desk && o=$(mktemp) && GOWORK=off go test -count=1 -v ./cmd/cellctl -run '^TestKubeCompatStopUncertainty$' > "$o" && grep -F -- '--- PASS: TestKubeCompatStopUncertainty ' "$o")` | exit 0, named PASS; busy/unknown role, missing termination acknowledgement, absent Pod, accepted scale/delete, lost response, partition, surviving execution group and changed identity remain held with zero replacement launch; removing one hold fails the test |
-| 5 | check:ci +mutation +dereference | `sh containers/k8s/check.sh --compatibility-cellctl --self-test` | exit 0; output contains "checked-clean: compatibility cellctl profile"; actual rendered component and candidate-image binding pass; hostile live replicas at installation, old shell-only digest, wildcard scope, foreign-role attach/log/debug, broad credential mounts, missing API-token isolation and missing network/terminal/log custody declarations are rejected offline; no discovery/API call. Effective RBAC/network/log custody remains separately human-qualified |
-| 6 | check:ci +neighbour | `(cd tools/desk && o=$(mktemp) && GOWORK=off go test -count=1 -v ./cmd/cellctl -run '^TestKubeCompatParity$' > "$o" && grep -F -- '--- PASS: TestKubeCompatParity ' "$o")` | exit 0, named PASS; non-selected k8s/house/container/scrubbed routing and current cell-op JSON/plan/confirmation contract remain unchanged; docs examples replay against the fake production transport |
-| 7 | check +flow | `test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && statusgen --root . --consumers --brief desk-containers/31 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"` | exit 0 only for the actual immutable implementation delivery and its first parent; record exact corroborated/disproved/unchecked counts, 0 disproved, and resolve unchecked required consumers rather than treating them as PASS |
-| 8 | check:ci +flow +mutation | `(cd tools/desk && o=$(mktemp) && GOWORK=off go test -count=1 -v ./internal/kubecompat -run '^TestKubeCompatPreparation$' > "$o" && grep -F -- '--- PASS: TestKubeCompatPreparation ' "$o")` | exit 0, named PASS; all five cold-preparation handoffs use the actual launcher and canonical retained state without invoking an agent/model; plan writes nothing; readback reproduces unused prepared bindings without writes/children and refuses changed inputs/foreign state; package/version, preparer identity, missing inputs, existing descriptor/history and concurrent preparation refuse; bypassing the read-only default or version check fails |
-| 9 | check:ci +dereference | `(cd tools/desk && o=$(mktemp) && GOWORK=off go test -count=1 -v ./internal/clicontract -run '^TestCLIInventory$' > "$o" && grep -F -- '--- PASS: TestCLIInventory ' "$o")` | exit 0, named PASS; the preparation operator entrypoint is registered `migrated` with an explicit owned route to `tools/desk/cmd/cellctl` and reference/final-gate links; no scanner exception |
-| 10 | check +flow +dereference | `python3 -c 'import json; r=json.load(open("docs/streams/desktools-v2/cli-migration.json")); e=next(x for x in r["entrypoints"] if x["path"]=="containers/k8s/compatibility/prepare.py"); assert e["state"]=="migrated", "preparation parser migration is incomplete"' && (cd tools/desk && o=$(mktemp) && GOWORK=off go test -count=1 -v ./internal/clicontract -run '^TestCLIInventory$' > "$o" && grep -F -- '--- PASS: TestCLIInventory ' "$o" && GOWORK=off go test -count=1 -v ./cmd/cellctl -run '^TestCLICompatPreparation$' > "$o" && grep -F -- '--- PASS: TestCLICompatPreparation ' "$o")` | exit 0 only after the preparation row is migrated to its actual shared-foundation Go entrypoint and both named tests PASS; pending state, a fictitious migration target, retained custom parser, absent parity test or mismatched argv/refusal/read-only behavior fails |
-| 11 | check +mutation +flow | `(cd tools/desk && GOWORK=off go run ./cmd/muhar -j 1 -spec internal/clicontract/testdata/mutations/desk-containers-31.json)` | baseline green, positive control caught, 7/7 mutations caught, zero survived/error; early configuration read, undeclared environment, dropped option/mode refusal, removed domain UID guard, default preparation and dropped interpreter isolation (work-volume module import) each fail the compiled preparation test |
 
 ## Definition of Done
 

@@ -34,6 +34,43 @@ consumers:
   # each flips to fixed-here in the implementation commit that edits the path.
   - "statusgen/lifecycle.go: follow-up fresh-views/06 (this brief; the PR-witness map keys on a NORMALIZED brief ref — flips to fixed-here when implemented)"
   - "statusgen/ghfetch.go: follow-up fresh-views/06 (this brief; trailer parse resolves the ref via graph-repos.yaml — flips to fixed-here when implemented)"
+files:
+    - statusgen/lifecycle.go
+    - statusgen/ghfetch.go
+    - docs/streams/graph-repos.yaml
+    - statusgen/lifecycle_test.go
+checks:
+  - id: "1"
+    class: ci
+    run: cd statusgen && go test ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: ci
+    tags: [mutation, flow]
+    run: cd statusgen && go test ./... -run TestReconcileMatchesLegacyFlatTrailer -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'a flat `Brief: derived-board/02` trailer matches the hierarchical `assay:assay:derived-board:02` brief and derives a non-`todo` cell — the trailer-to-derived-cell path end to end'
+  - id: "3"
+    class: ci
+    tags: [dereference]
+    run: cd statusgen && go test ./... -run TestNormalizeBriefRefUnresolved -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a trailer resolving to no known brief returns unmatched (reported), never silently attributed
+  - id: "4"
+    class: ci
+    run: cd statusgen && go vet ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "5"
+    class: ci
+    tags: [dereference]
+    run: statusgen --consumers --root .
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the diff-aware consumers gate corroborates every routing token against the branch diff
 ---
 
 # Brief 06 — reconcile ref-resolution across the brief-v2 id flag-day
@@ -63,13 +100,6 @@ facts:
 4. Tests: an old flat trailer matches its hierarchical brief; a brief known done (fixture mirroring `derived-board/02` + PR #80's flat trailer) derives a non-`todo` cell; an unresolvable trailer stays unmatched and is reported, not attributed.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `cd statusgen && go test ./...` | exit 0 | check:ci |
-| 2 | `cd statusgen && go test ./... -run TestReconcileMatchesLegacyFlatTrailer -v` | exit 0; a flat `Brief: derived-board/02` trailer matches the hierarchical `assay:assay:derived-board:02` brief and derives a non-`todo` cell — the trailer-to-derived-cell path end to end | check:ci +mutation +flow |
-| 3 | `cd statusgen && go test ./... -run TestNormalizeBriefRefUnresolved -v` | exit 0; a trailer resolving to no known brief returns unmatched (reported), never silently attributed | check:ci +dereference |
-| 4 | `cd statusgen && go vet ./...` | exit 0 | check:ci |
-| 5 | `statusgen --consumers --root .` | exit 0 — the diff-aware consumers gate corroborates every routing token against the branch diff | check:ci +dereference |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item

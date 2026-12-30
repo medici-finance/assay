@@ -680,13 +680,13 @@ func TestStalled_GateScoresFailureIsNotFatal(t *testing.T) {
 // population is 80 open PRs across two repos, so the cap is not far off.
 func TestStalled_TruncatedEnumerationIsVisibleToBothAudiences(t *testing.T) {
 	stalledSetup(t)
-	// prListLimit PRs — exactly the cap, which is what gh returns when there are more.
+	// fixtureListCap PRs — exactly the cap, which is what gh returns when there are more.
 	// None of them can be stalled (fresh push), so the board is otherwise clean: the
 	// truncation flag is the ONLY thing distinguishing "nothing stalled" from "we did
 	// not look at everything".
 	t.Setenv("DESKBOARD_GH_COMMIT_JSON", authorPush(time.Now()))
 	var prs []string
-	for i := 1; i <= prListLimit; i++ {
+	for i := 1; i <= fixtureListCap; i++ {
 		prs = append(prs, `{"number":`+strconv.Itoa(i)+`,"title":"t","state":"OPEN","isDraft":true,`+
 			`"author":{"login":"`+stalledAuthorGH+`"},"headRefOid":"abc123","headRefName":"feat/a",`+
 			`"mergeStateStatus":"BLOCKED","statusCheckRollup":[]}`)

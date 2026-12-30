@@ -21,6 +21,57 @@ version: 3
 id: "1740cfc2-3d30-4c26-b8b2-a4a369e3df7a"
 gate-why: "Extends the actual process-launch gate beside inference credentials; the operator confirms the resolved profile, effective mount/environment restrictions and independent custody boundary before adoption."
 decision-trigger: "spec"
+files:
+    - loopadmin/supervisor/
+    - loopadmin/adapters/localharness/
+    - loopadmin/testdata/localharness/
+    - loopadmin/testdata/mutations.json
+    - docs/workflow-runner-qualification.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation, dereference]
+    run: '(cd loopadmin && execution_out=$(mktemp) && trap ''rm -f "$execution_out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestLocalPreparedLaunchBothModes$" ./... > "$execution_out" && grep -q -- "--- PASS: TestLocalPreparedLaunchBothModes " "$execution_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; both caller modes use the same supervisor/adapter and one readiness-gated process runner; mutation: start the child before validating the preparation receipt — the named test must fail'
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd loopadmin && execution_out=$(mktemp) && trap ''rm -f "$execution_out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestLocalPreparedLaunchBoundaryBypass$" ./... > "$execution_out" && grep -q -- "--- PASS: TestLocalPreparedLaunchBoundaryBypass " "$execution_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; with supervisor validation bypassed, the adapter still rejects profile/mount/credential-domain widening; mutation: accept a profile with an unauthorized writable mount — the named test must fail'
+  - id: "3"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd loopadmin && execution_out=$(mktemp) && trap ''rm -f "$execution_out"'' 0 && GOWORK=off go test -count=1 -v -run "^TestLocalPreparedLaunchRestoreAndUnknown$" ./... > "$execution_out" && grep -q -- "--- PASS: TestLocalPreparedLaunchRestoreAndUnknown " "$execution_out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; restored unpublished files survive, missing readiness holds and an unknown launch is not replaced; mutation: reprepare by overwriting an already restored workspace — the named test must fail'
+  - id: "4"
+    class: ci
+    run: statusgen --consumers --brief agent-execution/03 --base $(git merge-base origin/main HEAD)
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: declared implementation sites and follow-up references corroborate; out-of-scope judgments remain UNCHECKED and reviewer-owned; completeness is not proved
+  - id: I1
+    class: host
+    tags: [flow, mutation]
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && cd loopadmin && GOWORK=off go test -count=1 -v ./adapters/localharness/... -run ''^TestDeskInstanceReadiness$'' > "$o" 2>&1 && grep -F -- ''--- PASS: TestDeskInstanceReadiness '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestDeskInstanceReadiness \('}
+    text: 'Named test executes (zero matching tests is not a pass); Mixed-profile peers launch through the real supervisor/adapter; wrong workspace/instance/generation refuses with upper checks bypassed. Mutation: validate role alone makes the test fail.'
+    unmatched:
+      - 'What the test itself contains, which its PASS line does not show: mixed-profile peers launch through the real supervisor and adapter; a wrong workspace, instance or generation is refused with the upper checks bypassed'
+      - 'Mutation, not run by this command: validate the role alone; the test must fail'
+  - id: F1
+    class: model
+    target: 'Does check I1 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check I1: Mutation: validate role alone makes the test fail. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
+  - id: F2
+    class: model
+    target: 'Do checks 1, 2 and 3 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 1: mutation: start the child before validating the preparation receipt — the named test must fail. Check 2: mutation: accept a profile with an unauthorized writable mount — the named test must fail. Check 3: mutation: reprepare by overwriting an already restored workspace — the named test must fail. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 03 — Enforce qualified profiles and workspace readiness in local execution
@@ -82,13 +133,6 @@ A pinned caller/invocation, profile and externally validated ownership enter. Ty
 
 These named tests, fixtures and mutations are deliverables of this brief; they have not been run at authoring time. Each row must exercise the production path and fail under its named mutation, rather than merely checking a file exists. Reports use the resulting evidence; independent review owns design adequacy. The consumer row runs on the delivery branch against its pre-merge base; post-merge verification uses that retained branch/base, not an empty main-to-main diff.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow +mutation +dereference | `(cd loopadmin && execution_out=$(mktemp) && trap 'rm -f "$execution_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestLocalPreparedLaunchBothModes$" ./... > "$execution_out" && grep -q -- "--- PASS: TestLocalPreparedLaunchBothModes " "$execution_out")` | exit 0; named PASS; both caller modes use the same supervisor/adapter and one readiness-gated process runner; mutation: start the child before validating the preparation receipt — the named test must fail |
-| 2 | check:ci +flow +mutation | `(cd loopadmin && execution_out=$(mktemp) && trap 'rm -f "$execution_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestLocalPreparedLaunchBoundaryBypass$" ./... > "$execution_out" && grep -q -- "--- PASS: TestLocalPreparedLaunchBoundaryBypass " "$execution_out")` | exit 0; named PASS; with supervisor validation bypassed, the adapter still rejects profile/mount/credential-domain widening; mutation: accept a profile with an unauthorized writable mount — the named test must fail |
-| 3 | check:ci +flow +mutation | `(cd loopadmin && execution_out=$(mktemp) && trap 'rm -f "$execution_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestLocalPreparedLaunchRestoreAndUnknown$" ./... > "$execution_out" && grep -q -- "--- PASS: TestLocalPreparedLaunchRestoreAndUnknown " "$execution_out")` | exit 0; named PASS; restored unpublished files survive, missing readiness holds and an unknown launch is not replaced; mutation: reprepare by overwriting an already restored workspace — the named test must fail |
-| 4 | check:ci | `statusgen --consumers --brief agent-execution/03 --base $(git merge-base origin/main HEAD)` | exit 0; declared implementation sites and follow-up references corroborate; out-of-scope judgments remain UNCHECKED and reviewer-owned; completeness is not proved |
-| I1 | check +flow +mutation | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && cd loopadmin && GOWORK=off go test -count=1 -v ./adapters/localharness/... -run '^TestDeskInstanceReadiness$' > "$o" 2>&1 && grep -F -- '--- PASS: TestDeskInstanceReadiness ' "$o")` | Named test executes (zero matching tests is not a pass); Mixed-profile peers launch through the real supervisor/adapter; wrong workspace/instance/generation refuses with upper checks bypassed. Mutation: validate role alone makes the test fail. |
 
 ## Pre-mortem and dispatch checks
 

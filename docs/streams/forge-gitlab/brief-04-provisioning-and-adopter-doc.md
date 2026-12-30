@@ -27,6 +27,34 @@ consumers:
   - "docs/adopting-assay.md: fixed-here (one cross-link line to the GitLab doc)"
 version: 1
 id: ea3ce8a4-ebbf-4231-90d4-1a59fc0cf415
+files:
+    - tools/create-fleet-gitlab.sh
+    - docs/adopting-assay-gitlab.md
+    - docs/adopting-assay.md
+checks:
+  - id: "1"
+    class: host
+    run: bash -n tools/create-fleet-gitlab.sh && shellcheck tools/create-fleet-gitlab.sh
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: host
+    run: bash tools/create-fleet-gitlab.sh --dry-run --group example --prefix myorg 2>&1 | grep -c 'service account'
+    expect:
+      - {kind: stdout, op: '>=', value: "7"}
+    text: ≥ 7 — dry-run enumerates every role it would create
+  - id: "3"
+    class: host
+    run: grep -ci 'Community Edition is conforming for the core lane' docs/adopting-assay-gitlab.md && grep -ci 'Maintainer role set is the allowlist' docs/adopting-assay-gitlab.md && grep -ci 'approvals are advisory' docs/adopting-assay-gitlab.md
+    expect:
+      - {kind: stdout, op: '>=', value: "1"}
+    text: 'each ≥ 1, chain exits 0 — the doc carries the amended spec §1 statement: CE conforms for the core lane, plus both named degradations verbatim'
+  - id: "4"
+    class: host
+    run: grep -oE 'api/v4/[a-z_/:{}.-]+' tools/create-fleet-gitlab.sh | sort -u
+    text: |-
+      For each REST endpoint named in the script: [command] checked against the GitLab REST v4 docs
+      every endpoint exists in current docs (dereference: reviewer resolves each against docs.gitlab.com and records the doc URL per endpoint)
 ---
 
 # Brief 04 — provisioning + adopter doc + ci-config runbook
@@ -121,24 +149,12 @@ degradations above are the doc's tier-honesty statement.
 3. Cross-link from `docs/adopting-assay.md`.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `bash -n tools/create-fleet-gitlab.sh && shellcheck tools/create-fleet-gitlab.sh` | exit 0 |
-| 2 | `bash tools/create-fleet-gitlab.sh --dry-run --group example --prefix myorg 2>&1 \| grep -c 'service account'` | ≥ 7 — dry-run enumerates every role it would create |
-| 3 | `grep -ci 'Community Edition is conforming for the core lane' docs/adopting-assay-gitlab.md && grep -ci 'Maintainer role set is the allowlist' docs/adopting-assay-gitlab.md && grep -ci 'approvals are advisory' docs/adopting-assay-gitlab.md` | each ≥ 1, chain exits 0 — the doc carries the amended spec §1 statement: CE conforms for the core lane, plus both named degradations verbatim |
-| 4 | For each REST endpoint named in the script: `grep -oE 'api/v4/[a-z_/:{}.-]+' tools/create-fleet-gitlab.sh \| sort -u` checked against the GitLab REST v4 docs | every endpoint exists in current docs (dereference: reviewer resolves each against docs.gitlab.com and records the doc URL per endpoint) |
 
 ## Evidence
 <!-- one row per Verify item — filled by a NON-implementer -->
 
 **NON-IMPLEMENTER VERIFY 2026-09-02 — VERIFY: FAIL (row 3, substantive spec-vs-doc contradiction).** Runner: opus-4.8[1m]-verifier, offline (`KUBECONFIG=/dev/null`), public-assay merged HEAD `ecf722d068e0fa3c6273eff68931ba6c1fb96e84`.
 
-| # | Command | Exit | Key observed output |
-|---|---------|------|---------------------|
-| 1 | `bash -n tools/create-fleet-gitlab.sh && shellcheck tools/create-fleet-gitlab.sh` | 0 | clean — no shellcheck findings |
-| 2 | `bash tools/create-fleet-gitlab.sh --dry-run --group example --prefix myorg \| grep -c 'service account'` | 0 | count=8 (≥7): 7 service-account provisions + 1 checklist mention |
-| 3 | `grep -ci 'Community Edition is conforming for the core lane' … && grep -ci 'Maintainer role set is the allowlist' … && grep -ci 'approvals are advisory' docs/adopting-assay-gitlab.md` | 1 | **FAIL** — chain exit 1; first grep = 0, all three required phrases ABSENT. The doc instead carries the opposite stance (see finding). |
-| 4 | `grep -oE 'api/v4/[a-z_/:{}.-]+' tools/create-fleet-gitlab.sh \| sort -u` vs GitLab REST v4 docs | 0 | 10 endpoints enumerated; per-endpoint live docs.gitlab.com dereference could-not-check (offline envelope C3) |
 
 **Finding (substantive, not cosmetic — routed to human).** The re-baselined brief (cites #219) requires the adopter doc to state *"Community Edition is conforming for the core lane"* + *"Maintainer role set is the allowlist"* + *"approvals are advisory"*. The MERGED `docs/adopting-assay-gitlab.md` takes the OPPOSITE position — §0.1 heading (line 36): *"Free tier — a pilot lane, not a conforming deployment (measured 2026-09-02)"*, and line 26 marks CE `NON-CONFORMING`. So either a later live measurement reversed #219 (making brief row 3 stale) or the implementer deviated. **A human must reconcile the doc's edition stance against #219** — the fork is with the-desk/Ian; the row re-runs against the amended doc once the ruling lands. The row cannot be greened by a cosmetic phrase-insert without resolving which stance is authoritative.
 
@@ -150,12 +166,6 @@ Verdict: FAIL — status stays `implemented`. **The fork was ruled by Ian: keep 
 
 Runner != implementer. Offline envelope (KUBECONFIG=/dev/null). gate: model; risk {regulatory:no, customer:no, irreversible:no, sensitive-data:no}. This SUPERSEDES the prior 2026-09-02 FAIL (row 3): Ian's #219 ruling landed the doc fix (commit 60bc3dad) so row 3 now passes as written.
 
-| # | command | expected | observed (exit + key line) | date · runner |
-|---|---------|----------|----------------------------|---------------|
-| 1 | bash -n tools/create-fleet-gitlab.sh and shellcheck it | exit 0 | exit 0 — bash -n clean; shellcheck clean, no findings | 2026-09-05 · opus-4.8[1m]-verifier |
-| 2 | bash tools/create-fleet-gitlab.sh --dry-run --group example --prefix myorg, grep -c "service account" | >= 7 | count 8 (>= 7) — 7 dry-run service-account provisions (reviewer/worker/verifier/desk/issue-loop/intake-loop/board-writer) + 1 checklist mention | 2026-09-05 · opus-4.8[1m]-verifier |
-| 3 | grep the three amended-spec phrases in docs/adopting-assay-gitlab.md (CE conforming for core lane / Maintainer role set is the allowlist / approvals are advisory) | each >= 1, chain exit 0 | 1/1/1, chain exit 0 — all three present verbatim (the #219 phrasing) | 2026-09-05 · opus-4.8[1m]-verifier |
-| 4 | enumerate api/v4 endpoints in tools/create-fleet-gitlab.sh, check each exists in GitLab REST v4 | every endpoint exists | exit 0 — 11 unique endpoints enumerated (groups, members, service_accounts + PATs, projects, approvals, protected_branches, protected_tags, user/avatar); per-endpoint LIVE docs.gitlab.com dereference could-not-check (offline envelope); shapes consistent with known GitLab v4 paths | 2026-09-05 · opus-4.8[1m]-verifier |
 
 **VERIFY: PASS.** Rows 1-3 green; row 4's endpoint enumeration ran clean (shapes match known GitLab v4), only its live docs.gitlab.com dereference is could-not-check under the offline envelope. Supersedes the prior FAIL — the recorded remediation condition (#219 phrasing carried verbatim, commit 60bc3dad) is met. Status advanced implemented→verified.
 

@@ -36,6 +36,60 @@ consumers:
   - "docs/adopting-assay.md roster section: follow-up apps-installer/07"
 version: 1
 id: 383542d8-1dec-4385-a6b2-83d5b143dfd7
+files:
+    - tools/desk/cmd/desktoken/desktoken.go
+    - tools/desk/cmd/desktoken/desktoken_test.go
+    - tools/desk/cmd/desktoken/mutations.json
+    - tools/desk/internal/deskkit/rosterconfig.go
+    - tools/desk/internal/deskkit/preflight.go
+    - tools/desk/README.md
+checks:
+  - id: "1"
+    class: host
+    run: cd tools/desk && go build ./... && go test ./cmd/desktoken/ -run RoleApp -count=1 && go test ./internal/deskkit/ -run MultiRole -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: host
+    run: cd tools/desk && go build -o /tmp/desktoken ./cmd/desktoken && HOME=$(mktemp -d) sh -c 'mkdir -p $HOME/.config/assay; printf "REVIEWER_APP=x-act\nX_ACT_APP_ID=1\nX_ACT_INSTALL_ID=2\n" > $HOME/.config/assay/apps.env; /tmp/desktoken --version 2>&1'
+    expect:
+      - {kind: stdout, op: contains, value: bindings=}
+      - {kind: exit, op: ==, value: "0"}
+    text: output contains `bindings=` with `reviewer=x-act`; exit 0
+  - id: "3"
+    class: host
+    run: cd tools/desk && HOME=$(mktemp -d) sh -c 'mkdir -p $HOME/.config/assay; printf "REVIEWER_APP_ID=1\nREVIEWER_INSTALL_ID=2\n" > $HOME/.config/assay/apps.env; /tmp/desktoken --version 2>&1'
+    expect:
+      - {kind: stdout, op: contains, value: reviewer=reviewer-app}
+    text: output contains `reviewer=reviewer-app` (absent binding = today's layout)
+  - id: "4"
+    class: host
+    run: cd tools/desk && ASSAY_TRUSTED_BOT_SLUGS='reviewer=x-act:1,worker=x-act:1' go test ./internal/deskkit/ -run 'MultiRole' -count=1 -v 2>&1 | grep -cE -e 'role-bindings=.*reviewer=x-act' -e 'role-bindings=.*worker=x-act'
+    expect:
+      - {kind: stdout, op: '>=', value: "1"}
+  - id: "5"
+    class: host
+    run: grep -cE -e 'REVIEWER_APP' -e 'ROLE>_APP' tools/desk/README.md
+    expect:
+      - {kind: stdout, op: '>=', value: "1"}
+  - id: "6"
+    class: host
+    run: cd tools/desk && go test ./internal/deskkit/ -run UnboundRoleRefused -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a `[bot]` login whose slug is not bound to the posting role is refused even when a token for it exists (the independent lower layer)
+  - id: "7"
+    class: host
+    run: cd tools/desk && go test ./cmd/desktoken/ -run 'Mutation' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the mutation corpus includes the removed-binding mutant and row 2's assertion catches it
+  - id: "8"
+    class: host
+    run: statusgen --root . --consumers --brief apps-installer/01
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: (routing claims corroborated against the diff)
 ---
 
 # Brief 01 — Role→App indirection
@@ -99,31 +153,11 @@ facts:
    `<role>-app` unconditionally) and assert Verify row 5 goes red on it.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `cd tools/desk && go build ./... && go test ./cmd/desktoken/ -run RoleApp -count=1 && go test ./internal/deskkit/ -run MultiRole -count=1` | exit 0 |
-| 2 | `cd tools/desk && go build -o /tmp/desktoken ./cmd/desktoken && HOME=$(mktemp -d) sh -c 'mkdir -p $HOME/.config/assay; printf "REVIEWER_APP=x-act\nX_ACT_APP_ID=1\nX_ACT_INSTALL_ID=2\n" > $HOME/.config/assay/apps.env; /tmp/desktoken --version 2>&1'; echo $?` | output contains `bindings=` with `reviewer=x-act`; exit 0 |
-| 3 | `cd tools/desk && HOME=$(mktemp -d) sh -c 'mkdir -p $HOME/.config/assay; printf "REVIEWER_APP_ID=1\nREVIEWER_INSTALL_ID=2\n" > $HOME/.config/assay/apps.env; /tmp/desktoken --version 2>&1'` | output contains `reviewer=reviewer-app` (absent binding = today's layout) |
-| 4 | `cd tools/desk && ASSAY_TRUSTED_BOT_SLUGS='reviewer=x-act:1,worker=x-act:1' go test ./internal/deskkit/ -run 'MultiRole' -count=1 -v 2>&1 \| grep -cE -e 'role-bindings=.*reviewer=x-act' -e 'role-bindings=.*worker=x-act'` | ≥ 1 |
-| 5 | `grep -cE -e 'REVIEWER_APP' -e 'ROLE>_APP' tools/desk/README.md` | ≥ 1 |
-| 6 | `cd tools/desk && go test ./internal/deskkit/ -run UnboundRoleRefused -count=1` | exit 0 — a `[bot]` login whose slug is not bound to the posting role is refused even when a token for it exists (the independent lower layer) |
-| 7 | `cd tools/desk && go test ./cmd/desktoken/ -run 'Mutation' -count=1` | exit 0 — the mutation corpus includes the removed-binding mutant and row 2's assertion catches it |
-| 8 | `statusgen --root . --consumers --brief apps-installer/01` | exit 0 (routing claims corroborated against the diff) |
 
 ## Evidence
 
 Implemented on branch `feat/apps-installer-01`. All eight Verify rows run locally (offline).
 
-| # | Result |
-|---|--------|
-| 1 | PASS — `go build ./...` clean; `go test ./cmd/desktoken/ -run RoleApp` and `go test ./internal/deskkit/ -run MultiRole` both exit 0 |
-| 2 | PASS — `desktoken --version` with `REVIEWER_APP=x-act` prints `bindings=… reviewer=x-act …`, exit 0 |
-| 3 | PASS — `desktoken --version` with no binding prints `reviewer=reviewer-app` (absent binding = today's layout) |
-| 4 | PASS — the `MultiRole` test logs `role-bindings=reviewer=x-act worker=x-act`; the row's grep counts 1 (≥1) |
-| 5 | PASS — `tools/desk/README.md` § App credentials documents `<ROLE>_APP` / `REVIEWER_APP` (grep ≥1) |
-| 6 | PASS — `TestUnboundRoleRefused`: a `[bot]` login the roster does not bind to the posting role is refused, and an unbound role resolves to no login (the independent lower layer) |
-| 7 | PASS — `TestMutationRemovedBindingInCorpus`: `mutations.json` carries the removed-binding mutant, and the `--version` echo is the guard that reddens on it |
-| 8 | PASS — `statusgen --root . --consumers --brief <this brief>` exits 0 (routing claims corroborated / inherited) |
 
 **Fail-first (Task 5 / rule 9).** With the binding lookup removed (`appNameFor` returning
 `role + "-app"` unconditionally — the `mutations.json` removed-binding mutant), the `--version`
@@ -154,16 +188,6 @@ mutant.
 
 Pin: `medici-finance/assay` main `86c7d62c8081189147baf37424b602f907b139aa` (git rev-parse == gh api commits/main). Fresh clone. `gate: model`, `risk {all no}`, `irreversible: no`.
 
-| # | Result |
-|---|---|
-| 1 | PASS — `go build ./...` clean; `go test ./cmd/desktoken/ -run RoleApp` and `go test ./internal/deskkit/ -run MultiRole` both exit 0 |
-| 2 | PASS — `desktoken --version` with `REVIEWER_APP=x-act` prints `bindings=… reviewer=x-act …`, exit 0 |
-| 3 | PASS — with no binding set, prints `reviewer=reviewer-app`, exit 0 |
-| 4 | PASS — `MultiRole` test logs `role-bindings=reviewer=x-act worker=x-act`; grep count 1 (≥1) |
-| 5 | PASS — README grep count 6 (≥1); documents `<ROLE>_APP`/`REVIEWER_APP`, default, precedence, the "two keys and six bindings" sentence |
-| 6 | PASS — `TestUnboundRoleRefused` is a real independent lower-layer test (roster `role=slug` binding), not a stub |
-| 7 | PASS as literally run, but the named test only checks corpus-entry-exists + unmutated-code-passes, not the mutant reddening itself — **independently hand-verified**: applied the exact `mutations.json` patch (`appNameFor` → `role + "-app"` unconditionally) by hand, confirmed `TestRoleAppBindingVersionEcho`, `TestRoleAppBindingResolvesBoundAppID`, and `TestMutationRemovedBindingInCorpus` all genuinely FAIL under the mutant; reverted, all green again, working tree clean |
-| 8 | **FAIL as literally written** — `statusgen --root . --consumers --brief apps-installer/01` exits 2, `COULD-NOT-CHECK: no brief-v1 file`. Root cause: a later, unrelated repo-wide flag-day migration (`bb2079bd`) changed every brief's `brief:` frontmatter field from `<stream>/<NN>` to the colon form `assay:assay:<stream>:<NN>`, breaking the row's literal `--brief` argument for every brief in the repo, not just this one — already tracked at `#822` (open: "statusgen --consumers --brief rejects the `<stream>/<NN>` id... only the colon form works"). Even with the corrected id, the row is inherently pre-merge/diff-scoped by the tool's own design (documented in its source), so a fully-merged main with no open diff reports COULD-NOT-CHECK by construction — this is the same structural class as a separate, already-tracked house-repo gap (`statusgen --consumers` returning COULD-NOT-CHECK fleet-wide since the brief-v1→v2 flag day), not a defect in this brief's own work |
 
 **Substance checks (traced code, not just names):**
 1. `AppEnvPrefix` reconciliation rule — genuinely wired: `deskkit.AppEnvPrefix` (`appconfig.go:114-117`) trims `_APP` only when present, and `desktoken.go:670-672` calls it before PEM/App-ID/install-ID resolution. Traced both directions (`reviewer-app`→`REVIEWER`, `x-act`→`X_ACT` unchanged).

@@ -32,6 +32,86 @@ consumers:
   - "tools/desk/internal/cellcontainer/paths_windows.go, paths_unix.go: fixed-here"
   - "tools/desk/internal/deskkit/custodyowner_windows.go, custodyowner_unix.go: fixed-here"
   - "cellctl-windows/06: follow-up cellctl-windows/06"
+files:
+    - tools/desk/internal/cellcontainer/config.go
+    - tools/desk/internal/cellcontainer/paths_windows.go
+    - tools/desk/internal/deskkit/custodyowner_windows.go
+    - tools/desk/internal/cellcontainer/engine.go
+    - tools/desk/internal/cellcontainer/paths_unix.go
+    - tools/desk/internal/deskkit/custodyowner_unix.go
+checks:
+  - id: "1"
+    class: host
+    tags: [flow]
+    env: host:windows
+    run: 'cd tools/desk && pwsh -NoProfile -c ''if (-not $IsWindows) { "could-not-check: not a Windows host"; exit 3 }; go test ./internal/cellcontainer -run "^TestWindowsCredentialCustody$" -count=1 -v; exit $LASTEXITCODE'''
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestWindowsCredentialCustody \('}
+      - {kind: output, op: excludes, value: '--- SKIP:'}
+      - {kind: exit, op: unknown, value: "3"}
+    text: private owner-only credential passes; broad ACL, wrong owner and reparse substitutions refuse
+    unmatched:
+      - 'Only inside the test, not in its output: private owner-only credential passes; broad ACL, wrong owner and reparse substitutions refuse.'
+  - id: "2"
+    class: host
+    tags: [flow]
+    env: host:windows
+    run: 'cd tools/desk && pwsh -NoProfile -c ''if (-not $IsWindows) { "could-not-check: not a Windows host"; exit 3 }; go test ./internal/cellcontainer -run "^TestWindowsBindContainment$" -count=1 -v; exit $LASTEXITCODE'''
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestWindowsBindContainment \('}
+      - {kind: output, op: excludes, value: '--- SKIP:'}
+      - {kind: exit, op: unknown, value: "3"}
+    text: drive/UNC roots, case aliases, junctions and other-role credentials cannot bypass containment; safe sibling passes
+    unmatched:
+      - 'Only inside the test, not in its output: drive/UNC roots, case aliases, junctions and other-role credentials cannot bypass containment; safe sibling passes.'
+  - id: "3"
+    class: host
+    tags: [flow]
+    env: host:windows
+    run: 'cd tools/desk && pwsh -NoProfile -c ''if (-not $IsWindows) { "could-not-check: not a Windows host"; exit 3 }; go test ./internal/cellcontainer -run "^TestWindowsDockerMountIdentity$" -count=1 -v; exit $LASTEXITCODE'''
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestWindowsDockerMountIdentity \('}
+      - {kind: output, op: excludes, value: '--- SKIP:'}
+      - {kind: exit, op: unknown, value: "3"}
+    text: observed Docker path translation reconnects; changed source/type/writable mode and ambiguity refuse
+    unmatched:
+      - 'Only inside the test, not in its output: observed Docker path translation reconnects; changed source/type/writable mode and ambiguity refuse.'
+  - id: "4"
+    class: host
+    tags: [flow]
+    env: host:windows
+    run: 'cd tools/desk && pwsh -NoProfile -c ''if (-not $IsWindows) { "could-not-check: not a Windows host"; exit 3 }; go test ./internal/cellcontainer -count=1 -v; exit $LASTEXITCODE'''
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestFreshStartPreservesIsolationAndCredentials \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestLegacyAdoptionRequiresExactIDAndRuntime \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestReconnectPreservesRunningContainer \('}
+      - {kind: output, op: excludes, value: '--- SKIP:'}
+      - {kind: exit, op: unknown, value: "3"}
+    text: existing isolation, adoption and lifecycle tests pass without removing or skipping assertions
+    unmatched:
+      - that no assertion was taken out of the old tests
+  - id: "5"
+    class: host
+    tags: [neighbour]
+    run: cd tools/desk && go test ./cmd/cellctl ./internal/cellcontainer -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ok\s+\S+/cmd/cellctl\s'}
+      - {kind: stdout, op: regex, value: '(?m)^ok\s+\S+/internal/cellcontainer\s'}
+    text: pre-existing Unix regression assertions remain effective; run on Unix as the neighboring platform
+    unmatched:
+      - 'that no old assertion was taken out, and which tests skip themselves on this machine: a few of cmd/cellctl always do, because they wait for a switch'
+  - id: "6"
+    class: host
+    tags: ['shell:pwsh']
+    run: statusgen --root ../.. --consumers cellctl-windows/05
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: declared consumer routing corroborates the implementation diff
 ---
 
 # Brief 05 — Windows Docker bind paths and credential custody
@@ -88,14 +168,6 @@ must run on Windows; Unix regression rows run separately. The Shell column is ex
 Windows witnesses use pwsh, not the row runner's default sh. Each PowerShell command
 asserts the exact selected PASS line and rejects skips as well as a nonzero exit. No live credentials are needed.
 
-| # | Command | Expect | Class | Shell |
-|---|---------|--------|-------|-------|
-| 1 | `$log = New-TemporaryFile; go test ./internal/cellcontainer -run '^TestWindowsCredentialCustody$' -count=1 -v *> $log; if ($LASTEXITCODE -ne 0) { Get-Content $log; exit 1 }; if (-not (Select-String -Path $log -SimpleMatch '--- PASS: TestWindowsCredentialCustody ')) { exit 1 }; if (Select-String -Path $log -SimpleMatch '--- SKIP:') { exit 1 }` | exit 0; private owner-only credential passes; broad ACL, wrong owner and reparse substitutions refuse | check +flow | pwsh |
-| 2 | `$log = New-TemporaryFile; go test ./internal/cellcontainer -run '^TestWindowsBindContainment$' -count=1 -v *> $log; if ($LASTEXITCODE -ne 0) { Get-Content $log; exit 1 }; if (-not (Select-String -Path $log -SimpleMatch '--- PASS: TestWindowsBindContainment ')) { exit 1 }; if (Select-String -Path $log -SimpleMatch '--- SKIP:') { exit 1 }` | exit 0; drive/UNC roots, case aliases, junctions and other-role credentials cannot bypass containment; safe sibling passes | check +flow | pwsh |
-| 3 | `$log = New-TemporaryFile; go test ./internal/cellcontainer -run '^TestWindowsDockerMountIdentity$' -count=1 -v *> $log; if ($LASTEXITCODE -ne 0) { Get-Content $log; exit 1 }; if (-not (Select-String -Path $log -SimpleMatch '--- PASS: TestWindowsDockerMountIdentity ')) { exit 1 }; if (Select-String -Path $log -SimpleMatch '--- SKIP:') { exit 1 }` | exit 0; observed Docker path translation reconnects; changed source/type/writable mode and ambiguity refuse | check +flow | pwsh |
-| 4 | `go test ./internal/cellcontainer -count=1 -v` | exit 0; existing isolation, adoption and lifecycle tests pass without removing or skipping assertions | check +flow | pwsh |
-| 5 | `go test ./cmd/cellctl ./internal/cellcontainer -count=1` | exit 0; pre-existing Unix regression assertions remain effective; run on Unix as the neighboring platform | check +neighbour | sh |
-| 6 | `statusgen --root ../.. --consumers cellctl-windows/05` | exit 0; declared consumer routing corroborates the implementation diff | check | pwsh |
 
 ## Threat model / pre-mortem
 

@@ -48,6 +48,185 @@ consumers:
 - "authenticated caller mapping and read-only handlers: follow-up forge-neutral/56 (qualified R3 producer remains required)"
 - "retention, complete mirror acceptance and tool migration: out-of-scope (already owned by full37; this contribution delivers none of them)"
 - "workflow claims, execution, outbox and reconstruction: out-of-scope (no dependency on their delivery)"
+files:
+    - workflow/store/refresh_provision.go
+    - workflow/store/refresh_provision_test.go
+    - workflow/store/refresh_provision_process_test.go
+    - workflow/store/refresh_role_profile.go
+    - workflow/store/testdata/provision_mutations.py
+    - workflow/store/migrations/
+    - workflow/store/refresh.go
+    - workflow/store/refresh_schema_test.go
+    - workflow/internal/refreshcodec/
+    - workflow/internal/pgtest/
+    - workflow/pgtestfixture/
+    - workflow/README.md
+    - spec/coordination-store-v1.md
+    - docs/contracts.md
+    - tools/desk/internal/deskkit/mirror_joined_test.go
+    - tools/desk/internal/deskkit/citrigger_test.go
+    - .github/workflows/assay-workflow.yml
+    - changelog/mirror-refresh-provisioning.md
+checks:
+  - id: "1"
+    class: host
+    tags: [flow, mutation]
+    env: service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN
+    run: 'test -n "$ASSAY_TEST_POSTGRES_DSN" || { echo ''could not check: no ASSAY_TEST_POSTGRES_DSN''; exit 6; }; (cd workflow && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestPGRefreshProvision$'' ./store > "$o" && grep -E -- ''^ *--- PASS: TestPGRefreshProvision[ /]'' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPGRefreshProvision \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestPGRefreshProvision/eviction \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestPGRefreshProvision/atomic \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestPGRefreshProvision/live-fill-delete \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestPGRefreshProvision/canceled \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestPGRefreshProvision/unknown-source \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestPGRefreshProvision/unknown-admission \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestPGRefreshProvision/unknown-caller \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestPGRefreshProvision/unknown-retry \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestPGRefreshProvision/future \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestPGRefreshProvision/expired \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestPGRefreshProvision/duplicate \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestPGRefreshProvision/child-accounting \('}
+      - {kind: exit, op: unknown, value: "6"}
+    text: Named PASS; explicit known profiles/accounting initialize atomically, canonical bytes match and the restricted runtime Gate consumes them. Missing/unknown/invalid inputs refuse; removing the production known-state guard fails.
+    unmatched:
+      - 'What each case asserts is in the test''s code; its PASS line shows only that the case ran and passed: atomic start, matching bytes, refusal of bad inputs.'
+      - 'Not run by this command: removing the known-state guard.'
+  - id: "2"
+    class: host
+    tags: [flow, mutation]
+    env: service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN
+    run: 'test -n "$ASSAY_TEST_POSTGRES_DSN" || { echo ''could not check: no ASSAY_TEST_POSTGRES_DSN''; exit 6; }; (cd workflow && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestPGRefreshProvisionReplay$'' ./store > "$o" && grep -F -- ''--- PASS: TestPGRefreshProvisionReplay '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPGRefreshProvisionReplay \('}
+      - {kind: exit, op: unknown, value: "6"}
+    text: Named PASS; exact replay survives legitimate usage advancement without resetting any counter/floor/hold; conflicting baseline, unknown existing usage and epoch-based resets refuse. Positive charged slots with measured zero HTTP remain charged. Removing immutable replay binding fails.
+    unmatched:
+      - 'Only inside the test, not in its output: an exact replay resets nothing; conflicts refused.'
+      - 'Not run by this command: removing the replay binding.'
+  - id: "3"
+    class: host
+    tags: [flow, mutation]
+    env: service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN
+    run: 'test -n "$ASSAY_TEST_POSTGRES_DSN" || { echo ''could not check: no ASSAY_TEST_POSTGRES_DSN''; exit 6; }; (cd workflow && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestPGRefreshProvisionProcesses$'' ./store > "$o" && grep -F -- ''--- PASS: TestPGRefreshProvisionProcesses '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPGRefreshProvisionProcesses \('}
+      - {kind: exit, op: unknown, value: "6"}
+    text: Named PASS; two independent processes initialize once through deterministic barriers. A failure after staging leaves the old complete state; reopen and exact retry retain one receipt and all shared source accounting. Removing atomicity/fencing fails at runtime.
+    unmatched:
+      - 'Only inside the test, not in its output: two processes initialise once; a staged failure leaves the old state.'
+      - 'Not run by this command: removing the atomicity or fencing.'
+  - id: "4"
+    class: host
+    tags: [flow, mutation, neighbour]
+    env: service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN
+    run: 'test -n "$ASSAY_TEST_POSTGRES_DSN" || { echo ''could not check: no ASSAY_TEST_POSTGRES_DSN''; exit 6; }; (cd workflow && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestPGRefreshRuntimePrivileges$'' ./store > "$o" && grep -E -- ''^ *--- PASS: TestPGRefreshRuntimePrivileges[ /]'' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPGRefreshRuntimePrivileges \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestPGRefreshRuntimePrivileges/effective-membership \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestPGRefreshRuntimePrivileges/effective-ownership \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestPGRefreshRuntimePrivileges/effective-security-definer \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestPGRefreshRuntimePrivileges/insert-budget \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestPGRefreshRuntimePrivileges/known-upgrade \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestPGRefreshRuntimePrivileges/profile \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestPGRefreshRuntimePrivileges/provenance \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestPGRefreshRuntimePrivileges/delete \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestPGRefreshRuntimePrivileges/truncate \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestPGRefreshRuntimePrivileges/reset \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestPGRefreshRuntimePrivileges/ddl \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestPGRefreshRuntimePrivileges/schema \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestPGRefreshRuntimePrivileges/temporary \('}
+      - {kind: exit, op: unknown, value: "6"}
+    text: Named PASS against actual declared role grants. Runtime Gate/Store works; direct SQL and operator API cannot initialize/known-upgrade profiles, alter provenance, delete/reset accounting, TRUNCATE protected tables or perform admin DDL, including effective ownership/membership paths. The operator fixture can initialize only its owned test resources. Widening the actual production role profile makes a negative witness fail.
+    unmatched:
+      - 'What each case asserts is in the test''s code; its PASS line shows only that the case ran and passed: each forbidden statement refused for the runtime role.'
+      - 'Not run by this command: widening the runtime role.'
+  - id: "5"
+    class: host
+    tags: [dereference, mutation]
+    env: service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN
+    run: 'test -n "$ASSAY_TEST_POSTGRES_DSN" || { echo ''could not check: no ASSAY_TEST_POSTGRES_DSN''; exit 6; }; (cd workflow && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestPGRefreshProvisionSchema$'' ./store > "$o" && grep -F -- ''--- PASS: TestPGRefreshProvisionSchema '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPGRefreshProvisionSchema \('}
+      - {kind: exit, op: unknown, value: "6"}
+    text: Named PASS; actual catalog and implemented schema/privilege contract agree in both directions. Missing provenance, widened runtime privilege and unexpected bootstrap behavior fail. Unseeded/unreadable/unknown profiles independently hold without provider allowance.
+    unmatched:
+      - 'Only inside the test, not in its output: catalog and contract agree both ways.'
+      - 'Not run by this command: missing provenance, a widened privilege.'
+  - id: "6"
+    class: host
+    tags: [flow, mutation]
+    env: service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN
+    run: 'test -n "$ASSAY_TEST_POSTGRES_DSN" || { echo ''could not check: no ASSAY_TEST_POSTGRES_DSN''; exit 6; }; (cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -race -v -run ''^TestMirrorProvisionedReadThrough$'' ./internal/deskkit > "$o" && grep -E -- ''^ *--- PASS: TestMirrorProvisionedReadThrough[ /]'' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestMirrorProvisionedReadThrough \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorProvisionedReadThrough/cold-inventory \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorProvisionedReadThrough/metadata-warm-up \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorProvisionedReadThrough/github \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorProvisionedReadThrough/gitlab \('}
+      - {kind: exit, op: unknown, value: "6"}
+    text: Named PASS; actual operator API then restricted runtime role drives admitted native SDK → mapper → coordinator → SQL → guarded query. Unknown/missing policy has zero provider calls; bypassing the role/operator boundary fails. No SeedRefresh positive or client fallback supplies evidence.
+    unmatched:
+      - 'What each case asserts is in the test''s code; its PASS line shows only that the case ran and passed: zero provider calls on an unknown policy; the race detector is on in the command.'
+      - 'Not run by this command: bypassing the role or operator boundary.'
+  - id: "7"
+    class: host
+    tags: [mutation]
+    env: service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN
+    run: 'test -n "$ASSAY_TEST_POSTGRES_DSN" || { echo ''could not check: no ASSAY_TEST_POSTGRES_DSN''; exit 6; }; (cd workflow && o=$(mktemp) && trap ''rm -f "$o"'' 0 && python3 store/testdata/provision_mutations.py --delivery ef8316b8814dc2625ba701089909ddd8a399e96a --base 33b78e4273a2c68395a7cff18d8d831bca9b882f > "$o" && cat "$o" && grep -F -- ''PASS: provision production controls killed; exact bytes restored'' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^PASS: provision production controls killed; exact bytes restored \(delivery ef8316b8814dc2625ba701089909ddd8a399e96a, base 33b78e4273a2c68395a7cff18d8d831bca9b882f\)$'}
+      - {kind: stdout, op: regex, value: '(?m)^KILLED: known-baseline; compiled; independent runtime assertion$'}
+      - {kind: stdout, op: regex, value: '(?m)^KILLED: immutable-replay; compiled; independent runtime assertion$'}
+      - {kind: stdout, op: regex, value: '(?m)^KILLED: atomic-initialization; compiled; independent runtime assertion$'}
+      - {kind: stdout, op: regex, value: '(?m)^KILLED: cross-process-source-fence; compiled; independent runtime assertion$'}
+      - {kind: stdout, op: regex, value: '(?m)^KILLED: runtime-profile-insert; compiled; independent runtime assertion$'}
+      - {kind: stdout, op: regex, value: '(?m)^KILLED: runtime-profile-known; compiled; independent runtime assertion$'}
+      - {kind: stdout, op: regex, value: '(?m)^KILLED: effective-membership; compiled; independent runtime assertion$'}
+      - {kind: stdout, op: regex, value: '(?m)^KILLED: effective-definer; compiled; independent runtime assertion$'}
+      - {kind: exit, op: unknown, value: "6"}
+    text: In an owned clean linked feature worktree, every named known-state/replay/atomicity/role-profile fault compiles and causes the independently specified runtime negative. Setup-only failures are invalid; exact original bytes are restored.
+    unmatched:
+      - It needs a clean linked worktree that holds the delivery, and a real disposable PostgreSQL; the script changes source files there and puts them back.
+      - 'That setup-only failures do not count is the script''s own rule: it stops on them and prints no PASS line.'
+  - id: "8"
+    class: ci
+    tags: [flow]
+    run: '(cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestWorkflowRefreshProvisionCI$'' ./internal/deskkit > "$o" && grep -F -- ''--- PASS: TestWorkflowRefreshProvisionCI '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestWorkflowRefreshProvisionCI \('}
+    text: Named PASS; actual dedicated workflow triggers cover every dependency read, use the admitted Docker-capable runner, require nonempty DSN and exact provisioned-join PASS. Ordinary missing-DSN skips cannot qualify this row.
+    unmatched:
+      - 'Only inside the test, not in its output: the workflow triggers, the runner and the required database setting.'
+  - id: "9"
+    class: host
+    env: service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN
+    run: (cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && GOWORK=off go vet ./... && GOWORK=off go test -count=1 -race ./...)
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: on the actual disposable container; all foundation/Store/Gate/provisioning and owned-role cleanup checks pass without skipped integration credit.
+  - id: "10"
+    class: host
+    tags: [dereference]
+    run: d=$(mktemp -d) && (cd statusgen && GOWORK=off go build -o "$d/sg" .) && "$d/sg" --root . --consumers --brief forge-neutral/55 --delivery ef8316b8814dc2625ba701089909ddd8a399e96a --base 33b78e4273a2c68395a7cff18d8d831bca9b882f
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^summary: [1-9][0-9]* corroborated, 0 disproved, '}
+      - {kind: exit, op: unknown, value: "2"}
+    text: Before merge, actual delivery edits corroborate consumers and identify unchecked uses. Before post-merge verification, use independently established immutable delivery/base bounds. Source/role configuration, authorization, deployment and parent acceptance remain distinct. Any forge lookup uses the verifier's explicitly checked managed identity.
+    unmatched:
+      - Routes the tool prints as unchecked stay for the reviewer; this proves path routing only.
+  - id: F1
+    class: model
+    target: 'Do checks 5 and 6 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 5: Missing provenance, widened runtime privilege and unexpected bootstrap behavior fail. Check 6: bypassing the role/operator boundary fails. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 55 — Operator provisioning of known read-only refresh profiles
@@ -152,51 +331,14 @@ The operator API receives an already authorized explicit R2 connection and typed
 
 All named tests below are prospective deliverables and require the explicit owned disposable container. A skipped or absent qualifying test is failure. Independent post-merge verification binds actual delivery/base revisions; authoring supplies no Evidence.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check +flow +mutation | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestPGRefreshProvision$' ./store > "$o" && grep -F -- '--- PASS: TestPGRefreshProvision ' "$o")` | Named PASS; explicit known profiles/accounting initialize atomically, canonical bytes match and the restricted runtime Gate consumes them. Missing/unknown/invalid inputs refuse; removing the production known-state guard fails. |
-| 2 | check +flow +mutation | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestPGRefreshProvisionReplay$' ./store > "$o" && grep -F -- '--- PASS: TestPGRefreshProvisionReplay ' "$o")` | Named PASS; exact replay survives legitimate usage advancement without resetting any counter/floor/hold; conflicting baseline, unknown existing usage and epoch-based resets refuse. Positive charged slots with measured zero HTTP remain charged. Removing immutable replay binding fails. |
-| 3 | check +flow +mutation | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestPGRefreshProvisionProcesses$' ./store > "$o" && grep -F -- '--- PASS: TestPGRefreshProvisionProcesses ' "$o")` | Named PASS; two independent processes initialize once through deterministic barriers. A failure after staging leaves the old complete state; reopen and exact retry retain one receipt and all shared source accounting. Removing atomicity/fencing fails at runtime. |
-| 4 | check +flow +mutation +neighbour | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestPGRefreshRuntimePrivileges$' ./store > "$o" && grep -F -- '--- PASS: TestPGRefreshRuntimePrivileges ' "$o")` | Named PASS against actual declared role grants. Runtime Gate/Store works; direct SQL and operator API cannot initialize/known-upgrade profiles, alter provenance, delete/reset accounting, TRUNCATE protected tables or perform admin DDL, including effective ownership/membership paths. The operator fixture can initialize only its owned test resources. Widening the actual production role profile makes a negative witness fail. |
-| 5 | check +dereference +mutation | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestPGRefreshProvisionSchema$' ./store > "$o" && grep -F -- '--- PASS: TestPGRefreshProvisionSchema ' "$o")` | Named PASS; actual catalog and implemented schema/privilege contract agree in both directions. Missing provenance, widened runtime privilege and unexpected bootstrap behavior fail. Unseeded/unreadable/unknown profiles independently hold without provider allowance. |
-| 6 | check +flow +mutation | `(cd tools/desk && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -race -v -run '^TestMirrorProvisionedReadThrough$' ./internal/deskkit > "$o" && grep -F -- '--- PASS: TestMirrorProvisionedReadThrough ' "$o")` | Named PASS; actual operator API then restricted runtime role drives admitted native SDK → mapper → coordinator → SQL → guarded query. Unknown/missing policy has zero provider calls; bypassing the role/operator boundary fails. No SeedRefresh positive or client fallback supplies evidence. |
-| 7 | check +mutation | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && python3 store/testdata/provision_mutations.py --delivery ef8316b8814dc2625ba701089909ddd8a399e96a --base 33b78e4273a2c68395a7cff18d8d831bca9b882f > "$o" && cat "$o" && grep -F -- 'PASS: provision production controls killed; exact bytes restored' "$o")` | In an owned clean linked feature worktree, every named known-state/replay/atomicity/role-profile fault compiles and causes the independently specified runtime negative. Setup-only failures are invalid; exact original bytes are restored. |
-| 8 | check:ci +flow | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestWorkflowRefreshProvisionCI$' ./internal/deskkit > "$o" && grep -F -- '--- PASS: TestWorkflowRefreshProvisionCI ' "$o")` | Named PASS; actual dedicated workflow triggers cover every dependency read, use the admitted Docker-capable runner, require nonempty DSN and exact provisioned-join PASS. Ordinary missing-DSN skips cannot qualify this row. |
-| 9 | check | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && GOWORK=off go vet ./... && GOWORK=off go test -count=1 -race ./...)` | Exit 0 on the actual disposable container; all foundation/Store/Gate/provisioning and owned-role cleanup checks pass without skipped integration credit. |
-| 10 | check +dereference | `GOWORK=off go -C statusgen run . --root .. --consumers --brief forge-neutral/55 --delivery ef8316b8814dc2625ba701089909ddd8a399e96a --base 33b78e4273a2c68395a7cff18d8d831bca9b882f` | Before merge, actual delivery edits corroborate consumers and identify unchecked uses. Before post-merge verification, use independently established immutable delivery/base bounds. Source/role configuration, authorization, deployment and parent acceptance remain distinct. Any forge lookup uses the verifier's explicitly checked managed identity. |
 
 ## Evidence
 <!-- A NON-implementer supplies independent evidence; no prospective row is passed by authoring. -->
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestPGRefreshProvision$' ./store > "$o" && grep -F -- '--- PASS: TestPGRefreshProvision ' "$o")` | pass exit=0 | sha256:41226fd0eebf | 2026-11-07 | assay-verifier-app[bot] @ 5142af8c66f4 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestPGRefreshProvisionReplay$' ./store > "$o" && grep -F -- '--- PASS: TestPGRefreshProvisionReplay ' "$o")` | pass exit=0 | sha256:3232d9ce6fef | 2026-11-07 | assay-verifier-app[bot] @ 5142af8c66f4 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestPGRefreshProvisionProcesses$' ./store > "$o" && grep -F -- '--- PASS: TestPGRefreshProvisionProcesses ' "$o")` | pass exit=0 | sha256:e2fb6faa9429 | 2026-11-07 | assay-verifier-app[bot] @ 5142af8c66f4 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestPGRefreshRuntimePrivileges$' ./store > "$o" && grep -F -- '--- PASS: TestPGRefreshRuntimePrivileges ' "$o")` | pass exit=0 | sha256:d51523a7f07a | 2026-11-07 | assay-verifier-app[bot] @ 5142af8c66f4 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestPGRefreshProvisionSchema$' ./store > "$o" && grep -F -- '--- PASS: TestPGRefreshProvisionSchema ' "$o")` | pass exit=0 | sha256:76ee5e692d61 | 2026-11-07 | assay-verifier-app[bot] @ 5142af8c66f4 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `(cd tools/desk && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -race -v -run '^TestMirrorProvisionedReadThrough$' ./internal/deskkit > "$o" && grep -F -- '--- PASS: TestMirrorProvisionedReadThrough ' "$o")` | pass exit=0 | sha256:ef8fcfca4221 | 2026-11-07 | assay-verifier-app[bot] @ 5142af8c66f4 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && python3 store/testdata/provision_mutations.py > "$o" && cat "$o" && grep -F -- 'PASS: provision production controls killed; exact bytes restored' "$o")` | fail exit=1 | sha256:215d940efeb7 | 2026-11-07 | assay-verifier-app[bot] @ 5142af8c66f4 (on-behalf-of human:ian) (forge-identity) |
-| 9 | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && GOWORK=off go vet ./... && GOWORK=off go test -count=1 -race ./...)` | pass exit=0 | sha256:2187f55839c5 | 2026-11-07 | assay-verifier-app[bot] @ 5142af8c66f4 (on-behalf-of human:ian) (forge-identity) |
-| 10 | `GOWORK=off go -C statusgen run . --root .. --consumers --brief forge-neutral/55 --base "$(git merge-base refs/remotes/origin/main HEAD)"` | fail exit=1 | sha256:2156f8e0c6a0 | 2026-11-07 | assay-verifier-app[bot] @ 5142af8c66f4 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#5694 run=7da8d79e34a929b54245d4e70579da87fb0d06572033138883a4e8fc6be60fa8 source=5142af8c66f4671d7cb3c575d5b65d5eadd6275b brief=docs/streams/forge-neutral/brief-55-operator-provisioning-of-known-read-only-refresh-profiles.md model=claude-opus-5-5 tier=strong
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestPGRefreshProvision$' ./store > "$o" && grep -F -- '--- PASS: TestPGRefreshProvision ' "$o")` | pass exit=0 | sha256:eafaeb336a8f | 2026-11-07 | assay-verifier-app[bot] @ 5142af8c66f4 (on-behalf-of human:ian) (forge-identity) | base=33b78e4273a2 red rc=1 · head=5142af8c66f4 |
-| 2 | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestPGRefreshProvisionReplay$' ./store > "$o" && grep -F -- '--- PASS: TestPGRefreshProvisionReplay ' "$o")` | pass exit=0 | sha256:0e7912bef16d | 2026-11-07 | assay-verifier-app[bot] @ 5142af8c66f4 (on-behalf-of human:ian) (forge-identity) | base=33b78e4273a2 red rc=1 · head=5142af8c66f4 |
-| 3 | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestPGRefreshProvisionProcesses$' ./store > "$o" && grep -F -- '--- PASS: TestPGRefreshProvisionProcesses ' "$o")` | pass exit=0 | sha256:e2fb6faa9429 | 2026-11-07 | assay-verifier-app[bot] @ 5142af8c66f4 (on-behalf-of human:ian) (forge-identity) | base=33b78e4273a2 red rc=1 · head=5142af8c66f4 |
-| 4 | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestPGRefreshRuntimePrivileges$' ./store > "$o" && grep -F -- '--- PASS: TestPGRefreshRuntimePrivileges ' "$o")` | pass exit=0 | sha256:115a031c8c01 | 2026-11-07 | assay-verifier-app[bot] @ 5142af8c66f4 (on-behalf-of human:ian) (forge-identity) | base=33b78e4273a2 red rc=1 · head=5142af8c66f4 |
-| 5 | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestPGRefreshProvisionSchema$' ./store > "$o" && grep -F -- '--- PASS: TestPGRefreshProvisionSchema ' "$o")` | pass exit=0 | sha256:3b9b881f472a | 2026-11-07 | assay-verifier-app[bot] @ 5142af8c66f4 (on-behalf-of human:ian) (forge-identity) | base=33b78e4273a2 red rc=1 · head=5142af8c66f4 |
-| 6 | `(cd tools/desk && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -race -v -run '^TestMirrorProvisionedReadThrough$' ./internal/deskkit > "$o" && grep -F -- '--- PASS: TestMirrorProvisionedReadThrough ' "$o")` | pass exit=0 | sha256:d448e0ab2cc5 | 2026-11-07 | assay-verifier-app[bot] @ 5142af8c66f4 (on-behalf-of human:ian) (forge-identity) | base=33b78e4273a2 red rc=1 · head=5142af8c66f4 |
-| 7 | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && python3 store/testdata/provision_mutations.py > "$o" && cat "$o" && grep -F -- 'PASS: provision production controls killed; exact bytes restored' "$o")` | fail exit=1 | sha256:c7b93fed52ad | 2026-11-07 | assay-verifier-app[bot] @ 5142af8c66f4 (on-behalf-of human:ian) (forge-identity) | base=33b78e4273a2 red rc=2 · head=5142af8c66f4 |
-| 9 | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && GOWORK=off go vet ./... && GOWORK=off go test -count=1 -race ./...)` | pass exit=0 | sha256:160def4526f5 | 2026-11-07 | assay-verifier-app[bot] @ 5142af8c66f4 (on-behalf-of human:ian) (forge-identity) | base=33b78e4273a2 green rc=0 · head=5142af8c66f4 |
-| 10 | `GOWORK=off go -C statusgen run . --root .. --consumers --brief forge-neutral/55 --base "$(git merge-base refs/remotes/origin/main HEAD)"` | pass exit=0 | sha256:66715d2b4f3e | 2026-11-07 | assay-verifier-app[bot] @ 5142af8c66f4 (on-behalf-of human:ian) (forge-identity) | base=33b78e4273a2 red rc=1 · head=5142af8c66f4 |
 Verification-Attestation: medici-finance/assay#5694 run=7da8d79e34a929b54245d4e70579da87fb0d06572033138883a4e8fc6be60fa8 source=5142af8c66f4671d7cb3c575d5b65d5eadd6275b brief=docs/streams/forge-neutral/brief-55-operator-provisioning-of-known-read-only-refresh-profiles.md model=claude-opus-5-5 tier=strong
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 8 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestWorkflowRefreshProvisionCI$' ./internal/deskkit > "$o" && grep -F -- '--- PASS: TestWorkflowRefreshProvisionCI ' "$o")` | could-not-run exit=1 sandbox=container-netns — image module cache does not match go.sum (github.com/jackc/pgx/v5 v5.12.0 vs none; github.com/mattn/go-isatty v0.0.24 vs v0.0.20; github.com/pressly/goose/v3 v3.29.0 vs none): the row stopped on module resolution before its check ran. Re-run in the verify-runner image of a release whose tools/desk go.mod and go.sum match the verified tree, normally the first release that contains the verified commit | sha256:f4991c0f250d | 2026-11-07 | assay-verifier-app[bot] @ 5142af8c66f4 (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:a45db11d4bffc3f40f29c060e503274a3912aafbbb7aaded88ea20c181f1c3cf
 Container-Image: sha256:576cb2e49407447769b79a32af370a23e1c108d62842b8f1772a809d1d3b7617
 Verification-Attestation: medici-finance/assay#5694 run=7da8d79e34a929b54245d4e70579da87fb0d06572033138883a4e8fc6be60fa8 source=5142af8c66f4671d7cb3c575d5b65d5eadd6275b brief=docs/streams/forge-neutral/brief-55-operator-provisioning-of-known-read-only-refresh-profiles.md model=claude-opus-5-5 tier=strong
@@ -232,22 +374,8 @@ Acceptance-Changes: 7=Command,10=Command
 Verification-Table: delivery=ef8316b8814dc2625ba701089909ddd8a399e96a base=ae3e2b12ded2c8202264a90df9d666d202842aa7 original=e5783147c8e96af62779601af8aa71f31667e567
 Acceptance-Transition: amendment=85898e42b80ec4114f0a0621dc7166fefbf066e4 approval=https://github.com/medici-finance/assay/issues/5724#issuecomment-6715508823
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestPGRefreshProvision$' ./store > "$o" && grep -F -- '--- PASS: TestPGRefreshProvision ' "$o")` | pass exit=0 | sha256:447af6a7bf7a | 2026-11-08 | assay-verifier-app[bot] @ 010c13c16ff9b531242982a02bf86cc8e1f3ab5d (on-behalf-of human:ian) (forge-identity) | base=33b78e4273a2 red rc=1 · head=010c13c16ff9b531242982a02bf86cc8e1f3ab5d |
-| 2 | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestPGRefreshProvisionReplay$' ./store > "$o" && grep -F -- '--- PASS: TestPGRefreshProvisionReplay ' "$o")` | pass exit=0 | sha256:82a839d41d48 | 2026-11-08 | assay-verifier-app[bot] @ 010c13c16ff9b531242982a02bf86cc8e1f3ab5d (on-behalf-of human:ian) (forge-identity) | base=33b78e4273a2 red rc=1 · head=010c13c16ff9b531242982a02bf86cc8e1f3ab5d |
-| 3 | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestPGRefreshProvisionProcesses$' ./store > "$o" && grep -F -- '--- PASS: TestPGRefreshProvisionProcesses ' "$o")` | pass exit=0 | sha256:1523b82321ea | 2026-11-08 | assay-verifier-app[bot] @ 010c13c16ff9b531242982a02bf86cc8e1f3ab5d (on-behalf-of human:ian) (forge-identity) | base=33b78e4273a2 red rc=1 · head=010c13c16ff9b531242982a02bf86cc8e1f3ab5d |
-| 4 | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestPGRefreshRuntimePrivileges$' ./store > "$o" && grep -F -- '--- PASS: TestPGRefreshRuntimePrivileges ' "$o")` | pass exit=0 | sha256:22c87e65de60 | 2026-11-08 | assay-verifier-app[bot] @ 010c13c16ff9b531242982a02bf86cc8e1f3ab5d (on-behalf-of human:ian) (forge-identity) | base=33b78e4273a2 red rc=1 · head=010c13c16ff9b531242982a02bf86cc8e1f3ab5d |
-| 5 | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestPGRefreshProvisionSchema$' ./store > "$o" && grep -F -- '--- PASS: TestPGRefreshProvisionSchema ' "$o")` | pass exit=0 | sha256:1de408836efe | 2026-11-08 | assay-verifier-app[bot] @ 010c13c16ff9b531242982a02bf86cc8e1f3ab5d (on-behalf-of human:ian) (forge-identity) | base=33b78e4273a2 red rc=1 · head=010c13c16ff9b531242982a02bf86cc8e1f3ab5d |
-| 6 | `(cd tools/desk && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -race -v -run '^TestMirrorProvisionedReadThrough$' ./internal/deskkit > "$o" && grep -F -- '--- PASS: TestMirrorProvisionedReadThrough ' "$o")` | pass exit=0 | sha256:c8e2b258a223 | 2026-11-08 | assay-verifier-app[bot] @ 010c13c16ff9b531242982a02bf86cc8e1f3ab5d (on-behalf-of human:ian) (forge-identity) | base=33b78e4273a2 red rc=1 · head=010c13c16ff9b531242982a02bf86cc8e1f3ab5d |
-| 7 | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && python3 store/testdata/provision_mutations.py --delivery ef8316b8814dc2625ba701089909ddd8a399e96a --base 33b78e4273a2c68395a7cff18d8d831bca9b882f > "$o" && cat "$o" && grep -F -- 'PASS: provision production controls killed; exact bytes restored' "$o")` | pass exit=0 | sha256:a0bed627f9c4 | 2026-11-08 | assay-verifier-app[bot] @ 010c13c16ff9b531242982a02bf86cc8e1f3ab5d (on-behalf-of human:ian) (forge-identity) | base=33b78e4273a2 red rc=2 · head=010c13c16ff9b531242982a02bf86cc8e1f3ab5d |
-| 9 | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && GOWORK=off go vet ./... && GOWORK=off go test -count=1 -race ./...)` | pass exit=0 | sha256:195da1377d07 | 2026-11-08 | assay-verifier-app[bot] @ 010c13c16ff9b531242982a02bf86cc8e1f3ab5d (on-behalf-of human:ian) (forge-identity) | base=33b78e4273a2 green rc=0 · head=010c13c16ff9b531242982a02bf86cc8e1f3ab5d |
-| 10 | `GOWORK=off go -C statusgen run . --root .. --consumers --brief forge-neutral/55 --delivery ef8316b8814dc2625ba701089909ddd8a399e96a --base 33b78e4273a2c68395a7cff18d8d831bca9b882f` | pass exit=0 | sha256:392829b413c0 | 2026-11-08 | assay-verifier-app[bot] @ 010c13c16ff9b531242982a02bf86cc8e1f3ab5d (on-behalf-of human:ian) (forge-identity) | base=33b78e4273a2 red rc=1 · head=010c13c16ff9b531242982a02bf86cc8e1f3ab5d |
 Verification-Attestation: medici-finance/assay#5739 run=0eb01102d5d5baed8975f122f7fceae90411908b11fce8794453a3b35345fe87 source=010c13c16ff9b531242982a02bf86cc8e1f3ab5d brief=docs/streams/forge-neutral/brief-55-operator-provisioning-of-known-read-only-refresh-profiles.md model=claude-opus-5-5 tier=strong
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 8 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestWorkflowRefreshProvisionCI$' ./internal/deskkit > "$o" && grep -F -- '--- PASS: TestWorkflowRefreshProvisionCI ' "$o")` | could-not-run exit=1 sandbox=container-netns — image module cache does not match go.sum (github.com/jackc/pgx/v5 v5.12.0 vs none; github.com/mattn/go-isatty v0.0.24 vs v0.0.20; github.com/pressly/goose/v3 v3.29.0 vs none): the row stopped on module resolution before its check ran. Re-run in the verify-runner image of a release whose tools/desk go.mod and go.sum match the verified tree, normally the first release that contains the verified commit | sha256:2b5e70b31771 | 2026-11-08 | assay-verifier-app[bot] @ 010c13c16ff9 (on-behalf-of human:ian) (forge-identity) | base=33b78e4273a2 red rc=1 · head=010c13c16ff9 |
 Tree-Digest: sha256:8915e2f3720611c806e5863dea9bcdba311ab9590a50c4ef09315b09cffd6f79
 Container-Image: sha256:576cb2e49407447769b79a32af370a23e1c108d62842b8f1772a809d1d3b7617
 Verification-Attestation: medici-finance/assay#5739 run=0eb01102d5d5baed8975f122f7fceae90411908b11fce8794453a3b35345fe87 source=010c13c16ff9b531242982a02bf86cc8e1f3ab5d brief=docs/streams/forge-neutral/brief-55-operator-provisioning-of-known-read-only-refresh-profiles.md model=claude-opus-5-5 tier=strong

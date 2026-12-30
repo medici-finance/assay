@@ -37,7 +37,7 @@ func stubPRList(t *testing.T, unreachable string, failOther error) {
 			}
 			return nil, outOfInstallationErr(repo)
 		}
-		return &deskkit.OpenChanges{Cap: prListLimit, Changes: []deskkit.OpenChange{{
+		return &deskkit.OpenChanges{Cap: fixtureListCap, Changes: []deskkit.OpenChange{{
 			Number: 7, Title: "a change", State: "OPEN", Draft: true,
 			Author: deskkit.Account{Login: "ada"}, CreatedAt: "2026-01-01T00:00:00Z",
 			HeadSHA: "abc123", MergeStateStatus: "CLEAN",

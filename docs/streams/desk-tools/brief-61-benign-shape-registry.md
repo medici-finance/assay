@@ -50,6 +50,71 @@ consumers:
   - "docs/contracts.md: fixed-here (R-body-secret-scan's tests column names the registry tests)"
   - "tools/desk/internal/deskkit/testdata/corpus/README.md: fixed-here (states that each negative fixture is named by a registry entry and each entry by a positive fixture)"
 id: e7164824-71da-4834-a4b3-21496f1caaed
+files:
+    - tools/desk/internal/deskkit/benignshapes.go
+    - tools/desk/internal/deskkit/benignshapes_test.go
+    - tools/desk/internal/deskkit/benigngolden_test.go
+    - tools/desk/internal/deskkit/testdata/benign-golden.txt
+    - tools/desk/internal/deskkit/bodycheck.go
+    - tools/desk/internal/deskkit/structured.go
+    - tools/desk/internal/deskkit/corpus_test.go
+    - tools/desk/internal/deskkit/mutations.json
+    - tools/desk/README.md
+    - docs/contracts.md
+    - tools/desk/internal/deskkit/testdata/corpus/README.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [mutation]
+    run: 'cd tools/desk && go test ./internal/deskkit/ -run ''^TestBenign'' -count=1 -v > "${TMPDIR:-/tmp}/dt61-reg.log" 2>&1 && grep -F -e ''--- PASS: TestBenignRegistryComplete '' "${TMPDIR:-/tmp}/dt61-reg.log" && grep -F -e ''--- PASS: TestBenignEntriesBounded '' "${TMPDIR:-/tmp}/dt61-reg.log" && grep -F -e ''--- PASS: TestBenignKeepsLiteralArms '' "${TMPDIR:-/tmp}/dt61-reg.log" && grep -F -e ''--- PASS: TestBenignGoldenVerdicts '' "${TMPDIR:-/tmp}/dt61-reg.log" && grep -F -e ''--- PASS: TestBenignRefusalText '' "${TMPDIR:-/tmp}/dt61-reg.log" && grep -F -e ''--- PASS: TestBenignDocsParity '' "${TMPDIR:-/tmp}/dt61-reg.log"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'six named PASS lines: every entry is complete, bounded by a refusal its widening flips, unable to suppress a literal arm, and the verdicts, message and docs agree with the registry'
+  - id: "2"
+    class: ci
+    tags: [flow]
+    run: 'd=$(mktemp -d) && trap ''rm -rf "$d"'' 0 && git archive --format=tar 96cdf390cda823c874e601c286520c72563c07a4 > "$d/base.tar" && mkdir "$d/b" && tar -x -C "$d/b" -f "$d/base.tar" && git show 48c66ff67:tools/desk/internal/deskkit/benigngolden_test.go > "$d/b/tools/desk/internal/deskkit/benigngolden_test.go" && git show 48c66ff67:tools/desk/internal/deskkit/testdata/benign-golden.txt > "$d/b/tools/desk/internal/deskkit/testdata/benign-golden.txt" && cd "$d/b/tools/desk" && go test ./internal/deskkit/ -run ''^TestBenignGoldenVerdicts$'' -count=1 -v > "$d/golden.log" 2>&1 && grep -F -e ''--- PASS: TestBenignGoldenVerdicts '' "$d/golden.log"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: '`ok`. The golden test from head passes on the pre-migration tree, so the golden is the old scanner''s behaviour and row 1 proves the new scanner gives the same verdict on every input'
+  - id: "3"
+    class: ci
+    tags: [mutation]
+    run: 'O=$(mktemp) && trap ''rm -f "$O"'' 0 && cd tools/desk && go run ./cmd/muhar -j 2 -spec internal/deskkit/mutations.json > "$O" 2>&1 && grep -F -e ''Harness healthy: baseline GREEN, positive control CAUGHT.'' "$O" && grep -F -e '' 0 NOT CAUGHT, 0 could-not-mutate.'' "$O" && n=$(grep -c -e ''"file": "internal/deskkit/bodycheck.go"'' -e ''"file": "internal/deskkit/structured.go"'' -e ''"file": "internal/deskkit/benignshapes.go"'' internal/deskkit/mutations.json) && [ "$n" -ge 34 ] && m=$(grep -c -e ''"file": "internal/deskkit/benignshapes.go"'' internal/deskkit/mutations.json) && [ "$m" -ge 1 ]'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: harness healthy, every mutation caught, the scan's mutation lines did not fall below 34, and at least one targets the registry walk
+  - id: "4"
+    class: ci
+    tags: [neighbour]
+    run: 'cd tools/desk && go test ./internal/deskkit/ -count=1 -v > "${TMPDIR:-/tmp}/dt61-all.log" 2>&1 && grep -F -e ''--- PASS: TestBodycheckCorpus '' "${TMPDIR:-/tmp}/dt61-all.log" && grep -F -e ''--- PASS: TestBenignRegistryComplete '' "${TMPDIR:-/tmp}/dt61-all.log" && ! grep -F -e ''--- FAIL'' "${TMPDIR:-/tmp}/dt61-all.log"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: every existing scan, corpus and explain test passes unedited beside the registry tests
+  - id: "5"
+    class: host
+    tags: [flow]
+    run: test -n "$(git diff --name-only 96cdf390cda823c874e601c286520c72563c07a4 382ea1c3e5f4f4f5970ece363e25aad7b093d115 -- tools/desk/internal/deskkit/benignshapes.go)" && git diff --quiet 96cdf390cda823c874e601c286520c72563c07a4 382ea1c3e5f4f4f5970ece363e25aad7b093d115 -- tools/desk/internal/deskkit/testdata/corpus ':(exclude)tools/desk/internal/deskkit/testdata/corpus/README.md' && o=$(mktemp) && trap 'rm -f "$o"' 0 && git diff --name-only 96cdf390cda823c874e601c286520c72563c07a4 382ea1c3e5f4f4f5970ece363e25aad7b093d115 -- tools/desk/internal/deskkit > "$o" && ! grep -v -x -e 'tools/desk/internal/deskkit/corpus_test.go' -e 'tools/desk/internal/deskkit/benignshapes_test.go' -e 'tools/desk/internal/deskkit/benigngolden_test.go' -e 'tools/desk/internal/deskkit/testdata/benign-golden.txt' -e 'tools/desk/internal/deskkit/benignshapes.go' -e 'tools/desk/internal/deskkit/bodycheck.go' -e 'tools/desk/internal/deskkit/structured.go' -e 'tools/desk/internal/deskkit/explain.go' -e 'tools/desk/internal/deskkit/mutations.json' -e 'tools/desk/internal/deskkit/testdata/corpus/README.md' "$o"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: no corpus fixture changed (the corpus README may, for task 9), and no other deskkit test or source file changed
+  - id: "6"
+    class: ci
+    tags: [neighbour]
+    run: 'cd tools/desk && test -f internal/deskkit/benignshapes.go && go test ./internal/arch/ -run ''^TestOneImplementationPerMeaning$'' -count=1 -v > "${TMPDIR:-/tmp}/dt61-arch.log" 2>&1 && grep -F -e ''--- PASS: TestOneImplementationPerMeaning '' "${TMPDIR:-/tmp}/dt61-arch.log" && grep -F -x -e ''S-publication-scan 1'' internal/arch/markers.txt && go test ./cmd/muhar -run ''^TestSpecAnchorsLand$'' -count=1 -v > "${TMPDIR:-/tmp}/dt61-anch.log" 2>&1 && grep -F -e ''--- PASS: TestSpecAnchorsLand '' "${TMPDIR:-/tmp}/dt61-anch.log"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the scan still has one implementation with a ceiling of 1, and every mutation anchor lands
+  - id: "7"
+    class: host
+    tags: [flow, dereference]
+    run: git merge-base --is-ancestor 382ea1c3e5f4f4f5970ece363e25aad7b093d115 HEAD && grep -F -e 'TestBenignEntriesBounded' docs/contracts.md && git cat-file -e "382ea1c3e5f4f4f5970ece363e25aad7b093d115:docs/streams/desk-tools/brief-61-benign-shape-registry.md" && echo "follow-ups=$(git show "382ea1c3e5f4f4f5970ece363e25aad7b093d115:docs/streams/desk-tools/brief-61-benign-shape-registry.md" | grep -c -e '[:] follow-up ')" && statusgen --root . --consumers --brief desk-tools/61 --delivery "382ea1c3e5f4f4f5970ece363e25aad7b093d115" --base "96cdf390cda823c874e601c286520c72563c07a4"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: contains, value: TestBenignEntriesBounded}
+      - {kind: lines, op: contains, value: follow-ups=0}
+      - {kind: stdout, op: regex, value: '(?m)^summary: 3 corroborated, 0 disproved, 0 unchecked\b'}
+    text: the README table, the contract row and the corpus README are in the delivering diff
 ---
 
 # Brief 61 — Declare the secret scan's benign shapes in one registry
@@ -240,15 +305,6 @@ to a credential control is never adopted by silence.
    `fixed-here` in the implementation PR.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +mutation | `cd tools/desk && go test ./internal/deskkit/ -run '^TestBenign' -count=1 -v > "${TMPDIR:-/tmp}/dt61-reg.log" 2>&1 && grep -F -e '--- PASS: TestBenignRegistryComplete ' "${TMPDIR:-/tmp}/dt61-reg.log" && grep -F -e '--- PASS: TestBenignEntriesBounded ' "${TMPDIR:-/tmp}/dt61-reg.log" && grep -F -e '--- PASS: TestBenignKeepsLiteralArms ' "${TMPDIR:-/tmp}/dt61-reg.log" && grep -F -e '--- PASS: TestBenignGoldenVerdicts ' "${TMPDIR:-/tmp}/dt61-reg.log" && grep -F -e '--- PASS: TestBenignRefusalText ' "${TMPDIR:-/tmp}/dt61-reg.log" && grep -F -e '--- PASS: TestBenignDocsParity ' "${TMPDIR:-/tmp}/dt61-reg.log"` | exit 0; six named PASS lines: every entry is complete, bounded by a refusal its widening flips, unable to suppress a literal arm, and the verdicts, message and docs agree with the registry |
-| 2 | check:ci +flow | `test -n "${DELIVERY_BASE:-}" && d=$(mktemp -d) && trap 'rm -rf "$d"' 0 && git archive --format=tar "$DELIVERY_BASE" > "$d/base.tar" && mkdir "$d/b" && tar -x -C "$d/b" -f "$d/base.tar" && cp tools/desk/internal/deskkit/benigngolden_test.go "$d/b/tools/desk/internal/deskkit/" && cp tools/desk/internal/deskkit/testdata/benign-golden.txt "$d/b/tools/desk/internal/deskkit/testdata/" && cd "$d/b/tools/desk" && go test ./internal/deskkit/ -run '^TestBenignGoldenVerdicts$' -count=1 -v > "$d/golden.log" 2>&1 && grep -F -e '--- PASS: TestBenignGoldenVerdicts ' "$d/golden.log"` | exit 0; `ok`. The golden test from head passes on the pre-migration tree, so the golden is the old scanner's behaviour and row 1 proves the new scanner gives the same verdict on every input |
-| 3 | check:ci +mutation | `O=$(mktemp) && trap 'rm -f "$O"' 0 && cd tools/desk && go run ./cmd/muhar -j 2 -spec internal/deskkit/mutations.json > "$O" 2>&1 && grep -F -e 'Harness healthy: baseline GREEN, positive control CAUGHT.' "$O" && grep -F -e ' 0 NOT CAUGHT, 0 could-not-mutate.' "$O" && n=$(grep -c -e '"file": "internal/deskkit/bodycheck.go"' -e '"file": "internal/deskkit/structured.go"' -e '"file": "internal/deskkit/benignshapes.go"' internal/deskkit/mutations.json) && [ "$n" -ge 34 ] && m=$(grep -c -e '"file": "internal/deskkit/benignshapes.go"' internal/deskkit/mutations.json) && [ "$m" -ge 1 ]` | exit 0; harness healthy, every mutation caught, the scan's mutation lines did not fall below 34, and at least one targets the registry walk |
-| 4 | check:ci +neighbour | `cd tools/desk && go test ./internal/deskkit/ -count=1 -v > "${TMPDIR:-/tmp}/dt61-all.log" 2>&1 && grep -F -e '--- PASS: TestBodycheckCorpus ' "${TMPDIR:-/tmp}/dt61-all.log" && grep -F -e '--- PASS: TestBenignRegistryComplete ' "${TMPDIR:-/tmp}/dt61-all.log" && ! grep -F -e '--- FAIL' "${TMPDIR:-/tmp}/dt61-all.log"` | exit 0; every existing scan, corpus and explain test passes unedited beside the registry tests |
-| 5 | check +flow | `test -n "${DELIVERY_BASE:-}" && test -n "${DELIVERY_HEAD:-}" && test -f tools/desk/internal/deskkit/benignshapes.go && git diff --quiet "$DELIVERY_BASE" "$DELIVERY_HEAD" -- tools/desk/internal/deskkit/testdata/corpus ':(exclude)tools/desk/internal/deskkit/testdata/corpus/README.md' && o=$(mktemp) && trap 'rm -f "$o"' 0 && git diff --name-only "$DELIVERY_BASE" "$DELIVERY_HEAD" -- tools/desk/internal/deskkit > "$o" && ! grep -v -x -e 'tools/desk/internal/deskkit/corpus_test.go' -e 'tools/desk/internal/deskkit/benignshapes_test.go' -e 'tools/desk/internal/deskkit/benigngolden_test.go' -e 'tools/desk/internal/deskkit/testdata/benign-golden.txt' -e 'tools/desk/internal/deskkit/benignshapes.go' -e 'tools/desk/internal/deskkit/bodycheck.go' -e 'tools/desk/internal/deskkit/structured.go' -e 'tools/desk/internal/deskkit/explain.go' -e 'tools/desk/internal/deskkit/mutations.json' -e 'tools/desk/internal/deskkit/testdata/corpus/README.md' "$o"` | exit 0; no corpus fixture changed (the corpus README may, for task 9), and no other deskkit test or source file changed |
-| 6 | check:ci +neighbour | `cd tools/desk && test -f internal/deskkit/benignshapes.go && go test ./internal/arch/ -run '^TestOneImplementationPerMeaning$' -count=1 -v > "${TMPDIR:-/tmp}/dt61-arch.log" 2>&1 && grep -F -e '--- PASS: TestOneImplementationPerMeaning ' "${TMPDIR:-/tmp}/dt61-arch.log" && grep -F -x -e 'S-publication-scan 1' internal/arch/markers.txt && go test ./cmd/muhar -run '^TestSpecAnchorsLand$' -count=1 -v > "${TMPDIR:-/tmp}/dt61-anch.log" 2>&1 && grep -F -e '--- PASS: TestSpecAnchorsLand ' "${TMPDIR:-/tmp}/dt61-anch.log"` | exit 0; the scan still has one implementation with a ceiling of 1, and every mutation anchor lands |
-| 7 | check +flow +dereference | `test -n "${DELIVERY_HEAD:-}" && test -n "${DELIVERY_BASE:-}" && test "$(git rev-parse HEAD)" = "$DELIVERY_HEAD" && git merge-base --is-ancestor "$DELIVERY_BASE" "$DELIVERY_HEAD" && ! grep -q -e '[:] follow-up ' docs/streams/desk-tools/brief-61-benign-shape-registry.md && grep -F -e 'TestBenignEntriesBounded' docs/contracts.md && o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desk-tools/61 --delivery "$DELIVERY_HEAD" --base "$DELIVERY_BASE" > "$o" 2>&1 && grep -F -e 'summary: 3 corroborated, 0 disproved, 0 unchecked' "$o"` | exit 0; the README table, the contract row and the corpus README are in the delivering diff |
 
 ## Threat model and detection
 
@@ -267,19 +323,8 @@ to a credential control is never adopted by silence.
 ## Evidence
 <!-- Independent verifier appends exact commands, outputs, source/run identity, date and runner. This authoring PR claims no future implementation test executed. -->
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 5 | `test -n "${DELIVERY_BASE:-}" && test -n "${DELIVERY_HEAD:-}" && test -f tools/desk/internal/deskkit/benignshapes.go && git diff --quiet "$DELIVERY_BASE" "$DELIVERY_HEAD" -- tools/desk/internal/deskkit/testdata/corpus ':(exclude)tools/desk/internal/deskkit/testdata/corpus/README.md' && o=$(mktemp) && trap 'rm -f "$o"' 0 && git diff --name-only "$DELIVERY_BASE" "$DELIVERY_HEAD" -- tools/desk/internal/deskkit > "$o" && ! grep -v -x -e 'tools/desk/internal/deskkit/corpus_test.go' -e 'tools/desk/internal/deskkit/benignshapes_test.go' -e 'tools/desk/internal/deskkit/benigngolden_test.go' -e 'tools/desk/internal/deskkit/testdata/benign-golden.txt' -e 'tools/desk/internal/deskkit/benignshapes.go' -e 'tools/desk/internal/deskkit/bodycheck.go' -e 'tools/desk/internal/deskkit/structured.go' -e 'tools/desk/internal/deskkit/explain.go' -e 'tools/desk/internal/deskkit/mutations.json' -e 'tools/desk/internal/deskkit/testdata/corpus/README.md' "$o"` | pass exit=0 | sha256:e3b0c44298fc | 2026-11-27 | assay-verifier-app[bot] @ 75cb7f34d193 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=96cdf390cda8 red rc=1 · head=75cb7f34d193 · delivering=382ea1c3e5f4 output=sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 log=row-000001.log |
-| 7 | `test -n "${DELIVERY_HEAD:-}" && test -n "${DELIVERY_BASE:-}" && test "$(git rev-parse HEAD)" = "$DELIVERY_HEAD" && git merge-base --is-ancestor "$DELIVERY_BASE" "$DELIVERY_HEAD" && ! grep -q -e '[:] follow-up ' docs/streams/desk-tools/brief-61-benign-shape-registry.md && grep -F -e 'TestBenignEntriesBounded' docs/contracts.md && o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desk-tools/61 --delivery "$DELIVERY_HEAD" --base "$DELIVERY_BASE" > "$o" 2>&1 && grep -F -e 'summary: 3 corroborated, 0 disproved, 0 unchecked' "$o"` | fail exit=1 | sha256:e3b0c44298fc | 2026-11-27 | assay-verifier-app[bot] @ 75cb7f34d193 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=96cdf390cda8 red rc=1 · head=75cb7f34d193 · delivering=382ea1c3e5f4 output=sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 log=row-000002.log |
 Verification-Attestation: medici-finance/assay#7843 run=364bed2aa198ed18f85c331b9b571ab112323727e9efa245b8705663b6c908c1 source=75cb7f34d193ddb4f295d67c948ae8ce86b7016b brief=docs/streams/desk-tools/brief-61-benign-shape-registry.md model=claude-opus-5-5 tier=strong
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestBenign' -count=1 -v > "${TMPDIR:-/tmp}/dt61-reg.log" 2>&1 && grep -F -e '--- PASS: TestBenignRegistryComplete ' "${TMPDIR:-/tmp}/dt61-reg.log" && grep -F -e '--- PASS: TestBenignEntriesBounded ' "${TMPDIR:-/tmp}/dt61-reg.log" && grep -F -e '--- PASS: TestBenignKeepsLiteralArms ' "${TMPDIR:-/tmp}/dt61-reg.log" && grep -F -e '--- PASS: TestBenignGoldenVerdicts ' "${TMPDIR:-/tmp}/dt61-reg.log" && grep -F -e '--- PASS: TestBenignRefusalText ' "${TMPDIR:-/tmp}/dt61-reg.log" && grep -F -e '--- PASS: TestBenignDocsParity ' "${TMPDIR:-/tmp}/dt61-reg.log"` | pass exit=0 sandbox=container-netns | sha256:192fb451952f | 2026-11-27 | assay-verifier-app[bot] @ 75cb7f34d193 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=96cdf390cda8 red rc=1 · head=75cb7f34d193 · delivering=382ea1c3e5f4 |
-| 2 | `test -n "${DELIVERY_BASE:-}" && d=$(mktemp -d) && trap 'rm -rf "$d"' 0 && git archive --format=tar "$DELIVERY_BASE" > "$d/base.tar" && mkdir "$d/b" && tar -x -C "$d/b" -f "$d/base.tar" && cp tools/desk/internal/deskkit/benigngolden_test.go "$d/b/tools/desk/internal/deskkit/" && cp tools/desk/internal/deskkit/testdata/benign-golden.txt "$d/b/tools/desk/internal/deskkit/testdata/" && cd "$d/b/tools/desk" && go test ./internal/deskkit/ -run '^TestBenignGoldenVerdicts$' -count=1 -v > "$d/golden.log" 2>&1 && grep -F -e '--- PASS: TestBenignGoldenVerdicts ' "$d/golden.log"` | fail exit=128 sandbox=container-netns | sha256:c4797869dae7 | 2026-11-27 | assay-verifier-app[bot] @ 75cb7f34d193 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=96cdf390cda8 red rc=1 · head=75cb7f34d193 · delivering=382ea1c3e5f4 |
-| 3 | `O=$(mktemp) && trap 'rm -f "$O"' 0 && cd tools/desk && go run ./cmd/muhar -j 2 -spec internal/deskkit/mutations.json > "$O" 2>&1 && grep -F -e 'Harness healthy: baseline GREEN, positive control CAUGHT.' "$O" && grep -F -e ' 0 NOT CAUGHT, 0 could-not-mutate.' "$O" && n=$(grep -c -e '"file": "internal/deskkit/bodycheck.go"' -e '"file": "internal/deskkit/structured.go"' -e '"file": "internal/deskkit/benignshapes.go"' internal/deskkit/mutations.json) && [ "$n" -ge 34 ] && m=$(grep -c -e '"file": "internal/deskkit/benignshapes.go"' internal/deskkit/mutations.json) && [ "$m" -ge 1 ]` | pass exit=0 sandbox=container-netns | sha256:ca4f608802d9 | 2026-11-27 | assay-verifier-app[bot] @ 75cb7f34d193 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=96cdf390cda8 red rc=1 · head=75cb7f34d193 · delivering=382ea1c3e5f4 |
-| 4 | `cd tools/desk && go test ./internal/deskkit/ -count=1 -v > "${TMPDIR:-/tmp}/dt61-all.log" 2>&1 && grep -F -e '--- PASS: TestBodycheckCorpus ' "${TMPDIR:-/tmp}/dt61-all.log" && grep -F -e '--- PASS: TestBenignRegistryComplete ' "${TMPDIR:-/tmp}/dt61-all.log" && ! grep -F -e '--- FAIL' "${TMPDIR:-/tmp}/dt61-all.log"` | fail exit=1 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-27 | assay-verifier-app[bot] @ 75cb7f34d193 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=96cdf390cda8 red rc=1 · head=75cb7f34d193 · delivering=382ea1c3e5f4 |
-| 6 | `cd tools/desk && test -f internal/deskkit/benignshapes.go && go test ./internal/arch/ -run '^TestOneImplementationPerMeaning$' -count=1 -v > "${TMPDIR:-/tmp}/dt61-arch.log" 2>&1 && grep -F -e '--- PASS: TestOneImplementationPerMeaning ' "${TMPDIR:-/tmp}/dt61-arch.log" && grep -F -x -e 'S-publication-scan 1' internal/arch/markers.txt && go test ./cmd/muhar -run '^TestSpecAnchorsLand$' -count=1 -v > "${TMPDIR:-/tmp}/dt61-anch.log" 2>&1 && grep -F -e '--- PASS: TestSpecAnchorsLand ' "${TMPDIR:-/tmp}/dt61-anch.log"` | pass exit=0 sandbox=container-netns | sha256:a2f70adff64d | 2026-11-27 | assay-verifier-app[bot] @ 75cb7f34d193 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=96cdf390cda8 red rc=1 · head=75cb7f34d193 · delivering=382ea1c3e5f4 |
 Tree-Digest: sha256:a543710dbb04b56875593cca8b5a63271be5e17d50f23dd35932870eddb8992e
 Container-Image: sha256:79e23ec185b1d5afe40cd92a25d9f7b18fd824f5678bf6c945443753ee6f509a
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
@@ -301,10 +346,6 @@ Admission-Bracket: run=364bed2aa198ed18f85c331b9b571ab112323727e9efa245b8705663b
 
 Supplemental diagnostic with no acceptance credit. Both were run on the host on 2026-11-27 by assay-verifier-app[bot], outside the home, in a scratch clone at 75cb7f34d193. The clone was made with git clone --shared from the local repository, with origin set to the forge URL. Each row command was unchanged, under the declared verifier Git environment, with GOPROXY=off, a throwaway HOME and TMPDIR, and no network sandbox:
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 2-supp-host | see Verify row 2, with DELIVERY_BASE=96cdf390cda8 | diagnostic only, no acceptance credit | rc=0; "--- PASS: TestBenignGoldenVerdicts (0.39s)" | 2026-11-27 | assay-verifier-app[bot] (on-behalf-of human:ian) |
-| 4-supp-host | see Verify row 4 | diagnostic only, no acceptance credit | rc=0; 2235 top-level PASS, 0 "--- FAIL"; "ok github.com/medici-finance/assay/tools/desk/internal/deskkit 343.173s" | 2026-11-27 | assay-verifier-app[bot] (on-behalf-of human:ian) |
 
 ### Row 7: definition defect, held
 
@@ -312,9 +353,6 @@ Row 7 failed at head (exit 1) on its first guard, before any obligation it check
 
 Supplemental diagnostic with no acceptance credit. These are the row's later clauses, run by hand on the host on 2026-11-27 by assay-verifier-app[bot], in the home at 75cb7f34d193, with the same DELIVERY_HEAD and DELIVERY_BASE:
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 7-supp | row 7 with the HEAD guard omitted (is-ancestor, follow-up grep, contracts grep, statusgen consumers) | diagnostic only, no acceptance credit | is-ancestor rc=0; follow-up marker grep rc=1 (none); docs/contracts.md names TestBenignEntriesBounded once; statusgen --consumers rc=0 with "summary: 3 corroborated, 0 disproved, 0 unchecked, 0 brief(s) claiming nothing" (all 3 consumer sites CORROBORATED) | 2026-11-27 | assay-verifier-app[bot] (on-behalf-of human:ian) |
 
 ### Risk values (sensitive-data: yes)
 

@@ -516,3 +516,61 @@ func TestCrossRepoCaseVariantBrief(t *testing.T) {
 		t.Fatalf("bound brief %q, want %q", r.Binding.Brief, brief)
 	}
 }
+
+// The tracking clone must take origin/main from the source's origin/main, whatever the source's
+// local branches say: an older main hides landed work, one that is ahead counts unlanded work.
+//
+// regression: #9823
+func TestTrackingCloneOriginMain(t *testing.T) {
+	const brief = "docs/streams/sample/brief-01-check.md"
+	for _, tc := range []struct {
+		name  string
+		local func(t *testing.T, root string) // leaves HEAD at refs/remotes/origin/main
+	}{
+		{"older local main", func(t *testing.T, root string) {
+			attestGit(t, root, "branch", "-f", "main", "HEAD~1")
+		}},
+		{"local main ahead", func(t *testing.T, root string) {
+			attestGit(t, root, "checkout", "-B", "main")
+			attestGit(t, root, "commit", "--allow-empty", "-m", "not landed")
+			attestGit(t, root, "branch", "-f", "unlanded")
+			attestGit(t, root, "checkout", "--detach", "refs/remotes/origin/main")
+		}},
+		{"on another branch", func(t *testing.T, root string) {
+			attestGit(t, root, "branch", "-f", "main", "HEAD~1")
+			attestGit(t, root, "checkout", "-b", "side")
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			crossRepoRoster(t)
+			home := crossRepoGitFixture(t, "example-org/one", "source.txt", "deliverable\n")
+			tracking := crossRepoGitFixture(t, "example-org/tracking", brief, "# Check\n\n## Verify\n\n| # | Command | Expect |\n|---|---|---|\n| 1 | `test -f source.txt` | exit 0 |\n\n## Evidence\n\nPending.\n")
+			attestGit(t, tracking, "commit", "--allow-empty", "-m", "landed")
+			attestGit(t, tracking, "update-ref", "refs/remotes/origin/main", "HEAD")
+			landed := attestGitOutput(t, tracking, "rev-parse", "HEAD")
+			attestGit(t, tracking, "branch", "-f", "unlanded", attestGitOutput(t, tracking, "commit-tree", "-p", landed, "-m", "unlanded", "HEAD^{tree}"))
+			tc.local(t, tracking)
+			if err := PrepareVerifierAttestation(home, "example-org/one", filepath.Join(tracking, brief), "gpt-6-astra", "strong"); err != nil {
+				t.Fatal(err)
+			}
+			r, err := verifierLoad(home)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.RemoveAll(filepath.Dir(r.TrackingHome)) })
+			want := "refs/remotes/origin/main " + landed
+			if got := attestGitOutput(t, r.TrackingHome, "for-each-ref", "--format=%(refname) %(objectname)", "refs/remotes"); got != want {
+				t.Errorf("remote-tracking refs of the clone:\n%s\nwant only:\n%s", got, want)
+			}
+			if got := attestGitOutput(t, r.TrackingHome, "rev-parse", "HEAD"); got != landed {
+				t.Errorf("clone is at %s, want %s", got, landed)
+			}
+			// The clone holds the commit that has not landed, but not as a part of origin/main.
+			unlanded := attestGitOutput(t, tracking, "rev-parse", "unlanded")
+			attestGit(t, r.TrackingHome, "cat-file", "-e", unlanded)
+			if _, err := verifierGit(r.TrackingHome, "merge-base", "--is-ancestor", unlanded, "refs/remotes/origin/main"); err == nil {
+				t.Error("an unlanded commit counts as landed")
+			}
+		})
+	}
+}

@@ -25,6 +25,45 @@ sources:
 consumers:
   - "tools/desk/cmd/scanloop/observations.go: follow-up intake-class-routing/03 (this brief; flips to fixed-here when the implementation edits the path)"
   - "tools/desk/cmd/deskmonitor/inbound.go: out-of-scope (the poller keeps reading only its own burst knob; row 2, a test in the poller's package, proves it is unaffected)"
+files:
+    - tools/desk/cmd/scanloop/observations.go
+    - tools/desk/cmd/scanloop/observations_test.go
+    - tools/desk/cmd/scanloop/doc.go
+    - tools/desk/cmd/deskmonitor/properties_test.go
+    - changelog/intake-replay-bound.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [dereference]
+    env: tree
+    run: '(cd tools/desk && o=$(mktemp "${TMPDIR:-/tmp}/icr.XXXXXX") && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestReplayCapOwnKnob$'' ./cmd/scanloop > "$o" && grep -q -- ''--- PASS: TestReplayCapOwnKnob '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and the named PASS; the new knob sets the replay bound and its absence keeps today's fallback
+  - id: "2"
+    class: ci
+    tags: [neighbour, flow]
+    env: tree
+    run: '(cd tools/desk && o=$(mktemp "${TMPDIR:-/tmp}/icr.XXXXXX") && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestReplayCapLeavesBurst$'' ./cmd/deskmonitor > "$o" && grep -q -- ''--- PASS: TestReplayCapLeavesBurst '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and the named PASS; run in the poller's own package, a fresh delta still collapses at the burst bound when the replay knob is set lower
+  - id: "3"
+    class: ci
+    env: tree
+    run: (cd tools/desk && GOWORK=off go test -count=1 ./cmd/scanloop ./cmd/deskmonitor)
+    expect:
+      - {kind: stdout, op: contains, value: ok}
+      - {kind: exit, op: ==, value: "0"}
+    text: exit 0; output contains "ok"
+  - id: "4"
+    class: ci
+    env: tree
+    run: statusgen --consumers --delivery 7b24cdc21dc5d6b6fa99ac8c1ad559d7d8225d7f --base ebad098255fdd9bb443f3c2fe2d5df7503ed1740 --brief assay:assay:intake-class-routing:03
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: output, op: regex, value: '(?m)^summary: [1-9][0-9]* corroborated, 0 disproved'}
+    text: exit 0; output contains "0 disproved"
 ---
 
 # Brief 03 — Give intake replay its own bound
@@ -67,12 +106,6 @@ design-fit:
 
 ## Verify (executable — no prose-only DoD items)
 
-| # | Class | Env | Command | Expect |
-|---|---|---|---|---|
-| 1 | check:ci +dereference | tree | `(cd tools/desk && o=$(mktemp "${TMPDIR:-/tmp}/icr.XXXXXX") && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestReplayCapOwnKnob$' ./cmd/scanloop > "$o" && grep -q -- '--- PASS: TestReplayCapOwnKnob ' "$o")` | exit 0 and the named PASS; the new knob sets the replay bound and its absence keeps today's fallback |
-| 2 | check:ci +neighbour +flow | tree | `(cd tools/desk && o=$(mktemp "${TMPDIR:-/tmp}/icr.XXXXXX") && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestReplayCapLeavesBurst$' ./cmd/deskmonitor > "$o" && grep -q -- '--- PASS: TestReplayCapLeavesBurst ' "$o")` | exit 0 and the named PASS; run in the poller's own package, a fresh delta still collapses at the burst bound when the replay knob is set lower |
-| 3 | check:ci | tree | `(cd tools/desk && GOWORK=off go test -count=1 ./cmd/scanloop ./cmd/deskmonitor)` | exit 0; output contains "ok" |
-| 4 | check:ci | tree | `statusgen --consumers --brief assay:assay:intake-class-routing:03` | exit 0; output contains "0 disproved" |
 
 Failure modes mapped: the new knob ignored → row 1; the fallback changed for installations that set nothing → row 1's second case; the poller starting to read the replay knob, which would loosen or tighten its burst bound → row 2; a regression in the existing replay or poller tests → row 3. Whether 25 remains the right default is not decided here.
 
@@ -80,12 +113,6 @@ Failure modes mapped: the new knob ignored → row 1; the fallback changed for i
 <!-- appended at implementation time by a NON-implementer: one row per Verify item
      (command, exit code, output line(s) or hash, date, runner). -->
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd tools/desk && o=$(mktemp "${TMPDIR:-/tmp}/icr.XXXXXX") && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestReplayCapOwnKnob$' ./cmd/scanloop > "$o" && grep -q -- '--- PASS: TestReplayCapOwnKnob ' "$o")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-18 | assay-verifier-app[bot] @ 1a259b85f7b5 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd tools/desk && o=$(mktemp "${TMPDIR:-/tmp}/icr.XXXXXX") && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestReplayCapLeavesBurst$' ./cmd/deskmonitor > "$o" && grep -q -- '--- PASS: TestReplayCapLeavesBurst ' "$o")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-18 | assay-verifier-app[bot] @ 1a259b85f7b5 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd tools/desk && GOWORK=off go test -count=1 ./cmd/scanloop ./cmd/deskmonitor)` | fail exit=1 sandbox=container-netns | sha256:5c64d2bff2d0 | 2026-11-18 | assay-verifier-app[bot] @ 1a259b85f7b5 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `statusgen --consumers --brief assay:assay:intake-class-routing:03` | fail exit=2 sandbox=container-netns | sha256:d032281632f3 | 2026-11-18 | assay-verifier-app[bot] @ 1a259b85f7b5 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:19179b2cba9b5a822c9cfdb867bd8fcbf7ae470db462e893cb8805b79cbe1453
 Container-Image: sha256:3cfd931fc8fb2277df25eafbc68eccfe84ce7d7b92379b927b8c1841d99854d1
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
