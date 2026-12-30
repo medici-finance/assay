@@ -196,6 +196,22 @@ func flowFixtures() []flowFixture {
 	}
 }
 
+// withoutFlowPartial takes off the one thing the oracle's model does not have: the mark on
+// sums of arrivals and completions that leave out an unread cell (testdata/spec.md divergence
+// 14). All else must equal the oracle; TestFlowSumsAtLeast holds the mark itself.
+func withoutFlowPartial(m flowModel) flowModel {
+	rows := append([]flowRow(nil), m.Rows...)
+	for i := range rows {
+		rows[i].FlowPartial = false
+		rows[i].Arrows = append([]flowArrow(nil), rows[i].Arrows...)
+		for k := range rows[i].Arrows {
+			rows[i].Arrows[k].WeightPartial = false
+		}
+	}
+	m.Rows = rows
+	return m
+}
+
 func assertFlowModelMatchesOracle(t *testing.T, name, raw string) flowModel {
 	t.Helper()
 	program := extractJQFLOWProgram(t)
@@ -214,7 +230,7 @@ func assertFlowModelMatchesOracle(t *testing.T, name, raw string) flowModel {
 	if err := json.Unmarshal([]byte(raw), &doc); err != nil {
 		t.Fatalf("%s: cannot decode fixture into rawDoc: %v", name, err)
 	}
-	got := interpretFlow(doc)
+	got := withoutFlowPartial(interpretFlow(doc))
 
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("%s: flow model mismatch\n got:  %#v\nwant: %#v", name, got, want)
@@ -253,7 +269,7 @@ func TestParityFlowText(t *testing.T) {
 			if err := json.Unmarshal([]byte(fx.raw), &doc); err != nil {
 				t.Fatalf("cannot decode fixture into rawDoc: %v", err)
 			}
-			m := interpretFlow(doc)
+			m := withoutFlowPartial(interpretFlow(doc))
 			var buf bytes.Buffer
 			renderFlowText(&buf, m)
 

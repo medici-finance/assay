@@ -7,11 +7,12 @@ package main
 // both the terminal table and the SVG diagram read from) and render_flow_text
 // (assay-inbox.sh:1236-1284).
 //
-// THE ONE PLACE THIS PACKAGE SHELLS A SUBPROCESS. Every other read in this package reaches
-// the forge through deskkit.ForgeFor — no shell-out (main.go's header). The flow model's four
-// numbers come from OTHER DESK BINARIES (statusgen, deskboard), not a forge read, so
-// os/exec is the correct tool here, scoped to exactly those two binaries (Verify row 5: every
-// exec.Command site in this package must name statusgen or deskboard).
+// THE ONE PLACE THE INBOX AND FLOW MODES SHELL A SUBPROCESS. Every other read of theirs
+// reaches the forge through deskkit.ForgeFor — no shell-out (main.go's header). The flow
+// model's four numbers come from OTHER DESK BINARIES (statusgen, deskboard), not a forge read,
+// so os/exec is the correct tool here, scoped to exactly those two binaries. The package's only
+// other two exec sites are in merge.go, both with a fixed command line: they admit the driver to
+// `deskinbox merge` and nobody else. Verify row 5 names all three sites and fails on any other.
 //
 // DERIVED, NOT PROBED. Nothing here opens a new source or re-parses STATUS.md; every number
 // is lifted from one reader's own JSON, named beside it on the render.
@@ -165,7 +166,7 @@ func cellNameFor(path string) string {
 }
 
 // cellSHA is the oracle's `git -C "$path" rev-parse --short HEAD` — read via gitcore (pure
-// Go, no shell-out: Verify row 5 scopes exec.Command to statusgen/deskboard only) rather than
+// Go, no shell-out: Verify row 5 allows the flow model statusgen and deskboard only) rather than
 // a `git` subprocess.
 func cellSHA(path string) string {
 	repo, err := gitcore.Open(path)
@@ -402,6 +403,9 @@ type flowArrow struct {
 	Weight *int   `json:"weight"`
 	Blind  string `json:"blind"`
 	Source string `json:"source"`
+	// WeightPartial: Weight is a sum over some of the cells only, so AT LEAST. Not in the
+	// oracle's model (testdata/spec.md divergence 14).
+	WeightPartial bool `json:"weightPartial"`
 }
 
 // flowStage is one stage's rendering data, per row (fleet or per-cell).
@@ -442,6 +446,10 @@ type flowRow struct {
 	Arrows        []flowArrow `json:"arrows"`
 	CapacityNote  string      `json:"capacityNote"`
 	Stages        []flowStage `json:"stages"`
+	// FlowPartial: Arrivals and Completions leave out a cell that could not be read, so both are
+	// AT LEAST. One flag, because one reader gives or withholds both. Not in the oracle's model
+	// (testdata/spec.md divergence 14).
+	FlowPartial bool `json:"flowPartial"`
 }
 
 // flowModel is the oracle's finished flow model (write_flow_program's output object) — both
@@ -612,16 +620,16 @@ func cellflow(c cellRaw) cellflowResult {
 }
 
 // arrows is the oracle's arrows($arr;$comp;$flowBlind): the six fixed edges between the
-// seven stages (assay-inbox.sh:1098-1106).
-func arrows(arr, comp *int, flowBlind string) []flowArrow {
+// seven stages (assay-inbox.sh:1098-1106). partial marks the two measured ones as AT LEAST.
+func arrows(arr, comp *int, flowBlind string, partial bool) []flowArrow {
 	return []flowArrow{
-		{From: "intake", To: "todo", Weight: arr, Blind: flowBlind,
+		{From: "intake", To: "todo", Weight: arr, WeightPartial: partial, Blind: flowBlind,
 			Source: "statusgen --net-flow --json (.streams[].arrivals, summed)"},
 		{From: "todo", To: "in-progress", Weight: nil, Blind: flowInteriorNote, Source: ""},
 		{From: "in-progress", To: "review", Weight: nil, Blind: flowInteriorNote, Source: ""},
 		{From: "review", To: "implemented", Weight: nil, Blind: flowInteriorNote, Source: ""},
 		{From: "implemented", To: "verified", Weight: nil, Blind: flowInteriorNote, Source: ""},
-		{From: "verified", To: "done", Weight: comp, Blind: flowBlind,
+		{From: "verified", To: "done", Weight: comp, WeightPartial: partial, Blind: flowBlind,
 			Source: "statusgen --net-flow --json (.streams[].completions, summed)"},
 	}
 }
@@ -644,7 +652,7 @@ func interpretFlow(raw rawDoc) flowModel {
 			Cell: c.Cell, Root: c.Root, SHA: c.SHA, Fleet: false,
 			ConstraintSrc: "statusgen --bottleneck --json (.constraint — WIP x dwell, the ToC locator)",
 			Arrivals:      f.Arrivals, Completions: f.Completions, FlowBlind: f.FlowBlind,
-			Arrows:       arrows(f.Arrivals, f.Completions, f.FlowBlind),
+			Arrows:       arrows(f.Arrivals, f.Completions, f.FlowBlind, false),
 			CapacityNote: "pool width is resolved fleet-wide, so this block carries no slots or ratio — see the fleet row",
 		}
 		if c.Bottleneck != nil {
@@ -820,12 +828,15 @@ func interpretFlow(raw rawDoc) flowModel {
 		}
 		fleetComp = intp(s)
 	}
+	// The same rule as countPartial: some cells read, some not. With no cell read both sums stay
+	// absent, and there is nothing to call AT LEAST.
+	flowPartial := len(arrs) > 0 && len(arrs) < len(cellRows)
 
 	fleetRow := flowRow{
 		Cell: "fleet", Root: "", SHA: "", Fleet: true,
 		ConstraintSrc: "per cell only: the ToC constraint is computed per root and is not summable",
-		Arrivals:      fleetArr, Completions: fleetComp, FlowBlind: fleetFlowBlind,
-		Arrows: arrows(fleetArr, fleetComp, fleetFlowBlind),
+		Arrivals:      fleetArr, Completions: fleetComp, FlowBlind: fleetFlowBlind, FlowPartial: flowPartial,
+		Arrows: arrows(fleetArr, fleetComp, fleetFlowBlind, flowPartial),
 		Stages: fleetStages,
 	}
 	if len(cellRows) == 1 {
@@ -996,8 +1007,12 @@ func renderFlowText(w io.Writer, m flowModel) {
 		if row.FlowBlind != "" {
 			flowSuffix = "   [" + row.FlowBlind + "]"
 		}
-		fmt.Fprintf(w, "  flow in window: arrivals %s -> ... -> completions %s%s\n",
-			nOf(row.Arrivals), nOf(row.Completions), flowSuffix)
+		atLeast := ""
+		if row.FlowPartial {
+			atLeast = "AT LEAST "
+		}
+		fmt.Fprintf(w, "  flow in window: arrivals %s%s -> ... -> completions %s%s%s\n",
+			atLeast, nOf(row.Arrivals), atLeast, nOf(row.Completions), flowSuffix)
 		interior := ""
 		for _, a := range row.Arrows {
 			if a.From == "todo" {

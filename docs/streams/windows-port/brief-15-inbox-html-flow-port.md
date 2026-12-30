@@ -99,12 +99,12 @@ checks:
       (no external ref; any `url(`, `<script`, or ` src=` exits 1 — each of the three tests writes the decision page or the flow-only page through the shipping renderer and fails on any of those substrings; no forge, no installed binary)
   - id: "5"
     class: host
-    run: 'cd tools/desk/cmd/deskinbox && grep -rhE --include=''*.go'' --exclude=''*_test.go'' -e ''^[[:space:]]*[^/[:space:]].*exec[.]Command'' . > "${TMPDIR:-/tmp}/wp15-r5.sites" && test "$(grep -c . "${TMPDIR:-/tmp}/wp15-r5.sites")" -eq 1 && grep -F -e ''exec.Command(bin, args...)'' "${TMPDIR:-/tmp}/wp15-r5.sites" && cd ../.. && go test -count=1 -timeout 300s -run ''^TestResolveFlowBin_OverrideBoundToReaderName$'' -v ./cmd/deskinbox/ > "${TMPDIR:-/tmp}/wp15-r5.out" 2>&1 && grep -E -e ''^--- PASS: TestResolveFlowBin_OverrideBoundToReaderName '' "${TMPDIR:-/tmp}/wp15-r5.out"'
+    run: 'cd tools/desk/cmd/deskinbox && grep -rE --include=''*.go'' --exclude=''*_test.go'' -e ''^[[:space:]]*[^/[:space:]].*exec[.]Command'' . > "${TMPDIR:-/tmp}/wp15-r5.sites" && test "$(grep -c . "${TMPDIR:-/tmp}/wp15-r5.sites")" -eq 3 && grep -E -e ''^[.]/flow[.]go:[[:space:]]*cmd := exec[.]Command[(]bin, args[.]{3}[)]( //|$)'' "${TMPDIR:-/tmp}/wp15-r5.sites" && grep -E -e ''^[.]/merge[.]go:[[:space:]]*out, err := exec[.]Command[(]"gh", "auth", "token", "--hostname", "github[.]com"[)][.]Output[(][)]$'' "${TMPDIR:-/tmp}/wp15-r5.sites" && grep -E -e ''^[.]/merge[.]go:[[:space:]]*out, err := exec[.]Command[(]"/bin/ps", "-axwwo", "pid=,ppid=,args="[)][.]Output[(][)]$'' "${TMPDIR:-/tmp}/wp15-r5.sites" && cd ../.. && go test -count=1 -timeout 300s -run ''^(TestResolveFlowBin_OverrideBoundToReaderName|TestMergeIsForTheDriver)$'' -v ./cmd/deskinbox/ > "${TMPDIR:-/tmp}/wp15-r5.out" 2>&1 && grep -E -e ''^--- PASS: TestResolveFlowBin_OverrideBoundToReaderName '' "${TMPDIR:-/tmp}/wp15-r5.out" && grep -E -e ''^--- PASS: TestMergeIsForTheDriver '' "${TMPDIR:-/tmp}/wp15-r5.out"'
     expect:
       - {kind: exit, op: ==, value: "0"}
     text: |-
       No unscoped shell-outs:
-      (every shipping `exec.Command` site names statusgen or deskboard; an unscoped site exits 1 — exactly one non-comment shipping site, `exec.Command(bin, args...)`, and the delivered resolver test proves `bin` is bound to the reader's own name, refusing `gh` and look-alike overrides; a second site, or no site, exits 1)
+      (exactly three shipping `exec.Command` sites, each named with its file and its arguments; a fourth site, a missing one, or another argument exits 1. In `flow.go`, `exec.Command(bin, args...)` starts the readers, and the resolver test proves that `bin` is statusgen or deskboard and never `gh` or a look-alike. The two in `merge.go` came later, with `deskinbox merge`, and only admit the driver to it: `/bin/ps` lists the processes above, so that a command started by an agent is refused, and `gh` reads the driver's own stored login, for which `internal/forgeban/allowlist.go` holds a permit of its own. The admission test proves that an agent, an unreadable process list, an App and any other person are refused)
   - id: "6"
     class: host
     run: cd tools/desk && GOOS=windows GOARCH=amd64 go build -o "${TMPDIR:-/tmp}/wp15-deskinbox.exe" ./cmd/deskinbox/ && go tool nm "${TMPDIR:-/tmp}/wp15-deskinbox.exe" > "${TMPDIR:-/tmp}/wp15-r6.nm" && grep -E -e ' main[.]runHTML$' "${TMPDIR:-/tmp}/wp15-r6.nm" && grep -E -e ' main[.]runFlow$' "${TMPDIR:-/tmp}/wp15-r6.nm"
@@ -149,6 +149,16 @@ checks:
     expect:
       - {kind: exit, op: ==, value: "0"}
     text: the lint of the whole board passes, so no problem names windows-port/15; the build server judges it
+  - id: "11"
+    class: host
+    tags: [mutation]
+    run: command -v jq > /dev/null || exit 3; m=$(mktemp -d)/muhar && cd tools/desk && go build -o "$m" ./cmd/muhar && "$m" -j 1 -spec cmd/deskinbox/mutations.json
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: exit, op: unknown, value: "3"}
+    text: |-
+      The tests see each planted fault:
+      (exit 0 only when every mutation in the file is caught. Four of them bring back sums of arrivals and completions that pass as totals although a cell was not read. Needs `jq` as row 2)
   - id: Q1
     class: model
     target: Do the sums of arrivals and completions say AT LEAST when a cell could not be read? They show the bare sum of the readable cells, and the diagram's arrow shows it as the total. A good answer names the flag on both sums and on the arrow, with a test. No blind reader ends as zero.
@@ -163,7 +173,7 @@ facts:
 - `flow` is a SEPARATE reader (assay-inbox.sh:857-1233): per-cell `statusgen --bottleneck/--intake-debt/--net-flow --json` (one invocation per root — statusgen refuses multi-root for these) plus ONE fleet-wide `deskboard throughput --json`; a reader that fails leaves its stage `could-not-check`, NEVER `0`
 - the stage model (7 stages: intake/todo/in-progress/review/implemented/verified/done), the COUNT-vs-QUEUE distinction, and the fleet-row "AT LEAST" partial-sum flag are DERIVED rules from the oracle's write_flow_program jq (assay-inbox.sh:1017-1232) — port the rules, not just the shape
 - `flow --html` renders the SAME flow model as an inline-SVG stage diagram (assay-inbox.sh:598-748) — an equivalent `<table>` must follow it with the same numbers (a diagram a screen reader cannot read is half the audience not served, per the oracle's own comment)
-- readers are invoked via `os/exec` on `statusgen`/`deskboard` binaries (the oracle's own `ASSAY_STATUSGEN`/`ASSAY_DESKBOARD` env overrides, default: on PATH) — this is the ONE place in `deskinbox` that legitimately shells a subprocess, because the flow model's readers are OTHER desk binaries, not `gh`/`jq`/`make`; the no-shell-outs Verify row from windows-port/13 must be re-scoped here to name statusgen/deskboard specifically, not banned outright
+- readers are invoked via `os/exec` on `statusgen`/`deskboard` binaries (the oracle's own `ASSAY_STATUSGEN`/`ASSAY_DESKBOARD` env overrides, default: on PATH) — this is the ONE place in `deskinbox html` and `deskinbox flow` that legitimately shells a subprocess (`deskinbox merge`, added later, has two fixed commands of its own; check 5 names all three), because the flow model's readers are OTHER desk binaries, not `gh`/`jq`/`make`; the no-shell-outs Verify row from windows-port/13 must be re-scoped here to name statusgen/deskboard specifically, not banned outright
 single-point-of-failure: the flow-model parity test against the extracted oracle jq program (write_flow_program), run over canned reader-output fixtures (no live statusgen/deskboard call needed for that test, mirroring windows-port/13's format_parity_test.go approach); the independent layer is windows-port/14's live Windows-leg run of `deskinbox flow` against a real repo with real statusgen/deskboard binaries.
 
 ## Ground rules
@@ -674,5 +684,6 @@ Gate: **model**. Reviewer's questions: (1) does the flow-model port reproduce th
 could-not-check-vs-n/a distinction and the fleet-row "AT LEAST" partial-sum flag, or does a
 blind reader silently read as zero anywhere? (2) is the html page genuinely self-contained
 (row 4), and does it render through the SAME format builder walk.go uses, or has a second copy
-of the five-part logic drifted in? (3) is every `exec.Command` site in this package scoped to
-`statusgen`/`deskboard` only (row 5), with nothing that reaches `gh`/`jq`/`make`?
+of the five-part logic drifted in? (3) is every `exec.Command` site of these two modes scoped to
+`statusgen`/`deskboard` only (row 5), with nothing that reaches `gh`/`jq`/`make`, and are the only
+others the two that admit the driver to `deskinbox merge`?

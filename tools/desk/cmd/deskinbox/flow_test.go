@@ -7,6 +7,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -369,5 +370,82 @@ func TestCollectFlow_WrongShapeJSON_CarriesDecodeDiagnostic(t *testing.T) {
 	renderFlowText(&buf, interpretFlow(raw))
 	if text := buf.String(); !strings.Contains(text, "not the expected shape") {
 		t.Errorf("want the decode diagnostic on the rendered flow, got:\n%s", text)
+	}
+}
+
+// flowModelOf reads one of the parity fixtures and interprets it, without jq.
+func flowModelOf(t *testing.T, raw string) flowModel {
+	t.Helper()
+	var doc rawDoc
+	if err := json.Unmarshal([]byte(raw), &doc); err != nil {
+		t.Fatal(err)
+	}
+	return interpretFlow(doc)
+}
+
+// TestFlowSumsAtLeast: the fleet's arrivals and completions, and the two arrows that show them,
+// say AT LEAST when a cell could not be read, in every rendering, and only then.
+// regression: #10207
+func TestFlowSumsAtLeast(t *testing.T) {
+	const (
+		textMark  = "arrivals AT LEAST 2 -> ... -> completions AT LEAST 1 "
+		abbr      = ` <abbr title="at least: one or more cells were unread">+</abbr></b>`
+		tableMark = "arrivals <b>2" + abbr + " into the pipeline, completions <b>1" + abbr + " out of it"
+	)
+	render := func(m flowModel) (text, page string) {
+		var b bytes.Buffer
+		renderFlowText(&b, m)
+		return b.String(), buildFlowOnlyPage(m)
+	}
+	fixtures := flowFixtures()
+	const blindCell = 1 // two cells, the second one unread
+
+	m := flowModelOf(t, fixtures[blindCell].raw)
+	for i, row := range m.Rows {
+		if row.FlowPartial != (i == 0) {
+			t.Errorf("row %s: FlowPartial = %v", row.Cell, row.FlowPartial)
+		}
+		for k, a := range row.Arrows {
+			if want := i == 0 && (k == 0 || k == len(row.Arrows)-1); a.WeightPartial != want {
+				t.Errorf("row %s, arrow %s to %s: WeightPartial = %v", row.Cell, a.From, a.To, a.WeightPartial)
+			}
+		}
+	}
+	text, page := render(m)
+	if n := strings.Count(text, textMark); n != 1 {
+		t.Errorf("the terminal form marks %d rows, want the fleet's alone:\n%s", n, text)
+	}
+	if n := strings.Count(page, tableMark); n != 1 {
+		t.Errorf("the page's sentence marks %d rows, want the fleet's alone", n)
+	}
+	for _, weight := range []string{">2+</text>", ">1+</text>"} {
+		found := 0
+		for _, line := range strings.Split(page, "\n") {
+			if strings.HasPrefix(line, `<text class="wt"`) && strings.HasSuffix(line, weight) {
+				found++
+			}
+		}
+		if found != 1 {
+			t.Errorf("%d arrows end with %s, want 1", found, weight)
+		}
+	}
+
+	// Every cell read: a plain total.
+	for i, fx := range fixtures {
+		if i == blindCell {
+			continue
+		}
+		if text, _ := render(flowModelOf(t, fx.raw)); strings.Contains(text, "arrivals AT LEAST") {
+			t.Errorf("%s: marked AT LEAST although no cell with a number was left out", fx.name)
+		}
+	}
+
+	// No cell read: no sum, so neither a mark nor a zero.
+	none := flowModelOf(t, `{"cells":[{"cell":"a","netflowErr":"down"},{"cell":"b","netflowErr":"down"}]}`)
+	if fleet := none.Rows[0]; fleet.Arrivals != nil || fleet.Completions != nil || fleet.FlowPartial {
+		t.Errorf("no cell read: %+v", fleet)
+	}
+	if text, _ := render(none); !strings.Contains(text, "arrivals n/a -> ... -> completions n/a") {
+		t.Errorf("no cell read:\n%s", text)
 	}
 }

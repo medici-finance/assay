@@ -197,7 +197,7 @@ func TestParityHTML(t *testing.T) {
 			if err := json.Unmarshal([]byte(fx.raw), &doc); err != nil {
 				t.Fatalf("decode fixture: %v", err)
 			}
-			model := interpretFlow(doc)
+			model := withoutFlowPartial(interpretFlow(doc))
 
 			items := htmlFixtureItems()
 			itemsBytes, _ := json.Marshal(items)
