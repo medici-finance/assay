@@ -3,10 +3,11 @@ package needs
 import "strings"
 
 // word is one word of a command as the shell would pass it on. live is the part of it in which
-// variables count: everything outside single quotes.
+// variables count: everything outside single quotes. whole is text with the substitutions as they are
+// written, of which the others have nothing.
 type word struct {
-	text, live string
-	tilde      bool // starts with an unquoted ~
+	text, live, whole string
+	tilde             bool // starts with an unquoted ~
 }
 
 // scanner splits a script into simple commands. It is no shell: it knows quotes, substitutions,
@@ -46,9 +47,16 @@ func (p *scanner) list(stop byte) {
 	add := func(s string, live bool) {
 		in = true
 		w.text += s
+		w.whole += s
 		if live {
 			w.live += s
 		}
+	}
+	substituted := func() bool {
+		from := p.i
+		is := p.substitution()
+		w.whole += p.s[from:min(p.i, len(p.s))] // an open quote is read past the end
+		return is
 	}
 	endWord := func() {
 		if in {
@@ -92,13 +100,13 @@ func (p *scanner) list(stop byte) {
 					}
 					add(p.s[p.i:p.i+1], false)
 					p.i++
-				} else if !p.substitution() {
+				} else if !substituted() {
 					add(p.s[p.i:p.i+1], true)
 					p.i++
 				}
 			}
 			p.i++
-		case p.substitution():
+		case substituted():
 			in = true
 		case c == ' ' || c == '\t' || c == '\r':
 			endWord()

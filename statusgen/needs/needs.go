@@ -229,6 +229,11 @@ var changers = map[string]struct{ apart, joined []string }{
 	"gmake": {[]string{"-C", "--directory"}, []string{"-C", "--directory="}},
 }
 
+// starts are the words for the folder that a command starts in.
+var starts = []string{"$PWD", "${PWD}", "$(pwd)"}
+
+var bundleRe = regexp.MustCompile(`^-[bBdeikLmnpqrRsStvw]+C`) // options of make in one word, -C the last
+
 // inside is the folder that a call changes to for itself alone, as go -C does, "" for none, and the other
 // arguments, which are read from there. known is false when the folder is not written out below the start.
 func inside(name string, args []word) (to string, rest []word, known bool) {
@@ -243,12 +248,15 @@ func inside(name string, args []word) (to string, rest []word, known bool) {
 	}
 	i := 0
 	for known = true; i < end; i++ {
-		w := args[i].text
+		w := args[i].whole
+		if name == "make" || name == "gmake" {
+			w = bundleRe.ReplaceAllString(w, "-C")
+		}
 		at := slices.IndexFunc(how.joined, func(o string) bool { return len(w) > len(o) && strings.HasPrefix(w, o) })
 		switch {
 		case slices.Contains(how.apart, w) && i+1 < len(args):
 			i++
-			w = args[i].text
+			w = args[i].whole
 		case at >= 0:
 			w = w[len(how.joined[at]):]
 		case name == "git" && !strings.HasPrefix(w, "-"): // its command, whose -C is another
@@ -259,6 +267,11 @@ func inside(name string, args []word) (to string, rest []word, known bool) {
 		default:
 			rest = append(rest, args[i])
 			continue
+		}
+		for _, s := range starts {
+			if below, ok := strings.CutPrefix(w, s); ok && (below == "" || below[0] == '/') {
+				to, known, w = "", true, strings.TrimLeft(below, "/")
+			}
 		}
 		to, known = path.Join(to, w), known && strings.Trim(w, pathSigns) == "" && !strings.HasPrefix(w, "/")
 	}

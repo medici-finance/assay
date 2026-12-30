@@ -862,6 +862,8 @@ func TestNeighbours(t *testing.T) {
 		{"starts there, and may write", starts("lib", with(one("a", "ci", "echo x > v2 && git show HEAD:v && test -f ../app/f", two), "lib")), fact.Pass, []fact.Beside{read}},
 		{"written for another repository", one("a", "ci", "cat sub/n"), fact.Held, nil},
 		{"in a folder that only another one has", one("a", "ci", "go -C sub test ./n"), fact.Held, nil},
+		{"from the start, where only another one has it", one("a", "ci", `git -C "$PWD" log -- sub/n`), fact.Held, nil},
+		{"tests from the start, where only another one has it", one("a", "ci", `go -C "$PWD" test ./sub/n`), fact.Held, nil},
 		{"in a folder of its own, by a path that another one has", one("a", "ci", "go -C own test ./in/side"), fact.Pass, nil},
 		{"starts where it does not look", starts("lib", one("a", "ci", "true")), fact.Unknown, nil},
 		{"read-only", with(one("a", "ci", "echo x > ../lib/v"), "lib"), fact.Fail, []fact.Beside{read}},
