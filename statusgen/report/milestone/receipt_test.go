@@ -463,6 +463,7 @@ func msCoreInputs(t *testing.T, f *msFixture) domain.MilestoneInputs {
 	return in
 }
 
+// regression: #10207
 func TestMilestoneRevocation(t *testing.T) {
 	f := msSetup(t)
 	baseline := f.run(t)
@@ -490,6 +491,45 @@ func TestMilestoneRevocation(t *testing.T) {
 			msNotSupported(t, a)
 			if len(a.History) != 1 || a.History[0].Revoked || len(a.Unknowns) == 0 {
 				t.Fatalf("history/current conflated: %+v", a)
+			}
+		})
+	}
+	// What cannot be observed now, or no longer holds, takes no acceptance back and proves none.
+	for name, c := range map[string]struct {
+		code   string
+		change func(*msFixture)
+	}{
+		"contributor-unobserved":  {"contributor-unavailable", func(f *msFixture) { f.s.briefs = f.s.briefs[1:] }},
+		"contributor-unsupported": {"brief-evidence-support", func(f *msFixture) { f.s.briefs[0].Supported = false }},
+		"contributor-not-done":    {"work-remaining", func(f *msFixture) { f.s.briefs[0].Status = "verified" }},
+		"contributor-no-status":   {"contributor-status", func(f *msFixture) { f.s.briefs[0].Status = "" }},
+		"no-prerequisite":         {"prerequisite-receipt", func(f *msFixture) { f.s.prerequisites = nil }},
+		"no-manifest":             {"receipt-unavailable", func(f *msFixture) { f.s.missing[f.req.Manifest] = true }},
+		"no-contract":             {"contract-unavailable", func(f *msFixture) { f.s.missing[f.m.Contract] = true }},
+		"contract-not-selected":   {"contract-unavailable", func(f *msFixture) { delete(f.s.raw, f.m.Contract) }},
+		"no-authority":            {"authority-unavailable", func(f *msFixture) { f.s.missing[f.m.Authority] = true }},
+		"contract-protection":     {"contract-protected-source-unknown", func(f *msFixture) { delete(f.s.protected, f.m.Contract) }},
+		"authority-protection":    {"authority-protected-source-unknown", func(f *msFixture) { delete(f.s.protected, f.m.Authority) }},
+		"no-manifest-no-contract": {"contract-unavailable", func(f *msFixture) {
+			f.s.missing[f.req.Manifest] = true
+			delete(f.s.raw, f.m.Contract)
+		}},
+		"no-file-at-all": {"receipt-unavailable", func(f *msFixture) {
+			for p := range f.s.raw {
+				f.s.missing[p] = true
+			}
+		}},
+	} {
+		t.Run("kept-"+name, func(t *testing.T) {
+			f := msSetup(t)
+			c.change(f)
+			a := f.run(t)
+			msReason(t, a, c.code)
+			if len(a.History) != 1 || a.History[0].Decision != ptr || a.History[0].Manifest != baseline.History[0].Manifest || a.AcceptanceOutstanding {
+				t.Fatalf("the acceptance is gone from the history: %+v", a)
+			}
+			if said, ok := Accepted(a); ok {
+				t.Fatalf("the report is told %+v", said)
 			}
 		})
 	}
