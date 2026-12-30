@@ -400,14 +400,15 @@ type idleDir struct {
 func (m *manager) idleWorkDir(name string, ageCut time.Time) (idleDir, bool, error) {
 	path := tmpDir + "/" + name
 	d := idleDir{name: name, other: !strings.HasPrefix(name, goBuildPrefix)}
-	var err error
-	if d.st, err = m.r.Lstat(path); err != nil {
+	st, err := m.r.Lstat(path)
+	if err != nil {
 		return d, false, err
 	}
-	if err = checkEntry(d.st, m.dev); err != nil || !d.st.IsDir() {
+	d.st = st
+	if err = checkEntry(st, m.dev); err != nil || !st.IsDir() {
 		return d, false, fmt.Errorf("not an owned directory")
 	}
-	if !d.st.ModTime().Before(ageCut) {
+	if !st.ModTime().Before(ageCut) {
 		return d, false, nil
 	}
 	if d.size, d.newest, err = m.verifiedTreeSize(path); err != nil {

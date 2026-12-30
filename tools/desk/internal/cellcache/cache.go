@@ -225,7 +225,7 @@ func (m *manager) close() {
 // dropCustody lets the lock go; takeCustody takes it again.
 func (m *manager) dropCustody() {
 	if m.lock != nil {
-		m.lock.Release()
+		_ = m.lock.Release()
 		m.lock = nil
 	}
 }
@@ -273,7 +273,10 @@ func (m *manager) measure() (Measurement, []string) {
 	// Inventory observes bytes, never authorizes deletion. Releasing custody
 	// keeps launches independent of historical size; active ownership is read
 	// again only AFTER reacquiring custody in checkMode.
-	m.dropCustody()
+	if m.lock != nil {
+		m.lock.Release()
+		m.lock = nil
+	}
 	v := Measurement{At: time.Now().UTC()}
 	var failures []string
 	if epochErr != nil {
