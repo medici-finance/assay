@@ -126,7 +126,7 @@ func TestWhatEachRouteAnswers(t *testing.T) {
 		}
 	}
 	page := f.whole("GET", "/", nil, "")
-	head := "200\nAccept-Ranges: bytes\nCache-Control: no-cache\nContent-Security-Policy: default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; frame-ancestors 'none'\nContent-Type: text/html; charset=utf-8\n\n<!"
+	head := "200\nAccept-Ranges: bytes\nCache-Control: no-cache\nContent-Security-Policy: default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'\nContent-Type: text/html; charset=utf-8\n\n<!"
 	if !strings.HasPrefix(page, head) {
 		t.Errorf("the board's page is\n%.600s\nwant\n%s", page, head)
 	}

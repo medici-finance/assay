@@ -249,7 +249,7 @@ func (s *Server) routes() []route {
 			return reply(w, map[string]bool{"ok": true})
 		})},
 		{"/", anyone, func(w http.ResponseWriter, r *http.Request, _ int64) error {
-			w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; frame-ancestors 'none'")
+			w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'")
 			w.Header().Set("Cache-Control", "no-cache")
 			files.ServeHTTP(w, r)
 			return nil

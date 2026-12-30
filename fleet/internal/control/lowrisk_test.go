@@ -71,3 +71,34 @@ func TestTheOperatorSaysWhatMayMerge(t *testing.T) {
 	r.train(t, c)
 	r.expect(t, "and given again", "landing", `SELECT state FROM jobs`)
 }
+
+// The repository's own risk paths are looked at in the change itself, as they are on main when the work is done, and nothing is low risk while
+// they cannot be read.
+func TestRiskPathsOfTheRepositoryWaitForAPerson(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	r, c := trainRig(t)
+	c.Cfg.NotLow = brief.NotLow
+	const text = "---\nfiles: [money, other]\n---\n"
+	base := r.head(t)
+	files := func(p string) map[string]string { return map[string]string{p: "x\n"} }
+	in, beside := r.change(t, c, base, files("money/inner/a.go")), r.change(t, c, base, files("other/a.go"))
+	expect := func(when, head, want string) {
+		t.Helper()
+		if got, err := c.risk(t.Context(), base, head, text); err != nil || (got == "") != (want == "") || !strings.Contains(got, want) {
+			t.Errorf("%s: %q %v, want %q", when, got, err, want)
+		}
+	}
+	expect("no risk paths of its own", in, "")
+	rules := func(text string) {
+		t.Helper()
+		r.push(t, "rules", "", map[string]string{"topology.yaml": text})
+		c.mainMu.Lock()
+		c.main = ""
+		c.mainMu.Unlock()
+	}
+	rules("repos:\n  - {slug: o/r, risk_path_triggers: [money/inner/]}\n")
+	expect("added since the work began", in, "it changes money/inner/a.go, which is a risk path")
+	expect("beside it", beside, "")
+	rules("repos: [\n")
+	expect("not readable", beside, "cannot be read")
+}

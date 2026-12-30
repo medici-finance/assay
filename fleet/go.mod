@@ -10,6 +10,7 @@ require (
 	github.com/medici-finance/assay/statusgen v0.0.0-00010101000000-000000000000
 	github.com/medici-finance/assay/tools/desk v0.0.0-00010101000000-000000000000
 	golang.org/x/sync v0.25.0
+	gopkg.in/yaml.v3 v3.0.1
 )
 
 require (
@@ -58,7 +59,6 @@ require (
 	golang.org/x/text v0.44.0 // indirect
 	golang.org/x/time v0.14.0 // indirect
 	gopkg.in/warnings.v0 v0.1.2 // indirect
-	gopkg.in/yaml.v3 v3.0.1 // indirect
 )
 
 replace github.com/medici-finance/assay/statusgen => ../statusgen

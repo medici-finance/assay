@@ -61,7 +61,7 @@ func TestEverySettingArrives(t *testing.T) {
 		if why := cfg.Scope("---\nfiles: [a/]\n---\n", []string{"b/x"}, nil); why == "" {
 			t.Error("a brief allows every path")
 		}
-		if why := cfg.NotLow("---\nfiles: [a/]\n---\n", []string{"b/x"}); why == "" {
+		if why := cfg.NotLow("---\nfiles: [a/]\n---\n", []string{"b/x"}, nil); why == "" {
 			t.Error("every change is of low risk")
 		}
 		cfg.Protected, cfg.Scope, cfg.NotLow = nil, nil, nil // functions cannot be compared

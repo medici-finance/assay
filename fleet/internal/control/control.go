@@ -62,8 +62,9 @@ type Config struct {
 	Protected func(changed []string, ownBrief string) string
 	// Scope returns which changed paths the brief does not allow, or "". existing are those that were there before.
 	Scope func(brief string, changed, existing []string) string
-	// NotLow returns why a change is no low-risk one, or "". Such a job lands only when a person has approved it.
-	NotLow func(brief string, changed []string) string
+	// NotLow returns why a change is no low-risk one, or "". Such a job lands only when a person has approved it. own are the risk paths that
+	// the repository adds itself.
+	NotLow func(brief string, changed, own []string) string
 }
 
 // Deps are what a controller works with.

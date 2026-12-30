@@ -179,8 +179,10 @@ With `merge_mode=approve`, the default, nothing. With `merge_mode=auto` a low-ri
 as "no":
 
 * The brief has `gate: model`, all four of its risk answers are "no", a worker can run every check that it has, and no file that it names is on
-  a risk path, or a folder with one in it: `riskpath.Base`, `risk_path_triggers` in `topology.yaml` and the roster's own (`Board.job`).
-* The change stays inside the files that the brief names, whatever kind of file it is, and off the general risk paths (`brief.NotLow`). It touches no
+  a risk path, or a folder with one in it: `riskpath.Base`, `risk_path_triggers` in `topology.yaml` and the roster's own (`Board.job`). Any
+  name may be that of a folder. If `topology.yaml` cannot be read, nothing is low risk.
+* The change stays inside the files that the brief names, whatever kind of file it is, and off all of these risk paths, as they are
+  where the work began and on `main` when it is done (`brief.NotLow`). It touches no
   protected path (`brief.CheckPaths`) and makes no links.
 * The brief has not changed on `main` since work started. With `intake=off` nobody looks at that, as nobody looks for new briefs.
 * The checks noticed wrong results, and nothing else in the next section was found that the owner has to look at.

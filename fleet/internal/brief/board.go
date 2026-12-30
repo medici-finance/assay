@@ -389,10 +389,22 @@ func circles(jobs []Job) {
 	}
 }
 
-// risky: the brief may touch a risk path of this repository. A folder or pattern counts when a risk path may lie in it.
+// mayHold: d, read as a folder, may have something of the risk path p in it, or lies in p itself. Nothing in a name says whether it is a folder.
+func mayHold(d, p string) bool {
+	ds, ps := strings.Split(strings.Trim(d, "/"), "/"), strings.Split(strings.Trim(p, "/"), "/")
+	for i := range min(len(ds), len(ps)) {
+		if ok, err := path.Match(ds[i], ps[i]); !ok && err == nil && !strings.ContainsAny(ps[i], "*?[") {
+			return false
+		}
+	}
+	return true
+}
+
+// risky: the brief may touch a risk path of this repository. A folder or pattern counts when a risk path may lie in it, and any name may be
+// that of a folder.
 func (b *Board) risky(br *tree.Brief, text string) bool {
 	declared, err := files(text)
-	if err != nil {
+	if err != nil || slices.ContainsFunc(b.tree.Gaps, func(g tree.Gap) bool { return g.Path == topology }) {
 		return true
 	}
 	repo := b.tree.Repo
@@ -419,9 +431,9 @@ func (b *Board) risky(br *tree.Brief, text string) bool {
 			return true
 		}
 		wide := strings.HasSuffix(d, "/") || fixed(d) != strings.TrimPrefix(d, "/")
-		return wide && slices.ContainsFunc(riskpath.Union(all...), func(p string) bool {
+		return slices.ContainsFunc(riskpath.Union(all...), func(p string) bool {
 			a, b := fixed(d), fixed(p)
-			return strings.HasPrefix(a, b) || strings.HasPrefix(b, a)
+			return wide && (strings.HasPrefix(a, b) || strings.HasPrefix(b, a)) || mayHold(d, p)
 		})
 	})
 }

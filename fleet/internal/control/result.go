@@ -285,13 +285,27 @@ func (c *Controller) takeBundle(ctx context.Context, job, attempt int64, base, o
 
 // risk says why the change is no low-risk one, "" when it is.
 func (c *Controller) risk(ctx context.Context, base, head, text string) (string, error) {
+	main, err := c.Main(ctx)
+	if err != nil {
+		return "", err
+	}
 	c.git.Lock()
 	defer c.git.Unlock()
 	changed, err := c.Mirror.Changed(ctx, base, head)
 	if err != nil {
 		return "", err
 	}
-	return c.Cfg.NotLow(text, changed), nil
+	var own []string
+	for _, at := range slices.Compact([]string{base, main}) { // main may have more risk paths by now, and must not lose those the work began with
+		l, err := brief.RiskPaths(ctx, string(c.Mirror), at, c.Cfg.Repo)
+		if errors.Is(err, brief.ErrRiskPaths) {
+			return "Not low risk: " + err.Error() + ".", nil
+		} else if err != nil {
+			return "", err
+		}
+		own = append(own, l...)
+	}
+	return c.Cfg.NotLow(text, changed, own), nil
 }
 
 // unread is what a bundle that could not be imported means. Only a fault of its own is a bad result: a full disk, a timeout or a mirror that

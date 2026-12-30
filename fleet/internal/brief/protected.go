@@ -165,8 +165,9 @@ func Judges(text string, changed, existing []string, checks []api.Check) (restor
 }
 
 // NotLow says why a change is no low-risk one, "" when it is: it touches a file that its brief does not name, or a risk path. What else makes
-// a job more than that is known from its brief (Board.Jobs) or holds it at once (CheckPaths, Undeclared).
-func NotLow(text string, changed []string) string {
+// a job more than that is known from its brief (Board.Jobs) or holds it at once (CheckPaths, Undeclared). own are the risk paths of the
+// repository itself, see RiskPaths: they are looked at here too, whatever the brief called the files.
+func NotLow(text string, changed, own []string) string {
 	var why []string
 	if out, err := outside(text, changed); err != nil {
 		why = append(why, err.Error())
@@ -174,7 +175,7 @@ func NotLow(text string, changed []string) string {
 		why = append(why, "it changes files that its brief does not name: "+some(out))
 	}
 	risk := slices.DeleteFunc(slices.Clone(changed), func(p string) bool {
-		return !slices.ContainsFunc(riskpath.Base(), func(r string) bool { return riskpath.Match(r, p) })
+		return !slices.ContainsFunc(riskpath.Union(riskpath.Base(), own), func(r string) bool { return riskpath.Match(r, p) })
 	})
 	if len(risk) > 0 {
 		why = append(why, "it changes "+some(risk)+", which is a risk path")
