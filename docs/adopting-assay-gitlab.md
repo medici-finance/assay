@@ -1182,7 +1182,7 @@ over. For `vX.Y.Z` on Linux:
 Then start the command from them:
 
 ```
-cd ~/.cache/assay/vX.Y.Z && tar -xzf assets/desk-tools-linux-amd64.tar.gz ./cellctl ./deskinstall ./upgrade-assay && ./cellctl upgrade --to vX.Y.Z
+(cd ~/.cache/assay/vX.Y.Z && tar -xzf assets/desk-tools-linux-amd64.tar.gz ./cellctl ./deskinstall ./upgrade-assay && ./cellctl upgrade --to vX.Y.Z)
 ```
 
 The hashes and signatures are checked as always. Claude Code must be able to fetch the plugin from where it
