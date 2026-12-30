@@ -35,7 +35,7 @@ var tokenSnapshotAllow = map[string]string{
 	"internal/adapter/tokens.go MissingTokens Resolve":                        "startup refusal: returns only the missing list, the map is discarded",
 	"internal/adapter/tokens.go CurrentToken Resolve":                         "the per-read resolution PermissionRouter and fleet.Cache go through",
 	"internal/adapter/tokens.go ReloadingRouter.RefreshCycle Resolve":         "re-resolved at the top of every poll cycle",
-	"internal/adapter/tokens.go ReloadingRouter.RefreshCycle NewGitHubRouter": "clients rebuilt every poll cycle from that cycle's tokens",
+	"internal/adapter/tokens.go ReloadingRouter.RefreshCycle NewGitHubRouter": "clients rebuilt every poll cycle from that cycle's tokens; an earlier client is kept only while its token equals this cycle's",
 	"internal/adapter/routing.go NewGitHubRouter NewGitHub":                   "the router constructor; its only production caller is RefreshCycle",
 	"internal/fleet/cache.go Cache.clientFor NewGitHub":                       "built from CurrentToken's result on every read, rebuilt when the token changes",
 	"internal/serve/v1.go Server.handleV1Terminal Resolve":                    "terminal registry lookup by desk id — a name collision, not a token source",
