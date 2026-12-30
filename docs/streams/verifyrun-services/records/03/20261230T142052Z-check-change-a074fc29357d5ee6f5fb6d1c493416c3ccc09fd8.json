@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "verifyrun-services/03",
+  "at": "2026-12-30T14:20:52.608404Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "F2",
+    "old": "9bdf0550695aabe52d28696e56ad3e6c844767b0",
+    "new": "c8d882613348ca9f03309c5ad2885ec89f3b21c6",
+    "why": "The question asked about nine checks, and six of them wait for new tests. It asks about 1, 8 and 9 now."
+  }
+}
