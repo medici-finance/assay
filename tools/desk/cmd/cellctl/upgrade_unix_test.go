@@ -931,8 +931,8 @@ func TestUpgradeWhatRootStarts(t *testing.T) {
 			t.Fatal(err)
 		}
 		w.upgraded()
-		if strings.Contains(w.read("log"), "planted") {
-			t.Errorf("it was started:\n%s", w.read("log"))
+		if strings.Contains(w.read("log")+w.read(cache+"bin/cellctl"), "planted") {
+			t.Errorf("it was started or is still there:\n%s", w.read("log"))
 		}
 	})
 	t.Run("an archive without the signature", func(t *testing.T) {
