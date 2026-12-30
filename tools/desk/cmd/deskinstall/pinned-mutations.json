@@ -1,10 +1,10 @@
 {
-  "test": "go test ./cmd/deskinstall -count=1 -failfast -timeout 400s -run '^(TestPinned|TestReleasePins|TestApart|TestLock|TestSwapDirs|TestHTTPFetchLimits)'",
+  "test": "go test ./cmd/deskinstall -count=1 -failfast -timeout 400s -run '^(TestPinned|TestStage|TestReleasePins|TestApart|TestLock|TestSwapDirs|TestHTTPFetchLimits)'",
   "control": {
     "name": "CONTROL — the new directory is never exchanged with the installed one",
     "file": "cmd/deskinstall/pinned.go",
-    "old": "return p.swap(next, p.bin)",
-    "new": "return nil"
+    "old": "if err := p.swap(next, p.bin); err != nil || p.assets == \"\"",
+    "new": "if err := error(nil); err != nil || p.assets == \"\""
   },
   "mutations": [
     {
@@ -58,8 +58,8 @@
     {
       "name": "carries over what is not a regular file",
       "file": "cmd/deskinstall/pinned.go",
-      "old": "if _, err := p.sound(from); err != nil {",
-      "new": "if _, err := p.sound(from); err != nil && !strings.Contains(err.Error(), \"mode L\") {"
+      "old": "if err != nil {\n\t\t\treturn fmt.Errorf(\"%w: %w\", errKept",
+      "new": "if err != nil && !strings.Contains(err.Error(), \"mode L\") {\n\t\t\treturn fmt.Errorf(\"%w: %w\", errKept"
     },
     {
       "name": "leaves the second directory behind",
@@ -118,7 +118,7 @@
     {
       "name": "accepts other modes' flags beside --pinned",
       "file": "cmd/deskinstall/main.go",
-      "old": "if o != (options{pinned: o.pinned, allowOlder: o.allowOlder, configDirs: o.configDirs, cellsRoot: o.cellsRoot}) {",
+      "old": "if o != (options{pinned: o.pinned, allowOlder: o.allowOlder, configDirs: o.configDirs, cellsRoot: o.cellsRoot, assets: o.assets, back: o.back}) || o.back && o.assets == \"\" {",
       "new": "if false {"
     },
     {
@@ -190,8 +190,8 @@
     {
       "name": "gives the lock back at once",
       "file": "cmd/deskinstall/pinned.go",
-      "old": "defer func() { _ = lock.Close() }()",
-      "new": "_ = lock.Close()"
+      "old": "defer func() { _ = lock.Close() }()\n\tif err := os.RemoveAll",
+      "new": "_ = lock.Close()\n\tif err := os.RemoveAll"
     },
     {
       "name": "opens the lock file through a link",
@@ -220,8 +220,8 @@
     {
       "name": "exchanges the directories in two steps",
       "file": "cmd/deskinstall/pinned.go",
-      "old": "return p.swap(next, p.bin)",
-      "new": "_ = os.RemoveAll(p.bin)\n\treturn os.Rename(next, p.bin)"
+      "old": "if err := p.swap(next, p.bin); err != nil || p.assets == \"\"",
+      "new": "_ = os.RemoveAll(p.bin)\n\tif err := os.Rename(next, p.bin); err != nil || p.assets == \"\""
     },
     {
       "name": "the one-step exchange is a plain rename",
@@ -274,8 +274,8 @@
     {
       "name": "keeps a program that others can change",
       "file": "cmd/deskinstall/pinned.go",
-      "old": "if _, err := p.sound(from); err != nil {",
-      "new": "if _, err := p.sound(from); false && err != nil {"
+      "old": "if err != nil {\n\t\t\treturn fmt.Errorf(\"%w: %w\", errKept",
+      "new": "if false && err != nil {\n\t\t\treturn fmt.Errorf(\"%w: %w\", errKept"
     },
     {
       "name": "no session of its own for the user's part",
@@ -352,7 +352,7 @@
     {
       "name": "takes the folder flags without --pinned",
       "file": "cmd/deskinstall/main.go",
-      "old": "if o.allowOlder || o.configDirs != \"\" || o.cellsRoot != \"\" {",
+      "old": "if o.allowOlder || o.configDirs != \"\" || o.cellsRoot != \"\" || o.assets != \"\" || o.back {",
       "new": "if o.allowOlder {"
     },
     {
@@ -588,6 +588,48 @@
       "file": "cmd/deskinstall/root_unix.go",
       "old": "asked.Add(userDelay)",
       "new": "asked.Add(3 * userDelay)"
+    },
+    {
+      "name": "uses a staged file that is not the pinned one",
+      "file": "cmd/deskinstall/stage.go",
+      "old": "err == nil && sha256Hex(b) == p.sha256 {",
+      "new": "err == nil {"
+    },
+    {
+      "name": "follows a link in the staged folder",
+      "file": "cmd/deskinstall/stage.go",
+      "old": "if !fi.Mode().IsRegular() {",
+      "new": "if fi.IsDir() {"
+    },
+    {
+      "name": "marks a refused release as complete",
+      "file": "cmd/deskinstall/stage.go",
+      "old": "if err := installFn(o); err != nil {",
+      "new": "if err := installFn(o); err != nil && os.Remove(done) == nil {"
+    },
+    {
+      "name": "installs beside what others can write",
+      "file": "cmd/deskinstall/stage.go",
+      "old": "fi.IsDir() && p.owned(dir) == nil {",
+      "new": "fi.IsDir() {"
+    },
+    {
+      "name": "starts a program that others can change",
+      "file": "cmd/deskinstall/pinned.go",
+      "old": "err = p.owned(self)",
+      "new": "_ = self"
+    },
+    {
+      "name": "lets root install without an account and without staged files",
+      "file": "cmd/deskinstall/pinned.go",
+      "old": "p.uid == 0 && p.assets != \"\" && p.user == \"\"",
+      "new": "p.uid == 0 && p.user == \"\""
+    },
+    {
+      "name": "does not keep what an upgrade replaces",
+      "file": "cmd/deskinstall/pinned.go",
+      "old": "os.Rename(next, p.bin+beforeExt)",
+      "new": "os.RemoveAll(next)"
     }
   ]
 }

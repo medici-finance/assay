@@ -64,6 +64,21 @@ func TestStage(t *testing.T) {
 	}
 }
 
+// Root reads the staged files, so what a name there leads to is not read, whatever is in it.
+func TestStageReadsPlainFilesOnly(t *testing.T) {
+	dir := t.TempDir()
+	file, link := filepath.Join(dir, "file"), filepath.Join(dir, "link")
+	if err := errors.Join(os.WriteFile(file, []byte("right"), 0o600), os.Symlink(file, link)); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := readKept(file, 10); err != nil || string(b) != "right" {
+		t.Errorf("a plain file: %q, %v", b, err)
+	}
+	if b, err := readKept(link, 10); err == nil {
+		t.Errorf("a link was read: %q", b)
+	}
+}
+
 // Files that a person brought by hand are enough on a machine without a way to the release, and are
 // checked no less.
 func TestStageByHand(t *testing.T) {

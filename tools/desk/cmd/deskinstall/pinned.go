@@ -271,12 +271,14 @@ func (p *pinnedInstall) replace(pins []pin, tag string) error {
 		if _, err := os.Lstat(to); err == nil {
 			continue
 		}
-		if _, err := p.sound(from); err != nil && p.assets != "" {
+		_, err := p.sound(from)
+		if err != nil && p.assets != "" {
 			if !e.IsDir() {
 				_, _ = fmt.Fprintf(p.stdout, "left out %s: %v; it is still in %s\n", e.Name(), err, p.bin+beforeExt)
 			}
 			continue
-		} else if err != nil {
+		}
+		if err != nil {
 			return fmt.Errorf("%w: %w", errKept, err)
 		}
 		if err := os.Link(from, to); err != nil { // the same bytes, owner and mode
