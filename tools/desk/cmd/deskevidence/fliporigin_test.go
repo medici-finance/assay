@@ -1,13 +1,14 @@
 package main
 
 import (
+	"os"
 	"testing"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
-// The flip's read credential is minted only for a repository on github.com, the one forge
-// its child reads.
+// A GitHub read credential is minted for the flip only when the origin is on github.com. A
+// repository that the roster maps to GitLab has its own host, which this check leaves alone.
 //
 // regression: #9630
 func TestFlipApprovalOriginHost(t *testing.T) {
@@ -26,6 +27,7 @@ func TestFlipApprovalOriginHost(t *testing.T) {
 		"git" + "@" + "other.example:" + repo + ".git":   0,
 		"ssh://" + "git" + "@" + "other.example/" + repo: 0,
 		"https://github.com.other.example/" + repo:       0,
+		"https://gitlab.com/" + repo + ".git":            0,
 	} {
 		root := t.TempDir()
 		flGit(t, root, "init", "-q")
@@ -38,5 +40,14 @@ func TestFlipApprovalOriginHost(t *testing.T) {
 		if want == 0 && deskkit.ExitCodeOf(err) != deskkit.ExitRefused {
 			t.Errorf("origin %q: error %v; want a refusal", origin, err)
 		}
+	}
+
+	plantGitLabVerifierRoster(t, os.Getenv("HOME"))
+	root := t.TempDir()
+	flGit(t, root, "init", "-q")
+	flGit(t, root, "remote", "add", "origin", "https://gitlab.example.com/"+repo+".git")
+	mints = 0
+	if _, err := prepareFlipApproval(root, childOptions{acceptanceForge: true}); err != nil || mints != 1 {
+		t.Errorf("GitLab repository: %d mints, error %v; want 1 and none", mints, err)
 	}
 }
