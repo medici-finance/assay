@@ -140,12 +140,6 @@ func (g Gap) About() Subject {
 	return Subject{}
 }
 
-// BoardBegin and BoardEnd go around the brief table that statusgen writes.
-const (
-	BoardBegin = "<!-- statusgen:briefs:begin -->"
-	BoardEnd   = "<!-- statusgen:briefs:end -->"
-)
-
 type Stream struct {
 	Name, Title, Repo, Serves, Status, Priority, Track string
 	External, Tiering, Theme                           string

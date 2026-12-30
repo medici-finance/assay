@@ -295,6 +295,12 @@ func (b *Brief) take(r row) {
 
 var errTable = errors.New("brief table")
 
+// BoardBegin and BoardEnd go around the brief table that statusgen writes.
+const (
+	BoardBegin = "<!-- statusgen:briefs:begin -->"
+	BoardEnd   = "<!-- statusgen:briefs:end -->"
+)
+
 func readStream(src source, dir string) (*Stream, []row, error) {
 	s := &Stream{Name: path.Base(dir), Path: dir}
 	raw, err := src.read(path.Join(dir, "README.md"))

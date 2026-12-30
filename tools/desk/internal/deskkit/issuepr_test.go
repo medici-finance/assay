@@ -136,3 +136,38 @@ func TestPlaceholderCarriesUnadmitted(t *testing.T) {
 		t.Fatal("unreadable placeholder read as carrying nothing")
 	}
 }
+
+// The change that puts an issue on the board names it as its delivery does. Only the file list tells
+// them apart, and the issue stays on offer until something delivers it.
+func TestDispatchIssueAfterIntake(t *testing.T) {
+	const at = "docs/streams/issue-loop/"
+	intake := []ChangedFile{cfAdded(at + "app-issue-1.md"), cfAdded(at + "app-issue-1.handoff.json"), cfAdded(at + "README.md"), cfAdded(at + "records/.gitkeep")}
+	with := func(more ...ChangedFile) []ChangedFile { return append(append([]ChangedFile{}, intake...), more...) }
+	for name, tt := range map[string]struct {
+		state string
+		files []ChangedFile
+		err   error
+		held  bool
+	}{
+		"intake, merged":           {"MERGED", intake, nil, false},
+		"with a second issue":      {"MERGED", with(cfAdded(at + "app-issue-2.md")), nil, false},
+		"intake, still open":       {"OPEN", intake, nil, true},
+		"with code":                {"MERGED", with(cfAdded("app.py")), nil, true},
+		"with a document":          {"MERGED", with(cfAdded(at + "audit.md")), nil, true},
+		"with a deeper file":       {"MERGED", with(cfAdded(at + "records/x/y.py")), nil, true},
+		"code moved into the lane": {"MERGED", with(ChangedFile{Filename: at + "app-issue-3.md", PreviousFilename: "app.py", Status: "renamed"}), nil, true},
+		"another issue's intake":   {"MERGED", []ChangedFile{cfAdded(at + "app-issue-2.md")}, nil, true},
+		"only edits it":            {"MERGED", []ChangedFile{cfModified(at + "app-issue-1.md")}, nil, true},
+		"no files":                 {"MERGED", nil, nil, true},
+		"files not readable":       {"MERGED", nil, errors.New("forge down"), true},
+	} {
+		idx := IssuePRIndex{
+			List:  func(string) ([]PRRef, bool, error) { return []PRRef{{7, tt.state, "Issue: #1"}}, false, nil },
+			Files: func(string, int) ([]ChangedFile, error) { return tt.files, tt.err },
+		}
+		got, err := idx.Match(DispatchIssue{Repo: "example-org/app", Number: 1})
+		if held := got.Number == 7 || err != nil; held != tt.held || (err != nil) != (tt.err != nil) {
+			t.Errorf("%s: %+v, %v", name, got, err)
+		}
+	}
+}

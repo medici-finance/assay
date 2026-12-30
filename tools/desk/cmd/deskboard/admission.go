@@ -190,6 +190,13 @@ func applyDispatchIssueAdmission(rep *dispatchReport) {
 			}
 			return read(fr, id)
 		},
+		Files: func(repo string, number int) ([]deskkit.ChangedFile, error) {
+			f, fr, err := forgeFor(repo)
+			if err != nil {
+				return nil, err
+			}
+			return deskkit.CompleteChangedFiles(f, fr, number)
+		},
 	}
 	filterIssueRows(rep, &idx)
 }

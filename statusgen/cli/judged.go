@@ -2,13 +2,18 @@ package cli
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
+	"net/url"
 	"os"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/medici-finance/assay/statusgen/fact"
 	"github.com/medici-finance/assay/statusgen/forge"
@@ -123,12 +128,51 @@ type request struct {
 	repo, body string
 }
 
+// whole reads the text of merge request n. GitLab gives a job the first 2,700 characters, and the
+// job's own token may read the rest.
+func (c *Call) whole(n string) (string, error) {
+	at, project, token := c.env("CI_API_V4_URL"), c.env("CI_PROJECT_ID"), c.env("CI_JOB_TOKEN")
+	if at == "" || project == "" || token == "" {
+		return "", errors.New("it has no address or token to read the rest")
+	}
+	ctx, stop := context.WithTimeout(c.Ctx, 30*time.Second)
+	defer stop()
+	ask, err := http.NewRequestWithContext(ctx, http.MethodGet, at+"/projects/"+url.PathEscape(project)+"/merge_requests/"+n, nil)
+	if err != nil {
+		return "", err
+	}
+	ask.Header.Set("JOB-TOKEN", token)
+	// A redirect would carry the token to another address.
+	client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	answer, err := client.Do(ask)
+	if err != nil {
+		return "", err
+	}
+	defer answer.Body.Close()
+	if answer.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("GitLab answered %s for the rest", answer.Status)
+	}
+	var mr struct {
+		IID         int
+		Description *string
+	}
+	if err := json.NewDecoder(io.LimitReader(answer.Body, 16<<20)).Decode(&mr); err != nil {
+		return "", fmt.Errorf("the rest: %w", err)
+	}
+	if strconv.Itoa(mr.IID) != n || mr.Description == nil {
+		return "", errors.New("GitLab answered with something else than the merge request")
+	}
+	return *mr.Description, nil
+}
+
 // jobs is the pull request that this CI job runs for; ok is false when it runs for none.
 func (c *Call) jobs() (r request, ok bool, err error) {
 	if n := c.env("CI_MERGE_REQUEST_IID"); n != "" {
 		r = request{repo: c.env("CI_MERGE_REQUEST_PROJECT_PATH"), body: c.env("CI_MERGE_REQUEST_DESCRIPTION")}
 		if r.pr, err = strconv.Atoi(n); err == nil && c.env("CI_MERGE_REQUEST_DESCRIPTION_IS_TRUNCATED") == "true" {
-			err = errors.New("the job was given only the start of it")
+			if r.body, err = c.whole(n); err != nil {
+				err = fmt.Errorf("the job was given only the start of it: %w", err)
+			}
 		}
 		return r, true, err
 	}

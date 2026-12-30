@@ -3,6 +3,9 @@ package cli
 import (
 	"bytes"
 	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -216,6 +219,48 @@ func TestTheReviewerReadsTheRuling(t *testing.T) {
 			t.Errorf("%s, of a record that comes in and that no brief cites:\n%s", name, out)
 		} else if later := "alpha/01 NOTICE — ada wrote on this brief after the ruling: " + strings.Replace(at, "77", "78", 1); strings.Contains(out, later) != (name == "read") {
 			t.Errorf("%s, what came later:\n%s", name, out)
+		}
+	}
+}
+
+// GitLab gives a job the first 2,700 characters of the merge request. The rest can name the brief.
+func TestALongMergeRequestIsReadInFull(t *testing.T) {
+	r := newRepo(t)
+	r.write(one, strings.NewReplacer("gate: model", "gate: human", "customer: no", "customer: yes").Replace(brief("01", "depends: []\ngate-why: a customer sees it\n")))
+	r.commit(worker, "a person decides")
+	r.trunk()
+	answer := ""
+	gitlab := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+		switch {
+		case q.URL.Path == "/elsewhere":
+			t.Error("the token went to another address")
+		case answer == "redirect":
+			http.Redirect(w, q, "/elsewhere", http.StatusFound)
+		case q.URL.Path != "/api/v4/projects/4/merge_requests/7" || q.Header.Get("JOB-TOKEN") != "job-secret" || answer == "":
+			http.NotFound(w, q)
+		default:
+			io.WriteString(w, answer)
+		}
+	}))
+	defer gitlab.Close()
+	env := []string{"CI_MERGE_REQUEST_IID=7", "CI_MERGE_REQUEST_PROJECT_PATH=acme/app", "CI_MERGE_REQUEST_DESCRIPTION=Long",
+		"CI_MERGE_REQUEST_DESCRIPTION_IS_TRUNCATED=true", "CI_PROJECT_ID=4", "CI_JOB_TOKEN=job-secret", "CI_API_V4_URL=" + gitlab.URL + "/api/v4"}
+	for name, c := range map[string]struct {
+		answer string
+		code   int
+		out    string
+	}{
+		"the rest names the brief": {`{"iid":7,"description":"Long.\n\nBrief: alpha/01"}`, No, "gate-needs-ruling"},
+		"it names none":            {`{"iid":7,"description":"Long."}`, Yes, "PASS"},
+		"another merge request":    {`{"iid":8,"description":"Long."}`, No, "gate-change-unread"},
+		"no text":                  {`{"iid":7}`, No, "gate-change-unread"},
+		"not JSON":                 {`<html>`, No, "gate-change-unread"},
+		"refused":                  {"", No, "gate-change-unread"},
+		"sent elsewhere":           {"redirect", No, "gate-change-unread"},
+	} {
+		answer = c.answer
+		if code, out := r.under(env, "--lint"); code != c.code || !strings.Contains(out, c.out) || strings.Contains(out, "job-secret") {
+			t.Errorf("%s: %d, want %d with %s\n%s", name, code, c.code, c.out, out)
 		}
 	}
 }

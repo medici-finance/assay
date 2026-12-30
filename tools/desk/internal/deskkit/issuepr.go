@@ -118,8 +118,11 @@ type issuePRWindow struct {
 // IssuePRIndex is scoped to one sweep. Each source repo's list is read once. An
 // incomplete window needs a complete search for each missing source issue.
 type IssuePRIndex struct {
-	List      func(string) ([]PRRef, bool, error)
-	Lookup    func(string, string) ([]PRRef, error)
+	List   func(string) ([]PRRef, bool, error)
+	Lookup func(string, string) ([]PRRef, error)
+	// Files reads a merged change's complete file list, to tell the change that put an issue on the
+	// board from the one that delivers it: both carry `Issue: #N`. nil counts every one as a delivery.
+	Files     func(string, int) ([]ChangedFile, error)
 	windows   map[string]issuePRWindow
 	exhausted error
 }
@@ -190,8 +193,17 @@ func (idx *IssuePRIndex) Match(issue DispatchIssue) (RepresentedPR, error) {
 			return link, nil
 		}
 	}
-	if len(links) > 0 {
-		return links[0], nil
+	for _, link := range links {
+		if idx.Files != nil {
+			files, err := idx.Files(issue.Repo, link.Number)
+			if err != nil {
+				return RepresentedPR{}, fmt.Errorf("cannot tell whether merged PR %s#%d delivers the issue: %w", issue.Repo, link.Number, err)
+			}
+			if IssueIntakeOnly(issue.Number, files) {
+				continue
+			}
+		}
+		return link, nil
 	}
 	return RepresentedPR{}, nil
 }
