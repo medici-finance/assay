@@ -416,13 +416,7 @@ func (u *upgrade) aside() error {
 	if err != nil {
 		return err
 	}
-	for _, dir := range append(filepath.SplitList(os.Getenv("PATH")), u.st.Old) {
-		if dir == "" || dir == deskkit.DefaultDeskToolsBin || strings.HasPrefix(dir, releaseCache()) || !exists(filepath.Join(dir, "deskboot")) && !exists(filepath.Join(dir, "statusgen")) && !exists(filepath.Join(dir, "cellctl")) {
-			continue
-		}
-		if real, err := filepath.EvalSymlinks(dir); err != nil || real == deskkit.DefaultDeskToolsBin {
-			continue
-		}
+	for _, dir := range u.oldFolders() {
 		old := filepath.Join(dir, oldDir)
 		if !slices.Contains(u.st.Moved, dir) {
 			if err := errors.Join(os.RemoveAll(old), os.Mkdir(old, 0o755)); err != nil {
@@ -448,6 +442,21 @@ func (u *upgrade) aside() error {
 }
 
 const oldDir = ".assay-before"
+
+// oldFolders are the folders outside of /opt from which the person's shell or the desks run Assay.
+func (u *upgrade) oldFolders() []string {
+	var out []string
+	for _, dir := range append(filepath.SplitList(os.Getenv("PATH")), u.st.Old) {
+		dir, err := filepath.EvalSymlinks(dir)
+		if err != nil || !filepath.IsAbs(dir) || dir == deskkit.DefaultDeskToolsBin || strings.HasPrefix(dir, releaseCache()) || slices.Contains(out, dir) {
+			continue
+		}
+		if exists(filepath.Join(dir, "deskboot")) || exists(filepath.Join(dir, "statusgen")) || exists(filepath.Join(dir, "cellctl")) {
+			out = append(out, dir)
+		}
+	}
+	return out
+}
 
 // aback puts the old programs back.
 func (u *upgrade) aback() error {
@@ -699,7 +708,8 @@ func (u *upgrade) goBack() error {
 			return err
 		}
 		if !merged {
-			return errors.Join(plainf("The request was closed, so the cell stays at %s. Type `cellctl upgrade` to start it again.", u.st.To), os.Rename(u.statePath(), u.lastPath()))
+			u.st.Changes = u.st.Changes[:len(u.st.Changes)-1]
+			return u.stay("The request was closed.")
 		}
 		if err := errors.Join(u.readMain(), u.follow()); err != nil {
 			return err
@@ -721,6 +731,21 @@ func (u *upgrade) goBack() error {
 	}
 	say("\nAssay %s is running again.", orWord(u.st.From, "as before"))
 	return errors.Join(os.Remove(u.statePath()), os.RemoveAll(u.lastPath()), u.sweep())
+}
+
+// stay ends a way back that did not work out: forwards is open again, and what is new runs.
+func (u *upgrade) stay(why string) error {
+	u.st.Back, u.st.Number, u.st.URL = false, 0, ""
+	if err := u.save(); err != nil {
+		return err
+	}
+	if releaseOf(filepath.Join(deskkit.DefaultDeskToolsBin, "deskboot")) != u.st.To {
+		return plainf("%s\nThe cell is between two versions, and its desks are closed. Type `cellctl upgrade` to go forward to %s.", why, u.st.To)
+	}
+	if err := errors.Join(os.Rename(u.statePath(), u.lastPath()), u.up(deskkit.DefaultDeskToolsBin)); err != nil {
+		return err
+	}
+	return plainf("%s\nThe cell stays at %s, and its desks run.", why, u.st.To)
 }
 
 func (u *upgrade) yes() bool {
@@ -756,7 +781,7 @@ func (u *upgrade) undo() (string, error) {
 		}
 		if _, err := sh(wt, "git", "apply", "--index", "--3way", patch); err != nil {
 			files, _ := gitOut(wt, "diff", "--name-only", "--diff-filter=U")
-			return "", plainf("These files were changed since the upgrade, and I cannot take it back in them:\n  %s\nThe desks are closed and nothing else was changed. `cellctl upgrade` goes forward again.", strings.ReplaceAll(files, "\n", "\n  "))
+			return "", u.stay("These files were changed since the upgrade, and I cannot take it back in them:\n  " + strings.ReplaceAll(files, "\n", "\n  "))
 		}
 		if err := u.commit(wt, "Go back to Assay "+u.st.From); err != nil {
 			return "", err

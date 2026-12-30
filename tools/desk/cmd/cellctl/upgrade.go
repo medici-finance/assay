@@ -392,7 +392,11 @@ func (u *upgrade) list() string {
 func (u *upgrade) plan(request bool) []string {
 	var out []string
 	if u.installed != u.st.To {
-		out = append(out, "the desk tools in "+deskkit.DefaultDeskToolsBin, "the Assay plugin")
+		out = append(out, "the desk tools in "+deskkit.DefaultDeskToolsBin)
+		if old := u.oldFolders(); len(old) > 0 {
+			out[0] += "; those in " + strings.Join(old, " and ") + " become links to them"
+		}
+		out = append(out, "the Assay plugin")
 	}
 	if request && u.convert {
 		out = append(out, "the pins of "+u.slug()+", and how it stores its briefs: each check and result becomes a record. Old versions cannot read that")
