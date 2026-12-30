@@ -61,24 +61,6 @@ func oneErrorLine(s string) string {
 	return s[:cut] + " [cut]"
 }
 
-// graphicText is s with every character that is not graphic written as its Go escape, as
-// deskkit.DisplayPath does for a path: a refusal that names something read from disk cannot move
-// the cursor, reorder its line or start another.
-func graphicText(s string) string {
-	var b strings.Builder
-	for len(s) > 0 {
-		r, n := utf8.DecodeRuneInString(s)
-		if (r == utf8.RuneError && n == 1) || !strconv.IsGraphic(r) {
-			q := strconv.QuoteToGraphic(s[:n])
-			b.WriteString(q[1 : len(q)-1])
-		} else {
-			b.WriteString(s[:n])
-		}
-		s = s[n:]
-	}
-	return b.String()
-}
-
 // noteLaunchDeath records, when the launch is unwinding to a non-zero exit and no role child ever
 // started, what that exit said. It is deferred twice: for the whole launch, and again once the role
 // lease is taken, so that it runs before the lease is let go and `up` never sees the lease free
