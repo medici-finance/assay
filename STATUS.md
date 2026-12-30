@@ -526,7 +526,7 @@ _Highest score first: priority + idle days × 10 + value + 500 per brief waiting
 | statusgen | 21 [exec:strong] | verified | 1300 | 0 | 44d | CI auto-flip | none; stuck after one main run → file | 2026-11-11 assay-verifier-app[bot] @ b856f281f | — |
 | agent-execution | 07 [exec:strong] | implemented | 1100 | 0 | 10d | verify runner | none | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
 | desk-tools | 68 [exec:strong] | verified | 1100 | 0 | 10d | CI auto-flip | none; stuck after one main run → file | 2026-12-18 assay-verifier-app[bot] @ 5e66e739c | — |
-| desk-supervision | 26 [exec:strong] | implemented | 1000 | 0 | 25h | verify runner | none | — | — |
+| desk-supervision | 26 [exec:strong] | implemented | 1000 | 0 | 26h | verify runner | none | — | — |
 
 ### Desk-actionable (53)
 

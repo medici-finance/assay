@@ -2178,7 +2178,9 @@ a job or an order of work beside one that cannot be read is shown as `NOT NOW`. 
 that the driver did not merge one is said only when the changes that show it could be read. A file on main whose name holds
 a control character, or that git would not check out, counts as one that cannot be read, wherever it lies, from the next change
 of the folder on. The message shows its path escaped. Somebody has to rename or remove that file, and then new work
-starts again when the driver has merged a change of the folder. A root counts as absent only when
+starts again when the driver has merged a change of the folder. A repository without any commit can hold no order:
+it counts as read, with none, when its checkout has no main and the forge says in two ways that it is empty (GitHub: its 409 with
+that message, and `isEmpty`; GitLab: no commits, and no branch). A root counts as absent only when
 its folder is missing or has no repository in it. When `DESK_ROOTS` names an absent root, no new work
 starts either. When it is one of the roots built into the tools, they print `ORDERS NOT READ` and start
 nothing of that repository; the same goes for work of a repository that is no configured root, whether or not the work has a name. While a hold on
@@ -2471,7 +2473,9 @@ deskinbox merge owner/repo ...  # only these of them
   address with %-codes. Commit messages and the names of files are not read.
   So a pull request that names nothing looks free. A hold by its own number has no such limit.
 - A repository that ever had an order needs a freshly fetched clone with its whole history
-  here, named in `DESK_ROOTS=owner/repo=folder`. While an order could be missing, nothing is offered.
+  here, named in `DESK_ROOTS=owner/repo=folder`. While an order could be missing, nothing is offered, and
+  one line for each cause names the repositories. Give your login access to them, fetch the clone, or take them
+  out of `ASSAY_ALLOWED_REPOS`: their orders no longer count then. An empty repository needs none of that.
   Without a clone, only GitHub's list of changes says that a repository never had one, and that list
   does not show a folder that a merge commit dropped.
 - It refuses sessions that show themselves as a desk, agent or workflow, a machine where `/bin/ps`
