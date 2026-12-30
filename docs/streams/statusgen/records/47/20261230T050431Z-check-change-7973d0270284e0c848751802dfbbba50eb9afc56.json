@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "statusgen/47",
+  "at": "2026-12-30T05:04:31.506477Z",
+  "by": {
+    "login": "assay-issue-loop-app[bot]",
+    "uid": 306484374,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "4",
+    "old": "1219d01c5d37a83fa2abafa9bffde64bddb491cf",
+    "new": "c038f0152f8e83a8f72e83ef77a0581b4381e4f2",
+    "why": "The Go package moved, and the ruling is C, so both conditions are tested."
+  }
+}

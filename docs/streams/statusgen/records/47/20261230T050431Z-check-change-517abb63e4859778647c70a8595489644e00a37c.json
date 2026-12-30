@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "statusgen/47",
+  "at": "2026-12-30T05:04:31.508477Z",
+  "by": {
+    "login": "assay-issue-loop-app[bot]",
+    "uid": 306484374,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "8",
+    "old": "ea9592fc89ae7c9b7bca7494d71b23038eeaed93",
+    "new": "45638d8ef4a9a9a6ef258fa80d64098e45bf4aa9",
+    "why": "The Go package and the reader named in the text are gone; the text says what holds with and without the forge."
+  }
+}
