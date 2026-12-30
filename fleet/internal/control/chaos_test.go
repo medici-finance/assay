@@ -58,6 +58,12 @@ func testDB(t *testing.T) *store.DB {
 	return db
 }
 
+// Whoever runs the tests may have settings of their own for git, such as one that signs each commit. A worker's commit is never signed.
+func init() {
+	_ = os.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	_ = os.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+}
+
 func git(t *testing.T, dir string, args ...string) string {
 	t.Helper()
 	cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@localhost"}, args...)...)

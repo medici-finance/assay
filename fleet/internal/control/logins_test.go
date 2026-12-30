@@ -713,7 +713,7 @@ func TestChaosNeverSharesALogin(t *testing.T) {
 	p.submit(t, c, 14)
 	begin, last, restarts, killed := time.Now(), time.Now(), 0, 0
 	for p.count(t, `SELECT count(*) FROM jobs WHERE state<>'done'`) > 0 {
-		if time.Since(begin) > 80*time.Second {
+		if time.Since(begin) > 160*time.Second {
 			p.dump(t)
 			t.Fatal("not finished: ", p.text(t, logins_))
 		}

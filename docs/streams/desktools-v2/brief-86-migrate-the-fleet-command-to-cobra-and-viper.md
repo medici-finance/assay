@@ -105,7 +105,7 @@ checks:
 ## Context
 
 files:
-- `fleet/cmd/fleet/main.go` — `fleet`; standalone Go module `fleet`; parser: hand-rolled argv dispatch over 11 verbs (controller, worker, briefs, stop, resume, status, submit, approve, release, cancel, set).
+- `fleet/cmd/fleet/main.go` — `fleet`; standalone Go module `fleet`; parser: hand-rolled argv dispatch over 12 verbs (controller, worker, briefs, codex, stop, resume, status, submit, approve, release, cancel, set).
 - `fleet/cmd/fleet/init.go` — the controller's process-1 path, taken before any other parsing.
 - `fleet/internal/brief/main.go` — the `briefs` verb's own Go FlagSet.
 - `fleet/deploy/base/fleet.env` — the controller's settings, each an environment name.
@@ -140,7 +140,7 @@ Planned tests and files are deliverables, not claims that they already exist.
 ## Task
 
 1. Write the golden precedence matrix BEFORE porting: every setting the controller and the owner's verbs read, with default, environment and explicit-empty cases.
-2. Replace the dispatch with a Cobra tree of the same 11 verbs and move the `briefs` flags into it. Keep the process-1 paths of `controller` and `worker` working with the arguments the pod specs pass.
+2. Replace the dispatch with a Cobra tree of the same 12 verbs and move the `briefs` flags into it. Keep the process-1 paths of `controller` and `worker` working with the arguments the pod specs pass.
 3. Root and nested `-h`, `--help`, `help <verb>` and version exit 0 before any configuration read, network call or database connection.
 4. Add TestCLIHelpOffline, TestCLIConfigFlow and TestCLILegacyForms, using the fixture cases in cli-contract.md. Flip this brief's row to migrated only after they pass; then reconcile the usage quoted in `fleet/README.md`.
 

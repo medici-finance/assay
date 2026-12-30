@@ -343,11 +343,14 @@ func words(ctx context.Context, r gitx.Repo, sha string) (author, committer, mes
 	for l := range strings.SplitSeq(head, "\n") {
 		what, who, _ := strings.Cut(l, " ")
 		who = who[:strings.LastIndexByte(who, '>')+1] // the date follows
-		switch what {
+		switch what {                                 // all that a worker's commit has, each once: a second one or any other makes the author one that nobody is
+		case "tree", "parent":
 		case "author":
-			author = who
+			author += who
 		case "committer":
-			committer = who
+			committer += who
+		default:
+			author += l
 		}
 	}
 	return author, committer, message, nil

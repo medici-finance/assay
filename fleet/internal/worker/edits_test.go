@@ -47,7 +47,7 @@ func TestWhatAChangeLeavesOut(t *testing.T) {
 		{map[string]string{"p/go.mod": "module q\n\ngo 1.25\n"}, `with "./...": p.`},
 		{map[string]string{"docs/go.mod": "module q\n\ngo 1.25\n", "docs/a.go": "package q\n"}, ""}, // it had no source to take out
 		{map[string]string{"n/go.mod": "module q\n\ngo 1.25\nignore ./x\n", "n/a.go": "package q\n"}, ""},
-		{map[string]string{"gone": "", "é t.txt": "x", "p/a.go": "package p // x\n"}, ""},
+		{map[string]string{"gone": "", "é t.txt": "x", "p/\"q\"\t\\\n.go": "package p\n", "p/a.go": "package p // x\n"}, ""},
 	} {
 		from := from
 		if k.files["go.mod"] == "module m\n\ngo 1.25\n" && k.want == "" && !strings.Contains(done, "root") {
@@ -64,7 +64,7 @@ func TestWhatAChangeLeavesOut(t *testing.T) {
 		if err != nil || k.want == "" && e.leavesOut != "" || !strings.Contains(e.leavesOut, k.want) {
 			t.Errorf("%v: %q %v", k.files, e.leavesOut, err)
 		}
-		if k.files["é t.txt"] != "" && (!slices.Equal(e.added, []string{"é t.txt"}) || !slices.Equal(e.changed, []string{"gone", "p/a.go", "é t.txt"})) {
+		if k.files["é t.txt"] != "" && (!slices.Equal(e.added, []string{"p/\"q\"\t\\\n.go", "é t.txt"}) || !slices.Equal(e.changed, []string{"gone", "p/\"q\"\t\\\n.go", "p/a.go", "é t.txt"})) {
 			t.Errorf("%+v", e)
 		}
 		if e, err := w.edits(t.Context(), from, from); err != nil || len(e.changed) != 0 {

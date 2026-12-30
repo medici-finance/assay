@@ -123,7 +123,7 @@ func rejections(s api.Spec) string {
 	}
 	b.WriteString("First see for each finding whether it is put right now, in the code and not by what anybody says. Judge for yourself: an earlier review can be wrong, or have asked for something that is no reason to reject.\n")
 	b.WriteString("Then review the change as a whole. What you find new in code that an earlier review has seen, and that has not changed since, is a reason to reject only if it is serious: " +
-		"a task of the brief that is not met, a wrong result in ordinary use, lost data, a security weakness, or a check that passes by something else than the work. Anything else of that kind goes into the notes.\n")
+		"a task of the brief that is not met, something that worked and is broken now, a wrong result in ordinary use, lost data, a security weakness, or a check that passes by something else than the work. Anything else of that kind goes into the notes.\n")
 	if last := s.Rejected[len(s.Rejected)-1].Commit; s.SeenRef != "" {
 		fmt.Fprintf(&b, "The last of those commits is here: `git range-diff %s^..%s %s^..%s` shows what is different now.\n", last, last, s.Subject, s.Subject)
 	}

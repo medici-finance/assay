@@ -107,6 +107,10 @@ func TestRiskPathsOfTheRepositoryWaitForAPerson(t *testing.T) {
 	rules("repos:\n  - {slug: o/r, risk_path_triggers: [money/inner/]}\n")
 	expect("added since the work began", in, "it changes money/inner/a.go, which is a risk path")
 	expect("beside it", beside, "")
+	base = r.head(t) // the work begins with that rule, and main loses it meanwhile
+	in = r.change(t, c, base, files("money/inner/b.go"))
+	rules("repos:\n  - {slug: o/r, risk_path_triggers: [elsewhere/]}\n")
+	expect("gone since the work began", in, "it changes money/inner/b.go, which is a risk path")
 	rules("repos: [\n")
 	expect("not readable", beside, "cannot be read")
 }

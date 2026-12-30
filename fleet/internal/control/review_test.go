@@ -126,8 +126,9 @@ func TestReviewLandingWedge(t *testing.T) {
 	set(t, c, "auto", 10, 0) // no writes
 	r.submit(t, c, 2)
 	eventually(t, "publishing", func() bool { return r.count(t, `SELECT count(*) FROM jobs WHERE state='publishing'`) == 2 })
-	// let push+pr through, not the landing
-	set(t, c, "auto", 10, 4)
+	// each job needs three before it can land: the push, the pull request and the approval. Five let one of them get that far, however they
+	// take turns, and leave no room for both.
+	set(t, c, "auto", 10, 5)
 	eventually(t, "landing", func() bool { return r.count(t, `SELECT count(*) FROM jobs WHERE state='landing'`) >= 1 })
 	done()
 	git(t, filepath.Join(r.dir, "seed"), "commit", "-q", "--amend", "-m", "rewritten")

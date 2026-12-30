@@ -2,6 +2,7 @@ package worker
 
 import (
 	"context"
+	"fmt"
 	"io/fs"
 	"os"
 	"path"
@@ -19,18 +20,19 @@ type edits struct {
 }
 
 func (w *worker) edits(ctx context.Context, from, to string) (e edits, err error) {
-	out, err := w.git(ctx, nil, "-c", "core.quotePath=false", "diff", "--name-status", "--no-renames", from, to)
+	out, err := w.git(ctx, nil, "diff", "--name-status", "--no-renames", "-z", from, to)
 	if err != nil {
 		return e, err
 	}
-	for _, l := range strings.Split(out, "\n") {
-		kind, p, ok := strings.Cut(l, "\t")
-		if !ok {
-			continue
+	// Kind and name by turns, each ended by a zero: without -z git writes some names in quotes, and nobody would find that file.
+	f := strings.Split(out, "\x00")
+	for i := 0; i+1 < len(f); i += 2 {
+		if len(f[i]) != 1 {
+			return e, fmt.Errorf("git diff: %q is no kind of change", tail(f[i], 100))
 		}
-		e.changed = append(e.changed, p)
-		if kind == "A" {
-			e.added = append(e.added, p)
+		e.changed = append(e.changed, f[i+1])
+		if f[i] == "A" {
+			e.added = append(e.added, f[i+1])
 		}
 	}
 	if slices.ContainsFunc(e.changed, func(p string) bool { return path.Base(p) == "go.mod" || path.Base(p) == "go.work" }) {
@@ -46,12 +48,12 @@ func (w *worker) leftOut(ctx context.Context, from, to string, changed []string)
 	if err := w.gitAll(ctx, []string{"checkout", "-q", "--detach", from}); err != nil {
 		return "", err
 	}
-	out, err := w.git(ctx, nil, "-c", "core.quotePath=false", "ls-files", "--", ":(glob)**/go.mod", ":(glob)**/go.work")
+	out, err := w.git(ctx, nil, "ls-files", "-z", "--", ":(glob)**/go.mod", ":(glob)**/go.work")
 	if err != nil {
 		return "", err
 	}
 	var asked []string
-	for _, p := range strings.Split(out, "\n") {
+	for _, p := range strings.Split(out, "\x00") {
 		if d := path.Dir(p); p != "" && !slices.Contains(asked, d) && slices.ContainsFunc(changed, func(c string) bool { return counts(c, d) }) {
 			asked = append(asked, d)
 		}

@@ -79,7 +79,7 @@ They stay human acts; see
 [adopting-assay.md §"Human-gate quick reference"](adopting-assay.md#human-gate-quick-reference-never-autonomous).
 
 [fl-mode]: https://github.com/medici-finance/assay/blob/efecb1453adda04c97cc8dc62b9fbe602f9feab3/fleet/internal/store/schema.sql#L10
-[fl-admit]: https://github.com/medici-finance/assay/blob/efecb1453adda04c97cc8dc62b9fbe602f9feab3/fleet/internal/control/effects.go#L210
+[fl-admit]: https://github.com/medici-finance/assay/blob/08764e9056fd48d9e385628d66b8891d30d84dd8/fleet/internal/control/effects.go#L231
 [init-tmpl]: https://github.com/medici-finance/assay/blob/4bb62922718c22c3b47333043f1c4115f1de8113/statusgen/init.go#L105
 [init-push]: https://github.com/medici-finance/assay/blob/4bb62922718c22c3b47333043f1c4115f1de8113/statusgen/init.go#L638
 [ea-cron]: https://github.com/medici-finance/assay/blob/4bb62922718c22c3b47333043f1c4115f1de8113/.github/workflows/evidence-automerge.yml#L44
