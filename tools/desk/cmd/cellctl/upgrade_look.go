@@ -566,24 +566,39 @@ func (u *upgrade) needWriter() {
 	said, _ := gitOut(u.c.Repo, "log", "-1", "--format=%H %ae", "--grep=^chore(board): reconcile ", u.main)
 	sha, mail, _ := strings.Cut(said, " ")
 	var who deskkit.Account
-	if f, err := forgeFor(u.repo(), "worker"); err == nil && sha != "" {
+	if f, err := forgeFor(u.repo(), "board-writer"); err == nil && u.c.Forge == "gitlab" { // the cell may hold that account's token
+		if gl, ok := f.(interface{ Self() (deskkit.Account, error) }); ok {
+			if me, err := gl.Self(); err == nil && mail != "" && strings.EqualFold(me.Email, mail) {
+				who = me
+			}
+		}
+	}
+	if f, err := forgeFor(u.repo(), "worker"); err == nil && sha != "" && who.ID == 0 {
 		if read := deskkit.ReadCommits(f, u.repo(), []string{sha}, 1); len(read) == 1 && read[0].Err == nil {
 			if who = read[0].Author; who.ID == 0 && len(read[0].Changes) == 1 {
 				who = read[0].Changes[0].Author
 			}
 		}
 	}
-	name := strings.TrimSuffix(who.Login, "[bot]")
-	add := [][2]string{{bots, fmt.Sprintf("board-writer=%s:%s:%d", orWord(u.c.Forge, "github"), name, who.ID)}}
+	name, number := strings.TrimSuffix(who.Login, "[bot]"), strconv.FormatInt(who.ID, 10)
+	known := "It was " + who.Login + ". If you trust that account with the board, type:"
+	if safe := regexp.MustCompile(`^[\w.+@-]+$`).MatchString; who.ID == 0 || !safe(name) || !safe(mail) {
+		page := "https://api.github.com/users/NAME%5Bbot%5D"
+		if u.c.Forge == "gitlab" {
+			page = u.webBase() + "/-/project_members (its page has \"Copy user ID\")"
+		}
+		known = "The forge does not say which account " + orWord(mail, "it") + " is. Look it up at " + page + " and, if you trust it with the board, type this with its name for NAME and its number for NUMBER:"
+		name, number = "NAME", "NUMBER"
+		if !safe(mail) {
+			known, mail = strings.TrimSuffix(known, ":")+", and the address of its commits for ADDRESS:", "ADDRESS"
+		}
+	}
+	add := [][2]string{{bots, fmt.Sprintf("board-writer=%s:%s:%s", orWord(u.c.Forge, "github"), name, number)}}
 	if u.c.Forge == "gitlab" {
 		add = append(add, [2]string{mails, "board-writer=" + mail})
 	}
 	file := u.rosterPath()
 	why := "The board of " + u.slug() + " lists work that has no record, and your roster does not name the account that keeps it, so that list cannot be read."
-	if who.ID == 0 || !regexp.MustCompile(`^[\w.+@-]+$`).MatchString(name+mail) {
-		u.need("%s The forge does not say who %s is. Add that account to %s in %s, as board-writer=NAME:NUMBER.", why, orWord(mail, "it"), bots, file)
-		return
-	}
 	raw, _ := os.ReadFile(file)
 	var edits, new []string
 	for _, kv := range add {
@@ -600,7 +615,7 @@ func (u *upgrade) needWriter() {
 	if len(edits) > 0 {
 		new = append([]string{"sed -i.bak " + strings.Join(edits, " ") + " " + bashQuote(file)}, new...)
 	}
-	u.need("%s It was %s. If you trust that account with the board, type:\n%s", why, who.Login, strings.Join(new, " && "))
+	u.need("%s %s\n%s", why, known, strings.Join(new, " && "))
 }
 
 // lineOf finds the line that sets key; the last one counts.

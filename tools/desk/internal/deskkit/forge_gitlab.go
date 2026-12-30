@@ -706,7 +706,7 @@ func (g *GitLabForge) self() (Account, error) {
 	if u == nil || u.Username == "" {
 		return Account{}, Unverifiable("the forge named no account for this token", nil)
 	}
-	a := Account{Login: u.Username, ID: u.ID, Type: "User"}
+	a := Account{Login: u.Username, ID: u.ID, Type: "User", Email: u.Email}
 	if u.Bot {
 		a.Type = "Bot"
 	}

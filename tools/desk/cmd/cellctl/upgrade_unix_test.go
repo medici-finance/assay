@@ -1203,4 +1203,38 @@ func TestUpgradeNamesTheWriterOfTheBoard(t *testing.T) {
 			}
 		})
 	}
+	// The address of a service account is one that GitLab shows to that account alone.
+	const mail = "service_account_1@noreply.h.test"
+	for name, c := range map[string][3]string{
+		"the cell has its token": {mail, "It was keeper.", "board-writer=gitlab:keeper:12"},
+		"the token is another's": {"other@h.test", "The forge does not say which account " + mail + " is.", "board-writer=gitlab:NAME:NUMBER"},
+		"the cell has no token":  {"", "/acme/app/-/project_members", "board-writer=gitlab:NAME:NUMBER"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newUpgradeWorld(t, "gitlab")
+			w.gl.Users = append(w.gl.Users, gitlabtest.User{ID: 12, Username: "keeper", Email: c[0], Private: true, Bot: true})
+			w.gl.Tokens["glpat-board"] = 12
+			w.write("app/other", "x")
+			w.sh(w.app, "git", "config", "user.email", mail)
+			w.commit("chore(board): reconcile 2030-01-01")
+			sha := w.sh(w.app, "git", "rev-parse", "HEAD")
+			w.gl.Commits[sha] = gitlabtest.Commit{SHA: sha, AuthorEmail: mail}
+			forgeFor = func(_ deskkit.ForgeRepo, role string, _ ...deskkit.RequestObserver) (deskkit.Forge, error) {
+				if role != "board-writer" {
+					return &deskkit.GitLabForge{Token: "glpat-worker", BaseURL: w.gl.API()}, nil
+				} else if c[0] == "" {
+					return nil, errors.New("no such file")
+				}
+				return &deskkit.GitLabForge{Token: "glpat-board", BaseURL: w.gl.API()}, nil
+			}
+			w.write("fail", "statusgen migrate records-v1")
+			t.Setenv("FAILS", "held-unread: the roster names no board writer")
+			err := w.types("y\n", false)
+			for _, want := range []string{c[1], c[2], "board-writer=" + mail} {
+				if err == nil || !strings.Contains(err.Error(), want) {
+					t.Errorf("no %q in\n%v", want, err)
+				}
+			}
+		})
+	}
 }

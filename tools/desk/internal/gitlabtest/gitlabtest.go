@@ -28,6 +28,7 @@ type User struct {
 	Email        string
 	Bot          bool
 	Unread, Mute bool
+	Private      bool // Email is shown to the account alone, as GitLab does with a service account's
 }
 
 // Note is a comment, or with System a line that GitLab writes itself. Updated is Created unless the
@@ -431,7 +432,7 @@ func (s *Server) account(w http.ResponseWriter, r *http.Request, me int64, rest 
 	case rest == "s":
 		var out []any
 		for _, u := range s.Users {
-			if q := r.URL.Query().Get("search"); q != "" && u.Email != "" && strings.EqualFold(u.Email, q) {
+			if q := r.URL.Query().Get("search"); q != "" && u.Email != "" && !u.Private && strings.EqualFold(u.Email, q) {
 				b := s.basic(u.ID).(obj)
 				b["public_email"] = u.Email
 				out = append(out, b)
@@ -456,6 +457,12 @@ func (s *Server) account(w http.ResponseWriter, r *http.Request, me int64, rest 
 	}
 	out := s.basic(id).(obj)
 	out["created_at"], out["public_email"] = "2029-01-01T00:00:00.000Z", u.Email
+	if rest == "" {
+		out["email"] = u.Email
+	}
+	if u.Private {
+		out["public_email"] = ""
+	}
 	if out["bot"] = u.Bot; u.Mute {
 		delete(out, "bot")
 	}
