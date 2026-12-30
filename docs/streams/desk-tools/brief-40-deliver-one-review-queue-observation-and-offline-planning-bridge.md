@@ -69,7 +69,7 @@ checks:
   - id: "4"
     class: ci
     tags: [flow, mutation]
-    run: '(cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestReviewPlanNoFetch$'' ./... > "$o" && grep -F -- ''--- PASS: TestReviewPlanNoFetch '' "$o")'
+    run: '(cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestReviewPlanNoFetch$'' ./internal/reviewtest/... > "$o" && grep -F -- ''--- PASS: TestReviewPlanNoFetch '' "$o")'
     expect:
       - {kind: exit, op: ==, value: "0"}
     text: named PASS. after one real fake-provider collection, repeat pure selection for slot completion and a policy-only reorder with zero additional GH attempts. Source/access/expiry invalidation requests bounded refresh or holds; a hidden actions/prs reread and stale-as-idle mutation each fail.

@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "desk-tools/40",
+  "at": "2026-12-30T20:01:08.580413Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "4",
+    "old": "1b4e370468103cc795fb69b955ab5afb6ceaff95",
+    "new": "1414f192dca90f71a3ada64a6a5f6db591608e30",
+    "why": "The test that the check names is only in internal/reviewtest, but the command compiled every package under tools/desk to find it, and ran out of its 10 minutes twice on a busy machine. It names that package now, as checks 1 and 2 do. The test, the wanted PASS line and the condition are the same."
+  }
+}
