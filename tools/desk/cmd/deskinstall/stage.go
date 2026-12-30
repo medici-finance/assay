@@ -11,9 +11,11 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
@@ -152,6 +154,9 @@ func stageRelease(dir, pinFile, platform string, k kept, o Options) error {
 // install into, because it is a link or others can write there, is set aside whole and not
 // repaired: its programs go on working for `cellctl upgrade --back`.
 func (p *pinnedInstall) place() error {
+	if err := finishRebuild(filepath.Dir(p.bin)); err != nil {
+		return err
+	}
 	for _, dir := range []string{filepath.Dir(p.bin), p.bin} {
 		fi, err := os.Lstat(dir)
 		if err == nil && fi.IsDir() && p.owned(dir) == nil {
@@ -179,7 +184,51 @@ func (p *pinnedInstall) place() error {
 const beforeExt = ".before"
 
 func aside(dir string) error {
-	return errors.Join(os.RemoveAll(dir+beforeExt), os.Rename(dir, dir+beforeExt))
+	return errors.Join(os.RemoveAll(dir+beforeExt), move(dir, dir+beforeExt))
+}
+
+var renameDir = os.Rename // tests use another one
+
+// move renames a folder. In a container one that comes with the image cannot be renamed (EXDEV); one
+// that was made since then can.
+func move(from, to string) error {
+	err := renameDir(from, to)
+	if errors.Is(err, syscall.EXDEV) {
+		if err = rebuild(from); err == nil {
+			err = renameDir(from, to)
+		}
+	}
+	return err
+}
+
+const rebuiltExt = ".rebuilt"
+
+// rebuild makes dir anew where it is, with the same files, owners and modes.
+func rebuild(dir string) error {
+	part := dir + ".part"
+	if err := os.RemoveAll(part); err != nil {
+		return err
+	}
+	if out, err := exec.Command("/bin/cp", "-al", dir, part).CombinedOutput(); err != nil {
+		return fmt.Errorf("copying %s: %w: %s", dir, err, strings.TrimSpace(string(out)))
+	}
+	if err := os.Rename(part, dir+rebuiltExt); err != nil {
+		return err
+	}
+	return finishRebuild(dir)
+}
+
+// finishRebuild also ends a rebuild that was cut off: a folder of this name is whole.
+func finishRebuild(dir string) error {
+	if _, err := os.Lstat(dir + rebuiltExt); errors.Is(err, os.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	if err := os.RemoveAll(dir); err != nil {
+		return err
+	}
+	return os.Rename(dir+rebuiltExt, dir)
 }
 
 // back exchanges the installed programs with those that the last upgrade replaced.
@@ -190,7 +239,7 @@ func (p *pinnedInstall) back() error {
 		} else if err != nil {
 			return err
 		}
-		if err := errors.Join(os.Rename(dir, dir+".next"), os.Rename(dir+beforeExt, dir), os.Rename(dir+".next", dir+beforeExt)); err != nil {
+		if err := errors.Join(move(dir, dir+".next"), move(dir+beforeExt, dir), move(dir+".next", dir+beforeExt)); err != nil {
 			return err
 		}
 		_, _ = fmt.Fprintf(p.stdout, "%s is as it was before the upgrade\n", dir)

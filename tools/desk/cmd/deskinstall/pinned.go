@@ -17,6 +17,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	"github.com/medici-finance/assay/tools/desk/internal/releaseattest"
@@ -106,6 +107,9 @@ func (p *pinnedInstall) admit() (*os.File, error) {
 	lock, err := lockInstall(p.bin)
 	if err != nil {
 		return nil, fmt.Errorf("nothing was installed: %w", err)
+	}
+	if err := finishRebuild(p.bin); err != nil {
+		return nil, errors.Join(fmt.Errorf("nothing was installed: %w", err), lock.Close())
 	}
 	if err := p.isInstalled(); err != nil {
 		if p.assets == "" {
@@ -286,10 +290,16 @@ func (p *pinnedInstall) replace(pins []pin, tag string) error {
 		}
 		_, _ = fmt.Fprintf(p.stdout, "kept %s, which this release does not ship\n", e.Name())
 	}
-	if err := p.swap(next, p.bin); err != nil || p.assets == "" || len(entries) == 0 {
+	err = p.swap(next, p.bin)
+	if errors.Is(err, syscall.EXDEV) { // it comes with the image of the container; see move
+		if err = rebuild(p.bin); err == nil {
+			err = p.swap(next, p.bin)
+		}
+	}
+	if err != nil || p.assets == "" || len(entries) == 0 {
 		return err
 	}
-	return errors.Join(os.RemoveAll(p.bin+beforeExt), os.Rename(next, p.bin+beforeExt))
+	return errors.Join(os.RemoveAll(p.bin+beforeExt), move(next, p.bin+beforeExt))
 }
 
 // starts checks that one program of each of the three assets in dir runs for the user and names tag.

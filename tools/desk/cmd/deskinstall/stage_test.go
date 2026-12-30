@@ -6,7 +6,9 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
@@ -180,6 +182,97 @@ func TestPinnedUpgradeFirstInstall(t *testing.T) {
 		if err := f.p.run(f.checkout, false); err == nil || !strings.Contains(err.Error(), "with sudo") {
 			t.Errorf("without the staged files root needs an account: %v", err)
 		}
+		if err := f.upgrade(dir); err != nil || f.installed()["statusgen"] != string(program("v1.0.2")) {
+			t.Fatalf("%v\n%s", err, &f.out)
+		}
+	})
+}
+
+// fromImage makes the folders that are there now ones that came with the image of a container: they
+// cannot be renamed, whatever their name is by then.
+func (f *pinnedFixture) fromImage(dirs ...string) {
+	var image []os.FileInfo
+	for _, d := range dirs {
+		open, err := os.Open(d) // to the end, so that no new folder gets its number
+		if err != nil {
+			f.t.Fatal(err)
+		}
+		f.t.Cleanup(func() { _ = open.Close() })
+		fi, err := open.Stat()
+		if err != nil {
+			f.t.Fatal(err)
+		}
+		image = append(image, fi)
+	}
+	fixed := func(p string) bool {
+		now, err := os.Stat(p)
+		return err == nil && slices.ContainsFunc(image, func(fi os.FileInfo) bool { return os.SameFile(fi, now) })
+	}
+	swap, rename := f.p.swap, renameDir
+	f.t.Cleanup(func() { renameDir = rename })
+	f.p.swap = func(a, b string) error {
+		if fixed(a) || fixed(b) {
+			return syscall.EXDEV
+		}
+		return swap(a, b)
+	}
+	renameDir = func(a, b string) error {
+		if fixed(a) {
+			return &os.LinkError{Op: "rename", Old: a, New: b, Err: syscall.EXDEV}
+		}
+		return rename(a, b)
+	}
+}
+
+func TestPinnedUpgradeOfAnImage(t *testing.T) {
+	check := func(t *testing.T, f *pinnedFixture, before string) {
+		t.Helper()
+		if got := f.installed(); got["deskboot"] != string(program("v1.0.2")) || got["localguard"] == "" {
+			t.Errorf("installed %v", got)
+		}
+		if err := f.p.goBack(); err != nil || f.installed()["deskboot"] != before {
+			t.Errorf("%v; back at %q", err, f.installed()["deskboot"])
+		}
+		left, _ := filepath.Glob(f.p.bin + ".*")
+		if len(left) != 2 { // the lock and the programs of the other version
+			t.Errorf("left: %v", left)
+		}
+	}
+	t.Run("whole", func(t *testing.T) {
+		f := newPinnedFixture(t)
+		dir := f.staged()
+		f.fromImage(f.p.bin)
+		if err := f.upgrade(dir); err != nil {
+			t.Fatalf("%v\n%s", err, &f.out)
+		}
+		check(t, f, string(program("v1.0.1")))
+	})
+	t.Run("cut off while it removes the old folder", func(t *testing.T) {
+		f := newPinnedFixture(t)
+		dir := f.staged()
+		if err := os.CopyFS(f.p.bin+rebuiltExt, os.DirFS(f.p.bin)); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Remove(filepath.Join(f.p.bin, "deskboot")); err != nil {
+			t.Fatal(err)
+		}
+		f.fromImage(f.p.bin)
+		if err := f.upgrade(dir); err != nil {
+			t.Fatalf("%v\n%s", err, &f.out)
+		}
+		check(t, f, string(program("v1.0.1")))
+	})
+	t.Run("others can write there", func(t *testing.T) {
+		f := newPinnedFixture(t)
+		dir := f.staged()
+		old, _ := os.Stat(f.p.bin)
+		f.p.owned = func(p string) error {
+			if now, err := os.Stat(p); err == nil && os.SameFile(old, now) {
+				return errors.New("group-writable")
+			}
+			return nil
+		}
+		f.fromImage(f.p.bin)
 		if err := f.upgrade(dir); err != nil || f.installed()["statusgen"] != string(program("v1.0.2")) {
 			t.Fatalf("%v\n%s", err, &f.out)
 		}

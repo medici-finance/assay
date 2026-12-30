@@ -628,8 +628,20 @@
     {
       "name": "does not keep what an upgrade replaces",
       "file": "cmd/deskinstall/pinned.go",
-      "old": "os.Rename(next, p.bin+beforeExt)",
+      "old": "move(next, p.bin+beforeExt)",
       "new": "os.RemoveAll(next)"
+    },
+    {
+      "name": "gives up on a folder that comes with an image",
+      "file": "cmd/deskinstall/pinned.go",
+      "old": "if errors.Is(err, syscall.EXDEV) { // it comes",
+      "new": "if false { // it comes"
+    },
+    {
+      "name": "does not finish a rebuild that was cut off",
+      "file": "cmd/deskinstall/pinned.go",
+      "old": "if err := finishRebuild(p.bin); err != nil {",
+      "new": "if err := error(nil); err != nil {"
     }
   ]
 }
