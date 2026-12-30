@@ -556,7 +556,7 @@ func TestWorksOfAMerge(t *testing.T) {
 			r.commit("move it")
 			r.git("checkout", "-q", "work")
 			r.git("merge", "-q", "--no-ff", "-m", "Merge main", "main")
-		}, []string{"a.txt", "mine.txt", "moved.txt", "theirs.txt"}, true},
+		}, []string{"a.txt", "moved.txt"}, true},
 		"what main brought was dropped": {func(r repo) { calm(r); r.git("merge", "-q", "-s", "ours", "-m", "Merge main", "main") }, []string{"theirs.txt"}, true},
 		"three sides": {func(r repo) {
 			calm(r)
@@ -580,7 +580,10 @@ func TestWorksOfAMerge(t *testing.T) {
 				}
 				return
 			}
-			if len(got) != 2 || got[1].Commit != plain || got[0].Commit != head || got[0].unread || !slices.Equal(got[0].files, c.own) || got[0].Code() != c.code {
+			// An older git looks for renames although it is told not to. Then the merge is one by a guess, and
+			// every file in which it differs from a side is its own.
+			guessed := name == "git took a file for moved" && slices.Equal(got[0].files, []string{"a.txt", "mine.txt", "moved.txt", "theirs.txt"})
+			if len(got) != 2 || got[1].Commit != plain || got[0].Commit != head || got[0].unread || !guessed && !slices.Equal(got[0].files, c.own) || got[0].Code() != c.code {
 				t.Fatalf("%+v", got[0])
 			}
 			if head.Files != nil || head.Code {
