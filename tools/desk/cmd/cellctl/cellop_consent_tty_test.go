@@ -18,6 +18,10 @@ import (
 	"github.com/medici-finance/assay/tools/desk/internal/cellop"
 )
 
+// cellopOneYes asks its one question itself and stores no plan: the person merges what it proposes and
+// types the root password. The terminal and desk-session gates hold for it as for every other verb.
+const cellopOneYes = "cellctl upgrade"
+
 // Rows 8 and 8b of the cell-operation contract, against the cellctl binary built with the fixture
 // (`-tags cellopfixture`), on a real pseudo-terminal. The fixture registers stand-ins for every
 // verb of the enumerated list whose brief has not landed, so the list is checked end to end today

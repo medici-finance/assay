@@ -130,7 +130,7 @@ func (u *upgrade) keep() error {
 	}
 	for name, from := range map[string]string{"cell": u.c.Dir, "config": configOf(u.c)} {
 		if err := copySettings(from, filepath.Join(to, name)); err != nil {
-			return fmt.Errorf("The settings could not be saved, so nothing is changed: %w", err)
+			return plainf("The settings could not be saved, so nothing is changed: %v", err)
 		}
 	}
 	u.st.Copy = to
