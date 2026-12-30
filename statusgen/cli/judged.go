@@ -156,7 +156,15 @@ func (c *Call) whole(n string) (string, error) {
 		IID         int
 		Description *string
 	}
-	if err := json.NewDecoder(io.LimitReader(answer.Body, 16<<20)).Decode(&mr); err != nil {
+	const most = 16 << 20
+	raw, err := io.ReadAll(io.LimitReader(answer.Body, most+1))
+	if err == nil && len(raw) > most {
+		err = errors.New("it is too long")
+	}
+	if err == nil {
+		err = json.Unmarshal(raw, &mr)
+	}
+	if err != nil {
 		return "", fmt.Errorf("the rest: %w", err)
 	}
 	if strconv.Itoa(mr.IID) != n || mr.Description == nil {

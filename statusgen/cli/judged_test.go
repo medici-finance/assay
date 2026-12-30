@@ -254,6 +254,7 @@ func TestALongMergeRequestIsReadInFull(t *testing.T) {
 		"it names none":            {`{"iid":7,"description":"Long."}`, Yes, "PASS"},
 		"another merge request":    {`{"iid":8,"description":"Long."}`, No, "gate-change-unread"},
 		"no text":                  {`{"iid":7}`, No, "gate-change-unread"},
+		"too long":                 {`{"iid":7,"description":"` + strings.Repeat("x", 16<<20) + `"}`, No, "it is too long"},
 		"not JSON":                 {`<html>`, No, "gate-change-unread"},
 		"refused":                  {"", No, "gate-change-unread"},
 		"sent elsewhere":           {"redirect", No, "gate-change-unread"},

@@ -363,6 +363,9 @@ var forgeBodyNotForge = map[string]notForgeEntry{
 	"../../forgeread": {"the forge-service client's answer, read to limit+1 and refused over its limit", []string{
 		"client/client.go:Client.roundTrip uncapped-body-read",
 	}},
+	"../../statusgen/cli": {"one GitLab merge request, read to limit+1 and refused over its limit", []string{
+		"judged.go:Call.whole uncapped-body-read",
+	}},
 	"../../verifyctl": {"a test server reading its own request bodies; the client reads through readCapped", []string{
 		"token/githubtest/github.go:Server.create discarded-read-error",
 		"token/githubtest/github.go:Server.create uncapped-body-read",
