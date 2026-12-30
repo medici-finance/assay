@@ -1,7 +1,7 @@
 {
   "test": "go test ./internal/cellcache ./internal/cellrunner ./cmd/cellctl ./cmd/deskdispatch ./cmd/deskwt -run 'TestCache|TestStorage|TestReap|TestLoadMarkedPolicy|TestDomainFor|TestCheckRecorded|TestAdmitRecorded|TestPruneCache' -count=1 -timeout=600s",
   "control": {
-    "name": "CONTROL \u2014 an invalid CELL_GO_CACHE mode is accepted as off",
+    "name": "CONTROL — an invalid CELL_GO_CACHE mode is accepted as off",
     "file": "internal/cellcache/policy.go",
     "old": "\t\treturn nil, fmt.Errorf(\"CELL_GO_CACHE must be on or off\")",
     "new": "\t\treturn nil, nil"
@@ -604,8 +604,32 @@
     {
       "name": "a removable directory waits for the whole walk",
       "file": "internal/cellcache/tmpsweep.go",
-      "old": "if time.Since(oldest) >= tmpBatchFor {",
+      "old": "if len(s.batch) > 0 && time.Since(oldest) >= tmpBatchFor {",
       "new": "if false && time.Since(oldest) >= tmpBatchFor {"
+    },
+    {
+      "name": "a removable directory waits for the next removable one",
+      "file": "internal/cellcache/tmpsweep.go",
+      "old": "\t\t// Whatever the last directory was: many that stay can follow one that goes.\n\t\tif len(s.batch) > 0 &&",
+      "new": "\t\tif len(s.batch) > 1 &&"
+    },
+    {
+      "name": "a directory that is still there is reported as removed",
+      "file": "internal/cellcache/tmpsweep.go",
+      "old": "if err == nil || s.m.vanished(path, err) {",
+      "new": "if err == nil || errors.Is(err, fs.ErrNotExist) {"
+    },
+    {
+      "name": "a finished removal is not reported",
+      "file": "internal/cellcache/tmpsweep.go",
+      "old": "s.res.Finished++",
+      "new": "s.res.Finished += 0"
+    },
+    {
+      "name": "a dry run lets a stale record hold directories",
+      "file": "internal/cellcache/tmpsweep.go",
+      "old": "if slices.Contains(stale, name) {",
+      "new": "if false && slices.Contains(stale, name) {"
     },
     {
       "name": "a GOTMPDIR sweep has no time limit",
@@ -640,14 +664,14 @@
     {
       "name": "a removal that failed is reported as done",
       "file": "internal/cellcache/tmpsweep.go",
-      "old": "\t\ts.refuse(name, other, fmt.Errorf(\"remove: %w\", err))\n\t\treturn false",
-      "new": "\t\ts.refuse(name, other, fmt.Errorf(\"remove: %w\", err))\n\t\treturn true"
+      "old": "fmt.Errorf(\"remove: %w\", err))\n\t}\n\treturn false",
+      "new": "fmt.Errorf(\"remove: %w\", err))\n\t}\n\treturn true"
     },
     {
       "name": "a directory another pass is removing is a failure",
       "file": "internal/cellcache/tmpsweep.go",
-      "old": "err != nil && !errors.Is(err, fs.ErrNotExist) {\n\t\ts.res.Condemned++",
-      "new": "err != nil && (true || !errors.Is(err, fs.ErrNotExist)) {\n\t\ts.res.Condemned++"
+      "old": "\tif !errors.Is(err, fs.ErrNotExist) {\n\t\ts.refuse(name, other, fmt.Errorf(\"remove",
+      "new": "\tif true || !errors.Is(err, fs.ErrNotExist) {\n\t\ts.refuse(name, other, fmt.Errorf(\"remove"
     },
     {
       "name": "a wipe waives the age under a live consumer",

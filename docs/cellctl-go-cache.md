@@ -122,13 +122,20 @@ sweep runs is already gone: it is neither kept nor refused.
 
 Every launch needs the per-root lock, and there can be many gigabytes of
 leftovers, so the sweep holds the lock only to decide. It walks the directories
-without it. Then, for the removable ones found in about a second, it takes the
-lock, reads the consumer records again, checks that each directory is still the
-one it walked with the times it had then, and renames it to
+without it. Between two directories, once a removable one has waited for a second,
+it takes the lock, reads the consumer records again, checks that each directory
+is still the one it walked with the times it had then, and renames it to
 `cellcache-removing-<hex>` under `tmp/`. It removes the renamed directories after
 it has let the lock go, so no consumer meets one half removed. If a pass is
 killed there, the next pass finishes the removal; `condemned` counts the ones
-still there. `status` takes the lock only for a moment.
+still there, and `finished` the ones an earlier pass had renamed and this one
+removed. `status` takes the lock only for a moment.
+
+The walk is what finds a change deep in a directory, by a `GOTMPDIR` user without
+a record. Such a change after the walk goes unnoticed. The time for it is about a
+second, plus the walk of the directory that is being looked at when the second is
+over, which can be long for a large one, plus the wait for the lock, at most a
+minute.
 
 A pass spends at most 30 seconds on `tmp/`, checked between directories. It takes
 them in random order, so directories that are held or refused, and are therefore
@@ -154,7 +161,7 @@ it by hand.
 
 The sweep never holds admission: a refusal is reported in the pass's
 `tmp_sweep` object (`removed`, `removed_bytes`, `kept`, `held`, `held_count`,
-`held_bytes`, `unreached`, `condemned`, `other` and a `reason` starting `could-not-check`), never as a pass failure. A dry run (`status`) lists
+`held_bytes`, `unreached`, `condemned`, `finished`, `other` and a `reason` starting `could-not-check`), never as a pass failure. A dry run (`status`) lists
 what it would remove and removes nothing.
 
 The bound this gives is the oldest live record's lifetime, not the trim age

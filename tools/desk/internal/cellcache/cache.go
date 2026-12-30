@@ -393,11 +393,13 @@ func (m *manager) checkMode(dry, wipe bool) Report {
 	// custody and every decision below needs it unbroken from measure's return.
 	// They are outside the byte budget. Stale records go before them, so that a
 	// released consumer holds nothing; an unreadable one fails the pass below.
+	// The sweep goes by the policy as it was read under this same lock; one that a
+	// launch records while the sweep runs is applied below, and by the next sweep.
 	live, stale, recordsErr := m.liveRecords(dry)
+	r.Tmp = m.sweepTmp(time.Now(), dry, wipe && recordsErr == nil && len(live) == 0, stale...)
 	if dry {
 		stale = nil // still there: the probe below reports it
 	}
-	r.Tmp = m.sweepTmp(time.Now(), dry, wipe && recordsErr == nil && len(live) == 0)
 	r.Before, r.Failures = m.measure()
 	if m.lock == nil {
 		r.Outcome = "could-not-check"

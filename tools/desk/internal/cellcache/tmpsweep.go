@@ -42,8 +42,9 @@ func (p Policy) consumerDirs() []string {
 // keeps only the first few of each list (see Report.bounded). Reason is set
 // when the sweep could not run, refused a directory or stopped early: it is
 // could-not-check for what it names, never a clean result. Unreached counts the
-// entries a pass that stopped early did not look at, and Condemned the
-// directories set aside for removal that are still there.
+// entries a pass that stopped early did not look at, Condemned the directories
+// set aside for removal that are still there, and Finished those that an earlier
+// pass had set aside and this one removed; their size is not known.
 type TmpSweep struct {
 	Removed      []string `json:"removed,omitempty"`
 	RemovedBytes int64    `json:"removed_bytes"`
@@ -53,6 +54,7 @@ type TmpSweep struct {
 	HeldBytes    int64    `json:"held_bytes"`
 	Unreached    int      `json:"unreached,omitempty"`
 	Condemned    int      `json:"condemned,omitempty"`
+	Finished     int      `json:"finished,omitempty"`
 	Reason       string   `json:"reason,omitempty"`
 	Other        TmpOther `json:"other"`
 }
@@ -78,7 +80,9 @@ type TmpOther struct {
 const condemnedPrefix = "cellcache-removing-"
 
 // tmpSweepFor bounds one pass over tmp/, checked between directories, and
-// tmpBatchFor how long a directory found removable waits for the lock.
+// tmpBatchFor how long a directory found removable waits until the pass goes for
+// the lock. That too is checked between directories, so the walk of the next one
+// can add to it, and so can the wait for the lock (LockWait at most).
 // Package variables only as test seams.
 var (
 	tmpSweepFor = 30 * time.Second
@@ -127,7 +131,10 @@ var (
 // A directory that is held or refused is walked again on every pass, so a pass
 // has a time limit and takes the directories in random order: whatever stays
 // cannot keep a later pass from the rest. With wipe there is no limit.
-func (m *manager) sweepTmp(now time.Time, dry, wipe bool) *TmpSweep {
+//
+// stale names records that a dry pass found stale and left: a live pass removes
+// them first, so they hold nothing here either.
+func (m *manager) sweepTmp(now time.Time, dry, wipe bool, stale ...string) *TmpSweep {
 	if !m.p.GoTmp {
 		return nil
 	}
@@ -148,7 +155,7 @@ func (m *manager) sweepTmp(now time.Time, dry, wipe bool) *TmpSweep {
 	if wipe {
 		s.ageCut = now
 	}
-	if s.cut, s.holder, err = m.tmpCut(s.ageCut); err != nil {
+	if s.cut, s.holder, err = m.tmpCut(s.ageCut, stale...); err != nil {
 		return &TmpSweep{Reason: "could-not-check: consumer records: " + err.Error()}
 	}
 	names, err := m.subdirNames(tmpDir)
@@ -178,6 +185,10 @@ func (s *tmpSweeper) run(names []string, wipe bool) {
 	began := time.Now()
 	var oldest time.Time // when the batch's first directory was found removable
 	for i, name := range names {
+		// Whatever the last directory was: many that stay can follow one that goes.
+		if len(s.batch) > 0 && time.Since(oldest) >= tmpBatchFor {
+			s.condemn()
+		}
 		if s.stopped == "" && !wipe && time.Since(began) >= tmpSweepFor {
 			s.stopped = fmt.Sprintf("stopped after %s", tmpSweepFor)
 		}
@@ -188,8 +199,8 @@ func (s *tmpSweeper) run(names []string, wipe bool) {
 		if strings.HasPrefix(name, condemnedPrefix) {
 			if s.dry {
 				s.res.Condemned++
-			} else {
-				s.discard(name, name, true)
+			} else if s.discard(name, name, true) {
+				s.res.Finished++
 			}
 			continue
 		}
@@ -212,9 +223,6 @@ func (s *tmpSweeper) run(names []string, wipe bool) {
 			oldest = time.Now()
 		}
 		s.batch = append(s.batch, d)
-		if time.Since(oldest) >= tmpBatchFor {
-			s.condemn()
-		}
 	}
 	s.condemn()
 	slices.Sort(s.res.Removed)
@@ -289,15 +297,21 @@ func (s *tmpSweeper) condemn() {
 	}
 }
 
-// discard removes the condemned directory as, reported under name. Another
-// pass may be removing it too: a member that is gone is that pass's work.
+// discard removes the condemned directory as, reported under name, and says
+// whether it is gone. Another pass may be removing it too: a member that is gone
+// is that pass's work and no failure, but the directory counts as removed only
+// when it is not there any more.
 func (s *tmpSweeper) discard(as, name string, other bool) bool {
-	if err := s.m.remove(tmpDir + "/" + as); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		s.res.Condemned++
-		s.refuse(name, other, fmt.Errorf("remove: %w", err))
-		return false
+	path := tmpDir + "/" + as
+	err := s.m.remove(path)
+	if err == nil || s.m.vanished(path, err) {
+		return true
 	}
-	return true
+	s.res.Condemned++
+	if !errors.Is(err, fs.ErrNotExist) {
+		s.refuse(name, other, fmt.Errorf("remove: %w", err))
+	}
+	return false
 }
 
 func (s *tmpSweeper) keep(other bool) {
@@ -349,14 +363,18 @@ func (s *tmpSweeper) removed(d idleDir) {
 // AdmitMtimeSlack when that is earlier, with that record's name and
 // enrollment time as the holder ("" when no record lowers the cut). A
 // record's enrollment is the earlier of its recorded timestamp and its
-// modification time; one that cannot be read refuses the sweep.
-func (m *manager) tmpCut(ageCut time.Time) (time.Time, string, error) {
+// modification time; one that cannot be read refuses the sweep. The records in
+// stale do not count.
+func (m *manager) tmpCut(ageCut time.Time, stale ...string) (time.Time, string, error) {
 	cut, holder := ageCut, ""
 	active, err := m.active()
 	if err != nil {
 		return time.Time{}, "", err
 	}
 	for _, name := range active {
+		if slices.Contains(stale, name) {
+			continue
+		}
 		st, err := m.r.Lstat(name)
 		if err != nil {
 			return time.Time{}, "", err
@@ -447,9 +465,11 @@ func (m *manager) unchanged(d idleDir) (bool, error) {
 }
 
 // sweepTmpLocked is sweepTmp for the lock-free maintenance path: it takes
-// custody only when the policy exports GOTMPDIR and tmp/ exists, waits for
-// the lock no longer than admission does, and reports a busy lock as
-// could-not-check rather than waiting out a sibling's inventory.
+// custody only when the policy exports GOTMPDIR and tmp/ exists. It waits for the
+// lock at first no longer than admission does, and reports a busy lock as
+// could-not-check rather than waiting out a sibling's inventory. Later, with
+// directories found removable, condemn waits for it up to LockWait; no launch
+// waits on that.
 func sweepTmpLocked(p Policy, now time.Time) *TmpSweep {
 	if !p.GoTmp {
 		return nil

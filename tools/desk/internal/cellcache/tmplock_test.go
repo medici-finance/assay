@@ -152,6 +152,57 @@ func TestCacheTmpSweepBatches(t *testing.T) {
 	}
 }
 
+// TestCacheTmpSweepBatchAge: a removable directory does not wait for the ones after
+// it that stay, whether they are refused, held or young.
+func TestCacheTmpSweepBatchAge(t *testing.T) {
+	setFor(t, &tmpBatchFor, 20*time.Millisecond)
+	for name, stay := range map[string]func(t *testing.T, p Policy, name string){
+		"refused": func(t *testing.T, p Policy, name string) {
+			sub := filepath.Join(workDir(t, p, name, aged(p)), "b001")
+			must(t, os.Symlink("x", filepath.Join(sub, "link")))
+			must(t, os.Chtimes(sub, aged(p), aged(p)))
+		},
+		"held": func(t *testing.T, p Policy, name string) { workDir(t, p, name, aged(p)) },
+		"young": func(t *testing.T, p Policy, name string) {
+			dir := workDir(t, p, name, time.Now())
+			must(t, os.Chtimes(dir, aged(p), aged(p))) // walked, and then found young
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := enrolled(t)
+			goes := workDir(t, p, "go-build000", aged(p).Add(-p.BuildAge()))
+			names := []string{"go-build000"}
+			for _, n := range []string{"go-build111", "go-build222", "go-build333", "go-build444"} {
+				stay(t, p, n)
+				names = append(names, n)
+			}
+			if name == "held" {
+				at := aged(p).Add(-p.BuildAge() / 2)
+				record := filepath.Join(p.Root, "active-old")
+				must(t, os.WriteFile(record, []byte(at.UTC().Format(time.RFC3339Nano)+"\n"), 0o600))
+				must(t, os.Chtimes(record, at, at))
+			}
+			m := managed(t, p)
+			s := &tmpSweeper{m: m, res: &TmpSweep{}, ageCut: time.Now().Add(-p.BuildAge())}
+			var err error
+			s.cut, s.holder, err = m.tmpCut(s.ageCut)
+			must(t, err)
+			m.dropCustody()
+			walked := 0
+			onTreeWalk(t, func(path string) {
+				if walked++; walked > 2 && present(t, goes) {
+					t.Errorf("still there at the walk of %s", path)
+				}
+				time.Sleep(2 * tmpBatchFor)
+			})
+			s.run(names, false)
+			if walked != 5 || s.res.Kept != 4 || !slices.Equal(s.res.Removed, names[:1]) {
+				t.Fatalf("walked %d: %+v", walked, s.res)
+			}
+		})
+	}
+}
+
 // TestCacheTmpSweepWithoutCustody: a lock that stays busy removes nothing, and the
 // report says so.
 func TestCacheTmpSweepWithoutCustody(t *testing.T) {
@@ -180,26 +231,32 @@ func TestCacheTmpSweepFinishesACondemnedDirectory(t *testing.T) {
 	if r := sweepAt(t, p, time.Now(), true); r.Condemned != 1 || !present(t, dir) || r.Other != (TmpOther{}) {
 		t.Fatalf("dry: %+v", r)
 	}
-	if r := sweepAt(t, p, time.Now(), false); r.Condemned != 0 || present(t, dir) || r.Reason != "" {
+	if r := sweepAt(t, p, time.Now(), false); r.Condemned != 0 || r.Finished != 1 || present(t, dir) || r.Reason != "" {
 		t.Fatalf("%+v", r)
 	}
 }
 
 // TestCacheTmpSweepRemovalFails: a condemned directory that cannot be removed is
 // named and counted, never reported as removed. One that another pass is
-// removing is not a failure.
+// removing is not a failure, and counts as removed once it is gone.
 func TestCacheTmpSweepRemovalFails(t *testing.T) {
 	for _, tc := range []struct {
-		err                error
-		removed, condemned int
-	}{{fs.ErrPermission, 0, 1}, {fs.ErrNotExist, 1, 0}} {
+		err                       error
+		gone                      bool
+		removed, condemned, named int
+	}{{fs.ErrPermission, false, 0, 1, 1}, {fs.ErrNotExist, false, 0, 1, 0}, {fs.ErrNotExist, true, 1, 0, 0}} {
 		p := enrolled(t)
 		dir := workDir(t, p, "go-build111", aged(p))
 		m := managed(t, p)
-		m.remove = func(string) error { return tc.err }
+		m.remove = func(name string) error {
+			if tc.gone {
+				must(t, os.RemoveAll(filepath.Join(p.Root, name)))
+			}
+			return tc.err
+		}
 		r := m.sweepTmp(time.Now(), false, false)
-		if len(r.Removed) != tc.removed || r.Condemned != tc.condemned || r.Kept != tc.condemned || strings.Contains(r.Reason, "go-build111: remove: ") != (tc.condemned == 1) {
-			t.Errorf("%v: %+v", tc.err, r)
+		if len(r.Removed) != tc.removed || r.Condemned != tc.condemned || r.Kept != tc.named || strings.Contains(r.Reason, "go-build111: remove: ") != (tc.named == 1) {
+			t.Errorf("%v, gone %v: %+v", tc.err, tc.gone, r)
 		}
 		if present(t, dir) {
 			t.Errorf("%v: the directory still has the name its consumers know", tc.err)
@@ -270,7 +327,8 @@ func TestCacheWipeEmptiesTmp(t *testing.T) {
 }
 
 // TestCacheTmpSweepAfterStaleRecords: a record its consumer left behind is swept
-// first, so it holds nothing in that same pass, and the report still names it.
+// first, so it holds nothing in that same pass, and the report still names it. A dry
+// run says the same and leaves the record.
 func TestCacheTmpSweepAfterStaleRecords(t *testing.T) {
 	p := enrolled(t)
 	l, err := Acquire(p.Env())
@@ -285,6 +343,13 @@ func TestCacheTmpSweepAfterStaleRecords(t *testing.T) {
 	must(t, l.holder.Close()) // the consumer dies without a Finish
 	l.holder = nil
 	dir := workDir(t, p, "go-build111", aged(p))
+	for _, look := range []func(Policy, bool) (Report, error){Check, Wipe} {
+		r, err := look(p, true)
+		must(t, err)
+		if !slices.Equal(r.Tmp.Removed, []string{"go-build111"}) || r.Tmp.HeldCount != 0 || !slices.Equal(r.SweptStale, []string{l.record}) || !present(t, record) {
+			t.Fatalf("a dry run says otherwise: stale %v, tmp %+v", r.SweptStale, r.Tmp)
+		}
+	}
 	r, err := Check(p, false)
 	must(t, err)
 	if !slices.Equal(r.SweptStale, []string{l.record}) || present(t, dir) {
