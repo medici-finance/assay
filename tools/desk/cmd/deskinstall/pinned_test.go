@@ -320,7 +320,8 @@ func TestPinnedRefuses(t *testing.T) {
 			if err := os.Symlink("/bin/sh", filepath.Join(f.p.bin, "link")); err != nil {
 				f.t.Fatal(err)
 			}
-		}, "not a regular file"},
+		}, "has the mode L"},
+		"kept program others can write": {func(f *pinnedFixture) { _ = os.Chmod(filepath.Join(f.p.bin, "localguard"), 0o777) }, "has the mode -rwxrwxrwx"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newPinnedFixture(t)
@@ -498,5 +499,50 @@ func TestReleasePinsOlderLinuxSpelling(t *testing.T) {
 	pins, err := releasePins([]byte(body), "linux-amd64")
 	if err != nil || len(pins) != 3 || pins[1].asset != "statusgen-linux-amd64" || pins[1].name != "statusgen" {
 		t.Fatalf("%+v %v", pins, err)
+	}
+}
+
+// TestPinnedLooksAtEveryFile: the repeat that finds the release in place refuses, before any
+// download, over a file it does not ship and would not keep, and leaves the directory as it was.
+func TestPinnedLooksAtEveryFile(t *testing.T) {
+	for name, c := range map[string]struct {
+		plant func(f *pinnedFixture, file string) error
+		want  string
+	}{
+		"others can write it": {func(_ *pinnedFixture, file string) error { return os.Chmod(file, 0o777) }, "has the mode -rwxrwxrwx"},
+		"it is setuid":        {func(_ *pinnedFixture, file string) error { return os.Chmod(file, 0o755|os.ModeSetuid) }, "has the mode u"},
+		"it is a link": {func(_ *pinnedFixture, file string) error {
+			return errors.Join(os.Remove(file), os.Symlink("/bin/sh", file))
+		}, "has the mode L"},
+		"it is a directory": {func(_ *pinnedFixture, file string) error {
+			return errors.Join(os.Remove(file), os.Mkdir(file, 0o755))
+		}, "has the mode d"},
+		"it is another's": {func(f *pinnedFixture, file string) error {
+			f.p.owned = func(path string) error {
+				if path == file {
+					return errors.New("is owned by another")
+				}
+				return nil
+			}
+			return nil
+		}, "is owned by another"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newPinnedFixture(t)
+			if err := f.p.run(f.checkout, false); err != nil {
+				t.Fatal(err)
+			}
+			f.p.installed, f.fetched = "v1.0.2", 0
+			if err := c.plant(f, filepath.Join(f.p.bin, "localguard")); err != nil {
+				t.Fatal(err)
+			}
+			before := f.installed()
+			if err := f.p.run(f.checkout, false); !errors.Is(err, errKept) || !strings.Contains(err.Error(), c.want) || f.fetched != 0 {
+				t.Errorf("got %v, %d downloads, want a refusal naming %q", err, f.fetched, c.want)
+			}
+			if after := f.installed(); !maps.Equal(before, after) {
+				t.Error("the installed directory changed")
+			}
+		})
 	}
 }

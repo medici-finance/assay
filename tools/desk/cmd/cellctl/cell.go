@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"sort"
 	"strings"
@@ -431,6 +432,10 @@ type Cell struct {
 	pendingSurfaces map[string]surfaceReceipt
 	Cadence         *cadenceOptions
 	cadenceLease    *cellcadence.Lease
+	// roleChildStarted says that this launch started a role child, so its exit is the child's
+	// story and not a launch that died (launch_death.go).
+	roleChildStarted bool
+	launchDeathNoted bool
 	// sessionRoots are a house verify-desk window's per-session stream-root trees, refreshed
 	// before every cadence pass (sessionroots.go).
 	sessionRoots []sessionRoot
@@ -514,6 +519,21 @@ func cellNameLocal(name string) bool {
 
 // cellNameNotLocal is the refusal for a name cellNameLocal rejects: the name, then the root.
 const cellNameNotLocal = "cell name '%s' is not a valid cell name under the cells root %s — a cell is named by ONE directory under the cells root, spelled with lower-case letters, digits and '-' only ([a-z0-9-]); never a nested path (team/demo), an upper-case letter or '_', an absolute path, the root itself, or a path that leaves the root through '..'"
+
+// sessionNameOther is what tmux reads as something else than the letters of a session's name, or
+// writes differently when it opens the session: a ":" or "." ends a name, a "\" is doubled, a "$" in
+// front is a session's id, a ";" at the end ends the command, a "#" is expanded at the end and before
+// these characters, and the name of a terminal means the session shown there. Everything else is
+// left alone, because cells may use it and tmux finds it: "team/demo", "cell#1", "my cell".
+var sessionNameOther = regexp.MustCompile(`[:.\\]|^\$|;$|#([#(,{}hDFHIPSTW]|$)|^(/dev/.*|pts/[0-9]+|ttys[0-9]+)$`)
+
+// sessionNameOK reports whether tmux keeps a session of this name findable. With another name
+// cellctl would not find the session it opened, or would take somebody else's for it. A ":" also
+// separates the fields of the window list (tmuxWindowsFormat).
+func sessionNameOK(name string) bool { return !sessionNameOther.MatchString(name) }
+
+// sessionNameRefused is the refusal, by the loader and by `set`, of a name sessionNameOK rejects.
+const sessionNameRefused = "TMUX_SESSION='%s' is not usable as a tmux session name — tmux reads it as something else, so cellctl could not find the session again, or would find another. Not possible are ':', '.' and '\\', a '$' in front, a ';' at the end, a '#' at the end or before one of #(,{}hDFHIPSTW, and the name of a terminal (/dev/..., pts/2). Letters, digits, '-' and '_' always work: change the name with `cellctl set <cell> TMUX_SESSION=<name>`, or leave it unset for the default <cell>-cell"
 
 // cellAddress is the (cells root, name) pair that loads the cell named name again: the root the
 // load resolved, made absolute, and the name cleaned — its path under that root. name is one
@@ -710,6 +730,9 @@ func loadCell(name string) *Cell {
 	}
 
 	c.Session = e.GetOr("TMUX_SESSION", c.Name+"-cell")
+	if !sessionNameOK(c.Session) {
+		die(sessionNameRefused, c.Session)
+	}
 	c.Repo = e.Get("CELL_REPO")
 	if c.Repo == "" {
 		die("cell.env: CELL_REPO (the checkout roles worktree from) is not set")

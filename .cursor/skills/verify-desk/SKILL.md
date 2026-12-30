@@ -21,7 +21,7 @@ desk's deliverable is the witness (the Evidence row, the verifyrun log, the App 
 hand-edits a board cell, and the board follows the witness.
 
 **Streams that keep records.** Where `docs/streams/<stream>/records/` exists, a run is one record
-file that `statusgen verifyrun` writes and `deskevidence --run-record` lands, on GitHub with
+file that `statusgen verifyrun` writes and `deskevidence --run-record` lands with
 `--acceptance-forge`. There the verifier's part of
 [`../../references/records.md`](../../references/records.md) replaces every step below that
 appends an Evidence row, writes an outcome record or edits a table row.
@@ -863,7 +863,7 @@ where admission is checked. The admitted forms are:
 - Outcome record: `--outcome-record <absolute file outside the home>`.
 - Verified flip and outcome record: `--outcome-record <absolute file outside the home> --flip-verified`
   after the strict PASS Evidence lands on the same branch.
-For GitHub, pass `--acceptance-forge` explicitly on every form and on `deskevidence flip`
+Pass `--acceptance-forge` explicitly on every form and on `deskevidence flip`
 on the host. On a stream that keeps records, flip asks the forge without the flag too. The full landed closure lint may need fresh corroboration of an approved
 transition; the emitted outcome command carries that permission too. An outcome record
 refuses on a lint PROBLEM naming the brief it closes or naming no brief; a PROBLEM naming
@@ -875,13 +875,12 @@ missing capability; never retry by stripping Git configuration, changing the ori
 borrowing a stored human login. Diagnose the run environment separately from the missing
 opt-in, because the flag cannot resolve an authority-bearing Git include.
 Opted-in approval audits and recorded human rulings use the landing invocation's own
-minted GitHub verifier credential; missing, foreign or unknown forge custody is withheld
+minted verifier credential; missing or unknown forge custody is withheld
 before the child starts. Without opt-in, audits receive only a noncredential refusal marker
 that closes stored-login fallback; a decision gate requiring a recorded ruling remains held
 because it cannot authenticate. Local flip corroboration
 requires the existing verifier session's own authority and a proven authorized origin,
 and never changes a worker's role.
-Other forges retain the ordinary landing path; unsupported GitHub approval reads remain held.
 Release the home only after the last landing for its run.
 
 **Leave Runner cells unannotated; `deskevidence` owns the on-behalf-of principal.** Never type an

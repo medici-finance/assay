@@ -371,32 +371,31 @@ func (r *reader) all(ctx context.Context) {
 	r.elsewhere(ctx)
 	if r.Branches {
 		raw, err := r.Run(ctx, "deskgit", "heads", "--repo", r.Repo)
+		var heads forgeread.HeadsEnvelope
 		if err == nil {
-			err = Heads(r.f, raw, r.Repo)
+			heads, err = forgeread.ParseHeadsEnvelope(raw, r.Repo)
 		}
 		if err != nil {
 			r.lost("heads", "branches", err.Error())
+		} else {
+			r.f.Branches, r.f.Tips = Heads(heads)
 		}
 		delete(r.seen, "open") // made needs a list that is younger than the branches
 	}
 	r.made(ctx)
 }
 
-// Heads puts what deskgit answered about the branches into f.
-func Heads(f *tree.Forge, raw []byte, repo string) error {
-	env, err := forgeread.ParseHeadsEnvelope(raw, repo)
-	if err != nil {
-		return err
-	}
-	f.Branches, f.Tips = tree.Read[string](), map[string]string{}
+// Heads is a branch advertisement as the tree holds it: the names, and where each branch stands.
+func Heads(env forgeread.HeadsEnvelope) (names tree.List[string], tips tree.List[tree.Tip]) {
+	names.Add()
 	for _, h := range env.Heads {
 		name := strings.TrimPrefix(h, "refs/heads/")
-		f.Branches.Add(name)
-		if at := env.Commits[h]; at != "" {
-			f.Tips[name] = at
+		names.Add(name)
+		if tip := env.Tips[h]; tip != "" {
+			tips.Add(tree.Tip{Branch: name, SHA: tip})
 		}
 	}
-	return nil
+	return names, tips
 }
 
 // made reads the pull requests that were made from the branches that hold a brief, so that the board
@@ -439,7 +438,7 @@ func (r *reader) made(ctx context.Context) {
 			if from == "same" && c.HeadRepo != "" && !strings.EqualFold(c.HeadRepo, r.Repo) {
 				from = "" // the forge says two things
 			}
-			p := tree.BranchPR{Number: c.Number, Branch: c.HeadRef, Commit: c.HeadSHA, State: strings.ToUpper(c.State), From: from, Into: c.BaseRef}
+			p := tree.BranchPR{Number: c.Number, Branch: c.HeadRef, Commit: c.HeadSHA, Merge: c.MergeCommitSHA, State: strings.ToUpper(c.State), From: from, Into: c.BaseRef}
 			if c.Author != nil {
 				p.Author = c.Author.actor()
 			}
@@ -711,6 +710,7 @@ type item struct {
 		UpdatedAt   string `json:"updatedAt"`
 		Body        string `json:"body"`
 		DatabaseID  int64  `json:"databaseId"`
+		Internal    bool   `json:"internal"`
 	} `json:"comments"`
 	Issue *struct {
 		State  string   `json:"state"`
@@ -935,7 +935,7 @@ func comments(it item) (out tree.List[tree.Comment], err error) {
 		at, err1 := time.Parse(time.RFC3339, c.CreatedAt)
 		up, err2 := time.Parse(time.RFC3339, c.UpdatedAt)
 		m := tree.Comment{ID: c.DatabaseID, Author: who.actor(),
-			Body: c.Body, At: at, Edited: err1 != nil || err2 != nil || !up.Equal(at)}
+			Body: c.Body, At: at, Internal: c.Internal, Edited: err1 != nil || err2 != nil || !up.Equal(at)}
 		if m.Edited && err2 == nil {
 			m.EditedAt = up
 		}

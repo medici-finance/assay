@@ -1,5 +1,5 @@
 {
-  "test": "go test ./cmd/deskinbox/ -count=1 -timeout 120s -run 'TestComments|TestParityHTMLLoginShapes|TestChanges|TestShowCanonicalGate'",
+  "test": "go test ./cmd/deskinbox/ -count=1 -timeout 120s -run 'TestComments|TestParityHTMLLoginShapes|TestChanges|TestShowCanonicalGate|TestMergeWithAnEmptyRepository'",
   "control": {
     "name": "CONTROL — stop normalising a REST App login (comment authors keep the [bot] suffix)",
     "file": "cmd/deskinbox/detail.go",
@@ -66,6 +66,24 @@
       "file": "cmd/deskinbox/changes_state.go",
       "old": "\t\tif change.Held {",
       "new": "\t\tif false && change.Held {"
+    },
+    {
+      "name": "merge: every 409 is an empty repository",
+      "file": "cmd/deskinbox/merge.go",
+      "old": "deskkit.GitHubSaysEmpty(status, said.Message) {",
+      "new": "status == http.StatusConflict || deskkit.GitHubSaysEmpty(status, said.Message) {"
+    },
+    {
+      "name": "merge: GitHub's second answer about an empty repository is not looked at",
+      "file": "cmd/deskinbox/merge.go",
+      "old": "nil, &r) == nil && r.IsEmpty {",
+      "new": "nil, &r) == nil {"
+    },
+    {
+      "name": "merge: only the last repository of a cause is named",
+      "file": "cmd/deskinbox/merge.go",
+      "old": "append(of[cause], strings.TrimPrefix",
+      "new": "append(of[cause][:0], strings.TrimPrefix"
     }
   ]
 }

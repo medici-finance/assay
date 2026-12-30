@@ -1485,10 +1485,13 @@ func (s *subject) reviewOf(m merge) (*tree.PR, *tree.Review, []Reason) {
 		return pr, nil, unknown("review-unproven", "operator", "the roster gives no id for a reviewer, so no review can count")
 	}
 	last := map[int64]tree.Review{}
-	stale := false
+	stale, unnamed := false, false
 	for _, r := range reviews {
 		if r.State != "APPROVED" && r.State != "CHANGES_REQUESTED" && r.State != "DISMISSED" || !s.mayReview(r.Author) {
 			continue
+		}
+		if r.State == "APPROVED" && r.Commit == "" && last[r.Author.UID].State == "APPROVED" {
+			continue // it adds nothing to the approval before it, and takes nothing from it
 		}
 		last[r.Author.UID] = r
 	}
@@ -1501,6 +1504,8 @@ func (s *subject) reviewOf(m merge) (*tree.PR, *tree.Review, []Reason) {
 		case r.State == "CHANGES_REQUESTED":
 			return pr, nil, fail("changes-requested", "implementer", s.reviewerOf(r)+" asked for changes and has not approved since")
 		case r.State != "APPROVED":
+		case r.Commit == "":
+			unnamed = true
 		case !strings.EqualFold(r.Commit, pr.HeadSHA):
 			stale = true
 		case wrote == fact.Unknown:
@@ -1516,6 +1521,8 @@ func (s *subject) reviewOf(m merge) (*tree.PR, *tree.Review, []Reason) {
 		return pr, best, nil
 	case perhaps != "":
 		return pr, nil, unknown("review-unproven", "operator", perhaps+" approved the delivery, and whether they wrote part of it is not known: "+unsureOf(s.work()...))
+	case unnamed:
+		return pr, nil, fail("review-stale", "reviewer", "an approval does not say for which commit it was given; approve the change again, on GitLab with the comment \"Verdict: approve\" on the merge request")
 	case stale:
 		return pr, nil, fail("review-stale", "reviewer", "the approval is for an earlier commit than the one that merged")
 	}

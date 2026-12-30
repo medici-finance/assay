@@ -57,6 +57,7 @@ func TestTheLastWord(t *testing.T) {
 		"a no, then a yes":          {says: []string{no, yes}},
 		"a yes, then a no":          {says: []string{yes, no}, code: "approval-refused"},
 		"the yes was edited":        {says: []string{no, yes}, do: func(_ *world, c *tree.Comment) { c.Edited = true }, code: "approval-refused"},
+		"only members can read it":  {says: []string{no, yes}, do: func(_ *world, c *tree.Comment) { c.Internal = true }, code: "approval-refused"},
 		"the yes is quoted":         {says: []string{no, "> " + yes}, code: "approval-refused"},
 		"a yes to something else":   {says: []string{no, "approve x/1 design"}, code: "approval-refused"},
 		"a no to all, then a yes":   {says: []string{"reject x/1", "approve x/1 design"}},

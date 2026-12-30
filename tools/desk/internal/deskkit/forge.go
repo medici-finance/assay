@@ -710,6 +710,8 @@ type Comment struct {
 	// Consumer: the forgechange issue comment read, which excludes internal notes. omitempty
 	// keeps every comment read that predates this field byte-identical in the golden corpus.
 	Internal bool `json:",omitempty"`
+	// Imported marks a GitLab note that came with an import. Its author's Type stays empty.
+	Imported bool `json:",omitempty"`
 }
 
 // CommentRef identifies a comment that was just posted. ID is the SAME opaque id
@@ -1159,6 +1161,10 @@ type ChangeRef struct {
 	// count their agreement on GitLab as corroboration. Consumer: as Author, for statusgen's
 	// claim decay fork-spoof guard (forge-neutral brief 18).
 	HeadRepo string `json:",omitempty"`
+	// MergeCommitSHA is the commit that the merge made, EMPTY unless State == MERGED and the forge
+	// reported one (a fast-forward merge on GitLab makes none). Consumer: as Author, for statusgen's
+	// question whether a branch only stayed behind after its merge.
+	MergeCommitSHA string `json:",omitempty"`
 }
 
 // ChangeList is the result of a ListChanges read: the changes plus whether the bounded walk was
@@ -2141,8 +2147,10 @@ type Forge interface {
 	// commits?ref_name=&path=`): ONE page, limit in [1, 100]. A result of exactly limit
 	// commits may be truncated, and a caller that needs the file's whole history treats it
 	// so. Only the SHA is load-bearing for the consumer; a commit's own date is never a merge
-	// time. Consumer: cmd/deskautolane's enactment gate, which walks the rulings register's
-	// history to find the latest change to a ruling's text (freeze rule).
+	// time. A repository of which the forge says twice, in two ways, that it has no commit gives
+	// ErrForgeEmptyRepo; every other failure stays one. Consumers: cmd/deskautolane's enactment
+	// gate, which walks the rulings register's history to find the latest change to a ruling's
+	// text (freeze rule), and internal/orders.
 	ListFileCommits(repo ForgeRepo, ref, file string, limit int) ([]RepoCommit, error)
 	// ListCommitChanges returns the numbers of the changes (PRs ↔ MRs) the forge associates with
 	// commit sha (GitHub `/repos/{o}/{r}/commits/{sha}/pulls` ↔ GitLab `/projects/:id/

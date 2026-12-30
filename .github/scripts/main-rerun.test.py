@@ -17,12 +17,16 @@ import subprocess
 import sys
 import tempfile
 
-RUNS_ON = 'medici-builder-public'
+RUNS_ON = 'ubuntu-24.04'
 HERE = pathlib.Path(__file__).resolve().parent
 SCRIPT = (HERE / 'main-rerun.py').read_text(encoding='utf-8')
 ROSTER = ['GITHUB_ACTIONS', *(f'ASSAY_{k}' for k in ('BLESS_LOGIN', 'TRUSTED_LOGINS', 'TRUSTED_BOT_SLUGS', 'ALLOWED_REPOS', 'HUMAN_LOGIN_MAP', 'STRONG_MODELS', 'VERIFIER_PUBKEY', 'HOME_REPO'))]
 PLACES = [HERE.parents[1] / d / 'main-rerun.yml' for d in ('ci/staged-workflows', '.github/workflows-staged', '.github/workflows')]
 WORKFLOW = next((p for p in PLACES if p.exists()), None)
+
+FOLDER = '/opt/main-rerun'  # of root, for the programs that may make a user namespace
+
+PROFILE = 'abi <abi/4.0>, include <tunables/global> profile main-rerun ' + FOLDER + '/{bin/statusgen,unshare} flags=(unconfined) { userns, }'
 
 STATUSGEN = r'''#!/usr/bin/env python3
 import json, os, pathlib, re, sys, time
@@ -266,18 +270,30 @@ def workflow_cases(text):
     last = steps[-1]
     yield 'it starts at night and by hand, and by nothing else', re.search(r'(?m)^on:\n(( +.*)?\n)*', head) and re.findall(r'(?m)^  (\w+):', head.split('\non:\n', 1)[-1].split('\npermissions:', 1)[0]) == ['schedule', 'workflow_dispatch']
     yield 'its token reads the repository and nothing else', '\npermissions:\n  contents: read\n\n' in head and code.count('permissions:') == 1 and 'write' not in code
-    yield 'one job, for merged code only', re.findall(r'(?m)^  (\w+):$', jobs) == ['rerun'] and "github.ref == 'refs/heads/main'" in jobs.split('steps:')[0]
-    yield 'on its pool', re.findall(r'runs-on: (.*)', code) == [RUNS_ON]
+    yield 'one job, for merged code only', re.findall(r'(?m)^  (\S.*)', jobs) == ['rerun:'] and "github.ref == 'refs/heads/main'" in jobs.split('steps:')[0]
+    yield 'on a machine that is new each time and can be told to close a check', re.findall(r'runs-on: (.*)', code) == [RUNS_ON] and not re.search(r'\b(container|services)\b', code)
     yield 'no part ends another', 'fail-fast: false' in code and 'cancel-in-progress: false' in code
     parts = [int(n) for n in re.search(r'part: \[(.*)\]', code)[1].split(',')]
     yield 'the parts are 1 to n, and each knows n', parts == list(range(1, len(parts) + 1)) and 'PART: ${{ matrix.part }}/${{ strategy.job-total }}' in last
     minutes, limit = int(re.search(r'MINUTES: "(\d+)"', code)[1]), int(re.search(r'timeout-minutes: (\d+)', code)[1])
-    yield 'the job outlives its last check and the preparation', limit >= minutes + 45 + 30
+    yield 'the job outlives its last check and the preparation, and GitHub outlives the job', minutes + 45 + 30 <= limit <= 360
     yield 'the job has the roster to give', all(re.search(rf'(?m)^          {k}: \$\{{\{{ vars\.{k}\b', code) for k in ROSTER[1:])
     yield 'no secret, and no token where checks run', 'secrets.' not in code and all('token' not in s.lower() for s in steps[2:]) and 'github.token' not in head
     yield 'a login is not left in the clone', 'actions/checkout' not in code or 'persist-credentials: false' in code
-    yield 'nothing goes on after a step that failed', 'continue-on-error' not in code and not re.search(r'if: .*(always|failure|cancelled)', code) and '|| true' not in code
-    yield 'it tries first whether a check can be closed', any('unshare --user' in s and 'exit 1' in s for s in steps[:-1])
+    yield 'nothing goes on after a step that failed', 'continue-on-error' not in code and not re.search(r'if: .*(always|failure|cancelled)', code) and '|| true' not in code and all('\n          set -euo pipefail\n' in s for s in steps[:4])
+    yield 'it tries first whether a check can be closed', any(f'if ! {FOLDER}/unshare --user --map-root-user --net --pid --mount --fork --mount-proc true; then\n' in s and 'exit 1' in s for s in steps[:-1])
+    give = next((n for n, s in enumerate(steps) if 'apparmor_parser --replace' in s), len(steps))
+    rules = re.findall(r"(?s)<<'PROFILE'\n(.*?)\n *PROFILE\n", text)  # not of code: in a profile `#include` is no comment
+    yield 'only these two programs may make a user namespace, in a folder of root', [r.split() for r in rules] == [PROFILE.split()] and all(re.search(rf'(?m)^ *sudo install (-D )?-o root -g root -m 0755 \S+ {FOLDER}/{f}$', code) for f in ('bin/statusgen', 'unshare')) and 'sysctl' not in code
+    yield 'root installs the two programs, writes and loads the profile, and does nothing else', re.findall(r'\bsudo\s+(\S+)', code) == ['install', 'install', 'tee', 'apparmor_parser'] and re.findall(r'(?m)^ *sudo ((?:tee|apparmor_parser)\b.*)', code) == ["tee /etc/apparmor.d/main-rerun >/dev/null <<'PROFILE'", 'apparmor_parser --replace /etc/apparmor.d/main-rerun']
+    yield 'they may before it is tried', give < next((n for n, s in enumerate(steps) if '/unshare --user' in s), -1)
+    yield 'the checks are run by that statusgen, and find it', f'--statusgen {FOLDER}/bin/statusgen' in last and f'echo {FOLDER}/bin\n' in code
+    yield 'the checks get the files of the commit: sums that the download noted are taken back, and any other change ends it', re.search(r"(?m)^ *done\n *git checkout --quiet -- '\*go\.sum'\n *git diff --stat --exit-code$", code)
+    yield 'the files are those of the commit that the run is about', re.search(r'(?m)^ *again git clone .*\\\n.*/src"\n *git -C "\$\{RUNNER_TEMP\}/src" checkout -q --detach "\$GITHUB_SHA"$', code) and re.findall(r'\bcheckout\b.*', code) == ['checkout -q --detach "$GITHUB_SHA"', "checkout --quiet -- '*go.sum'"]
+    yield 'Go is unpacked only after its checksum was compared', re.search(r'(?m)^  GO_LINUX_AMD64_SHA256: "[0-9a-f]{64}"$', head) and re.search(r'(?s)\n *set -euo pipefail\n *curl [^\n]* -o "(\S+/go\.tar\.gz)"\n *echo "\$\{GO_LINUX_AMD64_SHA256\}  \1" \| sha256sum -c -\n.*-xzf "\1"', code) and code.count('curl ') == 1 and code.count('GO_LINUX_AMD64_SHA256') == 2
+    yield 'go compares each module with its sum, and a new sum with the database', not re.search(r'GO(NO)?SUM|GOPRIVATE|GOINSECURE|GOPROXY|-mod(file)?[= ]', code) and '\n      GOENV: "off"\n      GOTOOLCHAIN: local\n' in code and re.findall(r'GOFLAGS.*', code) == ['GOFLAGS="']
+    yield 'an action is named by its commit', all(re.fullmatch(r'[\w./-]+@[0-9a-f]{40}( #.*)?', u) for u in re.findall(r'\buses["\']? *: *(.*)', code))
+    yield 'a download that breaks off is tried again', all('--retry 5 --retry-all-errors' in c for c in re.findall(r'\bcurl .*', code)) and all(c.startswith('again ') for c in re.findall(r'(?:again )?(?:git clone|go mod download)\b', code)) and all('again() {' in s for s in steps if 'again g' in s)
     yield 'the whole Go toolchain is on the path, or the sandbox hides it', re.search(r'echo "\$\{RUNNER_TEMP\}/go-toolchain/go"\n', code)
     yield 'it ends with the script', 'python3 -I .github/scripts/main-rerun.py' in last and all(f'--{f} ' in last for f in ('root', 'part', 'minutes', 'module-cache', 'build-cache'))
 
@@ -326,7 +342,25 @@ WORKFLOW_BREAKS = [
     ("github.ref == 'refs/heads/main'", 'true'), (f'runs-on: {RUNS_ON}', 'runs-on: ubuntu-latest'),
     ('fail-fast: false', 'fail-fast: true'), ('part: [1, 2,', 'part: [1, 3,'), ('/${{ strategy.job-total }}', '/2'),
     ('timeout-minutes: ', 'timeout-minutes: 1 #'), ('        env:\n          TMPDIR', '        env:\n          GH_TOKEN: ${{ github.token }}\n          TMPDIR'),
-    ('unshare --user', 'true --user'), ('            echo "${RUNNER_TEMP}/go-toolchain/go"\n', ''), ('--minutes "$MINUTES"', ''),
+    ('unshare --user', 'true --user'), ('timeout-minutes: 330', 'timeout-minutes: 400'),
+    ('{bin/statusgen,unshare}', '**'), ('            userns,\n', ''), ('sudo install -D -o root -g root', 'install -D'), ('sudo install -o root -g root', 'sudo install'),
+    ('sudo apparmor_parser --replace', 'echo'), ('sudo apparmor_parser --replace /etc/apparmor.d/main-rerun', 'sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0'),
+    ('if ! /opt/main-rerun/unshare', 'if ! unshare'), ('--statusgen /opt/main-rerun/bin/statusgen', '--statusgen "${RUNNER_TEMP}/statusgen"'), ('            echo /opt/main-rerun/bin\n', ''),
+    ('          git -C "${RUNNER_TEMP}/src" checkout -q --detach "$GITHUB_SHA"\n', ''), ('--detach "$GITHUB_SHA"', '--detach origin/main'),
+    ('          echo "${GO_LINUX_AMD64_SHA256}  ${RUNNER_TEMP}/go.tar.gz" | sha256sum -c -\n', ''), (' | sha256sum -c -\n', ' | sha256sum -c - || true\n'),
+    ('            echo "GOFLAGS="\n', '            echo "GOFLAGS="\n            echo "GOSUMDB=off"\n'), ('      GOWORK: "off"\n', '      GOWORK: "off"\n      GONOSUMDB: "*"\n'), ('echo "GOFLAGS="', 'echo "GOFLAGS=-mod=mod"'), ('          go build -o', '          go build -mod=mod -o'),
+    ('          PROFILE\n', '          profile more /usr/bin/bash flags=(unconfined) {\n            userns,\n          }\n          PROFILE\n'), ('          sudo apparmor_parser', '          echo "profile more /usr/bin/bash flags=(unconfined) { userns, }" | sudo tee /etc/apparmor.d/more\n          sudo apparmor_parser'),
+    ('/opt/main-rerun/unshare\n', '/opt/main-rerun/unshare\n          sudo chmod -R a+w /opt/main-rerun\n'), (' --net --pid', ' --pid'),
+    ('    steps:\n', '    steps:\n      - uses: actions/cache@v4\n'), ('    steps:\n', '    steps:\n      - name: more\n        uses: actions/setup-go@main # v6\n'),
+    ('--replace /etc/apparmor.d/main-rerun\n', '--replace /etc/apparmor.d/main-rerun && sudo chmod -R a+w /opt/main-rerun\n'), ('--replace /etc/apparmor.d/main-rerun\n', '--replace /etc/apparmor.d/main-rerun; sudo\tchmod -R a+w /opt/main-rerun\n'), ('--replace /etc/apparmor.d/main-rerun\n', '--replace /etc/apparmor.d/\n'),
+    ('sudo tee /etc/apparmor.d/main-rerun ', 'sudo tee /etc/apparmor.d/main-rerun /etc/apparmor.d/more '), ('          include <tunables/global>\n', '          include <tunables/global>\n          #include "/tmp/more"\n'),
+    ('--detach "$GITHUB_SHA"\n', '--detach "$GITHUB_SHA"\n          git -C "${RUNNER_TEMP}/src" checkout -q origin/main\n'), ('          set -euo pipefail\n          cfg=', '          cfg='),
+    (' | sha256sum -c -\n', ' | sha256sum -c -\n          curl -fsSL --retry 5 --retry-all-errors https://go.dev/x -o "${RUNNER_TEMP}/go.tar.gz"\n'), ('      GOENV: "off"\n', '      GOENV: "off"\n      GO_LINUX_AMD64_SHA256: "0"\n'),
+    ('          go build -o', '          go build -mod mod -o'), ('GOTOOLCHAIN: local', 'GOTOOLCHAIN: auto'), ('GOENV: "off"', 'GOENV: /tmp/env'), ('      GOWORK: "off"\n', '      GOWORK: "off"\n      GOPROXY: direct\n'),
+    (f'    runs-on: {RUNS_ON}\n', f'    runs-on: {RUNS_ON}\n    container: ubuntu:24.04\n'), ('    steps:\n', '    steps:\n      - "uses": actions/cache@v4\n'), ('jobs:\n', 'jobs:\n  one-more:\n    uses: a/b/.github/workflows/x.yml@' + 'a' * 40 + '\n    secrets: inherit\n'),
+    ("          git checkout --quiet -- '*go.sum'\n", ''), ('git diff --stat --exit-code', 'git diff --stat'),
+    (' --retry 5 --retry-all-errors', ''), ('again git clone', 'git clone'), ('              again go mod download', '              go mod download'), ('          again go mod download\n', '          go mod download\n'),
+    ('          again() { for n', '          once() { for n'), ('            echo "${RUNNER_TEMP}/go-toolchain/go"\n', ''), ('--minutes "$MINUTES"', ''),
     ('      - name: Run the checks again\n', '      - name: Run the checks again\n        if: always()\n'),
 ]
 

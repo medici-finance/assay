@@ -390,6 +390,8 @@ func (g *Gate) author(c *tree.Comment, apps bool) (name string, why []Reason) {
 	name, why = g.speaker(c.Author, apps)
 	if why == nil && c.Edited {
 		return "", fail("comment-edited", "human", "the comment was edited after it was posted; post a new one")
+	} else if why == nil && c.Internal {
+		return "", fail("comment-internal", "human", "the comment is an internal one, which only members of the project can read; post it as an ordinary comment")
 	}
 	return name, why
 }
@@ -738,7 +740,7 @@ func (s *subject) ruled(fact.Status) []Reason {
 			return nil
 		}
 		said = append(said, slices.DeleteFunc(why, func(r Reason) bool {
-			return !strings.HasPrefix(r.Code, "ruling-") && r.Code != "comment-unclear" && r.Code != "comment-edited"
+			return !strings.HasPrefix(r.Code, "ruling-") && !strings.HasPrefix(r.Code, "comment-")
 		})...)
 	}
 	why := s.ruling(scopeDesign)

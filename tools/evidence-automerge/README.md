@@ -33,11 +33,15 @@ right before the write. It holds the merge unless all of these are true:
 - every check at the head has finished and none failed. For `evidence`, `leak-sweep` must be there if `main` requires it. For `versions`, every check that
   `main` requires, or that the workflow names in `REQUIRED_CHECKS`, must be there and
   successful: a missing, skipped or neutral one holds the merge, and so does an empty list;
-- it touches nothing under `docs/orders/`, and no order on `main` holds it. The workflow builds the reader of the orders as soon as
-  `main` has it; without a reader, any order there holds every merge of the lane;
+- it touches nothing under `docs/orders/`, and no order on `main` holds it or what it is about. The reader of the orders answers that
+  by the rules of [`deskinbox merge`](../desk/README.md#merging-from-one-list): a pull request that is held, that may
+  be about something held, or that names an issue or a brief in a way that can't be read, or whose linked issues
+  can't be read while an order holds one, waits for a person. The
+  workflow builds the reader as soon as `main` has it; without one, any order there holds every merge of the lane;
 - the operator's answer names this category. This is the last read before the write.
 
-A refusal is a printed reason and exit 0. Anything that could not be read is exit 1, and
+A refusal is a printed reason and exit 0; so linked issues that can't be read while an order holds one show only
+in the log of a green job. Anything else that could not be read is exit 1, and
 nothing is merged. That includes a review whose author has no login, number or type. Only a review of a deleted
 account, where GitHub gives `null` as the author, is passed over: it neither approves nor objects. The write names the inspected head and the merge method `merge`, so
 GitHub refuses it when the head has moved. The helper then reads the merge commit back and
@@ -112,8 +116,10 @@ First see which of the three roles this repository names already, with the read-
    | Variables | read | the operator's answer |
 
    The other jobs of the App need more (pull requests write to open the version ones).
-   **It must never have** Administration, which could change the rulesets, Workflows,
-   which could change workflow files, or Variables write, which could change the answer. If a right is missing the lane fails and merges nothing.
+   **It must never have** Administration, which could change the rulesets and which branches may
+   use its key (step 2), Workflows, which could change workflow files, Variables write, which
+   could change the answer, or Environments write, which could replace that key and change whose
+   review and whose orders count (step 3). If a right is missing the lane fails and merges nothing.
 2. Create the Environment `release-app`, allow only the branch `main` to deploy to it, and
    add the secrets `RELEASE_APP_ID` and `RELEASE_APP_PRIVATE_KEY`. **No secret of these names
    may exist for the whole repository**: a workflow on any branch could read it. The staged

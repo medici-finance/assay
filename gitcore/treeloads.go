@@ -78,12 +78,28 @@ func (r *Repo) treeChanges(from, to *object.Tree, opts *object.DiffTreeOptions) 
 	}
 	changes, err := object.DiffTreeWithOptions(context.Background(), from, to, nil)
 	if err == nil && opts.DetectRenames {
-		var renamed object.Changes
-		if renamed, err = object.DetectRenames(changes, opts); err == nil {
-			changes = renamed
-		}
+		changes, err = withRenames(changes)
 	}
 	return changes, cmp.Or(r.unread(lf), r.unread(lt), err)
+}
+
+// withRenames pairs what was removed with what was added. Every added file of changes is in the result. With an
+// error the changes are as they were.
+func withRenames(changes object.Changes) (object.Changes, error) {
+	renamed, err := object.DetectRenames(changes, renameDetectOptions)
+	if err != nil {
+		return changes, err
+	}
+	left := map[object.ChangeEntry]int{}
+	for _, c := range renamed {
+		left[c.To]++
+	}
+	for _, c := range changes {
+		if left[c.To]--; c.To.Name != "" && left[c.To] < 0 {
+			renamed = append(renamed, c)
+		}
+	}
+	return renamed, nil
 }
 
 // partialError is the error of a walk that could not read everything, with what it did read.
@@ -96,7 +112,7 @@ func (e *partialError[T]) Unwrap() error { return e.error }
 
 // PartRead is for a check that refuses on what it finds, and so has to look at the part that could be read before
 // it says that it could not check the rest. Give it the result and the error of Files, DiffNames, DiffNameStatus,
-// Diff or DiffSymmetric. These never return a part as their result: with an error the result is empty, so nobody
+// Diff, DiffSymmetric or ChangedFiles. These never return a part as their result: with an error the result is empty, so nobody
 // takes a part for the whole by accident. A part is no answer to "is there none of it".
 func PartRead[T any](got T, err error) T {
 	var p *partialError[T]

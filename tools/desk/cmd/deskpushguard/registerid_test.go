@@ -235,6 +235,39 @@ func TestRun_RefusesPushCarryingRegisterIDCollision(t *testing.T) {
 	}
 }
 
+// Names of files and of branches are printed with every unprintable character escaped.
+func TestRun_NamesArePrintedPlainly(t *testing.T) {
+	dir, _, _ := newRegisterIDCollisionFixture(t, "F-39", "F-39")
+	const folder, odd, oddBranch = "docs/streams/findings/", "x\u202ey\u009bz", "x\u202ey"
+	regIDRunGitT(t, dir, "mv", folder+"2026-08-01-worker-b-finding.md", folder+"b"+odd+".md")
+	regIDRunGitT(t, dir, "commit", "-m", "docs(findings): another name")
+	own := regIDRunGitT(t, dir, "rev-parse", "HEAD")
+	regIDRunGitT(t, dir, "checkout", "-q", "-b", "a-"+oddBranch, "origin/worker-a-branch")
+	regIDRunGitT(t, dir, "mv", folder+"2026-08-01-worker-a-finding.md", folder+"a"+odd+".md")
+	regIDRunGitT(t, dir, "commit", "-m", "docs(findings): another name")
+	regIDRunGitT(t, dir, "push", "origin", "a-"+oddBranch, ":worker-a-branch")
+	regIDRunGitT(t, dir, "fetch", "-q", "--prune", "origin")
+	t.Chdir(dir)
+	t.Setenv("DESKPUSHGUARD_FAKE_STATE", "NONE")
+	branch := "refs/heads/b-" + oddBranch
+	var stderr strings.Builder
+	rc := run([]string{"origin", "https://github.com/medici-finance/assay.git"}, strings.NewReader(branch+" "+own+" "+branch+" "+strings.Repeat("0", 40)+"\n"), &stderr)
+	out := stderr.String()
+	if rc != deskkit.ExitRefused || strings.ContainsAny(out, "\u202e\u009b") {
+		t.Errorf("rc = %d, %q", rc, out)
+	}
+	const shown = `x\u202ey\u009bz`
+	for _, want := range []string{`register entry "` + folder + "b" + shown + `.md" claims`, `claimed by "` + folder + "a" + shown + `.md" on`, `a-x\u202ey`, `b-x\u202ey`} {
+		if !strings.Contains(out, want) {
+			t.Errorf("%s is not in %s", want, out)
+		}
+	}
+	var b strings.Builder
+	if n, err := (plain{&b}).Write([]byte("a\tb\xff\"é\r\n")); n != 9 || err != nil || b.String() != "a\tb\\xff\"é\\r\n" {
+		t.Errorf("%d, %v, %q", n, err, b.String())
+	}
+}
+
 // A folder that does not load hides neither the ids of the pushed change nor those of the other branch, and the
 // check says that it did not see everything.
 func TestRun_RegisterIDsBesideAnUnreadableFolder(t *testing.T) {

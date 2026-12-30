@@ -8,6 +8,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-git/go-git/v5/plumbing"
+	"github.com/go-git/go-git/v5/plumbing/filemode"
+	"github.com/go-git/go-git/v5/plumbing/object"
+
 	"github.com/medici-finance/assay/gitcore/gittest"
 )
 
@@ -95,10 +99,15 @@ func TestCommitTreeRefuses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	tree, err := f.Git("rev-parse", "HEAD^{tree}")
+	if err != nil {
+		t.Fatal(err)
+	}
 	ok := TreeChange{Path: "n", Content: []byte("n")}
 	for name, ch := range map[string][]TreeChange{
 		"no change":        {{Path: "a/b", Content: []byte("x\n")}},
 		"outside":          {{Path: "../x", Content: []byte("x")}},
+		"the root itself":  {{Path: ".", Object: strings.TrimSpace(tree)}},
 		"absolute":         {{Path: "/x", Content: []byte("x")}},
 		"git folder":       {{Path: "a/.GIT/config", Content: []byte("x")}},
 		"twice":            {ok, ok},
@@ -125,5 +134,73 @@ func TestCommitTreeRefuses(t *testing.T) {
 	}
 	if h, err := r.CommitTree(TreeCommit{Parent: "HEAD", Message: "m", Name: "n", Email: "e", When: time.Unix(1, 0), Changes: []TreeChange{ok}}); err == nil {
 		t.Errorf("a name instead of an id made %s", h)
+	}
+}
+
+// A name that some file system reads as another one is refused, and one that only looks alike is not.
+func TestCommitTreeNames(t *testing.T) {
+	f := gittest.NewFixture(t)
+	base := f.CommitFile(t, "a", "x\n", "base")
+	r, err := Open(f.Dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	commit := func(p string) error {
+		_, err := r.CommitTree(TreeCommit{Parent: base, Message: "m", Name: "n", Email: "e", When: time.Unix(1, 0), Changes: []TreeChange{{Path: p, Content: []byte("x")}}})
+		return err
+	}
+	for _, name := range []string{
+		".git", ".GIT", "git~1", "GIT~1", "git~2", "git~1 ", ".git ", ".git.", ".git. .", ".git:x", ".git::$INDEX_ALLOCATION", ".git ::$INDEX_ALLOCATION",
+		".gitmodules", ".GitModules", ".gitmodules ", ".gitmodules.", ".gitmodules::$DATA", "gitmod~1", "GITMOD~4", "gi7eba~1", "GI7EBA~9", "gi7eb~10", "g~100000", "~1000000",
+		".g\u200cit", "\u200e.git", ".git\ufeff", ".gitmod\u200dules", "a\u206ab",
+		"...", ". ", ".. ", ".:x", " ",
+		"a\nb", "a\rb", "a\tb", "a\x1bb", "a\x7fb", "a\u0085b", ".git\ufffe", ".git\uffff", `x\.git`, `a\b`, "a\x00b", "a\xffb", "a\xe2\x80",
+	} {
+		for _, p := range []string{name, name + "/config", "sub/" + name} {
+			if err := commit(p); err == nil || !strings.Contains(err.Error(), "not a plain relative path") {
+				t.Errorf("%q: %v", p, err)
+			}
+		}
+	}
+	// The same rule for what lies in a folder that is copied by its id.
+	blob, err := f.Git("rev-parse", "HEAD:a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	copied := func(mode filemode.FileMode, name, id string) error {
+		inner, err := r.store(&object.Tree{Entries: []object.TreeEntry{{Name: name, Mode: mode, Hash: plumbing.NewHash(id)}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		outer, err := r.store(&object.Tree{Entries: []object.TreeEntry{{Name: "sub", Mode: filemode.Dir, Hash: inner}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = r.CommitTree(TreeCommit{Parent: base, Message: "m", Name: "n", Email: "e", When: time.Unix(1, 0), Changes: []TreeChange{{Path: "copy", Object: outer.String()}}})
+		return err
+	}
+	blob = strings.TrimSpace(blob)
+	for _, mode := range []filemode.FileMode{filemode.Regular, filemode.Executable} {
+		if err := copied(mode, "ok.txt", blob); err != nil {
+			t.Errorf("a copied folder with a file of mode %s: %v", mode, err)
+		}
+	}
+	for _, name := range []string{".git", "git~1", ".gitmodules", ".git\ufffe", `x\.git`} {
+		if err := copied(filemode.Regular, name, blob); err == nil || errors.Is(err, ErrObjects) || !strings.Contains(err.Error(), "has the name") {
+			t.Errorf("a copied folder with %q: %v", name, err)
+		}
+	}
+	for _, mode := range []filemode.FileMode{filemode.Symlink, filemode.Submodule} {
+		if err := copied(mode, "link", blob); err == nil || !strings.Contains(err.Error(), "no regular file") {
+			t.Errorf("a copied folder with mode %s: %v", mode, err)
+		}
+	}
+	if err := copied(filemode.Dir, "gone", strings.Repeat("1", 40)); !errors.Is(err, ErrObjects) {
+		t.Errorf("a copied folder that can't be read whole: %v", err)
+	}
+	for _, p := range []string{".gitignore", ".gitattributes", ".github/workflows/x.yml", "git", "git~", "git~1.txt", "x.git", ".git-blame-ignore-revs", "gitmodules", "a b.txt", ".x", "ä/ß"} {
+		if err := commit(p); err != nil {
+			t.Errorf("%q: %v", p, err)
+		}
 	}
 }

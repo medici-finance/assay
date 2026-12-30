@@ -8,9 +8,12 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/filemode"
@@ -27,7 +30,7 @@ func objects(err error) error { return fmt.Errorf("%w: %w", ErrObjects, err) }
 type TreeChange struct {
 	Path    string
 	Content []byte // a file's new content; its mode stays, and a new file is 100644
-	Object  string // the id of a blob or tree already in this repository, for a NEW path
+	Object  string // the id of a blob or tree already in this repository, for a NEW path; a tree is looked into
 	Delete  bool
 }
 
@@ -56,7 +59,7 @@ func (r *Repo) CommitTree(c TreeCommit) (string, error) {
 	root := &treeEdit{}
 	for _, ch := range c.Changes {
 		if err := root.add(r, ch); err != nil {
-			return fail(fmt.Errorf("%s: %w", ch.Path, err))
+			return fail(fmt.Errorf("%q: %w", ch.Path, err))
 		}
 	}
 	tree, err := r.writeTree(parent.TreeHash, root)
@@ -82,7 +85,7 @@ type treeEdit struct {
 }
 
 func (e *treeEdit) add(r *Repo, ch TreeChange) error {
-	if ch.Path == "" || path.Clean(ch.Path) != ch.Path || path.IsAbs(ch.Path) || strings.ContainsAny(ch.Path, "\x00\\") {
+	if ch.Path == "" || path.Clean(ch.Path) != ch.Path || path.IsAbs(ch.Path) {
 		return errors.New("not a plain relative path")
 	}
 	set := 0
@@ -95,7 +98,7 @@ func (e *treeEdit) add(r *Repo, ch TreeChange) error {
 		return errors.New("a change is content, an object or a deletion")
 	}
 	for _, part := range strings.Split(ch.Path, "/") {
-		if part == ".." || strings.EqualFold(part, ".git") {
+		if !plainName(part) {
 			return errors.New("not a plain relative path")
 		}
 		if e.leaf != nil {
@@ -113,6 +116,49 @@ func (e *treeEdit) add(r *Repo, ch TreeChange) error {
 		return errors.New("is changed twice")
 	}
 	e.leaf = &ch
+	return nil
+}
+
+// gitsOwn matches git's folder and .gitmodules, and the short names that Windows gives them.
+var gitsOwn = regexp.MustCompile(`(?i)^(\.git|git~[0-9]+|\.gitmodules|gitmod~[0-9]+|[gi7eba]{0,6}~[0-9]+)$`)
+
+// plainName is false for a name that Windows or macOS reads as `.`, `..`, git's folder or .gitmodules,
+// which no caller writes. Windows ignores spaces and dots at the end and reads what follows a colon as a
+// stream of the file, macOS ignores characters without a width, and git ends a name at U+FFFE and U+FFFF.
+// Those characters, backslashes, control characters and bytes that are no UTF-8 are refused in every name.
+func plainName(part string) bool {
+	if !utf8.ValidString(part) || strings.ContainsAny(part, `/\`) {
+		return false
+	}
+	if strings.ContainsFunc(part, func(c rune) bool { return unicode.In(c, unicode.Cc, unicode.Cf, unicode.Noncharacter_Code_Point) }) {
+		return false
+	}
+	name, _, _ := strings.Cut(part, ":")
+	name = strings.TrimRight(name, " .")
+	return name != "" && !gitsOwn.MatchString(name)
+}
+
+// plainTree refuses a tree that a change copies when plainName is false for a name in it, or when it holds
+// more than folders and regular files.
+func (r *Repo) plainTree(h plumbing.Hash) error {
+	t, err := r.repo.TreeObject(h)
+	if err != nil {
+		return objects(err)
+	}
+	for _, e := range t.Entries {
+		if !plainName(e.Name) {
+			return fmt.Errorf("the copied folder has the name %q in it", e.Name)
+		}
+		switch e.Mode {
+		case filemode.Regular, filemode.Executable:
+		case filemode.Dir:
+			if err := r.plainTree(e.Hash); err != nil {
+				return err
+			}
+		default:
+			return fmt.Errorf("%q in the copied folder is no regular file", e.Name)
+		}
+	}
 	return nil
 }
 
@@ -168,6 +214,9 @@ func (r *Repo) writeTree(base plumbing.Hash, edit *treeEdit) (plumbing.Hash, err
 			mode := filemode.Regular
 			if o.Type() == plumbing.TreeObject {
 				mode = filemode.Dir
+				if err := r.plainTree(h); err != nil {
+					return plumbing.ZeroHash, fmt.Errorf("%s: %w", name, err)
+				}
 			} else if o.Type() != plumbing.BlobObject {
 				return plumbing.ZeroHash, fmt.Errorf("%s: %s is a %s", name, ch.Object, o.Type())
 			}

@@ -1424,20 +1424,22 @@ attestation of the release workflow, the new programs must start, and then the w
 exchanged in one step: a run that stops earlier leaves the installed release as it was. An older pin
 than the installed release needs `--allow-older`, and so does any other pin when the installed build
 has no place in the release order. One install runs at a time; a second is refused. If a program of
-the installed release is missing or differs, the same command installs the release again. If the
-files match the `MANIFEST.sha256` there, it downloads nothing, checks no signature and says so;
-`make desk-manifest` rewrites that list from whatever is installed, so don't run it to mend a mixed
-directory. git runs as you but without a terminal, so the fetch must work without asking for a
-password. A login shell that closes the descriptors it inherits, as tcsh does, cannot be used: the
-command is refused. After an interrupt the command ends what it started as you before it lets
-another install run. It cannot end a program that left its process group, as `timeout` does; it then
-waits 5 seconds and says that something may still be running. If the commit carries a
-`tools/plugin-sync.sh`, it runs last, as you, with `--repo <checkout> --at <commit>`. sudo drops the
-environment, so `--claude-config-dirs "<dir> ..."` and `--cells-root <dir>` give that script
-`CLAUDE_CONFIG_DIRS` and `CELLS_ROOT`. Exit code 7 says that the release is installed but this sync
-did not finish clean; 5 is a refusal.
+the installed release or the `MANIFEST.sha256` there is missing, differs or has another mode or
+owner than it was placed with, the same command installs the release again. If all files match that
+list, it downloads nothing, checks no signature and says so; `make desk-manifest` rewrites that list
+from whatever is installed, so don't run it to mend a mixed directory. git runs as you but without a
+terminal, so the fetch must work without asking for a password. A login shell that closes the
+descriptors it inherits, as tcsh does, cannot be used: the command is refused. After an interrupt
+the command ends what it started as you before it lets another install run. It cannot end a program
+that left its process group, as `timeout` does; it then waits 5 seconds and says that something may
+still be running. If the commit carries a `tools/plugin-sync.sh`, it runs last, as you, with
+`--repo <checkout> --at <commit>`. sudo drops the environment, so `--claude-config-dirs "<dir> ..."`
+and `--cells-root <dir>` give that script `CLAUDE_CONFIG_DIRS` and `CELLS_ROOT`. Exit code 7 says
+that the release is installed but this sync did not finish clean, which includes a script that ends
+its own process group, as `kill 0` does; 5 is a refusal.
 On macOS, a running `cellctl` desk shows one notification with this command for each newly pinned
-release. A program in the directory that the release does not ship is kept as it is.
+release. A program in the directory that the release does not ship is kept as it is. If it is not a
+plain file that only root can change, the command refuses until you correct or remove it.
 
 #### The first `deskinstall` on a clean host — an open gap
 

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -477,6 +478,27 @@ func TestBuckets(t *testing.T) {
 	parked := func(b *tree.Brief) { b.Title = "parked" }
 	edited := func(b *tree.Brief) { b.Checks = []fact.Check{{ID: "1", Class: "ci", Run: "go test -count=1 ./..."}} }
 	calledPass := func(b *tree.Brief) { b.Events[len(b.Events)-1].Run.Verdict = fact.Pass }
+	calledFail := func(b *tree.Brief) { b.Events[len(b.Events)-1].Run.Verdict = fact.Fail }
+	calledHeld := func(b *tree.Brief) { b.Events[len(b.Events)-1].Run.Verdict = fact.Held }
+	two := fact.Check{ID: "2", Class: "ci", Run: "go vet ./..."}
+	rest := func(b *tree.Brief) { // check 1 passes, and one that only a person answers stays open
+		b.Checks = append(slices.Clone(b.Checks), fact.Check{ID: "9", Class: "human"})
+		ran(1, fact.Held, nil)(b)
+		b.Events[len(b.Events)-1].Run.Checks = []fact.CheckResult{{ID: "1", Hash: b.Checks[0].Hash(), Result: fact.Pass}, {ID: "9", Result: fact.Held}}
+	}
+	gone := fact.Check{ID: "0", Class: "ci", Run: "make"}
+	failedOn := func(id string) func(*tree.Brief) { // and the other checks pass
+		return func(b *tree.Brief) {
+			ran(2, fact.Pass, nil)(b)
+			calledFail(b)
+			for i, c := range b.Checks {
+				if c.ID == id {
+					b.Events[len(b.Events)-1].Run.Checks[i].Result = fact.Fail
+				}
+			}
+		}
+	}
+	textLost := func(b *tree.Brief) { b.Events[len(b.Events)-1].Run.Checks[0].Hash = "" }
 	stopped := ran(1, fact.Held, nil)
 	for _, c := range []struct {
 		name string
@@ -494,7 +516,24 @@ func TestBuckets(t *testing.T) {
 		{"needs a cluster, the rest could not run", fact.Implemented, []func(*tree.Brief){checks(ci, kube), ran(1, fact.Held, nil)}, "environment-blocked|operator|run-check"},
 		{"needs a judge", fact.Implemented, []func(*tree.Brief){checks(judged)}, "desk-actionable|verify-desk|judge"},
 		{"failed with an issue", fact.Implemented, []func(*tree.Brief){checks(ci), ran(1, fact.Fail, blocked("implementation", "o/r#3"))}, "implementer rework|worker|fix"},
-		{"failed, reason unrecorded", fact.Implemented, []func(*tree.Brief){checks(ci), ran(1, fact.Fail, nil)}, "could-not-check|verify-desk|record-blocker"},
+		{"failed, reason unrecorded", fact.Implemented, []func(*tree.Brief){checks(ci), ran(1, fact.Fail, nil)}, "implementer rework|worker|mend-failure"},
+		{"failed, and the blocker is an empty one", fact.Implemented, []func(*tree.Brief){checks(ci), ran(1, fact.Fail, blocked("", "none"))}, "implementer rework|worker|mend-failure"},
+		{"failed, and nobody knows the kind of its issue", fact.Implemented, []func(*tree.Brief){checks(ci), ran(1, fact.Fail, blocked("unknown", "o/r#3"))}, "desk-actionable|verify-desk|judge"},
+		{"failed, and the rest needs a cluster", fact.Implemented, []func(*tree.Brief){checks(ci), ran(1, fact.Fail, nil), checks(ci, kube)}, "implementer rework|worker|mend-failure"},
+		{"failed, and the check was edited since", fact.Implemented, []func(*tree.Brief){checks(ci), ran(1, fact.Fail, nil), edited}, "desk-actionable|verify-desk|repeat-failed-run"},
+		{"failed, and what replaced the check needs a cluster", fact.Implemented, []func(*tree.Brief){checks(ci), ran(1, fact.Fail, nil), checks(kube)}, "environment-blocked|operator|repeat-failed-check"},
+		{"failed, and was held after an edit", fact.Implemented, []func(*tree.Brief){checks(ci), ran(2, fact.Fail, nil), edited, ran(1, fact.Held, nil)}, "environment-blocked|operator|repeat-failed-check"},
+		{"mended, and only a person's check is open", fact.Implemented, []func(*tree.Brief){gate, checks(ci), ran(2, fact.Fail, nil), rest, onHold}, "only a person|driver|lift-hold"},
+		{"failed twice, and only one of them mended", fact.Implemented, []func(*tree.Brief){checks(ci, two), ran(2, fact.Fail, nil), rest}, "implementer rework|worker|mend-failure"},
+		{"passed, then failed in a held run, then mended", fact.Implemented, []func(*tree.Brief){gate, checks(ci), ran(3, fact.Pass, nil), ran(2, fact.Fail, nil), calledHeld, rest}, "implementer rework|worker|satisfy-gate"},
+		{"failed without saying where, and its checks passed in a held run", fact.Implemented, []func(*tree.Brief){gate, checks(ci), ran(3, fact.Pass, nil), calledFail, rest}, "desk-actionable|verify-desk|repeat-failed-run"},
+		{"failed, was replaced, and the rest passed", fact.Implemented, []func(*tree.Brief){gate, checks(gone, ci), failedOn("0"), checks(ci), rest, onHold}, "only a person|driver|lift-hold"},
+		{"failed, was replaced, and the rest did not pass again", fact.Implemented, []func(*tree.Brief){checks(gone, ci), failedOn("0"), checks(ci)}, "desk-actionable|verify-desk|repeat-failed-run"},
+		{"failed, was replaced, and only one of the rest passed", fact.Implemented, []func(*tree.Brief){checks(gone, ci, two), failedOn("0"), checks(ci, two), rest}, "desk-actionable|verify-desk|repeat-failed-run"},
+		{"failed, was replaced, and the rest passed before an edit", fact.Implemented, []func(*tree.Brief){checks(gone, ci), failedOn("0"), checks(ci), rest, edited}, "desk-actionable|verify-desk|repeat-failed-run"},
+		{"failed, was replaced, and nobody knows which text of the rest passed", fact.Implemented, []func(*tree.Brief){checks(gone, ci), failedOn("0"), checks(ci), rest, textLost}, "desk-actionable|verify-desk|repeat-failed-run"},
+		{"failed without saying where, and on hold", fact.Implemented, []func(*tree.Brief){gate, checks(ci), ran(1, fact.Pass, nil), calledFail, onHold}, "desk-actionable|verify-desk|repeat-failed-run"},
+		{"called a pass over a failed check, no blocker", fact.Verified, []func(*tree.Brief){checks(ci), ran(1, fact.Fail, nil), calledPass}, "implementer rework|worker|mend-failure"},
 		{"waits on a person", fact.Implemented, []func(*tree.Brief){checks(ci), ran(1, fact.Fail, blocked("human-action", "o/r#3"))}, "environment-blocked|operator|read-human-action"},
 		{"environment", fact.Implemented, []func(*tree.Brief){checks(ci), ran(1, fact.Fail, blocked("environment", "o/r#3"))}, "environment-blocked|operator|environment"},
 		{"passed at a human gate, not delivered", fact.Implemented, []func(*tree.Brief){gate, checks(ci), ran(1, fact.Pass, nil)}, "implementer rework|worker|satisfy-gate"},
@@ -558,7 +597,11 @@ func TestABlockerStands(t *testing.T) {
 		{"it still fails", "environment|o/r#3|run checks 2 again", []func(*tree.Brief){run(3, f, at, tool, p, f), run(2, p, nil, table), run(1, f, nil, table, p, f)}},
 		{"at a signature, the witness comes after", "environment|o/r#3|run checks 1, 2 again with a witness", []func(*tree.Brief){signed, run(1, p, at, tool, p, p)}},
 		{"a hold that nobody explained", "explain-hold||", []func(*tree.Brief){run(1, h, nil, tool, p, p)}},
-		{"a failure that nobody explained", "explain-failure|2|", []func(*tree.Brief){run(2, p, nil, tool, p, p), run(1, h, nil, tool, p, f)}},
+		{"a failure of the whole run", "repeat-failed-run|1, 2|", []func(*tree.Brief){run(1, f, nil, tool, p, p)}},
+		{"a failure of the whole run, beside a check for a person", "repeat-failed-run|1, 2|", []func(*tree.Brief){run(1, f, nil, tool, p, p), checks(one, two, fact.Check{ID: "9", Class: "human"})}},
+		{"a failure of the whole run, and all is for a person", "repeat-failed-run|9|", []func(*tree.Brief){run(1, f, nil, tool), checks(fact.Check{ID: "9", Class: "human"})}},
+		{"a failure of the run beside a check not run", "repeat-failed-run|2|", []func(*tree.Brief){run(1, f, nil, tool, p)}},
+		{"a failure that nobody explained", "mend-failure|2|", []func(*tree.Brief){run(2, p, nil, tool, p, p), run(1, h, nil, tool, p, f)}},
 	} {
 		w := Build(world(stream("a", "P1", brief("a/01", fact.Implemented, 1, append([]func(*tree.Brief){checks(one, two)}, c.with...)...))), Options{}).Waiting[0]
 		if got := w.Act.Kind + "|" + w.Act.Ref + "|" + w.Act.Then; got != c.want {
@@ -1137,6 +1180,73 @@ func TestOpenRemarksAreInTheNextStep(t *testing.T) {
 	}
 }
 
+// Only what cannot be read is could-not-check. A failure that was read stays one beside it.
+func TestWhatCannotBeRead(t *testing.T) {
+	c := checks(fact.Check{ID: "7", Class: "ci", Run: "x"})
+	x := world(stream("a", "P1", brief("a/01", fact.Implemented, 1, c), brief("a/02", fact.Implemented, 1, c, ran(1, fact.Fail, nil)),
+		brief("a/03", fact.Verified, 1, c, ran(1, fact.Pass, nil)), brief("a/04", fact.Implemented, 1, c, ran(1, fact.Fail, nil)), brief("a/05", fact.Implemented, 1, c)))
+	for _, n := range []string{"01", "02", "03"} {
+		x.Gaps = append(x.Gaps, tree.Gap{Path: path.Dir(x.ByID[fact.ID("a/"+n)].Path) + "/records/" + n + "/r.json", Why: "not JSON", Blocks: true})
+	}
+	b := Build(x, Options{})
+	got := map[fact.ID]string{}
+	for _, w := range b.Waiting {
+		got[w.ID] = fmt.Sprintf("%s|%s|%s|%v", w.Bucket, w.Act.Kind, w.Act.Ref, strings.Contains(w.Act.String(), "r.json could not be read: not JSON"))
+	}
+	const unread = "could-not-check|mend-record|"
+	for id, want := range map[fact.ID]string{"a/02": "implementer rework|mend-failure|7|true", "a/04": "implementer rework|mend-failure|7|false", "a/05": "runner-pending|verify-run||false"} {
+		if got[id] != want {
+			t.Errorf("%s: %s, want %s", id, got[id], want)
+		}
+	}
+	for _, id := range []fact.ID{"a/01", "a/03"} {
+		if !strings.HasPrefix(got[id], unread) || !strings.HasSuffix(got[id], "|true") {
+			t.Errorf("%s: %s, want %s", id, got[id], unread)
+		}
+	}
+	if b.Debt.Desk != 2 {
+		t.Errorf("the desk owes %d, want the two that cannot be read", b.Debt.Desk)
+	}
+}
+
+// What the reviewer owes does not hide that a check failed or that a record cannot be read.
+func TestAReviewDoesNotHideAFailure(t *testing.T) {
+	one, two := fact.Check{ID: "1", Class: "ci", Run: "a"}, fact.Check{ID: "2", Class: "ci", Run: "b"}
+	why := &fact.Blocker{Kind: "implementation", Ref: "o/r#3"}
+	word, gap := gate.Reason{Code: "needs-review", Owner: "reviewer", Result: fact.Held}, gate.Reason{Code: "unreadable", Owner: "author", Detail: "it", Result: fact.Unknown}
+	partly := func(b *tree.Brief) { // the later run answers check 1 alone
+		ran(0, fact.Pass, nil)(b)
+		b.Events[len(b.Events)-1].Run.Checks = b.Events[len(b.Events)-1].Run.Checks[:1]
+	}
+	for _, c := range []struct {
+		want string
+		with func(*tree.Brief)
+		why  []gate.Reason
+	}{
+		{actGate, ran(1, fact.Pass, nil), []gate.Reason{word}},
+		{actMend, func(b *tree.Brief) { ran(1, fact.Fail, nil)(b); partly(b) }, []gate.Reason{word}},
+		{actRead, ran(1, fact.Pass, nil), []gate.Reason{word, gap}},
+		{actFix, ran(1, fact.Fail, why), []gate.Reason{word, gap}},
+		{actGate, ran(1, fact.Pass, nil), []gate.Reason{word, {Code: "unreadable", Owner: "operator", Detail: "an entry", Result: fact.Unknown}}}, // which is not the brief
+	} {
+		br := brief("a/01", fact.Verified, 3, checks(one, two), c.with)
+		br.State = fact.Reduce(br.Checks, br.Events)
+		_, _, act := bucketOf(says{before: c.why}, world(stream("a", "P1", br)), br, nil)
+		if beside := act.Kind != actRead && slices.Contains(c.why, gap); act.Kind != c.want || strings.HasPrefix(act.Then, "mend the record") != beside {
+			t.Errorf("%s, then %q; want %s", act.Kind, act.Then, c.want)
+		}
+	}
+}
+
+// The row of the table counts, not what the run calls itself.
+func TestAPassOverAFailedCheckIsShownBesideTheSignOff(t *testing.T) {
+	b := Build(world(stream("a", "P1", brief("a/01", fact.Done, 1, checks(fact.Check{ID: "7", Class: "ci", Run: "x"}), ran(1, fact.Fail, nil),
+		func(b *tree.Brief) { b.Events[len(b.Events)-1].Run.Verdict = fact.Pass }))), Options{})
+	if a := b.Decisions[0].Against; a == nil || a.Verdict != fact.Fail || b.Decisions[0].brief.State.Status != fact.Done {
+		t.Errorf("%+v", a)
+	}
+}
+
 func TestASignOffStandsBesideTheRunAgainstIt(t *testing.T) {
 	c := checks(fact.Check{ID: "7", Class: "ci", Run: "x"})
 	b := Build(world(stream("a", "P1", brief("a/01", fact.Done, 1, c, ran(1, fact.Fail, nil)), brief("a/02", fact.Verified, 1, c, ran(1, fact.Held, nil)),
@@ -1224,7 +1334,7 @@ func TestOnlyAPassThatCounts(t *testing.T) {
 	}{
 		"a pass":                         {[]func(*tree.Brief){signed, by("ann", fact.Pass, 1)}, "", "next-flip"},
 		"its author's pass":              {[]func(*tree.Brief){signed, by("author", fact.Pass, 1)}, "depends:fail", "run-unanswered"},
-		"its author's, after a failure":  {[]func(*tree.Brief){signed, by("ann", fact.Fail, 2), by("author", fact.Pass, 1)}, "depends:fail", "record-blocker"},
+		"its author's, after a failure":  {[]func(*tree.Brief){signed, by("ann", fact.Fail, 2), by("author", fact.Pass, 1)}, "depends:fail", "mend-failure"},
 		"a pass by whom is not known":    {[]func(*tree.Brief){signed, by("somebody", fact.Pass, 1)}, "depends:unknown", "next-flip"},
 		"handed over on a pass":          {[]func(*tree.Brief){handed, landed, by("ann", fact.Pass, 1)}, "", "next-flip"},
 		"handed over on its author's":    {[]func(*tree.Brief){handed, landed, by("author", fact.Pass, 1)}, "handoff:fail", "verify-run"},

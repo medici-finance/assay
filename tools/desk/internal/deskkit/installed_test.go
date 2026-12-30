@@ -3,6 +3,7 @@
 package deskkit
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -62,5 +63,51 @@ func TestInstalledHelperLookup(t *testing.T) {
 	env := DeskChildEnv([]string{"PATH=.", "ENV=test", "DESK_LOOP=worker-desk"})
 	if strings.Join(env, "\n") != "PATH="+DeskPath+"\nDESK_LOOP=worker-desk" {
 		t.Fatalf("unexpected environment %v", env)
+	}
+}
+
+// A refusal names the folder and what is wrong there, not PATH.
+func TestInstalledRefusalSaysWhy(t *testing.T) {
+	_, err := InstalledTool("no-such-tool")
+	if err == nil || !strings.Contains(err.Error(), "starts only from /opt/desk-tools/bin") {
+		t.Errorf("%v", err)
+	}
+	fine := func(string) error { return nil }
+	root := t.TempDir()
+	bin := filepath.Join(root, "bin")
+	if err := os.Mkdir(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"tool", "open"} {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte("x"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := errors.Join(os.Chmod(filepath.Join(bin, "open"), 0o775), os.Symlink(bin, filepath.Join(root, "linked")),
+		os.Symlink(filepath.Join(bin, "tool"), filepath.Join(bin, "link"))); err != nil {
+		t.Fatal(err)
+	}
+	other := func(p string) error {
+		if p == bin {
+			return hotfixOwnedByNS(uint32(os.Getuid())+1, func(string) ([]byte, error) { return []byte("0 0 4294967295\n"), nil }, "linux")(p)
+		}
+		return nil
+	}
+	for _, tc := range []struct {
+		path  string
+		owner HotfixOwnerCheck
+		want  string // "" for a tool that is fine
+	}{
+		{"bin/tool", fine, ""},
+		{"bin/none", fine, "no such file"},
+		{"bin/link", fine, "bin/link is a link"},
+		{"bin/open", fine, "bin/open is group- or world-writable (0775)"},
+		{"linked/tool", fine, "linked is a link"},
+		{"bin/tool", other, "bin is owned by uid"},
+	} {
+		_, err := checkedFile(filepath.Join(root, tc.path), true, tc.owner)
+		if (err == nil) != (tc.want == "") || err != nil && !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: %v, want %q", tc.path, err, tc.want)
+		}
 	}
 }

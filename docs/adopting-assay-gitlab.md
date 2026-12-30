@@ -343,6 +343,12 @@ https://gitlab.example.com/api/v4   # self-hosted
 https://gitlab.com/api/v4           # gitlab.com SaaS
 ```
 
+Use the server's external URL, the one that it gives in its own links, not an internal name or
+address of the same server. The tools compare the two when they read which issues a merge request
+closes. When they differ, those issues count as unread, so the tools can't tell whether a
+[standing order](../tools/desk/README.md#deskboard-orders--the-drivers-standing-orders) holds one of them. While an order holds any issue or pull request, a merge then waits for a person, but
+a dispatch goes on: `deskdispatch --pr` only prints that they can't be read.
+
 It is a plain **environment variable**, read directly from the process environment at call
 time (`os.Getenv("GITLAB_API_BASE")`) — never a `roster.env` key. `roster.env` only recognises
 a fixed, namespaced allowlist of keys (`ASSAY_*`); an unrecognised key in that namespace fails

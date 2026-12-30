@@ -1,0 +1,221 @@
+{
+  "test": "go test ./cmd/cellctl -run 'TestSessionRoots|TestDeskLeavesWhyItDied|TestDeskDryRunLeavesNothing|TestLaunchDeath|TestLaunchDied|TestUpShowsWhyALaunchDied|TestUpForgetsAnEarlierDeath|TestStorageRefusalIsLeft' -count=1 -timeout=300s",
+  "control": {
+    "name": "CONTROL: a lost tree is never made again",
+    "file": "cmd/cellctl/sessionroots.go",
+    "old": "force, err := r.lostTree(sha)",
+    "new": "force, err := []string(nil), error(nil)"
+  },
+  "mutations": [
+    {
+      "name": "a tree locked by somebody else is replaced",
+      "file": "cmd/cellctl/sessionroots.go",
+      "old": "if w.Locked && (r.LockReason == \"\" || w.LockReason != r.LockReason) {",
+      "new": "if w.Locked && false {"
+    },
+    {
+      "name": "a lock without a reason passes for cellctl's own",
+      "file": "cmd/cellctl/sessionroots.go",
+      "old": "if w.Locked && (r.LockReason == \"\" || w.LockReason != r.LockReason) {",
+      "new": "if w.Locked && w.LockReason != \"\" && w.LockReason != r.LockReason {"
+    },
+    {
+      "name": "another cell's lock passes for this cell's",
+      "file": "cmd/cellctl/sessionroots.go",
+      "old": "|| w.LockReason != r.LockReason) {",
+      "new": "|| !strings.HasPrefix(w.LockReason, \"cellctl \")) {"
+    },
+    {
+      "name": "a lost tree's local commit is thrown away",
+      "file": "cmd/cellctl/sessionroots.go",
+      "old": "repo.IsAncestor(head, sha); err != nil || !ok {",
+      "new": "repo.IsAncestor(head, sha); false && (err != nil || !ok) {"
+    },
+    {
+      "name": "a lost tree under cellctl's own lock is not made again",
+      "file": "cmd/cellctl/sessionroots.go",
+      "old": "return []string{\"--force\", \"--force\"}, nil",
+      "new": "return []string{\"--force\"}, nil"
+    },
+    {
+      "name": "a lost tree without a lock is not made again",
+      "file": "cmd/cellctl/sessionroots.go",
+      "old": "\t\treturn []string{\"--force\"}, nil",
+      "new": "\t\treturn nil, nil"
+    },
+    {
+      "name": "a lost tree is not found through a link",
+      "file": "cmd/cellctl/sessionroots.go",
+      "old": "at = filepath.Join(dir, filepath.Base(r.WT))",
+      "new": "_ = dir"
+    },
+    {
+      "name": "worktree records that cannot be read count as none",
+      "file": "cmd/cellctl/sessionroots.go",
+      "old": "\tif err != nil {\n\t\treturn nil, fmt.Errorf(\"%s is missing, and the worktrees of",
+      "new": "\tif false {\n\t\treturn nil, fmt.Errorf(\"%s is missing, and the worktrees of"
+    },
+    {
+      "name": "a lost tree's branch is not looked at",
+      "file": "cmd/cellctl/sessionroots.go",
+      "old": "if w.Branch != \"\" {",
+      "new": "if false && w.Branch != \"\" {"
+    },
+    {
+      "name": "a lost tree whose commit is not known is made again",
+      "file": "cmd/cellctl/sessionroots.go",
+      "old": "\t\tif head == \"\" {\n\t\t\treturn nil,",
+      "new": "\t\tif head == \"\" {\n\t\t\treturn []string{\"--force\", \"--force\"}, nil\n\t\t}\n\t\tif head == \"\" {\n\t\t\treturn nil,"
+    },
+    {
+      "name": "a lost tree on a branch that is gone is made again",
+      "file": "cmd/cellctl/sessionroots.go",
+      "old": "\t\t\tif err != nil {\n\t\t\t\treturn nil, fmt.Errorf(\"%s is missing, and %s, which",
+      "new": "\t\t\tif err != nil {\n\t\t\t\treturn []string{\"--force\", \"--force\"}, nil\n\t\t\t}\n\t\t\tif err != nil {\n\t\t\t\treturn nil, fmt.Errorf(\"%s is missing, and %s, which"
+    },
+    {
+      "name": "a tree made again is left unlocked",
+      "file": "cmd/cellctl/sessionroots.go",
+      "old": "\t\tr.lock()\n\t\tif err := r.wire()",
+      "new": "\t\tif err := r.wire()"
+    },
+    {
+      "name": "an exit after the role child started counts as a launch that died",
+      "file": "cmd/cellctl/launch_death.go",
+      "old": "!c.roleChildStarted && ",
+      "new": "(true || !c.roleChildStarted) && "
+    },
+    {
+      "name": "a clean exit counts as a launch that died",
+      "file": "cmd/cellctl/launch_death.go",
+      "old": "ec.code != 0 && ",
+      "new": "(true || ec.code != 0) && "
+    },
+    {
+      "name": "a launch's exit is swallowed",
+      "file": "cmd/cellctl/launch_death.go",
+      "old": "\tpanic(r)\n",
+      "new": "\t_ = r\n"
+    },
+    {
+      "name": "the role lease is let go before the reason is written",
+      "file": "cmd/cellctl/desk.go",
+      "old": "\t\tdefer c.noteLaunchDeath(role) // before the lease is let go\n",
+      "new": ""
+    },
+    {
+      "name": "a launch that dies before it has the lease leaves nothing",
+      "file": "cmd/cellctl/desk.go",
+      "old": "\tif c.houseMechanics() && c.Env.Get(\"DRY_RUN\") != \"1\" {\n",
+      "new": "\tif false {\n"
+    },
+    {
+      "name": "a dry run leaves a record",
+      "file": "cmd/cellctl/desk.go",
+      "old": "c.houseMechanics() && c.Env.Get(\"DRY_RUN\") != \"1\"",
+      "new": "c.houseMechanics()"
+    },
+    {
+      "name": "a credential goes into the record",
+      "file": "cmd/cellctl/launch_death.go",
+      "old": "firstOutLine(deskkit.Scrub(s))",
+      "new": "firstOutLine(deskkit.StripControl(s))"
+    },
+    {
+      "name": "C1 and bidi characters stay in the record",
+      "file": "cmd/cellctl/launch_death.go",
+      "old": "case r == '\\n' || strconv.IsGraphic(r):",
+      "new": "case r == '\\n' || strconv.IsGraphic(r) || r > 0x7f:"
+    },
+    {
+      "name": "the refusal of a lost tree prints what git's record holds as it is",
+      "file": "cmd/cellctl/sessionroots.go",
+      "old": "errors.New(graphicText(err.Error()))",
+      "new": "err"
+    },
+    {
+      "name": "a refusal shows C1 and bidi characters as they are",
+      "file": "cmd/cellctl/launch_death.go",
+      "old": "|| !strconv.IsGraphic(r) {",
+      "new": "|| r < 0x20 {"
+    },
+    {
+      "name": "the error line has no bound",
+      "file": "cmd/cellctl/launch_death.go",
+      "old": "if len(s) <= launchDeathText {",
+      "new": "if true || len(s) <= launchDeathText {"
+    },
+    {
+      "name": "the cut splits a character",
+      "file": "cmd/cellctl/launch_death.go",
+      "old": "for !utf8.RuneStart(s[cut]) {",
+      "new": "for false && !utf8.RuneStart(s[cut]) {"
+    },
+    {
+      "name": "an earlier launch's reason is shown",
+      "file": "cmd/cellctl/launch_death.go",
+      "old": " || d.At.Before(since)",
+      "new": ""
+    },
+    {
+      "name": "another role's reason is shown",
+      "file": "cmd/cellctl/launch_death.go",
+      "old": " || d.Role != role",
+      "new": ""
+    },
+    {
+      "name": "an oversized record is read",
+      "file": "cmd/cellctl/launch_death.go",
+      "old": " || len(b) > launchDeathFile",
+      "new": ""
+    },
+    {
+      "name": "a linked record is followed",
+      "file": "cmd/cellctl/launch_death.go",
+      "old": "!st.Mode().IsRegular()",
+      "new": "false && !st.Mode().IsRegular()"
+    },
+    {
+      "name": "a record read back is not redacted again",
+      "file": "cmd/cellctl/launch_death.go",
+      "old": "return oneErrorLine(d.Line)",
+      "new": "return d.Line"
+    },
+    {
+      "name": "the record of an earlier launch stays when a window opens",
+      "file": "cmd/cellctl/up_converge.go",
+      "old": "\t\t\tc.clearLaunchDeath(p.Role)\n",
+      "new": ""
+    },
+    {
+      "name": "up does not show why the launch died",
+      "file": "cmd/cellctl/up_converge.go",
+      "old": "line != \"\" {\n\t\t\treturn",
+      "new": "false && line != \"\" {\n\t\t\treturn"
+    },
+    {
+      "name": "die keeps its message to the window",
+      "file": "cmd/cellctl/main.go",
+      "old": "exitCode{code: 3, why: why}",
+      "new": "exitCode{code: 3}"
+    },
+    {
+      "name": "a storage refusal keeps its message to the window",
+      "file": "cmd/cellctl/main.go",
+      "old": "exitCode{code: code, why: err.Error()}",
+      "new": "exitCode{code: code}"
+    },
+    {
+      "name": "a desk refused for storage leaves no reason",
+      "file": "cmd/cellctl/launch.go",
+      "old": "\t\texitBecause(6, err)",
+      "new": "\t\tfmt.Fprintln(os.Stderr, err)\n\t\texitWith(6)"
+    },
+    {
+      "name": "up waits out the lease wait on a launch that said it was over",
+      "file": "cmd/cellctl/up_converge.go",
+      "old": "line := c.launchDied(role, since); line != \"\" {",
+      "new": "line := c.launchDied(role, since); line != \"\" && sawLease && time.Now().After(deadline) {"
+    }
+  ]
+}

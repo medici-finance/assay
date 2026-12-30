@@ -71,6 +71,9 @@ func (c *Call) signOff(t *tree.Tree, rule string) *intake.SignOff {
 		}
 		for _, x := range said {
 			if strconv.FormatInt(x.ID, 10) == id {
+				if x.Internal {
+					return &intake.SignOff{Missing: "the comment is an internal one, which only members of the project can read"}
+				}
 				return &intake.SignOff{By: x.Author, Body: x.Body, Edited: x.Edited}
 			}
 		}

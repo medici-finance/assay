@@ -208,7 +208,7 @@ func landBatch(fg deskkit.Forge, fr deskkit.ForgeRepo, repoSlug, owner, name str
 	var blocks []string
 	for i, l := range runs {
 		blocks = append(blocks, fmt.Sprintf("%s — brief %s: %s, %d checks\n%s", l.target, l.event.Brief,
-			runVerdictWords[l.event.Run.Verdict], len(l.event.Run.Checks), l.ac.attestationRecord()))
+			runWord(l.event.Run.Outcome()), len(l.event.Run.Checks), l.ac.attestationRecord()))
 		if i > 0 {
 			in.Companions = append(in.Companions, deskkit.CompanionFile{File: l.target, Content: l.raw})
 		}

@@ -42,11 +42,11 @@ func TestOutcomeForgeRecipes(t *testing.T) {
 				permitted = strings.Contains(line, " --acceptance-forge")
 			}
 		}
-		if permitted != (forge == deskkit.ForgeGitHub) {
+		if permitted != (forge != "") {
 			t.Errorf("forge %q: explicit approval recipe permission=%v", forge, permitted)
 		}
-		if paired := strings.Contains(out.String(), "--flip-verified"); paired != permitted {
-			t.Errorf("forge %q: paired flip recipe=%v, want %v", forge, paired, permitted)
+		if paired := strings.Contains(out.String(), "--flip-verified"); paired != (forge == deskkit.ForgeGitHub) {
+			t.Errorf("forge %q: paired flip recipe=%v", forge, paired)
 		}
 	}
 }
@@ -59,7 +59,7 @@ func TestVerifierForgeRecipes(t *testing.T) {
 		permission bool
 	}{
 		{"github", "github.com", deskkit.ExitOK, true},
-		{"gitlab", "gitlab.com", deskkit.ExitOK, false},
+		{"gitlab", "gitlab.com", deskkit.ExitOK, true},
 		{"unknown", "unmapped.invalid", deskkit.ExitUnverifiable, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

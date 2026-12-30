@@ -125,6 +125,8 @@ func newHub(t *testing.T, git *gittest.Fixture) *hub {
 				h.pull["draft"], h.pull["mergeable_state"] = false, h.state
 			case strings.Contains(q, "convertPullRequestToDraft"):
 				h.pull["draft"] = true
+			case strings.Contains(q, "restrictsPushes"):
+				out = map[string]any{"data": map[string]any{}}
 			case strings.Contains(q, "reviewDecision"):
 				of := h.pull["head"].(map[string]any)["sha"]
 				out = map[string]any{"data": map[string]any{"repository": map[string]any{"pullRequest": map[string]any{
@@ -682,29 +684,47 @@ func (r *round) approved(t *testing.T) string {
 	return head
 }
 
-// What comes in while the train reads the checks counts too.
+// A review, a dismissal or a push that comes in while the train looks counts too, whichever read it comes
+// with. Not seen are a push that comes with the very last look at the reviews, and a `Hold-until:` line or a
+// red check that comes after its own last read. What merges asks for the head and the checks again.
 func TestFollowSeesWhatComesMeanwhile(t *testing.T) {
+	state := func(i int, state string) func(*round, string) {
+		return func(r *round, _ string) { r.reviews[i].(map[string]any)["state"] = state }
+	}
 	for name, come := range map[string]func(r *round, head string){
 		"an objection": func(r *round, head string) {
 			r.reviews = append(r.reviews, review("reviewer[bot]", "CHANGES_REQUESTED", head, ""))
 		},
+		"a dismissal":                        state(0, "DISMISSED"),
+		"a dismissal of the security review": state(1, "DISMISSED"),
 		"a push": func(r *round, _ string) {
 			git(t, r.git, "checkout", "-q", repin.Branch)
 			put(t, r.git, "of somebody", map[string]string{"more": "x\n"})
 			git(t, r.git, "checkout", "-q", "main")
 		},
 	} {
-		r := newRound(t)
-		head, came := r.approved(t), false
-		r.read = func(path string) bool {
-			if strings.HasSuffix(path, "/"+head+"/check-runs") && !came {
-				came = true
-				come(r, head)
+		for n, more := 0, true; more; n++ {
+			r := newRound(t)
+			head := r.approved(t)
+			i, looks, came := 0, 0, ""
+			r.read = func(path string) bool {
+				if strings.HasSuffix(path, "/reviews") {
+					looks++
+				}
+				if i++; i == n+1 && r.pull["draft"] == true && (name != "a push" || looks < 2) {
+					came = path
+					come(r, head)
+				}
+				return false
 			}
-			return false
-		}
-		if r.run(t); !came || r.pull["draft"] != true {
-			t.Errorf("%s (%v) came unseen: draft %v", name, came, r.pull["draft"])
+			r.run(t)
+			if more = came != ""; !more {
+				if n < 8 {
+					t.Errorf("%s came with only %d reads", name, n)
+				}
+			} else if r.pull["draft"] != true {
+				t.Errorf("%s came unseen with read %d, of %s", name, n, came)
+			}
 		}
 	}
 }

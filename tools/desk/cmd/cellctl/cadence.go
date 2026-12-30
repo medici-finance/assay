@@ -152,6 +152,7 @@ func (c *Cell) childStarted(scratch *scratchLaunch) func(int) error {
 // recordRoleChild is diagnostic evidence only: a failed write leaves the holder
 // reading as current or unknown, never as stale, so it is safe to ignore.
 func (c *Cell) recordRoleChild(pid int) {
+	c.roleChildStarted = c.roleChildStarted || pid > 0
 	if c.cadenceLease != nil {
 		_ = c.cadenceLease.RecordChild(pid)
 	}

@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/medici-finance/assay/forgeread"
 	"github.com/medici-finance/assay/statusgen/board"
 	"github.com/medici-finance/assay/statusgen/child"
 	"github.com/medici-finance/assay/statusgen/fact"
@@ -215,39 +216,40 @@ func (c *Call) heads(root string) *tree.Forge {
 	f := &tree.Forge{At: time.Now().UTC(), Missing: map[string]string{"prs": tree.NotAsked, "issues": tree.NotAsked, "cards": tree.NotAsked, tree.BranchPRs: tree.NotAsked}}
 	var err error
 	if c.Claims || c.env("DESK_LOOP") != "" {
-		err = c.roleHeads(root, f)
+		f.Branches, f.Tips, err = c.roleHeads(root)
 	} else {
 		var out string
 		out, err = c.git(root, "ls-remote", "--heads", "origin")
-		f.Branches, f.Tips = tree.Read[string](), map[string]string{}
+		f.Branches, f.Tips = tree.Read[string](), tree.Read[tree.Tip]()
 		for l := range strings.Lines(out) {
-			if at, name, ok := strings.Cut(strings.TrimSpace(l), "refs/heads/"); ok {
+			if tip, name, ok := strings.Cut(strings.TrimSpace(l), "refs/heads/"); ok {
 				f.Branches.Add(name)
-				f.Tips[name] = strings.TrimSpace(at)
+				f.Tips.Add(tree.Tip{Branch: name, SHA: strings.TrimSpace(tip)})
 			}
 		}
 	}
 	if err != nil {
-		f.Branches, f.Tips = tree.List[string]{}, nil
+		f.Branches, f.Tips = tree.List[string]{}, tree.List[tree.Tip]{}
 		f.Missing["branches"] = err.Error()
 	}
 	return f
 }
 
 // roleHeads asks the desk's own transport, which reads with the role's credential.
-func (c *Call) roleHeads(root string, f *tree.Forge) error {
+func (c *Call) roleHeads(root string) (names tree.List[string], tips tree.List[tree.Tip], err error) {
 	repo := c.Repo
 	if repo == "" {
-		var err error
 		if repo, err = tree.Origin(c.Ctx, root); err != nil {
-			return err
+			return names, tips, err
 		}
 	}
 	out, err := c.deskgit(root, "heads", "--repo", repo)
 	if err != nil {
-		return err
+		return names, tips, err
 	}
-	return forge.Heads(f, []byte(out), repo)
+	env, err := forgeread.ParseHeadsEnvelope([]byte(out), repo)
+	names, tips = forge.Heads(env)
+	return names, tips, err
 }
 
 func (c *Call) git(root string, args ...string) (string, error) {

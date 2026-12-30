@@ -6,6 +6,7 @@ import (
 	"os"
 	"sort"
 
+	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/medici-finance/assay/forgeread"
 	"github.com/medici-finance/assay/gitcore"
 	"github.com/medici-finance/assay/tools/desk/internal/cli"
@@ -57,15 +58,17 @@ func cmdHeads(args []string) (err error) {
 	if err != nil {
 		return deskkit.Unverifiable("cannot read complete origin heads", err)
 	}
-	heads, commits := []string{}, map[string]string{}
+	heads, tips := []string{}, map[string]string{}
 	for _, ref := range refs {
 		if ref.Name().IsBranch() {
 			heads = append(heads, ref.Name().String())
-			commits[ref.Name().String()] = ref.Hash().String()
+			if ref.Type() == plumbing.HashReference {
+				tips[ref.Name().String()] = ref.Hash().String()
+			}
 		}
 	}
 	sort.Strings(heads)
-	if err := json.NewEncoder(os.Stdout).Encode(forgeread.HeadsEnvelope{Schema: forgeread.EnvelopeSchema, Repo: repo, Complete: true, Heads: heads, Commits: commits}); err != nil {
+	if err := json.NewEncoder(os.Stdout).Encode(forgeread.HeadsEnvelope{Schema: forgeread.EnvelopeSchema, Repo: repo, Complete: true, Heads: heads, Tips: tips}); err != nil {
 		return fmt.Errorf("cannot emit heads: %w", err)
 	}
 	ac.repo = repo

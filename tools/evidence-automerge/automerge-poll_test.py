@@ -903,10 +903,12 @@ class CleanMergeTests(unittest.TestCase):
             docs, orders = ("repos/example/project/contents/docs" + more + "?ref=main" for more in ("", "/orders"))
             self.contents = {docs: [{"name": "orders"}], orders: [{"name": "ended.md"}]}
             reader, log = tmp / "orders-check", tmp / "log"
-            for code, want, writes in ((0, 0, 1), (5, 0, 0), (6, 1, 0)):
-                with self.subTest(code=code):
+            free = "free: example/project#1"
+            for code, said, want, writes in ((0, free, 0, 1), (5, "held", 0, 0), (6, "no list", 1, 0),
+                                             (0, "", 1, 0), (0, "free: example/project#2", 1, 0), (6, free, 1, 0)):
+                with self.subTest(code=code, said=said):
                     self.calls.clear()
-                    reader.write_text("#!/bin/sh\necho \"$* ${GH_TOKEN-none} $(git log -1 --format=%s origin/main)\" >> " + str(log) + "\nexit " + str(code) + "\n")
+                    reader.write_text("#!/bin/sh\necho \"$* ${GH_TOKEN-none} $(git log -1 --format=%s origin/main)\" >> " + str(log) + "\necho '" + said + "'\nexit " + str(code) + "\n")
                     reader.chmod(0o700)
                     with patch.dict(os.environ, ORDERS_CHECK=str(reader), CHECK_ROOT=str(tmp / "clone"), GH_TOKEN="app"):
                         self.assertEqual(self.run_merge(), want)
@@ -914,7 +916,7 @@ class CleanMergeTests(unittest.TestCase):
             first = log.read_text().splitlines()[0]
             self.assertEqual(first, "--root " + str((tmp / "clone").resolve()) + " example/project#1 none two")
             shutil.rmtree(tmp / "up")
-            reader.write_text("#!/bin/sh\nexit 0\n")
+            reader.write_text("#!/bin/sh\necho '" + free + "'\n")
             self.calls.clear()
             with patch.dict(os.environ, ORDERS_CHECK=str(reader), CHECK_ROOT=str(tmp / "clone")):
                 self.assertEqual(self.run_merge(), 1)

@@ -115,16 +115,16 @@ func TestVerdict(t *testing.T) {
 	}{
 		"none":                                  {nil, 0, "unknown "},
 		"a pass":                                {[]run{{1, p, "", "", "pp"}}, 0, "pass "},
-		"a pass over a failed check":            {[]run{{1, p, "", "", "pf"}}, 0, "unknown "},
+		"a pass over a failed check":            {[]run{{1, p, "", "", "pf"}}, 0, "fail "},
 		"a failure":                             {[]run{{1, f, "", "", "pf"}}, 0, "fail "},
 		"a pass, then a hold":                   {[]run{{2, p, "", "", "pp"}, {1, h, "", "", "hh"}}, 0, "pass "},
-		"a pass, then a hold with a failure":    {[]run{{2, p, "", "", "pp"}, {1, h, "", "", "hf"}}, 0, "unknown "},
+		"a pass, then a hold with a failure":    {[]run{{2, p, "", "", "pp"}, {1, h, "", "", "hf"}}, 0, "fail "},
 		"a failure, then a hold with a failure": {[]run{{2, f, "", "", "pp"}, {1, h, "", "", "hf"}}, 0, "fail "},
 		"a blocker":                             {[]run{{1, h, "x", "", "ph"}}, 0, "unknown x"},
 		"moved on after it":                     {[]run{{2, h, "x", "", "ph"}}, 1, "unknown "},
 		"moved on before it":                    {[]run{{1, h, "x", "", "ph"}}, 2, "unknown x"},
 		"its check passed":                      {[]run{{2, h, "x", "", "ph"}, {1, h, "", "", "up"}}, 0, "unknown "},
-		"its check passed and failed again":     {[]run{{3, h, "x", "", "ph"}, {2, h, "", "", "up"}, {1, h, "", "", "uf"}}, 0, "unknown x"},
+		"its check passed and failed again":     {[]run{{3, h, "x", "", "ph"}, {2, h, "", "", "up"}, {1, h, "", "", "uf"}}, 0, "fail x"},
 		"its check had passed before":           {[]run{{3, h, "", "", "pp"}, {2, h, "x", "", "p"}, {1, h, "", "", "pp"}}, 0, "unknown x"},
 		"it named one, the other never passed":  {[]run{{2, h, "x", "", "h"}, {1, h, "", "", "p"}}, 0, "unknown "},
 		"a pass that stops, one check open":     {[]run{{2, p, "x", "", "pu"}, {1, h, "", "", "pp"}}, 0, "pass x"},
@@ -237,6 +237,58 @@ func TestBranchNames(t *testing.T) {
 		}
 		if got != want {
 			t.Errorf("%s claims %q, want %q", name, got, want)
+		}
+	}
+}
+
+// A branch that only stayed behind after its pull request holds nothing back. Where anything of that is
+// not known, it still does.
+func TestMergedBranchHoldsNothing(t *testing.T) {
+	const branch, tip, merge = "feat/a-01", "1111", "2222"
+	bot := fact.Actor{Login: "worker-bot", UID: 21, Kind: "human"} // what GitLab says of it
+	type list = []tree.BranchPR
+	for name, c := range map[string]struct {
+		with  func(w *tree.Tree, p *tree.BranchPR) list // the other pull requests
+		claim bool
+	}{
+		"merged": {func(*tree.Tree, *tree.BranchPR) list { return nil }, false},
+		"merged without a commit": {func(w *tree.Tree, p *tree.BranchPR) list {
+			p.Merge, w.Git.ByHash = "", map[string]*tree.Commit{tip: {}}
+			return nil
+		}, false},
+		"pushed to since": {func(w *tree.Tree, _ *tree.BranchPR) list {
+			w.Forge.Tips = tree.Read(tree.Tip{Branch: branch, SHA: "3333"})
+			return nil
+		}, true},
+		"where it stands is not known":      {func(w *tree.Tree, _ *tree.BranchPR) list { w.Forge.Tips = tree.List[tree.Tip]{}; return nil }, true},
+		"its head is not known":             {func(_ *tree.Tree, p *tree.BranchPR) list { p.Commit = ""; return nil }, true},
+		"merged somewhere else":             {func(w *tree.Tree, _ *tree.BranchPR) list { w.Git.ByHash = nil; return nil }, true},
+		"no history was read":               {func(w *tree.Tree, _ *tree.BranchPR) list { w.Git = nil; return nil }, true},
+		"open":                              {func(_ *tree.Tree, p *tree.BranchPR) list { p.State, p.Merge = "OPEN", ""; return nil }, true},
+		"closed without a merge":            {func(_ *tree.Tree, p *tree.BranchPR) list { p.State, p.Merge = "CLOSED", ""; return nil }, false},
+		"closed, and its head is not known": {func(_ *tree.Tree, p *tree.BranchPR) list { p.State, p.Merge, p.Commit = "CLOSED", "", ""; return nil }, true},
+		"another branch's":                  {func(_ *tree.Tree, p *tree.BranchPR) list { p.Branch = "feat/a-02"; return nil }, true},
+		"of a fork":                         {func(_ *tree.Tree, p *tree.BranchPR) list { p.From = "fork"; return nil }, true},
+		"a second one is open": {func(*tree.Tree, *tree.BranchPR) list {
+			return list{{Number: 8, State: "OPEN", Branch: branch, Commit: tip, From: "same"}}
+		}, true},
+		"an older one was closed": {func(*tree.Tree, *tree.BranchPR) list {
+			return list{{Number: 6, State: "CLOSED", Branch: branch, Commit: "0000", From: "same", Author: bot}}
+		}, false},
+		"closed, and nobody knows its author": {func(_ *tree.Tree, p *tree.BranchPR) list {
+			p.State, p.Merge, p.Author = "CLOSED", "", fact.Actor{}
+			return nil
+		}, true},
+	} {
+		w := world(stream("a", "P1", brief("a/01", fact.Todo, 1)))
+		p := tree.BranchPR{Number: 7, State: "MERGED", Branch: branch, Commit: tip, Merge: merge, From: "same", Into: "main", Author: bot}
+		w.Config = &tree.Config{Trusted: []fact.Actor{{Login: "worker-bot", UID: 21, Kind: "app"}}}
+		w.Git.ByHash = map[string]*tree.Commit{merge: {}}
+		w.Forge = &tree.Forge{Branches: tree.Read(branch), Tips: tree.Read(tree.Tip{Branch: branch, SHA: tip})}
+		others := c.with(w, &p)
+		w.Forge.Made = tree.Read(append(others, p)...)
+		if got := Build(w, Options{}).Claims.Branch["a/01"] != ""; got != c.claim {
+			t.Errorf("%s: claimed %v, want %v", name, got, c.claim)
 		}
 	}
 }
@@ -447,8 +499,8 @@ func TestWhatHoldsADependent(t *testing.T) {
 		"passed, still under way":       {fact.InProgress, []func(*tree.Brief){gated, checks(ci), ran(1, fact.Pass, nil)}, "depends fail it is in-progress"},
 		"passed, a model decides":       {fact.Implemented, []func(*tree.Brief){checks(ci), ran(1, fact.Pass, nil)}, "depends fail it is implemented"},
 		"never run":                     {fact.Implemented, []func(*tree.Brief){gated, checks(ci, other)}, "depends fail no pass for checks 1, 2 and its last run is not a pass"},
-		"failed on something":           {fact.Implemented, []func(*tree.Brief){gated, checks(ci), ran(1, fact.Fail, &fact.Blocker{Ref: "o/r#3 since May"})}, "depends fail no pass for check 1 and its last run is not a pass (o/r#3)"},
-		"failed on nothing named":       {fact.Implemented, []func(*tree.Brief){gated, checks(ci), ran(1, fact.Fail, &fact.Blocker{Ref: "None"})}, "depends fail no pass for check 1 and its last run is not a pass"},
+		"failed on something":           {fact.Implemented, []func(*tree.Brief){gated, checks(ci), ran(1, fact.Fail, &fact.Blocker{Ref: "o/r#3 since May"})}, "depends fail no pass for check 1 and its last answer was a failure (o/r#3)"},
+		"failed on nothing named":       {fact.Implemented, []func(*tree.Brief){gated, checks(ci), ran(1, fact.Fail, &fact.Blocker{Ref: "None"})}, "depends fail no pass for check 1 and its last answer was a failure"},
 		"no checks":                     {fact.Implemented, []func(*tree.Brief){gated}, "depends fail it has no checks and its last run is not a pass"},
 		"a contract that is no check":   {fact.Implemented, []func(*tree.Brief){hands, checks(ci), ran(1, fact.Pass, nil)}, "handoff unknown contract check 9 is not one of the producer's checks"},
 	} {
@@ -597,7 +649,7 @@ func TestHowAnActReads(t *testing.T) {
 		"fix, cite nothing recorded":                                                      {Kind: actFix},
 		"none":                                                                            {Kind: actRunner, Ref: "x"},
 		"fix, cite #3; then run check 1":                                                  {Kind: actFix, Ref: "#3", Then: "run check 1"},
-		"record what blocks it: the last run failed and nobody said why; then look": {Kind: actRecordBlocker, Then: "look"},
+		"mend what made checks 2, 3 fail: the work, or the check where it asks for the wrong thing; then look": {Kind: actMend, Ref: "2, 3", Then: "look"},
 		"run where it can: `go test`":                                 {Kind: actRunCheck, Ref: "`go test`"},
 		"environment blocker, cite o/r#3; then run checks 1, 2 again": {Kind: actEnvironment, Ref: "o/r#3", Then: "run checks 1, 2 again"},
 	} {

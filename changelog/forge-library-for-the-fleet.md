@@ -1,2 +1,0 @@
-### Added
-- `forgechange` has a client for services that open, approve and land changes by themselves, on GitHub and on a self-hosted GitLab: `NewLanding`. It finds, opens and closes a branch's change, approves exactly one commit, lists every open change, and says whose credential it uses and when that ends. Each failure is told apart as moved, refused, rate limited or unknown. `forgechange/forgetest` has the test cases for its callers, with a fake of each forge.
