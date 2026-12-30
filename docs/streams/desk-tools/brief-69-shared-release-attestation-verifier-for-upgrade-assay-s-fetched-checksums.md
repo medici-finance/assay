@@ -17,6 +17,7 @@ effort: M
 gate: model
 risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}
 issues: [9460]
+decision-issue: 9460
 schema: brief-v2
 version: 5
 authored: 2026-12-21 by a scoping session for issue 9460
