@@ -144,6 +144,34 @@ func TestPrivateModulesAreNotAskedFor(t *testing.T) {
 	}
 }
 
+// A check that needs a module of a host which is not listed never runs, so every module that a
+// go.sum of this repository names is at a host that is.
+func TestModulesOfThisRepositoryMayBeAskedFor(t *testing.T) {
+	read := 0
+	err := filepath.WalkDir("../..", func(p string, d os.DirEntry, err error) error {
+		switch name := d.Name(); {
+		case err != nil:
+			return err
+		case d.IsDir() && (name == "testdata" || name == "node_modules" || strings.HasPrefix(name, ".") && name != ".."):
+			return filepath.SkipDir
+		case name != "go.sum":
+			return nil
+		}
+		b, err := os.ReadFile(p)
+		for l := range strings.Lines(string(b)) {
+			module, _, _ := strings.Cut(l, " ")
+			if why := private(module, nil, nil); why != "" {
+				t.Errorf("%s names %s: %s", p, module, why)
+			}
+			read++
+		}
+		return err
+	})
+	if err != nil || read == 0 {
+		t.Fatalf("%d lines read: %v", read, err)
+	}
+}
+
 // go env -w is where most people keep it.
 func TestPrivatePatternsOfTheGoSettings(t *testing.T) {
 	home := t.TempDir()

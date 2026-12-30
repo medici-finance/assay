@@ -75,7 +75,7 @@ set -uo pipefail
 #   2. ./.assay/repos.txt (one owner/name per line; blank/#-comment lines ignored)
 #   3. the current repo's `origin` remote, parsed to owner/name
 STATE_DIR="${PR_MONITOR_STATE_DIR:-${TMPDIR:-/tmp}/assay-pr-monitor}"
-LIMIT="${PR_MONITOR_LIMIT:-100}"
+LIMIT="${PR_MONITOR_LIMIT:-1000}"
 # Pacing knobs (shared vocabulary with inbound-monitor.sh).
 PACE="${ASSAY_MONITOR_PACE_SECONDS:-2}"
 MAX_REPOS="${ASSAY_MONITOR_MAX_REPOS_PER_CYCLE:-0}"
@@ -130,7 +130,7 @@ Qualified mode (launcher-selected, producer/plugin matrix in
 
 Environment:
   PR_MONITOR_STATE_DIR             per-repo state (default $TMPDIR/assay-pr-monitor).
-  PR_MONITOR_LIMIT                 per-repo fetch cap for `gh pr list` (default 100).
+  PR_MONITOR_LIMIT                 per-repo fetch cap for `gh pr list` (default 1000).
   ASSAY_MONITOR_PACE_SECONDS       seconds slept between repo reads (default 2).
   ASSAY_MONITOR_MAX_REPOS_PER_CYCLE  repos read per cycle, 0 = all (default 0).
 

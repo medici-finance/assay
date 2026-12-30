@@ -238,7 +238,7 @@ func briefOf(b *tree.Brief, queues map[fact.ID]Queue) Brief {
 		case fact.KState:
 			out.Moves = append(out.Moves, Move{e.At.UTC(), e.State.From, e.State.To, e.Basis == fact.Inferred && e.DateOnly})
 		case fact.KRun:
-			out.Runs = append(out.Runs, Run{e.At.UTC(), e.Run.Verdict})
+			out.Runs = append(out.Runs, Run{e.At.UTC(), e.Run.Outcome()})
 		}
 	}
 	slices.SortStableFunc(out.Moves, func(a, b Move) int { return a.At.Compare(b.At) })
@@ -332,8 +332,14 @@ func (x *Export) forge(f *tree.Forge, delivered map[int][]fact.ID) {
 			x.Unread[part] = why
 		}
 	}
+	merged, noInto := false, ""
 	for _, p := range prs {
-		if p.MergedAt.IsZero() {
+		on := tree.OnMain(p.Into)
+		merged = merged || !p.MergedAt.IsZero()
+		if p.MergedAt.IsZero() || on == fact.Fail { // the change that brings that branch to main is counted
+			continue
+		} else if on == fact.Unknown {
+			noInto = "the read does not say into which branch every pull request was merged"
 			continue
 		}
 		c := Change{Number: p.Number, Merged: p.MergedAt.UTC(), Author: fact.Actor{Kind: p.Author.Kind}, Briefs: delivered[p.Number]}
@@ -346,6 +352,12 @@ func (x *Export) forge(f *tree.Forge, delivered map[int][]fact.ID) {
 			}
 		}
 		x.Changes = append(x.Changes, c)
+	}
+	if noInto != "" {
+		x.Unread[partChanges] = strings.TrimPrefix(noChanges+"; "+noInto, "; ")
+	}
+	if merged && len(x.Changes) == 0 && x.Unread[partChanges] == "" {
+		x.Unread[partChanges] = "no pull request that was read was merged into main"
 	}
 	slices.SortFunc(x.Changes, func(a, b Change) int { return a.Number - b.Number })
 	for _, n := range bugs {

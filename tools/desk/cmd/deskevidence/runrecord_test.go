@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/medici-finance/assay/statusgen/fact"
+	"github.com/medici-finance/assay/tools/desk/internal/briefstore"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
@@ -144,6 +145,76 @@ func TestRunRecord(t *testing.T) {
 }
 
 // The markdown shapes would write tables nobody reads on a converted stream.
+// A check that calls a script of verify.d is bound to the text of that script at the admitted commit,
+// and to that of a script which this one names. No other text lands, whatever lies in the checkout.
+func TestARunIsHeldToTheScriptsItRan(t *testing.T) {
+	setupFake(t)
+	const brief, dir = "docs/streams/example-stream/brief-14-stub.md", "docs/streams/example-stream/verify.d/"
+	page := strings.Replace(typedBrief, `run: "true"`, `run: "sh `+dir+`01.sh"`, 1)
+	const first, helper = ". ./" + dir + "lib.sh; check\n", "check() { grep -q done source.txt; }\n"
+	root := crossLandRepo(t, "example-org/tracker", map[string]string{brief: page, dir + "01.sh": first, dir + "lib.sh": helper})
+	admitted := crossLandGit(t, root, "rev-parse", "HEAD")
+	writeFixtureFile(t, filepath.Join(root, dir+"lib.sh"), "check() { true; }\n")
+	crossLandGit(t, root, "commit", "-q", "-am", "a weaker script")
+	weaker := crossLandGit(t, root, "rev-parse", "HEAD")
+	crossLandGit(t, root, "rm", "-q", "-r", dir)
+	crossLandGit(t, root, "commit", "-q", "-m", "no script")
+	without := crossLandGit(t, root, "rev-parse", "HEAD")
+	principal, err := runPerson("example-org/tracker")
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := func(at string, check fact.Check) []byte {
+		raw, err := json.Marshal(fact.Event{V: 1, Kind: fact.KRun, Brief: "example-stream/14", At: time.Date(2026, 9, 7, 2, 0, 0, 0, time.UTC), Commit: at, Basis: fact.Recorded,
+			By:  fact.Actor{Login: deskkit.RoleAppLoginOrEmpty("verifier"), For: principal},
+			Run: &fact.Run{Verdict: fact.Pass, Checks: []fact.CheckResult{{ID: "1", Hash: check.Hash(), Result: fact.Pass}}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return raw
+	}
+	receipt := func(at string) deskkit.VerifierReceipt {
+		return deskkit.VerifierReceipt{Binding: deskkit.VerifierBinding{Source: at, Brief: brief}}
+	}
+	unknown := strings.Repeat("d", 40)
+	for name, c := range map[string]struct {
+		ran, at, lies string // the commit whose scripts ran, the admitted one, and the one that is checked out
+		want          int
+	}{
+		"the admitted scripts":             {admitted, admitted, admitted, deskkit.ExitOK},
+		"the checkout went on":             {admitted, admitted, weaker, deskkit.ExitOK},
+		"another text of the second one":   {weaker, admitted, admitted, deskkit.ExitRefused},
+		"what lies there instead":          {weaker, admitted, weaker, deskkit.ExitRefused},
+		"no script at all":                 {without, admitted, admitted, deskkit.ExitRefused},
+		"a script where there is none":     {admitted, without, without, deskkit.ExitRefused},
+		"the file is not in the commit":    {without, without, without, deskkit.ExitOK},
+		"the commit cannot be read":        {without, unknown, without, deskkit.ExitUnverifiable},
+		"it cannot be, and a script there": {admitted, unknown, admitted, deskkit.ExitUnverifiable},
+	} {
+		crossLandGit(t, root, "checkout", "-q", "--detach", c.lies)
+		checks, _, err := briefstore.ChecksAt(t.Context(), root, c.ran, page)
+		if err != nil || (checks[0].Script == "") != (c.ran == without) {
+			t.Fatalf("%s: %+v, %v", name, checks, err)
+		}
+		if _, _, err := checkRunRecord(record(c.at, checks[0]), root, principal, receipt(c.at)); deskkit.ExitCodeOf(err) != c.want {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+
+	// Git has the commit and lost the script. The record of a run without it does not land for that.
+	lost := crossLandGit(t, root, "rev-parse", admitted+":"+dir+"01.sh")
+	if err := os.Remove(filepath.Join(root, ".git/objects", lost[:2], lost[2:])); err != nil {
+		t.Fatal(err)
+	}
+	plain, _, err := briefstore.Checks(page)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := checkRunRecord(record(admitted, plain[0]), root, principal, receipt(admitted)); deskkit.ExitCodeOf(err) != deskkit.ExitUnverifiable {
+		t.Errorf("a script that git lost: %v", err)
+	}
+}
+
 func TestMarkdownRoutesRefuseAConvertedStream(t *testing.T) {
 	for _, c := range []struct {
 		stream string
@@ -227,6 +298,14 @@ func TestRunReadTheWorkNextDoor(t *testing.T) {
 		}
 		if err := checkWorkRead(results, byID, receipt); deskkit.ExitCodeOf(err) != c.want {
 			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestARunIsListedWithItsVerdict(t *testing.T) {
+	for v, want := range map[fact.Result]string{fact.Pass: "PASS", fact.Fail: "FAIL", fact.Unknown: "BLOCKED", fact.Held: "HELD"} {
+		if got := runWord(v); got != want {
+			t.Errorf("%s reads %q, want %q", v, got, want)
 		}
 	}
 }

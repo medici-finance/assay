@@ -52,6 +52,13 @@ func init() {
 			os.Exit(1)
 		}
 	}
+	if why := os.Getenv("CELLCTL_UP_DIES"); why != "" { // a launch that dies under its lease
+		if writeLaunchDeath(dir, launchDeath{Role: role, At: time.Now().UTC(), Line: why}) != nil {
+			logEvent("record-failed")
+		}
+		_ = lease.Close()
+		os.Exit(3)
+	}
 	d, _ := time.ParseDuration(os.Getenv("CELLCTL_UP_DELAY"))
 	time.Sleep(d)
 	if os.Getenv("CELLCTL_UP_NOCHILD") != "1" {

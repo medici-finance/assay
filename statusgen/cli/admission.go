@@ -26,9 +26,9 @@ type admission struct {
 // run. Only a verify loop and a home that deskdispatch made for a verifier have to ask.
 func (c *Call) admitted(root, ref string) (admission, error) {
 	if !strings.Contains(strings.ToLower(c.env("DESK_LOOP")), "verify") {
-		file, err := c.git(root, "rev-parse", "--path-format=absolute", "--git-path", "assay-verifier-attestation.json")
+		file, err := c.gitPaths(root, 1, "--git-path", "assay-verifier-attestation.json")
 		if err == nil {
-			if _, err = os.Stat(strings.TrimSpace(file)); errors.Is(err, os.ErrNotExist) {
+			if _, err = os.Stat(file[0]); errors.Is(err, os.ErrNotExist) {
 				return admission{}, nil
 			}
 		}

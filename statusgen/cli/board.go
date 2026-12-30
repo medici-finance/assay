@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -20,7 +21,6 @@ import (
 // board keeps work out of the queue that landed and that no record mentions yet.
 func (c *Call) board(t *tree.Tree, problems ...tree.Finding) *board.Board {
 	landed, unproven := gate.Reconcile(t, fact.Actor{})
-	landed = slices.DeleteFunc(landed, func(e fact.Event) bool { return e.Delivery == nil })
 	return board.Build(t, board.Options{Limits: board.Limits{Span: c.Span}, Landed: landed, Unproven: unproven, Problems: problems})
 }
 
@@ -65,7 +65,12 @@ func (c *Call) regenerate(root string) int {
 		c.note("claims are unknown, so the queue also lists work somebody may have started: %s", b.Claims.Why)
 	}
 	w, out := c.writer(t), pages(t, b)
-	for rel, text := range out {
+	if t.Broken() != nil { // Do says how
+		c.say("%s: nothing written", root)
+		return Unchecked
+	}
+	for _, rel := range slices.Sorted(maps.Keys(out)) {
+		text := out[rel]
 		old, err := os.ReadFile(filepath.Join(root, rel))
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return c.fail("%s: %v", rel, err)
@@ -96,6 +101,9 @@ func (c *Call) regenerate(root string) int {
 			return c.fail("%s: %v", root, err)
 		}
 		c.say("recorded %d state change(s)", n)
+		if err := c.leadTimes(t, w); err != nil { // the board does not wait for a statistic
+			c.note(leadTimeUnread, err)
+		}
 	}
 	return Yes
 }
@@ -126,11 +134,7 @@ func queueClass(w board.Wait, s *tree.Stream) string {
 	return verifyqueue.Unreadable
 }
 
-func gateScores(c *Call) int {
-	t, err := c.one(want{})
-	if err != nil {
-		return c.fail("%v", err)
-	}
+func gateScores(c *Call, t *tree.Tree) int {
 	rows := []verifyqueue.Row{}
 	for _, w := range c.board(t).Waiting {
 		b := t.ByID[w.ID]
@@ -237,11 +241,7 @@ func nextUp(c *Call) int {
 	return c.json(view)
 }
 
-func eligibility(c *Call) int {
-	t, err := c.one(want{})
-	if err != nil {
-		return c.fail("%v", err)
-	}
+func eligibility(c *Call, t *tree.Tree) int {
 	b, rows := c.board(t), []board.Eligibility{}
 	for _, d := range b.Decisions {
 		rows = append(rows, b.Eligibility(d))
@@ -264,11 +264,7 @@ func eligibility(c *Call) int {
 const driveBegin, driveEnd = "<!-- drive-snapshot:begin", "<!-- drive-snapshot:end -->"
 
 // driveSnapshot prints one drive's section; with --check <file> it compares the copy in a page.
-func driveSnapshot(c *Call) int {
-	t, err := c.one(want{})
-	if err != nil {
-		return c.fail("%v", err)
-	}
+func driveSnapshot(c *Call, t *tree.Tree) int {
 	text := strings.TrimSpace(c.board(t).Drive(c.Slug))
 	if text == "" {
 		return c.fail("no drive %q is in force", c.Slug)
@@ -298,11 +294,7 @@ func driveSnapshot(c *Call) int {
 }
 
 // launch lists everything a brief waits for, at any distance, and whether it is ready.
-func launch(c *Call) int {
-	t, err := c.one(want{})
-	if err != nil {
-		return c.fail("%v", err)
-	}
+func launch(c *Call, t *tree.Tree) int {
 	target := c.Target
 	if target == "" {
 		target = "assay-launch/05"

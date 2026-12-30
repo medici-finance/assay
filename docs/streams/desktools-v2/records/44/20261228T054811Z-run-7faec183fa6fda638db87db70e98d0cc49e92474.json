@@ -1,0 +1,41 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "desktools-v2/44",
+  "at": "2026-12-28T05:48:11Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "09b206ccb8ddbac2892b5cd3043d7b43f63c662d",
+  "basis": "recorded",
+  "run": {
+    "tree": "268bbf35f8f4e1e92be902a2b3f05514f7422568",
+    "checks": [
+      {
+        "id": "4",
+        "hash": "6f9e05ec9bf8ba33cc8a30edd8422d3cc4115fe6",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:c053176700f394980e8e3cc55de71324999ab8bea42b1546398fa3ab9b14853e",
+        "sandbox": "none"
+      },
+      {
+        "id": "9",
+        "hash": "9fce02c56fba5368c9be80720a2f1bbf0522cf19",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:5a633056edf98f8f366a4df3c3e60b6657318cd7c59aa59e24c47290b137cdcc",
+        "sandbox": "none"
+      }
+    ],
+    "started": "2026-12-28T05:45:51Z",
+    "verdict": "pass",
+    "tool": "statusgen v1.0.110",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}

@@ -20,6 +20,7 @@ package main
 // plan it has always been.
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"github.com/medici-finance/assay/statusgen/verifyqueue"
@@ -27,11 +28,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	"github.com/medici-finance/assay/tools/desk/internal/loopengine"
+	"github.com/medici-finance/assay/tools/desk/internal/orders"
 )
 
 // planVersion is the version of the JSON plan document. Fields are only ever added.
@@ -142,10 +145,15 @@ type planDoc struct {
 	Complete bool `json:"complete"`
 	// Gaps names every reason Complete is false.
 	Gaps []string `json:"gaps"`
+	// Orders is what the driver's standing orders tell this desk, "" when they say nothing.
+	Orders string `json:"orders,omitempty"`
 
 	configured int
 	bucketed   map[disposition][]bucketMember
 }
+
+// standingOrders reads the driver's standing orders. main() sets it; nil in tests.
+var standingOrders func(tool string) *orders.List
 
 // --- canonical base ---------------------------------------------------------------------
 
@@ -392,6 +400,16 @@ func buildPlan(v *VerifyLoop, o planOpts) (*planDoc, error) {
 		return &baseLookup{state: baseUnreadable, reason: "root not read"}
 	}
 
+	var list *orders.List
+	if standingOrders != nil {
+		list = standingOrders("verifyloop")
+		doc.Orders = list.Text("verify-desk")
+		rank := func(it loopengine.Item) int {
+			return list.Rank("verify-desk", orders.Items(firstNonEmpty(payloadValue(it, "repo"), v.RootRepo), itemKey(it))...)
+		}
+		slices.SortStableFunc(items, func(a, b loopengine.Item) int { return cmp.Compare(rank(a), rank(b)) })
+	}
+
 	stopClassify := v.performance.phase("classify")
 	defer stopClassify()
 	for _, it := range items {
@@ -416,6 +434,15 @@ func buildPlan(v *VerifyLoop, o planOpts) (*planDoc, error) {
 		pi.Base = pb
 		if disp != overlay {
 			pi.Overlay = overlay.String()
+		}
+		if list != nil && (disp == dispDispatch || disp == dispDispatchForEvidence) {
+			repo := firstNonEmpty(pi.Repo, v.RootRepo)
+			err := list.Start("verify-desk", []string{repo}, orders.Items(repo, itemKey(it))...)
+			if deskkit.ExitCodeOf(err) == deskkit.ExitRefused {
+				disp, reason = dispBaseHeld, err.Error()
+			} else if err != nil {
+				disp, reason = dispCouldNotCheck, err.Error()
+			}
 		}
 		pi.Disposition, pi.Reason, pi.disp = disp.String(), reason, disp
 
@@ -492,6 +519,7 @@ func (it planItem) forText() planItem {
 // renderPlanText prints the plan value as the text `verifyloop plan` has always printed (plus,
 // only under --base-queue, one coverage line per root that was not canonical).
 func renderPlanText(p *planDoc) {
+	fmt.Print(p.Orders)
 	if p.Multi {
 		fmt.Printf("verify-desk plan: %d configured root(s) (%s)\n", p.configured, deskkit.RootsEnv)
 		for _, r := range p.Roots {

@@ -98,16 +98,11 @@ var everySaying = []saying{
 
 	{"a dependency", false, dependsOn("alpha/01", "alpha/02"), ""},
 	{"a dependency on the version it has", false, both(dependsOn("alpha/01", "alpha/02@2"), on1("alpha/02", func(b *tree.Brief) { b.Revision = 2 })), ""},
-	{"a milestone of a neighbour", false, on1("alpha/01", func(b *tree.Brief) { b.Milestones = []string{"far:x:m-01@1"} }), ""},
+	{"a milestone of a neighbour", false, on1("alpha/01", func(b *tree.Brief) { b.Milestones = []string{"far:x:m-01@1"} }), "milestone-resolves alpha/01 far:x:m-01@1 | far could not be followed"},
 	{"a dependency on an issue", false, dependsOn("alpha/01", "org/here#4"), "ref-resolves alpha/01 depends org/here#4 | is an issue"},
 	{"a gate that is an issue", false, on1("alpha/01", func(b *tree.Brief) { b.Gates = []fact.Edge{{Ref: "org/here#4"}} }), ""},
 	{"an outcome that is none", false, setMeta("alpha/01", "outcome", "none"), ""},
 	{"an outcome that is no reference", false, setMeta("alpha/01", "outcome", "sometimes"), "brief-schema alpha/01 outcome"},
-	{"milestones of two streams", false, func(t *tree.Tree) {
-		t.Streams[0].Extra = m{"milestones": []any{m{"id": "m-01"}, "m-03"}}
-		t.Streams[1].Extra = m{"milestones": []any{m{"id": "m-02"}}}
-		t.ByID["alpha/01"].Milestones = []string{"alpha:m-01@1", "alpha:m-03@1", "example-track-private:m-02@1", "example-track-private:m-01@1", "omega:m-01@1"}
-	}, "milestone-resolves alpha/01 example-track-private:m-01@1\nmilestone-resolves alpha/01 omega:m-01@1"},
 	{"handoffs that agree", false, both(dependsOn("alpha/01", "alpha/02"), on1("alpha/02", func(b *tree.Brief) {
 		b.Checks = append(b.Checks, fact.Check{ID: "c0", Class: "model", Text: "x"})
 		b.Handoffs = []fact.Handoff{{Consumer: "alpha/01", Contract: "c1"}, {Consumer: "far:x/02", Contract: "c0"}}
@@ -225,6 +220,20 @@ func failedAt(days int, files ...string) func(*tree.Brief) {
 		b.State.LastRun = &fact.Event{Kind: fact.KRun, At: ago(days), Run: &run}
 		b.Files = files
 	}
+}
+
+// calledPass is failedAt for a run in which a check failed and that calls itself a pass.
+func calledPass(days int, files ...string) func(*tree.Brief) {
+	return func(b *tree.Brief) {
+		failedAt(days, files...)(b)
+		b.State.LastRun.Run.Verdict = fact.Pass
+		b.State.LastRun.Run.Checks = []fact.CheckResult{{ID: "1", Result: fact.Fail}}
+	}
+}
+
+// forAPerson is on1 for a brief that a person decides.
+func forAPerson(id fact.ID, f func(*tree.Brief)) func(*tree.Tree) {
+	return both(on1(id, func(b *tree.Brief) { b.Gate = "human" }), on1(id, f))
 }
 
 func part(num, of string, edit func(*tree.Brief)) func(*tree.Tree) {
@@ -352,6 +361,7 @@ var everySayingOfStates = []saying{
 		b.State.LastRun.DateOnly = true
 	}), ""},
 	{"passed before the last change", false, on1("alpha/03", func(b *tree.Brief) { failedAt(6, "x/a.go")(b); b.State.LastRun.Run.Verdict = fact.Pass }), ""},
+	{"a check failed before the last change", false, on1("alpha/03", calledPass(6, "x/a.go")), "failed-then-changed alpha/03 checks | on 2026-10-26 and aaa changed"},
 	{"failed before the change, verified since", false, on1("alpha/04", failedAt(6, "x/a.go")), ""},
 	{"delivered and in work", false, func(t *tree.Tree) { t.Git.Delivered["alpha/01"] = []*tree.Commit{{Hash: "0123456789abc"}} }, "landed alpha/01 state | 012345678 on main"},
 	{"delivered in part", false, func(t *tree.Tree) {
@@ -362,6 +372,18 @@ var everySayingOfStates = []saying{
 	{"a question behind nothing we see", false, both(dependsOn("alpha/02", "org/here#4"), on1("alpha/02", func(b *tree.Brief) { b.Gate = "human" })), "ref-resolves alpha/02 depends org/here#4"},
 	{"a question behind finished work", false, both(dependsOn("alpha/02", "alpha/04"), on1("alpha/02", func(b *tree.Brief) { b.Gate = "human" })), "decision-unfiled alpha/02 decision-issue"},
 	{"a question of work begun too early", false, both(dependsOn("alpha/01", "alpha/02"), on1("alpha/01", func(b *tree.Brief) { b.Gate = "human" })), "decision-unfiled alpha/01 decision-issue"},
+	{"a question after a run that passed", false, forAPerson("alpha/03", as), "decision-unfiled alpha/03 decision-issue | the sign-off card is missing"},
+	{"a question after a run that left a failure out", false, forAPerson("alpha/03", func(b *tree.Brief) {
+		b.State.Result = map[string]fact.CheckResult{b.Checks[0].ID: {ID: b.Checks[0].ID, Result: fact.Fail}}
+	}), "decision-unfiled alpha/03 decision-issue | open the issue"},
+	{"a question after a failure that stands", false, forAPerson("alpha/03", failedAt(4, "x/a.go")), "decision-unfiled alpha/03 decision-issue | open the issue"},
+	{"a question after a check failed", false, forAPerson("alpha/03", calledPass(4, "x/a.go")), "decision-unfiled alpha/03 decision-issue | open the issue"},
+	{"a question after a check failed, now stale", false, forAPerson("alpha/03", calledPass(6, "x/a.go")), "decision-unfiled alpha/03 decision-issue | on 2026-10-26 and aaa changed"},
+	{"a question after a stale failure", false, forAPerson("alpha/03", failedAt(6, "x/a.go")), "decision-unfiled alpha/03 decision-issue | on 2026-10-26 and aaa changed"},
+	{"a stale failure of an issue", false, both(forAPerson("alpha/03", failedAt(4, "x/a.go")), on1("alpha/03", func(b *tree.Brief) { b.Issues = []string{"12"} }), func(t *tree.Tree) {
+		t.Git.Commits = []*tree.Commit{{Hash: "d", Subject: "count again (#120)", At: ago(1), Code: true}, {Hash: "c", Subject: "tell of #12", At: ago(1)}, {Hash: "bbb", Subject: "mend #12", At: ago(2), Code: true}}
+	}), "decision-unfiled alpha/03 decision-issue | on 2026-10-28 and bbb changed"},
+	{"a failure in a cut history", false, both(forAPerson("alpha/03", failedAt(4, "x/a.go")), func(t *tree.Tree) { t.Git.Shallow = true }), "decision-unfiled alpha/03 decision-issue | is not known"},
 	{"a question that was asked", false, on1("alpha/01", func(b *tree.Brief) { b.Gate, b.DecisionIssue = "human", 4 }), ""},
 	{"in the wave of finished work", false, on1("alpha/01", func(b *tree.Brief) { b.Depends = []string{"alpha/04"} }), ""},
 	{"a part of its own", false, part("05b", "", as), ""},

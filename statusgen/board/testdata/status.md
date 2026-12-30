@@ -41,7 +41,7 @@ _Repo: `o/here`. Other repositories have their own board._
 
 > **Homed in another repository; start them there (1):** a/05 → o/far.
 
-> **Already landed but still open on the board; see below (1):** a/09 → PR #4.
+> **Already landed but still open on the board; the next run records it, or see below (1):** a/09 → PR #4.
 
 > **Held by an open finding (1):** a/08 → F-1.
 
@@ -93,19 +93,21 @@ _Nothing can start: every open brief is held._
 
 _3 untriaged (1 over 3 days, oldest I-1 at 9d)._
 
-## Awaiting verification / review (5: 0 for the driver · 0 for workers · 0 for an operator · 1 runner-pending · 2 for the desk · 1 could-not-check · 1 shelved)
+## Awaiting verification / review (5: 0 for the driver · 1 for workers · 0 for an operator · 1 runner-pending · 2 for the desk · 1 shelved)
 
 _Highest score first: priority + idle days × 10 + value + 500 per brief waiting on it. `*` closed with no independent run; `‡` closed with a risk-bearing check never run._
 
-> **The desk owes 3 judgements against 1 done.** Drain this queue before starting new work.
+> **The desk owes 2 judgements against 1 done.** Drain this queue before starting new work.
 
 ### Awaiting human gate (0)
 
 _None._
 
-### Awaiting implementer rework (0)
+### Awaiting implementer rework (1)
 
-_None._
+| Stream | Brief | Status | Score | _Blocked_ | Age | Owner | Next act | Verified | Reviewed |
+|---|---|---|---|---|---|---|---|---|---|
+| a | 06 | verified | 3020 | 0 | 2d | worker | mend what made checks 1 fail: the work, or the check where it asks for the wrong thing | 2026-11-29 a person @ | — |
 
 ### Environment-blocked (0)
 
@@ -123,12 +125,6 @@ _None._
 |---|---|---|---|---|---|---|---|---|---|
 | b | 01 | implemented | 2550 | 1 | 5d | verify-desk | dispatch one judge | — | — |
 | b | 02 | implemented | 2000 | 0 | <1h | verify-desk | dispatch one judge | — | — |
-
-### Could-not-check (1)
-
-| Stream | Brief | Status | Score | _Blocked_ | Age | Owner | Next act | Verified | Reviewed |
-|---|---|---|---|---|---|---|---|---|---|
-| a | 06 | verified | 3020 | 0 | 2d | verify-desk | record what blocks it: the last run failed and nobody said why | 2026-11-29 a person @ | — |
 
 ### In a paused or parked stream (1)
 

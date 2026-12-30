@@ -1,57 +1,60 @@
 name: evidence-automerge
-# Completes reviewed verifier-App Evidence PRs, including already-clean PRs.
+# Merges reviewed pull requests of two narrow kinds, each opened by one App:
 #
-# WHAT THIS IS FOR
+#   evidence  the verify desk's Evidence pull requests that only add records of checks
+#             (docs/what-merges-without-you.md). The path test in this file is a first
+#             filter, shared with changelog-check.yml; the merge step decides.
+#   versions  the release train's version pull requests. The head is exactly the
+#             commit that a rebuild from the latest signed release gives.
 #
-# The verify desk's job is to run a merged brief's Verify table and record the
-# result: `## Evidence` rows in the brief, then the stream README row flip
-# `implemented → verified`. On a repo whose `main` accepts a direct App push it
-# commits that straight to main. Here it cannot: `main` requires a pull request,
-# an approving review that is not the last pusher, and the withheld-content
-# status check, and the verifier App is on no bypass list. So the verifier lands
-# Evidence on a `verify-desk/<stream>-<NN>-evidence-<YYYYMMDD>` branch behind a
-# draft PR instead (the name the verify desk actually cuts), and this
-# workflow marks that PR auto-merge.
+# WHAT HOLDS A MERGE BACK, for both kinds, all read twice, the second time right
+# before the write (`tools/evidence-automerge/merge_clean.py`):
 #
-# THE GATE STACK — every existing control stays in force, and TWO MORE sit in
-# front of the write. Auto-merge is a REQUEST, not a merge: GitHub merges the PR
-# only once every branch rule is already satisfied.
+#   1. author (by login and account number), branch, base, not a draft, and the content rule of its kind;
+#   2. the reviewer App's approval AND its security pass, both at the current head;
+#   3. every check at the head finished and none failed;
+#   4. nothing under `docs/orders/`, and no order on main that holds it or what it is about;
+#   5. the operator's answer, as it is at that moment;
+#   6. GitHub itself. The merging App is on main's list of who can push and on NO
+#      ruleset bypass list, so the required approval and the required checks bind it
+#      as they bind a person. The write names the inspected head, and GitHub refuses
+#      it when the head has moved.
 #
-#   1. This workflow's own guards (below): author is the verifier App, the PR is
-#      not a draft, and EVERY changed file is under `docs/streams/` and is not a
-#      generated single-writer artifact.
-#   2. The branch ruleset's required approving review, from the reviewer App, at
-#      the current head, and not from the last pusher.
-#   3. The branch ruleset's required status check for withheld content.
-#   4. Every other required check on the branch, unchanged.
+# The lane never approves, never flips a draft ready, and never arms GitHub's
+# auto-merge: an armed request outlives a later push and is not re-checked against it.
 #
-# The clean-PR completion step rechecks scope, both current-head review lanes
-# and checks, then merges the inspected SHA with github.token. This identity
-# has no board-writer ruleset bypass; GitHub re-enforces protection at the write.
-# The workflow never approves, flips a draft ready, or changes a ruleset.
+# WHOSE APPS: the variable `ASSAY_TRUSTED_BOT_SLUGS` names the Apps of the roles "verifier",
+# "reviewer" and "release" as role=slug:id. A role that is missing, named twice or shared
+# with another role stops the lane with an error that names it.
 #
-# REVOCATION: delete or disable THIS ONE FILE and the lane is gone. Evidence PRs
-# keep opening and keep waiting for a human merge; nothing else changes. That is
-# deliberate — a lane whose revocation needs a ruleset edit is not revocable.
+# THE OPERATOR'S ANSWER decides what merges here: the repository variable
+# `AUTOMERGE_CATEGORIES` (docs/what-merges-without-you.md). Unset means nothing. Each round
+# prints the value that it got. Pull requests keep opening and wait for a person.
 #
-# Credential access belongs to a default-branch poll, never a PR/review run.
-# The discovery job reads all open PR pages with a read-only token. Eligible
-# verifier PRs are re-read before the existing file/draft guards and App mint.
-# No PR code is fetched or executed; the decision script comes from the exact
-# main commit that started this run. A manual run on another ref is skipped.
+# TOKENS. The App's key lives in the `release-app` Environment, which admits only
+# main. Its token is minted only in the merging job, for this repository, after the
+# first guards passed. No code of a pull request is fetched into the job that merges
+# an Evidence pull request, and none is run in either.
+#
+# WHERE IT RUNS: a fresh GitHub-hosted machine per job, so neither the App's key nor its
+# token is ever on the shared builder pool, and a full pool does not hold the lane up.
+#
+# STARTED BY what main took, the clock, or a person's dispatch; never by an event of a
+# pull request, which anyone could cause. GitHub delays schedules by hours, so the
+# push is what makes the lane timely. A merge of the lane is a push too, and starts
+# the next round.
 on:
+  push:
+    branches: [main]
   schedule:
     - cron: '7,22,37,52 * * * *'
   workflow_dispatch:
 
-# Serialize polls without cancelling a pending App write.
+# One round at a time, never cancelled in the middle of a write.
 concurrency:
   group: evidence-automerge-main
   cancel-in-progress: false
 
-# Least privilege. The default token READS the PR and its file list; it has no
-# write of any kind. Only the main-only enable job gains contents/pull-requests
-# write for protected clean-PR completion. Discovery remains read-only.
 permissions:
   contents: read
   pull-requests: read
@@ -59,7 +62,7 @@ permissions:
 jobs:
   discover:
     if: github.ref == 'refs/heads/main'
-    runs-on: medici-builder-public
+    runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.candidates.outputs.matrix }}
       eligible: ${{ steps.candidates.outputs.eligible }}
@@ -81,63 +84,41 @@ jobs:
           tar -C "${RUNNER_TEMP}" -xzf "${RUNNER_TEMP}/gh.tar.gz"
           echo "${RUNNER_TEMP}/gh_2.63.2_linux_amd64/bin" >> "${GITHUB_PATH}"
 
-      - name: Find ready verifier PRs on main
+      - name: Check out the helper of main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: tools/evidence-automerge
+
+      - name: Find ready PRs of the enabled kinds on main
         id: candidates
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          EVIDENCE_AUTHOR: assay-verifier-app[bot]
+          ASSAY_TRUSTED_BOT_SLUGS: ${{ vars.ASSAY_TRUSTED_BOT_SLUGS }}
+          ENABLED: ${{ vars.AUTOMERGE_CATEGORIES }}
         run: |
-          set -euo pipefail
-          # --slurp retains every paginated response; a failed read fails the
-          # job rather than certifying an incomplete list as idle.
-          gh api --paginate --slurp "repos/${REPO}/pulls?state=open&base=main&per_page=100" > "${RUNNER_TEMP}/open-prs.json"
-          python3 - "${RUNNER_TEMP}/open-prs.json" "$EVIDENCE_AUTHOR" <<'PY'
-          import json, os, sys
-          pages = json.load(open(sys.argv[1]))
-          if not isinstance(pages, list) or not all(isinstance(page, list) for page in pages):
-              raise SystemExit("could-not-check: invalid paginated PR response")
-          candidates = {}
-          for page in pages:
-              for pr in page:
-                  if not isinstance(pr, dict):
-                      raise SystemExit("could-not-check: invalid PR metadata")
-                  if pr.get("user", {}).get("login") != sys.argv[2]:
-                      continue
-                  if pr.get("draft") is not False or pr.get("state") != "open" or pr.get("base", {}).get("ref") != "main":
-                      continue
-                  number, node = pr.get("number"), pr.get("node_id")
-                  if type(number) is not int or number < 1 or not isinstance(node, str) or not node:
-                      raise SystemExit("could-not-check: eligible PR has invalid identity")
-                  candidate = {"number": number, "node_id": node}
-                  if number in candidates and candidates[number] != candidate:
-                      raise SystemExit("could-not-check: conflicting PR identities")
-                  candidates[number] = candidate
-          if len(candidates) > 256:
-              raise SystemExit("could-not-check: more candidates than the Actions matrix limit")
-          matrix = {"include": list(candidates.values())}
-          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
-              out.write("matrix=" + json.dumps(matrix, separators=(",", ":")) + "\n")
-              out.write("eligible=" + ("true" if candidates else "false") + "\n")
-          print("ready verifier PRs:", len(candidates))
-          PY
+          python3 -B -c 'import sys; sys.path.insert(0, "tools/evidence-automerge"); import merge_clean; sys.exit(merge_clean.find())'
 
   enable:
     needs: discover
     if: github.ref == 'refs/heads/main' && needs.discover.outputs.eligible == 'true'
-    environment: board-writer
+    environment: release-app
     permissions:
-      contents: write
-      pull-requests: write
+      contents: read
+      issues: read
+      pull-requests: read
+      statuses: read
     strategy:
       fail-fast: false
+      # One merge at a time: parallel ones reach main first in turn and refuse each other.
+      max-parallel: 1
       matrix: ${{ fromJSON(needs.discover.outputs.matrix) }}
-    runs-on: medici-builder-public
+    runs-on: ubuntu-latest
     steps:
-      # The self-hosted runner image does not ship the gh CLI. Install a pinned,
-      # sha256-verified release to $GITHUB_PATH when it is missing (same release
-      # and digest the board workflow uses). Durable alternative: bake gh into
-      # the runner image.
+      # The hosted image ships gh. A pinned, sha256-verified release is installed only
+      # when it is missing (the same release and digest the board workflow uses).
       - name: Ensure gh CLI is available (pinned, checksum-verified)
         run: |
           set -euo pipefail
@@ -167,13 +148,15 @@ jobs:
       # env vars and compared as data; none is interpolated into a shell script.
       - name: Evaluate the Evidence-PR guards
         id: guard
+        if: matrix.category == 'evidence'
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           PR: ${{ matrix.number }}
           PR_NODE_ID: ${{ matrix.node_id }}
           # The one identity whose Evidence PRs this lane covers. It is the
-          # verify desk's App — no other author, bot or human, is eligible.
+          # verify desk's App, which ASSAY_TRUSTED_BOT_SLUGS gives the role
+          # "verifier" — no other author, bot or human, is eligible.
           #
           # DO NOT WIDEN THIS. The author check is the lane's primary scope
           # control: it is what makes "an Evidence PR" a decidable question
@@ -187,7 +170,7 @@ jobs:
           # CREATED under the verifier App's own token. A tool that mints a
           # fixed different role's token authors the PR as that role, and this
           # guard will correctly decline it.
-          EVIDENCE_AUTHOR: assay-verifier-app[bot]
+          EVIDENCE_AUTHOR: ${{ matrix.author }}
         run: |
           set -euo pipefail
           # Default-deny: written first so every early return below leaves
@@ -272,7 +255,7 @@ jobs:
           #   false           -> exit 0, nothing to do. This workflow fires on
           #     every PR in the repo and must be silent on all but its own.
           if [ "$is_evidence" = "could-not-check" ]; then
-            echo "::error::could-not-check on PR ${PR} — refusing to enable auto-merge"
+            echo "::error::could-not-check on PR ${PR} — refusing to merge"
             exit 1
           fi
           [ "$is_evidence" = "true" ] || exit 0
@@ -282,114 +265,74 @@ jobs:
           # changelog gate must green on it), it is just not ready to be
           # queued for merge. The review desk owns the ready flip.
           if [ "$PR_DRAFT" = "true" ]; then
-            echo "PR is still a DRAFT — auto-merge is not requested until the review desk flips it ready"
+            echo "PR is still a DRAFT — it is not merged until the review desk flips it ready"
             exit 0
           fi
 
           echo "eligible: verifier-App Evidence PR, ready, docs/streams/ only"
           echo "eligible=true" >> "$GITHUB_OUTPUT"
 
-      # Minted only for an eligible PR, so a token exists for no other PR in the
-      # repo. This App is already the board's writer; it is used here because the
-      # default GITHUB_TOKEN cannot request auto-merge on a protected branch.
-      - name: Mint board-writer App token
-        id: app-token
-        if: steps.guard.outputs.eligible == 'true'
-        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
-        with:
-          app-id: ${{ secrets.BOARD_APP_ID }}
-          private-key: ${{ secrets.BOARD_APP_PRIVATE_KEY }}
-
-      # The refusal decision below lives in a script, so it can be unit-tested
-      # offline (`tools/evidence-automerge/automerge-refusal_test.sh`) instead of
-      # being provable only by re-running this workflow against a live pull
-      # request. That is the ONLY reason a checkout appears in this workflow, and
-      # it is scoped to match: the DEFAULT BRANCH (already-reviewed content, the
-      # same trust level as this file — never the pull request's head or merge
-      # ref), only the one directory holding the script, no credential kept, and
-      # only for a pull request that already passed every guard above.
-      - name: Check out the decision script (default branch, never the PR tree)
-        if: steps.guard.outputs.eligible == 'true'
+      # The scripts come from main as this run started, never from the pull request, and
+      # no credential is kept. The history is for the rebuild and for the orders.
+      - name: Check out main
+        if: matrix.category == 'versions' || steps.guard.outputs.eligible == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-          sparse-checkout: tools/evidence-automerge
+          fetch-depth: 0
 
-      # `enablePullRequestAutoMerge` is a REQUEST. GitHub merges when — and only
-      # when — every branch rule is satisfied: the required approving review from
-      # a reviewer that is not the last pusher, the required status checks, and
-      # anything else the ruleset demands. It cannot bypass a single one of them.
-      # Merge method `merge`, so the two-parent history the fleet requires is
-      # preserved and no commit is rewritten.
-      - name: Request auto-merge
-        id: request
-        if: steps.guard.outputs.eligible == 'true'
+      - name: Build the comparison with the signed release
+        if: matrix.category == 'versions'
+        env:
+          # The hosted image's Go fetches the toolchain that go.mod names, checksum-verified.
+          GOTOOLCHAIN: auto
+        run: |
+          go -C tools/desk build -o "${RUNNER_TEMP}/desktrain" ./cmd/desktrain
+          echo "DESKTRAIN=${RUNNER_TEMP}/desktrain" >> "$GITHUB_ENV"
+
+      # Without this reader, any order on main holds every merge of the lane.
+      - name: Build the reader of the orders, once main has it
+        if: matrix.category == 'versions' || steps.guard.outputs.eligible == 'true'
+        env:
+          GOTOOLCHAIN: auto
+        run: |
+          [ -d tools/desk/internal/orders/check ] || exit 0
+          go -C tools/desk build -o "${RUNNER_TEMP}/orders-check" ./internal/orders/check
+          echo "ORDERS_CHECK=${RUNNER_TEMP}/orders-check" >> "$GITHUB_ENV"
+
+      # The merge call needs contents; pull requests are only read, so this token cannot
+      # approve. It reaches this repository only. The App is on main's list of who can
+      # push and on no bypass list.
+      - name: Mint the merging App's token
+        id: app-token
+        if: matrix.category == 'versions' || steps.guard.outputs.eligible == 'true'
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          app-id: ${{ secrets.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: read
+          permission-checks: read
+          permission-statuses: read
+          permission-actions: read
+          # The action's list of inputs does not know this right and warns, but it passes on
+          # every permission-* input. Without it the answer cannot be read and nothing merges.
+          permission-actions-variables: read
+
+      # The helper stops when the token is not that of the App that the roster gives the role
+      # "release": a key of the same name stored for the whole repository would be used if the
+      # Environment had none, and it could belong to an App that has a bypass.
+      - name: Merge the reviewed pull request
+        if: steps.app-token.outputs.token != ''
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
-          PR_NODE_ID: ${{ matrix.node_id }}
-          PR: ${{ matrix.number }}
-          REPO: ${{ github.repository }}
-          # The name of the check run THIS workflow publishes. `github.job` is
-          # the job key (`enable`), which is the check-run name for a job that
-          # declares no `name:` — so renaming the job renames both together and
-          # the decision can never drift from the job it is about.
-          SELF_CHECK: ${{ github.job }}
-        run: |
-          set -uo pipefail
-          # WHAT COUNTS AS A FAILURE here is decided by
-          # tools/evidence-automerge/automerge-refusal.sh, which documents the
-          # four benign outcomes (accepted / already enabled / repository
-          # auto-merge off / refused as unstable when this job's own check is the
-          # only failing one) and reddens on everything else, could-not-check
-          # included. This step only gathers the two facts that decision needs:
-          # what the mutation answered, and — when it refused — which checks are
-          # currently failing on the PR.
-          #
-          # NOT `out="$(gh …)"` followed by `rc=$?`. With no `shell:` key this
-          # step runs under `bash -e {0}`, and `set -uo pipefail` above does not
-          # switch -e off: an assignment whose command substitution exits non-zero
-          # takes the step down on that very line, so `rc=$?` is never read and
-          # the refusal script below — the thing that decides whether a refusal
-          # is benign — never runs (#2019). `&& rc=0 || rc=$?` makes the
-          # assignment part of an AND-OR list, which -e exempts, and records the
-          # real status either way.
-          out="$(gh api graphql \
-            -f query='mutation($pr:ID!){enablePullRequestAutoMerge(input:{pullRequestId:$pr,mergeMethod:MERGE}){pullRequest{number autoMergeRequest{enabledAt}}}}' \
-            -F pr="$PR_NODE_ID" 2>&1)" && rc=0 || rc=$?
-          # Record what GitHub answered to the log BEFORE the refusal-script
-          # decides, so a run that later greens on a benign refusal ("unstable
-          # status", "clean status", …) still carries the exact mutation text
-          # that produced the decision — the log is the only place a reader can
-          # see WHY the step skipped rather than merged (#586). `tee` writes the
-          # combined output to the file the decision reads and echoes it in one
-          # pass, so the log and the decision input can never diverge.
-          echo "::group::enablePullRequestAutoMerge answer (rc=${rc})"
-          printf '%s\n' "$out" | tee "${RUNNER_TEMP}/automerge-out.txt"
-          echo "::endgroup::"
-
-          # Read only on a refusal, and never fatal here: an unreadable rollup is
-          # could-not-check, and the script — not this step — is what refuses to
-          # round could-not-check up to "nothing else is failing".
-          rollup="${RUNNER_TEMP}/automerge-rollup.json"
-          : > "$rollup"
-          if [ "$rc" -ne 0 ]; then
-            gh pr view "$PR" --repo "$REPO" --json statusCheckRollup > "$rollup" || : > "$rollup"
-          fi
-
-          MUTATION_RC="$rc" \
-          MUTATION_OUT="${RUNNER_TEMP}/automerge-out.txt" \
-          ROLLUP_JSON="$rollup" \
-          SELF_CHECK="$SELF_CHECK" \
-          PR="$PR" \
-            bash tools/evidence-automerge/automerge-refusal.sh
-
-      # The board App has a ruleset bypass; it is never the direct merger.
-      # The normal workflow token must satisfy GitHub's protection rules.
-      - name: Complete clean Evidence merge
-        if: steps.guard.outputs.eligible == 'true' && steps.request.outputs.clean == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
+          DESKTRAIN_TOKEN: ${{ github.token }}
+          ORDERS_TOKEN: ${{ github.token }}
+          ASSAY_BLESS_LOGIN: ${{ vars.ASSAY_BLESS_LOGIN }}
+          ASSAY_TRUSTED_BOT_SLUGS: ${{ vars.ASSAY_TRUSTED_BOT_SLUGS }}
+          MERGING_APP: ${{ steps.app-token.outputs.app-slug }}
+          CATEGORY: ${{ matrix.category }}
           PR_NODE_ID: ${{ matrix.node_id }}
           PR: ${{ matrix.number }}
           REPO: ${{ github.repository }}

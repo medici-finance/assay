@@ -84,7 +84,7 @@ func TestAnIssueSettlesOnlyWhenItWasCompleted(t *testing.T) {
 	} {
 		w := world(stream("a", "P1"))
 		w.Forge = &tree.Forge{Issues: map[int]*tree.Issue{4: {Number: 4, State: c.state, States: c.states}}}
-		r, why := issueState(w, 4)
+		r, why := issueState(w, "#4")
 		if got := r.String() + " " + why; got != c.want {
 			t.Errorf("%s: %q, want %q", name, got, c.want)
 		}
