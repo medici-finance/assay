@@ -27,6 +27,7 @@ const usage = `deskinstall — Go-native, version-pinned, sha256- and attestatio
   deskinstall --harness cursor --forge <github|gitlab> --repo <path> --release vX.Y.Z [--releases <dir>] [--fetch] [--release-home <owner/repo>] [--dry-run|--check]
   deskinstall --harness cursor --bundle <dir> --release vX.Y.Z --pack <archive-path>
   sudo deskinstall --pinned <checkout> [--allow-older] [--claude-config-dirs "<dir> ..."] [--cells-root <dir>]
+  deskinstall --stage <dir> --pins <.assay-versions>
   deskinstall --version
   deskinstall -h | --help
 
@@ -86,10 +87,19 @@ another mode or owner than it was placed with, it is installed again. Last,
 tools/plugin-sync.sh of the same commit, when there is one, runs as that user; sudo drops the
 environment, so --claude-config-dirs and --cells-root give it CLAUDE_CONFIG_DIRS and CELLS_ROOT.
 
+"cellctl upgrade" starts mode 3 with --assets, from a copy that root alone can change. Only then
+does it make the install directory, keep the programs it replaces in /opt/desk-tools/bin.before,
+and work for root itself in a container without another account.
+
+MODE 4 — fetch and check, for "cellctl upgrade". It runs as you, takes the release that the
+pin file names, does mode 1's two checks, and leaves the files in <dir>/assets and the programs
+in <dir>/bin. It installs nothing. Files that are already there and are the pinned ones are used,
+so a machine without a way to github.com can be given them by hand.
+
 --harness is mutually exclusive with --manifest/--dest: supplying both is a
 refusal naming both modes, never a silent precedence.
 
-exit (modes 1 and 3, and mode 2 without --check): 0 installed/placed · 5 refused (usage errors too) ·
+exit (modes 1, 3 and 4, and mode 2 without --check): 0 installed/placed · 5 refused (usage errors too) ·
 7 mode 3 only: the pinned release is installed, but its plugin sync did not finish clean
 exit (mode 2 with --check): 0 clean · 1 drift · 2 could-not-check`
 
@@ -101,7 +111,9 @@ type options struct {
 	check, dryRun, fetch                 bool
 	pinned                               string
 	allowOlder                           bool
-	configDirs, cellsRoot                string
+	configDirs, cellsRoot, assets        string
+	back                                 bool
+	stage, pins                          string
 }
 
 // dispatchFn is the typed handler the command tree calls; the contract tests replace it to
@@ -171,6 +183,14 @@ func bindings() []cli.Binding {
 			Usage: "mode 3: the Claude config dirs the plugin sync works on, absolute and separated by spaces (default: its own choice)"},
 		{Key: "cells-root", Kind: cli.String, Flag: "cells-root",
 			Usage: "mode 3: the absolute cells directory the plugin sync works on (default: its own choice)"},
+		{Key: "assets", Kind: cli.String, Flag: "assets",
+			Usage: "mode 3, for cellctl upgrade: use the files staged in this folder where they are the pinned ones, make the install directory when it is missing or unsafe, and keep the programs it replaces"},
+		{Key: "back", Kind: cli.Bool, Flag: "back",
+			Usage: "mode 3, with --assets: put the programs back that the last upgrade replaced"},
+		{Key: "stage", Kind: cli.String, Flag: "stage",
+			Usage: "mode 4: fetch and check the release that --pins names into this folder, for cellctl upgrade; installs nothing"},
+		{Key: "pins", Kind: cli.String, Flag: "pins",
+			Usage: "mode 4: the .assay-versions file that names the release"},
 	}
 }
 
@@ -297,5 +317,6 @@ func optionsFrom(v *cli.Values) options {
 		pack: v.String("pack"), check: v.Bool("check"), dryRun: v.Bool("dry-run"), fetch: v.Bool("fetch"),
 		pinned: v.String("pinned"), allowOlder: v.Bool("allow-older"),
 		configDirs: v.String("claude-config-dirs"), cellsRoot: v.String("cells-root"),
+		assets: v.String("assets"), back: v.Bool("back"), stage: v.String("stage"), pins: v.String("pins"),
 	}
 }

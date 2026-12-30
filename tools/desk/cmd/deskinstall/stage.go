@@ -1,0 +1,214 @@
+package main
+
+// stage.go — MODE 4, what `cellctl upgrade` needs beside mode 3: a user fetches a pinned release
+// once, checked like every install, and the root step then takes the same files. No file kept in
+// the folder is trusted: whoever reads it compares its hash with the pin again, and a kept
+// attestation counts only as far as it verifies.
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
+	"github.com/medici-finance/assay/tools/desk/internal/releaseattest"
+)
+
+// kept is a folder of release files. With save it also puts there what it downloads.
+type kept struct {
+	dir      string
+	pins     []pin
+	save     bool
+	progress io.Writer
+	get      Fetcher // nil: the network
+}
+
+// fetch answers with the kept file when it is the pinned one, and else downloads. An attestation
+// has no pin, so the kept one is only the answer where the network has none.
+func (k kept) fetch(url string) ([]byte, error) {
+	file := filepath.Join(k.dir, path.Base(url))
+	for _, p := range k.pins {
+		if assetURL(p) != url {
+			continue
+		}
+		if b, err := readKept(file, maxAssetBytes); err == nil && sha256Hex(b) == p.sha256 {
+			return b, nil
+		}
+		return k.download(url, file, maxAssetBytes)
+	}
+	b, err := k.download(url, file, releaseattest.MaxBundleBytes)
+	if err != nil {
+		if old, kerr := readKept(file, releaseattest.MaxBundleBytes); kerr == nil {
+			return old, nil
+		}
+	}
+	return b, err
+}
+
+func (k kept) download(url, file string, limit int64) ([]byte, error) {
+	if k.get != nil {
+		b, err := k.get(url)
+		if err == nil && k.save {
+			err = os.WriteFile(file, b, 0o600)
+		}
+		return b, err
+	}
+	if !k.save {
+		return httpGet(url, limit)
+	}
+	resp, err := (&http.Client{Timeout: downloadTime}).Get(url)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("GET %s: status %s", url, resp.Status)
+	}
+	b, err := readBounded(&counted{r: resp.Body, of: resp.ContentLength, name: path.Base(url), out: k.progress}, limit)
+	if err != nil {
+		return nil, fmt.Errorf("GET %s: %w", url, err)
+	}
+	return b, errors.Join(os.WriteFile(file+".part", b, 0o600), os.Rename(file+".part", file))
+}
+
+// counted shows how far a large download is, on one line.
+type counted struct {
+	r       io.Reader
+	n, of   int64
+	name    string
+	out     io.Writer
+	written time.Time
+}
+
+func (c *counted) Read(b []byte) (int, error) {
+	n, err := c.r.Read(b)
+	c.n += int64(n)
+	const mb = 1 << 20
+	if c.of > 50*mb && (err == nil && time.Since(c.written) > time.Second || err == io.EOF) {
+		c.written = time.Now()
+		_, _ = fmt.Fprintf(c.out, "\r  %s: %d of %d MB", c.name, c.n/mb, c.of/mb)
+		if err != nil {
+			_, _ = fmt.Fprintln(c.out)
+		}
+	}
+	return n, err
+}
+
+func readKept(file string, limit int64) ([]byte, error) {
+	fi, err := os.Lstat(file)
+	if err != nil {
+		return nil, err
+	}
+	if !fi.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s is not a plain file", file)
+	}
+	f, err := os.Open(file)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	return readBounded(f, limit)
+}
+
+// stageRelease puts the release that pinFile names for platform into dir: its files as published
+// in dir/assets, its programs in dir/bin.
+func stageRelease(dir, pinFile, platform string, k kept, o Options) error {
+	body, err := os.ReadFile(pinFile)
+	if err != nil {
+		return err
+	}
+	if k.pins, err = releasePins(body, platform); err != nil {
+		return err
+	}
+	want := ""
+	for _, p := range k.pins {
+		want += p.asset + " " + p.tag + " " + p.sha256 + "\n"
+	}
+	bin, done := filepath.Join(dir, "bin"), filepath.Join(dir, "complete")
+	if have, err := os.ReadFile(done); err == nil && string(have) == want {
+		return nil
+	}
+	k.dir, k.save = filepath.Join(dir, "assets"), true
+	if err := errors.Join(os.Remove(done), os.RemoveAll(bin)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if err := os.MkdirAll(k.dir, 0o700); err != nil {
+		return err
+	}
+	o.DestDir, o.pins, o.noHooks, o.Fetch = bin, k.pins, true, k.fetch
+	if err := installFn(o); err != nil {
+		return err
+	}
+	return os.WriteFile(done, []byte(want), 0o600)
+}
+
+// place makes the install directory ready for a first install by this mode. What is not safe to
+// install into, because it is a link or others can write there, is set aside whole and not
+// repaired: its programs go on working for `cellctl upgrade --back`.
+func (p *pinnedInstall) place() error {
+	for _, dir := range []string{filepath.Dir(p.bin), p.bin} {
+		fi, err := os.Lstat(dir)
+		if err == nil && fi.IsDir() && p.owned(dir) == nil {
+			continue
+		}
+		if err == nil {
+			if err = aside(dir); err != nil {
+				return err
+			}
+			_, _ = fmt.Fprintf(p.stdout, "%s was not a folder that only root can change; it is %s%s now\n", dir, dir, beforeExt)
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		if err = os.Mkdir(dir, 0o755); err == nil {
+			err = os.Chmod(dir, 0o755) // whatever the caller's umask
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// beforeExt names what the last upgrade replaced. There is one, the newest.
+const beforeExt = ".before"
+
+func aside(dir string) error {
+	return errors.Join(os.RemoveAll(dir+beforeExt), os.Rename(dir, dir+beforeExt))
+}
+
+// back exchanges the installed programs with those that the last upgrade replaced.
+func (p *pinnedInstall) back() error {
+	for _, dir := range []string{filepath.Dir(p.bin), p.bin} {
+		if _, err := os.Lstat(dir + beforeExt); errors.Is(err, os.ErrNotExist) {
+			continue
+		} else if err != nil {
+			return err
+		}
+		if err := errors.Join(os.Rename(dir, dir+".next"), os.Rename(dir+beforeExt, dir), os.Rename(dir+".next", dir+beforeExt)); err != nil {
+			return err
+		}
+		_, _ = fmt.Fprintf(p.stdout, "%s is as it was before the upgrade\n", dir)
+		return nil
+	}
+	return errors.New("no earlier programs are kept on this machine")
+}
+
+// release asks the installed deskinstall which release it is; "" when there is none.
+func (p *pinnedInstall) release() string {
+	var said answer
+	if err := p.asUser(p.user, deskkit.ShellQuote(filepath.Join(p.bin, "deskinstall"))+" --version", &said, io.Discard); err != nil {
+		return ""
+	}
+	for _, w := range strings.Fields(string(said)) {
+		if tag, ok := strings.CutPrefix(w, "releaseTag="); ok && reTag.MatchString(tag) {
+			return tag
+		}
+	}
+	return ""
+}

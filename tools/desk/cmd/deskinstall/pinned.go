@@ -6,6 +6,7 @@ package main
 // through it as the user. What they answer is only a pin, which the checks of mode 1 then judge.
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -34,11 +35,14 @@ type pinnedInstall struct {
 	swap                     func(a, b string) error
 	self                     func() (string, error) // the running program
 	configDirs, cellsRoot    string                 // the user's words, only ever passed on to his own sync
+	assets                   string                 // the folder of a staged release: this run is `cellctl upgrade`'s
+	env                      []string               // of a caller that is root itself
 	stdout, stderr           io.Writer
 }
 
 func newPinnedInstall(stdout, stderr io.Writer) *pinnedInstall {
 	return &pinnedInstall{
+		env: os.Environ(),
 		bin: deskkit.DefaultDeskToolsBin, platform: detectPlatform(), installed: deskkit.ReleaseTagOrDev(),
 		uid: os.Geteuid(), user: os.Getenv("SUDO_USER"), owned: deskkit.HotfixRootOwned(),
 		asUser: loginShell, isolate: isolateEnv, swap: swapDirs, self: os.Executable, stdout: stdout, stderr: stderr,
@@ -57,8 +61,13 @@ var errNotSynced = errors.New("the plugin sync did not finish clean")
 
 // exit runs the install that o asks for and returns the command's exit code.
 func (p *pinnedInstall) exit(o options) int {
-	p.configDirs, p.cellsRoot = o.configDirs, o.cellsRoot
-	err := p.run(o.pinned, o.allowOlder)
+	p.configDirs, p.cellsRoot, p.assets = o.configDirs, o.cellsRoot, o.assets
+	var err error
+	if o.back {
+		err = p.goBack()
+	} else {
+		err = p.run(o.pinned, o.allowOlder)
+	}
 	if err == nil {
 		return deskkit.ExitOK
 	}
@@ -69,30 +78,67 @@ func (p *pinnedInstall) exit(o options) int {
 	return deskkit.ExitRefused
 }
 
-func (p *pinnedInstall) run(checkout string, allowOlder bool) error {
+// admit makes sure that root may install here, for whom, and that it is alone.
+func (p *pinnedInstall) admit() (*os.File, error) {
 	if p.uid == 0 {
 		p.isolate()
 	}
-	if p.uid != 0 || p.user == "root" || !reUser.MatchString(p.user) {
-		return errors.New("run this with sudo from your own account")
+	if p.uid == 0 && p.assets != "" && p.user == "" {
+		// A container whose desks run as root has no other account to go back to.
+		p.user, p.asUser = "root", func(_, script string, stdout, stderr io.Writer) error { return asRoot(p.env, script, stdout, stderr) }
+	} else if p.uid != 0 || p.user == "root" || !reUser.MatchString(p.user) {
+		return nil, errors.New("run this with sudo from your own account")
+	}
+	if p.assets != "" {
+		if err := p.place(); err != nil {
+			return nil, fmt.Errorf("nothing was installed: %w", err)
+		}
 	}
 	// The owner check looks at where a path leads; without links that is every folder in it.
 	if real, err := filepath.EvalSymlinks(p.bin); err != nil || real != p.bin {
-		return fmt.Errorf("the install directory %s must be there and be reached without a link (it leads to %q, error %v)", p.bin, real, err)
+		return nil, fmt.Errorf("the install directory %s must be there and be reached without a link (it leads to %q, error %v)", p.bin, real, err)
 	}
 	if err := p.owned(p.bin); err != nil {
-		return fmt.Errorf("the install directory is not safe to install into: %w", err)
+		return nil, fmt.Errorf("the install directory is not safe to install into: %w", err)
 	}
 	// Held to the end, the plugin sync included: two runs would share the new directory and the
 	// user's plugin files.
 	lock, err := lockInstall(p.bin)
 	if err != nil {
-		return fmt.Errorf("nothing was installed: %w", err)
+		return nil, fmt.Errorf("nothing was installed: %w", err)
+	}
+	if err := p.isInstalled(); err != nil {
+		if p.assets == "" {
+			return nil, errors.Join(fmt.Errorf("nothing was installed: only the installed deskinstall does this, so start %s: %w", filepath.Join(p.bin, "deskinstall"), err), lock.Close())
+		}
+		// An upgrade starts the new program, from a place where root alone can change it.
+		self, err := p.self()
+		if err == nil {
+			err = p.owned(self)
+		}
+		if err != nil {
+			return nil, errors.Join(fmt.Errorf("nothing was installed: others can change this program: %w", err), lock.Close())
+		}
+		p.installed = p.release()
+	}
+	return lock, nil
+}
+
+func (p *pinnedInstall) goBack() error {
+	lock, err := p.admit()
+	if err != nil {
+		return err
 	}
 	defer func() { _ = lock.Close() }()
-	if err := p.isInstalled(); err != nil {
-		return fmt.Errorf("nothing was installed: only the installed deskinstall does this, so start %s: %w", filepath.Join(p.bin, "deskinstall"), err)
+	return p.back()
+}
+
+func (p *pinnedInstall) run(checkout string, allowOlder bool) error {
+	lock, err := p.admit()
+	if err != nil {
+		return err
 	}
+	defer func() { _ = lock.Close() }()
 	if err := os.RemoveAll(p.bin + ".next"); err != nil { // of a run that was cut off
 		return fmt.Errorf("nothing was installed: %w", err)
 	}
@@ -120,8 +166,8 @@ func (p *pinnedInstall) run(checkout string, allowOlder bool) error {
 		return fmt.Errorf("nothing was installed: %s at %.12s: %w", deskkit.AssayVersionsFile, at, err)
 	}
 	tag := pins[0].tag
-	_, _ = fmt.Fprintf(p.stdout, "installed: %s; pinned by main at %.12s: %s\n", p.installed, at, tag)
-	if order, ok := deskkit.CompareReleaseTags(tag, p.installed); tag != p.installed && !allowOlder {
+	_, _ = fmt.Fprintf(p.stdout, "installed: %s; pinned by main at %.12s: %s\n", cmp.Or(p.installed, "nothing"), at, tag)
+	if order, ok := deskkit.CompareReleaseTags(tag, p.installed); p.installed != "" && tag != p.installed && !allowOlder {
 		if !ok {
 			return fmt.Errorf("nothing was installed: %s has no place in the release order, so %s may be a step back; add --allow-older to install it anyway", p.installed, tag)
 		}
@@ -199,7 +245,11 @@ func (p *pinnedInstall) replace(pins []pin, tag string) error {
 	defer func() { _ = os.RemoveAll(next) }() // the new one after a failure, the old one after success
 	_, _ = fmt.Fprintln(p.stdout, "downloading and checking it; this can take some minutes")
 	// Its messages say "installed" about the new directory, which is not in place yet.
-	if err := installFn(Options{DestDir: next, Fetch: p.fetch, Out: io.Discard, TrustedRoot: p.trust, pins: pins, noHooks: true}); err != nil {
+	fetch := p.fetch
+	if p.assets != "" {
+		fetch = kept{dir: p.assets, pins: pins, get: p.fetch}.fetch
+	}
+	if err := installFn(Options{DestDir: next, Fetch: fetch, Out: io.Discard, TrustedRoot: p.trust, pins: pins, noHooks: true}); err != nil {
 		return err
 	}
 	if err := os.Chmod(next, 0o755); err != nil { // whatever the caller's umask
@@ -217,7 +267,10 @@ func (p *pinnedInstall) replace(pins []pin, tag string) error {
 		if _, err := os.Lstat(to); err == nil {
 			continue
 		}
-		if _, err := p.sound(from); err != nil {
+		if _, err := p.sound(from); err != nil && p.assets != "" {
+			_, _ = fmt.Fprintf(p.stdout, "left out %s: %v; it is still in %s\n", e.Name(), err, p.bin+beforeExt)
+			continue
+		} else if err != nil {
 			return fmt.Errorf("%w: %w", errKept, err)
 		}
 		if err := os.Link(from, to); err != nil { // the same bytes, owner and mode
@@ -225,7 +278,10 @@ func (p *pinnedInstall) replace(pins []pin, tag string) error {
 		}
 		_, _ = fmt.Fprintf(p.stdout, "kept %s, which this release does not ship\n", e.Name())
 	}
-	return p.swap(next, p.bin)
+	if err := p.swap(next, p.bin); err != nil || p.assets == "" || len(entries) == 0 {
+		return err
+	}
+	return errors.Join(os.RemoveAll(p.bin+beforeExt), os.Rename(next, p.bin+beforeExt))
 }
 
 // starts checks that one program of each of the three assets in dir runs for the user and names tag.
@@ -356,6 +412,15 @@ func loginCommand(ctx context.Context, user, script string) *exec.Cmd {
 	cmd := su(ctx, "-l", user, "-c", script)
 	cmd.Dir, cmd.Env = "/", []string{"PATH=" + deskkit.DeskPath}
 	return cmd
+}
+
+// asRoot runs script for a caller who is root and nobody else, in the environment he had.
+func asRoot(env []string, script string, stdout, stderr io.Writer) error {
+	return runApart(func(ctx context.Context, line string) *exec.Cmd {
+		cmd := exec.CommandContext(ctx, "/bin/sh", "-c", line)
+		cmd.Dir, cmd.Env = "/", env
+		return cmd
+	}, script, stdout, stderr)
 }
 
 // isolateEnv leaves this process only what a download may need. Without HOME nothing it does,

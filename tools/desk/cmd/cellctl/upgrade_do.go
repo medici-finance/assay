@@ -1,0 +1,681 @@
+package main
+
+// upgrade_do.go — the steps of `cellctl upgrade` that change something, and the way back. Each one
+// looks first whether it is done already, so that a second run may start at any of them.
+
+import (
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/medici-finance/assay/gitcore"
+	"github.com/medici-finance/assay/tools/desk/internal/cellop"
+	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
+)
+
+const upgradeOwner = "upgrade" // of the pauses that this command sets, and lifts again
+
+var (
+	upgradePoll  = 20 * time.Second // between two looks at the request
+	upgradeGrace = 2 * time.Minute  // for a desk that cannot say whether it works
+)
+
+// child runs one of the cell's own commands and returns what it said.
+func (u *upgrade) child(dir string, args ...string) (string, error) {
+	cmd := exec.Command(filepath.Join(dir, "cellctl"), args...) // without a terminal, so `up` does not attach
+	for _, kv := range os.Environ() { // what this program filled in for itself must be in cell.env by now
+		switch k, _, _ := strings.Cut(kv, "="); k {
+		case "CELL_ROOTS", "DESK_TOOLS_BIN", "PATH", "CELLS_ROOT", "CLAUDE_CONFIG_DIR":
+		default:
+			cmd.Env = append(cmd.Env, kv)
+		}
+	}
+	cmd.Env = append(cmd.Env, "CELLS_ROOT="+u.c.Root, "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if u.st.Config != "" {
+		cmd.Env = append(cmd.Env, "CLAUDE_CONFIG_DIR="+u.st.Config)
+	}
+	out, err := cmd.CombinedOutput()
+	return string(out), err
+}
+
+func (u *upgrade) running() bool {
+	if exec.Command("tmux", "has-session", "-t", tmuxTarget(u.c.Session)).Run() == nil {
+		return true
+	}
+	return slices.ContainsFunc(u.c.upRoles(false), func(role string) bool {
+		r, err := u.c.liveCadence(role)
+		return err != nil || r.Held
+	})
+}
+
+// rest lets running work finish and closes the desks.
+func (u *upgrade) rest() error {
+	if !u.running() {
+		return nil
+	}
+	say("Letting running work finish; the desks take nothing new.")
+	u.c.Env.Put("DESK_TOOLS_BIN", u.programs) // the new tools read the claims
+	for {
+		rep := u.c.lifecycleVerbs().drain(drainOpts{Roles: u.c.upRoles(false), Timeout: drainDefaultTimeout, HandoffWait: drainDefaultHandoffWait, Owner: upgradeOwner})
+		r := rep.Result
+		if r.Outcome == cellop.OK {
+			break
+		}
+		why := ""
+		if r.Detail != nil {
+			why = *r.Detail
+		}
+		if r.Reason != nil && *r.Reason == cellop.ReasonRoleBusy {
+			say("Some desks still work, so I keep waiting: %s", why)
+			continue
+		}
+		if r.Outcome != cellop.CouldNotCheck {
+			return plainf("The desks could not be closed: %s\nNothing else was changed. Type `cellctl upgrade` again.", why)
+		}
+		say("Whether every desk is idle cannot be read here (%s). They get %s to finish, and then I close them.", why, upgradeGrace)
+		time.Sleep(upgradeGrace)
+		break
+	}
+	if said, err := u.child(u.beside, "down", u.c.Name); err != nil {
+		return plainf("%s\nThe desks could not be closed; the lines above say why. Close them, then type `cellctl upgrade` again.", ending(said, 8))
+	}
+	return nil
+}
+
+// keep saves the settings as they were: never a token, and never what can be made again.
+func (u *upgrade) keep() error {
+	if u.st.Copy != "" {
+		return nil
+	}
+	to := filepath.Join(u.dir, "before-"+u.st.To)
+	if err := os.RemoveAll(to); err != nil {
+		return err
+	}
+	for name, from := range map[string]string{"cell": u.c.Dir, "config": realConfigHome(u.c.Env)} {
+		if err := copySettings(from, filepath.Join(to, name)); err != nil {
+			return fmt.Errorf("The settings could not be saved, so nothing is changed: %w", err)
+		}
+	}
+	u.st.Copy = to
+	return u.save()
+}
+
+func copySettings(from, to string) error {
+	return filepath.WalkDir(from, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(from, p)
+		dst, name := filepath.Join(to, rel), strings.ToLower(d.Name())
+		if d.IsDir() {
+			if rel != "." && slices.Contains([]string{"upgrade", "worktrees", "worktree", "run", "logs", "cells", ".git"}, name) {
+				return filepath.SkipDir
+			}
+			return os.MkdirAll(dst, 0o700)
+		}
+		if d.Type() == fs.ModeSymlink {
+			link, err := os.Readlink(p)
+			return errors.Join(err, os.Symlink(link, dst))
+		}
+		fi, err := d.Info()
+		if err != nil || !fi.Mode().IsRegular() || fi.Size() > 10<<20 || strings.Contains(name, "token") || strings.Contains(name, "secret") || strings.HasSuffix(name, ".pem") || strings.HasSuffix(name, ".key") {
+			return err
+		}
+		b, err := os.ReadFile(p)
+		return errors.Join(err, os.WriteFile(dst, b, fi.Mode().Perm()&^0o077))
+	})
+}
+
+func (u *upgrade) requestText() string {
+	text := "Moves this repository to Assay " + u.st.To + ": the pins in `" + deskkit.AssayVersionsFile + "` and what goes with them.\n\n" +
+		"`cellctl upgrade` made this change. It waits for the merge and then goes on by itself.\n"
+	if u.convert {
+		text += "\nThe second commit moves the checks and results of the briefs from tables into records. No check is changed. " +
+			"Please merge it with a merge commit, not squashed. `statusgen --lint` stays red on this request with the finding `gate-conversion`: only a person can let a conversion through, and the merge does it.\n"
+	}
+	return text
+}
+
+// request brings commit to the forge as one request and waits until a person has merged or closed
+// it. When main moves on meanwhile and the change no longer fits, it is made anew on the same branch.
+func (u *upgrade) request(commit, title, body string) (bool, error) {
+	repo, branch := u.repo(), "assay-upgrade-"+u.st.To
+	if u.st.Back {
+		branch += "-back"
+	}
+	f, err := deskkit.ForgeFor(repo, "worker")
+	if err != nil {
+		return false, err
+	}
+	ask := func() (*deskkit.PullRequest, error) { return f.GetPullRequest(repo, u.st.Number) }
+	if u.st.Number != 0 {
+		if pr, err := ask(); err != nil {
+			return false, err
+		} else if pr.Merged {
+			u.st.Number = 0 // it is in main; this is another change
+		} else if pr.State == "closed" {
+			return false, nil
+		}
+	}
+	if err := u.push(commit, branch); err != nil {
+		return false, err
+	}
+	if u.st.Number == 0 {
+		pr, err := f.OpenChangeForBranch(repo, branch)
+		if err != nil {
+			return false, err
+		}
+		if pr == nil {
+			ref, err := f.CreateDraftChange(repo, deskkit.DraftChangeInput{Title: title, Body: body, Head: branch, Base: "main"})
+			if err != nil {
+				return false, err
+			}
+			pr = &deskkit.PullRequest{Number: ref.Number, NodeID: ref.NodeID, URL: ref.URL, Draft: true}
+		}
+		if pr.Draft {
+			if err := f.MarkReadyForReview(pr.NodeID); err != nil {
+				return false, err
+			}
+		}
+		u.st.Number, u.st.URL = pr.Number, pr.URL
+		u.st.Changes = append(u.st.Changes, [2]string{})
+	}
+	u.st.Changes[len(u.st.Changes)-1] = [2]string{u.main, commit}
+	if err := u.save(); err != nil {
+		return false, err
+	}
+	say("\nMerge this: %s\nI'm waiting and go on by myself.", u.st.URL)
+	silent := false
+	for n := 1; ; n++ {
+		time.Sleep(upgradePoll)
+		pr, err := ask()
+		if err != nil {
+			if !silent {
+				say("The forge does not answer; I keep trying. (%v)", ending(err.Error(), 1))
+			}
+			silent = true
+			continue
+		}
+		silent = false
+		if pr.Merged || pr.State == "closed" {
+			return pr.Merged, nil
+		}
+		if was := u.main; n%3 == 0 && u.readMain() == nil && u.main != was {
+			again, err := u.build()
+			if err != nil || again == "" || len(u.person) > 0 {
+				return false, errors.Join(err, plain(strings.Join(u.person, "\n")))
+			}
+			if tree, err := gitOut(u.c.Repo, "merge-tree", "--write-tree", u.main, commit); err == nil && tree == u.tree(again) {
+				continue // the change still says all
+			}
+			if err := u.push(again, branch); err != nil {
+				return false, err
+			}
+			commit, u.st.Changes[len(u.st.Changes)-1] = again, [2]string{u.main, again}
+			if err := u.save(); err != nil {
+				return false, err
+			}
+			say("Somebody changed main, so I brought the request up to date. I'm still waiting for its merge.")
+		}
+	}
+}
+
+func (u *upgrade) tree(commit string) string {
+	t, _ := gitOut(u.c.Repo, "rev-parse", commit+"^{tree}")
+	return t
+}
+
+// push brings commit's content to branch, always forwards: what is there already stays in its history.
+func (u *upgrade) push(commit, branch string) error {
+	url, err := gitOut(u.c.Repo, "remote", "get-url", "origin")
+	if err != nil {
+		return err
+	}
+	end, err := deskkit.ForgeGitEndpointForCheckout(u.slug(), "worker", url)
+	if err != nil {
+		return err
+	}
+	const seen = "refs/assay-upgrade/seen"
+	// Without the branch the fetch fails; for any other reason the push fails too, and says it.
+	if u.fetch(u.c.Repo, "origin", "+refs/heads/"+branch+":"+seen) == nil {
+		if u.tree(seen) == u.tree(commit) {
+			return nil
+		}
+		if _, err := gitOut(u.c.Repo, "merge-base", "--is-ancestor", seen, commit); err != nil {
+			out, err := sh(u.c.Repo, "git", append(u.identity(u.c.Repo), "commit-tree", commit+"^{tree}", "-p", seen, "-p", commit, "-m", "Bring the request up to date with main")...)
+			if err != nil {
+				return err
+			}
+			commit = strings.TrimSpace(out)
+		}
+	}
+	// So that the way back finds it.
+	if _, err := sh(u.c.Repo, "git", "update-ref", "refs/assay-upgrade/"+branch, commit); err != nil {
+		return err
+	}
+	g, err := gitcore.Open(u.c.Repo)
+	if err != nil {
+		return err
+	}
+	if _, err := g.PushUpdated(gitcore.PushOpts{URL: end.Opts.URL, RefSpecs: []string{commit + ":refs/heads/" + branch}, Auth: end.Opts.Auth}); err != nil {
+		return plainf("The branch %s could not be brought to %s: %v", branch, u.slug(), err)
+	}
+	return nil
+}
+
+// asRootScript gives root a program that no user can change while it runs: a copy in a folder of
+// root's own, which is started only when it is the one that was checked before.
+const asRootScript = `set -e; umask 077; PATH=/usr/bin:/bin:/usr/sbin:/sbin; mkdir -p /opt; d=$(mktemp -d /opt/.assay-upgrade.XXXXXX)
+trap 'rm -rf "$d"' EXIT; cp "$1" "$d/deskinstall"; chmod 755 "$d" "$d/deskinstall"
+have=$( (sha256sum "$d/deskinstall" 2>/dev/null || shasum -a 256 "$d/deskinstall") | cut -d' ' -f1)
+[ "$have" = "$2" ] || { echo "the program changed while it was copied; nothing was installed" >&2; exit 5; }
+shift 2; "$d/deskinstall" "$@"`
+
+// asRoot runs deskinstall as root. sudo asks the person for the password.
+func (u *upgrade) asRoot(args ...string) error {
+	program, err := os.ReadFile(filepath.Join(u.programs, "deskinstall"))
+	if err != nil {
+		return err
+	}
+	line := []string{"/bin/sh", "-c", asRootScript, "sh", filepath.Join(u.programs, "deskinstall"), fmt.Sprintf("%x", sha256.Sum256(program))}
+	if installed := filepath.Join(deskkit.DefaultDeskToolsBin, "deskinstall"); u.beside == deskkit.DefaultDeskToolsBin && deskkit.HotfixRootOwned()(installed) == nil {
+		line = []string{installed}
+	}
+	line = append(line, args...)
+	if os.Geteuid() != 0 {
+		line = append([]string{"sudo"}, line...)
+	}
+	for asked := 1; ; asked++ {
+		cmd := exec.Command(line[0], line[1:]...)
+		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+		err := cmd.Run()
+		var ee *exec.ExitError
+		if err == nil || errors.As(err, &ee) && ee.ExitCode() == 7 { // installed; the plugin is this program's next step
+			return nil
+		}
+		if line[0] != "sudo" || !errors.As(err, &ee) || ee.ExitCode() != 1 || asked == 100 {
+			return plainf("The new tools were not put in place; the lines above say why. The old ones are still there. Type `cellctl upgrade` again to try it again.")
+		}
+		fmt.Print("The password was not given. Press Enter when you have it at hand, or Ctrl-C to go on another time. ")
+		if _, err := readLine(); err != nil {
+			return plainf("The new tools wait for the root password. Type `cellctl upgrade` when you have it.")
+		}
+	}
+}
+
+func readLine() (string, error) {
+	var line []byte
+	for b := make([]byte, 1); ; {
+		n, err := os.Stdin.Read(b)
+		if n == 1 && b[0] == '\n' {
+			return string(line), nil
+		} else if n == 1 {
+			line = append(line, b[0])
+		} else if err != nil {
+			return string(line), err
+		}
+	}
+}
+
+// tools puts the new programs in place.
+func (u *upgrade) tools() error {
+	if releaseOf(filepath.Join(deskkit.DefaultDeskToolsBin, "deskboot")) == u.st.To && deskkit.HotfixRootOwned()(filepath.Join(deskkit.DefaultDeskToolsBin, "deskboot")) == nil {
+		return nil
+	}
+	u.person = nil
+	if u.lookCells(); len(u.person) > 0 {
+		return plain(u.list() + "\n\nThen type `cellctl upgrade` again.")
+	}
+	from, err := u.pinCheckout()
+	if err != nil {
+		return err
+	}
+	if os.Geteuid() != 0 {
+		say("\nNow the new tools go into %s. For that, sudo asks for your password.", deskkit.DefaultDeskToolsBin)
+	}
+	args := []string{"--pinned", from, "--assets", filepath.Join(filepath.Dir(u.programs), "assets")}
+	if _, err := gitOut(u.c.Repo, "cat-file", "-e", u.main+":tools/plugin-sync.sh"); err == nil {
+		args = append(args, "--cells-root", u.c.Root, "--claude-config-dirs", u.config())
+	}
+	return u.asRoot(args...)
+}
+
+// pinCheckout is where the install reads what main pins. It fetches main itself and cannot answer a
+// question, so where the person's checkout would ask for a password, it gets an empty one that reads
+// the cell's own token file.
+func (u *upgrade) pinCheckout() (string, error) {
+	quiet := []string{"GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=true", "SSH_ASKPASS=true"}
+	if _, err := shEnv(u.c.Repo, quiet, "git", "fetch", "--quiet", "--no-tags", "origin", "+refs/heads/main:"+mainRef); err == nil {
+		return u.c.Repo, nil
+	} else if u.c.Forge != "gitlab" {
+		return "", plainf("`git fetch origin` in %s must work without a question: %v", u.c.Repo, err)
+	}
+	dir := filepath.Join(u.dir, "main.git")
+	url, err := gitOut(u.c.Repo, "remote", "get-url", "origin")
+	if err != nil {
+		return "", err
+	}
+	args := [][]string{{"init", "--quiet", "--bare", dir}, {"-C", dir, "remote", "add", "origin", url}}
+	for _, a := range u.c.gitlabCredArgs() {
+		if k, v, ok := strings.Cut(a, "="); ok {
+			args = append(args, []string{"-C", dir, "config", "--add", k, strings.ReplaceAll(v, `"$DESKD_GITLAB_TOKEN_FILE"`, deskkit.ShellQuote(u.c.Env.Get("DESKD_GITLAB_TOKEN_FILE")))})
+		}
+	}
+	if err := os.RemoveAll(dir); err != nil {
+		return "", err
+	}
+	for _, a := range args {
+		if _, err := sh(u.dir, "git", a...); err != nil {
+			return "", err
+		}
+	}
+	return dir, nil
+}
+
+func (u *upgrade) config() string {
+	if u.st.Config == "" {
+		u.st.Config = resolveCfg(u.c.Env, "")
+	}
+	return u.st.Config
+}
+
+// set writes the settings that the new version needs.
+func (u *upgrade) set() error {
+	if err := os.RemoveAll(filepath.Join(u.c.Dir, "shim")); err != nil { // the old wrappers; the copy has them
+		return err
+	}
+	for _, kv := range u.settings {
+		if _, err := shEnv(u.c.Dir, []string{"CELLS_ROOT=" + u.c.Root}, filepath.Join(u.programs, "cellctl"), "set", u.c.Name, kv[0]+"="+kv[1]); err != nil {
+			return err
+		}
+	}
+	u.roster, u.models = "", ""
+	u.lookRoster() // as the file is now
+	if u.roster == "" && u.models == "" {
+		return nil
+	}
+	raw, err := os.ReadFile(u.rosterPath())
+	if err != nil {
+		return err
+	}
+	text := string(raw)
+	if u.roster != "" {
+		text, u.st.Keys = u.roster, append(u.st.Keys, "ASSAY_ALLOWED_REPOS")
+	}
+	if u.models != "" {
+		text, u.st.Keys = strings.TrimRight(text, "\n")+"\nASSAY_STRONG_MODELS="+u.models+"\n", append(u.st.Keys, "ASSAY_STRONG_MODELS")
+	}
+	return errors.Join(u.save(), os.WriteFile(u.rosterPath(), []byte(text), 0o600))
+}
+
+func (u *upgrade) plugin() error { return u.pluginTo(u.st.To) }
+
+func (u *upgrade) pluginTo(tag string) error {
+	if u.c.Harness != "claude" {
+		return nil
+	}
+	env := []string{"CLAUDE_CONFIG_DIR=" + u.config()}
+	claude := func(args ...string) (string, error) {
+		return shEnv(u.c.Repo, env, "claude", append([]string{"plugin"}, args...)...)
+	}
+	said, err := claude("list", "--json")
+	if err == nil && regexp.MustCompile(`"id":\s*"assay@assay"`).MatchString(said) && strings.Count(said, `"assay@assay"`) == strings.Count(said, `"`+strings.TrimPrefix(tag, "v")+`"`) {
+		return nil
+	}
+	if _, err = claude("marketplace", "add", deskkit.HotfixRepoSlug+"@"+tag); err == nil {
+		if _, err = claude("update", "assay@assay"); err != nil {
+			_, err = claude("install", "assay@assay")
+		}
+	}
+	if err != nil {
+		return plainf("The tools are at %s, but Claude Code did not take the plugin: %v\nType `cellctl upgrade` again to try it again.", tag, ending(err.Error(), 6))
+	}
+	return nil
+}
+
+// start brings the desks up with the new version, after its own check.
+func (u *upgrade) start() error {
+	bin := deskkit.DefaultDeskToolsBin
+	if said, err := u.child(bin, "check", u.c.Name); err != nil {
+		missing := strings.Join(regexp.MustCompile(`(?m)^ +MISS .*$`).FindAllString(said, -1), "\n")
+		return plainf("%s\nAssay %s is in place, but this is missing, so the desks stay closed. Mend it, then type `cellctl upgrade` again. To take the upgrade back: cellctl upgrade --back", orWord(missing, ending(said, 8)), u.st.To)
+	}
+	return u.up(bin)
+}
+
+func (u *upgrade) up(bin string) error {
+	if r := u.c.lifecycleVerbs().liftOwnStops(u.c.upRoles(false), upgradeOwner); r.Outcome != cellop.ActionOK {
+		return plainf("The desks could not be let go again: %s", *r.Detail)
+	}
+	said, err := u.child(bin, "up", u.c.Name, "--no-attach")
+	if err != nil {
+		return plainf("%s\nThe desks did not start; the lines above say why. Then type `cellctl upgrade` again.", ending(said, 8))
+	}
+	return nil
+}
+
+func (u *upgrade) startOld() error {
+	if u.running() {
+		return u.up2()
+	}
+	return u.up(u.st.Old)
+}
+
+// up2 lets desks that were only paused go on.
+func (u *upgrade) up2() error {
+	u.c.lifecycleVerbs().liftOwnStops(u.c.upRoles(false), upgradeOwner)
+	return nil
+}
+
+func (u *upgrade) lastPath() string { return filepath.Join(u.dir, "last.json") }
+
+// tidy ends the upgrade. What the way back needs stays.
+func (u *upgrade) tidy() error {
+	_, _ = sh(u.c.Repo, "git", "worktree", "remove", "--force", filepath.Join(u.dir, "repo"))
+	err := errors.Join(u.save(), os.Rename(u.statePath(), u.lastPath()), os.RemoveAll(filepath.Join(releaseCache(), u.st.To)), os.RemoveAll(filepath.Join(u.dir, "pins")), os.RemoveAll(filepath.Join(u.dir, "main.git")))
+	say("\nAssay %s is running. To look at the desks: cellctl up %s", u.st.To, u.c.Name)
+	if len(u.st.Keys) > 0 {
+		say("One thing can wait: the checks on the forge have their own copy of the settings. Until it is new too, they count briefs with a risk as not verified.\n%s", u.copyHint())
+	}
+	if lostWithThePod() {
+		say("This pod has its tools from an image, so they are the old ones again when the pod is made anew. This line in its Dockerfile keeps them:\n%s", imageLine)
+	}
+	return err
+}
+
+func (u *upgrade) copyHint() string {
+	web := u.webBase()
+	if u.c.Forge == "gitlab" {
+		return fmt.Sprintf("Open %s/-/settings/ci_cd > Variables > STATUSGEN_ROSTER_ENV and put in the text of %s", web, u.rosterPath())
+	}
+	raw, _ := os.ReadFile(u.rosterPath())
+	msg := fmt.Sprintf("Open %s/settings/variables/actions and set:", web)
+	for _, k := range u.st.Keys {
+		if m := regexp.MustCompile(`(?m)^\s*(?:export\s+)?` + k + `=.*$`).Find(raw); m != nil {
+			msg += "\n  " + strings.TrimSpace(string(m))
+		}
+	}
+	return msg
+}
+
+func (u *upgrade) webBase() string {
+	if i := strings.Index(u.st.URL, "/"+u.slug()+"/"); i > 0 {
+		return u.st.URL[:i] + "/" + u.slug()
+	}
+	url, _ := gitOut(u.c.Repo, "remote", "get-url", "origin")
+	host, slug := remoteParts(url)
+	return "https://" + host + "/" + slug
+}
+
+const imageLine = "COPY --from=ghcr.io/medici-finance/assay/desk-tools:latest /usr/local/bin/ /opt/desk-tools/bin/"
+
+// lostWithThePod: this is a container, and the tools do not lie on a volume of their own.
+func lostWithThePod() bool {
+	if !exists("/.dockerenv") && !exists("/run/.containerenv") && os.Getenv("KUBERNETES_SERVICE_HOST") == "" {
+		return false
+	}
+	mounts, _ := os.ReadFile("/proc/self/mounts")
+	return !regexp.MustCompile(`(?m)^\S+ /opt(/desk-tools(/bin)?)? `).Match(mounts)
+}
+
+// goBack returns the cell to the version before the last upgrade, from wherever that one stands.
+func (u *upgrade) goBack() error {
+	if !u.agreed {
+		if raw, err := os.ReadFile(u.lastPath()); err != nil {
+			return plain("There is no upgrade to take back.")
+		} else if err := os.WriteFile(u.statePath(), raw, 0o600); err != nil {
+			return err
+		}
+		again, err := newUpgrade([]string{u.c.Name}, "")
+		if err != nil {
+			return err
+		}
+		*u = *again
+	}
+	if !u.st.Back {
+		say("Assay %s -> %s. I put back the tools, the plugin and the settings of before. When the request is merged already, I open one that takes it back, and you merge it.", u.st.To, orWord(u.st.From, "the version before"))
+		say("Results that the desks recorded since then are not in the old form; they stay in the history of the repository.")
+		if !u.yes() {
+			return plain("Nothing was changed.")
+		}
+	}
+	if err := u.readMain(); err != nil {
+		return err
+	}
+	u.programs = filepath.Join(releaseCache(), u.st.To, "bin")
+	if !isExecFile(filepath.Join(u.programs, "deskinstall")) {
+		u.programs = u.beside
+	}
+	if u.st.Number != 0 && !u.st.Back {
+		f, err := deskkit.ForgeFor(u.repo(), "worker")
+		if err != nil {
+			return err
+		}
+		pr, err := f.GetPullRequest(u.repo(), u.st.Number)
+		if err != nil {
+			return err
+		}
+		if !pr.Merged {
+			if pr.State != "closed" {
+				if err := f.CloseIssueTyped(u.repo(), u.st.Number, deskkit.TargetChange, ""); err != nil {
+					return err
+				}
+				say("Closed %s; it was not merged.", u.st.URL)
+			}
+			u.st.Changes = u.st.Changes[:len(u.st.Changes)-1]
+		}
+		u.st.Number, u.st.URL = 0, ""
+	}
+	u.st.Back = true
+	if err := u.save(); err != nil {
+		return err
+	}
+	if err := u.rest(); err != nil {
+		return err
+	}
+	if commit, err := u.undo(); err != nil {
+		return err
+	} else if commit != "" {
+		merged, err := u.request(commit, "Go back to Assay "+u.st.From, "Takes back the upgrade to "+u.st.To+". `cellctl upgrade --back` made this change and goes on when it is merged.\n")
+		if err != nil {
+			return err
+		}
+		if !merged {
+			return errors.Join(plainf("The request was closed, so the cell stays at %s. Type `cellctl upgrade` to start it again.", u.st.To), os.Rename(u.statePath(), u.lastPath()))
+		}
+	}
+	if u.st.Old == deskkit.DefaultDeskToolsBin && releaseOf(filepath.Join(u.st.Old, "deskboot")) != u.st.From {
+		if err := u.asRoot("--pinned", u.c.Repo, "--assets", u.dir, "--back"); err != nil {
+			return err
+		}
+	}
+	if err := u.restore(); err != nil {
+		return err
+	}
+	if err := u.pluginTo(u.st.From); err != nil {
+		return err
+	}
+	if err := u.startOld(); err != nil {
+		return err
+	}
+	say("\nAssay %s is running again.", orWord(u.st.From, "as before"))
+	return errors.Join(os.Remove(u.statePath()), os.RemoveAll(u.lastPath()))
+}
+
+func (u *upgrade) yes() bool {
+	fmt.Print("Go on? [y/N] ")
+	a, _ := readLine()
+	a = strings.ToLower(strings.TrimSpace(a))
+	return a == "y" || a == "yes"
+}
+
+// undo makes a commit on main without what the merged requests of the upgrade changed.
+func (u *upgrade) undo() (string, error) {
+	wt := filepath.Join(u.dir, "repo")
+	if err := u.checkout(wt); err != nil {
+		return "", err
+	}
+	for i := len(u.st.Changes) - 1; i >= 0; i-- {
+		base, commit := u.st.Changes[i][0], u.st.Changes[i][1]
+		// Records that came later are of no use to the old version, and stand in the way.
+		if had, _ := gitOut(wt, "ls-tree", "-r", "--name-only", base, "docs/streams/"); inTables(strings.Split(had, "\n")) {
+			if _, err := sh(wt, "git", "rm", "-r", "-q", "--ignore-unmatch", "--", ":(glob)docs/streams/**/records/**"); err != nil {
+				return "", err
+			}
+			if err := u.commit(wt, "Remove the records"); err != nil {
+				return "", err
+			}
+		}
+		patch := filepath.Join(u.dir, "back.patch")
+		if _, err := sh(wt, "git", "diff", "--binary", "--full-index", "--output="+patch, commit, base, "--", ".", ":(exclude,glob)docs/streams/**/records/**"); err != nil {
+			return "", err
+		}
+		if fi, err := os.Stat(patch); err != nil || fi.Size() == 0 {
+			continue
+		}
+		if _, err := sh(wt, "git", "apply", "--index", "--3way", patch); err != nil {
+			files, _ := gitOut(wt, "diff", "--name-only", "--diff-filter=U")
+			return "", plainf("These files were changed since the upgrade, and I cannot take it back in them:\n  %s\nThe desks are closed and nothing else was changed. `cellctl upgrade` goes forward again.", strings.ReplaceAll(files, "\n", "\n  "))
+		}
+		if err := u.commit(wt, "Go back to Assay "+u.st.From); err != nil {
+			return "", err
+		}
+	}
+	head, err := gitOut(wt, "rev-parse", "HEAD")
+	if err != nil || u.tree(head) == u.tree(u.main) {
+		return "", err
+	}
+	return head, nil
+}
+
+// restore puts back the settings that the upgrade changed.
+func (u *upgrade) restore() error {
+	if u.st.Copy == "" {
+		return nil
+	}
+	for from, to := range map[string]string{
+		filepath.Join(u.st.Copy, "cell", "cell.env"):     filepath.Join(u.c.Dir, "cell.env"),
+		filepath.Join(u.st.Copy, "config", "roster.env"): u.rosterPath(),
+	} {
+		b, err := os.ReadFile(from)
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(to, b, 0o600); err != nil {
+			return err
+		}
+	}
+	shim := filepath.Join(u.st.Copy, "cell", "shim")
+	if isDir(shim) && !exists(filepath.Join(u.c.Dir, "shim")) {
+		return copySettings(shim, filepath.Join(u.c.Dir, "shim"))
+	}
+	return nil
+}
