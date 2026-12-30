@@ -5,6 +5,7 @@ package main
 
 import (
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -177,7 +178,10 @@ func (u *upgrade) request(commit, title, body string) (bool, error) {
 			return false, err
 		}
 		if pr == nil {
+			notes := os.Stderr // that some words are not looked for; the text is this program's own
+			os.Stderr, _ = os.OpenFile(os.DevNull, os.O_WRONLY, 0)
 			ref, err := f.CreateDraftChange(repo, deskkit.DraftChangeInput{Title: title, Body: body, Head: branch, Base: "main"})
+			os.Stderr = notes
 			if err != nil {
 				return false, err
 			}
@@ -484,10 +488,19 @@ func (u *upgrade) up2() error {
 
 func (u *upgrade) lastPath() string { return filepath.Join(u.dir, "last.json") }
 
+// sweep removes what can be made again.
+func (u *upgrade) sweep() error {
+	_, _ = sh(u.c.Repo, "git", "worktree", "remove", "--force", filepath.Join(u.dir, "repo"))
+	var err error
+	for _, name := range []string{"repo", "pins", "main.git", "back.patch"} {
+		err = errors.Join(err, os.RemoveAll(filepath.Join(u.dir, name)))
+	}
+	return err
+}
+
 // tidy ends the upgrade. What the way back needs stays.
 func (u *upgrade) tidy() error {
-	_, _ = sh(u.c.Repo, "git", "worktree", "remove", "--force", filepath.Join(u.dir, "repo"))
-	err := errors.Join(u.save(), os.Rename(u.statePath(), u.lastPath()), os.RemoveAll(filepath.Join(releaseCache(), u.st.To)), os.RemoveAll(filepath.Join(u.dir, "pins")), os.RemoveAll(filepath.Join(u.dir, "main.git")))
+	err := errors.Join(u.save(), os.Rename(u.statePath(), u.lastPath()), os.RemoveAll(filepath.Join(releaseCache(), u.st.To)), u.sweep())
 	say("\nAssay %s is running. To look at the desks: cellctl up %s", u.st.To, u.c.Name)
 	if len(u.st.Keys) > 0 {
 		say("One thing can wait: the checks on the forge have their own copy of the settings. Until it is new too, they count briefs with a risk as not verified.\n%s", u.copyHint())
@@ -536,16 +549,13 @@ func lostWithThePod() bool {
 // goBack returns the cell to the version before the last upgrade, from wherever that one stands.
 func (u *upgrade) goBack() error {
 	if !u.agreed {
-		if raw, err := os.ReadFile(u.lastPath()); err != nil {
-			return plain("There is no upgrade to take back.")
-		} else if err := os.WriteFile(u.statePath(), raw, 0o600); err != nil {
-			return err
-		}
-		again, err := newUpgrade([]string{u.c.Name}, "")
+		raw, err := os.ReadFile(u.lastPath())
 		if err != nil {
+			return plain("There is no upgrade to take back.")
+		}
+		if err := json.Unmarshal(raw, &u.st); err != nil {
 			return err
 		}
-		*u = *again
 	}
 	if !u.st.Back {
 		say("Assay %s -> %s. I put back the tools, the plugin and the settings of before. When the request is merged already, I open one that takes it back, and you merge it.", u.st.To, orWord(u.st.From, "the version before"))
@@ -614,7 +624,7 @@ func (u *upgrade) goBack() error {
 		return err
 	}
 	say("\nAssay %s is running again.", orWord(u.st.From, "as before"))
-	return errors.Join(os.Remove(u.statePath()), os.RemoveAll(u.lastPath()))
+	return errors.Join(os.Remove(u.statePath()), os.RemoveAll(u.lastPath()), u.sweep())
 }
 
 func (u *upgrade) yes() bool {

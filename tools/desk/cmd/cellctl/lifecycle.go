@@ -860,6 +860,8 @@ func (c *Cell) liveClaims() ([]roleClaim, error) {
 		}
 		cmd := exec.Command(bin, args...)
 		cmd.Stderr = nil
+		// It lists as a role of this cell. A person's shell names none, and then it lists nothing.
+		cmd.Env = c.forgeEndpointEnv(c.deskHelperEnv(os.Environ(), "the-desk", c.Name+"-claims"))
 		raw, err := cmd.Output()
 		var exit *exec.ExitError
 		if err != nil && !(errors.As(err, &exit) && exit.ExitCode() == 6) {
@@ -872,7 +874,7 @@ func (c *Cell) liveClaims() ([]roleClaim, error) {
 			} `json:"claims"`
 		}
 		if jerr := json.Unmarshal(raw, &snap); jerr != nil || snap.Schema == "" {
-			return nil, fmt.Errorf("desksupervise status --repo %s: unreadable snapshot", e[0])
+			return nil, fmt.Errorf("desksupervise status --repo %s: unreadable snapshot (run it by hand to see why)", e[0])
 		}
 		for _, cl := range snap.Claims {
 			if claimRole(c.Name, cl.Holder) != "" {

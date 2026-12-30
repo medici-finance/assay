@@ -218,6 +218,10 @@ func (u *upgrade) look() error {
 		}
 		return err
 	}
+	if !u.agreed && u.installed == u.st.To && u.pinned == u.st.To && releaseOf(filepath.Join(deskkit.DefaultDeskToolsBin, "deskboot")) == u.st.To {
+		u.programs = deskkit.DefaultDeskToolsBin // nothing to fetch
+		return nil
+	}
 	stage := filepath.Join(releaseCache(), u.st.To)
 	if !isExecFile(filepath.Join(stage, "bin", "cellctl")) {
 		say("Fetching Assay %s and checking its hash and signature. That is about 800 MB.", u.st.To)

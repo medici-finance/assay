@@ -13,6 +13,7 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -99,6 +100,15 @@ func upgradeCmd() *cobra.Command {
 		v := resolve(set, nil)
 		u, err := newUpgrade(args, v.String("to"))
 		if err == nil {
+			stop := make(chan os.Signal, 1)
+			signal.Notify(stop, os.Interrupt)
+			go func() {
+				<-stop
+				if u.agreed {
+					say("\nStopped. Type `cellctl upgrade` to go on from here.")
+				}
+				os.Exit(130)
+			}()
 			switch {
 			case v.Bool("plan"):
 				u.report(cmd)
@@ -110,7 +120,7 @@ func upgradeCmd() *cobra.Command {
 			}
 		}
 		if err != nil {
-			exitBecause(5, err)
+			exitBecause(5, plain(again(err.Error())))
 		}
 		return nil
 	}
@@ -248,7 +258,17 @@ func (p plain) Error() string { return string(p) }
 
 func plainf(format string, a ...any) error { return plain(fmt.Sprintf(format, a...)) }
 
-func say(format string, a ...any) { fmt.Printf(format+"\n", a...) }
+func say(format string, a ...any) { fmt.Println(again(fmt.Sprintf(format, a...))) }
+
+// again names the way back in. As long as the installed cellctl is from before this command, that is
+// the line the person pasted.
+func again(s string) string {
+	const typed = "type `cellctl upgrade`"
+	if !strings.Contains(strings.ToLower(s), typed) || exec.Command("cellctl", "upgrade", "--help").Run() == nil {
+		return s
+	}
+	return strings.NewReplacer(typed, "paste the same line", "T"+typed[1:], "Paste the same line").Replace(s)
+}
 
 // ending is the last n lines of what a program said, without the settings that ours begin with.
 func ending(s string, n int) string {
@@ -305,6 +325,7 @@ func (u *upgrade) run() error {
 	if err := u.save(); err != nil {
 		return err
 	}
+	u.agreed = true
 	for want != "" {
 		if u.convert {
 			if err := u.rest(); err != nil {
@@ -320,7 +341,7 @@ func (u *upgrade) run() error {
 		}
 		if !merged {
 			say("The request was closed and not merged. The old version stays.")
-			return errors.Join(os.Remove(u.statePath()), u.startOld())
+			return errors.Join(os.Remove(u.statePath()), u.sweep(), u.startOld())
 		}
 		if err = u.readMain(); err == nil {
 			want, err = u.build() // nothing, unless somebody merged other work meanwhile
