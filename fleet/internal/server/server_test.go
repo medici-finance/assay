@@ -27,6 +27,7 @@ import (
 	"github.com/medici-finance/assay/fleet/internal/forge"
 	"github.com/medici-finance/assay/fleet/internal/gitx"
 	"github.com/medici-finance/assay/fleet/internal/store"
+	"github.com/medici-finance/assay/fleet/internal/testprog"
 )
 
 type fix struct {
@@ -41,10 +42,7 @@ type fix struct {
 // setup makes n jobs, each with one live attempt of the same number.
 func setup(t *testing.T, n int, kind string, cfg Config) *fix {
 	t.Helper()
-	dsn := os.Getenv("FLEET_TEST_DSN")
-	if dsn == "" {
-		t.Skip("FLEET_TEST_DSN is not set: these tests need a disposable PostgreSQL")
-	}
+	dsn := testprog.Database(t)
 	ctx := context.Background()
 	admin, err := pgx.Connect(ctx, dsn)
 	if err != nil {

@@ -1,6 +1,7 @@
 # syntax=docker/dockerfile:1
 # The fleet put on top of an image that already has the tools your checks run: build.sh --tools IMAGE.
-# IMAGE needs git and bash. For the assay repository it is the verify-runner image of an assay release, which has statusgen, Go with
+# IMAGE needs git and bash, and Node 22.13 or later for changes in TypeScript: with an older one the worker cannot see what their checks notice, and
+# asks the owner. For the assay repository it is the verify-runner image of an assay release, which has statusgen, Go with
 # assay's modules, Node, PostgreSQL and the linters.
 ARG TOOLS=golang:1.27.5-bookworm
 ARG FLEET_IMAGE=fleet:dev

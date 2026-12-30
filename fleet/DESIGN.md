@@ -349,3 +349,8 @@ answers. The fleet could offer the pod. The order and the record would still be 
 * `POST /model/v1/messages` Anthropic Messages API, key added by the controller, usage recorded per job. Refused with a subscription or a pool of Codex logins.
 * `CONNECT api.anthropic.com:443` only with a subscription, with the model token as proxy password. With a pool of Codex logins the hosts of the attempt's login instead. A TLS client that then names another server is cut off (`internal/server/hello.go`); one that names none passes.
 * One attempt may have 4 heartbeats, 6 model calls, 6 other requests and 4 openings of a tunnel at a time (`internal/server/limits.go`), fewer than the database has connections. More wait up to 15 s and are then told to come again.
+
+## What tests this
+
+The rules above have tests in `internal/`, but no CI job runs them yet: `ci.yml` builds and vets the module, and the job with the tests and a
+PostgreSQL waits in `ci/staged-workflows/fleet.yml` until a maintainer promotes it. Until then a change can break a rule with CI green.

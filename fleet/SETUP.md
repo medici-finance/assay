@@ -2,6 +2,7 @@
 
 What you need, and every step in order. Do it on a **test repository** first: a private copy of the real one. The fleet has
 not run on real GitHub, on gitlab.com, on a company's GitLab or with a real model yet, so expect to stop at the first surprise.
+No CI job runs its tests yet either: see "Tests" in the [README](README.md#tests).
 
 It works with GitHub, with gitlab.com and with a GitLab server of your own; the setting `FORGE` chooses. One installation works on one repository. For
 GitLab, do [2 and 3 for GitLab](#2-and-3-for-gitlab) instead of steps 2 and 3, and use the second command in step 5.

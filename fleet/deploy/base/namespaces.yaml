@@ -3,6 +3,7 @@ kind: Namespace
 metadata:
   name: fleet
   labels:
+    app.kubernetes.io/part-of: assay-fleet # install.sh applies this file by itself too, and goes by the label
     pod-security.kubernetes.io/enforce: restricted
     pod-security.kubernetes.io/warn: restricted
 ---
@@ -12,5 +13,6 @@ kind: Namespace
 metadata:
   name: fleet-work
   labels:
+    app.kubernetes.io/part-of: assay-fleet
     pod-security.kubernetes.io/enforce: restricted
     pod-security.kubernetes.io/warn: restricted
