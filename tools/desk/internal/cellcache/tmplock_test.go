@@ -112,10 +112,12 @@ func TestCacheTmpSweepProvesAgainUnderTheLock(t *testing.T) {
 			if err != nil || !removable {
 				t.Fatalf("walk: removable %v, %v", removable, err)
 			}
+			s := &tmpSweeper{m: m, res: &TmpSweep{}, ageCut: now.Add(-p.BuildAge()), batch: []idleDir{d}}
+			s.cut, s.holder, err = m.tmpCut(s.ageCut)
+			must(t, err)
 			time.Sleep(10 * time.Millisecond) // a change time one tick later
 			tc.after(t, p, dir)
 			m.dropCustody()
-			s := &tmpSweeper{m: m, res: &TmpSweep{}, ageCut: now.Add(-p.BuildAge()), batch: []idleDir{d}}
 			s.condemn()
 			if kept := s.res.Kept + s.res.Other.Kept; kept != 1 || len(s.res.Removed) != 0 || s.res.HeldCount != tc.held || len(s.refused) != 0 || !present(t, dir) {
 				t.Fatalf("%+v, refused %v, present %v", s.res, s.refused, present(t, dir))

@@ -502,7 +502,7 @@
     {
       "name": "every refused test directory is named in the report",
       "file": "internal/cellcache/tmpsweep.go",
-      "old": "res.Other.Refused > 1 {",
+      "old": "s.res.Other.Refused > 1 {",
       "new": "false {"
     },
     {
@@ -599,7 +599,7 @@
       "name": "a directory changed since its walk, with its time set back, is removed",
       "file": "internal/cellcache/tmpsweep.go",
       "old": "err != nil || changed.After(d.newest)",
-      "new": "err != nil"
+      "new": "err != nil || false && changed.After(d.newest)"
     },
     {
       "name": "a removable directory waits for the whole walk",
@@ -647,13 +647,13 @@
       "name": "a directory another pass is removing is a failure",
       "file": "internal/cellcache/tmpsweep.go",
       "old": "err != nil && !errors.Is(err, fs.ErrNotExist) {\n\t\ts.res.Condemned++",
-      "new": "err != nil {\n\t\ts.res.Condemned++"
+      "new": "err != nil && (true || !errors.Is(err, fs.ErrNotExist)) {\n\t\ts.res.Condemned++"
     },
     {
       "name": "a wipe waives the age under a live consumer",
       "file": "internal/cellcache/cache.go",
       "old": "wipe && recordsErr == nil && len(live) == 0",
-      "new": "wipe && recordsErr == nil"
+      "new": "wipe && recordsErr == nil && len(live) >= 0"
     },
     {
       "name": "a wipe leaves young build work directories",
