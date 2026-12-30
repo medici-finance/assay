@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -104,5 +105,47 @@ func TestReadCredentialFile(t *testing.T) {
 		if _, err := ReadCredentialFile("F", wide); err == nil {
 			t.Error("a group/world-readable credential file was accepted")
 		}
+	}
+}
+
+// A page with room left is not the last one while the forge names another.
+func TestLabelsFollowTheNextPage(t *testing.T) {
+	for header, value := range map[string]string{"Link": `<https://example.invalid/?page=2>; rel="next"`, "X-Next-Page": "2"} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Query().Get("page") == "1" {
+				w.Header().Set(header, value)
+			}
+			_, _ = w.Write([]byte(`[{"name":"x"}]`))
+		}))
+		tr, err := NewHTTPTransport("gitlab", srv.URL, srv.Client(), "s3cret-example")
+		if err != nil {
+			t.Fatal(err)
+		}
+		names, err := listPages(func(page int) (Response, error) { return tr.Do("GET", "/labels?page="+strconv.Itoa(page), nil) })
+		srv.Close()
+		if err != nil || len(names) != 2 {
+			t.Errorf("%s: %d labels of two pages, %v", header, len(names), err)
+		}
+	}
+}
+
+func TestHTTPTransportSendsTheGatewayHeader(t *testing.T) {
+	var got string
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.Header.Get("X-Key")
+		_, _ = w.Write([]byte("[]"))
+	}))
+	defer srv.Close()
+	file := filepath.Join(t.TempDir(), "config")
+	if err := os.WriteFile(file, []byte("[http \""+srv.URL+"/\"]\n\textraHeader = X-Key: k\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", file)
+	tr, err := NewHTTPTransport("gitlab", srv.URL, srv.Client(), "s3cret-example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tr.Do("GET", "/labels", nil); err != nil || got != "k" {
+		t.Fatalf("the server got %q, error %v", got, err)
 	}
 }

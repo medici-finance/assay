@@ -36,6 +36,147 @@ consumers:
 - "shared refresh gate and admitted source join: follow-up forge-neutral/54 (canonical implementation owner)"
 - "full mirror acceptance: follow-up forge-neutral/37 (consume canonical Store/Gate/join; persisted parent qualification remains)"
 - "workflow execution, admission, claims and outbox: out-of-scope (remain graph-execution/19)"
+files:
+    - workflow/go.mod
+    - workflow/go.sum
+    - workflow/store/
+    - workflow/store/migrations/
+    - workflow/internal/pgtest/
+    - workflow/README.md
+    - spec/coordination-store-v1.md
+    - .github/workflows/assay-workflow.yml
+    - tools/desk/internal/deskkit/citrigger_test.go
+    - docs/contracts.md
+    - changelog/mirror-postgres-store.md
+checks:
+  - id: "1"
+    class: host
+    tags: [flow, mutation]
+    env: service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN
+    run: 'test -n "$ASSAY_TEST_POSTGRES_DSN" || { echo ''could not check: no ASSAY_TEST_POSTGRES_DSN''; exit 6; }; (cd workflow && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestPGMirrorConformance$'' ./store/... > "$out" && grep -E -- ''^ *--- PASS: TestPGMirrorConformance[ /]'' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPGMirrorConformance \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestPGMirrorConformance/permission-hold-transport \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestPGMirrorConformance/permission-hold-rate-limited \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestPGMirrorConformance/permission-hold-unknown \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestPGMirrorConformance/permission-hold-truncated \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestPGMirrorConformance/stale-completeness \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestPGMirrorConformance/equal-completeness \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestPGMirrorConformance/stale-inventory \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestPGMirrorConformance/equal-inventory \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestPGMirrorConformance/incremental \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestPGMirrorConformance/incremental-fresh-inventory \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestPGMirrorConformance/marked-partial \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestPGMirrorConformance/marked-partial-old-watermark \('}
+      - {kind: exit, op: unknown, value: "6"}
+    text: named PASS; Run actual mirrortest.Check against the SQL Store with direct admission, conflict, completeness and permission-hold controls. Independently remove Store authorization and hold recovery refusal; each mutation fails while allowed complete/empty controls pass.
+    unmatched:
+      - 'What each case asserts is in the test''s code; its PASS line shows only that the case ran and passed: the admission, conflict, completeness and hold controls.'
+      - 'Not run by this command: removing the store authorization, and the hold recovery refusal.'
+  - id: "2"
+    class: host
+    tags: [flow, mutation]
+    env: service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN
+    run: 'test -n "$ASSAY_TEST_POSTGRES_DSN" || { echo ''could not check: no ASSAY_TEST_POSTGRES_DSN''; exit 6; }; (cd workflow && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestPGMirrorAtomicCoverage$'' ./store/... > "$out" && grep -E -- ''^ *--- PASS: TestPGMirrorAtomicCoverage[ /]'' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPGMirrorAtomicCoverage \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestPGMirrorAtomicCoverage/complete \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestPGMirrorAtomicCoverage/inventory \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestPGMirrorAtomicCoverage/observed \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestPGMirrorAtomicCoverage/regression \('}
+      - {kind: exit, op: unknown, value: "6"}
+    text: named PASS; Actual rows, version and coverage commit atomically. Inject a failure between row work and coverage commit; reopening sees the old entire snapshot. Direct invalid SQL cannot advance LastComplete/LastInventory or regress stamps. Bypass Go validation as the negative control; removing the production transaction/SQL guard fails.
+    unmatched:
+      - 'What each case asserts is in the test''s code; its PASS line shows only that the case ran and passed: the old snapshot after an injected failure; invalid SQL cannot advance coverage.'
+      - 'Not run by this command: removing the transaction or SQL guard.'
+  - id: "3"
+    class: host
+    tags: [flow, mutation]
+    env: service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN
+    run: 'test -n "$ASSAY_TEST_POSTGRES_DSN" || { echo ''could not check: no ASSAY_TEST_POSTGRES_DSN''; exit 6; }; (cd workflow && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestPGMirrorConcurrentCAS$'' ./store/... > "$out" && grep -F -- ''--- PASS: TestPGMirrorConcurrentCAS '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPGMirrorConcurrentCAS \('}
+      - {kind: exit, op: unknown, value: "6"}
+    text: named PASS; Two independent processes/connections race initial insertion and same-version updates through deterministic barriers; exactly one winner and an intact losing snapshot. Remove the production SQL version predicate and the named test fails; an in-process mutex is insufficient.
+    unmatched:
+      - 'Only inside the test, not in its output: one winner between two processes.'
+      - 'Not run by this command: removing the SQL version predicate.'
+  - id: "4"
+    class: host
+    tags: [flow, mutation]
+    env: service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN
+    run: 'test -n "$ASSAY_TEST_POSTGRES_DSN" || { echo ''could not check: no ASSAY_TEST_POSTGRES_DSN''; exit 6; }; (cd workflow && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestPGMirrorRestartRebuild$'' ./store/... > "$out" && grep -F -- ''--- PASS: TestPGMirrorRestartRebuild '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPGMirrorRestartRebuild \('}
+      - {kind: exit, op: unknown, value: "6"}
+    text: named PASS; Restart the Store client in an independent process; committed rows/coverage survive through the actual database. Rebuild owned mirror tables with the canonical migrations and every scope is never-read. Restore old completeness after rebuild and the test fails. A client-process restart is not a PostgreSQL-server restart claim; the explicit container provisioning protocol owns server-restart qualification separately.
+    unmatched:
+      - 'Only inside the test, not in its output: rows survive a client restart; a rebuild is never-read.'
+      - 'Not run by this command: restoring old completeness after the rebuild.'
+  - id: "5"
+    class: host
+    tags: [flow, mutation]
+    env: service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN
+    run: 'test -n "$ASSAY_TEST_POSTGRES_DSN" || { echo ''could not check: no ASSAY_TEST_POSTGRES_DSN''; exit 6; }; (cd workflow && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestPGMirrorScopeIsolation$'' ./store/... > "$out" && grep -F -- ''--- PASS: TestPGMirrorScopeIsolation '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPGMirrorScopeIsolation \('}
+      - {kind: exit, op: unknown, value: "6"}
+    text: named PASS; Two admissions with the same repository and number have separate rows/versions. Missing, foreign and revoked admission direct reads/applies refuse without canary disclosure or mutation. Provider/host/kind scope also isolates. Remove the admission SQL partition or independent authorization and the test fails.
+    unmatched:
+      - 'Only inside the test, not in its output: separate rows and versions per admission; foreign reads refused.'
+      - 'Not run by this command: removing the admission partition or the authorization.'
+  - id: "6"
+    class: host
+    tags: [flow, mutation]
+    env: service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN
+    run: 'test -n "$ASSAY_TEST_POSTGRES_DSN" || { echo ''could not check: no ASSAY_TEST_POSTGRES_DSN''; exit 6; }; (cd workflow && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestPGMirrorPresenceHistory$'' ./store/... > "$out" && grep -F -- ''--- PASS: TestPGMirrorPresenceHistory '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPGMirrorPresenceHistory \('}
+      - {kind: exit, op: unknown, value: "6"}
+    text: named PASS; Unknown scalar/collection presence survives SQL round trip; known-empty stays distinct when supported by the actual kernel revision. Prior visible old rows alone leave RetainedFrom unknown. A status-only permission hold performs no retention deletion and cannot return complete-empty; mutate derived history to oldest row or clear the hold and the test fails.
+    unmatched:
+      - 'Only inside the test, not in its output: presence kept through SQL; a hold deletes nothing.'
+      - 'Not run by this command: deriving history from the oldest row, or clearing the hold.'
+  - id: "7"
+    class: host
+    tags: [dereference, mutation]
+    env: service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN
+    run: 'test -n "$ASSAY_TEST_POSTGRES_DSN" || { echo ''could not check: no ASSAY_TEST_POSTGRES_DSN''; exit 6; }; (cd workflow && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestPGMirrorSchemaBoundary$'' ./store/... > "$out" && grep -F -- ''--- PASS: TestPGMirrorSchemaBoundary '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestPGMirrorSchemaBoundary \('}
+      - {kind: exit, op: unknown, value: "6"}
+    text: named PASS; Resolve the implemented mirror contract and actual migration schema in both directions. Missing/extra table or column, second ledger/backend or production forgeread SQL dependency fails. Check actual cross-module CI inputs, not just package presence; full workflow/refresh schemas remain planned.
+    unmatched:
+      - 'Only inside the test, not in its output: contract and schema agree both ways, and the CI inputs.'
+      - 'Not run by this command: an extra or missing table or column, a second ledger.'
+  - id: "8"
+    class: host
+    run: cd workflow && GOWORK=off go vet ./... && GOWORK=off go test -race -count=1 ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: exit0 against the explicit disposable container; no skipped database evidence credited.
+  - id: "9"
+    class: host
+    tags: [dereference]
+    run: statusgen --root . --consumers --brief forge-neutral/52 --delivery ef0c6c073ae8e7769225e7627c116858e3612609 --base c747dc0cc53f9d801154b228843d9ee7ab92f900
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^summary: [1-9][0-9]* corroborated, 0 disproved, '}
+      - {kind: exit, op: unknown, value: "2"}
+    text: Pre-merge actual delivery corroborates implemented paths; downstream routing proves no implementation. Post-merge use independently established immutable delivery/base bounds.
+    unmatched:
+      - Routes the tool prints as unchecked stay for the reviewer; this proves path routing only.
+      - That the merge of pull request 5423 is the delivery was read from the history (it adds the brief's own tests), not established by the check.
+  - id: F1
+    class: model
+    target: 'Do checks 1, 2, 3, 4, 5, 6 and 7 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 1: Independently remove Store authorization and hold recovery refusal; each mutation fails while allowed complete/empty controls pass. Check 2: Bypass Go validation as the negative control; removing the production transaction/SQL guard fails. Check 3: Remove the production SQL version predicate and the named test fails; an in-process mutex is insufficient. Check 4: Restore old completeness after rebuild and the test fails. Check 5: Remove the admission SQL partition or independent authorization and the test fails. Check 6: mutate derived history to oldest row or clear the hold and the test fails. Check 7: Missing/extra table or column, second ledger/backend or production forgeread SQL dependency fails. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 52 — Canonical PostgreSQL mirror store without execution dependencies
@@ -110,17 +251,6 @@ This decision gates acceptance and activation. Offline implementation and synthe
 
 All named tests below are prospective. Missing test/package or fixture fails; a skipped test is not PASS. Use only the explicit container fixture supplied by /36.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check +flow +mutation | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPGMirrorConformance$' ./store/... > "$out" && grep -F -- '--- PASS: TestPGMirrorConformance ' "$out")` | named PASS; Run actual mirrortest.Check against the SQL Store with direct admission, conflict, completeness and permission-hold controls. Independently remove Store authorization and hold recovery refusal; each mutation fails while allowed complete/empty controls pass. |
-| 2 | check +flow +mutation | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPGMirrorAtomicCoverage$' ./store/... > "$out" && grep -F -- '--- PASS: TestPGMirrorAtomicCoverage ' "$out")` | named PASS; Actual rows, version and coverage commit atomically. Inject a failure between row work and coverage commit; reopening sees the old entire snapshot. Direct invalid SQL cannot advance LastComplete/LastInventory or regress stamps. Bypass Go validation as the negative control; removing the production transaction/SQL guard fails. |
-| 3 | check +flow +mutation | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPGMirrorConcurrentCAS$' ./store/... > "$out" && grep -F -- '--- PASS: TestPGMirrorConcurrentCAS ' "$out")` | named PASS; Two independent processes/connections race initial insertion and same-version updates through deterministic barriers; exactly one winner and an intact losing snapshot. Remove the production SQL version predicate and the named test fails; an in-process mutex is insufficient. |
-| 4 | check +flow +mutation | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPGMirrorRestartRebuild$' ./store/... > "$out" && grep -F -- '--- PASS: TestPGMirrorRestartRebuild ' "$out")` | named PASS; Restart the Store client in an independent process; committed rows/coverage survive through the actual database. Rebuild owned mirror tables with the canonical migrations and every scope is never-read. Restore old completeness after rebuild and the test fails. A client-process restart is not a PostgreSQL-server restart claim; the explicit container provisioning protocol owns server-restart qualification separately. |
-| 5 | check +flow +mutation | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPGMirrorScopeIsolation$' ./store/... > "$out" && grep -F -- '--- PASS: TestPGMirrorScopeIsolation ' "$out")` | named PASS; Two admissions with the same repository and number have separate rows/versions. Missing, foreign and revoked admission direct reads/applies refuse without canary disclosure or mutation. Provider/host/kind scope also isolates. Remove the admission SQL partition or independent authorization and the test fails. |
-| 6 | check +flow +mutation | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPGMirrorPresenceHistory$' ./store/... > "$out" && grep -F -- '--- PASS: TestPGMirrorPresenceHistory ' "$out")` | named PASS; Unknown scalar/collection presence survives SQL round trip; known-empty stays distinct when supported by the actual kernel revision. Prior visible old rows alone leave RetainedFrom unknown. A status-only permission hold performs no retention deletion and cannot return complete-empty; mutate derived history to oldest row or clear the hold and the test fails. |
-| 7 | check +dereference +mutation | `(cd workflow && test -n "$ASSAY_TEST_POSTGRES_DSN" && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPGMirrorSchemaBoundary$' ./store/... > "$out" && grep -F -- '--- PASS: TestPGMirrorSchemaBoundary ' "$out")` | named PASS; Resolve the implemented mirror contract and actual migration schema in both directions. Missing/extra table or column, second ledger/backend or production forgeread SQL dependency fails. Check actual cross-module CI inputs, not just package presence; full workflow/refresh schemas remain planned. |
-| 8 | check | `cd workflow && GOWORK=off go vet ./... && GOWORK=off go test -race -count=1 ./...` | exit0 against the explicit disposable container; no skipped database evidence credited. |
-| 9 | check +dereference | `statusgen --root . --consumers --brief forge-neutral/52 --base "$(git merge-base refs/remotes/origin/main HEAD)"` | Pre-merge actual delivery corroborates implemented paths; downstream routing proves no implementation. Post-merge use independently established immutable delivery/base bounds. |
 
 ## Pre-mortem and detection
 

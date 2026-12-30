@@ -10,6 +10,8 @@ import (
 
 	"github.com/medici-finance/assay/gitcore"
 	"github.com/medici-finance/assay/statusgen/briefdoc"
+	"github.com/medici-finance/assay/statusgen/fact"
+	"github.com/medici-finance/assay/tools/desk/internal/briefstore"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	"github.com/medici-finance/assay/tools/desk/internal/verifycmd"
 )
@@ -40,6 +42,8 @@ type verifyRow struct {
 	// BriefPath is the file the row was read from (set by loadBrief). The safe:count history
 	// proof blames the row and its Evidence line in that file; "" means no proof (#5529).
 	BriefPath string
+	// Check is the typed check behind the row, nil for a row of a table (native.go).
+	Check *fact.Check
 }
 
 // loadedBrief is a brief resolved to a file, with its risk declaration and Verify rows.
@@ -115,8 +119,15 @@ func loadBrief(repo, repoRoot, brief string) (loadedBrief, error) {
 	if err != nil || oversized || content != string(raw) {
 		return loadedBrief{}, fmt.Errorf("brief %s must match its tracked contents at %s", rel, baseRef)
 	}
+	checks, native, err := briefstore.Checks(content)
+	if err != nil {
+		return loadedBrief{}, fmt.Errorf("the checks of %s do not read: %w", rel, err)
+	}
 	classed, reason, hasFrontmatter := deskkit.RiskFromBriefContent(content)
 	lb := loadedBrief{Path: path, Content: content, Rows: parseVerifyRows(content)}
+	if native {
+		lb.Rows = nativeRows(checks)
+	}
 	for i := range lb.Rows {
 		lb.Rows[i].BriefPath = path
 	}

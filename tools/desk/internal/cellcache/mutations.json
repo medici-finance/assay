@@ -1,7 +1,7 @@
 {
   "test": "go test ./internal/cellcache ./internal/cellrunner ./cmd/cellctl ./cmd/deskdispatch ./cmd/deskwt -run 'TestCache|TestStorage|TestReap|TestLoadMarkedPolicy|TestDomainFor|TestCheckRecorded|TestAdmitRecorded|TestPruneCache' -count=1 -timeout=600s",
   "control": {
-    "name": "CONTROL \u2014 an invalid CELL_GO_CACHE mode is accepted as off",
+    "name": "CONTROL — an invalid CELL_GO_CACHE mode is accepted as off",
     "file": "internal/cellcache/policy.go",
     "old": "\t\treturn nil, fmt.Errorf(\"CELL_GO_CACHE must be on or off\")",
     "new": "\t\treturn nil, nil"
@@ -472,19 +472,19 @@
     {
       "name": "GOTMPDIR sweep judges a work directory by its top-level time only",
       "file": "internal/cellcache/tmpsweep.go",
-      "old": "return total, newest, newest.Before(ageCut), nil",
-      "new": "return total, newest, newest.Before(ageCut) || true, nil"
+      "old": "return d, d.newest.Before(ageCut), nil",
+      "new": "return d, d.newest.Before(ageCut) || true, nil"
     },
     {
       "name": "GOTMPDIR sweep trusts a settable modification time for a directory cmd/go did not name",
       "file": "internal/cellcache/tmpsweep.go",
-      "old": "if byChange {",
-      "new": "if false {"
+      "old": "\tif d.other {\n\t\tchanged, err := changeTime(m.r, path)\n\t\tif err != nil {\n\t\t\treturn d,",
+      "new": "\tif false {\n\t\tchanged, err := changeTime(m.r, path)\n\t\tif err != nil {\n\t\t\treturn d,"
     },
     {
       "name": "a work directory that vanished during the pass is refused",
       "file": "internal/cellcache/tmpsweep.go",
-      "old": "if m.vanished(tmpDir+\"/\"+name, err) {",
+      "old": "if s.m.vanished(tmpDir+\"/\"+name, err) {",
       "new": "if false {"
     },
     {
@@ -502,14 +502,14 @@
     {
       "name": "every refused test directory is named in the report",
       "file": "internal/cellcache/tmpsweep.go",
-      "old": "res.Other.Refused > 1 {",
+      "old": "s.res.Other.Refused > 1 {",
       "new": "false {"
     },
     {
       "name": "a dry GOTMPDIR sweep removes",
       "file": "internal/cellcache/tmpsweep.go",
-      "old": "\t\tif !dry {\n\t\t\tif err := m.removeTree(path); err != nil {",
-      "new": "\t\tif true {\n\t\t\tif err := m.removeTree(path); err != nil {"
+      "old": "\t\tcase s.dry:",
+      "new": "\t\tcase false:"
     },
     {
       "name": "fresh maintenance skips the GOTMPDIR sweep",
@@ -556,8 +556,146 @@
     {
       "name": "a held work directory is reported without its holding record",
       "file": "internal/cellcache/tmpsweep.go",
-      "old": "res.Held = append(res.Held, fmt.Sprintf(",
-      "new": "_ = append(res.Held, fmt.Sprintf("
+      "old": "s.res.Held = append(s.res.Held, fmt.Sprintf(",
+      "new": "_ = append(s.res.Held, fmt.Sprintf("
+    },
+    {
+      "name": "the GOTMPDIR sweep walks and removes under the cache lock",
+      "file": "internal/cellcache/tmpsweep.go",
+      "old": "\tm.dropCustody()\n\trand.Shuffle(",
+      "new": "\trand.Shuffle("
+    },
+    {
+      "name": "the GOTMPDIR sweep keeps the cache lock while it removes",
+      "file": "internal/cellcache/tmpsweep.go",
+      "old": "\tm.dropCustody()\n\tfor _, d := range gone {",
+      "new": "\tdefer m.dropCustody()\n\tfor _, d := range gone {"
+    },
+    {
+      "name": "the GOTMPDIR sweep renames without custody",
+      "file": "internal/cellcache/tmpsweep.go",
+      "old": "\terr := m.takeCustody()\n",
+      "new": "\terr := error(nil)\n"
+    },
+    {
+      "name": "the GOTMPDIR sweep decides on the records it read before the walk",
+      "file": "internal/cellcache/tmpsweep.go",
+      "old": "\t\ts.cut, s.holder, err = m.tmpCut(s.ageCut)\n",
+      "new": "\t\t_, _, err = m.tmpCut(s.ageCut)\n"
+    },
+    {
+      "name": "a directory replaced since its walk is removed",
+      "file": "internal/cellcache/tmpsweep.go",
+      "old": "!os.SameFile(st, d.st) || ",
+      "new": ""
+    },
+    {
+      "name": "a directory changed since its walk is removed",
+      "file": "internal/cellcache/tmpsweep.go",
+      "old": " || !st.ModTime().Equal(d.st.ModTime())",
+      "new": ""
+    },
+    {
+      "name": "a directory changed since its walk, with its time set back, is removed",
+      "file": "internal/cellcache/tmpsweep.go",
+      "old": "err != nil || changed.After(d.newest)",
+      "new": "err != nil || false && changed.After(d.newest)"
+    },
+    {
+      "name": "a removable directory waits for the whole walk",
+      "file": "internal/cellcache/tmpsweep.go",
+      "old": "if len(s.batch) > 0 && time.Since(oldest) >= tmpBatchFor {",
+      "new": "if false && time.Since(oldest) >= tmpBatchFor {"
+    },
+    {
+      "name": "a removable directory waits for the next removable one",
+      "file": "internal/cellcache/tmpsweep.go",
+      "old": "\t\t// Whatever the last directory was: many that stay can follow one that goes.\n\t\tif len(s.batch) > 0 &&",
+      "new": "\t\tif len(s.batch) > 1 &&"
+    },
+    {
+      "name": "a directory that is still there is reported as removed",
+      "file": "internal/cellcache/tmpsweep.go",
+      "old": "if err == nil || s.m.vanished(path, err) {",
+      "new": "if err == nil || errors.Is(err, fs.ErrNotExist) {"
+    },
+    {
+      "name": "a finished removal is not reported",
+      "file": "internal/cellcache/tmpsweep.go",
+      "old": "s.res.Finished++",
+      "new": "s.res.Finished += 0"
+    },
+    {
+      "name": "a dry run lets a stale record hold directories",
+      "file": "internal/cellcache/tmpsweep.go",
+      "old": "if slices.Contains(stale, name) {",
+      "new": "if false && slices.Contains(stale, name) {"
+    },
+    {
+      "name": "a GOTMPDIR sweep has no time limit",
+      "file": "internal/cellcache/tmpsweep.go",
+      "old": "!wipe && time.Since(began)",
+      "new": "false && !wipe && time.Since(began)"
+    },
+    {
+      "name": "a wipe stops at the time limit",
+      "file": "internal/cellcache/tmpsweep.go",
+      "old": "!wipe && time.Since(began)",
+      "new": "time.Since(began)"
+    },
+    {
+      "name": "every pass meets the leftovers in the same order",
+      "file": "internal/cellcache/tmpsweep.go",
+      "old": "rand.Shuffle(len(names), func(i, j int) { names[i], names[j] = names[j], names[i] })",
+      "new": "rand.Shuffle(0, func(int, int) {}); slices.Sort(names); slices.Reverse(names)"
+    },
+    {
+      "name": "a condemned directory waits for the age test",
+      "file": "internal/cellcache/tmpsweep.go",
+      "old": "if strings.HasPrefix(name, condemnedPrefix) {",
+      "new": "if false {"
+    },
+    {
+      "name": "a dry run removes a condemned directory",
+      "file": "internal/cellcache/tmpsweep.go",
+      "old": "\t\t\tif s.dry {\n\t\t\t\ts.res.Condemned++",
+      "new": "\t\t\tif false {\n\t\t\t\ts.res.Condemned++"
+    },
+    {
+      "name": "a removal that failed is reported as done",
+      "file": "internal/cellcache/tmpsweep.go",
+      "old": "fmt.Errorf(\"remove: %w\", err))\n\t}\n\treturn false",
+      "new": "fmt.Errorf(\"remove: %w\", err))\n\t}\n\treturn true"
+    },
+    {
+      "name": "a directory another pass is removing is a failure",
+      "file": "internal/cellcache/tmpsweep.go",
+      "old": "\tif !errors.Is(err, fs.ErrNotExist) {\n\t\ts.refuse(name, other, fmt.Errorf(\"remove",
+      "new": "\tif true || !errors.Is(err, fs.ErrNotExist) {\n\t\ts.refuse(name, other, fmt.Errorf(\"remove"
+    },
+    {
+      "name": "a wipe waives the age under a live consumer",
+      "file": "internal/cellcache/cache.go",
+      "old": "wipe && recordsErr == nil && len(live) == 0",
+      "new": "wipe && recordsErr == nil && len(live) >= 0"
+    },
+    {
+      "name": "a wipe leaves young build work directories",
+      "file": "internal/cellcache/tmpsweep.go",
+      "old": "\t\ts.ageCut = now\n",
+      "new": "\t\t_ = now\n"
+    },
+    {
+      "name": "a stale record holds the leftovers of its own pass",
+      "file": "internal/cellcache/cache.go",
+      "old": "live, stale, recordsErr := m.liveRecords(dry)",
+      "new": "live, stale, recordsErr := m.liveRecords(true)"
+    },
+    {
+      "name": "a record swept before the GOTMPDIR sweep is not reported",
+      "file": "internal/cellcache/cache.go",
+      "old": "\tr.SweptStale = append(stale, r.SweptStale...)\n",
+      "new": "\t_ = stale\n"
     },
     {
       "name": "a busy holder lock proves a record stale",
@@ -672,6 +810,126 @@
       "file": "internal/cellcache/admit.go",
       "old": "rep.Outcome == \"storage-deferred\" && pressure(a, p) {",
       "new": "false && pressure(a, p) {"
+    },
+    {
+      "name": "a pass gives up at the default entry budget of other maintenance",
+      "file": "internal/cellcache/partial.go",
+      "old": "MaintenanceEntryLimitOr(deskkit.MaintenanceEntriesMax)",
+      "new": "MaintenanceEntryLimitOr(deskkit.MaintenanceEntries)"
+    },
+    {
+      "name": "an incomplete pass does not say what failed",
+      "file": "internal/cellcache/partial.go",
+      "old": "what + \": \" + failureText(r)",
+      "new": "what"
+    },
+    {
+      "name": "an incomplete pass does not say how much space is missing",
+      "file": "internal/cellcache/partial.go",
+      "old": "short > 0 {\n\t\tparts",
+      "new": "short > 1<<62 {\n\t\tparts"
+    },
+    {
+      "name": "the entry limit is not named as what helps",
+      "file": "internal/cellcache/partial.go",
+      "old": "case wide && m.inventoryLimit()",
+      "new": "case wide && false && m.inventoryLimit()"
+    },
+    {
+      "name": "a tree that is too deep is offered a larger entry limit",
+      "file": "internal/cellcache/partial.go",
+      "old": " || strings.HasPrefix(what, deskkit.ErrScanDepth.Error())",
+      "new": ""
+    },
+    {
+      "name": "no way out is named at the largest entry limit",
+      "file": "internal/cellcache/partial.go",
+      "old": "case len(empty) > 0:",
+      "new": "case false:"
+    },
+    {
+      "name": "a refusal hides what failed in the recorded pass",
+      "file": "internal/cellcache/admit.go",
+      "old": "if len(rep.Failures) > 0 {\n\t\t\treturn no(",
+      "new": "if false {\n\t\t\treturn no("
+    },
+    {
+      "name": "a launch asks for the clean it has just run",
+      "file": "cmd/cellctl/cache.go",
+      "old": "\t\td.AfterClean()",
+      "new": "\t\t_ = d"
+    },
+    {
+      "name": "a launch refusal leaves the cell's name to the reader",
+      "file": "cmd/cellctl/cache.go",
+      "old": "strings.ReplaceAll(e.err.Error(), \"<cell>\", e.cell)",
+      "new": "e.err.Error()"
+    },
+    {
+      "name": "a missing size in GB is rounded down",
+      "file": "internal/cellcache/partial.go",
+      "old": "withGB(n, tenthGB-1)",
+      "new": "withGB(n, 0)"
+    },
+    {
+      "name": "a refusal prints the name of a cache entry with its control characters",
+      "file": "internal/cellcache/partial.go",
+      "old": "deskkit.GraphicText(clip(",
+      "new": "(clip("
+    },
+    {
+      "name": "a refusal strips only what the board lines strip, not C1 and bidi characters",
+      "file": "internal/cellcache/partial.go",
+      "old": "deskkit.GraphicText(clip(",
+      "new": "deskkit.StripControl(clip("
+    },
+    {
+      "name": "a cache directory with control characters is printed in the command",
+      "file": "internal/cellcache/partial.go",
+      "old": "shown != path {",
+      "new": "false {"
+    },
+    {
+      "name": "the name of an entry is taken for the entry limit",
+      "file": "internal/cellcache/partial.go",
+      "old": "!strings.HasPrefix(what, deskkit.ErrScanLimit.Error())",
+      "new": "!strings.Contains(what, deskkit.ErrScanLimit.Error())"
+    },
+    {
+      "name": "new empty directories inside the clock slack are refused",
+      "file": "internal/cellcache/admit.go",
+      "old": "Report{overtaken: true}",
+      "new": "Report{}"
+    },
+    {
+      "name": "a refusal does not count the failures that the record left out",
+      "file": "internal/cellcache/partial.go",
+      "old": "+r.Omitted[\"failures\"]",
+      "new": ""
+    },
+    {
+      "name": "the name of a refused cache entry has no marks around it",
+      "file": "internal/cellcache/platform_unix.go",
+      "old": "cache entry %q\", st.Name())",
+      "new": "cache entry %s\", st.Name())"
+    },
+    {
+      "name": "a report shows DEL, C1 and bidi characters as they are",
+      "file": "internal/deskkit/graphic.go",
+      "old": "case strconv.IsGraphic(r) || r == '\\n'",
+      "new": "case strconv.IsGraphic(r) || r >= 0x7f || r == '\\n'"
+    },
+    {
+      "name": "cellctl cache prints its report as encoding/json writes it",
+      "file": "cmd/cellctl/cache.go",
+      "old": "_, e = fmt.Printf(\"%s\\n\", deskkit.GraphicJSON(b))",
+      "new": "_, e = fmt.Printf(\"%s\\n\", b)"
+    },
+    {
+      "name": "the dispatch prints its admission as encoding/json writes it",
+      "file": "cmd/deskdispatch/storage.go",
+      "old": "storage-admission %s\\n\", deskkit.GraphicJSON(b))",
+      "new": "storage-admission %s\\n\", b)"
     }
   ]
 }

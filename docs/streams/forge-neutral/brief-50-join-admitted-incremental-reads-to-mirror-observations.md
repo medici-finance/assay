@@ -42,6 +42,133 @@ consumers:
   - "workflow/store/ and persisted joined-watermark proof: follow-up forge-neutral/37"
   - "forgeclient/ composition relocation: out-of-scope (no forgeclient implementation exists here; desktools-v2/75 retains its later relocation contract)"
   - "statusgen/ and desk command callers: out-of-scope (no production consumer cutover or new online path)"
+files:
+    - tools/desk/internal/deskkit/mirroringest.go
+    - tools/desk/internal/deskkit/mirroringest_test.go
+    - tools/desk/internal/deskkit/mirrorsource.go
+    - tools/desk/internal/deskkit/mirrorsource_test.go
+    - forgeread/mirror/types.go
+    - forgeread/mirror/planner.go
+    - forgeread/mirror/scan.go
+    - forgeread/mirror/presence_test.go
+    - forgeread/mirror/mirrortest/
+    - docs/contracts.md
+    - forgeread/README.md
+    - changelog/mirror-observation-source.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestMirrorSourceFlow$'' ./internal/deskkit/ > "$o" && grep -E -- ''^ *--- PASS: TestMirrorSourceFlow[ /]'' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestMirrorSourceFlow \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorSourceFlow/github/issue \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorSourceFlow/github/change \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorSourceFlow/gitlab/issue \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorSourceFlow/gitlab/change \('}
+    text: Both providers use actual native reads, mapper, planner, reference Store and query. Positive full/incremental/complete-empty controls and request counts pass; removing real delegation fails. No PostgreSQL or production caller claim.
+    unmatched:
+      - 'What each case asserts is in the test''s code; its PASS line shows only that the case ran and passed: the full, incremental and complete-empty controls and request counts on both providers.'
+      - 'Not run by this command: removing the real delegation.'
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestMirrorSourceScope$'' ./internal/deskkit/ > "$o" && grep -E -- ''^ *--- PASS: TestMirrorSourceScope[ /]'' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestMirrorSourceScope \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorSourceScope/github \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorSourceScope/gitlab \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorSourceScope/github/revoked \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorSourceScope/github/admission-changed \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorSourceScope/gitlab/revoked \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorSourceScope/gitlab/admission-changed \('}
+    text: Wrong admission/provider/host/repository/kind/plan and canceled input refuse before zero requests; a second otherwise-valid Admission plus a matching relabelled scope also refuses. In-flight revocation or admission-identity change drops all observations without Permission failure/retention authority; valid source passes. With mapper checks bypassed, native A-only scope independently refuses B. Removing either actual boundary fails its own control. GitLab unqualified case aliases refuse.
+    unmatched:
+      - 'What each case asserts is in the test''s code; its PASS line shows only that the case ran and passed: zero requests for each wrong scope, and in-flight revocation drops everything.'
+      - 'Not run by this command: removing either boundary.'
+  - id: "3"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestMirrorSourceUncertainty$'' ./internal/deskkit/ > "$o" && grep -E -- ''^ *--- PASS: TestMirrorSourceUncertainty[ /]'' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestMirrorSourceUncertainty \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorSourceUncertainty/github/page-limit \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorSourceUncertainty/github/aggregate \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorSourceUncertainty/github/native \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorSourceUncertainty/github/malformed \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorSourceUncertainty/github/403 \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorSourceUncertainty/github/404 \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorSourceUncertainty/github/oversized403 \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorSourceUncertainty/github/oversized404 \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorSourceUncertainty/github/transport \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorSourceUncertainty/gitlab/page-limit \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorSourceUncertainty/gitlab/aggregate \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorSourceUncertainty/gitlab/native \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorSourceUncertainty/gitlab/malformed \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorSourceUncertainty/gitlab/403 \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorSourceUncertainty/gitlab/404 \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorSourceUncertainty/gitlab/oversized403 \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorSourceUncertainty/gitlab/oversized404 \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestMirrorSourceUncertainty/gitlab/transport \('}
+    text: Partial/malformed/limited/canceled/failed responses cannot advance complete watermark or yield complete-empty; LastComplete survives. Status-only/oversized/truncated 403/404 preserves cause and private canary, without permission-loss/purge authority. Native8 MiB and aggregate8 MiB limits remain effective; actual incomplete-as-complete mutation fails.
+    unmatched:
+      - 'What each case asserts is in the test''s code; its PASS line shows only that the case ran and passed: the kept watermark, and no permission or purge authority from a failure.'
+      - 'Not run by this command: reading incomplete as complete.'
+  - id: "4"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd forgeread && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestMirrorFieldPresence$'' ./mirror/... > "$o" && grep -F -- ''--- PASS: TestMirrorFieldPresence '' "$o" && GOWORK=off go test -count=1 ./...)'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestMirrorFieldPresence \('}
+      - {kind: stdout, op: regex, value: '(?m)^ok\s+\S*/forgeread\s'}
+      - {kind: stdout, op: regex, value: '(?m)^ok\s+\S*/forgeread/mirror\s'}
+    text: Unknown versus known-empty body/collections survive canonical observation inputs, PlanScan and detached Store/query clones; unrequested review populations remain unknown. Dropping BodyKnown or normalizing empty collections to nil fails. Frozen root and pure-kernel suites pass.
+    unmatched:
+      - 'Only inside the test, not in its output: unknown and known-empty kept apart through the store and query.'
+      - 'Not run by this command: dropping BodyKnown, or normalising empty collections to nil.'
+  - id: "5"
+    class: ci
+    tags: [flow]
+    run: (cd tools/desk && GOWORK=off go test -count=1 -v -run '^(TestMirrorNativeResponseBounds|TestMirrorResponseBoundIsolation|TestReadOnlyForgeRefusesEveryWriteMethod|TestForgeSurfaceUnchangedByDeskread|TestForgeGitlabCoverage|TestAmbientTokenGuardCoversForgeread)$' ./internal/deskkit/)
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestMirrorNativeResponseBounds \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestMirrorResponseBoundIsolation \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestReadOnlyForgeRefusesEveryWriteMethod \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestForgeSurfaceUnchangedByDeskread \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestForgeGitlabCoverage \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestAmbientTokenGuardCoversForgeread \('}
+    text: Existing native, neighboring operation, write refusal, frozen surface, inventory and ambient-token guard controls still run/pass; no new Forge method or credential surface.
+  - id: "6"
+    class: host
+    tags: [dereference]
+    run: statusgen --root . --consumers --brief forge-neutral/50 --delivery 05c3378fb22286d4236dd5e2da3da4c16faa76bb --base b4badb920569f5f3d83504ab21181a6e803d42cd
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^summary: [1-9][0-9]* corroborated, 0 disproved, '}
+      - {kind: exit, op: unknown, value: "2"}
+    text: Pre-merge implementing-branch routing corroborates actual edits; unchecked exclusions remain reviewer obligations. Before post-merge verification bind independently established mainline delivery and first parent with --delivery/--base; routing alone is not producer identity or acceptance.
+    unmatched:
+      - Routes the tool prints as unchecked stay for the reviewer; this proves path routing only.
+      - That this pair (the merge of pull request 5406) is the real delivery was read from the history, not established by the check.
+  - id: "7"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd forgeread && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestMirrorPlanBaseline$'' ./mirror/... > "$o" && grep -F -- ''--- PASS: TestMirrorPlanBaseline '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestMirrorPlanBaseline \('}
+    text: 'Canonical plan carries the exact prior observed bound with scope/version. Future, forged, cleared or regressed baseline and stale expected version refuse independently before an update; existing raw scan-watermark regression controls stay unchanged. Actual plan-baseline check removal fails its mutation. Row 1 joins a legitimate full source inventory whose former newest record disappeared: complete coverage advances, the retained observed maximum never regresses and unqualified absence never becomes closed. Incomplete scans still have zero source ObservedUpTo and preserve prior LastComplete.'
+    unmatched:
+      - 'Only inside the test, not in its output: each bad baseline refused before an update.'
+      - 'Not run by this command: removing the plan-baseline check.'
+  - id: F1
+    class: model
+    target: 'Do checks 1, 2, 3, 4 and 7 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 1: removing real delegation fails. Check 2: Removing either actual boundary fails its own control. Check 3: actual incomplete-as-complete mutation fails. Check 4: Dropping BodyKnown or normalizing empty collections to nil fails. Check 7: Actual plan-baseline check removal fails its mutation. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 50 — Join admitted incremental reads to mirror observations
@@ -116,15 +243,6 @@ Use mirror.Source.Scan unchanged. ScanPlan carries the trusted prior watermark w
 
 All rows use offline synthetic fixtures. Named PASS output is mandatory; no test selector match or skipped test is not a pass.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow +mutation | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestMirrorSourceFlow$' ./internal/deskkit/ > "$o" && grep -F -- '--- PASS: TestMirrorSourceFlow ' "$o")` | Both providers use actual native reads, mapper, planner, reference Store and query. Positive full/incremental/complete-empty controls and request counts pass; removing real delegation fails. No PostgreSQL or production caller claim. |
-| 2 | check:ci +flow +mutation | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestMirrorSourceScope$' ./internal/deskkit/ > "$o" && grep -F -- '--- PASS: TestMirrorSourceScope ' "$o")` | Wrong admission/provider/host/repository/kind/plan and canceled input refuse before zero requests; a second otherwise-valid Admission plus a matching relabelled scope also refuses. In-flight revocation or admission-identity change drops all observations without Permission failure/retention authority; valid source passes. With mapper checks bypassed, native A-only scope independently refuses B. Removing either actual boundary fails its own control. GitLab unqualified case aliases refuse. |
-| 3 | check:ci +flow +mutation | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestMirrorSourceUncertainty$' ./internal/deskkit/ > "$o" && grep -F -- '--- PASS: TestMirrorSourceUncertainty ' "$o")` | Partial/malformed/limited/canceled/failed responses cannot advance complete watermark or yield complete-empty; LastComplete survives. Status-only/oversized/truncated 403/404 preserves cause and private canary, without permission-loss/purge authority. Native8 MiB and aggregate8 MiB limits remain effective; actual incomplete-as-complete mutation fails. |
-| 4 | check:ci +flow +mutation | `(cd forgeread && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestMirrorFieldPresence$' ./mirror/... > "$o" && grep -F -- '--- PASS: TestMirrorFieldPresence ' "$o" && GOWORK=off go test -count=1 ./...)` | Unknown versus known-empty body/collections survive canonical observation inputs, PlanScan and detached Store/query clones; unrequested review populations remain unknown. Dropping BodyKnown or normalizing empty collections to nil fails. Frozen root and pure-kernel suites pass. |
-| 5 | check:ci +flow | `(cd tools/desk && GOWORK=off go test -count=1 -run '^(TestMirrorNativeResponseBounds\|TestMirrorResponseBoundIsolation\|TestReadOnlyForgeRefusesEveryWriteMethod\|TestForgeSurfaceUnchangedByDeskread\|TestForgeGitlabCoverage\|TestAmbientTokenGuardCoversForgeread)$' ./internal/deskkit/)` | Existing native, neighboring operation, write refusal, frozen surface, inventory and ambient-token guard controls still run/pass; no new Forge method or credential surface. |
-| 6 | check +dereference | `statusgen --root . --consumers --brief forge-neutral/50 --base "$(git merge-base refs/remotes/origin/main HEAD)"` | Pre-merge implementing-branch routing corroborates actual edits; unchecked exclusions remain reviewer obligations. Before post-merge verification bind independently established mainline delivery and first parent with --delivery/--base; routing alone is not producer identity or acceptance. |
-| 7 | check:ci +flow +mutation | `(cd forgeread && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestMirrorPlanBaseline$' ./mirror/... > "$o" && grep -F -- '--- PASS: TestMirrorPlanBaseline ' "$o")` | Canonical plan carries the exact prior observed bound with scope/version. Future, forged, cleared or regressed baseline and stale expected version refuse independently before an update; existing raw scan-watermark regression controls stay unchanged. Actual plan-baseline check removal fails its mutation. Row 1 joins a legitimate full source inventory whose former newest record disappeared: complete coverage advances, the retained observed maximum never regresses and unqualified absence never becomes closed. Incomplete scans still have zero source ObservedUpTo and preserve prior LastComplete. |
 
 ## Pre-mortem and detection
 
@@ -140,14 +258,6 @@ All rows use offline synthetic fixtures. Named PASS output is mandatory; no test
 
 Container-netns admission bracket, rows 1, 2, 3, 4, 5 and 7, fail-first against the delivering merge commit (closed witness, verbatim):
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestMirrorSourceFlow$' ./internal/deskkit/ > "$o" && grep -F -- '--- PASS: TestMirrorSourceFlow ' "$o")` | pass exit=0 sandbox=container-netns | sha256:beb5fc92e6c1 | 2026-11-18 | assay-verifier-app[bot] @ 1a259b85f7b5 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=b4badb920569 unproven · head=1a259b85f7b5 |
-| 2 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestMirrorSourceScope$' ./internal/deskkit/ > "$o" && grep -F -- '--- PASS: TestMirrorSourceScope ' "$o")` | pass exit=0 sandbox=container-netns | sha256:6dd38852e6b6 | 2026-11-18 | assay-verifier-app[bot] @ 1a259b85f7b5 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=b4badb920569 unproven · head=1a259b85f7b5 |
-| 3 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestMirrorSourceUncertainty$' ./internal/deskkit/ > "$o" && grep -F -- '--- PASS: TestMirrorSourceUncertainty ' "$o")` | pass exit=0 sandbox=container-netns | sha256:3ea851e9535b | 2026-11-18 | assay-verifier-app[bot] @ 1a259b85f7b5 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=b4badb920569 unproven · head=1a259b85f7b5 |
-| 4 | `(cd forgeread && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestMirrorFieldPresence$' ./mirror/... > "$o" && grep -F -- '--- PASS: TestMirrorFieldPresence ' "$o" && GOWORK=off go test -count=1 ./...)` | pass exit=0 sandbox=container-netns | sha256:59e290104b1f | 2026-11-18 | assay-verifier-app[bot] @ 1a259b85f7b5 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=b4badb920569 unproven · head=1a259b85f7b5 |
-| 5 | `(cd tools/desk && GOWORK=off go test -count=1 -run '^(TestMirrorNativeResponseBounds\|TestMirrorResponseBoundIsolation\|TestReadOnlyForgeRefusesEveryWriteMethod\|TestForgeSurfaceUnchangedByDeskread\|TestForgeGitlabCoverage\|TestAmbientTokenGuardCoversForgeread)$' ./internal/deskkit/)` | pass exit=0 sandbox=container-netns | sha256:dee537f3a62e | 2026-11-18 | assay-verifier-app[bot] @ 1a259b85f7b5 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=b4badb920569 unproven · head=1a259b85f7b5 |
-| 7 | `(cd forgeread && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestMirrorPlanBaseline$' ./mirror/... > "$o" && grep -F -- '--- PASS: TestMirrorPlanBaseline ' "$o")` | pass exit=0 sandbox=container-netns | sha256:99eb23544cc7 | 2026-11-18 | assay-verifier-app[bot] @ 1a259b85f7b5 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=b4badb920569 unproven · head=1a259b85f7b5 |
 Tree-Digest: sha256:19179b2cba9b5a822c9cfdb867bd8fcbf7ae470db462e893cb8805b79cbe1453
 Container-Image: sha256:c67baa7a3c8ba3d514128f31340489146525a50c29ebb641a68899c650d354a1
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6

@@ -40,6 +40,66 @@ consumers:
   - "statusgen/: out-of-scope (mints nothing and holds no role custody; a credential reaches it only from its caller, as when deskevidence forwards the verifier token for a host audit)"
   - "tools/desk/internal/forgeexecutor/: follow-up forge-neutral/40"
   - "docs/library-first.md, docs/contracts.md and tools/desk/README.md: follow-up desktools-v2/58"
+files:
+    - tools/desk/internal/credential/
+    - tools/desk/internal/deskkit/roletoken.go
+    - tools/desk/internal/deskkit/forgeresolve.go
+    - tools/desk/internal/deskkit/appconfig.go
+    - tools/desk/internal/deskkit/confighome.go
+    - tools/desk/internal/deskkit/custodylink.go
+    - tools/desk/cmd/desktoken/
+    - tools/desk/internal/forgeban/allowlist.go
+    - tools/desk/README.md
+    - docs/library-first.md
+    - docs/contracts.md
+    - changelog/credential-provider.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation, dereference]
+    run: '(cd tools/desk && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestProviderCLICacheParity$'' ./internal/credential/... > "$out" && grep -F -- ''--- PASS: TestProviderCLICacheParity '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS; CLI and direct API share cache, expiry, sidecars, fresh/TTL and error classes; planted copied-cache behavior or token-on-stdout fails
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestDirectProviderHasNoMinterChild$'' ./internal/deskkit/ > "$out" && grep -F -- ''--- PASS: TestDirectProviderHasNoMinterChild '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS; real shared resolver plus fake HTTP with desktoken absent succeeds for its admitted role and rejects another identity; planted exec fallback fails
+  - id: "3"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestProviderLowerCustodyBoundary$'' ./internal/credential/... > "$out" && grep -F -- ''--- PASS: TestProviderLowerCustodyBoundary '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS; bypass the CLI and reject wrong host/role/installation/scope, missing or loose custody and symlinks while the allowed case succeeds
+  - id: "4"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestProviderGuardAuditParity$'' ./cmd/desktoken/ > "$out" && grep -F -- ''--- PASS: TestProviderGuardAuditParity '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS; stop and expiry fail through both adapters, reuse is not a mint row and a real fake-provider mint is recorded once; planted guard/audit bypass fails
+  - id: "5"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestProviderGitLabReadRotationParity$'' ./internal/credential/... > "$out" && grep -F -- ''--- PASS: TestProviderGitLabReadRotationParity '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS; read-only performs zero rotations; explicit concurrent rotation preserves the existing per-role lock and new-token self-check, with wrong-role custody refused
+  - id: "6"
+    class: host
+    tags: [dereference]
+    run: statusgen --root . --consumers --delivery 287bdb022ea507b1f597cc8dd56621a1315b370a --base 0f697a8c80805c13b0db00e7365b6775ddd12bac --brief desktools-v2/58
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: output, op: regex, value: '(?m)^summary: ([5-9]|10) corroborated, 0 disproved, [0-5] unchecked'}
+    text: actual implementation diff corroborates declared routing; out-of-scope sufficiency remains review, and no unavailable check is recorded as a pass.
+  - id: F2
+    class: model
+    target: 'Do checks 1, 2 and 4 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 1: planted copied-cache behavior or token-on-stdout fails. Check 2: planted exec fallback fails. Check 4: planted guard/audit bypass fails. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 58 — Extract the role credential provider and retire internal desktoken callouts
@@ -131,14 +191,6 @@ Named tests are planned deliverables. Each command requires its exact PASS line;
 selector is failure. Negative controls must exercise the production owner with the stated
 break planted, not a duplicate checker.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow +mutation +dereference | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestProviderCLICacheParity$' ./internal/credential/... > "$out" && grep -F -- '--- PASS: TestProviderCLICacheParity ' "$out")` | exit 0; named PASS; CLI and direct API share cache, expiry, sidecars, fresh/TTL and error classes; planted copied-cache behavior or token-on-stdout fails |
-| 2 | check:ci +flow +mutation | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestDirectProviderHasNoMinterChild$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestDirectProviderHasNoMinterChild ' "$out")` | exit 0; named PASS; real shared resolver plus fake HTTP with desktoken absent succeeds for its admitted role and rejects another identity; planted exec fallback fails |
-| 3 | check:ci +flow +mutation | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestProviderLowerCustodyBoundary$' ./internal/credential/... > "$out" && grep -F -- '--- PASS: TestProviderLowerCustodyBoundary ' "$out")` | exit 0; named PASS; bypass the CLI and reject wrong host/role/installation/scope, missing or loose custody and symlinks while the allowed case succeeds |
-| 4 | check:ci +flow +mutation | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestProviderGuardAuditParity$' ./cmd/desktoken/ > "$out" && grep -F -- '--- PASS: TestProviderGuardAuditParity ' "$out")` | exit 0; named PASS; stop and expiry fail through both adapters, reuse is not a mint row and a real fake-provider mint is recorded once; planted guard/audit bypass fails |
-| 5 | check:ci +flow +mutation | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestProviderGitLabReadRotationParity$' ./internal/credential/... > "$out" && grep -F -- '--- PASS: TestProviderGitLabReadRotationParity ' "$out")` | exit 0; named PASS; read-only performs zero rotations; explicit concurrent rotation preserves the existing per-role lock and new-token self-check, with wrong-role custody refused |
-| 6 | check +dereference | `statusgen --root . --consumers --brief desktools-v2/58` | exit 0; actual implementation diff corroborates declared routing; out-of-scope sufficiency remains review, and no unavailable check is recorded as a pass. |
 
 ## Pre-mortem and detection
 
@@ -170,13 +222,6 @@ cache/discovery and CLI work remains independently deliverable and is not held f
 
 Subject: merged main 702fa7df3033. Delivery: merge 287bdb022ea5 (PR #4408; first parent 0f697a8c8080, merge-base 125611dfbdfb). The Verify table is byte-identical at the merge-base, the delivery, its first parent and the subject; rederive found 6 rows, 0 author-added. Environment: rows 1-5 ran inside a closed container-netns admission bracket (verify-runner v1.0.87 image, network none, read-only tree and module cache, GOPROXY=off, GOFLAGS=-mod=readonly, linux/arm64, Go 1.27.4; bracket-digest verdict=match). Row 6 ran on a darwin-arm64 host with statusgen v1.0.87.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestProviderCLICacheParity$' ./internal/credential/... > "$out" && grep -F -- '--- PASS: TestProviderCLICacheParity ' "$out")` | pass exit=0 sandbox=container-netns | sha256:7f0d44b70de4 | 2026-11-18 | assay-verifier-app[bot] @ 702fa7df3033 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestDirectProviderHasNoMinterChild$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestDirectProviderHasNoMinterChild ' "$out")` | pass exit=0 sandbox=container-netns | sha256:74adebda2cd1 | 2026-11-18 | assay-verifier-app[bot] @ 702fa7df3033 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestProviderLowerCustodyBoundary$' ./internal/credential/... > "$out" && grep -F -- '--- PASS: TestProviderLowerCustodyBoundary ' "$out")` | pass exit=0 sandbox=container-netns | sha256:e07f63dbffea | 2026-11-18 | assay-verifier-app[bot] @ 702fa7df3033 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestProviderGuardAuditParity$' ./cmd/desktoken/ > "$out" && grep -F -- '--- PASS: TestProviderGuardAuditParity ' "$out")` | pass exit=0 sandbox=container-netns | sha256:bd95835619ec | 2026-11-18 | assay-verifier-app[bot] @ 702fa7df3033 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 5 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestProviderGitLabReadRotationParity$' ./internal/credential/... > "$out" && grep -F -- '--- PASS: TestProviderGitLabReadRotationParity ' "$out")` | pass exit=0 sandbox=container-netns | sha256:639329cd8f82 | 2026-11-18 | assay-verifier-app[bot] @ 702fa7df3033 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:93d216c50f2c26f5e28fd53b3ea4f7029f4204e3a1491aa65afff6600e878f22
 Container-Image: sha256:3cfd931fc8fb2277df25eafbc68eccfe84ce7d7b92379b927b8c1841d99854d1
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
@@ -185,9 +230,6 @@ Admission-Bracket: run=281d82f0b72d0a08827920a087968089e8d367536c89159a085521724
 
 Row 6, could-not-run (the instrument could not inspect the delivery; nothing corroborated or disproved):
 
-| # | Command | Expected | Observed | Date | Runner |
-|---|---------|----------|----------|------|--------|
-| 6 | `statusgen --root . --consumers --brief desktools-v2/58` | exit 0; actual implementation diff corroborates declared routing | could-not-run: exit 2, "COULD-NOT-CHECK: assay:assay:desktools-v2:58 is not in the diff against 702fa7df30333a815d91f08ba0211b0b5148fa39, and the brief's delivery could not be derived: the committed Evidence has no Verification-Table marker naming the delivery, and the history cannot be searched through the library read path (native discovery/config/shallow environment profile) ... No routing claim was corroborated and none was disproved." The host verifyrun dry-run graded it fail exit=2 (sha256:ba3fc65e8d3e) on the exit code alone. Blocker: medici-finance/assay#6099 | 2026-11-18 | assay-verifier-app[bot] @ 702fa7df3033 (on-behalf-of human:ian) |
 
 Supplemental probes (no acceptance credit):
 

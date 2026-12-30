@@ -10,6 +10,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"gopkg.in/yaml.v3"
 )
 
 // Budget is the routing limit for one owning brief: one complex entrypoint alone, or at
@@ -32,6 +34,9 @@ type Brief struct {
 	File    string
 	Depends []string
 	Text    string
+	// Checks holds the checks of the front matter as they read without YAML's quoting, one
+	// value per line: in Text a -run selector stands escaped.
+	Checks string
 }
 
 // LoadBrief finds and parses brief <stream>/<NN> under docs/streams/<stream>/. It
@@ -52,20 +57,45 @@ func LoadBrief(fsys fs.FS, id string) (*Brief, error) {
 	}
 	b := &Brief{ID: id, File: matches[0], Text: string(raw)}
 	b.Depends = frontmatterList(b.Text, "depends")
+	front, _ := splitFrontmatter(b.Text)
+	var doc struct {
+		Checks yaml.Node `yaml:"checks"`
+	}
+	if err := yaml.Unmarshal([]byte(front), &doc); err != nil {
+		return nil, fmt.Errorf("%s: front matter: %w", b.File, err)
+	}
+	b.Checks = strings.Join(scalars(&doc.Checks), "\n")
 	return b, nil
+}
+
+func scalars(n *yaml.Node) []string {
+	if n.Kind == yaml.ScalarNode {
+		return []string{n.Value}
+	}
+	var out []string
+	for _, c := range n.Content {
+		out = append(out, scalars(c)...)
+	}
+	return out
+}
+
+// splitFrontmatter separates the leading frontmatter block from the body.
+func splitFrontmatter(text string) (front, body string) {
+	if !strings.HasPrefix(text, "---\n") {
+		return "", text
+	}
+	end := strings.Index(text[4:], "\n---")
+	if end < 0 {
+		return "", text
+	}
+	return text[4 : 4+end], text[4+end:]
 }
 
 // frontmatterList returns the quoted items of a one-line YAML flow list key in the
 // leading frontmatter block.
 func frontmatterList(text, key string) []string {
-	if !strings.HasPrefix(text, "---\n") {
-		return nil
-	}
-	end := strings.Index(text[4:], "\n---")
-	if end < 0 {
-		return nil
-	}
-	for _, line := range strings.Split(text[4:4+end], "\n") {
+	front, _ := splitFrontmatter(text)
+	for _, line := range strings.Split(front, "\n") {
 		if strings.HasPrefix(line, key+":") {
 			var out []string
 			for _, q := range quotedRE.FindAllStringSubmatch(line, -1) {
@@ -283,14 +313,15 @@ func rowPaths(es []*Entry) string {
 // validateSelectors checks that every go test -run selector in an owner brief names a
 // real anchored test and that the brief selects at least one TestCLI test.
 func validateSelectors(b *Brief, add func(string, ...any)) {
-	for _, m := range runFlagRE.FindAllStringSubmatch(b.Text, -1) {
+	_, body := splitFrontmatter(b.Text)
+	for _, m := range runFlagRE.FindAllStringSubmatch(b.Checks+"\n"+body, -1) {
 		sel := m[2] + m[3] + m[4]
 		if !selectorRE.MatchString(sel) {
 			add("owner %s has an empty or non-test -run selector %q", b.ID, sel)
 		}
 	}
-	if !cliRunRE.MatchString(b.Text) {
-		add("owner %s selects no TestCLI test in its Verify rows", b.ID)
+	if !cliRunRE.MatchString(b.Checks) {
+		add("owner %s selects no TestCLI test in its checks", b.ID)
 	}
 }
 

@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/medici-finance/assay/gitcore"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
@@ -80,7 +81,8 @@ func fetchRoleHTTPS(dir, role, origin, username, path string) error {
 	for _, entry := range os.Environ() {
 		key, _, _ := strings.Cut(entry, "=")
 		key = strings.ToUpper(key)
-		if key == "HOME" || key == "USERPROFILE" || key == "XDG_CONFIG_HOME" || key == "NETRC" || strings.HasPrefix(key, "GIT_CONFIG") {
+		if key == "HOME" || key == "USERPROFILE" || key == "XDG_CONFIG_HOME" || key == "NETRC" || strings.HasPrefix(key, "GIT_CONFIG") ||
+			key == "GIT_TRACE_CURL" || key == "GIT_CURL_VERBOSE" { // these print a gateway's header, and an error repeats it
 			continue
 		}
 		env = append(env, entry)
@@ -121,6 +123,13 @@ func fetchRoleHTTPS(dir, role, origin, username, path string) error {
 		count++
 	}
 	env = append(env, "GIT_CONFIG_COUNT="+strconv.Itoa(count))
+	// Every extra header was cleared above, because one can carry another identity. A gateway's
+	// header does not, and the forge cannot be reached without it. Its value stays off argv.
+	for i, h := range gitcore.GatewayHeaders(u) {
+		name := "DESKWT_GATEWAY_HEADER_" + strconv.Itoa(i)
+		env = append(env, name+"="+h.Line())
+		args = append(args, "--config-env=http."+origin+".extraHeader="+name)
+	}
 	// Prove the explicit endpoint is not rewritten to a different transport/host.
 	resolved := deskkit.Run(deskkit.ToolCall{Name: "git", Args: append(append([]string{}, args...), "ls-remote", "--get-url", origin), Dir: dir, Env: env, Start: execCommand})
 	if resolved.Failed() {

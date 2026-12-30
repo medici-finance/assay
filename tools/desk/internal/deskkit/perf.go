@@ -53,7 +53,7 @@ const PerfSchemaV2 = perfrec.SchemaV2
 // (perfrec's perf-v5): the perf-v2 record plus that tag, read as one perf-v2 group.
 const PerfSchemaV5 = perfrec.SchemaV5
 
-// perfEnvVar is the one opt-in. It is the SAME variable statusgen/telemetry.go reads.
+// perfEnvVar is the one opt-in. It is the SAME variable statusgen reads.
 const perfEnvVar = perfrec.EnvVar
 
 // perfRetentionDays is the history window: today plus the six prior UTC days.
@@ -108,7 +108,7 @@ func perfCountForgeCall() { perfForgeCalls.Add(1) }
 func perfResetCounters() {
 	perfChildProcs.Store(0)
 	perfChildWallNs.Store(0)
-	perfForgeCalls.Store(0)
+	ResetForgeUse()
 }
 
 // PerfCounters returns the current child count, summed child wall time and forge round-trips.

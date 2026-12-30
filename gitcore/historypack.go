@@ -1,6 +1,7 @@
 package gitcore
 
 import (
+	"cmp"
 	"fmt"
 	"io"
 	"sort"
@@ -138,8 +139,9 @@ func WriteHistoryPackTags(home, source, prefix string, tags []HistoryRef, out io
 	if err != nil || head.Hash().String() != source {
 		return fmt.Errorf("gitcore: history export HEAD is not the admitted source")
 	}
-	objects, err := revlist.Objects(r.repo.Storer, tips, nil)
-	if err != nil {
+	loads := &treeLoads{EncodedObjectStorer: r.repo.Storer}
+	objects, err := revlist.Objects(loads, tips, nil)
+	if err = cmp.Or(err, loads.problem()); err != nil {
 		return fmt.Errorf("gitcore: incomplete source history: %w", err)
 	}
 	_, err = packfile.NewEncoder(out, r.repo.Storer, false).Encode(objects, 10)
@@ -203,8 +205,9 @@ func ReadHistoryPackTags(dest, source, prefix string, tags []HistoryRef, in io.R
 			return fmt.Errorf("gitcore: history pack tag %s: %w", tag.Name, err)
 		}
 	}
-	objects, err := revlist.Objects(r.Storer, tips, nil)
-	if err != nil {
+	loads := &treeLoads{EncodedObjectStorer: r.Storer}
+	objects, err := revlist.Objects(loads, tips, nil)
+	if err = cmp.Or(err, loads.problem()); err != nil {
 		return fmt.Errorf("gitcore: incomplete source history pack: %w", err)
 	}
 	// revlist reads commits and trees, but only enumerates blob hashes. Require
@@ -256,7 +259,8 @@ func WriteHistoryIndex(dest, source string) error {
 	if err != nil {
 		return err
 	}
-	tree, err := commit.Tree()
+	loads := &treeLoads{EncodedObjectStorer: r.Storer}
+	tree, err := object.GetTree(loads, commit.TreeHash)
 	if err != nil {
 		return err
 	}
@@ -275,6 +279,9 @@ func WriteHistoryIndex(dest, source string) error {
 			continue
 		}
 		idx.Entries = append(idx.Entries, &index.Entry{Name: name, Hash: entry.Hash, Mode: entry.Mode})
+	}
+	if err := loads.problem(); err != nil {
+		return fmt.Errorf("gitcore: history index: %w", err)
 	}
 	sort.Slice(idx.Entries, func(i, j int) bool { return idx.Entries[i].Name < idx.Entries[j].Name })
 	return r.Storer.SetIndex(idx)

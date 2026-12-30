@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"testing"
@@ -178,7 +177,7 @@ func TestRosterKeySchemaCoupling(t *testing.T) {
 //     premise: planScan creates durable desk work items (placeholder files) from
 //     GitHub issues and carried NO author trust gate, so the path was safe ONLY
 //     while no external author could reach it.
-//   - statusgen/trustgate.go landed a compiled-in trusted-author set plus a
+//   - statusgen landed a compiled-in trusted-author set plus a
 //     single-authority blessing, ported from this package's trust.go.
 //   - A later change (#152) then widened scanRepos to all owned repos,
 //     including PUBLIC ones, relying on that gate.
@@ -202,12 +201,8 @@ func TestRosterKeySchemaCoupling(t *testing.T) {
 //	    bless would re-open the hole this gate closed.
 //	(4) UNSET IS CLOSED. With no roster, nobody can bless. The literal form could
 //	    not express this at all.
-//	(5) statusgen's half still routes through the config reader, and scanissues.go's
-//	    fail-closed assertions are UNCHANGED by this brief.
-//
-// Reading a sibling module's source from a test remains unusual on purpose: a
-// comment is not an enforcement (the review's exact objection) — a failing test
-// is. The path is ../../../../statusgen/ because statusgen lives at the repo root.
+//	(5) statusgen still tests its own half: who may put an issue on the board, and that
+//	    a roster or an issue it could not read admits nobody.
 //
 // If this test fires, do NOT relax the assertion to green it: the scanner reads
 // PUBLIC repos, so a missing gate means arbitrary external issue text can create
@@ -215,19 +210,6 @@ func TestRosterKeySchemaCoupling(t *testing.T) {
 // deleting one, widening it so an EMPTY roster satisfies it, or t.Skip-ing the
 // test IS relaxing it and is forbidden.
 func TestScanIssuesTrustGateEnforced(t *testing.T) {
-	base := filepath.Join("..", "..", "..", "..", "statusgen")
-
-	read := func(name string) string {
-		p := filepath.Join(base, name)
-		data, err := os.ReadFile(p)
-		if err != nil {
-			t.Fatalf("cannot read %s — the --scan-issues trust gate must exist and stay "+
-				"readable from here; if statusgen moved, re-point this coupling test, do NOT "+
-				"delete it (PR #1070 review blocker): %v", p, err)
-		}
-		return string(data)
-	}
-
 	// ---- (1)+(2)+(3): behaviour, over the SHARED vector file ----
 	//
 	// This half runs the vectors through THIS tree's reader. statusgen's twin runs
@@ -296,111 +278,21 @@ func TestScanIssuesTrustGateEnforced(t *testing.T) {
 	}
 	withRoster(t, vec.Roster) // restore for anything below
 
-	// ---- (5a): statusgen's twin reads CONFIG, not a compiled roster ----
-	tg := read("trustgate.go")
-
-	// The conversion's structural residue: there is no longer ANY compiled-in
-	// `<name>Login = "..."` constant in the twin. The old form asserted exactly
-	// one; under configuration the correct count is zero, and a non-zero count
-	// means someone re-introduced a hardcoded authority alongside the config
-	// reader — which is how a "configurable" roster quietly keeps a back door.
-	if n := len(regexp.MustCompile(`\w*Login\s*=\s*"`).FindAllString(tg, -1)); n != 0 {
-		t.Errorf("trustgate.go: found %d compiled-in `Login = \"...\"` constant(s), want 0 — the blessing "+
-			"authority is CONFIGURATION now; a hardcoded login beside the config reader is a second, "+
-			"unreviewable authority", n)
-	}
-	if regexp.MustCompile(`scanBlesser\w*`).MatchString(tg) {
-		t.Error("trustgate.go still carries a compiled-in single-organisation identity constant")
-	}
-
-	blessIdx := strings.Index(tg, "func evalIssueBlessing(")
-	if blessIdx < 0 {
-		t.Fatal("trustgate.go: evalIssueBlessing is gone — nothing evaluates the blessing")
-	}
-	body := tg[blessIdx:]
-	if !strings.Contains(body, "isBlessAuthorityID") {
-		t.Error("trustgate.go: evalIssueBlessing no longer selects the blessing comment through the " +
-			"configured blessing-authority check — the blessing is no longer restricted to one " +
-			"configured human")
-	}
-	if !strings.Contains(body, "scanRosterUnconfiguredError") {
-		t.Error("trustgate.go: evalIssueBlessing does not refuse on an UNCONFIGURED roster — an unset " +
-			"roster would silently make every issue merely 'unblessed' instead of stopping the scan")
-	}
-	if !strings.Contains(body, "trustedAuthorID") {
-		t.Error("trustgate.go: evalIssueBlessing no longer re-checks untrusted content with the " +
-			"numeric-id-aware form — login-only content trust is vulnerable to login recycling")
-	}
-
-	// The twin's LOADER must exist and must be the write class: statusgen's roster
-	// consumer is --scan-issues, which WRITES placeholder files.
-	rc := read("rosterconfig.go")
-	if !strings.Contains(rc, "scanClassWrite") {
-		t.Error("statusgen/rosterconfig.go: no write class — --scan-issues WRITES durable work items, " +
-			"so its roster must not be reachable from the environment")
-	}
-	if !strings.Contains(rc, "NO ENVIRONMENT READ") {
-		t.Error("statusgen/rosterconfig.go: the write-class arm no longer states that it does not read " +
-			"the environment; check it still does not")
-	}
-
-	// The twin must still CONSUME the shared vector file. Without this, the two
-	// readers could drift apart with both suites green: this package's half would
-	// keep passing over vectors statusgen no longer runs.
-	tw := read("rosterconfig_test.go")
-	// The two trees spell the path differently (one is in-module, one is not), so
-	// the assertion is on the file NAME: both must still consume the same vectors.
-	vectorFile := filepath.Base(couplingVectorPath)
-	if !strings.Contains(tw, vectorFile) {
-		t.Errorf("statusgen's roster test no longer reads the shared vector file %q — the cross-tree "+
-			"binding is gone, and the two duplicated readers can now disagree with both suites green",
-			vectorFile)
-	}
-	if !strings.Contains(tw, "TestRosterCouplingVectors") {
-		t.Error("statusgen no longer runs TestRosterCouplingVectors — the twin half of this coupling is gone")
-	}
-
-	// ---- (5b): scanissues.go's fail-closed assertions, UNCHANGED by this brief ----
-	si := read("scanissues.go")
-
-	if !strings.Contains(si, "!trustedAuthor(iss.Author.Login)") {
-		t.Fatal("scanissues.go: planScan no longer calls !trustedAuthor(iss.Author.Login) — the " +
-			"trust gate has been removed or bypassed, and scanRepos includes PUBLIC repos " +
-			"(PR #1070 review blocker)")
-	}
-	if !strings.Contains(si, "bless(repo, iss.Number)") {
-		t.Error("scanissues.go: the blessing checker is no longer invoked for untrusted authors — " +
-			"untrusted issues would be admitted unblessed")
-	}
-	if !strings.Contains(si, "scanRosterUnconfiguredError") {
-		t.Error("scanissues.go: runScanIssues no longer REFUSES on an unconfigured roster — a scan " +
-			"with no roster would create placeholders from arbitrary external issue text")
-	}
-
-	// Fail-closed assertions are WINDOWED: scanissues.go contains many `continue`
-	// statements, so an unbounded search from the branch index would pass even with
-	// the branch's own `continue` deleted.
-	const window = 400
-	mustContinue := func(branch, why string) {
-		t.Helper()
-		i := strings.Index(si, branch)
-		if i < 0 {
-			t.Errorf("scanissues.go: the %q branch is gone — %s", branch, why)
-			return
+	// ---- (5): statusgen's half is tested there, over behaviour and not over its text ----
+	for file, tests := range map[string][]string{
+		"tree/load_test.go":   {filepath.Base(couplingVectorPath), "func TestRosterVectors("},
+		"intake/scan_test.go": {"func TestTrust(", "func TestUnreadIsNotTrusted("},
+	} {
+		raw, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "statusgen", filepath.FromSlash(file)))
+		if err != nil {
+			t.Fatalf("statusgen's half of the trust gate cannot be read; if its tests moved, name their new place here: %v", err)
 		}
-		end := i + window
-		if end > len(si) {
-			end = len(si)
-		}
-		if !strings.Contains(si[i:end], "continue") {
-			t.Errorf("scanissues.go: the %q branch no longer skips placeholder creation "+
-				"(no `continue` within %d bytes) — %s", branch, window, why)
+		for _, want := range tests {
+			if !strings.Contains(string(raw), want) {
+				t.Errorf("statusgen/%s has no %s: nothing holds the scanner of public issues to the same roster", file, want)
+			}
 		}
 	}
-	mustContinue("berr != nil",
-		"an unverifiable blessing read must fail CLOSED (no placeholder, loud NOTICE)")
-	mustContinue("if !blessed",
-		"an unblessed untrusted-author issue must never become a desk work item")
 }
 
 // TestCouplingRepoRolesAndRejections is the deskkit half of the extended
@@ -416,7 +308,7 @@ func TestScanIssuesTrustGateEnforced(t *testing.T) {
 // only proves the readers agree about a GOOD file, and they never disagreed there.
 //
 // statusgen runs the identical table against its own reader
-// (TestCouplingRepoRolesAndRejections in statusgen/rosterconfig_test.go). Both must
+// (TestRosterVectors in statusgen/tree/load_test.go). Both must
 // exist — a table run through one reader is not a coupling.
 func TestCouplingRepoRolesAndRejections(t *testing.T) {
 	vec := loadCouplingVectors(t)

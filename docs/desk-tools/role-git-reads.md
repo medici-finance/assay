@@ -9,7 +9,9 @@ from the forge's source head stops admission before a claim or worktree is creat
 
 `deskgit heads --repo owner/name` exposes the same read transport across a process
 boundary. It reads every advertised branch and emits one versioned JSON envelope
-with the repository, `complete: true` and a `heads` array (possibly empty). Errors
+with the repository, `complete: true`, a `heads` array (possibly empty) and, by full
+ref, the commit that each head points to (`tips`; an older deskgit leaves it out,
+and a branch without one keeps its claim). Errors
 emit no successful envelope. The role comes from `DESK_LOOP`; there is no caller
 role override, ambient login, credential environment or persistent config change.
 Heads reads retain audit and breaker visibility without charging outward-write
@@ -41,7 +43,7 @@ suite reuses this invocation rather than maintaining a separate test selector.
 - Existing-change source refresh: `deskdispatch/worktree.go`, repaired here.
   Source/head equality and the exact remote-tracking refspec remain enforced.
 - Sibling-root claim reads: `deskboard/dispatch.go` → pinned statusgen next-up →
-  `statusgen/claimtransport.go` → `deskgit heads`, repaired here. Both dispatch and
+  `statusgen/cli/load.go` → `deskgit heads`, repaired here. Both dispatch and
   throughput use this path. Generic native-Git listing remains outside desk mode.
 - Other dispatch subprocesses: local Git probes, worktree allocation, local roster
   writes and the separately authenticated claim/decision children retain their

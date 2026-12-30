@@ -1,7 +1,10 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -191,6 +194,7 @@ func TestTruncatedCompareWholeVerb(t *testing.T) {
 	const brief = "docs/streams/sdlc/brief-18.md"
 	t.Run("no board change past the cap lands", func(t *testing.T) {
 		g, f, args := landingStaleHome(t, "model", briefOf("model", ""))
+		g.writeReadme(t, g.board("todo")+"\nA note.\n")
 		f.cmpFiles = capFiles()
 		home := []deskkit.TreeEntry{blob(g.readme, "r1"), blob(brief, "b1")}
 		serveTrees(t, boardTrees{"*": {"docs/streams": home}}, nil)
@@ -272,5 +276,48 @@ func TestBoardDirsMatchBoardRe(t *testing.T) {
 	}
 	if decisionGateRegisterRe.MatchString("docs/streams/sdlc/findings.md") {
 		t.Error("a brief named findings.md is read as a register")
+	}
+}
+
+// The draft route's write guard wraps the landing forge, and the board read past the compare's
+// cap still reaches the backend. The seam is not stubbed here: a stub hides the wrapper.
+func TestTruncatedCompareOnDraftRoute(t *testing.T) {
+	root, head := freshHome(t)
+	fr := deskkit.ForgeRepo{Owner: "example-org", Name: "tracker"}
+	const tip = "c0ffee1c0ffee1c0ffee1c0ffee1c0ffee1c0ffe"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reply := func(v any) { _ = json.NewEncoder(w).Encode(v) }
+		switch p := r.URL.Path; {
+		case p == "/repos/example-org/tracker/commits/main":
+			reply(map[string]any{"sha": tip, "commit": map[string]any{"message": "tip"}, "files": []any{}})
+		case strings.HasPrefix(p, "/repos/example-org/tracker/compare/"):
+			var files []any
+			for _, f := range capFiles() {
+				files = append(files, map[string]any{"filename": f.Filename, "status": f.Status})
+			}
+			reply(map[string]any{"status": "ahead", "ahead_by": 1, "behind_by": 0, "total_commits": 1,
+				"commits": []any{map[string]any{"sha": tip}}, "files": files})
+		case p == "/graphql":
+			var in struct {
+				Variables map[string]string `json:"variables"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&in)
+			reply(map[string]any{"data": map[string]any{"repository": map[string]any{
+				"commit": map[string]any{"__typename": "Commit", "oid": in.Variables["rev"]}, "dir": nil}}})
+		default:
+			t.Errorf("unexpected read %s %s", r.Method, r.URL)
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	const target = "docs/streams/sdlc/records/18/x.json"
+	landing := deskkit.EvidenceLandingForge(deskkit.OutboundChecked(&deskkit.GitHubForge{Token: "stub", BaseURL: srv.URL}, "verifier"), fr, target, "main")
+	routed := (&auditCtx{draftRoute: true}).guardBase(landing)
+	if edits, err := decisionGateBranchBoard(routed, fr, root, "main", target); err != nil || len(edits) != 0 {
+		t.Fatalf("board read on the draft route from %s: %v, %v; want no edit", head, edits, err)
+	}
+	gitlab := (&auditCtx{draftRoute: true}).guardBase(deskkit.OutboundChecked(&deskkit.GitLabForge{Token: "stub"}, "verifier"))
+	if !deskkit.DescendantDiffServed(readsOf(gitlab)) {
+		t.Fatal("the descendant read is not served on the GitLab draft route")
 	}
 }

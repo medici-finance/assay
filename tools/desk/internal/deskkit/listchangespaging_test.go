@@ -68,6 +68,38 @@ func TestListChangesPagesSmall(t *testing.T) {
 	}
 }
 
+// Large pages are asked for by name, and shrink on a cut-off like any other.
+func TestListChangesLargePages(t *testing.T) {
+	states := OpenAndMerged()
+	states.LargePages = true
+	for _, tc := range []struct {
+		n, most int
+		want    []string
+	}{
+		{120, 50, []string{"50/0", "50/50", "50/100"}},
+		{60, 25, []string{"50/0", "25/0", "25/25", "25/50"}},
+		{30, 12, []string{"50/0", "25/0", "12/0", "12/12", "12/24"}},
+	} {
+		fake := &pagedOpenChanges{n: tc.n, body: 4000, fault: heavyCutoff(tc.most)}
+		cl, err := pagedForge(t, fake).ListChanges(pagedRepo, states)
+		if err != nil || len(cl.Changes) != tc.n || cl.Incomplete {
+			t.Fatalf("n=%d most=%d: %+v, %v, want all changes", tc.n, tc.most, cl, err)
+		}
+		if !reflect.DeepEqual(fake.requests, tc.want) {
+			t.Errorf("n=%d most=%d: requests %v, want %v", tc.n, tc.most, fake.requests, tc.want)
+		}
+	}
+	fake := &pagedOpenChanges{n: 60, body: 4000, fault: heavyCutoff(0)}
+	if cl, err := pagedForge(t, fake).ListChanges(pagedRepo, states); ExitCodeOf(err) != ExitUnverifiable || cl != nil {
+		t.Errorf("cut off at every size: %v, %v, want could-not-check and no list", cl, err)
+	}
+	fake = &pagedOpenChanges{n: 600}
+	cl, err := pagedForge(t, fake).ListChanges(pagedRepo, states)
+	if err != nil || !cl.Incomplete || len(cl.Changes) != 500 || len(fake.requests) != 10 || cl.PageCap != 10 {
+		t.Errorf("past the window: %d requests, %v, want the 500 newest in 10 pages, marked incomplete", len(fake.requests), err)
+	}
+}
+
 // regression: #6475
 func TestListChangesCutoffShrinks(t *testing.T) {
 	fake := &pagedOpenChanges{n: 60, body: 4000, fault: heavyCutoff(12)}

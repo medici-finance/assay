@@ -35,6 +35,78 @@ consumers:
   - "docs/performance-api.md: follow-up performance-collection/04"
   - "docs/performance-collection.md: follow-up performance-collection/04"
   - "tools/desk/internal/deskkit/audit.go: out-of-scope (required audit and budget authority unchanged)"
+files:
+    - perfdata/ingest/
+    - perfdata/cmd/perf-ingest/
+    - perfdata/ingest/testdata/
+    - perfdata/deploy/
+    - docs/performance-api.md
+    - docs/performance-collection.md
+    - changelog/performance-collection-04.md
+checks:
+  - id: "1"
+    class: host
+    tags: [flow, mutation]
+    env: service:disposable-timescale:ASSAY_TEST_PERF_DSN
+    run: 'cd perfdata && : "${ASSAY_TEST_PERF_DSN:?address of a disposable Timescale database on this machine, made from the pinned profile in perfdata/deploy and holding nothing else}" && GOWORK=off go test -count=1 -v -run ''^TestServedIngest$'' ./ingest/...'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestServedIngest \('}
+      - {kind: output, op: excludes, value: '--- SKIP:'}
+    needs: [database]
+    text: named PASS. Real HTTP/TLS to real disposable database persists a valid local-writer batch and returns only committed identities; lost response followed by replay yields one event.
+    unmatched:
+      - 'Only inside the test, not in its output: Real HTTP/TLS to real disposable database persists a valid local-writer batch and returns only committed identities; lost response followed by replay yields one event.'
+      - 'Not run by this command: the planted fault that the mutation tag of this row asks for.'
+  - id: "2"
+    class: host
+    tags: [flow, mutation]
+    env: service:disposable-timescale:ASSAY_TEST_PERF_DSN
+    run: 'cd perfdata && : "${ASSAY_TEST_PERF_DSN:?address of a disposable Timescale database on this machine, made from the pinned profile in perfdata/deploy and holding nothing else}" && GOWORK=off go test -count=1 -v -run ''^TestServedIsolation$'' ./ingest/...'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestServedIsolation \('}
+      - {kind: output, op: excludes, value: '--- SKIP:'}
+    needs: [database]
+    text: named PASS. Forged source, missing/expired/revoked credentials, disallowed profile and unknown fields cannot insert; direct storage scope checks remain independent.
+    unmatched:
+      - 'Only inside the test, not in its output: Forged source, missing/expired/revoked credentials, disallowed profile and unknown fields cannot insert; direct storage scope checks remain independent.'
+      - 'Not run by this command: the planted fault that the mutation tag of this row asks for.'
+  - id: "3"
+    class: host
+    tags: [flow, mutation]
+    env: service:disposable-timescale:ASSAY_TEST_PERF_DSN
+    run: 'cd perfdata && : "${ASSAY_TEST_PERF_DSN:?address of a disposable Timescale database on this machine, made from the pinned profile in perfdata/deploy and holding nothing else}" && GOWORK=off go test -count=1 -v -run ''^TestServedBounds$'' ./ingest/...'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestServedBounds \('}
+      - {kind: output, op: excludes, value: '--- SKIP:'}
+    needs: [database]
+    text: named PASS. Oversized/compressed/slow requests, source rate pressure and concurrent batches are bounded with stable errors; no secret or event body in captured logs.
+    unmatched:
+      - 'Only inside the test, not in its output: Oversized/compressed/slow requests, source rate pressure and concurrent batches are bounded with stable errors; no secret or event body in captured logs.'
+      - 'Not run by this command: the planted fault that the mutation tag of this row asks for.'
+  - id: "4"
+    class: host
+    tags: [flow, mutation]
+    env: service:disposable-timescale:ASSAY_TEST_PERF_DSN
+    run: 'cd perfdata && : "${ASSAY_TEST_PERF_DSN:?address of a disposable Timescale database on this machine, made from the pinned profile in perfdata/deploy and holding nothing else}" && GOWORK=off go test -count=1 -v -run ''^TestStoreDownNoAck$'' ./ingest/...'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestStoreDownNoAck \('}
+      - {kind: output, op: excludes, value: '--- SKIP:'}
+    needs: [database]
+    text: named PASS. Database outage and commit failure yield retryable non-ACK outcomes; restart/redelivery preserves commit meaning and cells remain independent.
+    unmatched:
+      - 'Only inside the test, not in its output: Database outage and commit failure yield retryable non-ACK outcomes; restart/redelivery preserves commit meaning and cells remain independent.'
+      - 'Not run by this command: the planted fault that the mutation tag of this row asks for.'
+  - id: "5"
+    class: ci
+    tags: [dereference]
+    run: statusgen --root . --consumers --brief performance-collection/04
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: routing claims corroborated against the implementation diff, including each changed consumer.
 ---
 
 # Brief 04 — Authenticated performance ingestion API
@@ -127,13 +199,6 @@ provisioning, and the DSN host must be loopback or the local container host. A m
 refuses instead of acting on a real instance. Isolation rows also provision a separate
 synthetic cell database and actual restricted roles on that instance.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check +flow +mutation | `(cd perfdata && test -n "$ASSAY_TEST_PERF_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestServedIngest$' ./ingest/... > "$o" && grep -F -- '--- PASS: TestServedIngest ' "$o")` | exit 0; named PASS. Real HTTP/TLS to real disposable database persists a valid local-writer batch and returns only committed identities; lost response followed by replay yields one event. |
-| 2 | check +flow +mutation | `(cd perfdata && test -n "$ASSAY_TEST_PERF_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestServedIsolation$' ./ingest/... > "$o" && grep -F -- '--- PASS: TestServedIsolation ' "$o")` | exit 0; named PASS. Forged source, missing/expired/revoked credentials, disallowed profile and unknown fields cannot insert; direct storage scope checks remain independent. |
-| 3 | check +flow +mutation | `(cd perfdata && test -n "$ASSAY_TEST_PERF_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestServedBounds$' ./ingest/... > "$o" && grep -F -- '--- PASS: TestServedBounds ' "$o")` | exit 0; named PASS. Oversized/compressed/slow requests, source rate pressure and concurrent batches are bounded with stable errors; no secret or event body in captured logs. |
-| 4 | check +flow +mutation | `(cd perfdata && test -n "$ASSAY_TEST_PERF_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestStoreDownNoAck$' ./ingest/... > "$o" && grep -F -- '--- PASS: TestStoreDownNoAck ' "$o")` | exit 0; named PASS. Database outage and commit failure yield retryable non-ACK outcomes; restart/redelivery preserves commit meaning and cells remain independent. |
-| 5 | check:ci +dereference | `statusgen --root . --consumers --brief performance-collection/04` | exit 0; routing claims corroborated against the implementation diff, including each changed consumer. |
 
 ## Pre-mortem and detection
 

@@ -32,6 +32,71 @@ sources:
   - "freshness-checked 2026-08-25 @ 6871a3b (origin/main) — no records-control or retention statement exists; `docs/records-and-retention.md` (planned) is absent and the only page in the tree that discusses retention at all is the telemetry posture."
 version: 1
 id: 8d0a0fcd-95d2-446a-aa01-35cc83b71d86
+files:
+    - docs/records-and-retention.md
+    - docs/registers.md
+checks:
+  - id: "1"
+    class: host
+    run: test -f docs/records-and-retention.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'DEREFERENCE, inverts**: the page does not exist at authoring (2026-08-25 @ `6871a3b`)'
+  - id: "2"
+    class: host
+    run: git grep -nF 'registerIntegrityProblems' -- statusgen/registers.go
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'DEREFERENCE**: the integrity function the page names really exists, so the enforcement claim is not a dangling reference'
+  - id: "3"
+    class: host
+    run: git grep -n 'STATUS.md' -- .github/workflows/assay-statusgen.yml
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'DEREFERENCE**: the single-writer property the page attributes to the board workflow is checked against the workflow itself, not asserted'
+  - id: "4"
+    class: host
+    run: git grep -n 'contiguity is enforced by statusgen' -- docs/streams/FINDINGS.md
+    expect:
+      - {kind: exit, op: ==, value: "1"}
+      - {kind: stdout, op: ==, value: ""}
+    text: 'exit 1, no output — **DEREFERENCE**: iso-9001/02 has landed, so this page is not written on top of a claim the registers page forbids. If this row is green, stop: the dependency did not land'
+  - id: "5"
+    class: host
+    run: git grep -cE -e 'Retention' -e 'retained' -- docs/records-and-retention.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a non-zero count — the retention section exists and is named as such
+  - id: "6"
+    class: host
+    run: git grep -nF 'tombstone' -- docs/records-and-retention.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the page names the mechanism that makes a removal visible rather than only asserting append-only
+  - id: "7"
+    class: host
+    run: git grep -cE -e 'visible' -e 'impossible' -- docs/records-and-retention.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a non-zero count — the detection-versus-prevention boundary is stated in the page, not left to the reader
+  - id: "8"
+    class: host
+    run: git grep -n 'records-and-retention' -- docs/registers.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the cross-link exists, so the two pages are found together
+  - id: "9"
+    class: host
+    run: cd tools/freshness && go test ./... -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'neighbour row (rule 17)**: the new manifest entry parses and the freshness tool''s own suite is unaffected by it'
+  - id: "10"
+    class: host
+    run: cd statusgen && go run . --root .. --lint
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the tree lints clean with the page in it, which includes the link check resolving every backticked path the page cites; a claim naming a file that does not exist fails here
 ---
 
 # Brief 05 — records control and retention
@@ -111,18 +176,6 @@ facts:
    files whose changes would invalidate it as upstreams.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `test -f docs/records-and-retention.md` | exit 0 — **DEREFERENCE, inverts**: the page does not exist at authoring (2026-08-25 @ `6871a3b`) |
-| 2 | `git grep -nF 'registerIntegrityProblems' -- statusgen/registers.go` | exit 0 — **DEREFERENCE**: the integrity function the page names really exists, so the enforcement claim is not a dangling reference |
-| 3 | `git grep -n 'STATUS.md' -- .github/workflows/assay-statusgen.yml` | exit 0 — **DEREFERENCE**: the single-writer property the page attributes to the board workflow is checked against the workflow itself, not asserted |
-| 4 | `git grep -n 'contiguity is enforced by statusgen' -- docs/streams/FINDINGS.md` | exit 1, no output — **DEREFERENCE**: iso-9001/02 has landed, so this page is not written on top of a claim the registers page forbids. If this row is green, stop: the dependency did not land |
-| 5 | `git grep -cE -e 'Retention' -e 'retained' -- docs/records-and-retention.md` | exit 0; a non-zero count — the retention section exists and is named as such |
-| 6 | `git grep -nF 'tombstone' -- docs/records-and-retention.md` | exit 0 — the page names the mechanism that makes a removal visible rather than only asserting append-only |
-| 7 | `git grep -cE -e 'visible' -e 'impossible' -- docs/records-and-retention.md` | exit 0; a non-zero count — the detection-versus-prevention boundary is stated in the page, not left to the reader |
-| 8 | `git grep -n 'records-and-retention' -- docs/registers.md` | exit 0 — the cross-link exists, so the two pages are found together |
-| 9 | `cd tools/freshness && go test ./... -count=1` | exit 0 — **neighbour row (rule 17)**: the new manifest entry parses and the freshness tool's own suite is unaffected by it |
-| 10 | `cd statusgen && go run . --root .. --lint` | exit 0 — the tree lints clean with the page in it, which includes the link check resolving every backticked path the page cites; a claim naming a file that does not exist fails here |
 
 ## Evidence
 <!-- appended at implementation time: one row per Verify item —
@@ -133,18 +186,6 @@ facts:
 
 Runner != implementer. Offline (KUBECONFIG=/dev/null). gate: model, risk {all no}, irreversible: no. Deliverable commit 843a437.
 
-| # | Command | Exit | Key output | Date | Runner |
-|---|---------|------|-----------|------|--------|
-| 1 | test -f docs/records-and-retention.md | 0 | file present (8328 bytes) | 2026-09-04 | opus-4.8[1m]-verifier |
-| 2 | git grep -nF registerIntegrityProblems -- statusgen/registers.go | 0 | registers.go:23 func registerIntegrityProblems | 2026-09-04 | opus-4.8[1m]-verifier |
-| 3 | git grep -n STATUS.md -- .github/workflows/assay-statusgen.yml | 0 | line 9 single-writer of STATUS.md | 2026-09-04 | opus-4.8[1m]-verifier |
-| 4 | git grep -n 'contiguity is enforced by statusgen' -- docs/streams/FINDINGS.md | 1 | no output — dep iso-9001/02 landed (inversion sense) | 2026-09-04 | opus-4.8[1m]-verifier |
-| 5 | git grep -cE Retention retained -- docs/records-and-retention.md | 0 | count 5 | 2026-09-04 | opus-4.8[1m]-verifier |
-| 6 | git grep -nF tombstone -- docs/records-and-retention.md | 0 | 3 matches (16,28,39) | 2026-09-04 | opus-4.8[1m]-verifier |
-| 7 | git grep -cE visible impossible -- docs/records-and-retention.md | 0 | count 4 | 2026-09-04 | opus-4.8[1m]-verifier |
-| 8 | git grep -n records-and-retention -- docs/registers.md | 0 | registers.md:18 links the page | 2026-09-04 | opus-4.8[1m]-verifier |
-| 9 | cd tools/freshness && go test ./... -count=1 | 0 | ok tools/freshness 1.139s | 2026-09-04 | opus-4.8[1m]-verifier |
-| 10 | cd statusgen && go run . --root .. --lint | 0 | LINT: PASS (NOTICEs only, no PROBLEM) | 2026-09-04 | opus-4.8[1m]-verifier |
 
 **VERIFY: PASS** — all 10 rows ran; none unrun. Pure documentation brief; no new check / no mutation row.
 

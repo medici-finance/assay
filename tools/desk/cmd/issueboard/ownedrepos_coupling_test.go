@@ -24,7 +24,7 @@ import (
 // HOW THE COUPLING IS NOW ENFORCED. The owned-repo
 // roster was externalised out of BOTH modules' source into ONE roster key,
 // ASSAY_SCAN_REPOS: board.go's ownedRepos reads deskkit.ScanRepos(), and statusgen's
-// scanRepos reads scanEffectiveConfig().ScanRepos — the identical key. Two lists a
+// scan reads the identical key from the same roster. Two lists a
 // comment begged you to keep equal became one value both sides read, so they can no
 // longer drift. This test proves BOTH halves of that: (1) the board's ownedRepos
 // genuinely resolves through the roster (deskkit.ScanRepos), non-vacuously under the
@@ -63,14 +63,13 @@ func TestOwnedReposEqualsStatusgenScanRepos(t *testing.T) {
 	// (internal/deskkit/scancoupling_test.go reads the same statusgen tree). The path
 	// is ../../../../statusgen because statusgen lives at the repo root, not under
 	// tools/.
-	src := readStatusgenNonTestSource(t)
-	if !strings.Contains(src, `"ASSAY_SCAN_REPOS"`) {
-		t.Error("statusgen source no longer declares the ASSAY_SCAN_REPOS key — the board and the " +
-			"scanner would read different roster values and could drift (#784). Re-establish the shared key")
+	src, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "statusgen", "cli", "intake.go"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	if !strings.Contains(src, "scanEffectiveConfig().ScanRepos") {
-		t.Error("statusgen's scanRepos no longer reads scanEffectiveConfig().ScanRepos — if it went back " +
-			"to a compiled literal, the single-source coupling with the board is broken (#784)")
+	if !strings.Contains(string(src), `t.Config.Opts["ASSAY_SCAN_REPOS"]`) {
+		t.Error("statusgen's scan no longer reads ASSAY_SCAN_REPOS from the roster, so the board and the scanner could " +
+			"read different lists. Re-establish the shared key")
 	}
 }
 
@@ -92,33 +91,4 @@ func TestOwnedReposEmptyScanScope_IsFailClosed(t *testing.T) {
 		t.Fatal("an empty scan scope must fail closed via deskkit.ScanScopeError() — otherwise the " +
 			"issue lane reports \"(no open issues across owned repos)\" at exit 0 (#777)")
 	}
-}
-
-// readStatusgenNonTestSource concatenates statusgen's non-test .go source so the
-// coupling can be asserted against the actual code, not a comment.
-func readStatusgenNonTestSource(t *testing.T) string {
-	t.Helper()
-	dir := filepath.Join("..", "..", "..", "..", "statusgen")
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		t.Fatalf("cannot read %s — ownedRepos is coupled to statusgen's scanRepos and that coupling "+
-			"must stay checkable from here; if statusgen moved, re-point this test, do NOT delete it: %v", dir, err)
-	}
-	var b strings.Builder
-	for _, e := range entries {
-		name := e.Name()
-		if e.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
-			continue
-		}
-		data, err := os.ReadFile(filepath.Join(dir, name))
-		if err != nil {
-			t.Fatalf("cannot read %s: %v", filepath.Join(dir, name), err)
-		}
-		b.Write(data)
-		b.WriteByte('\n')
-	}
-	if b.Len() == 0 {
-		t.Fatalf("no non-test .go files found in %s — re-point this test, do NOT delete it", dir)
-	}
-	return b.String()
 }

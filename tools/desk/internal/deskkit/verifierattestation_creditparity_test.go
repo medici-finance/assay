@@ -1,12 +1,8 @@
 package deskkit
 
-// Verify row 11 of desktools-v2/71: statusgen's container credit check reads the
-// attestation record through deskread and applies ReadVerifierAttestation's
-// rules itself, because statusgen does not link this package. This test holds
-// the two readers to one verdict: every shared fixture in
-// statusgen/testdata/credit-records/ (statusgen's TestCreditRecordFixtures reads
-// the same files) is served through a fake forge, and ReadVerifierAttestation
-// must admit or refuse it as the fixture's `expect` says.
+// Verify row 11 of desktools-v2/71: every record in statusgen/testdata/credit-records/
+// is served through a fake forge, and ReadVerifierAttestation must admit or refuse it
+// as the fixture's `expect` says.
 
 import (
 	"encoding/json"

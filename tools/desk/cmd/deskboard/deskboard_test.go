@@ -328,10 +328,15 @@ func (f *fakeForge) ListOpenChanges(deskkit.ForgeRepo) (*deskkit.OpenChanges, er
 		js = "" // per-repo selection: only the named repo serves the fixture
 	}
 	if strings.TrimSpace(js) == "" {
-		return &deskkit.OpenChanges{Cap: prListLimit}, nil
+		return &deskkit.OpenChanges{Cap: fixtureListCap}, nil
 	}
 	return openChangesFromPRListJSON(js, f.repo)
 }
+
+// fixtureListCap is the ceiling of the fixture forges: a list this long is reported cut. It is far
+// below the real one, so that a test of the cut does not classify a thousand PRs; what the board
+// says of a cut it takes from TruncatedAtCap alone.
+const fixtureListCap = 100
 
 // fixtureHeadCommittedAt is the head commit date a PR-list fixture is given when it names
 // none — earlier than any review timestamp a fixture uses.
@@ -346,7 +351,7 @@ func openChangesFromPRListJSON(js, repo string) (*deskkit.OpenChanges, error) {
 	if err := json.Unmarshal([]byte(js), &prs); err != nil {
 		return nil, deskkit.Unverifiable("cannot parse PR list fixture for "+repo, err)
 	}
-	oc := &deskkit.OpenChanges{Cap: prListLimit}
+	oc := &deskkit.OpenChanges{Cap: fixtureListCap}
 	for _, p := range prs {
 		change := deskkit.OpenChange{
 			Number: p.Number, Title: p.Title, Body: p.Body, State: p.State, Draft: p.IsDraft,
@@ -370,7 +375,7 @@ func openChangesFromPRListJSON(js, repo string) (*deskkit.OpenChanges, error) {
 		}
 		oc.Changes = append(oc.Changes, change)
 	}
-	oc.TruncatedAtCap = len(oc.Changes) >= prListLimit
+	oc.TruncatedAtCap = len(oc.Changes) >= fixtureListCap
 	return oc, nil
 }
 

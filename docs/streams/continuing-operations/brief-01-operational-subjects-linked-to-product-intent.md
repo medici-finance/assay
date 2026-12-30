@@ -24,6 +24,39 @@ consumers:
   - "spec/operational-subject-v1.md, schemas/operational-subject-v1.json, statusgen/operations: follow-up continuing-operations/01"
   - "statusgen/operations observation obligations: follow-up continuing-operations/02"
 version: 2
+files:
+    - spec/operational-subject-v1.md
+    - schemas/operational-subject-v1.json
+    - statusgen/operations/
+    - statusgen/testdata/operations/
+    - docs/operations/README.md
+    - docs/contracts.md
+    - changelog/continuing-operations-01-portfolio.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd statusgen && check_output=$(mktemp) && trap ''rm -f "$check_output"'' 0 && GOWORK=off go test -count=1 -v -run "^TestOperationalSubjectRequirementFlow$" ./operations/ > "$check_output" && grep -F -- "--- PASS: TestOperationalSubjectRequirementFlow " "$check_output")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; two requirements reference one journey via /22 records with one operational definition; mutation: duplicate the journey per REQ'
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd statusgen && check_output=$(mktemp) && trap ''rm -f "$check_output"'' 0 && GOWORK=off go test -count=1 -v -run "^TestOperationalSubjectLineage$" ./operations/ > "$check_output" && grep -F -- "--- PASS: TestOperationalSubjectLineage " "$check_output")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; rename/retirement preserves references and rejects wrong-kind or duplicate identities; mutation: reuse a retired identity'
+  - id: "3"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd statusgen && check_output=$(mktemp) && trap ''rm -f "$check_output"'' 0 && GOWORK=off go test -count=1 -v -run "^TestOperationalSubjectVisibility$" ./operations/ > "$check_output" && grep -F -- "--- PASS: TestOperationalSubjectVisibility " "$check_output")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; denied source yields constant unavailable data without hidden counts; mutation: aggregate before source filtering'
+  - id: F2
+    class: model
+    target: 'Do checks 1, 2 and 3 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 1: mutation: duplicate the journey per REQ. Check 2: mutation: reuse a retired identity. Check 3: mutation: aggregate before source filtering. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 01 — Operational subjects linked to product intent
@@ -77,11 +110,6 @@ Run from the repository root after implementation. Each named test asserts the s
 behavior and includes the specified failing mutation. A missing test/package or absent
 named PASS fails the row; do not substitute a skipped or zero-test run.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow +mutation | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestOperationalSubjectRequirementFlow$" ./operations/ > "$check_output" && grep -F -- "--- PASS: TestOperationalSubjectRequirementFlow " "$check_output")` | exit 0; named PASS; two requirements reference one journey via /22 records with one operational definition; mutation: duplicate the journey per REQ |
-| 2 | check:ci +flow +mutation | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestOperationalSubjectLineage$" ./operations/ > "$check_output" && grep -F -- "--- PASS: TestOperationalSubjectLineage " "$check_output")` | exit 0; named PASS; rename/retirement preserves references and rejects wrong-kind or duplicate identities; mutation: reuse a retired identity |
-| 3 | check:ci +flow +mutation | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestOperationalSubjectVisibility$" ./operations/ > "$check_output" && grep -F -- "--- PASS: TestOperationalSubjectVisibility " "$check_output")` | exit 0; named PASS; denied source yields constant unavailable data without hidden counts; mutation: aggregate before source filtering |
 
 ## Evidence
 

@@ -37,6 +37,85 @@ exec-tier-why: Cross-module capability checks must tell the permitted offline pa
 domain: complicated
 version: 9
 id: 0a18147e-5225-4ba4-91ab-b3bcd92bc00d
+files:
+    - tools/desk/scripts/forge-ban.sh
+    - .github/workflows/forge-surface-control.yml
+    - statusgen/forgeread_nogh_test.go
+    - statusgen/reader_boundary_test.go
+checks:
+  - id: "1"
+    class: host
+    run: test -d statusgen && { grep -rnF --include='*.go' --exclude='*_test.go' '"gh"' statusgen || [ $? -eq 1 ]; } | { grep -v -E '^[^:]+:[0-9]+:[[:space:]]*//' || [ $? -eq 1 ]; } | wc -l
+    expect:
+      - {kind: lines, op: contains, value: "0"}
+    text: 'output is `0`: no non-test, non-comment statusgen line carries the double-quoted literal `"gh"`, so `exec.Command` and `exec.CommandContext` launches are both seen. This is the source-text half of the precondition; it cannot see /35''s native HTTP client, which row 8 covers. Any non-zero count means this brief is not startable'
+  - id: "2"
+    class: host
+    run: (o=$(mktemp) && trap 'rm -f "$o"' 0 && sh tools/desk/scripts/forge-ban.sh > "$o" && grep -E '^ *class a .* statusgen=0$' "$o")
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: '`forge-ban.sh` exits 0 and its class a line ends `statusgen=0` on the clean tree (the command asserts both; it no longer prints the exit and passes regardless): no gh subprocess in statusgen. It reads the class a column only; the `statusgen sites:` total also sums classes b to d, which desktools-v2/77 row 9 takes to `0`. Measured at `e07782de2`: `statusgen=30`'
+  - id: "3"
+    class: host
+    run: sh -c 'f=statusgen/zz_banprobe.go; printf "package main\nimport \"os/exec\"\nvar _ = exec.Command(\"gh\", \"api\")\n" > "$f"; sh tools/desk/scripts/forge-ban.sh >/dev/null 2>&1; rc=$?; rm -f "$f"; echo "rc=$rc"; test "$rc" -ne 0'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'prints a non-zero `rc=` — the negative-path row: a re-added `gh` shell-out in statusgen makes the counter FAIL, and the probe file is removed whatever the result'
+  - id: "4"
+    class: host
+    run: cd statusgen && go test -timeout 5m -run TestScanNeverEmptyWithoutForgeBinary -v .
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS: TestScanNeverEmptyWithoutForgeBinary'}
+    text: 'output contains the literal line `--- PASS: TestScanNeverEmptyWithoutForgeBinary` (assert on that line, not the exit status — a `-run` selector matching nothing exits 0)'
+  - id: "5"
+    class: host
+    run: grep -q 'tools/desk' statusgen/go.mod; test $? -eq 1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: (grep found no match — statusgen still imports nothing from desk-tools; the verb boundary held)
+  - id: "6"
+    class: host
+    run: cd statusgen && go test -run '^TestScanNeverEmptyWithoutForgeBinary/gitlab$' -v .
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestScanNeverEmptyWithoutForgeBinary/gitlab \('}
+    text: output must contain the named top-level or subtest `--- PASS:` line (a missing selector is failure); named GitLab-bound scan subtest PASS; brief 08 creates it with ASSAY_REPO_FORGES selecting GitLab (desktools-v2/12 GitLab row)
+    unmatched:
+      - 'What the test itself contains, which its PASS line does not show: ASSAY_REPO_FORGES selects GitLab'
+  - id: "7"
+    class: host
+    run: cd statusgen && go test -run '^TestScanNeverEmptyWithoutForgeBinary/windows$' -v .
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestScanNeverEmptyWithoutForgeBinary/windows \('}
+    text: output must contain the named top-level or subtest `--- PASS:` line (a missing selector is failure); named Windows PATH/PATHEXT subtest PASS; brief 08 creates it using an .exe stub (desktools-v2/12 Windows row)
+    unmatched:
+      - 'What the test itself contains, which its PASS line does not show: the Windows PATH and PATHEXT case with an .exe stub'
+  - id: "8"
+    class: host
+    run: grep -cE -e '^[|] 18 [|].*[|] implemented [|]' -e '^[|] 18 [|].*[|] verified [|]' -e '^[|] 18 [|].*[|] done [|]' -e '^[|] 35 [|].*[|] implemented [|]' -e '^[|] 35 [|].*[|] verified [|]' -e '^[|] 35 [|].*[|] done [|]' docs/streams/forge-neutral/README.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: ==, value: "2"}
+    text: 'prints `2`: both forge-neutral/18 and /35 are at least implemented on the board. The board half of the precondition. `0` or `1` means this brief is not startable'
+  - id: "9"
+    class: host
+    run: grep -c -F '"statusgen/**"' .github/workflows/forge-surface-control.yml
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: ==, value: "2"}
+    text: 'prints `2`: the `pull_request` and `push` path lists both carry `statusgen/**`, so a statusgen-only change runs the gate rows 2 and 3 make. Measured at this amendment: `0`'
+    unmatched:
+      - That the two are one in the `pull_request` list and one in the `push` list.
+  - id: "10"
+    class: host
+    run: '(cd statusgen && result=$(mktemp) && trap ''rm -f "$result"'' 0 && GOWORK=off go test -count=1 -v -run "^TestReaderCapabilityBoundary$" ./... > "$result" && grep -F -- "--- PASS: TestReaderCapabilityBoundary " "$result")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS. `TestReaderCapabilityBoundary` (planned) resolves statusgen''s non-test import graph and fails on any package under the desk-tools module and on any direct import of an authenticated read-adapter package of the `forgeread` module; only the `forgeread` root package may appear as a statusgen import until desktools-v2/77 lands; /77 then adds the shared forge library''s caller package (`DR-forge-library`, desktools-v2/75) to the allowed set, and an adapter package may appear only as a dependency of that library package. **+mutation**: each of three planted violations must fail it — a direct import of a desk-tools package, an indirect import of an adapter package through a statusgen helper, and an adapter import added by a build-tagged file. Row 5 and this row are independent: one reads the manifest, the other the resolved graph'
+  - id: F2
+    class: model
+    target: 'Does check 10 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 10: each of three planted violations must fail it — a direct import of a desk-tools package, an indirect import of an adapter package through a statusgen helper, and an adapter import added by a build-tagged file. Row 5 and this row are independent: one reads the manifest, the other the resolved graph. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 08 — hold statusgen at zero
@@ -183,18 +262,6 @@ changes here, and what does not:
 Statusgen receives a dedicated bounded CLI migration owner from desktools-v2/15. This brief still owns holding its forge-CLI count at zero, not its command-tree rewrite. Preserve all existing invocation and machine-output consumers while that owner adopts Cobra/Viper; statusgen continues to reach the forge through its reader seam (deskread today, the shared forge library after desktools-v2/77) rather than import deskkit. Source discovery and CLI completion must include statusgen even though it is a separate module. Never treat library imports or a CLI refactor as proof of the existing forge-ban Verify rows.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `test -d statusgen && { grep -rnF --include='*.go' --exclude='*_test.go' '"gh"' statusgen \|\| [ $? -eq 1 ]; } \| { grep -v -E '^[^:]+:[0-9]+:[[:space:]]*//' \|\| [ $? -eq 1 ]; } \| wc -l` | output is `0`: no non-test, non-comment statusgen line carries the double-quoted literal `"gh"`, so `exec.Command` and `exec.CommandContext` launches are both seen. This is the source-text half of the precondition; it cannot see /35's native HTTP client, which row 8 covers. Any non-zero count means this brief is not startable |
-| 2 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && sh tools/desk/scripts/forge-ban.sh > "$o" && grep -E '^ *class a .* statusgen=0$' "$o")` | exit 0 — `forge-ban.sh` exits 0 and its class a line ends `statusgen=0` on the clean tree (the command asserts both; it no longer prints the exit and passes regardless): no gh subprocess in statusgen. It reads the class a column only; the `statusgen sites:` total also sums classes b to d, which desktools-v2/77 row 9 takes to `0`. Measured at `e07782de2`: `statusgen=30` |
-| 3 | `sh -c 'f=statusgen/zz_banprobe.go; printf "package main\nimport \"os/exec\"\nvar _ = exec.Command(\"gh\", \"api\")\n" > "$f"; sh tools/desk/scripts/forge-ban.sh >/dev/null 2>&1; rc=$?; rm -f "$f"; echo "rc=$rc"; test "$rc" -ne 0'` | exit 0; prints a non-zero `rc=` — the negative-path row: a re-added `gh` shell-out in statusgen makes the counter FAIL, and the probe file is removed whatever the result |
-| 4 | `cd statusgen && go test -timeout 5m -run TestScanNeverEmptyWithoutForgeBinary -v .` | output contains the literal line `--- PASS: TestScanNeverEmptyWithoutForgeBinary` (assert on that line, not the exit status — a `-run` selector matching nothing exits 0) |
-| 5 | `grep -q 'tools/desk' statusgen/go.mod; test $? -eq 1` | exit 0 (grep found no match — statusgen still imports nothing from desk-tools; the verb boundary held) |
-| 6 | `cd statusgen && go test -run '^TestScanNeverEmptyWithoutForgeBinary/gitlab$' -v .` | output must contain the named top-level or subtest `--- PASS:` line (a missing selector is failure); named GitLab-bound scan subtest PASS; brief 08 creates it with ASSAY_REPO_FORGES selecting GitLab (desktools-v2/12 GitLab row) |
-| 7 | `cd statusgen && go test -run '^TestScanNeverEmptyWithoutForgeBinary/windows$' -v .` | output must contain the named top-level or subtest `--- PASS:` line (a missing selector is failure); named Windows PATH/PATHEXT subtest PASS; brief 08 creates it using an .exe stub (desktools-v2/12 Windows row) |
-| 8 | `grep -cE -e '^[\|] 18 [\|].*[\|] implemented [\|]' -e '^[\|] 18 [\|].*[\|] verified [\|]' -e '^[\|] 18 [\|].*[\|] done [\|]' -e '^[\|] 35 [\|].*[\|] implemented [\|]' -e '^[\|] 35 [\|].*[\|] verified [\|]' -e '^[\|] 35 [\|].*[\|] done [\|]' docs/streams/forge-neutral/README.md` | prints `2`: both forge-neutral/18 and /35 are at least implemented on the board. The board half of the precondition. `0` or `1` means this brief is not startable |
-| 9 | `grep -c -F '"statusgen/**"' .github/workflows/forge-surface-control.yml` | prints `2`: the `pull_request` and `push` path lists both carry `statusgen/**`, so a statusgen-only change runs the gate rows 2 and 3 make. Measured at this amendment: `0` |
-| 10 | `(cd statusgen && result=$(mktemp) && trap 'rm -f "$result"' 0 && GOWORK=off go test -count=1 -v -run "^TestReaderCapabilityBoundary$" ./... > "$result" && grep -F -- "--- PASS: TestReaderCapabilityBoundary " "$result")` | exit 0; named PASS. `TestReaderCapabilityBoundary` (planned) resolves statusgen's non-test import graph and fails on any package under the desk-tools module and on any direct import of an authenticated read-adapter package of the `forgeread` module; only the `forgeread` root package may appear as a statusgen import until desktools-v2/77 lands; /77 then adds the shared forge library's caller package (`DR-forge-library`, desktools-v2/75) to the allowed set, and an adapter package may appear only as a dependency of that library package. **+mutation**: each of three planted violations must fail it — a direct import of a desk-tools package, an indirect import of an adapter package through a statusgen helper, and an adapter import added by a build-tagged file. Row 5 and this row are independent: one reads the manifest, the other the resolved graph |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item. -->

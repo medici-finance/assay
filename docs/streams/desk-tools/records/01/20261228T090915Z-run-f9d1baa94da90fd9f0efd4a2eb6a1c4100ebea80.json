@@ -1,0 +1,80 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "desk-tools/01",
+  "at": "2026-12-28T09:09:15Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "09b206ccb8ddbac2892b5cd3043d7b43f63c662d",
+  "basis": "recorded",
+  "run": {
+    "tree": "268bbf35f8f4e1e92be902a2b3f05514f7422568",
+    "checks": [
+      {
+        "id": "0",
+        "hash": "3dd3d1981a27b206e72b29df87d8aa5ddf3d2f56",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:475548b2fa9078528c967be6d115fbf5092446b8abca0aebedc91e692a97acb1",
+        "sandbox": "none",
+        "base": "pass"
+      },
+      {
+        "id": "2",
+        "hash": "f13cbcab9c0b9d4bc712dfcd7d5894ac644795fc",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:22a80ef3854c3806c53eb059db1ce1ebad2306f27383895a3cdf80af076f9612",
+        "sandbox": "none",
+        "base": "fail"
+      },
+      {
+        "id": "3",
+        "hash": "88f0604c7cfecd4e0300580b8758a4e773e8d430",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:0fa168ecdfad1ffc5dbc1f6f9d15738a6bab0e9e98c436ea91e947904227f9ae",
+        "sandbox": "none",
+        "base": "pass"
+      },
+      {
+        "id": "3a",
+        "hash": "a207f6bd42420c6f9abdac03d3e28b1750cbdc94",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:241c7d31b85555d6face910b7576779b9c57985c89bc6101cdee84ec65697417",
+        "sandbox": "none",
+        "base": "pass"
+      },
+      {
+        "id": "4",
+        "hash": "06ce6d02e9e6f935b0ddae3b097fc70eb0fabf6e",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:7252eda5264a1ddac4785b91c890b6dbf71656eaec2ce33766dd9e0ab1816e76",
+        "sandbox": "none",
+        "base": "pass"
+      },
+      {
+        "id": "9",
+        "hash": "acfe1d2464479155cf90f456e104284457237f04",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:5e3730528c610f2ffd073766a0b341f8c1ce2d74f248035d2acd7b60aebe19ef",
+        "sandbox": "none",
+        "base": "pass"
+      }
+    ],
+    "started": "2026-12-28T09:05:16Z",
+    "verdict": "pass",
+    "base_commit": "43420f7ecd743f5c930dc479f54f5ef5ca7b82ed",
+    "tool": "statusgen v1.0.110",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}

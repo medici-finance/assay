@@ -55,6 +55,151 @@ consumers:
   - "tools/desk/README.md: follow-up forge-neutral/14 (deskrun's row in the Tool reference table)"
 version: 1
 id: a91ce800-824a-4f84-9604-094f5d3674fa
+files:
+    - tools/desk/internal/deskkit/forge.go
+    - tools/desk/internal/deskkit/forge_github.go
+    - tools/desk/internal/deskkit/forge_gitlab.go
+    - tools/desk/internal/deskkit/forge_github_golden_test.go
+    - tools/desk/internal/deskkit/forge_gitlab_golden_test.go
+    - tools/desk/internal/deskkit/forgeresolve.go
+    - tools/desk/internal/deskkit/rosterconfig.go
+    - tools/desk/cmd/deskrun/
+    - docs/streams/forge-gitlab/inventory.md
+    - tools/desk/README.md
+holds:
+    - id: Q1
+      ask: The brief says the GitLab release credential renews itself like the others. May the tool instead refuse, leaving renewal to a person?
+      why: Task 2 said the GitLab release-runner credential is "custody-rotated the way desktoken gitlab rotates a PAT". The implementation instead REFUSES self-rotation for that role (a pipeline trigger token has no self-rotate endpoint; rotation is an operator act, and `--no-rotate` verifies custody). This departs from the brief's wording; the human should confirm it.
+      state: open
+      on-card: true
+    - id: Q2
+      ask: If one account starts the same workflow twice at once, the tool may report the wrong run. Do you accept that?
+      why: 'if two same-actor dispatches of one workflow and ref race, and only the OTHER run is listed at the first read, that run is returned as this dispatch''s run. The ambiguity refusal fires only when both runs are visible in one read. Deriving this needs forge-side ordering and consistency guarantees that cannot be established offline. Open question for the human: is same-actor concurrent dispatch acceptable as-is, or does it need serialising (for example, one in-flight deskrun dispatch per repo and workflow)?'
+      state: open
+      on-card: true
+checks:
+  - id: "1"
+    class: ci
+    run: cd tools/desk && go build ./... && go test ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: ci
+    run: cd tools/desk && go test ./cmd/deskrun/... -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the new verb's own suite is green
+  - id: "3"
+    class: ci
+    run: 'o=$(mktemp) && cd tools/desk && GOWORK=off go test -count=1 -v -run ''^(TestForgeNoPassthrough|TestNoForgeCLIShellout)$'' ./internal/deskkit/ > "$o" 2>&1; s=$?; grep -e ''^ok'' -e FAIL -e ''^--- '' "$o"; test $s -eq 0 && grep -q -F -e "--- PASS: TestNoForgeCLIShellout (" "$o" && grep -q -F -e "--- PASS: TestForgeNoPassthrough (" "$o" && for m in RunWorkflow ApproveGate RunStatus; do grep -q -E -e "^[[:space:]]+$m\(" internal/deskkit/forge.go || { echo "missing $m"; exit 1; }; done'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the seam grows three ops and stays closed
+  - id: "4"
+    class: ci
+    tags: [dereference, risk-bearing]
+    run: cd tools/desk && GOWORK=off go test -count=1 -v -run '^(TestForgeGithubGolden|TestForgeGitlabCoverage|TestForgeGitlabGolden)$' ./internal/deskkit/
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: contains, value: '--- PASS: TestForgeGitlabCoverage ('}
+      - {kind: stdout, op: contains, value: '--- PASS: TestForgeGithubGolden/approve_gate ('}
+      - {kind: stdout, op: contains, value: '--- PASS: TestForgeGithubGolden/run_status ('}
+      - {kind: stdout, op: contains, value: '--- PASS: TestForgeGithubGolden/run_workflow ('}
+      - {kind: stdout, op: contains, value: '--- PASS: TestForgeGitlabGolden/approve_gate_environment ('}
+      - {kind: stdout, op: contains, value: '--- PASS: TestForgeGitlabGolden/approve_gate_manual_job ('}
+      - {kind: stdout, op: contains, value: '--- PASS: TestForgeGitlabGolden/run_status ('}
+      - {kind: stdout, op: contains, value: '--- PASS: TestForgeGitlabGolden/run_workflow ('}
+    text: '`run_workflow` / `approve_gate` / `run_status` golden cases pin both backends'' wire against RECORDED FIXTURES (no live API call in the test suite), and coverage reconciles the seam against inventory rows 38-40'
+  - id: "5"
+    class: ci
+    run: cd tools/desk && go test ./internal/deskkit/ -run TestRunWorkflowAmbiguousCorrelationRefuses -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestRunWorkflowAmbiguousCorrelationRefuses \('}
+      - {kind: stdout, op: regex, value: 'refused as could-not-check: .*ambiguous run correlation .*\(ids 601, 600\b'}
+    text: 'negative path**: two runs of the same workflow created within the correlation window → a could-not-check REFUSAL naming the ambiguity, never a newest-first guess'
+    unmatched:
+      - That no run is returned beside the refusal is in the test's code.
+  - id: "6"
+    class: ci
+    run: cd tools/desk && go test ./internal/deskkit/ -run TestApproveGateUnmatchedEnvironmentRefuses -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestApproveGateUnmatchedEnvironmentRefuses \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestApproveGateUnmatchedEnvironmentRefuses/github \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestApproveGateUnmatchedEnvironmentRefuses/gitlab \('}
+      - {kind: stdout, op: regex, value: 'refused as could-not-check: .*run 501 on \S+ is not waiting on a gate named "production"'}
+    text: 'negative path**: a gate name matching none of the run''s pending environments → a could-not-check REFUSAL naming the run and the requested gate, never an approval of a different pending environment'
+    unmatched:
+      - That no other environment is approved is in the test's code.
+  - id: "7"
+    class: ci
+    tags: [flow, risk-bearing]
+    run: cd tools/desk && go test ./cmd/deskrun/... -run TestDeskrunDispatchesThroughBackend -count=1 -v && go test ./cmd/deskrun/... -run TestDeskrunApprovesThroughBackend -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'POSITIVE: with a `release-runner` binding and a minted token, `deskrun` dispatches/approves through the recording fake `Forge` (never a live call); the fake records exactly one `RunWorkflow`/`ApproveGate` invocation with the expected arguments'
+  - id: "8"
+    class: ci
+    run: cd tools/desk && go test ./cmd/deskrun/... -run TestDeskrunRefusesOnHumanBoundCredential -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestDeskrunRefusesOnHumanBoundCredential \('}
+      - {kind: stdout, op: regex, value: '\[example-org/console release\.yml[^\]]*\] refused \(exit 5\) with zero forge calls: .*example-org/console.*human:ada'}
+      - {kind: stdout, op: regex, value: '\[approve[^\]]*\] refused \(exit 5\) with zero forge calls: .*example-org/console.*human:ada'}
+      - {kind: stdout, op: regex, value: '\[status[^\]]*\] refused \(exit 5\) with zero forge calls: .*example-org/console.*human:ada'}
+    text: 'negative path**: a `human:<name>` run-credential binding → `deskrun` REFUSES (exit 5) naming the human and the repo; the fake `Forge` records ZERO calls; no ambient `gh`/`glab` credential is read'
+    unmatched:
+      - That no ambient credential is read is stated in the printed refusal and checked only in the test's code.
+  - id: "9"
+    class: ci
+    run: cd tools/desk && go test ./cmd/deskrun/... -run TestDeskrunRefusesWithoutMintedToken -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestDeskrunRefusesWithoutMintedToken \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestDeskrunRefusesWithoutMintedToken/github-mint-fails \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestDeskrunRefusesWithoutMintedToken/github-empty-token \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestDeskrunRefusesWithoutMintedToken/gitlab-no-custody-file \('}
+      - {kind: stdout, op: regex, value: 'refused \(exit 5\) with zero forge requests: '}
+    text: 'negative path**: a `release-runner` binding whose custody token is absent → `deskrun` REFUSES, zero forge calls — the backends'' existing unminted-token refusal, exercised through this verb'
+  - id: "10"
+    class: host
+    run: cd tools/desk && go test ./internal/deskkit/ -run TestRosterKnownKeySet -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the new run-credential config key and the `release-runner` role are registered in the roster's known-set (an unregistered key fails the fleet closed, per brief-01's task 4)
+  - id: "11"
+    class: host
+    run: grep -c 'deskrun' tools/desk/README.md
+    expect:
+      - {kind: stdout, op: '>=', value: "1"}
+    text: ≥ 1 — `deskrun`'s row exists in this repo's desk-verbs index (`## Tool reference`), not merely described in this brief
+  - id: "12"
+    class: ci
+    tags: [mutation, risk-bearing]
+    run: cd tools/desk && m=$(mktemp) && jq -e --arg re '^Verify row 12 ' --arg t "go test ./cmd/deskrun/... -run '^TestDeskrunRefusesOnHumanBoundCredential$' -count=1" '.mutations |= map(select(.name|test($re))) | select((.mutations|length)==1) | .test=$t | .control=.mutations[0] | del(.schemata,.select)' cmd/deskrun/mutations.json > "$m" && go run ./cmd/muhar -spec "$m" && git diff --exit-code -- cmd/deskrun && go test ./cmd/deskrun/... -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: contains, value: positive control CAUGHT}
+      - {kind: stdout, op: regex, value: '(?m)^Totals: 1 caught, 0 NOT CAUGHT, 0 could-not-mutate\.$'}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestDeskrunRefusesOnHumanBoundCredential \('}
+      - {kind: stdout, op: regex, value: '(?m)^ok\s+\S*/cmd/deskrun\s'}
+    text: |-
+      `cd tools/desk && go test ./cmd/deskrun/... -count=1` — the test command this mutation row is judged by. **Mutation demonstration for the human-bound refusal.** In the run-credential resolver, disable the human-token check (make it always fall through to the `release-runner` path) — then run the command above; restore the file and re-run it
+      on the unmutated tree (the run the execution witness makes); exit **1** on the mutant: `TestDeskrunRefusesOnHumanBoundCredential` reddens (a human-bound repo would now dispatch through whatever `release-runner` binding exists, or attempt an ambient mint) — exit **0** again after restoring. Proves the refusal is a live control, not a check nothing exercises
+  - id: "13"
+    class: ci
+    tags: [dereference]
+    run: git merge-base --is-ancestor e6b8dee7f85e3bf1bdf3035b0f20a6a411698d3a HEAD && statusgen --root . --consumers --brief forge-neutral/14 --delivery e6b8dee7f85e3bf1bdf3035b0f20a6a411698d3a --base e7dd4177e7f5148df5b1f347dcd03a091c3b3efa
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: output, op: regex, value: '(?m)^summary: [1-9][0-9]* corroborated, 0 disproved'}
+    text: every `consumers:` routing claim is corroborated against this branch's own diff
+  - id: "14"
+    class: host
+    tags: [risk-bearing]
+    target: GitLab dry-run row
+    text: 'could-not-check-by-design**: this repo carries no `.gitlab-ci.yml` and no CI-reachable GitLab project (freshness fact above; `gitlab-ci-half.md` templates a pipeline for ADOPTERS, it is not a fixture this repo''s own CI can run against) — there is no CI-reachable GitLab fixture to dry-run `RunWorkflow`/`ApproveGate` against from inside this repo''s test suite. Rows 4-9 cover the GitLab mapping against recorded fixtures; a live dry run is deferred to whichever brief next extends the GitLab live pilot (`docs/streams/forge-gitlab/pilot-report.md`) to cover run/gate operations, and is named here rather than silently skipped'
 ---
 
 # Brief 14 — Run and gate-approval verbs
@@ -267,22 +412,6 @@ deliverables, created by the implementer:
 `TestDeskrunDispatchesThroughBackend` (planned),
 `TestDeskrunApprovesThroughBackend` (planned).
 
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check:ci | `cd tools/desk && go build ./... && go test ./...` | exit 0 |
-| 2 | check:ci | `cd tools/desk && go test ./cmd/deskrun/... -count=1` | exit 0 — the new verb's own suite is green |
-| 3 | check:ci | `cd tools/desk && go test ./internal/deskkit/ -run TestNoForgeCLIShellout -count=1 && go test ./internal/deskkit/ -run TestForgeNoPassthrough -count=1` | exit 0 — the seam grows three ops and stays closed |
-| 4 | check:ci +dereference | `cd tools/desk && go test ./internal/deskkit/ -run TestForgeGithubGolden -count=1 && go test ./internal/deskkit/ -run TestForgeGitlabGolden -count=1 && go test ./internal/deskkit/ -run TestForgeGitlabCoverage -count=1` | exit 0 — `run_workflow` / `approve_gate` / `run_status` golden cases pin both backends' wire against RECORDED FIXTURES (no live API call in the test suite), and coverage reconciles the seam against inventory rows 38-40 |
-| 5 | check:ci | `cd tools/desk && go test ./internal/deskkit/ -run TestRunWorkflowAmbiguousCorrelationRefuses -count=1 -v` | **negative path**: two runs of the same workflow created within the correlation window → a could-not-check REFUSAL naming the ambiguity, never a newest-first guess |
-| 6 | check:ci | `cd tools/desk && go test ./internal/deskkit/ -run TestApproveGateUnmatchedEnvironmentRefuses -count=1 -v` | **negative path**: a gate name matching none of the run's pending environments → a could-not-check REFUSAL naming the run and the requested gate, never an approval of a different pending environment |
-| 7 | check:ci +flow | `cd tools/desk && go test ./cmd/deskrun/... -run TestDeskrunDispatchesThroughBackend -count=1 -v && go test ./cmd/deskrun/... -run TestDeskrunApprovesThroughBackend -count=1 -v` | exit 0 — POSITIVE: with a `release-runner` binding and a minted token, `deskrun` dispatches/approves through the recording fake `Forge` (never a live call); the fake records exactly one `RunWorkflow`/`ApproveGate` invocation with the expected arguments |
-| 8 | check:ci | `cd tools/desk && go test ./cmd/deskrun/... -run TestDeskrunRefusesOnHumanBoundCredential -count=1 -v` | **negative path**: a `human:<name>` run-credential binding → `deskrun` REFUSES (exit 5) naming the human and the repo; the fake `Forge` records ZERO calls; no ambient `gh`/`glab` credential is read |
-| 9 | check:ci | `cd tools/desk && go test ./cmd/deskrun/... -run TestDeskrunRefusesWithoutMintedToken -count=1 -v` | **negative path**: a `release-runner` binding whose custody token is absent → `deskrun` REFUSES, zero forge calls — the backends' existing unminted-token refusal, exercised through this verb |
-| 10 | check | `cd tools/desk && go test ./internal/deskkit/ -run TestRosterKnownKeySet -count=1 -v` | exit 0 — the new run-credential config key and the `release-runner` role are registered in the roster's known-set (an unregistered key fails the fleet closed, per brief-01's task 4) |
-| 11 | check | `grep -c 'deskrun' tools/desk/README.md` | ≥ 1 — `deskrun`'s row exists in this repo's desk-verbs index (`## Tool reference`), not merely described in this brief |
-| 12 | check:ci +mutation | `cd tools/desk && go test ./cmd/deskrun/... -count=1` — the test command this mutation row is judged by. **Mutation demonstration for the human-bound refusal.** In the run-credential resolver, disable the human-token check (make it always fall through to the `release-runner` path) — then run the command above; restore the file and re-run it | exit 0 on the unmutated tree (the run the execution witness makes); exit **1** on the mutant: `TestDeskrunRefusesOnHumanBoundCredential` reddens (a human-bound repo would now dispatch through whatever `release-runner` binding exists, or attempt an ambient mint) — exit **0** again after restoring. Proves the refusal is a live control, not a check nothing exercises |
-| 13 | check:ci +dereference | `statusgen --root . --consumers --brief forge-neutral/14` | exit 0 — every `consumers:` routing claim is corroborated against this branch's own diff |
-| 14 | check | GitLab dry-run row | **could-not-check-by-design**: this repo carries no `.gitlab-ci.yml` and no CI-reachable GitLab project (freshness fact above; `gitlab-ci-half.md` templates a pipeline for ADOPTERS, it is not a fixture this repo's own CI can run against) — there is no CI-reachable GitLab fixture to dry-run `RunWorkflow`/`ApproveGate` against from inside this repo's test suite. Rows 4-9 cover the GitLab mapping against recorded fixtures; a live dry run is deferred to whichever brief next extends the GitLab live pilot (`docs/streams/forge-gitlab/pilot-report.md`) to cover run/gate operations, and is named here rather than silently skipped |
 
 ## Pre-mortem → detection map
 
@@ -306,22 +435,6 @@ deliverables, created by the implementer:
      "verified" status in the stream README requires this section filled
      by someone who did NOT implement. -->
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && go build ./... && go test ./...` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-28 | assay-verifier-app[bot] @ c50a38fc1251 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && go test ./cmd/deskrun/... -count=1` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-28 | assay-verifier-app[bot] @ c50a38fc1251 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && go test ./internal/deskkit/ -run TestNoForgeCLIShellout -count=1 && go test ./internal/deskkit/ -run TestForgeNoPassthrough -count=1` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-28 | assay-verifier-app[bot] @ c50a38fc1251 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/desk && go test ./internal/deskkit/ -run TestForgeGithubGolden -count=1 && go test ./internal/deskkit/ -run TestForgeGitlabGolden -count=1 && go test ./internal/deskkit/ -run TestForgeGitlabCoverage -count=1` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-28 | assay-verifier-app[bot] @ c50a38fc1251 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/desk && go test ./internal/deskkit/ -run TestRunWorkflowAmbiguousCorrelationRefuses -count=1 -v` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-28 | assay-verifier-app[bot] @ c50a38fc1251 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `cd tools/desk && go test ./internal/deskkit/ -run TestApproveGateUnmatchedEnvironmentRefuses -count=1 -v` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-28 | assay-verifier-app[bot] @ c50a38fc1251 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `cd tools/desk && go test ./cmd/deskrun/... -run TestDeskrunDispatchesThroughBackend -count=1 -v && go test ./cmd/deskrun/... -run TestDeskrunApprovesThroughBackend -count=1 -v` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-28 | assay-verifier-app[bot] @ c50a38fc1251 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `cd tools/desk && go test ./cmd/deskrun/... -run TestDeskrunRefusesOnHumanBoundCredential -count=1 -v` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-28 | assay-verifier-app[bot] @ c50a38fc1251 (on-behalf-of human:ian) (forge-identity) |
-| 9 | `cd tools/desk && go test ./cmd/deskrun/... -run TestDeskrunRefusesWithoutMintedToken -count=1 -v` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-28 | assay-verifier-app[bot] @ c50a38fc1251 (on-behalf-of human:ian) (forge-identity) |
-| 10 | `cd tools/desk && go test ./internal/deskkit/ -run TestRosterKnownKeySet -count=1 -v` | pass exit=0 | sha256:25ab0e8c73c4 | 2026-09-28 | assay-verifier-app[bot] @ c50a38fc1251 (on-behalf-of human:ian) (forge-identity) |
-| 11 | `grep -c 'deskrun' tools/desk/README.md` | pass exit=0 | sha256:4355a46b19d3 | 2026-09-28 | assay-verifier-app[bot] @ c50a38fc1251 (on-behalf-of human:ian) (forge-identity) |
-| 12 | `release-runner` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-28 | assay-verifier-app[bot] @ c50a38fc1251 (on-behalf-of human:ian) (forge-identity) |
-| 13 | `statusgen --root . --consumers --brief forge-neutral/14` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-28 | assay-verifier-app[bot] @ c50a38fc1251 (on-behalf-of human:ian) (forge-identity) |
-| 14 | `GitLab dry-run row` | could-not-run exit=127 — the shell could not execute the command (exit 127) | sha256:da0ee8884549 | 2026-09-28 | assay-verifier-app[bot] @ c50a38fc1251 (on-behalf-of human:ian) (forge-identity) |
 
 **Verifier notes — 2026-09-28, assay-verifier-app[bot] (model claude-opus-5-5) (on-behalf-of human:ian), merged main c50a38fc12518a4eec4db37e8dd847d49e79149a; implemented by #1563 (squash e6b8dee7f85e3bf1bdf3035b0f20a6a411698d3a).**
 Gate is human (`sensitive-data: yes`): Evidence only, status stays `implemented`; a model does not sign this off.
@@ -367,22 +480,6 @@ Risk-bearing values — enumeration over #1563's non-test diff (the deskkit forg
 
 VERIFY: BLOCKED — on this darwin host the witness could prove only rows 10-11 (2/14). Rows 1-9, 12 and 13 are check:ci could-not-run (#1800). Row 12's command cell also cannot be witnessed as written (its first code span is `release-runner`). Row 14 is could-not-check by design. Every hand-run targeted package test and the hand mutation (row 12) behaved as the Verify table expects. No row FAILED. Human gate: two NAMED, NOT DERIVED values (the correlation floor and single-hit acceptance; the GitLab trigger-token default) and the GitLab release-runner rotation departure are open questions for the human.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && go build ./... && go test ./...` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-28 | assay-verifier-app[bot] @ e1afb99aca99 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && go test ./cmd/deskrun/... -count=1` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-28 | assay-verifier-app[bot] @ e1afb99aca99 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && go test ./internal/deskkit/ -run TestNoForgeCLIShellout -count=1 && go test ./internal/deskkit/ -run TestForgeNoPassthrough -count=1` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-28 | assay-verifier-app[bot] @ e1afb99aca99 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/desk && go test ./internal/deskkit/ -run TestForgeGithubGolden -count=1 && go test ./internal/deskkit/ -run TestForgeGitlabGolden -count=1 && go test ./internal/deskkit/ -run TestForgeGitlabCoverage -count=1` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-28 | assay-verifier-app[bot] @ e1afb99aca99 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/desk && go test ./internal/deskkit/ -run TestRunWorkflowAmbiguousCorrelationRefuses -count=1 -v` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-28 | assay-verifier-app[bot] @ e1afb99aca99 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `cd tools/desk && go test ./internal/deskkit/ -run TestApproveGateUnmatchedEnvironmentRefuses -count=1 -v` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-28 | assay-verifier-app[bot] @ e1afb99aca99 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `cd tools/desk && go test ./cmd/deskrun/... -run TestDeskrunDispatchesThroughBackend -count=1 -v && go test ./cmd/deskrun/... -run TestDeskrunApprovesThroughBackend -count=1 -v` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-28 | assay-verifier-app[bot] @ e1afb99aca99 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `cd tools/desk && go test ./cmd/deskrun/... -run TestDeskrunRefusesOnHumanBoundCredential -count=1 -v` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-28 | assay-verifier-app[bot] @ e1afb99aca99 (on-behalf-of human:ian) (forge-identity) |
-| 9 | `cd tools/desk && go test ./cmd/deskrun/... -run TestDeskrunRefusesWithoutMintedToken -count=1 -v` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-28 | assay-verifier-app[bot] @ e1afb99aca99 (on-behalf-of human:ian) (forge-identity) |
-| 10 | `cd tools/desk && go test ./internal/deskkit/ -run TestRosterKnownKeySet -count=1 -v` | pass exit=0 | sha256:48627b580af8 | 2026-09-28 | assay-verifier-app[bot] @ e1afb99aca99 (on-behalf-of human:ian) (forge-identity) |
-| 11 | `grep -c 'deskrun' tools/desk/README.md` | pass exit=0 | sha256:4355a46b19d3 | 2026-09-28 | assay-verifier-app[bot] @ e1afb99aca99 (on-behalf-of human:ian) (forge-identity) |
-| 12 | `release-runner` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-28 | assay-verifier-app[bot] @ e1afb99aca99 (on-behalf-of human:ian) (forge-identity) |
-| 13 | `statusgen --root . --consumers --brief forge-neutral/14` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-28 | assay-verifier-app[bot] @ e1afb99aca99 (on-behalf-of human:ian) (forge-identity) |
-| 14 | `GitLab dry-run row` | could-not-run exit=127 — the shell could not execute the command (exit 127) | sha256:8f49b6f98509 | 2026-09-28 | assay-verifier-app[bot] @ e1afb99aca99 (on-behalf-of human:ian) (forge-identity) |
 
 **Re-run 2026-09-28 at batch tree e1afb99a after main changed `tools/desk/internal/deskkit/forgeresolve.go` and `tools/desk/README.md` — non-implementer verifier (verify-desk, model claude-opus-5-5).** The witness table directly above ran at e1afb99aca990bbdb14ef44eb65fceb0610b18e8, which is merged main 02a2f75fb532af2bf7bc6284e3f5f4c6e9337f48 plus this batch's Evidence commit (main re-read with the verifier App token: still 02a2f75fb). Envelope: the pinned statusgen v1.0.27 binary run directly (sha256 matches the pin), `env -i` with the real HOME for the Runner cell, PATH reduced to the system dirs plus a scratch dir holding only `go` and `statusgen`, KUBECONFIG=/dev/null, GOFLAGS=-count=1, a fresh empty GOCACHE, GOPROXY=off, GOTOOLCHAIN=local, under macOS `sandbox-exec` with the network denied except loopback. No forge credential was in the environment. gate: human: Evidence only, status stays `implemented`.
 

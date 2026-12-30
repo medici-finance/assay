@@ -376,6 +376,10 @@ func cmdCheck(cell, cfgArg string) {
 		k.na("orca — not installed (auto uses herdr if present, else tmux)")
 	}
 
+	for _, link := range c.oldOwnLinks() {
+		// Not a MISS: deskboot accepts a link that leads to a pinned tool, and check does not follow it.
+		k.cnc("desk shims: deskboot refuses the earlier launch's link %s unless it leads to a pinned desk tool; remove it once with: rm %s", link, bashQuote(link))
+	}
 	if c.Deskd == "1" {
 		k.chk(isExecFile(filepath.Join(c.Dir, "bin", "deskd")), "deskd binary: %s/bin/deskd", c.Dir)
 		k.chk(isExecFile(filepath.Join(c.Dir, "bin", "deskcli")), "deskcli binary: %s/bin/deskcli", c.Dir)

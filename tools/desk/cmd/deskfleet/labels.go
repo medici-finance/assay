@@ -24,7 +24,7 @@ func (t fleetTransport) Do(method, path string, body any) (forgelabels.Response,
 	if err != nil {
 		return forgelabels.Response{}, err
 	}
-	return forgelabels.Response{Status: resp.Status, Body: resp.Body}, nil
+	return forgelabels.Response{Status: resp.Status, Body: resp.Body, More: resp.More}, nil
 }
 
 // ensureLabels creates every row of ls through b. A failure is reported through fail and does

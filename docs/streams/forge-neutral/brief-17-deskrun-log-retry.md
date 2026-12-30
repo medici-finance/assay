@@ -55,6 +55,100 @@ consumers:
   - "tools/desk/internal/forgeban/allowlist.go: out-of-scope (this brief adds no new call site outside the enumerated ops, so no permit row is added or retired here)"
 version: 2
 id: f7a8021b-db1e-433d-9ef7-40afb1b6f0b5
+files:
+    - tools/desk/internal/deskkit/forge.go
+    - tools/desk/internal/deskkit/forge_github.go
+    - tools/desk/internal/deskkit/forge_gitlab.go
+    - tools/desk/cmd/deskrun/
+    - docs/streams/forge-gitlab/inventory.md
+holds:
+    - id: Q1
+      ask: On GitLab, is one retry request per failed job acceptable? The check expects a single request.
+      why: GitHub issues one POST to rerun-failed-jobs. GitLab issues one jobs GET, then one retry POST per failed job (2 of the fixture's 3 jobs), because GitLab has no run-wide retry for failed jobs. That differs from the singular Expect, and it is an interpretation for the human gate, not a pass of the Expect as worded
+      state: open
+      on-card: true
+checks:
+  - id: "1"
+    class: ci
+    run: cd tools/desk && go build ./... && go test ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: ci
+    tags: [flow]
+    run: cd tools/desk && go test ./cmd/deskrun/... -run TestDeskrunLogSucceedsWorkerAndReviewer -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the fixture run's log is read successfully under BOTH the worker-role and reviewer-role fixture credential, on both forges (GitHub fixture + GitLab fixture) — POSITIVE, proves the broad grant actually works end to end (verb → `ForgeFor` → backend) for both roles rather than only the one the implementer tested first
+  - id: "3"
+    class: ci
+    run: cd tools/desk && go test ./cmd/deskrun/... -run TestDeskrunRetryRefusesOnHumanRoster -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'negative path**: with the roster''s retry-role entry bound to a human login (fixture), `deskrun retry` REFUSES (exit 5), performs zero forge requests (asserted via a recording fake), and the refusal message names the role and the resolved human login — both forges'
+  - id: "4"
+    class: ci
+    run: cd tools/desk && go test ./cmd/deskrun/... -run TestDeskrunRetrySucceedsOnAppRoster -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestDeskrunRetrySucceedsOnAppRoster \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestDeskrunRetrySucceedsOnAppRoster/github \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestDeskrunRetrySucceedsOnAppRoster/gitlab \('}
+    text: with the roster's retry-role entry bound to a dedicated App/token (fixture), `deskrun retry` succeeds and issues exactly one retry request against the fixture run — both forges
+    unmatched:
+      - 'What each case asserts is in the test''s code; its PASS line shows only that the case ran and passed: exactly one retry request, on both forges.'
+  - id: "5"
+    class: ci
+    run: cd tools/desk && go test ./internal/deskkit/ -run TestForgeNoPassthroughAfterRunLogRetry -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the two new ops do not widen the seam into a generic/endpoint-taking method; `.github/workflows/forge-surface-control.yml`'s no-passthrough shape check stays green
+  - id: "6"
+    class: ci
+    tags: [dereference]
+    run: cd tools/desk && GOWORK=off go test -count=1 -v -run '^(TestForgeGithubGolden|TestForgeGitlabCoverage|TestForgeGitlabGolden)$' ./internal/deskkit/
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: contains, value: '--- PASS: TestForgeGitlabCoverage ('}
+      - {kind: stdout, op: contains, value: '--- PASS: TestForgeGithubGolden/run_log ('}
+      - {kind: stdout, op: contains, value: '--- PASS: TestForgeGithubGolden/retry_run ('}
+      - {kind: stdout, op: contains, value: '--- PASS: TestForgeGitlabGolden/run_log ('}
+      - {kind: stdout, op: contains, value: '--- PASS: TestForgeGitlabGolden/retry_run ('}
+    text: '`run_log` / `retry_run` golden-pinned contract cases pin each backend''s REAL wire shape (not merely that a case exists) for both new ops'
+  - id: "7"
+    class: host
+    run: f=docs/streams/forge-gitlab/inventory.md; grep -E '^[|] [0-9]+ [|] .RunLog\(.*[|] implemented [|]$' $f && grep -E '^[|] [0-9]+ [|] .RetryRun\(.*[|] implemented [|]$' $f
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: prints `2` or more — both ops are recorded in the frozen op table with a ticked `gitlab impl` column
+  - id: "8"
+    class: host
+    run: f=tools/desk/README.md; grep -c -e 'deskrun log' $f && grep -c -e 'deskrun retry' $f
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: prints `2`, exit 0
+  - id: "9"
+    class: ci
+    tags: [dereference]
+    run: statusgen --root . --consumers --brief forge-neutral/17
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: every `consumers:` routing claim is corroborated against this branch's own diff, not merely counted as present
+  - id: "10"
+    class: ci
+    tags: [mutation, risk-bearing]
+    run: cd tools/desk && go run ./cmd/muhar -spec cmd/deskrun/mutations.json && git diff --exit-code -- cmd/deskrun internal/deskkit && go test ./cmd/deskrun/... -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: contains, value: positive control CAUGHT}
+      - {kind: stdout, op: regex, value: '(?m)^Totals: (3[6-9]|[4-9][0-9]|[1-9][0-9]{2,}) caught, 0 NOT CAUGHT, 0 could-not-mutate\.$'}
+      - {kind: stdout, op: regex, value: '(?m)^ +CAUGHT +brief 17 — retry ignores the resolver''s refusal and proceeds for a human\-bound repo \(the identity rule is read but not acted on\)'}
+      - {kind: stdout, op: regex, value: '(?m)^ +CAUGHT +brief 17 — the log role set is widened to every desk role \(a verifier or desk session may read a run log\)'}
+      - {kind: stdout, op: regex, value: '(?m)^ +CAUGHT +brief 17 — custody mints ANY role''s token, not just the release\-runner and the log roles'}
+      - {kind: stdout, op: regex, value: '(?m)^ok\s+\S*/cmd/deskrun\s'}
+    text: |-
+      `cd tools/desk && go test ./cmd/deskrun/... -count=1` — the test command this mutation row is judged by. **Mutation demonstration for the retry refusal and the custody gate.** In `cmdRetry`, ignore the resolver's refusal so a human-bound repo proceeds (then, separately, make `githubCustodyMint` accept any role, and widen the `log` role check) — run the command above on each mutated tree; restore each file and re-run it
+      exit **0** on the unmutated tree; exit non-zero on every mutated tree (the committed `cmd/deskrun/mutations.json` entries, run with `muhar -spec`, all report CAUGHT) — exit **0** again after restoring. Proves the human-bound refusal and the closed credential set are live controls, not checks nothing exercises
 ---
 
 # Brief 17 — deskrun log and retry: read-only run-log access broadly, retry roster-bound like dispatch
@@ -205,18 +299,6 @@ write verb → `ForgeFor` → the backend) end to end. Test names are planned, c
 implementer: `TestDeskrunLogSucceedsWorkerAndReviewer` (planned), `TestDeskrunRetryRefusesOnHumanRoster` (planned),
 `TestDeskrunRetrySucceedsOnAppRoster` (planned), `TestForgeNoPassthroughAfterRunLogRetry` (planned).
 
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check:ci | `cd tools/desk && go build ./... && go test ./...` | exit 0 |
-| 2 | check:ci +flow | `cd tools/desk && go test ./cmd/deskrun/... -run TestDeskrunLogSucceedsWorkerAndReviewer -count=1 -v` | exit 0; the fixture run's log is read successfully under BOTH the worker-role and reviewer-role fixture credential, on both forges (GitHub fixture + GitLab fixture) — POSITIVE, proves the broad grant actually works end to end (verb → `ForgeFor` → backend) for both roles rather than only the one the implementer tested first |
-| 3 | check:ci | `cd tools/desk && go test ./cmd/deskrun/... -run TestDeskrunRetryRefusesOnHumanRoster -count=1 -v` | exit 0 — **negative path**: with the roster's retry-role entry bound to a human login (fixture), `deskrun retry` REFUSES (exit 5), performs zero forge requests (asserted via a recording fake), and the refusal message names the role and the resolved human login — both forges |
-| 4 | check:ci | `cd tools/desk && go test ./cmd/deskrun/... -run TestDeskrunRetrySucceedsOnAppRoster -count=1 -v` | with the roster's retry-role entry bound to a dedicated App/token (fixture), `deskrun retry` succeeds and issues exactly one retry request against the fixture run — both forges |
-| 5 | check:ci | `cd tools/desk && go test ./internal/deskkit/ -run TestForgeNoPassthroughAfterRunLogRetry -count=1 -v` | exit 0 — the two new ops do not widen the seam into a generic/endpoint-taking method; `.github/workflows/forge-surface-control.yml`'s no-passthrough shape check stays green |
-| 6 | check:ci +dereference | `cd tools/desk && go test ./internal/deskkit/ -run TestForgeGithubGolden -count=1 && go test ./internal/deskkit/ -run TestForgeGitlabGolden -count=1` | exit 0 — `run_log` / `retry_run` golden-pinned contract cases pin each backend's REAL wire shape (not merely that a case exists) for both new ops |
-| 7 | check | `grep -cE -e 'RunLog' -e 'RetryRun' docs/streams/forge-gitlab/inventory.md` | prints `2` or more — both ops are recorded in the frozen op table with a ticked `gitlab impl` column |
-| 8 | check | `grep -cE -e 'deskrun log' -e 'deskrun retry' tools/desk/README.md` | prints `2`, exit 0 |
-| 9 | check:ci +dereference | `statusgen --root . --consumers --brief forge-neutral/17` | exit 0 — every `consumers:` routing claim is corroborated against this branch's own diff, not merely counted as present |
-| 10 | check:ci +mutation | `cd tools/desk && go test ./cmd/deskrun/... -count=1` — the test command this mutation row is judged by. **Mutation demonstration for the retry refusal and the custody gate.** In `cmdRetry`, ignore the resolver's refusal so a human-bound repo proceeds (then, separately, make `githubCustodyMint` accept any role, and widen the `log` role check) — run the command above on each mutated tree; restore each file and re-run it | exit **0** on the unmutated tree; exit non-zero on every mutated tree (the committed `cmd/deskrun/mutations.json` entries, run with `muhar -spec`, all report CAUGHT) — exit **0** again after restoring. Proves the human-bound refusal and the closed credential set are live controls, not checks nothing exercises |
 
 ## Pre-mortem → detection map
 
@@ -246,18 +328,6 @@ Verification-Attestation: medici-finance/assay#3998 run=ee145a74db28e14dc859ae28
 
 Verified source: merged main b9263b40b (delivering merge f4e4da990, PR #2382; no tools/desk change between that merge and the verified source). Every check:ci row ran in the assay-verify:go1.27-py image with networking off, as uid 65534, against a full-history scratch clone at the verified source (the home's gitdir is not visible inside the container); Go modules came from a read-only module cache with GOPROXY=off.
 
-| # | Command | Expect | Observed | Date | Runner |
-|---|---------|--------|----------|------|--------|
-| 1 | cd tools/desk && go build ./... && go test ./... | exit 0 | could-not-check: rc=1 in the mandated image; 112 packages ok, 5 FAIL (deskmerge, desksourceguard, deskwt, gitmaintenance, regression), none touched by the delivery diff. Causes are the image: its git 2.47 lacks the native hook-list subcommand that the maintenance and temporary-ref tests require; the image's linux-arm64 platform is not one desk-tools publishes (desksourceguard default-platform test); the cell shim fixture suite fails under the image, which also ships gh. Every package this brief touches is ok in the same run (cmd/deskrun, cmd/desktoken, internal/deskkit, internal/forgeban). Supplemental, no acceptance credit: the five failed packages re-run on a host with git 2.56, offline module resolution, all ok, rc=0 | 2026-10-21 | assay-verifier-app[bot] @ b9263b40b (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 2 | cd tools/desk && go test ./cmd/deskrun/... -run TestDeskrunLogSucceedsWorkerAndReviewer -count=1 -v | exit 0; log read under worker AND reviewer credential on both forges | rc=0; subtests github-worker, github-reviewer, gitlab-worker, gitlab-reviewer PASS; the test asserts each read uses the calling role's own token and never a release-runner token, strips terminal control bytes, and tail-truncates | 2026-10-21 | assay-verifier-app[bot] @ b9263b40b (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 3 | cd tools/desk && go test ./cmd/deskrun/... -run TestDeskrunRetryRefusesOnHumanRoster -count=1 -v | exit 5 refusal, zero forge requests, message names role and human login, both forges | rc=0; github and gitlab subtests PASS; asserted: exit 5, message names release-runner, the fixture human login and the repo, and zero recording-fake calls, zero resolver calls, zero mints, no output | 2026-10-21 | assay-verifier-app[bot] @ b9263b40b (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 4 | cd tools/desk && go test ./cmd/deskrun/... -run TestDeskrunRetrySucceedsOnAppRoster -count=1 -v | retry succeeds, exactly one retry request, both forges | rc=0; github and gitlab PASS. GitHub: exactly one POST to the rerun-failed-jobs endpoint. GitLab: one GET of the run's jobs, then one retry POST per FAILED job (2 of the fixture's 3 jobs), because GitLab has no run-wide retry for failed jobs; that is one retry request per failed job, and the reviewer should weigh it against the singular Expect. Dry-run issues no request | 2026-10-21 | assay-verifier-app[bot] @ b9263b40b (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 5 | cd tools/desk && go test ./internal/deskkit/ -run TestForgeNoPassthroughAfterRunLogRetry -count=1 -v | exit 0, no passthrough widening | rc=0; the test PASS; the delivery diff leaves the forgeban package unchanged, and that package is ok in row 1's run | 2026-10-21 | assay-verifier-app[bot] @ b9263b40b (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 6 | cd tools/desk && go test ./internal/deskkit/ -run TestForgeGithubGolden -count=1 && go test ./internal/deskkit/ -run TestForgeGitlabGolden -count=1 | exit 0, run_log / retry_run goldens pin the real wire shape | rc=0 on both. Verbose run: GitHub cases run_log, run_log_mixed_whole_and_steps, run_log_steps_only, run_log_empty_archive, run_log_expired, run_log_refuses_path_shaped_id, retry_run, retry_run_forbidden, retry_run_refuses_unminted_token; GitLab cases run_log, run_log_no_jobs, run_log_trace_not_found, retry_run, retry_run_partial, retry_run_no_failed_job, retry_run_refuses_unminted_token; all PASS. The GitHub retry_run golden pins a single POST to the run's rerun-failed-jobs path | 2026-10-21 | assay-verifier-app[bot] @ b9263b40b (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 7 | grep -cE -e 'RunLog' -e 'RetryRun' docs/streams/forge-gitlab/inventory.md | prints 2 or more | printed 3, rc=0; op rows 62 (RunLog) and 63 (RetryRun) both read implemented | 2026-10-21 | assay-verifier-app[bot] @ b9263b40b (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 8 | grep -cE -e 'deskrun log' -e 'deskrun retry' tools/desk/README.md | prints 2 or more | printed 2, rc=0; the index is the desk-verbs Tool reference that brief 14 created, and both verbs are listed | 2026-10-21 | assay-verifier-app[bot] @ b9263b40b (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 9 | statusgen --root . --consumers --brief forge-neutral/17 --delivery f4e4da9904f8e9ee523707dafd4b9c5817f06f1e --base 1470343e86359001c42aee3944b70fb05a012151 | exit 0, every consumers claim corroborated against the delivering diff | rc=0; 3 corroborated (deskkit forge seam, cmd/deskrun, the gitlab inventory), 0 disproved, 1 unchecked: the forgeban allowlist entry is out-of-scope, which no diff can settle; checked by hand: the delivery diff leaves the forgeban package unchanged. On merged main the row's literal command (without the delivery pin) exits 0 but reports 0 corroborated and 4 unchecked, because merged main carries no branch diff. The delivery-pinned form is statusgen's own post-merge mode for exactly this case. statusgen was built from the verified source | 2026-10-21 | assay-verifier-app[bot] @ b9263b40b (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 10 | cd tools/desk && go test ./cmd/deskrun/... -count=1 (unmutated, each of the three named mutations applied then restored) and muhar -spec cmd/deskrun/mutations.json | exit 0 unmutated; non-zero on every mutation; exit 0 restored; muhar all CAUGHT | unmutated rc=0. Retry ignores the resolver's refusal: rc=1 (retry human-roster refusal test FAIL, github and gitlab); restored rc=0. Custody mints any role: rc=1 (custody-mint-closed test FAIL); restored rc=0. Log role set widened: rc=1 (log-refuses-other-roles and reads-leave-write-gate tests FAIL); restored rc=0. muhar rc=0: baseline GREEN, positive control CAUGHT, 36 caught, 0 NOT CAUGHT, 0 could-not-mutate | 2026-10-21 | assay-verifier-app[bot] @ b9263b40b (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
 
 Risk-bearing values (sensitive-data: yes), at b9263b40b. ENUMERATE:
 
@@ -290,18 +360,6 @@ Verified source: merged main 61eb62a4a (delivering merge f4e4da990, PR #2382; it
 
 Execution witness. `statusgen verifyrun --fail-first --base 1470343e86359001c42aee3944b70fb05a012151` ran in the container admission bracket: `--sandbox=container-netns` inside `docker run --network none` at default seccomp, as a non-root user. The image is pinned by digest: amd64, go 1.27.2, git 2.39.5. statusgen v1.0.59 is the official release binary, and its sha256 matches the release checksums. The home is mounted read-only with its gitdir. Go modules come from a read-only module cache with GOPROXY=off. The host opened and closed the bracket, and `--bracket-digest` reports verdict=match. The witness bytes follow, unedited:
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `cd tools/desk && go build ./... && go test ./...` | fail exit=1 sandbox=container-netns | sha256:a8c6b0d02242 | 2026-10-25 | assay-verifier-app[bot] @ 61eb62a4a61b (on-behalf-of human:ian) (forge-identity) | base=1470343e8635 red rc=1 · head=61eb62a4a61b |
-| 2 | `cd tools/desk && go test ./cmd/deskrun/... -run TestDeskrunLogSucceedsWorkerAndReviewer -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:c385851fd1f7 | 2026-10-25 | assay-verifier-app[bot] @ 61eb62a4a61b (on-behalf-of human:ian) (forge-identity) | base=1470343e8635 green rc=0 · head=61eb62a4a61b |
-| 3 | `cd tools/desk && go test ./cmd/deskrun/... -run TestDeskrunRetryRefusesOnHumanRoster -count=1 -v` | fail exit=0 sandbox=container-netns | sha256:be8ba191659e | 2026-10-25 | assay-verifier-app[bot] @ 61eb62a4a61b (on-behalf-of human:ian) (forge-identity) | base=1470343e8635 red rc=0 · head=61eb62a4a61b |
-| 4 | `cd tools/desk && go test ./cmd/deskrun/... -run TestDeskrunRetrySucceedsOnAppRoster -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:a6bdf236de80 | 2026-10-25 | assay-verifier-app[bot] @ 61eb62a4a61b (on-behalf-of human:ian) (forge-identity) | base=1470343e8635 green rc=0 · head=61eb62a4a61b |
-| 5 | `cd tools/desk && go test ./internal/deskkit/ -run TestForgeNoPassthroughAfterRunLogRetry -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:0c671f5caf0d | 2026-10-25 | assay-verifier-app[bot] @ 61eb62a4a61b (on-behalf-of human:ian) (forge-identity) | base=1470343e8635 green rc=0 · head=61eb62a4a61b |
-| 6 | `cd tools/desk && go test ./internal/deskkit/ -run TestForgeGithubGolden -count=1 && go test ./internal/deskkit/ -run TestForgeGitlabGolden -count=1` | pass exit=0 sandbox=container-netns | sha256:a7850c110146 | 2026-10-25 | assay-verifier-app[bot] @ 61eb62a4a61b (on-behalf-of human:ian) (forge-identity) | base=1470343e8635 green rc=0 · head=61eb62a4a61b |
-| 7 | `grep -cE -e 'RunLog' -e 'RetryRun' docs/streams/forge-gitlab/inventory.md` | pass exit=0 sandbox=container-netns | sha256:1121cfccd591 | 2026-10-25 | assay-verifier-app[bot] @ 61eb62a4a61b (on-behalf-of human:ian) (forge-identity) | base=1470343e8635 red rc=1 · head=61eb62a4a61b |
-| 8 | `a docs-index row confirming both verbs are listed in the desk-verbs index (exact file TBD by whatever brief 14 creates)` | fail exit=2 sandbox=container-netns | sha256:ab3f0b3d9b3d | 2026-10-25 | assay-verifier-app[bot] @ 61eb62a4a61b (on-behalf-of human:ian) (forge-identity) | base=1470343e8635 red rc=2 · head=61eb62a4a61b |
-| 9 | `statusgen --root . --consumers --brief forge-neutral/17` | fail exit=2 sandbox=container-netns | sha256:39b35f13c2a8 | 2026-10-25 | assay-verifier-app[bot] @ 61eb62a4a61b (on-behalf-of human:ian) (forge-identity) | base=1470343e8635 red rc=2 · head=61eb62a4a61b |
-| 10 | `cd tools/desk && go test ./cmd/deskrun/... -count=1` | pass exit=0 sandbox=container-netns | sha256:e3b5ec78cbe1 | 2026-10-25 | assay-verifier-app[bot] @ 61eb62a4a61b (on-behalf-of human:ian) (forge-identity) | base=1470343e8635 green rc=0 · head=61eb62a4a61b |
 Tree-Digest: sha256:e24b2cf936ec7be8af97daf9fb0cc0cc29fc93e9f3d69d4d4954ed564d950de9
 Container-Image: sha256:840101ee78c4f508da9d7e035a553fa0c1e5e4f73bf3dd4859091d55dd7687f4
 Verification-Attestation: medici-finance/assay#4372 run=f4f51e1f415446316c83d96dd770324f304b2e256e130eb858d6647008a98729 source=61eb62a4a61bce0f2e0c69b98f1906de80400316 brief=docs/streams/forge-neutral/brief-17-deskrun-log-retry.md model=claude-opus-5-5 tier=strong
@@ -309,18 +367,6 @@ Admission-Bracket: run=f4f51e1f415446316c83d96dd770324f304b2e256e130eb858d664700
 
 Row-by-row reading of the witness. The witness rows above carry the acceptance result. Anything marked supplemental here takes no acceptance credit.
 
-| # | Command | Expect | Observed | Date | Runner |
-|---|---------|--------|----------|------|--------|
-| 1 | cd tools/desk && go build ./... && go test ./... | exit 0 | could-not-check. Witness fail exit=1 (sha256:a8c6b0d02242), red at the base too. Supplemental breakdown, same image and mounts, network off (log sha256:3a228cf97dd8): 108 packages ok, 10 FAIL. Causes, all in the image: (a) git 2.39.5 (#4207). Native hook list absent, which hits gitmaintenance, deskwt and deskmerge. Git 2.41 tracking-attribute inspection is needed by deskevidence. gitquiet sees a maintenance fork. (b) 10m per-package timeouts under amd64 emulation (#4323). Affected: deskwt, muhar, internal/deskkit, reviewtest. (c) jq absent from the image. deskkit TestReviewCallerFlow and reviewtest fail with "pr-monitor: jq not found". (d) cellctl TestBinaryLaunchBanner and deskdispatch TestResumeRealAllocator: not diagnosed further. None of the failing test files is in the delivery diff. cmd/deskrun, cmd/desktoken and internal/forgeban are ok. internal/deskkit's only failure is TestReviewCallerFlow (jq) plus a 10m timeout in TestReviewPlanNoFetch; its forge goldens and passthrough test pass in rows 5 and 6 | 2026-10-25 | assay-verifier-app[bot] @ 61eb62a4a61b (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 2 | cd tools/desk && go test ./cmd/deskrun/... -run TestDeskrunLogSucceedsWorkerAndReviewer -count=1 -v | exit 0; log read under worker and reviewer credential on both forges | witness pass exit=0 (sha256:c385851fd1f7). Fail-first: non-discriminating, green at base 1470343e8, because at the base the test name matches nothing and go test exits 0. The witness output hash is the record of the four subtests | 2026-10-25 | assay-verifier-app[bot] @ 61eb62a4a61b (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 3 | cd tools/desk && go test ./cmd/deskrun/... -run TestDeskrunRetryRefusesOnHumanRoster -count=1 -v | exit 5 refusal, zero forge requests, both forges | cannot pass as written (#4395). The witness records fail exit=0 (sha256:be8ba191659e) because it reads the Expect's exit 5 as the go test exit code; the same reading is red at the base. Supplemental, same image, network off: the test PASSES; the github and gitlab subtests each log "refused (exit 5) with zero forge calls", and the message names release-runner, the fixture human login and the repo | 2026-10-25 | assay-verifier-app[bot] @ 61eb62a4a61b (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 4 | cd tools/desk && go test ./cmd/deskrun/... -run TestDeskrunRetrySucceedsOnAppRoster -count=1 -v | retry succeeds, exactly one retry request, both forges | witness pass exit=0 (sha256:a6bdf236de80); green at the base (non-discriminating, as row 2). GitHub issues one POST to rerun-failed-jobs. GitLab issues one jobs GET, then one retry POST per failed job (2 of the fixture's 3 jobs), because GitLab has no run-wide retry for failed jobs. That differs from the singular Expect, and it is an interpretation for the human gate, not a pass of the Expect as worded | 2026-10-25 | assay-verifier-app[bot] @ 61eb62a4a61b (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 5 | cd tools/desk && go test ./internal/deskkit/ -run TestForgeNoPassthroughAfterRunLogRetry -count=1 -v | exit 0, no passthrough widening | witness pass exit=0 (sha256:0c671f5caf0d); green at the base (non-discriminating). The delivery diff 1470343e8..f4e4da990 leaves tools/desk/internal/forgeban unchanged (0 diff lines) | 2026-10-25 | assay-verifier-app[bot] @ 61eb62a4a61b (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 6 | cd tools/desk && go test ./internal/deskkit/ -run TestForgeGithubGolden -count=1 && go test ./internal/deskkit/ -run TestForgeGitlabGolden -count=1 | exit 0, run_log / retry_run goldens pin the wire shape | witness pass exit=0 (sha256:a7850c110146). Green at the base, because both golden suites already exist there; the run_log and retry_run cases themselves arrive with the delivery | 2026-10-25 | assay-verifier-app[bot] @ 61eb62a4a61b (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 7 | grep -cE -e 'RunLog' -e 'RetryRun' docs/streams/forge-gitlab/inventory.md | prints 2 or more | witness pass exit=0 (sha256:1121cfccd591, the same output hash as the earlier run, which printed 3). Fail-first: red at the base, pass at head | 2026-10-25 | assay-verifier-app[bot] @ 61eb62a4a61b (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 8 | a docs-index row confirming both verbs are listed in the desk-verbs index (exact file TBD by whatever brief 14 creates) | grep prints 2 or more | cannot pass as written (#4395). The Command cell is prose, so the witness records fail exit=2 (sha256:ab3f0b3d9b3d), red at the base too. Supplemental: grep -cE -e 'deskrun log' -e 'deskrun retry' tools/desk/README.md printed 2, rc=0 | 2026-10-25 | assay-verifier-app[bot] @ 61eb62a4a61b (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 9 | statusgen --root . --consumers --brief forge-neutral/17 | exit 0, every consumers claim corroborated | cannot pass as written (#1915). The witness records fail exit=2 (sha256:39b35f13c2a8): on merged main, statusgen v1.0.59 reports COULD-NOT-CHECK, because the brief is not in the diff against main and the delivery cannot be derived. Supplemental, with --delivery f4e4da9904f8e9ee523707dafd4b9c5817f06f1e --base 1470343e86359001c42aee3944b70fb05a012151: rc=0, 3 corroborated (deskkit forge seam, cmd/deskrun, gitlab inventory), 0 disproved, 1 unchecked. The unchecked claim is the forgeban allowlist entry, out-of-scope, which no diff can settle; the delivery diff leaves forgeban unchanged | 2026-10-25 | assay-verifier-app[bot] @ 61eb62a4a61b (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 10 | cd tools/desk && go test ./cmd/deskrun/... -count=1, and muhar -spec cmd/deskrun/mutations.json | exit 0 unmutated; every mutation CAUGHT | witness pass exit=0 (sha256:e3b5ec78cbe1); green at the base (the package exists there). muhar is the official v1.0.59 release binary, checksum-matched. It ran in the same image with the network off, against a full git archive of 61eb62a4a: rc=0, baseline GREEN, positive control CAUGHT, 36 caught, 0 NOT CAUGHT, 0 could-not-mutate. All three brief-17 mutants were CAUGHT: retry ignores the resolver's refusal, the log role set is widened, custody mints any role. muhar log sha256:58fc900516bc | 2026-10-25 | assay-verifier-app[bot] @ 61eb62a4a61b (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
 
 Fail-first summary. Rows 1, 3, 7, 8 and 9 are red at the base. Row 7 is the only one that turns green at head. Rows 3, 8 and 9 stay red as authored, and row 1 stays red on the image causes above. Rows 2, 4, 5, 6 and 10 are green at the base: the -run selectors match nothing there and exit 0, or the package already existed. The witness records them as non-discriminating. Row 10's muhar mutants are the discriminating evidence for the risk-bearing controls.
 

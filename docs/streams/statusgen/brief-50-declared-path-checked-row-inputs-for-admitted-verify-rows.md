@@ -54,6 +54,566 @@ consumers:
   - "spec/brief-v1.md: follow-up statusgen/50 (this brief; the Env-cell grammar in the brief schema)"
   - "Verify rows in other repositories that read a sibling-checkout map or a capture directory: out-of-scope (each adopting row changes its own Env cell, renames each variable it reads into the namespace, and, for a capture directory, resolves each file below it and refuses one that resolves outside it, through its own repository's acceptance transition; this brief ships the channel, never an adopter's row)"
   - "a gate input whose file content is treated as an authoritative fetched copy of a deployed page: out-of-scope (a path check proves where a file is, never where its bytes came from; admitting one needs a provenance design, deferred to an unauthored follow-up)"
+files:
+    - statusgen/rowclass.go
+    - statusgen/verifieradmission.go
+    - statusgen/verifyrun.go
+    - statusgen/rowinput_test.go
+    - statusgen/rowinput-mutations.json
+    - statusgen/testdata/rowinput/
+    - docs/brief-rules.md
+    - spec/brief-v1.md
+    - changelog/statusgen-50-declared-row-inputs.md
+holds:
+    - id: S1
+      ask: When a check asks for an input that isn't set, it is still held, but no test asks any more for the exact words of the note that says so. Do you accept that?
+      why: A host row declaring a name with no inherited value carries the note "the row's host tag declares …"
+      state: open
+      on-card: true
+    - id: S2
+      ask: 'A check may not ask for a folder under the name that carries the delivery''s commit. The old statusgen refused to run such a check. The new one refuses it only in the lint and runs it all the same: under that name the check gets the commit, never the folder. Do you accept that?'
+      why: a commit-id input
+      state: open
+      on-card: true
+checks:
+  - id: "1"
+    class: ci
+    run: cd statusgen && GOWORK=off go test ./runner -run '^(TestFolderInputs|TestFoldersAreMasked|TestTheRecordSaysWhichFolder)$' -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestFoldersAreMasked \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestFolderInputs/inside \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestFolderInputs/another_check''s \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestFolderInputs/not_declared \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestFolderInputs/a_map \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestFolderInputs/the_root_by_a_link \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestTheRecordSaysWhichFolder \('}
+    text: 'named PASS: a host check that declares `ASSAY_INPUT_<NAME>=dir` with a value inside the root gets the resolved path; a second check that does not declare it gets nothing; a check that declares a `map` gets it (no. 8 has one that declares both); the record names the place of each as `<input-root>/…`, also when the root was given through a link, and every folder of a map; and output that prints the root, as given or resolved, also when the root was given through a link, shows it masked'
+  - id: "2"
+    class: ci
+    tags: [mutation]
+    run: |-
+      d=$(mktemp -d) || exit 1; trap 'rm -rf "$d"' 0
+      (cd statusgen && GOWORK=off go build -o "$d/sg" .) || exit 1
+      s="$d/r/docs/streams"; i="$d/a<b>&c-inputs"; mkdir -p "$d/h/.config/assay" "$s/dp/records/01" "$i/dir/sub" "$i/one" "$i/two" && echo marker > "$i/dir/marker.txt" && : > "$s/dp/records/01/import.jsonl" || exit 1
+      (umask 077; printf '%s\n' ASSAY_BLESS_LOGIN=ada:20 ASSAY_TRUSTED_LOGINS=ada:20 > "$d/h/.config/assay/roster.env")
+      echo '# Spec' > "$d/r/docs/spec.md"
+      printf '%s\n' 'schema: graph-repos-v1' 'cell: acme' 'repos:' '  app: {cell: acme, repo: acme/app}' > "$s/graph-repos.yaml"
+      printf '%s\n' --- 'stream: dp' 'title: Made up' 'serves: app' 'status: active' 'priority: P1' 'repo: acme/app' 'board: generated' --- '# Made up' '' '<!-- statusgen:briefs:begin -->' '<!-- statusgen:briefs:end -->' > "$s/dp/README.md"
+      cat > "$s/dp/brief-01-x.md" <<'B'
+      ---
+      schema: brief-v2
+      brief: acme:app:dp:01
+      title: Made up
+      authored: 2026-12-01
+      wave: 1
+      effort: S
+      gate: model
+      risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}
+      risk-why: nothing here can hurt
+      exec-tier: any
+      value: med
+      issues: []
+      depends: []
+      unblocks: []
+      outcome: none
+      sources: ["docs/spec.md"]
+      checks:
+        - {id: dir, class: host, env: "host:lab:ASSAY_INPUT_A=dir", run: "exit 0", expect: [{kind: exit, value: "0"}]}
+      ---
+      # Made up
+      B
+      g() { git -C "$d/r" add -A && git -C "$d/r" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -qm "$1"; }
+      git init -q -b main "$d/r" && git -C "$d/r" remote add origin https://github.com/acme/app.git && g start && echo x > "$d/r/x.txt" && g 'do it
+
+      Brief: dp/01' && git -C "$d/r" update-ref refs/remotes/origin/main HEAD || exit 1
+      run() { env HOME="$d/h" ASSAY_HOST_TARGET=lab "$d/sg" verifyrun dp/01 --dry-run --root "$d/r" "$@" > "$d/out" 2>&1; rc=$?; }
+      export ASSAY_INPUT_A="$i/dir"
+      n=0; for p in 'a"b-inputs' 'a\\b-inputs' "$(printf 'a\001b-inputs')" "$(printf 'a\342\200\250b-inputs')" "$(printf 'a\342\200\251b-inputs')" "$(printf 'a\377b-inputs')"; do n=$((n+1)); mkdir -p "$d/$p/dir" || exit 1; ASSAY_INPUT_A="$d/$p/dir" run --input-root "$d/$p"; echo "form $n: $(grep -c -F 'needs the folder ASSAY_INPUT_A, and the root for inputs has a name that cannot be masked' "$d/out") $(grep -c '^dir: held ' "$d/out")"; done
+      ASSAY_INPUT_A="$(printf '%s\n/x' "$i/dir")" run --input-root "$i"; sed -n 's/^dir: held/newline: held/p' "$d/out" | sed 's/ ([0-9.]*m*s)$//'
+      ASSAY_INPUT_A= run --input-root "$i"; sed -n 's/^dir: held/empty: held/p' "$d/out" | sed 's/ ([0-9.]*m*s)$//'
+      run --input-root "$i"; sed -n 's/^dir: pass.*/sound: pass/p' "$d/out"
+      unset ASSAY_INPUT_A ASSAY_INPUT_M; cd statusgen || exit 1; GOWORK=off go test ./runner -run '^(TestFolderInputs|TestUserHomeIsNotTakenFromHOME|TestAHomeUnderAnotherName|TestUserHomeAsksTheListOfUsers)$' -count=1 -v > "$d/t" 2>&1; rc=$?; cat "$d/t"; ! grep -q -e '^--- SKIP: TestUserHomeAsksTheListOfUsers ' "$d/t" || { echo 'COULD-NOT-CHECK: this machine has no namespaces for the test of the list of users'; exit 75; }; exit $rc
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: 'form 1: 1 1'}
+      - {kind: lines, op: contains, value: 'form 2: 1 1'}
+      - {kind: lines, op: contains, value: 'form 3: 1 1'}
+      - {kind: lines, op: contains, value: 'form 4: 1 1'}
+      - {kind: lines, op: contains, value: 'form 5: 1 1'}
+      - {kind: lines, op: contains, value: 'form 6: 1 1'}
+      - {kind: stdout, op: regex, value: '(?m)^newline: held needs the folder ASSAY_INPUT_A, and its value is no plain path'}
+      - {kind: stdout, op: regex, value: '(?m)^empty: held needs the folder ASSAY_INPUT_A, and its value is no plain path'}
+      - {kind: stdout, op: regex, value: '(?m)^sound: pass$'}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestUserHomeIsNotTakenFromHOME \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestAHomeUnderAnotherName \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestFolderInputs/a_link_that_leads_out \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestFolderInputs/outside \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestFolderInputs/above_the_root \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestFolderInputs/a_name_that_starts_the_same \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestFolderInputs/a_home \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestFolderInputs/above_a_home \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestFolderInputs/a_home_by_a_link \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestFolderInputs/the_home_that_HOME_says \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestFolderInputs/nobody_knows_the_home \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestFolderInputs/no_root \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestFolderInputs/the_whole_disk \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestFolderInputs/a_file \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestFolderInputs/with_\.\. \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestFolderInputs/not_there \('}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestUserHomeAsksTheListOfUsers \('}
+      - {kind: exit, op: unknown, value: "75"}
+    text: 'Each refusal of Task 2 is held with its reason, never pass or fail, and no reason holds the value or the root: an empty value; a newline; a path that is not there; a file declared `dir`; `..`; a link out of the root; no `--input-root`; the root `/`; a root that is a home, above a home, or reaches one through a link; the home of the user database while `HOME` says another; nobody knows the home. A list of users that answers wrongly is an error each time: no such user, a failed lookup, nothing, another user, a number that only looks the same, an empty or relative home, a line cut short, a second line; and the lookup sees nothing of the environment but its language. A home under another name of the same folder is recognised by the file itself. Six roots whose names could not be masked in output (a quote, a backslash, a control character, U+2028, U+2029, a byte that is no UTF-8) are refused'
+  - id: "3"
+    class: ci
+    tags: [mutation]
+    run: |-
+      d=$(mktemp -d) || exit 1; trap 'rm -rf "$d"' 0
+      (cd statusgen && GOWORK=off go build -o "$d/sg" .) || exit 1
+      s="$d/r/docs/streams"; i="$d/a<b>&c-inputs"; mkdir -p "$d/h/.config/assay" "$s/dp/records/01" "$i/dir/sub" "$i/one" "$i/two" && echo marker > "$i/dir/marker.txt" && : > "$s/dp/records/01/import.jsonl" || exit 1
+      (umask 077; printf '%s\n' ASSAY_BLESS_LOGIN=ada:20 ASSAY_TRUSTED_LOGINS=ada:20 > "$d/h/.config/assay/roster.env")
+      echo '# Spec' > "$d/r/docs/spec.md"
+      printf '%s\n' 'schema: graph-repos-v1' 'cell: acme' 'repos:' '  app: {cell: acme, repo: acme/app}' > "$s/graph-repos.yaml"
+      printf '%s\n' --- 'stream: dp' 'title: Made up' 'serves: app' 'status: active' 'priority: P1' 'repo: acme/app' 'board: generated' --- '# Made up' '' '<!-- statusgen:briefs:begin -->' '<!-- statusgen:briefs:end -->' > "$s/dp/README.md"
+      cat > "$s/dp/brief-01-x.md" <<'B'
+      ---
+      schema: brief-v2
+      brief: acme:app:dp:01
+      title: Made up
+      authored: 2026-12-01
+      wave: 1
+      effort: S
+      gate: model
+      risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}
+      risk-why: nothing here can hurt
+      exec-tier: any
+      value: med
+      issues: []
+      depends: []
+      unblocks: []
+      outcome: none
+      sources: ["docs/spec.md"]
+      checks:
+        - {id: echo, class: host, env: "host:lab:ASSAY_INPUT_M=map", run: "printf '%s\\n' \"$ASSAY_INPUT_M\"; exit 3", expect: [{kind: exit, value: "0"}]}
+      ---
+      # Made up
+      B
+      g() { git -C "$d/r" add -A && git -C "$d/r" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -qm "$1"; }
+      git init -q -b main "$d/r" && git -C "$d/r" remote add origin https://github.com/acme/app.git && g start && echo x > "$d/r/x.txt" && g 'do it
+
+      Brief: dp/01' && git -C "$d/r" update-ref refs/remotes/origin/main HEAD || exit 1
+      run() { env HOME="$d/h" ASSAY_HOST_TARGET=lab "$d/sg" verifyrun dp/01 --dry-run --root "$d/r" "$@" > "$d/out" 2>&1; rc=$?; }
+      one="$i/one"; mkdir "$i/x$(printf '\342\200\250')y" && ln -s one "$i/via" && : > "$i/f.txt" || exit 1
+      v() { n=$1; ASSAY_INPUT_M=$2 run --input-root "$i"; sed -n -e "s/^echo: /$n: rc=$rc /p" -e "/^{/s/^/$n: /p" "$d/out" | sed 's/ ([0-9.]*m*s)$//'; ! grep -qF -e "$i" -e 'u003c' "$d/out" || echo "$n: the root is shown"; }
+      v sound "{\"two\":\"$i/two\",\"one\":\"$i/via\"}"
+      v odd "{\"odd\":\"$i/x$(printf '\342\200\250')y\"}"
+      v array "[\"$one\"]"
+      v twice "{\"one\":\"$one\",\"one\":\"$i/two\"}"
+      v nine "{$(for k in a b c d e f g h; do printf '"%s":"%s",' $k "$one"; done)\"i\":\"$one\"}"
+      v bad-key "{\"-x\":\"$one\"}"
+      v capital "{\"SRC-1\":\"$one\"}"
+      v number '{"one":1}'
+      v file "{\"one\":\"$one\",\"two\":\"$i/f.txt\"}"
+      v outside "{\"one\":\"$one\",\"two\":\"$d/h\"}"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: 'sound: {"one":"[redacted]/one","two":"[redacted]/two"}'}
+      - {kind: lines, op: contains, value: 'odd: {"odd":"[redacted]/x\u2028y"}'}
+      - {kind: lines, op: contains, value: 'array: rc=2 held needs the folder ASSAY_INPUT_M, and it is not one JSON object of up to 8 short lower-case names, each with a folder'}
+      - {kind: lines, op: contains, value: 'twice: rc=2 held needs the folder ASSAY_INPUT_M, and it is not one JSON object of up to 8 short lower-case names, each with a folder'}
+      - {kind: lines, op: contains, value: 'nine: rc=2 held needs the folder ASSAY_INPUT_M, and it is not one JSON object of up to 8 short lower-case names, each with a folder'}
+      - {kind: lines, op: contains, value: 'bad-key: rc=2 held needs the folder ASSAY_INPUT_M, and it is not one JSON object of up to 8 short lower-case names, each with a folder'}
+      - {kind: lines, op: contains, value: 'capital: rc=2 held needs the folder ASSAY_INPUT_M, and it is not one JSON object of up to 8 short lower-case names, each with a folder'}
+      - {kind: lines, op: contains, value: 'number: rc=2 held needs the folder ASSAY_INPUT_M, and it is not one JSON object of up to 8 short lower-case names, each with a folder'}
+      - {kind: lines, op: contains, value: 'file: rc=2 held needs the folder ASSAY_INPUT_M, and it is no directory'}
+      - {kind: stdout, op: regex, value: '(?m)^outside: rc=2 held needs the folder ASSAY_INPUT_M, and it is not inside the root for inputs'}
+      - {kind: stdout, op: excludes, value: the root is shown}
+    text: 'A valid map reaches the check as one object with sorted names and resolved paths. The root of this run holds `<`, `>` and `&` in its name, which stay as they are, so the echo shows the root masked; a map with U+2028 in a folder name below the root passes, and its echo still shows the mask before the escaped part. Refused as a whole: no object, a name twice, nine entries, a bad name, a name with a capital, a value that is no text, a file, and one entry outside the root'
+  - id: "4"
+    class: ci
+    tags: [mutation]
+    run: |-
+      d=$(mktemp -d) || exit 1; trap 'rm -rf "$d"' 0
+      (cd statusgen && GOWORK=off go build -o "$d/sg" .) || exit 1
+      s="$d/r/docs/streams"; i="$d/a<b>&c-inputs"; mkdir -p "$d/h/.config/assay" "$s/dp/records/01" "$i/dir/sub" "$i/one" "$i/two" && echo marker > "$i/dir/marker.txt" && : > "$s/dp/records/01/import.jsonl" || exit 1
+      (umask 077; printf '%s\n' ASSAY_BLESS_LOGIN=ada:20 ASSAY_TRUSTED_LOGINS=ada:20 > "$d/h/.config/assay/roster.env")
+      echo '# Spec' > "$d/r/docs/spec.md"
+      printf '%s\n' 'schema: graph-repos-v1' 'cell: acme' 'repos:' '  app: {cell: acme, repo: acme/app}' > "$s/graph-repos.yaml"
+      printf '%s\n' --- 'stream: dp' 'title: Made up' 'serves: app' 'status: active' 'priority: P1' 'repo: acme/app' 'board: generated' --- '# Made up' '' '<!-- statusgen:briefs:begin -->' '<!-- statusgen:briefs:end -->' > "$s/dp/README.md"
+      cat > "$s/dp/brief-01-x.md" <<'B'
+      ---
+      schema: brief-v2
+      brief: acme:app:dp:01
+      title: Made up
+      authored: 2026-12-01
+      wave: 1
+      effort: S
+      gate: model
+      risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}
+      risk-why: nothing here can hurt
+      exec-tier: any
+      value: med
+      issues: []
+      depends: []
+      unblocks: []
+      outcome: none
+      sources: ["docs/spec.md"]
+      checks:
+        - {id: n1, class: host, env: "host:lab:PATH=dir", run: "exit 0", expect: [{kind: exit, value: "0"}]}
+        - {id: n2, class: host, env: "host:lab:HOME=dir", run: "exit 0", expect: [{kind: exit, value: "0"}]}
+        - {id: n3, class: host, env: "host:lab:LD_LIBRARY_PATH=dir", run: "exit 0", expect: [{kind: exit, value: "0"}]}
+        - {id: n4, class: host, env: "host:lab:GIT_DIR=dir", run: "exit 0", expect: [{kind: exit, value: "0"}]}
+        - {id: n5, class: host, env: "host:lab:GH_CONFIG_DIR=dir", run: "exit 0", expect: [{kind: exit, value: "0"}]}
+        - {id: n6, class: host, env: "host:lab:DOCKER_CONFIG=dir", run: "exit 0", expect: [{kind: exit, value: "0"}]}
+        - {id: n7, class: host, env: "host:lab:GNUPGHOME=dir", run: "exit 0", expect: [{kind: exit, value: "0"}]}
+        - {id: n8, class: host, env: "host:lab:CLOUDSDK_CONFIG=dir", run: "exit 0", expect: [{kind: exit, value: "0"}]}
+        - {id: n9, class: host, env: "host:lab:AZURE_CONFIG_DIR=dir", run: "exit 0", expect: [{kind: exit, value: "0"}]}
+        - {id: n10, class: host, env: "host:lab:ASSAY_CONFIG_HOME=dir", run: "exit 0", expect: [{kind: exit, value: "0"}]}
+        - {id: n11, class: host, env: "host:lab:ASSAY_TEST_A=dir", run: "exit 0", expect: [{kind: exit, value: "0"}]}
+        - {id: n12, class: host, env: "host:lab:DEVENV_A=dir", run: "exit 0", expect: [{kind: exit, value: "0"}]}
+        - {id: n13, class: host, env: "host:lab:ASSAY_DELIVERY_SHA=dir", run: "case $ASSAY_DELIVERY_SHA in *-inputs/dir) exit 1;; esac", expect: [{kind: exit, value: "0"}]}
+        - {id: n14, class: host, env: "host:lab:ASSAY_REPLAY_BASE=dir", run: "exit 0", expect: [{kind: exit, value: "0"}]}
+        - {id: n15, class: host, env: "host:lab:ASSAY_INPUT_=dir", run: "exit 0", expect: [{kind: exit, value: "0"}]}
+        - {id: n16, class: host, env: "host:lab:ASSAY_INPUT_MY_TOKEN=dir", run: "exit 0", expect: [{kind: exit, value: "0"}]}
+        - {id: n17, class: host, env: "host:lab:ASSAY_INPUT_GOOD=dir", run: "exit 0", expect: [{kind: exit, value: "0"}]}
+      ---
+      # Made up
+      B
+      g() { git -C "$d/r" add -A && git -C "$d/r" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -qm "$1"; }
+      git init -q -b main "$d/r" && git -C "$d/r" remote add origin https://github.com/acme/app.git && g start && echo x > "$d/r/x.txt" && g 'do it
+
+      Brief: dp/01' && git -C "$d/r" update-ref refs/remotes/origin/main HEAD || exit 1
+      run() { env HOME="$d/h" ASSAY_HOST_TARGET=lab "$d/sg" verifyrun dp/01 --dry-run --root "$d/r" "$@" > "$d/out" 2>&1; rc=$?; }
+      env HOME="$d/h" "$d/sg" --root "$d/r" --lint > "$d/lint" 2>&1
+      for n in LD_LIBRARY_PATH GIT_DIR GH_CONFIG_DIR DOCKER_CONFIG GNUPGHOME CLOUDSDK_CONFIG AZURE_CONFIG_DIR ASSAY_CONFIG_HOME ASSAY_TEST_A DEVENV_A ASSAY_DELIVERY_SHA ASSAY_REPLAY_BASE ASSAY_INPUT_ ASSAY_INPUT_MY_TOKEN ASSAY_INPUT_GOOD; do export "$n=$i/dir"; done
+      run --input-root "$i"
+      k=0; for n in PATH HOME LD_LIBRARY_PATH GIT_DIR GH_CONFIG_DIR DOCKER_CONFIG GNUPGHOME CLOUDSDK_CONFIG AZURE_CONFIG_DIR ASSAY_CONFIG_HOME ASSAY_TEST_A DEVENV_A ASSAY_DELIVERY_SHA ASSAY_REPLAY_BASE ASSAY_INPUT_ ASSAY_INPUT_MY_TOKEN ASSAY_INPUT_GOOD; do k=$((k+1)); echo "$n: lint $(grep -c "^PROBLEM: .*(n$k): .*\[check-schema\]" "$d/lint"), run $(sed -n "s/^n$k: \([a-z]*\) .*/\1/p" "$d/out")"; done
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: 'PATH: lint 1, run unknown'}
+      - {kind: lines, op: contains, value: 'HOME: lint 1, run unknown'}
+      - {kind: lines, op: contains, value: 'LD_LIBRARY_PATH: lint 1, run unknown'}
+      - {kind: lines, op: contains, value: 'GIT_DIR: lint 1, run unknown'}
+      - {kind: lines, op: contains, value: 'GH_CONFIG_DIR: lint 1, run unknown'}
+      - {kind: lines, op: contains, value: 'DOCKER_CONFIG: lint 1, run unknown'}
+      - {kind: lines, op: contains, value: 'GNUPGHOME: lint 1, run unknown'}
+      - {kind: lines, op: contains, value: 'CLOUDSDK_CONFIG: lint 1, run unknown'}
+      - {kind: lines, op: contains, value: 'AZURE_CONFIG_DIR: lint 1, run unknown'}
+      - {kind: lines, op: contains, value: 'ASSAY_CONFIG_HOME: lint 1, run unknown'}
+      - {kind: lines, op: contains, value: 'ASSAY_REPLAY_BASE: lint 1, run unknown'}
+      - {kind: lines, op: contains, value: 'ASSAY_INPUT_: lint 1, run unknown'}
+      - {kind: lines, op: contains, value: 'ASSAY_INPUT_MY_TOKEN: lint 1, run unknown'}
+      - {kind: lines, op: contains, value: 'ASSAY_TEST_A: lint 1, run held'}
+      - {kind: lines, op: contains, value: 'DEVENV_A: lint 1, run held'}
+      - {kind: lines, op: contains, value: 'ASSAY_DELIVERY_SHA: lint 1, run pass'}
+      - {kind: lines, op: contains, value: 'ASSAY_INPUT_GOOD: lint 0, run pass'}
+    text: 'Refused as the name of a folder, by the lint and, separately, by the run without the lint: PATH, HOME, an `LD_` name, a `GIT_` name, a `GH_` name, DOCKER_CONFIG, GNUPGHOME, CLOUDSDK_CONFIG, AZURE_CONFIG_DIR, ASSAY_CONFIG_HOME, an `ASSAY_TEST_` name, a `DEVENV_` name, a commit of the delivery, the replay input, `ASSAY_INPUT_` with nothing after it and a name of a login inside the namespace. None of these checks is given the folder. A well-formed name is accepted by both'
+  - id: "5"
+    class: host
+    tags: [mutation, dereference]
+    run: |-
+      python3 -I - <<'P'
+      import os,re,sys
+      N='ASSAY_INPUT_'
+      # files that may use the names, or a longer family of names that they fall under, and how often
+      KNOWN={'statusgen/needs/needs.go':4,'statusgen/cli/flags.go':1,'statusgen/cli/run.go':1,'statusgen/tree/config.go':2,'deskcore/trust/assert.go':1,'tools/desk/internal/deskkit/rosterconfig.go':1,'tools/loopresolve/cli.go':1}
+      def hits(p,t):
+          if p.endswith('.sh'): return t.count(N[:-1])
+          t=re.sub(r'(?m)^\s*//.*','',t)
+          return t.count(N[:-1])+sum(1 for s in re.findall(r'"((?:[^"\\\n]|\\.)*)"|`([^`]*)`',t) for s in s if len(s)>4 and N.startswith(s) and s!=N[:-1] and s!=N)
+      def scan(top):
+          got={}
+          for d,ds,fs in os.walk(top):
+              ds[:]=[x for x in ds if x not in('.git','testdata','node_modules')]
+              for f in fs:
+                  p=os.path.relpath(os.path.join(d,f),top)
+                  if re.search(r'((?<!_test)\.go|\.sh)$',f) and not os.path.islink(os.path.join(top,p)):
+                      n=hits(p,open(os.path.join(top,p),errors='replace').read())
+                      if n: got[p]=n
+          return got
+      got=scan('.')
+      print('sites:',sum(got.values()),'files:',len(got))
+      for p in sorted(set(got)|set(KNOWN)):
+          if got.get(p,0)!=KNOWN.get(p,0): print('DIFFERS %s: %d, listed %d'%(p,got.get(p,0),KNOWN.get(p,0)))
+      for name,t in {'a.go':'os.Getenv("ASSAY_INPUT_A")','b.go':'const n = "ASSAY_INPUT_B"\nvar v = os.Getenv(n)','c.go':'strings.HasPrefix(k, "ASSAY_")','d.sh':'echo "$ASSAY_INPUT_D"','e.go':'strings.CutPrefix(k, `ASSAY_IN`)','f.go':'os.Getenv("ASSAY_REPO")'}.items(): print('planted',name,hits(name,t))
+      P
+      cd statusgen && GOWORK=off go test ./needs -run '^TestNoProgramReadsAFolderName$' -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: 'sites: 11 files: 7'}
+      - {kind: lines, op: contains, value: planted a.go 1}
+      - {kind: lines, op: contains, value: planted b.go 1}
+      - {kind: lines, op: contains, value: planted c.go 1}
+      - {kind: lines, op: contains, value: planted d.sh 1}
+      - {kind: lines, op: contains, value: planted e.go 1}
+      - {kind: lines, op: contains, value: planted f.go 0}
+      - {kind: stdout, op: excludes, value: DIFFERS}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestNoProgramReadsAFolderName \('}
+    text: 'In every Go module of this repository and every `*.sh` file outside `testdata/`, each place that names `ASSAY_INPUT_`, or matches a prefix that covers it, is on the list in this check with its count, and every entry of the list still matches; no `*.sh` file names it. Four planted samples are each flagged: a read by its name, a read through a constant, a prefix match that is not listed, and a read in a shell script'
+  - id: "6"
+    class: ci
+    run: |-
+      d=$(mktemp -d) || exit 1; trap 'rm -rf "$d"' 0
+      (cd statusgen && GOWORK=off go build -o "$d/sg" .) || exit 1
+      s="$d/r/docs/streams"; i="$d/a<b>&c-inputs"; mkdir -p "$d/h/.config/assay" "$s/dp/records/01" "$i/dir/sub" "$i/one" "$i/two" && echo marker > "$i/dir/marker.txt" && : > "$s/dp/records/01/import.jsonl" || exit 1
+      (umask 077; printf '%s\n' ASSAY_BLESS_LOGIN=ada:20 ASSAY_TRUSTED_LOGINS=ada:20 > "$d/h/.config/assay/roster.env")
+      echo '# Spec' > "$d/r/docs/spec.md"
+      printf '%s\n' 'schema: graph-repos-v1' 'cell: acme' 'repos:' '  app: {cell: acme, repo: acme/app}' > "$s/graph-repos.yaml"
+      printf '%s\n' --- 'stream: dp' 'title: Made up' 'serves: app' 'status: active' 'priority: P1' 'repo: acme/app' 'board: generated' --- '# Made up' '' '<!-- statusgen:briefs:begin -->' '<!-- statusgen:briefs:end -->' > "$s/dp/README.md"
+      cat > "$s/dp/brief-01-x.md" <<'B'
+      ---
+      schema: brief-v2
+      brief: acme:app:dp:01
+      title: Made up
+      authored: 2026-12-01
+      wave: 1
+      effort: S
+      gate: model
+      risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}
+      risk-why: nothing here can hurt
+      exec-tier: any
+      value: med
+      issues: []
+      depends: []
+      unblocks: []
+      outcome: none
+      sources: ["docs/spec.md"]
+      checks:
+        - {id: good, class: host, env: "host:lab:ASSAY_INPUT_A=dir", run: "exit 0", expect: [{kind: exit, value: "0"}]}
+        - {id: both, class: host, env: "host:lab:ASSAY_INPUT_A=dir,ASSAY_INPUT_M=map", run: "exit 0", expect: [{kind: exit, value: "0"}]}
+        - {id: nokind, class: host, env: "host:lab:ASSAY_INPUT_A", run: "exit 0", expect: [{kind: exit, value: "0"}]}
+        - {id: badkind, class: host, env: "host:lab:ASSAY_INPUT_A=file", run: "exit 0", expect: [{kind: exit, value: "0"}]}
+        - {id: bare, class: host, env: "host:ASSAY_INPUT_A=dir", run: "exit 0", expect: [{kind: exit, value: "0"}]}
+        - {id: twice, class: host, env: "host:lab:ASSAY_INPUT_A=dir,ASSAY_INPUT_A=map", run: "exit 0", expect: [{kind: exit, value: "0"}]}
+        - {id: ci, class: ci, env: "host:lab:ASSAY_INPUT_A=dir", run: "exit 0", expect: [{kind: exit, value: "0"}]}
+        - {id: service, class: service, env: "service:db:DEVENV_PGHOST", run: "exit 0", expect: [{kind: exit, value: "0"}]}
+      ---
+      # Made up
+      B
+      g() { git -C "$d/r" add -A && git -C "$d/r" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -qm "$1"; }
+      git init -q -b main "$d/r" && git -C "$d/r" remote add origin https://github.com/acme/app.git && g start && echo x > "$d/r/x.txt" && g 'do it
+
+      Brief: dp/01' && git -C "$d/r" update-ref refs/remotes/origin/main HEAD || exit 1
+      run() { env HOME="$d/h" ASSAY_HOST_TARGET=lab "$d/sg" verifyrun dp/01 --dry-run --root "$d/r" "$@" > "$d/out" 2>&1; rc=$?; }
+      env HOME="$d/h" "$d/sg" --root "$d/r" --lint > "$d/out" 2>&1; for n in good both nokind badkind bare twice ci service; do echo "$n: $(grep -c "^PROBLEM: .*($n): .*\[check-schema\]" "$d/out")"; done
+      cd statusgen && GOWORK=off go test ./rules -run '^TestVariablesOfACheck$' -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: 'good: 0'}
+      - {kind: lines, op: contains, value: 'both: 0'}
+      - {kind: lines, op: contains, value: 'nokind: 1'}
+      - {kind: lines, op: contains, value: 'badkind: 1'}
+      - {kind: lines, op: contains, value: 'bare: 1'}
+      - {kind: lines, op: contains, value: 'twice: 1'}
+      - {kind: lines, op: contains, value: 'ci: 1'}
+      - {kind: lines, op: contains, value: 'service: 0'}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestVariablesOfACheck \('}
+    text: A well-formed declaration lints clean, also with two names; a missing kind, an unknown kind, a name on a bare `host`, a name twice and a check of class ci with a declaration are each a PROBLEM; a `service:` declaration lints as before
+  - id: "7"
+    class: ci
+    run: |-
+      d=$(mktemp -d) || exit 1; trap 'rm -rf "$d"' 0
+      (cd statusgen && GOWORK=off go build -o "$d/sg" .) || exit 1
+      s="$d/r/docs/streams"; i="$d/a<b>&c-inputs"; mkdir -p "$d/h/.config/assay" "$s/dp/records/01" "$i/dir/sub" "$i/one" "$i/two" && echo marker > "$i/dir/marker.txt" && : > "$s/dp/records/01/import.jsonl" || exit 1
+      (umask 077; printf '%s\n' ASSAY_BLESS_LOGIN=ada:20 ASSAY_TRUSTED_LOGINS=ada:20 > "$d/h/.config/assay/roster.env")
+      echo '# Spec' > "$d/r/docs/spec.md"
+      printf '%s\n' 'schema: graph-repos-v1' 'cell: acme' 'repos:' '  app: {cell: acme, repo: acme/app}' > "$s/graph-repos.yaml"
+      printf '%s\n' --- 'stream: dp' 'title: Made up' 'serves: app' 'status: active' 'priority: P1' 'repo: acme/app' 'board: generated' --- '# Made up' '' '<!-- statusgen:briefs:begin -->' '<!-- statusgen:briefs:end -->' > "$s/dp/README.md"
+      cat > "$s/dp/brief-01-x.md" <<'B'
+      ---
+      schema: brief-v2
+      brief: acme:app:dp:01
+      title: Made up
+      authored: 2026-12-01
+      wave: 1
+      effort: S
+      gate: model
+      risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}
+      risk-why: nothing here can hurt
+      exec-tier: any
+      value: med
+      issues: []
+      depends: []
+      unblocks: []
+      outcome: none
+      sources: ["docs/spec.md"]
+      checks:
+        - {id: folder, class: host, env: "host:lab:ASSAY_INPUT_A=dir", run: "exit 0", expect: [{kind: exit, value: "0"}]}
+        - {id: plain, class: host, run: "exit 0", expect: [{kind: exit, value: "0"}]}
+      ---
+      # Made up
+      B
+      g() { git -C "$d/r" add -A && git -C "$d/r" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -qm "$1"; }
+      git init -q -b main "$d/r" && git -C "$d/r" remote add origin https://github.com/acme/app.git && g start && echo x > "$d/r/x.txt" && g 'do it
+
+      Brief: dp/01' && git -C "$d/r" update-ref refs/remotes/origin/main HEAD || exit 1
+      run() { env HOME="$d/h" ASSAY_HOST_TARGET=lab "$d/sg" verifyrun dp/01 --dry-run --root "$d/r" "$@" > "$d/out" 2>&1; rc=$?; }
+      mkdir "$d/bin" && printf '%s\n' '#!/bin/sh' '[ "$1" != run ] || echo "$*" >> "$0.log"' '# what bash in the container does first' 'for a; do case $a in type=bind,*,target=/check) a=${a%,target=/check}; echo yes > "${a#*source=}/go/began";; esac; done' > "$d/bin/docker" && chmod +x "$d/bin/docker" || exit 1
+      v() { n=$1; shift; run --input-root "$i" "$@"; sed -n -e "s/^\(folder\|plain\): /$n: &/p" "$d/out" | sed 's/ ([0-9.]*m*s)$//'; }
+      export ASSAY_INPUT_A="$i/dir" PATH="$d/bin:$PATH"
+      v machine --sandbox none
+      v container --ci --sandbox container --image "example.invalid/img@sha256:$(printf '%064d' 1)"; echo "container calls: $(grep -c . "$d/bin/docker.log")"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: 'container: folder: held needs a lane for checks of class host, and this run was started without one'}
+      - {kind: lines, op: contains, value: 'container calls: 1'}
+      - {kind: stdout, op: regex, value: '(?m)^machine: folder: pass\b'}
+      - {kind: stdout, op: regex, value: '(?m)^machine: plain: pass\b'}
+      - {kind: stdout, op: regex, value: '(?m)^container: plain: pass\b'}
+    text: Where checks run in containers, one that declares a folder is held, and the container program is never started for it; the check beside it that declares none runs there. On the machine itself both pass
+  - id: "8"
+    class: ci
+    tags: [flow]
+    run: |-
+      d=$(mktemp -d) || exit 1; trap 'rm -rf "$d"' 0
+      (cd statusgen && GOWORK=off go build -o "$d/sg" .) || exit 1
+      s="$d/r/docs/streams"; i="$d/a<b>&c-inputs"; mkdir -p "$d/h/.config/assay" "$s/dp/records/01" "$i/dir/sub" "$i/one" "$i/two" && echo marker > "$i/dir/marker.txt" && : > "$s/dp/records/01/import.jsonl" || exit 1
+      (umask 077; printf '%s\n' ASSAY_BLESS_LOGIN=ada:20 ASSAY_TRUSTED_LOGINS=ada:20 > "$d/h/.config/assay/roster.env")
+      echo '# Spec' > "$d/r/docs/spec.md"
+      printf '%s\n' 'schema: graph-repos-v1' 'cell: acme' 'repos:' '  app: {cell: acme, repo: acme/app}' > "$s/graph-repos.yaml"
+      printf '%s\n' --- 'stream: dp' 'title: Made up' 'serves: app' 'status: active' 'priority: P1' 'repo: acme/app' 'board: generated' --- '# Made up' '' '<!-- statusgen:briefs:begin -->' '<!-- statusgen:briefs:end -->' > "$s/dp/README.md"
+      cat > "$s/dp/brief-01-x.md" <<'B'
+      ---
+      schema: brief-v2
+      brief: acme:app:dp:01
+      title: Made up
+      authored: 2026-12-01
+      wave: 1
+      effort: S
+      gate: model
+      risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}
+      risk-why: nothing here can hurt
+      exec-tier: any
+      value: med
+      issues: []
+      depends: []
+      unblocks: []
+      outcome: none
+      sources: ["docs/spec.md"]
+      checks:
+        - {id: dir, class: host, env: "host:lab:ASSAY_INPUT_A=dir", run: "test -d \"$ASSAY_INPUT_A/sub\"", expect: [{kind: exit, value: "0"}]}
+        - {id: script, class: host, env: "host:lab:ASSAY_INPUT_A=dir,ASSAY_INPUT_M=map", run: "sh helper.sh", expect: [{kind: exit, value: "0"}]}
+        - {id: undeclared, class: host, env: "host:lab:ASSAY_INPUT_M=map", run: "test -z \"$ASSAY_INPUT_A\"", expect: [{kind: exit, value: "0"}]}
+      ---
+      # Made up
+      B
+      printf '%s\n' 'grep -qx marker "$ASSAY_INPUT_A/marker.txt" || exit 1' 'for a in one two; do p=$(printf %s "$ASSAY_INPUT_M" | sed -n "s/.*\"$a\":\"\([^\"]*\)\".*/\1/p"); test -d "$p" || exit 1; done' > "$d/r/helper.sh"
+      g() { git -C "$d/r" add -A && git -C "$d/r" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -qm "$1"; }
+      git init -q -b main "$d/r" && git -C "$d/r" remote add origin https://github.com/acme/app.git && g start && echo x > "$d/r/x.txt" && g 'do it
+
+      Brief: dp/01' && git -C "$d/r" update-ref refs/remotes/origin/main HEAD || exit 1
+      run() { env HOME="$d/h" ASSAY_HOST_TARGET=lab "$d/sg" verifyrun dp/01 --dry-run --root "$d/r" "$@" > "$d/out" 2>&1; rc=$?; }
+      export ASSAY_INPUT_A="$i/dir" ASSAY_INPUT_M="{\"two\":\"$i/two\",\"one\":\"$i/one\"}"
+      v() { n=$1; shift; run "$@"; echo "$n: rc=$rc"; sed -n -e "s/^\(dir\|script\|undeclared\): /$n: &/p" "$d/out" | sed 's/ ([0-9.]*m*s)$//'; ! grep -qF "$i" "$d/out" || echo "$n: the root is shown"; }
+      v with --input-root "$i"
+      v without
+      env HOME="$d/h" "$d/sg" --root "$d/r" --lint > "$d/out" 2>&1; echo "lint: $(grep -c -E '^PROBLEM:.*(ASSAY_INPUT|check-schema)' "$d/out") problems with the declarations"
+      env HOME="$d/h" ASSAY_HOST_TARGET=lab "$d/sg" verifyrun dp/01 --rows dir,script --root "$d/r" --input-root "$i" > "$d/out" 2>&1; echo "recorded: rc=$?"
+      python3 -c 'import json,sys
+      for f in sys.argv[2:]:
+          t=open(f).read(); r=json.loads(t)
+          for c in r["run"]["checks"]: print("record:",c["id"],c["result"],*c.get("inputs",[]))
+          if sys.argv[1] in json.dumps(r,ensure_ascii=False): print("record: the root is shown")' "$i" "$s"/dp/records/01/*-run-*.json
+      unset ASSAY_INPUT_A ASSAY_INPUT_M; cd statusgen && GOWORK=off go test ./cli -run '^TestACallOpensAFolder$' -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: 'without: dir: held needs the folder ASSAY_INPUT_A, and the call names no folder that inputs may come from: name it with --input-root'}
+      - {kind: lines, op: contains, value: 'without: script: held needs the folder ASSAY_INPUT_A, and the call names no folder that inputs may come from: name it with --input-root'}
+      - {kind: lines, op: contains, value: 'lint: 0 problems with the declarations'}
+      - {kind: stdout, op: regex, value: '(?m)^with: dir: pass\b'}
+      - {kind: stdout, op: regex, value: '(?m)^with: script: pass\b'}
+      - {kind: stdout, op: regex, value: '(?m)^ *--- PASS: TestACallOpensAFolder \('}
+      - {kind: lines, op: contains, value: 'with: undeclared: held needs the variable ASSAY_INPUT_A, which it does not declare'}
+      - {kind: stdout, op: excludes, value: the root is shown}
+      - {kind: lines, op: contains, value: 'recorded: rc=0'}
+      - {kind: lines, op: contains, value: 'record: dir pass ASSAY_INPUT_A=dir:<input-root>/dir'}
+      - {kind: lines, op: contains, value: 'record: script pass ASSAY_INPUT_A=dir:<input-root>/dir ASSAY_INPUT_M=map:{one:<input-root>/one,two:<input-root>/two}'}
+    text: '`verifyrun` on a made-up brief: with `--input-root` the check that looks into its folder passes, and so does a check whose command runs a committed script and never names the variables, while the script reads one `dir` and one `map` and looks below each. The record of the run then says for the first where its folder lay, as `<input-root>/…`, and for the second where every one of its folders lay. Without the flag both are held. A third check does not get the folder it does not declare. Neither the output nor the record shows the root itself, and the lint has no complaint'
+  - id: "9"
+    class: host
+    tags: [mutation]
+    run: |-
+      d=$(mktemp -d "${TMPDIR:-/tmp}/sg50-muhar.XXXXXX") || exit 1; trap 'rm -rf "$d"' 0
+      cat > "$d/spec.json" <<'SPEC'
+      {"test": "sh \"$PROBE\" && go test ./runner ./needs ./rules -run '^(TestFolderInputs|TestFoldersAreMasked|TestUserHomeIsNotTakenFromHOME|TestAHomeUnderAnotherName|TestFolderNames|TestVariablesOfACheck|TestUserHomeAsksTheListOfUsers)$' -count=1 -timeout 600s",
+       "control": {"name": "a declared folder is never passed", "file": "runner/folders.go", "old": "append(out.env, name+\"=\"+value)", "new": "append(out.env, name+\"=\")"},
+       "mutations": [
+        {"name": "drop containment", "file": "runner/folders.go", "old": "return \"\", \"it is not inside the root for inputs: move it there, or name another root with --input-root\"", "new": "return at, \"\""},
+        {"name": "skip symlink resolution", "file": "runner/folders.go", "old": "\tat, err := filepath.EvalSymlinks(value)\n", "new": "\tat, err := value, error(nil)\n"},
+        {"name": "a link inside may lead out", "file": "runner/folders.go", "old": "\t\t\treturn fs.ErrInvalid\n", "new": "\t\t\treturn nil\n"},
+        {"name": "take the first of two values", "file": "runner/folders.go", "old": "\t\tif len(given) != 1 {", "new": "\t\tif len(given) == 0 {"},
+        {"name": "admit credential-shaped name", "file": "needs/needs.go", "old": "!folderRe.MatchString(name) || loginRe.MatchString(name)", "new": "!folderRe.MatchString(name)"},
+        {"name": "admit name outside the form", "file": "needs/needs.go", "old": "!folderRe.MatchString(name) || loginRe.MatchString(name)", "new": "loginRe.MatchString(name)"},
+        {"name": "accept a root that holds a home", "file": "runner/folders.go", "old": "\t\tif holdsHome(p, homes) {", "new": "\t\tif p == at && holdsHome(p, homes) {"},
+        {"name": "skip root redaction", "file": "runner/folders.go", "old": "slices.Values([]string{typed, root})", "new": "slices.Values([]string{})"},
+        {"name": "redact only the resolved root", "file": "runner/folders.go", "old": "slices.Values([]string{typed, root})", "new": "slices.Values([]string{root})"},
+        {"name": "go on when the home is not known", "file": "runner/folders.go", "old": "\tif err != nil {\n\t\treturn \"\", nil, \"it is not known where your home is, so no root is safe: \" + err.Error()\n\t}\n", "new": ""},
+        {"name": "home from HOME", "file": "runner/folders.go", "old": "\tuid := strconv.Itoa(os.Getuid())\n", "new": "\tuid := strconv.Itoa(os.Getuid())\n\tif h := os.Getenv(\"HOME\"); h != \"\" {\n\t\treturn h, nil\n\t}\n"},
+        {"name": "Go's own lookup in place of the list of users", "file": "runner/folders.go", "old": "\tuid := strconv.Itoa(os.Getuid())\n\tif runtime.GOOS == \"darwin\" {", "new": "\tuid := strconv.Itoa(os.Getuid())\n\tif runtime.GOOS != \"\" {"},
+        {"name": "drop SameFile check", "file": "runner/folders.go", "old": "up == dir || err == nil && os.SameFile(it, at)", "new": "up == dir || err == nil && os.SameFile(it, at) && false"},
+        {"name": "a map name twice", "file": "runner/folders.go", "old": "!ok || twice ||", "new": "!ok || twice && false ||"},
+        {"name": "a value for a check that does not declare it", "file": "runner/env.go", "old": "\tfor _, name := range declared {\n", "new": "\tfor _, kv := range host {\n\t\tif strings.HasPrefix(kv, needs.FolderNames) {\n\t\t\tenv = append(env, kv)\n\t\t}\n\t}\n\tfor _, name := range declared {\n"},
+        {"name": "HTML escaping in the map", "file": "runner/folders.go", "old": "enc.SetEscapeHTML(false)", "new": "enc.SetEscapeHTML(true)"},
+        {"name": "a root that cannot be masked", "file": "runner/folders.go", "old": "if len(p) < leastHidden || p != strings.Trim(string(plainJSON(p)), `\"`) {", "new": "if len(p) < leastHidden {"},
+        {"name": "lint takes any kind of folder", "file": "needs/needs.go", "old": "\t\tif !folderRe.MatchString(name) || loginRe.MatchString(name) {", "new": "\t\tif false {"}
+      ]}
+      SPEC
+      cat > "$d/probe" <<'PROBE'
+      d=$(mktemp -d) || exit 1; trap 'rm -rf "$d"' 0
+      GOWORK=off go build -o "$d/sg" . || exit 1
+      s="$d/r/docs/streams"; i="$d/a<b>&c-inputs"; mkdir -p "$d/h/.config/assay" "$s/dp/records/01" "$i/dir/sub" "$i/one" "$i/two" && echo marker > "$i/dir/marker.txt" && : > "$s/dp/records/01/import.jsonl" || exit 1
+      (umask 077; printf '%s\n' ASSAY_BLESS_LOGIN=ada:20 ASSAY_TRUSTED_LOGINS=ada:20 > "$d/h/.config/assay/roster.env")
+      echo '# Spec' > "$d/r/docs/spec.md"
+      printf '%s\n' 'schema: graph-repos-v1' 'cell: acme' 'repos:' '  app: {cell: acme, repo: acme/app}' > "$s/graph-repos.yaml"
+      printf '%s\n' --- 'stream: dp' 'title: Made up' 'serves: app' 'status: active' 'priority: P1' 'repo: acme/app' 'board: generated' --- '# Made up' '' '<!-- statusgen:briefs:begin -->' '<!-- statusgen:briefs:end -->' > "$s/dp/README.md"
+      cat > "$s/dp/brief-01-x.md" <<'B'
+      ---
+      schema: brief-v2
+      brief: acme:app:dp:01
+      title: Made up
+      authored: 2026-12-01
+      wave: 1
+      effort: S
+      gate: model
+      risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}
+      risk-why: nothing here can hurt
+      exec-tier: any
+      value: med
+      issues: []
+      depends: []
+      unblocks: []
+      outcome: none
+      sources: ["docs/spec.md"]
+      checks:
+        - {id: echo, class: host, env: "host:lab:ASSAY_INPUT_M=map", run: "printf '%s\\n' \"$ASSAY_INPUT_M\"; exit 3", expect: [{kind: exit, value: "0"}]}
+      ---
+      # Made up
+      B
+      g() { git -C "$d/r" add -A && git -C "$d/r" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -qm "$1"; }
+      git init -q -b main "$d/r" && git -C "$d/r" remote add origin https://github.com/acme/app.git && g start && echo x > "$d/r/x.txt" && g 'do it
+
+      Brief: dp/01' && git -C "$d/r" update-ref refs/remotes/origin/main HEAD || exit 1
+      run() { env HOME="$d/h" ASSAY_HOST_TARGET=lab "$d/sg" verifyrun dp/01 --dry-run --root "$d/r" "$@" > "$d/out" 2>&1; rc=$?; }
+      ASSAY_INPUT_M="{\"one\":\"$i/one\"}" run --input-root "$i"; grep -qxF '{"one":"[redacted]/one"}' "$d/out" || exit 1
+      mkdir -p "$d/a\"b-inputs/one" && ASSAY_INPUT_M="{\"one\":\"$d/a\\\\\"b-inputs/one\"}" run --input-root "$d/a\"b-inputs"; grep -q '^echo: held .* a name that cannot be masked' "$d/out"
+      PROBE
+      (cd tools/desk && GOWORK=off go build -o "$d/muhar" ./cmd/muhar) || exit 1
+      (cd statusgen && GOWORK=off go test ./runner -run '^TestUserHomeAsksTheListOfUsers$' -count=1 -v > "$d/t" 2>&1; ! grep -q -e '^--- SKIP: TestUserHomeAsksTheListOfUsers ' "$d/t") || { echo 'COULD-NOT-CHECK: this machine has no namespaces for the test of the list of users'; exit 75; }
+      (cd statusgen && ASSAY_TEST_SANDBOX=required GOWORK=off PROBE="$d/probe" "$d/muhar" -spec "$d/spec.json" -j 4 > "$d/out" 2>&1); rc=$?; grep -v -E '^ +CAUGHT ' "$d/out" | tail -n 25; exit "$rc"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^Totals: 18 caught, 0 NOT CAUGHT, 0 could-not-mutate'}
+      - {kind: exit, op: unknown, value: "75"}
+    timeout: 30m
+    text: Eighteen faults are put into the code one by one, all thirteen of Task 7 among them, and each is caught by the tests or by the small run beside them; none is missed and none could not be planted; the positive control is caught too
+  - id: "10"
+    class: host
+    tags: [flow]
+    run: d=$(mktemp -d "${TMPDIR:-/tmp}/sg50-sg.XXXXXX") && (cd statusgen && go build -o "$d/statusgen" .) && "$d/statusgen" --root . --consumers --brief statusgen/50 --delivery f10d1a53ed432cb95ba45708a700f603a3b8604f --base 0b09c0cb8ded686d792aaa1b403a082105f7699e
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: output, op: regex, value: '(?m)^summary: [1-9][0-9]* corroborated, 0 disproved'}
+    text: 'post-merge: `ASSAY_DELIVERY_SHA` is the merged delivery commit and `ASSAY_DELIVERY_BASE_SHA` its first parent. Each `consumers:` path routed to this brief is corroborated by the delivery diff; the two out-of-scope entries stay review judgments'
 ---
 
 # Brief 50 — Declared, path-checked row inputs for admitted verify rows
@@ -158,18 +718,6 @@ Default if no answer: none — blocks until answered.
 8. Document the host declaration form and the namespace in `docs/brief-rules.md` rule 45 and `spec/brief-v1.md`. Write the changelog fragment.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check:ci | `cd statusgen && go test . -run '^TestRowInputDirAdmit$' -count=1 -v > "${TMPDIR:-/tmp}/sg50-r1.out" 2>&1 && grep -q -- '--- PASS: TestRowInputDirAdmit' "${TMPDIR:-/tmp}/sg50-r1.out"` | exit 0; output contains "--- PASS: TestRowInputDirAdmit" — a host row declaring `ASSAY_INPUT_<NAME>=dir` with a value inside the root receives the resolved path; a sibling row that does not declare it receives nothing; the origin line reads `<input-root>/…`; a row declaring one `map` name and one `dir` name receives both, with one origin line each; with the root given through a symbolic link, row output printing either the given or the resolved root shows `<input-root>` |
-| 2 | check:ci +mutation | `cd statusgen && go test . -run '^TestRowInputValueRefusals$' -count=1 -v > "${TMPDIR:-/tmp}/sg50-r2.out" 2>&1 && grep -E -- '^ +--- PASS: TestRowInputValueRefusals/file-identity ' "${TMPDIR:-/tmp}/sg50-r2.out" && grep -E -- '^ +--- [A-Z]+: TestRowInputValueRefusals/case-volume ' "${TMPDIR:-/tmp}/sg50-r2.out" && grep -- '^--- PASS: TestRowInputValueRefusals ' "${TMPDIR:-/tmp}/sg50-r2.out"` | exit 0; output contains "--- PASS: TestRowInputValueRefusals/file-identity" and "--- PASS: TestRowInputValueRefusals"; the command prints go test's own result lines for the `file-identity` subtest, then the `case-volume` subtest, then the parent test, and exits non-zero when either named subtest has no result line. The `case-volume` line reads `--- PASS` on a host with a case-insensitive temporary volume and `--- SKIP` on a host with none; it is printed so the Evidence shows which, and no claim of this row rests on it — each refusal in Task 2 is could-not-run with its named note, never pass or fail, and no note holds the value or the root: empty; NUL or newline; unresolvable; a file declared `dir`; `..` escape; a symbolic link out of the root; no `--input-root`; root `/`; root equal to `HOME`; root an ancestor of `HOME`; root an ancestor of the user-database home while `HOME` points elsewhere; root reaching an ancestor of a home only through a symbolic link; the database lookup (replaced by the test) reports the uid absent while `HOME` is set and points elsewhere, so every declared path input is refused as could-not-check and none is checked against `HOME` alone; the Linux lookup run against a fake `getent` that exits 2 (uid not found), and against one printing a line whose uid field differs or whose home field is empty or relative, returns an error; a fake `getent` that prints its own environment shows only the fixed environment, whatever the parent's environment holds; a root that is the same directory as an ancestor of a home under another spelling is refused by file identity, in the `file-identity` subtest, which replaces the same-file comparison so that it reports the root and a home ancestor, under spellings `relWithin` sees as unrelated, as one file, and so runs on every host; the `case-volume` subtest repeats that case with the real comparison on a case-insensitive temporary volume where the host has one and calls `t.Skip` by name where it has none; with `HOME` unset and the database home found, a root containing that home is refused; a root form holding `"`, `\`, a control character, U+2028, U+2029 or invalid UTF-8 (each a form the map encoder does not reproduce byte for byte). A host row declaring a name with no inherited value carries the note "the row's host tag declares …", and a service row's note is unchanged |
-| 3 | check:ci +mutation | `cd statusgen && go test . -run '^TestRowInputMapShape$' -count=1 -v > "${TMPDIR:-/tmp}/sg50-r3.out" 2>&1 && grep -q -- '--- PASS: TestRowInputMapShape' "${TMPDIR:-/tmp}/sg50-r3.out"` | exit 0; output contains "--- PASS: TestRowInputMapShape" — a valid map passes re-serialised with sorted keys and resolved paths; a map whose root path holds `<`, `>` and `&` passes with those bytes unescaped, and its echo in row output shows `<input-root>`; a map whose entry holds U+2028 in a directory name below the root passes, and its echo still shows `<input-root>` before the escaped part; a non-object, a duplicate key, nine entries, a bad key, an upper-case key, a non-string value, an entry whose value is a regular file and one out-of-root entry each refuse the whole map |
-| 4 | check:ci +mutation | `cd statusgen && go test . -run '^TestRowInputNameDeny$' -count=1 -v > "${TMPDIR:-/tmp}/sg50-r4.out" 2>&1 && grep -q -- '--- PASS: TestRowInputNameDeny' "${TMPDIR:-/tmp}/sg50-r4.out"` | exit 0; output contains "--- PASS: TestRowInputNameDeny" — refused by the lint and, separately, by admission with the lint bypassed: PATH, an `LD_` name, a `GIT_` name, a `GH_` name, `DOCKER_CONFIG`, `GNUPGHOME`, `CLOUDSDK_CONFIG`, `AZURE_CONFIG_DIR`, `ASSAY_CONFIG_HOME`, an `ASSAY_TEST_` name, a `DEVENV_` name, a commit-id input, the replay input, `ASSAY_INPUT_` with an empty suffix, a credential-shaped name inside the namespace, and a name in `admittedRowPassNames`; a well-formed `ASSAY_INPUT_` name is accepted by both |
-| 5 | check:ci +mutation +dereference | `cd statusgen && go test . -run '^TestRowInputToolReads$' -count=1 -v > "${TMPDIR:-/tmp}/sg50-r5.out" 2>&1 && grep -q -- '--- PASS: TestRowInputToolReads' "${TMPDIR:-/tmp}/sg50-r5.out"` | exit 0; output contains "--- PASS: TestRowInputToolReads" — across every Go module of the repository and every tracked `*.sh` file outside `testdata/`, every Go literal, constant or prefix match covering the `ASSAY_INPUT_` namespace is on the committed list (the six prefix sites in Context facts plus the admission's own check), every list entry still matches, and no `*.sh` file names the namespace; the planted fixtures under `statusgen/testdata/rowinput/` (planned) — a literal read, a constant-named read, an unlisted prefix match and a shell read — are each flagged |
-| 6 | check:ci | `cd statusgen && go test . -run '^TestRowInputLint$' -count=1 -v > "${TMPDIR:-/tmp}/sg50-r6.out" 2>&1 && grep -q -- '--- PASS: TestRowInputLint' "${TMPDIR:-/tmp}/sg50-r6.out"` | exit 0; output contains "--- PASS: TestRowInputLint" — a well-formed host declaration lints clean; a missing kind, an unknown kind, names on a bare `host` cell, a duplicate and a `check:ci` row with a declaration are each a PROBLEM; an existing `service:` declaration lints as before |
-| 7 | check:ci | `cd statusgen && go test . -run '^TestRowInputContainerLane$' -count=1 -v > "${TMPDIR:-/tmp}/sg50-r7.out" 2>&1 && grep -q -- '--- PASS: TestRowInputContainerLane' "${TMPDIR:-/tmp}/sg50-r7.out"` | exit 0; output contains "--- PASS: TestRowInputContainerLane" — in the container-netns lane a row declaring path inputs is could-not-run with the host-only note |
-| 8 | check:ci +flow | `cd statusgen && go test . -run '^TestRowInputFlow$' -count=1 -v > "${TMPDIR:-/tmp}/sg50-r8.out" 2>&1 && grep -q -- '--- PASS: TestRowInputFlow' "${TMPDIR:-/tmp}/sg50-r8.out"` | exit 0; output contains "--- PASS: TestRowInputFlow" — verifyrun on a fixture brief whose host row runs `test -d "$ASSAY_INPUT_<NAME>/sub"`: with `--input-root` the row passes and the witness carries the origin line with `<input-root>`; without the flag the same row is could-not-run; a second host row whose command runs a committed helper script under `statusgen/testdata/rowinput/` (planned) and never names the variable, while the script reads one declared `dir` name and one declared `map` name and checks a file below the directory and a directory under each alias, passes with `--input-root` and its witness carries both origin lines; the lint, the admission and the witness agree |
-| 9 | check +mutation | `d=$(mktemp -d "${TMPDIR:-/tmp}/sg50-muhar.XXXXXX") && (cd tools/desk && GOWORK=off go build -o "$d/muhar" ./cmd/muhar) && (cd statusgen && "$d/muhar" -spec rowinput-mutations.json -j 4 > "$d/out" 2>&1); rc=$?; tail -1 "$d/out"; test "$rc" -eq 0 && grep -qE '^Totals: [1-9][0-9]* caught, 0 NOT CAUGHT, 0 could-not-mutate' "$d/out" && ! grep -qE '^Totals: [0-9] caught' "$d/out" && ! grep -qE '^Totals: 1[0-2] caught' "$d/out" && sed -nE 's/^Totals: ([0-9]+) caught, .*/caught \1/p' "$d/out"` | exit 0; output contains `0 NOT CAUGHT, 0 could-not-mutate`; the last line reads `caught <n>` with n at least 13, the count taken from muhar's `Totals: <n> caught, 0 NOT CAUGHT, 0 could-not-mutate.` line (the thirteen Task 7 mutants; the positive control is reported on its own line, not in `Totals`); the command itself exits non-zero on a `Totals` count below 13 |
-| 10 | check +flow | `test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && d=$(mktemp -d "${TMPDIR:-/tmp}/sg50-sg.XXXXXX") && (cd statusgen && go build -o "$d/statusgen" .) && "$d/statusgen" --root . --consumers --brief statusgen/50 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"` | exit 0, post-merge: `ASSAY_DELIVERY_SHA` is the merged delivery commit and `ASSAY_DELIVERY_BASE_SHA` its first parent. Each `consumers:` path routed to this brief is corroborated by the delivery diff; the two out-of-scope entries stay review judgments |
 
 Pre-mortem (what goes wrong if this ships wrong, and which row catches it):
 
@@ -200,18 +748,6 @@ Pre-mortem (what goes wrong if this ships wrong, and which row catches it):
 <!-- appended at implementation time by a NON-implementer: one row per Verify item
      (command, exit code, output line(s) or hash, date, runner). -->
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `cd statusgen && go test . -run '^TestRowInputDirAdmit$' -count=1 -v > "${TMPDIR:-/tmp}/sg50-r1.out" 2>&1 && grep -q -- '--- PASS: TestRowInputDirAdmit' "${TMPDIR:-/tmp}/sg50-r1.out"` | fail exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-20 | assay-verifier-app[bot] @ b9e66accc2de (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=0b09c0cb8ded red rc=1 · head=b9e66accc2de · delivering=f10d1a53ed43 |
-| 2 | `cd statusgen && go test . -run '^TestRowInputValueRefusals$' -count=1 -v > "${TMPDIR:-/tmp}/sg50-r2.out" 2>&1 && grep -E -- '^ +--- PASS: TestRowInputValueRefusals/file-identity ' "${TMPDIR:-/tmp}/sg50-r2.out" && grep -E -- '^ +--- [A-Z]+: TestRowInputValueRefusals/case-volume ' "${TMPDIR:-/tmp}/sg50-r2.out" && grep -- '^--- PASS: TestRowInputValueRefusals ' "${TMPDIR:-/tmp}/sg50-r2.out"` | pass exit=0 sandbox=container-netns | sha256:f06447f1ce57 | 2026-12-20 | assay-verifier-app[bot] @ b9e66accc2de (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=0b09c0cb8ded red rc=1 · head=b9e66accc2de · delivering=f10d1a53ed43 |
-| 3 | `cd statusgen && go test . -run '^TestRowInputMapShape$' -count=1 -v > "${TMPDIR:-/tmp}/sg50-r3.out" 2>&1 && grep -q -- '--- PASS: TestRowInputMapShape' "${TMPDIR:-/tmp}/sg50-r3.out"` | fail exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-20 | assay-verifier-app[bot] @ b9e66accc2de (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=0b09c0cb8ded red rc=1 · head=b9e66accc2de · delivering=f10d1a53ed43 |
-| 4 | `cd statusgen && go test . -run '^TestRowInputNameDeny$' -count=1 -v > "${TMPDIR:-/tmp}/sg50-r4.out" 2>&1 && grep -q -- '--- PASS: TestRowInputNameDeny' "${TMPDIR:-/tmp}/sg50-r4.out"` | fail exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-20 | assay-verifier-app[bot] @ b9e66accc2de (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=0b09c0cb8ded red rc=1 · head=b9e66accc2de · delivering=f10d1a53ed43 |
-| 5 | `cd statusgen && go test . -run '^TestRowInputToolReads$' -count=1 -v > "${TMPDIR:-/tmp}/sg50-r5.out" 2>&1 && grep -q -- '--- PASS: TestRowInputToolReads' "${TMPDIR:-/tmp}/sg50-r5.out"` | fail exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-20 | assay-verifier-app[bot] @ b9e66accc2de (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=0b09c0cb8ded red rc=1 · head=b9e66accc2de · delivering=f10d1a53ed43 |
-| 6 | `cd statusgen && go test . -run '^TestRowInputLint$' -count=1 -v > "${TMPDIR:-/tmp}/sg50-r6.out" 2>&1 && grep -q -- '--- PASS: TestRowInputLint' "${TMPDIR:-/tmp}/sg50-r6.out"` | fail exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-20 | assay-verifier-app[bot] @ b9e66accc2de (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=0b09c0cb8ded red rc=1 · head=b9e66accc2de · delivering=f10d1a53ed43 |
-| 7 | `cd statusgen && go test . -run '^TestRowInputContainerLane$' -count=1 -v > "${TMPDIR:-/tmp}/sg50-r7.out" 2>&1 && grep -q -- '--- PASS: TestRowInputContainerLane' "${TMPDIR:-/tmp}/sg50-r7.out"` | fail exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-20 | assay-verifier-app[bot] @ b9e66accc2de (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=0b09c0cb8ded red rc=1 · head=b9e66accc2de · delivering=f10d1a53ed43 |
-| 8 | `cd statusgen && go test . -run '^TestRowInputFlow$' -count=1 -v > "${TMPDIR:-/tmp}/sg50-r8.out" 2>&1 && grep -q -- '--- PASS: TestRowInputFlow' "${TMPDIR:-/tmp}/sg50-r8.out"` | fail exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-20 | assay-verifier-app[bot] @ b9e66accc2de (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=0b09c0cb8ded red rc=1 · head=b9e66accc2de · delivering=f10d1a53ed43 |
-| 9 | `d=$(mktemp -d "${TMPDIR:-/tmp}/sg50-muhar.XXXXXX") && (cd tools/desk && GOWORK=off go build -o "$d/muhar" ./cmd/muhar) && (cd statusgen && "$d/muhar" -spec rowinput-mutations.json -j 4 > "$d/out" 2>&1); rc=$?; tail -1 "$d/out"; test "$rc" -eq 0 && grep -qE '^Totals: [1-9][0-9]* caught, 0 NOT CAUGHT, 0 could-not-mutate' "$d/out" && ! grep -qE '^Totals: [0-9] caught' "$d/out" && ! grep -qE '^Totals: 1[0-2] caught' "$d/out" && sed -nE 's/^Totals: ([0-9]+) caught, .*/caught \1/p' "$d/out"` | fail exit=1 sandbox=container-netns | sha256:56791ceb0343 | 2026-12-20 | assay-verifier-app[bot] @ b9e66accc2de (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=0b09c0cb8ded red rc=1 · head=b9e66accc2de · delivering=f10d1a53ed43 |
-| 10 | `test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && d=$(mktemp -d "${TMPDIR:-/tmp}/sg50-sg.XXXXXX") && (cd statusgen && go build -o "$d/statusgen" .) && "$d/statusgen" --root . --consumers --brief statusgen/50 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"` | pass exit=0 sandbox=container-netns | sha256:7afab7edfb69 | 2026-12-20 | assay-verifier-app[bot] @ b9e66accc2de (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=0b09c0cb8ded red rc=2 · head=b9e66accc2de · delivering=f10d1a53ed43 |
 Tree-Digest: sha256:6a21967245daaf18173c1e30414081ee76e927835a6e3fc1de5c639ff3913786
 Container-Image: sha256:41fdda8a038ceed37bcc8344ffc3b9c08b66e803d7527a3faa77ec69e1f44ae5
 Module-Cache: sha256:fa061f93bab3c7bbb108068bea51d4d8e3eb51221990e012a2593ed34fe6c7ff

@@ -29,6 +29,66 @@ consumers:
   - "docs/adopting-assay.md: follow-up windows-port/05 (the adopter doc lifts the documented-workaround rows verbatim)"
 version: 1
 id: 0c9a65ac-9746-43f5-b181-e201e2069476
+files:
+    - docs/streams/windows-port/portability-audit.md
+checks:
+  - id: "1"
+    class: host
+    run: test -f docs/streams/windows-port/portability-audit.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: host
+    run: grep -cF -e 'works' -e 'needs-port' -e 'documented-workaround' -e 'out-of-scope' docs/streams/windows-port/portability-audit.md
+    expect:
+      - {kind: stdout, op: contains, value: '>= 6'}
+    text: |-
+      The four disposition tokens are all used:
+      at least six disposition mentions across the table (each of the six surface classes carries one)
+  - id: "3"
+    class: host
+    run: grep -q 'inject-resident-rules.sh' docs/streams/windows-port/portability-audit.md && head -1 plugins/assay/hooks/inject-resident-rules.sh | grep -qF '#!/bin/bash' && grep -qF 'bash \"' plugins/assay/hooks/hooks.json
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      **Dereferencing — the audit's hook fact is TRUE against the tree** (not just asserted):
+      the doc names the hook, and the hook really is `#!/bin/bash` invoked via a `bash \"…"` command string (the JSON source carries the quote backslash-escaped, so the fixed-string needle is `bash \"`)
+  - id: "4"
+    class: host
+    run: grep -q 'rosterconfig' docs/streams/windows-port/portability-audit.md && grep -qF '.config/assay' tools/desk/internal/deskkit/rosterconfig.go
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      **Dereferencing — the config-home fact is TRUE**:
+      the doc cites the const, and the const really carries `~/.config/assay`
+  - id: "5"
+    class: host
+    run: grep -q 'pre-push' docs/streams/windows-port/portability-audit.md && grep -qF '/opt/desk-tools/bin/deskpushguard' tools/desk/hooks/pre-push
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: '**Dereferencing — the push-guard shim fact is TRUE**:'
+  - id: "6"
+    class: host
+    run: grep -cE -e 'windows-port/0[1-5]' -e 'follow-up' docs/streams/windows-port/portability-audit.md
+    expect:
+      - {kind: stdout, op: contains, value: '>= 6'}
+    text: |-
+      Every triage row names an owning brief or issue:
+      each disposition points somewhere it is owned
+  - id: "7"
+    class: host
+    run: grep -qiF -e 'winsock' -e 'registry hive' docs/streams/windows-port/portability-audit.md
+    expect:
+      - {kind: exit, op: ==, value: "1"}
+    text: '**Positive control** — a fabricated surface is NOT in the audit:'
+  - id: "8"
+    class: host
+    run: statusgen --root . --consumers windows-port/02
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      **Consumers routing corroborated by the diff** (run on the implementer's branch):
+      the `consumers:` claim (the audit doc is created here) is proved by the branch diff
 ---
 
 # Brief 02 — Portability audit: enumerate + triage the shell-assuming surfaces
@@ -107,32 +167,12 @@ facts:
 
 ## Verify (executable — no prose-only DoD items)
 
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `test -f docs/streams/windows-port/portability-audit.md; echo $?` | `0` |
-| 2 | The four disposition tokens are all used: `grep -cF -e 'works' -e 'needs-port' -e 'documented-workaround' -e 'out-of-scope' docs/streams/windows-port/portability-audit.md` | `>= 6` — at least six disposition mentions across the table (each of the six surface classes carries one) |
-| 3 | **Dereferencing — the audit's hook fact is TRUE against the tree** (not just asserted): `grep -q 'inject-resident-rules.sh' docs/streams/windows-port/portability-audit.md && head -1 plugins/assay/hooks/inject-resident-rules.sh \| grep -qF '#!/bin/bash' && grep -qF 'bash \"' plugins/assay/hooks/hooks.json; echo $?` | `0` — the doc names the hook, and the hook really is `#!/bin/bash` invoked via a `bash \"…"` command string (the JSON source carries the quote backslash-escaped, so the fixed-string needle is `bash \"`) |
-| 4 | **Dereferencing — the config-home fact is TRUE**: `grep -q 'rosterconfig' docs/streams/windows-port/portability-audit.md && grep -qF '.config/assay' tools/desk/internal/deskkit/rosterconfig.go; echo $?` | `0` — the doc cites the const, and the const really carries `~/.config/assay` |
-| 5 | **Dereferencing — the push-guard shim fact is TRUE**: `grep -q 'pre-push' docs/streams/windows-port/portability-audit.md && grep -qF '/opt/desk-tools/bin/deskpushguard' tools/desk/hooks/pre-push; echo $?` | `0` |
-| 6 | Every triage row names an owning brief or issue: `grep -cE -e 'windows-port/0[1-5]' -e 'follow-up' docs/streams/windows-port/portability-audit.md` | `>= 6` — each disposition points somewhere it is owned |
-| 7 | **Positive control** — a fabricated surface is NOT in the audit: `grep -qiF -e 'winsock' -e 'registry hive' docs/streams/windows-port/portability-audit.md; echo $?` | `1` |
-| 8 | **Consumers routing corroborated by the diff** (run on the implementer's branch): `statusgen --root . --consumers windows-port/02; echo $?` | `0` — the `consumers:` claim (the audit doc is created here) is proved by the branch diff |
 
 ## Evidence
 <!-- appended at implementation time: one row per Verify item —
      (command, exit code, output line(s) or hash, date, runner).
      "verified" requires a non-implementer. -->
 
-| # | Command | Exit | Output | Date | Runner |
-|---|---------|------|--------|------|--------|
-| 1 | `test -f docs/streams/windows-port/portability-audit.md; echo $?` | 0 | `0` | 2026-09-02 | implementer |
-| 2 | `grep -cF -e 'works' -e 'needs-port' -e 'documented-workaround' -e 'out-of-scope' docs/streams/windows-port/portability-audit.md` | 0 | `17` | 2026-09-02 | implementer |
-| 3 | `grep -q 'inject-resident-rules.sh' docs/streams/windows-port/portability-audit.md && head -1 plugins/assay/hooks/inject-resident-rules.sh \| grep -qF '#!/bin/bash' && grep -qF 'bash \"' plugins/assay/hooks/hooks.json; echo $?` | 0 | `0` | 2026-09-02 | implementer |
-| 4 | `grep -q 'rosterconfig' docs/streams/windows-port/portability-audit.md && grep -qF '.config/assay' tools/desk/internal/deskkit/rosterconfig.go; echo $?` | 0 | `0` | 2026-09-02 | implementer |
-| 5 | `grep -q 'pre-push' docs/streams/windows-port/portability-audit.md && grep -qF '/opt/desk-tools/bin/deskpushguard' tools/desk/hooks/pre-push; echo $?` | 0 | `0` | 2026-09-02 | implementer |
-| 6 | `grep -cE -e 'windows-port/0[1-5]' -e 'follow-up' docs/streams/windows-port/portability-audit.md` | 0 | `21` | 2026-09-02 | implementer |
-| 7 | `grep -qiF -e 'winsock' -e 'registry hive' docs/streams/windows-port/portability-audit.md; echo $?` | 1 | `1` | 2026-09-02 | implementer |
-| 8 | `statusgen --root . --consumers windows-port/02; echo $?` | 0 | `summary: 0 corroborated, 0 disproved, 4 unchecked` — all four consumer claims report UNCHECKED, not corroborated: `statusgen`'s corroboration checks whether *this branch's diff* freshly introduced the `consumers:` claim line itself, and this brief's frontmatter (including its `consumers:` block) was authored on 2026-09-01 before this implementation branch existed, so the tool has no basis to treat this branch as the origin of the claim — reviewer judgment call per the row's own Expect note. Exit code matches Expect (`0`) regardless. | 2026-09-02 | implementer |
 
 **Note on row 3 (Verify-pattern correction, applied at re-review):** as first recorded, row 3's
 third clause used the needle `grep -qF 'bash "'` (space then quote). That needle was written
@@ -150,16 +190,6 @@ only this brief's Verify/Evidence rows, keeping the deliverable a documentary on
 
 Runner != implementer. Offline on darwin (KUBECONFIG=/dev/null). gate: model, risk {all no}, irreversible: no. PR #323 (three documentation files, no code/config).
 
-| # | Command | Exit | Key output | Date | Runner |
-|---|---------|------|-----------|------|--------|
-| 1 | test -f docs/streams/windows-port/portability-audit.md | 0 | present (git-tracked) | 2026-09-04 | opus-4.8[1m]-verifier |
-| 2 | grep -cF works needs-port documented-workaround out-of-scope audit.md | 0 | count 17 (>=6) | 2026-09-04 | opus-4.8[1m]-verifier |
-| 3 | doc names hook + hook is bash + hooks.json carries bash | 0 | matches | 2026-09-04 | opus-4.8[1m]-verifier |
-| 4 | doc cites rosterconfig + rosterconfig.go carries .config/assay | 0 | matches | 2026-09-04 | opus-4.8[1m]-verifier |
-| 5 | doc names pre-push + pre-push carries deskpushguard | 0 | matches | 2026-09-04 | opus-4.8[1m]-verifier |
-| 6 | grep -cE 'windows-port/0[1-5]' follow-up audit.md | 0 | count 21 (>=6) | 2026-09-04 | opus-4.8[1m]-verifier |
-| 7 | positive control: winsock/registry-hive NOT present | 1 | correctly absent | 2026-09-04 | opus-4.8[1m]-verifier |
-| 8 | statusgen --root . --consumers windows-port/02 | 0 | nothing to corroborate at merged head (vacuous by design); exit matches Expect | 2026-09-04 | opus-4.8[1m]-verifier |
 
 **VERIFY: PASS** — all 8 rows observed on merged main match Expect (incl. the positive control and the dereferencing rows 3-5 proving the audit's hook/config-home/push-guard facts hold against the live tree). No row required Windows or live infra.
 
