@@ -19,7 +19,7 @@ import (
 )
 
 // tmuxFlagInText is a -t inside a longer piece of text: a command line for a person or a shell.
-var tmuxFlagInText = regexp.MustCompile(`(^|\s)-[adkP]*t(\s|%|=|$)`)
+var tmuxFlagInText = regexp.MustCompile(`(^|\s)-[adkpP]*t(\s|%|=|$)`)
 
 // looseTmuxTargets lists the places of a Go source that hand tmux a -t whose value is not built by
 // tmuxTarget or tmuxWindowTarget. The id tmux itself gave a window (a receipt's Surface, the comms
@@ -107,7 +107,7 @@ func looseTmuxTargets(name, src string) ([]string, error) {
 
 // A target in a script is exact when it starts with "=", or is one of tmux's own ids.
 var (
-	scriptTarget = regexp.MustCompile(`(?i)tmux.*?\s(?:-[adkP]*t|detach-client.*?-s)(?:\s+|["'])(\S+)`)
+	scriptTarget = regexp.MustCompile(`(?i)tmux.*?\s(?:-[adkpP]*t|detach-client.*?-s)(?:\s+|["'])(\S+)`)
 	exactTarget  = regexp.MustCompile(`^["']?(=[^:]+:|[@%][0-9])`)
 )
 
@@ -146,6 +146,9 @@ func TestTmuxTargetsAreExact(t *testing.T) {
 		`run("tmux attach -t " + quote(s))`:                                       1,
 		`exec.Command("tmux", "new-window", "-dt", s)`:                            1,
 		`exec.Command("tmux", "new-window", "-dt", tmuxTarget(s))`:                0,
+		`exec.Command("tmux", "capture-pane", "-pt", s)`:                          1,
+		`run("tmux capture-pane -pt " + quote(s))`:                                1,
+		`exec.Command("tmux", "capture-pane", "-pt", tmuxTarget(s))`:              0,
 		`exec.Command("tmux", "a", "-t", tmuxTarget(s), "b", "-t", other(s))`:     1,
 		`exec.Command("tmux", "has-session", "-t", s); run("x", tmuxTarget(s))`:   1,
 		`if ok { run("tmux attach -t "+s) } else { run("tmux ", tmuxTarget(s)) }`: 1,
@@ -159,7 +162,7 @@ func TestTmuxTargetsAreExact(t *testing.T) {
 		`tmux kill-session -t "=$name:"`: 0, `"$REAL_TMUX" -L "$S" send-keys -t "=$1:" Enter`: 0, `tmux kill-window -t @7`: 0,
 		`tmux detach-client -s "=$s:"`: 0, `tmux new-session -d -s "$name"`: 0,
 		`tmux kill-session -t "$name"`: 1, `"$REAL_TMUX" -L "$S" send-keys -t "$1" Enter`: 1, `tmux has-session -t "=$name"`: 1,
-		`tmux kill-session -t"$s"`: 1, `tmux kill-session -t"=$s:"`: 0, `tmux new-window -dt "$s"`: 1,
+		`tmux kill-session -t"$s"`: 1, `tmux kill-session -t"=$s:"`: 0, `tmux new-window -dt "$s"`: 1, `tmux capture-pane -pt "$s"`: 1,
 		`tmux detach-client -s "$s"`: 1, `x -t "=$a:"; tmux list-panes -t $b`: 1,
 	} {
 		if got := looseScriptTargets("planted.sh", src); len(got) != want {
