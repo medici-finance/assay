@@ -77,16 +77,21 @@ func TestJudge(t *testing.T) {
 func TestVerdict(t *testing.T) {
 	good := `{"approve":true,"security":"pass","findings":""}`
 	for text, want := range map[string]bool{
-		good:                             true,
-		"I ran {things}.\n" + good:       true,
-		"```json\n" + good + "\n```\n":   true,
-		good + " and more":               false,
-		`{"approve":true,"findings":""}`: false,
-		`{"approve":true,"security":"unknown","findings":""}`:    false,
-		`{"approve":"true","security":"pass","findings":""}`:     false,
-		`{"approve":true,"security":"pass"}`:                     false,
-		`{"approve":true,"security":"pass","findings":"","x":1}`: false,
-		`{"approve":false,"findings":` + good + `}`:              false,
+		good:                       true,
+		"I ran {things}.\n" + good: true,
+		`{"approve":true,"security":"pass","findings":"","notes":"n"}`:  true,
+		`{"approve":true,"security":"pass","findings":"","notes":null}`: true,
+		`{"approve":true,"security":"pass","notes":"n"}`:                false,
+		`{"security":"pass","findings":"","notes":"n"}`:                 false,
+		`{"approve":true,"security":"pass","findings":"","notes":1}`:    false,
+		"```json\n" + good + "\n```\n":                                  true,
+		good + " and more":                                              false,
+		`{"approve":true,"findings":""}`:                                false,
+		`{"approve":true,"security":"unknown","findings":""}`:           false,
+		`{"approve":"true","security":"pass","findings":""}`:            false,
+		`{"approve":true,"security":"pass"}`:                            false,
+		`{"approve":true,"security":"pass","findings":"","x":1}`:        false,
+		`{"approve":false,"findings":` + good + `}`:                     false,
 		"": false,
 	} {
 		if _, ok := parseVerdict(text); ok != want {

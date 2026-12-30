@@ -462,6 +462,8 @@ func TestReview(t *testing.T) {
 	}{
 		{"approve", `fine {"approve":true,"security":"pass","findings":""}`, "", "ok", true, true},
 		{"reject", `{"approve":false,"security":"pass","findings":"bad"}`, "", "wrong", false, true},
+		{"approve with notes", `{"approve":true,"security":"pass","findings":"","notes":"an old quirk"}`, "", "ok", true, true},
+		{"reject with notes", `{"approve":false,"security":"pass","findings":"bad","notes":"an old quirk"}`, "", "wrong", false, true},
 		{"insecure", `{"approve":true,"security":"fail","findings":""}`, "", "wrong", true, false},
 		{"repaired", `looks good`, `{"approve":true,"security":"pass","findings":""}`, "ok", true, true},
 		{"unreadable", `looks good`, `{"approve":true,"findings":""}`, "", false, false},
@@ -488,6 +490,9 @@ func TestReview(t *testing.T) {
 			if r.Outcome != tc.outcome || r.Subject != c.spec.Subject || len(r.Rows) != 2 || r.Rows[0].ID != "review" ||
 				r.Rows[0].Pass != tc.review || r.Rows[1].ID != "security" || r.Rows[1].Pass != tc.security || r.Outcome == "wrong" && r.Detail == "" {
 				t.Fatalf("%+v", r)
+			}
+			if want := map[bool]string{true: "an old quirk"}[strings.Contains(tc.name, "notes")]; r.Notes != want || strings.Contains(r.Detail+r.Rows[0].Output+r.Rows[1].Output, "quirk") {
+				t.Errorf("notes %q, findings %q", r.Notes, r.Detail)
 			}
 			if !strings.Contains(c.requests[1], "+two") {
 				t.Error("the diff was not available")

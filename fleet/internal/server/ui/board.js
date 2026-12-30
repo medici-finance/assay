@@ -137,6 +137,10 @@ function loginWords(l, now, clock) {
 // Work that is on main already is asked about only when its checks have passed there. A job that lacks only checks which the forge requires is
 // shown to the owner once it has waited long: such a check may never start.
 const stageOf = (j, control) => j.built && j.state === 'ready' && j.verdict !== 'pass' ? 'ready' : j.state === 'ready' && j.approved_sha !== j.head_sha && !(control.merge_mode === 'auto' && j.gate === 'model') ? 'approval' : j.overdue ? 'overdue' : j.state;
+// A job by its number, which the commands of the fleet want, or by anything else that is known of it.
+const matches = (j, q) => [j.key, j.title, 'job ' + j.id, j.pr ? '#' + j.pr : '', j.head_sha, j.landed_sha, j.reason].some(v => v && String(v).toLowerCase().includes(q));
+// What the last review told the owner though it is no reason to reject.
+const notesOf = d => { const l = d && d.evidence ? d.evidence.filter(e => e.kind === 'review') : [], last = l.length ? l[l.length - 1].attempt_id : 0, n = l.find(e => e.attempt_id === last && e.row_id === 'notes'); return n ? n.output : ''; };
 const short = sha => (sha || '').slice(0, 7);
 const isReal = j => j.data_class === 'real';
 
@@ -191,7 +195,7 @@ function loginLimit(pool, workers) {
   return n === 0 ? 'No Codex login can be used, so no build or review starts, whatever this number is.'
     : 'With ' + n + ' Codex login' + (n === 1 ? '' : 's') + ', ' + (n === 1 ? 'only one build or review runs' : 'at most ' + n + ' builds and reviews run') + ' at once, whatever this number is. More workers only run checks.';
 }
-if (typeof module !== 'undefined' && module.exports) { module.exports = {inShort, decodeRecording, detailAt, momentsOf, stageOf, span, askStop, STOP, LOGIN, loginWords, loginLimit}; return; }
+if (typeof module !== 'undefined' && module.exports) { module.exports = {inShort, decodeRecording, detailAt, momentsOf, stageOf, span, askStop, STOP, LOGIN, loginWords, loginLimit, matches, notesOf}; return; }
 
 // ---------- sources ----------
 
@@ -561,7 +565,7 @@ function drawNeeds(st) {
     return e;
   }, (e, {j, stage}) => {
     const [kind, title, why, sha] = e.firstChild.children;
-    put(kind, STAGE[stage] + ' · ' + j.key + ' · ' + ago(j.updated_at, st.now) + (tagFor(j) ? ' · ' + tagFor(j) : ''));
+    put(kind, STAGE[stage] + ' · Job ' + j.id + ' · ' + j.key + ' · ' + ago(j.updated_at, st.now) + (tagFor(j) ? ' · ' + tagFor(j) : ''));
     put(title, j.title || j.key); put(why, whyNeeds(j, stage, st));
     put(sha, j.head_sha ? (j.built ? 'Checked on commit: ' : 'Commit: ') + j.head_sha + (j.pr ? ' · pull request ' + j.pr : '') : 'No commit yet: it starts building when you let it go on.');
     e.acts.update(j, stage);
@@ -679,7 +683,7 @@ function drawJobs(st) {
   st.jobs.forEach((j, i) => {
     const x = st.stages[i], group = {you: ['approval', 'overdue', 'held', 'failed'], active: ['building', 'publishing', 'reviewing', 'ready', 'landing']}[f];
     if (f && (group ? !group.includes(x) : f !== x)) return;
-    if (q && ![j.key, j.title, j.pr ? '#' + j.pr : '', j.head_sha, j.landed_sha, j.reason].some(v => v && String(v).toLowerCase().includes(q))) return;
+    if (q && !matches(j, q)) return;
     hits.push({j, x});
   });
   const total = Object.values(st.counts).reduce((a, b) => a + b, 0);
@@ -691,7 +695,7 @@ function drawJobs(st) {
   }, (e, {j, x}) => {
     const [stage, name, extra, when] = e.firstChild.children;
     put(stage, STAGE[x]); attr(stage, 'data-tone', tone(x));
-    put(name.firstChild, j.title || j.key); put(name.lastChild, j.key + (j.pr ? ' · pull request ' + j.pr : '') + (tagFor(j) ? ' · ' + tagFor(j) : ''));
+    put(name.firstChild, j.title || j.key); put(name.lastChild, 'Job ' + j.id + ' · ' + j.key + (j.pr ? ' · pull request ' + j.pr : '') + (tagFor(j) ? ' · ' + tagFor(j) : ''));
     const bits = []; if (j.tries) bits.push('sent back ' + (j.tries === 1 ? 'once' : j.tries + ' times')); if (j.losses) bits.push(plural(j.losses, 'worker') + ' lost');
     put(extra, bits.join(', ')); put(when, ago(j.done_at || j.updated_at, st.now));
     attr(e.firstChild, 'aria-current', j.id === openJob ? 'true' : null);
@@ -740,11 +744,12 @@ function drawDetail() {
   const repo = d && (d.repo || d.job && d.job.repo), page = st.forge && /^https?:\/\//.test(st.forge.page) ? st.forge.page : 'https://github.com/' + repo + '/pull/', real = isReal(j) && /^[\w.-]+(\/[\w.-]+)+$/.test(repo || '');
   const fact = (k, v, mono) => v ? h('div', {}, h('dt', {}, k), h('dd', {class: mono ? 'mono' : null}, v)) : null;
   const out = [
-    h('p', {class: 'stage-line'}, h('span', {class: 'stage', 'data-tone': tone(stage)}, STAGE[stage])),
+    h('p', {class: 'stage-line'}, h('span', {class: 'stage', 'data-tone': tone(stage)}, STAGE[stage]), ' Job ' + j.id),
   ];
   const why = ['approval', 'overdue', 'held', 'failed'].includes(stage) ? whyNeeds(j, stage, st) : inShort(j.reason);
   if (why) out.push(h('p', {class: 'why'}, why));
   if (j.reason && (/\n/.test(j.reason.trim()) || j.reason.length > 220)) out.push(fold('why', 'The full text, with commands and output', h('pre', {tabindex: 0}, j.reason.trim())));
+  if (notesOf(d)) out.push(h('h3', {}, 'Notes of the review'), h('p', {class: 'note'}, 'The reviewer did not take these as reasons to send the work back.'), h('pre', {tabindex: 0}, notesOf(d)));
   detailActs = buttons(); detailActs.update(j, stage); out.push(detailActs);
   if (!source.live) out.push(h('p', {class: 'note'}, RECORDED_WHY));
   out.push(h('dl', {class: 'facts'}, fact('Job', j.key), tagFor(j, true) ? fact('Kind', tagFor(j, true)) : null,
@@ -804,7 +809,7 @@ function evidence(d, fold, repo) {
     return h('div', {class: 'run'}, h('p', {}, h('b', {}, e.kind === 'review' ? 'Review' : 'Checks'), ' ', bad ? (e.kind === 'review' ? 'sent it back' : bad + ' of ' + rows.length + ' did not pass') : e.kind === 'review' ? 'passed' : 'all ' + rows.length + ' passed', left > 0 ? ', ' + left + ' more left to the owner' : '', ''), h('p', {class: 'mono sha'}, 'Commit: ', commitLink(e.commit_sha, repo)),
       c ? h('p', {class: 'note'}, 'This is the job’s work already joined with main at commit ' + short(c.parent_sha) + '.' + (later ? ' Main moved on afterwards, so it was joined and checked again.' : '')) : null,
       ...rows.map(r => {
-        const head = [h('span', {class: 'mark ' + (r.pass ? 'ok' : 'bad')}, r.pass ? 'Passed' : r.unknown ? 'No answer' : 'Failed'), ' ', h('b', {}, r.row_id), ' ', e.kind === 'check' ? 'exit code ' + r.exit_code : ''];
+        const head = [r.row_id === 'notes' && e.kind === 'review' ? null : h('span', {class: 'mark ' + (r.pass ? 'ok' : 'bad')}, r.pass ? 'Passed' : r.unknown ? 'No answer' : 'Failed'), ' ', h('b', {}, r.row_id), ' ', e.kind === 'check' ? 'exit code ' + r.exit_code : ''];
         return fold(r.attempt_id + ':' + r.row_id, h('span', {}, ...head), r.command ? h('pre', {tabindex: 0}, '$ ' + r.command) : null, h('pre', {tabindex: 0}, r.output || '(no output)'), !source.live ? h('p', {class: 'note'}, 'The recording keeps only the end of long output.') : null);
       }));
   });

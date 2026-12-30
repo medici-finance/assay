@@ -113,6 +113,10 @@ test fails for a route that is not in its list. Adding one: a line there and a l
   the tree is left clean and the builder is told which commit to read. A build that comes to nothing keeps what was said before it in the feedback.
 * `publishing`: branch push and pull request are outbox effects.
 * `reviewing`: one `review` attempt, a different pod and role from the build, bound to the head commit. Verdict approve/reject.
+  It rejects for what the brief asks and the change does not do right, for what the change breaks or makes less secure, and for a check that passes by something else than the work.
+  Whatever else it sees goes into its notes: they are a row of the evidence (`notes`) and part of what the owner reads before approving. They never block, and the builder does not get them.
+  A review is told what the last ones of this job sent back (at most 12000 characters, the oldest go first), so that it sees to that first and does not go deeper each time: what is new in code
+  that did not change since then blocks only if it is serious. With it come the commit of the last one, if this controller has it, and the builder's answer, marked as the claim of the one who is judged.
 * `ready`: first the checks that the forge itself requires must have passed (`internal/control/required.go`); until then the job is not in the line. Then in the merge train. The controller makes a candidate commit: merge of current main (or the previous candidate) and the
   head. One `check` attempt runs the frozen checks on that candidate, with no model access.
 * `landing`: the `land` effect moves main from the candidate's parent to the candidate (compare and swap).

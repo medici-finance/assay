@@ -103,6 +103,17 @@ test('work that is on main already is asked about only once its checks passed th
   for (const verdict of [undefined, '', 'fail']) assert.equal(board.stageOf({...j, verdict}, ask), 'ready');
   assert.equal(board.stageOf({...j, verdict: 'pass'}, ask), 'approval');
 });
+test('a job is found by its number', () => {
+  const j = {id: 182, key: 's/01', title: 'A title', pr: 9, head_sha: 'abc', reason: ''};
+  for (const q of ['182', 'job 182', 's/01', '#9', 'abc']) assert.ok(board.matches(j, q), q);
+  assert.ok(!board.matches(j, '183')); assert.ok(!board.matches({...j, pr: 0}, '#'));
+});
+test('the owner reads the notes of the last review only', () => {
+  const row = (attempt_id, row_id, output, kind = 'review') => ({attempt_id, row_id, output, kind});
+  assert.equal(board.notesOf({evidence: [row(1, 'review', 'x'), row(1, 'notes', 'old'), row(2, 'review', 'x'), row(2, 'notes', 'new'), row(3, 'notes', 'a check', 'check')]}), 'new');
+  assert.equal(board.notesOf({evidence: [row(1, 'notes', 'old'), row(2, 'review', 'x')]}), '');
+  assert.equal(board.notesOf(null), ''); assert.equal(board.notesOf({evidence: []}), '');
+});
 test('a long reason is told in short', () => {
   const row = (id, tool) => `\ncheck ${id}: (cd x && ${tool} test)\nexit 127\nbash: line 1: ${tool}: command not found\n[fleet: no verdict: the shell could not run the command (exit 127): bash: line 1: ${tool}: command not found]\n`;
   const no = 'its checks could not run on main\n';

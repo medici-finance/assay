@@ -63,6 +63,11 @@ const SIZES = [[360, 740], [720, 1000], [1400, 900]];
   await p.fill('#max_workers', '12'); await wait(1300); ok('typing in settings survives a refresh', await p.inputValue('#max_workers') === '12');
   await p.click('#save'); await wait(300); ok('settings send only what changed', calls.some(([u, b]) => u === '/api/settings' && JSON.stringify(b) === '{"max_workers":12}'));
   await p.locator('.job-list button').first().click(); await wait(300); await p.screenshot({path: path.join(out, 'live-detail.png')});
+  { const said = await p.textContent('#detail-body'), n = (await p.locator('.job-list button .k').first().textContent()).match(/^Job (\d+) · /);
+    ok('a job shows its number in the list and on its page', !!n && said.includes('Job ' + n[1]));
+    await p.fill('#q', 'job 7'); await wait(200); ok('and is found by it', /^Job 7\d* · /.test(await p.locator('.job-list button .k').first().textContent())); await p.fill('#q', ''); await wait(200);
+    await p.selectOption('#stage', 'done'); await wait(200); await p.locator('.job-list button').first().click(); await wait(300);
+    ok('the page shows the notes of the review', /Notes of the review.*old quirk/s.test(await p.textContent('#detail-body'))); await p.screenshot({path: path.join(out, 'live-notes.png')}); await p.selectOption('#stage', ''); await wait(200); }
   ok('job text stays text', await p.evaluate(() => !document.querySelector('main img, .detail img, .detail script')));
   await p.keyboard.press('Escape'); ok('Escape closes the job', await p.locator('#detail').isHidden());
   await p.click('#stop-btn'); await wait(3400); ok('an unconfirmed stop lapses', !calls.some(([u]) => u === '/api/stop') && (await p.textContent('#stop-btn')) === 'Stop everything');

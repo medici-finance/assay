@@ -28,14 +28,24 @@ type Spec struct {
 	Checkpoint bool    `json:"checkpoint,omitempty"`  // Subject is a saved checkpoint on top of Base
 	Earlier    string  `json:"earlier,omitempty"`     // build: the commit that Feedback is about, one commit on a main of that time
 	EarlierRef string  `json:"earlier_ref,omitempty"` // ref that serves Earlier
-	Carried    bool    `json:"-"`                     // the worker's own note: the change of Earlier is in the working tree
-	ModelToken string  `json:"model_token,omitempty"` // good for /model/ only: what an outside agent may be given
-	Login      string  `json:"login,omitempty"`       // build and review: the subscription's token for Claude Code
-	BudgetUSD  float64 `json:"budget_usd,omitempty"`  // with Login: what is left of today's budget
-	Codex      string  `json:"codex,omitempty"`       // build and review: the auth.json of a login for Codex, which this attempt alone has
-	LeaseSecs  int     `json:"lease_seconds"`
-	LimitSecs  int     `json:"limit_seconds"`
-	Old        *Old    `json:"old,omitempty"` // check: how to run the same rows without the change, and with the scripts as they were
+	// review: what earlier reviews of this job sent back, oldest first. All three come from workers, so they are data and no instructions.
+	Rejected   []Rejection `json:"rejected,omitempty"`
+	SeenRef    string      `json:"seen_ref,omitempty"`    // with Rejected: ref that serves the commit of the last one, "" if it is not there any more
+	Claim      string      `json:"claim,omitempty"`       // with Rejected: what the builder of Subject says about its work
+	Carried    bool        `json:"-"`                     // the worker's own note: the change of Earlier is in the working tree
+	ModelToken string      `json:"model_token,omitempty"` // good for /model/ only: what an outside agent may be given
+	Login      string      `json:"login,omitempty"`       // build and review: the subscription's token for Claude Code
+	BudgetUSD  float64     `json:"budget_usd,omitempty"`  // with Login: what is left of today's budget
+	Codex      string      `json:"codex,omitempty"`       // build and review: the auth.json of a login for Codex, which this attempt alone has
+	LeaseSecs  int         `json:"lease_seconds"`
+	LimitSecs  int         `json:"limit_seconds"`
+	Old        *Old        `json:"old,omitempty"` // check: how to run the same rows without the change, and with the scripts as they were
+}
+
+// Rejection is what one review said about a commit that it sent back.
+type Rejection struct {
+	Commit   string `json:"commit"`
+	Findings string `json:"findings"`
 }
 
 // Old says what a change is measured against: the commit it stands on, and which of its files may decide what a check says.
@@ -59,15 +69,15 @@ type RowResult struct {
 
 // Result ends an attempt.
 type Result struct {
-	Outcome string      `json:"outcome"` // ok or wrong. A worker that cannot tell exits without a result and is replaced.
-	Detail  string      `json:"detail"`
+	Outcome string      `json:"outcome"`           // ok or wrong. A worker that cannot tell exits without a result and is replaced.
+	Detail  string      `json:"detail"`            // build that is ok: the builder's own words
 	Head    string      `json:"head,omitempty"`    // build: new head commit
 	Bundle  []byte      `json:"bundle,omitempty"`  // build: git bundle Base..Head (ref refs/heads/result)
 	Subject string      `json:"subject,omitempty"` // review/check: commit actually examined
 	Rows    []RowResult `json:"rows,omitempty"`
 	Look    string      `json:"look,omitempty"`  // check: every row passed, but a person must look first, and why
 	Idle    []string    `json:"idle,omitempty"`  // check: those that pass without the change too
-	Notes   string      `json:"notes,omitempty"` // check: what no check notices or nobody could try, for whoever reviews the job next
+	Notes   string      `json:"notes,omitempty"` // check: what no check notices or nobody could try, for whoever reviews the job next. review: what is no reason to reject, for the owner
 }
 
 // Usage is what one run of Claude Code on a subscription used, by its own account and at list prices, or one run of Codex, which knows no price.
