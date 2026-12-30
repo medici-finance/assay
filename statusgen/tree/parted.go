@@ -1,7 +1,6 @@
 package tree
 
 import (
-	"cmp"
 	"container/heap"
 	"encoding/hex"
 	"errors"
@@ -10,9 +9,9 @@ import (
 	"sync"
 )
 
-// parting tells at which one commit two others parted, and "" where that is not one. Without known the history
-// here does not hold it all. Git has to be started anew for each such question.
-func (g *Git) parting() func(one, other string) (at string, known bool) {
+// parting tells at which one commit two others parted, and "" where that is not one, or where the history
+// here does not hold it. Git has to be started anew for each such question.
+func (g *Git) parting() func(one, other string) string {
 	at := make(map[string]int, len(g.Commits))
 	for i, c := range g.Commits {
 		at[c.Hash] = i
@@ -26,7 +25,7 @@ func (g *Git) parting() func(one, other string) (at string, known bool) {
 		}
 	}
 	if !whole || g.Shallow || g.Err != nil {
-		return func(string, string) (string, bool) { return "", false }
+		return func(string, string) string { return "" }
 	}
 	// Each commit stands higher than all before it, whatever the dates say.
 	height := make([]int, len(up))
@@ -46,11 +45,11 @@ func (g *Git) parting() func(one, other string) (at string, known bool) {
 		}
 	}
 	const here, there, below = 1, 2, 4
-	return func(one, other string) (string, bool) {
+	return func(one, other string) string {
 		a, ok := at[one]
 		b, too := at[other]
 		if !ok || !too {
-			return "", false
+			return ""
 		}
 		// From the top down, a commit is looked at after all that hold it. One that both sides hold is where
 		// they parted, unless it lies below another such one.
@@ -87,9 +86,9 @@ func (g *Git) parting() func(one, other string) (at string, known bool) {
 			}
 		}
 		if len(parted) != 1 {
-			return "", true
+			return ""
 		}
-		return g.Commits[parted[0]].Hash, true
+		return g.Commits[parted[0]].Hash
 	}
 }
 
@@ -110,10 +109,9 @@ func (q *byHeight) Pop() any {
 
 // joint is what joining tells of a merge.
 type joint struct {
-	sides     []string // see joining
-	tree      string
-	base      string // the one commit at which they parted, if it is known
-	scattered bool   // it is known that it was not one
+	sides []string // see joining
+	tree  string
+	base  string // the one commit at which they parted, if it is known
 }
 
 // joining sees quickly of most merges that they wrote nothing, and gives their sides then. Nil means that all
@@ -153,25 +151,22 @@ func (t *Tree) joining() func(merge string) joint {
 		if bad != nil || c == nil || len(c.Parents) != 2 {
 			return joint{}
 		}
-		base, known := parted(c.Parents[0], c.Parents[1])
-		if !known {
+		base := parted(c.Parents[0], c.Parents[1])
+		if base == "" {
 			return joint{}
 		}
-		raw, err := cat.get([]string{cmp.Or(base, merge), c.Parents[0], c.Parents[1], merge})
+		raw, err := cat.get([]string{base, c.Parents[0], c.Parents[1], merge})
 		if err != nil {
 			return joint{}
 		}
 		both, made := false, ""
 		var level []string // the four trees of each place that is still to be seen: before, one side, the other, the merge
-		for i, o := range raw {
-			at, parents, odd := header(string(o.data))
-			if odd != nil || o.kind != "commit" || i == 3 && !slices.Equal(parents, c.Parents) {
+		for _, o := range raw {
+			at, _, odd := header(string(o.data))
+			if odd != nil || o.kind != "commit" {
 				return joint{}
 			}
 			level, made = append(level, at), at
-		}
-		if base == "" {
-			return joint{scattered: true}
 		}
 		for len(level) > 0 {
 			all, err := read(level)
@@ -203,7 +198,7 @@ func (t *Tree) joining() func(merge string) joint {
 					case one == was && is == other, other == was && is == one:
 					case one == was || other == was:
 						return joint{base: base}
-					case one == other && is == one, was.isFile() && one.isFile() && other.isFile() && (is == treeEntry{} || is.isFile()):
+					case one == other, was.isFile() && one.isFile() && other.isFile() && (is == treeEntry{} || is.isFile()):
 						both = true
 					case was.isTree() && one.isTree() && other.isTree() && is.isTree():
 						for _, e := range at {

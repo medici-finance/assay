@@ -2,7 +2,6 @@ package tree
 
 import (
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"os/exec"
 	"path/filepath"
@@ -39,10 +38,8 @@ func TestParting(t *testing.T) {
 		for _, other := range all[:i] {
 			out, err := exec.Command("git", "-C", r.dir, "merge-base", "--all", one, other).Output()
 			want := strings.Fields(string(out))
-			got, known := parted(one, other)
+			got := parted(one, other)
 			switch {
-			case !known:
-				t.Fatalf("%s and %s are in the history", one, other)
 			case len(want) == 1 && got != want[0], len(want) != 1 && got != "":
 				t.Errorf("%s and %s: %q, want %v (%v)", one, other, got, want, err)
 			}
@@ -52,8 +49,8 @@ func TestParting(t *testing.T) {
 	if seen["0"] == 0 || seen["1"] == 0 || seen["2"] == 0 {
 		t.Errorf("not every kind was there: %v", seen)
 	}
-	if _, known := parted(all[0], strings.Repeat("0a", 20)); known {
-		t.Error("a commit that is not there is known")
+	if at := parted(all[0], strings.Repeat("0a", 20)); at != "" {
+		t.Errorf("from a commit that is not there it parted at %s", at)
 	}
 	for name, change := range map[string]func(g *Git){
 		"cut off":         func(g *Git) { g.Shallow = true },
@@ -62,7 +59,7 @@ func TestParting(t *testing.T) {
 	} {
 		less := readHistory(t.Context(), r.dir, g.Head)
 		change(less)
-		if at, known := less.parting()(all[3], all[2]); known || at != "" {
+		if at := less.parting()(all[3], all[2]); at != "" {
 			t.Errorf("%s: %q", name, at)
 		}
 	}
@@ -141,7 +138,7 @@ func TestJoining(t *testing.T) {
 			} else if j.sides != nil {
 				got = git
 			}
-			if got != c.want || got != seen && j.base != start || j.scattered || got != no && !slices.Equal(j.sides, sides) || got == git && j.tree != r.git("rev-parse", merge+"^{tree}") {
+			if got != c.want || got != seen && j.base != start || got != no && !slices.Equal(j.sides, sides) || got == git && j.tree != r.git("rev-parse", merge+"^{tree}") {
 				t.Errorf("%s: %+v, want %s", got, j, c.want)
 			}
 			if _, _, err := tr.remake(t.Context())(merge); (err == nil) != plain[name] {
@@ -204,16 +201,26 @@ func TestJoiningOfWhatGitDoesNotWrite(t *testing.T) {
 		}
 	}
 
+	for text, ok := range map[string]bool{
+		"100644 a\x00" + strings.Repeat("i", 20) + "100644 b\x00" + strings.Repeat("i", 20): true,
+		"100644 b\x00" + strings.Repeat("i", 20) + "100644 a\x00" + strings.Repeat("i", 20): false,
+		"100644 a\x00" + strings.Repeat("i", 20) + "100644 a\x00" + strings.Repeat("i", 20): false,
+	} {
+		if _, err := treeEntries(object{good, "tree", []byte(text)}); (err == nil) != ok {
+			t.Errorf("%q: %v", text, err)
+		}
+	}
+
 	// Two sides that had merged each other before did not part at one commit.
 	first := r.git("commit-tree", good, "-p", one, "-p", other, "-m", "1")
 	second := r.git("commit-tree", good, "-p", other, "-p", one, "-m", "2")
 	last := r.git("commit-tree", good, "-p", first, "-p", second, "-m", "3")
 	tr := &Tree{Root: r.dir, Git: readHistory(t.Context(), r.dir, last)}
 	tr.objects = objectsOf(r.dir)
-	if j := tr.joining()(last); !j.scattered || j.sides != nil || j.base != "" {
+	if j := tr.joining()(last); j.sides != nil || j.base != "" {
 		t.Errorf("%+v", j)
 	}
-	if _, own, err := tr.remake(t.Context())(last); !errors.Is(err, errScattered) || own == nil {
+	if _, own, err := tr.remake(t.Context())(last); err == nil || !strings.Contains(err.Error(), "did not part at one commit") || own == nil {
 		t.Errorf("%v %v", own, err)
 	}
 }

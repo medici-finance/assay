@@ -708,6 +708,16 @@ func TestTheConversionApprovesWhatItRewrote(t *testing.T) {
 			w.Git.Landing[c] = c
 			w.pass(b)
 		}, "change-unproven"},
+		"a later merge wrote the file itself": {func(w *world, b *tree.Brief, _ *tree.Commit) {
+			c := w.push(ada)
+			c.Parents, c.Net = append(c.Parents, hash(1)), []string{"docs/streams/x/records/1/import.jsonl"}
+			w.pass(b)
+		}, "change-unproven"},
+		"a later merge wrote another one": {func(w *world, b *tree.Brief, _ *tree.Commit) {
+			c := w.push(ada)
+			c.Parents, c.Net = append(c.Parents, hash(1)), []string{"docs/x.md"}
+			w.pass(b)
+		}, ""},
 		"the check was weakened since": {func(w *world, b *tree.Brief, _ *tree.Commit) {
 			b.Checks[0].Run = "true"
 			w.fold()

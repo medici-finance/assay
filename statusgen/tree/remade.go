@@ -157,7 +157,7 @@ func (t *Tree) remake(ctx context.Context) func(merge string) (sides, own []stri
 							return nil
 						}
 					}
-					a.sides, a.own, err = remade(ctx, at, from.prefix, merge, j.base, j.scattered)
+					a.sides, a.own, err = remade(ctx, at, from.prefix, merge, j.base)
 					return err
 				})
 			})
@@ -265,14 +265,11 @@ func header(raw string) (tree string, parents []string, err error) {
 	return tree, parents, nil
 }
 
-var (
-	errWrote     = errors.New("the merge holds something that git does not make of its two sides")
-	errScattered = errors.New("the two sides did not part at one commit")
-)
+var errWrote = errors.New("the merge holds something that git does not make of its two sides")
 
 // remade gives the sides of a merge that wrote nothing. For any other one it says why it is none, and which of
-// the files below prefix are its own. Of where the sides parted, base and scattered are what is known already.
-func remade(ctx context.Context, at, prefix, merge, base string, scattered bool) (sides, own []string, err error) {
+// the files below prefix are its own. base is where the sides parted, if that is known already.
+func remade(ctx context.Context, at, prefix, merge, base string) (sides, own []string, err error) {
 	if !fullHash(merge) {
 		return nil, nil, fmt.Errorf("%.80q is not a full commit id", merge)
 	}
@@ -294,8 +291,6 @@ func remade(ctx context.Context, at, prefix, merge, base string, scattered bool)
 	}
 	if err == nil && again != made {
 		err = errWrote
-	} else if err == nil && scattered {
-		again, err = "", errScattered
 	} else if err == nil {
 		if err = plain(ctx, at, merge, base, parents); err != nil {
 			again = "" // git made it by more than what each side did to each path
@@ -343,7 +338,7 @@ func plain(ctx context.Context, at, merge, base string, parents []string) error 
 			return err
 		}
 		if base = strings.TrimSpace(bases); !fullHash(base) {
-			return errScattered
+			return errors.New("the two sides did not part at one commit")
 		}
 	}
 	told, err := diffTrees(ctx, at, parents[0]+" "+base+"\n"+parents[1]+" "+base+"\n"+merge+" "+base+"\n")

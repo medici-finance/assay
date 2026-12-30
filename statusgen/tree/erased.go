@@ -49,8 +49,19 @@ type version struct {
 // they are: for a page the name it has today, its directory and name, and its directory and number.
 func (t *Tree) filesOf(lines *lineHistory) map[string][]version {
 	own, out := strings.TrimSuffix(outcomeLog, ".jsonl")+"/", map[string][]version{}
+	with := t.touchers().with
 	for _, c := range t.Git.Commits {
-		for _, f := range slices.Concat(c.Files, c.Net) {
+		files := slices.Concat(c.Files, c.Net)
+		if len(c.Parents) > 1 { // it may have dropped a record that came with it
+			for _, x := range with[c] {
+				for _, f := range x.Files {
+					if strings.HasPrefix(f, own) && !slices.Contains(files, f) {
+						files = append(files, f)
+					}
+				}
+			}
+		}
+		for _, f := range files {
 			var keys []string
 			if rest, ok := strings.CutPrefix(f, own); ok {
 				stream, name, _ := strings.Cut(rest, "/")
@@ -172,14 +183,6 @@ func (t *Tree) erasedFrom(ctx context.Context) func(*Brief) ([]Erased, error) {
 			if err != nil {
 				return nil, err
 			}
-			by := last[v.file]
-			if by != nil {
-				if was, err := read(version{v.file, by}); err != nil {
-					return nil, err
-				} else if was == nil && o == nil || was != nil && o != nil && was.hash == o.hash {
-					continue // as that commit left it
-				}
-			}
 			var own []*Commit // the merges of that landing that did it themselves
 			for _, w := range t.Works(slices.DeleteFunc(with(v.by), func(c *Commit) bool { return len(c.Parents) < 2 })) {
 				if w.Touches(func(f string) bool { return f == v.file }) {
@@ -187,14 +190,11 @@ func (t *Tree) erasedFrom(ctx context.Context) func(*Brief) ([]Erased, error) {
 				}
 			}
 			if o != nil {
-				if k := [2]string{v.file, o.hash}; wrote[k] == nil {
-					wrote[k], text[k] = own, string(o.data)
-					if own == nil {
-						wrote[k] = []*Commit{v.by}
-					}
+				if k := [2]string{v.file, o.hash}; wrote[k] == nil { // of both sides together nobody is the writer
+					wrote[k], text[k] = append([]*Commit{}, own...), string(o.data)
 				}
 			}
-			if own != nil && (by == nil || age[own[0]] < age[by]) {
+			if by := last[v.file]; own != nil && (by == nil || age[own[0]] < age[by]) {
 				last[v.file] = own[0]
 			}
 		}

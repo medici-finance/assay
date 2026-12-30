@@ -2,6 +2,10 @@ package tree
 
 import (
 	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -132,6 +136,9 @@ func TestALandingThatNobodyCanRead(t *testing.T) {
 	if cs := dark.pageCommits(tr.ByID["a/01"], false); !slices.Contains(cs, m) {
 		t.Errorf("it may have touched the page: %+v, since %s", cs, first)
 	}
+	if _, whole := Together(tr.Git.ByHash[first], nil, false).Files(); whole {
+		t.Error("not all that it brought in was read, and yet all of its files are known")
+	}
 	quiet := Together(&Commit{Hash: "m", Parents: []string{"a", "b"}}, nil, true)
 	if !quiet.IsWork() || quiet.HoldsWork() {
 		t.Error("it may be work, and none is seen")
@@ -144,13 +151,14 @@ func TestAResultThatOnlyAMergeTouched(t *testing.T) {
 	line := `{"ts": "2026-09-03T01:00:00Z", "brief": "a/01", "outcome": "verify-fail", "rows_passed": 1, "rows_total": 2, "sha": "abcdef0"}` + "\n"
 	better := strings.Replace(line, "verify-fail", "verified", 1)
 	for name, c := range map[string]struct {
-		before, branch, merge, after string // what the file says there, "" for nothing and "=" for no change
+		before, branch, merge, after string // what the file says there, "" for nothing and "=" for no change; "+": another file too
 		wrote, gone                  string // the first word of the message
 	}{
 		"commits wrote it and took it away": {line, "", "=", "=", "start", "branch"},
 		"only the merge wrote it":           {"", "=", line, better, "Merge", "after"},
 		"only the merge took it away":       {line, "=", "", "=", "start", "Merge"},
 		"the merge says pass":               {line, "=", better, "=", "start", "Merge"},
+		"it wrote another file":             {line, "", "+", "=", "start", "branch"},
 		"it took an older one back":         {line, better, line, better, "start", "after"},
 		"nor did it take anything":          {line, better, "=", "=", "start", "branch"},
 		"nothing is lost":                   {line, "=", "=", "=", "", ""},
@@ -160,6 +168,8 @@ func TestAResultThatOnlyAMergeTouched(t *testing.T) {
 			put := func(text string) {
 				switch text {
 				case "=":
+				case "+":
+					r.write("y", "y")
 				case "":
 					r.git("rm", "-q", "-f", "--ignore-unmatch", own)
 				default:
@@ -236,5 +246,174 @@ func TestAResultThatAMergeOnTheBranchTook(t *testing.T) {
 	got, err := tr.Erased(tr.ByID["a/01"])
 	if err != nil || len(got) != 1 || len(got[0].Gone) != 1 || got[0].Gone[0].Subject != "inner" || got[0].Wrote[0].Subject != "start" {
 		t.Errorf("%+v %v", got, err)
+	}
+}
+
+// Where main and the branch each wrote a record, whoever settled that dropped the other one. What git put
+// together of both is nobody's.
+func TestAResultOfTwoSides(t *testing.T) {
+	const own = "docs/streams/verify-outcomes/a/01-20260903T000000Z-aa.json"
+	record := func(outcome, sha string) string {
+		return "{\"ts\": \"2026-09-03T01:00:00Z\", \"brief\": \"a/01\",\n\n\n\n\"outcome\": \"" + outcome + "\",\n\n\n\n\"rows_passed\": 1, \"rows_total\": 2, \"sha\": \"" + sha + "\"}\n"
+	}
+	for name, c := range map[string]struct {
+		branch, main string
+		settle       string // "": git does
+		wrote, gone  string
+	}{
+		"settled for main":  {record("verify-fail", "abcdef1"), record("verified", "abcdef2"), record("verified", "abcdef2"), "branch", "Merge"},
+		"git puts together": {record("verify-fail", "abcdef0"), record("verified", "abcdef2"), "", "", "after"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, day := newRepo(t), 0
+			next := func() { day++; t.Setenv("GIT_COMMITTER_DATE", fmt.Sprintf("2026-09-%02dT00:00:00Z", 10+day)) }
+			r.stream("a", "| 01 | [One](brief-01.md) | 1 | S | verified | | |")
+			r.write("docs/streams/a/brief-01.md", fmt.Sprintf(evidencePage, evidenceHead+evidenceRow("1", "pass exit=0", "2026-09-01")))
+			r.write(own, record("verified", "abcdef0"))
+			next()
+			r.commit("start")
+			r.git("checkout", "-q", "-b", "side")
+			r.write(own, c.branch)
+			next()
+			r.commit("branch")
+			r.git("checkout", "-q", "main")
+			r.write(own, c.main)
+			next()
+			r.commit("on main")
+			next()
+			if c.settle == "" {
+				r.git("merge", "-q", "--no-ff", "-m", "Merge pull request #8 from o/side", "side")
+				r.write(own, record("verified", "abcdef3"))
+				next()
+				r.commit("after")
+			} else {
+				r.try("merge", "-q", "--no-ff", "--no-commit", "side")
+				r.write(own, c.settle)
+				r.commit("Merge pull request #8 from o/side")
+			}
+			tr := r.load(Options{})
+			got, err := tr.Erased(tr.ByID["a/01"])
+			if err != nil {
+				t.Fatal(err)
+			}
+			first := func(cs []*Commit) string {
+				if len(cs) == 0 {
+					return ""
+				}
+				return strings.Fields(cs[0].Subject)[0]
+			}
+			if !slices.ContainsFunc(got, func(x Erased) bool { return len(x.Wrote) < 2 && first(x.Wrote) == c.wrote && first(x.Gone) == c.gone }) {
+				for _, x := range got {
+					t.Errorf("written by %q and gone by %q", first(x.Wrote), first(x.Gone))
+				}
+				t.Errorf("want %q and %q", c.wrote, c.gone)
+			}
+		})
+	}
+}
+
+// What a merge changed is known of each on the way of the default branch, whatever its message says, also
+// where an open change came by another way.
+func TestTheFilesOfAnyLanding(t *testing.T) {
+	r := newRepo(t)
+	r.stream("a", "| 01 | [T](brief-01.md) | 1 | M | todo | | |")
+	r.write("docs/streams/a/brief-01.md", briefText("a/01", ""))
+	r.commit("start")
+	r.git("branch", "later")
+	r.git("checkout", "-q", "-b", "side")
+	r.write("docs/x.md", "x")
+	r.commit("branch")
+	r.git("checkout", "-q", "main")
+	r.git("merge", "-q", "--no-ff", "--no-commit", "side")
+	r.write("app.go", "package app\n")
+	landed := r.commit("bring it in")
+	files := func(tr *Tree) []string { return tr.Landed().ByHash[landed].Net }
+	want := []string{"app.go", "docs/x.md"}
+	tr := r.load(Options{})
+	if got := files(tr); !slices.Equal(got, want) {
+		t.Errorf("%v", got)
+	}
+	work := []string{}
+	for _, l := range tr.Git.landings() {
+		work = append(work, l.work...)
+	}
+	if !slices.Equal(work, []string{"docs/x.md", "app.go"}) {
+		t.Errorf("the work that landed: %v", work)
+	}
+	r.git("update-ref", "refs/remotes/origin/main", "HEAD")
+	r.git("checkout", "-q", "later")
+	r.write("z", "z")
+	r.commit("open")
+	r.git("merge", "-q", "--no-ff", "-m", "Merge main", "main")
+	if got := files(r.load(Options{Base: "origin/main"})); !slices.Equal(got, want) {
+		t.Errorf("from an open change: %v", got)
+	}
+}
+
+// The same goes for what landed in another repository.
+func TestTheMergeOfALandingNextDoor(t *testing.T) {
+	up := t.TempDir()
+	at := func(name string) repo {
+		r := newRepo(t)
+		dir := filepath.Join(up, name)
+		if err := os.Rename(r.dir, dir); err != nil {
+			t.Fatal(err)
+		}
+		return repo{t, dir}
+	}
+	here, far := at("here"), at("far")
+	far.write("src/a.go", "package a\n")
+	far.commit("first (#1)")
+	for number, own := range map[int]string{2: "", 3: "src/own.go"} {
+		far.git("checkout", "-q", "-b", "side")
+		far.write(fmt.Sprintf("docs/streams/z/brief-0%d.md", number), "x\n")
+		far.commit("words\n\nBrief: h/a/01")
+		far.press(number, func() {
+			if own != "" {
+				far.write(own, "package a\n")
+			}
+		})
+	}
+	here.stream("a", "| 01 | [T a/01](brief-01.md) | 1 | M | todo | | |")
+	here.write("docs/streams/graph-repos.yaml", "schema: graph-repos-v1\nself: h\ncell: c\nrepos:\n  h: {repo: o/n}\n  f: {repo: o/far}\n")
+	here.write("docs/streams/a/brief-01.md", briefText("a/01", "delivery: [{in: f#2, covers: partial}, {in: f#3, covers: partial}]\n"))
+	here.commit("the plan")
+	var got []string
+	for _, x := range here.load(Options{Repo: "o/n"}).There {
+		got = append(got, fmt.Sprintf("#%d %t %d %v", x.PR, x.Work, len(x.Authors), slices.Contains(x.Files, "src/own.go")))
+	}
+	if slices.Sort(got); !slices.Equal(got, []string{"#2 false 1 false", "#3 true 2 true"}) {
+		t.Errorf("%q", got)
+	}
+}
+
+// Before 2.40 git cannot be told where two sides parted, and finds it itself.
+func TestAGitThatCannotBeToldWhereTheyParted(t *testing.T) {
+	real, err := exec.LookPath("git")
+	if err != nil || runtime.GOOS == "windows" {
+		t.Skip("no shell to stand in for an older git")
+	}
+	r := newRepo(t)
+	r.write("a", twentyLines)
+	r.commit("start")
+	r.git("checkout", "-q", "-b", "side")
+	r.write("a", twentyLines+"21\n")
+	r.commit("branch")
+	r.git("checkout", "-q", "main")
+	r.write("a", "0\n"+twentyLines)
+	r.commit("on main")
+	r.git("merge", "-q", "--no-ff", "-m", "Merge side", "side")
+	r.write("../old/git", "#!/bin/sh\nfor a; do case $a in --merge-base=*) echo \"unknown option\" >&2; exit 129;; esac; done\nexec '"+real+"' \"$@\"\n")
+	if err := os.Chmod(filepath.Join(r.dir, "../old/git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", filepath.Join(r.dir, "../old")+string(os.PathListSeparator)+os.Getenv("PATH"))
+	tr := &Tree{Root: r.dir, Git: readHistory(t.Context(), r.dir, "HEAD")}
+	tr.objects = objectsOf(r.dir)
+	if j := tr.joining()(tr.Git.Head); j.tree == "" {
+		t.Fatalf("git is not needed for this one: %+v", j)
+	}
+	if sides, _, err := tr.remake(t.Context())(tr.Git.Head); err != nil || len(sides) != 2 {
+		t.Errorf("%v %v", sides, err)
 	}
 }

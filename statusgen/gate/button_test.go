@@ -9,6 +9,27 @@ import (
 	"github.com/medici-finance/assay/statusgen/tree"
 )
 
+// landing delivers the brief with a commit of its author, which by brought in with the merge button. err says
+// what git makes of that merge.
+func (w *world) landing(b *tree.Brief, author, by fact.Actor, err error) *tree.Commit {
+	m := w.deliver(b, author)
+	work := &tree.Commit{Hash: "work", Parents: m.Parents[:1:1], Author: author, At: m.At}
+	w.Git.ByHash["work"], w.Git.Commits = work, append(w.Git.Commits, work)
+	of := tree.Read(tree.Change{Number: m.PR, Merge: m.Hash, Opener: author})
+	w.Forge.Commits["work"] = &tree.Signed{SHA: "work", Author: author, Changes: of}
+	m.Parents, m.Net, m.Author = append(m.Parents, "work"), []string{}, by
+	w.Forge.Commits[m.Hash] = &tree.Signed{SHA: m.Hash, Author: by, Changes: of, Parts: tree.Read(*w.Forge.Commits["work"])}
+	w.RemadeBy(func(sha string) (sides, own []string, _ error) {
+		if sha != m.Hash {
+			return w.made(sha)
+		} else if err != nil {
+			return nil, []string{"app/x.go"}, err
+		}
+		return m.Parents, nil, nil
+	})
+	return m
+}
+
 // Whoever pressed the merge button wrote none of the work, unless the merge commit holds something of its own.
 // Each reader of whose work it was is asked in each case.
 func TestTheButtonOfALanding(t *testing.T) {
@@ -32,22 +53,7 @@ func TestTheButtonOfALanding(t *testing.T) {
 				w := newWorld()
 				w.push(ada)
 				b := w.brief("1", asks.brief)
-				m := w.deliver(b, builder)
-				w.Git.ByHash["work"] = &tree.Commit{Hash: "work", Parents: m.Parents[:1:1], Author: builder, At: m.At}
-				w.Git.Commits = append(w.Git.Commits, w.Git.ByHash["work"])
-				of := tree.Read(tree.Change{Number: m.PR, Merge: m.Hash, Opener: builder})
-				w.Forge.Commits["work"] = &tree.Signed{SHA: "work", Author: builder, Changes: of}
-				m.Parents, m.Net = append(m.Parents, "work"), []string{}
-				m.Author = c.by(self[what])
-				w.Forge.Commits[m.Hash] = &tree.Signed{SHA: m.Hash, Author: m.Author, Changes: of, Parts: tree.Read(*w.Forge.Commits["work"])}
-				w.RemadeBy(func(sha string) (sides, own []string, err error) {
-					if sha != m.Hash {
-						return w.made(sha)
-					} else if c.err != nil {
-						return nil, []string{"app/x.go"}, c.err
-					}
-					return m.Parents, nil, nil
-				})
+				w.landing(b, builder, c.by(self[what]), c.err)
 				got, says := asks.proven(w, b)
 				for _, refused := range []string{"own-approval", "own-work", "needs-review"} {
 					got = got && !strings.Contains(says, refused)
@@ -101,5 +107,92 @@ func TestThePageThatOnlyAMergeBroughtIn(t *testing.T) {
 		if v := Decide(w.Tree, b.ID, fact.Verified); has(v.Reasons, "own-brief") != c.want {
 			t.Errorf("%s: %v", name, v.Reasons)
 		}
+	}
+}
+
+// Whoever wrote something in the merge that landed the work is one of its authors wherever these are named.
+func TestTheMergeOfALandingHasAnAuthor(t *testing.T) {
+	wrote := errors.New("the merge holds something of its own")
+	eve := fact.Actor{Login: "eve", UID: 77, Kind: "human"}
+	for _, err := range []error{nil, wrote} {
+		own := err != nil
+
+		w := newWorld()
+		b := w.brief("1", nil)
+		m := New(w.Tree).mergeAt(w.landing(b, builder, eve, err))
+		s := New(w.Tree).subject(b)
+		if got := len(s.byAuthor(m, &fact.Delivery{Author: eve})) == 0; got != own {
+			t.Errorf("%v: the record may name them: %t", err, got)
+		}
+		if m.by(mallory, false) != fact.Fail || !m.sure || !m.withButton().sure {
+			t.Errorf("%v: everybody who wrote it is known", err)
+		}
+		m.sure = false // for another reason
+		if got, want := m.by(eve, false), map[bool]fact.Result{false: fact.Unknown, true: fact.Pass}[own]; got != want {
+			t.Errorf("%v: where somebody else is unknown, did they write it: %v, want %v", err, got, want)
+		}
+
+		w = newWorld()
+		b = w.brief("1", nil)
+		m = New(w.Tree).mergeAt(w.landing(b, builder, adasAddress, err))
+		if got := strings.Contains(unsureOf(m), "#"); got != own {
+			t.Errorf("%v: it is named as open: %s", err, unsureOf(m))
+		}
+
+		w = newWorld()
+		b = w.brief("1", nil)
+		c := w.landing(b, builder, eve, err)
+		w.Forge = nil
+		m = New(w.Tree).mergeAt(c)
+		if known := m.withButton(); known.sure || !known.unasked {
+			t.Errorf("%v: nobody asked the forge: %+v", err, known)
+		}
+		m.sure, m.unasked = true, false
+		if known := m.withButton(); known.sure == own || known.unasked != own {
+			t.Errorf("%v: nobody asked the forge about the merge: %+v", err, known)
+		}
+
+		// What an agent or a verifier delivered, another one may read, and what others did not.
+		w = newWorld()
+		b = w.brief("1", nil)
+		w.landing(b, verifier, eve, err)
+		s = New(w.Tree).subject(b)
+		s.unsettled = []Unsettled{{Check: "1", Brought: true}}
+		if s.readByAnother(); s.agentsRead == own {
+			t.Errorf("%v: another agent may read it: %t", err, s.agentsRead)
+		}
+
+		w, b, _ = rewritten()
+		w.landing(b, builder, eve, err)
+		if got := New(w.Tree).subject(b).another("eve"); got == own {
+			t.Errorf("%v: they may be the other reader: %t", err, got)
+		}
+	}
+}
+
+// A page that a merge moved was brought in by whoever brought it in before.
+func TestAPageThatAMergeMoved(t *testing.T) {
+	const old, now = "docs/streams/x/brief-01.md", "docs/streams/x/done/brief-01-new.md"
+	w := newWorld()
+	first := w.push(ada, old)
+	m := w.push(mallory)
+	m.Parents, m.Net = append(m.Parents, "side"), []string{old, now}
+	w.RemadeBy(func(string) (sides, own []string, err error) { return nil, m.Net, errors.New("own") })
+	g := New(w.Tree)
+	if got := g.origin(g.readPages(), now); got != first {
+		t.Errorf("%+v", got)
+	}
+
+	// A page that a branch still holds came in with the merge that landed it, not with a commit that never did.
+	w = newWorld()
+	w.push(writer)
+	open := &tree.Commit{Hash: "open", Author: mallory, Files: []string{old}, Parents: []string{w.Git.Head}}
+	w.Git.ByHash["open"], w.Git.Commits = open, append(w.Git.Commits, open)
+	m = w.push(ada)
+	m.Parents, m.Net = append(m.Parents, "side"), []string{old}
+	w.RemadeBy(func(string) (sides, own []string, err error) { return nil, m.Net, errors.New("own") })
+	g = New(w.Tree)
+	if got := g.origin(g.readPages(), old); got != m {
+		t.Errorf("%+v", got)
 	}
 }
