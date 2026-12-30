@@ -1,0 +1,62 @@
+# CLAUDE.md
+
+Scaffolded by `statusgen init` — this file is yours to edit: keep the invariants,
+replace everything else with your own repo's bindings.
+
+## The ten invariants
+
+These hold in every repo running the methodology, whatever the language, harness
+or team. They are the floor, not the whole manual.
+
+1. Evidence or it didn't happen — a claim of done/verified without a recorded command + exit code + real output is an unverified claim, never a fact.
+2. Non-implementer verify — whoever verifies a piece of work is not who implemented it; a second person or a second session.
+3. Derived, not declared — board/register state is computed from evidence; silence reads as unverified, never as success; never edit generated state by hand.
+4. Draft-PR-first; the human merges — all work lands on a branch behind a draft PR; direct pushes to main and self-merges are out.
+5. One logical change = one branch = one PR — merged or closed = done; follow-up work is a new branch.
+6. Merge, never rebase, never force-push a branch anyone else may have.
+7. A red check is a work item, never a wait state — reproduce, fix, push; "flake" needs evidence posted on the PR.
+8. A blocked action is a stop signal — never route around a guard, gate, or refusal; escalate to the human instead.
+9. Removing a security control is a human decision, always — leave the gate red, escalate with evidence.
+10. No attribution lines in commits, PRs, or comments.
+
+## CI recipe
+
+1. Install the pinned statusgen release binary: detect the platform, read its line
+   from `.assay-versions` (`statusgen-<platform>  <tag>  <sha256>`), download that
+   release asset, and check its sha256 against the pinned digest. An absent pin
+   line or a digest mismatch is a REFUSAL, never a guess — nothing unverified is
+   ever installed. Re-pin (never edit in place) on an upgrade, so the bump shows
+   in a diff.
+2. Run `statusgen --lint` on every pull request. A red lint is a work item, not
+   a wait state.
+3. Regenerate the board on main only: the push-to-main half runs
+   `statusgen --root .` and commits STATUS.md. STATUS.md has a SINGLE writer —
+   never commit it on a branch.
+4. Run `statusgen --decision-gate --pr <N>` on every pull request (GitHub): the
+   network layer of the decision-gate hold, which reads who wrote a `gate: human`
+   brief's ruling. It binds only once a repository admin makes it a REQUIRED
+   status check; a merged workflow does not do that.
+
+The scaffolded workflow already does all four. If you rewrite it, keep those
+four properties; they are what make the board derived rather than declared.
+
+## This repo's bindings — fill these in
+
+The invariants are universal; this section is not. Write down what a session
+cannot infer about THIS repo, and nothing else. Answer each line or record it as
+not applicable — an unanswered line is a guess waiting to happen.
+
+- Streams — which streams exist, what each owns, and where the streams tree is
+  rooted if not at the repo root.
+- Pinned tools — which tools are pinned, in which pin file, and the install and
+  upgrade commands for this repo.
+- The human gate — who, by account name, and which acts require them here: merge,
+  the ready-flip, release tags.
+- Risk paths — the concrete file and directory globs in this repo that force a
+  human gate when a diff touches them.
+- Generated / single-writer artifacts — what must never be hand-edited or
+  committed on a branch, and which job is the single writer of each.
+- Isolation mechanics — whether the checkout is shared, where worktrees go, and
+  the branch-naming convention.
+- The review identity — the reviewing account as it appears in this repo, so a
+  worker can tell a genuine verdict from a relayed or forged one.

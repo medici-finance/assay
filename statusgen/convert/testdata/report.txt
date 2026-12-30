@@ -1,0 +1,131 @@
+# of nothing
+0 streams, 0 briefs to convert; 0 streams already converted.
+
+| What | Read cleanly | In part or inferred | Not read |
+|---|---|---|---|
+
+| Class of text not read as a fact | Times | Files |
+|---|---|---|
+
+0 checks declare a neighbour or a thing they need.
+
+
+# of one stream
+1 streams, 42 briefs to convert; 0 streams already converted.
+
+| What | Read cleanly | In part or inferred | Not read |
+|---|---|---|---|
+| briefs with a files: label | 1 | 0 | 0 |
+| checks with a command | 1 | 0 | 1 |
+| checks with a typed matcher | 1 | 0 | 1 |
+| delivery events | 0 | 1 | 0 |
+| files: entries | 1 | 0 | 0 |
+| run events | 41 | 0 | 0 |
+| run rows, bound to the current check | 1 | 0 | 1 |
+| run rows, result | 1 | 0 | 1 |
+| run verdicts | 37 | 0 | 4 |
+
+| Class of text not read as a fact | Times | Files |
+|---|---|---|
+| outcome-disagrees | 8 | 8 |
+| reviewed-cell | 4 | 4 |
+| run-undated | 8 | 8 |
+| verdict-over-several-runs | 8 | 8 |
+| verified-cell | 8 | 8 |
+
+0 checks declare a neighbour or a thing they need.
+
+## Signed off, but no run on record passed: what was it signed off on? (4)
+
+- a/21
+- a/24
+- a/31
+- a/34
+
+## One PASS stands over several runs: which run did it judge? (6)
+
+- a/17
+- a/20
+- a/27
+- a/30
+- a/37
+- a/40
+
+## A run has no date, so its place in the history is a guess: when was it? (3)
+
+- a/18
+- a/28
+- a/38
+
+## The last run has no verdict and rows whose result is prose: did it pass? (1)
+
+- a/14
+
+## A board stamp is not a date and a name: who verified or reviewed it? (9)
+
+- a/05
+- a/09
+- a/10
+- a/15
+- a/19
+- a/25
+- a/29
+- a/35
+- a/39
+
+
+# of one with lists
+0 streams, 0 briefs to convert; 2 streams already converted.
+
+| What | Read cleanly | In part or inferred | Not read |
+|---|---|---|---|
+
+| Class of text not read as a fact | Times | Files |
+|---|---|---|
+
+3 checks declare a neighbour or a thing they need.
+Read near.
+Left alone: ../lost, in 2 checks; no repository of that name is known here.
+
+Changed on a decision of the owner:
+- decision 3: D
+
+1 open checks take the delivery from the runner now, and have to run again: a/01 1
+
+A ruling was linked, which the gate still has to read: L
+
+7 answers to questions written down; 0 are about another repository.
+
+4 checks rewritten, 5 added, 6 left because nobody could say what a pass is, 1 not applied.
+- no review names 2 of the rewritten and added ones: give it as --checks LIST=REVIEW.
+- left out: the tag odd, on 1 checks; the format has no such tag.
+- edit by hand: E
+- edited: F
+- not applied: X
+
+
+# of one thing
+
+1 checks rewritten, 0 added, 0 left because nobody could say what a pass is, 0 not applied.
+
+
+# of one thing
+
+0 checks rewritten, 1 added, 0 left because nobody could say what a pass is, 0 not applied.
+
+
+# of one thing
+
+0 checks rewritten, 0 added, 1 left because nobody could say what a pass is, 0 not applied.
+
+
+# of one thing
+
+0 checks rewritten, 0 added, 0 left because nobody could say what a pass is, 1 not applied.
+- not applied: X
+
+
+# of one thing
+
+0 answers to questions written down; 1 are about another repository.
+

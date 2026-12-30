@@ -55,23 +55,15 @@ local trace: CI runs the real toolchain and a local stub does not, so when they 
 wins and the reviewer investigates WHY.
 
 <!-- lane:correctness:begin -->
-**Brief lifecycle preflight.** The gate is adopted when the base branch's required status
-checks include `lifecycle-preflight` (read the branch protection or ruleset required set; the
-same predicate `deskflip` reads). Where adopted, require a successful `lifecycle-preflight` check at the current head for every PR carrying a
-`Brief:` or `Cross-repo-brief:` delivery trailer, including a declared partial delivery. Only a
-check run created by GitHub Actions counts; a commit status of that name is not the result.
-Check runs are keyed by commit, so the run must also be titled for this PR
-(`lifecycle-preflight PR #<n>`); a success titled for another PR at the same head is not this
-PR's result. Read its classification and
-transition diagnostics against the current body and diff: a stored `todo` row and green lint
-do not prove the proposed delivery can advance. Genuine brief authoring and declared partial
-work may be exempt from an `implemented` transition only when statusgen classifies them that
-way; a prose claim or a skipped job grants no exemption. Missing, stale, skipped or unreadable
-evidence is could-not-check and blocks approval (clause 5). Cite the head and result in the
-verdict. Do not edit generated boards or invent an approval record to clear a failure:
-statusgen owns lifecycle policy; the reviewer inspects its result and `deskflip` enforces it.
-Before adoption, record the absent coverage as a note that does not block approval and route
-provisioning to the desk; do not report the prevention as live. A `Cross-repo-brief:` delivery
+**The proposed delivery.** For a PR with a `Brief:` or `Cross-repo-brief:` trailer, read what
+`statusgen --lint --base` and `statusgen --decision-gate --pr <N>` say about it at the current head.
+A stored `todo` row and an otherwise green lint do not prove that the delivery can advance. Work
+counts as brief authoring or as a declared partial delivery only when statusgen classifies it that
+way; a claim in prose grants no exemption. An answer that is missing, stale or could not be read is
+could-not-check and blocks approval (clause 5). Cite the head and the result in the verdict. Do not
+edit generated boards or invent an approval record to clear a failure: statusgen owns lifecycle
+policy, and the reviewer inspects its result.
+A `Cross-repo-brief:` delivery
 is the exception to the blocking rule: statusgen never judges another repository's board, so its
 could-not-check result is expected. Record it as a maintainer-lane note (the brief's lifecycle is
 confirmed in its own repository and the PR is flipped by hand) and judge the rest of the PR on

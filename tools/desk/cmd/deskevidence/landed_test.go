@@ -1,11 +1,13 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -21,7 +23,7 @@ func landedFixture(t *testing.T, wrong bool) (string, string, string, map[string
 
 // landedFixtureRow is landedFixture with the one Verify row's command and its
 // witness Result cell chosen by the caller; result receives the witness tree.
-func landedFixtureRow(t *testing.T, wrong bool, command string, result func(tree string) string, extraVerifyRows ...string) (string, string, string, map[string]string) {
+func landedFixtureRow(t *testing.T, wrong bool, command string, result func(tree string) string) (string, string, string, map[string]string) {
 	t.Helper()
 	root := t.TempDir()
 	workerName, workerEmail, err := deskkit.RoleWorktreeCommitIdentity("worker")
@@ -40,10 +42,6 @@ func landedFixtureRow(t *testing.T, wrong bool, command string, result func(tree
 		"docs/streams/vf/README.md":         "---\nstream: vf\nstatus: active\npriority: P1\ntrack: platform\n---\n\n# VF\n\n| # | Brief | Wave | Effort | Status | Verified | Reviewed |\n|---|---|---|---|---|---|---|\n| 01 | [check](brief-01-check.md) | 0 | S | implemented | — | 2026-09-22 human:alex |\n",
 		"docs/streams/vf/brief-01-check.md": "---\nbrief: vf/01\ntitle: Check\nwave: 0\ndepends: []\nunblocks: []\neffort: S\ngate: model\nrisk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}\nissues: []\nschema: brief-v1\nauthored: 2026-09-22 by assay-worker-app[bot]\nsources: [fixture]\n---\n\n# Check\n\n## Verify\n| # | Command | Expect |\n|---|---|---|\n| 1 | `" + command + "` | exit 0 |\n\n## Evidence\n\n## Review\nGate: model.\n",
 	}
-	if len(extraVerifyRows) != 0 {
-		const brief = "docs/streams/vf/brief-01-check.md"
-		files[brief] = strings.Replace(files[brief], "\n\n## Evidence", "\n"+strings.Join(extraVerifyRows, "\n")+"\n\n## Evidence", 1)
-	}
 	write := func() {
 		t.Helper()
 		for p, b := range files {
@@ -57,7 +55,12 @@ func landedFixtureRow(t *testing.T, wrong bool, command string, result func(tree
 	}
 	write()
 	flGit(t, root, "add", "docs")
-	flGit(t, root, "commit", "-q", "-m", "implementation")
+	flGit(t, root, "commit", "-q", "-m", "plan") // the checks are older than the work
+	if err := os.WriteFile(filepath.Join(root, "work.txt"), []byte("work\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	flGit(t, root, "add", "work.txt")
+	flGit(t, root, "commit", "-q", "-m", "implementation\n\nBrief: vf/01")
 	source := flGit(t, root, "rev-parse", "HEAD")
 	flGit(t, root, "update-ref", "refs/remotes/origin/main", source)
 	runner := verifierName + " @ " + source[:12]
@@ -74,22 +77,93 @@ func landedFixtureRow(t *testing.T, wrong bool, command string, result func(tree
 	landed := flGit(t, root, "rev-parse", "HEAD")
 	flGit(t, root, "checkout", "-q", "--detach", source)
 	write()
+	forgeSaysWho(t, root)
 	return root, source, landed, files
 }
 
-func landedStatusgenOnPath(t *testing.T) {
+// toolPackage is statusgen's main package.
+const toolPackage = "."
+
+// buildStatusgen builds this tree's statusgen. It fails, never skips, when it cannot.
+func buildStatusgen(t *testing.T) string {
 	t.Helper()
-	bin := t.TempDir()
-	name := "statusgen"
+	bin := filepath.Join(t.TempDir(), "statusgen")
 	if runtime.GOOS == "windows" {
-		name += ".exe"
+		bin += ".exe"
 	}
-	build := exec.Command("go", "build", "-o", filepath.Join(bin, name), ".")
+	build := exec.Command("go", "build", "-o", bin, toolPackage)
 	build.Dir = "../../../../statusgen"
 	if out, err := goquiet.Cmd(build).CombinedOutput(); err != nil {
 		t.Fatalf("build statusgen: %v %s", err, out)
 	}
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return bin
+}
+
+func landedStatusgenOnPath(t *testing.T) {
+	t.Helper()
+	dir := filepath.Dir(buildStatusgen(t))
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := "deskread"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	if err := os.Link(self, filepath.Join(dir, name)); err != nil { // no symlink: Executable would follow it
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+// forgeSaysWho tells the stand-in, when there is one, who the forge says made each commit of root.
+func forgeSaysWho(t *testing.T, root string) {
+	t.Helper()
+	tool, err := exec.LookPath("deskread")
+	if err != nil {
+		return
+	}
+	who := flGit(t, root, "log", "--all", "--format=%H %ae")
+	if err := os.WriteFile(filepath.Join(filepath.Dir(tool), "commits.txt"), []byte(who), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// standInDeskread serves commits as signed by the forge for the account in their address, and
+// nothing else: there are no issues and no pull requests.
+func standInDeskread(args []string) int {
+	self, err := os.Executable()
+	if err != nil {
+		return 6
+	}
+	raw, _ := os.ReadFile(filepath.Join(filepath.Dir(self), "commits.txt"))
+	repo := ""
+	commits, repos := []any{}, []any{}
+	for i, a := range args[:len(args)-1] {
+		if a == "--repo" {
+			repo = args[i+1]
+			repos = append(repos, map[string]any{"repo": repo, "issues": []any{}, "changes": []any{}})
+		}
+	}
+	for i, a := range args[:len(args)-1] {
+		_, who, ok := strings.Cut(string(raw), args[i+1]+" ")
+		if a != "--sha" || !ok {
+			continue
+		}
+		who, _, _ = strings.Cut(who, "@")
+		number, login, _ := strings.Cut(who, "+")
+		id, err := strconv.ParseInt(number, 10, 64)
+		if err != nil {
+			return 6
+		}
+		commits = append(commits, map[string]any{"repo": repo, "sha": args[i+1], "verified": true, "changes": []any{},
+			"author":    map[string]any{"login": login, "id": id, "type": "Bot"},
+			"committer": map[string]any{"login": "web-flow", "id": 19864447, "type": "User"}})
+	}
+	if json.NewEncoder(os.Stdout).Encode(map[string]any{"schema": 1, "commits": commits, "repos": repos, "items": []any{}, "partial": []any{}}) != nil {
+		return 6
+	}
+	return 0
 }
 
 // regression: #3343
@@ -125,7 +199,7 @@ func TestLandedHistory(t *testing.T) {
 					for p, b := range files {
 						f.setFile(p, b)
 					}
-					record := []byte("{\"brief\":\"vf/01\",\"outcome\":\"verified\"}\n")
+					record := []byte("{\"ts\":\"2026-09-22T02:00:00Z\",\"brief\":\"vf/01\",\"outcome\":\"verified\"}\n")
 					landed, got, cleanup, err := landedClosureTree(root, target, nil, record, false, f, deskkit.ForgeRepo{}, "main", deskkit.VerifierReceipt{})
 					if err != nil {
 						t.Fatal(err)
@@ -224,7 +298,7 @@ func TestLandedRefusals(t *testing.T) {
 			f, _ := setupFake(t)
 			root, source, head, _ := landedFixture(t, false)
 			f.commitSHAs = map[string]string{"main": head}
-			record := []byte("{\"brief\":\"vf/01\",\"outcome\":\"verified\"}\n")
+			record := []byte("{\"ts\":\"2026-09-22T02:00:00Z\",\"brief\":\"vf/01\",\"outcome\":\"verified\"}\n")
 			scratch := t.TempDir()
 			t.Setenv("TMPDIR", scratch)
 			if mode == "missing-baseline" {
@@ -409,7 +483,7 @@ func TestLandedCrossRepo(t *testing.T) {
 				var calls []string
 				landedForgeFetch(t, forge, &calls)
 				target := "docs/streams/verify-outcomes/vf/01-test.json"
-				record := []byte("{\"brief\":\"vf/01\",\"outcome\":\"verified\"}\n")
+				record := []byte("{\"ts\":\"2026-09-22T02:00:00Z\",\"brief\":\"vf/01\",\"outcome\":\"verified\"}\n")
 				// The read root alone cannot place the landed commit in main's history.
 				if _, _, _, err := landedClosureTree(root, target, nil, record, false, f, crossRepo, branch, deskkit.VerifierReceipt{}); err == nil {
 					t.Fatal("home origin/main accepted as the landed baseline")
@@ -549,7 +623,7 @@ func TestLandedApprovalContext(t *testing.T) {
 			flGit(t, root, "remote", "add", "origin", origin)
 			flGit(t, root, "config", "http.extraHeader", "fixture-secret-header")
 			f.commitSHAs = map[string]string{"main": head}
-			record := []byte("{\"brief\":\"vf/01\",\"outcome\":\"verified\"}\n")
+			record := []byte("{\"ts\":\"2026-09-22T02:00:00Z\",\"brief\":\"vf/01\",\"outcome\":\"verified\"}\n")
 			landed, _, cleanup, err := landedClosureTree(root, target, nil, record, false, f, crossRepo, "main", deskkit.VerifierReceipt{})
 			if err != nil {
 				t.Fatal(err)
@@ -591,7 +665,7 @@ func TestLandedOriginErrors(t *testing.T) {
 				for p, b := range files {
 					f.setFile(p, b)
 				}
-				record := []byte("{\"brief\":\"vf/01\",\"outcome\":\"verified\"}\n")
+				record := []byte("{\"ts\":\"2026-09-22T02:00:00Z\",\"brief\":\"vf/01\",\"outcome\":\"verified\"}\n")
 				landed, _, cleanup, err := landedClosureTree(root, target, nil, record, false, f, crossRepo, "main", deskkit.VerifierReceipt{})
 				if err != nil {
 					t.Fatalf("unrelated closure blocked by origin: %v", err)

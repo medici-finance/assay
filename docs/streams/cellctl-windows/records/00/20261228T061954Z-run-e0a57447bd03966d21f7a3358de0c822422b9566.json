@@ -1,0 +1,60 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "cellctl-windows/00",
+  "at": "2026-12-28T06:19:54Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "09b206ccb8ddbac2892b5cd3043d7b43f63c662d",
+  "basis": "recorded",
+  "run": {
+    "tree": "268bbf35f8f4e1e92be902a2b3f05514f7422568",
+    "checks": [
+      {
+        "id": "4",
+        "hash": "15cb96f86f768d8cfdf986761ae029b42f9140a5",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:fa08ca885c18ef1ef6e93bd2157c799a7cab3f2115fc138c0781f35a3dfccb45",
+        "sandbox": "none"
+      },
+      {
+        "id": "5",
+        "hash": "4cc2fc2796b7cc79f88d10cb372e67f27b4e905e",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:3e81252b953a0b667e162b825b0672385db34ab36aae93a37730a58aa5f8c0d7",
+        "sandbox": "none"
+      },
+      {
+        "id": "6",
+        "hash": "3707ad3fe96c3b1db094b64917cfaa789ed09589",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:495625ae65a1f3b9a9df787aebfdce740405b0831a3090ffcd304c386d77d567",
+        "sandbox": "none"
+      },
+      {
+        "id": "Q1",
+        "hash": "ee9bfa53924e818f5aa466b4e7daa77f18b1949a",
+        "result": "pass",
+        "answer": {
+          "asked": "4eb6581da0c6f429470656358c1e81fdbf59b3b2",
+          "path": "tools/desk/internal/celllaunch/session.go",
+          "lines": "20-31",
+          "reason": "Lines 24-29 refuse, in any case, CON, PRN, AUX, NUL, COM1-9, LPT1-9. Microsoft's naming page lists those plus COM/LPT with superscript 1-3 and the same names with an extension; the ASCII pattern on line 21 (letters, digits, _ and -) already refuses these, and CONIN$/CONOUT$. COM0/LPT0 are admitted; the page does not list them as reserved. Compared with the documented rule only, no native Windows run."
+        }
+      }
+    ],
+    "started": "2026-12-28T06:08:33Z",
+    "verdict": "pass",
+    "tool": "statusgen v1.0.110",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}

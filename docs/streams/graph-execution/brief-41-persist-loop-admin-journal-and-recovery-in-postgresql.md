@@ -40,6 +40,120 @@ consumers:
 - "docs/contracts.md: follow-up graph-execution/41 (this child; only implementation may change to fixed-here)"
 - "ci/staged-workflows/loopadmin.yml: follow-up graph-execution/41 (this child; implementation corroborates the actual path)"
 - "tools/desk/internal/deskkit/citrigger_test.go: follow-up graph-execution/41 (this child; implementation corroborates the actual path)"
+files:
+    - loopadmin/journal/
+    - loopadmin/journal/migrations/
+    - loopadmin/testdata/supervisor/
+    - loopadmin/go.mod
+    - loopadmin/go.sum
+    - loopadmin/README.md
+    - docs/loop-admin.md
+    - docs/contracts.md
+    - changelog/graph-execution-41-journal.md
+    - ci/staged-workflows/loopadmin.yml
+    - tools/desk/internal/deskkit/citrigger_test.go
+    - docs/streams/decisions/DR-graph-exec-41.md
+    - .github/workflows/ci.yml
+    - .github/workflows/loopadmin-journal.yml
+holds:
+    - id: Q1
+      ask: A started agent run can be marked "unknown" until its real end is confirmed. Only the program enforces that confirmation, not the database. Do you accept that?
+      why: 'A column grant cannot constrain the direction of a write: the runtime role can set paused = false or move an invocation out of ''unknown''. The restore and incarnation fence does not rest on these columns, because Gate checks the protected incarnation and its RestoredControls outside the database (next line). Whether reconcile-only transitions out of ''unknown'' should be enforced in SQL is a reviewer question for the human gate. It does not depart from the ruled design.'
+      state: open
+      on-card: true
+checks:
+  - id: "1"
+    class: host
+    tags: [flow, mutation]
+    env: service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN
+    run: '(cd loopadmin && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -timeout 90s -v -run ''^TestJournalSharedStoreRestart$'' ./journal/... > "$o" && grep -F -- ''--- PASS: TestJournalSharedStoreRestart '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestJournalSharedStoreRestart \('}
+    text: 'Parent row 6: exit 0; named PASS. Real disposable PostgreSQL: intent and journal receipt commit atomically before a child; caller/journal commit crash reconciles once; database loss holds an unknown request. Removing intent-loss refusal fails.'
+    unmatched:
+      - 'Only inside the test, not in its output: the atomic commit, one reconcile, and the hold after database loss.'
+      - 'Not run by this command: removing the intent-loss refusal.'
+  - id: "2"
+    class: host
+    tags: [flow, mutation]
+    env: service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN
+    run: '(cd loopadmin && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -timeout 90s -v -run ''^TestJournalIncarnationPaused$'' ./journal/... > "$o" && grep -F -- ''--- PASS: TestJournalIncarnationPaused '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestJournalIncarnationPaused \('}
+    text: 'Parent row 7: exit 0; named PASS. Real disposable PostgreSQL backup restored with missing/mismatched protected incarnation stays paused until trusted rotation and confirmed group stop; mismatched-activation auto-resume fails.'
+    unmatched:
+      - 'Only inside the test, not in its output: paused until rotation and confirmed stop.'
+      - 'Not run by this command: resuming on a mismatched activation.'
+  - id: "3"
+    class: ci
+    tags: [mutation]
+    run: '(cd loopadmin && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -timeout 90s -v -run ''^TestNoEmbeddedJournalEngine$'' ./journal/... > "$o" && grep -F -- ''--- PASS: TestNoEmbeddedJournalEngine '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestNoEmbeddedJournalEngine \('}
+    text: 'Parent row 8: exit 0; named PASS. All loopadmin package dependency closures reject SQLite/other embedded engines and workflow; an independently planted embedded import fails the named guard.'
+    unmatched:
+      - 'Only inside the test, not in its output: the dependency closures without an embedded engine.'
+      - 'Not run by this command: a planted embedded import.'
+  - id: "4"
+    class: host
+    tags: [flow, mutation]
+    env: service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN
+    run: '(cd loopadmin && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -timeout 90s -v -run ''^TestLoopAdminLaunchBudgetBrake$'' ./journal/... > "$o" && grep -F -- ''--- PASS: TestLoopAdminLaunchBudgetBrake '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestLoopAdminLaunchBudgetBrake \('}
+    text: 'Parent row 9: exit 0; named PASS. Real disposable PostgreSQL: unreadable launch use refuses without child; repeated restarts cannot exceed the configured window budget; unavailable pacing estimate alone permits an otherwise admitted launch. Under-budget-on-unavailable mutation fails.'
+    unmatched:
+      - 'Only inside the test, not in its output: no child on unreadable use; restarts stay within the budget.'
+      - 'Not run by this command: reading unavailable as under budget.'
+      - 'Only inside the test: an unavailable pacing estimate alone still lets an otherwise admitted launch go ahead.'
+  - id: "5"
+    class: host
+    tags: [flow, mutation]
+    env: service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN
+    run: '(cd loopadmin && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -timeout 90s -v -run ''^TestJournalPassiveRestore$'' ./journal/... > "$o" && grep -F -- ''--- PASS: TestJournalPassiveRestore '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: real fixture backup/restore retains unknowns, pauses, limits, usage completeness and artifact identity. Missing/corrupt referenced artifact, rolled-back allowance and auto-launch-on-restore mutations each fail. Nothing restores an operational database.
+  - id: "6"
+    class: ci
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && statusgen --root . --consumers --brief graph-execution/41 --delivery c390a492abceafc7b6d8ac993296216cbf3ca8c5 --base 802417f24038d39f96854886bfaf1fa852e76304 > "$o" && cat "$o" && grep -Fx -- ''summary: 6 corroborated, 0 disproved, 3 unchecked, 0 brief(s) claiming nothing'' "$o" && grep -F -- ''  UNCHECKED     loopadmin/go.mod:'' "$o" && test "$(git diff --name-only 52f341a6e0dc25f7cdc915377f3e9ce6728df746 68226ab892b50587b7facea49975900f79ebf9db -- loopadmin/go.mod)" = loopadmin/go.mod && grep -F -- ''  UNCHECKED     loopadmin/go.sum:'' "$o" && test "$(git diff --name-only 52f341a6e0dc25f7cdc915377f3e9ce6728df746 68226ab892b50587b7facea49975900f79ebf9db -- loopadmin/go.sum)" = loopadmin/go.sum && grep -F -- ''  UNCHECKED     ci/staged-workflows/loopadmin.yml:'' "$o" && test "$(git diff --name-only 802417f24038d39f96854886bfaf1fa852e76304 c390a492abceafc7b6d8ac993296216cbf3ca8c5 -- .github/workflows/ci.yml)" = .github/workflows/ci.yml && test "$(git diff --name-only 802417f24038d39f96854886bfaf1fa852e76304 c390a492abceafc7b6d8ac993296216cbf3ca8c5 -- .github/workflows/loopadmin-journal.yml)" = .github/workflows/loopadmin-journal.yml)'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: only with six corroborated claims, zero disproved claims and the three named historical unchecked entries. Both module pins changed in the earlier journal delivery. The two promoted workflow paths changed in this delivery. Missing objects, changed counts or a missing path fail closed.
+  - id: "7"
+    class: host
+    tags: [mutation]
+    run: '(cd loopadmin && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off env -u ASSAY_TEST_POSTGRES_DSN go test -count=1 -timeout 90s -v -run ''^TestJournalFixtureDisposability$'' ./journal/... > "$o" && grep -F -- ''--- PASS: TestJournalFixtureDisposability '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestJournalFixtureDisposability \('}
+    text: 'Task 6: exit 0; named PASS with no DSN and no server. The fixture refuses a non-loopback host, a database other than `postgres`, a missing password and any extra setting; drops only a database carrying its own marker and retains one with a missing or foreign marker; `String()` and every refusal omit the password; `PG*` variables are scrubbed. Mutation: accept a non-loopback DSN; the named test fails.'
+    unmatched:
+      - 'Only inside the test, not in its output: each refusal, the marker rule and no password in any message.'
+      - 'Not run by this command: accepting a remote database.'
+      - 'Only inside the test: the PG* variables are scrubbed.'
+  - id: "8"
+    class: host
+    tags: [flow, mutation]
+    env: service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN
+    run: '(cd loopadmin && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap ''rm -f "$o"'' 0 && GOWORK=off go test -count=1 -timeout 90s -v -run ''^TestJournalRuntimeGrants$'' ./journal/... > "$o" && grep -F -- ''--- PASS: TestJournalRuntimeGrants '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestJournalRuntimeGrants \('}
+    text: 'Option 1 on #7549: exit 0; named PASS. Real disposable PostgreSQL: the migration owner owns every journal object; a login holding only the runtime role writes its process records, and the database refuses (SQLSTATE 42501) its update, delete and truncate of launch rows, every write to budgets and limits, its other out-of-grant updates and deletes, and DDL in the schema; the ledger and budgets are unchanged after. Granting the runtime role ledger update and delete, budget writes or schema create each fails the named test.'
+    unmatched:
+      - 'Only inside the test, not in its output: each forbidden write refused with SQLSTATE 42501.'
+      - 'Not run by this command: each widened grant.'
+  - id: F1
+    class: model
+    target: 'Do checks 1, 2, 3, 4, 7 and 8 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 1: Removing intent-loss refusal fails. Check 2: mismatched-activation auto-resume fails. Check 3: an independently planted embedded import fails the named guard. Check 4: Under-budget-on-unavailable mutation fails. Check 7: Mutation: accept a non-loopback DSN; the named test fails. Check 8: Granting the runtime role ledger update and delete, budget writes or schema create each fails the named test. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
+  - id: F2
+    class: model
+    target: 'Does check 5 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 5: Missing/corrupt referenced artifact, rolled-back allowance and auto-launch-on-restore mutations each fail. Nothing restores an operational database. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 41 — Persist loop-admin journal and recovery in PostgreSQL
@@ -131,16 +245,6 @@ The parent-row number in Expect identifies the unchanged obligation this child i
 
 Row 6 uses the immutable journal and grants deliveries named in the delivered changes. It checks each relevant path against the commit that carried it. The runner needs local Git history for both ranges.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check +flow +mutation | `(cd loopadmin && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -timeout 90s -v -run '^TestJournalSharedStoreRestart$' ./journal/... > "$o" && grep -F -- '--- PASS: TestJournalSharedStoreRestart ' "$o")` | Parent row 6: exit 0; named PASS. Real disposable PostgreSQL: intent and journal receipt commit atomically before a child; caller/journal commit crash reconciles once; database loss holds an unknown request. Removing intent-loss refusal fails. |
-| 2 | check +flow +mutation | `(cd loopadmin && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -timeout 90s -v -run '^TestJournalIncarnationPaused$' ./journal/... > "$o" && grep -F -- '--- PASS: TestJournalIncarnationPaused ' "$o")` | Parent row 7: exit 0; named PASS. Real disposable PostgreSQL backup restored with missing/mismatched protected incarnation stays paused until trusted rotation and confirmed group stop; mismatched-activation auto-resume fails. |
-| 3 | check:ci +mutation | `(cd loopadmin && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -timeout 90s -v -run '^TestNoEmbeddedJournalEngine$' ./journal/... > "$o" && grep -F -- '--- PASS: TestNoEmbeddedJournalEngine ' "$o")` | Parent row 8: exit 0; named PASS. All loopadmin package dependency closures reject SQLite/other embedded engines and workflow; an independently planted embedded import fails the named guard. |
-| 4 | check +flow +mutation | `(cd loopadmin && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -timeout 90s -v -run '^TestLoopAdminLaunchBudgetBrake$' ./journal/... > "$o" && grep -F -- '--- PASS: TestLoopAdminLaunchBudgetBrake ' "$o")` | Parent row 9: exit 0; named PASS. Real disposable PostgreSQL: unreadable launch use refuses without child; repeated restarts cannot exceed the configured window budget; unavailable pacing estimate alone permits an otherwise admitted launch. Under-budget-on-unavailable mutation fails. |
-| 5 | check +flow +mutation | `(cd loopadmin && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -timeout 90s -v -run '^TestJournalPassiveRestore$' ./journal/... > "$o" && grep -F -- '--- PASS: TestJournalPassiveRestore ' "$o")` | Exit 0; real fixture backup/restore retains unknowns, pauses, limits, usage completeness and artifact identity. Missing/corrupt referenced artifact, rolled-back allowance and auto-launch-on-restore mutations each fail. Nothing restores an operational database. |
-| 6 | check:ci | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief graph-execution/41 --delivery c390a492abceafc7b6d8ac993296216cbf3ca8c5 --base 802417f24038d39f96854886bfaf1fa852e76304 > "$o" && cat "$o" && grep -Fx -- 'summary: 6 corroborated, 0 disproved, 3 unchecked, 0 brief(s) claiming nothing' "$o" && grep -F -- '  UNCHECKED     loopadmin/go.mod:' "$o" && test "$(git diff --name-only 52f341a6e0dc25f7cdc915377f3e9ce6728df746 68226ab892b50587b7facea49975900f79ebf9db -- loopadmin/go.mod)" = loopadmin/go.mod && grep -F -- '  UNCHECKED     loopadmin/go.sum:' "$o" && test "$(git diff --name-only 52f341a6e0dc25f7cdc915377f3e9ce6728df746 68226ab892b50587b7facea49975900f79ebf9db -- loopadmin/go.sum)" = loopadmin/go.sum && grep -F -- '  UNCHECKED     ci/staged-workflows/loopadmin.yml:' "$o" && test "$(git diff --name-only 802417f24038d39f96854886bfaf1fa852e76304 c390a492abceafc7b6d8ac993296216cbf3ca8c5 -- .github/workflows/ci.yml)" = .github/workflows/ci.yml && test "$(git diff --name-only 802417f24038d39f96854886bfaf1fa852e76304 c390a492abceafc7b6d8ac993296216cbf3ca8c5 -- .github/workflows/loopadmin-journal.yml)" = .github/workflows/loopadmin-journal.yml)` | Exit 0 only with six corroborated claims, zero disproved claims and the three named historical unchecked entries. Both module pins changed in the earlier journal delivery. The two promoted workflow paths changed in this delivery. Missing objects, changed counts or a missing path fail closed. |
-| 7 | check +mutation | `(cd loopadmin && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off env -u ASSAY_TEST_POSTGRES_DSN go test -count=1 -timeout 90s -v -run '^TestJournalFixtureDisposability$' ./journal/... > "$o" && grep -F -- '--- PASS: TestJournalFixtureDisposability ' "$o")` | Task 6: exit 0; named PASS with no DSN and no server. The fixture refuses a non-loopback host, a database other than `postgres`, a missing password and any extra setting; drops only a database carrying its own marker and retains one with a missing or foreign marker; `String()` and every refusal omit the password; `PG*` variables are scrubbed. Mutation: accept a non-loopback DSN; the named test fails. |
-| 8 | check +flow +mutation | `(cd loopadmin && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -timeout 90s -v -run '^TestJournalRuntimeGrants$' ./journal/... > "$o" && grep -F -- '--- PASS: TestJournalRuntimeGrants ' "$o")` | Option 1 on #7549: exit 0; named PASS. Real disposable PostgreSQL: the migration owner owns every journal object; a login holding only the runtime role writes its process records, and the database refuses (SQLSTATE 42501) its update, delete and truncate of launch rows, every write to budgets and limits, its other out-of-grant updates and deletes, and DDL in the schema; the ledger and budgets are unchanged after. Granting the runtime role ledger update and delete, budget writes or schema create each fails the named test. |
 
 ## Pre-mortem and dispatch checks
 
@@ -152,20 +256,8 @@ Rows discriminate through the named production mutations; every claimed fact is 
 
 <!-- A non-implementer records actual command, exit, named result, immutable subject/environment and date. No prospective row is claimed passed by authoring. -->
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `(cd loopadmin && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -timeout 90s -v -run '^TestJournalSharedStoreRestart$' ./journal/... > "$o" && grep -F -- '--- PASS: TestJournalSharedStoreRestart ' "$o")` | could-not-run exit=- — the row reads ASSAY_TEST_POSTGRES_DSN, which an admitted run removes from every row's environment, so it cannot run as written here. This note is not permission to run it outside admission, where the row sees the full environment admission removes: do that only once the row itself has been reviewed for what it reads | sha256:e3b0c44298fc | 2026-11-25 | assay-verifier-app[bot] @ b03d8dace34d (on-behalf-of human:ian) (forge-identity) | base=802417f24038 unproven · head=b03d8dace34d |
-| 2 | `(cd loopadmin && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -timeout 90s -v -run '^TestJournalIncarnationPaused$' ./journal/... > "$o" && grep -F -- '--- PASS: TestJournalIncarnationPaused ' "$o")` | could-not-run exit=- — the row reads ASSAY_TEST_POSTGRES_DSN, which an admitted run removes from every row's environment, so it cannot run as written here. This note is not permission to run it outside admission, where the row sees the full environment admission removes: do that only once the row itself has been reviewed for what it reads | sha256:e3b0c44298fc | 2026-11-25 | assay-verifier-app[bot] @ b03d8dace34d (on-behalf-of human:ian) (forge-identity) | base=802417f24038 unproven · head=b03d8dace34d |
-| 4 | `(cd loopadmin && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -timeout 90s -v -run '^TestLoopAdminLaunchBudgetBrake$' ./journal/... > "$o" && grep -F -- '--- PASS: TestLoopAdminLaunchBudgetBrake ' "$o")` | could-not-run exit=- — the row reads ASSAY_TEST_POSTGRES_DSN, which an admitted run removes from every row's environment, so it cannot run as written here. This note is not permission to run it outside admission, where the row sees the full environment admission removes: do that only once the row itself has been reviewed for what it reads | sha256:e3b0c44298fc | 2026-11-25 | assay-verifier-app[bot] @ b03d8dace34d (on-behalf-of human:ian) (forge-identity) | base=802417f24038 unproven · head=b03d8dace34d |
-| 5 | `(cd loopadmin && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -timeout 90s -v -run '^TestJournalPassiveRestore$' ./journal/... > "$o" && grep -F -- '--- PASS: TestJournalPassiveRestore ' "$o")` | could-not-run exit=- — the row reads ASSAY_TEST_POSTGRES_DSN, which an admitted run removes from every row's environment, so it cannot run as written here. This note is not permission to run it outside admission, where the row sees the full environment admission removes: do that only once the row itself has been reviewed for what it reads | sha256:e3b0c44298fc | 2026-11-25 | assay-verifier-app[bot] @ b03d8dace34d (on-behalf-of human:ian) (forge-identity) | base=802417f24038 unproven · head=b03d8dace34d |
-| 6 | `(test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && git merge-base --is-ancestor "$ASSAY_DELIVERY_SHA" refs/remotes/origin/main && consumer_out=$(mktemp) && trap 'rm -f "$consumer_out"' 0 && statusgen --root . --consumers --brief graph-execution/41 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA" > "$consumer_out" && cat "$consumer_out" && grep -Eqx -- 'summary: [1-9][0-9]* corroborated, 0 disproved, 0 unchecked, 0 brief\(s\) claiming nothing' "$consumer_out")` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-11-25 | assay-verifier-app[bot] @ b03d8dace34d (on-behalf-of human:ian) (forge-identity) | base=802417f24038 unproven · head=b03d8dace34d |
-| 7 | `(cd loopadmin && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off env -u ASSAY_TEST_POSTGRES_DSN go test -count=1 -timeout 90s -v -run '^TestJournalFixtureDisposability$' ./journal/... > "$o" && grep -F -- '--- PASS: TestJournalFixtureDisposability ' "$o")` | pass exit=0 | sha256:b3ceee6940dd | 2026-11-25 | assay-verifier-app[bot] @ b03d8dace34d (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=802417f24038 red rc=1 · head=b03d8dace34d · delivering=c390a492abce |
-| 8 | `(cd loopadmin && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -timeout 90s -v -run '^TestJournalRuntimeGrants$' ./journal/... > "$o" && grep -F -- '--- PASS: TestJournalRuntimeGrants ' "$o")` | could-not-run exit=- — the row reads ASSAY_TEST_POSTGRES_DSN, which an admitted run removes from every row's environment, so it cannot run as written here. This note is not permission to run it outside admission, where the row sees the full environment admission removes: do that only once the row itself has been reviewed for what it reads | sha256:e3b0c44298fc | 2026-11-25 | assay-verifier-app[bot] @ b03d8dace34d (on-behalf-of human:ian) (forge-identity) | base=802417f24038 unproven · head=b03d8dace34d |
 Verification-Attestation: medici-finance/assay#7642 run=c5e909c6410e5f00e53561a80dd5bf5b5ae0105e3e17af95648a893341181001 source=b03d8dace34d491cf14b46e9d9d96243a7a3b752 brief=docs/streams/graph-execution/brief-41-persist-loop-admin-journal-and-recovery-in-postgresql.md model=claude-opus-5-5 tier=strong
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 3 | `(cd loopadmin && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -timeout 90s -v -run '^TestNoEmbeddedJournalEngine$' ./journal/... > "$o" && grep -F -- '--- PASS: TestNoEmbeddedJournalEngine ' "$o")` | pass exit=0 sandbox=container-netns | sha256:385c903d961a | 2026-11-25 | assay-verifier-app[bot] @ b03d8dace34d (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=52f341a6e0dc red rc=1 · head=b03d8dace34d · delivering=68226ab892b5 |
 Tree-Digest: sha256:007edb0104afa72e62bfc880083c700fecec91a78f95c845b3652ce5953c6cae
 Container-Image: sha256:79e23ec185b1d5afe40cd92a25d9f7b18fd824f5678bf6c945443753ee6f509a
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
@@ -208,22 +300,10 @@ RISK-VALUE: DERIVED — artifact_digest = '^sha256:[0-9a-f]{64}$' @ loopadmin/jo
 
 Host witness, rows 1, 2, 4, 5, 6, 7, 8 (statusgen v1.0.97 verifyrun --fail-first --delivering-commit c390a492abce --base 802417f24038, darwin-arm64):
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `(cd loopadmin && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -timeout 90s -v -run '^TestJournalSharedStoreRestart$' ./journal/... > "$o" && grep -F -- '--- PASS: TestJournalSharedStoreRestart ' "$o")` | could-not-run exit=- — the row reads ASSAY_TEST_POSTGRES_DSN, which an admitted run removes from every row's environment, so it cannot run as written here. This note is not permission to run it outside admission, where the row sees the full environment admission removes: do that only once the row itself has been reviewed for what it reads | sha256:e3b0c44298fc | 2026-12-03 | assay-verifier-app[bot] @ f81e6339b165 (on-behalf-of human:ian) (forge-identity) | base=802417f24038 unproven · head=f81e6339b165 |
-| 2 | `(cd loopadmin && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -timeout 90s -v -run '^TestJournalIncarnationPaused$' ./journal/... > "$o" && grep -F -- '--- PASS: TestJournalIncarnationPaused ' "$o")` | could-not-run exit=- — the row reads ASSAY_TEST_POSTGRES_DSN, which an admitted run removes from every row's environment, so it cannot run as written here. This note is not permission to run it outside admission, where the row sees the full environment admission removes: do that only once the row itself has been reviewed for what it reads | sha256:e3b0c44298fc | 2026-12-03 | assay-verifier-app[bot] @ f81e6339b165 (on-behalf-of human:ian) (forge-identity) | base=802417f24038 unproven · head=f81e6339b165 |
-| 4 | `(cd loopadmin && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -timeout 90s -v -run '^TestLoopAdminLaunchBudgetBrake$' ./journal/... > "$o" && grep -F -- '--- PASS: TestLoopAdminLaunchBudgetBrake ' "$o")` | could-not-run exit=- — the row reads ASSAY_TEST_POSTGRES_DSN, which an admitted run removes from every row's environment, so it cannot run as written here. This note is not permission to run it outside admission, where the row sees the full environment admission removes: do that only once the row itself has been reviewed for what it reads | sha256:e3b0c44298fc | 2026-12-03 | assay-verifier-app[bot] @ f81e6339b165 (on-behalf-of human:ian) (forge-identity) | base=802417f24038 unproven · head=f81e6339b165 |
-| 5 | `(cd loopadmin && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -timeout 90s -v -run '^TestJournalPassiveRestore$' ./journal/... > "$o" && grep -F -- '--- PASS: TestJournalPassiveRestore ' "$o")` | could-not-run exit=- — the row reads ASSAY_TEST_POSTGRES_DSN, which an admitted run removes from every row's environment, so it cannot run as written here. This note is not permission to run it outside admission, where the row sees the full environment admission removes: do that only once the row itself has been reviewed for what it reads | sha256:e3b0c44298fc | 2026-12-03 | assay-verifier-app[bot] @ f81e6339b165 (on-behalf-of human:ian) (forge-identity) | base=802417f24038 unproven · head=f81e6339b165 |
-| 6 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief graph-execution/41 --delivery c390a492abceafc7b6d8ac993296216cbf3ca8c5 --base 802417f24038d39f96854886bfaf1fa852e76304 > "$o" && cat "$o" && grep -Fx -- 'summary: 6 corroborated, 0 disproved, 3 unchecked, 0 brief(s) claiming nothing' "$o" && grep -F -- '  UNCHECKED     loopadmin/go.mod:' "$o" && test "$(git diff --name-only 52f341a6e0dc25f7cdc915377f3e9ce6728df746 68226ab892b50587b7facea49975900f79ebf9db -- loopadmin/go.mod)" = loopadmin/go.mod && grep -F -- '  UNCHECKED     loopadmin/go.sum:' "$o" && test "$(git diff --name-only 52f341a6e0dc25f7cdc915377f3e9ce6728df746 68226ab892b50587b7facea49975900f79ebf9db -- loopadmin/go.sum)" = loopadmin/go.sum && grep -F -- '  UNCHECKED     ci/staged-workflows/loopadmin.yml:' "$o" && test "$(git diff --name-only 802417f24038d39f96854886bfaf1fa852e76304 c390a492abceafc7b6d8ac993296216cbf3ca8c5 -- .github/workflows/ci.yml)" = .github/workflows/ci.yml && test "$(git diff --name-only 802417f24038d39f96854886bfaf1fa852e76304 c390a492abceafc7b6d8ac993296216cbf3ca8c5 -- .github/workflows/loopadmin-journal.yml)" = .github/workflows/loopadmin-journal.yml)` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-12-03 | assay-verifier-app[bot] @ f81e6339b165 (on-behalf-of human:ian) (forge-identity) | base=802417f24038 unproven · head=f81e6339b165 |
-| 7 | `(cd loopadmin && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off env -u ASSAY_TEST_POSTGRES_DSN go test -count=1 -timeout 90s -v -run '^TestJournalFixtureDisposability$' ./journal/... > "$o" && grep -F -- '--- PASS: TestJournalFixtureDisposability ' "$o")` | pass exit=0 | sha256:b3ceee6940dd | 2026-12-03 | assay-verifier-app[bot] @ f81e6339b165 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=802417f24038 red rc=1 · head=f81e6339b165 · delivering=c390a492abce output=sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 log=row-000001.log |
-| 8 | `(cd loopadmin && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -timeout 90s -v -run '^TestJournalRuntimeGrants$' ./journal/... > "$o" && grep -F -- '--- PASS: TestJournalRuntimeGrants ' "$o")` | could-not-run exit=- — the row reads ASSAY_TEST_POSTGRES_DSN, which an admitted run removes from every row's environment, so it cannot run as written here. This note is not permission to run it outside admission, where the row sees the full environment admission removes: do that only once the row itself has been reviewed for what it reads | sha256:e3b0c44298fc | 2026-12-03 | assay-verifier-app[bot] @ f81e6339b165 (on-behalf-of human:ian) (forge-identity) | base=802417f24038 unproven · head=f81e6339b165 |
 Verification-Attestation: medici-finance/assay#8264 run=9df04df958fbf6d65e8f6e28891e84df2f5976bf689ced86a56d99a6ef449a65 source=f81e6339b1655465547cccd5832ad14bfb3b7430 brief=docs/streams/graph-execution/brief-41-persist-loop-admin-journal-and-recovery-in-postgresql.md model=claude-opus-5-5 tier=strong
 
 Container witness, row 3 (closed container-netns bracket, --fail-first --delivering-commit 68226ab892b5 --base 52f341a6e0dc --history-pack):
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 3 | `(cd loopadmin && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -timeout 90s -v -run '^TestNoEmbeddedJournalEngine$' ./journal/... > "$o" && grep -F -- '--- PASS: TestNoEmbeddedJournalEngine ' "$o")` | pass exit=0 sandbox=container-netns | sha256:db866ad96753 | 2026-12-03 | assay-verifier-app[bot] @ f81e6339b165 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=52f341a6e0dc red rc=1 · head=f81e6339b165 · delivering=68226ab892b5 output=sha256:0b5ad27d2151ebea48e59c0019186f259f579a425529c906ac72fce4b042a150 log=row-000001.log |
 Tree-Digest: sha256:6ad84e492a3eb78357e58edad5b184de2b9b1ed86df6013d61012a1a1d042ece
 Container-Image: sha256:06f160b2470ab383e8844c3ab6e4a3851e4970ed0d13319b74d1f351f1f2cc7e
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
@@ -259,21 +339,10 @@ Risk-value enumeration (irreversible; values derived from source at f81e6339b165
 
 Host witness, fail-first against 802417f24038 (rows 1, 2, 4, 5, 7, 8):
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `(cd loopadmin && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -timeout 90s -v -run '^TestJournalSharedStoreRestart$' ./journal/... > "$o" && grep -F -- '--- PASS: TestJournalSharedStoreRestart ' "$o")` | could-not-run exit=- — the row reads ASSAY_TEST_POSTGRES_DSN, which an admitted run removes from every row's environment unless the row's own service tag declares it, so it cannot run as written here. This note is not permission to run it outside admission, where the row sees the full environment admission removes: do that only once the row itself has been reviewed for what it reads | sha256:e3b0c44298fc | 2026-12-22 | assay-verifier-app[bot] @ 57c720984378 (on-behalf-of human:ian) (forge-identity) | base=802417f24038 unproven · head=57c720984378 |
-| 2 | `(cd loopadmin && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -timeout 90s -v -run '^TestJournalIncarnationPaused$' ./journal/... > "$o" && grep -F -- '--- PASS: TestJournalIncarnationPaused ' "$o")` | could-not-run exit=- — the row reads ASSAY_TEST_POSTGRES_DSN, which an admitted run removes from every row's environment unless the row's own service tag declares it, so it cannot run as written here. This note is not permission to run it outside admission, where the row sees the full environment admission removes: do that only once the row itself has been reviewed for what it reads | sha256:e3b0c44298fc | 2026-12-22 | assay-verifier-app[bot] @ 57c720984378 (on-behalf-of human:ian) (forge-identity) | base=802417f24038 unproven · head=57c720984378 |
-| 4 | `(cd loopadmin && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -timeout 90s -v -run '^TestLoopAdminLaunchBudgetBrake$' ./journal/... > "$o" && grep -F -- '--- PASS: TestLoopAdminLaunchBudgetBrake ' "$o")` | could-not-run exit=- — the row reads ASSAY_TEST_POSTGRES_DSN, which an admitted run removes from every row's environment unless the row's own service tag declares it, so it cannot run as written here. This note is not permission to run it outside admission, where the row sees the full environment admission removes: do that only once the row itself has been reviewed for what it reads | sha256:e3b0c44298fc | 2026-12-22 | assay-verifier-app[bot] @ 57c720984378 (on-behalf-of human:ian) (forge-identity) | base=802417f24038 unproven · head=57c720984378 |
-| 5 | `(cd loopadmin && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -timeout 90s -v -run '^TestJournalPassiveRestore$' ./journal/... > "$o" && grep -F -- '--- PASS: TestJournalPassiveRestore ' "$o")` | could-not-run exit=- — the row reads ASSAY_TEST_POSTGRES_DSN, which an admitted run removes from every row's environment unless the row's own service tag declares it, so it cannot run as written here. This note is not permission to run it outside admission, where the row sees the full environment admission removes: do that only once the row itself has been reviewed for what it reads | sha256:e3b0c44298fc | 2026-12-22 | assay-verifier-app[bot] @ 57c720984378 (on-behalf-of human:ian) (forge-identity) | base=802417f24038 unproven · head=57c720984378 |
-| 7 | `(cd loopadmin && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off env -u ASSAY_TEST_POSTGRES_DSN go test -count=1 -timeout 90s -v -run '^TestJournalFixtureDisposability$' ./journal/... > "$o" && grep -F -- '--- PASS: TestJournalFixtureDisposability ' "$o")` | pass exit=0 | sha256:b3ceee6940dd | 2026-12-22 | assay-verifier-app[bot] @ 57c720984378 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=802417f24038 red rc=1 · head=57c720984378 · delivering=c390a492abce output=sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 log=row-000001.log |
-| 8 | `(cd loopadmin && test -n "$ASSAY_TEST_POSTGRES_DSN" && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -timeout 90s -v -run '^TestJournalRuntimeGrants$' ./journal/... > "$o" && grep -F -- '--- PASS: TestJournalRuntimeGrants ' "$o")` | could-not-run exit=- — the row reads ASSAY_TEST_POSTGRES_DSN, which an admitted run removes from every row's environment unless the row's own service tag declares it, so it cannot run as written here. This note is not permission to run it outside admission, where the row sees the full environment admission removes: do that only once the row itself has been reviewed for what it reads | sha256:e3b0c44298fc | 2026-12-22 | assay-verifier-app[bot] @ 57c720984378 (on-behalf-of human:ian) (forge-identity) | base=802417f24038 unproven · head=57c720984378 |
 Verification-Attestation: medici-finance/assay#9542 run=12385fba63cd0a4dd54cf08835b9e382755e93a6114644f7443ae2ab1893277e source=57c72098437863d189825f5a2d5c0a4a7a7973a2 brief=docs/streams/graph-execution/brief-41-persist-loop-admin-journal-and-recovery-in-postgresql.md model=claude-opus-5-6 tier=strong
 
 Container witness, fail-first against 52f341a6e0dc (row 3):
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 3 | `(cd loopadmin && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -timeout 90s -v -run '^TestNoEmbeddedJournalEngine$' ./journal/... > "$o" && grep -F -- '--- PASS: TestNoEmbeddedJournalEngine ' "$o")` | pass exit=0 sandbox=container-netns | sha256:6e9e53dcd4f4 | 2026-12-22 | assay-verifier-app[bot] @ 57c720984378 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=52f341a6e0dc red rc=1 · head=57c720984378 · delivering=68226ab892b5 output=sha256:0b5ad27d2151ebea48e59c0019186f259f579a425529c906ac72fce4b042a150 log=row-000001.log |
 Tree-Digest: sha256:02d278e7d6b50a4fb8f1b0079661ceac086448f108dcdeaeaab6a8e940177b39
 Container-Image: sha256:2d801f5d075f0ba89ad9170ff48323845cb74c5599e3ef3d552751309404a458
 Module-Cache: sha256:9184360922fd1ac0f79d91df832e591483f0c0d017057b4d34678020f0ec94c9
@@ -282,9 +351,6 @@ Admission-Bracket: run=12385fba63cd0a4dd54cf08835b9e382755e93a6114644f7443ae2ab1
 
 Container witness, fail-first against 802417f24038 (row 6):
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 6 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief graph-execution/41 --delivery c390a492abceafc7b6d8ac993296216cbf3ca8c5 --base 802417f24038d39f96854886bfaf1fa852e76304 > "$o" && cat "$o" && grep -Fx -- 'summary: 6 corroborated, 0 disproved, 3 unchecked, 0 brief(s) claiming nothing' "$o" && grep -F -- '  UNCHECKED     loopadmin/go.mod:' "$o" && test "$(git diff --name-only 52f341a6e0dc25f7cdc915377f3e9ce6728df746 68226ab892b50587b7facea49975900f79ebf9db -- loopadmin/go.mod)" = loopadmin/go.mod && grep -F -- '  UNCHECKED     loopadmin/go.sum:' "$o" && test "$(git diff --name-only 52f341a6e0dc25f7cdc915377f3e9ce6728df746 68226ab892b50587b7facea49975900f79ebf9db -- loopadmin/go.sum)" = loopadmin/go.sum && grep -F -- '  UNCHECKED     ci/staged-workflows/loopadmin.yml:' "$o" && test "$(git diff --name-only 802417f24038d39f96854886bfaf1fa852e76304 c390a492abceafc7b6d8ac993296216cbf3ca8c5 -- .github/workflows/ci.yml)" = .github/workflows/ci.yml && test "$(git diff --name-only 802417f24038d39f96854886bfaf1fa852e76304 c390a492abceafc7b6d8ac993296216cbf3ca8c5 -- .github/workflows/loopadmin-journal.yml)" = .github/workflows/loopadmin-journal.yml)` | pass exit=0 sandbox=container-netns | sha256:aa97a8977f31 | 2026-12-22 | assay-verifier-app[bot] @ 57c720984378 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=802417f24038 red rc=2 · head=57c720984378 · delivering=c390a492abce output=sha256:78541e7b0e06077b93d4a2ffa3012684c17f1e7fa072f075fb400610dcf0e7ec log=row-000001.log |
 Tree-Digest: sha256:02d278e7d6b50a4fb8f1b0079661ceac086448f108dcdeaeaab6a8e940177b39
 Container-Image: sha256:2d801f5d075f0ba89ad9170ff48323845cb74c5599e3ef3d552751309404a458
 Module-Cache: sha256:9184360922fd1ac0f79d91df832e591483f0c0d017057b4d34678020f0ec94c9
@@ -297,10 +363,6 @@ Acceptance-Changes: 6=Command+Expect
 Verification-Table: delivery=c390a492abceafc7b6d8ac993296216cbf3ca8c5 base=802417f24038d39f96854886bfaf1fa852e76304 original=802417f24038d39f96854886bfaf1fa852e76304
 Acceptance-Transition: link=1 amendment=2e231c5fabb610a176875bd01015df38c18d45a4 approval=https://github.com/medici-finance/assay/issues/9507#issuecomment-7934464050
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 3 | `(cd loopadmin && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -timeout 90s -v -run '^TestNoEmbeddedJournalEngine$' ./journal/... > "$o" && grep -F -- '--- PASS: TestNoEmbeddedJournalEngine ' "$o")` | pass exit=0 sandbox=container-netns | sha256:b3af2c5c260f | 2026-12-22 | assay-verifier-app[bot] @ 57c72098437863d189825f5a2d5c0a4a7a7973a2 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 6 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief graph-execution/41 --delivery c390a492abceafc7b6d8ac993296216cbf3ca8c5 --base 802417f24038d39f96854886bfaf1fa852e76304 > "$o" && cat "$o" && grep -Fx -- 'summary: 6 corroborated, 0 disproved, 3 unchecked, 0 brief(s) claiming nothing' "$o" && grep -F -- '  UNCHECKED     loopadmin/go.mod:' "$o" && test "$(git diff --name-only 52f341a6e0dc25f7cdc915377f3e9ce6728df746 68226ab892b50587b7facea49975900f79ebf9db -- loopadmin/go.mod)" = loopadmin/go.mod && grep -F -- '  UNCHECKED     loopadmin/go.sum:' "$o" && test "$(git diff --name-only 52f341a6e0dc25f7cdc915377f3e9ce6728df746 68226ab892b50587b7facea49975900f79ebf9db -- loopadmin/go.sum)" = loopadmin/go.sum && grep -F -- '  UNCHECKED     ci/staged-workflows/loopadmin.yml:' "$o" && test "$(git diff --name-only 802417f24038d39f96854886bfaf1fa852e76304 c390a492abceafc7b6d8ac993296216cbf3ca8c5 -- .github/workflows/ci.yml)" = .github/workflows/ci.yml && test "$(git diff --name-only 802417f24038d39f96854886bfaf1fa852e76304 c390a492abceafc7b6d8ac993296216cbf3ca8c5 -- .github/workflows/loopadmin-journal.yml)" = .github/workflows/loopadmin-journal.yml)` | pass exit=0 sandbox=container-netns | sha256:ca707b333a24 | 2026-12-22 | assay-verifier-app[bot] @ 57c72098437863d189825f5a2d5c0a4a7a7973a2 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:02d278e7d6b50a4fb8f1b0079661ceac086448f108dcdeaeaab6a8e940177b39
 Container-Image: sha256:2d801f5d075f0ba89ad9170ff48323845cb74c5599e3ef3d552751309404a458
 Module-Cache: sha256:fa061f93bab3c7bbb108068bea51d4d8e3eb51221990e012a2593ed34fe6c7ff

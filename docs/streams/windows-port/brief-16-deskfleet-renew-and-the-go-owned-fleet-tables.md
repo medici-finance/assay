@@ -68,6 +68,213 @@ exec-tier-why: >-
   avatars) must agree on them.
 domain: complicated
 id: 4fe790c9-8daa-4d17-9987-207436c0bb7f
+files:
+    - tools/desk/cmd/deskfleet/renew.go
+    - tools/desk/cmd/deskfleet/renew_test.go
+    - tools/desk/cmd/deskfleet/fake_test.go
+    - tools/desk/internal/
+    - tools/desk/cmd/deskfleet/tables.go
+    - tools/desk/cmd/deskfleet/main.go
+    - tools/desk/cmd/deskfleet/provision.go
+    - tools/desk/cmd/deskfleet/labels.go
+    - tools/desk/cmd/deskfleet/tables_parity_test.go
+    - tools/desk/internal/avatar/avatar_test.go
+    - tools/desk/README.md
+    - docs/adopting-assay-gitlab.md
+checks:
+  - id: "1"
+    class: host
+    run: cd tools/desk && go build ./... && go vet ./cmd/deskfleet/ ./internal/...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: host
+    run: cd tools/desk && GOOS=windows GOARCH=amd64 go build ./cmd/deskfleet/
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: '**Cross-compiles for Windows:**'
+  - id: "3"
+    class: host
+    tags: [mutation]
+    run: cd tools/desk && go test ./cmd/deskfleet/ -run '^TestRenewDryRun$' -count=1 -v -timeout 120s
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestRenewDryRun \('}
+    text: |-
+      **Renew `--dry-run` makes zero mutations:** `cd tools/desk && go test ./cmd/deskfleet/ -run '^TestRenewDryRun$' -count=1 -v > o3.out; s=$?; grep -q -- '--- PASS: TestRenewDryRun (' o3.out && test $s -eq 0` (the stub FAILS the test on any non-GET request; the `-v` + PASS-line grep proves the named test actually ran — `go test -run` with no match also exits 0)
+      the plan names rotate, create or skip-in-use per role, and no file under `--out-dir` changed
+    unmatched:
+      - 'Only inside the test, not in its output: the plan per role, no request other than GET, and no file changed.'
+  - id: "4"
+    class: host
+    tags: [mutation]
+    run: cd tools/desk && go test ./cmd/deskfleet/ -run '^TestRenewRefusesWithoutAPIBase$' -count=1 -v -timeout 120s
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestRenewRefusesWithoutAPIBase \('}
+    text: |-
+      **Refuses before any network contact with `GITLAB_API_BASE` unset:** `cd tools/desk && go test ./cmd/deskfleet/ -run '^TestRenewRefusesWithoutAPIBase$' -count=1 -v > o4.out; s=$?; grep -q -- '--- PASS: TestRenewRefusesWithoutAPIBase (' o4.out && test $s -eq 0`
+      a refusal naming the variable, and the transport was never reached
+    unmatched:
+      - 'Only inside the test, not in its output: the refusal names the variable and the transport is never reached.'
+  - id: "5"
+    class: host
+    tags: [mutation]
+    run: cd tools/desk && go test ./cmd/deskfleet/ -run 'TestRenewTokenNeverEscapes' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: '**No credential escapes:** [command] . It covers the owner credential and the rotated sentinel across stdout, stderr, every error, every constructed argv and env, and leftover temp files'
+  - id: "6"
+    class: host
+    run: cd tools/desk && go test ./cmd/deskfleet/ -run 'TestRenewCustody' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      **Replacement written restricted, atomically, and verified:**
+      created restricted (never widened then tightened); renamed onto the destination; custody verdict read before `rotated` is reported; symlink written through; out-of-dir and shared targets refused in preflight
+  - id: "7"
+    class: host
+    tags: [mutation]
+    run: cd tools/desk && go test ./cmd/deskfleet/ -run 'TestRenewRefusesOnCustodyFailure' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      **NEGATIVE PATH — layer 1 bypassed:** [command] (the fixture creates the file permissively)
+      the behaviour matches windows-port/08's ruling, and a refused role is never reported renewed
+  - id: "8"
+    class: host
+    tags: [mutation]
+    run: cd tools/desk && go test ./cmd/deskfleet/ -run '^TestRenewPreflight$' -count=1 -v -timeout 120s
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestRenewPreflight \('}
+    text: |-
+      **Every refusal precedes the first rotation:** `cd tools/desk && go test ./cmd/deskfleet/ -run 'TestRenewPreflight' -count=1`. It covers duplicate active PAT, non-Owner, subgroup, unauthenticated owner file, malformed secret, malformed listing, missing `last_used_at`, empty listing, unwritable out-dir, bad `--duration`, and `--only` naming an unknown role
+      each case exits non-zero, the stub recorded ZERO `rotate`/create POSTs, and no destination changed
+    unmatched:
+      - 'Only inside the test, not in its output: each of the listed cases exits non-zero with zero rotate or create requests.'
+  - id: "9"
+    class: host
+    run: 'cd tools/desk && go test ./cmd/deskfleet/ -run ''^TestRenewPartialRun$'' -count=1 -v > o9.out; s=$?; grep -q -- ''--- PASS: TestRenewPartialRun ('' o9.out && test $s -eq 0'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      **Partial run and resume:**
+      exit 0; the run stops at the failing role and prints `--only <remaining>`; the resume renews exactly those roles
+  - id: "10"
+    class: host
+    run: 'cd tools/desk && go test ./cmd/deskfleet/ -run ''^TestRenewBehaviour$'' -count=1 -v > o10.out; s=$?; grep -q -- ''--- PASS: TestRenewBehaviour ('' o10.out && test $s -eq 0'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      **In-use protection, pagination, no admin probe:**
+      in-use role skipped by default and rotated with `--rotate-in-use`; a null `last_used_at` rotates; a two-page listing rotates the page-two PAT; no `application/settings` or `users?username=` path observed
+  - id: "11"
+    class: host
+    tags: [mutation]
+    run: 'cd tools/desk && go test ./cmd/deskfleet/ -run ''^TestRenewRoleRecords$'' -count=1 -v > o11.out; s=$?; grep -q -- ''--- PASS: TestRenewRoleRecords ('' o11.out && test $s -eq 0'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      **Explicit role records as ruled:**
+      behaviour matches the recorded ruling (under Option 1, a scope override and an unknown role are both refused)
+  - id: "12"
+    class: host
+    tags: [dereference]
+    run: 'cd tools/desk && go test ./cmd/deskfleet/ -run ''MatchesBash'' -count=1 -v > parity.out; s=$?; for t in TestRoleTableMatchesBash TestLabelTableMatchesBash TestPATDaysDefaultMatchesBash TestMainProtectionMatchesBash TestProtectedTagsMatchesBash TestApprovalsMatchesBash TestMergeChecksMatchesBash; do grep -q -- "--- PASS: $t (" parity.out || exit 1; done; ! grep -q -- ''--- SKIP'' parity.out && test $s -eq 0'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      **Parity against the bash sources, none skipped, every required name present:**
+      each of the seven named tests shows PASS (roles, labels, PAT days — carried from #1572 — plus the four this brief adds: `main` protection covering both forms, protected tags, approvals and merge checks), none skipped
+  - id: "13"
+    class: host
+    run: cd tools/desk && go test ./cmd/deskfleet/ ./internal/... -run 'TestFleetTablesGolden' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: '**Golden guard independent of bash:**'
+  - id: "14"
+    class: host
+    tags: [neighbour]
+    run: 'cd tools/desk && go test ./internal/avatar/ -run ''^TestAvatarRoleListMatchesFleetTable$'' -count=1 -v > o14.out; s=$?; grep -q -- ''--- PASS: TestAvatarRoleListMatchesFleetTable ('' o14.out && test $s -eq 0'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      **Avatar list tracks the table:**
+      the named drift test exists and passes
+  - id: "15"
+    class: host
+    tags: [mutation]
+    run: |-
+      cd tools/desk && d=$(mktemp -d) && trap 'rm -rf "$d"' 0 && go build -o "$d/muhar" ./cmd/muhar || exit 1
+      while IFS="|" read -r t p n; do jq --arg n "$n" --arg c "go test $p -count=1 -run '$t'" '[.mutations[] | select(.name == $n)] as $m | del(.build, .select) | .test = $c | .control = $m[0] | .mutations = $m' cmd/deskfleet/mutations.json > "$d/spec.json"; if "$d/muhar" -spec "$d/spec.json" > "$d/out" 2>&1 && grep -q -E '^ *CAUGHT ' "$d/out"; then echo "RED $t: $n"; else echo "NOT RED $t: $n"; tail -3 "$d/out"; fi; done <<'ROWS'
+      TestRenewTokenNeverEscapes|./cmd/deskfleet/|row 5 — the rotated sentinel is logged
+      TestRenewCustody|./cmd/deskfleet/|row 6 — the custody read-back is skipped after a rotate
+      TestRenewRefusesOnCustodyFailure|./cmd/deskfleet/|row 7 — a custody error is treated as nil in renew
+      TestRenewPreflight|./cmd/deskfleet/|row 8 — one preflight check runs after the first rotate
+      MatchesBash|./cmd/deskfleet/|rows 12 and 13 — the board-writer role is deleted from the Go table
+      TestFleetTablesGolden|./cmd/deskfleet/ ./internal/...|rows 12 and 13 — the board-writer role is deleted from the Go table
+      MatchesBash|./cmd/deskfleet/|rows 12 and 13 — the merge access level is 30
+      TestFleetTablesGolden|./cmd/deskfleet/ ./internal/...|rows 12 and 13 — the merge access level is 30
+      ROWS
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: 'RED TestRenewTokenNeverEscapes: row 5 — the rotated sentinel is logged'}
+      - {kind: lines, op: contains, value: 'RED TestRenewCustody: row 6 — the custody read-back is skipped after a rotate'}
+      - {kind: lines, op: contains, value: 'RED TestRenewRefusesOnCustodyFailure: row 7 — a custody error is treated as nil in renew'}
+      - {kind: lines, op: contains, value: 'RED TestRenewPreflight: row 8 — one preflight check runs after the first rotate'}
+      - {kind: lines, op: contains, value: 'RED MatchesBash: rows 12 and 13 — the board-writer role is deleted from the Go table'}
+      - {kind: lines, op: contains, value: 'RED TestFleetTablesGolden: rows 12 and 13 — the board-writer role is deleted from the Go table'}
+      - {kind: lines, op: contains, value: 'RED MatchesBash: rows 12 and 13 — the merge access level is 30'}
+      - {kind: lines, op: contains, value: 'RED TestFleetTablesGolden: rows 12 and 13 — the merge access level is 30'}
+      - {kind: stdout, op: excludes, value: NOT RED}
+    text: |-
+      **Fail-first for rows 5, 6, 7, 8, 12 and 13:** re-run each against a mutation that removes what it asserts. The mutations: log the sentinel; skip the custody read-back; treat a custody error as nil; move one preflight check after the first rotate; delete the `board-writer` row from the Go table; set the Go merge access level to 30
+      every run observed FAILING. The deleted-role mutation must redden BOTH row 12 and row 13. Paste the output under `## Fail-first` in the PR body with each mutation named
+    unmatched:
+      - The implementer adds the mutation entries under exactly these names to the spec file; the lines they change cannot be named before the code exists.
+      - That the output is also pasted under `## Fail-first` in the pull request (reviewer).
+  - id: "16"
+    class: host
+    run: git grep -n -e fleet-gitlab-roles -- 'tools/desk/*.go' ':!*_test.go'; test $? -eq 1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      **No Go production file reads the bash role table:**
+      (grep found nothing). Positive control: `git grep -q -e fleet-gitlab-roles -- 'tools/desk/*_test.go'` exits 0, because the parity test still reads it
+  - id: "17"
+    class: model
+    tags: [dereference]
+    target: '**Dereference the renewal endpoints:** compare the paths the stub observed across rows 3-11 with the list at `tools/renew-fleet-gitlab-tokens.sh:19-25`'
+    text: every observed path is on that list. Any other path is a new REST surface the reviewer must weigh
+  - id: "18"
+    class: host
+    run: statusgen --root . --consumers windows-port/16
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'Consumers routing corroborated by the diff (implementer''s branch):'
+  - id: "19"
+    class: ci
+    run: statusgen --root . --lint
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^LINT: PASS$'}
+      - {kind: exit, op: unknown, value: "5"}
+    text: |-
+      Board lint:
+      `0` PROBLEMs
+  - id: "20"
+    class: host
+    tags: [flow]
+    run: cd tools/desk && go test ./cmd/deskfleet/ -run '^TestRenewedTokenReadByDesktoken$' -count=1 -v -timeout 120s
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestRenewedTokenReadByDesktoken \('}
+    text: |-
+      **Renew → read flow:** `cd tools/desk && go test ./cmd/deskfleet/ -run '^TestRenewedTokenReadByDesktoken$' -count=1 -v > o20.out; s=$?; grep -q -- '--- PASS: TestRenewedTokenReadByDesktoken (' o20.out && test $s -eq 0`. After a stubbed renewal, the token is loaded through the same `deskkit` read path `desktoken --forge gitlab <role>` uses (`--no-rotate`, since this reads, not rotates)
+      the reader resolves `gitlab-<role>.token`, its custody check passes, and it yields the rotated sentinel, compared in memory and never printed
+    unmatched:
+      - 'Only inside the test, not in its output: the reader finds the file, its custody check passes, and it yields the rotated token.'
 ---
 
 # Brief 16 — `deskfleet renew` + the Go-owned fleet tables
@@ -229,28 +436,6 @@ the tool is allowed to grant.
 
 ## Verify (executable — no prose-only DoD items)
 
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `cd tools/desk && go build ./... && go vet ./cmd/deskfleet/ ./internal/...` | exit 0 | `check` |
-| 2 | **Cross-compiles for Windows:** `cd tools/desk && GOOS=windows GOARCH=amd64 go build ./cmd/deskfleet/` | exit 0 | `check` |
-| 3 | **Renew `--dry-run` makes zero mutations:** `cd tools/desk && go test ./cmd/deskfleet/ -run '^TestRenewDryRun$' -count=1 -v > o3.out; s=$?; grep -q -- '--- PASS: TestRenewDryRun (' o3.out && test $s -eq 0` (the stub FAILS the test on any non-GET request; the `-v` + PASS-line grep proves the named test actually ran — `go test -run` with no match also exits 0) | exit 0; the plan names rotate, create or skip-in-use per role, and no file under `--out-dir` changed | `check +mutation` |
-| 4 | **Refuses before any network contact with `GITLAB_API_BASE` unset:** `cd tools/desk && go test ./cmd/deskfleet/ -run '^TestRenewRefusesWithoutAPIBase$' -count=1 -v > o4.out; s=$?; grep -q -- '--- PASS: TestRenewRefusesWithoutAPIBase (' o4.out && test $s -eq 0` | exit 0; a refusal naming the variable, and the transport was never reached | `check +mutation` |
-| 5 | **No credential escapes:** `cd tools/desk && go test ./cmd/deskfleet/ -run 'TestRenewTokenNeverEscapes' -count=1`. It covers the owner credential and the rotated sentinel across stdout, stderr, every error, every constructed argv and env, and leftover temp files | exit 0 | `check +mutation` |
-| 6 | **Replacement written restricted, atomically, and verified:** `cd tools/desk && go test ./cmd/deskfleet/ -run 'TestRenewCustody' -count=1` | exit 0; created restricted (never widened then tightened); renamed onto the destination; custody verdict read before `rotated` is reported; symlink written through; out-of-dir and shared targets refused in preflight | `check` |
-| 7 | **NEGATIVE PATH — layer 1 bypassed:** `cd tools/desk && go test ./cmd/deskfleet/ -run 'TestRenewRefusesOnCustodyFailure' -count=1` (the fixture creates the file permissively) | exit 0; the behaviour matches windows-port/08's ruling, and a refused role is never reported renewed | `check +mutation` |
-| 8 | **Every refusal precedes the first rotation:** `cd tools/desk && go test ./cmd/deskfleet/ -run 'TestRenewPreflight' -count=1`. It covers duplicate active PAT, non-Owner, subgroup, unauthenticated owner file, malformed secret, malformed listing, missing `last_used_at`, empty listing, unwritable out-dir, bad `--duration`, and `--only` naming an unknown role | exit 0; each case exits non-zero, the stub recorded ZERO `rotate`/create POSTs, and no destination changed | `check +mutation` |
-| 9 | **Partial run and resume:** `cd tools/desk && go test ./cmd/deskfleet/ -run '^TestRenewPartialRun$' -count=1 -v > o9.out; s=$?; grep -q -- '--- PASS: TestRenewPartialRun (' o9.out && test $s -eq 0` | exit 0; the run stops at the failing role and prints `--only <remaining>`; the resume renews exactly those roles | `check` |
-| 10 | **In-use protection, pagination, no admin probe:** `cd tools/desk && go test ./cmd/deskfleet/ -run '^TestRenewBehaviour$' -count=1 -v > o10.out; s=$?; grep -q -- '--- PASS: TestRenewBehaviour (' o10.out && test $s -eq 0` | exit 0; in-use role skipped by default and rotated with `--rotate-in-use`; a null `last_used_at` rotates; a two-page listing rotates the page-two PAT; no `application/settings` or `users?username=` path observed | `check` |
-| 11 | **Explicit role records as ruled:** `cd tools/desk && go test ./cmd/deskfleet/ -run '^TestRenewRoleRecords$' -count=1 -v > o11.out; s=$?; grep -q -- '--- PASS: TestRenewRoleRecords (' o11.out && test $s -eq 0` | exit 0; behaviour matches the recorded ruling (under Option 1, a scope override and an unknown role are both refused) | `check +mutation` |
-| 12 | **Parity against the bash sources, none skipped, every required name present:** `cd tools/desk && go test ./cmd/deskfleet/ -run 'MatchesBash' -count=1 -v > parity.out; s=$?; for t in TestRoleTableMatchesBash TestLabelTableMatchesBash TestPATDaysDefaultMatchesBash TestMainProtectionMatchesBash TestProtectedTagsMatchesBash TestApprovalsMatchesBash TestMergeChecksMatchesBash; do grep -q -- "--- PASS: $t (" parity.out \|\| exit 1; done; ! grep -q -- '--- SKIP' parity.out && test $s -eq 0` | exit 0; each of the seven named tests shows PASS (roles, labels, PAT days — carried from #1572 — plus the four this brief adds: `main` protection covering both forms, protected tags, approvals and merge checks), none skipped | `check +dereference` |
-| 13 | **Golden guard independent of bash:** `cd tools/desk && go test ./cmd/deskfleet/ ./internal/... -run 'TestFleetTablesGolden' -count=1` | exit 0 | `check` |
-| 14 | **Avatar list tracks the table:** `cd tools/desk && go test ./internal/avatar/ -run '^TestAvatarRoleListMatchesFleetTable$' -count=1 -v > o14.out; s=$?; grep -q -- '--- PASS: TestAvatarRoleListMatchesFleetTable (' o14.out && test $s -eq 0` | exit 0; the named drift test exists and passes | `check +neighbour` |
-| 15 | **Fail-first for rows 5, 6, 7, 8, 12 and 13:** re-run each against a mutation that removes what it asserts. The mutations: log the sentinel; skip the custody read-back; treat a custody error as nil; move one preflight check after the first rotate; delete the `board-writer` row from the Go table; set the Go merge access level to 30 | every run observed FAILING. The deleted-role mutation must redden BOTH row 12 and row 13. Paste the output under `## Fail-first` in the PR body with each mutation named | `check +mutation` |
-| 16 | **No Go production file reads the bash role table:** `git grep -n -e fleet-gitlab-roles -- 'tools/desk/*.go' ':!*_test.go'; test $? -eq 1` | exit 0 (grep found nothing). Positive control: `git grep -q -e fleet-gitlab-roles -- 'tools/desk/*_test.go'` exits 0, because the parity test still reads it | `check` |
-| 17 | **Dereference the renewal endpoints:** compare the paths the stub observed across rows 3-11 with the list at `tools/renew-fleet-gitlab-tokens.sh:19-25` | every observed path is on that list. Any other path is a new REST surface the reviewer must weigh | `gate:model +dereference` |
-| 18 | Consumers routing corroborated by the diff (implementer's branch): `statusgen --root . --consumers windows-port/16` | exit 0 | `check` |
-| 19 | Board lint: `statusgen --root . --lint` | `0` PROBLEMs | `check:ci` |
-| 20 | **Renew → read flow:** `cd tools/desk && go test ./cmd/deskfleet/ -run '^TestRenewedTokenReadByDesktoken$' -count=1 -v > o20.out; s=$?; grep -q -- '--- PASS: TestRenewedTokenReadByDesktoken (' o20.out && test $s -eq 0`. After a stubbed renewal, the token is loaded through the same `deskkit` read path `desktoken --forge gitlab <role>` uses (`--no-rotate`, since this reads, not rotates) | exit 0; the reader resolves `gitlab-<role>.token`, its custody check passes, and it yields the rotated sentinel, compared in memory and never printed | `check +flow` |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item

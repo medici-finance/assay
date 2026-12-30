@@ -53,7 +53,7 @@
       "name": "let a malformed final line fall through to the line before it (the guard answers from a row that is not the newest)",
       "file": "internal/deskkit/audit.go",
       "old": "\t\tif malformed {\n\t\t\treturn Entry{}, false\n\t\t}",
-      "new": "\t\tif false {\n\t\t\treturn Entry{}, false\n\t\t}"
+      "new": "\t\tif false && malformed {\n\t\t\treturn Entry{}, false\n\t\t}"
     },
     {
       "name": "restore the desktoken cache-reuse audit row (the ledger goes back to recording one row per no-op, 74% of its own volume)",

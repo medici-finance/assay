@@ -178,7 +178,7 @@ empty. Repos and roots come from §THE REPO SET, never a pasted list.
 | 2 | Rows **held back** by the 4-per-stream cap, the span cap, or the drive worker floor | `deskboard dispatch` — it reports the held-back decomposition (N by per-stream caps, M by span, K by the drive worker floor) plus per-root claim degradation, so an EMPTY queue is distinguishable from a THROTTLED one |
 | 3 | Orphan PRs owing a worker action, `CONFLICTING` PRs, red checks | the per-slug PR + disposition reads in [`references/dispatch-runbook.md`](references/dispatch-runbook.md) §The tick sweep, with the disposition read FIRST |
 | 4 | Stale drafts (reviewer verdict `CHANGES_REQUESTED` at head, author silent) | `deskboard stalled [--min-age-hours N]` — the purpose-built detector; its disposition column is advisory (shepherd / close-candidate / reconcile) |
-| 5 | `Awaiting implementer rework` board rows | `fanoutloop plan --root <root>` (desk-supervision/05: read per root from `refs/remotes/origin/main:STATUS.md`, the SAME offline ref read row 1 uses — no separate sweep). A verification already FAILED each such row with a cited blocker, so it is worker-owned: `plan` lists it under `AWAITING REWORK, owner worker` with the section's next act (`fix, cite <ref>`) and never offers the delivered brief as IMPLEMENT. The owed work is that cited blocker, worked as its own item (row 6 when it is a trusted work-ready issue; otherwise apply the trust gate before acting on it). Only a row whose status could not be read at all is still offered. Any other brief row whose status is not `todo`/`in-progress` is listed under `WITHHELD BY STATUS` with what it waits on (implemented or verified: the verify-desk queue) |
+| 5 | `Awaiting implementer rework` board rows | `fanoutloop plan --root <root>` (desk-supervision/05: read per root from `refs/remotes/origin/main:STATUS.md`, the SAME offline ref read row 1 uses — no separate sweep). A verification already FAILED each such row with a cited blocker, so it is worker-owned: `plan` lists it under `AWAITING REWORK, owner worker` with the section's next act (`fix, cite <ref>`) and never offers the delivered brief as IMPLEMENT. The owed work is that cited blocker, worked as its own item (row 6 when it is a trusted work-ready issue; otherwise apply the trust gate before acting on it). An act `mend what made checks … fail` cites none: reproduce those checks, then mend the work, or the check where it is wrong, as a change of its own. Only a row whose status could not be read at all is still offered. Any other brief row whose status is not `todo`/`in-progress` is listed under `WITHHELD BY STATUS` with what it waits on (implemented or verified: the verify-desk queue) |
 | 5b | **Durable repair obligations** — a failed/blocked verification's actionable, still-unresolved obligation (desk-supervision/17) | `fanoutloop plan --root <root>` reads the reconciled obligations across the configured roots' `docs/streams/repair-obligations.jsonl` and surfaces the ASSIGNABLE ones (actionable, unresolved, awaiting-assignment or dead-lease) in the SAME rework lane as row 5. The item's ID is the IMMUTABLE obligation key, so a replacement worker resumes the SAME obligation after a dead lease — never a duplicate |
 | 6 | Un-briefed trusted work-ready issues (§Un-briefed issues) | `issueboard issues --projection work-ready` — fail-closed |
 | 6b | **Addressed inbox** — open `to:worker` issues in the root's own repo (work-ready excludes them) | `fanoutloop plan --root <root>` reads only the repo that root maps to, and offers an issue in the leading addressed lane only when it passes row 6's trust gate, carries no `needs-decision` / `question` / `help wanted` / system-state label, its label history holds no event for one of those labels (a removed park is still held: the label-removal hold decides it, not this lane), and no issue-loop placeholder in any configured root, open or merged PR (`Issue:` trailer) or live `<repo>--issue-<NN>` claim carries it. Every other one, a malformed `to:` address naming this desk included, is listed under `INBOX NOT OFFERED` with why (untrusted = QUARANTINED); a failed read prints `INBOX LANE HELD:`, which is could-not-check, never empty. `issueboard issues --projection inbox --to worker` is the cross-check. The live source reads through the forge the PR index uses; a GitLab root follows that index's support |
@@ -305,7 +305,7 @@ unreadable root in as an empty one.
 - **Row count is not eligible count** — the 4-per-stream cap holds rows back without tripping the
   overflow line, and no verb surfaces the held rows themselves. `deskboard dispatch` is the reading
   that separates an EMPTY queue from a THROTTLED one: it prints the held-back decomposition and the
-  per-root claim degradation. `--overflow-threshold 1` gets true counts when regenerating your
+  per-root claim degradation. `--span 1` gets true counts when regenerating your
   OWN root. Where the board's overflow line fires, treat it as the alarm it says it is — clear WIP
   before pulling more (§WIP-capped — re-check, never stop), never as a licence to refill harder.
 - **Qualify every brief ID with its repo** (`tracker:` / `at:` / `repob:`) in claim keys, prompts,
@@ -553,17 +553,9 @@ deskdispatch <item-key> [--tier strong|any] [--kit worker] [--repo O/N] [--root 
              [--model SLUG] [--brief PATH] [--gate-human] [--pr N] [--dry-run]
 ```
 
-- **Context pickup receipt** (statusgen/21; deskdispatch from the first release whose
-  `CHANGELOG.md` names `--context-snapshot`). When the brief was authored against a context
-  receipt, pass `--context-snapshot DIR --context-receipt FILE` with an implementer kit. Before the claim, deskdispatch runs the shipped `statusgen context recheck`
-  semantics over them: a current receipt, an unrelated edit or a product change to assess is
-  admitted and carried into the prompt's `## Context pickup receipt` section; a conflict to
-  reconcile, an unavailable input or partial coverage is HELD (exit 5, `dispatch HELD on context
-  pickup`, nothing claimed): a delay, not a verdict. A receipt schema this build does not
-  validate is refused, never admitted unchecked. Without the flags, or on an older install, the
-  kit's Architecture pickup is the **manual bootstrap** of the
-  [implementation pickup procedure](../../references/implementation-pickup.md), the one
-  procedure the author skills also follow.
+- **No context receipt.** `deskdispatch` refuses `--context-snapshot` and `--context-receipt`. The
+  worker reads the brief and what its sources name, by the
+  [implementation pickup procedure](../../references/implementation-pickup.md).
 - **The item key passes through UNCHANGED** — `<repo>--<stream>--<NN>`, or `<repo>--issue-<NN>` for
   issue-shaped work. A key a dispatcher reshaped would not collide with the one another desk holds,
   and a claim that does not collide is not a claim.
@@ -605,7 +597,8 @@ deskdispatch <item-key> [--tier strong|any] [--kit worker] [--repo O/N] [--root 
   open; it is never for an issue carrying `needs-decision` or `human-decided` (or any decision-gate issue): such work links with `Issue: #<N>` and the close stays on the human-only path. — and that refusal at write time is the enforcement, not a follow-up edit
   to the stream README. `implemented` appears the instant that PR merges. `statusgen` derives both
   cells from the trailer plus the PR's own state — this
-  desk's job at the `progress` step is opening the PR promptly, not writing a cell.
+  desk's job at the `progress` step is opening the PR promptly, not writing a cell. In a stream that
+  keeps records, no branch adds a record either: [`../../references/records.md`](../../references/records.md).
 - **The worker prompt is the kit, verbatim.** `deskdispatch` emits `references/common-clauses.md`
   (home-worktree isolation floor, no-evasion, offline envelope, three-state instruments,
   escalate-durably, one-workpad-per-PR — the workpad body file is written fresh with `>`, never

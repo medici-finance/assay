@@ -11,45 +11,33 @@
 #                                brief-<NN>-<slug>.md (exactly one such regular file, else exit 2)
 #   witness.sh probe             the probe measurements
 #
-# A brief run may add --source-proof --sha=<40hex>, with independent optional
-# --delivery-sha=<40hex> and --delivery-base-sha=<40hex>. Seed/probe modes accept no flags.
-# Missing, duplicate, unknown or malformed arguments print usage and exit 2
-# before it reads or writes anything.
+# A brief run may add --source-proof --sha=<40hex>. The other modes accept no flags. Missing,
+# duplicate, unknown or malformed arguments print usage and exit 2 before anything is read or
+# written.
 #
-# A run is the container half of statusgen's verification bracket. The host opens the bracket
-# (`statusgen verifyrun --open-bracket`) and hands its receipt in, with the digest of the image
-# this container runs, as two read-only files under /run/verify-admission: receipt.json and
-# image-digest. Without both, or with a digest that is not sha256:<64 hex>, the run exits 2 and
-# no row runs. statusgen itself then refuses any mounted tree that does not digest to the
-# receipt's tree. The witness it writes is printed on the last line of the log, base64 on one
-# line after `vr-witness `, for the host to close the bracket with. A witness path that already
-# exists exits 2 before any row runs, and a file is handed off only when statusgen's last line
-# of output reports writing it. That check is not proof of authorship: rows run as this same
-# user, so a process a row leaves running can still write to that path, or to statusgen's
-# output, after statusgen reports. What binds the witness is the host's --close-bracket check.
+# A run carries out an order. The host makes it (`statusgen verifyrun --order`) and hands a copy in,
+# read-only, as /run/verify-admission/order.json: the commit, the brief, its checks, this image and
+# who asked. Without an order, or with one for another brief or commit, the run exits 2 and no check
+# runs. statusgen writes what it saw to a file, which is printed on the last line of the log, base64
+# on one line after `vr-answer `, for the host to take over (`statusgen verifyrun --take-over`). A file
+# that already stands at that path exits 2 before any check runs, and the file is handed off only
+# when statusgen's last line of output reports writing it. That is not proof of authorship: checks
+# run as this same user. What binds the file is the host's own copy of the order.
 #
 # bash -p (privileged mode): the shell reads no BASH_ENV or ENV startup file and imports no
 # function from the environment. It still passes both on to the processes it starts, so every
-# child that runs a shell or a row starts through scrubbed (below), with an allow-listed
+# child that runs a shell or a check starts through scrubbed (below), with an allow-listed
 # environment only. What the allow-list keeps, PATH among it, rests on the Job's env allowlist.
 #
-# The run enters the empty network namespace as ONE process tree: this script records its own
-# namespace id, then runs
-#   unshare --user --map-root-user --net statusgen __verifyrun-netns <outer-id> \
-#     statusgen verifyrun --sandbox container-netns --brief <path> --root /work/checkout \
-#       --admission-receipt <receipt> --container-image-digest <digest> --witness <file> \
-#       --service-lane witness-job
-# The last flag selects the disposable-PostgreSQL lane (verifyrun-services/03): a row tagged
-# service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN gets its own server inside this one
-# namespace, after the helper has approved it. No other caller passes it.
-# statusgen's own helper raises lo inside the new namespace (a new namespace starts with lo
-# DOWN) and proves lo is up, no other interface is up and the namespace differs from <outer-id>,
-# and only then execs verifyrun. Every boundary failure is terminal: there is no unsandboxed
-# retry and no lo-less retry, and no row command runs before the helper has approved.
+# The run enters an empty network namespace as ONE process tree. ENTER raises lo there and proves
+# that lo is up, that no other interface is, and that the namespace is not the container's own; only
+# then does statusgen start, which looks again before every check. Where the order grants the address of
+# PostgreSQL, statusgen gets a script that starts a new server for each check. Every failure of the boundary is terminal: there is no retry
+# without the namespace and none without lo.
 set -u
 
 usage() {
-  printf 'usage: witness.sh seed | seed-probe | probe | <stream>/<NN> [--source-proof --sha=<40hex> [--delivery-sha=<40hex>] [--delivery-base-sha=<40hex>]]\n' >&2
+  printf 'usage: witness.sh seed | seed-probe | probe | <stream>/<NN> [--source-proof --sha=<40hex>]\n' >&2
   exit 2
 }
 die() { printf 'witness: %s\n' "$*" >&2; exit 2; }
@@ -61,44 +49,36 @@ KEY=$1
 shift
 SOURCE_PROOF=0
 SOURCE_SHA=
-DELIVERY_SHA=
-DELIVERY_BASE=
 while [ $# -gt 0 ]; do
   case $1 in
     --source-proof) [ "$SOURCE_PROOF" = 0 ] || usage; SOURCE_PROOF=1 ;;
     --sha=*) [ -z "$SOURCE_SHA" ] || usage; SOURCE_SHA=${1#*=}; [[ $SOURCE_SHA =~ ^[0-9a-f]{40}$ ]] || usage ;;
-    --delivery-sha=*) [ -z "$DELIVERY_SHA" ] || usage; DELIVERY_SHA=${1#*=}; [[ $DELIVERY_SHA =~ ^[0-9a-f]{40}$ ]] || usage ;;
-    --delivery-base-sha=*) [ -z "$DELIVERY_BASE" ] || usage; DELIVERY_BASE=${1#*=}; [[ $DELIVERY_BASE =~ ^[0-9a-f]{40}$ ]] || usage ;;
     *) usage ;;
   esac
   shift
 done
 case $KEY in
-  seed|seed-probe|probe) [ "$SOURCE_PROOF$SOURCE_SHA$DELIVERY_SHA$DELIVERY_BASE" = 0 ] || usage ;;
+  seed|seed-probe|probe) [ "$SOURCE_PROOF$SOURCE_SHA" = 0 ] || usage ;;
   *) [[ $KEY =~ $KEY_RE ]] || usage ;;
 esac
 if [ "$SOURCE_PROOF" = 1 ]; then
   [ -n "$SOURCE_SHA" ] || usage
 else
-  [ -z "$SOURCE_SHA$DELIVERY_SHA$DELIVERY_BASE" ] || usage
+  [ -z "$SOURCE_SHA" ] || usage
 fi
-# Delivery coordinates are exclusively explicit argv, never inherited row context.
-unset ASSAY_DELIVERY_SHA ASSAY_DELIVERY_BASE_SHA
 set -- "$KEY"
 
 # CHILD_ENV_NAMES: the only variables a process this script starts receives, each only when this
-# shell has it. They are the names statusgen keeps for an admitted run's rows
-# (admittedRowPassNames without the Windows ones, and LC_*), plus HOME and TMPDIR, the two
-# delivery coordinates set from argv, and the replay path statusgen checks before a row sees it.
+# shell has it: where to find things, who and where a check runs, how Go is set up, and LC_*.
 # A URL-valued one that carries '@' (a login) is not passed. Everything else stays in this shell
 # at most: BASH_ENV, ENV, the loader variables, the VR_* hooks and any other name the caller set.
-# TestWitnessEnvAllowList keeps this list inside statusgen's.
+# TestWitnessEnvAllowList holds the reviewed list.
 CHILD_ENV_NAMES=(PATH HOME TMPDIR USER LOGNAME SHELL LANG LANGUAGE TERM COLORTERM NO_COLOR TZ
   COLUMNS LINES CI GOROOT GOPATH GOCACHE GOMODCACHE GOFLAGS GOTOOLCHAIN GOPROXY GOSUMDB
   GONOSUMDB GONOPROXY GOPRIVATE GOINSECURE GOVCS GODEBUG GOEXPERIMENT GOOS GOARCH GOAMD64 GOARM
   GOARM64 GO386 GOWORK GOTMPDIR GOMAXPROCS GOGC GOMEMLIMIT GOTRACEBACK GORACE GOCOVERDIR
   GOFIPS140 CGO_ENABLED CC CXX HTTP_PROXY HTTPS_PROXY ALL_PROXY NO_PROXY SSL_CERT_FILE
-  SSL_CERT_DIR ASSAY_DELIVERY_SHA ASSAY_DELIVERY_BASE_SHA ASSAY_COHORT_REPLAY)
+  SSL_CERT_DIR)
 CHILD_ENV_LIST=" ${CHILD_ENV_NAMES[*]} "
 CHILD_ENV_URLS=' HTTP_PROXY HTTPS_PROXY ALL_PROXY GOPROXY GOSUMDB '
 
@@ -140,25 +120,40 @@ WORK=${VR_WORK_DIR:-/work/checkout}
 ADMIT=${VR_ADMISSION_DIR:-/run/verify-admission}
 SCRATCH=${VR_SCRATCH_DIR:-/tmp}
 FX=$SCRATCH/vr-fx
-WITNESS=$SCRATCH/vr-witness.md
+ANSWER=$SCRATCH/vr-answer.json
 NETNS_RE='^net:\[[0-9]+\]$'
 BASE_RE='^brief-[0-9]{2,}-[A-Za-z0-9._-]+[.]md$'
-DIGEST_RE='^sha256:[0-9a-f]{64}$'
 
-# netns_run <command...>: <command> as one process tree in a new network namespace, behind
-# statusgen's lo-raising helper. Its exit status is the command's, or the boundary's refusal.
+# ENTER <outer-namespace-id> <command...>: raise lo in the namespace this process is in, prove that
+# nothing else leads out of it, and become <command>.
+ENTER='
+import fcntl, os, socket, struct, sys
+def stop(why): sys.exit("witness: the network boundary: " + why)
+if os.readlink("/proc/self/ns/net") == sys.argv[1]: stop("this is still the network of the container")
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+def flags(n, op=0x8913, v=0): return struct.unpack("16sH22x", fcntl.ioctl(s, op, struct.pack("16sH22x", n.encode(), v)))[1]
+flags("lo", 0x8914, flags("lo") | 1)
+up = [n for _, n in socket.if_nameindex() if flags(n) & 1]
+if up != ["lo"]: stop("up are " + repr(up) + ", and only lo may be")
+s.close()
+try: os.execvp(sys.argv[2], sys.argv[2:])
+except OSError as e: stop(str(e))
+'
+
+# netns_run <command...>: <command> as one process tree in a new network namespace, behind ENTER.
+# Its exit status is the command's, or the boundary's refusal.
 netns_run() {
   local outer
   outer=$(readlink /proc/self/ns/net) || die "cannot read this process's network namespace"
   [[ $outer =~ $NETNS_RE ]] || die "unreadable network namespace id: $outer"
   scrubbed unshare --user --map-root-user --net \
-    statusgen __verifyrun-netns "$outer" \
+    python3 -I -c "$ENTER" "$outer" \
     "$@"
 }
 
 # --- the probe's fixture: one row of each class, each recording what the row itself sees -----
-# A container-netns run gives every row class the one namespace of its process tree, so the
-# probe runs both rows through netns_run itself: the probe has no host receipt to run under.
+# A run gives every check the one namespace of its process tree, so the probe runs both rows
+# through netns_run itself: the probe has no order to run under.
 write_fixture() {
   rm -rf "$FX" && mkdir -p "$FX/out" || return 1
   cat > "$FX/probe.go" <<'GO'
@@ -212,10 +207,18 @@ res=$(go run "$fx/probe.go" 2>/dev/null) || res="iface=other lo=down listener=re
 echo "ns=$ns $res" > "$fx/out/$2.txt"
 exit 0
 ROW
+  write_pg
+}
+
+# write_pg: the script that starts and stops PostgreSQL, for the probe and for a run
+write_pg() {
   cat > "$FX/pg.sh" <<'PG'
 #!/bin/sh
-# pg.sh run <fixture dir>: inside the run's namespace, start and stop one PostgreSQL server
-# (#8392). The server runs as the image's postgres account in a nested user namespace, since
+# pg.sh run <fixture dir>: inside the run's namespace, start and stop one PostgreSQL server.
+# pg.sh up <fixture dir>: start a new one for a check and leave its address in <fixture dir>/pg/dsn,
+# for a role that may create databases and roles and is no superuser.
+# pg.sh down <fixture dir>: stop that one and remove <fixture dir>/pg.
+# The server runs as the image's postgres account in a nested user namespace, since
 # PostgreSQL refuses uid 0 and initdb needs an account it can look up. The cluster admits
 # scram-sha-256 only, on the socket and on 127.0.0.1; the server is stopped with -m immediate
 # and its data directory removed. The outcome is the last line of <fixture dir>/pg/result.
@@ -224,15 +227,22 @@ PATH=$PATH:/usr/lib/postgresql/15/bin
 export PATH
 mode=$1 fx=$2
 pg=$fx/pg port=54329
-# In run mode a failure also removes the data directory and the password file, so a failed
-# probe leaves no credential or cluster in the fixture.
-scrub() { rm -rf "$pg/data" "$pg/pw"; }
-fail() { printf 'server=failed at=%s\n' "$1" >> "$pg/result"; [ "$mode" != run ] || scrub; exit 1; }
+# Outside server mode a failure also removes the data directory and the password file, so nothing
+# that failed leaves a credential or a cluster behind.
+scrub() { rm -rf "$pg/data" "$pg/pw" "$pg/dsn"; }
+fail() { printf 'server=failed at=%s\n' "$1" >> "$pg/result"; [ "$mode" = server ] || scrub; exit 1; }
+# The bootstrap superuser, over the private socket; its password never stands in an argument.
+super() { PGPASSWORD=$pw psql -X -q -v ON_ERROR_STOP=1 -h "$pg" -p "$port" -U vr_probe -d postgres "$@"; }
+bad_role() { stop_server; fail role; }
+stop_server() {
+  unshare --user --map-user="$(id -u postgres)" --map-group="$(id -g postgres)" \
+    pg_ctl -D "$pg/data" -m immediate -w -t 60 stop >> "$pg/stop.log" 2>&1
+}
 stop_fail() { pg_ctl -D "$pg/data" -m immediate -w -t 60 stop > "$pg/stop.log" 2>&1; fail "$1"; }
 case $fx in /*) ;; *) exit 2 ;; esac
 case $fx in *[!A-Za-z0-9/._-]*) exit 2 ;; esac
 case $mode in
-  run)
+  run|up)
     rm -rf "$pg" && mkdir -m 0700 "$pg" || exit 1
     uid=$(id -u postgres) || fail account
     gid=$(id -g postgres) || fail account
@@ -242,8 +252,20 @@ case $mode in
     [ "${#pw}" = 48 ] || fail password
     (umask 077 && printf '%s\n' "$pw" > "$pg/pw") || fail password
     # A failed server step keeps its own reason; one that left none fails as server.
-    unshare --user --map-user="$uid" --map-group="$gid" sh "$0" server "$fx" ||
+    unshare --user --map-user="$uid" --map-group="$gid" sh "$0" server "$fx" "$mode" ||
       { [ -s "$pg/result" ] || fail server; scrub; exit 1; }
+    if [ "$mode" = up ]; then
+      role=$(od -An -tx1 -N24 /dev/urandom | tr -d ' \n')
+      [ "${#role}" = 48 ] || bad_role
+      printf "CREATE ROLE check_run LOGIN CREATEDB CREATEROLE NOSUPERUSER PASSWORD '%s';\n" "$role" |
+        super >> "$pg/role.log" 2>&1 || bad_role
+      [ "$(super -tA -c "SELECT rolsuper FROM pg_roles WHERE rolname = 'check_run'" 2>> "$pg/role.log")" = f ] || bad_role
+      # No secret stands here: the password is made at random for each start.
+      (umask 077 && printf '%s\n' "postgresql://check_run:${role}@127.0.0.1:${port}/postgres?sslmode=disable" > "$pg/dsn") || bad_role
+      rm -f "$pg/pw" || bad_role
+      printf 'server=ok\n' >> "$pg/result"
+      exit 0
+    fi
     rm -rf "$pg/data" "$pg/pw" || fail cleanup
     [ ! -e "$pg/data" ] || fail cleanup
     printf 'server=ok uid=%s listen=127.0.0.1:%s auth=scram-sha-256 stop=immediate data=removed\n' \
@@ -265,10 +287,27 @@ case $mode in
     [ "$(sed -n 4p "$pg/data/postmaster.pid")" = "$port" ] || stop_fail ready
     [ "$(sed -n 6p "$pg/data/postmaster.pid")" = 127.0.0.1 ] || stop_fail listen
     [ "$(sed -n 8p "$pg/data/postmaster.pid" | tr -d ' ')" = ready ] || stop_fail ready
+    [ "${3-}" != up ] || exit 0
     pg_ctl -D "$pg/data" -m immediate -w -t 60 stop > "$pg/stop.log" 2>&1 || fail stop ;;
+  down)
+    stop_server || fail stop
+    rm -rf "$pg" ;;
   *) exit 2 ;;
 esac
 PG
+  # statusgen calls this one around each check, once at each commit, so that no check meets what
+  # another left behind: `create database` would else pass at the delivery and fail at its parent.
+  cat > "$FX/service" <<'SERVICE' && chmod 0700 "$FX/service"
+#!/bin/sh
+fx=${0%/*}
+case $1 in
+  up)
+    sh "$fx/pg.sh" up "$fx" > /dev/null 2>&1 || { tail -n 1 "$fx/pg/result" >&2; rm -rf "$fx/pg"; exit 1; }
+    cat "$fx/pg/dsn" && rm -f "$fx/pg/dsn" ;;
+  down) sh "$fx/pg.sh" down "$fx" > /dev/null 2>&1 ;;
+  *) exit 2 ;;
+esac
+SERVICE
 }
 
 # field <file> <key>: the value of key= in the one-line record, or the empty string
@@ -398,13 +437,16 @@ resolve_key() {
   [ "$n" = 1 ] || die "$n brief files match $1 (need exactly one regular file docs/streams/$stream/brief-$nn-<slug>.md)"
 }
 
-# admission: sets RECEIPT and DIGEST from the host's hand-over, or exits 2 before any row runs
+# admission <key>: sets ORDER and WANTS_PG from the host's order, or exits 2 before any check runs.
+# An order names its own brief and commit; the arguments of the Job must say the same.
 admission() {
-  RECEIPT=$ADMIT/receipt.json
-  [ -f "$RECEIPT" ] && [ -r "$RECEIPT" ] || die "no admission receipt at $RECEIPT: the host has not opened the bracket, no row ran"
-  [ -f "$ADMIT/image-digest" ] && [ -r "$ADMIT/image-digest" ] || die "no image digest at $ADMIT/image-digest: no row ran"
-  DIGEST=$(cat "$ADMIT/image-digest") || die "unreadable image digest: no row ran"
-  [[ $DIGEST =~ $DIGEST_RE ]] || die "the image digest is not sha256:<64 hex>: no row ran"
+  ORDER=$ADMIT/order.json
+  [ -f "$ORDER" ] && [ -r "$ORDER" ] || die "no order at $ORDER: the host has not ordered this run, no check ran"
+  /usr/bin/jq -e --arg key "$1" --arg sha "$SOURCE_SHA" \
+    '.brief == $key and ($sha == "" or .commit == $sha)' "$ORDER" >/dev/null 2>&1 ||
+    die "the order at $ORDER is not for $1${SOURCE_SHA:+ at $SOURCE_SHA}: no check ran"
+  WANTS_PG=no
+  ! /usr/bin/jq -e '(.grant // []) | index("ASSAY_TEST_POSTGRES_DSN")' "$ORDER" >/dev/null || WANTS_PG=yes
 }
 
 # --- dispatch ---------------------------------------------------------------------------------
@@ -421,40 +463,44 @@ case $1 in
     ;;
   *)
     resolve_key "$1"
-    [ ! -e "$WITNESS" ] && [ ! -L "$WITNESS" ] || die "$WITNESS already exists: no row ran"
+    [ ! -e "$ANSWER" ] && [ ! -L "$ANSWER" ] || die "$ANSWER already exists: no check ran"
     if [ "$SOURCE_PROOF" = 1 ]; then
       /usr/bin/python3 -I /usr/local/lib/verify-runner/source_proof.py --check-clone "$WORK" "$SOURCE_SHA" \
-        || die "execution source proof failed: no row ran"
+        || die "execution source proof failed: no check ran"
     fi
-    admission
-    # An explicit protected comparison is selected by the host receipt.
-    # No new pod input, script or external history path is accepted.
-    baseline=()
-    if [ "$1" = forge-neutral/39 ]; then
-      parent=$(/usr/bin/jq -er 'if .acceptance.source_record != null and .module_cache.base != null then .module_cache.base else "none" end' "$RECEIPT") || die "invalid source receipt"
-      if [ "$parent" != none ]; then
-        [ "$SOURCE_PROOF" = 1 ] && [ "$parent" = 933e3cbb552db7f8ebc1245312c553e221a32362 ] || die "unbound comparison"
-        baseline=(--fail-first --base "$parent" --delivering-commit 322a0f6d7cc67497d89ddae29557d4a039462f2b --base-log /tmp/verify-parent-output)
-      fi
+    admission "$1"
+    service=()
+    if [ "$WANTS_PG" = yes ]; then
+      { rm -rf "$FX" && mkdir -m 0700 -p "$FX" && write_pg; } || die "could not prepare PostgreSQL: no check ran"
+      service=(--service-hook "$FX/service")
     fi
-    [ -z "$DELIVERY_SHA" ] || export ASSAY_DELIVERY_SHA="$DELIVERY_SHA"
-    [ -z "$DELIVERY_BASE" ] || export ASSAY_DELIVERY_BASE_SHA="$DELIVERY_BASE"
+    # Every place that a check can write to: what one check leaves there is gone before the next.
+    # Kubernetes itself adds the last two. The root file system is read-only, and so may the home be.
+    swept=()
+    for d in "$SCRATCH" "${WORK%/*}" "${HOME-}" "$(awk -F: -v me="$(id -u)" '$3 == me { print $6; exit }' /etc/passwd)" \
+      /var/tmp /dev/shm /dev/mqueue /dev/termination-log; do
+      [ -n "$d" ] && [ -w "$d" ] || continue
+      [ "$d" != / ] || die "the home folder is / and can be written to, so nothing separates two checks: no check ran"
+      swept+=(--swept "$d")
+    done
+    modules=()
+    [ ! -d "${GOMODCACHE-}" ] || modules=(--module-cache "$GOMODCACHE")
     # statusgen's output goes to the log as it comes and is kept in this shell's memory, never
-    # in a file a row could also write
+    # in a file a check could also write
     exec 3>&1
-    out=$(netns_run statusgen verifyrun --sandbox container-netns --brief "$BRIEF" --root "$WORK" \
-      --admission-receipt "$RECEIPT" --container-image-digest "$DIGEST" --witness "$WITNESS" --service-lane witness-job ${baseline[@]+"${baseline[@]}"} \
+    out=$(netns_run statusgen verifyrun \
+      --root "$WORK" --ordered "$ORDER" --out "$ANSWER" \
+      "${swept[@]}" ${modules[@]+"${modules[@]}"} ${service[@]+"${service[@]}"} \
       | { while IFS= read -r l || [ -n "$l" ]; do printf '%s\n' "$l" >&3; printf '%s\n' "$l"; done; }
       exit "${PIPESTATUS[0]}")
     rc=$?
     exec 3>&-
-    # statusgen's own last line for a witness it wrote (it creates the file itself or refuses);
+    # statusgen's own last line for a file it wrote (it creates the file itself or refuses);
     # the same words earlier in its output are not that report
-    wrote="witness written to $WITNESS; close the bracket on the host with --close-bracket"
-    if [ "${out##*$'\n'}" = "$wrote" ] && [ -f "$WITNESS" ] && [ ! -L "$WITNESS" ]; then
-      printf 'vr-witness %s\n' "$(base64 < "$WITNESS" | tr -d '\n')"
-    elif [ -e "$WITNESS" ] || [ -L "$WITNESS" ]; then
-      printf 'witness: statusgen did not report writing %s: nothing is handed off\n' "$WITNESS" >&2
+    if [ "${out##*$'\n'}" = "run written to $ANSWER" ] && [ -f "$ANSWER" ] && [ ! -L "$ANSWER" ]; then
+      printf 'vr-answer %s\n' "$(base64 < "$ANSWER" | tr -d '\n')"
+    elif [ -e "$ANSWER" ] || [ -L "$ANSWER" ]; then
+      printf 'witness: statusgen did not report writing %s: nothing is handed off\n' "$ANSWER" >&2
     fi
     exit "$rc"
     ;;

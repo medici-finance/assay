@@ -51,6 +51,106 @@ sources:
   - "freshness-checked 2026-09-22 @ origin/main — `git grep -n 'not recorded' .github/workflows/release.yml` returns the tag-push authorizer line; `test -f .github/workflows/release-on-merge.yml` is absent."
 version: 2
 id: 843f8df0-5723-4f26-a653-a1e508def1fa
+files:
+    - ci/staged-workflows/release-on-merge.yml
+    - ci/staged-workflows/release.yml
+    - ci/staged-workflows/README.md
+    - tools/desk/internal/deskkit/release_on_merge_test.go
+checks:
+  - id: "1"
+    class: host
+    run: actionlint ci/staged-workflows/release-on-merge.yml
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the new workflow is valid GitHub Actions YAML
+  - id: "2"
+    class: host
+    run: actionlint ci/staged-workflows/release.yml
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the staged twin is valid
+  - id: "3"
+    class: host
+    run: python3 -c 'import yaml; d=yaml.safe_load(open("ci/staged-workflows/release-on-merge.yml")); on=d.get("on", d.get(True)); assert on["push"]["branches"]==["main"]; assert d["permissions"]=={"contents":"read","pull-requests":"read"}'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: triggers on push:main and GITHUB_TOKEN is read-only (no actions:write). `on` is read via `d.get("on", d.get(True))` because PyYAML (YAML 1.1) parses the bare key `on:` as boolean `True`
+  - id: "4"
+    class: host
+    run: git grep -nF 'create-github-app-token' -- ci/staged-workflows/release-on-merge.yml
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the tag is created with an App token, not GITHUB_TOKEN
+  - id: "5"
+    class: host
+    run: git grep -nF 'RELEASE_APP_ID' -- ci/staged-workflows/release-on-merge.yml
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the release-cutter App secret is named for the reviewer/human
+  - id: "6"
+    class: host
+    run: git grep -nE 'refs/tags/(assay/)?' -- ci/staged-workflows/release-on-merge.yml | grep -c tags
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: '>=', value: "2"}
+    text: count ≥ 2 — both the umbrella and plain tags are created
+  - id: "7"
+    class: host
+    run: git grep -nF 'not a merged release PR' -- ci/staged-workflows/release.yml
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the tag-push path refuses a `v*` tag whose commit is not a merged release PR
+  - id: "8"
+    class: host
+    run: 'git grep -nF ''merged release PR #'' -- ci/staged-workflows/release.yml'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the tag-push path emits the authorizer from the merged PR (closing iso-9001/04's tag-push gap)
+  - id: "9"
+    class: host
+    run: 'git grep -nF ''pull-requests: read'' -- ci/staged-workflows/release.yml'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the resolve job can query the PR API
+  - id: "10"
+    class: host
+    run: cd tools/desk && go test ./internal/deskkit/ -count=1 -run TestReleaseByMergeWiringStaged
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the source-coupling test passes against the staged files
+  - id: "11"
+    class: host
+    run: cd tools/desk && go test ./internal/deskkit/ -count=1 -run TestReleaseByMergeWiringMissingIsCaught
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'mutation control: every removed guard string is caught'
+  - id: "12"
+    class: host
+    tags: [risk-bearing]
+    run: cd tools/desk && go test ./internal/deskkit/ -count=1 -run TestReleaseAuthorizerStampedFromReleaseWorkflow
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'neighbour row**: iso-9001/04''s coupling test over the LIVE release.yml still passes (this brief did not touch the live file)'
+  - id: "13"
+    class: host
+    run: git grep -c 'NOT CAUGHT' -- ci/staged-workflows/release.yml
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: '>=', value: "6"}
+    text: 'count ≥ 6 — **neighbour row**: the six release-blocking mutation assertions carried into the staged twin are intact'
+  - id: "14"
+    class: host
+    tags: [risk-bearing]
+    run: M=66904497980ac4d24e484f99ae3baceb83fce42f && ! git diff --quiet "$M^1" "$M" -- ci/staged-workflows/ && git diff --quiet "$M^1" "$M" -- .github/workflows/
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'no live workflow file is touched by the implementing change (the deliverable is the staged copies). Judged against the implementing squash-merge commit M (PR #1489) alone, `M^1` to `M`, so the row is reproducible as main advances and is not the empty `merge-base origin/main HEAD..HEAD` range (HEAD on merged main). The `!` leg is the positive control: the same range DOES change `ci/staged-workflows/`, so the zero on `.github/workflows/` is a real absence, not a vacuous empty diff. Exit 1 if either leg fails'
+  - id: "15"
+    class: host
+    run: cd statusgen && go run . --root .. --lint
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the tree still lints clean
 ---
 
 # Brief 07 — Release by merge
@@ -203,23 +303,6 @@ opens the PR through the same forge-write path `deskpr create` uses. It creates 
 dispatches NO workflow — the merge does that.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `actionlint ci/staged-workflows/release-on-merge.yml` | exit 0 — the new workflow is valid GitHub Actions YAML |
-| 2 | `actionlint ci/staged-workflows/release.yml` | exit 0 — the staged twin is valid |
-| 3 | `python3 -c 'import yaml; d=yaml.safe_load(open("ci/staged-workflows/release-on-merge.yml")); on=d.get("on", d.get(True)); assert on["push"]["branches"]==["main"]; assert d["permissions"]=={"contents":"read","pull-requests":"read"}'` | exit 0 — triggers on push:main and GITHUB_TOKEN is read-only (no actions:write). `on` is read via `d.get("on", d.get(True))` because PyYAML (YAML 1.1) parses the bare key `on:` as boolean `True` |
-| 4 | `git grep -nF 'create-github-app-token' -- ci/staged-workflows/release-on-merge.yml` | exit 0 — the tag is created with an App token, not GITHUB_TOKEN |
-| 5 | `git grep -nF 'RELEASE_APP_ID' -- ci/staged-workflows/release-on-merge.yml` | exit 0 — the release-cutter App secret is named for the reviewer/human |
-| 6 | `git grep -nE 'refs/tags/(assay/)?' -- ci/staged-workflows/release-on-merge.yml \| grep -c tags` | exit 0; count ≥ 2 — both the umbrella and plain tags are created |
-| 7 | `git grep -nF 'not a merged release PR' -- ci/staged-workflows/release.yml` | exit 0 — the tag-push path refuses a `v*` tag whose commit is not a merged release PR |
-| 8 | `git grep -nF 'merged release PR #' -- ci/staged-workflows/release.yml` | exit 0 — the tag-push path emits the authorizer from the merged PR (closing iso-9001/04's tag-push gap) |
-| 9 | `git grep -nF 'pull-requests: read' -- ci/staged-workflows/release.yml` | exit 0 — the resolve job can query the PR API |
-| 10 | `cd tools/desk && go test ./internal/deskkit/ -count=1 -run TestReleaseByMergeWiringStaged` | exit 0 — the source-coupling test passes against the staged files |
-| 11 | `cd tools/desk && go test ./internal/deskkit/ -count=1 -run TestReleaseByMergeWiringMissingIsCaught` | exit 0 — mutation control: every removed guard string is caught |
-| 12 | `cd tools/desk && go test ./internal/deskkit/ -count=1 -run TestReleaseAuthorizerStampedFromReleaseWorkflow` | exit 0 — **neighbour row**: iso-9001/04's coupling test over the LIVE release.yml still passes (this brief did not touch the live file) |
-| 13 | `git grep -c 'NOT CAUGHT' -- ci/staged-workflows/release.yml` | exit 0; count ≥ 6 — **neighbour row**: the six release-blocking mutation assertions carried into the staged twin are intact |
-| 14 | `M=66904497980ac4d24e484f99ae3baceb83fce42f && ! git diff --quiet "$M^1" "$M" -- ci/staged-workflows/ && git diff --quiet "$M^1" "$M" -- .github/workflows/` | exit 0 — no live workflow file is touched by the implementing change (the deliverable is the staged copies). Judged against the implementing squash-merge commit M (PR #1489) alone, `M^1` to `M`, so the row is reproducible as main advances and is not the empty `merge-base origin/main HEAD..HEAD` range (HEAD on merged main). The `!` leg is the positive control: the same range DOES change `ci/staged-workflows/`, so the zero on `.github/workflows/` is a real absence, not a vacuous empty diff. Exit 1 if either leg fails |
-| 15 | `cd statusgen && go run . --root .. --lint` | exit 0 — the tree still lints clean |
 
 ## Evidence
 <!-- appended at implementation time: one row per Verify item —

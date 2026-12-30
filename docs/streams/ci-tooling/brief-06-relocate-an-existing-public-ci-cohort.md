@@ -21,6 +21,64 @@ domain: "complicated"
 consumers: ["tools/claimguard/: follow-up ci-tooling/06", "tools/harnesslint/: follow-up ci-tooling/06", "tools/plugindrift/: follow-up ci-tooling/06", "ci/cmd/: follow-up ci-tooling/06", "ci/checks/: follow-up ci-tooling/06", "ci/tests/cohort_parity.py: follow-up ci-tooling/06", "ci/tests/live_coverage.py: follow-up ci-tooling/06", "ci/migration/inventory.json: follow-up ci-tooling/06", "Makefile: follow-up ci-tooling/06", "scripts/build-windows.ps1: follow-up ci-tooling/06", "ci/staged-workflows/ci.yml: follow-up ci-tooling/06", "ci/staged-workflows/release.yml: follow-up ci-tooling/06"]
 gate-why: "This changes publication, workflow execution or private-data handling boundaries; review the concrete pins, scope and negative controls before activation."
 decision-trigger: "start"
+files:
+    - tools/claimguard/
+    - tools/harnesslint/
+    - tools/plugindrift/
+    - ci/cmd/
+    - ci/checks/
+    - ci/tests/cohort_parity.py
+    - ci/tests/live_coverage.py
+    - ci/migration/inventory.json
+    - scripts/build-windows.ps1
+    - ci/staged-workflows/ci.yml
+    - ci/staged-workflows/release.yml
+    - changelog/ci-tooling-06.md
+    - Makefile
+checks:
+  - id: "1"
+    class: host
+    tags: [mutation]
+    run: python3 ci/tests/moved_suites.py --brief ci-tooling/06
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'every cohort package this brief relocates exists under `ci/` and `go test -json` (GOWORK=off) reports at least the recorded old-tree test count; an empty set is refused. Fail-first: the same command at brief 05''s merged head exits non-zero (cohort packages absent), and that red output is quoted in Evidence'
+  - id: "2"
+    class: host
+    tags: [flow, dereference]
+    run: python3 ci/tests/cohort_parity.py
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: COHORT PARITY PASS; missing fixture and missing trigger controls fail
+  - id: "3"
+    class: host
+    tags: [neighbour, risk-bearing]
+    run: python3 ci/tests/live_coverage.py
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: LIVE COVERAGE PASS; the live `.github/workflows/` wiring selects every inventoried cohort control's unit suite and real-tree job at its authoritative (old) path
+  - id: "4"
+    class: host
+    tags: [mutation, risk-bearing]
+    run: python3 ci/tests/live_coverage.py --assume-relocated 2>&1
+    expect:
+      - {kind: exit, op: '>=', value: "1"}
+      - {kind: stdout, op: regex, value: '(?i)harnesslint'}
+      - {kind: stdout, op: regex, value: '(?i)plugindrift'}
+      - {kind: stdout, op: regex, value: '(?i)real-tree'}
+      - {kind: stdout, op: excludes, value: Traceback}
+      - {kind: stdout, op: excludes, value: can't open file}
+      - {kind: stdout, op: excludes, value: LIVE COVERAGE PASS}
+    text: 'exit non-zero (fail-first): with the cohort marked `ci/`-located and the current live `ci.yml` unchanged, the check names the unselected harnesslint and plugindrift suites and the harnesslint real-tree job; that red output is quoted in Evidence'
+    unmatched:
+      - 'That harnesslint and plugindrift are named as unselected unit suites and the harnesslint job as an unselected real-tree job: the wording of the report is not fixed by the brief, so only the names are matched.'
+      - The red output is quoted in Evidence.
+  - id: "5"
+    class: host
+    run: statusgen --root . --consumers
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: consumer routing corroborated against the implementation diff
 ---
 
 # Brief 06 — Relocate an existing public CI cohort
@@ -80,13 +138,6 @@ Activation blocks until answered.
 
 ## Verify
 
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `python3 ci/tests/moved_suites.py --brief ci-tooling/06` | exit 0; every cohort package this brief relocates exists under `ci/` and `go test -json` (GOWORK=off) reports at least the recorded old-tree test count; an empty set is refused. Fail-first: the same command at brief 05's merged head exits non-zero (cohort packages absent), and that red output is quoted in Evidence | check +mutation |
-| 2 | `python3 ci/tests/cohort_parity.py` | exit 0; COHORT PARITY PASS; missing fixture and missing trigger controls fail | check +flow +dereference |
-| 3 | `python3 ci/tests/live_coverage.py` | exit 0; LIVE COVERAGE PASS; the live `.github/workflows/` wiring selects every inventoried cohort control's unit suite and real-tree job at its authoritative (old) path | check +neighbour |
-| 4 | `python3 ci/tests/live_coverage.py --assume-relocated` | exit non-zero (fail-first): with the cohort marked `ci/`-located and the current live `ci.yml` unchanged, the check names the unselected harnesslint and plugindrift suites and the harnesslint real-tree job; that red output is quoted in Evidence | check +mutation |
-| 5 | `statusgen --root . --consumers` | exit 0; consumer routing corroborated against the implementation diff | check |
 
 ## Evidence
 

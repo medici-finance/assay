@@ -45,6 +45,85 @@ consumers:
   - "tools/desk/cmd/commsloop/decide.go and tools/desk/cmd/commsgw/prosegate.go (the two Decide callers): out-of-scope (both pass a nil Journal, so the default journal change reaches them with no edit; Verify row 1 runs their packages' tests)"
   - "docs/records-and-retention.md (lists the two new local files): follow-up desk-supervision/35"
   - "graph-execution/12 evaluator (planned, not on main): out-of-scope (unimplemented; decide-export's joined line is the input shape it can read, and this brief changes nothing there)"
+files:
+    - tools/desk/internal/deskkit/decide.go
+    - tools/desk/internal/deskkit/decidejournal.go
+    - tools/desk/internal/deskkit/decidejournal_test.go
+    - tools/desk/internal/deskkit/decisionassessment.go
+    - tools/desk/internal/deskkit/decide.md
+    - spec/decision-assessment-v1.md
+    - tools/desk/cmd/deskaudit/main.go
+    - tools/desk/cmd/deskaudit/main_test.go
+    - tools/desk/README.md
+    - changelog/desk-supervision-29.md
+checks:
+  - id: "1"
+    class: ci
+    run: cd tools/desk && go test ./internal/deskkit/... ./cmd/deskaudit/... ./cmd/commsloop/... ./cmd/commsgw/...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: ci
+    tags: [mutation]
+    run: 'cd tools/desk && go test ./internal/deskkit/ -run ''^TestDecideRecord_NoRawText$'' -v > "${TMPDIR:-/tmp}/b29-noraw.out" 2>&1 && grep -F -e ''--- PASS: TestDecideRecord_NoRawText'' "${TMPDIR:-/tmp}/b29-noraw.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a consult whose context, detail and justification each carry a distinct canary string writes a record containing none of the three canaries, and the digests equal sha256 of the inputs
+  - id: "3"
+    class: ci
+    tags: [mutation]
+    run: 'cd tools/desk && go test ./internal/deskkit/ -run ''^TestDecideRecord_PredictionCarried$'' -v > "${TMPDIR:-/tmp}/b29-pred.out" 2>&1 && grep -F -e ''--- PASS: TestDecideRecord_PredictionCarried'' "${TMPDIR:-/tmp}/b29-pred.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'subtests: PredictionAdvisor answer → record holds the full `label_probabilities` and `calibrator_version`; abstention → `abstained: true`, outcome `default-invalid`; plain Advisor → no probability fields; a hand-built Advice whose Prediction sums to 0.7 → `prediction_rejected: true`, no probabilities recorded'
+  - id: "4"
+    class: ci
+    tags: [mutation]
+    run: 'cd tools/desk && go test ./internal/deskkit/ -run ''^TestDecideRecord_TeeJournalOrDiscard$'' -v > "${TMPDIR:-/tmp}/b29-tee.out" 2>&1 && grep -F -e ''--- PASS: TestDecideRecord_TeeJournalOrDiscard'' "${TMPDIR:-/tmp}/b29-tee.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: with the structured file made unwritable, an advised answer returns the default and the audit line reads `default-unjournalled`
+  - id: "5"
+    class: ci
+    tags: [mutation]
+    run: 'cd tools/desk && go test ./cmd/deskaudit/ -run ''^TestDecideObserve_Refusals$'' -v > "${TMPDIR:-/tmp}/b29-obs.out" 2>&1 && grep -F -e ''--- PASS: TestDecideObserve_Refusals'' "${TMPDIR:-/tmp}/b29-obs.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'subtests each exit 5 naming the field: unknown record id, label outside the record''s vocabulary, unknown source, prose `--ref`, a non-role `--role`, `observed_at` before the record; both files byte-identical after every refusal'
+  - id: "6"
+    class: ci
+    tags: [flow]
+    run: 'cd tools/desk && go test ./cmd/deskaudit/ -run ''^TestDecideExport_JoinEndToEnd$'' -v > "${TMPDIR:-/tmp}/b29-flow.out" 2>&1 && grep -F -e ''--- PASS: TestDecideExport_JoinEndToEnd'' "${TMPDIR:-/tmp}/b29-flow.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'a real `Question.Decide` with a PredictionAdvisor (nil Journal), then `decide-observe` twice with different labels, then `decide-export` → one line carrying the probabilities, the later label, `observation_count: 2`, `observations_conflict: true`; the records file is byte-identical before and after both observations'
+  - id: "7"
+    class: ci
+    tags: [mutation]
+    run: 'cd tools/desk && go test ./cmd/deskaudit/ -run ''^TestDecideExport_RevalidatesOnRead$'' -v > "${TMPDIR:-/tmp}/b29-reread.out" 2>&1 && grep -F -e ''--- PASS: TestDecideExport_RevalidatesOnRead'' "${TMPDIR:-/tmp}/b29-reread.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'lines appended directly to the files (bypassing decide-observe): an observation with a label outside the vocabulary and a record whose answer is outside its vocabulary are skipped with `skipped=2` on stderr; `--strict` exits 5'
+  - id: "8"
+    class: ci
+    tags: [neighbour]
+    run: 'cd tools/desk && go test ./internal/deskkit/ -run ''^TestAuditJournalWritesDecideLine$'' -v > "${TMPDIR:-/tmp}/b29-audit.out" 2>&1 && grep -F -e ''--- PASS: TestAuditJournalWritesDecideLine'' "${TMPDIR:-/tmp}/b29-audit.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: (the existing audit `decide` line is unchanged)
+  - id: "9"
+    class: ci
+    tags: [dereference]
+    run: 'cd tools/desk && go test ./internal/deskkit/ -run ''^TestDecideRecordDocMatchesStruct$'' -v > "${TMPDIR:-/tmp}/b29-doc.out" 2>&1 && grep -F -e ''--- PASS: TestDecideRecordDocMatchesStruct'' "${TMPDIR:-/tmp}/b29-doc.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the field names in decide.md's two schema tables equal the JSON tags of the two Go types, read by reflection
+  - id: "10"
+    class: ci
+    run: statusgen --consumers --root .
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: (every `consumers:` routing is corroborated by the implementation diff)
 ---
 
 # Brief 29 — Decide journal as structured records, with observed outcomes joined later
@@ -153,18 +232,6 @@ desk state, never committed or published. These records are inputs to calibratio
 ranking agents or people.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `cd tools/desk && go test ./internal/deskkit/... ./cmd/deskaudit/... ./cmd/commsloop/... ./cmd/commsgw/...` | exit 0 | check:ci |
-| 2 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestDecideRecord_NoRawText$' -v > "${TMPDIR:-/tmp}/b29-noraw.out" 2>&1 && grep -F -e '--- PASS: TestDecideRecord_NoRawText' "${TMPDIR:-/tmp}/b29-noraw.out"` | exit 0; a consult whose context, detail and justification each carry a distinct canary string writes a record containing none of the three canaries, and the digests equal sha256 of the inputs | check:ci +mutation |
-| 3 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestDecideRecord_PredictionCarried$' -v > "${TMPDIR:-/tmp}/b29-pred.out" 2>&1 && grep -F -e '--- PASS: TestDecideRecord_PredictionCarried' "${TMPDIR:-/tmp}/b29-pred.out"` | exit 0; subtests: PredictionAdvisor answer → record holds the full `label_probabilities` and `calibrator_version`; abstention → `abstained: true`, outcome `default-invalid`; plain Advisor → no probability fields; a hand-built Advice whose Prediction sums to 0.7 → `prediction_rejected: true`, no probabilities recorded | check:ci +mutation |
-| 4 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestDecideRecord_TeeJournalOrDiscard$' -v > "${TMPDIR:-/tmp}/b29-tee.out" 2>&1 && grep -F -e '--- PASS: TestDecideRecord_TeeJournalOrDiscard' "${TMPDIR:-/tmp}/b29-tee.out"` | exit 0; with the structured file made unwritable, an advised answer returns the default and the audit line reads `default-unjournalled` | check:ci +mutation |
-| 5 | `cd tools/desk && go test ./cmd/deskaudit/ -run '^TestDecideObserve_Refusals$' -v > "${TMPDIR:-/tmp}/b29-obs.out" 2>&1 && grep -F -e '--- PASS: TestDecideObserve_Refusals' "${TMPDIR:-/tmp}/b29-obs.out"` | exit 0; subtests each exit 5 naming the field: unknown record id, label outside the record's vocabulary, unknown source, prose `--ref`, a non-role `--role`, `observed_at` before the record; both files byte-identical after every refusal | check:ci +mutation |
-| 6 | `cd tools/desk && go test ./cmd/deskaudit/ -run '^TestDecideExport_JoinEndToEnd$' -v > "${TMPDIR:-/tmp}/b29-flow.out" 2>&1 && grep -F -e '--- PASS: TestDecideExport_JoinEndToEnd' "${TMPDIR:-/tmp}/b29-flow.out"` | exit 0; a real `Question.Decide` with a PredictionAdvisor (nil Journal), then `decide-observe` twice with different labels, then `decide-export` → one line carrying the probabilities, the later label, `observation_count: 2`, `observations_conflict: true`; the records file is byte-identical before and after both observations | check:ci +flow |
-| 7 | `cd tools/desk && go test ./cmd/deskaudit/ -run '^TestDecideExport_RevalidatesOnRead$' -v > "${TMPDIR:-/tmp}/b29-reread.out" 2>&1 && grep -F -e '--- PASS: TestDecideExport_RevalidatesOnRead' "${TMPDIR:-/tmp}/b29-reread.out"` | exit 0; lines appended directly to the files (bypassing decide-observe): an observation with a label outside the vocabulary and a record whose answer is outside its vocabulary are skipped with `skipped=2` on stderr; `--strict` exits 5 | check:ci +mutation |
-| 8 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestAuditJournalWritesDecideLine$' -v > "${TMPDIR:-/tmp}/b29-audit.out" 2>&1 && grep -F -e '--- PASS: TestAuditJournalWritesDecideLine' "${TMPDIR:-/tmp}/b29-audit.out"` | exit 0 (the existing audit `decide` line is unchanged) | check:ci +neighbour |
-| 9 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestDecideRecordDocMatchesStruct$' -v > "${TMPDIR:-/tmp}/b29-doc.out" 2>&1 && grep -F -e '--- PASS: TestDecideRecordDocMatchesStruct' "${TMPDIR:-/tmp}/b29-doc.out"` | exit 0; the field names in decide.md's two schema tables equal the JSON tags of the two Go types, read by reflection | check:ci +dereference |
-| 10 | `statusgen --consumers --root .` | exit 0 (every `consumers:` routing is corroborated by the implementation diff) | check:ci |
 
 Pre-mortem → detection map:
 

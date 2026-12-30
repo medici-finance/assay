@@ -34,6 +34,33 @@ sources:
 domain: complicated
 version: 1
 id: 2f8a4c6d-7b19-4e02-9a3f-5d1c8e2b0a97
+files:
+    - docs/streams/server-controls/credential-identity-dependencies.md
+    - docs/streams/server-controls/README.md
+    - changelog/server-controls-04-credential-identity-deps.md
+checks:
+  - id: "1"
+    class: host
+    tags: [dereference, risk-bearing]
+    run: gh api repos/medici-finance/assay --jq .full_name > /dev/null || exit 3; for n in 900 903 942; do gh issue view $n --repo medici-finance/assay --json state --jq .state; done
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: ==, value: "OPEN\nOPEN\nOPEN"}
+      - {kind: exit, op: unknown, value: "3"}
+    needs: [forge]
+    text: three lines, each `OPEN` — the note's claim that all three are open human gates, dereferenced against live issue state (a note asserting a closed/absent issue fails here)
+  - id: "2"
+    class: host
+    run: test -f docs/streams/server-controls/credential-identity-dependencies.md && grep -q '#900' docs/streams/server-controls/credential-identity-dependencies.md && grep -q '#903' docs/streams/server-controls/credential-identity-dependencies.md && grep -q '#942' docs/streams/server-controls/credential-identity-dependencies.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: all three decisions are cited by bare number
+  - id: "3"
+    class: host
+    run: grep -Eiq -e 'not re-decid' -e 'forge-granularity-independent' docs/streams/server-controls/credential-identity-dependencies.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the note states it maps rather than re-decides
 ---
 
 # Brief 04 — Credential/identity decision-dependency note
@@ -75,11 +102,6 @@ facts:
 
 Classes: `check`, `+dereference`.
 
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check +dereference | `for n in 900 903 942; do gh issue view $n --repo medici-finance/assay --json state --jq .state; done` | three lines, each `OPEN` — the note's claim that all three are open human gates, dereferenced against live issue state (a note asserting a closed/absent issue fails here) |
-| 2 | check | `test -f docs/streams/server-controls/credential-identity-dependencies.md && grep -q '#900' docs/streams/server-controls/credential-identity-dependencies.md && grep -q '#903' docs/streams/server-controls/credential-identity-dependencies.md && grep -q '#942' docs/streams/server-controls/credential-identity-dependencies.md` | exit 0 — all three decisions are cited by bare number |
-| 3 | check | `grep -Eiq -e 'not re-decid' -e 'forge-granularity-independent' docs/streams/server-controls/credential-identity-dependencies.md` | exit 0 — the note states it maps rather than re-decides |
 
 ## Pre-mortem → detection map
 

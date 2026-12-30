@@ -72,9 +72,8 @@ func TestDryRun_ReconcilesButNeverCommitsOrOpensAPR(t *testing.T) {
 	for _, want := range []string{
 		"git fetch origin",
 		"git worktree add --detach " + wt + " refs/remotes/origin/main",
-		"git checkout -B board/reconcile",
-		"statusgen reconcile --backfill --apply --root . --json",
-		"git status --porcelain",
+		"statusgen reconcile --apply --root . --json",
+		"git status --porcelain --untracked-files=all",
 		"git worktree remove --force " + wt,
 	} {
 		if !strings.Contains(joined, want) {
@@ -82,7 +81,7 @@ func TestDryRun_ReconcilesButNeverCommitsOrOpensAPR(t *testing.T) {
 		}
 	}
 	// The whole point of a dry-run: it discards. No commit, no deskpr, no ls-remote probe.
-	for _, forbidden := range []string{"git commit", "deskpr", "git add", "git ls-remote"} {
+	for _, forbidden := range []string{"git commit", "deskpr", "git add", "git ls-remote", "git checkout"} {
 		if strings.Contains(joined, forbidden) {
 			t.Fatalf("dry-run must not run %q:\n%s", forbidden, joined)
 		}

@@ -33,6 +33,64 @@ consumers:
   - "docs/release-images.md (Runner Debian dependencies): fixed-here"
   - "tools/desk/internal/deskkit/verifyrunner_postgres_test.go (new): fixed-here"
   - "statusgen verifyrun (any use of the binaries): out-of-scope (verifyrun-services/03 owns the lane)"
+files:
+    - images/verify-runner/Dockerfile
+    - images/verify-runner/check.py
+    - images/verify-runner/witness.sh
+    - tools/release/images_test.py
+    - docs/release-images.md
+    - tools/desk/internal/deskkit/verifyrunner_postgres_test.go
+checks:
+  - id: "1"
+    class: ci
+    tags: [mutation]
+    run: '(cd tools/desk && out=$(mktemp) && trap ''rm -f "$out"'' 0 && go test ./internal/deskkit/ -run ''^TestVerifyRunnerImageInstallsPostgres$'' -count=1 -v > "$out" 2>&1 && grep -q -- ''--- PASS: TestVerifyRunnerImageInstallsPostgres '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'and named PASS; fail-first: absent at the base. The Dockerfile''s install step carries the PostgreSQL server package with an exact `=<version>` pin, the comment links the risk-summary issue, and no `initdb` or cluster creation runs at build time; mutation: drop the version pin, and the named test must fail'
+  - id: "2"
+    class: ci
+    tags: [mutation, dereference]
+    run: '(cd tools/desk && out=$(mktemp) && trap ''rm -f "$out"'' 0 && go test ./internal/deskkit/ -run ''^TestVerifyRunnerPostgresRecord$'' -count=1 -v > "$out" 2>&1 && grep -q -- ''--- PASS: TestVerifyRunnerPostgresRecord '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'and named PASS; fail-first: absent at the base. `docs/release-images.md` names every pinned PostgreSQL package and version from the Dockerfile and links the same risk-summary issue; mutation: change the Dockerfile version without the doc, and the named test must fail'
+  - id: "3"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && out=$(mktemp) && trap ''rm -f "$out"'' 0 && go test ./internal/deskkit/ -run ''^TestVerifyRunnerProbeStartsPostgres$'' -count=1 -v > "$out" 2>&1 && grep -q -- ''--- PASS: TestVerifyRunnerProbeStartsPostgres '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'and named PASS; fail-first: absent at the base. With fake `unshare`, `initdb`, `postgres` and `pg_ctl` on PATH recording their calls, `witness.sh probe` starts the server only inside `netns_run`, under a nested user namespace with a non-zero uid, listens on `127.0.0.1` only, stops it with `-m immediate`, removes the data directory and fails the probe when a fake server survives or `initdb` fails; mutation: skip the survivor check, and the named test must fail'
+  - id: "4"
+    class: ci
+    tags: [mutation]
+    run: '(cd tools/desk && out=$(mktemp) && trap ''rm -f "$out"'' 0 && go test ./internal/deskkit/ -run ''^TestVerifyRunnerProbeRequiresPassword$'' -count=1 -v > "$out" 2>&1 && grep -q -- ''--- PASS: TestVerifyRunnerProbeRequiresPassword '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'and named PASS; fail-first: absent at the base. With fake `initdb` and `postgres` on PATH recording their calls, `witness.sh probe` creates the cluster with a password client-authentication method for both the Unix socket and loopback, and fails the probe when the cluster''s `pg_hba.conf` holds any entry that admits a connection without a password. The connection-level check (a wrong or missing password is refused) is brief 03''s row 9, because this image carries no client tools; mutation: drop the method so `initdb`''s default applies, and the named test must fail'
+  - id: "5"
+    class: ci
+    tags: [mutation]
+    run: (out=$(mktemp) && trap 'rm -f "$out"' 0 && python3 -B -m unittest tools.release.images_test -v > "$out" 2>&1 && grep -q -- '^test_verify_runner_checks_postgres .* ok$' "$out")
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'fail-first: the case is absent at the base, so the grep fails there. The release probe script embeds `initdb --version` and `postgres --version` checks that require the pinned major version; mutation: drop the `postgres` check from `check.py`, and the case must fail'
+  - id: "6"
+    class: ci
+    run: grep -nE '^[[:space:]]+postgresql-15=[^[:space:]]+' images/verify-runner/Dockerfile && statusgen --root . --consumers --brief verifyrun-services/01 --delivery cd2b55f8b795d6ee3a79dbde6c1cf3595ab50e4b --base 260ed9e3a35337b9155066a1382c6c8c9c314306
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: fixed-here sites and follow-up references corroborate; out-of-scope judgments remain UNCHECKED and reviewer-owned; completeness is not proved
+  - id: "7"
+    class: host
+    run: '(grep -Fx ''ruling: "https://github.com/medici-finance/assay/issues/8271#issuecomment-7427431622"'' docs/streams/verifyrun-services/brief-01-postgresql-server-binaries-in-the-verify-runner-image.md && m=cd2b55f8b795d6ee3a79dbde6c1cf3595ab50e4b && git merge-base --is-ancestor "$m" HEAD && base=$(git merge-base "$m^1" "$m^2") && d=$(mktemp -d) && d=$(cd "$d" && pwd -P) && trap ''rm -rf "$d"'' 0 && git clone --quiet --shared --no-checkout . "$d/src" && git -C "$d/src" checkout --quiet --detach "$m^2" && git -C "$d/src" update-ref refs/remotes/origin/main "$m^1" && statusgen --root "$d/src" --lint --diff-base "$base" > "$d/log" 2>&1 && grep -E ''^diff-lint: [0-9]+ base-side problem[(]s[)] demoted to NOTICE, 0 diff-introduced problem[(]s[)]$'' "$d/log" && grep -F ''diff-lint: notice-ratchet: 0 new actionable notice(s)'' "$d/log")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and `0 diff-introduced problem(s)` when the lint of the delivered branch is replayed
+  - id: F2
+    class: model
+    target: 'Do checks 1, 2, 3, 4 and 5 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 1: mutation: drop the version pin, and the named test must fail. Check 2: mutation: change the Dockerfile version without the doc, and the named test must fail. Check 3: mutation: skip the survivor check, and the named test must fail. Check 4: mutation: drop the method so `initdb`''s default applies, and the named test must fail. Check 5: mutation: drop the `postgres` check from `check.py`, and the case must fail. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 01 — PostgreSQL server binaries in the verify-runner image
@@ -110,15 +168,6 @@ Until that issue exists and is confirmed, this brief is held and no image change
 
 ## Verify
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +mutation | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && go test ./internal/deskkit/ -run '^TestVerifyRunnerImageInstallsPostgres$' -count=1 -v > "$out" 2>&1 && grep -q -- '--- PASS: TestVerifyRunnerImageInstallsPostgres ' "$out")` | exit 0 and named PASS; fail-first: absent at the base. The Dockerfile's install step carries the PostgreSQL server package with an exact `=<version>` pin, the comment links the risk-summary issue, and no `initdb` or cluster creation runs at build time; mutation: drop the version pin, and the named test must fail |
-| 2 | check:ci +mutation +dereference | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && go test ./internal/deskkit/ -run '^TestVerifyRunnerPostgresRecord$' -count=1 -v > "$out" 2>&1 && grep -q -- '--- PASS: TestVerifyRunnerPostgresRecord ' "$out")` | exit 0 and named PASS; fail-first: absent at the base. `docs/release-images.md` names every pinned PostgreSQL package and version from the Dockerfile and links the same risk-summary issue; mutation: change the Dockerfile version without the doc, and the named test must fail |
-| 3 | check:ci +flow +mutation | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && go test ./internal/deskkit/ -run '^TestVerifyRunnerProbeStartsPostgres$' -count=1 -v > "$out" 2>&1 && grep -q -- '--- PASS: TestVerifyRunnerProbeStartsPostgres ' "$out")` | exit 0 and named PASS; fail-first: absent at the base. With fake `unshare`, `initdb`, `postgres` and `pg_ctl` on PATH recording their calls, `witness.sh probe` starts the server only inside `netns_run`, under a nested user namespace with a non-zero uid, listens on `127.0.0.1` only, stops it with `-m immediate`, removes the data directory and fails the probe when a fake server survives or `initdb` fails; mutation: skip the survivor check, and the named test must fail |
-| 4 | check:ci +mutation | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && go test ./internal/deskkit/ -run '^TestVerifyRunnerProbeRequiresPassword$' -count=1 -v > "$out" 2>&1 && grep -q -- '--- PASS: TestVerifyRunnerProbeRequiresPassword ' "$out")` | exit 0 and named PASS; fail-first: absent at the base. With fake `initdb` and `postgres` on PATH recording their calls, `witness.sh probe` creates the cluster with a password client-authentication method for both the Unix socket and loopback, and fails the probe when the cluster's `pg_hba.conf` holds any entry that admits a connection without a password. The connection-level check (a wrong or missing password is refused) is brief 03's row 9, because this image carries no client tools; mutation: drop the method so `initdb`'s default applies, and the named test must fail |
-| 5 | check:ci +mutation | `(out=$(mktemp) && trap 'rm -f "$out"' 0 && python3 -B -m unittest tools.release.images_test -v > "$out" 2>&1 && grep -q -- '^test_verify_runner_checks_postgres .* ok$' "$out")` | exit 0; fail-first: the case is absent at the base, so the grep fails there. The release probe script embeds `initdb --version` and `postgres --version` checks that require the pinned major version; mutation: drop the `postgres` check from `check.py`, and the case must fail |
-| 6 | check:ci | `grep -nE '^[[:space:]]+postgresql-15=[^[:space:]]+' images/verify-runner/Dockerfile && statusgen --root . --consumers --brief verifyrun-services/01 --delivery cd2b55f8b795d6ee3a79dbde6c1cf3595ab50e4b --base 260ed9e3a35337b9155066a1382c6c8c9c314306` | exit 0; fixed-here sites and follow-up references corroborate; out-of-scope judgments remain UNCHECKED and reviewer-owned; completeness is not proved |
-| 7 | check | `(grep -Fx 'ruling: "https://github.com/medici-finance/assay/issues/8271#issuecomment-7427431622"' docs/streams/verifyrun-services/brief-01-postgresql-server-binaries-in-the-verify-runner-image.md && m=cd2b55f8b795d6ee3a79dbde6c1cf3595ab50e4b && git merge-base --is-ancestor "$m" HEAD && base=$(git merge-base "$m^1" "$m^2") && d=$(mktemp -d) && d=$(cd "$d" && pwd -P) && trap 'rm -rf "$d"' 0 && git clone --quiet --shared --no-checkout . "$d/src" && git -C "$d/src" checkout --quiet --detach "$m^2" && git -C "$d/src" update-ref refs/remotes/origin/main "$m^1" && statusgen --root "$d/src" --lint --diff-base "$base" > "$d/log" 2>&1 && grep -E '^diff-lint: [0-9]+ base-side problem[(]s[)] demoted to NOTICE, 0 diff-introduced problem[(]s[)]$' "$d/log" && grep -F 'diff-lint: notice-ratchet: 0 new actionable notice(s)' "$d/log")` | exit 0 and `0 diff-introduced problem(s)` when the lint of the delivered branch is replayed |
 
 Pre-mortem (threat model):
 - An unpinned or floating package enters the witness image. Row 1 catches it.
@@ -146,15 +195,6 @@ Runner class: local container, `--network none --read-only --pull never`, image 
 
 Rows 1–5: the Output digest is of the row's stdout, which is empty because each command redirects the test log and greps it quietly; exit 0 means the named `--- PASS:` (or unittest `ok`) line was present. Each row is red at the base (rc=1), so each discriminates the delivery. The mutation obligations of rows 1–5 are asserted inside the named tests, so a pass is also the mutation witness for those rows.
 
-| # | Command | Result | Output | Date | Runner | Base |
-|---|---------|--------|--------|------|--------|------|
-| 1 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && go test ./internal/deskkit/ -run '^TestVerifyRunnerImageInstallsPostgres$' -count=1 -v > "$out" 2>&1 && grep -q -- '--- PASS: TestVerifyRunnerImageInstallsPostgres ' "$out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-18 | assay-verifier-app[bot] @ 88010b489dc5 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=260ed9e3a353 red rc=1 · head=88010b489dc5 · delivering=cd2b55f8b795 |
-| 2 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && go test ./internal/deskkit/ -run '^TestVerifyRunnerPostgresRecord$' -count=1 -v > "$out" 2>&1 && grep -q -- '--- PASS: TestVerifyRunnerPostgresRecord ' "$out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-18 | assay-verifier-app[bot] @ 88010b489dc5 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=260ed9e3a353 red rc=1 · head=88010b489dc5 · delivering=cd2b55f8b795 |
-| 3 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && go test ./internal/deskkit/ -run '^TestVerifyRunnerProbeStartsPostgres$' -count=1 -v > "$out" 2>&1 && grep -q -- '--- PASS: TestVerifyRunnerProbeStartsPostgres ' "$out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-18 | assay-verifier-app[bot] @ 88010b489dc5 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=260ed9e3a353 red rc=1 · head=88010b489dc5 · delivering=cd2b55f8b795 |
-| 4 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && go test ./internal/deskkit/ -run '^TestVerifyRunnerProbeRequiresPassword$' -count=1 -v > "$out" 2>&1 && grep -q -- '--- PASS: TestVerifyRunnerProbeRequiresPassword ' "$out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-18 | assay-verifier-app[bot] @ 88010b489dc5 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=260ed9e3a353 red rc=1 · head=88010b489dc5 · delivering=cd2b55f8b795 |
-| 5 | `(out=$(mktemp) && trap 'rm -f "$out"' 0 && python3 -B -m unittest tools.release.images_test -v > "$out" 2>&1 && grep -q -- '^test_verify_runner_checks_postgres .* ok$' "$out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-18 | assay-verifier-app[bot] @ 88010b489dc5 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=260ed9e3a353 red rc=1 · head=88010b489dc5 · delivering=cd2b55f8b795 |
-| 6 | `statusgen --consumers --brief verifyrun-services/01 --base $(git merge-base origin/main HEAD)` | fail exit=2 sandbox=container-netns | sha256:cc90b1699952 | 2026-12-18 | assay-verifier-app[bot] @ 88010b489dc5 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=260ed9e3a353 red rc=2 · head=88010b489dc5 · delivering=cd2b55f8b795 |
-| 7 | `statusgen --root . --lint --diff-base $(git merge-base refs/remotes/origin/main HEAD)` | fail exit=1 sandbox=container-netns | sha256:1504012637e6 | 2026-12-18 | assay-verifier-app[bot] @ 88010b489dc5 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=260ed9e3a353 red rc=1 · head=88010b489dc5 · delivering=cd2b55f8b795 |
 Tree-Digest: sha256:c3cb717127f19af03518904251d2b2bdebfa13350c400cc1c1e00c5f9bbfcbc4
 Container-Image: sha256:41fdda8a038ceed37bcc8344ffc3b9c08b66e803d7527a3faa77ec69e1f44ae5
 Module-Cache: sha256:3c2a7f823efd8df887d5141dbbccf5a698b4f70a6e36342f82bb8cd7269fb1ed

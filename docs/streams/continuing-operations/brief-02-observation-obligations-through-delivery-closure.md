@@ -25,6 +25,39 @@ consumers:
   - "statusgen/portfolio read projection: follow-up statusgen/25"
   - "recurring observation scheduler and exposure collector: out-of-scope (deferred outlines O04/O06/O11; no live integration in this slice)"
 version: 2
+files:
+    - spec/change-impact-v1.md
+    - schemas/change-impact-v1.json
+    - statusgen/operations/
+    - docs/operations/observation-handoff.md
+    - docs/streams/continuing-operations/spec.md
+    - docs/contracts.md
+    - changelog/continuing-operations-02-portfolio.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd statusgen && check_output=$(mktemp) && trap ''rm -f "$check_output"'' 0 && GOWORK=off go test -count=1 -v -run "^TestObservationSurvivesDone$" ./operations/ > "$check_output" && grep -F -- "--- PASS: TestObservationSurvivesDone " "$check_output")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; done brief with unresolved exposure retains one due obligation; mutation: close it on delivery completion'
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd statusgen && check_output=$(mktemp) && trap ''rm -f "$check_output"'' 0 && GOWORK=off go test -count=1 -v -run "^TestObservationTransferOnce$" ./operations/ > "$check_output" && grep -F -- "--- PASS: TestObservationTransferOnce " "$check_output")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; replayed transfer preserves ID, trigger/history and one deadline; stale concurrent transfer refuses; mutation: create a new obligation on transfer'
+  - id: "3"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd statusgen && check_output=$(mktemp) && trap ''rm -f "$check_output"'' 0 && GOWORK=off go test -count=1 -v -run "^TestObservationAssessmentFlow$" ./operations/ > "$check_output" && grep -F -- "--- PASS: TestObservationAssessmentFlow " "$check_output")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'named PASS; subject and impact snapshot through explicit evidence to due view distinguishes adverse/mixed/missing and unresolved trigger; mutation: missing evidence becomes zero benefit'
+  - id: F2
+    class: model
+    target: 'Do checks 1, 2 and 3 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 1: mutation: close it on delivery completion. Check 2: mutation: create a new obligation on transfer. Check 3: mutation: missing evidence becomes zero benefit. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 02 — Observation obligations through delivery closure
@@ -78,11 +111,6 @@ Run from the repository root after implementation. Each named test asserts the s
 behavior and includes the specified failing mutation. A missing test/package or absent
 named PASS fails the row; do not substitute a skipped or zero-test run.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow +mutation | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestObservationSurvivesDone$" ./operations/ > "$check_output" && grep -F -- "--- PASS: TestObservationSurvivesDone " "$check_output")` | exit 0; named PASS; done brief with unresolved exposure retains one due obligation; mutation: close it on delivery completion |
-| 2 | check:ci +flow +mutation | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestObservationTransferOnce$" ./operations/ > "$check_output" && grep -F -- "--- PASS: TestObservationTransferOnce " "$check_output")` | exit 0; named PASS; replayed transfer preserves ID, trigger/history and one deadline; stale concurrent transfer refuses; mutation: create a new obligation on transfer |
-| 3 | check:ci +flow +mutation | `(cd statusgen && check_output=$(mktemp) && trap 'rm -f "$check_output"' 0 && GOWORK=off go test -count=1 -v -run "^TestObservationAssessmentFlow$" ./operations/ > "$check_output" && grep -F -- "--- PASS: TestObservationAssessmentFlow " "$check_output")` | exit 0; named PASS; subject and impact snapshot through explicit evidence to due view distinguishes adverse/mixed/missing and unresolved trigger; mutation: missing evidence becomes zero benefit |
 
 ## Evidence
 

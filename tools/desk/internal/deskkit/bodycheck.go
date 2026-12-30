@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/medici-finance/assay/deskcore/secretshape"
 )
 
 // bodycheck is the shared secret scan. It lives in deskkit because
@@ -531,7 +533,26 @@ func scanSourceSurface(surface string, content []byte, rulingClaim bool, reg []b
 			&ScanFinding{Rule: "url-userinfo", Line: lineOf(s, at), Length: len(pw),
 				Shape: "userinfo-password (" + runClass(pw) + ")"})
 	}
+	if name, line := issuedToken(s); name != "" {
+		return RefusedFinding("refused: "+surface+" contains a "+name+" — remove the credential",
+			&ScanFinding{Rule: "issued-token", Line: line, Shape: name})
+	}
 	return nil
+}
+
+// issuedToken finds a credential whose form only its issuer makes, in the list that every tool
+// shares. The other entries of that list also match prose about a secret, or a marker that an arm
+// above has judged with its context.
+func issuedToken(s string) (name string, line int) {
+	for l := range strings.Lines(s) {
+		line++
+		switch name = secretshape.Of(l); name {
+		case "", "private key", "authorization header", "login in an address", "value of a secret name":
+		default:
+			return name, line
+		}
+	}
+	return "", 0
 }
 
 // urlUserinfoAt returns the byte offset and password of the first URL in s whose userinfo

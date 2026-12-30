@@ -40,6 +40,74 @@ consumers:
   - "docs/cellctl.md, docs/docker.md, containers/README.md: follow-up forge-neutral/29"
 version: 1
 id: 0bf0c155-c89f-49ef-bcb1-4fb040e2a5db
+files:
+    - tools/cellctl/testdata/cellctl-shell-oracle.sh
+    - tools/cellctl/tests/
+    - plugins/assay/skills/install/SKILL.md
+    - containers/
+checks:
+  - id: "1"
+    class: host
+    run: grep -c -F '**Status:** approved' docs/streams/forge-neutral/reviewer-write-boundary.md
+    expect:
+      - {kind: stdout, op: ==, value: "1"}
+    text: the spec this brief implements is approved; `0` means STOP, do not start
+  - id: "2"
+    class: ci
+    run: bash tools/cellctl/tests/claim-store-defaults.test.sh
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      (planned)
+      a new host cell's roster carries `ASSAY_CLAIM_STORE=file` and the declaration; a new container cell's carries `ASSAY_CLAIM_STORE=service` and NO declaration; stdout shows the explanation
+  - id: "3"
+    class: ci
+    run: bash tools/cellctl/tests/claim-store-defaults.test.sh
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?mi)^\s+ok\s+.*existing cell.*refuse'}
+      - {kind: stdout, op: regex, value: '(?mi)^\s+ok\s+.*byte-identical'}
+      - {kind: stdout, op: excludes, value: '  FAIL'}
+    text: |-
+      the same test's existing-cell case
+      `new` against an existing cell refuses and the cell's files are byte-identical before and after
+  - id: "4"
+    class: ci
+    run: bash tools/cellctl/tests/claim-store-defaults.test.sh
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?mi)^\s+ok\s+.*check.*three-state'}
+      - {kind: stdout, op: regex, value: '(?mi)^\s+ok\s+.*check.*modifies nothing'}
+      - {kind: stdout, op: excludes, value: '  FAIL'}
+    text: |-
+      the same test's `check` case
+      `check` reports the store block three-state and modifies nothing
+  - id: "5"
+    class: human
+    tags: [flow, dereference]
+    target: Scaffold a new host cell against a fixture repository with a reviewer grant of repository **read**; boot the review desk; dispatch one review
+    text: 'boot is clean with `claim store: file`; dispatch succeeds; no ref written to the fixture (spec V5 end to end from a fresh scaffold)'
+  - id: "6"
+    class: host
+    run: 'awk ''/^```/{f=!f} !f && /^#/{h=tolower($0)} tolower($0) ~ /assay_claim_store|single.host/{n++; if (h !~ /roster/) {print "OUTSIDE " FNR ": " $0; bad=1}} END{print "hits=" n+0; exit (bad || !n)}'' plugins/assay/skills/install/SKILL.md'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^hits=[1-9][0-9]*$'}
+      - {kind: stdout, op: excludes, value: OUTSIDE}
+    text: hits only inside the roster-writing step
+    unmatched:
+      - Today no heading of the skill names the roster step; the author must give that step one.
+  - id: "7"
+    class: host
+    run: '! grep -rn -i -e ''claims volume'' -e ''dispatch-claims:/'' containers/ docs/docker.md'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: and no line printed — no launch surface mounts a shared claims volume
+  - id: "8"
+    class: host
+    run: (cd statusgen && go build -o /tmp/statusgen-fn28 .) && /tmp/statusgen-fn28 --root . --consumers --brief forge-neutral/28
+    expect:
+      - {kind: exit, op: ==, value: "0"}
 ---
 
 # Brief 28 — Scaffold claim-store defaults
@@ -112,16 +180,6 @@ Default if no answer: none — blocks until answered.
 5. Container launch surfaces: the two service variables, passed at run time.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check | `grep -c -F '**Status:** approved' docs/streams/forge-neutral/reviewer-write-boundary.md` | `1` — the spec this brief implements is approved; `0` means STOP, do not start |
-| 2 | check:ci | `bash tools/cellctl/tests/claim-store-defaults.test.sh` (planned) | exit 0; a new host cell's roster carries `ASSAY_CLAIM_STORE=file` and the declaration; a new container cell's carries `ASSAY_CLAIM_STORE=service` and NO declaration; stdout shows the explanation |
-| 3 | check:ci | the same test's existing-cell case | `new` against an existing cell refuses and the cell's files are byte-identical before and after |
-| 4 | check:ci | the same test's `check` case | `check` reports the store block three-state and modifies nothing |
-| 5 | check +flow +dereference | Scaffold a new host cell against a fixture repository with a reviewer grant of repository **read**; boot the review desk; dispatch one review | boot is clean with `claim store: file`; dispatch succeeds; no ref written to the fixture (spec V5 end to end from a fresh scaffold) |
-| 6 | check | `grep -n -i -e 'ASSAY_CLAIM_STORE' -e 'single.host' plugins/assay/skills/install/SKILL.md` | hits only inside the roster-writing step |
-| 7 | check | `! grep -rn -i -e 'claims volume' -e 'dispatch-claims:/' containers/ docs/docker.md` | exit 0 and no line printed — no launch surface mounts a shared claims volume |
-| 8 | check | `(cd statusgen && go build -o /tmp/statusgen-fn28 .) && /tmp/statusgen-fn28 --root . --consumers --brief forge-neutral/28` | exit 0 |
 
 ## Pre-mortem → detection map
 | Failure mode of the work | Caught by |

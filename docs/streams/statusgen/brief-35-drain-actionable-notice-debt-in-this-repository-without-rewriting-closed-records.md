@@ -4,12 +4,15 @@ title: "Drain actionable notice debt in this repository without rewriting closed
 why: "Repair tools do not remove the existing backlog until someone applies and reviews their output. One bounded corpus cleanup proves that the tools reduce real debt without changing old evidence."
 wave: 8
 depends: ["statusgen/27", "statusgen/28", "statusgen/29", "statusgen/30", "statusgen/31", "statusgen/32", "statusgen/38", "desk-tools/47", "verification-handoff/05"]
-unblocks: ["statusgen/33"]
+unblocks: []
 effort: M
 gate: model
 risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}
 issues: []
-schema: brief-v2
+schema: brief-v3
+withdrawn-date: "2026-12-25"
+superseded-by: []
+withdrawn-reason: "It clears the backlog of notices of the old linter, and the rebuilt statusgen (medici-finance/assay#9769) has other notices, so that backlog no longer exists."
 authored: "2026-10-17 by the maintainer-directed lint-debt refresh"
 sources:
   - "docs/proposals/fixed-delivery-verification/README.md — fixed-delivery completion amendment, 2026-10-27; planning only"
@@ -26,9 +29,63 @@ consumers:
   - "docs/streams/*/brief-*.md: follow-up statusgen/35 (this brief; change is owed at implementation)"
   - "docs/streams/statusgen/active-notice-cleanup.md: follow-up statusgen/35 (this brief; change is owed at implementation)"
   - "changelog/active-notice-cleanup.md: follow-up statusgen/35 (this brief; change is owed at implementation)"
+files:
+    - docs/streams/statusgen/active-notice-cleanup.md
+    - changelog/active-notice-cleanup.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [mutation, flow, dereference]
+    run: 'cd statusgen && go test ./... -run "^TestNoticeRatchet$" -count=1 -v > "${TMPDIR:-/tmp}/notice-35.log" 2>&1 && grep -F -e "--- PASS: TestNoticeRatchet " "${TMPDIR:-/tmp}/notice-35.log"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'output contains the named PASS line. Matrix: the installed ratchet still rejects a second newly introduced bad row after cleanup'
+  - id: "2"
+    class: ci
+    tags: [neighbour]
+    run: cd statusgen && go test ./... -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: existing closure, witness and differential tests still pass
+  - id: "3"
+    class: host
+    tags: [dereference]
+    run: statusgen --root . --lint --json > "${TMPDIR:-/tmp}/active-notices.json"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: JSON report proves zero active Family A and derivable Family B findings; residuals match the reviewed report
+  - id: "4"
+    class: ci
+    run: git diff --check
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: ==, value: ""}
+    text: exit 0; output is empty
+  - id: "5"
+    class: model
+    tags: [dereference]
+    run: git diff -- docs/streams/statusgen/active-notice-cleanup.md
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: reviewer dereferences recorded binary digest, baseline, counts and closed-record hashes against the run artifacts
+  - id: "6"
+    class: host
+    tags: [flow]
+    run: statusgen --root . --consumers
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the implementation diff corroborates the routing commitments
 ---
 
 # Brief 35 — Drain actionable notice debt in this repository without rewriting closed records
+
+> **Withdrawn 2026-12-25.** It clears the backlog of notices of the old linter, and the rebuilt
+> statusgen (medici-finance/assay#9769) has other notices, so that backlog no longer exists. Not
+> executable.
+>
+> The question to the driver was: may the briefs whose subject the rebuilt statusgen no longer has
+> be withdrawn? The driver's merge of the change that adds this note is the decision. Evidence and
+> stamps below stay as they are.
 
 ## Context
 
@@ -102,14 +159,6 @@ repair-return contract. These are actual prerequisites for this expanded migrati
 
 Commands run from this repository root. Named new test contracts below are planned deliverables; they must be added by the implementer and the PASS assertion must fail if the selector finds nothing.
 
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `cd statusgen && go test ./... -run "^TestNoticeRatchet$" -count=1 -v > "${TMPDIR:-/tmp}/notice-35.log" 2>&1 && grep -F -e "--- PASS: TestNoticeRatchet " "${TMPDIR:-/tmp}/notice-35.log"` | exit 0; output contains the named PASS line. Matrix: the installed ratchet still rejects a second newly introduced bad row after cleanup | check:ci +mutation +flow +dereference |
-| 2 | `cd statusgen && go test ./... -count=1` | exit 0; existing closure, witness and differential tests still pass | check:ci +neighbour |
-| 3 | `statusgen --root . --lint --json > "${TMPDIR:-/tmp}/active-notices.json"` | exit 0; JSON report proves zero active Family A and derivable Family B findings; residuals match the reviewed report | check +dereference |
-| 4 | `git diff --check` | exit 0; output is empty | check:ci |
-| 5 | `git diff -- docs/streams/statusgen/active-notice-cleanup.md` | exit 0; reviewer dereferences recorded binary digest, baseline, counts and closed-record hashes against the run artifacts | gate:model +dereference |
-| 6 | `statusgen --root . --consumers` | exit 0; the implementation diff corroborates the routing commitments | check +flow |
 
 ## Evidence
 

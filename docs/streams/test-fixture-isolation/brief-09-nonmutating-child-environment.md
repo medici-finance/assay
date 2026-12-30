@@ -27,6 +27,28 @@ consumers:
   - "tools/desk/cmd/cellctl/policy_binary_test.go: follow-up test-fixture-isolation/10"
   - "tools/desk/cmd/cellctl/hotfix_test.go: follow-up test-fixture-isolation/10"
   - "tools/desk/internal/deskkit/originslug_test.go: follow-up test-fixture-isolation/11"
+files:
+    - gitcore/testenv/environment.go
+    - gitcore/testenv/environment_test.go
+    - changelog/child-fixture-environment.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [mutation]
+    run: cd gitcore && GOWORK=off go test -count=1 -race -run 'TestNewFixtureEnvironment|TestFixtureEnvironment|TestFixtureVictimUnchanged' ./testenv
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: parent unchanged, parallel child environments independent, existing restoration controls retained
+  - id: "2"
+    class: ci
+    run: cd gitcore && GOWORK=off go test -count=1 ./testenv
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "3"
+    class: ci
+    run: cd gitcore && GOWORK=off go vet ./testenv
+    expect:
+      - {kind: exit, op: ==, value: "0"}
 ---
 
 # Brief 09 — Nonmutating child fixture environment
@@ -63,11 +85,6 @@ design-fit:
 
 Run from repository root with prepared offline Go dependencies and synthetic/local fixtures.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-|1|check:ci +mutation|`cd gitcore && GOWORK=off go test -count=1 -race -run 'TestNewFixtureEnvironment\|TestFixtureEnvironment\|TestFixtureVictimUnchanged' ./testenv`|exit 0; parent unchanged, parallel child environments independent, existing restoration controls retained|
-|2|check:ci|`cd gitcore && GOWORK=off go test -count=1 ./testenv`|exit 0|
-|3|check:ci|`cd gitcore && GOWORK=off go vet ./testenv`|exit 0|
 
 ## Evidence
 

@@ -55,8 +55,8 @@ const writeVerbHelper = "WriteVerbRoleCredential"
 // is a write verb's credential read: one probes the CLI itself, one pins the release path's
 // binary. Adding a key to the allow-list under cmd/ fails this test until it is argued here.
 var cmdExecSitesClosed = map[string]bool{
-	"cmd/deskboot/boot.go:stepMint":                  true,
-	"cmd/deskrelease/github.go:resolveDeskTokenPath": true,
+	"cmd/deskboot/boot.go:stepMint":           true,
+	"cmd/deskrelease/github.go:mintDeskToken": true,
 }
 
 // regression: #5457

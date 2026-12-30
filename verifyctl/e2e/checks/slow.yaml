@@ -1,0 +1,18 @@
+# Long enough to stop the controller several times while it runs.
+apiVersion: assay.dev/check/v1
+id: e2e/01#2
+lane: offline
+intent: a run survives controller restarts
+image: verify-runner
+sources:
+  - {repo: medici-finance/assay, at: subject, path: /src/assay}
+run:
+  shell: true
+  argv: [bash, -c, "echo ran at $(date +%s%N); sleep 30; exit 3"]
+  timeout: 120s
+expect:
+  exit: 3
+  output: {lines: "1"}
+discriminates: guard
+guardReason: restart test
+row-digest: sha256:0000000000000000000000000000000000000000000000000000000000000000 # no brief

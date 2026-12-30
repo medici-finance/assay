@@ -36,6 +36,150 @@ consumers:
   - ".assay-versions of each consumer repo: follow-up derived-board/07"
 version: 2
 id: 0786889c-9b51-4b97-b02d-333c757cca9a
+files:
+    - tools/desk/internal/deskkit/migrate.go
+    - statusgen/migrate.go
+    - migrations/0001-v0.28.0-to-v1.0.0-derived-board.md
+    - statusgen/main.go
+    - plugins/assay/.claude-plugin/plugin.json
+    - plugins/assay/paired-versions.yaml
+    - examples/adopter-scaffold/
+    - docs/release-notes/v1.0.0.md
+holds:
+    - id: Q1
+      ask: Have you tried the move to v1.0.0 on a real adopter's checkout (checks 3 and 9) and read its release note?
+      why: the human closes the verify-gate card after running rows 3 and 9 on a real adopter checkout, reading the release note
+      state: open
+      on-card: true
+    - id: Q2
+      ask: When no statusgen program is named, may the migration use whichever one is installed, although its checksum is not checked?
+      why: the authority binding for which statusgen the migration runs; when unset it falls back to `statusgen` on PATH, which is not sha256-checked at run time. Whether that fallback is acceptable is a human question, not derivable from the spec.
+      state: open
+      on-card: true
+checks:
+  - id: "1"
+    class: host
+    run: |-
+      M=cad96c24b5eb4c0bca336ab3db1c44f8e3058b8b; git cat-file -e "$M^{commit}" 2>/dev/null || { echo 'COULD-NOT-CHECK: the delivery commit is not in this clone'; exit 75; }
+      T=$(mktemp -d) && git archive "$M" statusgen tools/desk examples | tar -x -C "$T" && cd "$T" && export GOWORK=off || exit 1
+      cd statusgen && go test . -run '^(TestMigrate_RewritesBriefAndReadme|TestMigrateIdempotent|TestMigrate_RefusesWithoutRegistry|TestMigrate_DryRunWritesNothing|TestMigrate_UnknownTargetIsUsageError)$' -count=1 -v
+    expect:
+      - {kind: exit, op: unknown, value: "75"}
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestMigrate_RewritesBriefAndReadme \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestMigrateIdempotent \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestMigrate_RefusesWithoutRegistry \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestMigrate_DryRunWritesNothing \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestMigrate_UnknownTargetIsUsageError \('}
+    text: exit 0 and a named PASS of each of the five tests of the rewrite, in the program as delivered
+  - id: "2"
+    class: host
+    run: 'o=$(mktemp) && cd tools/desk && { go test ./internal/deskkit/ -run ''StatusgenRegen'' -count=1 -v && go test ./internal/deskkit/ -run ''Migrat'' -count=1 -v; } > "$o" 2>&1; s=$?; tail -n 15 "$o"; test $s -eq 0 && test "$(grep -E -e ''^--- PASS: (TestStatusgenRegen_RunsPinnedBinary|TestStatusgenRegen_DryRunForwardsFlag|TestStatusgenRegen_UnknownVerbRefused|TestStatusgenRegen_ParsesInMigrationFile|TestLoadMigrations_ParsesFixture|TestSelectMigrations_Span|TestRunMigrations_Idempotent|TestRunMigrations_DryRunWritesNothing|TestParseMigration_FailsClosed|TestRunMigrations_SymlinkRedirectRefused|TestRunMigrations_LexicalEscapeRefused|TestLoadMigrations_EmptyDirIsNoError) '' "$o" | sort -u -k3,3 | wc -l)" -eq 12'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "3"
+    class: host
+    run: |-
+      M=cad96c24b5eb4c0bca336ab3db1c44f8e3058b8b; git cat-file -e "$M^{commit}" 2>/dev/null || { echo 'COULD-NOT-CHECK: the delivery commit is not in this clone'; exit 75; }
+      T=$(mktemp -d) && git archive "$M" statusgen tools/desk examples | tar -x -C "$T" && cd "$T" && export GOWORK=off || exit 1
+      go -C statusgen build -o "$T/bin/statusgen" . && go -C tools/desk build -o "$T/bin/deskmigrate" ./cmd/deskmigrate && mkdir "$T/home" && cp -r examples/adopter-scaffold "$T/adopt" || exit 1
+      dm() { HOME="$T/home" PATH="$T/bin:$PATH" deskmigrate --from v0.28.0 --to v1.0.0 "$@" 2>&1; }
+      dm --root "$T/adopt" --dry-run; echo "rc=$?"; diff -r examples/adopter-scaffold "$T/adopt" > "$T/diff" && echo 'dry run wrote nothing'
+    expect:
+      - {kind: exit, op: unknown, value: "75"}
+      - {kind: lines, op: contains, value: rc=0}
+      - {kind: lines, op: contains, value: dry run wrote nothing}
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: contains, value: 0001-v0.28.0-to-v1.0.0}
+    text: '`rc=0`; the output lists `0001-v0.28.0-to-v1.0.0`; the example folder is unchanged after the dry run'
+  - id: "4"
+    class: host
+    run: |-
+      M=cad96c24b5eb4c0bca336ab3db1c44f8e3058b8b; git cat-file -e "$M^{commit}" 2>/dev/null || { echo 'COULD-NOT-CHECK: the delivery commit is not in this clone'; exit 75; }
+      T=$(mktemp -d) && git archive "$M" statusgen tools/desk examples | tar -x -C "$T" && cd "$T" && export GOWORK=off || exit 1
+      go -C statusgen build -o "$T/bin/statusgen" . && go -C tools/desk build -o "$T/bin/deskmigrate" ./cmd/deskmigrate && mkdir "$T/home" && cp -r examples/adopter-scaffold "$T/adopt" || exit 1
+      dm() { HOME="$T/home" PATH="$T/bin:$PATH" deskmigrate --from v0.28.0 --to v1.0.0 "$@" 2>&1; }
+      for run in first second; do dm --root "$T/adopt" > "$T/$run.out"; rc=$?; tail -n 3 "$T/$run.out"; echo "$run rc=$rc"; [ "$rc" -eq 0 ] || exit 1; cp -r "$T/adopt" "$T/$run"; done
+      diff -r "$T/first" "$T/second" > "$T/diff" && echo 'second run changed nothing' && cd "$T/adopt/docs/streams/example-service" && n=0 && for f in brief-*.md; do n=$((n+1)); echo "$f $(grep -c 'schema: brief-v2' "$f") $(grep -c -E '^brief: [a-z0-9-]+:[a-z0-9-]+:example-service:0[12]$' "$f") $(grep -c '^version: 1' "$f")"; done; echo "briefs=$n"
+    expect:
+      - {kind: exit, op: unknown, value: "75"}
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: lines, op: contains, value: first rc=0}
+      - {kind: lines, op: contains, value: second rc=0}
+      - {kind: lines, op: contains, value: second run changed nothing}
+      - {kind: lines, op: contains, value: brief-01-signal-quality.md 1 1 1}
+      - {kind: lines, op: contains, value: brief-02-prod-probe-honesty.md 1 1 1}
+      - {kind: lines, op: contains, value: briefs=2}
+    text: both runs end with 0, the second changes nothing; each of the two briefs has the new schema, the hierarchical id and version 1 exactly once
+  - id: 4b
+    class: host
+    run: |-
+      M=cad96c24b5eb4c0bca336ab3db1c44f8e3058b8b; git cat-file -e "$M^{commit}" 2>/dev/null || { echo 'COULD-NOT-CHECK: the delivery commit is not in this clone'; exit 75; }
+      T=$(mktemp -d) && git archive "$M" statusgen tools/desk examples | tar -x -C "$T" && cd "$T" && export GOWORK=off || exit 1
+      go -C statusgen build -o "$T/bin/statusgen" . && go -C tools/desk build -o "$T/bin/deskmigrate" ./cmd/deskmigrate && mkdir "$T/home" && cp -r examples/adopter-scaffold "$T/adopt" || exit 1
+      dm() { HOME="$T/home" PATH="$T/bin:$PATH" deskmigrate --from v0.28.0 --to v1.0.0 "$@" 2>&1; }
+      rm "$T/adopt/docs/streams/graph-repos.yaml" && dm --root "$T/adopt"; echo "rc=$?"
+    expect:
+      - {kind: exit, op: unknown, value: "75"}
+      - {kind: lines, op: contains, value: rc=5}
+      - {kind: stdout, op: contains, value: graph-repos.yaml is absent}
+    text: '`rc=5`; the refusal names `graph-repos.yaml` (registry required before ids can be rewritten)'
+  - id: "5"
+    class: host
+    tags: [mutation]
+    run: |-
+      H=$(mktemp -d) && mkdir -p "$H/.config/assay" && (umask 077; printf 'ASSAY_TRUSTED_LOGINS=ada:20\nASSAY_HUMAN_LOGIN_MAP=ada:ada\n' > "$H/.config/assay/roster.env") && export HOME="$H" && cp -r examples/adopter-scaffold "$H/adopt" && cd "$H/adopt" && git init -q -b main . && git add -A && git -c user.name=w -c user.email=w@example.test commit -q -m base && git update-ref refs/remotes/origin/main HEAD && cd "$OLDPWD" || exit 3
+      statusgen --root "$H/adopt" --lint > "$H/before" 2>&1; echo "before rc=$? pins=$(grep -c '\[pins\]' "$H/before")"
+      printf 'statusgen v1.0.0 aaaa\ndesk-tools-linux-amd64 v0.13.0 bbbb\n' > "$H/adopt/.assay-versions" && statusgen --root "$H/adopt" --lint
+    expect:
+      - {kind: exit, op: ==, value: "1"}
+      - {kind: lines, op: contains, value: before rc=0 pins=0}
+      - {kind: output, op: regex, value: '(?m)^PROBLEM: \.assay-versions .*others are at v1\.0\.0: pin one release.*\[pins\]$'}
+    text: exit 1. The lint of the example passes before the change (`before rc=0 pins=0`); with statusgen and the desk tools pinned at two different tags it names `.assay-versions` and asks for one release (rule `pins`).
+  - id: "6"
+    class: host
+    tags: [mutation]
+    run: |-
+      M=cad96c24b5eb4c0bca336ab3db1c44f8e3058b8b; git cat-file -e "$M^{commit}" 2>/dev/null || { echo 'COULD-NOT-CHECK: the delivery commit is not in this clone'; exit 75; }
+      T=$(mktemp -d) && git archive "$M" statusgen tools/desk examples | tar -x -C "$T" && cd "$T" && export GOWORK=off || exit 1
+      go -C statusgen build -o "$T/bin/statusgen" . && go -C tools/desk build -o "$T/bin/deskmigrate" ./cmd/deskmigrate && mkdir "$T/home" && cp -r examples/adopter-scaffold "$T/adopt" || exit 1
+      dm() { HOME="$T/home" PATH="$T/bin:$PATH" deskmigrate --from v0.28.0 --to v1.0.0 "$@" 2>&1; }
+      dm --root "$T/adopt" > "$T/out" || { tail -n 5 "$T/out"; exit 1; }
+      go -C tools/desk build -ldflags '-X main.version=v0.13.0' -o "$T/bin/deskboard-old" ./cmd/deskboard && cd "$T/adopt" && HOME="$T/home" "$T/bin/deskboard-old" prs 2>&1; echo "rc=$?"
+    expect:
+      - {kind: exit, op: unknown, value: "75"}
+      - {kind: lines, op: contains, value: rc=6}
+      - {kind: stdout, op: contains, value: tree is brief-v2}
+    text: '`rc=6`; the refusal says `tree is brief-v2` (a deskboard below v1.0.0 refuses a tree in the second format)'
+  - id: "7"
+    class: host
+    run: '{ python3 -c "import yaml" 2> /dev/null || { echo "could-not-check: python3 has no yaml module"; exit 3; }; } && python3 -c "import json,yaml;p=json.load(open(''plugins/assay/.claude-plugin/plugin.json''))[''version''];y=yaml.safe_load(open(''plugins/assay/paired-versions.yaml''));assert p==y[''plugin''] and tuple(map(int,p.split(''.'')))>=(1,0,0) and y[''statusgen''][''tag'']==y[''desk-tools''][''tag''];print(''ok'')" && bash plugins/assay/scripts/check-paired-versions.sh >/dev/null && echo checked'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '\Aok\nchecked\n?\z'}
+      - {kind: exit, op: unknown, value: "3"}
+    text: '`ok` then `checked` — plugin bumped to 1.0.0; paired-versions holds the last real umbrella release tag (one tag, one tree, check green). The v1.0.0 re-pin + `sha256` harvest is cut-release''s post-tag step (medici-finance/assay#453) — never hand-typed here'
+    unmatched:
+      - That the delivery bumped the plugin to 1.0.0; the check accepts 1.0.0 or any later version, as its command does.
+      - 'That no hash was typed by hand: the guard behind `checked` tests only their shape.'
+  - id: "8"
+    class: host
+    run: test -s plugins/assay/paired-versions.yaml && { grep -n -E 'v1\.0\.0 [0-9a-f]{64}' plugins/assay/paired-versions.yaml; test $? -eq 1; }
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: (no hand-typed hash for the unreleased tag)
+  - id: "9"
+    class: host
+    run: rm -rf "$TMPDIR/adopt9" && cp -r examples/adopter-scaffold "$TMPDIR/adopt9" && cd tools/desk && go run ./cmd/upgrade-assay --root "$TMPDIR/adopt9" --to v1.0.0 --dry-run | grep -c 'What changed'
+    expect:
+      - {kind: stdout, op: '>=', value: "1"}
+    text: ≥ 1 (release-note prose surfaced before consent)
+  - id: "10"
+    class: host
+    run: statusgen --root . --lint
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: on this repo's own tree after migration
 ---
 
 # Brief 06 — v1.0.0 migration + cut preparation
@@ -74,19 +218,6 @@ facts:
 5. Version bumps; adopter-scaffold migrated; `docs/UPGRADING.txt` convention documented.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check | `cd statusgen && go test . -run Migrate -count=1` | `ok` |
-| 2 | check | `cd tools/desk && go test ./internal/deskkit/ -run 'StatusgenRegen' -count=1 && go test ./internal/deskkit/ -run 'Migrat' -count=1` | `ok` |
-| 3 | check | `cd tools/desk && go run ./cmd/deskmigrate --from v0.28.0 --to v1.0.0 --root ../../examples/adopter-scaffold --dry-run; echo rc=$?` | `rc=0`; output lists `0001-v0.28.0-to-v1.0.0`; `git status --porcelain examples/ \| wc -l` → `0` (dry-run wrote nothing) |
-| 4 | check | `rm -rf "$TMPDIR/adopt" && cp -r examples/adopter-scaffold "$TMPDIR/adopt" && cd tools/desk && go run ./cmd/deskmigrate --from v0.28.0 --to v1.0.0 --root "$TMPDIR/adopt" && go run ./cmd/deskmigrate --from v0.28.0 --to v1.0.0 --root "$TMPDIR/adopt"; echo rc=$?; grep -c 'schema: brief-v2' "$TMPDIR"/adopt/docs/streams/example-service/*.md; grep -c -E '^brief: [a-z0-9-]+:[a-z0-9-]+:example-service:0[12]$' "$TMPDIR"/adopt/docs/streams/example-service/*.md; grep -c '^version: 1' "$TMPDIR"/adopt/docs/streams/example-service/*.md` | `rc=0` twice (idempotent); every brief `1` on all three greps |
-| 4b | check | `rm -rf "$TMPDIR/adopt2" && cp -r examples/adopter-scaffold "$TMPDIR/adopt2" && rm "$TMPDIR/adopt2/docs/streams/graph-repos.yaml" && cd tools/desk && go build -o "$TMPDIR/deskmigrate" ./cmd/deskmigrate && "$TMPDIR/deskmigrate" --from v0.28.0 --to v1.0.0 --root "$TMPDIR/adopt2"; rc=$?; echo rc=$rc; test "$rc" -eq 5` | `rc=5`; stderr names `graph-repos.yaml` (registry required before ids can be rewritten) |
-| 5 | check +mutation | `printf 'statusgen v1.0.0 aaaa\ndesk-tools-linux-amd64 v0.13.0 bbbb\n' > "$TMPDIR/adopt/.assay-versions" && statusgen --root "$TMPDIR/adopt" --lint; echo rc=$?` | `rc=1`; output contains `artifact tags differ` (breaks the one-tag-one-tree guard in `statusgen/main.go`'s `sameTagPinLint`; proves it reddens) |
-| 6 | check +mutation | `cd tools/desk && go build -ldflags '-X main.version=v0.13.0' -o "$TMPDIR/deskboard-old" ./cmd/deskboard && cd "$TMPDIR/adopt" && "$TMPDIR/deskboard-old" prs; rc=$?; echo rc=$rc; test "$rc" -eq 6` | `rc=6`; stderr contains `tree is brief-v2` (breaks the brief-reading version gate with a sub-v1.0.0 stamp; proves it reddens) |
-| 7 | check | `python3 -c "import json,yaml;p=json.load(open('plugins/assay/.claude-plugin/plugin.json'))['version'];y=yaml.safe_load(open('plugins/assay/paired-versions.yaml'));assert p==y['plugin'] and tuple(map(int,p.split('.')))>=(1,0,0) and y['statusgen']['tag']==y['desk-tools']['tag'];print('ok')" && bash plugins/assay/scripts/check-paired-versions.sh >/dev/null && echo checked` | `ok` then `checked` — plugin bumped to 1.0.0; paired-versions holds the last real umbrella release tag (one tag, one tree, check green). The v1.0.0 re-pin + `sha256` harvest is cut-release's post-tag step (medici-finance/assay#453) — never hand-typed here |
-| 8 | check | `! grep -n -E 'v1\.0\.0 [0-9a-f]{64}' plugins/assay/paired-versions.yaml` | exit 0 (no hand-typed hash for the unreleased tag) |
-| 9 | check | `rm -rf "$TMPDIR/adopt9" && cp -r examples/adopter-scaffold "$TMPDIR/adopt9" && cd tools/desk && go run ./cmd/upgrade-assay --root "$TMPDIR/adopt9" --to v1.0.0 --dry-run \| grep -c 'What changed'` | ≥ 1 (release-note prose surfaced before consent) |
-| 10 | check | `statusgen --root . --lint` | exit 0 on this repo's own tree after migration |
 
 > **Row 8's premise retired at the cut.** Row 8 asserts that no `v1.0.0 <sha256>` pin line
 > exists, because at authoring time v1.0.0 was UNCUT and any hash for it could only have been
@@ -147,20 +278,6 @@ linux-amd64 ones, the platform the bare artifact lines in the scaffold pin file 
 convention `examples/adopter-scaffold/releases/v0.28.0.yaml` uses). `plugin: "1.0.0"` is
 unchanged and still equals `plugins/assay/.claude-plugin/plugin.json`'s `version`.
 
-| # | Command (as written in the Verify table) | Exit | Result |
-|---|---|---|---|
-| 1 | `cd statusgen && go test . -run Migrate -count=1` | 0 | `ok` |
-| 2 | `go test ./internal/deskkit/ -run 'StatusgenRegen'` then `-run 'Migrat'` | 0, 0 | `ok`, `ok` |
-| 3 | `deskmigrate --from v0.28.0 --to v1.0.0 --root examples/adopter-scaffold --dry-run` | 0 | lists `0001-v0.28.0-to-v1.0.0-derived-board`; plan names 3 files; `git status --porcelain examples/` → 0 lines (dry-run wrote nothing) |
-| 4 | `deskmigrate` twice against a copied scaffold | 0, 0 | idempotent; each of the two brief files scores 1 on all three greps (the stream README is in the `*.md` glob and correctly scores 0 — it is not a brief) |
-| 4b | `deskmigrate` against a copy with the alias registry removed | 5 | refusal names the missing registry file: "the brief-v2 id form … cannot be minted without the alias registry" |
-| 5 | mutate the copied pin file to two different artifact tags, then `statusgen --lint` | 1 | `PROBLEM: … artifact tags differ across pinned artifacts` — the one-tag-one-tree guard reddens |
-| 6 | `deskboard` built `-ldflags '-X main.version=v0.13.0'`, run on the migrated copy | 6 | `deskboard: tree is brief-v2; this deskboard is v0.13.0; run assay:upgrade-assay` |
-| 7 | plugin/paired-versions agreement + `bash plugins/assay/scripts/check-paired-versions.sh` | 0 | `ok` then `checked`. Guard output: pairing plugin 1.0.0 == plugin.json 1.0.0; single tag v1.0.0 across 10 pin lines; 10 sha256 values 64-lowercase-hex |
-| 8 | `! grep -nE 'v1\.0\.0 [0-9a-f]{64}' plugins/assay/paired-versions.yaml` | 1 | MATCHES-BY-DESIGN — 10 pin lines. Premise retired at the cut; see the note under the Verify table and row 8′ below |
-| 8′ | harvest equality: every pin line's `<artifact> <tag> <sha256>` compared field-for-field against the published release's checksum manifest | 0 | 10 pin lines checked, 0 mismatches; every tag is v1.0.0 |
-| 9 | `upgrade-assay --root <copy> --to v1.0.0 --dry-run \| grep -c 'What changed'` | 0 | count = 1 (≥ 1) — the release-note prose is surfaced before consent, above the artifact deltas and the migration list |
-| 10 | `statusgen --root . --lint` on this repo's own tree | 1 | NOT SATISFIABLE BY THIS PR — see below |
 
 **Row 10 — not satisfiable here, and why.** The row asks for exit 0 on this repo's own tree
 *after migration*. This repo's own flag-day migration is a separate change; this PR re-pins
@@ -345,20 +462,6 @@ The row's own "after migration" clause still belongs to this repo's flag-day mig
 remains a separate change.
 **Verify-table RUN 2026-09-10 — opus-4.8[1m]-verifier (non-implementer, verify-desk). NOT a sign-off.** Merged main `8d799c6bc026f675817bc3cfbfa81cad11efe052` (re-pin umbrella v1.0.2→v1.0.3), offline (`KUBECONFIG=/dev/null`, go1.26.5). Binaries built from the merged tree (the installed statusgen predates v1.0.0 and lacks `migrate`, per the implementer note). Frontmatter: `gate: human`, `risk {irreversible: yes, rest no}`.
 
-| # | command | exit | observed | discharges |
-|---|---------|------|----------|------------|
-| 1 | `cd statusgen && go test . -run Migrate -count=1` | 0 | `ok` | Task 1 (migrate + idempotency) |
-| 2 | `cd tools/desk && go test ./internal/deskkit/ -run 'StatusgenRegen'` then `-run 'Migrat'` | 0 | ok, ok | Task 2 (statusgen-regen op) |
-| 3 | `deskmigrate --from v0.28.0 --to v1.0.0 --root examples/adopter-scaffold --dry-run` | 0 | selects `0001-v0.28.0-to-v1.0.0-derived-board`; plans 3 files; `git status --porcelain examples/` = 0 (dry-run wrote nothing) | Task 3; dry-run purity |
-| 4 | `deskmigrate` twice on a fresh scaffold copy | 0 | idempotent; each brief scores 1 on `schema: brief-v2` + hierarchical `brief:` id + `version: 1`; the README scores 0 (not a brief) | Task 1/3 idempotency |
-| 4b | `deskmigrate` on a copy with `docs/streams/graph-repos.yaml` removed | 5 | `graph-repos.yaml is absent — the brief-v2 id form cannot be minted without the alias registry` | registry-required refusal |
-| 5 | mutate `.assay-versions` to two differing artifact tags, `statusgen --lint` | 1 | `PROBLEM: .assay-versions: artifact tags differ …`; `LINT: FAIL` | same-tag pin lint reddens |
-| 6 | `deskboard` built `-ldflags -X main.version=v0.13.0`, run on the migrated copy | 6 | `tree is brief-v2; this deskboard is v0.13.0; run assay:upgrade-assay` | brief-reading version gate |
-| 7 | plugin/paired agreement + `bash plugins/assay/scripts/check-paired-versions.sh` | 0 | ok; `check-paired-versions: OK` — plugin 1.0.0 == plugin.json 1.0.0; single tag v1.0.3 across 10 pin lines; 10 sha256 well-formed | Task 5 (version bump + paired guard) |
-| 8 | `! grep -nE 'v1\.0\.0 [0-9a-f]{64}' plugins/assay/paired-versions.yaml` | 0 | no `v1.0.0 <sha256>` line (tree pinned at v1.0.3); negated-grep passes | no hand-typed hash for the uncut tag |
-| 8' | harvest-equality: each pin line's `<artifact> <tag> <sha256>` vs the PUBLISHED v1.0.3 release checksums manifest | — | COULD-NOT-CHECK (offline) — requires a network read of the published release checksums; not run per the offline envelope | see RISK-VALUE |
-| 9 | `upgrade-assay --root <clean scaffold copy> --to v1.0.0 --dry-run \| grep -c 'What changed'` | 0 | count 1 — release-note `## What changed` prose surfaced before consent, above the migration list | Task 3 (release-note pre-consent) |
-| 10 | `statusgen --root . --lint` (this repo's merged tree) | 0 | `LINT: PASS`, 0 PROBLEM | repo tree lints clean |
 
 All executable rows PASS. The only non-executed row (8') is could-not-check by the offline envelope.
 
@@ -470,19 +573,6 @@ TO, never superseding the flag day. **MIGRATION STILL NOT RUN HERE — pin bump 
 
 ### Non-implementer re-wake verify pass — 2026-10-20 (verify-desk dispatch, claude-opus-5-5, strong tier), gate:human Evidence-only
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd statusgen && go test . -run Migrate -count=1` | pass exit=0 sandbox=container-netns | sha256:7b05e0c519f0 | 2026-10-20 | assay-verifier-app[bot] @ 578a9f39d73e (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && go test ./internal/deskkit/ -run 'StatusgenRegen' -count=1 && go test ./internal/deskkit/ -run 'Migrat' -count=1` | pass exit=0 sandbox=container-netns | sha256:87cd60d8f952 | 2026-10-20 | assay-verifier-app[bot] @ 578a9f39d73e (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && go run ./cmd/deskmigrate --from v0.28.0 --to v1.0.0 --root ../../examples/adopter-scaffold --dry-run; echo rc=$?` | pass exit=0 sandbox=container-netns | sha256:48e14de07eee | 2026-10-20 | assay-verifier-app[bot] @ 578a9f39d73e (on-behalf-of human:ian) (forge-identity) |
-| 4 | `rm -rf "$TMPDIR/adopt" && cp -r examples/adopter-scaffold "$TMPDIR/adopt" && cd tools/desk && go run ./cmd/deskmigrate --from v0.28.0 --to v1.0.0 --root "$TMPDIR/adopt" && go run ./cmd/deskmigrate --from v0.28.0 --to v1.0.0 --root "$TMPDIR/adopt"; echo rc=$?; grep -c 'schema: brief-v2' "$TMPDIR"/adopt/docs/streams/example-service/*.md; grep -c -E '^brief: [a-z0-9-]+:[a-z0-9-]+:example-service:0[12]$' "$TMPDIR"/adopt/docs/streams/example-service/*.md; grep -c '^version: 1' "$TMPDIR"/adopt/docs/streams/example-service/*.md` | pass exit=0 sandbox=container-netns | sha256:4713981b5524 | 2026-10-20 | assay-verifier-app[bot] @ 578a9f39d73e (on-behalf-of human:ian) (forge-identity) |
-| 4b | `rm -rf "$TMPDIR/adopt2" && cp -r examples/adopter-scaffold "$TMPDIR/adopt2" && rm "$TMPDIR/adopt2/docs/streams/graph-repos.yaml" && cd tools/desk && go run ./cmd/deskmigrate --from v0.28.0 --to v1.0.0 --root "$TMPDIR/adopt2"; echo rc=$?` | pass exit=0 sandbox=container-netns | sha256:79207bcf98fb | 2026-10-20 | assay-verifier-app[bot] @ 578a9f39d73e (on-behalf-of human:ian) (forge-identity) |
-| 5 | `printf 'statusgen v1.0.0 aaaa\ndesk-tools-linux-amd64 v0.13.0 bbbb\n' > "$TMPDIR/adopt/.assay-versions" && statusgen --root "$TMPDIR/adopt" --lint; echo rc=$?` | pass exit=0 sandbox=container-netns | sha256:b51cbbf6c1c2 | 2026-10-20 | assay-verifier-app[bot] @ 578a9f39d73e (on-behalf-of human:ian) (forge-identity) |
-| 6 | `cd tools/desk && go build -ldflags '-X main.version=v0.13.0' -o "$TMPDIR/deskboard-old" ./cmd/deskboard && "$TMPDIR/deskboard-old" --root "$TMPDIR/adopt"; echo rc=$?` | pass exit=0 sandbox=container-netns | sha256:4d7e8a15e0be | 2026-10-20 | assay-verifier-app[bot] @ 578a9f39d73e (on-behalf-of human:ian) (forge-identity) |
-| 7 | `python3 -c "import json,yaml;p=json.load(open('plugins/assay/.claude-plugin/plugin.json'))['version'];y=yaml.safe_load(open('plugins/assay/paired-versions.yaml'));assert p==y['plugin']=='1.0.0' and y['statusgen']['tag']==y['desk-tools']['tag'];print('ok')" && bash plugins/assay/scripts/check-paired-versions.sh >/dev/null && echo checked` | fail exit=1 sandbox=container-netns | sha256:299f7dc4de5e | 2026-10-20 | assay-verifier-app[bot] @ 578a9f39d73e (on-behalf-of human:ian) (forge-identity) |
-| 8 | `! grep -n -E 'v1\.0\.0 [0-9a-f]{64}' plugins/assay/paired-versions.yaml` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-10-20 | assay-verifier-app[bot] @ 578a9f39d73e (on-behalf-of human:ian) (forge-identity) |
-| 9 | `cd tools/desk && go run ./cmd/upgrade-assay --root "$TMPDIR/adopt" --to v1.0.0 --dry-run \| grep -c 'What changed'` | fail exit=1 sandbox=container-netns | sha256:b40626296b7f | 2026-10-20 | assay-verifier-app[bot] @ 578a9f39d73e (on-behalf-of human:ian) (forge-identity) |
-| 10 | `statusgen --root . --lint` | pass exit=0 sandbox=container-netns | sha256:24baf48c3a43 | 2026-10-20 | assay-verifier-app[bot] @ 578a9f39d73e (on-behalf-of human:ian) (forge-identity) |
 
 **Re-wake verification at 578a9f3 (2026-10-20).** The table above is the execution witness,
 re-run at source `578a9f39d73ec48bdc07fbdfd3938edb463e7b9b` in a local docker container, image

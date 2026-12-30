@@ -1,3 +1,7 @@
+---
+status: routed
+---
+
 # build-less-brittle: scoping document
 
 **Status:** routed — authored 2026-09-24 from a read-only review. Approval is the driver's own act: the merge of the pull request that lands this document stamps it (`spec/lifecycle-v1.md` §8.4). That same pull request lands briefs 01–13, whose `sources:` cite this path, so the document lands `routed`, not `approved` (§8.2). D-A and D-B were ratified by the driver on #1660 ([ratification comment](https://github.com/medici-finance/assay/issues/1660#issuecomment-5826448154)); see §10.

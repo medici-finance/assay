@@ -33,6 +33,91 @@ consumers:
   - "plugins/assay/skills/pr-review-desk/SKILL.md: out-of-scope (the skill names the verbs, not their transport; no skill text changes when a verb's backend does)"
 version: 2
 id: 416b7ef5-5d82-417f-b831-dd2928c60d6c
+files:
+    - tools/desk/cmd/deskpost/github.go
+    - tools/desk/cmd/deskpost/ready.go
+    - tools/desk/cmd/deskreply/exec.go
+    - tools/desk/cmd/deskreply/deskreply.go
+    - tools/desk/cmd/deskflip/flip.go
+    - tools/desk/cmd/deskflip/exec.go
+    - tools/desk/internal/forgeban/allowlist.go
+checks:
+  - id: "1"
+    class: host
+    run: cd tools/desk && go build ./... && go test ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: host
+    run: cd tools/desk && git stash list >/dev/null; go test ./cmd/deskpost/... ./cmd/deskreply/... ./cmd/deskflip/... -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: all three suites green
+  - id: "3"
+    class: host
+    run: git diff origin/main -- tools/desk/cmd/deskpost tools/desk/cmd/deskreply tools/desk/cmd/deskflip -- '*_test.go'
+    text: 'no assertion is removed or loosened** (this row forbids weakening coverage, NOT editing the test files). Re-pointing a test''s transport during this migration is EXPRESSLY ALLOWED — editing or adding a verb''s `_test.go` is expected. The diff must read as a **1:1 map**: each retired `gh`-argv assertion has a **named successor assertion on the HTTP-transport recorder** with the same request shape (method, path, body fields, auth-header presence). A diff that DROPS an argv assertion with no named successor, or WEAKENS one (fewer fields checked, a dropped read-count counter), FAILS this row. Reviewer confirms the map is complete and reviewable.'
+  - id: "4"
+    class: host
+    run: grep -n 'allowedInvocationCeiling' tools/desk/internal/forgeban/allowlist.go
+    expect:
+      - {kind: stdout, op: contains, value: = 16}
+    text: shows `= 16` — the MEASURED ceiling from row 5, not a frozen literal
+  - id: "5"
+    class: host
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    target: '**Measure the ceiling, do not hard-code it.** The measuring command counts the `gh` launch sites on main at the amendment sha: `git fetch origin && grep -c ''::gh"'' <(git show refs/remotes/origin/main:tools/desk/internal/forgeban/allowlist.go)` (**24** at the amendment sha). The ceiling is that count **− 8** (the seven deskflip rows + the one deskreply row this brief retires) = **16 today**. Then `cd tools/desk && go test ./internal/forgeban/... -count=1 -v`'
+    text: the ratchet test passes at the MEASURED ceiling — it fails if the register is longer OR shorter than the ceiling. **Record the measuring command and its count in the Evidence row**, so a future launch-site drift is a re-measure, not a brief rewrite.
+  - id: "6"
+    class: host
+    run: cd tools/desk && go test ./internal/deskkit/ -run TestNoForgeCLIShellout -count=1 -v && go test ./internal/deskkit/ -run TestForgeNoPassthrough -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: no `gh`/`glab` launch remains in these three verbs, and the label op added no passthrough
+  - id: "7"
+    class: host
+    run: test -d tools/desk/cmd/deskpost -a -d tools/desk/cmd/deskreply -a -d tools/desk/cmd/deskflip && { grep -rn -e '"gh"' tools/desk/cmd/deskpost tools/desk/cmd/deskreply tools/desk/cmd/deskflip --include='*.go' || [ $? -eq 1 ]; } | { grep -v _test.go || [ $? -eq 1 ]; } | wc -l
+    expect:
+      - {kind: lines, op: contains, value: "0"}
+    text: 'output is `0` — independent cross-check of row 6 by a different instrument. Re-written 2026-10-03 (#1862): every grep stage tolerates only the no-match status, so a missing path or a grep error fails the row instead of passing it. The `test -d` leg covers BSD grep, which stays silent on an absent directory under `--include`.'
+  - id: "8"
+    class: host
+    run: test -d tools/desk/cmd/deskpost && { grep -rn -e 'apiBaseURL' tools/desk/cmd/deskpost --include='*.go' || [ $? -eq 1 ]; } | { grep -v _test.go || [ $? -eq 1 ]; } | wc -l
+    expect:
+      - {kind: lines, op: contains, value: "0"}
+    text: 'output is `0` — `apiBaseURL` is absent from **non-test files** under `cmd/deskpost` (the hardcoded host binding is gone, not merely unused). Scope is NON-TEST files only: `harness_test.go`''s `apiBaseURL` assignment MOVES WITH THE HARNESS (a test file — allowed, and required for the deskpost suite to compile). Re-written 2026-10-03 (#1862): every grep stage tolerates only the no-match status, so a missing path or a grep error fails the row instead of passing it. The `test -d` leg covers BSD grep, which stays silent on an absent directory under `--include`.'
+  - id: "9"
+    class: host
+    run: cd tools/desk && go test ./internal/deskkit/ -run TestLabelOpBothBackends -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the new label op runs against both recorded backends' fixtures with the same scenario names
+  - id: "10"
+    class: host
+    run: cd tools/desk && go test ./internal/deskkit/ -run TestFlipRefusesUnsupportedForge -count=1 -v
+    text: 'negative path**: with the resolver returning a forge whose backend cannot serve the ready flip, `deskflip` exits could-not-check (class 6) naming forge and operation, and performs NO write — asserted by a recording transport that must show zero write calls'
+  - id: "11"
+    class: host
+    run: cd tools/desk && go test ./cmd/deskflip/... -run TestNodeIDNotConstructed -count=1 -v
+    text: 'negative path**: the flip path obtains its node id from `GetPullRequest` and refuses a locally-composed one, so a GitLab synthetic id cannot be forged by string-building. This new-transport test lives under `cmd/deskflip/`, beside the suite it extends; **row 3''s no-weakening rule does NOT cover it** — adding a test that exercises the new transport is expected, not a frozen-file violation.'
+  - id: "12"
+    class: host
+    run: grep -c 'label' docs/streams/forge-gitlab/inventory.md
+    expect:
+      - {kind: stdout, op: '>=', value: "1"}
+    text: ≥ 1 — the new op is recorded in the frozen inventory with its consuming verbs
+  - id: "13"
+    class: host
+    run: statusgen --root . --consumers --brief forge-neutral/03
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: every `consumers:` routing claim is corroborated against this branch's own diff
+  - id: "14"
+    class: host
+    tags: [mutation]
+    target: In `checkAppToken` (`tools/desk/cmd/deskflip/flip.go`) disable the app-token condition's refusal — change its `if err != nil {` to `if false && err != nil {` — then run `cd tools/desk && go test ./cmd/deskflip/ -run TestNoAppToken -count=1`; restore the file and re-run
+    text: 'exit **1** on the mutant: `TestNoAppTokenRefusalNamesTheRoleAndThePath` fails, because with the condition disabled the refusal no longer names `app-token`, the role, or the token path an operator has to go fix. exit 0 again after restoring. **This is the mutation row for the control this brief MOVED.** Before the migration, "never the ambient forge identity" was ALSO backstopped by a `ghToken == ""` check inside each verb''s `runCmd` (`tools/desk/cmd/deskflip/exec.go`, `tools/desk/cmd/deskreply/exec.go`); those helpers are deleted with the CLI they guarded. The mutant is worth running for its SECOND result too: `TestNoAppTokenRefusesAndNeverTouchesTheForge` still PASSES on it, and makes no forge call — because the resolver''s own custody step refuses independently, in a different component, on a different signal. The deleted backstop was replaced by a layer, not merely removed'
 ---
 
 # Brief 03 — Write verbs A: deskpost, deskreply, deskflip
@@ -130,22 +215,6 @@ facts:
    amendment's row 5) and remove the eight retired rows.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check | `cd tools/desk && go build ./... && go test ./...` | exit 0 |
-| 2 | check | `cd tools/desk && git stash list >/dev/null; go test ./cmd/deskpost/... ./cmd/deskreply/... ./cmd/deskflip/... -count=1` | exit 0 — all three suites green |
-| 3 | check | `git diff origin/main -- tools/desk/cmd/deskpost tools/desk/cmd/deskreply tools/desk/cmd/deskflip -- '*_test.go'` | **no assertion is removed or loosened** (this row forbids weakening coverage, NOT editing the test files). Re-pointing a test's transport during this migration is EXPRESSLY ALLOWED — editing or adding a verb's `_test.go` is expected. The diff must read as a **1:1 map**: each retired `gh`-argv assertion has a **named successor assertion on the HTTP-transport recorder** with the same request shape (method, path, body fields, auth-header presence). A diff that DROPS an argv assertion with no named successor, or WEAKENS one (fewer fields checked, a dropped read-count counter), FAILS this row. Reviewer confirms the map is complete and reviewable. |
-| 4 | check | `grep -n 'allowedInvocationCeiling' tools/desk/internal/forgeban/allowlist.go` | shows `= 16` — the MEASURED ceiling from row 5, not a frozen literal |
-| 5 | check | **Measure the ceiling, do not hard-code it.** The measuring command counts the `gh` launch sites on main at the amendment sha: `git fetch origin && grep -c '::gh"' <(git show refs/remotes/origin/main:tools/desk/internal/forgeban/allowlist.go)` (**24** at the amendment sha). The ceiling is that count **− 8** (the seven deskflip rows + the one deskreply row this brief retires) = **16 today**. Then `cd tools/desk && go test ./internal/forgeban/... -count=1 -v` | exit 0; the ratchet test passes at the MEASURED ceiling — it fails if the register is longer OR shorter than the ceiling. **Record the measuring command and its count in the Evidence row**, so a future launch-site drift is a re-measure, not a brief rewrite. |
-| 6 | check | `cd tools/desk && go test ./internal/deskkit/ -run TestNoForgeCLIShellout -count=1 -v && go test ./internal/deskkit/ -run TestForgeNoPassthrough -count=1 -v` | exit 0 — no `gh`/`glab` launch remains in these three verbs, and the label op added no passthrough |
-| 7 | check | `test -d tools/desk/cmd/deskpost -a -d tools/desk/cmd/deskreply -a -d tools/desk/cmd/deskflip && { grep -rn -e '"gh"' tools/desk/cmd/deskpost tools/desk/cmd/deskreply tools/desk/cmd/deskflip --include='*.go' \|\| [ $? -eq 1 ]; } \| { grep -v _test.go \|\| [ $? -eq 1 ]; } \| wc -l` | output is `0` — independent cross-check of row 6 by a different instrument. Re-written 2026-10-03 (#1862): every grep stage tolerates only the no-match status, so a missing path or a grep error fails the row instead of passing it. The `test -d` leg covers BSD grep, which stays silent on an absent directory under `--include`. |
-| 8 | check | `test -d tools/desk/cmd/deskpost && { grep -rn -e 'apiBaseURL' tools/desk/cmd/deskpost --include='*.go' \|\| [ $? -eq 1 ]; } \| { grep -v _test.go \|\| [ $? -eq 1 ]; } \| wc -l` | output is `0` — `apiBaseURL` is absent from **non-test files** under `cmd/deskpost` (the hardcoded host binding is gone, not merely unused). Scope is NON-TEST files only: `harness_test.go`'s `apiBaseURL` assignment MOVES WITH THE HARNESS (a test file — allowed, and required for the deskpost suite to compile). Re-written 2026-10-03 (#1862): every grep stage tolerates only the no-match status, so a missing path or a grep error fails the row instead of passing it. The `test -d` leg covers BSD grep, which stays silent on an absent directory under `--include`. |
-| 9 | check | `cd tools/desk && go test ./internal/deskkit/ -run TestLabelOpBothBackends -count=1 -v` | exit 0; the new label op runs against both recorded backends' fixtures with the same scenario names |
-| 10 | check | `cd tools/desk && go test ./internal/deskkit/ -run TestFlipRefusesUnsupportedForge -count=1 -v` | **negative path**: with the resolver returning a forge whose backend cannot serve the ready flip, `deskflip` exits could-not-check (class 6) naming forge and operation, and performs NO write — asserted by a recording transport that must show zero write calls |
-| 11 | check | `cd tools/desk && go test ./cmd/deskflip/... -run TestNodeIDNotConstructed -count=1 -v` | **negative path**: the flip path obtains its node id from `GetPullRequest` and refuses a locally-composed one, so a GitLab synthetic id cannot be forged by string-building. This new-transport test lives under `cmd/deskflip/`, beside the suite it extends; **row 3's no-weakening rule does NOT cover it** — adding a test that exercises the new transport is expected, not a frozen-file violation. |
-| 12 | check | `grep -c 'label' docs/streams/forge-gitlab/inventory.md` | ≥ 1 — the new op is recorded in the frozen inventory with its consuming verbs |
-| 13 | check | `statusgen --root . --consumers --brief forge-neutral/03` | exit 0 — every `consumers:` routing claim is corroborated against this branch's own diff |
-| 14 | check +mutation | In `checkAppToken` (`tools/desk/cmd/deskflip/flip.go`) disable the app-token condition's refusal — change its `if err != nil {` to `if false && err != nil {` — then run `cd tools/desk && go test ./cmd/deskflip/ -run TestNoAppToken -count=1`; restore the file and re-run | exit **1** on the mutant: `TestNoAppTokenRefusalNamesTheRoleAndThePath` fails, because with the condition disabled the refusal no longer names `app-token`, the role, or the token path an operator has to go fix. exit 0 again after restoring. **This is the mutation row for the control this brief MOVED.** Before the migration, "never the ambient forge identity" was ALSO backstopped by a `ghToken == ""` check inside each verb's `runCmd` (`tools/desk/cmd/deskflip/exec.go`, `tools/desk/cmd/deskreply/exec.go`); those helpers are deleted with the CLI they guarded. The mutant is worth running for its SECOND result too: `TestNoAppTokenRefusesAndNeverTouchesTheForge` still PASSES on it, and makes no forge call — because the resolver's own custody step refuses independently, in a different component, on a different signal. The deleted backstop was replaced by a layer, not merely removed |
 
 ## Pre-mortem → detection map
 
@@ -166,22 +235,6 @@ facts:
 
 Runner ≠ implementer. Isolated worktree off origin/main. Offline (`KUBECONFIG=/dev/null`); desk rows module-scoped from `tools/desk`. Frontmatter: `gate: model`, all risk `no`, `irreversible: no`. Landing commit `f756f19` (routes deskflip + deskreply through the forge resolver — title names deskflip+deskreply, NOT deskpost).
 
-| # | command | expected | exit / observed | Date | Runner |
-|---|---------|----------|-----------------|------|--------|
-| 1 | tools/desk go build ./... && go test ./... | exit 0 | build exit 0; go test FAIL ONLY on the pre-existing deskkit red (#555), unrelated to the forge transport. COULD-NOT-CHECK (build green; brief suites green in row 2) | 2026-09-06 | opus-4.8[1m]-verifier |
-| 2 | go test ./cmd/deskpost/... ./cmd/deskreply/... ./cmd/deskflip/... | exit 0, three suites green | exit 0 — ok deskpost, deskreply, deskflip | 2026-09-06 | opus-4.8[1m]-verifier |
-| 3 | git diff of the verbs' *_test.go (retired gh-argv asserts → HTTP-recorder successors) | no assertion removed/loosened; 1:1 re-point | removed lines are old gh-argv asserts; new deskreply/forgerecorder_test.go (+161) + forgelabel_test.go (+270) add the transport-recorder successors — consistent with the #454 re-pointing amendment | 2026-09-06 | opus-4.8[1m]-verifier |
-| 4 | grep allowedInvocationCeiling allowlist.go | = 16 | exit 0 — const allowedInvocationCeiling = 16 @ allowlist.go:64 | 2026-09-06 | opus-4.8[1m]-verifier |
-| 5 | measure gh launch sites + go test ./internal/forgeban | ratchet passes at measured ceiling | live `::gh"` count on merged main = 16 (24 at amendment − 8 retired); go test ./internal/forgeban exit 0 ok | 2026-09-06 | opus-4.8[1m]-verifier |
-| 6 | go test ./internal/deskkit -run no-forge-cli-shellout && forge-no-passthrough | exit 0 | exit 0 — both PASS (forge-no-passthrough incl. 5 subtests) | 2026-09-06 | opus-4.8[1m]-verifier |
-| 7 | grep -rn '"gh"' <verbs> excl _test.go | 0 | 0 | 2026-09-06 | opus-4.8[1m]-verifier |
-| 8 | grep -rn 'apiBaseURL' cmd/deskpost excl _test.go | 0 (hardcoded host binding gone) | **FAIL — 9.** cmd/deskpost/github.go still declares `var apiBaseURL = deskkit.GitHubAPIBase` (:32) + builds hand-rolled requests against it (doJSONRetry :340, IssueReactions :956, mint :184). Task 1 (delete apiBaseURL + hand-rolled request construction) NOT completed; deskpost's mutating writes were routed but the host-bound REST path remains reachable — the "#274 shape" on deskpost. Filed #558 | 2026-09-06 | opus-4.8[1m]-verifier |
-| 9 | go test ./internal/deskkit -run label-op-both-backends | exit 0, both backends | exit 0 — PASS (4 scenarios each /github + /gitlab) | 2026-09-06 | opus-4.8[1m]-verifier |
-| 10 | go test -run flip-refuses-unsupported-forge | exit 0, zero writes on refuse | exit 0 — PASS | 2026-09-06 | opus-4.8[1m]-verifier |
-| 11 | go test ./cmd/deskflip -run node-id-not-constructed | exit 0, node id from GetPullRequest | exit 0 — PASS (3 subtests) | 2026-09-06 | opus-4.8[1m]-verifier |
-| 12 | grep -c label docs/streams/forge-gitlab/inventory.md | ≥1 | 6 | 2026-09-06 | opus-4.8[1m]-verifier |
-| 13 | statusgen --consumers --brief forge-neutral/03 | exit 0 | COULD-NOT-CHECK — exit 2, aborts on docs/streams/decisions/README.md "no frontmatter" (#557), never reaches this brief | 2026-09-06 | opus-4.8[1m]-verifier |
-| 14 | MUTATION: flip checkAppToken guard, run TestNoAppToken, restore | mutant exit 1; restored exit 0 | COULD-NOT-CHECK — the mutation Edit was blocked by the permission classifier; per no-evasion the verifier did not substitute another write tool. Baseline (unmutated) no-app-token refusal tests present + PASS; mutant half unverified | 2026-09-06 | opus-4.8[1m]-verifier |
 
 `RISK-VALUE: DERIVED — allowedInvocationCeiling = 16 @ tools/desk/internal/forgeban/allowlist.go:64 (changed 24→16) — 24 gh launch sites at the amendment sha − 8 rows this brief retires (7 deskflip + 1 deskreply) = 16; the forgeban ratchet passes exactly at 16 (fails if longer OR shorter), and the live ::gh" count on merged main is 16.`
 `RISK-VALUE: NAMED, NOT DERIVED — label-op success codes 422 (already-present) / 404 (already-absent) in the new Forge label op — encode GitHub's idempotency semantics; label-op-both-backends exercises the scenarios but a passing test is not the derivation, and confirming 422/404 are the correct idempotent-success codes against the live GitHub + GitLab label APIs is offline-unavailable.`
@@ -196,22 +249,6 @@ Runner ≠ implementer. Isolated worktree off origin/main. Offline (`KUBECONFIG=
 
 Target: merged `origin/main` @ `a91bffd0` (the head at verify time; main has since advanced to `13814ff8` by the unrelated #814 plugin-manifest stamp — this Evidence lands from `13814ff8`). Offline (`KUBECONFIG=/dev/null`, go1.26.5) in an isolated worktree; runner ≠ implementer. gate: model, risk all=no.
 
-| # | Command (in `tools/desk`) | Exit | Key observed output | Result |
-|---|---------|------|---------------------|--------|
-| 1 | `go build ./... && go test ./...` | 0 | build 0; full `./...` green, no FAIL/panic | PASS |
-| 2 | `go test ./cmd/deskpost/... ./cmd/deskreply/... ./cmd/deskflip/...` | 0 | ok deskpost 27.8s, deskreply 8.0s, deskflip 7.3s | PASS |
-| 3 | diff vs origin/main of the three verbs' `*_test.go` + assertion-strength inspection | 0 | properly-scoped verb-dir diff EMPTY on merged main; 0 `"gh"`-argv assertions remain in the verb test files; HTTP-recorder successors present (`tools/desk/cmd/deskreply/forgerecorder_test.go`, `tools/desk/internal/deskkit/forgelabel_test.go`) — 1:1 re-point confirmed | PASS |
-| 4 | `grep -n allowedInvocationCeiling internal/forgeban/allowlist.go` | 0 | `const allowedInvocationCeiling = 9` @ :64 (NOT the brief's stale 16 — drift note below) | PASS |
-| 5 | measure `::gh"` + `go test ./internal/forgeban/...` | 0 | measured count = 9 (`grep -c '::gh"' <(git show refs/remotes/origin/main:…/allowlist.go)`); ratchet test PASS; `forgeban_test.go:330` asserts `len(AllowedInvocations)==allowedInvocationCeiling` (both 9) — fails if longer OR shorter | PASS |
-| 6 | `TestNoForgeCLIShellout` + `TestForgeNoPassthrough` | 0 | both ok — no gh/glab launch remains in the three verbs; label op added no passthrough | PASS |
-| 7 | `grep '"gh"'` three verbs, non-test | — | `0` | PASS |
-| 8 | `grep 'apiBaseURL' cmd/deskpost`, non-test | — | `0` — the hardcoded-host REST binding is gone (this was the sole blocker of the 2026-09-06 run @ 67abbac, #558; now fixed) | PASS |
-| 9 | `TestLabelOpBothBackends` | 0 | 4 scenarios × {github, gitlab}, identical scenario names both backends, all PASS | PASS |
-| 10 | `TestFlipRefusesUnsupportedForge` (negative) | 0 | `refuses_could_not_check_and_writes_nothing` PASS; `writeRecorder` asserts ZERO write calls on refuse; refusal is could-not-check naming forge+op | PASS |
-| 11 | `TestNodeIDNotConstructed` (negative) | 0 | 3 subtests PASS — node id from `GetPullRequest`, refuses an opaque/composed id, no composed id reaches the flip | PASS |
-| 12 | `grep -c label docs/streams/forge-gitlab/inventory.md` | — | `12` (≥1) — the label op recorded in the frozen inventory | PASS |
-| 13 | `statusgen --root . --consumers --brief forge-neutral/03` | — | COULD-NOT-CHECK — offline verifier's shared-home writeguard (statusgen writes STATUS.md; exemption human-only) + statusgen v1.0.6 brief-v2 gap. All `fixed-here` consumers corroborated by rows 6/7/8 (verbs off gh/apiBaseURL) + 4/5 (ceiling lowered) | COULD-NOT-CHECK |
-| 14 | MUTATION: `checkAppToken` (`tools/desk/cmd/deskflip/flip.go`) `if err != nil` → `if false && err != nil`; run `TestNoAppToken`; restore; re-run | mutant 1 / restored 0 | Mutant: `TestNoAppTokenRefusalNamesTheRoleAndThePath` FAILS (refusal no longer names app-token/role/path); `TestNoAppTokenRefusesAndNeverTouchesTheForge` still PASSES on the mutant. Restored → both PASS, worktree clean | PASS |
 
 **Risk-bearing value (ENUMERATE → RANK → DERIVE):**
 - `RISK-VALUE: DERIVED — allowedInvocationCeiling = 9 @ tools/desk/internal/forgeban/allowlist.go:64.` Measuring command `grep -c '::gh"' <(git show refs/remotes/origin/main:…/allowlist.go)` → 9; register `AllowedInvocations` length = 9 = ceiling; ratchet passes exactly at 9. Ranked #1 (a security ratchet — a loosened value re-permits a banned shell-out). This is a STRONGER ban than the brief's stale 24−8=16: forge-neutral 04/06/13 (since merged) retired further launch sites, ratcheting 16→9. A lower ceiling re-permits nothing (tightens as designed); row 4's literal moving 16→9 is expected drift, and the ratchet TEST (row 5) is the arbiter — it passes.

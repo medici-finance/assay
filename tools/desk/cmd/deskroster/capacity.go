@@ -77,6 +77,12 @@ func runCapacity(w io.Writer, args []string) error {
 	if err != nil {
 		return err
 	}
+	if most, by := followLimit(canonical, max); by != "" { // so that no advice goes above the limit
+		max, maxWhy = most, by
+		if width > most {
+			width = most
+		}
+	}
 	reserve, _, err := deskkit.ResolvedReserveAt(canonical, now)
 	if err != nil {
 		return err
@@ -84,6 +90,10 @@ func runCapacity(w io.Writer, args []string) error {
 	reserved := 0
 	for _, n := range reserve {
 		reserved += n
+	}
+	lanes := width - reserved
+	if lanes < 0 { // a limit can be below the reservation
+		lanes = 0
 	}
 	proposed := 0
 	if *depth > 0 {
@@ -93,7 +103,7 @@ func runCapacity(w io.Writer, args []string) error {
 	fmt.Fprintf(w, "capacity %s as of %s\n", canonical, now.Format(time.RFC3339))
 	fmt.Fprintf(w, "scope: %s\n", deskkit.LedgerScope)
 	fmt.Fprintf(w, "lanes: width %d (max %d, bound by %s); %d model-dispatch + %d reserved for continuation (%s)\n",
-		width, max, maxWhy, width-reserved, reserved, deskkit.FormatReserve(reserve))
+		width, max, maxWhy, lanes, reserved, deskkit.FormatReserve(reserve))
 
 	// The binding landing reading across the named repos is the SMALLEST: the next item may
 	// land on any of them. One unreadable repo blinds the whole answer — never a partial min.

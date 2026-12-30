@@ -45,6 +45,67 @@ consumers:
   - "skill bodies that read the claim namespace with git: follow-up forge-neutral/29"
 version: 1
 id: 5babe9aa-27f1-4ccf-988c-97eab1bc4368
+files:
+    - tools/desk/cmd/desksupervise/live.go
+    - tools/desk/cmd/desksupervise/actions.go
+    - tools/desk/cmd/deskpost/claimliveness.go
+    - tools/desk/cmd/deskpost/forgeclient.go
+    - tools/desk/cmd/fanoutloop/land.go
+    - tools/desk/internal/loopengine/writescope_io.go
+    - tools/desk/cmd/deskroster/
+    - tools/desk/internal/deskkit/mutations.json
+checks:
+  - id: "1"
+    class: host
+    run: grep -c -F '**Status:** approved' docs/streams/forge-neutral/reviewer-write-boundary.md
+    expect:
+      - {kind: stdout, op: ==, value: "1"}
+    text: the spec this brief implements is approved; `0` means STOP, do not start
+  - id: "2"
+    class: ci
+    run: cd tools/desk && go test ./internal/deskkit/ -run 'TestNoDirectClaimNamespaceReads' -count=1 -timeout 120s
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "3"
+    class: ci
+    run: cd tools/desk && go test ./cmd/desksupervise/ ./cmd/fanoutloop/ ./cmd/deskroster/ -count=1 -timeout 600s
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: existing suites pass unchanged
+  - id: "4"
+    class: ci
+    run: cd tools/desk && go test ./cmd/deskpost/ -run 'TestClaimLiveness' -count=1 -timeout 120s -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: an unreadable store yields Unknown, never Absent
+  - id: "5"
+    class: ci
+    tags: [mutation]
+    run: cd tools/desk && for p in "claimreader-error-reads-as-empty|go test ./cmd/desksupervise/ -count=1"; do n=${p%%|*}; t=${p#*|}; f=$(grep -rlF --include='*mutations.json' -e "\"$n\"" .) && m=$(mktemp) && jq -e --arg n "$n" --arg t "$t" '.mutations |= map(select(.name==$n)) | select((.mutations|length)==1) | .test=$t | .control=.mutations[0] | del(.schemata,.select)' "$f" > "$m" && go run ./cmd/muhar -spec "$m" || exit 1; done
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^  CAUGHT +claimreader-error-reads-as-empty$'}
+      - {kind: stdout, op: contains, value: positive control CAUGHT}
+      - {kind: stdout, op: excludes, value: NOT_CAUGHT}
+      - {kind: stdout, op: excludes, value: COULD_NOT_MUTATE}
+      - {kind: stdout, op: regex, value: '(?s)(Totals: 1 caught, 0 NOT CAUGHT, 0 could-not-mutate\..*){1}'}
+    text: |-
+      the `mutations.json` entry named `claimreader-error-reads-as-empty`
+      the supervisor's could-not-check test goes RED
+    unmatched:
+      - 'Which supervisor test goes red: the brief does not name it, so the whole desksupervise suite is the judge.'
+  - id: "6"
+    class: ci
+    tags: [flow]
+    run: cd tools/desk && go test ./cmd/desksupervise/ -run 'TestSupervisorSeesClaimFromResolvedStore' -count=1 -timeout 120s
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a claim placed through an in-memory non-forge store double is listed by the supervisor and is NOT reported free (spec V5, reader half)
+  - id: "7"
+    class: host
+    run: (cd statusgen && go build -o /tmp/statusgen-fn22 .) && /tmp/statusgen-fn22 --root . --consumers --brief forge-neutral/22
+    expect:
+      - {kind: exit, op: ==, value: "0"}
 ---
 
 # Brief 22 — Claim readers onto the seam
@@ -111,15 +172,6 @@ Default if no answer: none — blocks until answered.
 4. Keep every reader's output format unchanged.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check | `grep -c -F '**Status:** approved' docs/streams/forge-neutral/reviewer-write-boundary.md` | `1` — the spec this brief implements is approved; `0` means STOP, do not start |
-| 2 | check:ci | `cd tools/desk && go test ./internal/deskkit/ -run 'TestNoDirectClaimNamespaceReads' -count=1 -timeout 120s` | exit 0 |
-| 3 | check:ci | `cd tools/desk && go test ./cmd/desksupervise/ ./cmd/fanoutloop/ ./cmd/deskroster/ -count=1 -timeout 600s` | exit 0 — existing suites pass unchanged |
-| 4 | check:ci | `cd tools/desk && go test ./cmd/deskpost/ -run 'TestClaimLiveness' -count=1 -timeout 120s -v` | exit 0; an unreadable store yields Unknown, never Absent |
-| 5 | check:ci +mutation | the `mutations.json` entry named `claimreader-error-reads-as-empty` | the supervisor's could-not-check test goes RED |
-| 6 | check:ci +flow | `cd tools/desk && go test ./cmd/desksupervise/ -run 'TestSupervisorSeesClaimFromResolvedStore' -count=1 -timeout 120s` | exit 0 — a claim placed through an in-memory non-forge store double is listed by the supervisor and is NOT reported free (spec V5, reader half) |
-| 7 | check | `(cd statusgen && go build -o /tmp/statusgen-fn22 .) && /tmp/statusgen-fn22 --root . --consumers --brief forge-neutral/22` | exit 0 |
 
 ## Pre-mortem → detection map
 | Failure mode of the work | Caught by |
