@@ -214,21 +214,29 @@ func (t *Tree) pagesOfBrief(b *Brief) []string {
 
 // pageCommits are those that touched the page of a brief, wherever it was, or, when asked, a script of any
 // check, in the order of the history. A landing is among them for what it brought in.
-func (t *Tree) pageCommits(b *Brief, scripts bool) (out []*Commit) {
-	by, all := t.touchers(), t.Landed().Commits
-	if len(all) == 0 {
-		return nil
-	}
-	at := slices.Clone(by.unread)
+func (t *Tree) pageCommits(b *Brief, scripts bool) []*Commit {
+	by, at := t.touchers(), []int(nil)
 	if scripts {
 		at = append(at, by.scripts...)
 	}
 	for _, f := range t.pagesOfBrief(b) {
 		at = append(at, by.paths[f]...)
 	}
+	return t.landedAt(at)
+}
+
+// LandedOn are the landed commits that changed a file, in the order of the history. A landing is among them
+// for what it brought in.
+func (t *Tree) LandedOn(file string) []*Commit {
+	return t.landedAt(slices.Clone(t.touchers().paths[file]))
+}
+
+// landedAt are the commits at these places in the history, and those of which nobody knows what they did.
+func (t *Tree) landedAt(at []int) (out []*Commit) {
+	at = append(at, t.touchers().unread...)
 	slices.Sort(at)
 	for _, i := range slices.Compact(at) {
-		out = append(out, all[i])
+		out = append(out, t.Landed().Commits[i])
 	}
 	return out
 }

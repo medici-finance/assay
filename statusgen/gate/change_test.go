@@ -1145,10 +1145,20 @@ func TestWhoWroteARewrittenCheck(t *testing.T) {
 			c := w.push(writer, file)
 			w.Forge.Commits[c.Hash].Changes = tree.Read(tree.Change{Number: 61, Opener: by})
 		}, "own-approval"},
-		"a merge that is still open": {func(w *world, by fact.Actor) {
-			head := w.Git.Head
-			merged([]string{}, []string{file}, own)(w, by)
-			w.Git.Head = head
+		"a merge on the branch that landed": {func(w *world, by fact.Actor) {
+			first := w.Git.Commits[len(w.Git.Commits)-1]
+			inner := &tree.Commit{Hash: "inner", Parents: []string{w.Git.Head, first.Hash}, Author: by}
+			m := w.push(writer)
+			w.Git.ByHash["inner"], w.Git.Commits = inner, append(w.Git.Commits, inner)
+			w.Forge.Commits["inner"] = signedBy(by)
+			w.Forge.Commits["inner"].Changes = tree.Read(tree.Change{Number: 61, Merge: m.Hash, Opener: writer})
+			m.Parents, m.Net = append(m.Parents, "inner"), []string{file}
+			w.RemadeBy(func(sha string) (sides, _ []string, _ error) {
+				if sha == "inner" {
+					return nil, []string{file}, own
+				}
+				return m.Parents, nil, nil
+			})
 		}, "own-approval"},
 		"nor that, and it wrote nothing": {merged(nil, nil, nil), ""},
 	} {
@@ -1163,6 +1173,19 @@ func TestWhoWroteARewrittenCheck(t *testing.T) {
 				t.Errorf("%v, want %q", got, c.want)
 			}
 		})
+	}
+
+	// It is the same while the change is still open.
+	for _, wrote := range []string{file, "docs/x.md"} {
+		w, _, _ := rewritten()
+		w = w.branch()
+		merged([]string{}, []string{wrote}, own)(w, reviewer)
+		b := w.ByID["x/1"]
+		w.Landed().Converted, b.DecisionIssue = nil, 7
+		w.say(b, reviewer, "approve x/1 check-change "+ChecksDigest(b.Checks))
+		if got := New(w.Tree).subject(b).rewritten(rewriting(b)); strings.Contains(codes(got), "own-approval") != (wrote == file) {
+			t.Errorf("an open merge wrote %s: %v", wrote, got)
+		}
 	}
 
 	// Without a history nobody is known to have written it.
