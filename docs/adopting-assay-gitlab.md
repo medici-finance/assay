@@ -429,10 +429,12 @@ the default forge or refuses could-not-check — the symptom this key exists to 
 
 - **Required value shape.** A comma-separated list of `<owner>/<name>=gitlab` (or
   `=github`) entries — **full slug only**, a bare basename is refused. This key is held to
-  a stricter grammar than the display-only `ASSAY_REPO_ALIASES`: it chooses which minted
-  credential a write is performed as, so a malformed entry, an unrecognised forge value, or
-  a repo bound twice refuses the WHOLE roster rather than degrading one feature. Example,
-  for a single-project cell:
+  a stricter grammar than `ASSAY_REPO_ALIASES`, because it chooses which minted credential
+  a write is performed as. It is an extension key: a malformed entry, an unrecognised forge
+  value, or a repo bound twice does not refuse the roster. The desk tools drop **every**
+  binding in the value, so each repo resolves as if the key were unset, and only a component
+  that requires the key goes inactive. One bad entry therefore leaves a self-hosted GitLab
+  project without its forge. Example, for a single-project cell:
 
   ```
   ASSAY_REPO_FORGES=mygroup/myproject=gitlab
