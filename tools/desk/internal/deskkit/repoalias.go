@@ -16,7 +16,7 @@ import "strings"
 //	product = the repo's owner
 //
 // The house short names and product buckets that used to be hardwired into the
-// boards' switches ("ledger", "recon", "examples", an org-wide catch-all, …) are
+// boards' switches ("recon", "examples", an org-wide catch-all, …) are
 // NOT compiled here — they are adopter configuration supplied through
 // ASSAY_REPO_ALIASES (rosterconfig.go), read from the same roster the trust and
 // write-authorisation surfaces already come from. An adopter that ships the boards
