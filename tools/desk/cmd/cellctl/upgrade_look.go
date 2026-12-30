@@ -496,17 +496,21 @@ func (u *upgrade) lookGitLab() {
 	}
 	tokens, _ := filepath.Glob(filepath.Join(u.c.Env.Get("GITLAB_TOKEN_STORE"), "gitlab-*.token"))
 	for _, t := range tokens {
-		var who deskkit.Account
-		token, err := os.ReadFile(t)
-		if err == nil {
-			who, err = (&deskkit.GitLabForge{Token: strings.TrimSpace(string(token)), BaseURL: u.c.ForgeAPIBase}).Self()
-		}
-		if err != nil {
+		if who, err := u.account(t); err != nil {
 			u.need("The account behind %s could not be read: %v. Give the role a new token: tools/renew-fleet-gitlab-tokens.sh in the assay repository", t, err)
 		} else if who.Type != "Bot" {
 			u.need("The role of %s uses the ordinary account %s, which counts as a person. Make a service account for it: docs/adopting-assay-gitlab.md, step 2.", filepath.Base(t), who.Login)
 		}
 	}
+}
+
+// account is the one that a token file on GitLab belongs to.
+func (u *upgrade) account(file string) (deskkit.Account, error) {
+	token, err := os.ReadFile(file)
+	if err != nil {
+		return deskkit.Account{}, err
+	}
+	return (&deskkit.GitLabForge{Token: strings.TrimSpace(string(token)), BaseURL: u.c.ForgeAPIBase}).Self()
 }
 
 // build makes the change of the repository on top of main, in a checkout of its own, and names its
@@ -566,11 +570,9 @@ func (u *upgrade) needWriter() {
 	said, _ := gitOut(u.c.Repo, "log", "-1", "--format=%H %ae", "--grep=^chore(board): reconcile ", u.main)
 	sha, mail, _ := strings.Cut(said, " ")
 	var who deskkit.Account
-	if f, err := forgeFor(u.repo(), "board-writer"); err == nil && u.c.Forge == "gitlab" { // the cell may hold that account's token
-		if gl, ok := f.(interface{ Self() (deskkit.Account, error) }); ok {
-			if me, err := gl.Self(); err == nil && mail != "" && strings.EqualFold(me.Email, mail) {
-				who = me
-			}
+	if u.c.Forge == "gitlab" { // the cell may hold that account's token
+		if me, err := u.account(filepath.Join(u.c.Env.Get("GITLAB_TOKEN_STORE"), "gitlab-board-writer.token")); err == nil && mail != "" && strings.EqualFold(me.Email, mail) {
+			who = me
 		}
 	}
 	if f, err := forgeFor(u.repo(), "worker"); err == nil && sha != "" && who.ID == 0 {

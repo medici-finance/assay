@@ -1185,7 +1185,7 @@ func TestUpgradeNamesTheWriterOfTheBoard(t *testing.T) {
 			w.gl.Commits[sha] = gitlabtest.Commit{SHA: sha, AuthorEmail: "ada@example.test"}
 			w.gl.Changes[40] = &gitlabtest.Change{Issue: gitlabtest.Issue{IID: 40, Author: 12, State: "merged"}, Source: "board/reconcile", Target: "main", SHA: sha, Commits: []string{sha}, Merged: time.Now(), Merge: strings.Repeat("b", 40)}
 			forgeFor = func(deskkit.ForgeRepo, string, ...deskkit.RequestObserver) (deskkit.Forge, error) {
-				return &deskkit.GitLabForge{Token: "glpat-worker", BaseURL: w.gl.API()}, nil
+				return deskkit.OutboundChecked(&deskkit.GitLabForge{Token: "glpat-worker", BaseURL: w.gl.API()}, "worker"), nil
 			}
 			w.write("fail", "statusgen migrate records-v1")
 			t.Setenv("FAILS", "held-unread: the roster names no board writer")
@@ -1220,12 +1220,10 @@ func TestUpgradeNamesTheWriterOfTheBoard(t *testing.T) {
 			sha := w.sh(w.app, "git", "rev-parse", "HEAD")
 			w.gl.Commits[sha] = gitlabtest.Commit{SHA: sha, AuthorEmail: mail}
 			forgeFor = func(_ deskkit.ForgeRepo, role string, _ ...deskkit.RequestObserver) (deskkit.Forge, error) {
-				if role != "board-writer" {
-					return &deskkit.GitLabForge{Token: "glpat-worker", BaseURL: w.gl.API()}, nil
-				} else if c[0] == "" {
-					return nil, errors.New("no such file")
-				}
-				return &deskkit.GitLabForge{Token: "glpat-board", BaseURL: w.gl.API()}, nil
+				return deskkit.OutboundChecked(&deskkit.GitLabForge{Token: "glpat-worker", BaseURL: w.gl.API()}, role), nil
+			}
+			if c[0] != "" {
+				w.write("config/gitlab-board-writer.token", "glpat-board\n")
 			}
 			w.write("fail", "statusgen migrate records-v1")
 			t.Setenv("FAILS", "held-unread: the roster names no board writer")
