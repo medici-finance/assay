@@ -191,10 +191,12 @@ func (u *upgrade) pin(root, to string) error {
 	out, err := sh(root, u.tool("upgrade-assay"), args...)
 	var ee *exec.ExitError
 	if errors.As(err, &ee) && ee.ExitCode() == 11 {
-		return plainf("The release that was fetched does not carry the right signature, so it is not used and nothing was changed. Please report it at https://github.com/medici-finance/assay/security with these lines:\n%s", ending(out, 4))
+		return plainf("The release that was fetched does not carry the right signature, so it is not used and nothing was changed. Please report it at %s with these lines:\n%s", reportAt, ending(out, 4))
 	}
 	return err
 }
+
+const reportAt = "https://github.com/medici-finance/assay/security"
 
 const releaseHome = "https://github.com/medici-finance/assay/releases"
 
@@ -239,8 +241,13 @@ func (u *upgrade) look() error {
 	}
 	u.programs = filepath.Join(stage, "bin")
 	cmd := exec.Command(u.tool("deskinstall"), "--stage", stage, "--pins", filepath.Join(u.dir, "pins", deskkit.AssayVersionsFile))
-	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	var said strings.Builder
+	cmd.Stdout, cmd.Stderr = os.Stdout, &said
 	if err := cmd.Run(); err != nil {
+		if strings.Contains(said.String(), "sha256 mismatch") {
+			return plainf("A file that was fetched is not the one that was released, so nothing of it is used and nothing was changed. If that stays so when you try again later, report it at %s with these lines:\n%s", reportAt, ending(said.String(), 4))
+		}
+		fmt.Fprintln(os.Stderr, ending(said.String(), 12))
 		return plainf("The release could not be fetched and checked; the lines above say why. Nothing was changed. Type `cellctl upgrade` again to try it again.")
 	}
 	if !newer(u.st.To, cellctlVersion) {
@@ -302,6 +309,10 @@ func (u *upgrade) look1() {
 	}
 	u.lookRoot()
 	u.lookCells()
+	if c.Forge == "gitlab" && strings.Count(u.slug(), "/") != 1 {
+		u.need("The project %s is not directly under one group, and Assay reads only GROUP/PROJECT. Move it in GitLab: Settings > General > Advanced > Transfer project.", u.slug())
+		return
+	}
 	u.lookRoster()
 	if c.Forge == "gitlab" {
 		u.lookGitLab()
@@ -413,10 +424,6 @@ func (u *upgrade) lookRoster() {
 // lookGitLab: what the new release needs of the project and of the accounts of the roles.
 func (u *upgrade) lookGitLab() {
 	slug := u.slug()
-	if strings.Count(slug, "/") != 1 {
-		u.need("The project %s is not directly under one group, and Assay reads only GROUP/PROJECT. Move it in GitLab: Settings > General > Advanced > Transfer project.", slug)
-		return
-	}
 	f, err := deskkit.ForgeFor(u.repo(), "worker")
 	var raw json.RawMessage
 	if err == nil {

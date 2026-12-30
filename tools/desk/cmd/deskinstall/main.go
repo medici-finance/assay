@@ -79,7 +79,7 @@ func dispatch(o options, stdout, stderr io.Writer) int {
 			_, _ = fmt.Fprintln(stderr, "deskinstall: --stage and --pins go together, and nothing goes beside them")
 			return deskkit.ExitRefused
 		}
-		if err := stageRelease(o.stage, o.pins, detectPlatform(), kept{progress: stderr}, Options{Out: io.Discard}); err != nil {
+		if err := stageRelease(o.stage, o.pins, detectPlatform(), kept{progress: stdout}, Options{Out: io.Discard}); err != nil {
 			_, _ = fmt.Fprintf(stderr, "deskinstall: REFUSED — %v\n", err)
 			return deskkit.ExitRefused
 		}

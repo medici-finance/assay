@@ -33,9 +33,9 @@ var (
 // child runs one of the cell's own commands and returns what it said.
 func (u *upgrade) child(dir string, args ...string) (string, error) {
 	cmd := exec.Command(filepath.Join(dir, "cellctl"), args...) // without a terminal, so `up` does not attach
-	for _, kv := range os.Environ() {                           // what this program filled in for itself must be in cell.env by now
+	for _, kv := range os.Environ() {
 		switch k, _, _ := strings.Cut(kv, "="); k {
-		case "CELL_ROOTS", "DESK_TOOLS_BIN", "PATH", "CELLS_ROOT", "CLAUDE_CONFIG_DIR":
+		case "DESK_TOOLS_BIN", "PATH", "CELLS_ROOT", "CLAUDE_CONFIG_DIR":
 		default:
 			cmd.Env = append(cmd.Env, kv)
 		}
@@ -87,7 +87,10 @@ func (u *upgrade) rest() error {
 		break
 	}
 	if said, err := u.child(u.beside, "down", u.c.Name); err != nil {
-		return plainf("%s\nThe desks could not be closed; the lines above say why. Close them, then type `cellctl upgrade` again.", ending(said, 8))
+		if u.pinned != u.st.To { // nothing is merged, so the old desks may go on
+			_ = u.c.lifecycleVerbs().liftOwnStops(u.c.upRoles(false), upgradeOwner)
+		}
+		return plainf("%s\nThe desks could not be closed; the lines above say why. When that is mended, type `cellctl upgrade` again.", ending(said, 8))
 	}
 	return nil
 }
@@ -541,10 +544,17 @@ func (u *upgrade) up(bin string) error {
 		return plainf("The desks could not be let go again: %s", *r.Detail)
 	}
 	said, err := u.child(bin, "up", u.c.Name, "--no-attach")
-	if err != nil {
-		return plainf("%s\nThe desks did not start; the lines above say why. Then type `cellctl upgrade` again.", ending(said, 8))
+	if err == nil {
+		return nil
 	}
-	return nil
+	if failed := regexp.MustCompile(`(?m)^\[up\] (\S+ +failed .*)$`).FindAllStringSubmatch(said, -1); failed != nil {
+		msg := "These desks did not start; the others run:"
+		for _, f := range failed {
+			msg += "\n  " + f[1]
+		}
+		return plain(msg + "\nWhen that is mended, type `cellctl upgrade` again.")
+	}
+	return plainf("%s\nThe desks did not start; the lines above say why. Then type `cellctl upgrade` again.", ending(said, 8))
 }
 
 func (u *upgrade) startOld() error {

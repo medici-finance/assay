@@ -115,7 +115,7 @@ func upgradeCmd() *cobra.Command {
 				os.Exit(130)
 			}()
 			switch {
-			case v.Bool("plan"):
+			case cmd.Flags().Changed("plan"): // --plan=false too: the gate for a terminal lets every --plan pass
 				u.report(cmd)
 				return nil
 			case v.Bool("back"):
