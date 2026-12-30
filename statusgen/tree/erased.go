@@ -162,26 +162,35 @@ func (t *Tree) erasedFrom(ctx context.Context) func(*Brief) ([]Erased, error) {
 			return []*Commit{in}
 		}
 		last, wrote, text := map[string]*Commit{}, map[[2]string][]*Commit{}, map[[2]string]string{}
-		var merged []version // what no commit wrote shows only of them
+		var merged []version                                               // what no commit wrote shows only of them
+		held, texts := map[version]*object{}, map[string]map[string]bool{} // what they left, and by file each text it ever had
 		for _, v := range files[strings.TrimSuffix(outcomeLog, ".jsonl")+"/"+string(b.ID)] {
+			o, err := read(v)
+			if err != nil {
+				return nil, err
+			}
+			if texts[v.file] == nil {
+				texts[v.file] = map[string]bool{}
+			}
+			if o != nil {
+				texts[v.file][o.hash] = true
+			}
 			if len(v.by.Parents) > 1 {
-				merged = append(merged, v)
+				merged, held[v] = append(merged, v), o
 				continue
 			}
 			if last[v.file] == nil {
 				last[v.file] = v.by
 			}
-			if o, err := read(v); err != nil {
-				return nil, err
-			} else if o != nil {
+			if o != nil {
 				k := [2]string{v.file, o.hash}
 				wrote[k], text[k] = append(wrote[k], v.by), string(o.data)
 			}
 		}
 		for _, v := range merged {
-			o, err := read(v)
-			if err != nil {
-				return nil, err
+			o := held[v]
+			if o != nil && len(texts[v.file]) == 1 && wrote[[2]string{v.file, o.hash}] != nil {
+				continue // it left the only text that this file ever had, so it took nothing away
 			}
 			var own []*Commit // the merges of that landing that did it themselves
 			for _, w := range t.Works(slices.DeleteFunc(with(v.by), func(c *Commit) bool { return len(c.Parents) < 2 })) {

@@ -167,6 +167,7 @@ type merge struct {
 	sure    bool         // authors is complete and every one has a forge id
 	unasked bool         // it would be sure, had anybody asked the forge who is behind it
 	pressed func() merge // see withButton; nil when there is no more to say
+	button  func() merge // the same as if the merge had written something, which nobody had to look at for it
 	at      time.Time
 	report  string        // names the converted record, when that is all that tells of the delivery
 	there   *tree.Landing // in another repository; commit is nil then
@@ -220,15 +221,18 @@ func (g *Gate) mergeAt(c *tree.Commit, pushed ...fact.Pushed) merge {
 	whole = whole && !slices.ContainsFunc(m.authors, func(a fact.Actor) bool { return a.UID == 0 })
 	m.sure, m.unasked = whole && named, whole && !named && g.t.Forge == nil
 	if len(commits) > 1 {
-		m.pressed = sync.OnceValue(func() (more merge) {
-			if more.sure = d.wroteNothing(c.Hash); more.sure {
-				return more
-			}
+		m.button = sync.OnceValue(func() (more merge) {
 			by, named := g.hands(c.Hash, map[string]bool{}, d.writers)
 			more.authors = append(by, d.writers(c.Hash, c.Author)...)
 			known := !slices.ContainsFunc(more.authors, func(a fact.Actor) bool { return a.UID == 0 })
 			more.sure, more.unasked = known && named, known && !named && g.t.Forge == nil
 			return more
+		})
+		m.pressed = sync.OnceValue(func() merge {
+			if more := m.button(); !d.wroteNothing(c.Hash) { // in this order, as both keep things in d
+				return more
+			}
+			return merge{sure: true}
 		})
 	}
 	return m
@@ -904,7 +908,7 @@ func (m merge) by(a fact.Actor, named bool) fact.Result {
 			out = fact.Unknown
 		}
 	}
-	if m.pressed != nil && (out == fact.Fail || a.Same(m.commit.Author) == fact.Pass) {
+	if m.pressed != nil && (out == fact.Fail || a.Same(m.commit.Author) == fact.Pass) && m.button().by(a, named) != fact.Fail {
 		return m.withButton().by(a, named)
 	}
 	return out
