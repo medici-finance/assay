@@ -85,7 +85,7 @@ func (l *loader) landedThere(ctx context.Context) {
 		}
 		key := strings.ToLower(repo)
 		named := func(c *Commit) bool { return slices.Contains(prs, c.PR) }
-		change := n.changes(ctx, slices.DeleteFunc(slices.Clone(n.log.Commits), func(c *Commit) bool { return !named(c) }))
+		change, wrote := n.changes(ctx, slices.DeleteFunc(slices.Clone(n.log.Commits), func(c *Commit) bool { return !named(c) })), n.wrote(ctx)
 		for _, c := range n.log.Commits {
 			t.Mains[key] = append(t.Mains[key], c.Hash)
 			if named(c) {
@@ -97,7 +97,7 @@ func (l *loader) landedThere(ctx context.Context) {
 				if g.Err != nil || len(g.Commits) == 0 {
 					continue
 				}
-				t.There = append(t.There, t.landing(g, Cite{repo, c.PR}))
+				t.There = append(t.There, t.landing(g, Cite{repo, c.PR}, wrote(c)))
 			}
 		}
 	}
@@ -149,7 +149,23 @@ func (n *neighbour) changes(ctx context.Context, of []*Commit) func(*Commit) *Gi
 		if len(c.Parents) > 0 {
 			rev = c.Parents[0] + ".." + rev
 		}
-		return scanLog(ctx, n.dir, nil, append(slices.Clone(rawFiles), rev)...)
+		g := scanLog(ctx, n.dir, nil, append(slices.Clone(rawFiles), "--diff-merges=first-parent", rev)...)
+		if g.Err == nil && len(g.Commits) > 0 && len(c.Parents) > 1 && g.Commits[0].Net == nil {
+			g.Commits[0].Net = []string{} // it was read, and there is none
+		}
+		return g
+	}
+}
+
+// wrote tells of a commit whether it is a merge that holds something of its own, or may do so.
+func (n *neighbour) wrote(ctx context.Context) func(*Commit) bool {
+	remade := (&Tree{Root: n.dir, Git: &Git{Shallow: n.log.Shallow}}).remake(ctx)
+	return func(c *Commit) bool {
+		if len(c.Parents) < 2 {
+			return false
+		}
+		_, _, err := remade(c.Hash)
+		return err != nil
 	}
 }
 
@@ -229,15 +245,21 @@ func mainOf(ctx context.Context, dir string) string {
 	return ""
 }
 
-func (t *Tree) landing(g *Git, c Cite) Landing {
+// landing is one change on main there. Who pressed the button of a merge wrote none of it, unless the merge
+// holds something of its own, or may do so. They come last then: whoever worked on the branch did in any case.
+func (t *Tree) landing(g *Git, c Cite, wrote bool) Landing {
 	m := g.Commits[0]
 	x := Landing{Cite: c, Hash: m.Hash, Subject: m.Subject, At: m.At}
-	for i, k := range g.Commits {
-		if i > 0 || len(g.Commits) == 1 {
-			x.Authors = append(x.Authors, k.Author)
-		}
-		x.Work = x.Work || k.Code || slices.ContainsFunc(k.Files, IsWork)
-		x.Files = append(x.Files, k.Files...)
+	did := Together(m, g.Commits, true)
+	x.Files, _ = did.Files()
+	x.Work = did.IsWork()
+	for _, k := range MergesLast(g.Commits[1:]) {
+		x.Authors = append(x.Authors, k.Author)
+	}
+	if wrote || len(g.Commits) == 1 {
+		x.Authors = append(x.Authors, m.Author)
+	}
+	for _, k := range g.Commits {
 		for _, v := range k.Trailers["brief"] {
 			for r := range strings.SplitSeq(v, ",") {
 				// Without a repository it is a brief of the other one.
@@ -251,6 +273,13 @@ func (t *Tree) landing(g *Git, c Cite) Landing {
 		x.Briefs = append(x.Briefs, id)
 	}
 	return x
+}
+
+// MergesLast are the commits of a landing in the order in which their authors are named, the ordinary ones
+// first. Whether a merge wrote anything can look different to a reader who sees less of the history.
+func MergesLast(cs []*Commit) []*Commit {
+	merge := func(c *Commit) bool { return len(c.Parents) > 1 }
+	return slices.Concat(slices.DeleteFunc(slices.Clone(cs), merge), slices.DeleteFunc(slices.Clone(cs), func(c *Commit) bool { return !merge(c) }))
 }
 
 // branchOf is the brief of this repository after which the merged branch is called.
@@ -330,7 +359,7 @@ func (t *Tree) readNextDoor(ctx context.Context) (found map[fact.ID][]Landing, u
 		change := n.changes(ctx, of)
 		each(len(claims), func(i int) {
 			g := change(of[i])
-			claims[i].err, claims[i].Work = g.Err, slices.ContainsFunc(g.Commits, func(c *Commit) bool { return slices.ContainsFunc(c.Files, IsWork) })
+			claims[i].err, claims[i].Work = g.Err, g.Err == nil && len(g.Commits) > 0 && Together(g.Commits[0], g.Commits, true).HoldsWork()
 		})
 		for _, x := range claims {
 			if x.err != nil {
