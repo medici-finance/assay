@@ -334,7 +334,7 @@ _Highest score first: priority + idle days × 10 + value + 500 per brief waiting
 | graph-execution | 03 [exec:strong] | implemented | 19300 | 34 | 44d | worker | a builder mends what waits: check 5: No rule asks for a check of the whole flow where the paths of a work pattern join.; check 13: A pass now stays valid when another file changes later, and the nightly run repeats part of the checks instead.; check 14: A pass now stays valid when another file changes later, and the nightly run repeats part of the checks instead. | 2026-12-19 assay-verifier-app[bot] @ 17891d282 | — |
 | forge-neutral | 47 [exec:strong] | implemented | 14800 | 25 | 42d | worker | fix, cite medici-finance/assay#5377; then run checks 1, 2, 3, 4, 5, 6, 7, 8, F1 again | 2026-11-18 assay-verifier-app[bot] @ 1a259b85f | — |
 | desk-tools | 45 [exec:strong] | implemented | 14300 | 26 | 44d | worker | a builder mends what waits: check 1: The verify queue has no mark yet for a brief whose state record can't be read. | 2026-11-04 assay-verifier-app[bot] @ 06b5fd87c | — |
-| forge-neutral | 48 [exec:strong] | implemented | 14270 | 24 | 27d | worker | fix, cite medici-finance/assay#8409; then run checks 1, 2, 3, 4, 5, F1 again | 2026-12-04 assay-verifier-app[bot] @ 76a42880d | — |
+| forge-neutral | 48 [exec:strong] | implemented | 14270 | 24 | 28d | worker | fix, cite medici-finance/assay#8409; then run checks 1, 2, 3, 4, 5, F1 again | 2026-12-04 assay-verifier-app[bot] @ 76a42880d | — |
 | desk-tools | 40 [exec:strong] | implemented | 11300 | 20 | 42d | worker | fix, cite medici-finance/assay#4560; then run checks 3 again | 2026-11-18 assay-verifier-app[bot] @ 3a9ae0dec | — |
 | desk-tools | 41 [exec:strong] | implemented | 11300 | 20 | 42d | worker | fix, cite medici-finance/assay#4560; then run checks 1, 2, 3 again | 2026-11-18 assay-verifier-app[bot] @ 1a259b85f | — |
 | desktools-v2 | 58 [exec:strong] | implemented | 11300 | 20 | 42d | worker | fix, cite medici-finance/assay#6099; then run checks 6, F2 again | 2026-11-18 assay-verifier-app[bot] @ 702fa7df3 | — |
@@ -445,7 +445,7 @@ _Highest score first: priority + idle days × 10 + value + 500 per brief waiting
 | review-profiles | 01 [exec:strong] | implemented | 3640 | 5 | 14d | operator | environment blocker, cite medici-finance/assay#4322; then run checks 1, 2, 3 again | 2026-12-16 assay-verifier-app[bot] @ 265acf69f | — |
 | build-less-brittle | 14 [exec:strong] | verified | 3300 | 0 | 44d | operator | environment blocker, cite medici-finance/assay#7292; then run checks 4, 5, 6, Q1 again | 2026-11-20 assay-verifier-app[bot] @ 7e998a46d | — |
 | forge-neutral | 13 [exec:strong] | implemented | 2800 | 1 | 44d | operator | environment blocker, cite medici-finance/assay#1800; then run checks 1, 2, 3, 4, 7, 9, 10, 11, 12, 13, 14, 15, 16 again | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
-| desk-tools | 50 [exec:strong] | implemented | 2300 | 2 | 42d | operator | environment blocker, cite medici-finance/assay#7036; then run checks 1, 2, 3, 4 again | 2026-11-18 assay-verifier-app[bot] @ 379852bca | — |
+| desk-tools | 50 [exec:strong] | implemented | 2300 | 2 | 43d | operator | environment blocker, cite medici-finance/assay#7036; then run checks 1, 2, 3, 4 again | 2026-11-18 assay-verifier-app[bot] @ 379852bca | — |
 | desk-tools | 62 [exec:strong] | implemented | 2300 | 2 | 42d | operator | environment blocker, cite medici-finance/assay#6444; then run checks 3, 4, 5 again | 2026-11-18 assay-verifier-app[bot] @ 10b5d50b7 | — |
 | forge-neutral | 14 [exec:strong] | implemented | 2300 | 0 | 44d | operator | environment blocker, cite medici-finance/assay#1800; then run checks 1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 13, 14 again | 2026-09-28 assay-verifier-app[bot] @ e1afb99ac | — |
 | forge-neutral | 15 [exec:strong] | implemented | 2300 | 0 | 44d | operator | run where it can: `cd tools/desk && go build ./cmd/desklabel ./internal/forgeban && go test -count=1 -timeout 5m ./cmd/desklabel ./internal/forgeban` | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
@@ -479,7 +479,7 @@ _Highest score first: priority + idle days × 10 + value + 500 per brief waiting
 | statusgen | 15 [exec:strong] | verified | 18300 | 34 | 44d | CI auto-flip | none; stuck after one main run → file | 2026-10-20 assay-verifier-app[bot] @ b73d90d77 | — |
 | desk-containers | 06 [exec:strong] | verified | 14300 | 26 | 44d | CI auto-flip | none; stuck after one main run → file | 2026-11-02 assay-verifier-app[bot] @ 2c6c21336 | — |
 | desktools-v2 | 09 [exec:strong] | verified | 9800 | 17 | 44d | CI auto-flip | none; stuck after one main run → file | 2026-11-02 assay-verifier-app[bot] @ cff4646b5 | — |
-| agent-execution | 01 [exec:strong] | verified | 8300 | 14 | 31d | CI auto-flip | none; stuck after one main run → file | 2026-11-28 assay-verifier-app[bot] @ 7c898ad49 | — |
+| agent-execution | 01 [exec:strong] | verified | 8300 | 14 | 32d | CI auto-flip | none; stuck after one main run → file | 2026-11-28 assay-verifier-app[bot] @ 7c898ad49 | — |
 | desktools-v2 | 61 [exec:strong] | verified | 8300 | 14 | 44d | CI auto-flip | none; stuck after one main run → file | 2026-11-02 assay-verifier-app[bot] @ 2c6c21336 | — |
 | agent-execution | 02 [exec:strong] | verified | 7600 | 13 | 10d | CI auto-flip | none; stuck after one main run → file | 2026-12-18 assay-verifier-app[bot] @ 6c9b2bdfe | — |
 | milestone-support | 04 [exec:strong] | verified | 6300 | 10 | 44d | CI auto-flip | none; stuck after one main run → file | 2026-11-19 assay-verifier-app[bot] @ 84af92982 | — |
@@ -526,7 +526,7 @@ _Highest score first: priority + idle days × 10 + value + 500 per brief waiting
 | statusgen | 21 [exec:strong] | verified | 1300 | 0 | 44d | CI auto-flip | none; stuck after one main run → file | 2026-11-11 assay-verifier-app[bot] @ b856f281f | — |
 | agent-execution | 07 [exec:strong] | implemented | 1100 | 0 | 10d | verify runner | none | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
 | desk-tools | 68 [exec:strong] | verified | 1100 | 0 | 10d | CI auto-flip | none; stuck after one main run → file | 2026-12-18 assay-verifier-app[bot] @ 5e66e739c | — |
-| desk-supervision | 26 [exec:strong] | implemented | 1000 | 0 | 27h | verify runner | none | — | — |
+| desk-supervision | 26 [exec:strong] | implemented | 1000 | 0 | 35h | verify runner | none | — | — |
 
 ### Desk-actionable (53)
 
@@ -567,7 +567,7 @@ _Highest score first: priority + idle days × 10 + value + 500 per brief waiting
 | desktools-v2 | 03 [exec:strong] | implemented | 1800 | 1 | 44d | verify-desk | run checks 1, 2, 3, 4, 6, 7 again with a witness before sign-off | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
 | desktools-v2 | 10 [exec:strong] | implemented | 1800 | 1 | 44d | verify-desk | run checks 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13 again with a witness before sign-off | 2026-10-05 assay-verifier-app[bot] @ ce4d553e7 | — |
 | forge-gitlab | 11 [exec:strong] | implemented | 1800 | 1 | 44d | verify-desk | do what medici-finance/assay#1794 asks; where only a person may, say so there and label it needs-decision; then run checks 1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 13, F2 again | 2026-09-27 assay-verifier-app[bot] @ b857f792d | — |
-| desktools-v2 | 73 [exec:strong] | implemented | 1770 | 1 | 27d | verify-desk | dispatch one judge | — | — |
+| desktools-v2 | 73 [exec:strong] | implemented | 1770 | 1 | 28d | verify-desk | dispatch one judge | — | — |
 | desk-containers | 30 [exec:strong] | implemented | 1300 | 0 | 44d | verify-desk | dispatch one judge | 2026-12-20 assay-verifier-app[bot] @ 1b51cc91c | — |
 | desk-containers | 34 [exec:strong] | implemented | 1300 | 0 | 44d | verify-desk | do what medici-finance/assay#6301 asks; where only a person may, say so there and label it needs-decision; then run checks 1, 2, 3, 4, 5, 6, 7, 8, 9 again | 2026-11-15 assay-verifier-app[bot] @ 77ecaf5f4 | — |
 | desk-supervision | 09 [exec:strong] | implemented | 1300 | 0 | 44d | verify-desk | the changed checks are approved; medici-finance/assay#1185 may still ask a person for more; then run checks 1, 2, 3b, 4, 5, 6, 7, 8, 9, 10, 11, Q1, Q3, Q4 again | 2026-11-26 assay-verifier-app[bot] @ 94ab49cdf | — |
