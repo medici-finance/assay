@@ -691,6 +691,9 @@ func (g *GitLabForge) GetIssue(repo ForgeRepo, number int) (*Issue, error) {
 	return g.withAccountTypes(iss)
 }
 
+// Self is the account of the token.
+func (g *GitLabForge) Self() (Account, error) { return g.self() }
+
 func (g *GitLabForge) self() (Account, error) {
 	cl, err := g.client()
 	if err != nil {

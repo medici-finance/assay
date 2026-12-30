@@ -4,7 +4,6 @@ package main
 // the repository that it proposes.
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,7 +18,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/medici-finance/assay/gitcore"
 	"github.com/medici-finance/assay/tools/desk/internal/cellcadence"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
@@ -452,41 +450,17 @@ func (u *upgrade) lookGitLab() {
 	}
 	tokens, _ := filepath.Glob(filepath.Join(u.c.Env.Get("GITLAB_TOKEN_STORE"), "gitlab-*.token"))
 	for _, t := range tokens {
-		name, bot, err := u.account(t)
+		var who deskkit.Account
+		token, err := os.ReadFile(t)
+		if err == nil {
+			who, err = (&deskkit.GitLabForge{Token: strings.TrimSpace(string(token)), BaseURL: u.c.ForgeAPIBase}).Self()
+		}
 		if err != nil {
 			u.need("The account behind %s could not be read: %v. Give the role a new token: tools/renew-fleet-gitlab-tokens.sh in the assay repository", t, err)
-		} else if !bot {
-			u.need("The role of %s uses the ordinary account %s, which counts as a person. Make a service account for it: docs/adopting-assay-gitlab.md, step 2.", filepath.Base(t), name)
+		} else if who.Type != "Bot" {
+			u.need("The role of %s uses the ordinary account %s, which counts as a person. Make a service account for it: docs/adopting-assay-gitlab.md, step 2.", filepath.Base(t), who.Login)
 		}
 	}
-}
-
-func (u *upgrade) account(tokenFile string) (name string, bot bool, err error) {
-	token, err := os.ReadFile(tokenFile)
-	if err != nil {
-		return "", false, err
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSuffix(u.c.ForgeAPIBase, "/")+"/user", nil)
-	if err != nil {
-		return "", false, err
-	}
-	req.Header.Set("PRIVATE-TOKEN", strings.TrimSpace(string(token)))
-	resp, err := (&http.Client{Transport: gitcore.GatewayTransport(nil), CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}).Do(req)
-	if err != nil {
-		return "", false, err
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
-		return "", false, fmt.Errorf("GitLab answered %s", resp.Status)
-	}
-	var said struct {
-		Username string `json:"username"`
-		Bot      bool   `json:"bot"`
-	}
-	err = json.NewDecoder(resp.Body).Decode(&said)
-	return said.Username, said.Bot, err
 }
 
 // build makes the change of the repository on top of main, in a checkout of its own, and names its
