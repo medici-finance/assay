@@ -301,6 +301,9 @@ type MilestoneHistory struct {
 	Decision   DecisionPointer
 	Revoked    bool
 	Superseded bool
+	// Unchecked: something this acceptance was judged by cannot be observed now or no longer holds.
+	// It stays on record and proves nothing, neither here nor as another milestone's prerequisite.
+	Unchecked bool
 }
 type MilestoneAssessment struct {
 	History               []MilestoneHistory
@@ -309,6 +312,60 @@ type MilestoneAssessment struct {
 	Blockers              []string
 	Unknowns              []string
 	Quarantined           []DecisionPointer
+}
+
+func newMilestoneAssessment() MilestoneAssessment {
+	return MilestoneAssessment{History: []MilestoneHistory{}, State: "unknown", AcceptanceOutstanding: true, Blockers: []string{}, Unknowns: []string{}, Quarantined: []DecisionPointer{}}
+}
+
+// stable puts the reasons in one order, each once.
+func (a *MilestoneAssessment) stable() {
+	slices.Sort(a.Blockers)
+	a.Blockers = slices.Compact(a.Blockers)
+	slices.Sort(a.Unknowns)
+	a.Unknowns = slices.Compact(a.Unknowns)
+}
+
+// sources holds the receipt, its contract and its policy against one another, and both files to the
+// protected branch, whatever the adapter let through: one that is not merged sets no policy. It
+// counts the reasons that say only that nobody could look, and is not ok if the rest means nothing.
+func (a *MilestoneAssessment) sources(m MilestoneManifest, in MilestoneInputs) (present int, ok bool) {
+	def := in.Definition
+	resolved, e := workref.Resolve(m.Milestone, &in.Owner, in.Registry, workref.TypedMilestone)
+	if e != nil || resolved.String()+"@"+strconv.FormatUint(resolved.Revision, 10) != def.Milestone || m.Milestone != def.Milestone {
+		a.Blockers = append(a.Blockers, "contract-identity")
+		return 0, false
+	}
+	if m.Authority.Repository != m.Contract.Repository || m.Contract != def.Source || m.Authority != def.Authority || m.Authority != in.Policy.Source {
+		a.Blockers = append(a.Blockers, "contract-source")
+		return 0, false
+	}
+	for name, state := range map[string]Completeness{"contract": in.ContractProtected, "authority": in.AuthorityProtected} {
+		switch state {
+		case Present:
+		case Missing:
+			a.Blockers = append(a.Blockers, name+"-unmerged")
+		default:
+			a.Unknowns = append(a.Unknowns, name+"-protected-source-unknown")
+			present++
+		}
+	}
+	if in.Policy.Schema != MilestoneAuthoritySchema || in.Policy.Milestone != def.Milestone || in.Policy.DecisionIssue < 1 || len(in.Policy.Humans) == 0 || !in.Policy.SeparateAcceptor {
+		a.Unknowns = append(a.Unknowns, "authority-policy")
+	}
+	for _, human := range in.Policy.Humans {
+		if !principal(human) || !strings.HasPrefix(human, "human:") {
+			a.Blockers = append(a.Blockers, "authority-human")
+		}
+	}
+	for _, c := range m.Criteria {
+		if c.Result == "fail" {
+			a.Blockers = append(a.Blockers, "criterion-failed")
+		} else if c.Result != "pass" {
+			a.Unknowns = append(a.Unknowns, "criterion-unknown")
+		}
+	}
+	return present, true
 }
 
 func (a *MilestoneAssessment) problem(e error) {
@@ -329,13 +386,8 @@ func (a *MilestoneAssessment) problem(e error) {
 // semantic: S-verification-domain
 func AssessMilestone(m MilestoneManifest, in MilestoneInputs) (out MilestoneAssessment) {
 	// Normalize every return, including an early refusal, for stable reports.
-	defer func() {
-		slices.Sort(out.Blockers)
-		out.Blockers = slices.Compact(out.Blockers)
-		slices.Sort(out.Unknowns)
-		out.Unknowns = slices.Compact(out.Unknowns)
-	}()
-	out = MilestoneAssessment{History: []MilestoneHistory{}, State: "unknown", AcceptanceOutstanding: true, Blockers: []string{}, Unknowns: []string{}, Quarantined: []DecisionPointer{}}
+	defer func() { out.stable() }()
+	out = newMilestoneAssessment()
 	block := func(why ...string) { out.Blockers = append(out.Blockers, why...) }
 	doubt := func(why ...string) { out.Unknowns = append(out.Unknowns, why...) }
 	if e := m.Validate(); e != nil {
@@ -345,39 +397,18 @@ func AssessMilestone(m MilestoneManifest, in MilestoneInputs) (out MilestoneAsse
 	raw, _ := m.Canonical()
 	digest := ContentDigest(raw)
 	def := in.Definition
-	resolved, e := workref.Resolve(m.Milestone, &in.Owner, in.Registry, workref.TypedMilestone)
-	if e != nil || resolved.String()+"@"+strconv.FormatUint(resolved.Revision, 10) != def.Milestone || m.Milestone != def.Milestone {
-		block("contract-identity")
+	// These reasons speak of the present only. Every other one speaks against the receipt itself.
+	present, ok := out.sources(m, in)
+	if !ok {
 		return out
-	}
-	if m.Authority.Repository != m.Contract.Repository || m.Contract != def.Source || m.Authority != def.Authority || m.Authority != in.Policy.Source {
-		block("contract-source")
-		return out
-	}
-	// Whatever the adapter let through: a source that is not merged sets no policy.
-	for name, state := range map[string]Completeness{"contract": in.ContractProtected, "authority": in.AuthorityProtected} {
-		if state != Present {
-			if state == Missing {
-				block(name + "-unmerged")
-			} else {
-				doubt(name + "-protected-source-unknown")
-			}
-		}
 	}
 	if !def.CoverageKnown {
 		doubt("contract-coverage")
 	}
-	if in.Policy.Schema != MilestoneAuthoritySchema || in.Policy.Milestone != def.Milestone || in.Policy.DecisionIssue < 1 || len(in.Policy.Humans) == 0 || !in.Policy.SeparateAcceptor {
-		doubt("authority-policy")
-	}
-	for _, human := range in.Policy.Humans {
-		if !principal(human) || !strings.HasPrefix(human, "human:") {
-			block("authority-human")
-		}
-	}
 	if len(m.Contributors) != len(def.Contributors) || len(m.Prerequisites) != len(def.Prerequisites) || len(m.Criteria) != len(def.Criteria) {
 		block("contract-set")
 	}
+	unseen := map[string]bool{}
 	lineages := map[string]bool{}
 	selected := map[EvidencePointer]map[string]bool{}
 	for _, pin := range def.Contributors {
@@ -393,6 +424,8 @@ func AssessMilestone(m MilestoneManifest, in MilestoneInputs) (out MilestoneAsse
 		idx = slices.IndexFunc(in.Briefs, func(o MilestoneBriefObservation) bool { return o.Contributor.Brief == c.Brief })
 		if idx < 0 {
 			doubt("contributor-unavailable")
+			present++
+			unseen[c.Brief] = true
 			continue
 		}
 		o := in.Briefs[idx]
@@ -402,6 +435,7 @@ func AssessMilestone(m MilestoneManifest, in MilestoneInputs) (out MilestoneAsse
 			continue
 		}
 		if o.Status != "done" {
+			present++
 			if o.Status == "" {
 				doubt("contributor-status")
 			} else {
@@ -414,6 +448,7 @@ func AssessMilestone(m MilestoneManifest, in MilestoneInputs) (out MilestoneAsse
 		}
 		if !o.Supported {
 			doubt("brief-evidence-support")
+			present++
 		}
 		duty, err := EvaluateDuty(o.Record, o.Assessment, in.Policy.Duty, o.Selector, o.Claims)
 		if err != nil {
@@ -453,14 +488,12 @@ func AssessMilestone(m MilestoneManifest, in MilestoneInputs) (out MilestoneAsse
 			continue
 		}
 		c := m.Criteria[idx]
-		if c.Result == "fail" {
-			block("criterion-failed")
-		} else if c.Result != "pass" {
-			doubt("criterion-unknown")
-		}
 		mapped := func(brief string) bool { return selected[c.Provenance][brief] }
-		if !slices.ContainsFunc(def.CriterionContributors[c.ID], mapped) || !slices.Contains(c.Evidence, c.Provenance) {
+		if listed := slices.Contains(c.Evidence, c.Provenance); !listed || !slices.ContainsFunc(def.CriterionContributors[c.ID], mapped) {
 			doubt("criterion-provenance")
+			if listed && slices.ContainsFunc(def.CriterionContributors[c.ID], func(brief string) bool { return unseen[brief] }) {
+				present++ // who proved it is what could not be observed
+			}
 		}
 		observed, _ := time.Parse(time.RFC3339, c.ObservedAt)
 		accepted, _ := time.Parse(time.RFC3339, m.ObservedAt)
@@ -481,11 +514,44 @@ func AssessMilestone(m MilestoneManifest, in MilestoneInputs) (out MilestoneAsse
 		idx = slices.IndexFunc(in.Prerequisites, func(o MilestonePrereqObservation) bool { return o.Receipt == p })
 		if idx < 0 || !in.Prerequisites[idx].Historical {
 			doubt("prerequisite-receipt")
+			if !slices.ContainsFunc(in.Prerequisites, func(o MilestonePrereqObservation) bool { return o.Receipt.Milestone == ref }) {
+				present++
+			}
 		}
 	}
 	// Historical qualification precedes current applicability. Later unavailability,
 	// expiry, revocation or a different subject never rewrites an accepted receipt.
-	historicalOK := len(out.Blockers) == 0 && len(out.Unknowns) == 0
+	return out.decide(m, digest, in, lineages, len(out.Blockers)+len(out.Unknowns) == present, present > 0)
+}
+
+// RecordedMilestone keeps what was decided on a receipt when files that it was judged by cannot be
+// read now, which are the reasons. m and in are as much as is known. The work, the proof and the
+// prerequisites are not judged, so every acceptance is unchecked and the milestone is never supported.
+// semantic: S-verification-domain
+func RecordedMilestone(m MilestoneManifest, digest string, in MilestoneInputs, reasons ...string) (out MilestoneAssessment) {
+	defer func() { out.stable() }()
+	out = newMilestoneAssessment()
+	present, ok := out.sources(m, in)
+	ok = ok && len(out.Blockers)+len(out.Unknowns) == present
+	out.Unknowns = append(out.Unknowns, reasons...)
+	lineages := map[string]bool{}
+	for _, o := range in.Briefs {
+		for _, claim := range o.Claims {
+			if p, err := Corroborate(claim, o.Selector); err == nil {
+				for l := range p.lineage() {
+					lineages[l] = true
+				}
+			}
+		}
+	}
+	return out.decide(m, digest, in, lineages, ok, true)
+}
+
+// decide reads the decisions on a receipt and then its present state. An acceptance is history if
+// nothing that was observed speaks against the receipt.
+func (out MilestoneAssessment) decide(m MilestoneManifest, digest string, in MilestoneInputs, lineages map[string]bool, historicalOK, unchecked bool) MilestoneAssessment {
+	block := func(why string) { out.Blockers = append(out.Blockers, why) }
+	doubt := func(why string) { out.Unknowns = append(out.Unknowns, why) }
 	var accepted []MilestoneDecision
 	var successors []MilestoneDecision
 	var restrictedSuccessors []MilestoneDecision
@@ -554,7 +620,7 @@ func AssessMilestone(m MilestoneManifest, in MilestoneInputs) (out MilestoneAsse
 	}
 	if historicalOK {
 		for _, d := range accepted {
-			out.History = append(out.History, MilestoneHistory{Manifest: digest, Decision: d.Pointer})
+			out.History = append(out.History, MilestoneHistory{Manifest: digest, Decision: d.Pointer, Unchecked: unchecked})
 		}
 	}
 	if len(out.History) > 0 {
@@ -622,7 +688,7 @@ func AssessMilestone(m MilestoneManifest, in MilestoneInputs) (out MilestoneAsse
 	}
 	if len(out.Blockers) > 0 {
 		out.State = "blocked"
-	} else if len(out.Unknowns) == 0 && len(out.History) > 0 {
+	} else if len(out.Unknowns) == 0 && len(out.History) > 0 && !unchecked {
 		out.State = "supported"
 	}
 	return out

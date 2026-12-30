@@ -54,32 +54,48 @@ func ReadReceipt(t *tree.Tree, sel Receipt, src Sources) domain.MilestoneAssessm
 		raw, err := src.ReadAt(p)
 		return raw, err == nil && domain.ContentDigest(raw) == p.Digest
 	}
+	var lost []string // the files that cannot be read now
+	in := sel.Current
+	var m domain.MilestoneManifest
 	raw, ok := exactly(sel.Manifest)
 	if !ok {
-		return held("receipt-unavailable")
-	}
-	var m domain.MilestoneManifest
-	if payload(raw, &m) != nil {
+		lost = append(lost, "receipt-unavailable")
+		// It is looked for as the receipt of what is asked about.
+		m.Milestone, m.Contract = in.CurrentMilestone, in.CurrentContract
+		m.Authority.Repository = m.Contract.Repository
+	} else if payload(raw, &m) != nil {
 		return held("receipt-payload")
-	}
-	if canonical, err := m.Canonical(); err != nil || !bytes.Equal(raw, canonical) || sel.Manifest.Repository != m.Contract.Repository {
+	} else if canonical, err := m.Canonical(); err != nil || !bytes.Equal(raw, canonical) {
 		return held("receipt-canonical")
 	}
-	authority, paths, err := src.Contract(m.Contract)
-	contract, ok := exactly(m.Contract)
+	if sel.Manifest.Repository != m.Contract.Repository {
+		return held("receipt-canonical")
+	}
 	sc, bad := scopeOf(t)
-	if err != nil || !ok || bad != nil {
+	if bad != nil {
 		return held("contract-unavailable")
 	}
-	p := &plan{}
-	r, ok := parse(p, sc, path.Base(path.Dir(path.Dir(m.Contract.Path))), m.Contract.Path, string(contract), paths)
-	if !ok {
-		return held("contract-unavailable")
+	authority, paths, err := src.Contract(m.Contract)
+	if err != nil {
+		authority = m.Authority
 	}
-	in := sel.Current
+	if len(lost) > 0 {
+		m.Authority = authority
+	}
+	contract, ok := exactly(m.Contract)
+	p, r, defined := &plan{}, record{}, m.Milestone
+	if err != nil || !ok {
+		lost = append(lost, "contract-unavailable")
+	} else if r, ok = parse(p, sc, path.Base(path.Dir(path.Dir(m.Contract.Path))), m.Contract.Path, string(contract), paths); !ok {
+		return held("contract-unavailable")
+	} else if !slices.Contains(r.evidence, sel.Manifest.Path) {
+		return held("receipt-not-in-coverage")
+	} else {
+		defined = r.ref()
+	}
 	in.Owner, in.Registry = *sc.owner, sc.reg
 	in.ContractProtected, in.AuthorityProtected = src.Protected(m.Contract), src.Protected(authority)
-	in.Definition = domain.MilestoneDefinition{Milestone: r.ref(), Source: m.Contract, Authority: authority, Contributors: r.contributes,
+	in.Definition = domain.MilestoneDefinition{Milestone: defined, Source: m.Contract, Authority: authority, Contributors: r.contributes,
 		CoverageKnown: len(p.unknown) == 0, CriterionContributors: map[string][]string{}}
 	for _, q := range r.requires {
 		in.Definition.Prerequisites = append(in.Definition.Prerequisites, pin(q))
@@ -88,20 +104,22 @@ func ReadReceipt(t *tree.Tree, sel Receipt, src Sources) domain.MilestoneAssessm
 		in.Definition.Criteria = append(in.Definition.Criteria, c.id)
 		in.Definition.CriterionContributors[c.id] = c.contributors
 	}
-	raw, ok = exactly(authority)
-	if !ok {
-		return held("authority-unavailable")
-	}
 	in.Policy = domain.MilestoneAuthority{}
-	if payload(raw, &in.Policy) != nil {
+	if raw, ok = exactly(authority); !ok {
+		lost = append(lost, "authority-unavailable")
+		// Nobody can say who may decide, so everybody known is heard and nothing they say is proof.
+		in.Policy = domain.MilestoneAuthority{Schema: domain.MilestoneAuthoritySchema, Milestone: m.Milestone, DecisionIssue: sel.DecisionIssue, SeparateAcceptor: true}
+		if t.Config != nil {
+			for name := range t.Config.Humans {
+				in.Policy.Humans = append(in.Policy.Humans, "human:"+name)
+			}
+		}
+	} else if payload(raw, &in.Policy) != nil {
 		return held("authority-payload")
 	}
 	in.Policy.Source = authority
 	if sel.DecisionIssue != in.Policy.DecisionIssue {
 		return held("authority-decision-issue")
-	}
-	if !slices.Contains(r.evidence, sel.Manifest.Path) {
-		return held("receipt-not-in-coverage")
 	}
 	in.Briefs, in.Prerequisites, in.Evidence = nil, nil, nil
 	for _, c := range m.Contributors {
@@ -122,6 +140,9 @@ func ReadReceipt(t *tree.Tree, sel Receipt, src Sources) domain.MilestoneAssessm
 		in.Evidence = append(in.Evidence, o)
 	}
 	in.Decisions, in.DecisionsComplete = decisions(t, m, in.Policy, src)
+	if len(lost) > 0 {
+		return domain.RecordedMilestone(m, sel.Manifest.Digest, in, lost...)
+	}
 	return domain.AssessMilestone(m, in)
 }
 
@@ -196,6 +217,9 @@ func Accepted(a domain.MilestoneAssessment) (Acceptance, bool) {
 		out.State = streamview.AcceptanceOutstanding
 	}
 	for _, h := range a.History {
+		if h.Unchecked {
+			continue
+		}
 		if h.Revoked {
 			out.State = "revoked"
 			break

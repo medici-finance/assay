@@ -489,7 +489,7 @@ func TestMilestoneRevocation(t *testing.T) {
 			change(f)
 			a := f.run(t)
 			msNotSupported(t, a)
-			if len(a.History) != 1 || a.History[0].Revoked || len(a.Unknowns) == 0 {
+			if len(a.History) != 1 || a.History[0].Revoked || a.History[0].Unchecked || len(a.Unknowns) == 0 {
 				t.Fatalf("history/current conflated: %+v", a)
 			}
 		})
@@ -525,7 +525,7 @@ func TestMilestoneRevocation(t *testing.T) {
 			c.change(f)
 			a := f.run(t)
 			msReason(t, a, c.code)
-			if len(a.History) != 1 || a.History[0].Decision != ptr || a.History[0].Manifest != baseline.History[0].Manifest || a.AcceptanceOutstanding {
+			if len(a.History) != 1 || a.History[0].Decision != ptr || a.History[0].Manifest != baseline.History[0].Manifest || !a.History[0].Unchecked || a.AcceptanceOutstanding {
 				t.Fatalf("the acceptance is gone from the history: %+v", a)
 			}
 			if said, ok := Accepted(a); ok {
@@ -533,6 +533,68 @@ func TestMilestoneRevocation(t *testing.T) {
 			}
 		})
 	}
+	// What was seen and speaks against the receipt or the person leaves no history, whatever else is gone.
+	outsider := func(f *msFixture) { f.decision(170, "accept", nil, msOther) }
+	noContract := func(f *msFixture) { f.s.missing[f.m.Contract] = true }
+	noManifest := func(f *msFixture) { f.s.missing[f.req.Manifest] = true }
+	for name, change := range map[string]func(*msFixture){
+		"outsider-no-manifest":    func(f *msFixture) { outsider(f); noManifest(f) },
+		"outsider-no-contract":    func(f *msFixture) { outsider(f); noContract(f) },
+		"outsider-no-contributor": func(f *msFixture) { outsider(f); f.s.briefs = nil },
+		"unmerged-no-manifest":    func(f *msFixture) { noManifest(f); f.s.protected[f.m.Authority] = domain.Missing },
+		"unmerged-no-contract":    func(f *msFixture) { noContract(f); f.s.protected[f.m.Contract] = domain.Missing },
+		"failed-no-contract": func(f *msFixture) {
+			f.m.Criteria[0].Result = "fail"
+			f.publish()
+			f.decision(170, "accept", nil, msDriver)
+			noContract(f)
+		},
+		"contributor-no-contract": func(f *msFixture) {
+			noContract(f)
+			for i := range f.s.briefs {
+				f.s.briefs[i].Claims[0].Delegation = []string{"human:driver"}
+				f.s.briefs[i].Selector = msSelector(f.s.briefs[i].Claims)
+			}
+		},
+		"other-policy-no-manifest": func(f *msFixture) {
+			b := []byte(strings.Replace(string(f.s.raw[f.m.Authority]), "m-01@1", "m-02@1", 1))
+			f.s.authority = msPointer("evidence/other.json", b)
+			f.s.raw[f.s.authority], f.s.protected[f.s.authority] = b, domain.Present
+			noManifest(f)
+		},
+		"other-receipt-asked":        func(f *msFixture) { noManifest(f); f.req.Manifest.Digest = domain.ContentDigest([]byte("x")) },
+		"other-version-no-manifest":  func(f *msFixture) { noManifest(f); f.req.Current.CurrentMilestone = "example:widgets:build:m-01@2" },
+		"prerequisite-never-had":     func(f *msFixture) { f.s.prerequisites[0].Historical = false },
+		"prerequisite-other-receipt": func(f *msFixture) { f.s.prerequisites[0].Receipt.Manifest = domain.ContentDigest([]byte("x")) },
+		"proof-of-another": func(f *msFixture) {
+			f.s.briefs = f.s.briefs[1:] // the first is unseen, and the second criterion is the second's to prove
+			f.m.Criteria[1].Provenance, f.m.Criteria[1].Evidence = f.m.Criteria[0].Provenance, f.m.Criteria[0].Evidence
+			f.publish()
+			f.decision(170, "accept", nil, msDriver)
+		},
+	} {
+		t.Run("none-"+name, func(t *testing.T) {
+			f := msSetup(t)
+			change(f)
+			a := f.run(t)
+			msNotSupported(t, a)
+			if len(a.History) != 0 {
+				t.Fatalf("an acceptance that never held is in the history: %+v", a)
+			}
+		})
+	}
+	t.Run("unchecked-revoked", func(t *testing.T) {
+		f := msSetup(t)
+		f.decision(171, "revoke", &ptr, msDriver)
+		f.s.missing[f.m.Authority] = true
+		a := f.run(t)
+		if len(a.History) != 1 || !a.History[0].Revoked || !a.History[0].Unchecked || a.State != "blocked" {
+			t.Fatalf("the revocation is gone: %+v", a)
+		}
+		if said, ok := Accepted(a); ok {
+			t.Fatalf("nobody could say who may revoke, yet %+v", said)
+		}
+	})
 	for _, disposition := range []string{"revoke", "accept", "supersede"} {
 		t.Run("unauthorized-"+disposition, func(t *testing.T) {
 			f := msSetup(t)
@@ -617,7 +679,7 @@ func TestMilestoneRevocation(t *testing.T) {
 		in.ContractProtected = domain.CouldNotCheck
 		in.AuthorityProtected = domain.CouldNotCheck
 		in.Evidence = nil
-		want := []string{"acceptance-outstanding", "authority-protected-source-unknown", "contract-protected-source-unknown", "evidence-unavailable"}
+		want := []string{"authority-protected-source-unknown", "contract-protected-source-unknown", "evidence-unavailable"}
 		for i := 0; i < 16; i++ {
 			a := domain.AssessMilestone(f.m, in)
 			if !reflect.DeepEqual(a.Unknowns, want) {
