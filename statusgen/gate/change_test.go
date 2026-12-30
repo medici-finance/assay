@@ -1141,7 +1141,16 @@ func TestWhoWroteARewrittenCheck(t *testing.T) {
 		"a merge that wrote something else":   {merged([]string{file, "docs/x.md"}, []string{"docs/x.md"}, own), ""},
 		"a merge of which nobody can tell":    {merged([]string{file}, nil, errors.New("an object is missing")), "own-approval"},
 		"nobody knows what the merge brought": {merged(nil, []string{file}, own), "own-approval"},
-		"nor that, and it wrote nothing":      {merged(nil, nil, nil), ""},
+		"a commit of another on the approver's pull request": {func(w *world, by fact.Actor) {
+			c := w.push(writer, file)
+			w.Forge.Commits[c.Hash].Changes = tree.Read(tree.Change{Number: 61, Opener: by})
+		}, "own-approval"},
+		"a merge that is still open": {func(w *world, by fact.Actor) {
+			head := w.Git.Head
+			merged([]string{}, []string{file}, own)(w, by)
+			w.Git.Head = head
+		}, "own-approval"},
+		"nor that, and it wrote nothing": {merged(nil, nil, nil), ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w, b, _ := rewritten()

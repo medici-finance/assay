@@ -200,9 +200,6 @@ func (t *Tree) joining() func(merge string) joint {
 					case one == was && is == other, other == was && is == one:
 						if is.isTree() {
 							for _, e := range at {
-								if !e.isTree() {
-									e.id = ""
-								}
 								level = append(level, hex.EncodeToString([]byte(e.id)))
 							}
 						}
@@ -254,7 +251,7 @@ func (e treeEntry) written() bool {
 		return r
 	}, e.name))
 	rest, ok := strings.CutPrefix(name, ".git")
-	return name != "" && name != "." && name != ".." && !strings.HasPrefix(name, "git~") && (!ok || rest != "" && !strings.ContainsAny(rest[:1], " .:\\"))
+	return name != "." && name != ".." && !strings.HasPrefix(name, "git~") && (!ok || rest != "" && !strings.ContainsAny(rest[:1], " .:\\"))
 }
 
 // emptyTrees are the ids of a folder with nothing in it, which git leaves out.
