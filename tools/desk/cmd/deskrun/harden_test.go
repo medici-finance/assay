@@ -62,7 +62,7 @@ func TestLogCustodyClosed(t *testing.T) {
 	plantFixtureRoster(t, home)
 	s := newGLRunStub(t)
 	plantGitlabCustody(t, s.srv.URL, "verifier", "desk", "worker")
-	fr := deskkit.ForgeRepo{Owner: "example-org", Name: "ledger"}
+	fr := deskkit.ForgeRepo{Owner: "example-org", Name: "lambda"}
 	for _, role := range []string{"verifier", "desk", deskkit.ReleaseRunnerRole, ""} {
 		fg, _, err := logForgeFn(fr, role)
 		if err == nil || fg != nil || deskkit.ExitCodeOf(err) != deskkit.ExitRefused {
