@@ -39,7 +39,7 @@ W=WORLD; name=$(basename "$0"); [ "$1" = --version ] && { echo "$name releaseTag
 [ "$name $1" = "cellctl check" ] || echo "$name-REL $*" >> $W/log
 fail=$(cat $W/fail 2>/dev/null); case "$name $*" in "${fail:-none}"*) rm $W/fail; echo "planted: ${FAILS:-broken off}" >&2; exit 1 ;; esac
 case "$name $1" in
-"cellctl up") touch $W/running ;;
+"cellctl up") touch $W/running; echo "$DESK_TOOLS_BIN" > $W/tools-of-up ;;
 "cellctl down") rm -f $W/running ;;
 "cellctl set") sed -i.bak "/^${3%%=*}=/d" $W/cells/acme/cell.env; echo "$3" >> $W/cells/acme/cell.env ;;
 "upgrade-assay --root") [ -f $W/release ] || { echo "no release" >&2; exit 2; }
@@ -429,6 +429,15 @@ func TestUpgradePluginPinnedOrRefused(t *testing.T) {
 	}
 }
 
+// startedOld: the old desks run, and know where their tools are, also when only the shell of the
+// person said it.
+func (w *upgradeWorld) startedOld() {
+	w.t.Helper()
+	if !exists(filepath.Join(w.dir, "running")) || strings.TrimSpace(w.read("tools-of-up")) != filepath.Join(w.dir, "old") {
+		w.t.Errorf("started with DESK_TOOLS_BIN=%q", w.read("tools-of-up"))
+	}
+}
+
 func (w *upgradeWorld) other() {
 	w.write("cells/other/cell.env", "CELL_KIND=house\n")
 	w.args = []string{"acme"}
@@ -611,6 +620,7 @@ func TestUpgradeRequestClosed(t *testing.T) {
 	if w.main(".assay-versions") != "assay v1.0.0" || releaseOf("cellctl") != "v1.0.0" || exists(toolsDir) {
 		t.Error("the old version is not whole")
 	}
+	w.startedOld()
 	w.close = false
 	if err := w.types("y\n", false); err != nil {
 		t.Fatal(err)
@@ -678,6 +688,23 @@ func TestUpgradeBack(t *testing.T) {
 		if !strings.HasSuffix(w.steps(), "cellctl-v1.0.0 up") {
 			t.Errorf("steps:\n%s", w.steps())
 		}
+		w.startedOld()
+	})
+	t.Run("another one's pin stays", func(t *testing.T) {
+		w := newUpgradeWorld(t, "gitlab")
+		w.write("app/.assay-versions", "assay v2.0.0\n")
+		w.write("app/docs/streams/one/records/brief-01/import.jsonl", "{}\n")
+		w.commit("Somebody pins the new release")
+		if err := w.types("y\n", false); err != nil {
+			t.Fatal(err)
+		}
+		if err := w.types("y\n", true); err != nil {
+			t.Fatal(err, "\n", w.said)
+		}
+		if len(w.gl.Changes) != 0 || strings.Contains(w.said, "you merge it") || !strings.Contains(w.said, "still pins v2.0.0") {
+			t.Errorf("%d requests; said:\n%s", len(w.gl.Changes), w.said)
+		}
+		w.startedOld()
 	})
 	t.Run("before the merge", func(t *testing.T) {
 		w := newUpgradeWorld(t, "gitlab")

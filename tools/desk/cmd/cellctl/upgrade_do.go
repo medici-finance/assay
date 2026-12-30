@@ -50,6 +50,9 @@ func (u *upgrade) child(dir string, args ...string) (string, error) {
 	if u.st.Config != "" {
 		cmd.Env = append(cmd.Env, "CLAUDE_CONFIG_DIR="+u.st.Config)
 	}
+	if dir == u.st.Old { // the person's profile may be what named this folder to the desks
+		cmd.Env = append(cmd.Env, "DESK_TOOLS_BIN="+dir)
+	}
 	out, err := cmd.CombinedOutput()
 	return string(out), err
 }
@@ -704,8 +707,10 @@ func (u *upgrade) goBack() error {
 		}
 	}
 	if !u.st.Back {
-		say("Assay %s -> %s. I put back the tools, the plugin and the settings of before. When the request is merged already, I open one that takes it back, and you merge it.", u.st.To, orWord(u.st.From, "the version before"))
-		say("Results that the desks recorded since then are not in the old form; they stay in the history of the repository.")
+		say("Assay %s -> %s. I put back the tools, the plugin and the settings of before.", u.st.To, orWord(u.st.From, "the version before"))
+		if len(u.st.Changes) > 0 {
+			say("If the request of the upgrade is merged already, I open one that takes it back, and you merge it. What the desks recorded in the briefs since that merge, such as results of checks, goes with it, because %s cannot read it: those checks have to run again.", orWord(u.st.From, "the old version"))
+		}
 		if !u.yes() {
 			return plain("Nothing was changed.")
 		}
@@ -773,7 +778,10 @@ func (u *upgrade) goBack() error {
 	if err := u.startOld(); err != nil {
 		return err
 	}
-	say("\nAssay %s is running again.", orWord(u.st.From, "as before"))
+	say("\nAssay %s is back, and its desks are starting. To look at them: cellctl up %s", orWord(u.st.From, "as before"), u.c.Name)
+	if strings.Contains(string(u.pins), "assay "+u.st.To+"\n") {
+		say("The main branch of %s still pins %s, because it was not this upgrade that changed it. As long as it does, `cellctl upgrade` goes there again.", u.slug(), u.st.To)
+	}
 	return errors.Join(os.Remove(u.statePath()), os.RemoveAll(u.lastPath()), u.sweep())
 }
 
