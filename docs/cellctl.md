@@ -474,6 +474,11 @@ prints the planned map on a `[dry-run] verify roots:` line. The trees share the 
 database, so the refresh before each pass is what keeps them current: a window without a cadence
 gets the boot refresh only.
 
+If a tree's folder is gone from disk while git still has the worktree on record, `desk` makes it
+again: when the lock on it is the one `cellctl` wrote for this cell, or there is no lock. It is
+refused, and git's record left as it is, when the tree is locked for any other reason, and when it
+was at a commit that `origin/main` does not contain.
+
 ---
 
 ## Peer cells — `--kind peer`
@@ -1047,6 +1052,13 @@ passed the scratch sweep, or has failed. `--lease-wait` (default 2m) bounds how 
 for one role; a window that never takes its lease is a `failed` row. On an existing cockpit
 session `up` adds only the missing windows. A cell with a `deskd` window or a configured comms
 window starts those first, as before.
+
+A launch that ends before its role child starts leaves its last error line in
+`<cell>/run/cadence/<role>/launch-error.json` (mode 0600), and `up` shows that line in the role's
+row at once, since the window it was printed in is gone. It is the one message the launch exited
+with, not a copy of the window: what looks like a credential, and control sequences, are taken out, and it is cut at
+600 bytes. `up` removes an older record before it opens a window. A window that was killed leaves
+no line, and its row says only what the lease shows.
 
 It ends with one table, one row per targeted role: `up`, `already-up`, `reconciled+up`, `scheduled` or `failed`
 (with the first line of the error, verbatim). `scheduled` is a cadenced role that took its lease and is

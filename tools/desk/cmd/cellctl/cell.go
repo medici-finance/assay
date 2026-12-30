@@ -431,6 +431,10 @@ type Cell struct {
 	pendingSurfaces map[string]surfaceReceipt
 	Cadence         *cadenceOptions
 	cadenceLease    *cellcadence.Lease
+	// roleChildStarted says that this launch started a role child, so its exit is the child's
+	// story and not a launch that died (launch_death.go).
+	roleChildStarted bool
+	launchDeathNoted bool
 	// sessionRoots are a house verify-desk window's per-session stream-root trees, refreshed
 	// before every cadence pass (sessionroots.go).
 	sessionRoots []sessionRoot

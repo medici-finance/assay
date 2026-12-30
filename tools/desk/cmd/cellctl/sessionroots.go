@@ -37,6 +37,9 @@ const (
 // empty when the entry is not a git checkout and DESK_ROOTS keeps its shared path.
 type sessionRoot struct {
 	Name, Src, WT string
+	// LockReason is the reason cellctl locks WT with. It names the cell, and is how a lock is
+	// known for cellctl's own.
+	LockReason string
 	// Wire gives the tree at WT the verifier App's worktree-scoped identity, origin transport
 	// and credential helper. It is required: a tree no one wired is never used.
 	Wire func(wt string) error
@@ -124,7 +127,7 @@ func joinSessionRoots(rs []sessionRoot) string {
 func (c *Cell) prepareSessionRoots(roots string) string {
 	var rs []sessionRoot
 	for _, e := range rootEntries(roots) {
-		r := sessionRoot{Name: e[0], Src: e[1], Wire: c.wireSessionRoot}
+		r := sessionRoot{Name: e[0], Src: e[1], LockReason: "cellctl " + c.Name + "/" + verifyRootsRole + " session root", Wire: c.wireSessionRoot}
 		if !isRootCheckout(r.Src) {
 			fmt.Fprintf(os.Stderr, "[roots] %s: %s is not a git checkout — DESK_ROOTS keeps the shared path\n", r.Name, r.Src)
 			rs = append(rs, r)
@@ -135,14 +138,66 @@ func (c *Cell) prepareSessionRoots(roots string) string {
 		if err != nil {
 			die("desk: verify root %s: %v. Fix it, or set %s=1 in cell.env to read the shared checkouts", r.Name, err, verifyRootsOptOut)
 		}
-		// Locked so a prune never takes it from under the window; a re-lock on reboot refuses
-		// quietly, which is the same state.
-		_ = exec.Command("git", "-C", r.Src, "worktree", "lock", "--reason", "cellctl "+c.Name+"/"+verifyRootsRole+" session root", r.WT).Run()
+		r.lock()
 		fmt.Printf("[roots] %s: session tree %s @ %s (origin/main, locked)\n", r.Name, r.WT, short8(sha))
 		rs = append(rs, r)
 	}
 	c.sessionRoots = rs
 	return joinSessionRoots(rs)
+}
+
+// lock keeps a prune from taking the tree from under the window. A tree that is locked already
+// refuses quietly, which is the same state.
+func (r sessionRoot) lock() {
+	_ = exec.Command("git", "-C", r.Src, "worktree", "lock", "--reason", r.LockReason, r.WT).Run()
+}
+
+// lostTree decides what `git worktree add` needs for a tree whose folder is missing: nothing when
+// git does not know it, else the force that replaces git's record of it. The record is replaced
+// only when nobody loses by it: a tree locked for any reason but cellctl's own for this cell is
+// refused, and so is one whose HEAD origin/main (sha) does not contain, as a tree that is still
+// there would be.
+func (r sessionRoot) lostTree(sha string) ([]string, error) {
+	out, err := exec.Command("git", "-C", r.Src, "worktree", "list", "--porcelain").Output()
+	if err != nil {
+		return nil, fmt.Errorf("cannot list the worktrees of %s: %v", r.Src, err)
+	}
+	// git records the path with its links resolved; the folder itself is missing.
+	at := r.WT
+	if dir, err := filepath.EvalSymlinks(filepath.Dir(r.WT)); err == nil {
+		at = filepath.Join(dir, filepath.Base(r.WT))
+	}
+	for _, entry := range strings.Split(string(out), "\n\n") {
+		lines := strings.Split(entry, "\n")
+		if p := strings.TrimPrefix(lines[0], "worktree "); p != r.WT && p != at {
+			continue
+		}
+		head, locked, reason := "", false, ""
+		for _, l := range lines[1:] {
+			key, value, _ := strings.Cut(l, " ")
+			switch key {
+			case "HEAD":
+				head = value
+			case "locked":
+				locked, reason = true, value
+			}
+		}
+		if locked && (r.LockReason == "" || reason != r.LockReason) {
+			return nil, fmt.Errorf("%s is missing, and git holds it locked for another reason (%q) — left as is", r.WT, reason)
+		}
+		repo, err := gitcore.Open(r.Src)
+		if err != nil {
+			return nil, fmt.Errorf("cannot open %s: %v", r.Src, err)
+		}
+		if ok, err := repo.IsAncestor(head, sha); err != nil || !ok {
+			return nil, fmt.Errorf("%s is missing and was at %s, which origin/main does not contain — left as is", r.WT, short8(head))
+		}
+		if locked {
+			return []string{"--force", "--force"}, nil // git asks for two to replace a locked one
+		}
+		return []string{"--force"}, nil
+	}
+	return nil, nil
 }
 
 // refreshSessionRootsPass moves every per-session tree to the root's freshly fetched
@@ -169,7 +224,8 @@ func isRootCheckout(p string) bool {
 // refreshSessionRoot fetches the root's main into its remote-tracking ref (an explicit refspec,
 // so a narrowed fetch configuration cannot leave the ref behind), then creates the detached tree
 // at it or moves the existing one. An existing tree is moved only when that loses nothing: a
-// tree with tracked changes, or a HEAD that is not an ancestor of origin/main, is refused.
+// tree with tracked changes, or a HEAD that is not an ancestor of origin/main, is refused. A tree
+// that is gone from disk while git still has it is made again on the same terms (lostTree).
 func refreshSessionRoot(r sessionRoot) (string, error) {
 	fetch := exec.Command("git", "-C", r.Src, "fetch", "--no-tags", "--quiet", "origin", "+refs/heads/main:refs/remotes/origin/main")
 	fetch.Stderr = os.Stderr
@@ -181,14 +237,22 @@ func refreshSessionRoot(r sessionRoot) (string, error) {
 	if err != nil || sha == "" {
 		return "", fmt.Errorf("%s has no refs/remotes/origin/main after the fetch", r.Src)
 	}
-	if _, err := os.Stat(r.WT); errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Lstat(r.WT); errors.Is(err, os.ErrNotExist) {
 		if err := os.MkdirAll(filepath.Dir(r.WT), 0o755); err != nil {
 			return "", err
 		}
-		add := exec.Command("git", "-C", r.Src, "worktree", "add", "--quiet", "--detach", r.WT, sha)
-		if out, err := add.CombinedOutput(); err != nil {
+		force, err := r.lostTree(sha)
+		if err != nil {
+			return "", err
+		}
+		args := append([]string{"-C", r.Src, "worktree", "add", "--quiet", "--detach"}, force...)
+		if out, err := exec.Command("git", append(args, r.WT, sha)...).CombinedOutput(); err != nil {
 			return "", fmt.Errorf("could not create %s: %v: %s", r.WT, err, strings.TrimSpace(string(out)))
 		}
+		if len(force) > 0 {
+			fmt.Printf("[roots] %s: %s was gone from disk; made again\n", r.Name, r.WT)
+		}
+		r.lock()
 		if err := r.wire(); err != nil {
 			return "", err
 		}
