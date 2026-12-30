@@ -31,7 +31,7 @@ var (
 // child runs one of the cell's own commands and returns what it said.
 func (u *upgrade) child(dir string, args ...string) (string, error) {
 	cmd := exec.Command(filepath.Join(dir, "cellctl"), args...) // without a terminal, so `up` does not attach
-	for _, kv := range os.Environ() { // what this program filled in for itself must be in cell.env by now
+	for _, kv := range os.Environ() {                           // what this program filled in for itself must be in cell.env by now
 		switch k, _, _ := strings.Cut(kv, "="); k {
 		case "CELL_ROOTS", "DESK_TOOLS_BIN", "PATH", "CELLS_ROOT", "CLAUDE_CONFIG_DIR":
 		default:
@@ -137,9 +137,12 @@ func copySettings(from, to string) error {
 func (u *upgrade) requestText() string {
 	text := "Moves this repository to Assay " + u.st.To + ": the pins in `" + deskkit.AssayVersionsFile + "` and what goes with them.\n\n" +
 		"`cellctl upgrade` made this change. It waits for the merge and then goes on by itself.\n"
+	if u.approves > 0 && u.c.Forge != "gitlab" {
+		text += fmt.Sprintf("\nPlease use \"Create a merge commit\": that also approves the checks of %d briefs that were changed after the work. After a squash each of them needs an approval of its own.\n", u.approves)
+	}
 	if u.convert {
 		text += "\nThe second commit moves the checks and results of the briefs from tables into records. No check is changed. " +
-			"Please merge it with a merge commit, not squashed. `statusgen --lint` stays red on this request with the finding `gate-conversion`: only a person can let a conversion through, and the merge does it.\n"
+			"`statusgen --lint` stays red on this request with the finding `gate-conversion`: only a person can let a conversion through, and the merge does it.\n"
 	}
 	return text
 }
@@ -192,7 +195,11 @@ func (u *upgrade) request(commit, title, body string) (bool, error) {
 	if err := u.save(); err != nil {
 		return false, err
 	}
-	say("\nMerge this: %s\nI'm waiting and go on by myself.", u.st.URL)
+	say("\nMerge this: %s", u.st.URL)
+	if u.convert && u.blocked != "" {
+		say("One check stays red, because only a person may let the conversion of the briefs through. For this merge switch off \"Pipelines must succeed\" at %s, and on again after it.", u.blocked)
+	}
+	say("I'm waiting and go on by myself.")
 	silent := false
 	for n := 1; ; n++ {
 		time.Sleep(upgradePoll)
@@ -250,7 +257,7 @@ func (u *upgrade) push(commit, branch string) error {
 			return nil
 		}
 		if _, err := gitOut(u.c.Repo, "merge-base", "--is-ancestor", seen, commit); err != nil {
-			out, err := sh(u.c.Repo, "git", append(u.identity(u.c.Repo), "commit-tree", commit+"^{tree}", "-p", seen, "-p", commit, "-m", "Bring the request up to date with main")...)
+			out, err := sh(u.c.Repo, "git", append(u.identity(u.c.Repo), "commit-tree", commit+"^{tree}", "-p", commit, "-p", seen, "-m", "Bring the request up to date with main")...)
 			if err != nil {
 				return err
 			}

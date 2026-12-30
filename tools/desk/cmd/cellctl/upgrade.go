@@ -56,6 +56,8 @@ type upgrade struct {
 	pinned          string // the release that main pins, "" for none or a mix
 	pins            []byte // main's pin file
 	convert         bool   // main keeps briefs in tables
+	approves        int    // of these, those whose changed checks a merge commit on GitHub approves
+	blocked         string // where GitLab is told not to merge while a check is red
 	settings        [][2]string
 	roster          string // the new text of the roster file, "" when it stays
 	models          string // to be named as strong, "" when somebody did

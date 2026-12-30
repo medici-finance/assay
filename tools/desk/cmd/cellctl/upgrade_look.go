@@ -73,7 +73,7 @@ func (u *upgrade) readMain() error {
 
 var streamFile = regexp.MustCompile(`^docs/streams/(?:_archive/|archive/)?([^/]+)/(README\.md|records/|brief-)`)
 
-// inTables: some stream has briefs and no records.
+// inTables: some stream has briefs and no records, so it may still keep a table. The conversion knows.
 func inTables(files []string) bool {
 	briefs, records := map[string]bool{}, map[string]bool{}
 	for _, f := range files {
@@ -402,19 +402,14 @@ func (u *upgrade) lookGitLab() {
 	}
 	var p struct {
 		Web      string `json:"web_url"`
-		Merge    string `json:"merge_method"`
-		Squash   string `json:"squash_option"`
 		Pipeline bool   `json:"only_allow_merge_if_pipeline_succeeds"`
 	}
 	if err := json.Unmarshal(raw, &p); err != nil {
 		u.need("GitLab answered something else than the project %s: %v", slug, err)
 		return
 	}
-	if p.Merge == "ff" && (p.Squash != "always" || u.convert) {
-		u.need("The project merges without a merge commit, so nobody can see later what was merged and by whom. Open %s/-/settings/merge_requests, choose \"Merge commit\" under Merge method and save.", p.Web)
-	}
-	if p.Pipeline && u.convert {
-		u.need("The one check `statusgen --lint` is red on this request, because only a person may let the conversion through, and the project does not merge while a check is red. Open %s/-/settings/merge_requests, switch off \"Pipelines must succeed\" and save. Switch it on again after the merge.", p.Web)
+	if p.Pipeline {
+		u.blocked = p.Web + "/-/settings/merge_requests"
 	}
 	tokens, _ := filepath.Glob(filepath.Join(u.c.Env.Get("GITLAB_TOKEN_STORE"), "gitlab-*.token"))
 	for _, t := range tokens {
@@ -486,9 +481,14 @@ func (u *upgrade) build() (string, error) {
 			u.need("The briefs could not be turned into records. %s", ending(err.Error(), 12))
 			return "", nil
 		}
+		before, _ := gitOut(wt, "rev-parse", "HEAD")
 		if err := u.commit(wt, "Keep the briefs' checks and results as records"); err != nil {
 			return "", err
 		}
+		after, _ := gitOut(wt, "rev-parse", "HEAD")
+		u.convert = before != after
+		approved, _ := gitOut(wt, "grep", "--cached", "-l", `"kind":"approval"`, "--", ":(glob)docs/streams/**/records/*/import.jsonl")
+		u.approves = len(strings.Fields(approved))
 	}
 	head, err := gitOut(wt, "rev-parse", "HEAD")
 	if err != nil || head == u.main {
