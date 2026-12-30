@@ -570,8 +570,12 @@ after the ready flip:
                  a read that fails, or a base-branch rule the read sees but does not
                  evaluate (conversation resolution, signed commits, a merge queue ...)
                  reverts the same way and the comment names it, its marker recording the
-                 cause; all met, with no such rule, leaves it ready with a could-not-check
-                 comment and notice. A mergeable verdict of UNKNOWN is re-read within the
+                 cause; all met, with no such rule, leaves it ready. When the base branch's
+                 list of who may push is read and this App is not on it, that explains
+                 BLOCKED: a notice says so and nothing is posted. When the list cannot be
+                 read, one short comment says what has passed; when it does not stop this
+                 App, the comment says that nothing explains BLOCKED. A mergeable verdict
+                 of UNKNOWN is re-read within the
                  same 30s bound; still UNKNOWN then, it is could-not-check and never a
                  recorded cause (#7096).
                  CLEAN, HAS_HOOKS, UNSTABLE and BEHIND leave it ready. Anything else at 30s, a draft included, leaves it ready with a

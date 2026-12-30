@@ -252,6 +252,9 @@ func prepareVerifierCrossRepo(root, repo, brief, model, tier, expectedTrackingRo
 	if _, err := verifierGit(trackingHome, "remote", "set-url", "origin", originURL); err != nil {
 		return Unverifiable("cannot set the admitted tracking origin on the verifier checkout", nil)
 	}
+	if err := setVerifierTrackingMain(trackingHome, trackingHead); err != nil {
+		return err
+	}
 	if err := checkoutVerifierTracking(trackingHome, trackingHead); err != nil {
 		return err
 	}

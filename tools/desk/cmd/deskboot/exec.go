@@ -18,6 +18,9 @@ import (
 // value, never a shell string.
 var execCommand = exec.Command
 
+// ownProgram finds the token helper beside this binary (deskkit.OwnProgram). A test replaces it.
+var ownProgram = deskkit.OwnProgram
+
 // lookPath is the seam for "is this tool on PATH". The shared-checkout refusal uses it to
 // decide whether to ALSO name `cellctl desk <cell> <role>` as a way out: naming a launcher
 // the operator does not have is noise, and omitting one they do have is a remediation left

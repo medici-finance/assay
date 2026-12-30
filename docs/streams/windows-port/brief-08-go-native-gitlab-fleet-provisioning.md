@@ -72,6 +72,189 @@ exec-tier-why: >-
   leaked fleet credential.
 version: 1
 id: e3b5f1aa-b73a-40e7-b011-179b99ea51cf
+files:
+    - tools/desk/cmd/
+holds:
+    - id: Q1
+      ask: Have you run the live setup against a real GitLab group yourself, dry run first? No agent can, and no run is on record.
+      why: 'live provisioning against a real GitLab group, dry run first | human, in their own identity | could-not-check. BLOCKED for any agent: this row needs a live GitLab group and live credentials. It is the human gate''s own row'
+      state: could-not-check
+      on-card: true
+      typed: true
+    - id: Q2
+      ask: May a fleet access token be made to last up to 365 days, when the specified lifetime is 7?
+      why: patExpiryDays upper bound = 365 @ tools/desk/cmd/deskfleet/provision.go:88 — the bash reference has no upper bound, and nothing in the repo derives this one. It probably mirrors the forge's own maximum PAT lifetime, but that is a claim about an external system that cannot be checked offline. It also leaves open whether a 365-day fleet credential should be possible at all when the spec's lifetime is 7 days.
+      state: open
+      on-card: true
+    - id: Q3
+      ask: The Windows code that protects the token files has never run on Windows. Do you accept sign-off without that?
+      why: 'The Windows halves are compiled but never executed. custody_windows.go (the protected-DACL create) and tools/desk/internal/deskkit/custodyverdict_windows.go (the Windows read-back classifier) are compiled by row 2, but no runnable row executes them on this host. Rows 7 and 8 exercise the unix halves. Row 17 as written does not require a Windows host, so the human gate could pass without ever observing the Windows create. Recommendation for the human gate: run row 17 on a Windows host, or have a Windows CI leg run the custody tests.'
+      state: open
+      on-card: true
+checks:
+  - id: "1"
+    class: host
+    run: cd tools/desk && go build ./cmd/deskfleet/ && go vet ./cmd/deskfleet/
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: host
+    run: cd tools/desk && GOOS=windows GOARCH=amd64 go build ./cmd/deskfleet/
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: '**It cross-compiles for Windows** (the whole point of the port):'
+  - id: "3"
+    class: host
+    tags: [mutation]
+    run: cd tools/desk && go test ./cmd/deskfleet/ -run 'TestFleetDryRunMakesNoNetworkCalls' -count=1 -timeout 120s
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: — **--dry-run makes ZERO network calls**; the test injects an HTTP transport that FAILS the test on any request
+  - id: "4"
+    class: host
+    run: cd tools/desk && go test ./cmd/deskfleet/ -run 'TestFleetDryRunEnumeratesRoleTable' -count=1 -timeout 120s
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      — **--dry-run enumerates all seven roles with their access levels and scopes**
+      the enumeration names all seven roles, and each role's access level and scope string matches the ported table exactly
+  - id: "5"
+    class: host
+    tags: [mutation]
+    run: cd tools/desk && go test ./cmd/deskfleet/ -run 'TestFleetRefusesWithoutAPIBase' -count=1 -timeout 120s
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      — **Refuses before any network contact with GITLAB_API_BASE unset**; the same failing transport is installed
+      a refusal naming the variable, and the transport was never reached
+  - id: "6"
+    class: host
+    tags: [mutation]
+    run: cd tools/desk && go test ./cmd/deskfleet/ -run '^TestFleetTokenNeverEscapes$' -count=1 -v -timeout 120s
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestFleetTokenNeverEscapes \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestFleetTokenNeverEscapes/full_run_with_project \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestFleetTokenNeverEscapes/partial_run \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestFleetTokenNeverEscapes/no_subprocess_is_ever_built \('}
+    text: '`cd tools/desk && go test ./cmd/deskfleet/ -run ''TestFleetTokenNeverEscapes'' -count=1 -timeout 120s` — **No credential reaches argv, the environment, a log, or an error**: run the full flow against a stub server returning a known sentinel token, capture stdout+stderr and every `exec` argv and env the process constructs, and assert the sentinel appears in NONE of them'
+    unmatched:
+      - 'Only inside the test, not in its output: the sentinel token appears in no output, argument or environment.'
+  - id: "7"
+    class: host
+    run: cd tools/desk && go test ./cmd/deskfleet/ -run 'TestFleetTokenFileCustody' -count=1 -timeout 120s
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      — **The token file is written under the ruled custody model and verified**
+      asserts the file is created restricted (not widened-then-tightened) and that the `deskkit` owner-only evaluation was called on it before the path was reported
+  - id: "8"
+    class: host
+    tags: [mutation]
+    run: cd tools/desk && go test ./cmd/deskfleet/ -run 'TestFleetRefusesOnCustodyFailure' -count=1 -timeout 120s
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: '— **NEGATIVE PATH — custody verification failure is not survivable**: with layer 1 bypassed (the file created with a permissive model in the fixture), the run must behave exactly as the ruling requires (refuse, or warn-and-continue) and must NOT report the credential as usable on a refusal'
+  - id: "9"
+    class: host
+    tags: [mutation]
+    run: cd tools/desk && go run ./cmd/muhar -j 0 -spec cmd/deskfleet/mutations.json > /tmp/wp08-r9.out; rc=$?; cat /tmp/wp08-r9.out; test "$rc" -eq 0 && grep -c -e '^ *CAUGHT *row 6 — the minted token is logged' -e '^ *CAUGHT *row 7 — the deskkit custody evaluation is skipped' -e '^ *CAUGHT *row 8 — a definite custody failure is treated as nil' /tmp/wp08-r9.out
+    expect:
+      - {kind: lines, op: contains, value: "3"}
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      — **Fail-first for rows 6, 7 and 8**: the committed mutation spec runs each row's property-removing mutation (log the token; skip the custody call; treat a custody error as nil) against the suite and reports whether the RED was observed
+      exit 0 and output is `3` (the harness is healthy and those three mutations each report CAUGHT); all three observed FAILING, pasted under `## Fail-first` in the PR body with the mutation each ran against
+  - id: "10"
+    class: host
+    tags: [flow]
+    run: cd tools/desk && go test ./cmd/deskfleet/ -run 'TestFleetWritesGitlabRoleTokenName' -count=1 -timeout 120s
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      — **Written name matches the read name**
+      the file for role `<r>` is `gitlab-<r>.token`, the exact name `desktoken --forge gitlab <role>` resolves
+  - id: "11"
+    class: host
+    run: cd tools/desk && go test ./cmd/deskfleet/ -run 'TestFleetPartialRun' -count=1 -timeout 120s
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      — **Partial-run behaviour per the ruling**: a stub that succeeds for the first N roles and fails for the next
+      the tool behaves as ruled, names every credential that exists and must be dealt with, collects rather than aborts on the settings steps, and exits non-zero
+  - id: "12"
+    class: host
+    tags: [mutation]
+    run: cd tools/desk && go test ./cmd/deskfleet/ -run '^TestFleetProtectedBranchNeverUnprotected$' -count=1 -v -timeout 120s
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestFleetProtectedBranchNeverUnprotected \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestFleetProtectedBranchNeverUnprotected/refused_POST_re-applies_the_previous_rule \('}
+      - {kind: stdout, op: regex, value: '(?m)^ +--- PASS: TestFleetProtectedBranchNeverUnprotected/refused_DELETE_leaves_the_rule_and_posts_nothing \('}
+    text: |-
+      `cd tools/desk && go test ./cmd/deskfleet/ -run 'TestFleetProtectedBranchNeverUnprotected' -count=1 -timeout 120s` — **`main` is never left unprotected across a failure**: a stub that refuses the POST half of a delete+post
+      the rule the tool read is re-applied, and the stub records `main` as protected at every observation point
+    unmatched:
+      - 'Only inside the test, not in its output: main recorded as protected at every point.'
+  - id: "13"
+    class: host
+    tags: [flow]
+    run: cd tools/desk && go test ./cmd/deskfleet/ -run 'TestLabelsForgeParity' -count=1 -timeout 120s
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      — **One label table, two forges**
+      the GitHub and GitLab backends are driven from the SAME table, and the test asserts the emitted set on each forge contains `review-request`, all six `raised-by:*` stamps, and the `authorization-needed`/`approval-needed` pair
+  - id: "14"
+    class: host
+    run: cd tools/desk && go test ./cmd/deskfleet/ -run 'TestLabelsIdempotent' -count=1 -timeout 120s
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      — **Label creation is idempotent**: a stub reporting the label already exists
+      a no-op, not an error, and the run still exits 0
+  - id: "15"
+    class: host
+    tags: [dereference]
+    run: d=$(mktemp -d) && sed -n "/^ROLE_TABLE=/,/^'\$/p" tools/fleet-gitlab-roles.sh | grep -E '^[a-z-]+:' | sort > "$d/sh" && (cd tools/desk && go build -o "$d/f" ./cmd/deskfleet) && "$d/f" provision --group example-group --prefix example --out-dir "$d/o" --dry-run > "$d/dry" 2>&1 && sed -nE 's/^\[dry-run\] would create service account .*\(role=([a-z-]+), access=([a-z]+) \(([0-9]+)\), scopes=([a-z_,]+)\)$/\1:\2:\3:\4/p' "$d/dry" | sort > "$d/go" && diff "$d/sh" "$d/go" && echo "equal=$(wc -l < "$d/go" | tr -d ' ')"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: ==, value: equal=7}
+    text: |-
+      **Dereference the ported role table against its source** (catches a well-formed table with a widened scope): [command] and compare, field for field, against the table the row-4 enumeration printed
+      the two agree exactly on role, access level and scope for all seven rows — no scope added, none dropped
+  - id: "16"
+    class: model
+    tags: [dereference]
+    target: 'Compare the paths the stub server observed across rows 3-14 against the enumerated list that `git show 7497ae4ea:tools/create-fleet-gitlab.sh | sed -n ''37,55p''` prints (the last version of the script that carries it). Printing the list alone is not an answer. Expected: every observed path is in the enumerated list; any path outside it is a new REST surface the reviewer must weigh'
+    text: 'What to look at: A verifier who did not do the work answers it: compare every path that the stub server saw with the list that the command in the question prints.'
+  - id: "17"
+    class: human
+    tags: [risk-bearing]
+    target: '`deskfleet provision --group <group> --prefix <prefix> --project <group>/<project> --owner-token-file <owner-token-file> --dry-run && deskfleet provision --group <group> --prefix <prefix> --project <group>/<project> --owner-token-file <owner-token-file> && desktoken --forge gitlab <role>` — **A live provisioning run against a real GitLab group** — a human, in their own identity, substitutes the placeholders and runs it: `--dry-run` first and then for real'
+    text: the dry run's enumeration matches what the real run did; the seven token files exist with owner-only access; `desktoken --forge gitlab <role>` reads one successfully. **BLOCKED for any agent** — this contacts live infrastructure; it is the human gate's own row
+  - id: "18"
+    class: host
+    run: d=$(mktemp -d) && git clone -q --shared --no-checkout . "$d" && git -C "$d" checkout -q 6ced25a97e9a && statusgen --root "$d" --consumers --brief windows-port/08 --base 6ced25a97e9a^; rc=$?; rm -rf "$d"; exit $rc
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^summary: [1-9][0-9]* corroborated, 0 disproved, '}
+      - {kind: exit, op: unknown, value: "2"}
+    text: |-
+      `d=$(mktemp -d) && git clone -q --shared --no-checkout . "$d" && git -C "$d" checkout -q 6ced25a97e9a && statusgen --root "$d" --consumers --brief windows-port/08 --base 6ced25a97e9a^; rc=$?; rm -rf "$d"; exit $rc` — Consumers routing corroborated by the implementing diff, pinned so it is not vacuous on merged main: a throwaway local clone is checked out at the squash commit that implemented this brief (`6ced25a97e9a`) and judged against its own parent, i.e. exactly the implementer's diff; offline, local clone only
+      `0` DISPROVED over the implementing diff
+    unmatched:
+      - Routes the tool prints as unchecked stay for the reviewer; this proves path routing only.
+  - id: "19"
+    class: ci
+    run: statusgen --root . --lint
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^LINT: PASS$'}
+      - {kind: exit, op: unknown, value: "5"}
+    text: |-
+      Board lint stays clean:
+      `0` PROBLEMs
 ---
 
 # Brief 08 — Go-native GitLab fleet provisioning
@@ -289,27 +472,6 @@ guessed; guessing bakes in exactly the decision this gate exists to make.
 >
 > **2026-09-30:** row 17 re-authored for the execution witness (#1795); no semantic change. Its first code span is now the human's literal command sequence with the placeholders left unsubstituted. The witness never executes a row that still carries a placeholder, so it records the row could-not-run instead of running the `--dry-run` fragment as a false fail. The row stays the live `gate:human` row, run by a human in their own identity; no status change.
 
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `cd tools/desk && go build ./cmd/deskfleet/ && go vet ./cmd/deskfleet/` | exit 0 | `check` |
-| 2 | **It cross-compiles for Windows** (the whole point of the port): `cd tools/desk && GOOS=windows GOARCH=amd64 go build ./cmd/deskfleet/` | exit 0 | `check` |
-| 3 | `cd tools/desk && go test ./cmd/deskfleet/ -run 'TestFleetDryRunMakesNoNetworkCalls' -count=1 -timeout 120s` — **--dry-run makes ZERO network calls**; the test injects an HTTP transport that FAILS the test on any request | exit 0 | `check +mutation` |
-| 4 | `cd tools/desk && go test ./cmd/deskfleet/ -run 'TestFleetDryRunEnumeratesRoleTable' -count=1 -timeout 120s` — **--dry-run enumerates all seven roles with their access levels and scopes** | exit 0; the enumeration names all seven roles, and each role's access level and scope string matches the ported table exactly | `check` |
-| 5 | `cd tools/desk && go test ./cmd/deskfleet/ -run 'TestFleetRefusesWithoutAPIBase' -count=1 -timeout 120s` — **Refuses before any network contact with GITLAB_API_BASE unset**; the same failing transport is installed | exit 0; a refusal naming the variable, and the transport was never reached | `check +mutation` |
-| 6 | `cd tools/desk && go test ./cmd/deskfleet/ -run 'TestFleetTokenNeverEscapes' -count=1 -timeout 120s` — **No credential reaches argv, the environment, a log, or an error**: run the full flow against a stub server returning a known sentinel token, capture stdout+stderr and every `exec` argv and env the process constructs, and assert the sentinel appears in NONE of them | exit 0 | `check +mutation` |
-| 7 | `cd tools/desk && go test ./cmd/deskfleet/ -run 'TestFleetTokenFileCustody' -count=1 -timeout 120s` — **The token file is written under the ruled custody model and verified** | exit 0; asserts the file is created restricted (not widened-then-tightened) and that the `deskkit` owner-only evaluation was called on it before the path was reported | `check` |
-| 8 | `cd tools/desk && go test ./cmd/deskfleet/ -run 'TestFleetRefusesOnCustodyFailure' -count=1 -timeout 120s` — **NEGATIVE PATH — custody verification failure is not survivable**: with layer 1 bypassed (the file created with a permissive model in the fixture), the run must behave exactly as the ruling requires (refuse, or warn-and-continue) and must NOT report the credential as usable on a refusal | exit 0 | `check +mutation` |
-| 9 | `cd tools/desk && go run ./cmd/muhar -j 0 -spec cmd/deskfleet/mutations.json > /tmp/wp08-r9.out; rc=$?; cat /tmp/wp08-r9.out; test "$rc" -eq 0 && grep -c -e '^ *CAUGHT *row 6 — the minted token is logged' -e '^ *CAUGHT *row 7 — the deskkit custody evaluation is skipped' -e '^ *CAUGHT *row 8 — a definite custody failure is treated as nil' /tmp/wp08-r9.out` — **Fail-first for rows 6, 7 and 8**: the committed mutation spec runs each row's property-removing mutation (log the token; skip the custody call; treat a custody error as nil) against the suite and reports whether the RED was observed | exit 0 and output is `3` (the harness is healthy and those three mutations each report CAUGHT); all three observed FAILING, pasted under `## Fail-first` in the PR body with the mutation each ran against | `check +mutation` |
-| 10 | `cd tools/desk && go test ./cmd/deskfleet/ -run 'TestFleetWritesGitlabRoleTokenName' -count=1 -timeout 120s` — **Written name matches the read name** | exit 0; the file for role `<r>` is `gitlab-<r>.token`, the exact name `desktoken --forge gitlab <role>` resolves | `check +flow` |
-| 11 | `cd tools/desk && go test ./cmd/deskfleet/ -run 'TestFleetPartialRun' -count=1 -timeout 120s` — **Partial-run behaviour per the ruling**: a stub that succeeds for the first N roles and fails for the next | exit 0; the tool behaves as ruled, names every credential that exists and must be dealt with, collects rather than aborts on the settings steps, and exits non-zero | `check` |
-| 12 | `cd tools/desk && go test ./cmd/deskfleet/ -run 'TestFleetProtectedBranchNeverUnprotected' -count=1 -timeout 120s` — **`main` is never left unprotected across a failure**: a stub that refuses the POST half of a delete+post | exit 0; the rule the tool read is re-applied, and the stub records `main` as protected at every observation point | `check +mutation` |
-| 13 | `cd tools/desk && go test ./cmd/deskfleet/ -run 'TestLabelsForgeParity' -count=1 -timeout 120s` — **One label table, two forges** | exit 0; the GitHub and GitLab backends are driven from the SAME table, and the test asserts the emitted set on each forge contains `review-request`, all six `raised-by:*` stamps, and the `authorization-needed`/`approval-needed` pair | `check +flow` |
-| 14 | `cd tools/desk && go test ./cmd/deskfleet/ -run 'TestLabelsIdempotent' -count=1 -timeout 120s` — **Label creation is idempotent**: a stub reporting the label already exists | exit 0; a no-op, not an error, and the run still exits 0 | `check` |
-| 15 | **Dereference the ported role table against its source** (catches a well-formed table with a widened scope): `sed -n '/^ROLE_TABLE=/,/^'"'"'$/p' tools/fleet-gitlab-roles.sh \| grep -E '^[a-z-]+:' \| sort` and compare, field for field, against the table the row-4 enumeration printed | the two agree exactly on role, access level and scope for all seven rows — no scope added, none dropped | `gate:model +dereference` |
-| 16 | `sed -n '37,55p' tools/create-fleet-gitlab.sh` — prints the enumerated endpoint list. **Dereference the endpoint set against its source**: compare the paths the stub server observed across rows 3-14 against that list (`tools/create-fleet-gitlab.sh:37-55`) | exit 0 (the enumerated list prints); every observed path is in the enumerated list; any path outside it is a new REST surface the reviewer must weigh | `gate:model +dereference` |
-| 17 | `deskfleet provision --group <group> --prefix <prefix> --project <group>/<project> --owner-token-file <owner-token-file> --dry-run && deskfleet provision --group <group> --prefix <prefix> --project <group>/<project> --owner-token-file <owner-token-file> && desktoken --forge gitlab <role>` — **A live provisioning run against a real GitLab group** — a human, in their own identity, substitutes the placeholders and runs it: `--dry-run` first and then for real | the dry run's enumeration matches what the real run did; the seven token files exist with owner-only access; `desktoken --forge gitlab <role>` reads one successfully. **BLOCKED for any agent** — this contacts live infrastructure; it is the human gate's own row | `gate:human` |
-| 18 | `d=$(mktemp -d) && git clone -q --shared --no-checkout . "$d" && git -C "$d" checkout -q 6ced25a97e9a && statusgen --root "$d" --consumers --brief windows-port/08 --base 6ced25a97e9a^; rc=$?; rm -rf "$d"; exit $rc` — Consumers routing corroborated by the implementing diff, pinned so it is not vacuous on merged main: a throwaway local clone is checked out at the squash commit that implemented this brief (`6ced25a97e9a`) and judged against its own parent, i.e. exactly the implementer's diff; offline, local clone only | exit 0 — `0` DISPROVED over the implementing diff | `check` |
-| 19 | Board lint stays clean: `statusgen --root . --lint` | `0` PROBLEMs | `check:ci` |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item
@@ -317,27 +479,6 @@ guessed; guessing bakes in exactly the decision this gate exists to make.
      an agent records it as could-not-check with the reason and never greens it from the
      stub rows. gate: human — the flip is not a model's. -->
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && go build ./cmd/deskfleet/ && go vet ./cmd/deskfleet/` | pass exit=0 | sha256:e3b0c44298fc | 2026-09-25 | assay-verifier-app[bot] @ 89042b8fcc7e (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && GOOS=windows GOARCH=amd64 go build ./cmd/deskfleet/` | pass exit=0 | sha256:e3b0c44298fc | 2026-09-25 | assay-verifier-app[bot] @ 89042b8fcc7e (on-behalf-of human:ian) (forge-identity) |
-| 3 | `--dry-run` | fail exit=2 | sha256:e2aee07e1822 | 2026-09-25 | assay-verifier-app[bot] @ 89042b8fcc7e (on-behalf-of human:ian) (forge-identity) |
-| 4 | `--dry-run` | fail exit=2 | sha256:e2aee07e1822 | 2026-09-25 | assay-verifier-app[bot] @ 89042b8fcc7e (on-behalf-of human:ian) (forge-identity) |
-| 5 | `GITLAB_API_BASE` | could-not-run exit=127 — the shell could not execute the command (exit 127) | sha256:8e556e8caeb0 | 2026-09-25 | assay-verifier-app[bot] @ 89042b8fcc7e (on-behalf-of human:ian) (forge-identity) |
-| 6 | `-run 'TestFleetTokenNeverEscapes'` | fail exit=2 | sha256:9b5f77a7b8e8 | 2026-09-25 | assay-verifier-app[bot] @ 89042b8fcc7e (on-behalf-of human:ian) (forge-identity) |
-| 7 | `-run 'TestFleetTokenFileCustody'` | fail exit=2 | sha256:9b5f77a7b8e8 | 2026-09-25 | assay-verifier-app[bot] @ 89042b8fcc7e (on-behalf-of human:ian) (forge-identity) |
-| 8 | `-run 'TestFleetRefusesOnCustodyFailure'` | fail exit=2 | sha256:9b5f77a7b8e8 | 2026-09-25 | assay-verifier-app[bot] @ 89042b8fcc7e (on-behalf-of human:ian) (forge-identity) |
-| 9 | `**Fail-first for rows 6, 7 and 8** — run each against a mutation that removes the property it asserts (log the token; skip the custody call; treat a custody error as nil) and capture the RED` | fail exit=2 | sha256:274e92d2255a | 2026-09-25 | assay-verifier-app[bot] @ 89042b8fcc7e (on-behalf-of human:ian) (forge-identity) |
-| 10 | `-run 'TestFleetWritesGitlabRoleTokenName'` | fail exit=2 | sha256:9b5f77a7b8e8 | 2026-09-25 | assay-verifier-app[bot] @ 89042b8fcc7e (on-behalf-of human:ian) (forge-identity) |
-| 11 | `-run 'TestFleetPartialRun'` | fail exit=2 | sha256:9b5f77a7b8e8 | 2026-09-25 | assay-verifier-app[bot] @ 89042b8fcc7e (on-behalf-of human:ian) (forge-identity) |
-| 12 | `main` | could-not-run exit=127 — the shell could not execute the command (exit 127) | sha256:ed55b9d6d52b | 2026-09-25 | assay-verifier-app[bot] @ 89042b8fcc7e (on-behalf-of human:ian) (forge-identity) |
-| 13 | `-run 'TestLabelsForgeParity'` | fail exit=2 | sha256:9b5f77a7b8e8 | 2026-09-25 | assay-verifier-app[bot] @ 89042b8fcc7e (on-behalf-of human:ian) (forge-identity) |
-| 14 | `-run 'TestLabelsIdempotent'` | fail exit=2 | sha256:9b5f77a7b8e8 | 2026-09-25 | assay-verifier-app[bot] @ 89042b8fcc7e (on-behalf-of human:ian) (forge-identity) |
-| 15 | `sed -n '/^ROLE_TABLE=/,/^'"'"'$/p' tools/fleet-gitlab-roles.sh \| grep -E '^[a-z-]+:' \| sort` | pass exit=0 | sha256:05afe79f411b | 2026-09-25 | assay-verifier-app[bot] @ 89042b8fcc7e (on-behalf-of human:ian) (forge-identity) |
-| 16 | `tools/create-fleet-gitlab.sh:37-55` | could-not-run exit=127 — the shell could not execute the command (exit 127) | sha256:95426b9a2b4b | 2026-09-25 | assay-verifier-app[bot] @ 89042b8fcc7e (on-behalf-of human:ian) (forge-identity) |
-| 17 | `--dry-run` | fail exit=2 | sha256:e2aee07e1822 | 2026-09-25 | assay-verifier-app[bot] @ 89042b8fcc7e (on-behalf-of human:ian) (forge-identity) |
-| 18 | `statusgen --root . --consumers windows-port/08; echo $?` | pass exit=0 | sha256:6329b9fd9f85 | 2026-09-25 | assay-verifier-app[bot] @ 89042b8fcc7e (on-behalf-of human:ian) (forge-identity) |
-| 19 | `statusgen --root . --lint` | could-not-run exit=- — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-09-25 | assay-verifier-app[bot] @ 89042b8fcc7e (on-behalf-of human:ian) (forge-identity) |
 
 ### Verification — 2026-09-25 (assay-verifier-app[bot], non-implementer, VERIFY: BLOCKED — Evidence-only, gate: human with sensitive-data: yes; held at implemented for the human gate)
 
@@ -345,27 +486,6 @@ Run against merged main at 89042b8fcc7e, with GOWORK=off, KUBECONFIG=/dev/null a
 
 **About the witness table above.** Its rows 3-14, 16 and 17 did not run the row's command. Each of those Command cells opens with bold prose, or gives only the `-run` filter that continues row 3's command, so the witness took the first code span in the cell and ran that alone (`--dry-run`, `GITLAB_API_BASE`, `main`, a file:line reference, or a bare `-run '<Name>'`). The resulting exit 2 and exit 127 results describe those fragments. They say nothing about deskfleet. The table below records each row's full command as run by hand. Row 19's witness is could-not-run because this host has no network-off sandbox. Its hand-run result is below.
 
-| # | Command | Expected | Observed | Date / runner |
-|---|---------|----------|----------|---------------|
-| 1 | cd tools/desk && go build ./cmd/deskfleet/ && go vet ./cmd/deskfleet/ | exit 0 | exit 0 (witness row 1 agrees) | 2026-09-25 assay-verifier-app[bot] @ 89042b8fcc7e (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 2 | cd tools/desk && GOOS=windows GOARCH=amd64 go build ./cmd/deskfleet/ | exit 0 | exit 0 (witness row 2 agrees) | 2026-09-25 assay-verifier-app[bot] @ 89042b8fcc7e (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 3 | cd tools/desk && go test ./cmd/deskfleet/ -run 'TestFleetDryRunMakesNoNetworkCalls' -count=1 -timeout 120s -v | exit 0 | exit 0; --- PASS: TestFleetDryRunMakesNoNetworkCalls | 2026-09-25 assay-verifier-app[bot] @ 89042b8fcc7e (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 4 | same, -run 'TestFleetDryRunEnumeratesRoleTable' | exit 0; seven roles with level and scopes | exit 0; --- PASS. A direct offline dry run (provision --group example-group --prefix example --project example-group/proj --dry-run) printed all seven roles: reviewer 30 api, worker 30 api,write_repository, verifier 30 api,write_repository, desk 30 api, issue-loop 20 api, intake-loop 20 api, board-writer 30 api,write_repository. It wrote no file to the out-dir. | 2026-09-25 assay-verifier-app[bot] @ 89042b8fcc7e (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 5 | same, -run 'TestFleetRefusesWithoutAPIBase' | exit 0; refusal names the variable, transport never reached | exit 0; --- PASS: TestFleetRefusesWithoutAPIBase | 2026-09-25 assay-verifier-app[bot] @ 89042b8fcc7e (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 6 | same, -run 'TestFleetTokenNeverEscapes' | exit 0 | exit 0; --- PASS (subtests full_run_with_project, partial_run, the_credential_rides_a_header,_never_the_URL, no_subprocess_is_ever_built) | 2026-09-25 assay-verifier-app[bot] @ 89042b8fcc7e (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 7 | same, -run 'TestFleetTokenFileCustody' | exit 0; created restricted, deskkit evaluation called before the path is reported | exit 0; --- PASS. The restricted-create assertion is unix-tagged. The Windows half (CreateFile with CREATE_NEW and a protected DACL in the create call) is covered by the row 2 cross-compile only, and live row 17 is what exercises it. | 2026-09-25 assay-verifier-app[bot] @ 89042b8fcc7e (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 8 | same, -run 'TestFleetRefusesOnCustodyFailure' | exit 0 | exit 0; --- PASS: TestFleetRefusesOnCustodyFailure | 2026-09-25 assay-verifier-app[bot] @ 89042b8fcc7e (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 9 | cd tools/desk && go run ./cmd/muhar -j 1 -spec (the row 6, 7 and 8 entries of cmd/deskfleet/mutations.json, one spec each) and then go run ./cmd/muhar -j 0 -spec cmd/deskfleet/mutations.json | all three RED | Each mutation was applied on its own, and each run reported "Harness healthy: baseline GREEN, positive control CAUGHT". Row 6 (the minted token is logged): CAUGHT; red tests TestFleetTokenNeverEscapes and TestFleetPartialRun. Row 7 (custody evaluation skipped): CAUGHT; red TestFleetTokenFileCustody, TestFleetRefusesOnCustodyFailure and TestFleetWarnsOnInconclusiveCustody. Row 8 (a custody refusal treated as verified): CAUGHT; red TestFleetRefusesOnCustodyFailure. Full sweep: "Totals: 32 caught, 0 NOT CAUGHT, 0 could-not-mutate". The tree was restored clean after each run. | 2026-09-25 assay-verifier-app[bot] @ 89042b8fcc7e (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 10 | same, -run 'TestFleetWritesGitlabRoleTokenName' | exit 0 | exit 0; --- PASS. tokenFileName returns "gitlab-" + role + ".token" (tables.go line 66). The dry run printed gitlab-<role>.token for all seven roles. | 2026-09-25 assay-verifier-app[bot] @ 89042b8fcc7e (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 11 | same, -run 'TestFleetPartialRun' | exit 0 | exit 0; --- PASS (10 subtests: fails after 0, 1, 3 and 6 of 7; three unknown-outcome cases; membership refused after create; the nothing-to-revoke case; settings steps collect rather than abort) | 2026-09-25 assay-verifier-app[bot] @ 89042b8fcc7e (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 12 | same, -run 'TestFleetProtectedBranchNeverUnprotected' | exit 0 | exit 0; --- PASS (refused POST re-applies the previous rule; refused DELETE posts nothing; a force-push-only fix is a PATCH) | 2026-09-25 assay-verifier-app[bot] @ 89042b8fcc7e (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 13 | same, -run 'TestLabelsForgeParity' | exit 0 | exit 0; --- PASS. A single table (fleetLabels, 9 rows) drives both forges. | 2026-09-25 assay-verifier-app[bot] @ 89042b8fcc7e (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 14 | same, -run 'TestLabelsIdempotent' | exit 0 | exit 0; --- PASS: TestLabelsIdempotent | 2026-09-25 assay-verifier-app[bot] @ 89042b8fcc7e (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 15 | ROLE_TABLE extracted from tools/fleet-gitlab-roles.sh (the row's sed/grep/sort pipeline), compared field by field with fleetRoles in tables.go lines 24-30 and with the row 4 dry run | agree exactly | exit 0. All seven rows agree on role, level name, level number and scopes, in the shell table, the Go table and the dry run output. No scope was added and none was dropped. | 2026-09-25 assay-verifier-app[bot] @ 89042b8fcc7e (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 16 | every request path the code can send (every gl.do, doFile and GitHub-backend call site in cmd/deskfleet, which is a superset of what the stub can observe), compared with the list in tools/create-fleet-gitlab.sh lines 37-55 | every path in the list, or named | Every GitLab path is in the list: groups/:id; service_accounts GET (with per_page=100) and POST; the service-account personal_access_tokens POST; members GET and POST; user/avatar PUT; projects/:id GET and PUT; protected_branches GET, PATCH, DELETE and POST; approvals GET and POST; protected_tags GET and POST; labels POST. **One path is outside the list:** POST /repos/{owner}/{repo}/labels on the fixed host api.github.com. This is the GitHub backend that Task 9 asks for, so it is a new REST surface for the reviewer to weigh, not an accident. The script's one non-API fetch (public role icons from the project site) was not ported. Avatars come only from a local --avatars-dir. | 2026-09-25 assay-verifier-app[bot] @ 89042b8fcc7e (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 17 | live provisioning against a real GitLab group, dry run first | human, in their own identity | could-not-check. BLOCKED for any agent: this row needs a live GitLab group and live credentials. It is the human gate's own row, and it is also the only row that exercises the Windows DACL create. | 2026-09-25 assay-verifier-app[bot] @ 89042b8fcc7e (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 18 | statusgen --root . --consumers windows-port/08; echo $? | 0 | exit 0. Summary: "0 corroborated, 0 disproved, 6 unchecked". This run was on merged main, not the implementer's branch: the brief's diff against the merge-base is empty, so every entry is unchecked. The implementing PR recorded 1 corroborated and 0 disproved on its own branch. | 2026-09-25 assay-verifier-app[bot] @ 89042b8fcc7e (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 19 | statusgen --root . --lint | 0 PROBLEMs | exit 0; "LINT: PASS". This was a host run with this Evidence already in place. It was not the hermetic network-off re-run, which needs a Linux runner. | 2026-09-25 assay-verifier-app[bot] @ 89042b8fcc7e (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
 
 **Ruling cross-check (Review question 3).** Both rulings were made in the driver's own login before the build. The custody fork was ruled option 2: create restricted, verify, and warn when the read-back is inconclusive. The partial-run question was ruled "report" and later restated as "report — DR-windows-port-08". The code matches both rulings. A definite custody failure stops the run (the default arm of the custody switch that starts at provision.go line 511). An inconclusive read-back warns and continues (provision.go line 518). A partial run writes a report and never revokes anything. The mutation sweep catches the loss of each of these: the "option 2" WARN-arm entry and the row 11 auto-revoke entry are both CAUGHT. The brief's own recommendation was option 1. The human chose option 2, and that choice is recorded here without comment.
 
@@ -403,27 +523,6 @@ VERIFY: BLOCKED. Rows 1, 2 and 15 pass under the execution witness; row 15's pip
 
 **What moved since the last run (2026-09-25 @ 89042b8fcc7e):** the Verify table was re-authored twice with no semantic change. On 2026-09-27 (#1807) rows 3-14 and 16 were changed to open with their runnable command, row 9 became a single muhar command that counts three CAUGHT lines, and row 18 was pinned to the implementing squash commit 6ced25a97e9a. On 2026-09-30 (#1859) row 17 was changed to carry the human's literal command with its placeholders. One code change touched the brief's surface: 45d4f34a5 (#1866) makes deskfleet take its GitHub API base from the shared deskkit constant instead of a literal in main.go. This run is against merged main at 024c87b01aba, with KUBECONFIG=/dev/null and no GITLAB_API_BASE. Nothing contacted a GitLab or GitHub instance. Every command ran from the repository root of a detached worktree at that commit. Scratch output went to an untracked .v directory in that worktree.
 
-| # | Command | Expect | Observed | Date | Runner |
-|---|---------|--------|----------|------|--------|
-| 1 | `cd tools/desk && go build ./cmd/deskfleet/ && go vet ./cmd/deskfleet/` | exit 0 | Verify row 1: exit 0, no output from build or vet | 2026-10-01 | assay-verifier-app[bot] @ 024c87b01aba (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 2 | `cd tools/desk && GOOS=windows GOARCH=amd64 go build ./cmd/deskfleet/` | exit 0 | Verify row 2: exit 0; the output file reads "PE32+ executable (console) x86-64, for MS Windows" (the build output was deleted afterwards) | 2026-10-01 | assay-verifier-app[bot] @ 024c87b01aba (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 3 | `cd tools/desk && go test ./cmd/deskfleet/ -run 'TestFleetDryRunMakesNoNetworkCalls' -count=1 -timeout 120s` | exit 0 | Verify row 3: exit 0, "ok". A second run with -v showed one RUN, then --- PASS, and every test line is PASS | 2026-10-01 | assay-verifier-app[bot] @ 024c87b01aba (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 4 | `cd tools/desk && go test ./cmd/deskfleet/ -run 'TestFleetDryRunEnumeratesRoleTable' -count=1 -timeout 120s` | exit 0; seven roles with level and scopes | Verify row 4: exit 0, "ok". With -v: --- PASS on every line. The row 15 dry run below shows the enumeration itself | 2026-10-01 | assay-verifier-app[bot] @ 024c87b01aba (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 5 | `cd tools/desk && go test ./cmd/deskfleet/ -run 'TestFleetRefusesWithoutAPIBase' -count=1 -timeout 120s` | exit 0; refusal names the variable, transport never reached | Verify row 5: exit 0, "ok". With -v: --- PASS on every line | 2026-10-01 | assay-verifier-app[bot] @ 024c87b01aba (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 6 | `cd tools/desk && go test ./cmd/deskfleet/ -run 'TestFleetTokenNeverEscapes' -count=1 -timeout 120s` | exit 0 | Verify row 6: exit 0, "ok". With -v: --- PASS across four subtests (full_run_with_project, partial_run, the_credential_rides_a_header,_never_the_URL, no_subprocess_is_ever_built) | 2026-10-01 | assay-verifier-app[bot] @ 024c87b01aba (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 7 | `cd tools/desk && go test ./cmd/deskfleet/ -run 'TestFleetTokenFileCustody' -count=1 -timeout 120s` | exit 0; created restricted, deskkit evaluation called before the path is reported | Verify row 7: exit 0, "ok". With -v: --- PASS on every line. On this darwin host the test runs the unix half (the O_EXCL 0o600 create). The Windows create, a protected DACL set in CreateFile, is only compiled here, by row 2 | 2026-10-01 | assay-verifier-app[bot] @ 024c87b01aba (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 8 | `cd tools/desk && go test ./cmd/deskfleet/ -run 'TestFleetRefusesOnCustodyFailure' -count=1 -timeout 120s` | exit 0 | Verify row 8: exit 0, "ok". With -v: --- PASS on every line | 2026-10-01 | assay-verifier-app[bot] @ 024c87b01aba (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 9 | `(cd tools/desk && go run ./cmd/muhar -j 0 -spec cmd/deskfleet/mutations.json > ../../.v/wp08-r9.out; rc=$?; test "$rc" -eq 0 && grep -c -e '^ *CAUGHT *row 6 — the minted token is logged' -e '^ *CAUGHT *row 7 — the deskkit custody evaluation is skipped' -e '^ *CAUGHT *row 8 — a definite custody failure is treated as nil' ../../.v/wp08-r9.out)` | exit 0 and output 3 | Verify row 9: exit 0, output "3". The summary reads "Harness healthy: baseline GREEN, positive control CAUGHT." and "Totals: 32 caught, 0 NOT CAUGHT, 0 could-not-mutate." This is a corrected form of the row. The row as authored writes its capture file under the system /tmp, which is outside this verifier's only writable root, so the capture file was moved into the worktree. That isolation floor is why only the corrected form was executed. The mutation spec and the grep patterns are unchanged. The tree was clean afterwards | 2026-10-01 | assay-verifier-app[bot] @ 024c87b01aba (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 10 | `cd tools/desk && go test ./cmd/deskfleet/ -run 'TestFleetWritesGitlabRoleTokenName' -count=1 -timeout 120s` | exit 0; the file name is gitlab-role.token | Verify row 10: exit 0, "ok". With -v: --- PASS on every line. The row 15 dry run printed gitlab-reviewer.token through gitlab-board-writer.token for all seven roles | 2026-10-01 | assay-verifier-app[bot] @ 024c87b01aba (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 11 | `cd tools/desk && go test ./cmd/deskfleet/ -run 'TestFleetPartialRun' -count=1 -timeout 120s` | exit 0; behaves as ruled (report, never revoke) and exits non-zero | Verify row 11: exit 0, "ok". With -v: --- PASS across 10 subtests: fails after 0, 1, 3 and 6 of 7; three unknown-outcome cases; membership refused after create; nothing-to-revoke; settings steps collect rather than abort | 2026-10-01 | assay-verifier-app[bot] @ 024c87b01aba (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 12 | `cd tools/desk && go test ./cmd/deskfleet/ -run 'TestFleetProtectedBranchNeverUnprotected' -count=1 -timeout 120s` | exit 0; main is never left unprotected | Verify row 12: exit 0, "ok". With -v: --- PASS across three subtests (a refused POST re-applies the previous rule; a refused DELETE posts nothing; a force-push-only fix is a PATCH, never a delete) | 2026-10-01 | assay-verifier-app[bot] @ 024c87b01aba (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 13 | `cd tools/desk && go test ./cmd/deskfleet/ -run 'TestLabelsForgeParity' -count=1 -timeout 120s` | exit 0; one table drives both forges | Verify row 13: exit 0, "ok". With -v: --- PASS on every line. One Go table (fleetLabels, 9 rows) holds review-request, six raised-by stamps and the authorization-needed and approval-needed pair | 2026-10-01 | assay-verifier-app[bot] @ 024c87b01aba (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 14 | `cd tools/desk && go test ./cmd/deskfleet/ -run 'TestLabelsIdempotent' -count=1 -timeout 120s` | exit 0; an existing label is a no-op | Verify row 14: exit 0, "ok". With -v: --- PASS on every line | 2026-10-01 | assay-verifier-app[bot] @ 024c87b01aba (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 15 | `sed -n '/^ROLE_TABLE=/,/^'"'"'$/p' tools/fleet-gitlab-roles.sh \| grep -E '^[a-z-]+:' \| sort` (as authored), then `(cd tools/desk && go build -o ../../.v/deskfleet ./cmd/deskfleet/) && rm -rf .v/r15out && mkdir -p .v/r15out && (umask 077; printf 'not-a-real-credential' > .v/owner.token) && env -u GITLAB_API_BASE HTTPS_PROXY=http://127.0.0.1:9 HTTP_PROXY=http://127.0.0.1:9 .v/deskfleet provision --group example-group --prefix example --owner-token-file .v/owner.token --out-dir .v/r15out --dry-run > .v/r15-dry.out 2>&1 && sed -nE 's/.*would create service account example-[a-z-]+-bot \(role=([a-z-]+), access=([a-z]+) \(([0-9]+)\), scopes=([a-z_,]+)\).*/\1:\2:\3:\4/p' .v/r15-dry.out \| sort > .v/r15-ported.txt && sed -n '/^ROLE_TABLE=/,/^'"'"'$/p' tools/fleet-gitlab-roles.sh \| grep -E '^[a-z-]+:' \| sort > .v/r15-source.txt && diff .v/r15-source.txt .v/r15-ported.txt && wc -l < .v/r15-ported.txt` | the two tables agree exactly for all seven rows | Verify row 15: the as-authored pipeline exited 0 and printed seven rows: board-writer:developer:30:api,write_repository; desk:developer:30:api; intake-loop:reporter:20:api; issue-loop:reporter:20:api; reviewer:developer:30:api; verifier:developer:30:api,write_repository; worker:developer:30:api,write_repository. The second command runs the real binary's offline dry run and diffs its seven-role enumeration against that table: diff was empty, 7 lines, exit 0. The dry run wrote 0 files to its out-dir. No scope was added and none was dropped | 2026-10-01 | assay-verifier-app[bot] @ 024c87b01aba (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 16 | `sed -n '37,55p' tools/create-fleet-gitlab.sh` | exit 0; every observed path is in the enumerated list | Verify row 16: exit 0, 19 endpoint lines printed. Dereference: the stub forge fails its test on any request outside its routes (its default arm raises "unexpected request"), so every path that rows 3-14 observed is inside the stub's route set. Every request call site in the deskfleet sources was then compared with the list. Each GitLab path is in the list: groups/:id; service_accounts GET (with per_page=100) and POST; the service-account personal_access_tokens POST; members GET and POST; user/avatar PUT; projects/:id GET and PUT; protected_branches GET, PATCH, DELETE and POST; approvals GET and POST; protected_tags GET and POST; labels POST. One path is outside the list: POST /repos/:owner/:repo/labels on the GitHub API base, the GitHub label backend that Task 9 requires. It is a new REST surface, named here for the reviewer to weigh | 2026-10-01 | assay-verifier-app[bot] @ 024c87b01aba (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 17 | `deskfleet provision --group <group> --prefix <prefix> --project <group>/<project> --owner-token-file <owner-token-file> --dry-run && deskfleet provision --group <group> --prefix <prefix> --project <group>/<project> --owner-token-file <owner-token-file> && desktoken --forge gitlab <role>` | a human runs it live, in their own identity | Verify row 17: UNRUN. This is the gate:human live row. It needs a real GitLab group and live owner credentials, and the offline envelope forbids any agent from contacting them. Only a human, in their own identity, can discharge it | 2026-10-01 | assay-verifier-app[bot] @ 024c87b01aba (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 18 | `d=$(mktemp -d "$PWD/.v/r18.XXXXXX") && git clone -q --shared --no-checkout . "$d" && git -C "$d" checkout -q 6ced25a97e9a && statusgen --root "$d" --consumers --brief windows-port/08 --base 6ced25a97e9a^ 2>&1 \| grep -E '^summary\|CORROBORATED\|DISPROVED'; rc=${pipestatus[1]}; rm -rf "$d"; echo "rc=$rc"` | exit 0 and 0 DISPROVED | Verify row 18: rc=0, "summary: 1 corroborated, 0 disproved, 5 unchecked". The CORROBORATED entry is the deskfleet command directory (16 paths under it). The 5 unchecked entries are the out-of-scope and follow-up consumers that the diff does not touch. This is a corrected form of the row: the throwaway clone goes under the worktree instead of the system temp dir, for the isolation floor. The pinned commit and the base are unchanged. Only the corrected form was executed, for that reason | 2026-10-01 | assay-verifier-app[bot] @ 024c87b01aba (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 19 | `statusgen --root "$PWD" --lint > .v/r19.out 2>&1; echo "rc=$?"` | 0 PROBLEMs | Verify row 19: rc=0, 0 PROBLEM lines, "LINT: PASS" (statusgen v1.0.29). This is the absolute-root spelling of the row, because a bare-dot root is write-guarded. It is a host run, not the hermetic network-off re-run | 2026-10-01 | assay-verifier-app[bot] @ 024c87b01aba (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
 
 **Ruling cross-check.** DR-windows-port-08 records option 2 for custody (create restricted, verify, warn on an inconclusive read-back) and "report" for a partial run (never auto-revoke). The code matches both rulings. The custody switch in provision.go refuses on a definite failure and, at provision.go line 518, warns and continues when the read-back is inconclusive. A partial run reports and revokes nothing. The row 9 sweep caught the mutations that remove each behaviour: "option 2" (the warn arm is lost) and "row 11 — a partial run revokes the tokens it minted".
 

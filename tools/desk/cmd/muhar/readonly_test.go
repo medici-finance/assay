@@ -102,7 +102,7 @@ func TestReadOnlyTreeSweeps(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			_, wSpec := roFixture(t, tc.ms)
 			wCode, wOut, _ := sweepOut(t, append([]string{"-spec", wSpec}, tc.args...)...)
-			if wCode != 0 || !strings.Contains(wOut, tc.want) {
+			if wCode != codeFor(wOut) || !strings.Contains(wOut, tc.want) {
 				t.Fatalf("writable tree: exit %d\n%s", wCode, wOut)
 			}
 
@@ -111,8 +111,8 @@ func TestReadOnlyTreeSweeps(t *testing.T) {
 				t.Skip("the tree stays writable after chmod (running as a superuser); could not check the read-only route")
 			}
 			code, out, errOut := sweepOut(t, append([]string{"-spec", spec}, tc.args...)...)
-			if code != 0 {
-				t.Fatalf("read-only tree: exit %d, want 0\nstdout:\n%s\nstderr:\n%s", code, out, errOut)
+			if code != wCode {
+				t.Fatalf("read-only tree: exit %d, want that of the writable one\nstdout:\n%s\nstderr:\n%s", code, out, errOut)
 			}
 			if out != wOut {
 				t.Fatalf("read-only verdicts differ from the writable tree's:\n%s\nwant:\n%s", out, wOut)
@@ -382,8 +382,8 @@ func TestWritableTreeInPlace(t *testing.T) {
 					t.Errorf("the outside file changed: %q, mode %o", got, info.Mode().Perm())
 				}
 			}
-			if code != 0 || !strings.Contains(out, "Harness healthy") {
-				t.Fatalf("exit %d, want 0 and a healthy run\nstdout:\n%s\nstderr:\n%s", code, out, errOut)
+			if code != codeFor(out) || !strings.Contains(out, "Harness healthy") {
+				t.Fatalf("exit %d, want that of a healthy run\nstdout:\n%s\nstderr:\n%s", code, out, errOut)
 			}
 			for _, w := range tc.want {
 				if !strings.Contains(out, w) {
@@ -421,8 +421,8 @@ func TestFileUnderFileSkipped(t *testing.T) {
 		t.Skip("the tree stays writable after chmod (running as a superuser); could not check the read-only route")
 	}
 	code, out, errOut := sweepOut(t, "-spec", spec)
-	if code != 0 || !strings.Contains(out, "Totals: 1 caught, 0 NOT CAUGHT, 1 could-not-mutate.") {
-		t.Fatalf("exit %d, want 0 and one could-not-mutate\nstdout:\n%s\nstderr:\n%s", code, out, errOut)
+	if code != exitOpen || !strings.Contains(out, "Totals: 1 caught, 0 NOT CAUGHT, 1 could-not-mutate.") {
+		t.Fatalf("exit %d, want 3 and one could-not-mutate\nstdout:\n%s\nstderr:\n%s", code, out, errOut)
 	}
 	if !strings.Contains(errOut, "cannot be edited in place") {
 		t.Fatalf("the read-only tree did not take the copy route:\n%s", errOut)
@@ -556,8 +556,8 @@ func TestTmpdirSymlinkSweeps(t *testing.T) {
 	}
 	t.Setenv("TMPDIR", filepath.Join(tmp, "link"))
 	code, out, errOut := sweepOut(t, "-spec", specPath)
-	if code != 0 || !strings.Contains(out, "Totals: 1 caught, 1 NOT CAUGHT, 0 could-not-mutate.") {
-		t.Fatalf("exit %d, want 0 and the writable tree's verdicts\nstdout:\n%s\nstderr:\n%s", code, out, errOut)
+	if code != exitOpen || !strings.Contains(out, "Totals: 1 caught, 1 NOT CAUGHT, 0 could-not-mutate.") {
+		t.Fatalf("exit %d, want 3 and the writable tree's verdicts\nstdout:\n%s\nstderr:\n%s", code, out, errOut)
 	}
 	if left, _ := os.ReadDir(realTmp); len(left) != 0 {
 		t.Fatalf("the copy was left behind: %v", left)

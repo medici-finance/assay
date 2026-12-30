@@ -33,6 +33,89 @@ consumers:
   - "tools/desk/cmd/cellctl/*_test.go: fixed-here"
   - "docs/cellctl.md: fixed-here"
   - "cellctl-windows/07: follow-up cellctl-windows/07"
+files:
+    - tools/desk/cmd/cellctl/up.go
+    - tools/desk/cmd/cellctl/container_native.go
+    - docs/cellctl.md
+    - tools/desk/cmd/cellctl/cockpit.go
+    - tools/desk/cmd/cellctl/launch.go
+    - tools/desk/cmd/cellctl/down.go
+    - tools/desk/cmd/cellctl/status.go
+    - tools/desk/cmd/cellctl/deskd.go
+    - tools/desk/cmd/cellctl/check.go
+    - tools/desk/cmd/cellctl/usage.go
+    - "tools/desk/cmd/cellctl/*_test.go"
+checks:
+  - id: "1"
+    class: host
+    tags: [flow, dereference]
+    env: host:windows
+    run: 'cd tools/desk && pwsh -NoProfile -c ''if (-not $IsWindows) { "could-not-check: not a Windows host"; exit 3 }; go test ./cmd/cellctl -run "^TestWindowsNativeLifecycle$" -count=1 -v; exit $LASTEXITCODE'''
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestWindowsNativeLifecycle \('}
+      - {kind: output, op: excludes, value: '--- SKIP:'}
+      - {kind: exit, op: unknown, value: "3"}
+    text: new/check/up/desk/status/down reaches compiled child through both cockpit adapters with exact model/harness; repeated up reconnects
+    unmatched:
+      - 'Only inside the test, not in its output: new/check/up/desk/status/down reaches compiled child through both cockpit adapters with exact model/harness; repeated up reconnects.'
+  - id: "2"
+    class: host
+    tags: [flow]
+    env: host:windows
+    run: 'cd tools/desk && pwsh -NoProfile -c ''if (-not $IsWindows) { "could-not-check: not a Windows host"; exit 3 }; go test ./cmd/cellctl -run "^TestContainerConsoleLossAndExclusion$" -count=1 -v; exit $LASTEXITCODE'''
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestContainerConsoleLossAndExclusion \('}
+      - {kind: output, op: excludes, value: '--- SKIP:'}
+      - {kind: exit, op: unknown, value: "3"}
+    text: lost console preserves container ID and volume; competing host/container coordinator refuses; reconnect restores the same container
+    unmatched:
+      - 'Only inside the test, not in its output: lost console preserves container ID and volume; competing host/container coordinator refuses; reconnect restores the same container.'
+  - id: "3"
+    class: host
+    tags: [flow]
+    env: host:windows
+    run: 'cd tools/desk && pwsh -NoProfile -c ''if (-not $IsWindows) { "could-not-check: not a Windows host"; exit 3 }; go test ./cmd/cellctl -run "^TestWindowsStopOwnership$" -count=1 -v; exit $LASTEXITCODE'''
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestWindowsStopOwnership \('}
+      - {kind: output, op: excludes, value: '--- SKIP:'}
+      - {kind: exit, op: unknown, value: "3"}
+    text: changed cockpit selection, foreign terminal, reused PID and same-name foreign container never authorize teardown
+    unmatched:
+      - 'Only inside the test, not in its output: changed cockpit selection, foreign terminal, reused PID and same-name foreign container never authorize teardown.'
+  - id: "4"
+    class: host
+    tags: [flow]
+    env: host:windows
+    run: 'cd tools/desk && pwsh -NoProfile -c ''if (-not $IsWindows) { "could-not-check: not a Windows host"; exit 3 }; go test ./cmd/cellctl -run "^TestWindowsMigrationAndFailure$" -count=1 -v; exit $LASTEXITCODE'''
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestWindowsMigrationAndFailure \('}
+      - {kind: output, op: excludes, value: '--- SKIP:'}
+      - {kind: exit, op: unknown, value: "3"}
+    text: legacy config remains readable; failed migration/start is recoverable; missing policy/credentials/capability fails before launch
+    unmatched:
+      - 'Only inside the test, not in its output: legacy config remains readable; failed migration/start is recoverable; missing policy/credentials/capability fails before launch.'
+  - id: "5"
+    class: host
+    tags: [neighbour]
+    run: cd tools/desk && go test ./cmd/cellctl ./internal/cellcontainer -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^ok\s+\S+/cmd/cellctl\s'}
+      - {kind: stdout, op: regex, value: '(?m)^ok\s+\S+/internal/cellcontainer\s'}
+    text: pre-existing Unix regression assertions remain effective; run on Unix as the neighboring platform
+    unmatched:
+      - 'that no old assertion was taken out, and which tests skip themselves on this machine: a few of cmd/cellctl always do, because they wait for a switch'
+  - id: "6"
+    class: host
+    tags: ['shell:pwsh']
+    run: statusgen --root ../.. --consumers cellctl-windows/06
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: declared consumer routing corroborates the implementation diff
 ---
 
 # Brief 06 — Integrate shell-free Windows host and Docker lifecycle
@@ -93,14 +176,6 @@ must run on Windows; Unix regression rows run separately. The Shell column is ex
 Windows witnesses use pwsh, not the row runner's default sh. Each PowerShell command
 asserts the exact selected PASS line and rejects skips as well as a nonzero exit. No live credentials are needed.
 
-| # | Command | Expect | Class | Shell |
-|---|---------|--------|-------|-------|
-| 1 | `$log = New-TemporaryFile; go test ./cmd/cellctl -run '^TestWindowsNativeLifecycle$' -count=1 -v *> $log; if ($LASTEXITCODE -ne 0) { Get-Content $log; exit 1 }; if (-not (Select-String -Path $log -SimpleMatch '--- PASS: TestWindowsNativeLifecycle ')) { exit 1 }; if (Select-String -Path $log -SimpleMatch '--- SKIP:') { exit 1 }` | exit 0; new/check/up/desk/status/down reaches compiled child through both cockpit adapters with exact model/harness; repeated up reconnects | check +flow +dereference | pwsh |
-| 2 | `$log = New-TemporaryFile; go test ./cmd/cellctl -run '^TestContainerConsoleLossAndExclusion$' -count=1 -v *> $log; if ($LASTEXITCODE -ne 0) { Get-Content $log; exit 1 }; if (-not (Select-String -Path $log -SimpleMatch '--- PASS: TestContainerConsoleLossAndExclusion ')) { exit 1 }; if (Select-String -Path $log -SimpleMatch '--- SKIP:') { exit 1 }` | exit 0; lost console preserves container ID and volume; competing host/container coordinator refuses; reconnect restores the same container | check +flow | pwsh |
-| 3 | `$log = New-TemporaryFile; go test ./cmd/cellctl -run '^TestWindowsStopOwnership$' -count=1 -v *> $log; if ($LASTEXITCODE -ne 0) { Get-Content $log; exit 1 }; if (-not (Select-String -Path $log -SimpleMatch '--- PASS: TestWindowsStopOwnership ')) { exit 1 }; if (Select-String -Path $log -SimpleMatch '--- SKIP:') { exit 1 }` | exit 0; changed cockpit selection, foreign terminal, reused PID and same-name foreign container never authorize teardown | check +flow | pwsh |
-| 4 | `$log = New-TemporaryFile; go test ./cmd/cellctl -run '^TestWindowsMigrationAndFailure$' -count=1 -v *> $log; if ($LASTEXITCODE -ne 0) { Get-Content $log; exit 1 }; if (-not (Select-String -Path $log -SimpleMatch '--- PASS: TestWindowsMigrationAndFailure ')) { exit 1 }; if (Select-String -Path $log -SimpleMatch '--- SKIP:') { exit 1 }` | exit 0; legacy config remains readable; failed migration/start is recoverable; missing policy/credentials/capability fails before launch | check +flow | pwsh |
-| 5 | `go test ./cmd/cellctl ./internal/cellcontainer -count=1` | exit 0; pre-existing Unix regression assertions remain effective; run on Unix as the neighboring platform | check +neighbour | sh |
-| 6 | `statusgen --root ../.. --consumers cellctl-windows/06` | exit 0; declared consumer routing corroborates the implementation diff | check | pwsh |
 
 ## Threat model / pre-mortem
 

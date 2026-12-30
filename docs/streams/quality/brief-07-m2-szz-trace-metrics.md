@@ -33,6 +33,65 @@ why-critical-path: >-
   downstream brief inherits the error.
 version: 1
 id: c3153635-2b79-45c9-87e4-5810203e5650
+files:
+    - qualgen/szz.go
+    - qualgen/szz_test.go
+    - qualgen/blame.go
+    - qualgen/blame_test.go
+    - qualgen/refine.go
+    - qualgen/refine_test.go
+    - qualgen/defect.go
+    - docs/quality/defects.jsonl
+    - docs/quality/metrics.jsonl
+checks:
+  - id: "1"
+    class: host
+    run: cd qualgen && go build ./... && go vet ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: host
+    run: cd qualgen && go test ./... -run SZZ && go test ./... -run Blame && go test ./... -run Refine
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: trace-engine, blame, and refinement tests pass
+  - id: 3 (DEREFERENCING — planted bug traced end-to-end)
+    class: host
+    run: cd qualgen && go test ./... -run TestSZZ_PlantedBugTracedToInducingCommit -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'The test builds a throwaway fixture repo: commit A introduces a defect on a line, commits B/C are unrelated, commit F is a `fix:` PR that rewrites A''s defective line and closes a bug-labeled issue. Assert the emitted `DefectTrace.inducing_commits` contains A''s SHA and NOT B/C, `trace_state == "traced"`.'
+  - id: 4 (DEREFERENCING — postdating refinement)
+    class: host
+    run: cd qualgen && go test ./... -run TestSZZ_ExcludesInducerPostdatingReport -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'Fixture: the blamed line was last touched by a commit dated AFTER the defect-report date on the fix. Assert that candidate is filtered and the trace resolves `traced-none` (not `traced` on the postdating commit).'
+  - id: 5 (DEREFERENCING — three-state, no silent zero)
+    class: host
+    run: cd qualgen && go test ./... -run TestSZZ_UnreachableBlameIsCouldNotTrace -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'Fixture: a squash-merged fix whose pre-image is unreachable by blame. Assert `trace_state == "could-not-trace"` with `could_not_trace_reason == "squash-floor"`, and that this fix is EXCLUDED from the numerator/denominator of defect-inducing rate, not counted as zero.'
+  - id: 6 (honest-claims — trace-rate travels)
+    class: host
+    run: cd qualgen && go test ./... -run TestSZZ_DerivedMetricsCarryTraceRate -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: Assert every derived-metric record (`defect_inducing_rate`, `DefectDensity`, `traced_cfr_input`) serializes a non-empty `trace_rate` and `tier_composition` field beside the number — a record with a bare rate fails the test.
+  - id: 7 (cosmetic exclusion)
+    class: host
+    run: cd qualgen && go test ./... -run TestRefine_CosmeticInducerExcluded -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'Fixture: the blamed line''s last-touching commit was a whitespace/format-only change; assert it is dropped and blame falls through to the prior real inducer.'
+  - id: 8 (contract field names)
+    class: host
+    run: cd qualgen && grep -cE -e inducing_commits -e inducing_prs -e trace_state -e could_not_trace_reason -e evidence_tier -e confidence qualgen/szz.go
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: '>=', value: "6"}
+    text: count >= 6 (the frozen `DefectTrace` fields the downstream briefs bind to are all present).
 ---
 
 # Brief 07 — M2 B-SZZ inducing-commit trace + derived defect metrics
@@ -124,16 +183,6 @@ contract; downstream briefs bind to these names, so changing them later is a bre
    field names in the interface contract above.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `cd qualgen && go build ./... && go vet ./...` | exit 0 |
-| 2 | `cd qualgen && go test ./... -run SZZ && go test ./... -run Blame && go test ./... -run Refine` | exit 0; trace-engine, blame, and refinement tests pass |
-| 3 (DEREFERENCING — planted bug traced end-to-end) | `cd qualgen && go test ./... -run TestSZZ_PlantedBugTracedToInducingCommit -v` | exit 0. The test builds a throwaway fixture repo: commit A introduces a defect on a line, commits B/C are unrelated, commit F is a `fix:` PR that rewrites A's defective line and closes a bug-labeled issue. Assert the emitted `DefectTrace.inducing_commits` contains A's SHA and NOT B/C, `trace_state == "traced"`. |
-| 4 (DEREFERENCING — postdating refinement) | `cd qualgen && go test ./... -run TestSZZ_ExcludesInducerPostdatingReport -v` | exit 0. Fixture: the blamed line was last touched by a commit dated AFTER the defect-report date on the fix. Assert that candidate is filtered and the trace resolves `traced-none` (not `traced` on the postdating commit). |
-| 5 (DEREFERENCING — three-state, no silent zero) | `cd qualgen && go test ./... -run TestSZZ_UnreachableBlameIsCouldNotTrace -v` | exit 0. Fixture: a squash-merged fix whose pre-image is unreachable by blame. Assert `trace_state == "could-not-trace"` with `could_not_trace_reason == "squash-floor"`, and that this fix is EXCLUDED from the numerator/denominator of defect-inducing rate, not counted as zero. |
-| 6 (honest-claims — trace-rate travels) | `cd qualgen && go test ./... -run TestSZZ_DerivedMetricsCarryTraceRate -v` | exit 0. Assert every derived-metric record (`defect_inducing_rate`, `DefectDensity`, `traced_cfr_input`) serializes a non-empty `trace_rate` and `tier_composition` field beside the number — a record with a bare rate fails the test. |
-| 7 (cosmetic exclusion) | `cd qualgen && go test ./... -run TestRefine_CosmeticInducerExcluded -v` | exit 0. Fixture: the blamed line's last-touching commit was a whitespace/format-only change; assert it is dropped and blame falls through to the prior real inducer. |
-| 8 (contract field names) | `cd qualgen && grep -cE -e inducing_commits -e inducing_prs -e trace_state -e could_not_trace_reason -e evidence_tier -e confidence qualgen/szz.go` | exit 0; count >= 6 (the frozen `DefectTrace` fields the downstream briefs bind to are all present). |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item —
@@ -144,16 +193,6 @@ contract; downstream briefs bind to these names, so changing them later is a bre
 
 Runner ≠ implementer. Own temporary worktree off `origin/main` at `09de1a1`, offline (`KUBECONFIG=/dev/null`); no live/cluster dependency in any row. Files present at SHA: `qualgen/szz.go`, `qualgen/blame.go`, `qualgen/refine.go` (+ their `_test.go` twins).
 
-| # | Command | Exit | Result |
-|---|---------|------|--------|
-| 1 | `cd qualgen && go build ./... && go vet ./...` | 0 | build + vet clean |
-| 2 | `cd qualgen && go test ./... -run SZZ && … -run Blame && … -run Refine` | 0 | all three suites `ok` |
-| 3 | `go test ./... -run TestSZZ_PlantedBugTracedToInducingCommit -v` | 0 | `--- PASS` — planted bug traced to inducing commit A, `trace_state==traced` |
-| 4 | `go test ./... -run TestSZZ_ExcludesInducerPostdatingReport -v` | 0 | `--- PASS` — postdating inducer filtered, resolves `traced-none` |
-| 5 | `go test ./... -run TestSZZ_UnreachableBlameIsCouldNotTrace -v` | 0 | `--- PASS` — `could-not-trace` + `squash-floor`, excluded from numerator/denominator |
-| 6 | `go test ./... -run TestSZZ_DerivedMetricsCarryTraceRate -v` | 0 | `--- PASS` — every derived record carries a non-empty `trace_rate` + `tier_composition` |
-| 7 | `go test ./... -run TestRefine_CosmeticInducerExcluded -v` | 0 | `--- PASS` — cosmetic inducer dropped, blame falls through |
-| 8 | `cd qualgen && grep -cE -e inducing_commits -e inducing_prs -e trace_state -e could_not_trace_reason -e evidence_tier -e confidence szz.go` | 0 | count = 11 (≥ 6) — all frozen `DefectTrace` fields present. (brief command names `qualgen/szz.go` while already in `qualgen/` — a brief-side path typo; run as `szz.go`) |
 
 `RISK-VALUE: N/A` — no risk-bearing literal gates any irreversible/regulated/funds action. The nearest candidate, `confidence`, is by design a recorded (non-gating) field — `scoreConfidence` @ qualgen/refine.go:214-235; brief and code both state confidence is a recorded field, not a gate. The `len(survivors) >= 1` three-state classification @ qualgen/szz.go:289 is a measurement branch, not a guard. Read-only git-history miner writing only diffable JSONL.
 

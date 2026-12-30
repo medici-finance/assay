@@ -21,6 +21,38 @@ domain: "complicated"
 consumers: ["ci/README.md: follow-up ci-tooling/01", "desk/README.md: follow-up ci-tooling/01", "operator/README.md: follow-up ci-tooling/01", "services/README.md: follow-up ci-tooling/01", "ci/migration/inventory.json: follow-up ci-tooling/01", "ci/tests/layout_contract.py: follow-up ci-tooling/01", "ci/staged-workflows/README.md: follow-up ci-tooling/01", "ci/staged-workflows/declared-changes.json: follow-up ci-tooling/01", "docs/contracts.md: follow-up ci-tooling/01", "docs/library-first.md: follow-up ci-tooling/01"]
 gate-why: "This changes publication, workflow execution or private-data handling boundaries; review the concrete pins, scope and negative controls before activation."
 decision-trigger: "start"
+files:
+    - ci/README.md
+    - desk/README.md
+    - operator/README.md
+    - services/README.md
+    - ci/migration/inventory.json
+    - ci/tests/layout_contract.py
+    - ci/staged-workflows/README.md
+    - ci/staged-workflows/declared-changes.json
+    - docs/contracts.md
+    - docs/library-first.md
+    - changelog/ci-tooling-01.md
+checks:
+  - id: "1"
+    class: host
+    tags: [flow, dereference]
+    run: python3 ci/tests/layout_contract.py
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: LAYOUT PASS; all seven negative cases rejected, each named in the output
+  - id: "2"
+    class: host
+    run: statusgen --root . --lint
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: no new stream or contract problems
+  - id: "3"
+    class: host
+    run: statusgen --root . --consumers
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: consumer routing corroborated against the implementation diff
 ---
 
 # Brief 01 — Layout inventory and workflow staging coexistence
@@ -78,11 +110,6 @@ Activation blocks until answered.
 
 ## Verify
 
-| # | Command | Expect | Class |
-|---|---------|--------|-------|
-| 1 | `python3 ci/tests/layout_contract.py` | exit 0; LAYOUT PASS; all seven negative cases rejected, each named in the output | check +flow +dereference |
-| 2 | `statusgen --root . --lint` | exit 0; no new stream or contract problems | check |
-| 3 | `statusgen --root . --consumers` | exit 0; consumer routing corroborated against the implementation diff | check |
 
 ## Evidence
 

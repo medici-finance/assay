@@ -314,20 +314,14 @@ func (k liveCockpit) Live(rec surfaceReceipt) (liveSurface, error) {
 	var l liveSurface
 	switch rec.Cockpit {
 	case "tmux":
-		out, err := k.exec("tmux", "list-windows", "-a", "-F", "#{window_id}\t#{session_name}\t#{window_name}\t#{pane_pid}")
+		ws, err := tmuxWindows(k.exec)
 		if err != nil {
-			return l, fmt.Errorf("tmux list-windows: %w", err)
+			return l, err
 		}
-		for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-			f := strings.Split(line, "\t")
-			if len(f) != 4 || f[0] != rec.Surface {
-				continue
+		for _, w := range ws {
+			if w.ID == rec.Surface {
+				return liveSurface{Found: true, Session: w.Session, Name: w.Name, Roots: []int{w.PanePID}}, nil
 			}
-			pid, err := strconv.Atoi(f[3])
-			if err != nil {
-				return l, fmt.Errorf("tmux pane pid %q", f[3])
-			}
-			return liveSurface{Found: true, Session: f[1], Name: f[2], Roots: []int{pid}}, nil
 		}
 		return l, nil
 	case "herdr":

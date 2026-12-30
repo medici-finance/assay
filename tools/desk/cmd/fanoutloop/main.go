@@ -31,15 +31,18 @@
 package main
 
 import (
+	"cmp"
 	"flag"
 	"fmt"
 	"io"
 	"maps"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	"github.com/medici-finance/assay/tools/desk/internal/loopengine"
+	"github.com/medici-finance/assay/tools/desk/internal/orders"
 )
 
 func main() {
@@ -67,6 +70,7 @@ func main() {
 		// The addressed inbox lane's issue and claim reads, wired beside the PR index for the same
 		// reason: tests keep the lane inert unless they inject their own sources.
 		inboxLive = true
+		standingOrders = orders.ForSession
 		return run(os.Args[1:])
 	}))
 }
@@ -163,7 +167,39 @@ func cmdPlan(args []string) error {
 			f.Represented = func() (map[string]deskkit.RepresentedPR, error) { return nil, heldErr }
 		}
 	}
+	if standingOrders != nil {
+		f.Orders = standingOrders("fanoutloop")
+		f.ordersRepo, _ = resolveRepoForPlan(*root, *repo)
+	}
 	return renderPlan(f, os.Stdout)
+}
+
+// standingOrders reads the driver's standing orders. main() sets it; nil in tests.
+var standingOrders func(tool string) *orders.List
+
+const workerDesk = "worker-desk"
+
+// followOrders leaves out what an order holds, and puts first what the driver wants first.
+func (f *FanoutLoop) followOrders(items []loopengine.Item) (kept []loopengine.Item, held []string) {
+	if f.Orders == nil {
+		return items, nil
+	}
+	names := func(it loopengine.Item) []string {
+		repo := cmp.Or(it.Payload["repo"], f.ordersRepo)
+		all := orders.Items(repo, it.ID, it.Payload["pr"], it.Payload["issue"])
+		return append(all, orders.Items(cmp.Or(f.ordersRepo, repo), cmp.Or(it.Payload["brief"], it.ID))...)
+	}
+	for _, it := range items {
+		if err := f.Orders.Start(workerDesk, []string{cmp.Or(it.Payload["repo"], f.ordersRepo), f.ordersRepo}, names(it)...); err != nil {
+			held = append(held, fmt.Sprintf("%s: %v", it.ID, err))
+			continue
+		}
+		kept = append(kept, it)
+	}
+	slices.SortStableFunc(kept, func(a, b loopengine.Item) int {
+		return cmp.Compare(f.Orders.Rank(workerDesk, names(a)...), f.Orders.Rank(workerDesk, names(b)...))
+	})
+	return kept, held
 }
 
 // renderPlan writes the deterministic plan output (queue rows + the advisory WRITE-OVERLAP
@@ -175,10 +211,21 @@ func renderPlan(f *FanoutLoop, out io.Writer) error {
 	if err != nil {
 		return deskkit.Unverifiable("cannot read the Next-up queue", err)
 	}
+	items, orderHeld := f.followOrders(items)
+	if f.Orders != nil {
+		if _, err := fmt.Fprint(out, f.Orders.Text(workerDesk)); err != nil {
+			return err
+		}
+	}
+	for _, h := range orderHeld {
+		if _, err := fmt.Fprintf(out, "ORDER HOLD %s\n", loopengine.PlanField(h)); err != nil {
+			return err
+		}
+	}
 	if _, err := fmt.Fprintf(out, "worker-desk plan: %d item(s) to dispatch (addressed to:worker items first, board rows then inbox issues, then orphan resumes, then Next-up in board order)\n", len(items)); err != nil {
 		return err
 	}
-	fmt.Fprintln(out, classLine(items))
+	_, _ = fmt.Fprintln(out, classLine(items, f.Orders))
 	// The fresh lane HELD on a could-not-check represented read (#1339): stated up front so a reader
 	// never mistakes an empty fresh lane for "nothing to do" when it is actually "could not verify".
 	if held := f.freshHoldReason(); held != "" {
@@ -243,7 +290,7 @@ func renderPlan(f *FanoutLoop, out io.Writer) error {
 	// cell simply never reconciled after the merge, so they read `todo` while the work is done — a
 	// worker dispatched to one returns nothing. They are listed here with the merged PR number, under
 	// their own heading, and are DELIBERATELY absent from the DISPATCH list above. The cell is
-	// reconciled by `statusgen reconcile --backfill --apply` (a separate lane), never by this planner.
+	// reconciled by `statusgen reconcile --apply` (a separate lane), never by this planner.
 	// A row whose reconcile flip statusgen's lint would HOLD names the missing frontmatter key instead
 	// (#5853): suggesting the reconcile there only sends the reader into a red lint.
 	if len(landed) > 0 {
@@ -343,7 +390,7 @@ func classOf(it loopengine.Item) string {
 // with nothing in the queue. It is advisory, like the write-scope overlap warnings below it:
 // nothing here drops, reorders, or gates a row `plan` already rendered — it states the ceiling a
 // pool sizing itself off this ID should use.
-func classLine(items []loopengine.Item) string {
+func classLine(items []loopengine.Item, limits *orders.List) string {
 	var resumeN, reworkN, freshN int
 	for _, it := range items {
 		switch classOf(it) {
@@ -367,6 +414,13 @@ func classLine(items []loopengine.Item) string {
 			resumeN, reworkN, freshN, err)
 	}
 
+	why := "reservation"
+	if limits != nil {
+		var by string
+		if width, by, _ = limits.Width(workerDesk, width); by != "" {
+			why += "; " + by
+		}
+	}
 	floor := 0
 	if resumeN > 0 {
 		floor += reserve["resume"]
@@ -375,8 +429,8 @@ func classLine(items []loopengine.Item) string {
 		floor += reserve["rework"]
 	}
 	if floor > 0 {
-		return fmt.Sprintf("classes: resume=%d rework=%d fresh=%d (fresh capped at %d by reservation)",
-			resumeN, reworkN, freshN, width-floor)
+		return fmt.Sprintf("classes: resume=%d rework=%d fresh=%d (fresh capped at %d by %s)",
+			resumeN, reworkN, freshN, max(0, width-floor), why)
 	}
 	return fmt.Sprintf("classes: resume=%d rework=%d fresh=%d (no reservation applied: no reserved-class item waiting)",
 		resumeN, reworkN, freshN)
@@ -408,6 +462,10 @@ reconciliation's PR-list transport is DEFERRED (the closed forge surface ships n
 typed open+merged-changes op is the cutover work), so the shipped offline build performs no forge read
 and offers rows as before until it is wired. The autonomous drive / live-window cutover is gate:human
 — BLOCKED-ON-IAN.
+
+The driver's standing orders (docs/orders, see 'deskboard orders') come first: what an order holds is
+listed as 'ORDER HOLD' and not offered, and what he wants first leads. While they cannot be read
+('ORDERS UNREAD'), nothing is offered.
 
 The addressed lane also carries open issues labelled to:worker in the repo --root maps to (the
 addressed inbox; another repo's issues are its own root's plan's). Each is offered only when its

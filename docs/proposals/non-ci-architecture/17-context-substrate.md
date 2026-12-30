@@ -21,7 +21,7 @@ taxonomy, a database service or a cockpit exists.
 |---|---|
 | [Cell configuration](../../../cellconfig/config/schema/cells.go) | The strict reader owns operational configuration. New classification fields require a versioned parser rollout or a separately referenced catalog. |
 | [Topology](../../../tools/desk/internal/topology/topology.go) and [graph aliases](../../streams/graph-repos.yaml) | Resolve existing composition and qualified identities. Declarations cannot widen permitted repositories or credentials. |
-| [Dependency graph](../../dependency-graph-design.md), [statusgen graph](../../../statusgen/graph.go) and [stream-view contract](../../../statusgen/streamview) | Reuse work identities, dependency meanings and evaluation/projection ownership. No second eligibility or blocker evaluator. |
+| [Dependency graph](../../dependency-graph-design.md), [statusgen graph](https://github.com/medici-finance/assay/blob/2b0642c0f5b43a6ae76cf8235bf04c266bedcfa5/statusgen/graph.go) and [stream-view contract](../../../statusgen/streamview) | Reuse work identities, dependency meanings and evaluation/projection ownership. No second eligibility or blocker evaluator. |
 | Component contracts and semantic owners | Index provided/consumed contracts, allowed dependencies and conformance references at their existing source; no rival editable owner list. |
 | Runtime and effect owners | Relate attempts, claims, leases and effect receipts; never acquire custody, schedule work or publish an effect through a query. |
 | [Continuing operations](../../streams/continuing-operations/spec.md) | Consume subject/assessment contracts as they become available. A journey, operational workflow or practice differs from an execution definition or run. |

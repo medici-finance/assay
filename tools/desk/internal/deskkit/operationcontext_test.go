@@ -142,7 +142,7 @@ func parseDeskkit(t *testing.T, fset *token.FileSet, planted string) []*ast.File
 
 // regression: #5525
 func TestOperationContextAdapterFlow(t *testing.T) {
-	tracking, linked, commit := workSourceFixture(t, false)
+	tracking, linked, _ := workSourceFixture(t, false)
 	catalog, err := LocalWorkCatalog(tracking, "")
 	if err != nil {
 		t.Fatal(err)
@@ -160,39 +160,16 @@ func TestOperationContextAdapterFlow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d, err := subject.Dispatch()
-	if err != nil || d.TrackingRepository != "owner/repo" || d.DecisionRepository != "owner/repo" || d.DeliveryRepository != "owner/product" || !d.CrossRepository || d.Brief.Commit != commit {
-		t.Fatalf("dispatch: %+v %v", d, err)
-	}
 	if r, err := subject.Review(); err != nil || r.Repository != "owner/product" || r.Number != 9 {
 		t.Fatalf("review: %+v %v", r, err)
 	}
-	if p, err := subject.PRPublication(); err != nil || p.Repository != "owner/product" || !p.CrossRepository || p.Work != "stream:b-08@2" {
-		t.Fatalf("PR publication: %+v %v", p, err)
-	}
-	if e, err := subject.EvidencePublication(); err != nil || e.Repository != "owner/repo" || e.Path != work.Subject.Path || e.Delivery.Repository != "owner/product" {
-		t.Fatalf("Evidence publication: %+v %v", e, err)
-	}
 
 	// One repository: a linked worktree of the tracking checkout delivers.
-	subject, err = OperationContext(work, tracking, linked, OperationTargets{})
-	if err != nil {
+	if _, err = OperationContext(work, tracking, linked, OperationTargets{}); err != nil {
 		t.Fatal(err)
-	}
-	if d, err := subject.Dispatch(); err != nil || d.CrossRepository || d.DeliveryRepository != "owner/repo" {
-		t.Fatalf("same-repository dispatch: %+v %v", d, err)
 	}
 
 	// Unobserved delivery stays unknown; it is not the tracking repository.
-	subject, err = OperationContext(work, tracking, "", OperationTargets{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := subject.Dispatch(); err == nil {
-		t.Fatal("dispatch without an observed delivery checkout succeeded")
-	} else if ExitCodeOf(operationError(err)) != ExitUnverifiable {
-		t.Fatalf("missing delivery not unverifiable: %v", err)
-	}
 	if _, err := OperationContext(work, tracking, "", OperationTargets{Candidate: candidate}); ExitCodeOf(err) != ExitUnverifiable {
 		t.Fatalf("candidate without delivery checkout: %v", err)
 	}

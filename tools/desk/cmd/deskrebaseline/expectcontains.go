@@ -1,7 +1,7 @@
 package main
 
 // expectcontains.go — the output-containment clauses of an Expect cell, mirrored from
-// statusgen/expectcontains.go (#7389) and held to the same vectors in expectcontains_test.go.
+// statusgen (#7389) and held to the same vectors in expectcontains_test.go.
 // A readable `output contains` / `does not contain` literal is checked against the probed
 // output; a positive `--- PASS: <name>` literal must be go test's own result line for that
 // name. A clause that names output but whose literal cannot be read is judgeUndecided, never

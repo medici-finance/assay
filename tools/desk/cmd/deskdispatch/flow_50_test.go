@@ -49,6 +49,7 @@ func world50Try(t *testing.T, attest func(dispatchOpts, string, string) (string,
 	deskHome, root := s.install(t)
 	plantScripts(t, root)
 	pinFixtureForge(t, deskHome, allowedRepo)
+	listStrong(t, deskHome, "gpt-6-astra")
 	t.Setenv("DESK_LOOP", "verify-desk")
 	t.Setenv("DESK_SESSION", "fixture-shared-claim-owner")
 	attestVerifierDispatchFn = attest
@@ -103,6 +104,21 @@ func TestFlowWorldPreparePath(t *testing.T) {
 		}
 		if r.World == nil || r.World.Inputs["sibling:../peer"] == "" || r.World.Inputs[deskkit.WorldSource] != r.Binding.Source {
 			t.Fatalf("prepare persisted no usable record: %+v", r.World)
+		}
+	})
+
+	t.Run("a relative root and an absolute brief are one repository", func(t *testing.T) {
+		home, _ := world50Dispatch(t, func(o dispatchOpts, repo, home string) (string, error) {
+			link := filepath.Join(t.TempDir(), "link")
+			if err := os.Symlink(o.root, link); err != nil {
+				t.Fatal(err)
+			}
+			t.Chdir(o.root)
+			o.root, o.brief = ".", filepath.Join(link, "spec.md")
+			return attestVerifierDispatch(o, repo, home)
+		})
+		if _, err := deskkit.CheckVerifierEvidence(home, allowedRepo, "spec.md"); err != nil {
+			t.Fatal(err)
 		}
 	})
 

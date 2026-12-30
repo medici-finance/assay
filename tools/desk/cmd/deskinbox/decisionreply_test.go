@@ -178,6 +178,193 @@ func TestGateReplyUnderivable(t *testing.T) {
 	}
 }
 
+// Bodies the checks before a reply refuse: no usable pair and no command.
+//
+// regression: #9628
+func TestGateReplyRefused(t *testing.T) {
+	const missing = "Ask the desk for the two-line reply"
+	second := func(line string) string {
+		return gateMarker + gatePair + "\n" + line + ": example:ex:sdlc:b-19@2 card=none\n"
+	}
+	for _, tc := range []struct{ name, body string }{
+		{"refused 1", gateMarker + "<details>\n<summary>More</summary>\n\n" + gatePair + "\n</details>\n"},
+		{"refused 2", gateMarker + "Notes. <div hidden>\n\n" + gatePair},
+		{"refused 3", gateMarker + "Notes. <details\nclass=x>\n\n" + gatePair},
+		{"refused 4", gateMarker + "Open `\n` <details> ` mark.\n\n" + gatePair},
+		{"refused 5", gateMarker + "<!-- a ` --><details><!-- ` -->\n\n" + gatePair},
+		{"refused 6", second("Ruling-Subj\u0435ct")},
+		{"refused 7", second("\u03a1uling-Subject")},
+		{"refused 8", second("\uff32\uff55\uff4c\uff49\uff4e\uff47-Subject")},
+		{"refused 9", second("Ruling-Su\u0301bject")},
+		{"refused 10", second("&#82;uling-Subject")},
+		{"refused 11", second("<b class=\"x\">Ruling-Subject")},
+		{"refused 12", second("Ruling<i>-Sub</i>ject")},
+		{"refused 22", gateMarker + gatePair + "\n<details>\n\nMore.\n\n</details>\n"},
+		{"refused 23", second("Text `<!--` here.\n\nRuling-Subject")},
+		{"refused 24", second("```text\n<!--\n```\n\nRuling-Subject")},
+		{"refused 25", second("Text <!-- here.\n\nRuling-Subject")},
+		{"refused 26", second("[Ruling-](/u)Subject")},
+		{"refused 27", "[x]: /u\n\n" + second("[Ruling-][x]Subject")},
+		{"refused 28", second("[Ruling-](/u(x) \"y)\")Subject")},
+		{"refused 29", second("[Ruling-](/u\n\"x\")Subject")},
+		{"refused 30", second("&#82;ul**ing**-Subject")},
+		{"refused 31", second(":memo: Ruling-Subject")},
+		{"refused 32", second("Rul\u2170ng-Subject")},
+		{"refused 33", second("\u24c7uling-Subject")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := gateOracle(t, tc.body+gateAsk, "ada", gateBriefFile("2"))
+			if got.Command != commandNotDerivable || !strings.Contains(got.Reply, missing) {
+				t.Errorf("reply %q\ncommand %s", got.Reply, got.Command)
+			}
+		})
+	}
+}
+
+// A bracketed placeholder within a line does not block the reply; a markup element does. The
+// script and the port must agree on every item (gateOracle compares them).
+//
+// regression: #9628
+func TestGateReplyBracketed(t *testing.T) {
+	for text, want := range map[string]bool{
+		"Use the <repo> root.":                 true,
+		"Use <tracking checkout> and <NN>.":    true,
+		"End of </repo> here.":                 true,
+		"Use the <details> root.":              false,
+		"Use the <DeTails> root.":              false,
+		"End of </TITLE> here.":                false,
+		"Use the <Script> root.":               false,
+		"Use the <xmp > root.":                 false,
+		"Use the <svg/> root.":                 false,
+		"Use the <option> root.":               false,
+		"Use the <repo name=x> root.":          false,
+		"Use the <repo 'x'> root.":             false,
+		"Use the <repo \"x\"> root.":           false,
+		"Use the <!repo> root.":                false,
+		"Use the <?repo?> root.":               false,
+		"Use the <repo\nname> root.":           false,
+		"Use the <<repo>details> root.":        false,
+		"<repo>":                               false,
+		"Use the <repo\u00e9> root.":           false,
+		"See <https://example.invalid/\u00a0>": false,
+		"Use the <repo> root.\n\n<summary>\n":  false,
+	} {
+		got := gateOracle(t, gateMarker+text+"\n\n"+gatePair+gateAsk, "ada", gateBriefFile("2"))
+		if pair, command := strings.Contains(got.Reply, "both lines"), got.Command != commandNotDerivable; pair != want || command != want {
+			t.Errorf("%q: pair %v, command %v, want %v", text, pair, command, want)
+		}
+	}
+}
+
+// A phrase taken from the `default:` line gets the same checks.
+//
+// regression: #9628
+func TestGateReplyDefaultLine(t *testing.T) {
+	const fork = "option: A — keep\noption: B — drop\n"
+	const line = "default: B — drop\n"
+	for _, tc := range []struct {
+		name, body string
+		want       bool
+	}{
+		{"accepted 1", fork + line, true},
+		{"accepted 2", fork + line + "\n## Notes\n\nSee [x](/u).\n", true},
+		{"accepted 3", "The <repo> root.\n\n" + fork + line, true},
+		{"refused 1", "<details>\n\n" + fork + line + "\n</details>\n", false},
+		{"refused 2", "Notes. <Template>\n\n" + fork + line, false},
+		{"refused 3", fork + "<!-- <details> -->\n" + line, false},
+		{"refused 4", fork + "<b hidden>" + line, false},
+		{"refused 5", fork + line + "\n<details>\n\nMore.\n\n</details>\n", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := gateOracle(t, tc.body, "ada", gateBriefFile("2"))
+			if printed := strings.Contains(got.Command, "B — drop"); printed != tc.want || (!tc.want && got.Command != commandNotDerivable) {
+				t.Errorf("printed %v, want %v: %s", printed, tc.want, got.Command)
+			}
+		})
+	}
+}
+
+// The checks on the ruling phrase; the pair itself stays usable in every case.
+//
+// regression: #9628
+func TestGateReplyPhrase(t *testing.T) {
+	const say = "Reply \"1 — keep\" to accept.\n"
+	for _, tc := range []struct {
+		name, answer string
+		want         bool
+	}{
+		{"refused 13", "[x]: /u\n\"1 — keep\"\n", false},
+		{"refused 14", "[x]:\n/u\n'see\n\"1 — keep\"\nend'\n", false},
+		{"refused 15", "[x\n\"1 — keep\"\ny]: /u\n", false},
+		{"refused 16", "> [x]: /u\n> \"1 — keep\"\n", false},
+		{"refused 17", "1. [x]: /u\n   \"1 — keep\"\n", false},
+		{"refused 18", "[^x]: Note.\n\n    \"1 — keep\"\n", false},
+		{"refused 19", "See [x](/u\n\"1 — keep\").\n", false},
+		{"refused 20", "![\"1 — keep\"](/u)\n", false},
+		{"accepted 1", say, true},
+		{"accepted 2", "[x]: /u\n\"title\"\n\n" + say, true},
+		{"accepted 3", "Reply \"1 — keep\", see [x](/u).\n", true},
+		{"accepted 4", "The `<details>` tag stays. " + say, true},
+		{"accepted 5", say + "\n## Notes\n\n```text\nMore.\n```\n\n<!-- note -->\n", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			options, _, _ := strings.Cut(gateAsk, "Reply ")
+			got := gateOracle(t, gateMarker+gatePair+options+tc.answer, "ada", gateBriefFile("2"))
+			if !strings.Contains(got.Reply, "both lines") {
+				t.Errorf("reply %q", got.Reply)
+			}
+			if printed := strings.Contains(got.Command, "1 — keep"); printed != tc.want || (!tc.want && got.Command != commandNotDerivable) {
+				t.Errorf("printed %v, want %v: %s", printed, tc.want, got.Command)
+			}
+		})
+	}
+}
+
+// A check may withdraw a command, never change it: where the first answer, option or default line
+// of the issue is in doubt, no later one takes its place.
+//
+// regression: #9628
+func TestGateReplyWithdrawn(t *testing.T) {
+	const options = "## Options\n\n1. Keep (recommended)\n2. Drop\n\n"
+	const answer = "## How to answer\n\nReply \"1 — keep\" to accept.\n"
+	const either = "## How to answer\n\nReply \"1 — keep\" or \"2 — drop\".\n"
+	const head = "## How to answer\n\n"
+	const fork = "option: A — keep\noption: B — drop\n"
+	for _, tc := range []struct{ name, body, want string }{
+		{"accepted 1", options + answer, "1 — keep"},
+		{"accepted 2", options + either, "1 — keep"},
+		{"accepted 3", fork + "default: A — keep\n\ndefault: B — drop\n", "A — keep"},
+		{"accepted 4", "See [x](/u \"y\").\n\n" + options + answer, "1 — keep"},
+		{"refused 1", options + head + "Per the [guide](https://example.invalid/g), reply \"1 — keep\".\n\nA draft said \"1 — keep, and close\".\n", ""},
+		{"refused 2", fork + "\n[Note]: agreed on Monday\ndefault: A — keep\n\ndefault: B — drop\n", ""},
+		{"refused 3", fork + "\n[^1]: agreed on Monday\ndefault: A — keep\n\ndefault: B — drop\n", ""},
+		{"refused 4", options + head + "``` \"1 — keep\"\nText.\n```\n", ""},
+		{"refused 5", options + head + "~~~ \"1 — keep\"\nText.\n~~~\n", ""},
+		{"refused 6", options + head + "| a |\n| --- |\n| b | \"1 — keep\" |\n", ""},
+		{"refused 7", "## Options\n\n1. Keep\n1. Drop (recommended)\n\n" + either, ""},
+		{"refused 8", either + "\n## Notes\n\n<details>\n\n" + options + "</details>\n", ""},
+		{"refused 9", "## Options\n\n1. Keep (recommended)\n2. Drop `<!--` (recommended) `-->`\n\n" + either, ""},
+		{"refused 10", "## Options\n\n1. Keep ![x (recommended) y](/u)\n2. Drop\n\n" + either, ""},
+		{"refused 11", "## Options\n\n1. Keep [x](/u \"y (recommended) z\")\n2. Drop\n\n" + either, ""},
+		{"refused 12", fork + "\nWe choose A, see [notes](/u \"x\ndefault: B — drop\ny\").\n", ""},
+		{"refused 13", fork + "\nWe choose A. ![x\ndefault: B — drop\ny](/u)\n", ""},
+		{"refused 14", fork + "\nWe choose A. ![x\ndefault: B — drop\ny][z]\n\n[z]: /u\n", ""},
+		{"refused 15", fork + "\n```math\ndefault: B — drop\n```\n", ""},
+		{"refused 16", fork + "\n```mermaid\ndefault: B — drop\n```\n", ""},
+		{"refused 17", options + head + "```mermaid\n%% \"1 — keep\"\n```\n", ""},
+		{"refused 18", fork + "default: B — drop\n\n<!--\noption: C — wait\n-->\n<details>\n\noption: D — stop\n\n</details>\n", ""},
+		{"refused 19", options + head + "[x](/u 'y\n* \n\"1 — keep\"\nz')\n", ""},
+		{"refused 20", fork + "\n$$\ndefault: B — drop\n$$\n", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := gateOracle(t, tc.body, "ada", gateBriefFile("2"))
+			if tc.want == "" && got.Command != commandNotDerivable || !strings.HasSuffix(got.Command, tc.want+"'") && tc.want != "" {
+				t.Errorf("want %q: %s", tc.want, got.Command)
+			}
+		})
+	}
+}
+
 // An issue with no brief marker, or one that gates a decision record, keeps the short reply.
 //
 // regression: #9628

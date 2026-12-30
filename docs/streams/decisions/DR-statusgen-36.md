@@ -15,6 +15,14 @@ accepted:
   - "A host row whose command the library cannot read is reported as needing a re-run, never released by digest. A row whose Class carries `+env` is always reported as needing a re-run, under every option."
 ---
 
+**Withdrawn on 25 December 2026.** This record is superseded and no longer in force. The driver was asked whether a
+pass may stay valid when a file it names changes later, with a nightly job that repeats the checks instead. The answer is
+yes: in the rebuilt statusgen (medici-finance/assay#9769) a pass stays valid until its check or the delivery of its brief
+changes. Nothing is judged by the content of the files a
+check read any more, so the choice of option 1 below has nothing left to decide. statusgen/36, statusgen/37 and
+statusgen/38 are withdrawn with it. The driver's merge of the change that adds this paragraph is the decision; the rest
+of the record stays as it was.
+
 **Ruling recorded (2026-10-25): option 1.** The brief's `## Human decision` asked which runs
 count as environment-free for a content-bound (v2) witness. The driver (`human:<name>`) ruled
 on the brief's decision-gate [issue 4394](https://github.com/medici-finance/assay/issues/4394)

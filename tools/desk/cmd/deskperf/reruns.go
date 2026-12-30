@@ -15,6 +15,7 @@ import (
 
 	"github.com/medici-finance/assay/perfrec"
 	"github.com/medici-finance/assay/statusgen/briefdoc"
+	"github.com/medici-finance/assay/tools/desk/internal/briefstore"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
@@ -150,6 +151,10 @@ func cmdReruns(args []string, stdout, stderr io.Writer) error {
 	}
 	if *brief != "" && !rerunsBriefKey.MatchString(*brief) {
 		return deskkit.Refused(fmt.Sprintf("--brief %q: want <stream>/<NN>", *brief))
+	}
+	if briefstore.AnyConverted(*root) {
+		return deskkit.Unverifiable("streams under "+*root+" keep records, which do not say how many attempts a run took; "+
+			"this report reads only the older verify-outcome register", nil)
 	}
 	records, err := deskkit.ReadVerifyOutcomes(*root)
 	if err != nil {

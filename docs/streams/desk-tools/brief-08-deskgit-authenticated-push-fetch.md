@@ -35,6 +35,77 @@ exec-tier-why: "(c) auth and safety plumbing — a token that reaches argv, the 
   can be widened, each survives every happy-path test and leaves the verb looking safe."
 version: 1
 id: fa179fb4-a663-4d80-b8c9-7d60b2b27778
+files:
+    - tools/desk/cmd/deskgit/main.go
+    - tools/desk/cmd/deskgit/deskgit.go
+    - tools/desk/cmd/deskgit/exec.go
+    - tools/desk/cmd/deskgit/transportexec.go
+    - tools/desk/internal/forgeban/allowlist.go
+    - tools/desk/README.md
+checks:
+  - id: "1"
+    class: ci
+    run: cd tools/desk && go build ./... && go vet ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: ci
+    run: cd tools/desk && go test ./cmd/deskgit/ -run '^TestPushAdvancesFixtureRemote$' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the bare fixture's `refs/heads/<B>` equals the worktree HEAD after `push --as`, and the argv the runner saw is exactly the fixed form
+  - id: "3"
+    class: ci
+    run: cd tools/desk && go test ./cmd/deskgit/ -run '^TestPushRefusesMainAndDetachedHead$' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: both exit 5; the remote ref is untouched
+  - id: "4"
+    class: ci
+    run: cd tools/desk && go test ./cmd/deskgit/ -run '^TestAsRoleMustMatchSessionIdentity$' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a role the loop identity does not bind exits 5 before any token is read
+  - id: "5"
+    class: ci
+    run: cd tools/desk && go test ./cmd/deskgit/ -run '^TestAmbientCredentialHelperNeverConsulted$' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'the NEGATIVE control: a repo-config `credential.helper` that writes a canary file; the canary does not exist after a `--as` push'
+  - id: "6"
+    class: ci
+    run: cd tools/desk && go test ./cmd/deskgit/ -run '^TestTokenNeverLeavesTheChild$' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the fixture token value is absent from argv, stdout, stderr and the audit line; the askpass dir is absent after success and after an injected failure
+  - id: "7"
+    class: ci
+    run: cd tools/desk && go test ./cmd/deskgit/ -run '^TestPushOptionsRefusedByName$' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: '`--force`, `--delete`, `--receive-pack=x`, `--no-verify` each refused with their OWN reason, before the FlagSet'
+  - id: "8"
+    class: ci
+    run: cd tools/desk && go test ./cmd/deskgit/ -run '^TestFetchAsRoleKeepsEveryFetchGuard$' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: '`fetch --as` still pins upload-pack and refmap and still refuses a rewritten origin'
+  - id: "9"
+    class: ci
+    run: cd tools/desk && go test ./... -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the whole module, including any exec-site ledger check
+  - id: "10"
+    class: ci
+    run: gofmt -l tools/desk/cmd/deskgit > /tmp/dg-fmt.out; test ! -s /tmp/dg-fmt.out
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "11"
+    class: ci
+    run: cd statusgen && go run . --root .. --lint
+    expect:
+      - {kind: exit, op: ==, value: "0"}
 ---
 
 # Brief 08 — `deskgit push` / `deskgit fetch --as <role>`: authenticated transport from the role's token file
@@ -140,19 +211,6 @@ facts:
 
 `-run` compiles an RE2 pattern, so each row names ONE test and rows chain with `&&`.
 
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check:ci | `cd tools/desk && go build ./... && go vet ./...` | exit 0 |
-| 2 | check:ci | `cd tools/desk && go test ./cmd/deskgit/ -run '^TestPushAdvancesFixtureRemote$' -count=1` | exit 0 — the bare fixture's `refs/heads/<B>` equals the worktree HEAD after `push --as`, and the argv the runner saw is exactly the fixed form |
-| 3 | check:ci | `cd tools/desk && go test ./cmd/deskgit/ -run '^TestPushRefusesMainAndDetachedHead$' -count=1` | exit 0 — both exit 5; the remote ref is untouched |
-| 4 | check:ci | `cd tools/desk && go test ./cmd/deskgit/ -run '^TestAsRoleMustMatchSessionIdentity$' -count=1` | exit 0 — a role the loop identity does not bind exits 5 before any token is read |
-| 5 | check:ci | `cd tools/desk && go test ./cmd/deskgit/ -run '^TestAmbientCredentialHelperNeverConsulted$' -count=1` | exit 0 — the NEGATIVE control: a repo-config `credential.helper` that writes a canary file; the canary does not exist after a `--as` push |
-| 6 | check:ci | `cd tools/desk && go test ./cmd/deskgit/ -run '^TestTokenNeverLeavesTheChild$' -count=1` | exit 0 — the fixture token value is absent from argv, stdout, stderr and the audit line; the askpass dir is absent after success and after an injected failure |
-| 7 | check:ci | `cd tools/desk && go test ./cmd/deskgit/ -run '^TestPushOptionsRefusedByName$' -count=1` | exit 0 — `--force`, `--delete`, `--receive-pack=x`, `--no-verify` each refused with their OWN reason, before the FlagSet |
-| 8 | check:ci | `cd tools/desk && go test ./cmd/deskgit/ -run '^TestFetchAsRoleKeepsEveryFetchGuard$' -count=1` | exit 0 — `fetch --as` still pins upload-pack and refmap and still refuses a rewritten origin |
-| 9 | check:ci | `cd tools/desk && go test ./... -count=1` | exit 0 — the whole module, including any exec-site ledger check |
-| 10 | check:ci | `gofmt -l tools/desk/cmd/deskgit > /tmp/dg-fmt.out; test ! -s /tmp/dg-fmt.out` | exit 0 |
-| 11 | check:ci | `cd statusgen && go run . --root .. --lint; echo $?` | 0 |
 
 Pre-mortem → detection map:
 
@@ -173,19 +231,6 @@ Runner: opus-4.8[1m] worker · Date: 2026-09-04 · offline (`KUBECONFIG=/dev/nul
 Rows run per-package (`go test -timeout 150s ./cmd/deskgit/... ./internal/forgeban/...`) — the whole `tools/desk`
 module is left to CI, per house guidance (a full `go test ./...` exceeds the local watchdog).
 
-| # | Command | Exit | Witness |
-|---|---------|------|---------|
-| 1 | `cd tools/desk && go build ./... && go vet ./...` | 0 | build + vet clean |
-| 2 | `go test ./cmd/deskgit/ -run '^TestPushAdvancesFixtureRemote$' -count=1` | 0 | remote `refs/heads/feature-1` == worktree HEAD; argv exactly `git -c credential.helper= push --receive-pack=git-receive-pack origin refs/heads/feature-1:refs/heads/feature-1` |
-| 3 | `go test ./cmd/deskgit/ -run '^TestPushRefusesMainAndDetachedHead$' -count=1` | 0 | current-branch main, mixed-case master, and detached HEAD each exit 5; remote main untouched; no token read |
-| 4 | `go test ./cmd/deskgit/ -run '^TestAsRoleMustMatchSessionIdentity$' -count=1` | 0 | worker session, `--as reviewer` exits 5 with `roleTokenForRepo` never called (push and fetch) |
-| 5 | `go test ./cmd/deskgit/ -run '^TestAmbientCredentialHelperNeverConsulted$' -count=1` | 0 | armed repo-config `credential.helper` canary never fires; argv clears the helper BEFORE the verb |
-| 6 | `go test ./cmd/deskgit/ -run '^TestTokenNeverLeavesTheChild$' -count=1` | 0 | fixture token absent from argv/stdout/stderr/audit on success AND on an injected push failure; askpass dir gone both paths |
-| 7 | `go test ./cmd/deskgit/ -run '^TestPushOptionsRefusedByName$' -count=1` | 0 | `--force`/`--delete`/`--no-verify` each refused by name with their own reason; `--receive-pack=x` by the transport-exec guard; no push constructed |
-| 8 | `go test ./cmd/deskgit/ -run '^TestFetchAsRoleKeepsEveryFetchGuard$' -count=1` | 0 | `fetch --as` still pins upload-pack + refmap + `--no-recurse-submodules`, clears the helper, and refuses a rewritten origin before any token read |
-| 9 | `go test ./cmd/deskgit/... ./internal/forgeban/...` (changed pkgs; full module → CI) | 0 | `ok cmd/deskgit`; `ok internal/forgeban` (no new exec-site ledger entry — `git` is a resolved, non-forge binary) |
-| 10 | `gofmt -l tools/desk/cmd/deskgit` | 0 | empty output |
-| 11 | `cd statusgen && go run . --root .. --lint` | 0 | rc 0 (pre-existing NOTICEs only) |
 
 Fail-first (kit §9) — new guards shown red on a mutated build, then reverted:
 - Drop `-c credential.helper=` from the argv prefix → rows 2, 5, 8 red (`"-c credential.helper=" missing` / argv mismatch).
@@ -197,19 +242,6 @@ Fail-first (kit §9) — new guards shown red on a mutated build, then reverted:
 
 Runner ≠ implementer (implementer's own Evidence table, dated 2026-09-04, was self-run — this is the first independent pass). Own detached temp worktree off `origin/main`, offline (`KUBECONFIG=/dev/null`). Merged main `e9fa19d3`, `a9830656` (this brief's commit) confirmed ancestor.
 
-| # | Command | Expected | Observed | Date | Runner |
-|---|---------|----------|----------|------|--------|
-| 1 | `cd tools/desk && go build ./... && go vet ./...` | exit 0 | exit 0, clean | 2026-09-16 | verify-desk (desk-tools/08 dispatched verifier) |
-| 2 | `go test ./cmd/deskgit/ -run '^TestPushAdvancesFixtureRemote$' -count=1` | exit 0 | exit 0 — PASS | 2026-09-16 | verify-desk (desk-tools/08 dispatched verifier) |
-| 3 | `go test ./cmd/deskgit/ -run '^TestPushRefusesMainAndDetachedHead$' -count=1` | exit 0 | exit 0 — PASS (main/mixed-case master/detached HEAD all refused) | 2026-09-16 | verify-desk (desk-tools/08 dispatched verifier) |
-| 4 | `go test ./cmd/deskgit/ -run '^TestAsRoleMustMatchSessionIdentity$' -count=1` | exit 0 | exit 0 — PASS, refusal text: `refused: --as "reviewer" does not match this session's bound token role "worker"...` | 2026-09-16 | verify-desk (desk-tools/08 dispatched verifier) |
-| 5 | `go test ./cmd/deskgit/ -run '^TestAmbientCredentialHelperNeverConsulted$' -count=1` | exit 0 | exit 0 — PASS | 2026-09-16 | verify-desk (desk-tools/08 dispatched verifier) |
-| 6 | `go test ./cmd/deskgit/ -run '^TestTokenNeverLeavesTheChild$' -count=1` | exit 0 | exit 0 — PASS (success + injected-failure paths) | 2026-09-16 | verify-desk (desk-tools/08 dispatched verifier) |
-| 7 | `go test ./cmd/deskgit/ -run '^TestPushOptionsRefusedByName$' -count=1` | exit 0 | exit 0 — PASS (force/delete/no-verify/receive-pack) | 2026-09-16 | verify-desk (desk-tools/08 dispatched verifier) |
-| 8 | `go test ./cmd/deskgit/ -run '^TestFetchAsRoleKeepsEveryFetchGuard$' -count=1` | exit 0 | exit 0 — PASS | 2026-09-16 | verify-desk (desk-tools/08 dispatched verifier) |
-| 9 | `go test ./... -count=1` | exit 0 | exit 0 — 73 `ok` package results, zero FAIL/panic across the whole `tools/desk` module | 2026-09-16 | verify-desk (desk-tools/08 dispatched verifier) |
-| 10 | `gofmt -l tools/desk/cmd/deskgit` | empty | exit 0, empty output | 2026-09-16 | verify-desk (desk-tools/08 dispatched verifier) |
-| 11 | `cd statusgen && go run . --root .. --lint` | rc 0 | rc 0 — LINT: PASS (only pre-existing NOTICEs unrelated to this brief) | 2026-09-16 | verify-desk (desk-tools/08 dispatched verifier) |
 
 No invented scope, no unrun rows — every row is offline-executable (fixture-only bare repos), matching the brief's own Ground Rules (never push to a real remote from a Verify row). Spot-checked `cmdPush` (`tools/desk/cmd/deskgit/deskgit.go:360-465`): constructed argv is exactly `git -c credential.helper= push --receive-pack=git-receive-pack origin refs/heads/<B>:refs/heads/<B>`, matching the brief's facts. README contract present at `tools/desk/README.md:3197-3223`.
 

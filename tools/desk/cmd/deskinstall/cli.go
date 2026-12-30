@@ -26,6 +26,7 @@ const usage = `deskinstall — Go-native, version-pinned, sha256- and attestatio
   deskinstall --harness cursor --forge <github|gitlab> --repo <path> [--bundle <dir>] [--check]
   deskinstall --harness cursor --forge <github|gitlab> --repo <path> --release vX.Y.Z [--releases <dir>] [--fetch] [--release-home <owner/repo>] [--dry-run|--check]
   deskinstall --harness cursor --bundle <dir> --release vX.Y.Z --pack <archive-path>
+  sudo deskinstall --pinned <checkout> [--allow-older] [--claude-config-dirs "<dir> ..."] [--cells-root <dir>]
   deskinstall --version
   deskinstall -h | --help
 
@@ -70,10 +71,26 @@ desks both must be false in every one of those files. The report says off, on, o
 could-not-check for each and prints the setting to change; it never edits a file and
 never changes the exit code.
 
+MODE 3 — the operator's own install, on macOS and Linux. It installs the release that
+the main branch of <checkout>'s origin pins in .assay-versions, whatever branch or
+unfinished work the checkout is on: it only fetches main there. git runs as the user who
+typed sudo, never as root, and without a terminal, so the fetch must work without asking.
+desk-tools, statusgen and qualgen get mode 1's two checks, sha256 and attestation, and must
+start and name the pinned release; then the complete directory /opt/desk-tools/bin is
+exchanged in one step. Only the deskinstall in that directory does this, not a copy elsewhere.
+Programs there that the release does not ship are kept and named. An older release than the installed one is refused
+unless --allow-older is given, and so is any other when the installed build has no place in
+the release order. One install runs at a time; a second is refused. When the pinned release
+is installed but a program of it, or the MANIFEST.sha256 there, is missing, differs or has
+another mode or owner than it was placed with, it is installed again. Last,
+tools/plugin-sync.sh of the same commit, when there is one, runs as that user; sudo drops the
+environment, so --claude-config-dirs and --cells-root give it CLAUDE_CONFIG_DIRS and CELLS_ROOT.
+
 --harness is mutually exclusive with --manifest/--dest: supplying both is a
 refusal naming both modes, never a silent precedence.
 
-exit (mode 1, and mode 2 without --check): 0 installed/placed · 5 refused (usage errors too)
+exit (modes 1 and 3, and mode 2 without --check): 0 installed/placed · 5 refused (usage errors too) ·
+7 mode 3 only: the pinned release is installed, but its plugin sync did not finish clean
 exit (mode 2 with --check): 0 clean · 1 drift · 2 could-not-check`
 
 // options are the typed values the command tree hands to dispatch.
@@ -82,6 +99,9 @@ type options struct {
 	harness, forge, repo, bundle         string
 	release, releases, releaseHome, pack string
 	check, dryRun, fetch                 bool
+	pinned                               string
+	allowOlder                           bool
+	configDirs, cellsRoot                string
 }
 
 // dispatchFn is the typed handler the command tree calls; the contract tests replace it to
@@ -143,6 +163,14 @@ func bindings() []cli.Binding {
 			Usage: "mode 2: preview exact writes and retirement of unchanged managed files"},
 		{Key: "pack", Kind: cli.String, Flag: "pack",
 			Usage: "mode 2: generate a release archive from --bundle at the matching --release"},
+		{Key: "pinned", Kind: cli.String, Flag: "pinned",
+			Usage: "mode 3: a checkout whose origin/main pins the release to install; needs sudo"},
+		{Key: "allow-older", Kind: cli.Bool, Flag: "allow-older",
+			Usage: "mode 3: install the pinned release even when it is older, or its order is unknown"},
+		{Key: "claude-config-dirs", Kind: cli.String, Flag: "claude-config-dirs",
+			Usage: "mode 3: the Claude config dirs the plugin sync works on, absolute and separated by spaces (default: its own choice)"},
+		{Key: "cells-root", Kind: cli.String, Flag: "cells-root",
+			Usage: "mode 3: the absolute cells directory the plugin sync works on (default: its own choice)"},
 	}
 }
 
@@ -267,5 +295,7 @@ func optionsFrom(v *cli.Values) options {
 		harness: v.String("harness"), forge: v.String("forge"), repo: v.String("repo"), bundle: v.String("bundle"),
 		release: v.String("release"), releases: v.String("releases"), releaseHome: v.String("release-home"),
 		pack: v.String("pack"), check: v.Bool("check"), dryRun: v.Bool("dry-run"), fetch: v.Bool("fetch"),
+		pinned: v.String("pinned"), allowOlder: v.Bool("allow-older"),
+		configDirs: v.String("claude-config-dirs"), cellsRoot: v.String("cells-root"),
 	}
 }

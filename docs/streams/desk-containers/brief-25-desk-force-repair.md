@@ -40,6 +40,120 @@ sources:
 domain: complicated
 consumers:
   - "docs/cellctl.md (the `desk` verb gains `--force` and `-y/--yes`): follow-up desk-containers/25 (this brief; flips to fixed-here when the implementation edits the path)"
+files:
+    - tools/desk/cmd/cellctl/cobra.go
+    - tools/desk/cmd/cellctl/desk.go
+    - tools/desk/cmd/cellctl/up.go
+    - tools/desk/cmd/cellctl/set.go
+    - tools/desk/cmd/cellctl/git.go
+    - tools/desk/cmd/cellctl/repair.go
+    - tools/desk/cmd/cellctl/repair_test.go
+    - docs/cellctl.md
+    - changelog/desk-containers-25-desk-force.md
+checks:
+  - id: "1"
+    class: host
+    run: cd tools/desk && go build ./... && go vet ./cmd/cellctl/
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: host
+    run: 'cd tools/desk && go test ./cmd/cellctl/ -run ''^TestRepairRows$'' -count=1 -v > "${TMPDIR:-/tmp}/r25.out" 2>&1 && grep -F -e ''--- PASS: TestRepairRows'' "${TMPDIR:-/tmp}/r25.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'output holds `--- PASS: TestRepairRows`. The suite covers each safe and destructive row on a persisted house cell run with no `--kind`. Each row''s case induces its failure in a temp cell and runs `desk --force -y` with a stub harness, then asserts that the repair ran and the boot reached the harness. The worktree case also asserts the role branch did not move. The stale-holder case uses a holder whose recorded role child has exited, the state `Diagnose` reads as stale.'
+  - id: "3"
+    class: host
+    tags: [neighbour, dereference]
+    run: 'cd tools/desk && go test ./cmd/cellctl/ -run ''^TestRepairPreservesState$'' -count=1 -v > "${TMPDIR:-/tmp}/r25.out" 2>&1 && grep -F -e ''--- PASS: TestRepairPreservesState'' "${TMPDIR:-/tmp}/r25.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'output holds `--- PASS: TestRepairPreservesState`. A role worktree that is dirty (a tracked edit plus an untracked file) and conflicts with main ends with `refs/heads/rescue/<role>-<stamp>`, asserted with `git show-ref --verify` (never `rev-parse`), whose commit holds both files and whose parent is the role branch''s HEAD. The role branch (`git rev-parse <role branch>`) is unchanged, and so is no other existing ref (`git for-each-ref` before and after differ only by the new `refs/heads/rescue/` ref and the fresh branch; no `<git-dir>/rescue` path exists). `git worktree list` shows the aside tree at `<wt>.aside-<stamp>`, still registered and locked with the rescue reason, and its `git status --porcelain` output equals the pre-repair output (the untracked file still untracked). The fresh worktree at `<wt>` was added with no `prune`, no `remove` and no `-f`. Nothing is deleted. A pre-existing `refs/heads/rescue/` ref of the same name is left untouched and the row is refused before any write: `git for-each-ref`, `git count-objects -v`, the worktree list and the role worktree''s files are unchanged.'
+  - id: "4"
+    class: host
+    tags: [flow, risk-bearing]
+    run: 'cd tools/desk && go test ./cmd/cellctl/ -run ''^TestRepairLiveHolderRefused$'' -count=1 -v > "${TMPDIR:-/tmp}/r25.out" 2>&1 && grep -F -e ''--- PASS: TestRepairLiveHolderRefused'' "${TMPDIR:-/tmp}/r25.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'output holds `--- PASS: TestRepairLiveHolderRefused`. A live, current lease holder with `--force -y` exits non-zero. The holder process is still running afterwards, and the output names `cellctl down`.'
+  - id: 4b
+    class: host
+    tags: [flow, risk-bearing]
+    run: 'cd tools/desk && go test ./cmd/cellctl/ -run ''^TestRepairNonHouseNoDestructive$'' -count=1 -v > "${TMPDIR:-/tmp}/r25.out" 2>&1 && grep -F -e ''--- PASS: TestRepairNonHouseNoDestructive'' "${TMPDIR:-/tmp}/r25.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'output holds `--- PASS: TestRepairNonHouseNoDestructive`. A scrubbed cell with a live session (session-lock pid alive) and a k8s cell, each with a dirty role worktree that conflicts with main, are run with `--force -y` and no TTY. Each exits with today''s merge-refusal code and message. Override cases, each with a live session on the shared role worktree and `--force -y` with no TTY: (i) a persisted scrubbed cell that carries `CELL_ROOTS`, run with `--kind house`; (ii) a persisted house cell, run with `--kind house`. Each refuses every destructive row and exits with today''s code. Reverse path: (iii) a persisted house cell run with `--kind k8s` (no `--force`) exits 3 with the house-runs-as-house line before any fetch, lease or worktree step. (iv) the same cell run as `up --kind k8s --set` exits 3 with the same line naming `up`, launches no window, and leaves cell.env byte-identical. In every case the worktree''s files, its lock, `git for-each-ref` and `git worktree list` are unchanged, `git for-each-ref refs/heads/rescue/` prints nothing, and no `<git-dir>/rescue` path exists.'
+  - id: 4c
+    class: host
+    tags: [flow, risk-bearing]
+    run: 'cd tools/desk && go test ./cmd/cellctl/ -run ''^TestKindChangeRequiresStopped$'' -count=1 -v > "${TMPDIR:-/tmp}/r25.out" 2>&1 && grep -F -e ''--- PASS: TestKindChangeRequiresStopped'' "${TMPDIR:-/tmp}/r25.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'output holds `--- PASS: TestKindChangeRequiresStopped`. A persisted scrubbed cell that carries `CELL_ROOTS`, with a live session lock (pid alive): `cellctl set example-cell --kind house` exits 3, names `cellctl down`, and leaves cell.env and its backup set byte-identical. The same refusal holds for `CELL_KIND=house` through `set`, and on a cell with a live tmux cell session or a role lease with a live holder. After `cellctl down`, the same `set` succeeds. Re-writing the current kind (`set --kind scrubbed` on that live cell) is not a change and is not refused by this check. With the kind change refused, `cellctl desk example-cell worker-desk --force -y` with no TTY on that still-scrubbed cell, its role worktree dirty and conflicting with main, exits with today''s merge-refusal code, and the live tree''s files, its lock, `git for-each-ref` and `git worktree list` are unchanged.'
+  - id: "5"
+    class: host
+    tags: [flow]
+    run: 'cd tools/desk && go test ./cmd/cellctl/ -run ''^TestRepairPrompt$'' -count=1 -v > "${TMPDIR:-/tmp}/r25.out" 2>&1 && grep -F -e ''--- PASS: TestRepairPrompt'' "${TMPDIR:-/tmp}/r25.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'output holds `--- PASS: TestRepairPrompt`. Answering `n` or empty skips the repair and keeps today''s exit code. No TTY and no `-y` exits 5 and prints the fixed line before any state changes, checked by snapshotting the cell dir, the repository''s refs (`git for-each-ref`) and its worktree list. `-y` without `--force` exits 1.'
+  - id: "6"
+    class: host
+    run: 'cd tools/desk && go test ./cmd/cellctl/ -run ''^TestRepairBounded$'' -count=1 -v > "${TMPDIR:-/tmp}/r25.out" 2>&1 && grep -F -e ''--- PASS: TestRepairBounded'' "${TMPDIR:-/tmp}/r25.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'output holds `--- PASS: TestRepairBounded`. A failure that recurs after its repair stops after one attempt, and no run makes more than 5 repairs.'
+  - id: "7"
+    class: host
+    run: 'cd tools/desk && go test ./cmd/cellctl/ -run ''^TestRepairLeavesOwnedRefusals$'' -count=1 -v > "${TMPDIR:-/tmp}/r25.out" 2>&1 && grep -F -e ''--- PASS: TestRepairLeavesOwnedRefusals'' "${TMPDIR:-/tmp}/r25.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'output holds `--- PASS: TestRepairLeavesOwnedRefusals`. With `--force -y` and no TTY, each case is refused as it is today and changes nothing: an unfinished cadence checkpoint (`checkpoint.json` still present; the reconcile preflight''s own refusal is printed), a `.reset-in-progress` marker (names `cellctl reset`), a dangling worktree registration (names `deskwt prune`; `git worktree list` unchanged), and a symlinked role worktree (the link and its target are unchanged).'
+  - id: "8"
+    class: host
+    run: cd tools/desk && go test ./cmd/cellctl/ -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: The whole package passes, including the CLI docs-parity and shape tests, the existing reconcile and reset tests, and `TestBinaryContainerKindRefusesPolicy` and `TestBinaryRoleContextRefusals/container_cell` on their persisted container fixtures (Task 2).
+  - id: "9"
+    class: host
+    run: cd tools/desk && go test ./internal/deskkit/ -run 'Lock' -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: The stale-holder path the repair calls is unchanged.
+  - id: "10"
+    class: host
+    run: 'statusgen --root . --lint > "${TMPDIR:-/tmp}/r25-lint.out" 2>&1 && grep -q ''^LINT: PASS'' "${TMPDIR:-/tmp}/r25-lint.out"'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'the lint output ends `LINT: PASS`'
+  - id: 10a
+    class: host
+    run: statusgen --root . --consumers --brief desk-containers/25
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the `consumers:` routing holds against the branch diff
+  - id: "11"
+    class: model
+    tags: [flow]
+    target: On a scratch cell whose persisted kind is **house** (run with no `--kind`), whose role worktree is a real directory under the cell (no `deskwt` on PATH), with a prior `cellctl desk` stopped by `kill -STOP` and a dirty role worktree that conflicts with main. (a) Run `cellctl desk example-cell worker-desk --force`. (b) `kill -CONT` the prior desk, run `cellctl down example-cell`, then re-run the same command, answering `y`.
+    text: |-
+      What to look at: On the scratch house cell the row describes. (a) `cellctl desk example-cell worker-desk --force` with the prior desk stopped by SIGSTOP: it refuses, names `cellctl down`, sends no signal, and the stopped process still exists. (b) SIGCONT, `cellctl down example-cell`, run again and answer `y`: exactly one prompt, naming the rescue ref by full refname and the aside path; the desk launches; `run/repair.log` holds that line; `git show-ref --verify refs/heads/rescue/worker-desk-<stamp>` exits 0; `git worktree list` shows the aside tree registered and locked. The transcript is recorded. No scratch cell: could not check.
+      (a) The stopped desk's role child is still alive, so `Diagnose` reads the holder as current: the run refuses, names `cellctl down`, sends no signal, and the stopped process still exists. (b) One prompt appears, naming the rescue ref by its full refname and the aside path. The desk launches. `run/repair.log` holds that line. `git show-ref --verify refs/heads/rescue/worker-desk-<stamp>` exits 0, and `git worktree list` shows the aside tree registered and locked. Record the transcript. No scratch cell available → could-not-check.
+  - id: I1
+    class: host
+    tags: [flow, mutation]
+    run: '(o=$(mktemp) && trap ''rm -f "$o"'' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run ''^TestRepairDeskInstances$'' > "$o" 2>&1 && grep -F -- ''--- PASS: TestRepairDeskInstances '' "$o")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestRepairDeskInstances \('}
+    text: 'Named test executes (zero matching tests is not a pass); Instance repair never touches paused peer or replaces an unknown owner; an old reader refuses required instance capability. Mutation: repair by role without instance identity makes the test fail.'
+    unmatched:
+      - 'What the test itself contains, which its PASS line does not show: instance repair never touches a paused peer or replaces an unknown owner; an old reader refuses the required instance capability'
+      - 'Mutation, not run by this command: repair by role without instance identity; the test must fail'
+  - id: F1
+    class: model
+    target: 'Does check I1 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check I1: Mutation: repair by role without instance identity makes the test fail. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
 ---
 
 # Brief 25 — `cellctl desk --force`: repair a failed desk boot
@@ -145,23 +259,6 @@ Read the [instance contract](../../proposals/non-ci-architecture/30-desk-instanc
 - **Instance amendment:** For configurations declaring required multi-instance support, force/repair must resolve exact instance/generation and refuse ambiguous role targets or unsupported readers. Keep existing singleton repair unchanged; do not start missing desired population through a separate launcher. Resume/cleanup cannot override instance pause, stronger stops, peer ownership or genuine safety brakes; aggregate work pacing remains approximate.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check | `cd tools/desk && go build ./... && go vet ./cmd/cellctl/` | exit 0 |
-| 2 | check | `cd tools/desk && go test ./cmd/cellctl/ -run '^TestRepairRows$' -count=1 -v > "${TMPDIR:-/tmp}/r25.out" 2>&1 && grep -F -e '--- PASS: TestRepairRows' "${TMPDIR:-/tmp}/r25.out"` | exit 0; output holds `--- PASS: TestRepairRows`. The suite covers each safe and destructive row on a persisted house cell run with no `--kind`. Each row's case induces its failure in a temp cell and runs `desk --force -y` with a stub harness, then asserts that the repair ran and the boot reached the harness. The worktree case also asserts the role branch did not move. The stale-holder case uses a holder whose recorded role child has exited, the state `Diagnose` reads as stale. |
-| 3 | check +neighbour +dereference | `cd tools/desk && go test ./cmd/cellctl/ -run '^TestRepairPreservesState$' -count=1 -v > "${TMPDIR:-/tmp}/r25.out" 2>&1 && grep -F -e '--- PASS: TestRepairPreservesState' "${TMPDIR:-/tmp}/r25.out"` | exit 0; output holds `--- PASS: TestRepairPreservesState`. A role worktree that is dirty (a tracked edit plus an untracked file) and conflicts with main ends with `refs/heads/rescue/<role>-<stamp>`, asserted with `git show-ref --verify` (never `rev-parse`), whose commit holds both files and whose parent is the role branch's HEAD. The role branch (`git rev-parse <role branch>`) is unchanged, and so is no other existing ref (`git for-each-ref` before and after differ only by the new `refs/heads/rescue/` ref and the fresh branch; no `<git-dir>/rescue` path exists). `git worktree list` shows the aside tree at `<wt>.aside-<stamp>`, still registered and locked with the rescue reason, and its `git status --porcelain` output equals the pre-repair output (the untracked file still untracked). The fresh worktree at `<wt>` was added with no `prune`, no `remove` and no `-f`. Nothing is deleted. A pre-existing `refs/heads/rescue/` ref of the same name is left untouched and the row is refused before any write: `git for-each-ref`, `git count-objects -v`, the worktree list and the role worktree's files are unchanged. |
-| 4 | check +flow | `cd tools/desk && go test ./cmd/cellctl/ -run '^TestRepairLiveHolderRefused$' -count=1 -v > "${TMPDIR:-/tmp}/r25.out" 2>&1 && grep -F -e '--- PASS: TestRepairLiveHolderRefused' "${TMPDIR:-/tmp}/r25.out"` | exit 0; output holds `--- PASS: TestRepairLiveHolderRefused`. A live, current lease holder with `--force -y` exits non-zero. The holder process is still running afterwards, and the output names `cellctl down`. |
-| 4b | check +flow | `cd tools/desk && go test ./cmd/cellctl/ -run '^TestRepairNonHouseNoDestructive$' -count=1 -v > "${TMPDIR:-/tmp}/r25.out" 2>&1 && grep -F -e '--- PASS: TestRepairNonHouseNoDestructive' "${TMPDIR:-/tmp}/r25.out"` | exit 0; output holds `--- PASS: TestRepairNonHouseNoDestructive`. A scrubbed cell with a live session (session-lock pid alive) and a k8s cell, each with a dirty role worktree that conflicts with main, are run with `--force -y` and no TTY. Each exits with today's merge-refusal code and message. Override cases, each with a live session on the shared role worktree and `--force -y` with no TTY: (i) a persisted scrubbed cell that carries `CELL_ROOTS`, run with `--kind house`; (ii) a persisted house cell, run with `--kind house`. Each refuses every destructive row and exits with today's code. Reverse path: (iii) a persisted house cell run with `--kind k8s` (no `--force`) exits 3 with the house-runs-as-house line before any fetch, lease or worktree step. (iv) the same cell run as `up --kind k8s --set` exits 3 with the same line naming `up`, launches no window, and leaves cell.env byte-identical. In every case the worktree's files, its lock, `git for-each-ref` and `git worktree list` are unchanged, `git for-each-ref refs/heads/rescue/` prints nothing, and no `<git-dir>/rescue` path exists. |
-| 4c | check +flow | `cd tools/desk && go test ./cmd/cellctl/ -run '^TestKindChangeRequiresStopped$' -count=1 -v > "${TMPDIR:-/tmp}/r25.out" 2>&1 && grep -F -e '--- PASS: TestKindChangeRequiresStopped' "${TMPDIR:-/tmp}/r25.out"` | exit 0; output holds `--- PASS: TestKindChangeRequiresStopped`. A persisted scrubbed cell that carries `CELL_ROOTS`, with a live session lock (pid alive): `cellctl set example-cell --kind house` exits 3, names `cellctl down`, and leaves cell.env and its backup set byte-identical. The same refusal holds for `CELL_KIND=house` through `set`, and on a cell with a live tmux cell session or a role lease with a live holder. After `cellctl down`, the same `set` succeeds. Re-writing the current kind (`set --kind scrubbed` on that live cell) is not a change and is not refused by this check. With the kind change refused, `cellctl desk example-cell worker-desk --force -y` with no TTY on that still-scrubbed cell, its role worktree dirty and conflicting with main, exits with today's merge-refusal code, and the live tree's files, its lock, `git for-each-ref` and `git worktree list` are unchanged. |
-| 5 | check +flow | `cd tools/desk && go test ./cmd/cellctl/ -run '^TestRepairPrompt$' -count=1 -v > "${TMPDIR:-/tmp}/r25.out" 2>&1 && grep -F -e '--- PASS: TestRepairPrompt' "${TMPDIR:-/tmp}/r25.out"` | exit 0; output holds `--- PASS: TestRepairPrompt`. Answering `n` or empty skips the repair and keeps today's exit code. No TTY and no `-y` exits 5 and prints the fixed line before any state changes, checked by snapshotting the cell dir, the repository's refs (`git for-each-ref`) and its worktree list. `-y` without `--force` exits 1. |
-| 6 | check | `cd tools/desk && go test ./cmd/cellctl/ -run '^TestRepairBounded$' -count=1 -v > "${TMPDIR:-/tmp}/r25.out" 2>&1 && grep -F -e '--- PASS: TestRepairBounded' "${TMPDIR:-/tmp}/r25.out"` | exit 0; output holds `--- PASS: TestRepairBounded`. A failure that recurs after its repair stops after one attempt, and no run makes more than 5 repairs. |
-| 7 | check | `cd tools/desk && go test ./cmd/cellctl/ -run '^TestRepairLeavesOwnedRefusals$' -count=1 -v > "${TMPDIR:-/tmp}/r25.out" 2>&1 && grep -F -e '--- PASS: TestRepairLeavesOwnedRefusals' "${TMPDIR:-/tmp}/r25.out"` | exit 0; output holds `--- PASS: TestRepairLeavesOwnedRefusals`. With `--force -y` and no TTY, each case is refused as it is today and changes nothing: an unfinished cadence checkpoint (`checkpoint.json` still present; the reconcile preflight's own refusal is printed), a `.reset-in-progress` marker (names `cellctl reset`), a dangling worktree registration (names `deskwt prune`; `git worktree list` unchanged), and a symlinked role worktree (the link and its target are unchanged). |
-| 8 | check | `cd tools/desk && go test ./cmd/cellctl/ -count=1` | exit 0. The whole package passes, including the CLI docs-parity and shape tests, the existing reconcile and reset tests, and `TestBinaryContainerKindRefusesPolicy` and `TestBinaryRoleContextRefusals/container_cell` on their persisted container fixtures (Task 2). |
-| 9 | check | `cd tools/desk && go test ./internal/deskkit/ -run 'Lock' -count=1` | exit 0. The stale-holder path the repair calls is unchanged. |
-| 10 | check | `statusgen --root . --lint > "${TMPDIR:-/tmp}/r25-lint.out" 2>&1 && grep -q '^LINT: PASS' "${TMPDIR:-/tmp}/r25-lint.out"` | exit 0; the lint output ends `LINT: PASS` |
-| 10a | check | `statusgen --root . --consumers --brief desk-containers/25` | exit 0 — the `consumers:` routing holds against the branch diff |
-| 11 | gate:model +flow | On a scratch cell whose persisted kind is **house** (run with no `--kind`), whose role worktree is a real directory under the cell (no `deskwt` on PATH), with a prior `cellctl desk` stopped by `kill -STOP` and a dirty role worktree that conflicts with main. (a) Run `cellctl desk example-cell worker-desk --force`. (b) `kill -CONT` the prior desk, run `cellctl down example-cell`, then re-run the same command, answering `y`. | (a) The stopped desk's role child is still alive, so `Diagnose` reads the holder as current: the run refuses, names `cellctl down`, sends no signal, and the stopped process still exists. (b) One prompt appears, naming the rescue ref by its full refname and the aside path. The desk launches. `run/repair.log` holds that line. `git show-ref --verify refs/heads/rescue/worker-desk-<stamp>` exits 0, and `git worktree list` shows the aside tree registered and locked. Record the transcript. No scratch cell available → could-not-check. |
-| I1 | check +flow +mutation | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestRepairDeskInstances$' > "$o" 2>&1 && grep -F -- '--- PASS: TestRepairDeskInstances ' "$o")` | Named test executes (zero matching tests is not a pass); Instance repair never touches paused peer or replaces an unknown owner; an old reader refuses required instance capability. Mutation: repair by role without instance identity makes the test fail. |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item

@@ -31,6 +31,57 @@ consumers:
   - "docs/brief-template.md: fixed-here"
   - "plugins/assay/skills/author-brief/SKILL.md: fixed-here"
   - "downstream project copies of the author-brief skill (synced bundles, byte-parity twins): out-of-scope (each adopter re-syncs on its own pin bump)"
+files:
+    - spec/brief-v1.md
+    - docs/brief-template.md
+    - plugins/assay/skills/author-brief/SKILL.md
+    - changelog/build-less-brittle-02.md
+checks:
+  - id: "1"
+    class: host
+    run: sed -n '/^### 4.1 Context section/,/^### 4.2/p' spec/brief-v1.md | grep -c -e 'design-fit:' -e 'why-add'
+    expect:
+      - {kind: stdout, op: '>=', value: "2"}
+  - id: "2"
+    class: host
+    run: grep -c -e '^ *owner:' -e '^ *contract:' -e '^ *retires:' -e '^ *weight:' -e '^ *why-add:' docs/brief-template.md
+    expect:
+      - {kind: stdout, op: '>=', value: "5"}
+  - id: "3"
+    class: host
+    run: grep -c -e '^ *owner:' -e '^ *contract:' -e '^ *retires:' -e '^ *weight:' -e '^ *why-add:' plugins/assay/skills/author-brief/SKILL.md
+    expect:
+      - {kind: stdout, op: '>=', value: "5"}
+  - id: "4"
+    class: host
+    run: grep -cE '^\[ \] [0-9]+\. ' plugins/assay/skills/author-brief/SKILL.md
+    expect:
+      - {kind: stdout, op: '>=', value: "1"}
+    text: '≤ `9` (and ≥ `1`: the checklist still exists)'
+  - id: "5"
+    class: host
+    run: 'id=$(grep -oE ''contract: S-[a-z-]+'' docs/brief-template.md | head -1 | cut -d'' '' -f2); test -n "$id" && grep -cE "^[|] *$id " docs/contracts.md'
+    expect:
+      - {kind: stdout, op: ==, value: "1"}
+    text: (the template's example cites a row that exists)
+  - id: "6"
+    class: host
+    run: 'impl=$(git log --first-parent --format=%H --grep=''^Brief: build-less-brittle/02$'' refs/remotes/origin/main -- . '':!docs/streams'' '':!changelog'' | tail -1); base=${impl:+$impl~1}; base=${base:-$(git merge-base refs/remotes/origin/main HEAD)}; tip=${impl:-HEAD}; test "$(git rev-parse "$base")" != "$(git rev-parse "$tip")" && test "$(git show "$tip:plugins/assay/skills/author-brief/SKILL.md" | wc -l)" -le "$(git show "$base:plugins/assay/skills/author-brief/SKILL.md" | wc -l)" && echo NET-OK'
+    expect:
+      - {kind: stdout, op: contains, value: NET-OK}
+  - id: "7"
+    class: host
+    run: grep -c 'Is this a design brief raised by an error-class trigger' plugins/assay/skills/author-brief/SKILL.md spec/brief-v1.md | grep -cE ':[1-9][0-9]*$'
+    expect:
+      - {kind: stdout, op: ==, value: "2"}
+    text: (question (d) landed in both the skill and the spec)
+  - id: "9"
+    class: host
+    run: d=$(mktemp -d) && git clone -q --shared --no-checkout . "$d" && git -C "$d" checkout -q --detach 274ece128 && statusgen --consumers --root "$d" --brief build-less-brittle/02 --base 274ece128~1; s=$?; rm -rf "$d"; exit $s
+    expect:
+      - {kind: lines, op: contains, value: 'summary: 3 corroborated, 0 disproved, 1 unchecked, 0 brief(s) claiming nothing'}
+      - {kind: exit, op: ==, value: "0"}
+    text: 'exit 0; output is `summary: 3 corroborated, 0 disproved, 1 unchecked, 0 brief(s) claiming nothing` (the check runs in a throwaway shared clone checked out at 274ece128, the squash that delivered this brief in #1842, with the base pinned to its parent, so the diff it reads is exactly the delivering change: never main''s later commits, never the runner''s own working tree. The three `fixed-here` entries are corroborated by that diff; the one UNCHECKED entry is the `out-of-scope` downstream-copies line, which names no path in this repo and stays the reviewer''s call per brief-rule 9, never a pass)'
 ---
 
 # Brief 02 — design-fit: in every new brief
@@ -97,57 +148,20 @@ shared-value trigger that reads Context text). Row 9 corroborates the `consumers
 the delivering change itself, pinned so it still has that diff to read after merge (re-authored
 in version 2, #1902).
 
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `sed -n '/^### 4.1 Context section/,/^### 4.2/p' spec/brief-v1.md \| grep -c -e 'design-fit:' -e 'why-add'` | ≥ `2` |
-| 2 | `grep -c -e '^ *owner:' -e '^ *contract:' -e '^ *retires:' -e '^ *weight:' -e '^ *why-add:' docs/brief-template.md` | ≥ `5` |
-| 3 | `grep -c -e '^ *owner:' -e '^ *contract:' -e '^ *retires:' -e '^ *weight:' -e '^ *why-add:' plugins/assay/skills/author-brief/SKILL.md` | ≥ `5` |
-| 4 | `grep -cE '^\[ \] [0-9]+\. ' plugins/assay/skills/author-brief/SKILL.md` | ≤ `9` (and ≥ `1`: the checklist still exists) |
-| 5 | `id=$(grep -oE 'contract: S-[a-z-]+' docs/brief-template.md \| head -1 \| cut -d' ' -f2); test -n "$id" && grep -cE "^[\|] *$id " docs/contracts.md` | `1` (the template's example cites a row that exists) |
-| 6 | `impl=$(git log --first-parent --format=%H --grep='^Brief: build-less-brittle/02$' refs/remotes/origin/main -- . ':!docs/streams' ':!changelog' \| tail -1); base=${impl:+$impl~1}; base=${base:-$(git merge-base refs/remotes/origin/main HEAD)}; tip=${impl:-HEAD}; test "$(git rev-parse "$base")" != "$(git rev-parse "$tip")" && test "$(git show "$tip:plugins/assay/skills/author-brief/SKILL.md" \| wc -l)" -le "$(git show "$base:plugins/assay/skills/author-brief/SKILL.md" \| wc -l)" && echo NET-OK` | `NET-OK` |
-| 7 | `grep -c 'Is this a design brief raised by an error-class trigger' plugins/assay/skills/author-brief/SKILL.md spec/brief-v1.md \| grep -cE ':[1-9][0-9]*$'` | `2` (question (d) landed in both the skill and the spec) |
-| 8 | `cd statusgen && go test -run TestSharedValueTriggerIsNarrow -count=1 .` | `ok` (neighbour: the consumers trigger still does not fire on ordinary Context lines such as the new block) |
-| 9 | `d=$(mktemp -d) && git clone -q --shared --no-checkout . "$d" && git -C "$d" checkout -q --detach 274ece128 && statusgen --consumers --root "$d" --brief build-less-brittle/02 --base 274ece128~1; s=$?; rm -rf "$d"; exit $s` | exit 0; output is `summary: 3 corroborated, 0 disproved, 1 unchecked, 0 brief(s) claiming nothing` (the check runs in a throwaway shared clone checked out at 274ece128, the squash that delivered this brief in #1842, with the base pinned to its parent, so the diff it reads is exactly the delivering change: never main's later commits, never the runner's own working tree. The three `fixed-here` entries are corroborated by that diff; the one UNCHECKED entry is the `out-of-scope` downstream-copies line, which names no path in this repo and stays the reviewer's call per brief-rule 9, never a pass) |
 
 ## Evidence
 <!-- appended at implementation time: one row per Verify item — (command, exit code,
      output line(s) or hash, date, runner). "verified" requires a NON-implementer. -->
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
 ### Verification — build-less-brittle/02 @ 024c87b01aba (non-implementer verifier, 2026-09-30 UTC)
 
 What moved since the last run: this is the first verify run. The brief had no Evidence rows and there was no earlier verify-outcome record for 02. The implementation is squash commit 274ece12809994a5334342a02bdbc8aa9b1d350f (#1842), parent def62cbf50bc6acd4110da1cb3a5e2417e1df5a4. Merged main was re-fetched and had not moved from 024c87b01aba8f6c7dd7ccd939e647a9b936be09.
 
 Every command ran from the repo root of a detached worktree at merged main, with `KUBECONFIG=/dev/null`. statusgen on PATH is v1.0.29. Wherever a `--root` flag says `"$PWD"`, the run passed the absolute worktree path, which equals `$PWD` at the repo root. Pipes are escaped as `\|` for the table.
 
-| # | Command | Expect | Observed | Date | Runner |
-|---|---------|--------|----------|------|--------|
-| 1 | `sed -n '/^### 4.1 Context section/,/^### 4.2/p' spec/brief-v1.md \| grep -c -e 'design-fit:' -e 'why-add'` | ≥ 2 | exit 0, printed `3`. Discharges Verify row 1 | 2026-09-30 | assay-verifier-app[bot] @ 024c87b01aba (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 2 | `grep -c -e '^ *owner:' -e '^ *contract:' -e '^ *retires:' -e '^ *weight:' -e '^ *why-add:' docs/brief-template.md` | ≥ 5 | exit 0, printed `5`. The matches are the five design-fit keys at template lines 99–103 (example `contract: S-eligibility`). Discharges Verify row 2 | 2026-09-30 | assay-verifier-app[bot] @ 024c87b01aba (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 3 | `grep -c -e '^ *owner:' -e '^ *contract:' -e '^ *retires:' -e '^ *weight:' -e '^ *why-add:' plugins/assay/skills/author-brief/SKILL.md` | ≥ 5 | exit 0, printed `5`. The matches are the five template keys at skill lines 179–183. Discharges Verify row 3 | 2026-09-30 | assay-verifier-app[bot] @ 024c87b01aba (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 4 | `grep -cE '^\[ \] [0-9]+\. ' plugins/assay/skills/author-brief/SKILL.md` | ≤ 9 and ≥ 1 | exit 0, printed `9`. Checklist items 1–9 are at skill lines 597–610, and item 8 now carries design-fit. Discharges Verify row 4 | 2026-09-30 | assay-verifier-app[bot] @ 024c87b01aba (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 5 | `id=$(grep -oE 'contract: S-[a-z-]+' docs/brief-template.md \| head -1 \| cut -d' ' -f2); test -n "$id" && grep -cE "^[\|] *$id " docs/contracts.md` | 1 | exit 0, printed `1` with id=S-eligibility. The row exists at docs/contracts.md line 165. Discharges Verify row 5 | 2026-09-30 | assay-verifier-app[bot] @ 024c87b01aba (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 6 | `impl=$(git log --first-parent --format=%H --grep='^Brief: build-less-brittle/02$' refs/remotes/origin/main -- . ':!docs/streams' ':!changelog' \| tail -1); base=${impl:+$impl~1}; base=${base:-$(git merge-base refs/remotes/origin/main HEAD)}; tip=${impl:-HEAD}; test "$(git rev-parse "$base")" != "$(git rev-parse "$tip")" && test "$(git show "$tip:plugins/assay/skills/author-brief/SKILL.md" \| wc -l)" -le "$(git show "$base:plugins/assay/skills/author-brief/SKILL.md" \| wc -l)" && echo NET-OK` | NET-OK | exit 0, printed `NET-OK`. impl resolved to 274ece128 and base to 274ece128~1. The skill went from 772 lines to 771, a net change of -1. Discharges Verify row 6 | 2026-09-30 | assay-verifier-app[bot] @ 024c87b01aba (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 7 | `grep -c 'Is this a design brief raised by an error-class trigger' plugins/assay/skills/author-brief/SKILL.md spec/brief-v1.md \| grep -cE ':[1-9][0-9]*$'` | 2 | exit 0, printed `2`. The question appears at skill line 368 (rule 9 (d)) and in the spec §3.2 exec-tier row at line 64. Discharges Verify row 7 | 2026-09-30 | assay-verifier-app[bot] @ 024c87b01aba (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 8a | `cd statusgen && go test -run TestSharedValueTriggerIsNarrow -count=1 .` | ok | exit 0, printed `ok  github.com/medici-finance/assay/statusgen 0.154s`. Run as authored. Discharges Verify row 8 | 2026-09-30 | assay-verifier-app[bot] @ 024c87b01aba (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 8b | `cd statusgen && go test -v -run TestSharedValueTriggerIsNarrow -count=1 .` | --- PASS, no SKIP | exit 0. The test printed `--- PASS` and `ok`, with no SKIP line. This is the -v cross-check for Verify row 8 | 2026-09-30 | assay-verifier-app[bot] @ 024c87b01aba (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 9a | `statusgen --consumers --root "$PWD" --brief build-less-brittle/02; echo "exit=$?"` | exit=0 at the PR head | Printed `exit=2` with `COULD-NOT-CHECK: ... is not in the diff against 024c87b01aba...` on merged main, as the row predicts: the brief is not in main's own diff. The witness below also ran the as-authored `--root .` form. This is the merged-main arm of Verify row 9 and discharges nothing | 2026-09-30 | assay-verifier-app[bot] @ 024c87b01aba (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
-| 9b | `git checkout --detach 274ece12809994a5334342a02bdbc8aa9b1d350f && statusgen --consumers --root "$PWD" --brief build-less-brittle/02 --base def62cbf50bc6acd4110da1cb3a5e2417e1df5a4; echo "exit=$?"; git checkout --detach 024c87b01aba8f6c7dd7ccd939e647a9b936be09` | exit=0, no disproved claim | Printed `exit=0`: 3 CORROBORATED (spec/brief-v1.md §4.1, docs/brief-template.md and the author-brief SKILL.md, each fixed-here), 0 disproved, and 1 UNCHECKED (downstream copies, out-of-scope, not in this diff). This is the tool's own printed recipe for a merged brief: the squash commit against its parent is the PR's net diff. A statusgen built from source at 024c87b gave the same result, exit 0 and 3/0/1. Discharges Verify row 9 | 2026-09-30 | assay-verifier-app[bot] @ 024c87b01aba (claude-opus-5-5[1m]) (on-behalf-of human:ian) |
 
 Execution witness from `statusgen verifyrun --root <abs worktree> --brief docs/streams/build-less-brittle/brief-02-design-fit-in-briefs.md --dry-run`. It exited 1 and wrote nothing back. The table is kept exactly as emitted:
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `sed -n '/^### 4.1 Context section/,/^### 4.2/p' spec/brief-v1.md \| grep -c -e 'design-fit:' -e 'why-add'` | pass exit=0 | sha256:1121cfccd591 | 2026-09-30 | assay-verifier-app[bot] @ 024c87b01aba (on-behalf-of human:ian) (forge-identity) |
-| 2 | `grep -c -e '^ *owner:' -e '^ *contract:' -e '^ *retires:' -e '^ *weight:' -e '^ *why-add:' docs/brief-template.md` | pass exit=0 | sha256:f0b5c2c2211c | 2026-09-30 | assay-verifier-app[bot] @ 024c87b01aba (on-behalf-of human:ian) (forge-identity) |
-| 3 | `grep -c -e '^ *owner:' -e '^ *contract:' -e '^ *retires:' -e '^ *weight:' -e '^ *why-add:' plugins/assay/skills/author-brief/SKILL.md` | pass exit=0 | sha256:f0b5c2c2211c | 2026-09-30 | assay-verifier-app[bot] @ 024c87b01aba (on-behalf-of human:ian) (forge-identity) |
-| 4 | `grep -cE '^\[ \] [0-9]+\. ' plugins/assay/skills/author-brief/SKILL.md` | pass exit=0 | sha256:2e6d31a5983a | 2026-09-30 | assay-verifier-app[bot] @ 024c87b01aba (on-behalf-of human:ian) (forge-identity) |
-| 5 | `id=$(grep -oE 'contract: S-[a-z-]+' docs/brief-template.md \| head -1 \| cut -d' ' -f2); test -n "$id" && grep -cE "^[\|] *$id " docs/contracts.md` | pass exit=0 | sha256:4355a46b19d3 | 2026-09-30 | assay-verifier-app[bot] @ 024c87b01aba (on-behalf-of human:ian) (forge-identity) |
-| 6 | `impl=$(git log --first-parent --format=%H --grep='^Brief: build-less-brittle/02$' refs/remotes/origin/main -- . ':!docs/streams' ':!changelog' \| tail -1); base=${impl:+$impl~1}; base=${base:-$(git merge-base refs/remotes/origin/main HEAD)}; tip=${impl:-HEAD}; test "$(git rev-parse "$base")" != "$(git rev-parse "$tip")" && test "$(git show "$tip:plugins/assay/skills/author-brief/SKILL.md" \| wc -l)" -le "$(git show "$base:plugins/assay/skills/author-brief/SKILL.md" \| wc -l)" && echo NET-OK` | pass exit=0 | sha256:458c4e39effe | 2026-09-30 | assay-verifier-app[bot] @ 024c87b01aba (on-behalf-of human:ian) (forge-identity) |
-| 7 | `grep -c 'Is this a design brief raised by an error-class trigger' plugins/assay/skills/author-brief/SKILL.md spec/brief-v1.md \| grep -cE ':[1-9][0-9]*$'` | pass exit=0 | sha256:53c234e5e847 | 2026-09-30 | assay-verifier-app[bot] @ 024c87b01aba (on-behalf-of human:ian) (forge-identity) |
-| 8 | `cd statusgen && go test -run TestSharedValueTriggerIsNarrow -count=1 .` | pass exit=0 | sha256:544b328f1fe1 | 2026-09-30 | assay-verifier-app[bot] @ 024c87b01aba (on-behalf-of human:ian) (forge-identity) |
-| 9 | `statusgen --consumers --root . --brief build-less-brittle/02; echo "exit=$?"` | fail exit=0 | sha256:8748211bab8e | 2026-09-30 | assay-verifier-app[bot] @ 024c87b01aba (on-behalf-of human:ian) (forge-identity) |
 
 Findings:
 - **F1 (the witness cannot judge row 9).** verifyrun printed `row 9: fail ... exit 0, expected 1`. It read its expected exit code from the phrase "Exit 1 names the disproved claim" in the Expect cell, but the cell's own pass condition is `exit=0`. Two further problems make the row unusable for an exit-status witness. First, the trailing `; echo "exit=$?"` forces the shell to exit 0 whatever statusgen returns. Second, on merged main the as-authored row is could-not-check by design (arm 9a, statusgen exit 2). So the witness row 9 `fail` is an artifact of how the row is written, not a disproved consumers claim; arm 9b shows 0 disproved at the PR's net diff. The fix is to re-author row 9 to run against the squash parent (`--base <impl>~1` at `<impl>`), drop the `echo`, and state a single expected exit code. Any flip that is gated on the witness will refuse this row until then.
@@ -177,17 +191,6 @@ Environment: darwin/arm64, go1.27.1, statusgen v1.0.30, `KUBECONFIG=/dev/null`. 
 
 Expectations written from the brief text before running anything: spec §4.1 carries a design-fit paragraph naming why-add; the brief template and the author-brief skill each carry all five keys (owner, contract, retires, weight, why-add); the template's example contract id is S-eligibility and resolves to exactly one row of the semantic-owner index; the skill checklist stays at 9 items or fewer; the skill did not grow across the delivering change; exec-tier question (d) is present in both the skill and the spec §3.2 row; the shared-value trigger test still passes; the three fixed-here consumers are corroborated by the delivering diff and the one out-of-scope entry stays unchecked.
 
-| # | Command | Expect | Result (exit + real output line) | Date | Runner |
-|---|---------|--------|----------------------------------|------|--------|
-| 1 | `sed -n '/^### 4.1 Context section/,/^### 4.2/p' spec/brief-v1.md \| grep -c -e 'design-fit:' -e 'why-add'` | ≥ 2 | exit 0, printed `3`. The matching lines are spec lines 216, 221 and 226. Discharges Verify row 1 | 2026-10-02 | assay-verifier-app[bot] @ cca9028244d9 (claude-opus-5-5-verifier) (on-behalf-of human:ian) |
-| 2 | `grep -c -e '^ *owner:' -e '^ *contract:' -e '^ *retires:' -e '^ *weight:' -e '^ *why-add:' docs/brief-template.md` | ≥ 5 | exit 0, printed `5`. The five keys sit at template lines 99–103 under the design-fit line at 98. Discharges Verify row 2 | 2026-10-02 | assay-verifier-app[bot] @ cca9028244d9 (claude-opus-5-5-verifier) (on-behalf-of human:ian) |
-| 3 | `grep -c -e '^ *owner:' -e '^ *contract:' -e '^ *retires:' -e '^ *weight:' -e '^ *why-add:' plugins/assay/skills/author-brief/SKILL.md` | ≥ 5 | exit 0, printed `5`. The five keys sit at skill lines 179–183 under the design-fit line at 178. Discharges Verify row 3 | 2026-10-02 | assay-verifier-app[bot] @ cca9028244d9 (claude-opus-5-5-verifier) (on-behalf-of human:ian) |
-| 4 | `grep -cE '^\[ \] [0-9]+\. ' plugins/assay/skills/author-brief/SKILL.md` | ≤ 9 and ≥ 1 | exit 0, printed `9`. Items 1–9 are at skill lines 598–611; item 8 (line 608) carries design-fit and why-add. Discharges Verify row 4 | 2026-10-02 | assay-verifier-app[bot] @ cca9028244d9 (claude-opus-5-5-verifier) (on-behalf-of human:ian) |
-| 5 | `id=$(grep -oE 'contract: S-[a-z-]+' docs/brief-template.md \| head -1 \| cut -d' ' -f2); test -n "$id" && grep -cE "^[\|] *$id " docs/contracts.md` | 1 | exit 0, printed `1`. The id resolved to S-eligibility, whose row is at line 165 of the contracts document. Discharges Verify row 5 | 2026-10-02 | assay-verifier-app[bot] @ cca9028244d9 (claude-opus-5-5-verifier) (on-behalf-of human:ian) |
-| 6 | `impl=$(git log --first-parent --format=%H --grep='^Brief: build-less-brittle/02$' refs/remotes/origin/main -- . ':!docs/streams' ':!changelog' \| tail -1); base=${impl:+$impl~1}; base=${base:-$(git merge-base refs/remotes/origin/main HEAD)}; tip=${impl:-HEAD}; test "$(git rev-parse "$base")" != "$(git rev-parse "$tip")" && test "$(git show "$tip:plugins/assay/skills/author-brief/SKILL.md" \| wc -l)" -le "$(git show "$base:plugins/assay/skills/author-brief/SKILL.md" \| wc -l)" && echo NET-OK` | NET-OK | exit 0, printed `NET-OK`. impl resolved to 274ece128, base to its parent; the skill went from 772 lines to 771, net -1. Discharges Verify row 6 | 2026-10-02 | assay-verifier-app[bot] @ cca9028244d9 (claude-opus-5-5-verifier) (on-behalf-of human:ian) |
-| 7 | `grep -c 'Is this a design brief raised by an error-class trigger' plugins/assay/skills/author-brief/SKILL.md spec/brief-v1.md \| grep -cE ':[1-9][0-9]*$'` | 2 | exit 0, printed `2`. The question is at skill line 368 (rule 9 (d)) and in the spec §3.2 exec-tier row at line 64. Discharges Verify row 7 | 2026-10-02 | assay-verifier-app[bot] @ cca9028244d9 (claude-opus-5-5-verifier) (on-behalf-of human:ian) |
-| 8 | `cd statusgen && go test -run TestSharedValueTriggerIsNarrow -count=1 .` | ok | exit 0, printed `ok  github.com/medici-finance/assay/statusgen 0.418s`. A second run with -v printed `--- PASS: TestSharedValueTriggerIsNarrow (0.00s)` and no SKIP line. Discharges Verify row 8 | 2026-10-02 | assay-verifier-app[bot] @ cca9028244d9 (claude-opus-5-5-verifier) (on-behalf-of human:ian) |
-| 9 | `d=$(mktemp -d) && git clone -q --shared --no-checkout . "$d" && git -C "$d" checkout -q --detach 274ece128 && statusgen --consumers --root "$d" --brief build-less-brittle/02 --base 274ece128~1; s=$?; rm -rf "$d"; exit $s` | exit 0; `summary: 3 corroborated, 0 disproved, 1 unchecked, 0 brief(s) claiming nothing` | exit 0, printed `summary: 3 corroborated, 0 disproved, 1 unchecked, 0 brief(s) claiming nothing`. The header line named base def62cbf50bc (the parent of 274ece128). CORROBORATED: spec §4.1, the brief template, the author-brief skill, each fixed-here. UNCHECKED: the downstream-copies out-of-scope entry, which stays the reviewer's call and is not counted as a pass. Discharges Verify row 9 | 2026-10-02 | assay-verifier-app[bot] @ cca9028244d9 (claude-opus-5-5-verifier) (on-behalf-of human:ian) |
 
 rows_passed=9 rows_total=9
 
@@ -235,17 +238,6 @@ RISK-VALUE: DERIVED — why-add threshold = `delta > 0` @ plugins/assay/skills/a
 
 VERIFY: PASS — all nine Verify rows passed by hand at cca9028244d9 and all nine passed in the dry-run execution witness, with no row failing and none left without a result.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `sed -n '/^### 4.1 Context section/,/^### 4.2/p' spec/brief-v1.md \| grep -c -e 'design-fit:' -e 'why-add'` | pass exit=0 | sha256:1121cfccd591 | 2026-10-02 | assay-verifier-app[bot] @ cd435f006a68 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `grep -c -e '^ *owner:' -e '^ *contract:' -e '^ *retires:' -e '^ *weight:' -e '^ *why-add:' docs/brief-template.md` | pass exit=0 | sha256:f0b5c2c2211c | 2026-10-02 | assay-verifier-app[bot] @ cd435f006a68 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `grep -c -e '^ *owner:' -e '^ *contract:' -e '^ *retires:' -e '^ *weight:' -e '^ *why-add:' plugins/assay/skills/author-brief/SKILL.md` | pass exit=0 | sha256:f0b5c2c2211c | 2026-10-02 | assay-verifier-app[bot] @ cd435f006a68 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `grep -cE '^\[ \] [0-9]+\. ' plugins/assay/skills/author-brief/SKILL.md` | pass exit=0 | sha256:2e6d31a5983a | 2026-10-02 | assay-verifier-app[bot] @ cd435f006a68 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `id=$(grep -oE 'contract: S-[a-z-]+' docs/brief-template.md \| head -1 \| cut -d' ' -f2); test -n "$id" && grep -cE "^[\|] *$id " docs/contracts.md` | pass exit=0 | sha256:4355a46b19d3 | 2026-10-02 | assay-verifier-app[bot] @ cd435f006a68 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `impl=$(git log --first-parent --format=%H --grep='^Brief: build-less-brittle/02$' refs/remotes/origin/main -- . ':!docs/streams' ':!changelog' \| tail -1); base=${impl:+$impl~1}; base=${base:-$(git merge-base refs/remotes/origin/main HEAD)}; tip=${impl:-HEAD}; test "$(git rev-parse "$base")" != "$(git rev-parse "$tip")" && test "$(git show "$tip:plugins/assay/skills/author-brief/SKILL.md" \| wc -l)" -le "$(git show "$base:plugins/assay/skills/author-brief/SKILL.md" \| wc -l)" && echo NET-OK` | pass exit=0 | sha256:458c4e39effe | 2026-10-02 | assay-verifier-app[bot] @ cd435f006a68 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `grep -c 'Is this a design brief raised by an error-class trigger' plugins/assay/skills/author-brief/SKILL.md spec/brief-v1.md \| grep -cE ':[1-9][0-9]*$'` | pass exit=0 | sha256:53c234e5e847 | 2026-10-02 | assay-verifier-app[bot] @ cd435f006a68 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `cd statusgen && go test -run TestSharedValueTriggerIsNarrow -count=1 .` | pass exit=0 | sha256:b60da6f56f87 | 2026-10-02 | assay-verifier-app[bot] @ cd435f006a68 (on-behalf-of human:ian) (forge-identity) |
-| 9 | `d=$(mktemp -d) && git clone -q --shared --no-checkout . "$d" && git -C "$d" checkout -q --detach 274ece128 && statusgen --consumers --root "$d" --brief build-less-brittle/02 --base 274ece128~1; s=$?; rm -rf "$d"; exit $s` | pass exit=0 | sha256:0bbdd84b1b34 | 2026-10-02 | assay-verifier-app[bot] @ cd435f006a68 (on-behalf-of human:ian) (forge-identity) |
 
 ### Non-implementer verifier run — VERIFY: PASS — 2026-10-04 claude-opus-5-5-verifier
 
@@ -257,17 +249,6 @@ Expectations written from the brief text before running anything: spec §4.1 nam
 
 Vacuity probe: rows 1, 2, 3, 4, 5 and 7 were re-run against the four deliverable files as they stood at the pre-brief parent def62cbf50bc (exported into a scratch directory). Rows 1, 2, 3 printed 0 and exited 1, row 5 found no contract id and exited 1, row 7 printed 0 and exited 1, so those rows discriminate. Row 4 printed 9 and exited 0 on the pre-brief tree as well.
 
-| Verify row discharged | Command | Expect | Observed | Result | Date | Runner |
-|---|---|---|---|---|---|---|
-| 1 | `sed -n '/^### 4.1 Context section/,/^### 4.2/p' spec/brief-v1.md \| grep -c -e 'design-fit:' -e 'why-add'` | ≥ 2 | exit 0, printed `3`. On the pre-brief tree: printed `0`, exit 1 | pass | 2026-10-04 | claude-opus-5-5-verifier @ d6662bbc6b4f |
-| 2 | `grep -c -e '^ *owner:' -e '^ *contract:' -e '^ *retires:' -e '^ *weight:' -e '^ *why-add:' docs/brief-template.md` | ≥ 5 | exit 0, printed `5` (the five keys at template lines 99–103 under the design-fit line at 98; example `contract: S-eligibility`). On the pre-brief tree: printed `0`, exit 1 | pass | 2026-10-04 | claude-opus-5-5-verifier @ d6662bbc6b4f |
-| 3 | `grep -c -e '^ *owner:' -e '^ *contract:' -e '^ *retires:' -e '^ *weight:' -e '^ *why-add:' plugins/assay/skills/author-brief/SKILL.md` | ≥ 5 | exit 0, printed `5` (skill lines 179–183 under the design-fit line at 178). On the pre-brief tree: printed `0`, exit 1 | pass | 2026-10-04 | claude-opus-5-5-verifier @ d6662bbc6b4f |
-| 4 | `grep -cE '^\[ \] [0-9]+\. ' plugins/assay/skills/author-brief/SKILL.md` | ≤ 9 and ≥ 1 | exit 0, printed `9`. VACUOUS as a presence check: the pre-brief tree also printed `9`, exit 0, so the row only bounds growth. Hand check: item 8 at skill line 608 reads "Every new brief → design-fit: answered; any weight delta > 0 → why-add names what …", so the merge landed | pass (bound only) | 2026-10-04 | claude-opus-5-5-verifier @ d6662bbc6b4f |
-| 5 | `id=$(grep -oE 'contract: S-[a-z-]+' docs/brief-template.md \| head -1 \| cut -d' ' -f2); test -n "$id" && grep -cE "^[\|] *$id " docs/contracts.md` | 1 | exit 0, printed `1`; id resolved to S-eligibility, whose row is at line 165 of the contracts document. On the pre-brief tree: no id, exit 1 | pass | 2026-10-04 | claude-opus-5-5-verifier @ d6662bbc6b4f |
-| 6 | `impl=$(git log --first-parent --format=%H --grep='^Brief: build-less-brittle/02$' refs/remotes/origin/main -- . ':!docs/streams' ':!changelog' \| tail -1); base=${impl:+$impl~1}; base=${base:-$(git merge-base refs/remotes/origin/main HEAD)}; tip=${impl:-HEAD}; test "$(git rev-parse "$base")" != "$(git rev-parse "$tip")" && test "$(git show "$tip:plugins/assay/skills/author-brief/SKILL.md" \| wc -l)" -le "$(git show "$base:plugins/assay/skills/author-brief/SKILL.md" \| wc -l)" && echo NET-OK` | NET-OK | exit 0, printed `NET-OK`. impl resolved to 274ece128, base to its parent; the skill went from 772 to 771 lines (net -1) across the delivering change | pass | 2026-10-04 | claude-opus-5-5-verifier @ d6662bbc6b4f |
-| 7 | `grep -c 'Is this a design brief raised by an error-class trigger' plugins/assay/skills/author-brief/SKILL.md spec/brief-v1.md \| grep -cE ':[1-9][0-9]*$'` | 2 | exit 0, printed `2` (skill line 368, rule 9 (d); spec line 64, §3.2 exec-tier row). On the pre-brief tree: printed `0`, exit 1 | pass | 2026-10-04 | claude-opus-5-5-verifier @ d6662bbc6b4f |
-| 8 | `cd statusgen && go test -run TestSharedValueTriggerIsNarrow -count=1 .` (run with `-timeout 300s` added) | ok | exit 0, printed `ok  github.com/medici-finance/assay/statusgen 0.361s`. VACUOUS for this brief: the test feeds two hard-coded strings to the trigger, never reads any design-fit text, and neither the test file nor the trigger code is touched by 274ece128, so it passes identically on the pre-brief tree. Direct check of the neighbour claim instead: the seven trigger phrases in the statusgen consumers source matched 0 lines (case-insensitive) in the landed design-fit blocks of the template, the skill and spec §4.1 | pass (vacuous; neighbour claim confirmed by hand) | 2026-10-04 | claude-opus-5-5-verifier @ d6662bbc6b4f |
-| 9 | `d=$(mktemp -d) && git clone -q --shared --no-checkout . "$d" && git -C "$d" checkout -q --detach 274ece128 && statusgen --consumers --root "$d" --brief build-less-brittle/02 --base 274ece128~1; s=$?; rm -rf "$d"; exit $s` | exit 0; `summary: 3 corroborated, 0 disproved, 1 unchecked, 0 brief(s) claiming nothing` | exit 0, printed `summary: 3 corroborated, 0 disproved, 1 unchecked, 0 brief(s) claiming nothing`; header named base def62cbf50bc. CORROBORATED: spec §4.1, the brief template, the author-brief skill (each fixed-here). UNCHECKED: the downstream-copies out-of-scope line, the reviewer's call and not a pass. The row is pinned to the delivering commit, so it does not depend on main's head by design | pass | 2026-10-04 | claude-opus-5-5-verifier @ d6662bbc6b4f |
 
 Hand checks of deliverables with no Verify row: the two design-fit rules sit in spec §4.1 as numbered items 1 and 2 (spec lines 237 and 240), and item 2 carries the Verify row with the retired layer absent plus the line that tests pinning a retired refusal retire with it. The changelog fragment was delivered in 274ece128 and has since been folded into the top-level changelog by release aggregation (CHANGELOG line 59), so the fragment file is absent from this tree as expected.
 
@@ -277,17 +258,6 @@ Execution witness: `statusgen verifyrun --brief docs/streams/build-less-brittle/
 
 docs/streams/build-less-brittle/brief-02-design-fit-in-briefs.md: 9 pass, 0 fail, 0 could-not-run/missing (of 9 Verify rows)
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `sed -n '/^### 4.1 Context section/,/^### 4.2/p' spec/brief-v1.md \| grep -c -e 'design-fit:' -e 'why-add'` | pass exit=0 | sha256:1121cfccd591 | 2026-10-04 | assay-verifier-app[bot] @ d6662bbc6b4f+dirty (on-behalf-of human:ian) (forge-identity) |
-| 2 | `grep -c -e '^ *owner:' -e '^ *contract:' -e '^ *retires:' -e '^ *weight:' -e '^ *why-add:' docs/brief-template.md` | pass exit=0 | sha256:f0b5c2c2211c | 2026-10-04 | assay-verifier-app[bot] @ d6662bbc6b4f+dirty (on-behalf-of human:ian) (forge-identity) |
-| 3 | `grep -c -e '^ *owner:' -e '^ *contract:' -e '^ *retires:' -e '^ *weight:' -e '^ *why-add:' plugins/assay/skills/author-brief/SKILL.md` | pass exit=0 | sha256:f0b5c2c2211c | 2026-10-04 | assay-verifier-app[bot] @ d6662bbc6b4f+dirty (on-behalf-of human:ian) (forge-identity) |
-| 4 | `grep -cE '^\[ \] [0-9]+\. ' plugins/assay/skills/author-brief/SKILL.md` | pass exit=0 | sha256:2e6d31a5983a | 2026-10-04 | assay-verifier-app[bot] @ d6662bbc6b4f+dirty (on-behalf-of human:ian) (forge-identity) |
-| 5 | `id=$(grep -oE 'contract: S-[a-z-]+' docs/brief-template.md \| head -1 \| cut -d' ' -f2); test -n "$id" && grep -cE "^[\|] *$id " docs/contracts.md` | pass exit=0 | sha256:4355a46b19d3 | 2026-10-04 | assay-verifier-app[bot] @ d6662bbc6b4f+dirty (on-behalf-of human:ian) (forge-identity) |
-| 6 | `impl=$(git log --first-parent --format=%H --grep='^Brief: build-less-brittle/02$' refs/remotes/origin/main -- . ':!docs/streams' ':!changelog' \| tail -1); base=${impl:+$impl~1}; base=${base:-$(git merge-base refs/remotes/origin/main HEAD)}; tip=${impl:-HEAD}; test "$(git rev-parse "$base")" != "$(git rev-parse "$tip")" && test "$(git show "$tip:plugins/assay/skills/author-brief/SKILL.md" \| wc -l)" -le "$(git show "$base:plugins/assay/skills/author-brief/SKILL.md" \| wc -l)" && echo NET-OK` | pass exit=0 | sha256:458c4e39effe | 2026-10-04 | assay-verifier-app[bot] @ d6662bbc6b4f+dirty (on-behalf-of human:ian) (forge-identity) |
-| 7 | `grep -c 'Is this a design brief raised by an error-class trigger' plugins/assay/skills/author-brief/SKILL.md spec/brief-v1.md \| grep -cE ':[1-9][0-9]*$'` | pass exit=0 | sha256:53c234e5e847 | 2026-10-04 | assay-verifier-app[bot] @ d6662bbc6b4f+dirty (on-behalf-of human:ian) (forge-identity) |
-| 8 | `cd statusgen && go test -run TestSharedValueTriggerIsNarrow -count=1 .` | pass exit=0 | sha256:9aeea5a53c3e | 2026-10-04 | assay-verifier-app[bot] @ d6662bbc6b4f+dirty (on-behalf-of human:ian) (forge-identity) |
-| 9 | `d=$(mktemp -d) && git clone -q --shared --no-checkout . "$d" && git -C "$d" checkout -q --detach 274ece128 && statusgen --consumers --root "$d" --brief build-less-brittle/02 --base 274ece128~1; s=$?; rm -rf "$d"; exit $s` | pass exit=0 | sha256:0bbdd84b1b34 | 2026-10-04 | assay-verifier-app[bot] @ d6662bbc6b4f+dirty (on-behalf-of human:ian) (forge-identity) |
 
 The `+dirty` suffix on the runner cells comes from the untracked scratch directory inside the verifier's home worktree; no tracked file differed from d6662bbc6 when the witness ran.
 
@@ -305,20 +275,15 @@ RISK-VALUE: DERIVED — why-add threshold = `delta > 0` @ plugins/assay/skills/a
 
 VERIFY: PASS — all nine Verify rows passed by hand at d6662bbc6 and in the execution witness (9 pass, 0 fail, 0 could-not-run). Rows 4 and 8 are vacuous as presence checks, and their deliverables were confirmed by hand.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `sed -n '/^### 4.1 Context section/,/^### 4.2/p' spec/brief-v1.md \| grep -c -e 'design-fit:' -e 'why-add'` | pass exit=0 | sha256:1121cfccd591 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `grep -c -e '^ *owner:' -e '^ *contract:' -e '^ *retires:' -e '^ *weight:' -e '^ *why-add:' docs/brief-template.md` | pass exit=0 | sha256:f0b5c2c2211c | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `grep -c -e '^ *owner:' -e '^ *contract:' -e '^ *retires:' -e '^ *weight:' -e '^ *why-add:' plugins/assay/skills/author-brief/SKILL.md` | pass exit=0 | sha256:f0b5c2c2211c | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `grep -cE '^\[ \] [0-9]+\. ' plugins/assay/skills/author-brief/SKILL.md` | pass exit=0 | sha256:2e6d31a5983a | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `id=$(grep -oE 'contract: S-[a-z-]+' docs/brief-template.md \| head -1 \| cut -d' ' -f2); test -n "$id" && grep -cE "^[\|] *$id " docs/contracts.md` | pass exit=0 | sha256:4355a46b19d3 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `impl=$(git log --first-parent --format=%H --grep='^Brief: build-less-brittle/02$' refs/remotes/origin/main -- . ':!docs/streams' ':!changelog' \| tail -1); base=${impl:+$impl~1}; base=${base:-$(git merge-base refs/remotes/origin/main HEAD)}; tip=${impl:-HEAD}; test "$(git rev-parse "$base")" != "$(git rev-parse "$tip")" && test "$(git show "$tip:plugins/assay/skills/author-brief/SKILL.md" \| wc -l)" -le "$(git show "$base:plugins/assay/skills/author-brief/SKILL.md" \| wc -l)" && echo NET-OK` | pass exit=0 | sha256:458c4e39effe | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `grep -c 'Is this a design brief raised by an error-class trigger' plugins/assay/skills/author-brief/SKILL.md spec/brief-v1.md \| grep -cE ':[1-9][0-9]*$'` | pass exit=0 | sha256:53c234e5e847 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `cd statusgen && go test -run TestSharedValueTriggerIsNarrow -count=1 .` | pass exit=0 | sha256:4fe86a6f9705 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
-| 9 | `d=$(mktemp -d) && git clone -q --shared --no-checkout . "$d" && git -C "$d" checkout -q --detach 274ece128 && statusgen --consumers --root "$d" --brief build-less-brittle/02 --base 274ece128~1; s=$?; rm -rf "$d"; exit $s` | pass exit=0 | sha256:d00e9f62a993 | 2026-11-02 | assay-verifier-app[bot] @ 2c6c21336a60 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#5233 run=d8e77155f1c1abaff8f38819219d370038e83b62f8e0ba80bc3bac9fccd78acc source=2c6c21336a606e64df057294f21177f16db7b9f8 brief=docs/streams/build-less-brittle/brief-02-design-fit-in-briefs.md model=claude-opus-5-5 tier=strong
 
 
 ## Review
 Gate: model (from frontmatter). The reviewer checks that the skill's offsets removed narrative or
 restatement, never an operative rule sentence.
+
+## Withdrawn checks
+
+Nobody has to do these any more, and none of them holds the brief up. What they last answered stays in its records.
+
+- **Check 8:** The hint about shared values that nobody is said to read was dropped. The check asked: The hint stays quiet on ordinary sentences. The driver decided on 25 December that it stays out and that the pass counts as proof of the delivery.

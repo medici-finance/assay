@@ -43,6 +43,98 @@ consumers:
   - "tools/cellctl/cellctl: follow-up forge-neutral/09"
 version: 1
 id: 9c18ec3c-2dc0-4735-b54e-a9d9ec40fec3
+files:
+    - tools/desk/internal/deskkit/rosterconfig.go
+    - tools/desk/internal/deskkit/preflight.go
+    - tools/desk/cmd/deskwt/roleinit.go
+    - docs/streams/forge-neutral/identity.md
+holds:
+    - id: Q1
+      ask: May a GitLab service account be accepted with a no-reply email address at any host, not only at the repository's own?
+      why: 'gitlabServiceAccountRe = `^service_account_group_[0-9]+_[0-9a-z]+@noreply\.[a-z0-9.-]+$` @ tools/desk/internal/deskkit/forgeidentity.go:60 — the group id and suffix are rightly left open (not derivable from a roster entry, per identity.md), but the host is left open too: any `@noreply.<any-host>` passes for a gitlab entry, although the repo''s resolved forge host is known to the resolver. The pilot measured only `@noreply.gitlab.com`, and its suffix is redacted, so the `[0-9a-z]+` class cannot be checked against measured data offline. Missing: a derivation that an unbound host (and an unbound group id) is acceptable for the preflight layer, or a decision to bind them.'
+      state: open
+      on-card: true
+    - id: Q2
+      ask: May old roster entries that name no forge be trusted for GitLab repositories too? An earlier ruling says mismatched entries are refused.
+      why: 'a legacy unqualified (inferred-github) entry is exempt from forge agreement even when the repo resolves to gitlab; the test that pins this (`TestForgeAgreement…InferredGitHub`, forgeidentity_test.go:162) states the carve-out is "the human gate is confirming". The brief''s ground rule only requires legacy entries keep working "on a GitHub repo", and the ratified pre-work ruling (#437) says a forge-mismatched entry is refused, never ignored. Supporting but not conclusive: the inferred entry''s renderings (`[bot]`, `app/`) are not spellable GitLab usernames. Missing: the human''s confirmation that the exemption should extend to non-github repos rather than stop at github ones.'
+      state: open
+      on-card: true
+checks:
+  - id: "1"
+    class: host
+    run: cd tools/desk && go build ./... && go test ./...
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: "2"
+    class: host
+    run: cd tools/desk && go test ./internal/deskkit/ -run TestRosterForgeQualifiedEntry -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: parses `reviewer=gitlab:assay-reviewer-bot:41987965` and `reviewer=github:assay-reviewer-app:300000004`, and records the forge on each
+  - id: "3"
+    class: host
+    run: cd tools/desk && go test ./internal/deskkit/ -run TestRosterUnqualifiedEntryDefaultsToGitHub -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a legacy `reviewer=assay-reviewer-app:300000004` still parses, resolves to `github`, and is flagged as INFERRED rather than explicit
+  - id: "4"
+    class: host
+    run: cd tools/desk && go test ./internal/deskkit/ -run TestRosterForgeMismatchRefuses -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestRosterForgeMismatchRefuses \('}
+    text: 'negative path**: a `gitlab:` entry against a repo whose resolved forge is `github` yields a refusal naming both forges; the entry is NOT silently dropped and NOT accepted'
+    unmatched:
+      - 'What the test itself contains, which its PASS line does not show: the refusal names both forges and the entry is neither dropped nor accepted'
+  - id: "5"
+    class: host
+    run: cd tools/desk && go test ./internal/deskkit/ -run TestRosterBareSlugStillRejected -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestRosterBareSlugStillRejected \('}
+    text: 'negative path**: a bare slug with no rendering qualifier is rejected on BOTH forges — the pre-existing property must survive the new grammar'
+    unmatched:
+      - 'What the test itself contains, which its PASS line does not show: the bare slug is rejected on both forges'
+  - id: "6"
+    class: host
+    run: cd tools/desk && go test ./internal/deskkit/ -run TestCommitIdentityPerForge -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: a `github:` entry expects `<id>+<slug>[bot]@users.noreply.github.com`, a `gitlab:` entry expects the service-account noreply form, and neither accepts the other's
+  - id: "7"
+    class: host
+    run: cd tools/desk && go test ./internal/deskkit/ -run TestCommitIdentityCrossForgeRejected -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestCommitIdentityCrossForgeRejected \('}
+    text: 'negative path**: a commit authored with the GitHub noreply address fails the preflight for a `gitlab:` entry, and vice versa'
+    unmatched:
+      - 'What the test itself contains, which its PASS line does not show: both directions: the GitHub noreply address for a `gitlab:` entry, and the reverse'
+  - id: "8"
+    class: host
+    run: cd tools/desk && go test ./cmd/deskwt/... ./cmd/deskflip/... ./cmd/deskboard/... ./cmd/deskclose/... -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: every suite carrying a roster fixture stays green with the legacy unqualified fixtures unmodified
+  - id: "9"
+    class: host
+    run: grep -c '^[|] ' docs/streams/forge-neutral/identity.md
+    expect:
+      - {kind: stdout, op: '>=', value: "2"}
+    text: ≥ 2 — the per-forge rendering table and the corroboration table are present as tables, not prose
+  - id: "10"
+    class: host
+    run: cd tools/desk && go test ./internal/deskkit/ -run TestRosterKnownKeySet -count=1
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: no new unregistered `ASSAY_*` key; the grammar change rides the existing key so no deployment fails closed on an unknown name
+  - id: "11"
+    class: host
+    run: git merge-base --is-ancestor b8fd1893e756e7d456f7fa4b33fd226a0a9df7ff HEAD && statusgen --root . --consumers --brief forge-neutral/02 --delivery b8fd1893e756e7d456f7fa4b33fd226a0a9df7ff --base 1f52f6a63a4ccc060ee4d2f60f86d2079e016212
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: output, op: regex, value: '(?m)^summary: [1-9][0-9]* corroborated, 0 disproved'}
+    text: every `consumers:` routing claim is corroborated against this branch's own diff
 ---
 
 # Brief 02 — Forge-qualified identity
@@ -119,19 +211,6 @@ facts:
    No code in this brief consumes the rule; 07 and 08 do.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `cd tools/desk && go build ./... && go test ./...` | exit 0 |
-| 2 | `cd tools/desk && go test ./internal/deskkit/ -run TestRosterForgeQualifiedEntry -count=1 -v` | exit 0; parses `reviewer=gitlab:assay-reviewer-bot:41987965` and `reviewer=github:assay-reviewer-app:300000004`, and records the forge on each |
-| 3 | `cd tools/desk && go test ./internal/deskkit/ -run TestRosterUnqualifiedEntryDefaultsToGitHub -count=1 -v` | exit 0; a legacy `reviewer=assay-reviewer-app:300000004` still parses, resolves to `github`, and is flagged as INFERRED rather than explicit |
-| 4 | `cd tools/desk && go test ./internal/deskkit/ -run TestRosterForgeMismatchRefuses -count=1 -v` | **negative path**: a `gitlab:` entry against a repo whose resolved forge is `github` yields a refusal naming both forges; the entry is NOT silently dropped and NOT accepted |
-| 5 | `cd tools/desk && go test ./internal/deskkit/ -run TestRosterBareSlugStillRejected -count=1 -v` | **negative path**: a bare slug with no rendering qualifier is rejected on BOTH forges — the pre-existing property must survive the new grammar |
-| 6 | `cd tools/desk && go test ./internal/deskkit/ -run TestCommitIdentityPerForge -count=1 -v` | exit 0; a `github:` entry expects `<id>+<slug>[bot]@users.noreply.github.com`, a `gitlab:` entry expects the service-account noreply form, and neither accepts the other's |
-| 7 | `cd tools/desk && go test ./internal/deskkit/ -run TestCommitIdentityCrossForgeRejected -count=1 -v` | **negative path**: a commit authored with the GitHub noreply address fails the preflight for a `gitlab:` entry, and vice versa |
-| 8 | `cd tools/desk && go test ./cmd/deskwt/... ./cmd/deskflip/... ./cmd/deskboard/... ./cmd/deskclose/... -count=1` | exit 0 — every suite carrying a roster fixture stays green with the legacy unqualified fixtures unmodified |
-| 9 | `grep -c '^[\|] ' docs/streams/forge-neutral/identity.md` | ≥ 2 — the per-forge rendering table and the corroboration table are present as tables, not prose |
-| 10 | `cd tools/desk && go test ./internal/deskkit/ -run TestRosterKnownKeySet -count=1` | exit 0 — no new unregistered `ASSAY_*` key; the grammar change rides the existing key so no deployment fails closed on an unknown name |
-| 11 | `statusgen --root . --consumers --brief forge-neutral/02` | exit 0 — every `consumers:` routing claim is corroborated against this branch's own diff |
 
 ## Pre-mortem → detection map
 
@@ -155,19 +234,6 @@ facts:
 
 Runner != implementer. Offline envelope (KUBECONFIG=/dev/null). gate: human; risk {regulatory:no, customer:no, irreversible:no, sensitive-data:yes} — human gate.
 
-| # | command | expected | observed (exit + key line) | date · runner |
-|---|---------|----------|----------------------------|---------------|
-| 1 | cd tools/desk; go build ./... and go test ./... | exit 0 | build 0; suite 0 on clean re-run (ok deskkit 26.5s); one non-reproducing loopengine timing flake on first run, passed 3/3 in isolation — not this brief's deskkit | 2026-09-05 · opus-4.8[1m]-verifier |
-| 2 | go test ./internal/deskkit/ -run TestRosterForgeQualifiedEntry -v | exit 0; parses gitlab: and github: entries, records forge | PASS ok 0.24s | 2026-09-05 · opus-4.8[1m]-verifier |
-| 3 | ...TestRosterUnqualifiedEntryDefaultsToGitHub -v | exit 0; legacy entry to github, flagged INFERRED | PASS ok 0.23s | 2026-09-05 · opus-4.8[1m]-verifier |
-| 4 | ...TestRosterForgeMismatchRefuses -v | negative: gitlab entry on github repo refused naming both | PASS ok 0.24s | 2026-09-05 · opus-4.8[1m]-verifier |
-| 5 | ...TestRosterBareSlugStillRejected -v | negative: bare slug rejected on both forges | PASS ok 0.24s | 2026-09-05 · opus-4.8[1m]-verifier |
-| 6 | ...TestCommitIdentityPerForge -v | exit 0; github vs gitlab address forms, neither accepts the other | PASS ok 0.25s | 2026-09-05 · opus-4.8[1m]-verifier |
-| 7 | ...TestCommitIdentityCrossForgeRejected -v | negative: cross-forge commit address fails preflight | PASS ok 0.25s | 2026-09-05 · opus-4.8[1m]-verifier |
-| 8 | go test ./cmd/deskwt ./cmd/deskflip ./cmd/deskboard ./cmd/deskclose | exit 0, legacy fixtures unmodified | all four ok (deskboard 84.3s) | 2026-09-05 · opus-4.8[1m]-verifier |
-| 9 | grep -c table rows in docs/streams/forge-neutral/identity.md | >= 2 | 6 (rendering + corroboration tables present) exit 0 | 2026-09-05 · opus-4.8[1m]-verifier |
-| 10 | ...TestRosterKnownKeySet | exit 0; no new unregistered key | ok 0.29s | 2026-09-05 · opus-4.8[1m]-verifier |
-| 11 | statusgen --root . --consumers --brief forge-neutral/02 | exit 0 | BLOCKED could-not-check — the consumers instrument refuses to judge a merged brief by design and mandates a M^2 checkout + merge-base base; that checkout is writeguard-blocked in this shared-homed session (a STOP), and the brief predates the branch merge-base so it never appears in the branch three-dot diff. Also the register dir docs/streams/requirements/ lacks a README (#471), aborting the global scan. Manual inspection: the three fixed-here consumers are present in the implementing commit; follow-up-routed paths untouched. Route to CI. Not a FAIL | 2026-09-05 · opus-4.8[1m]-verifier |
 
 **VERIFY: PASS (rows 1-10 green, 0 disproved); row 11 BLOCKED (post-merge instrument + writeguard) — HELD at implemented.** gate:human + sensitive-data:yes — a model cannot sign off; the human gate owns the flip.
 
@@ -178,19 +244,6 @@ RISK-VALUE: DERIVED — githubAcceptedLogins = {slug[bot], app/slug} (bare slug 
 
 Target: merged `origin/main` @ `a91bffd0ea73e49b85569549cb4a4521703e827d` (two-protocol confirmed). Offline (`KUBECONFIG=/dev/null`, go1.26.5) in an isolated worktree; runner ≠ implementer (impl commit `0d4af087` + preflight follow-up `0276ce0a`). gate: human + `sensitive-data: yes` — the table is RUN for Evidence; no model sign-off; status stays `implemented`.
 
-| # | Command (in `tools/desk`) | Exit | Key observed output | Result |
-|---|---------|------|---------------------|--------|
-| 1 | `go build ./... && go test ./...` | build 0 | build clean; brief surface (deskkit/preflight/all four cmd suites) green; only `internal/loopengine` FAILed as a non-reproducing timing flake (3/3 clean in isolation), off this brief's surface | PASS |
-| 2 | `-run TestRosterForgeQualifiedEntry -v` | 0 | parses `gitlab:…` + `github:…` qualified entries, forge recorded explicit on each | PASS |
-| 3 | `-run TestRosterUnqualifiedEntryDefaultsToGitHub -v` | 0 | legacy unqualified entry resolves github, `ForgeInferred=true` (INFERRED, not explicit) | PASS |
-| 4 | `-run TestRosterForgeMismatchRefuses -v` | 0 | negative: gitlab entry vs github repo → `ExitRefused` naming BOTH forges; parsed-then-refused, not dropped | PASS |
-| 5 | `-run TestRosterBareSlugStillRejected -v` | 0 | negative: bare slug + cross-forge-decorated slug rejected on BOTH forges; genuine renderings accepted | PASS |
-| 6 | `-run TestCommitIdentityPerForge -v` | 0 | github entry accepts `<id>+<slug>[bot]@users.noreply.github.com` & rejects gitlab addr; gitlab entry accepts the SA shape & rejects github addr | PASS |
-| 7 | `-run TestCommitIdentityCrossForgeRejected -v` | 0 | negative (crux): github noreply addr → CheckedFailed for a gitlab entry; gitlab SA addr → CheckedFailed for a github entry | PASS |
-| 8 | `go test ./cmd/deskwt/... ./cmd/deskflip/... ./cmd/deskboard/... ./cmd/deskclose/...` | 0 | all four `ok` — legacy roster fixtures green | PASS |
-| 9 | `grep -c '^[|] ' docs/streams/forge-neutral/identity.md` | 0 | `6` (≥2): per-forge rendering table + corroboration table both present as tables | PASS |
-| 10 | `-run TestRosterKnownKeySet` | 0 | `ok` — no new unregistered `ASSAY_*` key; grammar rides the existing key | PASS |
-| 11 | `statusgen --root . --consumers --brief forge-neutral/02` | 2 | COULD-NOT-CHECK — installed statusgen v1.0.6 cannot parse a `schema: brief-v2` brief (`no brief-v1 file`), plus the offline verifier's shared-home writeguard. Manual corroboration done instead: all three `fixed-here` consumers (`rosterconfig.go`, `preflight.go`, `tools/desk/cmd/deskwt/roleinit.go`) modified in impl commit `0d4af087`; follow-up-routed paths untouched as designed | COULD-NOT-CHECK |
 
 **Risk-bearing value (sensitive-data: yes — ENUMERATE → RANK → DERIVE):** bot ids in tests (300000004, 41987965, 9619193) are TEST FIXTURES only — the real bindings live in the deployed roster, not this source, so not risk-bearing. Top-ranked = the two per-forge commit-address forms (the lower layer behind row 7):
 - `RISK-VALUE: DERIVED — per-forge commit-addr forms @ tools/desk/internal/deskkit/forgeidentity.go:60,134.` GitHub form binds authorship to the bot USER id (an App id would land account-unlinked, #638); the GitLab SA form is matched by SHAPE (anchored regexp), not constructed, because group-id + per-account suffix are not derivable from a roster entry — so deskwt refuses to STAMP a gitlab identity (`Derivable:false`) rather than invent one. `Accepts` is exact-match (github) vs anchored-regexp (gitlab) → mutually exclusive → exactly what row 7 proves.
@@ -203,19 +256,6 @@ Target: merged `origin/main` @ `a91bffd0ea73e49b85569549cb4a4521703e827d` (two-p
 
 **VERDICT: PASS** on rows 1–10; row 11 COULD-NOT-CHECK (statusgen brief-v2 gap + writeguard; manual consumers corroboration passed) — **HELD at `implemented` (human sign-off owed via the verify-gate).** No open NAMED-NOT-DERIVED value for the human.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && go build ./... && go test ./...` | fail exit=1 | sha256:07d898b22d5e | 2026-09-27 | assay-verifier-app[bot] @ d034d39fe1c8 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && go test ./internal/deskkit/ -run TestRosterForgeQualifiedEntry -count=1 -v` | pass exit=0 | sha256:99598c4c7854 | 2026-09-27 | assay-verifier-app[bot] @ d034d39fe1c8 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && go test ./internal/deskkit/ -run TestRosterUnqualifiedEntryDefaultsToGitHub -count=1 -v` | pass exit=0 | sha256:8983c4894597 | 2026-09-27 | assay-verifier-app[bot] @ d034d39fe1c8 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/desk && go test ./internal/deskkit/ -run TestRosterForgeMismatchRefuses -count=1 -v` | pass exit=0 | sha256:fe970de56707 | 2026-09-27 | assay-verifier-app[bot] @ d034d39fe1c8 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/desk && go test ./internal/deskkit/ -run TestRosterBareSlugStillRejected -count=1 -v` | pass exit=0 | sha256:bcf2b36f4e1f | 2026-09-27 | assay-verifier-app[bot] @ d034d39fe1c8 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `cd tools/desk && go test ./internal/deskkit/ -run TestCommitIdentityPerForge -count=1 -v` | pass exit=0 | sha256:1532a29e90dd | 2026-09-27 | assay-verifier-app[bot] @ d034d39fe1c8 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `cd tools/desk && go test ./internal/deskkit/ -run TestCommitIdentityCrossForgeRejected -count=1 -v` | pass exit=0 | sha256:c8de1c077a05 | 2026-09-27 | assay-verifier-app[bot] @ d034d39fe1c8 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `cd tools/desk && go test ./cmd/deskwt/... ./cmd/deskflip/... ./cmd/deskboard/... ./cmd/deskclose/... -count=1` | pass exit=0 | sha256:dd002fd91c53 | 2026-09-27 | assay-verifier-app[bot] @ d034d39fe1c8 (on-behalf-of human:ian) (forge-identity) |
-| 9 | `grep -c '^[\|] ' docs/streams/forge-neutral/identity.md` | pass exit=0 | sha256:2e6d31a5983a | 2026-09-27 | assay-verifier-app[bot] @ d034d39fe1c8 (on-behalf-of human:ian) (forge-identity) |
-| 10 | `cd tools/desk && go test ./internal/deskkit/ -run TestRosterKnownKeySet -count=1` | pass exit=0 | sha256:a99001777650 | 2026-09-27 | assay-verifier-app[bot] @ d034d39fe1c8 (on-behalf-of human:ian) (forge-identity) |
-| 11 | `statusgen --root . --consumers --brief forge-neutral/02` | fail exit=2 | sha256:ba6de000fdeb | 2026-09-27 | assay-verifier-app[bot] @ d034d39fe1c8 (on-behalf-of human:ian) (forge-identity) |
 
 Verifier notes (2026-09-27, assay-verifier-app[bot], non-implementer, dispatched verify-desk run on opus-5.5). Witness above run by the pinned statusgen v1.0.27 binary (sha256 matches the darwin-arm64 pin), not a shim, at merged main d034d39fe1c8f0a0a93ba1177f208c48b068a1d0, in a scrubbed environment: empty env, KUBECONFIG=/dev/null, PATH holding only go1.27.1 and statusgen plus system dirs, GOPROXY=off, a scratch HOME carrying only the trust roster, no forge credential. No Verify cell mints or rotates a credential, calls a live forge API, or mutates live state (all rows are go build/test, grep, and an offline git-diff read), so no network sandbox was required. Implementing commit 0d4af0879da01a6c4dc8e0d85f9ca877995bf700, PR #445 (merge b8fd1893e756e7d456f7fa4b33fd226a0a9df7ff); later touches on the same surface: 0276ce0a5 (#643 GitLab session emails) and dac811073 (#1058 per-forge role login).
 
@@ -246,19 +286,6 @@ Observations: #643 (0276ce0a5) adds ASSAY_GITLAB_SESSION_EMAILS, an exact-match 
 
 VERIFY: BLOCKED — rows 2-10 pass on the witness (9 of 11); row 1 witness FAIL is environment-shaped (targeted re-runs clean, avatar golden clean under the CI-pinned toolchain); row 11 COULD-NOT-CHECK by design (#1281), manual consumers corroboration clean. gate: human, sensitive-data: yes — HELD at implemented; two NAMED, NOT DERIVED values carried to the human above.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `cd tools/desk && go build ./... && go test ./...` | fail exit=1 | sha256:636cf0a440f6 | 2026-09-28 | assay-verifier-app[bot] @ e1afb99aca99 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `cd tools/desk && go test ./internal/deskkit/ -run TestRosterForgeQualifiedEntry -count=1 -v` | pass exit=0 | sha256:9ef38c15a28d | 2026-09-28 | assay-verifier-app[bot] @ e1afb99aca99 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `cd tools/desk && go test ./internal/deskkit/ -run TestRosterUnqualifiedEntryDefaultsToGitHub -count=1 -v` | pass exit=0 | sha256:2bccba376c1c | 2026-09-28 | assay-verifier-app[bot] @ e1afb99aca99 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `cd tools/desk && go test ./internal/deskkit/ -run TestRosterForgeMismatchRefuses -count=1 -v` | pass exit=0 | sha256:5014b5b3761d | 2026-09-28 | assay-verifier-app[bot] @ e1afb99aca99 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `cd tools/desk && go test ./internal/deskkit/ -run TestRosterBareSlugStillRejected -count=1 -v` | pass exit=0 | sha256:b87c51a18e05 | 2026-09-28 | assay-verifier-app[bot] @ e1afb99aca99 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `cd tools/desk && go test ./internal/deskkit/ -run TestCommitIdentityPerForge -count=1 -v` | pass exit=0 | sha256:f95c5e6bcc8a | 2026-09-28 | assay-verifier-app[bot] @ e1afb99aca99 (on-behalf-of human:ian) (forge-identity) |
-| 7 | `cd tools/desk && go test ./internal/deskkit/ -run TestCommitIdentityCrossForgeRejected -count=1 -v` | pass exit=0 | sha256:fc66e3be3806 | 2026-09-28 | assay-verifier-app[bot] @ e1afb99aca99 (on-behalf-of human:ian) (forge-identity) |
-| 8 | `cd tools/desk && go test ./cmd/deskwt/... ./cmd/deskflip/... ./cmd/deskboard/... ./cmd/deskclose/... -count=1` | pass exit=0 | sha256:fd5425235847 | 2026-09-28 | assay-verifier-app[bot] @ e1afb99aca99 (on-behalf-of human:ian) (forge-identity) |
-| 9 | `grep -c '^[\|] ' docs/streams/forge-neutral/identity.md` | pass exit=0 | sha256:2e6d31a5983a | 2026-09-28 | assay-verifier-app[bot] @ e1afb99aca99 (on-behalf-of human:ian) (forge-identity) |
-| 10 | `cd tools/desk && go test ./internal/deskkit/ -run TestRosterKnownKeySet -count=1` | pass exit=0 | sha256:692d4dc15ba7 | 2026-09-28 | assay-verifier-app[bot] @ e1afb99aca99 (on-behalf-of human:ian) (forge-identity) |
-| 11 | `statusgen --root . --consumers --brief forge-neutral/02` | pass exit=0 | sha256:cfff82922901 | 2026-09-28 | assay-verifier-app[bot] @ e1afb99aca99 (on-behalf-of human:ian) (forge-identity) |
 
 **Re-witness notes (2026-09-28, clean tree).**
 - Re-run at the batch tree (`e1afb99aca99`, porcelain empty before the run, no `+dirty`) because main changed a declared input after batch F; this table supersedes the batch-F witness above for these rows.

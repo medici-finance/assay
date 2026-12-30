@@ -35,6 +35,49 @@ consumers:
   - "statusgen/: out-of-scope (child owns provider calls; no authenticated backend import)"
   - "perfdata/adapters/: follow-up performance-collection/02"
   - "tools/desk/internal/forgeservice/: follow-up forge-neutral/45"
+files:
+    - tools/desk/internal/deskkit/forgetransport.go
+    - tools/desk/internal/deskkit/forge_github.go
+    - tools/desk/internal/deskkit/forge_gitlab.go
+    - tools/desk/internal/deskkit/perf.go
+    - tools/desk/internal/deskkit/perfcoverage_test.go
+    - tools/desk/internal/deskkit/forgeobserve.go
+    - tools/desk/internal/deskkit/forgepoints.go
+    - tools/desk/internal/deskkit/forgeobserve_test.go
+    - tools/desk/cmd/deskboard/readcost.go
+    - tools/desk/cmd/desktoken/
+    - docs/telemetry.md
+    - tools/desk/README.md
+    - changelog/perf-v3-forge-cost.md
+checks:
+  - id: "1"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestPerfV3ForgeAttemptTimingFlow$'' ./internal/deskkit/ > "$out" && grep -F -- ''--- PASS: TestPerfV3ForgeAttemptTimingFlow '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Production backend/transport/record/report counts exact retry,304,error and canceled attempts with body-lifetime timing; local cache/refusal and existing auth HTTP are distinct; planted Authorization headers, token-bearing auth responses and secret URL values must not enter records; planted double-count/timer-at-headers fails.
+  - id: "2"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestPerfV3GraphQLCostCoverage$'' ./internal/deskkit/ > "$out" && grep -F -- ''--- PASS: TestPerfV3GraphQLCostCoverage '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. Existing response cost yields measured zero/nonzero while missing/unsupported/failed/estimated remain distinct; unrelated concurrent quota changes cannot become actual cost; raw queries/URLs/bodies never enter records.
+  - id: "3"
+    class: ci
+    tags: [flow, mutation]
+    run: '(cd tools/desk && out=$(mktemp) && trap ''rm -f "$out"'' 0 && GOWORK=off go test -count=1 -v -run ''^TestPerfV3ForgeObservationParity$'' ./internal/deskkit/ > "$out" && grep -F -- ''--- PASS: TestPerfV3ForgeObservationParity '' "$out")'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: named PASS. On/off has identical provider calls and business selections/results, preserves provider body bytes through observation and the original errors/cancellation/result, with bounded metadata differences documented; parent/child fixture counts each request only in its emitting process and reports uninstrumented child coverage.
+  - id: "4"
+    class: host
+    tags: [dereference]
+    run: statusgen --root . --consumers --brief desktools-v2/65 --delivery 578a9f39d73ec48bdc07fbdfd3938edb463e7b9b --base 1b00388fb9c5bd17c0817ae3a49751607b0d9cae
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: changed consumer routing corroborates the actual diff; unavailable is not pass.
 ---
 
 # Brief 65 — Measure own forge request timing and GraphQL cost
@@ -119,12 +162,6 @@ Implement docs/performance-attribution-spec.md's own-process request contract. B
 Named tests below are planned. Each command requires its exact PASS line; a missing test
 cannot pass. Plant the stated defect through the production boundary, not a duplicate checker.
 
-| # | Class | Command | Expect |
-|---|---|---|---|
-| 1 | check:ci +flow +mutation | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfV3ForgeAttemptTimingFlow$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestPerfV3ForgeAttemptTimingFlow ' "$out")` | exit 0; named PASS. Production backend/transport/record/report counts exact retry,304,error and canceled attempts with body-lifetime timing; local cache/refusal and existing auth HTTP are distinct; planted Authorization headers, token-bearing auth responses and secret URL values must not enter records; planted double-count/timer-at-headers fails. |
-| 2 | check:ci +flow +mutation | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfV3GraphQLCostCoverage$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestPerfV3GraphQLCostCoverage ' "$out")` | exit 0; named PASS. Existing response cost yields measured zero/nonzero while missing/unsupported/failed/estimated remain distinct; unrelated concurrent quota changes cannot become actual cost; raw queries/URLs/bodies never enter records. |
-| 3 | check:ci +flow +mutation | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfV3ForgeObservationParity$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestPerfV3ForgeObservationParity ' "$out")` | exit 0; named PASS. On/off has identical provider calls and business selections/results, preserves provider body bytes through observation and the original errors/cancellation/result, with bounded metadata differences documented; parent/child fixture counts each request only in its emitting process and reports uninstrumented child coverage. |
-| 4 | check +dereference | `statusgen --root . --consumers --brief desktools-v2/65 --delivery 578a9f39d73ec48bdc07fbdfd3938edb463e7b9b --base 1b00388fb9c5bd17c0817ae3a49751607b0d9cae` | exit 0; changed consumer routing corroborates the actual diff; unavailable is not pass. |
 
 ## Pre-mortem and detection
 
@@ -170,12 +207,6 @@ Environment: macOS host, go1.27.2 darwin/arm64, git 2.56.0, pinned desk shims (s
 v1.0.54), offline, KUBECONFIG=/dev/null. Fail-first and mutation runs used a scratch clone
 (created with --no-hardlinks, dead push URL) in a fresh mktemp -d dir outside the home.
 
-| # | Command | Expect | Observed | Date | Runner |
-|---|---|---|---|---|---|
-| 1 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfV3ForgeAttemptTimingFlow$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestPerfV3ForgeAttemptTimingFlow ' "$out")` | exit 0; named PASS; exact retry/304/error/canceled attempts with body-lifetime timing; secret inputs stay out of records; planted double-count/timer-at-headers fails | pass: exit 0, `--- PASS: TestPerfV3ForgeAttemptTimingFlow (0.01s)`. Fail-first at base 331aba8f: exit 1 (named test absent, "no tests to run"). Mutation: the shipped forgeperf spec's "leaf observation removed" and "nested leaf counted twice" plants are CAUGHT by this test. The test asserts 5 actual sends = 5 reported attempts, 4 bounded outcome classes and full duration/byte coverage. Its record writer refuses the planted Authorization header, secret URL query/path and token-bearing error text | 2026-10-21 | assay-verifier-app[bot] @ 116a2f1494fca6c97209f10883861467f729216d (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 2 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfV3GraphQLCostCoverage$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestPerfV3GraphQLCostCoverage ' "$out")` | exit 0; named PASS; measured zero/nonzero vs missing/unsupported/failed/estimated stay distinct; unrelated quota changes never become cost; no raw query/URL/body in records | pass: exit 0, `--- PASS: TestPerfV3GraphQLCostCoverage (0.01s)`. Fail-first at base: exit 1 (named test absent). Mutation: "unobserved cost becomes zero" and "GitHub JSON-wrapper metadata capture removed" are CAUGHT. The test covers measured zero, missing as unknown, malformed as failed, GitLab complexity in its own unit, custom/unsupported schema not expanded, and an X-RateLimit-Used gauge that is not read as cost | 2026-10-21 | assay-verifier-app[bot] @ 116a2f1494fca6c97209f10883861467f729216d (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 3 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfV3ForgeObservationParity$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestPerfV3ForgeObservationParity ' "$out")` | exit 0; named PASS; on/off identical calls and results; body bytes, errors and cancellation preserved; parent/child counted only in the emitting process; uninstrumented child is a coverage gap | pass: exit 0, `--- PASS: TestPerfV3ForgeObservationParity (0.17s)`. Fail-first at base: exit 1 (named test absent). Mutation: "timer ends at headers" is CAUGHT. The test asserts no eager read, the original read/close/cancel errors, auth kept as its own class, one count per parent/child session, and an unobserved child not shown as measured. Its on/off samples assert 2000 = 2000 provider sends and the same business result | 2026-10-21 | assay-verifier-app[bot] @ 116a2f1494fca6c97209f10883861467f729216d (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
-| 4 | `statusgen --root . --consumers --brief desktools-v2/65` | exit 0; changed consumer routing corroborates the actual diff; unavailable is not pass | could-not-check: exit 2, `statusgen: --consumers: COULD-NOT-CHECK: assay:assay:desktools-v2:65 is not in the diff against 116a2f1494fc…, and the brief's delivery could not be derived: the committed Evidence has no Verification-Table marker naming the delivery.` Counted as not passed. The cause is ordering: this run's marker is not on main yet | 2026-10-21 | assay-verifier-app[bot] @ 116a2f1494fca6c97209f10883861467f729216d (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
 
 Totals: 4 required rows. Rows 1, 2 and 3 pass, and each discriminates (fail-first red at base,
 named plants caught). Row 4 is could-not-check (could-not-run accounting: 1 row).
@@ -274,12 +305,6 @@ container-netns step above, refused as quoted. No other run was made or discarde
 Verification-Table: delivery=578a9f39d73ec48bdc07fbdfd3938edb463e7b9b base=331aba8f343c828763a1fae23c4cba26abff7560 original=2dbc1d762d07ac2a2eb7575de2ddd40bf48dc081
 Acceptance-Transition: amendment=e2b00ebe0f495037dcfd1483429cfe8ef3c24570 approval=https://github.com/medici-finance/assay/issues/4230#issuecomment-6373797887
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfV3ForgeAttemptTimingFlow$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestPerfV3ForgeAttemptTimingFlow ' "$out")` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-23 | assay-verifier-app[bot] @ 4a4b8e4f324834ba75aa2f211c14655dda4d4bfd (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfV3GraphQLCostCoverage$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestPerfV3GraphQLCostCoverage ' "$out")` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-23 | assay-verifier-app[bot] @ 4a4b8e4f324834ba75aa2f211c14655dda4d4bfd (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfV3ForgeObservationParity$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestPerfV3ForgeObservationParity ' "$out")` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-10-23 | assay-verifier-app[bot] @ 4a4b8e4f324834ba75aa2f211c14655dda4d4bfd (on-behalf-of human:ian) (forge-identity) |
-| 4 | `statusgen --root . --consumers --brief desktools-v2/65 --delivery 578a9f39d73ec48bdc07fbdfd3938edb463e7b9b --base 1b00388fb9c5bd17c0817ae3a49751607b0d9cae` | pass exit=0 | sha256:7aaa72d7a28b | 2026-10-23 | assay-verifier-app[bot] @ 4a4b8e4f324834ba75aa2f211c14655dda4d4bfd (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#4239 run=5105533d19d3991d088c4cfa52ee8c345f9b941750d44e28c0f271ce06773c82 source=4a4b8e4f324834ba75aa2f211c14655dda4d4bfd brief=docs/streams/desktools-v2/brief-65-measure-own-forge-request-timing-and-graphql-cost.md model=claude-opus-5-5 tier=strong
 
 Row 4 primary output, inspected by re-running the same command at the source (supplemental
@@ -311,11 +336,6 @@ Rows 1–3 (check:ci) ran in the container lane under rule 45, selected with `--
 
 Disclosed attempts, no credit: (1) A first bracket (opened 2026-10-27T02:10:51Z) ran rows 1–3 with only the image's own module cache. All three recorded `fail exit=1` with the same output hash. A diagnostic run of the same go test in the same image showed `[setup failed]`: the image's module cache lacks golang.org/x/sys v0.49.0, golang.org/x/term v0.47.0, golang.org/x/net v0.61.0 and golang.org/x/crypto v0.58.0, which tools/desk/go.mod now requires, and the network is off. That witness was never closed and is discarded. (2) Diagnostic container runs outside any bracket (an environment probe, then the single row-1 test without and with the host module cache mounted read-only) located that cause and confirmed the build succeeds with the host module cache. None is credited. The fresh bracket below is the credited run. No other run was made or discarded.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfV3ForgeAttemptTimingFlow$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestPerfV3ForgeAttemptTimingFlow ' "$out")` | pass exit=0 sandbox=container-netns | sha256:6a9a2eceb731 | 2026-10-27 | assay-verifier-app[bot] @ e25479a69d69 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfV3GraphQLCostCoverage$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestPerfV3GraphQLCostCoverage ' "$out")` | pass exit=0 sandbox=container-netns | sha256:63b642185272 | 2026-10-27 | assay-verifier-app[bot] @ e25479a69d69 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfV3ForgeObservationParity$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestPerfV3ForgeObservationParity ' "$out")` | pass exit=0 sandbox=container-netns | sha256:7b0368417e84 | 2026-10-27 | assay-verifier-app[bot] @ e25479a69d69 (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:d515aab7266fbd4c6aebadc70cda8c12add58886b41248b41fc9b63dc2a03d0d
 Container-Image: sha256:3a3cb3913f1311f1a9bf13ddd53c4f27361566f74ac90c89f78991e5452644b8
 Verification-Attestation: medici-finance/assay#4588 run=f9ce4d08268e61f44c2617e3d4a3362cb2ac566b42e440b879cb912e4718993e source=e25479a69d69ad678c15253309fcac6b7b0c86b0 brief=docs/streams/desktools-v2/brief-65-measure-own-forge-request-timing-and-graphql-cost.md model=claude-opus-5-5 tier=strong
@@ -326,9 +346,6 @@ Row 4 (check) ran on the host under the approved acceptance transition (#4230), 
 Verification-Table: delivery=578a9f39d73ec48bdc07fbdfd3938edb463e7b9b base=331aba8f343c828763a1fae23c4cba26abff7560 original=2dbc1d762d07ac2a2eb7575de2ddd40bf48dc081
 Acceptance-Transition: amendment=e2b00ebe0f495037dcfd1483429cfe8ef3c24570 approval=https://github.com/medici-finance/assay/issues/4230#issuecomment-6373797887
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 4 | `statusgen --root . --consumers --brief desktools-v2/65 --delivery 578a9f39d73ec48bdc07fbdfd3938edb463e7b9b --base 1b00388fb9c5bd17c0817ae3a49751607b0d9cae` | pass exit=0 | sha256:77b65f0443a3 | 2026-10-27 | assay-verifier-app[bot] @ e25479a69d69ad678c15253309fcac6b7b0c86b0 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#4588 run=f9ce4d08268e61f44c2617e3d4a3362cb2ac566b42e440b879cb912e4718993e source=e25479a69d69ad678c15253309fcac6b7b0c86b0 brief=docs/streams/desktools-v2/brief-65-measure-own-forge-request-timing-and-graphql-cost.md model=claude-opus-5-5 tier=strong
 
 Results: rows 1–3 pass exit 0 in the container lane. Each produced its named `--- PASS:` line, with output hashes 6a9a2eceb731, 63b642185272 and 7b0368417e84. Row 4 passes exit 0 on the host (output hash 77b65f0443a3). A supplemental host run of the same row 4 command (no credit) printed `summary: 8 corroborated, 0 disproved, 1 unchecked, 0 brief(s) claiming nothing`. The one unchecked claim names the statusgen/ tree, which the brief does not claim to change. `statusgen verifyrun --check --acceptance-forge` on this brief with this section committed reads: `4 pass, 0 fail, 0 could-not-run/missing (of 4 Verify rows); 0 author-added with no acceptance credit`.
@@ -352,11 +369,6 @@ Rows 1–3 (check:ci) ran in the container lane under rule 45, selected with `--
 
 Disclosed attempts, no credit: before the bracket, one environment probe in the same image listed its statusgen and Go versions and confirmed its module cache holds golang.org/x/sys v0.49.0, golang.org/x/term v0.47.0, golang.org/x/net v0.61.0 and golang.org/x/crypto v0.58.0. It ran no Verify row. The bracket below is the only container run of the rows; no run was discarded.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfV3ForgeAttemptTimingFlow$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestPerfV3ForgeAttemptTimingFlow ' "$out")` | pass exit=0 sandbox=container-netns | sha256:6a9a2eceb731 | 2026-10-30 | assay-verifier-app[bot] @ 40925e8233c8 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfV3GraphQLCostCoverage$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestPerfV3GraphQLCostCoverage ' "$out")` | pass exit=0 sandbox=container-netns | sha256:63b642185272 | 2026-10-30 | assay-verifier-app[bot] @ 40925e8233c8 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfV3ForgeObservationParity$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestPerfV3ForgeObservationParity ' "$out")` | pass exit=0 sandbox=container-netns | sha256:66dba119d6a8 | 2026-10-30 | assay-verifier-app[bot] @ 40925e8233c8 (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:a661369244ed8355ed5de43fd37a5f06b998c2d984bad8d9609bf6f80f234465
 Container-Image: sha256:29494cbeca300a29295a2eeed7398500675cb63c7911d660a08c899e8584d175
 Verification-Attestation: medici-finance/assay#4963 run=757c9b5795ef7e9231252363e661ae3d452890a5053ee140fa42bab11df34b4b source=40925e8233c8a63d70682e77ca333e665f1f955e brief=docs/streams/desktools-v2/brief-65-measure-own-forge-request-timing-and-graphql-cost.md model=claude-opus-5-5 tier=strong
@@ -368,9 +380,6 @@ Acceptance-Changes: 4=Command
 Verification-Table: delivery=578a9f39d73ec48bdc07fbdfd3938edb463e7b9b base=331aba8f343c828763a1fae23c4cba26abff7560 original=2dbc1d762d07ac2a2eb7575de2ddd40bf48dc081
 Acceptance-Transition: amendment=e2b00ebe0f495037dcfd1483429cfe8ef3c24570 approval=https://github.com/medici-finance/assay/issues/4230#issuecomment-6373797887
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 4 | `statusgen --root . --consumers --brief desktools-v2/65 --delivery 578a9f39d73ec48bdc07fbdfd3938edb463e7b9b --base 1b00388fb9c5bd17c0817ae3a49751607b0d9cae` | pass exit=0 | sha256:8288e9b4885a | 2026-10-30 | assay-verifier-app[bot] @ 40925e8233c8a63d70682e77ca333e665f1f955e (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#4963 run=757c9b5795ef7e9231252363e661ae3d452890a5053ee140fa42bab11df34b4b source=40925e8233c8a63d70682e77ca333e665f1f955e brief=docs/streams/desktools-v2/brief-65-measure-own-forge-request-timing-and-graphql-cost.md model=claude-opus-5-5 tier=strong
 
 Results: rows 1–3 pass exit 0 in the container lane, each command ending in its own named `--- PASS:` grep, with output hashes 6a9a2eceb731, 63b642185272 and 66dba119d6a8. Row 4 passes exit 0 on the host (output hash 8288e9b4885a).
@@ -402,18 +411,10 @@ Acceptance-Changes: 4=Command
 Verification-Table: delivery=578a9f39d73ec48bdc07fbdfd3938edb463e7b9b base=331aba8f343c828763a1fae23c4cba26abff7560 original=2dbc1d762d07ac2a2eb7575de2ddd40bf48dc081
 Acceptance-Transition: amendment=e2b00ebe0f495037dcfd1483429cfe8ef3c24570 approval=https://github.com/medici-finance/assay/issues/4230#issuecomment-6373797887
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 4 | `statusgen --root . --consumers --brief desktools-v2/65 --delivery 578a9f39d73ec48bdc07fbdfd3938edb463e7b9b --base 1b00388fb9c5bd17c0817ae3a49751607b0d9cae` | pass exit=0 | sha256:0cc41c54eca5 | 2026-11-22 | assay-verifier-app[bot] @ e4acd02ff3eb2724940ece59d38b1f646f9dee9f (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#7447 run=76214f3fa5111cd485c1dbd8f43d2b21fe058e8da26a00c92b62de242fde1ced source=e4acd02ff3eb2724940ece59d38b1f646f9dee9f brief=docs/streams/desktools-v2/brief-65-measure-own-forge-request-timing-and-graphql-cost.md model=claude-opus-5-5 tier=strong
 
 Rows 1–3 (check:ci) then ran in the container lane under rule 45, selected with `--rows 1,2,3`; the only change in the home when the bracket opened was the row 4 witness above, inside this Evidence section. Image: the v1.0.90 release pin ghcr.io/medici-finance/verify-runner:v1.0.90@sha256:4e8e3c80a075c552de0966c886784c6020153c27e624f8a1ce988aa3b0590217, read from the v1.0.90 release asset verify-runner-image.txt, whose sha256 7c6bf6829080 matched the release checksums file; the image was pulled by that digest and its repo digest matched. The container ran linux/arm64 under the image's own statusgen with `--network none`, a read-only root filesystem, all capabilities dropped, no-new-privileges, the home mounted read-only at its own path, no gitdir mount, the bracket's downloaded module cache (digest 7f8fa9800956) mounted read-only at /go/pkg/mod, and GOPROXY=off, GOFLAGS=-mod=readonly, GOTOOLCHAIN=local. `--open-bracket` (with `--module-cache` into a new empty directory outside the home) and `--close-bracket` ran on the host with the cwd at the home root, and `--bracket-digest` on the closed witness file reported verdict=match with span-lines=tree-digest:1,container-image:1,attestation:1.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfV3ForgeAttemptTimingFlow$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestPerfV3ForgeAttemptTimingFlow ' "$out")` | pass exit=0 sandbox=container-netns | sha256:61c9046e315a | 2026-11-22 | assay-verifier-app[bot] @ e4acd02ff3eb (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfV3GraphQLCostCoverage$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestPerfV3GraphQLCostCoverage ' "$out")` | pass exit=0 sandbox=container-netns | sha256:b05409c300df | 2026-11-22 | assay-verifier-app[bot] @ e4acd02ff3eb (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerfV3ForgeObservationParity$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestPerfV3ForgeObservationParity ' "$out")` | pass exit=0 sandbox=container-netns | sha256:206c0921c1ad | 2026-11-22 | assay-verifier-app[bot] @ e4acd02ff3eb (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
 Tree-Digest: sha256:2dd1d64e48f3563f30ff7999a151e15511d1e262b9e7b6b3219bad289c33efe8
 Container-Image: sha256:4e8e3c80a075c552de0966c886784c6020153c27e624f8a1ce988aa3b0590217
 Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6

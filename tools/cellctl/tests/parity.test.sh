@@ -94,6 +94,17 @@ if [[ "$OSTYPE" == linux* && ! -e /usr/bin/bwrap ]]; then
     exit 2
   fi
   missing_bwrap=1
+elif [[ "$OSTYPE" == linux* ]] && ! why="$(LC_ALL=C /usr/bin/bwrap --unshare-user --ro-bind / / /bin/true 2>&1)" &&
+  [[ "$why" == *"setting up uid map: Read-only file system"* ]]; then
+  # The suite runs inside a sandbox, where bubblewrap cannot start another one: for a confined
+  # cell this is a host without it. A bubblewrap that is broken in any other way still diverges.
+  # Its own words are not repeated: the runner of the checks takes them for the reason of a failure.
+  if [[ "${ASSAY_REQUIRE_BWRAP:-}" == 1 ]]; then
+    echo "parity: qualification requires a /usr/bin/bwrap that can start a sandbox" >&2
+    exit 2
+  fi
+  echo "parity: inside a sandbox, so confined cells are compared as on a host without /usr/bin/bwrap"
+  missing_bwrap=1
 fi
 
 ONLY="${PARITY_ONLY:-}"

@@ -60,10 +60,10 @@ var ghReadVerbs = map[string]map[string]bool{
 
 // statusgenReadModes are the modes that read without writing. statusgen's
 // DEFAULT mode writes the status file, so a bare invocation with no mode is
-// refused: an omitted flag is not a read.
+// refused: an omitted flag is not a read. --json is not one either: alone it leaves the default.
 var statusgenReadModes = map[string]bool{
-	"--lint": true, "--check": true, "--json": true, "--dora": true,
-	"--trend": true, "--alarms": true, "--code": true,
+	"--lint": true, "--check": true, "--dora": true,
+	"--trend": true, "--alarms": true,
 	"--gate-scores": true, "--launch": true, "--signoff-digest": true,
 	"--verify-issues": true, "--decision-issues": true, "--consumers": true,
 	"--corroborate": true,
@@ -269,6 +269,9 @@ func splitFlag(a string, argv []string, i int, names map[string]bool) (string, s
 	return "", "", false
 }
 
+// statusgenReadCommands are the commands that read without writing, as the first argument.
+var statusgenReadCommands = map[string]bool{"decisions": true, "export": true, "queue": true, "waiting": true}
+
 func guardStatusgen(argv []string) error {
 	for _, a := range argv[1:] {
 		name, _, _ := strings.Cut(a, "=")
@@ -279,6 +282,9 @@ func guardStatusgen(argv []string) error {
 		if statusgenWriteModes[name] {
 			return fmt.Errorf("%w: statusgen %s writes", ErrRefused, name)
 		}
+	}
+	if len(argv) > 1 && statusgenReadCommands[argv[1]] {
+		return nil
 	}
 	for _, a := range argv[1:] {
 		name := a

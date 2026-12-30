@@ -39,6 +39,41 @@ exec-tier-why: >-
   an authorization change that survives every happy-path test.
 version: 1
 id: d1d1d3a0-00c4-4ee3-ad70-1e56e965d986
+files:
+    - docs/streams/apps-installer/solo-identity.md
+    - docs/streams/apps-installer/README.md
+checks:
+  - id: "1"
+    class: host
+    run: test -f docs/streams/apps-installer/solo-identity.md && grep -cE -e '^## Human decision' docs/streams/apps-installer/solo-identity.md
+    expect:
+      - {kind: stdout, op: ==, value: "1"}
+  - id: "2"
+    class: host
+    run: grep -cE -e 'desktoken' -e 'deskpost' -e 'deskpr' -e 'deskfile' -e 'deskevidence' -e 'deskflip' docs/streams/apps-installer/solo-identity.md
+    expect:
+      - {kind: stdout, op: '>=', value: "6"}
+    text: ≥ 6 (every write verb has a row)
+  - id: "3"
+    class: host
+    run: grep -cE -e 'could-not-check' docs/streams/apps-installer/solo-identity.md
+    expect:
+      - {kind: stdout, op: '>=', value: "1"}
+  - id: "4"
+    class: host
+    run: grep -cE -e 'COMMENT' -e 'own pull request' docs/streams/apps-installer/solo-identity.md
+    expect:
+      - {kind: stdout, op: '>=', value: "2"}
+  - id: "5"
+    class: host
+    run: grep -cE -e 'ruleset' docs/streams/apps-installer/solo-identity.md
+    expect:
+      - {kind: stdout, op: '>=', value: "1"}
+  - id: "6"
+    class: host
+    run: statusgen --root . --lint
+    expect:
+      - {kind: exit, op: ==, value: "0"}
 ---
 
 # Brief 08 — Solo identity mode: spec and decision
@@ -86,14 +121,6 @@ facts:
    in the spec's `## Human decision` section as the standing ruling; do not re-ask.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `test -f docs/streams/apps-installer/solo-identity.md && grep -cE -e '^## Human decision' docs/streams/apps-installer/solo-identity.md` | 1 |
-| 2 | `grep -cE -e 'desktoken' -e 'deskpost' -e 'deskpr' -e 'deskfile' -e 'deskevidence' -e 'deskflip' docs/streams/apps-installer/solo-identity.md` | ≥ 6 (every write verb has a row) |
-| 3 | `grep -cE -e 'could-not-check' docs/streams/apps-installer/solo-identity.md` | ≥ 1 |
-| 4 | `grep -cE -e 'COMMENT' -e 'own pull request' docs/streams/apps-installer/solo-identity.md` | ≥ 2 |
-| 5 | `grep -cE -e 'ruleset' docs/streams/apps-installer/solo-identity.md` | ≥ 1 |
-| 6 | `statusgen --root . --lint` | exit 0 |
 
 ## Evidence
 <!-- appended at implementation time -->
@@ -104,23 +131,7 @@ changelog fragment. Verify table run locally against the branch tree
 (statusgen built from this repo's `statusgen/` source, matching CI's `assay-statusgen.yml` step,
 not a differently-versioned installed binary):
 
-| # | Command | Expect | Observed |
-|---|---------|--------|----------|
-| 1 | `test -f docs/streams/apps-installer/solo-identity.md && grep -cE -e '^## Human decision' …` | 1 | 1 |
-| 2 | `grep -cE -e 'desktoken' -e 'deskpost' -e 'deskpr' -e 'deskfile' -e 'deskevidence' -e 'deskflip' …` | ≥ 6 | 11 |
-| 3 | `grep -cE -e 'could-not-check' …` | ≥ 1 | 9 |
-| 4 | `grep -cE -e 'COMMENT' -e 'own pull request' …` | ≥ 2 | 8 |
-| 5 | `grep -cE -e 'ruleset' …` | ≥ 1 | 8 |
-| 6 | `statusgen --root . --lint` | exit 0 | exit 0 (LINT: PASS) |
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `test -f docs/streams/apps-installer/solo-identity.md && grep -cE -e '^## Human decision' docs/streams/apps-installer/solo-identity.md` | pass exit=0 sandbox=container-netns | sha256:4355a46b19d3 | 2026-10-20 | assay-verifier-app[bot] @ a477d1dce0c1 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `grep -cE -e 'desktoken' -e 'deskpost' -e 'deskpr' -e 'deskfile' -e 'deskevidence' -e 'deskflip' docs/streams/apps-installer/solo-identity.md` | pass exit=0 sandbox=container-netns | sha256:25d4f2a86deb | 2026-10-20 | assay-verifier-app[bot] @ a477d1dce0c1 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `grep -cE -e 'could-not-check' docs/streams/apps-installer/solo-identity.md` | pass exit=0 sandbox=container-netns | sha256:2e6d31a5983a | 2026-10-20 | assay-verifier-app[bot] @ a477d1dce0c1 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `grep -cE -e 'COMMENT' -e 'own pull request' docs/streams/apps-installer/solo-identity.md` | pass exit=0 sandbox=container-netns | sha256:aa67a169b0bb | 2026-10-20 | assay-verifier-app[bot] @ a477d1dce0c1 (on-behalf-of human:ian) (forge-identity) |
-| 5 | `grep -cE -e 'ruleset' docs/streams/apps-installer/solo-identity.md` | pass exit=0 sandbox=container-netns | sha256:aa67a169b0bb | 2026-10-20 | assay-verifier-app[bot] @ a477d1dce0c1 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `statusgen --root . --lint` | pass exit=0 sandbox=container-netns | sha256:b92b2bb0a3ec | 2026-10-20 | assay-verifier-app[bot] @ a477d1dce0c1 (on-behalf-of human:ian) (forge-identity) |
 
 Post-merge verify pass, 2026-10-20, by a dispatched non-implementer verifier at merged main
 a477d1dce0c1fcd124f29ab9b6fc04557992d2eb. The witness table above is a mechanical `statusgen

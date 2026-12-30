@@ -287,12 +287,7 @@ invalid document; equal views encode to equal bytes.
 
 ## Acceptance
 
-`bash tests/stream-brief/32.sh <case>` runs the offline acceptance cases
-(`legacy`, `identity`, `negative`, `flow`, `dereference`, `mutation`) against
-the fixtures in `statusgen/testdata/streamview`. `dereference` also checks the
-source map below against the checkout; `mutation` exits 0 only after every
-seeded defect is detected by its named assertion and the genuine fixtures
-pass. A missing prerequisite exits 2 (could-not-check).
+`go test ./streamview ./report/milestone` in `statusgen/` runs the acceptance cases offline.
 
 ## Milestone report (`milestone-report/v1`)
 
@@ -325,37 +320,18 @@ production host supplies acceptance or subject observations, so live acceptance 
 
 ## Source map
 
-Rows marked `existing` must resolve in this checkout (file present, symbol
-found); rows marked `planned` must still be absent.
-
-| File | Symbol | State |
-|---|---|---|
-| `statusgen/streamview/contract.go` | `const Version = "stream-view/v1"` | existing |
-| `statusgen/streamview/contract.go` | `Version2 = "stream-view/v2"` | existing |
-| `statusgen/streamview/milestones.go` | `type Milestones struct` | existing |
-| `statusgen/streammilestones.go` | `func streamViewVersioned(` | existing |
-| `tools/desk/cmd/deskboard/milestones.go` | `func cmdMilestones(` | existing |
-| `statusgen/streamview/milestonereport.go` | `type MilestoneReport struct` | existing |
-| `statusgen/milestonereport.go` | `func buildMilestoneReport(` | existing |
-| `tools/desk/cmd/deskboard/milestonereport.go` | `func cmdMilestoneReport(` | existing |
-| `statusgen/streamview/contract.go` | `func Negotiate(` | existing |
-| `statusgen/streamview/contract.go` | `func Decode(` | existing |
-| `statusgen/streamview/contract.go` | `func ContinuesHistory(` | existing |
-| `statusgen/streamview/contract.go` | `type AccessContext struct` | existing |
-| `statusgen/streamview/contract.go` | `func TrailingWindow(` | existing |
-| `statusgen/streamview/bindings.go` | `func CheckBindings(` | existing |
-| `statusgen/model.go` | `MissionDiagnostics []string` | existing |
-| `statusgen/parse.go` | `func parseMissionBlock(` | existing |
-| `statusgen/streammission.go` | `func streamIdentity(` | existing |
-| `statusgen/streammission.go` | `func streamViewSeed(` | existing |
-| `statusgen/streammission.go` | `func missionProblems(` | existing |
-| `statusgen/roadmap_streampage.go` | `func streamOutcome(` | existing |
-| `statusgen/multiroot.go` | `func rootRepo(` | existing |
-| `statusgen/main.go` | `missionProblems(streams)` | existing |
-| `statusgen/streamview_accept_test.go` | `func TestStreamViewLintRun(` | existing |
-| `statusgen/main.go` | `"stream-view"` | planned |
-| `statusgen/streamview/resolver_git.go` | — | planned |
-
-The planned rows are the next steps: a statusgen flag that emits stream views
-for every stream, and a git-backed `Resolver`. Neither is part of v1's
-contract surface.
+| File | Symbol |
+|---|---|
+| `statusgen/streamview/contract.go` | `const Version = "stream-view/v1"` |
+| `statusgen/streamview/contract.go` | `Version2 = "stream-view/v2"` |
+| `statusgen/streamview/milestones.go` | `type Milestones struct` |
+| `tools/desk/cmd/deskboard/milestones.go` | `func cmdMilestones(` |
+| `statusgen/streamview/milestonereport.go` | `type MilestoneReport struct` |
+| `statusgen/report/milestone/report.go` | `func Report(` |
+| `tools/desk/cmd/deskboard/milestonereport.go` | `func cmdMilestoneReport(` |
+| `statusgen/streamview/contract.go` | `func Negotiate(` |
+| `statusgen/streamview/contract.go` | `func Decode(` |
+| `statusgen/streamview/contract.go` | `func ContinuesHistory(` |
+| `statusgen/streamview/contract.go` | `type AccessContext struct` |
+| `statusgen/streamview/contract.go` | `func TrailingWindow(` |
+| `statusgen/streamview/bindings.go` | `func CheckBindings(` |

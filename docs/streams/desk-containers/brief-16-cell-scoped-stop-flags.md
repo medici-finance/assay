@@ -53,6 +53,88 @@ consumers:
   - "tools/desk/cmd/deskboard (STOP display, inert-name marking): follow-up desk-containers/16 (this brief; shows cell-scoped flags and marks a malformed cell name or unknown loop inert, and a cell unregistered under its cells root with that root named)"
   - "tools/desk/cmd/cellctl launch environment (`ASSAY_CELL`, `ASSAY_CELL_DIR`, `ASSAY_CELL_ROLE`): out-of-scope (#2880 / PR #2884 sets them; this brief only reads `ASSAY_CELL` and `ASSAY_CELL_ROLE`)"
   - "tools/desk/README.md §Runtime state: follow-up desk-containers/16 (this brief)"
+files:
+    - tools/desk/internal/deskkit/
+    - plugins/assay/skills/pr-review-desk/SKILL.md
+    - plugins/assay/skills/verify-desk/SKILL.md
+    - plugins/assay/skills/worker-desk/SKILL.md
+    - tools/desk/internal/deskkit/skillstop_test.go
+    - tools/desk/cmd/deskboard/
+    - tools/desk/README.md
+    - changelog/desk-containers-16-cell-stop-flags.md
+checks:
+  - id: "1"
+    class: host
+    run: 'o=$(mktemp) && go -C tools/desk test ./internal/deskkit/ -run ''TestGuardCellStop'' -count=1 -v > "$o" 2>&1; s=$?; tail -n 15 "$o"; test $s -eq 0 && test "$(grep -E -e ''^--- PASS: (TestGuardCellStop|TestGuardCellStopNeverClears) '' "$o" | sort -u -k3,3 | wc -l)" -eq 2'
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: 'with the marker `cell=a`: `STOP.cell.a` stops; `STOP.cell.a.worker-desk` stops worker-desk only; `STOP.cell.b` does not stop it; with no marker, no cell flag stops it'
+  - id: "2"
+    class: host
+    run: go -C tools/desk test ./internal/deskkit/ -run 'TestGuardCellStopNeverClears' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS'}
+    text: '`STOP` present plus a cell marker for a different cell is still a stop'
+  - id: "3"
+    class: host
+    run: go -C tools/desk test ./internal/deskkit/ -run 'TestCellNameRejectsTraversal' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS'}
+    text: a marker value of `../x` or `a/b` is refused `exit 6` and builds no path
+  - id: "4"
+    class: host
+    tags: [dereference]
+    run: r=review-desk; test -d "plugins/assay/skills/$r" || r=pr-review-desk; for s in $r verify-desk worker-desk; do grep -c 'STOP[.]cell[.]' "plugins/assay/skills/$s/SKILL.md" || exit 1; done
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: every file ≥ 1
+  - id: 4b
+    class: host
+    run: go -C tools/desk test ./internal/deskkit/ -run 'TestSkillStopSnippetGuardBypassed' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS'}
+    text: the iteration-boundary snippet extracted from each of the three SKILL.md files, run in a temp HOME with the marker `cell=a`, `STOP.cell.a` present and no Guard on PATH, exits the loop and names the flag (the skill layer holds with the Guard layer absent)
+  - id: 4c
+    class: host
+    run: go -C tools/desk test ./cmd/cellctl/ -run 'TestStampCellMarkerReplacesInherited|TestCockpitLaunchCarriesNoMarker' -count=1 -v
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestStampCellMarkerReplacesInherited \('}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestCockpitLaunchCarriesNoMarker \('}
+    text: '`--- PASS` for both — #2880''s (PR #2884) tests: every launched process carries `ASSAY_CELL`, `ASSAY_CELL_DIR` and `ASSAY_CELL_ROLE` (an inherited marker is replaced), and a cockpit launch carries no marker. Both tests are on main since #2884 merged (2026-10-14)'
+    unmatched:
+      - 'What the test itself contains, which its PASS line does not show: every launched process carries `ASSAY_CELL`, `ASSAY_CELL_DIR` and `ASSAY_CELL_ROLE` with an inherited marker replaced; a cockpit launch carries no marker'
+  - id: "5"
+    class: host
+    tags: [flow]
+    run: h=$(mktemp -d) && mkdir -p -m 700 "$h/.config/assay" && printf '%s\n' ASSAY_BLESS_LOGIN=ada:2001 ASSAY_TRUSTED_LOGINS=ada:2001 ASSAY_ALLOWED_REPOS=example-org/tracker:ci:private > "$h/.config/assay/roster.env" && chmod 600 "$h/.config/assay/roster.env" && (cd tools/desk && go build -o "$h/df" ./cmd/deskfile) && export HOME="$h" ASSAY_CELL=a DESK_LOOP=worker-desk && touch "$h/.config/assay/STOP.cell.a" && { "$h/df" check -R example-org/tracker --title probe > "$h/o1" 2>&1; test $? -eq 3; } && grep -F STOP.cell.a "$h/o1" && rm "$h/.config/assay/STOP.cell.a" && { "$h/df" check -R example-org/tracker --title probe > "$h/o2" 2>&1; s=$?; tail -n 2 "$h/o2"; test $s -eq 6; } && ! grep -q -F STOP.cell "$h/o2" && grep -q -F -e "cannot mint the worker App installation token" "$h/o2"
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: |-
+      What to look at: In a temp HOME: marker `cell=a`, touch `STOP.cell.a`, run an outward verb such as `deskfile check` with `DESK_LOOP=worker-desk`. Pass, all of it: it exits with the stop exit code and names `STOP.cell.a`; with the flag removed the same command proceeds; with the skill-body check bypassed the Guard alone still refuses.
+      the Guard refuses with the stop exit code, naming `STOP.cell.a`. Remove the flag and the same command proceeds. With the skill-body check bypassed, the Guard alone still refuses.
+  - id: "6"
+    class: host
+    run: statusgen --root . --lint
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+  - id: 6a
+    class: host
+    run: statusgen --root . --consumers --brief desk-containers/16 --delivery ab8c472905b1e57c1c6b89f9f13fbd08486c2a01 --base 06696f067b409a1fd40ddf8e9fe5b63481fb31a6
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+    text: the `consumers:` routing holds against the branch diff
+  - id: 6b
+    class: host
+    tags: [mutation, risk-bearing]
+    run: go -C tools/desk run ./cmd/muhar -spec cmd/deskboard/cellstopbanner-mutations.json
+    expect:
+      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^Totals: ([3-9]|[1-9][0-9]+) caught, 0 NOT CAUGHT, 0 could-not-mutate\.$'}
+      - {kind: stdout, op: contains, value: positive control CAUGHT}
+    text: 'baseline GREEN, positive control CAUGHT, `Totals: 3 caught, 0 NOT CAUGHT, 0 could-not-mutate`. The three mutants are planted in `tools/desk/cmd/deskboard/main.go`''s stop banner and each reddens `TestBannerShowsCellStopFlags` (`go -C tools/desk test ./cmd/deskboard/ -run ''^TestBannerShowsCellStopFlags$'' -count=1 -v` is `--- PASS` unmutated): the INERT tag dropped (a flag that halts nothing reads as armed), the INERT tag inverted (a live `STOP.cell.<cell>[.<loop>]` flag reads as inert), and the banner''s read of active flags switched off (a cell-scoped drain is invisible on every board read)'
+    unmatched:
+      - 'which faults were planted: the run prints the name of each, and the result asks only how many there were'
 ---
 
 # Brief 16 — Cell-scoped stop flags
@@ -108,34 +190,11 @@ The ruling keeps the implementation already on main, delivered by medici-finance
 4. Document the flags in `tools/desk/README.md` §Runtime state; write the changelog fragment.
 
 ## Verify (executable — no prose-only DoD items)
-| # | Class | Command | Expect |
-|---|-------|---------|--------|
-| 1 | check | `go -C tools/desk test ./internal/deskkit/ -run 'TestGuardCellStop' -count=1 -v` | `--- PASS` — with the marker `cell=a`: `STOP.cell.a` stops; `STOP.cell.a.worker-desk` stops worker-desk only; `STOP.cell.b` does not stop it; with no marker, no cell flag stops it |
-| 2 | check | `go -C tools/desk test ./internal/deskkit/ -run 'TestGuardCellStopNeverClears' -count=1 -v` | `--- PASS` — `STOP` present plus a cell marker for a different cell is still a stop |
-| 3 | check | `go -C tools/desk test ./internal/deskkit/ -run 'TestCellNameRejectsTraversal' -count=1 -v` | `--- PASS` — a marker value of `../x` or `a/b` is refused `exit 6` and builds no path |
-| 4 | check +dereference | `grep -c 'STOP.cell.' plugins/assay/skills/pr-review-desk/SKILL.md plugins/assay/skills/verify-desk/SKILL.md plugins/assay/skills/worker-desk/SKILL.md` | every file ≥ 1 |
-| 4b | check | `go -C tools/desk test ./internal/deskkit/ -run 'TestSkillStopSnippetGuardBypassed' -count=1 -v` | `--- PASS` — the iteration-boundary snippet extracted from each of the three SKILL.md files, run in a temp HOME with the marker `cell=a`, `STOP.cell.a` present and no Guard on PATH, exits the loop and names the flag (the skill layer holds with the Guard layer absent) |
-| 4c | check | `go -C tools/desk test ./cmd/cellctl/ -run 'TestStampCellMarkerReplacesInherited\|TestCockpitLaunchCarriesNoMarker' -count=1 -v` | `--- PASS` for both — #2880's (PR #2884) tests: every launched process carries `ASSAY_CELL`, `ASSAY_CELL_DIR` and `ASSAY_CELL_ROLE` (an inherited marker is replaced), and a cockpit launch carries no marker. Both tests are on main since #2884 merged (2026-10-14) |
-| 5 | gate:model +flow | In a temp HOME: set the marker `cell=a`, touch `STOP.cell.a`, then run an outward verb such as `deskfile check` with `DESK_LOOP=worker-desk` | the Guard refuses with the stop exit code, naming `STOP.cell.a`. Remove the flag and the same command proceeds. With the skill-body check bypassed, the Guard alone still refuses. |
-| 6 | check | `statusgen --root . --lint` | exit 0 |
-| 6a | check | `statusgen --root . --consumers --brief desk-containers/16 --delivery ab8c472905b1e57c1c6b89f9f13fbd08486c2a01 --base 06696f067b409a1fd40ddf8e9fe5b63481fb31a6` | exit 0 — the `consumers:` routing holds against the branch diff |
-| 6b | check +mutation | `go -C tools/desk run ./cmd/muhar -spec cmd/deskboard/cellstopbanner-mutations.json` | exit 0 — baseline GREEN, positive control CAUGHT, `Totals: 3 caught, 0 NOT CAUGHT, 0 could-not-mutate`. The three mutants are planted in `tools/desk/cmd/deskboard/main.go`'s stop banner and each reddens `TestBannerShowsCellStopFlags` (`go -C tools/desk test ./cmd/deskboard/ -run '^TestBannerShowsCellStopFlags$' -count=1 -v` is `--- PASS` unmutated): the INERT tag dropped (a flag that halts nothing reads as armed), the INERT tag inverted (a live `STOP.cell.<cell>[.<loop>]` flag reads as inert), and the banner's read of active flags switched off (a cell-scoped drain is invisible on every board read) |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item
      (command, exit code, output line(s) or hash, date, runner). -->
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `go -C tools/desk test ./internal/deskkit/ -run 'TestGuardCellStop' -count=1 -v` | pass exit=0 | sha256:bca9f56efa2a | 2026-10-30 | assay-verifier-app[bot] @ 5fdae0d07b58 (on-behalf-of human:ian) (forge-identity) |
-| 2 | `go -C tools/desk test ./internal/deskkit/ -run 'TestGuardCellStopNeverClears' -count=1 -v` | pass exit=0 | sha256:7b0884df5dc7 | 2026-10-30 | assay-verifier-app[bot] @ 5fdae0d07b58 (on-behalf-of human:ian) (forge-identity) |
-| 3 | `go -C tools/desk test ./internal/deskkit/ -run 'TestCellNameRejectsTraversal' -count=1 -v` | fail exit=0 | sha256:bccebd2bbb25 | 2026-10-30 | assay-verifier-app[bot] @ 5fdae0d07b58 (on-behalf-of human:ian) (forge-identity) |
-| 4 | `grep -c 'STOP.cell.' plugins/assay/skills/pr-review-desk/SKILL.md plugins/assay/skills/verify-desk/SKILL.md plugins/assay/skills/worker-desk/SKILL.md` | pass exit=0 | sha256:6897ab55bfe9 | 2026-10-30 | assay-verifier-app[bot] @ 5fdae0d07b58 (on-behalf-of human:ian) (forge-identity) |
-| 4b | `go -C tools/desk test ./internal/deskkit/ -run 'TestSkillStopSnippetGuardBypassed' -count=1 -v` | pass exit=0 | sha256:1394e63a1125 | 2026-10-30 | assay-verifier-app[bot] @ 5fdae0d07b58 (on-behalf-of human:ian) (forge-identity) |
-| 4c | `go -C tools/desk test ./cmd/cellctl/ -run 'TestStampCellMarkerReplacesInherited\|TestCockpitLaunchCarriesNoMarker' -count=1 -v` | pass exit=0 | sha256:10a2b8e381f5 | 2026-10-30 | assay-verifier-app[bot] @ 5fdae0d07b58 (on-behalf-of human:ian) (forge-identity) |
-| 6 | `statusgen --root . --lint` | fail exit=1 | sha256:d9cc338bb34c | 2026-10-30 | assay-verifier-app[bot] @ 5fdae0d07b58 (on-behalf-of human:ian) (forge-identity) |
-| 6a | `statusgen --root . --consumers --brief desk-containers/16` | fail exit=2 | sha256:53185e7f939f | 2026-10-30 | assay-verifier-app[bot] @ 5fdae0d07b58 (on-behalf-of human:ian) (forge-identity) |
-| 6b | `go -C tools/desk run ./cmd/muhar -spec cmd/deskboard/cellstopbanner-mutations.json` | pass exit=0 | sha256:e3ccde1b027c | 2026-10-30 | assay-verifier-app[bot] @ 5fdae0d07b58 (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#4986 run=018107dbf816fc87b429dc5b82accba85e3158220052dd305ac727c21f6c0a2d source=5fdae0d07b58aba9042b112258727ac33862bd93 brief=docs/streams/desk-containers/brief-16-cell-scoped-stop-flags.md model=claude-opus-5-5 tier=strong
 
 ### Post-merge verification, 2026-10-30 (non-implementer, merged main 5fdae0d07b58)
@@ -177,22 +236,8 @@ RISK-VALUE: N/A — exit codes 3 and 6 @ tools/desk/internal/deskkit/exitcodes.g
 
 **VERIFY: BLOCKED** — (blocker: #4560, check-definition; also #4823) no obligation was observed to fail. Rows 1, 2, 4, 4b, 4c, 5 and 6b pass: 7 of 10. Row 3 meets its obligation but gets no credit, because the instrument records fail from the "exit 6" wording in its Expect cell. Row 6 is could-not-run while main's lint is red on desktools-v2/65 (#4823). Row 6a is could-not-run because its command has no delivery or base binding on merged main (#4560 class); with that binding supplied, it disproves one out-of-scope claim on a one-line prose edit. Gate human: Evidence only, no status change.
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 1 | `go -C tools/desk test ./internal/deskkit/ -run 'TestGuardCellStop' -count=1 -v` | pass exit=0 | sha256:b2c2e9db9035 | 2026-12-03 | assay-verifier-app[bot] @ 5da9177fd7dc (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 2 | `go -C tools/desk test ./internal/deskkit/ -run 'TestGuardCellStopNeverClears' -count=1 -v` | pass exit=0 | sha256:2a1ddb617a1e | 2026-12-03 | assay-verifier-app[bot] @ 5da9177fd7dc (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 3 | `go -C tools/desk test ./internal/deskkit/ -run 'TestCellNameRejectsTraversal' -count=1 -v` | pass exit=0 | sha256:c7871905e5ad | 2026-12-03 | assay-verifier-app[bot] @ 5da9177fd7dc (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 4 | `grep -c 'STOP.cell.' plugins/assay/skills/pr-review-desk/SKILL.md plugins/assay/skills/verify-desk/SKILL.md plugins/assay/skills/worker-desk/SKILL.md` | pass exit=0 | sha256:6897ab55bfe9 | 2026-12-03 | assay-verifier-app[bot] @ 5da9177fd7dc (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 4b | `go -C tools/desk test ./internal/deskkit/ -run 'TestSkillStopSnippetGuardBypassed' -count=1 -v` | pass exit=0 | sha256:4d8fc10dda23 | 2026-12-03 | assay-verifier-app[bot] @ 5da9177fd7dc (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 4c | `go -C tools/desk test ./cmd/cellctl/ -run 'TestStampCellMarkerReplacesInherited\|TestCockpitLaunchCarriesNoMarker' -count=1 -v` | pass exit=0 | sha256:30e538976046 | 2026-12-03 | assay-verifier-app[bot] @ 5da9177fd7dc (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 6 | `statusgen --root . --lint` | fail exit=5 | sha256:2820314aa90c | 2026-12-03 | assay-verifier-app[bot] @ 5da9177fd7dc (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 6a | `statusgen --root . --consumers --brief desk-containers/16 --delivery ab8c472905b1e57c1c6b89f9f13fbd08486c2a01 --base 06696f067b409a1fd40ddf8e9fe5b63481fb31a6` | fail exit=1 | sha256:56c59a710032 | 2026-12-03 | assay-verifier-app[bot] @ 5da9177fd7dc (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
-| 6b | `go -C tools/desk run ./cmd/muhar -spec cmd/deskboard/cellstopbanner-mutations.json` | pass exit=0 | sha256:da20e796176f | 2026-12-03 | assay-verifier-app[bot] @ 5da9177fd7dc (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#8126 run=f6508f44eb01c6ccb65267639f7d447efd072d73796542e0e2f205521f0a8ae8 source=5da9177fd7dca25b034c1eaf95839a68a5650830 brief=docs/streams/desk-containers/brief-16-cell-scoped-stop-flags.md model=claude-opus-5-5 tier=strong
 
-| # | Command | Result | Output | Date | Runner |
-|---|---------|--------|--------|------|--------|
-| 6 | `statusgen --root . --lint` | fail exit=5 rule51=pass forge-rc=0 forge-out=sha256:667037b237dc pin=v1.0.97 cred=verifier-run-read cred-digest=sha256:6682b308e80e stamp=sha256:2f814ad9c49379d55db1066b1d9f58c294f060a676874310f0ea6149eedea644 | sha256:8cad3fc0c1a2 | 2026-12-03 | assay-verifier-app[bot] @ 5da9177fd7dc (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
 Verification-Attestation: medici-finance/assay#8126 run=f6508f44eb01c6ccb65267639f7d447efd072d73796542e0e2f205521f0a8ae8 source=5da9177fd7dca25b034c1eaf95839a68a5650830 brief=docs/streams/desk-containers/brief-16-cell-scoped-stop-flags.md model=claude-opus-5-5 tier=strong
 
 ### Post-merge re-verification, 2026-12-03 (non-implementer, merged main 5da9177fd7dc)
