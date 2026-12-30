@@ -68,6 +68,36 @@
       "new": "\t\tfields = append(fields, OutboundField{Name: fa.Path, Text: \"\"})"
     },
     {
+      "name": "the push path reads only the net diff of a public push",
+      "file": "internal/deskkit/outboundpush.go",
+      "old": "\tif outboundPublicLayers(p.Repo) {",
+      "new": "\tif outboundPublicLayers(p.Repo) && false {"
+    },
+    {
+      "name": "the push path reads each commit of a private push too",
+      "file": "internal/deskkit/outboundpush.go",
+      "old": "\tif outboundPublicLayers(p.Repo) {",
+      "new": "\tif outboundPublicLayers(p.Repo) || true {"
+    },
+    {
+      "name": "a merge commit is read against its first parent only",
+      "file": "internal/deskkit/outboundpush.go",
+      "old": "sides[0], sides[1:]...)",
+      "new": "sides[0])"
+    },
+    {
+      "name": "what a merge commit itself writes is not read",
+      "file": "internal/deskkit/outboundpush.go",
+      "old": "\t\t\t\tif !o.added[ln] {",
+      "new": "\t\t\t\tif true || !o.added[ln] {"
+    },
+    {
+      "name": "a commit that cannot be read passes",
+      "file": "internal/deskkit/outboundpush.go",
+      "old": "\t\t\tif ferr != nil {",
+      "new": "\t\t\tif ferr != nil && false {"
+    },
+    {
       "name": "the item number dropped before the self-containment scan (a bare #N above the item is no longer named)",
       "file": "internal/deskkit/outbound.go",
       "old": "SelfContainOpts{Repo: w.Repo, NumberHint: w.NumberHint}",
