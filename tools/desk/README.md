@@ -4850,7 +4850,7 @@ should have been a comment on a class issue never gets minted.
 
 ```bash
 deskfile new    -R <owner/repo> --title <t> --body-file <f> [--label ...] [--raised-by <role>] [--force-new --reason <r>]
-deskfile attach -R <owner/repo> --to <N> --body-file <f>
+deskfile attach -R <owner/repo> --to <N> --body-file <f> [--kind issue|mr]
 deskfile check  -R <owner/repo> --title <t>
 ```
 
@@ -4861,7 +4861,9 @@ deskfile check  -R <owner/repo> --title <t>
 - **`attach`** posts the observation as a comment on issue `N` — a class issue or a duplicate
   target. **Never charged to the new-issue budget**: attaching is the motion the gate exists
   to force, so it must never be the path the budget refuses. A CLOSED target refuses (exit 5)
-  with reopen-or-new guidance; deskfile has no reopen verb (C-7).
+  with reopen-or-new guidance; deskfile has no reopen verb (C-7). One comment
+  passes on a closed change: the line `approve <brief> run <digest>` alone, with `--kind mr`,
+  with which a verifier confirms its own run on GitLab.
 - **`check`** is the dry run: same dedupe, same 0/5 exit, writes nothing. This is the verb
   skills embed in an authoring loop before composing a `new`.
 

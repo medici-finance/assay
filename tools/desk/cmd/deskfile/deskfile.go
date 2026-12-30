@@ -1,10 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"flag"
 	"fmt"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -1527,10 +1529,15 @@ func cmdNew(args []string) (err error) {
 	return nil
 }
 
+// runConfirmation is the comment with which the account that ran a brief's checks says so. On GitLab
+// nothing else proves who ran them, and statusgen reads it only on the change that delivered the work,
+// which has merged by then.
+var runConfirmation = regexp.MustCompile(`^approve [^\s/]+/[^\s/]+ run [0-9a-f]{40}$`)
+
 // cmdAttach implements `deskfile attach -R <repo> --to <N> --body-file <f> [--kind issue|mr]`.
 // Posts the observation as a comment on issue N (a class issue or a duplicate target). Never
 // budgeted (attach is the motion the gate encourages). Refuses (exit 5) if N is CLOSED
-// with the reopen-or-new guidance. Flow: repo allowed → body scan → verify target
+// with the reopen-or-new guidance, except for a runConfirmation on a change. Flow: repo allowed → body scan → verify target
 // OPEN (fail closed exit 6 on an API error; refuse exit 5 if closed) → outward-write
 // budget → `gh issue comment` → audit.
 //
@@ -1612,7 +1619,8 @@ func cmdAttach(args []string) (err error) {
 	if verr != nil {
 		return deskkit.Unverifiable("cannot read issue state — refuse rather than guess", verr)
 	}
-	if !strings.EqualFold(view.State, "OPEN") {
+	confirms := kind == deskkit.TargetChange && runConfirmation.Match(bytes.TrimSpace(body))
+	if !strings.EqualFold(view.State, "OPEN") && !confirms {
 		return deskkit.Refused(fmt.Sprintf(
 			"refused: issue #%d is %s, not OPEN — reopen it first (a human action) or file a new issue via "+
 				"`deskfile new -R %s --title ... --body-file ...`. Target: %s",
