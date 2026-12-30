@@ -257,7 +257,7 @@ func TestFleetScenarioMergeChecks(t *testing.T) {
 	f.respond = mainProtectedAsIntended
 	r := runAgainst(t, f, fakeOwnerToken, projectArgs(t)...)
 	puts := f.bodies("PUT", "/projects/7")
-	if len(puts) != 1 || !strings.Contains(puts[0], `"only_allow_merge_if_all_discussions_are_resolved":true`) {
+	if len(puts) != 2 || !strings.Contains(puts[0], `"only_allow_merge_if_all_discussions_are_resolved":true`) {
 		t.Errorf("merge-checks PUT: %q", puts)
 	}
 	for _, want := range []string{
@@ -270,6 +270,42 @@ func TestFleetScenarioMergeChecks(t *testing.T) {
 	}
 	if f.count("GET /projects/7") == 0 {
 		t.Errorf("the project settings are not read back")
+	}
+}
+
+// The board job reads what a merge delivered from the merge commit, so the description must be in it.
+func TestFleetScenarioMergeText(t *testing.T) {
+	for name, c := range map[string]struct {
+		now, says string
+		set       int
+	}{
+		"GitLab's own":           {`null`, "configured: a merge commit has the description", 1},
+		"one that has it":        {`"%{title}\n\n%{description}"`, "", 0},
+		"another without it":     {`"%{title}"`, "of its own without %{description}", 0},
+		"GitLab takes no change": {`null`, "could not be set (HTTP 403)", 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFakeGitLab(t)
+			f.respond = func(f *fakeGitLab, m, p, body string) (int, string, bool) {
+				switch {
+				case m+" "+p == "GET /projects/7":
+					return 200, `{"only_allow_merge_if_pipeline_succeeds":true,"only_allow_merge_if_all_discussions_are_resolved":true,"merge_commit_template":` + c.now + `}`, true
+				case m == "PUT" && strings.Contains(body, "merge_commit_template") && strings.Contains(c.says, "403"):
+					return 403, `{}`, true
+				}
+				return mainProtectedAsIntended(f, m, p, body)
+			}
+			r := runAgainst(t, f, fakeOwnerToken, projectArgs(t)...)
+			set := 0
+			for _, body := range f.bodies("PUT", "/projects/7") {
+				if strings.Contains(body, `"merge_commit_template":"Merge branch`) && strings.Contains(body, "%{description}") {
+					set++
+				}
+			}
+			if set != c.set || !r.has(c.says) {
+				t.Errorf("set %d times:\n%s", set, r.out)
+			}
+		})
 	}
 }
 

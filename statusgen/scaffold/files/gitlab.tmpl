@@ -181,7 +181,7 @@ statusgen-regen:
   # requires. Do NOT copy a tag from elsewhere — the required set is instance-local.
   # tags: [REPLACE_WITH_YOUR_RUNNER_TAG]
   rules:
-    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_MESSAGE =~ /\[skip-status-regen\]/'
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_TITLE =~ /\[skip-status-regen\]/'
       when: never
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE == "push"'
   # Full history, as in statusgen-lint: the regen runs the same checks, and the
@@ -209,6 +209,33 @@ statusgen-regen:
       board_remote="https://${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git"
       pushcred_preflight "statusgen board regen" "$board_remote" "HEAD:${CI_DEFAULT_BRANCH}" || exit 1
     - *statusgen-roster
+    # RECORD WHAT WAS MERGED. The merge commit names the brief in a "Brief:" line, when the project's
+    # merge commit template has %{description} in it. The record names the board-writer, so that
+    # account commits it. The lint judges it first; what it refuses does not land, and the job ends red.
+    - |
+      set -euo pipefail
+      before="$(git rev-parse HEAD)"
+      refused=
+      role_of() { sed -n "s/^$1=//p" "${HOME}/.config/assay/roster.env" 2>/dev/null | tr ',' '\n' | sed -n 's/^board-writer=//p' || true; }
+      writer="$(role_of ASSAY_TRUSTED_BOT_SLUGS | cut -d: -f2)"
+      address="$(role_of ASSAY_GITLAB_ROLE_EMAILS)"
+      if [ -z "$writer" ] || [ -z "$address" ]; then
+        echo "NOTICE: the roster names no board-writer with a commit address, so this job records no merge: run deskreconcile"
+      else
+        git config user.name "$writer"
+        git config user.email "$address"
+        statusgen reconcile --apply --offline --root . --repo "${CI_PROJECT_PATH}"
+        # Only records and the tables of streams, never another file that a runner left here.
+        git ls-files -mo --exclude-standard -- ':(glob)docs/streams/*/records/**' ':(glob)docs/streams/*/README.md' |
+          git add --pathspec-from-file=-
+        if ! git diff --cached --quiet; then
+          git commit -q -m 'chore(board): record what was merged'
+          if ! statusgen --lint --landing --base "$before" --root . --repo "${CI_PROJECT_PATH}"; then
+            refused=1
+            git reset -q --hard "$before"
+          fi
+        fi
+      fi
     - statusgen --root . --repo "${CI_PROJECT_PATH}"
     # IGNORED-PATH GUARD (#2915): board_add stages the board, or names the
     # .gitignore rule that stops git staging it, and fails. Never a force-add.
@@ -224,6 +251,8 @@ statusgen-regen:
       # and the first board is NEVER created; porcelain reports the new/staged file.
       if [ -n "$(git status --porcelain -- STATUS.md)" ]; then
         git commit -m 'chore(status): regenerate [skip-status-regen]'
+      fi
+      if [ "$(git rev-parse HEAD)" != "$before" ]; then
         # One classified attempt: a moved default branch reads as exactly that
         # (the next push to it regenerates the board); every credential class
         # fails with its own message. git's output is shown masked.
@@ -231,4 +260,8 @@ statusgen-regen:
           pushcred_fail "$(pushcred_classify)" "statusgen board regen"
           exit 1
         fi
+      fi
+      if [ -n "$refused" ]; then
+        echo "The records of what was merged did not land: the lint above says why."
+        exit 1
       fi

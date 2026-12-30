@@ -1042,6 +1042,19 @@ when its merge request is merged or closed. One that stays holds its brief back:
 work, and never hands the same brief to two sessions. When the names cannot be read, the job
 says so and the queue also lists work somebody may have started.
 
+### 2f-1. How the board learns of a merge
+
+The board job records what a merge delivered: the brief moves to `implemented`, and the verify desk is
+offered it. The job reads no merge requests. It finds the `Brief:` line in the merge commit, so the
+project needs a merge commit template with `%{description}` in it. The provisioning script sets one
+when the project has none, and leaves one of your own as it is.
+
+- The record names the `board-writer` of the roster, and that account commits it. The roster needs it in
+  `ASSAY_TRUSTED_BOT_SLUGS` and `ASSAY_GITLAB_ROLE_EMAILS`. Without it the job says so and records nothing.
+- `statusgen --lint --landing` judges the record. If it refuses, the board still lands and the job ends red.
+- A merge made before the template was set, or by fast-forward, has no such text. Run `deskreconcile` for it.
+- `[skip ci]` in the description of a merge request now also stops the pipeline of its merge. The next push
+  to the default branch records both.
 
 ## 2g. Renewing every role PAT at once — `tools/renew-fleet-gitlab-tokens.sh`
 
@@ -1168,6 +1181,7 @@ comment for the full endpoint list):
 | Set approval settings | `POST api/v4/projects/:id/approvals` | `merge_requests_author_approval: false`, `merge_requests_disable_committers_approval: true` — the prevent-author / prevent-committers pair |
 | Require green pipelines before merge | `PUT api/v4/projects/:id` | `only_allow_merge_if_pipeline_succeeds: true` |
 | Require all threads resolved before merge | `PUT api/v4/projects/:id` | `only_allow_merge_if_all_discussions_are_resolved: true` — the merge-hold marker thread's server-side half (§0.1); Free tier, read back the same way as the pipeline flag above |
+| Put the description into the merge commit | `PUT api/v4/projects/:id` | `merge_commit_template` with `%{description}`, only when the project has no template — §2f-1 |
 | Create the desk labels | `POST api/v4/projects/:id/labels` | one call per label, idempotent (a duplicate name answers 409, or 400 "already exists"; a name an ancestor group already defines answers 400 "already exists at group level" and counts as present); the queue-legibility pair `authorization-needed` / `approval-needed`, the `review-request` dispatch token, and one `raised-by:<role>` and one `to:<role>` per desk role |
 | Check for the board-push variable | `GET api/v4/projects/:id/variables/STATUSGEN_PUSH_TOKEN` | 404 means "not set yet"; an existing one is a no-op, checked for `masked` and `protected` |
 | Mint the board-push token | `POST api/v4/projects/:id/access_tokens` | `name: assay-statusgen-push`, `scopes: [write_repository]`, `access_level: 40`, `expires_at` = today + `--pat-expiry-days`; a refusal is a recorded failure naming the §2c manual step |
