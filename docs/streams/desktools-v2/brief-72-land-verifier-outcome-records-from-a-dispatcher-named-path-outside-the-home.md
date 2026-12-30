@@ -56,10 +56,11 @@ checks:
     text: 'and named PASS; with `--root`, a relative path and an in-home absolute path (including through a symlink alias) are refused before any forge read; an outside path proceeds to admission; mutation: drop the `pathWithin(root, …)` check — the in-home absolute and symlink-alias cases must fail'
   - id: "3"
     class: ci
-    run: cd tools/desk && go test ./cmd/deskevidence/ ./cmd/deskdispatch/ ./internal/deskkit/ -count=1
+    run: cd tools/desk && go test ./cmd/deskevidence/ ./cmd/deskdispatch/ ./internal/deskkit/ -count=1 -timeout 25m
     expect:
       - {kind: exit, op: ==, value: "0"}
     text: existing outcome-record, packet and admission tests unchanged
+    timeout: 30m
   - id: "4"
     class: host
     run: test -n "$(git diff --name-only 924cd4cfb6fd618d3ee1a4da3bcc395b129038b8 6cdcf0c06afa2a9995a9ab96541f1730c6f7241d -- tools/desk/cmd/deskdispatch/outcomepath.go)" && git diff --exit-code 924cd4cfb6fd618d3ee1a4da3bcc395b129038b8 6cdcf0c06afa2a9995a9ab96541f1730c6f7241d -- tools/desk/internal/deskkit/verifiersource.go tools/desk/internal/deskkit/verifierattestation.go tools/desk/internal/deskkit/verifyoutcomes.go

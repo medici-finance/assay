@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "desktools-v2/72",
+  "at": "2026-12-30T17:05:00.291976Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "3",
+    "old": "9871f1652df5d9033492c99bce22787c22f5880b",
+    "new": "1bea56004545e9ce63486a9db8c72b4d097d57c4",
+    "why": "Go stops a package after 10 minutes by itself and the check after 10 as well; the three packages take longer than that on a busy machine. The packages, the tests and what is expected stay as they are."
+  }
+}

@@ -99,6 +99,9 @@ func buildStatusgen(t *testing.T) string {
 	return bin
 }
 
+// standInDir is where landedStatusgenOnPath put the stand-in for deskread, empty when it did not.
+var standInDir string
+
 func landedStatusgenOnPath(t *testing.T) {
 	t.Helper()
 	dir := filepath.Dir(buildStatusgen(t))
@@ -114,17 +117,20 @@ func landedStatusgenOnPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	old := standInDir
+	standInDir = dir
+	t.Cleanup(func() { standInDir = old })
 }
 
 // forgeSaysWho tells the stand-in, when there is one, who the forge says made each commit of root.
+// It never looks for deskread on PATH: the first one there may be the installed tool.
 func forgeSaysWho(t *testing.T, root string) {
 	t.Helper()
-	tool, err := exec.LookPath("deskread")
-	if err != nil {
+	if standInDir == "" {
 		return
 	}
 	who := flGit(t, root, "log", "--all", "--format=%H %ae")
-	if err := os.WriteFile(filepath.Join(filepath.Dir(tool), "commits.txt"), []byte(who), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(standInDir, "commits.txt"), []byte(who), 0o600); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -164,6 +170,45 @@ func standInDeskread(args []string) int {
 		return 6
 	}
 	return 0
+}
+
+// forgeSaysWho writes only beside the stand-in, whatever other deskread comes first on PATH.
+// regression: #10207
+func TestForgeSaysWhoPath(t *testing.T) {
+	for _, installed := range []bool{false, true} {
+		t.Run(map[bool]string{false: "no-stand-in", true: "stand-in"}[installed], func(t *testing.T) {
+			beside := ""
+			if installed {
+				landedStatusgenOnPath(t)
+				tool, err := exec.LookPath("deskread")
+				if err != nil {
+					t.Fatal(err)
+				}
+				beside = filepath.Dir(tool)
+			}
+			other := t.TempDir()
+			name := "deskread"
+			if runtime.GOOS == "windows" {
+				name += ".exe"
+			}
+			if err := os.WriteFile(filepath.Join(other, name), nil, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", other+string(os.PathListSeparator)+os.Getenv("PATH"))
+			if tool, err := exec.LookPath("deskread"); err != nil || filepath.Dir(tool) != other {
+				t.Fatalf("the other deskread is not first on PATH: %q %v", tool, err)
+			}
+			landedFixture(t, false)
+			if entries, err := os.ReadDir(other); err != nil || len(entries) != 1 {
+				t.Errorf("wrote beside a deskread that is not the stand-in: %v %v", entries, err)
+			}
+			if installed {
+				if raw, err := os.ReadFile(filepath.Join(beside, "commits.txt")); err != nil || len(raw) == 0 {
+					t.Errorf("the stand-in was told nothing: %v", err)
+				}
+			}
+		})
+	}
 }
 
 // regression: #3343
