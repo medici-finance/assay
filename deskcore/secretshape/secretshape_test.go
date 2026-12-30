@@ -83,9 +83,9 @@ func TestOfAnywhere(t *testing.T) {
 		"needs authorization: 2026-12-30 at the latest", `the "authorization: ask the owner" line`, "the authorization header is missing", "authorizations: 12345678 of them",
 		"curl -H 'Authorization: token $GH_TOKEN' https://example.invalid", `curl -H "Authorization: Bearer ${API_TOKEN}"`, "curl -H 'Authorization: token <from the operator>'",
 		"send this:\nAuthorization: token $GH_TOKEN", "send this:\nAuthorization: Digest username=\"$USER\"", "curl -H 'Authorization: ***'", `{"Authorization": "token {{ .Token }}"}`,
-		"https://user@example.invalid/o/r", "https://x-access-token@example.invalid/o/r.git", "ssh://git@example.invalid/o/r.git", "postgres://postgres:@example.invalid/db",
+		"https://user@example.invalid/o/r", "https://x-access-token@example.invalid/o/r.git", "ssh://git@github.com/example-org/project.git", "postgres://postgres:@example.invalid/db",
 		"https://$GH_TOKEN_OF_THE_ROLE@example.invalid", "https://${GH_TOKEN_OF_THE_ROLE}@example.invalid", "https://<token of the role>@example.invalid", "https://<token-of-the-role>:@example.invalid",
-		"https://a-long-name.example.invalid/a@b", "https://a-long-name.example.invalid?to=a@b", "git@example.invalid:example-org/project.git",
+		"https://a-long-name.example.invalid/a@b", "https://a-long-name.example.invalid?to=a@b", "git@github.com:example-org/project.git",
 	} {
 		if got := Of(plain); got != "" {
 			t.Errorf("%q is a %s", plain, got)
