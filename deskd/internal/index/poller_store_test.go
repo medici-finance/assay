@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"net/http"
 	"net/http/httptest"
+	"path"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -39,8 +41,8 @@ func shippedPoller(t *testing.T, api *fixtureAPI) (p *index.Poller, feed *priori
 	}))
 	t.Cleanup(srv.Close)
 
-	db, path := openTemp(t)
-	side, err := sql.Open("sqlite", path)
+	db, file := openTemp(t)
+	side, err := sql.Open("sqlite", file)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,15 +65,30 @@ func shippedPoller(t *testing.T, api *fixtureAPI) (p *index.Poller, feed *priori
 	return newPoller(db, feed), feed, storeFails, full
 }
 
-func wantRows(t *testing.T, p *index.Poller, want int) {
+// wantRows checks which issues are stored, not only how many.
+func wantRows(t *testing.T, p *index.Poller, want ...string) {
 	t.Helper()
 	rows, err := p.DB.Inbox("assay", false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rows) != want {
-		t.Errorf("%d stored rows, want %d", len(rows), want)
+	var got []string
+	for _, r := range rows {
+		got = append(got, path.Base(r.Links["platform"]))
 	}
+	slices.Sort(got)
+	if !slices.Equal(got, want) {
+		t.Errorf("stored issues %v, want %v", got, want)
+	}
+}
+
+// replaceIssue swaps issue 504 for 600. The list changes and its length does
+// not, so the poller's row count cannot stand in for a store that failed.
+func replaceIssue(api *fixtureAPI) {
+	iss := api.issues[504]
+	iss.Number, iss.Title = 600, "a second help request"
+	delete(api.issues, 504)
+	api.issues[600] = iss
 }
 
 // regression: #9674
@@ -91,18 +108,16 @@ func TestFailedStoreIsReread(t *testing.T) {
 	cycle(true, 4)
 	cycle(true, 0)
 
-	added := api.issues[504]
-	added.Number, added.Title = 600, "a second help request"
-	api.issues[600] = added
+	replaceIssue(api)
 	storeFails(true)
 	cycle(false, 0)
-	wantRows(t, p, 3)
+	wantRows(t, p, "367", "418", "504")
 	cycle(false, 4)
 	storeFails(false)
 	cycle(true, 4)
-	wantRows(t, p, 4)
+	wantRows(t, p, "367", "418", "600")
 	cycle(true, 0)
-	wantRows(t, p, 4)
+	wantRows(t, p, "367", "418", "600")
 }
 
 // --rebuild-derived beside a live server drops the rows under it. An unchanged
@@ -120,14 +135,14 @@ func TestDroppedRowsAreReread(t *testing.T) {
 		if got := full.Load(); got != wantFull {
 			t.Errorf("%d list requests were unconditional, want %d", got, wantFull)
 		}
-		wantRows(t, p, 3)
+		wantRows(t, p, "367", "418", "504")
 	}
 	cycle(4)
 	cycle(0)
 	if err := p.DB.DropDerived(); err != nil {
 		t.Fatal(err)
 	}
-	wantRows(t, p, 0)
+	wantRows(t, p)
 	cycle(4)
 	cycle(0)
 }
@@ -172,8 +187,13 @@ func (b beforeFetch) FetchEscalations(ctx context.Context, repo adapter.Repo) ad
 //
 // regression: #9674
 func TestRepeatedRepoFailedStore(t *testing.T) {
-	p, feed, storeFails, _ := shippedPoller(t, newFixtureAPI())
+	api := newFixtureAPI()
+	p, feed, storeFails, _ := shippedPoller(t, api)
 	p.Config.Cells[0].Repos = []string{"owner/alpha", "owner/alpha"}
+	if res := p.PollOnce(context.Background()); res.Outcome != "ok" {
+		t.Fatalf("first cycle: outcome %q, want ok", res.Outcome)
+	}
+	replaceIssue(api)
 	storeFails(true)
 	fetches := 0
 	p.Fetcher = beforeFetch{feed, func() {
@@ -184,5 +204,5 @@ func TestRepeatedRepoFailedStore(t *testing.T) {
 	if res := p.PollOnce(context.Background()); !strings.Contains(res.Outcome, "1 of 2") {
 		t.Fatalf("outcome %q, want the first of two stores to fail", res.Outcome)
 	}
-	wantRows(t, p, 3)
+	wantRows(t, p, "367", "418", "600")
 }
