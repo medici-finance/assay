@@ -1,0 +1,181 @@
+package main
+
+import (
+	"bytes"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
+)
+
+// staged is a user's folder with the release that main pins, fetched and checked by mode 4.
+func (f *pinnedFixture) staged() string {
+	f.t.Helper()
+	dir := filepath.Join(plainDir(f.t), "v1.0.2")
+	if err := f.stage(dir); err != nil {
+		f.t.Fatal(err)
+	}
+	return dir
+}
+
+func (f *pinnedFixture) stage(dir string) error {
+	pins := filepath.Join(plainDir(f.t), "pins")
+	f.write(pins, []byte(f.git("-C", f.origin.Dir, "show", "main:"+deskkit.AssayVersionsFile)+"\n"))
+	return stageRelease(dir, pins, pinnedPlatform, kept{get: f.p.fetch}, Options{Out: io.Discard, TrustedRoot: f.p.trust})
+}
+
+func (f *pinnedFixture) upgrade(assets string) error {
+	f.p.assets = filepath.Join(assets, "assets")
+	return f.p.run(f.checkout, false)
+}
+
+// The user fetches once. What is in the folder is used only where it is the pinned file.
+func TestStage(t *testing.T) {
+	f := newPinnedFixture(t)
+	dir := f.staged()
+	if b, _ := os.ReadFile(filepath.Join(dir, "bin", "statusgen")); string(b) != string(program("v1.0.2")) {
+		t.Fatalf("staged statusgen = %q", b)
+	}
+	if strings.Contains(f.installed()["deskboot"], "v1.0.2") {
+		t.Error("mode 4 installed something")
+	}
+	f.fetched = 0
+	if err := f.stage(dir); err != nil || f.fetched != 0 {
+		t.Errorf("a second time: %v, %d downloads", err, f.fetched)
+	}
+	asset := filepath.Join(dir, "assets", "statusgen-"+pinnedPlatform)
+	for name, plant := range map[string]func(){
+		"changed": func() { f.write(asset, program("planted")) },
+		"a link":  func() { _ = errors.Join(os.Remove(asset), os.Symlink("/etc/hostname", asset)) },
+	} {
+		plant()
+		_ = os.Remove(filepath.Join(dir, "complete"))
+		if err := f.stage(dir); err != nil {
+			t.Fatal(name, err)
+		}
+		if b, _ := os.ReadFile(filepath.Join(dir, "bin", "statusgen")); string(b) != string(program("v1.0.2")) {
+			t.Errorf("%s: staged %q", name, b)
+		}
+		_ = os.Remove(asset)
+	}
+}
+
+// Files that a person brought by hand are enough on a machine without a way to the release, and are
+// checked no less.
+func TestStageByHand(t *testing.T) {
+	f := newPinnedFixture(t)
+	dir := f.staged()
+	f.p.fetch = func(string) ([]byte, error) { return nil, errors.New("no network") }
+	again := func() error {
+		_ = os.Remove(filepath.Join(dir, "complete"))
+		return f.stage(dir)
+	}
+	if err := again(); err != nil {
+		t.Fatal(err)
+	}
+	bundles, _ := filepath.Glob(filepath.Join(dir, "assets", "statusgen-*.sigstore*"))
+	if len(bundles) != 1 {
+		t.Fatalf("the kept attestations of statusgen: %v", bundles)
+	}
+	f.write(bundles[0], []byte("{}"))
+	if err := again(); err == nil {
+		t.Error("an attestation that proves nothing was accepted")
+	}
+	if exists, _ := os.Stat(filepath.Join(dir, "complete")); exists != nil {
+		t.Error("a refused release is marked complete")
+	}
+}
+
+// Root's part takes the staged files, keeps what it replaces, and can put it back.
+func TestPinnedUpgradeAndBack(t *testing.T) {
+	f := newPinnedFixture(t)
+	dir := f.staged()
+	f.fetched = 0
+	if err := f.upgrade(dir); err != nil {
+		t.Fatalf("%v\n%s", err, &f.out)
+	}
+	if got := f.installed(); got["deskboot"] != string(program("v1.0.2")) || got["localguard"] == "" {
+		t.Errorf("installed %v", got)
+	}
+	if b, _ := os.ReadFile(filepath.Join(f.p.bin+beforeExt, "deskboot")); string(b) != string(program("v1.0.1")) {
+		t.Errorf("kept %q", b)
+	}
+	for range 2 { // there and back again
+		if err := f.p.goBack(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := f.p.goBack(); err != nil || f.installed()["deskboot"] != string(program("v1.0.1")) {
+		t.Errorf("%v; back at %q", err, f.installed()["deskboot"])
+	}
+}
+
+func TestPinnedUpgradeFirstInstall(t *testing.T) {
+	t.Run("no directory", func(t *testing.T) {
+		f := newPinnedFixture(t)
+		dir := f.staged()
+		f.p.bin = filepath.Join(plainDir(t), "desk-tools", "bin")
+		f.p.self = func() (string, error) { return "/somewhere/deskinstall", nil }
+		if err := f.upgrade(dir); err != nil || f.installed()["statusgen"] != string(program("v1.0.2")) {
+			t.Fatalf("%v\n%s", err, &f.out)
+		}
+	})
+	t.Run("others can write there", func(t *testing.T) {
+		f := newPinnedFixture(t)
+		dir := f.staged()
+		old, _ := os.Stat(f.p.bin)
+		f.p.owned = func(p string) error {
+			if now, err := os.Stat(p); err == nil && os.SameFile(old, now) {
+				return errors.New("group-writable")
+			}
+			return nil
+		}
+		if err := f.upgrade(dir); err != nil {
+			t.Fatalf("%v\n%s", err, &f.out)
+		}
+		if got := f.installed(); got["localguard"] != "" || got["statusgen"] != string(program("v1.0.2")) {
+			t.Errorf("installed %v", got)
+		}
+		if b, _ := os.ReadFile(filepath.Join(f.p.bin+beforeExt, "localguard")); len(b) == 0 {
+			t.Error("the old programs are gone")
+		}
+	})
+	t.Run("this program can be changed by others", func(t *testing.T) {
+		f := newPinnedFixture(t)
+		dir := f.staged()
+		f.p.self = func() (string, error) { return "/home/someone/deskinstall", nil }
+		f.p.owned = func(p string) error {
+			if strings.HasPrefix(p, "/home/") {
+				return errors.New("uid 7")
+			}
+			return nil
+		}
+		if err := f.upgrade(dir); err == nil || !strings.Contains(err.Error(), "others can change this program") {
+			t.Errorf("got %v", err)
+		}
+	})
+	t.Run("root of a container", func(t *testing.T) {
+		f := newPinnedFixture(t)
+		dir := f.staged()
+		f.p.user, f.p.env = "", append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+		if err := f.p.run(f.checkout, false); err == nil || !strings.Contains(err.Error(), "with sudo") {
+			t.Errorf("without the staged files root needs an account: %v", err)
+		}
+		if err := f.upgrade(dir); err != nil || f.installed()["statusgen"] != string(program("v1.0.2")) {
+			t.Fatalf("%v\n%s", err, &f.out)
+		}
+	})
+}
+
+func TestStageFlags(t *testing.T) {
+	for _, args := range [][]string{{"--stage", "/a"}, {"--pins", "/a"}, {"--stage", "/a", "--pins", "/b", "--allow-older"}, {"--assets", "/a"}, {"--back"}, {"--pinned", ".", "--back"}} {
+		var out, errOut bytes.Buffer
+		if code := run(args, &out, &errOut); code != deskkit.ExitRefused || errOut.Len() == 0 {
+			t.Errorf("%v: exit %d, %q", args, code, &errOut)
+		}
+	}
+}

@@ -324,6 +324,7 @@ func (u *upgrade) asRoot(args ...string) error {
 	line = append(line, args...)
 	if os.Geteuid() != 0 {
 		line = append([]string{"sudo"}, line...)
+		say("\nNow the tools in %s are exchanged. For that, sudo asks for your password.", toolsDir)
 	}
 	for asked := 1; ; asked++ {
 		cmd := exec.Command(line[0], line[1:]...)
@@ -369,9 +370,6 @@ func (u *upgrade) tools() error {
 	from, err := u.pinCheckout()
 	if err != nil {
 		return err
-	}
-	if os.Geteuid() != 0 {
-		say("\nNow the new tools go into %s. For that, sudo asks for your password.", toolsDir)
 	}
 	args := []string{"--pinned", from, "--assets", filepath.Join(filepath.Dir(u.programs), "assets")}
 	if _, err := gitOut(u.c.Repo, "cat-file", "-e", u.main+":tools/plugin-sync.sh"); err == nil {
