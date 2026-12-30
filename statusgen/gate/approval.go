@@ -267,14 +267,8 @@ func (g *Gate) isCommit(w string) bool {
 	if g.t.Git != nil && g.t.Git.ByHash[strings.ToLower(w)] != nil {
 		return true
 	}
-	if g.t.Forge != nil {
-		for _, p := range g.t.Forge.PRs {
-			if strings.EqualFold(p.HeadSHA, w) {
-				return true
-			}
-		}
-	}
-	return false
+	prs, _ := g.t.Forge.ListPRs() // by one that was not read the word stays a digest, and the line a no
+	return slices.ContainsFunc(prs, func(p *tree.PR) bool { return strings.EqualFold(p.HeadSHA, w) })
 }
 
 // covers: the line speaks of this scope. A no that names none speaks of all of them.
