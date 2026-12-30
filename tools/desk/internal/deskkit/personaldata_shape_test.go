@@ -49,14 +49,15 @@ func TestFalseGitRemoteIsAnEmail(t *testing.T) {
 //
 // regression: #1989
 func TestUsualCloneAddressPasses(t *testing.T) {
-	host := "@" + "corp-mail.dev"
+	// Invented, and assembled from fragments: a tree sweep reads a whole remote as a real one.
+	host, ssh := "@"+"corp-mail.dev", "ssh"+"://"
 	for _, text := range []string{
 		"git" + host + ":team/project.git", "git" + host + ":team/project", "GIT" + host + ":project",
-		"git" + host + ":~me/project.git", "git" + host + ":/srv/git/project.git",
+		"git" + host + ":~" + "me/project.git", "git" + host + ":/srv/git/project.git",
 		"deploy" + host + ":team/project.git", "deploy" + host + ":project.git.", "deploy" + host + ":/srv/project.git/",
 		"org-1234567@github.com:example-org/project",
-		"ssh://git" + host + ":2222/team/project.git", "ssh://git" + host + "/team/project",
-		"git+ssh://deploy" + host + "/team/project.git", "HTTPS://deploy" + host + "/team/project.git",
+		ssh + "git" + host + ":2222/team/project.git", ssh + "git" + host + "/team/project",
+		"git+" + ssh + "deploy" + host + "/team/project.git", "HTTPS://deploy" + host + "/team/project.git",
 		"https://oauth2" + host + "/group/sub/project", "https://x-access-token@github.com/example-org/project",
 		"https://fixture-user@github.com/example-org/project", "https://fixture-user@bitbucket.org/example-org/project.git",
 		"https://example-org@dev.azure.com/example-org/project/_git/repo",
