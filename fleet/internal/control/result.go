@@ -294,10 +294,6 @@ func (c *Controller) takeBundle(ctx context.Context, job, attempt int64, base, o
 
 // risk says why the change is no low-risk one, "" when it is.
 func (c *Controller) risk(ctx context.Context, base, head, text string) (string, error) {
-	main, err := c.Main(ctx)
-	if err != nil {
-		return "", err
-	}
 	c.git.Lock()
 	defer c.git.Unlock()
 	changed, err := c.Mirror.Changed(ctx, base, head)
@@ -305,7 +301,13 @@ func (c *Controller) risk(ctx context.Context, base, head, text string) (string,
 		return "", err
 	}
 	var own []string
-	for _, at := range slices.Compact([]string{base, main}) { // main may have more risk paths by now, and must not lose those the work began with
+	// Main may have more risk paths by now, and must not lose those the work began with. It is taken as last fetched, so that finished work does
+	// not wait for the forge.
+	at := []string{base}
+	if c.Mirror.Has(ctx, "refs/heads/main") {
+		at = append(at, "refs/heads/main")
+	}
+	for _, at := range at {
 		l, err := brief.RiskPaths(ctx, string(c.Mirror), at, c.Cfg.Repo)
 		if errors.Is(err, brief.ErrRiskPaths) {
 			return "Not low risk: " + err.Error() + ".", nil

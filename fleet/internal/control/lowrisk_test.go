@@ -84,6 +84,9 @@ func TestRiskPathsOfTheRepositoryWaitForAPerson(t *testing.T) {
 	in, beside := r.change(t, c, base, files("money/inner/a.go")), r.change(t, c, base, files("other/a.go"))
 	expect := func(when, head, want string) {
 		t.Helper()
+		f := c.Forge
+		c.Forge = nil // it may be out of reach just then
+		defer func() { c.Forge = f }()
 		if got, err := c.risk(t.Context(), base, head, text); err != nil || (got == "") != (want == "") || !strings.Contains(got, want) {
 			t.Errorf("%s: %q %v, want %q", when, got, err, want)
 		}
@@ -95,6 +98,8 @@ func TestRiskPathsOfTheRepositoryWaitForAPerson(t *testing.T) {
 		c.mainMu.Lock()
 		c.main = ""
 		c.mainMu.Unlock()
+		_, err := c.Main(t.Context())
+		ok(t, err)
 	}
 	rules("repos:\n  - {slug: o/r, risk_path_triggers: [money/inner/]}\n")
 	expect("added since the work began", in, "it changes money/inner/a.go, which is a risk path")
