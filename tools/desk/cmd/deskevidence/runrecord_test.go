@@ -164,6 +164,18 @@ func TestARunIsHeldToTheScriptsItRan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	record := func(at string, check fact.Check) []byte {
+		raw, err := json.Marshal(fact.Event{V: 1, Kind: fact.KRun, Brief: "example-stream/14", At: time.Date(2026, 9, 7, 2, 0, 0, 0, time.UTC), Commit: at, Basis: fact.Recorded,
+			By:  fact.Actor{Login: deskkit.RoleAppLoginOrEmpty("verifier"), For: principal},
+			Run: &fact.Run{Verdict: fact.Pass, Checks: []fact.CheckResult{{ID: "1", Hash: check.Hash(), Result: fact.Pass}}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return raw
+	}
+	receipt := func(at string) deskkit.VerifierReceipt {
+		return deskkit.VerifierReceipt{Binding: deskkit.VerifierBinding{Source: at, Brief: brief}}
+	}
 	unknown := strings.Repeat("d", 40)
 	for name, c := range map[string]struct {
 		ran, at, lies string // the commit whose scripts ran, the admitted one, and the one that is checked out
@@ -184,15 +196,22 @@ func TestARunIsHeldToTheScriptsItRan(t *testing.T) {
 		if err != nil || (checks[0].Script == "") != (c.ran == without) {
 			t.Fatalf("%s: %+v, %v", name, checks, err)
 		}
-		raw, err := json.Marshal(fact.Event{V: 1, Kind: fact.KRun, Brief: "example-stream/14", At: time.Date(2026, 9, 7, 2, 0, 0, 0, time.UTC), Commit: c.at, Basis: fact.Recorded,
-			By:  fact.Actor{Login: deskkit.RoleAppLoginOrEmpty("verifier"), For: principal},
-			Run: &fact.Run{Verdict: fact.Pass, Checks: []fact.CheckResult{{ID: "1", Hash: checks[0].Hash(), Result: fact.Pass}}}})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, _, err := checkRunRecord(raw, root, principal, deskkit.VerifierReceipt{Binding: deskkit.VerifierBinding{Source: c.at, Brief: brief}}); deskkit.ExitCodeOf(err) != c.want {
+		if _, _, err := checkRunRecord(record(c.at, checks[0]), root, principal, receipt(c.at)); deskkit.ExitCodeOf(err) != c.want {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+
+	// Git has the commit and lost the script. The record of a run without it does not land for that.
+	lost := crossLandGit(t, root, "rev-parse", admitted+":"+dir+"01.sh")
+	if err := os.Remove(filepath.Join(root, ".git/objects", lost[:2], lost[2:])); err != nil {
+		t.Fatal(err)
+	}
+	plain, _, err := briefstore.Checks(page)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := checkRunRecord(record(admitted, plain[0]), root, principal, receipt(admitted)); deskkit.ExitCodeOf(err) != deskkit.ExitUnverifiable {
+		t.Errorf("a script that git lost: %v", err)
 	}
 }
 

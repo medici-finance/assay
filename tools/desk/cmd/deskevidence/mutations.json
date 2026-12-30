@@ -766,8 +766,14 @@
     {
       "name": "a commit that is not there counts as one without scripts",
       "file": "../../statusgen/tree/scripts.go",
-      "old": "if _, err := cat.get([]string{commit + \"^{commit}\"}); err != nil {",
-      "new": "if _, err := cat.get([]string{commit + \"^{commit}\"}); false && err != nil {"
+      "old": "if _, err := cat.get([]string{commit + \"^{tree}\"}); err != nil {",
+      "new": "if _, err := cat.get([]string{commit + \"^{tree}\"}); false && err != nil {"
+    },
+    {
+      "name": "a script that the commit lists and git lost counts as none",
+      "file": "../../statusgen/tree/scripts.go",
+      "old": "return out, c.unlisted(commit, gone)",
+      "new": "_ = c.unlisted\n\t\treturn out, nil"
     }
   ]
 }

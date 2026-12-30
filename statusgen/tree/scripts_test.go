@@ -2,6 +2,8 @@ package tree
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -84,6 +86,50 @@ func TestScriptsWithoutATree(t *testing.T) {
 	}
 	if got, err := ScriptedIn(context.Background(), r.dir, nowhere, checks[1:]); err != nil || len(got) != 1 {
 		t.Errorf("no script to read: %+v, %v", got, err)
+	}
+}
+
+// A script that the commit lists and git cannot read is no missing script. Neither is one whose folder
+// cannot be read. A word that is a folder, a path in a submodule and a path that nobody lists are.
+func TestAScriptThatCannotBeRead(t *testing.T) {
+	const dir = "docs/streams/a/verify.d"
+	for name, c := range map[string]struct {
+		run, lost string // the command, and what git loses
+		bad       bool
+	}{
+		"nothing is lost":         {run: "sh " + dir + "/01.sh"},
+		"the script":              {"sh " + dir + "/01.sh", dir + "/01.sh", true},
+		"one that it calls":       {"sh " + dir + "/01.sh", dir + "/lib.sh", true},
+		"their folder":            {"sh " + dir + "/01.sh", dir, true},
+		"a folder further up":     {"sh " + dir + "/01.sh", "docs", true},
+		"the whole commit":        {"sh " + dir + "/01.sh", "", true},
+		"a file beside it":        {"sh " + dir + "/01.sh", dir + "/notes.txt", false},
+		"a script nobody has":     {"sh " + dir + "/02.sh", dir + "/01.sh", false},
+		"a folder":                {"ls " + dir + "/sub", dir + "/01.sh", false},
+		"a folder that is lost":   {"ls " + dir + "/sub", dir + "/sub", true},
+		"a script in no folder":   {"sh docs/x/verify.d/01.sh", dir, false},
+		"a script of a submodule": {"sh mod/verify.d/01.sh", dir, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRepo(t)
+			r.write(dir+"/01.sh", ". ./lib.sh; ls sub 02.sh\n")
+			r.write(dir+"/lib.sh", "true\n")
+			r.write(dir+"/notes.txt", "a note\n")
+			r.write(dir+"/sub/x", "x\n")
+			r.git("add", ".")
+			r.git("update-index", "--add", "--cacheinfo", "160000,"+strings.Repeat("d", 40)+",mod")
+			r.git("commit", "-q", "-m", "scripts")
+			if name != "nothing is lost" {
+				h := r.git("rev-parse", "HEAD:"+c.lost)
+				if err := os.Remove(filepath.Join(r.dir, ".git/objects", h[:2], h[2:])); err != nil {
+					t.Fatal(err)
+				}
+			}
+			got, err := ScriptedIn(context.Background(), r.dir, "HEAD", []fact.Check{{ID: "1", Run: c.run}})
+			if (err != nil) != c.bad {
+				t.Errorf("%+v, %v", got, err)
+			}
+		})
 	}
 }
 

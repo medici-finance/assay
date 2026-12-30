@@ -1,8 +1,11 @@
 package tree
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"path"
 	"slices"
 	"strings"
 
@@ -83,7 +86,7 @@ func (t *Tree) ScriptedAt(_ context.Context, commit string, checks []fact.Check)
 	if err != nil {
 		return nil, err
 	}
-	return scripted(checks, cat.at(commit))
+	return scripted(checks, cat.scriptsAt(commit))
 }
 
 // ScriptedIn is ScriptedAt for whoever has only the checkout at root and needs no tree of it. Of a commit
@@ -95,11 +98,63 @@ func ScriptedIn(ctx context.Context, root, commit string, checks []fact.Check) (
 		if err != nil {
 			return nil, err
 		}
-		if _, err := cat.get([]string{commit + "^{commit}"}); err != nil {
+		if _, err := cat.get([]string{commit + "^{tree}"}); err != nil {
 			return nil, err
 		}
 	}
 	return t.ScriptedAt(ctx, commit, checks)
+}
+
+// scriptsAt is at for scripts. It fails for a file that the commit lists and git cannot read: taken for
+// one that is not there, it would leave the check without its script.
+func (c *catFile) scriptsAt(commit string) func([]string) ([][]byte, error) {
+	return func(paths []string) ([][]byte, error) {
+		got, err := c.get(at(commit, paths))
+		if err != nil && !errors.Is(err, errNoObject) {
+			return nil, err
+		}
+		out := make([][]byte, len(got))
+		var gone []string
+		for i, o := range got {
+			if o.kind == "blob" {
+				out[i] = o.data
+			} else if o.hash == "" {
+				gone = append(gone, paths[i])
+			}
+		}
+		return out, c.unlisted(commit, gone)
+	}
+}
+
+// unlisted fails when the commit lists one of the paths, or a folder above one, that git did not find.
+func (c *catFile) unlisted(commit string, gone []string) error {
+	for len(gone) > 0 {
+		var dirs, above []string
+		for _, p := range gone {
+			if d := path.Dir(p); !slices.Contains(dirs, d) {
+				dirs = append(dirs, d)
+			}
+		}
+		got, err := c.get(at(commit, dirs))
+		if err != nil && !errors.Is(err, errNoObject) {
+			return err
+		}
+		for i, o := range got {
+			if o.hash == "" && dirs[i] != "." {
+				above = append(above, dirs[i])
+			}
+			for rest := o.data; o.kind == "tree" && len(rest) > 0; {
+				entry, after, _ := bytes.Cut(rest, []byte{0})
+				mode, name, _ := strings.Cut(string(entry), " ")
+				if p := path.Join(dirs[i], name); mode != "160000" && slices.Contains(gone, p) { // a submodule is not in this repository
+					return fmt.Errorf("%s lists %s, and git cannot read it: %w", commit, p, errNoObject)
+				}
+				rest = after[min(len(after), len(o.hash)/2):]
+			}
+		}
+		gone = above
+	}
+	return nil
 }
 
 func (c *catFile) at(commit string) func([]string) ([][]byte, error) {
@@ -172,7 +227,7 @@ func atItsScript(events []fact.Event, plain []fact.Check, cat *catFile) []fact.E
 		if e.Kind != fact.KRun || e.Commit == "" {
 			continue
 		}
-		then, err := scripted(plain, cat.at(e.Commit))
+		then, err := scripted(plain, cat.scriptsAt(e.Commit))
 		if err != nil {
 			continue
 		}
