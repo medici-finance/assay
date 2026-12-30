@@ -1,0 +1,6 @@
+### Added
+- `cellctl upgrade` takes a cell to the newest release with one command: it checks everything first, asks once, opens one request for you to merge, places the tools after your password and starts the desks again. It can be broken off anywhere and typed again, and `cellctl upgrade --back` returns to the version before. It works with GitHub and GitLab, on macOS and Linux. `docs/cellctl.md` has the one line for machines that do not have the command yet.
+- `deskinstall --stage` fetches and checks a release without installing it, and `upgrade-assay --install-platform` adds the pin lines that an install on this platform needs.
+
+### Fixed
+- `cellctl` prepares a role's worktree with the address of your GitLab, reads running work as a role of the cell, and fetches for the verify desk with the cell's own credential.

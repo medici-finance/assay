@@ -2747,6 +2747,46 @@ The scheduled, off-terminal apply stays held by the ruling on #7280 until cell-o
 specifies a non-interactive maintenance class; between runs, the desk supervisor's
 periodic scratch sweep (`CELL_SCRATCH_SWEEP_INTERVAL`) keeps reclaiming scratch.
 
+## `cellctl upgrade` — a cell on the newest release
+
+```
+cellctl upgrade
+```
+
+That is the whole upgrade, on a laptop and in a pod, with GitHub and with GitLab. A cell name is needed
+only where there is more than one cell. On a machine whose Assay is older than this command, paste this
+line once instead; it fetches the release, compares it with the pinned hash and starts the `cellctl` in it:
+
+```
+f=$(mktemp) && curl -fsSLo "$f" https://raw.githubusercontent.com/medici-finance/assay/main/scripts/upgrade.sh && sh "$f"
+```
+
+What you do:
+
+1. Answer one question. Before it, the command has looked at everything and says what will change. If
+   something is in the way that only you can mend, it lists all of it at once and changes nothing.
+2. Merge the one request that it opens. It waits for the merge and goes on by itself. Until then the old
+   version is whole. A repository whose `main` pins the new release already gets no request.
+3. Type your password when `sudo` asks for it: only root may place the tools in `/opt/desk-tools/bin`.
+   In a container where you are root nothing is asked.
+
+Then the desks run on the new version. Stop it with Ctrl-C or close the window at any point; the same
+command goes on from there. If you close the request instead of merging it, the old desks start again.
+
+`cellctl upgrade --back` returns to the version before: tools, plugin, settings, and, through a second
+request, the repository. Results that the desks recorded after the upgrade have no place in the older form
+of a brief; they stay in the history of the repository.
+
+What it never does: merge, change or copy a role's token, close a desk that is at work, exchange the tools
+while another cell of the machine uses them, or install a program whose hash or signature it has not
+checked. It runs only for a person at a terminal. `cellctl upgrade --plan [--json]` tells a program or an
+agent what would be done and does nothing.
+
+Old programs in a folder of your `PATH` become links to the new ones, so that your shell finds these. The
+saved settings and the state of the upgrade are in the cell's `upgrade` folder, without any token.
+
+A cell whose desks run in containers has nothing to install on the host: start it from the newer image.
+
 ## Host desk cadence
 
 Codex desks default to interactive sessions whose bootstrap establishes and reads back

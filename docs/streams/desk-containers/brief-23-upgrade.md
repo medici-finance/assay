@@ -1,12 +1,12 @@
 ---
 brief: assay:assay:desk-containers:23
-title: "`cellctl upgrade <cell>` — install the pinned desk-tools release and plugin, verify them, then rolling-restart the cell onto them"
+title: "`cellctl upgrade` — one command that takes a cell to the newest release, and one that takes it back"
 why: >-
   A fix that has merged does nothing for a running cell until three hand steps happen: install
   the new pinned binaries, update the plugin, and restart every desk. On 2026-10-14 the
   launch-lock fix sat unreleased while four desks failed on exactly that bug. `upgrade` does
   the install and the restart as one verified operation, so moving a cell onto a release is
-  one command and a running pipeline never fully stops.
+  one command.
 wave: 13
 depends: ["desk-containers/19", "desk-containers/20"]
 unblocks: ["desk-containers/21"]
@@ -15,7 +15,7 @@ gate: model
 risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}
 issues: []
 schema: brief-v2
-version: 3
+version: 4
 authored: 2026-10-14 by a worker-desk fan-out session (assay:author-brief, opus-5.5; requested by the driver)
 sources:
   - "Incident 2026-10-14: installed v1.0.41 lacked the #2709 launch-lock fix (6d576a565, merged after the tag); four of five desks failed at launch on that bug"
@@ -26,6 +26,7 @@ sources:
   - "docs/proposals/non-ci-architecture/11-target-architecture.md §One semantic owner — Cell operation owns installation, resolved configuration, upgrades, recovery and revocation"
   - "The driver's stated preference (relayed, pending ratification via the medici-finance/assay#2890 merge): the plan names every other cell sharing the binaries, and apply refuses while any of them has live desks unless they are drained first or included explicitly (`--cells a,b`)"
   - "freshness-checked 2026-10-14 @ 0cb900584 (origin/main) — no cell-level upgrade verb"
+  - "The driver's decision of 2026-12-30: an upgrade is one simple command to type. It replaces the stored plan, its id and its typed code, and the bare form that changes nothing"
 exec-tier: strong
 exec-tier-why: (b) crosses the installer, the version marker, the plugin cache and the restart; (c) a partially applied upgrade (new binary, old plugin) is a state unit tests do not model
 domain: complicated
@@ -36,18 +37,26 @@ consumers:
   - "the console cockpit (an 'update available' affordance over `upgrade --plan`): out-of-scope (the console cockpit lives in a separate repository; follow-up PR there)"
 files:
     - tools/desk/cmd/cellctl/upgrade.go
+    - tools/desk/cmd/cellctl/upgrade_look.go
+    - tools/desk/cmd/cellctl/upgrade_do.go
+    - tools/desk/cmd/cellctl/upgrade_unix_test.go
     - tools/desk/cmd/cellctl/cobra.go
-    - plugins/assay/paired-versions.yaml
+    - tools/desk/cmd/deskinstall/stage.go
+    - tools/desk/cmd/deskinstall/pinned.go
+    - tools/desk/cmd/upgrade-assay/main.go
+    - scripts/upgrade.sh
+    - spec/cell-op-v1.md
     - docs/cellctl.md
+    - docs/adopting-assay-gitlab.md
+    - plugins/assay/skills/upgrade-assay/SKILL.md
     - changelog/desk-containers-23-upgrade.md
-    - tools/desk/cmd/cellctl/upgrade_test.go
 checks:
   - id: "1"
     class: host
     run: go -C tools/desk test ./cmd/cellctl/ -run 'TestUpgradePlan' -count=1 -v
     expect:
       - {kind: stdout, op: contains, value: '--- PASS'}
-    text: the plan lists versions, asset hashes, the roles to restart, and the other cells sharing the binaries
+    text: before the one question the command says from which version to which it goes and what changes in the tools, the repository, the plugin and the settings; without a yes nothing is changed and no request is opened
   - id: "2"
     class: host
     run: go -C tools/desk test ./cmd/cellctl/ -run 'TestUpgradeShaMismatchStops' -count=1 -v
@@ -66,34 +75,21 @@ checks:
     run: go -C tools/desk test ./cmd/cellctl/ -run 'TestUpgradeRefusesLiveSharedCells' -count=1 -v
     expect:
       - {kind: stdout, op: contains, value: '--- PASS'}
-    text: with a second fixture cell holding a live desk lease, `upgrade <cell>` apply refuses `shared-cells-live` naming that cell, and no binary is replaced; a mutant that only warns fails
-  - id: 3b
-    class: host
-    tags: [risk-bearing]
-    run: go -C tools/desk test ./cmd/cellctl/ -run 'TestUpgradeSharedCellsDrainedOrIncluded' -count=1 -v
-    expect:
-      - {kind: stdout, op: contains, value: '--- PASS'}
-    text: the same apply proceeds when the other cell has no live desks, and with `--cells <other>` it drains and rolling-restarts the other cell after the target
+    text: with a second fixture cell holding a live desk lease, or running in tmux, `upgrade <cell>` refuses with the name of that cell and the command that stops it, and nothing is changed; a mutant that only warns fails
   - id: 3c
     class: host
     tags: [risk-bearing]
     run: go -C tools/desk test ./cmd/cellctl/ -run 'TestUpgradeSharedCellCameUpAfterPlan' -count=1 -v
     expect:
       - {kind: stdout, op: contains, value: '--- PASS'}
-    text: a cell with no live desks at plan time that has one at apply time makes the apply refuse (re-measured, not taken from the plan)
+    text: a cell with no live desks at the start that has one when the tools are to be exchanged makes the upgrade refuse before it exchanges them; after that cell is stopped, the same command goes on to the end
   - id: 3d
     class: host
     tags: [risk-bearing]
     run: go -C tools/desk test ./cmd/cellctl/ -run 'TestUpgradeUnknownLivenessRefuses' -count=1 -v
     expect:
       - {kind: stdout, op: contains, value: '--- PASS'}
-    text: another cell whose liveness probe returns could-not-check makes apply refuse `shared-cells-live`
-  - id: 3e
-    class: host
-    run: go -C tools/desk test ./cmd/cellctl/ -run 'TestUpgradeCellsScoped' -count=1 -v
-    expect:
-      - {kind: stdout, op: contains, value: '--- PASS'}
-    text: '`--cells other` puts `other` in the plan''s `cells` and in the confirm text; a plan edited to act on a cell absent from `cells` is refused, and nothing is installed'
+    text: another cell of which it cannot be told whether its desks run counts as running, and the upgrade refuses
   - id: 3f
     class: host
     tags: [mutation]
@@ -106,38 +102,79 @@ checks:
     run: go -C tools/desk test ./cmd/cellctl/ -run 'TestUpgradePluginPinnedOrRefused' -count=1 -v
     expect:
       - {kind: stdout, op: contains, value: '--- PASS'}
-    text: a plugin bundle whose digest mismatches the pin is refused before replacing the installed plugin; a pin file without a plugin `digest` refuses the plugin step unless `--skip-plugin` is given
+    text: the plugin is taken from the tag of the release that is installed; when Claude Code does not take it, no desk is started and the same command goes on from there
   - id: 3h
     class: host
     run: go -C tools/desk test ./cmd/cellctl/ -run 'TestUpgradeRestoreOnFailure' -count=1 -v
     expect:
       - {kind: stdout, op: contains, value: '--- PASS'}
-    text: a failure at the version-verify step restores the previous binaries and plugin; the result reports the restored versions and no restart ran
+    text: when the new tools do not say the new version, the previous ones are put back, the plugin stays as it was and no desk is started
   - id: "4"
     class: model
     tags: [flow, dereference]
-    target: 'On a disposable house cell pinned one release back: `cellctl upgrade <cell> --plan` for the plan id, then `cellctl upgrade <cell> --apply <plan-id>` on a TTY, typing the plan''s confirm code'
+    target: 'On a disposable house cell one release back, at a terminal: `cellctl upgrade`, one yes, the merge of the request that it opens, and the root password. Then `cellctl upgrade --back`'
     text: |-
-      What to look at: On a disposable house cell pinned one release back run `cellctl upgrade <cell> --plan`, then `--apply <plan-id>` with the confirm code. Pass: every desk tool reports the target version; all roles come back up through a rolling restart; `cellctl version` before and after is recorded.
-      every desk tool reports the target version; all roles return up through a rolling restart; record the before and after `cellctl version`
+      What to look at: how much the person has to type and click beside the merge, and whether each stop says plainly what to do. Pass: after the first command every desk tool reports the new version, all roles are up and `statusgen --lint` on main passes; after the second one the tools, the settings and main's files are those of before, and the roles are up with the old version. Record `cellctl version` before, between and after.
   - id: 3i
     class: host
     run: go -C tools/desk test ./cmd/cellctl/ -run 'TestUpgradeApplyRefusesOffTTY' -count=1 -v
     expect:
       - {kind: stdout, op: contains, value: '--- PASS'}
-    text: '`upgrade --apply <plan-id>` with stdin or stdout not a TTY is refused `not-interactive`: nothing installed, no restart'
-  - id: 3j
+    text: '`upgrade` and `upgrade --back` with stdin or stdout not a TTY are refused `not-interactive`: nothing installed, no restart'
+  - id: U1
     class: host
-    run: go -C tools/desk test ./cmd/cellctl/ -run 'TestBareUpgradeChangesNothing' -count=1 -v
+    run: go -C tools/desk test ./cmd/cellctl/ -run 'TestUpgradeInOneRun' -count=1 -v
     expect:
       - {kind: stdout, op: contains, value: '--- PASS'}
-    text: bare `upgrade <cell>` on a pseudo-terminal and off one installs nothing, restarts nothing, writes no plan and prints no plan id (installed versions, `run/plans/` and file-tree snapshot unchanged)
+    text: 'one question, one request and one install, in this order: desks closed, merge, tools, plugin, desks up; on GitHub and on GitLab; typed again, there is nothing to do'
+  - id: U2
+    class: host
+    run: go -C tools/desk test ./cmd/cellctl/ -run 'TestUpgradeGoesOn' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS'}
+    text: broken off while it closes the desks, waits, places the tools, writes the settings or starts the desks, the same command goes on to the end with one request
+  - id: U3
+    class: host
+    run: go -C tools/desk test ./cmd/cellctl/ -run 'TestUpgradeRequestClosed' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS'}
+    text: while the request is open, and after it is closed without a merge, the old version is whole and its desks start again
+  - id: U4
+    class: host
+    run: go -C tools/desk test ./cmd/cellctl/ -run 'TestUpgradeMainMovesWhileItWaits' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS'}
+    text: what others merge meanwhile is converted too, and the branch of the request only moves forwards
+  - id: U5
+    class: host
+    run: go -C tools/desk test ./cmd/cellctl/ -run 'TestUpgradeBack' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS'}
+    text: '`--back` returns tools, settings and main''s files to those of before, before the merge as after it; where a later change stands in the way it names the file and the new version runs'
+  - id: U6
+    class: host
+    run: go -C tools/desk test ./cmd/cellctl/ -run 'TestUpgradeSavesNoToken' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS'}
+    text: the saved settings hold no credential
+  - id: U7
+    class: host
+    run: go -C tools/desk test ./cmd/deskinstall/ -run 'TestStage|TestPinnedUpgrade' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS'}
+    text: a fetched release is checked by hash and signature again wherever its files are used, also files that were brought by hand; root keeps what it replaces and refuses a program that others can change
+  - id: U8
+    class: host
+    run: go -C statusgen test ./convert/ -run 'TestAnUpgradeInOneRequest' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS'}
+    text: the pins and the conversion of the briefs may come in one request, however it is merged; every brief keeps its status
   - id: 5j
     class: host
     run: go -C tools/desk test ./cmd/cellctl/ -run 'TestUpgradeEmitsCellOpV1' -count=1 -v
     expect:
       - {kind: stdout, op: contains, value: '--- PASS'}
-    text: '`upgrade --json` output validates against `schemas/cell-op-v1.json` (planned) and stdout carries nothing else; this brief owns its verb''s adoption of the desk-containers/15 contract'
+    text: '`upgrade --plan --json` output validates against `schemas/cell-op-v1.json` (planned) and stdout carries nothing else; this brief owns its verb''s adoption of the desk-containers/15 contract'
   - id: "5"
     class: host
     run: statusgen --root . --lint
@@ -156,13 +193,13 @@ checks:
     expect:
       - {kind: exit, op: ==, value: "0"}
       - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestUpgradeDeskInstances \('}
-    text: 'Named test executes (zero matching tests is not a pass); Upgrade preserves paused instance and partial replacement history and refuses a shared-binary swap beneath a draining predecessor. Mutation: restart every role member or ignore the draining old binary makes the test fail.'
+    text: 'Named test executes (zero matching tests is not a pass); a pause that somebody else set outlives the upgrade, and the tools are not exchanged while a desk that was told to close still works with them. Mutation: lift every pause or ignore the draining old binary makes the test fail.'
     unmatched:
-      - 'What the test itself contains, which its PASS line does not show: an upgrade keeps a paused instance and partial replacement history and refuses a shared-binary swap beneath a draining predecessor'
-      - 'Mutation, not run by this command: restart every role member, or ignore the draining old binary; the test must fail'
+      - 'What the test itself contains, which its PASS line does not show: a pause of somebody else stays, and no exchange beneath a desk that still works'
+      - 'Mutation, not run by this command: lift every pause, or ignore the draining old binary; the test must fail'
   - id: F1
     class: model
-    target: 'Does check I1 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check I1: Mutation: restart every role member or ignore the draining old binary makes the test fail. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
+    target: 'Does check I1 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check I1: Mutation: lift every pause or ignore the draining old binary makes the test fail. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
   - id: F2
     class: model
     target: 'Do checks 3a and 3f catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 3a: a mutant that only warns fails. Check 3f: a mutant reading either fails. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
@@ -173,27 +210,20 @@ checks:
 > **Requested amendment — 25 October 2026:** the [desk-instance contract](../../proposals/non-ci-architecture/30-desk-instances-and-rolling-replacement.md) and the Task/Verify additions below amend this unfinished delivery. Earlier singleton/sequential source accounts remain history; unchanged acceptance and gates remain.
 
 
-## Context
-files:
-- `tools/desk/cmd/cellctl/upgrade.go` (planned), `upgrade_test.go` (planned)
-- `tools/desk/cmd/cellctl/cobra.go` — register `upgrade`
-- `plugins/assay/paired-versions.yaml` — add the plugin `digest` field (schema and reader; the release step populates it)
-- `docs/cellctl.md`
-- `changelog/desk-containers-23-upgrade.md` (planned)
+> **Amendment — 30 December 2026.** The driver found the upgrade of a cell far too complicated and decided: one simple command to type. The stored plan with its id and typed code, `--apply`, `--cells`, `--skip-plugin` and the bare form that changes nothing are gone. What protected stays: hash and signature before anything is replaced, the version check before a desk starts, the look at the other cells right before the exchange, a person at a terminal, and the old programs come back when something fails.
 
+## Context
 facts:
-- **Interim bridge.** `upgrade` drives today's installer (`deskinstall`, `upgrade-assay`). In the target, upgrades belong to the cell-operation domain, with release/pin migration qualified under R8. The verb stays an operator trigger over that owner and adds no upgrade logic of its own beyond sequencing and the shared-cells check.
-- Target: the pin the cell declares, or `--to vX.Y.Z` (an umbrella version only, the `upgrade-assay` rule). `upgrade` never resolves "latest" on its own.
-- **Provenance: where the trusted hashes come from.** Pins (tool assets and the plugin) are read from a ref **fetched from the forge in this run**: `git fetch <forge-url> <ref>` into a temporary ref, or a release tag object whose signature is verified, then read with `git show <that ref>:<path>`. Never from a working tree, and never from a local `origin/main`, which the same account can move. Within the interim same-account boundary (desk-containers/15) this narrows tampering but does not eliminate it. For `--to`, the pins come from that release's pin manifest at its fetched tag. Every asset is verified against the pinned sha256. Where the release publishes a signature or build attestation, it is verified too, and failure stops the run. Where none is published, the plan says so explicitly, and the interactive confirm shows it.
-- Steps:
-  1. **plan**: show the current and target versions, the assets with their sha256 values, and the roles to restart;
-  2. install through `deskinstall` (sha256-verified against the pins read from the fetched ref; signature/attestation verified where published; any mismatch stops before anything is replaced), keeping the previous binaries for restore;
-  3. install the **pinned plugin**: the plugin bundle at the pinned version, verified against its pinned digest before it replaces the installed plugin. If the harness's own update command cannot be pinned to that exact version and digest, `upgrade` does not run it: the plan marks the plugin `not upgraded` and refuses unless `--skip-plugin` is given, which the confirm text then shows. **Where the digest lives:** a `digest` field (sha256 of the plugin bundle) beside `plugin:` in `plugins/assay/paired-versions.yaml`, added by this brief, and populated at release by the step that already stamps the plugin version there. Until a release carries it, every `upgrade` refuses the plugin step without `--skip-plugin`, which is stated in the plan;
-  4. verify that `cellctl version`, each desk tool's `--version` and the installed plugin's version/digest report the target;
-  5. the runner-lifecycle restart sequence for the cell's roles, through `restart` (rolling). Upgrade never stops or starts a role itself.
-  A failure at 2–4 stops before 5 and **restores** the previous binaries and plugin. The result names which component failed and confirms that the restore was verified (old versions reported).
-- **Other cells share the binaries.** The installed binaries are machine-wide, so every cell on the machine runs them. The plan names every other registered cell and, for each, whether it has live desks (from desk-containers/20's inventory). **Apply refuses (`shared-cells-live`, exit 5) while any other cell has a live desk, or its liveness is could-not-check (unknown counts as live)**, unless that cell is either drained first (no live desks at apply time) or included explicitly with `--cells a,b`. An included cell is drained and rolling-restarted onto the new binaries in the same run, after the target cell. **Cross-cell scope:** the plan's `cells` lists the target and every included cell, and the interactive confirm shows every one of them; an action on a cell absent from `cells` is refused. The other cells' liveness is re-measured at apply (desk-containers/15), so a cell that came up after the plan was written also refuses.
-- **Bare `upgrade` is read-only, on a TTY or off one:** it prints what it would do (versions, assets, roles, other cells), writes no plan and installs nothing. The plan comes only from `upgrade --plan`, which persists it under the cell's `run/plans/` (desk-containers/15) and prints its id. It applies **only** through `upgrade --apply <plan-id>`: on a TTY the operator types the plan's confirm code (a convenience confirm, not an authorization control). Off a TTY, `upgrade --apply` is refused `not-interactive` (desk-containers/15 row 8). `--dry-run` is an alias for the bare form.
+- **Interim bridge.** `upgrade` drives today's programs: `upgrade-assay` finds the release and writes the pins, `statusgen migrate` converts the briefs, `deskinstall` checks and places the tools, `drain`, `down` and `up` close and start the desks. It has no second way for any of these.
+- **The person does four things**: type the command, say yes once, merge one request, give the root password. All else the program finds out or mends itself. What only the person can do is one list at the start, each point one plain sentence with the exact command or place.
+- **Order**: look at everything; ask; let running work finish and close the desks; save the settings; open the request and wait; only after the merge the tools, plugin and settings; start the desks. So the old version is whole until the merge.
+- **One request** holds the pins and the conversion of the briefs. `statusgen/convert/landed_test.go` shows that the landing counts as the conversion however it is merged.
+- **Pins come from the forge**, fetched in this run, never from a working tree or a local `origin/main`. Where main already pins a newer release than the one installed, that is the target.
+- **The new release does its own upgrade**: an older `cellctl` fetches and checks the release and hands over to the `cellctl` in it. `scripts/upgrade.sh` is the same for a machine that has no `cellctl upgrade` yet.
+- **The plugin** comes from the marketplace at the release's tag. The digest in `paired-versions.yaml` that this brief planned is not built: the plugin manager of Claude Code installs from a git tag and offers no place to check a digest before.
+- **Root** runs the checked `deskinstall` from a copy that nobody else can change. The programs it replaces stay in `/opt/desk-tools/bin.before` for the way back.
+- **Other cells** share the tools. While one of them runs, or it cannot be told, the tools are not exchanged; the person stops it himself.
+- Off a terminal, and for an agent, there is only `--plan`.
 
 ## Ground rules
 - CLI built on the desktools-v2 Cobra/Viper foundation (desktools-v2 cli-contract.md §7): every new command, verb or launcher this brief adds uses that shared foundation (added 2026-10-18).
@@ -206,9 +236,9 @@ facts:
 Read the [instance contract](../../proposals/non-ci-architecture/30-desk-instances-and-rolling-replacement.md) and refresh affected active claims/PRs before implementation. This is a source-pinned **adapt** handoff from public main `57196d5da`, not evidence of deployment. The Task and Verify additions below carry this owner's delta; unchanged obligations remain.
 
 ## Task
-1. Implement `upgrade` as above; register; docs; changelog fragment.
+1. Implement `upgrade` and `upgrade --back` as above; register; docs; the line for older versions; changelog fragment.
 
-- **Instance amendment:** Apply upgrade to desired population through the qualified lifecycle owner, preserving intentionally paused peers and draining predecessors. Reuse /19 overlap only when the execution/profile and binary installation permit it; keep refusal of unsafe shared-binary swaps under live desks and existing migration/rollback gates. Track partial instance progress rather than one success per role.
+- **Instance amendment:** Keep a pause that somebody set on purpose, and never exchange the tools under a desk that still works with them.
 
 ## Verify (executable — no prose-only DoD items)
 
@@ -217,4 +247,4 @@ Read the [instance contract](../../proposals/non-ci-architecture/30-desk-instanc
      (command, exit code, output line(s) or hash, date, runner). -->
 
 ## Review
-Gate: model. All four risk answers are no: installs are pinned and hash-verified, the previous release can be re-pinned and reinstalled, and no other cell's live desks are ever swapped under. The reviewer checks rows 2, 3 and 3a–3c.
+Gate: model. All four risk answers are no: installs are pinned and hash-verified, the previous release can be re-pinned and reinstalled, and no other cell's live desks are ever swapped under. The reviewer checks rows 2, 3, 3a, 3c, U5 and U7.

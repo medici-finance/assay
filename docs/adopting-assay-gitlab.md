@@ -1147,6 +1147,46 @@ cause and re-run the same command with that flag. A role that failed during its 
 resume rotates that role's current active PAT again, or creates one if it has none, so it
 recovers without any hand work.
 
+## 2h. Upgrading — one command
+
+Type `cellctl upgrade` in the pod or on the machine where the cell runs. On a version that does not have the
+command yet, paste this line once:
+
+```
+f=$(mktemp) && curl -fsSLo "$f" https://raw.githubusercontent.com/medici-finance/assay/main/scripts/upgrade.sh && sh "$f"
+```
+
+It asks one question, opens one merge request, waits until you have merged it and starts the desks on the
+new version ([`cellctl.md`](cellctl.md#cellctl-upgrade--a-cell-on-the-newest-release)). Two things of
+GitLab's own it tells you where they apply. The merge request that turns the briefs into records has one red check, because only a
+person may let that through; if the project has "Pipelines must succeed" switched on, switch it off for that
+merge. And the variable `STATUSGEN_ROSTER_ENV` (§2e) is the pipeline's own copy of your roster: the end of
+the upgrade says when it is out of date.
+
+### Without a way to github.com
+
+If the pasted line ends with `Could not resolve host`, `Connection timed out` or `403`, the machine does not
+reach raw.githubusercontent.com. Let it through to raw.githubusercontent.com, github.com and
+release-assets.githubusercontent.com; that is all the upgrade needs.
+
+Where that is not possible, fetch these files of the
+[newest release](https://github.com/medici-finance/assay/releases/latest) on another machine and bring them
+over. For `vX.Y.Z` on Linux:
+
+| File | Goes into |
+|---|---|
+| `checksums.txt` | `~/.cache/assay/releases/`, under the name `vX.Y.Z.checksums.txt` |
+| `desk-tools-linux-amd64.tar.gz`, `statusgen-linux-amd64`, `qualgen-linux-amd64`, and the `.sigstore.json` file of each of the three | `~/.cache/assay/vX.Y.Z/assets/` |
+
+Then start the command from them:
+
+```
+cd ~/.cache/assay/vX.Y.Z && tar -xzf assets/desk-tools-linux-amd64.tar.gz ./cellctl ./deskinstall ./upgrade-assay && ./cellctl upgrade --to vX.Y.Z
+```
+
+The hashes and signatures are checked as always. Claude Code must be able to fetch the plugin from where it
+got it before.
+
 ## 3. By-hand table — what the script does, if you'd rather read the REST calls
 
 For the reviewer verifying this script, or an operator without shell access, the table
