@@ -117,7 +117,8 @@ type joint struct {
 // joining sees quickly of most merges that they wrote nothing, and gives their sides then. Nil means that all
 // of it has to be looked at. It looks at each path of the merge and its sides and of where these parted: where
 // only one side changed one, git takes what that side has, whichever version it is and whatever is set.
-// Where both changed one, git makes the merge again, and tree is what has to come out.
+// Where both changed one, git makes the merge again, and tree is what has to come out. A folder that one side
+// changed is read too: git may write one anew, and does so only in its own form.
 func (t *Tree) joining() func(merge string) joint {
 	parted := t.Git.parting()
 	cat, bad := t.cat()
@@ -125,7 +126,7 @@ func (t *Tree) joining() func(merge string) joint {
 	read := func(ids []string) ([][]treeEntry, error) {
 		out, ask := make([][]treeEntry, len(ids)), []string(nil)
 		for _, id := range ids {
-			if _, ok := trees.Load(id); !ok && !slices.Contains(ask, id) {
+			if _, ok := trees.Load(id); id != "" && !ok && !slices.Contains(ask, id) {
 				ask = append(ask, id)
 			}
 		}
@@ -141,8 +142,9 @@ func (t *Tree) joining() func(merge string) joint {
 			trees.Store(ask[i], in)
 		}
 		for i, id := range ids {
-			in, _ := trees.Load(id)
-			out[i] = in.([]treeEntry)
+			if in, ok := trees.Load(id); ok { // else there is no folder
+				out[i] = in.([]treeEntry)
+			}
 		}
 		return out, nil
 	}
@@ -175,7 +177,7 @@ func (t *Tree) joining() func(merge string) joint {
 			}
 			level = nil
 			for ; len(all) > 0; all = all[4:] {
-				whole, left := all[:4], slices.Clone(all[:4])
+				left := slices.Clone(all[:4])
 				for {
 					next, at := "", [4]treeEntry{}
 					for _, in := range left {
@@ -196,6 +198,14 @@ func (t *Tree) joining() func(merge string) joint {
 					case was == one && one == other && other == is:
 						continue
 					case one == was && is == other, other == was && is == one:
+						if is.isTree() {
+							for _, e := range at {
+								if !e.isTree() {
+									e.id = ""
+								}
+								level = append(level, hex.EncodeToString([]byte(e.id)))
+							}
+						}
 					case one == was || other == was:
 						return joint{base: base}
 					case one == other, was.isFile() && one.isFile() && other.isFile() && (is == treeEntry{} || is.isFile()):
@@ -206,18 +216,6 @@ func (t *Tree) joining() func(merge string) joint {
 						}
 					default:
 						return joint{base: base}
-					}
-					// A file and a folder of one name do not go together.
-					name := strings.TrimSuffix(next, "/")
-					for _, in := range whole {
-						if n := 0; slices.ContainsFunc(in, func(e treeEntry) bool {
-							if e.name == name {
-								n++
-							}
-							return n > 1
-						}) {
-							return joint{base: base}
-						}
 					}
 				}
 			}
@@ -243,7 +241,26 @@ func (e treeEntry) sorted() string {
 	return e.name
 }
 
-// treeEntries are those of a tree. They have to stand in git's order.
+// written: git writes such an entry. It reads others too, and what it makes of them is for itself to say.
+func (e treeEntry) written() bool {
+	if !slices.Contains([]string{"100644", "100755", "120000", "160000", "40000"}, e.mode) || strings.Contains(e.name, "/") ||
+		strings.Trim(e.id, "\x00") == "" || slices.Contains(emptyTrees, hex.EncodeToString([]byte(e.id))) {
+		return false
+	}
+	name := strings.ToLower(strings.Map(func(r rune) rune { // some file systems pass over other signs
+		if r > 126 {
+			return -1
+		}
+		return r
+	}, e.name))
+	rest, ok := strings.CutPrefix(name, ".git")
+	return name != "" && name != "." && name != ".." && !strings.HasPrefix(name, "git~") && (!ok || rest != "" && !strings.ContainsAny(rest[:1], " .:\\"))
+}
+
+// emptyTrees are the ids of a folder with nothing in it, which git leaves out.
+var emptyTrees = []string{"4b825dc642cb6eb9a060e54bf8d69288fbee4904", "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321"}
+
+// treeEntries are those of a tree. It has to be one as git writes it.
 func treeEntries(tree object) ([]treeEntry, error) {
 	var out []treeEntry
 	size := len(tree.hash) / 2
@@ -256,6 +273,13 @@ func treeEntries(tree object) ([]treeEntry, error) {
 		e := treeEntry{mode, name, rest[:size]}
 		if len(out) > 0 && out[len(out)-1].sorted() >= e.sorted() {
 			return nil, errors.New("git cat-file: a tree is not in order")
+		} else if !e.written() {
+			return nil, errors.New("git cat-file: a tree is not one that git writes")
+		}
+		for i := len(out) - 1; e.isTree() && i >= 0 && strings.HasPrefix(out[i].name, name); i-- { // between them stands only what begins so
+			if out[i].name == name {
+				return nil, errors.New("git cat-file: a tree has a file and a folder of one name")
+			}
 		}
 		out, raw = append(out, e), rest[size:]
 	}

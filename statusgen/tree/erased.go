@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"path"
 	"slices"
 	"strings"
@@ -187,9 +188,10 @@ func (t *Tree) erasedFrom(ctx context.Context) func(*Brief) ([]Erased, error) {
 				wrote[k], text[k] = append(wrote[k], v.by), string(o.data)
 			}
 		}
+		single := maps.Clone(wrote) // by a commit that is no merge
 		for _, v := range merged {
 			o := held[v]
-			if o != nil && len(texts[v.file]) == 1 && wrote[[2]string{v.file, o.hash}] != nil {
+			if o != nil && len(texts[v.file]) == 1 && single[[2]string{v.file, o.hash}] != nil {
 				continue // it left the only text that this file ever had, so it took nothing away
 			}
 			var own []*Commit // the merges of that landing that did it themselves
@@ -199,8 +201,8 @@ func (t *Tree) erasedFrom(ctx context.Context) func(*Brief) ([]Erased, error) {
 				}
 			}
 			if o != nil {
-				if k := [2]string{v.file, o.hash}; wrote[k] == nil { // of both sides together nobody is the writer
-					wrote[k], text[k] = append([]*Commit{}, own...), string(o.data)
+				if k := [2]string{v.file, o.hash}; single[k] == nil { // each merge that wrote it; of both sides together nobody is the writer
+					wrote[k], text[k] = append(wrote[k], own...), string(o.data)
 				}
 			}
 			if by := last[v.file]; own != nil && (by == nil || age[own[0]] < age[by]) {

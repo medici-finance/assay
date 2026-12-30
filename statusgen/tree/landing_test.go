@@ -250,6 +250,62 @@ func TestAResultThatAMergeOnTheBranchTook(t *testing.T) {
 	}
 }
 
+// On a branch that merged main, a record that only a landing merge wrote still has that one as its writer.
+func TestAResultOfALandingSeenFromABranch(t *testing.T) {
+	const own = "docs/streams/verify-outcomes/a/01-20260903T000000Z-aa.json"
+	line := `{"ts": "2026-09-03T01:00:00Z", "brief": "a/01", "outcome": "verify-fail", "rows_passed": 1, "rows_total": 2, "sha": "abcdef0"}` + "\n"
+	for _, again := range []bool{false, true} { // another merge wrote it once more
+		r, day := newRepo(t), 0
+		next := func() {
+			day++
+			t.Setenv("GIT_COMMITTER_DATE", fmt.Sprintf("2026-09-%02dT00:00:00Z", 10+day))
+		}
+		commit := func(message string) { next(); r.commit(message) }
+		r.stream("a", "| 01 | [One](brief-01.md) | 1 | S | verified | | |")
+		r.write("docs/streams/a/brief-01.md", fmt.Sprintf(evidencePage, evidenceHead+evidenceRow("1", "pass exit=0", "2026-09-01")))
+		commit("start")
+		r.git("branch", "later")
+		r.git("checkout", "-q", "-b", "side")
+		r.write("x", "x")
+		commit("branch")
+		next()
+		r.press(8, func() { r.write(own, line) })
+		want := []string{"Merge"}
+		if again {
+			want = append(want, "Merge")
+			r.git("rm", "-q", own)
+			commit("away")
+			r.git("checkout", "-q", "-b", "side")
+			r.write("y", "y")
+			commit("branch")
+			next()
+			r.press(9, func() { r.write(own, line) })
+		}
+		r.git("update-ref", "refs/remotes/origin/main", "HEAD")
+		r.git("checkout", "-q", "later")
+		r.write("z", "z")
+		commit("open")
+		next()
+		r.git("merge", "-q", "--no-ff", "-m", "Take in main", "main")
+		r.git("rm", "-q", own)
+		commit("gone")
+		for _, o := range []Options{{}, {Base: "origin/main"}} {
+			tr := r.load(o)
+			got, err := tr.Erased(tr.ByID["a/01"])
+			if err != nil || len(got) != 1 || len(got[0].Gone) != 1 || got[0].Gone[0].Subject != "gone" {
+				t.Fatalf("%+v %v", got, err)
+			}
+			var by []string
+			for _, c := range got[0].Wrote {
+				by = append(by, strings.Fields(c.Subject)[0])
+			}
+			if !slices.Equal(by, want) {
+				t.Errorf("from %q it was written by %q, want %q", o.Base, by, want)
+			}
+		}
+	}
+}
+
 // Where main and the branch each wrote a record, whoever settled that dropped the other one. What git put
 // together of both is nobody's.
 func TestAResultOfTwoSides(t *testing.T) {

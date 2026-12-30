@@ -718,17 +718,25 @@ func (s *subject) writers(e *fact.Event) (out []*tree.Commit, err error) {
 
 // wroteFile are the commits that changed a file, newest first. A merge is one when it did so itself.
 func (s *subject) wroteFile(f string) (out []*tree.Commit) {
+	if s.t.Git == nil {
+		return nil
+	}
 	is := func(p string) bool { return p == f }
+	landed := s.t.Landed()
+	var may []*tree.Commit
 	for _, c := range s.t.Git.Commits {
-		if slices.ContainsFunc(c.Files, is) {
-			out = append(out, c)
-		} else if slices.ContainsFunc(c.Net, is) && s.isLanded(c.Hash) == fact.Pass {
-			commits, _ := s.introduced(c)
-			for _, w := range s.t.Works(commits) {
-				if len(w.Parents) > 1 && w.Touches(is) {
-					out = append(out, w.Commit)
-				}
+		if len(c.Parents) > 1 && s.isLanded(c.Hash) == fact.Pass { // else it is of an open change, with few others
+			if in := cmp.Or(landed.Landing[c], c); in.Net != nil && !slices.ContainsFunc(in.Net, is) {
+				continue
 			}
+		} else if len(c.Parents) < 2 && !slices.ContainsFunc(c.Files, is) {
+			continue
+		}
+		may = append(may, c)
+	}
+	for _, w := range s.t.Works(may) {
+		if w.Touches(is) {
+			out = append(out, w.Commit)
 		}
 	}
 	return out

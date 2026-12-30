@@ -201,13 +201,83 @@ func TestJoiningOfWhatGitDoesNotWrite(t *testing.T) {
 		}
 	}
 
+	at := strings.Repeat("i", 20)
+	nothing, _ := hex.DecodeString(emptyTrees[0])
+	empty := string(nothing)
 	for text, ok := range map[string]bool{
+		"100755 a\x00" + at + "160000 b\x00" + at + "120000 c\x00" + at + "40000 d\x00" + at: true,
+		"40000 .github\x00" + at + "100644 .gitignore\x00" + at:                              true,
+		"100644 a\x00" + at + "100644 a.b\x00" + at + "40000 a\x00" + at:                     false,
+		"100644 a.b\x00" + at + "40000 a\x00" + at:                                           true,
+		"100664 a\x00" + at:                         false,
+		"0100644 a\x00" + at:                        false,
+		"040000 a\x00" + at:                         false,
+		"100600 a\x00" + at:                         false,
+		"100644 .\x00" + at:                         false,
+		"40000 ..\x00" + at:                         false,
+		"40000 .git\x00" + at:                       false,
+		"40000 .GIT\x00" + at:                       false,
+		"40000 .g\u200cit\x00" + at:                 false,
+		"40000 .git \x00" + at:                      false,
+		"40000 .git.\x00" + at:                      false,
+		"40000 .git:x\x00" + at:                     false,
+		"40000 GIT~1\x00" + at:                      false,
+		"100644 a/b\x00" + at:                       false,
+		"100644 \x00" + at:                          false,
+		"100644 a\x00" + strings.Repeat("\x00", 20): false,
+		"40000 a\x00" + empty:                       false,
 		"100644 a\x00" + strings.Repeat("i", 20) + "100644 b\x00" + strings.Repeat("i", 20): true,
 		"100644 b\x00" + strings.Repeat("i", 20) + "100644 a\x00" + strings.Repeat("i", 20): false,
 		"100644 a\x00" + strings.Repeat("i", 20) + "100644 a\x00" + strings.Repeat("i", 20): false,
 	} {
 		if _, err := treeEntries(object{good, "tree", []byte(text)}); (err == nil) != ok {
 			t.Errorf("%q: %v", text, err)
+		}
+	}
+
+	// What a side brought in such a form git may take as it is or write anew, and what the merge holds in one
+	// that nobody brought is the merge's own, also where it differs in no file.
+	r.git("read-tree", "--empty")
+	tree := raw
+	x, y := raw("100644", "x", a), raw("100644", "y", a)
+	both, none := raw("100644", "x", a, "100644", "y", a), tree()
+	commit := func(tree string, parents ...string) string {
+		args := []string{"commit-tree", tree, "-m", "m"}
+		for _, p := range parents {
+			args = append(args, "-p", p)
+		}
+		return r.git(args...)
+	}
+	odd := raw("100664", "x", a)
+	for name, c := range map[string]struct {
+		base, one, other, merge string
+		wrote                   string // "": git says it, as it may do either
+	}{
+		"a folder with nothing in it":      {tree("40000", "d", both), tree("40000", "d", x), tree("40000", "d", y), tree("40000", "d", none), "yes"},
+		"it is gone":                       {tree("40000", "d", both), tree("40000", "d", x), tree("40000", "d", y), none, "no"},
+		"another way to write a mode":      {tree("100644", "a", a), tree("100644", "a", a, "100664", "x", a), tree("100644", "a", a, "100644", "y", a), tree("100644", "a", a, "100664", "x", a, "100644", "y", a), "yes"},
+		"as git writes that":               {tree("100644", "a", a), tree("100644", "a", a, "100664", "x", a), tree("100644", "a", a, "100644", "y", a), tree("100644", "a", a, "100644", "x", a, "100644", "y", a), "no"},
+		"such a one in a folder":           {tree("40000", "d", x), tree("40000", "d", odd), tree("100644", "a", a, "40000", "d", x), tree("100644", "a", a, "40000", "d", odd), ""},
+		"in a folder that is new":          {tree("100644", "a", a), tree("100644", "a", a, "40000", "d", odd), tree("100644", "b", a), tree("40000", "d", odd, "100644", "b", a), ""},
+		"in one that was a file":           {tree("100644", "d", a), tree("40000", "d", odd), tree("100644", "a", a, "100644", "d", a), tree("100644", "a", a, "40000", "d", odd), ""},
+		"in a folder in a new folder":      {tree("100644", "a", a), tree("100644", "a", a, "40000", "d", tree("40000", "e", none)), tree("100644", "a", a, "100644", "y", a), tree("100644", "a", a, "40000", "d", tree("40000", "e", none), "100644", "y", a), ""},
+		"one side made nothing of its own": {tree("100644", "a", a), tree("100644", "a", a), tree("100644", "a", a, "40000", "d", none), tree("100644", "a", a, "40000", "d", none), ""},
+	} {
+		start := commit(c.base)
+		sides := []string{commit(c.one, start), commit(c.other, start)}
+		merge := commit(c.merge, sides...)
+		tr := &Tree{Root: r.dir, Git: readHistory(t.Context(), r.dir, merge)}
+		tr.objects = objectsOf(r.dir)
+		if j := tr.joining()(merge); j.sides != nil {
+			t.Errorf("%s: %+v", name, j)
+		}
+		tr.remade = tr.remake(t.Context())
+		_, own, err := tr.remade(merge)
+		if c.wrote != "" && (err != nil) != (c.wrote == "yes") {
+			t.Errorf("%s: %v %v", name, own, err)
+		}
+		if works := tr.Works([]*Commit{tr.Git.ByHash[merge]}); len(works) == 1 != (err != nil) || err != nil && own == nil {
+			t.Errorf("%s: %v %v, and it is work: %+v", name, own, err, works)
 		}
 	}
 
