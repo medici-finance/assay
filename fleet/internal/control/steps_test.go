@@ -106,8 +106,14 @@ func (r *rig) attempt(t *testing.T, key, kind, subject string) int64 {
 	return int64(id)
 }
 
+// message is the message of a build's commit, for the job with this key or for the first one.
+func (r *rig) message(t *testing.T, key []string) string {
+	t.Helper()
+	return r.text(t, `SELECT coalesce((SELECT title||E'\n\nFleet-Job: '||key FROM jobs WHERE key=$1 OR $1='' ORDER BY id LIMIT 1),'work')`, strings.Join(key, ""))
+}
+
 // change commits files on a commit of main, as a build would, and puts the commit into the controller's mirror.
-func (r *rig) change(t *testing.T, c *Controller, base string, files map[string]string) string {
+func (r *rig) change(t *testing.T, c *Controller, base string, files map[string]string, job ...string) string {
 	t.Helper()
 	d := filepath.Join(r.dir, "seed")
 	git(t, d, "checkout", "-q", "--detach", base)
@@ -117,7 +123,7 @@ func (r *rig) change(t *testing.T, c *Controller, base string, files map[string]
 		ok(t, os.WriteFile(p, []byte(text), 0o644))
 	}
 	git(t, d, "add", "-A")
-	git(t, d, "commit", "-qm", "work")
+	git(t, d, "-c", "user.name=Assay fleet", "-c", "user.email=fleet@localhost", "commit", "-qm", r.message(t, job))
 	head := git(t, d, "rev-parse", "HEAD")
 	git(t, d, "push", "-q", "--force", string(c.Mirror), head+":refs/fleet/test/"+head)
 	git(t, d, "checkout", "-q", "main")
@@ -125,13 +131,13 @@ func (r *rig) change(t *testing.T, c *Controller, base string, files map[string]
 }
 
 // work makes one commit on base with whatever do leaves in the checkout, and the bundle in which a build would send it.
-func (r *rig) work(t *testing.T, base string, do func(dir string)) (head string, bundle []byte) {
+func (r *rig) work(t *testing.T, base string, do func(dir string), job ...string) (head string, bundle []byte) {
 	t.Helper()
 	d, file := filepath.Join(r.dir, "seed"), filepath.Join(r.dir, "work")
 	git(t, d, "checkout", "-q", "--detach", base)
 	do(d)
 	git(t, d, "add", "-A")
-	git(t, d, "commit", "-qm", "work")
+	git(t, d, "-c", "user.name=Assay fleet", "-c", "user.email=fleet@localhost", "commit", "-qm", r.message(t, job))
 	head = git(t, d, "rev-parse", "HEAD")
 	git(t, d, "update-ref", "refs/heads/result", head)
 	git(t, d, "bundle", "create", "-q", file, "refs/heads/result", "^"+base)
