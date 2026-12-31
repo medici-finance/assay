@@ -270,6 +270,11 @@ func TestSecondReadGoesToTheForge(t *testing.T) {
 			t.Fatalf("a repeat was not asked of the forge: %v", got)
 		}
 	}
+	// Not even when another program has fetched it since.
+	for _, p := range []*program{a, b} {
+		p.get(pull)
+		h.wantSent("a repeat after another's read", 1)
+	}
 }
 
 func TestLiveProgramsAlwaysAsk(t *testing.T) {
@@ -333,6 +338,13 @@ func TestValidatorStaysWithItsToken(t *testing.T) {
 	read("app1-a", "200")
 	read("app1-b", "200")
 	read("app1-a", "304")
+	// A body that comes back as it was is not the one stored meanwhile, though a token remembers it.
+	h.forge.set(func() { h.forge.version[pull] = 2 })
+	read("app1-a", "200")
+	h.forge.set(func() { h.forge.version[pull] = 1 })
+	if got := h.program("app1-b", true).get(pull); !strings.Contains(got, `"v":1`) {
+		t.Errorf("a validator confirmed another body: %s", got)
+	}
 	if len(seen) > 0 {
 		t.Errorf("validators crossed tokens: %v", seen)
 	}
@@ -655,6 +667,7 @@ func TestFilesArePrivate(t *testing.T) {
 		t.Skip("POSIX modes")
 	}
 	h := newHost(t)
+	h.program("app1-a", false).get("/repos/o/live/pulls/1") // one that waits for nobody makes its own directory
 	p := h.program("app1-a", true)
 	p.get(pull)
 	p.do("POST", pull, "{}")
@@ -670,6 +683,23 @@ func TestFilesArePrivate(t *testing.T) {
 	if n < 6 {
 		t.Errorf("only %d files", n)
 	}
+}
+
+func TestWritesOnly(t *testing.T) {
+	h := newHost(t)
+	b, w := h.program("app1-a", true), h.program("person", false)
+	w.c.Transport.(*Transport).o.WritesOnly = true
+	h.program("app1-a", true).get(pull)
+	h.forge.sent()
+	w.get(pull)
+	w.get(pull)
+	if got := h.forge.sent(); len(got) != 2 || !strings.Contains(got[1], " 200 ") || w.p.Counters() != (Counters{}) {
+		t.Errorf("a read was touched: %v", got)
+	}
+	w.do("PUT", pull+"/merge", "{}")
+	h.forge.sent()
+	b.get(pull)
+	h.wantSent("after a write nobody else saw", 1)
 }
 
 // What has no credential, brings its own conditions or asks for a part is none of this layer's.
@@ -751,7 +781,15 @@ func TestRealPrograms(t *testing.T) {
 			return g.Close()
 		}
 		tr.o.Unlock = func(f *os.File) error { return os.Remove(f.Name() + ".x") }
-		time.Sleep(700 * time.Millisecond) // until all are up
+		gate := os.Getenv("FORGEREADS_TEST_GATE")
+		if err := os.WriteFile(filepath.Join(gate, fmt.Sprint("up", os.Getpid())), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		for deadline := time.Now().Add(time.Minute); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+			if _, err := os.Stat(filepath.Join(gate, "go")); err == nil {
+				break
+			}
+		}
 		p.do("POST", "/graphql", snapshot("o"))
 		for i := range 20 {
 			p.get(fmt.Sprintf("/repos/o/r/pulls/%d/files", i))
@@ -762,13 +800,21 @@ func TestRealPrograms(t *testing.T) {
 	h.forge.set(func() { h.forge.delay = 10 * time.Millisecond })
 	for _, n := range []int{1, 10} {
 		var cmds []*exec.Cmd
+		gate := t.TempDir()
 		for i := range n {
 			c := exec.Command(os.Args[0], "-test.run=^TestRealPrograms$")
-			c.Env = append(os.Environ(), "FORGEREADS_TEST_URL="+h.forge.URL, "FORGEREADS_TEST_ROOT="+h.root, fmt.Sprintf("FORGEREADS_TEST_TOKEN=n%d-%d", n, i%2))
+			c.Env = append(os.Environ(), "FORGEREADS_TEST_URL="+h.forge.URL, "FORGEREADS_TEST_ROOT="+h.root, "FORGEREADS_TEST_GATE="+gate, fmt.Sprintf("FORGEREADS_TEST_TOKEN=n%d-%d", n, i%2))
 			if err := c.Start(); err != nil {
 				t.Fatal(err)
 			}
 			cmds = append(cmds, c)
+		}
+		for up := 0; up < n; time.Sleep(5 * time.Millisecond) { // all are up before any reads
+			files, _ := filepath.Glob(filepath.Join(gate, "up*"))
+			up = len(files)
+		}
+		if err := os.WriteFile(filepath.Join(gate, "go"), nil, 0o600); err != nil {
+			t.Fatal(err)
 		}
 		for _, c := range cmds {
 			if err := c.Wait(); err != nil {

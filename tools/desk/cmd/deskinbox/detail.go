@@ -6,8 +6,8 @@ package main
 // Body reads through the resolved Forge's GetIssue. Comments retain the legacy
 // GitHub-only REST reader: its exhaustion loop has no page cap, whereas the typed
 // comments operation has a cap. Retiring this reader would change its refusal
-// semantics. Native body reads are observed; these raw comments remain an explicit
-// performance coverage gap. Detail failures still discard body AND comments.
+// semantics. Both go through the shared reads and are counted; only the body's are observed one by
+// one (perf-v3). Detail failures still discard body AND comments.
 //
 // testdata/spec.md records this as the scope this brief's port covers; a GitLab
 // discussion-notes comments reader is a natural, separately-sized follow-up.
@@ -77,10 +77,10 @@ const commentsRequestTimeout = 30 * time.Second
 // shorten it; production code never changes it.
 var commentsTimeout = commentsRequestTimeout
 
-// commentsClient is the client every comments page goes through: the default transport,
+// commentsClient is the client every comments page goes through: the desk tools' shared reads,
 // with an overall per-request deadline that http.DefaultClient does not carry.
 func commentsClient() *http.Client {
-	return &http.Client{Timeout: commentsTimeout}
+	return deskkit.SharedReadClient(commentsTimeout)
 }
 
 // maxCommentPages bounds one comments walk: 100 pages of 100 is far beyond any real thread,

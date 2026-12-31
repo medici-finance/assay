@@ -101,7 +101,7 @@
       "name": "do not record a rate limit",
       "file": "internal/forgereads/transport.go",
       "old": "r.limited(resp, raw, started, resource)\n\tcase",
-      "new": "r.plain(started)\n\tcase"
+      "new": "_ = resource\n\t\tr.plain(started)\n\tcase"
     },
     {
       "name": "do not record an outage",

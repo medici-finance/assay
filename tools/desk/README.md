@@ -1719,9 +1719,9 @@ unchanged `main` answers 304 and is not charged.
 Every GitHub backend a desk command resolves sends its reads through
 `internal/forgereads`. It is a cache of single answers under
 `<state dir>/deskboard-cache/http/` (the user's alone, bodies up to 4 MiB, pruned after 7 days
-without use), not a copy of the forge. The GitLab backend, the CI workflow-token transport and
-the clients some commands build themselves (deskpost's own, token mints, account and visibility
-checks) do not use it.
+without use), not a copy of the forge. The GitLab backend, the CI workflow-token transport,
+token mints and the account and visibility checks do not use it. The clients that deskpost and
+`deskinbox merge` build themselves only tell it about their writes.
 
 - **Asking conditionally.** A GET whose answer is stored is sent again with the validators the
   forge gave **this token**; on a `304` the stored body is served as the `200` it was. GitHub's

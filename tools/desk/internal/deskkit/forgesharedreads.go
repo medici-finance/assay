@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/medici-finance/assay/tools/desk/internal/credential"
 	"github.com/medici-finance/assay/tools/desk/internal/forgereads"
@@ -57,10 +58,34 @@ func SharedReadDir() (string, error) {
 }
 
 func sharedReadTransport(next http.RoundTripper) http.RoundTripper {
-	return forgereads.New(forgereads.Options{
+	return forgereads.New(sharedReadOptions(next))
+}
+
+func sharedReadOptions(next http.RoundTripper) forgereads.Options {
+	return forgereads.Options{
 		Next: next, Root: SharedReadDir, Identity: githubAdmissionOf,
 		TryLock: TryLockExclusive, Unlock: UnlockFile, IsBusy: func(err error) bool { return errors.Is(err, ErrLockBusy) },
-	})
+	}
+}
+
+// SharedReadClient is a client for a command that reads GitHub with a request of its own instead
+// of a resolved backend: the shared read layer over the counted default transport.
+func SharedReadClient(timeout time.Duration) *http.Client {
+	return &http.Client{Transport: countedTransport{next: sharedReadTransport(countRoundTrips(http.DefaultTransport))}, Timeout: timeout}
+}
+
+// NoteForgeWrites returns a copy of c that tells this host's shared reads about the writes sent
+// through it and changes nothing else: for a command that writes with a client of its own.
+func NoteForgeWrites(c *http.Client) *http.Client {
+	cp := boundedCopy(c)
+	next := cp.Transport
+	if next == nil {
+		next = http.DefaultTransport
+	}
+	o := sharedReadOptions(next)
+	o.WritesOnly = true
+	cp.Transport = forgereads.New(o)
+	return cp
 }
 
 // githubAdmissions maps a token this process holds to what it was granted.

@@ -276,7 +276,7 @@ func newGHClient(owner, repo string) (*ghClient, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &ghClient{owner: owner, repo: repo, token: tok, http: deskkit.BoundedHTTPClient()}, nil
+	return &ghClient{owner: owner, repo: repo, token: tok, http: deskkit.NoteForgeWrites(deskkit.BoundedHTTPClient())}, nil
 }
 
 // requireGitHubForge refuses, BEFORE any GitHub App token is minted, when the repo's resolved

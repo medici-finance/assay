@@ -30,6 +30,8 @@ type Options struct {
 	TryLock func(*os.File) error
 	Unlock  func(*os.File) error
 	IsBusy  func(error) bool
+	// WritesOnly passes every read on untouched, and only tells the host about writes.
+	WritesOnly bool
 	// Process is the program this transport works for; nil is Current.
 	Process *Process
 }
@@ -74,7 +76,7 @@ type read struct {
 
 func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	q := ask(req)
-	if q.kind == bypass {
+	if q.kind == bypass || t.o.WritesOnly && q.kind != write {
 		return t.o.Next.RoundTrip(req)
 	}
 	root, err := t.o.Root()

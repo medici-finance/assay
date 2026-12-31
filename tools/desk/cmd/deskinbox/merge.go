@@ -151,7 +151,8 @@ func (m *merger) call(method, path string, in, out any) (int, error) {
 	}
 	req.Header.Set("Authorization", "Bearer "+m.token)
 	req.Header.Set("Accept", "application/vnd.github+json")
-	resp, err := commentsClient().Do(req)
+	// A person's own login: nothing it reads is kept, and what it merges is told to the shared reads.
+	resp, err := deskkit.NoteForgeWrites(&http.Client{Timeout: commentsTimeout}).Do(req)
 	if err != nil {
 		return 0, err
 	}
