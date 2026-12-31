@@ -59,7 +59,7 @@
       "name": "a home in another repository is lent the first one's lint",
       "file": "cmd/deskevidence/lintbefore.go",
       "old": "[]string{common, options.rev, origin,",
-      "new": "[]string{options.rev, origin,"
+      "new": "[]string{common[:0], options.rev, origin,"
     },
     {
       "name": "a home in another folder is lent a lint made beside other repositories",
