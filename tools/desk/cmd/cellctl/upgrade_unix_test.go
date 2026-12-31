@@ -1984,6 +1984,13 @@ func TestUpgradeCountsTheSpaceOfTheGoCache(t *testing.T) {
 	}
 }
 
+// A git that was cut off leaves a lock, and then no desk gets its worktree.
+func TestUpgradeSeesALeftoverLock(t *testing.T) {
+	w := newUpgradeWorld(t, "gitlab")
+	w.write("app/.git/config.lock", "")
+	w.unchanged("y\n", "remove it with: rm ", "/app/.git/config.lock")
+}
+
 // While the desks start, one after the other, each that runs and each that failed is named at once.
 func TestUpgradeSaysWhichDeskStarts(t *testing.T) {
 	w := newUpgradeWorld(t, "gitlab")

@@ -373,7 +373,13 @@ func (u *upgrade) look1() {
 			u.need("%v", err)
 			continue
 		}
-		if g, err := gitcore.CommonDir(r[1]); err == nil && exists(filepath.Join(g, "shallow")) { // adds history, changes none
+		g, err := gitcore.CommonDir(r[1])
+		if lock := filepath.Join(g, "config.lock"); err == nil && exists(lock) { // no desk gets its worktree
+			if time.Sleep(upgradePoll / 10); exists(lock) {
+				u.need("A git that was cut off left a lock in %s. When no git works there, remove it with: rm %s", r[1], bashQuote(lock))
+			}
+		}
+		if err == nil && exists(filepath.Join(g, "shallow")) { // adds history, changes none
 			if err := u.fetch(r[1], "--unshallow", "origin"); err != nil {
 				u.need("The history of %s in %s is cut short, and the rest could not be fetched. %v", r[0], r[1], err)
 			}

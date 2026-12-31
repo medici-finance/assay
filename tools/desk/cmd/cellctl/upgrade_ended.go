@@ -149,6 +149,7 @@ func (u *upgrade) working() []string {
 // watchStart says which desk is there and which one failed, while `cellctl up` brings them up one
 // after the other. It ends when done is closed.
 func (u *upgrade) watchStart(done <-chan struct{}) {
+	isUp := u.c.roleGate(0) // what `up` itself looks at, without the wait
 	began, seen, quiet := time.Now().Add(-time.Second), map[string]bool{}, time.Now()
 	for last := false; !last; {
 		select {
@@ -156,14 +157,13 @@ func (u *upgrade) watchStart(done <-chan struct{}) {
 			last = true
 		case <-time.After(upgradePoll / 10):
 		}
-		up := u.working()
 		var open []string
 		for _, role := range u.c.upRoles(false) {
 			if seen[role] {
 				continue
 			}
-			switch {
-			case slices.Contains(up, role):
+			switch _, err := isUp(role, began); {
+			case err == nil:
 				say("  %s runs.", role)
 			case u.c.launchDied(role, began) != "": // `up` says why, when it ends
 				say("  %s did not start.", role)
