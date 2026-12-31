@@ -177,10 +177,10 @@ checks:
     text: on GitLab the request also changes what Assay wrote in the job file, keeps the project's own lines there and leaves a file alone where both changed the same line; an account of the issue or intake desk that may not open a merge request is named before the question. `--back` takes these changes out again, keeps what the project changed since, and names the lines where both changed the same one
   - id: U12
     class: host
-    run: go -C tools/desk test ./cmd/cellctl/ -run 'TestUpgradeClearsADeskThatEnded|TestUpgradeEndsNoProgramThatLives|TestUpgradeWithoutGitHubAfterTheLook' -count=1 -v
+    run: go -C tools/desk test ./cmd/cellctl/ -run 'TestUpgradeClearsADeskThatEnded|TestUpgradeNamesWhatItEnds|TestUpgradeEndsNoProgramThatLives|TestUpgradeWaitsForAProgramThatLives|TestUpgradeClosesTheDesksOfAK8sCell|TestK8sDeskFinishesBeforeItIsClosed|TestUpgradeWithoutGitHubAfterTheLook' -count=1 -v
     expect:
       - {kind: stdout, op: contains, value: '--- PASS'}
-    text: a desk whose window, program or terminal server is gone is named before the question and cleared after the yes, on the way back too, and also when it ends in the middle; a program that still runs is never ended, and what cannot be told stops the upgrade before the question; when github.com stops answering in the middle, one sentence says so
+    text: a desk whose window, program or terminal server is gone is named before the question and cleared after the yes, on the way back too, and also when it ends in the middle; a program that it left running is named with its pid before the question and ended only by that yes, one that shows up later is waited for and named with the command that ends it sooner, one that something else may use is never ended, and what cannot be told stops the upgrade before the question; the desks of a k8s cell finish their work and close before the tools change, with tmux, Herdr or Orca; when github.com stops answering in the middle, one sentence says so
   - id: U7
     class: host
     run: go -C tools/desk test ./cmd/deskinstall/ -run 'TestStage|TestPinnedUpgrade' -count=1 -v
@@ -251,7 +251,7 @@ facts:
 - **The request** that the person is sent to is of the same project, goes to main and has the commit that was pushed as its head. This is looked at while it waits and after the merge; anything else ends the run with one sentence.
 - **It opens ready to merge**, without the hold that waits for a reviewer: the person who typed the command looks at it and merges it, and its first lines say that no reviewer has seen it. The two guards on ready requests name that one function as an exception.
 - **Settings**: the upgrade notes each line that it changes and the one that was there. `--back` takes back those lines where they are still as written, and names the others.
-- **A desk that ended by itself** leaves a record that says it works. The upgrade finds these with the inventory of `up --plan`, and clears them with the code of `up --apply` after the one yes. A process that lives is never ended.
+- **A desk that ended by itself** leaves a record that says it works. The upgrade finds these with the inventory of `up --plan`, and clears them with the code of `up --apply` after the one yes. A program that such a desk left running is named before the question, with its pid and since when it runs, and the yes ends it. One that shows up after the yes is waited for like running work, with one line that names it and the `kill` that ends it sooner. One that something else may use is never ended. The same holds for `--back`.
 - **Other cells** share the tools. While one of them runs, or it cannot be told, the tools are not exchanged; the person stops it himself.
 - Off a terminal, and for an agent, there is only `--plan`.
 

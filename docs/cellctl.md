@@ -1212,6 +1212,10 @@ therefore usually ends at `--timeout` with `partial`/`role-busy`. That is the sa
 never reads a busy harness as idle. Check the role yourself and finish with `drain <cell> <role>
 --now`.
 
+**A k8s cell** keeps no lease for its desks, so these verbs read which desk runs from the process list, by
+the cell marker each desk carries. The helpers are then the processes that a desk started in its first 30
+seconds; any later one counts as work.
+
 **Every state change needs a terminal** on stdin and stdout. Off a terminal, each of these verbs is
 refused `not-interactive` and changes nothing, and `--plan` prints what would be done. A transition
 request recorded in a file under the cell is a request, never authority. Only `pause`, a timed
@@ -2780,9 +2784,18 @@ command goes on from there. If you close the request instead of merging it, the 
 A desk that ended by itself is no obstacle: its window was closed, Claude quit in it, the terminal program
 or the pod is gone. The command names it before the question and, after your yes, clears what it left behind,
 as `cellctl up --apply` does, before it closes the others and before it starts them again. Its worktrees and
-branches stay. It never ends a program that may still work: where such a desk left one running, or where it
-cannot be told, it stops before the question with the one command that settles it. While the desks start, it
-names each one that runs and each one that failed.
+branches stay. A program that such a desk left running may be a push or a long test run. The question names
+each one, with its pid and since when it runs, and your yes ends it; to let it finish, answer no and come
+back later. One that shows up after your yes is not ended: the command waits for it as for running work, and
+one line names it and the `kill` that ends it sooner. One that something else may use is never ended, and
+found before the question it stops the command there. Where it cannot be told whether a desk still works,
+the command also stops there, with what settles it. All of this holds for `--back` too. While the desks
+start, it names each one that runs and each one that failed. A failed one can be read in its window, and the
+last lines say how to open it.
+
+The desks open where they were: in tmux, Herdr or Orca. With Herdr the workspace of the cell closes on the
+way, so type the command in another window. An Orca that cannot close its terminals from the command line
+leaves that to you: the command names the desks that still run and waits for some minutes.
 
 `cellctl upgrade --back` returns to the version before: tools, plugin, settings, and, through a second
 request, the repository. Of the settings it takes back the lines that the upgrade wrote; one that somebody
