@@ -61,7 +61,7 @@ func TestHookClearsFalseAlarms(t *testing.T) {
 			continue // needs a mint on disk: TestHookConfirmsMint
 		}
 		n++
-		cmd = strings.NewReplacer("/home/op", home, "/work/repo", wt).Replace(cmd)
+		cmd = strings.NewReplacer("/h/op", home, "/work/repo", wt).Replace(cmd)
 		v, err := ambientRun(t, wt, "Bash", ambientBash(cmd))
 		if err != nil || v.Block && (v.Rule == ruleForgeCredential || v.Rule == ruleGhFilter) {
 			t.Errorf("%s: still refused by %s (err %v):\n%s", class, v.Rule, err, cmd)

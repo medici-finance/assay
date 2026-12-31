@@ -97,7 +97,9 @@ func TestEveryRosterReadingMainDeclaresClassAndEchoes(t *testing.T) {
 				"ClassWrite-by-omission is the failure this guards against: the class was never chosen, "+
 				"only defaulted. Call deskkit.SetToolClass(deskkit.ClassForTool(<ciEligible>)).", name)
 		}
-		if !strings.Contains(src, "EchoEffectiveConfig(") {
+		// EchoEffectiveConfigUnsurfaced prints the same block in full, for a hook whose
+		// stderr nobody sees on success.
+		if !strings.Contains(src, "EchoEffectiveConfig(") && !strings.Contains(src, "EchoEffectiveConfigUnsurfaced(") {
 			t.Errorf("cmd/%s reads the roster but its main does not echo the effective config (P3). "+
 				"A control surface that lives in settings rather than in a diff is visible only at "+
 				"RUN time — without the echo a NARROWING is invisible.", name)

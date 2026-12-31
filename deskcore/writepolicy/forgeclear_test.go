@@ -28,14 +28,14 @@ func forgeCorpus(t testing.TB, name string) (shapes, classes []string) {
 	return shapes, classes
 }
 
-var forgeTestLex = LexicalContext{Platform: POSIX, Cwd: "/work/repo", Home: "/home/op", Env: map[string]string{}}
+var forgeTestLex = LexicalContext{Platform: POSIX, Cwd: "/work/repo", Home: "/h/op", Env: map[string]string{}}
 
 // forgeAnswers observes needs as an ordinary machine would: every path is where it is
 // written, nothing shadows a module, every mint and token file is good.
 func forgeAnswers(n ForgeNeeds) ForgeObservation {
 	o := ForgeObservation{Resolved: map[string]string{}, Globs: map[string][]string{}, Absent: map[string]bool{},
 		Mints: map[ForgeMint]bool{}, TokenFiles: map[string]bool{}, GhHost: true, Repos: map[string]bool{},
-		Walked: map[string]ForgeWalked{}, GitTops: map[string]string{}, TokenDirs: []string{"/home/op/.config/assay"}}
+		Walked: map[string]ForgeWalked{}, GitTops: map[string]string{}, TokenDirs: []string{"/h/op/.config/assay"}}
 	for _, w := range n.Walks {
 		o.Walked[w.Path] = ForgeWalked{Whole: true}
 	}

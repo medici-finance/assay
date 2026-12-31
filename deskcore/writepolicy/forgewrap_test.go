@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-const forgeRoute = "export GH_TOKEN=\"$(cat /home/op/.config/assay/worker-token-1)\"\n"
+const forgeRoute = "export GH_TOKEN=\"$(cat /h/op/.config/assay/worker-token-1)\"\n"
 
 // forgeWraps put a call inside the shapes that clear: beside them, as their data, in
 // their substitutions and bodies, and after the App token route.

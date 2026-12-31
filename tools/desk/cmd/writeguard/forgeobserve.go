@@ -250,27 +250,27 @@ func globLinks(pattern string) ([]string, bool) {
 // login stored it goes to that login's host instead. Only the host names of gh's login
 // file are looked at: the lines that start at the margin.
 func ghDefaultsToGitHub() bool {
-	dir := os.Getenv("GH_CONFIG_DIR")
-	if dir == "" {
-		if x := os.Getenv("XDG_CONFIG_HOME"); x != "" {
-			dir = filepath.Join(x, "gh")
-		} else if home, err := os.UserHomeDir(); err == nil {
-			dir = filepath.Join(home, ".config", "gh")
-		} else {
-			return false
-		}
+	hosts := ""
+	if d := os.Getenv("GH_CONFIG_DIR"); d != "" {
+		hosts = filepath.Join(d, "hosts.yml")
+	} else if x := os.Getenv("XDG_CONFIG_HOME"); x != "" {
+		hosts = filepath.Join(x, "gh/hosts.yml")
+	} else if home, err := os.UserHomeDir(); err == nil {
+		hosts = filepath.Join(home, ".config/gh/hosts.yml")
+	} else {
+		return false
 	}
-	b, err := os.ReadFile(filepath.Join(dir, "hosts.yml"))
+	b, err := os.ReadFile(hosts)
 	if err != nil {
 		return os.IsNotExist(err)
 	}
-	var hosts []string
+	var names []string
 	for l := range strings.Lines(string(b)) {
 		if name, _, ok := strings.Cut(l, ":"); ok && l[0] != ' ' && l[0] != '\t' && l[0] != '#' {
-			hosts = append(hosts, strings.Trim(name, `"'`))
+			names = append(names, strings.Trim(name, `"'`))
 		}
 	}
-	return len(hosts) != 1 || hosts[0] == "github.com"
+	return len(names) != 1 || names[0] == "github.com"
 }
 
 var remoteURLRe = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`(?im)^\s*(?:push)?url\s*=\s*"?(\S+)`) })

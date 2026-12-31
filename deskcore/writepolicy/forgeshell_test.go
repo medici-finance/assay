@@ -127,7 +127,7 @@ func TestForgeClearedInRealShells(t *testing.T) {
 			}
 		}
 		for _, s := range shapes {
-			s = strings.NewReplacer("/home/op", filepath.Join(b.dir, "home"), "/work/repo", filepath.Join(b.dir, "repo"), "/tmp/", b.dir+"/tmp-").Replace(s)
+			s = strings.NewReplacer("/h/op", filepath.Join(b.dir, "home"), "/work/repo", filepath.Join(b.dir, "repo"), "/tmp/", b.dir+"/tmp-").Replace(s)
 			need, ok := b.clears(s)
 			if !ok || mint == "fails" && len(need.Mints) > 0 {
 				continue // the adapter would not have confirmed this mint
