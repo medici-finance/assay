@@ -55,10 +55,10 @@ func TestProjectionCostProbe(t *testing.T) {
 			return 200, `[]`
 		}
 		if req.Method == "GET" && strings.HasSuffix(req.URL.Path, "/issues") {
-			if !strings.Contains(req.URL.Path, "/tracker/") || req.URL.Query().Get("page") != "1" {
+			if !strings.Contains(req.URL.Path, "/tracker/") {
 				return 200, `[]`
 			}
-			b, e := json.Marshal(rows)
+			b, e := json.Marshal(onPage(rows, req.URL.Query()))
 			if e != nil {
 				t.Fatal(e)
 			}

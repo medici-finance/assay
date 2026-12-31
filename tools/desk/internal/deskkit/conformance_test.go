@@ -109,29 +109,31 @@ func platformContract(t *testing.T, backend, name string) {
 			t.Fatalf("unbounded pipeline fallback: %d", len(requests()))
 		}
 	case "x_next_page":
-		// Both pagination signals must preserve the same two-item result. Short pages carry
-		// the continuation header so stopping by page length loses the second item.
+		// Both pagination signals must preserve the same two-item result. The first page is cut
+		// off after one item and carries the continuation header, so stopping by page length loses
+		// the second item.
 		seen := 0
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			seen++
 			w.Header().Set("Content-Type", "application/json")
-			page := r.URL.Query().Get("page")
-			if page != "2" {
+			ids := []int{2, 1}
+			if seen == 1 {
+				ids = ids[:1]
 				if backend == "gitlab" {
 					w.Header().Set("X-Next-Page", "2")
 				} else {
 					w.Header().Set("Link", fmt.Sprintf("<http://%s%s?state=open&per_page=100&page=2>; rel=\"next\"", r.Host, r.URL.Path))
 				}
 			}
-			n := 1
-			if page == "2" {
-				n = 2
+			var rows []any
+			for _, n := range ids {
+				if backend == "gitlab" {
+					rows = append(rows, glIssue(map[string]any{"id": n, "iid": n, "title": "example"}))
+				} else {
+					rows = append(rows, map[string]any{"number": n, "title": "example", "user": map[string]any{"id": 1, "login": "example"}})
+				}
 			}
-			if backend == "gitlab" {
-				json.NewEncoder(w).Encode([]any{glIssue(map[string]any{"id": n, "iid": n, "title": "example"})})
-			} else {
-				json.NewEncoder(w).Encode([]any{map[string]any{"number": n, "title": "example", "user": map[string]any{"id": 1, "login": "example"}}})
-			}
+			json.NewEncoder(w).Encode(rows)
 		}))
 		defer srv.Close()
 		if backend == "github" {
@@ -143,8 +145,7 @@ func platformContract(t *testing.T, backend, name string) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		// Neither page names a cursor, so a second pass over both checks that nothing left in between.
-		if len(items) != 2 || seen != 4 {
+		if len(items) != 2 || seen != 2 {
 			t.Fatalf("pagination lost or duplicated data: len=%d requests=%d", len(items), seen)
 		}
 	case "nested_subgroup":

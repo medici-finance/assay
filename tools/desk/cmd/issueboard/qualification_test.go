@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"fmt"
 	"net/http"
+	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -20,6 +22,13 @@ type qualificationForge struct {
 
 func (f *qualificationForge) ListOpenIssues(fr deskkit.ForgeRepo) ([]deskkit.IssueSummary, error) {
 	return f.gh.ListOpenIssues(fr)
+}
+
+// onPage is the part of a list that a request asks for.
+func onPage[T any](list []T, q url.Values) []T {
+	page, _ := strconv.Atoi(q.Get("page"))
+	per, _ := strconv.Atoi(q.Get("per_page"))
+	return list[min((page-1)*per, len(list)):min(page*per, len(list))]
 }
 
 func TestQualificationProbe(t *testing.T) {
@@ -45,11 +54,7 @@ func TestQualificationProbe(t *testing.T) {
 		for i := 1; i <= q.Size; i++ {
 			rows = append(rows, fmt.Sprintf(`{"number":%d,"title":"fixture","state":"open","user":{"login":"shared-agent","id":2002},"labels":[]}`, i))
 		}
-		// Explicit terminal pagination: page 2 is empty, including cap-sized cohorts.
-		if req.URL.Query().Get("page") != "1" {
-			return 200, "[]"
-		}
-		return 200, "[" + strings.Join(rows, ",") + "]"
+		return 200, "[" + strings.Join(onPage(rows, req.URL.Query()), ",") + "]"
 	}}
 	gh := &deskkit.GitHubForge{Token: "local-fixture", BaseURL: "https://fixture.invalid", Client: &http.Client{Transport: transport}}
 	previous := forgeFor

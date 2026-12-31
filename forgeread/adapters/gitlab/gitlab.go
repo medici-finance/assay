@@ -57,18 +57,18 @@ func stamp(t *time.Time) string {
 }
 
 // OpenIssues walks the project's open issues to exhaustion on the provider's own end-of-walk
-// signal (X-Next-Page), never on a short page. It goes by page number and a walk of more than one page
-// is checked, so an issue closed during the walk hides no other (adapters.WalkOpen): keyset pagination
-// would need no check, but a GitLab that does not have it for issues answers it with an error. GitLab
+// signal (X-Next-Page), never on a short page. It goes by page number and its pages overlap, so an issue
+// closed during the walk hides no other (adapters.WalkOpen): keyset pagination would need no overlap,
+// but a GitLab that does not have it for issues answers it with an error. GitLab
 // numbers issues and merge requests in separate sequences served by separate routes, so nothing is
 // filtered by kind. The author login stays the bare username, the rendering the desk's trust-events
 // reader also produces.
 func (a *Adapter) OpenIssues(ctx context.Context, repo string) ([]forgeread.Issue, error) {
 	rows, err := adapters.WalkOpen(repo, MaxPages, PerPage, func(is *wireIssue) int { return int(is.IID) },
-		func(page int, _ string) (adapters.OpenPage[*wireIssue], error) {
+		func(page, size int, _ string) (adapters.OpenPage[*wireIssue], error) {
 			q := url.Values{}
 			q.Set("state", "opened")
-			q.Set("per_page", strconv.Itoa(PerPage))
+			q.Set("per_page", strconv.Itoa(size))
 			q.Set("page", strconv.Itoa(page))
 			pg, err := a.access.GetPage(ctx, repo, "issues", q)
 			if err != nil {

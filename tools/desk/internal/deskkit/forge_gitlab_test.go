@@ -2,6 +2,7 @@ package deskkit
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -169,9 +170,8 @@ type glServer struct {
 	// GitLab's continuation signal (it uses headers, not Link relations).
 	notePages bool
 	// issuePages drives the project-issues LIST route's pagination (ListOpenIssues): 0 serves
-	// the single canned issueList, N>0 serves N one-issue pages chained by X-Next-Page, and a
-	// NEGATIVE value serves an ENDLESS chain that never stops advertising a next page — the
-	// runaway a page ceiling exists to bound.
+	// the single canned issueList, and a NEGATIVE value serves an ENDLESS list that never stops
+	// advertising a next page — the runaway a page ceiling exists to bound.
 	issuePages int
 	// protectedBranches / protectedTags are the protected-branches and protected-tags LIST
 	// payloads (op 40's two list kinds). protectedBranchPages, when N>0, serves N one-entry
@@ -287,6 +287,11 @@ func glPagedChain(w http.ResponseWriter, page string, pages int) int {
 	return n
 }
 
+// glPageAsked is the page that a request asks for, and how many entries one has: 20 where it does not say.
+func glPageAsked(r *http.Request) (page, per int) {
+	return max(queryInt(r.URL.Query(), "page"), 1), cmp.Or(queryInt(r.URL.Query(), "per_page"), 20)
+}
+
 func (s *glServer) handler(w http.ResponseWriter, r *http.Request) {
 	body, _ := readAllCompact(r)
 	path := r.URL.EscapedPath()
@@ -323,18 +328,15 @@ func (s *glServer) handler(w http.ResponseWriter, r *http.Request) {
 		}
 		enc(nonNilList(s.mrCommits))
 	case r.Method == http.MethodGet && lIssueRoot.MatchString(path) && s.issueTotal > 0:
-		n := 1
-		if page != "" {
-			_, _ = fmt.Sscanf(page, "%d", &n)
-		}
+		n, per := glPageAsked(r)
 		var out []map[string]any
-		for i := (n-1)*100 + 1; i <= n*100 && i <= s.issueTotal; i++ {
+		for i := (n-1)*per + 1; i <= n*per && i <= s.issueTotal; i++ {
 			out = append(out, glIssue(map[string]any{"id": 5000 + i, "iid": i,
 				"title": fmt.Sprintf("issue %d", i), "state": "opened",
 				"created_at": "2026-09-01T09:00:00Z", "labels": []string{"area:x"}}))
 		}
 		w.Header().Set("X-Next-Page", "") // as GitLab says it on the last page
-		if n*100 < s.issueTotal {
+		if n*per < s.issueTotal {
 			w.Header().Set("X-Next-Page", fmt.Sprintf("%d", n+1))
 		}
 		enc(nonNilList(out))
@@ -528,18 +530,14 @@ func (s *glServer) handler(w http.ResponseWriter, r *http.Request) {
 		}
 		enc(s.issue)
 	case r.Method == http.MethodGet && lIssueRoot.MatchString(path):
-		if s.issuePages != 0 {
-			n := 1
-			if page != "" {
-				_, _ = fmt.Sscanf(page, "%d", &n)
+		if s.issuePages < 0 {
+			n, per := glPageAsked(r)
+			w.Header().Set("X-Next-Page", fmt.Sprintf("%d", n+1))
+			var out []map[string]any
+			for i := (n-1)*per + 1; i <= n*per; i++ {
+				out = append(out, glIssue(map[string]any{"id": 1000 + i, "iid": 100 + i, "created_at": "2026-09-01T09:00:00Z"}))
 			}
-			if s.issuePages < 0 || n < s.issuePages {
-				w.Header().Set("X-Next-Page", fmt.Sprintf("%d", n+1))
-			}
-			enc([]map[string]any{glIssue(map[string]any{
-				"id": 1000 + n, "iid": 100 + n,
-				"title": fmt.Sprintf("issue on page %d", n), "created_at": "2026-09-01T09:00:00Z",
-			})})
+			enc(out)
 			return
 		}
 		enc(s.issueList)
@@ -3692,19 +3690,19 @@ func TestForgeGitlabChangedFileCount(t *testing.T) {
 // it would retire placeholders for issues that are still open.
 func TestForgeGitlabListOpenIssuesPaginates(t *testing.T) {
 	s := newGLServer(t)
-	s.issuePages = 3 // three one-issue pages, chained by X-Next-Page
+	s.issueTotal = 250 // three pages, chained by X-Next-Page
 
 	got, err := s.forge().ListOpenIssues(glRepo)
 	if err != nil {
 		t.Fatalf("ListOpenIssues: %v", err)
 	}
-	if len(got) != 3 {
-		t.Fatalf("ListOpenIssues walked %d issues, want 3 — the walk must follow X-Next-Page to "+
-			"exhaustion, not stop at the first page: %+v", len(got), got)
+	if len(got) != 250 {
+		t.Fatalf("ListOpenIssues walked %d issues, want 250 — the walk must follow X-Next-Page to "+
+			"exhaustion, not stop at the first page", len(got))
 	}
-	for i, want := range []int{101, 102, 103} {
-		if got[i].Number != want {
-			t.Errorf("issue[%d].Number = %d, want %d (IID, in page order)", i, got[i].Number, want)
+	for i := range got {
+		if got[i].Number != i+1 {
+			t.Errorf("issue[%d].Number = %d, want %d (IID, in page order)", i, got[i].Number, i+1)
 		}
 	}
 	// The state filter is what makes this an OPEN-issue read; without it GitLab serves closed
@@ -3745,9 +3743,10 @@ func TestForgeGitlabListOpenIssuesCeilingRefuses(t *testing.T) {
 	if !strings.Contains(err.Error(), "could-not-check") {
 		t.Errorf("refusal text must name itself could-not-check, got %q", err.Error())
 	}
-	// The walk is BOUNDED: it stops at the ceiling instead of spinning forever.
-	if n := len(s.requests); n != gitlabMaxIssuePage {
-		t.Errorf("walk issued %d requests, want exactly the %d-page ceiling", n, gitlabMaxIssuePage)
+	// The walk is BOUNDED: it stops at the ceiling instead of spinning forever. Its pages overlap, so
+	// they are a few more than the ceiling.
+	if n := len(s.requests); n < gitlabMaxIssuePage || n > gitlabMaxIssuePage*5/4 {
+		t.Errorf("walk issued %d requests, want about the %d-page ceiling", n, gitlabMaxIssuePage)
 	}
 }
 

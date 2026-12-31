@@ -60,8 +60,11 @@ func loadParity(t *testing.T) (map[string]map[string]parityObserved, map[string]
 	return obs, map[string]parityExpect{"github": exp.GitHub, "gitlab": exp.GitLab}, exp.Repos
 }
 
+// parityServer serves the pages of a repository as one list. Its first answer is cut off where the
+// first page ends, with the word that more follows.
 func parityServer(t *testing.T, provider string, repos map[string]parityObserved) *httptest.Server {
 	t.Helper()
+	cut := map[string]bool{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var slug string
 		if provider == "github" {
@@ -81,14 +84,34 @@ func parityServer(t *testing.T, provider string, repos map[string]parityObserved
 			return
 		}
 		page, _ := strconv.Atoi(r.URL.Query().Get("page"))
-		body, more := json.RawMessage("[]"), o.Endless
-		if !o.Endless {
-			if page < 1 || page > len(o.Pages) {
-				http.Error(w, "unexpected page", http.StatusBadRequest)
-				return
-			}
-			body, more = o.Pages[page-1], page < len(o.Pages)
+		per, _ := strconv.Atoi(r.URL.Query().Get("per_page"))
+		if page < 1 || per < 1 {
+			http.Error(w, "unexpected page", http.StatusBadRequest)
+			return
 		}
+		all, first := []json.RawMessage{}, 0
+		for i, raw := range o.Pages {
+			var rows []json.RawMessage
+			if err := json.Unmarshal(raw, &rows); err != nil {
+				t.Error(err)
+			}
+			if all = append(all, rows...); i == 0 {
+				first = len(all)
+			}
+		}
+		from, to := min((page-1)*per, len(all)), min(page*per, len(all))
+		if !cut[slug] {
+			to, cut[slug] = min(to, first), true
+		}
+		rows := all[from:to]
+		for n := (page - 1) * per; o.Endless && n < page*per; n++ {
+			rows = append(rows, json.RawMessage(fmt.Sprintf(`{"number":%d,"iid":%[1]d}`, 1_000_000-n)))
+		}
+		body, err := json.Marshal(rows)
+		if err != nil {
+			t.Error(err)
+		}
+		more := o.Endless || to < len(all)
 		w.Header().Set("Content-Type", "application/json")
 		if more {
 			if provider == "github" {
