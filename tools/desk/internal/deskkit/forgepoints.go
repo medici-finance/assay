@@ -19,7 +19,7 @@ var ghPointQueries = [...]string{
 	verifierIssueBatchQuery, verifierHistoryBatchQuery, verifierLabelsBatchQuery,
 	issueCommentBatchQuery,
 	pendingChangeBatchQuery, pendingFilesBatchQuery,
-	branchFilesQuery,
+	branchFilesQuery, labelledIssuesQuery,
 }
 
 func ghPointQuery(query string) string {

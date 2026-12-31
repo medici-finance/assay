@@ -2,45 +2,34 @@ package deskkit
 
 import (
 	"cmp"
-	"context"
+	"fmt"
+	"net/http"
 	"slices"
 	"strings"
-	"sync"
-
-	"github.com/medici-finance/assay/forgeread"
-	"github.com/medici-finance/assay/forgeread/adapters"
-	ghissues "github.com/medici-finance/assay/forgeread/adapters/github"
 )
 
 // openissueslabelled.go — the open issues that carry one of a few labels.
 //
 // ListOpenIssues reads every open issue and change of a repository, a hundred to a page and one
 // page after the other. A caller that wants the few that carry a label pays for all of them. This
-// read asks the forge for each label instead, once the listing turns out to be long.
+// read asks GitHub for the issues that carry any of the labels, in one list: an issue whose label
+// is changed from one of them to another meanwhile stays in it.
 
 type labelledIssueLister interface {
 	openIssuesLabelled(ForgeRepo, []string) ([]IssueSummary, error)
 }
 
-// plainListingPages is how many pages of the whole listing are read before the labels are asked
-// for one by one: a repository with a short listing costs what it did.
-const plainListingPages = 3
-
 // OpenIssuesLabelled is what ListOpenIssues gives, without the issues that carry none of labels
 // (names compare without case and surrounding space). It looks only through our own wrappers, as
-// CanBatchItems does; any other forge reads ListOpenIssues. An error is about the whole listing.
+// CanBatchItems does; any other forge reads ListOpenIssues, and so does GitHub when the shorter
+// list is not proven whole. An error is about the whole listing.
 //
-// The labels of a long listing are read apart, so an issue whose label is changed from one to
-// another meanwhile can be in none of the answers. A caller to whom an absence matters checks it.
+// Author is left empty for an account that is gone, for which ListOpenIssues names a stand-in.
 func OpenIssuesLabelled(f Forge, repo ForgeRepo, labels []string) ([]IssueSummary, error) {
 	if CanBatchItems(f) {
 		return f.(labelledIssueLister).openIssuesLabelled(repo, labels)
 	}
-	all, err := f.ListOpenIssues(repo)
-	if err != nil {
-		return nil, err
-	}
-	return issuesLabelled(all, labels), nil
+	return plainIssuesLabelled(f, repo, labels)
 }
 
 func (o *outboundForge) openIssuesLabelled(repo ForgeRepo, labels []string) ([]IssueSummary, error) {
@@ -51,11 +40,23 @@ func (r *readOnlyForge) openIssuesLabelled(repo ForgeRepo, labels []string) ([]I
 	return OpenIssuesLabelled(r.inner, repo, labels)
 }
 
+func plainIssuesLabelled(f Forge, repo ForgeRepo, labels []string) ([]IssueSummary, error) {
+	all, err := f.ListOpenIssues(repo)
+	if err != nil {
+		return nil, err
+	}
+	return issuesLabelled(all, labels), nil
+}
+
+func sameLabel(x, y string) bool {
+	return strings.EqualFold(strings.TrimSpace(x), strings.TrimSpace(y))
+}
+
 func issuesLabelled(all []IssueSummary, labels []string) []IssueSummary {
 	out := []IssueSummary{}
 	for _, is := range all {
 		if slices.ContainsFunc(is.Labels, func(have string) bool {
-			return slices.ContainsFunc(labels, func(want string) bool { return strings.EqualFold(strings.TrimSpace(have), want) })
+			return slices.ContainsFunc(labels, func(want string) bool { return sameLabel(have, want) })
 		}) {
 			out = append(out, is)
 		}
@@ -63,93 +64,201 @@ func issuesLabelled(all []IssueSummary, labels []string) []IssueSummary {
 	return out
 }
 
-func (g *GitHubForge) openIssuesLabelled(repo ForgeRepo, labels []string) ([]IssueSummary, error) {
-	a := ghissues.New(g.sharedAccess(), sharedIssueSkip)
-	var all []forgeread.Issue
-	// walk reads the pages from first to last into all, and says whether the listing ended.
-	walk := func(first, last int) (bool, error) {
-		for page := first; page <= last; page++ {
-			pg, err := a.OpenIssuesPage(context.Background(), repo.Slug(), "", page)
-			if err != nil {
-				return false, err
-			}
-			all = append(all, pg.Issues...)
-			if !pg.More {
-				return true, nil
-			}
-		}
-		return false, nil
+const (
+	labelledSlots = 8 // the most spellings of labels that one query asks for
+	labelledWalks = 3 // how often a list that changed while it was read is read again before the plain one
+)
+
+// labelledIssuesQuery is one fixed text with a slot for the count of every label. names are the
+// labels of the repository, asked for with the first page.
+var labelledIssuesQuery = func() string {
+	var vars, counts strings.Builder
+	for i := range labelledSlots {
+		fmt.Fprintf(&vars, ",$l%d:String!,$use%d:Boolean!", i, i)
+		fmt.Fprintf(&counts, "c%d:issues(states:OPEN,labels:[$l%d])@include(if:$use%d){totalCount} ", i, i, i)
 	}
-	done, err := walk(1, plainListingPages)
-	if err == nil && !done {
-		// A comma would make the forge ask for several labels at once.
-		if !slices.ContainsFunc(labels, func(l string) bool { return l == "" || strings.Contains(l, ",") }) {
-			some, filtered, err := g.issuesByLabel(a, repo, labels)
-			if err != nil || filtered {
-				out, err := sharedIssuesToSummaries(some, err)
-				if err != nil {
-					return nil, err
-				}
-				return issuesLabelled(out, labels), nil
-			}
-		}
-		if done, err = walk(plainListingPages+1, ghissues.MaxPages); err == nil && !done {
-			err = &adapters.TruncatedError{Repo: repo.Slug(), Pages: ghissues.MaxPages, PageSize: ghissues.PerPage}
-		}
-	}
-	out, err := sharedIssuesToSummaries(all, err)
-	if err != nil {
-		return nil, err
-	}
-	return issuesLabelled(out, labels), nil
+	return `query($owner:String!,$name:String!,$labels:[String!],$after:String,$names:String,$opening:Boolean!` + vars.String() +
+		`){repository(owner:$owner,name:$name){names:labels(first:100,after:$names)@include(if:$opening){pageInfo{hasNextPage endCursor} nodes{name}} ` + counts.String() +
+		`issues(states:OPEN,labels:$labels,first:100,after:$after,orderBy:{field:CREATED_AT,direction:DESC}){totalCount pageInfo{hasNextPage endCursor} nodes{number title url createdAt updatedAt labels(first:100){` + itemPage + ` nodes{name}} author{` + itemActor + `}}}}}`
+}()
+
+type gqlCursorPage struct {
+	HasNextPage *bool
+	EndCursor   string
 }
 
-// issuesByLabel walks the listing of every label at the same time. filtered is false when the
-// forge answered with issues that do not carry the label: its answer is then of no use.
-func (g *GitHubForge) issuesByLabel(a *ghissues.Adapter, repo ForgeRepo, labels []string) (out []forgeread.Issue, filtered bool, err error) {
-	type listing struct {
-		issues     []forgeread.Issue
-		unfiltered bool
-		err        error
-	}
-	got := make([]listing, len(labels))
-	var wg sync.WaitGroup
-	for i, label := range labels {
-		wg.Go(func() {
-			for page := 1; ; page++ {
-				if page > ghissues.MaxPages {
-					got[i].err = &adapters.TruncatedError{Repo: repo.Slug(), Pages: ghissues.MaxPages, PageSize: ghissues.PerPage}
-					return
-				}
-				pg, err := a.OpenIssuesPage(context.Background(), repo.Slug(), label, page)
-				got[i].issues = append(got[i].issues, pg.Issues...)
-				got[i].unfiltered, got[i].err = pg.Unfiltered, err
-				if err != nil || pg.Unfiltered || !pg.More {
-					return
-				}
+// labelledPage is one answer to labelledIssuesQuery.
+type labelledPage struct {
+	total    int
+	counts   []int // by label, on the opening page
+	issues   []IssueSummary
+	next     string
+	names    []string
+	nameNext string
+}
+
+func (g *GitHubForge) openIssuesLabelled(repo ForgeRepo, labels []string) ([]IssueSummary, error) {
+	if g.onlyRepo == "" || strings.EqualFold(g.onlyRepo, repo.Slug()) {
+		for range labelledWalks {
+			out, whole, again := g.walkLabelled(repo, labels)
+			if whole {
+				return issuesLabelled(out, labels), nil
 			}
-		})
-	}
-	wg.Wait()
-	seen := map[int]bool{}
-	for _, l := range got {
-		if l.unfiltered {
-			return nil, false, nil
+			if !again {
+				break
+			}
 		}
-		err = cmp.Or(err, l.err)
-		for _, is := range l.issues {
+	}
+	return plainIssuesLabelled(g, repo, labels)
+}
+
+// walkLabelled reads the list once. whole is false when the answers do not prove that the list
+// holds every issue that carries one of labels; again says that another walk may.
+//
+// The proof does not rest on how the forge reads the filter: every spelling that the repository
+// has of a label is asked for by name, and a list of the issues that carry any of the labels is no
+// shorter than that of one label and no longer than all of them together.
+func (g *GitHubForge) walkLabelled(repo ForgeRepo, labels []string) (out []IssueSummary, whole, again bool) {
+	asked := slices.Clone(labels)
+	var page labelledPage
+	for names := ""; ; {
+		known := len(asked)
+		var ok bool
+		if page, ok = g.labelledPage(repo, asked, "", names, true); !ok {
+			return nil, false, false
+		}
+		for _, have := range page.names {
+			if !slices.Contains(asked, have) && slices.ContainsFunc(labels, func(want string) bool { return sameLabel(have, want) }) {
+				asked = append(asked, have)
+			}
+		}
+		if page.nameNext == "" && len(asked) == known {
+			break
+		}
+		names = cmp.Or(page.nameNext, names)
+	}
+	most, sum := 0, 0
+	for _, n := range page.counts {
+		most, sum = max(most, n), sum+n
+	}
+	if page.total < most || page.total > sum {
+		return nil, false, false
+	}
+	seen := map[int]bool{}
+	for total, pages := page.total, 1; ; pages++ {
+		for _, is := range page.issues {
 			if !seen[is.Number] {
 				seen[is.Number] = true
 				out = append(out, is)
 			}
 		}
+		if page.total != total {
+			return nil, false, true
+		}
+		if page.next == "" {
+			if len(out) != total {
+				return nil, false, true
+			}
+			break
+		}
+		if pages == forgeMaxIssuePages {
+			return nil, false, false
+		}
+		var ok bool
+		if page, ok = g.labelledPage(repo, asked, page.next, "", false); !ok {
+			return nil, false, false
+		}
 	}
-	if err != nil {
-		return nil, true, err
-	}
-	// The order of the whole listing: newest first.
-	slices.SortStableFunc(out, func(x, y forgeread.Issue) int {
+	out = slices.DeleteFunc(out, func(is IssueSummary) bool { return sharedIssueSkip(is.Title, is.Author.Login) })
+	// Issues of the same second stand as in the whole listing: the later number first.
+	slices.SortStableFunc(out, func(x, y IssueSummary) int {
 		return cmp.Or(cmp.Compare(y.CreatedAt, x.CreatedAt), cmp.Compare(y.Number, x.Number))
 	})
-	return out, true, nil
+	return out, true, false
+}
+
+// labelledPage sends one query. ok is false when any part of the answer is missing or in doubt.
+func (g *GitHubForge) labelledPage(repo ForgeRepo, asked []string, after, names string, opening bool) (page labelledPage, ok bool) {
+	if len(asked) == 0 || len(asked) > labelledSlots {
+		return page, false
+	}
+	cursor := func(s string) any {
+		if s == "" {
+			return nil
+		}
+		return s
+	}
+	vars := map[string]any{"owner": repo.Owner, "name": repo.Name, "labels": asked, "after": cursor(after), "names": cursor(names), "opening": opening}
+	for i := range labelledSlots {
+		l, use := "", opening && i < len(asked)
+		if use {
+			l = asked[i]
+		}
+		vars[fmt.Sprintf("l%d", i)], vars[fmt.Sprintf("use%d", i)] = l, use
+	}
+	type list struct {
+		TotalCount *int
+		PageInfo   gqlCursorPage
+		Nodes      []*struct {
+			Name, Title, URL, CreatedAt, UpdatedAt string
+			Number                                 int
+			Author                                 *gqlActor
+			Labels                                 *struct {
+				PageInfo gqlCursorPage
+				Nodes    []*struct{ Name string }
+			}
+		}
+	}
+	var wire struct {
+		Data   struct{ Repository map[string]*list }
+		Errors []any
+	}
+	if g.doJSON(http.MethodPost, "/graphql", map[string]any{"query": labelledIssuesQuery, "variables": vars}, &wire) != nil || len(wire.Errors) > 0 {
+		return page, false
+	}
+	next := func(l *list) (string, bool) {
+		switch {
+		case l == nil || l.PageInfo.HasNextPage == nil || l.Nodes == nil || slices.Contains(l.Nodes, nil):
+			return "", false
+		case !*l.PageInfo.HasNextPage:
+			return "", true
+		}
+		return l.PageInfo.EndCursor, l.PageInfo.EndCursor != ""
+	}
+	got := wire.Data.Repository["issues"]
+	if page.next, ok = next(got); !ok || got.TotalCount == nil {
+		return page, false
+	}
+	page.total = *got.TotalCount
+	for _, n := range got.Nodes {
+		if n.Number <= 0 || n.Labels == nil || n.Labels.Nodes == nil || n.Labels.PageInfo.HasNextPage == nil || *n.Labels.PageInfo.HasNextPage || slices.Contains(n.Labels.Nodes, nil) {
+			return page, false
+		}
+		is := IssueSummary{Number: n.Number, Title: n.Title, URL: n.URL, CreatedAt: n.CreatedAt, UpdatedAt: n.UpdatedAt, Labels: []string{}}
+		if n.Author != nil {
+			is.Author = Account{Login: n.Author.renderedLogin(), ID: n.Author.DatabaseID}
+		}
+		for _, l := range n.Labels.Nodes {
+			is.Labels = append(is.Labels, l.Name)
+		}
+		page.issues = append(page.issues, is)
+	}
+	if !opening {
+		return page, true
+	}
+	for i := range asked {
+		c := wire.Data.Repository[fmt.Sprintf("c%d", i)]
+		if c == nil || c.TotalCount == nil {
+			return page, false
+		}
+		page.counts = append(page.counts, *c.TotalCount)
+	}
+	labels := wire.Data.Repository["names"]
+	if page.nameNext, ok = next(labels); !ok {
+		return page, false
+	}
+	for _, n := range labels.Nodes {
+		page.names = append(page.names, n.Name)
+	}
+	return page, true
 }
