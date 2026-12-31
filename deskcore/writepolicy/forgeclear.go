@@ -801,12 +801,13 @@ func (c *forgeClearer) path(a farg) bool {
 		if a.glob && !forgeHasString(c.need.Globs, pattern) {
 			c.need.Globs = append(c.need.Globs, pattern)
 		}
+		if forgeHasString(c.need.Paths, full) {
+			continue // judged when it was first named
+		}
 		if forgeStorePath(full, c.stores) {
 			return false
 		}
-		if !forgeHasString(c.need.Paths, full) {
-			c.need.Paths = append(c.need.Paths, full)
-		}
+		c.need.Paths = append(c.need.Paths, full)
 	}
 	return len(c.need.Paths)+len(c.need.Globs) <= forgeMaxPaths
 }
