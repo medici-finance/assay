@@ -559,7 +559,13 @@ type FetchOpts struct {
 	Auth     transport.AuthMethod
 	Force    bool
 	Prune    bool
+	// Received, when set, is called once after a fetch that succeeded in full, with every
+	// value the remote advertised for RefSpecs, moved or already up to date.
+	Received func([]ReceivedRef)
 }
+
+// ReceivedRef is one advertised value: the local ref a refspec maps it to, and its object.
+type ReceivedRef struct{ Name, Object string }
 
 // Fetch fetches RefSpecs from URL into the repo, entirely in-process: no external git
 // binary is spawned for any scheme (a local-path or file:// URL is served by localTransport,
@@ -617,7 +623,11 @@ func (r *Repo) Fetch(opts FetchOpts) (err error) {
 	if ferr != nil && ferr != git.NoErrAlreadyUpToDate {
 		return fmt.Errorf("gitcore: fetch: %w", ferr)
 	}
-	return r.applyStaged(staged, opts.Prune)
+	received, err := r.applyStaged(staged, opts.Prune)
+	if err == nil && opts.Received != nil {
+		opts.Received(received)
+	}
+	return err
 }
 
 // PushOpts configures an in-process Push. Same shape and same containment guarantee
