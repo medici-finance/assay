@@ -1,2 +1,3 @@
 ### Fixed
-- The regression floor (`check-floor.sh`) no longer needs a machine that can start a sandbox. Its row for #1418 names a test of just that behavior; the sandboxed cases still run in `statusgen/runner`'s own suite.
+- The regression floor (`check-floor.sh`) can run without a sandbox on Linux and macOS. The row for #1418 checks what happens when the shell never starts a check. The runner suite still exercises the sandbox separately.
+- The runner now recognizes missing tools consistently on macOS and Linux.

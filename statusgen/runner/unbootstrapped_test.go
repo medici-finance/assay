@@ -6,8 +6,8 @@ import (
 	"github.com/medici-finance/assay/statusgen/fact"
 )
 
-// A tool that is not installed is no failed check, however the command hides it. TestAdversarial says the same of the contained lane; here no
-// sandbox is needed, so that the regression floor can ask it on every machine.
+// A missing tool prevents a check from running even when the shell hides the error.
+// TestAdversarial covers the contained lane separately.
 func TestMissingToolIsNoFailure(t *testing.T) {
 	rp := newRepo(t)
 	commit := rp.commit(map[string]string{"a": "a\n"})
@@ -23,6 +23,8 @@ func TestMissingToolIsNoFailure(t *testing.T) {
 		{"hidden by not", one("a", "host", "! no-such-tool"), fact.Unknown, BlockEnvironment},
 		{"in a pipe", one("a", "host", "no-such-tool | cat; echo PASS", ok), fact.Unknown, BlockEnvironment},
 		{"expects the not-found exit", one("a", "host", "no-such-tool", fact.Expect{Kind: "exit", Value: "127"}), fact.Unknown, BlockEnvironment},
+		{"exit 126 without a diagnostic", one("a", "host", "exit 126"), fact.Unknown, BlockEnvironment},
+		{"exit 127 without a diagnostic", one("a", "host", "exit 127"), fact.Unknown, BlockEnvironment},
 		{"a real failure", one("a", "host", "false"), fact.Fail, ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -35,5 +37,26 @@ func TestMissingToolIsNoFailure(t *testing.T) {
 				t.Errorf("got %v %q, want %v %q; why %q, tail %q", got.Result, kind, c.want, c.block, seen.Why, seen.Tail)
 			}
 		})
+	}
+}
+
+func TestShellDiagnosticForms(t *testing.T) {
+	for _, c := range []struct {
+		stderr string
+		want   bool
+	}{
+		{"/bin/bash: nope: command not found\n", true},
+		{"before\nbash: nope: command not found\nafter", true},
+		{"/bin/bash: line 1: nope: command not found", true},
+		{"script.sh: 3: nope: not found", true},
+		{"tool: nope: command not found", false},
+		{"notbash: nope: command not found", false},
+		{"bash: nope: not found", false},
+		{"log: /bin/bash: nope: command not found", false},
+		{"file not found", false},
+	} {
+		if got := ShellMissed(Outcome{Stderr: []byte(c.stderr)}) != ""; got != c.want {
+			t.Errorf("ShellMissed for %q reported a missing command = %t, want %t", c.stderr, got, c.want)
+		}
 	}
 }
