@@ -266,7 +266,7 @@ func TestStatusReportsBundle(t *testing.T) {
 			dir := c.cadenceDir(bundleTestRole)
 			lease, err := cellcadence.Acquire(dir)
 			must(t, err)
-			defer lease.Close()
+			t.Cleanup(func() { _ = lease.Close() }) // a stopped role closed it already
 			s := cellcadence.State{Schema: cellcadence.Schema, Cell: cellName, Role: bundleTestRole, PID: os.Getpid(), Interval: time.Hour, Budget: time.Minute,
 				NextDue: started, Heartbeat: started, LastStart: started, Running: true, Sequence: 1, Outcome: "running"}
 			if tc.state == stopped || tc.state == betweenRuns {
