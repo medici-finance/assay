@@ -287,6 +287,23 @@ func ForgeLimitSpent(err error) bool {
 	return IsForgeRateLimited(err) || errors.As(err, &ae) && rateLimitText.MatchString(ae.Message) || err != nil && rateLimitText.MatchString(err.Error())
 }
 
+// graphQLQuotaText is how GitHub says that a quota for the hour is used up.
+var graphQLQuotaText = regexp.MustCompile(`(?i)API rate limit (?:already )?exceeded`)
+
+// GraphQLQuotaSpent reports whether err says that the points for GraphQL are used up, and only those:
+// REST has a quota of its own, so its reads may go on. A secondary limit is about both, and so is any
+// limit that is not certainly this one.
+func GraphQLQuotaSpent(err error) bool {
+	if err == nil || IsForgeRateLimited(err) {
+		return false
+	}
+	var ae *ForgeAPIError
+	if errors.As(err, &ae) {
+		return ae.Path == "/graphql" && graphQLQuotaText.MatchString(ae.Message)
+	}
+	return graphQLQuotaText.MatchString(err.Error())
+}
+
 // errAsk says that a smaller request may succeed where this one did not.
 type errAsk struct{ error }
 

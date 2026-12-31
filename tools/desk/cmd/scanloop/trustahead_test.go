@@ -4,8 +4,10 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"reflect"
 	"strconv"
 	"strings"
@@ -235,24 +237,66 @@ func TestABadItemSpoilsNoOther(t *testing.T) {
 	}
 }
 
-// A used-up limit leaves every item unchecked and is not asked again for each.
+// A used-up limit is not asked again for each item. Where only the points for GraphQL are used up, the
+// authors are still read, by REST, so the verdicts are those of the one-by-one reads. A secondary limit
+// is about every request, and stops the pass at once.
 func TestTrustGateStopsAtTheLimit(t *testing.T) {
-	h := newTrustHub(t)
-	h.odd()
-	h.graph = func(w http.ResponseWriter) bool {
-		w.Header().Set("X-RateLimit-Remaining", "0")
-		w.WriteHeader(http.StatusForbidden)
-		_, _ = fmt.Fprint(w, `{"message":"API rate limit exceeded"}`)
-		return true
-	}
-	_, shared, _, after := h.gate(1, 2, 3, 4, 5, 6, 7, 8, 9)
-	for _, a := range shared {
-		if a.State != AdmissionCouldNotCheck || a.gone || !strings.Contains(a.Why, "rate limit") {
-			t.Errorf("#%d is %s: %s", a.Item.Number, a.State, a.Why)
-		}
-	}
-	if after != 1 {
-		t.Errorf("%d requests, want 1", after)
+	const quota, secondary = "API rate limit exceeded for installation ID 1", "You have exceeded a secondary rate limit"
+	numbers := []int{1, 2, 3, 4, 5, 6, 7, 8, 9}
+	for name, c := range map[string]struct {
+		graph func(w http.ResponseWriter)
+		rest  int // what the read of #1 answers, where not 200
+		most  int
+		like  bool // the verdicts are those of the one-by-one reads
+	}{
+		"the points, by status": {func(w http.ResponseWriter) {
+			w.Header().Set("X-RateLimit-Remaining", "0")
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = fmt.Fprintf(w, `{"message":%q}`, quota)
+		}, 0, 1 + 9, true},
+		"the points, in an answer": {func(w http.ResponseWriter) {
+			_, _ = fmt.Fprintf(w, `{"data":null,"errors":[{"type":"RATE_LIMITED","message":%q}]}`, quota)
+		}, 0, 1 + 9, true},
+		"the points, and then REST too": {func(w http.ResponseWriter) {
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = fmt.Fprintf(w, `{"message":%q}`, quota)
+		}, http.StatusTooManyRequests, 1 + 1, false},
+		"a secondary limit, 403": {func(w http.ResponseWriter) {
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = fmt.Fprintf(w, `{"message":%q}`, secondary)
+		}, 0, 1, false},
+		"a secondary limit, 429": {func(w http.ResponseWriter) {
+			w.WriteHeader(http.StatusTooManyRequests)
+			_, _ = fmt.Fprint(w, `{"message":"slow down"}`)
+		}, 0, 1, false},
+		"a secondary limit, in an answer": {func(w http.ResponseWriter) {
+			_, _ = fmt.Fprintf(w, `{"data":null,"errors":[{"type":"RATE_LIMITED","message":%q}]}`, secondary)
+		}, 0, 1, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newTrustHub(t)
+			h.odd()
+			h.graph = func(w http.ResponseWriter) bool { c.graph(w); return true }
+			if c.rest != 0 {
+				h.status[1] = c.rest
+			}
+			single, shared, _, after := h.gate(numbers...)
+			for i, a := range shared {
+				want := AdmissionCouldNotCheck
+				if c.like {
+					want = single[i].State
+				}
+				if a.State != want || a.gone || want == AdmissionCouldNotCheck && a.Why == "" {
+					t.Errorf("#%d is %s, want %s: %s", a.Item.Number, a.State, want, a.Why)
+				}
+			}
+			if c.like && (!shared[0].Admitted() || !shared[7].Admitted() || shared[1].State != AdmissionCouldNotCheck) {
+				t.Errorf("%+v", shared)
+			}
+			if after != c.most {
+				t.Errorf("%d requests, want %d", after, c.most)
+			}
+		})
 	}
 }
 
@@ -296,5 +340,54 @@ func TestAPassSharesItsTrustReads(t *testing.T) {
 	}
 	if admitted, _, _ := AdmissionCounts(loop.Admissions()); admitted != 20 || h.sent() != 1 {
 		t.Errorf("%d of 20 admitted", admitted)
+	}
+}
+
+// So does `scanloop run`, as the desk starts it.
+func TestRunSharesItsTrustReads(t *testing.T) {
+	var single, shared int
+	var mu sync.Mutex
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		raw, _ := io.ReadAll(r.Body)
+		if r.Method == http.MethodGet {
+			single++
+			_, _ = fmt.Fprint(w, `{"number":161,"title":"x","state":"open","user":{"login":"ada","id":2001,"type":"User"}}`)
+			return
+		}
+		var in struct{ Variables map[string]any }
+		_ = json.Unmarshal(raw, &in)
+		repo := obj{"nameWithOwner": "medici-finance/assay", "pullRequests": hubList()}
+		for k, use := range in.Variables {
+			if slot, is := strings.CutPrefix(k, "use"); is && use == true {
+				repo["a"+slot] = hubIssue(int(in.Variables["n"+slot].(float64)), hubUser("ada", 2001), obj{"repository": obj{"nameWithOwner": "medici-finance/assay"}})
+			}
+		}
+		if len(repo) > 2 {
+			shared++
+		}
+		_ = json.NewEncoder(w).Encode(obj{"data": obj{"repository": repo}})
+	}))
+	t.Cleanup(srv.Close)
+	scanTargetForgeRoster(t)
+	old := forgeAPIBase
+	forgeAPIBase = srv.URL
+	t.Cleanup(func() { forgeAPIBase = old })
+	stubIdentity(t,
+		func(string) (string, string, error) { return "issue-loop", "intake-desk", nil },
+		func(string, string) (string, string, error) { return "x-test-token", "/cache/x-test-token", nil })
+	withDryRunTempBase(t)
+	script := inboundPoller(t)
+	if err := os.WriteFile(script, []byte("#!/usr/bin/env bash\nfor n in 161 162 163 164 165; do echo \"INBOUND: medici-finance/assay#$n 2026-08-24T11:58:00Z\"; done\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	if err := cmdRun([]string{"--root", t.TempDir(), "--scan-target", "medici-finance/assay", "--worktree-base", t.TempDir(), "--state-dir", armedStateDir(t),
+		"--monitor", script, "--now", "2026-08-24T12:00:00Z", "--dry-run"}, &out); err != nil {
+		t.Fatalf("%v\n%s", err, &out)
+	}
+	if shared != 1 || single != 0 {
+		t.Errorf("five inbound issues: %d shared reads and %d single ones, want 1 and none", shared, single)
 	}
 }

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"slices"
 	"time"
 
@@ -14,13 +15,18 @@ import (
 // is discharged, and the gate asked the forge about each of them by itself. What it asks and when
 // stay as they were: who wrote the issue, then the thread of those whose author is not trusted, read
 // from the forge after the poll and before anything is queued. Nothing here is kept from the poll or
-// from an earlier pass.
+// from an earlier pass, so no verdict is older than its pass. Which issues a pass has at all comes from
+// deskmonitor's kept list: an update that the forge serves more than 20 minutes late can reach a pass up
+// to 12 hours late (deskkit's keptlists.go), and is judged then by what the forge says at that time.
 
 // aheadRepo is what one repository's shared reads gave.
 type aheadRepo struct {
 	authors map[int]string
 	threads map[int]*deskkit.TrustPayload
 	spent   error // the forge's limit is used up, so asking item by item is no use
+	// author reads who wrote one issue, where only the points for GraphQL are used up. That read is
+	// REST, which has a quota of its own; the thread is GraphQL and has to wait.
+	author func(number int) (string, error)
 }
 
 // forgeTrustProbeFor is forgeTrustProbe for the items of one pass. An item that a shared answer does
@@ -52,7 +58,20 @@ func forgeTrustProbeFor(resolve func(repo string) (deskkit.Forge, deskkit.ForgeR
 			}
 		}
 		if r.spent != nil {
-			return r.authors[number], time.Time{}, nil, false, r.spent
+			author := r.authors[number]
+			if author == "" && r.author != nil {
+				var err error
+				if author, err = r.author(number); err != nil {
+					if deskkit.ForgeLimitSpent(err) {
+						r.author, r.spent = nil, err // now REST has nothing left either
+					}
+					return "", time.Time{}, nil, false, fmt.Errorf("cannot read the author of %s#%d: %w", repo, number, err)
+				}
+				if deskkit.TrustedAuthor(author) {
+					return author, time.Time{}, nil, true, nil
+				}
+			}
+			return author, time.Time{}, nil, false, fmt.Errorf("cannot read the thread of %s#%d: %w", repo, number, r.spent)
 		}
 		return alone(repo, number)
 	}
@@ -77,6 +96,15 @@ func readTrustAhead(resolve func(repo string) (deskkit.Forge, deskkit.ForgeRepo,
 			untrusted = append(untrusted, n)
 		}
 	})
+	if deskkit.GraphQLQuotaSpent(out.spent) {
+		out.author = func(n int) (string, error) {
+			is, err := f.GetIssueTyped(fr, n, deskkit.TargetIssue)
+			if err != nil {
+				return "", err
+			}
+			return is.Author.Login, nil
+		}
+	}
 	slices.Sort(untrusted)
 	out.each(f, fr, deskkit.ItemIssueTrust, untrusted, func(n int, r deskkit.ItemRead) { out.threads[n] = r.Trust })
 	return out

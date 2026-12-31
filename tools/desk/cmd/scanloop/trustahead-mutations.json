@@ -1,5 +1,5 @@
 {
-  "test": "go test ./cmd/scanloop/ -run 'Trust|ABadItem|APassShares' -count=1 -timeout 300s",
+  "test": "go test ./cmd/scanloop/ -run 'Trust|ABadItem|APassShares|RunShares' -count=1 -timeout 300s",
   "control": {
     "name": "CONTROL — an item that a shared answer lacks is not read by itself",
     "file": "cmd/scanloop/trustahead.go",
@@ -36,6 +36,24 @@
       "file": "cmd/scanloop/trustahead.go",
       "old": "if len(numbers) < 2 {",
       "new": "if len(numbers) < 2000 {"
+    },
+    {
+      "name": "with the points for GraphQL used up no author is read",
+      "file": "cmd/scanloop/trustahead.go",
+      "old": "\tif deskkit.GraphQLQuotaSpent(out.spent) {",
+      "new": "\tif false {"
+    },
+    {
+      "name": "after a limit of REST the authors are still asked for",
+      "file": "cmd/scanloop/trustahead.go",
+      "old": "\t\t\t\t\t\tr.author, r.spent = nil, err // now REST has nothing left either\n",
+      "new": "\t\t\t\t\t\t_ = err\n"
+    },
+    {
+      "name": "`scanloop run` asks item by item",
+      "file": "cmd/scanloop/run.go",
+      "old": "{ return forgeTrustProbeFor(nil, items) }",
+      "new": "{ return forgeTrustProbe(nil) }"
     }
   ]
 }
