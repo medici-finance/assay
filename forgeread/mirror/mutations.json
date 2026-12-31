@@ -95,7 +95,13 @@
         "file": "mirror/mirrortest/store.go",
         "find": "u.Coverage.LastComplete.After(old.Coverage.LastComplete) && (!u.CompleteScan || u.Coverage.State != mirror.Complete)",
         "replace": "false"
-      },
+      }
+    ]
+  },
+  {
+    "id": "store-complete-state",
+    "test": "TestMirrorStoreConformance",
+    "edits": [
       {
         "file": "mirror/mirrortest/store.go",
         "find": "u.Coverage.State == mirror.Complete && !u.CompleteScan",
