@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "desk-supervision/37",
+  "at": "2026-12-31T07:26:05.275747Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "1",
+    "old": "f864c4ec79c1226524ad69b30bbba62c6ca26469",
+    "new": "c2a42275b8befc7381143b850e279dc41231b145",
+    "why": "The check runs four package trees with the default limits: 10 minutes for each package in go test, and 10 minutes for the whole check in statusgen. The run at e7de3197dd58 failed for another cause (deskperf's test build did not get the module cache), which #9795 has mended, but its deskkit tests alone took 530 s, and the run at 2a715eee87 ended in a timeout. The new check gives go test 40 minutes, inside the check's own limit of 45. It runs the same packages and expects the same result."
+  }
+}
