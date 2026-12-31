@@ -3,6 +3,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"strings"
@@ -76,10 +77,32 @@ func TestK8sUpReportsADeskThatDidNotStart(t *testing.T) {
 	}
 }
 
+// A launch that ended is a failed row at once; five of them do not take ten minutes.
+func TestK8sUpDoesNotWaitForADeskThatEnded(t *testing.T) {
+	for want, end := range map[string]func(){
+		"exit code 3":   func() { exitWith(3) },
+		"exit code 0":   func() { exitWith(0) },
+		"no such model": func() { exitBecause(2, errors.New("no such model")) },
+	} {
+		c := k8sCell(t)
+		open := func(role string) error {
+			defer func() { _ = recover() }()
+			defer c.noteLaunchDeath(role)
+			end()
+			return nil
+		}
+		began := time.Now()
+		rows := c.convergeRoles([]upProbe{{Role: "the-desk", Kind: probeAbsent}}, nil, c.roleGate(time.Minute), open)
+		if rows[0].State != upStateFailed || !strings.Contains(rows[0].Detail, want) || time.Since(began) > 30*time.Second {
+			t.Errorf("after %s, no %q in %+v", time.Since(began), want, rows[0])
+		}
+	}
+}
+
 func TestADeskIsNotUpWhenProcessesCannotBeRead(t *testing.T) {
 	c := k8sCell(t)
 	c.Dir = "not/absolute" // the process list refuses such a cell
-	if err := c.awaitMarkedRole("the-desk", time.Second); err == nil || !strings.Contains(err.Error(), "could not check") {
+	if err := c.awaitMarkedRole("the-desk", time.Second, time.Now()); err == nil || !strings.Contains(err.Error(), "could not check") {
 		t.Fatalf("an unreadable process table reads as a started desk: %v", err)
 	}
 }

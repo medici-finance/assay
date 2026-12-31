@@ -684,7 +684,7 @@ func (c *Cell) roleGate(wait time.Duration) func(string, time.Time) (string, err
 		return func(role string, since time.Time) (string, error) { return c.awaitRoleLease(role, wait, since) }
 	}
 	if c.Kind == "k8s" {
-		return func(role string, _ time.Time) (string, error) { return "", c.awaitMarkedRole(role, wait) }
+		return func(role string, since time.Time) (string, error) { return "", c.awaitMarkedRole(role, wait, since) }
 	}
 	return func(string, time.Time) (string, error) { time.Sleep(upStagger); return "", nil }
 }

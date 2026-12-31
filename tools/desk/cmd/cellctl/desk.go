@@ -48,7 +48,7 @@ func cmdDesk(c *Cell, role string, o deskInputs) {
 	}
 
 	// Before the first refusal, so that `up` can show each of them (launch_death.go).
-	if c.houseMechanics() && c.Env.Get("DRY_RUN") != "1" {
+	if (c.houseMechanics() || c.Kind == "k8s") && c.Env.Get("DRY_RUN") != "1" {
 		defer c.noteLaunchDeath(role)
 	}
 

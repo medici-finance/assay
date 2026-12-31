@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -71,7 +72,13 @@ func (c *Cell) noteLaunchDeath(role string) {
 	if r == nil {
 		return
 	}
-	if ec, ok := r.(exitCode); ok && ec.code != 0 && ec.why != "" && !c.roleChildStarted && !c.launchDeathNoted {
+	ec, ok := r.(exitCode)
+	if ok && ec.why == "" && c.Kind == "k8s" { // it has no lease that would show that its program ran
+		ec.why = fmt.Sprintf("the desk's program ended, with exit code %d; its window shows what it said", ec.code)
+	} else if ec.code == 0 {
+		ec.why = ""
+	}
+	if ok && ec.why != "" && !c.roleChildStarted && !c.launchDeathNoted {
 		c.launchDeathNoted = true
 		_ = writeLaunchDeath(c.cadenceDir(role), launchDeath{Role: role, At: time.Now().UTC(), Line: oneErrorLine(ec.why)})
 		launchDeathWritten()

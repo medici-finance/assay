@@ -54,8 +54,8 @@ func (c *Cell) probeMarkedRoles(roles []string) []upProbe {
 }
 
 // awaitMarkedRole waits for the role's desk process, so a window whose launch stopped is a failed
-// row and not an up one.
-func (c *Cell) awaitMarkedRole(role string, wait time.Duration) error {
+// row and not an up one. A launch that ended and said so (launch_death.go) is not waited for.
+func (c *Cell) awaitMarkedRole(role string, wait time.Duration, since time.Time) error {
 	deadline := time.Now().Add(wait)
 	for {
 		live, err := c.markedRoles()
@@ -64,6 +64,9 @@ func (c *Cell) awaitMarkedRole(role string, wait time.Duration) error {
 		}
 		if live[role] != 0 {
 			return nil
+		}
+		if line := c.launchDied(role, since); line != "" {
+			return fmt.Errorf("the desk ended at once: %s", line)
 		}
 		if !time.Now().Before(deadline) {
 			return fmt.Errorf("no desk process started within %s: read the role's window for the error", wait)
