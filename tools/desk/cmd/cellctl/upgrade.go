@@ -23,6 +23,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/medici-finance/assay/gitcore"
 	"github.com/medici-finance/assay/tools/desk/internal/cellop"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
@@ -266,11 +267,10 @@ func upgradeLoadable(name string) error {
 		return err
 	}
 	repo := e.Get("CELL_REPO")
-	url, err := gitOut(repo, "remote", "get-url", "origin")
-	if err != nil {
-		return fmt.Errorf("CELL_REPO in the cell's settings must be a checkout with an origin; it is %q", repo)
+	host, slug := origin(repo)
+	if slug == "" {
+		return fmt.Errorf("CELL_REPO in the cell's settings must be a checkout whose origin has the whole address of the project; it is %q", repo)
 	}
-	host, slug := remoteParts(url)
 	if e.Get("CELL_ROOTS") == "" && slug != "" {
 		_ = os.Setenv("CELL_ROOTS", slug+"="+repo)
 	}
@@ -421,7 +421,7 @@ func (u *upgrade) run() error {
 
 // follow brings the person's own checkout to the new main where no work of his stands in the way.
 func (u *upgrade) follow() error {
-	if on, _ := gitOut(u.c.Repo, "symbolic-ref", "--short", "HEAD"); on == "main" {
+	if on, _ := repoAt(u.c.Repo, (*gitcore.Repo).SymbolicRefShortHEAD); on == "main" {
 		_, err := sh(u.c.Repo, "git", "merge", "--ff-only", "--quiet", u.main)
 		u.behind = err != nil
 	}

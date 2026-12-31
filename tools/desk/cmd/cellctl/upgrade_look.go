@@ -19,6 +19,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/medici-finance/assay/gitcore"
 	"github.com/medici-finance/assay/tools/desk/internal/cellcadence"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
@@ -27,10 +28,62 @@ func (u *upgrade) need(format string, a ...any) {
 	u.person = append(u.person, fmt.Sprintf(format, a...))
 }
 
+// repoAt reads something from the repository in dir as it is now.
+func repoAt[T any](dir string, read func(*gitcore.Repo) (T, error)) (T, error) {
+	r, err := gitcore.Open(dir)
+	if err != nil {
+		var none T
+		return none, err
+	}
+	return read(r)
+}
+
+func originURL(dir string) (string, error) {
+	return repoAt(dir, func(r *gitcore.Repo) (string, error) { return r.RemoteURL("origin") })
+}
+
 // origin is where the forge has the repository in dir.
 func origin(dir string) (host, slug string) {
-	url, _ := gitOut(dir, "remote", "get-url", "origin")
+	url, _ := originURL(dir)
 	return remoteParts(url)
+}
+
+func commitAt(dir, rev string) (string, error) {
+	return repoAt(dir, func(r *gitcore.Repo) (string, error) {
+		id, err := r.Resolve(rev)
+		return id.String(), err
+	})
+}
+
+func filesAt(dir, rev string) ([]string, error) {
+	return repoAt(dir, func(r *gitcore.Repo) ([]string, error) { return r.Files(rev) })
+}
+
+func fileAt(dir, rev, path string) (string, error) {
+	return repoAt(dir, func(r *gitcore.Repo) (string, error) { return r.FileAt(rev, path) })
+}
+
+// changed lists what a commit changes against another one, each with the content before and after.
+func changed(dir, from, to string) ([]string, error) {
+	return repoAt(dir, func(r *gitcore.Repo) ([]string, error) {
+		list, err := r.DiffNameStatus(from, to)
+		var out []string
+		for _, c := range list {
+			was, err1 := r.EntryID(from, c.Path)
+			now, err2 := r.EntryID(to, c.Path)
+			if err = errors.Join(err, err1, err2); err != nil {
+				return nil, err
+			}
+			out = append(out, c.Status+" "+c.Path+" "+was+" "+now)
+		}
+		return out, err
+	})
+}
+
+// same: both commits hold the same files.
+func same(dir, a, b string) bool {
+	list, err := changed(dir, a, b)
+	return err == nil && len(list) == 0
 }
 
 func (u *upgrade) slug() string {
@@ -63,19 +116,19 @@ func (u *upgrade) readMain() error {
 		return err
 	}
 	var err error
-	if u.main, err = gitOut(u.c.Repo, "rev-parse", mainRef); err != nil {
+	if u.main, err = commitAt(u.c.Repo, mainRef); err != nil {
 		return err
 	}
-	pins, err := gitOut(u.c.Repo, "show", u.main+":"+deskkit.AssayVersionsFile)
+	pins, err := fileAt(u.c.Repo, u.main, deskkit.AssayVersionsFile)
 	if err != nil {
-		return plainf("The main branch of %s has no file %s, so it does not say which release it uses. docs/adopting-assay.md says how a repository begins.", u.slug(), deskkit.AssayVersionsFile)
+		return plainf("The main branch of %s has no file %s, so it does not say which release it uses (%v). docs/adopting-assay.md says how a repository begins.", u.slug(), deskkit.AssayVersionsFile, err)
 	}
-	u.pins = []byte(pins + "\n")
-	files, err := gitOut(u.c.Repo, "ls-tree", "-r", "--name-only", u.main, "docs/streams/")
+	u.pins = []byte(pins)
+	files, err := filesAt(u.c.Repo, u.main)
 	if err != nil {
 		return err
 	}
-	u.convert = inTables(strings.Split(files, "\n"))
+	u.convert = inTables(files)
 	return nil
 }
 
@@ -295,7 +348,7 @@ func (u *upgrade) look1() {
 			u.need("%v", err)
 			continue
 		}
-		if s, _ := gitOut(r[1], "rev-parse", "--is-shallow-repository"); s == "true" { // adds history, changes none
+		if g, err := gitcore.CommonDir(r[1]); err == nil && exists(filepath.Join(g, "shallow")) { // adds history, changes none
 			if err := u.fetch(r[1], "--unshallow", "origin"); err != nil {
 				u.need("The history of %s in %s is cut short, and the rest could not be fetched. %v", r[0], r[1], err)
 			}
@@ -547,28 +600,59 @@ func (u *upgrade) build() (string, error) {
 			u.need("The briefs could not be turned into records. %s", ending(err.Error(), 12))
 			return "", nil
 		}
-		before, _ := gitOut(wt, "rev-parse", "HEAD")
+		before := headID(wt)
 		if err := u.commit(wt, "Keep the briefs' checks and results as records"); err != nil {
 			return "", err
 		}
-		after, _ := gitOut(wt, "rev-parse", "HEAD")
-		u.convert = before != after
-		approved, _ := gitOut(wt, "grep", "--cached", "-l", `"kind":"approval"`, "--", ":(glob)docs/streams/**/records/*/import.jsonl")
-		u.approves = len(strings.Fields(approved))
+		u.convert = before != headID(wt)
+		files, err := filesAt(wt, "HEAD")
+		if err != nil {
+			return "", err
+		}
+		u.approves = 0
+		for _, f := range files {
+			if importFile.MatchString(f) {
+				if raw, _ := os.ReadFile(filepath.Join(wt, f)); strings.Contains(string(raw), `"kind":"approval"`) {
+					u.approves++
+				}
+			}
+		}
 	}
-	head, err := gitOut(wt, "rev-parse", "HEAD")
+	head, err := commitAt(wt, "HEAD")
 	if err != nil || head == u.main {
 		return "", err
 	}
 	return head, nil
 }
 
+var (
+	importFile = regexp.MustCompile(`^docs/streams/.+/records/[^/]+/import\.jsonl$`)
+	authorMail = regexp.MustCompile(`(?m)^author .*<([^<>]*)> `)
+)
+
+// lastBoard is the newest commit of the job that keeps the board, and the address of its author.
+func (u *upgrade) lastBoard() (sha, mail string) {
+	sha, _ = repoAt(u.c.Repo, func(r *gitcore.Repo) (string, error) {
+		all, err := r.Log(u.main)
+		for _, id := range all {
+			if s, _ := r.CommitSubject(id); strings.HasPrefix(s, "chore(board): reconcile ") {
+				raw, err := r.RawCommit(id)
+				if m := authorMail.FindSubmatch(raw); m != nil {
+					mail = string(m[1])
+				}
+				return id, err
+			}
+		}
+		return "", err
+	})
+	return sha, mail
+}
+
 // needWriter: main has reports of the job that keeps the board, which list work without a record.
 // They are read only when the roster names the account that wrote them; the forge knows which it is.
 func (u *upgrade) needWriter() {
 	const bots, mails = "ASSAY_TRUSTED_BOT_SLUGS", "ASSAY_GITLAB_ROLE_EMAILS"
-	said, _ := gitOut(u.c.Repo, "log", "-1", "--format=%H %ae", "--grep=^chore(board): reconcile ", u.main)
-	sha, mail, _ := strings.Cut(said, " ")
+	sha, mail := u.lastBoard()
 	var who deskkit.Account
 	if u.c.Forge == "gitlab" { // the cell may hold that account's token
 		if me, err := u.account("board-writer"); err == nil && mail != "" && strings.EqualFold(me.Email, mail) {
@@ -649,16 +733,18 @@ func (u *upgrade) commit(wt, message string) error {
 	if _, err := sh(wt, "git", "diff", "--cached", "--quiet"); err == nil {
 		return nil
 	}
-	_, err := sh(wt, "git", append(u.identity(wt), "commit", "--quiet", "-m", message)...)
+	_, err := namedGit(wt, "commit", "--quiet", "-m", message)
 	return err
 }
 
-// identity is needed only where git has no name for the person, as in many pods.
-func (u *upgrade) identity(wt string) []string {
-	if mail, err := gitOut(wt, "config", "user.email"); err == nil && mail != "" {
-		return nil
+// namedGit makes a commit as the person. Where git has no name for him, as in many pods, the commit
+// gets a name of its own and not that of the machine.
+func namedGit(dir string, args ...string) (string, error) {
+	out, err := sh(dir, "git", append([]string{"-c", "user.useConfigOnly=true"}, args...)...)
+	if err != nil {
+		out, err = sh(dir, "git", append([]string{"-c", "user.name=cellctl upgrade", "-c", "user.email=cellctl@localhost"}, args...)...)
 	}
-	return []string{"-c", "user.name=cellctl upgrade", "-c", "user.email=cellctl@localhost"}
+	return out, err
 }
 
 // inOwnWindow: this terminal is one of the cell's own windows.

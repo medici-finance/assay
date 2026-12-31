@@ -253,7 +253,8 @@ func (u *upgrade) request(commit, title, body string) (bool, error) {
 			if err != nil || len(u.person) > 0 {
 				return false, errors.Join(err, plain(strings.Join(u.person, "\n")))
 			}
-			if tree, err := gitOut(u.c.Repo, "merge-tree", "--write-tree", u.main, commit); err == nil && tree == u.tree(again) {
+			had, err := changed(u.c.Repo, u.st.Changes[len(u.st.Changes)-1][0], commit)
+			if has, err2 := changed(u.c.Repo, u.main, again); errors.Join(err, err2) == nil && slices.Equal(had, has) {
 				continue // the change still says all
 			}
 			if err := u.push(again, branch); err != nil {
@@ -325,14 +326,9 @@ func (u *upgrade) merged(pr *deskkit.PullRequest) (bool, error) {
 	return true, nil
 }
 
-func (u *upgrade) tree(commit string) string {
-	t, _ := gitOut(u.c.Repo, "rev-parse", commit+"^{tree}")
-	return t
-}
-
 // push brings commit's content to branch, always forwards: what is there already stays in its history.
 func (u *upgrade) push(commit, branch string) error {
-	url, err := gitOut(u.c.Repo, "remote", "get-url", "origin")
+	url, err := originURL(u.c.Repo)
 	if err != nil {
 		return err
 	}
@@ -343,13 +339,15 @@ func (u *upgrade) push(commit, branch string) error {
 	const seen = "refs/assay-upgrade/seen"
 	// Without the branch the fetch fails; for any other reason the push fails too, and says it.
 	if u.fetch(u.c.Repo, "origin", "+refs/heads/"+branch+":"+seen) == nil {
-		if u.tree(seen) == u.tree(commit) {
-			at, err := gitOut(u.c.Repo, "rev-parse", seen)
+		if same(u.c.Repo, seen, commit) {
+			at, err := commitAt(u.c.Repo, seen)
 			u.st.Heads = append(u.st.Heads, at)
 			return err
 		}
-		if _, err := gitOut(u.c.Repo, "merge-base", "--is-ancestor", seen, commit); err != nil {
-			out, err := sh(u.c.Repo, "git", append(u.identity(u.c.Repo), "commit-tree", commit+"^{tree}", "-p", commit, "-p", seen, "-m", "Bring the request up to date with main")...)
+		if on, err := repoAt(u.c.Repo, func(r *gitcore.Repo) (bool, error) { return r.IsAncestor(seen, commit) }); err != nil {
+			return err
+		} else if !on {
+			out, err := namedGit(u.c.Repo, "commit-tree", commit+"^{tree}", "-p", commit, "-p", seen, "-m", "Bring the request up to date with main")
 			if err != nil {
 				return err
 			}
@@ -471,7 +469,7 @@ func (u *upgrade) tools() error {
 		return err
 	}
 	args := []string{"--pinned", from, "--assets", u.assets()}
-	if _, err := gitOut(u.c.Repo, "cat-file", "-e", u.main+":tools/plugin-sync.sh"); err == nil {
+	if _, err := fileAt(u.c.Repo, u.main, "tools/plugin-sync.sh"); err == nil {
 		args = append(args, "--cells-root", u.c.Root, "--claude-config-dirs", u.config())
 	}
 	if err := u.asRoot(args...); err != nil {
@@ -502,7 +500,7 @@ func (u *upgrade) pinCheckout() (string, error) {
 		return "", plainf("`git fetch origin` in %s must work without a question: %v", u.c.Repo, err)
 	}
 	dir := filepath.Join(u.dir, "main.git")
-	url, err := gitOut(u.c.Repo, "remote", "get-url", "origin")
+	url, err := originURL(u.c.Repo)
 	if err != nil {
 		return "", err
 	}
@@ -903,6 +901,8 @@ func (u *upgrade) yes() bool {
 	return a == "y" || a == "yes"
 }
 
+var unmerged = regexp.MustCompile(`(?m)^U (.+)$`)
+
 // undo makes a commit on main without what the merged requests of the upgrade changed.
 func (u *upgrade) undo() (string, error) {
 	wt := filepath.Join(u.dir, "repo")
@@ -912,7 +912,9 @@ func (u *upgrade) undo() (string, error) {
 	for i := len(u.st.Changes) - 1; i >= 0; i-- {
 		base, commit := u.st.Changes[i][0], u.st.Changes[i][1]
 		// Records that came later are of no use to the old version, and stand in the way.
-		if had, _ := gitOut(wt, "ls-tree", "-r", "--name-only", base, "docs/streams/"); inTables(strings.Split(had, "\n")) {
+		if had, err := filesAt(wt, base); err != nil {
+			return "", err
+		} else if inTables(had) {
 			if _, err := sh(wt, "git", "rm", "-r", "-q", "--ignore-unmatch", "--", ":(glob)docs/streams/**/records/**"); err != nil {
 				return "", err
 			}
@@ -927,16 +929,19 @@ func (u *upgrade) undo() (string, error) {
 		if fi, err := os.Stat(patch); err != nil || fi.Size() == 0 {
 			continue
 		}
-		if _, err := sh(wt, "git", "apply", "--index", "--3way", patch); err != nil {
-			files, _ := gitOut(wt, "diff", "--name-only", "--diff-filter=U")
-			return "", u.stay("These files were changed since the upgrade, and I cannot take it back in them:\n  " + strings.ReplaceAll(files, "\n", "\n  "))
+		if out, err := sh(wt, "git", "apply", "--index", "--3way", patch); err != nil {
+			var files []string
+			for _, m := range unmerged.FindAllStringSubmatch(out, -1) {
+				files = append(files, m[1])
+			}
+			return "", u.stay("These files were changed since the upgrade, and I cannot take it back in them:\n  " + strings.Join(files, "\n  "))
 		}
 		if err := u.commit(wt, "Go back to Assay "+u.st.From); err != nil {
 			return "", err
 		}
 	}
-	head, err := gitOut(wt, "rev-parse", "HEAD")
-	if err != nil || u.tree(head) == u.tree(u.main) {
+	head, err := commitAt(wt, "HEAD")
+	if err != nil || same(wt, head, u.main) {
 		return "", err
 	}
 	return head, nil
