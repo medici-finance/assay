@@ -239,7 +239,7 @@ func isCloneUser(user string) bool {
 // A path may end in `@<ref>`, the tag or branch a package manager pins; a second address
 // there is not a ref (reHostStart). With the ref removed, one of these must be true:
 //   - the user is an account name of git transport (cloneUsers), and there is a path or the
-//     host is a public forge's (`ssh://git@<forge>/`, the prefix a rewrite rule names);
+//     host is a public forge's (a rewrite rule names such a prefix, with no path);
 //   - the path names a repository (reRepoName);
 //   - the host is a public forge's and the path has an owner and a repository.
 //
