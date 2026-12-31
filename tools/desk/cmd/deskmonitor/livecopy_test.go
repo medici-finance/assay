@@ -22,6 +22,11 @@ import (
 	"github.com/medici-finance/assay/tools/desk/internal/forgeservice/servetest"
 )
 
+// maxAge is the oldest copy the tests that change the forge accept; they wait it out to see a change.
+// A copy's age starts at the read of the forge, so it also has to cover storing the rows and paging
+// them out on a busy machine.
+const maxAge = 4 * time.Second
+
 // liveRig is one fake forge read two ways: directly, and through a live copy server.
 type liveRig struct {
 	fake         *forgeFake
@@ -29,7 +34,7 @@ type liveRig struct {
 	direct, live string // state directories
 }
 
-func newLiveRig(t *testing.T, first fixtureRead, maxAge time.Duration, limits func(*refresh.Limits)) *liveRig {
+func newLiveRig(t *testing.T, first fixtureRead, accept time.Duration, limits func(*refresh.Limits)) *liveRig {
 	t.Helper()
 	t.Setenv("ASSAY_MONITOR_PACE_SECONDS", "0")
 	plantRoster(t, []string{repoT, repoA})
@@ -37,7 +42,7 @@ func newLiveRig(t *testing.T, first fixtureRead, maxAge time.Duration, limits fu
 	stubSessionIdentity(t, "worker", "x-direct-token", nil)
 	r := &liveRig{fake: newForgeFake(t), direct: filepath.Join(t.TempDir(), "direct"), live: filepath.Join(t.TempDir(), "live")}
 	r.set(first)
-	r.stack = servetest.Start(t, servetest.Options{Repository: repoT, ForgeAddr: strings.TrimPrefix(r.fake.srv.URL, "http://"), MaxAge: maxAge, Limits: limits})
+	r.stack = servetest.Start(t, servetest.Options{Repository: repoT, ForgeAddr: strings.TrimPrefix(r.fake.srv.URL, "http://"), MaxAge: accept, Limits: limits})
 	r.fake.takeCalls()
 	return r
 }
@@ -87,8 +92,6 @@ func (r *liveRig) pollLive(t *testing.T, repos ...string) polled {
 // exit code and state file at every step, across several pages, a new issue, an update, a close, a
 // pull request in the listing and a dispatcher's attestation record.
 func TestLiveCopyEqualsDirectRead(t *testing.T) {
-	// Long enough to store 610 rows and page them out: the copy's age starts at the read.
-	const maxAge = 3 * time.Second
 	open := seq(1, 610) // three wire pages and seven forge pages
 	open[10] = fixtureIssue{Number: 11, UpdatedAt: "2026-09-01T00:00:00Z", Title: deskkit.WorkerAttestationTitle + "x", Login: "example-desk[bot]"}
 	open[11] = fixtureIssue{Number: 12, UpdatedAt: "2026-09-01T00:00:00Z", Title: deskkit.WorkerAttestationTitle + "x", Login: "someone-else"}
@@ -170,7 +173,6 @@ func TestLiveCopyOneWalk(t *testing.T) {
 // same requests as a refresh under the old token, uses the new token at once, and neither sends a
 // validator. An idle repository's refresh is one page either way.
 func TestLiveCopyTokenRenewal(t *testing.T) {
-	const maxAge = 700 * time.Millisecond
 	rows := seq(1, 250)
 	for i := range rows[1:] {
 		rows[i+1].UpdatedAt = "2026-08-01T00:00:00Z" // quiet since well before the newest one
@@ -203,7 +205,6 @@ func TestLiveCopyTokenRenewal(t *testing.T) {
 // TestLiveCopyPartialWalk — a listing the walk cannot finish is a failed read, on a cold copy and
 // over a good one. It is never an empty or a short set.
 func TestLiveCopyPartialWalk(t *testing.T) {
-	const maxAge = 700 * time.Millisecond
 	// The walk's page guard: 100 full pages and still more.
 	endless := fixtureRead{Issues: issues(1, 2, 3), PRRows: 10_000}
 	r := newLiveRig(t, endless, maxAge, func(l *refresh.Limits) { l.Cooldown, l.FailureTTL = 50*time.Millisecond, 50*time.Millisecond })
@@ -232,7 +233,6 @@ func TestLiveCopyPartialWalk(t *testing.T) {
 // attempt; with the server down, they make none. Both say unavailable, keep the baseline and leave
 // a repository that is not in the file on its own direct read.
 func TestLiveCopyOutage(t *testing.T) {
-	const maxAge = 700 * time.Millisecond
 	r := newLiveRig(t, fixtureRead{Issues: issues(1, 2)}, maxAge, nil)
 	if got := r.pollLive(t, repoT); got.code != 0 {
 		t.Fatalf("seed: exit %d:\n%s", got.code, got.out)
