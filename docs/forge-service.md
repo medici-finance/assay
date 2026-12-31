@@ -163,8 +163,10 @@ Known limits:
   cannot use it. It holds no body, label, creation time or page link.
 - At most 9,900 open issues: a refresh takes no more than 100 requests, one of them the
   check at the end. Just after a bulk edit the check takes more, so the limit is lower then.
-- The server's clock must not be behind GitHub's; one that is ahead does no harm. An issue
-  whose update time is later than the server's clock fails the read, and the message says
+- The server's clock must not be behind GitHub's, nor more than an hour ahead of it. More
+  than an hour ahead, one answer can list a closed issue and leave out an open one, if they
+  swap in the second of the newest update during a walk of more than one page; the next
+  refresh corrects it. With a clock that is behind, an issue whose update time is later than the server's clock fails the read, and the message says
   so. A direct read has no such
   rule. It passes when the clock has caught up and the refresh cooldown is over.
 - An update time that goes back fails each full walk that lists the issue, and the message
