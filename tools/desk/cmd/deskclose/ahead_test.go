@@ -147,3 +147,56 @@ func TestOneShareOfReads(t *testing.T) {
 		t.Errorf("sent %v, want the first repository's read alone", s.Asked())
 	}
 }
+
+// TestManifestWaitHoldsNoLock: a manifest that waits for its write budget holds none of the host's
+// locks on forge reads meanwhile, and closes the row after the wait.
+func TestManifestWaitHoldsNoLock(t *testing.T) {
+	always := overlaptest.Always
+	repo := "/repos/" + testRepo
+	stub, rulings := baseWorld(t)
+	mf := writeManifest(t, manifestURL, "", []string{"  - issue: 81\n    mode: superseded\n    target: \"#40\""})
+	authorizeStub(t, stub, mf)
+	m, err := parseManifest(mf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := "open"
+	target := fmt.Sprintf("%s/issues/%d", repo, mergedPRNum)
+	s := overlaptest.New(t, 0, map[string]overlaptest.Answer{
+		"GET " + repo:                  always(`{"default_branch":"main"}`),
+		"GET " + repo + "/issues/81":   func(int, string) string { return issueJSON(81, state, nil, "") },
+		"PATCH " + repo + "/issues/81": func(int, string) string { state = "closed"; return "{}" },
+		"GET " + target:                always(prIssueJSON(mergedPRNum, "closed")),
+		fmt.Sprintf("GET %s/pulls/%d", repo, mergedPRNum): always(
+			fmt.Sprintf(`{"number":%d,"state":"closed","merged":true,"base":{"ref":"main"}}`, mergedPRNum)),
+		"POST " + repo + "/issues/81/comments": always(`{"id":1,"html_url":"https://example.invalid/c"}`),
+		"POST " + target + "/comments":         always(`{"id":2,"html_url":"https://example.invalid/c"}`),
+		"POST /graphql": func(_ int, body string) string {
+			if strings.Contains(body, "297") {
+				return commentThread(t, signOffCID, "accepted. lanes B and C as written.", blessLogin, blessID)
+			}
+			return commentThread(t, manifestCID, manifestApprovalPhrase+" sha256:"+m.Digest(), blessLogin, blessID)
+		},
+	})
+	forgeForFn = func(string) (deskkit.Forge, deskkit.ForgeRepo, error) {
+		owner, name, _ := strings.Cut(testRepo, "/")
+		return &deskkit.GitHubForge{Token: "test-token", BaseURL: s.URL}, deskkit.ForgeRepo{Owner: owner, Name: name}, nil
+	}
+	refused, held := false, -1
+	allowWrite = func(string, int) error {
+		if refused {
+			return nil
+		}
+		refused = true
+		return deskkit.RateLimitedAfter("write budget spent", time.Minute)
+	}
+	sleepFn = func(time.Duration) { held = overlaptest.LocksHeld(t) }
+
+	rc, out := execCLI(modeManifest, "-R", testRepo, "--file", mf, "--rulings", rulings)
+	if rc != deskkit.ExitOK || state != "closed" {
+		t.Fatalf("rc = %d, the item is %s\n%s\nasked %v", rc, state, out, s.Asked())
+	}
+	if held != 0 {
+		t.Errorf("%d locks were held during the wait, want 0 (-1: it never waited)", held)
+	}
+}

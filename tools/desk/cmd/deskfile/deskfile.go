@@ -1945,6 +1945,9 @@ func viewIssue(fg deskkit.Forge, fr deskkit.ForgeRepo, number int, kind deskkit.
 }
 
 func readBody(bodyFile string) ([]byte, error) {
+	if err := deskkit.CheckClaimScratchFile("--body-file", bodyFile); err != nil {
+		return nil, err
+	}
 	b, err := os.ReadFile(bodyFile)
 	if err != nil {
 		return nil, deskkit.Unverifiable("cannot read --body-file", err)

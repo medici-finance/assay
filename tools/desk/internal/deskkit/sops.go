@@ -4,7 +4,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"io"
-	"regexp"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -13,8 +12,8 @@ import (
 )
 
 var (
-	sopsAge         = regexp.MustCompile("^age1[02-9ac-hj-np-z]{58}$")
-	sopsFingerprint = regexp.MustCompile("^(?:[A-Fa-f0-9]{40}|[A-Fa-f0-9]{64})$")
+	sopsAge         = lazyRegexp("^age1[02-9ac-hj-np-z]{58}$")
+	sopsFingerprint = lazyRegexp("^(?:[A-Fa-f0-9]{40}|[A-Fa-f0-9]{64})$")
 )
 
 type sopsManifest struct {

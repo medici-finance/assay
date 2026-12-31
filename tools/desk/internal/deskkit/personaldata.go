@@ -21,7 +21,6 @@ package deskkit
 //     strand legitimate work on a false positive, so it is reported, never blocked.
 
 import (
-	"regexp"
 	"strings"
 )
 
@@ -30,17 +29,17 @@ var (
 	// bot's no-reply address (`<id>+<slug>[bot]@users.noreply.github.com`) is matched
 	// WHOLE and passes through the allow-list below, rather than escaping the pattern by
 	// accident of its brackets.
-	reEmail = regexp.MustCompile(`[A-Za-z0-9._%+\[\]-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}`)
+	reEmail = lazyRegexp(`[A-Za-z0-9._%+\[\]-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}`)
 	// rePhoneE164 matches the international shape: `+`, a digit, then digits and single
 	// separators, ending on a digit. The digit count is checked separately (8-15).
-	rePhoneE164 = regexp.MustCompile(`\+[0-9](?:[ .()-]?[0-9]){5,20}`)
+	rePhoneE164 = lazyRegexp(`\+[0-9](?:[ .()-]?[0-9]){5,20}`)
 	// rePhoneArea matches a country code, then an area code in BALANCED parentheses, then
 	// 4-10 more digits, with up to two separators in a gap. What follows the number never
 	// clears it: a date or an extension after it is still a number that was published.
-	rePhoneArea = regexp.MustCompile(`\+[0-9]{1,3}[ .-]{0,2}\( ?[0-9]{1,5} ?\)[ .-]{0,2}[0-9](?:[ .-]{0,2}[0-9]){3,9}`)
+	rePhoneArea = lazyRegexp(`\+[0-9]{1,3}[ .-]{0,2}\( ?[0-9]{1,5} ?\)[ .-]{0,2}[0-9](?:[ .-]{0,2}[0-9]){3,9}`)
 	// rePhoneGrouped matches a separator-grouped 10-11 digit run: an optional leading `1`
 	// group, then 3-3-4 with separators.
-	rePhoneGrouped = regexp.MustCompile(`(?:1[-. ])?\(?[0-9]{3}\)?[-. ][0-9]{3}[-. ][0-9]{4}`)
+	rePhoneGrouped = lazyRegexp(`(?:1[-. ])?\(?[0-9]{3}\)?[-. ][0-9]{3}[-. ][0-9]{4}`)
 )
 
 // emailAllowedDomains are the compiled no-reply and documentation domains. A domain is
@@ -215,13 +214,13 @@ func isGitRemoteUserinfo(s string, start, end int) bool {
 var (
 	// reGitScheme matches a prefix that ends in a URL scheme git clones over. `url.` before
 	// it is the section name of git's rewrite rule, `url.<base>.insteadOf`.
-	reGitScheme = regexp.MustCompile(`(?i)(?:^|[^a-z0-9+.-])(?:url\.)?(?:ssh|git|https?|git\+ssh|ssh\+git|git\+https?)$`)
+	reGitScheme = lazyRegexp(`(?i)(?:^|[^a-z0-9+.-])(?:url\.)?(?:ssh|git|https?|git\+ssh|ssh\+git|git\+https?)$`)
 	// reRepoName matches a path that names a repository outright: a segment ending `.git`
 	// (a sentence's full stop may follow), or Azure DevOps' `/_git/<name>`.
-	reRepoName = regexp.MustCompile(`(?i)[a-z0-9_}>-]\.git\.?(?:[^a-z0-9_.-]|$)|/_git/[a-z0-9_]`)
+	reRepoName = lazyRegexp(`(?i)[a-z0-9_}>-]\.git\.?(?:[^a-z0-9_.-]|$)|/_git/[a-z0-9_]`)
 	// reHostStart matches text that starts with a host as reEmail spells one. After an `@`
 	// in a path it is a second address; anything else there is a pinned ref.
-	reHostStart = regexp.MustCompile(`(?i)^[a-z0-9.-]+\.[a-z]{2,}`)
+	reHostStart = lazyRegexp(`(?i)^[a-z0-9.-]+\.[a-z]{2,}`)
 )
 
 // cloneUsers are the account names forges give to git transport. None is a person's.

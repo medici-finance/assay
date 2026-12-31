@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"unicode"
@@ -80,7 +79,7 @@ func inlineMarker(head, key string) string {
 	return fmt.Sprintf("<!-- assay:inline-comment key=%s head=%s -->", key, head)
 }
 
-var inlineMarkerPattern = regexp.MustCompile(`<!-- assay:inline-comment key=[a-f0-9]{24} head=[a-f0-9]{40,64} -->`)
+var inlineMarkerPattern = lazyRegexp(`<!-- assay:inline-comment key=[a-f0-9]{24} head=[a-f0-9]{40,64} -->`)
 
 // inlinePending is one comment the run still has to write.
 type inlinePending struct {
@@ -564,7 +563,7 @@ func (c *StandaloneChanges) gitlabPositions(g *GitLabForge, in StandaloneInlineR
 	return positions, unplaceable, nil
 }
 
-var gitlabHunkHeader = regexp.MustCompile(`^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@`)
+var gitlabHunkHeader = lazyRegexp(`^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@`)
 
 // gitlabOldLine maps a head-side line to the base-side line of the same text. added is
 // true when the line was added by the change, which has no base-side line. A line outside

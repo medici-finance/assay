@@ -3,7 +3,6 @@ package deskkit
 import (
 	"fmt"
 	"os"
-	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -340,7 +339,7 @@ const (
 // exception or discovery-grant owner). It excludes whitespace, control characters and
 // the `;` that PolicyResult joins reason codes with, so an echoed value cannot add a
 // line or a reason code of its own.
-var reasonTokenRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._@/-]{0,63}$`)
+var reasonTokenRE = lazyRegexp(`^[A-Za-z0-9][A-Za-z0-9._@/-]{0,63}$`)
 
 // subjectValid reports whether a subject is non-empty, bounded and free of control
 // characters and whitespace.

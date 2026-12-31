@@ -24,7 +24,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 )
@@ -133,8 +132,8 @@ func workerBody(b WorkerBinding) string {
 	return "Dispatcher-owned pre-work attestation for a worker run. This record contains NO work result and is not a stamp on any change.\n\n" + string(data) + "\n"
 }
 
-var workerHexCommit = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
-var workerHex64 = regexp.MustCompile(`^[0-9a-f]{64}$`)
+var workerHexCommit = lazyRegexp(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
+var workerHex64 = lazyRegexp(`^[0-9a-f]{64}$`)
 
 // validate checks a binding's shape. It never reads the forge.
 func (b WorkerBinding) validate() error {
@@ -406,7 +405,7 @@ type WorkerAttestationRef struct {
 	Run   string
 }
 
-var workerLineRe = regexp.MustCompile(`^Worker-Attestation:\s+([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#([1-9][0-9]*)\s+run=([0-9a-f]{64})\s*$`)
+var workerLineRe = lazyRegexp(`^Worker-Attestation:\s+([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#([1-9][0-9]*)\s+run=([0-9a-f]{64})\s*$`)
 
 // ParseWorkerAttestationLine finds the PR body's binding line. No line is (zero, false, nil); a
 // malformed line or more than one line refuses, so an ambiguous body never binds silently.

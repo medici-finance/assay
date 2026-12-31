@@ -11,7 +11,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -20,7 +19,7 @@ import (
 const UsageSchema = "usage-v1"
 const UsageFile = "usage.jsonl"
 
-var usageItemRE = regexp.MustCompile(`^(?:[a-z0-9][a-z0-9-]*/[0-9]{2,}|issue-[1-9][0-9]*)$`)
+var usageItemRE = lazyRegexp(`^(?:[a-z0-9][a-z0-9-]*/[0-9]{2,}|issue-[1-9][0-9]*)$`)
 
 // UsageRecord contains only the run join, bounded categorical dimensions and counts.
 type UsageRecord struct {
