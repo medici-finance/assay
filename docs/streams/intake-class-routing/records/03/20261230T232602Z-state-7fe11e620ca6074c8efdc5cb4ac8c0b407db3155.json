@@ -1,0 +1,19 @@
+{
+  "v": 1,
+  "kind": "state",
+  "brief": "intake-class-routing/03",
+  "at": "2026-12-30T23:26:02.595563Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app"
+  },
+  "commit": "490c4e8f821e9ff69f22ccc9f6a7a091c05c8ba8",
+  "basis": "recorded",
+  "state": {
+    "to": "verified",
+    "from": "implemented",
+    "why": "every requirement holds",
+    "run": "20261230T034843Z-run-5b3d1631b2978e9dc29e26e0d67baeaacd970f3c.json"
+  }
+}

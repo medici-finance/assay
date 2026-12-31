@@ -81,6 +81,7 @@ var compiled = Topology{
 				"tools/desk/cmd/desktoken/",
 				"tools/desk/cmd/deskpushguard/",
 				"tools/desk/cmd/writeguard/",
+				"fleet/",
 			},
 		},
 	},

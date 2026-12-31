@@ -3,6 +3,8 @@ package main
 import (
 	"strconv"
 	"strings"
+
+	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
 type verifyImpact int
@@ -69,6 +71,27 @@ func verifyDiff(diffText, path, previous string) verifyImpact {
 		return verifyUnclear
 	}
 	return verifyUntouched
+}
+
+// briefsWithoutPatch names the briefs in the file list that carry no hunks: an absent patch is
+// empty, and an empty one does not show that the file is unchanged.
+func briefsWithoutPatch(files []deskkit.ChangedFile) (paths []string) {
+	for _, f := range files {
+		path := f.Filename
+		if !isBriefPath(path) {
+			path = f.PreviousFilename
+		}
+		if isBriefPath(path) && !strings.HasPrefix(f.Patch, "@@") {
+			paths = append(paths, path)
+		}
+	}
+	return paths
+}
+
+// patchDiff puts the header verifyDiff looks for in front of one file's patch, which starts at
+// its first hunk. The path is quoted, so no character in it can end the header line.
+func patchDiff(f deskkit.ChangedFile) string {
+	return "+++ " + strconv.Quote("b/"+f.Filename) + "\n" + f.Patch
 }
 
 // Git may C-quote either path independently. The file headers use a/

@@ -1,0 +1,82 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "forge-neutral/48",
+  "at": "2026-12-30T23:18:19Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "ac5ed03ec17bb3d4e31f2d5397c304421e6c01e5",
+  "basis": "recorded",
+  "run": {
+    "tree": "d2ac89b42b010aa0bc1533bc41f68726340da6c6",
+    "main": "490c4e8f821e9ff69f22ccc9f6a7a091c05c8ba8",
+    "checks": [
+      {
+        "id": "1",
+        "hash": "e380903ee9382a2b4281cfae789208cbb4fff149",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:5c0ca1a3769c6101617a3aa9dff75676247cf11ff08713a7754d1cec40525452",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97",
+        "base": "fail"
+      },
+      {
+        "id": "2",
+        "hash": "74fbbc10172f6a4eac173743b2f65eb35790a300",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:13f5b8ca2a8f2cd8cf87db344a503d9fc4a05914ee3973ccf7c06555a682f9b6",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97",
+        "base": "fail"
+      },
+      {
+        "id": "3",
+        "hash": "8b8825f0866917825cfe05153166fa9930263d0b",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:3d87d5ff178a01d8590e5b7a0b7776639cc127f9d97838bda103521d6aa07631",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97",
+        "base": "pass"
+      },
+      {
+        "id": "4",
+        "hash": "3873ee8bd2520ee9542740cb57835e0c2a3d232c",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:34815c97166703ec50635393c3aa9b4313e73f80b23543204dcecaa8f8a04c48",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97",
+        "base": "pass"
+      },
+      {
+        "id": "5",
+        "hash": "fefe6541b4ac6badb970a3d9816c38b285a38427",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:5bacfb8db9581c739d42e0c2a183b25a53e102347b724a2817630797a407b53b",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "F1",
+        "hash": "f3b93132c795669932d2341035d1f4ba5127ad1c",
+        "result": "pass",
+        "answer": {
+          "asked": "7b500f564e430378dd2b204ae540ef10a1859162",
+          "path": "tools/desk/internal/deskkit/forge_response_bounds_test.go",
+          "lines": "135-358",
+          "reason": "Each fault planted alone in a throwaway copy. Check 1: GitHub bound off (forge_response_bounds.go:75) fails 28 github cases, GitLab bound off (:81) fails 28 gitlab cases, oversize ones at forge_response_bounds_test.go:332 'overflow lacks typed limit refusal'. Check 2: bound put on every shared page read fails at test line 175 'mirror cap changed ordinary native reads', for github and gitlab alike. With the faults out, the copy equals the source and both checks pass."
+        }
+      }
+    ],
+    "started": "2026-12-30T22:56:07Z",
+    "verdict": "pass",
+    "base_commit": "9ec2680d0d242abd0fc13584feddb1459ddbd634",
+    "tool": "statusgen v1.0.112",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}

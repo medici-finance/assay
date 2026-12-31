@@ -1,0 +1,108 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "forge-neutral/47",
+  "at": "2026-12-30T22:01:02Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "fc04775a04bf42ffdcd2435f93b8a7a607991f84",
+  "basis": "recorded",
+  "run": {
+    "tree": "0eb516069881c5f123a064dd49e1428ed7ce430f",
+    "checks": [
+      {
+        "id": "1",
+        "hash": "a3efa026ff5fd2a62cab9018c76b2d2221646422",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:d7bae9bab57057d2d1822a35f18c605f0d1a20c41f076e934483271590251c98",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97",
+        "base": "fail"
+      },
+      {
+        "id": "2",
+        "hash": "594d4cdddf7f8113b48014560b3b574aef069203",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:6be557f97738f8a5096a62c161f2a4de369f5bfa52543b759fb9250fc70614dc",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97",
+        "base": "fail"
+      },
+      {
+        "id": "3",
+        "hash": "ee0a37539f82ab2729333948cbc0462315013b53",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:2a8fd9dd88e25f42d125560c8167d67c0c8965006f2dbb2cc78ed47a301a4110",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97",
+        "base": "fail"
+      },
+      {
+        "id": "4",
+        "hash": "7bdbd6e670bc7c0a2ca1b66519ea3bf41118129e",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:107b42cfa9012b4dc272f0e7c6a50769df197b4aa0610bd2c391ef25a74f722d",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97",
+        "base": "fail"
+      },
+      {
+        "id": "5",
+        "hash": "a6dcd49932e61f7879cdf04d6f310d07c5270934",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:095748ae35929483f246f52bfef1b59023b378843597cb76dac8d07e688675cc",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97",
+        "base": "fail"
+      },
+      {
+        "id": "6",
+        "hash": "d4febfb52a6904fb2950cfa7c3b4a984f4d620cd",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:b2e9efd9a1ac2b87d82a464de30f3edebd6d0bc7430d729de3b1fa785eb7bb54",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "7",
+        "hash": "87aeae0182bc378301f0e8cc01f7f852e2a5569e",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:d565ba7211e4c56967a146dabde1fdbd0c58763662e2926efdc115e684913fd4",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97",
+        "base": "pass"
+      },
+      {
+        "id": "8",
+        "hash": "9e09d9b9f0e6ba6feae187484c92db595fc349c3",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:843d2e5908a48c7cb595d290d2f0e5fb35e724e2294a56c9132cc755dea88140",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97",
+        "base": "fail"
+      },
+      {
+        "id": "F1",
+        "hash": "79ce230dd2e68c0c1ba67a15cf82c2099b4539ab",
+        "result": "pass",
+        "answer": {
+          "asked": "451027451042b857540b5efb05fe039685d36789",
+          "path": "forgeread/adapters/updated_test.go",
+          "lines": "105-299",
+          "reason": "Planted each named fault in a copy; all red. 1: order/created/asc :148,:158; page-1 stop, More ignored :116; bound :116,:297. 2: false complete :198, swallowed page error :189, conditional :116. mirrorsource_test: 3 delegation/bypass :99; 4 scope :156. 5: third op forge_gitlab_test:3279 and surface_deskread:76, no inventory row :3337, ambient read sharedread_test:33. 7: fence citransport_test:94,:141, misclassified :94, unclassified outbound_test:622."
+        }
+      }
+    ],
+    "started": "2026-12-30T21:21:26Z",
+    "verdict": "pass",
+    "base_commit": "192433c1578f4417137ab48670534405f4de25ca",
+    "tool": "statusgen v1.0.112",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}

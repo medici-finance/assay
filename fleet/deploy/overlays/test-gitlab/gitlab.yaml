@@ -1,0 +1,13 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fake-forge
+  namespace: fleet
+spec:
+  template:
+    spec:
+      containers:
+        - name: fake
+          args: [forge, --addr, ":8081", --dir, /data, --as, gitlab]
+          env:
+            - {name: GODEBUG, value: multipathtcp=0}

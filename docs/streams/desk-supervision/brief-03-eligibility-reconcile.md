@@ -56,47 +56,54 @@ checks:
     text: exit 0; output contains `INELIGIBLE(pr-merged)` and `action=STOP+RELEASE`
   - id: "3"
     class: host
-    run: cd tools/desk && ./desksupervise tick --dry-run --now 2026-09-02T12:00:00Z --claims-fixture cmd/desksupervise/testdata/pr-closed.json --observations-fixture cmd/desksupervise/testdata/alive-worker-obs.json
+    run: cd tools/desk && GOWORK=off go build ./cmd/desksupervise && ./desksupervise tick --dry-run --now 2026-09-02T12:00:00Z --claims-fixture cmd/desksupervise/testdata/pr-closed.json --observations-fixture cmd/desksupervise/testdata/alive-worker-obs.json
     expect:
       - {kind: stdout, op: contains, value: INELIGIBLE(pr-closed)}
-      - {kind: exit, op: ==, value: "0"}
+      - {kind: exit, op: ==, value: '0'}
     text: exit 0; output contains `INELIGIBLE(pr-closed)`
   - id: "4"
     class: host
-    run: cd tools/desk && ./desksupervise tick --dry-run --now 2026-09-02T12:00:00Z --claims-fixture cmd/desksupervise/testdata/brief-flipped.json --observations-fixture cmd/desksupervise/testdata/alive-worker-obs.json
+    run: cd tools/desk && GOWORK=off go build ./cmd/desksupervise && ./desksupervise tick --dry-run --now 2026-09-02T12:00:00Z --claims-fixture cmd/desksupervise/testdata/brief-flipped.json --observations-fixture cmd/desksupervise/testdata/alive-worker-obs.json
     expect:
       - {kind: stdout, op: contains, value: INELIGIBLE(board-row-}
-      - {kind: exit, op: ==, value: "0"}
+      - {kind: exit, op: ==, value: '0'}
     text: exit 0; output contains `INELIGIBLE(board-row-`
   - id: "5"
     class: host
-    run: cd tools/desk && ./desksupervise tick --dry-run --now 2026-09-02T12:00:00Z --claims-fixture cmd/desksupervise/testdata/needs-decision.json --observations-fixture cmd/desksupervise/testdata/alive-worker-obs.json
+    run: |-
+      cd tools/desk && GOWORK=off go build -o desksupervise ./cmd/desksupervise || exit 3
+      ./desksupervise tick --dry-run --now 2026-09-02T12:00:00Z --claims-fixture cmd/desksupervise/testdata/needs-decision.json --observations-fixture cmd/desksupervise/testdata/alive-worker-obs.json 2>&1 | grep -v '^assay-config: '
     expect:
-      - {kind: stdout, op: contains, value: INELIGIBLE(needs-decision)}
-      - {kind: stdout, op: contains, value: action=STOP}
-      - {kind: stdout, op: excludes, value: RELEASE}
-      - {kind: exit, op: ==, value: "0"}
-    waits: The words that must not appear are looked for on standard output only. They have to be looked for in the whole output, with standard error. That is put right in the next pull request.
+      - {kind: exit, op: ==, value: '0'}
+      - {kind: output, op: contains, value: INELIGIBLE(needs-decision)}
+      - {kind: output, op: contains, value: action=STOP}
+      - {kind: output, op: excludes, value: RELEASE}
     text: exit 0; output contains `INELIGIBLE(needs-decision)` and `action=STOP`; output does not contain `RELEASE`
   - id: "6"
     class: host
-    run: cd tools/desk && ./desksupervise tick --dry-run --now 2026-09-02T12:00:00Z --claims-fixture cmd/desksupervise/testdata/forge-unreachable.json --observations-fixture cmd/desksupervise/testdata/alive-worker-obs.json; echo rc=$?
+    run: |-
+      cd tools/desk && GOWORK=off go build -o desksupervise ./cmd/desksupervise || exit 3
+      ./desksupervise tick --dry-run --now 2026-09-02T12:00:00Z --claims-fixture cmd/desksupervise/testdata/forge-unreachable.json --observations-fixture cmd/desksupervise/testdata/alive-worker-obs.json; echo rc=$?
     expect:
-      - {kind: stdout, op: contains, value: BLIND(pr)}
-      - {kind: stdout, op: contains, value: rc=6}
-      - {kind: stdout, op: excludes, value: INELIGIBLE}
-    waits: The words that must not appear are looked for on standard output only. They have to be looked for in the whole output, with standard error. `STOP`, which the row forbids too, is missing from the condition. That is put right in the next pull request.
+      - {kind: lines, op: contains, value: rc=6}
+      - {kind: output, op: contains, value: BLIND(pr)}
+      - {kind: output, op: excludes, value: INELIGIBLE}
+      - {kind: output, op: excludes, value: STOP}
     text: output contains `BLIND(pr)` and `rc=6`; output does not contain `INELIGIBLE` and does not contain `STOP`
   - id: "7"
     class: host
     tags: [risk-bearing]
-    run: cd tools/desk && ./desksupervise tick --dry-run --now 2026-09-02T12:00:00Z --claims-fixture cmd/desksupervise/testdata/alive-worker.json --observations-fixture cmd/desksupervise/testdata/alive-worker-obs.json
+    run: |-
+      cd tools/desk && GOWORK=off go build -o desksupervise ./cmd/desksupervise || exit 3
+      tick() { ./desksupervise tick --dry-run --now 2026-09-02T12:00:00Z --claims-fixture "cmd/desksupervise/testdata/$1.json" --observations-fixture cmd/desksupervise/testdata/alive-worker-obs.json 2>&1; }
+      echo "lines that stop a merged one: $(tick pr-merged | grep -cF 'INELIGIBLE(pr-merged)')"
+      tick alive-worker
     expect:
-      - {kind: stdout, op: contains, value: ALIVE}
-      - {kind: stdout, op: excludes, value: INELIGIBLE}
-      - {kind: exit, op: ==, value: "0"}
-    waits: The words that must not appear are looked for on standard output only. They have to be looked for in the whole output, with standard error. That is put right in the next pull request.
-    text: 'exit 0; output contains `ALIVE`; output does not contain `INELIGIBLE` (positive control: an eligible live run is untouched)'
+      - {kind: exit, op: ==, value: '0'}
+      - {kind: lines, op: contains, value: 'lines that stop a merged one: 1'}
+      - {kind: output, op: contains, value: ALIVE}
+      - {kind: output, op: excludes, value: INELIGIBLE}
+    text: 'exit 0; output contains `ALIVE`; output does not contain `INELIGIBLE` (positive control: an eligible live run is untouched); the same program stops a run whose pull request is merged, so that this shows a difference'
   - id: "8"
     class: host
     run: grep -c 'desksupervise' plugins/assay/skills/worker-desk/SKILL.md
@@ -105,11 +112,14 @@ checks:
     text: output is `1` or more
   - id: "9"
     class: host
-    run: statusgen --root . --consumers --brief desk-supervision/03
+    run: statusgen --root . --consumers --brief desk-supervision/03 --delivery d12fd6fb1be9b41cd1ec803476a75bdb34c57323
     expect:
-      - {kind: stdout, op: excludes, value: DISPROVED}
-      - {kind: exit, op: ==, value: "0"}
+      - {kind: exit, op: ==, value: '0'}
+      - {kind: exit, op: unknown, value: '2'}
+      - {kind: lines, op: contains, value: 'summary: 2 corroborated, 0 disproved, 1 unchecked, 0 brief(s) claiming nothing'}
+      - {kind: output, op: excludes, value: DISPROVED}
     text: 'exit 0; output does not contain `DISPROVED` (run on the implementing branch: corroborates the `consumers:` routing against the diff)'
+    unmatched: [That the cleanup of worktrees by deskwt is rightly out of scope (reviewer).]
 ---
 
 # Brief 03 — Eligibility reconciliation
