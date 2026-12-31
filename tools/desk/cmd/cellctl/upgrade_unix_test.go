@@ -503,6 +503,11 @@ func TestUpgradePluginPinnedOrRefused(t *testing.T) {
 	if err := w.types("y\n", false); err == nil || !strings.Contains(err.Error(), "no such tag") || strings.Contains(w.steps(), " up") {
 		t.Errorf("got %v\n%s", err, w.steps())
 	}
+	reaches = func() bool { return false }
+	if err := w.types("", false); err == nil || !strings.HasPrefix(err.Error(), string(noAnswer)) || strings.Contains(err.Error(), "no such tag") {
+		t.Errorf("without github.com: %v", err)
+	}
+	reaches = func() bool { return true }
 	w.write("bin/claude", claude)
 	if err := w.types("", false); err != nil {
 		t.Fatal(err)

@@ -2777,9 +2777,18 @@ What you do:
 Then the desks run on the new version. Stop it with Ctrl-C or close the window at any point; the same
 command goes on from there. If you close the request instead of merging it, the old desks start again.
 
+A desk that ended by itself is no obstacle: its window was closed, Claude quit in it, the terminal program
+or the pod is gone. The command names it before the question and, after your yes, clears what it left behind,
+as `cellctl up --apply` does, before it closes the others and before it starts them again. Its worktrees and
+branches stay. It never ends a program that may still work: where such a desk left one running, or where it
+cannot be told, it stops before the question with the one command that settles it. While the desks start, it
+names each one that runs and each one that failed.
+
 `cellctl upgrade --back` returns to the version before: tools, plugin, settings, and, through a second
 request, the repository. Of the settings it takes back the lines that the upgrade wrote; one that somebody
-changed since then stays, and it names it. Results that the desks recorded after the upgrade have no place in the older form
+changed since then stays, and it names it. In the same way it takes its own lines out of `.gitlab-ci.yml`:
+your changes there stay, such as the tag of a runner, and where somebody changed the same line it leaves the
+file and says what has to change. Results that the desks recorded after the upgrade have no place in the older form
 of a brief; they stay in the history of the repository.
 
 Root starts the `deskinstall` that is installed already. Where there is none yet that can do this, it starts

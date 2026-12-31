@@ -77,6 +77,18 @@ func TestK8sUpReportsADeskThatDidNotStart(t *testing.T) {
 	}
 }
 
+// `up` learns from the launch itself why the desk of a k8s cell did not start.
+func TestK8sDeskSaysWhyItDidNotStart(t *testing.T) {
+	c := k8sCell(t)
+	func() {
+		defer func() { _ = recover() }()
+		cmdDesk(c, "the-desk", deskInputs{Cockpit: "nowhere"})
+	}()
+	if line := c.launchDied("the-desk", time.Time{}); !strings.Contains(line, "'nowhere'") {
+		t.Errorf("record %q", line)
+	}
+}
+
 // A launch that ended is a failed row at once; five of them do not take ten minutes.
 func TestK8sUpDoesNotWaitForADeskThatEnded(t *testing.T) {
 	for want, end := range map[string]func(){

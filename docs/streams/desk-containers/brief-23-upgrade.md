@@ -174,7 +174,13 @@ checks:
     run: go -C tools/desk test ./cmd/cellctl/ -run 'TestUpgradeBringsTheJobFileUp|TestUpgradeSeesAnAccountWithTooFewRights' -count=1 -v
     expect:
       - {kind: stdout, op: contains, value: '--- PASS'}
-    text: on GitLab the request also changes what Assay wrote in the job file, keeps the project's own lines there and leaves a file alone where both changed the same line; an account of the issue or intake desk that may not open a merge request is named before the question
+    text: on GitLab the request also changes what Assay wrote in the job file, keeps the project's own lines there and leaves a file alone where both changed the same line; an account of the issue or intake desk that may not open a merge request is named before the question. `--back` takes these changes out again, keeps what the project changed since, and names the lines where both changed the same one
+  - id: U12
+    class: host
+    run: go -C tools/desk test ./cmd/cellctl/ -run 'TestUpgradeClearsADeskThatEnded|TestUpgradeEndsNoProgramThatLives|TestUpgradeWithoutGitHubAfterTheLook' -count=1 -v
+    expect:
+      - {kind: stdout, op: contains, value: '--- PASS'}
+    text: a desk whose window, program or terminal server is gone is named before the question and cleared after the yes, on the way back too, and also when it ends in the middle; a program that still runs is never ended, and what cannot be told stops the upgrade before the question; when github.com stops answering in the middle, one sentence says so
   - id: U7
     class: host
     run: go -C tools/desk test ./cmd/deskinstall/ -run 'TestStage|TestPinnedUpgrade' -count=1 -v
@@ -245,6 +251,7 @@ facts:
 - **The request** that the person is sent to is of the same project, goes to main and has the commit that was pushed as its head. This is looked at while it waits and after the merge; anything else ends the run with one sentence.
 - **It opens ready to merge**, without the hold that waits for a reviewer: the person who typed the command looks at it and merges it, and its first lines say that no reviewer has seen it. The two guards on ready requests name that one function as an exception.
 - **Settings**: the upgrade notes each line that it changes and the one that was there. `--back` takes back those lines where they are still as written, and names the others.
+- **A desk that ended by itself** leaves a record that says it works. The upgrade finds these with the inventory of `up --plan`, and clears them with the code of `up --apply` after the one yes. A process that lives is never ended.
 - **Other cells** share the tools. While one of them runs, or it cannot be told, the tools are not exchanged; the person stops it himself.
 - Off a terminal, and for an agent, there is only `--plan`.
 
@@ -270,4 +277,4 @@ Read the [instance contract](../../proposals/non-ci-architecture/30-desk-instanc
      (command, exit code, output line(s) or hash, date, runner). -->
 
 ## Review
-Gate: model. All four risk answers are no: installs are pinned and hash-verified, the previous release can be re-pinned and reinstalled, and no other cell's live desks are ever swapped under. The reviewer checks rows 2, 3, 3a, 3c, U5, U7, U9, U10 and U11.
+Gate: model. All four risk answers are no: installs are pinned and hash-verified, the previous release can be re-pinned and reinstalled, and no other cell's live desks are ever swapped under. The reviewer checks rows 2, 3, 3a, 3c, U5, U7, U9, U10, U11 and U12.
