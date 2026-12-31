@@ -106,7 +106,7 @@
     {
       "name": "carry the preparation reads into the write as the last reads (a verdict posted meanwhile is posted twice; a moved head is flipped)",
       "file": "cmd/deskpost/attempt.go",
-      "old": "\ta.fin = newEvidence(a.raw, landingReads)\n\ta.verb.lastReads(a.fin)\n",
+      "old": "\ta.fin = newEvidence(a.raw, a.room())\n\ta.verb.lastReads(a.fin)\n",
       "new": "\ta.fin = a.ev\n"
     },
     {
@@ -152,10 +152,16 @@
       "new": "\tstart(e, keyClaim, readClaim(repo, pr))\n\tstart(e, keyComments, readComments(pr))\n\tatHead :="
     },
     {
-      "name": "prepare without a slot when none is free (every waiting process on the host reads the forge at once — reddens TestNoPreparationSlotIsNotARefusal)",
-      "file": "cmd/deskpost/writeflow.go",
-      "old": "\tif !ok {\n\t\treturn notPrepared, 0\n\t}\n\tdefer release()",
-      "new": "\tif ok {\n\t\tdefer release()\n\t}"
+      "name": "prepare without asking the host for places (beside other desk commands the host goes over the forge's limit of open requests — reddens TestReadsWithoutAFreePlace and TestTwentyReadyAtOnceAllLand)",
+      "file": "cmd/deskpost/attempt.go",
+      "old": "\tif a.locked {\n",
+      "new": "\tif true {\n"
+    },
+    {
+      "name": "ask the host for places under the audit lock too (other commands' reads hold up every writer that waits for it — reddens TestReadsWithoutAFreePlace)",
+      "file": "cmd/deskpost/attempt.go",
+      "old": "\tif a.locked {\n",
+      "new": "\tif false && a.locked {\n"
     },
     {
       "name": "let go of the label lock before labelling (two verdicts at once each post the surface comment — reddens TestVerdictsLabelledAtOnceCommentOnce)",

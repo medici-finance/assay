@@ -245,18 +245,13 @@ func attemptOutward(args []string, opts postOpts, repo string, pr int, verb writ
 }
 
 // prepare runs the body without the audit lock. ran is false when it did not: the ledger could
-// not be read or its gate refuses (the lock's own read then says so), or no preparation slot came
-// free. The body then does all its reading under the lock.
+// not be read or its gate refuses. The lock's own read then says so, or, if that has changed by
+// then, the body does all its reading under the lock.
 func prepare(at *attempt, opts postOpts, repo string, pr int) (ran preparation, seen int) {
 	entries, err := deskkit.LoadEntries()
 	if err != nil || deskkit.AllowWriteAt(toolName, repo, pr, timeNow()) != nil {
 		return notPrepared, 0
 	}
-	release, ok := takePrepareSlot()
-	if !ok {
-		return notPrepared, 0
-	}
-	defer release()
 	return at.check(entries, opts), rowsFor(entries, repo, pr)
 }
 
@@ -286,6 +281,7 @@ func land(args []string, opts postOpts, repo string, pr int, at *attempt, ran pr
 	lock, queued, err := acquireAuditLock()
 	if err == nil {
 		defer lock.release()
+		at.locked = true
 	}
 	wr := landLocked(opts, repo, pr, at, ran, seen, queued, err)
 	wr.code = finishAudit(args, wr)

@@ -82,7 +82,7 @@ var calloutCases = []struct {
 
 func TestCalloutRefusalIsReportedOnce(t *testing.T) {
 	for _, tc := range calloutCases {
-		for _, how := range []string{"at once", "queued", "no slot"} {
+		for _, how := range []string{"at once", "queued", "no place"} {
 			t.Run(tc.verb+" "+how, func(t *testing.T) {
 				f, _ := setupFake(t)
 				runs, printed := plantCallout(t, "block house word")
@@ -90,9 +90,8 @@ func TestCalloutRefusalIsReportedOnce(t *testing.T) {
 				switch how {
 				case "queued":
 					code = runQueued(t, tc.args(t), func() {})
-				case "no slot":
-					shortenLockWait(t)
-					takeAllPrepareSlots(t)
+				case "no place":
+					takeAllReadPlaces(t)
 					code = run(tc.args(t))
 				default:
 					code = run(tc.args(t))

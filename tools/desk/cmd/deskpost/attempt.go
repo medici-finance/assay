@@ -47,6 +47,8 @@ type attempt struct {
 	preparing bool
 	// checking is true while check runs the body: nothing that pass finds is reported yet.
 	checking bool
+	// locked is true once this run holds the audit lock.
+	locked   bool
 	outbound *deskkit.OutboundDecision
 
 	raw     postBackend
@@ -91,7 +93,7 @@ func (a *attempt) forge() (*evidence, error) {
 	if err := a.open(); err != nil {
 		return nil, err
 	}
-	a.ev = newEvidence(a.raw, prepareReads)
+	a.ev = newEvidence(a.raw, a.room())
 	a.verb.evidence(a.ev, a.verb.head)
 	return a.ev, nil
 }
@@ -102,6 +104,14 @@ func (a *attempt) open() error {
 	a.opened, a.ev = true, nil
 	a.raw, a.rawErr = newPostBackend(a.verb.owner, a.verb.name)
 	return a.rawErr
+}
+
+// room is what the reads started now may take of the forge's limit.
+func (a *attempt) room() readRoom {
+	if a.locked {
+		return newLockedRoom()
+	}
+	return deskkit.NewHostReads()
 }
 
 // latest is the view for the last reads before the write. While preparing it is the evidence:
@@ -167,7 +177,7 @@ func (a *attempt) readLast(rehearsing bool) {
 		a.fin = nil
 		return
 	}
-	a.fin = newEvidence(a.raw, landingReads)
+	a.fin = newEvidence(a.raw, a.room())
 	a.verb.lastReads(a.fin)
 }
 
@@ -197,7 +207,7 @@ func (a *attempt) refresh() {
 	if a.open() != nil {
 		return
 	}
-	a.ev = newEvidence(a.raw, landingReads)
+	a.ev = newEvidence(a.raw, a.room())
 	if seen == "" {
 		a.verb.evidence(a.ev, a.verb.head)
 		return
@@ -206,7 +216,7 @@ func (a *attempt) refresh() {
 	if info, err := a.ev.getPR(a.verb.number); err == nil && info.Head.SHA != seen {
 		// The files were asked for beside the change, so they may be the old head's.
 		a.ev.close()
-		a.ev = newEvidence(a.raw, landingReads)
+		a.ev = newEvidence(a.raw, a.room())
 		a.verb.evidence(a.ev, "")
 	}
 }

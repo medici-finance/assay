@@ -23,6 +23,7 @@ package main
 
 import (
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
@@ -264,4 +265,23 @@ func labelDescFor(label string) string {
 	default:
 		return ""
 	}
+}
+
+// takeStateLock takes one of deskpost's own lock files in the desk state directory.
+func takeStateLock(dir, name string, spec deskkit.LockSpec) (release func(), ok bool) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, false
+	}
+	f, err := root.OpenFile(name, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		_ = root.Close()
+		return nil, false
+	}
+	held, err := deskkit.AcquireHeld(root, name, f, spec)
+	if err != nil {
+		_ = root.Close()
+		return nil, false
+	}
+	return func() { _ = held.Release(); _ = root.Close() }, true
 }

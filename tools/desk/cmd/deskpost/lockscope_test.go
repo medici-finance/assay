@@ -189,7 +189,7 @@ func TestRequestCeilings(t *testing.T) {
 	}
 }
 
-// Preparation asks for its reads together, and for no more at a time than prepareReads.
+// Preparation asks for its reads together, and for no more at a time than the host has places.
 func TestPreparationReadsSideBySide(t *testing.T) {
 	setupFake(t)
 	s := &slowForge{delay: 40 * time.Millisecond}
@@ -197,8 +197,8 @@ func TestPreparationReadsSideBySide(t *testing.T) {
 	if code := run(append(readyArgs(exampleRepo), "--dry-run")); code != deskkit.ExitOK {
 		t.Fatalf("exit = %d", code)
 	}
-	if p := s.peak.Load(); p < 4 || p > prepareReads {
-		t.Fatalf("at most %d requests were open at once, want between 4 and %d", p, prepareReads)
+	if p := s.peak.Load(); p < 4 || p > int64(deskkit.ForgeReadWidth()) {
+		t.Fatalf("at most %d requests were open at once, want between 4 and %d", p, deskkit.ForgeReadWidth())
 	}
 }
 
@@ -471,7 +471,8 @@ func countResults(entries []deskkit.Entry) map[string]int {
 }
 
 // Twenty ready flips started together on twenty changes all land, each with one audit row, and
-// the host never has more requests open than the forge allows.
+// together they have little more than one request each open: the places of the host are shared, and
+// only the one that holds the audit lock reads without one.
 func TestTwentyReadyAtOnceAllLand(t *testing.T) {
 	setupFake(t)
 	const n = 20
@@ -490,49 +491,65 @@ func TestTwentyReadyAtOnceAllLand(t *testing.T) {
 	if got := countResults(auditEntries(t)); got[deskkit.ResultOK] != n || len(got) != 1 {
 		t.Errorf("audit rows = %v, want %d ok", got, n)
 	}
-	if limit := int64(prepareSlots*prepareReads + landingReads); s.peak.Load() > limit || limit > 100 {
+	if limit := int64(n + deskkit.ForgeReadWidth() - 1 + landingReads - 1); s.peak.Load() > limit {
 		t.Errorf("%d requests were open at once, want at most %d", s.peak.Load(), limit)
 	}
 }
 
-// takeAllPrepareSlots leaves the run under test no slot to prepare in.
-func takeAllPrepareSlots(t *testing.T) {
+// takeAllReadPlaces takes every place the host has for forge requests, as other desk commands
+// reading at the same time do.
+func takeAllReadPlaces(t *testing.T) {
 	t.Helper()
 	dir, err := deskDir()
 	if err != nil {
 		t.Fatal(err)
 	}
+	dir = filepath.Join(dir, "forge-reads")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	for i := range prepareSlots {
-		release, ok := takeStateLock(dir, prepareSlotName(i), deskkit.LockSpec{Name: "test", Probe: true})
-		if !ok {
-			t.Fatalf("slot %d is not free", i)
+	for i := range deskkit.ForgeReadWidth() {
+		f, err := os.OpenFile(filepath.Join(dir, fmt.Sprintf("slot-%02d", i)), os.O_CREATE|os.O_RDWR, 0o600)
+		if err != nil {
+			t.Fatal(err)
 		}
-		t.Cleanup(release)
+		if err := deskkit.TryLockExclusive(f); err != nil {
+			t.Fatalf("place %d is not free: %v", i, err)
+		}
+		t.Cleanup(func() { _ = f.Close() })
 	}
 }
 
-// With every preparation slot taken, a run does its reads under the audit lock: slower, never
-// refused, and never one more process reading beside those that have the slots.
-func TestNoPreparationSlotIsNotARefusal(t *testing.T) {
-	f, errBuf := setupFake(t)
-	f.status = greenStatus()
-	f.reviews = []reviewInfo{appReview("APPROVED", testHead, okReviewBody)}
-	shortenLockWait(t)
-	takeAllPrepareSlots(t)
-	seen := watchLock(t, f)
-	if code := run(readyArgs(exampleRepo)); code != deskkit.ExitOK || f.flips != 1 {
-		t.Fatalf("exit = %d, flips = %d: %s", code, f.flips, errBuf)
-	}
-	for _, q := range seen() {
-		if q.free {
-			t.Errorf("%s was sent without a slot and without the audit lock", q.what)
-		}
-	}
-	if n := len(auditEntries(t)); n != 1 {
-		t.Fatalf("audit rows = %d, want 1", n)
+// With every place taken by other commands, a run prepares one request at a time and is not
+// refused. Under the audit lock it asks for no place: every other writer on the host waits for it.
+func TestReadsWithoutAFreePlace(t *testing.T) {
+	for _, verb := range []string{"ready", "ready --dry-run", "review"} {
+		t.Run(verb, func(t *testing.T) {
+			f, errBuf := setupFake(t)
+			f.status = greenStatus()
+			args := reviewArgs(exampleRepo, "1", "approve", testHead, writeBody(t, "rev.md", okReviewBody))
+			if verb != "review" {
+				f.reviews = []reviewInfo{appReview("APPROVED", testHead, okReviewBody)}
+				args = append(readyArgs(exampleRepo), strings.Fields(verb)[1:]...)
+			}
+			s := &slowForge{delay: 40 * time.Millisecond}
+			forgeAPIBase = s.serve(t, f)
+			takeAllReadPlaces(t)
+			var before int64
+			code := runQueued(t, args, func() { before = s.peak.Load(); s.peak.Store(0) })
+			if code != deskkit.ExitOK {
+				t.Fatalf("exit = %d: %s", code, errBuf)
+			}
+			if before != 1 {
+				t.Errorf("%d requests were open at once before the lock, want 1", before)
+			}
+			if after := s.peak.Load(); !strings.HasSuffix(verb, "--dry-run") && after < 3 {
+				t.Errorf("%d requests were open at once under the lock, want its reads side by side", after)
+			}
+			if n := len(auditEntries(t)); n != 1 {
+				t.Errorf("audit rows = %d, want 1", n)
+			}
+		})
 	}
 }
 

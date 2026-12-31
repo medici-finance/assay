@@ -199,7 +199,7 @@ func (r *ReadAhead) permit() readPermit {
 	p := readPermit{first: !r.first, ok: !r.first}
 	if p.first {
 		r.first = true
-	} else {
+	} else if r.slots != nil {
 		p.slot, p.ok = r.slots.takeExtra()
 	}
 	if p.ok {

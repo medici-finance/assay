@@ -16,20 +16,39 @@ import (
 // already on its way) instead of asking for it in turn. A read that failed is reported where the
 // body asks for it, not when it failed.
 
-// prepareReads is how many requests one process has open while it prepares; prepareSlots
-// (prepareslot.go) bounds how many processes prepare at once. landingReads is the same for the
-// one process that holds the audit lock. Together they stay under GitHub's published limit of 100
-// simultaneous requests for one installation.
-const (
-	prepareReads = 6
-	landingReads = 12
-)
+// readRoom says when a read may be sent. Next takes the read's turn in the order asked, and the func
+// it returns waits for that turn; it answers false when Stop came first.
+//
+// Without the audit lock the room is the host's (deskkit.HostReads): the requests a run sends beside
+// its first take the places the other desk commands on this token take, and with none free it reads
+// one at a time. Under the lock it is lockedRoom: every other writer on the host waits for that run,
+// so it waits for nobody.
+type readRoom interface {
+	Next() (turn func() (done func(), ok bool))
+	Stop()
+}
+
+// landingReads is how many requests the one run that holds the audit lock has open at most.
+const landingReads = 12
+
+type lockedRoom chan struct{}
+
+func newLockedRoom() lockedRoom { return make(lockedRoom, landingReads) }
+
+func (l lockedRoom) Next() func() (func(), bool) {
+	return func() (func(), bool) {
+		l <- struct{}{}
+		return func() { <-l }, true
+	}
+}
+
+func (l lockedRoom) Stop() {}
 
 // evidence is a postBackend whose reads are answered from one snapshot. Every other operation,
 // the writes included, goes straight to the backend it wraps.
 type evidence struct {
 	postBackend
-	open chan struct{}
+	room readRoom
 
 	mu      sync.Mutex
 	reads   map[string]*evidenceRead
@@ -46,8 +65,8 @@ type evidenceRead struct {
 
 var _ postBackend = (*evidence)(nil)
 
-func newEvidence(b postBackend, parallel int) *evidence {
-	return &evidence{postBackend: b, open: make(chan struct{}, parallel), reads: map[string]*evidenceRead{}}
+func newEvidence(b postBackend, room readRoom) *evidence {
+	return &evidence{postBackend: b, room: room, reads: map[string]*evidenceRead{}}
 }
 
 // begin starts a read if it has not been started. The read gets its own handle on the forge:
@@ -65,12 +84,15 @@ func (e *evidence) begin(key string, read func(postBackend) (any, error)) *evide
 		return r
 	}
 	e.reads[key] = r
+	turn := e.room.Next() // here, not in the goroutine: a read may wait for one begun before it
 	e.wg.Go(func() {
 		defer close(r.done)
-		e.open <- struct{}{}
-		defer func() { <-e.open }()
+		done, ok := turn()
+		if ok {
+			defer done()
+		}
 		e.mu.Lock()
-		if e.stopped {
+		if e.stopped || !ok {
 			delete(e.reads, key)
 			r.skipped = true
 			e.mu.Unlock()
@@ -109,6 +131,7 @@ func (e *evidence) close() {
 	e.mu.Lock()
 	e.stopped = true
 	e.mu.Unlock()
+	e.room.Stop()
 	e.wg.Wait()
 }
 

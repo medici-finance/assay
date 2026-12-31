@@ -710,7 +710,7 @@ At runtime the tools read/write, under `~/.config/assay/`:
   `perf/<YYYY-MM-DD>.jsonl` day files kept 7 UTC days and pruned on write, plus
   `perf/install-id`. Separate from the audit ledger by design — see
   [Local performance history](#local-performance-history--deskperf).
-- `forge-reads/` — one empty lock file for each forge request the host's `deskflip`,
+- `forge-reads/` — one empty lock file for each forge request the host's `deskflip`, `deskpost`,
   `deskpr`, `deskfile`, `deskclose` and `deskreply` commands may have in flight together
   (8, half of `ASSAY_TOKEN_CONCURRENCY_TRIP`). A command that finds none free reads one
   request at a time, and never waits for one. The locks end with their process, so the
@@ -6246,10 +6246,12 @@ the write.
 A `--dry-run` makes no request under the lock, unless its answer is more than five seconds old by
 the time it gets the lock or its change has a new ledger row.
 
-At most 12 `deskpost` processes per host prepare at once, with at most 6 requests each, and the
-one holding the lock has at most 12: together under GitHub's limit of 100 simultaneous requests.
-The slots are the files `deskpost-prepare-NN.lock` in the state directory. A run that gets no slot
-does its reads under the lock instead; it is not refused. The advisory size and surface labels are
+While it prepares, `deskpost` takes the requests it sends beside its first from the host's shared
+places (`forge-reads/`, 8 of them), like the other commands that read ahead, so all of them stay
+under GitHub's limit of 100 simultaneous requests on one token. With none free it reads one request
+at a time; it is not refused. The run that holds the audit lock asks for no place, because every
+other writer waits for it: it has at most 12 requests open (`TestReadsWithoutAFreePlace`). With C
+commands running that is C + 18 requests at most. The advisory size and surface labels are
 applied after the audit row is written and the lock is released
 (`deskpost-labels-N.lock` keeps two runs on one change apart).
 
