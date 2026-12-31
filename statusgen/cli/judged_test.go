@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -232,6 +233,9 @@ func TestALongMergeRequestIsReadInFull(t *testing.T) {
 	answer := ""
 	gitlab := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
 		switch {
+		case answer == "error with a body":
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = io.WriteString(w, `{"iid":7,"description":"Long."}`)
 		case q.URL.Path == "/elsewhere":
 			t.Error("the token went to another address")
 		case answer == "redirect":
@@ -258,10 +262,18 @@ func TestALongMergeRequestIsReadInFull(t *testing.T) {
 		"not JSON":                 {`<html>`, No, "gate-change-unread"},
 		"refused":                  {"", No, "gate-change-unread"},
 		"sent elsewhere":           {"redirect", No, "gate-change-unread"},
+		"an error with a body":     {"error with a body", No, "GitLab answered 500"},
 	} {
 		answer = c.answer
 		if code, out := r.under(env, "--lint"); code != c.code || !strings.Contains(out, c.out) || strings.Contains(out, "job-secret") {
 			t.Errorf("%s: %d, want %d with %s\n%s", name, code, c.code, c.out, out)
+		}
+	}
+	answer = `{"iid":7,"description":"Long."}`
+	for _, gone := range []string{"CI_API_V4_URL", "CI_MERGE_REQUEST_PROJECT_ID", "CI_JOB_TOKEN"} {
+		less := slices.DeleteFunc(slices.Clone(env), func(v string) bool { return strings.HasPrefix(v, gone+"=") })
+		if code, out := r.under(less, "--lint"); code != No || !strings.Contains(out, "no address or token to read the rest") {
+			t.Errorf("without %s: %d\n%s", gone, code, out)
 		}
 	}
 }

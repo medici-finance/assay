@@ -2,6 +2,7 @@ package deskkit
 
 import (
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -51,7 +52,9 @@ func TestListsAreReadToTheirEnd(t *testing.T) {
 	entry := map[string]any{"id": 7, "iid": 1, "name": "x", "notes": []any{}, "new_path": "f", "state": "opened", "action": "add", "label": map[string]any{"name": "x"}}
 	full := make([]any, 100)
 	for i := range full {
-		full[i] = entry
+		one := maps.Clone(entry)
+		one["iid"] = i + 1
+		full[i] = one
 	}
 	commit := map[string]any{"id": sha}
 	commits := make([]any, 100)
@@ -189,6 +192,41 @@ func TestASearchSaysWhatItLeftOut(t *testing.T) {
 		srv.Close()
 		if err != nil || got.TruncatedAtCap != cut {
 			t.Errorf("%s: %+v, %v", answer, got, err)
+		}
+	}
+}
+
+// A change that is updated during the read moves to the first page, which was read before. What shows
+// it is another change that comes twice.
+func TestAChangeThatMovesDuringTheRead(t *testing.T) {
+	twice := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		first, n := 1, 100
+		w.Header().Set("X-Next-Page", "2")
+		if r.URL.Query().Get("page") == "2" {
+			first, n = 101, 3
+			w.Header().Set("X-Next-Page", "")
+			if twice {
+				first = 100
+			}
+		}
+		list := make([]map[string]any, n)
+		for i := range list {
+			// The one that comes twice is closed, and the reader did not ask for closed ones.
+			list[i] = map[string]any{"iid": first + i, "state": map[bool]string{true: "closed", false: "merged"}[first+i == 100]}
+		}
+		_ = json.NewEncoder(w).Encode(list)
+	}))
+	defer srv.Close()
+	f, repo := &GitLabForge{Token: "t", BaseURL: srv.URL}, ForgeRepo{Owner: "example-org", Name: "alpha"}
+	for _, twice = range []bool{false, true} {
+		l, err := f.ListChanges(repo, OpenAndMerged())
+		if err != nil || l.Incomplete != twice || len(l.Changes) != map[bool]int{false: 102, true: 101}[twice] {
+			t.Errorf("twice %v: %+v, %v", twice, l, err)
+		}
+		if _, err := f.ListChanges(repo, ChangeStates{Merged: true, HeadRef: "feat/x"}); (err != nil) != twice {
+			t.Errorf("one branch, twice %v: %v", twice, err)
 		}
 	}
 }

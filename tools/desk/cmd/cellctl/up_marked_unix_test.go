@@ -5,6 +5,7 @@ package main
 import (
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -81,5 +82,26 @@ func TestADeskIsNotUpWhenProcessesCannotBeRead(t *testing.T) {
 	c.Dir = "not/absolute" // the process list refuses such a cell
 	if err := c.awaitMarkedRole("the-desk", time.Second); err == nil || !strings.Contains(err.Error(), "could not check") {
 		t.Fatalf("an unreadable process table reads as a started desk: %v", err)
+	}
+}
+
+// `up` asks for the marked process before it opens a window, and `check` for the host's tools.
+func TestK8sCommandsUseTheirChecks(t *testing.T) {
+	w := newUpWorld(t, "worker-desk", 0)
+	w.writeHouseEnv(t, "ROLES=\"worker-desk\"\nCELL_KIND=k8s\n")
+	c := w.cell()
+	c.Kind = "k8s"
+	startDesk(t, c, "worker-desk")
+	for deadline := time.Now().Add(10 * time.Second); c.probeMarkedRoles([]string{"worker-desk"})[0].Kind != probeUp; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the running desk was not seen")
+		}
+	}
+	r := w.up(t, "--role", "worker-desk")
+	if states, _, _ := upTable(t, r.Stdout+r.Stderr); states["worker-desk"] != upStateAlreadyUp || slices.Contains(w.timeline(t), "start worker-desk") {
+		t.Errorf("a running desk was opened again: %v %v\n%s", states, w.timeline(t), r.Stdout+r.Stderr)
+	}
+	if r := w.run(t, nil, "check", "example"); !strings.Contains(r.Stdout+r.Stderr, "host: dispatch claim tool installed") {
+		t.Errorf("check does not look at the host's tools:\n%s", r.Stdout+r.Stderr)
 	}
 }

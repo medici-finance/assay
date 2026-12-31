@@ -152,7 +152,7 @@ func cmdPlan(args []string) error {
 	// before.
 	if representedPRs != nil {
 		if resolved, rerr := resolveRepoForPlan(*root, *repo); rerr == nil {
-			index := &deskkit.IssuePRIndex{List: representedPRs, Lookup: briefChangeLookup, Files: representedPRFiles}
+			index := planIssueIndex()
 			f.issueIndex, f.issueBoardRepo = index, resolved
 			f.Represented = representedSourceFor(resolved, f.candidateBriefIDs, f.declaredPartials, index)
 			// The addressed inbox lane reads through the same live forge seam, and only when the PR
