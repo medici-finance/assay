@@ -120,9 +120,10 @@ func (h *listingHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Path != "/graphql" {
 		page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+		size, _ := strconv.Atoi(r.URL.Query().Get("per_page"))
 		reply("page "+strconv.Itoa(page), func() any {
 			rows := newest(func(listedIssue) bool { return true })
-			from, to := min(100*(page-1), len(rows)), min(100*page, len(rows))
+			from, to := min(size*(page-1), len(rows)), min(size*page, len(rows))
 			if to < len(rows) {
 				w.Header().Set("Link", `<https://example.test/next>; rel="next"`)
 			}
@@ -372,8 +373,12 @@ func (h *listingHub) closeOnce(now bool, n int) {
 func TestOpenIssuesLabelledFailsWhole(t *testing.T) {
 	repo := ForgeRepo{Owner: "example-org", Name: "tracker"}
 	h := newListingHub(1430)
+	pages := 0
 	h.before = func(what string, _ int) int {
-		return map[bool]int{true: 502}[strings.HasPrefix(what, "labelled ") || what == "page 3"]
+		if strings.HasPrefix(what, "page ") {
+			pages++
+		}
+		return map[bool]int{true: 502}[strings.HasPrefix(what, "labelled ") || pages == 3]
 	}
 	if got, err := OpenIssuesLabelled(h.forge(t), repo, []string{"wanted", "other"}); err == nil || got != nil {
 		t.Errorf("%d issues, %v", len(got), err)

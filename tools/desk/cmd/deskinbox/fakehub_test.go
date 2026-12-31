@@ -181,7 +181,8 @@ func (h *fakeHub) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		slices.SortFunc(rows, func(x, y *hubIssue) int { return y.number - x.number })
 		page, _ := strconv.Atoi(q.Get("page"))
-		from, to := min((page-1)*100, len(rows)), min(page*100, len(rows))
+		size, _ := strconv.Atoi(q.Get("per_page"))
+		from, to := min((page-1)*size, len(rows)), min(page*size, len(rows))
 		if to < len(rows) {
 			w.Header().Set("Link", `<https://example.test/next>; rel="next"`)
 		}
