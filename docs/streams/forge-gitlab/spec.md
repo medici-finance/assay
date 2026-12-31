@@ -64,7 +64,7 @@ with its own personal access token:
 | worker | service account | Developer; branches + `Draft:` MRs |
 | verifier | service account | Developer (commits Evidence); excluded from approval eligibility by approval rules |
 | desk | service account | Developer; coordination via MRs |
-| issue-loop / intake-loop | service accounts | Reporter |
+| issue-loop / intake-loop | service accounts | Developer; branches + `Draft:` MRs for intake |
 | board-writer | service account | Developer + allowed-to-push entry on protected `main` (the ruleset-bypass analog) |
 | promote | usually **no identity at all** — see §4 |
 

@@ -29,8 +29,8 @@ reviewer:developer:30:api
 worker:developer:30:api,write_repository
 verifier:developer:30:api,write_repository
 desk:developer:30:api
-issue-loop:reporter:20:api
-intake-loop:reporter:20:api
+issue-loop:developer:30:api,write_repository
+intake-loop:developer:30:api,write_repository
 board-writer:developer:30:api,write_repository
 '
 
