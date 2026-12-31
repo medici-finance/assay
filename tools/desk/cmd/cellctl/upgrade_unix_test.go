@@ -18,7 +18,9 @@ import (
 	"regexp"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -53,9 +55,9 @@ D=$W/cells/acme/run/cadence; if [ "$1" != upgrade ] && [ -d "$W/ends-at-$name-$1
 case "$name $1" in
 "cellctl up"|"cellctl down") ! grep -qs '"running":true' $D/*/checkpoint.json || { rm -f $W/running; echo "[up] worker-desk  failed  stale"; exit 1; } ;; esac
 case "$name $1" in
-"cellctl up") touch $W/running; T=$(cat $W/mixed 2>/dev/null || echo ${DESK_TOOLS_BIN:-$W/opt/desk-tools/bin})
+"cellctl up") touch $W/running; [ ! -f $W/at-up ] || { . $W/at-up; }; T=$(cat $W/mixed 2>/dev/null || echo ${DESK_TOOLS_BIN:-$W/opt/desk-tools/bin})
   mkdir -p $W/cells/acme/shim; cp $T/* $W/cells/acme/shim/ ;;
-"cellctl down") rm -f $W/running ;;
+"cellctl down") rm -f $W/running; [ ! -f $W/at-down ] || . $W/at-down ;;
 "cellctl check") [ ! -f $W/miss ] || { cat $W/miss; exit 1; } ;;
 "upgrade-assay --root") [ -f $W/release ] || { echo "no release" >&2; exit 2; }
   { echo "assay v2.0.0"; cat $W/asset; grep -v '^assay \|^desk-tools' "$2/.assay-versions"; } > $W/pins; cat $W/pins > "$2/.assay-versions" ;;
@@ -282,7 +284,7 @@ func (w *upgradeWorld) types(answers string, back bool) error {
 		_, _ = r.Close(), f.Close()
 		w.said = w.read("out")
 	}()
-	u, err := newUpgrade(w.args, "")
+	u, err := newUpgrade(w.args, "", back)
 	if err != nil {
 		return err
 	}
@@ -689,17 +691,18 @@ func TestUpgradeClearsADeskThatEnded(t *testing.T) {
 			t.Errorf("%v\n%s", err, w.said)
 		}
 	})
-	t.Run("a stop of the person and what else ran", func(t *testing.T) {
+	t.Run("a stop of the person", func(t *testing.T) {
 		w := newUpgradeWorld(t, "gitlab")
-		orphanGrace = time.Second
 		stale(t, w)
 		w.write(dir+"STOP", "mine\n")
-		orphan := startOrphan(t, w.cell(), "worker-desk")
+		at := filepath.Join(w.dir, dir, "STOP")
+		was, _ := os.Stat(at)
 		if err := w.types("y\n", false); err != nil {
 			t.Fatalf("%v\n%s", err, w.said)
 		}
-		if w.read(dir+"STOP") != "mine\n" || alive(orphan) {
-			t.Errorf("stop %q, its program lives: %t", w.read(dir+"STOP"), alive(orphan))
+		// Not put back but never gone: a break in between would lose it.
+		if is, err := os.Stat(at); err != nil || !os.SameFile(was, is) || w.read(dir+"STOP") != "mine\n" {
+			t.Errorf("stop %q %v", w.read(dir+"STOP"), err)
 		}
 	})
 	t.Run("Herdr is closed", func(t *testing.T) {
@@ -709,12 +712,31 @@ func TestUpgradeClearsADeskThatEnded(t *testing.T) {
 			t.Fatal(err)
 		}
 		stale(t, w)
-		w.unchanged("y\n", "Herdr is not running here. Start it in a terminal with: herdr")
+		_ = os.Remove(filepath.Join(w.dir, "running"))
+		w.write("cells/acme/run/herdr/workspace.json", "{}")
+		w.unchanged("y\n", "The desks run in Herdr, and Herdr is not running here. Start it in a terminal with: herdr")
 		w.write("herdr-runs", "")
 		if err := w.types("y\n", false); err != nil {
 			t.Fatalf("%v\n%s", err, w.said)
 		}
 		w.upgraded()
+		if log := w.read("log"); !strings.Contains(log, "down acme --cockpit herdr") || !strings.Contains(log, "up acme --no-attach --cockpit herdr") {
+			t.Errorf("not in Herdr:\n%s", log)
+		}
+	})
+	t.Run("Herdr is installed and not used", func(t *testing.T) {
+		w := newUpgradeWorld(t, "gitlab")
+		w.write("bin/herdr", "#!/bin/sh\nexit 1\n")
+		_ = os.Remove(filepath.Join(w.dir, "running"))
+		w.unchanged("y\n", "Herdr is installed, so the desks would open there, and it is not running here.", "cellctl set acme --cockpit tmux")
+		w.write("running", "") // now the desks are in tmux
+		if err := w.types("y\n", false); err != nil {
+			t.Fatalf("%v\n%s", err, w.said)
+		}
+		w.upgraded()
+		if log := w.read("log"); !strings.Contains(log, "down acme --cockpit tmux") || !strings.Contains(log, "up acme --no-attach --cockpit tmux") {
+			t.Errorf("not in tmux:\n%s", log)
+		}
 	})
 	t.Run("while the upgrade waits for it", func(t *testing.T) {
 		w := newUpgradeWorld(t, "gitlab")
@@ -760,7 +782,7 @@ func TestUpgradeEndsNoProgramThatLives(t *testing.T) {
 	}
 	writeStale(t, w.cell(), "worker-desk", deadPID(t), "1.000000", child.Process.Pid, start)
 	settles := fmt.Sprintf("kill %d", child.Process.Pid)
-	w.unchanged("y\n", "worker-desk ended, but it left something running", "(sleep)", settles, "Nothing was changed.", "type `cellctl upgrade` again")
+	w.unchanged("y\n", "worker-desk ended, but it left something running", "sleep, pid ", settles, "Nothing was changed.", "type `cellctl upgrade` again")
 	if !alive(child.Process.Pid) {
 		t.Fatal("it was ended")
 	}
@@ -782,6 +804,32 @@ func TestUpgradeEndsNoProgramThatLives(t *testing.T) {
 	}
 }
 
+// One that shows up after the yes, and that something else may use, is waited for.
+func TestUpgradeWaitsForAProgramThatLives(t *testing.T) {
+	w := newUpgradeWorld(t, "gitlab")
+	child := liveChild(t)
+	start, _, err := deskkit.ProcessStart(child.Process.Pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeStale(t, w.cell(), "worker-desk", deadPID(t), "1.000000", child.Process.Pid, start)
+	w.sh(w.dir, "mv", "cells/acme/run/cadence/worker-desk", "ends-at-cellctl-down")
+	ended := make(chan string, 1)
+	go func() {
+		w.said1("I wait for this")
+		time.Sleep(100 * time.Millisecond)
+		ended <- w.steps()
+		_, _ = child.Process.Kill(), child.Wait()
+	}()
+	if err := w.types("y\n", false); err != nil {
+		t.Fatalf("%v\n%s", err, w.said)
+	}
+	if steps := <-ended; steps != "cellctl-v2.0.0 down" || !strings.Contains(w.said, fmt.Sprintf("kill %d\n  - sleep, pid %d, since ", child.Process.Pid, child.Process.Pid)) {
+		t.Errorf("%s\n%s", steps, w.said)
+	}
+	w.upgraded()
+}
+
 // A pause that somebody else set outlives the upgrade, the upgrade's own does not; and the tools stay
 // while a desk that was told to close still works with them.
 func TestUpgradeDeskInstances(t *testing.T) {
@@ -791,7 +839,7 @@ func TestUpgradeDeskInstances(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := w.types("y\n", false); err == nil || !strings.Contains(err.Error(), "still at work") || strings.Contains(w.steps(), "root install") {
+		if err := w.types("y\n", false); err == nil || !strings.Contains(err.Error(), "worker-desk still runs") || strings.Contains(w.steps(), "root install") {
 			t.Errorf("got %v\n%s", err, w.steps())
 		}
 		if err := lease.Close(); err != nil {
@@ -1936,6 +1984,9 @@ func TestUpgradeWithoutGitHubAfterTheLook(t *testing.T) {
 		if err == nil || !strings.HasPrefix(err.Error(), sentence+"\nUntil then the desks of this cell are closed.") || strings.Contains(err.Error(), "no release") {
 			t.Fatalf("got %v", err)
 		}
+		if err := w.types("", false); err == nil || !strings.Contains(err.Error(), "does not reach github.com") || !strings.Contains(err.Error(), "\nUntil then the desks of this cell are closed. The same command with --back at its end starts them again") {
+			t.Fatalf("the second time: %v", err)
+		}
 		w.write("release", "")
 		if err := w.types("", false); err != nil {
 			t.Fatal(err)
@@ -1992,11 +2043,77 @@ func TestUpgradeCountsTheSpaceOfTheGoCache(t *testing.T) {
 	}
 }
 
-// A git that was cut off leaves a lock, and then no desk gets its worktree.
+// A git that was cut off leaves a lock, and then no desk gets its worktree or nothing can be pushed.
 func TestUpgradeSeesALeftoverLock(t *testing.T) {
 	w := newUpgradeWorld(t, "gitlab")
-	w.write("app/.git/config.lock", "")
-	w.unchanged("y\n", "remove it with: rm ", "/app/.git/config.lock")
+	w.sh(w.app, "git", "worktree", "add", "-q", "--detach", filepath.Join(w.dir, "cells/acme/worktrees/worker-desk"))
+	w.sh(w.app, "git", "worktree", "add", "-q", "--detach", filepath.Join(w.dir, "mine"))
+	w.write("app/.git/worktrees/mine/index.lock", "") // no business of the upgrade
+	for _, lock := range []string{"config.lock", "refs/remotes/origin/main.lock", "worktrees/worker-desk/index.lock"} {
+		w.write("app/.git/"+lock, "")
+		w.unchanged("y\n", "When no git works there, remove it with: rm "+w.app+"/.git/"+lock+"\n")
+		_ = os.Remove(filepath.Join(w.app, ".git", lock))
+	}
+	if err := w.types("y\n", false); err != nil {
+		t.Fatalf("%v\n%s", err, w.said)
+	}
+}
+
+// The choices between cells are what the person has to type, --back included.
+func TestUpgradeNamesTheCells(t *testing.T) {
+	w := newUpgradeWorld(t, "gitlab")
+	w.other()
+	w.args = nil
+	for back, want := range map[bool]string{false: "\n  cellctl upgrade acme\n  cellctl upgrade other", true: "\n  cellctl upgrade acme --back\n  cellctl upgrade other --back"} {
+		if err := w.types("", back); err == nil || !strings.HasSuffix(err.Error(), want) {
+			t.Errorf("back=%t: %v", back, err)
+		}
+	}
+}
+
+// Desks that quit right after their start do not run, whatever `cellctl up` says.
+func TestUpgradeSaysWhichDesksRun(t *testing.T) {
+	world := func(t *testing.T, up string) *upgradeWorld {
+		w := newUpgradeWorld(t, "gitlab")
+		w.write("cells/acme/cell.env", strings.NewReplacer("CELL_KIND=house", "CELL_KIND=k8s", "ROLES=worker-desk", "ROLES=\"the-desk worker-desk review-desk\"").Replace(w.read("cells/acme/cell.env")))
+		upgradePoll = 400 * time.Millisecond
+		w.write("at-up", strings.ReplaceAll(up, "DESK", "env "+strings.Join(w.cell().stampCellMarker(nil, "worker-desk"), " ")+" sleep"))
+		return w
+	}
+	t.Run("one", func(t *testing.T) {
+		w := world(t, "DESK 300 </dev/null >/dev/null 2>&1 &\necho $! > $W/orphan; echo '[up] the-desk  failed  no model'; sleep 1; exit 1\n")
+		t.Cleanup(func() { _ = syscall.Kill(w.orphan(), syscall.SIGKILL) })
+		err := w.types("y\n", false)
+		if err == nil || !strings.HasPrefix(err.Error(), "No desk runs:\n  the-desk  failed  no model") && !strings.HasPrefix(err.Error(), "Only worker-desk runs. These desks do not:\n  the-desk  failed  no model") {
+			t.Errorf("%v\n%s", err, w.said)
+		}
+	})
+	t.Run("all quit", func(t *testing.T) {
+		w := world(t, "DESK 1 </dev/null >/dev/null 2>&1 &\nwait\n")
+		err := w.types("y\n", false)
+		if err == nil || !strings.HasPrefix(err.Error(), "No desk runs:\n  worker-desk  ended again right after its start\n") || !strings.Contains(err.Error(), "The one of worker-desk: tmux attach -t '=acme-cell:=acme-worker-desk'\n") {
+			t.Errorf("%v\n%s", err, w.said)
+		}
+	})
+}
+
+// A cell that is stopped is started at the end, and the question says so.
+func TestUpgradeSaysThatItStartsTheDesks(t *testing.T) {
+	const line = "The desks of this cell are closed now. They are started at the end.\n"
+	w := newUpgradeWorld(t, "gitlab")
+	w.unchanged("n\n", "Nothing was changed.")
+	if strings.Contains(w.said, line) {
+		t.Errorf("they run:\n%s", w.said)
+	}
+	for _, back := range []bool{false, true} {
+		_ = os.Remove(filepath.Join(w.dir, "running"))
+		if err := w.types("y\n", back); err != nil {
+			t.Fatal(err)
+		}
+		if before, _, _ := strings.Cut(w.said, "[y/N]"); !strings.Contains(before, line) {
+			t.Errorf("back=%t:\n%s", back, w.said)
+		}
+	}
 }
 
 // While the desks start, one after the other, each that runs and each that failed is named at once.
@@ -2049,5 +2166,225 @@ func TestUpgradeSeesAnAccountWithTooFewRights(t *testing.T) {
 	}
 	if err := w.types("y\n", false); err != nil {
 		t.Fatalf("%v\n%s", err, w.said)
+	}
+}
+
+// orphanOf is a script line that leaves a program of the cell behind, as a desk does when its window
+// closes, and writes its pid to the file named orphan.
+func (w *upgradeWorld) orphanOf(role string) string {
+	line := ""
+	for _, kv := range w.cell().stampCellMarker(nil, role) {
+		k, v, _ := strings.Cut(kv, "=")
+		line += k + "=" + cockpitQuote(v) + " "
+	}
+	return "env " + line + "sh -c 'sleep 300 </dev/null >/dev/null 2>&1 & echo $! > " + w.dir + "/orphan'\n"
+}
+
+func (w *upgradeWorld) orphan() int {
+	pid, _ := strconv.Atoi(strings.TrimSpace(w.read("orphan")))
+	return pid
+}
+
+func (w *upgradeWorld) said1(text string) { // waits until the screen says it
+	for end := time.Now().Add(20 * time.Second); !strings.Contains(w.read("out"), text) && time.Now().Before(end); {
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// What a desk left running is ended only when the question named it.
+func TestUpgradeNamesWhatItEnds(t *testing.T) {
+	was := orphanGrace
+	orphanGrace = time.Second
+	t.Cleanup(func() { orphanGrace = was })
+	for _, kind := range []string{"house", "k8s"} {
+		for _, back := range []bool{false, true} {
+			begin := func(t *testing.T) *upgradeWorld {
+				w := newUpgradeWorld(t, "gitlab")
+				w.write("cells/acme/cell.env", strings.Replace(w.read("cells/acme/cell.env"), "CELL_KIND=house", "CELL_KIND="+kind, 1))
+				t.Cleanup(func() {
+					if pid := w.orphan(); pid > 0 {
+						_ = syscall.Kill(pid, syscall.SIGKILL)
+					}
+				})
+				if back {
+					if err := w.types("y\n", false); err != nil {
+						t.Fatalf("%v\n%s", err, w.said)
+					}
+				}
+				return w
+			}
+			t.Run(fmt.Sprintf("%s before the question back=%t", kind, back), func(t *testing.T) {
+				w := begin(t)
+				w.sh(w.dir, "sh", "-c", w.orphanOf("worker-desk"))
+				names := regexp.MustCompile(fmt.Sprintf(`your yes ends them\. [^\n]*\n  - sleep, pid %d, since \d+ \w+ \d\d:\d\d, from worker-desk\n`, w.orphan()))
+				if err := w.types("n\n", back); err == nil || !names.MatchString(w.said) || !alive(w.orphan()) {
+					t.Fatalf("%v, alive %t:\n%s", err, alive(w.orphan()), w.said)
+				}
+				if err := w.types("y\n", back); err != nil || alive(w.orphan()) || strings.Contains(w.said, "I wait for this") {
+					t.Errorf("%v, alive %t:\n%s", err, alive(w.orphan()), w.said)
+				}
+			})
+			t.Run(fmt.Sprintf("%s after the yes back=%t", kind, back), func(t *testing.T) {
+				w := begin(t)
+				w.write("running", "")
+				w.write("at-down", w.orphanOf("worker-desk"))
+				before := strings.Count(w.steps(), "root ")
+				ended := make(chan string, 1)
+				go func() {
+					w.said1("I wait for this")
+					time.Sleep(100 * time.Millisecond)
+					pid, steps := w.orphan(), strings.Count(w.steps(), "root ")
+					switch said := w.read("out"); {
+					case !strings.Contains(said, fmt.Sprintf("kill %d\n  - sleep, pid %d, since ", pid, pid)) || strings.Count(said, "I wait for this") != 1:
+						ended <- "it is not named once:\n" + said
+					case !alive(pid):
+						ended <- "it was ended"
+					case steps != before:
+						ended <- "the tools were exchanged beside it"
+					default:
+						ended <- ""
+					}
+					_ = syscall.Kill(pid, syscall.SIGKILL)
+				}()
+				if err := w.types("y\n", back); err != nil {
+					t.Fatalf("%v\n%s", err, w.said)
+				}
+				if why := <-ended; why != "" {
+					t.Error(why)
+				}
+			})
+		}
+	}
+}
+
+// A k8s cell keeps no record of its desks, and with Herdr or Orca it has no session of tmux either.
+func TestUpgradeClosesTheDesksOfAK8sCell(t *testing.T) {
+	begin := func(t *testing.T, down string) (*upgradeWorld, int) {
+		w := newUpgradeWorld(t, "gitlab")
+		_ = os.Remove(filepath.Join(w.dir, "running"))
+		w.write("cells/acme/cell.env", strings.Replace(w.read("cells/acme/cell.env"), "CELL_KIND=house", "CELL_KIND=k8s", 1))
+		upgradeGrace = 3 * time.Second
+		desk := startDesk(t, w.cell(), "worker-desk")
+		w.write("at-down", strings.ReplaceAll(down, "DESK", strconv.Itoa(desk)))
+		for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+			if live, _ := w.cell().markedRoles(); live["worker-desk"] != 0 {
+				break
+			}
+		}
+		return w, desk
+	}
+	t.Run("forward and back", func(t *testing.T) {
+		w, desk := begin(t, "kill DESK\n")
+		if err := w.types("y\n", false); err != nil {
+			t.Fatalf("%v\n%s", err, w.said)
+		}
+		w.upgraded()
+		if alive(desk) || !strings.HasPrefix(w.steps(), "cellctl-v2.0.0 down\nperson merges") {
+			t.Errorf("the desk lives: %t\n%s", alive(desk), w.steps())
+		}
+		desk = startDesk(t, w.cell(), "worker-desk")
+		w.write("at-down", fmt.Sprintf("kill %d\n", desk))
+		time.Sleep(200 * time.Millisecond)
+		if err := w.types("y\n", true); err != nil || alive(desk) {
+			t.Fatalf("%v, the desk lives: %t\n%s", err, alive(desk), w.said)
+		}
+		w.startedOld()
+	})
+	t.Run("it stays open", func(t *testing.T) {
+		w, desk := begin(t, "echo close it by hand\n")
+		err := w.types("y\n", false)
+		if err == nil || !strings.Contains(err.Error(), "worker-desk still runs after `cellctl down`, so the tools stay as they are.") || !strings.Contains(w.said, "close it by hand") {
+			t.Errorf("%v\n%s", err, w.said)
+		}
+		if !alive(desk) || strings.Contains(w.steps(), "root") {
+			t.Errorf("the desk lives: %t\n%s", alive(desk), w.steps())
+		}
+		if stops, _ := filepath.Glob(filepath.Join(w.dir, "cells/acme/home/.config/assay/STOP*")); len(stops) > 0 {
+			t.Errorf("the desk is still paused: %v", stops)
+		}
+	})
+	t.Run("the windows without a desk do not close", func(t *testing.T) {
+		w, desk := begin(t, "echo Herdr says no; exit 1\n")
+		_ = syscall.Kill(desk, syscall.SIGKILL)
+		w.write("bin/herdr", "#!/bin/sh\n")
+		w.write("cells/acme/run/herdr/workspace.json", "{}")
+		if err := w.types("y\n", false); err == nil || !strings.Contains(err.Error(), "Herdr says no") || strings.Contains(w.steps(), "root") {
+			t.Errorf("%v\n%s", err, w.steps())
+		}
+	})
+	t.Run("it holds a claim", func(t *testing.T) {
+		w, desk := begin(t, "kill DESK\n")
+		w.write("claim", "")
+		w.write("new/desksupervise", "#!/bin/sh\nc=; [ ! -f "+w.dir+`/claim ] || c='{"key":"app--1","repo":"acme/app","item":"1","state":"dispatched","holder":"acme-worker"}'
+echo '{"schema":"x","claims":['"$c"']}'
+`)
+		closed := make(chan bool, 1)
+		go func() {
+			w.said1("Still at work: worker-desk.")
+			time.Sleep(100 * time.Millisecond)
+			closed <- strings.Contains(w.steps(), "down") || !alive(desk)
+			_ = os.Remove(filepath.Join(w.dir, "claim"))
+		}()
+		if err := w.types("y\n", false); err != nil {
+			t.Fatalf("%v\n%s", err, w.said)
+		}
+		if <-closed || !strings.Contains(w.said, "Still at work: worker-desk.") {
+			t.Errorf("it was closed at work:\n%s", w.said)
+		}
+		w.upgraded()
+	})
+	t.Run("it ends as it is asked to finish", func(t *testing.T) {
+		w, desk := begin(t, "")
+		start, _, _ := deskkit.ProcessStart(desk)
+		if err := writeSurfaceReceipt(w.cell().cadenceDir("worker-desk"), surfaceReceipt{Schema: surfaceReceiptSchema, Cell: "acme", Role: "worker-desk", Name: surfaceName("acme", "worker-desk"), Cockpit: "tmux", Session: "acme-cell", Surface: "@1", HarnessPID: desk, HarnessStart: start}); err != nil {
+			t.Fatal(err)
+		}
+		w.write("new/desksupervise", fmt.Sprintf("#!/bin/sh\nkill -9 %d 2>/dev/null\necho '{\"schema\":\"x\"}'\n", desk))
+		if err := w.types("y\n", false); err != nil || strings.Contains(w.said, "harness") || !strings.Contains(w.said, "worker-desk ended by itself") {
+			t.Fatalf("%v\n%s", err, w.said)
+		}
+		w.upgraded()
+	})
+	t.Run("it is at work", func(t *testing.T) {
+		helper := markedHelperTime
+		t.Cleanup(func() { markedHelperTime = helper })
+		w, desk := begin(t, "kill DESK\n")
+		w.write("new/desksupervise", "#!/bin/sh\necho '{\"schema\":\"x\"}'\n")
+		markedHelperTime = -time.Second
+		_ = syscall.Kill(desk, syscall.SIGKILL)
+		cmd := exec.Command("/bin/sh", "-c", "sleep 300 & echo $! > "+w.dir+"/work; wait; exec sleep 300")
+		cmd.Env = w.cell().stampCellMarker([]string{"PATH=/usr/bin:/bin"}, "worker-desk")
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _, _ = cmd.Process.Kill(), cmd.Wait() })
+		w.write("at-down", fmt.Sprintf("kill %d\n", cmd.Process.Pid))
+		closed := make(chan bool, 1)
+		go func() {
+			w.said1("Still at work: worker-desk.")
+			time.Sleep(100 * time.Millisecond)
+			closed <- strings.Contains(w.steps(), "down")
+			pid, _ := strconv.Atoi(strings.TrimSpace(w.read("work")))
+			_ = syscall.Kill(pid, syscall.SIGKILL)
+		}()
+		if err := w.types("y\n", false); err != nil {
+			t.Fatalf("%v\n%s", err, w.said)
+		}
+		if <-closed || !strings.Contains(w.said, "Still at work: worker-desk.") {
+			t.Errorf("it was closed at work:\n%s", w.said)
+		}
+		w.upgraded()
+	})
+}
+
+// A line with kill says what else would end with the program.
+func TestUpgradeSaysWhatRunsInAProgram(t *testing.T) {
+	at := time.Date(2026, 1, 2, 3, 4, 0, 0, time.Local)
+	table := programs{7: {1, "tmux: server", at}, 8: {7, "sleep", at}, 9: {7, "bash", at}, 10: {9, "vim", at}}
+	if got, want := table.tell(7, []int{7, 8}), "tmux: server, pid 7, since 2 Jan 03:04; these run in it and would end with it: bash (9) and vim (10)"; got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+	if got, want := table.tell(8, []int{7, 8}), "sleep, pid 8, since 2 Jan 03:04"; got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
 	}
 }

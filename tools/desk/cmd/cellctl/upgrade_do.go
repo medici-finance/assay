@@ -72,10 +72,16 @@ func (u *upgrade) apart(cmd *exec.Cmd) (string, error) {
 }
 
 func (u *upgrade) running() bool {
-	if exec.Command("tmux", "has-session", "-t", tmuxTarget(u.c.Session)).Run() == nil {
-		return true
+	return exec.Command("tmux", "has-session", "-t", tmuxTarget(u.c.Session)).Run() == nil || len(u.working()) > 0
+}
+
+// inCockpit makes `cellctl up` and `down` use the cockpit in which the desks are, whatever else is
+// installed.
+func (u *upgrade) inCockpit(args ...string) []string {
+	if u.cockpit != nil && u.cockpit.Cockpit != "" {
+		args = append(args, "--cockpit", u.cockpit.Cockpit)
 	}
-	return u.c.Kind != "k8s" && len(u.working()) > 0
+	return args
 }
 
 // rest lets running work finish and closes the desks.
@@ -83,7 +89,7 @@ func (u *upgrade) rest() error {
 	u.c.Env.Put("DESK_TOOLS_BIN", u.programs) // the new tools read the claims
 	busy, began, said := "", time.Now(), false
 	for {
-		if err := u.clearEnded(); err != nil {
+		if _, err := u.clearEnded(); err != nil {
 			return err
 		}
 		working := u.working()
@@ -116,6 +122,9 @@ func (u *upgrade) rest() error {
 			busy = now
 			continue
 		}
+		if _, err := u.clearEnded(); err == nil && len(u.ended) > 0 { // one ended while it was asked
+			continue
+		}
 		if r.Outcome != cellop.CouldNotCheck {
 			return plainf("The desks could not be closed: %s\nNothing else was changed. Type `cellctl upgrade` again.", why)
 		}
@@ -123,31 +132,44 @@ func (u *upgrade) rest() error {
 		time.Sleep(upgradeGrace)
 		break
 	}
-	down := func() (string, error) { return u.cellctl(u.beside, "down", u.c.Name) }
-	if !u.running() {
-		if exists(filepath.Join(u.c.herdrDir(), "workspace.json")) {
-			_, _ = down() // tabs without a program; without herdr there are none
-		}
-		u.closed = true
-		return nil
+	if err := u.outlast(); err != nil {
+		return err
 	}
-	out, err := down()
-	if err != nil && u.clearEnded() == nil && len(u.ended) > 0 { // one ended by itself just before
-		out, err = down()
-	}
-	if err != nil {
-		if u.pinned != u.st.To { // nothing is merged, so the old desks may go on
-			_ = u.c.lifecycleVerbs().liftOwnStops(knownRoles, upgradeOwner)
-		}
-		return plainf("%s\nThe desks could not be closed; the lines above say why. When that is mended, type `cellctl upgrade` again.", ending(out, 8))
-	}
-	// A desk without a window ends when its present pass does.
-	for end := time.Now().Add(upgradeGrace); u.running(); time.Sleep(upgradePoll / 4) {
-		if time.Now().After(end) {
-			return plain("A desk of this cell is still at work, so its tools stay as they are. Type `cellctl upgrade` again in some minutes.")
+	// Without a desk there may be windows left: a session of tmux, or Herdr's workspace.
+	if u.running() || exists(filepath.Join(u.c.herdrDir(), "workspace.json")) {
+		if err := u.closeDesks(); err != nil {
+			if u.pinned != u.st.To { // nothing is merged, so the old desks may go on
+				_ = u.c.lifecycleVerbs().liftOwnStops(knownRoles, upgradeOwner)
+			}
+			return err
 		}
 	}
 	u.closed = true
+	return u.outlast()
+}
+
+// closeDesks closes them, and looks that each one is gone.
+func (u *upgrade) closeDesks() error {
+	down := func() (string, error) { return u.cellctl(u.beside, u.inCockpit("down", u.c.Name)...) }
+	out, err := down()
+	if err != nil {
+		if u.outlast() == nil && len(u.ended) > 0 { // one ended by itself just before
+			out, err = down()
+		}
+	}
+	if err != nil {
+		return plainf("%s\nThe desks could not be closed; the lines above say why. When that is mended, type `cellctl upgrade` again.", ending(out, 8))
+	}
+	told := false
+	for end := time.Now().Add(upgradeGrace); u.running(); time.Sleep(upgradePoll / 4) {
+		if time.Now().After(end) {
+			return plainf("%s still runs after `cellctl down`, so the tools stay as they are. Close its window yourself, then type `cellctl upgrade` again.", orWord(listed(u.working()), "The tmux session "+u.c.Session))
+		}
+		if working := u.working(); !told && len(working) > 0 && time.Until(end) < upgradeGrace-upgradePoll/2 {
+			told = true
+			say("%s\nI closed the desks, but %s still runs. If its window is open, close it now; I look again for %.0f minutes.", ending(out, 6), listed(working), time.Until(end).Minutes())
+		}
+	}
 	return nil
 }
 
@@ -729,31 +751,41 @@ func (u *upgrade) up(bin, want string) error {
 	if r := u.c.lifecycleVerbs().liftOwnStops(knownRoles, upgradeOwner); r.Outcome != cellop.ActionOK {
 		return plainf("The desks could not be let go again: %s", *r.Detail)
 	}
-	if err := u.clearEnded(); err != nil {
+	if err := u.outlast(); err != nil {
 		return err
 	}
 	say("\nStarting the desks, one after the other.")
-	done, quiet := make(chan struct{}), make(chan struct{})
-	go func() { u.watchStart(done); close(quiet) }()
-	said, err := u.cellctl(bin, "up", u.c.Name, "--no-attach")
+	done, watched := make(chan struct{}), make(chan []string, 1)
+	go func() { watched <- u.watchStart(done) }()
+	said, err := u.cellctl(bin, u.inCockpit("up", u.c.Name, "--no-attach")...)
 	close(done)
-	<-quiet
+	ran := <-watched
 	failed := regexp.MustCompile(`(?m)^\[up\] (\S+ +failed .*)$`).FindAllStringSubmatch(said, -1)
-	if u.closed = err != nil && failed == nil; err == nil {
+	time.Sleep(upgradePoll / 10)
+	alive := u.working()
+	gone := slices.DeleteFunc(ran, func(role string) bool { return slices.Contains(alive, role) })
+	if failed != nil || len(gone) > 0 {
+		msg, look := "No desk runs:", ""
+		if u.closed = len(alive) == 0; !u.closed {
+			msg = "Only " + listed(alive) + " runs. These desks do not:"
+		}
+		for _, f := range failed {
+			msg += "\n  " + f[1]
+			look, _, _ = strings.Cut(f[1], " ")
+		}
+		for _, role := range gone {
+			if !strings.Contains(msg, "\n  "+role+" ") {
+				msg += "\n  " + role + "  ended again right after its start"
+			}
+			look = role
+		}
+		return plainf("%s\nA window shows what the program in it said last. The one of %s: %s\nWhen that is mended, type `cellctl upgrade` again.", msg, look, u.c.windowOf(u.cockpit.Cockpit, look))
+	}
+	if u.closed = err != nil; err == nil {
 		if got := releaseOf(filepath.Join(u.c.Dir, "shim", "deskboot")); got != want && got != "" && want != "" {
 			return plainf("The desks were started with the tools of %s and not with those of %s. Close them with: cellctl down %s\nAnd please report it with these lines at https://github.com/medici-finance/assay/issues", got, want, u.c.Name)
 		}
 		return nil
-	}
-	if failed != nil {
-		msg := "These desks did not start; the others run:"
-		if len(failed) == len(u.c.upRoles(false)) {
-			msg = "No desk started:"
-		}
-		for _, f := range failed {
-			msg += "\n  " + f[1]
-		}
-		return plain(msg + "\nWhen that is mended, type `cellctl upgrade` again.")
 	}
 	return plainf("%s\nThe desks did not start; the lines above say why. Then type `cellctl upgrade` again.", ending(said, 8))
 }
@@ -857,6 +889,7 @@ func (u *upgrade) goBack() error {
 			return err
 		}
 	}
+	u.asked = u.st.Back
 	if !u.st.Back {
 		say("Assay %s -> %s. I put back the tools, the plugin and the settings of before.", u.st.To, orWord(u.st.From, "the version before"))
 		if len(u.st.Changes) > 0 {
@@ -866,7 +899,6 @@ func (u *upgrade) goBack() error {
 		if err := u.onlyYou(); err != nil {
 			return err
 		}
-		u.tellEnded()
 		if !u.yes() {
 			return plain("Nothing was changed.")
 		}
@@ -977,11 +1009,19 @@ func (u *upgrade) stay(why string) error {
 	return plainf("%s\nThe cell stays at %s, and its desks run.", why, u.st.To)
 }
 
+// yes asks the one question, right after what it also is about: the desks that are gone.
 func (u *upgrade) yes() bool {
+	u.tellEnded()
+	u.tellLeftovers()
 	fmt.Print("Go on? [y/N] ")
 	a, _ := readLine()
 	a = strings.ToLower(strings.TrimSpace(a))
-	return a == "y" || a == "yes"
+	if u.asked = a == "y" || a == "yes"; u.asked {
+		for _, l := range u.left {
+			u.st.Ends = append(u.st.Ends, l.key())
+		}
+	}
+	return u.asked
 }
 
 var unmerged = regexp.MustCompile(`(?m)^U (.+)$`)

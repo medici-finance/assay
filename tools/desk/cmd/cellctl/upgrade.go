@@ -43,6 +43,8 @@ type upgradeState struct {
 	Changes [][2]string `json:"changes"`
 	Heads   []string    `json:"heads"` // what this program put on the branches of its requests
 	Lines   []wrote     `json:"lines"`
+	Cockpit string      `json:"cockpit"` // where the desks had their windows
+	Ends    []string    `json:"ends"`    // the programs of ended desks that the yes was for
 }
 
 // wrote is a line that the upgrade put into a settings file, and the one that was there.
@@ -77,11 +79,17 @@ type upgrade struct {
 	roster          string // the new text of the roster file, "" when it stays
 	models          string // to be named as strong, "" when somebody did
 	person          []string
-	ended           []string  // desks that ended by themselves and left something behind
-	toldEnded       []string  // of these, those the person heard of
-	back            bool      // it was typed with --back
-	child           *exec.Cmd // the program that has a session of its own now
-	handed          bool      // the cellctl of the new release does the rest
+	ended           []string           // desks that ended by themselves and left something behind
+	toldEnded       []string           // of these, those the person heard of
+	left            []leftover         // programs whose desk is gone
+	toldLate        []string           // of these, those that the upgrade waits for
+	cockpit         *cockpitResolution // where the desks have their windows
+	known           bool               // the desks have their windows there now, or the cell's settings say so
+	window          string             // that closes with the desks and may be the person's own
+	asked           bool               // the person said yes, now or before a break
+	back            bool               // it was typed with --back
+	child           *exec.Cmd          // the program that has a session of its own now
+	handed          bool               // the cellctl of the new release does the rest
 }
 
 const upgradeLong = `Upgrade a cell to the newest Assay release: the desk tools, the pins, the briefs' storage, the
@@ -117,7 +125,7 @@ func upgradeCmd() *cobra.Command {
 	markStateChanging(cmd)
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		v := resolve(set, nil)
-		u, err := newUpgrade(args, v.String("to"))
+		u, err := newUpgrade(args, v.String("to"), v.Bool("back"))
 		if err == nil {
 			stop := make(chan os.Signal, 1)
 			signal.Notify(stop, os.Interrupt)
@@ -155,6 +163,7 @@ func (u *upgrade) whole(back bool) error {
 	if u.back = back; back {
 		do = u.goBack
 	}
+	u.closed = u.agreed && !u.running() // a run before this one closed them
 	err := do()
 	u.remind()
 	if err != nil {
@@ -174,12 +183,12 @@ func (u *upgrade) closedNow() string {
 	return "\nUntil then the desks of this cell are closed. The same command with --back at its end starts them again with the old version."
 }
 
-func newUpgrade(args []string, to string) (*upgrade, error) {
+func newUpgrade(args []string, to string, back bool) (*upgrade, error) {
 	e := newEnvFromProcess()
 	if euid() == 0 && os.Getenv("SUDO_USER") != "" {
 		return nil, plain("Type it without sudo, as yourself: it asks for the root password when it needs it.")
 	}
-	name, err := theCell(e, args)
+	name, err := theCell(e, args, back)
 	if err != nil {
 		return nil, err
 	}
@@ -229,7 +238,7 @@ func configOf(c *Cell) string {
 
 // theCell is the one cell of this machine, or the named one. The folder of the cells is looked up
 // where a person usually has it, so that nobody has to type CELLS_ROOT.
-func theCell(e *Env, args []string) (string, error) {
+func theCell(e *Env, args []string, back bool) (string, error) {
 	roots := []string{cellsRoot(e)}
 	if e.Get("CELLS_ROOT") == "" {
 		here, _ := os.Getwd()
@@ -260,6 +269,9 @@ func theCell(e *Env, args []string) (string, error) {
 	msg := "There is more than one cell here. Type one of these:"
 	for _, f := range found {
 		msg += "\n  cellctl upgrade " + f[1]
+		if back {
+			msg += " --back"
+		}
 		if n := slices.IndexFunc(found, func(o [2]string) bool { return o[1] == f[1] && o != f }); n >= 0 {
 			msg += "   (in " + f[0] + ": go into that folder first, there are two of this name)"
 		}
@@ -378,6 +390,7 @@ func (u *upgrade) run() error {
 	if u.st.Back {
 		return u.goBack()
 	}
+	u.asked = u.agreed
 	say("Looking at the cell %s. Nothing is changed yet.", u.c.Name)
 	if err := u.look(); err != nil {
 		return err
@@ -512,7 +525,6 @@ func (u *upgrade) ask(request bool) error {
 	default:
 		say("I let running work finish, close the desks, put the new tools in place and start the desks again.")
 	}
-	u.tellEnded()
 	if !u.yes() {
 		return plain("Nothing was changed.")
 	}
@@ -547,6 +559,9 @@ func (u *upgrade) report(cmd *cobra.Command) {
 		}
 		for _, role := range u.ended {
 			r.Actions = append(r.Actions, actionResult(u.c.Name, "clear-"+role, cellop.ActionNotRun, "what "+role+" left behind when it ended by itself"))
+		}
+		for _, l := range u.left {
+			r.Actions = append(r.Actions, actionResult(u.c.Name, fmt.Sprintf("end-%d", l.PID), cellop.ActionNotRun, clean("end "+l.what)))
 		}
 	}
 	emitResult(cmd, r)
