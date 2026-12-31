@@ -393,3 +393,41 @@ func TestRefLockLimitIsSharedByWrites(t *testing.T) {
 		t.Error("the ref that is not locked was not written")
 	}
 }
+
+// A fetch that has nothing packed to remove succeeds although packed-refs.lock is held, but it
+// waited for it, so it says so and names the file: through Warn, or on standard error.
+func TestFetchWarnsOfLeftoverPackedRefsLock(t *testing.T) {
+	shortLockWaits(t)
+	origin := gittest.NewFixture(t)
+	work := cloneFixture(t, origin.Dir)
+	lock := filepath.Join(work.Dir, ".git", "packed-refs.lock")
+	var warned []string
+	opts := FetchOpts{URL: origin.Dir, RefSpecs: []string{trackingSpec}, Warn: func(m string) { warned = append(warned, m) }}
+	repo := openFixture(t, work)
+	if err := repo.Fetch(opts); err != nil || len(warned) != 0 {
+		t.Fatalf("Fetch without a lock = %v, warnings %q", err, warned)
+	}
+	writeTestFile(t, lock, "")
+	if err := repo.Fetch(opts); err != nil {
+		t.Fatal(err)
+	}
+	if len(warned) != 1 || !strings.Contains(warned[0], lock) || !strings.Contains(warned[0], "safe to delete") {
+		t.Errorf("warnings = %q, want one that names %s and says when to delete it", warned, lock)
+	}
+
+	out, err := os.Create(filepath.Join(t.TempDir(), "stderr"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stderr := os.Stderr
+	os.Stderr = out
+	opts.Warn = nil
+	err = repo.Fetch(opts)
+	os.Stderr = stderr
+	if cerr := out.Close(); err != nil || cerr != nil {
+		t.Fatal(err, cerr)
+	}
+	if got := readTestFile(t, out.Name()); !strings.HasPrefix(got, "warning: ") || !strings.Contains(got, lock) {
+		t.Errorf("standard error = %q", got)
+	}
+}

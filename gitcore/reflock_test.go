@@ -33,7 +33,7 @@ var removals = []struct {
 	{"prune", stalePruned, func(repo *Repo, origin string) error {
 		return repo.Fetch(FetchOpts{URL: origin, Prune: true, RefSpecs: []string{trackingSpec}})
 	}},
-	{"staged", staleStaged, func(repo *Repo, _ string) error { return repo.dropStage(stageNamespace + "00/") }},
+	{"staged", staleStaged, func(repo *Repo, _ string) error { return repo.dropStage(stageNamespace+"00/", func(string) {}) }},
 	{"DeleteLocalRef", staleLocal, func(repo *Repo, _ string) error { return repo.DeleteLocalRef(staleLocal) }},
 }
 

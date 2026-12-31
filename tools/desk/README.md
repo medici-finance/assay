@@ -6490,7 +6490,9 @@ so there is nothing for a pin to pin. It calls `gitcore`'s go-git fetch directly
   all refs of a fetch in one rewrite, and keeps a ref whose value changed. A lock that stays held is
   never broken: the ref stays, and the fetch exits with an error that names the lock file. A process
   stopped by a signal in the few milliseconds that it holds a lock leaves the file. Delete it by
-  hand once no git and no desk command runs in the repository; until then git refuses as well.
+  hand once no git and no desk command runs in the repository; until then git refuses as well. A
+  fetch that has nothing to remove from `packed-refs` succeeds all the same, after 5 seconds, and
+  prints a warning that names the file.
 - **A local origin tolerates local-only commits.** A checkout routinely holds commits its
   origin has never seen; the client offers them as "haves", and the local in-process session
   drops any have the origin cannot resolve before the server walks them — as `git

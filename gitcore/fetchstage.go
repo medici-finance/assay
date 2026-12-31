@@ -362,8 +362,9 @@ func (r *Repo) fastForwards(old, new plumbing.Hash) (bool, string) {
 // dropStage removes every ref under stage. Nobody else writes in that namespace, so the loose
 // files go without a lock. A concurrent `git pack-refs` may have packed some of them: those go in
 // one rewrite of packed-refs. packed-refs.lock is taken only when there is such an entry, or when
-// a process that holds the lock could still be about to write one.
-func (r *Repo) dropStage(stage string) error {
+// a process that holds the lock could still be about to write one. When that lock does not come
+// free and no staged ref is packed, there is nothing left to do and only warn hears about it.
+func (r *Repo) dropStage(stage string, warn func(string)) error {
 	stage = strings.TrimSuffix(stage, "/") + "/"
 	gitDir, err := r.commonGitDir()
 	if err != nil {
@@ -387,6 +388,9 @@ func (r *Repo) dropStage(stage string) error {
 	if err != nil && readErr == nil {
 		// The lock did not come free. What counts is whether a staged ref is left.
 		if packed, readErr = stagePacked(path, stage); readErr == nil && !packed {
+			if looseErr == nil {
+				warn(fmt.Sprintf("the fetch is complete, but it waited %v in vain: %v", packedRefsLockWait, err))
+			}
 			err = nil
 		}
 	}
