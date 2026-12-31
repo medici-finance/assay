@@ -12,6 +12,7 @@ depends: ["desk-tools/69", "desk-tools/70"]
 unblocks: ["desk-tools/72"]
 effort: L
 gate: human
+decision-issue: 10619
 risk: {regulatory: no, customer: yes, irreversible: no, sensitive-data: no}
 gate-why: >-
   It writes an adopter's supply-chain pins from a fetched release file and adds a reader to the
