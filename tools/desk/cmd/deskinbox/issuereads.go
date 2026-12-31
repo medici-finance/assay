@@ -8,8 +8,9 @@ package main
 // issues of a repository, and what all of its issues need is read once.
 //
 // The rules that judge an issue do not know: issueReads is a deskkit.Forge that answers from what
-// was read ahead. Nothing outlives the run, so every run judges what the forge says now. A forge
-// that has no shared read (GitLab), or an issue that a shared answer did not give, is read alone.
+// was read ahead. Nothing outlives the run, so every run judges what the forge says now. An issue
+// that a shared answer did not give is read alone. A forge that has no shared read (GitLab) has none
+// of this: each of its issues is judged by its own reads, as `show` judges it.
 
 import (
 	"cmp"
@@ -26,11 +27,13 @@ const lostFew, lostSize = 3, 20
 type issueReads struct {
 	deskkit.Forge
 	repo  deskkit.ForgeRepo
-	err   error // why the repository has no forge
+	err   error                                 // why the repository has no forge
+	alone func(number int) (inboxAction, error) // judges an issue of a forge without a shared read
 	items map[int]deskkit.ItemRead
 
 	// GitHub has one limit for queries and another for the plain read of an issue. Each of these says
-	// that its limit is used up: no more own reads of that kind are tried.
+	// that its limit is used up: no more own reads of that kind are tried, even where the limit was one
+	// that soon passes. GitHub may ban an integration that goes on asking while it is limited.
 	noQuery, noIssue error
 
 	branch string
@@ -58,7 +61,13 @@ func readRepoAhead(repo string, numbers []int, observers ...deskkit.RequestObser
 	f, fr, err := forgeFor(repo, observers...)
 	r := &issueReads{Forge: f, repo: fr, err: err,
 		files: map[deskkit.ReadFileInput]*deskkit.FileContent{}, cards: map[string][]byte{}}
-	if err != nil || !deskkit.CanBatchItems(f) {
+	if err != nil {
+		return r
+	}
+	if !deskkit.CanBatchItems(f) {
+		r.alone = func(number int) (inboxAction, error) {
+			return readInboxAction(repo, number, observers...)
+		}
 		return r
 	}
 	r.items = readThreads(f, fr, numbers)
@@ -231,6 +240,9 @@ func (r *issueReads) verifyCards(bin, root, head string) ([]byte, error) {
 func (r *issueReads) action(number int) (inboxAction, error) {
 	if r.err != nil {
 		return inboxAction{}, r.err
+	}
+	if r.alone != nil {
+		return r.alone(number)
 	}
 	return inspectIssue(r, r.repo, number)
 }

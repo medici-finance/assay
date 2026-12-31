@@ -88,8 +88,20 @@
     {
       "name": "batch: every issue is read on its own again",
       "file": "cmd/deskinbox/issuereads.go",
-      "old": "\tif err != nil || !deskkit.CanBatchItems(f) {",
-      "new": "\tif true || err != nil || !deskkit.CanBatchItems(f) {"
+      "old": "\tif !deskkit.CanBatchItems(f) {",
+      "new": "\tif true {"
+    },
+    {
+      "name": "batch: a limit that a forge without a shared read reports for one issue ends the reads of the rest",
+      "file": "cmd/deskinbox/issuereads.go",
+      "old": "\tif r.alone != nil {",
+      "new": "\tif false && r.alone != nil {"
+    },
+    {
+      "name": "batch: a card that was judged by its own reads is confirmed twice",
+      "file": "cmd/deskinbox/show_gate.go",
+      "old": "\t\tif shared { //",
+      "new": "\t\tif true { //"
     },
     {
       "name": "batch: an issue that the shared read lost is not read alone",

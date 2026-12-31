@@ -20,7 +20,7 @@ type inboxAction struct {
 	State, Owner, Title, URL, Act, Evidence, Verify string
 	command                                         string // single verified runsheet line, displayed only by show
 	brief                                           string // the file of the brief whose reply the issue prints, "" when unread
-	head                                            string // the default-branch revision a ready sign-off card was judged at
+	head                                            string // the default-branch revision a ready sign-off card was judged at, while confirmHeads is still to look at it again
 	awaitsPacket                                    bool   // no ruling or fork to carry; a reviewed runsheet can supply the act
 }
 

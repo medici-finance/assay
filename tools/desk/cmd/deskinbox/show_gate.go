@@ -56,7 +56,8 @@ func readAcceptance(f deskkit.Forge, fr deskkit.ForgeRepo, iss *deskkit.Issue, a
 	}
 	head := commits[0].SHA
 	cards := generateCards
-	if r, ok := f.(*issueReads); ok {
+	r, shared := f.(*issueReads)
+	if shared {
 		cards = r.verifyCards
 	}
 	result := inspectGate(a, root, fr.Slug(), head, body, packet, cards)
@@ -65,7 +66,9 @@ func readAcceptance(f deskkit.Forge, fr deskkit.ForgeRepo, iss *deskkit.Issue, a
 		if err != nil || len(after) != 1 || after[0].SHA != head {
 			return a.headUnconfirmed(), nil
 		}
-		result.head = head
+		if shared { // the look above was at what is kept for all the cards: confirmHeads makes the last one
+			result.head = head
+		}
 	}
 	return result, nil
 }

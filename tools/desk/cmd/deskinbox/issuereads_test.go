@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -448,6 +449,24 @@ func TestChangesJudgesCardsAtOneRevision(t *testing.T) {
 	got, _, _ = changes(t, repo)
 	if len(got.Events) != 0 || len(got.CouldNotCheck) != 5 || !strings.Contains(got.CouldNotCheck[0].Act, "Check out "+moved[:12]) {
 		t.Errorf("the branch moved while the last card was judged: %+v", got)
+	}
+
+	// A forge without a shared read has each card judged by its own reads alone, as `show` does.
+	r.head, moveAfter = sha, -1
+	get := forgeFor
+	t.Cleanup(func() { forgeFor = get })
+	forgeFor = func(repo string, o ...deskkit.RequestObserver) (deskkit.Forge, deskkit.ForgeRepo, error) {
+		f, fr, err := get(repo, o...)
+		return struct{ deskkit.Forge }{f}, fr, err
+	}
+	h.sent()
+	got, _, _ = changes(t, repo, "--consumer", "a")
+	sent := h.sent()
+	oneByOne(t)
+	want, _, _ := changes(t, repo, "--consumer", "b")
+	sameJSON(t, "without a shared read", got, want)
+	if alone := h.sent(); len(got.Events) != 5 || !slices.Equal(sent, alone) {
+		t.Errorf("%d events, sent %v, want %v", len(got.Events), sent, alone)
 	}
 }
 
