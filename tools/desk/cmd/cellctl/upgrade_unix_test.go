@@ -1743,7 +1743,7 @@ func TestUpgradeLetsTheBoardRecordMerges(t *testing.T) {
 			w.commit("Jobs")
 			err := w.types("y\n", false)
 			if c.asks {
-				if err == nil || !strings.Contains(err.Error(), "It was keeper.") || !strings.Contains(err.Error(), copyThis) || !strings.Contains(err.Error(), "Nothing was changed.") {
+				if err == nil || !strings.Contains(err.Error(), "Your token for it belongs to keeper.") || !strings.Contains(err.Error(), copyThis) || !strings.Contains(err.Error(), "Nothing was changed.") || strings.Contains(err.Error(), "takes the place") {
 					t.Fatalf("got %v", err)
 				}
 				_, line, _ := strings.Cut(err.Error(), "type:\n   ")
@@ -1793,8 +1793,11 @@ func TestUpgradeNamesTheWriterOfTheBoard(t *testing.T) {
 			w.write("fail", "statusgen migrate records-v1")
 			t.Setenv("FAILS", "held-unread: the roster names no board writer")
 			err := w.types("y\n", false)
-			if err == nil || !strings.Contains(err.Error(), "It was keeper.") || strings.Contains(err.Error(), "held-unread") {
+			if err == nil || !strings.Contains(err.Error(), "Your token for it belongs to keeper.") || strings.Contains(err.Error(), "held-unread") {
 				t.Fatalf("got %v", err)
+			}
+			if strings.Contains(err.Error(), "In ASSAY_TRUSTED_BOT_SLUGS it takes the place of the entry board-writer=gitlab:keeper.") != (name == "without a number") || strings.Contains(err.Error(), "In ASSAY_GITLAB") {
+				t.Errorf("got %v", err)
 			}
 			_, line, _ := strings.Cut(err.Error(), "type:\n   ")
 			line, _, _ = strings.Cut(line, "\n")
@@ -1809,7 +1812,7 @@ func TestUpgradeNamesTheWriterOfTheBoard(t *testing.T) {
 	// The address of a service account is one that GitLab shows to that account alone.
 	const mail = "service_account_1@noreply.h.test"
 	for name, c := range map[string][3]string{
-		"the cell has its token": {mail, "It was keeper.", "board-writer=gitlab:keeper:12"},
+		"the cell has its token": {mail, "Your token for it belongs to keeper.", "board-writer=gitlab:keeper:12"},
 		"the token is another's": {"other@h.test", "I do not know which bot account " + mail + " belongs to.", "board-writer=gitlab:NAME:NUMBER"},
 		"the cell has no token":  {"", "I do not know which bot account " + mail + " belongs to.", "/acme/app/-/project_members"},
 	} {
@@ -1845,7 +1848,7 @@ func TestUpgradeNamesTheWriterOfTheBoard(t *testing.T) {
 		})
 	}
 	// GitHub says of an account whether it is a bot.
-	for kind, want := range map[string]string{"Bot": "board-writer=github:keeper:12", "User": "board-writer=github:NAME:NUMBER"} {
+	for kind, want := range map[string]string{"Bot": "It was keeper. If you trust that account with the board, type:\n   echo ASSAY_TRUSTED_BOT_SLUGS=board-writer=github:keeper:12", "User": "board-writer=github:NAME:NUMBER"} {
 		t.Run(kind+" on GitHub", func(t *testing.T) {
 			w := newUpgradeWorld(t, "github")
 			w.write("config/roster.env", "ASSAY_ALLOWED_REPOS=acme/app:ci:private\n")

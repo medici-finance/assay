@@ -75,7 +75,9 @@ never changes the exit code.
 MODE 3 — the operator's own install, on macOS and Linux. It installs the release that
 the main branch of <checkout>'s origin pins in .assay-versions, whatever branch or
 unfinished work the checkout is on: it only fetches main there. git runs as the user who
-typed sudo, never as root, and without a terminal, so the fetch must work without asking.
+typed sudo, never as root, in a new login session without a terminal. The fetch cannot ask for
+a login there, and a credential helper that needs the keychain or a prompt may not work; an
+SSH origin with a key file that needs neither an agent nor a passphrase does not depend on them.
 desk-tools, statusgen and qualgen get mode 1's two checks, sha256 and attestation, and must
 start and name the pinned release; then the complete directory /opt/desk-tools/bin is
 exchanged in one step. Only the deskinstall in that directory does this, not a copy elsewhere.

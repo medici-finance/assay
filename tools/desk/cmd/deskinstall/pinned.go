@@ -60,6 +60,12 @@ const exitNotSynced = 7
 
 var errNotSynced = errors.New("the plugin sync did not finish clean")
 
+// fetchHint follows a failed fetch. The cause is not known here, only what git ran without.
+const fetchHint = "If git printed a message, it is above. git runs as you, but in a new login session without a terminal, where it cannot ask " +
+	"for a user name or password and a credential helper that needs the keychain or a prompt may not work. " +
+	"If that message is about a login, give the checkout an origin that works there, such as an SSH URL " +
+	"with a key file that needs neither an agent nor a passphrase, and run the same command again."
+
 // exit runs the install that o asks for and returns the command's exit code.
 func (p *pinnedInstall) exit(o options) int {
 	p.configDirs, p.cellsRoot, p.assets = o.configDirs, o.cellsRoot, o.assets
@@ -155,8 +161,10 @@ func (p *pinnedInstall) run(checkout string, allowOlder bool) error {
 	git := "git -C " + deskkit.ShellQuote(checkout) + " "
 	const main = "refs/remotes/origin/main"
 	var commit, body answer
-	if err := p.asUser(p.user, git+"fetch --quiet --no-tags origin +refs/heads/main:"+main+" >&2 && "+git+"rev-parse "+main, &commit, p.stderr); err != nil {
+	if err := p.asUser(p.user, git+"fetch --quiet --no-tags origin +refs/heads/main:"+main+" >&2 && "+git+"rev-parse "+main, &commit, p.stderr); errors.Is(err, errInterrupted) {
 		return fmt.Errorf("nothing was installed: fetching main in %s: %w", checkout, err)
+	} else if err != nil {
+		return fmt.Errorf("nothing was installed: fetching main in %s: %w\n%s", checkout, err, fetchHint)
 	}
 	// A login shell may print a greeting first; the answer is the last word.
 	words := strings.Fields(string(commit))
@@ -423,7 +431,8 @@ func (a *answer) Write(b []byte) (int, error) {
 	return len(b), nil
 }
 
-// loginShell runs script as user, in the login environment where his git credentials work.
+// loginShell runs script as user, in a new login session without a terminal. His login files are
+// read there, but a git credential that needs the keychain or a prompt may be out of reach.
 func loginShell(user, script string, stdout, stderr io.Writer) error {
 	return runApart(func(ctx context.Context, line string) *exec.Cmd { return loginCommand(ctx, user, line) }, script, stdout, stderr)
 }

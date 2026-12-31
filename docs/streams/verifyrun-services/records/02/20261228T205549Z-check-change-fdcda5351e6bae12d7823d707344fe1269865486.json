@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "verifyrun-services/02",
+  "at": "2026-12-28T20:55:49.016051Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "2",
+    "old": "0d2626e89c706c4db67b64135643e3603f6fffb0",
+    "new": "d7c31f5880085963a0316e4d75a62a3d46e980bf",
+    "why": "The runner and the lint rule now have a named Docker input refusal test."
+  }
+}

@@ -1032,7 +1032,11 @@ func (u *upgrade) needWriter(why string, who deskkit.Account, mail string) {
 		who = deskkit.Account{}
 	}
 	name, number := strings.TrimSuffix(who.Login, "[bot]"), strconv.FormatInt(who.ID, 10)
-	known := "It was " + who.Login + ". If you trust that account with the board, type:"
+	known := "It was " + who.Login // the forge says so of the last commit
+	if u.c.Forge == "gitlab" {
+		known = "Your token for it belongs to " + who.Login
+	}
+	known += ". If you trust that account with the board, type:"
 	if safe := regexp.MustCompile(`^[\w.+@-]+$`).MatchString; who.ID == 0 || !safe(name) || !safe(mail) {
 		page := "https://api.github.com/users/NAME%5Bbot%5D"
 		if u.c.Forge == "gitlab" {
@@ -1055,12 +1059,16 @@ func (u *upgrade) needWriter(why string, who deskkit.Account, mail string) {
 	file := u.rosterPath()
 	raw, _ := os.ReadFile(file)
 	var edits, new []string
+	replaces := ""
 	for _, kv := range add {
 		at := lineOf(string(raw), kv[0])
 		switch {
 		case at == nil:
 			new = append(new, "echo "+bashQuote(kv[0]+"="+kv[1])+" >> "+bashQuote(file))
 		case strings.Contains(string(raw)[at[0]:at[1]], "board-writer="):
+			if old := regexp.MustCompile(`board-writer=[A-Za-z0-9:.@+_-]*`).FindString(string(raw)[at[0]:at[1]]); old != kv[1] {
+				replaces += "\nIn " + kv[0] + " it takes the place of the entry " + old + "."
+			}
 			edits = append(edits, "-e "+bashQuote("s/^\\([^#]*"+kv[0]+"=.*\\)board-writer=[A-Za-z0-9:.@+_-]*/\\1"+kv[1]+"/"))
 		default:
 			edits = append(edits, "-e "+bashQuote("s/^\\([^#]*"+kv[0]+"=[^A-Za-z]*\\)/\\1"+kv[1]+",/"))
@@ -1069,7 +1077,7 @@ func (u *upgrade) needWriter(why string, who deskkit.Account, mail string) {
 	if len(edits) > 0 {
 		new = append([]string{"sed -i.bak " + strings.Join(edits, " ") + " " + bashQuote(file)}, new...)
 	}
-	text := why + " " + known + "\n" + strings.Join(new, " && ")
+	text := why + " " + known + "\n" + strings.Join(new, " && ") + replaces
 	if u.c.Forge == "gitlab" {
 		text += "\nThe jobs on GitLab have their own copy of that file. " + u.copyHint()
 	}
