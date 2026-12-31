@@ -24,9 +24,9 @@ var branchFilesQuery = func() string {
 	var vars, fields strings.Builder
 	for i := range branchFilesBatch {
 		fmt.Fprintf(&vars, ",$p%d:String!,$use%d:Boolean!", i, i)
-		fmt.Fprintf(&fields, "a%d:file(path:$p%d)@include(if:$use%d){...entry} ", i, i, i)
+		fmt.Fprintf(&fields, "a%d:file(path:$p%d)@include(if:$use%d){mode oid object{__typename ...on Blob{isBinary isTruncated text}}} ", i, i, i)
 	}
-	return `fragment entry on TreeEntry{mode oid object{__typename ...on Blob{isBinary isTruncated text}}} query($owner:String!,$name:String!,$rev:String!` + vars.String() +
+	return `query($owner:String!,$name:String!,$rev:String!` + vars.String() +
 		`){repository(owner:$owner,name:$name){object(expression:$rev){__typename ...on Commit{` + fields.String() + `}}}}`
 }()
 

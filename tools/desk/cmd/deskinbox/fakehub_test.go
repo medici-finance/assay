@@ -334,7 +334,7 @@ func (h *fakeHub) graph(r *http.Request, answer func(int, any), refused func(str
 	_ = json.NewDecoder(r.Body).Decode(&in)
 	repo := h.repos[fmt.Sprint(in.Variables["owner"], "/", in.Variables["name"])]
 	data := hubObj{}
-	issues, files := strings.Contains(in.Query, "fragment item on Issue"), strings.Contains(in.Query, "fragment entry on TreeEntry")
+	issues, files := strings.Contains(in.Query, "fragment item on Issue"), strings.Contains(in.Query, "isTruncated")
 	number := func(key string) int { n, _ := in.Variables[key].(float64); return int(n) }
 	issue := func(n int, after string) any {
 		if is := repo.issues[n]; is != nil && !is.pr {
