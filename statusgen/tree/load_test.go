@@ -995,6 +995,49 @@ func TestARewordedCheckIsNotAnswered(t *testing.T) {
 	}
 }
 
+// An answer belongs to the question as it stood when it was written down, also where only a merge asked it so.
+func TestAnAnswerToWhatAMergeAsked(t *testing.T) {
+	brief := func(expect string, ran bool) string {
+		out := briefText("a/01", "") + "\n## Verify\n| # | Command | Expect |\n|---|---|---|\n| 1 | `make a` | " + expect + " |\n\n## Evidence\n"
+		if ran {
+			out += "### x\n| # | Command | Result | Output | Date | Runner |\n|---|---|---|---|---|---|\n| 1 | `make a` | pass exit=0 | sha256:0123456789ab | 2026-01-02 | v[bot] @ 0123456 |\n"
+		}
+		return out
+	}
+	const page = "docs/streams/a/brief-01.md"
+	for name, c := range map[string]struct {
+		merge string // the page as the merge leaves it; "" for as it was
+		want  fact.Result
+	}{
+		"it changed the question": {brief("exit 0, no output", true), fact.Unknown},
+		"it asked the same":       {brief("exit 0", true), fact.Pass},
+		"it left the page":        {"", fact.Pass},
+	} {
+		r := newRepo(t)
+		r.stream("a", "| 01 | [T a/01](brief-01.md) | 1 | M | implemented | | |")
+		r.write(page, brief("exit 0", false))
+		r.commit("start")
+		r.git("checkout", "-q", "-b", "side")
+		r.write("x", "x")
+		r.commit("branch")
+		r.press(8, func() {
+			if c.merge != "" {
+				r.write(page, c.merge)
+			}
+		})
+		r.write(page, brief("exit 0", true))
+		base := r.commit("as it was")
+		r.write("y", "y")
+		r.commit("open")
+		tr := r.load(Options{Base: base})
+		for where, tr := range map[string]*Tree{"now": tr, "on the base": tr.Base} {
+			if got := tr.ByID["a/01"].State.Result["1"].Result; got != c.want {
+				t.Errorf("%s, %s: %s, want %s", name, where, got, c.want)
+			}
+		}
+	}
+}
+
 // Where the older versions cannot be asked for, the brief says so.
 func TestOlderVersionsThatCannotBeRead(t *testing.T) {
 	r := newRepo(t)

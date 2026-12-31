@@ -880,6 +880,10 @@ func (a lookupAdapter) Ref(id domain.EscalationID) (answer.Ref, bool, error) {
 // the poller uses (never a human credential — this route authors nothing),
 // and store the result with [index.DB.UpsertOne] so a targeted refresh cannot
 // wipe the repo's other rows the way [index.DB.UpsertEscalations] would.
+//
+// Known limit: if a poll reads and stores the same issue between Refresh's read
+// and its write, the older answer overwrites the newer row. An unchanged list
+// does not repair that: the row stays until the repo's next full read.
 type refreshAdapter struct {
 	db      *index.DB
 	fetcher adapter.OneFetcher

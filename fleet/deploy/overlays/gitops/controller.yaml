@@ -1,0 +1,43 @@
+# One Secret per use, each made outside this directory. The ones named here are not optional: the pod waits until they exist.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fleet-controller
+  namespace: fleet
+spec:
+  replicas: 0
+  template:
+    spec:
+      # Isolation of the controller. Worker pods are made by the controller, which has no setting for their runtime class.
+      # runtimeClassName: gvisor
+      containers:
+        - name: controller
+          env:
+            - {name: GODEBUG, value: multipathtcp=0}
+            - name: DATABASE_URL
+              valueFrom: {secretKeyRef: {name: fleet-database, key: uri}}
+            # The database's own CA. Without these two the connection may be unencrypted, and the server is not checked.
+            - {name: PGSSLMODE, value: verify-full}
+            - {name: PGSSLROOTCERT, value: /etc/fleet/database/ca.crt}
+            - name: OPERATOR_TOKEN
+              valueFrom: {secretKeyRef: {name: fleet-controller, key: operator-token}}
+            - name: ATTEMPT_SECRET
+              valueFrom: {secretKeyRef: {name: fleet-controller, key: attempt-secret}}
+            - name: MODEL_KEY
+              valueFrom: {secretKeyRef: {name: fleet-model, key: api-key}}
+            # With MODEL_LOGIN=subscription in fleet.env, this in place of the two lines above:
+            # - name: CLAUDE_CODE_OAUTH_TOKEN
+            #   valueFrom: {secretKeyRef: {name: fleet-model, key: subscription-token}}
+            # With MODEL_LOGIN=codex neither is needed: take the two lines out, and see kustomization.yaml.
+          volumeMounts:
+            - {name: database-ca, mountPath: /etc/fleet/database, readOnly: true}
+      volumes:
+        - name: database-ca
+          secret:
+            secretName: fleet-database-ca
+            items: [{key: ca.crt, path: ca.crt}]
+        - name: forge-app
+          secret:
+            secretName: fleet-forge-apps
+            optional: false
+            items: [{key: app.pem, path: app.pem}]

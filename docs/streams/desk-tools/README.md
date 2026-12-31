@@ -234,7 +234,7 @@ signed verdict issue yet, and the lane's enactment gate cannot arm on this repo 
 | 53 | [Rename pr-review-desk to review-desk without breaking live windows or adopters](brief-53-rename-pr-review-desk-to-review-desk.md) | 1 | L | implemented | — | — |
 | 54 | [Ship one normalised claim-sweep helper and make a claim-gone verdict paste its command](brief-54-claim-sweep-helper.md) | 1 | M | todo | — | — |
 | 55 | [Adopt parity-checked prune mutation selection](brief-55-adopt-parity-checked-prune-mutation-selection.md) | 1 | M | implemented | — | — |
-| 56 | [Make mutation reports resumable and measurable](brief-56-make-mutation-reports-resumable-and-measurable.md) | 1 | M | implemented | — | — |
+| 56 | [Make mutation reports resumable and measurable](brief-56-make-mutation-reports-resumable-and-measurable.md) | 1 | M | verified | 2026-12-30 assay-verifier-app[bot] @ 3c4dc3597983 (dispatched as claude-opus-5-6 by assay-desk-app[bot]) | — |
 | 57 | [Budget concurrent mutation work across the host](brief-57-budget-concurrent-mutation-work-across-the-host.md) | 1 | M | implemented | — | — |
 | 58 | [Benchmark compile-once mutation execution](brief-58-benchmark-compile-once-mutation-execution.md) | 1 | M | done | 2026-12-04 assay-verifier-app[bot] @ 76a42880d740 (claude-opus-5-5) | 2026-12-05 assay-reviewer-app[bot] (approved PR #8013 @ 6dc96d10a1cddabd883bbc56ab0c77eb5a2714c9) |
 | 59 | [Remove incidental prune mutation fixture work](brief-59-remove-incidental-prune-mutation-fixture-work.md) | 1 | M | implemented | — | — |
