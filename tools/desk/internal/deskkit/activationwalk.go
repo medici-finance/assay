@@ -1,9 +1,9 @@
 package deskkit
 
-// activationwalk.go — how every desk command enumerates the checkout's component.yaml files.
+// activationwalk.go — how a desk command enumerates the checkout's component.yaml files.
 //
-// This runs at the start of every run of every desk command, and before every agent tool call
-// through writeguard, so its cost is paid tens of thousands of times a day. The membership rule
+// This runs at the start of every command that checks activation, and before every agent tool
+// call through writeguard, so its cost is paid thousands of times a day. The membership rule
 // has not moved: EVERY directory of the tree is opened and listed on EVERY run. Neither HEAD,
 // ignore rules nor a remembered path list proves complete membership, so nothing is remembered.
 // Only the cost of one listing changed:
