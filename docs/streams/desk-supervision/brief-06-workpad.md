@@ -48,36 +48,36 @@ checks:
     class: host
     run: cd tools/desk && GOWORK=off go test ./cmd/deskreply/ -run TestWorkpadUpsertIsIdempotent -v -count=1
     expect:
-      - {kind: stdout, op: contains, value: '--- PASS: TestWorkpadUpsertIsIdempotent'}
-      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestWorkpadUpsertIsIdempotent \('}
+      - {kind: exit, op: ==, value: '0'}
     text: 'exit 0; output contains `--- PASS: TestWorkpadUpsertIsIdempotent`'
   - id: "3"
     class: host
     run: cd tools/desk && GOWORK=off go test ./cmd/deskreply/ -run TestWorkpadNeverEditsForeignMarker -v -count=1
     expect:
-      - {kind: stdout, op: contains, value: '--- PASS: TestWorkpadNeverEditsForeignMarker'}
-      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestWorkpadNeverEditsForeignMarker \('}
+      - {kind: exit, op: ==, value: '0'}
     text: 'exit 0; output contains `--- PASS: TestWorkpadNeverEditsForeignMarker`'
   - id: "4"
     class: host
     run: cd tools/desk && GOWORK=off go test ./cmd/deskreply/ -run TestWorkpadBodycheckRefuses -v -count=1
     expect:
-      - {kind: stdout, op: contains, value: '--- PASS: TestWorkpadBodycheckRefuses'}
-      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestWorkpadBodycheckRefuses \('}
+      - {kind: exit, op: ==, value: '0'}
     text: 'exit 0; output contains `--- PASS: TestWorkpadBodycheckRefuses`'
   - id: "5"
     class: host
     run: cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run TestWorkpadStampHasNoPath -v -count=1
     expect:
-      - {kind: stdout, op: contains, value: '--- PASS: TestWorkpadStampHasNoPath'}
-      - {kind: exit, op: ==, value: "0"}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestWorkpadStampHasNoPath \('}
+      - {kind: exit, op: ==, value: '0'}
     text: 'exit 0; output contains `--- PASS: TestWorkpadStampHasNoPath`'
   - id: "6"
     class: host
     run: cd tools/desk && GOWORK=off go build ./cmd/deskreply && ./deskreply --help
     expect:
-      - {kind: stdout, op: contains, value: --workpad}
-      - {kind: exit, op: ==, value: "0"}
+      - {kind: exit, op: ==, value: '0'}
+      - {kind: output, op: contains, value: --workpad}
     text: exit 0; output contains `--workpad`
   - id: "7"
     class: host
@@ -87,11 +87,14 @@ checks:
     text: output is `1` or more
   - id: "8"
     class: host
-    run: statusgen --root . --consumers --brief desk-supervision/06
+    run: statusgen --root . --consumers --brief desk-supervision/06 --delivery ea10f2c92118e70eee80975bdc6d1822f59e262f
     expect:
-      - {kind: stdout, op: excludes, value: DISPROVED}
-      - {kind: exit, op: ==, value: "0"}
+      - {kind: exit, op: ==, value: '0'}
+      - {kind: exit, op: unknown, value: '2'}
+      - {kind: lines, op: contains, value: 'summary: 3 corroborated, 0 disproved, 2 unchecked, 0 brief(s) claiming nothing'}
+      - {kind: output, op: excludes, value: DISPROVED}
     text: 'exit 0; output does not contain `DISPROVED` (run on the implementing branch: corroborates the `consumers:` routing against the diff)'
+    unmatched: [(a) That the note in the worker-desk skill followed later; the delivery changes only the one in the pr-shepherd skill (reviewer)., (b) That the review desk skill is rightly out of scope (reviewer).]
 ---
 
 # Brief 06 — Workpad
