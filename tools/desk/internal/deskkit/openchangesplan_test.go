@@ -25,6 +25,7 @@ type movingQueue struct {
 	offsets  bool
 	noIndex  bool
 	latency  time.Duration
+	before   func(kind, after string) // runs before the request has its turn
 	event    func(q *movingQueue, i int)
 	fault    func(i int, kind, after string) string
 	files    func(n int) map[string]any
@@ -124,10 +125,13 @@ func (q *movingQueue) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	q.most = max(q.most, q.inFlight)
 	q.mu.Unlock()
 	time.Sleep(q.latency)
+	after, _ := req.Variables["after"].(string)
+	if q.before != nil {
+		q.before(kind, after)
+	}
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	q.inFlight--
-	after, _ := req.Variables["after"].(string)
 	size, _ := req.Variables["first"].(float64)
 	q.requests = append(q.requests, fmt.Sprintf("%s:%s:%d", kind, after, int(size)))
 	i := len(q.requests)
@@ -402,6 +406,44 @@ func TestPlannedQueueTransientPageAndAClose(t *testing.T) {
 				t.Fatalf("#%d closes at request %d: got %v, want %v\nrequests: %v", gone, at, got, stays, q.requests)
 			}
 		}
+	}
+}
+
+// The smaller pages read one change past the boundary, because the change at it had closed. The
+// page that waits there was read while another one was open between the two.
+func TestPlannedQueueKeepsItsOrderAcrossABoundary(t *testing.T) {
+	q := newMovingQueue(75)
+	waiting := make(chan struct{})
+	q.before = func(kind, after string) {
+		if kind == "page" && after == "510" {
+			<-waiting
+		}
+	}
+	q.event = func(q *movingQueue, i int) {
+		if i == 0 {
+			return
+		}
+		switch q.requests[i-1] {
+		case "page:260:25":
+			q.insert(255)
+			close(waiting)
+		case "light:510:12":
+			q.remove(255)
+			q.remove(260)
+		}
+	}
+	q.fault = func(_ int, kind, after string) string {
+		if kind == "page" && after == "510" {
+			return "504"
+		}
+		return ""
+	}
+	_, got := q.read(t)
+	if !slices.Contains(q.requests, "light:270:1") || !slices.Contains(got, 255) {
+		t.Fatalf("the walk did not go past the boundary: %v", q.requests)
+	}
+	if !slices.IsSortedFunc(got, func(a, b int) int { return b - a }) {
+		t.Errorf("the answer is not newest first: %v", got)
 	}
 }
 
