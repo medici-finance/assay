@@ -4,7 +4,7 @@
     "name": "CONTROL — an item that a shared answer lacks is not read by itself",
     "file": "cmd/scanloop/trustahead.go",
     "old": "\t\treturn alone(repo, number)\n",
-    "new": "\t\treturn \"\", time.Time{}, nil, true, nil\n"
+    "new": "\t\t_ = alone\n\t\treturn \"\", time.Time{}, nil, true, nil\n"
   },
   "mutations": [
     {

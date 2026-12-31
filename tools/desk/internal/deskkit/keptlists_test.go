@@ -347,7 +347,7 @@ func (h *keptHub) sameAll(when string) {
 // A repeat costs one request, however long the list, and so does one after a few updates.
 func TestKeptListRequestCeiling(t *testing.T) {
 	h := newKeptHub(t)
-	h.fill(1650, 700)
+	h.fill(1650, 680)
 	for list, plain := range map[string]int{"open issues": 17, "open changes": 7, "merged changes": 14, "all changes": 20, "questions": 6} {
 		first, _ := h.same("first", list)
 		again, _ := h.same("again", list)
@@ -359,9 +359,15 @@ func TestKeptListRequestCeiling(t *testing.T) {
 			h.changes[i*50].title, h.changes[i*50].updated = "another", h.tick(20)
 		}
 		after, _ := h.same("after ten updates", list)
-		t.Logf("%s: plain %d, first %d, again %d, after ten updates %d", list, plain, first, again, after)
-		if first > plain+1 || again != 1 || after != 1 {
-			t.Errorf("%s: first %d, again %d, after ten updates %d requests", list, first, again, after)
+		// One of each list leaves it.
+		h.issues[4].state, h.issues[4].updated = map[string]string{"OPEN": "CLOSED", "CLOSED": "OPEN"}[h.issues[4].state], h.tick(20)
+		h.issues[7].labels, h.issues[7].updated = nil, h.tick(20)
+		open := h.changes[slices.IndexFunc(h.changes, func(x *keptItem) bool { return x.state == "OPEN" })]
+		open.state, open.updated = "MERGED", h.tick(20)
+		left, _ := h.same("after some left", list)
+		t.Logf("%s: plain %d, first %d, again %d, after ten updates %d, after some left %d", list, plain, first, again, after, left)
+		if first > plain+1 || again != 1 || after != 1 || left != 1 {
+			t.Errorf("%s: first %d, again %d, after ten updates %d, after some left %d requests", list, first, again, after, left)
 		}
 	}
 }

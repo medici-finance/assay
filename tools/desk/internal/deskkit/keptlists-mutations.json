@@ -41,7 +41,7 @@
       "name": "an empty list is believed (an outage that answers with nothing reads as no open issue)",
       "file": "internal/deskkit/keptlists.go",
       "old": "if err == nil && (len(h.Items) == 0 || 2*len(h.Items) < had) {",
-      "new": "if err == nil && len(h.Items) < 0 {"
+      "new": "if err == nil && had < 0 {"
     },
     {
       "name": "a failure forgets the list on the disk",
@@ -89,7 +89,7 @@
       "name": "a label history of an issue that has just moved is kept",
       "file": "internal/deskkit/keptlabels.go",
       "old": " || k.now.Sub(at) < keptLabelsStill {",
-      "new": " {"
+      "new": " || k.now.Sub(at) < 0 {"
     },
     {
       "name": "a person's old name in a label history is believed",
