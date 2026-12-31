@@ -106,6 +106,28 @@ func TestCreate(t *testing.T) {
 	}
 }
 
+// A repository that keeps records takes in no stream of tables, so the first scan there makes the
+// issue stream one of records.
+func TestCreateAmongRecords(t *testing.T) {
+	other := files{"docs/streams/a/README.md": "---\nstream: a\n---\n", "docs/streams/a/records/" + tree.Keep: ""}
+	p, _ := Scan(board(t, other), Ask{Repos: map[string]*tree.Forge{"o/n": forge(issue(7, writer)), "o/other": forge()}})
+	keep := "docs/streams/issue-loop/records/" + tree.Keep
+	if raw, ok := p.Files[keep]; !ok || raw == nil || !slices.Contains(p.Lines, "created "+keep) {
+		t.Fatalf("no records directory: %q", p.Lines)
+	}
+	for f, raw := range p.Files {
+		other[f] = string(raw)
+	}
+	after := board(t, other)
+	i := slices.IndexFunc(after.Streams, func(s *tree.Stream) bool { return s.Name == "issue-loop" })
+	if i < 0 {
+		t.Fatal("the scan made no stream")
+	}
+	if s := after.Streams[i]; !s.Native || !s.Marked || s.Board != "generated" || s.Status != "active" || len(s.Briefs) != 1 {
+		t.Errorf("native %v marked %v board %q status %q briefs %d", s.Native, s.Marked, s.Board, s.Status, len(s.Briefs))
+	}
+}
+
 // Who may put an issue on the board. Only someone the roster names may, and every other case stays off.
 func TestTrust(t *testing.T) {
 	with := func(i *tree.Issue, f func(*tree.Issue)) *tree.Issue { f(i); return i }

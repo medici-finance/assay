@@ -1,7 +1,7 @@
 package main
 
 // issueboard used to keep its OWN copy of the short-name switch — a strict subset of
-// deskboard's that had already drifted (it lacked ledger/recon/props). That private
+// deskboard's that had already drifted (it lacked several of the labels). That private
 // copy is the antipattern removed here: issueboard now renders
 // through the SAME shared deskkit resolver deskboard uses. These tests pin the
 // delegation, the generic default when ASSAY_REPO_ALIASES is unset, and the

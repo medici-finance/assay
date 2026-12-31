@@ -1,4 +1,8 @@
 {
+  "fleet.yml": {
+    "mode": "pending",
+    "reason": "New test workflow for the fleet service; pending maintainer activation (README Contents)."
+  },
   "evidence-automerge.yml": {
     "mode": "pending",
     "reason": "The merges are made by the release App, on every push to main as well, one at a time and with one retry; version pull requests can follow. Nothing merges until the operator allows it (AUTOMERGE_CATEGORIES). Needs the release-app Environment first (tools/evidence-automerge/README.md)."

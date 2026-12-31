@@ -97,7 +97,7 @@ func representedSourceFor(repo string, candidates func() ([]string, error), part
 		}
 		if len(issueIndex) > 0 {
 			// Discard foreign-repository observations from a previous plan.
-			*issueIndex[0] = deskkit.IssuePRIndex{List: representedPRs, Lookup: briefChangeLookup}
+			*issueIndex[0] = deskkit.IssuePRIndex{List: representedPRs, Lookup: briefChangeLookup, Files: representedPRFiles}
 			issueIndex[0].RecordWindow(repo, prs, incomplete, nil)
 		}
 		all := deskkit.RepresentingPRsByBrief(prs)

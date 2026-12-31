@@ -1,0 +1,41 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: fleet-controller
+  namespace: fleet
+# Made by install.sh for a private registry; without it only a public image, or one that the nodes may pull, can start.
+imagePullSecrets: [{name: fleet-pull}]
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: worker
+  namespace: fleet-work
+automountServiceAccountToken: false
+# Made by install.sh for a private registry; without it only a public image, or one that the nodes may pull, can start.
+imagePullSecrets: [{name: fleet-pull}]
+---
+# Everything the controller may do in Kubernetes. No secrets, logs, exec or watch.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: fleet-controller
+  namespace: fleet-work
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, create, delete, deletecollection]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: fleet-controller
+  namespace: fleet-work
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: fleet-controller
+subjects:
+  - kind: ServiceAccount
+    name: fleet-controller
+    namespace: fleet

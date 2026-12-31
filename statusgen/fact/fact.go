@@ -345,6 +345,14 @@ type Event struct {
 	Lines []string `json:"-"` // of an old page: those that say it
 }
 
+// File is the one it was read from, without the line that Src may name in it.
+func (e *Event) File() string {
+	if i := strings.LastIndexByte(e.Src, ':'); i > 0 {
+		return e.Src[:i]
+	}
+	return e.Src
+}
+
 type StateChange struct {
 	To   Status `json:"to"`
 	From Status `json:"from,omitempty"`

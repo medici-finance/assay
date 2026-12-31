@@ -1,0 +1,19 @@
+{
+  "v": 1,
+  "kind": "state",
+  "brief": "harness-portability/15",
+  "at": "2026-12-30T18:42:53.010033Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app"
+  },
+  "commit": "2952790722001399ee3b72d45fe026c06a564be7",
+  "basis": "recorded",
+  "state": {
+    "to": "verified",
+    "from": "implemented",
+    "why": "every requirement holds",
+    "run": "20261228T044020Z-run-ad63f49b9397e77cfbc89f4fa7ef4277ac825e8f.json"
+  }
+}

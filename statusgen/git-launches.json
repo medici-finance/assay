@@ -769,6 +769,12 @@
    "reason": "tree-remade-difftrees"
   },
   {
+   "key": "tree/remade.go::mergeTree::seam#1",
+   "expression": "plainGit(ctx, at, nil, append(how, sides...)...)",
+   "disposition": "retained",
+   "reason": "tree-remade-remade"
+  },
+  {
    "key": "tree/remade.go::method.Lacks::seam#1",
    "expression": "plainGit(ctx, at, strings.NewReader(strings.Join(commits, \"\\n\")+\"\\n\"), \"cat-file\", \"--batch-check\")",
    "disposition": "retained",
@@ -795,12 +801,6 @@
   {
    "key": "tree/remade.go::remade::seam#1",
    "expression": "plainGit(ctx, at, nil, \"cat-file\", \"commit\", merge)",
-   "disposition": "retained",
-   "reason": "tree-remade-remade"
-  },
-  {
-   "key": "tree/remade.go::remade::seam#2",
-   "expression": "plainGit(ctx, at, nil, \"merge-tree\", \"--write-tree\", \"--no-messages\", \"-z\", parents[0], parents[1])",
    "disposition": "retained",
    "reason": "tree-remade-remade"
   },

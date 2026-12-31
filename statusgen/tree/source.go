@@ -220,6 +220,7 @@ type catFile struct{ *gits }
 
 type gits struct {
 	start func() (*oneGit, error)
+	bare  bool         // there is no working tree, so git ends at a path that starts with ./
 	free  chan *oneGit // its size is how many there may be
 	mu    sync.Mutex
 	all   []*oneGit
@@ -269,7 +270,7 @@ func (t *Tree) commits(ctx context.Context) func(hash string) (*commit, error) {
 }
 
 func openCat(ctx context.Context, root string) (*catFile, error) {
-	c := &catFile{&gits{free: make(chan *oneGit, min(4, runtime.GOMAXPROCS(0)))}}
+	c := &catFile{&gits{free: make(chan *oneGit, min(4, runtime.GOMAXPROCS(0))), bare: isBare(root)}}
 	c.start = func() (*oneGit, error) {
 		one := &oneGit{cmd: GitCmd(ctx, root, "cat-file", "--batch-command")}
 		var err error
@@ -291,6 +292,12 @@ func openCat(ctx context.Context, root string) (*catFile, error) {
 	// Its trees read from it until nobody has one any more, and a program that runs for days loads many.
 	runtime.AddCleanup(c, func(g *gits) { g.close() }, c.gits)
 	return c, nil
+}
+
+// isBare: root is a repository itself, by the files that git goes by, and has none in it.
+func isBare(root string) bool {
+	there := func(p string) bool { _, err := os.Stat(filepath.Join(root, p)); return err == nil }
+	return !there(".git") && there("HEAD") && there("objects") && there("refs")
 }
 
 // take waits for one that is free, unless there may be one more.
@@ -343,6 +350,12 @@ const catPart = 256
 func (c *catFile) ask(what string, names []string) ([]object, error) {
 	if len(names) == 0 {
 		return nil, nil
+	}
+	if slices.ContainsFunc(names, func(n string) bool { return strings.Contains(n, ":./") }) && c.bare {
+		names = slices.Clone(names) // its root is the top of the repository, so the path is the same without
+		for i, n := range names {
+			names[i] = strings.Replace(n, ":./", ":", 1)
+		}
 	}
 	if slices.ContainsFunc(names, func(n string) bool { return strings.ContainsFunc(n, unicode.IsControl) }) {
 		return nil, errors.New("git cat-file: a name with a control character cannot be asked for") // after a line break it answers twice
