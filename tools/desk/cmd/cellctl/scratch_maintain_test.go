@@ -15,8 +15,8 @@ import (
 	"github.com/medici-finance/assay/tools/desk/internal/cellscratch"
 )
 
-// plantAbandoned leaves what an abandoned agent session leaves: a finished,
-// reaped, never-acknowledged task, a month old, holding compiler output beside
+// plantAbandoned leaves what an abandoned agent session leaves: a reaped,
+// never-acknowledged task without a recorded end, a month old, holding compiler output beside
 // ordinary work. It returns the build directory, the record and the other work.
 func plantAbandoned(t *testing.T, root string) (build, record, kept string) {
 	t.Helper()
@@ -29,7 +29,8 @@ func plantAbandoned(t *testing.T, root string) (build, record, kept string) {
 	must(t, os.WriteFile(filepath.Join(build, "b001", "x.a"), []byte(strings.Repeat("b", 4096)), 0600))
 	kept = filepath.Join(r.Work(), "notes.txt")
 	must(t, os.WriteFile(kept, []byte("unacknowledged work"), 0600))
-	// Never finished: a crashed session, so only build output is reclaimable.
+	// Neither finished nor proved ended (its supervisor is this live process), so only
+	// build output is reclaimable.
 	must(t, r.Close())
 	must(t, s.Close())
 	record = filepath.Join(root, r.Record.ID, "record.json")

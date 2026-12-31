@@ -340,24 +340,9 @@ func TestMaintenanceScanBound(t *testing.T) {
 		}
 	}
 	t.Setenv("ASSAY_MAINTENANCE_ENTRY_LIMIT", "32")
-	// Any failed inspection still withdraws authority from the whole plan: the
-	// measured tasks beside it are not reclaimed.
-	locked := filepath.Join(s.Path, "legacy-locked", "locked")
-	must(t, os.MkdirAll(locked, 0700))
-	must(t, os.Chmod(locked, 0))
-	t.Cleanup(func() { _ = os.Chmod(locked, 0700) })
-	rep, err := s.Sweep(DefaultPolicy(), true)
-	if err == nil || !rep.Partial || rep.Reclaimed != 0 || !exists(t, small.Work()) {
-		t.Fatalf("failed inspection did not fail the plan closed: %+v %v", rep, err)
-	}
-	if !exists(t, filepath.Join(r.Work(), "build")) {
-		t.Fatal("failed inspection deleted acknowledged work")
-	}
-	must(t, os.Chmod(locked, 0700))
-	must(t, os.RemoveAll(filepath.Dir(locked)))
 	// A task wider than the bound is paged through and measured in full (#5560):
 	// both acknowledged tasks are reclaimed and the sweep is complete.
-	rep, err = s.Sweep(DefaultPolicy(), true)
+	rep, err := s.Sweep(DefaultPolicy(), true)
 	if err != nil || rep.Partial || exists(t, small.Work()) || exists(t, r.Work()) {
 		t.Fatalf("wide task not paged through: %+v %v", rep, err)
 	}

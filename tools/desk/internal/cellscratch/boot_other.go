@@ -1,0 +1,12 @@
+//go:build !linux && !darwin
+
+package cellscratch
+
+import (
+	"errors"
+	"runtime"
+)
+
+func bootID() (string, error) { return "", errors.New("no boot identity on this platform") }
+
+func pidSpace() string { return runtime.GOOS }

@@ -44,7 +44,9 @@ func (c *Cell) scratchSweepInterval() (time.Duration, error) {
 }
 
 // startScratchMaintenance is the only scheduler of scratch maintenance. It runs beside
-// a supervised child, never on the launch path: the first sweep waits
+// a supervised child, never on the launch path. It first records which desks died
+// before this one started (recogniseEndedDesks walks no tree), so their handoff grace
+// starts now; it looks again whenever no sweep was due. The first sweep waits
 // scratchSweepDelay, later ones follow the interval, and the stamp under the
 // maintenance lease coalesces sibling supervisors onto one finished sweep per
 // interval. After a sweep it ran, this supervisor waits a whole interval even when
@@ -62,6 +64,7 @@ func (c *Cell) startScratchMaintenance(parent context.Context, role string, log 
 	go func() {
 		defer close(done)
 		wait := scratchSweepDelay
+		_, _ = c.recogniseEndedDesks(ctx, role, log)
 		for {
 			timer := time.NewTimer(wait)
 			select {
@@ -73,6 +76,8 @@ func (c *Cell) startScratchMaintenance(parent context.Context, role string, log 
 			wait = min(scratchSweepDelay, interval)
 			if ran, _ := c.deferredScratchSweep(ctx, role, interval, log); ran {
 				wait = interval
+			} else {
+				_, _ = c.recogniseEndedDesks(ctx, role, log)
 			}
 		}
 	}()
@@ -107,13 +112,57 @@ func (c *Cell) deferredScratchSweep(ctx context.Context, role string, interval t
 	return ran, errors.Join(err, s.Close())
 }
 
+// recogniseEndedDesks starts the handoff grace of every task whose desk provably ended.
+// It reads records and the process list, walks no task tree and removes nothing. What it
+// recorded, or could not, goes to the maintenance log.
+func (c *Cell) recogniseEndedDesks(ctx context.Context, role string, log io.Writer) (ids []string, err error) {
+	defer func() {
+		if value := recover(); value != nil {
+			err = fmt.Errorf("scratch recognition panic: %v", value)
+		}
+		if len(ids) == 0 && err == nil {
+			return
+		}
+		line := struct {
+			Time  string   `json:"time"`
+			Role  string   `json:"role"`
+			Ended []string `json:"ended_desks"`
+			Error string   `json:"error,omitempty"`
+		}{time.Now().UTC().Format(time.RFC3339), role, ids, ""}
+		if err != nil {
+			line.Error = err.Error()
+		}
+		c.appendMaintenanceLog(line, log)
+	}()
+	root := filepath.Join(c.Dir, "run", "scratch")
+	if _, err := os.Lstat(root); errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	s, err := cellscratch.OpenMaintenance(ctx, root)
+	if err != nil {
+		return nil, err
+	}
+	s.Label(c.Name, role)
+	ids, err = s.RecogniseEnded()
+	return ids, errors.Join(err, s.Close())
+}
+
+// scratchKeptLimit bounds how many kept Git entries one log line names.
+const scratchKeptLimit = 50
+
 // logScratchMaintenance appends one summary line to run/scratch-maintenance.log, beside
 // (not inside) the scratch root, and copies it to log when the supervisor owns its
 // stream. An interactive terminal belongs to the child, so it gets nothing.
 func (c *Cell) logScratchMaintenance(role string, rep cellscratch.Report, ran bool, err error, log io.Writer) {
 	actions := map[string]int{}
+	var kept []string
 	for _, e := range rep.Entries {
 		actions[e.Action]++
+		for _, why := range e.Kept {
+			if len(kept) < scratchKeptLimit {
+				kept = append(kept, e.ID+"/work/"+why)
+			}
+		}
 	}
 	line := struct {
 		Time       string         `json:"time"`
@@ -124,11 +173,16 @@ func (c *Cell) logScratchMaintenance(role string, rep cellscratch.Report, ran bo
 		Partial    bool           `json:"partial"`
 		OverBudget bool           `json:"over_budget"`
 		Actions    map[string]int `json:"actions"`
+		Kept       []string       `json:"kept_git,omitempty"`
 		Error      string         `json:"error,omitempty"`
-	}{time.Now().UTC().Format(time.RFC3339), role, ran, rep.Bytes, rep.Reclaimed, rep.Partial, rep.OverBudget, actions, ""}
+	}{time.Now().UTC().Format(time.RFC3339), role, ran, rep.Bytes, rep.Reclaimed, rep.Partial, rep.OverBudget, actions, kept, ""}
 	if err != nil {
 		line.Error = err.Error()
 	}
+	c.appendMaintenanceLog(line, log)
+}
+
+func (c *Cell) appendMaintenanceLog(line any, log io.Writer) {
 	b, _ := json.Marshal(line)
 	b = append(b, '\n')
 	path := filepath.Join(c.Dir, "run", "scratch-maintenance.log")

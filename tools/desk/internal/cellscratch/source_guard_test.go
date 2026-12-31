@@ -55,6 +55,7 @@ func TestScratchSourceSites(t *testing.T) {
 		"Snapshot:sourceRoot":              true,
 		"Snapshot:sourceGitCmd":            true,
 		"Open:os.OpenRoot":                 true, // owned scratch store, never an import source
+		"proofGit:sourceGitCmd":            true, // judges a dead desk's repositories before removal; imports nothing
 	}
 	seen := map[string]bool{}
 	entries, err := os.ReadDir(".")

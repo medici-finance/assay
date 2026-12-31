@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/medici-finance/assay/tools/desk/internal/cellstop"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
@@ -59,6 +60,10 @@ type Store struct {
 	ctx context.Context
 	due time.Duration
 	ran bool
+	// sys observes processes and the boot; use caches one process listing (holders).
+	sys    system
+	use    *cellstop.ScratchUse
+	useErr error
 }
 
 // sweepLockName is the cell-wide lock that serialises Open, Begin, Acknowledge
@@ -128,7 +133,7 @@ func Open(path string, opts ...openOption) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Store{root: r, Path: path, lockWait: SweepLockWait, lockLog: os.Stderr}
+	s := &Store{root: r, Path: path, lockWait: SweepLockWait, lockLog: os.Stderr, sys: liveSystem()}
 	for _, opt := range opts {
 		opt(s)
 	}
@@ -356,7 +361,10 @@ func (s *Store) Begin(session, task, revision string) (*Run, error) {
 		return nil, err
 	}
 	r := Record{Schema: Schema, Owner: s.owner, ID: id, Session: session, Task: task, Revision: revision, Created: time.Now().UTC(), State: "running", Evidence: "pending", ExitCode: -1}
-	if err = s.save(r); err == nil {
+	if err = s.saveProcesses(id, 0); err == nil {
+		err = s.save(r)
+	}
+	if err == nil {
 		err = s.root.Mkdir(id+"/work", 0700)
 	}
 	if err != nil {
@@ -374,7 +382,14 @@ func (r *Run) Close() error {
 	r.lease = nil
 	return err
 }
-func (r *Run) Started(pid int) error { r.Record.ChildGroup = pid; return r.Store.save(r.Record) }
+
+// Started records the role child, the leader of its own process group: its start
+// identity first, so a record that names a child is never without it.
+func (r *Run) Started(pid int) error {
+	err := r.Store.saveProcesses(r.Record.ID, pid)
+	r.Record.ChildGroup = pid
+	return errors.Join(err, r.Store.save(r.Record))
+}
 func (r *Run) Finish(code int, reaped bool) error {
 	r.Record.ExitCode = code
 	r.Record.Reaped = reaped
@@ -446,6 +461,9 @@ type Entry struct {
 	Reason    string `json:"reason"`
 	Bytes     int64  `json:"bytes"`
 	Reclaimed int64  `json:"reclaimed"`
+	// Kept names each work entry whose Git data keeps it although the rest of a dead
+	// desk's work may go, as "<entry>: <why>".
+	Kept []string `json:"kept,omitempty"`
 }
 type Report struct {
 	Apply      bool    `json:"apply"`
@@ -537,6 +555,7 @@ func (s *Store) Sweep(p Policy, apply bool) (rep Report, err error) {
 		s.scanLimit = limit
 		defer func() { s.scanLimit = 0 }()
 	}
+	s.dropHolders()
 	// Maintenance serializes other maintenance, never admission. Task leases
 	// protect candidates while recursive accounting runs outside the root lock.
 	maintenance, err := s.lock(maintenanceLockName)
@@ -608,16 +627,23 @@ func (s *Store) Sweep(p Policy, apply bool) (rep Report, err error) {
 		// more marks a work dir wider than one bounded batch: this sweep plans the
 		// first batch only and a later sweep takes the rest.
 		more bool
+		// git lists the entries of build that hold Git data proved to be elsewhere
+		// (judgeGit); the proof is repeated right before removal.
+		git []string
 		// seen pins the identities planning observed at every path deletion opens.
 		seen pins
 	}
 	var candidates []candidate
 	var errs []error
-	// unmeasured names each entry too deep to walk inside the depth bound. Such
-	// an entry is kept, and the sweep reports partial, but it is contained: unlike
-	// any other failed inspection it does not withdraw authority from the rest of the
-	// plan, so one oversized task cannot stop every other task being reclaimed.
-	var unmeasured []error
+	// contained names each entry whose inspection failed: too deep to walk, an
+	// unreadable directory, or one that changed while it was read. Such an entry is
+	// itself kept, and the sweep reports partial, but the rest of the plan stands, so
+	// one bad task cannot stop every other task being reclaimed. That is sound because
+	// no decision about a task reads another task's tree: each deletion rests on that
+	// task's own lease, record and pinned identities, checked again at removal, and
+	// the bytes a failed walk hides only lower the totals the budget rules read. A
+	// stopped sweep and a fault of the root itself (rootIntact) are never contained.
+	var contained []error
 	for _, e := range entries {
 		if e.Name() == "owner" || e.Name() == "preparation.json" || e.Name() == maintenanceLockName || strings.HasPrefix(e.Name(), maintenanceStampName) || e.Name() == sweepLockName || strings.HasPrefix(e.Name(), sweepLockName+".holder") {
 			continue
@@ -627,8 +653,6 @@ func (s *Store) Sweep(p Policy, apply bool) (rep Report, err error) {
 		seen := pins{}
 		pinErr := s.pin(seen, e.Name())
 		size, _, sizeErr := s.measure(e.Name())
-		// Only the bound running out on a pinned entry is contained; a pin failure,
-		// an identity change or a stopped walk still fails the whole plan closed.
 		overLimit := pinErr == nil && errors.Is(sizeErr, deskkit.ErrScanLimit)
 		sizeErr = errors.Join(sizeErr, pinErr)
 		// An over-limit entry's bytes are what the walk counted before it stopped: a
@@ -640,16 +664,47 @@ func (s *Store) Sweep(p Policy, apply bool) (rep Report, err error) {
 			row.Reason = "unverified ownership; inventory only"
 			if overLimit {
 				row.Reason = overLimitReason
-				unmeasured = append(unmeasured, fmt.Errorf("%s: %w", e.Name(), sizeErr))
+				contained = append(contained, fmt.Errorf("%s: %w", e.Name(), sizeErr))
 			} else if sizeErr != nil {
 				row.Reason = "could-not-check unverified tree"
-				errs = append(errs, sizeErr)
+				contained = append(contained, fmt.Errorf("%s: %w", e.Name(), sizeErr))
 			}
 		} else {
 			lease, lockErr := s.lock(e.Name() + "/owner.lock")
 			if lockErr != nil {
 				row.Reason = "live or unavailable execution lease"
 			} else {
+				// A dead desk is recognised before its tree is judged, so an unreadable
+				// tree never delays the start of its grace.
+				alive := ""
+				_, receiptErr := s.receipt(e.Name())
+				if r.State == "running" && receiptErr != nil {
+					before := r
+					var recogniseErr error
+					if r, alive, recogniseErr = s.recognise(r, apply); recogniseErr != nil {
+						alive = "the desk ended, but that could not be recorded: " + recogniseErr.Error()
+						contained = append(contained, fmt.Errorf("%s: %w", e.Name(), recogniseErr))
+					} else if alive == "" && !apply {
+						alive = "the desk ended; an applied sweep records that and starts its handoff grace"
+					}
+					if r != before {
+						old, _ := json.Marshal(before)
+						now, _ := json.Marshal(r)
+						size += int64(len(now) - len(old))
+						rep.Bytes, row.Bytes = rep.Bytes+size-row.Bytes, size
+					}
+				}
+				// Removal opens a directory its owner had closed to itself (mode 0000);
+				// measuring must too, or a task that may be removed stays for ever.
+				if apply && pinErr == nil && errors.Is(sizeErr, fs.ErrPermission) && s.disposable(r, receiptErr == nil) {
+					if openErr := s.openWork(r.ID); openErr != nil {
+						sizeErr = errors.Join(sizeErr, openErr)
+					} else {
+						size, _, sizeErr = s.measure(e.Name())
+						rep.Bytes, row.Bytes = rep.Bytes+size-row.Bytes, size
+						overLimit = errors.Is(sizeErr, deskkit.ErrScanLimit)
+					}
+				}
 				var work int64
 				walkErr := s.pin(seen, r.ID+"/work")
 				if r.State != "resumable" {
@@ -659,44 +714,45 @@ func (s *Store) Sweep(p Policy, apply bool) (rep Report, err error) {
 						walkErr = errors.Join(walkErr, measureErr)
 					}
 				}
-				_, receiptErr := s.receipt(e.Name())
 				// Git data does not hold an acknowledged task: its owner attested the
 				// handoff, so the whole tree goes, clones and worktrees included. An
 				// unacknowledged task's Git data is judged by abandonedBuild.
 				switch {
 				case overLimit && walkErr == nil:
 					row.Reason = overLimitReason
-					unmeasured = append(unmeasured, fmt.Errorf("%s: %w", e.Name(), sizeErr))
+					contained = append(contained, fmt.Errorf("%s: %w", e.Name(), sizeErr))
 				case sizeErr != nil || walkErr != nil:
 					row.Reason = "could-not-check tree"
-					errs = append(errs, errors.Join(sizeErr, walkErr))
+					if alive != "" {
+						row.Reason += "; " + alive
+					}
+					contained = append(contained, fmt.Errorf("%s: %w", e.Name(), errors.Join(sizeErr, walkErr)))
 				case r.State == "resumable":
 					row.Reason = "resumable task"
 				case receiptErr != nil:
-					row.Reason = "pending evidence handoff"
-					build, n, whole, more, buildErr := s.abandonedBuild(r, p, seen)
+					plan, buildErr := s.abandonedBuild(r, p, seen)
+					row.Reason, row.Kept = plan.wait, plan.kept
+					if alive != "" {
+						row.Reason = "unfinished task: " + alive
+					}
+					build := plan.build
 					if errors.Is(buildErr, errNotRealDir) {
 						row.Reason = "workspace is not a real directory; retained"
 					} else if buildErr != nil {
 						row.Reason = "could-not-check abandoned build output"
-						errs = append(errs, buildErr)
+						contained = append(contained, fmt.Errorf("%s: %w", e.Name(), buildErr))
 					} else if len(build) > 0 {
-						candidates = append(candidates, candidate{r: r, observed: r, entry: len(rep.Entries), size: size, work: n, lease: lease, build: build, whole: whole, more: more, seen: seen})
+						candidates = append(candidates, candidate{r: r, observed: r, entry: len(rep.Entries), size: size, work: plan.bytes, lease: lease, build: build, whole: plan.whole, more: plan.more, git: plan.git, seen: seen})
 						rep.Entries = append(rep.Entries, row)
 						continue
 					}
 				default:
 					inactive := r.Reaped
-					if !inactive && r.ChildGroup > 0 {
-						inactive, err = groupEmpty(r.ChildGroup)
-						if err != nil {
-							row.Reason = "could-not-check child group"
-						}
+					if !inactive {
+						inactive, alive = s.ended(r)
 					}
 					if !inactive {
-						if row.Reason == "" {
-							row.Reason = "child inactivity unproved"
-						}
+						row.Reason = "acknowledged, but child inactivity unproved: " + alive
 					} else {
 						observed := r
 						before, _ := json.Marshal(r)
@@ -722,14 +778,21 @@ func (s *Store) Sweep(p Policy, apply bool) (rep Report, err error) {
 			c.lease.Close()
 		}
 	}()
-	// Incomplete accounting grants no reclamation authority, even for earlier
-	// fully observed candidates. Their leases close through the defer above. The one
-	// contained exception is an entry past the depth bound (unmeasured): it is
-	// itself kept and never a candidate, and the bytes it hides only lower the totals
-	// the budget rules read, so the remaining candidates may still be reclaimed.
+	// A stopped sweep and a fault of the scratch root itself grant no reclamation
+	// authority, even for earlier fully observed candidates: their leases close
+	// through the defer above. A failed inspection of one entry (contained) keeps
+	// that entry alone.
+	if err := s.stopped(); err != nil {
+		errs = append(errs, err)
+	}
+	if len(contained) > 0 {
+		if err := s.rootIntact(); err != nil {
+			errs = append(errs, err)
+		}
+	}
 	if len(errs) > 0 {
 		rep.Partial = true
-		return rep, errors.Join(append(errs, unmeasured...)...)
+		return rep, errors.Join(append(errs, contained...)...)
 	}
 	// Oldest retained diagnostics leave first. Successful acknowledged tasks need no
 	// local evidence; failed/recovered records retain exit status, receipt and bounded tail.
@@ -762,6 +825,12 @@ func (s *Store) Sweep(p Policy, apply bool) (rep Report, err error) {
 			if c.whole {
 				row.Action = "reclaim-work"
 				row.Reason = "finished unacknowledged task past its handoff grace; work reclaimed, record and tail kept"
+				if c.r.State == "recovered" {
+					row.Reason = "desk died without finishing and is past its handoff grace; work reclaimed, record and tail kept" + s.unseen()
+				}
+				if len(row.Kept) > 0 {
+					row.Reason += fmt.Sprintf("; %d entries with Git data not proved pushed kept", len(row.Kept))
+				}
 			}
 			if c.more {
 				row.Reason += "; bounded batch, the rest on a later sweep"
@@ -806,6 +875,22 @@ func (s *Store) Sweep(p Policy, apply bool) (rep Report, err error) {
 				errs = append(errs, checkErr)
 			}
 			continue
+		}
+		// A dead desk's proofs are repeated too: a process of it may have appeared only
+		// now, and a person may have come back to its repositories since the plan.
+		if build && c.whole && c.r.State == "recovered" {
+			s.dropHolders()
+			if ok, why := s.unused(c.r); !ok {
+				row.Action, row.Reason = "keep", why
+				continue
+			}
+			if keep := s.judgeGit(c.r, c.git); len(keep) > 0 {
+				row.Action, row.Reason = "keep", "a repository changed since the sweep planned it"
+				for _, name := range sortedNames(keep) {
+					row.Kept = append(row.Kept, keptRow(c.r.ID, name, keep[name]))
+				}
+				continue
+			}
 		}
 		lock, lockErr := s.sweepLock()
 		if lockErr != nil {
@@ -874,10 +959,12 @@ func (s *Store) Sweep(p Policy, apply bool) (rep Report, err error) {
 		// Remove the workspace before retiring its ownership record and receipt.
 		// RemoveAll(task) may otherwise unlink record.json first and fail on a
 		// workspace file, leaving a large tree that no later sweep may authorize.
+		err = s.setAside(c.r.ID, c.git, c.build, c.seen)
 		for _, next := range targets {
-			if err = s.remove(next, c.seen); err != nil {
+			if err != nil {
 				break
 			}
+			err = s.remove(next, c.seen)
 		}
 		if err != nil {
 			var left int64
@@ -903,7 +990,7 @@ func (s *Store) Sweep(p Policy, apply bool) (rep Report, err error) {
 		}
 		rep.Reclaimed += row.Reclaimed
 	}
-	errs = append(errs, unmeasured...)
+	errs = append(errs, contained...)
 	rep.Partial = len(errs) > 0
 	if apply {
 		rep.OverBudget = rep.Bytes+growthWritten-rep.Reclaimed > p.MaxBytes
@@ -958,17 +1045,33 @@ func (s *Store) measure(name string) (int64, bool, error) {
 	return n, git, err
 }
 
+// abandonedPlan is what abandonedBuild lets a sweep take from one unacknowledged task.
+type abandonedPlan struct {
+	build []string // reclaimable work entries, slash paths from the root
+	git   []string // those of build that hold Git data proved to be elsewhere
+	kept  []string // entries kept for their Git data, for the report
+	bytes int64    // size of build
+	whole bool     // every entry is a candidate, not only build output
+	more  bool     // work holds more entries than one sweep examines
+	wait  string   // why nothing, or no more, is reclaimed
+}
+
 // abandonedBuild names the reclaimable work entries of a task that never reached an
-// evidence receipt and can no longer get one. The caller already holds the task's
-// execution lease, so its owner is dead; the child group must be reaped or proved
-// empty. A finished task (failed, or pending a handoff that never came) qualifies
-// once quiet past HandoffGrace, and every entry directly under work/ is a candidate
-// (whole), Git data included: verifier clones and scratch worktrees are disposable,
-// and work that mattered was pushed before the session ended. A task that never
-// finished qualifies at the retention age, and only entries whose name buildOutput
-// accepts and that hold no Git data are candidates. Symlinked entries are skipped.
-// An entry that cannot be inspected fails the whole plan closed. Each entry's
-// identity is pinned in seen before it is measured, and work's identity is
+// evidence receipt. The caller already holds the task's execution lease, so its owner is
+// gone; its processes must be reaped or proved gone (ended). Three rules follow.
+//
+//   - A finished task (failed, or pending a handoff that never came) qualifies once
+//     quiet past HandoffGrace, and every entry directly under work/ is a candidate
+//     (whole), Git data included: verifier clones and scratch worktrees are disposable,
+//     and work that mattered was pushed before the session ended.
+//   - A dead desk (recovered: killed, or unable to record its end) qualifies past the same
+//     grace, counted from its recognition. A crash is no handoff, so an entry that
+//     holds Git data goes only when judgeGit proves everything in it pushed and clean.
+//   - A task whose desk is not proved ended qualifies at the retention age, and only
+//     entries whose name buildOutput accepts and that hold no Git data are candidates.
+//
+// Symlinked entries are skipped. An entry that cannot be inspected keeps the task. Each
+// entry's identity is pinned in seen before it is measured, and work's identity is
 // verified against seen. The record, the receipt and the output tail are never
 // candidates.
 //
@@ -976,91 +1079,299 @@ func (s *Store) measure(name string) (int64, bool, error) {
 // retained candidate state stays within the maintenance budget however wide work is.
 // When work holds more, more is true: this sweep reclaims that bounded batch and a
 // later sweep takes the rest.
-func (s *Store) abandonedBuild(r Record, p Policy, seen pins) ([]string, int64, bool, bool, error) {
+func (s *Store) abandonedBuild(r Record, p Policy, seen pins) (abandonedPlan, error) {
 	last := r.Created
 	if r.Finished.After(last) {
 		last = r.Finished
 	}
-	// A finished task (failed, or pending a handoff that never came) loses its
-	// whole work dir, not only build output, once quiet past the handoff grace. The
-	// grace is its own floor: a zero retention age never skips it. A task that never
-	// finished keeps the build-only rule at the retention age.
-	whole := r.State == "failed" || r.State == "pending"
+	// The grace is its own floor: a zero retention age never skips it.
+	dead := r.State == "recovered"
+	plan := abandonedPlan{whole: r.State == "failed" || r.State == "pending" || dead}
 	age := p.MaxAge
-	if whole {
+	if plan.whole {
 		age = HandoffGrace
 	}
 	if time.Since(last) <= age {
-		return nil, 0, false, false, nil
+		plan.wait = "pending evidence handoff; work kept until " + last.Add(age).UTC().Format(time.RFC3339)
+		if dead {
+			plan.wait = "desk died without finishing; work kept until " + last.Add(age).UTC().Format(time.RFC3339)
+		}
+		return plan, nil
 	}
 	quiet := r.Reaped
-	if !quiet && r.ChildGroup > 0 {
-		empty, err := groupEmpty(r.ChildGroup)
-		quiet = err == nil && empty
+	if !quiet {
+		quiet, plan.wait = s.ended(r)
+		// A task still called running loses build output on the group's word alone.
+		if !quiet && !plan.whole && r.ChildGroup > 0 {
+			empty, err := s.sys.group(r.ChildGroup)
+			quiet = err == nil && empty
+		}
+	} else if dead {
+		quiet, plan.wait = s.unused(r)
 	}
 	if !quiet {
-		return nil, 0, false, false, nil
+		plan.wait = "no evidence handoff, and its processes are not proved gone: " + plan.wait
+		return plan, nil
 	}
+	plan.wait = "no evidence handoff; nothing reclaimable is left, record and tail kept"
 	// os.Root follows a link that stays inside the root: a work that is a link to a
 	// sibling's work must not list, measure or plan the sibling's build output.
 	err := s.realDir(r.ID + "/work")
 	if os.IsNotExist(err) {
-		return nil, 0, false, false, nil
+		return plan, nil
 	}
 	if err == nil {
 		err = s.pin(seen, r.ID+"/work")
 	}
 	if err != nil {
-		return nil, 0, false, false, err
+		return plan, err
 	}
 	f, err := s.root.Open(r.ID + "/work")
 	if err != nil {
-		return nil, 0, false, false, err
+		return plan, err
 	}
 	defer f.Close()
-	var build []string
-	var total int64
+	var repos []string
+	sizes := map[string]int64{}
+	rootRepo := false
 	// work is listed a page at a time and at most limit entries are examined, so
 	// the pins and names this plan retains stay within the maintenance budget. A
 	// wider work dir is reclaimed one bounded batch per sweep.
 	limit, examined := s.inventoryLimit(), 0
+list:
 	for {
 		entries, err := f.ReadDir(limit)
 		for _, e := range entries {
-			if !whole && !buildOutput(e.Name()) || e.Type()&fs.ModeSymlink != 0 {
+			if !plan.whole && !buildOutput(e.Name()) || e.Type()&fs.ModeSymlink != 0 {
 				continue
 			}
 			if examined >= limit {
-				return build, total, whole, true, nil
+				plan.more = true
+				break list
 			}
 			examined++
-			if err := s.pin(seen, r.ID+"/work/"+e.Name()); err != nil {
-				return nil, 0, false, false, err
+			name := r.ID + "/work/" + e.Name()
+			if err := s.pin(seen, name); err != nil {
+				return plan, err
 			}
-			n, git, err := s.measure(r.ID + "/work/" + e.Name())
+			n, git, err := s.measure(name)
 			if err != nil {
-				return nil, 0, false, false, err
+				return plan, err
 			}
-			if git && !whole {
+			if git && !plan.whole {
 				continue
 			}
-			build = append(build, r.ID+"/work/"+e.Name())
-			total += n
+			if git && dead {
+				repos = append(repos, name)
+				sizes[name] = n
+				continue
+			}
+			plan.build = append(plan.build, name)
+			plan.bytes += n
 		}
 		if err == io.EOF || err == nil && len(entries) == 0 {
-			return build, total, whole, false, nil
+			break
 		}
 		if err != nil {
-			return nil, 0, false, false, err
+			return plan, err
 		}
 		if err := s.stopped(); err != nil {
-			return nil, 0, false, false, err
+			return plan, err
+		}
+	}
+	if !dead {
+		return plan, nil
+	}
+	// A work dir that is itself a repository is one unit: its files are that
+	// repository's working tree, whichever batch lists its metadata.
+	if rootRepo, err = s.rootRepo(r.ID + "/work"); err != nil {
+		return plan, err
+	}
+	judged := repos[:0:0]
+	for _, name := range repos {
+		// Its proof was made before an earlier sweep began to remove it (setAside).
+		if strings.HasSuffix(name, removingSuffix) {
+			plan.build = append(plan.build, name)
+			plan.bytes += sizes[name]
+		} else {
+			judged = append(judged, name)
+		}
+	}
+	entries := judged
+	if rootRepo {
+		judged = []string{r.ID + "/work"}
+	}
+	keep := s.judgeGit(r, judged)
+	for _, name := range judged {
+		if why := keep[name]; why != "" {
+			plan.kept = append(plan.kept, keptRow(r.ID, name, why))
+			continue
+		}
+		plan.git = append(plan.git, name)
+		if !rootRepo {
+			plan.build = append(plan.build, name)
+			plan.bytes += sizes[name]
+		}
+	}
+	if rootRepo && len(plan.kept) > 0 {
+		plan.build, plan.git, plan.bytes, plan.more = nil, nil, 0, false
+	} else if rootRepo {
+		for _, name := range entries {
+			plan.build = append(plan.build, name)
+			plan.bytes += sizes[name]
+		}
+	}
+	if len(plan.kept) > 0 {
+		plan.wait = fmt.Sprintf("desk died without finishing; %d entries with Git data not proved pushed kept until a person deals with them", len(plan.kept))
+	}
+	return plan, nil
+}
+
+// removingSuffix marks a work entry whose Git data was proved to be elsewhere and whose
+// removal began.
+const removingSuffix = ".assay-removing"
+
+// setAside renames each proved Git entry of c right before its removal. A removal that is
+// cut short leaves a repository no later sweep could judge; the new name carries the
+// proof. Of a work dir that is itself a repository only its .git is renamed: without it
+// the rest is ordinary work. The pins move with the names, so a file swapped in before
+// the rename still fails its removal.
+func (s *Store) setAside(id string, git, build []string, seen pins) error {
+	for _, name := range git {
+		if name == id+"/work" {
+			name += "/.git"
+		}
+		if strings.HasSuffix(name, removingSuffix) {
+			continue
+		}
+		if err := s.root.Rename(name, name+removingSuffix); err != nil {
+			return err
+		}
+		if st, ok := seen[name]; ok {
+			seen[name+removingSuffix] = st
+		}
+		for i := range build {
+			if build[i] == name {
+				build[i] += removingSuffix
+			}
+		}
+	}
+	return nil
+}
+
+// rootRepo reports that a work dir is itself a repository, plain or bare.
+func (s *Store) rootRepo(work string) (bool, error) {
+	for _, name := range []string{".git", "HEAD"} {
+		if _, err := s.root.Lstat(work + "/" + name); os.IsNotExist(err) {
+			continue
+		} else if err != nil {
+			return false, err
+		}
+		if marked, err := s.gitMarker(work+"/"+name, name); marked || err != nil {
+			return marked, err
+		}
+	}
+	return false, nil
+}
+
+func keptRow(id, name, why string) string {
+	if name == id+"/work" {
+		return "the work dir itself: " + why
+	}
+	return strings.TrimPrefix(name, id+"/work/") + ": " + why
+}
+
+func sortedNames(m map[string]string) []string {
+	names := make([]string, 0, len(m))
+	for name := range m {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
+}
+
+// disposable reports a task whose work this sweep may remove, by the same rules the
+// plan applies, so a directory it closed to its owner may be opened for that.
+func (s *Store) disposable(r Record, acknowledged bool) bool {
+	if r.State == "resumable" || !acknowledged && (r.State == "running" || time.Since(r.Finished) <= HandoffGrace) {
+		return false
+	}
+	if r.Reaped {
+		return true
+	}
+	gone, _ := s.ended(r)
+	return gone
+}
+
+// openWork gives the owner read and search access to every directory of a disposable
+// task's work dir that denies it. Like removal it works through the confined root, follows
+// no link, changes directories only and adds only the owner's bits.
+func (s *Store) openWork(id string) error {
+	if err := s.realDir(id + "/work"); err != nil {
+		return err
+	}
+	return s.openDirs(id+"/work", 0)
+}
+
+func (s *Store) openDirs(name string, depth int) error {
+	if depth > 64 { // the walk that follows stops there too
+		return deskkit.ErrScanDepth
+	}
+	if err := s.stopped(); err != nil {
+		return err
+	}
+	st, err := s.root.Lstat(name)
+	if err != nil || !st.IsDir() {
+		return err
+	}
+	if st.Mode().Perm()&0o500 != 0o500 {
+		if err := s.root.Chmod(name, ownerRWX(st.Mode())); err != nil {
+			return err
+		}
+	}
+	f, err := s.root.Open(name)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	for {
+		page, err := f.ReadDir(1024)
+		for _, e := range page {
+			if e.IsDir() {
+				if err := s.openDirs(name+"/"+e.Name(), depth+1); err != nil {
+					return err
+				}
+			}
+		}
+		if err == io.EOF {
+			return nil
+		}
+		if err != nil {
+			return err
 		}
 	}
 }
 
+// rootIntact proves that the scratch root still answers and that its path still names the
+// directory this handle opened. Without that, a failed inspection may be the root's.
+func (s *Store) rootIntact() error {
+	open, err := s.root.Stat(".")
+	if err != nil {
+		return fmt.Errorf("scratch root: %w", err)
+	}
+	named, err := os.Lstat(s.Path)
+	if err != nil {
+		return fmt.Errorf("scratch root: %w", err)
+	}
+	if !os.SameFile(open, named) {
+		return errors.New("scratch root was replaced during the sweep")
+	}
+	return nil
+}
+
 // HandoffGrace is how long a finished task's work dir waits for its owner's
-// evidence handoff before maintenance reclaims it, whatever the retention age.
+// evidence handoff before maintenance reclaims it, whatever the retention age. For a
+// dead desk it runs from the moment its end was recognised.
 var HandoffGrace = 24 * time.Hour
 
 // RemovalPages bounds how many pages of entries one removal empties from a single

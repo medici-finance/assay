@@ -310,8 +310,8 @@
     {
       "name": "drop per-entry Git check",
       "file": "internal/cellscratch/store.go",
-      "old": "if git && !whole {",
-      "new": "if git && !whole && false {"
+      "old": "if git && !plan.whole {",
+      "new": "if git && !plan.whole && false {"
     },
     {
       "name": "recheck abandoned task whole",
@@ -406,8 +406,8 @@
     {
       "name": "reclaim unfinished work wholesale",
       "file": "internal/cellscratch/store.go",
-      "old": "whole := r.State == \"failed\" || r.State == \"pending\"",
-      "new": "whole := true"
+      "old": "whole: r.State == \"failed\" || r.State == \"pending\" || dead}",
+      "new": "whole: true}"
     },
     {
       "name": "skip handoff grace",
@@ -456,6 +456,192 @@
       "file": "internal/cellscratch/store.go",
       "old": "return withWritableParent(parent, func() error { return parent.Remove(leaf) })",
       "new": "return parent.Remove(leaf)"
+    },
+    {
+      "name": "call an unproved desk ended",
+      "file": "internal/cellscratch/ended.go",
+      "old": "if !ok || !apply {",
+      "new": "if !apply {"
+    },
+    {
+      "name": "record an end in a dry run",
+      "file": "internal/cellscratch/ended.go",
+      "old": "if !ok || !apply {",
+      "new": "if !ok {"
+    },
+    {
+      "name": "start the grace before recognition",
+      "file": "internal/cellscratch/ended.go",
+      "old": "\"recovered\", true, time.Now().UTC().Round(0)",
+      "new": "\"recovered\", true, r.Created"
+    },
+    {
+      "name": "ignore a live supervisor",
+      "file": "internal/cellscratch/ended.go",
+      "old": "case v.Alive():",
+      "new": "case false && v.Alive():"
+    },
+    {
+      "name": "ignore the recorded child start",
+      "file": "internal/cellscratch/ended.go",
+      "old": "start = p.ChildStart",
+      "new": "start = \"\"; _ = p.ChildStart"
+    },
+    {
+      "name": "take a child without a start for a reused pid",
+      "file": "internal/cellscratch/ended.go",
+      "old": "at.After(st.ModTime().Add(time.Minute))",
+      "new": "!at.IsZero()"
+    },
+    {
+      "name": "ignore a process that carries the task id",
+      "file": "internal/cellscratch/ended.go",
+      "old": "len(pids) > 0 {",
+      "new": "false && len(pids) > 0 {"
+    },
+    {
+      "name": "ignore a hidden leftover",
+      "file": "internal/cellscratch/ended.go",
+      "old": "for _, stray := range use.Strays {",
+      "new": "for _, stray := range use.Strays[:0] {"
+    },
+    {
+      "name": "ignore a restart of the machine",
+      "file": "internal/cellscratch/ended.go",
+      "old": "boot != p.Boot {",
+      "new": "false && boot != p.Boot {"
+    },
+    {
+      "name": "take another system's boot for a restart",
+      "file": "internal/cellscratch/ended.go",
+      "old": "kind != strings.Split(p.PIDSpace, \" \")[0]",
+      "new": "false && kind != \"\""
+    },
+    {
+      "name": "take unpushed Git data of a dead desk",
+      "file": "internal/cellscratch/store.go",
+      "old": "if why := keep[name]; why != \"\" {",
+      "new": "if why := keep[name]; false {"
+    },
+    {
+      "name": "skip the Git proof at removal",
+      "file": "internal/cellscratch/store.go",
+      "old": "if keep := s.judgeGit(c.r, c.git); len(keep) > 0 {",
+      "new": "if keep := map[string]string{}; len(keep) > 0 {"
+    },
+    {
+      "name": "skip the process check at removal",
+      "file": "internal/cellscratch/store.go",
+      "old": "if ok, why := s.unused(c.r); !ok {",
+      "new": "if ok, why := s.unused(c.r); !ok && false {"
+    },
+    {
+      "name": "split a repository that is the work dir",
+      "file": "internal/cellscratch/store.go",
+      "old": "if rootRepo, err = s.rootRepo(r.ID + \"/work\"); err != nil {",
+      "new": "if err = error(nil); err != nil {"
+    },
+    {
+      "name": "lose the proof of a half-removed repository",
+      "file": "internal/cellscratch/store.go",
+      "old": "if strings.HasSuffix(name, removingSuffix) {\n\t\t\tplan.build",
+      "new": "if false {\n\t\t\tplan.build"
+    },
+    {
+      "name": "let one bad entry stop the sweep",
+      "file": "internal/cellscratch/store.go",
+      "old": "if err := s.rootIntact(); err != nil {",
+      "new": "if err := errors.Join(contained...); err != nil {"
+    },
+    {
+      "name": "trust a replaced scratch root",
+      "file": "internal/cellscratch/store.go",
+      "old": "if !os.SameFile(open, named) {",
+      "new": "if false {"
+    },
+    {
+      "name": "open directories of a task inside its wait",
+      "file": "internal/cellscratch/store.go",
+      "old": "errors.Is(sizeErr, fs.ErrPermission) && s.disposable(r, receiptErr == nil)",
+      "new": "errors.Is(sizeErr, fs.ErrPermission)"
+    },
+    {
+      "name": "never open an unreadable directory",
+      "file": "internal/cellscratch/store.go",
+      "old": "if st.Mode().Perm()&0o500 != 0o500 {",
+      "new": "if false {"
+    },
+    {
+      "name": "accept uncommitted files",
+      "file": "internal/cellscratch/gitproof.go",
+      "old": "if len(status) > 0 {",
+      "new": "if false {"
+    },
+    {
+      "name": "accept a stash",
+      "file": "internal/cellscratch/gitproof.go",
+      "old": "case name == \"refs/stash\":\n\t\t\treturn nil, keepf(\"it has a stash\")",
+      "new": "case name == \"refs/stash\":"
+    },
+    {
+      "name": "count a local remote as pushed",
+      "file": "internal/cellscratch/gitproof.go",
+      "old": "if !onServer(u) {",
+      "new": "if false {"
+    },
+    {
+      "name": "count a fetch from a local path as pushed",
+      "file": "internal/cellscratch/gitproof.go",
+      "old": "i >= 0 && onServer(rest[i+len(\" of \"):])",
+      "new": "i >= 0"
+    },
+    {
+      "name": "ignore the reflog",
+      "file": "internal/cellscratch/gitproof.go",
+      "old": "if !arrived && strings.Trim(f[1], \"0\") != \"\" {",
+      "new": "if false {"
+    },
+    {
+      "name": "ignore tags without a reflog",
+      "file": "internal/cellscratch/gitproof.go",
+      "old": "strings.HasPrefix(name, \"refs/tags/\") && complete:",
+      "new": "strings.HasPrefix(name, \"refs/tags/\"):"
+    },
+    {
+      "name": "judge a repository that names a filter",
+      "file": "internal/cellscratch/gitproof.go",
+      "old": "case strings.HasPrefix(section, \"filter.\"):",
+      "new": "case false:"
+    },
+    {
+      "name": "trust index marks",
+      "file": "internal/cellscratch/gitproof.go",
+      "old": "case mark != \"H\":",
+      "new": "case false:"
+    },
+    {
+      "name": "take a repository from under its user",
+      "file": "internal/cellscratch/gitproof.go",
+      "old": "keep[use.by] != \"\" && keep[e] == \"\"",
+      "new": "false"
+    },
+    {
+      "name": "take a repository an outside worktree uses",
+      "file": "internal/cellscratch/gitproof.go",
+      "old": "return keepf(\"a linked worktree outside this task still uses it\")",
+      "new": "return nil"
+    },
+    {
+      "name": "recognise nothing at start",
+      "file": "cmd/cellctl/scratch_maintain.go",
+      "old": "\t\t_, _ = c.recogniseEndedDesks(ctx, role, log)\n\t\tfor {",
+      "new": "\t\tfor {"
+    },
+    {
+      "name": "leave the task running after the restart check",
+      "file": "cmd/cellctl/reconcile.go",
+      "old": "ended, err := c.recogniseEndedDesks(context.Background(), \"reconcile\", nil)",
+      "new": "ended, err := []string(nil), error(nil)"
     }
   ]
 }
