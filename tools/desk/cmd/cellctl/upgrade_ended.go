@@ -64,8 +64,16 @@ func (u *upgrade) tellEnded() {
 	if u.toldEnded = append(u.toldEnded, roles...); len(roles) == 1 {
 		say("%s ended by itself; I clear what it left behind. Its worktrees and branches stay.", roles[0])
 	} else if len(roles) > 1 {
-		say("%s ended by themselves; I clear what they left behind. Their worktrees and branches stay.", strings.Join(roles, " and "))
+		say("%s ended by themselves; I clear what they left behind. Their worktrees and branches stay.", listed(roles))
 	}
+}
+
+func listed(names []string) string {
+	last := len(names) - 1
+	if last < 1 {
+		return strings.Join(names, "")
+	}
+	return strings.Join(names[:last], ", ") + " and " + names[last]
 }
 
 // clearEnded clears what they left behind. The person said yes before.
@@ -99,7 +107,7 @@ func (u *upgrade) clearEnded() error {
 		}
 	}
 	if err != nil {
-		return plainf("What %s left behind could not be cleared: %v. Type `cellctl upgrade` again.", strings.Join(u.ended, " and "), err)
+		return plainf("What %s left behind could not be cleared: %v. Type `cellctl upgrade` again.", listed(u.ended), err)
 	}
 	return nil
 }

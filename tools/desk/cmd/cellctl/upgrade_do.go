@@ -750,6 +750,9 @@ func (u *upgrade) up(bin, want string) error {
 	}
 	if failed != nil {
 		msg := "These desks did not start; the others run:"
+		if len(failed) == len(u.c.upRoles(false)) {
+			msg = "No desk started:"
+		}
 		for _, f := range failed {
 			msg += "\n  " + f[1]
 		}

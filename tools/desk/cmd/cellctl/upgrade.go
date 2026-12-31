@@ -389,7 +389,7 @@ func (u *upgrade) run() error {
 	if want == "" && u.installed == u.st.To && len(u.settings) == 0 && u.roster == "" && !u.agreed {
 		say("Assay %s is already here, in the tools and in the pins. There is nothing to upgrade.", u.st.To)
 		if len(u.ended) > 0 {
-			say("%s ended without `cellctl down`. This clears what is left of that, with a line that it prints: cellctl up %s --plan", strings.Join(u.ended, " and "), u.c.Name)
+			say("%s ended without `cellctl down`. This clears what is left of that, with a line that it prints: cellctl up %s --plan", listed(u.ended), u.c.Name)
 		} else if !u.running() {
 			say("The desks of this cell are closed. To start them: cellctl up %s", u.c.Name)
 		}
