@@ -19,7 +19,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -38,7 +40,8 @@ func (r forgeReq) String() string { return r.Method + " " + r.Path }
 // `FAKEGH_PR_STATE=MERGED` still reads the same.
 type forgeRecorder struct {
 	srv      *httptest.Server
-	requests []forgeReq
+	mu       sync.Mutex // guards requests: the verb sends independent reads together
+	requests []forgeReq // through asked and forgetRequests only: a refused verb can leave a read in flight
 
 	// comments is what ListComments serves (the --workpad path). Each entry is one comment
 	// node: id, databaseId, body, isMinimized, author login.
@@ -54,6 +57,8 @@ func newForgeRecorder(t *testing.T) *forgeRecorder {
 	t.Helper()
 	f := &forgeRecorder{}
 	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
 		body := new(strings.Builder)
 		if r.Body != nil {
 			b := make([]byte, 1<<16)
@@ -151,12 +156,25 @@ func env(k, def string) string {
 	return def
 }
 
+// asked returns every request so far.
+func (f *forgeRecorder) asked() []forgeReq {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.requests)
+}
+
+func (f *forgeRecorder) forgetRequests() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.requests = nil
+}
+
 // writes returns every state-changing request the verb made. It is the successor to the argv
 // recorder's `ghCalls` filter and is BROADER: it catches any non-GET request at all, including
 // ones no argv fragment was ever written for.
 func (f *forgeRecorder) writes() []forgeReq {
 	var out []forgeReq
-	for _, r := range f.requests {
+	for _, r := range f.asked() {
 		if r.Method == http.MethodGet {
 			continue
 		}

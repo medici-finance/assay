@@ -310,6 +310,11 @@ func cmdReviewRequest(args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	// The ruling and the item do not need each other (ahead.go).
+	askRuling(c.rulings)
+	if len(asked) > 0 {
+		ask(c.repo, askedFor{op: opItem, n: n, kind: c.kind})
+	}
 	g, err := gateFor(&c)
 	if err != nil {
 		return err
@@ -545,6 +550,7 @@ func verifyLane(r *closeReq, it item) (string, dispositionRead, error) {
 			return "", disp, err
 		}
 		resolved = &tr
+		askMergedTarget(tr)
 		refItem, err := fetchItem(tr.repo, tr.number, tr.kind)
 		if err != nil {
 			return "", disp, err
