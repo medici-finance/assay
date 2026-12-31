@@ -94,20 +94,32 @@
     {
       "name": "batch: an issue that the shared read lost is not read alone",
       "file": "cmd/deskinbox/issuereads.go",
-      "old": "\tif r.spent != nil {",
-      "new": "\tif r.spent = err; r.spent != nil {"
+      "old": "\treturn deskkit.ItemRead{}, spent, spent != nil",
+      "new": "\treturn deskkit.ItemRead{}, spent, true"
     },
     {
       "name": "batch: a used-up limit is asked again for each issue",
       "file": "cmd/deskinbox/issuereads.go",
-      "old": "\tif deskkit.ForgeLimitSpent(err) {\n\t\tr.spent = err\n\t}\n\tif r.spent",
-      "new": "\tif r.spent"
+      "old": "\t\tnote(&r.noQuery, err)\n\t\tif part",
+      "new": "\t\tif part"
+    },
+    {
+      "name": "batch: a used-up limit of queries ends the plain reads of the issues",
+      "file": "cmd/deskinbox/issuereads.go",
+      "old": "\t\tspent = r.noIssue",
+      "new": "\t\tspent = cmp.Or(r.noIssue, r.noQuery)"
     },
     {
       "name": "batch: one failed own read ends the own reads of the rest",
       "file": "cmd/deskinbox/issuereads.go",
-      "old": "\tif deskkit.ForgeLimitSpent(err) {\n\t\tr.spent = err\n\t}\n}",
-      "new": "\tif err != nil {\n\t\tr.spent = err\n\t}\n}"
+      "old": "\tif deskkit.ForgeLimitSpent(err) {\n\t\t*spent = err",
+      "new": "\tif err != nil {\n\t\t*spent = err"
+    },
+    {
+      "name": "batch: a body that was read again keeps the older edit time",
+      "file": "cmd/deskinbox/issuereads.go",
+      "old": "\t\t\tdelete(r.items, n)",
+      "new": "\t\t\t_ = n"
     },
     {
       "name": "batch: lost issues are not asked for in smaller queries",

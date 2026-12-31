@@ -28,7 +28,10 @@ type issueReads struct {
 	repo  deskkit.ForgeRepo
 	err   error // why the repository has no forge
 	items map[int]deskkit.ItemRead
-	spent error // says that the forge's limit is used up: no own read is tried any more
+
+	// GitHub has one limit for queries and another for the plain read of an issue. Each of these says
+	// that its limit is used up: no more own reads of that kind are tried.
+	noQuery, noIssue error
 
 	branch string
 	files  map[deskkit.ReadFileInput]*deskkit.FileContent
@@ -72,7 +75,7 @@ func readRepoAhead(repo string, numbers []int, observers ...deskkit.RequestObser
 }
 
 // readThreads reads the numbered issues in shared queries. Those that it could not get whole say
-// why, and held has them read alone.
+// why, and held has them read alone when they are judged.
 func readThreads(f deskkit.Forge, repo deskkit.ForgeRepo, numbers []int) map[int]deskkit.ItemRead {
 	const kind = deskkit.ItemIssueThread
 	items := deskkit.ReadManyItems(f, repo, kind, numbers, deskkit.BatchSize(kind))
@@ -105,31 +108,31 @@ func readThreads(f deskkit.Forge, repo deskkit.ForgeRepo, numbers []int) map[int
 // held gives one part of an issue as it was read ahead. It says false when the caller is to read
 // the part now: it was not read ahead, or the shared read lost it.
 func (r *issueReads) held(repo deskkit.ForgeRepo, n int, part deskkit.ItemKind) (deskkit.ItemRead, error, bool) {
-	read, ok := r.items[n]
-	if !ok || repo != r.repo {
+	if repo != r.repo {
 		return deskkit.ItemRead{}, nil, false
 	}
-	err := cmp.Or(read.Err, read.Failed[part])
-	if err == nil {
-		return read, nil, true
+	if read, ok := r.items[n]; ok {
+		err := cmp.Or(read.Err, read.Failed[part])
+		if err == nil {
+			return read, nil, true
+		}
+		note(&r.noQuery, err)
+		if part == deskkit.ItemIssue {
+			// The edit history proves a body only when it is read after the body.
+			delete(r.items, n)
+		}
 	}
-	if deskkit.ForgeLimitSpent(err) {
-		r.spent = err
-	}
-	if r.spent != nil {
-		return deskkit.ItemRead{}, r.spent, true
-	}
+	spent := r.noQuery
 	if part == deskkit.ItemIssue {
-		// The edit history proves a body only when it is read after the body.
-		delete(r.items, n)
+		spent = r.noIssue
 	}
-	return deskkit.ItemRead{}, nil, false
+	return deskkit.ItemRead{}, spent, spent != nil
 }
 
-// own notes that an own read found the limit used up. Any other failure is about that read alone.
-func (r *issueReads) own(err error) {
+// note keeps err when it says that the limit is used up. Any other failure is about its own read alone.
+func note(spent *error, err error) {
 	if deskkit.ForgeLimitSpent(err) {
-		r.spent = err
+		*spent = err
 	}
 }
 
@@ -140,7 +143,7 @@ func (r *issueReads) GetIssueTyped(repo deskkit.ForgeRepo, n int, kind deskkit.T
 		}
 	}
 	iss, err := r.Forge.GetIssueTyped(repo, n, kind)
-	r.own(err)
+	note(&r.noIssue, err)
 	return iss, err
 }
 
@@ -151,7 +154,7 @@ func (r *issueReads) IssueTrustEvents(repo deskkit.ForgeRepo, n int) (*deskkit.T
 		return read.Trust, err
 	}
 	trust, err := r.Forge.IssueTrustEvents(repo, n)
-	r.own(err)
+	note(&r.noQuery, err)
 	return trust, err
 }
 
@@ -162,7 +165,7 @@ func (r *issueReads) ListCommentsTyped(repo deskkit.ForgeRepo, n int, kind deskk
 		}
 	}
 	cs, err := r.Forge.ListCommentsTyped(repo, n, kind)
-	r.own(err)
+	note(&r.noQuery, err)
 	return cs, err
 }
 

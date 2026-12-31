@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -208,7 +209,87 @@ func TestChangesOneLostIssueIsNotTheRest(t *testing.T) {
 	}
 }
 
-// With the limit used up, every issue is named as unchecked, and none costs another request.
+// A body that is edited while the queue is read is not offered as its author's words: when an issue
+// is read again after the shared answer, so is the time of its last edit.
+func TestChangesNeverOffersABodyThatWasEditedMeanwhile(t *testing.T) {
+	for name, change := range map[string]func(row hubObj){
+		"the author is not named":   func(row hubObj) { row["author"] = nil },
+		"the labels go on":          func(row hubObj) { row["labels"].(hubObj)["pageInfo"].(hubObj)["hasNextPage"] = true },
+		"the labels are lost":       func(row hubObj) { row["labels"] = nil },
+		"the edit time is left out": func(row hubObj) { delete(row, "lastEditedAt") },
+		"the thread is lost":        func(row hubObj) { row["comments"] = nil },
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, r, repo := small(t)
+			h.after = func(shared bool, _ string, env hubObj) {
+				if !shared {
+					return
+				}
+				rows, slots := sharedSlots(env)
+				for _, a := range slots {
+					if row := rows[a].(hubObj); row["number"] == float64(5) {
+						change(row)
+					}
+				}
+				r.issues[5].body, r.issues[5].edited = strings.Replace(forkBody, "Today", "EDITED", 1), hubStamp
+			}
+			got, _, code := changes(t, repo)
+			for _, e := range got.Events {
+				if strings.Contains(fmt.Sprint(*e.Action), "EDITED") {
+					t.Errorf("offered: %+v", *e.Action)
+				}
+			}
+			if code != 0 || len(got.Events) < 11 || len(got.CouldNotCheck) != 0 {
+				t.Errorf("exit %d, %d events, unchecked %v", code, len(got.Events), got.CouldNotCheck)
+			}
+		})
+	}
+}
+
+// Where GitHub takes no query, `changes` marks what the reads of each issue alone mark, in the same words, and
+// costs hardly more than they do.
+func TestChangesWithoutQueriesIsLikeOneByOne(t *testing.T) {
+	for name, tc := range map[string]struct {
+		status int
+		body   string
+		most   int // requests; the 80 issues and 78 edit times are 158
+	}{
+		"its limit is used up":      {403, `{"message":"API rate limit exceeded for installation"}`, 90},
+		"its limit, in the answer":  {200, `{"errors":[{"type":"RATE_LIMITED","message":"API rate limit exceeded"}]}`, 90},
+		"the credential is refused": {401, `{"message":"Bad credentials"}`, 165},
+		"it is down":                {502, "bad gateway", 200},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, r, repo := small(t)
+			for n := 13; n <= 80; n++ {
+				is := *r.issues[1]
+				is.number = n
+				h.add(repo, is)
+			}
+			r.issues[5].by = hubPasser
+			r.issues[6].by, r.issues[6].labels = hubActions, []string{"verify-gate", "needs-decision"}
+			h.before = func(what string) (int, string) {
+				if strings.HasPrefix(what, "issues") || strings.HasPrefix(what, "list") && !strings.Contains(what, "by label") {
+					return 0, ""
+				}
+				return tc.status, tc.body
+			}
+			got, _, _ := changes(t, repo, "--consumer", "a")
+			sent := h.sent()
+			oneByOne(t)
+			want, _, _ := changes(t, repo, "--consumer", "b")
+			sameJSON(t, "the batch", got, want)
+			if len(want.CouldNotCheck) != 78 {
+				t.Errorf("%d unchecked", len(want.CouldNotCheck))
+			}
+			if len(sent) > tc.most {
+				t.Errorf("%d requests", len(sent))
+			}
+		})
+	}
+}
+
+// With every limit used up, each issue is named as unchecked, and none costs another request.
 func TestChangesStopsAtTheLimit(t *testing.T) {
 	h, _, repo := small(t)
 	h.before = func(what string) (int, string) {
@@ -218,7 +299,7 @@ func TestChangesStopsAtTheLimit(t *testing.T) {
 		return 0, ""
 	}
 	got, _, code := changes(t, repo)
-	if sent := h.sent(); code != 0 || len(got.Events) != 0 || len(got.CouldNotCheck) != 12 || len(sent) != 2 {
+	if sent := h.sent(); code != 0 || len(got.Events) != 0 || len(got.CouldNotCheck) != 12 || len(sent) != 3 {
 		t.Errorf("exit %d, %d events, %d unchecked, %v", code, len(got.Events), len(got.CouldNotCheck), sent)
 	}
 }
@@ -485,8 +566,8 @@ func lose(from int, part ...any) func(hubObj) {
 // However many issues the shared query does not give, those whose own reads work are judged: the
 // answer is that of the reads of each issue alone, on this poll and on the next.
 func TestChangesReadsEveryLostIssueAlone(t *testing.T) {
-	const repo = "example-org/tracker"
 	for name, tc := range map[string]struct {
+		repo   string
 		change func(hubObj)
 		before func(string) (int, string)
 		most   int
@@ -505,8 +586,14 @@ func TestChangesReadsEveryLostIssueAlone(t *testing.T) {
 		"the shared query gets no answer": {before: func(what string) (int, string) {
 			return map[bool]int{true: 502}[strings.HasPrefix(what, "shared")], "bad gateway"
 		}, most: 400},
+		// The name of a repository is in the text of every error about it.
+		"every issue, and the name reads like a limit": {repo: "example-org/rate-limiter", change: lose(0), most: 250},
+		"no answer, and the name reads like a limit": {repo: "example-org/rate_limit", before: func(what string) (int, string) {
+			return map[bool]int{true: 502}[strings.HasPrefix(what, "shared")], "bad gateway"
+		}, most: 400},
 	} {
 		t.Run(name, func(t *testing.T) {
+			repo := cmp.Or(tc.repo, "example-org/tracker")
 			h := newFakeHub(t, repo)
 			for n := 1; n <= 80; n++ {
 				h.add(repo, hubIssue{number: n, title: fmt.Sprint("issue ", n), by: hubWorker, body: forkBody, labels: []string{"needs-decision"}, comments: []hubComment{{by: hubWorker, body: "CI refreshed."}}})
