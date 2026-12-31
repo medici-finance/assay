@@ -30,14 +30,9 @@ import (
 // savedRefs holds one ref per saved commit, named after the commit.
 const savedRefs = "refs/assay/saved-worktrees/"
 
-// commitsNotSaved is why a prune did not run. It is no failure of git's prune: a sweep reports
-// it and goes on.
-type commitsNotSaved struct{ cause error }
-
-func (e *commitsNotSaved) Error() string {
-	return "no missing worktree is pruned, because a commit that is on no branch, tag or remote could be lost: " + e.cause.Error()
-}
-func (e *commitsNotSaved) Unwrap() error { return e.cause }
+// errNotSaved is why a prune did not run. It is no failure of git's prune: a sweep reports it
+// and goes on.
+var errNotSaved = errors.New("no missing worktree is pruned, because a commit that is on no branch, tag or remote could be lost")
 
 // pruneRegistrations is the repo-wide `git worktree prune`, with the commits saved first. It
 // returns how many entries were dropped and which commits were saved, or would be in a dry run.
@@ -80,7 +75,7 @@ func saveCommits(dir string, admins []string, dryRun bool) ([]string, error) {
 			heads = append(heads, head)
 			asked[head] = true
 		} else if err != nil && !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR) {
-			return nil, &commitsNotSaved{err}
+			return nil, fmt.Errorf("%w: %w", errNotSaved, err)
 		}
 	}
 	if len(heads) == 0 {
@@ -92,7 +87,7 @@ func saveCommits(dir string, admins []string, dryRun bool) ([]string, error) {
 	loose, err := runGitStdin(dir, heads, "rev-list", "--ignore-missing", "--stdin",
 		"--not", "--branches", "--tags", "--remotes", "--glob="+savedRefs+"*")
 	if err != nil {
-		return nil, &commitsNotSaved{err}
+		return nil, fmt.Errorf("%w: %w", errNotSaved, err)
 	}
 	var saved, updates []string
 	for sha := range strings.FieldsSeq(loose) {
@@ -105,7 +100,7 @@ func saveCommits(dir string, admins []string, dryRun bool) ([]string, error) {
 		return saved, nil
 	}
 	if _, err := runGitStdin(dir, updates, "update-ref", "--stdin"); err != nil {
-		return nil, &commitsNotSaved{err}
+		return nil, fmt.Errorf("%w: %w", errNotSaved, err)
 	}
 	return saved, nil
 }

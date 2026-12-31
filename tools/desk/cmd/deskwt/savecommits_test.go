@@ -320,7 +320,7 @@ func TestPruneIsSkippedWhenCommitsCannotBeSaved(t *testing.T) {
 			out := pruneOK(t, args...)
 			assertExists(t, admin(target))
 			assertExists(t, filepath.Join(admin(locked), "locked"))
-			for _, want := range []string{"no missing worktree is pruned", "pruned 0 bookkeeping", "the locks of 1 worktrees without a .git file stay", "locks-reclaimed 1"} {
+			for _, want := range []string{"no missing worktree is pruned", "pruned 0 bookkeeping", "the locks of 1 broken worktrees stay", "locks-reclaimed 1"} {
 				if !strings.Contains(out, want) {
 					t.Fatalf("no %q:\n%s", want, out)
 				}

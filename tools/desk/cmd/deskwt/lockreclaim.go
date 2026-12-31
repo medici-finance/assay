@@ -53,7 +53,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -301,7 +300,7 @@ func (g *pathGuard) lockFileMtimes() map[string]time.Time {
 // that are genuinely gone are counted, so the reported count can never overstate what
 // happened (git reporting success is not the same as the lock being gone).
 func reclaimStaleLocks(guard *pathGuard, dir, cwd string, ttl time.Duration) ([]reclaimEntry, []string, error) {
-	return reclaimStaleLocksMode(guard, dir, cwd, ttl, false, nil, nil)
+	return reclaimStaleLocksMode(guard, dir, cwd, ttl, false, nil)
 }
 
 // reclaimStaleLocksMode is reclaimStaleLocks with a REPORT-ONLY arm. With dryRun set it
@@ -323,10 +322,7 @@ func reclaimStaleLocks(guard *pathGuard, dir, cwd string, ttl time.Duration) ([]
 // cannot be read or resolved, and an unlock here would feed exactly those to the
 // post-reclaim bookkeeping prune, which drops what that gate held. The exclusion is keyed
 // by the same resolved paths the lock map carries.
-//
-// save gives a name to the commits of broken worktrees (no .git) while their locks still hold
-// off a prune. When it fails, those locks stay.
-func reclaimStaleLocksMode(guard *pathGuard, dir, cwd string, ttl time.Duration, dryRun bool, except map[string]bool, save func(broken []string) error) ([]reclaimEntry, []string, error) {
+func reclaimStaleLocksMode(guard *pathGuard, dir, cwd string, ttl time.Duration, dryRun bool, except map[string]bool) ([]reclaimEntry, []string, error) {
 	locked, err := guard.lockedWorktrees(dir)
 	if err != nil {
 		return nil, nil, err
@@ -375,36 +371,22 @@ func reclaimStaleLocksMode(guard *pathGuard, dir, cwd string, ttl time.Duration,
 			}
 			continue
 		}
+		if dryRun {
+			candidates = append(candidates, reclaimEntry{path: rt, reason: reason, why: v.why + " [dry-run: not unlocked]"})
+			continue
+		}
+		if _, uerr := runGit(dir, "worktree", "unlock", rt); uerr != nil {
+			warns = append(warns, "could not unlock "+rt+" ("+v.why+"): "+uerr.Error())
+			continue
+		}
 		candidates = append(candidates, reclaimEntry{path: rt, reason: reason, why: v.why})
 	}
 	warns = append(warns, noBeaconWarning(noBeacon)...)
-	if save != nil {
-		var broken []string
-		for _, c := range candidates {
-			if _, err := os.Lstat(filepath.Join(c.path, ".git")); err != nil {
-				broken = append(broken, c.path)
-			}
-		}
-		if err := save(broken); err != nil {
-			warns = append(warns, fmt.Sprintf("the locks of %d worktrees without a .git file stay: %v", len(broken), err))
-			candidates = slices.DeleteFunc(candidates, func(c reclaimEntry) bool { return slices.Contains(broken, c.path) })
-		}
-	}
-	if dryRun {
-		for i := range candidates {
-			candidates[i].why += " [dry-run: not unlocked]"
-		}
-		return candidates, warns, nil
-	}
-	candidates = slices.DeleteFunc(candidates, func(c reclaimEntry) bool {
-		_, err := runGit(dir, "worktree", "unlock", c.path)
-		if err != nil {
-			warns = append(warns, "could not unlock "+c.path+" ("+c.why+"): "+err.Error())
-		}
-		return err != nil
-	})
 	if len(candidates) == 0 {
 		return nil, warns, nil
+	}
+	if dryRun {
+		return candidates, warns, nil
 	}
 
 	after, aerr := guard.lockedWorktrees(dir)

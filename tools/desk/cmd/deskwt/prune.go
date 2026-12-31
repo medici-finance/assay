@@ -855,9 +855,8 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 		n, commits, err := pruneRegistrations(guard, dir, nil, opts.dryRun)
 		saved = append(saved, commits...)
 		res.bookkept += n
-		var skipped *commitsNotSaved
-		if errors.As(err, &skipped) {
-			res.warns = append(res.warns, skipped.Error())
+		if errors.Is(err, errNotSaved) {
+			res.warns = append(res.warns, err.Error())
 			return nil
 		}
 		return err
@@ -938,21 +937,25 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 		if except == nil {
 			except = map[string]bool{}
 		}
+		var broken, entries []string
 		for rt := range locked {
 			// With no readable registry, any lock may belong to a pending review.
 			if adminsErr != nil || admins[rt] == "" || hasReviewReceipt(admins[rt]) {
 				except[rt] = true
+			} else if _, err := os.Lstat(filepath.Join(rt, ".git")); err != nil && !except[rt] {
+				broken, entries = append(broken, rt), append(entries, admins[rt])
 			}
 		}
-		reclaimed, warns, rerr := reclaimStaleLocksMode(guard, dir, cwd, opts.lockTTL, opts.dryRun, except, func(broken []string) error {
-			dirs := make([]string, len(broken))
-			for i, rt := range broken {
-				dirs[i] = admins[rt]
+		// The commits behind these locks are saved while the locks still hold, or the locks stay.
+		commits, sErr := saveCommits(dir, entries, opts.dryRun)
+		saved = append(saved, commits...)
+		if sErr != nil {
+			res.warns = append(res.warns, fmt.Sprintf("the locks of %d broken worktrees stay: %v", len(broken), sErr))
+			for _, rt := range broken {
+				except[rt] = true
 			}
-			commits, err := saveCommits(dir, dirs, opts.dryRun)
-			saved = append(saved, commits...)
-			return err
-		})
+		}
+		reclaimed, warns, rerr := reclaimStaleLocksMode(guard, dir, cwd, opts.lockTTL, opts.dryRun, except)
 		res.reclaimed = reclaimed
 		res.warns = append(res.warns, warns...)
 		if rerr != nil {
