@@ -5,10 +5,6 @@ package github
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
-	"net/url"
-	"strconv"
 
 	"github.com/medici-finance/assay/forgeread"
 	"github.com/medici-finance/assay/forgeread/adapters"
@@ -56,33 +52,12 @@ type wireIssue struct {
 func (a *Adapter) OpenIssues(ctx context.Context, repo string) ([]forgeread.Issue, error) {
 	out := []forgeread.Issue{}
 	for page := 1; page <= MaxPages; page++ {
-		q := url.Values{}
-		q.Set("state", "open")
-		q.Set("per_page", strconv.Itoa(PerPage))
-		q.Set("page", strconv.Itoa(page))
-		pg, err := a.access.GetPage(ctx, repo, "issues", q)
+		pg, err := a.OpenIssuesPage(ctx, repo, "", page)
 		if err != nil {
 			return nil, err
 		}
-		var chunk []wireIssue
-		if err := json.Unmarshal(pg.Body, &chunk); err != nil {
-			return nil, fmt.Errorf("could-not-check: cannot parse the open-issue page %d of %s: %w", page, repo, err)
-		}
-		for _, is := range chunk {
-			if is.PullRequest != nil || (a.skip != nil && a.skip(is.Title, is.User.Login)) {
-				continue
-			}
-			labels := make([]string, 0, len(is.Labels))
-			for _, l := range is.Labels {
-				labels = append(labels, l.Name)
-			}
-			out = append(out, forgeread.Issue{
-				Number: is.Number, Title: is.Title, State: "open",
-				AuthorLogin: is.User.Login, AuthorID: is.User.ID,
-				Labels: labels, CreatedAt: is.CreatedAt, UpdatedAt: is.UpdatedAt, URL: is.HTMLURL,
-			})
-		}
-		if len(chunk) < PerPage && !pg.More {
+		out = append(out, pg.Issues...)
+		if !pg.More {
 			return out, nil
 		}
 	}
