@@ -99,6 +99,8 @@ func TestTheSameHoldIsAskedOnce(t *testing.T) {
 	let()
 	build("the same ones", many, six...)
 	build("one of them, which had been let go on without a word about it", "held human "+touches+six[5]+fixture, six[5])
+	let()
+	build("more than are named, and one of them is known", many, six...)
 
 	// The person who is held for one file hears of all others too, also of those that would have held nothing.
 	text = "---\nfiles: [a]\n---\n"
