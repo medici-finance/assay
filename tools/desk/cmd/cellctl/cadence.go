@@ -348,6 +348,11 @@ func cmdCadence(cell string, args []string) {
 // established that the prior harness and all its children have stopped — the operator's word on
 // the CLI, or the reconcile preflight's pid-and-start-time evidence.
 func (c *Cell) clearCadence(role string, recover bool) error {
+	return c.clearRecord(role, recover, true)
+}
+
+// clearRecord removes the unfinished checkpoint of a role (recover), its STOP file (stop), or both.
+func (c *Cell) clearRecord(role string, recover, stop bool) error {
 	dir := c.cadenceDir(role)
 	lease, err := cellcadence.Acquire(dir)
 	if err != nil {
@@ -358,6 +363,9 @@ func (c *Cell) clearCadence(role string, recover bool) error {
 		if err := os.Remove(filepath.Join(dir, "checkpoint.json")); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return fmt.Errorf("cadence recover: %w", err)
 		}
+	}
+	if !stop {
+		return nil
 	}
 	if err := os.Remove(filepath.Join(dir, "STOP")); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("cadence resume: %w", err)

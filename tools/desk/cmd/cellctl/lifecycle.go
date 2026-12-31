@@ -533,6 +533,9 @@ func (l *interimLifecycle) Idle(role string) idleReading {
 // own tool calls are included) other than the harness child itself and the long-lived helpers
 // its receipt recorded at launch. A helper started after launch reads as busy: the safe side.
 func (l *interimLifecycle) extraChildren(role string, child int) ([]int, error) {
+	if l.c.Kind == "k8s" { // no lease from which a receipt could take the helpers
+		return l.c.markedWork(role)
+	}
 	rec, err := readSurfaceReceipt(l.c.cadenceDir(role))
 	if err != nil {
 		return nil, fmt.Errorf("surface receipt: %w", err)
@@ -566,10 +569,10 @@ func (l *interimLifecycle) extraChildren(role string, child int) ([]int, error) 
 }
 
 // claimRole is the role a claim holder session belongs to in cell: sessions are named
-// <cell>-<role>-<stamp> (desk.go).
+// <cell>-<role>-<stamp>, and on a k8s cell <cell>-<short role>, with -codex on that harness (desk.go).
 func claimRole(cell, holder string) string {
 	for _, r := range knownRoles {
-		if strings.HasPrefix(holder, cell+"-"+r+"-") {
+		if strings.HasPrefix(holder, cell+"-"+r+"-") || strings.TrimSuffix(holder, "-codex") == cell+"-"+shortRole(r) {
 			return r
 		}
 	}
@@ -811,6 +814,9 @@ func executeRecorded(lc lifecycle, raw []byte, drain func(roles []string, timeou
 // --- live probes -----------------------------------------------------------------------------
 
 func (c *Cell) liveCadence(role string) (cadenceReading, error) {
+	if c.Kind == "k8s" {
+		return c.markedCadence(role)
+	}
 	dir := c.cadenceDir(role)
 	var r cadenceReading
 	busy, err := cellcadence.Probe(dir)
@@ -1048,6 +1054,16 @@ func (l *interimLifecycle) Restart(role string) error {
 // Heartbeat is the heartbeat role's own cadence checkpoint records.
 func (l *interimLifecycle) Heartbeat(role string) (time.Time, error) {
 	c := l.c
+	if c.Kind == "k8s" { // no checkpoint: a live desk process is the sign of life
+		live, err := c.markedRoles()
+		if err == nil && live[role] == 0 {
+			err = errors.New("no desk process runs")
+		}
+		if err != nil {
+			return time.Time{}, err
+		}
+		return time.Now(), nil
+	}
 	st, err := cellcadence.Read(c.cadenceDir(role))
 	if err != nil {
 		return time.Time{}, err

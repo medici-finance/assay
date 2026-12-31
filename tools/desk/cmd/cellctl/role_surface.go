@@ -168,6 +168,9 @@ func (c *Cell) bindSurface(role string) {
 		return
 	}
 	h, err := cellcadence.Holder(dir)
+	if c.Kind == "k8s" {
+		h, err = c.markedHolder(role)
+	}
 	if err != nil || h == nil || h.PID <= 0 || h.Start == "" {
 		_ = removeSurfaceReceipt(dir)
 		fmt.Fprintf(os.Stderr, "NOTICE: %s: no lease holder identity to bind its surface receipt; per-role down will refuse\n", role)

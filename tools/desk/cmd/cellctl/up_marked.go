@@ -3,9 +3,15 @@ package main
 import (
 	"fmt"
 	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/medici-finance/assay/tools/desk/internal/cellstop"
+	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
 // A k8s cell's desks run on this host but hold no role lease, so `up` had nothing to read: it
@@ -77,3 +83,107 @@ func (c *Cell) awaitMarkedRole(role string, wait time.Duration, since time.Time)
 
 // upMarkedPoll is slower than the lease poll: each read lists the host's processes.
 var upMarkedPoll = 500 * time.Millisecond
+
+// markedCadence is the reading of a role without a lease: a live desk process is a desk at work in
+// its window.
+func (c *Cell) markedCadence(role string) (cadenceReading, error) {
+	live, err := c.markedRoles()
+	if err != nil || live[role] == 0 {
+		return cadenceReading{}, err
+	}
+	return cadenceReading{Held: true, Mode: "interactive", Child: live[role]}, nil
+}
+
+// markedHolder is that process as a lease would name it, nil when no desk runs.
+func (c *Cell) markedHolder(role string) (*deskkit.LockHolder, error) {
+	live, err := c.markedRoles()
+	if err != nil || live[role] == 0 {
+		return nil, err
+	}
+	start, gone, err := deskkit.ProcessStart(live[role])
+	if err != nil || gone {
+		return nil, err
+	}
+	return &deskkit.LockHolder{PID: live[role], Start: start, ChildPID: live[role]}, nil
+}
+
+// markedHelperTime is how long after its start a desk may bring up helpers. Nothing recorded them.
+var markedHelperTime = 30 * time.Second
+
+// markedWork is every process under the desks of a role that has no surface receipt, other than the
+// helpers they brought up at their start.
+func (c *Cell) markedWork(role string) ([]int, error) {
+	procs, err := cellstop.MarkedProcesses(c.cellMarker(), nil)
+	if err != nil {
+		return nil, err
+	}
+	desks := map[int]bool{}
+	for _, p := range procs {
+		if p.Role == role && !p.Orphan {
+			desks[p.PID] = true
+		}
+	}
+	table, err := programTable()
+	if err != nil {
+		return nil, err
+	}
+	var work []int
+	for root := range desks {
+		if desks[table[root].parent] {
+			continue // the desk is above it
+		}
+		for _, pid := range table.under(root) {
+			if table[pid].since.Sub(table[root].since) > markedHelperTime {
+				work = append(work, pid)
+			}
+		}
+	}
+	sort.Ints(work)
+	return work, nil
+}
+
+// running is one line of the process table, for a person to read.
+type running struct {
+	parent int
+	name   string
+	since  time.Time
+}
+
+type programs map[int]running
+
+func programTable() (programs, error) {
+	cmd := exec.Command("ps", "-axo", "pid=,ppid=,stat=,lstart=,comm=")
+	cmd.Env = append(os.Environ(), "LC_ALL=C")
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, fmt.Errorf("ps: %w", err)
+	}
+	table := programs{}
+	for _, line := range strings.Split(string(out), "\n") {
+		f := strings.Fields(line)
+		if len(f) < 9 || strings.HasPrefix(f[2], "Z") {
+			continue
+		}
+		pid, err1 := strconv.Atoi(f[0])
+		parent, err2 := strconv.Atoi(f[1])
+		since, err3 := time.ParseInLocation("Mon Jan 2 15:04:05 2006", strings.Join(f[3:8], " "), time.Local)
+		if err1 != nil || err2 != nil || err3 != nil {
+			return nil, fmt.Errorf("ps line %q", line)
+		}
+		table[pid] = running{parent: parent, name: filepath.Base(strings.Join(f[8:], " ")), since: since}
+	}
+	return table, nil
+}
+
+// under is the whole subtree of pid, without pid.
+func (t programs) under(pid int) []int {
+	var out []int
+	for at := []int{pid}; len(at) > 0; at = at[1:] {
+		for p, is := range t {
+			if is.parent == at[0] && p != at[0] {
+				out, at = append(out, p), append(at, p)
+			}
+		}
+	}
+	return out
+}
