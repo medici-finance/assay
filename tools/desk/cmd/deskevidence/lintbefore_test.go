@@ -80,6 +80,8 @@ func TestBatchLintsACommitOnce(t *testing.T) {
 // another repository can each say something else, so each is asked.
 func TestBatchLintsEachStateItself(t *testing.T) {
 	r, lints := worktreeRound(t, 5, nil)
+	// Dated, as the clock may or may not tick here and the home with the newest commit goes last.
+	t.Setenv("GIT_COMMITTER_DATE", "2099-01-01T00:00:00Z")
 	gitAt(t, r.entries[1].Root, "", "commit", "-q", "--allow-empty", "-m", "later")
 	// Home 2 moves to a folder of its own: the repositories next door are looked for there.
 	t.Run("moved", func(t *testing.T) {
@@ -109,7 +111,7 @@ func TestBatchLintsEachStateItself(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.land(deskkit.ExitOK)
-	r.landed(r.targets...)
+	r.landed(r.targets[0], r.targets[2], r.targets[3], r.targets[4], r.targets[1])
 	alone := 0
 	for _, record := range *lints {
 		if record == "" {
