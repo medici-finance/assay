@@ -41,7 +41,7 @@
       "name": "the kept changes are given out without the forge's count",
       "file": "internal/deskkit/changehistory.go",
       "old": "\t\tif h.counts() != counts {",
-      "new": "\t\tif false {"
+      "new": "\t\tif h.counts() != counts && pages < 0 {"
     },
     {
       "name": "a walk of several pages is not repeated at the front",

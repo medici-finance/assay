@@ -368,18 +368,27 @@ func TestPlannedQueueTransientPage(t *testing.T) {
 func TestPlannedQueueRefusalStopsTheRest(t *testing.T) {
 	for _, shape := range []string{"403", "429"} {
 		q := newMovingQueue(900)
-		q.fault = func(i int, _, _ string) string {
-			if i > 1 {
-				return shape
+		q.latency = 3 * time.Millisecond
+		refusedAt := 0
+		// The refusals begin when the index is long enough to have many pages waiting to be sent.
+		q.fault = func(i int, kind, _ string) string {
+			if kind != "page" || q.count("index") < 7 {
+				return ""
 			}
-			return ""
+			if refusedAt == 0 {
+				refusedAt = i
+			}
+			return shape
 		}
 		got, err := q.forge(t).ReviewQueueSnapshot(pagedRepo)
 		if err == nil || got != nil || IsForgeRateLimited(err) != (shape == "429") {
 			t.Fatalf("%s: got %v, %v", shape, got, err)
 		}
-		if len(q.requests) > 1+2*forgeOpenChangesParallel {
-			t.Errorf("%s: %d requests were sent after a refusal: %v", shape, len(q.requests), q.requests)
+		if refusedAt == 0 {
+			t.Fatalf("%s: nothing was refused: %v", shape, q.requests)
+		}
+		if after := len(q.requests) - refusedAt; after >= 2*forgeOpenChangesParallel {
+			t.Errorf("%s: %d requests were sent after a refusal: %v", shape, after, q.requests)
 		}
 	}
 }
