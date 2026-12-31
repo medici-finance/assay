@@ -608,7 +608,11 @@ func (r *Repo) Fetch(opts FetchOpts) (err error) {
 		return err
 	}
 	defer func() {
-		if derr := r.dropStage(stage, opts.warn); derr != nil && err == nil {
+		warn := opts.warn
+		if err != nil {
+			warn = func(string) {} // the fetch is not complete, and err says why
+		}
+		if derr := r.dropStage(stage, warn); derr != nil && err == nil {
 			err = derr
 		}
 	}()

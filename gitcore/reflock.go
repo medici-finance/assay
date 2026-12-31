@@ -183,7 +183,8 @@ type heldRef struct {
 	gitDir string // the directory its loose file and its reflog are in
 	path   string
 	lock   *lockFile
-	loose  bool
+	value  looseRef // of the file at path
+	loose  bool     // that file is this ref's
 	names  spelling
 }
 
@@ -289,17 +290,6 @@ func releaseRefs(held []*heldRef) {
 // the outcomes of the others say why not.
 func (r *Repo) lockForRemoval(refs []*heldRef, out []refOutcome, left *lockWait) []*heldRef {
 	var held, failed []*heldRef
-	var names spelling
-	if foldsCase {
-		names = spelling{}
-	}
-	for _, h := range refs {
-		h.lock, h.names = nil, names
-		if h.gitDir, h.path, out[h.index].err = r.refPath(h.name.String()); out[h.index].err == nil {
-			names.load(h.gitDir, h.name.String())
-			names.load(filepath.Join(h.gitDir, "logs"), h.name.String())
-		}
-	}
 	done := false
 	defer func() {
 		releaseRefs(failed)
@@ -308,34 +298,43 @@ func (r *Repo) lockForRemoval(refs []*heldRef, out []refOutcome, left *lockWait)
 		}
 	}()
 	for _, h := range refs {
-		if out[h.index].err != nil {
-			continue
-		}
-		if err := h.lockForRemoval(left); err != nil {
+		if err := r.lockOneForRemoval(h, left); err != nil {
 			out[h.index].err = err
 			failed = append(failed, h)
 		} else {
 			held = append(held, h)
 		}
 	}
+	// Only now, with all the locks held, no other process can change how these refs are spelled.
+	var names spelling
+	if foldsCase {
+		names = spelling{}
+	}
+	held = slices.DeleteFunc(held, func(h *heldRef) bool {
+		h.names = names
+		h.loose = h.value.exists && names.stored(h.gitDir, h.name.String())
+		if h.loose && h.old != nil && (h.value.symbolic || h.value.hash != *h.old) {
+			out[h.index].err = errRefChanged
+			failed = append(failed, h)
+			return true
+		}
+		return false
+	})
 	done = true
 	return held
 }
 
-// lockForRemoval takes h's ref lock and checks the loose value.
-func (h *heldRef) lockForRemoval(left *lockWait) (err error) {
+// lockOneForRemoval takes h's ref lock and reads the loose value.
+func (r *Repo) lockOneForRemoval(h *heldRef, left *lockWait) (err error) {
+	h.lock = nil
+	if h.gitDir, h.path, err = r.refPath(h.name.String()); err != nil {
+		return err
+	}
 	if h.lock, err = lockRef(h.path, left); err != nil {
 		return err
 	}
-	value, err := readLooseRef(h.path)
-	if err != nil {
-		return err
-	}
-	h.loose = value.exists && h.names.stored(h.gitDir, h.name.String())
-	if h.loose && h.old != nil && (value.symbolic || value.hash != *h.old) {
-		return errRefChanged
-	}
-	return nil
+	h.value, err = readLooseRef(h.path)
+	return err
 }
 
 // selectPacked picks the packed-refs records to leave out: those of the held refs and those under
@@ -524,38 +523,26 @@ var (
 // case, the path of a packed refs/heads/Fix also opens the loose file and the reflog of
 // refs/heads/fix, and those must not be deleted. It is nil where that cannot happen.
 //
-// A directory is listed once, by load, before any lock is taken: with thousands of refs in one
-// directory, a listing for each of them takes minutes.
+// It is filled while all the ref locks of a removal are held, so that it cannot be out of date,
+// and lists a directory once: with thousands of refs in one directory, a listing for each of them
+// takes minutes.
 type spelling map[string]map[string]bool
 
-func (s spelling) list(dir string) map[string]bool {
-	names := map[string]bool{}
-	entries, _ := listDir(dir) // one that cannot be listed holds no name that may be deleted
-	for _, e := range entries {
-		names[e.Name()] = true
+// stored reports whether the existing file of ref name below dir is stored under that very
+// spelling.
+func (s spelling) stored(dir, name string) bool {
+	if s == nil {
+		return true
 	}
-	s[dir] = names
-	return names
-}
-
-// load lists the directories on the path of ref name below root that are not listed yet.
-func (s spelling) load(root, name string) {
-	if s != nil {
-		s.look(root, name, false)
-	}
-}
-
-// stored reports whether the existing file of ref name below root is stored under that very
-// spelling. One that is not in the listing can be newer than it, so that is looked up again.
-func (s spelling) stored(root, name string) bool {
-	return s == nil || s.look(root, name, false) || s.look(root, name, true)
-}
-
-func (s spelling) look(dir, name string, again bool) bool {
 	for part := range strings.SplitSeq(name, "/") {
 		names, listed := s[dir]
-		if !listed || again {
-			names = s.list(dir)
+		if !listed {
+			names = map[string]bool{}
+			entries, _ := listDir(dir) // one that cannot be listed holds no name that may be deleted
+			for _, e := range entries {
+				names[e.Name()] = true
+			}
+			s[dir] = names
 		}
 		if !names[part] {
 			return false

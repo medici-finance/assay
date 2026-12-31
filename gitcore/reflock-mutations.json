@@ -1,5 +1,5 @@
 {
-  "test": "GOWORK=off go test . -run 'NamedLike|KeepsFiles|LockLimit|WarnsOf|SpellingStored|DirectoriesOnce|OtherSpelling|BeforeDirectory|CommitDuring|CommitRefuses|CommitCreates|RefRemoval|PackedDuring|FetchPrune|RefUpdate|PerWorktree|AcquireLock|SafeRef|ReadOnly' -count=1 -timeout 300s",
+  "test": "GOWORK=off go test . -run 'NamedLike|KeepsFiles|LockLimit|WarnsOf|SpellingStored|DirectoriesOnce|OtherSpelling|UnderTheLock|FailedFetch|BeforeDirectory|CommitDuring|CommitRefuses|CommitCreates|RefRemoval|PackedDuring|FetchPrune|RefUpdate|PerWorktree|AcquireLock|SafeRef|ReadOnly' -count=1 -timeout 300s",
   "control": {
     "name": "CONTROL: packed-refs is rewritten without taking packed-refs.lock (#10457)",
     "file": "reflock.go",
@@ -34,14 +34,14 @@
     {
       "name": "a loose ref with another value is removed",
       "file": "reflock.go",
-      "old": "(value.symbolic || value.hash != *h.old)",
-      "new": "value.symbolic"
+      "old": "(h.value.symbolic || h.value.hash != *h.old)",
+      "new": "h.value.symbolic"
     },
     {
       "name": "a ref that became symbolic is removed",
       "file": "reflock.go",
-      "old": "(value.symbolic || value.hash != *h.old)",
-      "new": "!value.symbolic && value.hash != *h.old"
+      "old": "(h.value.symbolic || h.value.hash != *h.old)",
+      "new": "!h.value.symbolic && h.value.hash != *h.old"
     },
     {
       "name": "a packed ref with another value is removed",
@@ -166,8 +166,8 @@
     {
       "name": "a directory is listed again for each ref",
       "file": "reflock.go",
-      "old": "\t\tif !listed || again {",
-      "new": "\t\tif !listed || again || len(names) > 0 {"
+      "old": "\t\tif !listed {",
+      "new": "\t\tif !listed || len(names) > 0 {"
     },
     {
       "name": "a file stored under another spelling counts as the ref",
@@ -180,6 +180,12 @@
       "file": "fetchstage.go",
       "old": "\t\t\tif looseErr == nil {\n",
       "new": "\t\t\tif looseErr != nil {\n"
+    },
+    {
+      "name": "a failed fetch is called complete",
+      "file": "gitcore.go",
+      "old": "\t\t\twarn = func(string) {}",
+      "new": "\t\t\t_ = func(string) {}"
     }
   ]
 }

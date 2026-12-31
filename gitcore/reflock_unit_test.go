@@ -120,21 +120,16 @@ func TestSpellingStored(t *testing.T) {
 	for name, want := range map[string]bool{
 		"refs/heads/fix": true, "refs/heads/Fix": false, "refs/heads/Dir/x": true, "refs/heads/dir/x": false, "refs/heads/none": false,
 	} {
-		names.load(root, name)
 		if got := names.stored(root, name); got != want {
 			t.Errorf("stored(%q) = %v, want %v", name, got, want)
 		}
-	}
-	writeTestFile(t, filepath.Join(root, "refs", "heads", "later"), "")
-	if !names.stored(root, "refs/heads/later") {
-		t.Error("a ref that is newer than the listing is not found")
 	}
 	if none := spelling(nil); !none.stored(root, "refs/heads/Fix") {
 		t.Error("without case folding every name is its own")
 	}
 }
 
-// Where case is ignored, each directory is listed once for all refs, and before any lock.
+// Where case is ignored, each directory is listed once for all refs, with all their locks held.
 func TestRefRemovalListsDirectoriesOnce(t *testing.T) {
 	_, work := packedWithStaleRef(t, staleLocal)
 	was := foldsCase
@@ -152,13 +147,12 @@ func TestRefRemovalListsDirectoriesOnce(t *testing.T) {
 	lists := map[string]int{}
 	listDir = func(dir string) ([]os.DirEntry, error) {
 		lists[dir]++
-		entries, err := os.ReadDir(dir)
-		for _, e := range entries {
-			if strings.HasSuffix(e.Name(), ".lock") {
-				t.Errorf("%s was listed with %s held", dir, e.Name())
+		for _, ref := range refs {
+			if _, err := os.Lstat(filepath.Join(work.Dir, ".git", filepath.FromSlash(ref.name.String())+".lock")); err != nil {
+				t.Errorf("%s was listed without the lock of %s", dir, ref.name)
 			}
 		}
-		return entries, err
+		return os.ReadDir(dir)
 	}
 	for i, o := range openFixture(t, work).removeRefs(refs, "") {
 		if o.err != nil || !o.removed {
@@ -205,6 +199,37 @@ func TestRefRemovalKeepsFilesOfOtherSpelling(t *testing.T) {
 			t.Errorf("a file of refs/heads/fix: %v", err)
 		}
 	}
+}
+
+// Another process deletes refs/heads/Zed and creates refs/heads/zed with the same value just before
+// the lock is taken. On a file system that ignores case both names have one lock file, so a listing
+// made with that lock held is right and an older one is not. This plays such a file system: the
+// name on disk is Zed until the lock is there, and zed from then on.
+func TestRefRemovalListsUnderTheLock(t *testing.T) {
+	_, work := packedWithStaleRef(t, "refs/heads/other")
+	was := foldsCase
+	foldsCase = true
+	t.Cleanup(func() { foldsCase, listDir = was, os.ReadDir })
+	listDir = func(dir string) ([]os.DirEntry, error) {
+		if !strings.HasSuffix(filepath.ToSlash(dir), "refs/heads") {
+			return os.ReadDir(dir)
+		}
+		name := "zed"
+		if _, err := os.Lstat(filepath.Join(work.Dir, ".git", "refs", "heads", "Zed.lock")); err != nil {
+			name = "Zed"
+		}
+		return fs.ReadDir(fstest.MapFS{name: {}}, ".")
+	}
+	mustFixtureGit(t, work, "update-ref", "--create-reflog", "refs/heads/Zed", "HEAD")
+	if err := openFixture(t, work).DeleteLocalRef("refs/heads/Zed"); err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range []string{"refs/heads/Zed", "logs/refs/heads/Zed"} {
+		if _, err := os.Stat(filepath.Join(work.Dir, ".git", filepath.FromSlash(file))); err != nil {
+			t.Errorf("a file of refs/heads/zed: %v", err)
+		}
+	}
+	noLockLeft(t, work)
 }
 
 // go-git makes the object files it writes read-only only when the filesystem can change modes.
@@ -429,5 +454,31 @@ func TestFetchWarnsOfLeftoverPackedRefsLock(t *testing.T) {
 	}
 	if got := readTestFile(t, out.Name()); !strings.HasPrefix(got, "warning: ") || !strings.Contains(got, lock) {
 		t.Errorf("standard error = %q", got)
+	}
+}
+
+// A fetch that fails does not say that it is complete, whether it failed before or after the wait
+// for packed-refs.lock.
+func TestFailedFetchIsNotCalledComplete(t *testing.T) {
+	for _, tc := range []string{"missing source", "refused prune"} {
+		t.Run(tc, func(t *testing.T) {
+			shortLockWaits(t)
+			origin, work := packedWithStaleRef(t, stalePruned)
+			url := origin.Dir
+			if tc == "missing source" {
+				url = filepath.Join(t.TempDir(), "none")
+			}
+			writeTestFile(t, filepath.Join(work.Dir, ".git", "packed-refs.lock"), "")
+			var warned []string
+			err := openFixture(t, work).Fetch(FetchOpts{
+				URL: url, Prune: true, RefSpecs: []string{trackingSpec}, Warn: func(m string) { warned = append(warned, m) },
+			})
+			if err == nil {
+				t.Error("Fetch = nil, want an error")
+			}
+			if len(warned) != 0 {
+				t.Errorf("Fetch = %v, but it warned %q", err, warned)
+			}
+		})
 	}
 }
