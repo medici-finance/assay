@@ -301,7 +301,8 @@ func TestUpgradeBackBeforeTheMerge(t *testing.T) {
 				if w.main("") != main || w.read("cells/acme/cell.env") != env || exists(filepath.Join(w.dir, "cells/acme/upgrade/state.json")) {
 					t.Error("something is left of the upgrade")
 				}
-				if c := w.gl.Changes[1]; requested && c.State != "closed" || strings.Contains(w.said, "still run, though") || !strings.Contains(w.said, "The upgrade is withdrawn.") || strings.Contains(w.said, "opens the desks a second time") != (kind == "k8s") {
+				if c := w.gl.Changes[1]; requested && c.State != "closed" || strings.Contains(w.said, "still run, though") || !strings.Contains(w.said, "The upgrade is withdrawn.") || strings.Contains(w.said, "opens the desks a second time") != (kind == "k8s") ||
+					!strings.Contains(w.said, "its desks run, but not the-desk. To start what is missing: cellctl "+map[string]string{"house": "up", "k8s": "down"}[kind]+" acme") {
 					t.Errorf("the request is %s\n%s", c.State, w.said)
 				}
 			})
@@ -523,10 +524,140 @@ func TestUpgradeSaysThatAProgramWasKilled(t *testing.T) {
 	if err := w.types("y\n", false); err == nil || !strings.HasPrefix(err.Error(), "The desks could not be closed; the program was killed; the machine may have too little memory. When") {
 		t.Errorf("%v\n%s", err, w.said)
 	}
-	for script, want := range map[string]bool{"kill -9 $$": true, "sh -c 'kill -9 $$'; exit $?": true, "exit 1": false} {
+	for script, want := range map[string]bool{"kill -9 $$": true, "sh -c 'kill -9 $$'; exit $?": true, "kill -TERM $$": false, "exit 1": false} {
 		_, err := sh("", "sh", "-c", script)
 		if err == nil || strings.Contains(err.Error(), tooLittle) != want || (whyNot(err) == tooLittle) != want {
 			t.Errorf("%s: %v", script, err)
 		}
+	}
+}
+
+// The upgrade closed the desks and was broken off. A desk that the person opens then is refused by the
+// pause and stands still, so whatever ends the upgrade closes it and starts it again.
+func TestUpgradeStartsADeskThatWasRefused(t *testing.T) {
+	for _, kind := range []string{"house", "k8s"} {
+		for _, end := range []string{"back", "closed request", "back is closed"} {
+			t.Run(kind+" "+end, func(t *testing.T) {
+				w := newUpgradeWorld(t, "gitlab")
+				w.installed("v1.0.0")
+				upgradeGrace = time.Second
+				_ = os.Remove(filepath.Join(w.dir, "running"))
+				if kind == "k8s" {
+					w.kubernetes()
+				}
+				w.write("new/desksupervise", strings.ReplaceAll(claims, "WORLD", w.dir))
+				_ = os.Remove(filepath.Join(w.dir, "beside/desksupervise")) // the first line of docs/cellctl.md brings none
+				// opens is a desk that runs until `cellctl down`.
+				var desk int
+				opens := func() {
+					closes := func() {}
+					desk = startDesk(t, w.cell(), "worker-desk")
+					w.write("at-down", fmt.Sprintf("kill %d\n", desk))
+					if kind == "house" {
+						closes = w.houseDesk("worker-desk", desk)
+						const record = "cells/acme/run/cadence/worker-desk/checkpoint.json"
+						w.write(record, strings.Replace(w.read(record), `"running":true`, `"running": true`, 1)) // the stub closes it then
+					}
+					downs := strings.Count(w.steps(), " down")
+					go func() {
+						for ; strings.Count(w.steps(), " down") <= downs; time.Sleep(5 * time.Millisecond) {
+							if _, err := os.Stat(w.dir); err != nil {
+								return
+							}
+						}
+						closes()
+					}()
+				}
+				opens()
+				w.breaksAtTheRequest()
+				cell := w.cell()
+				cell.Config = filepath.Join(w.dir, "cells/acme/home/.config/assay")
+				if on, err := cell.lifecycle().Paused("worker-desk"); !on || err != nil || !strings.Contains(w.read("cells/acme/upgrade/state.json"), `"worker-desk"`) {
+					t.Fatalf("not paused, or it is not written that the desk was closed: %t, %v\n%s", on, err, w.said)
+				}
+				if end == "back is closed" {
+					if err := w.types("", false); err != nil {
+						t.Fatalf("%v\n%s", err, w.said)
+					}
+					w.write("log", "")
+					w.close = true
+					w.onRequest = func() {
+						if _, err := cell.lifecycle().PauseAs([]string{"worker-desk"}, upgradeOwner); err != nil {
+							t.Error(err)
+						}
+						time.Sleep(2100 * time.Millisecond)
+						opens()
+					}
+				} else {
+					time.Sleep(2100 * time.Millisecond)
+					w.write("log", "")
+					w.merge, w.close = false, end != "back"
+					opens()
+				}
+				err := w.types("y\n", end != "closed request")
+				want, want2 := "cellctl-v2.0.0 down\ncellctl-v1.0.0 up", "its desks run."
+				switch end {
+				case "closed request":
+					want2 = "The old version stays."
+				case "back is closed":
+					want, want2 = "cellctl-v2.0.0 down\ncellctl-v2.0.0 down\ncellctl-v2.0.0 up", "I close the desks and start them again."
+				}
+				if (err != nil) != (end == "back is closed") || w.steps() != want || !strings.Contains(w.said, want2) || strings.Contains(w.said, "cannot be read") || alive(desk) {
+					t.Errorf("%v, the refused desk lives: %t\n%s\nsaid:\n%s", err, alive(desk), w.steps(), w.said)
+				}
+				if on, err := cell.lifecycle().Paused("worker-desk"); on || err != nil {
+					t.Errorf("still paused: %v", err)
+				}
+			})
+		}
+	}
+}
+
+// An old `cellctl up` would open the desks of a k8s cell that run a second time.
+func TestUpgradeBackOpensNoDeskTwice(t *testing.T) {
+	w := newUpgradeWorld(t, "gitlab")
+	w.installed("v1.0.0")
+	w.kubernetes()
+	w.write("new/desksupervise", strings.ReplaceAll(claims, "WORLD", w.dir))
+	w.write("beside/desksupervise", w.read("new/desksupervise"))
+	w.breaksAtTheRequest()
+	w.edit(func(st *upgradeState) { st.Stopped = []string{"review-desk"} })
+	w.write("at-down", fmt.Sprintf("kill %d\n", startDesk(t, w.cell(), "worker-desk")))
+	w.write("log", "")
+	w.merge = false
+	if err := w.types("y\n", true); err != nil || w.steps() != "cellctl-v2.0.0 down\ncellctl-v1.0.0 up" {
+		t.Errorf("%v\n%s\n%s", err, w.steps(), w.said)
+	}
+}
+
+// What a desk starts while it is paused is no desk that was opened.
+func TestUpgradeTakesNoProgramForADesk(t *testing.T) {
+	w := newUpgradeWorld(t, "gitlab")
+	w.kubernetes()
+	cell := w.cell()
+	cell.Kind, cell.Config = "k8s", filepath.Join(w.dir, "config")
+	desk := exec.Command("/bin/sh", "-c", "sleep 3; sleep 300 & echo $! > "+w.dir+"/work; wait")
+	desk.Env = cell.stampCellMarker([]string{"PATH=/usr/bin:/bin"}, "worker-desk")
+	if err := desk.Start(); err != nil {
+		t.Fatal(err)
+	}
+	program := 0
+	t.Cleanup(func() {
+		if _, _ = desk.Process.Kill(), desk.Wait(); program > 0 {
+			_ = syscall.Kill(program, syscall.SIGKILL)
+		}
+	})
+	if _, err := cell.lifecycle().PauseAs([]string{"worker-desk"}, upgradeOwner); err != nil {
+		t.Fatal(err)
+	}
+	for end := time.Now().Add(20 * time.Second); program == 0 && time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		_, _ = fmt.Sscan(w.read("work"), &program)
+	}
+	u := &upgrade{c: cell}
+	if program == 0 || u.reopened() {
+		t.Errorf("program %d is taken for a desk", program)
+	}
+	if startDesk(t, cell, "worker-desk"); !u.reopened() {
+		t.Error("a desk that was opened is not seen")
 	}
 }

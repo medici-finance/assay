@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/medici-finance/assay/tools/desk/internal/cellcadence"
 	"github.com/medici-finance/assay/tools/desk/internal/cellstop"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
@@ -111,6 +112,43 @@ func (c *Cell) markedHolder(role string) (*deskkit.LockHolder, error) {
 
 // markedHelperTime is how long after its start a desk may bring up helpers. Nothing recorded them.
 var markedHelperTime = 30 * time.Second
+
+// deskStarts is when the programs of each role's desks started. A program that a desk started is none.
+func (c *Cell) deskStarts() (map[string][]time.Time, error) {
+	procs, err := cellstop.MarkedProcesses(c.cellMarker(), nil)
+	if err != nil {
+		return nil, err
+	}
+	table, err := programTable()
+	if err != nil {
+		return nil, err
+	}
+	marked := map[int]bool{}
+	for _, p := range procs {
+		marked[p.PID] = true
+	}
+	starts := map[string][]time.Time{}
+	for _, p := range procs {
+		if is, runs := table[p.PID]; runs && !p.Orphan && !marked[is.parent] {
+			starts[p.Role] = append(starts[p.Role], is.since)
+		}
+	}
+	if !c.houseMechanics() {
+		return starts, nil
+	}
+	for _, role := range knownRoles { // the record says it too, where a program does not show its marks
+		if r, err := c.liveCadence(role); err != nil {
+			return nil, err
+		} else if r.Held && r.Mode == "interactive" {
+			s, err := cellcadence.Read(c.cadenceDir(role))
+			if err != nil {
+				return nil, err
+			}
+			starts[role] = append(starts[role], s.LastStart.UTC().Truncate(time.Second))
+		}
+	}
+	return starts, nil
+}
 
 // markedWork is every process under the desks of a role that has no surface receipt, other than the
 // helpers they brought up at their start.

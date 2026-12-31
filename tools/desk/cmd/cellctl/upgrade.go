@@ -19,6 +19,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -70,6 +71,7 @@ type upgrade struct {
 	approves        int      // of these, those whose changed checks a merge commit on GitHub approves
 	behind          bool     // the person's own checkout has work in it, so it stays as it is
 	closed          bool     // its desks do not run now
+	absent          []string // desks that did not run when the pause was lifted
 	stale           []string // folders with old programs that this person may not change
 	missing         string   // what the new version's check says the cell lacks
 	jobs            bool     // the request brings GitLab's job file up to this release
@@ -410,10 +412,15 @@ func ending(s string, n int) string {
 	return strings.Join(lines[max(0, len(lines)-n):], "\n")
 }
 
-// killed: the program did not end by itself. A program that a shell or sudo started for it shows as 137.
+// killed: the program was ended with SIGKILL, as a system without memory does it. When a shell started
+// that program, the shell ends with 137.
 func killed(err error) bool {
 	var ee *exec.ExitError
-	return errors.As(err, &ee) && (ee.ExitCode() == -1 || ee.ExitCode() == 137)
+	if !errors.As(err, &ee) {
+		return false
+	}
+	ws, ok := ee.Sys().(syscall.WaitStatus)
+	return ok && ws.Signaled() && ws.Signal() == syscall.SIGKILL || ee.ExitCode() == 137
 }
 
 const tooLittle = "the program was killed; the machine may have too little memory"
@@ -493,8 +500,8 @@ func (u *upgrade) run() error {
 			if err := u.asBefore(); err != nil {
 				return err
 			}
-			if at := u.atOldDesks(); at != "" {
-				say("The desks run. %s", at)
+			if at := u.atOldDesks(); at != "" || len(u.absent) > 0 {
+				say("The cell stays at Assay %s, and %s %s", orWord(u.st.From, "the version it has"), u.desksRun(), at)
 			}
 			return nil
 		}

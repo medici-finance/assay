@@ -84,8 +84,18 @@ func (u *upgrade) inCockpit(args ...string) []string {
 	return args
 }
 
+// ownPrograms takes the release that is fetched already, and what is beside this program without one.
+func (u *upgrade) ownPrograms() {
+	if !isDir(u.assets()) || u.stage() != nil {
+		u.programs = u.beside
+	}
+}
+
 // rest lets running work finish and closes the desks.
 func (u *upgrade) rest() error {
+	if u.programs == "" { // on the way back
+		u.ownPrograms()
+	}
 	u.c.Env.Put("DESK_TOOLS_BIN", u.programs) // the new tools read the claims
 	// While it waited for one program, the other desks may have got work.
 	for waited := true; waited; {
@@ -125,6 +135,15 @@ func (u *upgrade) closeDesks() error {
 	down := func() (string, error) {
 		return u.cellctl(u.beside, append(u.inCockpit("down", u.c.Name), "--only-desks")...)
 	}
+	was := u.st.Stopped
+	for _, role := range u.working() {
+		if !slices.Contains(u.st.Stopped, role) {
+			u.st.Stopped = append(slices.Clone(u.st.Stopped), role)
+		}
+	}
+	if err := u.save(); err != nil { // so that the way back starts them, wherever this is broken off
+		return err
+	}
 	out, err := down()
 	if err != nil {
 		if _, e := u.outlast(); e == nil && len(u.ended) > 0 { // one ended by itself just before
@@ -132,6 +151,13 @@ func (u *upgrade) closeDesks() error {
 		}
 	}
 	if err != nil {
+		live := u.working()
+		u.st.Stopped = slices.DeleteFunc(slices.Clone(u.st.Stopped), func(role string) bool {
+			return !slices.Contains(was, role) && slices.Contains(live, role)
+		})
+		if err := u.save(); err != nil {
+			return err
+		}
 		return plainf("%s\nThe desks could not be closed; %s. When that is mended, type `cellctl upgrade` again.", ending(out, 8), whyNot(err))
 	}
 	told := false
@@ -744,6 +770,16 @@ func (u *upgrade) start() error {
 
 // up starts the desks with the programs in bin, and looks which release they really got.
 func (u *upgrade) up(bin, want string) error {
+	refused := u.reopened()
+	if refused {
+		say("Some desks were opened while the upgrade held them back, so they do nothing. I close the desks and start them again.")
+	}
+	// An old `cellctl up` would open the desks that run a second time.
+	if refused || bin == u.st.Old && u.atOldDesks() != "" && len(u.working()) > 0 {
+		if err := u.rest(); err != nil {
+			return err
+		}
+	}
 	if r := u.c.lifecycleVerbs().liftOwnStops(knownRoles, upgradeOwner); r.Outcome != cellop.ActionOK {
 		return plainf("The desks could not be let go again: %s", *r.Detail)
 	}
@@ -788,11 +824,61 @@ func (u *upgrade) up(bin, want string) error {
 }
 
 func (u *upgrade) startOld() error {
-	if u.running() && len(u.st.Stopped) == 0 { // they were only paused
-		u.c.lifecycleVerbs().liftOwnStops(knownRoles, upgradeOwner)
+	if live := u.working(); len(live) > 0 && len(u.st.Stopped) == 0 && !u.reopened() { // they were only paused
+		if r := u.c.lifecycleVerbs().liftOwnStops(knownRoles, upgradeOwner); r.Outcome != cellop.ActionOK {
+			return plainf("The desks could not be let go again: %s", *r.Detail)
+		}
+		u.absent = slices.DeleteFunc(u.c.upRoles(false), func(role string) bool { return slices.Contains(live, role) })
 		return nil
 	}
 	return u.up(u.st.Old, u.st.From)
+}
+
+// reopened: a desk was opened while a pause of this upgrade held it back. Such a desk was refused at its
+// start and stands still, also when the pause is lifted. What cannot be read counts as one.
+func (u *upgrade) reopened() bool {
+	l := &interimLifecycle{c: u.c}
+	rec, err := l.readPauseRecord()
+	if err != nil {
+		return true
+	}
+	since := map[string]time.Time{}
+	for _, f := range rec.Flags {
+		for _, role := range knownRoles {
+			if at, err := time.Parse(time.RFC3339, f.Created); f.By == upgradeOwner && f.Path == l.pauseFlag(role) && exists(f.Path) {
+				if err != nil {
+					return true
+				}
+				since[role] = at.Add(time.Second) // neither clock knows more than the second
+			}
+		}
+	}
+	if len(since) == 0 {
+		return false
+	}
+	desks, err := u.c.deskStarts()
+	if err != nil {
+		return true
+	}
+	for role, at := range since {
+		if slices.ContainsFunc(desks[role], func(start time.Time) bool { return start.After(at) }) {
+			return true
+		}
+	}
+	return false
+}
+
+// desksRun says of the desks what is so. Those that did not run when the pause was lifted are named.
+func (u *upgrade) desksRun() string {
+	if len(u.absent) == 0 {
+		return "its desks run."
+	}
+	name := bashQuote(u.c.Name)
+	start := "cellctl up " + name
+	if u.atOldDesks() != "" {
+		start = "cellctl down " + name + " && " + start
+	}
+	return "its desks run, but not " + listed(u.absent) + ". To start what is missing: " + start
 }
 
 // asBefore ends an upgrade of which nothing is merged or exchanged.
@@ -970,7 +1056,7 @@ func (u *upgrade) goBack() error {
 		if err := u.asBefore(); err != nil {
 			return err
 		}
-		say("\nThe upgrade is withdrawn. The cell stays at Assay %s, and its desks run. %s", orWord(u.st.From, "the version it has"), u.atOldDesks())
+		say("\nThe upgrade is withdrawn. The cell stays at Assay %s, and %s %s", orWord(u.st.From, "the version it has"), u.desksRun(), u.atOldDesks())
 		return nil
 	}
 	if err := u.readMain(); err != nil {
@@ -979,8 +1065,8 @@ func (u *upgrade) goBack() error {
 	switch {
 	case u.placed():
 		u.programs = toolsDir
-	case !isDir(u.assets()) || u.stage() != nil:
-		u.programs = u.beside
+	default:
+		u.ownPrograms()
 	}
 	if shared() {
 		if err := u.others(); err != nil {
