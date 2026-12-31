@@ -51,19 +51,29 @@ type nativeFixtureTransport struct {
 	redirect     string
 	hits         int
 	body         *nativeCountBody
+	// maxRead is how much of the sent body yields nativeTestLimit+1 decoded bytes.
+	maxRead int
 }
 
 func (f *nativeFixtureTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	f.hits++
 	payload := []byte(f.payload)
+	first := min(len(payload), nativeTestLimit+1)
+	f.maxRead = first
 	if f.encoding == "gzip" && !f.invalidGzip {
 		var buf bytes.Buffer
 		z := gzip.NewWriter(&buf)
-		_, _ = z.Write(payload)
+		// Flush so the first limit+1 decoded bytes end on a known compressed byte.
+		_, _ = z.Write(payload[:first])
+		_ = z.Flush()
+		f.maxRead = buf.Len()
+		_, _ = z.Write(payload[first:])
 		_ = z.Close()
 		payload = buf.Bytes()
 	}
-	var reader io.Reader = bytes.NewReader(payload)
+	// Split there: no single Read crosses the boundary, so buffering inside the
+	// decompressor cannot count as reading past it.
+	var reader io.Reader = io.MultiReader(bytes.NewReader(payload[:f.maxRead]), bytes.NewReader(payload[f.maxRead:]))
 	if f.fault != nil {
 		reader = io.MultiReader(reader, nativeReadError{f.fault})
 	}
@@ -348,8 +358,8 @@ func TestMirrorNativeResponseBounds(t *testing.T) {
 					if rt.hits != 1 || rt.body == nil || !rt.body.closed {
 						t.Fatalf("request/body lifecycle: hits=%d body=%+v", rt.hits, rt.body)
 					}
-					if rt.encoding == "" && rt.body.read > nativeTestLimit+1 {
-						t.Fatalf("native read consumed %d bytes", rt.body.read)
+					if oversize && rt.body.read > rt.maxRead {
+						t.Fatalf("native read consumed %d body bytes; limit plus one ends at %d", rt.body.read, rt.maxRead)
 					}
 				})
 			}
