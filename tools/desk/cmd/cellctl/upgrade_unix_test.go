@@ -1729,9 +1729,13 @@ func TestUpgradeLetsTheBoardRecordMerges(t *testing.T) {
 	}{
 		"nothing is there":            {"", "glpat-board", "", "", true, noText},
 		"only one line of the roster": {strings.SplitAfter(writer, "\n")[0], "glpat-board", "", "", true, noText},
-		"all but the text":            {writer, "glpat-board", "%{title}", "", false, noText},
-		"all is there":                {writer, "", "%{title}\n\n%{description}", "", false, ""},
-		"the cell has no such token":  {"", "", "%{description}", "", false, noName},
+		"all but the text":            {writer, "glpat-board", "", "", false, noText},
+		"all is there":                {writer, "", deskkit.GitLabMergeText, "", false, ""},
+		"without the reference":       {writer, "", strings.TrimSuffix(deskkit.GitLabMergeText, "See merge request %{reference}"), "", false, noText},
+		"with another first line":     {writer, "", "%{title}\n\n%{description}\n\nSee merge request %{reference}", "", false, noText},
+		"without the description":     {writer, "", strings.Replace(deskkit.GitLabMergeText, "%{description}\n\n", "", 1), "", false, noText},
+		"with lines of its own":       {writer, "", "Merge branch '%{source_branch}' into '%{target_branch}'\r\n\r\n%{title}\r\n\r\n%{description}\r\n\r\n%{co_authored_by}\r\n\r\nSee merge request %{local_reference}\r\n", "", false, ""},
+		"the cell has no such token":  {"", "", deskkit.GitLabMergeText, "", false, noName},
 		"the job was changed":         {"", "glpat-board", "", mine, true, noJob},
 	} {
 		t.Run(name, func(t *testing.T) {
