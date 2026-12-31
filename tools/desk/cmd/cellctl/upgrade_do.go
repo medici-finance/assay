@@ -877,6 +877,7 @@ func (u *upgrade) goBack() error {
 			return err
 		}
 	}
+	say("\nNow the old programs come back, and they may not know how to go on with this. If it is broken off from here on, paste this line:\n%s%s --back", pasted, named)
 	if exchange() {
 		if err := u.others(); err != nil {
 			return err
@@ -956,7 +957,7 @@ func (u *upgrade) undo() (string, error) {
 			for _, m := range unmerged.FindAllStringSubmatch(out, -1) {
 				files = append(files, m[1])
 			}
-			return "", u.stay("These files were changed since the upgrade, and I cannot take it back in them:\n  " + strings.Join(files, "\n  "))
+			return "", u.stay("These files were changed since the upgrade, and I cannot take it back in them:\n  " + strings.Join(files, "\n  ") + "\nTake that later change back on main with a request of your own, then type `cellctl upgrade --back` again.")
 		}
 		if err := u.commit(wt, "Go back to Assay "+u.st.From); err != nil {
 			return "", err

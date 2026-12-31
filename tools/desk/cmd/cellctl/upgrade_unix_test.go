@@ -700,6 +700,52 @@ func TestUpgradeRequestClosed(t *testing.T) {
 	}
 }
 
+// The history of a checkout that was cut short is fetched, because the conversion of the briefs reads it.
+func TestUpgradeCompletesTheHistory(t *testing.T) {
+	w := newUpgradeWorld(t, "gitlab")
+	w.write("app/README.md", "changed\n")
+	w.commit("Second")
+	url := w.sh(w.app, "git", "config", "remote.origin.url")
+	if err := os.RemoveAll(w.app); err != nil {
+		t.Fatal(err)
+	}
+	w.sh(w.dir, "git", "clone", "-q", "--depth", "1", "file://"+w.dir+"/origin.git", w.app)
+	w.sh(w.app, "git", "remote", "set-url", "origin", strings.TrimSpace(url))
+	if !exists(w.app + "/.git/shallow") {
+		t.Fatal("the checkout is not shallow")
+	}
+	if err := w.types("y\n", false); err != nil {
+		t.Fatal(err)
+	}
+	w.upgraded()
+	if exists(w.app + "/.git/shallow") {
+		t.Error("the history is still cut short")
+	}
+}
+
+// A request that still says all is left as it is when others merge something else.
+func TestUpgradeMainMovesElsewhere(t *testing.T) {
+	w := newUpgradeWorld(t, "gitlab")
+	w.onRequest = func() {
+		w.write("app/README.md", "changed\n")
+		w.commit("Nothing of the upgrade")
+		w.merge = false
+		w.onRequest = func() {}
+		time.AfterFunc(time.Second, func() {
+			w.gl.Lock()
+			w.merge = true
+			w.gl.Unlock()
+		})
+	}
+	if err := w.types("y\n", false); err != nil {
+		t.Fatal(err, "\n", w.said)
+	}
+	w.upgraded()
+	if strings.Contains(w.said, "Somebody changed main") {
+		t.Errorf("a request that still says all is made anew:\n%s", w.said)
+	}
+}
+
 // What others merge while the request waits is converted too, and the branch only moves forwards.
 func TestUpgradeMainMovesWhileItWaits(t *testing.T) {
 	w := newUpgradeWorld(t, "gitlab")
@@ -780,6 +826,10 @@ func TestUpgradeBack(t *testing.T) {
 		if exists(filepath.Join(w.dir, "cells/acme/shim/desknew")) {
 			t.Error("a program of the new release is still among the wrappers of the desks")
 		}
+		// The old cellctl does not know --back, so the line that does is on the screen before it comes.
+		if i := strings.Index(w.said, "\n"+pasted+" --back\n"); i < 0 || i > strings.Index(w.said, "Assay v1.0.0 is back") {
+			t.Errorf("said:\n%s", w.said)
+		}
 	})
 	t.Run("settings that somebody changed since stay", func(t *testing.T) {
 		w := newUpgradeWorld(t, "gitlab")
@@ -850,6 +900,25 @@ func TestUpgradeBack(t *testing.T) {
 		}
 		if w.pin() != "assay v1.0.0" || w.main("README.md") != "changed" || strings.Contains(w.main(""), "records") {
 			t.Errorf("main:\n%s\nsaid:\n%s", w.main(""), w.said)
+		}
+		w.startedOld()
+	})
+	t.Run("a later change stands in the way", func(t *testing.T) {
+		w := newUpgradeWorld(t, "gitlab")
+		if err := w.types("y\n", false); err != nil {
+			t.Fatal(err)
+		}
+		w.sh(w.app, "git", "pull", "--quiet", "--ff-only", "origin", "main")
+		w.write("app/.assay-versions", strings.ReplaceAll(w.main(".assay-versions"), "v2.0.0", "v2.0.1"))
+		w.commit("Somebody pins another release")
+		want := "I cannot take it back in them:\n  .assay-versions\nTake that later change back on main with a request of your own, then type `cellctl upgrade --back` again.\nThe cell stays at v2.0.0"
+		if err := w.types("y\n", true); err == nil || !strings.Contains(err.Error(), want) || !exists(filepath.Join(w.dir, "running")) {
+			t.Fatalf("got %v", err)
+		}
+		w.sh(w.app, "git", "revert", "--no-edit", "HEAD")
+		w.sh(w.app, "git", "push", "--quiet", "origin", "HEAD:main")
+		if err := w.types("y\n", true); err != nil {
+			t.Fatal(err, "\n", w.said)
 		}
 		w.startedOld()
 	})
