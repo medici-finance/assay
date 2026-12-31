@@ -262,7 +262,23 @@ func cmdThroughput(hdr Header, mergeNowThreshold, unreviewedThreshold time.Durat
 	// the thing that failed, so a reader is never left thinking one stage's depth is real
 	// because the other's was. Neither is counted as a zero, and both are excluded from
 	// bottleneck selection by the existing Blind contract.
-	rs, rootsErr := resolveRootsOnce()
+	var stop time.Time // zero: wait for every read
+	if throughputDeadline > 0 {
+		stop = time.Now().Add(throughputDeadline)
+	}
+
+	// The standing orders are read first, while the deadline has the most time left: they lower
+	// the widths the advice may name.
+	var limits *orders.List
+	if standingOrders != nil {
+		var err error
+		limits, err = readBy(stop, func() (*orders.List, error) { return standingOrders("deskboard"), nil })
+		if err != nil {
+			limits = &orders.List{Stops: []string{err.Error()}}
+		}
+	}
+
+	rs, rootsErr := readBy(stop, func() (rootSet, error) { return resolveRootsOnce() })
 	rootsBlind := ""
 	if rootsErr != nil {
 		rootsBlind = "depth: the shared stream-root resolution failed, so this stage's queue " +
@@ -271,10 +287,29 @@ func cmdThroughput(hdr Header, mergeNowThreshold, unreviewedThreshold time.Durat
 		verifyStage.Blind = appendBlind(verifyStage.Blind, rootsBlind)
 	}
 
+	// The stages are read cheapest first, so the slow review sweep cannot use up the deadline
+	// before the other depths are read. The table's row order does not change.
+
+	// ---- verify depth ----
+	if rootsErr != nil {
+		// already blinded above; no read to attempt
+	} else if nv, err := readBy(stop, func() (*nextupReport, error) { return awaitingQueue(hdr, "awaiting", rs, true) }); err != nil {
+		verifyStage.Blind = appendBlind(verifyStage.Blind, "depth: "+err.Error())
+	} else if nv != nil {
+		n, partial := verifyDepth(nv)
+		verifyStage.Depth = intp(n)
+		verifyStage.Partial = partial
+		if len(rep.Roots) == 0 {
+			rep.Roots = nv.Roots
+		}
+	} else {
+		verifyStage.Blind = appendBlind(verifyStage.Blind, "depth: unexpected awaiting report shape")
+	}
+
 	// ---- dispatch depth ----
 	if rootsErr != nil {
 		// already blinded above; no read to attempt
-	} else if dv, err := dispatchFromRoots(hdr, "dispatch", rs, ""); err != nil {
+	} else if dv, err := readBy(stop, func() (*dispatchReport, error) { return dispatchFromRoots(hdr, "dispatch", rs, "") }); err != nil {
 		dispatchStage.Blind = appendBlind(dispatchStage.Blind, "depth: "+err.Error())
 	} else if dv != nil {
 		// Eligible, not Shown: the caps that hold a brief back are a throughput fact about
@@ -302,7 +337,6 @@ func cmdThroughput(hdr Header, mergeNowThreshold, unreviewedThreshold time.Durat
 	}
 
 	// ---- review depth ----
-	ahdr := hdr
 	if observationPath != "" {
 		depth, cutoff, err := frozenReviewDepth(observationPath, time.Now().UTC())
 		reviewStage.DepthNote = "complete review observation at " + cutoff + "; NEEDS-REVIEW plus RE-REVIEW; no additional review collection"
@@ -311,34 +345,11 @@ func cmdThroughput(hdr Header, mergeNowThreshold, unreviewedThreshold time.Durat
 		} else {
 			reviewStage.Depth = intp(depth)
 		}
-	} else if arep, err := cmdActions(&ahdr, mergeNowThreshold, unreviewedThreshold); err != nil {
+	} else if n, partial, err := reviewDepth(stop, hdr, mergeNowThreshold, unreviewedThreshold); err != nil {
 		reviewStage.Blind = appendBlind(reviewStage.Blind, "depth: "+err.Error())
-	} else if av, ok := arep.value.(actionsReport); ok {
-		n := 0
-		for _, row := range av.Rows {
-			if row.Action == actNeedsReview || row.Action == actReReview {
-				n++
-			}
-		}
+	} else {
 		reviewStage.Depth = intp(n)
-	} else {
-		reviewStage.Blind = appendBlind(reviewStage.Blind, "depth: unexpected actions report shape")
-	}
-
-	// ---- verify depth ----
-	if rootsErr != nil {
-		// already blinded above; no read to attempt
-	} else if nv, err := awaitingQueue(hdr, "awaiting", rs, true); err != nil {
-		verifyStage.Blind = appendBlind(verifyStage.Blind, "depth: "+err.Error())
-	} else if nv != nil {
-		n, partial := verifyDepth(nv)
-		verifyStage.Depth = intp(n)
-		verifyStage.Partial = partial
-		if len(rep.Roots) == 0 {
-			rep.Roots = nv.Roots
-		}
-	} else {
-		verifyStage.Blind = appendBlind(verifyStage.Blind, "depth: unexpected awaiting report shape")
+		reviewStage.Partial = partial
 	}
 
 	// ---- intake depth: could-not-check BY CONSTRUCTION ----
@@ -351,10 +362,6 @@ func cmdThroughput(hdr Header, mergeNowThreshold, unreviewedThreshold time.Durat
 		"depth: not read — `issueboard intake` owns this population and is a separate binary")
 
 	landAt := time.Now().UTC()
-	var limits *orders.List
-	if standingOrders != nil {
-		limits = standingOrders("deskboard")
-	}
 	for _, s := range []*stageRow{&dispatchStage, &reviewStage, &verifyStage, &intakeStage} {
 		slotsFor(s)
 		if limits != nil {
