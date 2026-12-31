@@ -3,6 +3,7 @@
 package main
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -1702,6 +1703,72 @@ func TestUpgradeRemindsOfTheSwitch(t *testing.T) {
 			t.Errorf("got %v\n%s", err, w.said)
 		}
 	})
+}
+
+// On GitLab the job for the board records what was merged. It needs the account of the board in the
+// roster and the text of the merge request in the merge commit, and only a person can see to both.
+func TestUpgradeLetsTheBoardRecordMerges(t *testing.T) {
+	const (
+		writer   = "ASSAY_TRUSTED_BOT_SLUGS=board-writer=gitlab:keeper:12\nASSAY_GITLAB_ROLE_EMAILS=board-writer=ada@example.test\n"
+		noName   = "the roster has to name the account of the board"
+		noText   = "One setting of the project is yours"
+		noJob    = "does not record what you merge yet, so a merged brief stays at `todo` and the verify desk is not offered it. \"How the board"
+		mine     = "- push --force"
+		copyThis = "/-/settings/ci_cd > Variables > STATUSGEN_ROSTER_ENV"
+	)
+	for name, c := range map[string]struct {
+		roster, token, text, job string
+		asks                     bool // before the question
+		said                     string
+	}{
+		"nothing is there":            {"", "glpat-board", "", "", true, noText},
+		"only one line of the roster": {strings.SplitAfter(writer, "\n")[0], "glpat-board", "", "", true, noText},
+		"all but the text":            {writer, "glpat-board", "%{title}", "", false, noText},
+		"all is there":                {writer, "", "%{title}\n\n%{description}", "", false, ""},
+		"the cell has no such token":  {"", "", "%{description}", "", false, noName},
+		"the job was changed":         {"", "glpat-board", "", mine, false, noJob},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newUpgradeWorld(t, "gitlab")
+			w.write("config/roster.env", w.read("config/roster.env")+c.roster)
+			w.gl.Users = append(w.gl.Users, gitlabtest.User{ID: 12, Username: "keeper", Email: "ada@example.test", Bot: true})
+			w.gl.Tokens["glpat-board"] = 12
+			w.gl.Settings = map[string]any{"merge_commit_template": c.text}
+			if c.token != "" {
+				w.write("config/gitlab-board-writer.token", c.token+"\n")
+			}
+			w.write("job-v1.0.0", jobText("v1.0.0"))
+			w.write("job-v2.0.0", strings.Replace(jobText("v2.0.0"), "- push", "- |\n      statusgen reconcile --apply --repo \"${THIS}\"\n      push", 1))
+			w.write("app/.gitlab-ci.yml", strings.Replace(jobText("v1.0.0"), "- push", cmp.Or(c.job, "- push"), 1))
+			w.commit("Jobs")
+			err := w.types("y\n", false)
+			if c.asks {
+				if err == nil || !strings.Contains(err.Error(), "It was keeper.") || !strings.Contains(err.Error(), copyThis) || !strings.Contains(err.Error(), "Nothing was changed.") {
+					t.Fatalf("got %v", err)
+				}
+				_, line, _ := strings.Cut(err.Error(), "type:\n   ")
+				line, _, _ = strings.Cut(line, "\n")
+				w.sh(w.dir, "/bin/sh", "-c", line)
+				err = w.types("y\n", false)
+			}
+			if err != nil {
+				t.Fatalf("%v\n%s", err, w.said)
+			}
+			for again := range 2 { // it is said until it is done
+				for _, s := range []string{noName, noText, noJob} {
+					if strings.Contains(w.said, s) != (s == c.said) {
+						t.Errorf("run %d: %q is wrong here:\n%s", again+1, s, w.said)
+					}
+				}
+				if strings.Contains(w.said, "  statusgen reconcile") {
+					t.Errorf("a line that no other can make place for:\n%s", w.said)
+				}
+				if err := w.types("", false); err != nil || !strings.Contains(w.said, "nothing to upgrade") {
+					t.Fatalf("typed again: %v\n%s", err, w.said)
+				}
+			}
+		})
+	}
 }
 
 // The board's list of work without a record can be read once the roster names its writer: the command

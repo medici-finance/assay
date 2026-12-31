@@ -613,32 +613,37 @@ func (u *upgrade) lookRoster() {
 	u.models = strings.Join(strong, ",")
 }
 
-// strict asks GitLab where it can be told to merge while a check is red, and whether it does not now.
-func (u *upgrade) strict() (at string, on bool, err error) {
-	var p struct {
-		Web      string `json:"web_url"`
-		Pipeline bool   `json:"only_allow_merge_if_pipeline_succeeds"`
-	}
+// mergeSettings is what GitLab says about merging in a project.
+type mergeSettings struct {
+	Web    string `json:"web_url"`
+	Strict bool   `json:"only_allow_merge_if_pipeline_succeeds"` // it does not merge while a check is red
+	Text   string `json:"merge_commit_template"`
+}
+
+// page is where a person changes them.
+func (m mergeSettings) page() string { return m.Web + "/-/settings/merge_requests" }
+
+func (u *upgrade) mergeSettings() (m mergeSettings, err error) {
 	f, err := forgeFor(u.repo(), "worker")
 	if err != nil {
-		return "", false, err
+		return m, err
 	}
 	raw, err := f.RepoHardeningRead(u.repo(), deskkit.HardeningReadProject)
 	if err == nil {
-		err = json.Unmarshal(raw, &p)
+		err = json.Unmarshal(raw, &m)
 	}
-	return p.Web + "/-/settings/merge_requests", p.Pipeline, err
+	return m, err
 }
 
 // lookGitLab: what the new release needs of the project and of the accounts of the roles.
 func (u *upgrade) lookGitLab() {
-	at, on, err := u.strict()
+	set, err := u.mergeSettings()
 	if err != nil {
 		u.need("GitLab at %s could not be asked about %s: %v", u.c.ForgeAPIBase, u.slug(), err)
 		return
 	}
-	if on {
-		u.blocked = at
+	if set.Strict {
+		u.blocked = set.page()
 	}
 	var low []string
 	tokens, _ := filepath.Glob(filepath.Join(u.c.Env.Get("GITLAB_TOKEN_STORE"), "gitlab-*.token"))
@@ -697,6 +702,11 @@ func (u *upgrade) build() (string, error) {
 	if err := u.job(wt); err != nil {
 		return "", err
 	}
+	if u.records && !u.namesWriter() {
+		if me, err := u.account("board-writer"); err == nil && me.Type == "Bot" { // else it is said at the end
+			u.needWriter("From this version on, a job of "+u.slug()+" records what you merge, and your roster does not name the account that does it.", me, me.Email)
+		}
+	}
 	settings, linked := filepath.Join(wt, ".claude", "settings.json"), false
 	u.linked = ""
 	for _, p := range []string{filepath.Dir(settings), settings} { // what a link names may lie outside of the checkout
@@ -719,7 +729,8 @@ func (u *upgrade) build() (string, error) {
 	}
 	if u.convert {
 		if _, err := sh(wt, statusgen, "migrate", "records-v1", "--root", "."); err != nil && strings.Contains(err.Error(), "held-unread") {
-			u.needWriter()
+			who, mail := u.boardWriter()
+			u.needWriter("The board of "+u.slug()+" lists work that has no record, and your roster does not name the account that keeps it, so that list cannot be read.", who, mail)
 			return "", nil
 		} else if err != nil {
 			u.need("The briefs could not be turned into records. %s", ending(err.Error(), 12))
@@ -795,7 +806,7 @@ func (u *upgrade) lastBoard() (sha, mail string) {
 const jobFile = ".gitlab-ci.yml"
 
 func (u *upgrade) job(wt string) error {
-	u.jobs, u.jobLines, u.jobsElse = false, nil, false
+	u.jobs, u.jobLines, u.jobsElse, u.records, u.recordsNot = false, nil, false, false, false
 	file := filepath.Join(wt, jobFile)
 	had, err := os.ReadFile(file)
 	if u.c.Forge != "gitlab" || errors.Is(err, os.ErrNotExist) || isLink(file) {
@@ -843,8 +854,13 @@ func (u *upgrade) job(wt string) error {
 	}
 	u.jobs = string(has) != string(had)
 	u.jobsElse = regexp.MustCompile(`(?m)^include:`).Match(has) && !regexp.MustCompile(`(?m)^[^#\n]*\bstatusgen -`).Match(has)
+	records := regexp.MustCompile(`(?m)^[^#\n]*\bstatusgen reconcile `)
+	u.records = records.Match(has)
+	u.recordsNot = !u.records && records.Match(want)
 	for l := range strings.Lines(string(want)) {
-		l = strings.TrimSpace(l)
+		if l = strings.TrimSpace(l); !strings.HasPrefix(l, "- ") {
+			continue // a line within a longer script
+		}
 		command, _, project := strings.Cut(strings.TrimPrefix(l, "- "), " --repo ")
 		if project && strings.HasPrefix(command, "statusgen ") && !regexp.MustCompile(`(?m)^[^#\n]*`+regexp.QuoteMeta(command)+` [^#\n]*--repo[ =]`).Match(has) {
 			u.jobLines = append(u.jobLines, l)
@@ -965,16 +981,36 @@ func (u *upgrade) tellLeft() {
 		}
 		say(where+" Each of these lines has to take the place of the line there that runs the same command without --repo, or briefs may stay at `todo`:\n  %s", u.slug(), strings.Join(u.jobLines, "\n  "))
 	}
+	const more = "\"How the board learns of a merge\" in docs/adopting-assay-gitlab.md of the assay repository"
+	if u.recordsNot {
+		say("The job in GitLab that keeps the board does not record what you merge yet, so a merged brief stays at `todo` and the verify desk is not offered it. %s has the lines that .gitlab-ci.yml needs for it.", more)
+	} else if u.records {
+		if !u.namesWriter() {
+			say("GitLab does not record what you merge yet, so a merged brief stays at `todo` and the verify desk is not offered it: the roster has to name the account of the board. See %s.", more)
+		}
+		if set, err := u.mergeSettings(); err != nil || !strings.Contains(set.Text, "%{description}") {
+			say("One setting of the project is yours: GitLab records what you merge only when the text of the merge request is in the merge commit. Until then a merged brief stays at `todo` and the verify desk is not offered it. Open %s: \"Merge commit message template\" has to have %%{description} in it, for example like this:\n%s", u.webBase()+"/-/settings/merge_requests", deskkit.GitLabMergeText)
+		}
+	}
 }
 
-// needWriter: main has reports of the job that keeps the board, which list work without a record.
-// They are read only when the roster names the account that wrote them. Anybody whose request was merged
-// can have made a commit with such a title, so the line for the roster names an account only if it is a
-// bot: on GitHub the forge says so, on GitLab only the token that the cell has for this role.
-func (u *upgrade) needWriter() {
-	const bots, mails = "ASSAY_TRUSTED_BOT_SLUGS", "ASSAY_GITLAB_ROLE_EMAILS"
+// namesWriter: the roster names the account that keeps the board, and on GitLab the address of its commits.
+func (u *upgrade) namesWriter() bool {
+	raw, _ := os.ReadFile(u.rosterPath())
+	for _, key := range []string{deskkit.EnvTrustedBotSlugs, deskkit.EnvGitLabRoleEmails} {
+		if at := lineOf(string(raw), key); at == nil || !strings.Contains(string(raw)[at[0]:at[1]], "board-writer=") {
+			return false
+		}
+	}
+	return true
+}
+
+// boardWriter is the account that kept the board until now, as far as the forge says so, and the address
+// in its commits. Anybody whose request was merged can have made a commit with such a title, so it is
+// known only if it is a bot: on GitHub the forge says so, on GitLab only the token that the cell has for
+// this role.
+func (u *upgrade) boardWriter() (who deskkit.Account, mail string) {
 	sha, mail := u.lastBoard()
-	var who deskkit.Account
 	if u.c.Forge == "gitlab" {
 		if me, err := u.account("board-writer"); err == nil && mail != "" && strings.EqualFold(me.Email, mail) {
 			who = me
@@ -986,6 +1022,12 @@ func (u *upgrade) needWriter() {
 			}
 		}
 	}
+	return who, mail
+}
+
+// needWriter asks for the line of the roster that names the account of the board.
+func (u *upgrade) needWriter(why string, who deskkit.Account, mail string) {
+	const bots, mails = deskkit.EnvTrustedBotSlugs, deskkit.EnvGitLabRoleEmails
 	if who.Type != "Bot" {
 		who = deskkit.Account{}
 	}
@@ -1011,7 +1053,6 @@ func (u *upgrade) needWriter() {
 		add = append(add, [2]string{mails, "board-writer=" + mail})
 	}
 	file := u.rosterPath()
-	why := "The board of " + u.slug() + " lists work that has no record, and your roster does not name the account that keeps it, so that list cannot be read."
 	raw, _ := os.ReadFile(file)
 	var edits, new []string
 	for _, kv := range add {
@@ -1028,7 +1069,11 @@ func (u *upgrade) needWriter() {
 	if len(edits) > 0 {
 		new = append([]string{"sed -i.bak " + strings.Join(edits, " ") + " " + bashQuote(file)}, new...)
 	}
-	u.need("%s %s\n%s", why, known, strings.Join(new, " && "))
+	text := why + " " + known + "\n" + strings.Join(new, " && ")
+	if u.c.Forge == "gitlab" {
+		text += "\nThe jobs on GitLab have their own copy of that file. " + u.copyHint()
+	}
+	u.need("%s", text)
 }
 
 // lineOf finds the line that sets key; the last one counts.

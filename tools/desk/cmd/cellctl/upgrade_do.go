@@ -386,8 +386,8 @@ func (u *upgrade) remind() {
 	}
 	strict := make(chan bool, 1)
 	go func() {
-		_, on, err := u.strict()
-		strict <- on && err == nil
+		set, err := u.mergeSettings()
+		strict <- err == nil && set.Strict
 	}()
 	select {
 	case on := <-strict:

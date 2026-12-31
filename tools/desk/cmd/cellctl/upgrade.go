@@ -79,6 +79,8 @@ type upgrade struct {
 	linked          string   // the plugin's release in project settings that are a link, when it is not the new one
 	jobLines        []string // the lines that it needs and that only the person can put in
 	jobsElse        bool     // the project's jobs come from other files, which are not read here
+	records         bool     // GitLab's job for the board records what was merged
+	recordsNot      bool     // this version's does, and the one in the project does not
 	jobsBack        string   // the lines that the way back could not change in it
 	blocked         string   // where GitLab is told not to merge while a check is red
 	settings        [][2]string
@@ -472,7 +474,7 @@ func (u *upgrade) run() error {
 			say("The desks of this cell are closed. To start them: cellctl up %s", u.c.Name)
 		}
 		if u.jobsElse { // that was said when the version changed
-			u.jobLines = nil
+			u.jobLines, u.recordsNot = nil, false
 		}
 		u.tellLeft()
 		return nil
