@@ -950,6 +950,9 @@ func TestUpgradeWhatRootStarts(t *testing.T) {
 		if strings.Contains(w.read("log")+w.read(cache+"bin/cellctl"), "planted") {
 			t.Errorf("it was started or is still there:\n%s", w.read("log"))
 		}
+		if !regexp.MustCompile(`(?s)person merges.* --stage .* --pinned `).MatchString(w.read("log")) {
+			t.Errorf("the release is not unpacked again after the merge:\n%s", w.read("log"))
+		}
 	})
 	t.Run("an archive without the signature", func(t *testing.T) {
 		w := newUpgradeWorld(t, "gitlab")
