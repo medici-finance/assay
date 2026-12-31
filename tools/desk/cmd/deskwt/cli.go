@@ -572,9 +572,8 @@ enough to be no session's just-created workspace (the fresh-worktree safety wind
 LOOSE FILES hold a worktree in this arm, in --reap-dead-sessions, in remove and in role-clean:
 any untracked file, and any git-ignored file unless every ignored entry is on a short closed
 list of things that are built again: node_modules/, __pycache__/ holding only compiled files,
-and the build output paths of the Assay repository itself (tools/desk/dist, deskd/dist and the
-binaries go build leaves beside its tools). A .env, a log, a database, or a build or dist
-directory anywhere else holds. So does a file placed directly in node_modules or a .env anywhere inside it, a listed
+and the build output directories of the Assay repository itself (tools/desk/dist, deskd/dist).
+A .env, a log, a database, a compiled program, or a build or dist directory anywhere else holds. So does a file placed directly in node_modules or a .env anywhere inside it, a listed
 directory that is a symlink or contains a Git repository, a submodule directory with files in
 it, an edit hidden by assume-unchanged or skip-worktree, and an inventory that cannot be read in full. A live run and --dry-run both name the files (paths only, at most
 five of each kind and a count), and the check runs again just before the delete. To let a

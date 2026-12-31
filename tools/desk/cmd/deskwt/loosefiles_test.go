@@ -76,11 +76,13 @@ var looseCases = []struct {
 		put("nested/a.txt")(t, rt)
 		mustGit(t, filepath.Join(rt, "nested"), "init", "-q")
 	}, "nested/"},
-	{"python cache", put("lib/__pycache__/m.cpython-313.pyc", "lib/__pycache__/n.cpython-313.pyc.140213"), ""},
+	{"python cache", put("__pycache__/m.cpython-313.pyc", "lib/__pycache__/m.cpython-313.opt-1.pyc",
+		"lib/deep/er/__pycache__/n.cpython-312.pyc", "lib/__pycache__/n.cpython-313.pyc.140213"), ""},
+	{"Finder file in a python cache", put("lib/__pycache__/m.cpython-313.pyc", "lib/__pycache__/.DS_Store"), "lib/__pycache__/.DS_Store"},
 	{"note in a python cache", put("lib/__pycache__/m.pyc", "lib/__pycache__/notes.txt"), "lib/__pycache__/notes.txt"},
-	{"desk build output", put("tools/desk/dist/deskwt", "tools/desk/dist/deskboot.exe", "statusgen/statusgen"), ""},
+	{"desk build output", put("tools/desk/dist/deskwt", "tools/desk/dist/deskboot.exe"), ""},
 	{"note in the desk build output", put("tools/desk/dist/deskwt", "tools/desk/dist/release-notes.md"), "tools/desk/dist/release-notes.md"},
-	{"directory where a binary belongs", put("statusgen/statusgen/notes"), "statusgen/statusgen"},
+	{"compiled program outside the build output", put("statusgen/statusgen"), "statusgen/statusgen"},
 	{"empty ignored directory", func(t *testing.T, rt string) {
 		if err := os.MkdirAll(filepath.Join(rt, "build", "sub"), 0o755); err != nil {
 			t.Fatal(err)
@@ -483,9 +485,6 @@ func TestRebuildablePathsAreIgnoredHere(t *testing.T) {
 	var paths []string
 	for p := range rebuildableBinDirs {
 		paths = append(paths, p+"/deskwt")
-	}
-	for p := range rebuildableBinaries {
-		paths = append(paths, p)
 	}
 	for _, p := range paths {
 		cmd := exec.Command("git", "check-ignore", "-q", "--no-index", p)

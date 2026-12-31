@@ -24,10 +24,11 @@ package main
 //   - node_modules/, at any depth: Node's package managers own the name. A file directly
 //     inside it that is not a package manager's own state file holds. A file inside a package
 //     is taken as that package's, except a dotenv file.
-//   - __pycache__/, at any depth, holding only compiled *.pyc files.
+//   - __pycache__/, at any depth, holding only compiled *.pyc files (m.cpython-313.pyc,
+//     m.cpython-313.opt-1.pyc). A .DS_Store beside them holds, as it does everywhere else:
+//     nothing in a build writes it back.
 //   - rebuildableBinDirs: this repository's build output directories, by exact path, holding
-//     only files named like a command.
-//   - rebuildableBinaries: the binaries `go build` leaves in this repository, by exact path.
+//     only files named like a command. A program compiled anywhere else holds.
 //
 // A dotenv file (.env, .env.local) is never rebuildable, wherever it is; a package's
 // .env.example is. A listed directory that is a symlink, or that contains a Git repository,
@@ -64,24 +65,6 @@ import (
 var rebuildableBinDirs = map[string]bool{
 	"tools/desk/dist": true,
 	"deskd/dist":      true,
-}
-
-// rebuildableBinaries are the executables a bare `go build` writes beside a main package of
-// this repository. Each is ignored by an anchored rule in the repository's .gitignore files.
-var rebuildableBinaries = map[string]bool{
-	"statusgen/statusgen":                   true,
-	"qualgen/qualgen":                       true,
-	"tools/statusgen":                       true,
-	"tools/freshness/freshness":             true,
-	"tools/pairedversions/pairedversions":   true,
-	"tools/claimguard/claimguard":           true,
-	"tools/desk/cellctl":                    true,
-	"tools/harnessgen/harnessgen":           true,
-	"tools/harnesslint/harnesslint":         true,
-	"tools/intake-eval/intake-eval":         true,
-	"tools/metrics-harvest/metrics-harvest": true,
-	"tools/skillslint/skillslint":           true,
-	"tools/winparity/winparity":             true,
 }
 
 // nodeStateFiles are the files npm, yarn and pnpm themselves keep directly in node_modules.
@@ -300,9 +283,6 @@ func looseGit(rt string, args ...string) ([]string, error) {
 
 // rebuildableRoot returns the closed-list entry rel is or lies in, or "" when it is in none.
 func rebuildableRoot(rel string) string {
-	if rebuildableBinaries[strings.TrimSuffix(rel, ".exe")] {
-		return rel
-	}
 	for i := 0; i <= len(rel); i++ {
 		if i < len(rel) && rel[i] != '/' {
 			continue
@@ -321,12 +301,6 @@ func notRebuildable(rt, root string) ([]string, error) {
 	fi, err := os.Lstat(top)
 	if err != nil {
 		return nil, err
-	}
-	if rebuildableBinaries[strings.TrimSuffix(root, ".exe")] {
-		if fi.Mode().IsRegular() {
-			return nil, nil
-		}
-		return []string{root}, nil
 	}
 	if !fi.IsDir() {
 		return []string{root}, nil // a file or a symlink standing in for the directory
