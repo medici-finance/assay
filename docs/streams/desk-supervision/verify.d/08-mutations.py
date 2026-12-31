@@ -3,8 +3,10 @@
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
+import sys
 import tempfile
 
 root = Path(__file__).resolve().parents[4]
@@ -28,7 +30,9 @@ print("rejected planted failed task result")
 # A second consumer must not be silently omitted by a check of only known sites.
 (scratch / scripts).mkdir(parents=True)
 shutil.copy2(root / scripts / "08-consumers.py", scratch / scripts / "08-consumers.py")
-text = (root / brief).read_text().replace("\nversion: 1", '\n  - "tools/second-consumer.md: fixed-here"\nversion: 1', 1)
+text, planted = re.subn(r"\n(version: \d)", r'\n  - "tools/second-consumer.md: fixed-here"\n\1', (root / brief).read_text(), count=1)
+if planted != 1:
+    sys.exit("could not plant the additional consumer: the brief has no 'version: <number>' line")
 (scratch / brief).write_text(text)
 result = subprocess.run(["python3", str(scratch / scripts / "08-consumers.py")],
                         capture_output=True, text=True, timeout=20)

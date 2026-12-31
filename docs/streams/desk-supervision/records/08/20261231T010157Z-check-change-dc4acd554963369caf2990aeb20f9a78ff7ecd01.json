@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "desk-supervision/08",
+  "at": "2026-12-31T01:01:57.061522Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "10",
+    "old": "2c11db6f4d9ed1e873e5e7cad6c9b80bc62f5983",
+    "new": "a0b952b1c3b763fd1239a787aa9155d1eb1f3a27",
+    "why": "The script planted its second consumer by replacing \"version: 1\", and the brief now says \"version: 2\", so nothing was planted and the check failed. It now matches any version number and stops with its own message when it cannot plant. What the check proves is the same."
+  }
+}
