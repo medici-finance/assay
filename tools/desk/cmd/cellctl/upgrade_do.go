@@ -155,6 +155,48 @@ func (u *upgrade) branch() string {
 	return "assay-upgrade-" + u.st.To
 }
 
+var upgradeBranch = regexp.MustCompile(`^assay-upgrade-v\d+\.\d+\.\d+(-back)?$`)
+
+// requestLead begins the text of every request that openReady opens.
+const requestLead = "Opened by `cellctl upgrade`. No reviewer has seen this request.\n" +
+	"Merge it only if you started the upgrade yourself and its screen shows the number of this request.\n\n"
+
+// openReady opens the request of the upgrade's own branch to main, or finds the one it opened before
+// a break. Other requests of the desk tools stay drafts with a merge hold until a reviewer approves.
+// This one is ready at once: the person who ordered it at the terminal looks at it and merges it.
+// Two guards in internal/deskkit name this function as their one exception.
+func (u *upgrade) openReady(f deskkit.Forge, title, body string) (*deskkit.PullRequest, error) {
+	repo, branch := u.repo(), u.branch()
+	if !upgradeBranch.MatchString(branch) {
+		return nil, plainf("%s is not a branch of an upgrade, so no request is opened for it.", branch)
+	}
+	pr, err := f.OpenChangeForBranch(repo, branch)
+	if err != nil {
+		return nil, err
+	}
+	if pr != nil && (pr.BaseRef != "main" || !strings.HasPrefix(pr.Body, strings.TrimSpace(requestLead))) {
+		return nil, plainf("The request %s comes from the branch %s, but it does not go to main or `cellctl upgrade` did not open it. Close it, then type `cellctl upgrade` again.", pr.URL, branch)
+	}
+	if pr == nil {
+		quiet := deskkit.SetOutboundNoticeWriter(io.Discard) // the text is this program's own
+		ref, err := f.CreateDraftChange(repo, deskkit.DraftChangeInput{Title: title, Body: requestLead + body, Head: branch, Base: "main"})
+		quiet()
+		if err != nil {
+			return nil, err
+		}
+		pr = &deskkit.PullRequest{Number: ref.Number, NodeID: ref.NodeID, URL: ref.URL, Draft: true}
+	}
+	if pr.Draft {
+		if err := deskkit.HoldUntilGate(pr.Body, repo, f); err != nil {
+			return nil, err
+		}
+		if err := f.MarkReadyForReview(pr.NodeID); err != nil {
+			return nil, err
+		}
+	}
+	return pr, nil
+}
+
 // request brings commit to the forge as one request and waits until a person has merged or closed
 // it. When main moves on meanwhile and the change no longer fits, it is made anew on the same branch.
 func (u *upgrade) request(commit, title, body string) (bool, error) {
@@ -177,29 +219,9 @@ func (u *upgrade) request(commit, title, body string) (bool, error) {
 		return false, err
 	}
 	if u.st.Number == 0 {
-		pr, err := f.OpenChangeForBranch(repo, branch)
+		pr, err := u.openReady(f, title, body)
 		if err != nil {
 			return false, err
-		}
-		if pr != nil && pr.BaseRef != "main" {
-			return false, plainf("The request %s comes from the branch %s and does not go to main. Close it, then type `cellctl upgrade` again.", pr.URL, branch)
-		}
-		if pr == nil {
-			quiet := deskkit.SetOutboundNoticeWriter(io.Discard) // the text is this program's own
-			ref, err := f.CreateDraftChange(repo, deskkit.DraftChangeInput{Title: title, Body: body, Head: branch, Base: "main"})
-			quiet()
-			if err != nil {
-				return false, err
-			}
-			pr = &deskkit.PullRequest{Number: ref.Number, NodeID: ref.NodeID, URL: ref.URL, Draft: true}
-		}
-		if pr.Draft {
-			if err := deskkit.HoldUntilGate(pr.Body, repo, f); err != nil {
-				return false, err
-			}
-			if err := f.MarkReadyForReview(pr.NodeID); err != nil {
-				return false, err
-			}
 		}
 		u.st.Number, u.st.URL = pr.Number, pr.URL
 		u.st.Changes = append(u.st.Changes, [2]string{})
@@ -271,7 +293,7 @@ func (u *upgrade) request(commit, title, body string) (bool, error) {
 
 // tell sends the person to the request.
 func (u *upgrade) tell() error {
-	say("\nMerge this: %s", u.st.URL)
+	say("\nMerge this, number %d: %s", u.st.Number, u.st.URL)
 	if u.convert && u.blocked != "" {
 		if err := writePrivateFile(u.redPath(), []byte(u.blocked)); err != nil {
 			return err

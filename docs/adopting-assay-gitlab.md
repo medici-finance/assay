@@ -118,6 +118,12 @@ replaced by it. And the human merge remains the outer gate it already is on this
 this control narrows what an accidental or bypassed merge can do, it does not remove the
 human from the loop.
 
+One request opens ready to merge and without this thread: the one of `cellctl upgrade`, from its own
+branch `assay-upgrade-<tag>` to `main`. No reviewer sees it, so nobody would lift the hold. The person
+who typed the command at a terminal looks at it and merges it, and its first lines say so. The check for
+a terminal stops accidents; it does not stop an agent that means to get past it. The merge is the
+decision, so merge such a request only if you started the upgrade yourself.
+
 ## 0.2 Group, not a personal namespace
 
 `create-fleet-gitlab.sh` provisions **group-owned** service accounts. A project under a

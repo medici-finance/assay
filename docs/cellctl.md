@@ -2765,8 +2765,9 @@ What you do:
 
 1. Answer one question. Before it, the command has looked at everything and says what will change. If
    something is in the way that only you can mend, it lists all of it at once and changes nothing.
-2. Merge the one request that it opens. It waits for the merge and goes on by itself. Until then the old
-   version is whole. A repository whose `main` pins the new release already gets no request.
+2. Merge the one request that it opens. No reviewer has seen it, so merge it only if you started the
+   upgrade and the screen shows its number. It waits for the merge and goes on by itself. Until then the
+   old version is whole. A repository whose `main` pins the new release already gets no request.
 3. Type your password when `sudo` asks for it: only root may place the tools in `/opt/desk-tools/bin`. The
    password counts for that step alone.
    In a container where you are root nothing is asked.

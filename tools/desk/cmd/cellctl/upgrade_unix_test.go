@@ -7,11 +7,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -1078,7 +1082,7 @@ func TestUpgradeOnlyItsOwnRequest(t *testing.T) {
 	t.Run("one that goes elsewhere", func(t *testing.T) {
 		w := newUpgradeWorld(t, "gitlab")
 		w.gl.Changes[50] = &gitlabtest.Change{Issue: gitlabtest.Issue{IID: 50, Author: 1, State: "opened"}, Source: branch, Target: "other", SHA: strings.Repeat("a", 40)}
-		if err := w.types("y\n", false); err == nil || !strings.Contains(err.Error(), "does not go to main") || strings.Contains(w.said, "Merge this") {
+		if err := w.types("y\n", false); err == nil || !strings.Contains(err.Error(), "it does not go to main") || strings.Contains(w.said, "Merge this") {
 			t.Errorf("got %v\n%s", err, w.said)
 		}
 	})
@@ -1108,6 +1112,63 @@ func TestUpgradeOnlyItsOwnRequest(t *testing.T) {
 			t.Errorf("said:\n%s", w.said)
 		}
 	})
+}
+
+// Only the upgrade opens a request without a merge hold, and only for its own branch to main.
+func TestUpgradeOpensReadyOnlyItsOwn(t *testing.T) {
+	w := newUpgradeWorld(t, "gitlab")
+	w.onRequest = func() {}
+	if err := w.types("y\n", false); err != nil {
+		t.Fatal(err)
+	}
+	c := w.gl.Changes[1]
+	if len(w.gl.Changes) != 1 || c.Source != "assay-upgrade-v2.0.0" || c.Target != "main" || c.Fork || c.Draft {
+		t.Errorf("the request: %+v", c)
+	}
+	if !strings.HasPrefix(c.Body, "Opened by `cellctl upgrade`. No reviewer has seen this request.\nMerge it only if you started the upgrade yourself") || !strings.Contains(w.said, "Merge this, number 1: ") {
+		t.Errorf("its text:\n%s\nsaid:\n%s", c.Body, w.said)
+	}
+	w.gl.Changes[50] = &gitlabtest.Change{Issue: gitlabtest.Issue{IID: 50, Author: 1, State: "opened", Body: "mine"}, Source: "assay-upgrade-v2.0.0-back", Target: "main", Draft: true, SHA: strings.Repeat("a", 40)}
+	if err := w.types("y\n", true); err == nil || !strings.Contains(err.Error(), "did not open it") || !w.gl.Changes[50].Draft {
+		t.Errorf("a draft of somebody else: %v", err)
+	}
+	f, _ := w.roleForge("worker")
+	for _, to := range []string{"", "v2", "v2.0.0-other", "v2.0.0/../main"} {
+		if _, err := (&upgrade{c: &Cell{Repo: w.app}, st: upgradeState{To: to}}).openReady(f, "t", "b"); err == nil || !strings.Contains(err.Error(), "not a branch of an upgrade") {
+			t.Errorf("%q: %v", to, err)
+		}
+	}
+	// openReady <- request <- run, goBack <- whole, which the command starts behind its gate for a terminal
+	for name, want := range map[string][]string{"openReady": {"request"}, "request": {"goBack", "run"}, "goBack": {"run", "whole"}} {
+		var got []string
+		files, _ := filepath.Glob("*.go")
+		for _, file := range files {
+			if strings.HasSuffix(file, "_test.go") {
+				continue
+			}
+			parsed, err := parser.ParseFile(token.NewFileSet(), file, nil, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, d := range parsed.Decls {
+				fn, ok := d.(*ast.FuncDecl)
+				ast.Inspect(d, func(n ast.Node) bool {
+					if s, is := n.(*ast.SelectorExpr); is && s.Sel.Name == name {
+						by := "a variable"
+						if ok {
+							by = fn.Name.Name
+						}
+						got = append(got, by)
+					}
+					return true
+				})
+			}
+		}
+		slices.Sort(got)
+		if got = slices.Compact(got); !slices.Equal(got, want) {
+			t.Errorf("%s is used by %q, want %q", name, got, want)
+		}
+	}
 }
 
 // No part of an address that is a name or a token, and nothing that moves the cursor, reaches the screen.
