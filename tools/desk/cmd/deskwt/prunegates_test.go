@@ -395,9 +395,9 @@ func TestPruneBatchesRemoval(t *testing.T) {
 			lists++
 		}
 	}
-	// One bookkeeping prune at Step A, one deregistration prune after the loop. Five
-	// removals must not add five more.
-	if prunes > 2 {
+	// git's dry run at Step A finds nothing to drop; the deregistration after the loop is a
+	// dry run and one prune (savecommits.go). Five removals must not add five more.
+	if prunes > 3 {
 		t.Fatalf("`git worktree prune` ran %d times for 5 removals — the removal is not batched; argv:\n%v", prunes, gitCalls(*calls))
 	}
 	// Enumeration + lock state + the one post-loop verification. The count must not grow
