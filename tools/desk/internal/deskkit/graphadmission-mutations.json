@@ -1,0 +1,95 @@
+{
+  "test": "go test ./internal/deskkit/ ./internal/loopengine/ ./cmd/deskdispatch/ -count=1 -timeout 300s -run '^(TestGraphAdmission|TestAdmissionContext|TestAdmissionDuty)'",
+  "control": {
+    "name": "CONTROL: no assignment is ever compared",
+    "file": "internal/deskkit/graphadmission.go",
+    "old": "\tif err := checkAssignment(a, st, now); err != nil {\n\t\treturn AdmissionResult{}, err",
+    "new": "\tif false {\n\t\treturn AdmissionResult{}, nil"
+  },
+  "mutations": [
+    {
+      "name": "accept a receipt the authority never recorded (TestGraphAdmissionDirectBypassDenied)",
+      "file": "internal/deskkit/graphadmission.go",
+      "old": "\treturn GraphEntry{}, graphHold(\"not-admitted\", \"the authority has no such dispatch\")",
+      "new": "\treturn GraphEntry{Receipt: r, State: GraphLaunched}, nil"
+    },
+    {
+      "name": "record only the lane, not the advice it read (TestGraphAdmissionDispatchReceipt)",
+      "file": "internal/deskkit/graphadmission.go",
+      "old": "\t\tr.Predictions = append(r.Predictions, ref)",
+      "new": "\t\t_ = ref"
+    },
+    {
+      "name": "start a duplicate of a running dispatch (TestGraphAdmissionDuplicateAndRetry)",
+      "file": "internal/deskkit/graphadmission.go",
+      "old": "\t\tcase same && (active || e.State == GraphAccepted):",
+      "new": "\t\tcase same && e.State == GraphAccepted:"
+    },
+    {
+      "name": "replay a launch whose outcome is unknown (TestGraphAdmissionDuplicateAndRetry)",
+      "file": "internal/deskkit/graphadmission.go",
+      "old": "\t\tcase e.State == GraphUnknown:",
+      "new": "\t\tcase false:"
+    },
+    {
+      "name": "reuse a failed attempt instead of requiring a new one (TestGraphAdmissionDuplicateAndRetry)",
+      "file": "internal/deskkit/graphadmission.go",
+      "old": "\t\tcase e.Receipt.Work.Attempt == r.Work.Attempt:",
+      "new": "\t\tcase false:"
+    },
+    {
+      "name": "bypass the acceptance-boundary head comparison (TestGraphAdmissionMovedHeadAtAcceptance)",
+      "file": "internal/deskkit/graphadmission.go",
+      "old": "\tif res.Candidate != st.Record.Candidate {",
+      "new": "\tif false {"
+    },
+    {
+      "name": "skip the claim-generation comparison (TestGraphAdmissionDeskProgramRace)",
+      "file": "internal/deskkit/graphadmission.go",
+      "old": "\tcase a.ClaimGeneration != st.ClaimGeneration:",
+      "new": "\tcase false:"
+    },
+    {
+      "name": "accept a cached eligibility flag in place of the context comparison (TestAdmissionContext)",
+      "file": "internal/deskkit/graphadmission.go",
+      "old": "\tif err := checkContext(f, st, now); err != nil {",
+      "new": "\tif err := checkContext(f, st, now); err != nil && f.Contract.Eligibility.Verdict != \"eligible\" {"
+    },
+    {
+      "name": "compare only role labels for independence (TestAdmissionDuty)",
+      "file": "internal/deskkit/graphadmission.go",
+      "old": "\tif res.State != \"satisfied\" {",
+      "new": "\tif slices.Contains(b.Duties[j].Against, own.Duty) {"
+    },
+    {
+      "name": "remove the floor derivation, so the operation stays dispatch (TestGraphAdmissionHumanFloorMerge)",
+      "file": "internal/deskkit/graphadmission.go",
+      "old": "\tfloor := func(artifact string) { add(graphFloor[strings.ToLower(strings.TrimSpace(artifact))]) }",
+      "new": "\tfloor := func(string) {}"
+    },
+    {
+      "name": "ignore a revoked operation (TestGraphAdmissionHolds)",
+      "file": "internal/deskkit/graphadmission.go",
+      "old": "\t\tif slices.Contains(st.RevokedOperations, op) {",
+      "new": "\t\tif false {"
+    },
+    {
+      "name": "launch without the recheck in the engine (TestGraphAdmissionLoop)",
+      "file": "internal/loopengine/admission.go",
+      "old": "\t\terr = b.Launch(ctx, d.Receipt)",
+      "new": "\t\terr = nil"
+    },
+    {
+      "name": "retry a launch that may have started (TestGraphAdmissionLoopEnds)",
+      "file": "internal/loopengine/admission.go",
+      "old": "\t\tc.settle(d.Receipt, started, err.Error())",
+      "new": "\t\tc.settle(d.Receipt, started && false, err.Error())"
+    },
+    {
+      "name": "emit a prompt for a repeated dispatch (TestGraphAdmissionDispatch)",
+      "file": "cmd/deskdispatch/graphadmission.go",
+      "old": "\tcase deskkit.GraphCoalesced:\n\t\treturn nil, deskkit.Refused(",
+      "new": "\tcase \"never\":\n\t\treturn nil, deskkit.Refused("
+    }
+  ]
+}

@@ -1,6 +1,7 @@
 package loopengine
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -253,6 +254,11 @@ type Config struct {
 	// implements no probe itself — the sources are per-consumer, like WorkEvidence. See
 	// liveness.go.
 	Observe *ObservableProbes
+
+	// Admission optionally binds an opted-in cohort to graph admission: its items are admitted
+	// before Loop.Dispatch and their results rechecked around Loop.Land. nil, the default, and
+	// every item outside the cohort leave both paths exactly as they were. See admission.go.
+	Admission *GraphAdmission
 	// runID is the per-Run() lineage token for the scheduling journal (journal.go). It is
 	// ENGINE-SET, not caller-set — it is unexported precisely so a caller cannot supply one:
 	// Run() mints a fresh token per invocation and threads it here (Config passes by value),
@@ -567,6 +573,12 @@ func fillPool(cfg Config, loop Loop, inflight map[string]Handle, parked map[stri
 		// when the failure was could-not-check) and the claim released after, so no other
 		// dispatcher can pick the item up mid-landing.
 		h, out := dispatchWithRetry(cfg, loop, it, tier)
+		if out != nil && errors.Is(out.Err, errCoalesced) {
+			cfg.logf("coalesced: %s — nothing changed since it was last dispatched", it.ID)
+			_ = ReleaseClaim(cfg, it)
+			cfg.journalEvent(loop.Name(), journalRelease, it, tier.String(), "", "coalesced — claim released")
+			continue
+		}
 		if out != nil {
 			cfg.logf("dispatch-error: %s: %s", it.ID, out.Summary(it.ID))
 			landOne(cfg, loop, out.Result(it, cfg.RunnerID))
@@ -593,7 +605,7 @@ func fillPool(cfg Config, loop Loop, inflight map[string]Handle, parked map[stri
 // error the engine files-and-continues (audit line, progress line) so the drain never wedges
 // on one item, and returns failed=true so the caller parks it.
 func landOne(cfg Config, loop Loop, r Result) (failed bool) {
-	if err := loop.Land(r); err != nil {
+	if err := cfg.land(loop, r); err != nil {
 		cfg.logf("filed-and-continued: %s (%v)", r.Item.ID, err)
 		// A land that failed is still a TERMINAL land for recovery: the dispatch completed,
 		// so the leftover claim is a leftover to release, not an in-flight item to reclaim.
@@ -640,11 +652,13 @@ func applyLivenessSweep(cfg Config, loop Loop, tracker *livenessTracker, infligh
 			} else {
 				cfg.logf("liveness: %s claim changed/absent under sweep — left untouched", o.item.ID)
 			}
+			cfg.abandon(o.item.ID, reason)
 			cfg.journalEvent(loop.Name(), journalReclaim, o.item, o.tier.String(), "", "liveness: "+reason)
 			delete(inflight, o.item.ID)
 			tracker.unregister(o.item.ID)
 		case livenessBlockedStartToClose:
 			cfg.logf("liveness: blocked-timeout %s — start-to-close wall cap for tier %s exceeded", o.item.ID, o.tier)
+			cfg.abandon(o.item.ID, "start-to-close wall cap exceeded")
 			landOne(cfg, loop, Result{Item: o.item, Verdict: VerdictBlocked, RunnerID: cfg.RunnerID})
 			cfg.journalEvent(loop.Name(), journalLand, o.item, o.tier.String(), VerdictBlocked, "liveness: start-to-close wall cap exceeded — blocked-timeout, filed and continued")
 			delete(inflight, o.item.ID)

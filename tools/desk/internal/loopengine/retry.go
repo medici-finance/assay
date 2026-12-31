@@ -473,13 +473,17 @@ func dispatchWithRetry(cfg Config, loop Loop, it Item, tier Tier) (Handle, *Retr
 			dispatched = withAttempt(it, attempt, pol.MaxAttempts)
 		}
 
-		h, err := loop.Dispatch(dispatched, tier)
+		h, err := cfg.dispatch(loop, dispatched, tier)
 		if err == nil {
 			if attempt > 1 {
 				cfg.logf("retry-recovered: %s on attempt %d/%d (waited %s)", it.ID, attempt, pol.MaxAttempts, slept)
 				journal(deskkit.ResultOK, fmt.Sprintf("%s: dispatch recovered on attempt %d/%d after %s of backoff", it.ID, attempt, pol.MaxAttempts, slept))
 			}
 			return h, nil
+		}
+
+		if errors.Is(err, errCoalesced) {
+			return nil, &RetryOutcome{Attempts: attempt, Stop: "coalesced", Slept: slept, Err: err}
 		}
 
 		c := Classify(err)

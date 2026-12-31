@@ -491,6 +491,10 @@ func dispatch(o dispatchOpts) error {
 		stepClaimAcquire, o.item, claimRepo, plan.claimKey, plan.claimTool, plan.claimStore.Label(), auth.source)
 	// From here every abort returns through held.settle, which releases the claim (#2355).
 	held := &heldClaim{o: o, tool: plan.claimTool, key: plan.claimKey, repo: claimRepo, auth: auth}
+	graph, gaErr := admitGraph(o, held)
+	if gaErr != nil {
+		return held.settle(gaErr)
+	}
 
 	// dispatch_ref: the per-RUN key, minted right after the claim stands —
 	// the claim key alone names the ITEM, which every re-dispatch, re-review and stale reclaim
@@ -819,6 +823,9 @@ func dispatch(o dispatchOpts) error {
 	}
 
 	// 7 — the prompt.
+	if prompt, perr = graph.launch(prompt); perr != nil {
+		return held.settle(perr)
+	}
 	emitErr := emitPrompt(o, prompt)
 	if emitErr == nil {
 		// 8 — say what has NOT happened. This verb prepares a run; it never starts the agent, so
@@ -1709,17 +1716,22 @@ type heldClaim struct {
 	// has handled it. A release that succeeds removes it (abortHome); when the release fails
 	// the home stays, and settle names the exact command that reclaims it.
 	home string
+	// graph is the item's graph admission, nil outside the cohort. release settles it first, while
+	// the claim that admission is bound to is still held.
+	graph *graphRun
 }
 
 // release releases the claim once and returns releaseClaim's phrase; later calls return the
 // same phrase without a second release.
 func (h *heldClaim) release() string {
 	if h.phrase == "" {
+		unsettled := h.graph.abort()
 		h.phrase = releaseClaim(h.o, h.tool, h.auth, h.key, h.repo)
 		if h.home != "" && h.phrase == "released" {
 			h.phrase += abortHome(h.o, h.home)
 			h.home = "" // handled: the phrase above says whether it went
 		}
+		h.phrase += unsettled
 	}
 	return h.phrase
 }
