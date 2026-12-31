@@ -280,7 +280,8 @@ func TestFleetScenarioMergeText(t *testing.T) {
 		set       int
 	}{
 		"GitLab's own":           {`null`, "configured: a merge commit has the description", 1},
-		"one that has it":        {`"%{title}\n\n%{description}"`, "", 0},
+		"one that has it":        {`"%{title}\n\n%{description}\n\nSee merge request %{reference}"`, "", 0},
+		"one that ends with it":  {`"%{title}\n\n%{description}"`, `whose last line is not "See merge request %{reference}"`, 0},
 		"another without it":     {`"%{title}"`, "of its own without %{description}", 0},
 		"GitLab takes no change": {`null`, "could not be set (HTTP 403)", 1},
 		"an answer cut short":    {`"%{title} and mo`, "could not be read, so it stays", 0},

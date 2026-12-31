@@ -1016,8 +1016,8 @@ func (p *provisioner) configureMergeText(projPath, now string) {
 		}
 		p.say("configured: a merge commit has the description of its merge request, so the board job can record the brief, if .gitlab-ci.yml has that job: see 2f-1 in docs/adopting-assay-gitlab.md")
 	default:
-		if !strings.Contains(now, "%{description}") {
-			p.record("the project has a merge commit template of its own without %%{description} — add it, or the board job records no merge")
+		if lacks := deskkit.GitLabMergeTextLacks(now); lacks != "" {
+			p.record("%s", lacks)
 		}
 	}
 }

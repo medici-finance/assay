@@ -47,7 +47,7 @@ func TestGitLabJobRecordsAMerge(t *testing.T) {
 	board := "statusgen: chore(status): regenerate [skip-status-regen]"
 	recorded := "app-board: chore(board): record what was merged|" + board
 	spaced := strings.NewReplacer("ASSAY_TRUSTED_BOT_SLUGS=worker=gitlab:app-worker:3,", "export ASSAY_TRUSTED_BOT_SLUGS='worker=gitlab:app-worker:3, ",
-		"app-board:8", "app-board:8'", "worker@forge.test,", "worker@forge.test ").Replace(gitlabRoster)
+		"app-board:8", "app-board:8'", "worker=worker@forge.test,board-writer=board@forge.test", `"board-writer=board@forge.test worker=worker@forge.test"`).Replace(gitlabRoster)
 	part := "delivery: [{in: \"app#4\", covers: partial}]\n"
 	// These merges go on record, and the brief stays open: they are a part of it, or may be.
 	open := []string{"a part, merged without a number", "a part by its title"}

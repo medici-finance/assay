@@ -619,8 +619,8 @@ func (p *provisioner) configureMergeChecks(pp string) {
 // that the change delivers, and the board job reads that in the history. A text of your own stays.
 func (p *provisioner) configureMergeText(pp, now string) {
 	if now != "" {
-		if !strings.Contains(now, "%{description}") {
-			p.fail("the project has a merge commit template of its own without %%{description} — add it, or the board job records no merge")
+		if lacks := deskkit.GitLabMergeTextLacks(now); lacks != "" {
+			p.fail("%s", lacks)
 		}
 		return
 	}
