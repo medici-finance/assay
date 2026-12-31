@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -80,6 +82,10 @@ type reconcilePlan struct {
 	scanned   bool
 	commsCfg  *deskCommsConfig
 	protected []int
+	// spare, when set, names the orphans that nobody agreed to end: before one is signalled, the
+	// apply stops with errSpared. keepStops leaves the STOP files that a person set.
+	spare     func(cellstop.Marked) bool
+	keepStops bool
 }
 
 type reconcileIO struct {
@@ -456,46 +462,57 @@ func (c *Cell) liveLeaseHolders() []int {
 	return pids
 }
 
-func (c *Cell) reconcileApply(plan *reconcilePlan, roles []string, comms *deskCommsConfig, out io.Writer) error {
+// stopOrphans ends them, as the inventory just listed them.
+func (c *Cell) stopOrphans(orphans []cellstop.Marked) error {
+	if len(orphans) == 0 {
+		return nil
+	}
 	m := c.cellMarker()
-	for round := 0; ; round++ {
-		if len(plan.Orphans) > 0 {
-			// Re-prove each orphan's role lease is still free right before any signal.
-			for _, o := range plan.Orphans {
-				dir := c.cadenceDir(o.Role)
-				if o.Role == "comms" {
-					dir = c.commsDir()
-				}
-				if busy, err := cellcadence.Probe(dir); err != nil || busy {
-					return fmt.Errorf("role %s gained a live owner; nothing further was signalled", o.Role)
-				}
+	// Re-prove each orphan's role lease is still free right before any signal.
+	for _, o := range orphans {
+		dir := c.cadenceDir(o.Role)
+		if o.Role == "comms" {
+			dir = c.commsDir()
+		}
+		if busy, err := cellcadence.Probe(dir); err != nil || busy {
+			return fmt.Errorf("role %s gained a live owner; nothing further was signalled", o.Role)
+		}
+	}
+	// Immediately before EACH signal, the whole shield is recomputed from scratch: the
+	// orphans' role leases must still be free, and a fresh listing over every live holder
+	// (this cell's leases, plus every other cell's cellctl and every readable process that
+	// is not this cell's) must still name the target as the same orphan.
+	reprove := func() ([]cellstop.Marked, error) {
+		for _, o := range orphans {
+			dir := c.cadenceDir(o.Role)
+			if o.Role == "comms" {
+				dir = c.commsDir()
 			}
-			// Immediately before EACH signal, the whole shield is recomputed from scratch: the
-			// orphans' role leases must still be free, and a fresh listing over every live holder
-			// (this cell's leases, plus every other cell's cellctl and every readable process that
-			// is not this cell's) must still name the target as the same orphan.
-			orphanRoles := plan.Orphans
-			reprove := func() ([]cellstop.Marked, error) {
-				for _, o := range orphanRoles {
-					dir := c.cadenceDir(o.Role)
-					if o.Role == "comms" {
-						dir = c.commsDir()
-					}
-					if busy, err := cellcadence.Probe(dir); err != nil || busy {
-						return nil, fmt.Errorf("role %s gained a live owner", o.Role)
-					}
-				}
-				marked, _, err := cellstop.Scan(m, c.liveLeaseHolders(), nil)
-				return marked, err
-			}
-			ctx, cancel := context.WithTimeout(context.Background(), orphanGrace+15*time.Second)
-			err := cellstop.StopMarked(ctx, m, plan.Orphans, orphanGrace, reprove)
-			cancel()
-			if err != nil {
-				return err
+			if busy, err := cellcadence.Probe(dir); err != nil || busy {
+				return nil, fmt.Errorf("role %s gained a live owner", o.Role)
 			}
 		}
+		marked, _, err := cellstop.Scan(m, c.liveLeaseHolders(), nil)
+		return marked, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), orphanGrace+15*time.Second)
+	defer cancel()
+	return cellstop.StopMarked(ctx, m, orphans, orphanGrace, reprove)
+}
+
+// errSpared: a program runs that nobody agreed to end.
+var errSpared = errors.New("another program of this cell still runs")
+
+func (c *Cell) reconcileApply(plan *reconcilePlan, roles []string, comms *deskCommsConfig, out io.Writer) error {
+	for round := 0; ; round++ {
+		if plan.spare != nil && slices.ContainsFunc(plan.Orphans, plan.spare) {
+			return errSpared
+		}
+		if err := c.stopOrphans(plan.Orphans); err != nil {
+			return err
+		}
 		next := c.reconcileInventory(roles, comms)
+		next.spare, next.keepStops = plan.spare, plan.keepStops
 		if why := next.blocked(); why != "" {
 			return fmt.Errorf("after stopping orphans: %s", why)
 		}
@@ -525,7 +542,8 @@ func (c *Cell) reconcileApply(plan *reconcilePlan, roles []string, comms *deskCo
 			_, _ = fmt.Fprintln(out, "[reconcile] comms: recovery recorded")
 			continue
 		}
-		if err := c.clearCadence(e.Role, true); err != nil {
+		_, ours, _ := readDownStop(filepath.Join(c.cadenceDir(e.Role), "STOP"))
+		if err := c.clearRecord(e.Role, true, ours || !plan.keepStops); err != nil {
 			return err
 		}
 		_, _ = fmt.Fprintf(out, "[reconcile] %s: recovery recorded\n", e.Role)
