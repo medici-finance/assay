@@ -2,6 +2,8 @@
 """Actual canonical refresh-production controls; explicit owned container required.
 Each fault must produce a named runtime failure; source bytes restore exactly.
 A compound fault removes cooperating checks for the single broken execution mode.
+With --anchors it only checks that every fault still fits the source: no container,
+no write, no test run.
 """
 import os
 import pathlib
@@ -10,14 +12,15 @@ import subprocess
 import sys
 
 module = pathlib.Path(__file__).resolve().parents[2]
-if not os.environ.get('ASSAY_TEST_POSTGRES_DSN'):
+anchors = sys.argv[1:]==['--anchors']
+if not anchors and not os.environ.get('ASSAY_TEST_POSTGRES_DSN'):
     raise SystemExit('explicit disposable-container DSN required')
-top = pathlib.Path(subprocess.check_output(['git','rev-parse','--show-toplevel'],cwd=module,text=True).strip())
-branch = subprocess.check_output(['git','branch','--show-current'],cwd=module,text=True).strip()
-if not (top/'.git').is_file() or not branch.startswith('codex/'):
+top = module.parent if anchors else pathlib.Path(subprocess.check_output(['git','rev-parse','--show-toplevel'],cwd=module,text=True).strip())
+branch = '' if anchors else subprocess.check_output(['git','branch','--show-current'],cwd=module,text=True).strip()
+if not anchors and (not (top/'.git').is_file() or not branch.startswith('codex/')):
     raise SystemExit('owned linked feature worktree required')
 paths=['store/mirror.go','store/refresh.go','store/refresh_attempt.go','store/migrations/00003_refresh.sql']
-subprocess.run(['git','diff','--exit-code','HEAD','--',*paths],cwd=module,check=True,stdout=subprocess.DEVNULL)
+if not anchors: subprocess.run(['git','diff','--exit-code','HEAD','--',*paths],cwd=module,check=True,stdout=subprocess.DEVNULL)
 original={p:(module/p).read_bytes() for p in paths}
 env=dict(os.environ,GOWORK='off',GOPROXY='off',GOTOOLCHAIN='local')
 
@@ -31,7 +34,7 @@ def change(state,path,old,new):
         raise RuntimeError('nonunique mutation anchor: '+path)
     state[path]=state[path].replace(old,new)
 
-def mutate(name):
+def mutate(name,plant=True):
     state={p:b.decode() for p,b in original.items()}
     code='store/refresh.go';attempt='store/refresh_attempt.go';sql='store/migrations/00003_refresh.sql'
     if name=='canonical-store':
@@ -72,7 +75,11 @@ def mutate(name):
     elif name=='zero-entry':
         change(state,attempt,'if o.HTTP.Value == 0 {','if o.HTTP.Value==0 {return false}; if false {')
     elif name=='postcommit-zero-closure':
-        change(state,attempt,'_ = g.ObserveAttempt(cleanup, reservation, mirror.AttemptObservation{HTTP: mirror.WorkCount{Known: true}, DecodedBytes: mirror.WorkCount{Known: true}, Retry: mirror.RetryEvidence{Knowledge: mirror.RetryNoConstraint}, ObservedAt: time.Now().UTC()})','_ = cleanup')
+        change(state,attempt,'e = g.ObserveAttempt(cleanup, reservation, UnsentAttempt(time.Now().UTC()))','e = cleanup.Err()')
+    elif name=='unacked-reservation':
+        change(state,attempt,'return reservation, attemptHeld(mirror.AttemptUnknownHeld)','return mirror.AttemptReservation{}, attemptHeld(mirror.AttemptUnknownHeld)')
+    elif name=='unrecorded-refusal':
+        change(state,attempt,'return reservation, attemptHeld(mirror.AttemptCallerHeld)','return mirror.AttemptReservation{}, attemptHeld(mirror.AttemptCallerHeld)')
     elif name=='joined-absence-proof':
         change(state,'store/mirror.go','if len(u.NotInInventory) > 0 && (!u.CompleteScan || !u.FullInventory) {','if false {')
     elif name=='shared-retry-policy':
@@ -100,7 +107,8 @@ def mutate(name):
     elif name=='sql-reservation':
         change(state,sql,'CREATE TRIGGER refresh_attempt_insert_guard BEFORE INSERT ON public.refresh_attempts FOR EACH ROW EXECUTE FUNCTION public.guard_refresh_attempt_insert();','-- lower reservation guard removed by planted fault')
     else: raise RuntimeError('unknown fault')
-    for p,text in state.items(): (module/p).write_text(text)
+    if plant:
+        for p,text in state.items(): (module/p).write_text(text)
 
 controls=[
  ('canonical-store','TestPGRefreshGateAtomicCompletion'),
@@ -114,6 +122,8 @@ controls=[
  ('decoded-prefix','TestPGRefreshAttemptAuthority'),
  ('zero-entry','TestPGRefreshAttemptAuthority'),
  ('postcommit-zero-closure','TestPGRefreshCapacityCancellation'),
+ ('unacked-reservation','TestPGRefreshUnackedReservation'),
+ ('unrecorded-refusal','TestPGRefreshUnackedReservation'),
  ('requirement-class','TestPGRefreshRequirementBackoff'),
  ('outcome-version','TestPGRefreshRequirementBackoff'),
  ('review-owner-isolation','TestPGRefreshRequirementBackoff'),
@@ -131,6 +141,9 @@ controls=[
  ('data-clock-after-io','TestPGRefreshCompletionClockRefusal'),
  ('data-clock-final','TestPGRefreshCompletionClockRefusal'),
 ]
+if anchors:
+    for name,_ in controls: mutate(name,plant=False)
+    print('PASS: '+str(len(controls))+' faults fit the source');sys.exit(0)
 composites={'common-transaction','source-debit','aggregate-reconciliation','joined-caller-ceiling'}
 # Resume qualification after a corrected planted fault; prior controls are kept
 # with their exact source fingerprints, never silently reported by this suffix.
