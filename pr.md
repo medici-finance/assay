@@ -26,23 +26,23 @@ A second agent, that made neither the change nor the work. Each comment holds th
 | desk-tools/10 | 2, 3, 4, 5, 6, 7, 9, 10 | #407 | `approve desk-tools/10 check-change 17de1f9a4016c0d5ab95d415518dee2dd4991c32` |
 | windows-port/11 | 1, 6, 8 | #1640 | `approve windows-port/11 check-change 0af56ac8e877efef5f7d52a41a2a8b24d862c41d` |
 
-The first line is for the three checks that are left in desk-tools/10, the second for the nine that are left in windows-port/11. An older approval of windows-port/11 on #1640 doesn't count for this.
+The first line is for the three checks that are left in desk-tools/10, the second for the nine that are left in windows-port/11. The approval of windows-port/11 that #9867 brought to #1640 doesn't count for this.
 
 ## Claims and how you verified them
 
 - Claim: Each withdrawn check has a pass on record.
   How you verified it: Read the notes and runs in the records of both briefs. Check 6 of windows-port/11 passed in an earlier form; the verifier wrote down then that both programs had printed the same 183 bytes.
 - Claim: With the two comments the lint passes.
-  How you verified it: Ran `statusgen --lint` of v1.0.109 on a copy of the branch, with the records and with a `main` that has the changes of `mend-check-commands` and their records, against a saved copy of the forge with made-up comments: 2 problems without them, none with them.
+  How you verified it: Ran the statusgen of today's `main` (2d78dc7d9, with #9867) on a copy of this branch with trial records, against a saved copy of the real comments: 2 problems, the two missing approvals. With both comments made up: none.
 - Claim: Nothing else on the board moves.
-  How you verified it: Compared `statusgen export` before and after: only the lists of checks of the two briefs differ. Both stay done, and windows-port/14, which depends on windows-port/11, stays the same.
-- Claim: #9760 and #9765 still merge cleanly.
-  How you verified it: Merged both into a copy of the branch, at 1bce220e4 and dc8b99674, without a conflict. In either order the lint finds no new problem for the two briefs. Checks 7, 10 and 11 of windows-port/11 pass there.
+  How you verified it: Compared `statusgen export` of `main` and of this branch: only the lists of checks of the two briefs differ.
+- Claim: #9760 and #9765 are not held up by this.
+  How you verified it: Merged each into a copy of `main` that has this change, at 1bce220e4 and dc8b99674. The lint finds nothing about the two briefs. Both conflict with `main` in `tools/go-analysis/baseline.json`, with or without this change, and each still needs records for the checks it changes in other briefs (check 3 of windows-port/14; #9765 also check 3 of milestone-support/02).
 - Not run: the other checks that are left. Their commands and conditions are unchanged.
 
 ## Automated assistance
 
-Yes. An agent in a session of the owner wrote the change and this text, and pushed the first commit. The worker app merged `main`, added the records and opened this pull request. The output was checked against CONTRIBUTING's "What must not appear" list.
+Yes. An agent in a session of the owner wrote the change and this text and merged `main`. The worker app added the records and opened this pull request. The output was checked against CONTRIBUTING's "What must not appear" list.
 
 ## Linked issue
 
