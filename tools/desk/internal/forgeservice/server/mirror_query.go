@@ -34,6 +34,13 @@ type MirrorQueryConfig struct {
 	Admission    mirror.Admission
 	Source       *deskkit.MirrorReadSource
 	MetadataOnly bool
+	// OpenSource, when set, supplies the source for each read in place of Source, so
+	// a long-lived server follows a token file its operator renews. A source for any
+	// other repository is refused. Source is still required: it is checked at open.
+	OpenSource func() (*deskkit.MirrorReadSource, error)
+	// OpenRuntime replaces store.OpenRefreshRuntime for an owned test database that
+	// cannot satisfy the production role profile. Nil in every program.
+	OpenRuntime func(context.Context, store.Config, store.RefreshRoleProfile) (*store.DB, error)
 }
 
 type MirrorQueryHandler struct {
@@ -41,6 +48,7 @@ type MirrorQueryHandler struct {
 	verifier     *auth.Verifier
 	admission    mirror.Admission
 	source       *deskkit.MirrorReadSource
+	openSource   func() (*deskkit.MirrorReadSource, error)
 	metadataOnly bool
 	policy       auth.GrantScope
 	db           *store.DB
@@ -76,7 +84,11 @@ func OpenMirrorQuery(ctx context.Context, c MirrorQueryConfig) (*MirrorQueryHand
 	}
 	openCtx, cancelOpen := context.WithTimeout(ctx, c.Connection.Timeout)
 	defer cancelOpen()
-	db, err := store.OpenRefreshRuntime(openCtx, c.Connection, c.Roles)
+	open := c.OpenRuntime
+	if open == nil {
+		open = store.OpenRefreshRuntime
+	}
+	db, err := open(openCtx, c.Connection, c.Roles)
 	if err != nil {
 		return nil, err
 	}
@@ -87,7 +99,7 @@ func OpenMirrorQuery(ctx context.Context, c MirrorQueryConfig) (*MirrorQueryHand
 	}
 	lifetime, stop := context.WithCancel(ctx)
 	return &MirrorQueryHandler{
-		profile: c.Profile, verifier: c.Verifier, admission: c.Admission, source: c.Source, metadataOnly: c.MetadataOnly,
+		profile: c.Profile, verifier: c.Verifier, admission: c.Admission, source: c.Source, openSource: c.OpenSource, metadataOnly: c.MetadataOnly,
 		policy: p, db: db, mirror: observations, limits: c.Limits, lifetime: lifetime, stop: stop,
 	}, nil
 }
@@ -215,7 +227,13 @@ func (h *MirrorQueryHandler) mirrorCoordinator(authority refresh.CallerAuthority
 		openSource = deskkit.NewGitHubMetadataMirrorIngestSource
 	}
 	p := h.policy
-	source, err := openSource(h.source, p.Scope.AdmissionID, p.SourceID, clock.Now, gate)
+	reader := h.source
+	if h.openSource != nil {
+		if reader, err = h.openSource(); err != nil || reader == nil || reader.RepositoryID() != p.Scope.Repository {
+			return nil, auth.ErrConfig
+		}
+	}
+	source, err := openSource(reader, p.Scope.AdmissionID, p.SourceID, clock.Now, gate)
 	if err != nil {
 		return nil, auth.ErrConfig
 	}
