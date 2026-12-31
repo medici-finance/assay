@@ -19,7 +19,7 @@ var (
 	stderr io.Writer = os.Stderr
 )
 
-// writeResult is what planCut returns: the outcome to audit and the exit status.
+// writeResult is what prepareCut and landCut return: the outcome to audit and the exit status.
 // err is nil for ok/noop and a *deskkit.DeskError otherwise (its code drives the exit).
 type writeResult struct {
 	verb   string // discriminated verb for the audit ("cut" before the tag is known, then "cut:<tag>")
@@ -46,7 +46,7 @@ func noop(verb, sha, detail string) writeResult {
 // written, so five rehearsals must not open a 15-minute breaker against the real cut,
 // which is what they did while a dry run audited `noop`.
 //
-// The ONLY caller is the a.dryRun branch of planCut, which returns before createTagRef.
+// The ONLY caller is the a.dryRun branch of landCut, which returns before createTagRef.
 // That is the property that makes the exemption safe rather than a laundering route: the
 // flag that selects this result is the same flag that suppresses the write, so there is
 // no argv for which a caller gets both the exemption and a ref. TestDryRunResultIsOnlyReachableWithoutAWrite
@@ -90,7 +90,7 @@ func deskDir() (string, error) {
 	return deskkit.StateDir()
 }
 
-// auditLock is the flock held across LoadEntries→remote-call→audit-append, so two
+// auditLock is the flock held across LoadEntries→ref reads→ref create→audit-append, so two
 // parallel desk sessions cannot double-cut or double-count. A lock held >60s is treated
 // as stale → Unverifiable (exit 6).
 type auditLock struct{ l *deskkit.AuditLock }
@@ -99,29 +99,42 @@ type auditLock struct{ l *deskkit.AuditLock }
 // var only so a test can shorten it; production is the shared 60s bound, with no flag or env override.
 var lockWait = deskkit.AuditLockWait
 
-func acquireAuditLock() (*auditLock, error) {
+// acquireAuditLock also reports whether the lock was busy at first: another process then held it
+// while this one was on its way here.
+func acquireAuditLock() (l *auditLock, queued bool, err error) {
 	dir, err := deskDir()
 	if err != nil {
-		return nil, deskkit.Unverifiable("cannot resolve desk-tools dir (HOME missing?)", err)
+		return nil, false, deskkit.Unverifiable("cannot resolve desk-tools dir (HOME missing?)", err)
 	}
 	// The one choke point for the audit lock: it records the holder's pid and start beside the lock,
 	// and a lock still busy after the wait names the lock file, that holder and the clearing action.
-	l, err := deskkit.AcquireAuditLock(dir, lockWait)
-	if err != nil {
-		return nil, err
+	held, err := deskkit.AcquireAuditLock(dir, 0)
+	if err != nil && deskkit.IsAuditLockContended(err) {
+		queued = true
+		held, err = deskkit.AcquireAuditLock(dir, lockWait)
 	}
-	return &auditLock{l: l}, nil
+	if err != nil {
+		return nil, queued, err
+	}
+	return &auditLock{l: held}, queued, nil
 }
 
 func (l *auditLock) release() { l.l.Release() }
 
 // runOutward is the single orchestration path for the mutating verb. Guard() has already
-// run in main. It holds the flock across:
+// run in main. It is two steps:
 //
-//	LoadEntries → AllowWrite → plan(validation + remote calls) → audit append
+//	no lock:    prepareCut — argv, repo gate, login, public-repo gate; a --dry-run ends here
+//	audit lock: LoadEntries → AllowWrite → landCut(ref reads + ref create) → audit append
 //
-// so the rate-limit read, the remote calls, and the audit write are one critical
-// section. Every exit path writes exactly one audit line — including refusals,
+// so the rate-limit read, the reads the cut decides on, the create, and the audit write are one
+// critical section, and no other desk writer on this host waits for a login or a gate. The audit
+// lock is shared with them: it used to be held for all of it. A run that had to queue for the
+// lock prepares again under it, so nothing read before the queue is carried into the write.
+//
+// The gate still comes first: it is asked before preparing, so a run out of budget logs in
+// nowhere, and its refusal is reported ahead of anything preparation found. Every exit path
+// writes exactly one audit line — including refusals,
 // which is what lets the gates see a loop at all.
 //
 // WHICH gate a refusal feeds: a refusal is audited
@@ -130,15 +143,19 @@ func (l *auditLock) release() { l.l.Release() }
 // circuit breaker. "A refusal loop must be stopped" is therefore enforced by the
 // breaker, not by the shared hourly counter. A `--dry-run` is audited `dryrun` and feeds
 // NEITHER meter — see cut.go's dryNoop and deskkit.ResultDryRun.
-func runOutward(args []string, plan func(entries []deskkit.Entry) writeResult) int {
-	lock, err := acquireAuditLock()
+func runOutward(args, rest []string) int {
+	var cut *preparedCut
+	if deskkit.AllowWrite(toolName, repoSlug, 0) == nil {
+		cut = prepareCut(rest)
+	}
+
+	lock, queued, err := acquireAuditLock()
 	if err != nil {
 		return finishAudit(args, writeResult{verb: toolName, result: deskkit.LockStepResult(err, deskkit.ResultUnverifiable), detail: err.Error(), err: err})
 	}
 	defer lock.release()
 
-	entries, lerr := deskkit.LoadEntries()
-	if lerr != nil {
+	if _, lerr := deskkit.LoadEntries(); lerr != nil {
 		return finishAudit(args, writeResult{verb: toolName, result: deskkit.ResultUnverifiable, detail: lerr.Error(), err: lerr})
 	}
 	// Scope the gate on the compiled-in repo — the same slug finishAudit records on
@@ -152,7 +169,13 @@ func runOutward(args []string, plan func(entries []deskkit.Entry) writeResult) i
 		return finishAudit(args, writeResult{verb: toolName, result: resultForErr(aerr), detail: aerr.Error(), err: aerr})
 	}
 
-	return finishAudit(args, plan(entries))
+	if cut == nil || (queued && cut.done == nil) {
+		cut = prepareCut(rest)
+	}
+	if cut.done != nil {
+		return finishAudit(args, *cut.done)
+	}
+	return finishAudit(args, landCut(cut))
 }
 
 // finishAudit writes the audit line and returns the process exit code. No token material

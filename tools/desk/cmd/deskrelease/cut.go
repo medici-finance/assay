@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"sync"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	"github.com/medici-finance/assay/tools/desk/internal/topology"
@@ -185,40 +186,55 @@ func validateTag(tag string) error {
 	return nil
 }
 
-// planCut is the whole act. Order matters and is fail-closed at every step:
+// preparedCut is a cut whose checks before the ref reads all passed, or, when done is set, one
+// that already has its result.
+type preparedCut struct {
+	verb string
+	args cutArgs
+	c    *ghClient
+	done *writeResult
+}
+
+func cutDone(wr writeResult) *preparedCut { return &preparedCut{done: &wr} }
+
+// prepareCut and landCut are the whole act: prepareCut runs without the audit lock and landCut
+// under it. Order matters and is fail-closed at every step:
 //
-//	parse argv → validate tag → repo gate → mint desk-App token →
-//	if the tag exists: noop when it is ALREADY at the current origin/main HEAD,
+//	parse argv → validate tag → repo gate → mint desk-App token → public-repo gate →
+//	[audit lock] if the tag exists: noop when it is ALREADY at the current origin/main HEAD,
 //	refuse otherwise → re-read origin/main HEAD → create the ref →
 //	verify the created ref points where we asked
 //
 // Every read is against the REMOTE. The tool touches no local checkout, runs no git
 // command, and has no cwd dependence — so it cannot be aimed at a stale sibling
 // clone and cannot be defeated by a `git -C` variance.
-func planCut(rest []string) writeResult {
+//
+// A --dry-run runs both here: it creates nothing, so nothing it reads has to be read under
+// the lock.
+func prepareCut(rest []string) *preparedCut {
 	verb := "cut"
 
 	a, err := parseCutArgs(rest)
 	if err != nil {
-		return fromErr(verb, "", err)
+		return cutDone(fromErr(verb, "", err))
 	}
 	verb = "cut:" + a.tag
 
 	if err := validateTag(a.tag); err != nil {
-		return fromErr(verb, "", err)
+		return cutDone(fromErr(verb, "", err))
 	}
 
 	// The repo set is CONFIGURED, and no flag or caller-supplied input widens it —
 	// including ASSAY_RELEASE_REPO, which selects a target and is then screened here
 	// like any other. C-4.
 	if !deskkit.IsAllowedRepo(repoSlug) {
-		return fromErr(verb, "", deskkit.Refused(
-			"refused: "+repoSlug+" is outside the fixed desk repo set"))
+		return cutDone(fromErr(verb, "", deskkit.Refused(
+			"refused: "+repoSlug+" is outside the fixed desk repo set")))
 	}
 
 	c, err := newGHClient(repoSlug)
 	if err != nil {
-		return fromErr(verb, "", err)
+		return cutDone(fromErr(verb, "", err))
 	}
 
 	// Public-repo write gate. deskrelease cut creates a tag ref via
@@ -240,8 +256,29 @@ func planCut(rest []string) writeResult {
 	// design; a GitLab release target is a follow-up brief, not this one.
 	fetcher := &deskkit.HTTPRepoInfoFetcher{Token: c.token, BaseURL: apiBaseURL}
 	if gerr := deskkit.PublicRepoGate(fetcher, c.owner, c.repo); gerr != nil {
-		return fromErr(verb, "", gerr)
+		return cutDone(fromErr(verb, "", gerr))
 	}
+
+	cut := &preparedCut{verb: verb, args: a, c: c}
+	if a.dryRun {
+		return cutDone(landCut(cut))
+	}
+	return cut
+}
+
+// landCut reads the tag and the branch head, side by side, and creates the ref.
+func landCut(cut *preparedCut) writeResult {
+	verb, a, c := cut.verb, cut.args, cut.c
+
+	// The release point is read from the remote at act time. There is no --sha flag,
+	// so a caller can neither choose nor pin the commit that gets released.
+	var head string
+	var headFound bool
+	var headErr error
+	var wg sync.WaitGroup
+	wg.Go(func() { head, headFound, headErr = c.getRef(mainRef) })
+	existing, found, err := c.getRef("tags/" + a.tag)
+	wg.Wait()
 
 	// Handle an existing tag BEFORE creating anything, so the message names the real
 	// problem. This is defence in depth, not the only guard: POST /git/refs is itself
@@ -263,14 +300,12 @@ func planCut(rest []string) writeResult {
 	// The noop therefore does not weaken "never move a published tag" — it is precisely the
 	// case where no move is required. And a head we cannot positively resolve falls through
 	// to the refusal (fail closed): "same commit" must be PROVEN, never assumed.
-	existing, found, err := c.getRef("tags/" + a.tag)
 	if err != nil {
 		return fromErr(verb, "", err)
 	}
 	if found {
-		headNow, headFound, herr := c.getRef(mainRef)
-		if herr != nil {
-			return fromErr(verb, existing, herr)
+		if headErr != nil {
+			return fromErr(verb, existing, headErr)
 		}
 		if !headFound {
 			return fromErr(verb, existing, deskkit.Refused(fmt.Sprintf(
@@ -279,7 +314,7 @@ func planCut(rest []string) writeResult {
 					"tag is never moved or re-pointed. Fix forward with the next patch version.",
 				a.tag, short(existing), mainRef)))
 		}
-		if existing == headNow {
+		if existing == head {
 			return noop(verb, existing, fmt.Sprintf(
 				"noop: tag %s already exists and already points at the current %s HEAD %s — "+
 					"nothing was written and no new release was triggered (the release for this "+
@@ -291,16 +326,13 @@ func planCut(rest []string) writeResult {
 				"published tag is never moved or re-pointed (consumers pin tag+sha256; a moved "+
 				"tag is the substitution the pin exists to prevent). Fix forward with the next "+
 				"patch version.",
-			a.tag, short(existing), mainRef, short(headNow))))
+			a.tag, short(existing), mainRef, short(head))))
 	}
 
-	// The release point is re-read from the remote at act time. There is no --sha flag,
-	// so a caller can neither choose nor pin the commit that gets released.
-	head, found, err := c.getRef(mainRef)
-	if err != nil {
-		return fromErr(verb, "", err)
+	if headErr != nil {
+		return fromErr(verb, "", headErr)
 	}
-	if !found {
+	if !headFound {
 		return fromErr(verb, "", deskkit.Unverifiable(
 			"cannot resolve refs/"+mainRef+" on "+repoSlug+" — refusing to cut a tag at an unknown commit", nil))
 	}

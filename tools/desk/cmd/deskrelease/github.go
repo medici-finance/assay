@@ -78,7 +78,7 @@ func mintDeskToken(repo string) (string, error) {
 // ghClient is the desk-App-authenticated client for the one compiled-in repo. It exposes
 // exactly two ref operations — read a ref, and CREATE a tag ref. There is no update, no
 // delete, and no PATCH: the verbs that could move or remove a ref are absent from the
-// type, so no future edit to planCut can reach them by accident.
+// type, so no future edit to landCut can reach them by accident.
 type ghClient struct {
 	owner, repo string
 	token       string
@@ -187,7 +187,7 @@ func (c *ghClient) getRef(ref string) (sha string, found bool, err error) {
 // POST /repos/{owner}/{repo}/git/refs is CREATE-ONLY: GitHub answers 422 for a ref that
 // already exists and there is no force parameter. Moving a ref would need PATCH
 // /git/refs/{ref}, which this file does not implement. So "never move a published tag"
-// is a property of the transport, not only of the check in planCut.
+// is a property of the transport, not only of the check in landCut.
 //
 // A 422 is mapped to a REFUSAL rather than exit 6 — it is a definite answer from the
 // remote ("that ref is already there"), not an unverifiable one, and it is the racing
