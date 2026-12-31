@@ -363,6 +363,7 @@ func TestWritesInvalidate(t *testing.T) {
 		"unreadable graphql":   {"POST", "/graphql", `nonsense`},
 		"write that failed":    {"POST", "/repos/o/r/fails", `{}`},
 		"mutation after query": {"POST", "/graphql", `{"query":"query A{x} mutation B{y}"}`},
+		"fragment, mutation":   {"POST", "/graphql", `{"query":"fragment F on T{a} mutation B{y{...F}}"}`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := newHost(t)
@@ -394,7 +395,7 @@ func TestWritesInvalidate(t *testing.T) {
 
 // Files from before a push must not be paired with a head from after it.
 func TestReadsOfOneProgramStayInOrder(t *testing.T) {
-	list, files := "/repos/o/r/pulls", "/repos/o/r/pulls/1/files"
+	list := "/repos/o/r/pulls"
 	for _, first := range []string{list, pull} {
 		h := newHost(t)
 		a, b := h.program("app1-a", true), h.program("app1-a", true)
@@ -764,8 +765,12 @@ func TestPassesOn(t *testing.T) {
 }
 
 func TestPrune(t *testing.T) {
-	dir := t.TempDir()
+	root := t.TempDir()
+	dir := filepath.Join(root, "http", "o__r")
 	now := time.Now()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	for name, age := range map[string]time.Duration{"new.r": 0, "week.r": 6 * 24 * time.Hour, "old.r": 8 * 24 * time.Hour, "old.json": 8 * 24 * time.Hour,
 		"new.q": 0, "old.q": 2 * time.Hour, "day.r.lock": 24 * time.Hour, "old.q.lock": 2 * time.Hour, "old.r.out": 2 * time.Hour} {
 		p := filepath.Join(dir, name)
@@ -773,13 +778,17 @@ func TestPrune(t *testing.T) {
 			t.Fatal(name)
 		}
 	}
-	prune(dir, now)
+	mark := filepath.Join(root, ".pruned") // left by a clock that ran ahead
+	if os.WriteFile(mark, nil, 0o600) != nil || os.Chtimes(mark, now.Add(time.Hour), now.Add(time.Hour)) != nil {
+		t.Fatal(mark)
+	}
+	Prune(root, now)
 	var left []string
 	files, _ := os.ReadDir(dir)
 	for _, f := range files {
 		left = append(left, f.Name())
 	}
-	if got := strings.Join(left, " "); got != ".pruned day.r.lock new.q new.r week.r" {
+	if got := strings.Join(left, " "); got != "day.r.lock new.q new.r week.r" {
 		t.Error(got)
 	}
 }

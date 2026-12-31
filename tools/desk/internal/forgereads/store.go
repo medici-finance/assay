@@ -28,7 +28,7 @@ const (
 	// keepPlain prunes what can only serve processes running now: answers without a validator,
 	// recorded failures and lock files of either.
 	keepPlain = time.Hour
-	// pruneEvery spaces the prunes of one directory.
+	// pruneEvery spaces the prunes of one root.
 	pruneEvery = 6 * time.Hour
 )
 
@@ -53,10 +53,12 @@ type Entry struct {
 	Accept     string            `json:"accept"`
 	Validators []Validator       `json:"validators,omitempty"`
 	Headers    map[string]string `json:"headers,omitempty"`
-	// Boot and Started say when the request that produced or last confirmed this answer was
-	// sent, by the host clock. An empty Boot is never joined, only revalidated.
+	// Boot, Started and Ended say when the request that produced or last confirmed this answer
+	// was sent and when all of the answer had come, by the host clock. An empty Boot is never
+	// joined, only revalidated.
 	Boot       string `json:"boot,omitempty"`
 	Started    int64  `json:"started,omitempty"`
+	Ended      int64  `json:"ended,omitempty"`
 	BodySHA256 string `json:"bodySha256"`
 	Body       []byte `json:"-"`
 }
@@ -66,8 +68,10 @@ type outcome struct {
 	Schema int    `json:"schema"`
 	ID     string `json:"id"`
 	Boot   string `json:"boot"`
-	// Started and Until bound its use, by the host clock.
+	// Started and Ended are when the attempt began and was over, and Until when nobody may take
+	// it any more, by the host clock.
 	Started int64 `json:"started"`
+	Ended   int64 `json:"ended"`
 	Until   int64 `json:"until"`
 	// Status is the forge's status, 0 when no answer came (Err says why). A plain outcome is
 	// an answer that is not shared: whoever waited reads for itself, without queueing.
@@ -239,23 +243,39 @@ func WriteFileAtomic(path string, data []byte) error {
 	return nil
 }
 
-// prune removes what has not been used for a while from dir. Best effort: what stays only costs
-// disk. A lock file somebody still holds costs one request that is not joined.
-func prune(dir string, now time.Time) {
-	mark := filepath.Join(dir, ".pruned")
-	if fi, err := os.Stat(mark); err == nil && now.Sub(fi.ModTime()) < pruneEvery {
+// Prune removes what has not been used for a while from everything under root, whatever it is
+// about: a repository nobody reads any more is one whose answers must go. It looks at most once in
+// pruneEvery. Best effort: what stays only costs disk. A lock file somebody still holds costs one
+// request that is not joined.
+func Prune(root string, now time.Time) {
+	mark := filepath.Join(root, ".pruned")
+	if fi, err := os.Stat(mark); err == nil {
+		if age := now.Sub(fi.ModTime()); age >= 0 && age < pruneEvery {
+			return
+		}
+	}
+	if os.MkdirAll(root, 0o700) != nil || os.WriteFile(mark, nil, 0o600) != nil || os.Chtimes(mark, now, now) != nil {
 		return
 	}
-	if os.WriteFile(mark, nil, 0o600) != nil || os.Chtimes(mark, now, now) != nil {
-		return
-	}
+	pruneDir(root, now, mark)
+}
+
+func pruneDir(dir string, now time.Time, but string) {
 	files, err := os.ReadDir(dir)
 	if err != nil {
 		return
 	}
 	for _, f := range files {
+		path := filepath.Join(dir, f.Name())
 		fi, err := f.Info()
-		if err != nil || f.IsDir() || f.Name() == ".pruned" {
+		if err != nil || path == but {
+			continue
+		}
+		if f.IsDir() {
+			pruneDir(path, now, but)
+			if now.Sub(fi.ModTime()) > keepPlain {
+				_ = os.Remove(path) // an empty one only: its name says what was read
+			}
 			continue
 		}
 		keep := keepPlain
@@ -263,7 +283,7 @@ func prune(dir string, now time.Time) {
 			keep = keepValidated
 		}
 		if now.Sub(fi.ModTime()) > keep {
-			_ = os.Remove(filepath.Join(dir, f.Name()))
+			_ = os.Remove(path)
 		}
 	}
 }
@@ -291,7 +311,7 @@ func noteWrite(root, name, boot string, at int64) {
 	}
 	_, _ = f.WriteString(strconv.FormatInt(at, 10) + "\n")
 	_ = f.Close()
-	prune(filepath.Dir(path), time.Now())
+	Prune(root, time.Now())
 }
 
 // lastWrite is the latest write to name in this boot that an answer as old as maxShareAge could

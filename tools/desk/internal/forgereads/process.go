@@ -1,6 +1,7 @@
 package forgereads
 
 import (
+	"math"
 	"sync"
 	"time"
 )
@@ -41,9 +42,10 @@ type Process struct {
 	mu     sync.Mutex
 	shared bool
 	wrote  bool
+	stuck  bool              // a wait for another process ran out
 	asked  map[string]bool   // questions this process has an answer to
 	failed map[string]string // question -> the last recorded failure it was given
-	floors map[string]int64  // scope -> start of the youngest answer taken in it
+	floors map[string]int64  // scope -> end of the youngest answer taken in it
 	count  Counters
 }
 
@@ -87,30 +89,66 @@ func (p *Process) add(f func(*Counters)) {
 }
 
 // The scopes of floors. Anything in a repository is held to how the repository stood when this
-// process last read a listing or snapshot of it, and one item's reads are held to each other. What
-// says how the repository stands is held to everything read in it.
-const everywhere = "*"
+// process last read a listing or snapshot of it, and one item's reads are held to each other. A
+// commit and an issue or change are held to each other too: a change names its head, and which
+// change a commit is the head of is not said in the question. What says how the repository stands
+// is held to everything read in it. Fixed content says nothing about when it was read: it is held to
+// none of this and holds nothing.
+const (
+	everywhere = "*"
+	numbered   = "#"
+	commits    = "@"
+)
 
+func (q question) scopes() (mine, others string) {
+	if q.item[0] == '#' {
+		return q.repo + " " + numbered, q.repo + " " + commits
+	}
+	return q.repo + " " + commits, q.repo + " " + numbered
+}
+
+// moment is the host clock's time, or past every other when it cannot be read: then nothing is
+// shown to be younger.
+func (p *Process) moment() int64 {
+	if at, ok := p.now(); ok {
+		return at
+	}
+	return math.MaxInt64
+}
+
+// floor is what a read that begins now must be younger than: the END of every answer this process
+// holds that it is read against. The forge may have looked at any moment until an answer's end, so
+// only a request sent after that is sure to say something at least as new.
 func (p *Process) floor(q question) int64 {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	switch {
+	case q.fixed:
+		return p.born
 	case q.repo == "":
 		return max(p.born, p.floors[everywhere])
 	case q.item == "":
 		return max(p.born, p.floors[""], p.floors[q.repo+" "+everywhere])
 	default:
-		return max(p.born, p.floors[""], p.floors[q.repo], p.floors[q.repo+" "+q.item])
+		_, others := q.scopes()
+		return max(p.born, p.floors[""], p.floors[q.repo], p.floors[others], p.floors[q.repo+" "+q.item])
 	}
 }
 
-// took records that this process has the answer to key, fetched at started.
-func (p *Process) took(key string, q question, started int64) {
+// took records that this process has an answer to key ("" for a read this layer does not keep),
+// whose last byte came at ended. Whatever the forge said counts, a 404 and an answer with errors
+// in it included: the command uses it.
+func (p *Process) took(key string, q question, ended int64) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.asked[key] = true
-	delete(p.failed, key)
-	raise := func(scope string) { p.floors[scope] = max(p.floors[scope], started) }
+	if key != "" {
+		p.asked[key] = true
+		delete(p.failed, key)
+	}
+	if q.fixed {
+		return
+	}
+	raise := func(scope string) { p.floors[scope] = max(p.floors[scope], ended) }
 	raise(everywhere)
 	switch {
 	case q.repo == "":
@@ -119,6 +157,8 @@ func (p *Process) took(key string, q question, started int64) {
 		raise(q.repo)
 		raise(q.repo + " " + everywhere)
 	default:
+		mine, _ := q.scopes()
+		raise(mine)
 		raise(q.repo + " " + q.item)
 		raise(q.repo + " " + everywhere)
 	}
@@ -128,7 +168,7 @@ func (p *Process) took(key string, q question, started int64) {
 func (p *Process) mayJoin(key string) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return p.ok && p.shared && !p.wrote && !p.asked[key]
+	return p.ok && p.shared && !p.wrote && !p.stuck && !p.asked[key]
 }
 
 func (p *Process) sawFailure(key, id string) {
@@ -141,6 +181,20 @@ func (p *Process) knowsFailure(key, id string) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.failed[key] == id
+}
+
+// giveUp records that a wait for another process ran out. That one may be stuck and hold more, so
+// this process asks for itself from here on.
+func (p *Process) giveUp() {
+	p.mu.Lock()
+	p.stuck = true
+	p.mu.Unlock()
+}
+
+func (p *Process) gaveUp() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.stuck
 }
 
 func (p *Process) sentWrite() {

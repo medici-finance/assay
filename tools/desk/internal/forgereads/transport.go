@@ -72,12 +72,13 @@ type read struct {
 	root, key, path          string
 	token, admission, accept string
 	waited                   bool
+	floor                    int64 // what this read must be younger than, as of its beginning
 }
 
 func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	q := ask(req)
 	if q.kind == bypass || t.o.WritesOnly && q.kind != write {
-		return t.o.Next.RoundTrip(req)
+		return t.pass(req, q)
 	}
 	root, err := t.o.Root()
 	if err != nil {
@@ -87,16 +88,35 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 		return t.write(req, q, root)
 	}
 	t.p.add(func(c *Counters) { c.Lookup++ })
-	r := &read{Transport: t, question: q, req: req, root: root, accept: req.Header.Get("Accept")}
+	r := &read{Transport: t, question: q, req: req, root: root, accept: req.Header.Get("Accept"), floor: t.p.floor(q)}
 	if root == "" {
 		t.p.add(func(c *Counters) { c.Miss++ })
-		return t.o.Next.RoundTrip(req)
+		return t.pass(req, q)
 	}
 	r.identify()
 	if !t.p.mayJoin(r.key) {
 		return r.fetch()
 	}
 	return r.join()
+}
+
+// pass sends a read as it is. The command holds its answer like any other, so reads after it are
+// held to it.
+func (t *Transport) pass(req *http.Request, q question) (*http.Response, error) {
+	resp, err := t.o.Next.RoundTrip(req)
+	if err == nil && q.resource != "" { // "" is not the forge
+		t.p.took("", q, t.p.moment())
+		resp.Body = readCloser{resp.Body, t.atEnd(resp.Body, q)}
+	}
+	return resp, err
+}
+
+// atEnd closes body and notes that only then the command has all of the answer.
+func (t *Transport) atEnd(body io.Closer, q question) io.Closer {
+	return closer(func() error {
+		t.p.took("", q, t.p.moment())
+		return body.Close()
+	})
 }
 
 // identify works out under whom and where the answer is kept.
@@ -166,20 +186,20 @@ func (r *read) wrote() (int64, bool) {
 	return max(here, unnamed), ok && ok2
 }
 
-// young says whether an attempt sent at started, in boot, is one this read may take.
-func (r *read) young(boot string, started int64) bool {
+// young says whether an answer to a request sent at started, in boot, is one this read may take.
+func (r *read) young(boot string, started, ended int64) bool {
 	now, ok := r.p.now()
-	return ok && boot == r.p.boot && started > r.p.floor(r.question) && started <= now && now-started <= int64(maxShareAge)
+	return ok && boot == r.p.boot && started > r.floor && started <= ended && ended <= now && now-started <= int64(maxShareAge)
 }
 
 // stored returns the stored answer when this read may take it.
 func (r *read) stored() *Entry {
 	var head Entry
-	if _, ok := readFile(r.path, &head, false); !ok || !head.about(r.path, r.req.URL.String(), r.accept) || !r.young(head.Boot, head.Started) {
+	if _, ok := readFile(r.path, &head, false); !ok || !head.about(r.path, r.req.URL.String(), r.accept) || !r.young(head.Boot, head.Started, head.Ended) {
 		return nil
 	}
 	e := r.load() // the file may have been replaced since: judge what was read
-	if e == nil || !r.young(e.Boot, e.Started) {
+	if e == nil || !r.young(e.Boot, e.Started, e.Ended) {
 		return nil
 	}
 	if last, ok := r.wrote(); !ok || e.Started <= last {
@@ -201,14 +221,14 @@ func (r *read) outcomes() []string {
 	return []string{r.path + ".out", r.holdPath(r.resource), r.holdPath(anyResource)}
 }
 
-// heldFailure returns the recorded failure this read may take instead of asking.
+// heldFailure returns the recorded failure this read may take instead of asking: one of an attempt
+// made since this process started, that came after what this read is held to. It says nothing about
+// what the forge holds, so its attempt need not have started after that.
 func (r *read) heldFailure() *outcome {
 	for _, path := range r.outcomes() {
 		o := loadOutcome(path)
-		if o == nil || !r.young(o.Boot, o.Started) || r.p.knowsFailure(r.key, o.ID) {
-			continue
-		}
-		if now, _ := r.p.now(); now < o.Until {
+		now, ok := r.p.now()
+		if ok && o != nil && o.Boot == r.p.boot && o.Started > r.p.born && o.Ended > r.floor && o.Ended <= now && now < o.Until && !r.p.knowsFailure(r.key, o.ID) {
 			return o
 		}
 	}
@@ -261,7 +281,8 @@ func (r *read) join() (*http.Response, error) {
 			return r.fetch()
 		}
 		r.waited = true
-		if !time.Now().Before(limit) {
+		if r.p.gaveUp() || !time.Now().Before(limit) {
+			r.p.giveUp()
 			r.p.add(func(c *Counters) { c.WaitAbandon++ })
 			return r.fetch()
 		}
@@ -303,7 +324,7 @@ func (r *read) hit(e *Entry) *http.Response {
 			c.WaitShared++
 		}
 	})
-	r.p.took(r.key, r.question, e.Started)
+	r.p.took(r.key, r.question, e.Ended)
 	r.dropBody()
 	return r.replay(http.StatusOK, e.Headers, e.Body, e)
 }
@@ -413,15 +434,17 @@ func (r *read) confirmed(resp *http.Response, e *Entry, started int64) *http.Res
 // fail the caller exactly as it would have).
 func (r *read) received(resp *http.Response, old *Entry, started int64) *http.Response {
 	raw, rerr := io.ReadAll(io.LimitReader(resp.Body, BodyMax+1))
+	took := func() { r.p.took(r.key, r.question, r.p.moment()) }
 	if rerr != nil {
 		resp.Body = readCloser{io.MultiReader(bytes.NewReader(raw), errReader{rerr}), resp.Body}
 		r.plain(started)
+		took()
 		return resp
 	}
 	if len(raw) > BodyMax {
-		resp.Body = readCloser{io.MultiReader(bytes.NewReader(raw), resp.Body), resp.Body}
+		resp.Body = readCloser{io.MultiReader(bytes.NewReader(raw), resp.Body), r.atEnd(resp.Body, r.question)}
 		r.plain(started)
-		r.p.took(r.key, r.question, started)
+		took()
 		return resp
 	}
 	// The caller closes it, as it would have: what it decodes from the answer (a query's cost) is
@@ -433,13 +456,14 @@ func (r *read) received(resp *http.Response, old *Entry, started int64) *http.Re
 			return resp
 		} else if !whole {
 			r.plain(started)
+			took()
 			return resp
 		}
 	}
 	r.lift(started)
 	if len(raw) == 0 || strings.Contains(r.accept, "json") && !json.Valid(raw) || strings.Contains(resp.Header.Get("Cache-Control"), "no-store") {
 		r.plain(started)
-		r.p.took(r.key, r.question, started)
+		took()
 		return resp
 	}
 	e := &Entry{URL: r.req.URL.String(), Accept: r.accept, Headers: pickHeaders(resp.Header, replayHeaders), Body: raw}
@@ -452,8 +476,8 @@ func (r *read) received(resp *http.Response, old *Entry, started int64) *http.Re
 	return resp
 }
 
-// readGraphQL says whether a GraphQL answer is a rate limit, and whether it is whole: data and no
-// errors.
+// readGraphQL says whether a GraphQL answer is a rate limit and nothing else, and whether it is
+// whole: data and no errors.
 func readGraphQL(raw []byte) (limited, whole bool) {
 	var in struct {
 		Data   json.RawMessage `json:"data"`
@@ -464,40 +488,46 @@ func readGraphQL(raw []byte) (limited, whole bool) {
 	if json.Unmarshal(raw, &in) != nil {
 		return false, false
 	}
+	data := len(in.Data) > 0 && string(in.Data) != "null"
 	for _, e := range in.Errors {
-		if strings.HasPrefix(e.Type, "RATE_LIMIT") {
+		if !data && strings.HasPrefix(e.Type, "RATE_LIMIT") {
 			return true, false
 		}
 	}
-	return false, len(in.Errors) == 0 && len(in.Data) > 0 && string(in.Data) != "null"
+	return false, data && len(in.Errors) == 0
 }
 
-// keep stores an answer whose request was sent at started, and notes that this process has it.
+// keep stores an answer whose request was sent at started and that is all here now, and notes that
+// this process has it.
 func (r *read) keep(e *Entry, started int64) {
-	e.Boot, e.Started = "", 0
+	ended := r.p.moment()
+	e.Boot, e.Started, e.Ended = "", 0, 0
 	if r.p.ok {
-		e.Boot, e.Started = r.p.boot, started
+		e.Boot, e.Started, e.Ended = r.p.boot, started, ended
 	}
 	if e.Boot != "" || len(e.Validators) > 0 {
-		prune(filepath.Dir(r.path), time.Now())
+		Prune(r.root, time.Now())
 		_ = StoreEntry(r.path, e)
 	}
-	r.p.took(r.key, r.question, started)
+	r.p.took(r.key, r.question, ended)
 }
 
 // rateText is how GitHub words a limit that no header gives away.
 var rateText = regexp.MustCompile(`(?i)rate limit|abuse detection|too many requests`)
 
-// refused records an answer that is not a 200 for those who wait, and hands it on whole.
+// refused records an answer that is not a 200 for those who wait, and hands it on whole. A limit
+// or an outage says nothing about what the forge holds; anything else (a 404) is an answer.
 func (r *read) refused(resp *http.Response, started int64) *http.Response {
+	took := func() { r.p.took(r.key, r.question, r.p.moment()) }
 	raw, rerr := io.ReadAll(io.LimitReader(resp.Body, metaMax+1))
 	if rerr != nil || len(raw) > metaMax {
 		rest := io.Reader(resp.Body)
 		if rerr != nil {
 			rest = errReader{rerr}
 		}
-		resp.Body = readCloser{io.MultiReader(bytes.NewReader(raw), rest), resp.Body}
+		resp.Body = readCloser{io.MultiReader(bytes.NewReader(raw), rest), r.atEnd(resp.Body, r.question)}
 		r.plain(started)
+		took()
 		return resp
 	}
 	_ = resp.Body.Close()
@@ -514,6 +544,7 @@ func (r *read) refused(resp *http.Response, started int64) *http.Response {
 		r.record(r.path+".out", &outcome{Status: code, Headers: pickHeaders(resp.Header, failureHeaders), Body: raw}, started, outageHold)
 	default:
 		r.plain(started)
+		took()
 	}
 	return resp
 }
@@ -563,8 +594,8 @@ func (r *read) record(path string, o *outcome, started int64, hold time.Duration
 	if !ok || !r.p.ok {
 		return
 	}
-	o.ID, o.Boot, o.Started, o.Until = rand.Text(), r.p.boot, started, now+int64(hold)
-	prune(filepath.Dir(path), time.Now())
+	o.ID, o.Boot, o.Started, o.Ended, o.Until = rand.Text(), r.p.boot, started, now, now+int64(hold)
+	Prune(r.root, time.Now())
 	storeOutcome(path, o)
 	r.p.sawFailure(r.key, o.ID)
 }
@@ -573,6 +604,10 @@ type readCloser struct {
 	io.Reader
 	io.Closer
 }
+
+type closer func() error
+
+func (c closer) Close() error { return c() }
 
 type errReader struct{ err error }
 

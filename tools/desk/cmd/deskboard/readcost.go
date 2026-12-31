@@ -24,8 +24,6 @@ package main
 import (
 	"fmt"
 	"net/http"
-	"os"
-	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -33,6 +31,7 @@ import (
 	"time"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
+	"github.com/medici-finance/assay/tools/desk/internal/forgereads"
 )
 
 const (
@@ -42,8 +41,6 @@ const (
 	defaultRateFloor = 500
 	// rateFloorEnv overrides the default; --rate-floor overrides both. 0 disables the floor.
 	rateFloorEnv = "DESKBOARD_RATE_FLOOR"
-	// factsMaxAge prunes the per-PR facts of repos not swept for this long.
-	factsMaxAge = 7 * 24 * time.Hour
 )
 
 // rateFloor is the floor the next `actions` sweep enforces; run() sets it from the flag,
@@ -322,17 +319,11 @@ func safeName(s string) string {
 	}, s)
 }
 
-// pruneFacts removes facts files not written for factsMaxAge. Best effort: a failure leaves files
-// behind, which only costs disk.
+// pruneFacts removes what no sweep used for a week, the facts of repositories not swept any more
+// included. It is the shared reads' own prune, called here too for a board that reads no GitHub
+// repository.
 func pruneFacts(now time.Time) {
-	root, err := boardCacheDir()
-	if err != nil || root == "" {
-		return
-	}
-	files, _ := filepath.Glob(filepath.Join(root, "prfacts", "*"))
-	for _, p := range files {
-		if info, err := os.Stat(p); err == nil && now.Sub(info.ModTime()) > factsMaxAge {
-			_ = os.Remove(p)
-		}
+	if root, err := boardCacheDir(); err == nil && root != "" {
+		forgereads.Prune(root, now)
 	}
 }

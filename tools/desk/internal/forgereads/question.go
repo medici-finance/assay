@@ -32,12 +32,18 @@ type question struct {
 	// it, "" for a listing, a snapshot or anything else that says how the repository stands.
 	repo, item string
 	resource   string // the rate limit it counts against
+	// fixed is a read of what full commit or object ids name: git's own content, which is the same
+	// whenever it is read.
+	fixed bool
 }
 
 var (
 	repoPath   = regexp.MustCompile(`/repos/([^/]+/[^/]+)(?:/(.*))?$`)
 	itemRest   = regexp.MustCompile(`^(?:issues|pulls)/([0-9]+)(?:/|$)`)
 	commitRest = regexp.MustCompile(`^commits/([0-9a-fA-F]{40})(?:/|$)`)
+	reads      = regexp.MustCompile(`^\s*(?:query\b|fragment\b|\{)`) // a document may name its fragments first
+	fixedRest  = regexp.MustCompile(`^(?:compare/[0-9a-f]{40}\.\.\.[0-9a-f]{40}|git/(?:trees|blobs|commits)/[0-9a-f]{40})$`)
+	fullID     = regexp.MustCompile(`^[0-9a-f]{40}$`)
 	notRead    = regexp.MustCompile(`\b(?:mutation|subscription)\b`)
 )
 
@@ -58,6 +64,7 @@ func ask(req *http.Request) question {
 		} else if c := commitRest.FindStringSubmatch(m[2]); c != nil {
 			q.item = strings.ToLower(c[1])
 		}
+		q.fixed = fixedRest.MatchString(m[2]) || strings.HasPrefix(m[2], "contents/") && fullID.MatchString(req.URL.Query().Get("ref"))
 	}
 	switch req.Method {
 	case http.MethodHead:
@@ -96,8 +103,7 @@ func (q *question) readQuery(req *http.Request) {
 	if err != nil || json.Unmarshal(raw, &in) != nil {
 		return
 	}
-	doc := strings.TrimSpace(in.Query)
-	if !strings.HasPrefix(doc, "query") && !strings.HasPrefix(doc, "{") || notRead.MatchString(doc) {
+	if !reads.MatchString(in.Query) || notRead.MatchString(in.Query) {
 		return
 	}
 	q.kind, q.body = query, raw
@@ -108,5 +114,28 @@ func (q *question) readQuery(req *http.Request) {
 		if n, ok := in.Variables["number"].(float64); ok {
 			q.item = "#" + strconv.Itoa(int(n))
 		}
+		q.fixed = fixedObject(in.Variables)
 	}
+}
+
+// fixedObject knows a query for a git object by its variables: rev, a full commit id, with expr, a
+// path in that commit, or file, and nothing else. A query with these names selects only what git
+// keeps under them.
+func fixedObject(vars map[string]any) bool {
+	rev, _ := vars["rev"].(string)
+	if !fullID.MatchString(rev) {
+		return false
+	}
+	for k, v := range vars {
+		switch s, _ := v.(string); k {
+		case "owner", "name", "rev", "file":
+		case "expr":
+			if !strings.HasPrefix(s, rev+":") {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
 }

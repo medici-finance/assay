@@ -3,21 +3,21 @@
   "control": {
     "name": "CONTROL - never join (every process asks for itself)",
     "file": "internal/forgereads/process.go",
-    "old": "return p.ok && p.shared && !p.wrote && !p.asked[key]",
+    "old": "return p.ok && p.shared && !p.wrote && !p.stuck && !p.asked[key]",
     "new": "return false"
   },
   "mutations": [
     {
       "name": "take an answer whose fetch started before this process",
       "file": "internal/forgereads/process.go",
-      "old": "return max(p.born, p.floors[\"\"], p.floors[q.repo], p.floors[q.repo+\" \"+q.item])",
-      "new": "return max(0, p.floors[\"\"], p.floors[q.repo], p.floors[q.repo+\" \"+q.item])"
+      "old": "return max(p.born, p.floors[\"\"], p.floors[q.repo], p.floors[others], p.floors[q.repo+\" \"+q.item])",
+      "new": "return max(0, p.floors[\"\"], p.floors[q.repo], p.floors[others], p.floors[q.repo+\" \"+q.item])"
     },
     {
       "name": "take a stored answer again for a second read",
       "file": "internal/forgereads/process.go",
-      "old": "!p.wrote && !p.asked[key]",
-      "new": "!p.wrote"
+      "old": "!p.stuck && !p.asked[key]",
+      "new": "!p.stuck"
     },
     {
       "name": "go on taking answers after a write of this process",
@@ -34,14 +34,14 @@
     {
       "name": "take an item's answer from before the listing it is read against",
       "file": "internal/forgereads/process.go",
-      "old": "p.floors[\"\"], p.floors[q.repo], p.floors[q.repo+\" \"+q.item])",
-      "new": "p.floors[\"\"], p.floors[q.repo+\" \"+q.item])"
+      "old": "p.floors[\"\"], p.floors[q.repo], p.floors[others], p.floors[q.repo+\" \"+q.item])",
+      "new": "p.floors[\"\"], p.floors[others], p.floors[q.repo+\" \"+q.item])"
     },
     {
       "name": "take an item's answer from before its other reads",
       "file": "internal/forgereads/process.go",
-      "old": "p.floors[q.repo], p.floors[q.repo+\" \"+q.item])",
-      "new": "p.floors[q.repo])"
+      "old": "p.floors[\"\"], p.floors[q.repo], p.floors[others], p.floors[q.repo+\" \"+q.item])",
+      "new": "p.floors[\"\"], p.floors[q.repo], p.floors[others])"
     },
     {
       "name": "ignore the writes of other processes",
@@ -58,7 +58,7 @@
     {
       "name": "treat a mutation as a query",
       "file": "internal/forgereads/question.go",
-      "old": " || notRead.MatchString(doc) {",
+      "old": " || notRead.MatchString(in.Query) {",
       "new": " {"
     },
     {
@@ -118,7 +118,7 @@
     {
       "name": "give a process its old failure again when it retries",
       "file": "internal/forgereads/transport.go",
-      "old": " || r.p.knowsFailure(r.key, o.ID) {",
+      "old": " && !r.p.knowsFailure(r.key, o.ID) {",
       "new": " {"
     },
     {
@@ -136,7 +136,7 @@
     {
       "name": "share a GraphQL answer with errors",
       "file": "internal/forgereads/transport.go",
-      "old": "return false, len(in.Errors) == 0 && len(in.Data) > 0 && string(in.Data) != \"null\"",
+      "old": "return false, data && len(in.Errors) == 0",
       "new": "return false, true"
     },
     {
@@ -150,6 +150,90 @@
       "file": "internal/forgereads/store.go",
       "old": "os.MkdirAll(dir, 0o700)",
       "new": "os.MkdirAll(dir, 0o755)"
+    },
+    {
+      "name": "hold later reads to the start of a joined answer",
+      "file": "internal/forgereads/transport.go",
+      "old": "r.p.took(r.key, r.question, e.Ended)",
+      "new": "r.p.took(r.key, r.question, e.Started)"
+    },
+    {
+      "name": "hold later reads to the start of a fetched answer",
+      "file": "internal/forgereads/transport.go",
+      "old": "r.p.took(r.key, r.question, ended)",
+      "new": "r.p.took(r.key, r.question, started)"
+    },
+    {
+      "name": "forget an answer with errors in it",
+      "file": "internal/forgereads/transport.go",
+      "old": "} else if !whole {\n\t\t\tr.plain(started)\n\t\t\ttook()",
+      "new": "} else if !whole {\n\t\t\tr.plain(started)"
+    },
+    {
+      "name": "forget a 404",
+      "file": "internal/forgereads/transport.go",
+      "old": "default:\n\t\tr.plain(started)\n\t\ttook()",
+      "new": "default:\n\t\t_ = took\n\t\tr.plain(started)"
+    },
+    {
+      "name": "forget an answer that is passed on",
+      "file": "internal/forgereads/transport.go",
+      "old": "\t\tt.p.took(\"\", q, t.p.moment())\n\t\tresp.Body = readCloser{resp.Body, t.atEnd(resp.Body, q)}",
+      "new": "\t\tresp.Body = readCloser{resp.Body, t.atEnd(resp.Body, q)}"
+    },
+    {
+      "name": "hold later reads to the first byte of an answer still coming",
+      "file": "internal/forgereads/transport.go",
+      "old": "return closer(func() error {\n\t\tt.p.took(\"\", q, t.p.moment())",
+      "new": "return closer(func() error {"
+    },
+    {
+      "name": "hold a read to answers that came after it began",
+      "file": "internal/forgereads/transport.go",
+      "old": "started > r.floor &&",
+      "new": "started > r.p.floor(r.question) &&"
+    },
+    {
+      "name": "take a change from before the checks of its head, or the other way",
+      "file": "internal/forgereads/process.go",
+      "old": "p.floors[q.repo], p.floors[others], p",
+      "new": "p.floors[q.repo], 0*p.floors[others], p"
+    },
+    {
+      "name": "hold fixed content to the order",
+      "file": "internal/forgereads/process.go",
+      "old": "case q.fixed:",
+      "new": "case false:"
+    },
+    {
+      "name": "take content by a branch name for fixed content",
+      "file": "internal/forgereads/question.go",
+      "old": "fullID.MatchString(req.URL.Query().Get(\"ref\"))",
+      "new": "req.URL.Query().Get(\"ref\") != \"\""
+    },
+    {
+      "name": "take any query with a commit id for fixed content",
+      "file": "internal/forgereads/question.go",
+      "old": "\t\tdefault:\n\t\t\treturn false\n\t\t}\n\t}\n\treturn true",
+      "new": "\t\t}\n\t}\n\treturn true"
+    },
+    {
+      "name": "take a query that begins with a fragment for a write",
+      "file": "internal/forgereads/question.go",
+      "old": "(?:query\\b|fragment\\b|\\{)",
+      "new": "(?:query\\b|\\{)"
+    },
+    {
+      "name": "wait again after a wait that ran out",
+      "file": "internal/forgereads/process.go",
+      "old": "\tp.stuck = true",
+      "new": "\tp.stuck = false"
+    },
+    {
+      "name": "prune only what lies in the root itself",
+      "file": "internal/forgereads/store.go",
+      "old": "\t\t\tpruneDir(path, now, but)\n",
+      "new": ""
     }
   ]
 }
