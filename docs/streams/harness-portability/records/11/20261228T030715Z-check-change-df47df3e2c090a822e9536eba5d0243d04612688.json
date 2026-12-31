@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "harness-portability/11",
+  "at": "2026-12-28T03:07:15.622135Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "6",
+    "old": "e2a159ad7376c4fe01a37aa2606f1aed19f2cdb8",
+    "new": "07749cfe9882f8ddcefa094bb2126dc7f509d441",
+    "why": "The printed exit codes are compared now, 0 before the planted line, 1 with it and 0 after it, and the output has to name the file and the banned words. The line is planted in a copy, so the real file is never touched."
+  }
+}

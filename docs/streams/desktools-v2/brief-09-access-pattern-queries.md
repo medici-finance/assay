@@ -58,13 +58,13 @@ checks:
     class: host
     run: cd tools/desk && go test ./internal/deskkit/ -run TestAccessPatternSingleRoundTrip -v
     expect:
-      - {kind: stdout, op: contains, value: '--- PASS: TestAccessPatternSingleRoundTrip'}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestAccessPatternSingleRoundTrip \('}
     text: 'output contains the literal line `--- PASS: TestAccessPatternSingleRoundTrip` (assert on that line, not the exit status — a `-run` selector matching nothing exits 0) proving the op resolves in ONE round-trip / one consistent snapshot — the dereferencing row for the freshness claim'
   - id: "4"
     class: host
     run: cd tools/desk && go test ./internal/deskkit/ -run TestForgeNoRawQueryInSignature -v
     expect:
-      - {kind: stdout, op: contains, value: '--- PASS: TestForgeNoRawQueryInSignature'}
+      - {kind: stdout, op: regex, value: '(?m)^--- PASS: TestForgeNoRawQueryInSignature \('}
     text: 'output contains the literal line `--- PASS: TestForgeNoRawQueryInSignature` (same rule) asserting the access-pattern op signatures carry typed inputs/results only, no raw query string — the "no raw query crosses the seam" row'
   - id: "5"
     class: host
