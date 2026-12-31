@@ -278,10 +278,26 @@ The reference implementation is `assay-workflow instance validate --file PATH [-
 - The credential scan is pattern-based and catches common formats; it is one layer. The
   roster binding remains what authorizes a write, and no instance or packet ever carries
   the credential that would. Message redaction removes what the scan recognises; a value it
-  does not recognise as credential-shaped is quoted like any other value. Two forms cannot be
-  told from ordinary text and pass: an unquoted header inside a sentence whose value is a
-  plain word or whose scheme is not a known one, and a URL whose user is shorter than 16
-  characters and has no password, which looks like a user name.
+  does not recognise as credential-shaped is quoted like any other value. The list of forms
+  is not complete. These are known to pass, most of them because they look like ordinary
+  text or like a reference:
+  - away from the start of the value, an authorization header with more text after its value
+    on the line or inside the quotation (a comment that starts with `#` or `//` does not
+    count as more text), or one that stands unquoted inside a sentence. It is refused there
+    only when one of these holds: the scheme is bearer or basic; the scheme is another known
+    one, and its value is a list of `name=value` pairs, or holds a digit, or has 20
+    characters or more; it has no scheme, and its value is a UUID or has an unbroken run of
+    20 letters, digits or `_+=~`, with nothing before the run but parts that end in a dot or
+    a hyphen; no space follows the colon, or a backslash escapes that space. Characters
+    other than letters, digits and `._~+/=-` end the value here;
+  - away from the start of the value, an authorization header whose value is shorter than 8
+    characters or holds `$`, `<`, `{`, a quotation mark or a backslash; whose value is on
+    another line than its name, or is not the first of a list, or is in a list without
+    quotation marks; or that has markup between its name and its value;
+  - a header whose name only ends in "authorization", unless it has the form of one of the
+    refused headers above and a space follows the colon;
+  - a URL whose user is shorter than 16 characters and has no password, which looks like a
+    user name.
 - The export seal is an unkeyed digest (§7). It does not authenticate a document: a party
   able to edit an exported document can re-seal it, and import then checks only what the
   document states — its Cell, its trust provenance, its contract. Authenticating where a

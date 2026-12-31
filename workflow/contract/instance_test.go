@@ -712,9 +712,12 @@ func TestInstanceCredentialRejected(t *testing.T) {
 	// A header that does not start the value, and an address whose user is the credential: refused in
 	// every field that takes free text, by the packet and by the import of an export.
 	made := "made-up-" + strings.Repeat("z", 12)
+	uuid := "00000000-1111-4222-8333-" + strings.Repeat("4", 12)
 	for _, text := range []string{
 		"push with curl -H 'Authorization: token " + made + "'", "push with this:\nAuthorization: " + made,
 		"push with this:\nAuthorization: Digest username=\"a\", response=\"" + made + "\"",
+		"push with this:\nAuthorization: " + uuid + " # the robot", "push with curl -H 'Authorization: " + uuid + ", then stop'",
+		"push with {\"Authorization\": [\"" + made + "\"]}", "push with Authorization: " + uuid + " today", "push with curl -H Authorization:\\ " + uuid,
 		"clone https://" + made + "@example.invalid/b", "clone https://" + made + ":@example.invalid/b",
 	} {
 		for field, set := range map[string]func(*workflowInstance){
@@ -731,7 +734,7 @@ func TestInstanceCredentialRejected(t *testing.T) {
 			raw, _ := exportInstance(i)
 			_, ierr := importInstance(raw, i.Work.Cell)
 			for step, err := range map[string]error{"packet": perr, "import": ierr} {
-				if err == nil || !strings.Contains(err.Error(), ruleInstanceCredential) || strings.Contains(err.Error(), made) {
+				if err == nil || !strings.Contains(err.Error(), ruleInstanceCredential) || strings.Contains(err.Error(), made) || strings.Contains(err.Error(), uuid) {
 					t.Errorf("%s of %q in the %s: %v", step, text, field, err)
 				}
 			}

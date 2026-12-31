@@ -48,6 +48,7 @@ func TestOfAnywhere(t *testing.T) {
 	name, made := "Authori"+"zation", "opaque-"+strings.Repeat("z", 6)
 	code := "made0up" + strings.Repeat("z", 6)
 	key := "made-up-" + strings.Repeat("z", 12)
+	uuid := "00000000-1111-4222-8333-" + strings.Repeat("4", 12)
 	for want, texts := range map[string][]string{
 		"authorization header": {
 			"curl -H '" + name + ": token " + made + "' https://example.invalid", `curl -H "` + name + ": " + made + `" https://example.invalid`,
@@ -58,6 +59,15 @@ func TestOfAnywhere(t *testing.T) {
 			`{"` + name + `": "token ` + made + `"}`, "http GET example.invalid " + name + ":" + made,
 			"send " + name + ": token " + code + " with it", "send " + name + `: Digest username="a", response="` + made + `" with it`,
 			"send " + name + ": " + strings.Repeat("z9", 10) + " with it", "push, then " + name + ": hmac " + strings.Repeat("z", 20),
+			// What follows the value does not hide it.
+			"send this:\n" + name + ": " + uuid + " # the robot", "send this:\n" + name + ": " + uuid + ", then stop", "send this:\n" + name + ": token " + made + " # the robot",
+			"send this:\n" + name + ": token " + made + " // the robot", "curl -H '" + name + ": " + uuid + ", then stop' https://example.invalid", `{"` + name + `": "` + uuid + `, then stop"}`,
+			`{"` + name + `": ["token ` + made + `"]}`, `{"` + name + "\": [\n  \"" + made + "\"\n]}", "send " + name + ": " + uuid + " with it", "send " + name + `: "` + uuid + `" with it`,
+			"send " + name + ": SG." + strings.Repeat("z9", 11) + "." + strings.Repeat("z9", 21) + " with it", "send " + name + ": key-" + strings.Repeat("z", 20) + " with it",
+			"curl -H " + name + `:\ ` + uuid + " https://example.invalid", "curl -H " + name + `:\ token\ ` + made + " https://example.invalid",
+			// One text for each part of the patterns that no text above needs.
+			"curl -H " + name + ": " + made, "curl --header " + name + ": " + made, "send this:\n- " + name + ": token " + made, "send this:\n* " + name + ": token " + made,
+			"send " + name + ": token zzzzzzzz1 with it", "send " + name + ": token z1zzzzzz with it",
 		},
 		"login in an address": {
 			"https://" + key + "@example.invalid/b", "clone https://" + key + ":@example.invalid/b.git now", "redis://" + key + "@example.invalid",
@@ -69,7 +79,7 @@ func TestOfAnywhere(t *testing.T) {
 				t.Errorf("%q is %q, want %q", text, got, want)
 			}
 			cut := Cut(text, "-")
-			for _, v := range []string{made, code, key} {
+			for _, v := range []string{made, code, key, uuid} {
 				if strings.Contains(cut, v) {
 					t.Errorf("%q still holds it", cut)
 				}
@@ -81,6 +91,8 @@ func TestOfAnywhere(t *testing.T) {
 		"Scope: one file\n- authorization: requires approval from the owner", "says authorization: token required for a push",
 		"needs authorization: token refresh fails", "the authorization: digest mismatch is known", "needs authorization: see docs/streams/example/brief-09.md",
 		"needs authorization: 2026-12-30 at the latest", `the "authorization: ask the owner" line`, "the authorization header is missing", "authorizations: 12345678 of them",
+		"Scope: one file\nAuthorization: 2026-12-30 at the latest", "Scope: one file\nAuthorization: requires approval, then a merge", "needs authorization: brief-09-instance-contract.md first",
+		"Scope: one file\nAuthorization: [redacted]", "see human-authorization:act-00000001", "curl -H Authorization:\\ $GH_TOKEN https://example.invalid", `{"Authorization": ["token $GH_TOKEN"]}`,
 		"curl -H 'Authorization: token $GH_TOKEN' https://example.invalid", `curl -H "Authorization: Bearer ${API_TOKEN}"`, "curl -H 'Authorization: token <from the operator>'",
 		"send this:\nAuthorization: token $GH_TOKEN", "send this:\nAuthorization: Digest username=\"$USER\"", "curl -H 'Authorization: ***'", `{"Authorization": "token {{ .Token }}"}`,
 		"https://user@example.invalid/o/r", "https://x-access-token@example.invalid/o/r.git", "ssh://git@github.com/example-org/project.git", "postgres://postgres:@example.invalid/db",

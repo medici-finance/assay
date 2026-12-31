@@ -26,8 +26,12 @@ const (
 	headerPairs = `(?:[a-z0-9_-]+=[^,\r\n]*,[ \t]*)*[a-z0-9_-]+=\\?["']?[^\s"'\\$<{].*` // username="...", response="..."
 	headerPlain = `[a-z0-9._~+/=-]`
 	headerKinds = `(?:token|digest|negotiate|ntlm|api-?key|hawk|oauth|hmac|signature|aws4-hmac-sha256)`
-	// A run that is not a word: a digit in the middle of it, or longer than words are.
+	// After a known scheme, a run that is not a word: a digit in the middle of it, or longer than words are.
 	headerCode = `(?:` + headerPlain + `*[0-9]` + headerPlain + `{4,}|` + headerPlain + `{4,}[0-9]` + headerPlain + `*|` + headerPlain + `{20,})`
+	// With no scheme a date or a file name can stand there too, so less counts: a UUID, or an unbroken run of
+	// 20, also after parts that end in a dot or a hyphen.
+	headerRun = `(?:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|(?:[a-z0-9_+=~]+[.-]+)*[a-z0-9_+=~]{20,})`
+	headerEnd = `(?:[ \t\r]*(?:\\?["'\x60](?:[^$<{]|$)|$)|[ \t]+(?:#|//))` // the closing quote, the end of the line, or a comment
 )
 
 // Shapes are the known forms. None matches a reference such as $NAME or <name>.
@@ -43,10 +47,14 @@ var Shapes = []Shape{
 	{"private key", regexp.MustCompile(`-{5}BEGIN [A-Z ]*PRIVATE KEY`)},
 	{"signed token", regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+`)},
 	{"authorization header", regexp.MustCompile(`(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}`)},
-	{"authorization header", regexp.MustCompile(`(?im)` + headerPlace + headerName + `\\?["']?[ \t]*:[ \t]*\\?["'\x60]?` +
-		`(?:[a-z0-9-]+[ \t]+` + headerPairs + `|(?:[a-z0-9-]+[ \t]+)?` + headerWord + `[ \t\r]*(?:\\?["'\x60](?:[^$<{]|$)|$))`)},
-	{"authorization header", regexp.MustCompile(`(?i)\b` + headerName + `(?::` + headerPlain + `{8,}|[ \t]*:[ \t]*(?:` +
-		headerKinds + `[ \t]+(?:` + headerCode + `|` + headerPairs + `)|[a-z0-9_+=~]{20,}))`)},
+	// Where a header stands. The value can be the first of a JSON list.
+	{"authorization header", regexp.MustCompile(`(?im)` + headerPlace + headerName + `\\?["']?[ \t]*:[ \t]*(?:(?:\[\s*)?\\?["'\x60])?` +
+		`(?:[a-z0-9-]+[ \t]+` + headerPairs + `|(?:[a-z0-9-]+[ \t]+)?` + headerWord + headerEnd + `)`)},
+	// Anywhere, whatever follows the value.
+	{"authorization header", regexp.MustCompile(`(?i)\b` + headerName + `\\?["']?[ \t]*:[ \t]*\\?["'\x60]?(?:` +
+		headerKinds + `[ \t]+(?:` + headerCode + `|` + headerPairs + `)|` + headerRun + `)`)},
+	// Anywhere, with no space, or with spaces that a shell command escapes. A longer name is a reference: human-authorization:act-1.
+	{"authorization header", regexp.MustCompile(`(?i)(?:^|[^a-z0-9_-])` + headerName + `:(?:\\[ \t])*(?:[a-z0-9-]+(?:\\[ \t])+)?` + headerPlain + `{8,}`)},
 	{"authorization header", regexp.MustCompile(`(?i)^\s*(proxy-)?authorization\s*:|\b(private-token|job-token|x-api-key|set-cookie|cookie)\s*:\s*\S{8,}`)},
 	{"login in an address", regexp.MustCompile(`(?i)://[^/\s:@]*:[^\s@$<{][^\s@]*@`)},
 	// A user with no password, or an empty one, is the credential itself when it is as long as a token.
