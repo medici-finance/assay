@@ -248,15 +248,20 @@ func cmdReply(args []string) (err error) {
 	// above (fg) — never a second, hardcoded GitHub-only client (assay#1054): a
 	// GitLab-resolved repo must have its visibility answered by GitLab's own API, not
 	// GitHub's, and fg is already whichever backend the resolver picked.
+	// The change is asked for at the same time and judged after the gate, as before.
+	reads := deskkit.NewReadAhead(fg)
+	defer reads.Stop()
+	fg = reads.Forge()
+	readChange := deskkit.Ahead(reads, func() (*deskkit.PullRequest, error) { return reads.Forge().GetPullRequest(fr, pr) })
 	owner, name := splitOwnerRepo(repo)
-	fetcher := deskkit.ForgeRepoInfoFetcher{Forge: fg}
+	fetcher := reads.Visibility(fr)
 	if gerr := publicRepoGateFn(fetcher, owner, name); gerr != nil {
 		return gerr
 	}
 
 	// Establish the head repository before comparing branch names or commit IDs.
 	// Both can be identical across repositories.
-	view, verr := fg.GetPullRequest(fr, pr)
+	view, verr := readChange()
 	if verr != nil {
 		return deskkit.Unverifiable("cannot read PR state — refuse rather than guess", verr)
 	}
