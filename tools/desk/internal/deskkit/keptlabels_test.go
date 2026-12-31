@@ -270,6 +270,12 @@ func TestKeptLabelHistoryEndsWithTheLastEvent(t *testing.T) {
 	if _, single := h.read(t, "a label nobody was told of", 20); single != 1 {
 		t.Errorf("%d single reads, want 1", single)
 	}
+	// And where two events share the last second, only the update time shows the second one.
+	h.label(4, "needs-decision", false, "eve", false)
+	h.updated[4] = h.updated[4].Add(time.Second)
+	if _, single := h.read(t, "another one in that second", 20); single < 1 {
+		t.Error("the update time is not looked at")
+	}
 }
 
 // A kept history of a file that names no repository or no labels proves nothing.
