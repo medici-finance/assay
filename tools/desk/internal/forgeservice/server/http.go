@@ -38,7 +38,7 @@ func (h *MirrorQueryHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	// Take the body off the connection before queueing: its read deadline is short, and
 	// net/http notices a caller that has gone only once the body is read.
-	body, err := io.ReadAll(io.LimitReader(r.Body, service.MaxMessageBytes+1))
+	body, err := readMirrorBody(r)
 	if err != nil {
 		w.WriteHeader(http.StatusBadRequest)
 		return
