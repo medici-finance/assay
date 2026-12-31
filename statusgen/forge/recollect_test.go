@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -136,6 +137,11 @@ type recollector struct {
 	bytes   int64
 }
 
+// say prints one line of the receipt. A line that is lost fails the check, which looks for the last one.
+func (r *recollector) say(format string, args ...any) {
+	_, _ = fmt.Fprintf(r.w, format+"\n", args...)
+}
+
 func (r *recollector) RoundTrip(q *http.Request) (*http.Response, error) {
 	at := *q.URL
 	at.RawQuery = ""
@@ -161,7 +167,7 @@ func (r *recollector) get(ctx context.Context, path, query string, into any) err
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }() // the body was read whole, or the read has failed already
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("GET %s?%s: status %d", path, query, resp.StatusCode)
 	}
@@ -174,7 +180,7 @@ func (r *recollector) get(ctx context.Context, path, query string, into any) err
 	if int64(len(body)) > room {
 		return fmt.Errorf("GET %s?%s: the response is over the byte bound", path, query)
 	}
-	fmt.Fprintf(r.w, "recollect: read %s?%s %d bytes sha256 %s\n", path, query, len(body), digest(body))
+	r.say("recollect: read %s?%s %d bytes sha256 %s", path, query, len(body), digest(body))
 	return json.Unmarshal(body, into)
 }
 
@@ -213,7 +219,7 @@ func (r *recollector) walk(ctx context.Context, cutoff time.Time) (map[int]keptP
 			}
 		}
 		if len(pulls) < recollectPerPage || last.After(cutoff) {
-			fmt.Fprintf(r.w, "recollect: the walk ended on page %d with %d records, the last opened %s; %d merged by the cutoff\n", page, len(pulls), last.Format(time.RFC3339), len(merged))
+			r.say("recollect: the walk ended on page %d with %d records, the last opened %s; %d merged by the cutoff", page, len(pulls), last.Format(time.RFC3339), len(merged))
 			return merged, nil
 		}
 	}
@@ -282,9 +288,9 @@ func (r *recollector) run(inv inventory, co cohort) (verdict string, why []strin
 	}
 	slices.Sort(numbers)
 	l := r.limits
-	fmt.Fprintf(r.w, "recollect: target GET %s/repos/%s/pulls, oldest first, two walks of at most %d pages\n", r.base, recollectRepo, l.pages)
-	fmt.Fprintf(r.w, "recollect: file lists GET %s/repos/%s/pulls/{n}/files, once each, at most %d pages, for %v\n", r.base, recollectRepo, l.filePages, numbers)
-	fmt.Fprintf(r.w, "recollect: bounds %d requests, %d bytes a response, %d bytes in all, %s, no retries, redirects refused\n", l.requests, l.response, l.total, l.time)
+	r.say("recollect: target GET %s/repos/%s/pulls, oldest first, two walks of at most %d pages", r.base, recollectRepo, l.pages)
+	r.say("recollect: file lists GET %s/repos/%s/pulls/{n}/files, once each, at most %d pages, for %v", r.base, recollectRepo, l.filePages, numbers)
+	r.say("recollect: bounds %d requests, %d bytes a response, %d bytes in all, %s, no retries, redirects refused", l.requests, l.response, l.total, l.time)
 	ctx, stop := context.WithTimeout(context.Background(), l.time)
 	defer stop()
 	start := time.Now()
@@ -315,9 +321,9 @@ func (r *recollector) run(inv inventory, co cohort) (verdict string, why []strin
 			return unknown(fmt.Errorf("the files of #%d are not the ones in the list", n))
 		}
 	}
-	fmt.Fprintf(r.w, "recollect: cost %d requests, %d bytes, %s\n", r.calls, r.bytes, time.Since(start).Round(time.Millisecond))
-	fmt.Fprintf(r.w, "recollect: agreed on %d pull requests, %d candidates and %d file lists\n", len(fresh), len(co.Members), len(numbers))
-	fmt.Fprintln(r.w, "RECOLLECT "+recollectClean)
+	r.say("recollect: cost %d requests, %d bytes, %s", r.calls, r.bytes, time.Since(start).Round(time.Millisecond))
+	r.say("recollect: agreed on %d pull requests, %d candidates and %d file lists", len(fresh), len(co.Members), len(numbers))
+	r.say("RECOLLECT %s", recollectClean)
 	return recollectClean, nil
 }
 
@@ -410,8 +416,12 @@ func (f *recollectWorld) lists(t *testing.T) (inv inventory, co cohort) {
 
 func (f *recollectWorld) ServeHTTP(w http.ResponseWriter, q *http.Request) {
 	f.asked = append(f.asked, q.URL.String())
-	var page, number int
-	fmt.Sscan(q.URL.Query().Get("page"), &page)
+	var number int
+	page, err := strconv.Atoi(q.URL.Query().Get("page"))
+	if err != nil {
+		http.Error(w, "no page", http.StatusBadRequest)
+		return
+	}
 	list := q.URL.Path == "/repos/"+recollectRepo+"/pulls"
 	if list && page == 1 {
 		f.walks++
@@ -555,7 +565,7 @@ func TestRecollectFence(t *testing.T) {
 		if resp, err := r.RoundTrip(&http.Request{Method: c.method, URL: at}); (err == nil) != c.ok {
 			t.Errorf("%s %s: %v", c.method, c.url, err)
 		} else if err == nil {
-			resp.Body.Close()
+			_ = resp.Body.Close()
 		}
 	}
 	if r.calls != 1 {
