@@ -155,7 +155,7 @@ type programs map[int]running
 
 func programTable() (programs, error) {
 	cmd := exec.Command("ps", "-axo", "pid=,ppid=,stat=,lstart=,comm=")
-	cmd.Env = append(os.Environ(), "LC_ALL=C")
+	cmd.Env = append(os.Environ(), "LC_ALL=C", "TZ=UTC") // a local time is there twice when the clock goes back
 	out, err := cmd.Output()
 	if err != nil {
 		return nil, fmt.Errorf("ps: %w", err)
@@ -168,7 +168,7 @@ func programTable() (programs, error) {
 		}
 		pid, err1 := strconv.Atoi(f[0])
 		parent, err2 := strconv.Atoi(f[1])
-		since, err3 := time.ParseInLocation("Mon Jan 2 15:04:05 2006", strings.Join(f[3:8], " "), time.Local)
+		since, err3 := time.ParseInLocation("Mon Jan 2 15:04:05 2006", strings.Join(f[3:8], " "), time.UTC)
 		if err1 != nil || err2 != nil || err3 != nil {
 			return nil, fmt.Errorf("ps line %q", line)
 		}

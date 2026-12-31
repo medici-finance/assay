@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"strings"
 	"syscall"
@@ -107,6 +108,20 @@ func TestK8sDeskFinishesBeforeItIsClosed(t *testing.T) {
 					t.Errorf("down %v, closed %v", err, closed)
 				}
 			})
+		}
+	}
+}
+
+// Since when a program runs does not depend on the time zone of this process.
+func TestProgramTableReadsTheSameClock(t *testing.T) {
+	for _, zone := range []string{"Asia/Tokyo", "America/New_York"} {
+		t.Setenv("TZ", zone)
+		table, err := programTable()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if since := time.Since(table[os.Getpid()].since); since < -time.Minute || since > time.Hour {
+			t.Errorf("in %s this test runs since %s", zone, since)
 		}
 	}
 }
