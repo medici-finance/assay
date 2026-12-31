@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -133,8 +134,9 @@ var ErrMirrorClockBehind = fmt.Errorf("%w: an update is later than this machine'
 //
 // Those counts cannot see one issue close while another reopens. So a walk of more than
 // one page then asks for every issue updated since it began, in either state, and puts
-// the answer over its rows: a close, a reopening and an edit all move that stamp. The
-// result must still add up to the walk's total, or the walk starts over.
+// the answer over its rows: a close, a reopening and an edit all move that stamp. If that
+// answer takes more than one page it is asked for twice and must not differ. The result
+// must still add up to the walk's total, or the walk starts over.
 //
 // ObservedUpTo is the newest update when the walk began, not the newest row seen: rows
 // arrive in creation order, so an issue on an early page may change after it was read
@@ -182,8 +184,17 @@ func (s *mirrorIngestSource) settledOpenIssues(cp *GitHubForge, attempt *mirrorA
 		since = since.Add(time.Second)
 	}
 	changed, err := walkOpenIssues(cp, attempt, repo, since, budget, pages)
-	if err != nil || !changed.whole || changed.pages > 1 && !changed.last.Equal(changed.first) {
+	if err != nil || !changed.whole {
 		return nil, time.Time{}, false, err
+	}
+	// A check of more than one page has the walk's own gap, and a stamp cannot close it for a
+	// change in the newest stamp's second. Two checks with the same rows do: those rows all
+	// held at the moment between the two.
+	if changed.pages > 1 {
+		again, err := walkOpenIssues(cp, attempt, repo, since, budget, pages)
+		if err != nil || !again.whole || !reflect.DeepEqual(again.rows, changed.rows) {
+			return nil, time.Time{}, false, err
+		}
 	}
 	latest := map[int]adapters.IssueUpdate{}
 	for _, row := range changed.rows {
@@ -244,13 +255,13 @@ func askOpenIssues(cp *GitHubForge, attempt *mirrorAttemptState, repo ForgeRepo,
 	return page, newest, nil
 }
 
-// openIssueWalk is the rows of one listing. whole means that they add up. first and last
-// are the repository's newest update as the first and the last page gave it.
+// openIssueWalk is the rows of one listing. whole means that they add up. first is the
+// repository's newest update as the first page gave it.
 type openIssueWalk struct {
-	rows        []adapters.IssueUpdate
-	first, last time.Time
-	pages       int
-	whole       bool
+	rows  []adapters.IssueUpdate
+	first time.Time
+	pages int
+	whole bool
 }
 
 // walkOpenIssues lists open issues, or with a bound the issues in either state updated at
@@ -271,7 +282,7 @@ func walkOpenIssues(cp *GitHubForge, attempt *mirrorAttemptState, repo ForgeRepo
 			return openIssueWalk{}, err
 		}
 		*pages++
-		w.pages, w.last = w.pages+1, newest
+		w.pages++
 		if total < 0 {
 			total, w.first = *page.Total, newest
 		}
