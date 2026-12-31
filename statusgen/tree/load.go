@@ -230,6 +230,7 @@ func Load(ctx context.Context, o Options) (*Tree, error) {
 	})
 	t.around, t.logged = t.checksAround(ctx), l.outcome
 	t.erased = t.erasedFrom(ctx)
+	t.remade = t.remake(context.WithoutCancel(ctx))
 	side.Go(func() {
 		t.siblings()
 		for repo := range theirs { // which clone is whose depends on them
@@ -708,13 +709,14 @@ func (l *loader) asAsked(ctx context.Context, root string) {
 	type version struct {
 		at           time.Time
 		commit, name string
+		merge        bool
 	}
 	versions := map[string][]version{} // by stream and file, so that a stream may have been moved
 	key := func(p string) string { return path.Base(path.Dir(p)) + "/" + path.Base(p) }
 	for _, c := range slices.Backward(l.t.Git.Commits) {
-		for _, f := range c.Files {
+		for _, f := range slices.Concat(c.Files, c.Net) {
 			if strings.HasSuffix(f, ".md") && (strings.HasPrefix(f, streamsDir+"/") || strings.HasPrefix(f, archiveDir+"/")) {
-				versions[key(f)] = append(versions[key(f)], version{c.At, c.Hash, c.Hash + ":./" + f})
+				versions[key(f)] = append(versions[key(f)], version{c.At, c.Hash, c.Hash + ":./" + f, len(c.Parents) > 1})
 			}
 		}
 	}
@@ -753,10 +755,13 @@ func (l *loader) asAsked(ctx context.Context, root string) {
 			l.gap(b.Path, fmt.Errorf("older versions: %w", err), false)
 			return
 		}
+		was := ""
 		for i, o := range old {
-			if o.hash != "" {
-				in.Earlier = append(in.Earlier, legacy.Version{At: want[b][i].at, Commit: want[b][i].commit, Body: strings.ReplaceAll(string(o.data), "\r\n", "\n")})
+			if o.hash == "" || want[b][i].merge && o.hash == was { // a merge mostly leaves what a commit before it wrote
+				continue
 			}
+			was = o.hash
+			in.Earlier = append(in.Earlier, legacy.Version{At: want[b][i].at, Commit: want[b][i].commit, Body: strings.ReplaceAll(string(o.data), "\r\n", "\n")})
 		}
 		if !legacy.Asked(in.Body, in.Earlier) && !slices.ContainsFunc(b.Events, unlinked) && !legacy.Crowded(b.Events) {
 			return

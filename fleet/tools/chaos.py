@@ -5,7 +5,8 @@
 
 Kills random worker pods (less often when fewer than 10 run) and one or all controller pods with no grace, presses stop once and times until every worker container is gone,
 releases and approves replay jobs that wait for a person, and ends when every job is settled. Writes marks.jsonl and chaos.json to DIR.
-Needs FLEET_URL and OPERATOR_TOKEN.
+Needs FLEET_URL and OPERATOR_TOKEN, and all worker pods on the machine it runs on: it times the stop by looking at the processes there. If it does not see
+one for each running pod, or the stop was never pressed although --stop-at lies within --minutes, it ends with an error and no time.
 """
 import argparse, json, os, random, subprocess, sys, threading, time, urllib.request
 
@@ -25,6 +26,8 @@ R = {"seed": a.seed, "workers_killed": 0, "controllers_killed": 0, "released": 0
 
 def k(*args, check=False):
     r = subprocess.run(["kubectl", "--context", a.context, *args], capture_output=True, text=True)
+    if check and r.returncode:
+        sys.exit("kubectl: " + r.stderr.strip())
     return r.stdout
 
 
@@ -46,7 +49,7 @@ def mark(kind, text):
 
 def running():
     """Names of worker pods whose container is still running, as the node reports it."""
-    out = k("-n", "fleet-work", "get", "pods", "-o", 'jsonpath={range .items[*]}{.metadata.name} {.status.phase}{"\\n"}{end}')
+    out = k("-n", "fleet-work", "get", "pods", "-o", 'jsonpath={range .items[*]}{.metadata.name} {.status.phase}{"\\n"}{end}', check=True)
     return [l.split()[0] for l in out.splitlines() if l.endswith("Running")]
 
 
@@ -63,7 +66,7 @@ def on_node():
     return n
 
 
-t0 = time.time(); next_w = t0 + 5; next_c = t0 + a.controller_every; stopped = False
+t0 = time.time(); next_w = t0 + 5; next_c = t0 + a.controller_every; stopped = False; unseen = None
 while time.time() - t0 < a.minutes * 60:
     s = api("GET", "/api/state")
     R["peak_live"] = max(R["peak_live"], len(s["live"]))
@@ -91,8 +94,14 @@ while time.time() - t0 < a.minutes * 60:
         k("-n", "fleet", "delete", *(c if rnd.random() < 0.3 else c and [rnd.choice(c)]), "--grace-period=0", "--force", "--wait=false")  # sometimes all of them
         R["controllers_killed"] += 1; mark("kill", "killed the controller"); next_c = now + a.controller_every
     if not stopped and now - t0 >= a.stop_at and len(s["live"]) >= a.stop_workers:
+        before, pods = on_node(), len(running())
+        if not before or before < pods:  # nothing runs yet, a pod is just coming or going, or the workers are on another machine
+            unseen = (unseen or now) if pods else None
+            if unseen and now - unseen > 5:
+                sys.exit(f"{pods} worker pods run, but this machine has {before} worker processes. The time of a stop cannot be measured from here: run this on the only node of the cluster.")
+            time.sleep(0.2)
+            continue
         stopped = True
-        before = on_node()
         mark("stop", "owner pressed stop")
         t = time.time()
         api("POST", "/api/stop")
@@ -112,3 +121,5 @@ s = api("GET", "/api/state")
 R.update(seconds=round(time.time() - t0), counts=s["counts"], worker_losses=s["worker_losses"], live_at_end=len(s["live"]))
 json.dump(R, open(a.out + "/chaos.json", "w"), indent=1)
 print(json.dumps(R, indent=1))
+if not stopped and a.stop_at < a.minutes * 60:
+    sys.exit("the stop was not pressed, so its time is not known: no worker ran from --stop-at on, or fewer than --stop-workers")

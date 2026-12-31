@@ -21,7 +21,8 @@ Inside a worker pod, code under test is kept from the token and from later check
 * `fleet worker` is PID 1, without capabilities and closed to ptrace and `/proc` reads; it refuses to start otherwise
   (`FLEET_WORKER_ALLOW_UNSAFE=1` is for tests). No init or shell may be put in front of it. The root file system is read-only.
 * Every check gets a new checkout with all history and `origin/main`, made from the fetched pack (held only as an open file of the
-  worker, and hashed again each time), and its own HOME, TMPDIR and GOCACHE. Everything the last one could write is deleted and every process killed first. A
+  worker, and hashed again each time), and its own HOME, TMPDIR and GOCACHE. Everything the last one could write is deleted and every process killed first, and so is what
+  the worker's user has in System V shared memory, semaphores and message queues and in POSIX message queues (those only where `/dev/mqueue` is mounted, as container runtimes do). A
   check therefore cannot use a file that an earlier one built.
 * An outside agent (`FLEET_AGENT_CMD`) gets `model_token`, which is good for model calls only, never the attempt token.
 
@@ -35,6 +36,9 @@ shipped (`internal/worker/claude.go`), and its connection goes, encrypted from e
 * **The login is in the worker.** The code that a build or a review runs there works as the same user and can read it. A check never gets it,
   because checks run code that nobody has read yet, and need no model. Work that contains the login as it is written is not sent on. A job that means
   harm could still send it, or your code, to an account of its own at Anthropic, as that is the one address that is open.
+* **The verdict of a review comes from Claude Code, and what the review runs works as the same user.** Nothing in the pod keeps the two apart. So the text of a
+  review is only as good as the code under review lets it be. The same holds for Codex and for an outside agent (`FLEET_AGENT_CMD`), and a fresh home for each run would not change it. With the fleet's own agent (a model key) the answers of the
+  model come to the worker itself, which that code cannot reach; it can then only mislead the model by what it prints. The checks run elsewhere, without a login, and do not depend on a review.
 * The tunnel leads to `api.anthropic.com:443` and nowhere else. It opens for a live build or review only, and is cut within about 2 seconds of a
   stop or the end of the attempt. The network policy stays as it is.
 * **The daily budget holds less exactly.** Each run may use what is left of the day, and Claude Code stops itself there. It counts at list prices, which
@@ -113,6 +117,10 @@ test fails for a route that is not in its list. Adding one: a line there and a l
   the tree is left clean and the builder is told which commit to read. A build that comes to nothing keeps what was said before it in the feedback.
 * `publishing`: branch push and pull request are outbox effects.
 * `reviewing`: one `review` attempt, a different pod and role from the build, bound to the head commit. Verdict approve/reject.
+  It rejects for what the brief asks and the change does not do right, for what the change breaks or makes less secure, and for a check that passes by something else than the work.
+  Whatever else it sees goes into its notes: they are a row of the evidence (`notes`) and part of what the owner reads before approving. They never block, and the builder does not get them.
+  A review is told what the last ones of this job sent back (at most 12000 characters, the oldest go first), so that it sees to that first and does not go deeper each time: what is new in code
+  that did not change since then blocks only if it is serious. With it come the commit of the last one, if this controller has it, and the builder's answer, marked as the claim of the one who is judged.
 * `ready`: first the checks that the forge itself requires must have passed (`internal/control/required.go`); until then the job is not in the line. Then in the merge train. The controller makes a candidate commit: merge of current main (or the previous candidate) and the
   head. One `check` attempt runs the frozen checks on that candidate, with no model access.
 * `landing`: the `land` effect moves main from the candidate's parent to the candidate (compare and swap).
@@ -121,7 +129,7 @@ test fails for a route that is not in its list. Adding one: a line there and a l
 ## Rules that must always hold (each has a test)
 
 1. A job has at most one live attempt (partial unique index).
-2. Results are accepted only from the live attempt, in the same transaction that ends it.
+2. Results are accepted only from the live attempt, in the same transaction that ends it. The commit of a build must have the author, committer and message that the worker writes.
 3. Every forge write is a row in `effects`, unique by key, written in the same transaction as the state change that wants it.
    Before running one, the executor looks at the forge to see whether it already happened. After an unknown outcome it looks again.
 4. A candidate's parent never contains another candidate of the same job. With compare-and-swap on main, a job can therefore land
@@ -142,15 +150,17 @@ test fails for a route that is not in its list. Adding one: a line there and a l
      brief names and that is itself such work stays, and a named old test raises the question only when it finds a wrong value, not when it
      lacks the new case or no longer fits the new names. An edit of an old test or helper that the brief does not name always asks.
    The owner also looks at a new symbolic link; when all checks only compare files that the change wrote (`brief.OwnFiles`); when `./...` no longer
-   means a package that it meant before; when the program asks whether it is being tested, a new remark switches a check off, or new tests
-   are run by no check (`hidden.go`); when a failing test counts as passed because it is marked as still to do; and when a command that is
+   means a package that it meant before, which go is asked wherever a `go.mod` or `go.work` that the change touches counts, or when go cannot say
+   that (`edits.go`); when the program asks whether it is being tested, a new remark switches a check off, or new tests
+   are run by no check (`hidden.go`), or when a changed program file is over 1 MB or cannot be read, so that nobody looked for these; when a failing test counts as passed because it is marked as still to do; and when a command that is
    meant to refuse crashed.
    What none of this sees is left to the review, whose instructions name it, and to the owner for as long as `merge_mode` is `approve`: an
    answer written into the program for the tested case, a wrong expectation in a new test, a check that is right only today or only sometimes, a program
    that prints its own verdict, a new validator that looks in the wrong place, a pattern that also takes the bad answer, and data or limits
    that the brief names and a check reads. If the owner approves the job, the worker also names every check that passes without the change
    and what it could not measure (`jobs.idle`): it is in the job's history, in what the owner reads when asked again, and in the review
-   of a later commit. The first approval and the first review come before any check has run, so there it is not known yet.
+   of a later commit. The first approval and the first review come before any check has run, so there it is not known yet. Each answer is asked about
+   once for a commit, and one that differs only in its numbers is the same (`jobs.looked`).
 6. Only the exact candidate commit that passed is landed. If main moved, a new candidate is made and checked.
 7. Stop is one database row. It blocks new pods, model calls, uploads and forge writes at once, and all worker pods are deleted. No worker
    outlives it by 15 seconds, whatever is dead or frozen ("How long a stop takes"). After the stop no forge write gets permission.
@@ -164,10 +174,11 @@ test fails for a route that is not in its list. Adding one: a line there and a l
 9. No build starts without the claim that the old tools use too (`refs/dispatch/<repo>--<stream>--<NN>`, `internal/control/claims.go`).
    Only a claim that names this job is ever changed. It is renewed hourly during a build, because the old tool takes over a claim
    after two hours; a build whose claim could not be renewed is ended. Claims are effects, so rules 3, 7 and the cap hold for them.
-10. The hourly write cap and the forge concurrency limit are counted in the database, across everything.
+10. The hourly write cap is counted in the database, across everything. How many forge writes run at once (`FORGE_PARALLEL`) is counted by each controller:
+    while a new one takes over from one that still has writes under way, there can be twice as many for a moment.
 11. Approvals are written only by the reviewer account, which may not be the account that lands code. If it is not set up, nothing is
-    written in its name, and jobs land without. The fleet asks the forge every hour whose keys it has: a wrong or dead one is shown on the board. Nothing is written into the briefs and their records.
-12. Nothing lands before every check that the forge requires on `main` has passed on the head of the pull request. It is read before the job joins the line and again right before the push; what cannot be read has not passed.
+    written in its name, and each job waits for a person, who can let it land without. The fleet asks the forge every hour whose keys it has: a wrong or dead one is shown on the board. Nothing is written into the briefs and their records.
+12. Nothing lands before every check that the forge requires on `main` has passed on the head of the pull request. It is read before the job joins the line and again right before the push; what cannot be read has not passed. Of several runs of one check the newest counts, and beside it the newest of each other workflow that has a job of that name.
 
 ## What may land without a person
 
@@ -179,9 +190,12 @@ With `merge_mode=approve`, the default, nothing. With `merge_mode=auto` a low-ri
 as "no":
 
 * The brief has `gate: model`, all four of its risk answers are "no", a worker can run every check that it has, and no file that it names is on
-  a risk path, or a folder with one in it: `riskpath.Base`, `risk_path_triggers` in `topology.yaml` and the roster's own (`Board.job`).
-* The change stays inside the files that the brief names, whatever kind of file it is, and off the general risk paths (`brief.NotLow`). It touches no
-  protected path (`brief.CheckPaths`) and makes no links.
+  a risk path, or a folder with one in it: `riskpath.Base`, `risk_path_triggers` in `topology.yaml` and the roster's own (`Board.job`). Any
+  name may be that of a folder. If `topology.yaml` cannot be read, nothing is low risk.
+* The change stays inside the files that the brief names, whatever kind of file it is, and off all of these risk paths, as they are
+  where the work began and on `main` when it is done (`brief.NotLow`). It touches no
+  protected path (`brief.CheckPaths`) and makes no links. It leaves alone what says how work is done or judged: `topology.yaml`, `CLAUDE.md`,
+  `AGENTS.md`, `go.work` and their like.
 * The brief has not changed on `main` since work started. With `intake=off` nobody looks at that, as nobody looks for new briefs.
 * The checks noticed wrong results, and nothing else in the next section was found that the owner has to look at.
 * The reviewer approved exactly this commit, that approval is posted, and all checks passed on the candidate that lands.
@@ -259,7 +273,7 @@ With `intake=on` the controller reads the briefs whenever main moves, and every 
 briefs that can start and landed ones whose checks are owed; not one that an open pull request names in a `Brief:` line, or that
 a branch is named after. A job that
 no worker has had follows its brief: text, checks and gate are replaced, and it is cancelled when the brief is removed or parked, and
-queued again when the brief comes back. After that the brief is frozen and a change is only noted in the job's history. What the
+queued again when the brief comes back. After that the brief is frozen. A change is noted in the job's history, and ends an approval that was given before: the owner is asked again. What the
 owner cancelled or released stays so, but a job that no worker has had and whose brief cannot be read is not released: the owner is told why. Files that look like briefs and are none, because they have no number or lie below the stream's own directory, are named in the note of the pass. Two files with one number hold that brief, also when one of them is in `done/` or in the archive, and so do briefs that wait for each other in a circle. The whole pass is one transaction; when main cannot be read, nothing changes and the board says why.
 
 ## What the fleet asks statusgen
@@ -332,7 +346,13 @@ answers. The fleet could offer the pod. The order and the record would still be 
 * `POST /attempt/checkpoint` body = git bundle; saved so a replacement attempt resumes from it.
 * `POST /attempt/result` multipart-free JSON `Result`; bundle is base64 (limit 64 MiB). 200 also for an identical repeat.
 * `GET  /git/repo/...` read-only smart HTTP: `main` and `refs/fleet/attempt/<attempt>` (base, or candidate for checks), and for a build that was sent back `refs/fleet/earlier/<attempt>`
-* `POST /attempt/usage` only with a subscription or a pool of Codex logins: what one run used -> `{"usd":what is left of today}`. For Codex also whether its login was refused, is at its limit or was turned away.
+* `POST /attempt/usage` only with a subscription or a pool of Codex logins, and only from a live build or review: what one run used, at most 1000 USD and a billion tokens each way -> `{"usd":what is left of today}`. For Codex also whether its login was refused, is at its limit or was turned away.
 * `POST /attempt/login?n=<number of the save>` only with a pool of Codex logins: a renewed `auth.json`. The number rises by one. 200 = OpenBao has it; 422 = it is not the login that was given out; 503 = try again, also when a later save is there already. With `?lost=1` the body is the reason why it cannot be kept.
 * `POST /model/v1/messages` Anthropic Messages API, key added by the controller, usage recorded per job. Refused with a subscription or a pool of Codex logins.
-* `CONNECT api.anthropic.com:443` only with a subscription, with the model token as proxy password. With a pool of Codex logins the hosts of the attempt's login instead.
+* `CONNECT api.anthropic.com:443` only with a subscription, with the model token as proxy password. With a pool of Codex logins the hosts of the attempt's login instead. A TLS client that then names another server is cut off (`internal/server/hello.go`); one that names none passes.
+* One attempt may have 4 heartbeats, 6 model calls, 6 other requests and 4 openings of a tunnel at a time (`internal/server/limits.go`), fewer than the database has connections. More wait up to 15 s and are then told to come again.
+
+## What tests this
+
+The rules above have tests in `internal/`, but no CI job runs them yet: `ci.yml` builds and vets the module, and the job with the tests and a
+PostgreSQL waits in `ci/staged-workflows/fleet.yml` until a maintainer promotes it. Until then a change can break a rule with CI green.

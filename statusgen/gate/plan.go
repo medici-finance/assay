@@ -48,10 +48,10 @@ func (g *Gate) reconcile(b *tree.Brief, by fact.Actor) (out []fact.Event, skips 
 	for _, m := range merges {
 		if m.there != nil {
 			now.Events = append(now.Events, fact.Event{V: 1, Kind: fact.KDelivery, Brief: b.ID, At: m.at.UTC(), By: by, Basis: fact.Recorded,
-				Delivery: &fact.Delivery{Repo: m.there.Repo, PR: m.number, Merge: m.there.Hash, Author: m.authors[0]}})
+				Delivery: &fact.Delivery{Repo: m.there.Repo, PR: m.number, Merge: m.there.Hash, Author: m.author()}})
 			continue
 		}
-		d := fact.Delivery{Repo: g.t.Repo, PR: m.number, Merge: m.commit.Hash, Author: m.authors[0]}
+		d := fact.Delivery{Repo: g.t.Repo, PR: m.number, Merge: m.commit.Hash, Author: m.author()}
 		now.Events = append(now.Events, fact.Event{V: 1, Kind: fact.KDelivery, Brief: b.ID, At: m.at.UTC(), By: by,
 			Commit: m.commit.Hash, Basis: fact.Recorded, Delivery: &d})
 	}
@@ -220,9 +220,9 @@ func (s *subject) whole(m merge) fact.Result {
 		}
 		return fact.Pass
 	default:
-		var commits []*tree.Commit
-		commits, whole = s.introduced(m.commit)
-		work = slices.ContainsFunc(commits, isWork)
+		did := s.brings(m.commit)
+		_, whole = did.Files()
+		work = did.HoldsWork()
 	}
 	if !work {
 		return found(false, whole)
@@ -280,13 +280,14 @@ func (s *subject) changes(m merge) (files []string, whole bool) {
 		files = m.there.Files
 	case m.commit == nil:
 	default:
-		commits := s.commitsHere()
-		if here == nil || here.commit != m.commit {
-			commits, whole = s.introduced(m.commit)
+		if here != nil && here.commit == m.commit {
+			for _, c := range s.commitsHere() {
+				own, read := c.Files()
+				files, whole = append(files, own...), whole && read
+			}
+			return files, whole
 		}
-		for _, c := range commits {
-			files = append(files, c.Files...)
-		}
+		return s.brings(m.commit).Files()
 	}
 	return files, whole
 }
@@ -441,10 +442,7 @@ func (s *subject) namedBy(parts bool, over func(merge) bool) (out []merge, unsur
 }
 
 // bringsWork: a merge that only touches the record is a verifier's, not a delivery.
-func (g *Gate) bringsWork(c *tree.Commit) bool {
-	commits, _ := g.introduced(c)
-	return slices.ContainsFunc(commits, isWork)
-}
+func (g *Gate) bringsWork(c *tree.Commit) bool { return g.brings(c).IsWork() }
 
 // counted: a merge older than a converted state was already counted when that was written.
 func (s *subject) counted(m merge) bool {

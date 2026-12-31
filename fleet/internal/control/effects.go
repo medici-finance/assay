@@ -220,8 +220,7 @@ func (c *Controller) admit(ctx context.Context, e effect) error {
 	err := c.DB.Tx(ctx, func(tx pgx.Tx) error {
 		var stopped bool
 		var limit, used int
-		var mode string
-		if err := tx.QueryRow(ctx, `SELECT stopped, writes_per_hour, merge_mode FROM control FOR UPDATE`).Scan(&stopped, &limit, &mode); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT stopped, writes_per_hour FROM control FOR UPDATE`).Scan(&stopped, &limit); err != nil {
 			return err
 		}
 		if stopped {
@@ -229,7 +228,7 @@ func (c *Controller) admit(ctx context.Context, e effect) error {
 		}
 		if e.kind == "land" { // asked when it was wanted, and again now: it may have waited a long time
 			var may bool
-			if err := tx.QueryRow(ctx, `SELECT approved_sha=head_sha OR ($2='auto' AND gate='model') FROM jobs WHERE id=$1`, e.job, mode).Scan(&may); err != nil {
+			if err := tx.QueryRow(ctx, `SELECT `+mayLand+` FROM jobs j, control WHERE j.id=$1`, e.job).Scan(&may); err != nil {
 				return err
 			}
 			if !may {

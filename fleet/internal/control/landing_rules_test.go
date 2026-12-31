@@ -279,10 +279,12 @@ func TestGivenUpCandidateIsReplaced(t *testing.T) {
 // The leave to land is this job's own: that another one is approved, or needs no approval, says nothing.
 func TestLeaveToLandIsOfThisJob(t *testing.T) {
 	r, c := trainRig(t)
-	r.queue(t, c, "free", "approved", "human", "human too")
-	r.sql(t, `UPDATE jobs SET state='landing', head_sha='h', gate=CASE key WHEN 'free' THEN 'model' ELSE 'human' END, approved_sha=CASE key WHEN 'approved' THEN 'h' ELSE '' END`)
+	r.queue(t, c, "free", "approved", "human", "human too", "said", "not said")
+	r.sql(t, `UPDATE jobs SET state='landing', head_sha='h', gate=CASE WHEN key LIKE 'human%' OR key='approved' THEN 'human' ELSE 'model' END, approved_sha=CASE key WHEN 'approved' THEN 'h' ELSE '' END`)
 	r.sql(t, `INSERT INTO effects (key,job_id,kind,payload) SELECT 'land:'||id, id, 'land', '{}' FROM jobs`)
-	for id, may := range map[int64]bool{1: true, 2: true, 3: false, 4: false} {
+	// The reviewer's approval of the commit: posted for one, still on its way for the other.
+	r.sql(t, `INSERT INTO effects (key,job_id,kind,payload,state) SELECT 'approve_pr:'||id, id, 'approve_pr', '{"sha":"h"}', CASE key WHEN 'said' THEN 'done' ELSE 'wanted' END FROM jobs WHERE key LIKE '%said'`)
+	for id, may := range map[int64]bool{1: true, 2: true, 3: false, 4: false, 5: true, 6: false} {
 		if err := c.admit(context.Background(), r.wanted(t, id, "land")); may != (err == nil) || !may && !errors.Is(err, errNoLeave) {
 			t.Errorf("job %d: %v", id, err)
 		}

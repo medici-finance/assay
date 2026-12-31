@@ -110,13 +110,14 @@ func (l *loader) loadBase(ctx context.Context, ref string) error {
 			b.Reg.Aliases[a] = h
 		}
 	}
+	t.Git.nets(ctx, t.Root, mb.Hash)
 	b.Git = t.Git.at(mb.Hash)
 	b.touch()
 	bl.asAsked(ctx, t.Root)
 	bl.fullIDs()
 	bl.asConverted(b.Git)
 	bl.scripts()
-	b.expect, b.around, b.names, b.pageAt, b.wasHere, b.earlier, b.since, b.fieldsAt = t.expect, t.around, t.names, t.pageAt, t.wasHere, t.earlier, t.since, t.fieldsAt
+	b.expect, b.around, b.names, b.pageAt, b.wasHere, b.earlier, b.since, b.fieldsAt, b.remade = t.expect, t.around, t.names, t.pageAt, t.wasHere, t.earlier, t.since, t.fieldsAt, t.remade
 	b.owners = sync.OnceValues(func() (*lineHistory, error) {
 		return b.lineOwners(context.WithoutCancel(ctx), b.Rev)
 	})

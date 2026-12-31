@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/medici-finance/assay/statusgen/fact"
@@ -151,14 +152,22 @@ func (g *Gate) introduced(c *tree.Commit) ([]*tree.Commit, bool) {
 	return []*tree.Commit{c}, len(c.Parents) < 2
 }
 
+// brings is what such a commit did to the default branch, with all that it brought in.
+func (g *Gate) brings(c *tree.Commit) tree.Work {
+	commits, whole := g.introduced(c)
+	return tree.Together(c, commits, whole)
+}
+
 // merge is one landed delivery and everyone who wrote it.
 type merge struct {
 	commit  *tree.Commit
 	pr      *tree.PR // nil when the forge was not read or does not know it
 	number  int
 	authors []fact.Actor
-	sure    bool // authors is complete and every one has a forge id
-	unasked bool // it would be sure, had anybody asked the forge who is behind it
+	sure    bool         // authors is complete and every one has a forge id
+	unasked bool         // it would be sure, had anybody asked the forge who is behind it
+	pressed func() merge // see withButton; nil when there is no more to say
+	button  func() merge // the same as if the merge had written something, which nobody had to look at for it
 	at      time.Time
 	report  string        // names the converted record, when that is all that tells of the delivery
 	there   *tree.Landing // in another repository; commit is nil then
@@ -175,6 +184,7 @@ func (m merge) doubt(b *tree.Brief) string {
 func (g *Gate) mergeAt(c *tree.Commit, pushed ...fact.Pushed) merge {
 	m := merge{commit: c, number: c.PR, at: c.At, sure: true}
 	commits, whole := g.introduced(c)
+	d := &delivered{Gate: g, as: c, commits: commits, pushed: pushed}
 	prs, _ := g.t.Forge.ListPRs() // one that is not here is missed below
 	for _, pr := range prs {
 		if pr.Merge == c.Hash {
@@ -187,11 +197,12 @@ func (g *Gate) mergeAt(c *tree.Commit, pushed ...fact.Pushed) merge {
 			m.at = m.pr.MergedAt
 		}
 	}
-	for i, x := range commits {
-		if i == 0 && len(commits) > 1 {
-			continue // the merge button's own commit wrote nothing
-		}
-		m.authors = append(m.authors, writerOf(x.Hash, x.Author, pushed))
+	work := commits
+	if len(commits) > 1 {
+		work = commits[1:] // of the landing itself see withButton
+	}
+	for _, x := range tree.MergesLast(work) {
+		m.authors = append(m.authors, d.writers(x.Hash, x.Author)...)
 	}
 	// An address in a commit can be typed, so whoever the forge names behind each one counts as an
 	// author too: also who opened a pull request into the branch that the work came from.
@@ -200,7 +211,7 @@ func (g *Gate) mergeAt(c *tree.Commit, pushed ...fact.Pushed) merge {
 		if i == 0 && len(commits) > 1 && m.pr != nil {
 			continue
 		}
-		by, ok := g.hands(x.Hash, map[string]bool{}, pushed...)
+		by, ok := g.hands(x.Hash, map[string]bool{}, d.writers)
 		m.authors, named = append(m.authors, by...), named && ok
 		for _, pr := range prs {
 			if pr.Merge == x.Hash {
@@ -210,7 +221,46 @@ func (g *Gate) mergeAt(c *tree.Commit, pushed ...fact.Pushed) merge {
 	}
 	whole = whole && !slices.ContainsFunc(m.authors, func(a fact.Actor) bool { return a.UID == 0 })
 	m.sure, m.unasked = whole && named, whole && !named && g.t.Forge == nil
+	if len(commits) > 1 {
+		m.button = sync.OnceValue(func() (more merge) {
+			by, named := g.hands(c.Hash, map[string]bool{}, d.writers)
+			more.authors = append(by, d.writers(c.Hash, c.Author)...)
+			known := !slices.ContainsFunc(more.authors, func(a fact.Actor) bool { return a.UID == 0 })
+			more.sure, more.unasked = known && named, known && !named && g.t.Forge == nil
+			return more
+		})
+		m.pressed = sync.OnceValue(func() merge {
+			if more := m.button(); !d.wroteNothing(c.Hash) { // in this order, as both keep things in d
+				return more
+			}
+			return merge{sure: true}
+		})
+	}
 	return m
+}
+
+// withButton counts whoever pressed the merge button among the authors, unless the merge wrote nothing itself.
+// To see that takes longer than all the rest, so it is asked only where an answer hangs on it.
+func (m merge) withButton() merge {
+	if m.pressed == nil {
+		return m
+	}
+	more := m.pressed()
+	m.unasked = m.unasked && (more.sure || more.unasked) || m.sure && more.unasked
+	m.authors, m.sure, m.pressed = slices.Concat(m.authors, more.authors), m.sure && more.sure, nil
+	return m
+}
+
+// author is the one that the record of a delivery names. Where nobody else did any of it, that is whoever made
+// the landing, also when no account is known for them. It is empty when nothing says who that was.
+func (m merge) author() fact.Actor {
+	if len(m.authors) == 0 {
+		m = m.withButton()
+	}
+	if len(m.authors) == 0 {
+		return fact.Actor{}
+	}
+	return m.authors[0]
 }
 
 // writerOf is who wrote a commit: the account it names, and only when it names none the one that is said
@@ -226,6 +276,62 @@ func writerOf(sha string, author fact.Actor, pushed []fact.Pushed) fact.Actor {
 		by = p.By
 	}
 	return by
+}
+
+// delivered is one landed merge while it is worked out who wrote it.
+type delivered struct {
+	*Gate
+	as      *tree.Commit
+	commits []*tree.Commit // that it brought in
+	pushed  []fact.Pushed
+	judged  map[string]bool // every commit whose writers are asked for
+	open    bool            // one of the writers is not known, so no merge can settle it any more
+}
+
+// writers are the accounts to count for one commit of the delivery: its author, whether that is known or
+// not. Only a merge that names no account and wrote nothing itself adds nobody.
+func (d *delivered) writers(sha string, author fact.Actor) []fact.Actor {
+	by := writerOf(sha, author, d.pushed)
+	if by.UID == 0 {
+		if !d.open && d.wroteNothing(sha) {
+			return nil
+		}
+		d.open = true
+	}
+	return []fact.Actor{by}
+}
+
+// wroteNothing: git makes the same merge of the same two sides, and who wrote each side is not left open:
+// it was on the default branch before, or it is judged with this delivery. All else is no for an answer,
+// also that nobody could tell.
+func (d *delivered) wroteNothing(sha string) bool {
+	if c := d.commit(sha); c != nil && len(c.Parents) != 2 {
+		return false
+	}
+	sides, err := d.t.Remade(sha)
+	if err != nil || len(sides) != 2 {
+		return false
+	}
+	if d.judged == nil {
+		d.judged = map[string]bool{}
+		for _, c := range d.commits {
+			d.judge(c.Hash)
+		}
+	}
+	return !slices.ContainsFunc(sides, func(side string) bool {
+		return !d.judged[side] && d.contains(d.as.Hash, side) != fact.Pass
+	})
+}
+
+// judge notes a commit and, if it is a squash, the parts that hands looks at.
+func (d *delivered) judge(sha string) {
+	if d.judged[sha] {
+		return
+	}
+	d.judged[sha] = true
+	for _, p := range d.parts(sha) {
+		d.judge(p.SHA)
+	}
 }
 
 // pushers are the accounts that the forge says pushed commits of a delivery. A commit does not show
@@ -351,18 +457,18 @@ func (s *subject) moved() bool {
 // adds: the change under judgement has work that names the brief or is on its files, whatever it says
 // about the brief itself. No run on main has seen that work.
 func (s *subject) adds() bool {
-	return slices.ContainsFunc(s.commitsHere(), func(c *tree.Commit) bool {
-		return isWork(c) && (s.named(c.Briefs) || s.planned(c))
+	return slices.ContainsFunc(s.commitsHere(), func(c tree.Work) bool {
+		return c.IsWork() && (s.named(c.Briefs) || c.Touches(s.plans))
 	})
 }
 
-// commitsHere are the commits of the change under judgement, newest first, without merges: the
-// merge button's own commit, or main merged into a branch, wrote nothing.
-func (g *Gate) commitsHere() []*tree.Commit {
+// commitsHere are the commits of the change under judgement, newest first, without the merges that wrote
+// nothing, as the merge button's own or main merged into a branch. One that did counts with its own files.
+func (g *Gate) commitsHere() []tree.Work {
 	if g.t.Base == nil {
 		return nil
 	}
-	return slices.DeleteFunc(g.unlanded(), func(c *tree.Commit) bool { return len(c.Parents) > 1 })
+	return g.t.Works(g.unlanded())
 }
 
 // unlanded are the commits from here back to what has landed.
@@ -389,23 +495,20 @@ func (g *Gate) unlanded() (out []*tree.Commit) {
 // not exist yet, so its newest commit stands for it.
 func (g *Gate) thisChange() *merge {
 	cs := g.commitsHere()
-	if !slices.ContainsFunc(cs, isWork) {
+	if !slices.ContainsFunc(cs, tree.Work.IsWork) {
 		return nil
 	}
 	head := g.commit(g.t.Git.Head)
 	m := &merge{commit: head, number: head.PR, at: head.At}
 	whole, named := true, true
 	for _, c := range cs {
-		by, ok := g.hands(c.Hash, map[string]bool{})
+		by, ok := g.hands(c.Hash, map[string]bool{}, everyAuthor)
 		m.authors, named = append(append(m.authors, c.Author), by...), named && ok
 		whole = whole && c.Author.UID != 0
 	}
 	m.sure, m.unasked = whole && named, whole && !named && g.t.Forge == nil
 	return m
 }
-
-// isWork: the commit changes more than what the board says about briefs.
-func isWork(c *tree.Commit) bool { return c.Code || slices.ContainsFunc(c.Files, tree.IsWork) }
 
 // work is every delivery an answer or an approval must have covered: the proven ones, and with
 // them the parts, what landed and is not on record yet, and what the old job reported and nobody
@@ -520,7 +623,8 @@ func (s *subject) delivery(e *fact.Event) (*merge, []Reason) {
 }
 
 func (s *subject) byAuthor(m merge, d *fact.Delivery) []Reason {
-	if d.Author != (fact.Actor{}) && !slices.ContainsFunc(m.authors, func(a fact.Actor) bool { return a.Same(d.Author) == fact.Pass }) {
+	is := func(a fact.Actor) bool { return a.Same(d.Author) == fact.Pass }
+	if d.Author != (fact.Actor{}) && !slices.ContainsFunc(m.authors, is) && !slices.ContainsFunc(m.withButton().authors, is) {
 		return fail("delivery-mismatch", "implementer", "the delivery names an author who did not write it")
 	}
 	return nil
@@ -769,18 +873,18 @@ func (s *subject) titled(c *tree.Commit) bool {
 	if at := s.t.Landed().Converted; s.native() && (at == nil || s.contains(at.Hash, c.Hash) != fact.Pass) {
 		return false
 	}
-	commits, _ := s.introduced(c)
-	return slices.ContainsFunc(commits, s.planned)
+	files, _ := s.brings(c).Files()
+	return slices.ContainsFunc(files, s.plans)
 }
 
-// planned: the commit is on a file that the brief said it would change. What a change under judgement
-// writes there itself is no plan.
-func (s *subject) planned(c *tree.Commit) bool {
+// plans: the brief said that it would change this file. What a change under judgement writes there itself
+// is no plan.
+func (s *subject) plans(file string) bool {
 	plan := s.b
 	if s.t.Base != nil {
 		plan = s.was
 	}
-	return plan != nil && slices.ContainsFunc(c.Files, plan.Plans)
+	return plan != nil && plan.Plans(file)
 }
 
 // wrote reports whether the actor is among the people who wrote any delivery. Pass means
@@ -792,8 +896,7 @@ func (s *subject) wrote(a fact.Actor, converted bool) fact.Result {
 	}
 	out := fact.Fail
 	for _, m := range ms {
-		m.sure = m.sure || converted
-		switch m.by(a) {
+		switch m.by(a, converted) {
 		case fact.Pass:
 			return fact.Pass
 		case fact.Unknown:
@@ -803,10 +906,14 @@ func (s *subject) wrote(a fact.Actor, converted bool) fact.Result {
 	return out
 }
 
-// by tells whether the account wrote part of it. It provably did not only where everybody who did is known.
-func (m merge) by(a fact.Actor) fact.Result {
+// by tells whether the account wrote part of it. It provably did not only where everybody who did is known,
+// or where those who are named will do, and somebody is.
+func (m merge) by(a fact.Actor, named bool) fact.Result {
+	if len(m.authors) == 0 {
+		m = m.withButton()
+	}
 	out := fact.Fail
-	if !m.sure {
+	if !m.sure && !named || len(m.authors) == 0 {
 		out = fact.Unknown
 	}
 	for _, w := range m.authors {
@@ -816,6 +923,9 @@ func (m merge) by(a fact.Actor) fact.Result {
 		case fact.Unknown:
 			out = fact.Unknown
 		}
+	}
+	if m.pressed != nil && (out == fact.Fail || a.Same(m.commit.Author) == fact.Pass) && m.button().by(a, named) != fact.Fail {
+		return m.withButton().by(a, named)
 	}
 	return out
 }
@@ -848,3 +958,5 @@ func (s *subject) attested(e *fact.Event) []Reason {
 	}
 	return nil
 }
+
+func (s *subject) isPage(path string) bool { return path == s.b.Path }

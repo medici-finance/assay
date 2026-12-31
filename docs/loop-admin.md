@@ -26,7 +26,10 @@ The second migration creates two roles that cannot log in:
 | `loopadmin_owner` | Owns the schema and every table in it. Schema changes and budget and limit writes run as this role or another operator role. |
 | `loopadmin_runtime` | Use the schema; read every table; insert invocations, receipts, events, launches, usage reports, checkpoints and artifacts; update an invocation's `state` and `updated_at`, and an activation's `paused` and `recorded_at`. Nothing else. |
 
-The migrating role must be able to create roles, or the roles must already exist. A runtime
+The migrating role must be able to create roles, or the roles must already exist. A
+migrating role that is not a superuser must also be a member of `loopadmin_owner` before it
+migrates, because the migration transfers ownership to that role: create `loopadmin_owner`
+and grant the membership first. Without it `Migrate` fails with `migration-failed`. A runtime
 login is a separate role, created by the operator and granted `loopadmin_runtime`. That
 login cannot update, delete or truncate a launch row, write a budget or limit, or create,
 alter or drop anything in the schema. The database refuses each with SQLSTATE 42501, which
@@ -87,7 +90,18 @@ The host is a literal loopback address, the database is `postgres`, the user, pa
 port are present, and the only settings allowed are `sslmode=disable` and a
 `connect_timeout` from 1 to 30, each at most once. The fixture creates uniquely named
 databases and runtime logins, marks each with its own comment, and drops only those whose
-marker, owner and creator match. The password never appears in `String()` or an error, and
+marker, owner and creator match. It never ends another session to do so: a session a test
+leaves open makes the drop, and so the test, fail.
+
+The admin may be a superuser or a login with only `CREATEDB` and `CREATEROLE`. For a login
+that is not a superuser the fixture also does the operator's role setup: it creates
+`loopadmin_owner` and `loopadmin_runtime`, marks both, makes the login a member of the owner
+role only, and drops the pair at cleanup while both markers match. It does this only on a
+server that holds no role besides that login and the bootstrap superuser, no added database
+and no membership of that login, and stops the test otherwise, so give each run its own
+server. A superuser's run leaves the two roles behind, as the migration creates them.
+
+The password never appears in `String()` or an error, and
 `PG*` variables are cleared from the test and child environment.
 `TestJournalFixtureDisposability` checks these rules with no server.
 

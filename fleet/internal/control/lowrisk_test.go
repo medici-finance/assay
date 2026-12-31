@@ -22,7 +22,7 @@ func TestOnlyLowRiskLandsByItself(t *testing.T) {
 	for _, k := range []string{"low", "more"} {
 		head, bundle := r.work(t, main, func(d string) {
 			ok(t, os.WriteFile(filepath.Join(d, k+".go"), []byte("package x\n"), 0o600))
-		})
+		}, k)
 		send := func(kind, subject string, res api.Result) {
 			t.Helper()
 			res.Outcome, res.Subject = "ok", subject
@@ -39,6 +39,9 @@ func TestOnlyLowRiskLandsByItself(t *testing.T) {
 	}
 	r.expect(t, "after the review", "low ready model , more ready human The brief changed. Not low risk: it changes files that its brief does not name: more.go., wait queued model ",
 		`SELECT string_agg(key||' '||state||' '||gate||' '||reason,', ' ORDER BY key) FROM jobs`)
+	r.train(t, c)
+	r.expect(t, "in the train before the reviewer's approval is posted", "0", `SELECT count(*)::text FROM candidates`)
+	r.sql(t, `UPDATE effects SET state='done' WHERE kind='approve_pr'`)
 	r.train(t, c)
 	r.expect(t, "in the train", "low", `SELECT string_agg(j.key,',') FROM candidates k JOIN jobs j ON j.id=k.job_id`)
 }
@@ -70,4 +73,44 @@ func TestTheOperatorSaysWhatMayMerge(t *testing.T) {
 	set(mode("auto"))
 	r.train(t, c)
 	r.expect(t, "and given again", "landing", `SELECT state FROM jobs`)
+}
+
+// The repository's own risk paths are looked at in the change itself, as they are on main when the work is done, and nothing is low risk while
+// they cannot be read.
+func TestRiskPathsOfTheRepositoryWaitForAPerson(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	r, c := trainRig(t)
+	c.Cfg.NotLow = brief.NotLow
+	const text = "---\nfiles: [money, other]\n---\n"
+	base := r.head(t)
+	files := func(p string) map[string]string { return map[string]string{p: "x\n"} }
+	in, beside := r.change(t, c, base, files("money/inner/a.go")), r.change(t, c, base, files("other/a.go"))
+	expect := func(when, head, want string) {
+		t.Helper()
+		f := c.Forge
+		c.Forge = nil // it may be out of reach just then
+		defer func() { c.Forge = f }()
+		if got, err := c.risk(t.Context(), base, head, text); err != nil || (got == "") != (want == "") || !strings.Contains(got, want) {
+			t.Errorf("%s: %q %v, want %q", when, got, err, want)
+		}
+	}
+	expect("no risk paths of its own", in, "")
+	rules := func(text string) {
+		t.Helper()
+		r.push(t, "rules", "", map[string]string{"topology.yaml": text})
+		c.mainMu.Lock()
+		c.main = ""
+		c.mainMu.Unlock()
+		_, err := c.Main(t.Context())
+		ok(t, err)
+	}
+	rules("repos:\n  - {slug: o/r, risk_path_triggers: [money/inner/]}\n")
+	expect("added since the work began", in, "it changes money/inner/a.go, which is a risk path")
+	expect("beside it", beside, "")
+	base = r.head(t) // the work begins with that rule, and main loses it meanwhile
+	in = r.change(t, c, base, files("money/inner/b.go"))
+	rules("repos:\n  - {slug: o/r, risk_path_triggers: [elsewhere/]}\n")
+	expect("gone since the work began", in, "it changes money/inner/b.go, which is a risk path")
+	rules("repos: [\n")
+	expect("not readable", beside, "cannot be read")
 }

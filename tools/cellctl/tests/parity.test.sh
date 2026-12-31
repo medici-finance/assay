@@ -251,6 +251,14 @@ mk_fixture(){
   mkdir -p "$repo/docs/streams" "$repo/.agents/skills/assay"
   printf 'Assay resident operating rules\n' > "$repo/AGENTS.md"
   git init -q -b main "$repo" >/dev/null 2>&1
+  # No automatic maintenance: the detached `git maintenance run --auto` the commit would fork
+  # removes objects/maintenance.lock while fresh_verb_fixture copies the tree, and the strict
+  # `cp -pRP` fails (#9740). In the fixture's own config, before its first commit.
+  git -C "$repo" config maintenance.auto false
+  git -C "$repo" config gc.auto 0
+  [[ "$(git -C "$repo" config --local --get maintenance.auto)" == false &&
+     "$(git -C "$repo" config --local --get gc.auto)" == 0 ]] ||
+    { echo "parity: the fixture repository lacks maintenance.auto=false or gc.auto=0: $repo" >&2; exit 2; }
   git -C "$repo" -c user.name=t -c user.email=t@example.invalid add -A >/dev/null 2>&1
   git -C "$repo" -c user.name=t -c user.email=t@example.invalid commit -qm init >/dev/null 2>&1
   git -C "$repo" remote add origin "$repo" >/dev/null 2>&1
@@ -399,9 +407,13 @@ normalise(){
   # line. The oracle has no such file and prints no such line, and the file itself sits beside
   # the cells, outside the cell directory tree_manifest compares. What the file does is asserted
   # by Go tests, not by this diff.
+  #
+  # The `host:` rows of `check` are the same case again: only the Go program prints
+  # them, and what they say depends on the host, not on the fixture. Go tests assert them.
   sed \
     -e '/^assay-config: /d' \
     -e '/^\[defaults\] created /d' \
+    -e '/^  [a-z?]*  *\(could-not-check: \)*host: /d' \
     -e "s#$root#<root>#g" \
     -e "s#$implreal#<cellctl>#g" \
     -e "s#$impl#<cellctl>#g" \

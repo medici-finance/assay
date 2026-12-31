@@ -13,7 +13,7 @@ import (
 // given sets the least that a controller needs, and then what the test changes.
 func given(t *testing.T, change map[string]string) {
 	t.Helper()
-	m := map[string]string{"DATABASE_URL": "d", "OPERATOR_TOKEN": "o", "ATTEMPT_SECRET": strings.Repeat("s", 32), "FLEET_REPO": "own/repo", "WORKER_IMAGE": "i", "FORGE_URL": "http://f.invalid/", "MODEL_URL": "u", "MODEL_KEY": "k", "FLEET_URL": "http://c",
+	m := map[string]string{"DATABASE_URL": "d", "OPERATOR_TOKEN": "o", "ATTEMPT_SECRET": strings.Repeat("s", 32), "FLEET_REPO": "own/repo", "WORKER_IMAGE": "i", "FORGE_URL": "http://f.invalid/", "FORGE_PLAIN_HTTP": "on", "MODEL_URL": "u", "MODEL_KEY": "k", "FLEET_URL": "http://c",
 		"FORGE_TOKEN": "t", "FORGE_APP_ID": "", "REVIEWER": "", "POD_IP": "10.0.0.1"}
 	for _, k := range strings.Fields("FLEET_CONTROLLER_SERVICE_HOST FORGE FORGE_GIT_URL FORGE_CA_FILE WORKER_CPU WORKER_MEMORY WORKER_MEMORY_LIMIT WORKER_DISK MODEL LEASE_SECONDS BUILD_LIMIT_SECONDS CHECK_LIMIT_SECONDS START_LIMIT_SECONDS MAX_STARTING MAX_LOSSES TRAIN_DEPTH " +
 		"FORGE_PARALLEL DATA_CLASS FLEET_ON_BEHALF_OF SHARED_CLAIM CLAIM_NAME WORKER_ENV_FLEET_AGENT_CMD WORKER_ENV_GOPROXY WORKER_ENV_GOFLAGS MODEL_USD_IN MODEL_USD_OUT MODEL_PRICES MODEL_BETAS MODEL_LOGIN CLAUDE_CODE_OAUTH_TOKEN LISTEN") {
@@ -29,7 +29,7 @@ func given(t *testing.T, change map[string]string) {
 
 // A setting that is missing or wrong keeps the controller from starting, and is named.
 func TestWrongSettingsAreRefused(t *testing.T) {
-	for _, c := range [][2]string{{"DATABASE_URL", ""}, {"OPERATOR_TOKEN", ""}, {"ATTEMPT_SECRET", ""}, {"ATTEMPT_SECRET", strings.Repeat("s", 31)}, {"FLEET_REPO", ""}, {"WORKER_IMAGE", ""}, {"FORGE", "bitbucket"}, {"FORGE_URL", "f.invalid"}, {"FORGE_URL", "https://u:p@f.invalid"}, {"FORGE_GIT_URL", "git://f.invalid"}, {"FLEET_REPO", "repo"}, {"FLEET_REPO", "a/b/c"}, {"MODEL_URL", ""}, {"FLEET_URL", ""},
+	for _, c := range [][2]string{{"DATABASE_URL", ""}, {"OPERATOR_TOKEN", ""}, {"ATTEMPT_SECRET", ""}, {"ATTEMPT_SECRET", strings.Repeat("s", 31)}, {"FLEET_REPO", ""}, {"WORKER_IMAGE", ""}, {"FORGE", "bitbucket"}, {"FORGE_URL", "f.invalid"}, {"FORGE_URL", "https://u:p@f.invalid"}, {"FORGE_GIT_URL", "git://f.invalid"}, {"FORGE_PLAIN_HTTP", ""}, {"FORGE_PLAIN_HTTP", "yes"}, {"FLEET_REPO", "repo"}, {"FLEET_REPO", "a/b/c"}, {"MODEL_URL", ""}, {"FLEET_URL", ""},
 		{"LEASE_SECONDS", "0"}, {"LEASE_SECONDS", "-1"}, {"LEASE_SECONDS", "13"}, {"BUILD_LIMIT_SECONDS", "2h"}, {"CHECK_LIMIT_SECONDS", "x"}, {"START_LIMIT_SECONDS", "0"},
 		{"MAX_STARTING", "many"}, {"MAX_STARTING", "-1"}, {"MAX_LOSSES", "0"}, {"TRAIN_DEPTH", "0"}, {"FORGE_PARALLEL", "0"}, {"MODEL_USD_IN", "NaN"}, {"MODEL_USD_OUT", "-3"}, {"MODEL_USD_OUT", "Inf"},
 		{"SHARED_CLAIM", "yes"}, {"MODEL_KEY", ""}, {"MODEL_LOGIN", "both"}, {"MODEL_LOGIN", "subscription"}, {"MODEL_KEY", "sk-ant-oat01-x"}, {"MODEL", "unknown"}, {"MODEL_PRICES", "{"}, {"FORGE_TOKEN", ""}, {"LISTEN", "8080"}, {"REVIEWER", "x"}} {

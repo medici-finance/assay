@@ -474,6 +474,12 @@ prints the planned map on a `[dry-run] verify roots:` line. The trees share the 
 database, so the refresh before each pass is what keeps them current: a window without a cadence
 gets the boot refresh only.
 
+If a tree's folder is gone from disk while git still has the worktree on record, `desk` makes it
+again: when the lock on it is the one `cellctl` wrote for this cell, or there is no lock. It is
+refused, and git's record left as it is, when the tree is locked for any other reason, when it
+was at a commit that `origin/main` does not contain, and when git's record cannot be read or does
+not say which commit that was.
+
 ---
 
 ## Peer cells — `--kind peer`
@@ -810,7 +816,7 @@ A scrubbed cell is single-occupancy: one role, one harness process, at a time.
    operator who is just looking.
 
 `desk` attaches when stdin is a tty; otherwise it prints the attach line
-(`tmux -S <cell>/run/tmux.sock attach -t <cell>-cell`) and returns without blocking. `down` kills
+(`tmux -S '<cell>/run/tmux.sock' attach -t '=<cell>-cell:'`; the `=` and the `:` ask tmux for exactly that session) and returns without blocking. `down` kills
 the private-socket session and clears the lock; the workspace under `<cell>/worktrees/` is KEPT.
 
 ### `[plan]` — the dry-run grammar
@@ -1047,6 +1053,13 @@ passed the scratch sweep, or has failed. `--lease-wait` (default 2m) bounds how 
 for one role; a window that never takes its lease is a `failed` row. On an existing cockpit
 session `up` adds only the missing windows. A cell with a `deskd` window or a configured comms
 window starts those first, as before.
+
+A launch that ends before its role child starts leaves its last error line in
+`<cell>/run/cadence/<role>/launch-error.json` (mode 0600), and `up` shows that line in the role's
+row at once, since the window it was printed in is gone. It is the one message the launch exited
+with, not a copy of the window: what looks like a credential, and control and bidi characters, are
+taken out, and it is cut at 600 bytes. `up` removes an older record before it opens a window. A window that was killed leaves
+no line, and its row says only what the lease shows.
 
 It ends with one table, one row per targeted role: `up`, `already-up`, `reconciled+up`, `scheduled` or `failed`
 (with the first line of the error, verbatim). `scheduled` is a cadenced role that took its lease and is
@@ -2038,7 +2051,7 @@ is refused rather than launching codex against Anthropic with a provider the ope
 | `CELL_PROVIDER` | the default provider name for `cellctl desk`/`up` (unset = Anthropic); `--provider` overrides it per run — see *Providers* |
 | `CELL_PROVIDER_<NAME>_BASE_URL` | the provider's endpoint — exported as `ANTHROPIC_BASE_URL` when this provider is resolved |
 | `CELL_PROVIDER_<NAME>_TOKEN_ENV` | the **name** of an env var (never the token itself) whose value is exported as `ANTHROPIC_AUTH_TOKEN`; that env var must be set in the shell running `cellctl` |
-| `TMUX_SESSION` | override the tmux session name (default `<cell>-cell`). A name with a `:` is refused, by `set` and when the cell is loaded: tmux ends a session name at a `:`, so `cellctl` could not find the session again |
+| `TMUX_SESSION` | override the tmux session name (default `<cell>-cell`). A name that tmux reads as something else is refused, by `set` and when the cell is loaded, because `cellctl` could not find the session again, or would find another: a `:`, `.` or `\` anywhere, a `$` in front, a `;` at the end, a `#` at the end or before one of `#(,{}hDFHIPSTW`, and the name of a terminal (`/dev/...`, `pts/2`, `ttys003`) or of a client without one (`client-<number>`). A `$` inside a name (`a$b`) is allowed, but tmux 3.4 does not find such a session again. Change it with `cellctl set <cell> TMUX_SESSION=<name>`. `down` then looks for the new name, so end a session that still runs under the old one by hand: `tmux list-sessions -F '#{session_id} #{session_name}'` shows its id, and `tmux kill-session -t '<id>'`, with the quotes, ends it |
 | `CELL_DB_DSN` | the cell's own PostgreSQL database, as a libpq connection string with **no password** (for example `host=127.0.0.1 port=5432 dbname=cell_example_cell user=cell_example_cell sslmode=disable`); when set, every role window gets it as `ASSAY_CELL_DB_DSN`; unset, the cell has no database and nothing is composed (see [`docs/postgres.md`](postgres.md)) |
 | `CELL_DB_PASSFILE` | the absolute path of that database's pgpass file (mode `0600` or `0400`, outside the repository); exported as `PGPASSFILE` when `CELL_DB_DSN` is set, so libpq reads the password itself and it is never an environment value or an argv element |
 | `CELL_ROLE_SECRETS` | role-secret bindings for a native container cell, comma-separated `<owner>/<repo>:<role>:<service>=<absolute path>` entries: the project must be the container cell's repository, the role `worker-desk` or `verify-desk` (any other role refuses every launch), the service a `service:<name>` name. Each file is mounted read-only at `/run/secrets/role-<service>` into that role's container only, and `ASSAY_ROLE_SECRET_<SERVICE>_FILE` (`.` and `-` spelled `_`) names the path; no value is ever read, printed or exported. Read from `cell.env` only: a value from the shell or `defaults.env` is refused. See *Role secrets* below |

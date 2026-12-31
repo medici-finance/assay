@@ -50,3 +50,31 @@ func TestAProgramCanBeStartedAtOnce(t *testing.T) {
 		return nil
 	})
 }
+
+// told keeps what a test would do.
+type told struct {
+	testing.TB
+	did string
+}
+
+func (*told) Helper()        {}
+func (t *told) Skip(...any)  { t.did = "skip" }
+func (t *told) Fatal(...any) { t.did = "fail" }
+
+func TestWithoutADatabase(t *testing.T) {
+	for _, k := range []struct{ dsn, ci, did string }{{"", "", "skip"}, {"", "true", "fail"}, {"postgres://x", "true", ""}, {"postgres://x", "", ""}} {
+		t.Setenv("FLEET_TEST_DSN", k.dsn)
+		t.Setenv("CI", k.ci)
+		one := &told{}
+		if dsn := Database(one); dsn != k.dsn || one.did != k.did {
+			t.Errorf("%+v: %q %q", k, dsn, one.did)
+		}
+	}
+	// Whoever asks for the database asks here.
+	_ = filepath.WalkDir("../..", func(p string, _ os.DirEntry, _ error) error {
+		if b, _ := os.ReadFile(p); strings.HasSuffix(p, "_test.go") && !strings.Contains(p, "/control/") && strings.Contains(string(b), `Getenv("FLEET_TEST_`+`DSN")`) {
+			t.Errorf("%s reads FLEET_TEST_DSN without testprog.Database", p)
+		}
+		return nil
+	})
+}

@@ -105,6 +105,15 @@ func TestLandingLeavesTheRecordToStatusgen(t *testing.T) {
 	}
 }
 
+// agree approves every reviewed job as its owner, until n have landed.
+func (r *rig) agree(t *testing.T, n int) {
+	t.Helper()
+	eventually(t, "landed", func() bool {
+		r.sql(t, `UPDATE jobs SET approved_sha=head_sha, approved_by='kim' WHERE state='ready' AND gate='human'`)
+		return r.count(t, `SELECT count(*) FROM jobs WHERE state='done'`) == n
+	})
+}
+
 // Without a reviewer nothing is approved in its name; what is owed is written once it is there.
 func TestNoIdentityNoApproval(t *testing.T) {
 	r := newBoardRig(t, map[string]string{"01": "implemented", "02": "implemented"})
@@ -113,7 +122,7 @@ func TestNoIdentityNoApproval(t *testing.T) {
 	c, done := r.controller(t)
 	set(t, c, "auto", 10, 100000)
 	r.submitBriefs(t, c, []string{"01", "02"}, false)
-	eventually(t, "landed", func() bool { return r.count(t, `SELECT count(*) FROM jobs WHERE state='done'`) == 2 })
+	r.agree(t, 2)
 	time.Sleep(1500 * time.Millisecond)
 	if len(r.forge.reviews) != 0 {
 		t.Fatal("something was approved without an identity for it")
@@ -207,7 +216,7 @@ func TestStopAndCapHoldForApprovals(t *testing.T) {
 	c, done := r.controller(t)
 	set(t, c, "auto", 10, 100000)
 	r.submitBriefs(t, c, []string{"01", "02", "04"}, false)
-	eventually(t, "landed", func() bool { return r.count(t, `SELECT count(*) FROM jobs WHERE state='done'`) == 3 })
+	r.agree(t, 3)
 	if err := r.db.Stop(context.Background(), "test"); err != nil {
 		t.Fatal(err)
 	}

@@ -200,6 +200,7 @@ checks:
   - id: F5
     class: model
     target: 'Does check 13 catch the faults that its words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 13: mutation: bypass the policy-fingerprint comparison — the named test must fail. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
+    waits: A pass now stays valid when another file changes later, and the nightly run repeats part of the checks instead.
 ---
 
 # Brief 03 — Evidence coverage rule and the observe evidence kind

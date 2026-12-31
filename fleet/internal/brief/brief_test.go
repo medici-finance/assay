@@ -191,6 +191,13 @@ func TestWhatIsHeld(t *testing.T) {
 		"names a pattern over one": {names("k8s/*/*.yaml"), nil, "", false, "human"},
 		"names its own risk path":  {names("money/a.go"), tfiles{"topology.yaml": topology}, "", false, "human"},
 		"a folder over its own":    {names("money/"), tfiles{"topology.yaml": topology}, "", false, "human"},
+		"a folder, no slash":       {names("k8s"), nil, "", false, "human"},
+		"another, no slash":        {names(".github"), nil, "", false, "human"},
+		"its own, no slash":        {names("money"), tfiles{"topology.yaml": topology}, "", false, "human"},
+		"in capitals":              {names("K8S/app/RBAC.yaml"), nil, "", false, "human"},
+		"a longer name":            {names("moneybox"), tfiles{"topology.yaml": topology}, "", false, "model"},
+		"a file beside one":        {names("money/b.go"), tfiles{"topology.yaml": topology}, "", false, "model"},
+		"a file under a pattern":   {names("k8s/app/service.yaml"), nil, "", false, "model"},
 		"another one's risk path":  {names("theirs/a.go"), tfiles{"topology.yaml": topology}, "", false, "model"},
 		"a name like a risk path":  {names("secrets2/key"), nil, "", false, "model"},
 		"another folder":           {names("k9s/"), nil, "", false, "model"},
@@ -960,7 +967,7 @@ func TestNamed(t *testing.T) {
 
 func TestCheckPaths(t *testing.T) {
 	own := "docs/streams/alpha/brief-03-x.md"
-	for _, p := range []string{own, "docs/streams/b/brief-01.md", ".github/workflows/ci.yml", "/.github/x", "./.github/x", "a/../.github/x", ".GitHub/x", ".claude/guardrails/x", "tools/skillslint/main.go",
+	for _, p := range []string{own, "docs/streams/b/brief-01.md", ".github/workflows/ci.yml", ".gitlab-ci.yml", ".gitlab/ci/a.yml", ".circleci/config.yml", "Jenkinsfile", "azure-pipelines.yml", ".gitea/workflows/a.yml", "ci/staged-workflows/a.yml", "/.github/x", "./.github/x", "a/../.github/x", ".GitHub/x", ".claude/guardrails/x", "tools/skillslint/main.go",
 		"docs/verify.d/x.sh", "a/testdata/b/c", "STATUS.md", "docs/protected-paths.md", "docs/streams/.history.jsonl", "docs/streams/verify-outcomes.jsonl", "docs/streams/verify-outcomes/x.json", "docs/streams/a/records/01/x.jsonl", "docs/streams/a/README.md", "docs/streams/a/brief-01.md", "docs/streams/witnesses/a.json", "a\\.github\\..\\..\\status.md", ""} {
 		if CheckPaths([]string{"main.go", p}, own) == "" {
 			t.Errorf("%q is not protected", p)
@@ -972,7 +979,7 @@ func TestCheckPaths(t *testing.T) {
 			t.Errorf("%s: %q", more, got)
 		}
 	}
-	if got := CheckPaths([]string{"main.go", "docs/README.md", "x/briefs.md", "github/x", "testdata.go", "docs/streams/README.md", "docs/streams/a/notes.md", "docs/streams/a/brief-01.txt", "docs/streams/a/abrief-01.md", "docs/status.md", "docs/streams2/a/README.md", "a/docs/streams/a/README.md"}, own); got != "" {
+	if got := CheckPaths([]string{"main.go", "docs/README.md", "x/briefs.md", "github/x", "testdata.go", "docs/streams/README.md", "docs/streams/a/notes.md", "docs/streams/a/brief-01.txt", "docs/streams/a/abrief-01.md", "docs/status.md", "a/jenkinsfile.go", "ci/other/a.yml", "topology.yaml", "docs/streams2/a/README.md", "a/docs/streams/a/README.md"}, own); got != "" {
 		t.Error(got)
 	}
 }

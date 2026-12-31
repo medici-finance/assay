@@ -66,6 +66,7 @@ case "$*" in
   *"get namespace"*) [ -z "$LIVE" ] || for n in fleet fleet-work; do case " $* " in *" $n "*) printf %s "$n/assay-fleet" ;; esac; done ;;
   *"get configmap fleet-config"*) printf %s "$LIVE" ;;
   *"get secret fleet-secrets"*template*range*) [ -z "$LIVE" ] || echo "POSTGRES_PASSWORD DATABASE_URL OPERATOR_TOKEN ATTEMPT_SECRET" ;;
+  *"get persistentvolumeclaim fake-forge"*) case $ARGS in *--test*) echo persistentvolumeclaim/fake-forge ;; esac ;;
   *"get deployment fleet-controller"*image*) printf %s "$IMAGE" ;;
   *"get deployment fleet-controller"*replicas*) printf %s "$COUNT" ;;
   *"get deployment -l"*) [ -z "$LIVE" ] || echo deployment.apps/fleet-controller ;;
@@ -81,7 +82,7 @@ esac
 				t.Fatal(err)
 			}
 			cmd := exec.Command("bash", append([]string{path, "--context", "c", "--merging", "approve", "--set", "FLEET_REPO=o/r"}, strings.Fields(c.args)...)...)
-			cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "KUBECTL="+real, "KUBECONFIG="+config, "LIVE="+c.live, "OUT="+filepath.Join(dir, "out"), "IMAGE="+in.image, "COUNT="+in.count, "STATE="+in.state, "FORGE_TOKEN=made-up", "MODEL_KEY=made-up", "OPENBAO_CA_FILE="+c.ca)
+			cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "KUBECTL="+real, "KUBECONFIG="+config, "LIVE="+c.live, "ARGS="+c.args, "OUT="+filepath.Join(dir, "out"), "IMAGE="+in.image, "COUNT="+in.count, "STATE="+in.state, "FORGE_TOKEN=made-up", "MODEL_KEY=made-up", "OPENBAO_CA_FILE="+c.ca)
 			said, err := cmd.CombinedOutput()
 			applied, _ := os.ReadFile(filepath.Join(dir, "out"))
 			if in.state != "" {

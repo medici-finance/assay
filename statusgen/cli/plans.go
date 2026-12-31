@@ -170,7 +170,7 @@ func newBrief(c *Call) int {
 		a.OpenMissing, a.NoFresh = "--offline", "--offline"
 	} else {
 		a.Open, a.OpenMissing = c.openPRs(t)
-		if _, err := c.git(t.Root, "fetch", "--quiet", "origin", "main"); err != nil {
+		if err := c.fetch(t.Root, "origin", "main"); err != nil {
 			a.NoFresh = err.Error()
 		} else if a.Fresh, err = c.git(t.Root, "show", "-s", "--format=%cs @ %h", trunk); err != nil {
 			a.NoFresh = err.Error()
@@ -248,7 +248,7 @@ func mergeCheck(c *Call) int {
 	}
 	root := c.Roots[0]
 	if c.Fetch {
-		if _, err := c.git(root, "fetch", "--quiet", "origin"); err != nil {
+		if err := c.fetch(root, "origin"); err != nil {
 			return c.fail("could-not-check: the base would be as old as the last fetch: %v", err)
 		}
 	}

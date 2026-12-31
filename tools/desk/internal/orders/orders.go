@@ -175,6 +175,9 @@ func (l *loader) root(r deskkit.RootConfig) ([]Order, error) {
 	}
 	h, err := repo.Resolve(mainRef)
 	if err != nil {
+		if l.empty(repo, r.Repo) {
+			return nil, nil
+		}
 		return nil, err
 	}
 	tip := h.String()
@@ -308,6 +311,9 @@ func (l *loader) current(repo *gitcore.Repo, name, tip string) (changed bool, er
 		return false, err
 	}
 	last, err := f.ListFileCommits(fr, "main", orders.Dir, 1)
+	if deskkit.IsForgeEmptyRepo(err) {
+		return false, errors.New("the forge says that the repository is empty, but this checkout has its main")
+	}
 	if err != nil || len(last) == 0 {
 		return false, err
 	}
@@ -315,6 +321,21 @@ func (l *loader) current(repo *gitcore.Repo, name, tip string) (changed bool, er
 		return true, errors.New("they changed since the last fetch of this checkout; fetch it")
 	}
 	return true, nil
+}
+
+// empty says whether the forge says that a repository whose checkout has no main has no commit at all. It
+// can hold no order then. A damaged main is not a missing one.
+func (l *loader) empty(repo *gitcore.Repo, name string) bool {
+	refs, err := repo.Refs()
+	if _, has := refs[mainRef]; err != nil || has {
+		return false
+	}
+	fr, f, err := l.forge(name)
+	if err != nil {
+		return false
+	}
+	_, err = f.ListFileCommits(fr, "main", orders.Dir, 1)
+	return deskkit.IsForgeEmptyRepo(err)
 }
 
 // absent says whether there is certainly no repository at root: no such folder, or none in it. Whatever

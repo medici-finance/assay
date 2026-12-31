@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "desktools-v2/69",
+  "at": "2026-12-28T03:07:07.146919Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "6",
+    "old": "91374d05ece18f486ae254325d9cae8c560ff9cc",
+    "new": "410368e3425e67fc4432a9ecfffcddd6b9b40492",
+    "why": "`git show` ends with 0 as soon as the file is there. The function has to leave v3 out when a role is asked for, and the comment has to give the reason that the check quotes."
+  }
+}

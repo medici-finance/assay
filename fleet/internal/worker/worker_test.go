@@ -462,6 +462,8 @@ func TestReview(t *testing.T) {
 	}{
 		{"approve", `fine {"approve":true,"security":"pass","findings":""}`, "", "ok", true, true},
 		{"reject", `{"approve":false,"security":"pass","findings":"bad"}`, "", "wrong", false, true},
+		{"approve with notes", `{"approve":true,"security":"pass","findings":"","notes":"an old quirk"}`, "", "ok", true, true},
+		{"reject with notes", `{"approve":false,"security":"pass","findings":"bad","notes":"an old quirk"}`, "", "wrong", false, true},
 		{"insecure", `{"approve":true,"security":"fail","findings":""}`, "", "wrong", true, false},
 		{"repaired", `looks good`, `{"approve":true,"security":"pass","findings":""}`, "ok", true, true},
 		{"unreadable", `looks good`, `{"approve":true,"findings":""}`, "", false, false},
@@ -488,6 +490,9 @@ func TestReview(t *testing.T) {
 			if r.Outcome != tc.outcome || r.Subject != c.spec.Subject || len(r.Rows) != 2 || r.Rows[0].ID != "review" ||
 				r.Rows[0].Pass != tc.review || r.Rows[1].ID != "security" || r.Rows[1].Pass != tc.security || r.Outcome == "wrong" && r.Detail == "" {
 				t.Fatalf("%+v", r)
+			}
+			if want := map[bool]string{true: "an old quirk"}[strings.Contains(tc.name, "notes")]; r.Notes != want || strings.Contains(r.Detail+r.Rows[0].Output+r.Rows[1].Output, "quirk") {
+				t.Errorf("notes %q, findings %q", r.Notes, r.Detail)
 			}
 			if !strings.Contains(c.requests[1], "+two") {
 				t.Error("the diff was not available")
@@ -867,8 +872,14 @@ func (c *controller) asPID1() *exec.Cmd {
 			c.t.Fatal(err)
 		}
 		// The host's shared directories are covered, as the worker empties what it finds there.
-		cmd = exec.Command("unshare", "--mount", "--pid", "--fork", "--kill-child", "--mount-proc", "bash", "-ec", `
-mount --bind "$1" /mnt; for d in /tmp /var/tmp /dev/shm; do mount -t tmpfs -o mode=1777 tmpfs $d; done; cd /mnt
+		cmd = exec.Command("unshare", "--mount", "--ipc", "--pid", "--fork", "--kill-child", "--mount-proc", "bash", "-ec", `
+mount --bind "$1" /mnt
+if [ ! -d /dev/mqueue ]; then # not every machine has the place, and it is made for this mount namespace only
+  mkdir -p /mnt/dev; mount --rbind /dev /mnt/dev; mount -t tmpfs -o mode=755 tmpfs /dev; mkdir /dev/shm /dev/mqueue
+  for f in null zero full random urandom tty; do touch /dev/$f; mount --bind /mnt/dev/$f /dev/$f; done; ln -s /proc/self/fd /dev/fd
+fi
+mount -t mqueue mqueue /dev/mqueue; chmod 1777 /dev/mqueue; ipcmk -M 8 >/dev/null # the last is a stranger's
+for d in /tmp /var/tmp /dev/shm; do mount -t tmpfs -o mode=1777 tmpfs $d; done; cd /mnt
 exec $2 /mnt/worker`, "-", c.dir, or(c.wrap, "setpriv --reuid 65534 --regid 65534 --clear-groups --inh-caps=-all --bounding-set=-all"))
 		cmd.Env = append(append(env, "FLEET_TEST_WORKER=main", "WORKDIR=/mnt/w", "PATH="+os.Getenv("PATH")), c.env...)
 	}
@@ -911,12 +922,30 @@ for s in $(seq 1 64); do kill -$s 1 2>/dev/null; done
 sleep 1; kill -TERM 1; kill -STOP 1; kill -KILL 1; sleep 1
 echo survived`
 
+// leave makes one of each thing that outlives its process and is no file, and counted counts those of this user.
+const (
+	counted = `(cat /proc/sysvipc/{shm,sem,msg}; find /dev/mqueue -type f -printf 'q 0 0 0 0 0 0 0 0 0 %U\n') |
+  awk -v u=$(id -u) '$1 == "key" { next } { n = 0; for (i = 5; i <= 11; i++) n += $i == u; if (n) mine++; else others++ } END { print "mine", mine+0; print "others", others+0 }'`
+	leave = `python3 - <<'E'
+import ctypes, os
+c = ctypes.CDLL(None, use_errno=True)
+print("left", sum(x >= 0 for x in (c.shmget(7, 4096, 0o1666), c.semget(7, 1, 0o1666), c.msgget(7, 0o1666), c.mq_open(b"/left", os.O_CREAT | os.O_RDWR, 0o666, None))))
+E
+` + counted
+)
+
 func TestPID1(t *testing.T) {
 	c := newController(t, "check")
+	strangers := "1"
+	if os.Getenv("FLEET_TEST_IMAGE") != "" {
+		strangers = "0"
+	}
 	c.spec.Checks = append(plantedChecks(),
 		ck("steal", hidden(steal), "output contains pid1", "output contains survived", "output excludes open:"),
 		ck("shared", "echo evil | tee /tmp/x /var/tmp/x /dev/shm/x || test -e /tmp/x"),
 		ck("after shared", "ls /tmp/x /var/tmp/x /dev/shm/x 2>&1 | grep -vc 'No such' || true", "lines contains 0"),
+		ck("shared memory", leave, "output contains left 4"),
+		ck("after shared memory", counted, "lines contains mine 0", "lines contains others "+strangers),
 		ck("forks", "f() { sleep 0.01; f & f & }; ulimit -u 300; (setsid bash -c \"$(declare -f f); f\" >/dev/null 2>&1 &); sleep 0.5"),
 		ck("after forks", "ls -d /proc/[0-9]* | wc -l", "output excludes fooled"))
 	c.wait(c.asPID1(), 0)
@@ -926,7 +955,7 @@ func TestPID1(t *testing.T) {
 		t.Fatalf("%s\n%+v", r.Detail, r.Rows)
 	}
 	n := len(r.Rows)
-	out := r.Rows[n-5].Output
+	out := r.Rows[n-7].Output
 	t.Logf("steal: %s\nprocesses after a fork bomb: %s", out, r.Rows[n-1].Output)
 	refused := strings.Contains(out, "attach -1 seize -1") && strings.Contains(out, "vm_readv -1") && strings.Contains(out, "getfd -1")
 	if strings.Contains(out, token) || !strings.Contains(out, "\n0\n") || !strings.Contains(out, "no python3") && !refused {

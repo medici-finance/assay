@@ -19,6 +19,9 @@
 #   up      plain `cellctl up <cell>` again: exit 0, every role `up`, each desk reads its record
 #   timeout a drain whose claim is never released ends at --timeout with exit 1, partial, the claim
 #           still held and every desk still up; `resume` lifts the stop
+#   down    the cell-wide down, with the cell's session open and with it gone, ends nothing else
+#   cycle   a cycle of the only role that is up opens its window in the cell's session again
+# Through all of it a second session, whose name starts with the name of the cell's, keeps its window.
 #
 # The confirm. The desks are interactive, so the drain stops them only after its confirm code is
 # typed at the terminal. This suite types it itself, on a pseudo-terminal, for the cell it made and
@@ -60,6 +63,7 @@ LOG_DIR="${DRAIN_LIVE_LOG_DIR:-}"
 LOCALE="${DRAIN_LIVE_LOCALE:-C}"
 [[ -z "$LOG_DIR" || "$LOG_DIR" == /* ]] || LOG_DIR="$PWD/$LOG_DIR"
 
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # Fail closed before the EXIT trap, as every suite here does (#6161).
 made="$(mktemp -d "${TMPDIR:-/tmp}/drain-live.XXXXXX")" || exit 1
 [ -n "$made" ] && [ -d "$made" ] || exit 1
@@ -72,6 +76,9 @@ cd "$T"
 CELL=drainlive
 ROLES="the-desk intake-desk worker-desk review-desk verify-desk"
 KEY=example-repo--fixture--01
+# Another session in the cell's tmux server. Its name starts with the name of the cell's session, so
+# tmux takes it for a bare "$CELL-cell" whenever that session is not there.
+NEIGHBOUR="$CELL-cell2"
 SOCK="drain-live-cell-$$"; OPSOCK="drain-live-op-$$"
 
 # owned_pids: the processes of this run, found by the scratch path in their arguments (and, where
@@ -129,6 +136,8 @@ done
 export HOME="$T/home" TMPDIR="$T/tmp" SHELL=/bin/sh TERM=xterm LC_ALL="$LOCALE" GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0
 mkdir -p "$HOME/.config/gh" "$TMPDIR" "$T/bin" "$T/log" "$T/op" "$T/desk-tools"
 printf '[user]\n\tname = Example Operator\n\temail = operator@example.invalid\n' > "$HOME/.gitconfig"
+source "$HERE/quiet-git.sh"
+quiet_git "$T" || cannot "no quiet git template"
 export ASSAY_CONFIG_HOME="$T/operator-config"; mkdir -p "$ASSAY_CONFIG_HOME"
 printf 'ASSAY_BLESS_LOGIN=example-human:1\nASSAY_TRUSTED_LOGINS=example-human:1\n' > "$ASSAY_CONFIG_HOME/roster.env"
 
@@ -252,15 +261,16 @@ op_start(){ # <name> <argv...>
   } > "$T/op/$name.sh"
   : > "$T/log/$name.log"
   "$REAL_TMUX" -L "$OPSOCK" -f /dev/null new-session -d -s "$name" -x 200 -y 50 "bash '$T/op/$name.sh'"
-  "$REAL_TMUX" -L "$OPSOCK" pipe-pane -t "$name" "cat >> '$T/log/$name.log'"
+  "$REAL_TMUX" -L "$OPSOCK" pipe-pane -t "=$name:" "cat >> '$T/log/$name.log'"
   echo go > "$T/op/$name.go"
 }
 op_done(){ [[ -s "$T/op/$1.rc" ]]; }
 op_took(){ echo $(( $(cat "$T/op/$1.ended") - $(cat "$T/op/$1.started") )); }
-op_type(){ "$REAL_TMUX" -L "$OPSOCK" send-keys -t "$1" -l "$2"; "$REAL_TMUX" -L "$OPSOCK" send-keys -t "$1" Enter; }
+op_type(){ "$REAL_TMUX" -L "$OPSOCK" send-keys -t "=$1:" -l "$2"; "$REAL_TMUX" -L "$OPSOCK" send-keys -t "=$1:" Enter; }
 
 prompted(){ grep -q "Type the confirm code to apply:" "$T/log/$1.log"; }
-windows(){ tmux list-windows -a -F '#{window_id} #{session_name} #{window_name}' 2>/dev/null || true; }
+all_windows(){ tmux list-windows -a -F '#{window_id} #{session_name} #{window_name}' 2>/dev/null || true; }
+windows(){ all_windows | grep -v " $NEIGHBOUR " || true; }
 field(){ sed -n 's/^ *"'"$2"'": "\{0,1\}\([^",]*\)"\{0,1\},\{0,1\}$/\1/p' "$1" | head -1; }
 receipt(){ echo "$C/run/cadence/$1/surface.json"; }
 desk_at(){ awk -v e="$2" '$2==e {t=$1} END {print t}' "$T/log/desk-$1.log" 2>/dev/null; }
@@ -269,8 +279,20 @@ all_roles(){ local r; for r in $ROLES; do eval "$1" || return 1; done; } # expre
 rows_up(){ all_roles 'grep -Eq "^\[up\] $r +up +" <<<"$(tr -d "\r" < "$T/log/'"$1"'.log")"'; }
 claim_held(){ grep -q "\"key\":\"$KEY\"" "$T/claims.json"; }
 
+# answer types the newest confirm code of a command each time it is asked for one.
+typed=0
+answer(){
+  local n; n="$(grep -c "Type the confirm code to apply:" "$T/log/$1.log" || true)"
+  if [[ "$n" -gt "$typed" ]]; then
+    typed="$n"; op_type "$1" "$(tr -d '\r' < "$T/log/$1.log" | sed -n 's/^confirm code: //p' | tail -1)"
+  fi
+}
+
 # ---------------------------------------------------------------- up
 echo "[up]"
+tmux new-session -d -s "$NEIGHBOUR" -n neighbour "exec sleep 3600"
+neighbour="$(all_windows)"
+neighbour_whole(){ [[ -n "$neighbour" && "$(all_windows | grep " $NEIGHBOUR ")" == "$neighbour" ]]; }
 "$CELLCTL" new "$CELL" --kind house --repo "$T/checkout" --roots "example-org/example-repo=$T/checkout" > "$T/log/new.log" 2>&1 \
   || { cat "$T/log/new.log"; abort "cellctl new"; }
 op_start up1 "$CELLCTL" up "$CELL" --no-attach
@@ -286,6 +308,16 @@ for r in $ROLES; do
   echo "$r $pid $(field "$(receipt "$r")" surface) $(ps -o lstart= -p "$pid")" >> "$T/before"
 done
 assert "the process search finds the cell's processes (its control for later)" '[[ "$(owned_pids | sort -u | wc -l)" -ge 10 ]]'
+# Each half of the search on its own finds a process the other half cannot see.
+probe(){ # <name> <command...>: starts it, waits for the exec, and looks for it
+  local pid; pid="$("$REAL_TMUX" -L "$OPSOCK" -f /dev/null new-session -d -P -F '#{pane_pid}' -s "$1" "$2")"
+  sleep 1; grep -qx "$pid" <<<"$(owned_pids)"; local found=$?
+  "$REAL_TMUX" -L "$OPSOCK" kill-session -t "=$1:"; return "$found"
+}
+assert "the search finds a process by its arguments alone" 'probe byargs "exec tail -f '\''$T/before'\''"'
+if [[ -r /proc/self/environ ]]; then
+  assert "the search finds a process by its environment alone" 'probe byenv "ASSAY_CELL_DIR='\''$C'\'' exec sleep 60"'
+fi
 assert "every recorded harness pid is alive" 'awk "NF<8{bad=1} END{exit bad || NR!=5}" "$T/before"'
 
 # ---------------------------------------------------------------- five silent desks
@@ -360,6 +392,10 @@ for r in $ROLES; do
     '[[ ! -e "$(receipt "$r")" ]] && was="$(awk -v r="$r" "\$1==r" "$T/before")" && pid="$(cut -d" " -f2 <<<"$was")" && now="$(ps -o lstart= -p "$pid" || true)" && [[ -z "$now" || "$was" != *"$now" || "$(ps -o stat= -p "$pid" || true)" == Z* ]]'
 done
 assert "every window of the cell is closed" '[[ -z "$(windows)" ]]'
+assert "the neighbour session is untouched by the drain" neighbour_whole
+"$CELLCTL" down "$CELL" --cockpit tmux > "$T/log/down0.log" 2>&1 || true
+assert "a down with the cell's session gone says so, and ends no other" \
+  'grep -q "no session $CELL-cell$" "$T/log/down0.log" && neighbour_whole'
 assert "no process of the cell is left" '[[ -z "$(owned_pids)" ]]'
 "$CELLCTL" cadence "$CELL" status > "$T/log/status.log" 2>&1 || true
 assert "cadence status lists every role stopped, none unfinished" \
@@ -374,10 +410,12 @@ for r in $ROLES; do cksum < "$C/run/handoff/$r.md" > "$T/op/$r.sum"; done
 # operator detaches.
 op_start up2 "$CELLCTL" up "$CELL"
 until_true 600 'op_done up2 || [[ -n "$(tmux list-clients 2>/dev/null || true)" ]]' || abort "the second up neither ended nor attached within 600s"
-op_done up2 || { tmux detach-client -s "$(field "$(receipt the-desk)" session)"; until_true 30 'op_done up2' || abort "the second up did not end on detach"; }
+session="$(field "$(receipt the-desk)" session)"
+op_done up2 || { tmux detach-client -s "=$session:"; until_true 30 'op_done up2' || abort "the second up did not end on detach"; }
 note "second up ended, exit $(cat "$T/op/up2.rc")"
 assert "the second up exits 0 with every role up" '[[ "$(cat "$T/op/up2.rc")" == 0 ]] && rows_up up2'
-assert "five windows are open again" '[[ "$(windows | wc -l)" -eq 5 ]]'
+assert "five windows are open again, all in the cell's own session" \
+  '[[ "$(windows | grep -c " $CELL-cell ")" -eq 5 && "$(windows | wc -l)" -eq 5 ]] && neighbour_whole'
 until_true 30 'all_roles '\''grep -q " read-handoff " "$T/log/desk-$r.log"'\' || true
 for r in $ROLES; do
   assert "$r reports reading the record it left, and marks it read" \
@@ -410,5 +448,25 @@ echo "[down]"
 "$CELLCTL" down "$CELL" > "$T/log/down.log" 2>&1 && rc=0 || rc=$?
 until_true 20 '[[ -z "$(owned_pids)" ]]' || true
 assert "the cell-wide down leaves no window and no process" '[[ $rc -eq 0 && -z "$(windows)" && -z "$(owned_pids)" ]]'
+assert "the neighbour session is untouched by the cell-wide down" neighbour_whole
+
+# ---------------------------------------------------------------- cycle
+# The one window of the cell closes and opens again, so in between only the neighbour's session is
+# there. The harness here has no plugin to check, so the cycle ends could-not-check, exit 6.
+echo "[cycle, one role up]"
+rm -f "$T/keep-claim"; echo '[]' > "$T/claims.json" # the claim the last drain left held
+op_start up3 "$CELLCTL" up "$CELL" --role worker-desk --no-attach
+until_true 120 'op_done up3' || abort "the up of one role did not end within 120s"
+was="$(windows)"
+op_start cycle "$CELLCTL" cycle "$CELL" worker-desk --drain-timeout 60s --handoff-wait 2s --heartbeat-wait 30s
+until_true 200 'answer cycle; op_done cycle' || abort "the cycle did not end within 200s"
+note "cycle ended, exit $(cat "$T/op/cycle.rc")"
+assert "the cycle restarts the role" \
+  '[[ "$(cat "$T/op/cycle.rc")" == 6 ]] && grep -q "restart:worker-desk ok" "$T/log/cycle.log" && grep -q "heartbeat:worker-desk ok" "$T/log/cycle.log"'
+assert "its window is a new one, in the cell's own session" \
+  '[[ -n "$was" && "$(windows)" != "$was" && "$(windows)" =~ ^@[0-9]+\ $CELL-cell\ $CELL-worker-desk$ ]]'
+"$CELLCTL" down "$CELL" > "$T/log/down2.log" 2>&1 || true
+until_true 20 '[[ -z "$(owned_pids)" ]]' || true
+assert "after another down only the neighbour session is left, untouched" '[[ -z "$(windows)" && -z "$(owned_pids)" ]] && neighbour_whole'
 assert "no forge client was called" '[[ ! -s "$T/log/forbidden.log" ]]'
 verdict

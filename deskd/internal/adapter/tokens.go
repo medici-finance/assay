@@ -237,12 +237,23 @@ func NewReloadingRouter(apiBase string, source TokenSource, owners []string, bas
 // RefreshCycle re-resolves every owner's token from the source and rebuilds
 // the per-owner client set. It satisfies [index.CycleRefresher] structurally.
 //
+// An owner whose token is the same as last cycle keeps its client, and with it
+// the page memory that makes the next list read conditional. A different token
+// may see a different set, so it gets a new client that remembers nothing; so
+// does an owner whose token was missing last cycle.
+//
 // It NEVER logs or returns a token value — only [MissingToken.Detail]
 // strings, which name a location, not a value — matching the same rule
 // [ResolveTokens] has always held.
 func (r *ReloadingRouter) RefreshCycle(_ context.Context) {
 	byOwner, missing := r.source.Resolve(r.owners)
 	next := NewGitHubRouter(r.apiBase, byOwner, r.base)
+	last, _ := r.snapshot()
+	for owner, tok := range byOwner {
+		if c, ok := last.byOwner[owner].(*Client); ok && c.token == tok {
+			next.byOwner[owner] = c
+		}
+	}
 	missingByOwner := make(map[string]string, len(missing))
 	for _, m := range missing {
 		missingByOwner[m.Owner] = m.Detail

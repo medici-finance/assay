@@ -1,0 +1,77 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "verifyrun-services/03",
+  "at": "2026-12-30T08:53:51Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "3c4dc3597983e73c3594682f92303059e5d2e57b",
+  "basis": "recorded",
+  "run": {
+    "tree": "d6d4c08680b3a5a7ca7bdaff8e9e0e945322a29a",
+    "checks": [
+      {
+        "id": "1",
+        "hash": "966ab8257879df903f04c48581994e8e05b5fd3b",
+        "result": "fail",
+        "exit": 0,
+        "output": "sha256:04b6fbdb4256679f43b361c001f349f2602fa87e4806eebfc39756be0c5e3518",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97",
+        "base": "fail"
+      },
+      {
+        "id": "8",
+        "hash": "ec97c6e7ebf42413a0350616a2ba787869847a77",
+        "result": "held",
+        "blocker": {
+          "kind": "environment",
+          "ref": "needs disposable-postgres, which for an admitted verifier stands only in a pod: order the run with --order, which takes only work admitted in this repository"
+        }
+      },
+      {
+        "id": "9",
+        "hash": "3aeb78bbb433bb4466246901c6ead2cee3147dfd",
+        "result": "held",
+        "blocker": {
+          "kind": "environment",
+          "ref": "needs disposable-postgres, which for an admitted verifier stands only in a pod: order the run with --order, which takes only work admitted in this repository"
+        }
+      },
+      {
+        "id": "12",
+        "hash": "a768df8fe0063c2fa8a212883331aef0fc0d5c8c",
+        "result": "fail",
+        "exit": 1,
+        "output": "sha256:1854077a3c8dd2e81fb62fbf2d3c7e20a6162326e75d79a8f3cdc41c6d0150da",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97",
+        "base": "fail"
+      },
+      {
+        "id": "F2",
+        "hash": "9bdf0550695aabe52d28696e56ad3e6c844767b0",
+        "result": "fail",
+        "answer": {
+          "asked": "f7e1fca74e12259eef4bd76cc8e94cc5b4e35e53",
+          "path": "docs/streams/verifyrun-services/brief-03-disposable-postgresql-lane-in-the-witness-job.md",
+          "lines": "73-120",
+          "reason": "Checks 2-7 catch nothing: each runs one TestServiceLane* test and no Go file has one, so with no fault each prints 'no tests to run', exit 1. Check 1 does: with InPod = nil it fails at inpod_test.go:32 (VERIFY: UNKNOWN), with the sandbox name cut at pod_linux_test.go:184; it passes when restored. Checks 8, 9: no server here; TestVerifyRunnerServesPostgres fails on both faults (line 937). SUPERUSER in witness.sh passes that test."
+        }
+      }
+    ],
+    "started": "2026-12-30T08:51:44Z",
+    "verdict": "fail",
+    "base_commit": "f7abbd14bedf5a12d31aa4f4dac7671a0f6a026a",
+    "blocker": {
+      "kind": "environment",
+      "ref": "8: needs disposable-postgres, which for an admitted verifier stands only in a pod: order the run with --order, which takes only work admitted in this repository"
+    },
+    "tool": "statusgen v1.0.111",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}

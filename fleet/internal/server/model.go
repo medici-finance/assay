@@ -173,7 +173,18 @@ func (s *Server) model(count bool) func(http.ResponseWriter, *http.Request, int6
 		if !ok {
 			return fmt.Errorf("no price for model %s", model)
 		}
+		// The body may have been long on its way, and this process may have stood still since the money was booked.
+		still := func() error {
+			a, err := s.who(ctx, id)
+			if err == nil && (!a.live || a.stopped || s.C.Halted()) {
+				err = control.ErrGone
+			}
+			return err
+		}
 		if count {
+			if err := still(); err != nil {
+				return err
+			}
 			_, _, err := s.send(w, r, "/v1/messages/count_tokens", body, q, model)
 			return err
 		}
@@ -190,6 +201,10 @@ func (s *Server) model(count bool) func(http.ResponseWriter, *http.Request, int6
 			return nil
 		}
 		if err != nil {
+			return err
+		}
+		if err := still(); err != nil {
+			s.settle(ctx, row, usage{}, 0) // nothing was sent
 			return err
 		}
 		u, known, err := s.send(w, r, "/v1/messages", body, q, model)

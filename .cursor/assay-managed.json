@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "version": "1.0.111",
+  "version": "1.0.113",
   "files": {
     ".cursor/references/agent-change-evaluation.md": "817a32a4808268b95ca0d51e47093f769bc629a8eaa1e980d4fca67d48474dfe",
     ".cursor/references/brief-review.md": "097246e35fab826449996a5df19f8c936b6be17c46e02c1b3fe6f75882e3bf2e",
@@ -9,7 +9,7 @@
     ".cursor/references/consumer-handoff.md": "567c8a281560b943c9079f82093092c97e924ea4a8952de0b9eff56cc7bcd78b",
     ".cursor/references/cursor.md": "f419175b2966825faf67236cce74ce316ac6296fc7ae28335d296028e82bae3a",
     ".cursor/references/desk-common.md": "50f20abc4f9744bbb33cf7f7e6aa7a09ae73ef8fb1dd4e1e4b22cd20fd57e662",
-    ".cursor/references/desk-shell.md": "9c5c44f10909a599a970c19e5ebf13ca432c9d2a0e923193dd9d82c42393a468",
+    ".cursor/references/desk-shell.md": "3450af277956288c630bf656083c616fc57a55dc09a4b4ea7016ddc2af1d19c0",
     ".cursor/references/handoff-note.md": "ba94efb297475656c683a926d53a1b064cb13bceaed60b2ad8ec2792991222f4",
     ".cursor/references/implementation-pickup.md": "5a750dd35dbf88ead8a8303cfcbdd63671d6e952ade1537ac1d5cefbd905c3aa",
     ".cursor/references/intake-class-pass.md": "f88d3dedddadbac278e4f7609a22adbd3999cb5641c697ab7093cfffbfe7ea47",
@@ -19,7 +19,7 @@
     ".cursor/references/records.md": "f30a552671712e6781615af23dc70c62973fda28809a0ba1667e1049ea8bb4bb",
     ".cursor/references/standing-note.md": "f08c7aa81ecb6b4a73b89e587a273c984dacaa5aa965d4447e21963e90197654",
     ".cursor/references/tick-contract.md": "8b7fcdae2657afa49eb996ba7ab0e7e68c33bf51fbe35df2bb17fa20669736a2",
-    ".cursor/rules/assay.mdc": "85e82b4250e1f03488a2590d488ce887ca188ac73f8cceb22390290df4697ea8",
+    ".cursor/rules/assay.mdc": "7a4fb11a86a9a1cd3759bcc718fcd8acd813c240ac7c49fa3c659078f1d99623",
     ".cursor/skills/adopt/SKILL.md": "a1d3d80c1fecd39177b3ca5a0d0c6eca799e3e512ccda1697630f2c19d980122",
     ".cursor/skills/adversarial-review/SKILL.md": "a70d42b9ff029cbbc089869ee408c271c91553657eaf3ba75ecb9728ec382cda",
     ".cursor/skills/article-craft/SKILL.md": "bdf878bc649f477478a6d6def8e2d24b9665c907e85cc91daaf96f67541f6346",
@@ -37,7 +37,7 @@
     ".cursor/skills/pdfingest/SETUP.md": "9636918a889243a0289c083f8d61a7d3da7a601ee80e0c3ecd329c6d4b4cba4a",
     ".cursor/skills/pdfingest/SKILL.md": "18d69fb22a5d6ccbb9cb8a174f9d8f5ef5a9154d9cb305a89f630f12991feea9",
     ".cursor/skills/pr-review-desk/SKILL.md": "fc73a4b7ba27f7f46c31a83dd5c6d4678f0fdd02eb78978b49850e5653ef6d51",
-    ".cursor/skills/pr-shepherd/SKILL.md": "385b186783f712c53325100586291effc425a37569d8a5a905de04a834d6453f",
+    ".cursor/skills/pr-shepherd/SKILL.md": "bb87eac58d6ef7be3d7885ffc5e1ff7fc5e22c5c54de2f2065dec4edfd4f3f7c",
     ".cursor/skills/prose-cadence/SKILL.md": "aafd8c3e67018c75957acd962e8179dee5b594e6396689516256ee4c92ba0b3c",
     ".cursor/skills/review-desk/SKILL.md": "36441b7f1d39d703f51d290ae189235982327d25dad50d2f80798b38b36e4893",
     ".cursor/skills/review-desk/references/leak-audience-check.md": "520aa93226ca819dc1552ff8bb5e9538973a55d00258dc04a1a57e1acc6a55d1",
@@ -55,9 +55,9 @@
     ".cursor/skills/trace-path-to-live/references/progress.md": "bac841b7ecee52e4e1c7cbd018f53988308e201d762f50c3e2f0150799c4fcc7",
     ".cursor/skills/trace-path-to-live/references/report.md": "b7e51ee86f0262f3e16183eabe3eeb8615990a6d960d4d5c7213af075cdcc20d",
     ".cursor/skills/upgrade-assay/SKILL.md": "ab641df5453d6266744b379a085d13eebf298ec7c517f1c632356d2dbbdfe283",
-    ".cursor/skills/verify-desk/SKILL.md": "717ff8be8246a7ea0c6c167e79442183ad79c24f085ae363a3a403fdea4afefb",
-    ".cursor/skills/worker-desk/SKILL.md": "ce4206931ceb10037f5380c87688a5faaad237cb68237d85d409e39cdb61bda8",
+    ".cursor/skills/verify-desk/SKILL.md": "53439279ba494ea95d5e58766b525ff69b14ba8d469e1a28be80341a47974f92",
+    ".cursor/skills/worker-desk/SKILL.md": "80fd726dca65a870b49535843148820ce18077c1f78aaced02bc09fe9b39ed2d",
     ".cursor/skills/worker-desk/references/dispatch-runbook.md": "d963d6d60b67b4f0c73b0ded4fd4cddb27e16b98979372dafa925ff30d76978e"
   },
-  "bindingsSha256": "c14b35f17f58bf03fa364be0f041b6a0ee56289cfb5cc5860e1e3e773a27ba8b"
+  "bindingsSha256": "ba49625f58764344fd35cb8973db1c0b05888a3d3f662af7125a203267c5e975"
 }

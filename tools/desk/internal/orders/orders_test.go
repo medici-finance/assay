@@ -34,6 +34,7 @@ type world struct {
 	tip     string // what the forge calls the last change of the folder, "" = the real one
 	trunk   string // the default branch of every repository
 	silent  bool   // the forge knows of no change of the folder
+	empty   bool   // the forge says that the repository has no commit
 	options Options
 }
 
@@ -133,9 +134,16 @@ func (w *world) ListFileCommits(_ deskkit.ForgeRepo, _, _ string, _ int) ([]desk
 	if err := w.read("last"); err != nil {
 		return nil, err
 	}
+	if w.empty {
+		return nil, fmt.Errorf("it: %w", deskkit.ErrForgeEmptyRepo)
+	}
 	sha := w.tip
-	if sha == "" {
-		sha = w.git("log", "-1", "--format=%H", mainRef, "--", "docs/orders")
+	if sha == "" && !w.silent {
+		at := mainRef
+		if w.git("for-each-ref", at) == "" { // it is missing in the checkout only
+			at = "HEAD"
+		}
+		sha = w.git("log", "-1", "--format=%H", at, "--", "docs/orders")
 	}
 	if sha == "" || w.silent {
 		return nil, nil
@@ -1139,6 +1147,62 @@ func TestStrict(t *testing.T) {
 	w.down = errors.New("the forge is down")
 	w.git("update-ref", mainRef, "HEAD")
 	w.want(w.load(), "", brief, unknown)
+}
+
+// A repository without any commit can hold no order. The forge has to say so, and the checkout must not
+// know better.
+func TestEmptyRepository(t *testing.T) {
+	clone := func(w *world) { // of a repository that is empty
+		from, to := filepath.Join(w.t.TempDir(), "from"), filepath.Join(w.t.TempDir(), "to")
+		w.git("init", "-q", "--bare", "-b", "main", from)
+		w.git("clone", "-q", from, to)
+		w.root, w.options.Roots[0].Path = to, to
+	}
+	noMain := func(w *world) { w.git("update-ref", "-d", mainRef) }
+	for name, c := range map[string]struct {
+		checkout func(w *world)
+		forge    func(w *world)
+		code     int
+	}{
+		"empty":                       {clone, func(w *world) { w.empty = true }, free},
+		"a commit that is only here":  {func(w *world) { clone(w); w.git("commit", "-q", "--allow-empty", "-m", "x") }, func(w *world) { w.empty = true }, free},
+		"filled since the last fetch": {clone, func(w *world) { w.tip = strings.Repeat("b", 40) }, unknown},
+		"filled without orders":       {clone, func(w *world) { w.silent = true }, unknown},
+		"forge unread":                {clone, func(w *world) { w.empty, w.down = true, errors.New("GitHub answered 409") }, unknown},
+		"no token": {clone, func(w *world) {
+			w.options.Forge = func(deskkit.ForgeRepo) (Forge, error) { return nil, errors.New("no token") }
+		}, unknown},
+		"no main here, empty there":     {noMain, func(w *world) { w.empty = true }, free},
+		"no main here, others there":    {noMain, func(w *world) { w.silent = true }, unknown},
+		"a damaged main, and empty":     {func(w *world) { w.write(".git/refs/remotes/origin/main", "damaged\n") }, func(w *world) { w.empty = true }, unknown},
+		"a main that points to nothing": {func(w *world) { w.write(".git/refs/remotes/origin/main", strings.Repeat("b", 40)+"\n") }, func(w *world) { w.empty = true }, unknown},
+	} {
+		for _, strict := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, strict %v", name, strict), func(t *testing.T) {
+				w := newWorld(t)
+				w.options.Strict = strict
+				c.checkout(w)
+				c.forge(w)
+				l := w.load()
+				w.want(l, "", brief, c.code)
+				if len(l.Stops) > 1 || len(l.Absent) > 0 || (len(l.Stops) == 0) != (c.code == free) {
+					t.Errorf("stops %q, absent %q", l.Stops, l.Absent)
+				}
+			})
+		}
+	}
+	// Orders that the checkout has stay, whatever the forge says of the repository.
+	w := newWorld(t)
+	w.order("wait", hold("day: 2027-02-01"))
+	w.merge(driver)
+	w.empty = true
+	for _, w.options.Strict = range []bool{false, true} {
+		l := w.load()
+		w.want(l, "", "example-org/app:alpha/09", unknown)
+		if !strings.Contains(strings.Join(l.Stops, ""), "but this checkout has its main") {
+			t.Errorf("%q", l.Stops)
+		}
+	}
 }
 
 func TestItems(t *testing.T) {

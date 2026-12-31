@@ -4,6 +4,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"os"
 	"regexp"
@@ -20,6 +21,9 @@ var (
 	nameRE   = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*$`)        // a name in the roster
 	githubIs = regexp.MustCompile(`(?i)^(api\.|www\.)?github\.com$`)
 )
+
+// plainHTTP allows addresses of the forge that begin with http://. A forge on this machine needs no leave.
+const plainHTTP = "FORGE_PLAIN_HTTP"
 
 const reviewerPrefix = "REVIEWER_"
 
@@ -55,6 +59,15 @@ func site(repo string) (forge.Site, error) {
 			return s, fmt.Errorf("%s must be an address such as https://gitlab.example.com, without a user, a question mark or a #", k)
 		}
 	}
+	plain := env(plainHTTP, "off")
+	if plain != "on" && plain != "off" {
+		return s, fmt.Errorf("%s must be on or off, not %q", plainHTTP, plain)
+	}
+	for _, kv := range [][2]string{{"FORGE_URL", s.API}, {"FORGE_GIT_URL", s.Git}} {
+		if u, err := url.Parse(kv[1]); err == nil && plain == "off" && u.Scheme == "http" && !loopback(u.Hostname()) {
+			return s, fmt.Errorf("%s is %s: over http:// the fleet's key for the forge travels unencrypted. Use https://, or set %s=on if you accept that", kv[0], kv[1], plainHTTP)
+		}
+	}
 	if err := s.CheckRepo(); err != nil {
 		return s, fmt.Errorf("FLEET_REPO: %w", err)
 	}
@@ -71,6 +84,11 @@ func site(repo string) (forge.Site, error) {
 		}
 	}
 	return s, nil
+}
+
+func loopback(host string) bool {
+	ip := net.ParseIP(host)
+	return strings.EqualFold(host, "localhost") || ip != nil && ip.IsLoopback()
 }
 
 // reviewer reads the account that approves pull requests, as it stands in the roster: "<app>:<account number>" on GitHub,

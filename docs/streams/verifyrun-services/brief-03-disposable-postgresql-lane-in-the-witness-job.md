@@ -55,11 +55,15 @@ checks:
       cut() { [ "$(grep -cF -- "$2" "$1")" = 1 ] || { echo "COULD-NOT-CHECK: the line to change is not in $1 once"; exit 3; }
         O=$2 N=$3 awk '{ i = index($0, ENVIRON["O"]); if (i) $0 = substr($0, 1, i-1) ENVIRON["N"] substr($0, i + length(ENVIRON["O"])); print }' "$1" > "$T/cut.go"
         printf '{"Replace":{"%s":"%s"}}' "$PWD/$1" "$T/cut.go" > "$T/ov.json"; }
+      ok() { for x; do grep -q "^--- PASS: $x " "$T/o" || { echo "$x does not pass"; exit 1; }; done; }
       t statusgen ./cli '^(TestTheTestDatabaseOfAnAdmittedRunStandsInAPod|TestPodRun)$'
-      cut cli/run.go 'r.InPod = []string{"disposable-postgres"}' 'r.InPod = nil'
-      t 'this machine answers' ./cli '^TestTheTestDatabaseOfAnAdmittedRunStandsInAPod$' -overlay "$T/ov.json"
+      ok TestTheTestDatabaseOfAnAdmittedRunStandsInAPod TestPodRun
       cd ../tools/desk || exit 1
       t witness.sh ./internal/deskkit '^(TestVerifyRunnerServesPostgres)$'
+      ok TestVerifyRunnerServesPostgres
+      cd ../../statusgen || exit 1
+      cut cli/run.go 'r.InPod = []string{"disposable-postgres"}' 'r.InPod = nil'
+      t 'this machine answers' ./cli '^TestTheTestDatabaseOfAnAdmittedRunStandsInAPod$' -overlay "$T/ov.json"
     expect:
       - {kind: exit, op: ==, value: "0"}
       - {kind: lines, op: contains, value: statusgen rc=0}
@@ -69,6 +73,7 @@ checks:
       - {kind: stdout, op: regex, value: '(?m)^this machine answers: --- FAIL: TestTheTestDatabaseOfAnAdmittedRunStandsInAPod '}
       - {kind: lines, op: contains, value: witness.sh rc=0}
       - {kind: stdout, op: regex, value: '(?m)^witness\.sh: --- PASS: TestVerifyRunnerServesPostgres '}
+      - {kind: exit, op: unknown, value: "3"}
     text: 'and named PASS; fail-first: absent at the base. `--service-lane witness-job` without `--sandbox container-netns`, without an admission receipt, or with another value exits before any row runs; a row the lane ran carries `service-lane=witness-job` in its Result cell; mutations: accept the flag alone; drop the witness cell; each must fail the named test'
   - id: "2"
     class: ci
@@ -188,7 +193,11 @@ checks:
     text: and `0 diff-introduced problem(s)` when the lint of the delivered branch is replayed
   - id: F2
     class: model
-    target: 'Do checks 1, 2, 3, 4, 5, 6, 7, 8 and 9 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 1: mutations: accept the flag alone; drop the witness cell; each must fail the named test. Check 2: mutations: map any of them to pass or run without the lane; allow the plain host lane; infer the lane from a successful nested `unshare`; start the server without the nested namespace; each must fail the named test. Check 3: mutations: inject for every row; start the lane on a bare tag; let the inherited DSN win; each must fail the named test. Check 4: mutations: skip teardown on failure or timeout; ignore survivors; each must fail the named test. Check 5: mutation: start the next row before teardown completes, and the named test must fail. Check 6: mutations: remove one value from the redaction set; grant `SUPERUSER`; each must fail the named test. Check 7: mutation: start the server before the helper, and the named test must fail. Check 8: mutation: listen on a non-loopback address, and the named test must fail. Check 9: mutation: create the cluster with `initdb`''s default client authentication, and the named test must fail. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
+    target: 'Do checks 1, 8 and 9 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 1: mutations: accept the flag alone; drop the witness cell; each must fail the named test. Check 8: mutation: listen on a non-loopback address, and the named test must fail. Check 9: mutation: create the cluster with `initdb`''s default client authentication, and the named test must fail. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
+  - id: F3
+    class: model
+    target: 'Do checks 2, 3, 4, 5, 6 and 7 catch the faults that their words name? In a throwaway copy, plant each fault below alone, run the command of its check, or the test that a committed list of faults names for it, and see it fail for that reason; then take the fault out and see it pass. Check 2: mutations: map any of them to pass or run without the lane; allow the plain host lane; infer the lane from a successful nested `unshare`; start the server without the nested namespace; each must fail the named test. Check 3: mutations: inject for every row; start the lane on a bare tag; let the inherited DSN win; each must fail the named test. Check 4: mutations: skip teardown on failure or timeout; ignore survivors; each must fail the named test. Check 5: mutation: start the next row before teardown completes, and the named test must fail. Check 6: mutations: remove one value from the redaction set; grant `SUPERUSER`; each must fail the named test. Check 7: mutation: start the server before the helper, and the named test must fail. A fault that the test or another check of this brief plants itself counts when you name the case. A good answer gives the failing line for each fault.'
+    waits: Its tests went with the old statusgen. The new command is written and needs new tests, which come with the next change to statusgen.
 ---
 
 # Brief 03 — Disposable PostgreSQL lane for tagged rows in the witness Job

@@ -1,0 +1,52 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "milestone-support/03",
+  "at": "2026-12-30T05:37:18Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "3c4dc3597983e73c3594682f92303059e5d2e57b",
+  "basis": "recorded",
+  "run": {
+    "tree": "d6d4c08680b3a5a7ca7bdaff8e9e0e945322a29a",
+    "checks": [
+      {
+        "id": "1",
+        "hash": "299b565c012fc76f0bc64dc3c624ff8a14d04ba8",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:83e509fda379ddeafbb47a6f754ac0ff4f7b87d25fdfb1712771d51f346e25a1",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "2",
+        "hash": "e4212f606623b204e1a24258eb04255edb719f3c",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:3c9b657ff1c3da7c5be21e58f885c3850a0384a3618da7e65ad95e2833d6198a",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "Q1",
+        "hash": "c5545d2dc36e5d4f4bf6020d49bba41031c9ffda",
+        "result": "pass",
+        "answer": {
+          "asked": "09f92c8c43d4dd37c9dd1b0ccadcb1e1a10fd37f",
+          "path": "statusgen/report/milestone/plan.go",
+          "lines": "225-227",
+          "reason": "Refused: labelRe (plan.go:164) allows up to three name prefixes before m-NN, so example-cell:tools:build:m-03 matches and parse refuses it with 'title must state a useful outcome, not only an ID or wave label'; the test is TestPlan case 'a title that is only the full id' (plan_test.go:83); the grammar of labels is in spec/milestone-v1.md:106 with the ID forms of its section 2."
+        }
+      }
+    ],
+    "started": "2026-12-30T05:35:51Z",
+    "verdict": "pass",
+    "tool": "statusgen v1.0.111",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}

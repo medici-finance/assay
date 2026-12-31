@@ -18,8 +18,8 @@ import (
 // checks-green and deskpost ready's precondition (c'), so the three gates cannot drift apart on it.
 //
 // A suite read that fails, or that served fewer suites than the forge asserts, is could-not-check.
-func checkSuitesHold(o flipOpts, fg deskkit.Forge, fr deskkit.ForgeRepo, head string) error {
-	cs, err := fg.CheckSuitesAtHead(fr, head)
+func checkSuitesHold(read func() (*deskkit.CheckSuitesAtHead, error), head string) error {
+	cs, err := read()
 	if err != nil {
 		return deskkit.Unverifiable(fmt.Sprintf(
 			"condition %s: cannot read the check suites at %s (%s) — a suite the rollup cannot see may be "+

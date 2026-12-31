@@ -396,6 +396,15 @@ func (d *DB) UpsertOne(repo adapter.Repo, e domain.Escalation, ri adapter.RawIss
 	return tx.Commit()
 }
 
+// holds reports whether the index has exactly want rows for repo. An unknown
+// want, or a count that could not be read, is false.
+func (d *DB) holds(repo adapter.Repo, want domain.Count) bool {
+	n, known := want.Value()
+	var got int
+	err := d.sql.QueryRow(`SELECT COUNT(*) FROM derived_escalations WHERE repo = ?`, repo.String()).Scan(&got)
+	return known && err == nil && got == n
+}
+
 // RecordHealth stores one repo's three-state verdict.
 func (d *DB) RecordHealth(h adapter.RepoHealth) error {
 	probe, err := json.Marshal(h.Assessment.Probe)

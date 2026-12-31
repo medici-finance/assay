@@ -185,12 +185,12 @@ def check(a):
     missed = r["spoiled_first_tries"] - r["spoiled_and_caught"]
     if missed and a.failed:
         r["pass"] = False
-    elif missed and a.state and r["pass"]:  # a release sets a job's tries back to 0, so the state cannot show that nothing was caught
+    elif missed and r["pass"]:  # nobody said what was caught; or only the state did, where a release sets a job's tries back to 0
         r["pass"] = None
     print(json.dumps(r, indent=1))
     if r["pass"] is None:
-        print(f"not known: {missed} jobs with a spoiled first try show no failed try in --state. A release by the owner sets the tries back to 0,"
-              " so give --failed, a file with the keys of the jobs that had a failed check.", file=sys.stderr)
+        print(f"not known: {missed} jobs with a spoiled first try show no failed try" + (" in --state. A release by the owner sets the tries back to 0,"
+              if a.state else ", as neither --state nor --failed is given,") + " so give --failed, a file with the keys of the jobs that had a failed check.", file=sys.stderr)
         sys.exit(2)
     sys.exit(0 if r["pass"] else 1)
 

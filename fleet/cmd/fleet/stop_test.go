@@ -16,15 +16,13 @@ import (
 
 	"github.com/medici-finance/assay/fleet/internal/api"
 	"github.com/medici-finance/assay/fleet/internal/store"
+	"github.com/medici-finance/assay/fleet/internal/testprog"
 )
 
 // database makes one that is gone after the test.
 func database(t *testing.T) (dsn string) {
 	t.Helper()
-	admin := os.Getenv("FLEET_TEST_DSN")
-	if admin == "" {
-		t.Skip("FLEET_TEST_DSN is not set: these tests need a disposable PostgreSQL")
-	}
+	admin := testprog.Database(t)
 	conn, err := pgx.Connect(t.Context(), admin)
 	if err != nil {
 		t.Fatal(err)

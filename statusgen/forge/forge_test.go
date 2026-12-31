@@ -599,12 +599,34 @@ func TestNeedOfWhatADeliveryHolds(t *testing.T) {
 		if c.named {
 			named = append(named, b)
 		}
-		n := NeedOf(&tree.Tree{Repo: "acme/app", Streams: []*tree.Stream{{Briefs: []*tree.Brief{b}}}, Git: &tree.Git{
+		tr := &tree.Tree{Repo: "acme/app", Streams: []*tree.Stream{{Briefs: []*tree.Brief{b}}}, Git: &tree.Git{
 			Commits: []*tree.Commit{merge, inner, side, other}, Landing: map[*tree.Commit]*tree.Commit{merge: merge, inner: merge, side: merge, other: other},
-			Delivered: map[fact.ID][]*tree.Commit{"x/1": {merge}}}}, nil, named...)
-		slices.Sort(n.Commits)
-		if got := slices.Compact(n.Commits); !slices.Equal(got, c.want) {
-			t.Errorf("%s: asks about %q, want %q", name, got, c.want)
+			Delivered: map[fact.ID][]*tree.Commit{"x/1": {merge}}}}
+		// Whoever pressed the button is asked about when the merge holds something of its own, or nobody can tell.
+		for _, own := range []error{nil, errors.New("it wrote something")} {
+			want := slices.Clone(c.want)
+			if tr.RemadeBy(func(string) ([]string, []string, error) { return merge.Parents, nil, own }); own != nil && want != nil {
+				want = slices.Insert(want, 1, "merge")
+			}
+			n := NeedOf(tr, nil, named...)
+			slices.Sort(n.Commits)
+			if got := slices.Compact(n.Commits); !slices.Equal(got, want) {
+				t.Errorf("%s, %v: asks about %q, want %q", name, own, got, want)
+			}
+		}
+	}
+}
+
+// A landing that only its title ties to a brief counts when it changed a file of the brief, also when only the
+// merge itself did.
+func TestNeedOfALandingByItsTitle(t *testing.T) {
+	for file, want := range map[string][]int{"app/a.go": {9}, "app/b.go": nil} {
+		merge, inner := &tree.Commit{Hash: "merge", PR: 9, Title: "x/1", Parents: []string{"start", "inner"}, Net: []string{file}}, &tree.Commit{Hash: "inner", Files: []string{"app/c.go"}}
+		b := &tree.Brief{ID: "x/1", Files: []string{"app/a.go"}, State: fact.State{Status: fact.InProgress}}
+		tr := &tree.Tree{Repo: "acme/app", Streams: []*tree.Stream{{Briefs: []*tree.Brief{b}}}, Git: &tree.Git{Commits: []*tree.Commit{merge, inner},
+			ByHash: map[string]*tree.Commit{"merge": merge, "inner": inner}, Landing: map[*tree.Commit]*tree.Commit{merge: merge, inner: merge}}}
+		if n := NeedOf(tr, nil); !slices.Equal(n.Merges, want) {
+			t.Errorf("%s: asks about the merges %v, want %v", file, n.Merges, want)
 		}
 	}
 }
@@ -623,6 +645,7 @@ func TestNeedOfALaterChangeOfThePage(t *testing.T) {
 		inner.Files = []string{b.Path}
 		tr := &tree.Tree{Repo: "acme/app", Git: git, Streams: []*tree.Stream{{Briefs: []*tree.Brief{b}}}}
 		tr.FieldsBy(func(_ *tree.Brief, at string) (map[string]any, error) { return map[string]any{"files": at}, nil })
+		tr.RemadeBy(func(string) ([]string, []string, error) { return edit.Parents, nil, nil })
 		n := NeedOf(tr, nil, b)
 		slices.Sort(n.Commits)
 		if got := slices.Compact(n.Commits); !slices.Equal(got, want) || slices.Contains(n.Merges, 10) != (len(want) > 1) {
@@ -855,6 +878,26 @@ func TestOnlyItsOwnWords(t *testing.T) {
 	} {
 		if got := Said(in); got != want {
 			t.Errorf("%q: %q, want %q", in, got, want)
+		}
+	}
+}
+
+// Whose pull request a change is, its commits tell. A merge among them is asked about when it wrote something.
+func TestNeedOfAChangeWithAMerge(t *testing.T) {
+	landed, work := &tree.Commit{Hash: "landed"}, &tree.Commit{Hash: "work", Parents: []string{"landed"}}
+	merge := &tree.Commit{Hash: "merge", Parents: []string{"work", "landed"}}
+	base := &tree.Git{Commits: []*tree.Commit{landed}, ByHash: map[string]*tree.Commit{"landed": landed}}
+	b := &tree.Brief{ID: "x/1"}
+	for _, own := range []error{nil, errors.New("the merge holds something of its own")} {
+		tr := &tree.Tree{Repo: "acme/app", Streams: []*tree.Stream{{Briefs: []*tree.Brief{b}}}, ByID: map[fact.ID]*tree.Brief{b.ID: b}, Base: &tree.Tree{Repo: "acme/app", Git: base},
+			Git: &tree.Git{Commits: []*tree.Commit{merge, work, landed}, ByHash: map[string]*tree.Commit{"landed": landed, "work": work, "merge": merge}}}
+		tr.RemadeBy(func(string) (sides, files []string, err error) { return merge.Parents, nil, own })
+		want := []string{"work"}
+		if own != nil {
+			want = []string{"merge", "work"}
+		}
+		if n := NeedOf(tr, nil, b); !n.Merged || !slices.Equal(n.Commits, want) {
+			t.Errorf("%v: asks about %q, want %q", own, n.Commits, want)
 		}
 	}
 }

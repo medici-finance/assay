@@ -1,8 +1,11 @@
 package control
 
 import (
+	"encoding/json"
+	"strings"
 	"testing"
 
+	"github.com/medici-finance/assay/fleet/internal/api"
 	"github.com/medici-finance/assay/fleet/internal/forge"
 )
 
@@ -33,8 +36,35 @@ func TestLandsAfterItsApproval(t *testing.T) {
 		t.Error("landed before its approval")
 	}
 	c.Reviewer = nil // nobody is there to give it
+	if err := c.wantLand(t.Context(), a); err == nil {
+		t.Error("landed although nobody is there to approve it")
+	}
+	r.sql(t, `UPDATE effects SET state='dropped' WHERE job_id=$1`, a.id)
+	if err := c.wantLand(t.Context(), a); err == nil {
+		t.Error("landed although its approval was refused")
+	}
+	r.sql(t, `UPDATE jobs SET approved_sha=head_sha, approved_by='kim' WHERE id=$1`, a.id)
 	ok(t, c.wantLand(t.Context(), a))
-	r.expect(t, "without a reviewer", "landing", `SELECT state FROM jobs WHERE key='a'`)
+	r.expect(t, "approved by its owner", "landing", `SELECT state FROM jobs WHERE key='a'`)
+}
+
+// Where no reviewer is set up, a person agrees to each landing, whatever may merge without one, and is told why.
+func TestWithoutAReviewerAPersonAgrees(t *testing.T) {
+	r, c := trainRig(t)
+	c.Reviewer = nil
+	r.queue(t, c, "a")
+	head := r.change(t, c, r.head(t), map[string]string{"a": "x"})
+	r.sql(t, `UPDATE jobs SET state='reviewing', base_sha=$1, head_sha=$2`, r.head(t), head)
+	hash := strings.Repeat("a", 64)
+	raw, err := json.Marshal(api.Result{Outcome: "ok", Subject: head, Rows: []api.RowResult{{ID: "review", Pass: true, OutputSHA: hash}, {ID: "security", Pass: true, OutputSHA: hash}}})
+	ok(t, err)
+	ok(t, c.Accept(t.Context(), r.attempt(t, "a", "review", head), raw))
+	r.expect(t, "after the review", "ready human No reviewer account is set up that could approve this, so it waits for you.", `SELECT state||' '||gate||' '||reason FROM jobs`)
+	r.train(t, c)
+	r.expect(t, "in the train", "0", `SELECT count(*)::text FROM candidates`)
+	r.sql(t, `UPDATE jobs SET approved_sha=head_sha, approved_by='kim'`)
+	r.train(t, c)
+	r.expect(t, "in the train once a person agreed", "1", `SELECT count(*)::text FROM candidates`)
 }
 
 // An approval that cannot be given is the owner's to look at, if the commit still waits to land.

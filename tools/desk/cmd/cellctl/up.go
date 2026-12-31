@@ -487,14 +487,11 @@ func cmdUp(c *Cell, v *cli.Values, cfgIn string, ctl upControl) {
 			commsCfg = nil // commsPreflight below refuses the configuration in its own words
 		}
 	}
-	// probe is the one place roles are classified; a non-house cell has no role lease to read.
+	// probe is the one place roles are classified; a non-house cell has no role lease to read,
+	// so a k8s cell's roles are read from their marked processes instead.
 	probe := func(rs []string) ([]upProbe, *reconcileEntry) {
 		if !c.houseMechanics() {
-			out := make([]upProbe, len(rs))
-			for i, r := range rs {
-				out[i] = upProbe{Role: r, Kind: probeAbsent}
-			}
-			return out, nil
+			return c.probeMarkedRoles(rs), nil
 		}
 		ps, plan := c.probeUpRoles(rs, commsCfg)
 		return ps, commsStale(plan)
@@ -679,12 +676,15 @@ func knownRolesOrdered(set map[string]bool) []string {
 }
 
 // roleGate is what a launch waits on before the next window opens: on a house cell the role's
-// lease record (the launch took the lease and passed the scratch sweep, or failed); on a cell with
-// no role lease, the fixed stagger the windows have always had, since each one fetches the shared
-// .git and starting them at once puts every window into the fetch lock's retry loop together.
+// lease record (the launch took the lease and passed the scratch sweep, or failed); on a k8s cell the
+// role's own process; on a cell with neither, the fixed stagger the windows have always had, since
+// each one fetches the shared .git and starting them at once puts every window into the fetch lock's retry loop together.
 func (c *Cell) roleGate(wait time.Duration) func(string, time.Time) (string, error) {
 	if c.houseMechanics() {
 		return func(role string, since time.Time) (string, error) { return c.awaitRoleLease(role, wait, since) }
+	}
+	if c.Kind == "k8s" {
+		return func(role string, _ time.Time) (string, error) { return "", c.awaitMarkedRole(role, wait) }
 	}
 	return func(string, time.Time) (string, error) { time.Sleep(upStagger); return "", nil }
 }
@@ -698,7 +698,7 @@ func (c *Cell) upTmux(cfg string, probes []upProbe, reconciled map[string]bool, 
 	if !onPath("tmux") {
 		die("tmux not installed")
 	}
-	exists := exec.Command("tmux", "has-session", "-t", c.Session).Run() == nil
+	exists := exec.Command("tmux", "has-session", "-t", tmuxTarget(c.Session)).Run() == nil
 	if exists {
 		fmt.Printf("[cell] %s already running — adding the windows of roles that are not up\n", c.Session)
 	} else if firstName != "" {
@@ -717,8 +717,8 @@ func (c *Cell) upTmux(cfg string, probes []upProbe, reconciled map[string]bool, 
 		// The window is cell-qualified (<cell>-<role>), so names never collide across cells on the
 		// shared tmux server, and its id is printed back for the role's surface receipt.
 		name := surfaceName(c.Name, role)
-		verb := []string{"new-window", "-t", c.Session}
-		if exec.Command("tmux", "has-session", "-t", c.Session).Run() != nil {
+		verb := []string{"new-window", "-t", tmuxTarget(c.Session)}
+		if exec.Command("tmux", "has-session", "-t", tmuxTarget(c.Session)).Run() != nil {
 			verb = []string{"new-session", "-d", "-s", c.Session}
 		}
 		out, err := deskkit.StdoutOf(exec.Command("tmux", append(verb, "-P", "-F", "#{window_id}", "-n", name, "-c", c.Dir,
@@ -734,12 +734,12 @@ func (c *Cell) upTmux(cfg string, probes []upProbe, reconciled map[string]bool, 
 		return nil
 	}
 	rows := c.convergeRoles(probes, reconciled, c.roleGate(wait), open)
-	_ = exec.Command("tmux", "select-window", "-t", c.Session+":"+surfaceName(c.Name, "the-desk")).Run()
+	_ = exec.Command("tmux", "select-window", "-t", tmuxWindowTarget(c.Session, surfaceName(c.Name, "the-desk"))).Run()
 	report(rows)
 	fmt.Printf("[cell] %s up: %s (config=%s)\n", c.Session, upWindowList(firstName, upRoleNames(probes)), cfg)
-	fmt.Printf("[cell] attach: tmux attach -t %s   ·   down: cellctl down %s\n", c.Session, c.Name)
+	fmt.Printf("[cell] attach: tmux attach -t %s   ·   down: cellctl down %s\n", paneShellFor(runtime.GOOS, "tmux").quote(tmuxTarget(c.Session)), c.Name)
 	if attach {
-		runForeground([]string{"tmux", "attach", "-t", c.Session}, os.Environ(), "")
+		runForeground([]string{"tmux", "attach", "-t", tmuxTarget(c.Session)}, os.Environ(), "")
 	}
 	return rows
 }

@@ -187,7 +187,7 @@ func readThread(repo string, n int, kind deskkit.TargetKind) ([]deskkit.Comment,
 	// both backends, so an ISSUE's proposal thread comes back empty (GitHub) or as another
 	// object's notes (GitLab) — and an empty thread reads as "no proposal stands", which is
 	// an unread precondition presented as a satisfied one.
-	comments, err := fg.ListCommentsTyped(fr, n, kind)
+	comments, err := taken[[]deskkit.Comment](fg, fr, askedFor{repo: repo, op: opThread, n: n, kind: kind})
 	if err != nil {
 		return nil, deskkit.Unverifiable(fmt.Sprintf(
 			"could-not-check: cannot read the comment thread on %s#%d — whether a proposal stands is "+
@@ -321,6 +321,12 @@ func runSupersededLane(c common, n int, target string, targetKind deskkit.Target
 func propose(c common, n int, target string, targetKind deskkit.TargetKind, who caller, out io.Writer) error {
 	a := &auditCtx{verb: modeSuperseded, repo: c.repo, number: n}
 
+	// The item and the target do not need each other (ahead.go).
+	ask(c.repo, askedFor{op: opItem, n: n, kind: c.kind})
+	if tr, terr := resolveRef(c.repo, target, targetKind); terr == nil {
+		askMergedTarget(tr)
+	}
+
 	it, err := fetchItem(c.repo, n, c.kind)
 	if err != nil {
 		a.log(deskkit.ResultUnwritten, err.Error())
@@ -433,6 +439,14 @@ func propose(c common, n int, target string, targetKind deskkit.TargetKind, who 
 // the close so the record is bidirectional even if the close itself fails.
 func confirm(c common, n int, target string, targetKind deskkit.TargetKind, who caller, out io.Writer) error {
 	a := &auditCtx{verb: modeSuperseded, repo: c.repo, number: n}
+
+	// The item, the ruling and the target do not need each other (ahead.go). applyClose reads the
+	// item once more, live, before its first write.
+	ask(c.repo, askedFor{op: opItem, n: n, kind: c.kind})
+	askRuling(c.rulings)
+	if tr, terr := resolveRef(c.repo, target, targetKind); terr == nil {
+		askMergedTarget(tr)
+	}
 
 	it, err := fetchItem(c.repo, n, c.kind)
 	if err != nil {
@@ -708,6 +722,7 @@ func addLabel(repo string, n int, it item, spec deskkit.LabelSpec) error {
 		return ferr
 	}
 	change := deskkit.LabelChange{Target: labelTargetOf(it), Add: []deskkit.LabelSpec{spec}}
+	forget()
 	if _, err := fg.ApplyLabels(fr, n, change); err != nil {
 		return deskkit.Unverifiable(fmt.Sprintf(
 			"could-not-check: applying %q to %s#%d did not confirm", spec.Name, repo, n), err)

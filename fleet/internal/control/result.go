@@ -8,15 +8,19 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"os/exec"
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
 	"github.com/medici-finance/assay/fleet/internal/api"
 	"github.com/medici-finance/assay/fleet/internal/brief"
 	"github.com/medici-finance/assay/fleet/internal/gitx"
+	"github.com/medici-finance/assay/fleet/internal/pgroup"
 	"github.com/medici-finance/assay/fleet/internal/redact"
 	"github.com/medici-finance/assay/fleet/internal/store"
 )
@@ -98,6 +102,11 @@ func (c *Controller) Accept(ctx context.Context, attempt int64, raw []byte) erro
 				}
 			}
 		}
+		if kind == "review" && r.Notes != "" { // no verdict: it stands beside the rows that are one, and nobody has to act on it
+			if _, err := tx.Exec(ctx, `INSERT INTO evidence (job_id,attempt_id,commit_sha,kind,row_id,pass,output) VALUES ($1,$2,$3,$4,'notes',true,left($5,16384))`, job, attempt, subject, kind, r.Notes); err != nil {
+				return err
+			}
+		}
 		if kind == "check" {
 			// The merge train decides what a failure means: only one on top of real main counts against the job.
 			verdict := map[string]string{"ok": "pass", "wrong": "fail"}[r.Outcome]
@@ -107,9 +116,11 @@ func (c *Controller) Accept(ctx context.Context, attempt int64, raw []byte) erro
 			if _, err := tx.Exec(ctx, `UPDATE jobs SET idle=left($2,2000) WHERE id=$1`, job, idle); err != nil || r.Look == "" {
 				return err
 			}
-			// Also when the owner has approved this commit: they had not been told this. Asked once for each commit.
-			_, err := tx.Exec(ctx, `UPDATE jobs SET gate='human', reason=left($2,2000), looked_sha=head_sha, approved_sha='', approved_by='', updated_at=now()
-				WHERE id=$1 AND state='ready' AND NOT built AND looked_sha<>head_sha`, job, strings.TrimSpace(r.Look+" "+idle))
+			// Also when the owner has approved this commit: they had not been told this. Each answer is asked about once for a commit; one that
+			// differs only in its numbers, as times do, is the same.
+			_, err := tx.Exec(ctx, `UPDATE jobs SET gate='human', reason=left($2,2000), looked_sha=head_sha, approved_sha='', approved_by='', updated_at=now(),
+				looked=(CASE WHEN looked_sha=head_sha THEN looked ELSE '{}' END)||$3::text
+				WHERE id=$1 AND state='ready' AND NOT built AND (looked_sha<>head_sha OR $3<>ALL(looked))`, job, strings.TrimSpace(r.Look+" "+idle), digits.ReplaceAllString(r.Look, "0"))
 			return err
 		}
 		if r.Outcome == "wrong" {
@@ -138,7 +149,18 @@ func (c *Controller) Accept(ctx context.Context, attempt int64, raw []byte) erro
 			if err := tx.QueryRow(ctx, `SELECT coalesce((SELECT detail FROM events WHERE job_id=$1 AND kind='brief-changed' ORDER BY id DESC LIMIT 1),'')`, job).Scan(&changed); err != nil {
 				return err
 			}
-			return store.Move(ctx, tx, job, state, "ready", "reviewer", strings.Join(strings.Fields(brief.Unread(checks)+" "+changed+" "+risk+" "+idle), " "))
+			alone := ""
+			if c.Reviewer == nil {
+				alone = "No reviewer account is set up that could approve this, so it waits for you."
+				if _, err := tx.Exec(ctx, `UPDATE jobs SET gate='human' WHERE id=$1`, job); err != nil {
+					return err
+				}
+			}
+			notes := r.Notes
+			if notes != "" {
+				notes = "The review notes: " + notes
+			}
+			return store.Move(ctx, tx, job, state, "ready", "reviewer", strings.Join(strings.Fields(brief.Unread(checks)+" "+changed+" "+risk+" "+alone+" "+idle+" "+notes), " "))
 		}
 		if _, err := tx.Exec(ctx, `UPDATE jobs SET head_sha=$2, feedback='', losses=0, turned=0 WHERE id=$1`, job, r.Head); err != nil {
 			return err
@@ -170,6 +192,8 @@ func (c *Controller) Accept(ctx context.Context, attempt int64, raw []byte) erro
 		return c.publish(ctx, tx, job, state, r.Head)
 	})
 }
+
+var digits = regexp.MustCompile(`[0-9]+`)
 
 // askAgain: a person is asked each time, since what such a file holds can act or loosen a check before anybody looks at the merge, or since the
 // text does not name all that it is about. What stays are fixtures under testdata, and files that the brief does not name.
@@ -265,6 +289,9 @@ func (c *Controller) takeBundle(ctx context.Context, job, attempt int64, base, o
 	if len(changed) == 0 {
 		return "", fmt.Errorf("%w: nothing changed", ErrBad)
 	}
+	if err := c.signed(ctx, job, head); err != nil {
+		return "", err
+	}
 	if err := c.Mirror.SetRef(ctx, headRef(job), head); err != nil {
 		return "", err
 	}
@@ -283,6 +310,52 @@ func (c *Controller) takeBundle(ctx context.Context, job, attempt int64, base, o
 	return strings.Join(slices.DeleteFunc(why, func(s string) bool { return s == "" }), "; "), nil
 }
 
+// signed compares what a build's commit says of itself with what the worker writes there (snapshot and build in internal/worker): the change
+// lands with it. The dates are the worker's own.
+func (c *Controller) signed(ctx context.Context, job int64, head string) error {
+	var title, key string
+	if err := c.DB.QueryRow(ctx, `SELECT title, key FROM jobs WHERE id=$1`, job).Scan(&title, &key); err != nil {
+		return err
+	}
+	author, committer, message, err := words(ctx, c.Mirror, head)
+	if err != nil {
+		return err
+	}
+	const fleet = "Assay fleet <fleet@localhost>"
+	if author != fleet || committer != fleet || message != title+"\n\nFleet-Job: "+key+"\n" {
+		return fmt.Errorf("%w: author, committer or message of %s are not those that a worker writes", ErrBad, head)
+	}
+	return nil
+}
+
+// words are what a commit says besides its content: author and committer as "name <address>", and the message as it stands.
+func words(ctx context.Context, r gitx.Repo, sha string) (author, committer, message string, err error) {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "git", "-C", string(r), "cat-file", "commit", sha)
+	cmd.Env = append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "LC_ALL=C")
+	var out, errb bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errb
+	if err := pgroup.Run(ctx, cmd); err != nil {
+		return "", "", "", fmt.Errorf("git cat-file: %w: %s", err, strings.TrimSpace(errb.String()))
+	}
+	head, message, _ := strings.Cut(out.String(), "\n\n")
+	for l := range strings.SplitSeq(head, "\n") {
+		what, who, _ := strings.Cut(l, " ")
+		who = who[:strings.LastIndexByte(who, '>')+1] // the date follows
+		switch what {                                 // all that a worker's commit has, each once: a second one or any other makes the author one that nobody is
+		case "tree", "parent":
+		case "author":
+			author += who
+		case "committer":
+			committer += who
+		default:
+			author += l
+		}
+	}
+	return author, committer, message, nil
+}
+
 // risk says why the change is no low-risk one, "" when it is.
 func (c *Controller) risk(ctx context.Context, base, head, text string) (string, error) {
 	c.git.Lock()
@@ -291,7 +364,23 @@ func (c *Controller) risk(ctx context.Context, base, head, text string) (string,
 	if err != nil {
 		return "", err
 	}
-	return c.Cfg.NotLow(text, changed), nil
+	var own []string
+	// Main may have more risk paths by now, and must not lose those the work began with. It is taken as last fetched, so that finished work does
+	// not wait for the forge.
+	at := []string{base}
+	if c.Mirror.Has(ctx, "refs/heads/main") {
+		at = append(at, "refs/heads/main")
+	}
+	for _, at := range at {
+		l, err := brief.RiskPaths(ctx, string(c.Mirror), at, c.Cfg.Repo)
+		if errors.Is(err, brief.ErrRiskPaths) {
+			return "Not low risk: " + err.Error() + ".", nil
+		} else if err != nil {
+			return "", err
+		}
+		own = append(own, l...)
+	}
+	return c.Cfg.NotLow(text, changed, own), nil
 }
 
 // unread is what a bundle that could not be imported means. Only a fault of its own is a bad result: a full disk, a timeout or a mirror that

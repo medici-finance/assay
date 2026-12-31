@@ -660,7 +660,7 @@ func (s *subject) nobody(about string) []Reason {
 	if len(work) == 0 && s.t.Forge.Unread("prs") == "" {
 		return unknown("no-delivery", "human", about+"no merge on record names this brief, so who delivered the work is not known. If one holds the work, a mapped human can comment \"approve "+
 			string(s.b.ID)+" "+scopeMerge+" <its commit>\" on "+s.theIssue())
-	} else if slices.ContainsFunc(work, func(m merge) bool { return !m.sure && !m.unasked }) {
+	} else if slices.ContainsFunc(work, func(m merge) bool { m = m.withButton(); return !m.sure && !m.unasked }) {
 		return nil
 	}
 	return unknown("forge-unread", "operator", about+"the forge was not read, so who delivered the work is not known")
@@ -679,9 +679,12 @@ func (s *subject) writers(e *fact.Event) (out []*tree.Commit, err error) {
 		return nil, nil
 	}
 	if !s.landedEvent(e) {
-		return slices.DeleteFunc(slices.Clone(s.commitsHere()), func(c *tree.Commit) bool {
-			return !slices.ContainsFunc(c.Files, func(f string) bool { _, ok := files[f]; return ok })
-		}), nil
+		for _, c := range s.commitsHere() {
+			if c.Touches(func(f string) bool { _, ok := files[f]; return ok }) {
+				out = append(out, c.Commit)
+			}
+		}
+		return out, nil
 	}
 	put := func(file, line string) {
 		c, bad := s.t.LineOwner(file, line)
@@ -699,11 +702,7 @@ func (s *subject) writers(e *fact.Event) (out []*tree.Commit, err error) {
 			continue
 		}
 		if n == "" { // a file of its own
-			for _, c := range s.t.Git.Commits {
-				if slices.Contains(c.Files, f) {
-					out = append(out, c)
-				}
-			}
+			out = append(out, s.wroteFile(f)...)
 			continue
 		}
 		raw, bad := s.t.Read(f)
@@ -715,6 +714,11 @@ func (s *subject) writers(e *fact.Event) (out []*tree.Commit, err error) {
 		}
 	}
 	return out, err
+}
+
+// wroteFile are the commits that changed a file, newest first. A merge is one when it did so itself.
+func (s *subject) wroteFile(f string) []*tree.Commit {
+	return append(s.t.WhoWrote(f, s.unlanded()), s.t.LandedWriters(f)...)
 }
 
 // Attributed asks of a brief that is not converted what a record says by itself: who wrote the
@@ -1085,7 +1089,7 @@ func (g *Gate) isDelivered(b *tree.Brief) bool {
 			continue
 		}
 		for _, c := range t.Git.Delivered[b.ID] {
-			if cs, whole := g.introduced(c); g.isLanded(c.Hash) != fact.Fail && (!whole || slices.ContainsFunc(cs, isWork)) {
+			if g.isLanded(c.Hash) != fact.Fail && g.brings(c).IsWork() {
 				return true
 			}
 		}
@@ -1279,8 +1283,8 @@ func (s *subject) editsHeld() []Reason {
 			changers, by = append(changers, c.Author), append(by, c)
 		}
 		for _, c := range s.commitsHere() { // the newest edit does not hide the ones before it
-			if slices.Contains(c.Files, s.b.Path) {
-				changers = append(changers, c.Author)
+			if c.Touches(s.isPage) {
+				changers, by = append(changers, c.Author), append(by, c.Commit)
 			}
 		}
 		for _, c := range s.t.ScriptEdits(s.b, s.was) {
@@ -1312,8 +1316,8 @@ func (s *subject) fixed() bool {
 // with work, and in any brief those that landed before any of the work did.
 func (s *subject) agentsMay(diff []fact.CheckChange) bool {
 	if !s.flags.guarded() {
-		return len(diff) == 0 || !slices.ContainsFunc(s.commitsHere(), func(c *tree.Commit) bool {
-			return c.Code || slices.ContainsFunc(c.Files, func(f string) bool { return tree.IsWork(f) && !needs.RunsScript(f) })
+		return len(diff) == 0 || !slices.ContainsFunc(s.commitsHere(), func(c tree.Work) bool {
+			return c.Code() || c.Touches(func(f string) bool { return tree.IsWork(f) && !needs.RunsScript(f) })
 		})
 	}
 	if len(diff) > 0 && s.isDelivered(s.was) {
@@ -1446,7 +1450,7 @@ func (s *subject) reviewed(fact.Status) []Reason {
 func unsureOf(of ...merge) string {
 	var which []string
 	for _, m := range of {
-		switch {
+		switch m = m.withButton(); {
 		case m.sure:
 		case m.number > 0:
 			which = append(which, "pull request #"+strconv.Itoa(m.number))

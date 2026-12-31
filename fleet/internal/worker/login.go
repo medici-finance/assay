@@ -13,7 +13,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/medici-finance/assay/fleet/internal/codex"
@@ -151,7 +150,7 @@ func (l *codexLogin) read() (text string, ok bool) {
 	if err != nil {
 		return "", false
 	}
-	f, err := os.OpenFile(l.file(), os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0)
+	f, err := os.OpenFile(l.file(), os.O_RDONLY|noWaitNoLink, 0)
 	if err != nil || !i.Mode().IsRegular() {
 		if err == nil {
 			_ = f.Close()

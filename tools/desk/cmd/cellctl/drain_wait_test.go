@@ -43,7 +43,7 @@ func (w *lcWorld) record(role string) string {
 // timedDrain runs the drain and returns how much of the fake clock it used.
 func (w *lcWorld) timedDrain(o drainOpts) (drainReport, time.Duration) {
 	began := w.clock
-	rep := w.lc.drain(o)
+	rep := w.verbs().drain(o)
 	return rep, w.clock.Sub(began)
 }
 
@@ -202,7 +202,7 @@ func TestDrainNowNamesSilent(t *testing.T) {
 			w.deskWrites("worker-desk")
 		}
 	}
-	actions, err := w.lc.drainNowPlan([]string{"worker-desk", "review-desk", "verify-desk"}, w.clock, time.Minute, "")
+	actions, err := w.verbs().drainNowPlan([]string{"worker-desk", "review-desk", "verify-desk"}, w.clock, time.Minute, "")
 	if err != nil || len(actions) != 3 {
 		t.Fatalf("plan %+v, %v", actions, err)
 	}
@@ -271,5 +271,73 @@ func TestDrainUnreadableOffersNoStop(t *testing.T) {
 	rep, _ := w.timedDrain(drainOpts{Roles: []string{"worker-desk", "review-desk"}, Timeout: time.Minute})
 	if rep.Result.Outcome != cellop.CouldNotCheck || len(rep.Confirm) != 0 || len(w.stops) != 0 {
 		t.Fatalf("outcome %s, offered %+v, stops %v", rep.Result.Outcome, rep.Confirm, w.stops)
+	}
+}
+
+// A role that was down from the start was asked for nothing: no record is written for it, and it is
+// not named silent.
+// regression: drain-down-gets-no-record
+func TestDrainDownRoleGetsNoRecord(t *testing.T) {
+	w := newLCWorld(t)
+	rep, took := w.timedDrain(drainOpts{Roles: []string{"worker-desk"}, Timeout: time.Minute, HandoffWait: time.Minute})
+	if rep.Result.Outcome != cellop.OK || len(rep.Silent) != 0 || took != 0 {
+		t.Fatalf("outcome %s after %s, silent %v", rep.Result.Outcome, took, rep.Silent)
+	}
+	if _, err := os.Stat(w.lc.handoffPath("worker-desk")); !os.IsNotExist(err) {
+		t.Fatalf("a record was written for a role that was down (%v)", err)
+	}
+}
+
+// A file system may keep whole seconds, so a record of the second in which the drain began is new.
+// regression: drain-same-second-record
+func TestDrainSameSecondRecordCounts(t *testing.T) {
+	w := newLCWorld(t)
+	w.clock = w.clock.Truncate(time.Second)
+	w.interactiveRole("worker-desk", "tmux")
+	w.deskWrites("worker-desk")
+	w.clock = w.clock.Add(900 * time.Millisecond)
+	rep, _ := w.timedDrain(drainOpts{Roles: []string{"worker-desk"}, Timeout: time.Minute, HandoffWait: time.Minute})
+	if len(rep.Silent) != 0 || !strings.Contains(w.record("worker-desk"), "written by worker-desk") {
+		t.Fatalf("silent %v, record:\n%s", rep.Silent, w.record("worker-desk"))
+	}
+}
+
+// Once a stop has failed, no other stop is offered for confirm.
+// regression: drain-failed-stop-offers-none
+func TestDrainFailedStopOffersNoStop(t *testing.T) {
+	w := newLCWorld(t)
+	w.interactiveRole("worker-desk", "tmux")
+	w.cadenceRole("review-desk", "tmux")
+	w.receipt("review-desk", "tmux", "@99") // a window that is not there
+	rep, _ := w.timedDrain(drainOpts{Roles: []string{"worker-desk", "review-desk"}, Timeout: time.Minute})
+	if rep.Result.Outcome == cellop.OK || len(rep.Confirm) != 0 {
+		t.Fatalf("outcome %s, offered %+v", rep.Result.Outcome, rep.Confirm)
+	}
+}
+
+// A desk's wait ends when it is over, not at the next poll after it.
+// regression: drain-wait-ends-on-time
+func TestDrainWaitEndsOnTime(t *testing.T) {
+	w := newLCWorld(t)
+	w.interactiveRole("worker-desk", "tmux")
+	const wait = 105 * time.Second // the poll is every 10s here
+	if _, took := w.timedDrain(drainOpts{Roles: []string{"worker-desk"}, Timeout: 20 * time.Minute, HandoffWait: wait}); took != wait {
+		t.Fatalf("the drain took %s, want the desk's %s", took, wait)
+	}
+}
+
+// The result after the operator's confirm still names the desks that wrote no record.
+// regression: drain-confirmed-names-silent
+func TestDrainConfirmedNamesSilent(t *testing.T) {
+	for outcome, named := range map[cellop.Outcome]bool{cellop.OK: true, cellop.Refused: false} {
+		w := newLCWorld(t)
+		w.interactiveRole("worker-desk", "tmux")
+		rep, _ := w.timedDrain(drainOpts{Roles: []string{"worker-desk"}, Timeout: time.Minute, HandoffWait: 10 * time.Second})
+		r := cellop.NewResult("drain", w.c.Name, w.clock)
+		r.Finish(outcome, "", "", w.clock)
+		w.verbs().afterDrainConfirm(rep, &r)
+		if got := strings.Contains(detailOf(r), "from worker-desk"); got != named || len(r.Roles) != 1 {
+			t.Errorf("%s: detail %q, roles %v; want the silent desk named: %v", outcome, detailOf(r), r.Roles, named)
+		}
 	}
 }

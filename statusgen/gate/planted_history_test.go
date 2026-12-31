@@ -241,7 +241,7 @@ func TestWhatABriefPlanned(t *testing.T) {
 		w = w.branch()
 		b = w.ByID[b.ID]
 		b.Files = append(slices.Clone(b.Files), "new/")
-		if got := New(w.Tree).subject(b).planned(&tree.Commit{Files: []string{file}}); got != want {
+		if got := New(w.Tree).subject(b).plans(file); got != want {
 			t.Errorf("%s: %t", file, got)
 		}
 		if g := New(w.Tree); want {
@@ -290,7 +290,7 @@ func TestHandsBehindACommit(t *testing.T) {
 	w := newWorld()
 	b := w.brief("1", nil)
 	c := w.merge(b, builder)
-	see := func() ([]fact.Actor, bool) { return New(w.Tree).hands(c.Hash, map[string]bool{}) }
+	see := func() ([]fact.Actor, bool) { return New(w.Tree).hands(c.Hash, map[string]bool{}, everyAuthor) }
 	if who, whole := see(); !whole || !slices.Contains(who, builder) {
 		t.Errorf("%v %t", who, whole)
 	}

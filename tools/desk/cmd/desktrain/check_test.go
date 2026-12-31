@@ -13,8 +13,8 @@ import (
 	"github.com/medici-finance/assay/gitcore"
 	"github.com/medici-finance/assay/gitcore/gittest"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
+	"github.com/medici-finance/assay/tools/desk/internal/releaseattest/attesttest"
 	"github.com/medici-finance/assay/tools/desk/internal/repin"
-	"github.com/medici-finance/assay/tools/desk/internal/repin/repintest"
 )
 
 func git(t *testing.T, f *gittest.Fixture, args ...string) string {
@@ -59,7 +59,7 @@ pull: {title: "Pin {new}", body: "From {old}.\n"}
 		_, _ = w.Write([]byte(`{"default_branch": "main"}`))
 	}))
 	t.Cleanup(srv.Close)
-	web := repintest.Publish(t, repintest.Release{Tag: "v1.0.1"})
+	web := attesttest.Publish(t, attesttest.Release{Tag: "v1.0.1"})
 	t.Cleanup(deskkit.SetCITokenAPIBaseForTest(srv.URL))
 	d := deps{get: web.Get, root: web.Root, token: "ghs_test",
 		git: func(deskkit.ForgeRepo) string { return forge.Dir }}

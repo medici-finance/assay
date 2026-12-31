@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -87,4 +88,55 @@ func TestWordsAboutARefusedResult(t *testing.T) {
 	raw, err := json.Marshal(check("wrong", one))
 	ok(t, err)
 	ok(t, c.Accept(ctx, ids["b"], raw))
+}
+
+// The commit of a build says who made it and for which job, in the words that a worker writes.
+func TestTheWordsOfABuildsCommit(t *testing.T) {
+	r, c := trainRig(t)
+	ctx := context.Background()
+	main, err := c.Main(ctx)
+	ok(t, err)
+	r.queue(t, c, "a")
+	r.sql(t, `UPDATE jobs SET state='building', base_sha=$1, title='Say "ä"'`, main)
+	id, seed := r.attempt(t, "a", "build", main), filepath.Join(r.dir, "seed")
+	tree := git(t, seed, "commit-tree", git(t, seed, "rev-parse", r.change(t, c, main, map[string]string{"new": "x"})+"^{tree}"), "-p", main, "-m", "x") + "^{tree}"
+	const good, me = "Say \"ä\"\n\nFleet-Job: a", "Assay fleet"
+	for _, k := range []struct {
+		what, author, mail, committer, message string
+		ok                                     bool
+	}{
+		{"another author", "Kim", "fleet@localhost", me, good, false},
+		{"another address", me, "kim@localhost", me, good, false},
+		{"another committer", me, "fleet@localhost", "Kim", good, false},
+		{"another job", me, "fleet@localhost", me, good + "b", false},
+		{"another title", me, "fleet@localhost", me, "x" + good, false},
+		{"one more line", me, "fleet@localhost", me, good + "\nSigned-off-by: Kim <kim@localhost>", false},
+		{"as a worker writes it", me, "fleet@localhost", me, good, true},
+		{"a second author", "Kim", "fleet@localhost", me, good, false},
+		{"a second committer", me, "fleet@localhost", "Kim", good, false},
+		{"a header of another kind", me, "fleet@localhost", me, good, false},
+	} {
+		cmd := exec.Command("git", "-C", seed, "commit-tree", tree, "-p", main, "-m", k.message)
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME="+k.author, "GIT_AUTHOR_EMAIL="+k.mail, "GIT_COMMITTER_NAME="+k.committer, "GIT_COMMITTER_EMAIL=fleet@localhost")
+		out, err := cmd.Output()
+		ok(t, err)
+		head := strings.TrimSpace(string(out))
+		if more := map[string]string{"a second author": "author Assay fleet <fleet@localhost> 1 +0000\n", "a second committer": "committer Assay fleet <fleet@localhost> 1 +0000\n", "a header of another kind": "says Kim\n"}[k.what]; more != "" {
+			said := git(t, seed, "cat-file", "commit", head) + "\n"
+			at := strings.Index(said, "\n\n") + 1 // git itself refuses one that stands before these
+			cmd := exec.Command("git", "-C", seed, "hash-object", "-t", "commit", "-w", "--stdin", "--literally")
+			cmd.Stdin = strings.NewReader(said[:at] + more + said[at:])
+			out, err := cmd.Output()
+			ok(t, err)
+			head = strings.TrimSpace(string(out))
+		}
+		git(t, seed, "update-ref", "refs/heads/result", head)
+		git(t, seed, "bundle", "create", "-q", "../said", main+"..result")
+		b, err := os.ReadFile(filepath.Join(r.dir, "said"))
+		ok(t, err)
+		_, err = c.takeBundle(ctx, 1, id, main, "", "x", &api.Result{Head: head, Bundle: b})
+		if k.ok && err != nil || !k.ok && (!errors.Is(err, ErrBad) || !strings.Contains(err.Error(), "author, committer or message")) {
+			t.Errorf("%s: %v", k.what, err)
+		}
+	}
 }

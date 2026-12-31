@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "contributor-trust/06",
+  "at": "2026-12-30T14:20:28.452482Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "11",
+    "old": "1d4eb030cdbf4fabbf8d9c92ca30911ad9ef5c54",
+    "new": "50d1baae81649698323889e967251c8e39d62933",
+    "why": "statusgen no longer counts an entry that the brief gives to itself as proven unless the delivery touched the file. So the summary of the same delivery is 2 proven and 2 open instead of 3 and 1. The check wants the new summary, names all four entries, and proves the one that changed itself: the template of that delivery has to hold the prompt for claims and how they were verified."
+  }
+}

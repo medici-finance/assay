@@ -2,6 +2,7 @@
 
 What you need, and every step in order. Do it on a **test repository** first: a private copy of the real one. The fleet has
 not run on real GitHub, on gitlab.com, on a company's GitLab or with a real model yet, so expect to stop at the first surprise.
+No CI job runs its tests yet either: see "Tests" in the [README](README.md#tests).
 
 It works with GitHub, with gitlab.com and with a GitLab server of your own; the setting `FORGE` chooses. One installation works on one repository. For
 GitLab, do [2 and 3 for GitLab](#2-and-3-for-gitlab) instead of steps 2 and 3, and use the second command in step 5.
@@ -57,6 +58,10 @@ the other one.
 passed on the head of its pull request, whether a ruleset or the classic protection of the branch asks for them. What needs which permission: the results need
 *Checks* and *Commit statuses*; the rules need *Metadata*, which every App has, and *Contents*. An App that was installed before *Checks* and *Commit
 statuses* were added gets them only once you accept them on the page of the installation. Until then no job lands where checks are required, and each says why.
+
+Add *Actions*: Read-only as well if a workflow can run more than once for the same commit, for instance when a pull request is edited. Several runs of one required
+check then stand side by side, and only the list of workflow runs tells whether an older one that did not pass is replaced by the newest. Without the permission such
+a job waits and says so.
 
 * While one is open, the job waits and names it. After an hour the board lists it under what needs you, since a check that never starts looks the same.
 * One that failed or ran out of time sends the job back with its name and link, and counts as a try. One that was cancelled or could not start says nothing about
@@ -182,7 +187,8 @@ fleet/deploy/install.sh --context CLUSTER \
   --set FLEET_ON_BEHALF_OF=ROSTER-NAME
 ```
 
-For a server of your own, `FORGE_URL` is its address. Put `FORGE_CA_FILE=authority.pem` in front if the server's certificate needs it. A server below a path is given with it, as in
+For a server of your own, `FORGE_URL` is its address. It begins with `https://`. The fleet does not start with an `http://` address, except on its own machine, unless you set
+`FORGE_PLAIN_HTTP=on`: its key for the forge then travels unencrypted. An installation that has such an address needs the setting with the next update. Put `FORGE_CA_FILE=authority.pem` in front if the server's certificate needs it. A server below a path is given with it, as in
 `https://example.com/gitlab`, and a project inside several groups as `GROUP/SUBGROUP/PROJECT`.
 
 Go builds take as much memory as the node has processors. For a repository with Go code, and with Claude Code in the worker, add

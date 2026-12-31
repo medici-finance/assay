@@ -1321,30 +1321,30 @@ func checkGitHubCommitIdentity(p PreflightProbes, ident BotIdentity, role, email
 	spec := ident.CommitEmailSpec()
 	if !spec.Derivable {
 		return unchecked(CheckCommitIdentity, "the roster pins no BOT USER id for "+ident.Slug,
-			"pin it: "+EnvTrustedBotSlugs+" entry "+role+"=github:"+ident.Slug+":<bot-user-id> (the bot USER id, from `gh api /users/"+ident.Slug+"[bot]`)", refs)
+			"pin it: "+EnvTrustedBotSlugs+" entry "+role+"=github:"+ident.Slug+":<bot-user-id> (the bot USER id, from `gh api "+ShellQuote("/users/"+ident.Slug+"[bot]")+"`)", refs)
 	}
-	want := spec.Exact
+	want, fix := spec.Exact, commitIdentityRemedy(ident, dir)
 	if strings.EqualFold(email, want) {
 		return clean(CheckCommitIdentity, "commit email carries the bot USER id ("+want+")", refs)
 	}
 	m := noreplyRe.FindStringSubmatch(email)
 	if m == nil {
 		return failed(CheckCommitIdentity, "commit email "+email+" is not the App noreply form",
-			"git -C "+orDot(dir)+" config user.email "+want, refs)
+			fix, refs)
 	}
 	prefix, login := m[1], m[2]
 	if appID, aerr := p.AppIDFor(role); aerr == nil && strings.TrimSpace(appID) == prefix {
 		return failed(CheckCommitIdentity,
 			"commit email prefix "+prefix+" is the APP id, not the bot USER id — commits land account-UNLINKED (author.login=null)",
-			"git -C "+orDot(dir)+" config user.email "+want, refs)
+			fix, refs)
 	}
 	if !strings.EqualFold(login, ident.Slug+"[bot]") {
 		return failed(CheckCommitIdentity, "commit email names "+login+", but role "+role+" is bound to "+ident.Slug+"[bot]",
-			"git -C "+orDot(dir)+" config user.email "+want, refs)
+			fix, refs)
 	}
 	return failed(CheckCommitIdentity, "commit email prefix "+prefix+" is neither the bot USER id ("+
 		strconv.FormatInt(ident.ID, 10)+") nor a recognised id",
-		"git -C "+orDot(dir)+" config user.email "+want, refs)
+		fix, refs)
 }
 
 // checkGitLabCommitIdentity validates a GitLab worktree's commit author. On GitLab the
@@ -1394,7 +1394,7 @@ func checkGitLabCommitIdentity(ident BotIdentity, email, dir, refs string) Check
 func commitIdentityRemedy(ident BotIdentity, dir string) string {
 	spec := ident.CommitEmailSpec()
 	if spec.Forge == ForgeGitHub && spec.Derivable {
-		return "git -C " + orDot(dir) + " config user.email " + spec.Exact
+		return "git -C " + ShellQuote(orDot(dir)) + " config user.email " + ShellQuote(spec.Exact)
 	}
 	if spec.Forge == ForgeGitLab {
 		return "commit as the session / implementer identity — set this worktree's user.email to a GitLab " +
@@ -1806,8 +1806,8 @@ func checkAmbientTransport(p PreflightProbes, l Landing, tokenPath, identity, re
 	ok, detail, herr := p.CredHelperMatchesApp(l, tokenPath)
 	if herr != nil {
 		return unchecked(CheckAmbientID, "credential-helper resolution: "+oneLine(herr.Error()),
-			"list the helper chain by hand (`git -C "+orDot(l.Dir)+" config --show-origin --get-regexp "+
-				"'^credential\\.'` against every URL `git -C "+orDot(l.Dir)+" remote get-url --push --all "+l.Remote+
+			"list the helper chain by hand (`git -C "+ShellQuote(orDot(l.Dir))+" config --show-origin --get-regexp "+
+				"'^credential\\.'` against every URL `git -C "+ShellQuote(orDot(l.Dir))+" remote get-url --push --all "+ShellQuote(l.Remote)+
 				"` prints) and confirm every applicable helper is the App token helper and no netrc entry answers "+
 				"for the host", refs)
 	}

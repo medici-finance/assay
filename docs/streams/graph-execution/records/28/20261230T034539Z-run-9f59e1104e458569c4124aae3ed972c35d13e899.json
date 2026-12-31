@@ -1,0 +1,85 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "graph-execution/28",
+  "at": "2026-12-30T03:45:39Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "7c75e7470a6a39427ed72ebd67efc163e8b35e3e",
+  "basis": "recorded",
+  "run": {
+    "tree": "8e62ed21fbd1d49a7aed90e5cc3a0137a12a042f",
+    "main": "ab287ccfa4e11c411fd23ed3ea1cbfabc321067f",
+    "checks": [
+      {
+        "id": "2",
+        "hash": "bfee08821a019defe9c0aafd6878b61877cb038b",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:8eeb8e191e93591610b7290a56f868e011b36911ce898d99b352d5657ad03023",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "3",
+        "hash": "e6139cbaadb2f58bb19a15006841958d41de4acb",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:6c52717de5d71ba532675f78e2ee6c47d69ecd0c947603d2b07994f3553f10b6",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "4",
+        "hash": "467391ec9afb582f7134aae31f96634f4bb1d8bd",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:54245348a2d530159f83875d0133b2a95b475b803f455deacf411353b839a201",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "5",
+        "hash": "2b67dfd8506f1802cadb10e1d39d1996de1d94bd",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:8139c4bccb54b1f376471a2d47422028ca28cb4e2db946d5f1daa0a9260f39db",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "7",
+        "hash": "cc6e1887306f39d78bdcdcf19dd1a8957e7ce8d4",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "10",
+        "hash": "560382e3813c87344f1abf0232005804a1aa9cdc",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:404d1154a39c929d332f4690fbdc8537f259ab6a5769807d4172295bff32fc75",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "Q1",
+        "hash": "80e3f632aee47bbf019fe219d316d2c15a70da30",
+        "result": "fail",
+        "answer": {
+          "asked": "f8f0ce7195ac7883f709c327e54d0e180735b2b9",
+          "path": "statusgen/domain/records.go",
+          "lines": "71-75",
+          "reason": "No: each refusal was switched off in turn in a scratch copy. The candidate-object refusal can be switched off for the base commit, for the base tree and for the tree, one at a time: a malformed value is then accepted and no test fails. Only a malformed commit is tested. Every other refusal of the identity, candidate, acceptance, generation and assessment records that changes what is accepted has a test that fails."
+        }
+      }
+    ],
+    "started": "2026-12-30T03:41:31Z",
+    "verdict": "fail",
+    "tool": "statusgen v1.0.111",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}

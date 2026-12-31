@@ -279,7 +279,7 @@ events attempt-ok: attempt-ok, >, worker of an attempt: check:
 attempts check | ended_at: none > +0 min | live: true > false | outcome:  > ok | result_sha:  > of what was sent
 candidates candN | verdict:  > pass
 evidence check1 is new | at: +0 min | command: look | commit_sha: candN | exit_code: 0 | kind: check | pass: true | row_id: 1 | unknown: false
-job | approved_by: kim >  | approved_sha: headN >  | gate: model > human | idle: idle >  | looked_sha: looked > headN | reason: old reason > They prove little. | updated_at: -60 min > +0 min
+job | approved_by: kim >  | approved_sha: headN >  | gate: model > human | idle: idle >  | looked: [] > [They prove little.] | looked_sha: looked > headN | reason: old reason > They prove little. | updated_at: -60 min > +0 min
 events attempt-ok: attempt-ok, >, worker of an attempt: check:
 
 ## a check fails

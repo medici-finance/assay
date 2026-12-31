@@ -42,6 +42,14 @@ func prepareFlipApproval(root string, options childOptions) (childOptions, error
 	if err != nil || !deskkit.IsAllowedRepo(repo) {
 		return options, deskkit.Refused("flip approval repository is not authorized")
 	}
+	// The mint sees the roster but not the origin: unless the roster names GitLab, it returns
+	// the GitHub credential, which the child uses on github.com only.
+	owner, name, _ := strings.Cut(repo, "/")
+	forge, _ := deskkit.ForgeKindForRepoRemote(deskkit.ForgeRepo{Owner: owner, Name: name}, "")
+	if host, err := deskkit.HostOfRemote(origin); forge.Kind != deskkit.ForgeGitLab && (err != nil || host != "github.com") {
+		return options, deskkit.Refused("flip approval requires an origin on github.com for a repository that the " +
+			"roster does not map to GitLab: set it to https://github.com/<owner>/<repo>.git (an SSH host alias is not resolved)")
+	}
 	credential, err := mintTokenFn(repo)
 	if err != nil {
 		return options, err

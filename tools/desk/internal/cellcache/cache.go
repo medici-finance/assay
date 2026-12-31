@@ -82,6 +82,9 @@ type Report struct {
 	// recorded measurement cannot be leaned on: aged, unstamped, future-dated
 	// or missing. A stale refusal is also reclaimable. It is not serialized.
 	stale bool
+	// overtaken marks a refusal of the pre-check whose reason is a top-level
+	// change since the recorded measurement. It is not serialized.
+	overtaken bool
 }
 
 // Stale reports whether this bounded launch refusal is only that the recorded
@@ -220,6 +223,14 @@ func (m *manager) close() {
 		m.lock.Release()
 	}
 	m.r.Close()
+}
+
+// dropCustody lets the lock go; takeCustody takes it again.
+func (m *manager) dropCustody() {
+	if m.lock != nil {
+		_ = m.lock.Release()
+		m.lock = nil
+	}
 }
 
 func (m *manager) takeCustody() error {
@@ -371,7 +382,7 @@ func (m *manager) check(dry bool) Report {
 func (m *manager) checkMode(dry, wipe bool) Report {
 	r := Report{Schema: schema, Policy: m.p, Filesystem: filesystemName(m.dev), DryRun: dry, Outcome: "checked-clean", Wipe: wipe}
 	if m.scanLimit == 0 {
-		limit, err := deskkit.MaintenanceEntryLimit()
+		limit, err := entryLimit()
 		if err != nil {
 			r.Outcome = "could-not-check"
 			r.Reason = err.Error()
@@ -381,10 +392,21 @@ func (m *manager) checkMode(dry, wipe bool) Report {
 		m.scanLimit = limit
 		defer func() { m.scanLimit = 0 }()
 	}
+	// Leftover build work directories go first, because the sweep gives up
+	// custody and every decision below needs it unbroken from measure's return.
+	// They are outside the byte budget. Stale records go before them, so that a
+	// released consumer holds nothing; an unreadable one fails the pass below.
+	// The sweep goes by the policy as it was read under this same lock; one that a
+	// launch records while the sweep runs is applied below, and by the next sweep.
+	live, stale, recordsErr := m.liveRecords(dry)
+	r.Tmp = m.sweepTmp(time.Now(), dry, wipe && recordsErr == nil && len(live) == 0, stale...)
+	if dry {
+		stale = nil // still there: the probe below reports it
+	}
 	r.Before, r.Failures = m.measure()
 	if m.lock == nil {
 		r.Outcome = "could-not-check"
-		r.Reason = "cache custody unavailable after inventory"
+		r.Reason = m.partial("cache custody unavailable after inventory", r)
 		return r
 	}
 	if m.refreshPolicy {
@@ -406,12 +428,10 @@ func (m *manager) checkMode(dry, wipe bool) Report {
 	}
 	var err error
 	r.SkippedActive, r.SweptStale, err = m.liveRecords(dry)
+	r.SweptStale = append(stale, r.SweptStale...)
 	if err != nil {
 		r.Failures = append(r.Failures, "active custody: "+err.Error())
 	}
-	// Leftover build work directories, under the same custody; outside the
-	// byte budget, so the sweep never changes the measurement below.
-	r.Tmp = m.sweepTmp(time.Now(), dry)
 	removed := false
 	// acted is set the moment any trim or removal is attempted, even one that
 	// fails part way: a partial removal changes what a second measurement sees.
@@ -523,7 +543,7 @@ func (m *manager) checkMode(dry, wipe bool) Report {
 	// cache until a second, identical measurement replaces the record.
 	if len(r.Failures) > 0 {
 		r.Outcome = "could-not-check"
-		r.Reason = "partial cache measurement or cleanup; inspect failures"
+		r.Reason = m.partial("partial cache measurement or cleanup", r)
 	} else if pressure(r.After, m.p) {
 		r.Outcome = "storage-deferred"
 		r.Reason = fmt.Sprintf("cache uses %d logical bytes (budget %d); filesystem has %d available bytes (floor %d); active consumers %d", *r.After.LogicalBytes, m.p.Budget, *r.After.AvailableBytes, m.p.Floor, len(r.SkippedActive))
@@ -624,7 +644,7 @@ func (m *manager) trimBuild(now time.Time, est, target int64, aged bool) trimRes
 				continue
 			}
 			if len(cands) >= m.inventoryLimit() {
-				return trimResult{err: deskkit.ErrScanLimit}
+				return trimResult{err: fmt.Errorf("%w: more than %d entries", deskkit.ErrScanLimit, m.inventoryLimit())}
 			}
 			cands = append(cands, trimCandidate{path: sub + "/" + name, mtime: fi.ModTime()})
 		}
@@ -693,14 +713,19 @@ func highWater(v Measurement, p Policy) bool {
 // margin precheck refuses on), or zero when it does not, when free space or
 // size is unknown, or when the configured floor makes the margin unsatisfiable.
 func (p Policy) marginShort(v Measurement) uint64 {
-	if v.LogicalBytes == nil || v.AvailableBytes == nil {
+	if v.LogicalBytes == nil {
 		return 0
 	}
+	return p.freeShort(v.AvailableBytes)
+}
+
+// freeShort is marginShort for free space alone, whatever is known of the size.
+func (p Policy) freeShort(free *uint64) uint64 {
 	need := p.freeNeed()
-	if need < p.Floor || *v.AvailableBytes >= need {
+	if free == nil || need < p.Floor || *free >= need {
 		return 0
 	}
-	return need - *v.AvailableBytes
+	return need - *free
 }
 
 // marginTarget is the logical size a trim must reach to take short bytes off
@@ -1503,5 +1528,5 @@ func (m *manager) inventoryLimit() int {
 	if m.scanLimit > 0 {
 		return m.scanLimit
 	}
-	return deskkit.MaintenanceEntries
+	return deskkit.MaintenanceEntriesMax
 }

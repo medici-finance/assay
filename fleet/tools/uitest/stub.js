@@ -13,7 +13,7 @@ function serve(sim, port = 0) {
       if (!url.startsWith('/api/')) {
         const f = path.join(UI, path.basename(url) || 'index.html'), type = {'.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html'}[path.extname(f)];
         if (!fs.existsSync(f)) return send(404, 'not found');
-        r.writeHead(200, {'Content-Type': type, 'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; frame-ancestors 'none'"});
+        r.writeHead(200, {'Content-Type': type, 'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'"});
         return r.end(fs.readFileSync(f));
       }
       if (sim.down) return send(503, 'temporary failure');

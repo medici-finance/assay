@@ -57,6 +57,9 @@ func (w *worker) checkout(ctx context.Context) error {
 	if s.Earlier != "" {
 		want = append(want, s.EarlierRef)
 	}
+	if s.SeenRef != "" {
+		want = append(want, s.SeenRef)
+	}
 	fetch := func(args ...string) error {
 		var last error
 		_ = w.retry(ctx, func() error {

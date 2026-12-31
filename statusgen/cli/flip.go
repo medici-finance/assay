@@ -150,7 +150,7 @@ func landed(t *tree.Tree, c *tree.Commit) string {
 func alsoChanged(t *tree.Tree, id fact.ID, known map[int]bool) []*tree.Commit {
 	code := map[*tree.Commit]bool{}
 	for c, at := range t.Git.Landing {
-		code[at] = code[at] || c.Code
+		code[at] = code[at] || c.Code || c == at && tree.Together(at, nil, true).Code()
 	}
 	var out []*tree.Commit
 	for _, m := range t.Git.Chain() {
@@ -167,7 +167,7 @@ func alsoChanged(t *tree.Tree, id fact.ID, known map[int]bool) []*tree.Commit {
 
 func (c *Call) inRun(t *tree.Tree, m *tree.Commit, runs []*fact.Event) string {
 	for _, r := range runs {
-		if _, err := c.git(t.Root, "merge-base", "--is-ancestor", m.Hash, r.Commit); err != nil {
+		if c.within(t.Root, m.Hash, r.Commit) != nil {
 			return "NOT shown to be in the commit that was checked"
 		}
 	}

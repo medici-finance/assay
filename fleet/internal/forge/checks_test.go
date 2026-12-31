@@ -93,7 +93,7 @@ func TestRequiredChecks(t *testing.T) {
 		{"many runs", many, "missing (not started)", ""},
 		{"many statuses", manyStates, "missing (not started)", ""},
 		{"many rules", manyRules, "test (not started)", ""},
-		{"rules that nothing here can read", fakes.Checks{Rules: []string{"workflows", "code_scanning", "workflows"}}, "the rule workflows (the fleet cannot tell whether it is met), the rule code_scanning (the fleet cannot tell whether it is met)", ""},
+		{"rules that nothing here can read", fakes.Checks{Rules: []string{"workflows", "code_scanning", "workflows", "required_deployments"}}, "the rule workflows (the fleet cannot tell whether it is met), the rule code_scanning (the fleet cannot tell whether it is met), the rule required_deployments (the fleet cannot tell whether it is met)", ""},
 	} {
 		b.fake.SetChecks(repo, c.is)
 		got, err := b.forge.Required(t.Context(), repo, "main", commitA, 1)
@@ -193,6 +193,76 @@ func TestRequiredChecksThatCannotBeRead(t *testing.T) {
 	at := time.Now()
 	if _, err := s.forge().Required(t.Context(), repo, "main", commitA, 1); err == nil || time.Since(at) > 20*time.Second {
 		t.Errorf("an endless list: %v", err)
+	}
+}
+
+// Check runs of one name and App: the newest counts, and beside it those of other workflows.
+func TestRunsOfOneName(t *testing.T) {
+	type one struct {
+		id, suite, flow int // flow 0: a suite that is not of GitHub Actions
+		end             string
+		name            string // "" is test
+	}
+	const no, yes = "failure", "success"
+	for _, c := range []struct {
+		what          string
+		runs          []one
+		flows         int // how the list of workflow runs is answered; 0 is that nobody may ask
+		waits, failed string
+	}{
+		{"two workflows, the older failed", []one{{1, 10, 1, no, ""}, {2, 11, 2, yes, ""}}, 200, "", "test: failure, https://ci.invalid/1"},
+		{"two workflows, the older is running", []one{{1, 10, 1, "", ""}, {2, 11, 2, yes, ""}}, 200, "test", ""},
+		{"two workflows, the older was cancelled", []one{{1, 10, 1, "cancelled", ""}, {2, 11, 2, yes, ""}}, 200, "test (cancelled)", ""},
+		{"two workflows, both passed", []one{{1, 10, 1, yes, ""}, {2, 11, 2, yes, ""}}, 0, "", ""},
+		{"two workflows, the newer failed", []one{{1, 10, 1, yes, ""}, {2, 11, 2, no, ""}}, 0, "", "test: failure, https://ci.invalid/2"},
+		{"one workflow, started again by an event", []one{{1, 10, 1, no, ""}, {2, 11, 1, yes, ""}}, 200, "", ""},
+		{"one workflow, cancelled and started again", []one{{1, 10, 1, "cancelled", ""}, {2, 11, 1, yes, ""}}, 200, "", ""},
+		{"one workflow, run again by hand", []one{{1, 10, 1, no, ""}, {2, 10, 1, yes, ""}}, 0, "", ""},
+		{"one workflow started again, then another", []one{{1, 10, 1, no, ""}, {2, 11, 1, yes, ""}, {3, 12, 2, yes, ""}}, 200, "", ""},
+		{"started again and failed, then another", []one{{1, 10, 1, yes, ""}, {2, 11, 1, no, ""}, {3, 12, 2, yes, ""}}, 200, "", "test: failure, https://ci.invalid/2"},
+		{"suites of no workflow", []one{{1, 10, 0, no, ""}, {2, 11, 0, yes, ""}}, 200, "", "test: failure, https://ci.invalid/1"},
+		{"which workflow may not be asked", []one{{1, 10, 1, no, ""}, {2, 11, 1, yes, ""}}, 403, "test (an older run has not passed; to see whether it still counts the App needs Actions: Read-only)", ""},
+		{"a job that nobody requires", []one{{1, 10, 1, no, "lint"}, {2, 11, 2, yes, "lint"}, {3, 12, 1, yes, ""}}, 0, "", ""},
+	} {
+		s := newSays(t, func(r *http.Request) (int, string) {
+			var runs, flows []map[string]any
+			for _, o := range c.runs {
+				name, status := o.name, "completed"
+				if name == "" {
+					name = "test"
+				}
+				if o.end == "" {
+					status = "in_progress"
+				}
+				runs = append(runs, map[string]any{"id": o.id, "name": name, "head_sha": commitA, "status": status, "conclusion": o.end, "html_url": fmt.Sprintf("https://ci.invalid/%d", o.id),
+					"app": map[string]any{"id": 5}, "check_suite": map[string]any{"id": o.suite}})
+				if o.flow != 0 {
+					flows = append(flows, map[string]any{"check_suite_id": o.suite, "workflow_id": o.flow})
+				}
+			}
+			answer := func(v any) (int, string) { b, _ := json.Marshal(v); return 200, string(b) }
+			switch {
+			case strings.HasSuffix(r.URL.Path, "/rules/branches/main"):
+				return 200, `[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"test"}]}}]`
+			case strings.HasSuffix(r.URL.Path, "/check-runs"):
+				return answer(map[string]any{"total_count": len(runs), "check_runs": runs})
+			case strings.HasSuffix(r.URL.Path, "/statuses"):
+				return 200, `[]`
+			case strings.HasSuffix(r.URL.Path, "/actions/runs"):
+				if c.flows == 0 || r.URL.Query().Get("head_sha") != commitA {
+					t.Errorf("%s: asked for %s", c.what, r.URL)
+				}
+				if c.flows != 200 {
+					return c.flows, `{}`
+				}
+				return answer(map[string]any{"workflow_runs": append([]map[string]any{}, flows...)})
+			}
+			return 200, `{"protected":false}`
+		})
+		got, err := s.forge().Required(t.Context(), repo, "main", commitA, 1)
+		if err != nil || strings.Join(got.Waits, ", ") != c.waits || strings.Join(got.Failed, ", ") != c.failed {
+			t.Errorf("%s: waits %q, failed %q, %v", c.what, got.Waits, got.Failed, err)
+		}
 	}
 }
 

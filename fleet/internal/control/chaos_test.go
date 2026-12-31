@@ -58,6 +58,12 @@ func testDB(t *testing.T) *store.DB {
 	return db
 }
 
+// Whoever runs the tests may have settings of their own for git, such as one that signs each commit. A worker's commit is never signed.
+func init() {
+	_ = os.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	_ = os.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+}
+
 func git(t *testing.T, dir string, args ...string) string {
 	t.Helper()
 	cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@localhost"}, args...)...)
@@ -362,7 +368,7 @@ func simWorker(t *testing.T, scratch string, noTool bool) func(context.Context, 
 		r := api.Result{Outcome: "ok", Subject: s.Subject}
 		m := string(c.Mirror)
 		run := func(dir string, args ...string) (string, error) {
-			out, err := exec.CommandContext(ctx, "git", append([]string{"-C", dir, "-c", "user.name=w", "-c", "user.email=w@localhost"}, args...)...).Output()
+			out, err := exec.CommandContext(ctx, "git", append([]string{"-C", dir, "-c", "user.name=Assay fleet", "-c", "user.email=fleet@localhost"}, args...)...).Output()
 			return strings.TrimSpace(string(out)), err
 		}
 		file := "f/" + s.Title + ".txt"
@@ -393,7 +399,7 @@ func simWorker(t *testing.T, scratch string, noTool bool) func(context.Context, 
 					return err
 				}
 			}
-			for _, a := range [][]string{{"add", "."}, {"commit", "-qm", s.Title}, {"branch", "result"}, {"bundle", "create", "-q", "b", s.Base + "..result"}} {
+			for _, a := range [][]string{{"add", "."}, {"commit", "-qm", s.Title + "\n\nFleet-Job: " + s.Key}, {"branch", "result"}, {"bundle", "create", "-q", "b", s.Base + "..result"}} {
 				if _, err := run(dir, a...); err != nil {
 					return err
 				}
@@ -471,6 +477,7 @@ func newRig(t *testing.T) *rig {
 	git(t, seed, "commit", "-qm", "seed")
 	git(t, seed, "push", "-q", bare, "main")
 	r.forge = &localForge{dir: bare, prs: map[string]int{}}
+	r.reviewer = &Identity{Login: "reviewer", Forge: identity{r.forge, "reviewer"}} // without one nothing lands but by a person
 	r.pods = &simPods{t: t, pods: map[string]*simPod{}}
 	r.pods.work = func(ctx context.Context, c *Controller, token string) error {
 		return simWorker(t, r.dir, r.noTool)(ctx, c, token)
@@ -496,7 +503,7 @@ func (r *rig) still(t *testing.T) *Controller {
 	c := New(Deps{DB: r.db, Pods: r.pods, Forge: r.forge, Mirror: m, Reviewer: r.reviewer, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Cfg: Config{Repo: "o/r", Claim: r.claim, DataClass: "fake", AttemptSecret: []byte("s"), Lease: 3 * time.Second, BuildLimit: time.Hour, CheckLimit: time.Hour, StartLimit: time.Minute,
 			MaxLosses: 1000, TrainDepth: 8, ForgeParallel: 4, Principal: "kim", Protected: func([]string, string) string { return "" },
-			NotLow: func(string, []string) string { return "" },
+			NotLow: func(string, []string, []string) string { return "" },
 			Scope: func(text string, changed, existing []string) string {
 				if text == "narrow" {
 					return fmt.Sprint("not named: ", changed, existing)

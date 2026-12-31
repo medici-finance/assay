@@ -256,8 +256,8 @@ func (c *Cell) openCommsSurface(surface *commsSurface) error {
 	label := surface.Label
 	switch cockpit {
 	case "tmux":
-		args := []string{"new-window", "-P", "-F", "#{window_id}", "-t", c.Session, "-n", label, "-c", c.Dir, cmd}
-		if exec.Command("tmux", "has-session", "-t", c.Session).Run() != nil {
+		args := []string{"new-window", "-P", "-F", "#{window_id}", "-t", tmuxTarget(c.Session), "-n", label, "-c", c.Dir, cmd}
+		if exec.Command("tmux", "has-session", "-t", tmuxTarget(c.Session)).Run() != nil {
 			args = []string{"new-session", "-d", "-P", "-F", "#{window_id}", "-s", c.Session, "-n", label, "-c", c.Dir, cmd}
 		}
 		out, err := exec.Command("tmux", args...).Output()

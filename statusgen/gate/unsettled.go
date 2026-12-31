@@ -247,7 +247,10 @@ func (s *subject) readByAnother() []Reason {
 	s.agentsRead = !s.flags.guarded() && len(s.uncompared) == 0 &&
 		(!slices.ContainsFunc(s.unsettled, func(u Unsettled) bool { return u.Brought }) ||
 			!slices.ContainsFunc(s.work(), func(m merge) bool {
-				return m.there == nil && (!m.sure || slices.ContainsFunc(m.authors, func(a fact.Actor) bool { return !exempt(a) }))
+				other := func(m merge) bool {
+					return !m.sure || slices.ContainsFunc(m.authors, func(a fact.Actor) bool { return !exempt(a) })
+				}
+				return m.there == nil && (other(m) || other(m.withButton()))
 			}))
 	byPerson := s.checksApproved(nil, nil, false)
 	if byPerson == nil || !s.agentsRead {
@@ -278,15 +281,15 @@ func (s *subject) readEditors() (changers []fact.Actor, by []*tree.Commit, err e
 	}
 	k := len(by)
 	for _, c := range s.commitsHere() {
-		if slices.Contains(c.Files, s.b.Path) || slices.ContainsFunc(c.Files, needs.RunsScript) {
-			by = append(by, c)
+		if c.Touches(s.isPage) || c.Touches(needs.RunsScript) {
+			by = append(by, c.Commit)
 		}
 	}
 	if len(by) == k && last != ChecksDigest(s.b.Checks) {
 		return nil, nil, errors.New("no commit made the checks what they are")
 	}
 	for _, c := range by {
-		who, whole := s.hands(c.Hash, map[string]bool{}) // of a squash, whoever wrote its parts
+		who, whole := s.hands(c.Hash, map[string]bool{}, everyAuthor) // of a squash, whoever wrote its parts
 		if !whole {
 			return nil, nil, errors.New("the forge does not say who made commit " + short(c.Hash))
 		}
@@ -336,7 +339,7 @@ func (s *subject) another(reader string) bool {
 		hands = append(hands, who...)
 	}
 	for _, m := range s.work() {
-		hands = append(hands, m.authors...)
+		hands = append(hands, m.withButton().authors...)
 	}
 	words := strings.FieldsFunc(reader, func(r rune) bool {
 		return r != '-' && r != '_' && r != '.' && !unicode.IsLetter(r) && !unicode.IsDigit(r)
@@ -352,7 +355,7 @@ func (s *subject) reviewedConversion() bool {
 	m := s.mergeAt(s.t.Landed().Converted)
 	pr, r, _ := s.reviewOf(m)
 	changers, _, err := s.checkEditors()
-	return r != nil && !r.At.After(pr.MergedAt) && err == nil && m.by(r.Author) == fact.Fail &&
+	return r != nil && !r.At.After(pr.MergedAt) && err == nil && m.by(r.Author, false) == fact.Fail &&
 		!slices.ContainsFunc(changers, func(a fact.Actor) bool { return a.UID == 0 || a.Same(r.Author) != fact.Fail })
 }
 

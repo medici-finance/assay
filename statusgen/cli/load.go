@@ -165,6 +165,7 @@ func (c *Call) tree(root string, w want) (*tree.Tree, error) {
 	slices.Sort(need.PRs)
 	need.Issues, need.PRs = slices.Compact(need.Issues), slices.Compact(need.PRs)
 	t.Forge = forge.Load(c.Ctx, need)
+	c.nameless(t)
 	if c.Workflow {
 		c.note("%s", t.Forge.Used)
 	}
@@ -176,6 +177,61 @@ func (c *Call) tree(root string, w want) (*tree.Tree, error) {
 		t.Base.Forge = t.Forge
 	}
 	return t, nil
+}
+
+// nameless looks at the commits of squashed pull requests that name no account: the gate asks which of them
+// are merges that wrote nothing. The default branch does not hold them, so where the forge is read they are
+// fetched, once: git keeps what it has, and no branch or tag moves. Without them their writers stay unknown.
+func (c *Call) nameless(t *tree.Tree) {
+	var want []string
+	for _, s := range t.Forge.Commits {
+		parts, read := s.Parts.All()
+		for _, p := range parts {
+			if read && p.Author.UID == 0 {
+				want = append(want, p.SHA)
+			}
+		}
+	}
+	slices.Sort(want)
+	if want = slices.Compact(want); len(want) == 0 || t.Git == nil || t.Git.Shallow {
+		return
+	}
+	defer t.Remake(want)
+	if c.Snapshot != "" {
+		return
+	}
+	lacks, err := t.Lacks(c.Ctx, want)
+	if err == nil && len(lacks) > 0 {
+		err = c.fetchParts(t.Root, lacks, readTimeout)
+	}
+	if err != nil {
+		c.note("some commits of squashed pull requests could not be fetched, so who wrote them stays unknown: %v", err)
+	}
+}
+
+// fetchParts fetches these commits, together if that works. A server refuses all of them for one that it no
+// longer has, so then each is asked for alone. The limit is for all of it.
+func (c *Call) fetchParts(root string, commits []string, limit time.Duration) error {
+	return child.Within(c.Ctx, limit, "git fetch", func(ctx context.Context) error {
+		in := *c
+		in.Ctx = ctx
+		get := func(which ...string) error {
+			return in.fetch(root, append([]string{"--no-auto-maintenance", "--no-tags", "--no-write-fetch-head", "--no-recurse-submodules", "origin"}, which...)...)
+		}
+		err := get(commits...)
+		if err == nil || len(commits) == 1 {
+			return err
+		}
+		err = nil
+		for _, h := range commits {
+			if bad := get(h); ctx.Err() != nil {
+				return ctx.Err()
+			} else if bad != nil {
+				err = cmp.Or(err, bad)
+			}
+		}
+		return err
+	})
 }
 
 // options hands the rules what this call says about them.
@@ -256,6 +312,17 @@ func (c *Call) git(root string, args ...string) (string, error) {
 	return c.output("", "git", args[0], func(ctx context.Context) *exec.Cmd { return tree.GitCmd(ctx, root, args...) })
 }
 
+// commitAt is the commit that a name stands for.
+func (c *Call) commitAt(root, name string) (string, error) {
+	at, err := c.git(root, "rev-parse", "--verify", "--end-of-options", name+"^{commit}")
+	return strings.TrimSpace(at), err
+}
+
+func (c *Call) fetch(root string, what ...string) error {
+	_, err := c.git(root, append([]string{"fetch", "--quiet"}, what...)...)
+	return err
+}
+
 // gitPaths asks git where n of its files are. An old git repeats an option that it doesn't know, so
 // anything but n absolute paths is no answer.
 func (c *Call) gitPaths(root string, n int, args ...string) ([]string, error) {
@@ -311,7 +378,7 @@ func (c *Call) base(root string) string {
 	if c.Base != "" {
 		return c.Base
 	}
-	if _, err := c.git(root, "rev-parse", "--verify", "--quiet", trunk+"^{commit}"); err != nil {
+	if _, err := c.commitAt(root, trunk); err != nil {
 		return ""
 	}
 	return trunk

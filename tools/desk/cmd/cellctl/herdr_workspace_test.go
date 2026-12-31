@@ -78,7 +78,7 @@ func TestHerdrOneWorkspacePerCell(t *testing.T) {
 		t.Fatal("comms wrong workspace")
 	}
 	calls, _ := os.ReadFile(filepath.Join(dir, "calls"))
-	if !strings.Contains(string(calls), "attach -t 'one-cell'") || strings.Contains(string(calls), "claude") {
+	if !strings.Contains(string(calls), "attach -t '=one-cell:'") || strings.Contains(string(calls), "claude") {
 		t.Fatal("Herdr must attach to the private session, never start another harness", string(calls))
 	}
 	if strings.Count(string(calls), "workspace create ") != 2 || !strings.Contains(string(calls), "tab create --workspace two --label two-comms-fixture") || !strings.Contains(string(calls), "tab create --workspace one --label one-worker") {

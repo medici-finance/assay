@@ -16,15 +16,13 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/medici-finance/assay/fleet/internal/api"
+	"github.com/medici-finance/assay/fleet/internal/testprog"
 )
 
 // address makes an empty database and returns where it is; at replaces the server's address in it.
 func address(t *testing.T) (dsn func(at string) string, server string) {
 	t.Helper()
-	admin := os.Getenv("FLEET_TEST_DSN")
-	if admin == "" {
-		t.Skip("FLEET_TEST_DSN is not set: these tests need a disposable PostgreSQL")
-	}
+	admin := testprog.Database(t)
 	conn, err := pgx.Connect(t.Context(), admin)
 	if err != nil {
 		t.Fatal(err)

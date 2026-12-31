@@ -8,16 +8,6 @@
    "why": "a delivery or an ordered commit from elsewhere says nothing about this repository",
    "owner": "statusgen/cli"
   },
-  "cli-decide-method": {
-   "operation": "resolve the commit to judge on",
-   "why": "the caller names an exact commit, and nothing else will do",
-   "owner": "statusgen/cli"
-  },
-  "cli-flip-method": {
-   "operation": "see whether the run stands for what was merged",
-   "why": "a run on another line of history proves nothing here",
-   "owner": "statusgen/cli"
-  },
   "cli-intake-method": {
    "operation": "see where this checkout pushes",
    "why": "the scan may only write in a worktree of its own",
@@ -41,11 +31,6 @@
   "cli-plans-method": {
    "operation": "fetch, and date what was read",
    "why": "a view of an old main would plan work that is done already",
-   "owner": "statusgen/cli"
-  },
-  "cli-run-method": {
-   "operation": "resolve the commits of a run",
-   "why": "a record is only written for a commit that belongs to the branch",
    "owner": "statusgen/cli"
   },
   "internal-gitlaunch-main-baselinegit": {
@@ -213,16 +198,6 @@
    "why": "the operator names the program on the command line; it is not git",
    "owner": "statusgen/cli"
   },
-  "cli-run-run": {
-   "operation": "read where the main branch is",
-   "why": "a pass counts only for a commit that has landed",
-   "owner": "statusgen/cli"
-  },
-  "cli-run-runx": {
-   "operation": "see whether the commit that ran has landed",
-   "why": "a pass counts only for a commit that has landed",
-   "owner": "statusgen/cli"
-  },
   "runner-base-methodx": {
    "operation": "list what the judged commit holds, with modes",
    "why": "a script must be a plain file there, not a link",
@@ -288,6 +263,16 @@
    "why": "only records and generated tables may go straight to main",
    "owner": "statusgen/cli"
   },
+  "cli-load-commitat": {
+   "operation": "resolve a name to its commit",
+   "why": "what is judged, checked or compared with is one commit, however it was named",
+   "owner": "statusgen/cli"
+  },
+  "cli-load-fetch": {
+   "operation": "fetch from the origin",
+   "why": "a view of an old main would plan work that is done already, and the commits of a squashed pull request are not on main",
+   "owner": "statusgen/cli"
+  },
   "convert-withdrawn-open": {
    "operation": "read many old pages in one go",
    "why": "one process answers for all of them",
@@ -312,6 +297,36 @@
    "operation": "read what the outcome log has lost",
    "why": "a fail that was dropped from the log is still a fail",
    "owner": "statusgen/tree"
+  },
+  "tree-remade-method": {
+   "operation": "see which commits are not here",
+   "why": "only those are fetched",
+   "owner": "statusgen/tree"
+  },
+  "tree-remade-objectsin": {
+   "operation": "find where the repository keeps its objects",
+   "why": "a merge is made again beside the repository, which is only read",
+   "owner": "statusgen/tree"
+  },
+  "tree-remade-plaingit": {
+   "operation": "run git in a new, empty repository beside this one",
+   "why": "nothing that a repository or its user set may change how a merge is made again",
+   "owner": "statusgen/tree"
+  },
+  "tree-remade-remade": {
+   "operation": "make a merge again of its sides",
+   "why": "a merge counts as nobody's work only if git makes the same of it",
+   "owner": "statusgen/tree"
+  },
+  "tree-remade-plain": {
+   "operation": "find where the two sides of a merge parted",
+   "why": "a merge that rests on a guess about names is not one that wrote nothing",
+   "owner": "statusgen/tree"
+  },
+  "tree-remade-difftrees": {
+   "operation": "compare trees file by file",
+   "why": "the files that a merge wrote itself are work of whoever made it",
+   "owner": "statusgen/tree"
   }
  },
  "sites": [
@@ -320,18 +335,6 @@
    "expression": "c.git(root, \"merge-base\", \"--is-ancestor\", commit, ref)",
    "disposition": "retained",
    "reason": "cli-consumers-method"
-  },
-  {
-   "key": "cli/decide.go::method.judge::seam#1",
-   "expression": "c.git(c.Roots[0], \"rev-parse\", \"--verify\", \"--end-of-options\", c.Onto+\"^{commit}\")",
-   "disposition": "retained",
-   "reason": "cli-decide-method"
-  },
-  {
-   "key": "cli/flip.go::method.inRun::seam#1",
-   "expression": "c.git(t.Root, \"merge-base\", \"--is-ancestor\", m.Hash, r.Commit)",
-   "disposition": "retained",
-   "reason": "cli-flip-method"
   },
   {
    "key": "cli/intake.go::method.publish::seam#1",
@@ -352,10 +355,16 @@
    "reason": "cli-load-method"
   },
   {
-   "key": "cli/load.go::method.base::seam#1",
-   "expression": "c.git(root, \"rev-parse\", \"--verify\", \"--quiet\", trunk+\"^{commit}\")",
+   "key": "cli/load.go::method.commitAt::seam#1",
+   "expression": "c.git(root, \"rev-parse\", \"--verify\", \"--end-of-options\", name+\"^{commit}\")",
    "disposition": "retained",
-   "reason": "cli-load-method"
+   "reason": "cli-load-commitat"
+  },
+  {
+   "key": "cli/load.go::method.fetch::seam#1",
+   "expression": "c.git(root, append([]string{\"fetch\", \"--quiet\"}, what...)...)",
+   "disposition": "retained",
+   "reason": "cli-load-fetch"
   },
   {
    "key": "cli/load.go::method.git::seam#1",
@@ -376,19 +385,7 @@
    "reason": "cli-load-method"
   },
   {
-   "key": "cli/plans.go::mergeCheck::seam#1",
-   "expression": "c.git(root, \"fetch\", \"--quiet\", \"origin\")",
-   "disposition": "retained",
-   "reason": "cli-plans-method"
-  },
-  {
    "key": "cli/plans.go::newBrief::seam#1",
-   "expression": "c.git(t.Root, \"fetch\", \"--quiet\", \"origin\", \"main\")",
-   "disposition": "retained",
-   "reason": "cli-plans-method"
-  },
-  {
-   "key": "cli/plans.go::newBrief::seam#2",
    "expression": "c.git(t.Root, \"show\", \"-s\", \"--format=%cs @ %h\", trunk)",
    "disposition": "retained",
    "reason": "cli-plans-method"
@@ -404,30 +401,6 @@
    "expression": "exec.CommandContext(ctx, path, verb)",
    "disposition": "retained",
    "reason": "cli-pod-method"
-  },
-  {
-   "key": "cli/run.go::run::seam#1",
-   "expression": "c.git(t.Root, \"rev-parse\", cmp.Or(c.Rev, \"HEAD\")+\"^{commit}\")",
-   "disposition": "retained",
-   "reason": "cli-run-method"
-  },
-  {
-   "key": "cli/run.go::run::seam#2",
-   "expression": "c.git(t.Root, \"merge-base\", \"--is-ancestor\", req.Delivery+\"^1\", req.Commit)",
-   "disposition": "retained",
-   "reason": "cli-run-method"
-  },
-  {
-   "key": "cli/run.go::run::seam#3",
-   "expression": "c.git(t.Root, \"rev-parse\", \"--quiet\", \"--verify\", trunk)",
-   "disposition": "retained",
-   "reason": "cli-run-run"
-  },
-  {
-   "key": "cli/run.go::run::seam#4",
-   "expression": "c.git(t.Root, \"merge-base\", \"--is-ancestor\", req.Commit, strings.TrimSpace(at))",
-   "disposition": "retained",
-   "reason": "cli-run-runx"
   },
   {
    "key": "convert/withdrawn.go::open::seam#1",
@@ -788,6 +761,48 @@
    "expression": "git(ctx, root, \"rev-list\", m.Head+\"..\"+m.Base)",
    "disposition": "retained",
    "reason": "tree-proposed-merge"
+  },
+  {
+   "key": "tree/remade.go::diffTrees::seam#1",
+   "expression": "plainGit(ctx, at, strings.NewReader(ask), append([]string{\"diff-tree\", \"--stdin\", \"--always\", \"-r\", \"--raw\", \"--no-abbrev\", \"--no-renames\", \"--no-ext-diff\", \"--ignore-submodules=none\"}, args...)...)",
+   "disposition": "retained",
+   "reason": "tree-remade-difftrees"
+  },
+  {
+   "key": "tree/remade.go::mergeTree::seam#1",
+   "expression": "plainGit(ctx, at, nil, append(how, sides...)...)",
+   "disposition": "retained",
+   "reason": "tree-remade-remade"
+  },
+  {
+   "key": "tree/remade.go::method.Lacks::seam#1",
+   "expression": "plainGit(ctx, at, strings.NewReader(strings.Join(commits, \"\\n\")+\"\\n\"), \"cat-file\", \"--batch-check\")",
+   "disposition": "retained",
+   "reason": "tree-remade-method"
+  },
+  {
+   "key": "tree/remade.go::objectsIn::seam#1",
+   "expression": "git(ctx, root, \"rev-parse\", \"--show-prefix\", \"--git-path\", \"objects\")",
+   "disposition": "retained",
+   "reason": "tree-remade-objectsin"
+  },
+  {
+   "key": "tree/remade.go::plain::seam#1",
+   "expression": "plainGit(ctx, at, nil, \"merge-base\", \"--all\", parents[0], parents[1])",
+   "disposition": "retained",
+   "reason": "tree-remade-plain"
+  },
+  {
+   "key": "tree/remade.go::plainGit::seam#1",
+   "expression": "GitCmd(ctx, at, append([]string{\"-c\", \"core.attributesFile=\" + os.DevNull, \"-c\", \"core.commitGraph=false\", \"-c\", \"merge.renames=false\", \"-c\", \"merge.directoryRenames=false\"}, args...)...)",
+   "disposition": "retained",
+   "reason": "tree-remade-plaingit"
+  },
+  {
+   "key": "tree/remade.go::remade::seam#1",
+   "expression": "plainGit(ctx, at, nil, \"cat-file\", \"commit\", merge)",
+   "disposition": "retained",
+   "reason": "tree-remade-remade"
   },
   {
    "key": "tree/source.go::GitCmd::direct#1",

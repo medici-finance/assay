@@ -42,11 +42,26 @@ var errBusy = errors.New("controller is busy")
 type limits struct {
 	mem, disk, git, spend          *semaphore.Weighted
 	uploads, calls, reads, tunnels *gate
+	beats, models, own, asks       *gate // see of
 }
 
 func newLimits() *limits {
 	return &limits{mem: semaphore.NewWeighted(memBudget), disk: semaphore.NewWeighted(diskBudget), git: semaphore.NewWeighted(gitProcs), spend: semaphore.NewWeighted(1),
-		uploads: newGate(1), calls: newGate(2), reads: newGate(2), tunnels: newGate(tunnels)}
+		uploads: newGate(1), calls: newGate(2), reads: newGate(2), tunnels: newGate(tunnels),
+		beats: newGate(4), models: newGate(6), own: newGate(6), asks: newGate(4)}
+}
+
+// of is the gate that a request of an attempt passes before anything is done for it. Together they let one attempt have fewer requests at a
+// time than the database has connections (store.Open). They are apart so that a heartbeat never waits for a slow upload or model call. asks is
+// for tunnels that are being opened.
+func (l *limits) of(rt route) *gate {
+	switch {
+	case rt.pattern == beatRoute:
+		return l.beats
+	case rt.caller == model:
+		return l.models
+	}
+	return l.own
 }
 
 // take waits for n units of sem and returns how to give them back.
