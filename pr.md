@@ -1,16 +1,26 @@
-Merge this only after #9795.
-
 ## What this changes
 
-104 checks in 47 delivered briefs get a new command or a new condition. Some could never pass although nothing is broken, some could pass although something is, and some wait for a tool, a page or a line that has moved. None asks for less than before. No brief changes its status.
+104 checks in 47 delivered briefs get a new command or a new condition. Some could never pass although nothing is broken, some could pass although something is, and some wait for a tool, a page or a line that has moved. No brief changes its status.
 
 - **desk-tools/61:** its check 3 no longer fits the time that a check gets. It is split into three (3, 3b and 3c), which together still run the whole list.
 - **desk-tools/25:** its check 15 ran two whole lists of planted faults and never asked whether they were caught. Now it runs the seven faults that its text names, and all seven have to be caught. A run over the whole lists takes hours.
-- **desk-supervision/01, /02 and /05:** checks 10, 9 and 7 pass, but they don't prove the briefs' `consumers:` entries. A run against the delivery disproves one entry in 01, one in 02 and two in 05. Their `unmatched` lines name them, and correcting them is left for a later pull request.
+- **desk-supervision/01, /02 and /05:** four entries in their `consumers:` lists named the wrong file or claimed an edit that nobody made. They are corrected. Checks 10, 9 and 7 now judge each list as it reads today, against the commit that delivered the brief. The plain command reads the list as it stood in that commit, so on `main` it would fail for these three briefs whatever the list says today.
 - **Time limits:** check 8 of desktools-v2/10 and check 14 of desktools-v2/12 may take 45 minutes instead of 10. They ask for the same as before.
+- **What some checks no longer show:** see the next section.
 - **After the merge** each changed check counts again only once it has passed in its new wording.
 
-The tables below name every changed check. The reason for each one is in the messages of the two commits, and in its record.
+The tables below name every changed check. The reason for each one is in the commit messages and in its record.
+
+## What some checks no longer show
+
+Some new commands set up something that the old ones did without. The text of quality/01's check says so now; none of the other texts asks for the part that is lost.
+
+- **apps-installer/01, checks 2 and 3:** they no longer show that `desktoken --version` works without a roster. The old commands gave it none. Since composability/01 a desk tool refuses to do anything without one, so the new commands write a roster with made-up names first.
+- **derived-board/02, checks 4 and 5:** they no longer show that `deskpr` refuses a body with a missing or doubled `Brief:` line where there is no roster and no role. It stops earlier there, for the reason above. The new commands write a roster with made-up names and name a role.
+- **desk-containers/04, check 5:** it no longer shows what the script says when the environment file is missing as well. The new command creates that file, so that only the key can be what is missing.
+- **build-less-brittle/10, check 7:** it no longer shows the case where `tools/desk` was copied alone. The module needs its neighbours now, so the new command copies the whole checkout and takes only `docs/contracts.md` away.
+- **quality/01, check 7:** it no longer shows that the program of today has the three empty modes, because later briefs filled them. It builds the program as this brief delivered it, with today's library versions.
+- **Programs built on the spot:** these checks used a program that was installed or that an earlier check had left behind, and they build it themselves now: apps-installer/01 (3), apps-installer/05 (3, 4), composability/00 (7), desk-supervision/01 (4, 5, 7), /03 (3 to 7) and /07 (5), and windows-port/11 (6). They no longer show anything about an installed copy.
 
 ## Who approves
 
@@ -43,10 +53,10 @@ A changed check of a delivered brief counts only when somebody else has read it 
 | derived-board/02 | 4, 5 | #80 | `approve derived-board/02 check-change 561554aa0a8632914148ff17486680b952135538` |
 | desk-containers/03 | 4 | #1025 | `approve desk-containers/03 check-change 5543fc0aca421b0f5045c25b5b142e92f475fc4e` |
 | desk-containers/04 | 4, 5 | #5152 | `approve desk-containers/04 check-change 9236a5d0d7c159b00c4a0eb180a4dd5da9369816` |
-| desk-supervision/01 | 4, 5, 7, 10 | #369 | `approve desk-supervision/01 check-change 266293acaecbe376b26e971e816c12a1d6b9bf1f` |
-| desk-supervision/02 | 3, 4, 5, 6, 8, 9 | #450 | `approve desk-supervision/02 check-change 988f56802cada3363e186494be34e88eb680e357` |
+| desk-supervision/01 | 4, 5, 7, 10 | #369 | `approve desk-supervision/01 check-change 9337830a59ea221090dfe74e1e116c5ec5e27077` |
+| desk-supervision/02 | 3, 4, 5, 6, 8, 9 | #450 | `approve desk-supervision/02 check-change 4e334d6ee22d576558130e0c5ea09ac8a67b6660` |
 | desk-supervision/03 | 3, 4, 5, 6, 7, 9 | #606 | `approve desk-supervision/03 check-change 0eee2913319963f598eb51731aee9d78a47123ed` |
-| desk-supervision/05 | 2, 3, 4, 7 | #368 | `approve desk-supervision/05 check-change da64711b5e02189539f2537555c689e0171fdaf7` |
+| desk-supervision/05 | 2, 3, 4, 7 | #368 | `approve desk-supervision/05 check-change b8e928c47b29e869bcd0bd64a48ca2ec5db5b5b1` |
 | desk-supervision/06 | 2, 3, 4, 5, 6, 8 | #366 | `approve desk-supervision/06 check-change ea7ee4b261d8a14fb19c84389741e00d755a0851` |
 | desk-supervision/07 | 3, 5, 8 | #448 | `approve desk-supervision/07 check-change 011d752efbb8413226a80a0d1adb38eff243a558` |
 | desk-supervision/16 | 5 | #1396 | `approve desk-supervision/16 check-change 9d2ebf5a88c74c71cecab6b3689a5cd14df877bd` |
@@ -79,21 +89,24 @@ A changed check of a delivered brief counts only when somebody else has read it 
 
 ## Claims and how you verified them
 
-- Claim: The changed checks pass, except two that couldn't run.
-  How you verified it: Ran each of the 104 once with `statusgen verifyrun`, built with #9795, and without a network: 102 pass. Ten of them were reworded late and ran on this branch. The other 94 ran on an earlier state of it that had #9795 in it; their commands and conditions are the same.
-- Not run: check 4 of desk-containers/03, because it needs containers, and check 2 of desktools-v2/16, because its test starts a sandbox and the machine couldn't make one.
-- Claim: No check asks for less than before.
-  How you verified it: Another agent, that didn't write the changes, compared each new command and condition with the old one and with the check's text. What a check leaves out of its text stands under `unmatched`.
+- Claim: The changed checks pass on `main` with this branch merged into it.
+  How you verified it: Merged the branch into `main` (10a59deeb) in a copy, and ran the checks there with `statusgen verifyrun` of that `main`, without a network. 98 of the 104 ran there, each one once: 97 pass. Check 2 of desktools-go-git/02 fails with the git 2.43 of that machine, because three tests that this change does not touch need a newer git. With git 2.56.1, which CI uses, the same command passes on the same copy.
+- Not run there: check 15 of desk-tools/25 and checks 3, 3b and 3c of desk-tools/61, because they take very long. They passed on an earlier state of this branch, with the same commands and conditions.
+- Not run at all: check 4 of desk-containers/03, because it needs containers, and check 2 of desktools-v2/16, because its test starts a sandbox and the machine couldn't make one.
+- Claim: Checks 10, 9 and 7 of desk-supervision/01, /02 and /05 notice a wrong entry.
+  How you verified it: Put the old entries back, and then an invented file name: each check failed both times. With a delivery commit that doesn't exist they end with 3, which counts as unknown.
+- Claim: What a new check no longer shows is named above, or stands under `unmatched`.
+  How you verified it: Another agent, that didn't write the changes, compared each new command and condition with the old one and with the check's text. For this text the commands of all 47 briefs were read again for anything they set up.
 - Claim: The lint finds nothing new.
-  How you verified it: `statusgen --lint` of v1.0.109, on this branch with the records and on `main`: no new problem. That run did not read the forge, so it says of each of the 47 briefs that its approval was not read.
-- Claim: With the 47 comments the lint passes.
-  How you verified it: Ran v1.0.109 on a copy of the branch against a saved copy of the forge with made-up comments: 47 problems without them, none with them.
+  How you verified it: Ran `statusgen --lint` of v1.0.112 on `main` (dd8f20f86) and on `main` with this branch and three trial records merged into it: it passes on both, and nothing is new except that it says of each of the 47 briefs that it did not read the approval, because that run did not read the forge.
+- Claim: With the four comments that are still missing the lint passes.
+  How you verified it: Ran the lint on the branch with trial records against a saved copy of the forge. With the 43 comments that are there it reports four missing approvals and no other problem. With made-up comments for these four it reports none.
 - Claim: No brief changes its status.
-  How you verified it: Compared `statusgen export` of `main` and of the branch with the records: every status and every delivery is the same.
+  How you verified it: Compared `statusgen export` of `main` and of `main` with this branch merged into it: every status and every delivery is the same.
 
 ## Automated assistance
 
-Yes. An agent in a session of the owner wrote the changes and this text, and pushed the two commits. The worker app added the records and opened this pull request. The output was checked against CONTRIBUTING's "What must not appear" list.
+Yes. An agent in a session of the owner wrote the changes and this text, and pushed them. The worker app added the records and opened this pull request. The output was checked against CONTRIBUTING's "What must not appear" list.
 
 ## Linked issue
 
