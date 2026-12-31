@@ -116,15 +116,15 @@
       "new": "return r.replay(200, o.Headers, o.Body, nil), nil"
     },
     {
-      "name": "give a process its old failure again when it retries",
+      "name": "fail a program's second read with its first",
       "file": "internal/forgereads/transport.go",
-      "old": " && !r.p.knowsFailure(r.key, o.ID) {",
-      "new": " {"
+      "old": " && o.By != r.p.id",
+      "new": ""
     },
     {
       "name": "give a failure to a read that began when it was over",
       "file": "internal/forgereads/transport.go",
-      "old": " && o.Ended >= r.began",
+      "old": " && o.Ended > r.began",
       "new": ""
     },
     {

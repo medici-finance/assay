@@ -1,6 +1,7 @@
 package forgereads
 
 import (
+	"crypto/rand"
 	"math"
 	"strings"
 	"sync"
@@ -32,6 +33,7 @@ type Counters struct {
 // makes several to stand for several programs.
 type Process struct {
 	now  func() (int64, bool)
+	id   string
 	boot string
 	born int64
 	ok   bool // the host clock and the boot are known
@@ -39,10 +41,9 @@ type Process struct {
 	mu     sync.Mutex
 	shared bool
 	wrote  bool
-	stuck  bool              // a wait for another process ran out
-	asked  map[string]bool   // questions this process has an answer to
-	failed map[string]string // question -> the last recorded failure it was given
-	floors map[string]int64  // scope -> end of the youngest answer taken in it
+	stuck  bool             // a wait for another process ran out
+	asked  map[string]bool  // questions this process has an answer to
+	floors map[string]int64 // scope -> end of the youngest answer taken in it
 	count  Counters
 }
 
@@ -51,7 +52,7 @@ var Current = NewProcess()
 
 // NewProcess starts a process now.
 func NewProcess() *Process {
-	p := &Process{now: hostNow, boot: bootID(), asked: map[string]bool{}, failed: map[string]string{}, floors: map[string]int64{}}
+	p := &Process{now: hostNow, id: rand.Text(), boot: bootID(), asked: map[string]bool{}, floors: map[string]int64{}}
 	p.born, p.ok = p.now()
 	p.ok = p.ok && p.boot != ""
 	return p
@@ -137,7 +138,6 @@ func (p *Process) took(key string, q question, ended int64) {
 	defer p.mu.Unlock()
 	if key != "" {
 		p.asked[key] = true
-		delete(p.failed, key)
 	}
 	if q.fixed {
 		return
@@ -164,18 +164,6 @@ func (p *Process) mayJoin(key string) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.ok && p.shared && !p.wrote && !p.stuck && !p.asked[key]
-}
-
-func (p *Process) sawFailure(key, id string) {
-	p.mu.Lock()
-	p.failed[key] = id
-	p.mu.Unlock()
-}
-
-func (p *Process) knowsFailure(key, id string) bool {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return p.failed[key] == id
 }
 
 // giveUp records that a wait for another process ran out. That one may be stuck and hold more, so

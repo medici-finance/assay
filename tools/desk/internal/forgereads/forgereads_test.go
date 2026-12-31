@@ -499,6 +499,7 @@ func TestFailureIsSharedOnceAndNeverEmpty(t *testing.T) {
 			for range 10 {
 				ps = append(ps, h.program("app1-a", true))
 			}
+			late := h.program("app1-a", true)
 			settle()
 			round := func() {
 				var wg sync.WaitGroup
@@ -511,8 +512,7 @@ func TestFailureIsSharedOnceAndNeverEmpty(t *testing.T) {
 			h.wantSent("ten that wait", 1)
 			round() // each tries again: one asks for all of them
 			h.wantSent("ten that try again", 1)
-			// The failure is over: whoever comes now, with this question or another, finds out itself.
-			late := h.program("app1-a", true)
+			// The failure is over: whoever asks now, this question or another, finds out itself.
 			ask(late)
 			h.wantSent("one that did not wait", 1)
 			if code, _, err := ps[3].do("GET", "/repos/o/r/pulls/2", ""); code != tc.code || err != nil {
@@ -569,12 +569,45 @@ func TestOneLimitedReadFailsNoOther(t *testing.T) {
 	if code, _, _ := a.do("GET", pull, ""); code != 403 {
 		t.Fatal(code)
 	}
-	for _, p := range []*program{a, b} {
+	for _, p := range []*program{b, a} {
 		p.get(pull + "/files")
 		p.get(pull)
 		if code, body, err := p.do("POST", "/graphql", snapshot("o")); code != 200 || err != nil {
 			t.Errorf("GraphQL is not limited: %d %q %v", code, body, err)
 		}
+	}
+}
+
+// Two reads of one program for the same answer, at the same time: the first one's failure is its own.
+func TestFailureStaysOneReadsInAProgram(t *testing.T) {
+	h := newHost(t)
+	a := h.program("app1-a", true)
+	in, release := make(chan bool, 10), make(chan bool)
+	var n atomic.Int32
+	h.forge.set(func() {
+		h.forge.answer = func(w http.ResponseWriter, _ *http.Request) bool {
+			if n.Add(1) > 1 {
+				return false
+			}
+			in <- true
+			<-release
+			w.WriteHeader(502)
+			return true
+		}
+	})
+	first := make(chan int)
+	go func() { code, _, _ := a.do("GET", pull, ""); first <- code }()
+	<-in
+	go func() {
+		for a.p.Counters().Lookup < 2 {
+			time.Sleep(time.Millisecond)
+		}
+		time.Sleep(20 * time.Millisecond)
+		close(release)
+	}()
+	a.get(pull)
+	if code := <-first; code != 502 {
+		t.Error(code)
 	}
 }
 

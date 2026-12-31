@@ -66,7 +66,7 @@ type Entry struct {
 // outcome is what became of an attempt that left no entry, for those who waited for it.
 type outcome struct {
 	Schema int    `json:"schema"`
-	ID     string `json:"id"`
+	By     string `json:"by"` // the process that made it
 	Boot   string `json:"boot"`
 	// Started and Ended are when the attempt began and was over, by the host clock.
 	Started int64 `json:"started"`
@@ -203,7 +203,7 @@ func StoreEntry(path string, e *Entry) error {
 func loadOutcome(path string) *outcome {
 	var o outcome
 	body, ok := readFile(path, &o, true)
-	if !ok || o.Schema != schema || o.ID == "" || sumHex(body) != o.BodySHA256 {
+	if !ok || o.Schema != schema || sumHex(body) != o.BodySHA256 {
 		return nil
 	}
 	o.Body = body

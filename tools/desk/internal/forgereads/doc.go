@@ -42,11 +42,10 @@
 //
 // FAILURES. A rate limit or an outage is recorded for the processes waiting for that very answer,
 // so that they get the same failure (status, body and reset time) instead of asking one by one.
-// Its attempt must have started after this process did and have ended after this read began, and a
-// process that already had this failure and tries again goes to the forge. Nothing else is held to
-// it: a read of anything else, or one that begins after it was over, asks the forge, so no command
-// fails a read that the forge would have answered because another read was limited. A failure is
-// always handed on as that failure, never as an empty answer.
+// Its attempt must have started after this process did and have ended after this read began. Nothing
+// else is held to it: a read of anything else, one that begins after it was over (a second try too),
+// and one of the very process that failed ask the forge. So no command fails a read because another
+// of its reads was limited. A failure is always handed on as that failure, never as an empty answer.
 //
 // WAITING. A waiter gives up at half the time its caller has left (or waitMax), then reads for
 // itself with the other half. The one it waited for may be stuck and hold more, so a process that

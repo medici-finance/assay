@@ -2,7 +2,6 @@ package forgereads
 
 import (
 	"bytes"
-	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"io"
@@ -218,11 +217,12 @@ func (r *read) failurePath() string { return r.path + ".out" }
 // heldFailure returns the recorded failure this read may take instead of asking: one of the same
 // question, made since this process started, that was still under way when this read began. One
 // that was over by then is nobody's any more: the forge may have recovered, and only asking tells.
+// So a command that had it and tries again asks, and one that asks twice at once fails only once.
 // It says nothing about what the forge holds, so its attempt need not have started after what this
 // read is held to.
 func (r *read) heldFailure() *outcome {
 	o := loadOutcome(r.failurePath())
-	if now, ok := r.p.now(); ok && o != nil && o.Boot == r.p.boot && o.Started > r.p.born && o.Ended >= r.began && o.Ended <= now && !r.p.knowsFailure(r.key, o.ID) {
+	if now, ok := r.p.now(); ok && o != nil && o.By != r.p.id && o.Boot == r.p.boot && o.Started > r.p.born && o.Ended > r.began && o.Ended <= now {
 		return o
 	}
 	return nil
@@ -325,7 +325,6 @@ func (r *read) hit(e *Entry) *http.Response {
 
 func (r *read) fail(o *outcome) (*http.Response, error) {
 	r.p.add(func(c *Counters) { c.WaitFailed++ })
-	r.p.sawFailure(r.key, o.ID)
 	r.dropBody()
 	if o.Status == 0 {
 		return nil, &HeldError{Msg: o.Err}
@@ -577,10 +576,9 @@ func (r *read) record(o *outcome, started int64) {
 	if !ok || !r.leads {
 		return
 	}
-	o.ID, o.Boot, o.Started, o.Ended = rand.Text(), r.p.boot, started, now
+	o.By, o.Boot, o.Started, o.Ended = r.p.id, r.p.boot, started, now
 	Prune(r.root, time.Now())
 	storeOutcome(r.failurePath(), o)
-	r.p.sawFailure(r.key, o.ID)
 }
 
 type readCloser struct {
