@@ -14,7 +14,8 @@ package main
 //     things a build or a package manager writes again from what is committed.
 //   - What git status cannot show holds it: a file marked assume-unchanged or skip-worktree
 //     whose content is not what the index records, and a submodule directory with anything
-//     in it.
+//     in it but a .git file. deskwt's own tracked-status read writes that file for a
+//     submodule another checkout initialised, so alone it is no sign of use.
 //   - An inventory that fails, warns, or is cut short holds it (could-not-check).
 //
 // THE CLOSED LIST. It is short on purpose: a missing entry keeps a tree, a wrong one deletes
@@ -28,10 +29,11 @@ package main
 //     m.cpython-313.opt-1.pyc). A .DS_Store beside them holds, as it does everywhere else:
 //     nothing in a build writes it back.
 //   - rebuildableBinDirs: this repository's build output directories, by exact path, holding
-//     only files named like a command. A program compiled anywhere else holds.
+//     only executables of its commands: the file starts with an executable's header and the
+//     cmd directory beside dist has a directory of its name. A program anywhere else holds.
 //
-// A dotenv file (.env, .env.local) is never rebuildable, wherever it is; a package's
-// .env.example is. A listed directory that is a symlink, or that contains a Git repository,
+// A dotenv file (.env, .env.local, .envrc, prod.env) is never rebuildable, wherever it is; a
+// package's .env.example is. A listed directory that is a symlink, or that contains a Git repository,
 // holds.
 //
 // Tool-owned files need no entry: deskwt and deskdispatch keep a home's receipts, admission
@@ -48,6 +50,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path"
@@ -69,10 +72,11 @@ var rebuildableBinDirs = map[string]bool{
 
 // nodeStateFiles are the files npm, yarn and pnpm themselves keep directly in node_modules.
 var nodeStateFiles = map[string]bool{
-	".package-lock.json": true,
-	".yarn-integrity":    true,
-	".yarn-state.yml":    true,
-	".modules.yaml":      true,
+	".package-lock.json":            true,
+	".yarn-integrity":               true,
+	".yarn-state.yml":               true,
+	".modules.yaml":                 true,
+	".pnpm-workspace-state-v1.json": true,
 }
 
 // pycName matches a compiled module, and the temporary name an interrupted write leaves.
@@ -80,12 +84,18 @@ var pycName = regexp.MustCompile(`\.pyc(\.[0-9]+)?$`)
 
 // dotenvName matches a file of settings and secrets; dotenvSample the kind packages publish.
 var (
-	dotenvName   = regexp.MustCompile(`(?i)^\.env(\..+)?$`)
-	dotenvSample = regexp.MustCompile(`(?i)\.(example|sample|template)$`)
+	dotenvName   = regexp.MustCompile(`(?i)^(\.env(rc|[._-].+)?|.+\.env)$`)
+	dotenvSample = regexp.MustCompile(`(?i)([._-](example|sample|template)|^(example|sample|template)\.env)$`)
 )
 
-// commandName matches a built command: no extension, or Windows' .exe.
-var commandName = regexp.MustCompile(`^[A-Za-z0-9_-]+(\.exe)?$`)
+// executableHeaders are the first four bytes of the programs Go builds: ELF, and Mach-O in
+// both byte orders, both widths and the universal form. Windows' PE is known by two.
+var executableHeaders = map[string]bool{
+	"\x7fELF":          true,
+	"\xfe\xed\xfa\xce": true, "\xce\xfa\xed\xfe": true,
+	"\xfe\xed\xfa\xcf": true, "\xcf\xfa\xed\xfe": true,
+	"\xca\xfe\xba\xbe": true,
+}
 
 // looseNamesShown bounds the paths one reason names.
 const looseNamesShown = 5
@@ -104,7 +114,10 @@ func (l looseFiles) reason() string {
 	add("holds uncommitted or untracked files", l.changed)
 	add("holds git-ignored payload that is not known build output", l.ignored)
 	add("holds files whose edits are hidden from git status (assume-unchanged or skip-worktree)", l.hidden)
-	add("holds submodule directories with files of their own", l.submodules)
+	if len(l.submodules) > 0 {
+		add("holds submodule directories in use", l.submodules)
+		parts[len(parts)-1] += " (save their work, then run `git submodule deinit` on them here; do not delete the directories)"
+	}
 	return strings.Join(parts, "; ")
 }
 
@@ -204,9 +217,9 @@ func readLooseFiles(rt string) (looseFiles, error) {
 		case strings.HasPrefix(meta[1:], " 160000 "):
 			// The parent repository's status shows neither a submodule's ignored files nor
 			// anything in one that is not initialised.
-			if empty, err := holdsNoFile(onDisk); err != nil {
+			if unused, err := isUnusedSubmodule(onDisk); err != nil {
 				return l, err
-			} else if !empty {
+			} else if !unused {
 				l.submodules = append(l.submodules, rel)
 			}
 		case tag == 'S' || (tag >= 'a' && tag <= 'z'): // skip-worktree; lower case: assume-unchanged
@@ -326,7 +339,11 @@ func notRebuildable(rt, root string) ([]string, error) {
 		case "__pycache__":
 			ok = d.Type().IsRegular() && pycName.MatchString(name)
 		default:
-			ok = d.Type().IsRegular() && commandName.MatchString(name)
+			if ok = d.Type().IsRegular(); ok {
+				if ok, err = isBuiltCommand(p, filepath.Join(filepath.Dir(top), "cmd")); err != nil {
+					return err
+				}
+			}
 		}
 		if dotenvName.MatchString(name) && !dotenvSample.MatchString(name) {
 			ok = false
@@ -344,6 +361,40 @@ func notRebuildable(rt, root string) ([]string, error) {
 		return nil
 	})
 	return kept, err
+}
+
+// isBuiltCommand reports whether p is an executable of a command whose source is in cmds.
+func isBuiltCommand(p, cmds string) (bool, error) {
+	name := strings.TrimSuffix(filepath.Base(p), ".exe")
+	if fi, err := os.Stat(filepath.Join(cmds, name)); errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	} else if err != nil {
+		return false, err
+	} else if !fi.IsDir() {
+		return false, nil
+	}
+	f, err := os.Open(p)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = f.Close() }()
+	head := make([]byte, 4)
+	if _, err := io.ReadFull(f, head); errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		return false, nil
+	} else if err != nil {
+		return false, err
+	}
+	return executableHeaders[string(head)] || string(head[:2]) == "MZ", nil
+}
+
+// isUnusedSubmodule reports whether a submodule's directory holds no file, or only the .git
+// file that points at its repository.
+func isUnusedSubmodule(dir string) (bool, error) {
+	if entries, err := os.ReadDir(dir); err == nil && len(entries) == 1 &&
+		entries[0].Name() == ".git" && entries[0].Type().IsRegular() {
+		return true, nil
+	}
+	return holdsNoFile(dir)
 }
 
 // isBareRepository reports the three entries git itself requires of a repository directory.

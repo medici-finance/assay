@@ -572,12 +572,17 @@ enough to be no session's just-created workspace (the fresh-worktree safety wind
 LOOSE FILES hold a worktree in this arm, in --reap-dead-sessions, in remove and in role-clean:
 any untracked file, and any git-ignored file unless every ignored entry is on a short closed
 list of things that are built again: node_modules/, __pycache__/ holding only compiled files,
-and the build output directories of the Assay repository itself (tools/desk/dist, deskd/dist).
-A .env, a log, a database, a compiled program, or a build or dist directory anywhere else holds. So does a file placed directly in node_modules or a .env anywhere inside it, a listed
-directory that is a symlink or contains a Git repository, a submodule directory with files in
-it, an edit hidden by assume-unchanged or skip-worktree, and an inventory that cannot be read in full. A live run and --dry-run both name the files (paths only, at most
-five of each kind and a count), and the check runs again just before the delete. To let a
-named worktree go, commit or copy out what should be kept and delete the named paths.
+and the build output directories of the Assay repository itself (tools/desk/dist, deskd/dist)
+holding only executables of its commands. A .env, a log, a database, a compiled program, or a
+build or dist directory anywhere else holds. So do:
+  - a file placed directly in node_modules, or a dotenv file (.env, .envrc, prod.env) in it
+  - a listed directory that is a symlink or contains a Git repository
+  - a submodule directory in use (run "git submodule deinit" on it in that worktree)
+  - an edit hidden by assume-unchanged or skip-worktree
+  - an inventory that cannot be read in full
+A live run and --dry-run both name the files (paths only, at most five of each kind and a
+count), and the check runs again just before the delete. To let a named worktree go, commit or
+copy out what should be kept and delete the named paths.
 
 A worktree holding a verifier admission record (an admitted verifier run's home, whose
 Evidence still lands from it) is LEFT by both this sweep and --reap-dead-sessions for 24h

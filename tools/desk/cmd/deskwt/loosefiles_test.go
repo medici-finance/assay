@@ -39,6 +39,31 @@ func put(paths ...string) func(*testing.T, string) {
 	}
 }
 
+// built plants files that start with an executable's header, under existing cmd directories.
+func built(cmds string, paths ...string) func(*testing.T, string) {
+	return func(t *testing.T, rt string) {
+		t.Helper()
+		for _, c := range strings.Fields(cmds) {
+			if err := os.MkdirAll(filepath.Join(rt, filepath.FromSlash(c)), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for i, p := range paths {
+			header := []string{"\x7fELF", "MZ\x90\x00", "\xcf\xfa\xed\xfe", "\xca\xfe\xba\xbe"}[i%4]
+			writeFile(t, filepath.Join(rt, filepath.FromSlash(p)), header+"\x02\x01\x01")
+		}
+	}
+}
+
+func all(plants ...func(*testing.T, string)) func(*testing.T, string) {
+	return func(t *testing.T, rt string) {
+		t.Helper()
+		for _, p := range plants {
+			p(t, rt)
+		}
+	}
+}
+
 // looseCases is the rule, both ways. want is what the reason must name; "" means removable.
 var looseCases = []struct {
 	name  string
@@ -51,13 +76,19 @@ var looseCases = []struct {
 	{"ignored env", put(".env"), ".env"},
 	{"ignored log", put("run.log"), "run.log"},
 	{"ignored build directory", put("build/hand-made.txt"), "build/"},
-	{"node_modules alone", put("node_modules/p/index.js", "node_modules/.package-lock.json", "web/node_modules/@s/q/a.js"), ""},
+	{"node_modules alone", put("node_modules/p/index.js", "node_modules/.package-lock.json",
+		"node_modules/.yarn-integrity", "node_modules/.modules.yaml", "node_modules/.pnpm-workspace-state-v1.json", "web/node_modules/@s/q/a.js"), ""},
 	{"node_modules plus env", put("node_modules/p/index.js", ".env"), ".env"},
 	{"file directly in node_modules", put("node_modules/p/index.js", "node_modules/.env"), "node_modules/.env"},
 	{"note directly in node_modules", put("node_modules/notes.md"), "node_modules/notes.md"},
 	{"env inside a package", put("node_modules/p/lib/.env"), "node_modules/p/lib/.env"},
 	{"env.local inside a package", put("node_modules/p/.env.local"), "node_modules/p/.env.local"},
-	{"other files inside a package", put("node_modules/p/notes.md", "node_modules/p/.env.example"), ""},
+	{"envrc inside a package", put("node_modules/p/.envrc"), "node_modules/p/.envrc"},
+	{"env-prod inside a package", put("node_modules/p/.env-prod"), "node_modules/p/.env-prod"},
+	{"env_local inside a package", put("node_modules/p/.env_local"), "node_modules/p/.env_local"},
+	{"prod.env inside a package", put("node_modules/p/prod.env"), "node_modules/p/prod.env"},
+	{"other files inside a package", put("node_modules/p/notes.md", "node_modules/p/.env.example", "node_modules/p/.env-sample",
+		"node_modules/p/.env.local.template", "node_modules/p/example.env", "node_modules/p/env.js", "node_modules/p/.environment"), ""},
 	{"env hidden below an ignored directory", put("build/sub/.env", "node_modules/p/index.js"), "build/"},
 	{"git repository in node_modules", func(t *testing.T, rt string) {
 		put("node_modules/p/index.js")(t, rt)
@@ -81,8 +112,15 @@ var looseCases = []struct {
 		"lib/deep/er/__pycache__/n.cpython-312.pyc", "lib/__pycache__/n.cpython-313.pyc.140213"), ""},
 	{"Finder file in a python cache", put("lib/__pycache__/m.cpython-313.pyc", "lib/__pycache__/.DS_Store"), "lib/__pycache__/.DS_Store"},
 	{"note in a python cache", put("lib/__pycache__/m.pyc", "lib/__pycache__/notes.txt"), "lib/__pycache__/notes.txt"},
-	{"desk build output", put("tools/desk/dist/deskwt", "tools/desk/dist/deskboot.exe"), ""},
-	{"note in the desk build output", put("tools/desk/dist/deskwt", "tools/desk/dist/release-notes.md"), "tools/desk/dist/release-notes.md"},
+	{"desk build output", built("tools/desk/cmd/deskwt tools/desk/cmd/deskboot tools/desk/cmd/muhar tools/desk/cmd/cellctl",
+		"tools/desk/dist/deskwt", "tools/desk/dist/deskboot.exe", "tools/desk/dist/muhar", "tools/desk/dist/cellctl"), ""},
+	{"note in the desk build output", all(built("tools/desk/cmd/deskwt", "tools/desk/dist/deskwt"), put("tools/desk/dist/release-notes.md")), "tools/desk/dist/release-notes.md"},
+	{"extensionless note in the desk build output", all(built("tools/desk/cmd/deskwt", "tools/desk/dist/deskwt"), put("tools/desk/dist/notes")), "tools/desk/dist/notes"},
+	{"text named like a command", all(built("tools/desk/cmd/deskwt"), put("tools/desk/dist/deskwt")), "tools/desk/dist/deskwt"},
+	{"binary no command builds", built("tools/desk/cmd/deskwt", "tools/desk/dist/mytool"), "tools/desk/dist/mytool"},
+	{"empty file named like a command", all(built("tools/desk/cmd/deskwt"), func(t *testing.T, rt string) {
+		writeFile(t, filepath.Join(rt, "tools", "desk", "dist", "deskwt"), "")
+	}), "tools/desk/dist/deskwt"},
 	{"compiled program outside the build output", put("statusgen/statusgen"), "statusgen/statusgen"},
 	{"empty ignored directory", func(t *testing.T, rt string) {
 		if err := os.MkdirAll(filepath.Join(rt, "build", "sub"), 0o755); err != nil {
@@ -398,6 +436,91 @@ func TestLooseFilesSubmoduleHolds(t *testing.T) {
 	put("vendor/lib/notes.md")(t, rt)
 	if hold := looseHold(rt); !strings.Contains(hold, "vendor/lib") {
 		t.Fatalf("hold = %q, want vendor/lib named", hold)
+	}
+}
+
+// The tracked-status read that runs before the check writes a .git file into the directory of a
+// submodule the repository has initialised elsewhere. That file is deskwt's own doing, so a
+// worktree that never used the submodule goes; one with anything more in it stays, and the
+// refusal names the command that clears it.
+func TestLooseFilesUnusedSubmoduleDoesNotHold(t *testing.T) {
+	for _, arm := range looseArms[:4] {
+		for _, loose := range []bool{false, true} {
+			t.Run(arm.name+map[bool]string{false: "/unused", true: "/used"}[loose], func(t *testing.T) {
+				work := looseRepo(t)
+				mustGit(t, work, "-c", "protocol.file.allow=always", "submodule", "add", "-q", newRepo(t), "vendor/lib")
+				mustGit(t, work, "commit", "-m", "submodule")
+				mustGit(t, work, "push", "--quiet", "origin", "main")
+				mustGit(t, work, "update-ref", "refs/remotes/origin/main", mustGit(t, work, "rev-parse", "HEAD"))
+				rt := arm.make(t, work)
+				if loose {
+					mustGit(t, rt, "-c", "protocol.file.allow=always", "submodule", "update", "-q", "--init")
+					ageWorktreeAdmin(t, work, rt) // the update wrote there
+				}
+				rc, stderr := runCapErr(t, arm.args(rt))
+				_, err := os.Stat(rt)
+				if !loose {
+					if rc != deskkit.ExitOK || !os.IsNotExist(err) {
+						t.Fatalf("rc=%d, tree still there=%v, want it removed:\n%s", rc, err == nil, stderr)
+					}
+					return
+				}
+				if err != nil || rc != arm.kept || !strings.Contains(stderr, "vendor/lib") || !strings.Contains(stderr, "git submodule deinit") {
+					t.Fatalf("rc=%d, tree error %v, want it kept with vendor/lib and the way out named:\n%s", rc, err, stderr)
+				}
+			})
+		}
+	}
+}
+
+// core.worktree, shared or per worktree, cannot point the check at another, clean tree.
+func TestRemoveLooseFileUnderCoreWorktree(t *testing.T) {
+	for _, scope := range []string{"--local", "--worktree"} {
+		t.Run(scope, func(t *testing.T) {
+			work := looseRepo(t)
+			rt, clean := addWorktree(t, "loose"), addWorktree(t, "clean")
+			put("wip.go")(t, rt)
+			mustGit(t, rt, "config", scope, "core.worktree", clean)
+			rc, stderr := runCapErr(t, []string{"remove", rt})
+			assertExists(t, filepath.Join(rt, "wip.go"))
+			if rc != deskkit.ExitRefused || !strings.Contains(stderr, "wip.go") {
+				t.Fatalf("rc=%d in %s, want %d with wip.go named:\n%s", rc, work, deskkit.ExitRefused, stderr)
+			}
+		})
+	}
+}
+
+// Git's stat settings can make an edit of the same size and time look unchanged. The check
+// overrides them. Git compares whole seconds, so the edit is made in a later one.
+func TestLooseFilesSameSizeEditHolds(t *testing.T) {
+	for _, setting := range [][2]string{{"core.trustctime", "false"}, {"core.checkStat", "minimal"}} {
+		for _, arm := range []int{0, 3} { // prune, remove
+			arm := looseArms[arm]
+			t.Run(setting[0]+"/"+arm.name, func(t *testing.T) {
+				work := looseRepo(t)
+				rt := arm.make(t, work)
+				mustGit(t, work, "config", setting[0], setting[1])
+				file, then := filepath.Join(rt, "README.md"), time.Now().Add(-time.Hour)
+				if err := os.Chtimes(file, then, then); err != nil {
+					t.Fatal(err)
+				}
+				mustGit(t, rt, "status")
+				content, err := os.ReadFile(file)
+				if err != nil {
+					t.Fatal(err)
+				}
+				time.Sleep(1100 * time.Millisecond)
+				writeFile(t, file, strings.Repeat("X", len(content)))
+				if err := os.Chtimes(file, then, then); err != nil {
+					t.Fatal(err)
+				}
+				rc, stderr := runCapErr(t, arm.args(rt))
+				assertExists(t, file)
+				if rc != arm.kept || !strings.Contains(stderr, "README.md") {
+					t.Fatalf("rc=%d, want %d with README.md named:\n%s", rc, arm.kept, stderr)
+				}
+			})
+		}
 	}
 }
 

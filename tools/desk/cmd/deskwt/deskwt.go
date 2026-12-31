@@ -238,10 +238,10 @@ func (g *pathGuard) lockedWorktrees(dir string) (map[string]string, error) {
 }
 
 // dirtyTracked returns the porcelain listing of a worktree's uncommitted TRACKED changes
-// (empty string = clean). Untracked build artifacts (node_modules, build/, dist/) are
-// deliberately excluded (--untracked-files=no) — a check that fired on every real worktree
-// would kill the verb. This is the SINGLE implementation of the tracked-clean gate, shared
-// by `remove` and `prune` so neither can drift from the other.
+// (empty string = clean). Untracked files are left out: the loose-file check (loosefiles.go)
+// judges them, with the ignored ones, once this gate has passed. This is the SINGLE
+// implementation of the tracked-clean gate, shared by `remove` and `prune` so neither can
+// drift from the other.
 func dirtyTracked(rt string) (string, error) {
 	repo, err := gitcore.Open(rt)
 	if err != nil {
@@ -1230,11 +1230,13 @@ func targetGitStatus(rt string) (string, error) {
 }
 
 // targetGit is the one launch behind the reads a removal is decided on: git in rt, with the
-// caller's GIT_* variables dropped, untranslated messages and no fsmonitor program. Both
-// streams come back untrimmed.
+// caller's GIT_* variables dropped, untranslated messages and no fsmonitor program. Its stat
+// comparison is git's full default, so core.trustctime or core.checkStat cannot make an edit of
+// the same size and time look unchanged. Both streams come back untrimmed.
 func targetGit(rt string, args ...string) (stdout, stderr string, err error) {
 	var out, said bytes.Buffer
-	cmd := execCommand("git", append([]string{"-c", "core.fsmonitor=false"}, args...)...)
+	cmd := execCommand("git", append([]string{"-c", "core.fsmonitor=false",
+		"-c", "core.trustctime=true", "-c", "core.checkStat=default"}, args...)...)
 	cmd.Dir, cmd.Env = rt, append(scrubbedGitEnv(), "LC_ALL=C")
 	cmd.Stdout, cmd.Stderr = &out, &said
 	err = cmd.Run()

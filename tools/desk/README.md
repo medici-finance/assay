@@ -95,7 +95,7 @@ changed or discarded.
 | `opmetrics` | (no verbs) — operator-layer collector: reads transcripts/beacons/claims, writes one **aggregates-only** day-file | local-only (strictly read-only against every input) | no |
 | `deskusage` | `record` reported counts at worker completion; `summary --by item\|tier [--json]` aggregates only; never reads transcripts, prompts, stdin or tool output | local-only counts write, outside Git worktrees; no network | no |
 | `deskperf` | `report` (command costs ranked by accumulated invocation wall within separate timing cohorts, readable durations, outcomes and CPU/HTTP coverage; existing per-tool details, top-N slowest and forge-call views), `boot` (deskboot's per-step cost, per role), `reruns` (verification re-runs per brief from the verify-outcome register, joined to verifier perf rows) — reads the opt-in local perf history; see [Local performance history](#local-performance-history--deskperf) | read-only (local perf files, plus the verify-outcome register and brief file under `--root` for `reruns`; no network; the shared kill-switch guard still writes its audit row) | no |
-| `deskwt` | `add`, `remove`, `prune` under sanctioned prefixes; `maintain objects` inventories and compacts the common Git directory offline; `add` runs the `after_create` [lifecycle hook](../../docs/desk-tools/hooks.md) (fatal — a failure rolls the new worktree back), `remove`/`prune` run `before_remove` (logged, deletion proceeds); inspection takes `--dry-run` | local-only | no |
+| `deskwt` | `add`, `remove`, `prune` under sanctioned prefixes; `maintain objects` inventories and compacts the common Git directory offline; `add` runs the `after_create` [lifecycle hook](../../docs/desk-tools/hooks.md) (fatal — a failure rolls the new worktree back), `remove`/`prune` run `before_remove` (a failure is logged and the deletion proceeds; a file it writes stops the deletion); inspection takes `--dry-run` | local-only | no |
 | `deskgit` | `fetch` (bare / `--prune` / `--pr <N>` / `--branch <B>`) — the only git verb | local-only (inbound refs) | no |
 | `desktoken` | `<role>` — mint/reuse an App installation token | local-only (token cache) | no |
 | `deskapps` | `init` — the GitHub App Manifest-flow installer: serves the loopback page, posts the tier's manifests, converts the callback code, writes the PEM/records/role bindings. `resume`/`status`/`avatar` are later briefs (03/04/06) | local-only + loopback HTTP (no outward GitHub write of its own — the App is created by GitHub on the person's own click) | no |
@@ -3632,17 +3632,19 @@ after the cheaper gates, and again just before the delete:
 
   | Entry | Where | What it may hold |
   |---|---|---|
-  | `node_modules/` | any depth | anything a package manager put there. A file directly inside it that is not the package manager's own state file keeps the tree, and so does a `.env` or `.env.local` at any depth; any other file inside a package counts as that package's |
+  | `node_modules/` | any depth | anything a package manager put there. A file directly inside it that is not the package manager's own state file keeps the tree, and so does a dotenv file at any depth (`.env`, `.env.local`, `.envrc`, `prod.env`; not `.env.example`); any other file inside a package counts as that package's |
   | `__pycache__/` | any depth | compiled `*.pyc` files only; a `.DS_Store` beside them keeps the tree |
-  | `tools/desk/dist/`, `deskd/dist/` | those exact paths | files named like a command (`deskwt`, `deskwt.exe`) |
+  | `tools/desk/dist/`, `deskd/dist/` | those exact paths | executables only (by the file's header), each named after a directory of the `cmd/` beside it (`deskwt`, `deskwt.exe`) |
 
   `build`, `dist`, `bin`, `target`, `.venv` and the like are **not** on the list as names: a
   person may keep hand-made files there. A listed directory keeps the tree when it is a symlink
   or contains a Git repository. An empty ignored directory loses nothing and does not count.
-- **What git status hides** keeps it: a submodule directory with anything in it, and an edited
-  file marked assume-unchanged or skip-worktree.
+- **What git status hides** keeps it: a submodule directory with anything in it but its `.git` file
+  (run `git submodule deinit` on it in that worktree; deleting the directory reads as an edit),
+  and an edited file marked assume-unchanged or skip-worktree.
 - **An inventory that fails, warns or is cut short** keeps it, as `could-not-check`.
-  `status.showUntrackedFiles`, `core.fsmonitor` and `core.untrackedCache` cannot hide a file.
+  `status.showUntrackedFiles`, `core.fsmonitor` and `core.untrackedCache` cannot hide a file,
+  nor `core.trustctime` or `core.checkStat` an edit.
 
 The reason names up to five paths of each kind and a count, never content, and is the same in a
 live sweep and under `--dry-run`. To let a worktree go, commit or copy out what should be kept
