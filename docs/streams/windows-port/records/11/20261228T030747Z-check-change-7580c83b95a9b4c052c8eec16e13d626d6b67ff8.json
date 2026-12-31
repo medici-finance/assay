@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "windows-port/11",
+  "at": "2026-12-28T03:07:47.344599Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "3",
+    "old": "9f4cb4f3d76dcdd7d784f98951284e24aff8bf7f",
+    "new": "ba34d190599d98dea846afb4debeec31e1348f5f",
+    "why": "The check had no condition, so nothing said what a pass is. Now the test has to have run and passed."
+  }
+}

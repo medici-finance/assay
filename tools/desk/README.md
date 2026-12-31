@@ -699,6 +699,11 @@ At runtime the tools read/write, under `~/.config/assay/`:
   `perf/<YYYY-MM-DD>.jsonl` day files kept 7 UTC days and pruned on write, plus
   `perf/install-id`. Separate from the audit ledger by design — see
   [Local performance history](#local-performance-history--deskperf).
+- `forge-reads/` — one empty lock file for each forge request the host's `deskflip`,
+  `deskpr`, `deskfile`, `deskclose` and `deskreply` commands may have in flight together
+  (8, half of `ASSAY_TOKEN_CONCURRENCY_TRIP`). A command that finds none free reads one
+  request at a time, and never waits for one. The locks end with their process, so the
+  files need no cleaning up.
 - `DISABLED` — kill switch. `touch ~/.config/assay/DISABLED` (or export
   `DESK_TOOLS_DISABLED=1`) halts the whole suite: every tool exits 3 after auditing
   `result=disabled`. Its first line is shown as the reason.
