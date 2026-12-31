@@ -180,6 +180,12 @@ func TestPRListReadsShrinkOnCutoff(t *testing.T) {
 			}
 			return len(c.Changes), nil
 		},
+		"ghChangeHistoryQuery": func(f *GitHubForge) (int, error) {
+			h := &changeHistory{path: filepath.Join(t.TempDir(), "kept")}
+			h.reset()
+			err := f.readChangeHistory(pagedRepo, h)
+			return len(h.Changes), err
+		},
 	}
 	// Every package-level GraphQL document that pages a pullRequests connection by $first must
 	// be driven here, so a new bulk PR-list read cannot ship with a fixed page and no backoff.

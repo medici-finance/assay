@@ -15,8 +15,8 @@ import (
 // pagedOpenChanges is a fake GraphQL forge holding n open changes, newest first, served by the
 // cursor walk's own variables: `first` (or the pre-#3096 `limit`) and `after` (an offset). A
 // fault, when set, answers request i (1-based) instead of the page; returning "" serves the page.
-// It serves every pullRequests connection read (the OPEN-only documents and ListChanges'
-// states-scoped one), so one fixture drives the whole class (#6475).
+// It serves every pullRequests connection read (the OPEN-only documents, ListChanges'
+// states-scoped one and the kept list's), so one fixture drives the whole class (#6475).
 type pagedOpenChanges struct {
 	mu       sync.Mutex
 	n        int
@@ -42,7 +42,7 @@ func (f *pagedOpenChanges) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		Variables map[string]any `json:"variables"`
 	}
 	if r.Method != http.MethodPost || r.URL.Path != "/graphql" || json.NewDecoder(r.Body).Decode(&req) != nil ||
-		!strings.Contains(req.Query, "pullRequests(states:") {
+		!strings.Contains(req.Query, "pullRequests(") {
 		http.Error(w, `{"message":"not served"}`, http.StatusNotFound)
 		return
 	}
@@ -119,7 +119,7 @@ func (f *pagedOpenChanges) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		head := fmt.Sprintf("%040x", num)
 		nodes = append(nodes, map[string]any{
 			"number": num, "title": fmt.Sprintf("change %d", num), "state": "OPEN", "isDraft": num%2 == 0,
-			"body":       strings.Repeat("x", f.body),
+			"body": strings.Repeat("x", f.body), "updatedAt": "2026-11-01T00:00:00Z",
 			"author":     map[string]any{"login": "ada", "__typename": "User"},
 			"headRefOid": head, "headRefName": f.headOf(num), "baseRefName": "main",
 			"labels":  map[string]any{"nodes": []any{map[string]any{"name": "l" + strconv.Itoa(num%3)}}},
@@ -128,8 +128,9 @@ func (f *pagedOpenChanges) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	w.Header().Set("Content-Type", "application/json")
+	count := func(n int) any { return map[string]any{"totalCount": n} }
 	_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"repository": map[string]any{
-		"visibility": "PUBLIC",
+		"visibility": "PUBLIC", "open": count(f.n), "merged": count(0), "closed": count(0),
 		"pullRequests": map[string]any{
 			"pageInfo": map[string]any{"hasNextPage": end < len(nums), "endCursor": strconv.Itoa(end)},
 			"nodes":    nodes,

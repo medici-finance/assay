@@ -119,9 +119,4 @@ func localHead(dir string) (string, bool) {
 }
 
 // CheckoutHead is the commit a checkout has at HEAD now, read under VerifierReadEnv.
-func CheckoutHead(dir string) (string, error) {
-	if head, ok := localHead(dir); ok {
-		return head, nil
-	}
-	return verifierGit(dir, "rev-parse", "--verify", "HEAD^{commit}")
-}
+func CheckoutHead(dir string) (string, error) { return revisionProbe(dir) }
