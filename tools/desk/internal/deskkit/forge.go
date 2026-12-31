@@ -1040,6 +1040,9 @@ type ReviewQueue struct {
 	// not private. Consumers needing it must then retain their explicit live probe.
 	// It is not a cross-run cache or an authorization decision.
 	Visibility string `json:",omitempty"`
+	// Branch is the newest few commits of the default branch, newest first, when the backend
+	// carries them in this same snapshot. Empty means unavailable, not an empty repository.
+	Branch []BranchCommit `json:"-"`
 	// Changes are the open changes, newest first, up to Cap of them, each with its reviews.
 	Changes []QueuedChange
 	// TruncatedAtCap is true when the forge may be holding more than Cap changes (see
@@ -1047,6 +1050,13 @@ type ReviewQueue struct {
 	TruncatedAtCap bool
 	// Cap is the ceiling the read was bounded to.
 	Cap int
+}
+
+// BranchCommit is one commit of ReviewQueue.Branch. NoChecks means the forge has neither a check run
+// nor a status at it; false says only that there is something to read with ChecksAtHead.
+type BranchCommit struct {
+	SHA      string
+	NoChecks bool
 }
 
 // QueuedChange is one open change of a ReviewQueue: the same fields ListOpenChanges reports,

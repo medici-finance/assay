@@ -299,14 +299,28 @@ func prBaseFromChange(c deskkit.OpenChange) prBase {
 // A failure fails the whole run, named for the repo, exactly as fetchOpenPRs does — the
 // error text is the same so the out-of-installation scoping check still recognizes it.
 func fetchReviewQueue(repo string, monitor ...bool) (prs []prBase, reviews map[int][]review, truncated bool, visibility string, err error) {
+	q, err := readReviewQueue(repo)
+	if err != nil {
+		return nil, nil, false, "", err
+	}
+	prs, reviews, truncated = boardQueue(repo, q, monitor...)
+	return prs, reviews, truncated, q.Visibility, nil
+}
+
+func readReviewQueue(repo string) (*deskkit.ReviewQueue, error) {
 	f, fr, ferr := forgeFor(repo)
 	if ferr != nil {
-		return nil, nil, false, "", ferr
+		return nil, ferr
 	}
 	q, qerr := f.ReviewQueueSnapshot(fr)
 	if qerr != nil {
-		return nil, nil, false, "", deskkit.Unverifiable("cannot read open PRs for "+repo, qerr)
+		return nil, deskkit.Unverifiable("cannot read open PRs for "+repo, qerr)
 	}
+	return q, nil
+}
+
+// boardQueue maps a snapshot onto the board's PR and review rows.
+func boardQueue(repo string, q *deskkit.ReviewQueue, monitor ...bool) (prs []prBase, reviews map[int][]review, truncated bool) {
 	prs = make([]prBase, 0, len(q.Changes))
 	reviews = make(map[int][]review, len(q.Changes))
 	withFeedback := len(monitor) > 0 && monitor[0]
@@ -327,7 +341,7 @@ func fetchReviewQueue(repo string, monitor ...bool) (prs []prBase, reviews map[i
 			reviews[c.Number] = reviewsFromForge(c.Reviews)
 		}
 	}
-	return prs, reviews, warnTruncated(repo, len(prs), q.TruncatedAtCap), q.Visibility, nil
+	return prs, reviews, warnTruncated(repo, len(prs), q.TruncatedAtCap)
 }
 
 // outOfInstallationMarkers are the phrases GitHub uses when the authenticated identity
@@ -543,6 +557,9 @@ func changedFileSet(changed []deskkit.ChangedFile) (set map[string]bool, entries
 // are never read: their changes reach the branch only through that merge.
 // Missing history or files, or a chain that does not reach the reviewed head
 // (a rewind, a force-push, a merge with main as first parent), degrades CLOSED.
+//
+// Both ends are commit ids, so a checkout on this machine that has the whole chain gives the
+// same set without a request; only when none does is the forge asked.
 func changedFilesBetween(repo, base, head string) (map[string]bool, error) {
 	if base == "" || head == "" {
 		return nil, deskkit.Unverifiable("compare needs both base and head", nil)
@@ -550,6 +567,9 @@ func changedFilesBetween(repo, base, head string) (map[string]bool, error) {
 	f, fr, ferr := forgeFor(repo)
 	if ferr != nil {
 		return nil, ferr
+	}
+	if paths, ok := deskkit.LocalIntervalPaths(fr, base, head); ok {
+		return paths, nil
 	}
 	cmp, err := f.CompareRefs(fr, base, head)
 	if err != nil {
@@ -1893,6 +1913,7 @@ type prOutcome struct {
 type reviewSweepOptions struct {
 	qualified    bool
 	withFeedback bool
+	queue        *deskkit.ReviewQueue // this run's snapshot of the repo, when it is read already
 }
 
 // sweepActionsRepo computes one repo's actionsPartial. It is the per-repo unit of work
@@ -1919,12 +1940,17 @@ func sweepActionsRepo(repo string, briefScore map[string]int, knownBriefs []stri
 	// kind). The reviews it carries replace classifyPR's per-PR review read (N+1 → 1, and
 	// the head and its reviews come from one consistent instant); a PR it did not carry in
 	// full is read per-item as before.
-	prs, queued, truncated, visibility, err := fetchReviewQueue(repo, mode.withFeedback)
-	if err != nil {
-		return actionsPartial{}, err // fail the whole run, name the repo
+	queue := mode.queue
+	if queue == nil {
+		q, err := readReviewQueue(repo)
+		if err != nil {
+			return actionsPartial{}, err // fail the whole run, name the repo
+		}
+		queue = q
 	}
+	prs, queued, truncated := boardQueue(repo, queue, mode.withFeedback)
 	part.truncated = truncated
-	part.visibility = visibility
+	part.visibility = queue.Visibility
 	ciRequired := deskkit.CIRequired(repo)
 	// #2421: the previous sweep's per-PR facts for this repo (prfacts.go). Saved only when the
 	// whole repo classified, so a failed sweep never replaces good facts with partial ones.
@@ -2331,20 +2357,31 @@ func actionsSweep(hdr *Header, mergeNowThreshold, unreviewedThreshold time.Durat
 		knownBriefs = append(knownBriefs, id)
 	}
 
-	// #295: default-branch health, probed BEFORE the PR sweep so every row can be
+	// Every repo's queue first: its one answer also names the head of the default branch,
+	// which the health probe below reads from. A queue that cannot be read fails the run.
+	repos := deskkit.AllowedRepos()
+	queues, err := sweepRepos(repos, sweepConcurrency, readReviewQueue)
+	if err != nil {
+		return nil, err
+	}
+	queueOf := make(map[string]*deskkit.ReviewQueue, len(repos))
+	for i, repo := range repos {
+		queueOf[repo] = queues[i]
+	}
+
+	// #295: default-branch health, probed BEFORE the PRs are classified so every row can be
 	// annotated with the state of the branch it would merge into. Unlike the PR reads
 	// this never fails the run — an unreadable branch yields an `unknown` row (loud,
 	// never green), because a failed health probe does not make the PR rows wrong.
-	mainHealth := assessBranchHealth()
+	mainHealth := assessBranchHealthFrom(queueOf)
 	redBases := mainHealth.redRepoSet()
 
 	// Bounded-concurrency sweep (per-repo → product → full). Each repo's work runs in
 	// one of sweepConcurrency workers and returns its own partial; a repo error fails the
 	// whole run, deterministically named. See sweep.go. #1652's zero-CI probe
 	// (0/0/0 rollups) runs per-PR inside classifyPR, which sweepActionsRepo calls.
-	repos := deskkit.AllowedRepos()
 	partials, err := sweepRepos(repos, sweepConcurrency, func(repo string) (actionsPartial, error) {
-		return sweepActionsRepo(repo, briefScore, knownBriefs, redBases, now)
+		return sweepActionsRepo(repo, briefScore, knownBriefs, redBases, now, reviewSweepOptions{queue: queueOf[repo]})
 	})
 	if err != nil {
 		return nil, err

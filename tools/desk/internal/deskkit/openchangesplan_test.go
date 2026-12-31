@@ -28,6 +28,7 @@ type movingQueue struct {
 	fault    func(i int, kind, after string) string
 	files    func(n int) map[string]any
 	errors   []any
+	branch   any
 	requests []string // kind:after:size
 	inFlight int
 	most     int
@@ -147,7 +148,7 @@ func (q *movingQueue) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	repo := map[string]any{"visibility": "PRIVATE"}
+	repo := map[string]any{"visibility": "PRIVATE", "branch": q.branch}
 	switch kind {
 	case "index":
 		repo["index"] = q.indexOf(after)
@@ -439,5 +440,37 @@ func TestQueueFileListError(t *testing.T) {
 		if _, err := q.forge(t).ReviewQueueSnapshot(pagedRepo); err == nil {
 			t.Errorf("%v read as success", e)
 		}
+	}
+}
+
+func TestQueueBranch(t *testing.T) {
+	sha := func(c string) string { return strings.Repeat(c, 40) }
+	commits := func(nodes ...any) any {
+		return map[string]any{"target": map[string]any{"history": map[string]any{"nodes": nodes}}}
+	}
+	bare := map[string]any{"oid": sha("a"), "statusCheckRollup": nil}
+	checked := map[string]any{"oid": sha("b"), "statusCheckRollup": map[string]any{"state": "FAILURE"}}
+	for _, tc := range []struct {
+		name   string
+		branch any
+		want   []BranchCommit
+	}{
+		{"two commits", commits(bare, checked), []BranchCommit{{SHA: sha("a"), NoChecks: true}, {SHA: sha("b")}}},
+		{"no branch", nil, nil},
+		{"no commit behind it", map[string]any{"target": nil}, nil},
+		{"a commit without its id", commits(checked, map[string]any{"statusCheckRollup": nil}), nil},
+		{"a null commit", commits(checked, nil), nil},
+		{"more than asked", commits(bare, checked, bare, checked, bare, checked), nil},
+	} {
+		q := newMovingQueue(1)
+		q.branch = tc.branch
+		if got, _ := q.read(t); !reflect.DeepEqual(got.Branch, tc.want) {
+			t.Errorf("%s: %+v, want %+v", tc.name, got.Branch, tc.want)
+		}
+	}
+	q := newMovingQueue(1)
+	q.errors = []any{map[string]any{"message": "not accessible", "type": "FORBIDDEN", "path": []any{"repository", "branch"}}}
+	if got, nums := q.read(t); got.Branch != nil || len(nums) != 1 {
+		t.Errorf("a refused branch read must leave the queue: %+v", got)
 	}
 }

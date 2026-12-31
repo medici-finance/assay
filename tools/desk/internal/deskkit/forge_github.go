@@ -1110,7 +1110,8 @@ type ghOpenChangesEnvelope struct {
 				} `json:"pageInfo"`
 				Nodes []ghOpenChangeNode `json:"nodes"`
 			} `json:"pullRequests"`
-			Index *ghOpenIndex `json:"index"`
+			Index  *ghOpenIndex   `json:"index"`
+			Branch *ghQueueBranch `json:"branch"`
 		} `json:"repository"`
 	} `json:"data"`
 	Errors []ghOpenChangesError `json:"errors"`
@@ -1122,14 +1123,14 @@ type ghOpenChangesError struct {
 	Path    []any  `json:"path"`
 }
 
-// aboutFiles reports an error that only cost a change its file list. The node then carries no
-// list, and its reader asks for it as it did before the snapshot had one.
-func (e ghOpenChangesError) aboutFiles() bool {
+// about reports an error that only cost the answer one of these parts, each of which a reader can
+// ask for by itself. The part is then absent, and the rest of the answer stands.
+func (e ghOpenChangesError) about(parts ...string) bool {
 	if rateLimitText.MatchString(e.Type) || rateLimitText.MatchString(e.Message) {
 		return false
 	}
 	for _, p := range e.Path {
-		if p == "files" {
+		if name, ok := p.(string); ok && slices.Contains(parts, name) {
 			return true
 		}
 	}
@@ -1151,7 +1152,7 @@ func (e ghOpenChangesError) aboutFiles() bool {
 // Authentication, permission, not-found and rate-limit answers and GraphQL-level errors are
 // never retried. Any failure fails the whole read could-not-check, exactly as the single-page
 // read always has: a partial page set is never mapped.
-func (g *GitHubForge) openChangesRead(repo ForgeRepo, doc openChangeDoc) ([]ghOpenChangeNode, string, bool, error) {
+func (g *GitHubForge) openChangesRead(repo ForgeRepo, doc openChangeDoc) (*openWalk, []ghOpenChangeNode, bool, error) {
 	w := g.newOpenWalk(repo, doc)
 	res, err := pager.Walk(context.Background(), pager.Policy{
 		PageSize: doc.size, MinPageSize: forgeOpenChangesMinPage,
@@ -1163,18 +1164,18 @@ func (g *GitHubForge) openChangesRead(repo ForgeRepo, doc openChangeDoc) ([]ghOp
 	}
 	w.inFlight.Wait()
 	if err != nil {
-		return nil, "", false, ghPagedReadErr(doc.what, err)
+		return nil, nil, false, ghPagedReadErr(doc.what, err)
 	}
 	items, truncated, err := w.complete(res.Items, res.Truncated)
 	if err != nil {
-		return nil, "", false, err
+		return nil, nil, false, err
 	}
 	switch w.visibility {
 	case "public", "private", "internal":
 	default:
 		w.visibility = "" // missing or future enum: never manufacture a policy observation
 	}
-	return items, w.visibility, truncated, nil
+	return w, items, truncated, nil
 }
 
 // ghPagedReadErr renders a failed pager walk of a GraphQL read: an exhausted backoff, a stalled
@@ -1270,7 +1271,7 @@ func ghOpenChange(n ghOpenChangeNode) OpenChange {
 }
 
 func (g *GitHubForge) ListOpenChanges(repo ForgeRepo) (*OpenChanges, error) {
-	nodes, _, truncated, err := g.openChangesRead(repo, openChangesDoc)
+	_, nodes, truncated, err := g.openChangesRead(repo, openChangesDoc)
 	if err != nil {
 		return nil, err
 	}
@@ -1290,7 +1291,7 @@ func (g *GitHubForge) ListOpenChanges(repo ForgeRepo) (*OpenChanges, error) {
 // Author.Type is the actor's __typename (REST `user.type`: User, Bot, …), empty when the
 // author is null. Labels, rollup and edit times are not requested and stay empty.
 func (g *GitHubForge) openChangeRows(repo ForgeRepo) (*OpenChanges, error) {
-	nodes, _, truncated, err := g.openChangesRead(repo, openRowsDoc)
+	_, nodes, truncated, err := g.openChangesRead(repo, openRowsDoc)
 	if err != nil {
 		return nil, err
 	}
@@ -1324,7 +1325,7 @@ func (g *GitHubForge) openChangeRows(repo ForgeRepo) (*OpenChanges, error) {
 // connection at all — comes back with ReviewsComplete=false and no reviews, and the caller
 // reads that one change with ReviewsAtHead.
 func (g *GitHubForge) ReviewQueueSnapshot(repo ForgeRepo) (*ReviewQueue, error) {
-	nodes, visibility, truncated, err := g.openChangesRead(repo, reviewQueueDoc)
+	w, nodes, truncated, err := g.openChangesRead(repo, reviewQueueDoc)
 	if err != nil {
 		return nil, err
 	}
@@ -1333,7 +1334,8 @@ func (g *GitHubForge) ReviewQueueSnapshot(repo ForgeRepo) (*ReviewQueue, error) 
 		changes = append(changes, ghQueuedChange(n))
 	}
 	return &ReviewQueue{
-		Visibility:     visibility,
+		Visibility:     w.visibility,
+		Branch:         w.branch.commits(),
 		Changes:        changes,
 		Cap:            OpenChangesCeiling,
 		TruncatedAtCap: truncated,

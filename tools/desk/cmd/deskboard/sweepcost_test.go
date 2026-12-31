@@ -62,6 +62,10 @@ type etagForge struct {
 	// whose one file moved out of a workflow directory, which only the REST list tells.
 	queueFiles bool
 	renamed    int
+	// bareHeads is how many commits without a check stand before the checked one on main;
+	// queueBranch makes the snapshot name them all.
+	bareHeads   int
+	queueBranch bool
 }
 
 type sweepResult struct {
@@ -182,9 +186,15 @@ func (ff *etagForge) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		body = map[string]any{"name": "tracker", "full_name": fakeRepo, "private": true, "visibility": "private"}
 	case reCommits.MatchString(r.URL.Path):
-		body = []any{map[string]any{"sha": "aaaa000000000000000000000000000000000001",
-			"commit":  map[string]any{"message": "main", "committer": map[string]any{"date": "2026-10-12T09:00:00Z"}},
-			"parents": []any{map[string]any{"sha": "aaaa000000000000000000000000000000000000"}}}}
+		commits := []any{}
+		for _, sha := range ff.mainLocked() {
+			commits = append(commits, map[string]any{"sha": sha,
+				"commit":  map[string]any{"message": "main", "committer": map[string]any{"date": "2026-10-12T09:00:00Z"}},
+				"parents": []any{map[string]any{"sha": "aaaa000000000000000000000000000000000000"}}})
+		}
+		body = commits
+	case strings.Contains(r.URL.Path, "/commits/bbbb") && reChecks.MatchString(r.URL.Path):
+		body = map[string]any{"total_count": 0, "check_runs": []any{}}
 	case reChecks.MatchString(r.URL.Path):
 		body = map[string]any{"total_count": 1, "check_runs": []any{map[string]any{"id": 1, "name": "ci",
 			"status": "completed", "conclusion": "success", "started_at": "2026-10-12T09:00:00Z", "completed_at": "2026-10-12T09:05:00Z"}}}
@@ -242,6 +252,15 @@ func (ff *etagForge) prLocked(n int) (fakePR, bool) {
 	return fakePR{}, false
 }
 
+// mainLocked is the default branch, newest first.
+func (ff *etagForge) mainLocked() []string {
+	var shas []string
+	for i := range ff.bareHeads {
+		shas = append(shas, fmt.Sprintf("bbbb%036x", i))
+	}
+	return append(shas, "aaaa000000000000000000000000000000000001")
+}
+
 func (ff *etagForge) snapshotLocked() any {
 	nodes := make([]any, 0, len(ff.prs))
 	for _, p := range ff.prs {
@@ -286,6 +305,17 @@ func (ff *etagForge) snapshotLocked() any {
 		nodes = append(nodes, node)
 	}
 	repository := map[string]any{"pullRequests": map[string]any{"nodes": nodes}}
+	if ff.queueBranch {
+		history := []any{}
+		for _, sha := range ff.mainLocked() {
+			rollup := any(map[string]any{"state": "SUCCESS"})
+			if strings.HasPrefix(sha, "bbbb") {
+				rollup = nil
+			}
+			history = append(history, map[string]any{"oid": sha, "statusCheckRollup": rollup})
+		}
+		repository["branch"] = map[string]any{"target": map[string]any{"history": map[string]any{"nodes": history}}}
+	}
 	if ff.snapshotVisibility != nil {
 		repository["visibility"] = *ff.snapshotVisibility
 	}

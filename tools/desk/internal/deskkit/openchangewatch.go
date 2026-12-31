@@ -182,7 +182,7 @@ func (g *GitHubForge) queuedChangesPage(repo ForgeRepo, page []OpenChange, found
 			whole = append(whole, e.Message)
 			continue
 		}
-		broken[slot] = broken[slot] || !e.aboutFiles()
+		broken[slot] = broken[slot] || !e.about("files")
 	}
 	if len(whole) > 0 {
 		return Unverifiable("queued-changes GraphQL error: "+strings.Join(whole, "; "), nil)

@@ -41,6 +41,9 @@ const (
 	// request: with fewer, the pages after it are as quick one after the other.
 	forgeOpenIndexMore = 2 * forgeOpenChangesPage
 
+	// ReviewQueueBranchCommits is how many commits of the default branch the snapshot names.
+	ReviewQueueBranchCommits = 5
+
 	ghOpenIndexSel = `(states:OPEN,first:100,after:%s,orderBy:{field:CREATED_AT,direction:DESC}){totalCount pageInfo{hasNextPage} edges{cursor node{number}}}`
 )
 
@@ -49,7 +52,8 @@ var (
 		fmt.Sprintf(ghOpenIndexSel, "$after") + `}}`
 
 	ghOpenChangesFirstQuery = withOpenIndex(ghOpenChangesQuery)
-	ghReviewQueueFirstQuery = withOpenIndex(ghReviewQueueQuery)
+	ghReviewQueueFirstQuery = strings.TrimSuffix(withOpenIndex(ghReviewQueueQuery), "}}") +
+		fmt.Sprintf(` branch:defaultBranchRef{target{...on Commit{history(first:%d){nodes{oid statusCheckRollup{state}}}}}}`, ReviewQueueBranchCommits) + `}}`
 	// ghReviewQueueLightQuery is the snapshot without the file lists, which are the one part of
 	// it the caller can read another way.
 	ghReviewQueueLightQuery = strings.Replace(ghReviewQueueQuery, ghReviewQueueFilesSel+" ", "", 1)
@@ -80,6 +84,35 @@ type ghOpenIndex struct {
 	} `json:"edges"`
 }
 
+// ghQueueBranch is the head of the default branch, newest commit first.
+type ghQueueBranch struct {
+	Target *struct {
+		History *struct {
+			Nodes []*struct {
+				Oid    string `json:"oid"`
+				Rollup *struct {
+					State string `json:"state"`
+				} `json:"statusCheckRollup"`
+			} `json:"nodes"`
+		} `json:"history"`
+	} `json:"target"`
+}
+
+// commits maps the branch, or nothing when the answer does not name its commits.
+func (b *ghQueueBranch) commits() []BranchCommit {
+	if b == nil || b.Target == nil || b.Target.History == nil {
+		return nil
+	}
+	var out []BranchCommit
+	for _, n := range b.Target.History.Nodes {
+		if n == nil || !immutableCommitRef(n.Oid) || len(out) == ReviewQueueBranchCommits {
+			return nil
+		}
+		out = append(out, BranchCommit{SHA: n.Oid, NoChecks: n.Rollup == nil})
+	}
+	return out
+}
+
 type openIndexEntry struct {
 	cursor string
 	number int
@@ -102,6 +135,7 @@ type openWalk struct {
 	doc  openChangeDoc
 
 	visibility string
+	branch     *ghQueueBranch
 	// The segment being read: the pages between two boundaries of the index.
 	end  int // the position in the queue at which it ends; 0 when there is no index
 	have int // the changes read of it so far
@@ -137,7 +171,7 @@ func (w *openWalk) send(query, cursor string, size int) (*ghOpenChangesEnvelope,
 	}
 	var msgs []string
 	for _, e := range out.Errors {
-		if !e.aboutFiles() {
+		if !e.about("files", "branch") {
 			msgs = append(msgs, e.Message)
 		}
 	}
@@ -163,7 +197,7 @@ func (w *openWalk) fetch(_ context.Context, req pager.Request) (openPage, error)
 		if err != nil {
 			return openPage{}, err
 		}
-		w.visibility = strings.ToLower(out.Data.Repository.Visibility)
+		w.visibility, w.branch = strings.ToLower(out.Data.Repository.Visibility), out.Data.Repository.Branch
 		if req.Size == w.doc.size {
 			w.plan(out.Data.Repository.Index)
 		}
