@@ -88,7 +88,7 @@ func TestADeskIsNotUpWhenProcessesCannotBeRead(t *testing.T) {
 // `up` asks for the marked process before it opens a window, and `check` for the host's tools.
 func TestK8sCommandsUseTheirChecks(t *testing.T) {
 	w := newUpWorld(t, "worker-desk", 0)
-	w.writeHouseEnv(t, "ROLES=\"worker-desk\"\nCELL_KIND=k8s\n")
+	w.writeHouseEnv(t, "ROLES=\"worker-desk\"\nCELL_KIND=k8s\nDESKD=0\n")
 	c := w.cell()
 	c.Kind = "k8s"
 	startDesk(t, c, "worker-desk")
