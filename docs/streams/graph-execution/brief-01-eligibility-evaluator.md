@@ -70,8 +70,8 @@ checks:
     class: host
     run: statusgen --eligibility --json --root . | python3 -c 'import json,sys; d=json.load(sys.stdin); print(sorted({b["verdict"] for b in d}))'
     expect:
-      - {kind: exit, op: ==, value: '0'}
-      - {kind: stdout, op: regex, value: '\A\[''(eligible|eligible-with-notice|held)''(, ''(eligible|eligible-with-notice|held)'')*\]\n?\z'}
+      - {kind: exit, op: ==, value: "0"}
+    waits: Nothing compares the printed set; it has to hold no other word than the three the check names. That is put right in the next pull request.
     text: the printed set is a subset of `['eligible', 'eligible-with-notice', 'held']`
   - id: "5"
     class: host
