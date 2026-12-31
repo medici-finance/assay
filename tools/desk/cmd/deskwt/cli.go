@@ -624,10 +624,11 @@ per-class COUNTS only; --dry-run prints the per-branch COLLECT plan and deletes 
 A LOCKED worktree is always held — and nothing else ever unlocks one, so a lock taken by a
 session that has since died is permanent and the locked population only grows.
 --reclaim-stale-locks (default OFF) gives the lock a lifecycle: it UNLOCKS the locks it can
-prove stale — the ` + "`session=<id>`" + ` in the lock reason has no live roster beacon, or (with
---lock-ttl 24h) the lock is older than the TTL — and then the ORDINARY rules decide, unchanged.
+prove stale — the roster beacon of the ` + "`session=<id>`" + ` in the lock reason is an hour old, or
+(with --lock-ttl 24h) the lock is older than the TTL — and then the ORDINARY rules decide, unchanged.
 It never removes anything itself: a reclaimed worktree that is dirty, unpushed or unmerged is
-still LEFT. Every unlock prints the worktree, the lock reason, and why it was judged stale.
+still LEFT. A session with NO beacon in this HOME's roster is could-not-check, never gone: it
+may keep its roster under another HOME, and only --lock-ttl judges it. Every unlock prints the worktree, the lock reason, and why it was judged stale.
 
 That leaves the worktrees of sessions that died with work in flight: an unmerged branch is
 "active work" to the ordinary rules, so a dead session's open-PR worktree is held forever and

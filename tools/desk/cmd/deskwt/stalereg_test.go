@@ -289,8 +289,8 @@ func TestPruneHoldsLockedStaleRegistrationByDefault(t *testing.T) {
 	}
 }
 
-// With --reclaim-stale-locks and a lock PROVEN stale (the named session has no roster
-// beacon), the husk drains: the reclaim pass (the one place unlocks may happen) retires
+// With --reclaim-stale-locks and a lock PROVEN stale (the named session's roster
+// beacon is old), the husk drains: the reclaim pass (the one place unlocks may happen) retires
 // the lock and the registration is cleared — the directory still left on disk.
 // regression: #2660
 func TestPruneClearsStaleRegistrationAfterProvenStaleReclaim(t *testing.T) {
@@ -302,9 +302,9 @@ func TestPruneClearsStaleRegistrationAfterProvenStaleReclaim(t *testing.T) {
 	if err := os.Remove(filepath.Join(target, ".git")); err != nil {
 		t.Fatalf("remove .git file: %v", err)
 	}
-	// The roster is READABLE but holds no beacon for dead-3 — beaconAbsent, so the lock
-	// is proven stale. (An unreadable roster would prove nothing and hold it.)
-	plantBeacon(t, "someone-else", time.Now())
+	// dead-3 stopped reporting, so the lock is proven stale. (No beacon would prove nothing
+	// and hold it.)
+	plantBeacon(t, "dead-3", time.Now().Add(-6*time.Hour))
 
 	rc, errout := runCapErr(t, []string{"prune", "--reclaim-stale-locks"})
 	if rc != deskkit.ExitOK {
@@ -428,7 +428,7 @@ func TestPruneHoldsStaleRegWithUnpushedDetachedHead(t *testing.T) {
 	if err := os.Remove(filepath.Join(target, ".git")); err != nil {
 		t.Fatalf("remove .git file: %v", err)
 	}
-	plantBeacon(t, "someone-else", time.Now()) // roster readable, dead-4 absent → provable-stale lock
+	plantBeacon(t, "dead-4", time.Now().Add(-6*time.Hour)) // provably stale lock
 
 	rc, errout := runCapErr(t, []string{"prune", "--reclaim-stale-locks"})
 	if rc != deskkit.ExitOK {
@@ -469,7 +469,7 @@ func TestPruneClearsBranchPointingStaleRegistration(t *testing.T) {
 	if err := os.Remove(filepath.Join(target, ".git")); err != nil {
 		t.Fatalf("remove .git file: %v", err)
 	}
-	plantBeacon(t, "someone-else", time.Now())
+	plantBeacon(t, "dead-5", time.Now().Add(-6*time.Hour))
 
 	rc, errout := runCapErr(t, []string{"prune", "--reclaim-stale-locks"})
 	if rc != deskkit.ExitOK {
@@ -602,7 +602,7 @@ func TestPruneRelocksHuskWhenClearFails(t *testing.T) {
 	if err := os.Remove(filepath.Join(target, ".git")); err != nil {
 		t.Fatalf("remove .git file: %v", err)
 	}
-	plantBeacon(t, "someone-else", time.Now()) // lock is provably stale → reclaimed
+	plantBeacon(t, "dead-10", time.Now().Add(-6*time.Hour)) // lock is provably stale → reclaimed
 
 	// Force the phase-2 verification listing to report the husk as still registered —
 	// the clear-failed path (the seam TestPruneBatchDemotesStrandedPath established).
@@ -645,7 +645,7 @@ func TestPruneHuskRollback(t *testing.T) {
 			if err := os.Remove(filepath.Join(target, ".git")); err != nil {
 				t.Fatal(err)
 			}
-			plantBeacon(t, "someone-else", time.Now())
+			plantBeacon(t, "dead-rollback", time.Now().Add(-6*time.Hour))
 			inner := execCommand
 			unlocked, injected := false, false
 			execCommand = func(name string, args ...string) *exec.Cmd {
@@ -732,7 +732,7 @@ func TestPruneMissingBranchHeld(t *testing.T) {
 	if err := os.Remove(filepath.Join(target, ".git")); err != nil {
 		t.Fatal(err)
 	}
-	plantBeacon(t, "someone-else", time.Now())
+	plantBeacon(t, "dead-missing", time.Now().Add(-6*time.Hour))
 	if strings.Contains(mustGit(t, work, "fsck", "--unreachable"), sha) {
 		t.Fatal("positive control: admin reflog does not retain commit")
 	}
@@ -755,7 +755,7 @@ func TestPruneRollbackFailureStops(t *testing.T) {
 	if err := os.Remove(filepath.Join(target, ".git")); err != nil {
 		t.Fatal(err)
 	}
-	plantBeacon(t, "someone-else", time.Now())
+	plantBeacon(t, "dead-rollback", time.Now().Add(-6*time.Hour))
 	inner := execCommand
 	unlocked, failedPrune, failedLock := false, false, false
 	laterPrunes := 0

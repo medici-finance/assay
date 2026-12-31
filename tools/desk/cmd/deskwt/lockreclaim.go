@@ -35,9 +35,10 @@ package main
 //     writes it; the role skills' cooperative lock incantation writes it too). That id is
 //     looked up in the roster the desk already keeps — one JSON beacon per session under
 //     <StateDir()>/roster/<session>.json, re-stamped with an `updated` timestamp while the
-//     session lives. No beacon, or a beacon that stopped being updated, is positive evidence
-//     the session is gone; a beacon updated inside the freshness window is positive evidence
-//     it is alive, and a live session's lock is held even past its TTL.
+//     session lives. A beacon that stopped being updated is positive evidence the session is
+//     gone; a beacon updated inside the freshness window is positive evidence it is alive, and
+//     a live session's lock is held even past its TTL. No beacon is no evidence: the session
+//     may keep its roster under another HOME.
 //  2. Age (--lock-ttl, default 0 = disabled). Git keeps exactly one timestamp for a lock:
 //     the mtime of the `locked` file in the worktree's admin directory. A lock older than
 //     the TTL is treated as stale. This is the fallback for locks that name no session —
@@ -128,8 +129,8 @@ const (
 	// beaconUnreadable — the roster, the beacon file or its timestamp could not be read.
 	// This proves NOTHING and must never reclaim a lock.
 	beaconUnreadable beaconEvidence = iota
-	// beaconAbsent — the roster is readable and holds no beacon for this session: the
-	// session is gone (its beacon was cleaned up, or it never lived long enough to write one).
+	// beaconAbsent — the roster is readable and holds no beacon for this session. It may have
+	// ended, have written none, or keep its roster under another HOME: this proves nothing.
 	beaconAbsent
 	// beaconFresh — the session re-stamped its beacon inside the freshness window: alive.
 	beaconFresh
@@ -202,6 +203,7 @@ func judgeLock(reason string, lockMtime time.Time, haveMtime bool, ttl time.Dura
 	if strings.TrimSpace(reason) == gitInitLockReason {
 		return lockVerdict{false, `git's in-flight "initializing" add lock — never retired`}
 	}
+	unknown := ""
 	if sess := sessionFromLockReason(reason); sess != "" {
 		switch ev, upd := readSessionBeacon(rosterDir, sess, now); ev {
 		case beaconFresh:
@@ -212,22 +214,20 @@ func judgeLock(reason string, lockMtime time.Time, haveMtime bool, ttl time.Dura
 			return lockVerdict{true, fmt.Sprintf("session %s is gone: roster beacon last updated %s ago, past the %s freshness window",
 				sess, roundAge(now.Sub(upd)), beaconFreshWindow)}
 		case beaconAbsent:
-			// This branch trusts an invariant written elsewhere: a LIVE session keeps its
-			// roster beacon present and fresh (deskroster's heartbeat). A live session that
-			// never wrote a beacon is judged dead here; its safety net is the unchanged
-			// removal gates (dirty / fresh-at-tip / unmerged), which the reclaim only ever
-			// hands an UNLOCKED worktree to — never a removal decision.
-			return lockVerdict{true, fmt.Sprintf("session %s is gone: no roster beacon for it", sess)}
+			// The roster read here is the caller's own HOME's. The lock does not say under
+			// which HOME its session runs, and some sessions write no beacon at all, so a
+			// missing one is no sign of death. Only the age test is left.
+			unknown = fmt.Sprintf("could-not-check session %s: this HOME's roster has no beacon for it, and the lock does not say which HOME the session uses; ", sess)
 		}
-		// beaconUnreadable — the roster proves nothing; fall through to the age test.
+		// beaconUnreadable, too, proves nothing; fall through to the age test.
 	}
 	if ttl > 0 && haveMtime && now.Sub(lockMtime) > ttl {
-		return lockVerdict{true, fmt.Sprintf("lock taken %s ago, past the --lock-ttl %s", roundAge(now.Sub(lockMtime)), ttl)}
+		return lockVerdict{true, unknown + fmt.Sprintf("lock taken %s ago, past the --lock-ttl %s", roundAge(now.Sub(lockMtime)), ttl)}
 	}
 	if ttl > 0 {
-		return lockVerdict{false, "no evidence the locking session is gone, and the lock is inside --lock-ttl " + ttl.String()}
+		return lockVerdict{false, unknown + "no evidence the locking session is gone, and the lock is inside --lock-ttl " + ttl.String()}
 	}
-	return lockVerdict{false, "no evidence the locking session is gone (--lock-ttl is disabled)"}
+	return lockVerdict{false, unknown + "no evidence the locking session is gone (--lock-ttl is disabled)"}
 }
 
 // roundAge renders a duration at minute resolution — the precision the evidence actually has.
