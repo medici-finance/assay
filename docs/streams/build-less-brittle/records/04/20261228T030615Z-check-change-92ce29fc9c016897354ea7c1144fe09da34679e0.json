@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "build-less-brittle/04",
+  "at": "2026-12-28T03:06:15.452275Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "4",
+    "old": "3af398cdda6541b7c181d271b4b480c28cd3e730",
+    "new": "6e45dffbb8f00b73aa85a79d9879499fbd3f4d84",
+    "why": "The skill `pr-review-desk` is called `review-desk` now, and under the old name there is only a note that points to the new one. The command reads the skill under its new name; it asks for the same as before."
+  }
+}

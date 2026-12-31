@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -102,6 +103,29 @@ func TestTheSameHoldIsAskedOnce(t *testing.T) {
 	let()
 	build("more than are named, and one of them is known", many, six...)
 
+	// regression: #10406
+	// All five names fit the file count. The stored reason still loses the last one.
+	dir := "a/testdata/" + strings.Repeat(strings.Repeat("d", 100)+"/", 5)
+	long := []string{dir + "1", dir + "2", dir + "3", dir + "4", dir + "5"}
+	cut := func(reason string) string { return "held human " + reason[:2000] } // ASCII
+	build("long list", cut(touches+strings.Join(long, fixture+", ")+fixture), long...)
+	let()
+	build("last file alone", "held human "+touches+long[4]+fixture, long[4])
+	// Without the prefix these three fit. Only x was already released.
+	a, b := dir+"a", dir+"b"
+	prefix := still + a + ", " + b + "; "
+	build("long prefix", cut(prefix+touches+strings.Join([]string{a, b, x}, fixture+", ")+fixture), a, b, x)
+	let()
+	build("first file alone", "held human "+touches+a+fixture, a)
+
+	// PostgreSQL counts characters. These names fit even though their UTF-8 bytes would not.
+	unicodeDir := "a/testdata/" + strings.Repeat(strings.Repeat("界", 60)+"/", 4)
+	wide := []string{unicodeDir + "1", unicodeDir + "2", unicodeDir + "3"}
+	reason := touches + strings.Join(wide, fixture+", ") + fixture
+	build("multibyte names", "held human "+reason, wide...)
+	let()
+	build("same multibyte names", known+reason, wide...)
+
 	// The person who is held for one file hears of all others too, also of those that would have held nothing.
 	text = "---\nfiles: [a]\n---\n"
 	const unnamed, low = "the change touches files that its brief does not name: ", "Not low risk: it changes files that its brief does not name: "
@@ -131,4 +155,10 @@ func TestTheSameHoldIsAskedOnce(t *testing.T) {
 	build("named in another hold", "held human "+odd("q.json"), "q.json")
 	let()
 	build("let go on itself", known+odd("q.json"), "q.json")
+
+	if runtime.GOOS == "linux" { // the file system has to accept a non-UTF-8 name
+		build("invalid byte", "held human "+odd(`"p\xff.json"`), "p\xff.json")
+		let()
+		build("same bytes", known+odd(`"p\xff.json"`), "p\xff.json")
+	}
 }

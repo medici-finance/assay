@@ -1035,6 +1035,7 @@ func TestOnceIsEnough(t *testing.T) {
 func TestNames(t *testing.T) {
 	for want, l := range map[string][]string{
 		"a/b-c_d.go, ä":              {"a/b-c_d.go", "ä"},
+		`"p\xff.json", p�.json`:      {"p\xff.json", "p�.json"},
 		`"b, c", "b; the change"`:    {"b, c", "b; the change"},
 		`"a: b", "a (b)", "a b"`:     {"a: b", "a (b)", "a b"},
 		`"a\nb", "a\x1b[1m", "a\\b"`: {"a\nb", "a\x1b[1m", `a\b`},

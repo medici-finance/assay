@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/medici-finance/assay/deskcore/riskpath"
 	"github.com/medici-finance/assay/fleet/internal/api"
@@ -212,7 +213,7 @@ func Names(l []string) string {
 			out = append(out, fmt.Sprintf("%d more", len(l)-i))
 			break
 		}
-		if p == "" || strings.ContainsFunc(p, func(r rune) bool { return !unicode.IsPrint(r) || strings.ContainsRune(" ,;:()\"\\", r) }) {
+		if p == "" || !utf8.ValidString(p) || strings.ContainsFunc(p, func(r rune) bool { return !unicode.IsPrint(r) || strings.ContainsRune(" ,;:()\"\\", r) }) {
 			p = strconv.Quote(p)
 		}
 		out = append(out, p)

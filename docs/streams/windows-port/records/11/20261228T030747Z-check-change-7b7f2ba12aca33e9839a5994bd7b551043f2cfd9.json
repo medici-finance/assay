@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "windows-port/11",
+  "at": "2026-12-28T03:07:47.346606Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "9",
+    "old": "db9a6e3f27dcbe650aaee90b15b727cd03d8d843",
+    "new": "7f3673497af8b3916f3a1824cdf8f68de6986bf7",
+    "why": "The check had no condition, so nothing said what a pass is. Now the test has to have run and passed, also its case through `scanloop run`."
+  }
+}

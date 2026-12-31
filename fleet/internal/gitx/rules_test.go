@@ -139,7 +139,7 @@ func TestQuestionsAboutCommits(t *testing.T) {
 		"Parents":  func() error { _, err := r.Parents(ctx, absent); return err },
 		"Changed":  func() error { _, err := r.Changed(ctx, one, absent); return err },
 		"Existing": func() error { _, err := r.Existing(ctx, absent, nil); return err },
-		"Links":    func() error { _, err := r.Entries(ctx, absent, nil); return err },
+		"Entries":  func() error { _, err := r.Entries(ctx, absent, nil); return err },
 		"Trailers": func() error { _, err := r.Trailers(ctx, "", absent, "Brief"); return err },
 		"Both":     func() error { _, err := r.Both(ctx, absent, "Brief", "Fleet-Job"); return err },
 		"Tag":      func() error { _, _, err := r.Tag(ctx, one); return err },

@@ -278,12 +278,12 @@ func (s *subject) voices(on int, scope string) (out []voice, unheard []Reason) {
 			var said []voice
 			// A linked ruling answers the design question, and cannot speak of work that came after it. Which
 			// merges are the work is what the words about a merge say, so there it is like any other comment.
-			ruling, first := s.linked(&c) && (scope == scopeDesign || scope != scopeMerge && s.beforeWork(s.spokeAt(&c))), turnedDown(c.Body, s.ours, own)
+			ruling, first := s.linked(&c) && (scope == scopeDesign || scope != scopeMerge && s.beforeWork(s.spokeAt(&c))), s.turnedDown(c.Body, s.ours, own)
 			if scope == scopeWithdraw || scope == scopeDrop { // a word that ends something is a yes to this only in the line made for it
 				first = !s.alone(&c, hs) && (first || s.stops(c.Body, own))
 			}
 			_, signed := unsigned(c.Body)
-			for _, d := range s.decides(&c) {
+			for _, d := range s.decisions(&c, s.answersTo, hs, !p.change) {
 				v := voice{at: s.spokeAt(&c), link: s.link(p, &c), other: d.verdict == fact.Unknown || d.verdict == fact.Held && !d.mixed, first: first, scope: d.scope, bound: d.bound, signed: signed}
 				v.on, v.no, v.mixed = d.covers(scope), d.verdict == fact.Fail || d.mixed, d.mixed
 				v.whole = d.bound == "" || !kinds[d.scope].several || d.bound == ChecksDigest(s.b.Checks)
