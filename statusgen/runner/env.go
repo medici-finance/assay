@@ -103,6 +103,18 @@ func taken(names []string) []string {
 	return slices.DeleteFunc(names, func(n string) bool { return needs.Delivery(n) || strings.HasPrefix(n, needs.FolderNames) })
 }
 
+// origins say where the value of each declared variable came from, and never what it is.
+func origins(declared []string, fresh bool) (out []string) {
+	from := "inherited"
+	if fresh {
+		from = "generated"
+	}
+	for _, n := range declared {
+		out = append(out, n+"="+from)
+	}
+	return out
+}
+
 // buildEnv returns the check's environment and the values that must never be printed, or
 // why the check cannot have it.
 func buildEnv(host []string, t Traits, fill *strings.Replacer, declared, granted, uses []string) (env, secrets []string, no *answer) {
@@ -147,9 +159,19 @@ func buildEnv(host []string, t Traits, fill *strings.Replacer, declared, granted
 		}
 		return true
 	}
+	for i, name := range declared {
+		if slices.Contains(declared[:i], name) {
+			a := unknown(BlockDefinition, "the check declares "+name+" twice, so the record cannot say where its value came from")
+			return nil, nil, &a
+		}
+		if values := hostValues(host, name); len(slices.Compact(values)) > 1 {
+			a := unknown(BlockEnvironment, name+" is set to more than one value, so the record cannot say where its value came from")
+			return nil, nil, &a
+		}
+	}
 	for _, name := range declared {
 		if !give(name, true) {
-			a := held(BlockEnvironment, "needs "+name+", which is not set: give it in the environment of the call")
+			a := held(BlockEnvironment, "the check declares "+name+", but this run has no value for it: give it in the environment of the call")
 			return nil, nil, &a
 		}
 		if !slices.Contains(granted, name) {
@@ -181,6 +203,8 @@ func buildEnv(host []string, t Traits, fill *strings.Replacer, declared, granted
 
 const leastSecret = 4 // bytes
 
+const redacted = "[redacted]"
+
 // unhidden says why a value cannot be hidden wherever the check prints it, or nil. A short one is part of
 // other words, and one of several lines comes out line by line.
 func unhidden(what, value string) *answer {
@@ -190,6 +214,8 @@ func unhidden(what, value string) *answer {
 		why = "has several lines"
 	case len(value) < leastSecret:
 		why = "is shorter than " + strconv.Itoa(leastSecret) + " bytes"
+	case strings.Contains(redacted, value):
+		why = "is part of the word that takes its place"
 	default:
 		return nil
 	}
