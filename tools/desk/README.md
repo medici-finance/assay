@@ -6188,7 +6188,8 @@ What preparation read is used under the lock only if nobody was in the way. A ru
 lock busy, or finds a new ledger row for its change, reads everything again under the lock before
 it decides (`attempt.refresh`), so a head that moved meanwhile gets a fresh decision
 (`TestQueuedReadyDecidesOnWhatIsThereNow`). With nobody in the way, `ready` still re-reads the
-change, its reviews and its comments last, and `review` the change and its reviews. A refusal
+change, its reviews and its comments last, `review` the change and its reviews, and
+`comment --head` the change. A refusal
 found while preparing is reported as it was found. A `--dry-run` makes no request under the lock.
 
 At most 12 `deskpost` processes per host prepare at once, with at most 6 requests each, and the
