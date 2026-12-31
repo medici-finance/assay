@@ -16,7 +16,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
@@ -56,22 +55,12 @@ func readAhead(numbers map[string][]int, observers ...deskkit.RequestObserver) m
 
 func readRepoAhead(repo string, numbers []int, observers ...deskkit.RequestObserver) *issueReads {
 	f, fr, err := forgeFor(repo, observers...)
-	r := &issueReads{Forge: f, repo: fr, err: err, spare: ownReads, items: map[int]deskkit.ItemRead{},
+	r := &issueReads{Forge: f, repo: fr, err: err, spare: ownReads,
 		files: map[deskkit.ReadFileInput]*deskkit.FileContent{}, cards: map[string][]byte{}}
 	if err != nil || !deskkit.CanBatchItems(f) {
 		return r
 	}
-	const kind = deskkit.ItemIssueThread
-	var mu sync.Mutex
-	chunks := slices.Collect(slices.Chunk(slices.Compact(slices.Sorted(slices.Values(numbers))), deskkit.BatchSize(kind)))
-	eachAtOnce(len(chunks), func(i int) {
-		part := deskkit.ReadItems(f, fr, kind, chunks[i])
-		mu.Lock()
-		defer mu.Unlock()
-		for n, read := range part {
-			r.items[n] = read
-		}
-	})
+	r.items = deskkit.ReadManyItems(f, fr, deskkit.ItemIssueThread, numbers)
 	var bodies []string
 	for _, read := range r.items {
 		if read.Issue != nil {
