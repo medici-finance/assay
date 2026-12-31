@@ -152,6 +152,28 @@ func TestCheckClaimScratchFile(t *testing.T) {
 		}
 	}
 
+	// "sub/../body.md" opens the other claim's file when sub links into its folder.
+	deep := filepath.Join(other, "deep")
+	if err := os.Mkdir(deep, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(deep, filepath.Join(own, "sub")); err != nil {
+		t.Fatal(err)
+	}
+	climb := strings.Join([]string{"sub", "..", "body.md"}, string(filepath.Separator))
+	t.Chdir(own)
+	for _, path := range []string{own + string(filepath.Separator) + climb, climb} {
+		if got, err := os.ReadFile(path); err != nil || string(got) != "theirs" {
+			t.Fatalf("%s reads %q (%v): the fixture does not reach the other claim's file", path, got, err)
+		}
+		if err := CheckClaimScratchFile("--body-file", path); ExitCodeOf(err) != ExitRefused {
+			t.Errorf("%s: got %v, want a refusal", path, err)
+		}
+	}
+	if err := CheckClaimScratchFile("--body-file", "body.md"); err != nil {
+		t.Errorf("the run's own file by relative path: %v", err)
+	}
+
 	// A command whose TMPDIR differs from the dispatcher's still takes the named path; it
 	// holds no file to a folder that does not stand there.
 	t.Setenv("TMPDIR", t.TempDir())

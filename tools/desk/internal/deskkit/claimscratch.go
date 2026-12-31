@@ -42,8 +42,9 @@ func claimScratchBase() string {
 }
 
 // claimScratchName turns a claim key into one path component. Every byte outside
-// [A-Za-z0-9._-], and a leading dot, is written as =XX, so two keys never share a name and
-// no key can name a parent directory. A very long key is cut and given a digest.
+// [A-Za-z0-9._-], and a leading dot, is written as =XX, so two keys get two names and no key
+// can name a parent directory. A very long key is cut and given a digest. Letter case is
+// kept, so on a case-insensitive filesystem keys differing only in case share a folder.
 func claimScratchName(claimKey string) (string, error) {
 	if strings.TrimSpace(claimKey) == "" {
 		return "", Refused("refused: an empty claim key names no scratch folder")
@@ -142,11 +143,18 @@ func CheckClaimScratchFile(flag, path string) error {
 	if err != nil {
 		return err
 	}
-	file, err := filepath.Abs(path)
-	if err != nil {
-		return Unverifiable("cannot resolve "+flag, err)
+	// Links are resolved on the path as typed. filepath.Abs drops "link/.." before the link is
+	// followed, so the path it gives can name another file than the one the verb opens.
+	typed := path
+	if !filepath.IsAbs(typed) {
+		wd, err := os.Getwd()
+		if err != nil {
+			return Unverifiable("cannot resolve "+flag, err)
+		}
+		typed = wd + string(filepath.Separator) + typed
 	}
-	if real, err := filepath.EvalSymlinks(file); err == nil {
+	file := filepath.Clean(typed)
+	if real, err := filepath.EvalSymlinks(typed); err == nil {
 		file = real
 	}
 	for dir := filepath.Dir(file); dir != filepath.Dir(dir); dir = filepath.Dir(dir) {

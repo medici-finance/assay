@@ -92,6 +92,32 @@ func TestDispatchScratchOnResume(t *testing.T) {
 	}
 }
 
+// A dry run names the folder and creates nothing.
+//
+// regression: #9799
+func TestDispatchScratchDryRun(t *testing.T) {
+	s := &stub{}
+	_, root := s.install(t)
+	plantScripts(t, root)
+	promptFile := filepath.Join(t.TempDir(), "prompt.md")
+	if rc := run([]string{"example-stream--07", "--root", root, "--repo", allowedRepo, "--dry-run", "--prompt-file", promptFile}); rc != deskkit.ExitOK {
+		t.Fatalf("dry run rc = %d, want 0", rc)
+	}
+	body, err := os.ReadFile(emittedPathFor(promptFile))
+	if err != nil {
+		t.Fatalf("prompt file: %v", err)
+	}
+	dir := namedScratch(string(body))
+	if dir == "" {
+		t.Fatal("the dry-run prompt names no scratch folder")
+	}
+	for _, p := range []string{dir, filepath.Dir(dir)} {
+		if _, err := os.Lstat(p); !os.IsNotExist(err) {
+			t.Errorf("the dry run left %s (%v)", p, err)
+		}
+	}
+}
+
 // A folder that cannot be made emits no prompt and releases the claim.
 //
 // regression: #9799
