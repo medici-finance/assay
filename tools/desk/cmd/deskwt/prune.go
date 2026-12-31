@@ -850,15 +850,10 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 	//
 	// A commit that only a dropped entry names gets a ref first (savecommits.go). When it cannot
 	// get one, the sweep says so and goes on without this step.
-	saved := map[string]bool{}
-	note := func(commits []string) {
-		for _, sha := range commits {
-			saved[sha] = true
-		}
-	}
+	var saved []string
 	bookkeep := func() error {
 		n, commits, err := pruneRegistrations(guard, dir, nil, opts.dryRun)
-		note(commits)
+		saved = append(saved, commits...)
 		res.bookkept += n
 		var skipped *commitsNotSaved
 		if errors.As(err, &skipped) {
@@ -955,7 +950,7 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 				dirs[i] = admins[rt]
 			}
 			commits, err := saveCommits(dir, dirs, opts.dryRun)
-			note(commits)
+			saved = append(saved, commits...)
 			return err
 		})
 		res.reclaimed = reclaimed
@@ -1013,7 +1008,8 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 		}
 	}
 
-	res.savedLine = savedCommitsLine(dir, len(saved), opts.dryRun)
+	slices.Sort(saved)
+	res.savedLine = savedCommitsLine(dir, len(slices.Compact(saved)), opts.dryRun)
 	res.warns = append(res.warns, leftoverRemovals(guard, time.Now())...)
 
 	// The sweep's clock, read once: the fresh-worktree safety window's age test and the

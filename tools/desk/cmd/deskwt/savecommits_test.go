@@ -73,13 +73,15 @@ func isPrune(args []string) bool {
 }
 
 // The sweep drops the registration as git does, and the commit keeps a name that survives git's
-// own clean-up. The dry run gives the same counts and writes nothing.
+// own clean-up. The dry run gives the same counts and writes nothing. deskmerge deletes its
+// temporary refs, so one of them does not make the commit safe.
 func TestPruneSavesUnpushedCommit(t *testing.T) {
 	for name, wholeFolder := range map[string]bool{"git-file-gone": false, "folder-gone": true} {
 		t.Run(name, func(t *testing.T) {
 			work := newRepo(t)
 			withEnv(t, work)
 			target, sha := detachedOnlyCopy(t, work, "only-"+name)
+			mustGit(t, work, "update-ref", "refs/deskmerge/tmp/x", sha)
 			unlink(t, target, wholeFolder)
 
 			before := hashTree(t, filepath.Join(work, ".git"))
@@ -100,6 +102,7 @@ func TestPruneSavesUnpushedCommit(t *testing.T) {
 				}
 			}
 
+			mustGit(t, work, "update-ref", "-d", "refs/deskmerge/tmp/x")
 			mustGit(t, work, "worktree", "prune")
 			mustGit(t, work, "reflog", "expire", "--expire=now", "--all")
 			mustGit(t, work, "gc", "--quiet", "--prune=now")
@@ -278,18 +281,6 @@ func TestReclaimClearsLockedEntriesOfPushedCommits(t *testing.T) {
 	}
 }
 
-// deskmerge deletes its temporary refs, so one of them does not make a commit safe.
-func TestPruneSavesUnpushedCommitOnTemporaryRef(t *testing.T) {
-	work := newRepo(t)
-	withEnv(t, work)
-	target, sha := detachedOnlyCopy(t, work, "temporary-ref")
-	mustGit(t, work, "update-ref", "refs/deskmerge/tmp/x", sha)
-	unlink(t, target, false)
-	if out := pruneOK(t); !slices.Equal(savedCommits(t, work), []string{sha}) {
-		t.Fatalf("a temporary ref counted as saving the commit:\n%s", out)
-	}
-}
-
 // When a commit cannot be saved or judged, the entries and their locks stay, the sweep says so,
 // and the rest of it goes on. The next sweep makes up for it.
 func TestPruneIsSkippedWhenCommitsCannotBeSaved(t *testing.T) {
@@ -297,57 +288,49 @@ func TestPruneIsSkippedWhenCommitsCannotBeSaved(t *testing.T) {
 		t.Run(broken, func(t *testing.T) {
 			work := newRepo(t)
 			withEnv(t, work)
+			admin := func(wt string) string { return filepath.Join(work, ".git", "worktrees", filepath.Base(wt)) }
 			target, sha := detachedOnlyCopy(t, work, "unsaved")
 			locked, lockedSHA := detachedOnlyCopy(t, work, "unsaved-locked")
-			mustGit(t, work, "worktree", "lock", "--reason", "mine", locked)
+			mustGit(t, work, "worktree", "lock", locked)
 			unlink(t, target, false)
 			unlink(t, locked, true)
-			healthy := addWorktree(t, "healthy")
-			mustGit(t, work, "worktree", "lock", healthy)
+			mustGit(t, work, "worktree", "lock", addWorktree(t, "healthy"))
 			merged := addWorktree(t, "merged")
 			ageAdminEntry(t, work, merged)
 
 			fail := true
 			onGit(t, func(args []string) error {
-				if fail && slices.Contains(args, "--stdin") && args[0] == broken {
+				if fail && args[0] == broken && slices.Contains(args, "--stdin") {
 					return os.ErrInvalid
 				}
 				return nil
 			})
-			if broken == "HEAD" {
-				for _, wt := range []string{target, locked} { // a HEAD that cannot be read, for root too
-					head := filepath.Join(work, ".git", "worktrees", filepath.Base(wt), "HEAD")
-					if err := os.Rename(head, head+".aside"); err != nil {
-						t.Fatal(err)
-					}
-					if err := os.Mkdir(head, 0o755); err != nil {
+			move := func(from, to string) {
+				for _, wt := range []string{target, locked} {
+					if err := os.Rename(filepath.Join(admin(wt), from), filepath.Join(admin(wt), to)); err != nil {
 						t.Fatal(err)
 					}
 				}
 			}
+			if broken == "HEAD" { // a folder in its place cannot be read, by root either
+				move("HEAD", "HEAD.aside")
+				move("logs", "HEAD")
+			}
 			args := []string{"--reclaim-stale-locks", "--lock-ttl", "1ns", "--no-singleton"}
 			out := pruneOK(t, args...)
-			for _, wt := range []string{target, locked} {
-				assertExists(t, filepath.Join(work, ".git", "worktrees", filepath.Base(wt)))
-			}
-			assertExists(t, filepath.Join(work, ".git", "worktrees", filepath.Base(locked), "locked"))
-			if !strings.Contains(out, "no missing worktree is pruned") || !strings.Contains(out, "pruned 0 bookkeeping") ||
-				!strings.Contains(out, "the locks of 1 worktrees without a .git file stay") || !strings.Contains(out, "locks-reclaimed 1") {
-				t.Fatalf("the skipped step is not reported, or a healthy lock was held too:\n%s", out)
+			assertExists(t, admin(target))
+			assertExists(t, filepath.Join(admin(locked), "locked"))
+			for _, want := range []string{"no missing worktree is pruned", "pruned 0 bookkeeping", "the locks of 1 worktrees without a .git file stay", "locks-reclaimed 1"} {
+				if !strings.Contains(out, want) {
+					t.Fatalf("no %q:\n%s", want, out)
+				}
 			}
 			gone(t, merged, out)
 
 			fail = false
 			if broken == "HEAD" {
-				for _, wt := range []string{target, locked} {
-					head := filepath.Join(work, ".git", "worktrees", filepath.Base(wt), "HEAD")
-					if err := os.Remove(head); err != nil {
-						t.Fatal(err)
-					}
-					if err := os.Rename(head+".aside", head); err != nil {
-						t.Fatal(err)
-					}
-				}
+				move("HEAD", "logs")
+				move("HEAD.aside", "HEAD")
 			}
 			out = pruneOK(t, args...)
 			want := []string{sha, lockedSHA}
@@ -408,61 +391,45 @@ func TestPruneSavesCommitsOfBrokenEntries(t *testing.T) {
 	work := newRepo(t)
 	withEnv(t, work)
 	registry := filepath.Join(work, ".git", "worktrees")
-	put := func(target, file, text string) {
-		writeFile(t, filepath.Join(registry, filepath.Base(target), file), text)
+	put := func(name, file, text string) {
+		writeFile(t, filepath.Join(registry, "tracker-"+name, file), text)
 	}
 	var want []string
-
-	noPointer, sha := detachedOnlyCopy(t, work, "no-pointer")
-	put(noPointer, "gitdir", "")
-	want = append(want, sha)
-	cutPointer, sha := detachedOnlyCopy(t, work, "cut-pointer")
-	put(cutPointer, "gitdir", filepath.Join(cutPointer, ".g"))
-	want = append(want, sha)
-	double, sha := detachedOnlyCopy(t, work, "double-1")
-	want = append(want, sha)
 	first := addWorktree(t, "double-0")
-	mustGit(t, first, "checkout", "--detach")
-	put(double, "gitdir", filepath.Join(first, ".git")+"\n")
-
-	empty := addWorktree(t, "empty")
-	unlink(t, empty, false)
-	put(empty, "HEAD", "")
-	garbled := addWorktree(t, "garbled")
-	unlink(t, garbled, false)
-	put(garbled, "HEAD", "\x00\x00\x00")
-	noHead := addWorktree(t, "no-head")
-	unlink(t, noHead, true)
-	if err := os.Remove(filepath.Join(registry, filepath.Base(noHead), "HEAD")); err != nil {
+	for name, gitdir := range map[string]string{
+		"no-pointer": "", "cut-pointer": filepath.Join(registry, ".g"), "double-1": filepath.Join(first, ".git") + "\n",
+	} {
+		_, sha := detachedOnlyCopy(t, work, name)
+		put(name, "gitdir", gitdir)
+		want = append(want, sha)
+	}
+	slices.Sort(want)
+	for name, head := range map[string]string{
+		"empty": "", "garbled": "\x00\x00\x00", "lost-object": strings.Repeat("1", 40), "unborn": "ref: refs/heads/never-committed\n",
+		"no-head": "removed below", "on-branch": "ref: refs/heads/on-branch\n",
+	} {
+		unlink(t, addWorktree(t, name), name == "unborn")
+		put(name, "HEAD", head)
+	}
+	if err := os.Remove(filepath.Join(registry, "tracker-no-head", "HEAD")); err != nil {
 		t.Fatal(err)
 	}
-	lostObject := addWorktree(t, "lost-object")
-	unlink(t, lostObject, false)
-	put(lostObject, "HEAD", strings.Repeat("1", 40))
-	unborn := addWorktree(t, "unborn")
-	mustGit(t, unborn, "checkout", "--orphan", "never-committed")
-	unlink(t, unborn, true)
-	onBranch := addWorktree(t, "on-branch")
-	unlink(t, onBranch, false)
 	writeFile(t, filepath.Join(registry, "stray-file"), "not a folder")
 
 	plan := pruneOK(t, "--dry-run")
 	live := pruneOK(t, "--no-singleton")
-	if !strings.Contains(plan, "would prune 10 bookkeeping") || !strings.Contains(live, "pruned 10 bookkeeping") {
-		t.Fatalf("dry run and real run count different entries:\n%s\n%s", plan, live)
+	if !strings.Contains(plan, "would prune 10 bookkeeping") || !strings.Contains(live, "pruned 10 bookkeeping") ||
+		!strings.Contains(plan, "3 would be saved now") || !strings.Contains(live, "3 saved now") {
+		t.Fatalf("dry run and real run disagree:\n%s\n%s", plan, live)
 	}
-	if !strings.Contains(plan, "3 would be saved now") || !strings.Contains(live, "3 saved now") {
-		t.Fatalf("dry run and real run save different commits:\n%s\n%s", plan, live)
-	}
-	if !strings.Contains(plan, "would clear stale registration "+resolvePath(garbled)) {
+	if !strings.Contains(plan, "would clear stale registration "+resolvePath(filepath.Join(filepath.Dir(first), "tracker-garbled"))) {
 		t.Fatalf("the dry run holds an entry that the real run drops:\n%s", plan)
 	}
-	slices.Sort(want)
 	if got := savedCommits(t, work); !slices.Equal(got, want) {
 		t.Fatalf("saved %v, want %v:\n%s", got, want, live)
 	}
-	for _, target := range []string{noPointer, cutPointer, double, empty, garbled, noHead, lostObject, unborn, onBranch} {
-		gone(t, filepath.Join(registry, filepath.Base(target)), live)
+	if left, err := filepath.Glob(filepath.Join(registry, "tracker-*")); err != nil || len(left) != 1 {
+		t.Fatalf("entries left: %v, %v", left, err)
 	}
 }
 
