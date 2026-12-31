@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "derived-board/03",
+  "at": "2026-12-31T22:07:43.475905Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "6",
+    "old": "92aa1a4bbd8d903e3abbbdbf1b0ae78dca24cfaa",
+    "new": "fc1d45df03dcf06e50fb922cdfc7e0abf16982d5",
+    "why": "The tests that it named went with the old statusgen. New ones cover the same three cases, and the check asks for each by name."
+  }
+}

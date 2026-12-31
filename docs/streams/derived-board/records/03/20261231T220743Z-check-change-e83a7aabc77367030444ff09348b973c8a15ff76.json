@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "derived-board/03",
+  "at": "2026-12-31T22:07:43.475894Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "4",
+    "old": "ebba6a7b0a2b1c0ca5a862e5176000ef09d4830e",
+    "new": "a71f9af7de2b72b04c9c94459b40b8bea86d222e",
+    "why": "The old command read a list of briefs that reconcile no longer prints. The new one compares the delivery on record with what the forge gives today for pull request 80, number and merge commit both."
+  }
+}
