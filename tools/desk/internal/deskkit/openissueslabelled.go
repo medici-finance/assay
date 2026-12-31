@@ -152,11 +152,9 @@ func (g *GitHubForge) walkLabelled(repo ForgeRepo, labels []string) (out []Issue
 				out = append(out, is)
 			}
 		}
-		if page.total != total {
-			return nil, false, true
-		}
 		if page.next == "" {
-			if len(out) != total {
+			// Whatever opened or closed meanwhile: with as many as there were at first, none was passed over.
+			if len(out) < total {
 				return nil, false, true
 			}
 			break

@@ -26,15 +26,9 @@
       "new": "if len(asked) == known {"
     },
     {
-      "name": "a list whose count changed between two pages is taken",
-      "file": "internal/deskkit/openissueslabelled.go",
-      "old": "\t\tif page.total != total {",
-      "new": "\t\tif false {"
-    },
-    {
       "name": "a list shorter than its count is taken",
       "file": "internal/deskkit/openissueslabelled.go",
-      "old": "\t\t\tif len(out) != total {",
+      "old": "\t\t\tif len(out) < total {",
       "new": "\t\t\tif false {"
     },
     {

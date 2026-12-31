@@ -245,7 +245,8 @@ func TestOpenIssuesLabelledIsAPartOfTheListing(t *testing.T) {
 		}, most: 99},
 		"an error beside the answer": {total: 300, set: func(h *listingHub) {
 			h.answer = func(_ string, repo map[string]any) any {
-				repo["issues"].(map[string]any)["nodes"].([]any)[3] = nil
+				is := repo["issues"].(map[string]any)
+				is["nodes"], is["totalCount"] = is["nodes"].([]any)[1:], is["totalCount"].(int)-1
 				return []any{map[string]any{"message": "internal"}}
 			}
 		}, most: 99},
@@ -264,7 +265,7 @@ func TestOpenIssuesLabelledIsAPartOfTheListing(t *testing.T) {
 		}, most: 99},
 		"the labels of an issue go on": {total: 300, set: func(h *listingHub) {
 			h.answer = func(_ string, repo map[string]any) any {
-				repo["issues"].(map[string]any)["nodes"].([]any)[3].(map[string]any)["labels"].(map[string]any)["pageInfo"] = map[string]any{"hasNextPage": true}
+				repo["issues"].(map[string]any)["nodes"].([]any)[3].(map[string]any)["labels"] = map[string]any{"pageInfo": map[string]any{"hasNextPage": true}, "nodes": labelRows([]string{"bug"})}
 				return nil
 			}
 		}, most: 99},
