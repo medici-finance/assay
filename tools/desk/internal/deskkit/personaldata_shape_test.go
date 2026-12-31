@@ -54,6 +54,7 @@ func TestFalseGitRemoteIsAnEmail(t *testing.T) {
 func TestUsualCloneAddressPasses(t *testing.T) {
 	// Invented, and assembled from fragments: a tree sweep reads a whole remote as a real one.
 	host, ssh := "@"+"corp-mail.dev", "ssh"+"://"
+	forge := "git" + "@github.com"
 	for _, text := range []string{
 		"git" + host + ":team/project.git", "git" + host + ":team/project", "GIT" + host + ":project",
 		"git" + host + ":~" + "me/project.git", "git" + host + ":/srv/git/project.git",
@@ -69,11 +70,11 @@ func TestUsualCloneAddressPasses(t *testing.T) {
 		"url = git" + host + ":team/project.git", "origin=git" + host + ":team/project",
 		// A dependency pinned to a tag, a branch or a commit.
 		"git+https://git" + host + "/team/project.git@v1.2.3", "git+" + ssh + "git" + host + "/team/project.git@main",
-		"git+" + ssh + "git@github.com/example-org/project@0123abc", "git" + host + ":team/project.git@release/1.x",
-		"deploy" + host + ":team/project.git@v1.2.3#egg=project", "pkg@git+" + ssh + "git@github.com/example-org/project.git@v2",
+		"git+" + ssh + forge + "/example-org/project@0123abc", "git" + host + ":team/project.git@release/1.x",
+		"deploy" + host + ":team/project.git@v1.2.3#egg=project", "pkg@git+" + ssh + forge + "/example-org/project.git@v2",
 		// The forge prefix that git's rewrite rule names, with nothing after it.
-		ssh + "git@github.com/", "\"" + ssh + "git@github.com/\"", "url." + ssh + "git@github.com/.insteadOf",
-		"url.git@github.com:.insteadOf", "url." + ssh + "git" + host + "/.insteadOf",
+		ssh + forge + "/", "\"" + ssh + forge + "/\"", "url." + ssh + forge + "/.insteadOf",
+		"url." + forge + ":.insteadOf", "url." + ssh + "git" + host + "/.insteadOf",
 	} {
 		t.Run(text, func(t *testing.T) {
 			if got := shapeRules("clone " + text + " first"); got != "" {
