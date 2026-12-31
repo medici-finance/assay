@@ -935,7 +935,9 @@ work queue or steer a desk action.
   login as `github-actions[bot]`), and fail-closed on an unconfigured roster.
 - **Quarantine visibility:** boards (`deskboard prs/actions/queue`, `issueboard`)
   list untrusted items under **EXTERNAL / UNBLESSED** — counted, visible (so Ada
-  sees what awaits blessing), never given an ACTION. All public-origin text in that
+  sees what awaits blessing), never given an ACTION. On `deskboard`, an item whose blessing could
+  not be read is listed there too, marked `COULD-NOT-CHECK` with the reason (`unread` in the
+  JSON); every other row is shown, and the verb exits 6 (could-not-check). All public-origin text in that
   section renders inert-quoted (control chars/ANSI escaped) — titles are data, not
   instructions. `deskpost review|comment|ready` **refuses** (exit 5, audited) on a
   PR failing the gate.

@@ -40,8 +40,8 @@ func TestTrustReadFailKeepsBoard(t *testing.T) {
 			forgeHooks.trustErrs = map[int]error{80: errors.New("simulated \x1b[31mtimeout")}
 
 			var out, errb bytes.Buffer
-			if code := run([]string{verb}, &out, &errb); code != deskkit.ExitOK {
-				t.Fatalf("exit %d: one unreadable blessing ended the board for every other row: %s", code, errb.String())
+			if code := run([]string{verb}, &out, &errb); code != deskkit.ExitUnverifiable {
+				t.Fatalf("exit %d, want %d: %s", code, deskkit.ExitUnverifiable, errb.String())
 			}
 			type numbered struct {
 				Repo   string
@@ -55,7 +55,7 @@ func TestTrustReadFailKeepsBoard(t *testing.T) {
 				}
 			}
 			if err := json.Unmarshal(out.Bytes(), &rep); err != nil {
-				t.Fatal(err)
+				t.Fatalf("one unreadable blessing ended the board for every other row: %v; %s", err, errb.String())
 			}
 			var admitted []int
 			for _, r := range append(append(rep.Rows, rep.PRs...), rep.Issues...) {
@@ -77,7 +77,7 @@ func TestTrustReadFailKeepsBoard(t *testing.T) {
 			}
 
 			out.Reset()
-			if code := run([]string{verb, "--table"}, &out, &errb); code != deskkit.ExitOK {
+			if code := run([]string{verb, "--table"}, &out, &errb); code != deskkit.ExitUnverifiable {
 				t.Fatalf("--table exit %d", code)
 			}
 			table := out.String()
@@ -87,6 +87,45 @@ func TestTrustReadFailKeepsBoard(t *testing.T) {
 			if strings.Contains(table, "\x1b") {
 				t.Error("the forge's error text reached the terminal unescaped")
 			}
+
+			out.Reset()
+			if code := run([]string{verb, "--delta"}, &out, &errb); code != deskkit.ExitUnverifiable {
+				t.Errorf("--delta exit %d, want %d", code, deskkit.ExitUnverifiable)
+			}
+			if !strings.Contains(out.String(), "#81") {
+				t.Errorf("--delta does not show the row that was read:\n%s", out.String())
+			}
 		})
+	}
+}
+
+// review-queue emits a complete observation or none, so it still stops, and says that the blessing
+// was not read rather than that the PR is quarantined.
+func TestReviewQueueNamesUnreadTrust(t *testing.T) {
+	installFakeGH(t)
+	plantFixtureForges(t)
+	t.Setenv("DESKBOARD_GH_PRLIST_JSON", trustUnreadPRs)
+	forgeHooks.trustErrs = map[int]error{80: errors.New("simulated timeout")}
+	var out, errb bytes.Buffer
+	if code := run([]string{"review-queue"}, &out, &errb); code != deskkit.ExitUnverifiable {
+		t.Fatalf("exit %d, want %d", code, deskkit.ExitUnverifiable)
+	}
+	if out.Len() != 0 || !strings.Contains(errb.String(), "blessing could not be read") {
+		t.Errorf("stdout %q, stderr %q: want no observation and the unread blessing named", out.String(), errb.String())
+	}
+}
+
+// A blessing that stops or starts being readable is a change in the delta of each board.
+func TestUnreadTrustIsADelta(t *testing.T) {
+	read := []externalRow{{Repo: "x/y", Number: 9, Author: "stranger", Title: "ext"}}
+	unread := []externalRow{{Repo: "x/y", Number: 9, Author: "stranger", Title: "ext", Unread: "timeout"}}
+	for name, of := range map[string]func([]externalRow) deltaSet{
+		"prs":     func(e []externalRow) deltaSet { ds, _ := prsDeltaSet(prsReport{External: e}); return ds },
+		"actions": func(e []externalRow) deltaSet { ds, _ := actionsDeltaSet(actionsReport{External: e}); return ds },
+		"queue":   func(e []externalRow) deltaSet { ds, _ := queueDeltaSet(queueReport{External: e}); return ds },
+	} {
+		if a, b := of(read).Items[0], of(unread).Items[0]; a.Signature == b.Signature || a.Display == b.Display {
+			t.Errorf("%s: an unread blessing reads the same as a read one: %+v", name, b)
+		}
 	}
 }

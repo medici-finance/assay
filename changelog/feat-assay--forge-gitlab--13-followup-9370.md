@@ -1,0 +1,2 @@
+### Fixed
+- `deskboard actions`, `prs` and `queue` no longer print nothing when the blessing of one outsider's pull request or issue cannot be read. Every other row is shown. That one is listed under EXTERNAL / UNBLESSED as `COULD-NOT-CHECK` with the reason (`unread` in the JSON) and is never treated as blessed. The exit code is still 6, also with `--delta` and `--quiet`. `review-queue` still emits a complete observation or none, and now says when an unread blessing is the cause.

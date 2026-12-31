@@ -455,8 +455,8 @@ func runDeltaQuiet(stdout, stderr io.Writer, sub string, rep *Report, delta, qui
 	if !delta {
 		return deltaAuditDetail(dr) + " snapshot=held(quiet-only)", true
 	}
-	// The fetchers already abort (exit 6) on any partial/errored read, so reaching
-	// here means the read was good. Overwriting a prior corrupt file HEALS it.
+	// The fetchers abort (exit 6) on a failed list read, and an unread blessing is part of its row's
+	// signature, so what is saved is what was shown. Overwriting a prior corrupt file HEALS it.
 	cur := snapshot{Schema: snapshotSchema, Items: map[string]string{}}
 	for _, it := range ds.Items {
 		cur.Items[it.ID] = it.Signature
