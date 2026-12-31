@@ -36,7 +36,7 @@ type ContextAcceptance struct {
 }
 
 func (a ContextAcceptance) validate(c Candidate) error {
-	if err := a.AcceptanceBinding.Validate(c); err != nil {
+	if err := a.Validate(c); err != nil {
 		return err
 	}
 	if a.RequiredFacts == nil {
