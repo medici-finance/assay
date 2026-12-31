@@ -3,8 +3,8 @@
   "control": {
     "name": "CONTROL: packed-refs is rewritten without taking packed-refs.lock (#10457)",
     "file": "reflock.go",
-    "old": "\tlock, err := acquireLock(path, time.Now().Add(packedRefsLockWait))\n\tif err != nil {\n\t\treturn err\n\t}\n",
-    "new": "\tvar lock *lockFile\n"
+    "old": "\tpacked, err := tryLock(path)\n\tif err != nil {\n\t\treturn err\n\t}\n",
+    "new": "\tvar packed *lockFile\n\tvar err error\n"
   },
   "mutations": [
     {
@@ -16,8 +16,8 @@
     {
       "name": "a held lock is not waited for",
       "file": "reflock.go",
-      "old": "\t\tif left <= 0 {",
-      "new": "\t\tif left <= time.Hour {"
+      "old": "\tif left <= 0 {",
+      "new": "\tif left <= time.Hour {"
     },
     {
       "name": "release removes the lock file of somebody else",
@@ -28,8 +28,8 @@
     {
       "name": "packed-refs.lock is left behind",
       "file": "reflock.go",
-      "old": "\tdefer lock.release()\n\tdata, records",
-      "new": "\tdefer func() { _ = lock }()\n\tdata, records"
+      "old": "\tdefer packed.release()\n",
+      "new": ""
     },
     {
       "name": "a loose ref with another value is removed",
@@ -64,8 +64,8 @@
     {
       "name": "the mode of packed-refs is lost",
       "file": "reflock.go",
-      "old": "fi.Mode().Perm()); err != nil {",
-      "new": "0o600); fi != nil && err != nil {"
+      "old": "os.Chmod(draft.path, fi.Mode().Perm())",
+      "new": "os.Chmod(draft.path, fi.Mode().Perm()&0o600)"
     },
     {
       "name": "a symbolic link packed-refs is replaced by a file",
@@ -76,8 +76,8 @@
     {
       "name": "packed-refs is written with nothing to remove",
       "file": "reflock.go",
-      "old": "\tif len(gone) > 0 {",
-      "new": "\tif len(data) > 0 {"
+      "old": "\tif len(gone) == 0 {\n\t\treturn nil\n\t}\n\tkept",
+      "new": "\tkept"
     },
     {
       "name": "packed staged refs need a second rewrite",
@@ -126,6 +126,24 @@
       "file": "write.go",
       "old": "lock, err := acquireLock(head, time.Now().Add(refLockWait))",
       "new": "lock, err := acquireLock(head+\"-x\", time.Now().Add(refLockWait))"
+    },
+    {
+      "name": "the new packed-refs is written under the lock",
+      "file": "reflock.go",
+      "old": "\tif draft == nil || !bytes.Equal(draft.data, kept) {",
+      "new": "\tif draft == nil || len(kept) > 0 {"
+    },
+    {
+      "name": "a copy written from an older packed-refs is used",
+      "file": "reflock.go",
+      "old": "\tif draft == nil || !bytes.Equal(draft.data, kept) {",
+      "new": "\tif draft == nil {"
+    },
+    {
+      "name": "an unused copy stays",
+      "file": "reflock.go",
+      "old": "\t\t_ = os.Remove(d.path)\n",
+      "new": ""
     }
   ]
 }

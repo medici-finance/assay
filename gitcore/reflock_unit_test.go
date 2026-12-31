@@ -6,6 +6,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strings"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -62,8 +63,8 @@ func TestAcquireLock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := acquireLock(file, time.Now().Add(20*time.Millisecond)); !errors.Is(err, fs.ErrExist) {
-		t.Errorf("second lock = %v, want ErrExist", err)
+	if _, err := acquireLock(file, time.Now().Add(20*time.Millisecond)); !errors.Is(err, errLockHeld) || !strings.Contains(err.Error(), file+".lock") || !strings.Contains(err.Error(), "safe to delete") {
+		t.Errorf("second lock = %v, want errLockHeld, the file and when to delete it", err)
 	}
 	time.AfterFunc(50*time.Millisecond, first.release)
 	second, err := acquireLock(file, time.Now().Add(10*time.Second))
@@ -180,4 +181,74 @@ func TestRefUpdateKeepsUpdatedRef(t *testing.T) {
 		t.Errorf("refs/x/ = %s", got)
 	}
 	noLockLeft(t, f)
+}
+
+// While a removal waits for packed-refs.lock it holds no ref lock: git can update the ref in that
+// time, and a process stopped then leaves no lock. The updated ref is kept.
+func TestRefRemovalHoldsNoRefLockWhileWaiting(t *testing.T) {
+	origin, work := packedWithStaleRef(t, stalePruned)
+	packed := filepath.Join(work.Dir, ".git", "packed-refs")
+	writeTestFile(t, packed+".lock", "")
+	old := plumbing.NewHash(mustFixtureGit(t, work, "rev-parse", stalePruned))
+	next := origin.CommitFile(t, "n.txt", "n\n", "next")
+	mustFixtureGit(t, work, "fetch", "-q", "origin", "main")
+	repo, done := openFixture(t, work), make(chan []refOutcome, 1)
+	go func() { done <- repo.removeRefs([]refRemoval{{stalePruned, &old}}, "") }()
+	refLock := filepath.Join(work.Dir, ".git", filepath.FromSlash(stalePruned)+".lock")
+	time.Sleep(200 * time.Millisecond)
+	free := 0
+	for range 100 {
+		if _, err := os.Lstat(refLock); errors.Is(err, fs.ErrNotExist) {
+			free++
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if free < 50 {
+		t.Errorf("the ref lock was held in %d of 100 looks while the removal waited", 100-free)
+	}
+	if _, err := work.Git("-c", "core.filesRefLockTimeout=2000", "update-ref", stalePruned, next); err != nil {
+		t.Errorf("git cannot update the ref while the removal waits: %v", err)
+	}
+	if err := os.Remove(packed + ".lock"); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-done; got[0].removed || !errors.Is(got[0].err, errRefChanged) {
+		t.Errorf("outcome = %+v, want errRefChanged", got[0])
+	}
+	if got := mustFixtureGit(t, work, "rev-parse", stalePruned); got != next {
+		t.Errorf("%s = %s, want %s", stalePruned, got, next)
+	}
+	noLockLeft(t, work)
+}
+
+// The new packed-refs is complete on disk before packed-refs.lock is taken, for a prune and for
+// the staging namespace, and it is what packed-refs becomes.
+func TestRefRemovalWritesBeforeLocking(t *testing.T) {
+	for _, tc := range removals {
+		t.Run(tc.name, func(t *testing.T) {
+			origin, work := packedWithStaleRef(t, tc.ref)
+			var draft os.FileInfo
+			onPackedRefsRead(t, func() {
+				found, err := filepath.Glob(filepath.Join(work.Dir, ".git", "packed-refs.new-*"))
+				if err != nil || len(found) != 1 {
+					t.Errorf("copies written before the lock: %v, %v; want one", found, err)
+					return
+				}
+				if draft, err = os.Stat(found[0]); err != nil {
+					t.Error(err)
+				}
+			})
+			if err := tc.remove(openFixture(t, work), origin.Dir); err != nil {
+				t.Fatal(err)
+			}
+			packed := filepath.Join(work.Dir, ".git", "packed-refs")
+			if now, err := os.Stat(packed); err != nil || draft == nil || !os.SameFile(now, draft) {
+				t.Errorf("packed-refs is not the file written before the lock (%v)", err)
+			}
+			if hasRef(work, tc.ref) {
+				t.Errorf("%s is still there", tc.ref)
+			}
+			noLockLeft(t, work)
+		})
+	}
 }

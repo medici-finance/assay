@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/go-git/go-git/v5/config"
 	"github.com/go-git/go-git/v5/plumbing"
@@ -376,9 +377,8 @@ func (r *Repo) dropStage(stage string) error {
 		}
 		return nil
 	}
-	err = rewritePackedRefs(gitDir, func(records []packedRef) map[int]bool {
-		return selectPacked(records, nil, nil, stage)
-	}, func() { looseErr = removeStagedFiles(dir) })
+	err = dropPackedStage(path, stage)
+	looseErr = removeStagedFiles(dir)
 	if err != nil && readErr == nil {
 		// The lock did not come free. What counts is whether a staged ref is left.
 		if packed, readErr = stagePacked(path, stage); readErr == nil && !packed {
@@ -389,6 +389,19 @@ func (r *Repo) dropStage(stage string) error {
 		return fmt.Errorf("gitcore: fetch: drop staged refs under %s: %w", stage, err)
 	}
 	return nil
+}
+
+func dropPackedStage(path, stage string) error {
+	draft := draftWithout(path, nil, stage)
+	defer draft.discard()
+	lock, err := acquireLock(path, time.Now().Add(packedRefsLockWait))
+	if err != nil {
+		return err
+	}
+	defer lock.release()
+	return rewritePackedRefs(path, draft, func(records []packedRef) map[int]bool {
+		return selectPacked(records, nil, nil, stage)
+	})
 }
 
 func stagePacked(path, stage string) (bool, error) {

@@ -41,10 +41,19 @@ import (
 // leaves the ref at its current value and never at an older packed one.
 //
 // Every lock is created with O_EXCL. One that another process holds is waited for, for a limited
-// time, and never removed. Every return and a panic remove the locks taken here. A killed
-// process leaves them, as a killed git does: git and this package then refuse to touch what the
-// lock covers until somebody deletes the file, and the error names it. The unfinished copy
-// (packed-refs.new-*) that a kill can leave as well is read by nobody and blocks nothing.
+// time, and never removed. Every return and a panic remove the locks taken here.
+//
+// A process that is stopped by a signal leaves them. git removes its own in a signal handler, but
+// a Go library cannot do that safely. Listening for a signal keeps it from ending the process, so
+// the library would have to send it again, and it cannot find out whether the command listens too
+// (some do, and finish their work on the first signal): that command would get the signal twice,
+// and one that does not would live on if the library sent nothing. So the locks are held as short
+// as the protocol allows instead. No lock is held while waiting for packed-refs.lock, and the new
+// packed-refs is written and synced to disk before any lock is taken; under the locks it is only
+// checked against the current file and renamed. If a lock is left all the same, git and this
+// package refuse to touch what it covers until somebody deletes the file, and the error says which
+// file and when that is safe. An unfinished copy (packed-refs.new-*) is read by nobody and blocks
+// nothing.
 //
 // The git binary would do the same with `update-ref --stdin`. gitcore runs no external git and
 // no hooks (see the package comment), and that command refuses the whole transaction for one ref
@@ -72,32 +81,52 @@ type lockFile struct {
 	info os.FileInfo
 }
 
-// acquireLock creates path+".lock" exclusively. While another process holds it, it retries with
-// git's quadratic backoff until deadline; it always tries at least once.
-func acquireLock(path string, deadline time.Time) (*lockFile, error) {
+// errLockHeld is wrapped by the error for a lock that another process holds.
+var errLockHeld = errors.New("another git process holds the lock")
+
+// tryLock creates path+".lock" exclusively, or fails with errLockHeld.
+func tryLock(path string) (*lockFile, error) {
 	name := path + lockSuffix
-	for n := 1; ; n++ {
-		f, err := os.OpenFile(name, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o666)
-		if err == nil {
-			info, serr := f.Stat()
-			if err := errors.Join(serr, f.Close()); err != nil {
-				_ = os.Remove(name)
-				return nil, err
-			}
-			return &lockFile{path: name, info: info}, nil
-		}
-		// Windows reports a lock file that is just being deleted as access denied.
-		held := errors.Is(err, fs.ErrExist) || runtime.GOOS == "windows" && errors.Is(err, fs.ErrPermission)
-		if !held {
+	f, err := os.OpenFile(name, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o666)
+	if err == nil {
+		info, serr := f.Stat()
+		if err := errors.Join(serr, f.Close()); err != nil {
+			_ = os.Remove(name)
 			return nil, err
 		}
-		left := time.Until(deadline)
-		if left <= 0 {
-			return nil, fmt.Errorf("%s is held by another git process; if none is running, a killed one left it and it has to be deleted by hand: %w", name, err)
-		}
-		backoff := time.Duration(min(n*n, 1000)) * time.Millisecond
-		time.Sleep(min(left, backoff*3/4+rand.N(backoff/2)))
+		return &lockFile{path: name, info: info}, nil
 	}
+	// Windows reports a lock file that is just being deleted as access denied.
+	if errors.Is(err, fs.ErrExist) || runtime.GOOS == "windows" && errors.Is(err, fs.ErrPermission) {
+		return nil, heldError(name)
+	}
+	return nil, err
+}
+
+func heldError(name string) error {
+	return fmt.Errorf("%w %s; if that file is still there when no git and no desk command runs in this repository, a stopped one left it, and it is safe to delete it", errLockHeld, name)
+}
+
+// acquireLock is tryLock that waits for a held lock until deadline. It always tries once.
+func acquireLock(path string, deadline time.Time) (*lockFile, error) {
+	for n := 1; ; n++ {
+		lock, err := tryLock(path)
+		if !errors.Is(err, errLockHeld) || !backOff(n, deadline) {
+			return lock, err
+		}
+	}
+}
+
+// backOff sleeps before the next try after the nth, with git's quadratic backoff. It returns
+// false, without sleeping, when the deadline is over.
+func backOff(n int, deadline time.Time) bool {
+	left := time.Until(deadline)
+	if left <= 0 {
+		return false
+	}
+	wait := time.Duration(min(n*n, 1000)) * time.Millisecond
+	time.Sleep(min(left, wait*3/4+rand.N(wait/2)))
+	return true
 }
 
 // release removes the lock file, unless somebody replaced it with one of their own. It does
@@ -156,58 +185,115 @@ type heldRef struct {
 // drop, when not empty, is a namespace ("refs/x/") whose packed entries go in the same rewrite.
 func (r *Repo) removeRefs(refs []refRemoval, drop string) []refOutcome {
 	out := make([]refOutcome, len(refs))
-	held := make([]*heldRef, 0, len(refs))
-	defer func() {
-		for _, h := range held {
-			h.lock.release()
-			removeEmptyParents(filepath.Join(h.gitDir, "refs"), h.name.String())
-		}
-	}()
-
-	// One limit for all refs together, so that many left-over locks do not add up.
-	deadline := time.Now().Add(refLockWait)
-	for i, ref := range refs {
-		h := &heldRef{index: i, refRemoval: ref}
-		if out[i].err = r.lockForRemoval(h, deadline); out[i].err == nil {
-			held = append(held, h)
-		} else if h.lock != nil {
-			h.lock.release()
-			removeEmptyParents(filepath.Join(h.gitDir, "refs"), ref.name.String())
-		}
-	}
-	if len(held) == 0 {
+	if len(refs) == 0 {
 		return out
 	}
-
 	common, err := r.commonGitDir()
-	if err == nil {
-		err = rewritePackedRefs(common, func(records []packedRef) map[int]bool {
-			return selectPacked(records, held, out, drop)
-		}, func() {
-			for _, h := range held {
-				if h.loose && out[h.index].err == nil {
-					if rerr := os.Remove(h.path); rerr != nil && !errors.Is(rerr, fs.ErrNotExist) {
-						out[h.index].err = rerr
-					}
+	if err != nil {
+		for i := range out {
+			out[i].err = err
+		}
+		return out
+	}
+	path := packedRefsPath(common)
+	draft := draftWithout(path, refs, drop)
+	defer draft.discard()
+
+	pending := make([]*heldRef, len(refs))
+	for i, ref := range refs {
+		pending[i] = &heldRef{index: i, refRemoval: ref}
+	}
+	// One limit for all refs together, so that many left-over locks do not add up.
+	refDeadline, deadline := time.Now().Add(refLockWait), time.Now().Add(packedRefsLockWait)
+	for n := 1; ; n++ {
+		var err error
+		if _, serr := os.Lstat(path + lockSuffix); serr == nil {
+			err = heldError(path + lockSuffix) // so the refs need not be locked for this try
+		} else {
+			if pending = r.lockForRemoval(pending, out, refDeadline); len(pending) == 0 {
+				return out
+			}
+			err = removeLocked(path, draft, pending, out, drop)
+		}
+		if !errors.Is(err, errLockHeld) || !backOff(n, deadline) {
+			for _, h := range pending {
+				if err != nil {
+					out[h.index] = refOutcome{err: err}
 				}
 			}
-		})
+			return out
+		}
+	}
+}
+
+// removeLocked is one try to remove refs whose locks are held. It releases those locks, whatever
+// happens. With errLockHeld, packed-refs.lock was not free and nothing was changed.
+func removeLocked(path string, draft *packedDraft, held []*heldRef, out []refOutcome, drop string) error {
+	defer releaseRefs(held)
+	packed, err := tryLock(path)
+	if err != nil {
+		return err
+	}
+	defer packed.release()
+	err = rewritePackedRefs(path, draft, func(records []packedRef) map[int]bool {
+		return selectPacked(records, held, out, drop)
+	})
+	if err != nil {
+		return err
 	}
 	for _, h := range held {
-		o := &out[h.index]
-		switch {
-		case err != nil:
-			o.err = err
-		case o.err == nil:
+		if h.loose && out[h.index].err == nil {
+			if err := os.Remove(h.path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				out[h.index].err = err
+			}
+		}
+	}
+	packed.release()
+	for _, h := range held {
+		if o := &out[h.index]; o.err == nil {
 			// The ref lock is still held, so no new ref of this name can have a reflog yet.
 			o.removed, o.err = true, removeReflog(h.gitDir, h.name.String())
 		}
 	}
-	return out
+	return nil
 }
 
-// lockForRemoval takes h's ref lock and checks the loose value.
-func (r *Repo) lockForRemoval(h *heldRef, deadline time.Time) (err error) {
+func releaseRefs(held []*heldRef) {
+	for _, h := range held {
+		h.lock.release()
+	}
+	for _, h := range held {
+		if h.gitDir != "" {
+			removeEmptyParents(filepath.Join(h.gitDir, "refs"), h.name.String())
+		}
+	}
+}
+
+// lockForRemoval locks the refs and checks their loose values. It returns those that it holds;
+// the outcomes of the others say why not.
+func (r *Repo) lockForRemoval(refs []*heldRef, out []refOutcome, deadline time.Time) []*heldRef {
+	var held, failed []*heldRef
+	done := false
+	defer func() {
+		releaseRefs(failed)
+		if !done {
+			releaseRefs(held)
+		}
+	}()
+	for _, h := range refs {
+		if err := r.lockOneForRemoval(h, deadline); err != nil {
+			out[h.index].err = err
+			failed = append(failed, h)
+		} else {
+			held = append(held, h)
+		}
+	}
+	done = true
+	return held
+}
+
+// lockOneForRemoval takes h's ref lock and checks the loose value.
+func (r *Repo) lockOneForRemoval(h *heldRef, deadline time.Time) (err error) {
 	if h.gitDir, h.path, err = r.refPath(h.name.String()); err != nil {
 		return err
 	}
@@ -498,74 +584,108 @@ func packedValue(gitDir, name string) (plumbing.Hash, error) {
 	return plumbing.ZeroHash, err
 }
 
-// rewritePackedRefs takes packed-refs.lock, reads packed-refs and leaves out the records that
-// choose returns the indexes of. All other bytes stay as they are; with nothing to leave out the
-// file is not written. It then calls then, still holding the lock. After an error packed-refs is
-// unchanged and then was not called.
-func rewritePackedRefs(gitDir string, choose func([]packedRef) map[int]bool, then func()) error {
-	path := packedRefsPath(gitDir)
-	lock, err := acquireLock(path, time.Now().Add(packedRefsLockWait))
-	if err != nil {
-		return err
-	}
-	defer lock.release()
+// rewritePackedRefs leaves out of packed-refs the records that choose returns the indexes of. The
+// caller holds packed-refs.lock. All other bytes stay as they are; with nothing to leave out the
+// file is not written. After an error packed-refs is unchanged. The draft is used when it is what
+// packed-refs has to become.
+func rewritePackedRefs(path string, draft *packedDraft, choose func([]packedRef) map[int]bool) error {
 	data, records, err := readPackedRefs(path)
 	if err != nil {
 		return err
 	}
 	gone := choose(records)
 	packedRefsRead()
-	if len(gone) > 0 {
-		kept := make([]byte, 0, len(data))
-		from := 0
-		for i, rec := range records {
-			if gone[i] {
-				kept = append(kept, data[from:rec.start]...)
-				from = rec.end
-			}
-		}
-		if err := replacePackedRefs(path, append(kept, data[from:]...)); err != nil {
+	if len(gone) == 0 {
+		return nil
+	}
+	kept := withoutRecords(data, records, gone)
+	if draft == nil || !bytes.Equal(draft.data, kept) {
+		fresh, err := writeDraft(path, kept)
+		if err != nil {
 			return err
 		}
+		defer fresh.discard()
+		draft = fresh
 	}
-	then()
+	if err := replaceFile(draft.path, path); err != nil {
+		return err
+	}
+	draft.path = "" // renamed
 	return nil
 }
 
-// replacePackedRefs replaces the file at path, keeping its mode.
-func replacePackedRefs(path string, data []byte) (err error) {
+func withoutRecords(data []byte, records []packedRef, gone map[int]bool) []byte {
+	kept := make([]byte, 0, len(data))
+	from := 0
+	for i, rec := range records {
+		if gone[i] {
+			kept = append(kept, data[from:rec.start]...)
+			from = rec.end
+		}
+	}
+	return append(kept, data[from:]...)
+}
+
+// packedDraft is a complete new packed-refs beside the current one, synced to disk.
+type packedDraft struct {
+	path string
+	data []byte
+}
+
+// draftWithout writes a draft without refs and without the refs under drop, from the packed-refs
+// of this moment and without a lock. It is only a preparation: when it is nil, or not what
+// packed-refs has to become by the time the lock is held, the file is written then.
+func draftWithout(path string, refs []refRemoval, drop string) *packedDraft {
+	data, records, err := readPackedRefs(path)
+	if err != nil {
+		return nil
+	}
+	held := make([]*heldRef, len(refs))
+	for i, ref := range refs {
+		held[i] = &heldRef{index: i, refRemoval: ref}
+	}
+	gone := selectPacked(records, held, make([]refOutcome, len(refs)), drop)
+	if len(gone) == 0 {
+		return nil
+	}
+	draft, err := writeDraft(path, withoutRecords(data, records, gone))
+	if err != nil {
+		return nil
+	}
+	return draft
+}
+
+// writeDraft writes data beside the file at path, with the mode of that file.
+func writeDraft(path string, data []byte) (*packedDraft, error) {
 	fi, err := os.Stat(path)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	tmp, err := os.CreateTemp(filepath.Dir(path), "packed-refs.new-*")
 	if err != nil {
-		return err
+		return nil, err
 	}
-	done := false
-	defer func() {
-		if !done {
-			_ = tmp.Close()
-			_ = os.Remove(tmp.Name())
-		}
-	}()
-	if _, err = tmp.Write(data); err != nil {
-		return err
+	draft := &packedDraft{path: tmp.Name(), data: data}
+	_, err = tmp.Write(data)
+	if err == nil {
+		err = os.Chmod(draft.path, fi.Mode().Perm())
 	}
-	if err = os.Chmod(tmp.Name(), fi.Mode().Perm()); err != nil {
-		return err
+	if err == nil {
+		err = tmp.Sync()
 	}
-	if err = tmp.Sync(); err != nil {
-		return err
+	if err = errors.Join(err, tmp.Close()); err != nil {
+		draft.discard()
+		return nil, err
 	}
-	if err = tmp.Close(); err != nil {
-		return err
+	return draft, nil
+}
+
+// discard removes a draft that was not used.
+func (d *packedDraft) discard() {
+	if d != nil && d.path != "" {
+		_ = os.Remove(d.path)
+		d.path = ""
 	}
-	if err = replaceFile(tmp.Name(), path); err != nil {
-		return err
-	}
-	done = true
-	return nil
 }
 
 // refLocksHidden is a repository filesystem whose listings of refs/ leave out lock files, as git
