@@ -1,5 +1,5 @@
 {
-  "test": "go test ./internal/cellscratch ./cmd/cellctl ./internal/cellrunner -run 'TestScratch|TestObserved|TestCacheObserved' -count=1 -timeout=90s",
+  "test": "go test ./internal/cellscratch ./internal/cellstop ./cmd/cellctl ./internal/cellrunner -run 'TestScratch|TestOnServer|TestHiddenStrays|TestParseLsof|TestObserved|TestCacheObserved' -count=1 -timeout=90s",
   "control": {
     "name": "skip successful disposal",
     "file": "internal/cellscratch/store.go",
@@ -190,8 +190,8 @@
     {
       "name": "reclaim under a live execution lease",
       "file": "internal/cellscratch/store.go",
-      "old": "lease, lockErr := s.lock(e.Name() + \"/owner.lock\")\n\t\t\tif lockErr != nil {",
-      "new": "lease, lockErr := s.lock(e.Name() + \"/owner.lock\")\n\t\t\tif false && lockErr != nil {"
+      "old": "} else if lockErr != nil {\n\t\t\t\trow.Reason = \"live",
+      "new": "} else if false && lockErr != nil {\n\t\t\t\trow.Reason = \"live"
     },
     {
       "name": "widen abandoned build names",
@@ -494,12 +494,6 @@
       "new": "(st != nil || !at.IsZero())"
     },
     {
-      "name": "ignore a process that carries the task id",
-      "file": "internal/cellscratch/ended.go",
-      "old": "len(pids) > 0 {",
-      "new": "false && len(pids) > 0 {"
-    },
-    {
       "name": "ignore a hidden leftover",
       "file": "internal/cellscratch/ended.go",
       "old": "for _, stray := range use.Strays {",
@@ -512,12 +506,6 @@
       "new": "false && boot != p.Boot {"
     },
     {
-      "name": "take another system's boot for a restart",
-      "file": "internal/cellscratch/ended.go",
-      "old": "kind != strings.Split(p.PIDSpace, \" \")[0]",
-      "new": "false && kind != \"\""
-    },
-    {
       "name": "take unpushed Git data of a dead desk",
       "file": "internal/cellscratch/store.go",
       "old": "if why := keep[name]; why != \"\" {",
@@ -526,7 +514,7 @@
     {
       "name": "skip the Git proof at removal",
       "file": "internal/cellscratch/store.go",
-      "old": "if keep := s.judgeGit(c.r, c.git); len(keep) > 0 {",
+      "old": "if keep, _ := s.judgeGit(c.r, c.git); len(keep) > 0 {",
       "new": "if keep := map[string]string{}; len(keep) > 0 {"
     },
     {
@@ -580,8 +568,8 @@
     {
       "name": "accept a stash",
       "file": "internal/cellscratch/gitproof.go",
-      "old": "case name == \"refs/stash\":\n\t\t\treturn nil, keepf(\"it has a stash\")",
-      "new": "case name == \"refs/stash\":"
+      "old": "case f[2] == \"refs/stash\":\n\t\t\treturn nil, keepf(\"it has a stash\")",
+      "new": "case f[2] == \"refs/stash\":"
     },
     {
       "name": "count a local remote as pushed",
@@ -592,20 +580,8 @@
     {
       "name": "count a fetch from a local path as pushed",
       "file": "internal/cellscratch/gitproof.go",
-      "old": "i >= 0 && onServer(rest[i+len(\" of \"):])",
-      "new": "i >= 0"
-    },
-    {
-      "name": "ignore the reflog",
-      "file": "internal/cellscratch/gitproof.go",
-      "old": "if !arrived && strings.Trim(f[1], \"0\") != \"\" {",
-      "new": "if false {"
-    },
-    {
-      "name": "ignore tags without a reflog",
-      "file": "internal/cellscratch/gitproof.go",
-      "old": "strings.HasPrefix(name, \"refs/tags/\") && complete:",
-      "new": "strings.HasPrefix(name, \"refs/tags/\") && (complete || true):"
+      "old": "m != nil && onServer(m[2])",
+      "new": "m != nil"
     },
     {
       "name": "judge a repository that names a filter",
@@ -634,8 +610,8 @@
     {
       "name": "recognise nothing at start",
       "file": "cmd/cellctl/scratch_maintain.go",
-      "old": "\t\t_, _ = c.recogniseEndedDesks(ctx, role, log)\n\t\tfor {",
-      "new": "\t\tfor {"
+      "old": "\t\t_, _ = c.recogniseEndedDesks(ctx, role, log)\n\t\t// Between",
+      "new": "\t\t// Between"
     },
     {
       "name": "leave the task running after the restart check",
@@ -644,10 +620,136 @@
       "new": "ended, err := []string(nil), error(nil)"
     },
     {
-      "name": "let a hidden leftover hold for ever",
+      "name": "ignore a process that uses the task",
       "file": "internal/cellscratch/ended.go",
-      "old": "if time.Since(r.Created) > StrayHold {",
-      "new": "if false {"
+      "old": "len(users) > 0 {",
+      "new": "false && len(users) > 0 {"
+    },
+    {
+      "name": "excuse a leftover of unknown age",
+      "file": "internal/cellscratch/ended.go",
+      "old": "if !cellstop.StartedBefore(stray.Start, from) && ",
+      "new": "if stray.Start != \"\" && !cellstop.StartedBefore(stray.Start, from) && "
+    },
+    {
+      "name": "hold for every later process",
+      "file": "internal/cellscratch/ended.go",
+      "old": " && !cellstop.StartedBefore(to, stray.Start)",
+      "new": " && (true || to != \"\")"
+    },
+    {
+      "name": "take another machine's boot for a restart",
+      "file": "internal/cellscratch/ended.go",
+      "old": "m == \"\" || m != p.Machine",
+      "new": "false && m != p.Machine"
+    },
+    {
+      "name": "take a boot without a machine for a restart",
+      "file": "internal/cellscratch/ended.go",
+      "old": "m == \"\" || m != p.Machine",
+      "new": "m != \"\" && m != p.Machine"
+    },
+    {
+      "name": "look past another process namespace",
+      "file": "internal/cellscratch/ended.go",
+      "old": "if p.PIDSpace != here {",
+      "new": "if false && p.PIDSpace != here {"
+    },
+    {
+      "name": "take a missing lease for a free one",
+      "file": "internal/cellscratch/ended.go",
+      "old": "errors.Is(err, os.ErrNotExist) {\n\t\t\treturn nil, errNoLease",
+      "new": "false {\n\t\t\treturn nil, errNoLease"
+    },
+    {
+      "name": "take files from a process of an acknowledged desk",
+      "file": "internal/cellscratch/store.go",
+      "old": "inactive, alive = s.unused(r)",
+      "new": "inactive, alive = true, \"\""
+    },
+    {
+      "name": "excuse annotated tags",
+      "file": "internal/cellscratch/gitproof.go",
+      "old": "if !proofs[o.sha] {",
+      "new": "if false && !proofs[o.sha] {"
+    },
+    {
+      "name": "ignore reflog rows",
+      "file": "internal/cellscratch/gitproof.go",
+      "old": "if strings.Trim(sha, \"0\") != \"\" {",
+      "new": "if false && strings.Trim(sha, \"0\") != \"\" {"
+    },
+    {
+      "name": "trust packed refs whatever their age",
+      "file": "internal/cellscratch/gitproof.go",
+      "old": "st.ModTime().After(birth.ModTime())",
+      "new": "false && st.ModTime().After(birth.ModTime())"
+    },
+    {
+      "name": "trust the times of a copied repository",
+      "file": "internal/cellscratch/gitproof.go",
+      "old": "age < 0 || age > 2",
+      "new": "false && (age < 0 || age > 2)"
+    },
+    {
+      "name": "trust packed refs of a local clone",
+      "file": "internal/cellscratch/gitproof.go",
+      "old": "if !cloned || !onServer(from) || ",
+      "new": "if !cloned || "
+    },
+    {
+      "name": "trust a remote's present address",
+      "file": "internal/cellscratch/gitproof.go",
+      "old": "row.at > since && ",
+      "new": "(row.at > since || true) && "
+    },
+    {
+      "name": "accept a remote helper as a server",
+      "file": "internal/cellscratch/gitproof.go",
+      "old": "strings.Contains(address, \"::\") && ",
+      "new": "false && strings.Contains(address, \"::\") && "
+    },
+    {
+      "name": "accept this machine as a server",
+      "file": "internal/cellscratch/gitproof.go",
+      "old": "m != nil && !loopback.MatchString(m[1])",
+      "new": "m != nil"
+    },
+    {
+      "name": "trust a source that lacks the commit",
+      "file": "internal/cellscratch/gitproof.go",
+      "old": "if !missingOK {",
+      "new": "if false && !missingOK {"
+    },
+    {
+      "name": "count no ignored files",
+      "file": "internal/cellscratch/gitproof.go",
+      "old": "j.ignored[entry] += ignored",
+      "new": "_ = ignored"
+    },
+    {
+      "name": "do not read other users' processes",
+      "file": "internal/cellstop/scratchuse.go",
+      "old": "p.env, p.envRead = env, readable",
+      "new": "_, _ = env, readable"
+    },
+    {
+      "name": "ignore where a process works",
+      "file": "internal/cellstop/scratchuse_linux.go",
+      "old": "u.ids = pathIDs(cwd)",
+      "new": "_ = pathIDs(cwd)"
+    },
+    {
+      "name": "ignore open files",
+      "file": "internal/cellstop/scratchuse_linux.go",
+      "old": "target, _ := os.Readlink(filepath.Join(dir, \"fd\", fd.Name()))\n\t\t\tu.ids",
+      "new": "target, _ := os.Readlink(\"\")\n\t\t\tu.ids"
+    },
+    {
+      "name": "excuse an adopted leftover",
+      "file": "internal/cellstop/scratchuse.go",
+      "old": "tied = parents || own > 0 && own == session(up)",
+      "new": "tied = parents || own > 0"
     }
   ]
 }

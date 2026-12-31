@@ -46,7 +46,7 @@ func (c *Cell) scratchSweepInterval() (time.Duration, error) {
 // startScratchMaintenance is the only scheduler of scratch maintenance. It runs beside
 // a supervised child, never on the launch path. It first records which desks died
 // before this one started (recogniseEndedDesks walks no tree), so their handoff grace
-// starts now; it looks again whenever no sweep was due. The first sweep waits
+// starts now; it looks again at every check between sweeps. The first sweep waits
 // scratchSweepDelay, later ones follow the interval, and the stamp under the
 // maintenance lease coalesces sibling supervisors onto one finished sweep per
 // interval. After a sweep it ran, this supervisor waits a whole interval even when
@@ -63,8 +63,11 @@ func (c *Cell) startScratchMaintenance(parent context.Context, role string, log 
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		wait := scratchSweepDelay
 		_, _ = c.recogniseEndedDesks(ctx, role, log)
+		// Between its sweeps the supervisor still looks for dead desks at every check, so
+		// one that dies beside it does not wait for the next sweep to be noticed.
+		var swept time.Time
+		wait := scratchSweepDelay
 		for {
 			timer := time.NewTimer(wait)
 			select {
@@ -74,11 +77,13 @@ func (c *Cell) startScratchMaintenance(parent context.Context, role string, log 
 			case <-timer.C:
 			}
 			wait = min(scratchSweepDelay, interval)
-			if ran, _ := c.deferredScratchSweep(ctx, role, interval, log); ran {
-				wait = interval
-			} else {
-				_, _ = c.recogniseEndedDesks(ctx, role, log)
+			if swept.IsZero() || time.Since(swept) >= interval {
+				if ran, _ := c.deferredScratchSweep(ctx, role, interval, log); ran {
+					swept = time.Now()
+					continue
+				}
 			}
+			_, _ = c.recogniseEndedDesks(ctx, role, log)
 		}
 	}()
 	return func() { cancel(); <-done }

@@ -2,6 +2,7 @@ package cellscratch
 
 import (
 	"os"
+	"strconv"
 	"strings"
 )
 
@@ -12,12 +13,37 @@ func bootID() (string, error) {
 	return strings.TrimSpace(string(b)), err
 }
 
+// machineID identifies this machine across restarts, "" when it has no identity.
+func machineID() string {
+	b, err := os.ReadFile("/etc/machine-id")
+	if err != nil {
+		return ""
+	}
+	return hashMachine(strings.TrimSpace(string(b)))
+}
+
 // pidSpace identifies the set of processes this process can see: a pid recorded in
-// another pid namespace names something else here.
+// another pid namespace names something else here. The host's own namespace has the
+// same number under every boot; a container's does not.
 func pidSpace() string {
 	ns, err := os.Readlink("/proc/self/ns/pid")
 	if err != nil {
 		return "linux"
 	}
 	return "linux " + ns
+}
+
+// processClock is now as a start identity: clock ticks since boot, of which Linux shows
+// 100 a second to every program.
+func processClock() string {
+	b, err := os.ReadFile("/proc/uptime")
+	if err != nil {
+		return ""
+	}
+	up, _, _ := strings.Cut(string(b), " ")
+	seconds, err := strconv.ParseFloat(up, 64)
+	if err != nil {
+		return ""
+	}
+	return strconv.FormatInt(int64(seconds*100)+1, 10)
 }

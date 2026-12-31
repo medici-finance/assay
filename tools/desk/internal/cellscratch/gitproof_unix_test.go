@@ -3,6 +3,7 @@
 package cellscratch
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,8 +20,9 @@ const forgeURL = "https://forge.example/"
 // proofForge is a server repository, reached under forgeURL only through a rewrite given
 // on the command line, so the clones keep the address a real one has.
 type proofForge struct {
-	t    *testing.T
-	path string
+	t       *testing.T
+	path    string
+	commits int
 }
 
 func newProofForge(t *testing.T) *proofForge {
@@ -60,13 +62,34 @@ func (f *proofForge) commit(dir, name string) {
 	f.t.Helper()
 	must(f.t, os.WriteFile(filepath.Join(dir, name), []byte(name), 0600))
 	f.git(dir, "add", name)
-	f.git(dir, "commit", "-q", "-m", name)
+	// Commits of the same second, tree and parent would be one commit, and one case's
+	// push would prove another's.
+	f.commits++
+	f.git(dir, "commit", "-q", "-m", fmt.Sprint(name, " ", f.commits))
+}
+
+// pullHead gives the server a commit that only a pull request ref names.
+func (f *proofForge) pullHead(n int) string {
+	f.t.Helper()
+	seed := filepath.Join(f.t.TempDir(), "pull")
+	f.clone(seed)
+	f.commit(seed, fmt.Sprint("pull", n))
+	f.git(seed, "push", "-q", "origin", fmt.Sprintf("HEAD:refs/pull/%d/head", n))
+	return f.git(seed, "rev-parse", "HEAD")
 }
 
 func (f *proofForge) clone(dir string) {
 	f.t.Helper()
 	must(f.t, os.MkdirAll(filepath.Dir(dir), 0700))
 	f.git("", "clone", "-q", forgeURL+"repo.git", dir)
+}
+
+// settle dates the repository's configuration back, as if the clone were older than what
+// the test did next. Reflog times are whole seconds.
+func settle(t *testing.T, dir string) {
+	t.Helper()
+	at := time.Now().Add(-10 * time.Second)
+	must(t, os.Chtimes(filepath.Join(dir, ".git", "config"), at, at))
 }
 
 // expiredDesk is a dead desk that is recognised and past its grace.
@@ -88,6 +111,19 @@ func TestScratchDeadDeskGit(t *testing.T) {
 	forge := newProofForge(t)
 	role := filepath.Join(t.TempDir(), "role") // a checkout outside the scratch root
 	forge.clone(role)
+	// imported checks out a commit only another repository on this machine had.
+	imported := func(address func(src string) string) func(d string) {
+		return func(d string) {
+			src := filepath.Join(t.TempDir(), "src")
+			forge.clone(src)
+			forge.commit(src, "mine")
+			forge.clone(d)
+			settle(t, d)
+			forge.git(d, "-c", "protocol.ext.allow=always", "fetch", "-q", address(src), "main")
+			forge.git(d, "checkout", "-q", "--detach", "FETCH_HEAD")
+			must(t, os.RemoveAll(src))
+		}
+	}
 	for _, c := range []struct {
 		name string
 		make func(dir string)
@@ -104,21 +140,30 @@ func TestScratchDeadDeskGit(t *testing.T) {
 			forge.clone(d)
 			forge.git(d, "checkout", "-q", "-b", "done")
 			forge.commit(d, "done")
+			settle(t, d)
 			forge.git(d, "push", "-q", "origin", "HEAD:refs/heads/"+filepath.Base(d))
 		}, ""},
-		{"unpushed commit", func(d string) { forge.clone(d); forge.commit(d, "mine") }, "is on no remote-tracking ref"},
+		{"commit pushed before the remote's address last changed", func(d string) {
+			forge.clone(d)
+			forge.commit(d, "mine")
+			forge.git(d, "push", "-q", "origin", "HEAD:refs/heads/"+filepath.Base(d))
+			forge.git(d, "config", "branch.main.note", "x")
+			at := time.Now().Add(10 * time.Second)
+			must(t, os.Chtimes(filepath.Join(d, ".git/config"), at, at))
+		}, "not known to have come from a server"},
+		{"unpushed commit", func(d string) { forge.clone(d); forge.commit(d, "mine") }, "not known to have come from a server"},
 		{"unpushed commit on another branch", func(d string) {
 			forge.clone(d)
 			forge.git(d, "checkout", "-q", "-b", "mine")
 			forge.commit(d, "mine")
 			forge.git(d, "checkout", "-q", "main")
-		}, "is on no remote-tracking ref"},
+		}, "not known to have come from a server"},
 		{"commit left on a detached head", func(d string) {
 			forge.clone(d)
 			forge.git(d, "checkout", "-q", "--detach")
 			forge.commit(d, "mine")
 			forge.git(d, "checkout", "-q", "main")
-		}, "is on no remote-tracking ref"},
+		}, "not known to have come from a server"},
 		{"unpushed commit only a tag names", func(d string) {
 			forge.clone(d)
 			forge.git(d, "checkout", "-q", "--detach")
@@ -126,7 +171,7 @@ func TestScratchDeadDeskGit(t *testing.T) {
 			forge.git(d, "tag", "mine")
 			forge.git(d, "checkout", "-q", "main")
 			must(t, os.RemoveAll(filepath.Join(d, ".git/logs")))
-		}, "is on no remote-tracking ref"},
+		}, "not known to have come from a server"},
 		{"changed file", func(d string) {
 			forge.clone(d)
 			must(t, os.WriteFile(filepath.Join(d, "one"), []byte("two"), 0600))
@@ -159,7 +204,7 @@ func TestScratchDeadDeskGit(t *testing.T) {
 			forge.git(d, "update-index", "--add", "--cacheinfo", "160000,"+forge.git(d, "rev-parse", "HEAD")+",sub")
 		}, "submodules"},
 		{"bare repository", func(d string) { forge.git("", "clone", "-q", "--bare", forgeURL+"repo.git", d) }, "bare repository"},
-		{"no remote", func(d string) { forge.git("", "init", "-q", d); forge.commit(d, "mine") }, "is on no remote-tracking ref"},
+		{"no remote", func(d string) { forge.git("", "init", "-q", d); forge.commit(d, "mine") }, "not known to have come from a server"},
 		{"damaged repository", func(d string) { plantFiles(t, d, ".git/HEAD", "main.go") }, "could-not-check its Git data"},
 		{"content filter", func(d string) {
 			forge.clone(d)
@@ -169,7 +214,7 @@ func TestScratchDeadDeskGit(t *testing.T) {
 			forge.clone(filepath.Join(d, "a"))
 			forge.clone(filepath.Join(d, "b", "c"))
 			forge.commit(filepath.Join(d, "b", "c"), "mine")
-		}, "is on no remote-tracking ref"},
+		}, "not known to have come from a server"},
 		{"review head known from FETCH_HEAD alone", func(d string) {
 			forge.clone(d)
 			forge.git(d, "fetch", "-q", "origin", "refs/tags/release-side")
@@ -177,31 +222,113 @@ func TestScratchDeadDeskGit(t *testing.T) {
 			head := forge.git(d, "rev-parse", "HEAD")
 			must(t, os.WriteFile(filepath.Join(d, ".git/FETCH_HEAD"), []byte(head+"\t\t'refs/pull/7/head' of "+forgeURL+"repo\n"), 0600))
 		}, ""},
-		{"head fetched from a local path", func(d string) {
+		{"head fetched from a local path", imported(func(src string) string { return src }), "not known to have come from a server"},
+		{"head fetched from a file address", imported(func(src string) string { return "file://" + src }), "not known to have come from a server"},
+		{"head fetched through a program", imported(func(src string) string { return "ext::git-upload-pack " + src }), "not known to have come from a server"},
+		{"commit a since-removed worktree made, checked out once", func(d string) {
 			forge.clone(d)
-			forge.git(d, "fetch", "-q", "origin", "refs/tags/release-side")
-			forge.git(d, "checkout", "-q", "FETCH_HEAD")
-			head := forge.git(d, "rev-parse", "HEAD")
-			must(t, os.WriteFile(filepath.Join(d, ".git/FETCH_HEAD"), []byte(head+"\t\t'side' of /some/where\n"), 0600))
-		}, "is on no remote-tracking ref"},
+			wt := filepath.Join(t.TempDir(), "wt")
+			forge.git(d, "worktree", "add", "-q", "--detach", wt)
+			forge.commit(wt, "mine")
+			sha := forge.git(wt, "rev-parse", "HEAD")
+			forge.git(d, "worktree", "remove", wt)
+			forge.git(d, "checkout", "-q", sha)
+			forge.git(d, "checkout", "-q", "main")
+		}, "not known to have come from a server"},
+		{"tag on a commit a since-removed worktree made", func(d string) {
+			forge.clone(d)
+			wt := filepath.Join(t.TempDir(), "wt")
+			forge.git(d, "worktree", "add", "-q", "--detach", wt)
+			forge.commit(wt, "mine")
+			forge.git(wt, "tag", "keep-me")
+			forge.git(d, "worktree", "remove", wt)
+		}, "not known to have come from a server"},
+		{"annotated tag made here on a server's commit", func(d string) {
+			forge.clone(d)
+			forge.git(d, "tag", "-a", "-m", "my notes", "note")
+		}, "refs/tags/note is not known"},
+		{"annotated tag on a commit no branch had", func(d string) {
+			forge.clone(d)
+			forge.git(d, "tag", "-a", "-m", "my notes", "snap", forge.git(d, "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", fmt.Sprint("snapshot ", time.Now().UnixNano())))
+		}, "refs/tags/snap is not known"},
+		{"tag packed after the clone", func(d string) {
+			forge.clone(d)
+			forge.git(d, "tag", "mine", forge.git(d, "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", fmt.Sprint("snapshot ", time.Now().UnixNano())))
+			forge.git(d, "pack-refs", "--all")
+		}, "not known to have come from a server"},
+		{"the same, copied so that all its files are of one age", func(d string) {
+			forge.clone(d)
+			forge.git(d, "tag", "mine", forge.git(d, "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", fmt.Sprint("snapshot ", time.Now().UnixNano())))
+			forge.git(d, "pack-refs", "--all")
+			at := time.Now().Add(time.Minute)
+			must(t, filepath.WalkDir(d, func(p string, _ os.DirEntry, err error) error {
+				if err != nil {
+					return err
+				}
+				return os.Chtimes(p, at, at)
+			}))
+		}, "not known to have come from a server"},
+		{"note", func(d string) { forge.clone(d); forge.git(d, "notes", "add", "-m", "evidence") }, "not known to have come from a server"},
+		{"commit under a ref of another kind", func(d string) {
+			forge.clone(d)
+			forge.git(d, "update-ref", "refs/wip/x", forge.git(d, "commit-tree", "HEAD^{tree}", "-m", fmt.Sprint("wip ", time.Now().UnixNano())))
+		}, "not known to have come from a server"},
+		{"tracking ref made by hand", func(d string) {
+			forge.clone(d)
+			forge.git(d, "update-ref", "refs/remotes/origin/x", forge.git(d, "commit-tree", "HEAD^{tree}", "-m", fmt.Sprint("wip ", time.Now().UnixNano())))
+		}, "not known to have come from a server"},
+		{"clone of a local repository, its address changed to the server", func(d string) {
+			src := filepath.Join(t.TempDir(), "src")
+			forge.clone(src)
+			forge.commit(src, "mine")
+			forge.git("", "clone", "-q", src, d)
+			forge.git(d, "remote", "set-url", "origin", forgeURL+"repo.git")
+			must(t, os.RemoveAll(src))
+		}, "not known to have come from a server"},
+		{"second remote on a local repository that is gone", func(d string) {
+			src := filepath.Join(t.TempDir(), "src")
+			forge.clone(src)
+			forge.commit(src, "mine")
+			forge.clone(d)
+			forge.git(d, "remote", "add", "other", src)
+			settle(t, d)
+			forge.git(d, "fetch", "-q", "other")
+			must(t, os.RemoveAll(src))
+		}, "not known to have come from a server"},
+		{"pull request heads fetched into branches, and a worktree of one", func(d string) {
+			main := filepath.Join(d, "main")
+			forge.clone(main)
+			forge.pullHead(7)
+			forge.pullHead(8)
+			settle(t, main)
+			forge.git(main, "fetch", "-q", "origin", "refs/pull/7/head:refs/heads/pr7")
+			forge.git(main, "fetch", "-q", "origin", "refs/pull/8/head:refs/heads/pr8")
+			forge.git(main, "worktree", "add", "-q", filepath.Join(d, "wt"), "pr7")
+		}, ""},
+		{"pull request head recorded by deskgit", func(d string) {
+			forge.clone(d)
+			sha := forge.pullHead(9)
+			forge.git(d, "fetch", "-q", "--no-write-fetch-head", filepath.Join(forge.path, "repo.git"), "refs/pull/9/head:refs/heads/pr9")
+			must(t, os.WriteFile(filepath.Join(d, ".git", FetchedFile), []byte(sha+"\t\t'refs/pull/9/head' of "+forgeURL+"repo.git\n"), 0600))
+		}, ""},
 		{"clone of a local checkout that has it from the server", func(d string) {
 			forge.git("", "clone", "-q", "--shared", role, d)
 		}, ""},
 		{"unpushed commit in a clone of a local checkout", func(d string) {
 			forge.git("", "clone", "-q", role, d)
 			forge.commit(d, "mine")
-		}, "is on no remote-tracking ref"},
+		}, "not known to have come from a server"},
 		{"unpushed commit pushed only to a local checkout", func(d string) {
 			forge.git("", "clone", "-q", role, d)
 			forge.git(d, "checkout", "-q", "-b", "mine")
 			forge.commit(d, "mine")
 			forge.git(d, "push", "-q", "origin", "HEAD:refs/heads/"+filepath.Base(d))
-		}, "is on no remote-tracking ref"},
+		}, "not known to have come from a server"},
 		{"clean worktree of an outside checkout", func(d string) { forge.git(role, "worktree", "add", "-q", "--detach", d) }, ""},
 		{"worktree of an outside checkout with a commit", func(d string) {
 			forge.git(role, "worktree", "add", "-q", "--detach", d)
 			forge.commit(d, "mine")
-		}, "is on no remote-tracking ref"},
+		}, "not known to have come from a server"},
 		{"repository an outside worktree uses", func(d string) {
 			forge.clone(d)
 			forge.git(d, "worktree", "add", "-q", "--detach", filepath.Join(t.TempDir(), "wt"))
@@ -342,6 +469,7 @@ func TestScratchDeadDeskGitRecheck(t *testing.T) {
 		t.Fatalf("new commit not seen before removal: %+v", row)
 	}
 	s.sys.holders = holders
+	settle(t, dir)
 	forge.git(dir, "push", "-q", "origin", "HEAD:refs/heads/later")
 	original := s.remove
 	s.remove = func(target string, seen pins) error {
@@ -358,5 +486,56 @@ func TestScratchDeadDeskGitRecheck(t *testing.T) {
 	s.remove = original
 	if row := rowOf(t, s, r, true); row.Action != "reclaim-work" || workWidth(t, r) != 0 {
 		t.Fatalf("half-removed repository kept: %+v", row)
+	}
+}
+
+// The report counts what goes with no proof: files outside any repository, and files a
+// repository ignores.
+//
+// regression: #5353
+func TestScratchDeadDeskCounts(t *testing.T) {
+	forge := newProofForge(t)
+	s := scratchStore(t)
+	quietSystem(s)
+	r := expiredDesk(t, s)
+	plantFiles(t, r.Work(), "notes/a.md", "notes/b.md")
+	dir := filepath.Join(r.Work(), "copy")
+	forge.clone(dir)
+	must(t, os.WriteFile(filepath.Join(dir, ".git/info/exclude"), []byte(".env\nout/\n"), 0600))
+	plantFiles(t, dir, ".env", "out/x", "out/y")
+	for _, apply := range []bool{false, true} {
+		row := rowOf(t, s, r, apply)
+		if row.LooseFiles != 3 || row.IgnoredFiles != 3 || !strings.Contains(row.Reason, "3 files outside any repository and 3 that a repository ignores") {
+			t.Fatalf("apply=%v: %+v", apply, row)
+		}
+	}
+}
+
+// A proved repository under a work dir its owner may not write is still reclaimed.
+//
+// regression: #5353
+func TestScratchDeadDeskReadOnlyWork(t *testing.T) {
+	forge := newProofForge(t)
+	s := scratchStore(t)
+	quietSystem(s)
+	r := expiredDesk(t, s)
+	forge.clone(filepath.Join(r.Work(), "copy"))
+	must(t, os.Chmod(r.Work(), 0555))
+	t.Cleanup(func() { _ = os.Chmod(r.Work(), 0700) })
+	if row := rowOf(t, s, r, true); row.Action != "reclaim-work" || workWidth(t, r) != 0 {
+		t.Fatalf("read-only work dir: %+v", row)
+	}
+}
+
+func TestOnServer(t *testing.T) {
+	for address, want := range map[string]bool{
+		"https://forge.example/o/r.git": true, "ssh://git@forge.example:22/o/r": true, "git@forge.example:o/r": true, "forge.example:o/r": true,
+		"https://[2001:db8::1]/r": true, "/a/b": false, "../b": false, "file:///a": false, "file://host/a": false, "ext::sh -c x": false,
+		"ext::https://forge.example/r": false, "fd::3": false, "https:///r": false, "http://localhost/r": false, "ssh://127.0.0.1/r": false,
+		"localhost:r": false, "http://[::1]/r": false, "c:/r": false, "./a:b": false, ".": false, "": false,
+	} {
+		if got := onServer(address); got != want {
+			t.Errorf("onServer(%q) = %v", address, got)
+		}
 	}
 }

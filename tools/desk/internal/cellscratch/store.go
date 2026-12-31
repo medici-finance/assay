@@ -52,6 +52,7 @@ type Store struct {
 	lockLog    io.Writer // late sweep-lock acquisitions; nil writes nothing
 	waited     time.Duration
 	walks      uint64
+	files      int // regular files the last measure counted
 	scanLimit  int
 	// Tests inject deletion failure at this single destruction boundary.
 	remove func(string, pins) error
@@ -464,6 +465,11 @@ type Entry struct {
 	// Kept names each work entry whose Git data keeps it although the rest of a dead
 	// desk's work may go, as "<entry>: <why>".
 	Kept []string `json:"kept,omitempty"`
+	// LooseFiles and IgnoredFiles count what goes with a dead desk's work and no proof
+	// covers: files outside any repository, evidence among them, and files a repository
+	// ignores.
+	LooseFiles   int `json:"loose_files,omitempty"`
+	IgnoredFiles int `json:"ignored_files,omitempty"`
 }
 type Report struct {
 	Apply      bool    `json:"apply"`
@@ -670,8 +676,10 @@ func (s *Store) Sweep(p Policy, apply bool) (rep Report, err error) {
 				contained = append(contained, fmt.Errorf("%s: %w", e.Name(), sizeErr))
 			}
 		} else {
-			lease, lockErr := s.lock(e.Name() + "/owner.lock")
-			if lockErr != nil {
+			lease, lockErr := s.lockTask(r)
+			if errors.Is(lockErr, errNoLease) {
+				row.Reason = "could-not-check: " + lockErr.Error()
+			} else if lockErr != nil {
 				row.Reason = "live or unavailable execution lease"
 			} else {
 				// A dead desk is recognised before its tree is judged, so an unreadable
@@ -736,6 +744,7 @@ func (s *Store) Sweep(p Policy, apply bool) (rep Report, err error) {
 				case receiptErr != nil:
 					plan, buildErr := s.abandonedBuild(r, p, seen)
 					row.Reason, row.Kept = plan.wait, plan.kept
+					row.LooseFiles, row.IgnoredFiles = plan.loose, plan.ignored
 					if alive != "" {
 						row.Reason = "unfinished task: " + alive
 					}
@@ -754,6 +763,8 @@ func (s *Store) Sweep(p Policy, apply bool) (rep Report, err error) {
 					inactive := r.Reaped
 					if !inactive {
 						inactive, alive = s.ended(r)
+					} else if r.State == "recovered" {
+						inactive, alive = s.unused(r)
 					}
 					if !inactive {
 						row.Reason = "acknowledged, but child inactivity unproved: " + alive
@@ -830,7 +841,8 @@ func (s *Store) Sweep(p Policy, apply bool) (rep Report, err error) {
 				row.Action = "reclaim-work"
 				row.Reason = "finished unacknowledged task past its handoff grace; work reclaimed, record and tail kept"
 				if c.r.State == "recovered" {
-					row.Reason = "desk died without finishing and is past its handoff grace; work reclaimed, record and tail kept" + s.unseen()
+					row.Reason = "desk died without finishing and is past its handoff grace; work reclaimed, record and tail kept" +
+						fmt.Sprintf("; with it %d files outside any repository and %d that a repository ignores", row.LooseFiles, row.IgnoredFiles) + s.unseen()
 				}
 				if len(row.Kept) > 0 {
 					row.Reason += fmt.Sprintf("; %d entries with Git data not proved pushed kept", len(row.Kept))
@@ -880,15 +892,17 @@ func (s *Store) Sweep(p Policy, apply bool) (rep Report, err error) {
 			}
 			continue
 		}
-		// A dead desk's proofs are repeated too: a process of it may have appeared only
-		// now, and a person may have come back to its repositories since the plan.
-		if build && c.whole && c.r.State == "recovered" {
+		// A dead desk's proofs are repeated too, whoever released it: a process of it may
+		// have appeared only now, and a person may have come back to its repositories.
+		if c.r.State == "recovered" || c.observed.State == "running" {
 			s.dropHolders()
 			if ok, why := s.unused(c.r); !ok {
-				row.Action, row.Reason = "keep", why
+				row.Action, row.Reason = "keep", "in use: "+why
 				continue
 			}
-			if keep := s.judgeGit(c.r, c.git); len(keep) > 0 {
+		}
+		if build && c.whole && c.r.State == "recovered" {
+			if keep, _ := s.judgeGit(c.r, c.git); len(keep) > 0 {
 				row.Action, row.Reason = "keep", "a repository changed since the sweep planned it"
 				for _, name := range sortedNames(keep) {
 					row.Kept = append(row.Kept, keptRow(c.r.ID, name, keep[name]))
@@ -1017,6 +1031,7 @@ func (s *Store) measure(name string) (int64, bool, error) {
 	}
 	var n int64
 	git := false
+	s.files = 0
 	// The walk pages through the tree rather than giving up at the inventory bound:
 	// it retains only a byte count, so a task holding a large build cache is measured
 	// in full. Only the fixed depth bound still stops it (overLimitReason).
@@ -1043,6 +1058,7 @@ func (s *Store) measure(name string) (int64, bool, error) {
 		}
 		if st.Mode().IsRegular() {
 			n += st.Size()
+			s.files++
 		}
 		return nil
 	})
@@ -1058,6 +1074,8 @@ type abandonedPlan struct {
 	whole bool     // every entry is a candidate, not only build output
 	more  bool     // work holds more entries than one sweep examines
 	wait  string   // why nothing, or no more, is reclaimed
+	// files that go unjudged: outside any repository, and ignored by one
+	loose, ignored int
 }
 
 // abandonedBuild names the reclaimable work entries of a task that never reached an
@@ -1105,12 +1123,14 @@ func (s *Store) abandonedBuild(r Record, p Policy, seen pins) (abandonedPlan, er
 	quiet := r.Reaped
 	if !quiet {
 		quiet, plan.wait = s.ended(r)
-		// A task still called running loses build output on the group's word alone.
+		// A task still called running may lose build output although its supervisor is
+		// not proved gone, but never to a process that may be using it.
 		if !quiet && !plan.whole && r.ChildGroup > 0 {
-			empty, err := s.sys.group(r.ChildGroup)
-			quiet = err == nil && empty
+			if empty, err := s.sys.group(r.ChildGroup); err == nil && empty {
+				quiet, plan.wait = s.unused(r)
+			}
 		}
-	} else if dead {
+	} else if dead || r.State == "running" {
 		quiet, plan.wait = s.unused(r)
 	}
 	if !quiet {
@@ -1172,6 +1192,7 @@ list:
 			}
 			plan.build = append(plan.build, name)
 			plan.bytes += n
+			plan.loose += s.files
 		}
 		if err == io.EOF || err == nil && len(entries) == 0 {
 			break
@@ -1205,21 +1226,23 @@ list:
 	if rootRepo {
 		judged = []string{r.ID + "/work"}
 	}
-	keep := s.judgeGit(r, judged)
+	keep, ignored := s.judgeGit(r, judged)
 	for _, name := range judged {
 		if why := keep[name]; why != "" {
 			plan.kept = append(plan.kept, keptRow(r.ID, name, why))
 			continue
 		}
 		plan.git = append(plan.git, name)
+		plan.ignored += ignored[name]
 		if !rootRepo {
 			plan.build = append(plan.build, name)
 			plan.bytes += sizes[name]
 		}
 	}
 	if rootRepo && len(plan.kept) > 0 {
-		plan.build, plan.git, plan.bytes, plan.more = nil, nil, 0, false
+		plan.build, plan.git, plan.bytes, plan.more, plan.loose = nil, nil, 0, false, 0
 	} else if rootRepo {
+		plan.loose = 0 // they are that repository's own files
 		for _, name := range entries {
 			plan.build = append(plan.build, name)
 			plan.bytes += sizes[name]
@@ -1248,7 +1271,7 @@ func (s *Store) setAside(id string, git, build []string, seen pins) error {
 		if strings.HasSuffix(name, removingSuffix) {
 			continue
 		}
-		if err := s.root.Rename(name, name+removingSuffix); err != nil {
+		if err := s.renameAside(name, seen); err != nil {
 			return err
 		}
 		if st, ok := seen[name]; ok {
@@ -1261,6 +1284,27 @@ func (s *Store) setAside(id string, git, build []string, seen pins) error {
 		}
 	}
 	return nil
+}
+
+// renameAside renames name inside its pinned parent, which it makes owner-writable when
+// that is what refuses it, as removal does.
+func (s *Store) renameAside(name string, seen pins) error {
+	parts := strings.Split(name, "/")
+	want := make([]os.FileInfo, len(parts)-1)
+	for i := range want {
+		want[i] = seen[strings.Join(parts[:i+1], "/")]
+	}
+	r, err := s.root.OpenRoot(".")
+	if err != nil {
+		return err
+	}
+	parent, err := descend(r, parts[:len(parts)-1], want)
+	if err != nil {
+		return err
+	}
+	defer parent.Close()
+	leaf := parts[len(parts)-1]
+	return withWritableParent(parent, func() error { return parent.Rename(leaf, leaf+removingSuffix) })
 }
 
 // rootRepo reports that a work dir is itself a repository, plain or bare.

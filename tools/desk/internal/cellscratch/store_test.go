@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/medici-finance/assay/tools/desk/internal/cellstop"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
@@ -23,6 +24,9 @@ func scratchStore(t *testing.T) *Store {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { s.Close() })
+	// What runs on the test machine is not this test's; a test about real processes sets
+	// liveSystem again.
+	s.sys.holders = func() (cellstop.ScratchUse, error) { return cellstop.ScratchUse{}, nil }
 	return s
 }
 func scratchRun(t *testing.T, s *Store) *Run {

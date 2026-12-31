@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path"
+	"regexp"
 	"runtime"
 	"sort"
 	"strconv"
@@ -22,109 +22,168 @@ const EnvScratchID = "ASSAY_SCRATCH_ID"
 // ScratchUse is what the process table says about managed scratch tasks. It is read-only
 // evidence: nothing listed here is ever a reason to signal a process.
 type ScratchUse struct {
-	Carriers map[string][]int // live processes by the scratch task id they carry
-	// Hidden counts this user's processes whose environment could not be read. macOS
-	// withholds it for the programs it ships (/bin/bash, /usr/bin/python3), so a process
-	// of that kind that belongs to a task cannot be recognised by its id.
+	// Users are the live processes tied to a task, by its id: it is in their environment
+	// (the id itself, or a path such as TMPDIR), their working or root directory, program,
+	// an open or mapped file, or a path among their arguments. Whose processes they are does
+	// not matter; what can be read of them counts.
+	Users map[string][]ScratchUser
+	// Hidden counts this user's processes that show neither environment nor files.
 	Hidden int
-	// Strays are the hidden processes that may be a leftover of a desk: see hiddenStrays.
-	Strays []HiddenStray
+	// Strays are the hidden processes nothing else explains (hiddenStrays).
+	Strays []ScratchUser
 }
 
-// HiddenStray is one unattributable leftover candidate. Started is zero when unreadable.
-type HiddenStray struct {
+// ScratchUser is one process. Start is its kernel start identity, "" when unreadable.
+type ScratchUser struct {
 	PID     int
 	Program string
-	Started time.Time
+	Start   string
 }
 
-// ScratchHolders lists which scratch tasks live processes carry. An error is
+// fileUse is which task directories one process has files in. read is false when that
+// could not be seen.
+type fileUse struct {
+	ids  []string
+	read bool
+}
+
+// taskPath finds task ids that are a whole path component. The ids are random and used
+// once, so where the path leads, or under which mount, does not matter.
+var (
+	taskID   = regexp.MustCompile(`task-[0-9a-f]{16}`)
+	taskPath = regexp.MustCompile(`/(task-[0-9a-f]{16})(?:[^0-9a-zA-Z_.-]|$)`)
+)
+
+func pathIDs(text string) []string {
+	var ids []string
+	for _, m := range taskPath.FindAllStringSubmatch(text, -1) {
+		ids = append(ids, m[1])
+	}
+	return ids
+}
+
+// ScratchHolders lists which scratch tasks live processes belong to or use. An error is
 // could-not-check, never an empty answer. The table is read twice: a process forked while
 // its parent was being read, and whose parent then exited, is in the second reading.
 func ScratchHolders() (ScratchUse, error) {
-	use := ScratchUse{Carriers: map[string][]int{}}
-	seen := map[int]bool{}
+	use := ScratchUse{Users: map[string][]ScratchUser{}}
+	type tie struct {
+		id  string
+		pid int
+	}
+	seen := map[tie]bool{}
 	for range 2 {
 		all, err := inventoryAll()
 		if err != nil {
 			return ScratchUse{}, err
 		}
-		use.Hidden = 0
+		arguments, err := processArguments()
+		if err != nil {
+			return ScratchUse{}, err
+		}
+		files, err := scratchFiles(all)
+		if err != nil {
+			return ScratchUse{}, err
+		}
+		hidden := map[int]bool{}
 		for pid, p := range all {
-			if p.foreign || pid == os.Getpid() {
+			if pid == os.Getpid() {
 				continue
 			}
-			if !p.envRead {
-				use.Hidden++
+			if p.foreign { // the inventory reads no environment of another user's process
+				if env, readable, err := processEnvironmentRead(pid); err == nil {
+					p.env, p.envRead = env, readable
+				}
 			}
-			if id := p.env[EnvScratchID]; id != "" && !seen[pid] {
-				seen[pid] = true
-				use.Carriers[id] = append(use.Carriers[id], pid)
+			ids := append(pathIDs(arguments[pid]), files[pid].ids...)
+			for _, v := range p.env {
+				ids = append(ids, taskID.FindAllString(v, -1)...)
+			}
+			for _, id := range ids {
+				if !seen[tie{id, pid}] {
+					seen[tie{id, pid}] = true
+					use.Users[id] = append(use.Users[id], ScratchUser{PID: pid, Program: p.comm})
+				}
+			}
+			if !p.envRead && !files[pid].read && !p.foreign {
+				hidden[pid] = true
 			}
 		}
-		// Only macOS withholds the environment of ordinary shells and tools.
-		if runtime.GOOS == "darwin" {
-			use.Strays = describeStrays(all, hiddenStrays(all, os.Getpid(), launchdJobs))
+		use.Strays, use.Hidden = nil, 0
+		for _, pid := range hiddenStrays(all, hidden, runtime.GOOS == "darwin", sessionOf, launchdJobs) {
+			start, gone, err := deskkit.ProcessStart(pid)
+			if gone {
+				continue
+			}
+			if err != nil {
+				start = ""
+			}
+			use.Strays = append(use.Strays, ScratchUser{PID: pid, Program: all[pid].comm, Start: start})
 		}
+		use.Hidden = len(hidden)
 	}
-	for _, pids := range use.Carriers {
-		sort.Ints(pids)
+	for _, users := range use.Users {
+		sort.Slice(users, func(i, j int) bool { return users[i].PID < users[j].PID })
 	}
 	return use, nil
 }
 
-// hiddenStrays names the hidden processes that could be a desk's leftovers and nothing
-// better explains. Such a process has lost its parent (its chain of parents, all hidden,
-// ends at pid 1), runs a user command rather than a system service, and is not a job
-// launchd itself started. A hidden process under a readable parent is not one: that
-// parent's own environment already answers for it. jobs is asked only when needed.
-func hiddenStrays(all map[int]process, self int, jobs func() map[int]bool) []int {
+// processArguments is every process's command line, which the system shows of all.
+func processArguments() (map[int]string, error) {
+	out, err := exec.Command("ps", "-axww", "-o", "pid=,args=").Output()
+	if err != nil {
+		return nil, fmt.Errorf("cannot list process arguments: %w", err)
+	}
+	args := map[int]string{}
+	for line := range strings.Lines(string(out)) {
+		pid, rest, _ := strings.Cut(strings.TrimSpace(line), " ")
+		if n, err := strconv.Atoi(pid); err == nil {
+			args[n] = rest
+		}
+	}
+	return args, nil
+}
+
+// hiddenStrays names the hidden processes that nothing ties to something else that lives.
+// Such a process may be what a dead desk left behind. Ties are evidence, not guesses:
+//
+//   - a live parent or ancestor that can be seen, on a system where an orphan always goes to
+//     pid 1 (parents). Elsewhere any process may have adopted it, so the ancestor
+//     must also share its session, as a login or terminal does with what it started;
+//   - launchd started it, or it is one of the system's own services.
+func hiddenStrays(all map[int]process, hidden map[int]bool, parents bool, session func(int) int, jobs func() map[int]bool) []int {
 	var out []int
 	var managed map[int]bool
-	for pid, p := range all {
-		if p.foreign || p.envRead || pid == self || !userCommand(p.comm) {
+	for pid := range hidden {
+		tied, top := false, pid
+		for up, steps := all[pid].parent, 0; up > 1 && steps <= len(all) && !tied; steps++ {
+			a, ok := all[up]
+			if !ok {
+				break // it has gone since the listing began
+			}
+			if !hidden[up] {
+				own := session(pid)
+				tied = parents || own > 0 && own == session(up)
+			}
+			top, up = up, a.parent
+		}
+		if comm := all[pid].comm; strings.HasPrefix(comm, "/System/") || strings.HasPrefix(comm, "/usr/libexec/") {
+			tied = true
+		}
+		if tied {
 			continue
 		}
-		top, stray := p, false
-		for steps := 0; steps <= len(all); steps++ {
-			if top.parent <= 1 {
-				stray = true
-				break
-			}
-			next, ok := all[top.parent]
-			if !ok { // the parent has gone since the listing began
-				stray = true
-				break
-			}
-			if next.foreign || next.envRead {
-				break
-			}
-			top = next
-		}
-		if !stray {
-			continue
-		}
-		if managed == nil {
+		if parents && managed == nil {
 			if managed = jobs(); managed == nil {
 				managed = map[int]bool{}
 			}
 		}
-		if !managed[top.pid] {
+		if !managed[top] {
 			out = append(out, pid)
 		}
 	}
 	sort.Ints(out)
 	return out
-}
-
-// userCommand reports a program from the user command directories. System services live
-// elsewhere (/usr/libexec, /usr/sbin, /System). A bare name could be anything.
-func userCommand(comm string) bool {
-	if !strings.Contains(comm, "/") {
-		return true
-	}
-	dir := path.Dir(comm)
-	return dir == "/bin" || dir == "/usr/bin"
 }
 
 // launchdJobs is every process launchd started as a job of this user, or nil when it
@@ -150,30 +209,60 @@ func parseLaunchdJobs(out string) map[int]bool {
 	return jobs
 }
 
-func describeStrays(all map[int]process, pids []int) []HiddenStray {
-	var out []HiddenStray
-	for _, pid := range pids {
-		start, gone, err := deskkit.ProcessStart(pid)
-		if gone {
+// parseLsof reads `lsof -F pfn`. A process whose working directory lsof names was read;
+// one it lists without, or leaves out, was not.
+func parseLsof(out string) map[int]fileUse {
+	files := map[int]fileUse{}
+	pid, fd := 0, ""
+	for line := range strings.Lines(out) {
+		line = strings.TrimSuffix(line, "\n")
+		if line == "" {
 			continue
 		}
-		s := HiddenStray{PID: pid, Program: all[pid].comm}
-		if err == nil {
-			s.Started, _ = WallStart(start)
+		switch value := line[1:]; line[0] {
+		case 'p':
+			pid, _ = strconv.Atoi(value)
+			fd = ""
+		case 'f':
+			fd = value
+		case 'n':
+			u := files[pid]
+			u.ids = append(u.ids, pathIDs(value)...)
+			u.read = u.read || fd == "cwd" && strings.HasPrefix(value, "/")
+			files[pid] = u
 		}
-		out = append(out, s)
 	}
-	return out
+	return files
+}
+
+// StartedBefore reports that start identity a is earlier than b, both of this boot. An
+// identity that is empty or of another form is before nothing.
+func StartedBefore(a, b string) bool {
+	as, au, okA := splitStart(a)
+	bs, bu, okB := splitStart(b)
+	return okA && okB && strings.Contains(a, ".") == strings.Contains(b, ".") && (as < bs || as == bs && au < bu)
+}
+
+func splitStart(start string) (whole, part int64, ok bool) {
+	head, tail, dotted := strings.Cut(start, ".")
+	whole, err := strconv.ParseInt(head, 10, 64)
+	if err != nil {
+		return 0, 0, false
+	}
+	if dotted {
+		if part, err = strconv.ParseInt(tail, 10, 64); err != nil {
+			return 0, 0, false
+		}
+	}
+	return whole, part, true
 }
 
 // WallStart reads a macOS start identity ("seconds.microseconds" since the epoch, set by
 // the kernel when the process began) as a time. A Linux identity is ticks since boot and
 // is not one.
 func WallStart(start string) (time.Time, error) {
-	sec, usec, ok := strings.Cut(start, ".")
-	s, errS := strconv.ParseInt(sec, 10, 64)
-	u, errU := strconv.ParseInt(usec, 10, 64)
-	if !ok || errS != nil || errU != nil {
+	s, u, ok := splitStart(start)
+	if !ok || !strings.Contains(start, ".") {
 		return time.Time{}, fmt.Errorf("start identity %q is not a wall-clock time", start)
 	}
 	return time.Unix(s, u*1000), nil
