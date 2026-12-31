@@ -999,13 +999,15 @@ func (p *provisioner) configureMergeSettings() {
 		p.say("NOTICE: only_allow_merge_if_all_discussions_are_resolved reads %s, intended true", disc)
 		p.record("only_allow_merge_if_all_discussions_are_resolved read back as %s, intended true", disc)
 	}
-	p.configureMergeText(projPath, hasString(v, "merge_commit_template", ""))
+	p.configureMergeText(projPath, hasString(v, "merge_commit_template", "unknown"))
 }
 
 // configureMergeText puts the description of a merge request into its merge commit. It names the brief
 // that the change delivers, and the board job reads that in the history. A text of your own stays.
 func (p *provisioner) configureMergeText(projPath, now string) {
 	switch now {
+	case "unknown":
+		p.record("the merge commit template could not be read, so it stays as it is — check that it has %%{description} in it, or the board job records no merge")
 	case "", "null":
 		if st, _ := p.api.call(http.MethodPut, projPath, object("merge_commit_template", deskkit.GitLabMergeText)); st != "200" {
 			p.warn("error: setting the merge commit template failed (HTTP %s)", st)

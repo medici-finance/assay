@@ -604,12 +604,15 @@ func (p *provisioner) configureMergeChecks(pp string) {
 	if dv != "true" {
 		p.fail("only_allow_merge_if_all_discussions_are_resolved read back as %s, intended true", dv)
 	}
-	var now struct {
-		Text string `json:"merge_commit_template"`
+	var now map[string]any
+	_ = json.Unmarshal(resp.Body, &now) // what does not parse has no template in it
+	text, there := now["merge_commit_template"]
+	own, isText := text.(string)
+	if !there || text != nil && !isText {
+		p.fail("the merge commit template could not be read, so it stays as it is — check that it has %%{description} in it, or the board job records no merge")
+		return
 	}
-	if json.Unmarshal(resp.Body, &now) == nil {
-		p.configureMergeText(pp, now.Text)
-	}
+	p.configureMergeText(pp, own)
 }
 
 // configureMergeText puts the description of a merge request into its merge commit. It names the brief

@@ -283,13 +283,19 @@ func TestFleetScenarioMergeText(t *testing.T) {
 		"one that has it":        {`"%{title}\n\n%{description}"`, "", 0},
 		"another without it":     {`"%{title}"`, "of its own without %{description}", 0},
 		"GitLab takes no change": {`null`, "could not be set (HTTP 403)", 1},
+		"an answer cut short":    {`"%{title} and mo`, "could not be read, so it stays", 0},
+		"an answer without it":   {``, "could not be read, so it stays", 0},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newFakeGitLab(t)
 			f.respond = func(f *fakeGitLab, m, p, body string) (int, string, bool) {
 				switch {
 				case m+" "+p == "GET /projects/7":
-					return 200, `{"only_allow_merge_if_pipeline_succeeds":true,"only_allow_merge_if_all_discussions_are_resolved":true,"merge_commit_template":` + c.now + `}`, true
+					settings := `{"only_allow_merge_if_pipeline_succeeds":true,"only_allow_merge_if_all_discussions_are_resolved":true`
+					if c.now != "" {
+						settings += `,"merge_commit_template":` + c.now
+					}
+					return 200, settings + `}`, true
 				case m == "PUT" && strings.Contains(body, "merge_commit_template") && strings.Contains(c.says, "403"):
 					return 403, `{}`, true
 				}

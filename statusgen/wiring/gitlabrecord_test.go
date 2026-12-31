@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -21,25 +22,43 @@ ASSAY_GITLAB_ROLE_EMAILS=worker=worker@forge.test,board-writer=board@forge.test
 // the description of the merge request in it, and that names the brief.
 func TestGitLabJobRecordsAMerge(t *testing.T) {
 	tool := buildTool(t)
-	_, script, ok := strings.Cut(gitlabRegenScript(t, initGitlabCI(t)), "before=")
+	ci := initGitlabCI(t)
+	_, script, ok := strings.Cut(gitlabRegenScript(t, ci), "before=")
 	if !ok {
 		t.Fatal("the board job records nothing")
 	}
-	script = "set -euo pipefail\npushcred_push() { git push -q \"$@\"; }\npushcred_classify() { echo other; }\n" +
+	script = "set -euo pipefail\npushcred_push() { [ -z \"$REFUSED_PUSH\" ] && git push -q \"$@\"; }\npushcred_classify() { echo other; }\n" +
 		"pushcred_fail() { echo \"$2: $1\"; }\nboard_remote=\"$ORIGIN\"\nbefore=" + script
 
 	// Each case starts from a merge with this message, after what the case does to the merged tree.
 	merged := "Merge branch 'feat/one' into 'main'\n\nThe store\n\nIt has a [skip-status-regen] in its text.\n\nBrief: alpha/01\n\nSee merge request acme/app!4"
+
+	// The job skips its own commit, and never a merge whose description quotes the marker.
+	rule := regexp.MustCompile(`"push" && \$(CI_COMMIT_\w+) =~ /\\\[skip-status-regen\\\]/`).FindStringSubmatch(ci)
+	if rule == nil {
+		t.Fatal("the board job does not skip its own commit")
+	}
+	title, _, _ := strings.Cut(merged, "\n")
+	if read := map[string]string{"CI_COMMIT_TITLE": title, "CI_COMMIT_MESSAGE": merged}[rule[1]]; read == "" || strings.Contains(read, "[skip-status-regen]") {
+		t.Errorf("a merge whose description has the marker does not start the board job, which reads $%s", rule[1])
+	}
+
+	board := "statusgen: chore(status): regenerate [skip-status-regen]"
+	recorded := "app-board: chore(board): record what was merged|" + board
+	spaced := strings.NewReplacer("ASSAY_TRUSTED_BOT_SLUGS=worker=gitlab:app-worker:3,", "export ASSAY_TRUSTED_BOT_SLUGS='worker=gitlab:app-worker:3, ",
+		"app-board:8", "app-board:8'", "worker@forge.test,", "worker@forge.test ").Replace(gitlabRoster)
 	for name, c := range map[string]struct {
-		message, roster, lint string
+		message, roster, stop string
 		code                  int
 		commits, says         string
 	}{
-		"a merge that names a brief":    {merged, gitlabRoster, "", 0, "app-board: chore(board): record what was merged|statusgen: chore(status): regenerate [skip-status-regen]", "wrote 1 row"},
-		"a merge that names none":       {"Merge branch 'feat/one' into 'main'", gitlabRoster, "", 0, "statusgen: chore(status): regenerate [skip-status-regen]", ""},
-		"a roster without board-writer": {merged, strings.ReplaceAll(gitlabRoster, "board-writer=", "desk="), "", 0, "statusgen: chore(status): regenerate [skip-status-regen]", "run deskreconcile"},
-		"no roster":                     {merged, "", "", 0, "statusgen: chore(status): regenerate [skip-status-regen]", "run deskreconcile"},
-		"a record that the lint stops":  {merged, gitlabRoster, "refuse", 1, "statusgen: chore(status): regenerate [skip-status-regen]", "did not land"},
+		"a merge that names a brief":    {merged, gitlabRoster, "", 0, recorded, "wrote 1 row"},
+		"a merge that names none":       {"Merge branch 'feat/one' into 'main'", gitlabRoster, "", 0, board, ""},
+		"a roster without board-writer": {merged, strings.ReplaceAll(gitlabRoster, "board-writer=", "desk="), "", 0, board, "run deskreconcile"},
+		"no roster":                     {merged, "", "", 0, board, "run deskreconcile"},
+		"a record that the lint stops":  {merged, gitlabRoster, "lint", 1, board, "did not land"},
+		"a roster with spaces":          {merged, spaced, "", 0, recorded, "wrote 1 row"},
+		"a push that is refused":        {merged, gitlabRoster, "push", 1, "", "statusgen board regen: other"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -50,7 +69,7 @@ func TestGitLabJobRecordsAMerge(t *testing.T) {
 				}
 			}
 			env := append(scrubbedEnv(), "HOME="+home, "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "GIT_CONFIG_NOSYSTEM=1",
-				"GITHUB_ACTIONS=", "ORIGIN="+origin, "CI_PROJECT_PATH=acme/app", "CI_DEFAULT_BRANCH=main")
+				"GITHUB_ACTIONS=", "ORIGIN="+origin, "REFUSED_PUSH="+map[string]string{"push": "yes"}[c.stop], "CI_PROJECT_PATH=acme/app", "CI_DEFAULT_BRANCH=main")
 			run := func(who, command string, args ...string) (string, error) {
 				cmd := exec.Command(command, args...)
 				cmd.Dir = work
@@ -74,7 +93,7 @@ func TestGitLabJobRecordsAMerge(t *testing.T) {
 			}
 			// statusgen itself, or one that stops at the lint of what is to land.
 			gate := ""
-			if c.lint != "" {
+			if c.stop == "lint" {
 				gate = "case \" $* \" in *\" --landing \"*) echo 'LINT: FAIL'; exit 1 ;; esac\n"
 			}
 			putFile(t, filepath.Join(bin, "statusgen"), "#!/bin/sh\n"+gate+"exec '"+tool+"' \"$@\"\n")
@@ -115,9 +134,14 @@ func TestGitLabJobRecordsAMerge(t *testing.T) {
 			if got := strings.ReplaceAll(landed, "\n", "|"); got != c.commits {
 				t.Errorf("main gained %q\n%s", got, out)
 			}
-			board := must("", "git", "--git-dir", origin, "show", "main:STATUS.md")
-			if want := strings.Contains(c.commits, "record"); strings.Contains(board, "| alpha | 01 | implemented |") != want {
-				t.Errorf("the board says implemented: %v\n%s", !want, board)
+			if c.commits == "" {
+				return
+			}
+			for file, row := range map[string]string{"STATUS.md": "| alpha | 01 | implemented |", "docs/streams/alpha/README.md": "implemented"} {
+				text := must("", "git", "--git-dir", origin, "show", "main:"+file)
+				if want := strings.Contains(c.commits, "record"); strings.Contains(text, row) != want {
+					t.Errorf("%s says implemented: %v\n%s", file, !want, text)
+				}
 			}
 
 			// The next push finds nothing new.

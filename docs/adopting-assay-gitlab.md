@@ -922,7 +922,8 @@ variable:
   [`adopting-assay.md`](adopting-assay.md), section `configure-roster` — the five surfaces,
   `ASSAY_BLESS_LOGIN`, `ASSAY_TRUSTED_LOGINS`, `ASSAY_TRUSTED_BOT_SLUGS`, `ASSAY_ALLOWED_REPOS`,
   `ASSAY_HUMAN_LOGIN_MAP`, plus the GitLab-specific keys §2 names (`ASSAY_REPO_FORGES`,
-  `ASSAY_SCAN_REPOS`). For the Evidence-actor check to run at all, `ASSAY_TRUSTED_BOT_SLUGS`
+  `ASSAY_SCAN_REPOS`, `ASSAY_GITLAB_ROLE_EMAILS`). To record merges, the board job needs the `board-writer`
+  in `ASSAY_TRUSTED_BOT_SLUGS` and in `ASSAY_GITLAB_ROLE_EMAILS` (2f-1). For the Evidence-actor check to run at all, `ASSAY_TRUSTED_BOT_SLUGS`
   must carry the `verifier=` binding in the forge-qualified form, for example
   `ASSAY_TRUSTED_BOT_SLUGS=verifier=gitlab:example-verifier-bot,reviewer=gitlab:example-reviewer-bot`.
 - **Type.** Either **Variable** (multi-line value: the contents themselves) or **File** (GitLab
@@ -1049,10 +1050,29 @@ offered it. The job reads no merge requests. It finds the `Brief:` line in the m
 project needs a merge commit template with `%{description}` in it. The provisioning script sets one
 when the project has none, and leaves one of your own as it is.
 
-- The record names the `board-writer` of the roster, and that account commits it. The roster needs it in
-  `ASSAY_TRUSTED_BOT_SLUGS` and `ASSAY_GITLAB_ROLE_EMAILS`. Without it the job says so and records nothing.
-- `statusgen --lint --landing` judges the record. If it refuses, the board still lands and the job ends red.
-- A merge made before the template was set, or by fast-forward, has no such text. Run `deskreconcile` for it.
+**In a project that you have already**, change its `.gitlab-ci.yml` first. No tool does it for you, and
+with the template alone nothing is recorded.
+
+- Nobody edited the file since `init` wrote it: remove it, run `statusgen init --forge gitlab`, review the
+  diff and commit.
+- It has changes of your own: let `init` write a fresh one in an empty repository, and copy these parts of
+  its `statusgen-regen` job. In `rules:`, the first one, which reads `$CI_COMMIT_TITLE` and no longer
+  `$CI_COMMIT_MESSAGE`. In `script:`, everything after `*statusgen-roster`: the block that records, the push
+  whenever a commit was made, and the last check of `$refused`.
+- Then set the merge commit template: Settings > Merge requests, or run the provisioning script again. With
+  the template and the older rule, a description that quotes `[skip-status-regen]` stops the board job.
+
+Good to know:
+
+- The record names the `board-writer` of the roster, and that account commits it. The roster of the job is the
+  CI/CD variable `STATUSGEN_ROSTER_ENV`. It needs that role in `ASSAY_TRUSTED_BOT_SLUGS` and in
+  `ASSAY_GITLAB_ROLE_EMAILS`. Without it the job says so and records nothing.
+- `statusgen --lint --landing` judges the record. If only that refuses, the board still lands and the job
+  ends red. If the board cannot be made either, nothing lands.
+- A description that names two briefs records neither, unless a commit of the branch names one of them alone.
+  The board lists both for a person.
+- A merge made before the template was set has no such text. Neither has a fast-forward, or a squash without a
+  merge commit, unless its commit names the brief. Run `deskreconcile` for these.
 - `[skip ci]` in the description of a merge request now also stops the pipeline of its merge. The next push
   to the default branch records both.
 
