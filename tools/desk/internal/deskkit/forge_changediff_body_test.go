@@ -252,6 +252,27 @@ func TestGitLabChangeDiffStopsAfterAHead(t *testing.T) {
 	}
 }
 
+// TestGitLabChangeDiffNeedsTheWholeList: on a very large change GitLab can cut the list too. When the text stops
+// after the last file listed, only the count tells.
+func TestGitLabChangeDiffNeedsTheWholeList(t *testing.T) {
+	raw, list, _ := gitLabChange(t, map[string]string{"a": "1\n", "b": "1\n", "c": "1\n"}, map[string]string{"a": "2\n", "b": "2\n", "c": "2\n"})
+	short, two := raw[:strings.Index(raw, "diff --git a/c")], list[:2]
+	for _, count := range []string{"3", "2+", "1000+", "", "many"} {
+		two[0]["of"] = count
+		if got, err := readChangeDiff(t, short, two, "1\n"); got != "" || err == nil || !strings.Contains(err.Error(), "lists 2 changed files and the count is") || ExitCodeOf(err) != ExitUnverifiable {
+			t.Errorf("two files listed of %q: %q, %v; want no text and an error that says so", count, got, err)
+		}
+	}
+	two[0]["of"], two[0]["iid"] = "2", 8
+	if got, err := readChangeDiff(t, short, two, "1\n"); got != "" || err == nil || !strings.Contains(err.Error(), "answered with another change") {
+		t.Errorf("the count of another change: %q, %v; want no text and an error", got, err)
+	}
+	delete(two[0], "iid")
+	if got, err := readChangeDiff(t, short, two, "1\n"); err != nil || got != short {
+		t.Errorf("two files of two: %v", err)
+	}
+}
+
 // TestGitLabChangeDiffNeedsTheList: without the list nobody can tell whether the text is whole.
 func TestGitLabChangeDiffNeedsTheList(t *testing.T) {
 	raw, _, _ := gitLabChange(t, map[string]string{"a": "1\n"}, map[string]string{"a": "2\n"})
@@ -357,6 +378,9 @@ func TestGitLabChangeDiffWithoutTheListsText(t *testing.T) {
 		t.Parallel()
 		// GitLab may leave out a text that is empty. A submodule is no file, but it moves the same way.
 		for _, what := range []string{text, "#!" + text, "link to a", "module " + strings.Repeat("a", 40)} {
+			raw, list, _ := gitLabChange(t, map[string]string{"in/caf\u00e9": what}, map[string]string{"\"z\"": what})
+			list[0]["too_large"] = true
+			onlyTheIDsDecide(t, raw, list) // Git quotes both names, the folder has them as they are
 			raw, list, pairs := gitLabChange(t, map[string]string{"in/y": what}, map[string]string{"z": what})
 			if pairs != "R | R" {
 				t.Fatalf("Git pairs the files as %q", pairs)
@@ -585,13 +609,20 @@ func readChangeDiff(t *testing.T, raw string, list []map[string]any, old ...stri
 		w.Header().Set("Content-Type", "application/json")
 		base, head := strings.Repeat("b", 40), strings.Repeat("c", 40)
 		refs := map[string]any{"base_sha": base, "head_sha": head, "start_sha": head}
+		count, iid := strconv.Itoa(len(list)), 7
 		for _, f := range list {
 			if lost, ok := f["lost"].(string); ok {
 				delete(refs, lost)
 			}
+			if of, ok := f["of"].(string); ok {
+				count = of
+			}
+			if other, ok := f["iid"].(int); ok {
+				iid = other
+			}
 		}
 		if strings.HasSuffix(r.URL.Path, "/merge_requests/7") {
-			_ = json.NewEncoder(w).Encode(map[string]any{"iid": 7, "diff_refs": refs})
+			_ = json.NewEncoder(w).Encode(map[string]any{"iid": iid, "diff_refs": refs, "changes_count": count})
 			return
 		}
 		if strings.HasSuffix(r.URL.Path, "/repository/tree") {
