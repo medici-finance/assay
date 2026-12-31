@@ -20,6 +20,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -38,6 +39,7 @@ func (r forgeReq) String() string { return r.Method + " " + r.Path }
 // `FAKEGH_PR_STATE=MERGED` still reads the same.
 type forgeRecorder struct {
 	srv      *httptest.Server
+	mu       sync.Mutex // the verb sends independent reads together
 	requests []forgeReq
 
 	// comments is what ListComments serves (the --workpad path). Each entry is one comment
@@ -54,6 +56,8 @@ func newForgeRecorder(t *testing.T) *forgeRecorder {
 	t.Helper()
 	f := &forgeRecorder{}
 	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
 		body := new(strings.Builder)
 		if r.Body != nil {
 			b := make([]byte, 1<<16)
