@@ -407,6 +407,8 @@ facts — the design:
   | the same with `ASSAY_PERF_PROFILE=tool` | none of the excluded fields; adds a random id per invocation and forge request timings |
   | the same with `ASSAY_PERF_PROFILE=workflow` | may also carry the repository, the brief id or issue number, the forge's host name (such as `github.com`), session, agent and parent ids, and the assigned role |
 
+  For `cellctl`, the cell's own configuration or the machine defaults can also set
+  `ASSAY_TELEMETRY`, with the variable unset in the shell; the value must still be exactly `1`.
   The flag `--perf-profile`, on the tools that accept it, selects a profile as the variable
   does, and still needs `ASSAY_TELEMETRY=1`. The workflow values are set for this purpose by
   the caller or by the tool that starts an agent; they are never guessed from Git or from the

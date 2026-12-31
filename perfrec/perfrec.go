@@ -18,7 +18,8 @@
 //     roster member the caller compiled in, a timestamp, a build or release stamp of a fixed
 //     shape, or random hex. The mappers here return one of their own constants or a roster
 //     member, never any part of their input. The workflow profile (context.go) also records
-//     work references and ids set for the invocation, each checked against a fixed shape.
+//     work references, ids and a role set for the invocation, each checked against a fixed
+//     shape or list.
 //   - LOCAL ONLY. The package imports nothing that can open a socket or start a process
 //     (TestClosureCarriesNothingOnline); there is no sender and no endpoint.
 //   - NEVER LOAD-BEARING. Append returns nothing. A failure to resolve, create, open or write
@@ -96,8 +97,8 @@ const (
 // perf-v3: the interval fields plus V3, written only when a profile is selected
 // (ASSAY_PERF_PROFILE or --perf-profile) as well as ASSAY_TELEMETRY=1. The tool profile adds a random
 // invocation id and request timings. The workflow profile may also carry the repository, the
-// brief id or issue number, the forge's host name, and session, agent and parent ids. Both
-// settings are off by default, and the file stays on the local machine.
+// brief id or issue number, the forge's host name, session, agent and parent ids, and the
+// assigned role. Both settings are off by default, and the file stays on the local machine.
 //
 // perf-v4: the same content as perf-v3 under the same profiles, held in V4.
 type Record struct {

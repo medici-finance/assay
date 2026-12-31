@@ -573,7 +573,8 @@ by the record's type: the schema tag, a
 second-resolution UTC timestamp, the tool (canonical key, else `other`), the verb (the verb's
 own registered subcommand, else `other`; boot steps as `step:<name>`), the role (`$DESK_LOOP`
 canonical name, else `none`), the exit code and its fixed result word, the build stamp (hex,
-else `unpinned`), and a random per-install id. A `perf-v2` invocation record adds: the
+else `unpinned`), a random per-install id and, from a release build only (`perf-v5`), the
+release tag it was stamped with. A `perf-v2` invocation record adds: the
 measurement `boundary` (`process-init`: wall and CPU both start at a mark taken as the
 shared recorder initialises, so `main`'s configuration and activation checks are inside),
 wall ms and — only when `cpu` is `measured` — process CPU ms over that same interval, the
@@ -602,10 +603,10 @@ the input.
 
 **What the workflow profile adds:** with `ASSAY_TELEMETRY=1` and also
 `ASSAY_PERF_PROFILE=workflow` (or `--perf-profile workflow`), a record may carry the
-repository, the brief id or issue number, the forge's host name (such as `github.com`), and
-session, agent and parent ids. Such a file identifies the work and is not anonymous. The
-`tool` profile adds none of these. Both settings are off by default, and the files
-stay on the local machine either way. Details:
+repository, the brief id or issue number, the forge's host name (such as `github.com`),
+session, agent and parent ids, and the assigned role. Such a file identifies the work
+and is not anonymous. The `tool` profile adds none of these. Both settings are off by default,
+and the files stay on the local machine either way. Details:
 [Local perf-v3 profiles](../../docs/telemetry.md#local-perf-v3-profiles--19-october-2026).
 
 **Where it lives:** `<state dir>/perf/<YYYY-MM-DD>.jsonl` (state dir: `~/.config/assay`), files

@@ -270,9 +270,9 @@ the written bytes.
 
 One setting changes that list. With `ASSAY_TELEMETRY=1` and also
 `ASSAY_PERF_PROFILE=workflow` (or `--perf-profile workflow`), a record may carry the
-repository, the brief id or issue number, the forge's host name (such as `github.com`), and
-session, agent and parent ids. The `tool` profile adds none of these. Both settings are off
-by default, and the files stay on the local machine either way. See
+repository, the brief id or issue number, the forge's host name (such as `github.com`),
+session, agent and parent ids, and the assigned role. The `tool` profile adds none
+of these. Both settings are off by default, and the files stay on the local machine either way. See
 [Local perf-v3 profiles](#local-perf-v3-profiles--19-october-2026).
 
 The perf history is not the desk audit ledger and never reads or writes it. It also holds no
