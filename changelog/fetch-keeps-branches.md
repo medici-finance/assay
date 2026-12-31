@@ -1,3 +1,4 @@
 ### Fixed
 
 - A fetch no longer loses branches when another git process packs refs in the same repository at that moment. `deskgit fetch` and the other desk tools that fetch, prune or delete a ref now take git's own `packed-refs.lock` and ref locks, remove all refs of one fetch in one rewrite, and keep a ref that changed in the meantime. If a lock stays held, the ref is left in place and the error names the lock file. Deleting a packed annotated tag also no longer leaves its peeled value behind for the tag before it. (#10457)
+- A commit that a desk tool writes in process moves the branch, or a detached `HEAD`, under git's own locks, and only if it is still where the commit expects it. Before, a `git pack-refs` in the same repository could set the branch back to the commit before. If the lock stays held or the branch has moved, the commit fails and the branch stays where it is; `deskmerge` then pushes nothing. (#10457)

@@ -250,11 +250,16 @@ func selectPacked(records []packedRef, held []*heldRef, out []refOutcome, drop s
 // writeRef sets ref name to value under its <ref>.lock. A non-nil old is the value it must still
 // have, and the zero hash means that it must not exist; otherwise nothing is written. A symbolic
 // ref is replaced, not followed, and only when old is nil. No reflog is written.
-func (r *Repo) writeRef(name plumbing.ReferenceName, value plumbing.Hash, old *plumbing.Hash) (err error) {
+func (r *Repo) writeRef(name plumbing.ReferenceName, value plumbing.Hash, old *plumbing.Hash) error {
 	gitDir, path, err := r.refPath(name.String())
 	if err != nil {
 		return err
 	}
+	return writeRefFile(gitDir, path, name.String(), value, old)
+}
+
+// writeRefFile is writeRef for the ref whose loose file is path. It also writes HEAD.
+func writeRefFile(gitDir, path, name string, value plumbing.Hash, old *plumbing.Hash) (err error) {
 	lock, err := lockRef(path, time.Now().Add(refLockWait))
 	if err != nil {
 		return err
@@ -262,7 +267,7 @@ func (r *Repo) writeRef(name plumbing.ReferenceName, value plumbing.Hash, old *p
 	defer func() {
 		lock.release()
 		if err != nil {
-			removeEmptyParents(filepath.Join(gitDir, "refs"), name.String())
+			removeEmptyParents(filepath.Join(gitDir, "refs"), name)
 		}
 	}()
 	if old != nil {
@@ -271,7 +276,7 @@ func (r *Repo) writeRef(name plumbing.ReferenceName, value plumbing.Hash, old *p
 			return err
 		}
 		if !now.exists {
-			if now.hash, err = packedValue(gitDir, name.String()); err != nil {
+			if now.hash, err = packedValue(gitDir, name); err != nil {
 				return err
 			}
 		}
@@ -283,7 +288,7 @@ func (r *Repo) writeRef(name plumbing.ReferenceName, value plumbing.Hash, old *p
 		return err
 	}
 	// An empty directory left by refs below this name is in the way, as for git.
-	removeEmptyTree(filepath.Join(gitDir, "refs"), name.String())
+	removeEmptyTree(filepath.Join(gitDir, "refs"), name)
 	if err := replaceFile(lock.path, path); err != nil {
 		return err
 	}

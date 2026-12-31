@@ -1,5 +1,5 @@
 {
-  "test": "GOWORK=off go test . -run 'RefRemoval|PackedDuring|FetchPrune|RefUpdate|PerWorktree|AcquireLock|SafeRef|StoredAs|ReadOnly' -count=1 -timeout 300s",
+  "test": "GOWORK=off go test . -run 'CommitDuring|CommitRefuses|CommitCreates|RefRemoval|PackedDuring|FetchPrune|RefUpdate|PerWorktree|AcquireLock|SafeRef|StoredAs|ReadOnly' -count=1 -timeout 300s",
   "control": {
     "name": "CONTROL: packed-refs is rewritten without taking packed-refs.lock (#10457)",
     "file": "reflock.go",
@@ -108,6 +108,24 @@
       "file": "reflock.go",
       "old": "if now.symbolic || now.hash != *old {",
       "new": "if now.symbolic && now.hash != *old {"
+    },
+    {
+      "name": "a commit writes the branch without a lock again",
+      "file": "write.go",
+      "old": "git.Open(lockedMove{r.repo.Storer, move}, osfs",
+      "new": "git.Open(lockedMove{r.repo.Storer, move}.Storer, osfs"
+    },
+    {
+      "name": "a commit does not compare the branch with the first parent",
+      "file": "write.go",
+      "old": "\t\tmove.old = parents[0]\n",
+      "new": "\t\t_ = parents[0]\n"
+    },
+    {
+      "name": "a commit ignores HEAD.lock",
+      "file": "write.go",
+      "old": "lock, err := acquireLock(head, time.Now().Add(refLockWait))",
+      "new": "lock, err := acquireLock(head+\"-x\", time.Now().Add(refLockWait))"
     }
   ]
 }
