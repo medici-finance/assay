@@ -25,8 +25,8 @@ var fleetRoles = []fleetRole{
 	{"worker", "developer", 30, []string{"api", "write_repository"}},
 	{"verifier", "developer", 30, []string{"api", "write_repository"}},
 	{"desk", "developer", 30, []string{"api"}},
-	{"issue-loop", "reporter", 20, []string{"api"}},
-	{"intake-loop", "reporter", 20, []string{"api"}},
+	{"issue-loop", "developer", 30, []string{"api", "write_repository"}},
+	{"intake-loop", "developer", 30, []string{"api", "write_repository"}},
 	{"board-writer", "developer", 30, []string{"api", "write_repository"}},
 }
 

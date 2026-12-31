@@ -1,6 +1,7 @@
 package schema
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -512,5 +513,34 @@ func TestParse_CellNameWithSlashRejected(t *testing.T) {
 		}
 		err := parseErr(t, doc)
 		assertMentions(t, err, `must not contain "/"`)
+	}
+}
+
+// Index rows are stored per repo, so a repo is listed once in the whole file.
+//
+// regression: #9674
+func TestParse_RepeatedRepo(t *testing.T) {
+	doc := func(first, second string) string {
+		cell := `
+  - name: %s
+    repos: [%s]
+    streams_root: docs/streams
+    loops: [{role: review, schedule: "*/10 * * * *", models: [m], app: assay-reviewer-app}]
+    silence_threshold: 48h
+    notification_tiers: {review: push, question: badge, notify: none}
+`
+		return "cells:" + fmt.Sprintf(cell, "one", first) + fmt.Sprintf(cell, "two", second)
+	}
+	if _, err := Parse([]byte(doc("example-org/a, example-org/b", "example-other/a"))); err != nil {
+		t.Fatalf("distinct repos were refused: %v", err)
+	}
+	for name, d := range map[string]string{
+		"within a cell":   doc("example-org/a, example-org/a", "example-org/b"),
+		"across cells":    doc("example-org/a", "example-org/b, example-org/a"),
+		"in another case": doc("example-org/a", "Example-Org/A"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			assertMentions(t, parseErr(t, d), "already listed by cell")
+		})
 	}
 }

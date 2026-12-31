@@ -1,6 +1,7 @@
 package tree
 
 import (
+	"cmp"
 	"errors"
 	"maps"
 	"regexp"
@@ -123,12 +124,9 @@ func (t *Tree) readSince(cat *catFile, g *Git, landing *Commit, page string) (ou
 			}
 		}
 	}
-	files := slices.Clone(landing.Files)
+	files, _ := t.Brings(landing).Files()
 	var after []*Commit
 	for _, c := range g.Commits {
-		if g.Landing[c] == landing {
-			files = append(files, c.Files...)
-		}
 		if !before[c] {
 			after = append(after, c)
 		}
@@ -142,9 +140,10 @@ func (t *Tree) readSince(cat *catFile, g *Git, landing *Commit, page string) (ou
 	if len(paths) == 0 {
 		return out, errors.New("the landing changes no file here")
 	}
+	slices.SortStableFunc(after, func(a, b *Commit) int { return cmp.Compare(len(a.Parents)/2, len(b.Parents)/2) }) // the commit that did it before the merge that brought it
 	for _, c := range after {
-		back := t.takesBack(c, landing)
-		if !back && len(c.Parents) > 0 && !slices.ContainsFunc(paths, func(p string) bool { return !slices.Contains(c.Files, p) }) {
+		back, all := t.takesBack(c, landing), slices.Concat(c.Files, c.Net)
+		if !back && len(c.Parents) > 0 && !slices.ContainsFunc(paths, func(p string) bool { return !slices.Contains(all, p) }) {
 			change, err := changes(cat, c.Parents[0], c.Hash, paths)
 			if err != nil {
 				return out, err

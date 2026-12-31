@@ -25,7 +25,10 @@ package main
 //
 // A `regen:` label on the PR is a fourth, independent exemption (facts: "or PRs carrying a
 // regen: label") — it short-circuits before the three gates are evaluated at all.
-import "strings"
+import (
+	"cmp"
+	"strings"
+)
 
 // wroteToTheTestLabel is the label deskpathguard applies to a PR that fails the check.
 const wroteToTheTestLabel = "wrote-to-the-test"
@@ -134,7 +137,8 @@ type EvalInput struct {
 	ExistingLabels []string
 	Files          []FileEntry
 	DiffReadable   bool
-	Partial        bool // Files is not shown to be every file of the change
+	Unread         string // what could not be read, when known; used only when DiffReadable is false
+	Partial        bool   // Files is not shown to be every file of the change
 }
 
 // EvalResult is deskpathguard check's verdict.
@@ -153,7 +157,7 @@ func Evaluate(in EvalInput) EvalResult {
 	if !in.DiffReadable {
 		return EvalResult{
 			State:  stateCouldNotCheck,
-			Reason: "the PR's diff could not be read — could-not-check is never rendered as clean",
+			Reason: cmp.Or(in.Unread, "the PR's diff could not be read") + " — could-not-check is never rendered as clean",
 		}
 	}
 	if loginMatches(in.AuthorLogin, in.DeskLogins) {
