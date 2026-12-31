@@ -668,6 +668,51 @@ func TestARunHasWhatTheGateAsks(t *testing.T) {
 	}
 }
 
+// Of several deliveries the run says which one it takes, and it takes the one that is named.
+// regression: #10454
+func TestTwoDeliveries(t *testing.T) {
+	r := newRepo(t)
+	path := "docs/streams/alpha/brief-01-one.md"
+	r.write(path, strings.Replace(r.read(path), "customer: no", "customer: yes", 1))
+	r.commit(worker, "a brief with a risk")
+	verify := func(args ...string) (record, errs string) {
+		t.Helper()
+		r.identity(checker)
+		_, out, errs := r.run(append([]string{"verifyrun", "alpha/01", "--sandbox", "none"}, args...)...)
+		_, name, ok := strings.Cut(out, "record: ")
+		if !ok {
+			t.Fatalf("%v: no record: %s%s", args, out, errs)
+		}
+		name, _, _ = strings.Cut(name, "\n")
+		return strings.ReplaceAll(r.read(name), " ", ""), errs
+	}
+	deliver := func(text, pr string) (commit, before string) {
+		r.write("src/01.txt", text)
+		commit = r.commit(worker, "add it (#"+pr+")\n\nBrief: alpha/01")
+		r.run("reconcile", "--apply")
+		r.commit(worker, "record the delivery")
+		return commit, r.git("rev-parse", commit+"^1")
+	}
+	first, before := deliver("done\n", "7")
+	if _, errs := verify(); strings.Contains(errs, "deliveries of") {
+		t.Errorf("there is nothing to choose: %s", errs)
+	}
+	last, between := deliver("done again\n", "8")
+	text, errs := verify()
+	for _, want := range []string{"2 deliveries of alpha/01", first + " (#7)", last + " (#8), which is used", "--delivering-commit"} {
+		if !strings.Contains(errs, want) {
+			t.Errorf("not said: %q in %s", want, errs)
+		}
+	}
+	if strings.Contains(errs, "(#7), which is used") || !strings.Contains(text, `"base_commit":"`+between) {
+		t.Errorf("not the latest: %s%s", errs, text)
+	}
+	text, errs = verify("--delivering-commit", first)
+	if strings.Contains(errs, "deliveries of") || !strings.Contains(text, `"base_commit":"`+before) {
+		t.Errorf("not the one that was named: %s%s", errs, text)
+	}
+}
+
 // In a home that is not converted the evidence is a table, and the name in it proves nothing: who
 // committed the lines does.
 func TestWhoWroteTheEvidenceDown(t *testing.T) {
