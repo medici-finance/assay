@@ -148,8 +148,10 @@ refuses.
   report so that a check reads other than its record. To make the request, file an issue (or
   add to the one already open) that names the brief, the check, the recorded result and the
   change you propose. The request changes no result: an amended check counts only once it is
-  approved and run again. One stricter step stands: a non-discriminating risk-bearing row still
-  makes the verdict `**VERIFY: FAIL**`, with the reason beside its unchanged grade.
+  approved and run again. A clause here that says could-not-run covers only a check with no
+  recorded pass or fail. The verdict can still be stricter than the grades: a
+  non-discriminating risk-bearing row, or a row that breaks a decision-register rule in
+  force, makes it `**VERIFY: FAIL**`, with the reason beside the unchanged grade.
 - The verifier is NOT the item's implementer. A fresh agent, always.
 - Report back the Evidence rows plus one clear line, BOLD exactly as shown:
   `**VERIFY: PASS**`, `**VERIFY: FAIL**` or `**VERIFY: BLOCKED**`. Any qualifier — a row count, the failure

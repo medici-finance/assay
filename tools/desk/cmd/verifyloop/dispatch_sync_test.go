@@ -427,9 +427,14 @@ func TestWitnessGradeBinds(t *testing.T) {
 	}
 	for _, records := range []string{"", "yes"} {
 		it := loopengine.Item{Payload: map[string]string{recordsKey: records}}
-		prompt := strings.Join(strings.Fields(renderDispatchPrompt(it, loopengine.TierLocal)), " ")
-		if !strings.Contains(prompt, clauses[0]) {
-			t.Errorf("keeps records %q: the loop prompt does not carry the full witness clause", records)
+		var got []string
+		for _, line := range strings.Split(renderDispatchPrompt(it, loopengine.TierLocal), "\n") {
+			if strings.Contains(line, rule) {
+				got = append(got, strings.TrimPrefix(line, "- "))
+			}
+		}
+		if len(got) != 1 || got[0] != clauses[0] {
+			t.Errorf("keeps records %q: the loop prompt must carry the kit's witness clause once and unchanged, got %q", records, got)
 		}
 	}
 }
