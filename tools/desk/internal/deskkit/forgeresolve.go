@@ -791,6 +791,7 @@ func ResolveForge(repo ForgeRepo, role string, observers ...RequestObserver) (Fo
 	if aerr := assertEntryForgeAgrees(role, res.Kind); aerr != nil {
 		return nil, ForgeResolution{}, aerr
 	}
+	pruneKept() // before the credential: one that is not given any more leaves its lists too
 	tok, base, cerr := custody(res.Kind, role, repo)
 	if cerr != nil {
 		return nil, ForgeResolution{}, cerr

@@ -42,11 +42,11 @@ func (f *forgeFake) serveKeptIssues(w http.ResponseWriter, rd fixtureRead, repo 
 			"author": map[string]any{"__typename": "User", "login": "someone", "id": "U7", "databaseId": 7}})
 	}
 	names := []any{}
-	ids, _ := vars["ids"].([]any)
+	ids, _ := vars["ids0"].([]any)
 	for _, id := range ids {
 		names = append(names, map[string]any{"__typename": "User", "id": id, "login": "someone"})
 	}
-	_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"names": names, "repository": map[string]any{"nameWithOwner": repo,
+	_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"names0": names, "repository": map[string]any{"id": "R1", "nameWithOwner": repo,
 		"items":  map[string]any{"pageInfo": map[string]any{"hasNextPage": hi < len(list), "endCursor": strconv.Itoa(hi)}, "nodes": nodes},
 		"newest": map[string]any{"nodes": newest}, "kept": map[string]any{"totalCount": len(rd.Issues)}}}})
 }

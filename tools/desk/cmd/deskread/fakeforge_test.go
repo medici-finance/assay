@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -165,7 +166,7 @@ func restUser(a any) obj {
 	if id == nil {
 		id = who["restId"]
 	}
-	return obj{"login": login, "id": id, "type": who["__typename"]}
+	return obj{"login": login, "id": id, "type": who["__typename"], "node_id": idOf(who)}
 }
 
 func restOf(x obj) obj {
@@ -316,7 +317,10 @@ func (h *fakeHub) answer(query string, vars obj) (out obj) {
 	for _, top := range g.fields() {
 		if top.name == "nodes" {
 			named := []any{}
-			ids, _ := vars["ids"].([]any)
+			if top.when != "" && vars[top.when] != true {
+				continue
+			}
+			ids, _ := vars[strings.TrimPrefix(strings.TrimSpace(top.args["ids"]), "$")].([]any)
 			for i, id := range ids {
 				x := h.byID(id.(string))
 				if x == nil {
@@ -329,22 +333,17 @@ func (h *fakeHub) answer(query string, vars obj) (out obj) {
 			data[top.alias] = named
 			continue
 		}
-		if top.name == "user" {
-			if vars[top.when] == true {
-				data[top.alias] = nil
-				if x := h.byID("User " + vars[strings.TrimPrefix(strings.TrimSpace(top.args["login"]), "$")].(string)); x != nil {
-					data[top.alias] = value(x, top, vars)
-				}
-			}
-			continue
-		}
 		repo := obj{}
 		for _, f := range top.sub {
 			if f.when != "" && vars[f.when] != true {
 				continue
 			}
-			if f.name == "nameWithOwner" {
+			if f.name == "nameWithOwner" || f.name == "id" {
 				repo[f.alias] = ciRepo
+				continue
+			}
+			if f.name == "labels" {
+				repo[f.alias] = value(h.labels(), f, vars)
 				continue
 			}
 			if f.name == "issues" || f.name == "pullRequests" {
@@ -379,6 +378,27 @@ func (h *fakeHub) answer(query string, vars obj) (out obj) {
 	out = obj{"data": data}
 	if len(errs) > 0 {
 		out["errors"] = errs
+	}
+	return out
+}
+
+// labels are those that any issue carries, or that an event names.
+func (h *fakeHub) labels() []any {
+	names := map[string]bool{}
+	for _, x := range h.issues {
+		for _, l := range x["labels"].([]any) {
+			names[l.(obj)["name"].(string)] = true
+		}
+		events, _ := x["timelineItems"].([]any)
+		for _, e := range events {
+			if name, ok := e.(obj)["then"].(string); ok {
+				names[name] = true
+			}
+		}
+	}
+	out := []any{}
+	for _, name := range slices.Sorted(maps.Keys(names)) {
+		out = append(out, obj{"__typename": "Label", "name": name})
 	}
 	return out
 }

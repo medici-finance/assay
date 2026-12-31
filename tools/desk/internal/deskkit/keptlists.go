@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -29,28 +30,40 @@ import (
 // for the whole list only once in keptWalkAgain.
 //
 // A kept list is given out only when one answer of the forge, to this read and with this read's
-// credential, proves it: it holds nothing that is not merged in, it counts as many items as are
-// kept, and every name that can change while the update time stands (of a label, an account, a
-// fork) is still what it was. Without that proof the list is walked afresh, and when that does not
-// help either, or anything at all fails, the caller makes the plain read and gets its answer or its
-// error. So a kept list is never why something is missing.
+// credential, proves it: it comes from the same repository, by its id and not only by its name, it
+// holds nothing that is not merged in, it counts as many items as are kept, and every name that can
+// change while the update time stands (of a label, an account, a fork) is still what it was. Without
+// that proof the list is walked afresh, and when that does not help either, or anything at all fails,
+// the caller makes the plain read and gets its answer or its error. So a kept list is never why
+// something is missing, but for this:
+//
+// How stale it can be: as the plain read, but for an update that the forge first serves more than
+// keptOverlap after the time it stamped on it, and that leaves the count as it is (a label, a title)
+// or is of a list that is longer than its window, where a higher count says nothing. That one is seen
+// when the item is updated again, or by the next whole walk, so at most keptWalkAgain later. A reader
+// that decides by a label what is dispatched or trusted must not use these lists for it: statusgen
+// asks deskread for --live, and scanloop's trust gate reads every author and thread from the forge.
 
 const (
 	keptSchema = 1
 	// keptOverlap is how far before the newest update of the last read the next one goes back, for an
 	// update that the forge had stamped and did not serve yet.
-	keptOverlap = 2 * time.Minute
+	keptOverlap = 20 * time.Minute
+	// keptAgain is the same for a second look within one read, as far as its first page has room.
+	keptAgain = 2 * time.Minute
 	// keptWalkAgain is how old the last whole walk may be.
 	keptWalkAgain = 12 * time.Hour
 	// keptRest is how long a list that does not add up, even walked afresh, is left to the plain read.
+	// One that has too many names is left to it for keptWalkAgain.
 	keptRest = time.Hour
 	// keptNews bounds the requests of one pass over what is new; a longer way back is walked whole.
 	keptNews = 8
 	// keptPasses is how often what is new is read again because it took several requests.
 	keptPasses = 4
-	// keptNames is how many names one request checks, and keptNamesMost how many there may be.
+	// keptNames is how many names one field checks, and keptNameSlots how many such fields a request
+	// has, so that all the names of a list are in the one request that proves it.
 	keptNames     = 100
-	keptNamesMost = 1000
+	keptNameSlots = 50
 	// keptAlone is how many authors, that only their issue's own read names, a list may have.
 	keptAlone = 20
 	// keptSpare is how many changes past the window are kept, for when some leave it.
@@ -62,13 +75,35 @@ var (
 	errKeptMoved = errors.New("the kept list does not agree with the forge")
 	// errKeptUnfit says that this list cannot be kept.
 	errKeptUnfit = errors.New("this list cannot be kept")
+	// errKeptNames says so of one with more names than a request can check.
+	errKeptNames = fmt.Errorf("%w: too many names", errKeptUnfit)
 )
+
+// errKeptRefused marks the forge's word that this caller may not see the repository, or that there is none.
+type errKeptRefused struct{ error }
+
+func (e errKeptRefused) Unwrap() error { return e.error }
+
+// keptNamesQuery puts the fields that check names into a query.
+func keptNamesQuery(query string) string {
+	var vars, names strings.Builder
+	for i := range keptNameSlots {
+		_, _ = fmt.Fprintf(&vars, ",$ids%d:[ID!]!,$has%d:Boolean!", i, i)
+		_, _ = fmt.Fprintf(&names, " names%d:nodes(ids:$ids%d)@include(if:$has%d){__typename ...on Label{id name} ...on User{id login} ...on Bot{id login} ...on Organization{id login} ...on Mannequin{id login} ...on PullRequest{id isCrossRepository headRepository{nameWithOwner}}}", i, i, i)
+	}
+	return strings.NewReplacer("NAMEVARS", vars.String(), "NAMES", names.String()).Replace(query)
+}
 
 const (
 	// Both ask, under "names", once more for what can change while the update time stands, by its own id.
-	ghKeptIssuesQuery = `query($owner:String!,$name:String!,$first:Int!,$after:String,$states:[IssueState!],$labels:[String!],$since:DateTime,$by:IssueOrder!,$ids:[ID!]!,$keep:[IssueState!],$tag:[String!]){repository(owner:$owner,name:$name){nameWithOwner items:issues(states:$states,labels:$labels,filterBy:{since:$since},first:$first,after:$after,orderBy:$by){pageInfo{hasNextPage endCursor} nodes{number title state url createdAt updatedAt closedAt labels(first:100){pageInfo{hasNextPage} nodes{id name}} author{login __typename ...on User{id databaseId} ...on Bot{id databaseId} ...on Organization{id databaseId} ...on Mannequin{id databaseId}}}} newest:issues(first:1,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{updatedAt}} kept:issues(states:$keep,labels:$tag){totalCount}} names:nodes(ids:$ids){__typename ...on Label{id name} ...on User{id login} ...on Bot{id login} ...on Organization{id login} ...on Mannequin{id login} ...on PullRequest{id isCrossRepository headRepository{nameWithOwner}}}}`
+	ghKeptIssuesText = `query($owner:String!,$name:String!,$first:Int!,$after:String,$states:[IssueState!],$labels:[String!],$since:DateTime,$by:IssueOrder!,$keep:[IssueState!],$tag:[String!]NAMEVARS){repository(owner:$owner,name:$name){id nameWithOwner items:issues(states:$states,labels:$labels,filterBy:{since:$since},first:$first,after:$after,orderBy:$by){pageInfo{hasNextPage endCursor} nodes{number title state url createdAt updatedAt closedAt labels(first:100){pageInfo{hasNextPage} nodes{id name}} author{login __typename ...on User{id databaseId} ...on Bot{id databaseId} ...on Organization{id databaseId} ...on Mannequin{id databaseId}}}} newest:issues(first:1,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{updatedAt}} kept:issues(states:$keep,labels:$tag){totalCount}} NAMES}`
 
-	ghKeptChangesQuery = `query($owner:String!,$name:String!,$first:Int!,$after:String,$states:[PullRequestState!],$by:IssueOrder!,$ids:[ID!]!){repository(owner:$owner,name:$name){nameWithOwner items:pullRequests(states:$states,first:$first,after:$after,orderBy:$by){pageInfo{hasNextPage endCursor} nodes{id number state headRefOid headRefName baseRefName title body mergedAt mergeCommit{oid} updatedAt isCrossRepository headRepository{nameWithOwner} author{login __typename ...on User{id databaseId} ...on Bot{id databaseId} ...on Organization{id databaseId} ...on Mannequin{id databaseId}}}} newest:pullRequests(first:1,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{updatedAt}} open:pullRequests(states:OPEN){totalCount} merged:pullRequests(states:MERGED){totalCount} closed:pullRequests(states:CLOSED){totalCount}} names:nodes(ids:$ids){__typename ...on Label{id name} ...on User{id login} ...on Bot{id login} ...on Organization{id login} ...on Mannequin{id login} ...on PullRequest{id isCrossRepository headRepository{nameWithOwner}}}}`
+	ghKeptChangesText = `query($owner:String!,$name:String!,$first:Int!,$after:String,$states:[PullRequestState!],$by:IssueOrder!NAMEVARS){repository(owner:$owner,name:$name){id nameWithOwner items:pullRequests(states:$states,first:$first,after:$after,orderBy:$by){pageInfo{hasNextPage endCursor} nodes{id number state headRefOid headRefName baseRefName title body mergedAt mergeCommit{oid} updatedAt isCrossRepository headRepository{nameWithOwner} author{login __typename ...on User{id databaseId} ...on Bot{id databaseId} ...on Organization{id databaseId} ...on Mannequin{id databaseId}}}} newest:pullRequests(first:1,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{updatedAt}} open:pullRequests(states:OPEN){totalCount} merged:pullRequests(states:MERGED){totalCount} closed:pullRequests(states:CLOSED){totalCount}} NAMES}`
+)
+
+var (
+	ghKeptIssuesQuery  = keptNamesQuery(ghKeptIssuesText)
+	ghKeptChangesQuery = keptNamesQuery(ghKeptChangesText)
 )
 
 type keptAuthor struct {
@@ -120,6 +155,9 @@ type keptChangeRow struct {
 // keptKind is what the two lists do not have in common.
 type keptKind[N any] struct {
 	name, query string
+	plain       string         // what the plain read calls itself in an error
+	rest        bool           // the plain read is REST, which has a quota and an outage of its own
+	shrinks     bool           // the plain read asks again for less where the forge did not finish
 	states      []string       // that the list holds
 	vars        map[string]any // of every request
 	walk        map[string]any // of the whole walk only
@@ -141,8 +179,10 @@ type keptKind[N any] struct {
 type keptList[N any] struct {
 	Schema int       `json:"schema"`
 	API    string    `json:"api"`
+	Who    string    `json:"who"` // whose answers these are (keptWho)
 	Repo   string    `json:"repo"`
 	Home   string    `json:"home"`   // the repository as the forge named it
+	RepoID string    `json:"repoId"` // and its id, which another one that takes the name does not have
 	Walked time.Time `json:"walked"` // the last whole walk; zero: there is no list
 	Since  time.Time `json:"since"`  // everything updated before this is in Items as it was then
 	Rest   time.Time `json:"rest"`   // not to be used before this
@@ -155,6 +195,7 @@ type keptList[N any] struct {
 type keptAnswer[N any] struct {
 	page   pager.Page[N]
 	home   string
+	repoID string
 	newest time.Time
 	count  int // of the states that the list holds
 }
@@ -219,7 +260,7 @@ func KeptChanges(f Forge, repo ForgeRepo, states ChangeStates) (*ChangeList, err
 // keptIssues are the open issues, or those of some states that carry a label.
 func keptIssues(states []string, label string) keptKind[keptIssue] {
 	kind := keptKind[keptIssue]{
-		name: "open-issues", query: ghKeptIssuesQuery, states: states, walkBy: "CREATED_AT",
+		name: "open-issues", plain: "list-issues", query: ghKeptIssuesQuery, states: states, walkBy: "CREATED_AT",
 		vars: map[string]any{"keep": states, "tag": nil},
 		page: forgeIssuePerPage, minPage: forgeIssuePerPage / 4, since: true,
 		number:  func(n *keptIssue) int { return n.Number },
@@ -258,8 +299,10 @@ func (g *GitHubForge) keptIssueList(repo ForgeRepo, in IssueListQuery) (*IssueLi
 	kind := keptIssues(ghIssueStates(in.State), in.Label)
 	sound := kind.sound
 	kind.sound = func(n *keptIssue) bool { return sound(n) && (n.Author == nil || n.Author.ID != "") }
-	items, _, ok := readKept(g, repo, kind)
-	if !ok {
+	items, r := readKept(g, repo, kind)
+	if r.err != nil {
+		return nil, r.err
+	} else if !r.ok {
 		return g.ListIssues(repo, in)
 	}
 	out := &IssueList{Issues: []IssueSummary{}, PageCap: forgeMaxIssuePages}
@@ -281,6 +324,7 @@ func newestFirst(list []IssueSummary) {
 
 func (g *GitHubForge) keptOpenIssues(repo ForgeRepo) ([]IssueSummary, error) {
 	kind := keptIssues([]string{"OPEN"}, "")
+	kind.rest = true
 	kind.settle = func(n, was *keptIssue) (int, error) {
 		if n.Author != nil {
 			if _, ok := n.Author.account(); ok && n.Author.ID != "" {
@@ -298,8 +342,10 @@ func (g *GitHubForge) keptOpenIssues(repo ForgeRepo) ([]IssueSummary, error) {
 		n.Author, n.By = nil, &Account{Login: is.Author.Login, ID: is.Author.ID}
 		return 1, nil
 	}
-	items, _, ok := readKept(g, repo, kind)
-	if !ok {
+	items, r := readKept(g, repo, kind)
+	if r.err != nil {
+		return nil, r.err
+	} else if !r.ok {
 		return g.ListOpenIssues(repo)
 	}
 	out := []IssueSummary{}
@@ -321,7 +367,7 @@ func (g *GitHubForge) keptOpenIssues(repo ForgeRepo) ([]IssueSummary, error) {
 func (g *GitHubForge) keptChanges(repo ForgeRepo, states ChangeStates) (*ChangeList, error) {
 	want := ghChangeStates(states)
 	kind := keptKind[keptChangeRow]{
-		name: "changes-" + strings.ToLower(strings.Join(want, "-")), query: ghKeptChangesQuery, states: want, walkBy: "UPDATED_AT",
+		name: "changes-" + strings.ToLower(strings.Join(want, "-")), plain: "list-changes", shrinks: true, query: ghKeptChangesQuery, states: want, walkBy: "UPDATED_AT",
 		page: forgeListChangesPage, minPage: forgeListChangesMinPage, window: forgeListChangesWindow,
 		number:  func(n *keptChangeRow) int { return n.Number },
 		state:   func(n *keptChangeRow) string { return n.State },
@@ -336,11 +382,13 @@ func (g *GitHubForge) keptChanges(repo ForgeRepo, states ChangeStates) (*ChangeL
 			}
 		},
 	}
-	items, count, ok := readKept(g, repo, kind)
-	if !ok {
-		return g.ListChanges(repo, states)
+	items, r := readKept(g, repo, kind)
+	if r.err != nil {
+		return nil, r.err
+	} else if !r.ok {
+		return g.listChanges(repo, states, r.halved)
 	}
-	out := &ChangeList{PageCap: forgeListChangesWindow / forgeListChangesPage, Incomplete: count > forgeListChangesWindow}
+	out := &ChangeList{PageCap: forgeListChangesWindow / forgeListChangesPage, Incomplete: r.count > forgeListChangesWindow}
 	for _, n := range items[:min(len(items), forgeListChangesWindow)] {
 		row := n.ghListChangeNode
 		row.Author = n.Author.plain()
@@ -362,25 +410,36 @@ func keptFork(cross *bool, head *struct {
 	return "PullRequest " + is + " " + name
 }
 
-// readKept brings the kept list up to date and gives its items, and how many the forge counts. ok is
-// false when the plain read must answer.
-func readKept[N any](g *GitHubForge, repo ForgeRepo, k keptKind[N]) (items []N, count int, ok bool) {
+// keptResult says what came of a kept read.
+type keptResult struct {
+	ok     bool // the items are the answer
+	count  int  // and so many the forge counts
+	err    error
+	halved int // how often the plain read is to halve its pages, for what was not finished here
+}
+
+// readKept brings the kept list up to date and gives its items. Without ok the plain read must answer,
+// but where the forge has refused in a way that it would refuse that too: then err is the answer, and
+// nothing more is sent.
+func readKept[N any](g *GitHubForge, repo ForgeRepo, k keptKind[N]) (items []N, r keptResult) {
 	if !ValidRepoSlug(repo.Slug()) || g.onlyRepo != "" && !strings.EqualFold(g.onlyRepo, repo.Slug()) {
-		return nil, 0, false
+		return nil, r
 	}
 	now := g.clock() // of this machine: it says how old a walk is, and nothing about an item
-	h := loadKept[N](g.baseURL(), repo, k.name)
-	if h == nil || now.Before(h.Rest) && h.Rest.Sub(now) <= keptRest {
-		return nil, 0, false
+	h := loadKept[N](g, repo, k.name)
+	if h == nil || now.Before(h.Rest) && h.Rest.Sub(now) <= keptWalkAgain {
+		return nil, r
 	}
 	had := len(h.Items)
 	err := errKeptMoved
+	halved := 1
 	if age := now.Sub(h.Walked); age >= 0 && age < keptWalkAgain {
-		count, err = keptUpdate(g, repo, k, h)
+		r.count, err = keptUpdate(g, repo, k, h, false)
 	}
 	if errors.Is(err, errKeptMoved) {
-		h.Home, h.Walked, h.Since, h.Rest, h.More, h.Items = "", time.Time{}, time.Time{}, time.Time{}, false, nil
-		if count, err = keptWalk(g, repo, k, h); err == nil {
+		h.Home, h.RepoID, h.Walked, h.Since, h.Rest, h.More, h.Items = "", "", time.Time{}, time.Time{}, time.Time{}, false, nil
+		halved = 2 // a walk asks for less by itself
+		if r.count, err = keptWalk(g, repo, k, h); err == nil {
 			h.Walked = now
 		}
 	}
@@ -389,14 +448,58 @@ func readKept[N any](g *GitHubForge, repo ForgeRepo, k keptKind[N]) (items []N, 
 	}
 	if errors.Is(err, errKeptMoved) || errors.Is(err, errKeptUnfit) {
 		h.Walked, h.Items, h.Rest = time.Time{}, nil, now.Add(keptRest)
+		if errors.Is(err, errKeptNames) {
+			h.Rest = now.Add(keptWalkAgain)
+		}
 		_ = h.save()
-		return nil, 0, false
+		return nil, r
 	}
-	if err != nil {
-		return nil, 0, false // what is on disk is as good as it was
+	if err != nil { // what is on disk is as good as it was
+		var stalled *pager.ExhaustedError
+		switch {
+		case ForgeLimitSpent(err):
+			if !k.rest || !GraphQLQuotaSpent(err) {
+				r.err = err
+			}
+		case keptRefusal(err):
+			dropKept(g, repo)
+			if !k.rest {
+				r.err = err
+			}
+		case errors.As(err, &stalled) || ghReadClass(err) == pager.Transient:
+			r.halved = halved
+		}
+		return nil, r
 	}
 	_ = h.save() // without it the next read has more to ask
-	return h.Items, count, true
+	r.ok = true
+	return h.Items, r
+}
+
+// tries is how a kept read takes a page that the forge did not finish. It asks for less only in a walk
+// of a list whose plain read does so too. Otherwise the plain read is next, and is all that is sent.
+func (k keptKind[N]) tries(walked bool) func(error) pager.Class {
+	if k.shrinks && walked {
+		return ghReadClass
+	}
+	return func(error) pager.Class { return pager.Stop }
+}
+
+// keptRefusal reports whether err says that this caller may not read the repository.
+func keptRefusal(err error) bool {
+	var refused errKeptRefused
+	return errors.As(err, &refused) || (IsForgeNotFound(err) || IsForgeForbidden(err)) && !ForgeLimitSpent(err)
+}
+
+// keptRepoPath is a repository, or one of its lists: a refusal of such a path is about the repository,
+// where that of one issue may be about the issue.
+var keptRepoPath = regexp.MustCompile(`^/repos/([^/?]+)/([^/?]+)(?:/(?:issues|pulls|labels|branches|commits))?(?:\?.*)?$`)
+
+// dropRefused forgets what is kept of a repository that the forge does not show this caller any more.
+func (g *GitHubForge) dropRefused(method, path string, err error) {
+	if m := keptRepoPath.FindStringSubmatch(path); m != nil && method == http.MethodGet && keptRefusal(err) {
+		dropKept(g, ForgeRepo{Owner: m[1], Name: m[2]})
+	}
 }
 
 // keptWalk reads the whole list, or its window.
@@ -415,12 +518,14 @@ func keptWalk[N any](g *GitHubForge, repo ForgeRepo, k keptKind[N], h *keptList[
 		}
 		if pages++; pages == 1 {
 			// What is updated from here on is read again afterwards, whichever page had it.
-			h.Home, h.Since = a.home, a.newest
+			h.Home, h.RepoID, h.Since = a.home, a.repoID, a.newest
+		} else if !h.from(a) {
+			return pager.Page[N]{}, errKeptMoved
 		}
 		count = a.count
 		return a.page, nil
 	}
-	policy := pager.Policy{PageSize: k.page, MinPageSize: k.minPage, MaxItems: k.window, MaxRetries: forgeListChangesRetries, Classify: ghReadClass}
+	policy := pager.Policy{PageSize: k.page, MinPageSize: k.minPage, MaxItems: k.window, MaxRetries: forgeListChangesRetries, Classify: k.tries(true)}
 	if k.window == 0 {
 		policy.MaxRequests = forgeMaxIssuePages + forgeListChangesRetries
 	}
@@ -447,7 +552,12 @@ func keptWalk[N any](g *GitHubForge, repo ForgeRepo, k keptKind[N], h *keptList[
 	if pages == 1 {
 		return count, h.agrees(k, count)
 	}
-	return keptUpdate(g, repo, k, h)
+	return keptUpdate(g, repo, k, h, true)
+}
+
+// from says whether an answer comes from the repository that the list is of.
+func (h *keptList[N]) from(a *keptAnswer[N]) bool {
+	return h.RepoID != "" && h.RepoID == a.repoID && h.Home == a.home
 }
 
 // agrees says whether the list holds as many items as the forge counts.
@@ -460,53 +570,55 @@ func (h *keptList[N]) agrees(k keptKind[N], count int) error {
 
 // keptUpdate reads what was updated since the last read, newest first. Something updated while
 // that takes several requests moves to the front, behind the walk, so the front is then read again
-// until one answer holds all that is new. That answer has the count too.
-func keptUpdate[N any](g *GitHubForge, repo ForgeRepo, k keptKind[N], h *keptList[N]) (int, error) {
+// until one answer holds all that is new. That answer has the count too. Only the first look goes back
+// by the whole keptOverlap, or none where walked says that all was read just now: in a repository
+// where much moves, one answer could never hold that.
+func keptUpdate[N any](g *GitHubForge, repo ForgeRepo, k keptKind[N], h *keptList[N], walked bool) (int, error) {
 	names := h.names(k)
-	ids := slices.Sorted(maps.Keys(names))
-	if len(ids) > keptNamesMost {
-		return 0, errKeptUnfit
-	}
-	first := ids[:min(len(ids), keptNames)]
-	for at := len(first); at < len(ids); at += keptNames {
-		// The rest of the names, before the answer that proves the list.
-		if _, err := keptPage(g, repo, k, pager.Request{Size: 1}, k.news(time.Time{}), pick(names, ids[at:min(at+keptNames, len(ids))])); err != nil {
-			return 0, err
-		}
+	if len(names) > keptNames*keptNameSlots {
+		return 0, errKeptNames
 	}
 	reads := 0
-	for range keptPasses {
-		var from time.Time // zero: there was nothing yet
-		if !h.Since.IsZero() {
-			from = h.Since.Add(-keptOverlap)
+	// All that was updated before seen is in Items. from is how far a look goes back. Zero: there was
+	// nothing yet.
+	seen, from := h.Since, time.Time{}
+	if !seen.IsZero() {
+		from = seen.Add(-keptOverlap)
+	}
+	var order []int // of the items that were looked at, newest first
+	for pass := range keptPasses {
+		again := walked || pass > 0
+		if again && !seen.IsZero() {
+			from = seen.Add(-keptAgain)
 		}
 		pages := 0
 		var newest time.Time
-		var order []int
+		var look []int
 		count := 0
 		fetch := func(_ context.Context, req pager.Request) (pager.Page[struct{}], error) {
 			var check map[string]string
 			if req.Cursor == "" {
-				check = pick(names, first)
+				check = names
 			}
 			a, err := keptPage(g, repo, k, req, k.news(from), check)
 			if err != nil {
 				return pager.Page[struct{}]{}, err
 			}
+			if !h.from(a) {
+				return pager.Page[struct{}]{}, errKeptMoved
+			}
 			if pages++; pages == 1 {
 				newest, count = a.newest, a.count
-				if h.Home != a.home {
-					return pager.Page[struct{}]{}, errKeptMoved
-				}
 			}
-			past := false
+			past, enough := false, false
 			for i := range a.page.Items {
 				n := &a.page.Items[i]
-				order = append(order, k.number(n))
+				look = append(look, k.number(n))
 				at, _ := time.Parse(time.RFC3339, k.updated(n)) // keptPage has checked it
 				if past = at.Before(from); past {
 					break
 				}
+				enough = enough || again && at.Before(seen)
 				if k.settle != nil && k.holds(n) {
 					var was *N
 					if j := h.find(k, k.number(n)); j >= 0 {
@@ -521,25 +633,29 @@ func keptUpdate[N any](g *GitHubForge, repo ForgeRepo, k keptKind[N], h *keptLis
 				}
 				h.merge(k, *n)
 			}
-			return pager.Page[struct{}]{More: a.page.More && !past, Next: a.page.Next}, nil
+			return pager.Page[struct{}]{More: a.page.More && !past && !enough, Next: a.page.Next}, nil
 		}
 		_, err := pager.Walk(context.Background(), pager.Policy{PageSize: k.page, MinPageSize: k.minPage, MaxRequests: keptNews,
-			MaxRetries: forgeListChangesRetries, Classify: ghReadClass}, nil, fetch)
+			MaxRetries: forgeListChangesRetries, Classify: k.tries(walked)}, nil, fetch)
 		var long *pager.BudgetError
 		if errors.As(err, &long) {
 			return 0, errKeptMoved
 		} else if err != nil {
 			return 0, err
 		}
-		if newest.After(h.Since) {
-			h.Since = newest
+		if !again && newest.After(h.Since) {
+			h.Since = newest // the next read goes back from what this first look saw
 		}
+		if newest.After(seen) {
+			seen = newest
+		}
+		order = append(look, order...)
 		if pages > 1 {
 			continue
 		}
-		// Items of the same second stand as the forge has them.
+		// Items of the same second stand as the forge has them, by the last look at each.
 		place := map[int]int{}
-		for i, n := range order {
+		for i, n := range slices.Backward(order) {
 			place[n] = i - len(order)
 		}
 		slices.SortStableFunc(h.Items, func(a, b N) int {
@@ -568,14 +684,6 @@ func (k keptKind[N]) news(from time.Time) map[string]any {
 		vars["since"] = from.UTC().Format(time.RFC3339)
 	}
 	return vars
-}
-
-func pick(names map[string]string, ids []string) map[string]string {
-	out := make(map[string]string, len(ids))
-	for _, id := range ids {
-		out[id] = names[id]
-	}
-	return out
 }
 
 func (h *keptList[N]) names(k keptKind[N]) map[string]string {
@@ -609,42 +717,30 @@ func (h *keptList[N]) merge(k keptKind[N], n N) {
 // keptPage sends one request. names are what the ids that it asks for were called.
 func keptPage[N any](g *GitHubForge, repo ForgeRepo, k keptKind[N], req pager.Request, vars map[string]any, names map[string]string) (*keptAnswer[N], error) {
 	ids := slices.Sorted(maps.Keys(names))
-	if ids == nil {
-		ids = []string{}
-	}
-	vars["owner"], vars["name"], vars["first"], vars["after"], vars["ids"] = repo.Owner, repo.Name, req.Size, nil, ids
+	vars["owner"], vars["name"], vars["first"], vars["after"] = repo.Owner, repo.Name, req.Size, nil
 	if req.Cursor != "" {
 		vars["after"] = req.Cursor
+	}
+	for i := range keptNameSlots {
+		some := ids[min(i*keptNames, len(ids)):min((i+1)*keptNames, len(ids))]
+		vars[fmt.Sprintf("ids%d", i)], vars[fmt.Sprintf("has%d", i)] = append([]string{}, some...), len(some) > 0
 	}
 	maps.Copy(vars, k.vars)
 	type count struct {
 		TotalCount *int `json:"totalCount"`
 	}
+	type named struct {
+		Typename          string `json:"__typename"`
+		ID, Name, Login   string
+		IsCrossRepository *bool
+		HeadRepository    *struct {
+			NameWithOwner string `json:"nameWithOwner"`
+		}
+	}
 	var w struct {
-		Data struct {
-			Repository *struct {
-				NameWithOwner string `json:"nameWithOwner"`
-				Items         *struct {
-					PageInfo gqlCursorInfo `json:"pageInfo"`
-					Nodes    []*N          `json:"nodes"`
-				} `json:"items"`
-				Newest *struct {
-					Nodes []struct {
-						UpdatedAt string `json:"updatedAt"`
-					} `json:"nodes"`
-				} `json:"newest"`
-				Open, Merged, Closed, Kept count
-			} `json:"repository"`
-			Names []*struct {
-				Typename          string `json:"__typename"`
-				ID, Name, Login   string
-				IsCrossRepository *bool
-				HeadRepository    *struct {
-					NameWithOwner string `json:"nameWithOwner"`
-				}
-			} `json:"names"`
-		} `json:"data"`
+		Data   map[string]json.RawMessage `json:"data"`
 		Errors []struct {
+			Type    string `json:"type"`
 			Message string `json:"message"`
 			Path    []any  `json:"path"`
 		} `json:"errors"`
@@ -653,34 +749,66 @@ func keptPage[N any](g *GitHubForge, repo ForgeRepo, k keptKind[N], req pager.Re
 		return nil, err
 	}
 	for _, e := range w.Errors {
-		if len(e.Path) == 0 || e.Path[0] != "names" {
-			return nil, Unverifiable("kept-list GraphQL error: "+e.Message, nil)
+		field := ""
+		if len(e.Path) > 0 {
+			field, _ = e.Path[0].(string)
+		}
+		if !strings.HasPrefix(field, "names") {
+			err := Unverifiable(k.plain+" GraphQL error: "+e.Message, nil)
+			if e.Type == "NOT_FOUND" && field == "repository" && len(e.Path) == 1 {
+				return nil, errKeptRefused{err}
+			}
+			return nil, err
 		}
 	}
-	r := w.Data.Repository
-	if r == nil || r.NameWithOwner == "" || r.Items == nil || r.Items.PageInfo.HasNextPage == nil || r.Items.Nodes == nil || r.Newest == nil {
+	var r *struct {
+		ID            string `json:"id"`
+		NameWithOwner string `json:"nameWithOwner"`
+		Items         *struct {
+			PageInfo gqlCursorInfo `json:"pageInfo"`
+			Nodes    []*N          `json:"nodes"`
+		} `json:"items"`
+		Newest *struct {
+			Nodes []struct {
+				UpdatedAt string `json:"updatedAt"`
+			} `json:"nodes"`
+		} `json:"newest"`
+		Open, Merged, Closed, Kept count
+	}
+	if json.Unmarshal(w.Data["repository"], &r) != nil || r == nil || r.ID == "" || r.NameWithOwner == "" || r.Items == nil || r.Items.PageInfo.HasNextPage == nil || r.Items.Nodes == nil || r.Newest == nil {
 		return nil, Unverifiable("the kept-list answer for "+repo.Slug()+" is incomplete", nil)
 	}
-	if len(w.Errors) > 0 || len(w.Data.Names) != len(ids) {
+	if len(w.Errors) > 0 {
 		return nil, errKeptMoved
 	}
-	for _, n := range w.Data.Names {
-		said := ""
-		switch {
-		case n == nil:
+	heard := 0
+	for i := 0; i*keptNames < len(ids); i++ {
+		var some []*named
+		if json.Unmarshal(w.Data[fmt.Sprintf("names%d", i)], &some) != nil {
 			return nil, errKeptMoved
-		case n.Typename == "Label":
-			said = "Label " + n.Name
-		case n.Typename == "PullRequest":
-			said = keptFork(n.IsCrossRepository, n.HeadRepository)
-		default:
-			said = n.Typename + " " + n.Login
 		}
-		if was, asked := names[n.ID]; !asked || was != said {
-			return nil, errKeptMoved
+		for _, n := range some {
+			said := ""
+			switch {
+			case n == nil:
+				return nil, errKeptMoved
+			case n.Typename == "Label":
+				said = "Label " + n.Name
+			case n.Typename == "PullRequest":
+				said = keptFork(n.IsCrossRepository, n.HeadRepository)
+			default:
+				said = n.Typename + " " + n.Login
+			}
+			if was, asked := names[n.ID]; !asked || was != said {
+				return nil, errKeptMoved
+			}
+			heard++
 		}
 	}
-	out := &keptAnswer[N]{home: r.NameWithOwner}
+	if heard != len(ids) {
+		return nil, errKeptMoved
+	}
+	out := &keptAnswer[N]{home: r.NameWithOwner, repoID: r.ID}
 	counts := map[string]count{"OPEN": r.Open, "MERGED": r.Merged, "CLOSED": r.Closed}
 	if k.vars != nil {
 		counts = map[string]count{k.states[0]: r.Kept} // one count for all that the list holds
@@ -719,25 +847,51 @@ type gqlCursorInfo struct {
 	EndCursor   string `json:"endCursor"`
 }
 
-func loadKept[N any](api string, repo ForgeRepo, name string) *keptList[N] {
+// keptWho names whose answers a kept file holds: the App, the installation and the permissions that the
+// token was granted, or, where that is not recorded, this one token. Two callers that differ in it never
+// see each other's lists. It is a digest, so the file says nothing of either.
+func (g *GitHubForge) keptWho() string {
+	who := githubAdmissionOf(g.Token)
+	if who == "" {
+		who = "token\n" + g.Token
+	}
+	return Sha256Hex([]byte(g.baseURL() + "\n" + who))[:24]
+}
+
+func keptDir() (string, error) {
 	dir, err := StateDir()
+	return filepath.Join(dir, "kept-lists"), err
+}
+
+// A kept file is <owner>__<name>.<list>.<who>.json.gz. Neither the list nor who has a dot in it.
+func loadKept[N any](g *GitHubForge, repo ForgeRepo, name string) *keptList[N] {
+	dir, err := keptDir()
+	if err != nil || os.MkdirAll(dir, 0o700) != nil {
+		return nil
+	}
+	pruneKept()
+	file := strings.ToLower(repo.Owner+"__"+repo.Name) + "." + name + "." + g.keptWho() + ".json.gz"
+	return loadKeptFile(&keptList[N]{Schema: keptSchema, API: g.baseURL(), Who: g.keptWho(), Repo: strings.ToLower(repo.Slug()), path: filepath.Join(dir, file)})
+}
+
+// dropKept removes all that is kept of a repository for this caller.
+func dropKept(g *GitHubForge, repo ForgeRepo) {
+	dir, err := keptDir()
 	if err != nil {
-		return nil
+		return
 	}
-	dir = filepath.Join(dir, "kept-lists")
-	if os.MkdirAll(dir, 0o700) != nil {
-		return nil
+	all, _ := os.ReadDir(dir)
+	for _, e := range all {
+		of, mine := strings.CutSuffix(e.Name(), "."+g.keptWho()+".json.gz")
+		if at := strings.LastIndexByte(of, '.'); mine && at > 0 && of[:at] == strings.ToLower(repo.Owner+"__"+repo.Name) {
+			_ = os.Remove(filepath.Join(dir, e.Name()))
+		}
 	}
-	file := strings.ToLower(repo.Owner+"__"+repo.Name) + "." + name
-	if api != GitHubAPIBase {
-		file += "." + Sha256Hex([]byte(api))[:12]
-	}
-	return loadKeptFile(&keptList[N]{Schema: keptSchema, API: api, Repo: strings.ToLower(repo.Slug()), path: filepath.Join(dir, file+".json.gz")})
 }
 
 // loadKeptFile gives what is on disk for of, and an empty list where that is nothing usable.
 func loadKeptFile[N any](of *keptList[N]) *keptList[N] {
-	fresh := &keptList[N]{Schema: of.Schema, API: of.API, Repo: of.Repo, path: of.path}
+	fresh := &keptList[N]{Schema: of.Schema, API: of.API, Who: of.Who, Repo: of.Repo, path: of.path}
 	raw, err := os.ReadFile(fresh.path)
 	if err != nil {
 		return fresh
@@ -750,7 +904,7 @@ func loadKeptFile[N any](of *keptList[N]) *keptList[N] {
 		return fresh
 	}
 	h := &keptList[N]{}
-	if json.Unmarshal(raw, h) != nil || h.Schema != fresh.Schema || h.API != fresh.API || h.Repo != fresh.Repo {
+	if json.Unmarshal(raw, h) != nil || h.Schema != fresh.Schema || h.API != fresh.API || h.Who != fresh.Who || h.Repo != fresh.Repo {
 		return fresh
 	}
 	h.path = fresh.path
@@ -760,14 +914,23 @@ func loadKeptFile[N any](of *keptList[N]) *keptList[N] {
 // keptDays is how long a list that nobody reads any more stays on the disk.
 const keptDays = 7 * 24 * time.Hour
 
-func (h *keptList[N]) save() error {
-	if all, err := os.ReadDir(filepath.Dir(h.path)); err == nil {
-		for _, e := range all {
-			if fi, err := e.Info(); err == nil && time.Since(fi.ModTime()) > keptDays {
-				_ = os.Remove(filepath.Join(filepath.Dir(h.path), e.Name()))
-			}
+// pruneKept removes what was not used for keptDays, of every repository and every caller. Each command
+// that reads GitHub comes by here, whatever it reads, so a list goes also where no other is kept.
+func pruneKept() {
+	dir, err := keptDir()
+	if err != nil {
+		return
+	}
+	all, _ := os.ReadDir(dir) // a few files, and nothing where no list was ever kept
+	for _, e := range all {
+		if fi, err := e.Info(); err == nil && time.Since(fi.ModTime()) > keptDays {
+			_ = os.Remove(filepath.Join(dir, e.Name()))
 		}
 	}
+}
+
+func (h *keptList[N]) save() error {
+	pruneKept()
 	var buf bytes.Buffer
 	z, _ := gzip.NewWriterLevel(&buf, gzip.BestSpeed)
 	if err := errors.Join(json.NewEncoder(z).Encode(h), z.Close()); err != nil {

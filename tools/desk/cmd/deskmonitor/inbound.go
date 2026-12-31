@@ -121,6 +121,8 @@ var fetchIssueKeys = func(repo string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Only the number and the update time are used. An update that the forge serves more than 20 minutes
+	// late can be reported up to 12 hours late; a new one changes the count, so the list is walked.
 	issues, err := deskkit.KeptOpenIssues(f, fr)
 	if err != nil {
 		return nil, err
