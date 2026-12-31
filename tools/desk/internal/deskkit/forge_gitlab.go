@@ -3078,8 +3078,10 @@ func (g *GitLabForge) hardeningWalk(repo ForgeRepo, kind HardeningReadKind, path
 //
 // GitLab streams the text, and when that fails it has said 200 already: the answer is then empty or
 // stops early, with nothing that says so. So the text is held against the list of changed files, and
-// one that lacks a file or changed lines of it is could-not-check. One case is not seen: a file that
-// the list gives without text and whose changes stop exactly between two hunks at the end of the diff.
+// one that lacks a file or changed lines of it is could-not-check. What is not seen, all at the very end
+// of the diff: hunks of a file that the list gives without text or pairs with another file than the text
+// does, the second half of a link that became a file, and a last line that changes no text, such as a
+// file mode. A file name that is not UTF-8 never matches the list, so that diff is could-not-check too.
 func (g *GitLabForge) ChangeDiff(repo ForgeRepo, number int) (string, error) {
 	cl, err := g.client()
 	if err != nil {
