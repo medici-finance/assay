@@ -30,6 +30,8 @@ import (
 	"path/filepath"
 	"sort"
 	"sync"
+
+	"github.com/medici-finance/assay/tools/desk/internal/forgereads"
 )
 
 const prFactsSchema = 1
@@ -101,7 +103,7 @@ func (s *prFactStore) save() {
 	raw, err := json.Marshal(prFactsFile{Schema: prFactsSchema, Repo: s.repo, PRs: s.next})
 	s.mu.Unlock()
 	if err == nil {
-		_ = writeFileAtomic(s.path, raw)
+		_ = forgereads.WriteFileAtomic(s.path, raw)
 	}
 }
 

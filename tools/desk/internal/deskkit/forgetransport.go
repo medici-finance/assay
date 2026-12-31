@@ -1,20 +1,17 @@
 package deskkit
 
-// forgetransport.go — the opt-in transport seam for the GitHub backend ResolveForge builds.
+// forgetransport.go — the transport of the GitHub backends ResolveForge builds.
 //
-// A resolved GitHubForge sends through http.DefaultTransport unless a caller installs a
-// wrapper here. The seam exists so ONE tool can add read-side behaviour to every request its
-// resolved backends send (deskboard's conditional-request cache and per-sweep cost meter,
-// issue #2421) WITHOUT that behaviour reaching any other tool: nothing in this package
-// installs a wrapper, so every tool that does not call SetGitHubTransport keeps exactly the
-// transport it had. It sits beside SetGitHubCustodyMinter for the same reason that hook
-// exists — the resolver stays the single construction site, and the caller's own behaviour
-// is handed in rather than this package growing a second, tool-specific code path.
+// Every one of them sends through the shared read layer (forgesharedreads.go) and, under it, the
+// counting transport. A caller may install a wrapper between the two: it sees exactly the
+// requests that go to the forge, with the validators the layer adds and the 304s that answer them.
+// deskboard's per-sweep cost meter and quota floor is the one user (issue #2421). It sits beside
+// SetGitHubCustodyMinter for the same reason that hook exists: the resolver stays the single
+// construction site, and the caller's own behaviour is handed in.
 //
-// The wrapper sees each request AFTER go-gh's header layer (the Authorization header is
-// already set) and must return a response with go-gh's normal contract: a 2xx it can decode,
-// or a non-2xx it maps to a ForgeAPIError. It is never applied to the CI workflow-token
-// backend (ReadOnlyForgeForCIToken) or to the GitLab backend.
+// The wrapper sees each request AFTER go-gh's header layer (the Authorization header is already
+// set). It is never applied to the CI workflow-token backend (ReadOnlyForgeForCIToken) or to the
+// GitLab backend, and neither is the layer.
 
 import (
 	"net/http"
@@ -26,24 +23,24 @@ import (
 // through and returns the one it should use instead.
 type GitHubTransportWrapper func(base http.RoundTripper) http.RoundTripper
 
-// githubTransportWrapper is the installed wrapper; nil (every tool but the one that opts in)
-// leaves the backend on its default transport.
+// githubTransportWrapper is the installed wrapper; nil in every tool but the one that opts in.
 var githubTransportWrapper GitHubTransportWrapper
 
 // SetGitHubTransport installs fn as the wrapper ResolveForge applies to every GitHub backend
-// it constructs in this process. Passing nil restores the default transport.
+// it constructs in this process. Passing nil removes it.
 func SetGitHubTransport(fn GitHubTransportWrapper) {
 	githubTransportWrapper = fn
 }
 
-// githubSeamClient is the Client field ResolveForge hands a GitHub backend: nil when no
-// wrapper is installed (the backend's own default), else a client whose transport is the
-// installed wrapper around http.DefaultTransport.
+// githubSeamClient is the client ResolveForge hands a GitHub backend: the shared read layer over
+// the installed wrapper, if any, over the counting transport. Only what reaches the last one is a
+// forge call.
 func githubSeamClient() *http.Client {
-	if githubTransportWrapper == nil {
-		return nil
+	next := countRoundTrips(http.DefaultTransport)
+	if githubTransportWrapper != nil {
+		next = githubTransportWrapper(next)
 	}
-	return &http.Client{Transport: countedTransport{next: githubTransportWrapper(countRoundTrips(http.DefaultTransport))}, Timeout: ForgeRequestTimeout}
+	return &http.Client{Transport: countedTransport{next: sharedReadTransport(next)}, Timeout: ForgeRequestTimeout}
 }
 
 // countingTransport counts each actual HTTP round-trip for the local perf record

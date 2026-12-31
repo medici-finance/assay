@@ -118,14 +118,16 @@ func TestPerfRecordGoldenShape(t *testing.T) {
 		t.Errorf("sourceSHA = %q, want a hex build stamp or %q", sha, perfUnpinned)
 	}
 
-	// The desk seams measure child processes, their wall and forge round-trips; nothing here
-	// observes a cache or a coalesced waiter, so those are UNAVAILABLE, never a zero.
+	// The desk seams measure child processes, their wall, forge round-trips and what the shared
+	// read layer did, so every counter is there and a zero is a measured one.
 	counters, _ := got["counters"].(map[string]any)
-	if len(counters) != 3 || counters["subprocess"] == nil || counters["subprocessMs"] == nil || counters["http"] == nil {
-		t.Errorf("measured counters = %v, want exactly subprocess, subprocessMs, http", counters)
+	for _, c := range perfrec.Counters() {
+		if counters[string(c)] == nil {
+			t.Errorf("measured counters = %v, want %s among them", counters, c)
+		}
 	}
-	if un, _ := got["unavailable"].([]any); len(un) != len(perfrec.Counters())-3 {
-		t.Errorf("unavailable = %v, want every cache and waiter counter", un)
+	if un, _ := got["unavailable"].([]any); len(un) != 0 {
+		t.Errorf("unavailable = %v, want none", un)
 	}
 
 	// cpuMs is OMITTED when unmeasurable, and present (even as 0) when measured.

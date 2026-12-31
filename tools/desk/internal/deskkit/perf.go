@@ -39,6 +39,7 @@ import (
 	"time"
 
 	"github.com/medici-finance/assay/perfrec"
+	"github.com/medici-finance/assay/tools/desk/internal/forgereads"
 )
 
 // PerfSchema is the LEGACY record version (perfrec's perf-v1): boot and launch steps are still
@@ -104,10 +105,11 @@ func perfCountChild(d time.Duration) {
 // perfCountForgeCall records one HTTP round-trip through the counting forge transport.
 func perfCountForgeCall() { perfForgeCalls.Add(1) }
 
-// perfResetCounters zeroes all three counters (PerfRun entry).
+// perfResetCounters zeroes these counters and the shared read layer's (PerfRun entry).
 func perfResetCounters() {
 	perfChildProcs.Store(0)
 	perfChildWallNs.Store(0)
+	forgereads.Current.ResetCounters()
 	ResetForgeUse()
 }
 
@@ -143,8 +145,10 @@ func perfProbe() perfrec.Probe {
 // Off, it calls run and returns. Armed, it writes one perf-v2 record: wall and CPU both from
 // the process-init mark (perfEntry) to the end of run, so the time main spent before PerfRun
 // is included and the two deltas share one boundary; the child-process and forge counters as
-// MEASURED (lower-bound) subprocess, subprocessMs and http counters; every cache and
-// coalesced-waiter counter UNAVAILABLE (no seam here observes them). The verb is resolved by
+// MEASURED (lower-bound) subprocess, subprocessMs and http counters; and what the shared read
+// layer did (forgereads.Counters) as the cache and wait counters. A read it answered without a
+// request is a cacheHit and no http. It also selects, by tool and verb, whether this run may take
+// answers other processes fetched (sharedReadCommands). The verb is resolved by
 // matching args[0] against verbs — the verb's own registered subcommand set — or a
 // PerfCommand selection, and "other" for anything else. The record is appended best-effort
 // after the measurement ends, and run's exit code is returned UNCHANGED.
@@ -189,6 +193,8 @@ func PerfSelectConsent(enabled bool) {
 }
 
 func perfRunMeasured(tool string, verbs []string, args []string, run func([]string, *perfrec.Session) (int, perfrec.Context), late bool, phases ...string) int {
+	was := forgereads.Current.SetShared(mayShareReads(tool, args))
+	defer forgereads.Current.SetShared(was)
 	enabled := PerfEnabled()
 	if !enabled && !late {
 		code, _ := run(args, nil)
@@ -212,6 +218,14 @@ func perfRunMeasured(tool string, verbs []string, args []string, run func([]stri
 	sess.Add(perfrec.CounterSubprocess, children)
 	sess.Add(perfrec.CounterSubprocessMs, childWall.Milliseconds())
 	sess.Add(perfrec.CounterHTTP, forge)
+	reads := forgereads.Current.Counters()
+	sess.Add(perfrec.CounterCacheLookup, reads.Lookup)
+	sess.Add(perfrec.CounterCacheHit, reads.Hit)
+	sess.Add(perfrec.CounterCacheMiss, reads.Miss)
+	sess.Add(perfrec.CounterCacheRefresh, reads.Refresh)
+	sess.Add(perfrec.CounterWaitShared, reads.WaitShared)
+	sess.Add(perfrec.CounterWaitFailed, reads.WaitFailed)
+	sess.Add(perfrec.CounterWaitAbandon, reads.WaitAbandon)
 
 	verb := perfVerb(verbs, args)
 	if selected := perfSelectedVerb.Load(); selected != nil {

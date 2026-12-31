@@ -2298,7 +2298,7 @@ func cmdActions(hdr *Header, mergeNowThreshold, unreviewedThreshold time.Duratio
 	if err != nil {
 		return nil, err
 	}
-	pruneBoardCache(time.Now())
+	pruneFacts(time.Now())
 	return rep, nil
 }
 

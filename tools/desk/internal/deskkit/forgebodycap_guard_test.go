@@ -373,9 +373,10 @@ var forgeBodyNotForge = map[string]notForgeEntry{
 		"token/githubtest/github.go:Server.update discarded-read-error",
 		"token/githubtest/github.go:Server.update uncapped-body-read",
 	}},
-	"cmd/deskboard": {"a cache transport that reads limit+1 and hands an oversized body on whole", []string{
-		"readcost.go:boardTransport.RoundTrip uncapped-body-copy",
-		"readcost.go:boardTransport.RoundTrip uncapped-body-read",
+	"internal/forgereads": {"the shared read layer reads limit+1 and hands an oversized body on whole; the client's own cap is above it", []string{
+		"transport.go:read.confirmed uncapped-body-copy",
+		"transport.go:read.received uncapped-body-read",
+		"transport.go:read.refused uncapped-body-read",
 	}},
 	"internal/forgeservice": {"the read-only decoder reads its incoming request to limit+1 and refuses oversized input", []string{
 		"server/decode.go:readMirrorBody uncapped-body-read",

@@ -16,6 +16,7 @@ import (
 	ghupdates "github.com/medici-finance/assay/forgeread/adapters/github"
 	glupdates "github.com/medici-finance/assay/forgeread/adapters/gitlab"
 	"github.com/medici-finance/assay/forgeread/mirror"
+	"github.com/medici-finance/assay/tools/desk/internal/forgereads"
 )
 
 type mirrorAttemptKey struct{}
@@ -138,6 +139,9 @@ func mirrorAttemptLeaf(rt http.RoundTripper, state *mirrorAttemptState) (http.Ro
 	case countedTransport:
 		next, ok := mirrorAttemptLeaf(t.next, state)
 		return countedTransport{next: next}, ok
+	case *forgereads.Transport:
+		// An attempt is the provider's own answer: go under the shared read layer, not through it.
+		return mirrorAttemptLeaf(t.Next(), state)
 	case forgeContextTransport:
 		next, ok := mirrorAttemptLeaf(t.next, state)
 		t.next = next
