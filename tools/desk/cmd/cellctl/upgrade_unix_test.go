@@ -1438,11 +1438,12 @@ func TestUpgradeNamesTheWriterOfTheBoard(t *testing.T) {
 
 // jobFile is what a release writes for GitLab: v1.0.0 without the project's name, v2.0.0 with it.
 func jobFile(release string) string {
-	lint, board := "statusgen --lint", "statusgen --root ."
+	lint, board, note := "statusgen --lint", "statusgen --root .", ""
 	if release == "v2.0.0" {
+		note = "  # What the lint reads.\n"
 		lint, board = lint+` --repo "${THIS}"`, board+` --repo "${THIS}"`
 	}
-	return "# Assay\n\nlint:\n  stage: test\n  # tags: [YOURS]\n  script:\n    - fetch\n    - " + lint + "\n\nboard:\n  stage: build\n  # tags: [YOURS]\n  script:\n    - fetch\n    - " + board + "\n    - push\n"
+	return "# Assay\n\nlint:\n  stage: test\n  # tags: [YOURS]\n" + note + "  script:\n    - fetch\n    - " + lint + "\n\nboard:\n  stage: build\n  # tags: [YOURS]\n  script:\n    - fetch\n    - " + board + "\n    - push\n"
 }
 
 func TestUpgradeBringsTheJobFileUp(t *testing.T) {
@@ -1457,8 +1458,8 @@ func TestUpgradeBringsTheJobFileUp(t *testing.T) {
 		return w
 	}
 	const sentence, plan = "up to this version by myself", "the lines that Assay wrote"
-	tagged := func(release string) string {
-		return strings.ReplaceAll(jobFile(release), "# tags: [YOURS]", "tags: [ours]") + "\nown:\n  script: make\n"
+	tagged := func(release string) string { // a comment that comes beside such a line is not worth a conflict
+		return strings.NewReplacer("# tags: [YOURS]", "tags: [ours]", "  # What the lint reads.\n", "").Replace(jobFile(release)) + "\nown:\n  script: make\n"
 	}
 	for name, c := range map[string]struct {
 		has, want string

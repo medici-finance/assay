@@ -716,8 +716,17 @@ func (u *upgrade) job(wt string) error {
 			continue
 		}
 		if was, err := writes(old, "was"); err == nil {
-			if _, err := sh(wt, "git", "merge-file", "--quiet", file, was, now); err != nil {
-				if err := os.WriteFile(file, had, 0o644); err != nil {
+			mine := filepath.Join(dir, "mine")
+			if err := os.WriteFile(mine, had, 0o600); err != nil {
+				return err
+			}
+			_, _ = sh(dir, "git", "merge-file", "--quiet", "--diff3", mine, was, now) // it fails on a conflict too
+			both, err := os.ReadFile(mine)
+			if err != nil {
+				return err
+			}
+			if out := settled(string(both)); out != "" {
+				if err := os.WriteFile(file, []byte(out), 0o644); err != nil {
 					return err
 				}
 			}
@@ -741,6 +750,35 @@ func (u *upgrade) job(wt string) error {
 		}
 	}
 	return nil
+}
+
+var conflict = regexp.MustCompile(`(?ms)^<{7} [^\n]*\n(.*?)^\|{7} [^\n]*\n(.*?)^={7}\n(.*?)^>{7} [^\n]*(?:\n|\z)`)
+
+// settled is the merged file without its conflicts, or "" when Assay changed more than comments in
+// one of them. A runner's tag, say, goes right where a comment changed.
+func settled(merged string) string {
+	acts := func(s string) string {
+		var out []string
+		for l := range strings.Lines(s) {
+			if l = strings.TrimSpace(l); l != "" && l[0] != '#' {
+				out = append(out, l)
+			}
+		}
+		return strings.Join(out, "\n")
+	}
+	open := false
+	merged = conflict.ReplaceAllStringFunc(merged, func(s string) string {
+		m := conflict.FindStringSubmatch(s)
+		if acts(m[2]) == acts(m[3]) {
+			return m[1]
+		}
+		open = true
+		return s
+	})
+	if open {
+		return ""
+	}
+	return merged
 }
 
 // tellJob names the lines that the person has to put into the job file.
