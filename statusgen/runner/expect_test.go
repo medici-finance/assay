@@ -168,7 +168,7 @@ func TestVacuousGoTest(t *testing.T) {
 		"=== RUN   TestX\n--- PASS: TestX (0.00s)\nPASS\nok  \tm/a\t0.003s\n?   \tm/b\t[no test files]\n": false,
 		"built\n": false,
 	} {
-		if got := ranNoTests("go test -run 'TestX|TestY' ./...", Outcome{Stdout: []byte(out)}); got != want {
+		if got := RanNoTests("go test -run 'TestX|TestY' ./...", Outcome{Stdout: []byte(out)}); got != want {
 			t.Errorf("%q: got %v", out, got)
 		}
 	}
@@ -195,7 +195,7 @@ func TestVacuousGoTestBesideARealOne(t *testing.T) {
 		{`for t in TestA TestB; do go test -v -run $t ./a; done`, a + b, false},
 		{`go test -run '(' ./a; go test ./b`, a + none, true},
 	} {
-		if got := ranNoTests(c.run, Outcome{Stdout: []byte(c.out)}); got != c.want {
+		if got := RanNoTests(c.run, Outcome{Stdout: []byte(c.out)}); got != c.want {
 			t.Errorf("%s: got %v", c.run, got)
 		}
 	}

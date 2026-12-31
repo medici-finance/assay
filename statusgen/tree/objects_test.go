@@ -216,3 +216,26 @@ func TestTheProcessOfATreeEndsWithIt(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// A bare repository has no working tree, where git breaks off at a path that starts with ./ and gives no answer after that.
+func TestObjectsOfABareRepository(t *testing.T) {
+	r := newRepo(t)
+	r.write("a.md", "one\n")
+	r.commit("one")
+	dir := filepath.Join(t.TempDir(), "bare")
+	if out, err := exec.Command("git", "clone", "-q", "--bare", r.dir, dir).CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	cat, err := openCat(t.Context(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"HEAD:./a.md", "HEAD:a.md"} {
+		if got, err := cat.get([]string{name}); err != nil || string(got[0].data) != "one\n" {
+			t.Errorf("%s: %v %v", name, got, err)
+		}
+	}
+	if _, err := cat.get([]string{"HEAD:./b.md"}); !errors.Is(err, errNoObject) {
+		t.Errorf("a file that is not there: %v", err)
+	}
+}

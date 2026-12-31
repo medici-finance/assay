@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Assay fleet</title>
+<link rel="stylesheet" href="board.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to the board</a>
+<div id="recorded" class="recorded" role="note" hidden></div>
+<header class="top">
+  <h1 class="identity"><svg viewBox="0 0 512 512" aria-hidden="true">
+    <path d="M256 56 L420 138 V286 C420 384 352 442 256 470 C160 442 92 384 92 286 V138 Z" fill="#D4A843" fill-opacity="0.10" stroke="#D4A843" stroke-width="22" stroke-linejoin="round"/>
+    <path d="M176 258 L232 310 L340 194" fill="none" stroke="#D4A843" stroke-width="40" stroke-linecap="round" stroke-linejoin="round"/>
+  </svg>Assay <span>Fleet</span></h1>
+  <span id="repo" class="repo" hidden></span>
+  <a id="needs-link" href="#needs" hidden></a>
+  <span id="link-state" class="link-state" role="status"></span>
+  <button id="sign-out" class="quiet" type="button" hidden>Forget token</button>
+</header>
+<div id="trouble" class="trouble" role="alert" hidden></div>
+<div id="accounts" class="trouble" role="status" hidden></div>
+
+<form id="login" class="login" hidden>
+  <h2>Connect to the fleet</h2>
+  <p>Type the operator token once. It stays in this browser tab and is forgotten when you close it.</p>
+  <label for="token">Operator token</label>
+  <input id="token" type="password" autocomplete="off" spellcheck="false" required>
+  <p id="login-error" class="error" role="alert"></p>
+  <button class="primary" type="submit">Connect</button>
+</form>
+<p id="loading" class="loading" role="status">Loading the fleet…</p>
+
+<main id="main" tabindex="-1" hidden>
+  <div class="first">
+    <section id="stop" class="panel stop" aria-labelledby="stop-h">
+      <h2 id="stop-h"></h2>
+      <p id="stop-text"></p>
+      <button id="stop-btn" type="button">Stop everything</button>
+      <button id="resume-btn" type="button" hidden>Let it run again</button>
+      <p id="stop-note" class="note" role="status"></p>
+    </section>
+    <section class="panel workers" aria-labelledby="workers-h">
+      <div class="head"><h2 id="workers-h">Workers</h2><p id="workers-count" class="figure"></p></div>
+      <div id="cells" class="cells" role="group" aria-label="Workers, one cell each. Arrow keys move, Enter opens the job."></div>
+      <ul id="legend" class="legend"></ul>
+      <p id="workers-note" class="note"></p>
+    </section>
+  </div>
+
+  <section class="panel" aria-labelledby="pipe-h">
+    <div class="head"><h2 id="pipe-h">Jobs by stage</h2><p id="pipe-off" class="off"></p></div>
+    <ol id="pipe" class="pipe"></ol>
+  </section>
+
+  <section id="ask" class="panel needs" data-some aria-labelledby="ask-h" hidden>
+    <h2 id="ask-h">What may merge without you?</h2>
+    <p class="note">Nobody has answered this for this repository yet. Until then every merge waits for you. You can change the answer at any time under Settings.</p>
+    <ul class="needs-list">
+      <li><p><b>Nothing.</b> I approve every merge.</p><button type="button" class="primary" data-merge="approve">Ask me every time</button></li>
+      <li><p><b>Low-risk jobs.</b> A brief marked for a model with no risk, a change that stays inside the files it names, a separate reviewer's approval, and checks that noticed wrong results and passed. All others wait for me.</p><button type="button" class="quiet" data-merge="auto">Let low-risk jobs merge</button></li>
+    </ul>
+    <p id="ask-note" class="note" role="status"></p>
+  </section>
+
+  <section id="needs" class="panel needs" aria-labelledby="needs-h" tabindex="-1">
+    <div class="head"><h2 id="needs-h">Needs you</h2><p id="needs-count" class="figure"></p></div>
+    <p id="needs-why" class="note"></p>
+    <ul id="needs-list" class="needs-list"></ul>
+    <button id="needs-more" class="quiet" type="button" hidden></button>
+  </section>
+
+  <div class="second">
+    <section class="panel" aria-labelledby="weeks-h">
+      <div class="head"><h2 id="weeks-h">Finished each week</h2><p id="weeks-now" class="figure"></p></div>
+      <p id="weeks-empty" class="note"></p>
+      <div id="weeks-real" class="chart"></div>
+      <div id="practice" hidden>
+        <h3>Practice jobs, not counted</h3>
+        <p id="practice-text" class="note"></p>
+        <div id="weeks-practice" class="chart"></div>
+      </div>
+      <details class="table"><summary>Show as a table</summary><div id="weeks-table"></div></details>
+    </section>
+    <section class="panel" aria-labelledby="nums-h">
+      <h2 id="nums-h">Quality and limits</h2>
+      <dl id="nums" class="nums"></dl>
+    </section>
+  </div>
+
+  <section id="pool" class="panel" aria-labelledby="pool-h" hidden>
+    <div class="head"><h2 id="pool-h">Logins</h2><p id="pool-count" class="figure"></p></div>
+    <p id="pool-note" class="note"></p>
+    <ul id="pool-list" class="rows logins"></ul>
+  </section>
+
+  <section id="jobs" class="panel" aria-labelledby="jobs-h" tabindex="-1">
+    <div class="head"><h2 id="jobs-h">All jobs</h2><p id="jobs-count" class="figure" role="status"></p></div>
+    <div class="filters">
+      <div><label for="q">Search</label><input id="q" type="search" placeholder="Job number, name, title, pull request or commit" autocomplete="off"></div>
+      <div><label for="stage">Stage</label><select id="stage"></select></div>
+    </div>
+    <ul id="job-list" class="job-list"></ul>
+    <button id="jobs-more" class="quiet" type="button" hidden></button>
+  </section>
+
+  <section class="panel" aria-labelledby="set-h">
+    <h2 id="set-h">Settings</h2>
+    <p id="set-why" class="note"></p>
+    <form id="settings"><fieldset id="set-fields">
+      <legend class="sr">Limits and merging</legend>
+      <div class="set-grid">
+        <div><label for="max_workers">Most workers at once</label><input id="max_workers" type="number" min="0" max="60" step="1" required inputmode="numeric"><p class="note">0 to 60. At 0 nothing new starts.</p><p id="workers-note" class="note" hidden></p></div>
+        <div><label for="writes_per_hour">Most writes to the code host an hour</label><input id="writes_per_hour" type="number" min="0" step="1" required inputmode="numeric"><p class="note">Branches, pull requests and merges. When it is reached, they wait.</p></div>
+        <div><label for="daily_usd_cap">Model budget a day, US dollars</label><input id="daily_usd_cap" type="number" min="0" step="any" required inputmode="decimal"><p class="note">At 0 the model is switched off. When it is used up, workers wait for the next day (UTC).</p></div>
+      </div>
+      <fieldset class="modes"><legend>What may merge without you?</legend>
+        <p id="merge-who" class="note wide"></p>
+        <label class="mode"><input type="radio" name="merge_mode" value="approve"><span><b>Nothing: you approve each job</b><span class="note">After its review a job waits for you. Once you approve, its checks run, and it merges only if they pass.</span></span></label>
+        <label class="mode"><input type="radio" name="merge_mode" value="auto"><span><b>Low-risk jobs</b><span class="note">Only when the brief is marked for a model with no risk, the change stays inside the files that it names, a separate reviewer has approved it, and its checks noticed wrong results and passed on the exact commit that merges. All others wait for you.</span></span></label>
+      </fieldset>
+      <div class="save"><button id="save" class="primary" type="submit" disabled>Save changes</button><button id="undo" class="quiet" type="button" hidden>Undo</button><p id="set-note" class="note" role="status"></p></div>
+    </fieldset></form>
+  </section>
+</main>
+
+<aside id="detail" class="detail" role="dialog" aria-labelledby="detail-h" tabindex="-1" hidden>
+  <div class="detail-top"><h2 id="detail-h"></h2><button id="detail-close" class="quiet" type="button">Close</button></div>
+  <div id="detail-body" class="detail-body"></div>
+</aside>
+
+<div id="player" class="player" role="group" aria-label="Recording controls" hidden>
+  <button id="play" class="primary" type="button">Play</button>
+  <div class="track"><div id="ticks" class="ticks" aria-hidden="true"></div><input id="scrub" type="range" min="0" step="100" aria-label="Position in the recording"></div>
+  <span id="clock" class="clock"></span>
+  <div id="speeds" class="speeds" role="group" aria-label="Speed"></div>
+  <select id="moments" aria-label="Jump to a moment"></select>
+</div>
+<div id="tip" class="tip" hidden></div>
+<noscript>This board needs JavaScript.</noscript>
+<script src="board.js"></script>
+</body>
+</html>
