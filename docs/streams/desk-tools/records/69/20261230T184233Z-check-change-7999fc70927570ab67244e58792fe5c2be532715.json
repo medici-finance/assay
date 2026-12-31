@@ -1,0 +1,19 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "desk-tools/69",
+  "at": "2026-12-30T18:42:33.842697Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app",
+    "for": "ian"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "4",
+    "old": "f6e208286e77ec80d85974c48e42ded9a213997f",
+    "new": "3103baa9feba2b8238001272c594fa162ec56376",
+    "why": "go test stops a package after the 900s that the command gave it, and on a busy machine the deskkit tests need about 1140s and then pass; the command now gives 1500s. It runs the same tests and expects the same result."
+  }
+}

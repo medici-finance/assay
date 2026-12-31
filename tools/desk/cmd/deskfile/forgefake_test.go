@@ -37,7 +37,8 @@ type dfForge struct {
 	labelSpecs   []deskkit.LabelSpec
 	removedLabel []string
 	labelOps     []deskkit.LabelChange
-	comments     []int // PostComment / PostCommentTyped target numbers
+	comments     []int  // PostComment / PostCommentTyped target numbers
+	said         string // the text of the last one
 	// getKinds / commentKinds record the TargetKind each typed read / typed write was
 	// asked for, in call order — the observable that proves `--kind` reached the forge.
 	getKinds     []deskkit.TargetKind
@@ -173,7 +174,7 @@ func (f *dfForge) PostComment(repo deskkit.ForgeRepo, number int, body string) (
 	if os.Getenv("FAKEGH_CREATE_FAIL") != "" {
 		return nil, deskkit.Unverifiable("HTTP 500: comment failed", nil)
 	}
-	f.comments = append(f.comments, number)
+	f.comments, f.said = append(f.comments, number), body
 	return &deskkit.CommentRef{URL: fmt.Sprintf("https://github.com/%s/issues/%d#issuecomment-1", repo.Slug(), number)}, nil
 }
 
