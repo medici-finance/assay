@@ -42,6 +42,7 @@ require (
 	github.com/medici-finance/assay/forgeread v0.0.0 // indirect
 	github.com/medici-finance/assay/gitcore v0.0.0-00010101000000-000000000000 // indirect
 	github.com/medici-finance/assay/perfrec v0.0.0-00010101000000-000000000000 // indirect
+	github.com/medici-finance/assay/workflow v0.0.0 // indirect
 	github.com/muesli/termenv v0.16.0 // indirect
 	github.com/pjbgf/sha1cd v0.8.0 // indirect
 	github.com/rivo/uniseg v0.4.7 // indirect
