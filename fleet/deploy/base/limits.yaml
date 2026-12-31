@@ -1,0 +1,31 @@
+# 60 workers plus room for pods that are still terminating while their replacements start.
+# CPU limits are deliberately not in the quota: a quota on them would force every pod to set one.
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: workers
+  namespace: fleet-work
+spec:
+  hard:
+    pods: "80"
+    requests.cpu: "80"
+    requests.memory: 160Gi
+    limits.memory: 160Gi
+    persistentvolumeclaims: "0"
+    services: "0"
+---
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: workers
+  namespace: fleet-work
+spec:
+  limits:
+    - type: Container
+      defaultRequest:
+        cpu: 500m
+        memory: 1Gi
+        ephemeral-storage: 100Mi
+      default:
+        memory: 2Gi
+        ephemeral-storage: 10Gi

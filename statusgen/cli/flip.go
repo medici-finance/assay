@@ -150,7 +150,7 @@ func landed(t *tree.Tree, c *tree.Commit) string {
 func alsoChanged(t *tree.Tree, id fact.ID, known map[int]bool) []*tree.Commit {
 	code := map[*tree.Commit]bool{}
 	for c, at := range t.Git.Landing {
-		code[at] = code[at] || c.Code
+		code[at] = code[at] || c.Code || c == at && tree.Together(at, nil, true).Code()
 	}
 	var out []*tree.Commit
 	for _, m := range t.Git.Chain() {

@@ -77,3 +77,34 @@ func TestExcerpt(t *testing.T) {
 		}
 	}
 }
+
+// A failed read between two good ones must not leave the feed at
+// could-not-check once the source answers "not modified" again.
+//
+// regression: #9674
+func TestFeedRecoversOnNotModified(t *testing.T) {
+	now := time.Now()
+	roster := Roster{Ratifier: "operator", Trusted: []string{"operator"}}
+	eligible := map[string]Candidate{"u": {URL: "u", Title: "u"}}
+	health := func(a domain.Assessment, notModified bool) adapter.FetchResult {
+		return adapter.FetchResult{Health: adapter.RepoHealth{CheckedAt: now, Assessment: a, NotModified: notModified}}
+	}
+	f := &Feed{}
+	clean := health(domain.Clean(domain.Probe{}), false)
+	clean.Issues = []adapter.RawIssue{{URL: "u", Title: "u", Author: "operator", CreatedAt: now, Body: "## Options\n1. Keep it\n2. Change it", Labels: []string{"needs-decision"}}}
+	for _, step := range []struct {
+		name string
+		res  adapter.FetchResult
+		want int
+	}{
+		{"not modified before any read", health(domain.Clean(domain.Probe{}), true), 0},
+		{"clean", clean, 1},
+		{"failed", health(domain.Unchecked(domain.Probe{}, "down"), false), 0},
+		{"not modified", health(domain.Clean(domain.Probe{}), true), 1},
+	} {
+		f.Observe("owner/repo", step.res)
+		if got := f.Rank(context.Background(), now, roster, eligible).Ready; got != step.want {
+			t.Errorf("%s: %d ready, want %d", step.name, got, step.want)
+		}
+	}
+}

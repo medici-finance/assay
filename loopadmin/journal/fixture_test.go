@@ -23,8 +23,9 @@ import (
 // run against. An unset value fails the test; nothing self-skips.
 const testDSN = "ASSAY_TEST_POSTGRES_DSN"
 
-// fixturePrefix names every database and role the fixture creates;
-// markerPrefix starts the comment that marks them as this fixture's own.
+// fixturePrefix names every database and login role the fixture creates;
+// markerPrefix starts the comment that marks them, and the two fixed-name
+// journal roles prepareRoles may create, as this fixture's own.
 const (
 	fixturePrefix = "loopadmin_journal_"
 	markerPrefix  = "loopadmin-journal-fixture/"
@@ -34,7 +35,8 @@ const (
 // Each carries a fixed name prefix, a random suffix and this fixture's own
 // marker comment, and only such an object is dropped at cleanup (Task 6 rules
 // a to d, re-implemented from workflow/internal/pgtest, which loopadmin cannot
-// import).
+// import). The journal roles from prepareRoles have fixed names and are dropped
+// on their marker alone.
 type pgFixture struct {
 	t      testing.TB
 	admin  *sql.DB
@@ -149,6 +151,11 @@ func newPG(t testing.TB) *pgFixture {
 	}
 	f := &pgFixture{t: t, admin: admin, base: base, owned: map[string]bool{}, roles: map[string]bool{}}
 	f.marker = markerPrefix + f.suffix()
+	prepared, err := f.prepareRoles(ctx)
+	if err != nil {
+		closeTestHandle(t, admin)
+		t.Fatalf("cannot prepare disposable journal roles: %v", err)
+	}
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
@@ -168,9 +175,72 @@ func newPG(t testing.TB) *pgFixture {
 		for _, name := range roles {
 			f.dropRole(ctx, name)
 		}
+		if prepared {
+			if err := f.removeRoles(ctx); err != nil {
+				t.Errorf("cannot remove marked journal roles: %v", err)
+			}
+		}
 		closeTestHandle(t, admin)
 	})
 	return f
+}
+
+// prepareRoles does the operator's part of the role setup when the connected
+// login is not a superuser, and reports whether it did. Migrate transfers
+// ownership to loopadmin_owner, which such a login may do only as a member of
+// that role. The choice rests on what the login may do, never on its name. The
+// server must hold nothing but this login and the bootstrap superuser (role OID
+// 10), so membership is only ever given in a role created here. The marker is a
+// constant prefix followed by a fresh hex suffix, so it is safe as a literal.
+func (f *pgFixture) prepareRoles(ctx context.Context) (bool, error) {
+	var super bool
+	if err := f.admin.QueryRowContext(ctx, "SELECT rolsuper FROM pg_catalog.pg_roles WHERE rolname = current_user").Scan(&super); err != nil || super {
+		return false, err
+	}
+	_, err := f.admin.ExecContext(ctx, `DO $setup$
+DECLARE
+    self oid := (SELECT oid FROM pg_catalog.pg_roles WHERE rolname = current_user);
+    refusal text := CASE
+        WHEN NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE oid = self
+                AND rolcanlogin AND rolcreatedb AND rolcreaterole AND rolinherit
+                AND NOT rolreplication AND NOT rolbypassrls)
+            THEN 'the login needs CREATEDB, CREATEROLE and INHERIT, without REPLICATION or BYPASSRLS'
+        WHEN EXISTS (SELECT FROM pg_catalog.pg_roles
+                WHERE NOT starts_with(rolname, 'pg_') AND oid NOT IN (10, self))
+            THEN 'the server holds another role'
+        WHEN EXISTS (SELECT FROM pg_catalog.pg_database
+                WHERE datname NOT IN ('template0', 'template1', 'postgres'))
+            THEN 'the server holds another database'
+        WHEN EXISTS (SELECT FROM pg_catalog.pg_auth_members WHERE self IN (member, roleid))
+            THEN 'the login has a role membership'
+    END;
+BEGIN
+    IF refusal IS NOT NULL THEN
+        RAISE EXCEPTION 'expected an empty disposable service: %', refusal;
+    END IF;
+    EXECUTE format('CREATE ROLE loopadmin_owner NOLOGIN ROLE %I', current_user);
+    CREATE ROLE loopadmin_runtime NOLOGIN;
+    COMMENT ON ROLE loopadmin_owner IS '`+f.marker+`';
+    COMMENT ON ROLE loopadmin_runtime IS '`+f.marker+`';
+END
+$setup$;`)
+	return err == nil, err
+}
+
+// removeRoles drops the pair prepareRoles created, and only while both still
+// carry this fixture's own marker.
+func (f *pgFixture) removeRoles(ctx context.Context) error {
+	_, err := f.admin.ExecContext(ctx, `DO $cleanup$
+BEGIN
+    IF (SELECT count(*) FROM pg_catalog.pg_roles
+        WHERE rolname IN ('loopadmin_owner','loopadmin_runtime') AND NOT rolcanlogin
+          AND pg_catalog.shobj_description(oid, 'pg_authid') = '`+f.marker+`') <> 2 THEN
+        RAISE EXCEPTION 'retaining journal roles with mismatched markers';
+    END IF;
+    DROP ROLE loopadmin_runtime, loopadmin_owner;
+END
+$cleanup$;`)
+	return err
 }
 
 func (f *pgFixture) suffix() string {
@@ -205,8 +275,11 @@ func (f *pgFixture) create(ctx context.Context, template string) Config {
 	return c
 }
 
-// drop removes a database this fixture created and marked, closing other
-// sessions. A database whose marker or owner does not match is retained.
+// drop removes a database this fixture created and marked. A database whose
+// marker or owner does not match is retained. The drop is never forced: ending
+// another role's session takes a privilege a restricted login does not have.
+// Unforced, the server waits a few seconds for closing sessions to end and then
+// refuses, so a session a test left open fails that test.
 func (f *pgFixture) drop(ctx context.Context, name string) {
 	f.t.Helper()
 	f.mu.Lock()
@@ -227,7 +300,7 @@ func (f *pgFixture) drop(ctx context.Context, name string) {
 		f.t.Errorf("retaining a database whose fixture marker or owner does not match")
 		return
 	}
-	if _, err := f.admin.ExecContext(ctx, "DROP DATABASE IF EXISTS "+pgx.Identifier{name}.Sanitize()+" WITH (FORCE)"); err != nil {
+	if _, err := f.admin.ExecContext(ctx, "DROP DATABASE IF EXISTS "+pgx.Identifier{name}.Sanitize()); err != nil {
 		f.t.Errorf("drop fixture database: %v", err)
 		return
 	}

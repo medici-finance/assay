@@ -177,7 +177,7 @@ func phantomCheckFor(o dispatchOpts, repo string, dl deliverable) (phantomFollow
 	if issue, err := dispatchIssue(o, repo); err != nil {
 		return none, deskkit.Unverifiable(fmt.Sprintf("step %s: could not resolve the source issue (%v); nothing claimed", stepClaimAcquire, err), err)
 	} else if issue.Number > 0 {
-		index := deskkit.IssuePRIndex{List: listRepresentedPRs, Lookup: lookupBriefChanges}
+		index := deskkit.IssuePRIndex{List: listRepresentedPRs, Lookup: lookupBriefChanges, Files: listPRFiles}
 		pr, err := index.Match(issue)
 		if err != nil {
 			return none, deskkit.Unverifiable(fmt.Sprintf("step %s: could not check existing PRs for %s#%d; nothing claimed: %v", stepClaimAcquire, issue.Repo, issue.Number, err), err)

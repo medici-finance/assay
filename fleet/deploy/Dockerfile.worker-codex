@@ -1,0 +1,14 @@
+# syntax=docker/dockerfile:1
+# A worker image with Codex added, for MODEL_LOGIN=codex. build.sh --codex [--on IMAGE] fetches the program, checks it and puts it here on
+# top of the worker image. It is OpenAI's program as they publish it on npm (Apache-2.0), without its part for speech.
+ARG WORKER=fleet-worker-go:dev
+FROM ${WORKER}
+USER 0
+COPY --chmod=0755 codex /opt/codex
+# It trusts the certificates of the system, and says nothing useful when there are none.
+RUN ln -s /opt/codex/bin/codex /usr/local/bin/codex \
+    && { ls /etc/ssl/certs/ca-certificates.crt /etc/pki/tls/certs/ca-bundle.crt /etc/ssl/cert.pem 2>/dev/null | grep -q . \
+      || { echo "this image has no ca-certificates, without which Codex reaches nobody" >&2; exit 1; }; }
+ENV GODEBUG=multipathtcp=0
+USER 65532:65532
+RUN HOME=/tmp CODEX_HOME=/tmp codex --version

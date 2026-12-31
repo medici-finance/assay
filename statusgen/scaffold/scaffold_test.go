@@ -268,11 +268,27 @@ func TestToolsLieInAFolderOfTheJob(t *testing.T) {
 	}
 }
 
+// A job on a GitLab of your own may clone from any address, and statusgen knows only the forge of its
+// roster. Without the name it takes the project's own deliveries for another repository's.
+func TestGitLabJobsNameTheProject(t *testing.T) {
+	named := 0
+	for l := range strings.Lines(text("gitlab.tmpl")) {
+		if l = strings.TrimSpace(l); strings.HasPrefix(l, "- statusgen ") {
+			if named++; !strings.Contains(l, `PROJECT_PATH}"`) {
+				t.Error(l)
+			}
+		}
+	}
+	if named != 2 {
+		t.Errorf("%d runs of statusgen", named)
+	}
+}
+
 // Without a base, one old problem on the main branch stops every change.
 func TestAChangeIsJudgedAgainstItsBase(t *testing.T) {
 	for name, want := range map[string]string{
 		"github.tmpl": "        run: statusgen --lint --base HEAD^1\n",
-		"gitlab.tmpl": "    - statusgen --lint --base \"refs/remotes/origin/${CI_MERGE_REQUEST_TARGET_BRANCH_NAME}\"\n",
+		"gitlab.tmpl": "    - statusgen --lint --repo \"${CI_MERGE_REQUEST_PROJECT_PATH}\" --base \"refs/remotes/origin/${CI_MERGE_REQUEST_TARGET_BRANCH_NAME}\"\n",
 	} {
 		body := text(name)
 		if job, _, _ := strings.Cut(body[strings.Index(body, "lint:\n"):], "regen:\n"); !strings.Contains(job, want) || !strings.Contains(job, "fetch-depth: 0") && !strings.Contains(job, `GIT_DEPTH: "0"`) {
