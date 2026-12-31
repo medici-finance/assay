@@ -2230,7 +2230,7 @@ processes are not configuration.
 | `ASSAY_CONFIG_HOME`, `XDG_CONFIG_HOME`, `GH_CONFIG_DIR`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME` | locate the operator's own config homes — where the desk tools, the GitHub CLI and the harnesses find their credentials |
 | `DESK_TOOLS_HOTFIX` | locates the hotfix overlay directory for one run of `cellctl hotfix`, shim generation and `deskboot`; the directory must be root-owned wherever it is, so no file names it |
 | `HOME`, `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `PATH`, `SUDO_USER`, `TERM`, `LANG` | the host's own variables, taken from the launching shell (`DESK_TOOLS_BIN` and `CELL_PATH` are the levers for the parts of `PATH` cellctl composes) |
-| `CELL_KIND_OVERRIDE_INTERNAL`, `ASSAY_SCRATCH_ID`, `DESK_SESSION`, `CELLCTL_PARITY_MUTATE`, `CELLOP_FIXTURE_TRACE`, `CELLCTL_OPERATOR_CONFIG_HOME` | not configuration: set by cellctl for a process it starts and read back there, or a test hook |
+| `CELL_KIND_OVERRIDE_INTERNAL`, `ASSAY_SCRATCH_ID`, `ASSAY_SCRATCH_PARENT`, `DESK_SESSION`, `CELLCTL_PARITY_MUTATE`, `CELLOP_FIXTURE_TRACE`, `CELLCTL_OPERATOR_CONFIG_HOME` | not configuration: set by cellctl for a process it starts and read back there, or a test hook |
 
 Typical uses of the file are `CELL_GO_CACHE` and its `_BYTES` / `_MIN_FREE` budget,
 `CELL_COCKPIT`, `CELL_HARNESS`, and the model keys (`DESK_MODEL_DEFAULT`, the `TIER_MODEL_*`
@@ -2746,6 +2746,13 @@ through the same guarded entry point as the standalone verb:
 The scheduled, off-terminal apply stays held by the ruling on #7280 until cell-op-v1
 specifies a non-interactive maintenance class; between runs, the desk supervisor's
 periodic scratch sweep (`CELL_SCRATCH_SWEEP_INTERVAL`) keeps reclaiming scratch.
+
+## Processes a desk leaves behind
+
+When a desk ends, cellctl stops the processes it started that are still running, and names
+the ones it leaves. `CELL_STOP_STRAYS=off` turns this off, and `ASSAY_OUTLIVES_DESK=1` in a
+helper's environment keeps that one helper. See
+[What a desk leaves running](cellctl-cadence.md#what-a-desk-leaves-running).
 
 ## Host desk cadence
 

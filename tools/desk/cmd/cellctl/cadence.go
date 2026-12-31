@@ -59,6 +59,7 @@ func (c *Cell) runInteractiveHarness(role string, argv, env []string, wt string)
 	ctx, stop := cellrunner.NotifyContext(context.Background())
 	defer stop()
 	code := -1
+	var strays *strayWatch
 	err := c.cadenceLease.RunInteractive(ctx, c.Name, role, func(child context.Context) cellcadence.Result {
 		var uncertain bool
 		var err error
@@ -77,12 +78,15 @@ func (c *Cell) runInteractiveHarness(role string, argv, env []string, wt string)
 		stopMaintenance := c.startScratchMaintenance(child, role, nil)
 		defer c.startInstallNotice(child)()
 		code, uncertain, err = cellrunner.RunInteractiveObserved(child, childArgs, childEnv, wt, os.Stdin, interactiveOutput(os.Stdout, scratch.tail), interactiveOutput(os.Stderr, scratch.tail), c.childStarted(scratch))
+		c.stopStrays(scratch)
 		stopMaintenance()
 		c.recordRoleChild(0)
 		result := cellcadence.Result{ExitCode: code, Uncertain: uncertain, Err: err}
 		scratch.finish(&result)
+		strays = scratch.strays
 		return result
 	})
+	strays.say(os.Stderr) // the terminal is the supervisor's again
 	if errors.Is(err, cellcadence.ErrUnfinished) {
 		die("interactive cleanup: %v", err)
 	}
@@ -137,6 +141,7 @@ func (c *Cell) childStarted(scratch *scratchLaunch) func(int) error {
 	began := time.Now()
 	return func(pid int) error {
 		c.recordRoleChild(pid)
+		c.watchStrays(scratch, pid)
 		err := scratch.run.Started(pid)
 		c.recordLaunchStep("launch-child-start", time.Since(began), err)
 		if err == nil && !c.launchStarted.IsZero() {
@@ -207,6 +212,7 @@ func (c *Cell) executeCadencePass(ctx context.Context, role, harness string, arg
 	if scratchErr != nil {
 		return cellcadence.Result{Outcome: "could-not-check", ExitCode: -1, Err: scratchErr}
 	}
+	defer func() { scratch.strays.say(os.Stderr) }()
 	defer scratch.finish(&result)
 	args = scratchArgv(harness, args, env)
 	out := &tailWriter{limit: 64 * 1024}
@@ -227,6 +233,7 @@ func (c *Cell) executeCadencePass(ctx context.Context, role, harness string, arg
 		runArgs = append(runArgs[:len(runArgs)-1], "--output-last-message", resultFile, runArgs[len(runArgs)-1])
 	}
 	exit, uncertain, err := cellrunner.RunObserved(ctx, runArgs, env, wt, io.MultiWriter(os.Stdout, out, scratch.tail), io.MultiWriter(os.Stderr, scratch.tail), c.childStarted(scratch))
+	c.stopStrays(scratch)
 	c.recordRoleChild(0)
 	result = cellcadence.Result{Outcome: "could-not-check", ExitCode: exit, Uncertain: uncertain, Err: err}
 	if err != nil || exit != 0 || uncertain {

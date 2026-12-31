@@ -23,6 +23,7 @@ type process struct {
 	identity    string
 	start       string // kernel start time (deskkit.ProcessStart); set only for a signal target
 	env         map[string]string
+	watched     bool // proven by a supervisor's record, not by the marker (Marked.Watched)
 }
 
 func within(path, root string) bool {

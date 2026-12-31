@@ -1,0 +1,398 @@
+package cellstop
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strconv"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
+)
+
+// watchEvery is how often a live supervisor reads the process table: slowLook, or quickLook on
+// macOS, where the table is one system call and more depends on it, since the environment of
+// system binaries cannot be read. On Linux one read costs about a millisecond of processor time
+// per hundred processes (BenchmarkWatch), and the scratch id proves nearly everything. A process is missed only
+// when neither it nor its group's leader was running, with its parents, at a reading: something
+// that detaches fully within one interval. Such a process still carries the run's scratch id, so
+// it stays unproven only where the environment is withheld or was cleared: on macOS a loop of
+// system binaries behind a double fork, anywhere a daemon that also emptied its environment.
+var watchEvery = map[bool]time.Duration{false: slowLook, true: quickLook}[runtime.GOOS == "darwin"]
+
+const (
+	slowLook  = time.Second
+	quickLook = 250 * time.Millisecond
+)
+
+const (
+	// StrayGrace is how long a stray has between SIGTERM and SIGKILL.
+	StrayGrace = 2 * time.Second
+	// StrayBound limits the whole stop. `cellctl down` waits 20s for a desk to end.
+	StrayBound = 6 * time.Second
+	// straySettle is how long a stray that hosts something live is looked at again, since the live
+	// thing may be one short command of a loop.
+	straySettle = 1500 * time.Millisecond
+	saveEvery   = 2 * time.Second
+)
+
+// Watch follows one desk run's processes while its supervisor lives, and stops what the run left
+// once it is over.
+type Watch struct {
+	nonce string
+	path  string // where the watched processes are kept for a launch after a killed supervisor
+
+	mu    sync.Mutex
+	trace *trace
+	// used and asked are the tmux sockets that processes other than this run's were seen to use,
+	// and the tmux processes already asked.
+	used  map[string]bool
+	asked map[Seen]bool
+	saved string
+	wrote time.Time
+	root  int
+
+	quit chan struct{}
+	done chan struct{}
+	once sync.Once
+}
+
+// StartWatch follows pid, the desk's child, and all it starts. path may be empty.
+func StartWatch(nonce string, pid int, path string) (*Watch, error) {
+	if nonce == "" || pid <= 1 {
+		return nil, errors.New("invalid stray watch")
+	}
+	start, gone, err := deskkit.ProcessStart(pid)
+	if err != nil {
+		return nil, err
+	}
+	if gone {
+		start = "gone" // it ended at once; the scratch id still names what it left
+	}
+	w := newWatch(nonce, newTrace(pid, start))
+	w.root, w.path = pid, path
+	if _, err := processTable(); err != nil {
+		return nil, err
+	}
+	go w.run()
+	return w, nil
+}
+
+func newWatch(nonce string, t *trace) *Watch {
+	return &Watch{nonce: nonce, trace: t, used: map[string]bool{}, asked: map[Seen]bool{}, quit: make(chan struct{}), done: make(chan struct{})}
+}
+
+func (w *Watch) run() {
+	defer close(w.done)
+	defer func() { _ = recover() }() // a watch that breaks never takes the desk with it
+	tick := time.NewTicker(watchEvery)
+	defer tick.Stop()
+	for {
+		_, _ = w.look()
+		w.save()
+		select {
+		case <-w.quit:
+			return
+		case <-tick.C:
+		}
+	}
+}
+
+func stillStarted(pid int, start string) bool {
+	now, gone, err := deskkit.ProcessStart(pid)
+	return err == nil && !gone && now == start
+}
+
+// look takes one process table and learns from it.
+func (w *Watch) look() (map[int]row, error) {
+	table, err := processTable()
+	if err != nil {
+		return nil, err
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.trace.observe(table, time.Now(), stillStarted)
+	for pid, r := range table {
+		if !isTmux(r.name) || r.uid != os.Geteuid() || r.zombie {
+			continue
+		}
+		if _, ours := w.trace.seen[pid]; ours {
+			continue
+		}
+		id := Seen{PID: pid, Start: r.start}
+		if w.asked[id] {
+			continue
+		}
+		f := processFacts(pid)
+		if len(f.args) == 0 && !stillStarted(pid, r.start) {
+			continue
+		}
+		w.asked[id] = true
+		if carriesRun(f.env, w.nonce) && f.env[EnvOutlivesDesk] == "" {
+			continue
+		}
+		w.used[tmuxSocket(f, os.Geteuid())] = true
+	}
+	return table, nil
+}
+
+// decide reads the process table and what each process of this user says, and decides.
+func (w *Watch) decide(protect []int) (stop []row, left []Left, err error) {
+	table, err := w.look()
+	if err != nil {
+		return nil, nil, err
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	uid := os.Geteuid()
+	s := scene{nonce: w.nonce, table: table, facts: map[int]facts{}, seen: w.trace.seen, self: os.Getpid(), uid: uid,
+		protect: protect, used: w.used,
+		defaultSocket: tmuxSocket(facts{envRead: true, args: []string{"tmux"}, env: map[string]string{"TMUX_TMPDIR": os.Getenv("TMUX_TMPDIR")}}, uid)}
+	for pid, r := range table {
+		if r.uid == uid && !r.zombie {
+			s.facts[pid] = processFacts(pid)
+		}
+	}
+	stop, left, ok := s.decide()
+	if !ok {
+		return nil, nil, errors.New("the process list was incomplete")
+	}
+	return stop, left, nil
+}
+
+// Report is what StopStrays did.
+type Report struct {
+	Stopped int
+	Left    []Left // the run's own, still running, topmost of each tree only
+	Err     error  // the processes could not be checked
+}
+
+// Holds reports that something of the run may still be using its scratch.
+func (r Report) Holds() bool {
+	return r.Err != nil || slices.ContainsFunc(r.Left, Left.Holds)
+}
+
+// Lines words the report for a person, one plain line a process.
+func (r Report) Lines() []string {
+	const most = 5
+	var out []string
+	for i, l := range r.Left {
+		if i == most {
+			out = append(out, fmt.Sprintf("[desk] and %d more left running", len(r.Left)-most))
+			break
+		}
+		out = append(out, fmt.Sprintf("[desk] left running: %s (pid %d), started by this desk: %s", l.Name, l.PID, l.Why))
+	}
+	if r.Err != nil {
+		out = append(out, fmt.Sprintf("[desk] could not check what this desk left running: %v", r.Err))
+	}
+	return out
+}
+
+// StopStrays ends the watch and stops what the run left: SIGTERM, StrayGrace, SIGKILL. The whole
+// decision is made again, on a new process table, immediately before every signal, and the
+// target's start time is read once more after that. It returns within StrayBound plus one reading.
+// protect names the live lease holders.
+func (w *Watch) StopStrays(protect func() []int) Report {
+	w.once.Do(func() { close(w.quit) })
+	<-w.done
+	began := time.Now()
+	asked := map[Seen]time.Time{} // when each was sent SIGTERM
+	killed := map[Seen]bool{}
+	var rep Report
+	quiet := 0
+	var hosted time.Time // when a stray was first held back only by something live in it
+	for {
+		stop, left, err := w.decide(protect())
+		rep.Err = err
+		over := time.Since(began) >= StrayBound
+		if err == nil {
+			rep.Left = left
+			if over {
+				for _, r := range stop {
+					rep.Left = append(rep.Left, Left{PID: r.pid, Name: r.name, Why: "it did not stop"})
+				}
+			}
+			waiting := slices.ContainsFunc(left, func(l Left) bool { return l.transient })
+			if waiting && hosted.IsZero() {
+				hosted = time.Now()
+			}
+			if len(stop) == 0 && !(waiting && time.Since(hosted) < straySettle) {
+				quiet++
+			} else {
+				quiet = 0
+			}
+			for _, r := range stop {
+				id := Seen{PID: r.pid, Start: r.start}
+				sent, termed := asked[id]
+				sig := syscall.SIGTERM
+				if termed {
+					if killed[id] || time.Since(sent) < StrayGrace {
+						continue
+					}
+					sig = syscall.SIGKILL
+				}
+				if over || time.Since(began) >= StrayBound {
+					break
+				}
+				if !w.signal(r, sig, protect) {
+					continue // decided anew on the next round
+				}
+				if termed {
+					killed[id] = true
+				} else {
+					asked[id] = time.Now()
+				}
+			}
+		}
+		if quiet == 2 || over {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	for id := range asked {
+		if !stillStarted(id.PID, id.Start) {
+			rep.Stopped++
+		}
+	}
+	rep.Left = w.topmost(rep.Left)
+	if w.path != "" {
+		_ = os.Remove(w.path)
+	}
+	return rep
+}
+
+// signal sends sig to r only if a decision made now still names it. os.Process holds the process
+// itself on Linux (a pidfd), so not even an exit after the last check can redirect the signal.
+func (w *Watch) signal(r row, sig syscall.Signal, protect func() []int) bool {
+	stop, _, err := w.decide(protect())
+	if err != nil || !slices.ContainsFunc(stop, func(c row) bool { return c.pid == r.pid && c.start == r.start }) {
+		return false
+	}
+	return signalStarted(r.pid, r.start, sig) == nil
+}
+
+func signalStarted(pid int, start string, sig syscall.Signal) error {
+	p, err := os.FindProcess(pid)
+	if err != nil {
+		return err
+	}
+	defer p.Release()
+	if !stillStarted(pid, start) {
+		return os.ErrProcessDone
+	}
+	return p.Signal(sig)
+}
+
+// topmost keeps, of each tree that was left, the process at its top.
+func (w *Watch) topmost(left []Left) []Left {
+	table, err := processTable()
+	if err != nil {
+		return left
+	}
+	in := map[int]bool{}
+	for _, l := range left {
+		in[l.PID] = true
+	}
+	return slices.DeleteFunc(slices.Clone(left), func(l Left) bool {
+		r, listed := table[l.PID]
+		return !listed || r.zombie || in[r.parent]
+	})
+}
+
+// kept is the file a supervisor keeps while it lives, so that a launch after it was killed can
+// still prove what it left.
+type kept struct {
+	Nonce string          `json:"nonce"`
+	Boot  string          `json:"boot"`
+	Seen  []Seen          `json:"seen"`
+	Used  map[string]bool `json:"tmux_used,omitempty"`
+}
+
+// save writes the watched processes that have lasted a little while, when they changed.
+func (w *Watch) save() {
+	if w.path == "" || time.Since(w.wrote) < saveEvery {
+		return
+	}
+	w.mu.Lock()
+	k := kept{Nonce: w.nonce, Used: w.used}
+	for pid, s := range w.trace.seen {
+		if pid != w.root && time.Since(s.since) >= saveEvery {
+			k.Seen = append(k.Seen, s)
+		}
+	}
+	slices.SortFunc(k.Seen, func(a, b Seen) int { return a.PID - b.PID })
+	key, _ := json.Marshal(k)
+	w.mu.Unlock()
+	if string(key) == w.saved {
+		return
+	}
+	var err error
+	if k.Boot, err = bootID(); err != nil {
+		return
+	}
+	b, err := json.Marshal(k)
+	if err != nil {
+		return
+	}
+	w.wrote = time.Now()
+	tmp := w.path + "." + strconv.Itoa(os.Getpid())
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		return
+	}
+	if err := os.Rename(tmp, w.path); err != nil {
+		_ = os.Remove(tmp)
+		return
+	}
+	w.saved = string(key)
+}
+
+// KeptStrays lists, as orphans of role, the processes a killed supervisor watched and left in
+// path: same pid, same start time, same boot, and nothing live in or beside them. A missing file
+// is an empty list. The caller has established that no supervisor holds the role.
+func KeptStrays(path, role string, protect []int) ([]Marked, error) {
+	b, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var k kept
+	if err := json.Unmarshal(b, &k); err != nil || k.Nonce == "" {
+		return nil, fmt.Errorf("%s is unreadable", filepath.Base(path))
+	}
+	if boot, err := bootID(); err != nil || boot != k.Boot {
+		return nil, err
+	}
+	t := newTrace(0, "")
+	delete(t.seen, 0)
+	for _, s := range k.Seen {
+		t.seen[s.PID] = s
+	}
+	w := newWatch(k.Nonce, t)
+	for socket := range k.Used {
+		w.used[socket] = true
+	}
+	stop, _, err := w.decide(protect)
+	if err != nil {
+		return nil, err
+	}
+	all, err := inventory()
+	if err != nil {
+		return nil, err
+	}
+	var out []Marked
+	for _, r := range stop {
+		if p, ok := all[r.pid]; ok && stillStarted(r.pid, r.start) {
+			out = append(out, Marked{PID: r.pid, Parent: p.parent, Identity: p.identity, Start: r.start, Role: role, Orphan: true, Watched: true})
+		}
+	}
+	return out, nil
+}

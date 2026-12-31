@@ -110,7 +110,7 @@ func signalMarked(p process, m Marker, sig syscall.Signal) error {
 		return err
 	}
 	current, ok := all[p.pid]
-	if !ok || current.identity != p.identity || !m.carries(current) {
+	if !ok || current.identity != p.identity || !p.watched && !m.carries(current) {
 		return nil
 	}
 	// The ps identity has one-second resolution. Immediately before the signal, the kernel's own

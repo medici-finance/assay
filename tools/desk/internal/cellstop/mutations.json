@@ -1,0 +1,113 @@
+{
+  "test": "go test ./internal/cellstop -count=1 -timeout 240s -run '^(TestStray|TestTrace|TestTmuxSocket|TestStopStray|TestKeptStrays)'",
+  "control": {
+    "name": "CONTROL - nothing is ever proven",
+    "file": "internal/cellstop/strays.go",
+    "old": "\t\tif proven[pid] || !mine(pid) {",
+    "new": "\t\tif true || proven[pid] || !mine(pid) {"
+  },
+  "mutations": [
+    {
+      "name": "accept a reused pid as a watched one",
+      "file": "internal/cellstop/strays.go",
+      "old": "ok && seen.Start == r.start {",
+      "new": "ok && seen.Start != \"\" {"
+    },
+    {
+      "name": "take another run's id for a live desk's no longer",
+      "file": "internal/cellstop/strays.go",
+      "old": "\t\tcase other[pid]:",
+      "new": "\t\tcase false:"
+    },
+    {
+      "name": "let an unset id match everything",
+      "file": "internal/cellstop/strays.go",
+      "old": "\tif nonce == \"\" {\n\t\treturn false\n\t}\n",
+      "new": ""
+    },
+    {
+      "name": "signal another user's process",
+      "file": "internal/cellstop/strays.go",
+      "old": "above[pid] || r.uid != s.uid || other[pid] {",
+      "new": "above[pid] || other[pid] {"
+    },
+    {
+      "name": "make the supervisor's ancestors targets",
+      "file": "internal/cellstop/strays.go",
+      "old": "r.zombie || pid <= 1 || above[pid] || r.uid",
+      "new": "r.zombie || pid <= 1 || r.uid"
+    },
+    {
+      "name": "ignore a live cellctl",
+      "file": "internal/cellstop/strays.go",
+      "old": "\t\tcase isCellctl(r.name):",
+      "new": "\t\tcase false:"
+    },
+    {
+      "name": "ignore the lease holders",
+      "file": "internal/cellstop/strays.go",
+      "old": "\tfor _, pid := range s.protect {",
+      "new": "\tfor _, pid := range s.protect[:0] {"
+    },
+    {
+      "name": "hold only the process the live one is in, not what is above it",
+      "file": "internal/cellstop/strays.go",
+      "old": "\t\t\tif proven[p] {\n\t\t\t\ttop = p\n\t\t\t}",
+      "new": "\t\t\tif proven[p] && top == 0 {\n\t\t\t\ttop = p\n\t\t\t}"
+    },
+    {
+      "name": "decide on a broken parent chain",
+      "file": "internal/cellstop/strays.go",
+      "old": "\t\t\tif !listed || n > len(s.table) {\n\t\t\t\treturn false",
+      "new": "\t\t\tif !listed || n > len(s.table) {\n\t\t\t\treturn true"
+    },
+    {
+      "name": "stop what was started to outlive the desk",
+      "file": "internal/cellstop/strays.go",
+      "old": "\t\tif s.facts[pid].env[EnvOutlivesDesk] != \"\" {",
+      "new": "\t\tif false {"
+    },
+    {
+      "name": "stop a tmux server in use",
+      "file": "internal/cellstop/strays.go",
+      "old": "\tcase s.used[socket]:",
+      "new": "\tcase false:"
+    },
+    {
+      "name": "stop the default tmux server",
+      "file": "internal/cellstop/strays.go",
+      "old": "\tcase socket == s.defaultSocket:",
+      "new": "\tcase false:"
+    },
+    {
+      "name": "trust a group id across any gap",
+      "file": "internal/cellstop/strays.go",
+      "old": "now.Sub(t.last) <= groupGap",
+      "new": "true"
+    },
+    {
+      "name": "adopt on a parent that was replaced",
+      "file": "internal/cellstop/strays.go",
+      "old": "\t\t\t\tif same {",
+      "new": "\t\t\t\tif same || true {"
+    },
+    {
+      "name": "no SIGKILL",
+      "file": "internal/cellstop/watch.go",
+      "old": "\t\t\t\t\tsig = syscall.SIGKILL",
+      "new": "\t\t\t\t\tsig = syscall.SIGTERM"
+    },
+    {
+      "name": "signal without reading the start time again",
+      "file": "internal/cellstop/watch.go",
+      "old": "\tif !stillStarted(pid, start) {\n\t\treturn os.ErrProcessDone\n\t}\n",
+      "new": ""
+    },
+    {
+      "name": "trust the kept list across a reboot",
+      "file": "internal/cellstop/watch.go",
+      "old": "err != nil || boot != k.Boot {",
+      "new": "err != nil {"
+    }
+  ]
+}

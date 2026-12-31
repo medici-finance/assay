@@ -111,6 +111,7 @@ func dropInheritedCellMarker() {
 	for _, k := range []string{cellstop.EnvCell, cellstop.EnvCellDir, cellstop.EnvCellRole} {
 		_ = os.Unsetenv(k)
 	}
+	markOutlivesDesk()
 }
 
 // reconcilePreflight runs the preflight for a launch and dies on refusal. verb names the
@@ -279,6 +280,7 @@ func (c *Cell) reconcileInventory(roles []string, comms *deskCommsConfig) *recon
 		}
 		return plan
 	}
+	marked, unattributed = c.addKeptStrays(marked, unattributed, eligible, plan.protected)
 	plan.scanned = true
 	// A live member of a dead role child's process group descends from that child, but without a
 	// readable marker its ownership is not proven: it keeps the record alive (refuse, never kill).
@@ -485,7 +487,12 @@ func (c *Cell) reconcileApply(plan *reconcilePlan, roles []string, comms *deskCo
 						return nil, fmt.Errorf("role %s gained a live owner", o.Role)
 					}
 				}
-				marked, _, err := cellstop.Scan(m, c.liveLeaseHolders(), nil)
+				holders, free := c.liveLeaseHolders(), map[string]*reconcileEntry{}
+				for _, o := range orphanRoles {
+					free[o.Role] = nil // its lease was found free just above
+				}
+				marked, _, err := cellstop.Scan(m, holders, nil)
+				marked, _ = c.addKeptStrays(marked, nil, free, holders)
 				return marked, err
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), orphanGrace+15*time.Second)

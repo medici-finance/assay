@@ -13,9 +13,20 @@ func relevantEnvironment(entries []string) map[string]string {
 		}
 		switch key {
 		case "GOCACHE", "GOMODCACHE", "GOPATH", "DESK_SESSION", "DESK_ROOTS", "HOME", "ASSAY_CONFIG_HOME", "PWD",
-			EnvCell, EnvCellDir, EnvCellRole:
+			EnvCell, EnvCellDir, EnvCellRole,
+			EnvScratchID, EnvScratchParent, EnvOutlivesDesk, "TMPDIR", "TMUX", "TMUX_TMPDIR":
 			out[key] = value
 		}
 	}
 	return out
+}
+
+// anyEntry reports whether an environment was readable at all: a withheld one has no entries.
+func anyEntry(entries []string) bool {
+	for _, e := range entries {
+		if strings.Contains(e, "=") {
+			return true
+		}
+	}
+	return false
 }

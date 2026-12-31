@@ -163,7 +163,9 @@ settings require explicit `scratch run` or remain report-only. `scratch run` set
 same temp-root variables as a launch, `CLAUDE_CODE_TMPDIR` included; a root with no
 documented override stays report-only. A nested managed
 task keeps its own lease and receipt; the parent must wait for it before handing
-off its own scratch.
+off its own scratch. When a desk ends, cellctl stops the processes it left behind
+([what a desk leaves running](cellctl-cadence.md#what-a-desk-leaves-running)); what a nested
+task left counts as the desk's once that task's own supervisor is gone.
 
 Git data in scratch is disposable. Verifier tracking clones, snapshot checkouts and
 scratch worktrees are copies of pushed work; a verify or worker pass can be re-run,
@@ -184,7 +186,8 @@ exited 0`), so the next sweep reclaims it rather than waiting out the handoff gr
 This covers interactive sessions, whose output cellctl cannot capture and which
 otherwise stayed `pending` until the grace ran out. A failed session is not
 acknowledged. Set `CELL_SCRATCH_ACK_ON_CLOSE=off` in `cell.env` to keep every
-session's scratch pending until an explicit `ack`.
+session's scratch pending until an explicit `ack`. A session is not acknowledged either
+while a process it started is still running after cellctl tried to stop what it left.
 
 This trades away a safety margin on purpose. With the setting on, the whole task,
 its record included, can go at the next sweep instead of 24h later, so nothing in

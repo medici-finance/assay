@@ -997,6 +997,7 @@ var templateDefaultProof = map[string]string{
 	"CELL_SCRATCH_MAX_BYTES":          "resolved: scratch",
 	"CELL_SCRATCH_SWEEP_INTERVAL":     "resolved: scratch sweep interval",
 	"CELL_SCRATCH_ACK_ON_CLOSE":       "resolved: scratch ack on close",
+	"CELL_STOP_STRAYS":                "resolved: stop strays",
 	"CELL_HARNESS":                    "resolved: harness",
 	"CELL_COCKPIT":                    "resolved: cockpit",
 	"CELLCTL_GENERATED_FILES":         "resolved: generated files",

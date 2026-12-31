@@ -18,12 +18,5 @@ func processEnvironmentRead(pid int) (map[string]string, bool, error) {
 		return nil, false, err
 	}
 	entries := strings.Split(string(b), "\x00")
-	readable := false
-	for _, e := range entries {
-		if strings.Contains(e, "=") {
-			readable = true
-			break
-		}
-	}
-	return relevantEnvironment(entries), readable, nil
+	return relevantEnvironment(entries), anyEntry(entries), nil
 }

@@ -15,6 +15,7 @@ import (
 
 	"github.com/medici-finance/assay/tools/desk/internal/cellcadence"
 	"github.com/medici-finance/assay/tools/desk/internal/cellscratch"
+	"github.com/medici-finance/assay/tools/desk/internal/cellstop"
 )
 
 type scratchLaunch struct {
@@ -25,6 +26,7 @@ type scratchLaunch struct {
 	// reclaims its workspace instead of waiting out the handoff grace. Off with
 	// CELL_SCRATCH_ACK_ON_CLOSE=off.
 	ackOnClose bool
+	strays     *strayWatch
 }
 
 func (c *Cell) beginScratch(role string, env []string) (*scratchLaunch, []string, error) {
@@ -56,6 +58,9 @@ func (c *Cell) beginScratch(role string, env []string) (*scratchLaunch, []string
 	if err != nil {
 		return nil, env, err
 	}
+	if _, err := c.stopStraysOn(); err != nil {
+		return nil, env, err
+	}
 	s, err := cellscratch.Open(filepath.Join(c.Dir, "run", "scratch"))
 	if err != nil {
 		return nil, env, err
@@ -69,7 +74,7 @@ func (c *Cell) beginScratch(role string, env []string) (*scratchLaunch, []string
 		return nil, env, err
 	}
 	cellsRoot, cellName := c.reenter()
-	env = taskTempEnv(env, r.Work())
+	env = envUnset(envUnset(taskTempEnv(env, r.Work()), cellstop.EnvOutlivesDesk), cellstop.EnvScratchParent)
 	for k, v := range map[string]string{"ASSAY_SCRATCH_ID": r.Record.ID, "ASSAY_SCRATCH_ROOT": s.Path, "ASSAY_SCRATCH_CELL": cellName, "CELLS_ROOT": cellsRoot} {
 		env = envSet(env, k, v)
 	}
@@ -86,7 +91,7 @@ func (s *scratchLaunch) finish(result *cellcadence.Result) {
 		// session is not acknowledged; its workspace waits out the handoff grace.
 		err = s.store.Acknowledge(s.run.Record.ID, scratchCloseReceipt(s.run.Record), false)
 	}
-	err = errors.Join(err, s.run.Finish(code, !result.Uncertain && s.tail.Err() == nil))
+	err = errors.Join(err, s.run.Finish(code, !result.Uncertain && !s.strays.holds() && s.tail.Err() == nil))
 	err = errors.Join(err, s.run.Close())
 	err = errors.Join(err, s.store.Close())
 	if err != nil {

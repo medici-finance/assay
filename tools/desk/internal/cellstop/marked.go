@@ -63,6 +63,9 @@ type Marked struct {
 	// listed so that its role's record can never be classed dead while it runs, and it is
 	// never a signal target.
 	Shielded bool
+	// Watched is true when the ownership proof is not the marker but its dead supervisor's own
+	// record of having watched this process, pid and start time, descend from the desk (KeptStrays).
+	Watched bool
 }
 
 // Unattributed is a live process in a dead role child's process group that does not carry a
@@ -259,7 +262,7 @@ func StopMarked(ctx context.Context, m Marker, targets []Marked, grace time.Dura
 		if t.PID <= 1 || t.PID == os.Getpid() || t.Identity == "" || t.Start == "" || !t.Orphan || t.Shielded {
 			return fmt.Errorf("refusing to signal pid %d: not a provable cell orphan", t.PID)
 		}
-		procs = append(procs, process{pid: t.PID, parent: t.Parent, identity: t.Identity, start: t.Start})
+		procs = append(procs, process{pid: t.PID, parent: t.Parent, identity: t.Identity, start: t.Start, watched: t.Watched})
 	}
 	signal := func(p process, sig signalKind) error {
 		if err := stillOrphan(p, reprove); err != nil {
