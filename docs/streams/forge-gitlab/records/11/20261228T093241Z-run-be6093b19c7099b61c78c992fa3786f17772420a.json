@@ -1,0 +1,100 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "forge-gitlab/11",
+  "at": "2026-12-28T09:32:41Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "09b206ccb8ddbac2892b5cd3043d7b43f63c662d",
+  "basis": "recorded",
+  "run": {
+    "tree": "268bbf35f8f4e1e92be902a2b3f05514f7422568",
+    "checks": [
+      {
+        "id": "2",
+        "hash": "6e53a660e5e514f0cda9d460e125e2b774d93127",
+        "result": "fail",
+        "exit": 0,
+        "output": "sha256:8397a75c719de45b8d489588e63bd27d23ff8a7edb0b14334d96d3072d48c143",
+        "sandbox": "none",
+        "base": "fail"
+      },
+      {
+        "id": "4",
+        "hash": "b6e63a1714a34fa94f48cb9079b68802afa370fc",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "sandbox": "none",
+        "base": "fail"
+      },
+      {
+        "id": "5",
+        "hash": "212c48c2d9cb4eacdc2849cf9ec5136fb786523c",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:9e2cde4191f1ffc710416cc4bd744ca25bf430c3060e3101e05f0352f05785e1",
+        "sandbox": "none",
+        "base": "fail"
+      },
+      {
+        "id": "9",
+        "hash": "a3147bf207af188a7d8899c8d2f8de55faa47d8a",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:305c5d267b2e2881a44b661b0f43c7d7107fdd487c25e43a926778f6f6f6b68e",
+        "sandbox": "none",
+        "base": "pass"
+      },
+      {
+        "id": "10",
+        "hash": "86c6c98aafe33a4536074ce5bdfce60d3ea7447b",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:7bb5cd877ecc6795acc66c9176b286c511e132450cd26bec39f1e94ac82f7625",
+        "sandbox": "none",
+        "base": "fail"
+      },
+      {
+        "id": "11",
+        "hash": "7c5ba9a4aae0cac4d93ce73d925fa4ac295fcc81",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:14fb2c639736cfdd245df15c91ce7e6a9d52978d641c609b8d3067cc0db8df61",
+        "sandbox": "none",
+        "base": "fail"
+      },
+      {
+        "id": "13",
+        "hash": "111cc086d30c602021914f718c67651bc1c74579",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:7910ee32d6175b1772cf4ca1ee8cb0d6ee1346081696c94642997fc5368237a7",
+        "sandbox": "none",
+        "base": "fail"
+      },
+      {
+        "id": "F2",
+        "hash": "754311fa206b1ed1585e15faf972b4e86333c3f4",
+        "result": "pass",
+        "answer": {
+          "asked": "6858edfea1fc2bce504721ea3c01df24ad009727",
+          "path": "tools/desk/cmd/desktoken/adopterdocs_test.go",
+          "lines": "67-80",
+          "reason": "In a scratch copy, with every line naming the auditor deleted, the test failed at adopterdocs_test.go:78 with \"auditor - absent from\" docs/adopting-assay.md, and the same for docs/adopting-assay-gitlab.md; each page put back, it passed. Limit: it looks for the word anywhere on the page, so deleting only the auditor table row is not caught (GitLab page stayed green; on the GitHub page only cell-issues was reported)."
+        }
+      }
+    ],
+    "started": "2026-12-28T09:30:42Z",
+    "verdict": "fail",
+    "base_commit": "174fb7cd3ca5e3b1a043c8f457890fefa38c9e40",
+    "tool": "statusgen v1.0.110",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}

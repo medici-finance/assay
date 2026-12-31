@@ -994,7 +994,7 @@ func decide(c fact.Check, e evidence, offline bool, gaps []string, brought bool)
 	if e.Blocked != nil {
 		return unknown(e.Blocked.Kind, e.Blocked.Ref)
 	}
-	if why := shellMissed(e.Outcome); why != "" && (!brought || e.Exit != 127) {
+	if why := ShellMissed(e.Outcome); why != "" && (!brought || e.Exit != 127) {
 		return unknown(BlockEnvironment, why)
 	}
 	if goLostRe.Match(e.both()) { // whatever was expected: a check that wants a failure too
@@ -1010,7 +1010,7 @@ func decide(c fact.Check, e evidence, offline bool, gaps []string, brought bool)
 		lost = gone(c.Run, e)
 	}
 	switch {
-	case result == fact.Pass && (e.hollow || ranNoTests(c.Run, e.Outcome)):
+	case result == fact.Pass && (e.hollow || RanNoTests(c.Run, e.Outcome)):
 		return unknown(BlockDefinition, "a go test found no tests to run, or does not show that it ran any (-v names them)")
 	case result == fact.Fail && len(gaps) > 0 && goResolveRe.Match(e.both()):
 		return unknown(BlockEnvironment, "Go modules could not be downloaded: "+strings.Join(gaps, "; "))

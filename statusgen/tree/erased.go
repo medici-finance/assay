@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"path"
 	"slices"
 	"strings"
@@ -39,7 +40,7 @@ func (t *Tree) Erased(b *Brief) ([]Erased, error) {
 // ErasedBy replaces how Erased reads.
 func (t *Tree) ErasedBy(f func(*Brief) ([]Erased, error)) { t.erased = f }
 
-// version is a file of a brief as a commit left it.
+// version is a file of a brief as a commit left it, or a landing by the merge button.
 type version struct {
 	file string
 	by   *Commit
@@ -49,8 +50,19 @@ type version struct {
 // they are: for a page the name it has today, its directory and name, and its directory and number.
 func (t *Tree) filesOf(lines *lineHistory) map[string][]version {
 	own, out := strings.TrimSuffix(outcomeLog, ".jsonl")+"/", map[string][]version{}
+	with := t.touchers().with
 	for _, c := range t.Git.Commits {
-		for _, f := range c.Files {
+		files := slices.Concat(c.Files, c.Net)
+		if len(c.Parents) > 1 { // it may have dropped a record that came with it
+			for _, x := range with[c] {
+				for _, f := range x.Files {
+					if strings.HasPrefix(f, own) && !slices.Contains(files, f) {
+						files = append(files, f)
+					}
+				}
+			}
+		}
+		for _, f := range files {
 			var keys []string
 			if rest, ok := strings.CutPrefix(f, own); ok {
 				stream, name, _ := strings.Cut(rest, "/")
@@ -144,20 +156,65 @@ func (t *Tree) erasedFrom(ctx context.Context) func(*Brief) ([]Erased, error) {
 			return &o[0], nil
 		}
 
+		with := func(in *Commit) []*Commit { // a merge in an open change stands for itself
+			if all := t.touchers().with[in]; all != nil {
+				return slices.Clone(all)
+			}
+			return []*Commit{in}
+		}
 		last, wrote, text := map[string]*Commit{}, map[[2]string][]*Commit{}, map[[2]string]string{}
+		var merged []version                                               // what no commit wrote shows only of them
+		held, texts := map[version]*object{}, map[string]map[string]bool{} // what they left, and by file each text it ever had
 		for _, v := range files[strings.TrimSuffix(outcomeLog, ".jsonl")+"/"+string(b.ID)] {
+			o, err := read(v)
+			if err != nil {
+				return nil, err
+			}
+			if texts[v.file] == nil {
+				texts[v.file] = map[string]bool{}
+			}
+			if o != nil {
+				texts[v.file][o.hash] = true
+			}
+			if len(v.by.Parents) > 1 {
+				merged, held[v] = append(merged, v), o
+				continue
+			}
 			if last[v.file] == nil {
 				last[v.file] = v.by
 			}
-			if o, err := read(v); err != nil {
-				return nil, err
-			} else if o != nil {
+			if o != nil {
 				k := [2]string{v.file, o.hash}
 				wrote[k], text[k] = append(wrote[k], v.by), string(o.data)
 			}
 		}
+		single := maps.Clone(wrote) // by a commit that is no merge
+		for _, v := range merged {
+			o := held[v]
+			if o != nil && len(texts[v.file]) == 1 && single[[2]string{v.file, o.hash}] != nil {
+				continue // it left the only text that this file ever had, so it took nothing away
+			}
+			var own []*Commit // the merges of that landing that did it themselves
+			for _, w := range t.Works(slices.DeleteFunc(with(v.by), func(c *Commit) bool { return len(c.Parents) < 2 })) {
+				if w.Touches(func(f string) bool { return f == v.file }) {
+					own = append(own, w.Commit)
+				}
+			}
+			if o != nil {
+				if k := [2]string{v.file, o.hash}; single[k] == nil { // each merge that wrote it; of both sides together nobody is the writer
+					wrote[k], text[k] = append(wrote[k], own...), string(o.data)
+				}
+			}
+			if by := last[v.file]; own != nil && (by == nil || age[own[0]] < age[by]) {
+				last[v.file] = own[0]
+			}
+		}
 		for k, by := range wrote {
-			record(text[k], Erased{Wrote: by, Gone: []*Commit{last[k[0]]}})
+			x := Erased{Wrote: by}
+			if took := last[k[0]]; took != nil {
+				x.Gone = []*Commit{took}
+			}
+			record(text[k], x)
 		}
 
 		var pages []version

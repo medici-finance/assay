@@ -51,7 +51,7 @@ type Tree struct {
 	pageAt   func(b *Brief, commit string) (string, error)
 	wasHere  func(b *Brief, landing string) (string, error)
 	since    func(b *Brief, landing *Commit) (Since, error)
-	remade   func(merge string, files bool) (sides, own []string, err error)
+	remade   func(merge string) (sides, own []string, err error)
 	works    *memo[*Commit, Work]
 	fieldsAt func(b *Brief, commit string) (map[string]any, error)
 	touching *memo[*Commit, touching] // by the newest one
@@ -316,7 +316,8 @@ type Commit struct {
 	Briefs        []fact.ID
 	Title         fact.ID // the brief that its title starts with; of a merge, the title of its pull request
 	Trailers      map[string][]string
-	Files         []string  // every path it changes; none for a merge
+	Files         []string  // every path it changes; none for a merge, see Tree.Landing and Tree.Works
+	Net           []string  // of a merge into the default branch, every path that differs from before it; nil: not read
 	Wrote         []Written // the records among them that it adds or changes
 	Gone          []Written // and those that it takes away
 	PR            int

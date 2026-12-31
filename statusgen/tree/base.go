@@ -110,6 +110,7 @@ func (l *loader) loadBase(ctx context.Context, ref string) error {
 			b.Reg.Aliases[a] = h
 		}
 	}
+	t.Git.nets(ctx, t.Root, mb.Hash)
 	b.Git = t.Git.at(mb.Hash)
 	b.touch()
 	bl.asAsked(ctx, t.Root)
