@@ -180,6 +180,12 @@
       "file": "cmd/deskpost/attempt.go",
       "old": "\tif a.outbound == nil {\n",
       "new": "\tif true {\n"
+    },
+    {
+      "name": "hand out the nil client of a failed login as a backend (a run that queued reads through it and crashes, or never logs in again — reddens TestQueuedRunLogsInAgainAfterAFailedLogin and TestFailedLoginLeavesNoBackend)",
+      "file": "cmd/deskpost/forgeclient.go",
+      "old": "(b B, err error) (postBackend, error) {\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\treturn b, nil\n",
+      "new": "(b B, err error) (postBackend, error) {\n\treturn b, err\n"
     }
   ]
 }

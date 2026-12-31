@@ -6188,7 +6188,8 @@ What preparation found is used under the lock only if nobody was in the way. A r
 lock busy, or finds a new ledger row for its change, reads everything again under the lock and
 decides again (`attempt.refresh`), so a head that moved meanwhile gets a fresh decision
 (`TestQueuedReadyDecidesOnWhatIsThereNow`), and so does a refusal: the approval that was missing
-may be what the run ahead posted (`TestQueuedRefusalIsDecidedAgain`).
+may be what the run ahead posted (`TestQueuedRefusalIsDecidedAgain`). A login that failed before the
+wait is tried again as well (`TestQueuedRunLogsInAgainAfterAFailedLogin`).
 
 **The last reads start when every other read has answered.** Reads side by side are not all as old
 as each other, so what a run decides on last is never in the same batch as the rest, whether it

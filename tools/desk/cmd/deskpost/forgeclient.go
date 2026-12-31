@@ -130,9 +130,20 @@ var forgeForReviewer = func(repo deskkit.ForgeRepo) (deskkit.Forge, error) {
 func newPostBackend(owner, name string) (postBackend, error) {
 	res, err := deskkit.ForgeKindFor(deskkit.ForgeRepo{Owner: owner, Name: name})
 	if err == nil && res.Kind != deskkit.ForgeGitHub {
-		return newForgeBackend(owner, name, string(res.Kind))
+		return asPostBackend(newForgeBackend(owner, name, string(res.Kind)))
 	}
-	return newGHClient(owner, name)
+	return asPostBackend(newGHClient(owner, name))
+}
+
+// asPostBackend turns a constructor's result into the interface the verb bodies hold. A failed
+// constructor returns a nil pointer, and a nil pointer stored in an interface is not nil: a caller
+// that asks "is there a backend?" would hear yes and read through it. So a failure becomes a plain
+// nil here, the one place a concrete backend turns into a postBackend.
+func asPostBackend[B postBackend](b B, err error) (postBackend, error) {
+	if err != nil {
+		return nil, err
+	}
+	return b, nil
 }
 
 // forgeBackend adapts the typed deskkit.Forge to the postBackend surface the verb bodies drive.
@@ -254,7 +265,9 @@ func (b *forgeBackend) listReviews(pr int) ([]reviewInfo, error) {
 // fork builds a second backend: a typed Forge value caches its client and what it looked up in
 // plain maps, so two reads must not share one. Building it reads the custody file and makes no
 // request.
-func (b *forgeBackend) fork() (postBackend, error) { return newForgeBackend(b.owner, b.name, b.kind) }
+func (b *forgeBackend) fork() (postBackend, error) {
+	return asPostBackend(newForgeBackend(b.owner, b.name, b.kind))
+}
 
 func (b *forgeBackend) listLabelEvents(pr int) ([]deskkit.LabelEvent, error) {
 	return b.fg.ListLabelEvents(b.repo, pr)
