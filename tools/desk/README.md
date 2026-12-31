@@ -1718,8 +1718,11 @@ unchanged `main` answers 304 and is not charged.
 
 Every GitHub backend a desk command resolves sends its reads through
 `internal/forgereads`. It is a cache of single answers under
-`<state dir>/deskboard-cache/http/` (the user's alone, bodies up to 4 MiB, pruned after 7 days
-without use), not a copy of the forge. The GitLab backend, the CI workflow-token transport,
+`<state dir>/deskboard-cache/http/`, not a copy of the forge. Every command that reads GitHub
+through it, and not `deskboard` alone as before, so keeps private answers (issue and change text,
+file lists) on disk: files and directories are the user's alone, a body is at most 4 MiB, and
+what was not used for 7 days is removed, for every repository, by the next command that reads
+GitHub (looked at every 6 hours). The GitLab backend, the CI workflow-token transport,
 token mints and the account and visibility checks do not use it. The clients that deskpost and
 `deskinbox merge` build themselves only tell it about their writes.
 
@@ -1731,16 +1734,19 @@ token mints and the account and visibility checks do not use it. The clients tha
 - **Joining.** A read-only command (`sharedReadCommands`: `deskboard`, `deskread`, `issueboard`,
   `deskmonitor`, `deskinbox` except `merge`, and `plan` of the loops) may take an answer another
   process of this host fetched, GraphQL included, when the fetch started after the command itself
-  did, after the last write from this host to that repository, and not before an answer the
-  command already holds that it is read against. So no answer is older than the command. A second
-  read of the same thing in one run always goes to the forge. This does not depend on validators
-  and works across a token's replacement.
+  did, after the last write from this host to that repository, and after the end of every answer the
+  command already holds that it is read against. So no answer is older than the command. **A result
+  a command shows, an approval or a green check included, can therefore be one that another
+  command's read confirmed, if that read began after the command itself did**; it is not always the
+  command's own request that confirmed it. A second read of the same thing in one run always goes to
+  the forge. This does not depend on validators and works across a token's replacement.
 - **Who shares.** Answers are kept per App, installation and granted permissions. Two that differ
   in any never see each other's; a token whose grant is not recorded beside it shares with nobody.
 - **Commands that write** never take another process's answer: each read asks the forge.
 - **Failures.** A rate limit (at most 30 seconds, never past its reset) or an outage (2 seconds)
   met by one process is given, as that failure, to the others waiting for the same thing.
-- **Waiting** ends at half the time the request has left; the command then reads for itself.
+- **Waiting** ends at half the time the request has left, 15 seconds at most. The command then reads
+  for itself, and does not wait again in that run.
 - A missing, damaged or half-written file is a miss.
 
 ## deskboard read cost — the per-PR skip and the refuse-floor (#2421)
