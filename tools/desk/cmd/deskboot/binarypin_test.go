@@ -586,9 +586,9 @@ func TestBinaryPinWarnDirection(t *testing.T) {
 		want      []string // empty: nothing is printed
 		not       []string
 	}{
-		{"ahead", "v1.0.43", []string{"ahead of this repo's pin v1.0.42", "--to v1.0.43 --fetch"}, []string{"install the pinned release", "lag the pin"}},
-		{"ahead by number", "v1.0.100", []string{"ahead of this repo's pin v1.0.42", "--to v1.0.100 --fetch"}, []string{"install the pinned release", "lag the pin"}},
-		{"ahead with a prefix", "desk-tools/v1.0.43", []string{"ahead of this repo's pin v1.0.42", "--to v1.0.43 --fetch"}, []string{"install the pinned release", "desk-tools/v"}},
+		{"ahead", "v1.0.43", []string{"ahead of this repo's pin v1.0.42", "re-pin this repo to v1.0.43 (upgrade-assay "}, []string{"install the pinned release", "lag the pin"}},
+		{"ahead by number", "v1.0.100", []string{"ahead of this repo's pin v1.0.42", "re-pin this repo to v1.0.100 (upgrade-assay "}, []string{"install the pinned release", "lag the pin"}},
+		{"ahead with a prefix", "desk-tools/v1.0.43", []string{"ahead of this repo's pin v1.0.42", "re-pin this repo to v1.0.43 (upgrade-assay "}, []string{"install the pinned release", "desk-tools/v"}},
 		{"behind", "v1.0.41", []string{"the installed deskboot is v1.0.41 but the pin is v1.0.42", "lag the pin; install the pinned release"}, []string{"ahead of", "upgrade-assay"}},
 		{"at the pin", pinNow, nil, nil},
 		{"unstamped", "", nil, nil},
@@ -621,7 +621,7 @@ func TestBinaryPinWarnDirection(t *testing.T) {
 			}
 			want := append([]string{"deskboot: WARN binary-pin: "}, c.want...)
 			if strings.HasPrefix(c.name, "ahead") {
-				want = append(want, "upgrade-assay --root "+f.root+" --to ")
+				want = append(want, "upgrade-assay --root "+f.root+" --to-installed --fetch)")
 			}
 			for _, w := range want {
 				if !strings.Contains(stderr, w) {

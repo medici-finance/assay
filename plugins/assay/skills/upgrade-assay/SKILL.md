@@ -28,11 +28,13 @@ migration runner's job, and you
 migration runner (`deskmigrate`) into the flow below. Opening a second version resolver would
 re-create exactly the drift the pinned-distribution model exists to remove.
 
-## The two verbs — and only two
+## The moves this verb makes
 
 1. **Move to latest stable** — the highest published **bare `vX.Y.Z`** umbrella release. Invoke
    `upgrade-assay --root <repo>` with no `--to`.
 2. **Move to a named umbrella version** — `upgrade-assay --root <repo> --to vX.Y.Z`.
+3. **Catch up to the installed release** — `upgrade-assay --root <repo> --to-installed --fetch`, for
+   a repo whose pins lag the desk tools it already runs. See "Catch-up" below.
 
 "Latest stable" is the highest **umbrella** release, never the highest per-artifact tag. A
 per-artifact version is not a resolvable target: an adopter naming `statusgen/v0.7.0` is asking the
@@ -85,6 +87,32 @@ Same-version requests still check the bundle. Legacy releases without an asset o
 digest refuse; never substitute a floating source tree. See the harness reference
 for the authoritative install and ownership contract.
 
+## Catch-up — re-pin to the release that is already installed
+
+Use this when the desks already run a release newer than the repo pins, which `deskboot` reports as
+the installed release being ahead of the pin. The target is the running binary's own release tag, so
+nobody names a version or types a digest. Run it from the repo's own branch:
+
+1. **Preview.** `upgrade-assay --root . --to-installed --fetch --dry-run` shows the pin lines and
+   the plugin ref that would change, and writes nothing.
+2. **Apply.** `upgrade-assay --root . --to-installed --fetch --receipt <file>`. It writes two files:
+   `.assay-versions`, and the release tag at `extraKnownMarketplaces.assay.source.ref` in
+   `.claude/settings.json` when the repo pins one. It then runs the pin check. If that is not clean,
+   it restores both files and exits 5. Keep `<file>` outside the repo: it is the PR body, not a
+   third file to commit.
+3. **Land it.** Commit the two files. Open one draft PR with `deskpr create`, with the receipt as
+   the body and an `Issue: #<N>` trailer. The merge stays human.
+
+The digests come only from the default release home's attested `checksums.txt`, so `--fetch` is
+required and `--release-home` is refused. A local `releases/<tag>.yaml` or
+`releases/<tag>.checksums.txt` for the target that disagrees with the attested file is refused with
+exit 5; it never wins.
+
+**A span with a migration is not a catch-up.** The run exits 12, names each migration and writes
+nothing, because a migration edits files outside those two. Use the ordinary
+`upgrade-assay --root . --to <tag> --fetch`. Its PR carries the migration's edits and gets an
+ordinary review.
+
 ## The three marker states are your spine
 
 Before you can move anyone, you ask the marker (`deskversion`, driven inside `upgrade-assay`) one
@@ -111,8 +139,9 @@ applied. Run it, read it back to them, and apply only on their explicit confirma
    re-pins `.assay-versions` to the target umbrella and its artifact tags, and runs the migrations
    for real.
 4. **Re-resolve the marketplace.** Apply prints the `/plugin marketplace add …@<version>` and
-   `/plugin update` commands. **You** run those — the tool never re-points the marketplace or
-   touches the platform install cache for you.
+   `/plugin update` commands. **You** run those. `--to-installed` edits the marketplace ref
+   committed in `.claude/settings.json`; no mode touches the installed plugin or the platform
+   install cache.
 5. **Land the re-pin.** This verb rewrites the working tree and deliberately never pushes or opens
    a PR, so landing the diff is yours. A re-pin delivers no brief, so its PR body carries the
    `Issue: #<N>` link trailer — file a short tracking issue for the bump and name it — not a
@@ -131,7 +160,8 @@ process result alone:
 | 7 | **not a bare umbrella version** | a `<component>/`-prefixed per-artifact tag, or a malformed version — "this verb moves the whole umbrella; name a bare umbrella version, e.g. `v0.13.0`" |
 | 8 | **no such published release** | a bare `vX.Y.Z` that names no published umbrella — no manifest, no materialised `checksums.txt`, and none at the release home (or no `--fetch`, in which case the refusal names the flag); the refusal names where it looked. Unsupported / could-not-resolve, **never a nearest-match guess** |
 | 9 | **artifacts unavailable** | the target resolves but its artifacts can no longer be fetched (a release pruned from the cache), or its `checksums.txt` lists no `<artifact>-linux-amd64` asset for a bare pin line the pin file carries — the refusal names the missing asset, and nothing is migrated or re-pinned |
-| 11 | **fetched checksums not attested** | under `--fetch`, a `checksums.txt` whose attestation bundle is missing, unreachable, oversized or does not verify, or that is not bound to the requested tag. The refusal names the URL, the release, whether it is the one pinned now or the target, and the failed check; nothing is written. When the evidence for a pinned release older than v1.0.62 could not be fetched, it gives the way through: save that release's `checksums.txt` as `releases/<tag>.checksums.txt` and run again; that file is **not verified**. When what was fetched failed the check, or the pinned release is v1.0.62 or later, it warns against saving the file by hand |
+| 11 | **fetched checksums not attested** | under `--fetch`, a `checksums.txt` whose attestation bundle is missing, unreachable, oversized or does not verify, or that is not bound to the requested tag. The refusal names the URL, the release, whether it is the one pinned now or the target, and the failed check; nothing is written. When the evidence for a pinned release older than v1.0.62 could not be fetched, it gives the way through: save that release's `checksums.txt` as `releases/<tag>.checksums.txt` and run again; that file is **not verified**. When what was fetched failed the check, or the pinned release is v1.0.62 or later, it warns against saving the file by hand. `--to-installed` with a `--release-home` other than the default is also exit 11, before any fetch |
+| 12 | **no release to catch up to** | `--to-installed` only, before any fetch. The running build is unstamped (`dev`), a hotfix or not a release: install a release first. Or the install is behind the pin: install the pinned release, since this mode never re-pins down. Or the span carries a migration: the refusal names each one and the ordinary `--to` command to run instead |
 
 The `refus`-al wording never contains "assuming", "nearest", or "latest" on the undetermined and
 unknown-target paths — those words are how a guess sneaks in.
@@ -182,9 +212,9 @@ pointer.
 
 ## Ground rules
 
-- NEVER `git push`, trigger a workflow, cut a tag, or run mutating infra. Re-pointing the
-  marketplace is the adopter's own `/plugin` step; you print it, you do not run it.
-- The write surface is the adopter's own repo under `--root` (`.assay-versions`, Cursor managed files/bounded bindings when selected, and the files the
-  migrations touch) — nothing above it, and never the platform install cache.
+- NEVER `git push`, trigger a workflow, cut a tag, or run mutating infra. Moving the installed
+  plugin is the adopter's own `/plugin` step; you print it, you do not run it.
+- The write surface is the adopter's own repo under `--root` (`.assay-versions`, Cursor managed files/bounded bindings when selected, the files the
+  migrations touch, and under `--to-installed` only the plugin ref in `.claude/settings.json`) — nothing above it, and never the platform install cache.
 - Stop at `implemented`; you do not set verified/done.
 - If anything is unclear or contradicts repo state, report it and stop — do not guess.

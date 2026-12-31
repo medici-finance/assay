@@ -1,0 +1,2 @@
+### Added
+- `upgrade-assay --to-installed --fetch` re-pins a repo to the release its desk tools already run. It writes `.assay-versions` and the plugin ref in `.claude/settings.json` from the attested `checksums.txt` only, checks the result, and restores both files if the check fails. `--receipt <file>` writes a record for the PR body. It refuses with the new exit 12 when there is no release to catch up to, or when the span carries a migration. `deskboot` now names this command when the installed release is ahead of the pin.

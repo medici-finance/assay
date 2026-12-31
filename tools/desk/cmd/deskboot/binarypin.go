@@ -329,11 +329,12 @@ func binaryPinWarnLag(pin, root string) {
 	order, ok := deskkit.CompareReleaseTags(own, pin)
 	switch {
 	case ok && order > 0:
-		// upgrade-assay --to takes only the bare tag, so a `<artifact>/` prefix is dropped.
+		// The remedy re-pins to the installed release, whose bare tag is what the pin file
+		// will read, so a `<artifact>/` prefix is dropped from the line.
 		bare := own[strings.LastIndex(own, "/")+1:]
 		fmt.Fprintf(os.Stderr, "deskboot: WARN %s: the installed desk tools are %s, ahead of this repo's pin %s — the pin is behind the install; "+
-			"re-pin this repo to %s (upgrade-assay --root %s --to %s --fetch), never reinstall the older release\n",
-			stepBinaryPin, bare, pin, bare, deskkit.ShellQuote(root), bare)
+			"re-pin this repo to %s (upgrade-assay --root %s --to-installed --fetch), never reinstall the older release\n",
+			stepBinaryPin, bare, pin, bare, deskkit.ShellQuote(root))
 	case ok && order < 0:
 		fmt.Fprintf(os.Stderr, "deskboot: WARN %s: the installed deskboot is %s but the pin is %s — the installed desk tools lag the pin; install the pinned release\n",
 			stepBinaryPin, own, pin)
