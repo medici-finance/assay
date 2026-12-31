@@ -31,7 +31,6 @@ package main
 import (
 	"fmt"
 	"github.com/medici-finance/assay/statusgen/readercaps"
-	capstree "github.com/medici-finance/assay/statusgen/readercaps/tree"
 	"github.com/medici-finance/assay/statusgen/verifyqueue"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
@@ -91,7 +90,7 @@ func resolveRootsOnce() (rootSet, error) {
 	}
 	// The local-CWD startup gate is not evidence about a configured sibling.
 	// Check the actual resolved population before any reader process is started.
-	if result := capstree.Check(paths, deskkit.ReaderCapabilities(deskkit.EffectiveToolVersion(version), "deskboard")); result.State != readercaps.Supported {
+	if result := deskkit.CheckBriefRequirements(paths, deskkit.ReaderCapabilities(deskkit.EffectiveToolVersion(version), "deskboard")); result.State != readercaps.Supported {
 		if result.State == readercaps.Unsupported {
 			return rootSet{}, deskkit.Refused(result.Reason)
 		}

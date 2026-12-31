@@ -26,9 +26,17 @@ func recordParts(parts []string) bool {
 // Check reads requirements on stream indices and brief records, including the
 // archive. Missing stream directories are legitimate legacy roots; an unreadable
 // directory/file is unknown, never evidence that it declares no requirement.
-func Check(roots []string, reader readercaps.Advertisement) (result readercaps.Result) {
+func Check(roots []string, reader readercaps.Advertisement) readercaps.Result {
+	return CheckWithMemo(roots, reader, nil)
+}
+
+// CheckWithMemo is Check with the frontmatter blocks an earlier run already proved to declare
+// no requirement (memo.go). Every file is still found and opened on every call; only the YAML
+// parse of a block whose exact bytes were proved before is skipped. A nil memo is Check.
+func CheckWithMemo(roots []string, reader readercaps.Advertisement, memo Memo) (result readercaps.Result) {
 	defer func() { result.Reason = readercaps.Diagnostic(result.Reason) }()
 	skipIndex := map[string]bool{}
+	prove := prover{memo: memo}
 	registerNames := briefdoc.ReservedRegisterNames()
 	for _, root := range roots {
 		for _, base := range []string{"streams", "archive"} {
@@ -66,12 +74,17 @@ func Check(roots []string, reader readercaps.Advertisement) (result readercaps.R
 						}
 						readme := filepath.Join(path, "README.md")
 						if info, err := os.Lstat(readme); err == nil && info.Mode().IsRegular() {
+							if prove.knownStream(readme) {
+								return nil
+							}
 							raw, err := os.ReadFile(readme)
 							if err != nil {
 								return err
 							}
 							if briefdoc.IsRegisterIndex(raw) {
 								skipIndex[readme] = true
+							} else {
+								prove.learnStream(raw)
 							}
 						}
 					}
@@ -83,11 +96,17 @@ func Check(roots []string, reader readercaps.Advertisement) (result readercaps.R
 				if !recordParts(parts) || skipIndex[path] {
 					return nil
 				}
+				if prove.knownLegacy(path) {
+					return nil
+				}
 				raw, err := os.ReadFile(path)
 				if err != nil {
 					return err
 				}
-				result = record.Check(raw, reader)
+				var declared bool
+				if result, declared = record.CheckDeclared(raw, reader); result.State == readercaps.Supported && !declared {
+					prove.learnLegacy(raw)
+				}
 				if result.State != readercaps.Supported {
 					result.Reason = path + ": " + result.Reason
 					return fs.SkipAll

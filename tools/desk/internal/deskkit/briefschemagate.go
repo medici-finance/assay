@@ -26,7 +26,6 @@ import (
 
 	"github.com/medici-finance/assay/statusgen/briefdoc"
 	"github.com/medici-finance/assay/statusgen/readercaps"
-	capstree "github.com/medici-finance/assay/statusgen/readercaps/tree"
 )
 
 // briefSchemaV2 is the schema value that trips the gate.
@@ -77,7 +76,7 @@ func treeHasBriefV2(root string) bool {
 // a brief-v2 tree, it writes the upgrade message to stderr and returns
 // ExitUnverifiable (6). Otherwise it returns 0 (proceed).
 func RefuseIfTreeV2BelowV1(roots []string, version, tool string, stderr io.Writer) int {
-	if result := capstree.Check(roots, ReaderCapabilities(version, tool)); result.State != readercaps.Supported {
+	if result := CheckBriefRequirements(roots, ReaderCapabilities(version, tool)); result.State != readercaps.Supported {
 		fmt.Fprintf(stderr, "%s: reader capabilities: %s\n", tool, result.Reason)
 		if result.State == readercaps.Unsupported {
 			return ExitRefused
