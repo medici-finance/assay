@@ -25,9 +25,12 @@ var otherConfigKeys = []string{"branch.", "remote.", "url.", "http.", "credentia
 
 // patchEnv are the variables that can.
 var patchEnv = []string{
-	"GIT_ATTR_SOURCE", "GIT_ATTR_NOSYSTEM", "GIT_ATTR_SYSTEM", "GIT_ATTR_GLOBAL", "GIT_DIFF_OPTS",
-	"GIT_NO_REPLACE_OBJECTS", "GIT_REPLACE_REF_BASE", "GIT_GRAFT_FILE", "GIT_SHALLOW_FILE",
+	"GIT_ATTR_NOSYSTEM", "GIT_ATTR_SYSTEM", "GIT_ATTR_GLOBAL", "GIT_DIFF_OPTS", "GIT_NO_REPLACE_OBJECTS",
 }
+
+// elsewhereEnv are those that only name what shapes it: a tree, refs or a file, which can change
+// under the same name. The setting attr.tree is one more.
+var elsewhereEnv = []string{"GIT_ATTR_SOURCE", "GIT_REPLACE_REF_BASE", "GIT_GRAFT_FILE", "GIT_SHALLOW_FILE"}
 
 // sweepNow is the clock behind the store's week.
 var sweepNow = time.Now
@@ -35,6 +38,11 @@ var sweepNow = time.Now
 // patchIdentity lists everything that shapes a diff in the checkout at dir. An error means it
 // cannot be told in full, and then nothing may be kept.
 func patchIdentity(sc *sweepCtx, dir string) ([]string, error) {
+	for _, name := range elsewhereEnv {
+		if os.Getenv(name) != "" {
+			return nil, errors.New(name + " names what a diff also depends on")
+		}
+	}
 	git, err := exec.LookPath("git")
 	if err != nil {
 		return nil, err
@@ -68,6 +76,9 @@ func patchIdentity(sc *sweepCtx, dir string) ([]string, error) {
 		}
 		if v, ok := strings.CutPrefix(kv, "diff.submodule\n"); ok && v != "short" {
 			return nil, errors.New("a diff shows what the submodules' own checkouts hold")
+		}
+		if strings.HasPrefix(kv, "attr.tree\n") {
+			return nil, errors.New("attr.tree names a tree that a diff also depends on")
 		}
 	}
 

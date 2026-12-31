@@ -3382,7 +3382,9 @@ inventory and lists every observable change.
      gitattributes in force or `.gitmodules` change, and in any case after a week. Settings
      that no diff depends on (`branch.`, `remote.`, `url.`, `http.`, `credential.`, `user.`,
      `author.`, `committer.`, `assay.`) do not count. Nothing is kept with `diff.submodule`
-     set to other than `short`.
+     set to other than `short`, nor while `attr.tree`, `GIT_ATTR_SOURCE`,
+     `GIT_REPLACE_REF_BASE`, `GIT_GRAFT_FILE` or `GIT_SHALLOW_FILE` is set: those name
+     something that can change under the same name.
      Never collected: `main`/`master`, any branch checked out in any registered worktree,
      any branch with a merge commit ahead of the mainline (a patch-id proof cannot see
      merge-introduced content), any branch with unique patches, and any branch whose proof

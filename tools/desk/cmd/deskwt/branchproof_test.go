@@ -364,6 +364,64 @@ func TestBranchGCStoreIdentity(t *testing.T) {
 	if got := openPatchStore(sc, work).path; got != "" {
 		t.Errorf("with diff.submodule=log the store is at %q, want none", got)
 	}
+	mustGit(t, work, "config", "--unset", "diff.submodule")
+	// These name what git also reads; it can change under the same name.
+	mustGit(t, work, "config", "attr.tree", "main")
+	if got := openPatchStore(sc, work).path; got != "" {
+		t.Errorf("with attr.tree set the store is at %q, want none", got)
+	}
+	mustGit(t, work, "config", "--unset", "attr.tree")
+	for _, name := range elsewhereEnv {
+		t.Setenv(name, "x")
+		if got := openPatchStore(sc, work).path; got != "" {
+			t.Errorf("with %s set the store is at %q, want none", name, got)
+		}
+		_ = os.Unsetenv(name)
+	}
+	if got := openPatchStore(sc, work).path; got != path {
+		t.Errorf("with all of them unset the store is at %q, want %q", got, path)
+	}
+}
+
+// TestBranchGCAttributesOfANamedTree: git can take its attributes from a tree named in a setting.
+// A branch held under what that tree said is collected once its change has landed and the tree has
+// moved on, as it is by a sweep that kept nothing.
+func TestBranchGCAttributesOfANamedTree(t *testing.T) {
+	for name, use := range map[string]func(t *testing.T, work string){
+		"attr.tree":       func(t *testing.T, work string) { mustGit(t, work, "config", "attr.tree", "refs/attrs") },
+		"GIT_ATTR_SOURCE": func(t *testing.T, _ string) { t.Setenv("GIT_ATTR_SOURCE", "refs/attrs") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			work := newRepo(t)
+			withEnv(t, work)
+			t.Setenv("XDG_CACHE_HOME", t.TempDir())
+			mustGit(t, work, "checkout", "-q", "-b", "plain")
+			mustGit(t, work, "commit", "--allow-empty", "-m", "no attributes")
+			mustGit(t, work, "checkout", "-q", "-b", "marked")
+			writeFile(t, filepath.Join(work, ".gitattributes"), "*.txt -diff\n")
+			mustGit(t, work, "add", ".gitattributes")
+			mustGit(t, work, "commit", "-m", "attributes")
+			mustGit(t, work, "update-ref", "refs/attrs", "marked")
+			mustGit(t, work, "checkout", "-q", "-b", "topic", "main")
+			writeFile(t, filepath.Join(work, "z.txt"), "one\ntwo\n")
+			mustGit(t, work, "add", "z.txt")
+			mustGit(t, work, "commit", "-m", "topic")
+			mustGit(t, work, "checkout", "-q", "main")
+			use(t, work)
+			if got := mustGit(t, work, "check-attr", "diff", "z.txt"); !strings.HasSuffix(got, ": unset") {
+				t.Skipf("this git takes no attributes from there: %s", got)
+			}
+			gcPlan(t, work, true)
+			mustGit(t, work, "update-ref", "refs/attrs", "plain")
+			landOnMain(t, work, "z.txt", "one\ntwo\n")
+			res := gcPlan(t, work, true)
+			for _, v := range res.plan {
+				if v.name == "topic" && !v.collect {
+					t.Errorf("topic is still held: %s", v.reason)
+				}
+			}
+		})
+	}
 }
 
 // TestBranchGCOddSweepLeavesNothingBehind: a sweep whose diffs are coloured proves nothing. The

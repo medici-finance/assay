@@ -80,6 +80,18 @@
       "new": "false && ok && v != \"short\" {"
     },
     {
+      "name": "an answer is kept although attr.tree names a tree that can move",
+      "file": "cmd/deskwt/patchidentity.go",
+      "old": "\t\tif strings.HasPrefix(kv, \"attr.tree\\n\") {",
+      "new": "\t\tif false && strings.HasPrefix(kv, \"attr.tree\\n\") {"
+    },
+    {
+      "name": "an answer is kept although a variable names what can change",
+      "file": "cmd/deskwt/patchidentity.go",
+      "old": "\t\tif os.Getenv(name) != \"\" {",
+      "new": "\t\tif false && os.Getenv(name) != \"\" {"
+    },
+    {
       "name": "HEAD moves unseen under a replacement",
       "file": "cmd/deskwt/patchidentity.go",
       "old": "\t\tid = append(id, head)\n",
