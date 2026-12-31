@@ -15,7 +15,7 @@ in both controllers. Only references to secrets go in this file. Fleet-wide sett
 cell: payments
 repos:
   - name: example-org/app
-    merge: auto              # the most that is ever allowed here; the default is approve
+    merge: auto              # upper bound only, defaults to approve
     data_class: real
     codex_public_repo: false
   - name: example-org/infrastructure
@@ -29,14 +29,17 @@ repos:
 * **Only the operator grants access.** The fleet may warn about a difference from `topology.yaml`. It never uses that file to decide about writes.
 * **A repository that is not in the file is never written to,** also if the Apps are installed there.
 * **`FLEET_REPO` alone keeps its current behaviour.** Its single repository inherits the existing `merge_mode` and the operator's recorded answer.
-  With a file, omitted merge settings mean `approve`. The board can make a rule stricter. Automatic merging requires the fleet and the repository
-  to allow it and the job to meet every low-risk condition.
+  With a file, omitted merge settings mean `approve`. A new repository starts in `approve` even with `merge: auto` in the file.
+  The installer or board asks the operator for that repository and records each answer as an event, with the operator in `merge_by`
+  and the time in `merge_at`. Automatic merging requires the operator's answer, the file and the fleet to allow it and the job to meet
+  every low-risk condition.
 
 ## What changes inside
 
 Today `jobs` is unique on `(repo, key)`, but the database has just one `control` row. Dispatch, the merge train, forge writes, claims,
 required checks and board queries still take jobs across that whole database. Each of those queries must select the configured repository
-before it takes work. A job number alone never selects the forge client.
+before it takes work. Lookups by job number must also use the job's repository to select its settings and forge client.
+That includes the worker instructions, publication, landing and repairs. Intake reads the settings of the repository it is scanning.
 
 | Today, once | Then |
 |---|---|
@@ -55,8 +58,11 @@ restricted to one project for each role and repository on GitLab, and the same r
   A repository takes no jobs until its mirror is ready. Give each repository a deadline for reads and its own pause on a rate limit.
   Keep the shared write cap and `FORGE_PARALLEL` limit. A limit imposed on a shared installation still affects all its users.
 * **Turns.** Work closest to landing goes first, as now. Among equals the repositories take turns, so that a long list in one does not starve another.
-* **Dependencies across repositories.** Only the operator's submission may refer to `owner/name:stream/NN`. Hold a job if the named repository
-  is absent. A plain brief key means the job's own repository. Keep cross-repository names out of published briefs.
+* **Dependencies across repositories.** Use `<repo-alias>:<stream>/<NN>` as in the [brief template](../docs/brief-template.md)
+  and [dependency graph design](../docs/dependency-graph-design.md), section 3.3. The operator maps aliases to repositories
+  in the fleet configuration. The graph's files grant no access. Hold the job if the alias is unknown or the repository is absent.
+  A plain brief key means the job's own repository. Only the operator's submission may add a dependency on a private repository.
+  Keep its identity out of published briefs.
 * **The board** names the repository of each job and can filter by repository. Job numbers stay unique across the fleet.
 
 ## What has to hold
@@ -65,14 +71,17 @@ restricted to one project for each role and repository on GitLab, and the same r
 2. **Keep each repository's work in that repository.** No branch, pull request, claim or prompt includes another repository's name, title,
    output or reason. A waiting job says only that it waits. Recheck visibility before assigning a login. Treat unknown visibility as public.
    As [DESIGN.md](DESIGN.md) explains, code in a build or review can affect its login. Partition the pool by repository so a login used
-   for one repository never goes to another.
+   for one repository never goes to another. With `MODEL_LOGIN=subscription` the worker has a single login, so refuse a second repository.
 3. **One stop covers the fleet.** The board and command name the fleet. The 15-second bound covers all its workers together.
-4. **One fleet owns a repository.** Before admitting a repository, acquire an exclusive registration keyed by forge and canonical repository ID
-   in a registry shared by all participating fleets, including other clusters. Refuse an unknown or conflicting owner. Use the same stable
-   fleet identity for both replicas. Keep the registration until removal finishes. Per-brief claims can be switched off and cannot prove ownership.
+4. **Check ownership before admission.** Reject duplicate entries for the same forge and canonical repository ID within this fleet.
+   In step 2 the operator confirms that no other fleet serves the repository, including single-repository installations using `FLEET_REPO`
+   on other clusters. Record who confirmed it and when. The fleet cannot enforce exclusivity across cells. Section 5 of
+   [adopting Assay](../docs/adopting-assay.md) relies on an audit of the cells' files to report collisions after the fact.
+   If a collision is reported, the operators stop the affected fleets and resolve ownership before resuming.
+   Per-brief claims can be switched off and cannot prove ownership.
 5. **Remove a repository under a stop.** Drain writes already in flight, end attempts, hold jobs and suspend pending effects. Both controllers
    must acknowledge the new configuration before the fleet resumes. Fence an old configuration at leadership and before writes. Reconcile
-   any uncertain forge result before releasing the registration. Keep jobs and history.
+   any uncertain forge result before the operator hands the repository to another fleet. Keep jobs and history.
 6. **Update [DESIGN.md](DESIGN.md) with the change.** Replace its one-repository merge rule in step 2. Rules 7 and 10 still apply to the
    whole fleet. Check the remaining job and landing rules separately for each repository.
 
@@ -91,14 +100,17 @@ An App key can mint tokens for all of that App's installations, so separate keys
 
 ## In which order
 
-Each is a pull request of its own that leaves `main` usable.
+Each step leaves `main` usable. Split preparation into smaller pull requests that still serve only one repository.
 
 1. **Prepare one repository.** Add repository settings to the schema. Copy `merge_mode`, `merge_by`, `merge_at`, `repairs`, `intake`,
-   `intake_sha`, `intake_try`, `intake_at` and `intake_note` from `control`. Keep the old row authoritative during this rolling upgrade.
-   Scope all the queries above and make this version refuse a database marked for multiple repositories. Going back to today's version
-   is safe only while the database has served one repository and the old row remains authoritative.
-2. **Admit more repositories.** Ship the file, turns, limits, board and rules 1 to 6 together. Under a stop, verify that every replica runs
-   the new version, retire earlier database credentials, close old connections and copy the final settings again. Mark the database before admitting a second repository.
+   `intake_sha`, `intake_try`, `intake_at` and `intake_note` from `control`. Until the marker in step 2, every version reads and writes
+   these settings in `control`, even after an upgrade with only `FLEET_REPO`. Rollback to today's version stays safe while that row is authoritative.
+   Scope the queries above and make this version refuse a marked database. Prepare the separate mirrors, clients, trains, worker images
+   and environments from the table behind the single-repository limit.
+2. **Admit more repositories.** Enable the file, turns, limits, board and rules 1 to 6 only when all the preparation is in place.
+   Under a stop, verify every replica runs the new version, retire earlier database credentials and close old connections.
+   In one transaction, copy the final settings again and mark the database. From that commit, all reads and writes of those nine
+   settings use the repository rows. Require the operator's ownership check for each repository in the file, including the first.
    Once marked, roll back only to a version that honours the marker and understands all the repositories. If none exists, stay stopped and repair
    forward. Never restart a single-repository controller on that database.
 3. **Dependencies across repositories.** Before returning to step 2, stop intake and drain or hold all jobs with such dependencies.
@@ -113,14 +125,18 @@ Each is a pull request of its own that leaves `main` usable.
 * A worker of one repository asks for another's commits by every way that its token opens, and gets nothing. A search over all that was written to the public one finds nothing of the private one.
 * Block one of three independent forge clients. The other two keep landing within the shared limits. Test a shared installation limit separately.
 * Stop one fleet while another runs. Verify both directions of isolation between the workers and the other fleet's controller and database.
-  Try colliding names, mismatched labels, duplicate registration across clusters and removal while a write is in flight.
+  Try colliding names, mismatched labels, duplicate entries in one fleet and removal while a write is in flight.
+  Check that admission needs the operator's confirmation and rehearse the response to a collision reported by the cross-cell audit.
 * Upgrade an existing database with jobs waiting. Compare every setting, cursor, job and pending write. Exercise failover during the upgrade,
   rollback before the marker and refusal of an old replica after it. Prove that no old controller can dispatch or write a second repository's jobs.
+  Tighten the merge rule before rollback. Check it still holds afterwards. Add a repository with `merge: auto` and verify it waits
+  for its own answer. Refuse the addition with a shared subscription login.
 * The author runs the fleet suite with PostgreSQL at each step until the staged fleet workflow runs in CI. Before admitting a second repository,
   test rules 1 and 2 with two private repositories as well as a private and a public one.
 
 ## Open
 
-* Whether two cells may ever share a repository. This plan says no.
-* What the brief format says about dependencies across repositories (statusgen).
-* A limit on money for each repository. Not planned until somebody needs it.
+* Does the owner want stronger enforcement of one owner across cells? A global registry is an explicit non-goal in section 5 of
+  [adopting Assay](../docs/adopting-assay.md) and the [glossary](../docs/glossary.md). Changing that contract needs an owner decision.
+  Step 2 uses operator confirmation and the existing audit. It requires no shared service.
+* A spending limit for each repository can wait until somebody needs it.
