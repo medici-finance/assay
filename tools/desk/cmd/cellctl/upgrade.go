@@ -267,14 +267,18 @@ func upgradeLoadable(name string) error {
 		return err
 	}
 	repo := e.Get("CELL_REPO")
-	host, slug := origin(repo)
+	url, err := originURL(repo)
+	if err != nil {
+		return fmt.Errorf("the origin of %s cannot be read: %w", repo, err)
+	}
+	host, slug := remoteParts(url)
 	if slug == "" {
 		return fmt.Errorf("CELL_REPO in the cell's settings must be a checkout whose origin has the whole address of the project; it is %q", repo)
 	}
-	if e.Get("CELL_ROOTS") == "" && slug != "" {
+	if e.Get("CELL_ROOTS") == "" {
 		_ = os.Setenv("CELL_ROOTS", slug+"="+repo)
 	}
-	if e.Get("CELL_FORGE") == "gitlab" && e.Get("GITLAB_API_BASE")+e.Get("FORGE_API_BASE") == "" && host != "" {
+	if e.Get("CELL_FORGE") == "gitlab" && e.Get("GITLAB_API_BASE")+e.Get("FORGE_API_BASE") == "" {
 		_ = os.Setenv("GITLAB_API_BASE", "https://"+host+"/api/v4")
 	}
 	return nil

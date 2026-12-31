@@ -39,7 +39,7 @@ func repoAt[T any](dir string, read func(*gitcore.Repo) (T, error)) (T, error) {
 }
 
 func originURL(dir string) (string, error) {
-	return repoAt(dir, func(r *gitcore.Repo) (string, error) { return r.RemoteURL("origin") })
+	return repoAt(dir, func(r *gitcore.Repo) (string, error) { return deskkit.SlugRemoteURL(r, "origin") })
 }
 
 // origin is where the forge has the repository in dir.
