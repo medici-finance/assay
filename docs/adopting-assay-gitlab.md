@@ -242,7 +242,7 @@ before #4978 the tools took the first entry for every role.
 
 `statusgen` reads the same key to know which account a commit names. That is a claim and no proof:
 after a recorded run has landed, the account that ran it comments `approve <brief> run <digest>` on the
-merge request that delivered the work. `statusgen verifyrun <brief> --check --forge` prints the line.
+merge request that delivered the work, on the brief's `decision-issue` or on its sign-off card. `statusgen verifyrun <brief> --check --forge` prints the line.
 
 ## 2. Provisioning script — `tools/create-fleet-gitlab.sh`
 
@@ -997,7 +997,8 @@ is via the GitHub form — no extra configuration beyond the human's `ASSAY_TRUS
 **A run record needs one comment on GitLab.** An address can be typed, so a run counts only when the
 forge itself confirms who ran it. GitHub does that for a commit its API made; GitLab lets the caller
 type the author. There `lint` says `runner-unread` and prints the line that settles it. The verifier's
-own account or a mapped person comments it on the brief's `decision-issue` or its sign-off card:
+own account or a mapped person comments it on the merge request that delivered the work, on the brief's
+`decision-issue` or on its sign-off card:
 `approve <stream>/<NN> run <digest>`.
 
 **Loud when absent — and the lint job fails.** A missing roster file is a *refused*
