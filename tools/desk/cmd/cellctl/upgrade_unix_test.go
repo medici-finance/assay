@@ -340,10 +340,32 @@ func TestUpgradeInOneRun(t *testing.T) {
 			if n := strings.Count(w.said, "[y/N]"); n != 1 {
 				t.Errorf("asked %d times", n)
 			}
+			// GitLab has no kind of merge that approves the checks too.
+			if got := strings.Contains(w.gl.Changes[1].Body, "approves the checks of 1 briefs"); got != (forge == "github") {
+				t.Errorf("the text of the request:\n%s", w.gl.Changes[1].Body)
+			}
 			if err := w.types("", false); err != nil || !strings.Contains(w.said, "There is nothing to upgrade.") {
 				t.Errorf("a second time: %v\n%s", err, w.said)
 			}
 		})
+	}
+}
+
+// The commit has the name of the person, and one of its own only where git has none for him.
+func TestUpgradeCommitsAsThePerson(t *testing.T) {
+	for _, want := range []string{"Ada <ada@example.test>", "cellctl upgrade <cellctl@localhost>"} {
+		w := newUpgradeWorld(t, "gitlab")
+		config := w.read("gitconfig")
+		if strings.HasPrefix(want, "cellctl") {
+			w.write("gitconfig", strings.Replace(config, "[user]\n\tname = Ada\n\temail = ada@example.test\n", "", 1))
+		}
+		w.onRequest = func() { w.write("gitconfig", config) }
+		if err := w.types("y\n", false); err != nil {
+			t.Fatal(err)
+		}
+		if got := w.sh(w.dir+"/origin.git", "git", "log", "-1", "--format=%an <%ae>", "assay-upgrade-v2.0.0"); strings.TrimSpace(got) != want {
+			t.Errorf("the commit is by %q, want %q", got, want)
+		}
 	}
 }
 
@@ -1134,6 +1156,11 @@ func TestUpgradeOpensReadyOnlyItsOwn(t *testing.T) {
 	w.gl.Changes[50] = &gitlabtest.Change{Issue: gitlabtest.Issue{IID: 50, Author: 1, State: "opened", Body: "mine"}, Source: "assay-upgrade-v2.0.0-back", Target: "main", Draft: true, SHA: strings.Repeat("a", 40)}
 	if err := w.types("y\n", true); err == nil || !strings.Contains(err.Error(), "did not open it") || !w.gl.Changes[50].Draft {
 		t.Errorf("a draft of somebody else: %v", err)
+	}
+	w.gl.Changes[50].Body = requestLead + "Hold-until: #51\n"
+	w.gl.Changes[51] = &gitlabtest.Change{Issue: gitlabtest.Issue{IID: 51, Author: 1, State: "opened"}, Source: "other", Target: "main", SHA: strings.Repeat("b", 40)}
+	if err := w.types("y\n", true); err == nil || !strings.Contains(err.Error(), "holds this change until #51 merges") || !w.gl.Changes[50].Draft {
+		t.Errorf("a draft with a hold: %v", err)
 	}
 	f, _ := w.roleForge("worker")
 	for _, to := range []string{"", "v2", "v2.0.0-other", "v2.0.0/../main"} {
