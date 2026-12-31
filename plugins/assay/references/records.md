@@ -77,8 +77,10 @@ A stream without that directory works as the role skills describe.
    `--order` or with `--take-over`, and refuses a `--root` that is not the admitted home, in a container
    too. Only the pod's own side, `--ordered`, does not ask: its answer counts only through `--take-over`.
    For work in another repository no pod can be ordered.
-   When a brief has two recorded deliveries here, name the latest with `--delivering-commit`,
-   unless the check is about the earlier.
+   When a brief has more than one recorded delivery here and none is named, the run lists them first
+   and uses the latest. If a check is about another one, name that with `--delivering-commit <sha>`.
+   The run without the work stands at its first parent, which the record names as `base_commit`.
+   `deskdispatch --run-checks` hands on `--delivering-commit`, `--input-root` and `--timeout` too.
    A check of class `host` may ask for folders of the machine: `host:<name>:ASSAY_INPUT_<NAME>=dir`, or
    `=map` for a JSON object of up to eight short names, each with a folder. Whoever starts the run
    sets the variables in the environment of the call and names with `--input-root` the one folder

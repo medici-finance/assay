@@ -29,7 +29,6 @@ import (
 	trustcore "github.com/medici-finance/assay/deskcore/trust"
 
 	"fmt"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -59,7 +58,7 @@ type BotIdentity struct {
 // and suffix are NOT in a roster entry (see the file header), so this is a SHAPE the
 // preflight matches, never a value it constructs. The host is left general so a
 // self-hosted instance's `@noreply.<instance-host>` matches as well as gitlab.com's.
-var gitlabServiceAccountRe = regexp.MustCompile(`^service_account_group_[0-9]+_[0-9a-z]+@noreply\.[a-z0-9.-]+$`)
+var gitlabServiceAccountRe = lazyRegexp(`^service_account_group_[0-9]+_[0-9a-z]+@noreply\.[a-z0-9.-]+$`)
 
 // splitBotEntry parses one ASSAY_TRUSTED_BOT_SLUGS entry (the optional `role=` prefix
 // already stripped by the caller). ok is false when the slug-or-login is empty or an id
@@ -125,7 +124,7 @@ type CommitEmailSpec struct {
 	// unpinned (nothing to build the address from) or the forge is GitLab.
 	Exact string
 	// Shape is the acceptable-address pattern for a GitLab identity, nil for GitHub.
-	Shape *regexp.Regexp
+	Shape matcher
 	// Derivable reports whether an exact address could be built — true only for a
 	// GitHub identity with a pinned bot USER id. A tool that must STAMP an identity
 	// refuses when this is false rather than inventing an underivable value.
