@@ -200,9 +200,9 @@ func (s *subject) allLanded() []merge {
 func saysPart(m merge) bool {
 	subject := ""
 	if m.there != nil {
-		subject = m.there.Subject
+		subject = m.there.Subject + "\n" + m.there.Pull
 	} else if m.commit != nil {
-		subject = m.commit.Subject
+		subject = m.commit.Subject + "\n" + m.commit.Pull
 	}
 	return strings.Contains(subject, "(partial)") || m.pr != nil && strings.Contains(m.pr.Title, "(partial)")
 }
@@ -239,6 +239,8 @@ func (s *subject) whole(m merge) fact.Result {
 			return fact.Unknown
 		} else if part[s.citeOf(repo, m.number)] {
 			return fact.Fail
+		} else if m.number == 0 && m.commit != nil && slices.ContainsFunc(slices.Collect(maps.Keys(part)), func(c tree.Cite) bool { return c.Repo == s.citeOf("", 0).Repo }) {
+			return fact.Unknown // it may be the part: a commit without a number does not say
 		}
 	}
 	return s.afterBack(m)

@@ -1,0 +1,143 @@
+{
+  "test": "go test -count=1 -run '^Test(Declared|DisposablePostgresDeclaration|Admitted|RowRedaction|ServiceInputGeneratedOriginAndPassword|PodInputOrigins|OrderedHostWithDisposablePostgres)' . ./runner",
+  "control": {
+    "name": "CONTROL: expect the wrong input",
+    "file": "declaredaddback_test.go",
+    "old": "x.requirePrefix(t, \"ASSAY_\", pgVar+\"=fixture-address\")",
+    "new": "x.requirePrefix(t, \"ASSAY_\", pgVar+\"=unexpected\")"
+  },
+  "mutations": [
+    {
+      "name": "accept a host database supplied by the caller",
+      "file": "runner/order.go",
+      "old": "return slices.Equal(res.Inputs, origins(names, true))",
+      "new": "return slices.Equal(res.Inputs, origins(names, false)) || slices.Equal(res.Inputs, origins(names, true))"
+    },
+    {
+      "name": "undeclared service variable reaches a different row",
+      "file": "runner/env.go",
+      "old": "if env = append(env, name+\"=\"+v); !secret",
+      "new": "if env = append(env, name+\"=\"+v, \"ASSAY_TEST_UNDECLARED=other\"); !secret"
+    },
+    {
+      "name": "untagged check receives a service value",
+      "file": "runner/env.go",
+      "old": "return env, secrets, nil",
+      "new": "return append(env,\"ASSAY_TEST_UNDECLARED=other\"), secrets, nil"
+    },
+    {
+      "name": "arbitrary caller settings reach a check",
+      "file": "runner/env.go",
+      "old": "return env, secrets, nil",
+      "new": "return append(env,\"ASSAY_EXTRA=unused\"), secrets, nil"
+    },
+    {
+      "name": "exclude no Docker settings",
+      "file": "needs/needs.go",
+      "old": "return inputRe.MatchString(name) && !strings.HasPrefix(name, \"ASSAY_TEST_DOCKER_\")",
+      "new": "return inputRe.MatchString(name)"
+    },
+    {
+      "name": "lint allows missing database address",
+      "file": "rules/schema.go",
+      "old": "e.Kind == \"service\" && need != \"\" && !in(need, e.Inputs)",
+      "new": "e.Kind == \"service\" && need != \"\" && false"
+    },
+    {
+      "name": "allow missing declared values",
+      "file": "runner/env.go",
+      "old": "if !give(name, true) {",
+      "new": "if !give(name, true) && false {"
+    },
+    {
+      "name": "do not hold a read of an undeclared service name",
+      "file": "runner/runner.go",
+      "old": "if strings.HasPrefix(v, \"ASSAY_\") && !strings.HasPrefix(v, needs.FolderNames) {",
+      "new": "if strings.HasPrefix(v,\"ASSAY_\"){continue}; if false {"
+    },
+    {
+      "name": "call a folder a service input",
+      "file": "runner/runner.go",
+      "old": "if strings.HasPrefix(v, \"ASSAY_\") && !strings.HasPrefix(v, needs.FolderNames) {",
+      "new": "if strings.HasPrefix(v, \"ASSAY_\") {"
+    },
+    {
+      "name": "forget the inherited address",
+      "file": "runner/env.go",
+      "old": "if secrets = append(secrets, v); plain == nil {",
+      "new": "if name != \"ASSAY_TEST_POSTGRES_DSN\" { secrets = append(secrets, v) }; if plain == nil {"
+    },
+    {
+      "name": "attribute inherited addresses to the generator",
+      "file": "runner/env.go",
+      "old": "from := \"inherited\"",
+      "new": "from := \"generated\""
+    },
+    {
+      "name": "withhold password from redaction",
+      "file": "runner/env.go",
+      "old": "if secrets = append(secrets, p); plain == nil {",
+      "new": "if plain == nil {"
+    },
+    {
+      "name": "discard origin even though a value was passed",
+      "file": "runner/runner.go",
+      "old": "append(given.named, origins(declared, fresh)...)",
+      "new": "given.named"
+    },
+    {
+      "name": "omit a required environment variable",
+      "file": "runner/env.go",
+      "old": "{name: \"GIT_NO_REPLACE_OBJECTS\", value: \"1\"},",
+      "new": ""
+    },
+    {
+      "name": "leak a forge login in the execution environment",
+      "file": "runner/env.go",
+      "old": "return env, secrets, nil",
+      "new": "return append(env,\"GH_TOKEN=ignore\"), secrets, nil"
+    },
+    {
+      "name": "let a login-bearing proxy through",
+      "file": "runner/env.go",
+      "old": "r.name != \"PATH\" && strings.Contains(v, \"@\")",
+      "new": "r.name != \"PATH\" && strings.Contains(v,\"@\") && false"
+    },
+    {
+      "name": "let a pod answer with another input",
+      "file": "runner/order.go",
+      "old": "!o.origins(command, res)",
+      "new": "false"
+    },
+    {
+      "name": "attribute a generated address to the caller",
+      "file": "runner/env.go",
+      "old": "if fresh {\n\t\tfrom = \"generated\"",
+      "new": "if false {\n\t\tfrom = \"generated\""
+    },
+    {
+      "name": "hash each stream on its own",
+      "file": "runner/runner.go",
+      "old": "[]byte(mask(string(shown.both()), a.secrets)), nil",
+      "new": "[]byte(mask(string(shown.Stdout), a.secrets)), []byte(mask(string(shown.Stderr), a.secrets))"
+    },
+    {
+      "name": "accept two values of one variable",
+      "file": "runner/env.go",
+      "old": "len(slices.Compact(values)) > 1",
+      "new": "len(slices.Compact(values)) > 9"
+    },
+    {
+      "name": "accept a variable declared twice",
+      "file": "runner/env.go",
+      "old": "if slices.Contains(declared[:i], name) {",
+      "new": "if slices.Contains(declared[:i], name) && false {"
+    },
+    {
+      "name": "accept a value that is part of the replacement",
+      "file": "runner/env.go",
+      "old": "case strings.Contains(redacted, value):",
+      "new": "case false:"
+    }
+  ]
+}
