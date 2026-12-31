@@ -194,8 +194,6 @@ type childOptions struct {
 	roots string
 	// with is what lands in the same commit as the file under judgement: its read sets.
 	with []boardEdit
-	// befores is what the homes of a batch say without its records; nil outside a batch.
-	befores *lintBefores
 }
 
 func (o childOptions) args(args ...string) []string {

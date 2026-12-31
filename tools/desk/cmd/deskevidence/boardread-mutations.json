@@ -1,5 +1,5 @@
 {
-  "test": "go test ./cmd/deskevidence/ -count=1 -run 'TestBatchReadsTheBoardOnce|TestBatchSeesTheBranchMove|TestBoardRead|TestBatchLints|TestBatchLendsNoStandingProblem|TestBatchRefusesOnNoLentAnswer'",
+  "test": "go test ./cmd/deskevidence/ -count=1 -run 'TestBatchReadsTheBoardOnce|TestBatchSeesTheBranchMove|TestBoardRead'",
   "control": {
     "name": "CONTROL — an answer read at a commit is never found again (every entry reads the whole board twice)",
     "file": "cmd/deskevidence/boardread.go",
@@ -42,42 +42,6 @@
       "file": "cmd/deskevidence/batch.go",
       "old": "\tac.reads.tips = nil\n",
       "new": ""
-    },
-    {
-      "name": "a lint that a home was lent refuses its record",
-      "file": "cmd/deskevidence/lintdiff.go",
-      "old": "options.befores.takeBack()",
-      "new": "false"
-    },
-    {
-      "name": "a home on another commit is lent the first one's lint",
-      "file": "cmd/deskevidence/lintbefore.go",
-      "old": "[]string{common, options.rev, origin,",
-      "new": "[]string{common, origin,"
-    },
-    {
-      "name": "a home in another repository is lent the first one's lint",
-      "file": "cmd/deskevidence/lintbefore.go",
-      "old": "[]string{common, options.rev, origin,",
-      "new": "[]string{common[:0], options.rev, origin,"
-    },
-    {
-      "name": "a home in another folder is lent a lint made beside other repositories",
-      "file": "cmd/deskevidence/lintbefore.go",
-      "old": ", filepath.Dir(at)}",
-      "new": "}"
-    },
-    {
-      "name": "the lint with the record in it is lent too",
-      "file": "cmd/deskevidence/lintdiff.go",
-      "old": "\tafter, err = statusgenLintFn(root, options)\n",
-      "new": "\tif after, err = options.befores.ask(root, options); err == nil && options.befores != nil {\n\t\tafter = before\n\t}\n"
-    },
-    {
-      "name": "a commit with problems of its own counts as clean",
-      "file": "cmd/deskevidence/lintbefore.go",
-      "old": "err == nil && len(lines) == 0 {",
-      "new": "err == nil {"
     }
   ]
 }
