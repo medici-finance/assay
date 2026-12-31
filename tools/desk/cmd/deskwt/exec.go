@@ -54,6 +54,9 @@ func forEachRef(dir, format string, patterns ...string) (string, error) {
 	return runGit(dir, append([]string{"for-each-ref", "--format=" + format}, patterns...)...)
 }
 
+// worktreeList is `git worktree list --porcelain`.
+func worktreeList(dir string) (string, error) { return runGit(dir, "worktree", "list", "--porcelain") }
+
 // runGitStreams is runGit with the STDERR text handed back on success too. Some git verbs
 // report the work they did on stderr rather than stdout — `git worktree prune --verbose` is
 // one of them — so a caller that reads only stdout sees an empty report and counts zero no
@@ -71,11 +74,6 @@ func runGitStdin(dir, stdin string, args ...string) (stdout, stderr string, err 
 	// The recording seam stays LOCAL — ToolCall.Start is execCommand — so the "no --force in
 	// any git argv" assertion still runs against the real constructed argv.
 	r := deskkit.Run(deskkit.ToolCall{Name: "git", Args: args, Dir: dir, Stdin: stdin, Start: execCommand})
-	return r.Stdout, r.Stderr, gitFailure(r, args)
-}
-
-// gitFailure is the error of a git run that failed, and nil for one that did not.
-func gitFailure(r deskkit.ToolRun, args []string) error {
 	if r.Failed() {
 		// The message reads `git <argv> failed — git said: <stderr>`, every stderr line joined
 		// onto one line (deskkit ToolRun.Said): git prints progress such as `Preparing worktree`
@@ -88,7 +86,7 @@ func gitFailure(r deskkit.ToolRun, args []string) error {
 		// control said no". Every caller that turns a git failure into a REFUSAL does so on
 		// its own reading of the repository state, above this line — see cmdAdd's branch
 		// guard — and that reading is untouched here.
-		return r.Fail(deskkit.ExitUnverifiable, "git %s", deskkit.RedactRemoteArgv(args))
+		return r.Stdout, r.Stderr, r.Fail(deskkit.ExitUnverifiable, "git %s", deskkit.RedactRemoteArgv(args))
 	}
-	return nil
+	return r.Stdout, r.Stderr, nil
 }

@@ -189,7 +189,7 @@ func (g *pathGuard) worktreePaths(dir string) (map[string]bool, error) {
 // error is propagated so callers fail CLOSED rather than treat an unreadable list
 // as "no worktrees".
 func (g *pathGuard) worktreeRoots(dir string) ([]string, error) {
-	out, err := runGit(dir, "worktree", "list", "--porcelain")
+	out, err := worktreeList(dir)
 	if err != nil {
 		return nil, deskkit.Unverifiable("cannot read `git worktree list`", err)
 	}
@@ -216,7 +216,7 @@ func (g *pathGuard) worktreeRoots(dir string) ([]string, error) {
 // compare equal to the roots the caller iterates. A git error propagates so callers fail
 // CLOSED (treat unknown lock state as unsafe), never as "nothing is locked".
 func (g *pathGuard) lockedWorktrees(dir string) (map[string]string, error) {
-	out, err := runGit(dir, "worktree", "list", "--porcelain")
+	out, err := worktreeList(dir)
 	if err != nil {
 		return nil, deskkit.Unverifiable("cannot read `git worktree list` for lock state", err)
 	}

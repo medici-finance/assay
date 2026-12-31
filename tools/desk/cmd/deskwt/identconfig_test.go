@@ -21,7 +21,7 @@ func TestAddWritesTheIdentityInOneStep(t *testing.T) {
 	}
 	var writes [][]string
 	for _, c := range gitCalls(*calls) {
-		if c[1] == "config" && c[2] != "--list" && c[len(c)-1] != "checkout.workers" {
+		if c[1] == "config" && c[2] != "--list" {
 			writes = append(writes, c)
 		}
 	}

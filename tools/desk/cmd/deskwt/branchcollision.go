@@ -53,7 +53,7 @@ import (
 // read; each `worktree` line (and end of input) flushes the entry accumulated so far, which
 // also keeps a `prunable` reading from leaking across into the next, live, entry.
 func branchHolders(dir string) (map[string]string, error) {
-	out, err := runGit(dir, "worktree", "list", "--porcelain")
+	out, err := worktreeList(dir)
 	if err != nil {
 		return nil, deskkit.Unverifiable("cannot read `git worktree list` to find which worktree holds a branch", err)
 	}
