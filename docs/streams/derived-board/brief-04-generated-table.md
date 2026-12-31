@@ -93,11 +93,10 @@ checks:
       - {kind: stdout, op: ==, value: "1"}
   - id: "8"
     class: host
-    run: cd statusgen && go run . init --dry-run /tmp/adopter-x | grep -c 'reconcile'
+    run: "cd statusgen && go run . init --dry-run /tmp/adopter-x | grep -cE '^ +run: statusgen reconcile --apply '"
     expect:
       - {kind: stdout, op: '>=', value: "1"}
-    waits: The workflow that statusgen init writes no longer has the comment that this check looks for.
-    text: ≥ 1 (scaffold parity)
+    text: ≥ 1, a step of the workflow that runs the reconcile, not a comment about it (scaffold parity)
 ---
 
 # Brief 04 — generated table + single-writer lint + schedule

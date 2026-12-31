@@ -636,6 +636,15 @@ identity* — plan for it before you turn protection on, not after the board sil
 > it is unset: see [`adopting-assay-gitlab.md`](adopting-assay-gitlab.md), section "Trust roster
 > for CI", for what each GitLab job does without it.
 
+> **RECONCILE — how a merge gets on the board.** The workflow that `statusgen init` scaffolds also
+> runs every hour. The `regen` job then first runs `statusgen reconcile --apply --signed`, which
+> records what merged pull requests delivered and which briefs a person signed off, and commits the
+> records together with the tables. It reads pull requests and issues through `deskread`, so
+> `.assay-versions` needs the `desk-tools` line; without it the hourly run fails and says so. A
+> workflow from an earlier `statusgen init` has no such job: `init` never changes a file that is
+> there, so take over the `schedule`, the `permissions` of `regen` and its new steps by hand. The
+> GitLab pipeline has no reconcile yet; run the command yourself there.
+
 > **DECISION-GATE HOLD — the PR check, and the admin act that makes it bind
 > ([`lifecycle-v1.md`](../spec/lifecycle-v1.md) §4.5).** A `gate: human` brief may move to
 > `implemented`, `verified` or `done` only once a human has ruled on its decision issue. The hold

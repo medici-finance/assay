@@ -253,7 +253,7 @@ printf '#!/bin/sh\nfor o; do :; done; cp a.tar.gz "$o"\n' > bin/gh; chmod +x bin
 // A tool that starts another one takes it only from a folder nobody else can write, and on a hosted
 // runner /usr/local/bin is not one.
 func TestToolsLieInAFolderOfTheJob(t *testing.T) {
-	for name, want := range map[string]int{"github.tmpl": 4, "gitlab.tmpl": 1} {
+	for name, want := range map[string]int{"github.tmpl": 5, "gitlab.tmpl": 1} {
 		body, n := text(name), 0
 		for _, l := range strings.Split(body, "\n") {
 			if l = strings.TrimSpace(l); strings.Contains(l, "install -m 0755 ") {
@@ -294,5 +294,52 @@ func TestAChangeIsJudgedAgainstItsBase(t *testing.T) {
 		if job, _, _ := strings.Cut(body[strings.Index(body, "lint:\n"):], "regen:\n"); !strings.Contains(job, want) || !strings.Contains(job, "fetch-depth: 0") && !strings.Contains(job, `GIT_DEPTH: "0"`) {
 			t.Errorf("%s: the lint job has no base, or not its history", name)
 		}
+	}
+}
+
+// A board is only as good as what is on record: without this job nothing records a merge. It has to
+// come before the tables are written, or they show the state of an hour ago.
+// regression: #2372
+func TestTheScheduledJobRecordsWhatMerged(t *testing.T) {
+	var wf struct {
+		On struct {
+			Schedule []struct{ Cron string }
+		}
+		Jobs map[string]struct {
+			If          string
+			Permissions map[string]string
+			Steps       []struct {
+				Name, If, Run string
+				Env           map[string]string
+			}
+		}
+	}
+	if err := yaml.Unmarshal(bytes.ReplaceAll([]byte(text("github.tmpl")), []byte("{{>boardadd}}"), nil), &wf); err != nil {
+		t.Fatal(err)
+	}
+	const scheduled = "github.event_name == 'schedule'"
+	job := wf.Jobs["regen"]
+	if len(wf.On.Schedule) != 1 || wf.On.Schedule[0].Cron == "" || !strings.Contains(job.If, scheduled) {
+		t.Fatalf("no schedule starts the job: %v, %q", wf.On.Schedule, job.If)
+	}
+	if p := job.Permissions; len(p) != 3 || p["contents"] != "write" || p["pull-requests"] != "read" || p["issues"] != "read" {
+		t.Errorf("permissions: %v", p)
+	}
+	want := []string{"assay-bin/deskread", "git config user.email", "statusgen reconcile --apply ", "statusgen --root .", "statusgen regen --readmes", "git push"}
+	var order []string
+	for _, s := range job.Steps {
+		for _, part := range want {
+			if strings.Contains(s.Run, part) {
+				order = append(order, part)
+			}
+		}
+		if strings.Contains(s.Run, "statusgen reconcile") {
+			if s.If != scheduled || s.Env["DESKREAD_CI_WORKFLOW_TOKEN"] == "" || !strings.Contains(s.Run, "--ci-workflow-token") {
+				t.Errorf("the reconcile cannot read the forge: %+v", s)
+			}
+		}
+	}
+	if !slices.Equal(order, want) {
+		t.Errorf("steps in the order %q", order)
 	}
 }
