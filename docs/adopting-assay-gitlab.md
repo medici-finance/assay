@@ -1074,8 +1074,10 @@ Good to know:
   records what is missing.
 - A merge request can be only a part of a brief: say so in the `delivery:` of the brief, or put `(partial)` in
   the title of the merge request. The brief then stays open. The job reads the number and the title in the
-  merge commit, so its last line must be `See merge request %{reference}`, as in GitLab's own template. The
-  provisioning script says so when a template of your own ends in another way.
+  merge commit, so a template of your own must begin and end like GitLab's own: the line
+  `Merge branch '%{source_branch}' into '%{target_branch}'`, `%{title}` as the next line with text, and
+  `See merge request %{reference}` as the last. With the title in the first line, `The store (#12)` would count
+  as merge request 12. The provisioning script says what your template lacks.
   Without a number, a brief that declares a part stays open after every merge until you run `deskreconcile`.
 - The description becomes a permanent part of the history. Editing the merge request later does not change it.
 - A description that names two briefs records neither, unless a commit of the branch names one of them alone.

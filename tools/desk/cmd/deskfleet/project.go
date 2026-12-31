@@ -609,7 +609,7 @@ func (p *provisioner) configureMergeChecks(pp string) {
 	text, there := now["merge_commit_template"]
 	own, isText := text.(string)
 	if !there || text != nil && !isText {
-		p.fail("the merge commit template could not be read, so it stays as it is — check that it has %%{description} in it, or the board job records no merge")
+		p.fail("the merge commit template could not be read, so it stays as it is — check that it is GitLab's own with %%{description} added below %%{title}, or the board job cannot tell what a merge delivered")
 		return
 	}
 	p.configureMergeText(pp, own)

@@ -1007,7 +1007,7 @@ func (p *provisioner) configureMergeSettings() {
 func (p *provisioner) configureMergeText(projPath, now string) {
 	switch now {
 	case "unknown":
-		p.record("the merge commit template could not be read, so it stays as it is — check that it has %%{description} in it, or the board job records no merge")
+		p.record("the merge commit template could not be read, so it stays as it is — check that it is GitLab's own with %%{description} added below %%{title}, or the board job cannot tell what a merge delivered")
 	case "", "null":
 		if st, _ := p.api.call(http.MethodPut, projPath, object("merge_commit_template", deskkit.GitLabMergeText)); st != "200" {
 			p.warn("error: setting the merge commit template failed (HTTP %s)", st)
