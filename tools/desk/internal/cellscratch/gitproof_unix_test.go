@@ -194,7 +194,7 @@ func TestScratchDeadDeskGit(t *testing.T) {
 			forge.clone(d)
 			must(t, os.WriteFile(filepath.Join(d, "one"), []byte("two"), 0600))
 			forge.git(d, "stash", "-q")
-		}, "stash"},
+		}, "it has a stash"},
 		{"interrupted operation", func(d string) {
 			forge.clone(d)
 			must(t, os.WriteFile(filepath.Join(d, ".git/MERGE_HEAD"), []byte(forge.git(d, "rev-parse", "HEAD")), 0600))

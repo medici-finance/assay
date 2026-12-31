@@ -659,7 +659,7 @@
       "name": "take a missing lease for a free one",
       "file": "internal/cellscratch/ended.go",
       "old": "errors.Is(err, os.ErrNotExist) {\n\t\t\treturn nil, errNoLease",
-      "new": "false {\n\t\t\treturn nil, errNoLease"
+      "new": "false && errors.Is(err, os.ErrNotExist) {\n\t\t\treturn nil, errNoLease"
     },
     {
       "name": "take files from a process of an acknowledged desk",
@@ -695,7 +695,7 @@
       "name": "trust packed refs of a local clone",
       "file": "internal/cellscratch/gitproof.go",
       "old": "if !cloned || !onServer(from) || ",
-      "new": "if !cloned || "
+      "new": "if !cloned || from == \"\" || "
     },
     {
       "name": "trust a remote's present address",
@@ -742,8 +742,8 @@
     {
       "name": "ignore open files",
       "file": "internal/cellstop/scratchuse_linux.go",
-      "old": "target, _ := os.Readlink(filepath.Join(dir, \"fd\", fd.Name()))\n\t\t\tu.ids",
-      "new": "target, _ := os.Readlink(\"\")\n\t\t\tu.ids"
+      "old": "u.ids = append(u.ids, pathIDs(target)...)\n\t\t}\n\t\tmaps",
+      "new": "_ = append(u.ids, pathIDs(target)...)\n\t\t}\n\t\tmaps"
     },
     {
       "name": "excuse an adopted leftover",

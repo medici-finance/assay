@@ -472,6 +472,9 @@ func TestScratchRecognisedMoment(t *testing.T) {
 	acknowledge(t, acked)
 	s.sys.holders = quiet
 	for _, run := range []*Run{r, acked} {
+		if row := rowOf(t, s, run, false); row.Action != "keep" {
+			t.Fatalf("dry run would take a possible leftover's files: %+v", row)
+		}
 		if row := rowOf(t, s, run, true); row.Action != "keep" || !strings.Contains(row.Reason, "pid 77 (/bin/bash)") || !exists(t, filepath.Join(run.Work(), "build")) {
 			t.Fatalf("a possible leftover's files taken: %+v", row)
 		}
