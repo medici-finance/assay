@@ -336,17 +336,6 @@ func (o RepairObligation) FollowUpBranch() string {
 // board lives. Empty when the obligation carried no repo.
 func (o RepairObligation) TargetRepo() string { return strings.TrimSpace(o.Repo) }
 
-// ParseRepairObligation unmarshals one JSONL sidecar line into an obligation. A malformed line, or
-// one with no brief key, is not an obligation (ok=false) — the caller skips it exactly as the
-// legacy reader skips a bad line.
-func ParseRepairObligation(line []byte) (RepairObligation, bool) {
-	var o RepairObligation
-	if json.Unmarshal(line, &o) != nil || strings.TrimSpace(o.Brief) == "" {
-		return RepairObligation{}, false
-	}
-	return o, true
-}
-
 // MarshalLine renders the obligation as ONE JSONL line (no trailing newline) for the append-only
 // projection. The header keys (ts/brief) stay first via struct field order, so an older reader
 // keeps working.
