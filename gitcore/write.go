@@ -231,8 +231,9 @@ func (r *Repo) UpdateRemoteTracking(remote, remoteRef, hash string) (string, err
 // reflog, and the directories that leaves empty. Deleting an already-absent reference is a
 // no-op success, matching real git's own `update-ref -d` on a ref that does not exist. It takes
 // no old value, so it removes the ref whatever it holds by then; a symbolic ref goes itself, not
-// its target. While another process holds the ref's lock or packed-refs.lock it waits for a
-// limited time, and then returns an error with the ref still there.
+// its target. On a file system that ignores case, a name that only opens the file of a ref spelled
+// differently is an error, and that ref stays. While another process holds the ref's lock or
+// packed-refs.lock it waits for a limited time, and then returns an error with the ref still there.
 func (r *Repo) DeleteLocalRef(name string) error {
 	if err := r.removeRefs([]refRemoval{{name: plumbing.ReferenceName(name)}}, "")[0].err; err != nil {
 		return fmt.Errorf("gitcore: delete-ref %s: %w", name, err)

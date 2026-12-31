@@ -2,6 +2,8 @@ package gitcore
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -77,6 +79,8 @@ var refLocksReleased = func() {}
 
 var errRefChanged = errors.New("it changed since it was read, so it was left alone")
 
+var errOtherSpelling = errors.New("there is no ref of this name, only one whose name differs only in case; that one was left alone")
+
 const lockSuffix = ".lock"
 
 // lockFile is a <path>.lock created by this process.
@@ -92,6 +96,14 @@ var errLockHeld = errors.New("another git process holds the lock")
 func tryLock(path string) (*lockFile, error) {
 	name := path + lockSuffix
 	f, err := os.OpenFile(name, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o666)
+	if errors.Is(err, syscall.ENAMETOOLONG) {
+		// The ref can be stored, but <ref>.lock cannot. No git can lock such a ref, so none can
+		// write or pack-and-delete it either: the lock is for other processes of this package,
+		// under a name that git does not take for a ref.
+		sum := sha256.Sum256([]byte(filepath.Base(path)))
+		name = filepath.Join(filepath.Dir(path), "."+hex.EncodeToString(sum[:])+lockSuffix)
+		f, err = os.OpenFile(name, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o666)
+	}
 	if err == nil {
 		info, serr := f.Stat()
 		if err := errors.Join(serr, f.Close()); err != nil {
@@ -185,6 +197,7 @@ type heldRef struct {
 	lock   *lockFile
 	value  looseRef // of the file at path
 	loose  bool     // that file is this ref's
+	packed bool     // packed-refs has an entry of this ref
 	names  spelling
 }
 
@@ -253,6 +266,11 @@ func removeLocked(path string, draft *packedDraft, held []*heldRef, out []refOut
 		return err
 	}
 	for _, h := range held {
+		// A prune wants the ref to be gone, and it is. Without an old value the caller named a ref
+		// that opens a file, so silence would claim that this file was removed.
+		if h.value.exists && !h.loose && !h.packed && h.old == nil {
+			out[h.index].err = errOtherSpelling
+		}
 		if h.loose && out[h.index].err == nil {
 			if err := os.Remove(h.path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 				out[h.index].err = err
@@ -345,7 +363,12 @@ func selectPacked(records []packedRef, held []*heldRef, out []refOutcome, drop s
 		byName[h.name.String()] = h
 	}
 	for _, rec := range records {
-		if h := byName[rec.name]; h != nil && !h.loose && h.old != nil && rec.hash != *h.old {
+		h := byName[rec.name]
+		if h == nil {
+			continue
+		}
+		h.packed = true
+		if !h.loose && h.old != nil && rec.hash != *h.old {
 			out[h.index].err = errRefChanged
 		}
 	}
@@ -429,16 +452,22 @@ func (r *Repo) refPath(name string) (gitDir, path string, err error) {
 	return gitDir, path, nil
 }
 
-// safeRefName refuses the names git never stores that would lead outside refs/, or to a lock
-// file or a device, on one of the supported systems. looseRefPath refuses "." and "..".
+// windowsNames says that file names follow the rules of Windows. A variable for tests.
+var windowsNames = runtime.GOOS == "windows"
+
+// safeRefName refuses names that would lead outside refs/ or to another file than their own. git
+// accepts none of them (git check-ref-format), except on Windows: there a device name such as
+// "nul" and a component that ends in a dot, which Windows drops, are refused as well. A name that
+// git accepts must not be refused elsewhere, because every fetch of it would then fail.
+// looseRefPath refuses "." and "..".
 func safeRefName(name string) bool {
 	if !filepath.IsLocal(filepath.FromSlash(name)) || strings.ContainsFunc(name, func(c rune) bool {
 		return c < 0x20 || c == 0x7f || strings.ContainsRune(`\:*?[~^ `, c)
-	}) {
+	}) || strings.HasSuffix(name, ".") {
 		return false
 	}
 	return !slices.ContainsFunc(strings.Split(name, "/"), func(part string) bool {
-		return strings.HasPrefix(part, ".") || strings.HasSuffix(part, ".") || strings.HasSuffix(part, lockSuffix)
+		return strings.HasPrefix(part, ".") || strings.HasSuffix(part, lockSuffix) || windowsNames && strings.HasSuffix(part, ".")
 	})
 }
 

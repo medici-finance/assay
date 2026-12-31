@@ -92,6 +92,7 @@ func TestAcquireLock(t *testing.T) {
 func TestSafeRefName(t *testing.T) {
 	for name, want := range map[string]bool{
 		"refs/heads/a": true, "refs/heads/A.b/c-d": true, "refs/remotes/origin/HEAD": true, "refs/heads/ünï": true,
+		"refs/heads/a./b": !windowsNames, "refs/heads/a./b.": false,
 		"refs/heads/a.lock": false, "refs/heads/a.lock/b": false, "refs/heads/../../config": false,
 		`refs/heads/..\..\config`: false, "refs/heads/c:x": false, "refs/heads/a\n": false, "refs/heads/.a": false, "refs/heads/a.": false,
 	} {
@@ -221,8 +222,8 @@ func TestRefRemovalListsUnderTheLock(t *testing.T) {
 		return fs.ReadDir(fstest.MapFS{name: {}}, ".")
 	}
 	mustFixtureGit(t, work, "update-ref", "--create-reflog", "refs/heads/Zed", "HEAD")
-	if err := openFixture(t, work).DeleteLocalRef("refs/heads/Zed"); err != nil {
-		t.Fatal(err)
+	if err := openFixture(t, work).DeleteLocalRef("refs/heads/Zed"); !errors.Is(err, errOtherSpelling) {
+		t.Errorf("DeleteLocalRef = %v, want errOtherSpelling", err)
 	}
 	for _, file := range []string{"refs/heads/Zed", "logs/refs/heads/Zed"} {
 		if _, err := os.Stat(filepath.Join(work.Dir, ".git", filepath.FromSlash(file))); err != nil {
@@ -481,4 +482,127 @@ func TestFailedFetchIsNotCalledComplete(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Every name that git accepts can be stored, apart from those that Windows would turn into another
+// file or a device.
+func TestSafeRefNameAcceptsWhatGitAccepts(t *testing.T) {
+	f := gittest.NewFixture(t)
+	parts := []string{"a", "a.", ".a", "a.b", "a..b", "a.lock", "a.lock.", "lock", "-a", "@", "a@{b", "{", "a b", "a~b", "a^b",
+		"a:b", "a?b", "a*b", "a[b", `a\b`, "a]b", "a\x7fb", "a\tb", "a'b", `a"b`, "a<b>|c", "a%b", "a$b", "a#b", "a!b", "ü", "\u200c", "a\xffb",
+		"nul", "HEAD", ".", "..", ""}
+	var names []string
+	for _, p := range parts {
+		names = append(names, "refs/"+p, "refs/heads/"+p, "refs/heads/"+p+"/x", "refs/heads/x/"+p+"/y", "refs/heads/x/"+p)
+		for _, q := range []string{"a", "a.", "a.lock", "@"} {
+			names = append(names, "refs/heads/"+p+q, "refs/heads/"+q+p, "refs/heads/"+p+"/"+q)
+		}
+	}
+	accepted := 0
+	for _, name := range names {
+		if _, err := f.Git("check-ref-format", name); err != nil {
+			continue
+		}
+		accepted++
+		if !safeRefName(name) && !windowsNames {
+			t.Errorf("git accepts %q, safeRefName does not", name)
+		}
+	}
+	if accepted < 100 {
+		t.Errorf("git accepted only %d of %d names", accepted, len(names))
+	}
+}
+
+// Branches that git accepts and that are easy to refuse by mistake: a component that ends in a
+// dot, and one so long that its lock file cannot have the usual name. A fetch stores them, moves
+// them and prunes them.
+func TestFetchAndPruneUnusualNames(t *testing.T) {
+	for what, branch := range map[string]string{"inner dot": "foo./bar", "long": strings.Repeat("n", 253)} {
+		t.Run(what, func(t *testing.T) {
+			if windowsNames {
+				t.Skip("Windows cannot store the name")
+			}
+			origin := gittest.NewFixture(t)
+			work := cloneFixture(t, origin.Dir)
+			// git itself cannot lock the long name, so it is given to the origin packed.
+			setBranch := func(sha string) {
+				writeTestFile(t, filepath.Join(origin.Dir, ".git", "packed-refs"), sha+" refs/heads/"+branch+"\n")
+			}
+			tracking := "refs/remotes/origin/" + branch
+			repo, opts := openFixture(t, work), FetchOpts{URL: origin.Dir, Prune: true, RefSpecs: []string{trackingSpec}}
+			for _, sha := range []string{mustFixtureGit(t, origin, "rev-parse", "HEAD"), origin.CommitFile(t, "n.txt", "n\n", "next")} {
+				setBranch(sha)
+				if err := repo.Fetch(opts); err != nil {
+					t.Fatal(err)
+				}
+				if got := mustFixtureGit(t, work, "rev-parse", tracking); got != sha {
+					t.Errorf("%s = %s, want %s", tracking, got, sha)
+				}
+			}
+			if err := os.Remove(filepath.Join(origin.Dir, ".git", "packed-refs")); err != nil {
+				t.Fatal(err)
+			}
+			if err := repo.Fetch(opts); err != nil || hasRef(work, tracking) {
+				t.Errorf("prune = %v, ref left: %v", err, hasRef(work, tracking))
+			}
+			noLockLeft(t, work)
+		})
+	}
+}
+
+// One ref that cannot be stored does not stop the others, and is the only one the error names.
+func TestFetchStoresTheOthersBesideRefusedName(t *testing.T) {
+	was := windowsNames
+	windowsNames = true
+	t.Cleanup(func() { windowsNames = was })
+	if was {
+		t.Skip("the fixture cannot hold the name")
+	}
+	origin := gittest.NewFixture(t)
+	work := cloneFixture(t, origin.Dir)
+	mustFixtureGit(t, origin, "branch", "aaa")
+	mustFixtureGit(t, origin, "branch", "foo./bar")
+	mustFixtureGit(t, origin, "branch", "zzz")
+	err := openFixture(t, work).Fetch(FetchOpts{URL: origin.Dir, RefSpecs: []string{trackingSpec}})
+	if !errors.Is(err, ErrRefsNotUpdated) || strings.Count(err.Error(), "refs/remotes/") != 2 || !strings.Contains(err.Error(), "refs/remotes/origin/foo./bar (") {
+		t.Errorf("Fetch = %v, want an error about foo./bar alone", err)
+	}
+	for _, name := range []string{"aaa", "zzz"} {
+		if !hasRef(work, "refs/remotes/origin/"+name) {
+			t.Errorf("%s was not stored", name)
+		}
+	}
+}
+
+// Where case is ignored, refs/heads/Foo opens the file of refs/heads/foo. Deleting Foo removes
+// nothing then, and says so. In a prune, Foo is gone, which is what the prune wanted.
+func TestDeleteLocalRefReportsOtherSpelling(t *testing.T) {
+	_, work := packedWithStaleRef(t, "refs/heads/other")
+	was := foldsCase
+	foldsCase = true
+	t.Cleanup(func() { foldsCase, listDir = was, os.ReadDir })
+	listDir = func(dir string) ([]os.DirEntry, error) {
+		if strings.HasSuffix(filepath.ToSlash(dir), "refs/heads") {
+			return fs.ReadDir(fstest.MapFS{"foo": {}}, ".")
+		}
+		return os.ReadDir(dir)
+	}
+	mustFixtureGit(t, work, "update-ref", "--create-reflog", "refs/heads/Foo", "HEAD")
+	repo := openFixture(t, work)
+	if err := repo.DeleteLocalRef("refs/heads/Foo"); err == nil || !strings.Contains(err.Error(), "differs only in case") {
+		t.Errorf("DeleteLocalRef = %v, want an error that names the reason", err)
+	}
+	head := plumbing.NewHash(mustFixtureGit(t, work, "rev-parse", "HEAD"))
+	if o := repo.removeRefs([]refRemoval{{"refs/heads/Foo", &head}}, "")[0]; o.err != nil || !o.removed {
+		t.Errorf("prune = %+v, want success", o)
+	}
+	for _, file := range []string{"refs/heads/Foo", "logs/refs/heads/Foo"} {
+		if _, err := os.Stat(filepath.Join(work.Dir, ".git", filepath.FromSlash(file))); err != nil {
+			t.Errorf("a file of refs/heads/foo: %v", err)
+		}
+	}
+	if err := repo.DeleteLocalRef("refs/heads/absent"); err != nil {
+		t.Errorf("DeleteLocalRef of an absent ref = %v", err)
+	}
+	noLockLeft(t, work)
 }
