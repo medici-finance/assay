@@ -552,6 +552,30 @@ func TestReadAheadStopsWhenTheForgeSaysToWait(t *testing.T) {
 		}
 	}
 
+	// Nor by a query for the other half, where the forge did not finish the whole one.
+	for name, r := range refusals {
+		refused, later := 0, 0
+		s.body = r.body
+		s.fault = func(k string, numbers []int) (int, map[int]string) {
+			if refused > 0 {
+				later++
+			}
+			if k == "trust" && len(numbers) > 40 {
+				s.message = ""
+				return 502, nil
+			}
+			if k == "trust alone" {
+				refused++
+				s.message = r.message
+				return r.status, nil
+			}
+			return 0, nil
+		}
+		if code, out, _ := s.board(false); code != deskkit.ExitUnverifiable || refused != 1 || later != 0 || s.asked["trust"] != 2 {
+			t.Errorf("%s, in a half: exit %d, %d refused and %d requests after that, asked %v: %s", name, code, refused, later, s.asked, out[max(0, len(out)-300):])
+		}
+	}
+
 	s = newSnapshotForge(t, 240)
 	for _, is := range s.issues { // nothing that needs a trust query or comments
 		is.author, is.labels = "shared-agent", nil
