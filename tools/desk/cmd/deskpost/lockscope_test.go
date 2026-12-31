@@ -162,6 +162,9 @@ func TestRequestCeilings(t *testing.T) {
 		{"comment", 4, func(t *testing.T) []string {
 			return []string{"comment", exampleRepo, "1", "--body-file", writeBody(t, "c.md", "a note\n")}
 		}},
+		{"comment --head", 5, func(t *testing.T) []string {
+			return []string{"comment", exampleRepo, "1", "--body-file", writeBody(t, "c.md", "a note\n"), "--head", testHead}
+		}},
 		{"comment --dry-run", 3, func(t *testing.T) []string {
 			return []string{"comment", exampleRepo, "1", "--body-file", writeBody(t, "c.md", "a note\n"), "--dry-run"}
 		}},
@@ -209,15 +212,9 @@ func queueRun(t *testing.T, f *fakeGH, args []string, change func()) (code int, 
 	base := s.serve(t, f)
 	release := holdAuditLock(t)
 	p := startPost(t, base, args...)
-	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		n := s.requests.Load()
-		time.Sleep(300 * time.Millisecond)
-		if n > 3 && s.requests.Load() == n && s.inFlight.Load() == 0 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("the command did not prepare while the lock was busy (%d requests)", n)
-		}
+	p.waitQueued(t)
+	if s.requests.Load() == 0 {
+		t.Fatal("the command did not prepare before it waited for the lock")
 	}
 	s.mu.Lock()
 	change()
@@ -270,22 +267,23 @@ func TestQueuedReadyDecidesOnWhatIsThereNow(t *testing.T) {
 func TestQueuedCommentKeepsItsHeadPin(t *testing.T) {
 	setupFake(t)
 	f := readyFixture()
-	body := writeBody(t, "c.md", "a note\n")
-	s := &slowForge{}
-	base := s.serve(t, f)
-	release := holdAuditLock(t)
-	p := startPost(t, base, "comment", exampleRepo, "1", "--body-file", body, "--head", testHead)
-	for deadline := time.Now().Add(30 * time.Second); s.requests.Load() < 3 || s.inFlight.Load() != 0; time.Sleep(20 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatal("the comment did not prepare while the lock was busy")
-		}
+	code, text := queueRun(t, f, []string{"comment", exampleRepo, "1", "--body-file", writeBody(t, "c.md", "a note\n"), "--head", testHead},
+		func() { f.pullHeads = []string{testNewHead} })
+	if code != deskkit.ExitRefused || f.postedCmt != 0 {
+		t.Fatalf("exit = %d, posted = %d, want a refusal and no comment:\n%s", code, f.postedCmt, text)
 	}
-	s.mu.Lock()
-	f.pullHeads = []string{testNewHead}
-	s.mu.Unlock()
-	release()
-	if r := p.wait(); r.code != deskkit.ExitRefused || f.postedCmt != 0 {
-		t.Fatalf("exit = %d, posted = %d, want a refusal and no comment:\n%s", r.code, f.postedCmt, r.err)
+}
+
+// The same pin holds when nobody was queued: the head is read again right before the post.
+func TestCommentHeadPinIsReadAgainBeforeThePost(t *testing.T) {
+	f, errBuf := setupFake(t)
+	f.pullHeads = []string{testHead, testNewHead}
+	args := []string{"comment", exampleRepo, "1", "--body-file", writeBody(t, "c.md", "a note\n"), "--head", testHead}
+	if code := run(args); code != deskkit.ExitRefused || f.postedCmt != 0 {
+		t.Fatalf("exit = %d, posted = %d, want a refusal and no comment", code, f.postedCmt)
+	}
+	if !strings.Contains(errBuf.String(), "no longer") {
+		t.Fatalf("stderr = %s", errBuf)
 	}
 }
 

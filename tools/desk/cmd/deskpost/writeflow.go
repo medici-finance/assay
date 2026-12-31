@@ -110,6 +110,10 @@ type auditLock struct{ l *deskkit.AuditLock }
 // var only so a test can shorten it; production is 60s and has no flag or env override.
 var lockWait = deskkit.AuditLockWait
 
+// lockQueued, when a test sets it, is told that the lock was busy and this run now waits for it.
+// Production leaves it nil.
+var lockQueued func()
+
 // acquireAuditLock also reports whether the lock was busy at first: another process then held it
 // while this one was on its way here.
 func acquireAuditLock() (l *auditLock, queued bool, err error) {
@@ -122,6 +126,9 @@ func acquireAuditLock() (l *auditLock, queued bool, err error) {
 	held, err := deskkit.AcquireAuditLock(dir, 0)
 	if err != nil && deskkit.IsAuditLockContended(err) {
 		queued = true
+		if lockQueued != nil {
+			lockQueued()
+		}
 		held, err = deskkit.AcquireAuditLock(dir, lockWait)
 	}
 	if err != nil {

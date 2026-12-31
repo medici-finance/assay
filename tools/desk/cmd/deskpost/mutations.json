@@ -96,6 +96,30 @@
       "file": "internal/deskkit/readybackstop.go",
       "old": "if trusted(c.Author.Login) && HasReadyBackstopRevert(c.Body, head)",
       "new": "if HasReadyBackstopRevert(c.Body, head)"
+    },
+    {
+      "name": "keep what was read before queuing for the audit lock (a flip or a verdict lands on evidence another session has since changed)",
+      "file": "cmd/deskpost/writeflow.go",
+      "old": "\tcase ran == preparedGo && (queued || rowsFor(entries, repo, pr) != seen):\n\t\tat.refresh()\n",
+      "new": "\tcase ran == preparedGo && queued && rowsFor(entries, repo, pr) < seen:\n\t\tat.refresh()\n"
+    },
+    {
+      "name": "carry the preparation reads into the write as the last reads (a verdict posted meanwhile is posted twice; a moved head is flipped)",
+      "file": "cmd/deskpost/attempt.go",
+      "old": "\ta.fin = newEvidence(a.raw, landingReads)\n\ta.verb.lastReads(a.fin)\n",
+      "new": "\ta.fin = a.ev\n"
+    },
+    {
+      "name": "skip the budget gate under the audit lock and trust the look before it (sessions preparing together overspend the budget)",
+      "file": "cmd/deskpost/writeflow.go",
+      "old": "\tif aerr := deskkit.AllowWriteAt(toolName, repo, pr, timeNow()); aerr != nil {",
+      "new": "\tif aerr := deskkit.AllowWriteAt(toolName, repo, pr, timeNow()); aerr != nil && ran == notPrepared {"
+    },
+    {
+      "name": "decide duplicates on the ledger as it was before the audit lock (the same comment is posted once per waiting session)",
+      "file": "cmd/deskpost/writeflow.go",
+      "old": "\treturn at.verb.body(entries, opts, at)\n}\n\n// finishAudit",
+      "new": "\treturn at.verb.body(nil, opts, at)\n}\n\n// finishAudit"
     }
   ]
 }

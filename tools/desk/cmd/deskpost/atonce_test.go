@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -30,6 +31,7 @@ const childEnv = "DESKPOST_ATONCE_CHILD"
 type childJob struct {
 	Base, Home string
 	Args       []string
+	Queued     string // a file the child creates once it waits for the audit lock
 }
 
 // TestAtOnceChild is not a test: it is the body of a child process started by startPost.
@@ -46,6 +48,7 @@ func TestAtOnceChild(t *testing.T) {
 	_ = os.Setenv("USERPROFILE", job.Home)
 	deskkit.ReloadConfig()
 	forgeAPIBase = job.Base
+	lockQueued = func() { _ = os.WriteFile(job.Queued, nil, 0o600) }
 	os.Exit(run(job.Args))
 }
 
@@ -98,21 +101,36 @@ type startedPost struct {
 	cmd      *exec.Cmd
 	out, err bytes.Buffer
 	began    time.Time
+	queued   string
 }
 
 func startPost(t *testing.T, base string, args ...string) *startedPost {
 	t.Helper()
-	job, err := json.Marshal(childJob{Base: base, Home: os.Getenv("HOME"), Args: args})
+	queued := filepath.Join(t.TempDir(), "queued")
+	job, err := json.Marshal(childJob{Base: base, Home: os.Getenv("HOME"), Args: args, Queued: queued})
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := &startedPost{cmd: exec.Command(os.Args[0], "-test.run=^TestAtOnceChild$"), began: time.Now()}
+	p := &startedPost{cmd: exec.Command(os.Args[0], "-test.run=^TestAtOnceChild$"), began: time.Now(), queued: queued}
 	p.cmd.Env = append(os.Environ(), childEnv+"="+string(job))
 	p.cmd.Stdout, p.cmd.Stderr = &p.out, &p.err
 	if err := p.cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
 	return p
+}
+
+// waitQueued returns once the command waits for the audit lock.
+func (p *startedPost) waitQueued(t *testing.T) {
+	t.Helper()
+	for deadline := time.Now().Add(60 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if _, err := os.Stat(p.queued); err == nil {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the command never waited for the audit lock")
+		}
+	}
 }
 
 func (p *startedPost) wait() postRun {
@@ -138,7 +156,7 @@ func postAtOnce(t *testing.T, bases []string, argv [][]string) []postRun {
 }
 
 // TestMeasurePost is a measurement, not a check: DESKPOST_MEASURE names what to run and it
-// prints the numbers. Compiling this file into an older build measures that build the same way.
+// prints the numbers.
 //
 //	DESKPOST_MEASURE=one  one ready, review and comment, rehearsed and real
 //	DESKPOST_MEASURE=many N ready at once on N changes (DESKPOST_MEASURE_N, default 20)

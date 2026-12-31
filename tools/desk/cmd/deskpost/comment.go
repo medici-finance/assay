@@ -44,9 +44,15 @@ func runComment(owner, name string, num int, wantHead string, forcedKind *deskki
 
 	// repo + num are the budget scope, known from argv with no network call — so the gate
 	// runs upstream of the POST below rather than after it (writeflow.go, runOutward).
-	return runOutward(args, opts, repo, num, writeVerb{owner: owner, name: name, number: num,
+	verb := writeVerb{owner: owner, name: name, number: num,
 		evidence: func(e *evidence, _ string, _ bool) { commentEvidence(e, owner, name, num, forcedKind) },
-	}.with(func(entries []deskkit.Entry, opts postOpts, at *attempt) writeResult {
+	}
+	if wantHead != "" {
+		// The caller pinned the comment to a head, so the head is read again right before the
+		// post. Nothing else a comment depends on needs a second look.
+		verb.lastReads = func(e *evidence) { start(e, keyPull(num), readPull(num)) }
+	}
+	return runOutward(args, opts, repo, num, verb.with(func(entries []deskkit.Entry, opts postOpts, at *attempt) writeResult {
 		// This backend has reviewer custody on both forges. Resolve the caller at the
 		// shared entry point before minting credentials or reading a target: ordinary
 		// comments must never silently borrow another role's identity (#2202).
@@ -95,11 +101,15 @@ func runComment(owner, name string, num int, wantHead string, forcedKind *deskki
 		if err != nil {
 			return withDigest(fromReadErr(preVerb, repo, num, "", err), dig)
 		}
+		view := client
+		if wantHead != "" {
+			view = at.latest()
+		}
 		var tgt *target
 		if forcedKind != nil {
-			tgt, err = resolveTargetKind(client, num, *forcedKind)
+			tgt, err = resolveTargetKind(view, num, *forcedKind)
 		} else {
-			tgt, err = resolveTarget(client, num)
+			tgt, err = resolveTarget(view, num)
 		}
 		if err != nil {
 			return withDigest(fromReadErr(preVerb, repo, num, "", err), dig)
