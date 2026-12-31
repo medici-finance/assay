@@ -1,0 +1,123 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "forge-neutral/11",
+  "at": "2026-12-28T09:42:07Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "09b206ccb8ddbac2892b5cd3043d7b43f63c662d",
+  "basis": "recorded",
+  "run": {
+    "tree": "268bbf35f8f4e1e92be902a2b3f05514f7422568",
+    "checks": [
+      {
+        "id": "1",
+        "hash": "16b77912162ba5aeb17f08acc378f43116aa72a4",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:1e06514522cbdf128b9510e4154cdb5d51e36865778a3f491d6810a47770ed22",
+        "sandbox": "none",
+        "base": "fail"
+      },
+      {
+        "id": "2",
+        "hash": "624ae4cb79661d3352dcc39160e1fa1c78c47f9a",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "sandbox": "none",
+        "base": "fail"
+      },
+      {
+        "id": "3",
+        "hash": "57ad7c62817a4b974a1077e01fb45470479003f5",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:290730456b8783d0aa62da92fe99b718620d172a9b44af13918c71cb2914e558",
+        "sandbox": "none",
+        "base": "fail"
+      },
+      {
+        "id": "6",
+        "hash": "ce7eb432398ee54e0c9cb08305fe7b245da2434f",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:a96bfa9b45a6d8b984f50c55a35f5d511e7e5e46fa862bf76b62e94e3a14a81e",
+        "sandbox": "none"
+      },
+      {
+        "id": "7",
+        "hash": "3f178a7974337781e7dd4061a3e9ed20b3a57a60",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:a96bfa9b45a6d8b984f50c55a35f5d511e7e5e46fa862bf76b62e94e3a14a81e",
+        "sandbox": "none"
+      },
+      {
+        "id": "8a",
+        "hash": "4872d8918028d53ff2df1ebfebd3d9c9fd8472bd",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:a96bfa9b45a6d8b984f50c55a35f5d511e7e5e46fa862bf76b62e94e3a14a81e",
+        "sandbox": "none"
+      },
+      {
+        "id": "9",
+        "hash": "cbe084ad446093af0c21bfa3deb22eab5a675caa",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:00d3cb7167c5b6f5daff8fe610380a3ab8b2f4b01b16ff6f9f4a7117ef66d35e",
+        "sandbox": "none",
+        "base": "fail"
+      },
+      {
+        "id": "11",
+        "hash": "dfa8016c80d9e50c7bbac60be45b2cce3d76e160",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:83356db064c08a9e571541c76a530b4bb131ce22dc892661ee97da6d6980b20b",
+        "sandbox": "none",
+        "base": "pass"
+      },
+      {
+        "id": "12",
+        "hash": "c24116ea420cc292ff2821c17267a3417b7ff954",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:e2d4dda5670f9c529b56e39652cc39bcd08b98cbfbaef115c1d03d65f6a2dc06",
+        "sandbox": "none",
+        "base": "fail"
+      },
+      {
+        "id": "13",
+        "hash": "0ccea368e54fb926a22929078b60261413ab8047",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:a96bfa9b45a6d8b984f50c55a35f5d511e7e5e46fa862bf76b62e94e3a14a81e",
+        "sandbox": "none"
+      },
+      {
+        "id": "Q2",
+        "hash": "9c10888b3407ae8ccf27f4e07836de67c9c343b9",
+        "result": "fail",
+        "answer": {
+          "asked": "65a1402ab8e40cbaf1d0861c2f2477793a8962d8",
+          "path": "withheld",
+          "lines": "2394-2562",
+          "reason": "No. Three places still give only a gh command and call it neither optional nor a convenience: line 2394, the check of the first draft pull request (gh pr view, gh pr diff); line 2436, the check of the reviewer App (gh api /app/installations); lines 2560-2562, the offline checksums file (gh release download; the https address in item 3 is for --fetch only). In the other steps gh or glab is marked optional or has another way beside it."
+        }
+      }
+    ],
+    "started": "2026-12-28T09:39:44Z",
+    "verdict": "fail",
+    "base_commit": "76971f520aabb6bcd7608cca5b39a741adc2aa45",
+    "tool": "statusgen v1.0.110",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}

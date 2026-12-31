@@ -1,0 +1,60 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "desk-supervision/08",
+  "at": "2026-12-30T22:23:52Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "ac5ed03ec17bb3d4e31f2d5397c304421e6c01e5",
+  "basis": "recorded",
+  "run": {
+    "tree": "d2ac89b42b010aa0bc1533bc41f68726340da6c6",
+    "checks": [
+      {
+        "id": "2",
+        "hash": "1ae0581fd75ad7690ee1a2ec15a3d081f520b200",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:b743530be94017f9c98be4c86d2fac0a61cc15d46338ade5adaacc597dc8fdc6",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "3",
+        "hash": "548bfe0f9eda27ec519ba68235a65e3f1cc24cff",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "7",
+        "hash": "fe798b909387611b0712cc603eca03060e5fdc17",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:a3c652b937fe85c65fef668d72ae89160bbc7915f4d235341d6a19b642a9a87b",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "Q1",
+        "hash": "74f96585886abaefb380688d4e9a637003e3ce50",
+        "result": "fail",
+        "answer": {
+          "asked": "92377857b03b8396d5f2d0ebdda44a70a6c0d67b",
+          "path": "docs/streams/desk-supervision/08-report.md",
+          "lines": "200-258",
+          "reason": "All five fixtures are still one shape: repair one small function, set the status line; no new task has an obstacle state. No adoption rests on it (worker stays the default kit). But the report limits its result by run length, single model and wedge signal only; it never says that the tasks share one shape or that none has a stale base, unclear brief, red check, review round or block, so that limit is not stated."
+        }
+      }
+    ],
+    "started": "2026-12-30T22:16:05Z",
+    "verdict": "fail",
+    "tool": "statusgen v1.0.112",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}

@@ -39,12 +39,23 @@ checks:
       - {kind: exit, op: ==, value: "0"}
   - id: "2"
     class: host
-    run: grep -cF -e 'works' -e 'needs-port' -e 'documented-workaround' -e 'out-of-scope' docs/streams/windows-port/portability-audit.md
+    run: |-
+      f=docs/streams/windows-port/portability-audit.md
+      for t in works needs-port documented-workaround out-of-scope; do
+        echo "$t $(grep -cE "^[|].*[|] \`$t\`" "$f")"
+      done
+      echo "rows $(grep -cE '^[|].*[|] `(works|needs-port|documented-workaround|out-of-scope)`' "$f")"
     expect:
-      - {kind: stdout, op: contains, value: '>= 6'}
+      - {kind: exit, op: ==, value: '0'}
+      - {kind: stdout, op: regex, value: '(?m)^works [1-9]'}
+      - {kind: stdout, op: regex, value: '(?m)^needs-port [1-9]'}
+      - {kind: stdout, op: regex, value: '(?m)^documented-workaround [1-9]'}
+      - {kind: stdout, op: regex, value: '(?m)^out-of-scope [1-9]'}
+      - {kind: stdout, op: regex, value: '(?m)^rows ([6-9]|[1-9][0-9]+)$'}
     text: |-
       The four disposition tokens are all used:
       at least six disposition mentions across the table (each of the six surface classes carries one)
+    unmatched: ['That each of the six surface classes has a row. The command counts the rows, not the classes (reviewer).']
   - id: "3"
     class: host
     run: grep -q 'inject-resident-rules.sh' docs/streams/windows-port/portability-audit.md && head -1 plugins/assay/hooks/inject-resident-rules.sh | grep -qF '#!/bin/bash' && grep -qF 'bash \"' plugins/assay/hooks/hooks.json
@@ -71,10 +82,11 @@ checks:
     class: host
     run: grep -cE -e 'windows-port/0[1-5]' -e 'follow-up' docs/streams/windows-port/portability-audit.md
     expect:
-      - {kind: stdout, op: contains, value: '>= 6'}
+      - {kind: stdout, op: '>=', value: '6'}
     text: |-
       Every triage row names an owning brief or issue:
       each disposition points somewhere it is owned
+    unmatched: ['That every row names an owner. The command only counts the lines that name a brief, and some rows say `n/a` in the column for the owner (reviewer).']
   - id: "7"
     class: host
     run: grep -qiF -e 'winsock' -e 'registry hive' docs/streams/windows-port/portability-audit.md

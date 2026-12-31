@@ -66,7 +66,7 @@ they name no real path in this repository.)
 packet: first-pass review (opening verdict on class settles-in-one-block; round count 0)
 finding-class: settles-in-one-block
 first-pass search:
-  command:   grep -rn 'settles in one block' src/ docs/
+  command:   git grep -n 'settles in one block'   # at the repository root: all tracked files
   scope:     changed surface (src/pay.go), the item's required deliverables
              (docs/overview.md is a listed deliverable), and references to the
              settlement claim across the repository
@@ -114,7 +114,7 @@ finding-class: settles-in-one-block
 prior packet: A.1 (CHANGES_REQUESTED on src/pay.go:42 and docs/overview.md:9)
 worker fix: both occurrences now read "settles within three blocks"
 re-review search (A.1's recorded search, re-run at the new head):
-  command:   grep -rn 'settles in one block' src/ docs/
+  command:   git grep -n 'settles in one block'   # at the repository root: all tracked files
   scope:     same as A.1 — changed surface, required deliverables, and references to
              the settlement claim across the repository
   exclusions: vendored third-party trees under vendor/ (read, not this item's deliverable)
@@ -260,7 +260,7 @@ C.3 to C.5 are numbered after C.1 and C.2 because those ids are stable.
 packet: first-pass review (review pass 1; opening verdict, round count 0)
 finding-class: settles-in-one-block
 first-pass search:
-  command:   grep -rn 'settles in one block' src/ docs/
+  command:   git grep -n 'settles in one block'   # at the repository root: all tracked files
   scope:     changed surface (src/pay.go), the item's required deliverables
              (docs/overview.md, docs/api.md), and references to the settlement claim
              across the repository
@@ -271,6 +271,8 @@ in-scope occurrences (reported TOGETHER):
   - src/pay.go:42        the false settlement claim in a code comment
                                                       scope basis: acceptance-obligation
   - docs/overview.md:9   the same assertion in prose  scope basis: acceptance-obligation
+excluded (read, not in scope):
+  - vendor/x/readme.md:3 an incidental substring match in a third-party readme
 other findings:
   - docs/notes.md:12     an advisory note; scope basis: none -> NON-BLOCKING,
                          filed as a linked follow-up

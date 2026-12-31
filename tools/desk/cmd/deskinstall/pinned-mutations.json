@@ -412,8 +412,8 @@
     {
       "name": "goes on after an interrupt",
       "file": "cmd/deskinstall/pinned.go",
-      "old": "errors.Is(err, errInterrupted) {\n",
-      "new": "false {\n"
+      "old": "p.asUser(p.user, hidden, p.stdout, p.stderr); errors.Is(err, errInterrupted) {\n",
+      "new": "p.asUser(p.user, hidden, p.stdout, p.stderr); false {\n"
     },
     {
       "name": "ends only the programs that heed SIGTERM",
@@ -588,6 +588,30 @@
       "file": "cmd/deskinstall/root_unix.go",
       "old": "asked.Add(userDelay)",
       "new": "asked.Add(3 * userDelay)"
+    },
+    {
+      "name": "lets git ask for a login on a terminal that is not there",
+      "file": "cmd/deskinstall/root_unix.go",
+      "old": "export GIT_TERMINAL_PROMPT=0; ",
+      "new": ""
+    },
+    {
+      "name": "tells only its own shell, not git, that there is no terminal",
+      "file": "cmd/deskinstall/root_unix.go",
+      "old": "export GIT_TERMINAL_PROMPT=0; ",
+      "new": "GIT_TERMINAL_PROMPT=0; "
+    },
+    {
+      "name": "does not say what a failed fetch ran without",
+      "file": "cmd/deskinstall/pinned.go",
+      "old": "checkout, err, fetchHint)",
+      "new": "checkout, err, fetchHint[:0])"
+    },
+    {
+      "name": "blames the login for an interrupted fetch",
+      "file": "cmd/deskinstall/pinned.go",
+      "old": "&commit, p.stderr); errors.Is(err, errInterrupted) {",
+      "new": "&commit, p.stderr); false {"
     }
   ]
 }
