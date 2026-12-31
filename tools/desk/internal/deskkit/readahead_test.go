@@ -423,13 +423,13 @@ func TestWorkerRecordReadsTogether(t *testing.T) {
 		answers map[string]string
 		valid   bool
 	}{
-		"valid":            {map[string]string{"/issues/41": issue("closed"), "/graphql": history(nil), "/timeline": stamped(desk)}, true},
-		"open":             {map[string]string{"/issues/41": issue("open"), "/graphql": history(nil), "/timeline": "HTTP 500"}, false},
-		"edited":           {map[string]string{"/issues/41": issue("closed"), "/graphql": history("2026-01-02T00:00:00Z"), "/timeline": "HTTP 500"}, false},
-		"issue unread":     {map[string]string{"/issues/41": "HTTP 500", "/graphql": "HTTP 502", "/timeline": "HTTP 503"}, false},
-		"history unread":   {map[string]string{"/issues/41": issue("closed"), "/graphql": "HTTP 502", "/timeline": "HTTP 503"}, false},
-		"labels unread":    {map[string]string{"/issues/41": issue("closed"), "/graphql": history(nil), "/timeline": "HTTP 503"}, false},
-		"stamped by other": {map[string]string{"/issues/41": issue("closed"), "/graphql": history(nil), "/timeline": stamped("someone")}, false},
+		"valid":            {map[string]string{"/issues/41": issue("closed"), "/graphql": history(nil), "/events": stamped(desk)}, true},
+		"open":             {map[string]string{"/issues/41": issue("open"), "/graphql": history(nil), "/events": "HTTP 500"}, false},
+		"edited":           {map[string]string{"/issues/41": issue("closed"), "/graphql": history("2026-01-02T00:00:00Z"), "/events": "HTTP 500"}, false},
+		"issue unread":     {map[string]string{"/issues/41": "HTTP 500", "/graphql": "HTTP 502", "/events": "HTTP 503"}, false},
+		"history unread":   {map[string]string{"/issues/41": issue("closed"), "/graphql": "HTTP 502", "/events": "HTTP 503"}, false},
+		"labels unread":    {map[string]string{"/issues/41": issue("closed"), "/graphql": history(nil), "/events": "HTTP 503"}, false},
+		"stamped by other": {map[string]string{"/issues/41": issue("closed"), "/graphql": history(nil), "/events": stamped("someone")}, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var got [2]string

@@ -10,8 +10,8 @@
     {
       "name": "drop the comments deadline (a stalled forge hangs the inbox indefinitely)",
       "file": "cmd/deskinbox/detail.go",
-      "old": "\treturn &http.Client{Timeout: commentsTimeout}",
-      "new": "\treturn &http.Client{}"
+      "old": "\treturn deskkit.SharedReadClient(commentsTimeout)",
+      "new": "\treturn deskkit.SharedReadClient(0)"
     },
     {
       "name": "go back to http.DefaultClient for the comments read",
