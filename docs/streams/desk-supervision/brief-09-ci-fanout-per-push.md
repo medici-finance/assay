@@ -49,7 +49,7 @@ checks:
   - id: "1"
     class: host
     run: |-
-      PR=$(gh pr list --repo medici-finance/assay --state all --author 'assay-verifier-app[bot]' --limit 1 --json number --jq '.[0].number') && test -n "$PR" || exit 3
+      PR=$(gh pr list --repo medici-finance/assay --state all --author 'assay-verifier-app[bot]' --limit 100 --json number,createdAt --jq 'map(select(.createdAt < (now - 3600 | todate))) | max_by(.createdAt) // empty | .number') && test -n "$PR" || exit 3
       B=$(gh pr view "$PR" --repo medici-finance/assay --json headRefName --jq .headRefName) && test -n "$B" || exit 3
       r=$(gh run list --repo medici-finance/assay --branch "$B" --limit 200 --json workflowName,event) || exit 3
       test "$(printf '%s\n' "$r" | jq length)" -lt 200 || { echo 'could-not-check: more runs than were read'; exit 3; }
@@ -64,7 +64,7 @@ checks:
       - {kind: lines, op: contains, value: ci/pull_request}
       - {kind: lines, op: excludes, value: ci/push}
     needs: [forge]
-    text: 'the list contains `leaksweep-control/pull_request`, `leaksweep-pattern/pull_request`, `changelog-check/pull_request`, `statusgen-board/pull_request` and `ci/pull_request`, and does not contain `ci/push`. `ci` has to run on a docs-only pull request, because it reports the required check `build-test`; a push to a pull-request branch must not start it a second time'
+    text: 'for the newest pull request of the verify desk that is at least an hour old, so that its runs have started, the list contains `leaksweep-control/pull_request`, `leaksweep-pattern/pull_request`, `changelog-check/pull_request`, `statusgen-board/pull_request` and `ci/pull_request`, and does not contain `ci/push`. `ci` has to run on a docs-only pull request, because it reports the required check `build-test`; a push to a pull-request branch must not start it a second time'
   - id: "2"
     class: host
     tags: [dereference, risk-bearing]
