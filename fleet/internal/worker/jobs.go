@@ -154,8 +154,10 @@ func rejections(s api.Spec) string {
 	return b.String()
 }
 
-// unclosed keeps a text from ending the tag that it stands in.
-func unclosed(tag, text string) string { return strings.ReplaceAll(text, "</"+tag, "< /"+tag) }
+// unclosed keeps a text from ending the tag that it stands in, and from looking like the owner's words.
+func unclosed(tag, text string) string {
+	return strings.NewReplacer("</"+tag, "< /"+tag, "<owner_request", "< owner_request", "</owner_request", "< /owner_request").Replace(text)
+}
 
 func (w *worker) build(ctx context.Context) (*api.Result, error) {
 	saving, stopSaving := context.WithCancel(ctx)
