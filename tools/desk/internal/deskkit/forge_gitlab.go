@@ -11,7 +11,6 @@ import (
 	"math"
 	"net/http"
 	"net/url"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -1508,7 +1507,7 @@ type glGQLTrustEnvelope struct {
 // too (some fixtures and older schemas render the numeric id directly); anything else is an
 // error, never a defaulted 0 — an id-less human event fails closed in trustedContentAuthor,
 // but silently manufacturing that state from a schema surprise would hide the surprise.
-var gitlabGlobalIDRe = regexp.MustCompile(`^gid://gitlab/[A-Za-z]+/([0-9]+)$`)
+var gitlabGlobalIDRe = lazyRegexp(`^gid://gitlab/[A-Za-z]+/([0-9]+)$`)
 
 func gitlabGlobalUserID(gid string) (int64, error) {
 	gid = strings.TrimSpace(gid)
@@ -3179,7 +3178,7 @@ func gitlabCreateMRBackoff(attempt int) time.Duration {
 // exist"]}}`, which renders as `{message: {source_branch: [does not exist]}}` (issue #6281).
 // The `[^\]]*` keeps the match inside the source_branch key's own message list, so a
 // "does not exist" that belongs to another key (target_branch) never satisfies it.
-var reGitLabKeyedMissingSource = regexp.MustCompile(`\{source_branch: \[[^\]]*does not exist`)
+var reGitLabKeyedMissingSource = lazyRegexp(`\{source_branch: \[[^\]]*does not exist`)
 
 // gitlabIsTransientMissingSourceBranch reports whether err is GitLab's transient
 // "source branch does not exist" refusal on the create-MR endpoint immediately after a

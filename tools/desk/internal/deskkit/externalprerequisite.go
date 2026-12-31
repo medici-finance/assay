@@ -41,7 +41,6 @@ package deskkit
 // grant. This is the whole reason the readers below pass SkipFenced.
 
 import (
-	"regexp"
 	"strings"
 	"time"
 )
@@ -55,7 +54,7 @@ import (
 // The value is a human summary; its PRESENCE is the declaration, and the authoritative
 // enumeration of conditions is the finding block (each a BlockerExternalPrereq blocking
 // finding). The value may not be empty — a declaration that says nothing declares nothing.
-var externalPrereqOnly = regexp.MustCompile(`(?i)^[ \t]*External-Prereq-Only:[ \t]*(\S.*?)[ \t\r]*$`)
+var externalPrereqOnly = lazyRegexp(`(?i)^[ \t]*External-Prereq-Only:[ \t]*(\S.*?)[ \t\r]*$`)
 
 // clearedPrereq matches the APPROVE-side citation: the reviewer names one satisfied
 // prerequisite and the evidence that satisfied it.
@@ -66,7 +65,7 @@ var externalPrereqOnly = regexp.MustCompile(`(?i)^[ \t]*External-Prereq-Only:[ \
 // declared on the CR), the external OBJECT the prerequisite is about, and the SATISFYING
 // REF the reviewer observed (a merge commit, a decision-event id). All three are required;
 // a citation missing any of them cites nothing this reader can bind to fresh evidence.
-var clearedPrereq = regexp.MustCompile(`(?i)^[ \t]*Cleared-Prereq:[ \t]*(\S.*?)[ \t\r]*$`)
+var clearedPrereq = lazyRegexp(`(?i)^[ \t]*Cleared-Prereq:[ \t]*(\S.*?)[ \t\r]*$`)
 
 // ExternalPrereqOnlyDeclared reports whether a CHANGES_REQUESTED body carries a
 // well-formed External-Prereq-Only declaration line. It is the shared CLASSIFIER — the

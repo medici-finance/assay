@@ -3,7 +3,6 @@ package deskkit
 import (
 	"fmt"
 	"io"
-	"regexp"
 	"runtime/debug"
 	"time"
 
@@ -131,7 +130,7 @@ func HotfixIneligibleMatch(p string) string {
 // hotfixTagPattern is the ONLY hotfix grammar: a bare release tag, `+hotfix-`, and exactly
 // twelve lowercase hex digits of the source commit. Any other `+…` suffix is neither a
 // hotfix nor a pin.
-var hotfixTagPattern = regexp.MustCompile(`^(v[0-9]+\.[0-9]+\.[0-9]+)\+hotfix-([0-9a-f]{12})$`)
+var hotfixTagPattern = lazyRegexp(`^(v[0-9]+\.[0-9]+\.[0-9]+)\+hotfix-([0-9a-f]{12})$`)
 
 // IsHotfix reports whether tag is exactly `vX.Y.Z+hotfix-<12 hex>`.
 func IsHotfix(tag string) bool { return hotfixTagPattern.MatchString(tag) }
