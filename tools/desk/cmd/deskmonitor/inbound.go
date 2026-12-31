@@ -33,6 +33,8 @@ package main
 import (
 	"fmt"
 	"io"
+
+	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
 const inboundUsage = `Usage: deskmonitor inbound [--token-file OWNER=PATH ...] [owner/repo ...]
@@ -119,7 +121,7 @@ var fetchIssueKeys = func(repo string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	issues, err := f.ListOpenIssues(fr)
+	issues, err := deskkit.KeptOpenIssues(f, fr)
 	if err != nil {
 		return nil, err
 	}

@@ -56,7 +56,14 @@ func TestMain(m *testing.M) {
 	defaultHost.url = srv.URL
 	forgeAPIBase = srv.URL
 	restore := deskkit.SetCITokenAPIBaseForTest(srv.URL)
+	home, err := os.MkdirTemp("", "deskread-home-") // the reads keep lists there
+	if err != nil {
+		panic(err)
+	}
+	_ = os.Setenv("HOME", home)
+	_ = os.Setenv("USERPROFILE", home)
 	code := gitquiet.Run(m)
+	_ = os.RemoveAll(home)
 	restore()
 	srv.Close()
 	if hits := defaultHostHits(); len(hits) > 0 {

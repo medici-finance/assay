@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -313,6 +314,30 @@ func (h *fakeHub) answer(query string, vars obj) (out obj) {
 	}
 	data, errs := obj{}, []any{}
 	for _, top := range g.fields() {
+		if top.name == "nodes" {
+			named := []any{}
+			ids, _ := vars["ids"].([]any)
+			for i, id := range ids {
+				x := h.byID(id.(string))
+				if x == nil {
+					named = append(named, nil)
+					errs = append(errs, obj{"type": "NOT_FOUND", "path": []any{top.alias, i}, "message": "Could not resolve to a node with the global id"})
+					continue
+				}
+				named = append(named, value(x, top, vars))
+			}
+			data[top.alias] = named
+			continue
+		}
+		if top.name == "user" {
+			if vars[top.when] == true {
+				data[top.alias] = nil
+				if x := h.byID("User " + vars[strings.TrimPrefix(strings.TrimSpace(top.args["login"]), "$")].(string)); x != nil {
+					data[top.alias] = value(x, top, vars)
+				}
+			}
+			continue
+		}
 		repo := obj{}
 		for _, f := range top.sub {
 			if f.when != "" && vars[f.when] != true {
@@ -329,6 +354,7 @@ func (h *fakeHub) answer(query string, vars obj) (out obj) {
 						all = append(all, x)
 					}
 				}
+				inOrder(all, f, vars)
 				repo[f.alias] = value(all, f, vars)
 				continue
 			}
@@ -357,11 +383,71 @@ func (h *fakeHub) answer(query string, vars obj) (out obj) {
 	return out
 }
 
+// idOf is the global id of an account, a label, an issue or a change.
+func idOf(x obj) string {
+	if n, ok := x["number"]; ok {
+		return fmt.Sprintf("%s %v", x["__typename"], n)
+	}
+	if login, ok := x["login"]; ok {
+		return fmt.Sprintf("%s %v", x["__typename"], login)
+	}
+	return fmt.Sprintf("Label %v", x["name"])
+}
+
+func (h *fakeHub) byID(id string) obj {
+	for _, all := range []map[int]obj{h.issues, h.changes} {
+		for _, x := range all {
+			if idOf(x) == id {
+				return x
+			}
+			if by, _ := x["author"].(obj); by != nil && idOf(by) == id {
+				return by
+			}
+			for _, l := range x["labels"].([]any) {
+				if idOf(l.(obj)) == id {
+					return obj{"__typename": "Label", "name": l.(obj)["name"]}
+				}
+			}
+			events, _ := x["timelineItems"].([]any)
+			for _, e := range events {
+				if by, _ := e.(obj)["actor"].(obj); by != nil && idOf(by) == id {
+					return by
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// inOrder sorts a list as the field asks, by a variable or in its own words.
+func inOrder(all []any, f gqlField, vars obj) {
+	field, direction := strings.Trim(f.args["field"], " {}"), strings.Trim(f.args["direction"], " {}")
+	if by, ok := vars[strings.Trim(f.args["orderBy"], "$ ")].(map[string]any); ok {
+		field, direction = by["field"].(string), by["direction"].(string)
+	}
+	key := map[string]string{"UPDATED_AT": "updatedAt", "CREATED_AT": "createdAt"}[field]
+	if key == "" {
+		return
+	}
+	slices.SortStableFunc(all, func(a, b any) int {
+		c := strings.Compare(a.(obj)[key].(string), b.(obj)[key].(string))
+		if direction == "DESC" {
+			return -c
+		}
+		return c
+	})
+}
+
 func wanted(x obj, f gqlField, vars obj) bool {
+	if since, ok := vars[strings.Trim(f.args["since"], "$ {}")].(string); ok && x["updatedAt"].(string) < since {
+		return false
+	}
 	ask := func(arg string) string {
 		w := strings.TrimSpace(f.args[arg])
 		if v, ok := vars[strings.TrimPrefix(w, "$")]; ok && strings.HasPrefix(w, "$") {
 			return fmt.Sprint(v)
+		} else if strings.HasPrefix(w, "$") {
+			return "" // a variable that was not sent
 		}
 		return w
 	}
@@ -392,6 +478,9 @@ func value(v any, f gqlField, vars obj) any {
 				continue
 			}
 			x, known := v[s.name]
+			if s.name == "id" && !known {
+				x, known = idOf(v), true
+			}
 			if !known {
 				panic(fmt.Sprintf("%v has no field %s", v["__typename"], s.name))
 			}
@@ -417,7 +506,7 @@ func value(v any, f gqlField, vars obj) any {
 		from, to := number("after"), 0
 		if last := number("last"); last > 0 {
 			from, to = max(0, len(list)-last), len(list)
-		} else if to = min(len(list), from+number("first")); number("first") == 0 {
+		} else if to = min(len(list), from+number("first")); number("first") == 0 && slices.ContainsFunc(f.sub, func(s gqlField) bool { return s.name == "nodes" }) {
 			panic("the list " + f.name + " is asked without a length")
 		}
 		nodes := []any{}
