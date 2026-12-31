@@ -8,6 +8,12 @@
   },
   "mutations": [
     {
+      "name": "an answer asked for before a write is still used after it (reddens TestAnswerTakenOnceAndDroppedByAWrite)",
+      "file": "cmd/deskclose/github.go",
+      "old": "\tforget()\n\tif _, err := fg.PostCommentTyped(",
+      "new": "\tif _, err := fg.PostCommentTyped("
+    },
+    {
       "name": "a WORKER token falls through to the reviewer half (the single-actor close, restated as a mutation)",
       "file": "cmd/deskclose/superseded.go",
       "old": "\tif who.role == roleWorker {",

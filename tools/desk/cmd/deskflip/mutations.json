@@ -8,6 +8,12 @@
   },
   "mutations": [
     {
+      "name": "ask for the second round of reads though the rollup already refuses (a red check pays for the label timeline and the file list again \u2014 reddens TestFlipReadsTogether)",
+      "file": "cmd/deskflip/flip.go",
+      "old": "\tif state == ciGreen || state == ciEmpty {",
+      "new": "\tif state != ciEmpty-1 {"
+    },
+    {
       "name": "disarm the model-capability floor refusal (a below-tier or self-applied-stamp session flips freely)",
       "file": "cmd/deskflip/flip.go",
       "old": "\tdefault: // FloorRefuse\n\t\treturn deskkit.Refused(fmt.Sprintf(\"condition %s: %s\", condModelFloor, d.Message))",

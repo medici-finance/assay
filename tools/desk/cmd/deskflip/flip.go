@@ -75,7 +75,8 @@ const (
 //
 // What this costs a REFUSAL, in forge reads: a `mergeable` refusal is now 1 (the PR document)
 // rather than 4; a `checks-green` refusal is now 3 (PR, reviews, rollup) rather than 4, the
-// one dropped being the paginated timeline. No condition was added, removed, weakened, or
+// one dropped being the paginated timeline. (The reads are now sent in rounds, reads.go: a refusal
+// by reviewer-approved or checks-green sends five requests and waits for two of them.) No condition was added, removed, weakened, or
 // made conditional, and no refusal's condition NAME changed — callers key on those names, and
 // a name that drifts breaks every one of them.
 //
