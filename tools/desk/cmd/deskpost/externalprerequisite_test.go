@@ -7,6 +7,7 @@ import (
 
 	"github.com/medici-finance/assay/tools/desk/cmd/deskpost/internal/bodycheck"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
+	"github.com/medici-finance/assay/tools/desk/internal/reviewflow"
 )
 
 // --- fixtures & builders -----------------------------------------------------
@@ -113,6 +114,8 @@ func TestExternalPrerequisiteSameHead(t *testing.T) {
 // TestExternalPrerequisiteMixedAndForged — mixed content findings, worker-authored
 // clearance, quoted markers, unrelated objects and unreadable source data cannot clear the
 // rejection.
+//
+// regression: #3715
 func TestExternalPrerequisiteMixedAndForged(t *testing.T) {
 	extFinding := epqExternalFinding("epq-1", epqPrereqObject)
 	goodCite := "epq-1 " + epqPrereqObject + " " + epqMergeSHA
@@ -219,6 +222,18 @@ func TestExternalPrerequisiteMixedAndForged(t *testing.T) {
 		}
 	})
 
+	// The observation is the declared object's own and is correct; only the citation names
+	// something else. A clearance is for the object the rejection declared.
+	t.Run("cited object other than the declared one blocks", func(t *testing.T) {
+		withObserver(t, func(deskkit.PrereqCondition) deskkit.PrereqObservation { return epqSatisfied() })
+		cr := epqReview("CHANGES_REQUESTED", testHead, epqCRAt, epqCRBody("waiting", extFinding))
+		ap := epqReview("APPROVED", testHead, epqApproveAt, epqApproveBody("epq-1 example-org/tracker#999 "+epqMergeSHA))
+		out := clearedByExternalPrereq([]reviewInfo{cr, ap}, testHead, false)
+		if !out.declared || out.decision.Cleared {
+			t.Fatalf("decision = %+v, want declared but NOT cleared (the citation names another object)", out)
+		}
+	})
+
 	t.Run("unreadable source data blocks", func(t *testing.T) {
 		withObserver(t, func(deskkit.PrereqCondition) deskkit.PrereqObservation {
 			return deskkit.PrereqObservation{Object: epqPrereqObject, Readable: false} // could-not-check
@@ -239,6 +254,8 @@ func TestExternalPrerequisiteMixedAndForged(t *testing.T) {
 
 // TestExternalPrerequisiteFreshnessAndLanes — wrong revision, a prerequisite predating the
 // rejection, a later revocation and a standing security failure continue to block.
+//
+// regression: #3715
 func TestExternalPrerequisiteFreshnessAndLanes(t *testing.T) {
 	extFinding := epqExternalFinding("epq-1", epqPrereqObject)
 	goodCite := "epq-1 " + epqPrereqObject + " " + epqMergeSHA
@@ -295,6 +312,74 @@ func TestExternalPrerequisiteFreshnessAndLanes(t *testing.T) {
 			t.Fatalf("reason did not name the security retraction")
 		}
 	})
+
+	// A citation on an approval submitted before the rejection does not answer it, even when a
+	// later approval (which cites nothing) stands over the rejection.
+	t.Run("citation predating the rejection blocks", func(t *testing.T) {
+		withObserver(t, func(deskkit.PrereqCondition) deskkit.PrereqObservation { return epqSatisfied() })
+		out := clearedByExternalPrereq([]reviewInfo{
+			epqReview("APPROVED", testHead, "2026-09-21T09:30:00Z", epqApproveBody(goodCite)),
+			epqReview("CHANGES_REQUESTED", testHead, epqCRAt, epqCRBody("waiting", extFinding)),
+			epqReview("APPROVED", testHead, epqApproveAt, epqApproveBody()),
+		}, testHead, false)
+		if !out.declared || out.decision.Cleared {
+			t.Fatalf("decision = %+v, want declared but NOT cleared (the citation is older than the rejection)", out)
+		}
+	})
+
+	// The LAST rejection at the head is the standing one. When it declares no prerequisite, it
+	// cancels an earlier declaration and only the ordinary rule applies. The ready gate and the
+	// board's reduction are both asserted, over the same records, so they cannot come apart.
+	declared := func(at string) reviewInfo {
+		return epqReview("CHANGES_REQUESTED", testHead, at, epqCRBody("waiting", extFinding))
+	}
+	undeclared := func(at string) reviewInfo {
+		return epqReview("CHANGES_REQUESTED", testHead, at, "Verdict: request-changes\n\nThe retry loop never exits.\n")
+	}
+	approve := func(at string, cites ...string) reviewInfo {
+		return epqReview("APPROVED", testHead, at, epqApproveBody(cites...))
+	}
+	for _, tc := range []struct {
+		name    string
+		reviews []reviewInfo
+		stands  bool // the declaration stands, and the pull request flips
+	}{
+		{"declaration stands with no later rejection (control)",
+			[]reviewInfo{declared(epqCRAt), approve(epqApproveAt, goodCite)}, true},
+		{"later rejection after the approval cancels the declaration",
+			[]reviewInfo{declared(epqCRAt), approve(epqApproveAt, goodCite),
+				undeclared("2026-09-21T12:00:00Z"), approve("2026-09-21T13:00:00Z")}, false},
+		{"later rejection before the approval cancels the declaration",
+			[]reviewInfo{declared(epqCRAt), undeclared("2026-09-21T10:15:00Z"), approve(epqApproveAt, goodCite)}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, _ := setupFake(t)
+			withObserver(t, func(deskkit.PrereqCondition) deskkit.PrereqObservation { return epqSatisfied() })
+			f.reviews, f.status = tc.reviews, greenStatus()
+
+			if out := clearedByExternalPrereq(tc.reviews, testHead, false); out.declared != tc.stands || out.decision.Cleared != tc.stands {
+				t.Errorf("ready decision = %+v, want declared and cleared = %v", out, tc.stands)
+			}
+			var facts []reviewflow.ReviewFact
+			for _, r := range tc.reviews {
+				facts = append(facts, reviewflow.ReviewFact{Author: r.User.Login, State: r.State, CommitID: r.CommitID,
+					SubmittedAt: r.SubmittedAt, Reviewer: true, ExternalPrereq: deskkit.ExternalPrereqOnlyDeclared(r.Body)})
+			}
+			st := reviewflow.ReduceReviews(facts, testHead)
+			if !st.Blocking || !st.SuspectNoOp || st.ExternalPrereqDeclared != tc.stands {
+				t.Errorf("board reduction: blocking=%v suspect=%v declared=%v, want true, true, %v",
+					st.Blocking, st.SuspectNoOp, st.ExternalPrereqDeclared, tc.stands)
+			}
+
+			code, wantFlips := run(readyArgs(exampleRepo)), 0
+			if tc.stands {
+				wantFlips = 1
+			}
+			if (code == 0) != tc.stands || f.flips != wantFlips {
+				t.Errorf("ready exit = %d, flips = %d, want flipped = %v", code, f.flips, tc.stands)
+			}
+		})
+	}
 
 	// The honest, fully-satisfied case still clears — so the negatives above are proving a
 	// discriminating gate, not one that refuses everything.

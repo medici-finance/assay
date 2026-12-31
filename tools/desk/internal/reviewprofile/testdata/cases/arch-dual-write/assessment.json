@@ -3,7 +3,7 @@
   "assessmentId": "arch-dual-write.r1",
   "profile": {"id": "architecture", "version": "1"},
   "subject": {
-    "repository": "example/ledger-service",
+    "repository": "example/lambda-service",
     "base": "6666666666666666666666666666666666666666",
     "head": "7777777777777777777777777777777777777777"
   },
@@ -32,7 +32,7 @@
     "workload": "none",
     "pricing": "none"
   },
-  "applicability": {"status": "applicable", "reason": "the change writes ledger entries to both stores during migration"},
+  "applicability": {"status": "applicable", "reason": "the change writes every entry to both stores during migration"},
   "conclusion": {
     "value": "preserves",
     "reasons": ["the duplicate write path is the accepted transitional step and keeps the target direction"]

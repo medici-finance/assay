@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "desk-containers/03",
+  "at": "2026-12-28T03:06:28.724953Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "4",
+    "old": "bdd1d958f9794022c55fb78285fa6a1eb1b438d2",
+    "new": "69405d2111e4d409079611c9792da1aad395fc8f",
+    "why": "The output has to name both things that are missing, as the check says. Any other failure, such as a missing image, no longer passes."
+  }
+}

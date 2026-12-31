@@ -102,7 +102,8 @@ run: fix the check it names, re-run, then claim. An open verify-gate wait is a w
    hard STOP, not a re-point, and a **bare** `git reset --hard` from outside your own tree wipes another
    session's work (what the F-34 writeguard blocks; re-issue with `git -C "$WT"`, never bare):
    ```
-   [ "$(git -C "$WT" remote get-url origin)" = "$(git -C <repo> remote get-url origin)" ] || { echo STOP; exit 1; }
+   at() { git -C "$1" remote get-url origin | sed -E 's#^(https://[^/:]+):443/#\1/#'; }   # `deskwt` writes the default port out
+   [ "$(at "$WT")" = "$(at <repo>)" ] || { echo STOP; exit 1; }
    git -C "$WT" fetch origin && git -C "$WT" reset --hard origin/main
    ```
 5. **Arm the cadence tick — a REQUIRED, named boot step, BEFORE the first sweep**

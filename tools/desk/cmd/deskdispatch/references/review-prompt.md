@@ -341,7 +341,9 @@ still yours to post, as an ordinary clause-13 finding.
      ready gate RE-VERIFIES every prerequisite from fresh evidence at flip time and fails
      closed on a wrong revision, a prerequisite that predates the rejection, a later
      revocation, an unrelated object, unreadable evidence, a standing security failure, or
-     any code/content finding — so a citation you cannot substantiate clears nothing.
+     any code/content finding — so a citation you cannot substantiate clears nothing. Only
+     the LAST rejection at the head counts: a later CHANGES_REQUESTED there, in either lane,
+     that carries no `External-Prereq-Only:` line cancels the earlier declaration.
 
   3. **Documented body-edit re-verification.** When the CHANGES_REQUESTED's ONLY blocker was
      the PR BODY (the description asserted something false or stale) and the body has since

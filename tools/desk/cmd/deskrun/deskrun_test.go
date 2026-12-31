@@ -462,7 +462,7 @@ func TestDeskrunRetryRefusesOnHumanRoster(t *testing.T) {
 		repo string
 	}{
 		{"github", deskkit.ForgeGitHub, "example-org/console"},
-		{"gitlab", deskkit.ForgeGitLab, "example-org/ledger"},
+		{"gitlab", deskkit.ForgeGitLab, "example-org/lambda"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := plantWorld(t, tc.kind)
