@@ -352,7 +352,9 @@ func TestOpenIssuesLabelledWhileTheListChanges(t *testing.T) {
 					t.Errorf("#%d is not in the answer", is.n)
 				}
 			}
-			if sent := h.sent(); slices.Contains(sent, "page 1") != tc.plain || len(sent) > 9+15 {
+			sent := h.sent()
+			lists := slices.DeleteFunc(slices.Clone(sent), func(what string) bool { return strings.HasPrefix(what, "page ") })
+			if slices.Contains(sent, "page 1") != tc.plain || len(lists) > 9 {
 				t.Errorf("sent %v", sent)
 			}
 		})

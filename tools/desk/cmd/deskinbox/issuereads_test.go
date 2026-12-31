@@ -456,33 +456,36 @@ func TestAnIssueIsListedWhileItsLabelChanges(t *testing.T) {
 	}
 }
 
+// sharedSlots names the issues that a shared answer gives.
+func sharedSlots(env hubObj) (r hubObj, slots []string) {
+	r, _ = env["data"].(hubObj)["repository"].(hubObj)
+	for i := range 100 {
+		if a := fmt.Sprint("a", i); r[a] != nil {
+			slots = append(slots, a)
+		}
+	}
+	return r, slots
+}
+
+// lose takes the issues from the numbered one on out of a shared answer, or only a part of them.
+func lose(from int, part ...any) func(hubObj) {
+	return func(env hubObj) {
+		r, all := sharedSlots(env)
+		errs := []any{}
+		for _, a := range all[min(from, len(all)):] {
+			if len(part) == 0 {
+				r[a] = nil
+			}
+			errs = append(errs, hubObj{"type": "RESOURCE_LIMITS_EXCEEDED", "message": "internal", "path": append([]any{"repository", a}, part...)})
+		}
+		env["errors"] = errs
+	}
+}
+
 // However many issues the shared query does not give, those whose own reads work are judged: the
 // answer is that of the reads of each issue alone, on this poll and on the next.
 func TestChangesReadsEveryLostIssueAlone(t *testing.T) {
 	const repo = "example-org/tracker"
-	slots := func(env hubObj) (hubObj, []string) {
-		r, _ := env["data"].(hubObj)["repository"].(hubObj)
-		var out []string
-		for i := range 100 {
-			if a := fmt.Sprint("a", i); r[a] != nil {
-				out = append(out, a)
-			}
-		}
-		return r, out
-	}
-	lose := func(from int, path ...any) func(hubObj) {
-		return func(env hubObj) {
-			r, all := slots(env)
-			errs := []any{}
-			for _, a := range all[min(from, len(all)):] {
-				if len(path) == 0 {
-					r[a] = nil
-				}
-				errs = append(errs, hubObj{"type": "RESOURCE_LIMITS_EXCEEDED", "message": "internal", "path": append([]any{"repository", a}, path...)})
-			}
-			env["errors"] = errs
-		}
-	}
 	for name, tc := range map[string]struct {
 		change func(hubObj)
 		before func(string) (int, string)
@@ -494,7 +497,7 @@ func TestChangesReadsEveryLostIssueAlone(t *testing.T) {
 		"every thread":                    {change: lose(0, "comments"), most: 90},
 		"every issue":                     {change: lose(0), most: 250},
 		"an entry of every thread is missing": {change: func(env hubObj) {
-			r, all := slots(env)
+			r, all := sharedSlots(env)
 			for _, a := range all {
 				r[a].(hubObj)["comments"].(hubObj)["nodes"] = []any{nil}
 			}
@@ -524,12 +527,16 @@ func TestChangesReadsEveryLostIssueAlone(t *testing.T) {
 	}
 }
 
-// One issue whose own reads fail is named, and those after it are still read.
+// Issues whose own reads fail are named, and those after them are still read.
 func TestChangesOneFailedOwnReadIsNotTheRest(t *testing.T) {
 	h, _, repo := small(t)
-	h.noShared = true
+	h.after = func(shared bool, _ string, env hubObj) {
+		if shared {
+			lose(0)(env)
+		}
+	}
 	h.before = func(what string) (int, string) {
-		for _, n := range []string{" 9", " 10", " 11", " 12"} {
+		for _, n := range []string{" 1", " 2", " 3", " 4"} {
 			if strings.HasSuffix(what, n) {
 				return 502, "bad gateway"
 			}

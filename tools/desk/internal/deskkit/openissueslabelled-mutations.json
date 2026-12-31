@@ -29,7 +29,7 @@
       "name": "a list shorter than its count is taken",
       "file": "internal/deskkit/openissueslabelled.go",
       "old": "\t\t\tif len(out) < total {",
-      "new": "\t\t\tif false {"
+      "new": "\t\t\tif false && len(out) < total {"
     },
     {
       "name": "an error beside the answer is not looked at",
