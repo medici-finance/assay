@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "contributor-trust/03",
+  "at": "2026-12-31T07:24:43.030627Z",
+  "by": {
+    "login": "assay-issue-loop-app[bot]",
+    "uid": 306484374,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "6",
+    "old": "3973b8def69b59d0fb4209c6d63ea06b9459a307",
+    "new": "6cf87b522d5d49e1bade2b30eec806af0ba64e70",
+    "why": "Run on today's code, where nothing of this brief exists, the old command found no test and still passed. The check now asks for the PASS line of the named test, and covers a marker that an edit put into a comment of the authority."
+  }
+}
