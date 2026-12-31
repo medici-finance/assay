@@ -28,14 +28,14 @@
     {
       "name": "signal another user's process",
       "file": "internal/cellstop/strays.go",
-      "old": "above[pid] || r.uid != s.uid || other[pid] {",
-      "new": "above[pid] || other[pid] {"
+      "old": "above[c] || r.uid != s.uid || other[c] {",
+      "new": "above[c] || other[c] {"
     },
     {
       "name": "make the supervisor's ancestors targets",
       "file": "internal/cellstop/strays.go",
-      "old": "r.zombie || pid <= 1 || above[pid] || r.uid",
-      "new": "r.zombie || pid <= 1 || r.uid"
+      "old": "r.zombie || above[c] || r.uid",
+      "new": "r.zombie || r.uid"
     },
     {
       "name": "ignore a live cellctl",
@@ -107,7 +107,7 @@
       "name": "trust the kept list across a reboot",
       "file": "internal/cellstop/watch.go",
       "old": "err != nil || boot != k.Boot {",
-      "new": "err != nil {"
+      "new": "err != nil || boot == \"\" {"
     }
   ]
 }

@@ -217,11 +217,9 @@ func (s scene) decide() (stop []row, left []Left, ok bool) {
 		id := f.env[EnvScratchID]
 		other[pid] = f.envRead && id != "" && !carriesRun(f.env, s.nonce)
 	}
+	// mine is the proof alone; the walk below holds every process to the limits.
 	mine := func(pid int) bool {
 		r, f := s.table[pid], s.facts[pid]
-		if r.zombie || pid <= 1 || above[pid] || r.uid != s.uid || other[pid] {
-			return false
-		}
 		if seen, ok := s.seen[pid]; ok && seen.Start == r.start {
 			return true
 		}
@@ -233,7 +231,7 @@ func (s scene) decide() (stop []row, left []Left, ok bool) {
 		}
 		down(pid, func(c int) bool {
 			r := s.table[c]
-			if proven[c] || r.zombie || above[c] || r.uid != s.uid || other[c] {
+			if c <= 1 || proven[c] || r.zombie || above[c] || r.uid != s.uid || other[c] {
 				return false
 			}
 			proven[c] = true
