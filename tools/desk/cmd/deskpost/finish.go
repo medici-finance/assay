@@ -373,7 +373,13 @@ type finishLease interface {
 
 var checkoutReviewIdentity = deskkit.WorktreeReviewLeaseIdentity
 
-var reviewerLease = func(repo deskkit.ForgeRepo) (finishLease, error) { return deskkit.ReviewerClaimLease(repo) }
+var reviewerLease = func(repo deskkit.ForgeRepo) (finishLease, error) {
+	lease, err := deskkit.ReviewerClaimLease(repo)
+	if err != nil {
+		return nil, err // not the nil pointer: inside the interface it would not compare as nil
+	}
+	return lease, nil
+}
 
 func releaseReviewClaim(owner, name, key string) (string, error) {
 	repo := deskkit.ForgeRepo{Owner: owner, Name: name}

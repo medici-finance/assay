@@ -167,3 +167,14 @@ func TestFailedLoginLeavesNoBackend(t *testing.T) {
 		check(t, "fork", b, err)
 	})
 }
+
+// The same for the reviewer's claim lease: no lease, no value.
+func TestFailedLeaseIsNil(t *testing.T) {
+	lease, err := reviewerLease(deskkit.ForgeRepo{})
+	if err == nil {
+		t.Fatal("a repository without a name got a lease")
+	}
+	if lease != nil {
+		t.Errorf("a failed lease is not nil (%T)", lease)
+	}
+}
