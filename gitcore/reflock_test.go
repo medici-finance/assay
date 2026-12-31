@@ -390,6 +390,10 @@ func TestRefRemovalFollowsPackedRefsLink(t *testing.T) {
 	if hasRef(work, staleLocal) || !hasRef(work, "refs/remotes/origin/main") {
 		t.Error("the wrong refs are left")
 	}
+	// git fsck of newer versions reports the link itself, so the file goes back in its place.
+	if err := os.Rename(target, packed); err != nil {
+		t.Fatal(err)
+	}
 	noLockLeft(t, work)
 }
 

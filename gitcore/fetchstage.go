@@ -12,7 +12,6 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
-	"time"
 
 	"github.com/go-git/go-git/v5/config"
 	"github.com/go-git/go-git/v5/plumbing"
@@ -171,6 +170,7 @@ func (r *Repo) applyStaged(stage string, specs []stagedSpec, prune bool) error {
 		}
 	}
 
+	left := lockWait(refLockWait) // for all of them together
 	for _, u := range updates {
 		old, rerr := st.Reference(u.dst)
 		if errors.Is(rerr, plumbing.ErrReferenceNotFound) {
@@ -211,7 +211,7 @@ func (r *Repo) applyStaged(stage string, specs []stagedSpec, prune bool) error {
 		if old != nil {
 			expected = old.Hash()
 		}
-		if err := r.writeRef(u.dst, u.hash, &expected); err != nil {
+		if err := r.writeRef(u.dst, u.hash, &expected, &left); err != nil {
 			refused = append(refused, u.dst.String()+" (could not be written: "+err.Error()+")")
 			continue
 		}
@@ -399,7 +399,8 @@ func (r *Repo) dropStage(stage string) error {
 func dropPackedStage(path, stage string) error {
 	draft := draftWithout(path, nil, stage)
 	defer draft.discard()
-	lock, err := acquireLock(path, time.Now().Add(packedRefsLockWait))
+	left := lockWait(packedRefsLockWait)
+	lock, err := acquireLock(path, &left)
 	if err != nil {
 		return err
 	}

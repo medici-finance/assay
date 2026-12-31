@@ -1,5 +1,5 @@
 {
-  "test": "GOWORK=off go test . -run 'NamedLike|KeepsFiles|BeforeDirectory|CommitDuring|CommitRefuses|CommitCreates|RefRemoval|PackedDuring|FetchPrune|RefUpdate|PerWorktree|AcquireLock|SafeRef|StoredAs|ReadOnly' -count=1 -timeout 300s",
+  "test": "GOWORK=off go test . -run 'NamedLike|KeepsFiles|LockLimit|SpellingStored|DirectoriesOnce|OtherSpelling|BeforeDirectory|CommitDuring|CommitRefuses|CommitCreates|RefRemoval|PackedDuring|FetchPrune|RefUpdate|PerWorktree|AcquireLock|SafeRef|ReadOnly' -count=1 -timeout 300s",
   "control": {
     "name": "CONTROL: packed-refs is rewritten without taking packed-refs.lock (#10457)",
     "file": "reflock.go",
@@ -16,8 +16,8 @@
     {
       "name": "a held lock is not waited for",
       "file": "reflock.go",
-      "old": "\tif left <= 0 {",
-      "new": "\tif left <= time.Hour {"
+      "old": "\tif *left <= 0 {",
+      "new": "\tif *left < 1<<60 {"
     },
     {
       "name": "release removes the lock file of somebody else",
@@ -124,8 +124,8 @@
     {
       "name": "a commit ignores HEAD.lock",
       "file": "write.go",
-      "old": "lock, err := acquireLock(head, time.Now().Add(refLockWait))",
-      "new": "lock, err := acquireLock(head+\"-x\", time.Now().Add(refLockWait))"
+      "old": "lock, err := acquireLock(head, &left)",
+      "new": "lock, err := acquireLock(head+\"-x\", &left)"
     },
     {
       "name": "the new packed-refs is written under the lock",
@@ -150,6 +150,30 @@
       "file": "fetchstage.go",
       "old": "return syscall.Rmdir(dir)",
       "new": "_ = syscall.Rmdir; return os.Remove(dir)"
+    },
+    {
+      "name": "each ref to write has its own limit for a held lock",
+      "file": "fetchstage.go",
+      "old": "\t\texpected := plumbing.ZeroHash // it must not exist\n",
+      "new": "\t\tleft = lockWait(refLockWait)\n\t\texpected := plumbing.ZeroHash // it must not exist\n"
+    },
+    {
+      "name": "the wait for packed-refs.lock uses up the limit of the ref locks",
+      "file": "reflock.go",
+      "old": "!packedLeft.backOff(n)",
+      "new": "!packedLeft.backOff(n) || refsLeft.backOff(20) && refsLeft < 0"
+    },
+    {
+      "name": "a directory is listed again for each ref",
+      "file": "reflock.go",
+      "old": "\t\tif !listed || again {",
+      "new": "\t\tif !listed || again || len(names) > 0 {"
+    },
+    {
+      "name": "a file stored under another spelling counts as the ref",
+      "file": "reflock.go",
+      "old": "\t\tif !names[part] {",
+      "new": "\t\tif !names[part] && !names[strings.ToLower(part)] {"
     }
   ]
 }

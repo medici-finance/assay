@@ -2,9 +2,9 @@ package gitcore
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
-	"path"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -57,20 +57,24 @@ func TestRefRemovalReplaceFailure(t *testing.T) {
 	noLockLeft(t, work)
 }
 
+func waitFor(d time.Duration) *lockWait { left := lockWait(d); return &left }
+
 func TestAcquireLock(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "f")
-	first, err := acquireLock(file, time.Now())
+	first, err := acquireLock(file, waitFor(0))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := acquireLock(file, time.Now().Add(20*time.Millisecond)); !errors.Is(err, errLockHeld) || !strings.Contains(err.Error(), file+".lock") || !strings.Contains(err.Error(), "safe to delete") {
+	if _, err := acquireLock(file, waitFor(20*time.Millisecond)); !errors.Is(err, errLockHeld) || !strings.Contains(err.Error(), file+".lock") || !strings.Contains(err.Error(), "safe to delete") {
 		t.Errorf("second lock = %v, want errLockHeld, the file and when to delete it", err)
 	}
-	time.AfterFunc(50*time.Millisecond, first.release)
-	second, err := acquireLock(file, time.Now().Add(10*time.Second))
+	released := make(chan struct{})
+	time.AfterFunc(50*time.Millisecond, func() { first.release(); close(released) })
+	second, err := acquireLock(file, waitFor(10*time.Second))
 	if err != nil {
 		t.Fatalf("lock after the release: %v", err)
 	}
+	<-released
 	first.release() // done already: it must not remove the lock of the second holder
 	if _, err := os.Stat(file + ".lock"); err != nil {
 		t.Errorf("the second lock: %v", err)
@@ -107,16 +111,98 @@ func TestSafeRefName(t *testing.T) {
 }
 
 // On a file system that ignores case a packed name can open the loose file of another ref.
-func TestStoredAs(t *testing.T) {
-	disk := fstest.MapFS{"refs/heads/fix": {}, "refs/heads/Dir/x": {}}
+func TestSpellingStored(t *testing.T) {
+	root := t.TempDir()
+	for _, name := range []string{"refs/heads/fix", "refs/heads/Dir/x"} {
+		writeTestFile(t, filepath.Join(root, filepath.FromSlash(name)), "")
+	}
+	names := spelling{}
 	for name, want := range map[string]bool{
 		"refs/heads/fix": true, "refs/heads/Fix": false, "refs/heads/Dir/x": true, "refs/heads/dir/x": false, "refs/heads/none": false,
 	} {
-		got := storedAs(name, func(dir string) ([]os.DirEntry, error) {
-			return fs.ReadDir(disk, path.Clean(dir))
-		})
-		if got != want {
-			t.Errorf("storedAs(%q) = %v, want %v", name, got, want)
+		names.load(root, name)
+		if got := names.stored(root, name); got != want {
+			t.Errorf("stored(%q) = %v, want %v", name, got, want)
+		}
+	}
+	writeTestFile(t, filepath.Join(root, "refs", "heads", "later"), "")
+	if !names.stored(root, "refs/heads/later") {
+		t.Error("a ref that is newer than the listing is not found")
+	}
+	if none := spelling(nil); !none.stored(root, "refs/heads/Fix") {
+		t.Error("without case folding every name is its own")
+	}
+}
+
+// Where case is ignored, each directory is listed once for all refs, and before any lock.
+func TestRefRemovalListsDirectoriesOnce(t *testing.T) {
+	_, work := packedWithStaleRef(t, staleLocal)
+	was := foldsCase
+	foldsCase = true
+	t.Cleanup(func() { foldsCase, listDir = was, os.ReadDir })
+	head := plumbing.NewHash(mustFixtureGit(t, work, "rev-parse", "HEAD"))
+	var refs []refRemoval
+	for i := range 50 {
+		name := fmt.Sprintf("refs/remotes/origin/loose/%d", i)
+		for _, root := range []string{".git", ".git/logs"} {
+			writeTestFile(t, filepath.Join(work.Dir, filepath.FromSlash(root), filepath.FromSlash(name)), head.String()+"\n")
+		}
+		refs = append(refs, refRemoval{plumbing.ReferenceName(name), &head})
+	}
+	lists := map[string]int{}
+	listDir = func(dir string) ([]os.DirEntry, error) {
+		lists[dir]++
+		entries, err := os.ReadDir(dir)
+		for _, e := range entries {
+			if strings.HasSuffix(e.Name(), ".lock") {
+				t.Errorf("%s was listed with %s held", dir, e.Name())
+			}
+		}
+		return entries, err
+	}
+	for i, o := range openFixture(t, work).removeRefs(refs, "") {
+		if o.err != nil || !o.removed {
+			t.Fatalf("%s: %+v", refs[i].name, o)
+		}
+	}
+	if len(lists) == 0 {
+		t.Error("no directory was listed")
+	}
+	for dir, n := range lists {
+		if n != 1 {
+			t.Errorf("%s was listed %d times", dir, n)
+		}
+	}
+	noLockLeft(t, work)
+}
+
+// refs/heads/Fix is packed and the loose file and the reflog are those of refs/heads/fix. This
+// plays a file system that ignores case: the files open under the name Fix, and a listing shows
+// them as fix. Only the packed entry goes.
+func TestRefRemovalKeepsFilesOfOtherSpelling(t *testing.T) {
+	_, work := packedWithStaleRef(t, "refs/heads/Fix")
+	was := foldsCase
+	foldsCase = true
+	t.Cleanup(func() { foldsCase, listDir = was, os.ReadDir })
+	listDir = func(dir string) ([]os.DirEntry, error) {
+		if strings.HasSuffix(filepath.ToSlash(dir), "refs/heads") {
+			return fs.ReadDir(fstest.MapFS{"fix": {}}, ".")
+		}
+		return os.ReadDir(dir)
+	}
+	head := mustFixtureGit(t, work, "rev-parse", "HEAD")
+	gitDir := filepath.Join(work.Dir, ".git")
+	loose, log := filepath.Join(gitDir, "refs", "heads", "Fix"), filepath.Join(gitDir, "logs", "refs", "heads", "Fix")
+	writeTestFile(t, loose, head+"\n")
+	if err := openFixture(t, work).DeleteLocalRef("refs/heads/Fix"); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(readTestFile(t, filepath.Join(gitDir, "packed-refs")), "refs/heads/Fix") {
+		t.Error("refs/heads/Fix is still packed")
+	}
+	for _, file := range []string{loose, log} {
+		if _, err := os.Stat(file); err != nil {
+			t.Errorf("a file of refs/heads/fix: %v", err)
 		}
 	}
 }
@@ -163,7 +249,7 @@ func TestRefUpdateKeepsUpdatedRef(t *testing.T) {
 			mustFixtureGit(t, f, "pack-refs", "--all")
 		}
 		for _, was := range []*plumbing.Hash{&old, &none} {
-			if err := repo.writeRef("refs/x/a", old, was); !errors.Is(err, errRefChanged) {
+			if err := repo.writeRef("refs/x/a", old, was, waitFor(time.Second)); !errors.Is(err, errRefChanged) {
 				t.Errorf("packed=%v: writeRef expecting %s = %v, want errRefChanged", packed, was, err)
 			}
 		}
@@ -171,10 +257,10 @@ func TestRefUpdateKeepsUpdatedRef(t *testing.T) {
 			t.Errorf("packed=%v: refs/x/a = %s, want %s", packed, got, next)
 		}
 	}
-	if err := repo.writeRef("refs/x/a", old, &next); err != nil {
+	if err := repo.writeRef("refs/x/a", old, &next, waitFor(time.Second)); err != nil {
 		t.Error(err)
 	}
-	if err := repo.writeRef("refs/x/new/b", old, &none); err != nil {
+	if err := repo.writeRef("refs/x/new/b", old, &none, waitFor(time.Second)); err != nil {
 		t.Error(err)
 	}
 	if got := mustFixtureGit(t, f, "for-each-ref", "--format=%(objectname)", "refs/x/"); got != old.String()+"\n"+old.String() {
@@ -250,5 +336,60 @@ func TestRefRemovalWritesBeforeLocking(t *testing.T) {
 			}
 			noLockLeft(t, work)
 		})
+	}
+}
+
+// The limit for ref locks counts the time spent waiting for ref locks. A removal that waited
+// longer than that for packed-refs.lock can still wait for a ref lock.
+func TestRefLockLimitStartsAfterPackedRefsLock(t *testing.T) {
+	_, work := packedWithStaleRef(t, staleLocal)
+	was := refLockWait
+	refLockWait = 600 * time.Millisecond
+	t.Cleanup(func() { refLockWait = was })
+	packed := filepath.Join(work.Dir, ".git", "packed-refs.lock")
+	ref := filepath.Join(work.Dir, ".git", filepath.FromSlash(staleLocal)+".lock")
+	writeTestFile(t, packed, "")
+	writeTestFile(t, ref, "")
+	done := make(chan error, 1)
+	repo := openFixture(t, work)
+	go func() { done <- repo.DeleteLocalRef(staleLocal) }()
+	time.Sleep(time.Second)
+	if err := os.Remove(packed); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(150 * time.Millisecond)
+	if err := os.Remove(ref); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil || hasRef(work, staleLocal) {
+		t.Errorf("DeleteLocalRef = %v, ref left: %v", err, hasRef(work, staleLocal))
+	}
+	noLockLeft(t, work)
+}
+
+// Many locked refs to write share one limit.
+func TestRefLockLimitIsSharedByWrites(t *testing.T) {
+	origin := gittest.NewFixture(t)
+	work := cloneFixture(t, origin.Dir)
+	was := refLockWait
+	refLockWait = 500 * time.Millisecond
+	t.Cleanup(func() { refLockWait = was })
+	for i := range 12 {
+		name := fmt.Sprintf("new-%d", i)
+		mustFixtureGit(t, origin, "branch", name)
+		if i > 0 {
+			writeTestFile(t, filepath.Join(work.Dir, ".git", "refs", "remotes", "origin", name+".lock"), "")
+		}
+	}
+	start := time.Now()
+	err := openFixture(t, work).Fetch(FetchOpts{URL: origin.Dir, RefSpecs: []string{trackingSpec}})
+	if took := time.Since(start); took > 11*refLockWait/2 {
+		t.Errorf("Fetch with 11 locked refs took %v; they share a limit of %v", took, refLockWait)
+	}
+	if !errors.Is(err, ErrRefsNotUpdated) || strings.Count(err.Error(), "another git process holds the lock") != 11 {
+		t.Errorf("Fetch = %v, want all 11 locked refs reported", err)
+	}
+	if !hasRef(work, "refs/remotes/origin/new-0") {
+		t.Error("the ref that is not locked was not written")
 	}
 }

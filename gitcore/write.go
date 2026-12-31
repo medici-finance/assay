@@ -31,7 +31,6 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"time"
 
 	"github.com/go-git/go-billy/v5/osfs"
 	"github.com/go-git/go-git/v5"
@@ -139,10 +138,11 @@ func (m headMove) to(value plumbing.Hash) error {
 		return err
 	}
 	head := filepath.Join(gitDir, plumbing.HEAD.String())
+	left := lockWait(refLockWait)
 	if m.name == plumbing.HEAD {
-		return writeRefFile(gitDir, head, m.name.String(), value, &m.old)
+		return writeRefFile(gitDir, head, m.name.String(), value, &m.old, &left)
 	}
-	lock, err := acquireLock(head, time.Now().Add(refLockWait))
+	lock, err := acquireLock(head, &left)
 	if err != nil {
 		return err
 	}
@@ -152,7 +152,7 @@ func (m headMove) to(value plumbing.Hash) error {
 	} else if now.Target() != m.name {
 		return errors.New("HEAD names another branch than when the commit began")
 	}
-	return m.r.writeRef(m.name, value, &m.old)
+	return m.r.writeRef(m.name, value, &m.old, &left)
 }
 
 // lockedMove is a storer whose one ref write is the given move.
@@ -218,7 +218,8 @@ func (r *Repo) UpdateRemoteTracking(remote, remoteRef, hash string) (string, err
 			continue
 		}
 		dst := rs.Dst(src)
-		if serr := r.writeRef(dst, h, nil); serr != nil {
+		left := lockWait(refLockWait)
+		if serr := r.writeRef(dst, h, nil, &left); serr != nil {
 			return "", fmt.Errorf("gitcore: update-remote-tracking %s: %w", dst, serr)
 		}
 		return string(dst), nil

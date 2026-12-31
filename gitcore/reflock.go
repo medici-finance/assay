@@ -111,25 +111,30 @@ func heldError(name string) error {
 	return fmt.Errorf("%w %s; if that file is still there when no git and no desk command runs in this repository, a stopped one left it, and it is safe to delete it", errLockHeld, name)
 }
 
-// acquireLock is tryLock that waits for a held lock until deadline. It always tries once.
-func acquireLock(path string, deadline time.Time) (*lockFile, error) {
+// lockWait is how much longer the holder of locks may wait for one. Only time spent waiting is
+// taken off, so one value can be the limit for many locks together.
+type lockWait time.Duration
+
+// acquireLock is tryLock that waits for a held lock as long as left allows. It always tries once.
+func acquireLock(path string, left *lockWait) (*lockFile, error) {
 	for n := 1; ; n++ {
 		lock, err := tryLock(path)
-		if !errors.Is(err, errLockHeld) || !backOff(n, deadline) {
+		if !errors.Is(err, errLockHeld) || !left.backOff(n) {
 			return lock, err
 		}
 	}
 }
 
 // backOff sleeps before the next try after the nth, with git's quadratic backoff. It returns
-// false, without sleeping, when the deadline is over.
-func backOff(n int, deadline time.Time) bool {
-	left := time.Until(deadline)
-	if left <= 0 {
+// false, without sleeping, when nothing is left.
+func (left *lockWait) backOff(n int) bool {
+	if *left <= 0 {
 		return false
 	}
+	start := time.Now()
 	wait := time.Duration(min(n*n, 1000)) * time.Millisecond
-	time.Sleep(min(left, wait*3/4+rand.N(wait/2)))
+	time.Sleep(min(time.Duration(*left), wait*3/4+rand.N(wait/2)))
+	*left -= lockWait(time.Since(start))
 	return true
 }
 
@@ -179,6 +184,7 @@ type heldRef struct {
 	path   string
 	lock   *lockFile
 	loose  bool
+	names  spelling
 }
 
 // removeRefs removes refs as git does (see the top of this file), all packed ones in a single
@@ -208,18 +214,18 @@ func (r *Repo) removeRefs(refs []refRemoval, drop string) []refOutcome {
 		pending[i] = &heldRef{index: i, refRemoval: ref}
 	}
 	// One limit for all refs together, so that many left-over locks do not add up.
-	refDeadline, deadline := time.Now().Add(refLockWait), time.Now().Add(packedRefsLockWait)
+	refsLeft, packedLeft := lockWait(refLockWait), lockWait(packedRefsLockWait)
 	for n := 1; ; n++ {
 		var err error
 		if _, serr := os.Lstat(path + lockSuffix); serr == nil {
 			err = heldError(path + lockSuffix) // so the refs need not be locked for this try
 		} else {
-			if pending = r.lockForRemoval(pending, out, refDeadline); len(pending) == 0 {
+			if pending = r.lockForRemoval(pending, out, &refsLeft); len(pending) == 0 {
 				return out
 			}
 			err = removeLocked(path, draft, pending, out, drop)
 		}
-		if !errors.Is(err, errLockHeld) || !backOff(n, deadline) {
+		if !errors.Is(err, errLockHeld) || !packedLeft.backOff(n) {
 			for _, h := range pending {
 				if err != nil {
 					out[h.index] = refOutcome{err: err}
@@ -256,7 +262,7 @@ func removeLocked(path string, draft *packedDraft, held []*heldRef, out []refOut
 	for _, h := range held {
 		if o := &out[h.index]; o.err == nil {
 			// The ref lock is still held, so no new ref of this name can have a reflog yet.
-			o.removed, o.err = true, removeReflog(h.gitDir, h.name.String())
+			o.removed, o.err = true, h.removeReflog()
 		}
 	}
 	return nil
@@ -281,8 +287,19 @@ func releaseRefs(held []*heldRef) {
 
 // lockForRemoval locks the refs and checks their loose values. It returns those that it holds;
 // the outcomes of the others say why not.
-func (r *Repo) lockForRemoval(refs []*heldRef, out []refOutcome, deadline time.Time) []*heldRef {
+func (r *Repo) lockForRemoval(refs []*heldRef, out []refOutcome, left *lockWait) []*heldRef {
 	var held, failed []*heldRef
+	var names spelling
+	if foldsCase {
+		names = spelling{}
+	}
+	for _, h := range refs {
+		h.lock, h.names = nil, names
+		if h.gitDir, h.path, out[h.index].err = r.refPath(h.name.String()); out[h.index].err == nil {
+			names.load(h.gitDir, h.name.String())
+			names.load(filepath.Join(h.gitDir, "logs"), h.name.String())
+		}
+	}
 	done := false
 	defer func() {
 		releaseRefs(failed)
@@ -291,7 +308,10 @@ func (r *Repo) lockForRemoval(refs []*heldRef, out []refOutcome, deadline time.T
 		}
 	}()
 	for _, h := range refs {
-		if err := r.lockOneForRemoval(h, deadline); err != nil {
+		if out[h.index].err != nil {
+			continue
+		}
+		if err := h.lockForRemoval(left); err != nil {
 			out[h.index].err = err
 			failed = append(failed, h)
 		} else {
@@ -302,19 +322,16 @@ func (r *Repo) lockForRemoval(refs []*heldRef, out []refOutcome, deadline time.T
 	return held
 }
 
-// lockOneForRemoval takes h's ref lock and checks the loose value.
-func (r *Repo) lockOneForRemoval(h *heldRef, deadline time.Time) (err error) {
-	if h.gitDir, h.path, err = r.refPath(h.name.String()); err != nil {
-		return err
-	}
-	if h.lock, err = lockRef(h.path, deadline); err != nil {
+// lockForRemoval takes h's ref lock and checks the loose value.
+func (h *heldRef) lockForRemoval(left *lockWait) (err error) {
+	if h.lock, err = lockRef(h.path, left); err != nil {
 		return err
 	}
 	value, err := readLooseRef(h.path)
 	if err != nil {
 		return err
 	}
-	h.loose = value.exists && spelledExactly(h.gitDir, h.name.String())
+	h.loose = value.exists && h.names.stored(h.gitDir, h.name.String())
 	if h.loose && h.old != nil && (value.symbolic || value.hash != *h.old) {
 		return errRefChanged
 	}
@@ -345,18 +362,19 @@ func selectPacked(records []packedRef, held []*heldRef, out []refOutcome, drop s
 
 // writeRef sets ref name to value under its <ref>.lock. A non-nil old is the value it must still
 // have, and the zero hash means that it must not exist; otherwise nothing is written. A symbolic
-// ref is replaced, not followed, and only when old is nil. No reflog is written.
-func (r *Repo) writeRef(name plumbing.ReferenceName, value plumbing.Hash, old *plumbing.Hash) error {
+// ref is replaced, not followed, and only when old is nil. No reflog is written. The wait for a
+// held lock is taken off left.
+func (r *Repo) writeRef(name plumbing.ReferenceName, value plumbing.Hash, old *plumbing.Hash, left *lockWait) error {
 	gitDir, path, err := r.refPath(name.String())
 	if err != nil {
 		return err
 	}
-	return writeRefFile(gitDir, path, name.String(), value, old)
+	return writeRefFile(gitDir, path, name.String(), value, old, left)
 }
 
 // writeRefFile is writeRef for the ref whose loose file is path. It also writes HEAD.
-func writeRefFile(gitDir, path, name string, value plumbing.Hash, old *plumbing.Hash) (err error) {
-	lock, err := lockRef(path, time.Now().Add(refLockWait))
+func writeRefFile(gitDir, path, name string, value plumbing.Hash, old *plumbing.Hash, left *lockWait) (err error) {
+	lock, err := lockRef(path, left)
 	if err != nil {
 		return err
 	}
@@ -427,12 +445,12 @@ func safeRefName(name string) bool {
 
 // lockRef takes <path>.lock, creating the directories of the ref. Another process may remove an
 // empty one of them at the same time, so that is tried again.
-func lockRef(path string, deadline time.Time) (*lockFile, error) {
+func lockRef(path string, left *lockWait) (*lockFile, error) {
 	for try := 1; ; try++ {
 		err := os.MkdirAll(filepath.Dir(path), 0o777)
 		if err == nil {
 			var lock *lockFile
-			if lock, err = acquireLock(path, deadline); err == nil {
+			if lock, err = acquireLock(path, left); err == nil {
 				return lock, nil
 			}
 		}
@@ -480,12 +498,13 @@ func isObjectID(s string) bool {
 	return len(s) == hash.HexSize && strings.Trim(s, "0123456789abcdefABCDEF") == ""
 }
 
-// removeReflog removes the reflog of ref name and the directories that leaves empty.
-func removeReflog(gitDir, name string) error {
-	logs := filepath.Join(gitDir, "logs", "refs")
+// removeReflog removes the reflog of the ref and the directories that leaves empty.
+func (h *heldRef) removeReflog() error {
+	root, name := filepath.Join(h.gitDir, "logs"), h.name.String()
+	logs := filepath.Join(root, "refs")
 	path := looseRefPath(logs, name)
 	// Only a file is a reflog; a directory (or a path through a file) is none of this ref's.
-	if fi, err := os.Lstat(path); err == nil && !fi.IsDir() {
+	if fi, err := os.Lstat(path); err == nil && !fi.IsDir() && h.names.stored(root, name) {
 		if err := os.Remove(path); err != nil {
 			return fmt.Errorf("removed, but its reflog could not be: %w", err)
 		}
@@ -494,26 +513,54 @@ func removeReflog(gitDir, name string) error {
 	return nil
 }
 
-// spelledExactly reports whether the loose file of ref name is stored under that very spelling.
-// On a file system that ignores case, the path of a packed refs/heads/Fix also opens the loose
-// file of refs/heads/fix, and that one must not be deleted.
-func spelledExactly(gitDir, name string) bool {
-	if runtime.GOOS != "darwin" && runtime.GOOS != "windows" {
-		return true
+// foldsCase says that file names that differ only in case usually name the same file here. A
+// variable, as is listDir, so that a test can turn it on.
+var (
+	foldsCase = runtime.GOOS == "darwin" || runtime.GOOS == "windows"
+	listDir   = os.ReadDir
+)
+
+// spelling knows under which names the files of refs are stored. On a file system that ignores
+// case, the path of a packed refs/heads/Fix also opens the loose file and the reflog of
+// refs/heads/fix, and those must not be deleted. It is nil where that cannot happen.
+//
+// A directory is listed once, by load, before any lock is taken: with thousands of refs in one
+// directory, a listing for each of them takes minutes.
+type spelling map[string]map[string]bool
+
+func (s spelling) list(dir string) map[string]bool {
+	names := map[string]bool{}
+	entries, _ := listDir(dir) // one that cannot be listed holds no name that may be deleted
+	for _, e := range entries {
+		names[e.Name()] = true
 	}
-	return storedAs(name, func(dir string) ([]os.DirEntry, error) {
-		return os.ReadDir(filepath.Join(gitDir, filepath.FromSlash(dir)))
-	})
+	s[dir] = names
+	return names
 }
 
-func storedAs(name string, list func(dir string) ([]os.DirEntry, error)) bool {
-	dir := ""
+// load lists the directories on the path of ref name below root that are not listed yet.
+func (s spelling) load(root, name string) {
+	if s != nil {
+		s.look(root, name, false)
+	}
+}
+
+// stored reports whether the existing file of ref name below root is stored under that very
+// spelling. One that is not in the listing can be newer than it, so that is looked up again.
+func (s spelling) stored(root, name string) bool {
+	return s == nil || s.look(root, name, false) || s.look(root, name, true)
+}
+
+func (s spelling) look(dir, name string, again bool) bool {
 	for part := range strings.SplitSeq(name, "/") {
-		entries, err := list(dir)
-		if err != nil || !slices.ContainsFunc(entries, func(e os.DirEntry) bool { return e.Name() == part }) {
+		names, listed := s[dir]
+		if !listed || again {
+			names = s.list(dir)
+		}
+		if !names[part] {
 			return false
 		}
-		dir += part + "/"
+		dir = filepath.Join(dir, part)
 	}
 	return true
 }
