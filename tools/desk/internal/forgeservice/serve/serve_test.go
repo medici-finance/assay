@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/medici-finance/assay/forgeread/mirror"
+	"github.com/medici-finance/assay/forgeread/refresh"
 	"github.com/medici-finance/assay/forgeread/service"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	"github.com/medici-finance/assay/tools/desk/internal/forgeservice/auth"
@@ -56,8 +57,9 @@ func start(t *testing.T) (*servetest.Stack, *atomic.Int64) {
 	forge := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		calls.Add(1)
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `[{"number":1,"title":"`+canary+`","state":"open","body":"b","user":{"login":"someone","id":7,"type":"User"},`+
-			`"labels":[],"created_at":"2026-01-01T00:00:00Z","updated_at":"2026-09-01T00:00:00Z"}]`)
+		_, _ = io.WriteString(w, `{"data":{"repository":{"nameWithOwner":"`+repo+`","newest":{"nodes":[{"updatedAt":"2026-09-01T00:00:00Z"}]},"issues":{"totalCount":1,`+
+			`"pageInfo":{"hasNextPage":false,"endCursor":"end"},"nodes":[{"number":1,"title":"`+canary+`","state":"OPEN","createdAt":"2026-01-01T00:00:00Z",`+
+			`"updatedAt":"2026-09-01T00:00:00Z","author":{"login":"someone","databaseId":7,"__typename":"User"}}]}}}}`)
 	}))
 	t.Cleanup(forge.Close)
 	return servetest.Start(t, servetest.Options{Repository: repo, ForgeAddr: strings.TrimPrefix(forge.URL, "http://"), MaxAge: time.Hour}), calls
@@ -225,8 +227,20 @@ func TestRunRefusesBeforeItListens(t *testing.T) {
 	}
 }
 
+// TestRunRefusesRareFullWalks — how long a deleted issue can stay listed is a stated bound, so a
+// policy that would stretch it does not serve.
+func TestRunRefusesRareFullWalks(t *testing.T) {
+	roster(t, "github")
+	s := servetest.Start(t, servetest.Options{Repository: repo, ForgeAddr: "127.0.0.1:1", MaxAge: time.Hour, Stopped: true,
+		Limits: func(l *refresh.Limits) { l.Refresh.FullInventoryInterval = serve.MaxInventoryInterval + time.Second }})
+	err := serve.Run(context.Background(), s.ServerConfig, io.Discard, serve.Fixture{})
+	if !errors.Is(err, serve.ErrConfig) || !strings.Contains(err.Error(), "between full walks") {
+		t.Fatalf("not refused: %v", err)
+	}
+}
+
 func TestLoadConfigIsClosed(t *testing.T) {
-	good := serve.Config{Schema: serve.ConfigSchema, Repository: repo, Socket: "/x/s", TokenFile: "/x/t", Provenance: server.PostgresSnapshot,
+	good := serve.Config{Schema: serve.ConfigSchema, Repository: repo, Socket: "/x/s", TokenFile: "/x/t", Provenance: deskkit.MirrorOpenIssuesProvenance,
 		Authority: serve.AuthorityConfig{BootstrapDir: "/x/b", CurrentSocket: "/x/c", LaunchID: "launch", IOTimeoutMS: 1},
 		Database:  serve.DatabaseConfig{Host: "127.0.0.1", Port: 1, Name: "d", RuntimeRole: "r", OperatorRole: "o", PasswordFile: "/x/p", CAFile: "/x/ca", TimeoutMS: 1},
 		Limits:    serve.LimitsConfig{CallerPerWindow: 1, AdmissionPerWindow: 1, SourcePerWindow: 1, PerFill: 1, Concurrent: 1, Reservations: 1, PollIntervalMS: 1, MaxRecords: 1, MaxBytes: 1}}

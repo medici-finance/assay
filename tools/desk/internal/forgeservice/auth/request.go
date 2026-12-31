@@ -9,6 +9,10 @@ import (
 // GrantHeader carries the signed grant beside a query. The query body never holds it.
 const GrantHeader = "Assay-Forge-Grant"
 
+// AllowanceHeader carries "left/limit" of the source's lifetime request count beside an
+// unavailable answer. It is information for a message, never permission to retry.
+const AllowanceHeader = "Assay-Forge-Requests-Left"
+
 // EncodeGrantHeader renders a grant for GrantHeader. The value authenticates its
 // bearer: never log it or put it in an error.
 func EncodeGrantHeader(g SignedGrant) (string, error) {

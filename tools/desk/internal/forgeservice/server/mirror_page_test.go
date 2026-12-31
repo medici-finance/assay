@@ -32,7 +32,7 @@ func TestMirrorPageFitsWireBytes(t *testing.T) {
 			BodyKnown: true, Body: strings.Repeat("x", service.MaxContentBytes), Title: "fixture",
 		})
 	}
-	wire, err := encodeSnapshotPage(request, store.MirrorPage{Snapshot: snapshot})
+	wire, err := encodeSnapshotPage(request, PostgresSnapshot, store.MirrorPage{Snapshot: snapshot})
 	if err != nil || len(wire) > service.MaxMessageBytes {
 		t.Fatalf("could not encode a bounded prefix: %v", err)
 	}
@@ -46,7 +46,7 @@ func TestMirrorPageFitsWireBytes(t *testing.T) {
 	}
 	request.Cursor = got.Page.Next
 	snapshot.Records = snapshot.Records[3:]
-	wire, err = encodeSnapshotPage(request, store.MirrorPage{Snapshot: snapshot})
+	wire, err = encodeSnapshotPage(request, PostgresSnapshot, store.MirrorPage{Snapshot: snapshot})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +55,7 @@ func TestMirrorPageFitsWireBytes(t *testing.T) {
 		t.Fatalf("expected a terminal page within the same snapshot: %v", err)
 	}
 	snapshot.Version = "different-version"
-	if _, err := encodeSnapshotPage(request, store.MirrorPage{Snapshot: snapshot}); !errors.Is(err, service.ErrInvalid) {
+	if _, err := encodeSnapshotPage(request, PostgresSnapshot, store.MirrorPage{Snapshot: snapshot}); !errors.Is(err, service.ErrInvalid) {
 		t.Fatal("encoded a page from a different snapshot", err)
 	}
 }

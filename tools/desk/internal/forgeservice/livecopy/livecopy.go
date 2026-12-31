@@ -21,6 +21,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -114,9 +115,11 @@ type OpenIssue struct {
 }
 
 // OpenIssues is one complete listing and when the server finished observing it.
+// InventoryAt is the last walk of the whole open list: an issue deleted or moved to
+// another repository since then can still be listed.
 type OpenIssues struct {
-	Issues     []OpenIssue
-	ObservedAt time.Time
+	Issues                  []OpenIssue
+	ObservedAt, InventoryAt time.Time
 }
 
 // OpenIssues returns the issues a direct open-issue listing would return, from one
@@ -157,7 +160,13 @@ func (r *Reader) OpenIssues(ctx context.Context, repo string) (OpenIssues, error
 			return out, nil
 		}
 		if !restart || attempt == maxTraversals {
-			return OpenIssues{}, unavailable(repo, "the server gave no complete, current answer", err)
+			why := "the server gave no complete, current answer"
+			if left := transport.allowance; strings.HasPrefix(left, "0/") {
+				why = "the server has used its lifetime allowance of forge requests (0 of " + left[2:] + " left) and an operator must act"
+			} else if used, limit, ok := strings.Cut(left, "/"); ok {
+				why += " (" + used + " of " + limit + " lifetime forge requests left)"
+			}
+			return OpenIssues{}, unavailable(repo, why, err)
 		}
 	}
 }
@@ -182,13 +191,13 @@ func traverse(ctx context.Context, c *client.Client, scope service.Scope, id mir
 			}
 			return OpenIssues{}, reply.Restart, err
 		}
-		if reply.Page == nil {
+		if reply.Page == nil || reply.Metadata.Source == nil || reply.Metadata.Source.Source != deskkit.MirrorOpenIssuesProvenance {
 			return OpenIssues{}, false, service.ErrInvalid
 		}
-		out.ObservedAt = reply.Page.Snapshot.Coverage.LastComplete
+		out.ObservedAt, out.InventoryAt = reply.Page.Snapshot.Coverage.LastComplete, reply.Page.Snapshot.Coverage.LastInventory
 		for _, row := range reply.Page.Snapshot.Records {
-			// A row absent from the last complete inventory was deleted or moved, and a
-			// direct listing would not return it either.
+			// A row absent from the last full walk is not open any more, or was deleted or
+			// moved, and a direct listing would not return it either.
 			if row.State != "open" || !row.InInventory || deskkit.IsAttestationRecord(row.Title, row.Author.Login) {
 				continue
 			}
@@ -211,8 +220,9 @@ func unavailable(repo, why string, cause error) error {
 
 // transport carries this caller's grant to the configured socket and nowhere else.
 type transport struct {
-	base  *http.Transport
-	grant string
+	base      *http.Transport
+	grant     string
+	allowance string // the last answer's AllowanceHeader; one reader uses one transport
 }
 
 func newTransport(socket string, timeout time.Duration, grant auth.SignedGrant) (*transport, error) {
@@ -231,5 +241,12 @@ func newTransport(socket string, timeout time.Duration, grant auth.SignedGrant) 
 func (t *transport) RoundTrip(r *http.Request) (*http.Response, error) {
 	r = r.Clone(r.Context())
 	r.Header.Set(auth.GrantHeader, t.grant)
-	return t.base.RoundTrip(r)
+	resp, err := t.base.RoundTrip(r)
+	t.allowance = ""
+	if err == nil && allowanceShape.MatchString(resp.Header.Get(auth.AllowanceHeader)) {
+		t.allowance = resp.Header.Get(auth.AllowanceHeader)
+	}
+	return resp, err
 }
+
+var allowanceShape = regexp.MustCompile(`^[0-9]{1,19}/[0-9]{1,19}$`)

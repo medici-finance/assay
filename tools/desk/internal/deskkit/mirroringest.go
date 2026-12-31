@@ -24,6 +24,7 @@ type mirrorIngestSource struct {
 	sourceID        string
 	authority       mirror.AttemptAuthority
 	metadataBackend *GitHubForge
+	openIssues      bool // metadataBackend lists open issues, not pull requests
 }
 
 // NewMirrorIngestSource accepts a previously admitted source and a trusted explicit
@@ -128,7 +129,7 @@ func (s *mirrorIngestSource) Scan(ctx context.Context, a mirror.Admission, scope
 	if err := scope.Validate(); err != nil {
 		return mirror.ScanResult{}, err
 	}
-	if (s.metadataBackend != nil && scope.Kind != mirror.Changes) || scope.Repository != s.repository || scope.AdmissionID != s.admissionID || nilMirrorInput(a) || a.ID() != s.admissionID {
+	if (s.metadataBackend != nil && s.openIssues != (scope.Kind == mirror.Issues)) || scope.Repository != s.repository || scope.AdmissionID != s.admissionID || nilMirrorInput(a) || a.ID() != s.admissionID {
 		return mirror.ScanResult{}, mirror.ErrPermission
 	}
 	if err := a.Authorize(ctx, scope.Repository); err != nil {
@@ -153,7 +154,9 @@ func (s *mirrorIngestSource) Scan(ctx context.Context, a mirror.Admission, scope
 	}
 	var r MirrorReadResult
 	var err error
-	if s.metadataBackend != nil {
+	if s.openIssues {
+		r, err = s.readOpenIssues(ctx, attempt)
+	} else if s.metadataBackend != nil {
 		r, err = s.readMetadata(ctx, attempt)
 	} else {
 		r, err = s.source.Read(ctx, kind, adapters.UpdateQuery{Since: plan.Since})
@@ -254,6 +257,12 @@ func (s *mirrorIngestSource) Scan(ctx context.Context, a mirror.Admission, scope
 				return mirror.ScanResult{Failure: mirror.Unknown}, err
 			}
 		}
+	}
+	if s.openIssues {
+		if r.ObservedUpTo.After(now) {
+			return mirror.ScanResult{Failure: mirror.Unknown}, fmt.Errorf("%w: incompatible source observation", mirror.ErrInvalid)
+		}
+		out.ObservedUpTo = r.ObservedUpTo // the start of the walk; see readOpenIssues
 	}
 	// Returned rows supply new provider stamps; the carried baseline retains only
 	// an already-observed maximum. Never substitute the observation clock.

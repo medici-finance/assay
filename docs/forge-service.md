@@ -101,24 +101,36 @@ Rules a reader can rely on:
 - A repository in the file is read only from the server. An outage, a partial walk, an
   answer older than `maxAgeMs` or a withdrawn grant is a failed read, never a direct read
   and never an empty list. A repository not in the file is read directly, as before.
-- The age of the copy is printed on stderr. stdout is unchanged.
-- A refresh is an updated-since walk. It sends no ETag: GitHub honours one only for the
-  exact token that fetched it, so a validator would stop working at each token renewal.
+- The age of the copy, and of the last check for deleted issues, is printed on stderr.
+  stdout is unchanged.
+- The first walk lists open issues only, without bodies, a hundred to a request. It is
+  complete only when the rows add up to the total GitHub reports on every page. If an
+  issue opens or closes during the walk it starts over, at most three times and within the
+  refresh's request budget; a list that never settles is a failed read.
+- A later refresh asks for issues of either state updated since the start of the last walk,
+  which is how a close is seen. It sends no ETag: GitHub honours one only for the exact
+  token that fetched it, so a validator would stop working at each token renewal.
+- An issue deleted or moved to another repository leaves the list within the caller
+  policy's `FullInventoryInterval` plus the reader's `maxAgeMs`. The server refuses a policy
+  with more than 15 minutes between full walks.
+- The database profile's `reservations` value is a lifetime count of forge requests for the
+  source (a rule of forge-neutral/54: it never resets, and nothing at run time prunes it).
+  The server prints what is left when it starts, and an unavailable answer tells the reader
+  what is left. At 0 every refresh is held until an operator acts.
 
 Known limits:
 
 - GitHub only. GitLab stamps carry fractions of a second that the copy does not keep in
   GitLab's own spelling.
-- The first walk reads every issue, open and closed, with its body, and stops at 100 pages
-  or 8 MiB. A repository past either limit is never complete, so its readers always get a
-  failed read. A listing without bodies would lift the second limit.
-- An issue deleted or moved to another repository stays listed until the next full walk
-  (`FullInventoryInterval` in the caller policy); an updated-since walk cannot see it go.
+- The copy holds open issues, and closed ones only if they closed while it was kept. It
+  names itself `postgres-mirror-open-issues-v1`; a reader that needs every closed issue
+  cannot use it. It holds no body, label, creation time or page link.
+- At most 10,000 open issues: a refresh takes no more than 100 requests.
+- The issue query is checked against GitHub's published GraphQL schema and a fake forge. It
+  has not been run against GitHub.
 - The server answers eight reads at a time and queues the rest: every reader waiting on a
   refresh polls one locked database row, so more at once makes the refresh slower.
 - When the caller authority or the database is too slow to prove access in time, the
   answer is a refusal that reads as `permission`. No row is released either way.
 - `maxAgeMs` counts from the read of the forge, so it must also cover the time to store the
   rows and page them out.
-- The profile's `reservations` value is a lifetime count of forge requests, not a rate. When
-  it is used up every refresh is held until an operator acts.

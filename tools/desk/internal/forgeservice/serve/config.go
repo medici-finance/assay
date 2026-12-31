@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
-	"github.com/medici-finance/assay/tools/desk/internal/forgeservice/server"
 	"github.com/medici-finance/assay/workflow/store"
 )
 
@@ -37,7 +36,7 @@ type Config struct {
 	Repository string `json:"repository"` // GitHub owner/name
 	Socket     string `json:"socket"`     // absolute path in an owner-only directory
 	TokenFile  string `json:"tokenFile"`  // owner-only file holding a read-only installation token
-	Provenance string `json:"provenance"` // server.PostgresSnapshot
+	Provenance string `json:"provenance"` // deskkit.MirrorOpenIssuesProvenance
 
 	Authority AuthorityConfig `json:"authority"`
 	Database  DatabaseConfig  `json:"database"`
@@ -117,7 +116,7 @@ func (c Config) validate() error {
 	if !deskkit.ValidRepoSlug(c.Repository) {
 		return refuse("repository")
 	}
-	if c.Provenance != server.PostgresSnapshot {
+	if c.Provenance != deskkit.MirrorOpenIssuesProvenance {
 		return refuse("provenance")
 	}
 	for _, path := range []struct{ name, value string }{

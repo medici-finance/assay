@@ -28,6 +28,11 @@ type Fixture struct {
 	OpenRuntime func(context.Context, store.Config, store.RefreshRoleProfile) (*store.DB, error)
 }
 
+// MaxInventoryInterval is the longest a policy may leave between full walks. Only a full
+// walk shows that an issue was deleted or moved away, so a reader never sees one later
+// than this interval plus the age it accepts.
+const MaxInventoryInterval = 15 * time.Minute
+
 type wallClock struct{}
 
 func (wallClock) Now() time.Time { return time.Now() }
@@ -60,6 +65,9 @@ func Run(ctx context.Context, c Config, status io.Writer, fixture Fixture) error
 	if source.RepositoryID() != policy.Scope.Repository {
 		return refuse("repository is not the one the caller authority admits")
 	}
+	if every := policy.Caller.Limits.Refresh.FullInventoryInterval; every > MaxInventoryInterval {
+		return fmt.Errorf("%w: the caller policy leaves %s between full walks; at most %s is served", ErrConfig, every, MaxInventoryInterval)
+	}
 	connection, err := c.Database.connection()
 	if err != nil {
 		return err
@@ -81,6 +89,11 @@ func Run(ctx context.Context, c Config, status io.Writer, fixture Fixture) error
 		return fmt.Errorf("forgeserve: open: %w", err)
 	}
 	defer func() { _ = handler.Close() }()
+	left, err := handler.Allowance(ctx)
+	if err != nil {
+		return fmt.Errorf("forgeserve: this source has no provisioned request allowance: %w", err)
+	}
+	_, _ = fmt.Fprintf(status, "forgeserve: %d of %d lifetime forge requests left for this source; at 0 every refresh is held until an operator acts\n", left.Left, left.Limit)
 	if err := commstransport.RemoveStale(c.Socket); err != nil {
 		return fmt.Errorf("forgeserve: socket: %w", err)
 	}

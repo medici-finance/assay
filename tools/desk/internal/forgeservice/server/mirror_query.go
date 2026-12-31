@@ -50,6 +50,7 @@ type MirrorQueryHandler struct {
 	source       *deskkit.MirrorReadSource
 	openSource   func() (*deskkit.MirrorReadSource, error)
 	metadataOnly bool
+	provenance   string
 	policy       auth.GrantScope
 	db           *store.DB
 	mirror       *store.MirrorStore
@@ -68,7 +69,7 @@ func (wallClock) Now() time.Time { return time.Now() }
 // ctx must span the server lifetime because it also governs background fills.
 func OpenMirrorQuery(ctx context.Context, c MirrorQueryConfig) (*MirrorQueryHandler, error) {
 	if ctx == nil || ctx.Err() != nil || c.Verifier == nil || !presentAdmission(c.Admission) || c.Source == nil ||
-		c.Provenance != PostgresSnapshot || c.Profile.Validate() != nil ||
+		(c.Provenance != PostgresSnapshot && c.Provenance != deskkit.MirrorOpenIssuesProvenance) || c.Profile.Validate() != nil ||
 		c.Limits.MaxRecords <= 0 || c.Limits.MaxBytes <= 0 {
 		return nil, auth.ErrConfig
 	}
@@ -80,7 +81,8 @@ func OpenMirrorQuery(ctx context.Context, c MirrorQueryConfig) (*MirrorQueryHand
 	if p.Caller.ID == "" || p.Scope.Validate() != nil || p.Caller != expected ||
 		p.Scope.Repository != c.Source.RepositoryID() || p.Scope.AdmissionID != c.Admission.ID() ||
 		p.Scope.AdmissionID != f.AdmissionID || p.SourceID != f.SourceID ||
-		(c.MetadataOnly && (p.Scope.Kind != mirror.Changes || !c.Source.SupportsGitHubMetadata())) {
+		(c.MetadataOnly && (p.Scope.Kind != mirror.Changes || !c.Source.SupportsGitHubMetadata())) ||
+		(c.Provenance == deskkit.MirrorOpenIssuesProvenance && (c.MetadataOnly || p.Scope.Kind != mirror.Issues || !c.Source.SupportsGitHubMetadata())) {
 		return nil, auth.ErrConfig
 	}
 	openCtx, cancelOpen := context.WithTimeout(ctx, c.Connection.Timeout)
@@ -100,7 +102,7 @@ func OpenMirrorQuery(ctx context.Context, c MirrorQueryConfig) (*MirrorQueryHand
 	}
 	lifetime, stop := context.WithCancel(ctx)
 	return &MirrorQueryHandler{
-		profile: c.Profile, verifier: c.Verifier, admission: c.Admission, source: c.Source, openSource: c.OpenSource, metadataOnly: c.MetadataOnly,
+		profile: c.Profile, verifier: c.Verifier, admission: c.Admission, source: c.Source, openSource: c.OpenSource, metadataOnly: c.MetadataOnly, provenance: c.Provenance,
 		policy: p, db: db, mirror: observations, limits: c.Limits, lifetime: lifetime, stop: stop,
 		reads: make(chan struct{}, maxReads),
 	}, nil
@@ -148,7 +150,7 @@ func (h *MirrorQueryHandler) Handle(r *http.Request, grant auth.SignedGrant) ([]
 		if deniedRead(result, err) {
 			return denied()
 		}
-		response = mirrorReply(q, result, err == nil, time.Now())
+		response = mirrorReply(q, h.provenance, result, err == nil, time.Now())
 	}
 	data, err := service.EncodeResponse(response, q)
 	if err != nil {
@@ -227,6 +229,8 @@ func (h *MirrorQueryHandler) mirrorCoordinator(authority refresh.CallerAuthority
 	openSource := deskkit.NewMirrorIngestSource
 	if h.metadataOnly {
 		openSource = deskkit.NewGitHubMetadataMirrorIngestSource
+	} else if h.provenance == deskkit.MirrorOpenIssuesProvenance {
+		openSource = deskkit.NewGitHubOpenIssueMirrorIngestSource
 	}
 	p := h.policy
 	reader := h.source
@@ -257,7 +261,7 @@ func (h *MirrorQueryHandler) releaseMirrorQuery(ctx context.Context, grant auth.
 	return err == nil && final.Caller() == p.Caller && h.verifier.CheckRelease(ctx, final) == nil
 }
 
-func mirrorReply(q service.Request, result refresh.Result, success bool, now time.Time) service.Response {
+func mirrorReply(q service.Request, provenance string, result refresh.Result, success bool, now time.Time) service.Response {
 	if result.Reason == mirror.Permission || result.Snapshot.Coverage.Reason == mirror.Permission {
 		return service.Held(q, mirror.Permission)
 	}
@@ -292,7 +296,7 @@ func mirrorReply(q service.Request, result refresh.Result, success bool, now tim
 		r.Mirror = &s
 		r.Metadata.State, r.Metadata.Reason, r.Metadata.RetryAt = service.Confirmed, "", nil
 		r.Metadata.Source = &service.Provenance{
-			Source: PostgresSnapshot, Version: "1", Revision: s.Version, ObservedAt: s.Coverage.LastComplete,
+			Source: provenance, Version: "1", Revision: s.Version, ObservedAt: s.Coverage.LastComplete,
 		}
 		return r
 	}

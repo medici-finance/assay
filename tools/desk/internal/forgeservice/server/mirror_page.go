@@ -78,7 +78,7 @@ func (h *MirrorQueryHandler) handlePage(r *http.Request, grant auth.SignedGrant,
 			return denied()
 		}
 		if err != nil || !result.Fulfilled {
-			meta := mirrorReply(q, result, false, time.Now()).Metadata
+			meta := mirrorReply(q, h.provenance, result, false, time.Now()).Metadata
 			return finish(service.EncodeMirrorPageResponse(pageReply(request, meta), request))
 		}
 		version, observed = result.Snapshot.Version, result.Snapshot.Coverage.LastComplete
@@ -91,7 +91,7 @@ func (h *MirrorQueryHandler) handlePage(r *http.Request, grant auth.SignedGrant,
 	if err != nil {
 		return finish(encodePageHold(request, mirror.Unknown, request.Cursor != nil && errors.Is(err, mirror.ErrConflict)))
 	}
-	data, err := encodeSnapshotPage(request, page)
+	data, err := encodeSnapshotPage(request, h.provenance, page)
 	if err != nil {
 		return finish(encodePageHold(request, mirror.Truncated, false))
 	}
@@ -122,12 +122,12 @@ func encodePageHold(r service.MirrorPageRequest, reason mirror.Reason, restart b
 	return service.EncodeMirrorPageResponse(reply, r)
 }
 
-func encodeSnapshotPage(r service.MirrorPageRequest, p store.MirrorPage) ([]byte, error) {
+func encodeSnapshotPage(r service.MirrorPageRequest, provenance string, p store.MirrorPage) ([]byte, error) {
 	complete := true
 	observed := p.Snapshot.Coverage.LastComplete
 	reply := pageReply(r, service.Metadata{
 		State: service.Confirmed, Complete: &complete, Freshness: "fresh",
-		Source: &service.Provenance{Source: PostgresSnapshot, Version: "1", Revision: p.Snapshot.Version, ObservedAt: observed},
+		Source: &service.Provenance{Source: provenance, Version: "1", Revision: p.Snapshot.Version, ObservedAt: observed},
 	})
 	records := p.Snapshot.Records
 	encodePrefix := func(n int) ([]byte, error) {

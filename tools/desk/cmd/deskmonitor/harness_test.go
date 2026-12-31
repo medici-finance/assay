@@ -34,6 +34,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
@@ -41,7 +42,7 @@ import (
 type fixtureIssue struct {
 	Number    int    `json:"number"`
 	UpdatedAt string `json:"updatedAt"`
-	Closed    bool   `json:"closed,omitempty"` // served to a state=all read only
+	Closed    bool   `json:"closed,omitempty"` // never served to a state=open read
 	Title     string `json:"title,omitempty"`  // default "fixture issue"
 	Login     string `json:"login,omitempty"`  // default "someone"
 }
@@ -174,7 +175,8 @@ type forgeFake struct {
 	auths         []string // every Authorization header seen
 	lastAuth      string   // the newest of them, kept when auths is taken
 	validators    int      // requests that carried If-None-Match or If-Modified-Since
-	honourSince   bool     // filter the issue listing by its since parameter, as GitHub does
+	// moveList, when set, runs before each page of the live copy's issue list and may change it.
+	moveList func(*fixtureRead)
 }
 
 func newForgeFake(t *testing.T) *forgeFake {
@@ -296,9 +298,6 @@ func (f *forgeFake) serve(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("state") != "all" {
 			rd.Issues = slices.DeleteFunc(slices.Clone(rd.Issues), func(is fixtureIssue) bool { return is.Closed })
 		}
-		if since := r.URL.Query().Get("since"); f.honourSince && since != "" {
-			rd.Issues = slices.DeleteFunc(slices.Clone(rd.Issues), func(is fixtureIssue) bool { return is.UpdatedAt <= since })
-		}
 		total := len(rd.Issues) + rd.PRRows
 		lo, hi := (page-1)*per, page*per
 		if lo > total {
@@ -335,6 +334,10 @@ func (f *forgeFake) serve(w http.ResponseWriter, r *http.Request) {
 			})
 		}
 		_ = json.NewEncoder(w).Encode(items)
+		return
+	}
+	if strings.Contains(body.Query, "query MirrorOpenIssues(") {
+		f.serveIssueList(w, repo, rd, body.Variables)
 		return
 	}
 	// The chosen-change read: a slot per number, null where no such PR is recorded.
@@ -396,6 +399,48 @@ func (f *forgeFake) serve(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"repository": map[string]any{
 		"pullRequests": map[string]any{"nodes": nodes,
 			"pageInfo": map[string]any{"hasNextPage": hi < len(prs), "endCursor": strconv.Itoa(hi)}}}}})
+}
+
+// serveIssueList answers the live copy's issue list as GitHub's GraphQL does: creation order (the
+// issue number stands in for it), the asked states, updates at or after since, a page of 100 and
+// the total of what matches. Pull requests are never in it.
+func (f *forgeFake) serveIssueList(w http.ResponseWriter, repo string, rd fixtureRead, v map[string]any) {
+	if f.moveList != nil {
+		f.moveList(&rd)
+		f.cycle.Reads[repo] = rd
+	}
+	since, _ := v["since"].(string)
+	after, _ := v["after"].(string)
+	from, _ := strconv.Atoi(after)
+	states := fmt.Sprint(v["states"])
+	newest, all, rest := "", 0, []fixtureIssue{}
+	for _, is := range rd.Issues {
+		newest = max(newest, is.UpdatedAt)
+		if is.UpdatedAt < since || !strings.Contains(states, map[bool]string{false: "OPEN", true: "CLOSED"}[is.Closed]) {
+			continue
+		}
+		all++
+		if is.Number > from {
+			rest = append(rest, is)
+		}
+	}
+	slices.SortFunc(rest, func(a, b fixtureIssue) int { return a.Number - b.Number })
+	page, nodes := rest[:min(100, len(rest))], []any{}
+	for _, is := range page {
+		login, bot := strings.CutSuffix(cmp.Or(is.Login, "someone"), "[bot]")
+		nodes = append(nodes, map[string]any{"number": is.Number, "title": cmp.Or(is.Title, "fixture issue"),
+			"state":     map[bool]string{false: "OPEN", true: "CLOSED"}[is.Closed],
+			"createdAt": time.Date(2026, 1, 1, 0, 0, is.Number, 0, time.UTC).Format(time.RFC3339), "updatedAt": is.UpdatedAt,
+			"author": map[string]any{"login": login, "databaseId": 7, "__typename": map[bool]string{false: "User", true: "Bot"}[bot]}})
+		after = strconv.Itoa(is.Number)
+	}
+	last := []any{}
+	if newest != "" {
+		last = append(last, map[string]any{"updatedAt": newest})
+	}
+	_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"repository": map[string]any{"nameWithOwner": repo,
+		"newest": map[string]any{"nodes": last},
+		"issues": map[string]any{"totalCount": all, "nodes": nodes, "pageInfo": map[string]any{"hasNextPage": len(rest) > len(page), "endCursor": after}}}}})
 }
 
 // answered notes a GraphQL request and says whether the fault took its place.

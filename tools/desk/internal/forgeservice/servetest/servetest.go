@@ -28,10 +28,10 @@ import (
 	"github.com/medici-finance/assay/forgeread/mirror"
 	"github.com/medici-finance/assay/forgeread/refresh"
 	"github.com/medici-finance/assay/tools/desk/internal/celllaunch"
+	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	"github.com/medici-finance/assay/tools/desk/internal/forgeservice/auth"
 	"github.com/medici-finance/assay/tools/desk/internal/forgeservice/livecopy"
 	"github.com/medici-finance/assay/tools/desk/internal/forgeservice/serve"
-	"github.com/medici-finance/assay/tools/desk/internal/forgeservice/server"
 	"github.com/medici-finance/assay/tools/desk/internal/socktest"
 	"github.com/medici-finance/assay/workflow/pgtestfixture"
 	"github.com/medici-finance/assay/workflow/store"
@@ -55,6 +55,10 @@ type Options struct {
 	MaxAge     time.Duration
 	// Limits edits the caller policy before anything is provisioned.
 	Limits func(*refresh.Limits)
+	// Requests is the source's lifetime request count; zero means plenty.
+	Requests int64
+	// Stopped leaves the server for the test to start.
+	Stopped bool
 }
 
 // Stack is a running server and the levers a test pulls.
@@ -88,7 +92,7 @@ func Start(t *testing.T, o Options) *Stack {
 	limits := refresh.Limits{CallerFillsPerWindow: 200, AdmissionFillsPerWindow: 200, FillWindow: time.Hour,
 		MinFreshness: time.Millisecond, MaxFreshness: time.Hour, ActiveFills: 2, QueuedCallers: 100, AdmissionFills: 4, AdmissionWaiters: 200,
 		FailureEntries: 10, WaitTimeout: 50 * time.Second, FillTimeout: 45 * time.Second, Cooldown: time.Minute, FailureTTL: time.Hour,
-		Refresh: mirror.RefreshPolicy{Overlap: time.Minute, FullInventoryInterval: time.Hour}}
+		Refresh: mirror.RefreshPolicy{Overlap: time.Minute, FullInventoryInterval: serve.MaxInventoryInterval}}
 	if o.Limits != nil {
 		o.Limits(&limits)
 	}
@@ -104,11 +108,14 @@ func Start(t *testing.T, o Options) *Stack {
 		},
 	}}
 	s.startAuthority(t, dir)
-	s.ServerConfig = serve.Config{Schema: serve.ConfigSchema, Repository: o.Repository, Provenance: server.PostgresSnapshot,
+	s.ServerConfig = serve.Config{Schema: serve.ConfigSchema, Repository: o.Repository, Provenance: deskkit.MirrorOpenIssuesProvenance,
 		Socket: filepath.Join(dir, "serve", "forge.sock"), TokenFile: secret(t, dir, "token", Token),
 		Authority: serve.AuthorityConfig{BootstrapDir: filepath.Join(dir, "bootstrap"), CurrentSocket: filepath.Join(dir, "current", "current.sock"), LaunchID: launchID, IOTimeoutMS: 20_000},
 		Limits: serve.LimitsConfig{CallerPerWindow: 2000, AdmissionPerWindow: 2000, SourcePerWindow: 2000, PerFill: 150, Concurrent: 4,
 			Reservations: 5000, PollIntervalMS: 200, MaxRecords: 5000, MaxBytes: 8 << 20}}
+	if o.Requests > 0 {
+		s.ServerConfig.Limits.Reservations = o.Requests
+	}
 	if err := os.Mkdir(filepath.Join(dir, "serve"), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -124,7 +131,9 @@ func Start(t *testing.T, o Options) *Stack {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { s.StopServer(t) })
-	s.StartServer(t)
+	if !o.Stopped {
+		s.StartServer(t)
+	}
 	return s
 }
 

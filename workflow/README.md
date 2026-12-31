@@ -180,6 +180,7 @@ together. Standalone Store Apply remains available without granting refresh owne
 source identity, including fully observed attempts. Reaching the cap holds new work
 even after a window rollover or process restart; runtime has no pruning/reset/repair
 API. This storage bound is distinct from per-window usage and concurrent attempts.
+`DB.RefreshAllowance` reads how much of it is left; it reserves and grants nothing.
 Future archival/reconstruction requires a separate canonical accounting contract.
 Held/done bookkeeping fences the scope version without decoding observations.
 Canonical lock order is admission, source budget, caller, fill, waiter/attempt, then

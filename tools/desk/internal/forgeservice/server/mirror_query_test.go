@@ -83,7 +83,7 @@ func TestMirrorReplyPreservesWireCeilingAndObservationTime(t *testing.T) {
 		Records: []mirror.Observation{},
 	}
 	result := refresh.Result{Result: mirror.Result{Snapshot: snapshot, Available: true}, Fulfilled: true}
-	got := mirrorReply(q, result, true, now)
+	got := mirrorReply(q, PostgresSnapshot, result, true, now)
 	if got.Mirror == nil || got.Metadata.State != service.Confirmed || got.Metadata.Source == nil ||
 		!got.Metadata.Source.ObservedAt.Equal(stamp) || got.Metadata.Observation != nil {
 		t.Fatalf("expected an empty, complete observation at its original time: %#v", got.Metadata)
@@ -99,7 +99,7 @@ func TestMirrorReplyPreservesWireCeilingAndObservationTime(t *testing.T) {
 			UpdatedAt: stamp, ObservedAt: stamp, Reviews: mirror.ReviewObservations{State: mirror.NeverRead},
 		})
 	}
-	got = mirrorReply(q, result, true, now)
+	got = mirrorReply(q, PostgresSnapshot, result, true, now)
 	if got.Metadata.State != service.Unavailable || got.Metadata.Reason != mirror.Truncated || got.Mirror != nil || got.Metadata.Cached == nil {
 		t.Fatalf("over-cap snapshot was not held with its coverage: %#v", got.Metadata)
 	}
@@ -108,7 +108,7 @@ func TestMirrorReplyPreservesWireCeilingAndObservationTime(t *testing.T) {
 	}
 
 	result.Reason, result.RetryAt = mirror.Permission, now.Add(time.Minute)
-	got = mirrorReply(q, result, false, now)
+	got = mirrorReply(q, PostgresSnapshot, result, false, now)
 	if got.Metadata.State != service.Permission || got.Metadata.RetryAt != nil || got.Metadata.Cached != nil || got.Mirror != nil {
 		t.Fatalf("permission response leaked state: %#v", got.Metadata)
 	}

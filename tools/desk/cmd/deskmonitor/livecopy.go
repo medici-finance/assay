@@ -74,7 +74,7 @@ func (l liveCopyRun) keys(repo string) ([]string, error) {
 	for _, is := range got.Issues {
 		keys = append(keys, issueKey(repo, is.Number, is.UpdatedAt))
 	}
-	_, _ = fmt.Fprintf(l.notes, "deskmonitor inbound: %s read from the live copy: complete, observed %s ago\n",
-		repo, time.Since(got.ObservedAt).Round(time.Second))
+	_, _ = fmt.Fprintf(l.notes, "deskmonitor inbound: %s read from the live copy: complete, observed %s ago, last checked for deleted or moved issues %s ago\n",
+		repo, time.Since(got.ObservedAt).Round(time.Second), time.Since(got.InventoryAt).Round(time.Second))
 	return keys, nil
 }
