@@ -445,15 +445,33 @@ func (u *upgrade) lookRoot() {
 	} else if euid() != 0 && !onPath("sudo") {
 		u.need("The new tools must be placed by root, and there is no sudo here. Put this line into the image of the pod instead, and start the pod again:\n%s", u.imageLine())
 	}
-	seen := ""
-	for _, dir := range []string{"/opt", hostHome(u.c.Env)} {
+	cache, desks := "", 0 // what `up` wants to find free, in MB, in a cell that keeps its own Go cache
+	if p, err := u.c.cachePolicy(); err == nil && p != nil {
+		cache, desks = p.Root, int((p.Floor+uint64(p.Budget)/4)>>20)
+		if !exists(cache) {
+			cache = u.c.Dir
+		}
+	}
+	disk, free, need := map[string]string{}, map[string]int{}, map[string]int{}
+	for _, dir := range []string{"/opt", hostHome(u.c.Env), cache} {
 		// POSIX df: the second line begins with the disk, and its fourth word is what is free, in KB.
 		out, _ := exec.Command("df", "-Pk", dir).Output()
-		if w := strings.Fields(string(out)); len(w) > 10 && w[7] != seen {
-			seen = w[7]
-			if free, err := strconv.Atoi(w[10]); err == nil && free < 4000<<10 {
-				u.need("There are %d MB free on the disk of %s, and the upgrade needs about 4000. Free some space there.", free>>10, dir)
+		if w := strings.Fields(string(out)); dir != "" && len(w) > 10 {
+			kb, err := strconv.Atoi(w[10])
+			if err != nil {
+				continue
 			}
+			if d := w[7]; dir == cache {
+				need[d] += desks
+			} else {
+				need[d] = 4000
+			}
+			disk[w[7]], free[w[7]] = dir, kb>>10
+		}
+	}
+	for d, dir := range disk {
+		if free[d] < need[d] {
+			u.need("There are %d MB free on the disk of %s, and the upgrade and the desks need about %d. Free some space there.", free[d], dir, need[d])
 		}
 	}
 }

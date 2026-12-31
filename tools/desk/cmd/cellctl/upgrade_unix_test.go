@@ -1972,6 +1972,18 @@ func TestUpgradeSaysWhatIsMissing(t *testing.T) {
 	}
 }
 
+// A cell that keeps its own Go cache starts no desk below the space it is set to keep free.
+func TestUpgradeCountsTheSpaceOfTheGoCache(t *testing.T) {
+	w := newUpgradeWorld(t, "gitlab")
+	was := w.read("cells/acme/cell.env")
+	w.write("cells/acme/cell.env", was+"\nCELL_GO_CACHE=on\n")
+	w.unchanged("y\n", "There are 8789 MB free", "need about 16288.")
+	w.write("cells/acme/cell.env", was+"\nCELL_GO_CACHE=on\nCELL_GO_CACHE_BYTES=1073741824\nCELL_GO_CACHE_MIN_FREE=1073741824\n")
+	if err := w.types("y\n", false); err != nil {
+		t.Fatalf("%v\n%s", err, w.said)
+	}
+}
+
 // While the desks start, one after the other, each that runs and each that failed is named at once.
 func TestUpgradeSaysWhichDeskStarts(t *testing.T) {
 	w := newUpgradeWorld(t, "gitlab")
