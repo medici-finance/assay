@@ -383,7 +383,7 @@ func TestVerifierBatchOverflowUsesCompleteNativeReads(t *testing.T) {
 					w.WriteHeader(500)
 					return
 				}
-				if strings.HasSuffix(r.URL.Path, "/timeline") {
+				if strings.HasSuffix(r.URL.Path, "/events") {
 					events := []any{}
 					for _, ev := range base.events {
 						kind := "labeled"

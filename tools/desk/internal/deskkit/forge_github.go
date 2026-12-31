@@ -2193,10 +2193,10 @@ func (g *GitHubForge) IssueReactions(repo ForgeRepo, number int) ([]Reaction, er
 	return reactions, nil
 }
 
-// ListLabelEvents walks the issue/PR TIMELINE and returns its `labeled`/`unlabeled` events with the
+// ListLabelEvents walks the issue/PR EVENTS and returns its `labeled`/`unlabeled` events with the
 // login that applied each one.
 //
-// It reads the timeline rather than the current label set on purpose: the current set says
+// It reads the history rather than the current label set on purpose: the current set says
 // only WHAT labels are on the change, and the model-capability floor's whole question is WHO
 // applied the tier stamp. A dispatcher's attestation and a stamp the PR author applied to
 // itself are indistinguishable in the label list and distinguishable only here.
@@ -2230,13 +2230,18 @@ func (g *GitHubForge) IssueLabelHistory(repo ForgeRepo, number int) (*LabelHisto
 	return &LabelHistory{Events: out, Complete: complete}, nil
 }
 
-// labelTimeline walks the timeline and returns its labeled/unlabeled events, and whether the
+// labelTimeline walks the issue's events and returns its labeled/unlabeled ones, and whether the
 // walk reached the end (a short page) before the page bound.
+//
+// It reads /events, not /timeline. Both carry the same label events, oldest first, with the same
+// actor, time and performed_via_github_app; but the timeline also embeds the issues that mention
+// this one, each with its repository's counters, so its validator changes when nothing here did, and
+// every comment, commit and review, so it is many times larger and reaches the page bound sooner.
 func (g *GitHubForge) labelTimeline(repo ForgeRepo, number int) ([]LabelEvent, bool, error) {
 	var out []LabelEvent
 	for page := 1; page <= forgeMaxFilePages; page++ {
 		var chunk []ghTimelineWire
-		path := fmt.Sprintf("/repos/%s/%s/issues/%d/timeline?per_page=%d&page=%d",
+		path := fmt.Sprintf("/repos/%s/%s/issues/%d/events?per_page=%d&page=%d",
 			repo.Owner, repo.Name, number, forgeFilePerPage, page)
 		hdr, err := g.doJSONHeader(http.MethodGet, path, nil, &chunk)
 		if err != nil {

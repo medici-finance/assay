@@ -141,7 +141,7 @@ func (s *ghStampServer) handle(w http.ResponseWriter, r *http.Request) {
 			}()},
 			"base": map[string]any{"ref": "main"}, "user": map[string]any{"login": "example-bot[bot]", "id": 1},
 		})
-	case r.Method == http.MethodGet && strings.HasSuffix(path, "/issues/"+subject+"/timeline"):
+	case r.Method == http.MethodGet && strings.HasSuffix(path, "/issues/"+subject+"/events"):
 		if s.failTL {
 			w.WriteHeader(http.StatusInternalServerError)
 			return

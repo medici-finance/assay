@@ -51,7 +51,7 @@ func TestProjectionCostProbe(t *testing.T) {
 			}
 			return 200, body
 		}
-		if req.Method == "GET" && strings.HasSuffix(req.URL.Path, "/timeline") {
+		if req.Method == "GET" && strings.HasSuffix(req.URL.Path, "/events") {
 			return 200, `[]`
 		}
 		if req.Method == "GET" && strings.HasSuffix(req.URL.Path, "/issues") {

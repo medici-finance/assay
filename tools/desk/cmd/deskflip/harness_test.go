@@ -346,7 +346,7 @@ func (s *stub) handle(t *testing.T) http.HandlerFunc {
 				"markPullRequestReadyForReview": map[string]any{
 					"pullRequest": map[string]any{"isDraft": false}}}})
 
-		case strings.HasSuffix(path, "/timeline"):
+		case strings.HasSuffix(path, "/events"):
 			if s.timelineErr {
 				w.WriteHeader(http.StatusInternalServerError)
 				return

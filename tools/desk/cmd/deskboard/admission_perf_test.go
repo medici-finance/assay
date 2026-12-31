@@ -50,7 +50,7 @@ func TestAdmissionPerfV3(t *testing.T) {
 			_ = json.NewEncoder(w).Encode(map[string]any{"total_count": len(items), "incomplete_results": false, "items": items})
 		case r.URL.Path == "/graphql":
 			fmt.Fprint(w, `{"data":{"repository":{"issue":{"comments":{"nodes":[],"pageInfo":{"hasNextPage":false}},"timelineItems":{"nodes":[],"pageInfo":{"hasNextPage":false}}}}}}`)
-		case strings.HasSuffix(r.URL.Path, "/timeline"):
+		case strings.HasSuffix(r.URL.Path, "/events"):
 			fmt.Fprint(w, `[{"event":"labeled","created_at":"2026-10-01T10:00:00Z","label":{"name":"needs-decision"}}]`)
 		case strings.HasPrefix(r.URL.Path, "/repos/example-org/tracker/issues/"):
 			n, err := strconv.Atoi(filepath.Base(r.URL.Path))

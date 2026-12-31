@@ -99,7 +99,7 @@ ASSAY_REPO_FORGES=example-org/tracker=github
 			}
 			return 200, fmt.Sprintf(`{"number":%d,"state":"open","body":%q,"changed_files":1,"head":{"sha":%q,"ref":"feat/x"},"base":{"sha":%q,"ref":"main"}}`, f.number, body, head, base)
 		}
-		if strings.HasSuffix(path, "/timeline") {
+		if strings.HasSuffix(path, "/events") {
 			return 200, `[]`
 		}
 		if strings.HasSuffix(path, "/reviews") {

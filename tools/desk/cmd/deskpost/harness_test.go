@@ -242,7 +242,7 @@ var (
 	reSuites       = regexp.MustCompile(`/commits/[^/]+/check-suites$`)
 	reCommit       = regexp.MustCompile(`/commits/[^/]+$`)
 	reRepo         = regexp.MustCompile(`^/repos/[^/]+/[^/]+$`)
-	reTimeline     = regexp.MustCompile(`/issues/[0-9]+/timeline$`)
+	reTimeline     = regexp.MustCompile(`/issues/[0-9]+/(timeline|events)$`)
 	reRepoLabels   = regexp.MustCompile(`^/repos/[^/]+/[^/]+/labels$`)
 	reIssueLabels  = regexp.MustCompile(`/issues/[0-9]+/labels$`)
 	reIssueLabelOf = regexp.MustCompile(`/issues/[0-9]+/labels/(.+)$`)

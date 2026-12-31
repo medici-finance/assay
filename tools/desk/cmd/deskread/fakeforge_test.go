@@ -43,7 +43,7 @@ func (h *fakeHub) sent() (rest, graph int) {
 
 func (h *fakeHub) reset() { h.mu.Lock(); defer h.mu.Unlock(); h.rest, h.graph = 0, 0 }
 
-var itemPath = regexp.MustCompile(`^/repos/` + ciRepo + `/(issues|pulls)(?:/(\d+)(?:/(reviews|timeline|comments|commits))?)?$`)
+var itemPath = regexp.MustCompile(`^/repos/` + ciRepo + `/(issues|pulls)(?:/(\d+)(?:/(reviews|events|comments|commits))?)?$`)
 
 func (h *fakeHub) serve(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
@@ -115,7 +115,7 @@ func (h *fakeHub) serve(w http.ResponseWriter, r *http.Request) {
 			list = append(list, obj{"id": x["databaseId"], "updated_at": x["updatedAt"], "user": restUser(x["author"])})
 		}
 		send(list)
-	case m[3] == "timeline":
+	case m[3] == "events":
 		list := []any{}
 		for _, x := range at["timelineItems"].([]any) {
 			x := x.(obj)

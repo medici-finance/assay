@@ -215,7 +215,7 @@ func (a *attestationAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodPost && strings.HasSuffix(p, "/repos/example-org/tracker/labels"):
 		w.WriteHeader(http.StatusCreated)
 		enc(map[string]any{})
-	case r.Method == http.MethodGet && strings.HasSuffix(p, "/issues/77/timeline"):
+	case r.Method == http.MethodGet && strings.HasSuffix(p, "/issues/77/events"):
 		if r.URL.Query().Get("page") != "1" {
 			enc([]any{})
 			return

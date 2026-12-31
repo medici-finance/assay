@@ -99,7 +99,7 @@ func (f *historyFixture) answer(r *http.Request) (*http.Response, error) {
 			}
 		}
 		body = rows
-	} else if strings.HasSuffix(r.URL.Path, "/timeline") && r.Method == "GET" {
+	} else if strings.HasSuffix(r.URL.Path, "/events") && r.Method == "GET" {
 		f.histories = append(f.histories, f.count+1)
 		body = []any{}
 	} else if r.Method == "POST" && r.URL.Path == "/graphql" {

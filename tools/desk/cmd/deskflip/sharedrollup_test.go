@@ -149,7 +149,7 @@ func TestMergeableRefusalCostsOneForgeRead(t *testing.T) {
 			"PR document alone and must cost nothing beyond it", n)
 	}
 	for _, r := range s.requests {
-		if strings.Contains(r.Path, "/timeline") || strings.Contains(r.Path, "/labels") ||
+		if strings.Contains(r.Path, "/events") || strings.Contains(r.Path, "/labels") ||
 			strings.Contains(r.Path, "/reviews") || strings.Contains(r.Path, "/files") {
 			t.Errorf("a mergeable refusal bought %s — every condition below it is now skipped, "+
 				"which is the whole point of moving a zero-read condition up", r.String())

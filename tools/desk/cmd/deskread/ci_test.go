@@ -113,7 +113,7 @@ func newRecSrv(t *testing.T) *recSrv {
 			_, _ = io.WriteString(w, ciTrustBody)
 		case r.URL.Path == "/repos/"+ciRepo+"/issues/7":
 			_, _ = io.WriteString(w, `{"number":7,"state":"closed","title":"Verifier attestation","user":{"login":"verifier","id":42}}`)
-		case r.URL.Path == "/repos/"+ciRepo+"/issues/7/timeline":
+		case r.URL.Path == "/repos/"+ciRepo+"/issues/7/events":
 			_, _ = io.WriteString(w, `[{"event":"labeled","label":{"name":"dispatched-tier:strong"},"actor":{"login":"dispatcher","id":43}}]`)
 		case strings.HasPrefix(r.URL.Path, "/repos/"+ciRepo+"/issues"):
 			if r.URL.Query().Get("page") != "1" {
@@ -395,7 +395,7 @@ var ciWire = map[string]struct{ path, body, want string }{
 	"change-commits": {"/repos/" + ciRepo + "/pulls/7/commits", `[{"sha":"0123456789abcdef0123456789abcdef01234567","author":` + someApp + `,"committer":` + webFlow + `,` + signed + `}]`, `"web-flow"`},
 	"issues":         {"/repos/" + ciRepo + "/issues", ciIssueBody, `"number": 11`},
 	"issue":          {"/repos/" + ciRepo + "/issues/7", `{"number":7,"state":"closed","title":"a card","user":{"login":"verifier","id":42}}`, `"a card"`},
-	"label-events":   {"/repos/" + ciRepo + "/issues/7/timeline", `[{"event":"labeled","label":{"name":"some-label"},"actor":{"login":"dispatcher","id":43}}]`, `"some-label"`},
+	"label-events":   {"/repos/" + ciRepo + "/issues/7/events", `[{"event":"labeled","label":{"name":"some-label"},"actor":{"login":"dispatcher","id":43}}]`, `"some-label"`},
 	"trust":          {"/graphql", ciTrustBody, `"bodyEditedAt": "2026-09-01T10:00:00Z"`},
 	"comments": {"/graphql", `{"data":{"repository":{"issue":{"comments":{"pageInfo":{"hasNextPage":false},"nodes":[
 	  {"databaseId":5,"body":"a remark","createdAt":"2026-09-02T00:00:00Z","updatedAt":"2026-09-02T00:00:00Z",
@@ -653,7 +653,7 @@ func TestCITransportReadsAttestationHistory(t *testing.T) {
 					t.Fatalf("missing closed issue with author: %+v", item.Issue)
 				}
 			} else {
-				path += "/timeline"
+				path += "/events"
 				if item.LabelEvents == nil || !item.LabelEvents.Complete || len(item.LabelEvents.Events) != 1 || item.LabelEvents.Events[0].ActorID != 43 {
 					t.Fatalf("missing complete label history with actor: %+v", item.LabelEvents)
 				}

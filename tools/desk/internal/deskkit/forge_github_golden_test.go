@@ -145,7 +145,7 @@ var (
 	gReactions = regexp.MustCompile(`/issues/[0-9]+/reactions$`)
 	gGitRef    = regexp.MustCompile(`^/repos/[^/]+/[^/]+/git/refs/.+$`)
 	gGitRef1   = regexp.MustCompile(`^/repos/[^/]+/[^/]+/git/ref/.+$`)
-	gTimeline  = regexp.MustCompile(`/issues/[0-9]+/timeline$`)
+	gTimeline  = regexp.MustCompile(`/issues/[0-9]+/events$`)
 	gPRLabels  = regexp.MustCompile(`/issues/[0-9]+/labels$`)
 	gPRLabel1  = regexp.MustCompile(`/issues/[0-9]+/labels/[^/]+$`)
 	gRepoLabel = regexp.MustCompile(`^/repos/[^/]+/[^/]+/labels$`)
