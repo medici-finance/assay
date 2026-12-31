@@ -57,7 +57,7 @@ func (k kept) download(url, file string, limit int64) ([]byte, error) {
 	if k.get != nil {
 		b, err := k.get(url)
 		if err == nil && k.save {
-			err = os.WriteFile(file, b, 0o600)
+			err = keep(file, b)
 		}
 		return b, err
 	}
@@ -76,7 +76,17 @@ func (k kept) download(url, file string, limit int64) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("GET %s: %w", url, err)
 	}
-	return b, errors.Join(os.WriteFile(file+".part", b, 0o600), os.Rename(file+".part", file))
+	return b, keep(file, b)
+}
+
+// keep puts b at file. What is there before, such as a link or a file without write permission, is
+// replaced and never written to.
+func keep(file string, b []byte) error {
+	part := file + ".part"
+	if err := os.Remove(part); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return errors.Join(os.WriteFile(part, b, 0o600), os.Rename(part, file))
 }
 
 // counted shows how far a large download is, on one line.

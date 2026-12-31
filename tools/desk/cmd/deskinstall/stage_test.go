@@ -58,9 +58,16 @@ func TestStage(t *testing.T) {
 		t.Errorf("a program that was changed since then stayed: %q", b)
 	}
 	asset := filepath.Join(dir, "assets", "statusgen-"+pinnedPlatform)
+	other := filepath.Join(plainDir(t), "other")
+	f.write(other, []byte("of somebody else"))
+	link := func(at string) func() {
+		return func() { _ = os.Remove(at); _ = os.Symlink(other, at) }
+	}
 	for name, plant := range map[string]func(){
-		"changed": func() { f.write(asset, program("planted")) },
-		"a link":  func() { _ = errors.Join(os.Remove(asset), os.Symlink("/etc/hostname", asset)) },
+		"changed":             func() { f.write(asset, program("planted")) },
+		"without permission":  func() { f.write(asset, program("planted")); _ = os.Chmod(asset, 0o400) },
+		"a link":              link(asset),
+		"a link in its place": link(asset + ".part"),
 	} {
 		plant()
 		if err := f.stage(dir); err != nil {
@@ -68,6 +75,9 @@ func TestStage(t *testing.T) {
 		}
 		if b, _ := os.ReadFile(filepath.Join(dir, "bin", "statusgen")); string(b) != string(program("v1.0.2")) {
 			t.Errorf("%s: staged %q", name, b)
+		}
+		if b, _ := os.ReadFile(other); string(b) != "of somebody else" {
+			t.Fatalf("%s: it wrote through the link: %q", name, b)
 		}
 		_ = os.Remove(asset)
 	}
