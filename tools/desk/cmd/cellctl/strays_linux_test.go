@@ -34,6 +34,7 @@ plugin) exit 0;;
 esac
 D=@D@; export D
 loop='echo $$ > "$D/$N.tmp"; mv "$D/$N.tmp" "$D/$N"; while :; do sleep 0.2; done'
+if [ "$DESK_LOOP" = review-desk ]; then N=second; eval "$loop"; fi
 echo $PPID > "$D/supervisor"
 N=loop setsid bash -c "$loop" </dev/null >/dev/null 2>&1 &
 env -i N=cleared D="$D" PATH="$PATH" setsid bash -c "$loop" </dev/null >/dev/null 2>&1 &
@@ -287,6 +288,53 @@ setsid bash -c 'echo $$ > "$D/host.tmp"; mv "$D/host.tmp" "$D/host"; "$D/cellctl
 				t.Log("[desk] left" + line)
 			}
 		})
+	}
+}
+
+// A desk opened with `cellctl up` from inside this one, tmux server and all, outlives it.
+func TestDeskOpenedFromDeskSurvives(t *testing.T) {
+	f := newStrayFixture(t, `export TMUX_TMPDIR="$D"
+"$CELLCTL" up example --role review-desk --no-the-desk --cockpit tmux --no-attach --cadence off </dev/null > "$D/up.log" 2>&1
+tmux display-message -p '#{pid}' > "$D/server"
+`, "exit 0", "ROLES=\"worker-desk review-desk\"\n")
+	cmd := f.desk("--cadence", "off")
+	cmd.Env = append(cmd.Env, "CELLCTL="+cellctlBinary(t))
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	must(t, cmd.Start())
+	t.Cleanup(func() {
+		b, _ := os.ReadFile(filepath.Join(f.dir, "up.log"))
+		if t.Failed() {
+			t.Logf("up: %s", b)
+		}
+	})
+	pids := f.pids(append([]string{"server", "second"}, strayNames...)...)
+	if err := cmd.Wait(); err != nil {
+		t.Fatalf("%v\n%s", err, stderr.String())
+	}
+	for n, pid := range pids {
+		if want := n == "server" || n == "second"; strayRunning(pid) != want {
+			t.Errorf("%s (pid %d) running: %v, want %v", n, pid, !want, want)
+		}
+	}
+	if strings.Contains(stderr.String(), "[desk] left running") {
+		t.Errorf("a desk opened on purpose was reported:\n%s", stderr.String())
+	}
+}
+
+// A nested managed task whose supervisor died with the harness is the desk's to end.
+func TestNestedTaskEndsWithDesk(t *testing.T) {
+	f := newStrayFixture(t, `"$CELLCTL" scratch example run --session s --task t --source "$REPO" --revision HEAD -- env N=nested bash -c "$loop" </dev/null >/dev/null 2>&1 &
+`, "exit 0", "")
+	cmd := f.desk("--cadence", "off")
+	cmd.Env = append(cmd.Env, "CELLCTL="+cellctlBinary(t), "REPO="+f.repoDir)
+	must(t, cmd.Start())
+	pids := f.pids(append([]string{"nested"}, strayNames...)...)
+	must(t, cmd.Wait())
+	for n, pid := range pids {
+		if strayRunning(pid) {
+			t.Errorf("%s (pid %d) outlived its desk", n, pid)
+		}
 	}
 }
 

@@ -113,7 +113,7 @@ func (c *Cell) logStrays(role string, r cellstop.Report) {
 // that desk, and says so in its environment. A desk and a managed task it starts are composed, and
 // drop the mark again: what those leave behind is theirs.
 func markOutlivesDesk() {
-	if os.Getenv(cellstop.EnvScratchID) != "" {
+	if os.Getenv("ASSAY_SCRATCH_ID") != "" {
 		_ = os.Setenv(cellstop.EnvOutlivesDesk, "1")
 	}
 }
@@ -122,11 +122,11 @@ func markOutlivesDesk() {
 // lease. While its supervisor lives it is left alone; once that is gone, the desk stops the rest.
 func nestedTaskEnv(env []string) []string {
 	env = envUnset(env, cellstop.EnvOutlivesDesk)
-	parents := os.Getenv(cellstop.EnvScratchID)
+	parents := os.Getenv("ASSAY_SCRATCH_ID")
 	if parents == "" {
 		return envUnset(env, cellstop.EnvScratchParent)
 	}
-	if above := os.Getenv(cellstop.EnvScratchParent); above != "" {
+	if above := os.Getenv("ASSAY_SCRATCH_PARENT"); above != "" {
 		parents = above + ":" + parents
 	}
 	return envSet(env, cellstop.EnvScratchParent, parents)

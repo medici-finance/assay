@@ -736,6 +736,8 @@ func cellSnapshot(t *testing.T, c *Cell) map[string]string {
 	m["scratch sweep interval"] = fmt.Sprintf("%v %v", si, err)
 	ack, err := c.scratchAckOnClose()
 	m["scratch ack on close"] = fmt.Sprintf("%v %v", ack, err)
+	strays, err := c.stopStraysOn()
+	m["stop strays"] = fmt.Sprintf("%v %v", strays, err)
 	for _, role := range strings.Fields(rolesDefault) {
 		for _, harness := range harnessValues {
 			m["model "+role+" on "+harness] = fmt.Sprintf("%+v", c.resolveRoleModel(role, harness))
