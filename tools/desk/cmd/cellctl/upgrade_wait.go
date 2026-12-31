@@ -86,23 +86,24 @@ func (u *upgrade) tellBlind(why error) {
 }
 
 // finish waits until no desk has work left, and lets none take new work.
-func (u *upgrade) finish() error {
+// late: at its last look a program of a desk that is gone still ran.
+func (u *upgrade) finish() (late bool, err error) {
 	verbs, began, said := u.c.lifecycleVerbs(), time.Now(), false
 	verbs.lifecycle = patient{verbs.lifecycle, u}
 	for {
-		if _, err := u.clearEnded(); err != nil {
-			return err
+		if late, err = u.clearEnded(); err != nil {
+			return false, err
 		}
 		working := u.working()
 		if len(working) == 0 { // a claim of a desk that ended waits for the next one of its kind
-			return nil
+			return late, nil
 		}
 		if !said {
 			said = true
 			say("Letting running work finish; the desks take nothing new.")
 		}
 		if err := u.know(working); err != nil {
-			return err
+			return false, err
 		}
 		r := verbs.drain(drainOpts{Roles: working, Since: began, Timeout: upgradeGrace, HandoffWait: min(drainDefaultHandoffWait, upgradeGrace), Owner: upgradeOwner}).Result
 		stopped, busy := drained(r)
@@ -112,7 +113,7 @@ func (u *upgrade) finish() error {
 			}
 		}
 		if err := u.save(); err != nil || r.Outcome == cellop.OK {
-			return err
+			return late, err
 		}
 		if r.Reason != nil && (*r.Reason == cellop.ReasonRoleBusy || *r.Reason == cellop.ReasonUnmeasured) {
 			u.tellBusy(busy)
@@ -126,7 +127,7 @@ func (u *upgrade) finish() error {
 		if r.Detail != nil {
 			why = *r.Detail
 		}
-		return plainf("The desks could not be closed: %s\nNothing else was changed. Type `cellctl upgrade` again.", why)
+		return false, plainf("The desks could not be closed: %s\nNothing else was changed. Type `cellctl upgrade` again.", why)
 	}
 }
 

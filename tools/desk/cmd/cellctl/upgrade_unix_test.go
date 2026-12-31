@@ -852,13 +852,20 @@ func TestUpgradeDrainsAgainAfterAWait(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Each look begins at Herdr. The one after the program was named waits until it has ended.
+	w.write("cells/acme/cell.env", w.read("cells/acme/cell.env")+"CELL_COCKPIT=herdr\n")
+	w.write("bin/herdr", strings.ReplaceAll(`#!/bin/sh
+if [ ! -f WORLD/ended ] && grep -qs "I wait for this" WORLD/out; then touch WORLD/named; until [ -f WORLD/ended ]; do sleep 0.02; done; fi
+`, "WORLD", w.dir))
 	early := make(chan bool, 1)
 	w.onRequest = func() { // the desks run again, one left a program, and then another one gets work
 		w.write("running", "")
 		writeStale(t, w.cell(), "worker-desk", deadPID(t), "1.000000", child.Process.Pid, start)
 		downs := strings.Count(w.steps(), " down")
 		go func() {
-			w.said1("I wait for this")
+			for !exists(filepath.Join(w.dir, "named")) && t.Context().Err() == nil {
+				time.Sleep(5 * time.Millisecond)
+			}
 			at := filepath.Join(w.dir, "cells/acme/run/cadence/verify-desk")
 			lease, err := cellcadence.Acquire(at)
 			if err != nil {
@@ -869,6 +876,7 @@ func TestUpgradeDrainsAgainAfterAWait(t *testing.T) {
 			w.write("cells/acme/run/cadence/verify-desk/checkpoint.json", string(raw))
 			_ = writeRoleMode(at, "cadence")
 			_, _ = child.Process.Kill(), child.Wait()
+			w.write("ended", "")
 			w.said1("Still at work: verify-desk.")
 			early <- strings.Count(w.steps(), " down") > downs
 			_ = os.RemoveAll(at)

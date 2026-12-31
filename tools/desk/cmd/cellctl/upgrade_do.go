@@ -98,14 +98,16 @@ func (u *upgrade) rest() error {
 	}
 	u.c.Env.Put("DESK_TOOLS_BIN", u.programs) // the new tools read the claims
 	// While it waited for one program, the other desks may have got work.
-	for waited := true; waited; {
-		err := u.finish()
-		if err == nil {
-			waited, err = u.outlast()
-		}
+	for again := true; again; {
+		late, err := u.finish()
 		if err != nil {
 			return err
 		}
+		waited, err := u.outlast()
+		if err != nil {
+			return err
+		}
+		again = late || waited // also for one that ended between the two
 	}
 	// Without a desk there may be windows left: a session of tmux, or tabs of Herdr.
 	if u.running() || !u.closed && exists(filepath.Join(u.c.herdrDir(), "workspace.json")) {
