@@ -435,7 +435,7 @@ func TestWorkspaceCallerCensus(t *testing.T) {
 		{"tools/desk/cmd/deskreconcile/reconcile.go", "Run", "create"},
 		{"tools/desk/cmd/scanloop/lane.go", "scanCarrierPRLane.carry", "create"},
 		{"tools/desk/cmd/verifyloop/dispatch_native.go", "gitDetachedWorktree", "create"},
-		{"tools/desk/cmd/deskwt/deskwt.go", "runAdd", "create"},
+		{"tools/desk/cmd/deskwt/checkout.go", "addCheckout", "create"},
 	}
 	have := map[unit]bool{}
 	for _, u := range found {

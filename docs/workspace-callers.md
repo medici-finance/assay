@@ -120,9 +120,9 @@ A missing census or missing source tree is a skipped (could-not-check) run, neve
 | `tools/desk/cmd/deskpushguard/main.go` | `run` | prompt | temporary-compatibility | WS-10 | the message names the allocator verb (or the returned workspace) instead of a raw git recipe |
 | `tools/desk/cmd/deskreconcile/reconcile.go` | `Run` | create | managed | WS-07 | scan and reconcile attempts run in managed workspaces; the inline worktree code is deleted |
 | `tools/desk/cmd/deskreconcile/reconcile.go` | `Run` | remove | managed | WS-07 | scan and reconcile attempts run in managed workspaces; the inline worktree code is deleted |
+| `tools/desk/cmd/deskwt/checkout.go` | `addCheckout` | create | managed | WS-03 | the Git effect moves into the allocator's effect adapter; deskwt keeps only a facade that calls it |
 | `tools/desk/cmd/deskwt/cli.go` | `pruneLong` | prompt | managed | WS-04 | removal and pruning run through the allocator's retention and retirement rules; deskwt keeps only a facade |
 | `tools/desk/cmd/deskwt/cli.go` | `removeLong` | prompt | managed | WS-04 | removal and pruning run through the allocator's retention and retirement rules; deskwt keeps only a facade |
-| `tools/desk/cmd/deskwt/deskwt.go` | `runAdd` | create | managed | WS-03 | the Git effect moves into the allocator's effect adapter; deskwt keeps only a facade that calls it |
 | `tools/desk/cmd/deskwt/deskwt.go` | `runAdd` | prompt | managed | WS-03 | the Git effect moves into the allocator's effect adapter; deskwt keeps only a facade that calls it |
 | `tools/desk/cmd/deskwt/deskwt.go` | `removeWorktreeTree` | rmtree | managed | WS-04 | removal and pruning run through the allocator's retention and retirement rules; deskwt keeps only a facade |
 | `tools/desk/cmd/deskwt/deskwt.go` | `strandedAfterDeregister` | prompt | managed | WS-04 | removal and pruning run through the allocator's retention and retirement rules; deskwt keeps only a facade |
@@ -132,7 +132,6 @@ A missing census or missing source tree is a skipped (could-not-check) run, neve
 | `tools/desk/cmd/deskwt/reviewretire.go` | `retireReview` | remove | managed | WS-04 | removal and pruning run through the allocator's retention and retirement rules; deskwt keeps only a facade |
 | `tools/desk/cmd/deskwt/roleinit.go` | `recoverOwnStaleRegistration` | prompt | managed | WS-04 | removal and pruning run through the allocator's retention and retirement rules; deskwt keeps only a facade |
 | `tools/desk/cmd/deskwt/roleinit.go` | `recoverOwnStaleRegistration` | remove | managed | WS-04 | removal and pruning run through the allocator's retention and retirement rules; deskwt keeps only a facade |
-| `tools/desk/cmd/deskwt/roleinit.go` | `runRoleInit` | create | managed | WS-03 | the Git effect moves into the allocator's effect adapter; deskwt keeps only a facade that calls it |
 | `tools/desk/cmd/deskwt/roleinit.go` | `runRoleInit` | prompt | managed | WS-03 | the Git effect moves into the allocator's effect adapter; deskwt keeps only a facade that calls it |
 | `tools/desk/cmd/deskwt/stalereg.go` | `clearStaleRegistrations` | prompt | managed | WS-04 | removal and pruning run through the allocator's retention and retirement rules; deskwt keeps only a facade |
 | `tools/desk/cmd/deskwt/stalereg.go` | `clearStaleRegistrations` | prune | managed | WS-04 | removal and pruning run through the allocator's retention and retirement rules; deskwt keeps only a facade |
