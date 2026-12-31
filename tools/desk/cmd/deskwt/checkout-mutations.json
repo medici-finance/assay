@@ -3,8 +3,8 @@
   "control": {
     "name": "CONTROL — one process writes the whole checkout",
     "file": "cmd/deskwt/checkout.go",
-    "old": "Env: checkoutEnv(dir), ",
-    "new": ""
+    "old": "\t\t\tcmd.Env = env\n",
+    "new": "\t\t\t_ = env\n"
   },
   "mutations": [
     {

@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -21,7 +22,14 @@ const checkoutWorkers = 4
 // addCheckout is `git worktree add <args>`.
 func addCheckout(dir string, args ...string) error {
 	args = append([]string{"worktree", "add"}, args...)
-	r := deskkit.Run(deskkit.ToolCall{Name: "git", Args: args, Dir: dir, Env: checkoutEnv(dir), Start: execCommand})
+	env := checkoutEnv(dir)
+	r := deskkit.Run(deskkit.ToolCall{Name: "git", Args: args, Dir: dir, Start: func(name string, args ...string) *exec.Cmd {
+		cmd := execCommand(name, args...)
+		if cmd.Env == nil { // a test's stand-in brings its own
+			cmd.Env = env
+		}
+		return cmd
+	}})
 	return gitFailure(r, args)
 }
 
