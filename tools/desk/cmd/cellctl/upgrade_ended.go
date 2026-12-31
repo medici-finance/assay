@@ -18,7 +18,7 @@ import (
 // lookEnded finds them. What cannot be told goes on the person's list, with what settles it.
 func (u *upgrade) lookEnded() (*reconcilePlan, *deskCommsConfig) {
 	u.ended = nil
-	if !u.c.houseMechanics() { // no record says that such a desk works
+	if u.lookCockpit(); !u.c.houseMechanics() { // no record says that such a desk works
 		return &reconcilePlan{}, nil
 	}
 	comms, _ := u.c.loadDeskComms() // `up` says what is wrong with it
@@ -51,6 +51,16 @@ func (u *upgrade) lookEnded() (*reconcilePlan, *deskCommsConfig) {
 		}
 	}
 	return plan, comms
+}
+
+// lookCockpit: `up` could open no window for the desks.
+func (u *upgrade) lookCockpit() {
+	res := u.c.resolveCockpit(u.c.cockpitWant(""))
+	if res.Err != "" {
+		u.need("The desks would get no window: %s", res.Err)
+	} else if res.Cockpit == "herdr" && exec.Command("herdr", "workspace", "list").Run() != nil {
+		u.need("The desks run in Herdr, and Herdr is not running here. Start it in a terminal with: herdr")
+	}
 }
 
 // tellEnded names them once.

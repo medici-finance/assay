@@ -694,6 +694,20 @@ func TestUpgradeClearsADeskThatEnded(t *testing.T) {
 			t.Errorf("stop %q, its program lives: %t", w.read(dir+"STOP"), alive(orphan))
 		}
 	})
+	t.Run("Herdr is closed", func(t *testing.T) {
+		w := newUpgradeWorld(t, "gitlab")
+		w.write("bin/herdr", "#!/bin/sh\n[ -f "+w.dir+"/herdr-runs ]\n")
+		if err := os.Chmod(filepath.Join(w.dir, "bin/herdr"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		stale(t, w)
+		w.unchanged("y\n", "Herdr is not running here. Start it in a terminal with: herdr")
+		w.write("herdr-runs", "")
+		if err := w.types("y\n", false); err != nil {
+			t.Fatalf("%v\n%s", err, w.said)
+		}
+		w.upgraded()
+	})
 	t.Run("while the upgrade waits for it", func(t *testing.T) {
 		w := newUpgradeWorld(t, "gitlab")
 		at := filepath.Join(w.dir, dir)
