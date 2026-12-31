@@ -165,10 +165,10 @@ checks:
     text: root starts the installed deskinstall, or the one in the signed archive that main pins, never a program from the user's cache; the password is asked for each time and counts for that step alone
   - id: U10
     class: host
-    run: go -C tools/desk test ./cmd/cellctl/ -run 'TestUpgradeOnlyItsOwnRequest' -count=1 -v
+    run: go -C tools/desk test ./cmd/cellctl/ -run 'TestUpgradeOnlyItsOwnRequest|TestUpgradeOpensReadyOnlyItsOwn' -count=1 -v
     expect:
       - {kind: stdout, op: contains, value: '--- PASS'}
-    text: a request of a fork, one that goes elsewhere, and one with a commit that the upgrade did not push are not taken for its own, before the merge as after it
+    text: a request of a fork, one that goes elsewhere, and one with a commit that the upgrade did not push are not taken for its own, before the merge as after it; only the upgrade opens a request that is ready without a reviewer, and only from its own branch to main
   - id: U7
     class: host
     run: go -C tools/desk test ./cmd/deskinstall/ -run 'TestStage|TestPinnedUpgrade' -count=1 -v
@@ -235,6 +235,7 @@ facts:
 - **The plugin** comes from the marketplace at the release's tag. The digest in `paired-versions.yaml` that this brief planned is not built: the plugin manager of Claude Code installs from a git tag and offers no place to check a digest before.
 - **Root** runs the installed `deskinstall`. Where that one does not know this mode yet, it runs the one of the release that main pins at that moment, out of a copy of the archive that nobody else can change. The release is unpacked and checked anew at each start and right before this step. The password counts for this step alone. The programs it replaces stay in `/opt/desk-tools/bin.before` for the way back.
 - **The request** that the person is sent to is of the same project, goes to main and has the commit that was pushed as its head. This is looked at while it waits and after the merge; anything else ends the run with one sentence.
+- **It opens ready to merge**, without the hold that waits for a reviewer: the person who typed the command looks at it and merges it, and its first lines say that no reviewer has seen it. The two guards on ready requests name that one function as an exception.
 - **Settings**: the upgrade notes each line that it changes and the one that was there. `--back` takes back those lines where they are still as written, and names the others.
 - **Other cells** share the tools. While one of them runs, or it cannot be told, the tools are not exchanged; the person stops it himself.
 - Off a terminal, and for an agent, there is only `--plan`.
