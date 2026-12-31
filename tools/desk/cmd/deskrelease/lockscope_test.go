@@ -87,30 +87,77 @@ func TestAuditLockCoversOnlyTheCut(t *testing.T) {
 	}
 }
 
-// A cut that waited for the lock tags the branch head as it is when it gets the lock.
-func TestQueuedCutTagsTheCurrentHead(t *testing.T) {
-	h := newHarness(t)
+// runQueuedCut starts a cut while another writer holds the audit lock, applies change once it has
+// prepared, and lets it have the lock.
+func runQueuedCut(t *testing.T, h *harness, change func()) int {
+	t.Helper()
 	lock := openAuditLock(t)
 	if err := deskkit.TryLockExclusive(lock); err != nil {
 		t.Fatalf("hold lock: %v", err)
 	}
+	waiting := make(chan struct{})
+	lockQueued = func() { close(waiting) }
+	defer func() { lockQueued = nil }()
 	done := make(chan int)
 	go func() { done <- run([]string{"cut", goodTag}) }()
-	for deadline := time.Now().Add(20 * time.Second); len(h.gh.calls()) == 0; time.Sleep(5 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatal("the cut did not prepare while the lock was busy")
-		}
+	select {
+	case <-waiting:
+	case code := <-done:
+		t.Fatalf("the cut ended with exit %d without waiting for the lock", code)
+	case <-time.After(60 * time.Second):
+		t.Fatal("the cut never waited for the lock")
+	}
+	if len(h.gh.calls()) == 0 {
+		t.Fatal("the cut did not prepare before it waited for the lock")
 	}
 	h.gh.mu.Lock()
-	h.gh.refs["heads/main"] = otherSHA
+	change()
 	h.gh.mu.Unlock()
 	_ = deskkit.UnlockFile(lock)
 	_ = lock.Close()
-	if code := <-done; code != deskkit.ExitOK {
+	return <-done
+}
+
+// A cut that waited for the lock tags the branch head as it is when it gets the lock.
+func TestQueuedCutTagsTheCurrentHead(t *testing.T) {
+	h := newHarness(t)
+	if code := runQueuedCut(t, h, func() { h.gh.refs["heads/main"] = otherSHA }); code != deskkit.ExitOK {
 		t.Fatalf("exit = %d: %s", code, h.combined())
 	}
 	if got := h.gh.refs["tags/"+goodTag]; got != otherSHA {
 		t.Fatalf("the tag is at %s, want the head the branch had when the lock was free, %s", got, otherSHA)
+	}
+}
+
+// A refusal found before the wait is decided again after it.
+func TestQueuedCutRefusalIsDecidedAgain(t *testing.T) {
+	h := newHarness(t)
+	h.gh.visStatus = http.StatusInternalServerError
+	if code := runQueuedCut(t, h, func() { h.gh.visStatus = 0 }); code != deskkit.ExitOK {
+		t.Fatalf("exit = %d: %s", code, h.combined())
+	}
+}
+
+// The branch head is asked for once the tag has answered: a push that lands during the tag read is
+// in the release.
+func TestBranchHeadIsTheLastReadBeforeTheCut(t *testing.T) {
+	h := newHarness(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/tags/"+goodTag) {
+			time.Sleep(150 * time.Millisecond)
+			h.gh.mu.Lock()
+			h.gh.refs["heads/main"] = otherSHA
+			h.gh.mu.Unlock()
+		}
+		h.gh.handle(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	apiBaseURL = srv.URL // newFakeGH restores it
+	if code := run([]string{"cut", goodTag}); code != deskkit.ExitOK {
+		t.Fatalf("exit = %d: %s", code, h.combined())
+	}
+	if got := h.gh.refs["tags/"+goodTag]; got != otherSHA {
+		t.Fatalf("the tag is at %s, want %s, the head after the tag was read", got, otherSHA)
 	}
 }
 

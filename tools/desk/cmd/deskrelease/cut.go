@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
-	"sync"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	"github.com/medici-finance/assay/tools/desk/internal/topology"
@@ -266,19 +265,9 @@ func prepareCut(rest []string) *preparedCut {
 	return cut
 }
 
-// landCut reads the tag and the branch head, side by side, and creates the ref.
+// landCut reads the tag, then the branch head, and creates the ref.
 func landCut(cut *preparedCut) writeResult {
 	verb, a, c := cut.verb, cut.args, cut.c
-
-	// The release point is read from the remote at act time. There is no --sha flag,
-	// so a caller can neither choose nor pin the commit that gets released.
-	var head string
-	var headFound bool
-	var headErr error
-	var wg sync.WaitGroup
-	wg.Go(func() { head, headFound, headErr = c.getRef(mainRef) })
-	existing, found, err := c.getRef("tags/" + a.tag)
-	wg.Wait()
 
 	// Handle an existing tag BEFORE creating anything, so the message names the real
 	// problem. This is defence in depth, not the only guard: POST /git/refs is itself
@@ -300,12 +289,14 @@ func landCut(cut *preparedCut) writeResult {
 	// The noop therefore does not weaken "never move a published tag" — it is precisely the
 	// case where no move is required. And a head we cannot positively resolve falls through
 	// to the refusal (fail closed): "same commit" must be PROVEN, never assumed.
+	existing, found, err := c.getRef("tags/" + a.tag)
 	if err != nil {
 		return fromErr(verb, "", err)
 	}
 	if found {
-		if headErr != nil {
-			return fromErr(verb, existing, headErr)
+		headNow, headFound, herr := c.getRef(mainRef)
+		if herr != nil {
+			return fromErr(verb, existing, herr)
 		}
 		if !headFound {
 			return fromErr(verb, existing, deskkit.Refused(fmt.Sprintf(
@@ -314,7 +305,7 @@ func landCut(cut *preparedCut) writeResult {
 					"tag is never moved or re-pointed. Fix forward with the next patch version.",
 				a.tag, short(existing), mainRef)))
 		}
-		if existing == head {
+		if existing == headNow {
 			return noop(verb, existing, fmt.Sprintf(
 				"noop: tag %s already exists and already points at the current %s HEAD %s — "+
 					"nothing was written and no new release was triggered (the release for this "+
@@ -326,13 +317,17 @@ func landCut(cut *preparedCut) writeResult {
 				"published tag is never moved or re-pointed (consumers pin tag+sha256; a moved "+
 				"tag is the substitution the pin exists to prevent). Fix forward with the next "+
 				"patch version.",
-			a.tag, short(existing), mainRef, short(head))))
+			a.tag, short(existing), mainRef, short(headNow))))
 	}
 
-	if headErr != nil {
-		return fromErr(verb, "", headErr)
+	// The release point is re-read from the remote at act time. There is no --sha flag,
+	// so a caller can neither choose nor pin the commit that gets released. It is asked for once
+	// the tag has answered, not beside it: it is the last read before the create.
+	head, found, err := c.getRef(mainRef)
+	if err != nil {
+		return fromErr(verb, "", err)
 	}
-	if !headFound {
+	if !found {
 		return fromErr(verb, "", deskkit.Unverifiable(
 			"cannot resolve refs/"+mainRef+" on "+repoSlug+" — refusing to cut a tag at an unknown commit", nil))
 	}

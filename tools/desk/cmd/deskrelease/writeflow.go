@@ -99,6 +99,10 @@ type auditLock struct{ l *deskkit.AuditLock }
 // var only so a test can shorten it; production is the shared 60s bound, with no flag or env override.
 var lockWait = deskkit.AuditLockWait
 
+// lockQueued, when a test sets it, is told that the lock was busy and this run now waits for it.
+// Production leaves it nil.
+var lockQueued func()
+
 // acquireAuditLock also reports whether the lock was busy at first: another process then held it
 // while this one was on its way here.
 func acquireAuditLock() (l *auditLock, queued bool, err error) {
@@ -108,15 +112,17 @@ func acquireAuditLock() (l *auditLock, queued bool, err error) {
 	}
 	// The one choke point for the audit lock: it records the holder's pid and start beside the lock,
 	// and a lock still busy after the wait names the lock file, that holder and the clearing action.
-	held, err := deskkit.AcquireAuditLock(dir, 0)
-	if err != nil && deskkit.IsAuditLockContended(err) {
-		queued = true
-		held, err = deskkit.AcquireAuditLock(dir, lockWait)
+	if held, ok := deskkit.TryAcquireAuditLock(dir); ok {
+		return &auditLock{l: held}, false, nil
 	}
+	if lockQueued != nil {
+		lockQueued()
+	}
+	held, err := deskkit.AcquireAuditLock(dir, lockWait)
 	if err != nil {
-		return nil, queued, err
+		return nil, true, err
 	}
-	return &auditLock{l: held}, queued, nil
+	return &auditLock{l: held}, true, nil
 }
 
 func (l *auditLock) release() { l.l.Release() }
@@ -130,7 +136,8 @@ func (l *auditLock) release() { l.l.Release() }
 // so the rate-limit read, the reads the cut decides on, the create, and the audit write are one
 // critical section, and no other desk writer on this host waits for a login or a gate. The audit
 // lock is shared with them: it used to be held for all of it. A run that had to queue for the
-// lock prepares again under it, so nothing read before the queue is carried into the write.
+// lock prepares again under it, so nothing read before the queue is carried into the write or
+// into a refusal.
 //
 // The gate still comes first: it is asked before preparing, so a run out of budget logs in
 // nowhere, and its refusal is reported ahead of anything preparation found. Every exit path
@@ -169,7 +176,7 @@ func runOutward(args, rest []string) int {
 		return finishAudit(args, writeResult{verb: toolName, result: resultForErr(aerr), detail: aerr.Error(), err: aerr})
 	}
 
-	if cut == nil || (queued && cut.done == nil) {
+	if cut == nil || queued {
 		cut = prepareCut(rest)
 	}
 	if cut.done != nil {
