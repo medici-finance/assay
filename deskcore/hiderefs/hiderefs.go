@@ -64,12 +64,15 @@ func (r Roster) forge(authority string) bool {
 }
 
 // bare is the repository that a run of words with slashes names without a #1 or @commit: it begins
-// with owner/name, or with the host of a forge and then owner/name, and the roster names the owner.
+// with owner/name, or with the host of a forge or a port and then owner/name, and the roster names
+// the owner.
 // It is "" for any other run, such as and/or.
 func (h *hider) bare(run string) string {
 	parts := strings.Split(strings.TrimLeft(run, "._-/"), "/")
 	if len(parts) > 2 && strings.Contains(parts[0], ".") && h.roster.forge(parts[0]) {
 		parts = parts[1:]
+	} else if len(parts) > 2 && strings.Trim(parts[0], "0123456789") == "" && !h.named(parts[0]) {
+		parts = parts[1:] // the port of host:port/owner/name, whose host is not in the run
 	}
 	if len(parts) < 2 {
 		return ""
@@ -80,11 +83,15 @@ func (h *hider) bare(run string) string {
 	}
 	name = strings.TrimSuffix(name, ".git")
 	repo := owner + "/" + name
-	known := h.roster.owners[strings.ToLower(owner)] || strings.EqualFold(owner, h.owner)
-	if name == "" || !known || refBriefRe.MatchString(repo) {
+	if name == "" || !h.named(owner) || refBriefRe.MatchString(repo) {
 		return ""
 	}
 	return repo
+}
+
+// named reports whether the roster, or the register itself, names this owner.
+func (h *hider) named(owner string) bool {
+	return h.roster.owners[strings.ToLower(owner)] || strings.EqualFold(owner, h.owner)
 }
 
 // RegisterError is a register that did not say whether it is public.

@@ -36,6 +36,10 @@
     "clone git@github.com:example-org/closed.git": "clone git@github.com:withheld",
     "clone git@github.com:example-org/open.git": "clone git@github.com:example-org/open.git",
     "import github.com/example-org/closed/part": "import withheld",
+    "clone code.example.net:2222/example-org/closed.git": "clone code.example.net:withheld",
+    "clone code.example.net:2222/example-org/open.git": "clone code.example.net:2222/example-org/open.git",
+    "see code.example.net:8443/example-org/closed.": "see code.example.net:withheld.",
+    "see code.example.net:8443/and/or": "see code.example.net:8443/and/or",
     "it is _example-org/closed_ and _example-org/open_": "it is withheld and _example-org/open_",
     "this and/or that, brief example-stream/14, docs/streams/a.md": "this and/or that, brief example-stream/14, docs/streams/a.md",
     "waits for example-org/closed#7 (see example-org/open#8), <soon>": "waits for withheld (see example-org/open#8), <soon>"

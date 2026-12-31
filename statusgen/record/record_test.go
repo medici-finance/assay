@@ -540,6 +540,42 @@ func TestRecordsNameNoHiddenRepository(t *testing.T) {
 	}
 }
 
+// The keys are those that deskkit's hideRoster reads.
+//
+// regression: #10207
+func TestReadableReadsEachRosterKey(t *testing.T) {
+	const why = "waits for named/two to land"
+	for key, value := range map[string]string{
+		"":                    "",
+		"ASSAY_ALLOWED_REPOS": "named/one",
+		"ASSAY_SCAN_REPOS":    "named/one",
+		"ASSAY_HOME_REPO":     "named/one",
+		"ASSAY_RELEASE_REPO":  "named/one",
+		"ASSAY_REPO_FORGES":   "named/one=github",
+	} {
+		w := demo(t, true).writer()
+		w.Tree.Repo = "example-org/register"
+		w.Tree.Config.Repos = map[string]string{"example-org/register": "public"}
+		w.Tree.Config.Opts = map[string]string{key: value}
+		if key == "ASSAY_ALLOWED_REPOS" { // which the reader of the roster has parsed into Repos
+			w.Tree.Config.Repos[value] = "private"
+		}
+		want := "waits for withheld to land"
+		if key == "" {
+			want = why
+		}
+		e := state("demo/01", "in-progress", "blocked", noon)
+		e.State.Why = why
+		got, err := Readable(w.Tree, []fact.Event{e})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got[0].State.Why != want {
+			t.Errorf("%q: got %s, want %s", key, got[0].State.Why, want)
+		}
+	}
+}
+
 func TestDispatchedAs(t *testing.T) {
 	for want, e := range map[string]fact.Event{
 		"dispatched as oak-7 by desk-app[bot]": {Basis: fact.Recorded, Run: &fact.Run{Model: "oak-7", Dispatcher: "desk-app[bot]"}},

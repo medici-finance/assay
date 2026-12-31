@@ -177,7 +177,7 @@ to the run that produced it: `prs` (or an explicit `prs: []` with `prs_unknown_r
     other host a page counts when its path has the form of a forge page, such as
     `owner/name/issues/1` or `group/project/-/`;
   - a bare `owner/name` inside a text, also as the start of a longer path, after the name of a forge
-    host, or in the address of any other page, when the roster names the owner. The owner of the
+    host, after a port (`host:2222/owner/name`, whatever the host), or in the address of any other page, when the roster names the owner. The owner of the
     register counts as named. The roster names owners in `ASSAY_ALLOWED_REPOS` (`owner/*`
     included), `ASSAY_SCAN_REPOS`, `ASSAY_HOME_REPO`, `ASSAY_RELEASE_REPO` and `ASSAY_REPO_FORGES`.
     With any other owner it stays, because text such as `and/or` has the same form. A file path that

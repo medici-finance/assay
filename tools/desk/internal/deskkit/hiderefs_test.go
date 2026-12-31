@@ -199,3 +199,27 @@ func TestHideBareNameInText(t *testing.T) {
 		}
 	}
 }
+
+// regression: #10207
+func TestHideReadsEachRosterKey(t *testing.T) {
+	for key, value := range map[string]string{
+		EnvAllowedRepos: "named/one:ci:private",
+		EnvScanRepos:    "named/one",
+		EnvHomeRepo:     "named/one",
+		EnvReleaseRepo:  "named/one",
+		EnvRepoForges:   "named/one=github",
+	} {
+		t.Run(key, func(t *testing.T) {
+			roster := goldenRoster()
+			roster[key] = value
+			withRoster(t, roster)
+			if got := hideText(t, "waits for named/two to land"); got != "waits for withheld to land" {
+				t.Errorf("got %s", got)
+			}
+		})
+	}
+	withRoster(t, goldenRoster())
+	if got := hideText(t, "waits for named/two to land"); got != "waits for named/two to land" {
+		t.Errorf("no key names the owner: got %s", got)
+	}
+}
