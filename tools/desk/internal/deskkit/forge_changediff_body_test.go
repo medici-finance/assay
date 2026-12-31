@@ -4,11 +4,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -128,7 +130,9 @@ func TestGitLabChangeDiffIsWholeOrAnError(t *testing.T) {
 		{"old_path": "z last.go", "new_path": "z last.go", "diff": hunks("z last.go")},
 		{"old_path": "old name.go", "new_path": "new name.go", "renamed_file": true, "diff": ""},
 	}
-	read := func(raw string, list []map[string]any) (string, error) { return readChangeDiff(t, raw, list) }
+	read := func(raw string, list []map[string]any) (string, error) {
+		return readChangeDiff(t, raw, list, "one\n"+long+"two\n", long+"old\n")
+	}
 
 	if got, err := read(raw, list); err != nil || got != raw {
 		t.Fatalf("the whole diff: %v\n%s", err, raw)
@@ -161,7 +165,7 @@ func TestGitLabChangeDiffIsWholeOrAnError(t *testing.T) {
 		t.Errorf("a file that is too large for the list: %v", err)
 	}
 	head := strings.Index(raw, "diff --git a/z last.go")
-	if _, err := read(raw[:head]+raw[head:head+strings.Index(raw[head:], "@@")], list[:6]); err == nil {
+	if _, err := read(raw[:head]+raw[head:head+strings.Index(raw[head:], "@@")], list); err == nil {
 		t.Error("a large file without its changes passes for whole")
 	}
 }
@@ -201,11 +205,12 @@ func TestGitLabChangeDiffPairsRenames(t *testing.T) {
 			if pairs != tc.pairs {
 				t.Fatalf("the list and the text pair the files as %q, want %q", pairs, tc.pairs)
 			}
-			if got, err := readChangeDiff(t, raw, list); err != nil || got != raw {
+			old := slices.Collect(maps.Values(tc.before))
+			if got, err := readChangeDiff(t, raw, list, old...); err != nil || got != raw {
 				t.Fatalf("the whole diff: %v\n%s", err, raw)
 			}
 			for i := range len(raw) {
-				if got, err := readChangeDiff(t, raw[:i], list); err == nil || got != "" {
+				if got, err := readChangeDiff(t, raw[:i], list, old...); err == nil || got != "" {
 					t.Fatalf("cut after %d of %d bytes passes for whole; it ends in %q", i, len(raw), raw[max(0, i-60):i])
 				}
 			}
@@ -227,10 +232,10 @@ func TestGitLabChangeDiffPairsRenames(t *testing.T) {
 		{"old_path": "old/x.go", "new_path": "new/x.go", "renamed_file": true, "diff": patch(x, moved)},
 		{"old_path": "old/y.go", "new_path": "old/y.go", "deleted_file": true, "diff": "@@ -1,60 +0,0 @@\n-" + strings.ReplaceAll(strings.TrimSuffix(y, "\n"), "\n", "\n-") + "\n"},
 	}
-	if _, err := readChangeDiff(t, raw, list); err != nil {
+	if _, err := readChangeDiff(t, raw, list, x, y); err != nil {
 		t.Errorf("another pairing of the same files: %v", err)
 	}
-	if _, err := readChangeDiff(t, raw[:strings.LastIndex(raw, "diff --git ")], list); err == nil {
+	if _, err := readChangeDiff(t, raw[:strings.LastIndex(raw, "diff --git ")], list, x, y); err == nil {
 		t.Error("another pairing hides that a file is not there")
 	}
 }
@@ -256,8 +261,137 @@ func TestGitLabChangeDiffNeedsTheList(t *testing.T) {
 	}
 }
 
+// TestGitLabChangeDiffWithoutTheListsText: GitLab lists a large file without its text, so its size could
+// hide that the raw diff stops between two hunks. Then the ids in the diff decide. Each kind of change is
+// the last one here, where a short answer can end.
+func TestGitLabChangeDiffWithoutTheListsText(t *testing.T) {
+	long := strings.Repeat("line\n", 9)
+	text, edited := "one\n"+long+"two\n", "1\n"+long+"2\n"
+	for name, c := range map[string]struct{ before, after string }{
+		"edited in two places":             {text, edited},
+		"edited, and its last line is cut": {text, "1\n" + long + "2"},
+		"its last line was cut":            {"1\n" + long + "2", edited},
+		"lines added only":                 {long, "1\n" + long + "2\n"},
+		"lines removed only":               {"1\n" + long + "2\n", long},
+		"text that looks like a diff":      {text, "1\n" + long + "diff --git a/x b/x\n@@ -1 +1 @@\n\\ No newline at end of file\n"},
+		"new":                              {"", text},
+		"new and empty":                    {"", "empty"},
+		"deleted":                          {text, ""},
+		"another mode":                     {text, "#!" + text},
+		"another mode and edited":          {text, "#!" + edited},
+		"a link that became a file":        {"link to a", text},
+		"a file that became a link":        {text, "link to a"},
+		"binary":                           {"\x00", "\x00\x01"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			before, after := map[string]string{"a": text}, map[string]string{"a": edited}
+			if c.before != "" {
+				before["z"] = c.before
+			}
+			if c.after == "empty" {
+				after["z"] = ""
+			} else if c.after != "" {
+				after["z"] = c.after
+			}
+			raw, list, _ := gitLabChange(t, before, after)
+			for _, f := range list {
+				f["diff"], f["too_large"] = "", f["diff"] != "" // GitLab says it only of a text
+			}
+			onlyTheIDsDecide(t, raw, list, text, c.before)
+			// The same in a file that is not the last.
+			first := strings.Index(raw, "\n@@ ") + 1
+			second, next := first+strings.Index(raw[first:], "\n@@ ")+1, strings.Index(raw, "diff --git a/z")
+			if _, err := readChangeDiff(t, raw[:second]+raw[next:], list, text, c.before); err == nil {
+				t.Error("a file without its second hunk passes for whole")
+			}
+		})
+	}
+	t.Run("moved", func(t *testing.T) {
+		t.Parallel()
+		for _, now := range []string{text, edited, "#!" + text, "#!" + edited} {
+			raw, list, pairs := gitLabChange(t, map[string]string{"y": text}, map[string]string{"z": now})
+			if pairs != "R | R" {
+				t.Fatalf("Git pairs the files as %q", pairs)
+			}
+			list[0]["diff"], list[0]["too_large"] = "", list[0]["diff"] != ""
+			onlyTheIDsDecide(t, raw, list, text)
+		}
+	})
+	t.Run("the old content cannot be read", func(t *testing.T) {
+		raw, list, _ := gitLabChange(t, map[string]string{"a": text}, map[string]string{"a": edited})
+		list[0]["diff"], list[0]["too_large"] = "", true
+		if got, err := readChangeDiff(t, raw, list); err == nil || got != "" {
+			t.Errorf("ChangeDiff = %q, %v; want no text and an error", got, err)
+		}
+	})
+}
+
+// onlyTheIDsDecide wants the whole text accepted, and every shorter one refused.
+func onlyTheIDsDecide(t *testing.T, raw string, list []map[string]any, old ...string) {
+	t.Helper()
+	if got, err := readChangeDiff(t, raw, list, old...); err != nil || got != raw {
+		t.Fatalf("the whole diff: %v\n%s", err, raw)
+	}
+	for i := range len(raw) {
+		if got, err := readChangeDiff(t, raw[:i], list, old...); err == nil || got != "" {
+			t.Fatalf("cut after %d of %d bytes passes for whole; it ends in %q", i, len(raw), raw[max(0, i-60):i])
+		}
+	}
+}
+
+// TestDiffSections has what Git does not write.
+func TestDiffSections(t *testing.T) {
+	const head = "diff --git a/f b/f\n"
+	for name, c := range map[string]struct {
+		raw   string
+		whole bool
+	}{
+		"nothing":                      {"", true},
+		"text before the first head":   {"hello\n" + head, false},
+		"an unexpected line in a hunk": {head + "@@ -1,2 +1,2 @@\n-a\n?b\n", false},
+		"an empty line in a hunk":      {head + "@@ -1,2 +1,2 @@\n-a\n\n", false},
+		"too many old lines":           {head + "@@ -1 +1,2 @@\n-a\n-b\n+c\n+d\n", false},
+		"text after a hunk":            {head + "@@ -1 +1 @@\n-a\n+b\nmore\n", false},
+		"a head inside a hunk":         {head + "@@ -1,2 +1 @@\n-a\n" + head, false},
+		"one whole hunk":               {head + "@@ -1 +1 @@\n-a\n+b\n", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, whole := diffSections(c.raw); whole != c.whole {
+				t.Errorf("whole = %v, want %v", whole, c.whole)
+			}
+		})
+	}
+	// Two halves that differ name no file: the rename lines do.
+	if s, _ := diffSections("diff --git a/x b/y\n"); s[0].from != "" || s[0].to != "" {
+		t.Errorf("the names are %q and %q", s[0].from, s[0].to)
+	}
+	s, _ := diffSections("diff --git a/x b/y\nsimilarity index 100%\ncopy from x\ncopy to y\n")
+	if ok, err := s[0].whole(nil); s[0].from != "x" || s[0].to != "y" || !ok || err != nil {
+		t.Errorf("a copy: %+v, %v, %v", s[0], ok, err)
+	}
+	const id = "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"
+	s, _ = diffSections("diff --git a/lib b/lib\nindex " + strings.Repeat("a", 40) + ".." + id + " 160000\n--- a/lib\n+++ b/lib\n@@ -1 +1 @@\n-Subproject commit " + strings.Repeat("a", 40) + "\n+Subproject commit " + id + "\n")
+	if ok, err := s[0].whole(nil); !ok || err != nil {
+		t.Errorf("a submodule: %v, %v", ok, err)
+	}
+}
+
+// TestPatchedRefusesHunksThatDoNotFit: their counts come from outside.
+func TestPatchedRefusesHunksThatDoNotFit(t *testing.T) {
+	for _, patch := range []string{"@@ -9 +9 @@\n-a\n+b\n", "@@ -2 +2 @@\n-b\n+c\n@@ -1 +1 @@\n-a\n+b\n", "@@ -1,4 +1 @@\n-a\n-b\n-c\n-d\n+e\n", "@@ -99999999999999999999 +1 @@\n-a\n+b\n"} {
+		if text, ok := patched([]byte("a\nb\n"), patch, '+'); ok {
+			t.Errorf("%q gives %q", patch, text)
+		}
+	}
+	if hasGitID(nil, "e69de29") || !hasGitID(nil, "473a0f4c3be8a93681a267e3b1e9a7dcda1185436fe141f7749120a303721813") {
+		t.Error("an id of another length: only the two that Git has count")
+	}
+}
+
 // gitLabChange makes one change with Git and returns it as GitLab's raw diff and as GitLab's list, and
-// how each of them pairs the files.
+// how each of them pairs the files. A text that starts with "#!" is that of a file that can be run, one
+// that starts with "link to " is a link.
 func gitLabChange(t *testing.T, before, after map[string]string) (raw string, list []map[string]any, pairs string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -281,7 +415,16 @@ func gitLabChange(t *testing.T, before, after map[string]string) (raw string, li
 			if err := os.MkdirAll(filepath.Dir(at), 0o700); err != nil {
 				t.Fatal(err)
 			}
-			if err := os.WriteFile(at, []byte(text), 0o600); err != nil {
+			var err error
+			if to, ok := strings.CutPrefix(text, "link to "); ok {
+				err = os.Symlink(to, at)
+			} else {
+				err = os.WriteFile(at, []byte(strings.TrimPrefix(text, "#!")), 0o600)
+			}
+			if err == nil && strings.HasPrefix(text, "#!") {
+				err = os.Chmod(at, 0o700)
+			}
+			if err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -314,14 +457,25 @@ func gitLabChange(t *testing.T, before, after map[string]string) (raw string, li
 	return git("diff", "--full-index", "HEAD~1", "HEAD"), list, listed + " | " + shown
 }
 
-// readChangeDiff reads the change from a server that gives this text and this list, or no list at all.
-func readChangeDiff(t *testing.T, raw string, list []map[string]any) (string, error) {
+// readChangeDiff reads the change from a server that gives this text and this list, or no list at all,
+// and that has these old contents.
+func readChangeDiff(t *testing.T, raw string, list []map[string]any, old ...string) (string, error) {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/raw_diffs") {
 			w.WriteHeader(http.StatusOK)
 			_, _ = io.WriteString(w, raw)
 			_ = http.NewResponseController(w).Flush() // no Content-Length, and a clean end
+			return
+		}
+		if _, id, ok := strings.Cut(r.URL.Path, "/repository/blobs/"); ok {
+			for _, text := range old {
+				if hasGitID([]byte(text), strings.TrimSuffix(id, "/raw")) {
+					_, _ = io.WriteString(w, text)
+					return
+				}
+			}
+			w.WriteHeader(http.StatusNotFound)
 			return
 		}
 		if list == nil {

@@ -556,7 +556,10 @@ func (s *Server) item(w http.ResponseWriter, r *http.Request, change bool, n int
 				now = "/dev/null"
 				_, _ = io.WriteString(w, "deleted file mode 100644\n")
 			case f.Old != f.New:
-				_, _ = fmt.Fprintf(w, "rename from %s\nrename to %s\n", f.Old, f.New)
+				_, _ = fmt.Fprintf(w, "similarity index 100%%\nrename from %s\nrename to %s\n", f.Old, f.New)
+			}
+			if f.Diff == "" && f.Added {
+				_, _ = fmt.Fprintf(w, "index %040d..e69de29bb2d1d6434b8b29ae775ad8c2e48c5391\n", 0)
 			}
 			if f.Diff != "" {
 				_, _ = fmt.Fprintf(w, "--- %s\n+++ %s\n%s", was, now, f.Diff)

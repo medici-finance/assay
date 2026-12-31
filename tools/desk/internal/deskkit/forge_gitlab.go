@@ -3077,11 +3077,9 @@ func (g *GitLabForge) hardeningWalk(repo ForgeRepo, kind HardeningReadKind, path
 // older GitLab answers 404, which is returned as that error.
 //
 // GitLab streams the text, and when that fails it has said 200 already: the answer is then empty or
-// stops early, with nothing that says so. So the text is held against the list of changed files, and
-// one that lacks a file or changed lines of it is could-not-check. What is not seen, all at the very end
-// of the diff: hunks of a file that the list gives without text or pairs with another file than the text
-// does, the second half of a link that became a file, and a last line that changes no text, such as a
-// file mode. A file name that is not UTF-8 never matches the list, so that diff is could-not-check too.
+// stops early, with nothing that says so. So the text is held against the list of changed files and
+// against the ids of the contents that it names, see missingFromDiff. One that is not whole is
+// could-not-check. So is one with a file name that is not UTF-8, which never matches the list.
 func (g *GitLabForge) ChangeDiff(repo ForgeRepo, number int) (string, error) {
 	cl, err := g.client()
 	if err != nil {
@@ -3100,7 +3098,17 @@ func (g *GitLabForge) ChangeDiff(repo ForgeRepo, number int) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if lacks := missingFromDiff(string(raw), files); lacks != "" {
+	lacks, err := missingFromDiff(string(raw), files, func(id string) ([]byte, error) {
+		old, _, err := cl.Repositories.RawBlobContent(repo.Slug(), id)
+		if err != nil {
+			return nil, g.mapErr(http.MethodGet, fmt.Sprintf("/projects/%s/repository/blobs/%s/raw", g.projectPath(repo), id), err)
+		}
+		return old, nil
+	})
+	if err != nil {
+		return "", err
+	}
+	if lacks != "" {
 		return "", Unverifiable(fmt.Sprintf("could-not-check: GET %s gave only a part of the diff: %s", path, lacks), nil)
 	}
 	return string(raw), nil
