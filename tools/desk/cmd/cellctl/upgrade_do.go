@@ -515,6 +515,9 @@ func (u *upgrade) placed() bool {
 	return releaseOf(p) == u.st.To && rootOwned(p) == nil
 }
 
+// webUser is a name, and often a token, in a web address. In an ssh address it is no secret, and needed.
+var webUser = regexp.MustCompile(`^(?i:(https?://))[^/]*@`)
+
 // pinCheckout is where the install reads what main pins. It fetches main itself and cannot answer a
 // question, so where the person's checkout would ask for a password, it gets an empty one that reads
 // the cell's own token file.
@@ -530,7 +533,7 @@ func (u *upgrade) pinCheckout() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	args := [][]string{{"init", "--quiet", "--bare", dir}, {"-C", dir, "remote", "add", "origin", url}}
+	args := [][]string{{"init", "--quiet", "--bare", dir}, {"-C", dir, "remote", "add", "origin", webUser.ReplaceAllString(url, "$1")}}
 	for _, a := range u.c.gitlabCredArgs() {
 		if k, v, ok := strings.Cut(a, "="); ok {
 			args = append(args, []string{"-C", dir, "config", "--add", k, strings.ReplaceAll(v, `"$DESKD_GITLAB_TOKEN_FILE"`, deskkit.ShellQuote(u.c.Env.Get("DESKD_GITLAB_TOKEN_FILE")))})
@@ -764,7 +767,7 @@ func (u *upgrade) tidy() error {
 	if slices.ContainsFunc(u.st.Lines, func(l wrote) bool { return l.File == u.rosterPath() }) {
 		say("One thing can wait: the checks on the forge have their own copy of the settings. Until it is new too, they count briefs with a risk as not verified.\n%s", u.copyHint())
 	}
-	u.tellJob()
+	u.tellLeft()
 	if lostWithThePod() {
 		say("This pod has its tools from an image, so they are the old ones again when the pod is made anew. This line in its Dockerfile keeps the new ones:\n%s", u.imageLine())
 	}

@@ -581,7 +581,7 @@ func (u *upgrade) lookGitLab() {
 	}
 }
 
-// account is the one that a role's token belongs to.
+// level is what the account of a role may do in the project.
 func (u *upgrade) level(role string) (int, error) {
 	f, err := forgeFor(u.repo(), role)
 	if err != nil {
@@ -590,6 +590,7 @@ func (u *upgrade) level(role string) (int, error) {
 	return levelOf(f, u.repo())
 }
 
+// account is the one that a role's token belongs to.
 func (u *upgrade) account(role string) (deskkit.Account, error) {
 	f, err := forgeFor(u.repo(), role)
 	if err != nil {
@@ -615,9 +616,19 @@ func (u *upgrade) build() (string, error) {
 	if err := u.job(wt); err != nil {
 		return "", err
 	}
-	settings := filepath.Join(wt, ".claude", "settings.json")
+	settings, linked := filepath.Join(wt, ".claude", "settings.json"), false
+	u.linked = ""
+	for _, p := range []string{filepath.Dir(settings), settings} { // what a link names may lie outside of the checkout
+		if fi, err := os.Lstat(p); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+			linked = true
+		}
+	}
 	if raw, err := os.ReadFile(settings); err == nil {
-		if ref, err := marketplacePin(wt); err == nil {
+		if ref, err := marketplacePin(wt); err == nil && linked {
+			if "v"+ref != u.st.To {
+				u.linked = ref
+			}
+		} else if err == nil {
 			raw = []byte(strings.ReplaceAll(string(raw), `"v`+ref+`"`, `"`+u.st.To+`"`))
 			if err := os.WriteFile(settings, raw, 0o644); err != nil {
 				return "", err
@@ -663,22 +674,32 @@ func (u *upgrade) build() (string, error) {
 var (
 	importFile = regexp.MustCompile(`^docs/streams/.+/records/[^/]+/import\.jsonl$`)
 	authorMail = regexp.MustCompile(`(?m)^author .*<([^<>]*)> `)
+	commitTime = regexp.MustCompile(`(?m)^committer .*> (\d+) `)
 )
 
-// lastBoard is the newest commit of the job that keeps the board, and the address of its author.
+// lastBoard is the newest commit, by its date, of the job that keeps the board, and the address of its
+// author.
 func (u *upgrade) lastBoard() (sha, mail string) {
 	sha, _ = repoAt(u.c.Repo, func(r *gitcore.Repo) (string, error) {
 		all, err := r.Log(u.main)
+		newest, last := "", int64(-1)
 		for _, id := range all {
-			if s, _ := r.CommitSubject(id); strings.HasPrefix(s, "chore(board): reconcile ") {
-				raw, err := r.RawCommit(id)
-				if m := authorMail.FindSubmatch(raw); m != nil {
-					mail = string(m[1])
-				}
-				return id, err
+			if s, _ := r.CommitSubject(id); !strings.HasPrefix(s, "chore(board): reconcile ") {
+				continue
+			}
+			raw, err := r.RawCommit(id)
+			if err != nil {
+				return "", err
+			}
+			who, when := authorMail.FindSubmatch(raw), commitTime.FindSubmatch(raw)
+			if who == nil || when == nil {
+				continue
+			}
+			if at, _ := strconv.ParseInt(string(when[1]), 10, 64); at > last {
+				newest, last, mail = id, at, string(who[1])
 			}
 		}
-		return "", err
+		return newest, err
 	})
 	return sha, mail
 }
@@ -780,30 +801,37 @@ func settled(merged string) string {
 	return merged
 }
 
-// tellJob names the lines that the person has to put into the job file.
-func (u *upgrade) tellJob() {
+// tellLeft names what the person has to change in the repository himself.
+func (u *upgrade) tellLeft() {
+	if u.linked != "" {
+		say("In %s, .claude/settings.json is a link, so I left the file. It names the plugin of v%s; put %s there.", u.slug(), u.linked, u.st.To)
+	}
 	if len(u.jobLines) > 0 {
 		say("I could not bring .gitlab-ci.yml of %s up to this version by myself, so I left it. Its jobs that run statusgen need these lines now, or briefs may stay at `todo`:\n  %s", u.slug(), strings.Join(u.jobLines, "\n  "))
 	}
 }
 
 // needWriter: main has reports of the job that keeps the board, which list work without a record.
-// They are read only when the roster names the account that wrote them; the forge knows which it is.
+// They are read only when the roster names the account that wrote them. Anybody whose request was merged
+// can have made a commit with such a title, so the line for the roster names an account only if it is a
+// bot: on GitHub the forge says so, on GitLab only the token that the cell has for this role.
 func (u *upgrade) needWriter() {
 	const bots, mails = "ASSAY_TRUSTED_BOT_SLUGS", "ASSAY_GITLAB_ROLE_EMAILS"
 	sha, mail := u.lastBoard()
 	var who deskkit.Account
-	if u.c.Forge == "gitlab" { // the cell may hold that account's token
+	if u.c.Forge == "gitlab" {
 		if me, err := u.account("board-writer"); err == nil && mail != "" && strings.EqualFold(me.Email, mail) {
 			who = me
 		}
-	}
-	if f, err := forgeFor(u.repo(), "worker"); err == nil && sha != "" && who.ID == 0 {
+	} else if f, err := forgeFor(u.repo(), "worker"); err == nil && sha != "" {
 		if read := deskkit.ReadCommits(f, u.repo(), []string{sha}, 1); len(read) == 1 && read[0].Err == nil {
 			if who = read[0].Author; who.ID == 0 && len(read[0].Changes) == 1 {
 				who = read[0].Changes[0].Author
 			}
 		}
+	}
+	if who.Type != "Bot" {
+		who = deskkit.Account{}
 	}
 	name, number := strings.TrimSuffix(who.Login, "[bot]"), strconv.FormatInt(who.ID, 10)
 	known := "It was " + who.Login + ". If you trust that account with the board, type:"
@@ -812,7 +840,7 @@ func (u *upgrade) needWriter() {
 		if u.c.Forge == "gitlab" {
 			page = u.webBase() + "/-/project_members (its page has \"Copy user ID\")"
 		}
-		known = "The forge does not say which account " + orWord(mail, "it") + " is. Look it up at " + page + " and, if you trust it with the board, type this with its name for NAME and its number for NUMBER:"
+		known = "I do not know which bot account " + orWord(mail, "it") + " belongs to. Look it up at " + page + " and, if you trust it with the board, type this with its name for NAME and its number for NUMBER:"
 		name, number = "NAME", "NUMBER"
 		if !safe(mail) {
 			known, mail = strings.TrimSuffix(known, ":")+", and the address of its commits for ADDRESS:", "ADDRESS"

@@ -68,6 +68,7 @@ type upgrade struct {
 	stale           []string // folders with old programs that this person may not change
 	missing         string   // what the new version's check says the cell lacks
 	jobs            bool     // the request brings GitLab's job file up to this release
+	linked          string   // the plugin's release in project settings that are a link, when it is not the new one
 	jobLines        []string // the lines that it needs and that only the person can put in
 	blocked         string   // where GitLab is told not to merge while a check is red
 	settings        [][2]string
@@ -385,7 +386,7 @@ func (u *upgrade) run() error {
 		if !u.running() {
 			say("The desks of this cell are closed. To start them: cellctl up %s", u.c.Name)
 		}
-		u.tellJob()
+		u.tellLeft()
 		return nil
 	}
 	if u.agreed {

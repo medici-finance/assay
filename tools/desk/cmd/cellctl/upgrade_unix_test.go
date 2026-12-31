@@ -10,6 +10,8 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -1407,12 +1409,11 @@ func TestUpgradeNamesTheWriterOfTheBoard(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			w := newUpgradeWorld(t, "gitlab")
 			w.write("config/roster.env", w.read("config/roster.env")+roster)
-			w.gl.Users = append(w.gl.Users, gitlabtest.User{ID: 12, Username: "keeper", Bot: true})
+			w.gl.Users = append(w.gl.Users, gitlabtest.User{ID: 12, Username: "keeper", Email: "ada@example.test", Bot: true})
+			w.gl.Tokens["glpat-board"] = 12
+			w.write("config/gitlab-board-writer.token", "glpat-board\n")
 			w.write("app/other", "x")
 			w.commit("chore(board): reconcile 2030-01-01")
-			sha := w.sh(w.app, "git", "rev-parse", "HEAD")
-			w.gl.Commits[sha] = gitlabtest.Commit{SHA: sha, AuthorEmail: "ada@example.test"}
-			w.gl.Changes[40] = &gitlabtest.Change{Issue: gitlabtest.Issue{IID: 40, Author: 12, State: "merged"}, Source: "board/reconcile", Target: "main", SHA: sha, Commits: []string{sha}, Merged: time.Now(), Merge: strings.Repeat("b", 40)}
 			forgeFor = func(_ deskkit.ForgeRepo, role string, _ ...deskkit.RequestObserver) (deskkit.Forge, error) {
 				return w.roleForge(role)
 			}
@@ -1436,7 +1437,7 @@ func TestUpgradeNamesTheWriterOfTheBoard(t *testing.T) {
 	const mail = "service_account_1@noreply.h.test"
 	for name, c := range map[string][3]string{
 		"the cell has its token": {mail, "It was keeper.", "board-writer=gitlab:keeper:12"},
-		"the token is another's": {"other@h.test", "The forge does not say which account " + mail + " is.", "board-writer=gitlab:NAME:NUMBER"},
+		"the token is another's": {"other@h.test", "I do not know which bot account " + mail + " belongs to.", "board-writer=gitlab:NAME:NUMBER"},
 		"the cell has no token":  {"", "/acme/app/-/project_members", "board-writer=gitlab:NAME:NUMBER"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -1448,6 +1449,8 @@ func TestUpgradeNamesTheWriterOfTheBoard(t *testing.T) {
 			w.commit("chore(board): reconcile 2030-01-01")
 			sha := w.sh(w.app, "git", "rev-parse", "HEAD")
 			w.gl.Commits[sha] = gitlabtest.Commit{SHA: sha, AuthorEmail: mail}
+			// Who made the request with such a commit is not to be trusted with the board for that.
+			w.gl.Changes[40] = &gitlabtest.Change{Issue: gitlabtest.Issue{IID: 40, Author: 10, State: "merged"}, Source: "board/reconcile", Target: "main", SHA: sha, Commits: []string{sha}, Merged: time.Now(), Merge: strings.Repeat("b", 40)}
 			forgeFor = func(_ deskkit.ForgeRepo, role string, _ ...deskkit.RequestObserver) (deskkit.Forge, error) {
 				return w.roleForge(role)
 			}
@@ -1461,6 +1464,120 @@ func TestUpgradeNamesTheWriterOfTheBoard(t *testing.T) {
 				if err == nil || !strings.Contains(err.Error(), want) {
 					t.Errorf("no %q in\n%v", want, err)
 				}
+			}
+		})
+	}
+	// GitHub says of an account whether it is a bot.
+	for kind, want := range map[string]string{"Bot": "board-writer=github:keeper:12", "User": "board-writer=github:NAME:NUMBER"} {
+		t.Run(kind+" on GitHub", func(t *testing.T) {
+			w := newUpgradeWorld(t, "github")
+			w.write("config/roster.env", "ASSAY_ALLOWED_REPOS=acme/app:ci:private\n")
+			w.write("app/other", "x")
+			w.commit("chore(board): reconcile 2030-01-01")
+			sha := w.sh(w.app, "git", "rev-parse", "HEAD")
+			hub := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+				rw.Header().Set("Content-Type", "application/json")
+				if strings.HasSuffix(r.URL.Path, "/commits/"+sha) {
+					_, _ = fmt.Fprintf(rw, `{"sha":%q,"commit":{"verification":{"verified":false,"reason":"unsigned"}},"author":{"login":"keeper","id":12,"type":%q}}`, sha, kind)
+					return
+				}
+				_, _ = fmt.Fprint(rw, "[]")
+			}))
+			defer hub.Close()
+			forgeFor = func(deskkit.ForgeRepo, string, ...deskkit.RequestObserver) (deskkit.Forge, error) {
+				return &deskkit.GitHubForge{Token: "ghs_x", BaseURL: hub.URL}, nil
+			}
+			w.write("fail", "statusgen migrate records-v1")
+			t.Setenv("FAILS", "held-unread: the roster names no board writer")
+			if err := w.types("y\n", false); err == nil || !strings.Contains(err.Error(), want) {
+				t.Errorf("no %q in\n%v", want, err)
+			}
+		})
+	}
+}
+
+// The history names a merged branch after the line that it was merged into, whatever their dates.
+func TestUpgradeTakesTheNewestBoard(t *testing.T) {
+	w := newUpgradeWorld(t, "gitlab")
+	board := func(day, mail string) {
+		w.write("app/board-"+day, "x")
+		w.sh(w.app, "git", "add", "-A")
+		w.sh(w.app, "/bin/sh", "-c", "GIT_COMMITTER_DATE=2030-01-"+day+"T00:00:00Z git -c user.email="+mail+" commit -q -m 'chore(board): reconcile 2030-01-"+day+"'")
+	}
+	w.sh(w.app, "git", "checkout", "-q", "-b", "new")
+	board("09", "new@h.test")
+	want := w.sh(w.app, "git", "rev-parse", "HEAD")
+	w.sh(w.app, "git", "checkout", "-q", "main")
+	board("02", "old@h.test")
+	w.sh(w.app, "git", "merge", "-q", "--no-ff", "-m", "Merge new", "new")
+	w.sh(w.app, "git", "checkout", "-q", "-b", "late", "new~1")
+	board("01", "older@h.test")
+	w.sh(w.app, "git", "checkout", "-q", "main")
+	w.sh(w.app, "git", "merge", "-q", "--no-ff", "-m", "Merge late", "late")
+	u := &upgrade{c: &Cell{Repo: w.app}, main: w.sh(w.app, "git", "rev-parse", "HEAD")}
+	if sha, mail := u.lastBoard(); sha != want || mail != "new@h.test" {
+		t.Errorf("got %s by %s", sha, mail)
+	}
+}
+
+// Main's pins are read through a copy of the address; a name and a token in it stay where they are.
+func TestUpgradeCopiesNoToken(t *testing.T) {
+	for url, want := range map[string]string{
+		"https://me:glpat-secret@h.test/acme/app.git": "https://h.test/acme/app.git",
+		"HTTPS://glpat-secret@h.test/acme/app.git":    "HTTPS://h.test/acme/app.git",
+		"ssh://git@h.test/acme/app.git":               "ssh://git@h.test/acme/app.git",
+	} {
+		w := newUpgradeWorld(t, "gitlab")
+		w.sh(w.app, "git", "remote", "set-url", "origin", url)
+		w.write("gitconfig", w.read("gitconfig")+"[url \"/nowhere/\"]\n\tinsteadOf = "+strings.TrimSuffix(url, "acme/app.git")+"\n")
+		u := &upgrade{c: &Cell{Repo: w.app, Forge: "gitlab", Env: &Env{}}, dir: w.dir}
+		dir, err := u.pinCheckout()
+		if err != nil || dir != filepath.Join(w.dir, "main.git") {
+			t.Fatalf("%s, %v", dir, err)
+		}
+		if got := w.read("main.git/config"); !strings.Contains(got, "url = "+want+"\n") || strings.Contains(got, "secret") {
+			t.Errorf("%s gave\n%s", url, got)
+		}
+	}
+}
+
+func TestUpgradeWritesNoFileThroughALink(t *testing.T) {
+	const settings = `{"extraKnownMarketplaces":{"assay":{"source":{"ref":"v1.0.0"}}}}`
+	for name, plant := range map[string]func(w *upgradeWorld){
+		"a new file": func(w *upgradeWorld) {
+			w.write("mine/settings.json", strings.Replace(settings, "v1.0.0", "v2.0.0", 1))
+			w.sh(w.app, "ln", "-s", w.dir+"/mine", ".claude")
+		},
+		"the file": func(w *upgradeWorld) {
+			w.sh(w.app, "mkdir", "-p", ".claude")
+			w.sh(w.app, "ln", "-s", w.dir+"/mine/settings.json", ".claude/settings.json")
+		},
+		"its folder": func(w *upgradeWorld) { w.sh(w.app, "ln", "-s", w.dir+"/mine", ".claude") },
+		"no link":    func(w *upgradeWorld) { w.write("app/.claude/settings.json", settings) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newUpgradeWorld(t, "gitlab")
+			w.write("mine/settings.json", settings)
+			plant(w)
+			w.commit("Settings")
+			if err := w.types("y\n", false); err != nil {
+				t.Fatalf("%v\n%s", err, w.said)
+			}
+			if name == "a new file" {
+				if strings.Contains(w.said, "is a link") {
+					t.Errorf("said:\n%s", w.said)
+				}
+				return
+			}
+			if w.read("mine/settings.json") != settings {
+				t.Errorf("written: %s", w.read("mine/settings.json"))
+			}
+			if name == "no link" {
+				if !strings.Contains(w.main(".claude/settings.json"), "v2.0.0") || strings.Contains(w.said, "is a link") {
+					t.Errorf("%s\n%s", w.main(".claude/settings.json"), w.said)
+				}
+			} else if !strings.Contains(w.said, "It names the plugin of v1.0.0; put v2.0.0 there.") {
+				t.Errorf("not said:\n%s", w.said)
 			}
 		})
 	}
