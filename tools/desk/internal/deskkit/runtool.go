@@ -41,6 +41,8 @@ type ToolCall struct {
 	Args []string
 	// Dir is the working directory; empty inherits the parent's.
 	Dir string
+	// Stdin, when not empty, is the child's standard input: a list too long for an argv.
+	Stdin string
 	// Env, when non-nil, REPLACES the child's environment (the os/exec contract). A caller
 	// that means to add one variable passes append(os.Environ(), "K=V"). Either way Run sets
 	// ASSAY_CONFIG_ECHO=full in it (UnsurfacedEchoEnv).
@@ -82,6 +84,9 @@ func Run(c ToolCall) ToolRun {
 	cmd := start(c.Name, c.Args...)
 	if c.Dir != "" {
 		cmd.Dir = c.Dir
+	}
+	if c.Stdin != "" {
+		cmd.Stdin = strings.NewReader(c.Stdin)
 	}
 	// The child's stderr is captured and its echo stripped as preamble (ToolMessage), so the
 	// child must not record a config digest nobody saw: it gets the stateless full echo.

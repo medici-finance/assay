@@ -3348,14 +3348,17 @@ inventory and lists every observable change.
      its content is provably on `refs/remotes/origin/main`: its tip is an ancestor of the
      mainline (a fresh, never-used handle is exactly this shape — tip == fork point), or
      every unique commit's **patch-id** is already in the mainline's history (the
-     squash-merge case; computed against a whole-history patch-id set built once per
-     sweep, not per branch, so thousands of residue branches cost one mainline diff pass).
+     squash-merge case). A commit's patch-id is worked out once and kept in the user's
+     cache directory, so a sweep diffs only commits no earlier sweep saw, however many
+     branches there are. A kept patch-id can hold a branch but never deletes one: before a
+     branch goes on a kept answer, its commits and the mainline commits they match are
+     diffed again.
      Never collected: `main`/`master`, any branch checked out in any registered worktree,
      any branch with a merge commit ahead of the mainline (a patch-id proof cannot see
      merge-introduced content), any branch with unique patches, and any branch whose proof
      cannot be completed — an unreadable gate is not a passed one. The delete is a
-     compare-and-delete against the proven sha (`git update-ref -d <ref> <sha>`), never a
-     force verb. Live sweeps print per-class counts only; `--dry-run` prints the
+     compare-and-delete against the proven sha (`git update-ref -d <ref> <sha>`; several
+     branches go in one ref transaction of the same form), never a force verb. Live sweeps print per-class counts only; `--dry-run` prints the
      per-branch COLLECT plan and deletes nothing.
   6. **Step D (default ON — `--no-cache` skips it; `--cells-root` re-points it):** the
      **cell-cache pressure pass**. A cell's managed Go cache (see

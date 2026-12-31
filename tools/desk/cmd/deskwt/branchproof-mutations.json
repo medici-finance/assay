@@ -1,0 +1,47 @@
+{
+  "test": "go test ./cmd/deskwt/ -count=1 -run 'TestBranchGC|TestPruneBranchGC'",
+  "control": {
+    "name": "CONTROL — a kept answer deletes: the proof is not repeated before the delete",
+    "file": "cmd/deskwt/branchgc.go",
+    "old": "unproven := proofs.reprove(tips)",
+    "new": "unproven := map[string]string{}"
+  },
+  "mutations": [
+    {
+      "name": "the repeated proof does not compare the two diffs",
+      "file": "cmd/deskwt/branchproof.go",
+      "old": " || live[witness] != live[c])",
+      "new": ")"
+    },
+    {
+      "name": "a merge ahead of the mainline is walked past instead of holding the branch",
+      "file": "cmd/deskwt/branchproof.go",
+      "old": "\t\t\thasMerge = true\n",
+      "new": ""
+    },
+    {
+      "name": "the batch is deleted on the holder set read before the proofs",
+      "file": "cmd/deskwt/branchgc.go",
+      "old": "\t\t\tfresh, ferr := listBranchHolders(dir)\n",
+      "new": "\t\t\tfresh, ferr := holders, error(nil)\n"
+    },
+    {
+      "name": "a batch git refuses is given up whole (one moved branch keeps all the others)",
+      "file": "cmd/deskwt/branchgc.go",
+      "old": "\t\t\t\t\tgoing = cleared\n\t\t\t\t\treturn true",
+      "new": "\t\t\t\t\treturn false"
+    },
+    {
+      "name": "a failed batched read is taken as nothing to prove",
+      "file": "cmd/deskwt/branchproof.go",
+      "old": "\tif len(tips) == 0 {\n\t\treturn p\n\t}\n\tgraph, err := readBranchGraph(dir, sc.mainTip, tips)\n\tif err != nil {\n\t\treturn p\n\t}",
+      "new": "\tif len(tips) == 0 {\n\t\treturn p\n\t}\n\tgraph, _ := readBranchGraph(dir, sc.mainTip, tips)"
+    },
+    {
+      "name": "a kept store outlives a change of the diff settings",
+      "file": "cmd/deskwt/branchproof.go",
+      "old": "\t\t\tid = append(id, kv)\n",
+      "new": "\t\t\t_ = kv\n"
+    }
+  ]
+}

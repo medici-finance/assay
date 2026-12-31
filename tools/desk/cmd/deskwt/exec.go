@@ -37,7 +37,7 @@ func runGit(dir string, args ...string) (string, error) {
 func pushTransportGate(dir, verb string) error {
 	return deskkit.CheckPushTransport(deskkit.PushTransportInput{
 		Tool: "deskwt", Verb: verb, Dir: dir, Remote: "origin",
-		ConfigZ: func() (string, error) { return runGit(dir, "config", "--list", "-z") },
+		ConfigZ: func() (string, error) { return gitConfigZ(dir) },
 		// git's own resolution of the push URL, url.<base>.insteadOf / pushInsteadOf rewrites
 		// applied, read from local config only (no remote contacted): the gate decides from
 		// what git WILL push to, not from the configured string (#884).
@@ -46,6 +46,9 @@ func pushTransportGate(dir, verb string) error {
 	})
 }
 
+// gitConfigZ is every setting git sees in dir, NUL-separated.
+func gitConfigZ(dir string) (string, error) { return runGit(dir, "config", "--list", "-z") }
+
 // runGitStreams is runGit with the STDERR text handed back on success too. Some git verbs
 // report the work they did on stderr rather than stdout — `git worktree prune --verbose` is
 // one of them — so a caller that reads only stdout sees an empty report and counts zero no
@@ -53,10 +56,16 @@ func pushTransportGate(dir, verb string) error {
 // else keeps the simpler runGit. Same single-seam argv discipline: the argv is still an
 // explicit slice of literal verbs and validated values.
 func runGitStreams(dir string, args ...string) (stdout, stderr string, err error) {
+	return runGitStdin(dir, "", args...)
+}
+
+// runGitStdin is runGitStreams for a command that takes its revisions or its ref updates on
+// stdin: thousands of them do not fit an argv.
+func runGitStdin(dir, stdin string, args ...string) (stdout, stderr string, err error) {
 	// The capture and the exit-status recovery are the shared runner's (deskkit/runtool.go).
 	// The recording seam stays LOCAL — ToolCall.Start is execCommand — so the "no --force in
 	// any git argv" assertion still runs against the real constructed argv.
-	r := deskkit.Run(deskkit.ToolCall{Name: "git", Args: args, Dir: dir, Start: execCommand})
+	r := deskkit.Run(deskkit.ToolCall{Name: "git", Args: args, Dir: dir, Stdin: stdin, Start: execCommand})
 	if r.Failed() {
 		// The message reads `git <argv> failed — git said: <stderr>`, every stderr line joined
 		// onto one line (deskkit ToolRun.Said): git prints progress such as `Preparing worktree`

@@ -701,6 +701,7 @@ type sweepCtx struct {
 
 	// mainAncestors is nil when the set could not be built; ancestorErr then says why.
 	mainAncestors map[string]struct{}
+	mainOrder     []string // the same commits, newest first
 	ancestorErr   error
 }
 
@@ -740,7 +741,7 @@ func newSweepCtx(dir string) *sweepCtx {
 	for _, h := range hashes {
 		set[h] = struct{}{}
 	}
-	sc.mainAncestors = set
+	sc.mainAncestors, sc.mainOrder = set, hashes
 	return sc
 }
 

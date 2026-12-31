@@ -78,7 +78,7 @@ func TestBriefMemoUnusableFileCostsOnlyTheParse(t *testing.T) {
 		t.Fatalf("kept %d answers, want 5", n)
 	}
 	flipped := bytes.Clone(good)
-	flipped[len(briefMemoMagic)+3] ^= 1
+	flipped[len(briefMemoMagic)+4] ^= 1
 	for name, plant := range map[string]func() error{
 		"flipped bit":       func() error { return os.WriteFile(path, flipped, 0o600) },
 		"cut short":         func() error { return os.WriteFile(path, good[:len(good)-32], 0o600) },
@@ -115,7 +115,7 @@ func TestBriefMemoRemovesOnlyLongUnusedBuilds(t *testing.T) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	old := time.Now().Add(-2 * briefMemoStale)
+	old := time.Now().Add(-2 * keptStale)
 	names := map[string]bool{ // name: survives
 		"00000000000000000000000000000000": false, ".tmp-1": false, "notes": true,
 		"11111111111111111111111111111111": true,
