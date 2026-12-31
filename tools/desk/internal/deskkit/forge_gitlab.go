@@ -710,6 +710,30 @@ func (g *GitLabForge) self() (Account, error) {
 	return a, nil
 }
 
+// GitLabDeveloper is the least role in a project that may push a branch and open a merge request.
+const GitLabDeveloper = int(gitlab.DeveloperPermissions)
+
+// selfLevel is the role of this token's own account in repo, whether it has it there or through a
+// group; 0 when it is no member.
+func (g *GitLabForge) selfLevel(repo ForgeRepo) (int, error) {
+	me, err := g.self()
+	if err != nil {
+		return 0, err
+	}
+	cl, err := g.client()
+	if err != nil {
+		return 0, err
+	}
+	m, resp, err := cl.ProjectMembers.GetInheritedProjectMember(repo.Slug(), me.ID)
+	if resp != nil && resp.StatusCode == http.StatusNotFound {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, g.mapErr(http.MethodGet, "the members of "+repo.Slug(), err)
+	}
+	return int(m.AccessLevel), nil
+}
+
 // withAccountTypes resolves the author's and the closer's Type on a GetIssue/GetIssueTyped
 // result (forge-neutral brief 33 Task 2.6) from the users API, once per distinct account id. An
 // account the users API cannot resolve keeps Type EMPTY — could-not-check, never "User".

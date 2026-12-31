@@ -272,7 +272,7 @@ func (c *Cell) worktreeViaDeskwt(role, session string) (string, bool) {
 	}
 	cmd := deskwtCommand("deskwt", "role-init", role, "--session", session)
 	cmd.Dir = c.Repo
-	cmd.Env = c.forgeEndpointEnv(c.deskHelperEnv(cmd.Environ(), role, session)) // role-init reads the forge, as the window will
+	cmd.Env = c.deskHelperEnv(cmd.Environ(), role, session)
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()

@@ -559,17 +559,37 @@ func (u *upgrade) lookGitLab() {
 	if on {
 		u.blocked = at
 	}
+	var low []string
 	tokens, _ := filepath.Glob(filepath.Join(u.c.Env.Get("GITLAB_TOKEN_STORE"), "gitlab-*.token"))
 	for _, t := range tokens {
-		if who, err := u.account(strings.TrimSuffix(strings.TrimPrefix(filepath.Base(t), "gitlab-"), ".token")); err != nil {
+		role := strings.TrimSuffix(strings.TrimPrefix(filepath.Base(t), "gitlab-"), ".token")
+		who, err := u.account(role)
+		if err != nil {
 			u.need("The account behind %s could not be read: %v. Give the role a new token: tools/renew-fleet-gitlab-tokens.sh in the assay repository", t, err)
 		} else if who.Type != "Bot" {
 			u.need("The role of %s uses the ordinary account %s, which counts as a person. Make a service account for it: docs/adopting-assay-gitlab.md, step 2.", filepath.Base(t), who.Login)
+		} else if role == "issue-loop" || role == "intake-loop" { // once they only wrote comments
+			if level, err := u.level(role); err != nil {
+				u.need("What the account %s may do in %s could not be read: %v", who.Login, u.slug(), err)
+			} else if level < deskkit.GitLabDeveloper {
+				low = append(low, who.Login)
+			}
 		}
+	}
+	if len(low) > 0 {
+		u.need("The new version lets %s open merge requests, and for that GitLab wants the role Developer. Give it to them at %s/-/project_members, or in the group that this page names as their source.", strings.Join(low, " and "), u.webBase())
 	}
 }
 
 // account is the one that a role's token belongs to.
+func (u *upgrade) level(role string) (int, error) {
+	f, err := forgeFor(u.repo(), role)
+	if err != nil {
+		return 0, err
+	}
+	return levelOf(f, u.repo())
+}
+
 func (u *upgrade) account(role string) (deskkit.Account, error) {
 	f, err := forgeFor(u.repo(), role)
 	if err != nil {
@@ -590,6 +610,9 @@ func (u *upgrade) build() (string, error) {
 	}
 	statusgen := filepath.Join(u.programs, "statusgen")
 	if _, err := sh(wt, statusgen, "migrate", "gitlab-anchors", "--root", "."); err != nil {
+		return "", err
+	}
+	if err := u.job(wt); err != nil {
 		return "", err
 	}
 	settings := filepath.Join(wt, ".claude", "settings.json")
@@ -658,6 +681,73 @@ func (u *upgrade) lastBoard() (sha, mail string) {
 		return "", err
 	})
 	return sha, mail
+}
+
+// job brings GitLab's job file up to this release. statusgen writes the file only into a new project,
+// so an old project has the one of its first day. What the installed release would write and what this
+// one writes differ in some lines; those are changed and the project's own lines stay. Where both
+// changed the same lines, the file stays as it is and the person gets the ones that run statusgen.
+func (u *upgrade) job(wt string) error {
+	const name = ".gitlab-ci.yml"
+	u.jobs, u.jobLines = false, nil
+	file := filepath.Join(wt, name)
+	had, err := os.ReadFile(file)
+	if u.c.Forge != "gitlab" || errors.Is(err, os.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	dir := filepath.Join(u.dir, "jobs")
+	defer func() { _ = os.RemoveAll(dir) }()
+	writes := func(programs, in string) (string, error) {
+		in = filepath.Join(dir, in)
+		if err := os.MkdirAll(in, 0o700); err != nil {
+			return "", err
+		}
+		_, err := sh(in, filepath.Join(programs, "statusgen"), "init", "--forge", "gitlab", "--root", ".")
+		return filepath.Join(in, name), err
+	}
+	now, err := writes(u.programs, "now")
+	if err != nil {
+		return err
+	}
+	for _, old := range []string{u.st.Old, toolsDir + ".before"} {
+		if r := releaseOf(filepath.Join(old, "statusgen")); r == "" || r == u.st.To {
+			continue
+		}
+		if was, err := writes(old, "was"); err == nil {
+			if _, err := sh(wt, "git", "merge-file", "--quiet", file, was, now); err != nil {
+				if err := os.WriteFile(file, had, 0o644); err != nil {
+					return err
+				}
+			}
+			break
+		}
+	}
+	has, err := os.ReadFile(file)
+	if err != nil {
+		return err
+	}
+	u.jobs = string(has) != string(had)
+	want, err := os.ReadFile(now)
+	if err != nil {
+		return err
+	}
+	for l := range strings.Lines(string(want)) {
+		l = strings.TrimSpace(l)
+		command, _, project := strings.Cut(strings.TrimPrefix(l, "- "), " --repo ")
+		if project && strings.HasPrefix(command, "statusgen ") && !regexp.MustCompile(`(?m)^[^#\n]*`+regexp.QuoteMeta(command)+` [^#\n]*--repo[ =]`).Match(has) {
+			u.jobLines = append(u.jobLines, l)
+		}
+	}
+	return nil
+}
+
+// tellJob names the lines that the person has to put into the job file.
+func (u *upgrade) tellJob() {
+	if len(u.jobLines) > 0 {
+		say("I could not bring .gitlab-ci.yml of %s up to this version by myself, so I left it. Its jobs that run statusgen need these lines now, or briefs may stay at `todo`:\n  %s", u.slug(), strings.Join(u.jobLines, "\n  "))
+	}
 }
 
 // needWriter: main has reports of the job that keeps the board, which list work without a record.

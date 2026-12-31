@@ -29,6 +29,7 @@ type User struct {
 	Bot          bool
 	Unread, Mute bool
 	Private      bool // Email is shown to the account alone, as GitLab does with a service account's
+	Level        int  // its role in the project, 0 when it is no member
 }
 
 // Note is a comment, or with System a line that GitLab writes itself. Updated is Created unless the
@@ -490,6 +491,15 @@ func (s *Server) project(w http.ResponseWriter, r *http.Request, rest string) {
 				return (q.Get("state") == "" || q.Get("state") == "all" || q.Get("state") == c.State) && (q.Get("source_branch") == "" || q.Get("source_branch") == c.Source)
 			}))
 		}
+		return
+	}
+	if id, ok := strings.CutPrefix(rest, "/members/all/"); ok {
+		at := slices.IndexFunc(s.Users, func(u User) bool { return strconv.FormatInt(u.ID, 10) == id && u.Level > 0 })
+		if at < 0 {
+			fail(w, http.StatusNotFound, "404 Not found")
+			return
+		}
+		send(w, obj{"id": s.Users[at].ID, "username": s.Users[at].Username, "access_level": s.Users[at].Level})
 		return
 	}
 	sha, more, _ := strings.Cut(strings.TrimPrefix(rest, "/repository/commits/"), "/")

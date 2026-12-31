@@ -90,6 +90,18 @@ func SelfAccount(f Forge) (Account, error) {
 	return Account{}, Refused("this read does not run as an account that can be named")
 }
 
+// SelfLevel is the GitLab role, as a number, that f's own account has in repo. It looks through the
+// outbound check as SelfAccount does.
+func SelfLevel(f Forge, repo ForgeRepo) (int, error) {
+	switch g := f.(type) {
+	case *outboundForge:
+		return SelfLevel(g.Forge, repo)
+	case *GitLabForge:
+		return g.selfLevel(repo)
+	}
+	return 0, Refused("only GitLab has a role for an account in a project")
+}
+
 // ActsAsRole reports whether this identity IS role's App as the roster binds it: the login is one
 // of the role's accepted renderings, and — when the roster pins the bot USER id — the ids agree
 // too, so a look-alike account cannot pass on its login alone. bound is false when the roster

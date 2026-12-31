@@ -67,6 +67,8 @@ type upgrade struct {
 	closed          bool     // its desks do not run now
 	stale           []string // folders with old programs that this person may not change
 	missing         string   // what the new version's check says the cell lacks
+	jobs            bool     // the request brings GitLab's job file up to this release
+	jobLines        []string // the lines that it needs and that only the person can put in
 	blocked         string   // where GitLab is told not to merge while a check is red
 	settings        [][2]string
 	roster          string // the new text of the roster file, "" when it stays
@@ -383,6 +385,7 @@ func (u *upgrade) run() error {
 		if !u.running() {
 			say("The desks of this cell are closed. To start them: cellctl up %s", u.c.Name)
 		}
+		u.tellJob()
 		return nil
 	}
 	if u.agreed {
@@ -466,6 +469,9 @@ func (u *upgrade) plan(request bool) []string {
 		out = append(out, "the pins of "+u.slug()+", and how it stores its briefs: each check and result becomes a record. Old versions cannot read that")
 	} else if request {
 		out = append(out, "the pins of "+u.slug())
+	}
+	if request && u.jobs {
+		out = append(out, "in its .gitlab-ci.yml, the lines that Assay wrote; your own lines stay")
 	}
 	for _, kv := range u.settings {
 		out = append(out, "the cell's setting "+kv[0]+": "+kv[1])

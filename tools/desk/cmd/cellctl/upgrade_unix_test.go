@@ -53,6 +53,7 @@ case "$name $1" in
 "cellctl down") rm -f $W/running ;;
 "upgrade-assay --root") [ -f $W/release ] || { echo "no release" >&2; exit 2; }
   { echo "assay v2.0.0"; cat $W/asset; grep -v '^assay \|^desk-tools' "$2/.assay-versions"; } > $W/pins; cat $W/pins > "$2/.assay-versions" ;;
+"statusgen init") cp $W/job-REL .gitlab-ci.yml ;;
 "statusgen migrate") [ $2 = records-v1 ] || exit 0
   for b in docs/streams/*/brief-*.md; do r=$(dirname $b)/records/$(basename $b .md); [ -d $r ] || { mkdir -p $r; echo '{"kind":"approval"}' > $r/import.jsonl; }; done ;;
 "deskinstall --stage") rm -rf $2/bin; mkdir -p $2/bin $2/assets; cp $W/new/* $2/bin/; cp $W/release.tar.gz $2/assets/$(cut -d' ' -f1 $W/asset).tar.gz
@@ -123,9 +124,9 @@ func newUpgradeWorld(t *testing.T, forge string) *upgradeWorld {
 		w.write("cells/acme/cell.env", w.read("cells/acme/cell.env")+"GITLAB_API_BASE="+w.gl.API()+"\n")
 	}
 	t.Cleanup(func() { named = "" })
-	a, b, c, d, e, f, g, h, i, j := toolsDir, rootOwned, forgeFor, pushTo, gitIs, upgradePoll, upgradeGrace, signed, euid, accountOf
+	a, b, c, d, e, f, g, h, i, j, k := toolsDir, rootOwned, forgeFor, pushTo, gitIs, upgradePoll, upgradeGrace, signed, euid, accountOf, levelOf
 	t.Cleanup(func() {
-		toolsDir, rootOwned, forgeFor, pushTo, gitIs, upgradePoll, upgradeGrace, signed, euid, accountOf = a, b, c, d, e, f, g, h, i, j
+		toolsDir, rootOwned, forgeFor, pushTo, gitIs, upgradePoll, upgradeGrace, signed, euid, accountOf, levelOf = a, b, c, d, e, f, g, h, i, j, k
 	})
 	euid = func() int { return 0 }
 	signed = func(bundle []byte, sum, tag string) error {
@@ -150,6 +151,12 @@ func newUpgradeWorld(t *testing.T, forge string) *upgradeWorld {
 			f = p.Forge
 		}
 		return deskkit.SelfAccount(f)
+	}
+	levelOf = func(f deskkit.Forge, repo deskkit.ForgeRepo) (int, error) {
+		if p, ok := f.(*personForge); ok {
+			f = p.Forge
+		}
+		return deskkit.SelfLevel(f, repo)
 	}
 	return w
 }
@@ -1426,5 +1433,114 @@ func TestUpgradeNamesTheWriterOfTheBoard(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// jobFile is what a release writes for GitLab: v1.0.0 without the project's name, v2.0.0 with it.
+func jobFile(release string) string {
+	lint, board := "statusgen --lint", "statusgen --root ."
+	if release == "v2.0.0" {
+		lint, board = lint+` --repo "${THIS}"`, board+` --repo "${THIS}"`
+	}
+	return "# Assay\n\nlint:\n  stage: test\n  # tags: [YOURS]\n  script:\n    - fetch\n    - " + lint + "\n\nboard:\n  stage: build\n  # tags: [YOURS]\n  script:\n    - fetch\n    - " + board + "\n    - push\n"
+}
+
+func TestUpgradeBringsTheJobFileUp(t *testing.T) {
+	begin := func(t *testing.T, forge, has string) *upgradeWorld {
+		w := newUpgradeWorld(t, forge)
+		w.write("job-v1.0.0", jobFile("v1.0.0"))
+		w.write("job-v2.0.0", jobFile("v2.0.0"))
+		if has != "" {
+			w.write("app/.gitlab-ci.yml", has)
+			w.commit("Jobs")
+		}
+		return w
+	}
+	const sentence, plan = "up to this version by myself", "the lines that Assay wrote"
+	tagged := func(release string) string {
+		return strings.ReplaceAll(jobFile(release), "# tags: [YOURS]", "tags: [ours]") + "\nown:\n  script: make\n"
+	}
+	for name, c := range map[string]struct {
+		has, want string
+		said      []string
+	}{
+		"as it was written":  {jobFile("v1.0.0"), jobFile("v2.0.0"), []string{plan}},
+		"with lines of ours": {tagged("v1.0.0"), tagged("v2.0.0"), []string{plan}},
+		"with a changed line": {strings.Replace(jobFile("v1.0.0"), "--lint", "--lint --strict", 1), strings.Replace(jobFile("v1.0.0"), "--lint", "--lint --strict", 1),
+			[]string{sentence, `- statusgen --lint --repo "${THIS}"`, `- statusgen --root . --repo "${THIS}"`}},
+		"brought up by hand": {"mine:\n  script:\n    - statusgen --lint --strict --repo=a/b\n    - statusgen --root . --repo a/b\n", "mine:\n  script:\n    - statusgen --lint --strict --repo=a/b\n    - statusgen --root . --repo a/b\n", nil},
+		"up to date":         {jobFile("v2.0.0"), jobFile("v2.0.0"), nil},
+		"none":               {"", "", nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := begin(t, "gitlab", c.has)
+			if err := w.types("y\n", false); err != nil {
+				t.Fatalf("%v\n%s", err, w.said)
+			}
+			if got, _ := os.ReadFile(filepath.Join(w.app, ".gitlab-ci.yml")); string(got) != c.want {
+				t.Errorf("the file is now\n%s", got)
+			}
+			for _, s := range []string{sentence, plan} {
+				if strings.Contains(w.said, s) != slices.Contains(c.said, s) {
+					t.Errorf("%q is wrong here:\n%s", s, w.said)
+				}
+			}
+			for _, s := range c.said {
+				if !strings.Contains(w.said, s) {
+					t.Errorf("%q is not in\n%s", s, w.said)
+				}
+			}
+			text := w.gl.Changes[1].Body
+			if strings.Contains(text, ".gitlab-ci.yml") != slices.Contains(c.said, plan) {
+				t.Errorf("the request says\n%s", text)
+			}
+			if exists(filepath.Join(w.dir, "cells/acme/upgrade/jobs")) {
+				t.Error("what the releases wrote is left behind")
+			}
+		})
+	}
+	t.Run("the tools are new already", func(t *testing.T) { // another cell of this machine had its upgrade
+		w := begin(t, "gitlab", tagged("v1.0.0"))
+		w.sh(w.dir, "mkdir", "-p", "opt/desk-tools")
+		w.sh(w.dir, "cp", "-r", "new", "opt/desk-tools/bin")
+		w.sh(w.dir, "cp", "-r", "old", "opt/desk-tools/bin.before")
+		w.write("cells/acme/cell.env", strings.Replace(w.read("cells/acme/cell.env"), w.dir+"/old", w.dir+"/opt/desk-tools/bin", 1))
+		if err := w.types("y\n", false); err != nil || w.read("app/.gitlab-ci.yml") != tagged("v2.0.0") {
+			t.Fatalf("%v\n%s", err, w.said)
+		}
+	})
+	t.Run("and back", func(t *testing.T) {
+		w := begin(t, "gitlab", tagged("v1.0.0"))
+		if err := errors.Join(w.types("y\n", false), w.types("y\n", true)); err != nil || w.read("app/.gitlab-ci.yml") != tagged("v1.0.0") {
+			t.Fatalf("%v\n%s", err, w.said)
+		}
+	})
+	t.Run("not on GitHub", func(t *testing.T) {
+		w := begin(t, "github", jobFile("v1.0.0"))
+		if err := w.types("y\n", false); err != nil || w.read("app/.gitlab-ci.yml") != jobFile("v1.0.0") || strings.Contains(w.said, sentence) {
+			t.Fatalf("%v\n%s", err, w.said)
+		}
+	})
+}
+
+func TestUpgradeSeesAnAccountWithTooFewRights(t *testing.T) {
+	w := newUpgradeWorld(t, "gitlab")
+	w.gl.Users = append(w.gl.Users, gitlabtest.User{ID: 13, Username: "issues", Bot: true, Level: 20}, gitlabtest.User{ID: 14, Username: "intake", Bot: true})
+	for role, id := range map[string]int64{"issue-loop": 13, "intake-loop": 14} {
+		w.gl.Tokens["glpat-"+role] = id
+		w.write("config/gitlab-"+role+".token", "glpat-"+role+"\n")
+	}
+	err := w.types("y\n", false)
+	if err == nil || !strings.Contains(err.Error(), "intake and issues") || !strings.Contains(err.Error(), "Developer") || !strings.Contains(err.Error(), "/acme/app/-/project_members") || !strings.Contains(err.Error(), "Nothing was changed.") {
+		t.Fatalf("got %v", err)
+	}
+	if len(w.gl.Changes) != 0 {
+		t.Error("it opened a request")
+	}
+	for i := range w.gl.Users {
+		w.gl.Users[i].Level = 30
+	}
+	if err := w.types("y\n", false); err != nil {
+		t.Fatalf("%v\n%s", err, w.said)
 	}
 }

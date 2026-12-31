@@ -861,7 +861,7 @@ func (c *Cell) liveClaims() ([]roleClaim, error) {
 		cmd := exec.Command(bin, args...)
 		cmd.Stderr = nil
 		// It lists as a role of this cell. A person's shell names none, and then it lists nothing.
-		cmd.Env = c.forgeEndpointEnv(c.deskHelperEnv(os.Environ(), "the-desk", c.Name+"-claims"))
+		cmd.Env = c.deskHelperEnv(os.Environ(), "the-desk", c.Name+"-claims")
 		raw, err := cmd.Output()
 		var exit *exec.ExitError
 		if err != nil && !(errors.As(err, &exit) && exit.ExitCode() == 6) {

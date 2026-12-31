@@ -34,6 +34,7 @@ var (
 	rootOwned = deskkit.HotfixRootOwned()
 	forgeFor  = deskkit.ForgeFor
 	accountOf = deskkit.SelfAccount
+	levelOf   = deskkit.SelfLevel
 	pushTo    = deskkit.ForgeGitEndpointForCheckout
 	signed    = func(bundle []byte, sum, tag string) error {
 		_, err := releaseattest.Verify(bundle, sum, tag, releaseattest.Embedded())
@@ -140,6 +141,9 @@ func (u *upgrade) requestText() string {
 		"`cellctl upgrade` made this change. It waits for the merge and then goes on by itself.\n"
 	if u.approves > 0 && u.c.Forge != "gitlab" {
 		text += fmt.Sprintf("\nPlease use \"Create a merge commit\": that also approves the checks of %d briefs that were changed after the work. After a squash each of them needs an approval of its own.\n", u.approves)
+	}
+	if u.jobs {
+		text += "\nIt also brings the lines in `.gitlab-ci.yml` that Assay wrote up to this version. Your own lines there stay.\n"
 	}
 	if u.convert {
 		text += "\nThe second commit moves the checks and results of the briefs from tables into records. No check is changed. " +
@@ -760,6 +764,7 @@ func (u *upgrade) tidy() error {
 	if slices.ContainsFunc(u.st.Lines, func(l wrote) bool { return l.File == u.rosterPath() }) {
 		say("One thing can wait: the checks on the forge have their own copy of the settings. Until it is new too, they count briefs with a risk as not verified.\n%s", u.copyHint())
 	}
+	u.tellJob()
 	if lostWithThePod() {
 		say("This pod has its tools from an image, so they are the old ones again when the pod is made anew. This line in its Dockerfile keeps the new ones:\n%s", u.imageLine())
 	}
