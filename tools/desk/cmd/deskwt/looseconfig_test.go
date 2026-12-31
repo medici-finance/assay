@@ -268,7 +268,9 @@ func TestLooseFilesForeignGitFileHolds(t *testing.T) {
 	mustGit(t, other, "worktree", "add", "-q", "--detach", filepath.Join(t.TempDir(), "elsewhere"))
 	script, neverRan := probeProgram(t)
 	armFilter(t, other, script)
-	writeFile(t, filepath.Join(rt, ".git"), "gitdir: "+filepath.Join(other, ".git", "worktrees", "elsewhere")+"\n")
+	entry := filepath.Join(other, ".git", "worktrees", "elsewhere")
+	writeFile(t, filepath.Join(rt, ".git"), "gitdir: "+entry+"\n")
+	writeFile(t, filepath.Join(entry, "gitdir"), filepath.Join(rt, ".git")+"\n") // and it points back
 	staleStat(t, filepath.Join(rt, "README.md"))
 	if hold := holdOf(rt); !strings.HasPrefix(hold, "could-not-check") {
 		t.Fatalf("hold = %q in %s, want could-not-check", hold, work)
