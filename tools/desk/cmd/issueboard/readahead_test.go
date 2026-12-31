@@ -51,8 +51,9 @@ type snapshotForge struct {
 	fault   func(kind string, numbers []int) (status int, broken map[int]string)
 	onAsk   func(kind string)
 	noAfter bool
-	message string // of a refusal
-	body    any    // of the answer to a query, when fault gives 200
+	message string                    // of a refusal
+	body    any                       // of the answer to a query, when fault gives 200
+	alter   func(node map[string]any) // changes an issue of a shared label answer
 }
 
 const snapshotRepo = "/repos/example-org/tracker/issues"
@@ -248,6 +249,9 @@ func (s *snapshotForge) answer(r *http.Request) (*http.Response, error) {
 				node["marks"] = s.marks(is)
 				if strings.Contains(in.Query, " all:timelineItems(first:1){totalCount}") {
 					node["all"] = map[string]any{"totalCount": len(is.events) + is.talk}
+				}
+				if s.alter != nil {
+					s.alter(node)
 				}
 			} else {
 				from, _ := strconv.Atoi(cursor[slot])
@@ -617,6 +621,30 @@ func TestReadAheadHoldsAnIssueWithATooLongTimeline(t *testing.T) {
 		if code != 0 || got != want || !strings.Contains(rowOf(got, 100), c.want) || s.asked["timeline"] != c.pages {
 			t.Errorf("%d entries: exit %d, %d pages, row %q, want %d and %q; differs at %s",
 				c.talk, code, s.asked["timeline"], rowOf(got, 100), c.pages, c.want, firstDifference(want, got))
+		}
+	}
+}
+
+// An answer that does not say how long the timeline is says nothing about it: it is not a short one.
+// regression: class issueboard-read-ahead
+func TestReadAheadHoldsAnIssueWithoutATimelineLength(t *testing.T) {
+	for name, alter := range map[string]func(map[string]any){
+		"no list":    func(node map[string]any) { delete(node, "all") },
+		"null list":  func(node map[string]any) { node["all"] = nil },
+		"no count":   func(node map[string]any) { node["all"] = map[string]any{} },
+		"null count": func(node map[string]any) { node["all"] = map[string]any{"totalCount": nil} },
+	} {
+		s := newSnapshotForge(t, 120)
+		s.issues[100].talk = 4100
+		_, want, _ := s.board(true)
+		s.alter = func(node map[string]any) {
+			if node["number"] == 100 {
+				alter(node)
+			}
+		}
+		code, got, _ := s.board(false)
+		if code != 0 || got != want || !strings.Contains(rowOf(got, 100), "the forge's history is incomplete") || s.asked["timeline"] != 40 {
+			t.Errorf("%s: exit %d, %d pages, row %q; differs at %s", name, code, s.asked["timeline"], rowOf(got, 100), firstDifference(want, got))
 		}
 	}
 }

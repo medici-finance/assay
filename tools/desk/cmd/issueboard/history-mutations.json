@@ -1,5 +1,5 @@
 {
-  "test": "go test ./cmd/issueboard ./internal/deskkit -count=1 -timeout 120s -run '^(TestCostHistoryFixture|TestHistoryBatchFlow|TestHistorySecondCaller|TestHistoryPages|TestHistoryTrustLabels|TestHistoryDuplicateRows|TestCommentBatchScope|TestCommentBatchPages|TestCommentBatchFaults|TestCommentBatchPoints|TestReadAheadSameBoardFewRequests|TestReadAheadReadsOnWhereOnePageCannotTell|TestReadAheadAsksForLessAfterATimeout|TestReadAheadErrorIsAboutItsOwnIssue|TestReadAheadWithoutSharedQueries|TestReadAheadShrinksAfterASlowAnswer|TestReadAheadStopsWhenTheForgeSaysToWait|TestReadAheadHoldsAnIssueWithATooLongTimeline|TestReadAheadTakesNoOtherFailureForALimit|TestForgeLimit)$'",
+  "test": "go test ./cmd/issueboard ./internal/deskkit -count=1 -timeout 120s -run '^(TestCostHistoryFixture|TestHistoryBatchFlow|TestHistorySecondCaller|TestHistoryPages|TestHistoryTrustLabels|TestHistoryDuplicateRows|TestCommentBatchScope|TestCommentBatchPages|TestCommentBatchFaults|TestCommentBatchPoints|TestReadAheadSameBoardFewRequests|TestReadAheadReadsOnWhereOnePageCannotTell|TestReadAheadAsksForLessAfterATimeout|TestReadAheadErrorIsAboutItsOwnIssue|TestReadAheadWithoutSharedQueries|TestReadAheadShrinksAfterASlowAnswer|TestReadAheadStopsWhenTheForgeSaysToWait|TestReadAheadHoldsAnIssueWithATooLongTimeline|TestReadAheadHoldsAnIssueWithoutATimelineLength|TestReadAheadTakesNoOtherFailureForALimit|TestForgeLimit)$'",
   "control": {
     "name": "discard successful native observations",
     "file": "internal/deskkit/issuecomments.go",
@@ -212,9 +212,15 @@
       "new": "_ = ae; return wait || hit"
     },
     {
+      "name": "take a length that is not said for a short one",
+      "file": "internal/deskkit/issuereadahead.go",
+      "old": "if r.timeline == nil || *r.timeline > labelTimelineCertain {",
+      "new": "if r.timeline != nil && *r.timeline > labelTimelineCertain {"
+    },
+    {
       "name": "offer an issue whose own read is incomplete",
       "file": "internal/deskkit/issuereadahead.go",
-      "old": "r.timeline > labelTimelineCertain",
+      "old": "*r.timeline > labelTimelineCertain",
       "new": "false"
     }
   ]

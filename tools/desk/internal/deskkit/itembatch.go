@@ -84,7 +84,7 @@ type ItemRead struct {
 	Err      error
 
 	unnamed  []gqlCommit // of Commits, whose accounts are still to be found
-	timeline int         // with Labels, how many entries of all kinds there are; 0 in a record
+	timeline *int        // with Labels, how many entries of all kinds there are; nil when not said
 }
 
 // take puts the answer of one part into a record.
@@ -778,7 +778,7 @@ func itemReadMarks(_ ForgeRepo, _ int, raw json.RawMessage) (ItemRead, bool) {
 				Label     *struct{ Name, UpdatedAt string }
 			}
 		}
-		All struct{ TotalCount int }
+		All struct{ TotalCount *int }
 	}
 	if json.Unmarshal(raw, &w) != nil {
 		return ItemRead{}, false

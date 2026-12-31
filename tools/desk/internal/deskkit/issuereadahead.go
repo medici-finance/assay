@@ -23,13 +23,14 @@ func ReadAheadIssueTrust(f Forge, repo ForgeRepo, numbers []int) (map[int]*Trust
 // ReadAheadIssueLabels is IssueLabelHistory of at most ItemBatchSize issues, without Via. The forge
 // gives a shared query the name that a label has today. An issue with a label that was changed since
 // one of its events is therefore missing here, and so is one with more events than one page holds. So is
-// one whose timeline may be too long for IssueLabelHistory, which then says that it is incomplete.
+// one whose timeline may be too long for IssueLabelHistory, which then says that it is incomplete, or
+// whose answer does not say how long it is.
 //
 // An allowance for queries that is used up is no error here: IssueLabelHistory has another one.
 func ReadAheadIssueLabels(f Forge, repo ForgeRepo, numbers []int) (map[int]*LabelHistory, bool, error) {
 	wait := func(err error) bool { _, wait := forgeLimit(err); return wait }
 	return readAheadItems(f, repo, ItemLabelMarks, numbers, wait, func(r ItemRead) *LabelHistory {
-		if r.timeline > labelTimelineCertain {
+		if r.timeline == nil || *r.timeline > labelTimelineCertain {
 			return nil
 		}
 		return r.Labels
