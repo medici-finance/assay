@@ -49,7 +49,7 @@ func TestOnlyWhatWasReadIsSentBack(t *testing.T) {
 	for _, state := range []string{"ready", "held"} {
 		r.sql(t, `UPDATE jobs SET state=$1, head_sha='h', built=false`, state)
 		ok(t, c.SendBack(ctx, "kim", 1, "h", strings.Repeat("é", maxWords)))
-		r.expect(t, state, "queued 1900 1900", `SELECT state||' '||length(feedback)-length($1)||' '||(SELECT length(detail)-2 FROM events WHERE kind='sent-back' ORDER BY id DESC LIMIT 1) FROM jobs`, ownersWords)
+		r.expect(t, state, "queued 1900 1900", `SELECT state||' '||length(feedback)-length($1)||' '||(SELECT length(detail)-2 FROM events WHERE kind='sent-back' ORDER BY id DESC LIMIT 1) FROM jobs`, api.OwnerIntro)
 	}
 }
 
@@ -70,7 +70,7 @@ func TestSendingBackARepairNeedsRepairsOn(t *testing.T) {
 	r.sql(t, `UPDATE control SET repairs='on'`)
 	ok(t, c.SendBack(ctx, "kim", 1, "h", "again"))
 	ok(t, c.holdRepairs(ctx))
-	r.expect(t, "queued", "queued h "+ownersWords+"again 1", job)
+	r.expect(t, "queued", "queued h "+api.OwnerIntro+"again 1", job)
 }
 
 // What the owner says reaches the next build, which carries on from the judged commit, and every review after it, as the owner's words. The
@@ -104,13 +104,13 @@ func TestTheOwnersWordsReachBuildAndReview(t *testing.T) {
 	id := r.attempt(t, "a", "build", main)
 	s, err := c.SpecFor(ctx, id)
 	ok(t, err)
-	if s.Feedback != ownersWords+"The old test\nfails now." || s.Earlier != head || s.Checkpoint || s.Try != 1 {
+	if s.OwnerRequest != "The old test\nfails now." || s.Feedback != api.OwnerIntro+"The old test\nfails now." || s.Earlier != head || s.Checkpoint || s.Try != 1 {
 		t.Errorf("the build is told %+v", s)
 	}
 	// A build that comes to nothing does not lose the words.
 	r.sql(t, `UPDATE jobs SET state='building' WHERE key='a'`)
 	ok(t, c.Accept(ctx, id, []byte(`{"outcome":"wrong","detail":"nothing done"}`)))
-	r.expect(t, "still open", "true", `SELECT (strpos(feedback,$1)>0)::text FROM jobs WHERE key='a'`, stillOpen+ownersWords+"The old test\nfails now.")
+	r.expect(t, "still open", "true", `SELECT (strpos(feedback,$1)>0)::text FROM jobs WHERE key='a'`, api.StillOpen+api.OwnerIntro+"The old test\nfails now.")
 
 	two := r.change(t, c, main, map[string]string{"f": "2"})
 	told := func() []api.Rejection {
@@ -119,6 +119,9 @@ func TestTheOwnersWordsReachBuildAndReview(t *testing.T) {
 		s, err := c.SpecFor(ctx, id)
 		ok(t, err)
 		r.sql(t, `UPDATE attempts SET live=false, outcome='stopped', ended_at=now() WHERE id=$1`, id)
+		if s.OwnerRequest != "" {
+			t.Error("review received a build-only field")
+		}
 		return s.Rejected
 	}
 	want := []api.Rejection{{Commit: head, Findings: "not connected"}, {Commit: head, Findings: "The old test\nfails now.", Owner: true}}
@@ -131,7 +134,7 @@ func TestTheOwnersWordsReachBuildAndReview(t *testing.T) {
 		r.reviewed(t, c, two, api.Result{Outcome: "wrong", Detail: strings.Repeat("x", 13000)})
 	}
 	feedback := r.text(t, `SELECT feedback FROM jobs WHERE key='a'`)
-	if !strings.HasPrefix(feedback, "review: ") || !strings.HasSuffix(feedback, stillOpen+ownersWords+"The old test\nfails now.") {
+	if !strings.HasPrefix(feedback, "review: ") || !strings.HasSuffix(feedback, api.StillOpen+api.OwnerIntro+"The old test\nfails now.") {
 		t.Error("the next builder needs both the review and the owner's request")
 	}
 	if got := told(); len(got) != 3 || got[0] != want[1] {
@@ -140,10 +143,15 @@ func TestTheOwnersWordsReachBuildAndReview(t *testing.T) {
 	// Prepending the next failed build must not push the request off the end.
 	r.sql(t, `UPDATE jobs SET state='building' WHERE key='a'`)
 	id = r.attempt(t, "a", "build", main)
+	retry, err := c.SpecFor(ctx, id)
+	ok(t, err)
+	if retry.OwnerRequest != "The old test\nfails now." || retry.Feedback != feedback {
+		t.Error("retry needs the latest request and the review")
+	}
 	ok(t, c.Accept(ctx, id, []byte(`{"outcome":"wrong","detail":"nothing done"}`)))
-	request := stillOpen + ownersWords + "The old test\nfails now."
+	request := api.StillOpen + api.OwnerIntro + "The old test\nfails now."
 	feedback = r.text(t, `SELECT feedback FROM jobs WHERE key='a'`)
-	if !strings.HasPrefix(feedback, "build: nothing done"+stillOpen+"review: ") || len(feedback) != 12000 || !strings.HasSuffix(feedback, request) || strings.Count(feedback, ownersWords) != 1 {
+	if !strings.HasPrefix(feedback, "build: nothing done"+api.StillOpen+"review: ") || len(feedback) != 12000 || !strings.HasSuffix(feedback, request) || strings.Count(feedback, api.OwnerIntro) != 1 {
 		t.Error("after a failed build the next builder needs the review and the complete request once")
 	}
 	// A conflict on a later attempt starts a rebuild even after feedback was cleared.

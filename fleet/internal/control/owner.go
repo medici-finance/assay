@@ -193,9 +193,6 @@ func (c *Controller) Approve(ctx context.Context, by string, job int64, head str
 // maxWords is how long the owner's words for SendBack may be, in characters. The history keeps them whole, with the commit.
 const maxWords = 1900
 
-// ownersWords begins the feedback that a build gets from SendBack.
-const ownersWords = "The owner of the repository sent it back and says: "
-
 // SendBack has the work of a ready or held job done again, with the owner's words. It is about one exact commit, as an approval is. The next
 // build carries on from that commit, and the next review is told what was asked for. It costs no try: all of them are there again.
 func (c *Controller) SendBack(ctx context.Context, by string, job int64, head, text string) error {
@@ -228,7 +225,7 @@ func (c *Controller) SendBack(ctx context.Context, by string, job int64, head, t
 		if _, err := tx.Exec(ctx, `DELETE FROM bundles WHERE job_id=$1 AND kind='checkpoint'`, job); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE jobs SET feedback=$2, approved_sha='', approved_by='', tries=0, losses=0, bounces=0, turned=0, forge_sha='', forge_since=NULL WHERE id=$1`, job, ownersWords+text); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE jobs SET feedback=$2, approved_sha='', approved_by='', tries=0, losses=0, bounces=0, turned=0, forge_sha='', forge_since=NULL WHERE id=$1`, job, api.OwnerIntro+text); err != nil {
 			return err
 		}
 		if err := store.Log(ctx, tx, store.Event{Job: job, Kind: "sent-back", Actor: by, Detail: head + "\n" + text}); err != nil { // read in rejected

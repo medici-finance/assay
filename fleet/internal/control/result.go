@@ -278,8 +278,6 @@ func (c *Controller) publish(ctx context.Context, tx pgx.Tx, job int64, from, he
 // again wants an effect once, and once more if it was dropped; then it goes behind what was wanted before it.
 const again = `ON CONFLICT (key) DO UPDATE SET id=nextval('effects_id_seq'), state='wanted', not_before=now(), done_at=NULL WHERE effects.state='dropped'`
 
-const stillOpen = "\n\nStill open from before:\n"
-
 // nextFeedback keeps the owner's latest request even if a review fills the limit, a build fails or main moves.
 // Read the request from the history, since a successful build clears the previous feedback.
 func nextFeedback(ctx context.Context, tx pgx.Tx, job int64, why string, failedBuild bool) (string, error) {
@@ -290,20 +288,20 @@ func nextFeedback(ctx context.Context, tx pgx.Tx, job int64, why string, failedB
 		return "", err
 	}
 	if request != "" {
-		request = ownersWords + request
+		request = api.OwnerIntro + request
 		if previous == request {
 			previous = ""
 		}
-		request = stillOpen + request
+		request = api.StillOpen + request
 		previous = strings.TrimSuffix(previous, request)
 	}
 	// A failed build has answered none of the findings. Keep those, but only the latest build failure.
 	if failedBuild {
 		if strings.HasPrefix(previous, "build: ") {
-			_, previous, _ = strings.Cut(previous, stillOpen)
+			_, previous, _ = strings.Cut(previous, api.StillOpen)
 		}
 		if previous != "" {
-			why += stillOpen + previous
+			why += api.StillOpen + previous
 		}
 	}
 	limit := 12000 - utf8.RuneCountInString(request)

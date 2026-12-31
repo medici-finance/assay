@@ -734,8 +734,10 @@ func (c *Controller) SpecFor(ctx context.Context, attempt int64) (api.Spec, erro
 	var cp []byte
 	var built, ask bool
 	err := c.DB.QueryRow(ctx, `SELECT a.job_id, a.kind, a.subject, j.key, j.title, j.brief, j.feedback, j.base_sha, j.checks, j.built, j.gate='human' OR (SELECT merge_mode FROM control)='approve', j.tries+1, CASE a.kind WHEN 'review' THEN j.idle ELSE '' END,
-		coalesce(b.sha,''), b.data FROM attempts a JOIN jobs j ON j.id=a.job_id LEFT JOIN bundles b ON b.job_id=j.id AND b.kind='checkpoint' AND a.kind='build'
-		WHERE a.id=$1 AND a.live`, attempt).Scan(&s.Job, &s.Kind, &s.Subject, &s.Key, &s.Title, &s.Brief, &s.Feedback, &s.Base, &checks, &built, &ask, &s.Try, &s.Idle, &cpSHA, &cp)
+		CASE a.kind WHEN 'build' THEN coalesce((SELECT substr(detail,strpos(detail,E'\n')+1)
+            FROM events WHERE job_id=j.id AND kind='sent-back' ORDER BY id DESC LIMIT 1),'') ELSE '' END,
+        coalesce(b.sha,''), b.data FROM attempts a JOIN jobs j ON j.id=a.job_id LEFT JOIN bundles b ON b.job_id=j.id AND b.kind='checkpoint' AND a.kind='build'
+		WHERE a.id=$1 AND a.live`, attempt).Scan(&s.Job, &s.Kind, &s.Subject, &s.Key, &s.Title, &s.Brief, &s.Feedback, &s.Base, &checks, &built, &ask, &s.Try, &s.Idle, &s.OwnerRequest, &cpSHA, &cp)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return s, ErrGone
 	}

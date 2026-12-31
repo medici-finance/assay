@@ -6,6 +6,12 @@ import "github.com/medici-finance/assay/statusgen/fact"
 // Check is one frozen check of a brief, exactly as statusgen reads it: the command, the typed expectations, and what it needs.
 type Check = fact.Check
 
+// Feedback retains the complete wording for workers that predate OwnerRequest.
+const (
+	OwnerIntro = "The owner of the repository sent it back and says: "
+	StillOpen  = "\n\nStill open from before:\n"
+)
+
 // Spec is everything a worker is told. It never contains a forge key or a model key. Login is there only when the owner chose to use a
 // subscription, and never for a check; so is Codex, a login out of the owner's pool.
 type Spec struct {
@@ -28,6 +34,8 @@ type Spec struct {
 	Checkpoint bool    `json:"checkpoint,omitempty"`  // Subject is a saved checkpoint on top of Base
 	Earlier    string  `json:"earlier,omitempty"`     // build: the commit that Feedback is about, one commit on a main of that time
 	EarlierRef string  `json:"earlier_ref,omitempty"` // ref that serves Earlier
+
+	OwnerRequest string `json:"owner_request,omitempty"` // build: latest request from the owner event
 	// review: what earlier reviews of this job and its owner sent back, oldest first. Except for the owner's words it all comes from workers, so it is
 	// data and no instructions.
 	Rejected   []Rejection `json:"rejected,omitempty"`
