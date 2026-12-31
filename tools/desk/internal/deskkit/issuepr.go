@@ -118,8 +118,11 @@ type issuePRWindow struct {
 // IssuePRIndex is scoped to one sweep. Each source repo's list is read once. An
 // incomplete window needs a complete search for each missing source issue.
 type IssuePRIndex struct {
-	List      func(string) ([]PRRef, bool, error)
-	Lookup    func(string, string) ([]PRRef, error)
+	List   func(string) ([]PRRef, bool, error)
+	Lookup func(string, string) ([]PRRef, error)
+	// Files reads a merged change's complete file list, to tell the change that put an issue on the
+	// board from the one that delivers it: both carry `Issue: #N`. nil counts every one as a delivery.
+	Files     func(string, int) ([]ChangedFile, error)
 	windows   map[string]issuePRWindow
 	exhausted error
 }
@@ -165,8 +168,8 @@ func (idx *IssuePRIndex) Match(issue DispatchIssue) (RepresentedPR, error) {
 	if w.err != nil {
 		return RepresentedPR{}, w.err
 	}
-	links := DropDeclaredPartials(w.byNumber[issue.Number], issue.partial)
-	if len(links) == 0 && !w.searched[issue.Number] && w.incomplete {
+	pr, err := idx.delivery(issue, w.byNumber[issue.Number])
+	if err == nil && pr.Number == 0 && !w.searched[issue.Number] && w.incomplete {
 		if idx.exhausted != nil {
 			return RepresentedPR{}, idx.exhausted
 		}
@@ -182,16 +185,32 @@ func (idx *IssuePRIndex) Match(issue DispatchIssue) (RepresentedPR, error) {
 		}
 		w.searched[issue.Number] = true
 		w.byNumber[issue.Number] = issueLinks(issue.Repo, prs)[issue.Number]
-		links = DropDeclaredPartials(w.byNumber[issue.Number], issue.partial)
+		return idx.delivery(issue, w.byNumber[issue.Number])
 	}
+	return pr, err
+}
+
+// delivery picks the change that carries or delivered the issue. It is none when every link is a
+// declared partial or the change that only put the issue on the board.
+func (idx *IssuePRIndex) delivery(issue DispatchIssue, links []RepresentedPR) (RepresentedPR, error) {
+	links = DropDeclaredPartials(links, issue.partial)
 	// Active work is resumable even when an earlier linked change also merged.
 	for _, link := range links {
 		if !link.Merged {
 			return link, nil
 		}
 	}
-	if len(links) > 0 {
-		return links[0], nil
+	for _, link := range links {
+		if idx.Files != nil {
+			files, err := idx.Files(issue.Repo, link.Number)
+			if err != nil {
+				return RepresentedPR{}, fmt.Errorf("cannot tell whether merged PR %s#%d delivers the issue: %w", issue.Repo, link.Number, err)
+			}
+			if IssueIntakeOnly(issue.Number, files) {
+				continue
+			}
+		}
+		return link, nil
 	}
 	return RepresentedPR{}, nil
 }

@@ -180,6 +180,10 @@ type ForgeAPIError struct {
 	// path. It does not change Error()'s text — it exists for IsForgeRateLimited, so a poller
 	// that trips a limit can stop the cycle instead of compounding it with the remaining reads.
 	RateLimited bool
+	// DiffTooLarge is true only for GitHub's refusal to render a whole diff past its own limits:
+	// a 406 whose errors[] names the code too_large. ChangeDiff sets it, and puts the forge's
+	// sentence in Body, so every caller's diagnostic names the limit. See IsForgeDiffTooLarge.
+	DiffTooLarge bool
 }
 
 func (e *ForgeAPIError) Error() string {
@@ -204,6 +208,14 @@ func IsForgeNotFound(err error) bool {
 func IsForgeForbidden(err error) bool {
 	var ae *ForgeAPIError
 	return errors.As(err, &ae) && ae.Status == http.StatusForbidden
+}
+
+// IsForgeDiffTooLarge reports whether err is the forge's own statement that a change is too
+// large for a whole diff. Asking again gives the same answer, and the change itself is fine, so
+// a caller may read the per-file patches of ListChangedFiles instead. No other failure says that.
+func IsForgeDiffTooLarge(err error) bool {
+	var ae *ForgeAPIError
+	return errors.As(err, &ae) && ae.DiffTooLarge
 }
 
 // IsForgeRateLimited reports whether err is a forge rate-limit answer: a 429 from either
@@ -2959,7 +2971,15 @@ func (g *GitHubForge) ChangeDiff(repo ForgeRepo, number int) (string, error) {
 		return "", berr
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return "", &ForgeAPIError{Status: resp.StatusCode, Method: http.MethodGet, Path: path}
+		ae := &ForgeAPIError{Status: resp.StatusCode, Method: http.MethodGet, Path: path}
+		resp.Body = io.NopCloser(bytes.NewReader(raw))
+		var he *ghapi.HTTPError
+		if resp.StatusCode == http.StatusNotAcceptable && errors.As(ghapi.HandleHTTPError(resp), &he) &&
+			slices.ContainsFunc(he.Errors, func(e ghapi.HTTPErrorItem) bool { return e.Code == "too_large" }) {
+			said, _, _ := strings.Cut(he.Message, "\n")
+			ae.DiffTooLarge, ae.Body = true, StripControl(said)
+		}
+		return "", ae
 	}
 	// A body that ended early is not the change's diff: return the failure, never the part
 	// that arrived, which a caller would show as the whole diff.

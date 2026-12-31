@@ -93,7 +93,7 @@ func (s *subject) rewritten(ch *fact.Event) []Reason {
 	}
 	var changers []fact.Actor
 	var by []*tree.Commit
-	if c := s.brought(ch); c != nil {
+	for _, c := range s.wroteFile(ch.File()) {
 		changers, by = append(changers, c.Author), append(by, c)
 	}
 	if more := s.checksApproved(changers, by, !s.flags.guarded()); more != nil {
@@ -165,20 +165,8 @@ func (s *subject) wholeBoard() bool {
 
 // broughtBy is the landing of the newest change to the file of an imported event.
 func (s *subject) broughtBy(e *fact.Event) *tree.Commit {
-	c := s.brought(e)
-	if c == nil {
+	if s.t.Landed() == nil {
 		return nil
 	}
-	return s.t.Landed().Landing[c]
-}
-
-func (s *subject) brought(e *fact.Event) *tree.Commit {
-	git, file := s.t.Landed(), e.Src
-	if i := strings.LastIndexByte(file, ':'); i > 0 {
-		file = file[:i]
-	}
-	if git == nil {
-		return nil
-	}
-	return git.Touched[file]
+	return s.t.NewestLanding(e.File())
 }
