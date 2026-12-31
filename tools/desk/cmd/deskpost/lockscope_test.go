@@ -495,6 +495,32 @@ func TestTwentyReadyAtOnceAllLand(t *testing.T) {
 	}
 }
 
+// With every preparation slot taken, a run does its reads under the audit lock: slower, never
+// refused.
+func TestNoPreparationSlotIsNotARefusal(t *testing.T) {
+	f, errBuf := setupFake(t)
+	f.status = greenStatus()
+	f.reviews = []reviewInfo{appReview("APPROVED", testHead, okReviewBody)}
+	shortenLockWait(t)
+	dir, err := deskDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range prepareSlots {
+		release, ok := takeStateLock(dir, prepareSlotName(i), deskkit.LockSpec{Name: "test", Probe: true})
+		if !ok {
+			t.Fatalf("slot %d is not free", i)
+		}
+		t.Cleanup(release)
+	}
+	if code := run(readyArgs(exampleRepo)); code != deskkit.ExitOK || f.flips != 1 {
+		t.Fatalf("exit = %d, flips = %d: %s", code, f.flips, errBuf)
+	}
+	if n := len(auditEntries(t)); n != 1 {
+		t.Fatalf("audit rows = %d, want 1", n)
+	}
+}
+
 // Several sessions doing the same thing to one change at the same moment do it once.
 func TestSameWriteAtOnceLandsOnce(t *testing.T) {
 	const n = 5

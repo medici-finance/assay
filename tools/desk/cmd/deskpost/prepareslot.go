@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"time"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
@@ -12,6 +13,9 @@ import (
 // request; without it, a hundred commands started together would open several hundred. With
 // prepareReads and landingReads this keeps the host under the forge's limit of 100.
 const prepareSlots = 12
+
+// prepareSlotPoll is how often a waiting run looks for a free slot.
+const prepareSlotPoll = 100 * time.Millisecond
 
 // takePrepareSlot takes one of the slots, waiting up to half the lock wait for one. ok=false
 // means none came free: the caller then does its reads under the audit lock, as every run once
@@ -25,13 +29,17 @@ func takePrepareSlot() (release func(), ok bool) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, false
 	}
-	first := os.Getpid() % prepareSlots
-	for i := range prepareSlots {
-		if release, ok := takeStateLock(dir, prepareSlotName((first+i)%prepareSlots), deskkit.LockSpec{Name: "deskpost preparation slot", Probe: true}); ok {
-			return release, true
+	for deadline := time.Now().Add(lockWait / 2); ; time.Sleep(prepareSlotPoll) {
+		for i := range prepareSlots {
+			name := prepareSlotName((os.Getpid() + i) % prepareSlots)
+			if release, ok := takeStateLock(dir, name, deskkit.LockSpec{Name: "deskpost preparation slot", Probe: true}); ok {
+				return release, true
+			}
+		}
+		if !time.Now().Before(deadline) {
+			return nil, false
 		}
 	}
-	return takeStateLock(dir, prepareSlotName(first), deskkit.LockSpec{Name: "deskpost preparation slot", Wait: lockWait / 2})
 }
 
 func prepareSlotName(i int) string { return fmt.Sprintf("deskpost-prepare-%02d.lock", i) }
