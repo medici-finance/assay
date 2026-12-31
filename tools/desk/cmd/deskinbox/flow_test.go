@@ -435,8 +435,23 @@ func TestFlowSumsAtLeast(t *testing.T) {
 		if i == blindCell {
 			continue
 		}
-		if text, _ := render(flowModelOf(t, fx.raw)); strings.Contains(text, "arrivals AT LEAST") {
+		text, page := render(flowModelOf(t, fx.raw))
+		if strings.Contains(text, "arrivals AT LEAST") {
 			t.Errorf("%s: marked AT LEAST although no cell with a number was left out", fx.name)
+		}
+		sentences := 0
+		for _, line := range strings.Split(page, "\n") {
+			sentence := strings.HasPrefix(line, `<p class="flowmeta">Flow in the window:`)
+			if sentence {
+				sentences++
+			}
+			if sentence && strings.Contains(line, atLeastMark) ||
+				strings.HasPrefix(line, `<text class="wt"`) && strings.HasSuffix(line, "+</text>") {
+				t.Errorf("%s: the page marks a sum although no cell with a number was left out: %s", fx.name, line)
+			}
+		}
+		if sentences == 0 {
+			t.Errorf("%s: the page has no sentence about the flow, so its mark was not checked", fx.name)
 		}
 	}
 
