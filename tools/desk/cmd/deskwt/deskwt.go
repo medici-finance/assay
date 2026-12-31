@@ -278,7 +278,7 @@ var worktreePathsFn = func(g *pathGuard, dir string) (map[string]bool, error) {
 // performs the destructive step only, and is the SINGLE implementation shared by `remove`
 // and `prune`.
 func removeWorktreeDir(guard *pathGuard, dir, rt string) error {
-	if rerr := removeWorktreeTree(rt); rerr != nil {
+	if rerr := removeWorktreeTree(guard, rt); rerr != nil {
 		return rerr
 	}
 	return deregisterWorktrees(guard, dir, []string{rt})
@@ -297,9 +297,9 @@ func removeWorktreeDir(guard *pathGuard, dir, rt string) error {
 // keeps both halves back to back, via removeWorktreeDir, exactly as it always has.
 //
 // It finishes, or it leaves the tree whole (removetree.go).
-func removeWorktreeTree(rt string) error {
-	if rerr := deleteWorktreeTree(rt); rerr != nil {
-		return deskkit.Unverifiable("cannot remove the worktree directory "+rt+" (left whole)", rerr)
+func removeWorktreeTree(guard *pathGuard, rt string) error {
+	if rerr := deleteWorktreeTree(guard, rt); rerr != nil {
+		return deskkit.Unverifiable("cannot remove the worktree directory "+rt, rerr)
 	}
 	return nil
 }

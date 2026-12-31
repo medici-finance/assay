@@ -5,9 +5,12 @@ package main
 import (
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -230,6 +233,107 @@ func TestRemovalUnderReadOnlyParentLeavesTreeWhole(t *testing.T) {
 	fi, err := os.Stat(filepath.Join(target, "node_modules", "pkg"))
 	if err != nil || fi.Mode().Perm() != 0o555 {
 		t.Fatalf("the read-only folder did not get its mode back: %v %v", fi, err)
+	}
+}
+
+// role-clean unlocks before it removes, so a removal that fails has to lock again.
+func TestRoleCleanThatCannotFinishLocksAgain(t *testing.T) {
+	work := newRepo(t)
+	withEnv(t, work)
+	if rc := run([]string{"role-init", "--role", "verifier", "--session", "keep"}); rc != deskkit.ExitOK {
+		t.Fatalf("role-init rc = %d", rc)
+	}
+	target := filepath.Join(tmpBaseDir, "tracker-verify-desk-keep")
+	folderToRefuse(t, target)
+	refuseFolders(t)
+	rc, out := runCapErr(t, []string{"role-clean", "--role", "verifier", "--session", "keep"})
+	if rc != deskkit.ExitUnverifiable || !strings.Contains(out, "belongs to another user") {
+		t.Fatalf("rc = %d: %s", rc, out)
+	}
+	assertWhole(t, work, target)
+	assertLocked(t, work, target, true)
+}
+
+// A review removal that git then refuses gives the folders their modes back.
+func TestReviewRetirementThatFailsClosesFolders(t *testing.T) {
+	_, r, admin := finishedReview(t)
+	if err := r.Acknowledge(admin); err != nil {
+		t.Fatal(err)
+	}
+	opened := filepath.Join(r.Home, "aaa")
+	if err := os.Mkdir(opened, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	orig := execCommand
+	t.Cleanup(func() { execCommand = orig })
+	execCommand = func(name string, args ...string) *exec.Cmd {
+		if slices.Contains(args, "worktree") && slices.Contains(args, "remove") {
+			return orig("git", "not-a-command")
+		}
+		return orig(name, args...)
+	}
+	out := pruneOK(t)
+	if fi, err := os.Stat(opened); err != nil || fi.Mode().Perm() != 0o555 {
+		t.Fatalf("a folder opened for the removal kept the new mode: %v %v\n%s", fi, err, out)
+	}
+}
+
+// On a full disk even the rename can fail. The tree is then deleted where it is, as it always
+// was: a full disk is why somebody prunes.
+func TestPruneRemovesOnFullDisk(t *testing.T) {
+	for _, full := range []error{syscall.ENOSPC, syscall.EDQUOT} {
+		work := newRepo(t)
+		withEnv(t, work)
+		target := addWorktree(t, "full-disk")
+		advanceMain(t, work, "past")
+		orig := renameAside
+		renameAside = func(from, to string) error { return &os.LinkError{Op: "rename", Old: from, New: to, Err: full} }
+		t.Cleanup(func() { renameAside = orig })
+		out := pruneOK(t)
+		gone(t, target, out)
+		if !strings.Contains(out, "removed 1 merged+clean") {
+			t.Fatal(out)
+		}
+	}
+}
+
+// Another process that removes the same tree in between is no failure, and nothing is whole.
+func TestPruneOfTreeRemovedMeanwhile(t *testing.T) {
+	work := newRepo(t)
+	withEnv(t, work)
+	target := addWorktree(t, "raced")
+	advanceMain(t, work, "past")
+	orig := canEmptyFolder
+	t.Cleanup(func() { canEmptyFolder = orig })
+	canEmptyFolder = func(p string, fi os.FileInfo) error {
+		_ = os.RemoveAll(target)
+		return orig(p, fi)
+	}
+	out := pruneOK(t)
+	if !strings.Contains(out, "removed 1 merged+clean") || strings.Contains(out, "whole") || registered(t, work, target) {
+		t.Fatal(out)
+	}
+}
+
+// A worktree in a subfolder is renamed to the top of the worktree folder, where the sweep looks
+// for leftovers.
+func TestRemovalOfNestedTreeIsRenamedToTheTop(t *testing.T) {
+	work := newRepo(t)
+	withEnv(t, work)
+	target := filepath.Join(work, ".claude", "worktrees", "group", "nested")
+	mustGit(t, work, "worktree", "add", "-b", "nested", target)
+	advanceMain(t, work, "past")
+	var to []string
+	orig := renameAside
+	t.Cleanup(func() { renameAside = orig })
+	renameAside = func(from, aside string) error {
+		to = append(to, filepath.Dir(aside))
+		return orig(from, aside)
+	}
+	out := pruneOK(t)
+	gone(t, target, out)
+	if want := resolvePath(filepath.Join(work, ".claude", "worktrees")); len(to) != 1 || to[0] != want {
+		t.Fatalf("renamed into %v, want %s", to, want)
 	}
 }
 

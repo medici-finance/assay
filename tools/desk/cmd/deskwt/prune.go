@@ -1139,7 +1139,7 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 					res.skips = append(res.skips, skipEntry{rt, "review handoff arrived during sweep"})
 					continue
 				}
-				branch, rerr := reapWorktree(sc, dir, rt, reason, isLocked)
+				branch, rerr := reapWorktree(guard, sc, dir, rt, reason, isLocked)
 				if rerr != nil {
 					v.reap = false
 					v.reason += "; reap failed: " + errText(rerr)
@@ -1339,7 +1339,7 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 			res.skips = append(res.skips, skipEntry{rt, "changed during the sweep: " + hold})
 			continue
 		}
-		if rmErr := removeWorktreeTree(rt); rmErr != nil {
+		if rmErr := removeWorktreeTree(guard, rt); rmErr != nil {
 			res.skips = append(res.skips, skipEntry{rt, "removal failed: " + rmErr.Error()})
 			continue
 		}
@@ -1447,7 +1447,7 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 // The loose-file check is asked once more after that and before the unlock, so a tree that
 // gained a file since it was judged is kept with its lock. A removal that fails leaves the
 // tree whole, so its lock comes back with it.
-func reapWorktree(sc *sweepCtx, dir, rt, lockReason string, isLocked bool) (string, error) {
+func reapWorktree(guard *pathGuard, sc *sweepCtx, dir, rt, lockReason string, isLocked bool) (string, error) {
 	// A branch that cannot be resolved is not a reason to abandon the reap — the worktree
 	// itself is what wedges the queue. The unresolvable branch is reported as a warning by
 	// the caller only if a DELETE fails; an unreadable one simply yields "" and is left.
@@ -1468,7 +1468,7 @@ func reapWorktree(sc *sweepCtx, dir, rt, lockReason string, isLocked bool) (stri
 	}
 
 	delete(sc.repos, rt)
-	if rmErr := removeWorktreeTree(rt); rmErr != nil {
+	if rmErr := removeWorktreeTree(guard, rt); rmErr != nil {
 		if isLocked {
 			if err := worktreeLockFn(dir, lockReason, rt); err != nil {
 				return "", deskkit.Unverifiable("could not restore the lock of "+rt+" after: "+rmErr.Error(), err)

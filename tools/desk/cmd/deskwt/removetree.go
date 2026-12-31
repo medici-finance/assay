@@ -6,25 +6,32 @@ package main
 // folders of a Go module cache, and by then .git and the sources can be gone. So the folders
 // are made writable first, which also finds one that belongs to another user, and the
 // worktree is renamed aside before the delete. Up to the rename every failure leaves it whole.
+// Nothing here needs disk space: a full disk is a reason to prune.
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
-// removingPrefix names the folder, beside the worktree and so on the same file system, that a
-// worktree is renamed into before its delete.
+// removingPrefix starts the name a worktree is renamed to before its delete.
 const removingPrefix = ".deskwt-removing-"
 
 // canEmptyFolder says whether this user can delete what is in the folder p, its mode aside.
 // A package var so a test can refuse a folder without root; production never assigns it.
 var canEmptyFolder = folderCanBeEmptied
+
+// renameAside is os.Rename; a package var so a test can fill the disk.
+var renameAside = os.Rename
 
 // openFolders makes every folder under rt one that this user can empty. undo gives back the
 // modes it changed; on an error it has done so already. With dryRun it changes nothing and
@@ -41,6 +48,9 @@ func openFolders(rt string, dryRun bool) (undo func(), err error) {
 		}
 	}
 	err = filepath.WalkDir(rt, func(p string, d fs.DirEntry, err error) error {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil // another process is deleting too
+		}
 		if err != nil {
 			return err
 		}
@@ -48,6 +58,9 @@ func openFolders(rt string, dryRun bool) (undo func(), err error) {
 			return nil
 		}
 		fi, err := d.Info()
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
 		if err != nil {
 			return err
 		}
@@ -61,7 +74,7 @@ func openFolders(rt string, dryRun bool) (undo func(), err error) {
 				}
 				return nil
 			}
-			if err := os.Chmod(p, mode|0o700); err != nil {
+			if err := os.Chmod(p, mode|0o700); err != nil && !errors.Is(err, fs.ErrNotExist) {
 				return err
 			}
 			changed = append(changed, folder{p, mode})
@@ -74,24 +87,41 @@ func openFolders(rt string, dryRun bool) (undo func(), err error) {
 	return undo, err
 }
 
-// deleteWorktreeTree deletes the worktree folder rt. An error means that rt is whole and in its place.
-func deleteWorktreeTree(rt string) error {
+// deleteWorktreeTree deletes the worktree folder rt. An error means that rt is whole and in its
+// place, unless the disk is too full even for a rename: then rt is deleted where it is.
+func deleteWorktreeTree(guard *pathGuard, rt string) error {
 	undo, err := openFolders(rt, false)
 	if err != nil {
-		return err
+		return fmt.Errorf("it is left whole: %w", err)
 	}
-	aside, err := os.MkdirTemp(filepath.Dir(rt), removingPrefix)
-	if err != nil {
-		undo()
-		return err
+	// A leftover is easy to find at the top of the worktree folders; the folder of rt itself
+	// is the second choice, for a rt that is on another file system.
+	top := guard.tmpDir
+	if strings.HasPrefix(rt, guard.worktreesDir+string(filepath.Separator)) {
+		top = guard.worktreesDir
 	}
-	if err := os.Rename(rt, filepath.Join(aside, filepath.Base(rt))); err != nil {
-		_ = os.Remove(aside)
+	name := removingPrefix + strconv.FormatUint(uint64(rand.Uint32()), 36)
+	aside := filepath.Join(top, name)
+	if err = renameAside(rt, aside); err != nil {
+		aside = filepath.Join(filepath.Dir(rt), name)
+		err = renameAside(rt, aside)
+	}
+	switch {
+	case err == nil:
+		_ = os.Chtimes(aside, time.Now(), time.Now()) // so no sweep takes it for an old leftover
+	case errors.Is(err, fs.ErrNotExist):
+		return nil // somebody else has removed it
+	case errors.Is(err, syscall.ENOSPC) || errors.Is(err, syscall.EDQUOT):
+		aside = rt
+	default:
 		undo()
-		return err
+		return fmt.Errorf("it is left whole: %w", err)
 	}
 	if err := os.RemoveAll(aside); err != nil {
-		// The worktree is gone from its place and was proven disposable: the removal stands.
+		// Every gate has passed, so nothing of value is in what is left.
+		if aside == rt {
+			return fmt.Errorf("the disk was too full to move it aside, and only part of it is deleted: %w", err)
+		}
 		fmt.Fprintf(os.Stderr, "deskwt: %s is removed, but part of it is left in %s; delete that folder by hand: %v\n", rt, aside, err)
 	}
 	return nil
@@ -119,7 +149,7 @@ func leftoverRemovals(guard *pathGuard, now time.Time) []string {
 // removalBlocked is deleteWorktreeTree's first refusal, without a change: what a dry run reports.
 func removalBlocked(rt string) error {
 	if _, err := openFolders(rt, true); err != nil {
-		return deskkit.Unverifiable("cannot remove the worktree directory "+rt+" (left whole)", err)
+		return deskkit.Unverifiable("cannot remove the worktree directory "+rt+": it would be left whole", err)
 	}
 	return nil
 }
