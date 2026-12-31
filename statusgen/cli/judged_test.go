@@ -7,7 +7,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -220,6 +222,56 @@ func TestTheReviewerReadsTheRuling(t *testing.T) {
 		} else if later := "alpha/01 NOTICE — ada wrote on this brief after the ruling: " + strings.Replace(at, "77", "78", 1); strings.Contains(out, later) != (name == "read") {
 			t.Errorf("%s, what came later:\n%s", name, out)
 		}
+	}
+}
+
+// So does whoever reviews a change of a brief in the archive. One that the change leaves alone is not shown.
+func TestTheReviewerReadsTheRulingOfAnArchivedBrief(t *testing.T) {
+	const at = "https://github.com/acme/app/issues/5#issuecomment-77"
+	r := newRepo(t)
+	r.write("docs/archive/past/README.md", strings.ReplaceAll(r.read("docs/streams/alpha/README.md"), "alpha", "past"))
+	old := func(n, text string) {
+		r.write("docs/archive/past/brief-"+n+"-old.md", brief(n, "depends: []\ndecision-issue: 5\nruling: "+at+"\n")+text)
+	}
+	old("01", "")
+	old("02", "")
+	r.commit(worker, "an archive")
+	r.trunk()
+	old("01", "\nOne more line.\n")
+	r.commit(worker, "change one of its briefs")
+	jobRoster(t)
+	_, out := r.under(nil, "--decision-gate", "--offline")
+	if !strings.Contains(out, "past/01 RULING "+at) || strings.Contains(out, "past/02") {
+		t.Errorf("%s", out)
+	}
+}
+
+// The ruling of a design record is asked for on the forge also where the brief is in the archive.
+func TestTheRulingOfAnArchivedBriefIsAskedFor(t *testing.T) {
+	bin := t.TempDir()
+	buildInto(t, bin)
+	asked := filepath.Join(bin, "asked")
+	if err := os.WriteFile(filepath.Join(bin, "deskread"), []byte("#!/bin/sh\necho \"$*\" >> \"$READS\"\nexit 6\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	r := newRepo(t)
+	r.write("docs/archive/past/README.md", strings.ReplaceAll(r.read("docs/streams/alpha/README.md"), "alpha", "past"))
+	for _, n := range []string{"01", "02"} {
+		r.write("docs/archive/past/brief-"+n+"-old.md", strings.NewReplacer("gate: model", "gate: human", "customer: no", "customer: yes").Replace(
+			brief(n, "depends: []\ngate-why: a customer sees it\ndesign: DR-a-way-to-store\ndecision-issue: "+strings.TrimPrefix(n, "0")+"\n")))
+	}
+	r.write("docs/streams/decisions/DR-a-way-to-store.md", "---\nid: DR-a-way-to-store\ndecided-by: \"human:ada\"\nruling: \"https://github.com/acme/app/issues/5#issuecomment-77\"\n---\n")
+	r.commit(worker, "an archive")
+	jobRoster(t)
+	cmd := exec.Command(filepath.Join(bin, "statusgen"), "--root", r.dir, "--corroborate", "--ruling-record", "docs/streams/decisions/DR-a-way-to-store.md", "--ruling-brief", "past/01")
+	cmd.Env = append(os.Environ(), "READS="+asked)
+	out, err := cmd.CombinedOutput()
+	got, _ := os.ReadFile(asked)
+	if err == nil || !strings.Contains(string(out), "could not be read") {
+		t.Errorf("nothing was read, and yet: %v\n%s", err, out)
+	}
+	if want := regexp.MustCompile(`(?m)^comments .*--issue acme/app#1 .*--issue acme/app#5\b`); !want.Match(got) || strings.Contains(string(got), "app#2") {
+		t.Errorf("asked\n%s\nand said\n%s", got, out)
 	}
 }
 

@@ -3,6 +3,7 @@ package tree
 import (
 	"cmp"
 	"iter"
+	"maps"
 	"slices"
 
 	"github.com/medici-finance/assay/statusgen/fact"
@@ -79,6 +80,33 @@ func (t *Tree) Rows() iter.Seq[*Brief] {
 				if (b.InTable || b.Placeholder) && !yield(b) {
 					return
 				}
+			}
+		}
+	}
+}
+
+// All is every brief that was read, each once: the board, the archive, and finished placeholders, which
+// neither of them lists. The gate judges all of these, so what it needs is looked for in all of them.
+func (t *Tree) All() iter.Seq[*Brief] {
+	return func(yield func(*Brief) bool) {
+		seen := map[*Brief]bool{nil: true}
+		next := func(b *Brief) bool {
+			if seen[b] {
+				return true
+			}
+			seen[b] = true
+			return yield(b)
+		}
+		for _, s := range slices.Concat(t.Streams, t.Archived) {
+			for _, b := range s.Briefs {
+				if !next(b) {
+					return
+				}
+			}
+		}
+		for _, id := range slices.Sorted(maps.Keys(t.ByID)) {
+			if !next(t.ByID[id]) {
+				return
 			}
 		}
 	}

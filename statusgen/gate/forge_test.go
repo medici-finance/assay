@@ -398,3 +398,61 @@ func TestWhoRewroteACheckIsReadForItsBriefAlone(t *testing.T) {
 		})
 	}
 }
+
+// What a change does to a brief in the archive is judged like any other change, so what was said about it
+// is read as well. A brief that the change leaves alone is not asked about.
+func TestAChangeOfAnArchivedBriefIsRead(t *testing.T) {
+	away := map[string]func(*tree.Tree){
+		"archive": func(t *tree.Tree) { t.Streams, t.Archived = nil, t.Streams },
+		"done":    func(t *tree.Tree) { t.Streams[0].Briefs = nil }, // only ByID holds it
+	}
+	for name, c := range map[string]struct {
+		says []fact.Actor
+		down string
+		code string // "": the change is clean
+	}{
+		"approved":                       {says: []fact.Actor{reviewer}},
+		"not approved":                   {code: "needs-second"},
+		"approved by who wrote it":       {says: []fact.Actor{builder}, code: "own-approval"},
+		"the comments cannot be read":    {says: []fact.Actor{reviewer}, down: "comments", code: "forge-unread"},
+		"who made it is not known":       {says: []fact.Actor{reviewer}, down: "commit", code: "runner-unread"},
+		"approved, and a person says no": {says: []fact.Actor{reviewer, ada}, code: "approval-refused"},
+	} {
+		for where, put := range away {
+			w := newWorld()
+			b, still := w.brief("1", nil), w.brief("2", nil)
+			merge, other := w.deliver(b, builder), w.deliver(still, builder)
+			w = w.branch()
+			b = w.ByID["x/1"]
+			for _, side := range []*tree.Tree{w.Tree, w.Base} {
+				for _, b := range side.ByID {
+					b.Archived = true
+				}
+			}
+			old := b.Checks[0].Hash()
+			b.Checks[0].Run = "go test ./app"
+			w.push(builder, b.Path)
+			w.add(b, fact.Event{Kind: fact.KCheckChange, By: builder, Change: &fact.CheckChange{Check: "1", Old: old, New: b.Checks[0].Hash(), Why: "it moved"}}, builder)
+			put(w.Tree)
+			put(w.Base)
+			r := newRecorded()
+			r.merged(merge, "")
+			r.merged(other, "")
+			for i, by := range c.says {
+				r.add(strconv.Itoa(merge.PR), 70+i, by, w, map[bool]string{true: "hold x/1", false: "approve x/1 check-change " + ChecksDigest(b.Checks)}[by == ada])
+			}
+			r.down = c.down
+			t.Run(name+", in "+where, func(t *testing.T) {
+				w.ask(r)
+				if c.code == "" {
+					clean(t, w)
+				} else {
+					stopped(t, w, c.code)
+				}
+				if n := forge.NeedOf(w.Tree, New(w.Tree).Hinges); slices.Contains(n.Merges, other.PR) || !slices.Contains(n.Merges, merge.PR) {
+					t.Errorf("asks about the pull requests %v, want %d and not %d", n.Merges, merge.PR, other.PR)
+				}
+			})
+		}
+	}
+}
