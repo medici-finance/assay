@@ -293,6 +293,15 @@ func (b *Brief) take(r row) {
 	b.Title, b.Wave, b.Effort = r.title, r.wave, r.effort
 }
 
+// Shown is the status that people read. `blocked-by: env` shows as blocked while the work is open, and
+// the records keep the state that the brief returns to when the key goes.
+func (b *Brief) Shown() fact.Status {
+	if b.BlockedBy == "env" && (b.State.Status == fact.Todo || b.State.Status == fact.InProgress) {
+		return fact.Blocked
+	}
+	return b.State.Status
+}
+
 var errTable = errors.New("brief table")
 
 // BoardBegin and BoardEnd go around the brief table that statusgen writes.

@@ -33,6 +33,14 @@ Rules that fall out:
   instrument invariant applied to the board itself.
 - **Demotion is automatic, promotion is witnessed.** A PR re-opened after a revert, a red
   witness, a dismissed approval: the cell falls back to the highest state still witnessed.
+- **A part is not the whole.** A merged PR that says `(partial)` in its title, or that the
+  brief lists under `delivery:` with `covers: partial`, is recorded as a delivery and never makes
+  the brief `implemented`. The merge that finishes the work does, once every part
+  listed has landed before it and still stands. Where that cannot be told, the answer is
+  could-not-check, and the brief stays where it is.
+- **The environment is shown, not recorded.** A brief with `blocked-by: env` shows as `blocked`
+  instead of `todo` or `in-progress`. Its record keeps the state it had, so taking the key off
+  is enough to show that state again. A delivery still moves it to `implemented`.
 - **The trailer is the only PR→brief edge.** No title parsing, no branch-name heuristics.
   A merged PR with no trailer is a lint finding (NOTICE during backfill, PROBLEM after),
   never a guess.

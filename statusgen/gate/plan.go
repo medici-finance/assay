@@ -65,7 +65,9 @@ func (g *Gate) reconcile(b *tree.Brief, by fact.Actor) (out []fact.Event, skips 
 	}
 	if s.state.Status != fact.Blocked && s.state.Status.Rank() < fact.Implemented.Rank() && g.subject(&now).arrived() {
 		// The delivery is a fact whether or not the brief may advance on it.
-		if v := g.judge(&now, fact.Implemented); v.Result == fact.Pass {
+		if why := g.subject(&now).noneStands(); why != nil {
+			skips = append(skips, Skip{b.ID, fact.Implemented, verdict(why)})
+		} else if v := g.judge(&now, fact.Implemented); v.Result == fact.Pass {
 			now.Events = append(now.Events, g.moved(b, s.state.Status, fact.Implemented, by, "delivered"))
 		} else {
 			skips = append(skips, Skip{b.ID, fact.Implemented, v})
@@ -76,12 +78,37 @@ func (g *Gate) reconcile(b *tree.Brief, by fact.Actor) (out []fact.Event, skips 
 
 // arrived: something was delivered, and not before the brief was reopened. A state recorded since
 // was given with the delivery in view.
-func (s *subject) arrived() bool {
+func (s *subject) arrived() bool { return len(s.arrivals()) > 0 }
+
+func (s *subject) arrivals() (out []merge) {
 	ms, _ := s.deliveries()
 	e := s.state.Since
-	return slices.ContainsFunc(ms, func(m merge) bool {
-		return s.finishes(m) == fact.Pass && (s.native() || !s.onlyTitled(m)) && (e == nil || e.Basis != fact.Recorded || m.at.After(e.At))
-	})
+	for _, m := range ms {
+		if s.finishes(m) == fact.Pass && (s.native() || !s.onlyTitled(m)) && (e == nil || e.Basis != fact.Recorded || m.at.After(e.At)) {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// noneStands: none of what was delivered still stands on the default branch, or nobody can tell. A
+// merge in another repository counts as standing, because its history is not here.
+func (s *subject) noneStands() (why []Reason) {
+	for _, m := range s.arrivals() {
+		if m.commit == nil {
+			return nil
+		}
+		since, err := s.t.SinceLanding(s.b, m.commit)
+		switch {
+		case err != nil:
+			why = unknown("delivery-unknown", "operator", "whether "+s.nameOf(m)+" still stands is not known: "+err.Error())
+		case since.Undone == "":
+			return nil
+		case why == nil:
+			why = fail("receipt-stale", "worker", s.nameOf(m)+" was taken back, and nothing that landed since holds the work")
+		}
+	}
+	return why
 }
 
 // finishes: the merge holds work, the brief never called it a part, and nobody took the brief out
