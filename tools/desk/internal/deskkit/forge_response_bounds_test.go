@@ -73,7 +73,7 @@ func (f *nativeFixtureTransport) RoundTrip(r *http.Request) (*http.Response, err
 	}
 	// Split there: no single Read crosses the boundary, so buffering inside the
 	// decompressor cannot count as reading past it.
-	var reader io.Reader = io.MultiReader(bytes.NewReader(payload[:f.maxRead]), bytes.NewReader(payload[f.maxRead:]))
+	reader := io.MultiReader(bytes.NewReader(payload[:f.maxRead]), bytes.NewReader(payload[f.maxRead:]))
 	if f.fault != nil {
 		reader = io.MultiReader(reader, nativeReadError{f.fault})
 	}
