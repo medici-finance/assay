@@ -60,9 +60,11 @@ var userDelay = 5 * time.Second
 // because this process was killed, leash ends its own process group: the script and what it
 // started there, whatever su put between the two. A script that ended by itself ends the watch.
 // Descriptor 4 stays open in all programs of the script, so that this process sees their end.
+// There is no terminal, so git is told not to ask on one: it then names the missing login itself.
+// That is set here because su -l drops most of the environment it is given.
 // It ends with reported only after a script that ended with 0: the su of macOS answers 0 also when
 // a signal ended its shell, so 0 says nothing.
-const leash = `exec 5<&3 3<&- </dev/null; (trap "" TERM; read -r x <&5; kill -TERM 0; sleep 2; kill -KILL 0) & w=$!; ` +
+const leash = `exec 5<&3 3<&- </dev/null; export GIT_TERMINAL_PROMPT=0; (trap "" TERM; read -r x <&5; kill -TERM 0; sleep 2; kill -KILL 0) & w=$!; ` +
 	`sh -c "$1" 5<&-; r=$?; exec 2>/dev/null; kill -KILL $w; case $r in 0) r=100;; 100) r=1;; esac; exit $r`
 
 const reported = 100

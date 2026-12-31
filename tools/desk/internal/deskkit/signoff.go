@@ -2,7 +2,6 @@ package deskkit
 
 import (
 	"os"
-	"regexp"
 	"strings"
 )
 
@@ -90,14 +89,14 @@ type SignOff struct {
 
 var (
 	// signOffKeyRe matches the sign-off key and captures the rest of its line.
-	signOffKeyRe = regexp.MustCompile(`(?i)^\s*\*\*Sign-?off:?\*\*\s*(.*)$`)
+	signOffKeyRe = lazyRegexp(`(?i)^\s*\*\*Sign-?off:?\*\*\s*(.*)$`)
 	// boldKeyRe matches any bold key line, which ENDS a sign-off block. Without
 	// this a following "**Amends.** ..." paragraph would be swallowed into the
 	// block and any URL it quotes would be read as the authorization.
-	boldKeyRe = regexp.MustCompile(`^\s*\*\*[^*]+\*\*`)
+	boldKeyRe = lazyRegexp(`^\s*\*\*[^*]+\*\*`)
 	// signOffURLRe finds artifact URLs. Trailing punctuation is excluded so a
 	// URL ending a sentence does not capture the full stop.
-	signOffURLRe = regexp.MustCompile(`https://[^\s)\]>,"']+`)
+	signOffURLRe = lazyRegexp(`https://[^\s)\]>,"']+`)
 )
 
 // ReadSignOff answers what the rulings register at path claims about one ruling.

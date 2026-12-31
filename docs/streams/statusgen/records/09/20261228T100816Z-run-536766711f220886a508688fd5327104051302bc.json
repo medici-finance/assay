@@ -1,0 +1,53 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "statusgen/09",
+  "at": "2026-12-28T10:08:16Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "09b206ccb8ddbac2892b5cd3043d7b43f63c662d",
+  "basis": "recorded",
+  "run": {
+    "tree": "268bbf35f8f4e1e92be902a2b3f05514f7422568",
+    "checks": [
+      {
+        "id": "1",
+        "hash": "02bfea7e001cb1d89514fa371eea5eef2edd30c0",
+        "result": "fail",
+        "exit": 1,
+        "output": "sha256:15385a5c1731293615da65a889bfc9dc0139689f5a3dc47749779ec6a5b89129",
+        "sandbox": "none",
+        "base": "pass"
+      },
+      {
+        "id": "2",
+        "hash": "aeae4f5853c91773cac436c8d299a32aad66165a",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:b9634d9a4bbb8d6024dd496501a55657f4f079f04219e38e2c26b305cf17d78c",
+        "sandbox": "none",
+        "base": "pass"
+      },
+      {
+        "id": "4",
+        "hash": "b7a959578e056e828708b6f059a93684f9a70dac",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:7ab853186792c2c65bcdd0a0d68e3993ce1a1c360a0915212419334f2ee1e69d",
+        "sandbox": "none",
+        "base": "held"
+      }
+    ],
+    "started": "2026-12-28T10:02:02Z",
+    "verdict": "fail",
+    "base_commit": "5de7ff3939163e619ffba6c124d8aadf3e3c6670",
+    "tool": "statusgen v1.0.110",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}

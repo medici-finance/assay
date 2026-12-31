@@ -191,14 +191,33 @@ func dedupeQueries(tokens []string) []string {
 // keeps closed issues from filling that page. An empty result from every search is a definite
 // "no hits" (nil, nil), which the backend distinguishes from an unanswerable search (an error).
 func dedupeSearch(fg deskkit.Forge, fr deskkit.ForgeRepo, title string) ([]candidate, error) {
+	reads := deskkit.NewReadAhead(fg)
+	defer reads.Stop()
+	return startDedupe(reads, fr, title)()
+}
+
+// startDedupe asks for dedupeSearch's searches together and returns the getter of its answer. The
+// answers are taken in dedupeQueries' order, so the hits, and the search whose failure is
+// reported, are the same as when each search waited for the one before it.
+func startDedupe(reads *deskkit.ReadAhead, fr deskkit.ForgeRepo, title string) func() ([]candidate, error) {
 	qtokens := tokenize(title)
 	if len(qtokens) == 0 {
-		return nil, errNoScorableTokens
+		return func() ([]candidate, error) { return nil, errNoScorableTokens }
 	}
+	var searches []func() ([]deskkit.IssueSearchResult, error)
+	for _, q := range dedupeQueries(qtokens) {
+		searches = append(searches, deskkit.Ahead(reads, func() ([]deskkit.IssueSearchResult, error) {
+			return reads.Forge().SearchIssues(fr, deskkit.SearchIssuesInput{Query: q, OpenOnly: true})
+		}))
+	}
+	return func() ([]candidate, error) { return scoreHits(qtokens, searches) }
+}
+
+func scoreHits(qtokens []string, searches []func() ([]deskkit.IssueSearchResult, error)) ([]candidate, error) {
 	var hits []deskkit.IssueSearchResult
 	seen := map[int]bool{}
-	for _, q := range dedupeQueries(qtokens) {
-		got, err := fg.SearchIssues(fr, deskkit.SearchIssuesInput{Query: q, OpenOnly: true})
+	for _, search := range searches {
+		got, err := search()
 		if err != nil {
 			return nil, err
 		}

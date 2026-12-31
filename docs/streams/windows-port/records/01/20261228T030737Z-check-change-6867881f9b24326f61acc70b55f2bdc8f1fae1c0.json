@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "windows-port/01",
+  "at": "2026-12-28T03:07:37.270163Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "6",
+    "old": "0b8530f517670d690a5c99b2a0eaca20f1ff461c",
+    "new": "cb8b92586b2c2a51505de1ead3effd49a6ef27b2",
+    "why": "The check wants the output of `file` to show a Windows program, and now it is asked for. The tool could already be built for Windows before this brief; new is that the release does it. So the loop of the release is asked for too, and the text says which delivery a new run has to name."
+  }
+}

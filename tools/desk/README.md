@@ -568,11 +568,13 @@ deskperf report --tool deskpr --days 2 --top 5
 deskperf boot --role worker-desk --json
 ```
 
-**What is recorded** — and nothing else, enforced by the record's type: the schema tag, a
+**What is recorded** while no profile is selected (the default) — and nothing else, enforced
+by the record's type: the schema tag, a
 second-resolution UTC timestamp, the tool (canonical key, else `other`), the verb (the verb's
 own registered subcommand, else `other`; boot steps as `step:<name>`), the role (`$DESK_LOOP`
 canonical name, else `none`), the exit code and its fixed result word, the build stamp (hex,
-else `unpinned`), and a random per-install id. A `perf-v2` invocation record adds: the
+else `unpinned`), a random per-install id and, from a release build only (`perf-v5`), the
+release tag it was stamped with. A `perf-v2` invocation record adds: the
 measurement `boundary` (`process-init`: wall and CPU both start at a mark taken as the
 shared recorder initialises, so `main`'s configuration and activation checks are inside),
 wall ms and — only when `cpu` is `measured` — process CPU ms over that same interval, the
@@ -593,10 +595,19 @@ HTTP client is outside both seams and is not counted: `deskboot`'s boot-step chi
 `desktoken`'s token mint, `deskpost`'s posts, and the repository-visibility read when no
 client is injected. A `0` from those means "not counted", not "none made".
 
-**What is never recorded:** argv, flags or their values, repo, PR or issue numbers, branch,
-path, title, body, error text, session tag, any environment value, hostname, user name, or
-any token. Every string field passes through a mapper whose return is one of its OWN
-constants — an unknown input becomes `other` / `none`, never the input.
+**What is never recorded** while no profile is selected: argv, flags or their values, repo, PR
+or issue numbers, branch, path, title, body, error text, session tag, any environment value,
+hostname, user name, or any token. The tool, verb, role and result each pass through a mapper
+whose return is one of its OWN constants — an unknown input becomes `other` / `none`, never
+the input.
+
+**What the workflow profile adds:** with `ASSAY_TELEMETRY=1` and also
+`ASSAY_PERF_PROFILE=workflow` (or `--perf-profile workflow`), a record may carry the
+repository, the brief id or issue number, the forge's host name (such as `github.com`),
+session, agent and parent ids, and the assigned role. Such a file identifies the work
+and is not anonymous. The `tool` profile adds none of these. Both settings are off by default,
+and the files stay on the local machine either way. Details:
+[Local perf-v3 profiles](../../docs/telemetry.md#local-perf-v3-profiles--19-october-2026).
 
 **Where it lives:** `<state dir>/perf/<YYYY-MM-DD>.jsonl` (state dir: `~/.config/assay`), files
 0600 in a 0700 directory, plus `perf/install-id`. With the switch off, nothing is created —
@@ -699,6 +710,11 @@ At runtime the tools read/write, under `~/.config/assay/`:
   `perf/<YYYY-MM-DD>.jsonl` day files kept 7 UTC days and pruned on write, plus
   `perf/install-id`. Separate from the audit ledger by design — see
   [Local performance history](#local-performance-history--deskperf).
+- `forge-reads/` — one empty lock file for each forge request the host's `deskflip`,
+  `deskpr`, `deskfile`, `deskclose` and `deskreply` commands may have in flight together
+  (8, half of `ASSAY_TOKEN_CONCURRENCY_TRIP`). A command that finds none free reads one
+  request at a time, and never waits for one. The locks end with their process, so the
+  files need no cleaning up.
 - `DISABLED` — kill switch. `touch ~/.config/assay/DISABLED` (or export
   `DESK_TOOLS_DISABLED=1`) halts the whole suite: every tool exits 3 after auditing
   `result=disabled`. Its first line is shown as the reason.
@@ -1130,6 +1146,13 @@ are scanned again. A flagged string that an earlier push cleared with
 create; each needs its own audited override. This breadth is deliberate: a value
 already on the destination is still in the history the PR publishes.
 
+For the same reason the outbound check, on a target that is not known-private, also reads
+the paths and lines that each commit of the branch adds, and not only the net diff. A line
+that one commit adds and a later one removes is refused, and the refusal names the commit.
+Another commit on top does not clear it: push a new branch without that commit. Commits
+merged in from the default branch are not read, and of a merge commit only what differs
+from all of its parents is.
+
 `--check-remote` is also the preflight for the public-repo write gate. Offline
 `--check` cannot read live visibility, so it reports that gate as not checked and
 names `--check-remote` as the mode that runs it. `--check-remote` runs the real gate
@@ -1369,10 +1392,13 @@ Boundaries mirror the push-transport gate's:
 
 ### The logged scan override (`--force-scan-override`)
 
-`deskpr create`, `deskpr update`, `deskpr edit` and `deskreply` accept
-`--force-scan-override "<why>"`, which proceeds past a **secret-scan refusal** and writes
+`deskpr create`, `deskpr update`, `deskpr edit`, `deskreply`, `deskdigest --post` and
+`deskdisposition set` accept `--force-scan-override "<why>"`, which proceeds past a **secret-scan refusal** and writes
 an audit row naming the tool, the verb, the surface digest, the stated reason and the
 identity that stated it. The reason is required and must be long enough to be one.
+`deskdigest --post` is narrower: its flag covers the personal-data and self-containment
+refusals only. The digest body is first scanned for credentials and ruling claims, and that
+scan has no override; the source text must be fixed.
 
 `git push` takes no flag of ours, so the `deskpushguard` pre-push hook takes the same
 audited override from its environment instead: `DESKPUSHGUARD_SCAN_OVERRIDE="<why>"`. A
@@ -4850,7 +4876,7 @@ should have been a comment on a class issue never gets minted.
 
 ```bash
 deskfile new    -R <owner/repo> --title <t> --body-file <f> [--label ...] [--raised-by <role>] [--force-new --reason <r>]
-deskfile attach -R <owner/repo> --to <N> --body-file <f>
+deskfile attach -R <owner/repo> --to <N> --body-file <f> [--kind issue|mr]
 deskfile check  -R <owner/repo> --title <t>
 ```
 
@@ -4861,7 +4887,9 @@ deskfile check  -R <owner/repo> --title <t>
 - **`attach`** posts the observation as a comment on issue `N` — a class issue or a duplicate
   target. **Never charged to the new-issue budget**: attaching is the motion the gate exists
   to force, so it must never be the path the budget refuses. A CLOSED target refuses (exit 5)
-  with reopen-or-new guidance; deskfile has no reopen verb (C-7).
+  with reopen-or-new guidance; deskfile has no reopen verb (C-7). One comment
+  passes on a closed change: the line `approve <brief> run <digest>` alone, with `--kind mr`,
+  with which a verifier confirms its own run on GitLab.
 - **`check`** is the dry run: same dedupe, same 0/5 exit, writes nothing. This is the verb
   skills embed in an authoring loop before composing a `new`.
 
@@ -5705,7 +5733,10 @@ and is named rather than performed:
 `TestReportOnlyNeverMutates` enumerates every argv the read paths construct and fails on any
 mutating gh verb, which is what makes this a property of the binary rather than a claim in a
 comment. The write path itself is `gh issue create` **or** `gh issue edit`, on the tool's own
-weekly issue and nothing else.
+weekly issue and nothing else. Because that path is `gh` and not the checking forge library,
+`--post` calls the common outbound check itself, over the title and the body, before it writes.
+`--force-scan-override "<why>"` proceeds past that check, but not past the credential and
+ruling-claim scan of the body that runs before it.
 
 ### Weekly lifecycle
 
@@ -9096,7 +9127,11 @@ complete current membership and every readable manifest byte, plus the stored
 payload checksum/revision. Reference enumeration and validation share the same
 membership traversal: `.git` is excluded, nested checkouts carrying a `.git` file
 or directory are excluded and diagnosed, and ignored/untracked paths are included.
-A hit still traverses the entire tree and reads/hashes every manifest. It saves
+That traversal (`internal/deskkit/activationwalk.go`) opens and lists every directory
+on every call and remembers nothing between calls. It lists several directories at once
+and looks a directory's `.git` up only where the listing shows an entry that could be one; any
+tree it cannot list completely is walked again by the plain serial form, whose errors
+are the ones reported. A hit still traverses the entire tree and reads/hashes every manifest. It saves
 YAML parsing, sorting and duplicate derivation only. HEAD, directory mtimes, TTLs
 and the previously read file list are insufficient evidence of membership.
 

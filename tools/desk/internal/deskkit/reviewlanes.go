@@ -45,7 +45,6 @@ package deskkit
 // so a reference describing a lane set this code does not select fails.
 
 import (
-	"regexp"
 	"strings"
 )
 
@@ -229,7 +228,7 @@ func EveryClaimCarriesAState(claims []BodyClaim) bool {
 // exact failure the fact-check lane exists to catch. Extraction QUALITY is a
 // review-gate judgement, not a contract — the contract is only that every
 // claim extracted carries exactly one state.
-var claimMarkerRe = regexp.MustCompile(`(?i)\b(fix(?:e[sd])?|fixing|add(?:e[sd])?|adding|remov(?:e[sd]|ing)|updat(?:e[sd]|ing)|chang(?:e[sd]|ing)|introduc(?:e[sd]|ing)|make[sd]?|now|no longer|ensur(?:e[sd])?|prevent(?:e[sd])?|allow(?:e[sd])?|enabl(?:e[sd])?|support(?:e[sd])?|handl(?:e[sd])?|resolv(?:e[sd])?|clos(?:e[sd])?|pass(?:e[sd])?|fail(?:e[sd]|ing)?|tests?|all tests|ci|build[s]?|lint|check[s]?|clean|green|regression|bug|work[s]?|correct(?:ly)?|properly|crash(?:e[sd])?|hang(?:s)?|leak(?:s|ed)?)\b`)
+var claimMarkerRe = lazyRegexp(`(?i)\b(fix(?:e[sd])?|fixing|add(?:e[sd])?|adding|remov(?:e[sd]|ing)|updat(?:e[sd]|ing)|chang(?:e[sd]|ing)|introduc(?:e[sd]|ing)|make[sd]?|now|no longer|ensur(?:e[sd])?|prevent(?:e[sd])?|allow(?:e[sd])?|enabl(?:e[sd])?|support(?:e[sd])?|handl(?:e[sd])?|resolv(?:e[sd])?|clos(?:e[sd])?|pass(?:e[sd])?|fail(?:e[sd]|ing)?|tests?|all tests|ci|build[s]?|lint|check[s]?|clean|green|regression|bug|work[s]?|correct(?:ly)?|properly|crash(?:e[sd])?|hang(?:s)?|leak(?:s|ed)?)\b`)
 
 // ExtractClaims is the starting sweep the fact-check lane is dispatched with:
 // it enumerates the CANDIDATE assertions in a pull-request body so the reviewer
