@@ -625,6 +625,7 @@ func buildHeader() Header {
 	h.StaleState, h.Stale, h.StaleDetail = staleState()
 	h.AuditFirstTS, h.AuditReset = auditAgeState()
 	h.StopFlags = deskkit.ActiveStopFlags()
+	h.CellFaults = cellFaults()
 	return h
 }
 
@@ -1125,6 +1126,9 @@ func printBanners(w io.Writer, h Header) {
 			}
 			fmt.Fprintf(w, "WARNING: %s flag active — %s: %s\n", tag, f.Name, f.Reason)
 		}
+	}
+	for _, line := range h.CellFaults {
+		fmt.Fprintln(w, line)
 	}
 }
 

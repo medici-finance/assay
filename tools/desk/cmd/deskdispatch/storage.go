@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"strconv"
 
 	"github.com/medici-finance/assay/tools/desk/internal/cellcache"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
@@ -19,15 +18,10 @@ func storageAdmission(dry bool, root string) error {
 	if err != nil {
 		return deskkit.Unverifiable("storage-deferred: invalid cache policy", err)
 	}
-	floor := uint64(0)
-	if p != nil {
-		floor = p.Floor
-	}
-	if value, set := os.LookupEnv("DESK_MIN_FREE_BYTES"); set {
-		floor, err = strconv.ParseUint(value, 10, 64)
-		if err != nil {
-			return deskkit.Unverifiable("storage-deferred: DESK_MIN_FREE_BYTES must be a nonnegative byte count", err)
-		}
+	value, set := os.LookupEnv("DESK_MIN_FREE_BYTES")
+	floor, err := cellcache.MinFree(p, value, set)
+	if err != nil {
+		return deskkit.Unverifiable("storage-deferred: DESK_MIN_FREE_BYTES must be a nonnegative byte count", err)
 	}
 	if p == nil {
 		return storageVolumes(root, floor, dry, availableDiskBytes)

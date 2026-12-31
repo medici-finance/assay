@@ -31,6 +31,7 @@ import (
 type checker struct {
 	ok        bool
 	unchecked int
+	faults    int
 }
 
 func (k *checker) chk(cond bool, format string, args ...any) {
@@ -51,6 +52,13 @@ func (k *checker) warn(format string, args ...any) {
 func (k *checker) cnc(format string, args ...any) {
 	fmt.Printf("  ?     could-not-check: %s\n", fmt.Sprintf(format, args...))
 	k.unchecked++
+}
+
+// fault is a storage limit that is crossed. It is not a MISS: `up --automate` reads the exit,
+// and a full scratch root must not stop every scheduled run. The summary never reads clean.
+func (k *checker) fault(format string, args ...any) {
+	fmt.Printf("  FAULT %s\n", fmt.Sprintf(format, args...))
+	k.faults++
 }
 
 func cmdCheck(cell, cfgArg string) {
@@ -390,13 +398,18 @@ func cmdCheck(cell, cfgArg string) {
 		k.na("deskd — not required on this %s cell with DESKD=0 (set DESKD=1 in cell.env to require one)", c.Kind)
 	}
 
+	c.checkStorage(k)
 	k.summary()
 }
 
-// summary closes a check: exit 1 when any row missed. A run whose only open rows are
-// could-not-check keeps exit 0 (up's precheck reads the exit) but never says "all preconditions
+// summary closes a check: exit 1 when any row missed. A run whose only open rows are storage
+// faults or could-not-check keeps exit 0 (up's precheck reads the exit) but never says "all preconditions
 // met": what was not checked is not clean.
 func (k *checker) summary() {
+	if k.ok && k.faults > 0 {
+		fmt.Printf("[check] every launch precondition that could be checked is met; %d FAULT row(s), %d could-not-check row(s) — not clean\n", k.faults, k.unchecked)
+		return
+	}
 	if k.ok && k.unchecked > 0 {
 		fmt.Printf("[check] every checked precondition met; %d could-not-check row(s) (?) — not clean until each is checked\n", k.unchecked)
 		return
