@@ -409,3 +409,27 @@ func TestLoopCarriesAcceptanceClauses(t *testing.T) {
 		}
 	}
 }
+
+// Both producers of the verifier prompt state that a recorded grade is not regraded in
+// prose, for a stream that keeps records and for one that does not.
+//
+// regression: #9230
+func TestWitnessGradeBinds(t *testing.T) {
+	const rule = "A witness fail stays fail, with the suspected cause as context. A suspected bad check definition is reported as a Verify-row amendment request to the driver."
+	var clauses []string
+	for _, clause := range kitPromptClauses(t) {
+		if strings.Contains(clause, rule) {
+			clauses = append(clauses, clause)
+		}
+	}
+	if len(clauses) != 1 {
+		t.Fatalf("%s: %d clauses quote the witness rule, want exactly 1", kitRel, len(clauses))
+	}
+	for _, records := range []string{"", "yes"} {
+		it := loopengine.Item{Payload: map[string]string{recordsKey: records}}
+		prompt := strings.Join(strings.Fields(renderDispatchPrompt(it, loopengine.TierLocal)), " ")
+		if !strings.Contains(prompt, clauses[0]) {
+			t.Errorf("keeps records %q: the loop prompt does not carry the full witness clause", records)
+		}
+	}
+}
