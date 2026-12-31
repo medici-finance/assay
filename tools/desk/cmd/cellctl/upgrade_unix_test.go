@@ -1497,6 +1497,9 @@ func TestUpgradeBringsTheJobFileUp(t *testing.T) {
 			if exists(filepath.Join(w.dir, "cells/acme/upgrade/jobs")) {
 				t.Error("what the releases wrote is left behind")
 			}
+			if err := w.types("", false); err != nil || !strings.Contains(w.said, "nothing to upgrade") || strings.Contains(w.said, sentence) != slices.Contains(c.said, sentence) {
+				t.Errorf("typed again: %v\n%s", err, w.said)
+			}
 		})
 	}
 	t.Run("the tools are new already", func(t *testing.T) { // another cell of this machine had its upgrade
