@@ -3608,7 +3608,8 @@ refusals put out of reach, and changes nothing at all.
 
 A file that is in no commit exists only in its worktree. Every arm that deletes a worktree
 (plain `prune`, `--reap-dead-sessions`, `remove`, `role-clean`) runs one check for such files
-after the cheaper gates, and again just before the delete:
+after the cheaper gates, and again just before the delete. `role-clean` runs it once: it judges
+and deletes in one step.
 
 - **Any untracked file**, uncommitted change or nested Git repository keeps the tree. That
   includes a repository started in a directory that has tracked files, which git itself lists

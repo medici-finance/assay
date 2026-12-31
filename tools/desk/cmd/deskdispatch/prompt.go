@@ -279,7 +279,7 @@ var staleTargetRe = regexp.MustCompile(`(?m)never clobbered\): ([^\r\n]+)`)
 // refusal, so the operator pastes it instead of reconstructing a path (#2746). It is a
 // placeholder only when deskwt's message carried no absolute path to quote — never a guess.
 // `deskwt remove` itself refuses a directory that is not a registered worktree, or one with
-// tracked changes or unpushed commits; that refusal is the safety, so the command is the
+// tracked changes, unpushed commits, or an untracked or ignored file nothing rebuilds; that refusal is the safety, so the command is the
 // right first move either way and its refusal says what to inspect next.
 func reclaimCommand(deskwtSaid string) string {
 	if m := staleTargetRe.FindStringSubmatch(deskwtSaid); m != nil && homeIsAbsolute(m[1]) {
