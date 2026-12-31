@@ -1,7 +1,6 @@
 package main
 
 import (
-	"os"
 	"testing"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
@@ -20,7 +19,6 @@ func TestRebaselineBodyInFolder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer os.Remove(body)
 	if err := deskkit.CheckClaimScratchFile("--body-file", body); err != nil {
 		t.Errorf("deskpr would refuse the body file this tool wrote: %v", err)
 	}
