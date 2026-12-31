@@ -240,16 +240,18 @@ func outboundPublicLayers(repo string) bool { return SelfContainApplies(repo) }
 //
 // The house callout (outboundcallout.go) is consulted LAST, and only when the compiled layer
 // returned nil: it can add a refusal, and no answer of its can clear one raised here.
-func OutboundCheck(w OutboundWrite) error {
-	if err := outboundCompiledCheck(&w); err != nil {
+func OutboundCheck(w OutboundWrite) error { return outboundCheck(w, reportNow) }
+
+func outboundCheck(w OutboundWrite, report outboundReport) error {
+	if err := outboundCompiledCheck(&w, report); err != nil {
 		return err
 	}
-	return outboundHouseCheck(w)
+	return outboundHouseCheck(w, report)
 }
 
 // outboundCompiledCheck is every compiled layer, with the override policy. It normalises w
 // (tool, verb, visibility) in place so the house step sees the same write.
-func outboundCompiledCheck(wp *OutboundWrite) error {
+func outboundCompiledCheck(wp *OutboundWrite, report outboundReport) error {
 	w := *wp
 	defer func() { *wp = w }()
 	ctx := currentOutboundContext()
@@ -272,7 +274,9 @@ func outboundCompiledCheck(wp *OutboundWrite) error {
 		refusals = append(refusals, r...)
 		notices = append(notices, n...)
 	}
-	emitOutboundNotices(notices)
+	if err := report(func() error { emitOutboundNotices(notices); return nil }); err != nil {
+		return err
+	}
 	if len(refusals) == 0 {
 		return nil
 	}
@@ -291,7 +295,7 @@ func outboundCompiledCheck(wp *OutboundWrite) error {
 		return RefusedFinding(outboundRefusal(w, refusals[0])+OverrideHint(ctx.OverrideForm), refusals[0].finding)
 	}
 	for _, r := range refusals {
-		if err := logOutboundOverride(w, r, ctx.OverrideReason); err != nil {
+		if err := report(func() error { return logOutboundOverride(w, r, ctx.OverrideReason) }); err != nil {
 			return err
 		}
 	}

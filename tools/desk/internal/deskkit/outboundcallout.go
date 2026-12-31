@@ -276,63 +276,66 @@ func buildOutboundCalloutRequest(w OutboundWrite) ([]byte, error) {
 
 // outboundHouseCheck is the house callout's consult step. OutboundCheck calls it ONLY after
 // the compiled layer has returned nil.
-func outboundHouseCheck(w OutboundWrite) error {
+func outboundHouseCheck(w OutboundWrite, report outboundReport) error {
 	s := ResolveOutboundCallout()
 	field := houseRefusalField(w)
 	digest := houseWriteDigest(w)
 
 	if s.Problem != "" {
 		return houseRefuse(w, field, digest, "broken", "the house callout configuration is malformed: "+s.Problem+
-			" Fix or unset it; this refusal is not overridable", calloutSaid{})
+			" Fix or unset it; this refusal is not overridable", calloutSaid{}, report)
 	}
 	if s.Path == "" {
 		if s.Required && RepoVisibility(w.Repo) != VisibilityPrivate {
 			return houseRefuse(w, field, digest, "required-absent", EnvOutboundCalloutRequired+"="+
 				outboundCalloutRequiredPublic+" but no house callout is configured ("+EnvOutboundCallout+
 				" is unset, or the roster that carried it failed validation) — a public or unknown-visibility "+
-				"write is refused rather than leaving with the compiled checks alone", calloutSaid{})
+				"write is refused rather than leaving with the compiled checks alone", calloutSaid{}, report)
 		}
 		return nil
 	}
 
 	payload, err := buildOutboundCalloutRequest(w)
 	if err != nil {
-		return houseRefuse(w, field, digest, "broken", "the callout request could not be encoded: "+err.Error(), calloutSaid{})
+		return houseRefuse(w, field, digest, "broken", "the callout request could not be encoded: "+err.Error(), calloutSaid{}, report)
 	}
 	res, err := Callout{Path: s.Path, Timeout: s.Timeout, Env: outboundCalloutEnv()}.Run(string(payload))
 	if err != nil {
 		// Callout.Run's error names the path and the exit status or timeout, never output.
 		return houseRefuse(w, field, digest, "broken", "the house callout did not answer: "+err.Error(),
-			calloutSaid{Answer: res.Stdout, Stderr: res.Stderr})
+			calloutSaid{Answer: res.Stdout, Stderr: res.Stderr}, report)
 	}
 	if res.Truncated {
 		// Not even the first line is printed back: output this large is not an answer.
 		return houseRefuse(w, field, digest, "broken", fmt.Sprintf("the house callout printed more than %d bytes — "+
 			"output that does not fit one answer line is not an answer", maxCalloutOutput),
-			calloutSaid{Stderr: res.Stderr})
+			calloutSaid{Stderr: res.Stderr}, report)
 	}
 	said := calloutSaid{Answer: res.Stdout, Stderr: res.Stderr}
 	verdict, rest := calloutVerdict(res.Stdout)
 	switch verdict {
 	case "":
 		return houseRefuse(w, field, digest, "broken", "the house callout printed nothing — it must print "+
-			"`allow` or `block <reason>`", said)
+			"`allow` or `block <reason>`", said, report)
 	case "allow":
 		// An allow can still come with a diagnostic — a tool its matcher could not find, say.
 		// Its owner sees it on stderr (the same one line a refusal prints); nothing is logged.
 		if diag := clipForTerminal(res.Stderr, maxCalloutReasonRunes); diag != "" {
-			fmt.Fprintf(outboundWriter(), "house callout stderr: %s\n", diag)
+			return report(func() error {
+				fmt.Fprintf(outboundWriter(), "house callout stderr: %s\n", diag)
+				return nil
+			})
 		}
 		return nil
 	case "block":
 		said.Reason = rest
-		return houseRefuse(w, field, digest, "block", "", said)
+		return houseRefuse(w, field, digest, "block", "", said, report)
 	default:
 		// The answer is the callout's own words: it goes to stderr with the rest of them,
 		// never into this detail (which the verb returns and logs).
 		return houseRefuse(w, field, digest, "broken", "the house callout's answer is neither `allow` nor "+
 			"`block` (its first word must be exactly one of them, in lower case); what it printed went to "+
-			"stderr only", said)
+			"stderr only", said, report)
 	}
 }
 
@@ -361,31 +364,38 @@ type calloutSaid struct {
 // is OUR message (generic text, a path, a failure class — never the callout's words, which
 // TestHouseRefuseDetailNeverCarriesCalloutOutput enforces); said is the CALLOUT's words and
 // goes to stderr only.
-func houseRefuse(w OutboundWrite, field, digest, kind, detail string, said calloutSaid) error {
+func houseRefuse(w OutboundWrite, field, digest, kind, detail string, said calloutSaid, report outboundReport) error {
+	var lines []string // for the terminal, and for nothing else
 	if kind == "block" {
 		why := clipForTerminal(said.Reason, maxCalloutReasonRunes)
 		if why == "" {
 			why = "(the callout gave no reason)"
 		}
-		fmt.Fprintf(outboundWriter(), "refused: %s at %s — %s\n", RuleHouseCallout, field, why)
+		lines = append(lines, fmt.Sprintf("refused: %s at %s — %s", RuleHouseCallout, field, why))
 		detail = "blocked by the configured house callout; its reason was printed to stderr and is " +
 			"deliberately not logged or sent to the forge. Reword the write or change the callout's rules"
 	} else if ans := clipForTerminal(said.Answer, maxCalloutReasonRunes); ans != "" {
-		fmt.Fprintf(outboundWriter(), "house callout answered: %s\n", ans)
+		lines = append(lines, "house callout answered: "+ans)
 	}
 	if diag := clipForTerminal(said.Stderr, maxCalloutReasonRunes); diag != "" {
 		// The callout's own diagnostic helps its owner; it is stderr-only like a block reason.
-		fmt.Fprintf(outboundWriter(), "house callout stderr: %s\n", diag)
+		lines = append(lines, "house callout stderr: "+diag)
 	}
-	// The audit row: rule id, outcome class, kind, field NAME and the content digest.
-	_ = Log(Entry{
-		Tool:       w.Tool,
-		Verb:       "outbound_callout",
-		Result:     ResultRefused,
-		Detail:     StripControl(fmt.Sprintf("outbound callout: rule=%s outcome=%s kind=%s field=%s visibility=%s", RuleHouseCallout, kind, w.Kind, field, w.Visibility)),
-		Repo:       w.Repo,
-		BodyDigest: digest,
-		ArgsDigest: ArgsDigest(os.Args[1:]),
+	_ = report(func() error {
+		for _, l := range lines {
+			fmt.Fprintln(outboundWriter(), l)
+		}
+		// The audit row: rule id, outcome class, kind, field NAME and the content digest.
+		_ = Log(Entry{
+			Tool:       w.Tool,
+			Verb:       "outbound_callout",
+			Result:     ResultRefused,
+			Detail:     StripControl(fmt.Sprintf("outbound callout: rule=%s outcome=%s kind=%s field=%s visibility=%s", RuleHouseCallout, kind, w.Kind, field, w.Visibility)),
+			Repo:       w.Repo,
+			BodyDigest: digest,
+			ArgsDigest: ArgsDigest(os.Args[1:]),
+		})
+		return nil
 	})
 	return Refused(fmt.Sprintf("refused: %s at %s — %s (%s write to %s, visibility %s). "+
 		"%s is not overridable: %s does not apply.",
