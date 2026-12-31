@@ -417,6 +417,7 @@ func (l *runLanding) judge() error {
 	if err := l.ac.renewCredential(); err != nil {
 		return err
 	}
+	l.ac.options.judged = &judgement{} // of this set of runs, and of no earlier one
 	held, err := decisionGateDiffFn(l.root, l.target, nil, false, l.raw, l.board, l.ac.options)
 	if err != nil {
 		return err
@@ -437,12 +438,11 @@ func (l *runLanding) recheckBoard() {
 	})
 }
 
-// recheckGate has the write window ask for the decision-gate verdict again.
+// recheckGate has the write window ask whether the decision-gate verdict still rests on what it did.
 func (l *runLanding) recheckGate() {
 	l.ac.addRecheck(func() error {
-		again, err := decisionGateDiffFn(l.root, l.target, nil, false, l.raw, l.board, l.ac.options)
-		if err != nil || len(again) > 0 {
-			return changedSincePrep("the decision-gate verdict", err)
+		if err := decisionGateSameFn(l.root, l.target, nil, false, l.raw, l.board, l.ac.options); err != nil {
+			return changedSincePrep(gateBasis, err)
 		}
 		return nil
 	})
