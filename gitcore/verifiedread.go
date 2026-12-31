@@ -277,26 +277,16 @@ func (r *Repo) atMostAhead(base, tip string, limit int) error {
 				return fmt.Errorf("gitcore: %s has more than %d commits that %s does not have", tip, limit, base)
 			}
 		}
-		for next := slices.Clone(n.parents); len(next) > 0; {
-			id := next[len(next)-1]
-			next = next[:len(next)-1]
+		for _, id := range n.parents {
 			p := seen[id]
 			if p == nil {
 				if err := add(id, n.ofBase); err != nil {
 					return err
 				}
-				continue
-			}
-			if !n.ofBase || p.ofBase {
-				continue
-			}
-			p.ofBase = true
-			if !p.done {
+			} else if n.ofBase && !p.ofBase && !p.done {
+				p.ofBase = true
 				waiting--
-				continue
 			}
-			ahead--
-			next = append(next, p.parents...)
 		}
 	}
 	return nil

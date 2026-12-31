@@ -26,10 +26,10 @@
       "new": "r.atMostAhead(base, tip, limit.Commits); err != nil && base == tip {"
     },
     {
-      "name": "a commit of the base that was counted stays counted",
+      "name": "the base's side is not told from the tip's",
       "file": "verifiedread.go",
-      "old": "\t\t\tahead--\n",
-      "new": ""
+      "old": "} else if n.ofBase && !p.ofBase && !p.done {",
+      "new": "} else if n.ofBase && !p.ofBase && !p.done && id == \"\" {"
     },
     {
       "name": "a commit counts as the base's without being one",
