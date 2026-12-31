@@ -30,6 +30,9 @@ import (
 // first, back to where the last one ended: one request when little happened. Nothing kept is
 // given out before the forge has answered this run, with this run's credential, and unless the
 // kept changes agree in number with what the forge counts, open, merged and closed.
+//
+// A list is deleted once KeptAnswerMaxAge has passed since a run last used it. A run that the
+// forge refused did not use it, so the text goes too after access to the repository is lost.
 
 const (
 	changeHistorySchema = 1
@@ -44,6 +47,10 @@ const (
 	// changeHistoryRest is how long a repository whose changes do not add up, even read afresh,
 	// is left to the bounded read.
 	changeHistoryRest = 24 * time.Hour
+
+	// KeptAnswerMaxAge is how long an answer kept on this machine may stay unused. Private
+	// repositories' text is among them.
+	KeptAnswerMaxAge = 7 * 24 * time.Hour
 
 	ghChangeHistoryQuery = `query($owner:String!,$name:String!,$first:Int!,$after:String,$by:IssueOrder!){repository(owner:$owner,name:$name){pullRequests(first:$first,after:$after,orderBy:$by){pageInfo{hasNextPage endCursor} nodes{number state body updatedAt}} open:pullRequests(states:OPEN){totalCount} merged:pullRequests(states:MERGED){totalCount} closed:pullRequests(states:CLOSED){totalCount}}}`
 )
@@ -79,6 +86,7 @@ type changeHistory struct {
 // marked PastWindow, because a reader may look at them only when the window does not answer.
 // Otherwise, and when the list cannot be proven whole, it is RepresentedPRRefs.
 func RepresentedPRHistory(f Forge, repo ForgeRepo) (refs []PRRef, incomplete bool, err error) {
+	PruneChangeHistory(time.Now())
 	g := githubPlanningBatchForge(f)
 	if g == nil || !ValidRepoSlug(repo.Slug()) || g.onlyRepo != "" && !strings.EqualFold(repo.Slug(), g.onlyRepo) {
 		return RepresentedPRRefs(f, repo)
@@ -103,15 +111,37 @@ func RepresentedPRHistory(f Forge, repo ForgeRepo) (refs []PRRef, incomplete boo
 	case err != nil || saveErr != nil && !h.Whole:
 		return RepresentedPRRefs(f, repo)
 	}
+	now := time.Now()
+	_ = os.Chtimes(h.path, now, now) // used, also when nothing in it changed; if this fails it expires early
 	return h.refs(), false, nil
 }
 
-func loadChangeHistory(api string, repo ForgeRepo) *changeHistory {
+func changeHistoryDir() (string, error) {
 	dir, err := StateDir()
+	return filepath.Join(dir, "change-history"), err
+}
+
+// PruneChangeHistory deletes every kept list, and every file an interrupted write left, that was
+// not used for KeptAnswerMaxAge. Best effort: what cannot be deleted now is tried again by the
+// next run.
+func PruneChangeHistory(now time.Time) {
+	dir, err := changeHistoryDir()
+	if err != nil {
+		return
+	}
+	entries, _ := os.ReadDir(dir)
+	for _, e := range entries {
+		if info, err := e.Info(); err == nil && !e.IsDir() && now.Sub(info.ModTime()) > KeptAnswerMaxAge {
+			_ = os.Remove(filepath.Join(dir, e.Name()))
+		}
+	}
+}
+
+func loadChangeHistory(api string, repo ForgeRepo) *changeHistory {
+	dir, err := changeHistoryDir()
 	if err != nil {
 		return nil
 	}
-	dir = filepath.Join(dir, "change-history")
 	if os.MkdirAll(dir, 0o700) != nil {
 		return nil
 	}

@@ -373,3 +373,86 @@ func TestChangeHistoryFallsBack(t *testing.T) {
 		t.Errorf("a list of o/r was taken for o/s")
 	}
 }
+
+// A kept list is on this machine for seven days after the last run that the forge let use it. A
+// list in use stays, also when nothing in it changes; one whose repository can no longer be read
+// is not in use, however often it is asked for.
+func TestChangeHistoryExpires(t *testing.T) {
+	const day = 24 * time.Hour
+	h := newHistoryForge(t, 300)
+	h.check("first read")
+	dir := filepath.Join(dirOverride, "change-history")
+	files, err := filepath.Glob(filepath.Join(dir, "*"))
+	if err != nil || len(files) != 1 {
+		t.Fatalf("kept files %v, %v", files, err)
+	}
+	own := files[0]
+	age := func(path string, by time.Duration) {
+		t.Helper()
+		then := time.Now().Add(-by)
+		if err := os.Chtimes(path, then, then); err != nil {
+			t.Fatal(err)
+		}
+	}
+	there := func(path string) bool { _, err := os.Lstat(path); return err == nil }
+	put := func(name string, by time.Duration) string {
+		t.Helper()
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte("text of a pull request"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		age(path, by)
+		return path
+	}
+
+	oldList, oldTemp := put("o__gone.json.gz", 8*day), put(".tmp-1", 8*day)
+	newList, newTemp := put("o__other.json.gz", 6*day), put(".tmp-2", time.Minute)
+	age(own, 6*day)
+	h.check("six days later, nothing moved")
+	if h.history != 1 {
+		t.Errorf("a list in use was read again: %d requests", h.history)
+	}
+	if there(oldList) || there(oldTemp) {
+		t.Errorf("unused for eight days and still there: the list %v, the temp file %v", there(oldList), there(oldTemp))
+	}
+	if !there(newList) || !there(newTemp) {
+		t.Errorf("removed too early: the list %v, the temp file %v", !there(newList), !there(newTemp))
+	}
+	if info, err := os.Stat(own); err != nil || time.Since(info.ModTime()) > day {
+		t.Errorf("a run that used the list left it six days old: %v", err)
+	}
+
+	age(own, 6*day)
+	h.fault = func(int) int { return http.StatusNotFound }
+	if _, _, err := h.read(); err == nil {
+		t.Fatal("a repository that is not there was read")
+	}
+	if info, err := os.Stat(own); err != nil || time.Since(info.ModTime()) < 5*day {
+		t.Errorf("a run that the forge refused counts as use of the list: %v", err)
+	}
+	age(own, 8*day)
+	_, _, _ = h.read()
+	if kept := loadChangeHistory(h.srv.URL, pagedRepo); len(kept.Changes) != 0 {
+		t.Errorf("%d changes of a repository that cannot be read are still there", len(kept.Changes))
+	}
+
+	// The seven days pass for a list of this repository too, before it is used.
+	h.fault = nil
+	h.check("read again")
+	age(own, 8*day)
+	h.check("eight days later")
+	if h.history < 300/changeHistoryPage {
+		t.Errorf("a list unused for eight days was used: %d requests", h.history)
+	}
+
+	// Any backend's run clears them, and a missing folder is no error.
+	age(own, 8*day)
+	_, _, _ = RepresentedPRHistory(&GitLabForge{Token: "stub", BaseURL: h.srv.URL}, pagedRepo)
+	if there(own) {
+		t.Error("a run on GitLab left a list unused for eight days")
+	}
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
+	PruneChangeHistory(time.Now())
+}

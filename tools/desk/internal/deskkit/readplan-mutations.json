@@ -132,6 +132,18 @@
       "file": "internal/deskkit/commitfiles.go",
       "old": "\t\t\tc.File.Mode != gitModeRegular && c.File.Mode != gitModeExecutable {",
       "new": "\t\t\tc.File.Mode == 0 {"
+    },
+    {
+      "name": "a kept list is never deleted",
+      "file": "internal/deskkit/changehistory.go",
+      "old": "\tPruneChangeHistory(time.Now())\n",
+      "new": ""
+    },
+    {
+      "name": "a list in use is deleted when nothing in it changed",
+      "file": "internal/deskkit/changehistory.go",
+      "old": "\t_ = os.Chtimes(h.path, now, now)",
+      "new": "\t_ = now"
     }
   ]
 }

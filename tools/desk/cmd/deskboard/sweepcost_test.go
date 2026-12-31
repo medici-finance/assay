@@ -597,3 +597,41 @@ func TestCorruptCacheIsMiss(t *testing.T) {
 		}
 	}
 }
+
+// A sweep deletes what was not used for seven days: its own cache, and the planners' kept pull
+// request lists, which no planner may run again to clear.
+func TestActionsDeletesUnusedKeptAnswers(t *testing.T) {
+	ff := newEtagForge(t, 1)
+	dir, err := deskkit.StateDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	put := func(name string, days int) string {
+		t.Helper()
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("text"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		then := time.Now().AddDate(0, 0, -days)
+		if err := os.Chtimes(path, then, then); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	unused := []string{put("change-history/o__r.json.gz", 8), put("change-history/.tmp-1", 8), put("deskboard-cache/http/o__r/a.json", 8)}
+	used := []string{put("change-history/o__s.json.gz", 6), put("deskboard-cache/http/o__r/b.json", 6)}
+	ff.sweep(t)
+	for _, p := range unused {
+		if _, err := os.Stat(p); err == nil {
+			t.Errorf("%s is still there after eight days", p)
+		}
+	}
+	for _, p := range used {
+		if _, err := os.Stat(p); err != nil {
+			t.Errorf("%s is gone after six days", p)
+		}
+	}
+}
