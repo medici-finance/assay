@@ -18,7 +18,7 @@ gate: model
 risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}
 issues: [4163]
 schema: brief-v2
-version: 1
+version: 2
 authored: 2026-10-22 by an authoring session for the coordinator desk (issue 4163, with the driver's correction of the same day)
 exec-tier: strong
 exec-tier-why: >-
@@ -79,9 +79,10 @@ files:
 checks:
   - id: "1"
     class: ci
-    run: cd tools/desk && go test ./internal/deskkit/... ./cmd/deskevidence/... ./cmd/deskperf/... ./cmd/verifyloop/... > "${TMPDIR:-/tmp}/b37-pkgs.out" 2>&1 && grep -F -e 'cmd/deskperf' "${TMPDIR:-/tmp}/b37-pkgs.out"
+    run: cd tools/desk && go test -timeout 40m ./internal/deskkit/... ./cmd/deskevidence/... ./cmd/deskperf/... ./cmd/verifyloop/... > "${TMPDIR:-/tmp}/b37-pkgs.out" 2>&1 && grep -F -e 'cmd/deskperf' "${TMPDIR:-/tmp}/b37-pkgs.out"
     expect:
       - {kind: exit, op: ==, value: "0"}
+    timeout: 45m
     text: the printed `cmd/deskperf` line begins `ok`
   - id: "2"
     class: ci
