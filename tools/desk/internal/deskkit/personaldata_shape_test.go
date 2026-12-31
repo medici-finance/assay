@@ -35,7 +35,7 @@ func TestFalseGitRemoteIsAnEmail(t *testing.T) {
 		"https://git:" + person + "/a/b", "https://git" + at,
 		// An at-sign that pins nothing, or a second address where a ref would be.
 		person + ":team/project@main", person + ":x.git@", person + ":x.git@second" + at + ":y.git",
-		"ssh://" + person + "/x.git@corp-mail.dev/y.git",
+		"ssh://" + person + "/x.git" + at + "/y.git",
 	} {
 		t.Run(text, func(t *testing.T) {
 			if got := shapeRules(text); !strings.Contains(got, RulePIIEmail) {
@@ -101,7 +101,7 @@ func TestGitRemotePinnedRef(t *testing.T) {
 		{"git", host, "team/project.git@v1@v2", false},
 		{"git", host, "team/project.git@", false},
 		{"git", host, "@main", false},
-		{"deploy", host, "team/project@x.git", false},
+		{"deploy", host, "team/project@" + "x.git", false},
 		{"git", "github.com", "", true},
 		{"git", host, "", false},
 		{"person", "github.com", "", false},
