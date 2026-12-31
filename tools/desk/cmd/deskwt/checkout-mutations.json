@@ -1,0 +1,29 @@
+{
+  "test": "go test ./cmd/deskwt/ -count=1 -run 'TestAddShares|TestCheckoutEnv'",
+  "control": {
+    "name": "CONTROL — one process writes the whole checkout",
+    "file": "cmd/deskwt/checkout.go",
+    "old": "Env: checkoutEnv(dir), ",
+    "new": ""
+  },
+  "mutations": [
+    {
+      "name": "the operator's own number of workers is overruled",
+      "file": "cmd/deskwt/checkout.go",
+      "old": "err != nil || set != \"\" {",
+      "new": "err != nil || false && set != \"\" {"
+    },
+    {
+      "name": "a hook of the add inherits the setting",
+      "file": "cmd/deskwt/checkout.go",
+      "old": "!os.IsNotExist(err) {",
+      "new": "false && !os.IsNotExist(err) {"
+    },
+    {
+      "name": "a setting given in the environment is lost",
+      "file": "cmd/deskwt/checkout.go",
+      "old": "given, err = strconv.Atoi(v)",
+      "new": "_, err = strconv.Atoi(v)"
+    }
+  ]
+}

@@ -674,19 +674,19 @@ func runAdd(o addOpts) (err error) {
 	// Local-only verb: NO AllowWrite (deskkit/ratelimit.go "Verb classes"). Constructed
 	// argv only; no caller flag reaches git, and no --force exists.
 	if *detach {
-		if _, aerr := runGit(dir, "worktree", "add", "--detach", target, *base); aerr != nil {
+		if aerr := addCheckout(dir, "--detach", target, *base); aerr != nil {
 			return deskkit.Unverifiable("git worktree add --detach failed: could not check out "+*base+" at "+target, aerr)
 		}
 	} else if *upstream != "" {
 		// Checkout uses the immutable commit; tracking is configured separately.
 		// --no-track also overrides branch.autoSetupMerge from operator config.
-		if _, aerr := runGit(dir, "worktree", "add", "--no-track", "-b", br, target, *base); aerr != nil {
+		if aerr := addCheckout(dir, "--no-track", "-b", br, target, *base); aerr != nil {
 			return deskkit.Unverifiable("git worktree add failed at pinned commit "+*base, aerr)
 		}
 		if _, uerr := runGit(target, "branch", "--set-upstream-to", *upstream, br); uerr != nil {
 			return deskkit.Unverifiable("cannot set pinned worktree upstream", uerr)
 		}
-	} else if _, aerr := runGit(dir, "worktree", "add", "--track", "-b", br, target, *base); aerr != nil {
+	} else if aerr := addCheckout(dir, "--track", "-b", br, target, *base); aerr != nil {
 		// Name what was attempted. A failure here is the operator's work item, and a message
 		// that says only "it failed" sends them to raw git to find out what.
 		return deskkit.Unverifiable("git worktree add failed: could not create branch "+br+" at "+target+

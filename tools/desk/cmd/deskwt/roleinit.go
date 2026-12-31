@@ -404,10 +404,10 @@ func runRoleInit(f roleFlags) (err error) {
 	// attach the worktree to it; otherwise create a new branch tracking origin/main. Either
 	// way the worktree ends up on <branch>, which tracks origin/main.
 	if brOK, brErr := roleInitRepo.CommitVerifyQuiet("refs/heads/" + p.branch); brErr == nil && brOK {
-		if _, aerr := runGit(dir, "worktree", "add", p.target, p.branch); aerr != nil {
+		if aerr := addCheckout(dir, p.target, p.branch); aerr != nil {
 			return deskkit.Unverifiable("git worktree add (existing branch "+p.branch+") failed", aerr)
 		}
-	} else if _, aerr := runGit(dir, "worktree", "add", "--track", "-b", p.branch, p.target, "origin/main"); aerr != nil {
+	} else if aerr := addCheckout(dir, "--track", "-b", p.branch, p.target, "origin/main"); aerr != nil {
 		return deskkit.Unverifiable("git worktree add failed", aerr)
 	}
 

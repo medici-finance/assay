@@ -66,6 +66,11 @@ func runGitStdin(dir, stdin string, args ...string) (stdout, stderr string, err 
 	// The recording seam stays LOCAL — ToolCall.Start is execCommand — so the "no --force in
 	// any git argv" assertion still runs against the real constructed argv.
 	r := deskkit.Run(deskkit.ToolCall{Name: "git", Args: args, Dir: dir, Stdin: stdin, Start: execCommand})
+	return r.Stdout, r.Stderr, gitFailure(r, args)
+}
+
+// gitFailure is the error of a git run that failed, and nil for one that did not.
+func gitFailure(r deskkit.ToolRun, args []string) error {
 	if r.Failed() {
 		// The message reads `git <argv> failed — git said: <stderr>`, every stderr line joined
 		// onto one line (deskkit ToolRun.Said): git prints progress such as `Preparing worktree`
@@ -78,7 +83,7 @@ func runGitStdin(dir, stdin string, args ...string) (stdout, stderr string, err 
 		// control said no". Every caller that turns a git failure into a REFUSAL does so on
 		// its own reading of the repository state, above this line — see cmdAdd's branch
 		// guard — and that reading is untouched here.
-		return r.Stdout, r.Stderr, r.Fail(deskkit.ExitUnverifiable, "git %s", deskkit.RedactRemoteArgv(args))
+		return r.Fail(deskkit.ExitUnverifiable, "git %s", deskkit.RedactRemoteArgv(args))
 	}
-	return r.Stdout, r.Stderr, nil
+	return nil
 }
