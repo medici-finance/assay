@@ -84,10 +84,16 @@ func sessionLoop(t *testing.T, c *Cell, o *roundTripOwner) testLoop {
 	return adoptLoop(t, pid)
 }
 
-// unrelatedLoop is the same command line as the session's loop, started by no role session.
-func unrelatedLoop(t *testing.T, c *Cell) testLoop {
+// otherRole marks an unrelated loop where down goes on to settle roundTripRole's interactive
+// owner: Linux can read a shell's environment, and settling rightly leaves a role's record
+// unfinished while any process marked for that role still runs.
+const otherRole = "intake-desk"
+
+// unrelatedLoop is the same command line as the session's loop, started by no role session. It
+// carries the cell's marker for role: the marker alone never gets a process ended.
+func unrelatedLoop(t *testing.T, c *Cell, role string) testLoop {
 	t.Helper()
-	cmd, err := startDetachedLoop(append(fixtureProcessEnv(), c.cellMarker().Env(roundTripRole)...))
+	cmd, err := startDetachedLoop(append(fixtureProcessEnv(), c.cellMarker().Env(role)...))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +107,7 @@ func TestDownEndsSessionLoop(t *testing.T) {
 	t.Setenv("CELL_ROUNDTRIP_LOOP", "1")
 	owner := startRoundTripOwner(t, c, "interactive")
 	waitFor(t, c, owner, "up", childStarted(c))
-	loop, other := sessionLoop(t, c, owner), unrelatedLoop(t, c)
+	loop, other := sessionLoop(t, c, owner), unrelatedLoop(t, c, otherRole)
 	unsettled, err := c.downRoles(hangup(t, owner))
 	if err != nil || len(unsettled) > 0 {
 		t.Fatalf("down: %v %q", err, unsettled)
@@ -121,7 +127,7 @@ func TestDownEndsCadenceLoop(t *testing.T) {
 	c := roundTripCell(t)
 	t.Setenv("CELL_ROUNDTRIP_LOOP", "1")
 	owner := startRoundTripOwner(t, c, "cadence")
-	loop, other := sessionLoop(t, c, owner), unrelatedLoop(t, c)
+	loop, other := sessionLoop(t, c, owner), unrelatedLoop(t, c, roundTripRole)
 	unsettled, err := c.downRoles(func() bool { return false })
 	if err != nil || len(unsettled) > 0 {
 		t.Fatalf("down: %v %q", err, unsettled)
@@ -169,7 +175,7 @@ func TestRoleStopEndsSessionLoop(t *testing.T) {
 	t.Setenv("CELL_ROUNDTRIP_LOOP", "1")
 	owner := startRoundTripOwner(t, c, "interactive")
 	waitFor(t, c, owner, "up", childStarted(c))
-	loop, other := sessionLoop(t, c, owner), unrelatedLoop(t, c)
+	loop, other := sessionLoop(t, c, owner), unrelatedLoop(t, c, otherRole)
 
 	probes := c.liveLifecycleProbes()
 	start, _, err := probes.procs.Start(owner.cmd.Process.Pid)

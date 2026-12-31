@@ -606,7 +606,7 @@ func (p *reconcilePlan) printCommands(w io.Writer, c *Cell) {
 			continue
 		}
 		tops[m.TopPID] = true
-		fmt.Fprintf(w, "  kill -TERM %d    # top-level parent (%s) of marked pid %d role=%s — check it is still that process first\n", m.TopPID, m.TopCommand, m.PID, m.Role)
+		_, _ = fmt.Fprintf(w, "  kill -TERM %d    # top-level parent (%s) of marked pid %d role=%s — check it is still that process first\n", m.TopPID, m.TopCommand, m.PID, m.Role)
 	}
 	for _, e := range p.Entries {
 		if e.Class == reconcileOwned {
