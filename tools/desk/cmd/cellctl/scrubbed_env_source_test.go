@@ -16,6 +16,7 @@ var scrubbedShellKeys = map[string]string{
 	"TERM":              "passed through from the parent",
 	"LANG":              "passed through from the parent",
 	envAssayTelemetry:   "reduced to 0 or 1",
+	"CELL_GO_CACHE":     "an explicitly set parent budget can cross",
 	"MUHAR_LEASE_DIR":   "an explicitly set parent budget can cross",
 	"MUHAR_TOTAL_SLOTS": "an explicitly set parent budget can cross",
 }
@@ -31,10 +32,34 @@ func loadScrubbedDemo(t *testing.T, root, extra string) {
 		"\nCELL_REPO_SLUG=example-org/example-repo\n"+extra)
 }
 
-// composeDemo loads the cell as every verb does and composes its launch environment; refused is
-// true when cellctl refused instead, which hands the harness nothing.
+// plantedValue is what a test exports for key: a path nothing else has, or for a key with a
+// closed set of values one a scrubbed cell accepts, since any other is only refused.
+func plantedValue(key string) string {
+	switch key {
+	case "CELL_HARNESS":
+		return "codex"
+	case "CELL_FORGE":
+		return "gitlab"
+	case "CELL_GO_CACHE":
+		if runtime.GOOS == "windows" { // no managed cache there
+			return "off"
+		}
+		return "on"
+	case "DESKD":
+		return "0"
+	case "CELL_KIND_OVERRIDE_INTERNAL":
+		return "scrubbed"
+	}
+	return "/planted/by-the-shell"
+}
+
+// composeDemo loads the cell as every verb does and composes the launch environment of the
+// harness the cell resolves; refused is true when cellctl refused instead, which hands the harness nothing.
 func composeDemo() (pairs []string, refused bool) {
-	code := dieRun(func() { pairs = loadCell("demo").scrubbedComposeEnv("worker-desk", "claude", "s").Pairs })
+	code := dieRun(func() {
+		c := loadCell("demo")
+		pairs = c.scrubbedComposeEnv("worker-desk", c.Harness, "s").Pairs
+	})
 	return pairs, code != -1
 }
 
@@ -58,36 +83,63 @@ func TestScrubbedIgnoresShellValues(t *testing.T) {
 	if refused {
 		t.Fatal("fixture: the cell does not load with nothing planted")
 	}
-	composed := map[string]bool{}
 	for _, k := range envKeys {
 		// The cells root finds the cell; PATH finds the harness and git.
 		if k.key == "CELLS_ROOT" || k.key == "PATH" {
 			continue
 		}
 		t.Run(k.key, func(t *testing.T) {
-			planted := filepath.Join(string(filepath.Separator), "planted", "by-the-shell")
-			t.Setenv(k.key, planted)
+			t.Setenv(k.key, plantedValue(k.key))
 			pairs, refused := composeDemo()
 			if refused {
-				return
-			}
-			composed[k.key] = true
-			if scrubbedShellKeys[k.key] != "" {
-				return
-			}
-			if got := strings.Join(pairs, "\n"); strings.Contains(got, planted) {
-				t.Errorf("%s from the launching shell reached the composed environment:\n%s", k.key, got)
+				t.Fatal("the planted launch was refused, so this case tests nothing: plant a value the cell accepts")
 			}
 			if got, want := envValue(pairs, "PATH"), envValue(clean, "PATH"); got != want {
 				t.Errorf("PATH = %q with %s in the launching shell, want %q", got, k.key, want)
 			}
+			if scrubbedShellKeys[k.key] != "" {
+				return
+			}
+			if got, want := strings.Join(pairs, "\n"), strings.Join(clean, "\n"); got != want {
+				t.Errorf("%s from the launching shell changed the composed environment:\n%s\nwant:\n%s", k.key, got, want)
+			}
 		})
 	}
-	// A refusal proves nothing about a value, so the keys this rule is about must have composed.
-	for _, k := range scrubbedOwnKeys {
-		if !composed[k] {
-			t.Errorf("%s: the planted launch was refused, so the case above tested nothing", k)
-		}
+}
+
+// TestScrubbedHarnessFromCell: the resolved harness names a PATH element, so it too comes from
+// the cell, or from the machine-wide defaults file, and never from the launching shell.
+//
+// regression: #10076
+func TestScrubbedHarnessFromCell(t *testing.T) {
+	for _, tc := range []struct{ name, shell, cellEnv, defaults, want string }{
+		{"unset in the cell", "codex", "", "", "claude"},
+		{"set in the cell", "claude", "CELL_HARNESS=codex\n", "", "codex"},
+		{"set in the defaults file", "claude", "", "CELL_HARNESS=codex\n", "codex"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := defaultsRoot(t)
+			bin := stubHarnessesOnPath(t)
+			// Each harness in its own directory, so the PATH element tells them apart.
+			other := t.TempDir()
+			if err := os.Rename(filepath.Join(bin, "codex"), filepath.Join(other, "codex")); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", other+string(os.PathListSeparator)+os.Getenv("PATH"))
+			dirs := map[string]string{"claude": bin, "codex": other}
+			loadScrubbedDemo(t, root, tc.cellEnv)
+			if tc.defaults != "" {
+				writeDefaults(t, root, tc.defaults)
+			}
+			t.Setenv("CELL_HARNESS", tc.shell)
+			pairs, refused := composeDemo()
+			if refused {
+				t.Fatal("the cell was refused")
+			}
+			if got := envValue(pairs, "PATH"); !valueIn(dirs[tc.want], filepath.SplitList(got)) {
+				t.Errorf("PATH = %q, want the %s directory %q", got, tc.want, dirs[tc.want])
+			}
+		})
 	}
 }
 

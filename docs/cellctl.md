@@ -715,10 +715,10 @@ cell.env does not name it; arbitrary parent keys do not pass through. The
 Go-only additions,
 present only when the cell declares them; parity fixtures do not configure them.
 
-Five of the cell's keys feed these values, and for each of them the launching
-shell is not a source: `CELL_PATH`, `DESK_TOOLS_BIN`, `CELL_ROOTS`, `CELL_DB_DSN`
-and `CELL_DB_PASSFILE`. An exported value is ignored. Set the key in `cell.env`;
-the first two may be set in `defaults.env` as well.
+Six of the cell's keys feed these values, and for each of them the launching
+shell is not a source: `CELL_PATH`, `DESK_TOOLS_BIN`, `CELL_HARNESS`, `CELL_ROOTS`,
+`CELL_DB_DSN` and `CELL_DB_PASSFILE`. An exported value is ignored. Set the key in
+`cell.env`; the first three may be set in `defaults.env` as well.
 
 The table lists every variable except the managed Go cache's.
 `TestScrubbedEnvTableMatchesCode` compares it with the code in both directions.
@@ -2056,7 +2056,7 @@ is refused rather than launching codex against Anthropic with a provider the ope
 | `TIER_MODEL_TOP_CLAUDE` / `_MID_CLAUDE` / `_FAST_CLAUDE` | overrides one entry of the claude column of the tier-map fallback (compiled defaults `fable`/`sonnet`/`haiku`) |
 | `TIER_MODEL_TOP_CODEX` / `_MID_CODEX` / `_FAST_CODEX` | overrides one entry of the codex column of the tier-map fallback (compiled default `gpt-5.6-terra` for all three today) |
 | `TIER_MODEL_TOP_CURSOR` / `_MID_CURSOR` / `_FAST_CURSOR` | overrides one entry of the cursor column of the tier-map fallback (no compiled default). `TIER_MODEL_TOP_CURSOR` has a second meaning when no model policy is active: it is the strong-tier model id the standing Cursor desk boot prompt names for a strong subagent (under a policy the prompt names the policy's `cursor` top tier and this variable is not read); unset or `auto`, the prompt names no id and the hold stays unless the session's own model is confirmed strong |
-| `CELL_HARNESS` | the harness every role window boots on: `claude` (default) or `codex`; `--harness` overrides it per run (see *Harnesses*); `--set` persists the override, `cellctl set --harness` the same without a boot |
+| `CELL_HARNESS` | the harness every role window boots on: `claude` (default) or `codex`; `--harness` overrides it per run (see *Harnesses*); `--set` persists the override, `cellctl set --harness` the same without a boot; on a scrubbed cell a value exported in the launching shell is ignored |
 | `CELL_KIND` / `CELL_COCKPIT` / `CELL_PROVIDER` | overridable per run with `--kind` / `--cockpit` / `--provider` on `desk`/`up`, persisted by `--set` or `cellctl set --kind/--cockpit/--provider`, read back by `cellctl show` (see *Every per-run choice*) |
 | `CELL_PROVIDER` | the default provider name for `cellctl desk`/`up` (unset = Anthropic); `--provider` overrides it per run — see *Providers* |
 | `CELL_PROVIDER_<NAME>_BASE_URL` | the provider's endpoint — exported as `ANTHROPIC_BASE_URL` when this provider is resolved |

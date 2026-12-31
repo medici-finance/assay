@@ -4588,7 +4588,8 @@ left `main` is refused at the next boot, not at the tool's start). Its shim retu
 `cellctl up`); `deskboot` keeps refusing until then.
 
 **One pinned directory per window.** The pinned directory defaults to `/opt/desk-tools/bin`
-and is moved with `DESK_TOOLS_BIN`, read from the launching shell or the cell config.
+and is moved with `DESK_TOOLS_BIN`, read from the launching shell or the cell config
+(a scrubbed cell ignores the launching shell's value).
 `cellctl` generates the shims against that value and exports the same value into the window
 it launches, so layer 3 reads the directory the shims were made for. A shim aimed outside the
 pinned and hotfix directories, in a cell with no hotfix, is refused with a remedy that names
