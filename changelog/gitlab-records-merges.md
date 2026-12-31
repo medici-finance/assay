@@ -8,3 +8,7 @@
   template alone nothing is recorded. If nobody edited that file, remove it and run
   `statusgen init --forge gitlab` again. "How the board learns of a merge" in
   `docs/adopting-assay-gitlab.md` has the steps, also for a file with changes of your own.
+- **statusgen reads GitLab's merge commits as it reads GitHub's.** It takes the number of the merge request from
+  the last line and the title from below the first. So records name the number, and a merge that is only a part
+  of a brief no longer counts as the whole when the forge is not read. That also holds for `(partial)` in the
+  title of a pull request on GitHub.

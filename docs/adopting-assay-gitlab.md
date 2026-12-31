@@ -1067,8 +1067,14 @@ Good to know:
 - The record names the `board-writer` of the roster, and that account commits it. The roster of the job is the
   CI/CD variable `STATUSGEN_ROSTER_ENV`. It needs that role in `ASSAY_TRUSTED_BOT_SLUGS` and in
   `ASSAY_GITLAB_ROLE_EMAILS`. Without it the job says so and records nothing.
-- `statusgen --lint --landing` judges the record. If only that refuses, the board still lands and the job
-  ends red. If the board cannot be made either, nothing lands.
+- `statusgen --lint --landing` judges the records of a run together. If only that refuses, the board still
+  lands and the job ends red. If the records or the board cannot be made at all, nothing lands. A later run
+  records what is missing.
+- A merge request can be only a part of a brief: say so in the `delivery:` of the brief, or put `(partial)` in
+  the title of the merge request. The brief then stays open. The job reads the number and the title in the
+  merge commit, so its last line must be `See merge request %{reference}`, as in GitLab's own template.
+  Without a number, a brief that declares a part stays open after every merge until you run `deskreconcile`.
+- The description becomes a permanent part of the history. Editing the merge request later does not change it.
 - A description that names two briefs records neither, unless a commit of the branch names one of them alone.
   The board lists both for a person.
 - A merge made before the template was set has no such text. Neither has a fast-forward, or a squash without a

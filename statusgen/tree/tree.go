@@ -322,7 +322,7 @@ type Commit struct {
 	Gone          []Written // and those that it takes away
 	PR            int
 	body          string // of the board job's own commits only
-	pull          string // the title of the pull request, where the subject is the merge button's
+	Pull          string // the title of the pull request, where the subject is the merge button's
 	reverts       []reverted
 	Code          bool // itself changes a path outside docs/, changelog/ and STATUS.md; a merge does not
 }

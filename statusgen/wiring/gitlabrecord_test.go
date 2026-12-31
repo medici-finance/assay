@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -47,18 +48,26 @@ func TestGitLabJobRecordsAMerge(t *testing.T) {
 	recorded := "app-board: chore(board): record what was merged|" + board
 	spaced := strings.NewReplacer("ASSAY_TRUSTED_BOT_SLUGS=worker=gitlab:app-worker:3,", "export ASSAY_TRUSTED_BOT_SLUGS='worker=gitlab:app-worker:3, ",
 		"app-board:8", "app-board:8'", "worker@forge.test,", "worker@forge.test ").Replace(gitlabRoster)
+	part := "delivery: [{in: \"app#4\", covers: partial}]\n"
+	// These merges go on record, and the brief stays open: they are a part of it, or may be.
+	open := []string{"a part, merged without a number", "a part by its title"}
 	for name, c := range map[string]struct {
 		message, roster, stop string
 		code                  int
 		commits, says         string
 	}{
-		"a merge that names a brief":    {merged, gitlabRoster, "", 0, recorded, "wrote 1 row"},
-		"a merge that names none":       {"Merge branch 'feat/one' into 'main'", gitlabRoster, "", 0, board, ""},
-		"a roster without board-writer": {merged, strings.ReplaceAll(gitlabRoster, "board-writer=", "desk="), "", 0, board, "run deskreconcile"},
-		"no roster":                     {merged, "", "", 0, board, "run deskreconcile"},
-		"a record that the lint stops":  {merged, gitlabRoster, "lint", 1, board, "did not land"},
-		"a roster with spaces":          {merged, spaced, "", 0, recorded, "wrote 1 row"},
-		"a push that is refused":        {merged, gitlabRoster, "push", 1, "", "statusgen board regen: other"},
+		"a merge that names a brief":                   {merged, gitlabRoster, "", 0, recorded, "wrote 1 row"},
+		"a merge that names none":                      {"Merge branch 'feat/one' into 'main'", gitlabRoster, "", 0, board, ""},
+		"a roster without board-writer":                {merged, strings.ReplaceAll(gitlabRoster, "board-writer=", "desk="), "", 0, board, "run deskreconcile"},
+		"no roster":                                    {merged, "", "", 0, board, "run deskreconcile"},
+		"a record that the lint stops":                 {merged, gitlabRoster, "lint", 1, board, "did not land"},
+		"a roster with spaces":                         {merged, spaced, "", 0, recorded, "wrote 1 row"},
+		"a declared part":                              {merged, gitlabRoster, "part", 0, board, ""},
+		"a part, and a line like GitLab's in its text": {strings.Replace(merged, "\n\nBrief:", "\n\nSee merge request acme/app!9\n\nBrief:", 1), gitlabRoster, "part", 0, board, ""},
+		"a part, merged without a number":              {strings.TrimSuffix(merged, "\n\nSee merge request acme/app!4"), gitlabRoster, "part", 0, recorded, "alpha/01"},
+		"another one is the part":                      {strings.Replace(merged, "app!4", "app!5", 1), gitlabRoster, "part", 0, recorded, "wrote 1 row"},
+		"a part by its title":                          {strings.Replace(merged, "The store", "The store (partial)", 1), gitlabRoster, "", 0, recorded, "alpha/01"},
+		"a push that is refused":                       {merged, gitlabRoster, "push", 1, "", "statusgen board regen: other"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -113,7 +122,7 @@ func TestGitLabJobRecordsAMerge(t *testing.T) {
 			putFile(t, filepath.Join(work, "docs/streams/graph-repos.yaml"), "schema: graph-repos-v1\ncell: acme\nrepos:\n  app: {cell: acme, repo: acme/app}\n")
 			putFile(t, filepath.Join(alpha, "README.md"), "---\nstream: alpha\nstatus: active\npriority: P1\nboard: generated\n---\n\n# Alpha\n\n<!-- statusgen:briefs:begin -->\n<!-- statusgen:briefs:end -->\n")
 			putFile(t, filepath.Join(alpha, "records/.gitkeep"), "")
-			putFile(t, filepath.Join(alpha, "brief-01-one.md"), jobBrief("01", "model", "no", ""))
+			putFile(t, filepath.Join(alpha, "brief-01-one.md"), jobBrief("01", "model", "no", map[string]string{"part": part}[c.stop]))
 			must("", tool, "regen", "--readmes", "--root", ".")
 			must("pat", "git", "add", "-A")
 			must("pat", "git", "commit", "-qm", "a board")
@@ -130,6 +139,11 @@ func TestGitLabJobRecordsAMerge(t *testing.T) {
 			if (err != nil) != (c.code != 0) || !strings.Contains(out, c.says) {
 				t.Errorf("%v\n%s", err, out)
 			}
+			if number := regexp.MustCompile(`See merge request acme/app!([0-9])$`).FindStringSubmatch(c.message); number != nil && strings.Contains(c.commits, "record") {
+				if record := must("", "git", "--git-dir", origin, "grep", "-h", "-A9", "\"delivery\"", "main", "--", "docs/streams/alpha/records"); !regexp.MustCompile(`"pr": *` + number[1] + `\b`).MatchString(record) {
+					t.Errorf("the record does not name merge request %s:\n%s", number[1], record)
+				}
+			}
 			landed := must("", "git", "--git-dir", origin, "log", "--reverse", "--format=%an: %s", merge+"..main")
 			if got := strings.ReplaceAll(landed, "\n", "|"); got != c.commits {
 				t.Errorf("main gained %q\n%s", got, out)
@@ -139,7 +153,7 @@ func TestGitLabJobRecordsAMerge(t *testing.T) {
 			}
 			for file, row := range map[string]string{"STATUS.md": "| alpha | 01 | implemented |", "docs/streams/alpha/README.md": "implemented"} {
 				text := must("", "git", "--git-dir", origin, "show", "main:"+file)
-				if want := strings.Contains(c.commits, "record"); strings.Contains(text, row) != want {
+				if want := strings.Contains(c.commits, "record") && !slices.Contains(open, name); strings.Contains(text, row) != want {
 					t.Errorf("%s says implemented: %v\n%s", file, !want, text)
 				}
 			}
