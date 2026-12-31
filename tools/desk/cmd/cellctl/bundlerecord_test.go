@@ -38,6 +38,13 @@ func fakeBundleList(t *testing.T, list func() ([]byte, error)) {
 	bundlePluginCLI = func(context.Context, string, string) pluginCLI { return pluginCLI{list: list} }
 }
 
+// bundleList is a plugin list with one project-scoped Assay record. The Go encoder writes the
+// path, so a Windows separator stays valid JSON.
+func bundleList(wt, version string) []byte {
+	b, _ := json.Marshal([]map[string]string{{"id": "assay@assay", "version": version, "scope": "project", "projectPath": wt}})
+	return b
+}
+
 func readBundleFile(t *testing.T, path string) (bundleRecord, string) {
 	t.Helper()
 	raw, err := os.ReadFile(path)
@@ -66,7 +73,7 @@ func TestLaunchRecordsBundle(t *testing.T) {
 	t.Run("each cadenced run writes it", func(t *testing.T) {
 		c, path := cell(t)
 		wt, version := t.TempDir(), ""
-		fakeBundleList(t, func() ([]byte, error) { return pluginList(wt, version), nil })
+		fakeBundleList(t, func() ([]byte, error) { return bundleList(wt, version), nil })
 		var last time.Time
 		for _, version = range []string{"1.0.104", "1.0.105"} {
 			if res := pass(t, c, "claude", wt); res.Err != nil || res.Outcome != "ok" {
@@ -105,8 +112,8 @@ func TestLaunchRecordsBundle(t *testing.T) {
 		}{
 			"list fails":        {harness: "claude", list: func(string) ([]byte, error) { return nil, errors.New(bundleTestError) }, reason: "plugin-cli-failed"},
 			"list is not JSON":  {harness: "claude", list: func(string) ([]byte, error) { return []byte(bundleTestError), nil }, reason: "plugin-cli-failed"},
-			"not listed":        {harness: "claude", list: func(string) ([]byte, error) { return pluginList("/elsewhere", "1.0.104"), nil }, reason: "plugin-not-listed"},
-			"listed malformed":  {harness: "claude", list: func(wt string) ([]byte, error) { return pluginList(wt, "/private/example"), nil }, reason: "version-malformed"},
+			"not listed":        {harness: "claude", list: func(string) ([]byte, error) { return bundleList("/elsewhere", "1.0.104"), nil }, reason: "plugin-not-listed"},
+			"listed malformed":  {harness: "claude", list: func(wt string) ([]byte, error) { return bundleList(wt, "/private/example"), nil }, reason: "version-malformed"},
 			"cursor placed":     {harness: "cursor", place: managed(`{"schema":1,"version":"1.0.104"}`), version: "1.0.104"},
 			"cursor no file":    {harness: "cursor", reason: "managed-file-missing"},
 			"cursor not JSON":   {harness: "cursor", place: managed("/private/example"), reason: "managed-file-unreadable"},
@@ -252,8 +259,9 @@ func TestStatusReportsBundle(t *testing.T) {
 			if tc.pin == "" {
 				tc.pin = "v1.0.105"
 			}
-			must(t, os.MkdirAll(filepath.Join(w.cellDir, "worktrees"), 0o755))
-			must(t, os.Rename(pinnedWorktree(t, tc.pin), filepath.Join(w.cellDir, "worktrees", bundleTestRole)))
+			settings := filepath.Join(w.cellDir, "worktrees", bundleTestRole, ".claude", "settings.json")
+			must(t, os.MkdirAll(filepath.Dir(settings), 0o755))
+			must(t, os.WriteFile(settings, []byte(`{"extraKnownMarketplaces":{"assay":{"source":{"source":"github","repo":"example-org/example-repo","ref":"`+tc.pin+`"}}}}`), 0o644))
 
 			dir := c.cadenceDir(bundleTestRole)
 			lease, err := cellcadence.Acquire(dir)
