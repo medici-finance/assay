@@ -79,6 +79,14 @@ func holderClean(rt string) holderCheck {
 	if tracked != "" || strings.TrimSpace(status) != "" {
 		return holderCheck{name, checkFail, "uncommitted or untracked changes"}
 	}
+	// The status above does not enter a submodule, so one in use is not known to be clean.
+	if admin, err := gitcore.GitDir(rt); err != nil {
+		return holderCheck{name, checkUnknown, errText(err)}
+	} else if index, _, err := readLooseIndex(admin, rt); err != nil {
+		return holderCheck{name, checkUnknown, errText(err)}
+	} else if len(index.submodules) > 0 {
+		return holderCheck{name, checkFail, "a submodule is checked out: " + nameSome(index.submodules)}
+	}
 	op, err := operationInProgress(rt)
 	if err != nil {
 		return holderCheck{name, checkUnknown, errText(err)}

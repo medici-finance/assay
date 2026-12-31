@@ -967,14 +967,17 @@ func runRemove(o removeOpts) (err error) {
 			return deskkit.Refused("refused: " + rt + " is locked (" + lockReasonText(lockReason) + ") and " + why)
 		}
 		// The same read the recipe tells the session to run: git's own status, with untracked
-		// files forced on whatever status.showUntrackedFiles says and submodules compared in
-		// full. go-git's status is NOT used here: it ignores core.excludesFile and, in a linked
+		// files forced on whatever status.showUntrackedFiles says. A submodule's own files are
+		// refuseLooseFiles' business below. go-git's status is NOT used here: it ignores core.excludesFile and, in a linked
 		// worktree, info/exclude, so it refused a tree the recipe's command reports clean.
 		// The read is bound to the target: every inherited GIT_* variable (GIT_DIR,
 		// GIT_WORK_TREE, GIT_CONFIG_*) is dropped, which would otherwise point this destructive
 		// gate at another tree or another exclude file (deadsession.go states the rule). The
 		// fsmonitor hook is turned off so the gate runs no configured program.
 		dirty, derr := targetGitStatus(rt)
+		if hold := (configHoldError{}); errors.As(derr, &hold) {
+			return deskkit.Refused("refused: " + rt + " was not removed: " + hold.why)
+		}
 		if derr != nil {
 			return deskkit.Unverifiable("cannot check "+rt+" for untracked files before retiring its lock", derr)
 		}
@@ -984,7 +987,7 @@ func runRemove(o removeOpts) (err error) {
 		lockNote = "; lock retired: " + why
 	}
 	// Untracked files, and ignored files nothing rebuilds, exist only here (loosefiles.go).
-	if err := refuseLooseFiles(rt); err != nil {
+	if err := refuseLooseFiles(guard.commonDir, rt); err != nil {
 		return err
 	}
 	if claim.releasedOwner() {
@@ -1008,7 +1011,7 @@ func runRemove(o removeOpts) (err error) {
 
 	// Asked again: the hook, or anything still running, may have written since. It comes before
 	// the unlock, so a refusal leaves the lock as it was.
-	if err := refuseLooseFiles(rt); err != nil {
+	if err := refuseLooseFiles(guard.commonDir, rt); err != nil {
 		return err
 	}
 	if isLocked {
@@ -1219,22 +1222,37 @@ func capRows(rows string, n int) string {
 // variables dropped, and returns the output UNTRIMMED: the first row's leading status column
 // (" M vendor") is part of the row, and deskkit.Run would strip it.
 func targetGitStatus(rt string) (string, error) {
-	out, _, err := targetGit(rt, "status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none")
+	admin, err := gitcore.GitDir(rt)
+	if err != nil {
+		return "", err
+	}
+	out, _, err := targetGit(rt, admin, "status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=dirty")
 	if err != nil {
 		return "", err
 	}
 	return out, nil
 }
 
-// targetGit is the one launch behind the reads a removal is decided on: git in rt, with the
-// caller's GIT_* variables dropped, untranslated messages and no fsmonitor program. Its stat
-// comparison is git's full default, so core.trustctime or core.checkStat cannot make an edit of
-// the same size and time look unchanged. Both streams come back untrimmed.
-func targetGit(rt string, args ...string) (stdout, stderr string, err error) {
+// targetGit is the one launch behind the reads a removal is decided on: git on the worktree rt
+// and its admin directory, whatever core.worktree or an inherited GIT_* variable says.
+//
+// It starts nothing in a tree whose own configuration could name a program
+// (worktreeConfigHold). It also turns off what no read here needs: the fsmonitor program,
+// hooks, the index refresh (which would read as activity to the next sweep) and every remote
+// protocol, so that a missing object cannot start a fetch. Callers must not ask for more of a
+// submodule than --ignore-submodules=dirty: git would enter it and obey its configuration.
+//
+// The stat comparison is git's full default, so core.trustctime or core.checkStat cannot make
+// an edit of the same size and time look unchanged. Both streams come back untrimmed.
+func targetGit(rt, admin string, args ...string) (stdout, stderr string, err error) {
+	if err := worktreeConfigHold(rt, admin); err != nil {
+		return "", "", err
+	}
 	var out, said bytes.Buffer
-	cmd := execCommand("git", append([]string{"-c", "core.fsmonitor=false",
+	cmd := execCommand("git", append([]string{"--no-optional-locks", "--git-dir=" + admin, "--work-tree=" + rt,
+		"-c", "core.fsmonitor=false", "-c", "core.hooksPath=" + os.DevNull,
 		"-c", "core.trustctime=true", "-c", "core.checkStat=default"}, args...)...)
-	cmd.Dir, cmd.Env = rt, append(scrubbedGitEnv(), "LC_ALL=C")
+	cmd.Dir, cmd.Env = rt, append(scrubbedGitEnv(), "LC_ALL=C", "GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=none")
 	cmd.Stdout, cmd.Stderr = &out, &said
 	err = cmd.Run()
 	return out.String(), said.String(), err

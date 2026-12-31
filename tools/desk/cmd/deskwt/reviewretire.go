@@ -223,15 +223,8 @@ func retireReview(guard *pathGuard, sc *sweepCtx, dir, rt, admin, attempt string
 		if why := reviewConfigHold(dir, rt, admin); why != "" {
 			return why
 		}
-		// Pin the index to this checkout, include ignored files and override
-		// user settings that could hide untracked files or a dirty submodule.
-		status, err := reviewInventory(rt, "--git-dir="+admin, "--work-tree="+rt, "--no-optional-locks", "-c", "core.untrackedCache=false", "status", "--porcelain=v1", "-z", "--ignored=matching", "--untracked-files=all", "--ignore-submodules=none")
-		if err != nil {
-			return err.Error()
-		}
-		if status != "" {
-			return "tracked, untracked or ignored files require handoff"
-		}
+		// The index first: a submodule holds before `status` below could enter it and obey its
+		// own configuration.
 		flags, err := reviewInventory(rt, "--git-dir="+admin, "--work-tree="+rt, "ls-files", "-v", "--stage", "-z")
 		if err != nil {
 			return err.Error()
@@ -243,6 +236,15 @@ func retireReview(guard *pathGuard, sc *sweepCtx, dir, rt, admin, attempt string
 			if entry != "" && entry[0] != 'H' {
 				return "index contains hidden or nonstandard entries"
 			}
+		}
+		// Pin the index to this checkout, include ignored files and override
+		// user settings that could hide untracked files or a dirty submodule.
+		status, err := reviewInventory(rt, "--git-dir="+admin, "--work-tree="+rt, "--no-optional-locks", "-c", "core.untrackedCache=false", "status", "--porcelain=v1", "-z", "--ignored=matching", "--untracked-files=all", "--ignore-submodules=none")
+		if err != nil {
+			return err.Error()
+		}
+		if status != "" {
+			return "tracked, untracked or ignored files require handoff"
 		}
 		return ""
 	}

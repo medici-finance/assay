@@ -176,7 +176,7 @@ func judgeReap(sc *sweepCtx, rt, lockReason string, isLocked bool, mt time.Time,
 
 	// Git-ignored files are in no commit and no status above; this is the check every other
 	// removing arm runs (loosefiles.go).
-	if hold := looseHold(rt); hold != "" {
+	if hold := looseHold(sc.commonDir, rt); hold != "" {
 		v.loose = hold
 		v.reason += "; " + hold
 		return v

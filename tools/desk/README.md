@@ -3610,7 +3610,9 @@ A file that is in no commit exists only in its worktree. Every arm that deletes 
 (plain `prune`, `--reap-dead-sessions`, `remove`, `role-clean`) runs one check for such files
 after the cheaper gates, and again just before the delete:
 
-- **Any untracked file**, uncommitted change or untracked nested repository keeps the tree.
+- **Any untracked file**, uncommitted change or nested Git repository keeps the tree. That
+  includes a repository started in a directory that has tracked files, which git itself lists
+  nowhere, and a file whose name differs from a tracked one only by case.
 - **Any git-ignored file** keeps it too, whichever ignore file names it, unless every ignored
   entry is on this closed list:
 
@@ -3628,11 +3630,24 @@ after the cheaper gates, and again just before the delete:
   and an edited file marked assume-unchanged or skip-worktree.
 - **An inventory that fails, warns or is cut short** keeps it, as `could-not-check`.
   `status.showUntrackedFiles`, `core.fsmonitor` and `core.untrackedCache` cannot hide a file,
-  nor `core.trustctime` or `core.checkStat` an edit.
+  nor `core.ignorecase` a file, nor `core.trustctime` or `core.checkStat` an edit.
+- **A worktree whose own configuration could name a program** keeps it, unread. `git status` runs
+  the clean filter its configuration names, and `config.worktree` is written by whoever worked
+  there, so git is not started in a tree whose `config.worktree` sets anything but keys known to
+  be harmless to a local read: identity (`user.*`, `author.*`, `committer.*` names and emails),
+  `assay.*`, `credential.*` helpers and user names, `remote.<name>.url`, `pushurl` and `fetch`,
+  the sparse-checkout switches, `extensions.worktreeConfig`, `core.bare`, `core.worktree`,
+  `status.showUntrackedFiles` and `codex.localEnvironmentConfigPath`. The remote and credential
+  keys are harmless because these reads are denied every protocol: they never use the network,
+  in a partial clone either. The reason names the key. Git is never let into a submodule for
+  the same reason. Programs from the shared repository, user and system configuration are the
+  desk's own and are not covered.
 
 The reason names up to five paths of each kind and a count, never content, and is the same in a
 live sweep and under `--dry-run`. To let a worktree go, commit or copy out what should be kept
-and delete the named paths; no flag skips the check. A file created while the final delete is
+and delete the named paths; no flag skips the check.
+A merged worktree at main's tip follows the same rule: one that holds only entries of the list
+above is removed once it is past the fresh-worktree window. A file created while the final delete is
 already running is still lost.
 
 ### Offline repository indexes — `deskwt maintain`

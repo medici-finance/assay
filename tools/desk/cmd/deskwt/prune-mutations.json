@@ -1,5 +1,5 @@
 {
-  "test": "go test ./cmd/deskwt/ -count=1 -failfast -timeout 600s -skip '^(TestPruneSweepScalesAtN|TestConcurrentPrunesCostOne)$' -run 'TestPrune|TestReap|TestDeadSession|TestMergeGateBeforeStatus|TestConcurrentPrunesCostOne|TestRemove|TestStaleLock|TestReclaim|TestUnattributedLock|TestDirtyHeld|TestUnmergedHeld|TestAdmission|TestAddLockSession|TestActivityGate|TestWorktreeAdminDirs|TestLoose'",
+  "test": "go test ./cmd/deskwt/ -count=1 -failfast -timeout 600s -skip '^(TestPruneSweepScalesAtN|TestConcurrentPrunesCostOne)$' -run 'TestPrune|TestReap|TestDeadSession|TestMergeGateBeforeStatus|TestConcurrentPrunesCostOne|TestRemove|TestStaleLock|TestReclaim|TestUnattributedLock|TestDirtyHeld|TestUnmergedHeld|TestAdmission|TestAddLockSession|TestActivityGate|TestWorktreeAdminDirs|TestLoose|TestInertConfigKeys|TestCaseAlias'",
   "control": {
     "name": "CONTROL — invert the ancestor-set membership test (an unmerged worktree reads as merged and is deleted)",
     "file": "cmd/deskwt/prune.go",
@@ -136,14 +136,14 @@
     {
       "name": "the fresh-worktree guard holds an at-tip tree without ever checking its content (pristine reclaim residue is immortal again — the defect this change fixes)",
       "file": "cmd/deskwt/prune.go",
-      "old": "\t\tif hold := looseHold(rt); hold != \"\" {\n\t\t\tif atTip {",
-      "new": "\t\tif hold := looseHold(rt); atTip || hold != \"\" {\n\t\t\tif atTip {"
+      "old": "\t\tif hold := looseHold(sc.commonDir, rt); hold != \"\" {\n\t\t\tif atTip {",
+      "new": "\t\tif hold := looseHold(sc.commonDir, rt); atTip || hold != \"\" {\n\t\t\tif atTip {"
     },
     {
       "name": "the loose-file gate is dropped where prune judges a tree (a dry run plans to delete a tree holding a note, and only the check before the delete is left)",
       "file": "cmd/deskwt/prune.go",
-      "old": "\t\tif hold := looseHold(rt); hold != \"\" {\n\t\t\tif atTip {",
-      "new": "\t\tif hold := looseHold(rt); false && hold != \"\" {\n\t\t\tif atTip {"
+      "old": "\t\tif hold := looseHold(sc.commonDir, rt); hold != \"\" {\n\t\t\tif atTip {",
+      "new": "\t\tif hold := looseHold(sc.commonDir, rt); false && hold != \"\" {\n\t\t\tif atTip {"
     },
     {
       "name": "a cleared stale registration ALSO goes through the candidate loop (reported twice, and as a misleading unverifiable hold)",
@@ -346,19 +346,19 @@
     {
       "name": "prune stops asking about loose files again just before the delete (a file written during the sweep is lost)",
       "file": "cmd/deskwt/prune.go",
-      "old": "\t\tif hold := looseHold(rt); hold != \"\" {\n\t\t\tres.skips = append(res.skips, skipEntry{rt, \"changed",
+      "old": "\t\tif hold := looseHold(sc.commonDir, rt); hold != \"\" {\n\t\t\tres.skips = append(res.skips, skipEntry{rt, \"changed",
       "new": "\t\tif hold := \"\"; hold != \"\" {\n\t\t\tres.skips = append(res.skips, skipEntry{rt, \"changed"
     },
     {
       "name": "the reap stops asking about loose files again just before the unlock and the delete",
       "file": "cmd/deskwt/prune.go",
-      "old": "\tif hold := looseHold(rt); hold != \"\" {\n\t\treturn \"\", deskkit.Refused(",
+      "old": "\tif hold := looseHold(sc.commonDir, rt); hold != \"\" {\n\t\treturn \"\", deskkit.Refused(",
       "new": "\tif hold := \"\"; hold != \"\" {\n\t\treturn \"\", deskkit.Refused("
     },
     {
       "name": "the dead-session arm stops asking about ignored files (a clean pushed tree is reaped with its .env)",
       "file": "cmd/deskwt/deadsession.go",
-      "old": "\tif hold := looseHold(rt); hold != \"\" {",
+      "old": "\tif hold := looseHold(sc.commonDir, rt); hold != \"\" {",
       "new": "\tif hold := \"\"; hold != \"\" {"
     },
     {
@@ -370,19 +370,19 @@
     {
       "name": "remove stops refusing a loose file before the hook runs",
       "file": "cmd/deskwt/deskwt.go",
-      "old": "\tif err := refuseLooseFiles(rt); err != nil {\n\t\treturn err\n\t}\n\tif claim.releasedOwner() {",
+      "old": "\tif err := refuseLooseFiles(guard.commonDir, rt); err != nil {\n\t\treturn err\n\t}\n\tif claim.releasedOwner() {",
       "new": "\tif claim.releasedOwner() {"
     },
     {
       "name": "remove stops asking again just before the unlock and the delete",
       "file": "cmd/deskwt/deskwt.go",
-      "old": "\tif err := refuseLooseFiles(rt); err != nil {\n\t\treturn err\n\t}\n\tif isLocked {",
+      "old": "\tif err := refuseLooseFiles(guard.commonDir, rt); err != nil {\n\t\treturn err\n\t}\n\tif isLocked {",
       "new": "\tif isLocked {"
     },
     {
       "name": "role-clean deletes a role worktree with its loose files",
       "file": "cmd/deskwt/roleinit.go",
-      "old": "\tif err := refuseLooseFiles(rt); err != nil {\n\t\treturn err\n\t}\n",
+      "old": "\tif err := refuseLooseFiles(guard.commonDir, rt); err != nil {\n\t\treturn err\n\t}\n",
       "new": ""
     },
     {
@@ -444,6 +444,60 @@
       "file": "cmd/deskwt/deskwt.go",
       "old": ", \"-c\", \"core.checkStat=default\"",
       "new": ""
+    },
+    {
+      "name": "git is started in a tree whose own configuration names a program (a sweep runs a filter the judged tree chose)",
+      "file": "cmd/deskwt/deskwt.go",
+      "old": "\tif err := worktreeConfigHold(rt, admin); err != nil {\n\t\treturn \"\", \"\", err\n\t}\n",
+      "new": ""
+    },
+    {
+      "name": "status enters a populated submodule and obeys its configuration",
+      "file": "cmd/deskwt/loosefiles.go",
+      "old": "\"--ignored=matching\", \"--ignore-submodules=dirty\")",
+      "new": "\"--ignored=matching\", \"--ignore-submodules=none\")"
+    },
+    {
+      "name": "remove's own-lock status enters a populated submodule",
+      "file": "cmd/deskwt/deskwt.go",
+      "old": "\"--untracked-files=normal\", \"--ignore-submodules=dirty\")",
+      "new": "\"--untracked-files=normal\", \"--ignore-submodules=none\")"
+    },
+    {
+      "name": "an unknown worktree setting is taken as harmless",
+      "file": "cmd/deskwt/looseconfig.go",
+      "old": "\t\treturn key == \"helper\" || key == \"username\"\n\t}\n\treturn false",
+      "new": "\t\treturn key == \"helper\" || key == \"username\"\n\t}\n\treturn true"
+    },
+    {
+      "name": "the reads may fetch a missing object (a partial clone's remote and helper come into play)",
+      "file": "cmd/deskwt/deskwt.go",
+      "old": ", \"GIT_NO_LAZY_FETCH=1\", \"GIT_ALLOW_PROTOCOL=none\"",
+      "new": ""
+    },
+    {
+      "name": "a repository started beside tracked files is deleted with its commits",
+      "file": "cmd/deskwt/loosefiles.go",
+      "old": "if isGit && rel != \".git\" {",
+      "new": "if false {"
+    },
+    {
+      "name": "core.ignorecase=true hides an untracked file that differs from a tracked one only by case",
+      "file": "cmd/deskwt/loosefiles.go",
+      "old": "\"-c\", \"core.ignorecase=false\", ",
+      "new": ""
+    },
+    {
+      "name": "a tracked file under another case is taken for a loose one (a renamed file on a disk that ignores case holds its tree for ever)",
+      "file": "cmd/deskwt/loosefiles.go",
+      "old": "os.SameFile(own, other)",
+      "new": "false"
+    },
+    {
+      "name": "a .git file that points into another repository is followed",
+      "file": "cmd/deskwt/looseconfig.go",
+      "old": "if resolvePath(filepath.Dir(admin)) != filepath.Join(common, \"worktrees\") {",
+      "new": "if false {"
     }
   ],
   "select": {

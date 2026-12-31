@@ -1271,7 +1271,7 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 
 		// Loose-file gate (loosefiles.go): untracked files, and ignored files that nothing
 		// rebuilds, exist only here. It is last because it starts two git processes.
-		if hold := looseHold(rt); hold != "" {
+		if hold := looseHold(sc.commonDir, rt); hold != "" {
 			if atTip {
 				hold = "fresh worktree at origin/main (no landed commits): " + hold
 			}
@@ -1310,7 +1310,7 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 			continue
 		}
 		// Asked again: the hook, or anything still running, may have written since.
-		if hold := looseHold(rt); hold != "" {
+		if hold := looseHold(sc.commonDir, rt); hold != "" {
 			res.skips = append(res.skips, skipEntry{rt, "changed during the sweep: " + hold})
 			continue
 		}
@@ -1432,7 +1432,7 @@ func reapWorktree(sc *sweepCtx, dir, rt string, isLocked bool) (string, error) {
 		}
 	}
 
-	if hold := looseHold(rt); hold != "" {
+	if hold := looseHold(sc.commonDir, rt); hold != "" {
 		return "", deskkit.Refused("changed during the sweep: " + hold)
 	}
 	if isLocked {

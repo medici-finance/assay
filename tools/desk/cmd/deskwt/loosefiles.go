@@ -16,6 +16,9 @@ package main
 //     whose content is not what the index records, and a submodule directory with anything
 //     in it but a .git file. deskwt's own tracked-status read writes that file for a
 //     submodule another checkout initialised, so alone it is no sign of use.
+//   - A Git repository started in a directory that has tracked files holds; git lists none.
+//   - Git is not started in a tree whose own configuration could name a program, and never
+//     enters a submodule: such a tree holds unread (looseconfig.go).
 //   - An inventory that fails, warns, or is cut short holds it (could-not-check).
 //
 // THE CLOSED LIST. It is short on purpose: a missing entry keeps a tree, a wrong one deletes
@@ -56,6 +59,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -101,7 +105,7 @@ var executableHeaders = map[string]bool{
 const looseNamesShown = 5
 
 // looseFiles is what removing a worktree would lose, as slash-separated paths relative to it.
-type looseFiles struct{ changed, ignored, hidden, submodules []string }
+type looseFiles struct{ changed, ignored, nested, hidden, submodules []string }
 
 // reason renders the hold, or "" when there is nothing to lose. It names paths, never content.
 func (l looseFiles) reason() string {
@@ -113,6 +117,7 @@ func (l looseFiles) reason() string {
 	}
 	add("holds uncommitted or untracked files", l.changed)
 	add("holds git-ignored payload that is not known build output", l.ignored)
+	add("holds Git repositories of their own", l.nested)
 	add("holds files whose edits are hidden from git status (assume-unchanged or skip-worktree)", l.hidden)
 	if len(l.submodules) > 0 {
 		add("holds submodule directories in use", l.submodules)
@@ -137,14 +142,18 @@ func nameSome(paths []string) string {
 	return s
 }
 
-// looseFilesIn takes the inventory of rt. It is a package-level var so a test can count the
+// looseFilesIn takes the inventory of rt, a linked worktree of the repository whose common Git
+// directory is common. It is a package-level var so a test can count the
 // reads, fail one, or change the tree between the judgement and the delete.
 var looseFilesIn = readLooseFiles
 
 // looseHold is looseFilesIn as a hold reason: "" lets the removal go on, and an inventory
 // that could not be taken is a hold.
-func looseHold(rt string) string {
-	loose, err := looseFilesIn(rt)
+func looseHold(common, rt string) string {
+	loose, err := looseFilesIn(common, rt)
+	if hold := (configHoldError{}); errors.As(err, &hold) {
+		return hold.why
+	}
 	if err != nil {
 		return "could-not-check: untracked and ignored files: " + errText(err)
 	}
@@ -152,8 +161,11 @@ func looseHold(rt string) string {
 }
 
 // refuseLooseFiles is looseHold for a verb a person ran: a refusal that says what to do.
-func refuseLooseFiles(rt string) error {
-	loose, err := looseFilesIn(rt)
+func refuseLooseFiles(common, rt string) error {
+	loose, err := looseFilesIn(common, rt)
+	if hold := (configHoldError{}); errors.As(err, &hold) {
+		return deskkit.Refused("refused: " + rt + " was not removed: " + hold.why)
+	}
 	if err != nil {
 		return deskkit.Unverifiable("cannot check "+rt+" for untracked and ignored files before removing it", err)
 	}
@@ -164,77 +176,170 @@ func refuseLooseFiles(rt string) error {
 	return nil
 }
 
-func readLooseFiles(rt string) (looseFiles, error) {
-	var l looseFiles
-	// Command-line settings outrank every config file, so status.showUntrackedFiles, an
-	// untracked cache or an fsmonitor program cannot hide a file.
-	status, err := looseGit(rt, "status", "--porcelain=v1", "-z", "--no-renames",
-		"--untracked-files=all", "--ignored=matching", "--ignore-submodules=none")
+func readLooseFiles(common, rt string) (looseFiles, error) {
+	admin, err := linkedAdminDir(common, rt)
+	if err != nil {
+		return looseFiles{}, err
+	}
+	l, index, err := readLooseIndex(admin, rt)
 	if err != nil {
 		return l, err
 	}
-	roots := map[string]bool{}
+	// Command-line settings outrank every config file, so status.showUntrackedFiles, an
+	// untracked cache or an fsmonitor program cannot hide a file. With core.ignorecase off,
+	// git cannot take an untracked readme.md for the tracked README.md either; on a disk that
+	// does not tell them apart, caseAlias drops the second name of the one file.
+	status, err := looseGit(rt, admin, "-c", "core.ignorecase=false", "status", "--porcelain=v1", "-z", "--no-renames",
+		"--untracked-files=all", "--ignored=matching", "--ignore-submodules=dirty")
+	if err != nil {
+		return l, err
+	}
+	aliases := caseAliases{rt: rt, index: index}
+	judged := map[string]bool{} // directories the walk for nested repositories need not enter
 	for _, entry := range status {
 		if len(entry) < 4 || entry[2] != ' ' {
 			return l, errors.New("git status printed an entry this check cannot read")
 		}
 		rel := entry[3:]
+		dir, isDir := strings.CutSuffix(rel, "/")
 		if !strings.HasPrefix(entry, "!!") {
+			if strings.HasPrefix(entry, "??") && aliases.isTracked(rel) {
+				continue
+			}
+			judged[dir] = isDir
 			l.changed = append(l.changed, rel)
 			continue
 		}
-		root := rebuildableRoot(strings.TrimSuffix(rel, "/"))
+		root := rebuildableRoot(dir)
 		if root == "" {
 			if empty, err := holdsNoFile(filepath.Join(rt, filepath.FromSlash(rel))); err != nil {
 				return l, err
 			} else if !empty {
+				judged[dir] = isDir
 				l.ignored = append(l.ignored, rel)
 			}
 			continue
 		}
-		if roots[root] {
+		if judged[root] {
 			continue
 		}
-		roots[root] = true
+		judged[root] = true
 		kept, err := notRebuildable(rt, root)
 		if err != nil {
 			return l, err
 		}
 		l.ignored = append(l.ignored, kept...)
 	}
-
-	index, err := looseGit(rt, "ls-files", "-v", "--stage", "-z")
-	if err != nil {
-		return l, err
+	for rel, meta := range index {
+		if isGitlink(meta) {
+			judged[rel] = true
+		}
 	}
-	for _, entry := range index {
+	l.nested, err = nestedRepositories(rt, judged)
+	return l, err
+}
+
+// readLooseIndex reads what git status cannot show from the index: submodules in use, and
+// edits hidden by an index mark. It returns the entries too, as path to "tag mode id stage".
+func readLooseIndex(admin, rt string) (looseFiles, map[string]string, error) {
+	var l looseFiles
+	entries, err := looseGit(rt, admin, "ls-files", "-v", "--stage", "-z", "--no-recurse-submodules")
+	if err != nil {
+		return l, nil, err
+	}
+	index := make(map[string]string, len(entries))
+	for _, entry := range entries {
 		meta, rel, ok := strings.Cut(entry, "\t")
 		if !ok || meta == "" {
-			return l, errors.New("git ls-files printed an entry this check cannot read")
+			return l, nil, errors.New("git ls-files printed an entry this check cannot read")
 		}
+		index[rel] = meta
 		onDisk := filepath.Join(rt, filepath.FromSlash(rel))
 		switch tag := meta[0]; {
-		case strings.HasPrefix(meta[1:], " 160000 "):
+		case isGitlink(meta):
 			// The parent repository's status shows neither a submodule's ignored files nor
-			// anything in one that is not initialised.
+			// anything in one that is not initialised, and must not enter it (targetGit).
 			if unused, err := isUnusedSubmodule(onDisk); err != nil {
-				return l, err
+				return l, nil, err
 			} else if !unused {
 				l.submodules = append(l.submodules, rel)
 			}
 		case tag == 'S' || (tag >= 'a' && tag <= 'z'): // skip-worktree; lower case: assume-unchanged
 			fields := strings.Fields(meta)
 			if len(fields) != 4 {
-				return l, errors.New("git ls-files printed an entry this check cannot read")
+				return l, nil, errors.New("git ls-files printed an entry this check cannot read")
 			}
 			if same, err := isBlobOrAbsent(onDisk, fields[2]); err != nil {
-				return l, err
+				return l, nil, err
 			} else if !same {
 				l.hidden = append(l.hidden, rel)
 			}
 		}
 	}
-	return l, nil
+	return l, index, nil
+}
+
+func isGitlink(meta string) bool { return strings.HasPrefix(meta[1:], " 160000 ") }
+
+// caseAliases tells a second spelling of a tracked file from a file of its own.
+type caseAliases struct {
+	rt     string
+	index  map[string]string
+	folded map[string][]string // built on the first question; most trees never ask
+}
+
+// isTracked reports whether the untracked path rel is a tracked file under another case: the
+// index has a name that differs only by case, and both names open the same file.
+func (a *caseAliases) isTracked(rel string) bool {
+	if a.folded == nil {
+		a.folded = map[string][]string{}
+		for name := range a.index {
+			key := strings.ToLower(name)
+			a.folded[key] = append(a.folded[key], name)
+		}
+	}
+	own, err := os.Lstat(filepath.Join(a.rt, filepath.FromSlash(rel)))
+	if err != nil {
+		return false
+	}
+	for _, name := range a.folded[strings.ToLower(rel)] {
+		if other, err := os.Lstat(filepath.Join(a.rt, filepath.FromSlash(name))); err == nil && os.SameFile(own, other) {
+			return true
+		}
+	}
+	return false
+}
+
+// nestedRepositories finds every .git entry below rt's own. Git lists none of them, so a
+// repository started beside tracked files shows in no status. judged directories are skipped:
+// they hold the tree already, or their contents were read.
+func nestedRepositories(rt string, judged map[string]bool) ([]string, error) {
+	var found []string
+	err := filepath.WalkDir(rt, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if p == rt {
+			return nil
+		}
+		isGit := strings.EqualFold(d.Name(), ".git")
+		if !isGit && !d.IsDir() {
+			return nil
+		}
+		rel, err := filepath.Rel(rt, p)
+		if err != nil {
+			return err
+		}
+		rel = filepath.ToSlash(rel)
+		if isGit && rel != ".git" {
+			found = append(found, rel)
+		}
+		if d.IsDir() && (isGit || judged[rel]) {
+			return fs.SkipDir
+		}
+		return nil
+	})
+	return found, err
 }
 
 // isBlobOrAbsent reports whether p is gone, or its bytes are the blob the index records under
@@ -270,14 +375,15 @@ func isBlobOrAbsent(p, id string) (bool, error) {
 	return hex.EncodeToString(h.Sum(nil)) == id, nil
 }
 
-// looseGit runs one NUL-terminated git listing bound to rt itself: never an inherited GIT_*
-// target, never core.worktree, and never the repository above a tree whose .git is gone.
-// It takes no optional lock, because a refreshed index would read as activity to the next
-// sweep. Git reports a directory it cannot open as a warning with exit 0, so any warning
-// fails the read, as does output that does not end in NUL.
-func looseGit(rt string, args ...string) ([]string, error) {
-	out, stderr, err := targetGit(rt, append([]string{"--no-optional-locks", "--git-dir=" + filepath.Join(rt, ".git"),
-		"--work-tree=" + rt, "-c", "core.untrackedCache=false"}, args...)...)
+// looseGit runs one NUL-terminated git listing through targetGit. Git reports a directory it
+// cannot open as a warning with exit 0, so any warning fails the read, as does output that
+// does not end in NUL.
+func looseGit(rt, admin string, args ...string) ([]string, error) {
+	out, stderr, err := targetGit(rt, admin, append([]string{"-c", "core.untrackedCache=false"}, args...)...)
+	if errors.As(err, &configHoldError{}) {
+		return nil, err
+	}
+	args = args[slices.IndexFunc(args, func(a string) bool { return a == "status" || a == "ls-files" }):]
 	said, _, _ := strings.Cut(strings.TrimSpace(stderr), "\n")
 	if err != nil {
 		return nil, fmt.Errorf("git %s: %w: %s", args[0], err, said)

@@ -667,7 +667,7 @@ func runRoleClean(f roleFlags) (err error) {
 	}
 
 	// Untracked files, and ignored files nothing rebuilds, exist only here (loosefiles.go).
-	if err := refuseLooseFiles(rt); err != nil {
+	if err := refuseLooseFiles(guard.commonDir, rt); err != nil {
 		return err
 	}
 
