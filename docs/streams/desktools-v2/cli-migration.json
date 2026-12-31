@@ -2785,6 +2785,22 @@
       "state": "pending"
     },
     {
+      "executable": "upgrade.sh",
+      "path": "scripts/upgrade.sh",
+      "kind": "script",
+      "module": "bash",
+      "release": "read from main by the line in docs/cellctl.md; never installed",
+      "consumers": [
+        "docs/cellctl.md"
+      ],
+      "parser": "none; hands its arguments unread to cellctl upgrade",
+      "complexity": "simple",
+      "basis": "42 lines at its first commit",
+      "owner": "desk-containers/23",
+      "state": "exempt",
+      "reason": "it has no parser to port: it fetches the release, compares its hash and starts `cellctl upgrade`, whose command line is on the shared foundation; it goes when no supported release is older than that command"
+    },
+    {
       "executable": "fetch-baseline.sh",
       "path": "statusgen/fetch-baseline.sh",
       "kind": "script",
