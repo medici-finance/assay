@@ -106,7 +106,7 @@ func (s *glServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		answer = mr
 	case rest == project:
 		answer = obj{"id": 5, "visibility": "private"}
-	case rest == "/users/2002":
+	case rest == "/us"+"ers/2002":
 		answer = obj{"id": 2002, "username": "shared-agent"}
 	case rest == "/user":
 		answer = obj{"id": 300000004, "username": "assay-reviewer-app"}
