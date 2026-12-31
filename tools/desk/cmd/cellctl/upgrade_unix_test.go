@@ -1157,9 +1157,8 @@ func TestUpgradeOpensReadyOnlyItsOwn(t *testing.T) {
 	if err := w.types("y\n", true); err == nil || !strings.Contains(err.Error(), "did not open it") || !w.gl.Changes[50].Draft {
 		t.Errorf("a draft of somebody else: %v", err)
 	}
-	w.gl.Changes[50].Body = requestLead + "Hold-until: #51\n"
-	w.gl.Changes[51] = &gitlabtest.Change{Issue: gitlabtest.Issue{IID: 51, Author: 1, State: "opened"}, Source: "other", Target: "main", SHA: strings.Repeat("b", 40)}
-	if err := w.types("y\n", true); err == nil || !strings.Contains(err.Error(), "holds this change until #51 merges") || !w.gl.Changes[50].Draft {
+	w.gl.Changes[50].Body = requestLead + "Hold-until: #99\n"
+	if err := w.types("y\n", true); err == nil || !strings.Contains(err.Error(), "holds this change until #99 merges") || !w.gl.Changes[50].Draft {
 		t.Errorf("a draft with a hold: %v", err)
 	}
 	f, _ := w.roleForge("worker")
