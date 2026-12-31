@@ -63,6 +63,7 @@ func TestK8sUpReportsADeskThatDidNotStart(t *testing.T) {
 	open := func(role string) error {
 		if role == "worker-desk" {
 			startDesk(t, c, role)
+			c.noteSurface(role, surfaceReceipt{Cockpit: "herdr", Surface: "tab7"})
 		}
 		return nil
 	}
@@ -74,6 +75,9 @@ func TestK8sUpReportsADeskThatDidNotStart(t *testing.T) {
 	}
 	if rows[1].State != upStateUp {
 		t.Errorf("a desk that started is not up: %+v", rows[1])
+	}
+	if rec, err := readSurfaceReceipt(c.cadenceDir("worker-desk")); err != nil || rec == nil || rec.Surface != "tab7" || rec.HarnessPID <= 0 {
+		t.Errorf("its window is not recorded, so it cannot be closed alone: %+v %v", rec, err)
 	}
 }
 

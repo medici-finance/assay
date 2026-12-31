@@ -2200,6 +2200,7 @@ func TestUpgradeNamesWhatItEnds(t *testing.T) {
 		for _, back := range []bool{false, true} {
 			begin := func(t *testing.T) *upgradeWorld {
 				w := newUpgradeWorld(t, "gitlab")
+				w.installed("v1.0.0") // so the way back has tools to exchange
 				w.write("cells/acme/cell.env", strings.Replace(w.read("cells/acme/cell.env"), "CELL_KIND=house", "CELL_KIND="+kind, 1))
 				t.Cleanup(func() {
 					if pid := w.orphan(); pid > 0 {
