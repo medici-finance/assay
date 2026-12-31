@@ -357,6 +357,11 @@ func dispatch(o dispatchOpts) error {
 			// The snapshot retention, listed and never applied: a dry run removes nothing.
 			reportVerifySnaps(plan.claimKey, true)
 		}
+		scratch, serr := deskkit.ClaimScratchDir(plan.claimKey)
+		if serr != nil {
+			return serr
+		}
+		plan.scratchPath = scratch
 		prompt, perr := assemblePrompt(o, plan, plan.home)
 		if perr != nil {
 			return perr
@@ -648,6 +653,19 @@ func dispatch(o dispatchOpts) error {
 		recordDispatchRefInWorktree(o, home, dispatchRef)
 
 	}
+
+	// The run's own scratch folder (#9799). Every worker of this session inherits one TMPDIR,
+	// so without it two runs write the same names in the same place. No folder, no prompt: a
+	// run told nothing falls back to the shared one.
+	scratch, scratchErr := deskkit.MakeClaimScratchDir(plan.claimKey)
+	if scratchErr != nil {
+		released := held.release()
+		return held.settle(deskkit.Unverifiable(fmt.Sprintf(
+			"step %s: could not create this run's scratch folder, so no prompt is emitted. The claim was %s. %v",
+			stepWorktreeCreate, released, scratchErr), scratchErr))
+	}
+	plan.scratchPath = scratch
+	o.say("%s OK: scratch folder %s", stepWorktreeCreate, scratch)
 
 	// before_run — runs after the worktree is prepared and BEFORE the prompt is emitted (the
 	// agent's "run"). FATAL failure class: a failure ABORTS the attempt — no prompt is
@@ -945,6 +963,9 @@ type dispatchPlan struct {
 	packetPath string
 	// Optional attribution stays in an owner-only local sidecar, never prompt logs.
 	performancePath string
+	// scratchPath is this claim's own scratch folder, named in the prompt (#9799): every
+	// dispatched run has one. A dry run names it without creating it.
+	scratchPath string
 	// outcomePath is the absolute directory a VERIFIER writes its outcome record into before
 	// landing it with `deskevidence --outcome-record` (outcomepath.go): outside the home and the
 	// dispatcher root, per run. "" for every other kit; the prompt names it iff it is set.
