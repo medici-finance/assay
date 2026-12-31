@@ -351,6 +351,9 @@ func mergeMirrorRetry(a, b mirror.RetryEvidence) mirror.RetryEvidence {
 	return a
 }
 
+// mirrorQuotaWindow is how long one GitHub request quota lasts.
+const mirrorQuotaWindow = time.Hour
+
 func mirrorRetryEvidence(provider mirror.Provider, status int, h http.Header, now time.Time) mirror.RetryEvidence {
 	if h == nil {
 		return mirror.RetryEvidence{Knowledge: mirror.RetryUnknown}
@@ -369,21 +372,36 @@ func mirrorRetryEvidence(provider mirror.Provider, status int, h http.Header, no
 		return strings.TrimSpace(values[0]), true
 	}
 	setFloor := func(floor time.Time) {
-		if floor.Before(now) {
-			unknown = true
-		}
 		if floor.After(out.NotBefore) {
 			out.NotBefore = floor
+		}
+	}
+	setDelay := func(delay time.Duration) {
+		out.Delay, out.DelayKnown = max(out.Delay, delay), true
+		setFloor(now.Add(delay))
+	}
+	// A stated time is on the forge's clock, so the wait for it is counted from the
+	// answer's own Date. Without a Date it is counted from this clock. The time itself
+	// stays a lower bound too. over is what a time already reached means.
+	setTime := func(at time.Time, over func(late time.Duration)) {
+		setFloor(at)
+		from, dated := now, false
+		if date, err := http.ParseTime(h.Get("Date")); err == nil {
+			from, dated = date, true
+		}
+		if at.Before(from) || dated && at.Equal(from) {
+			over(from.Sub(at))
+		} else if dated {
+			setDelay(at.Sub(from))
 		}
 	}
 	retry, hasRetry := value("Retry-After")
 	if hasRetry {
 		seconds, err := strconv.ParseUint(retry, 10, 64)
 		if err == nil && seconds <= math.MaxInt64/uint64(time.Second) {
-			out.Delay, out.DelayKnown = time.Duration(seconds)*time.Second, true
-			setFloor(now.Add(out.Delay))
+			setDelay(time.Duration(seconds) * time.Second)
 		} else if stamp, err := http.ParseTime(retry); err == nil {
-			setFloor(stamp)
+			setTime(stamp, func(late time.Duration) { unknown = unknown || late > 0 && stamp.Before(now) })
 		} else {
 			unknown = true
 		}
@@ -404,7 +422,17 @@ func mirrorRetryEvidence(provider mirror.Provider, status int, h http.Header, no
 			if !ok || err != nil || strings.Trim(reset, "0123456789") != "" || epoch < 0 || epoch > 253402300799 {
 				unknown = true
 			} else {
-				setFloor(time.Unix(epoch, 0).UTC())
+				setTime(time.Unix(epoch, 0).UTC(), func(late time.Duration) {
+					// The stated second has begun, yet the quota was used up. The last request
+					// of a window sees that, and so does a clock ahead of the quota's. Each such
+					// answer waits longer than the last, so a wrong clock costs few requests.
+					// Later than a whole window contradicts itself.
+					if late > mirrorQuotaWindow {
+						unknown = true
+						return
+					}
+					setDelay(late + time.Second)
+				})
 			}
 		}
 	}

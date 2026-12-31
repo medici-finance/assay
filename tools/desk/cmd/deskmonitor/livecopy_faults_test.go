@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -67,10 +68,10 @@ func TestLiveCopySwapDuringWalk(t *testing.T) {
 }
 
 // TestLiveCopyManyIssuesInOneSecond — a bulk edit gives more than a page of issues the newest
-// stamp. Just after it the check takes two pages and must still settle; later it takes one.
+// stamp. Just after it the check takes two pages, is made twice and settles; later it takes one page.
 func TestLiveCopyManyIssuesInOneSecond(t *testing.T) {
 	rows := seq(1, 250)
-	for stamp, calls := range map[string]int{time.Now().UTC().Format(time.RFC3339): 5, "2026-09-05T00:00:00Z": 4} {
+	for stamp, calls := range map[string]int{time.Now().UTC().Format(time.RFC3339): 7, "2026-09-05T00:00:00Z": 4} {
 		for i := range rows[:150] {
 			rows[i].UpdatedAt = stamp
 		}
@@ -142,6 +143,60 @@ func TestLiveCopyQuotaEndsDuringWalk(t *testing.T) {
 	r.recovers(t, 20*time.Second)
 }
 
+// TestLiveCopyQuotaResetReached — GitHub states the reset as a whole second on its own clock, so that
+// second can already have begun, or be over on this clock, while the quota is still used up. It is a
+// pause all the same: no reader is told to call an operator, the copy comes back, and few requests go
+// out before it does.
+func TestLiveCopyQuotaResetReached(t *testing.T) {
+	const ahead = 3 * time.Second // this machine's clock against the one the reset is stated on
+	for name, c := range map[string]struct {
+		date    time.Duration // the answer's Date against this machine's clock
+		refused time.Duration // how long GitHub refuses; zero is one good answer that used up the quota
+		most    int32
+	}{
+		"the last request in the reset second":   {most: 1},
+		"this clock is ahead":                    {date: -ahead, refused: 5 * time.Second, most: 2},
+		"the reset is over by the answer's Date": {refused: 5 * time.Second, most: 4},
+	} {
+		t.Run(name, func(t *testing.T) {
+			good := fixtureRead{Issues: seq(1, 5)}
+			r := newLiveRig(t, good, time.Second, quick)
+			end, reset, spent := time.Now().Add(c.refused), time.Now().Add(c.refused-ahead), atomic.Int32{}
+			if c.refused == 0 {
+				reset = end
+			}
+			r.fake.header = func(h http.Header) { // the fake's lock is held
+				h.Set("Date", time.Now().Add(c.date).UTC().Format(http.TimeFormat))
+				read := good
+				if time.Now().Before(end) {
+					read = fixtureRead{Status: 403, Message: "API rate limit exceeded"}
+				} else if c.refused > 0 || spent.Load() > 0 {
+					r.fake.cycle.Reads[repoT] = good
+					return
+				}
+				r.fake.cycle.Reads[repoT] = read
+				spent.Add(1)
+				h.Set("X-RateLimit-Remaining", "0")
+				h.Set("X-RateLimit-Reset", fmt.Sprint(reset.Unix()))
+			}
+			for began := time.Now(); ; time.Sleep(300 * time.Millisecond) {
+				got := r.pollLive(t, repoT)
+				if strings.Contains(got.out, "an operator must act") {
+					t.Fatalf("a quota with a stated reset stopped the copy for good: %s", got.out)
+				}
+				if since := time.Since(began); got.code == 0 && got.calls > 0 && since > c.refused+time.Second {
+					break
+				} else if since > 25*time.Second {
+					t.Fatalf("the copy did not come back: %s", got.out)
+				}
+			}
+			if n := spent.Load(); n > c.most {
+				t.Fatalf("%d requests while the quota was used up, want at most %d", n, c.most)
+			}
+		})
+	}
+}
+
 // TestLiveCopyWindowBudgetEndsDuringWalk — the same for the operator's own budget per window.
 func TestLiveCopyWindowBudgetEndsDuringWalk(t *testing.T) {
 	r := newLiveRigWith(t, fixtureRead{Issues: seq(1, 250)}, servetest.Options{MaxAge: maxAge, PerWindow: 5, Limits: func(l *refresh.Limits) {
@@ -160,7 +215,7 @@ func TestLiveCopyWindowBudgetEndsDuringWalk(t *testing.T) {
 // when to ask again. Nothing at run time ends that, so the reader and the start-up lines must say so.
 func TestLiveCopyStopsOnPlain403(t *testing.T) {
 	r := newLiveRig(t, fixtureRead{Issues: seq(1, 5)}, maxAge, quick)
-	const cause = "an operator must act: the forge once refused a request without saying when to ask again"
+	const cause = "an operator must act: one answer from the forge limited requests without a usable time to ask again"
 	r.set(fixtureRead{Status: 403, Message: "Resource not accessible by integration"})
 	r.told(t, cause, 1, true)
 	r.set(fixtureRead{Issues: seq(1, 5)})
@@ -169,7 +224,7 @@ func TestLiveCopyStopsOnPlain403(t *testing.T) {
 	r.stack.StopServer(t)
 	r.stack.StartServer(t)
 	r.told(t, cause, 0, true)
-	if !strings.Contains(r.stack.Started, "forgeserve: STOPPED: ") || !strings.Contains(r.stack.Started, "refused a request without saying when") {
+	if !strings.Contains(r.stack.Started, "forgeserve: STOPPED: ") || !strings.Contains(r.stack.Started, "without a usable time to ask again") {
 		t.Fatalf("the start-up lines do not name the stop:\n%s", r.stack.Started)
 	}
 }

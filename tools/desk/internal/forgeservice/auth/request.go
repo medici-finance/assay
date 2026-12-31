@@ -37,11 +37,11 @@ func (c Cause) Text() (text string, lasting bool) {
 	case CauseSpent:
 		return "it has used its lifetime allowance of forge requests", true
 	case CauseAnswer:
-		return "the forge once refused a request without saying when to ask again, as with a plain 403", true
+		return "one answer from the forge limited requests without a usable time to ask again, as a plain 403 does", true
 	case CauseUnreported:
 		return "it stopped or lost its database during a forge request and never recorded how the request ended", true
 	case CauseUnsettled:
-		return "a refresh ended with its request count in doubt", true
+		return "a refresh ended with its request count in doubt, as after a redirect", true
 	case CauseFull:
 		return "the copy has reached limits.maxRecords or limits.maxBytes, which count closed and deleted issues too", true
 	case CauseClock:
