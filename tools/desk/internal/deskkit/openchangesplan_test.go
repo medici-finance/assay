@@ -247,7 +247,12 @@ func TestPlannedQueueEqualsSerialWalk(t *testing.T) {
 func TestPlannedQueueWithoutItsIndex(t *testing.T) {
 	q := newMovingQueue(60)
 	q.errors = []any{map[string]any{"message": "timed out", "path": []any{"repository", "index", "edges", 3}}}
-	if _, nums := q.read(t); !slices.Equal(nums, newMovingQueue(60).open) || q.count("page") != 2 || q.count("chosen") != 0 {
+	q.event = func(q *movingQueue, i int) {
+		if i == 0 {
+			q.remove(300) // the index lists it still
+		}
+	}
+	if _, nums := q.read(t); !slices.Equal(nums, q.open) || q.count("page") != 2 || q.count("chosen") != 0 {
 		t.Errorf("%d changes, requests %v", len(nums), q.requests)
 	}
 }
