@@ -207,12 +207,16 @@ func (c *Controller) SendBack(ctx context.Context, by string, job int64, head, t
 		if state != "ready" && state != "held" || head == "" || head != cur {
 			return fmt.Errorf("%w: job %d is %s at %s", ErrNo, job, state, cur)
 		}
-		var built bool
-		if err := tx.QueryRow(ctx, `SELECT built FROM jobs WHERE id=$1`, job).Scan(&built); err != nil {
+		var built, paused bool
+		if err := tx.QueryRow(ctx, `SELECT j.built, control.repairs='off' AND EXISTS (SELECT 1 FROM events WHERE `+repairStarted+`)
+			FROM jobs j CROSS JOIN control WHERE j.id=$2`, failsOnMain, job).Scan(&built, &paused); err != nil {
 			return err
 		}
 		if built {
 			return fmt.Errorf("%w: the work of job %d is on main already", ErrNo, job)
+		}
+		if paused {
+			return fmt.Errorf("%w: job %d is a repair and repairs are switched off", ErrNo, job)
 		}
 		if err := dropCandidates(ctx, tx, job); err != nil {
 			return err

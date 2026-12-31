@@ -282,10 +282,14 @@ const stillOpen = "\n\nStill open from before:\n"
 
 // sendBack returns a wrong result to the queue with the reason, until the tries are used up.
 func (c *Controller) sendBack(ctx context.Context, tx pgx.Tx, job int64, from string, tries, maxTries int, actor, why string) error {
-	// A build that came to nothing has answered none of what was said about the work before it. Of several such builds only the last is told.
-	if _, err := tx.Exec(ctx, `UPDATE jobs SET tries=tries+1, feedback=left($2::text||CASE WHEN NOT $3 OR feedback='' THEN ''
-		WHEN strpos(feedback,$4)>0 THEN substr(feedback,strpos(feedback,$4)) WHEN starts_with(feedback,'build: ') THEN '' ELSE $4||feedback END,12000) WHERE id=$1`,
-		job, clean(why), from == "building", stillOpen); err != nil {
+	// Keep the owner's latest request even when the new findings fill the feedback limit.
+	// A build that came to nothing has answered none of the previous findings. Of several such builds only the last is told.
+	if _, err := tx.Exec(ctx, `WITH owner AS (SELECT coalesce((SELECT $4::text||$5::text||substr(detail,strpos(detail,E'\n')+1)
+			FROM events WHERE job_id=$1 AND kind='sent-back' ORDER BY id DESC LIMIT 1),'') AS request)
+		UPDATE jobs SET tries=tries+1, feedback=CASE WHEN NOT $3 THEN left($2,12000-length(request))||request
+		ELSE left($2::text||CASE WHEN feedback='' THEN '' WHEN strpos(feedback,$4)>0 THEN substr(feedback,strpos(feedback,$4))
+			WHEN starts_with(feedback,'build: ') THEN '' ELSE $4||feedback END,12000) END FROM owner WHERE id=$1`,
+		job, clean(why), from == "building", stillOpen, ownersWords); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM bundles WHERE job_id=$1 AND kind='checkpoint'`, job); err != nil {

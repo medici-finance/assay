@@ -358,12 +358,15 @@ const failsOnMain = "its checks fail on main"
 
 const repairsOff = failsOnMain + ", and repairs are switched off\n"
 
+// repairStarted identifies the transition into a repair. $1 is failsOnMain.
+const repairStarted = `job_id=j.id AND kind='state' AND actor='checks' AND from_state='ready' AND to_state='queued' AND starts_with(detail,$1)`
+
 // holdRepairs takes back the repairs that wait for a worker, while the owner has them switched off. One that has a pull request keeps what
 // is known of it. Any other becomes again what it was, work that owes only its checks, so that they run anew when the owner lets it go on.
 func (c *Controller) holdRepairs(ctx context.Context) error {
 	return c.DB.Tx(ctx, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT j.id, j.pr=0, e.detail FROM jobs j CROSS JOIN control CROSS JOIN LATERAL (SELECT detail FROM events
-				WHERE job_id=j.id AND kind='state' AND actor='checks' AND from_state='ready' AND to_state='queued' AND starts_with(detail,$1) ORDER BY id DESC LIMIT 1) e
+				WHERE `+repairStarted+` ORDER BY id DESC LIMIT 1) e
 			WHERE control.repairs='off' AND j.state='queued' AND NOT j.built ORDER BY j.id FOR UPDATE OF j`, failsOnMain)
 		if err != nil {
 			return err

@@ -126,8 +126,9 @@ test fails for a route that is not in its list. Adding one: a line there and a l
 * `landing`: the `land` effect moves main from the candidate's parent to the candidate (compare and swap).
 * A `gate: human` job, or any job when `merge_mode=approve`, waits in `ready` until the owner approves that exact head.
 * The owner can also send the work back, with a comment: `fleet sendback JOB HEAD TEXT`, or "Send back" on the job's page of the board. It is possible for a `ready` or `held` job that is not on main yet, and only
-  for exactly that head. The approval and the candidates end, writes that this commit still waits for are dropped, the job has all its tries again, and it goes to `queued`. The next build carries on from that commit with the owner's words
-  as its feedback. Every later review is told them too, marked as the owner's: what they ask for counts like a task of the brief. They stand in the history (event `sent-back`), at most 1900 characters.
+  for exactly that head. For a repair, repairs must be on. The approval and the candidates end, writes that this commit still waits for are dropped, the job has all its tries again, and it goes to `queued`.
+  The next build carries on from that commit. The owner's latest request stays in the feedback alongside later review findings. Each request stays in the history (event `sent-back`, at most 1900 characters).
+  Reviews treat the owner's requests as part of the brief. The 12000-character review history keeps them ahead of review findings and drops the oldest requests first if the requests alone exceed the limit.
 
 ## Rules that must always hold (each has a test)
 

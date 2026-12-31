@@ -53,6 +53,26 @@ func TestOnlyWhatWasReadIsSentBack(t *testing.T) {
 	}
 }
 
+// A repair with no pull request would lose its bundle on the next tick if repairs were off.
+func TestSendingBackARepairNeedsRepairsOn(t *testing.T) {
+	r, c := trainRig(t)
+	ctx := context.Background()
+	r.queue(t, c, "a")
+	r.sql(t, `UPDATE jobs SET state='held', head_sha='h', feedback='old'`)
+	r.sql(t, `INSERT INTO events (job_id,kind,from_state,to_state,actor,detail) VALUES (1,'state','ready','queued','checks',$1)`, failsOnMain+": repairing")
+	r.sql(t, `UPDATE control SET repairs='off'`)
+	if err := c.SendBack(ctx, "kim", 1, "h", "again"); !errors.Is(err, ErrNo) || !strings.Contains(err.Error(), "repairs are switched off") {
+		t.Fatalf("repairs off: %v", err)
+	}
+	ok(t, c.holdRepairs(ctx))
+	const job = `SELECT concat_ws(' ',state,head_sha,feedback,(SELECT count(*) FROM events WHERE kind='sent-back')) FROM jobs`
+	r.expect(t, "unchanged", "held h old 0", job)
+	r.sql(t, `UPDATE control SET repairs='on'`)
+	ok(t, c.SendBack(ctx, "kim", 1, "h", "again"))
+	ok(t, c.holdRepairs(ctx))
+	r.expect(t, "queued", "queued h "+ownersWords+"again 1", job)
+}
+
 // What the owner says reaches the next build, which carries on from the judged commit, and every review after it, as the owner's words. The
 // approval ends, no try is lost, and nothing of the old commit lands.
 func TestTheOwnersWordsReachBuildAndReview(t *testing.T) {
@@ -105,12 +125,17 @@ func TestTheOwnersWordsReachBuildAndReview(t *testing.T) {
 	if got := told(); !slices.Equal(got, want) {
 		t.Errorf("the review is told %+v", got)
 	}
-	// Long reviews after it push out the older reviews, never the owner.
+	// Attempts and events use separate sequences. Put the new reviews ahead of the owner's event by id.
+	r.sql(t, `SELECT setval('attempts_id_seq', (SELECT max(id) FROM events) + 100)`)
 	for range 4 {
-		r.reviewed(t, c, two, api.Result{Outcome: "wrong", Detail: strings.Repeat("x", 5000)})
+		r.reviewed(t, c, two, api.Result{Outcome: "wrong", Detail: strings.Repeat("x", 13000)})
+	}
+	feedback := r.text(t, `SELECT feedback FROM jobs WHERE key='a'`)
+	if !strings.HasPrefix(feedback, "review: ") || !strings.HasSuffix(feedback, stillOpen+ownersWords+"The old test\nfails now.") {
+		t.Error("the next builder needs both the review and the owner's request")
 	}
 	if got := told(); len(got) != 3 || got[0] != want[1] {
-		t.Errorf("after four long reviews it is told %d, the first %+v", len(got), got[0])
+		t.Errorf("after four long reviews it is told %d messages without the owner first", len(got))
 	}
 }
 
