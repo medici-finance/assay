@@ -63,20 +63,32 @@ func fileAt(dir, rev, path string) (string, error) {
 	return repoAt(dir, func(r *gitcore.Repo) (string, error) { return r.FileAt(rev, path) })
 }
 
-// changed lists what a commit changes against another one, each with the content before and after.
+// changed lists what a commit changes against another one, each file with its content before or after.
 func changed(dir, from, to string) ([]string, error) {
-	return repoAt(dir, func(r *gitcore.Repo) ([]string, error) {
-		list, err := r.DiffNameStatus(from, to)
-		var out []string
-		for _, c := range list {
-			was, err1 := r.EntryID(from, c.Path)
-			now, err2 := r.EntryID(to, c.Path)
-			if err = errors.Join(err, err1, err2); err != nil {
-				return nil, err
-			}
-			out = append(out, c.Status+" "+c.Path+" "+was+" "+now)
+	return repoAt(dir, func(r *gitcore.Repo) (out []string, err error) {
+		was, err := r.TreeEntries(from, true, false)
+		if err != nil {
+			return nil, err
 		}
-		return out, err
+		now, err := r.TreeEntries(to, true, false)
+		if err != nil {
+			return nil, err
+		}
+		had := map[gitcore.TreeEntry]bool{}
+		for _, e := range was {
+			had[e] = true
+		}
+		for _, e := range now {
+			if !had[e] {
+				out = append(out, "+ "+e.Mode+" "+e.Hash+" "+e.Path)
+			}
+			delete(had, e)
+		}
+		for e := range had {
+			out = append(out, "- "+e.Mode+" "+e.Hash+" "+e.Path)
+		}
+		slices.Sort(out)
+		return out, nil
 	})
 }
 
