@@ -9,7 +9,6 @@ import (
 	"io/fs"
 	"maps"
 	"path"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -57,7 +56,7 @@ func run(c *Call) int {
 	var asked want
 	var in admission
 	if c.Check {
-		asked.briefs = append(c.Args, c.Brief)
+		asked.briefs = []string{c.ref()}
 	} else if len(c.Roots) == 1 {
 		var err error
 		if in, err = c.admitted(c.Roots[0], c.ref()); err != nil {
@@ -474,27 +473,11 @@ func (c *Call) ref() string {
 	return c.Brief
 }
 
-// runBrief takes an id or the path of the brief's file.
+// runBrief is the brief that the caller names, where all of its checks could be read.
 func (c *Call) runBrief(t *tree.Tree) (*tree.Brief, error) {
-	ref := c.ref()
-	var b *tree.Brief
-	if filepath.Ext(ref) != ".md" {
-		var err error
-		if b, err = c.brief(t, ref); err != nil {
-			return nil, err
-		}
-	} else {
-		if !filepath.IsAbs(ref) {
-			ref = filepath.Join(t.Root, ref)
-		}
-		for _, x := range t.ByID {
-			if filepath.Join(t.Root, x.Path) == ref {
-				b = x
-			}
-		}
-		if b == nil {
-			return nil, fmt.Errorf("%s is not a brief of the board", ref)
-		}
+	b, err := c.brief(t, c.ref())
+	if err != nil {
+		return nil, err
 	}
 	for _, g := range t.Gaps {
 		if g.Blocks && g.Path == b.Path { // a pass of the checks that were read would look like a pass of all
