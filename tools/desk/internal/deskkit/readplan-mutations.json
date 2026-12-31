@@ -1,0 +1,71 @@
+{
+  "test": "go test ./internal/deskkit -run \"TestPlannedQueue|TestQueueFile|TestQueueBranch|TestChangeHistory|TestReadCommitFiles|TestCommitFacts\" -count=1",
+  "control": {
+    "name": "CONTROL: a change the index lists and no page carries is dropped",
+    "file": "internal/deskkit/openchangesplan.go",
+    "old": "\tif len(missing) == 0 {",
+    "new": "\tif len(missing) >= 0 {"
+  },
+  "mutations": [
+    {
+      "name": "a renamed file's list is taken as whole, without its old path",
+      "file": "internal/deskkit/forge_github.go",
+      "old": "\t\tcase \"DELETED\":\n\t\t\tstatus = \"removed\"\n\t\tdefault:",
+      "new": "\t\tcase \"DELETED\", \"RENAMED\":\n\t\t\tstatus = \"removed\"\n\t\tdefault:"
+    },
+    {
+      "name": "a file list shorter than the forge's count is taken as whole",
+      "file": "internal/deskkit/forge_github.go",
+      "old": "len(n.Files.Nodes) != *n.ChangedFiles {",
+      "new": "len(n.Files.Nodes) > *n.ChangedFiles {"
+    },
+    {
+      "name": "a listed change that cannot be read is left out",
+      "file": "internal/deskkit/openchangesplan.go",
+      "old": "\tif err != nil {\n\t\treturn nil, false, err\n\t}\n\tif len(unread) > 0 {",
+      "new": "\tif err != nil {\n\t\treturn items, truncated, nil\n\t}\n\tif len(unread) > 0 {"
+    },
+    {
+      "name": "pages are still sent after a refusal",
+      "file": "internal/deskkit/openchangesplan.go",
+      "old": "\tif p.err = w.refusal(); p.err != nil {",
+      "new": "\tif p.err = w.refusal(); false {"
+    },
+    {
+      "name": "a rate limit about a file list is taken for a missing list",
+      "file": "internal/deskkit/forge_github.go",
+      "old": "\tif rateLimitText.MatchString(e.Type) || rateLimitText.MatchString(e.Message) {\n\t\treturn false\n\t}\n\tfor _, p := range e.Path {",
+      "new": "\tfor _, p := range e.Path {"
+    },
+    {
+      "name": "the kept changes are given out without the forge's count",
+      "file": "internal/deskkit/changehistory.go",
+      "old": "\t\tif h.counts() != counts {",
+      "new": "\t\tif false {"
+    },
+    {
+      "name": "a walk of several pages is not repeated at the front",
+      "file": "internal/deskkit/changehistory.go",
+      "old": "\t\tif pages > 1 {\n\t\t\tcontinue\n\t\t}",
+      "new": "\t\tif pages > 1 && pass > 0 {\n\t\t\tcontinue\n\t\t}"
+    },
+    {
+      "name": "the last page of the first walk is lost",
+      "file": "internal/deskkit/changehistory.go",
+      "old": "\t\tstop := visit(a)\n\t\treturn pager.Page[struct{}]{More: a.page.More && !stop, Next: a.page.Next}, nil",
+      "new": "\t\treturn pager.Page[struct{}]{More: a.page.More && !visit(a), Next: a.page.Next}, nil"
+    },
+    {
+      "name": "a file is taken without proof that it is the commit's",
+      "file": "internal/deskkit/commitfiles.go",
+      "old": " || !gitBlobMatches(b.OID, []byte(*b.Text)) {",
+      "new": " {"
+    },
+    {
+      "name": "a symlink is taken for a file",
+      "file": "internal/deskkit/commitfiles.go",
+      "old": "\t\t\tc.File.Mode != gitModeRegular && c.File.Mode != gitModeExecutable {",
+      "new": "\t\t\tc.File.Mode == 0 {"
+    }
+  ]
+}

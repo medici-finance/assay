@@ -35,3 +35,9 @@ The GitHub snapshot producer supplies the new scalar; GitLab continues to report
 The fail-first actions controls cover duplicate metadata reads and a changing live visibility behind unchanged PR facts. Additional controls retain unavailable-value fallback, failed-fallback visibility, all three enum mappings, and rejection of partial GraphQL results. The existing exact-query test retains every scope/rollup/page-bound assertion and explicitly pins the additional repository scalar; its historical query-cost record remains historical. The canonical four-mutation harness has a healthy baseline, a distinct caught control, four caught mutations, zero survivors and zero could-not-mutate results, with exact source restoration. It is a local harness, not a new CI-matrix enforcement claim.
 
 The full shared-suite aggregate and exact unchanged baseline control are reported separately in the PR; no deadline, scanner or check is changed to produce a passing result.
+
+## What the queue read carries since the file lists moved into it
+
+On GitHub the review-queue read also carries each change's file list, and the newest five commits of the default branch. A change whose list is not whole there is still read on its own: one with more than 100 files, or with a renamed or copied file, whose old path GraphQL does not give. The first request names up to 100 changes with their cursors, so the pages after the first are asked for together. A change that is named there and that no page carries is read by its number, and is left out only when the forge says that it is closed.
+
+`TestActionsReadsFileListsWithTheQueue` and `TestActionsReadsMainHealthFromTheQueue` hold the request counts against the local stand-in. Both compare the rows with those of a read per change.

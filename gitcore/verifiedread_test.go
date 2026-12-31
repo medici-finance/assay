@@ -165,7 +165,7 @@ func TestVerifiedReadsRefuseAnAlteredObject(t *testing.T) {
 	if data, err := good.VerifiedFile(head, "own.txt", 100); err != nil || string(data) != "2\n" {
 		t.Fatalf("own.txt: %q, %v", data, err)
 	}
-	for _, path := range []string{"absent", "dir", "own.txt/x", "sub", ""} {
+	for _, path := range []string{"absent", "dir", "own.txt/x", "sub"} {
 		if _, err := good.VerifiedFile(head, path, 100); !errors.Is(err, ErrNotRegularFile) {
 			t.Errorf("%q: %v, want ErrNotRegularFile", path, err)
 		}
@@ -196,5 +196,43 @@ func TestVerifiedReadsRefuseAnAlteredObject(t *testing.T) {
 	}
 	if data, err := bad.VerifiedFile(head, "own.txt", 100); err == nil {
 		t.Errorf("an altered blob was read: %q", data)
+	}
+}
+
+func TestVerifiedTreeReadsMatchGit(t *testing.T) {
+	g, base, head := interval(t)
+	r, err := Open(g.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, commit := range []string{base, head} {
+		for _, path := range []string{"swap", "swap/in", "swap/in/side.txt", "dir", "dir/a.txt", "sub", "mode.sh", "absent", "own.txt/x", "dir/absent/x"} {
+			want := ""
+			if f := strings.Fields(g.git("ls-tree", commit, "--", path)); len(f) > 1 {
+				want = f[1]
+			}
+			if got, err := r.VerifiedKind(commit, path); err != nil || got != want {
+				t.Errorf("%s at %.8s: kind %q (%v), want %q", path, commit, got, err, want)
+			}
+			var files []string
+			if out := g.git("ls-tree", "-r", "--name-only", commit, "--", path+"/"); out != "" && want == "tree" {
+				files = strings.Split(out, "\n")
+			}
+			if got, err := r.VerifiedFiles(commit, path); err != nil || !slices.Equal(got, files) {
+				t.Errorf("%s at %.8s: files %v (%v), want %v", path, commit, got, err, files)
+			}
+		}
+	}
+	for _, path := range []string{"", ".", "dir/", "/dir", "dir//a.txt", "../x"} {
+		if _, err := r.VerifiedKind(head, path); err == nil {
+			t.Errorf("%q was taken for a path", path)
+		}
+	}
+	if got, err := r.VerifiedMessage(head); err != nil || got != "last\n" {
+		t.Errorf("message %q, %v", got, err)
+	}
+	g.git("-c", "i18n.commitEncoding=latin1", "commit", "-q", "--allow-empty", "-m", "other")
+	if got, err := r.VerifiedMessage(g.git("rev-parse", "HEAD")); err == nil {
+		t.Errorf("a message in another encoding was read: %q", got)
 	}
 }

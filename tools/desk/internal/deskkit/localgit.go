@@ -1,6 +1,7 @@
 package deskkit
 
 import (
+	"path/filepath"
 	"slices"
 	"sync"
 
@@ -79,13 +80,48 @@ func LocalIntervalPaths(repo ForgeRepo, base, head string) (map[string]bool, boo
 	})
 }
 
-// LocalFileAt is the content of a regular file of at most limit bytes in a commit. A path that the
-// commit does not have as one is not ok, like everything else that is not here.
-func LocalFileAt(repo ForgeRepo, commit, path string, limit int64) ([]byte, bool) {
-	if !immutableCommitRef(commit) {
-		return nil, false
+// localHead is the commit that dir's checkout has at HEAD now, as `git rev-parse --verify
+// HEAD^{commit}` answers, without starting git. ok is false for a checkout that git may read in
+// another way or refuse, and for one that does not read: git then has the word.
+func localHead(dir string) (string, bool) {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return "", false
 	}
-	return fromLocalCheckout(repo, func(r *gitcore.Repo) ([]byte, error) {
-		return r.VerifiedFile(commit, path, limit)
-	})
+	if abs, err = filepath.EvalSymlinks(abs); err != nil {
+		return "", false
+	}
+	top, err := gitcore.Toplevel(abs)
+	if err != nil {
+		return "", false
+	}
+	if why, err := gitcore.NativeFilesystemReadReason(abs, top); err != nil || why != "" {
+		return "", false
+	}
+	if format, err := gitcore.ObjectFormat(top); err != nil || format != gitcore.BuildObjectFormat() {
+		return "", false
+	}
+	if why, err := gitcore.NativeRepositoryReadReason(top); err != nil || why != "" {
+		return "", false
+	}
+	r, err := gitcore.Open(top)
+	if err != nil || r.NativeObjectReadReason() != "" {
+		return "", false
+	}
+	head, err := r.HeadID()
+	if err != nil {
+		return "", false
+	}
+	if why, err := r.CommitTreeReadReason(head); err != nil || why != "" {
+		return "", false
+	}
+	return head, true
+}
+
+// CheckoutHead is the commit a checkout has at HEAD now, read under VerifierReadEnv.
+func CheckoutHead(dir string) (string, error) {
+	if head, ok := localHead(dir); ok {
+		return head, nil
+	}
+	return verifierGit(dir, "rev-parse", "--verify", "HEAD^{commit}")
 }

@@ -15,6 +15,7 @@ import (
 var ghPointQueries = [...]string{
 	ghOpenChangesQuery, ghListChangesQuery, ghReviewQueueQuery,
 	ghOpenChangesFirstQuery, ghReviewQueueFirstQuery, ghReviewQueueLightQuery, ghOpenIndexQuery,
+	ghChangeHistoryQuery, ghCommitFilesQuery,
 	ghChangeCommentsWalkQuery, ghIssueCommentsQuery,
 	ghListIssuesQuery, ghIssueStateEventsQuery, IssueTrustQuery, PRTrustQuery, IssueEventsQuery,
 	verifierIssueBatchQuery, verifierHistoryBatchQuery, verifierLabelsBatchQuery,

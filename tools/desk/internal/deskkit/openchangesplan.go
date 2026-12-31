@@ -197,7 +197,8 @@ func (w *openWalk) fetch(_ context.Context, req pager.Request) (openPage, error)
 		if err != nil {
 			return openPage{}, err
 		}
-		w.visibility, w.branch = strings.ToLower(out.Data.Repository.Visibility), out.Data.Repository.Branch
+		w.visibility = strings.ToLower(out.Data.Repository.Visibility)
+		w.branch = out.Data.Repository.Branch
 		if req.Size == w.doc.size {
 			w.plan(out.Data.Repository.Index)
 		}

@@ -84,6 +84,10 @@ type Repo struct {
 	metadataCommits map[plumbing.Hash]*metadataCommit
 	metadataTrees   map[plumbing.Hash]*object.Tree
 	treeLimit       int // retained decoded trees; 0 means metadataTreeCap
+
+	// verifiedTrees holds trees whose content was checked against their id (verifiedread.go).
+	verifiedMu    sync.Mutex
+	verifiedTrees map[string]map[string]verifiedEntry
 }
 
 // Open opens the repository rooted at dir (an exact repo/worktree root — like

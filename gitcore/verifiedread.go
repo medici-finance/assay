@@ -5,7 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
+	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/go-git/go-git/v5/plumbing"
 )
@@ -76,11 +79,21 @@ const (
 	modeExec    = "100755"
 )
 
-// verifiedTree returns a tree's entries by name; the empty id is the empty tree.
+// verifiedTreeCap is how many decoded trees one Repo keeps between verified reads.
+const verifiedTreeCap = 4096
+
+// verifiedTree returns a tree's entries by name; the empty id is the empty tree. The answer is
+// kept and shared: callers only read it.
 func (r *Repo) verifiedTree(id string) (map[string]verifiedEntry, error) {
 	entries := map[string]verifiedEntry{}
 	if id == "" {
 		return entries, nil
+	}
+	r.verifiedMu.Lock()
+	kept, ok := r.verifiedTrees[id]
+	r.verifiedMu.Unlock()
+	if ok {
+		return kept, nil
 	}
 	raw, err := r.verifiedObject(plumbing.TreeObject, id, 0)
 	if err != nil {
@@ -98,6 +111,12 @@ func (r *Repo) verifiedTree(id string) (map[string]verifiedEntry, error) {
 		entries[name] = verifiedEntry{mode: mode, id: hash.String()}
 		raw = rest[size:]
 	}
+	r.verifiedMu.Lock()
+	defer r.verifiedMu.Unlock()
+	if r.verifiedTrees == nil || len(r.verifiedTrees) >= verifiedTreeCap {
+		r.verifiedTrees = map[string]map[string]verifiedEntry{}
+	}
+	r.verifiedTrees[id] = entries
 	return entries, nil
 }
 
@@ -185,27 +204,83 @@ func (r *Repo) FirstParentPaths(base, tip string, maxCommits int) (map[string]bo
 // folder, a symlink or a submodule.
 var ErrNotRegularFile = errors.New("gitcore: not a regular file in that commit")
 
-// VerifiedFile returns the content of a regular file in the commit with the full id commit.
-func (r *Repo) VerifiedFile(commit, path string, limit int64) ([]byte, error) {
+// verifiedEntryAt returns what a commit has at a path; ok is false when it has nothing there. The
+// path is written as Git writes it: names between single slashes.
+func (r *Repo) verifiedEntryAt(commit, path string) (e verifiedEntry, ok bool, err error) {
+	names := strings.Split(path, "/")
+	for _, name := range names {
+		if name == "" || name == "." || name == ".." {
+			return e, false, fmt.Errorf("gitcore: %q is not a path inside a commit", path)
+		}
+	}
 	tree, _, err := r.verifiedCommit(commit)
 	if err != nil {
-		return nil, err
+		return e, false, err
 	}
-	names := strings.Split(path, "/")
 	for i, name := range names {
 		entries, err := r.verifiedTree(tree)
 		if err != nil {
-			return nil, err
+			return e, false, err
 		}
-		e, ok := entries[name]
-		switch last := i == len(names)-1; {
-		case ok && last && (e.mode == modeRegular || e.mode == modeExec):
-			return r.verifiedObject(plumbing.BlobObject, e.id, limit)
-		case ok && !last && e.mode == modeTree:
-			tree = e.id
-		default:
-			return nil, fmt.Errorf("%w: %s at %s", ErrNotRegularFile, path, commit)
+		if e, ok = entries[name]; !ok || i < len(names)-1 && e.mode != modeTree {
+			return verifiedEntry{}, false, nil
 		}
+		tree = e.id
 	}
-	return nil, fmt.Errorf("%w: %s at %s", ErrNotRegularFile, path, commit)
+	return e, true, nil
+}
+
+// VerifiedFile returns the content of a regular file in the commit with the full id commit.
+func (r *Repo) VerifiedFile(commit, path string, limit int64) ([]byte, error) {
+	e, ok, err := r.verifiedEntryAt(commit, path)
+	if err != nil {
+		return nil, err
+	}
+	if !ok || e.mode != modeRegular && e.mode != modeExec {
+		return nil, fmt.Errorf("%w: %s at %s", ErrNotRegularFile, path, commit)
+	}
+	return r.verifiedObject(plumbing.BlobObject, e.id, limit)
+}
+
+// VerifiedKind returns the object type of what a commit has at a path, as ls-tree prints it:
+// "blob", "tree" or "commit", and "" for nothing.
+func (r *Repo) VerifiedKind(commit, path string) (string, error) {
+	e, ok, err := r.verifiedEntryAt(commit, path)
+	switch {
+	case err != nil || !ok:
+		return "", err
+	case e.mode == modeTree:
+		return "tree", nil
+	case e.mode == "160000":
+		return "commit", nil
+	}
+	return "blob", nil
+}
+
+// VerifiedFiles returns every path below a folder of a commit, in Git's order: files, symlinks and
+// submodules. A folder that is not there has none.
+func (r *Repo) VerifiedFiles(commit, dir string) ([]string, error) {
+	e, ok, err := r.verifiedEntryAt(commit, dir)
+	if err != nil || !ok || e.mode != modeTree {
+		return nil, err
+	}
+	paths := map[string]bool{}
+	if err := r.changedPaths(dir+"/", "", e.id, paths); err != nil {
+		return nil, err
+	}
+	return slices.Sorted(maps.Keys(paths)), nil
+}
+
+// VerifiedMessage returns a commit's message as it is stored. One that says it is not UTF-8 is an
+// error.
+func (r *Repo) VerifiedMessage(commit string) (string, error) {
+	raw, err := r.verifiedObject(plumbing.CommitObject, commit, 0)
+	if err != nil {
+		return "", err
+	}
+	header, message, ok := bytes.Cut(raw, []byte("\n\n"))
+	if !ok || !utf8.Valid(message) || bytes.Contains(header, []byte("\nencoding ")) {
+		return "", fmt.Errorf("gitcore: the message of commit %s is not plain UTF-8", commit)
+	}
+	return string(message), nil
 }

@@ -83,6 +83,7 @@ func TestForgeGraphQLQueriesBalanced(t *testing.T) {
 		"ghReviewQueueFirstQuery":   ghReviewQueueFirstQuery,
 		"ghOpenChangesFirstQuery":   ghOpenChangesFirstQuery,
 		"ghOpenIndexQuery":          ghOpenIndexQuery,
+		"ghChangeHistoryQuery":      ghChangeHistoryQuery,
 		"ghListChangesQuery":        ghListChangesQuery,
 		"PRTrustQuery":              PRTrustQuery,
 		"IssueTrustQuery":           IssueTrustQuery,

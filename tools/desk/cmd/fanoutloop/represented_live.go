@@ -31,7 +31,7 @@ func liveRepresentedPRs(repo string) ([]deskkit.PRRef, bool, error) {
 	if ferr != nil {
 		return nil, false, ferr
 	}
-	refs, incomplete, rerr := deskkit.RepresentedPRRefs(fg, deskkit.ForgeRepo{Owner: owner, Name: name})
+	refs, incomplete, rerr := deskkit.RepresentedPRHistory(fg, deskkit.ForgeRepo{Owner: owner, Name: name})
 	if rerr != nil {
 		return nil, false, rerr
 	}

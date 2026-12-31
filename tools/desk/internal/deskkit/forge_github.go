@@ -992,17 +992,17 @@ const ghReviewQueueReviewsSel = `reviews(first:100){pageInfo{hasNextPage} nodes{
 
 // ghReviewQueueFilesSel is the change's own file list and the forge's count of it, the pair the
 // REST reads GetPullRequest and ListChangedFiles gave the board one change at a time. The forge
-// names no previous path here, so ghQueueFiles accepts no list with a rename or a copy in it.
+// names no previous path here, so ghQueueFileList accepts no list with a rename or a copy in it.
 const ghReviewQueueFilesSel = `changedFiles files(first:100){pageInfo{hasNextPage} nodes{path changeType}}`
 
 // ghReviewQueueQuery is the ReviewQueueSnapshot document: ghOpenChangesQuery with
 // ghReviewQueueReviewsSel and ghReviewQueueFilesSel inserted after baseRefName, plus the
 // repository visibility scalar consumed by actions' policy-drift alarm
-// (TestReviewQueueQueryIsOpenChangesPlusReviews pins exactly those additions). Each page answers its changes whole — change metadata, CI
-// rollup contexts and every change's reviews on one node — so the head a change is classified
-// at and the reviews reduced against it come from one consistent response. Its point cost is
-// the open-changes read's plus two nested connections per change (see the stream's query-cost
-// record).
+// (TestReviewQueueQueryIsOpenChangesPlusReviews pins exactly those additions). Each page
+// answers its changes whole — change metadata, CI rollup contexts and every change's reviews on
+// one node — so the head a change is classified at and the reviews reduced against it come from
+// one consistent response. Its point cost is the open-changes read's plus two nested connections
+// per change (see the stream's query-cost record).
 const ghReviewQueueQuery = `query($owner:String!,$name:String!,$first:Int!,$after:String){repository(owner:$owner,name:$name){visibility pullRequests(states:OPEN,first:$first,after:$after,orderBy:{field:CREATED_AT,direction:DESC}){pageInfo{hasNextPage endCursor} nodes{number title body state isDraft createdAt lastEditedAt updatedAt author{login __typename} mergeStateStatus mergeable headRefOid headRefName baseRefName reviews(first:100){pageInfo{hasNextPage} nodes{databaseId author{login __typename ...on User{databaseId} ...on Bot{databaseId}} state commit{oid} body submittedAt}} changedFiles files(first:100){pageInfo{hasNextPage} nodes{path changeType}} labels(first:100){nodes{name}} commits(last:1){nodes{commit{oid committedDate statusCheckRollup{contexts(first:100){nodes{__typename ...on CheckRun{databaseId name status conclusion startedAt completedAt} ...on StatusContext{context state createdAt}}}}}}}}}}}`
 
 // ghReviewQueueNodeSel is what the snapshot asks of one change, cut out of its document, so that
@@ -1138,8 +1138,9 @@ func (e ghOpenChangesError) about(parts ...string) bool {
 }
 
 // openChangesRead walks one open-change document (ghOpenChangesQuery or ghReviewQueueQuery)
-// page by page, the pages after the first asked for together (openchangesplan.go), through the shared pager (forgeread/adapters/pager) and returns its nodes, the
-// repository visibility and whether the forge holds more open changes than OpenChangesCeiling.
+// page by page through the shared pager (forgeread/adapters/pager), the pages after the first
+// asked for together (openchangesplan.go), and returns its nodes, the walk with what the first
+// page said of the repository, and whether the forge holds more open changes than OpenChangesCeiling.
 //
 // Each page is ONE POST; a change's head and its reviews still come from one node of one
 // response, so no change can straddle a push. The population is the union of the pages, newest
