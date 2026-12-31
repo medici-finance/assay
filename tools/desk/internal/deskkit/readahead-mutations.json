@@ -1,0 +1,47 @@
+{
+  "test": "go test ./internal/deskkit -run '^(TestReadAhead|TestHostShareOf|TestReadsTogetherSameAnswer|TestWorkerRecord)' -count=1 -timeout 300s",
+  "control": {
+    "name": "CONTROL — a read handed over answers an error in place of its own answer",
+    "file": "internal/deskkit/readahead.go",
+    "old": "\treturn func() (T, error) {\n\t\t<-done\n\t\treturn once()\n\t}",
+    "new": "\treturn func() (T, error) {\n\t\t<-done\n\t\tv, _ := once()\n\t\treturn v, Refused(\"control\")\n\t}"
+  },
+  "mutations": [
+    {
+      "name": "the edit history is asked for beside the text it vouches for (an edited record reads as never edited)",
+      "file": "internal/deskkit/readahead.go",
+      "old": "\t\tissue: sync.OnceValues(func() (*Issue, error) { return f.GetIssueTyped(repo, number, TargetIssue) }),",
+      "new": "\t\tissue: sync.OnceValues(func() (is *Issue, err error) {\n\t\t\tg.startTogether(func() { is, err = f.GetIssueTyped(repo, number, TargetIssue) }, func() { _, _ = trust() })\n\t\t\treturn is, err\n\t\t}),"
+    },
+    {
+      "name": "each command takes the whole width for itself (twenty commands put many times the trip point on one token)",
+      "file": "internal/deskkit/hostreads.go",
+      "old": "\t\tif !s.held[i] && TryLockExclusive(f) == nil {",
+      "new": "\t\tif _ = f; !s.held[i] {"
+    },
+    {
+      "name": "a command keeps its locks after its last read (the host gets narrower with every command)",
+      "file": "internal/deskkit/readahead.go",
+      "old": "\t\tr.slots.close()\n\t\tr.slots = nil",
+      "new": "\t\tr.slots = nil"
+    },
+    {
+      "name": "a command that found every lock taken still sends extra requests",
+      "file": "internal/deskkit/hostreads.go",
+      "old": "\tif !s.takeHome() {\n\t\treturn 0, false\n\t}\n\treturn s.take()",
+      "new": "\ts.takeHome()\n\treturn len(s.held) - 1, true"
+    },
+    {
+      "name": "the request a command may always send is handed out beside one it is already making (reddens TestHostShareOfDirectReads)",
+      "file": "internal/deskkit/readahead.go",
+      "old": "\t\tslot, ok := r.slots.takeExtra()\n\t\tif !ok {\n\t\t\tbreak\n\t\t}\n\t\tr.inFlight++\n\t\tgot = append(got, readPermit{ok: true, slot: slot})",
+      "new": "\t\tp := r.permit()\n\t\tif !p.ok {\n\t\t\tbreak\n\t\t}\n\t\tgot = append(got, p)"
+    },
+    {
+      "name": "reads are sent ahead though the host's locks could not be opened",
+      "file": "internal/deskkit/readahead.go",
+      "old": "\tslots, err := openReadSlots(width)\n\tif err != nil {\n\t\treturn r\n\t}",
+      "new": "\tslots, err := openReadSlots(width)\n\tif err != nil {\n\t\tslots = &readSlots{}\n\t}"
+    }
+  ]
+}

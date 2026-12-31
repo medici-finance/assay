@@ -16,7 +16,6 @@ package deskkit
 import (
 	"encoding/json"
 	"fmt"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -374,7 +373,7 @@ func (r *AttemptRollup) add(run AttemptRun) {
 }
 
 // perfBriefInRe splits a frontmatter brief id into its three qualifying segments and number.
-var perfBriefInRe = regexp.MustCompile(`^([a-z][a-z0-9-]{0,39}:[a-z][a-z0-9-]{0,39}:[a-z][a-z0-9-]{0,39}):([0-9]{1,12})$`)
+var perfBriefInRe = lazyRegexp(`^([a-z][a-z0-9-]{0,39}:[a-z][a-z0-9-]{0,39}:[a-z][a-z0-9-]{0,39}):([0-9]{1,12})$`)
 
 // PerfBriefRef maps a brief file's frontmatter `brief:` value (<a>:<b>:<stream>:<NN>) to the
 // qualified id a perf work ref carries: the number's leading zeros dropped, and the result

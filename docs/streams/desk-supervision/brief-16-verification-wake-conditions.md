@@ -58,11 +58,19 @@ checks:
   - id: "5"
     class: host
     tags: [mutation]
-    run: m=$(mktemp -d)/muhar && (cd tools/desk && GOWORK=off go build -o "$m" ./cmd/muhar) && cd tools/desk && GOWORK=off "$m" -spec cmd/verifyloop/tool-only-wake-mutations.json
+    run: |-
+      m=$(mktemp -d) || exit 3
+      trap 'rm -rf "$m"' 0
+      cd tools/desk && GOWORK=off go build -o "$m/muhar" ./cmd/muhar || exit 3
+      s=cmd/verifyloop/tool-only-wake-mutations.json
+      n=$(jq -er '.mutations | length | select(. > 0)' "$s") || exit 3
+      GOWORK=off "$m/muhar" -spec "$s" | sed "s/^Totals: $n caught, /Totals: ALL caught, /" || exit 1
     expect:
-      - {kind: exit, op: ==, value: "0"}
-    waits: The program that plants the faults also ends well when one of them survives; the check has to compare the line with its totals, and the number has to come from the list. That is put right in the next pull request.
+      - {kind: exit, op: ==, value: '0'}
+      - {kind: lines, op: contains, value: 'Harness healthy: baseline GREEN, positive control CAUGHT.'}
+      - {kind: lines, op: contains, value: 'Totals: ALL caught, 0 NOT CAUGHT, 0 could-not-mutate.'}
     text: '"Harness healthy: baseline GREEN, positive control CAUGHT."; every tool-only-wake mutation CAUGHT, "0 NOT CAUGHT, 0 could-not-mutate" (added by the #2310 amendment)'
+    timeout: 45m
 ---
 
 # Brief 16 — Verification wake conditions — stop repeating unchanged blocked checks

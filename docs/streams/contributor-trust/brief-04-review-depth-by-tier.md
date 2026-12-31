@@ -62,8 +62,8 @@ checks:
     tags: [mutation]
     run: cd tools/desk && GOWORK=off go test ./internal/deskkit/ -run 'ReviewLanesContributorTier' -count=1 -v
     expect:
-      - {kind: stdout, op: excludes, value: fail-first}
-      - {kind: exit, op: ==, value: "0"}
+      - {kind: output, op: excludes, value: fail-first}
+      - {kind: exit, op: ==, value: '0'}
     text: 'exit 0; output does not contain `fail-first` (negative control: a known contributor keeps the standard path)'
   - id: "4"
     class: host
@@ -125,9 +125,9 @@ checks:
     run: d=; d=$(mktemp -d "${TMPDIR:-/tmp}/ct04-consumers.XXXXXX") && git clone -q --shared --no-checkout . "$d" && git -C "$d" checkout -q --detach 2083064fdeb279d886f4b40e5761b3e958961c61 && statusgen --consumers --root "$d" --brief assay:assay:contributor-trust:04 --base cabdc0b8455aa532fcb9267946c0e8da2e93bb5f; s=$?; test -n "$d" && rm -rf "$d"; exit $s
     expect:
       - {kind: stdout, op: contains, value: 'summary: 3 corroborated, 0 disproved, 1 unchecked'}
-      - {kind: stdout, op: excludes, value: DISPROVED}
-      - {kind: stdout, op: excludes, value: COULD-NOT-CHECK}
-      - {kind: exit, op: ==, value: "0"}
+      - {kind: output, op: excludes, value: DISPROVED}
+      - {kind: output, op: excludes, value: COULD-NOT-CHECK}
+      - {kind: exit, op: ==, value: '0'}
     text: 'exit 0; output contains `summary: 3 corroborated, 0 disproved, 1 unchecked`; output does not contain `DISPROVED`; output does not contain `COULD-NOT-CHECK` (the `consumers:` claims are judged against the change that delivered them: a throwaway shared clone, made in owned scratch outside the checkout and removed afterwards, checked out at 2083064fdeb2, the squash that implemented this brief, with the base pinned to its parent cabdc0b8455a, so the diff it reads is exactly the implementing change, never main''s later commits and never the runner''s own working tree. The three `fixed-here` entries are corroborated by that diff; the one UNCHECKED entry is the `out-of-scope` trusttier.go line, which that diff does not touch by design and which stays the reviewer''s call per brief-rule 9, never a pass. Row re-authored 2026-10-14: the earlier unpinned form ran against the runner''s own head, where a merged brief is no longer in the diff, so it could only ever answer COULD-NOT-CHECK with exit 2 after the merge; the pinned form gives the same answer before and after the merge)'
 ---
 

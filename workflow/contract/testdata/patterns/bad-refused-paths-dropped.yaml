@@ -1,6 +1,6 @@
 # Fixture for pattern-remedy-set-open: good-signal-example.yaml with `example-gate-red`'s
 # `refused-paths: []`, dropping the gate-configuration floor `.github/`.
-# This MUST make `statusgen patterns --lint` exit 1, naming pattern-remedy-set-open.
+# This MUST make `assay-workflow patterns --lint` exit 1, naming pattern-remedy-set-open.
 schema: workflow-pattern-v1
 pattern: signal-example
 version: 1

@@ -2,7 +2,6 @@ package deskkit
 
 import (
 	"fmt"
-	"regexp"
 	"strings"
 )
 
@@ -47,7 +46,7 @@ type VerifierHeadTarget struct {
 // IsZero reports whether no target was named (a merged-main run).
 func (t VerifierHeadTarget) IsZero() bool { return t.Change == 0 && t.Head == "" }
 
-var targetHeadRe = regexp.MustCompile(`^[0-9a-f]{40}$`)
+var targetHeadRe = lazyRegexp(`^[0-9a-f]{40}$`)
 
 // Problem checks the target's shape: both halves, a positive change number
 // and a full 40-hex lowercase commit (never an abbreviation or a ref name).

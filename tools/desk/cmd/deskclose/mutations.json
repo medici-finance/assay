@@ -8,6 +8,18 @@
   },
   "mutations": [
     {
+      "name": "an answer asked for before a write is still used after it (reddens TestAnswerTakenOnceAndDroppedByAWrite)",
+      "file": "cmd/deskclose/github.go",
+      "old": "\tforget()\n\tif _, err := fg.PostCommentTyped(",
+      "new": "\tif _, err := fg.PostCommentTyped("
+    },
+    {
+      "name": "a manifest keeps its share of the host's reads while it waits for its write budget (reddens TestManifestWaitHoldsNoLock)",
+      "file": "cmd/deskclose/manifest.go",
+      "old": "\t\t\tforget() // the wait can be long, and other commands can use this one's share of the reads\n\t\t\tsleepFn(d)",
+      "new": "\t\t\tsleepFn(d)"
+    },
+    {
       "name": "a WORKER token falls through to the reviewer half (the single-actor close, restated as a mutation)",
       "file": "cmd/deskclose/superseded.go",
       "old": "\tif who.role == roleWorker {",
@@ -81,9 +93,9 @@
     },
     {
       "name": "the proposal thread is read UNTYPED again (an issue reads another object's notes)",
-      "file": "cmd/deskclose/superseded.go",
-      "old": "\tcomments, err := fg.ListCommentsTyped(fr, n, kind)",
-      "new": "\tcomments, err := fg.ListComments(fr, n)"
+      "file": "cmd/deskclose/ahead.go",
+      "old": "\t\treturn fg.ListCommentsTyped(fr, r.n, r.kind)",
+      "new": "\t\treturn fg.ListComments(fr, r.n)"
     },
     {
       "name": "a stated kind no longer selects the read (the typed form resolves nothing)",
