@@ -143,7 +143,8 @@ func platformContract(t *testing.T, backend, name string) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(items) != 2 || seen != 2 {
+		// Neither page names a cursor, so a second pass over both checks that nothing left in between.
+		if len(items) != 2 || seen != 4 {
 			t.Fatalf("pagination lost or duplicated data: len=%d requests=%d", len(items), seen)
 		}
 	case "nested_subgroup":

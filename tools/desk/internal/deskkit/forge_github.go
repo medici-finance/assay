@@ -1513,7 +1513,7 @@ func (g *GitHubForge) sharedAccess() adapters.Access {
 		if err != nil {
 			return adapters.Page{}, err
 		}
-		return adapters.Page{Body: raw, More: goesOn(hdr, entries(raw), cmp.Or(queryInt(q, "per_page"), math.MaxInt))}, nil
+		return adapters.Page{Body: raw, More: goesOn(hdr, entries(raw), cmp.Or(queryInt(q, "per_page"), math.MaxInt)), Cursor: nextCursor(hdr)}, nil
 	}}
 }
 

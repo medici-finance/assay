@@ -156,13 +156,14 @@ func TestGitHubWalkContinuesOnEitherSignal(t *testing.T) {
 		{Body: []byte(`[{"number":201,"title":"t","user":{"login":"u","id":1}}]`)},
 	}}
 	// A full page with no signal must not END the walk (a page shortened under load looks the same
-	// from the other side); the third request proves both signals are honoured.
+	// from the other side); the third request proves both signals are honoured. No page names a cursor,
+	// so a second pass of the same three checks the first.
 	got, err := ghadapter.New(acc, nil).OpenIssues(context.Background(), "o/r")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 102 || acc.calls != 3 {
-		t.Fatalf("got %d issues in %d requests, want 102 in 3", len(got), acc.calls)
+	if len(got) != 102 || acc.calls != 6 {
+		t.Fatalf("got %d issues in %d requests, want 102 in 2 passes of 3", len(got), acc.calls)
 	}
 }
 
@@ -171,13 +172,13 @@ type sequenceAccess struct {
 	calls int
 }
 
-func (s *sequenceAccess) GetPage(context.Context, string, string, url.Values) (adapters.Page, error) {
-	if s.calls >= len(s.pages) {
+func (s *sequenceAccess) GetPage(_ context.Context, _, _ string, q url.Values) (adapters.Page, error) {
+	page, err := strconv.Atoi(q.Get("page"))
+	if err != nil || page < 1 || page > len(s.pages) {
 		return adapters.Page{}, errors.New("walked past the end")
 	}
-	p := s.pages[s.calls]
 	s.calls++
-	return p, nil
+	return s.pages[page-1], nil
 }
 
 func TestSkipPolicyIsInjectedNotBuiltIn(t *testing.T) {
