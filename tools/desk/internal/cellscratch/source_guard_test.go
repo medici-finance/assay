@@ -44,6 +44,7 @@ func sourceSites(f *ast.File) map[string]bool {
 func TestScratchSourceSites(t *testing.T) {
 	allowed := map[string]bool{
 		"sourceGitCmd:exec.CommandContext": true,
+		"proofGit:sourceGitCmd":            true, // judges a dead desk's repositories before removal; imports nothing
 		"sourceWorktree:sourceGitCmd":      true,
 		"sourceRoot:sourceWorktree":        true,
 		"SourceRevision:sourceRoot":        true,
@@ -55,7 +56,6 @@ func TestScratchSourceSites(t *testing.T) {
 		"Snapshot:sourceRoot":              true,
 		"Snapshot:sourceGitCmd":            true,
 		"Open:os.OpenRoot":                 true, // owned scratch store, never an import source
-		"proofGit:sourceGitCmd":            true, // judges a dead desk's repositories before removal; imports nothing
 	}
 	seen := map[string]bool{}
 	entries, err := os.ReadDir(".")
