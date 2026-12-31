@@ -20,6 +20,7 @@ type inboxAction struct {
 	State, Owner, Title, URL, Act, Evidence, Verify string
 	command                                         string // single verified runsheet line, displayed only by show
 	brief                                           string // the file of the brief whose reply the issue prints, "" when unread
+	head                                            string // the default-branch revision a ready sign-off card was judged at
 	awaitsPacket                                    bool   // no ruling or fork to carry; a reviewed runsheet can supply the act
 }
 
@@ -81,6 +82,12 @@ func readInboxAction(repo string, number int, observers ...deskkit.RequestObserv
 	if err != nil {
 		return inboxAction{}, err
 	}
+	return inspectIssue(f, fr, number)
+}
+
+// inspectIssue judges one issue by what f says. The edit history must be read after the body, or
+// with it: it is what proves that the body is the one its author wrote.
+func inspectIssue(f deskkit.Forge, fr deskkit.ForgeRepo, number int) (inboxAction, error) {
 	iss, err := f.GetIssueTyped(fr, number, deskkit.TargetIssue)
 	if err != nil {
 		return inboxAction{}, deskkit.Unverifiable("read named issue", err)

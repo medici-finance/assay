@@ -1,5 +1,5 @@
 {
-  "test": "go test ./cmd/deskinbox/ -count=1 -timeout 120s -run 'TestComments|TestParityHTMLLoginShapes|TestChanges|TestShowCanonicalGate|TestMergeWithAnEmptyRepository'",
+  "test": "go test ./cmd/deskinbox/ -count=1 -timeout 120s -run 'TestComments|TestParityHTMLLoginShapes|TestChanges|TestShowCanonicalGate|TestMergeWithAnEmptyRepository|TestHTMLReads'",
   "control": {
     "name": "CONTROL — stop normalising a REST App login (comment authors keep the [bot] suffix)",
     "file": "cmd/deskinbox/detail.go",
@@ -84,6 +84,48 @@
       "file": "cmd/deskinbox/merge.go",
       "old": "append(of[cause], strings.TrimPrefix",
       "new": "append(of[cause][:0], strings.TrimPrefix"
+    },
+    {
+      "name": "batch: every issue is read on its own again",
+      "file": "cmd/deskinbox/issuereads.go",
+      "old": "\tif err != nil || !deskkit.CanBatchItems(f) {",
+      "new": "\tif true || err != nil || !deskkit.CanBatchItems(f) {"
+    },
+    {
+      "name": "batch: an issue that the shared read lost is not read alone",
+      "file": "cmd/deskinbox/issuereads.go",
+      "old": "\tif r.spare == 0 || deskkit.ForgeLimitSpent(err) {",
+      "new": "\tif true || r.spare == 0 || deskkit.ForgeLimitSpent(err) {"
+    },
+    {
+      "name": "batch: a used-up limit is asked again for each issue",
+      "file": "cmd/deskinbox/issuereads.go",
+      "old": "\tif r.spare == 0 || deskkit.ForgeLimitSpent(err) {",
+      "new": "\tif r.spare == 0 {"
+    },
+    {
+      "name": "batch: a delivered act that the listing missed is withdrawn",
+      "file": "cmd/deskinbox/issuereads.go",
+      "old": "\t\tif !ok || listed[id] || reads[repo] == nil {",
+      "new": "\t\tif true || !ok || listed[id] || reads[repo] == nil {"
+    },
+    {
+      "name": "batch: the default branch is not looked at again after the cards are judged",
+      "file": "cmd/deskinbox/issuereads.go",
+      "old": "\t\tcase at.commits[0].SHA != j.head:",
+      "new": "\t\tcase false && at.commits[0].SHA != j.head:"
+    },
+    {
+      "name": "batch: the card generator runs for every card",
+      "file": "cmd/deskinbox/issuereads.go",
+      "old": "\tif out, ok := r.cards[key]; ok {",
+      "new": "\tif out, ok := r.cards[key]; false && ok {"
+    },
+    {
+      "name": "batch: html takes a thread that was not read whole",
+      "file": "cmd/deskinbox/issuereads.go",
+      "old": " || read.Failed[deskkit.ItemIssueComments] != nil || read.Issue == nil {",
+      "new": " || read.Issue == nil {"
     }
   ]
 }

@@ -55,17 +55,32 @@ func readAcceptance(f deskkit.Forge, fr deskkit.ForgeRepo, iss *deskkit.Issue, a
 		return a.next("unknown", "verifier", "Resolve the local checkout for the named repository before verifying this card."), nil
 	}
 	head := commits[0].SHA
-	result := inspectGate(a, root, fr.Slug(), head, body, packet)
+	cards := generateCards
+	if r, ok := f.(*issueReads); ok {
+		cards = r.verifyCards
+	}
+	result := inspectGate(a, root, fr.Slug(), head, body, packet, cards)
 	if result.State == "ready" {
 		after, err := f.ListRecentCommits(fr, 1)
 		if err != nil || len(after) != 1 || after[0].SHA != head {
-			return a.next("unknown", "verifier", "Refresh the default-branch observation; the verification snapshot changed or could not be confirmed."), nil
+			return a.headUnconfirmed(), nil
 		}
+		result.head = head
 	}
 	return result, nil
 }
 
-func inspectGate(a inboxAction, root, repo, head, body string, packet acceptancePacket) inboxAction {
+func (a inboxAction) headUnconfirmed() inboxAction {
+	return a.next("unknown", "verifier", "Refresh the default-branch observation; the verification snapshot changed or could not be confirmed.")
+}
+
+// generateCards runs the generator of the sign-off cards over the checkout at root, which is at head.
+func generateCards(bin, root, _ string) ([]byte, error) {
+	out, _, err := runReaderFn(bin, []string{"--root", root, "--verify-issues"})
+	return out, err
+}
+
+func inspectGate(a inboxAction, root, repo, head, body string, packet acceptancePacket, cards func(bin, root, head string) ([]byte, error)) inboxAction {
 	reader, err := gitcore.Open(root)
 	if err != nil {
 		return a.next("unknown", "reader", "Could not open the local "+repo+" checkout this reader resolved from DESK_ROOTS or the working directory.")
@@ -79,7 +94,7 @@ func inspectGate(a inboxAction, root, repo, head, body string, packet acceptance
 	if err != nil {
 		return a.next("unknown", "verifier", "Could not resolve the statusgen verifier.")
 	}
-	out, _, err := runReaderFn(bin, []string{"--root", root, "--verify-issues"})
+	out, err := cards(bin, root, head)
 	var candidates []struct {
 		Body string           `json:"body"`
 		Card acceptancePacket `json:"card"`
