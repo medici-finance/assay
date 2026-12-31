@@ -1,5 +1,5 @@
 {
-  "test": "go test ./internal/deskkit/ -run 'TestKept|TestOnlyWhat' -count=1 -timeout 300s",
+  "test": "go test ./internal/deskkit/ -run 'TestKept|TestOnlyWhat|TestAKept|TestARefusal|TestAnUnused|TestTheAccounts|TestTheRead' -count=1 -timeout 300s",
   "control": {
     "name": "CONTROL — a kept list is never used (every read walks)",
     "file": "internal/deskkit/keptlists.go",
@@ -18,12 +18,6 @@
       "file": "internal/deskkit/keptlists.go",
       "old": "\t\tif pages > 1 {\n\t\t\tcontinue\n\t\t}\n",
       "new": "\t\tif pages > 99 {\n\t\t\tcontinue\n\t\t}\n"
-    },
-    {
-      "name": "no overlap with the last read (an update served late is lost)",
-      "file": "internal/deskkit/keptlists.go",
-      "old": "from = h.Since.Add(-keptOverlap)",
-      "new": "from = h.Since"
     },
     {
       "name": "a renamed label, account or fork is not seen",
@@ -46,26 +40,20 @@
     {
       "name": "a failure forgets the list on the disk",
       "file": "internal/deskkit/keptlists.go",
-      "old": "\t\treturn nil, 0, false // what is on disk is as good as it was\n",
-      "new": "\t\th.Items, h.Walked = nil, time.Time{}\n\t\t_ = h.save()\n\t\treturn nil, 0, false\n"
+      "old": "\tif err != nil { // what is on disk is as good as it was\n",
+      "new": "\tif err != nil {\n\t\th.Items, h.Walked = nil, time.Time{}\n\t\t_ = h.save()\n"
     },
     {
       "name": "a list that never adds up is walked by every read",
       "file": "internal/deskkit/keptlists.go",
-      "old": "now.Before(h.Rest) && h.Rest.Sub(now) <= keptRest",
-      "new": "now.Before(h.Rest) && h.Rest.Sub(now) > keptRest"
+      "old": "now.Before(h.Rest) && h.Rest.Sub(now) <= keptWalkAgain",
+      "new": "now.Before(h.Rest) && h.Rest.Sub(now) > keptWalkAgain"
     },
     {
       "name": "the whole list is never walked again",
       "file": "internal/deskkit/keptlists.go",
       "old": "age >= 0 && age < keptWalkAgain {",
       "new": "age >= 0 && age < 1000*keptWalkAgain {"
-    },
-    {
-      "name": "a repository under another name keeps its list",
-      "file": "internal/deskkit/keptlists.go",
-      "old": "\t\t\t\tif h.Home != a.home {",
-      "new": "\t\t\t\tif h.Home == \"\" {"
     },
     {
       "name": "a cut-off file is read",
@@ -80,28 +68,154 @@
       "new": "\tcase *readOnlyForge:\n\t\treturn keepsLists(v.inner)\n\tcase *outboundForge:\n\t\tif _, ok := keepsLists(v.Forge); ok {"
     },
     {
-      "name": "a label history is believed although the issue moved",
-      "file": "internal/deskkit/keptlabels.go",
-      "old": "if r.UpdatedAt == out.times[n] && ",
-      "new": "if "
-    },
-    {
-      "name": "a label history of an issue that has just moved is kept",
-      "file": "internal/deskkit/keptlabels.go",
-      "old": " || k.now.Sub(at) < keptLabelsStill {",
-      "new": " || k.now.Sub(at) < 0 {"
-    },
-    {
-      "name": "a name in a label history that is somebody else's now is believed",
-      "file": "internal/deskkit/keptlabels.go",
-      "old": "same[name] = id != 0 && id == people[name]",
-      "new": "same[name] = id != 0"
-    },
-    {
       "name": "a label history is kept for ever",
       "file": "internal/deskkit/keptlabels.go",
       "old": "return age >= 0 && age < keptWalkAgain",
       "new": "return age >= 0"
+    },
+    {
+      "name": "another repository that took the name keeps the list",
+      "file": "internal/deskkit/keptlists.go",
+      "old": "return h.RepoID != \"\" && h.RepoID == a.repoID && h.Home == a.home",
+      "new": "return h.Home == a.home"
+    },
+    {
+      "name": "a repository under another name keeps its list",
+      "file": "internal/deskkit/keptlists.go",
+      "old": "h.RepoID == a.repoID && h.Home == a.home",
+      "new": "h.RepoID == a.repoID"
+    },
+    {
+      "name": "an overlap of two minutes (an update served later is lost)",
+      "file": "internal/deskkit/keptlists.go",
+      "old": "from = seen.Add(-keptOverlap)",
+      "new": "from = seen.Add(-keptAgain)"
+    },
+    {
+      "name": "every look goes back by the whole overlap (a busy repository's list is never kept)",
+      "file": "internal/deskkit/keptlists.go",
+      "old": "from = seen.Add(-keptAgain)",
+      "new": "from = seen.Add(-keptOverlap)"
+    },
+    {
+      "name": "a second look does not stop where the last one began",
+      "file": "internal/deskkit/keptlists.go",
+      "old": "enough = enough || again && at.Before(seen)",
+      "new": "enough = false"
+    },
+    {
+      "name": "a label history is believed although the issue moved",
+      "file": "internal/deskkit/keptlabels.go",
+      "old": "if r.UpdatedAt == mark.updated && mark",
+      "new": "if mark"
+    },
+    {
+      "name": "a label history is believed although a label event is missing in it",
+      "file": "internal/deskkit/keptlabels.go",
+      "old": "mark.updated && mark.ends(&r.History) && r.named",
+      "new": "mark.updated && r.named"
+    },
+    {
+      "name": "a label history of an issue that has just moved is kept",
+      "file": "internal/deskkit/keptlabels.go",
+      "old": " || k.now.Sub(at) < keptLabelsStill ||",
+      "new": " || k.now.Sub(at) < 0 ||"
+    },
+    {
+      "name": "a label in a history that has another name now, or is another one, is believed",
+      "file": "internal/deskkit/keptlabels.go",
+      "old": "mark.ends(&r.History) && r.named(out.labels) &&",
+      "new": "mark.ends(&r.History) &&"
+    },
+    {
+      "name": "an account in a label history that is called something else now is believed",
+      "file": "internal/deskkit/keptlabels.go",
+      "old": "(e.AppliedByNode == \"\" || called[e.AppliedByNode] != Account{Login: e.AppliedBy, ID: e.AppliedByID})",
+      "new": "e.AppliedByNode == \"\""
+    },
+    {
+      "name": "another repository that took the name keeps the label histories",
+      "file": "internal/deskkit/keptlabels.go",
+      "old": "if out.list.RepoID == \"\" || repoID != out.list.RepoID || home",
+      "new": "if home"
+    },
+    {
+      "name": "a list of another App is given out",
+      "file": "internal/deskkit/keptlists.go",
+      "old": "\treturn Sha256Hex([]byte(g.baseURL() + \"\\n\" + who))[:24]",
+      "new": "\treturn Sha256Hex([]byte(g.baseURL() + \"\\n\" + who[:0]))[:24]"
+    },
+    {
+      "name": "a refusal of the repository leaves its lists",
+      "file": "internal/deskkit/keptlists.go",
+      "old": "\tcase keptRefusal(err):\n\t\t\tdropKept(g, repo)\n",
+      "new": "\tcase keptRefusal(err):\n"
+    },
+    {
+      "name": "a refusal of a plain list leaves what is kept",
+      "file": "internal/deskkit/keptlists.go",
+      "old": "\t\tdropKept(g, ForgeRepo{Owner: m[1], Name: m[2]})\n",
+      "new": "\t\t_ = ForgeRepo{Owner: m[1], Name: m[2]}\n"
+    },
+    {
+      "name": "a command that keeps no list leaves old ones",
+      "file": "internal/deskkit/forgeresolve.go",
+      "old": "\tpruneKept() // before the credential",
+      "new": "\t// before the credential"
+    },
+    {
+      "name": "a read that keeps nothing leaves old lists",
+      "file": "internal/deskkit/keptlists.go",
+      "old": "\t\treturn nil\n\t}\n\tpruneKept()\n",
+      "new": "\t\treturn nil\n\t}\n"
+    },
+    {
+      "name": "after a limit the plain read is sent too",
+      "file": "internal/deskkit/keptlists.go",
+      "old": "\t\t\tif !k.rest || !GraphQLQuotaSpent(err) {\n\t\t\t\tr.err = err\n\t\t\t}\n\t\tcase",
+      "new": "\t\t\t_ = k.rest\n\t\tcase"
+    },
+    {
+      "name": "with the points used up the open issues are not read by REST",
+      "file": "internal/deskkit/keptlists.go",
+      "old": "if !k.rest || !GraphQLQuotaSpent(err) {",
+      "new": "if true {"
+    },
+    {
+      "name": "in an outage the plain read starts with whole pages again",
+      "file": "internal/deskkit/keptlists.go",
+      "old": "\t\t\tr.halved = halved\n",
+      "new": "\t\t\t_ = halved\n"
+    },
+    {
+      "name": "only the first hundred names are checked",
+      "file": "internal/deskkit/keptlists.go",
+      "old": "\tfor i := 0; i*keptNames < len(ids); i++ {",
+      "new": "\tfor i := 0; i < 1 && len(ids) > 0; i++ {"
+    },
+    {
+      "name": "a secondary limit counts as the points for GraphQL",
+      "file": "internal/deskkit/itembatch.go",
+      "old": "\tif err == nil || IsForgeRateLimited(err) {\n\t\treturn false\n\t}\n\tvar ae",
+      "new": "\tif err == nil {\n\t\treturn false\n\t}\n\tif IsForgeRateLimited(err) {\n\t\treturn true\n\t}\n\tvar ae"
+    },
+    {
+      "name": "after a limit each history is asked for by itself",
+      "file": "internal/deskkit/keptlabels.go",
+      "old": "\t\t\t\treturn &KeptLabels{limit: err}\n",
+      "new": "\t\t\t\treturn &KeptLabels{}\n"
+    },
+    {
+      "name": "the accounts of two addresses are read for every group",
+      "file": "internal/deskkit/commitread.go",
+      "old": "\t\tknown.CommitRead, known.at = one, at\n",
+      "new": "\t\tknown.CommitRead = one\n\t\t_ = at\n"
+    },
+    {
+      "name": "the read of one commit holds up all others",
+      "file": "internal/deskkit/commitread.go",
+      "old": "\tcommitNames.Unlock()\n\tknown.Lock()\n",
+      "new": "\tdefer commitNames.Unlock()\n\tknown.Lock()\n"
     }
   ]
 }
