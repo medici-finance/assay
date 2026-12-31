@@ -346,10 +346,29 @@ func TestPinnedRefuses(t *testing.T) {
 	}
 }
 
+// eachOwnPrompt runs check with a GIT_TERMINAL_PROMPT of the user's own, which must not win, and
+// with none, as after su -l. Only the second shows that the script exports its own: a shell
+// exports a variable that it inherited, whether or not it is told to.
+func eachOwnPrompt(t *testing.T, check func(*testing.T)) {
+	for _, own := range []string{"set", "unset"} {
+		t.Run(own, func(t *testing.T) {
+			t.Setenv("GIT_TERMINAL_PROMPT", "1") // also puts back what was there
+			if own == "unset" {
+				if err := os.Unsetenv("GIT_TERMINAL_PROMPT"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			check(t)
+		})
+	}
+}
+
 // regression: #10344
 // TestPinnedFetchNeedsLogin: a fetch without a credential stops with git's own word for it, not
 // with a failed open of a terminal, and says what git ran without and what works there.
-func TestPinnedFetchNeedsLogin(t *testing.T) {
+func TestPinnedFetchNeedsLogin(t *testing.T) { eachOwnPrompt(t, fetchNeedsLogin) }
+
+func fetchNeedsLogin(t *testing.T) {
 	f := newPinnedFixture(t)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("WWW-Authenticate", `Basic realm="test"`)
@@ -359,8 +378,7 @@ func TestPinnedFetchNeedsLogin(t *testing.T) {
 	f.git("-C", f.checkout, "remote", "set-url", "origin", server.URL+"/x.git")
 	f.git("-C", f.checkout, "config", "http.proxy", "")
 	for k, v := range map[string]string{"GIT_CONFIG_GLOBAL": os.DevNull, "GIT_CONFIG_SYSTEM": os.DevNull, "GIT_CONFIG_NOSYSTEM": "1",
-		"GIT_CONFIG_COUNT": "0", "GIT_CONFIG_PARAMETERS": "", "GIT_ASKPASS": "", "SSH_ASKPASS": "", "LC_ALL": "C",
-		"GIT_TERMINAL_PROMPT": "1"} { // the user's own setting does not bring a terminal back
+		"GIT_CONFIG_COUNT": "0", "GIT_CONFIG_PARAMETERS": "", "GIT_ASKPASS": "", "SSH_ASKPASS": "", "LC_ALL": "C"} {
 		t.Setenv(k, v)
 	}
 	before := f.installed()
@@ -380,8 +398,9 @@ func TestPinnedFetchNeedsLogin(t *testing.T) {
 
 // regression: #10344
 // TestPinnedNeverPrompts: every program started as the user, the plugin sync too, has the setting.
-func TestPinnedNeverPrompts(t *testing.T) {
-	t.Setenv("GIT_TERMINAL_PROMPT", "1")
+func TestPinnedNeverPrompts(t *testing.T) { eachOwnPrompt(t, neverPrompts) }
+
+func neverPrompts(t *testing.T) {
 	f := newPinnedFixture(t)
 	real, scripts := f.p.asUser, 0
 	f.p.asUser = func(user, script string, stdout, stderr io.Writer) error {

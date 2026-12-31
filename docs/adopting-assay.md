@@ -1431,7 +1431,9 @@ from whatever is installed, so don't run it to mend a mixed directory. git runs 
 login session without a terminal. The fetch cannot ask for a user name or password there, and a
 credential helper that needs the keychain or a prompt may not work, even when the same fetch works in
 your own terminal. An `origin` with an SSH URL and a key file that needs neither an agent nor a
-passphrase does not depend on them. A login shell that closes the
+passphrase does not depend on them. Anyone who can read such a key file can use it, and a fetch needs
+no more than read access, so a read-only deploy key for this one repository is enough. The host key
+must already be known, because nobody can confirm it there. A login shell that closes the
 descriptors it inherits, as tcsh does, cannot be used: the command is refused. After an interrupt
 the command ends what it started as you before it lets another install run. It cannot end a program
 that left its process group, as `timeout` does; it then waits 5 seconds and says that something may

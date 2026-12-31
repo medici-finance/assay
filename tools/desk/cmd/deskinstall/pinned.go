@@ -56,9 +56,9 @@ const exitNotSynced = 7
 var errNotSynced = errors.New("the plugin sync did not finish clean")
 
 // fetchHint follows a failed fetch. The cause is not known here, only what git ran without.
-const fetchHint = "git's own message is above. It ran as you, but in a new login session without a terminal, where it cannot ask " +
+const fetchHint = "If git printed a message, it is above. git runs as you, but in a new login session without a terminal, where it cannot ask " +
 	"for a user name or password and a credential helper that needs the keychain or a prompt may not work. " +
-	"If the message is about a login, give the checkout an origin that works there, such as an SSH URL " +
+	"If that message is about a login, give the checkout an origin that works there, such as an SSH URL " +
 	"with a key file that needs neither an agent nor a passphrase, and run the same command again."
 
 // exit runs the install that o asks for and returns the command's exit code.
