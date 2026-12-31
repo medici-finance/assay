@@ -3,7 +3,6 @@ package tree
 import (
 	"context"
 	"errors"
-	"fmt"
 	"path"
 	"regexp"
 	"slices"
@@ -106,6 +105,14 @@ type landing struct {
 	work    []string
 }
 
+// files are those that each commit of it changed, and those that the merge did.
+func (m *landing) files() (out [][]string) {
+	for _, c := range m.commits {
+		out = append(out, c.Files)
+	}
+	return append(out, m.Net)
+}
+
 // delivered tells whether a change that a report ties to a brief did deliver it: it holds work,
 // and the brief's row became implemented with it or after it. moved are the changes that moved
 // the row so. The report alone proves neither.
@@ -146,6 +153,11 @@ func (g *Git) landings() []landing {
 			}
 			for _, p := range c.Parents {
 				todo = append(todo, g.ByHash[p])
+			}
+		}
+		for _, f := range m.Net {
+			if IsWork(f) && !slices.Contains(l.work, f) {
+				l.work = append(l.work, f)
 			}
 		}
 		out = append(out, l)
@@ -271,7 +283,7 @@ func (l *loader) delivered(ctx context.Context) {
 	if t.Base != nil && g.Head != "" {
 		text, err := git(ctx, t.Root, "log", "--format=%B", g.Head+".."+t.Git.Head)
 		if err != nil {
-			l.gap("", fmt.Errorf("what the change says of itself: %w", err), true)
+			t.failed.note("what the change says of itself", err)
 		}
 		for _, c := range t.cites(string(text)) {
 			if c.Repo != "" && !strings.EqualFold(c.Repo, t.Repo) && !slices.Contains(t.Cites, c) {
@@ -294,7 +306,7 @@ func (l *loader) delivered(ctx context.Context) {
 	}
 	moved, back, err := moves(ctx, t.Root, g.Head)
 	if err != nil {
-		l.gap("", fmt.Errorf("what each change did to the board: %w", err), true)
+		t.failed.note("what each change did to the board", err)
 	}
 	if l.setBack(g, back); !tables {
 		return

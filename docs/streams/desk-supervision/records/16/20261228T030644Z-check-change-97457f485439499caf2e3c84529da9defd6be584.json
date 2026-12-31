@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "desk-supervision/16",
+  "at": "2026-12-28T03:06:44.464375Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "5",
+    "old": "7382cc7f27aeb3821c234f9898cc88e118914f58",
+    "new": "0ec5936de89a314e7a7b0675ce62088e8851b3f9",
+    "why": "The program also ends with 0 when a planted fault survived or was never planted. The number of faults is now read from the list, and the line with the totals has to name exactly that many as caught, none as missed and none as not planted; the line about the positive control is asked as well."
+  }
+}

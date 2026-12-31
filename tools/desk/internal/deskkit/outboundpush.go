@@ -13,12 +13,24 @@ package deskkit
 //   - kind `file`   the ADDED lines of the base...head diff, per file, placed at their real
 //     line numbers in the new file so a refusal's :line points at the line to fix. A
 //     removed line cannot introduce a disclosure, and scanning removals would refuse the
-//     very branch that deletes one. The path of a file the range ADDS is checked too.
+//     very branch that deletes one. A file that is binary now, as git decides it,
+//     has no lines to check; one that was binary and is text now is new as a whole. The path
+//     of every file that the range adds, renames or
+//     gives another mode is checked too, whether or not a line changed in it. Paths come from
+//     git's data, never from the text of a diff.
+//
+// Where the public layers run, the `file` pass also reads every commit in base..head on its own:
+// a push publishes each of them, so a line or a path that a later commit takes out again is
+// published too, and the base...head diff does not show it. A commit merged in from the base is
+// not in base..head. A merge commit is read for what differs from ALL of its parents: that is
+// what the merge itself wrote, and not what either side brought.
 //
 // deskpr's existing whole-diff credential arms keep their breadth (removed and context lines
 // included); this pass is additional, never a replacement.
 
 import (
+	"cmp"
+	"errors"
 	"fmt"
 	"os"
 	"regexp"
@@ -70,9 +82,12 @@ type OutboundPush struct {
 	Role string
 }
 
-// OutboundCheckPush runs OutboundCheck over the ref, every commit message in the pushed range
-// and the range's added lines. A failure to READ any of them is Unverifiable (exit 6), never
-// a pass: could-not-check is not clean.
+// OutboundCheckPush runs OutboundCheck over the ref, every commit message in the pushed range,
+// the range's added lines and, on a target that is not known-private, the added lines of each
+// commit in it. A failure to READ any of them is Unverifiable (exit 6), never a pass:
+// could-not-check is not clean. Nor does it hide a finding in the rest: the branch, the
+// messages and every changed file whose two sides could be read are checked first, and a
+// finding there is a refusal.
 func OutboundCheckPush(p OutboundPush) error {
 	if p.Branch != "" {
 		if err := OutboundCheck(OutboundWrite{Role: p.Role, Repo: p.Repo, Kind: OutboundKindRef,
@@ -88,45 +103,150 @@ func OutboundCheckPush(p OutboundPush) error {
 	if err != nil {
 		return Unverifiable("outbound check: cannot open the checkout to read the pushed range", err)
 	}
+	var unread error // the first of what could not be read
+	verdict := func(err error) error {
+		if err == nil || unread == nil {
+			return cmp.Or(err, unread)
+		}
+		return errors.Join(err, unread) // a refusal, and that it did not see everything
+	}
 	hashes, err := pushRangeHashes(repo, p.Base, p.Head)
 	if err != nil {
-		return Unverifiable(fmt.Sprintf("outbound check: cannot list the commits in %s..%s", p.Base, p.Head), err)
+		unread = Unverifiable(fmt.Sprintf("outbound check: cannot list the commits in %s..%s", p.Base, p.Head), err)
+	}
+	if outboundPublicLayers(p.Repo) {
+		var brought []OutboundWrite
+		for _, h := range hashes { // read them all first, so that a refusal can say what was not read
+			fields, sources, ferr := commitFields(repo, h)
+			if ferr != nil {
+				unread = cmp.Or(unread, error(Unverifiable("outbound check: cannot read what commit "+shortHash(h)+" changes", ferr)))
+			}
+			if len(fields) > 0 {
+				brought = append(brought, OutboundWrite{Role: p.Role, Repo: p.Repo, Kind: OutboundKindFile, Fields: fields,
+					FileSources: sources, Commit: shortHash(h)})
+			}
+		}
+		for _, w := range brought {
+			if err := OutboundCheck(w); err != nil {
+				return verdict(err)
+			}
+		}
 	}
 	for _, h := range hashes {
 		msg, merr := repo.CommitMessage(h)
 		if merr != nil {
-			return Unverifiable("outbound check: cannot read commit "+shortHash(h)+"'s message", merr)
+			unread = cmp.Or(unread, error(Unverifiable("outbound check: cannot read commit "+shortHash(h)+"'s message", merr)))
+			continue
 		}
 		if err := OutboundCheck(OutboundWrite{Role: p.Role, Repo: p.Repo, Kind: OutboundKindCommit,
 			Fields: []OutboundField{{Name: "commit " + shortHash(h), Text: msg}}}); err != nil {
-			return err
+			return verdict(err)
 		}
 	}
-	if len(hashes) == 0 {
+	if len(hashes) == 0 && unread == nil {
 		return nil // nothing new: the diff is empty by definition
 	}
-	diff, err := repo.DiffSymmetric(p.Base, p.Head, 0)
-	if err != nil {
-		return Unverifiable(fmt.Sprintf("outbound check: cannot diff %s...%s", p.Base, p.Head), err)
+	var files []gitcore.ChangedFile
+	base, err := repo.MergeBase(p.Base, p.Head)
+	if err == nil {
+		files, err = repo.ChangedFiles(base, p.Head, 0)
 	}
+	if err != nil {
+		unread = cmp.Or(unread, error(Unverifiable(fmt.Sprintf("outbound check: cannot diff %s...%s", p.Base, p.Head), err)))
+		files = gitcore.PartRead(files, err)
+	}
+	fields, sources := pushedFields(repo, p.Head, files)
+	return verdict(OutboundCheck(OutboundWrite{Role: p.Role, Repo: p.Repo, Kind: OutboundKindFile, Fields: fields,
+		FileSources: sources}))
+}
+
+// commitFields is pushedFields for what one commit itself brings. With an error it holds what
+// could be read.
+func commitFields(repo *gitcore.Repo, commit string) ([]OutboundField, map[string]string, error) {
+	parents, err := repo.ParentHashes(commit)
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(parents) == 0 {
+		parents = []string{""} // a root commit brings its whole tree
+	}
+	var sides [][]gitcore.ChangedFile
+	for _, parent := range parents {
+		files, ferr := repo.ChangedFiles(parent, commit, 0)
+		err = cmp.Or(err, ferr)
+		sides = append(sides, gitcore.PartRead(files, ferr))
+	}
+	fields, sources := pushedFields(repo, commit, sides[0], sides[1:]...)
+	return fields, sources, err
+}
+
+// pushedFields is the paths and the added lines that head brings, given what changed in it since
+// a base. With more bases it is what head brings to all of them: a file that is the same in one
+// of them is left out, and so is a line that is not an added one everywhere. Lines are compared by
+// their text, so where that is unsure a line is read rather than skipped.
+func pushedFields(repo *gitcore.Repo, head string, files []gitcore.ChangedFile, others ...[]gitcore.ChangedFile) ([]OutboundField, map[string]string) {
 	var fields []OutboundField
 	sources := map[string]string{}
-	for _, fa := range AddedLinesByFile(diff) {
-		if fa.New {
-			fields = append(fields, OutboundField{Name: "path", Text: fa.Path})
+	type side struct {
+		file  gitcore.ChangedFile
+		added map[string]bool
+	}
+	byPath := make([]map[string]side, len(others))
+	for i, other := range others {
+		byPath[i] = map[string]side{}
+		for _, f := range other {
+			added := map[string]bool{}
+			for _, ln := range strings.Split(addedText(f.Hunks), "\n") {
+				added[ln] = true
+			}
+			byPath[i][f.Path] = side{f, added}
+		}
+	}
+nextFile:
+	for _, f := range files {
+		if f.Status == "D" {
+			continue
+		}
+		text := addedText(f.Hunks)
+		for _, other := range byPath {
+			o, ok := other[f.Path]
+			if !ok {
+				continue nextFile
+			}
+			if o.file.Status == "M" {
+				f.Status = "M"
+			}
+			f.ModeChanged = f.ModeChanged && o.file.ModeChanged
+			lines := strings.Split(text, "\n")
+			for i, ln := range lines {
+				if !o.added[ln] {
+					lines[i] = "" // blank, so that the others keep their line numbers
+				}
+			}
+			if text = strings.Join(lines, "\n"); strings.Trim(text, "\n") == "" {
+				text = ""
+			}
+		}
+		if f.Status != "M" {
+			fields = append(fields, OutboundField{Name: "path", Text: f.Path})
+		} else if f.ModeChanged {
+			fields = append(fields, OutboundField{Name: "path of a mode change", Text: f.Path})
+		}
+		fa := FileAdditions{Path: gitcore.ShownPath(f.Path), Text: text}
+		if fa.Text == "" {
+			continue
 		}
 		fields = append(fields, OutboundField{Name: fa.Path, Text: fa.Text})
 		// Brief IDs need their original frontmatter (#2022). A known release
 		// checksum needs its adjacent URL in the head blob (#4284). Missing
 		// original bytes leave either admission closed.
 		if isBriefPath(fa.Path) || mayContainReleasePin(fa.Text) {
-			if src, rerr := repo.FileAt(p.Head, fa.Path); rerr == nil {
+			if src, rerr := repo.FileAt(head, fa.Path); rerr == nil {
 				sources[fa.Path] = src
 			}
 		}
 	}
-	return OutboundCheck(OutboundWrite{Role: p.Role, Repo: p.Repo, Kind: OutboundKindFile, Fields: fields,
-		FileSources: sources})
+	return fields, sources
 }
 
 // pushRangeHashes is `git rev-list base..head`: every commit reachable from head and not
@@ -242,6 +362,14 @@ func AddedLinesByFile(diff string) []FileAdditions {
 		}
 	}
 	return kept
+}
+
+// addedText is what AddedLinesByFile finds in the hunks of one file.
+func addedText(hunks string) string {
+	for _, f := range AddedLinesByFile("diff --git -\n+++ b/-\n" + hunks) {
+		return f.Text
+	}
+	return ""
 }
 
 // hunkNewStart reads c from "@@ -a,b +c,d @@".

@@ -2,6 +2,8 @@ package main
 
 import (
 	"archive/tar"
+	"bytes"
+	"cmp"
 	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
@@ -37,6 +39,11 @@ type Options struct {
 	// TrustedRoot is the Sigstore root the attestation check trusts; zero => the
 	// embedded public-good root. Tests inject a throwaway root.
 	TrustedRoot releaseattest.Root
+
+	// pins, when set, replaces ManifestPath and Platform: the caller resolved them already.
+	pins []pin
+	// noHooks leaves out the tarball's hooks/ files, which belong in a checkout.
+	noHooks bool
 }
 
 // componentManifest is one component's (statusgen / desk-tools) pin block in the
@@ -61,6 +68,7 @@ type pin struct {
 	tag       string // e.g. v0.26.0
 	sha256    string // 64 lowercase hex
 	home      string // release home, e.g. medici-finance/assay
+	name      string // the file name a single binary is placed under; empty => asset
 }
 
 var (
@@ -120,6 +128,28 @@ func verifySHA256(got []byte, wantHex string) error {
 	return nil
 }
 
+// manifestPins resolves both components' pins up front, so an absent or malformed pin refuses
+// before any download.
+func manifestPins(path, platform string) ([]pin, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("reading manifest %s: %w", path, err)
+	}
+	var pv pairedVersions
+	if err := yaml.Unmarshal(raw, &pv); err != nil {
+		return nil, fmt.Errorf("parsing manifest %s: %w", path, err)
+	}
+	statusgen, err := resolvePin("statusgen", pv.Statusgen, platform)
+	if err != nil {
+		return nil, err
+	}
+	deskTools, err := resolvePin("desk-tools", pv.DeskTools, platform)
+	if err != nil {
+		return nil, err
+	}
+	return []pin{statusgen, deskTools}, nil
+}
+
 // Install runs the full acquire→verify→place flow. It is two-phase by design:
 // EVERY component is fetched, sha256-verified AND attestation-verified FIRST;
 // only if all verify does anything get written to DestDir. A failure of either
@@ -140,25 +170,12 @@ func Install(opts Options) error {
 		fetch, fetchBundle = httpFetch, httpFetchBundle
 	}
 
-	raw, err := os.ReadFile(opts.ManifestPath)
-	if err != nil {
-		return fmt.Errorf("reading manifest %s: %w", opts.ManifestPath, err)
-	}
-	var pv pairedVersions
-	if err := yaml.Unmarshal(raw, &pv); err != nil {
-		return fmt.Errorf("parsing manifest %s: %w", opts.ManifestPath, err)
-	}
-
-	// Resolve both pins up front — an absent/malformed pin refuses before any download.
-	pins := []componentManifest{pv.Statusgen, pv.DeskTools}
-	names := []string{"statusgen", "desk-tools"}
-	resolved := make([]pin, 0, len(pins))
-	for i, m := range pins {
-		p, err := resolvePin(names[i], m, platform)
-		if err != nil {
+	resolved := opts.pins
+	if resolved == nil {
+		var err error
+		if resolved, err = manifestPins(opts.ManifestPath, platform); err != nil {
 			return err
 		}
-		resolved = append(resolved, p)
 	}
 
 	// Phase 1 — fetch + VERIFY (sha256 pin, then attestation) every component.
@@ -199,7 +216,7 @@ func Install(opts Options) error {
 	}
 	placed := map[string]string{}
 	for _, v := range staged {
-		if err := place(opts.DestDir, v.pin, v.bytes, placed); err != nil {
+		if err := place(opts.DestDir, v.pin, v.bytes, opts.noHooks, placed); err != nil {
 			return fmt.Errorf("%s: placing %s: %w", v.pin.component, v.pin.asset, err)
 		}
 		// Success line — brief 04's CI smoke and brief 05's doc assert on this shape.
@@ -230,15 +247,19 @@ const destManifestName = "MANIFEST.sha256"
 // place writes the verified bytes into destDir: a single-binary .exe is written
 // directly (0755); a .tar.gz is unpacked, each regular file placed executable.
 // Every file placed is recorded in placed (name -> sha256 of the bytes written).
-func place(destDir string, p pin, body []byte, placed map[string]string) error {
+func place(destDir string, p pin, body []byte, noHooks bool, placed map[string]string) error {
 	if strings.HasSuffix(p.asset, ".tar.gz") {
-		return extractTarGz(destDir, body, placed)
+		return extractTarGz(destDir, body, noHooks, placed)
 	}
-	dst := filepath.Join(destDir, p.asset)
+	name := cmp.Or(p.name, p.asset)
+	dst := filepath.Join(destDir, name)
 	if err := os.WriteFile(dst, body, 0o755); err != nil {
 		return err
 	}
-	placed[p.asset] = sha256Hex(body)
+	if err := os.Chmod(dst, 0o755); err != nil { // whatever the caller's umask
+		return err
+	}
+	placed[name] = sha256Hex(body)
 	return nil
 }
 
@@ -265,6 +286,9 @@ func writeDestManifest(destDir string, placed map[string]string) error {
 	if err := os.WriteFile(tmp, []byte(b.String()), 0o644); err != nil {
 		return err
 	}
+	if err := os.Chmod(tmp, 0o644); err != nil {
+		return err
+	}
 	return os.Rename(tmp, filepath.Join(destDir, destManifestName))
 }
 
@@ -274,8 +298,8 @@ func writeDestManifest(destDir string, placed map[string]string) error {
 // not placed: it names members by their tarball path (hooks/pre-push), which
 // the flattened layout does not keep, so writeDestManifest writes the one that
 // matches what landed. The tarball's bytes are already bound by the sha256 pin.
-func extractTarGz(destDir string, body []byte, placed map[string]string) error {
-	gz, err := gzip.NewReader(strings.NewReader(string(body)))
+func extractTarGz(destDir string, body []byte, noHooks bool, placed map[string]string) error {
+	gz, err := gzip.NewReader(bytes.NewReader(body))
 	if err != nil {
 		return fmt.Errorf("gzip: %w", err)
 	}
@@ -296,7 +320,7 @@ func extractTarGz(destDir string, body []byte, placed map[string]string) error {
 		if base == "." || base == ".." || base == "" || strings.Contains(base, "..") {
 			return fmt.Errorf("tar: refusing suspicious entry %q", hdr.Name)
 		}
-		if base == destManifestName {
+		if base == destManifestName || noHooks && path.Base(path.Dir(hdr.Name)) == "hooks" {
 			continue
 		}
 		dst := filepath.Join(destDir, base)
@@ -312,23 +336,33 @@ func extractTarGz(destDir string, body []byte, placed map[string]string) error {
 		if err := f.Close(); err != nil {
 			return err
 		}
+		if err := os.Chmod(dst, 0o755); err != nil {
+			return err
+		}
 		placed[base] = hex.EncodeToString(h.Sum(nil))
 	}
 }
 
 // httpFetch is the production downloader for release assets: net/http, no
 // external tool dependency, so the Go path carries no `gh`/shell requirement.
-// Asset size carries no bound of its own; the sha256 pin decides the bytes.
-func httpFetch(url string) ([]byte, error) { return httpGet(url, 0) }
+// The bound only stops a download without an end; the sha256 pin decides the bytes.
+func httpFetch(url string) ([]byte, error) { return httpGet(url, maxAssetBytes) }
+
+// maxAssetBytes is several times the largest asset a release has had, and downloadTime is for a
+// stalled server: the desk-tools tarball is hundreds of megabytes. Tests use smaller ones.
+var (
+	maxAssetBytes int64 = 4 << 30
+	downloadTime        = 30 * time.Minute
+)
 
 // httpFetchBundle is the production downloader for attestation bundles. It
 // refuses a response over releaseattest.MaxBundleBytes without buffering it.
 func httpFetchBundle(url string) ([]byte, error) { return httpGet(url, releaseattest.MaxBundleBytes) }
 
-// httpGet GETs url and returns the body. limit > 0 bounds the body: it is read
-// through readBounded, never io.ReadAll on the raw response.
+// httpGet GETs url and returns the body, which it refuses over limit bytes: it is
+// read through readBounded, never io.ReadAll on the raw response.
 func httpGet(url string, limit int64) ([]byte, error) {
-	client := &http.Client{Timeout: 120 * time.Second}
+	client := &http.Client{Timeout: downloadTime}
 	resp, err := client.Get(url)
 	if err != nil {
 		return nil, err
@@ -336,9 +370,6 @@ func httpGet(url string, limit int64) ([]byte, error) {
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("GET %s: status %s", url, resp.Status)
-	}
-	if limit <= 0 {
-		return io.ReadAll(resp.Body)
 	}
 	b, err := readBounded(resp.Body, limit)
 	if err != nil {

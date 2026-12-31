@@ -479,20 +479,8 @@ func cmdEvidence(args []string, ac *auditCtx) (err error) {
 	// Preparation lock on the PARSED --root (the value admission and the local read use),
 	// before admission reads the home. The root the landing stages into is locked as well once
 	// admission names it (enterPrep is a no-op when that is the same directory).
-	if perr := ac.enterPrep(*root); perr != nil {
+	if perr := ac.enterRoot(*root); perr != nil {
 		return perr
-	}
-	// Capability preflight reads only the local tree at that root and the tool version: it runs
-	// under the preparation lock, before landing reads, credentials and effects, and a refused
-	// attempt still leaves one row. It reads the PARSED root, so every spelling of the flag
-	// checks the tree the landing uses.
-	preflightRoot := *root
-	if preflightRoot == "" {
-		preflightRoot = "."
-	}
-	var diagnostic strings.Builder
-	if code := deskkit.RefuseIfTreeV2BelowV1([]string{preflightRoot}, deskkit.EffectiveToolVersion(version), "deskevidence", &diagnostic); code != 0 {
-		return capabilityError(code, diagnostic.String())
 	}
 
 	// --outcome-record is a SEPARATE landing shape from --evidence-file/--brief-path: it
@@ -1332,6 +1320,7 @@ type auditCtx struct {
 	successResult string          // ResultOK unless a noop set it to ResultNoop
 	draftRoute    bool            // main is human-gated and unsanctioned: land on a side branch (gateMain)
 	gatedDryRun   bool            // a --dry-run the main-branch gate would refuse: previewed, never written (gateMain)
+	batch         string          // what lands, when it is the records of several runs (batch.go)
 	brief         string          // the attested brief path, for a draft change's link trailer
 	lock          *auditLock      // held from enterWriteWindow through the audit append
 	lockWaited    time.Duration   // lock waiting spent so far; the run's total is bounded by lockWait
@@ -1374,6 +1363,9 @@ func (a *auditCtx) log(result, detail string) {
 }
 
 func (a *auditCtx) finalize(err error) {
+	if deskkit.IsHelpRequest(err) {
+		return // a help screen is not a landing
+	}
 	if err == nil {
 		result := a.successResult
 		if result == "" {

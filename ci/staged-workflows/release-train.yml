@@ -1,0 +1,61 @@
+name: release-train
+# Starts a release by itself when one is due. tools/desk/internal/train/due.go has the rules:
+# changes that ship are waiting, no release is under way, the checks on main are green, and no
+# order in docs/orders holds the release. A person still approves every release.
+#
+# It only starts release.yml, on main, with the version that main is stamped with. It is a
+# workflow of its own because release.yml may never get a schedule: whoever verifies a release
+# accepts what release.yml signed on main (tools/desk/internal/releaseattest).
+#
+# Switch: the repository variable ASSAY_RELEASE_TRAIN. Anything but `on` stops it.
+
+on:
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Only say whether a release is due"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-train
+  cancel-in-progress: false
+
+jobs:
+  start:
+    if: vars.ASSAY_RELEASE_TRAIN == 'on' && github.ref == 'refs/heads/main'
+    # Hosted: it brings Go, and it keeps nothing between runs.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      actions: write # starts release.yml
+      checks: read
+      contents: read
+      issues: read
+      pull-requests: read
+      statuses: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Build it
+        run: |
+          set -euo pipefail
+          cd tools/desk
+          go build -o "$RUNNER_TEMP/desktrain" ./cmd/desktrain
+          go build -o "$RUNNER_TEMP/orders-check" ./internal/orders/check
+      - name: Start a release when one is due
+        env:
+          DESKTRAIN_TOKEN: ${{ github.token }}
+          ASSAY_BLESS_LOGIN: ${{ vars.ASSAY_BLESS_LOGIN }}
+          DRY_RUN: ${{ inputs.dry_run || false }}
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/desktrain" start --orders-check "$RUNNER_TEMP/orders-check" --root . --dry-run="$DRY_RUN" | tee -a "$GITHUB_STEP_SUMMARY"

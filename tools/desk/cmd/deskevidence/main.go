@@ -55,6 +55,8 @@ USAGE:
   deskevidence <owner/repo> <branch> --outcome-record <local-file> [--outcome-only | --flip-verified]
                [--root <dir>] [--dry-run]
   deskevidence <owner/repo> <branch> --run-record <local-file> [--root <dir>] [--dry-run]
+  deskevidence batch <owner/repo> --manifest <file> [--dry-run]
+  deskevidence batch <owner/repo> --drop <stream>/<NN> --branch <branch> [--dry-run]
   deskevidence check <record-file>
   deskevidence flip --root <worktree> --brief <stream>/<NN> --sha <sha> [--base main] [--dry-run]
   deskevidence --version
@@ -67,8 +69,8 @@ The closure lint covers the whole landed tree, including other briefs' transitio
 For the closure being recorded, unknown repository authority and unavailable or
 refuted approvals still refuse;
 this flag neither isolates Git configuration nor falls back to a human login.
-Opted-in audits receive only this invocation's minted GitHub verifier credential. Without
-opt-in, audits receive a noncredential refusal marker, closing stored-login fallback;
+Opted-in audits receive only this invocation's minted verifier credential on GitHub, and no
+credential on GitLab, where deskread takes the verifier's own. Without opt-in, audits receive a noncredential refusal marker, closing stored-login fallback;
 a decision gate requiring a recorded human ruling remains held because it cannot authenticate.
 Local flip corroboration requires an existing
 verifier session and a proven, authorized repository origin; it never changes roles.
@@ -81,6 +83,8 @@ docs/witness-readers.md, "Flip and outcome record ordering".
 --run-record lands the record "statusgen verifyrun" wrote for a brief of a converted stream (one
 with a records/ directory). Move the file out of --root first: the verifier home must be as it was
 dispatched. The bytes and the name do not change. The other routes refuse a converted stream.
+
+batch lands several such records in one draft change (` + "`deskevidence batch --help`" + `).
 
 check runs, offline, the gates --outcome-record applies to the record's own bytes, before any
 landing is attempted (` + "`deskevidence check --help`" + `).
@@ -214,7 +218,7 @@ func (o childOptions) unasked() string {
 	if o.acceptanceForge {
 		return ""
 	}
-	return "; statusgen was not permitted to ask the forge: on GitHub, add --acceptance-forge and land it again"
+	return "; statusgen was not permitted to ask the forge: add --acceptance-forge and land it again"
 }
 
 func run(args []string) int {
@@ -244,6 +248,10 @@ func run(args []string) int {
 	}
 	if len(args) > 0 && args[0] == "flip" && deskkit.HelpOnly(args) {
 		fmt.Fprintln(os.Stderr, flipUsage)
+		return deskkit.ExitOK
+	}
+	if args[0] == "batch" && deskkit.HelpOnly(args) {
+		_, _ = fmt.Fprintln(os.Stderr, batchUsage)
 		return deskkit.ExitOK
 	}
 	if args[0] == "check" && deskkit.HelpOnly(args) {
@@ -291,7 +299,7 @@ func run(args []string) int {
 
 		err := runFlip(args[1:], options)
 		if err != nil && !deskkit.IsHelpRequest(err) {
-			fmt.Fprintln(stderr, "deskevidence: "+err.Error())
+			_, _ = fmt.Fprintln(stderr, "deskevidence: "+err.Error())
 		}
 		return deskkit.ExitCodeOf(err)
 	}
@@ -303,8 +311,8 @@ func run(args []string) int {
 	// refusal's wording (the origin a scan refusal names, #1161) the same way it asserts
 	// on the notices the flow prints to the same writer.
 	err := runOutward(args, options)
-	if err != nil {
-		fmt.Fprintln(stderr, "deskevidence: "+err.Error())
+	if err != nil && !deskkit.IsHelpRequest(err) {
+		_, _ = fmt.Fprintln(stderr, "deskevidence: "+err.Error())
 	}
 	return deskkit.ExitCodeOf(err)
 }

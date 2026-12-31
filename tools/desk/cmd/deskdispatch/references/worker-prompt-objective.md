@@ -209,11 +209,15 @@ raw refusal.
 
 ### Keep the branch current — merge, never rebase
 
-`git fetch origin && git merge origin/main` periodically while the PR is open, and always
+`git fetch origin && git -c commit.gpgsign=false merge origin/main` periodically while the PR is open, and always
 immediately before signalling the work is ready for review, so the eventual merge is
 conflict-free. Never rebase: force-push is denied, and a rebase invalidates the reviewed
 lineage. A squash-merged sibling makes same-content conflicts likely — take main's side,
 then re-apply your own edits.
+
+Give every other commit the same flag (`git -c commit.gpgsign=false commit …`). The identity on
+your commit is the App's; without the flag a host that turns signing on signs it with the
+operator's key. Leave the flag off only where the role's App has its own signing key configured.
 
 ### Verify before you apply a correction
 
@@ -248,6 +252,15 @@ reliably caught an inverted or false desk claim.
   filesystem, credentials or scopes it reads), and persistence (hooks, background processes,
   auto-update, files written outside its own directory). The PR cites that issue; no issue,
   no install.
+- Before replying that a false-claim class is fixed, run the installed
+  bundle's `claim-sweep.sh` with the reviewer's patterns (plus any phrasing you found) against
+  your pushed tree, and paste its `rerun:` line in the finding reply, except that when any
+  pattern is withheld content (a credential, an internal identifier, or anything else the
+  target's public-surface rules withhold) the `rerun:` and `hit:` lines are never pasted on a
+  public surface: paste the `tree:`, `scanned:`, `helper-sha256:` and `trust:` lines and the
+  exit value, say that the patterns are withheld, and keep the full output in the project's
+  private record; exit 1 means the class is not fixed yet, exit 2 means you could not check, and
+  so does an installed bundle without the script, or a withheld pattern with no private record.
 - **Strike two — a second fix in one class is a design note, not a fix.** Before coding a defect
   fix, read the item's `error-class` issue (none linked: search for an open one naming the
   mechanism). If it records a merged fix, STOP — the one carve-out from "never re-litigated": post

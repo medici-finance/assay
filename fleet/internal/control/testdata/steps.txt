@@ -1,0 +1,309 @@
+## a push is done, the pull request is still wanted
+effects push | done_at: none > +0 min | error: old error >  | state: wanted > done
+
+## the pull request is open, nothing else is wanted
+effects open_pr | done_at: none > +0 min | error: old error >  | result: {} > {"pr":70} | state: wanted > done
+job | pr: N > 70 | reason: old reason >  | state: publishing > reviewing | updated_at: -60 min > +0 min
+events state: state, publishing>reviewing, controller:
+
+## the pull request was opened while the owner cancelled
+effects close_pr is new | created_at: +0 min | kind: close_pr | not_before: +0 min | payload: {} | result: {} | runs: 0 | state: wanted
+effects open_pr | done_at: none > +0 min | error: old error >  | result: {} > {"pr":70} | state: wanted > done
+job | pr: N > 70
+
+## an approval is done
+effects approve_pr | done_at: none > +0 min | error: old error >  | state: wanted > done
+
+## main moved before a landing
+candidates candN | verdict:  > stale
+effects land | done_at: none > +0 min | error: old error > main moved | state: wanted > dropped
+job | reason: old reason > main moved | state: landing > ready | updated_at: -60 min > +0 min
+events state: state, landing>ready, controller: main moved
+
+## the leave to land is gone
+candidates candN | verdict:  > stale
+effects land | done_at: none > +0 min | error: old error > the owner's approval is needed now | state: wanted > dropped
+job | reason: old reason > the owner's approval is needed now | state: landing > ready | updated_at: -60 min > +0 min
+events state: state, landing>ready, controller: the owner's approval is needed now
+
+## the owner was faster than the move of main
+effects land | done_at: none > +0 min | error: old error > main moved | state: wanted > dropped
+
+## the commit cannot be published any more
+effects open_pr | done_at: none > +0 min | error: old error > gone | state: wanted > dropped
+effects push | done_at: none > +0 min | error: old error > gone | state: wanted > dropped
+job | bounces: 1 > 2 | feedback: old feedback > gone | reason: old reason > gone | state: publishing > queued | updated_at: -60 min > +0 min
+events state: state, publishing>queued, controller: gone
+
+## the same for a job that is elsewhere
+effects open_pr | done_at: none > +0 min | error: old error > gone | state: wanted > dropped
+effects push | done_at: none > +0 min | error: old error > gone | state: wanted > dropped
+
+## the forge refuses the pull request
+effects open_pr | done_at: none > +0 min | error: old error > refused by forge: protected | state: wanted > dropped
+job | reason: old reason > the forge refused the open_pr: refused by forge: protected | state: publishing > held | updated_at: -60 min > +0 min
+events state: state, publishing>held, controller: the forge refused the open_pr: refused by forge: protected
+
+## the forge refuses to close
+effects close_pr | done_at: none > +0 min | error: old error > refused by forge: protected | state: wanted > dropped
+
+## the forge refuses the approval
+effects approve_pr | done_at: none > +0 min | error: old error > refused by forge: protected | state: wanted > dropped
+
+## a write is put off
+effects push | error: old error > busy | not_before: +9 min > +5 min
+
+## the claim of a waiting job is someone else's
+effects claim | done_at: none > +0 min | error: old error > desk-7 holds it | state: wanted > dropped
+job | claim_after: none > +5 min | claim_at: -30 min > none | claimed: true > false | reason: old reason > desk-7 holds it | updated_at: -60 min > +0 min
+events claim-waits: claim-waits, >, controller: desk-7 holds it
+
+## the claim of a waiting job is refused
+effects claim | done_at: none > +0 min | error: old error > the forge refused to change the claim refs/dispatch/r--s--N: refused by forge: protected | state: wanted > dropped
+job | claim_after: none > +5 min | reason: old reason > the forge refused to change the claim refs/dispatch/r--s--N: refused by forge: protected | updated_at: -60 min > +0 min
+events claim-waits: claim-waits, >, controller: the forge refused to change the claim refs/dispatch/r--s--N: refused by forge: protected
+
+## the claim of a running build is someone else's
+attempts build | detail:  > the brief was claimed by someone else | ended_at: none > +0 min | live: true > false | outcome:  > stopped
+effects claim | done_at: none > +0 min | error: old error > desk-7 holds it | state: wanted > dropped
+job | claim_after: none > +5 min | claim_at: -30 min > none | claimed: true > false | reason: old reason > desk-7 holds it | state: building > queued | updated_at: -60 min > +0 min
+events state: state, building>queued, controller: desk-7 holds it
+
+## the claim of a running build is refused
+effects claim | done_at: none > +0 min | error: old error > the forge refused to change the claim refs/dispatch/r--s--N: refused by forge: protected | state: wanted > dropped
+job | claim_after: none > +5 min
+
+## the claim is missing when the work is to be published
+effects approve_pr | done_at: none > +0 min | error: old error > desk-7 holds it | state: wanted > dropped
+effects claim | done_at: none > +0 min | error: old error > desk-7 holds it | state: wanted > dropped
+effects open_pr | done_at: none > +0 min | error: old error > desk-7 holds it | state: wanted > dropped
+effects push | done_at: none > +0 min | error: old error > desk-7 holds it | state: wanted > dropped
+job | claim_after: none > +5 min | claim_at: -30 min > none | claimed: true > false | reason: old reason > desk-7 holds it | state: publishing > held | updated_at: -60 min > +0 min
+events state: state, publishing>held, controller: desk-7 holds it
+
+## a claim cannot be given back
+effects unclaim | done_at: none > +0 min | error: old error > the forge refused to change the claim refs/dispatch/r--s--N: refused by forge: protected | state: wanted > dropped
+job | claimed: true > false
+events claim-left: claim-left, >, controller: the forge refused to change the claim refs/dispatch/r--s--N: refused by forge: protected
+
+## a claim is made
+effects claim | done_at: none > +0 min | error: old error >  | state: wanted > done
+job | claim_after: +0 min > none | claim_at: none > -10 min | claimed: false > true | reason: old reason >
+events claimed: claimed, >, controller: refs/dispatch/r--s--N
+
+## the claim of a running build is renewed
+effects claim | done_at: none > +0 min | error: old error >  | state: wanted > done
+job | claim_at: -30 min > -10 min
+
+## a claim is confirmed after everything else was published
+effects claim | done_at: none > +0 min | error: old error >  | state: wanted > done
+job | claim_at: -30 min > -10 min | reason: old reason >  | state: publishing > reviewing | updated_at: -60 min > +0 min
+events state: state, publishing>reviewing, controller:
+
+## a claim is given back
+effects unclaim | done_at: none > +0 min | error: old error >  | state: wanted > done
+job | claim_at: -30 min > none | claimed: true > false
+events claim-released: claim-released, >, controller: refs/dispatch/r--s--N
+
+## a build runs on a claim that is too old
+attempts build | detail:  > its claim could not be renewed in time | ended_at: none > +0 min | live: true > false | outcome:  > lost
+effects claim is new | created_at: +0 min | kind: claim | not_before: +0 min | payload: {} | result: {} | runs: 0 | state: wanted
+job | losses: 1 > 2 | reason: old reason > its claim could not be renewed in time | state: building > queued | updated_at: -60 min > +0 min
+events attempt-lost: attempt-lost, >, controller of an attempt: its claim could not be renewed in time
+events state: state, building>queued, controller: its claim could not be renewed in time
+
+## a claim is to be renewed
+effects claim | done_at: -9 min > none | error: old error >  | not_before: +9 min > +0 min | runs: 2 > 0 | state: done > wanted
+
+## the same commit was published before
+job | reason: old reason > already published | state: building > reviewing | updated_at: -60 min > +0 min
+events state: state, building>publishing, controller:
+events state: state, publishing>reviewing, controller: already published
+
+## the job has ended
+effects claim | done_at: none > +0 min | state: wanted > dropped
+effects unclaim | done_at: -9 min > none | error: old error >  | not_before: +9 min > +0 min | runs: 2 > 0 | state: done > wanted
+job | claim_at: -30 min > none
+
+## the job has landed
+attempts check | detail:  > already landed | ended_at: none > +0 min | live: true > false | outcome:  > stopped
+bundles Ncheckpoint is gone
+bundles Nhead is gone
+effects claim | done_at: none > +0 min | state: wanted > dropped
+effects land | done_at: none > +0 min | result: {} > {"seen_on_main":true} | state: wanted > done
+effects push | done_at: none > +0 min | state: wanted > dropped
+job | done_at: none > +0 min | landed_sha:  > candN | reason: old reason > candN | state: landing > done | updated_at: -60 min > +0 min
+events state: state, landing>done, controller: candN
+
+## its candidates are replaced
+attempts check | detail:  > candidate replaced | ended_at: none > +0 min | live: true > false | outcome:  > stopped
+candidates candN | verdict:  > stale
+
+## its checks failed on main
+bundles Ncheckpoint is gone
+candidates candN | verdict:  > stale
+job | feedback: old feedback > why | reason: old reason > why | state: ready > queued | tries: 0 > 1 | updated_at: -60 min > +0 min
+events state: state, ready>queued, checks: why
+
+## its checks failed for the last time
+bundles Ncheckpoint is gone
+candidates candN | verdict:  > stale
+job | feedback: old feedback > why | reason: old reason > why | state: ready > failed | tries: 0 > 1 | updated_at: -60 min > +0 min
+events state: state, ready>failed, checks: why
+
+## it no longer merges
+candidates candN | verdict:  > stale
+job | bounces: 1 > 2 | feedback: old feedback > the change no longer merges with main; redo it on the current main. Paths involved:
+ | reason: old reason > the change no longer merges with main; redo it on the current main. Paths involved:
+ | state: ready > queued | updated_at: -60 min > +0 min
+events state: state, ready>queued, controller: the change no longer merges with main; redo it on the current main. Paths involved:
+
+## it no longer merges, for the tenth time
+candidates candN | verdict:  > stale
+job | bounces: 9 > 10 | feedback: old feedback > the change no longer merges with main; redo it on the current main. Paths involved:
+ | reason: old reason > main changed under this job 10 times | state: ready > held | updated_at: -60 min > +0 min
+events state: state, ready>held, controller: main changed under this job 10 times
+
+## it may land
+effects land is new | created_at: +0 min | kind: land | not_before: +0 min | payload: {"parent":"main","sha":"candN"} | result: {} | runs: 0 | state: wanted
+job | reason: old reason > candN | state: ready > landing | updated_at: -60 min > +0 min
+events state: state, ready>landing, controller: candN
+
+## work on main fails its checks there
+candidates candN | verdict:  > stale
+job | approved_by: kim >  | approved_sha: headN >  | built: true > false | feedback: old feedback > This work is on main already, but these checks fail there. Repair what is wrong; do not do the work again.
+
+check 1: look
+exit 3
+nothing there
+ | head_sha: headN >  | reason: old reason > its checks fail on main: repairing
+
+check 1: look
+exit 3
+nothing there
+ | state: ready > queued | updated_at: -60 min > +0 min
+events state: state, ready>queued, checks: its checks fail on main: repairing
+
+check 1: look
+exit 3
+nothing there
+
+## work on main fails its checks there, and repairs are off
+job | reason: old reason > its checks fail on main, and repairs are switched off
+
+check 1: look
+exit 3
+nothing there
+ | state: ready > held | updated_at: -60 min > +0 min
+events state: state, ready>held, checks: its checks fail on main, and repairs are switched off
+
+check 1: look
+exit 3
+nothing there
+
+## the checks of work on main cannot run
+job | reason: old reason > its checks could not run on main
+
+check 1: look
+exit 127
+no look
+ | state: ready > held | updated_at: -60 min > +0 min
+events state: state, ready>held, checks: its checks could not run on main
+
+check 1: look
+exit 127
+no look
+
+## a build is lost
+attempts build | detail:  > pod disappeared | ended_at: none > +0 min | live: true > false | outcome:  > lost
+job | losses: 1 > 2 | reason: old reason > pod disappeared | state: building > queued | updated_at: -60 min > +0 min
+events attempt-lost: attempt-lost, >, controller of an attempt: pod disappeared
+events state: state, building>queued, controller: pod disappeared
+
+## a review is lost
+attempts review | detail:  > pod disappeared | ended_at: none > +0 min | live: true > false | outcome:  > lost
+job | losses: 1 > 2
+events attempt-lost: attempt-lost, >, controller of an attempt: pod disappeared
+
+## one worker too many is lost
+attempts review | detail:  > pod disappeared | ended_at: none > +0 min | live: true > false | outcome:  > lost
+job | losses: 3 > 4 | reason: old reason > 4 workers were lost on this job; last: pod disappeared | state: reviewing > held | updated_at: -60 min > +0 min
+events attempt-lost: attempt-lost, >, controller of an attempt: pod disappeared
+events state: state, reviewing>held, controller: 4 workers were lost on this job; last: pod disappeared
+
+## a review finds nothing
+attempts review | ended_at: none > +0 min | live: true > false | outcome:  > ok | result_sha:  > of what was sent
+effects approve_pr is new | created_at: +0 min | kind: approve_pr | not_before: +0 min | payload: {"sha":"headN"} | result: {} | runs: 0 | state: wanted
+effects approve_pr | done_at: none > +0 min | error: old error > a newer commit was reviewed | state: wanted > dropped
+evidence reviewreview is new | at: +0 min | commit_sha: headN | exit_code: 0 | kind: review | pass: true | row_id: review | unknown: false
+evidence reviewsecurity is new | at: +0 min | commit_sha: headN | exit_code: 0 | kind: review | pass: true | row_id: security | unknown: false
+job | losses: 1 > 0 | ready_at: -60 min > +0 min | reason: old reason > idle | state: reviewing > ready | updated_at: -60 min > +0 min
+events attempt-ok: attempt-ok, >, worker of an attempt: review:
+events state: state, reviewing>ready, reviewer: idle
+
+## a review finds nothing, and there is something to tell
+attempts review | ended_at: none > +0 min | live: true > false | outcome:  > ok | result_sha:  > of what was sent
+effects approve_pr is new | created_at: +0 min | kind: approve_pr | not_before: +0 min | payload: {"sha":"headN"} | result: {} | runs: 0 | state: wanted
+evidence reviewreview is new | at: +0 min | commit_sha: headN | exit_code: 0 | kind: review | pass: true | row_id: review | unknown: false
+evidence reviewsecurity is new | at: +0 min | commit_sha: headN | exit_code: 0 | kind: review | pass: true | row_id: security | unknown: false
+job | losses: 1 > 0 | ready_at: -60 min > +0 min | reason: old reason > The fleet did not run these checks, so settle them yourself: 7 (it is of class "owner"). The brief changed. It is risky. idle | state: reviewing > ready | updated_at: -60 min > +0 min
+events attempt-ok: attempt-ok, >, worker of an attempt: review:
+events state: state, reviewing>ready, reviewer: The fleet did not run these checks, so settle them yourself: 7 (it is of class "owner"). The brief changed. It is risky. idle
+
+## a review finds nothing in a later commit
+attempts review | ended_at: none > +0 min | live: true > false | outcome:  > ok | result_sha:  > of what was sent
+effects approve_pr is new | created_at: +0 min | kind: approve_pr | not_before: +0 min | payload: {"sha":"headN"} | result: {} | runs: 0 | state: wanted
+evidence reviewreview is new | at: +0 min | commit_sha: headN | exit_code: 0 | kind: review | pass: true | row_id: review | unknown: false
+evidence reviewsecurity is new | at: +0 min | commit_sha: headN | exit_code: 0 | kind: review | pass: true | row_id: security | unknown: false
+job | losses: 1 > 0 | ready_at: -60 min > +0 min | reason: old reason > idle | state: reviewing > ready | updated_at: -60 min > +0 min
+events attempt-ok: attempt-ok, >, worker of an attempt: review:
+events state: state, reviewing>ready, reviewer: idle
+
+## a review finds something
+attempts review | detail:  > no test | ended_at: none > +0 min | live: true > false | outcome:  > wrong | result_sha:  > of what was sent
+bundles Ncheckpoint is gone
+evidence reviewreview is new | at: +0 min | commit_sha: headN | exit_code: 0 | kind: review | pass: false | row_id: review | unknown: false
+evidence reviewsecurity is new | at: +0 min | commit_sha: headN | exit_code: 0 | kind: review | pass: true | row_id: security | unknown: false
+job | feedback: old feedback > review: no test | reason: old reason > review: no test | state: reviewing > queued | tries: 0 > 1 | updated_at: -60 min > +0 min
+events attempt-wrong: attempt-wrong, >, worker of an attempt: review: no test
+events state: state, reviewing>queued, worker: review: no test
+
+## the checks pass
+attempts check | ended_at: none > +0 min | live: true > false | outcome:  > ok | result_sha:  > of what was sent
+candidates candN | verdict:  > pass
+evidence check1 is new | at: +0 min | command: look | commit_sha: candN | exit_code: 0 | kind: check | output: seen | output_sha: ab | pass: true | row_id: 1 | unknown: false
+job | idle: idle >
+events attempt-ok: attempt-ok, >, worker of an attempt: check:
+
+## the checks pass, and the owner is to look
+attempts check | ended_at: none > +0 min | live: true > false | outcome:  > ok | result_sha:  > of what was sent
+candidates candN | verdict:  > pass
+evidence check1 is new | at: +0 min | command: look | commit_sha: candN | exit_code: 0 | kind: check | pass: true | row_id: 1 | unknown: false
+job | approved_by: kim >  | approved_sha: headN >  | gate: model > human | idle: idle >  | looked: [] > [They prove little.] | looked_sha: looked > headN | reason: old reason > They prove little. | updated_at: -60 min > +0 min
+events attempt-ok: attempt-ok, >, worker of an attempt: check:
+
+## a check fails
+attempts check | detail:  > 1: exit 3 | ended_at: none > +0 min | live: true > false | outcome:  > wrong | result_sha:  > of what was sent
+candidates candN | verdict:  > fail
+evidence check1 is new | at: +0 min | command: look | commit_sha: candN | exit_code: 3 | kind: check | output: nothing | pass: false | row_id: 1 | unknown: false
+events attempt-wrong: attempt-wrong, >, worker of an attempt: check: 1: exit 3
+
+## the owner approves
+job | approved_by:  > ann | approved_sha:  > headN | updated_at: -60 min > +0 min
+events approved: approved, >, ann: headN
+
+## the owner releases
+effects open_pr is new | created_at: +0 min | kind: open_pr | not_before: +0 min | payload: {} | result: {} | runs: 0 | state: wanted
+effects push is new | created_at: +0 min | kind: push | not_before: +0 min | payload: {"sha":"headN"} | result: {} | runs: 0 | state: wanted
+job | bounces: 1 > 0 | forge_sha: headN >  | losses: 1 > 0 | reason: old reason >  | state: held > publishing | updated_at: -60 min > +0 min
+events released: released, >, ann:
+events state: state, held>publishing, controller:
+
+## the owner cancels
+attempts review | detail:  > cancelled | ended_at: none > +0 min | live: true > false | outcome:  > stopped
+candidates candN | verdict:  > stale
+effects approve_pr | done_at: none > +0 min | error: old error > cancelled | state: wanted > dropped
+effects close_pr is new | created_at: +0 min | kind: close_pr | not_before: +0 min | payload: {} | result: {} | runs: 0 | state: wanted
+effects push | done_at: none > +0 min | error: old error > cancelled | state: wanted > dropped
+job | reason: old reason >  | state: reviewing > cancelled | updated_at: -60 min > +0 min
+events state: state, reviewing>cancelled, ann:

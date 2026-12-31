@@ -15,7 +15,7 @@ const verifierAuthor = "assay-verifier-app[bot]"
 func writeRole(t *testing.T, rec *forgeRecorder) string {
 	t.Helper()
 	role := ""
-	for _, r := range rec.requests {
+	for _, r := range rec.asked() {
 		if strings.Contains(r.Auth, "fake-reviewer-") {
 			t.Fatalf("%s presented the reviewer credential", r)
 		}

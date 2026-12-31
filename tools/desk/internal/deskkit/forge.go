@@ -162,6 +162,9 @@ type PullRequest struct {
 	// predates this field and reads none of it, so its addition changes no existing
 	// behavior.
 	UpdatedAt string
+	// CreatedAt is when the change was opened (RFC3339), EMPTY where the forge did not say so.
+	// Consumer: cmd/deskread's `change` kind, for statusgen's record of lead times.
+	CreatedAt string `json:",omitempty"`
 	// Body is the change's description text — the source of the one link trailer
 	// (`Brief: <stream>/<NN>` / `Issue: #<N>`). Consumer: cmd/deskflip's security lane,
 	// which resolves the owning brief from the trailer and consults the brief's own
@@ -216,6 +219,9 @@ type PullRequest struct {
 	// (forge-neutral brief 33), for statusgen's auto-flip owner check (forge-neutral brief 18). omitempty
 	// keeps every change read that predates this field byte-identical in the golden corpus.
 	MergeCommitSHA string `json:",omitempty"`
+	// MergedBy is the account that merged the change, nil unless the forge named one. Nil is
+	// could-not-check. Consumer: internal/orders, which follows only what the driver merged.
+	MergedBy *Account `json:",omitempty"`
 }
 
 // The two values PullRequest.CrossRepo takes when the forge answered.
@@ -704,6 +710,8 @@ type Comment struct {
 	// Consumer: the forgechange issue comment read, which excludes internal notes. omitempty
 	// keeps every comment read that predates this field byte-identical in the golden corpus.
 	Internal bool `json:",omitempty"`
+	// Imported marks a GitLab note that came with an import. Its author's Type stays empty.
+	Imported bool `json:",omitempty"`
 }
 
 // CommentRef identifies a comment that was just posted. ID is the SAME opaque id
@@ -1153,6 +1161,10 @@ type ChangeRef struct {
 	// count their agreement on GitLab as corroboration. Consumer: as Author, for statusgen's
 	// claim decay fork-spoof guard (forge-neutral brief 18).
 	HeadRepo string `json:",omitempty"`
+	// MergeCommitSHA is the commit that the merge made, EMPTY unless State == MERGED and the forge
+	// reported one (a fast-forward merge on GitLab makes none). Consumer: as Author, for statusgen's
+	// question whether a branch only stayed behind after its merge.
+	MergeCommitSHA string `json:",omitempty"`
 }
 
 // ChangeList is the result of a ListChanges read: the changes plus whether the bounded walk was
@@ -2088,7 +2100,8 @@ type Forge interface {
 	// transport or permission failure is an error. Consumers: cmd/deskread's `label-events`
 	// kind (statusgen's label-removal hold) and cmd/issueboard's un-briefed-row classifier.
 	IssueLabelHistory(repo ForgeRepo, number int) (*LabelHistory, error)
-	// ListComments returns the comments/notes on a change or issue, oldest first.
+	// ListComments returns the comments/notes on a change, oldest first: the whole thread, or an
+	// error.
 	ListComments(repo ForgeRepo, number int) ([]Comment, error)
 	// ListCommentsTyped is ListComments for a caller that has STATED which kind of object
 	// `number` names (see TargetKind, GetIssueTyped). ListComments reads a CHANGE's thread
@@ -2100,8 +2113,8 @@ type Forge interface {
 	// which is exactly how an unread precondition becomes a satisfied one. This op routes
 	// on the stated kind, so an issue's thread is read from the issue. Consumer:
 	// cmd/deskclose's two-role superseded lane (freeze rule: it lands with that call site).
-	// An unknown kind is refused rather than defaulted. Unlike ListComments, it returns the
-	// WHOLE thread of either kind or an error — never a first page presented as the thread —
+	// An unknown kind is refused rather than defaulted. It returns the WHOLE thread of either
+	// kind or an error — never a first page presented as the thread —
 	// so an id lookup on the result (cmd/deskmerge's R-5 and cmd/deskclose's R-1 sign-off
 	// reads) can read "not found" as absence.
 	ListCommentsTyped(repo ForgeRepo, number int, kind TargetKind) ([]Comment, error)
@@ -2134,8 +2147,10 @@ type Forge interface {
 	// commits?ref_name=&path=`): ONE page, limit in [1, 100]. A result of exactly limit
 	// commits may be truncated, and a caller that needs the file's whole history treats it
 	// so. Only the SHA is load-bearing for the consumer; a commit's own date is never a merge
-	// time. Consumer: cmd/deskautolane's enactment gate, which walks the rulings register's
-	// history to find the latest change to a ruling's text (freeze rule).
+	// time. A repository of which the forge says twice, in two ways, that it has no commit gives
+	// ErrForgeEmptyRepo; every other failure stays one. Consumers: cmd/deskautolane's enactment
+	// gate, which walks the rulings register's history to find the latest change to a ruling's
+	// text (freeze rule), and internal/orders.
 	ListFileCommits(repo ForgeRepo, ref, file string, limit int) ([]RepoCommit, error)
 	// ListCommitChanges returns the numbers of the changes (PRs ↔ MRs) the forge associates with
 	// commit sha (GitHub `/repos/{o}/{r}/commits/{sha}/pulls` ↔ GitLab `/projects/:id/
@@ -2166,9 +2181,9 @@ type Forge interface {
 	// listWorkflowFiles, the zero-CI probe (freeze rule).
 	ListWorkflowFiles(repo ForgeRepo, ref string) ([]string, error)
 	// ChangeDiff returns a change's raw unified diff TEXT (GitHub `pr diff`). It is the human-
-	// display read behind `deskboard diff`; the STRUCTURED file list is ListChangedFiles. A
-	// forge that does not serve a single raw unified-diff document for a change returns
-	// could-not-check naming the gap. Consumer: cmd/deskboard's cmdDiff (freeze rule).
+	// display read behind `deskboard diff`; the STRUCTURED file list is ListChangedFiles. Both
+	// forges serve it. Consumers: cmd/deskboard's cmdDiff, cmd/deskpathguard's check and
+	// cmd/deskdispatch's packets (freeze rule).
 	ChangeDiff(repo ForgeRepo, number int) (string, error)
 	// RefExists reports whether one git ref is PRESENT in repo. The ref is a REF PATH inside
 	// the repo's own ref namespace ("heads/topic", "heads/dispatch/<key>"), never an API path:

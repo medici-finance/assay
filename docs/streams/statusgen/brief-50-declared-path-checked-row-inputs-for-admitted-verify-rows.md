@@ -533,6 +533,7 @@ checks:
     class: host
     tags: [mutation]
     run: |-
+      [ "$(uname -s)" = Linux ] || { echo 'COULD-NOT-CHECK: the fault in how the list of users is asked exists on Linux only'; exit 75; }
       d=$(mktemp -d "${TMPDIR:-/tmp}/sg50-muhar.XXXXXX") || exit 1; trap 'rm -rf "$d"' 0
       cat > "$d/spec.json" <<'SPEC'
       {"test": "sh \"$PROBE\" && go test ./runner ./needs ./rules -run '^(TestFolderInputs|TestFoldersAreMasked|TestUserHomeIsNotTakenFromHOME|TestAHomeUnderAnotherName|TestFolderNames|TestVariablesOfACheck|TestUserHomeAsksTheListOfUsers)$' -count=1 -timeout 600s",

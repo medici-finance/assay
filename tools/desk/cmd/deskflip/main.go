@@ -197,7 +197,11 @@ that still shows the PR as a draft is never a revert.
                     verdict of UNKNOWN (the forge recomputing after the base moved) is
                     re-read within the same 30s bound; still UNKNOWN then, it is
                     could-not-check and never a recorded cause. All met, with no such
-                    rule: the PR stays ready with a could-not-check comment and notice.
+                    rule: the PR stays ready. When the base branch's list of who may push
+                    is read and this App is not on it, that explains BLOCKED: a notice
+                    says so and nothing is posted. When the list cannot be read, one short
+                    comment says what has passed; when it does not stop this App, the
+                    comment says that nothing explains BLOCKED.
   CLEAN, HAS_HOOKS, UNSTABLE, BEHIND
                     (and NOT a draft) the PR stays ready.
   anything else     still unsettled at 30s (UNKNOWN, or still a draft), or unreadable: the

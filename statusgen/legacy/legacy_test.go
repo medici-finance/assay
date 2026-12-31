@@ -139,6 +139,9 @@ func TestEvidenceShapes(t *testing.T) {
 		"no verdict":       {w + row("1", "make one", "pass exit=0"), "01-02 v[bot] unknown 1*=pass", ""},
 		"quoted verdict":   {w + row("1", "make one", "pass exit=0") + "\nwrite `**VERIFY: PASS**`\n> **VERIFY: PASS**\n", "01-02 v[bot] unknown 1*=pass", ""},
 		"struck verdict":   {w + row("1", "make one", "pass exit=0") + "\n~~**VERIFY: PASS**~~\n", "01-02 v[bot] unknown 1*=pass", ""},
+		"a pass after it":  {w + row("1", "make one", "fail exit=2") + "\n**VERIFY: FAIL**\n\n**VERIFY: PASS**\n", "01-02 v[bot] fail 1*=fail", ""},
+		"held after it":    {w + row("1", "make one", "fail exit=2") + "\n**VERIFY: FAIL**\n\n**VERIFY: BLOCKED**\n", "01-02 v[bot] fail 1*=fail", ""},
+		"a pass, held":     {w + row("1", "make one", "pass exit=0") + "\n**VERIFY: PASS**\n\n**VERIFY: BLOCKED**\n", "01-02 v[bot] held 1*=pass", ""},
 		"other word":       {w + row("1", "make one", "pass exit=0") + "\n**VERIFY: BLOCKED** until June\n", "01-02 v[bot] held 1*=pass", ""},
 		"prose result":     {w + row("1", "make one", "all good, exit 0"), "01-02 v[bot] unknown 1*=unknown", "result-prose"},
 		"exit only":        {"| # | Command | Exit |\n|---|---|---|\n| 1 | `make one` | 0 |\n\n### x\n", "01-01  unknown 1*=pass", "run-undated"},
@@ -634,6 +637,27 @@ func TestLinesOfARun(t *testing.T) {
 		_, events, _ := Facts(Input{ID: "demo/01", Body: verify + strings.Join(c[0], "\n") + "\n"})
 		if len(events) != 1 || !slices.Equal(events[0].Lines, c[1]) {
 			t.Errorf("%s: %+v, want the lines %q", name, events, c[1])
+		}
+	}
+}
+
+// A row's prose may name could-not-check beside a code span. Only its result cell says that
+// the check was not run.
+// regression: #9458
+func TestOnlyTheResultCellSaysCouldNotCheck(t *testing.T) {
+	const prose = "exit 0; with no network `make two` reports could-not-check"
+	const head = "## Verify\n| # | Command | Expect |\n|---|---|---|\n| 1 | `make one` | " + prose + " |\n| 2 | `make two` | " + prose + " |\n\n" +
+		"## Evidence\n| # | Command | Expect | Result | Date | Runner |\n|---|---|---|---|---|---|\n"
+	row := func(id, cmd, result string) string {
+		return "| " + id + " | `" + cmd + "` | " + prose + " | " + result + " | 2030-01-02 | v[bot] @ 0123456 |\n"
+	}
+	for name, c := range map[string]struct{ two, verdict, want string }{
+		"both passed":       {"PASS", "PASS", "01-02 v[bot] pass 1*=pass 2*=pass"},
+		"one could not run": {"could-not-check: `make two` exit 1", "BLOCKED", "01-02 v[bot] held 1*=pass 2*=held"},
+	} {
+		_, events, prob := Facts(Input{ID: "demo/01", Body: head + row("1", "make one", "PASS") + row("2", "make two", c.two) + "\n**VERIFY: " + c.verdict + "**\n"})
+		if got := runs(events); got != c.want || len(prob) != 0 {
+			t.Errorf("%s: %q %q, want %q", name, got, prob, c.want)
 		}
 	}
 }

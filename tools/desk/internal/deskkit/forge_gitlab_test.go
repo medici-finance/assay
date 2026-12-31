@@ -64,6 +64,7 @@ type glServer struct {
 	// tell an issue-thread read from a merge-request one.
 	issueNotes []map[string]any
 	diffs      []map[string]any
+	rawDiff    string
 	commit     map[string]any
 	commits    []map[string]any
 	// commitMRs is the merge requests a commit is associated with (ListCommitChanges).
@@ -225,6 +226,7 @@ var (
 	lMRApprove    = regexp.MustCompile(`/merge_requests/[0-9]+/approve$`)
 	lMRUnapprove  = regexp.MustCompile(`/merge_requests/[0-9]+/unapprove$`)
 	lMRNotes      = regexp.MustCompile(`/merge_requests/[0-9]+/notes$`)
+	lMRRawDiffs   = regexp.MustCompile(`/merge_requests/[0-9]+/raw_diffs$`)
 	lMRDiffs      = regexp.MustCompile(`/merge_requests/[0-9]+/diffs$`)
 	lIssue        = regexp.MustCompile(`^/api/v4/projects/[^/]+/issues/[0-9]+$`)
 	lIssueRoot    = regexp.MustCompile(`^/api/v4/projects/[^/]+/issues$`)
@@ -449,6 +451,9 @@ func (s *glServer) handler(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodPost && lMRNotes.MatchString(path):
 		w.WriteHeader(http.StatusCreated)
 		enc(map[string]any{"id": 900})
+	case lMRRawDiffs.MatchString(path):
+		w.Header().Set("Content-Type", "text/plain")
+		_, _ = fmt.Fprint(w, s.rawDiff)
 	case r.Method == http.MethodGet && lMRDiffs.MatchString(path):
 		enc(s.diffs)
 	case r.Method == http.MethodGet && lMR.MatchString(path):
@@ -951,14 +956,14 @@ func glCases() []glCase {
 				}}
 				s.notes = []map[string]any{
 					{"id": 1, "body": "approved this merge request", "system": true,
-						"created_at": "2026-08-30T11:00:00Z",
-						"author":     map[string]any{"id": 42, "username": "reviewer-bot"}},
+						"created_at": "2026-08-30T11:00:00Z", "updated_at": "2026-08-30T11:00:00Z",
+						"author": map[string]any{"id": 42, "username": "reviewer-bot"}},
 					{"id": 2, "body": "Verdict: APPROVE", "system": false,
-						"created_at": "2026-08-30T11:00:01Z",
-						"author":     map[string]any{"id": 42, "username": "reviewer-bot"}},
+						"created_at": "2026-08-30T11:00:01Z", "updated_at": "2026-08-30T11:00:01Z",
+						"author": map[string]any{"id": 42, "username": "reviewer-bot"}},
 					{"id": 3, "body": "stale comment from before this head", "system": false,
-						"created_at": "2026-08-30T09:00:00Z",
-						"author":     map[string]any{"id": 7, "username": "human"}},
+						"created_at": "2026-08-30T09:00:00Z", "updated_at": "2026-08-30T09:00:00Z",
+						"author": map[string]any{"id": 7, "username": "human"}},
 				}
 			},
 			run: func(f *GitLabForge) (any, error) { return f.ReviewsAtHead(glRepo, 7) },
@@ -1005,8 +1010,8 @@ func glCases() []glCase {
 				}}
 				s.notes = []map[string]any{
 					{"id": 2, "body": "Verdict: APPROVE", "system": false,
-						"created_at": "2026-08-30T11:00:01Z",
-						"author":     map[string]any{"id": 42, "username": "reviewer-bot"}},
+						"created_at": "2026-08-30T11:00:01Z", "updated_at": "2026-08-30T11:00:01Z",
+						"author": map[string]any{"id": 42, "username": "reviewer-bot"}},
 				}
 			},
 			run: func(f *GitLabForge) (any, error) { return f.ReviewsAtHead(glRepo, 7) },
@@ -1033,8 +1038,8 @@ func glCases() []glCase {
 				}}
 				s.notes = []map[string]any{
 					{"id": 2, "body": "Verdict: APPROVE", "system": false,
-						"created_at": "2026-08-30T11:00:01Z",
-						"author":     map[string]any{"id": 42, "username": "reviewer-bot"}},
+						"created_at": "2026-08-30T11:00:01Z", "updated_at": "2026-08-30T11:00:01Z",
+						"author": map[string]any{"id": 42, "username": "reviewer-bot"}},
 				}
 			},
 			run: func(f *GitLabForge) (any, error) { return f.ReviewsAtHead(glRepo, 7) },
@@ -2388,11 +2393,12 @@ func glCases() []glCase {
 			run:   func(f *GitLabForge) (any, error) { return f.ListWorkflowFiles(glRepo, "abc123") },
 		},
 		{
-			// forge-neutral/12. The raw unified-diff document is could-not-check on GitLab:
-			// GitLab serves a structured per-file list (ListChangedFiles), not a raw-text doc.
-			name: "change_diff_gap", method: "ChangeDiff",
-			setup: func(s *glServer) {},
-			run:   func(f *GitLabForge) (any, error) { return f.ChangeDiff(glRepo, 7) },
+			name: "change_diff", method: "ChangeDiff",
+			setup: func(s *glServer) {
+				s.rawDiff = "diff --git a/a.go b/a.go\n--- a/a.go\n+++ b/a.go\n@@ -1 +1 @@\n-a\n+b\n"
+				s.diffs = []map[string]any{{"old_path": "a.go", "new_path": "a.go", "diff": "@@ -1 +1 @@\n-a\n+b\n"}}
+			},
+			run: func(f *GitLabForge) (any, error) { return f.ChangeDiff(glRepo, 7) },
 		},
 		{
 			// The forge-gitlab guard-read-custody brief's op 40: every hardening-read kind is a NAMED could-not-check
@@ -3065,7 +3071,7 @@ func glCases() []glCase {
 		{
 			// ChangeRef's new fields: the author (Type resolved), the base ref, and the
 			// cross-repository reading — a fork (project ids differ) carries no head repo; the same
-			// project carries its own slug.
+			// project carries its own slug. A merged one names its merge commit, else its squash commit.
 			name: "list_changes_cross_repo", method: "ListChanges",
 			setup: func(s *glServer) {
 				s.users["99"] = map[string]any{"id": 99, "username": "worker-bot", "bot": true}
@@ -3073,6 +3079,10 @@ func glCases() []glCase {
 					glMR(map[string]any{"iid": 7, "source_project_id": 1, "target_project_id": 1}),
 					glMR(map[string]any{"iid": 8, "source_project_id": 2, "target_project_id": 1,
 						"source_branch": "feat/fork"}),
+					glMR(map[string]any{"iid": 9, "source_project_id": 1, "target_project_id": 1,
+						"state": "merged", "squash_commit_sha": "squash9", "merge_commit_sha": "merge9"}),
+					glMR(map[string]any{"iid": 10, "source_project_id": 1, "target_project_id": 1,
+						"state": "merged", "squash_commit_sha": "squash10"}),
 				}
 			},
 			run: func(f *GitLabForge) (any, error) { return f.ListChanges(glRepo, OpenAndMerged()) },
@@ -3806,7 +3816,11 @@ func TestAutoLaneSignOffThread_GitLabTypedNotesCapIsCouldNotCheck(t *testing.T) 
 			t.Fatalf("%s: %d requests, want the cap of %d", kind, *hits, gitlabMaxNotePage)
 		}
 	}
-	f, _ := serve(3)
+	f, _ := serve(-1)
+	if cs, err := f.ListComments(glRepo, 7); err == nil || ExitCodeOf(err) != ExitUnverifiable {
+		t.Fatalf("ListComments: an endless notes chain read %d notes, err %v — want could-not-check at the cap", len(cs), err)
+	}
+	f, _ = serve(3)
 	cs, err := f.ListCommentsTyped(glRepo, 7, TargetIssue)
 	if err != nil || len(cs) != 3 {
 		t.Fatalf("a 3-page thread read %d notes, err %v — want all 3", len(cs), err)

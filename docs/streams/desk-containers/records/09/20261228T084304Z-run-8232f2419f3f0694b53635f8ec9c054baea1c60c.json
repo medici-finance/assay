@@ -1,0 +1,47 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "desk-containers/09",
+  "at": "2026-12-28T08:43:04Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "09b206ccb8ddbac2892b5cd3043d7b43f63c662d",
+  "basis": "recorded",
+  "run": {
+    "tree": "268bbf35f8f4e1e92be902a2b3f05514f7422568",
+    "checks": [
+      {
+        "id": "Q1",
+        "hash": "d1d3fb504cc94c34c108290d6161a0d7fa703791",
+        "result": "fail",
+        "answer": {
+          "asked": "427917f85c0c5bcc091d2502ae875667762003fd",
+          "path": "tools/desk/cmd/cellctl/env.go",
+          "lines": "11-25",
+          "reason": "No test compares scrubbedEnvKeys with the variable table in docs/cellctl.md. envkeys_test.go opens the doc only for the cell.env levers and defaults.env refusals; codex_check_test.go, env_test.go and defaults_test.go use the list without the doc; the shell test compares it with the oracle. The table is hand-written; every key is there today, but a new one could be left out unnoticed, although the comment at env.go:13 says the doc reads the list."
+        }
+      },
+      {
+        "id": "Q2",
+        "hash": "b7647b8844e709dd663561401c0451b533c199ba",
+        "result": "fail",
+        "answer": {
+          "asked": "5e838148e621715d02b1d052bd0e2af527f81db6",
+          "path": "tools/desk/cmd/cellctl/env.go",
+          "lines": "178-188",
+          "reason": "Seen with a demo cell whose cell.env sets neither: CELL_PATH=/planted/cell-path in the launching shell gave PATH=...:/planted/cell-path, and DESK_TOOLS_BIN=/planted/tools gave /planted/tools in PATH. An extra PATH entry did not get in. c.Env also holds the process environment. Row 3 stays green: its test unsets CELL_PATH, exports DESK_TOOLS_BIN itself and expects it."
+        }
+      }
+    ],
+    "started": "2026-12-28T08:43:04Z",
+    "verdict": "fail",
+    "tool": "statusgen v1.0.110",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}

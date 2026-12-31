@@ -67,7 +67,7 @@ func (s *subject) erased(only func(tree.Erased) bool) (out []Reason) {
 func (s *subject) sameHand(x tree.Erased) fact.Result {
 	out := fact.Pass
 	for _, c := range x.Gone {
-		hands, whole := s.hands(c.Hash, map[string]bool{})
+		hands, whole := s.hands(c.Hash, map[string]bool{}, everyAuthor)
 		for _, a := range append(hands, c.Author) {
 			if slices.ContainsFunc(x.Wrote, func(w *tree.Commit) bool { return a.Same(w.Author) != fact.Pass }) {
 				return fact.Fail

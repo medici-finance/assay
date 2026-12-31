@@ -28,9 +28,13 @@ type Publisher interface {
 //
 // The rate budget behind it, stated so nobody has to re-derive it: ~5 calls
 // per repo per cycle × 10 repos × 60 cycles/hr ≈ 3,000 req/hr against a
-// GitHub App installation floor of 5,000/hr — and conditional requests
-// answered 304 cost nothing, so steady state is near zero. Headroom to ~15
-// repos before webhooks become worth it.
+// GitHub App installation floor of 5,000/hr, with every list read in full.
+// Conditional requests answered 304 cost nothing, so an unchanged repo is near
+// zero, with these exceptions: every list is read in full on the first cycle,
+// after the owner's token changes (hourly for an App installation token), after
+// rows were not stored or have gone missing and after a single-issue refresh;
+// and a full last page is always read in full. Headroom to ~15 repos before
+// webhooks become worth it.
 const DefaultInterval = 60 * time.Second
 
 // Fetcher is the GitHub read surface the poller needs. It is an interface so
@@ -206,7 +210,7 @@ func (p *Poller) PollOnce(ctx context.Context) CycleResult {
 				continue
 			}
 
-			fr := p.Fetcher.FetchEscalations(ctx, repo)
+			fr := p.fetch(ctx, repo)
 			res.Health = append(res.Health, fr.Health)
 			_ = p.DB.RecordHealth(fr.Health)
 
@@ -237,6 +241,10 @@ func (p *Poller) PollOnce(ctx context.Context) CycleResult {
 					Assessment: domain.Unchecked(cycleProbe, "rows were derived but not stored: "+err.Error())}
 				res.Health = append(res.Health, h)
 				_ = p.DB.RecordHealth(h)
+				continue
+			}
+			if fr.Stored != nil {
+				fr.Stored()
 			}
 		}
 	}
@@ -254,6 +262,27 @@ func (p *Poller) PollOnce(ctx context.Context) CycleResult {
 		p.publishTransitions(beforeStates, beforeBadge, beforeHealth, res.Ended)
 	}
 	return res
+}
+
+// fetch reads one repo. "Not modified" speaks of the rows this poller stored,
+// and another process can drop those (--rebuild-derived beside a live server).
+// It is accepted only while the index holds as many rows as the unchanged list
+// names; otherwise the repo is read again, in full.
+func (p *Poller) fetch(ctx context.Context, repo adapter.Repo) adapter.FetchResult {
+	fr := p.Fetcher.FetchEscalations(ctx, repo)
+	if !fr.Health.NotModified || p.DB.holds(repo, fr.Candidates) {
+		return fr
+	}
+	if fr.Forget != nil {
+		fr.Forget()
+		fr = p.Fetcher.FetchEscalations(ctx, repo)
+	}
+	if fr.Health.NotModified {
+		fr.Health.NotModified = false
+		fr.Health.Assessment = domain.Unchecked(fr.Health.Assessment.Probe,
+			"the list is unchanged, but the index does not hold its rows and they were not read again")
+	}
+	return fr
 }
 
 // publishTransitions is increment 3's producer half: one event per STATE

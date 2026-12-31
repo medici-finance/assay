@@ -45,7 +45,7 @@ A stream without that directory works as the role skills describe.
 
 - A pull request that edits or removes a file under `records/` is sent back. One that adds a file
   there is admitted only from a tool that lands records: the scheduled reconcile, the verifier's
-  landing, a sign-off job, or `statusgen check-change` beside the check it is about.
+  landing (one run, or a batch of them), a sign-off job, or `statusgen check-change` beside the check it is about.
 - Any change between the markers of the stream README's brief table is sent back, unless it comes
   from the reconcile branch. The exceptions for single rows are for streams without records.
 
@@ -110,14 +110,18 @@ A stream without that directory works as the role skills describe.
 2. It prints `record: <path>` and `VERIFY: PASS`, `FAIL`, `UNKNOWN` or `HELD`. The last two are a
    blocked run, never a pass; HELD waits for somebody, such as a person or a missing answer.
 3. The path starts in the checkout that holds the brief. Move the record file out of it, unchanged, and land it with
-   `deskevidence <owner/repo> <branch> --run-record <absolute path> --root <home>`. For GitHub add
-   `--acceptance-forge`: it permits statusgen to ask the forge who
+   `deskevidence <owner/repo> <branch> --run-record <absolute path> --root <home> --acceptance-forge`.
+   The flag permits statusgen to ask the forge who
    approved and who ran, and without it the answer can be "could not check". The record is
    the evidence and the outcome in one, so no outcome record follows. Where a direct push to main
-   is not allowed, the draft pull request lane of the role skill applies as it stands.
+   is not allowed, the draft pull request lane of the role skill applies, and the runs of a round
+   land together with `deskevidence batch`.
 4. A record that is refused is not edited. Repair the cause and run the checks again.
 5. Fetch and merge the branch on which the record has landed, because statusgen asks the forge who
-   made that commit. Then `deskevidence flip`, which asks the forge with or without `--acceptance-forge`, moves a brief to `verified` when statusgen agrees that
+   made that commit. GitLab does not know that, so there `deskevidence flip --dry-run` answers with a line
+   `approve <brief> run <digest>`. If this desk's own account ran the checks, it posts that line alone on the merge
+   request that delivered the work, merged as it is: `deskfile attach --kind mr --to <N> --body-file <file>`.
+   Then `deskevidence flip`, which asks the forge with or without `--acceptance-forge`, moves a brief to `verified` when statusgen agrees that
    it may. When the forge cannot be read, the answer is "could not check". A guarded
    brief, which a person signs off or which carries a risk, needs a run admitted with
    `--tier strong`. That is the second run the role skill describes; the first, cheaper one is
@@ -157,3 +161,5 @@ reads another repository beside this one cannot run in a pod and is held.
 
 `statusgen decisions` shows where each brief stands, what holds it, and whose turn it is. A brief
 with an open hold cannot pass `implemented`: report the reason of the hold and do not try again.
+The answer can tell of a repository that readers of this one may not know of. In a public issue or pull
+request, name only what the brief itself names.

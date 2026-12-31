@@ -1,0 +1,55 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "desk-tools/21",
+  "at": "2026-12-28T07:46:31Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "09b206ccb8ddbac2892b5cd3043d7b43f63c662d",
+  "basis": "recorded",
+  "run": {
+    "tree": "268bbf35f8f4e1e92be902a2b3f05514f7422568",
+    "checks": [
+      {
+        "id": "16",
+        "hash": "8da5abd6a2862f81b3216041a1cb99565ff0d30b",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:a09f80f708d80b9c08b9fab57c3a2092d9662803bdf71a092e228946efa02ded",
+        "sandbox": "none"
+      },
+      {
+        "id": "Q1",
+        "hash": "8050675635e21a6ba3fce8445c304388b5bd6c4f",
+        "result": "fail",
+        "answer": {
+          "asked": "60af8b39162b1774c1e985b901e9847be077f176",
+          "path": "docs/streams/desk-tools/brief-21-desk-trace-and-cause-carrying-errors.md",
+          "lines": "268-294",
+          "reason": "The brief still says that the suffix is the single intended change to default output (269, and as a ground rule 293-294). desktoken prints its notice on stderr on every default run (tools/desk/cmd/desktoken/desktoken.go:401-404); the brief describes that notice at 282-283 but never counts it as a change. The cut to the first line in deskfile and deskwt is not named as a change at all."
+        }
+      },
+      {
+        "id": "Q2",
+        "hash": "f5839475c5c7c7c667fac9ade20c8be122133ddd",
+        "result": "fail",
+        "answer": {
+          "asked": "d1df811bc85c0b2358d94bcfd6fdcc60865e20fb",
+          "path": "tools/desk/internal/deskkit/scrub.go",
+          "lines": "33-80",
+          "reason": "By reading only, no form was tried. Covered: URL user:secret, Authorization header, NAME=value, and values with a known GitHub, GitLab, JWT or AWS shape. An opaque value in another header (PRIVATE-TOKEN: v), after a flag and a space, in a JSON field or bare, and a PEM key, match no pattern. The table in trace_test.go:316-331 has no row for flag, JSON field, other header or JWT."
+        }
+      }
+    ],
+    "started": "2026-12-28T07:43:39Z",
+    "verdict": "fail",
+    "tool": "statusgen v1.0.110",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}

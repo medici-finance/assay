@@ -1,0 +1,60 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "desktools-v2/72",
+  "at": "2026-12-28T07:54:05Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "09b206ccb8ddbac2892b5cd3043d7b43f63c662d",
+  "basis": "recorded",
+  "run": {
+    "tree": "268bbf35f8f4e1e92be902a2b3f05514f7422568",
+    "checks": [
+      {
+        "id": "4",
+        "hash": "ddeb39b18c829eef4469d5dfa0a85c220d7a11ca",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "sandbox": "none"
+      },
+      {
+        "id": "6",
+        "hash": "12aabb0172ca32638129bb60ea20e3c46345ffba",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:ce2087b49580d740501891f9cce0f9cc1a38108906184f61baf76076b1bf2b0a",
+        "sandbox": "none"
+      },
+      {
+        "id": "7",
+        "hash": "7dddf957c92a26ce8c7142b3cefe086cbfef7b1c",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:4020389e729688d115d788deede7b0cfc7acf64300f936f4195b365ee9617fc7",
+        "sandbox": "none"
+      },
+      {
+        "id": "F2",
+        "hash": "50bf5f4b91e50bea5889f8b928f02a48456a54d2",
+        "result": "pass",
+        "answer": {
+          "asked": "4ad20b0fcba3f65eee27e42be0d0e1896c53a6a6",
+          "path": "tools/desk/cmd/deskdispatch/outcomepath.go",
+          "lines": "86-98",
+          "reason": "Both faults caught in a throwaway copy, green again after removal. 1: key rewritten with sanitizeSegment: outcomepath_test.go:227 claim key \"a/b\" = .../outcomes/a-b, \u003cnil\u003e; want a refusal (both branches). 2: pathWithin dropped at outcomerecord.go:165: outcomeoutsideroot_test.go:74 (absolute in-home) and :91 (symlink alias): exit = 0, want 5 (refused)."
+        }
+      }
+    ],
+    "started": "2026-12-28T07:53:20Z",
+    "verdict": "pass",
+    "tool": "statusgen v1.0.110",
+    "model": "claude-opus-5-6",
+    "tier": "any",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}

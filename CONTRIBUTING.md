@@ -17,6 +17,8 @@ Thanks for your interest. A few expectations up front, so nobody is surprised:
   summon the bots.
 - **CI for pull requests from forks requires maintainer approval** before it runs. This is
   intentional, and matches the fork-PR approval policy recorded for this repository.
+- **A pull request carries a changelog fragment.** A required check fails without one. It is
+  one file with one line; see [Changelog fragment](#changelog-fragment) below.
 - **Consumers pin versions; this repo does not promise a moving main.** This repository is
   consumed by tag or commit SHA. `main` is the development tip and may shift; a release tag
   is the supported artifact. Anything you build against this work should pin a tag, and
@@ -94,9 +96,10 @@ advisory, and a human maintainer still decides everything that matters.
   shape and timing, never about you as a person: how old the account is against when it first
   did anything, how long the fork existed before the pull request was opened, how many
   pull requests the author opened across repositories in a day, what proportion of the
-  author's earlier submissions were merged, whether the commits are signed, and whether the
-  diff touches the files that control what the build executes. The card states each fact with
-  the ordinary innocent
+  author's earlier submissions were merged, whether the description is nearly identical in
+  shape to another of the author's recent submissions, whether the commits are signed, and
+  whether the diff touches the files that control what the build executes. The card states
+  each fact with the ordinary innocent
   explanation beside it (a new account is how everybody starts; a fast fork-to-pull-request is
   what a prepared patch looks like), renders no score and no verdict, and closes with the same
   statement every time: it is not a judgement of the change, and the change is reviewed on its
@@ -105,15 +108,23 @@ advisory, and a human maintainer still decides everything that matters.
   follower counts, no employer, no location — is published in full in
   [docs/contributor-provenance.md](docs/contributor-provenance.md). The tooling never fetches,
   builds or executes your branch; every fact comes from public metadata.
-- **Trust tiers exist, and what they unlock is published.** An account is not re-assessed as a
-  stranger forever. There are four tiers — `unknown`, `blessed-once`, `contributor`,
-  `maintainer` — and what each one unlocks (a deeper claims-versus-diff review, continuous
-  integration without a manual approve, automation acting on your items at all, and the fork
-  changelog arrangement below) is published in [docs/contributor-trust.md](docs/contributor-trust.md).
-  A tier gates how much automation runs without a human present; it never merges anything and
-  never stands in for a maintainer's judgement. **Who holds which tier is not published** —
-  the model is public, the records are not, because a public list of trust judgements about
-  named people would be a reputation register that serves nobody.
+- **There are four trust tiers, and only one of their effects is built.** The tiers are
+  `unknown`, `blessed-once`, `contributor` and `maintainer`, and the model is published in
+  [docs/contributor-trust.md](docs/contributor-trust.md).
+  - *Built: how deep the review goes.* A pull request from an `unknown` or `blessed-once`
+    author gets the deeper review: each claim in the description is checked against the diff,
+    and the problem is reproduced before the change and shown fixed after it. A `contributor`
+    or `maintainer` gets the standard review.
+  - *Planned, not built:* continuous integration without a manual approve, automation acting
+    on your items without a maintainer's comment on each one, and a fork changelog arrangement
+    that depends on the tier. Today none of these reads a tier, and the changelog
+    arrangement below is open to every fork pull request.
+  - *Also planned:* the tool with which a maintainer records a tier. An outside account with
+    no record is `unknown`.
+
+  A tier never merges anything and never stands in for a maintainer's judgement. **Who holds
+  which tier is not published** — the model is public, the records are not, because a public
+  list of trust judgements about named people would be a reputation register that serves nobody.
 - **How an item is admitted.** As above, automation ignores items from outside contributors
   until a maintainer engages. A maintainer's comment on your item admits that one item — and
   if new content is added after that comment, the admission lapses until a maintainer looks
@@ -132,18 +143,47 @@ Every pull request opens against a short template with two prompts: which factua
 description makes and how you checked each one, and whether the change was produced with the
 help of an AI coding tool or agent. Neither is checkable by any tool here — the point is that
 an honest answer costs you nothing and a false one is a specific statement a reviewer can
-point at. Fill it in; it is deliberately short.
+point at. Fill it in; it is deliberately short. The template also carries a short reminder
+of the changelog fragment described next.
 
-## Changelog for fork pull requests
+## Changelog fragment
 
-Most pull requests record a notable change with one fragment file under `changelog/` (see
-`changelog/README.md`), and a required check fails a pull request that is missing one. If your
-pull request comes from a fork, maintainers cannot push a fragment to your branch to fix a red
-check the way they could on a branch in this repository — so you don't have to. When that
-applies, a maintainer lands the fragment on the base branch on your pull request's behalf
-instead, and the check picks it up from there. You are welcome to include your own fragment in
-the pull request if you'd like to suggest the wording, but a missing one on a fork pull request
-is not something you need to fix yourself.
+A required check named `changelog` fails a pull request that adds no changelog fragment. A
+fragment is one small file, added by the pull request itself:
+
+```
+changelog/<your-branch-name>.md
+```
+
+It holds at least one line that starts with `- ` and says what changed for a user:
+
+```markdown
+### Fixed
+- `widget` no longer drops the last frame.
+```
+
+- **The heading is optional, the `- ` line is not.** Use `### Added`, `### Fixed` or
+  `### Changed`; a file with no `- ` line is rejected.
+- **Name it after the last part of your branch name.** A branch `fix/widget-frame-drop` gets
+  `changelog/widget-frame-drop.md`. The file sits directly in `changelog/`, never in a folder
+  under it.
+- **Do not edit `CHANGELOG.md`.** The release workflow writes it from these files.
+- **`changelog:skip` is a maintainer's label**, for a change not worth a line in the release
+  notes, such as a typo fix. You cannot apply it yourself. If you think your change
+  qualifies, say so in the pull request and leave the fragment out.
+- **You do not write your name in the file.** An outside contributor is thanked in the
+  release notes by GitHub login. "Credit in the release notes" in `changelog/README.md` says
+  how to opt out.
+
+If the check fails, its error message names the exact file to create. The full rules are in
+`changelog/README.md`.
+
+### If your pull request comes from a fork
+
+Add the fragment yourself, as above: it is one file on your own branch, and you choose the
+wording. If you do not, a red `changelog` check on a fork pull request is not something you
+need to fix. Maintainers cannot push to your branch, so a maintainer adds the fragment on the
+base branch on your pull request's behalf and re-runs the check, which then passes.
 
 ## Go implementation choices
 

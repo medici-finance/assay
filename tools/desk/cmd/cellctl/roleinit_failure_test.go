@@ -20,6 +20,8 @@ func TestRoleInitFixtureProcess(t *testing.T) {
 			"ASSAY_CONFIG_HOME": os.Getenv("CELLCTL_EXPECT_CONFIG"),
 			"DESK_LOOP":         "worker-desk", "DESK_SESSION": "demo-worker-codex",
 			"DESK_ROOTS": "example-org/project=/cell/project",
+			// Without the cell's own GitLab address the helper cannot open the forge connection.
+			"GITLAB_API_BASE": "https://gitlab.example.test/api/v4",
 		} {
 			if got := os.Getenv(key); got != want {
 				fmt.Fprintf(os.Stderr, "%s = %q, want %q\n", key, got, want)
@@ -90,8 +92,10 @@ func TestRoleInitReceivesCellSessionAndCustody(t *testing.T) {
 	t.Setenv("DESK_LOOP", "the-desk")
 	t.Setenv("DESK_ROOTS", "parent/repo=/parent")
 	t.Setenv("ASSAY_CONFIG_HOME", t.TempDir())
-	c := &Cell{Name: "demo", Repo: t.TempDir(), Home: t.TempDir(), Config: t.TempDir(),
+	t.Setenv("GITLAB_API_BASE", "https://parent.example.test/api/v4")
+	c := &Cell{Name: "demo", Forge: "gitlab", Repo: t.TempDir(), Home: t.TempDir(), Config: t.TempDir(),
 		Env: envWith(map[string]string{"CELL_ROOTS": "example-org/project=/cell/project"})}
+	c.Env.putFrom("GITLAB_API_BASE", "https://gitlab.example.test/api/v4", layerCellEnv)
 	wt := t.TempDir()
 	if err := os.WriteFile(filepath.Join(wt, ".git"), nil, 0600); err != nil {
 		t.Fatal(err)

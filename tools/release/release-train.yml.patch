@@ -1,0 +1,278 @@
+diff --git a/.github/workflows/release.yml b/.github/workflows/release.yml
+index 62077db40..6a2a19ee4 100644
+--- a/.github/workflows/release.yml
++++ b/.github/workflows/release.yml
+@@ -100,6 +100,11 @@ on:
+         required: false
+         default: false
+         type: boolean
++      without_smoke_test:
++        description: "Go to the approval without waiting for the smoke test. The approval then says whether it passed, failed or did not run. For a person only: accounts that end in [bot] are refused."
++        required: false
++        default: false
++        type: boolean
+ 
+ permissions:
+   contents: read
+@@ -1311,6 +1316,12 @@ jobs:
+             # Go already schedules compilation and linking within each build.
+             GOOS="$os" GOARCH="$arch" go build -ldflags "$LDFLAGS" \
+               -o "$stage/" ./cmd/...
++            # The house merges the pins of a release after it has read the standing orders. It has
++            # no source to build their reader from, and runs it on linux-amd64 only.
++            if [ "$platform" = linux-amd64 ]; then
++              GOOS="$os" GOARCH="$arch" go build -ldflags "$LDFLAGS" \
++                -o "$stage/orders-check" ./internal/orders/check
++            fi
+             # Include the pre-push hook so consumers can install the main-commit
+             # backstop alongside the binaries.
+             mkdir -p "$stage/hooks"
+@@ -1633,8 +1644,47 @@ jobs:
+             ${{ runner.temp }}/release-native-arm64/verify-runner-linux-arm64.tar
+             ${{ runner.temp }}/release-native-arm64/verify-runner-linux-arm64.json
+ 
+-  release:
++  # THE SMOKE TEST, before anybody is asked for approval. The house runs it on exactly this
++  # commit once this job has started, and posts the commit status `smoke-gate`
++  # (tools/release/gate.py). Everything that is cheap must be green first, because one run of the
++  # test costs a lot. When it does not pass, the release stops here. Nobody runs the test while
++  # the release train is off (the repository variable ASSAY_RELEASE_TRAIN is not `on`). Then this
++  # waits for nothing, and a person approves the release as without the train. It runs by itself only
++  # for a release from main, so any other needs a result before it starts.
++  smoke-gate:
+     needs: [resolve, guard, test, artifacts, runner-arm64]
++    # Hosted, because it only waits.
++    runs-on: ubuntu-latest
++    timeout-minutes: 330
++    permissions:
++      contents: read
++      statuses: read
++    outputs:
++      result: ${{ steps.wait.outputs.result }}
++    steps:
++      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
++        with:
++          persist-credentials: false
++      - name: Wait for the smoke test of this commit
++        id: wait
++        env:
++          GH_TOKEN: ${{ github.token }}
++          SHA: ${{ github.sha }}
++          RELEASE_TAG: ${{ needs.resolve.outputs.tag }}
++          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || false }}
++          TRAIN: ${{ vars.ASSAY_RELEASE_TRAIN == 'on' }}
++          ACTOR: ${{ github.actor }}
++          REF: ${{ github.ref }}
++          SKIP: ${{ inputs.without_smoke_test && !endsWith(github.actor, '[bot]') }}
++        run: |
++          set -euo pipefail
++          if [ "$DRY_RUN" = true ]; then echo "result=not needed in a dry run" >> "$GITHUB_OUTPUT"; exit 0; fi
++          python3 -B -c 'from tools.release import gate; raise SystemExit(gate.main(["wait"]))'
++
++  release:
++    needs: [resolve, guard, test, artifacts, runner-arm64, smoke-gate]
++    # The approval page shows this name.
++    name: "release (smoke test: ${{ needs.smoke-gate.outputs.result }})"
+     runs-on: medici-builder-public-release
+     # One approval covers every publication write: images first, then tag/assets.
+     environment: release
+@@ -1644,6 +1694,9 @@ jobs:
+     permissions:
+       contents: write
+       actions: read
++      # For the ends of the standing orders: a closed issue, a merged pull request.
++      issues: read
++      pull-requests: read
+       packages: write
+       # Build provenance (#3094): id-token mints the OIDC token the Sigstore
+       # signing certificate is issued against, and attestations records the
+@@ -1670,6 +1723,39 @@ jobs:
+           if [ -f release-source.bundle ]; then git fetch ./release-source.bundle HEAD; fi
+           git checkout --detach "$SOURCE_SHA"
+           sha256sum -c checksums.txt
++      # The release train starts runs with the workflow's own token. When a program started the
++      # run, that account authorized nothing, and the person who approved it did. For a run that
++      # a person started this names nobody.
++      - name: Name the person who approved
++        id: approver
++        env:
++          ACTOR: ${{ github.actor }}
++          GH_TOKEN: ${{ github.token }}
++        run: python3 -B -c 'from tools.release import gate; raise SystemExit(gate.main(["approver"]))'
++      # An order that was merged while this run waited for its approval holds the release too. While
++      # the train is off nobody asks the orders, and the person who approves decides, as without it.
++      - name: Ask the standing orders once more
++        env:
++          TRAIN: ${{ vars.ASSAY_RELEASE_TRAIN == 'on' }}
++          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || false }}
++          ORDERS_TOKEN: ${{ github.token }}
++          ASSAY_BLESS_LOGIN: ${{ vars.ASSAY_BLESS_LOGIN }}
++          RELEASE_TAG: ${{ needs.resolve.outputs.tag }}
++        run: |
++          set -euo pipefail
++          if [ "$TRAIN" != true ] || [ "$DRY_RUN" = true ]; then echo "not asked: the release train is off, or this is a dry run"; exit 0; fi
++          tar -xzf desk-tools-linux-amd64.tar.gz -C "$RUNNER_TEMP" ./orders-check
++          git fetch -q origin +refs/heads/main:refs/remotes/origin/main
++          rc=0
++          said=$("$RUNNER_TEMP/orders-check" --root . "$GITHUB_REPOSITORY:release") || rc=$?
++          printf '%s\n' "$said"
++          case "$rc:$said" in
++            "0:free: $GITHUB_REPOSITORY:release") exit 0 ;;
++            5:?*) why="a standing order holds it" ;;
++            *) why="the standing orders could not be read" ;;
++          esac
++          echo "::error title=Release train::$RELEASE_TAG was approved, and stopped before anything was published, because $why."
++          exit 1
+       - name: Download checked native arm64 image
+         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+         with:
+@@ -1878,8 +1964,10 @@ jobs:
+           # via env:, never a ${{ }} splice inside run: — a login is
+           # user-controlled and the tag-format gate does not cover it.
+           RELEASE_AUTHORIZER: ${{ needs.resolve.outputs.authorizer }}
++          RELEASE_APPROVER: ${{ steps.approver.outputs.name }}
+         run: |
+           set -euo pipefail
++          RELEASE_AUTHORIZER="${RELEASE_APPROVER:-$RELEASE_AUTHORIZER}"
+ 
+           # BUILD PROVENANCE (#3094) — refuse before the release is even created
+           # if any asset to be published lacks its bundle, or its bundle does
+diff --git a/ci/staged-workflows/release.yml b/ci/staged-workflows/release.yml
+index 62077db40..6a2a19ee4 100644
+--- a/ci/staged-workflows/release.yml
++++ b/ci/staged-workflows/release.yml
+@@ -100,6 +100,11 @@ on:
+         required: false
+         default: false
+         type: boolean
++      without_smoke_test:
++        description: "Go to the approval without waiting for the smoke test. The approval then says whether it passed, failed or did not run. For a person only: accounts that end in [bot] are refused."
++        required: false
++        default: false
++        type: boolean
+ 
+ permissions:
+   contents: read
+@@ -1311,6 +1316,12 @@ jobs:
+             # Go already schedules compilation and linking within each build.
+             GOOS="$os" GOARCH="$arch" go build -ldflags "$LDFLAGS" \
+               -o "$stage/" ./cmd/...
++            # The house merges the pins of a release after it has read the standing orders. It has
++            # no source to build their reader from, and runs it on linux-amd64 only.
++            if [ "$platform" = linux-amd64 ]; then
++              GOOS="$os" GOARCH="$arch" go build -ldflags "$LDFLAGS" \
++                -o "$stage/orders-check" ./internal/orders/check
++            fi
+             # Include the pre-push hook so consumers can install the main-commit
+             # backstop alongside the binaries.
+             mkdir -p "$stage/hooks"
+@@ -1633,8 +1644,47 @@ jobs:
+             ${{ runner.temp }}/release-native-arm64/verify-runner-linux-arm64.tar
+             ${{ runner.temp }}/release-native-arm64/verify-runner-linux-arm64.json
+ 
+-  release:
++  # THE SMOKE TEST, before anybody is asked for approval. The house runs it on exactly this
++  # commit once this job has started, and posts the commit status `smoke-gate`
++  # (tools/release/gate.py). Everything that is cheap must be green first, because one run of the
++  # test costs a lot. When it does not pass, the release stops here. Nobody runs the test while
++  # the release train is off (the repository variable ASSAY_RELEASE_TRAIN is not `on`). Then this
++  # waits for nothing, and a person approves the release as without the train. It runs by itself only
++  # for a release from main, so any other needs a result before it starts.
++  smoke-gate:
+     needs: [resolve, guard, test, artifacts, runner-arm64]
++    # Hosted, because it only waits.
++    runs-on: ubuntu-latest
++    timeout-minutes: 330
++    permissions:
++      contents: read
++      statuses: read
++    outputs:
++      result: ${{ steps.wait.outputs.result }}
++    steps:
++      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
++        with:
++          persist-credentials: false
++      - name: Wait for the smoke test of this commit
++        id: wait
++        env:
++          GH_TOKEN: ${{ github.token }}
++          SHA: ${{ github.sha }}
++          RELEASE_TAG: ${{ needs.resolve.outputs.tag }}
++          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || false }}
++          TRAIN: ${{ vars.ASSAY_RELEASE_TRAIN == 'on' }}
++          ACTOR: ${{ github.actor }}
++          REF: ${{ github.ref }}
++          SKIP: ${{ inputs.without_smoke_test && !endsWith(github.actor, '[bot]') }}
++        run: |
++          set -euo pipefail
++          if [ "$DRY_RUN" = true ]; then echo "result=not needed in a dry run" >> "$GITHUB_OUTPUT"; exit 0; fi
++          python3 -B -c 'from tools.release import gate; raise SystemExit(gate.main(["wait"]))'
++
++  release:
++    needs: [resolve, guard, test, artifacts, runner-arm64, smoke-gate]
++    # The approval page shows this name.
++    name: "release (smoke test: ${{ needs.smoke-gate.outputs.result }})"
+     runs-on: medici-builder-public-release
+     # One approval covers every publication write: images first, then tag/assets.
+     environment: release
+@@ -1644,6 +1694,9 @@ jobs:
+     permissions:
+       contents: write
+       actions: read
++      # For the ends of the standing orders: a closed issue, a merged pull request.
++      issues: read
++      pull-requests: read
+       packages: write
+       # Build provenance (#3094): id-token mints the OIDC token the Sigstore
+       # signing certificate is issued against, and attestations records the
+@@ -1670,6 +1723,39 @@ jobs:
+           if [ -f release-source.bundle ]; then git fetch ./release-source.bundle HEAD; fi
+           git checkout --detach "$SOURCE_SHA"
+           sha256sum -c checksums.txt
++      # The release train starts runs with the workflow's own token. When a program started the
++      # run, that account authorized nothing, and the person who approved it did. For a run that
++      # a person started this names nobody.
++      - name: Name the person who approved
++        id: approver
++        env:
++          ACTOR: ${{ github.actor }}
++          GH_TOKEN: ${{ github.token }}
++        run: python3 -B -c 'from tools.release import gate; raise SystemExit(gate.main(["approver"]))'
++      # An order that was merged while this run waited for its approval holds the release too. While
++      # the train is off nobody asks the orders, and the person who approves decides, as without it.
++      - name: Ask the standing orders once more
++        env:
++          TRAIN: ${{ vars.ASSAY_RELEASE_TRAIN == 'on' }}
++          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || false }}
++          ORDERS_TOKEN: ${{ github.token }}
++          ASSAY_BLESS_LOGIN: ${{ vars.ASSAY_BLESS_LOGIN }}
++          RELEASE_TAG: ${{ needs.resolve.outputs.tag }}
++        run: |
++          set -euo pipefail
++          if [ "$TRAIN" != true ] || [ "$DRY_RUN" = true ]; then echo "not asked: the release train is off, or this is a dry run"; exit 0; fi
++          tar -xzf desk-tools-linux-amd64.tar.gz -C "$RUNNER_TEMP" ./orders-check
++          git fetch -q origin +refs/heads/main:refs/remotes/origin/main
++          rc=0
++          said=$("$RUNNER_TEMP/orders-check" --root . "$GITHUB_REPOSITORY:release") || rc=$?
++          printf '%s\n' "$said"
++          case "$rc:$said" in
++            "0:free: $GITHUB_REPOSITORY:release") exit 0 ;;
++            5:?*) why="a standing order holds it" ;;
++            *) why="the standing orders could not be read" ;;
++          esac
++          echo "::error title=Release train::$RELEASE_TAG was approved, and stopped before anything was published, because $why."
++          exit 1
+       - name: Download checked native arm64 image
+         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+         with:
+@@ -1878,8 +1964,10 @@ jobs:
+           # via env:, never a ${{ }} splice inside run: — a login is
+           # user-controlled and the tag-format gate does not cover it.
+           RELEASE_AUTHORIZER: ${{ needs.resolve.outputs.authorizer }}
++          RELEASE_APPROVER: ${{ steps.approver.outputs.name }}
+         run: |
+           set -euo pipefail
++          RELEASE_AUTHORIZER="${RELEASE_APPROVER:-$RELEASE_AUTHORIZER}"
+ 
+           # BUILD PROVENANCE (#3094) — refuse before the release is even created
+           # if any asset to be published lacks its bundle, or its bundle does

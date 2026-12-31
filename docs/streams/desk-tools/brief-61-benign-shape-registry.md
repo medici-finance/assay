@@ -80,10 +80,27 @@ checks:
   - id: "3"
     class: ci
     tags: [mutation]
-    run: 'O=$(mktemp) && trap ''rm -f "$O"'' 0 && cd tools/desk && go run ./cmd/muhar -j 2 -spec internal/deskkit/mutations.json > "$O" 2>&1 && grep -F -e ''Harness healthy: baseline GREEN, positive control CAUGHT.'' "$O" && grep -F -e '' 0 NOT CAUGHT, 0 could-not-mutate.'' "$O" && n=$(grep -c -e ''"file": "internal/deskkit/bodycheck.go"'' -e ''"file": "internal/deskkit/structured.go"'' -e ''"file": "internal/deskkit/benignshapes.go"'' internal/deskkit/mutations.json) && [ "$n" -ge 34 ] && m=$(grep -c -e ''"file": "internal/deskkit/benignshapes.go"'' internal/deskkit/mutations.json) && [ "$m" -ge 1 ]'
+    run: 'cd tools/desk && n=$(grep -c -e ''"file": "internal/deskkit/bodycheck.go"'' -e ''"file": "internal/deskkit/structured.go"'' -e ''"file": "internal/deskkit/benignshapes.go"'' internal/deskkit/mutations.json) && [ "$n" -ge 34 ] && m=$(grep -c -e ''"file": "internal/deskkit/benignshapes.go"'' internal/deskkit/mutations.json) && [ "$m" -ge 1 ] && O=$(mktemp) && trap ''rm -f "$O"'' 0 && go run ./cmd/muhar -j 2 -shard 0/3 -spec internal/deskkit/mutations.json > "$O" 2>&1 && grep -F -e ''Harness healthy: baseline GREEN, positive control CAUGHT.'' "$O" && grep -F -e '' 0 NOT CAUGHT, 0 could-not-mutate.'' "$O"'
     expect:
-      - {kind: exit, op: ==, value: "0"}
-    text: harness healthy, every mutation caught, the scan's mutation lines did not fall below 34, and at least one targets the registry walk
+      - {kind: exit, op: ==, value: '0'}
+    text: harness healthy, every mutation of this part caught (rows 3b and 3c run the other two parts of the same list), the scan's mutation lines did not fall below 34, and at least one targets the registry walk
+    timeout: 45m
+  - id: "3b"
+    class: ci
+    tags: [mutation]
+    run: 'cd tools/desk && n=$(grep -c -e ''"file": "internal/deskkit/bodycheck.go"'' -e ''"file": "internal/deskkit/structured.go"'' -e ''"file": "internal/deskkit/benignshapes.go"'' internal/deskkit/mutations.json) && [ "$n" -ge 34 ] && m=$(grep -c -e ''"file": "internal/deskkit/benignshapes.go"'' internal/deskkit/mutations.json) && [ "$m" -ge 1 ] && O=$(mktemp) && trap ''rm -f "$O"'' 0 && go run ./cmd/muhar -j 2 -shard 1/3 -spec internal/deskkit/mutations.json > "$O" 2>&1 && grep -F -e ''Harness healthy: baseline GREEN, positive control CAUGHT.'' "$O" && grep -F -e '' 0 NOT CAUGHT, 0 could-not-mutate.'' "$O"'
+    expect:
+      - {kind: exit, op: ==, value: '0'}
+    text: harness healthy, and every mutation of the second part caught (rows 3, 3b and 3c together run the whole list); the scan's mutation lines did not fall below 34, and at least one targets the registry walk
+    timeout: 45m
+  - id: "3c"
+    class: ci
+    tags: [mutation]
+    run: 'cd tools/desk && n=$(grep -c -e ''"file": "internal/deskkit/bodycheck.go"'' -e ''"file": "internal/deskkit/structured.go"'' -e ''"file": "internal/deskkit/benignshapes.go"'' internal/deskkit/mutations.json) && [ "$n" -ge 34 ] && m=$(grep -c -e ''"file": "internal/deskkit/benignshapes.go"'' internal/deskkit/mutations.json) && [ "$m" -ge 1 ] && O=$(mktemp) && trap ''rm -f "$O"'' 0 && go run ./cmd/muhar -j 2 -shard 2/3 -spec internal/deskkit/mutations.json > "$O" 2>&1 && grep -F -e ''Harness healthy: baseline GREEN, positive control CAUGHT.'' "$O" && grep -F -e '' 0 NOT CAUGHT, 0 could-not-mutate.'' "$O"'
+    expect:
+      - {kind: exit, op: ==, value: '0'}
+    text: harness healthy, and every mutation of the last part caught (rows 3, 3b and 3c together run the whole list); the scan's mutation lines did not fall below 34, and at least one targets the registry walk
+    timeout: 45m
   - id: "4"
     class: ci
     tags: [neighbour]

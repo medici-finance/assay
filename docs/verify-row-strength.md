@@ -17,11 +17,12 @@ green.
 | `check-blind-new` | a command whose own words show that its answer says nothing of the work |
 | `check-go-run-new` | an expected failure of `go run`, which ends with 1 for every failure, also when the code does not compile |
 | `check-linux-new` | a command that works only on Linux, in a check of any class but `ci` |
+| `check-neighbour-new` | a command that reads a repository beside this one which its `repos:` does not name |
 | `check-schema` | a class, tag or environment that the runner does not know |
 | `check-script` | a script under `verify.d/` that is missing or not executable |
 
-`check-blind-new`, `check-go-run-new` and `check-linux-new` also look at every check of a brief that
-the change closes. `check-blind-new` knows these forms:
+`check-blind-new`, `check-go-run-new`, `check-linux-new` and `check-neighbour-new` also look at every
+check of a brief that the change closes. `check-blind-new` knows these forms:
 
 - **An alternation that is none.** In `grep -E` and `go test -run`, `\|` is the character
   itself. In a plain `grep`, `|` is the character itself and `\|` means "or" to some versions only.
@@ -36,6 +37,12 @@ never prints.
 `check-linux-new` knows `<(...)`, `grep -P`, `sed -i` without a suffix, `date -d`, `stat -c`,
 `readlink -f`, `xargs -r`, `sort -V`, `tac`, `mapfile` and `readarray`, and names what to write instead.
 A check of class `ci` always runs on Linux. Any other may run on the Mac of whoever starts it.
+
+`check-neighbour-new` knows the repositories that `docs/streams/graph-repos.yaml` or the roster lists. It
+sees `../name`, also as a default, `${X:-../name}`, through a variable that the script itself sets or
+loops over, and in a script handed to a shell. The runner reads the command in the same way and holds
+such a check, whenever it was written. Neither sees a path that comes from a file or from a program in
+another language: name that repository too.
 
 ## What the lint cannot tell
 

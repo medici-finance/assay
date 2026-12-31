@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "harness-portability/14",
+  "at": "2026-12-30T14:20:42.431249Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "11",
+    "old": "9d49e7a18b97c742143d31da787776f42f42199d",
+    "new": "d20faf25452ce3a4752dec8689fd2484869fbcfa",
+    "why": "The Verify tables are checks in the front matter now, so the command found neither the command of check 2 nor that of check 2a of brief 02, and failed. It reads the checks."
+  }
+}

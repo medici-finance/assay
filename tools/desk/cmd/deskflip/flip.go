@@ -75,7 +75,8 @@ const (
 //
 // What this costs a REFUSAL, in forge reads: a `mergeable` refusal is now 1 (the PR document)
 // rather than 4; a `checks-green` refusal is now 3 (PR, reviews, rollup) rather than 4, the
-// one dropped being the paginated timeline. No condition was added, removed, weakened, or
+// one dropped being the paginated timeline. (The reads are now sent in rounds, reads.go: a refusal
+// by reviewer-approved or checks-green sends five requests and waits for two of them.) No condition was added, removed, weakened, or
 // made conditional, and no refusal's condition NAME changed — callers key on those names, and
 // a name that drifts breaks every one of them.
 //
@@ -223,6 +224,11 @@ func flip(o flipOpts) error {
 	if err != nil {
 		return err
 	}
+	// ahead makes the reads that do not need each other at the same time. The conditions are
+	// still judged one by one, in flipConditions' order, so what a refusal names is unchanged.
+	ahead := newReads(fg)
+	defer ahead.stop()
+	fg = ahead.Forge()
 
 	// --- pr-open-draft -----------------------------------------------------------
 	pr, err := readPR(o, fg, fr)
@@ -282,13 +288,6 @@ func flip(o flipOpts) error {
 		o.say("%s OK: open + draft at %s", condPROpenDraft, short(head))
 	}
 
-	// The rollup at this head is read AT MOST ONCE for the whole flip, and two conditions
-	// consume it: reviewer-approved's check-only-CR exemption and checks-green. The reader is
-	// created here, where the head it is addressed by is first known, so neither consumer owns
-	// it and neither can buy a second round trip for the same fact. Each wraps the same raw
-	// outcome in its OWN condition's message (see checksAtHeadOnce).
-	rollupAtHead := checksAtHeadOnce(fg, fr, head)
-
 	// --- hold-until --------------------------------------------------------------
 	if err := deskkit.HoldUntilGate(pr.Body, fr, fg); err != nil {
 		return err
@@ -304,17 +303,29 @@ func flip(o flipOpts) error {
 		return err
 	}
 
+	// FIRST ROUND: what the two conditions that refuse most often need (reviewer-approved and
+	// checks-green, 875 of the 1,185 counted above), so a refusal by either costs one wait and
+	// buys none of the paginated reads below. The worker's record is read here too when the
+	// description names one: three requests that need nothing but the description.
+	//
+	// The rollup at this head is read ONCE for the whole flip, and two conditions consume it:
+	// reviewer-approved's check-only-CR exemption and checks-green. Neither owns the read, so
+	// neither can buy a second round trip for the same fact, and each wraps the same raw outcome
+	// in its OWN condition's message (see checksAtHeadOnce).
+	firstReviews := deskkit.Ahead(ahead.ReadAhead, func() ([]reviewInfo, error) { return readReviews(o, fg, fr) })
+	rollupAtHead := checksAtHeadOnce(ahead, fg, fr, head)
+	// The head commit's committer date, read once: a forge can re-anchor an older review onto a
+	// newer head (#3093), so an APPROVED or security pass "at head" grants only when it was
+	// submitted at or after the head commit existed. See withoutStaleGrants.
+	headAt := deskkit.Ahead(ahead.ReadAhead, headCommittedAtReader(fg, fr, head))
+	readRecord := recordAhead(ahead, fg, fr, pr.Body)
+
 	// --- reviewer-approved -------------------------------------------------------
 	// One memoized reader serves BOTH calls to checkReviewerApproved — this one and the
 	// post-TOCTOU re-check at the same head — so the exemption's rollup read happens at most
 	// once per flip, and both calls decide on the same set of runs. Built unconditionally: it
 	// costs nothing until a check-runs read actually happens inside it.
 	runsAtHead := checkRunsAtHeadReader(o, rollupAtHead, head)
-	// The head commit's committer date, read at most once and only when a grant at head
-	// exists: a forge can re-anchor an older review onto a newer head (#3093), so an APPROVED
-	// or security pass "at head" grants only when it was submitted at or after the head commit
-	// existed. See withoutStaleGrants.
-	headAt := headCommittedAtReader(fg, fr, head)
 	// The body-edit exemption's "edited after the CR" clause is a FORGE fact — the PR body's
 	// own last-edited time — read only when a standing CR has declared that class, and read
 	// fresh on each call so the post-TOCTOU re-check sees an edit made in between.
@@ -340,14 +351,14 @@ func flip(o flipOpts) error {
 	// findings, and a finding on a stale review is still a finding.
 	var reviews, grantReviews []reviewInfo
 	if hold.State == deskkit.MergeHoldNotApplicable {
-		reviews, err = readReviews(o, fg, fr)
+		reviews, err = firstReviews()
 		if err != nil {
 			return err
 		}
 		if grantReviews, err = withoutStaleGrants(reviews, reviewerLogin, head, condReviewerApproved, headAt); err != nil {
 			return err
 		}
-		if err := checkReviewerApproved(reviewerLogin, grantReviews, head, liveBodyRead{Body: pr.Body, EditedAt: bodyEditedAt}, o.pr, runsAtHead); err != nil {
+		if err := checkReviewerApproved(reviewerLogin, grantReviews, head, deskkit.LiveBody{Body: pr.Body, EditedAt: bodyEditedAt}, o.pr, runsAtHead); err != nil {
 			return err
 		}
 		o.say("%s OK: %s APPROVED at %s", condReviewerApproved, reviewerLogin, short(head))
@@ -360,7 +371,7 @@ func flip(o flipOpts) error {
 		// markers); that lane keeps its OWN gate and whatever pre-existing exposure it has to
 		// the forge's review-read route (task 3: "the security lane keeps its own gate") —
 		// unrelated to, and unchanged by, this brief's reviewer-approved condition.
-		reviews, err = readReviews(o, fg, fr)
+		reviews, err = firstReviews()
 		if err != nil {
 			return err
 		}
@@ -380,7 +391,14 @@ func flip(o flipOpts) error {
 		return err
 	}
 	checks := latestPerRollupName(rollup)
-	switch evalRollup(checks) {
+	state := evalRollup(checks)
+	// SECOND ROUND: everything the remaining conditions need, asked for only once the rollup
+	// itself refuses nothing.
+	var rest restReads
+	if state == ciGreen || state == ciEmpty {
+		rest = readRest(ahead, o, fg, fr, pr, head, alreadyReady)
+	}
+	switch state {
 	case ciFail:
 		return deskkit.Refused(fmt.Sprintf(
 			"condition %s: the latest run of a check at %s is not green — %s. Each check is judged by its "+
@@ -403,7 +421,7 @@ func flip(o flipOpts) error {
 		//   required set EMPTY      → nothing gates the merge on a check, so the absent rollup
 		//                             is everything there will ever be — GREEN.
 		//   could-not-read the set  → fail CLOSED: refuse rather than assume none required.
-		required, rerr := readRequiredChecks(o, fg, fr, pr.BaseRef, head)
+		required, rerr := rest.required()
 		if rerr != nil {
 			return rerr
 		}
@@ -430,7 +448,7 @@ func flip(o flipOpts) error {
 		// the flip cross-checks that every branch-protection-required context is PRESENT in the
 		// rollup and refuses when one is missing — the same three-state contract the empty-rollup
 		// arm above applies, extended to a rollup that is non-empty but incomplete.
-		required, rerr := readRequiredChecks(o, fg, fr, pr.BaseRef, head)
+		required, rerr := rest.required()
 		if rerr != nil {
 			return rerr
 		}
@@ -445,7 +463,7 @@ func flip(o flipOpts) error {
 	}
 	// A green reading of the rollup is not yet the forge's: a check suite with no conclusion and
 	// no runs is invisible to the rollup yet holds the merge gate (#6234).
-	if err := checkSuitesHold(o, fg, fr, head); err != nil {
+	if err := checkSuitesHold(rest.suites, head); err != nil {
 		return err
 	}
 	o.say("%s OK: %d check(s) green at %s", condChecksGreen, len(checks), short(head))
@@ -467,7 +485,7 @@ func flip(o flipOpts) error {
 	// so a self-applied stamp is worthless), and it fails CLOSED — an attested below-tier
 	// dispatch, or a stamp present-but-unreadable, refuses. An UNATTESTED PR (human-driven
 	// or pre-attestation) is not bricked: it proceeds with a NOTICE. The override is loud.
-	events, err := readLabelEvents(o, fg, fr)
+	events, err := rest.events()
 	if err != nil {
 		return err
 	}
@@ -479,7 +497,6 @@ func flip(o flipOpts) error {
 	// An attested worker change (#6855) must carry the authoring stamp its record selected
 	// before it leaves draft: `--stamp-only` refuses a merged change, so a stamp missing at
 	// merge can never land. Reads the SAME timeline model-floor just read, plus the record.
-	readRecord := onceWorkerRecord(fg)
 	if err := checkAuthoringStamp(o, fr, pr.HeadRef, pr.Body, stampTimelineOf(pr.Labels, events), readRecord); err != nil {
 		return err
 	}
@@ -490,7 +507,7 @@ func flip(o flipOpts) error {
 	// one and the post-TOCTOU re-check below — are handed the SAME walked list, matching
 	// how they share `pr`. The head is re-read between them, and a moved head refuses
 	// before the second call, so a stale list can never be what a flip is decided on.
-	files, err := readChangedFiles(o, fg, fr)
+	files, err := rest.files()
 	if err != nil {
 		return err
 	}
@@ -500,7 +517,7 @@ func flip(o flipOpts) error {
 	o.say("%s OK: %d changed file(s) read", condSecurityVerdict, len(files))
 
 	if !alreadyReady {
-		if err := checkNotReverted(o, fg, fr, head); err != nil {
+		if err := checkNotReverted(o, fg, fr, head, rest.comments); err != nil {
 			return err
 		}
 	}
@@ -509,7 +526,10 @@ func flip(o flipOpts) error {
 	// The ready mutation has no compare-and-swap, so the head is re-read HERE, after every
 	// condition above and immediately before the mutation. A head that moved means each
 	// verdict above was read against code that is no longer what would flip.
-	head2, body2, labels2, err := readHead(o, fg, fr)
+	//
+	// These two reads are never sent together: the reviews are asked for after the change has been
+	// answered, so a verdict withdrawn while the change was being read is still seen.
+	head2, body2, labels2, err := readLast(ahead, o, fg, fr)
 	if err != nil {
 		return err
 	}
@@ -546,7 +566,7 @@ func flip(o flipOpts) error {
 		// body2 is the body as re-read here, not the first read's: the body-edit exemption
 		// binds the reviewer's documented re-read to the LIVE body, and a body edited between
 		// the two reads is exactly the change that re-read must see.
-		if err := checkReviewerApproved(reviewerLogin, grantReviews2, head, liveBodyRead{Body: body2, EditedAt: bodyEditedAt}, o.pr, runsAtHead); err != nil {
+		if err := checkReviewerApproved(reviewerLogin, grantReviews2, head, deskkit.LiveBody{Body: body2, EditedAt: bodyEditedAt}, o.pr, runsAtHead); err != nil {
 			return err
 		}
 	} else {
@@ -662,8 +682,8 @@ func flip(o flipOpts) error {
 // requirements shows the recorded cause no longer holds (#7096, deskkit.NotRevertedHold). A
 // new head clears it too. An unreadable comment thread, or a fresh read that fails, is
 // could-not-check: the condition cannot be shown to hold.
-func checkNotReverted(o flipOpts, fg deskkit.Forge, fr deskkit.ForgeRepo, head string) error {
-	comments, err := fg.ListCommentsTyped(fr, o.pr, deskkit.TargetChange)
+func checkNotReverted(o flipOpts, fg deskkit.Forge, fr deskkit.ForgeRepo, head string, read func() ([]deskkit.Comment, error)) error {
+	comments, err := read()
 	if err != nil {
 		return deskkit.Unverifiable(fmt.Sprintf(
 			"condition %s: PR #%d's comments could not be read, so whether the post-flip check already "+
@@ -849,9 +869,9 @@ func stampTimelineOf(labels []labelInfo, events []deskkit.LabelEvent) deskkit.St
 	return deskkit.StampTimeline{Present: present, Events: events}
 }
 
-// onceWorkerRecord binds the record reader to fg and memoises it, so the head-stable re-gate
+// onceWorkerRecord memoises the record reader, so the head-stable re-gate
 // re-decides the condition on the re-read body and labels without re-reading the record.
-func onceWorkerRecord(fg deskkit.Forge) deskkit.WorkerRecordReader {
+func onceWorkerRecord(read deskkit.WorkerRecordReader) deskkit.WorkerRecordReader {
 	type key struct {
 		repo string
 		n    int
@@ -866,7 +886,7 @@ func onceWorkerRecord(fg deskkit.Forge) deskkit.WorkerRecordReader {
 		if v, ok := seen[k]; ok {
 			return v.r, v.err
 		}
-		r, err := readWorkerRecordFn(fg, repo, n)
+		r, err := read(repo, n)
 		seen[k] = val{r, err}
 		return r, err
 	}
@@ -933,11 +953,9 @@ func readLabelEvents(o flipOpts, fg deskkit.Forge, fr deskkit.ForgeRepo) ([]desk
 //     it were a fresh verdict after a genuine push, nor is it a citing APPROVE for either
 //     exemption below.
 //
-// RULE 2 HAS EXACTLY THREE EXEMPTIONS, and all live in this function rather than in a caller
-// so the grant and the refusal cannot drift apart: the CHECK-ONLY CR (see
-// checkOnlyCRCleared), the DOCUMENTED BODY-EDIT RE-VERIFICATION (see bodyEditCRCleared), and
-// the MARKED SECURITY FAIL cleared by a later same-head pass (see securityBodyCRCleared,
-// #5092). A standing CR is routed by its LANE first and then by what it DECLARES — a
+// RULE 2 HAS EXACTLY THREE EXEMPTIONS, and all live in deskkit.ClearedAtHead, which the driver's
+// list (`deskinbox merge`) asks too: the CHECK-ONLY CR, the DOCUMENTED BODY-EDIT RE-VERIFICATION, and
+// the MARKED SECURITY FAIL cleared by a later same-head pass (#5092). A standing CR is routed by its LANE first and then by what it DECLARES — a
 // `Security-Review: fail` goes to the security-lane decision whatever else it carries, a
 // `Blocked-On-Body:` line to the body-edit decision, anything else to the check-only one,
 // whose undeclared path is rule 2's refusal verbatim. Each correctness exemption is cleared
@@ -947,49 +965,16 @@ func readLabelEvents(o flipOpts, fg deskkit.Forge, fr deskkit.ForgeRepo) ([]desk
 // most once, only when a standing CR has already DECLARED itself check-only. live is the PR
 // body as read at this gate plus the reader for the forge's record of its last edit; only
 // the body-edit exemption consults it.
-func checkReviewerApproved(reviewerLogin string, reviews []reviewInfo, head string, live liveBodyRead, pr int,
+func checkReviewerApproved(reviewerLogin string, reviews []reviewInfo, head string, live deskkit.LiveBody, pr int,
 	runsAtHead func() ([]deskkit.CheckRun, error)) error {
-	// Rule 2 first: a standing block at head is decisive whatever else is present.
-	for i, r := range reviews {
-		if !deskkit.SameActor(r.User.Login, reviewerLogin) || r.CommitID != head {
-			continue
-		}
-		if r.State == "CHANGES_REQUESTED" {
-			// The security lane's fail is routed BEFORE either correctness exemption: those
-			// are cleared by correctness APPROVEs, and a correctness approval never clears a
-			// security fail (#5092).
-			if deskkit.HasSecurityReviewFail(r.Body) {
-				if err := securityBodyCRCleared(reviewerLogin, r, reviews[i+1:], reviews, head, live); err != nil {
-					return err
-				}
-				continue
-			}
-			if deskkit.BodyEditDeclared(r.Body) {
-				if err := bodyEditCRCleared(reviewerLogin, r, reviews, head, live); err != nil {
-					return err
-				}
-				continue
-			}
-			if err := checkOnlyCRCleared(reviewerLogin, r, reviews, head, runsAtHead); err != nil {
-				return err
-			}
-		}
+	// Rule 2 and rule 1 are deskkit.ReduceCodeVerdict's: a standing block at head is decisive whatever
+	// else is present, unless one of the three exemptions clears it, and only the CORRECTNESS lane counts.
+	all, reviewer := forgeReviews(reviews), deskkit.Account{Login: reviewerLogin}
+	verdict, err := deskkit.ReduceCodeVerdict(all, reviewer, head, deskkit.ClearedAtHead(all, reviewer, head, live, runsAtHead))
+	if err != nil {
+		return err
 	}
-
-	// Rule 1: build the CORRECTNESS lane only.
-	lane := make([]deskkit.AppReview, 0, len(reviews))
-	for _, r := range reviews {
-		if hasSecurityMarker(r.Body) {
-			continue
-		}
-		lane = append(lane, deskkit.AppReview{
-			AuthorLogin: r.User.Login,
-			State:       r.State,
-			CommitID:    r.CommitID,
-			SubmittedAt: r.SubmittedAt,
-		})
-	}
-	switch deskkit.ReduceAppVerdict(reviewerLogin, lane, head) {
+	switch verdict {
 	case deskkit.AppVerdictApproved:
 		return nil
 	case deskkit.AppVerdictChangesRequested:
@@ -1001,7 +986,7 @@ func checkReviewerApproved(reviewerLogin string, reviews []reviewInfo, head stri
 		// refusal: which lane, the commit its last verdict is pinned at, and the PR's actual
 		// current head.
 		staleAt := "an unknown commit"
-		if last, ok := deskkit.LastAppDecisiveReview(reviewerLogin, lane); ok && last.CommitID != "" {
+		if last, ok := deskkit.LastAppDecisiveReview(reviewerLogin, correctnessLane(reviews)); ok && last.CommitID != "" {
 			staleAt = short(last.CommitID)
 		}
 		return deskkit.Refused(fmt.Sprintf(
@@ -1015,6 +1000,26 @@ func checkReviewerApproved(reviewerLogin string, reviews []reviewInfo, head stri
 				"security verdict alone does not satisfy the correctness gate.",
 			condReviewerApproved, reviewerLogin, pr))
 	}
+}
+
+// correctnessLane is the reviews without the security ones.
+func correctnessLane(reviews []reviewInfo) []deskkit.AppReview {
+	lane := make([]deskkit.AppReview, 0, len(reviews))
+	for _, r := range reviews {
+		if !hasSecurityMarker(r.Body) {
+			lane = append(lane, deskkit.AppReview{AuthorLogin: r.User.Login, State: r.State, CommitID: r.CommitID, SubmittedAt: r.SubmittedAt})
+		}
+	}
+	return lane
+}
+
+// forgeReviews is the reviews as the shared rules in deskkit read them, in the same order.
+func forgeReviews(reviews []reviewInfo) []deskkit.Review {
+	out := make([]deskkit.Review, 0, len(reviews))
+	for _, r := range reviews {
+		out = append(out, deskkit.Review{Author: deskkit.Account{Login: r.User.Login}, State: r.State, CommitID: r.CommitID, Body: r.Body, SubmittedAt: r.SubmittedAt})
+	}
+	return out
 }
 
 // checkMergeableCondition evaluates condition `mergeable` against the forge's tri-state
@@ -1110,290 +1115,6 @@ func checkMergeHoldApproved(hold *deskkit.MergeHold, fg deskkit.Forge, fr deskki
 	}
 }
 
-// standingCRRefusal is rule 2's refusal, in the wording it has always had. It is a function
-// rather than an inline literal because the exemption path below has to be able to emit it
-// UNCHANGED for the common case and APPENDED-TO for a claim that was made and failed, and
-// two copies of the sentence would drift.
-func standingCRRefusal(reviewerLogin, head, why string) error {
-	msg := fmt.Sprintf(
-		"condition %s: a CHANGES_REQUESTED from %s stands at the current head %s. An APPROVED at an "+
-			"unchanged head cannot be a re-verification — there is nothing new to verify. Only a new "+
-			"commit clears this, or a human clearing the standing rejection directly on the PR.",
-		condReviewerApproved, reviewerLogin, short(head))
-	if why != "" {
-		msg += " " + why
-	}
-	return deskkit.Refused(msg)
-}
-
-// checkOnlyCRCleared decides rule 2's CHECK-ONLY exemption for a single standing CHANGES_REQUESTED
-// at head: it returns nil when that CR has been legitimately cleared without a code push,
-// and the refusal otherwise.
-//
-// THE CASE. A CR whose only blocker was a required CHECK being red, where the check then
-// turned green at the SAME head with no code change — a human applying `changelog:skip`, a
-// re-run of a flaked job. Nothing in the diff moved, so rule 2's "only a new commit clears
-// this" had no path for it, and the alternatives were both bad: a no-op push, which games
-// the very head-move rule rule 2 exists to enforce, or a human dismissing the review by hand
-// on every such PR.
-//
-// THE FOUR CONDITIONS, all required. Each maps to one clause of the authorization, and each
-// is checked in the fail-closed direction — a fact that cannot be established is a refusal,
-// never a pass:
-//
-//	(a) the CR DECLARES itself check-only, naming the check, in the fixed
-//	    `Blocked-On-Check:` form. Prose is never read: see deskkit/checkonlycr.go for why
-//	    inferring "names no other finding" from English is how the hole reopens.
-//	(b) an APPROVE from the same reviewer CITES a specific check-RUN id, and that run
-//	    COMPLETED SUCCESSFULLY at a time AFTER the CR was submitted. "After" is what makes
-//	    the re-approve a statement about a changed fact rather than a restatement of one the
-//	    reviewer already had in front of them when they blocked.
-//	(c) the run is at the SAME head as both reviews. This one is structural rather than
-//	    compared: runsAtHead reads the rollup AT head, and both the CR and the APPROVE are
-//	    filtered to CommitID == head before they get here, so a run on another head is
-//	    simply not in the set and the citation finds nothing.
-//	(d) the run is the check the CR NAMED. Not in the authorization's letter, and added
-//	    deliberately: without it a reviewer could clear a CR blocked on `changelog` by citing
-//	    any other green run on the head. It only ever NARROWS the grant, which is the one
-//	    direction this exemption may be adjusted in.
-//
-// WHAT IS NOT EXEMPTED. Clearing rule 2 is not an approval. The reduction below (rule 1 +
-// ReduceAppVerdict) still has to find an APPROVED as the governing verdict at head, so a
-// check-only CR followed by a citing APPROVE followed by a second CR still refuses — the
-// exemption removes a block, it does not manufacture a verdict.
-func checkOnlyCRCleared(reviewerLogin string, cr reviewInfo, reviews []reviewInfo, head string,
-	runsAtHead func() ([]deskkit.CheckRun, error)) error {
-	// (a) No declaration, no exemption — and no diagnosis either. This is the ordinary CR
-	// with real findings, so the refusal is rule 2's, verbatim and unadorned.
-	check := deskkit.BlockedOnCheckName(cr.Body)
-	if check == "" {
-		return standingCRRefusal(reviewerLogin, head, "")
-	}
-	// From here the reviewer HAS claimed the exemption, so every refusal says which
-	// condition the claim failed on. A claim that fails silently is a claim the reviewer
-	// will make again the same way.
-	crAt, err := time.Parse(time.RFC3339, strings.TrimSpace(cr.SubmittedAt))
-	if err != nil {
-		return standingCRRefusal(reviewerLogin, head, fmt.Sprintf(
-			"The CR declares `Blocked-On-Check: %s`, but its own submission time %q is not readable as "+
-				"RFC3339 — the exemption turns on the check having gone green AFTER the CR, and an "+
-				"unreadable CR timestamp makes that unanswerable.", check, cr.SubmittedAt))
-	}
-
-	// (b) Gather the citing APPROVEs: same reviewer, same head, submitted after the CR,
-	// correctness lane only, each carrying a run id. A security-marked body is excluded for
-	// rule 1's reason — a security artifact must never act in the correctness lane, and
-	// clearing a correctness block is acting in it.
-	cited := map[string]bool{}
-	for _, r := range reviews {
-		if !deskkit.SameActor(r.User.Login, reviewerLogin) || r.CommitID != head {
-			continue
-		}
-		if r.State != "APPROVED" || hasSecurityMarker(r.Body) {
-			continue
-		}
-		at, perr := time.Parse(time.RFC3339, strings.TrimSpace(r.SubmittedAt))
-		if perr != nil || !at.After(crAt) {
-			continue
-		}
-		if id := deskkit.ClearedCheckRunID(r.Body); id != "" {
-			cited[id] = true
-		}
-	}
-	if len(cited) == 0 {
-		return standingCRRefusal(reviewerLogin, head, fmt.Sprintf(
-			"The CR declares `Blocked-On-Check: %s`, but no APPROVED from %s at this head, submitted after "+
-				"the CR, cites a `Cleared-Check-Run: <id>`. The exemption requires the re-approve to name the "+
-				"specific run that turned green; a re-approve that names none is the unchanged-head "+
-				"re-approval rule 2 refuses.", check, reviewerLogin))
-	}
-
-	// The forge read happens HERE and only here — after a declaration and a citation both
-	// exist. An unreadable rollup is could-not-check, and could-not-check never clears a
-	// standing block.
-	runs, err := runsAtHead()
-	if err != nil {
-		return err
-	}
-
-	// (c) + (d) + the green-and-later test. runs is the rollup AT head, so membership is
-	// condition (c).
-	for _, run := range runs {
-		if run.ID == "" || !cited[run.ID] {
-			continue
-		}
-		if !strings.EqualFold(run.Name, check) {
-			return standingCRRefusal(reviewerLogin, head, fmt.Sprintf(
-				"The CR declares `Blocked-On-Check: %s` but the cited run %s is %q — a run other than the one "+
-					"the CR named clears nothing about the CR's stated blocker.", check, run.ID, run.Name))
-		}
-		if !checkRunGreen(run) {
-			return standingCRRefusal(reviewerLogin, head, fmt.Sprintf(
-				"The cited run %s (%s) is status=%q conclusion=%q — the exemption turns on the check having "+
-					"turned GREEN, and a run that has not completed green has not. Green here is the SAME set "+
-					"the checks-green condition uses (success/neutral/skipped), so a check a human's skip label "+
-					"turned green counts, and the two conditions cannot disagree about one run.",
-				run.ID, run.Name, run.Status, run.Conclusion))
-		}
-		doneAt, perr := time.Parse(time.RFC3339, strings.TrimSpace(run.CompletedAt))
-		if perr != nil {
-			return standingCRRefusal(reviewerLogin, head, fmt.Sprintf(
-				"The cited run %s (%s) reports completion time %q, which is not readable as RFC3339 — whether "+
-					"it went green after the CR cannot be established, and could-not-check is never cleared.",
-				run.ID, run.Name, run.CompletedAt))
-		}
-		if !doneAt.After(crAt) {
-			return standingCRRefusal(reviewerLogin, head, fmt.Sprintf(
-				"The cited run %s (%s) completed at %s, which is NOT after the CR at %s — the reviewer already "+
-					"had that result in front of them when they blocked, so citing it re-verifies nothing.",
-				run.ID, run.Name, run.CompletedAt, cr.SubmittedAt))
-		}
-		return nil // exempt: (a) declared, (b) cited + later + green, (c) at head, (d) the named check
-	}
-	return standingCRRefusal(reviewerLogin, head, fmt.Sprintf(
-		"The CR declares `Blocked-On-Check: %s` and an APPROVED cites a cleared run, but no run with that id "+
-			"is in the check rollup at %s. A run the head does not carry is not evidence about this head.",
-		check, short(head)))
-}
-
-// bodyEditCRCleared decides rule 2's SECOND exemption for a single standing
-// CHANGES_REQUESTED at head that declares `Blocked-On-Body:` — the documented body-edit
-// re-verification class. The decision itself is deskkit.EvaluateBodyEditReverification, shared
-// with deskboard so the advisory board and this gate cannot disagree about what the class is;
-// this function supplies only what the decision cannot get for itself:
-//
-//   - the candidate APPROVEs, filtered to the REVIEWER identity, APPROVED, at THIS head, and
-//     the correctness lane only (a security-marked body never acts in the correctness lane,
-//     and clearing a correctness block is acting in it — rule 1's reason); and
-//   - the LIVE PR body as read at this gate, against which the reviewer's documented re-read
-//     digest is verified rather than trusted; and
-//   - the FORGE's own record of when that body was last edited, which is what establishes
-//     "the body was edited after the CR". The CR's recorded digest is the reviewer's own
-//     value and is never checked against the body as it stood at the CR, so it only narrows;
-//     an edit time that could not be read is could-not-check, and one the forge does not
-//     report (never edited) refuses.
-//
-// CI green at head is NOT decided here: the APPROVE must cite it, but whether it is true is
-// condition checks-green's, which runs on every flip regardless — the ruling's "the flip gate
-// keeps its own mechanical check".
-func bodyEditCRCleared(reviewerLogin string, cr reviewInfo, reviews []reviewInfo, head string, live liveBodyRead) error {
-	var approves []deskkit.BodyEditApprove
-	for _, r := range reviews {
-		if !deskkit.SameActor(r.User.Login, reviewerLogin) || r.CommitID != head {
-			continue
-		}
-		if r.State != "APPROVED" || hasSecurityMarker(r.Body) {
-			continue
-		}
-		approves = append(approves, deskkit.BodyEditApprove{Body: r.Body, SubmittedAt: r.SubmittedAt})
-	}
-	editedAt := ""
-	if live.EditedAt != nil {
-		var err error
-		if editedAt, err = live.EditedAt(); err != nil {
-			return deskkit.Unverifiable(fmt.Sprintf(
-				"condition %s: a standing CHANGES_REQUESTED at %s declares the body-edit re-verification class, "+
-					"but the PR body's last-edited time could not be read (%s) — whether the body was edited "+
-					"after the CR is then could-not-check, and could-not-check never clears a rejection.",
-				condReviewerApproved, short(head), firstLine(err.Error())), err)
-		}
-	}
-	dec := deskkit.EvaluateBodyEditReverification(deskkit.BodyEditInput{
-		CRBody:        cr.Body,
-		CRSubmittedAt: cr.SubmittedAt,
-		Head:          head,
-		Approves:      approves,
-		LiveBody:      live.Body,
-		BodyEditedAt:  editedAt,
-	})
-	if dec.Cleared {
-		return nil
-	}
-	return standingCRRefusal(reviewerLogin, head, "The CR declares the body-edit re-verification class, but "+
-		dec.Reason+".")
-}
-
-// securityBodyCRCleared decides rule 2's THIRD exemption for a standing CHANGES_REQUESTED at
-// head that carries `Security-Review: fail` (#5092). The decision is
-// deskkit.EvaluateSecurityBodyClearance, shared with deskboard; this function supplies what it
-// cannot get for itself — the reviewer's security-marked reviews after the fail, the live
-// body, and the forge's record of the body's last edit — and holds the lane line:
-//
-//   - an UNMARKED fail refuses with rule 2's refusal verbatim, exactly as before;
-//   - a fail declaring `Blocked-On-Check:` / `External-Prereq-Only:` refuses: those classes
-//     are cleared by correctness APPROVEs, and a correctness approval never clears a security
-//     fail;
-//   - each later review is handed over WITH its review state, so the shared decision admits a
-//     pass only in a state deskkit.SecurityPassStateStands allows (the same two states
-//     `deskpost ready`'s own list holds): a DISMISSED or PENDING pass clears nothing;
-//   - a fail or a pass whose body also carries a correctness verdict line refuses in the
-//     shared decision. Rule 1 drops every security-marked body, so clearing such a CR here
-//     would drop its correctness half unread;
-//   - a marked fail clears only when the shared decision clears it AND the security lane's
-//     standing verdict at head (securityVerdictStanding, the reduction checkSecurityVerdict
-//     reads) is a pass. The head binding comes from rule 2's head filter and the shared
-//     decision, and after a head move from condition security-verdict itself; this second
-//     check is a second layer that errs safe. When the decision clears, the reduction's last
-//     verdict is already that pass, so on unmutated code it does not fire.
-//
-// later is reviews after cr in the forge's ascending order; reviews is the whole list.
-func securityBodyCRCleared(reviewerLogin string, cr reviewInfo, later, reviews []reviewInfo, head string, live liveBodyRead) error {
-	if !deskkit.BodyEditDeclared(cr.Body) {
-		if deskkit.BlockedOnCheckName(cr.Body) != "" || deskkit.ExternalPrereqOnlyDeclared(cr.Body) {
-			return standingCRRefusal(reviewerLogin, head, "The CR is a `Security-Review: fail`; the "+
-				"check-only and external-prerequisite classes are cleared by a correctness APPROVE, which never "+
-				"clears a security fail.")
-		}
-		return standingCRRefusal(reviewerLogin, head, "")
-	}
-	var after []deskkit.SecurityVerdictReview
-	for _, r := range later {
-		if !deskkit.SameActor(r.User.Login, reviewerLogin) || !hasSecurityMarker(r.Body) {
-			continue
-		}
-		after = append(after, deskkit.SecurityVerdictReview{Body: r.Body, CommitID: r.CommitID, State: r.State,
-			SubmittedAt: r.SubmittedAt})
-	}
-	editedAt := ""
-	if live.EditedAt != nil {
-		var err error
-		if editedAt, err = live.EditedAt(); err != nil {
-			return deskkit.Unverifiable(fmt.Sprintf(
-				"condition %s: a standing `Security-Review: fail` at %s declares `Blocked-On-Body:`, but the PR "+
-					"body's last-edited time could not be read (%s) — whether the body was edited after the fail "+
-					"is then could-not-check, and could-not-check never clears a rejection.",
-				condReviewerApproved, short(head), firstLine(err.Error())), err)
-		}
-	}
-	dec := deskkit.EvaluateSecurityBodyClearance(deskkit.SecurityBodyInput{
-		FailBody:        cr.Body,
-		FailSubmittedAt: cr.SubmittedAt,
-		Head:            head,
-		Later:           after,
-		LiveBody:        live.Body,
-		BodyEditedAt:    editedAt,
-	})
-	if !dec.Cleared {
-		return standingCRRefusal(reviewerLogin, head, "The CR is a `Security-Review: fail` declaring "+
-			"`Blocked-On-Body:`, but "+dec.Reason+".")
-	}
-	if securityVerdictStanding(reviews, reviewerLogin, head) != secPass {
-		return standingCRRefusal(reviewerLogin, head, "The CR is a marked `Security-Review: fail` whose "+
-			"clearance holds, but the security lane's standing verdict at head is not a pass.")
-	}
-	return nil
-}
-
-// liveBodyRead is the PR body as read at the reviewer-approved gate, plus a reader for the
-// forge's own record of when that body was last edited. The body-edit exemption needs both:
-// the body to verify the reviewer's re-read digest against, and the edit time to establish
-// that the body was edited after the CR at all. A nil EditedAt reads as "no edit reported",
-// which refuses the class.
-type liveBodyRead struct {
-	Body     string
-	EditedAt func() (string, error)
-}
-
 // bodyEditedAtReader returns a reader for the PR body's last-edited time as the FORGE records
 // it (GitHub's lastEditedAt, via the trust-events read), rendered RFC3339, or "" when the
 // forge reports no edit. It is NOT memoized: the pre-mutation re-check must see an edit made
@@ -1425,7 +1146,7 @@ func bodyEditedAtReader(fg deskkit.Forge, fr deskkit.ForgeRepo, pr int) func() (
 //
 // ONE VERDICT FOR THE LANE (#5092). A fail and a later pass at the SAME head read here as the
 // pass, and rule 2 of checkReviewerApproved reads the same fail, as a CHANGES_REQUESTED at
-// head, through securityBodyCRCleared. That function clears it only when the shared marked
+// head, through deskkit.ClearedAtHead. That function clears it only when the shared marked
 // body-only decision holds, which needs a standing pass from the reviewer at head with no fail
 // after it; it also checks securityVerdictStanding — this condition's reduction — as a
 // second layer. So the two conditions cannot read the lane differently in the grant direction: an
@@ -1556,7 +1277,7 @@ func checkSecurityVerdict(o flipOpts, repo string, pr prInfo, files []fileInfo, 
 }
 
 // lastSecurityVerdictCommit returns the commit to name in a stale-verdict refusal. It shares
-// reduceSecurityVerdict with securityVerdictStanding, so the two can never disagree about
+// deskkit.ReduceSecurityVerdict with securityVerdictStanding, so the two can never disagree about
 // which review is decisive: when the reduction reached a verdict (secFail or secPass — a fail
 // at any commit, or a pass pinned at the current head), the commit returned is THAT decisive
 // review's commit — never a later, non-decisive review's. Only when the reduction never
@@ -1570,20 +1291,20 @@ func checkSecurityVerdict(o flipOpts, repo string, pr prInfo, files []fileInfo, 
 // framing ("pinned at B, behind head") when the real reason to refuse was a retraction pinned
 // at an earlier commit A that securityVerdictStanding was actually keying off of (#988).
 func lastSecurityVerdictCommit(reviews []reviewInfo, reviewerLogin, head string) (string, bool) {
-	red := reduceSecurityVerdict(reviews, reviewerLogin, head)
-	if red.verdict != secNone {
-		return red.commit, true
+	red := deskkit.ReduceSecurityVerdict(forgeReviews(reviews), deskkit.Account{Login: reviewerLogin}, head)
+	if red.Verdict != secNone {
+		return red.Commit, true
 	}
-	return red.lastMarked, red.lastMarkedFound
+	return red.Last, red.LastFound
 }
 
-// secVerdict is the security lane's reduction.
-type secVerdict int
+// secVerdict is the security lane's reduction (deskkit.ReduceSecurityVerdict).
+type secVerdict = deskkit.SecurityVerdict
 
 const (
-	secNone secVerdict = iota
-	secPass
-	secFail
+	secNone = deskkit.SecurityNone
+	secPass = deskkit.SecurityPass
+	secFail = deskkit.SecurityFail
 )
 
 // surfaceCoreLabeled reports whether the PR carries the security-surface label
@@ -1640,72 +1361,9 @@ func hasSecurityMarker(body string) bool {
 // distinguishable — collapsing both to false is what made an explicit retraction
 // indistinguishable from silence.
 //
-// This is a thin wrapper over reduceSecurityVerdict, the single walk shared with
-// lastSecurityVerdictCommit — see that function's doc for why the verdict and its diagnostic
-// commit are computed together rather than by two independently-maintained loops.
+// The walk itself is deskkit.ReduceSecurityVerdict, shared with lastSecurityVerdictCommit.
 func securityVerdictStanding(reviews []reviewInfo, reviewerLogin, head string) secVerdict {
-	return reduceSecurityVerdict(reviews, reviewerLogin, head).verdict
-}
-
-// securityVerdictReduction is one reduction's result: the governing verdict and the commit
-// the DECISIVE review — the one that produced that verdict — was pinned at, plus a weaker
-// fallback commit for when no review was decisive at all (see lastMarked below).
-type securityVerdictReduction struct {
-	verdict secVerdict
-	// commit is the decisive review's commit — set on exactly the same case that moves
-	// verdict away from secNone (a fail, unconditionally; a pass, only at head) — so it is
-	// meaningful only when verdict != secNone.
-	commit string
-	// lastMarked/lastMarkedFound track the commit of the LAST review carrying either marker
-	// at all, decisive or not — the one fallback case this reduction still needs: a history
-	// with an off-head pass and NO fail ever posted has no decisive review (verdict stays
-	// secNone, since an off-head pass never governs), yet a stale-verdict refusal still needs
-	// a commit to name for "the only verdict anyone posted, and it's stale." That off-head
-	// pass never governs anything, so it must never be allowed to eclipse a standing fail's
-	// commit (#988) — which is exactly why it is tracked separately from `commit` rather than
-	// folded into the same field.
-	lastMarked      string
-	lastMarkedFound bool
-}
-
-// reduceSecurityVerdict is the ONE walk over a reviewer App's security-marked reviews that
-// both securityVerdictStanding and lastSecurityVerdictCommit read from. Splitting the verdict
-// and its diagnostic commit into two separately-maintained loops is exactly what let them
-// diverge (#988): a loop tracking "the last review carrying either marker" with no head
-// filter on the pass case let a later off-head pass overwrite a commit that a standing fail
-// had set, even though the fail — not that pass — is what governs. Folding both into one
-// switch, updating `commit` on the SAME case that moves `verdict`, makes that divergence
-// unrepresentable: whichever branch decides the verdict is the only branch allowed to move the
-// decisive commit. `lastMarked` is tracked alongside, unconditionally, purely as a fallback
-// for callers that still want SOME commit to point at when the reduction never became
-// decisive (secNone) — it never feeds `verdict` or the decisive `commit`.
-func reduceSecurityVerdict(reviews []reviewInfo, reviewerLogin, head string) securityVerdictReduction {
-	out := securityVerdictReduction{verdict: secNone}
-	for _, r := range reviews {
-		if !deskkit.SameActor(r.User.Login, reviewerLogin) {
-			continue
-		}
-		switch {
-		case deskkit.HasSecurityReviewFail(r.Body):
-			// A fail STANDS whatever commit it names: a head move that did not touch the
-			// reviewed code cannot clear a retraction. Every reason to doubt a fail is a
-			// reason to keep blocking — and the commit it names is the one worth reporting.
-			out.verdict = secFail
-			out.commit = r.CommitID
-			out.lastMarked, out.lastMarkedFound = r.CommitID, true
-		case deskkit.HasSecurityReviewPass(r.Body):
-			// A pass GRANTS only at the current head; an empty head is not a commit, and a
-			// pass at an earlier head neither grants nor clears a standing fail — so it must
-			// not overwrite the DECISIVE commit either. It still updates the fallback: an
-			// off-head pass is real diagnostic evidence when nothing else ever governed.
-			if head != "" && r.CommitID == head {
-				out.verdict = secPass
-				out.commit = r.CommitID
-			}
-			out.lastMarked, out.lastMarkedFound = r.CommitID, true
-		}
-	}
-	return out
+	return deskkit.ReduceSecurityVerdict(forgeReviews(reviews), deskkit.Account{Login: reviewerLogin}, head).Verdict
 }
 
 // ensureLabelSwap makes the queue-legibility labels say who the PR is waiting on now.
@@ -2024,19 +1682,10 @@ func readPR(o flipOpts, fg deskkit.Forge, fr deskkit.ForgeRepo) (prInfo, error) 
 //
 // The error is cached with the value, deliberately: a read that failed once is
 // could-not-check for this flip, not something to retry into.
-func checksAtHeadOnce(fg deskkit.Forge, fr deskkit.ForgeRepo, head string) func() (*deskkit.ChecksAtHead, error) {
-	var (
-		done   bool
-		checks *deskkit.ChecksAtHead
-		err    error
-	)
-	return func() (*deskkit.ChecksAtHead, error) {
-		if !done {
-			done = true
-			checks, err = fg.ChecksAtHead(fr, head)
-		}
-		return checks, err
-	}
+func checksAtHeadOnce(ahead reads, fg deskkit.Forge, fr deskkit.ForgeRepo, head string) func() (*deskkit.ChecksAtHead, error) {
+	return deskkit.Ahead(ahead.ReadAhead, func() (*deskkit.ChecksAtHead, error) {
+		return fg.ChecksAtHead(fr, head)
+	})
 }
 
 // readChecks reads the two CI rollups AT THE HEAD the gate verified and flattens them into
@@ -2158,15 +1807,15 @@ func readReviews(o flipOpts, fg deskkit.Forge, fr deskkit.ForgeRepo) ([]reviewIn
 	}
 	out := make([]reviewInfo, 0, len(reviews))
 	for _, r := range reviews {
-		var ri reviewInfo
-		ri.User.Login = r.Author.Login
-		ri.State = r.State
-		ri.CommitID = r.CommitID
-		ri.Body = r.Body
-		ri.SubmittedAt = r.SubmittedAt
-		out = append(out, ri)
+		out = append(out, asReviewInfo(r))
 	}
 	return out, nil
+}
+
+func asReviewInfo(r deskkit.Review) reviewInfo {
+	ri := reviewInfo{State: r.State, CommitID: r.CommitID, Body: r.Body, SubmittedAt: r.SubmittedAt}
+	ri.User.Login = r.Author.Login
+	return ri
 }
 
 // readChangedFiles reads the COMPLETE changed-file list for the PR — the backend walks the
@@ -2239,14 +1888,6 @@ const (
 // name every caller and test in this package reads.
 func conclusionGreen(conclusion string) bool {
 	return deskkit.ConclusionGreen(conclusion)
-}
-
-// checkRunGreen reports whether one check RUN has finished and finished green. A run that has
-// not COMPLETED is not green whatever else it carries — "still running" is could-not-check,
-// and the exemption never reads could-not-check as cleared.
-func checkRunGreen(run deskkit.CheckRun) bool {
-	return strings.EqualFold(strings.TrimSpace(run.Status), "COMPLETED") &&
-		conclusionGreen(run.Conclusion)
 }
 
 // entryVerdict is one rollup entry judged: its state, and the fact the forge reported that

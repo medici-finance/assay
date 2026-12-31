@@ -1,11 +1,13 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -23,7 +25,7 @@ import (
 // decision section now carries a link, so an item whose human HAD ruled could not be dispatched
 // at all. The recorded ruling is now a second way through the gate: the linked record must exist
 // in the brief's own checkout and its ruling must CORROBORATE, AS A RULING ON THIS BRIEF, through
-// `statusgen --corroborate --ruling-record <record> --ruling-brief <brief>` — the forge check
+// `statusgen --corroborate --ruling-record <record> --ruling-brief <stream>/<NN>` — the forge check
 // (registers-v1 §7.5) the PR lane applies to every decision record (an unedited, non-bot comment
 // by a mapped human, naming the record), plus the decision-gate hold's binding to the brief: the
 // comment's decision issue must carry THIS brief's decision-gate marker and the comment must name
@@ -65,7 +67,7 @@ type recordedRuling struct {
 	lineNo   int    // 1-based line number in the brief
 	line     string // the line as written, trimmed
 	repoRoot string // the checkout the brief and the record live in
-	brief    string // the brief's path relative to repoRoot — what the ruling must rule on
+	brief    string // the brief's id, <stream>/<NN> — what the ruling must rule on (rulingBriefID)
 	record   string // the record's repo-relative path, docs/streams/decisions/<name>.md
 }
 
@@ -99,7 +101,7 @@ func briefRepoRoot(brief string) string {
 
 // readRecordedRuling parses brief for a recorded ruling. It returns (nil, nil) when the brief
 // carries no candidate line that links a decision record — the gate then runs as before. A
-// candidate that links one but cannot be accepted is REFUSED, the refusal naming the line. An
+// candidate that links one but cannot be accepted is REFUSED, the refusal naming the line.
 // shown is the brief as reports spell it (briefArg). An
 // unreadable brief returns (nil, nil): the brief was already resolved, and the script path
 // (unchanged) is what reports on it.
@@ -159,9 +161,12 @@ func readRecordedRuling(root, brief, shown string) (*recordedRuling, error) {
 		}
 		if why == "" {
 			r.repoRoot, r.record = repoRoot, records[0]
-			if rel, rerr := filepath.Rel(repoRoot, path); rerr == nil {
-				r.brief = filepath.ToSlash(rel)
-			}
+			r.brief, why = rulingBriefID(path, string(raw))
+		}
+		if why == "" && !isCheckout(root, repoRoot) {
+			why = fmt.Sprintf("its docs/streams is in %s, which is neither --root nor the root of a checkout", repoRoot)
+		}
+		if why == "" {
 			full := filepath.Join(repoRoot, filepath.FromSlash(r.record))
 			if fi, serr := os.Stat(full); serr != nil || !fi.Mode().IsRegular() {
 				why = fmt.Sprintf("the decision record it links, %s, does not exist in %s", r.record, repoRoot)
@@ -193,6 +198,76 @@ func readRecordedRuling(root, brief, shown string) (*recordedRuling, error) {
 			"Keep one `**Ruling (<date>): option <N>.**` line. Nothing was claimed.",
 		stepDecisionGate, strings.Join(ws, "; ")))
 }
+
+// isCheckout reports whether dir is --root or another checkout's root, and no folder inside one.
+func isCheckout(root, dir string) bool {
+	if resolvePath(dir) == resolvePath(root) {
+		return true
+	}
+	_, err := os.Lstat(filepath.Join(dir, ".git"))
+	return err == nil
+}
+
+// rulingStreamRe is the name of a stream folder.
+var rulingStreamRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
+
+// rulingBriefID is the id under which statusgen finds the brief at path, whose text is given, or
+// why there is none. statusgen takes no path (#9820). It gives a brief its id by its place, the
+// folder of its stream and the number in its file name, and judges the file it finds there. So the
+// id must lead back to this very file, and the file must agree: it is a file of its own, its
+// frontmatter names the same id, and no other file of the stream, archived ones included, has the
+// same number in any spelling.
+func rulingBriefID(path, text string) (id, why string) {
+	repoRoot, id, ok := streamBriefID(path)
+	if !ok {
+		return "", "the brief has no id to check the ruling for: it is not at docs/streams/<stream>/brief-<NN>-<slug>.md"
+	}
+	stream, num, _ := strings.Cut(id, "/")
+	if !rulingStreamRe.MatchString(stream) {
+		return "", fmt.Sprintf("its folder %q is not the name of a stream (small letters, digits and dashes)", stream)
+	}
+	if fi, err := os.Lstat(path); err != nil || !fi.Mode().IsRegular() {
+		return "", fmt.Sprintf("%s is not a regular file, so its id is not its own", filepath.Base(path))
+	}
+	if says := briefField(briefFrontmatterBlock(text), "brief"); !namesPlace(says, stream, num) {
+		return "", fmt.Sprintf("its place makes it %s, but its frontmatter says `brief: %s`", id, says)
+	}
+	dir := filepath.Dir(path)
+	archive := filepath.Join(repoRoot, "docs", "archive", stream)
+	for _, d := range []string{dir, archive} {
+		es, err := os.ReadDir(d)
+		if d == archive && errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return "", fmt.Sprintf("the other briefs of its stream cannot be read, so whether %s is this brief alone is not known: %v", id, err)
+		}
+		for _, e := range es {
+			if d == dir && e.Name() == filepath.Base(path) {
+				continue
+			}
+			m := receiptBriefNameRe.FindStringSubmatch(e.Name())
+			if m != nil && plainNumber(m[1]) == plainNumber(num) {
+				return "", fmt.Sprintf("%s is also the id of %s, so a ruling on one would pass for the other", id, e.Name())
+			}
+		}
+	}
+	return id, ""
+}
+
+// namesPlace reports whether a frontmatter id is that of brief num of stream: <stream>/<NN>, or
+// the colon form [[<cell>:]<repo>:]<stream>:<NN>.
+func namesPlace(says, stream, num string) bool {
+	if says == stream+"/"+num {
+		return true
+	}
+	p := strings.Split(says, ":")
+	n := len(p)
+	return n >= 2 && n <= 4 && !slices.Contains(p, "") && p[n-2] == stream && p[n-1] == num
+}
+
+// plainNumber is a brief number without leading zeros, the form statusgen compares.
+func plainNumber(num string) string { return strings.TrimLeft(num, "0") }
 
 // fenceOpen returns the fence run (``` or ~~~, three or more) a trimmed line opens with, or "".
 func fenceOpen(t string) string {
@@ -271,7 +346,7 @@ func checkRecordedRuling(o dispatchOpts, r *recordedRuling, env []string) (strin
 	bin, err := lookPath(statusgenBinary)
 	if err != nil {
 		return "", deskkit.Unverifiable(fmt.Sprintf(
-			"step %s: %s records a ruling, but %s is not on PATH, so the ruling cannot be corroborated — this "+
+			"step %s: %s records a ruling, but %s cannot be started, so the ruling cannot be corroborated — this "+
 				"refuses rather than take the ruling on the brief's word", stepDecisionGate, r.where(briefArg(o)), statusgenBinary), err)
 	}
 	res := runCmdEnv(r.repoRoot, env, bin, "--root", r.repoRoot, "--corroborate", "--ruling-record", r.record, "--ruling-brief", r.brief)

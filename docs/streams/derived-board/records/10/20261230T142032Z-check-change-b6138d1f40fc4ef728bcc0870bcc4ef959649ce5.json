@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "derived-board/10",
+  "at": "2026-12-30T14:20:32.522781Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "F5",
+    "old": "6e62a9332411f0a5320074ced147219b82190f17",
+    "new": "415fc11e4d134de66c10b9f8d06e431c058ca6fc",
+    "why": "The question asked about the faults of checks 2, 3 and 12 too. The driver decided on 26 December 2026 to withdraw those three, and their records say so, so nobody could answer it. It asks about check 4 now, whose fault it describes on the made-up board that the test uses."
+  }
+}

@@ -12,6 +12,7 @@ import (
 
 	"github.com/medici-finance/assay/tools/desk/internal/cellcache"
 	"github.com/medici-finance/assay/tools/desk/internal/cellrunner"
+	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
 func (c *Cell) cachePolicy() (*cellcache.Policy, error) {
@@ -65,7 +66,7 @@ func (c *Cell) printCachePolicy() {
 	}
 	if p != nil {
 		b, _ := json.Marshal(p)
-		fmt.Printf("[go-cache] %s (logical bytes; checked before each managed launch and dispatch)\n", b)
+		fmt.Printf("[go-cache] %s (logical bytes; checked before each managed launch and dispatch)\n", deskkit.GraphicJSON(b))
 	}
 }
 
@@ -85,7 +86,7 @@ func (c *Cell) cacheAdmission() error {
 	}
 	r, err := cellcache.Prepare(*p)
 	b, _ := json.Marshal(r)
-	fmt.Fprintf(os.Stderr, "storage-admission %s\n", b)
+	fmt.Fprintf(os.Stderr, "storage-admission %s\n", deskkit.GraphicJSON(b))
 	return err
 }
 
@@ -123,12 +124,33 @@ func (c *Cell) prepareLaunchOnce(label string, acts func(cellcache.Report) bool)
 	fresh, err := c.prepareLaunch()
 	var d *cellcache.Deferred
 	if err == nil || !errors.As(err, &d) || !acts(d.Report) {
-		return fresh, err
+		return fresh, c.namesCell(err)
 	}
 	if err := c.launchCacheClean(label, d.Report.Reason); err != nil {
-		return false, err
+		return false, c.namesCell(err)
 	}
-	return c.prepareLaunch()
+	fresh, err = c.prepareLaunch()
+	if errors.As(err, &d) {
+		d.AfterClean()
+	}
+	return fresh, c.namesCell(err)
+}
+
+// cellNamed is an error whose text has this cell's name where the cache, which
+// does not know it, wrote <cell>: a command in it can be pasted.
+type cellNamed struct {
+	err  error
+	cell string
+}
+
+func (e cellNamed) Error() string { return strings.ReplaceAll(e.err.Error(), "<cell>", e.cell) }
+func (e cellNamed) Unwrap() error { return e.err }
+
+func (c *Cell) namesCell(err error) error {
+	if err == nil || c.Name == "" {
+		return err
+	}
+	return cellNamed{err, c.Name}
 }
 
 // launchCacheClean is the one clean a launch may run: the same Check, not dry,
@@ -169,7 +191,7 @@ func (c *Cell) cadenceCacheMaintenance(ctx context.Context) error {
 		r.Policy, r.Outcome, r.Reason = *p, "could-not-check", "cache maintenance did not complete"
 	}
 	b, _ := json.Marshal(r)
-	fmt.Fprintf(os.Stderr, "cadence-cache-maintenance %s\n", b)
+	fmt.Fprintf(os.Stderr, "cadence-cache-maintenance %s\n", deskkit.GraphicJSON(b))
 	return err
 }
 
@@ -208,11 +230,15 @@ func cmdCache(cell string, args []string) {
 	} else {
 		report, err = cellcache.Check(*p, args[0] == "status")
 	}
-	if e := json.NewEncoder(os.Stdout).Encode(report); e != nil {
+	b, e := json.Marshal(report)
+	if e == nil {
+		_, e = fmt.Printf("%s\n", deskkit.GraphicJSON(b))
+	}
+	if e != nil {
 		die("cache report: %v", e)
 	}
 	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
+		fmt.Fprintln(os.Stderr, c.namesCell(err))
 		exitWith(6)
 	}
 }

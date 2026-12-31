@@ -2,7 +2,9 @@
 package tree
 
 import (
+	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/medici-finance/assay/deskcore/issueflow"
@@ -17,6 +19,7 @@ type Tree struct {
 	Rev       string    // "" = working tree, else the commit it was read at
 	Now       time.Time // the only clock
 	Repo      string    // owner/name
+	Here      bool      // the answer stays on this computer, so it may tell of any repository that is there
 	Assumed   bool      // Repo is only what this computer calls home: nothing in the checkout names it
 	Streams   []*Stream // name order; active board only
 	Archived  []*Stream
@@ -48,12 +51,19 @@ type Tree struct {
 	pageAt   func(b *Brief, commit string) (string, error)
 	wasHere  func(b *Brief, landing string) (string, error)
 	since    func(b *Brief, landing *Commit) (Since, error)
+	remade   func(merge string) (sides, own []string, err error)
+	works    *memo[*Commit, Work]
 	fieldsAt func(b *Brief, commit string) (map[string]any, error)
-	touching touching
+	touching *memo[*Commit, touching] // by the newest one
+	nextTo   *memo[string, nextTo]    // by alias
+	expect   func(*Brief, []string)
+	objects  func() (*catFile, error)
+	listed   func(hash string) (*commit, error) // an older commit, read once
 	earlier  Earlier
 	erased   func(*Brief) ([]Erased, error)
 	names    func(*Brief) []string // where its page has been
 	logged   map[fact.ID][]legacy.Outcome
+	failed   *failure
 	read     func(p string) ([]byte, error)
 }
 
@@ -73,10 +83,44 @@ type Proposal struct {
 	Unread string // why the text was not read; what it delivers is not known then
 }
 
+// failure keeps the first read of this repository that git broke off.
+type failure struct {
+	mu   sync.Mutex
+	err  error
+	cat  *catFile
+	none bool // there is no history that it could fail to read
+}
+
+func (f *failure) note(what string, err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err != nil && f.err == nil {
+		f.err = fmt.Errorf("%s: %w", what, err)
+	}
+}
+
+// Broken says that git failed in a read of this repository, also in one that somebody asked for after
+// the tree was loaded. It belongs to no file, so what the tree says of any brief may be wrong. What git
+// fails to tell of a repository next door is not in it: that one need not be there.
+func (t *Tree) Broken() error {
+	f := t.failed
+	if f == nil {
+		return nil
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.none {
+		return nil
+	} else if f.err == nil && f.cat != nil {
+		return f.cat.broken(nil)
+	}
+	return f.err
+}
+
 // Gap is something that should have been readable and was not.
 type Gap struct {
 	Path, Why string
-	Blocks    bool // the board would be wrong without it
+	Blocks    bool // the board would be wrong without it; Load says why where it would not be
 }
 
 // About is a file of a stream, or an entry that only its own register reads. Any other source is
@@ -226,6 +270,7 @@ type Alias struct {
 	Streams     []*Stream // a sibling checkout next to this one, when present
 	ByID        map[fact.ID]*Brief
 	Why         string // why Streams is empty
+	tree        *Tree
 }
 
 // Doc is a markdown file seen only as links and anchors.
@@ -271,18 +316,27 @@ type Commit struct {
 	Briefs        []fact.ID
 	Title         fact.ID // the brief that its title starts with; of a merge, the title of its pull request
 	Trailers      map[string][]string
-	Files         []string  // every path it changes; none for a merge
+	Files         []string  // every path it changes; none for a merge, see Tree.Landing and Tree.Works
+	Net           []string  // of a merge into the default branch, every path that differs from before it; nil: not read
 	Wrote         []Written // the records among them that it adds or changes
 	Gone          []Written // and those that it takes away
 	PR            int
 	body          string // of the board job's own commits only
-	pull          string // the title of the pull request, where the subject is the merge button's
-	Code          bool   // itself changes a path outside docs/, changelog/ and STATUS.md; a merge does not
+	Pull          string // the title of the pull request, where the subject is the merge button's
+	reverts       []reverted
+	Code          bool // itself changes a path outside docs/, changelog/ and STATUS.md; a merge does not
 }
 
 // OlderPRs in Missing says that the list of merged pull requests stops before the oldest. What it
 // has can be used; that it lacks one proves nothing.
 const OlderPRs = "older-prs"
+
+// These in Missing speak of Made: why it is not known at all, and why finished pull requests that did
+// not change lately are not in it.
+const (
+	BranchPRs      = "branch-prs"
+	OlderBranchPRs = "older-branch-prs"
+)
 
 // NotAsked in Missing says that this call had no use for the area.
 const NotAsked = "it was not asked for"
@@ -297,7 +351,9 @@ const (
 type Forge struct {
 	PRs      map[int]*PR
 	Issues   map[int]*Issue
-	Branches List[string] // open heads, for claims
+	Branches List[string]   // open heads, for claims
+	Tips     List[Tip]      `json:",omitzero"` // where those stand; a desk tool from before it does not say
+	Made     List[BranchPR] // the pull requests made from the branches that hold a brief
 
 	Commits map[string]*Signed // by full hash
 
@@ -306,12 +362,42 @@ type Forge struct {
 	Missing         map[string]string // area → why it could not be read
 	Down            []string          `json:",omitempty"` // the kinds of read that gave no answer at all
 	Used            string            `json:"-"`          // what the reads cost
+
+	// Elsewhere is what was read of other repositories, by owner/name in lower case: only the state and
+	// the labels of the issues that hold work back here. The token of a job reads none of it.
+	Elsewhere map[string]*Forge `json:",omitempty"`
 }
+
+// BranchPR is what a pull request says about the branch it was made from.
+type BranchPR struct {
+	Number         int
+	Branch, Commit string // the commit it ended at, or its open head
+	Merge          string `json:",omitempty"` // the commit that its merge made, where the forge says so
+	State          string // OPEN, MERGED or CLOSED
+	From           string // whose branch it is: "same" for one of this repository, "fork", or "" when that is not known
+	Into           string // the branch it is for, or "" when that was not read
+	Author         fact.Actor
+}
+
+// OnMain: what was merged into this branch is on the main one. A merge into any other says nothing of main,
+// where all that is judged here stands.
+func OnMain(into string) fact.Result {
+	switch into {
+	case "":
+		return fact.Unknown
+	case "main":
+		return fact.Pass
+	}
+	return fact.Fail
+}
+
+// Tip is the commit a branch stands at.
+type Tip struct{ Branch, SHA string }
 
 type PR struct {
 	Number                    int
 	Title, Body, State, Merge string
-	Head                      string
+	Head, Into                string // the branch it was made from, and the one that it is for
 	Author                    fact.Actor
 	Labels                    []string
 	MergedAt                  time.Time
@@ -371,6 +457,9 @@ type StateEvent struct {
 	Reason, Via string // why and through what it was closed, in the forge's words; "" = not said
 }
 
+// IsAChange is in Missing for an issue read whose number is a pull request's, in the words of the read verb.
+const IsAChange = "is a change, not an issue"
+
 // AsksAPerson is the label of an issue that only a person can settle.
 const AsksAPerson = "needs-decision"
 
@@ -394,6 +483,8 @@ type Comment struct {
 	Edited bool
 	// EditedAt is the last edit; zero when there was none, or when the forge did not say when.
 	EditedAt time.Time
+	// Internal: the forge shows it to members of the project only. GitLab has such comments.
+	Internal bool `json:",omitempty"`
 }
 
 // Config is who is trusted with what.

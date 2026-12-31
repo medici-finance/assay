@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"io"
 	"strings"
 )
 
@@ -30,16 +31,21 @@ type lineHistory struct {
 	now         map[string]string
 }
 
-func (g *Git) lineOwners(ctx context.Context, root, rev string) (*lineHistory, error) {
-	cmd := GitCmd(ctx, root, "log", "-p", "-U0", "-M", "--relative", "--no-color", "--no-ext-diff", "--no-textconv", "--format=%x01%H",
+func (t *Tree) lineOwners(ctx context.Context, rev string) (*lineHistory, error) {
+	var h *lineHistory
+	err := gitRead(ctx, t.Root, nil, func(p io.Reader) (err error) {
+		h, err = t.Git.lines(p)
+		return err
+	}, "log", "-p", "-U0", "-M", "--relative", "--no-color", "--no-ext-diff", "--no-textconv", "--format=%x01%H",
 		cmp.Or(rev, "HEAD"), "--", streamsDir+"/*/brief-*.md", streamsDir+"/*/README.md", archiveDir+"/*/brief-*.md", archiveDir+"/*/README.md", outcomeLog)
-	p, err := cmd.StdoutPipe()
 	if err != nil {
+		t.failed.note("who wrote each line", err)
 		return nil, err
 	}
-	if err := cmd.Start(); err != nil {
-		return nil, err
-	}
+	return h, nil
+}
+
+func (g *Git) lines(p io.Reader) (*lineHistory, error) {
 	own, gone := map[string]map[string][]*Commit{}, map[string]map[string][]*Commit{}
 	now := map[string]string{} // older name → what the file is called today
 	name := func(b []byte) string {
@@ -90,10 +96,7 @@ func (g *Git) lineOwners(ctx context.Context, root, rev string) (*lineHistory, e
 			cur = nil
 		}
 	}
-	if err := cmp.Or(sc.Err(), cmd.Wait()); err != nil {
-		return nil, err
-	}
-	return &lineHistory{own, gone, now}, nil
+	return &lineHistory{own, gone, now}, sc.Err()
 }
 
 // hunkSize reads one line count of "@@ -a,b +c,d @@", the one behind side.

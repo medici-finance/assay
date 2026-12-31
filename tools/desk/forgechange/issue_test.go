@@ -360,6 +360,9 @@ func TestChangeCommentsDropInternal(t *testing.T) {
 		`{"id":6,"body":"members only","internal":true,"author":{"id":3,"username":"a"}}]`
 	c, err := New(Config{Forge: "gitlab", ProjectURL: "https://gitlab.example/org/repo", Repository: "org/repo", Token: "fixture",
 		HTTPClient: &http.Client{Transport: transportFunc(func(req *http.Request) (*http.Response, error) {
+			if req.URL.Path == "/api/v4/users/3" { // what kind of account it is
+				return jsonResponse(req, 200, `{"id":3,"username":"a","bot":false}`), nil
+			}
 			if req.Method != http.MethodGet || req.URL.EscapedPath() != "/api/v4/projects/org%2Frepo/merge_requests/7/notes" {
 				t.Fatalf("unexpected request: %s %s", req.Method, req.URL)
 			}

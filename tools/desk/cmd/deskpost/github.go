@@ -1258,15 +1258,12 @@ func (c *ghClient) markReadyForReview(nodeID string) error {
 	return nil
 }
 
-// mergeRequirements sends deskkit.MergeRequirementsRequest, the same GraphQL read the typed
-// GitHub backend sends, so the two cannot diverge. Its one caller is `ready`'s post-flip
+// mergeRequirements is deskkit.ReadMergeRequirements, the same GraphQL read the typed GitHub
+// backend makes, so the two cannot diverge. Its one caller is `ready`'s post-flip
 // backstop, on a BLOCKED read (#6508).
 func (c *ghClient) mergeRequirements(pr int) (*deskkit.MergeRequirements, error) {
-	var raw json.RawMessage
-	if err := c.doJSON(http.MethodPost, "/graphql", deskkit.MergeRequirementsRequest(c.owner, c.repo, pr), &raw); err != nil {
-		return nil, err
-	}
-	return deskkit.DecodeMergeRequirements(raw)
+	return deskkit.ReadMergeRequirements(func(body, out any) error { return c.doJSON(http.MethodPost, "/graphql", body, out) },
+		c.owner, c.repo, pr)
 }
 
 // convertToDraft returns a ready PR to draft via the GraphQL mutation. Its ONE caller is

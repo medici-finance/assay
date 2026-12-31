@@ -58,7 +58,7 @@ func (c *Cell) scrubbedHerdrAttach(socket, session string) error {
 			err = e
 		} else {
 			sh := paneShellFor(runtime.GOOS, "herdr")
-			command := sh.invoke(sh.quote(tmux)) + " -S " + sh.quote(socket) + " attach -t " + sh.quote(session)
+			command := sh.invoke(sh.quote(tmux)) + " -S " + sh.quote(socket) + " attach -t " + sh.quote(tmuxTarget(session))
 			if sh == shellPOSIX {
 				command = "exec " + command
 			}

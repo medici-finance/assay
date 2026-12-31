@@ -54,7 +54,7 @@ case "$1 $2" in
  "workspace list") printf '{"result":{"workspaces":[{"workspace_id":"ws","tokens":{"cellctl_owner":"%s"}}]}}' "$(cat "$COMMS_CALLS.owner" 2>/dev/null)"; exit 0;;
  "tab create") for word in "$@"; do label="$word"; done; case "$label" in *-comms-*) printf '%s' "$label" > "$COMMS_CALLS.label";; *) echo '{"result":{"tab":{"tab_id":"other-tab"},"root_pane":{"pane_id":"other-pane"}}}'; exit 0;; esac; echo '{"result":{"tab":{"tab_id":"owned-tab"},"root_pane":{"pane_id":"pane"}}}'; exit 0;;
  "tab list") printf '{"result":{"tabs":[{"tab_id":"owned-tab","label":"%s"}]}}\n' "$(cat "$COMMS_CALLS.label")"; exit 0;;
- "list-windows -a") printf '@42\t%s\n' "$(cat "$COMMS_CALLS.label")"; exit 0;;
+ "list-windows -a") printf '@42:90:example-cell:%s\n' "$(cat "$COMMS_CALLS.label")"; exit 0;;
  "terminal show") printf '{"ok":true,"result":{"terminal":{"handle":"term-owned","title":"%s"}},"_meta":{"runtimeId":"runtime"}}\n' "$(cat "$COMMS_CALLS.label")"; exit 0;;
  "terminal --help") echo "create close"; exit 0;;
  "terminal close") if test "$3" = --help; then echo '--terminal --worktree --all'; fi; exit 0;;

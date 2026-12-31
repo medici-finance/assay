@@ -156,14 +156,20 @@ func TestALandingNextDoor(t *testing.T) {
 		"with a file":            {Commit{Files: []string{"docs/guide.md"}}, nil, true},
 		"with words on briefs":   {Commit{Files: []string{"docs/streams/a/brief-01.md"}}, nil, false},
 	} {
-		if x := tr.landing(&Git{Commits: []*Commit{&c.m}}, Cite{"o/far", 4}); !slices.Equal(x.Briefs, c.want) || x.Work != c.work || len(x.Authors) != 1 {
+		if x := tr.landing(&Git{Commits: []*Commit{&c.m}}, Cite{"o/far", 4}, false); !slices.Equal(x.Briefs, c.want) || x.Work != c.work || len(x.Authors) != 1 {
 			t.Errorf("%s: %+v", name, x)
 		}
 	}
-	// Who pressed the button of a merge wrote none of it.
-	x := tr.landing(&Git{Commits: []*Commit{{Hash: "m", Author: fact.Actor{UID: 1}}, {Hash: "c", Author: fact.Actor{UID: 2}}}}, Cite{})
-	if len(x.Authors) != 1 || x.Authors[0].UID != 2 {
-		t.Errorf("%+v", x.Authors)
+	// Who pressed the button of a merge wrote none of it, unless the merge holds something of its own.
+	for wrote, want := range map[bool][]int64{false: {2}, true: {2, 1}} {
+		x := tr.landing(&Git{Commits: []*Commit{{Hash: "m", Author: fact.Actor{UID: 1}, Parents: []string{"a", "c"}, Net: []string{"docs/a.md", "main.go"}}, {Hash: "c", Author: fact.Actor{UID: 2}, Files: []string{"docs/a.md"}}}}, Cite{}, wrote)
+		var by []int64
+		for _, a := range x.Authors {
+			by = append(by, a.UID)
+		}
+		if !slices.Equal(by, want) || !x.Work || !slices.Contains(x.Files, "main.go") {
+			t.Errorf("%+v", x)
+		}
 	}
 }
 
@@ -181,6 +187,23 @@ func TestWhoTouchedTheScripts(t *testing.T) {
 	}
 	if got := tr.ScriptEdits(run("x"), &Brief{}); got != nil {
 		t.Errorf("the check is new: %v", got)
+	}
+
+	// A merge that wrote a script did so as well.
+	merge := &Commit{Hash: "merge", Parents: []string{"other", "old"}, Files: []string{"b.md"}}
+	tr.Git.Commits = []*Commit{merge, other, old}
+	tr.Git.ByHash = map[string]*Commit{"other": other, "old": old}
+	for _, own := range [][]string{nil, {"b.md"}, old.Files} {
+		tr.works = nil
+		tr.RemadeBy(func(string) (sides, files []string, err error) {
+			if own == nil {
+				return merge.Parents, nil, nil
+			}
+			return nil, own, errWrote
+		})
+		if got := tr.ScriptEdits(run("x"), run("y")); (len(got) == 1 && got[0].Hash == "merge") != slices.Equal(own, old.Files) || len(got) > 1 {
+			t.Errorf("a merge that wrote %q: %v", own, got)
+		}
 	}
 }
 
