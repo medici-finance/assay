@@ -117,7 +117,10 @@ A stream without that directory works as the role skills describe.
    land together with `deskevidence batch`.
 4. A record that is refused is not edited. Repair the cause and run the checks again.
 5. Fetch and merge the branch on which the record has landed, because statusgen asks the forge who
-   made that commit. Then `deskevidence flip`, which asks the forge with or without `--acceptance-forge`, moves a brief to `verified` when statusgen agrees that
+   made that commit. GitLab does not know that, so there `deskevidence flip --dry-run` answers with a line
+   `approve <brief> run <digest>`. If this desk's own account ran the checks, it posts that line alone on the merge
+   request that delivered the work, merged as it is: `deskfile attach --kind mr --to <N> --body-file <file>`.
+   Then `deskevidence flip`, which asks the forge with or without `--acceptance-forge`, moves a brief to `verified` when statusgen agrees that
    it may. When the forge cannot be read, the answer is "could not check". A guarded
    brief, which a person signs off or which carries a risk, needs a run admitted with
    `--tier strong`. That is the second run the role skill describes; the first, cheaper one is

@@ -120,6 +120,13 @@ func dropInheritedCellMarker() {
 	}
 }
 
+// dropInheritedGitLabToken removes GITLAB_TOKEN from cellctl's own environment, before anything
+// is launched. It is the owner's token that `deskgitlab create` asks for. In the usual
+// setup the same shell then starts the desks, and a role window inherits that shell, so every
+// agent would hold a credential that can push to main, merge, and approve as any account. No
+// role needs it: each acts with the token file in its own store. cellctl does not read it either.
+func dropInheritedGitLabToken() { _ = os.Unsetenv("GITLAB_TOKEN") }
+
 // reconcilePreflight runs the preflight for a launch and dies on refusal. verb names the
 // refusal ("up" or "desk"); refusal is the line the launch has always died with.
 func (c *Cell) reconcilePreflight(verb string, roles []string, comms *deskCommsConfig, dryRun bool, refusal string) {

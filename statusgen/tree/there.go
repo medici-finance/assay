@@ -21,6 +21,7 @@ import (
 type Landing struct {
 	Cite
 	Hash, Subject string
+	Pull          string // see Commit
 	At            time.Time
 	Authors       []fact.Actor
 	Briefs        []fact.ID // briefs of this repository that it names itself
@@ -249,7 +250,7 @@ func mainOf(ctx context.Context, dir string) string {
 // holds something of its own, or may do so. They come last then: whoever worked on the branch did in any case.
 func (t *Tree) landing(g *Git, c Cite, wrote bool) Landing {
 	m := g.Commits[0]
-	x := Landing{Cite: c, Hash: m.Hash, Subject: m.Subject, At: m.At}
+	x := Landing{Cite: c, Hash: m.Hash, Subject: m.Subject, Pull: m.Pull, At: m.At}
 	did := Together(m, g.Commits, true)
 	x.Files, _ = did.Files()
 	x.Work = did.IsWork()
@@ -342,7 +343,7 @@ func (t *Tree) readNextDoor(ctx context.Context) (found map[fact.ID][]Landing, u
 		}
 		var claims []claim
 		for _, c := range n.log.Commits {
-			x := claim{Landing: Landing{Cite: Cite{repo, c.PR}, Hash: c.Hash, Subject: c.Subject, At: c.At}}
+			x := claim{Landing: Landing{Cite: Cite{repo, c.PR}, Hash: c.Hash, Subject: c.Subject, Pull: c.Pull, At: c.At}}
 			for _, id := range t.saysOf(c, theirs) {
 				if b := want[id]; b != nil && !t.settledThere(b, x.Landing) {
 					x.ids = append(x.ids, id)
@@ -413,7 +414,7 @@ func pagesOf(ctx context.Context, dir, rev string) (map[string]bool, error) {
 // branch or its trailer. In a sentence of the message one may stand for any reason. One without a
 // repository is theirs if they have such a page.
 func (t *Tree) saysOf(c *Commit, theirs map[string]bool) (out []fact.ID) {
-	words := strings.FieldsFunc(c.Subject+" "+c.pull, func(r rune) bool {
+	words := strings.FieldsFunc(c.Subject+" "+c.Pull, func(r rune) bool {
 		return !strings.ContainsRune("/:-_.@", r) && !unicode.IsLetter(r) && !unicode.IsDigit(r)
 	})
 	for _, v := range c.Trailers["brief"] {

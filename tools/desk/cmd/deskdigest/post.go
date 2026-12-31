@@ -84,6 +84,19 @@ func postDigest(ac *auditCtx, d *digest, repo, body string, stderr io.Writer) (i
 		return 0, false, err
 	}
 
+	// The common outbound check: `gh` is not the checking Forge, so nothing else runs it. An
+	// edit sends no title, and names the issue whose own number the body may cite.
+	write := deskkit.OutboundWrite{Repo: repo, Kind: deskkit.OutboundKindIssue,
+		Fields: []deskkit.OutboundField{{Name: "body", Text: body}}}
+	if prev == nil {
+		write.Fields = append(write.Fields, deskkit.OutboundField{Name: "title", Text: title})
+	} else {
+		write.NumberHint = prev.Number
+	}
+	if oerr := outboundCheck(write); oerr != nil {
+		return 0, false, oerr
+	}
+
 	bodyPath, cleanup, terr := writeTempBody(body)
 	if terr != nil {
 		return 0, false, deskkit.Unverifiable("cannot stage the digest body", terr)
