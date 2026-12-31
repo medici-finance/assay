@@ -186,7 +186,7 @@ checks:
     run: go -C tools/desk test ./cmd/deskinstall/ -run 'TestStage|TestPinnedUpgrade' -count=1 -v
     expect:
       - {kind: stdout, op: contains, value: '--- PASS'}
-    text: a fetched release is checked by hash and signature again wherever its files are used, also files that were brought by hand; root keeps what it replaces and refuses a program that others can change
+    text: a fetched release is checked by hash and signature again wherever its files are used, also files that were brought by hand; root keeps what it replaces and refuses a program that others can change; root reads the pins at the commit it was given by its hash, asks no origin, and goes through where the origin wants a login
   - id: U8
     class: host
     run: go -C statusgen test ./convert/ -run 'TestAnUpgradeInOneRequest' -count=1 -v
