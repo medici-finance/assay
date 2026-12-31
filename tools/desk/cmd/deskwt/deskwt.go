@@ -294,9 +294,11 @@ func removeWorktreeDir(guard *pathGuard, dir, rt string) error {
 // worktrees), so `prune`, which removes many paths in one sweep, deletes inside its loop
 // and deregisters ONCE afterwards. `remove` removes exactly one operator-named path and
 // keeps both halves back to back, via removeWorktreeDir, exactly as it always has.
+//
+// It finishes, or it leaves the tree whole (removetree.go).
 func removeWorktreeTree(rt string) error {
-	if rerr := os.RemoveAll(rt); rerr != nil {
-		return deskkit.Unverifiable("failed to remove the worktree directory "+rt, rerr)
+	if rerr := deleteWorktreeTree(rt); rerr != nil {
+		return deskkit.Unverifiable("cannot remove the worktree directory "+rt+" (left whole)", rerr)
 	}
 	return nil
 }

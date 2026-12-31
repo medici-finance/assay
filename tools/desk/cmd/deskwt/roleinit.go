@@ -674,9 +674,14 @@ func runRoleClean(f roleFlags) (err error) {
 	// UNLOCK before removing: removeWorktreeDir does os.RemoveAll + `git worktree prune`, and
 	// prune SKIPS a locked admin entry, which would leave the worktree still registered after
 	// the directory is gone. Tolerate "not locked" (idempotent).
-	_ = worktreeUnlock(dir, p.target)
+	unlockErr := worktreeUnlock(dir, p.target)
 
 	if rmErr := removeWorktreeDir(guard, dir, rt); rmErr != nil {
+		if _, err := os.Lstat(rt); err == nil && unlockErr == nil { // left whole: lock it again
+			if err := ensureLock(dir, rt, p.session, p.cfg); err != nil {
+				return deskkit.Unverifiable("could not restore the lock of "+rt+" after: "+rmErr.Error(), err)
+			}
+		}
 		return rmErr
 	}
 	ac.detail = "cleaned role worktree " + p.target

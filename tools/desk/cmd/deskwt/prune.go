@@ -970,6 +970,8 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 		}
 	}
 
+	res.warns = append(res.warns, leftoverRemovals(guard, time.Now())...)
+
 	// The sweep's clock, read once: the fresh-worktree safety window's age test and the
 	// activity gate's.
 	sweepNow := time.Now()
@@ -1109,6 +1111,13 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 				// --dry-run stops here exactly as the ordinary arm does: count the
 				// would-be reap, record the plan row, delete nothing and unlock nothing.
 				if opts.dryRun {
+					if err := removalBlocked(rt); err != nil {
+						v.reap = false
+						v.reason += "; reap failed: " + errText(err)
+						res.plan = append(res.plan, v)
+						res.skips = append(res.skips, skipEntry{rt, "dead-session reap failed: " + errText(err)})
+						continue
+					}
 					res.reaped++
 					res.plan = append(res.plan, v)
 					removedPaths = append(removedPaths, rt)
@@ -1118,7 +1127,7 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 					res.skips = append(res.skips, skipEntry{rt, "review handoff arrived during sweep"})
 					continue
 				}
-				branch, rerr := reapWorktree(sc, dir, rt, isLocked)
+				branch, rerr := reapWorktree(sc, dir, rt, reason, isLocked)
 				if rerr != nil {
 					v.reap = false
 					v.reason += "; reap failed: " + errText(rerr)
@@ -1283,6 +1292,10 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 		// into origin/main.
 		// --dry-run stops here: count it as a would-remove, delete nothing.
 		if opts.dryRun {
+			if err := removalBlocked(rt); err != nil {
+				res.skips = append(res.skips, skipEntry{rt, "removal failed: " + err.Error()})
+				continue
+			}
 			res.removed++
 			removedPaths = append(removedPaths, rt)
 			continue
@@ -1420,8 +1433,9 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 // nothing reads the tree again, and holding a repo handle on a deleted path is a footgun.
 //
 // The loose-file check is asked once more after that and before the unlock, so a tree that
-// gained a file since it was judged is kept with its lock.
-func reapWorktree(sc *sweepCtx, dir, rt string, isLocked bool) (string, error) {
+// gained a file since it was judged is kept with its lock. A removal that fails leaves the
+// tree whole, so its lock comes back with it.
+func reapWorktree(sc *sweepCtx, dir, rt, lockReason string, isLocked bool) (string, error) {
 	// A branch that cannot be resolved is not a reason to abandon the reap — the worktree
 	// itself is what wedges the queue. The unresolvable branch is reported as a warning by
 	// the caller only if a DELETE fails; an unreadable one simply yields "" and is left.
@@ -1443,6 +1457,11 @@ func reapWorktree(sc *sweepCtx, dir, rt string, isLocked bool) (string, error) {
 
 	delete(sc.repos, rt)
 	if rmErr := removeWorktreeTree(rt); rmErr != nil {
+		if isLocked {
+			if err := worktreeLockFn(dir, lockReason, rt); err != nil {
+				return "", deskkit.Unverifiable("could not restore the lock of "+rt+" after: "+rmErr.Error(), err)
+			}
+		}
 		return "", rmErr
 	}
 	return branch, nil
