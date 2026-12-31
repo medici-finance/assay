@@ -700,6 +700,27 @@ func TestUpgradeRequestClosed(t *testing.T) {
 	}
 }
 
+// Two commits are the same only when neither has a file, a content or a mode that the other lacks.
+func TestUpgradeComparesCommits(t *testing.T) {
+	w := newUpgradeWorld(t, "gitlab")
+	w.write("app/a", "one\n")
+	w.commit("a")
+	for what, change := range map[string]func(){
+		"added":   func() { w.write("app/b", "two\n") },
+		"changed": func() { w.write("app/a", "two\n") },
+		"removed": func() { _ = os.Remove(w.app + "/a") },
+		"mode":    func() { _ = os.Chmod(w.app+"/a", 0o644) },
+	} {
+		w.sh(w.app, "git", "reset", "-q", "--hard", "origin/main")
+		change()
+		w.sh(w.app, "git", "add", "-A")
+		w.sh(w.app, "git", "commit", "-q", "-m", what)
+		if same(w.app, "origin/main", "HEAD") || same(w.app, "HEAD", "origin/main") || !same(w.app, "HEAD", "HEAD") {
+			t.Errorf("%s: the two commits are taken for the same", what)
+		}
+	}
+}
+
 // The history of a checkout that was cut short is fetched, because the conversion of the briefs reads it.
 func TestUpgradeCompletesTheHistory(t *testing.T) {
 	w := newUpgradeWorld(t, "gitlab")
