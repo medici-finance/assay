@@ -3352,8 +3352,11 @@ inventory and lists every observable change.
      cache directory, so a sweep diffs only commits no earlier sweep saw, however many
      branches there are. A kept patch-id can hold a branch but never deletes one: before a
      branch goes on a kept answer, its commits and the mainline commits they match are
-     diffed again. What is kept is dropped when the diff settings or any gitattributes in
-     force change, and in any case after a week.
+     diffed again. What is kept is dropped when git's settings, its colours for a pager, any
+     gitattributes in force or `.gitmodules` change, and in any case after a week. Settings
+     that no diff depends on (`branch.`, `remote.`, `url.`, `http.`, `credential.`, `user.`,
+     `author.`, `committer.`, `assay.`) do not count. Nothing is kept with `diff.submodule`
+     set to other than `short`.
      Never collected: `main`/`master`, any branch checked out in any registered worktree,
      any branch with a merge commit ahead of the mainline (a patch-id proof cannot see
      merge-introduced content), any branch with unique patches, and any branch whose proof

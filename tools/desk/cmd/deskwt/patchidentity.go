@@ -10,8 +10,6 @@ import (
 	"strings"
 	"syscall"
 	"time"
-
-	"github.com/medici-finance/assay/gitcore"
 )
 
 // patchidentity.go — what a kept patch-id depends on besides its commit.
@@ -20,11 +18,17 @@ import (
 // checkout: `-diff` turns a file's change into one line, a textconv driver rewrites it. An answer
 // kept under other settings would hold a branch that the same sweep, asked afresh, collects.
 
-// patchConfigKeys are the settings that can change the text of a diff, and so a patch-id.
-var patchConfigKeys = []string{"diff.", "log.", "core.", "attr."}
+// otherConfigKeys are the settings that cannot change the text of a diff: they change from day to
+// day, and some hold a secret. Every other setting counts, whether or not it is known to matter,
+// because the ones that do are spread over many sections (color., submodule., i18n., ...).
+var otherConfigKeys = []string{"branch.", "remote.", "url.", "http.", "credential.", "user.", "author.", "committer.", "assay."}
 
 // patchEnv are the variables that can.
-var patchEnv = []string{"GIT_ATTR_SOURCE", "GIT_ATTR_NOSYSTEM", "GIT_DIFF_OPTS", "GIT_NO_REPLACE_OBJECTS", "GIT_REPLACE_REF_BASE", "GIT_GRAFT_FILE", "GIT_SHALLOW_FILE"}
+var patchEnv = []string{
+	"GIT_ATTR_SOURCE", "GIT_ATTR_NOSYSTEM", "GIT_ATTR_SYSTEM", "GIT_ATTR_GLOBAL", "GIT_DIFF_OPTS",
+	"GIT_NO_REPLACE_OBJECTS", "GIT_REPLACE_REF_BASE", "GIT_GRAFT_FILE", "GIT_SHALLOW_FILE",
+	"GIT_PAGER_IN_USE", // git then colours the diff although it goes to a pipe
+}
 
 // sweepNow is the clock behind the store's week.
 var sweepNow = time.Now
@@ -55,9 +59,15 @@ func patchIdentity(commonDir, dir string) ([]string, error) {
 	for _, name := range patchEnv {
 		id = append(id, name+"="+os.Getenv(name))
 	}
-	for _, kv := range strings.Split(config, "\x00") {
-		if slices.ContainsFunc(patchConfigKeys, func(p string) bool { return strings.HasPrefix(kv, p) }) {
+	if os.Getenv("GIT_PAGER_IN_USE") != "" {
+		id = append(id, "TERM="+os.Getenv("TERM")) // no colour on a dumb terminal
+	}
+	for kv := range strings.SplitSeq(config, "\x00") {
+		if !slices.ContainsFunc(otherConfigKeys, func(p string) bool { return strings.HasPrefix(kv, p) }) {
 			id = append(id, kv)
+		}
+		if v, ok := strings.CutPrefix(kv, "diff.submodule\n"); ok && v != "short" {
+			return nil, errors.New("a diff shows what the submodules' own checkouts hold")
 		}
 	}
 
@@ -69,36 +79,31 @@ func patchIdentity(commonDir, dir string) ([]string, error) {
 	if global := globalAttributes(config, dir); global != "" {
 		files = append(files, global)
 	}
-	top, err := gitcore.Toplevel(dir)
+	top, err := runGit(dir, "rev-parse", "--show-toplevel")
 	if err != nil {
 		return nil, err
 	}
-	// Git reads .gitattributes in the folder of each path and in those above it, and falls back
-	// to the index where the checkout has none.
-	index, _, err := runGitStreams(top, "ls-files", "-s", "-z")
+	// Git reads .gitattributes in the folder of each path and in those above it, tracked or not,
+	// and falls back to the index where the checkout has none. Which submodule changes a diff
+	// leaves out is also in .gitmodules, read from the checkout, the index or HEAD.
+	found, _, err := runGitStreams(top, "--glob-pathspecs", "ls-files", "-s", "-o", "-z", "--", "**/.gitattributes", ".gitmodules")
 	if err != nil {
 		return nil, err
 	}
-	folders := map[string]bool{"": true}
-	for entry := range strings.SplitSeq(index, "\x00") {
-		_, name, _ := strings.Cut(entry, "\t")
-		folder, base := "", name
-		if at := strings.LastIndexByte(name, '/'); at >= 0 {
-			folder, base = name[:at], name[at+1:]
+	modules, err := runGit(top, "ls-tree", "HEAD", ".gitmodules")
+	if err != nil {
+		return nil, err
+	}
+	id = append(id, modules)
+	for entry := range strings.SplitSeq(strings.TrimSuffix(found, "\x00"), "\x00") {
+		name := entry
+		if _, tracked, ok := strings.Cut(entry, "\t"); ok {
+			id, name = append(id, entry), tracked
 		}
-		if base == ".gitattributes" {
-			id = append(id, entry)
-		}
-		for !folders[folder] {
-			folders[folder] = true
-			folder = folder[:max(strings.LastIndexByte(folder, '/'), 0)]
+		if name != "" {
+			files = append(files, filepath.Join(top, name))
 		}
 	}
-	first := len(files)
-	for folder := range folders {
-		files = append(files, filepath.Join(top, folder, ".gitattributes"))
-	}
-	slices.Sort(files[first:])
 	for _, f := range files {
 		raw, err := os.ReadFile(f)
 		switch {

@@ -227,7 +227,7 @@ func branchCommitsAhead(dir, rev string) (nonMerge []string, hasMerge bool, err 
 // branch being held. This was found by a test, not by reading git's source — do not
 // "simplify" the format away.
 func patchIDsForRange(dir, rangeSpec string) (map[string]struct{}, error) {
-	byCommit, err := patchIDPipe(dir, "", "log", "--no-merges", "-p", "--format=commit %H", rangeSpec)
+	byCommit, err := patchIDPipe(dir, "", rangeSpec)
 	if err != nil {
 		return nil, err
 	}
@@ -238,9 +238,14 @@ func patchIDsForRange(dir, rangeSpec string) (map[string]struct{}, error) {
 	return ids, nil
 }
 
-// patchIDPipe is the pipeline itself: `git <logArgs>` into `git patch-id --stable`, as commit
+// patchIDPipe is the pipeline itself: `git log <revs>` into `git patch-id --stable`, as commit
 // -> patch-id. stdin, when not empty, is git log's.
-func patchIDPipe(dir, stdin string, logArgs ...string) (map[string]string, error) {
+//
+// --full-index: the patch-id of a change to a binary file includes its blob names, which git
+// otherwise shortens to a length that grows with the repository. A kept answer would then no
+// longer match the same change diffed later.
+func patchIDPipe(dir, stdin string, revs ...string) (map[string]string, error) {
+	logArgs := append([]string{"log", "--no-merges", "-p", "--full-index", "--format=commit %H"}, revs...)
 	logCmd := execCommand("git", logArgs...)
 	logCmd.Dir = dir
 	if stdin != "" {

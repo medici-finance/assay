@@ -62,16 +62,58 @@
       "new": "\t\t\t_ = kv\n"
     },
     {
-      "name": "only the root's attributes are looked at",
+      "name": "a pager's colours are not part of the store's identity",
       "file": "cmd/deskwt/patchidentity.go",
-      "old": "\t\tfor !folders[folder] {",
-      "new": "\t\tfor false && !folders[folder] {"
+      "old": "\t\"GIT_PAGER_IN_USE\", // git then colours the diff although it goes to a pipe\n",
+      "new": ""
+    },
+    {
+      "name": "only the settings known to shape a diff count",
+      "file": "cmd/deskwt/patchidentity.go",
+      "old": "\"assay.\"}",
+      "new": "\"assay.\", \"color.\", \"submodule.\", \"i18n.\"}"
+    },
+    {
+      "name": "an answer is kept although submodules' own checkouts shape it",
+      "file": "cmd/deskwt/patchidentity.go",
+      "old": "ok && v != \"short\" {",
+      "new": "false && ok && v != \"short\" {"
+    },
+    {
+      "name": "a kept answer rests on shortened blob names",
+      "file": "cmd/deskwt/branchgc.go",
+      "old": "\"-p\", \"--full-index\", ",
+      "new": "\"-p\", "
+    },
+    {
+      "name": "attributes of a folder that is not tracked are passed over",
+      "file": "cmd/deskwt/patchidentity.go",
+      "old": "\"ls-files\", \"-s\", \"-o\", \"-z\"",
+      "new": "\"ls-files\", \"-s\", \"-z\""
     },
     {
       "name": "attributes that only the index holds are passed over",
       "file": "cmd/deskwt/patchidentity.go",
-      "old": "\t\tif base == \".gitattributes\" {",
-      "new": "\t\tif false && base == \".gitattributes\" {"
+      "old": "id, name = append(id, entry), tracked",
+      "new": "name = tracked"
+    },
+    {
+      "name": ".gitmodules is passed over",
+      "file": "cmd/deskwt/patchidentity.go",
+      "old": "\"**/.gitattributes\", \".gitmodules\")",
+      "new": "\"**/.gitattributes\")"
+    },
+    {
+      "name": "the committed .gitmodules is passed over",
+      "file": "cmd/deskwt/patchidentity.go",
+      "old": "\tid = append(id, modules)\n",
+      "new": "\t_ = modules\n"
+    },
+    {
+      "name": "only the root's attributes are looked at",
+      "file": "cmd/deskwt/patchidentity.go",
+      "old": "\"**/.gitattributes\", \".gitmodules\"",
+      "new": "\".gitattributes\", \".gitmodules\""
     }
   ]
 }

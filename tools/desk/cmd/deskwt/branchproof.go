@@ -129,8 +129,7 @@ func (st *patchStore) fill(dir string, commits []string) error {
 // patchIDsOf diffs exactly the listed commits and returns the patch-id of each that has one.
 // Merges are left out, as in every patch-id read of this pass.
 func patchIDsOf(dir string, commits []string) (map[string]string, error) {
-	return patchIDPipe(dir, strings.Join(commits, "\n")+"\n",
-		"log", "--no-merges", "-p", "--format=commit %H", "--no-walk=unsorted", "--stdin")
+	return patchIDPipe(dir, strings.Join(commits, "\n")+"\n", "--no-walk=unsorted", "--stdin")
 }
 
 // branchGraph holds the commits ahead of the mainline on any candidate, with their parents.

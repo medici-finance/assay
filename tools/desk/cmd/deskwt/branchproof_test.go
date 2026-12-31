@@ -324,6 +324,16 @@ func TestBranchGCStoreIdentity(t *testing.T) {
 	nested := filepath.Join(work, "a", "b", ".gitattributes")
 	step("nothing", func() {})
 	step("a diff setting", func() { mustGit(t, work, "config", "diff.algorithm", "histogram") })
+	step("a colour setting", func() { mustGit(t, work, "config", "color.ui", "always") })
+	step("a submodule's setting", func() { mustGit(t, work, "config", "submodule.x.ignore", "all") })
+	step("a setting nobody has listed", func() { mustGit(t, work, "config", "i18n.logOutputEncoding", "UTF-16") })
+	step("a pager", func() { t.Setenv("GIT_PAGER_IN_USE", "1"); t.Setenv("TERM", "xterm") })
+	step("another terminal under the pager", func() { t.Setenv("TERM", "dumb") })
+	modules := filepath.Join(work, ".gitmodules")
+	step(".gitmodules, not tracked", attrs(modules, "[submodule \"x\"]\n\tpath = x\n"))
+	step("tracked .gitmodules", func() { mustGit(t, work, "add", modules) })
+	step("committed .gitmodules", func() { mustGit(t, work, "commit", "-m", "modules") })
+	step("a folder that is not tracked", attrs(filepath.Join(work, "new", ".gitattributes"), "*.txt -diff\n"))
 	step("root attributes", attrs(filepath.Join(work, ".gitattributes"), "*.txt -diff\n"))
 	step("a folder's attributes, not tracked", attrs(nested, "*.txt -diff\n"))
 	step("the attributes of a folder that holds only folders", attrs(filepath.Join(work, "a", ".gitattributes"), "*.txt text\n"))
@@ -339,6 +349,87 @@ func TestBranchGCStoreIdentity(t *testing.T) {
 		sweepNow = func() time.Time { return time.Now().AddDate(0, 0, 7) }
 		t.Cleanup(func() { sweepNow = time.Now })
 	})
+
+	// What changes from day to day and shapes no diff leaves the store where it is.
+	path := openPatchStore(sc, work).path
+	for _, key := range []string{"branch.x.remote", "remote.x.url", "user.name", "assay.runKey"} {
+		mustGit(t, work, "config", key, "y")
+	}
+	if got := openPatchStore(sc, work).path; got != path {
+		t.Error("settings that shape no diff started a new store")
+	}
+	// A diff that shows a submodule's own history depends on more than can be told here.
+	mustGit(t, work, "config", "diff.submodule", "log")
+	if got := openPatchStore(sc, work).path; got != "" {
+		t.Errorf("with diff.submodule=log the store is at %q, want none", got)
+	}
+}
+
+// TestBranchGCOddSweepLeavesNothingBehind: a sweep whose diffs are coloured proves nothing. The
+// next plain sweep collects what one that kept nothing collects.
+func TestBranchGCOddSweepLeavesNothingBehind(t *testing.T) {
+	for name, odd := range map[string]func(t *testing.T, work string) (undo func()){
+		"color.ui": func(t *testing.T, work string) func() {
+			mustGit(t, work, "config", "color.ui", "always")
+			return func() { mustGit(t, work, "config", "--unset", "color.ui") }
+		},
+		"color.diff": func(t *testing.T, work string) func() {
+			mustGit(t, work, "config", "color.diff", "always")
+			return func() { mustGit(t, work, "config", "--unset", "color.diff") }
+		},
+		"pager": func(t *testing.T, _ string) func() {
+			t.Setenv("TERM", "xterm")
+			t.Setenv("GIT_PAGER_IN_USE", "1")
+			return func() { _ = os.Unsetenv("GIT_PAGER_IN_USE") }
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			work, _ := proofFixture(t, 1)
+			undo := odd(t, work)
+			if res := gcPlan(t, work, true); res.cherry != 0 {
+				t.Fatalf("a coloured diff proved %d branches, the case tests nothing", res.cherry)
+			}
+			undo()
+			if res := gcPlan(t, work, true); res.cherry != 1 || res.heldUnique != 1 {
+				t.Errorf("after the coloured sweep a plain one collects %d and holds %d, want 1 and 1", res.cherry, res.heldUnique)
+			}
+		})
+	}
+}
+
+// TestBranchGCKeptAnswerOutlivesGrowth: git shortens the blob names in a diff to a length that
+// grows with the repository, and the patch-id of a binary change includes them. A branch kept
+// before the repository grew is still recognised when its change lands after.
+func TestBranchGCKeptAnswerOutlivesGrowth(t *testing.T) {
+	work := newRepo(t)
+	withEnv(t, work)
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	mustGit(t, work, "checkout", "-q", "-b", "topic")
+	writeFile(t, filepath.Join(work, "pic"), "\x00\x01")
+	mustGit(t, work, "add", "pic")
+	mustGit(t, work, "commit", "-m", "picture")
+	mustGit(t, work, "checkout", "-q", "main")
+	if res := gcPlan(t, work, true); res.heldUnique != 1 {
+		t.Fatalf("before the change landed: %+v", res)
+	}
+	short := mustGit(t, work, "rev-parse", "--short", "topic")
+	var blobs strings.Builder
+	for i := range 70000 {
+		body := fmt.Sprintf("o%d\n", i)
+		fmt.Fprintf(&blobs, "blob\ndata %d\n%s", len(body), body)
+	}
+	grow := execCommand("git", "fast-import", "--quiet")
+	grow.Dir, grow.Stdin = work, strings.NewReader(blobs.String())
+	if out, err := grow.CombinedOutput(); err != nil {
+		t.Fatalf("git fast-import: %v\n%s", err, out)
+	}
+	if now := mustGit(t, work, "rev-parse", "--short", "topic"); len(now) == len(short) {
+		t.Fatalf("git still shortens to %d digits, the case tests nothing", len(now))
+	}
+	landOnMain(t, work, "pic", "\x00\x01")
+	if res := gcPlan(t, work, true); res.cherry != 1 {
+		t.Errorf("after it landed the branch is still held: %+v", res)
+	}
 }
 
 // TestBranchGCAttributesOfAFolderAppear: main lands a branch's change together with attributes
