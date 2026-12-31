@@ -34,8 +34,8 @@
     {
       "name": "--dry-run unlocks for real again (a report retires a live session's lock)",
       "file": "cmd/deskwt/lockreclaim.go",
-      "old": "\t\treturn candidates, warns, nil\n\t}\n\tcandidates = slices",
-      "new": "\t}\n\tcandidates = slices"
+      "old": "\t\tif dryRun {\n\t\t\tcandidates = append(candidates, reclaimEntry{path: rt, reason: reason, why: v.why + \" [dry-run: not unlocked]\"})\n\t\t\tcontinue\n\t\t}",
+      "new": "\t\tif false {\n\t\t\tcandidates = append(candidates, reclaimEntry{path: rt, reason: reason, why: v.why + \" [dry-run: not unlocked]\"})\n\t\t\tcontinue\n\t\t}"
     },
     {
       "name": "the singleton's TTL half is made to FAIL CLOSED — an unreadable stamp now HOLDS the sweep, which is the stale-lock class recreated",
