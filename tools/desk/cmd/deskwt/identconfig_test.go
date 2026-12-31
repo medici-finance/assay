@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -48,6 +49,28 @@ func TestGlobalWorktreeConfigTurnsNothingOn(t *testing.T) {
 	home := filepath.Join(tmpBaseDir, "tracker-noinherit")
 	if got := mustGit(t, home, "config", "--get", "user.name"); got != "" {
 		t.Errorf("the new worktree would commit as %q", got)
+	}
+}
+
+// TestWorktreeConfigIsReadAsGitReadsIt: every spelling of the setting gives git's own answer.
+func TestWorktreeConfigIsReadAsGitReadsIt(t *testing.T) {
+	work := newRepo(t)
+	withEnv(t, work)
+	config := filepath.Join(work, ".git", "config")
+	plain, err := os.ReadFile(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range []string{"", "worktreeConfig", "worktreeConfig =", "worktreeConfig = true", "worktreeConfig = Yes", "WORKTREECONFIG = on",
+		"worktreeConfig = 1", "worktreeConfig = 1k", "worktreeConfig = 0", "worktreeConfig = false", "worktreeConfig = no", "worktreeConfig = off",
+		"worktreeConfig = false\n\tworktreeConfig = true", "worktreeConfig = true\n\tworktreeConfig = false"} {
+		writeFile(t, config, string(plain)+"[extensions]\n\t"+line+"\n")
+		cmd := execCommand("git", "config", "--local", "--bool", "--get", "extensions.worktreeConfig")
+		cmd.Dir = work
+		out, _ := cmd.Output()
+		if got, want := worktreeConfigEnabled(work), strings.TrimSpace(string(out)) == "true"; got != want {
+			t.Errorf("%q: read as %v, git says %v", line, got, want)
+		}
 	}
 }
 

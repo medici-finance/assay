@@ -52,7 +52,7 @@ type patchStore struct {
 // nothing is kept.
 func openPatchStore(sc *sweepCtx, dir string) *patchStore {
 	st := &patchStore{ids: map[string]string{}, kept: map[string]bool{}}
-	id, err := patchIdentity(sc.commonDir, dir)
+	id, err := patchIdentity(sc, dir)
 	if err != nil {
 		return st
 	}

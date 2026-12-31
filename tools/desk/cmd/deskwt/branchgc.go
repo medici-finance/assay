@@ -153,7 +153,7 @@ type localBranch struct {
 // this pass carries thousands of them; per-branch resolution would be a process per ref.
 // The enumerate runs through the package's single argv seam like every other git call.
 func listLocalBranches(dir string) ([]localBranch, error) {
-	out, err := runGit(dir, "for-each-ref", "--format=%(refname)%09%(objectname)%09%(symref)", "refs/heads/")
+	out, err := forEachRef(dir, "%(refname)%09%(objectname)%09%(symref)", "refs/heads/")
 	if err != nil {
 		return nil, deskkit.Unverifiable("cannot enumerate local branches (git for-each-ref refs/heads/ failed)", err)
 	}

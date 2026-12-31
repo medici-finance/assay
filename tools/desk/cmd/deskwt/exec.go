@@ -49,6 +49,11 @@ func pushTransportGate(dir, verb string) error {
 // gitConfigZ is every setting git sees in dir, NUL-separated.
 func gitConfigZ(dir string) (string, error) { return runGit(dir, "config", "--list", "-z") }
 
+// forEachRef lists the refs under the patterns, one line each, as format spells them.
+func forEachRef(dir, format string, patterns ...string) (string, error) {
+	return runGit(dir, append([]string{"for-each-ref", "--format=" + format}, patterns...)...)
+}
+
 // runGitStreams is runGit with the STDERR text handed back on success too. Some git verbs
 // report the work they did on stderr rather than stdout — `git worktree prune --verbose` is
 // one of them — so a caller that reads only stdout sees an empty report and counts zero no

@@ -42,7 +42,8 @@ func checkoutEnv(dir string) []string {
 	if workers < 2 {
 		return nil
 	}
-	if set, err := runGit(dir, "config", "--default", "", "--get", "checkout.workers"); err != nil || set != "" {
+	config, err := gitConfigZ(dir)
+	if err != nil || strings.Contains("\x00"+config, "\x00checkout.workers\n") {
 		return nil
 	}
 	hooks, err := runGit(dir, "rev-parse", "--git-path", "hooks/post-checkout", "--git-path", "hooks/reference-transaction", "--git-path", "hooks/post-index-change")

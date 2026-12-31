@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/medici-finance/assay/gitcore"
@@ -23,19 +24,30 @@ func worktreeConfigFile(target string) string {
 }
 
 // sharedSettings reads two settings of the repository's own config, the only place git takes them
-// from: whether each worktree has a config of its own, and whether several users share the
-// repository, in which case git gives the files it writes other permissions and is left to it.
+// from (one in an operator's global config, or on a command line, turns nothing on): whether each
+// worktree has a config of its own, and whether several users share the repository, in which case
+// git gives the files it writes other permissions and is left to it.
 func sharedSettings(target string) (scoped, shared bool) {
 	out, _ := runGit(target, "config", "--local", "-z", "--get-regexp", `^(extensions\.worktreeconfig|core\.sharedrepository)$`)
 	for kv := range strings.SplitSeq(out, "\x00") {
-		switch key, value, _ := strings.Cut(kv, "\n"); key {
+		switch key, value, given := strings.Cut(kv, "\n"); key {
 		case "extensions.worktreeconfig":
-			scoped = value == "true"
+			scoped = !given || gitTrue(value)
 		case "core.sharedrepository":
 			shared = value != "umask" && value != "false" && value != "0"
 		}
 	}
 	return scoped, shared
+}
+
+// gitTrue reads a yes-or-no setting as git does; a key with no value at all is also a yes.
+func gitTrue(value string) bool {
+	switch value = strings.ToLower(value); value {
+	case "true", "yes", "on":
+		return true
+	}
+	n, err := strconv.ParseInt(strings.TrimRight(value, "kmg"), 0, 32)
+	return err == nil && n != 0
 }
 
 // createWorktreeIdent writes target's config with just this identity and reports whether it did.

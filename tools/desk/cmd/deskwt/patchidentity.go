@@ -34,7 +34,7 @@ var sweepNow = time.Now
 
 // patchIdentity lists everything that shapes a diff in the checkout at dir. An error means it
 // cannot be told in full, and then nothing may be kept.
-func patchIdentity(commonDir, dir string) ([]string, error) {
+func patchIdentity(sc *sweepCtx, dir string) ([]string, error) {
 	git, err := exec.LookPath("git")
 	if err != nil {
 		return nil, err
@@ -47,14 +47,14 @@ func patchIdentity(commonDir, dir string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	replaced, err := runGit(dir, "for-each-ref", "--format=%(refname) %(objectname)", "refs/replace/")
+	replaced, err := forEachRef(dir, "%(refname) %(objectname)", "refs/replace/")
 	if err != nil {
 		return nil, err
 	}
 	// What cannot be read off here, such as the program behind a textconv driver, costs a branch
 	// a week at most: each week starts a store of its own.
 	year, week := sweepNow().UTC().ISOWeek()
-	id := []string{commonDir, git, fmt.Sprint(program.Size()), fmt.Sprint(program.ModTime().UnixNano()), replaced, fmt.Sprint(year, week)}
+	id := []string{sc.commonDir, git, fmt.Sprint(program.Size()), fmt.Sprint(program.ModTime().UnixNano()), replaced, fmt.Sprint(year, week)}
 	for _, name := range patchEnv {
 		id = append(id, name+"="+os.Getenv(name))
 	}
@@ -72,8 +72,8 @@ func patchIdentity(commonDir, dir string) ([]string, error) {
 	}
 
 	files := []string{
-		filepath.Join(commonDir, "shallow"), filepath.Join(commonDir, "info", "grafts"), // where a commit's parents end
-		filepath.Join(commonDir, "info", "attributes"),
+		filepath.Join(sc.commonDir, "shallow"), filepath.Join(sc.commonDir, "info", "grafts"), // where a commit's parents end
+		filepath.Join(sc.commonDir, "info", "attributes"),
 		"/etc/gitattributes", filepath.Join(filepath.Dir(git), "..", "etc", "gitattributes"),
 	}
 	if global := globalAttributes(config, dir); global != "" {
@@ -86,15 +86,26 @@ func patchIdentity(commonDir, dir string) ([]string, error) {
 	// Git reads .gitattributes in the folder of each path and in those above it, tracked or not,
 	// and falls back to the index where the checkout has none. Which submodule changes a diff
 	// leaves out is also in .gitmodules, read from the checkout, the index or HEAD.
-	found, _, err := runGitStreams(top, "--glob-pathspecs", "ls-files", "-s", "-o", "-z", "--", "**/.gitattributes", ".gitmodules")
+	found, err := runGit(top, "--glob-pathspecs", "ls-files", "-s", "-o", "-z", "--", "**/.gitattributes", ".gitmodules")
 	if err != nil {
 		return nil, err
 	}
-	modules, err := runGit(top, "ls-tree", "HEAD", ".gitmodules")
+	repo, err := sc.open(dir)
+	if err != nil {
+		return nil, err
+	}
+	modules, err := repo.EntryID("HEAD", ".gitmodules")
 	if err != nil {
 		return nil, err
 	}
 	id = append(id, modules)
+	if replaced != "" { // git may read another commit or tree in HEAD's place, this read does not
+		head, err := repo.HeadID()
+		if err != nil {
+			return nil, err
+		}
+		id = append(id, head)
+	}
 	for entry := range strings.SplitSeq(strings.TrimSuffix(found, "\x00"), "\x00") {
 		name := entry
 		if _, tracked, ok := strings.Cut(entry, "\t"); ok {

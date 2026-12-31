@@ -80,6 +80,12 @@
       "new": "false && ok && v != \"short\" {"
     },
     {
+      "name": "HEAD moves unseen under a replacement",
+      "file": "cmd/deskwt/patchidentity.go",
+      "old": "\t\tid = append(id, head)\n",
+      "new": "\t\t_ = head\n"
+    },
+    {
       "name": "a kept answer rests on shortened blob names",
       "file": "cmd/deskwt/branchgc.go",
       "old": "\"-p\", \"--full-index\", ",

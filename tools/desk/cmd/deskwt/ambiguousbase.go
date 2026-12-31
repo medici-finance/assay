@@ -55,7 +55,7 @@ func refCandidates(dir, base string) ([]string, error) {
 			patterns = append(patterns, strings.Replace(f, "%s", base, 1))
 		}
 	}
-	out, err := runGit(dir, append([]string{"for-each-ref", "--format=%(refname)"}, patterns...)...)
+	out, err := forEachRef(dir, "%(refname)", patterns...)
 	if err != nil {
 		return nil, err
 	}

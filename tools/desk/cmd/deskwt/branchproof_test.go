@@ -345,6 +345,7 @@ func TestBranchGCStoreIdentity(t *testing.T) {
 	step("another attributes file", func() { writeFile(t, own, "*.c -diff\n"); mustGit(t, work, "config", "core.attributesFile", own) })
 	step("its text", attrs(own, "*.h -diff\n"))
 	step("a replaced commit", func() { mustGit(t, work, "replace", "HEAD", "HEAD~1") })
+	step("another commit under a replacement", func() { mustGit(t, work, "commit", "--allow-empty", "-m", "next") })
 	step("a week", func() {
 		sweepNow = func() time.Time { return time.Now().AddDate(0, 0, 7) }
 		t.Cleanup(func() { sweepNow = time.Now })
