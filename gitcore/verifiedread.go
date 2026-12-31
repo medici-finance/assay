@@ -204,36 +204,47 @@ func (r *Repo) FirstParentPaths(base, tip string, limit IntervalLimits) (map[str
 	if base == tip {
 		return paths, nil
 	}
+	// The commits first: an interval that is no answer, as after a force-push, compares no trees.
+	last, err := r.verifiedCommit(base)
+	if err != nil {
+		return nil, err
+	}
 	cur, err := r.verifiedCommit(tip)
 	if err != nil {
 		return nil, err
 	}
-	for range limit.Commits {
+	trees := []string{cur.tree} // of the chain, tip's first
+	for {
 		if len(cur.parents) == 0 {
 			return nil, fmt.Errorf("gitcore: the first-parent chain of %s ends before %s", tip, base)
 		}
+		if len(trees) > limit.Commits {
+			return nil, fmt.Errorf("gitcore: the first-parent chain of %s does not reach %s within %d commits", tip, base, limit.Commits)
+		}
 		id := cur.parents[0]
-		parent, err := r.verifiedCommit(id)
-		if err != nil {
+		if id == base {
+			break
+		}
+		if cur, err = r.verifiedCommit(id); err != nil {
 			return nil, err
 		}
+		trees = append(trees, cur.tree)
+	}
+	if err := r.atMostAhead(base, tip, limit.Commits); err != nil {
+		return nil, err
+	}
+	trees = append(trees, last.tree)
+	for i, tree := range trees[:len(trees)-1] {
 		own := map[string]bool{}
-		if err := r.changedPaths("", parent.tree, cur.tree, own); err != nil {
+		if err := r.changedPaths("", trees[i+1], tree, own); err != nil {
 			return nil, err
 		}
 		if len(own) > limit.Paths {
 			return nil, fmt.Errorf("gitcore: one commit between %s and %s changes more than %d paths", base, tip, limit.Paths)
 		}
 		maps.Copy(paths, own)
-		if id == base {
-			if err := r.atMostAhead(base, tip, limit.Commits); err != nil {
-				return nil, err
-			}
-			return paths, nil
-		}
-		cur = parent
 	}
-	return nil, fmt.Errorf("gitcore: the first-parent chain of %s does not reach %s within %d commits", tip, base, limit.Commits)
+	return paths, nil
 }
 
 // atMostAhead is an error when tip has more than limit commits that base, an ancestor of it, does
@@ -301,7 +312,7 @@ var ErrNotRegularFile = errors.New("gitcore: not a regular file in that commit")
 func (r *Repo) verifiedEntryAt(commit, path string) (e verifiedEntry, ok bool, err error) {
 	names := strings.Split(path, "/")
 	for _, name := range names {
-		if name == "" || name == "." || name == ".." {
+		if name == "" || name == "." || name == ".." || strings.Contains(name, "\x00") {
 			return e, false, fmt.Errorf("gitcore: %q is not a path inside a commit", path)
 		}
 	}
@@ -351,9 +362,13 @@ func (r *Repo) VerifiedKind(commit, path string) (string, error) {
 }
 
 // VerifiedFiles returns every path below a folder of a commit, in Git's order: files, symlinks and
-// submodules. A folder that is not there has none.
+// submodules. A folder that is not there has none; a submodule at dir itself is the one path, as
+// Git lists it.
 func (r *Repo) VerifiedFiles(commit, dir string) ([]string, error) {
 	e, ok, err := r.verifiedEntryAt(commit, dir)
+	if err == nil && ok && e.mode == modeCommit {
+		return []string{dir}, nil
+	}
 	if err != nil || !ok || e.mode != modeTree {
 		return nil, err
 	}

@@ -155,6 +155,36 @@ func TestFirstParentPathsRefusesWhatItCannotProve(t *testing.T) {
 	}
 }
 
+// An interval that is no answer costs commit reads only: after a force-push the forge is asked on
+// every run, and comparing the trees first would take longer than that request.
+func TestFirstParentPathsReadsNoTreeWithoutAnAnswer(t *testing.T) {
+	g, base, head := interval(t)
+	r, err := Open(g.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, ask := range map[string]struct {
+		base    string
+		commits int
+	}{
+		"a base that is not here":        {strings.Repeat("1", 40), 100},
+		"a base that is not an ancestor": {g.git("commit-tree", "-m", "other", head+"^{tree}"), 100},
+		"a base behind a merge":          {g.git("rev-parse", "main"), 100},
+		"too many commits":               {base, 6},
+	} {
+		if got, err := r.FirstParentPaths(ask.base, head, IntervalLimits{Commits: ask.commits, Paths: 100}); err == nil {
+			t.Errorf("%s: got %v, want an error", name, got)
+		}
+		if n := len(r.verifiedTrees); n != 0 {
+			t.Errorf("%s: %d trees were read", name, n)
+			r.verifiedTrees = nil
+		}
+	}
+	if _, err := r.FirstParentPaths(base, head, wide); err != nil || len(r.verifiedTrees) == 0 {
+		t.Errorf("an interval that is an answer: %v, %d trees", err, len(r.verifiedTrees))
+	}
+}
+
 // The count of an interval is git's, whatever the shape of the history. Commit times that lie make
 // it too high at worst, so an interval past the limit is never taken for one inside it.
 func TestAtMostAheadCountsAsGit(t *testing.T) {
@@ -323,7 +353,7 @@ func TestVerifiedTreeReadsMatchGit(t *testing.T) {
 				t.Errorf("%s at %.8s: kind %q (%v), want %q", path, commit, got, err, want)
 			}
 			var files []string
-			if out := g.git("ls-tree", "-r", "--name-only", commit, "--", path+"/"); out != "" && want == "tree" {
+			if out := g.git("ls-tree", "-r", "--name-only", commit, "--", path+"/"); out != "" {
 				files = strings.Split(out, "\n")
 			}
 			if got, err := r.VerifiedFiles(commit, path); err != nil || !slices.Equal(got, files) {
@@ -331,7 +361,10 @@ func TestVerifiedTreeReadsMatchGit(t *testing.T) {
 			}
 		}
 	}
-	for _, path := range []string{"", ".", "dir/", "/dir", "dir//a.txt", "../x"} {
+	if got, err := r.VerifiedFiles(head, "sub"); err != nil || len(got) != 1 {
+		t.Errorf("the submodule is not listed: %v, %v", got, err)
+	}
+	for _, path := range []string{"", ".", "dir/", "/dir", "dir//a.txt", "../x", "dir\x00"} {
 		if _, err := r.VerifiedKind(head, path); err == nil {
 			t.Errorf("%q was taken for a path", path)
 		}

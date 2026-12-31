@@ -22,13 +22,14 @@ func TestPendingTreeReadsWithoutGit(t *testing.T) {
 		t.Fatal(err)
 	}
 	gitT(t, root, "add", ".")
+	gitT(t, root, "update-index", "--add", "--cacheinfo", "160000,"+strings.Repeat("1", 40)+",docs/module")
 	gitT(t, root, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "one")
 	raw, err := pendingGit(root, "rev-parse", "HEAD")
 	if err != nil {
 		t.Fatal(err)
 	}
 	sha := strings.TrimSpace(string(raw))
-	paths := []string{"docs", "docs/", "docs/a.md", "docs/sub", "docs/sub/b.md", "docs/link", "tools/x.go", "absent", "docs/absent"}
+	paths := []string{"docs", "docs/", "docs/a.md", "docs/sub", "docs/sub/b.md", "docs/link", "docs/module", "docs/module/", "tools/x.go", "absent", "docs/absent"}
 	kinds, lists := map[string]string{}, map[string]string{}
 	for _, p := range paths {
 		out, err := pendingGit(root, "ls-tree", sha, "--", strings.TrimSuffix(p, "/"))
@@ -41,9 +42,7 @@ func TestPendingTreeReadsWithoutGit(t *testing.T) {
 		if out, err = pendingGit(root, "ls-tree", "-r", "--name-only", "-z", sha, "--", strings.TrimSuffix(p, "/")+"/"); err != nil {
 			t.Fatal(err)
 		}
-		if kinds[p] == "tree" {
-			lists[p] = string(out)
-		}
+		lists[p] = string(out)
 	}
 
 	t.Setenv("PATH", t.TempDir())
@@ -61,6 +60,15 @@ func TestPendingTreeReadsWithoutGit(t *testing.T) {
 		if want := strings.FieldsFunc(lists[p], func(r rune) bool { return r == 0 }); err != nil || !slices.Equal(got, want) {
 			t.Errorf("%s: files %q (%v), want %q", p, got, err, want)
 		}
+	}
+	if lists["docs/module"] == "" {
+		t.Error("git does not list the submodule")
+	}
+	if got, err := tree.PathKind("docs\x00"); err == nil {
+		t.Errorf("a path that git cannot be asked about has the kind %q", got)
+	}
+	if got, err := tree.ListFiles("docs\x00"); err == nil {
+		t.Errorf("a path that git cannot be asked about has the files %q", got)
 	}
 	if got, err := tree.ReadFile("docs/sub/b.md"); err != nil || string(got) != "docs/sub/b.md\n" {
 		t.Errorf("content %q, %v", got, err)

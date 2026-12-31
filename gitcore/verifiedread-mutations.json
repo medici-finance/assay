@@ -48,6 +48,18 @@
       "file": "verifiedread.go",
       "old": "if plumbing.ComputeHash(t, data) != hash {",
       "new": "if plumbing.ComputeHash(t, data) != hash && limit > 1<<40 {"
+    },
+    {
+      "name": "a submodule is not listed at its own path",
+      "file": "verifiedread.go",
+      "old": "ok && e.mode == modeCommit {",
+      "new": "ok && e.mode == modeCommit && dir == \"\" {"
+    },
+    {
+      "name": "trees are compared before the interval is known to be an answer",
+      "file": "verifiedread.go",
+      "old": "\t\ttrees = append(trees, cur.tree)\n",
+      "new": "\t\ttrees = append(trees, cur.tree)\n\t\t_ = r.changedPaths(\"\", cur.tree, trees[len(trees)-2], map[string]bool{})\n"
     }
   ]
 }
