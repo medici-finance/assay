@@ -412,6 +412,32 @@ func (g *GitHubForge) nameCommits(repo ForgeRepo, kind ItemKind, out map[int]Ite
 	}
 }
 
+// proveText reads the edit time of a record again when its text is not the one in the shared answer
+// raw. The edit time proves a text only when it is read with the text or after it, and a text that
+// was read alone may have been edited since the answer.
+func (g *GitHubForge) proveText(repo ForgeRepo, n int, raw json.RawMessage, read *ItemRead) {
+	edit, text := ItemIssueEdit, ""
+	switch {
+	case read.Issue != nil:
+		text = read.Issue.Body
+	case read.Change != nil:
+		edit, text = ItemChangeEdit, read.Change.Body
+	default:
+		return
+	}
+	var in struct{ Body *string }
+	if json.Unmarshal(raw, &in) == nil && in.Body != nil && *in.Body == text {
+		return
+	}
+	one := ItemRead{Err: read.spent()}
+	if one.Err == nil {
+		one = g.readAlone(repo, edit, n)
+	}
+	read.Trust = nil
+	delete(read.Failed, edit)
+	read.take(edit, one)
+}
+
 // itemGroup sends one query. An error is about all of the items.
 func (g *GitHubForge) itemGroup(repo ForgeRepo, kind ItemKind, numbers []int) (map[int]ItemRead, error) {
 	fail := func(why string, cause error) error {
@@ -517,32 +543,6 @@ func (g *GitHubForge) itemGroup(repo ForgeRepo, kind ItemKind, numbers []int) (m
 		out[n] = read
 	}
 	return out, nil
-}
-
-// proveText reads the edit time of a record again when its text is not the one in the shared answer
-// raw. The edit time proves a text only when it is read with the text or after it, and a text that
-// was read alone may have been edited since the answer.
-func (g *GitHubForge) proveText(repo ForgeRepo, n int, raw json.RawMessage, read *ItemRead) {
-	edit, text := ItemIssueEdit, ""
-	switch {
-	case read.Issue != nil:
-		text = read.Issue.Body
-	case read.Change != nil:
-		edit, text = ItemChangeEdit, read.Change.Body
-	default:
-		return
-	}
-	var in struct{ Body *string }
-	if json.Unmarshal(raw, &in) == nil && in.Body != nil && *in.Body == text {
-		return
-	}
-	one := ItemRead{Err: read.spent()}
-	if one.Err == nil {
-		one = g.readAlone(repo, edit, n)
-	}
-	read.Trust = nil
-	delete(read.Failed, edit)
-	read.take(edit, one)
 }
 
 // partOf reads one part of an item out of a shared answer, or alone where the answer cannot tell.
