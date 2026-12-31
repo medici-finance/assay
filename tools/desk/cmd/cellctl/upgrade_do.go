@@ -116,9 +116,6 @@ func (u *upgrade) rest() error {
 			busy = now
 			continue
 		}
-		if u.lookEnded(); len(u.ended) > 0 { // while it was asked to finish
-			continue
-		}
 		if r.Outcome != cellop.CouldNotCheck {
 			return plainf("The desks could not be closed: %s\nNothing else was changed. Type `cellctl upgrade` again.", why)
 		}

@@ -652,6 +652,9 @@ func TestUpgradeClearsADeskThatEnded(t *testing.T) {
 				if strings.Count(w.said, line) != 1 || strings.Contains(w.said, "recovery recorded") {
 					t.Errorf("said:\n%s", w.said)
 				}
+				if n := strings.Count(w.read("log"), " down acme"); name == "its window was closed" && n != 1+strings.Count(fmt.Sprint(back), "true") {
+					t.Errorf("the desks were closed %d times:\n%s", n, w.read("log"))
+				}
 				if before, _, _ := strings.Cut(w.said, "[y/N]"); strings.Contains(before, line) != !strings.HasPrefix(name, "it ends") {
 					t.Errorf("said before the question:\n%s", before)
 				}
