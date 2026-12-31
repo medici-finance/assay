@@ -71,6 +71,10 @@ var (
 // is replaced. Tests use it to run a concurrent git at exactly that point.
 var packedRefsRead = func() {}
 
+// refLocksReleased is called when the ref locks of a removal are released and the directories they
+// were in are not removed yet, for the same purpose.
+var refLocksReleased = func() {}
+
 var errRefChanged = errors.New("it changed since it was read, so it was left alone")
 
 const lockSuffix = ".lock"
@@ -258,12 +262,18 @@ func removeLocked(path string, draft *packedDraft, held []*heldRef, out []refOut
 	return nil
 }
 
+// releaseRefs releases the ref locks that were taken, and then removes the directories that are
+// empty without them. In this order, as git does it: the lock file is in the directory.
 func releaseRefs(held []*heldRef) {
+	if len(held) == 0 {
+		return
+	}
 	for _, h := range held {
 		h.lock.release()
 	}
+	refLocksReleased()
 	for _, h := range held {
-		if h.gitDir != "" {
+		if h.lock != nil {
 			removeEmptyParents(filepath.Join(h.gitDir, "refs"), h.name.String())
 		}
 	}

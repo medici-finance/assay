@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/go-git/go-git/v5/config"
@@ -291,7 +292,8 @@ func looseRefPath(refsDir, name string) string {
 
 // removeEmptyParents removes the directories a pruned ref's removal left empty, deepest first,
 // as git does — never refs/ or refs/<kind>/ themselves. Without it a pruned loose X/a leaves a
-// directory X that a ref named X can never be written over.
+// directory X that a ref named X can never be written over. X can be a ref by now, created since
+// the directory was seen: removeDir fails on it, where os.Remove would delete it.
 func removeEmptyParents(refsDir, name string) {
 	path := looseRefPath(refsDir, name)
 	if path == "" {
@@ -299,12 +301,15 @@ func removeEmptyParents(refsDir, name string) {
 	}
 	keep := len(strings.Split(strings.TrimPrefix(name, "refs/"), "/"))
 	for dir := filepath.Dir(path); keep > 2; keep-- {
-		if os.Remove(dir) != nil {
+		if removeDir(dir) != nil {
 			return
 		}
 		dir = filepath.Dir(dir)
 	}
 }
+
+// removeDir removes an empty directory and nothing else.
+func removeDir(dir string) error { return syscall.Rmdir(dir) }
 
 // removeEmptyTree clears a directory tree that holds no files from where a new loose ref is
 // about to be written, as git does; a tree holding any file is left alone (the write then fails
@@ -330,7 +335,7 @@ func removeIfEmptyTree(dir string) bool {
 			return false
 		}
 	}
-	return os.Remove(dir) == nil
+	return removeDir(dir) == nil
 }
 
 // fastForwards reports whether moving a ref from old to new is a fast-forward (old is an

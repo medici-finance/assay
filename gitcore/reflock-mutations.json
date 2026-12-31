@@ -1,5 +1,5 @@
 {
-  "test": "GOWORK=off go test . -run 'CommitDuring|CommitRefuses|CommitCreates|RefRemoval|PackedDuring|FetchPrune|RefUpdate|PerWorktree|AcquireLock|SafeRef|StoredAs|ReadOnly' -count=1 -timeout 300s",
+  "test": "GOWORK=off go test . -run 'NamedLike|KeepsFiles|BeforeDirectory|CommitDuring|CommitRefuses|CommitCreates|RefRemoval|PackedDuring|FetchPrune|RefUpdate|PerWorktree|AcquireLock|SafeRef|StoredAs|ReadOnly' -count=1 -timeout 300s",
   "control": {
     "name": "CONTROL: packed-refs is rewritten without taking packed-refs.lock (#10457)",
     "file": "reflock.go",
@@ -144,6 +144,12 @@
       "file": "reflock.go",
       "old": "\t\t_ = os.Remove(d.path)\n",
       "new": ""
+    },
+    {
+      "name": "cleaning up an empty directory can delete a ref file",
+      "file": "fetchstage.go",
+      "old": "return syscall.Rmdir(dir)",
+      "new": "_ = syscall.Rmdir; return os.Remove(dir)"
     }
   ]
 }
