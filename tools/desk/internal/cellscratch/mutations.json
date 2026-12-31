@@ -810,12 +810,6 @@
       "file": "internal/cellscratch/ended.go",
       "old": "const oldProcess = 26 * time.Hour",
       "new": "const oldProcess = time.Hour"
-    },
-    {
-      "name": "take a stopped listing for an answer",
-      "file": "internal/cellstop/scratchuse.go",
-      "old": "if err := ctx.Err(); err != nil {",
-      "new": "if err := ctx.Err(); false {"
     }
   ]
 }

@@ -204,7 +204,7 @@ func TestScratchDeadDeskGit(t *testing.T) {
 		{"local origin fetched, then its address changed, with an old configuration file", func(d string) {
 			src := filepath.Join(t.TempDir(), "src")
 			forge.clone(src)
-			forge.git("", "clone", "-q", src, d)
+			forge.git("", "clone", "-q", "--no-tags", src, d) // no tag to hide behind
 			forge.commit(src, "mine")
 			forge.git(d, "fetch", "-q", "origin")
 			forge.git(d, "remote", "set-url", "origin", forgeURL+"repo.git")
@@ -367,7 +367,7 @@ func TestScratchDeadDeskGit(t *testing.T) {
 			src := filepath.Join(t.TempDir(), "src")
 			forge.clone(src)
 			forge.commit(src, "mine")
-			forge.git("", "clone", "-q", src, d)
+			forge.git("", "clone", "-q", "--no-tags", src, d)
 			forge.git(d, "remote", "set-url", "origin", forgeURL+"repo.git")
 			must(t, os.RemoveAll(src))
 		}, "not known to have come from a server"},
