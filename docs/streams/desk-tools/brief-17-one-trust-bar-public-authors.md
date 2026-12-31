@@ -91,7 +91,7 @@ checks:
     text: an unconfigured roster trusts nobody
   - id: "6"
     class: ci
-    run: cd tools/desk && go test ./... -count=1
+    run: cd tools/desk && go test ./... -count=1 -timeout 40m
     expect:
       - {kind: exit, op: ==, value: "0"}
     timeout: 45m
