@@ -91,7 +91,8 @@ environment, so --claude-config-dirs and --cells-root give it CLAUDE_CONFIG_DIRS
 
 "cellctl upgrade" starts mode 3 with --assets, from a copy that root alone can change. Only then
 does it make the install directory, keep the programs it replaces in /opt/desk-tools/bin.before,
-and work for root itself in a container without another account. It fetches no main then: --commit
+and work for root itself in a container without another account. A folder that others can change is
+set aside whole, and --back takes copies of root's own out of it, without deskinstall. It fetches no main then: --commit
 names the one that "cellctl upgrade" fetched as you, and its pins are read out of the checkout.
 
 MODE 4 — fetch and check, for "cellctl upgrade". It runs as you, takes the release that the

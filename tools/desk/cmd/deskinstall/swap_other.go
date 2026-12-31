@@ -12,6 +12,8 @@ import (
 
 func su(context.Context, ...string) *exec.Cmd { return &exec.Cmd{} }
 
+const plainOnly = 0
+
 var (
 	errUnsupported = errors.New("--pinned is not supported on this system")
 	errInterrupted = errors.New("interrupted")

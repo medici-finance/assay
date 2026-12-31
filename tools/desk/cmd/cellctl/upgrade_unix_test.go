@@ -1175,6 +1175,22 @@ func TestUpgradeBack(t *testing.T) {
 			t.Errorf("said:\n%s", w.said)
 		}
 	})
+	t.Run("the programs that come back are of another release", func(t *testing.T) {
+		w := newUpgradeWorld(t, "gitlab")
+		w.installed("v1.0.0")
+		if err := w.types("y\n", false); err != nil {
+			t.Fatal(err)
+		}
+		w.sh(w.dir, "sed", "-i.orig", "s/=v1.0.0/=v0.9.0/", "opt/desk-tools/bin.before/deskboot")
+		w.write("log", "")
+		err := w.types("y\n", true)
+		if err == nil || !strings.Contains(err.Error(), "say that they are v0.9.0 and not v1.0.0, so the desks are not started") {
+			t.Errorf("got %v\n%s", err, w.said)
+		}
+		if strings.Contains(w.steps(), " up") || strings.Contains(w.said, "is back") {
+			t.Errorf("steps:\n%s\nsaid:\n%s", w.steps(), w.said)
+		}
+	})
 	t.Run("settings that somebody changed since stay", func(t *testing.T) {
 		w := newUpgradeWorld(t, "gitlab")
 		w.write("config/roster.env", w.read("config/roster.env")+"ASSAY_TRUSTED_LOGINS=ada:1,bob:2\n")

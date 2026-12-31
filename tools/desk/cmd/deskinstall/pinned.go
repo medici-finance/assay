@@ -17,7 +17,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"syscall"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	"github.com/medici-finance/assay/tools/desk/internal/releaseattest"
@@ -87,7 +86,7 @@ func (p *pinnedInstall) exit(o options) int {
 }
 
 // admit makes sure that root may install here, for whom, and that it is alone.
-func (p *pinnedInstall) admit() (*os.File, error) {
+func (p *pinnedInstall) admit(back bool) (*os.File, error) {
 	if p.uid == 0 {
 		p.isolate()
 	}
@@ -98,7 +97,7 @@ func (p *pinnedInstall) admit() (*os.File, error) {
 		return nil, errors.New("run this with sudo from your own account")
 	}
 	if p.assets != "" {
-		if err := p.place(); err != nil {
+		if err := p.place(back); err != nil {
 			return nil, fmt.Errorf("nothing was installed: %w", err)
 		}
 	}
@@ -138,7 +137,7 @@ func (p *pinnedInstall) admit() (*os.File, error) {
 }
 
 func (p *pinnedInstall) goBack() error {
-	lock, err := p.admit()
+	lock, err := p.admit(true)
 	if err != nil {
 		return err
 	}
@@ -147,12 +146,12 @@ func (p *pinnedInstall) goBack() error {
 }
 
 func (p *pinnedInstall) run(checkout string, allowOlder bool) error {
-	lock, err := p.admit()
+	lock, err := p.admit(false)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = lock.Close() }()
-	if err := os.RemoveAll(p.bin + ".next"); err != nil { // of a run that was cut off
+	if err := p.retire(p.bin + ".next"); err != nil { // of a run that was cut off
 		return fmt.Errorf("nothing was installed: %w", err)
 	}
 	checkout, err = filepath.Abs(checkout)
@@ -320,16 +319,21 @@ func (p *pinnedInstall) replace(pins []pin, tag string) error {
 		}
 		_, _ = fmt.Fprintf(p.stdout, "kept %s, which this release does not ship\n", e.Name())
 	}
-	err = p.swap(next, p.bin)
-	if errors.Is(err, syscall.EXDEV) { // it comes with the image of the container; see move
-		if err = rebuild(p.bin); err == nil {
-			err = p.swap(next, p.bin)
-		}
+	if p.assets == "" || len(entries) == 0 { // what place set aside is what an upgrade replaces
+		return p.exchange(next)
 	}
-	if err != nil || p.assets == "" || len(entries) == 0 {
+	// The new folder gets the name of the kept one first, so that the exchange, which is one step, ends it all.
+	before := p.bin + beforeExt
+	if err := errors.Join(p.retire(filepath.Dir(p.bin)+beforeExt), p.retire(before)); err != nil {
 		return err
 	}
-	return errors.Join(os.RemoveAll(p.bin+beforeExt), move(next, p.bin+beforeExt))
+	if err := renameDir(next, before); err != nil {
+		return err
+	}
+	if err := p.exchange(before); err != nil {
+		return errors.Join(err, os.RemoveAll(before)) // it is the new one still
+	}
+	return nil
 }
 
 // starts checks that one program of each of the three assets in dir runs for the user and names tag.

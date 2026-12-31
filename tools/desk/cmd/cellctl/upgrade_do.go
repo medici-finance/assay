@@ -1081,6 +1081,9 @@ func (u *upgrade) goBack() error {
 		if err := u.asRoot("--pinned", u.c.Repo, "--assets", u.dir, "--back"); err != nil {
 			return err
 		}
+		if now := releaseOf(filepath.Join(toolsDir, "deskboot")); now != u.st.From {
+			return plainf("The tools in %s say that they are %s and not %s, so the desks are not started. Please report it at %s", toolsDir, orWord(now, "of no release"), orWord(u.st.From, "the ones of before"), reportAt)
+		}
 	}
 	if err := errors.Join(u.aback(), u.restore()); err != nil {
 		return err
