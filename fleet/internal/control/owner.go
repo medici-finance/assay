@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 
@@ -186,6 +187,50 @@ func (c *Controller) Approve(ctx context.Context, by string, job int64, head str
 			return err
 		}
 		return store.Log(ctx, tx, store.Event{Job: job, Kind: "approved", Actor: by, Detail: head})
+	})
+}
+
+// maxWords is how long the owner's words for SendBack may be, in characters. The history keeps them whole, with the commit.
+const maxWords = 1900
+
+// ownersWords begins the feedback that a build gets from SendBack.
+const ownersWords = "The owner of the repository sent it back and says: "
+
+// SendBack has the work of a ready or held job done again, with the owner's words. It is about one exact commit, as an approval is. The next
+// build carries on from that commit, and the next review is told what was asked for. It costs no try: all of them are there again.
+func (c *Controller) SendBack(ctx context.Context, by string, job int64, head, text string) error {
+	text = strings.TrimSpace(clean(text))
+	if n := utf8.RuneCountInString(text); n == 0 || n > maxWords {
+		return fmt.Errorf("%w: say what must be put right, in at most %d characters (these are %d)", ErrNo, maxWords, n)
+	}
+	return c.withJob(ctx, job, func(tx pgx.Tx, state, cur, _ string) error {
+		if state != "ready" && state != "held" || head == "" || head != cur {
+			return fmt.Errorf("%w: job %d is %s at %s", ErrNo, job, state, cur)
+		}
+		var built bool
+		if err := tx.QueryRow(ctx, `SELECT built FROM jobs WHERE id=$1`, job).Scan(&built); err != nil {
+			return err
+		}
+		if built {
+			return fmt.Errorf("%w: the work of job %d is on main already", ErrNo, job)
+		}
+		if err := dropCandidates(ctx, tx, job); err != nil {
+			return err
+		}
+		// What is still to be written for this commit: nobody wants it any more, and the next one must not wait behind it.
+		if _, err := tx.Exec(ctx, `UPDATE effects SET state='dropped', done_at=now(), error='sent back by the owner' WHERE job_id=$1 AND state='wanted' AND kind IN ('push','open_pr','approve_pr')`, job); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM bundles WHERE job_id=$1 AND kind='checkpoint'`, job); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE jobs SET feedback=$2, approved_sha='', approved_by='', tries=0, losses=0, bounces=0, turned=0, forge_sha='', forge_since=NULL WHERE id=$1`, job, ownersWords+text); err != nil {
+			return err
+		}
+		if err := store.Log(ctx, tx, store.Event{Job: job, Kind: "sent-back", Actor: by, Detail: head + "\n" + text}); err != nil { // read in rejected
+			return err
+		}
+		return store.Move(ctx, tx, job, state, "queued", by, "sent back by the owner")
 	})
 }
 

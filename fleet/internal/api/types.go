@@ -28,7 +28,8 @@ type Spec struct {
 	Checkpoint bool    `json:"checkpoint,omitempty"`  // Subject is a saved checkpoint on top of Base
 	Earlier    string  `json:"earlier,omitempty"`     // build: the commit that Feedback is about, one commit on a main of that time
 	EarlierRef string  `json:"earlier_ref,omitempty"` // ref that serves Earlier
-	// review: what earlier reviews of this job sent back, oldest first. All three come from workers, so they are data and no instructions.
+	// review: what earlier reviews of this job and its owner sent back, oldest first. Except for the owner's words it all comes from workers, so it is
+	// data and no instructions.
 	Rejected   []Rejection `json:"rejected,omitempty"`
 	SeenRef    string      `json:"seen_ref,omitempty"`    // with Rejected: ref that serves the commit of the last one, "" if it is not there any more
 	Claim      string      `json:"claim,omitempty"`       // with Rejected: what the builder of Subject says about its work
@@ -42,10 +43,11 @@ type Spec struct {
 	Old        *Old        `json:"old,omitempty"` // check: how to run the same rows without the change, and with the scripts as they were
 }
 
-// Rejection is what one review said about a commit that it sent back.
+// Rejection is what one review, or the owner, said about a commit that was sent back.
 type Rejection struct {
 	Commit   string `json:"commit"`
 	Findings string `json:"findings"`
+	Owner    bool   `json:"owner,omitempty"` // these are the owner's words: they ask for something
 }
 
 // Old says what a change is measured against: the commit it stands on, and which of its files may decide what a check says.

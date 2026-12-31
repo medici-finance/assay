@@ -792,16 +792,18 @@ func (c *Controller) SpecFor(ctx context.Context, attempt int64) (api.Spec, erro
 // rejectedLimit is how much of what earlier reviews said the next one is told, in characters. One of them has at most 4000.
 const rejectedLimit = 12000
 
-// rejected adds what earlier reviews of this job sent back, so that a review sees first whether that was put right and does not begin anew each
-// time. If it is too much, the oldest are left out.
+// rejected adds what earlier reviews of this job and its owner sent back, so that a review sees first whether that was put right and does not
+// begin anew each time. If it is too much, the oldest reviews are left out first.
 func (c *Controller) rejected(ctx context.Context, s *api.Spec) error {
-	rows, err := c.DB.Query(ctx, `SELECT subject, detail FROM (SELECT id, subject, detail, sum(length(detail)) OVER (ORDER BY id DESC) AS n FROM attempts
-		WHERE job_id=$1 AND kind='review' AND outcome='wrong' AND id<$2) x WHERE n<=$3 ORDER BY id`, s.Job, s.Attempt, rejectedLimit)
+	rows, err := c.DB.Query(ctx, `SELECT sha, words, owner FROM (SELECT *, sum(length(words)) OVER (ORDER BY owner DESC, id DESC) AS n FROM (
+			SELECT id, coalesce(ended_at,started_at) AS at, subject AS sha, detail AS words, false AS owner FROM attempts WHERE job_id=$1 AND kind='review' AND outcome='wrong' AND id<$2
+			UNION ALL SELECT id, at, split_part(detail,E'\n',1), substr(detail,strpos(detail,E'\n')+1), true FROM events WHERE job_id=$1 AND kind='sent-back') x) y
+		WHERE n<=$3 ORDER BY at, owner, id`, s.Job, s.Attempt, rejectedLimit)
 	if err != nil {
 		return err
 	}
 	if s.Rejected, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (x api.Rejection, err error) {
-		err = r.Scan(&x.Commit, &x.Findings)
+		err = r.Scan(&x.Commit, &x.Findings, &x.Owner)
 		x.Findings = clean(x.Findings)
 		return x, err
 	}); err != nil || len(s.Rejected) == 0 {

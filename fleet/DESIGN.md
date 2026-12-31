@@ -9,7 +9,7 @@ the result on the exact commit that will land, lands it once, and records everyt
 |---|---|---|---|
 | `fleet controller` | Deployment `fleet-controller`, 2 replicas (one leads, one stands by), namespace `fleet` | database DSN, forge key, model key, attempt-token secret; with a pool of Codex logins the way to OpenBao | no |
 | `fleet worker` | bare Pod per attempt, namespace `fleet-work`, no service-account token | its own attempt token; with a subscription or a pool of Codex logins also a login, except for checks | yes |
-| `fleet stop / resume / status / submit / approve / import` | operator command line, over the controller's HTTP API (`stop` can also write the database directly) | operator token | no |
+| `fleet stop / resume / status / submit / approve / sendback / release / cancel / import` | operator command line, over the controller's HTTP API (`stop` can also write the database directly) | operator token | no |
 | `fleet-fakes` | test only: fake GitHub or GitLab and fake model | nothing real | no |
 
 Workers never hold a forge key or a model key (but see "With a subscription" and "With a pool of Codex logins"). They reach only the controller (NetworkPolicy), which serves read-only git, a
@@ -125,6 +125,9 @@ test fails for a route that is not in its list. Adding one: a line there and a l
   head. One `check` attempt runs the frozen checks on that candidate, with no model access.
 * `landing`: the `land` effect moves main from the candidate's parent to the candidate (compare and swap).
 * A `gate: human` job, or any job when `merge_mode=approve`, waits in `ready` until the owner approves that exact head.
+* The owner can also send the work back, with a comment: `fleet sendback JOB HEAD TEXT`, or "Send back" on the job's page of the board. It is possible for a `ready` or `held` job that is not on main yet, and only
+  for exactly that head. The approval and the candidates end, writes that this commit still waits for are dropped, the job has all its tries again, and it goes to `queued`. The next build carries on from that commit with the owner's words
+  as its feedback. Every later review is told them too, marked as the owner's: what they ask for counts like a task of the brief. They stand in the history (event `sent-back`), at most 1900 characters.
 
 ## Rules that must always hold (each has a test)
 

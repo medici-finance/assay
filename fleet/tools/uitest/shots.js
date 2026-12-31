@@ -62,6 +62,15 @@ const SIZES = [[360, 740], [720, 1000], [1400, 900]];
   ok('cancel goes through', calls.some(([u]) => u === `/api/jobs/${cid}/cancel`));
   await p.fill('#max_workers', '12'); await wait(1300); ok('typing in settings survives a refresh', await p.inputValue('#max_workers') === '12');
   await p.click('#save'); await wait(300); ok('settings send only what changed', calls.some(([u, b]) => u === '/api/settings' && JSON.stringify(b) === '{"max_workers":12}'));
+  { const b = p.locator('#needs-list li').filter({has: p.locator('button.primary:visible:enabled')}).first(), at = await b.locator('button.primary').getAttribute('data-head'), n = await b.locator('button.primary').getAttribute('data-id');
+    await b.locator('button.title').click(); await p.waitForSelector('#words'); const send = p.getByRole('button', {name: 'Send back', exact: true});
+    ok('nothing is sent back without a word', await send.isDisabled());
+    await p.click('#words'); await p.keyboard.type('The old test'); sim.jobs[n - 1].title += ' (new)'; await wait(1600); await p.keyboard.type(' fails.');
+    ok('typing goes on through a refresh', await p.inputValue('#words') === 'The old test fails.' && /\(new\)/.test(await p.textContent('#detail-h')));
+    for (const [w, h] of SIZES) { await p.setViewportSize({width: w, height: h}); await wait(100); await fits(p, 'sending back at ' + w); await p.screenshot({path: path.join(out, `sendback-${w}.png`)}); }
+    await send.click(); await wait(400);
+    ok('it is sent back with the words and the exact commit', calls.some(([u, b]) => u === `/api/jobs/${n}/sendback` && b.head === at && b.text === 'The old test fails.'));
+    ok('and the history says so', /Sent back by the operator, commit: \w{7}.*The old test fails\./s.test(await p.textContent('#detail-body')) && !await p.isVisible('#words')); }
   await p.locator('.job-list button').first().click(); await wait(300); await p.screenshot({path: path.join(out, 'live-detail.png')});
   { const said = await p.textContent('#detail-body'), n = (await p.locator('.job-list button .k').first().textContent()).match(/^Job (\d+) · /);
     ok('a job shows its number in the list and on its page', !!n && said.includes('Job ' + n[1]));
