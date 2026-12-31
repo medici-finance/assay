@@ -233,6 +233,9 @@ func TestReapHoldsUnlockedUntrackedOnly(t *testing.T) {
 	if !strings.Contains(errout, "dead-session-reaped 0") {
 		t.Fatalf("a worktree holding untracked new work was reaped; got:\n%s", errout)
 	}
+	if !strings.Contains(errout, "dirty (uncommitted or untracked files present): ") {
+		t.Fatalf("the reap arm's own clean gate did not hold it:\n%s", errout)
+	}
 }
 
 // --- 4. unlocked and UNPUSHED → KEPT, with the reason ---------------------------

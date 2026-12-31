@@ -63,6 +63,7 @@ var looseCases = []struct {
 		put("node_modules/p/index.js")(t, rt)
 		mustGit(t, filepath.Join(rt, "node_modules", "p"), "init", "-q")
 	}, "node_modules/p/.git"},
+	{"linked checkout in node_modules", put("node_modules/p/index.js", "node_modules/p/.git"), "node_modules/p/.git"},
 	{"bare repository in node_modules", func(t *testing.T, rt string) {
 		put("node_modules/p/index.js")(t, rt)
 		mustGit(t, rt, "init", "-q", "--bare", filepath.Join("node_modules", "p", "store"))
