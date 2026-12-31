@@ -228,9 +228,8 @@ func (g *pathGuard) lockedWorktrees(dir string) (map[string]string, error) {
 		case strings.HasPrefix(line, "worktree "):
 			cur = resolvePath(strings.TrimSpace(strings.TrimPrefix(line, "worktree ")))
 		case line == "locked" || strings.HasPrefix(line, "locked "):
-			reason := strings.TrimSpace(strings.TrimPrefix(line, "locked"))
-			if cur != "" && reason != keptRegistrationLock { // our own mark is no owner's lock
-				locked[cur] = reason
+			if cur != "" {
+				locked[cur] = strings.TrimSpace(strings.TrimPrefix(line, "locked"))
 			}
 		}
 	}

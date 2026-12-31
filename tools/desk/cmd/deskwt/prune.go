@@ -681,14 +681,16 @@ func singletonKey(guard *pathGuard, cwd string) string {
 // caller: one shared walk instead of N.
 // sweepread.go extends that reuse to the reap arm and admin registration discovery.
 type sweepCtx struct {
-	objects    gitcore.ObjectCache
-	repos      map[string]*gitcore.Repo
-	commonDir  string
-	historyDir string
-	mainTip    string
-	ancestry   map[ancestryQuery]bool
-	admins     *worktreeAdminIndex
-	claims     map[string]*claimListing // one dispatch-claim listing per claim repository, read lazily (claimfree.go)
+	objects      gitcore.ObjectCache
+	repos        map[string]*gitcore.Repo
+	commonDir    string
+	historyDir   string
+	mainTip      string
+	ancestry     map[ancestryQuery]bool
+	admins       *worktreeAdminIndex
+	brokenAdmins map[string]bool          // broken entries Step A judged: they hide no other tree
+	commitHold   func(head string) string // Step A's answer on a broken entry's commit
+	claims       map[string]*claimListing // one dispatch-claim listing per claim repository, read lazily (claimfree.go)
 
 	// origin is this checkout's origin as owner/name, and originURL the URL it was read from,
 	// both read lazily (claimfree.go): a claim is proved released only against the repository
@@ -885,6 +887,7 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 	// a husk whose admin HEAD is DETACHED and not on the mainline is HELD: clearing it
 	// would strand possibly-unpushed commits. The sweep's scope gates (shared checkout,
 	// current worktree, sanctioned prefixes) apply exactly as in every other arm.
+	sc.commitHold, sc.brokenAdmins = regs.commitHold, regs.admins
 	staleVerdicts := judgeStaleRegistrations(guard, sc, cwd, roots, locked)
 	for i := range staleVerdicts {
 		if regs.lost[staleVerdicts[i].entry.path] {

@@ -5,9 +5,11 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
@@ -20,7 +22,7 @@ func detachedOnlyCopy(t *testing.T, work, name string) (target, sha string) {
 	branch := headBranch(t, target)
 	writeFile(t, filepath.Join(target, "work.txt"), "not pushed\n")
 	mustGit(t, target, "add", "work.txt")
-	mustGit(t, target, "commit", "-m", "work on no branch")
+	mustGit(t, target, "commit", "-m", "work on no branch: "+name)
 	sha = mustGit(t, target, "rev-parse", "HEAD")
 	mustGit(t, target, "checkout", "--detach", "HEAD")
 	mustGit(t, work, "branch", "-D", branch)
@@ -74,17 +76,12 @@ func TestPruneKeepsRegistrationOfUnpushedCommit(t *testing.T) {
 			if !registered(t, work, target) {
 				t.Fatalf("the registration was dropped; %s has no name left", sha)
 			}
-			// Another tool's repo-wide prune must not drop it either.
-			mustGit(t, work, "worktree", "prune")
-			if !registered(t, work, target) {
-				t.Fatal("a later `git worktree prune` dropped the registration")
-			}
 
 			mustGit(t, work, "branch", "saved", sha)
 			if plan := pruneOK(t, "--dry-run"); !strings.Contains(plan, "would prune 1 bookkeeping") {
 				t.Fatalf("the dry run does not see that the commit is saved:\n%s", plan)
 			} else if !wholeFolder && !strings.Contains(plan, "would clear stale registration "+resolvePath(target)) {
-				t.Fatalf("the dry run holds the entry for deskwt's own lock:\n%s", plan)
+				t.Fatalf("the dry run holds an entry whose commit is saved:\n%s", plan)
 			}
 			if out := pruneOK(t, "--no-singleton"); registered(t, work, target) || !strings.Contains(out, "pruned 1 bookkeeping") {
 				t.Fatalf("the registration outlived its reason:\n%s", out)
@@ -110,23 +107,6 @@ func TestRemoveKeepsOtherRegistrationOfUnpushedCommit(t *testing.T) {
 	}
 	if !registered(t, work, target) {
 		t.Fatalf("removing another tree dropped the only pointer to %s", sha)
-	}
-}
-
-// deskwt's own lock is no owner's lock: once a remote has the commit, `remove` clears the entry.
-func TestRemoveClearsMarkedRegistrationOfSavedCommit(t *testing.T) {
-	work := newRepo(t)
-	withEnv(t, work)
-	target, sha := detachedOnlyCopy(t, work, "marked")
-	unlink(t, target, true)
-	pruneOK(t)
-	assertLocked(t, work, target, true)
-	if rc, _ := runCapErr(t, []string{"remove", target}); rc != deskkit.ExitRefused {
-		t.Fatalf("remove of the only pointer to %s: rc = %d", sha, rc)
-	}
-	mustGit(t, work, "update-ref", "refs/remotes/origin/pr", sha)
-	if rc, out := runCapErr(t, []string{"remove", target}); rc != deskkit.ExitOK || registered(t, work, target) {
-		t.Fatalf("rc = %d: %s", rc, out)
 	}
 }
 
@@ -224,20 +204,138 @@ func TestPruneKeepsRegistrationOfUnpushedCommitOnTemporaryRef(t *testing.T) {
 	}
 }
 
-// A worktree that is whole again loses the mark, so nothing keeps it registered for good.
-func TestPruneUnmarksRepairedWorktree(t *testing.T) {
+// A sweep that keeps one entry still drops the others, counts them alike in a dry run, and
+// judges every other tree. Each broken shape a crash can leave names no commit, or an unsaved
+// one; the unsaved ones stay without blocking anybody.
+func TestPruneJudgesOthersBesideBrokenEntries(t *testing.T) {
 	work := newRepo(t)
 	withEnv(t, work)
-	target, _ := detachedOnlyCopy(t, work, "repaired")
-	link, err := os.ReadFile(filepath.Join(target, ".git"))
-	if err != nil {
+	registry := filepath.Join(work, ".git", "worktrees")
+	admin := func(target string) string { return filepath.Join(registry, filepath.Base(target)) }
+	put := func(target, file, text string) { writeFile(t, filepath.Join(admin(target), file), text) }
+
+	noPointer, _ := detachedOnlyCopy(t, work, "no-pointer") // stays: its commit is unsaved
+	put(noPointer, "gitdir", "")
+	cutPointer, _ := detachedOnlyCopy(t, work, "cut-pointer") // stays as well
+	put(cutPointer, "gitdir", cutLink(cutPointer))
+	unreadable := addWorktree(t, "unreadable") // stays: its HEAD cannot be read
+	unlink(t, unreadable, false)
+	if err := os.Remove(filepath.Join(admin(unreadable), "HEAD")); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Mkdir(filepath.Join(admin(unreadable), "HEAD"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	stay := []string{noPointer, cutPointer, unreadable}
+
+	empty := addWorktree(t, "empty")
+	put(empty, "gitdir", "")
+	put(empty, "HEAD", "")
+	garbled := addWorktree(t, "garbled")
+	unlink(t, garbled, false)
+	put(garbled, "HEAD", "\x00\x00\x00")
+	unborn := addWorktree(t, "unborn")
+	mustGit(t, unborn, "checkout", "--orphan", "never-committed")
+	unlink(t, unborn, true)
+	deleted := addWorktree(t, "deleted")
+	branch := headBranch(t, deleted)
+	unlink(t, deleted, true)
+	mustGit(t, work, "update-ref", "-d", "refs/heads/"+branch)
+	drop := []string{empty, garbled, unborn, deleted}
+
+	good := addWorktree(t, "good") // at main's tip: judged by the age of its entry
+	old := time.Now().Add(-3 * time.Hour)
+	if err := os.Chtimes(admin(good), old, old); err != nil {
+		t.Fatal(err)
+	}
+
+	plan := pruneOK(t, "--dry-run")
+	live := pruneOK(t, "--no-singleton")
+	if !strings.Contains(plan, "would prune 4 bookkeeping entries, would remove 1 ") || !strings.Contains(live, "pruned 4 bookkeeping entries, removed 1 ") {
+		t.Fatalf("want 4 entries dropped and one tree removed in both:\n%s\n%s", plan, live)
+	}
+	for _, target := range stay {
+		assertExists(t, admin(target))
+	}
+	if !strings.Contains(live, "could-not-check its HEAD") {
+		t.Fatalf("the unreadable HEAD is not reported:\n%s", live)
+	}
+	for _, target := range drop {
+		gone(t, admin(target), live)
+	}
+	gone(t, good, live)
+
+	// The path and the branch are free again, and an explicit removal is not blocked either.
+	if rc, out := runCapErr(t, []string{"add", "deleted", "--branch", branch}); rc != deskkit.ExitOK {
+		t.Fatalf("add over a dropped entry rc = %d: %s", rc, out)
+	}
+}
+
+// cutLink is a pointer cut off by a crash: it names a path, not a .git file.
+func cutLink(target string) string { return filepath.Join(target, ".g") }
+
+// An entry without a pointer stops no explicit removal of another registration.
+func TestRemoveMissingFolderBesideEmptyEntry(t *testing.T) {
+	work := newRepo(t)
+	withEnv(t, work)
+	empty := addWorktree(t, "empty-entry")
+	writeFile(t, filepath.Join(work, ".git", "worktrees", filepath.Base(empty), "gitdir"), "")
+	target := addWorktree(t, "vanished-one")
+	unlink(t, target, true)
+	if rc, out := runCapErr(t, []string{"remove", target}); rc != deskkit.ExitOK || registered(t, work, target) {
+		t.Fatalf("rc = %d: %s", rc, out)
+	}
+}
+
+// When git cannot answer whether the commits are saved, every entry that asked stays.
+func TestPruneKeepsRegistrationsItCannotCheck(t *testing.T) {
+	work := newRepo(t)
+	withEnv(t, work)
+	target, sha := detachedOnlyCopy(t, work, "unanswered")
+	mustGit(t, work, "update-ref", "refs/tags/saved", sha)
 	unlink(t, target, false)
-	pruneOK(t)
-	assertLocked(t, work, target, true)
-	writeFile(t, filepath.Join(target, ".git"), string(link))
-	pruneOK(t, "--no-singleton")
-	assertLocked(t, work, target, false)
-	assertExists(t, filepath.Join(target, "work.txt"))
+	orig := execCommand
+	t.Cleanup(func() { execCommand = orig })
+	asks := 0
+	execCommand = func(name string, args ...string) *exec.Cmd {
+		if len(args) > 0 && args[0] == "rev-list" {
+			asks++
+			return orig("git", "not-a-command")
+		}
+		return orig(name, args...)
+	}
+	if out := pruneOK(t); !registered(t, work, target) || !strings.Contains(out, "could-not-check whether its commit "+sha) {
+		t.Fatalf("an unanswered question counted as saved:\n%s", out)
+	}
+	if asks != 1 {
+		t.Fatalf("git was asked %d times", asks)
+	}
+}
+
+// The commits of many broken entries are one question, and a removal asks none about them.
+func TestBrokenRegistrationsAskGitOnce(t *testing.T) {
+	work := newRepo(t)
+	withEnv(t, work)
+	for _, name := range []string{"one", "two", "three"} {
+		target, sha := detachedOnlyCopy(t, work, "ask-"+name)
+		mustGit(t, work, "update-ref", "refs/remotes/origin/"+name, sha)
+		mustGit(t, work, "worktree", "lock", target)
+		unlink(t, target, false)
+	}
+	other := addWorktree(t, "ask-other")
+	orig := execCommand
+	t.Cleanup(func() { execCommand = orig })
+	asks := 0
+	execCommand = func(name string, args ...string) *exec.Cmd {
+		if len(args) > 0 && args[0] == "rev-list" {
+			asks++
+		}
+		return orig(name, args...)
+	}
+	if rc, out := runCapErr(t, []string{"remove", other}); rc != deskkit.ExitOK || asks != 0 {
+		t.Fatalf("remove: rc = %d, asked %d times: %s", rc, asks, out)
+	}
+	if pruneOK(t); asks != 1 {
+		t.Fatalf("a sweep over three broken entries asked git %d times, want once", asks)
+	}
 }

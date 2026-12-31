@@ -3,8 +3,8 @@
   "control": {
     "name": "retain an obsolete inventory error across sweeps",
     "file": "cmd/deskwt/sweepread.go",
-    "old": "func loadWorktreeAdminIndex(commonDir string) *worktreeAdminIndex {\n\tindex := &worktreeAdminIndex{paths: map[string]string{}, ambiguous: map[string]bool{}}",
-    "new": "var retainedSweepIndex *worktreeAdminIndex\n\nfunc loadWorktreeAdminIndex(commonDir string) *worktreeAdminIndex {\n\tif retainedSweepIndex != nil { return retainedSweepIndex }\n\tindex := &worktreeAdminIndex{paths: map[string]string{}, ambiguous: map[string]bool{}}\n\tdefer func() { retainedSweepIndex = index }()"
+    "old": "func loadWorktreeAdminIndex(commonDir string, ignore map[string]bool) *worktreeAdminIndex {\n\tindex := &worktreeAdminIndex{paths: map[string]string{}, ambiguous: map[string]bool{}}",
+    "new": "var retainedSweepIndex *worktreeAdminIndex\n\nfunc loadWorktreeAdminIndex(commonDir string, ignore map[string]bool) *worktreeAdminIndex {\n\tif retainedSweepIndex != nil { return retainedSweepIndex }\n\tindex := &worktreeAdminIndex{paths: map[string]string{}, ambiguous: map[string]bool{}}\n\tdefer func() { retainedSweepIndex = index }()"
   },
   "mutations": []
 }

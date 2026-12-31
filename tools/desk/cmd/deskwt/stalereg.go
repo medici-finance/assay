@@ -32,7 +32,7 @@ package main
 //     loss of the worktree's .git file, and clearing the registration deletes it. A
 //     branch-pointing HEAD must name a valid branch that resolves to a commit. Missing,
 //     invalid or unreadable branch targets hold the registration and its lock. A DETACHED
-//     HEAD must be on a branch, a tag or a remote-tracking ref (savedOnRef, the proof Step A
+//     HEAD must be on a branch, a tag or a remote-tracking ref (commitHolds, the proof Step A
 //     uses) — otherwise clearing would strand possibly-unpushed commits, and the
 //     husk is HELD with that reason. Anything unreadable or unclassifiable is held as
 //     could-not-check. A content-held husk is also excluded from the lock-reclaim pass:
@@ -139,26 +139,10 @@ func judgeStaleRegistrations(guard *pathGuard, sc *sweepCtx, cwd string, roots [
 // dir, not the admin dir, and the local-branch GC only
 // ever deletes a branch proven on the mainline. A DETACHED HEAD is the admin dir's only
 // ref to its commit, so clearing is allowed only when another ref names that commit too
-// (savedOnRef). Anything else (unreadable, unparseable, refs that cannot be read) is a
+// (commitHolds). Anything else (unreadable, unparseable, refs that cannot be read) is a
 // could-not-check hold.
 func staleRegContentHold(sc *sweepCtx, dir, admin string) string {
-	return adminHeadHold(dir, admin, func(head string) string {
-		if _, ok := sc.mainAncestors[head]; ok {
-			return ""
-		}
-		saved := false
-		repo, err := sc.open(sc.historyDir)
-		if err == nil {
-			saved, err = savedOnRef(repo, head)
-		}
-		if err != nil {
-			return "could-not-check: whether detached HEAD " + head[:12] + " is on a ref: " + errText(err)
-		}
-		if !saved {
-			return "detached HEAD " + head[:12] + " is on no branch, tag or remote-tracking ref — clearing the registration would strand possibly-unpushed commits"
-		}
-		return ""
-	})
+	return adminHeadHold(dir, admin, sc.commitHold)
 }
 
 // adminHeadHold is the admin-HEAD content gate shared by the prune sweep (above) and
@@ -369,5 +353,5 @@ func staleRegSegment(n int, dryRun bool) string {
 func (g *pathGuard) adminDirFor(rt string) (string, error) {
 	// Explicit single-worktree removal always inventories current identity; only
 	// prune's sweepCtx retains an inventory across candidates.
-	return loadWorktreeAdminIndex(g.commonDir).lookup(rt)
+	return loadWorktreeAdminIndex(g.commonDir, nil).lookup(rt)
 }

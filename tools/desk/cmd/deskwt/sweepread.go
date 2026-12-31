@@ -80,7 +80,9 @@ type worktreeAdminIndex struct {
 var readAdminRegistry = os.ReadDir
 var readAdminPointer = os.ReadFile
 
-func loadWorktreeAdminIndex(commonDir string) *worktreeAdminIndex {
+// loadWorktreeAdminIndex reads the registry. ignore names admin directories to leave out: a
+// broken entry that prune has judged must not stop the judgement of other trees.
+func loadWorktreeAdminIndex(commonDir string, ignore map[string]bool) *worktreeAdminIndex {
 	index := &worktreeAdminIndex{paths: map[string]string{}, ambiguous: map[string]bool{}}
 	if commonDir == "" {
 		index.err = fmt.Errorf("the shared git-common-dir is not resolved")
@@ -98,6 +100,9 @@ func loadWorktreeAdminIndex(commonDir string) *worktreeAdminIndex {
 		admin := filepath.Join(commonDir, "worktrees", entry.Name())
 		raw, err := readAdminPointer(filepath.Join(admin, "gitdir"))
 		pointer := strings.TrimSpace(string(raw))
+		if ignore[admin] || os.IsNotExist(err) || (err == nil && pointer == "") {
+			continue // no pointer at all names no path, so it hides nothing
+		}
 		if err != nil || !filepath.IsAbs(pointer) || filepath.Base(pointer) != ".git" {
 			// An unreadable pointer could hide a second registration for ANY
 			// path. A partial inventory therefore cannot certify unique identity.
@@ -142,7 +147,7 @@ func (sc *sweepCtx) adminDirFor(guard *pathGuard, rt string) (string, error) {
 		return "", deskkit.Unverifiable("admin registry belongs to a different common Git store", nil)
 	}
 	if sc.admins == nil {
-		sc.admins = loadWorktreeAdminIndex(sc.commonDir)
+		sc.admins = loadWorktreeAdminIndex(sc.commonDir, sc.brokenAdmins)
 	}
 	return sc.admins.lookup(rt)
 }
@@ -156,7 +161,7 @@ func (sc *sweepCtx) adminEntryFor(guard *pathGuard, rt string) (string, error) {
 		return "", deskkit.Unverifiable("admin registry belongs to a different common Git store", nil)
 	}
 	if sc.admins == nil {
-		sc.admins = loadWorktreeAdminIndex(sc.commonDir)
+		sc.admins = loadWorktreeAdminIndex(sc.commonDir, sc.brokenAdmins)
 	}
 	idx := sc.admins
 	if idx.err != nil {
