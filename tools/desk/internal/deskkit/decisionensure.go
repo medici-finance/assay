@@ -35,7 +35,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -434,13 +433,13 @@ func (e *decisionEnsure) run() DecisionEnsureResult {
 }
 
 var (
-	decisionDigitsRe  = regexp.MustCompile(`^[0-9]+$`)
-	decisionLinkRe    = regexp.MustCompile(`\]\(|https?://`)
-	decisionPathRe    = regexp.MustCompile(`docs/streams/|\.\./`)
-	decisionDatedRe   = regexp.MustCompile(`Default if no answer:.*after[ \t\n\v\f\r]+[0-9]{4}-[0-9]{2}-[0-9]{2}`)
-	decisionMarkerCap = regexp.MustCompile(`decision-gate:\s*([^\s>]+)`)
-	decisionLegacyCap = regexp.MustCompile(`<!--\s*needs-decision:\s*([^\s>]+)`)
-	decisionSpecLine  = regexp.MustCompile(`(?i)^[ \t\n\v\f\r]*decision-trigger:[ \t\n\v\f\r]*spec([^[:alnum:]_-]|$)`)
+	decisionDigitsRe  = lazyRegexp(`^[0-9]+$`)
+	decisionLinkRe    = lazyRegexp(`\]\(|https?://`)
+	decisionPathRe    = lazyRegexp(`docs/streams/|\.\./`)
+	decisionDatedRe   = lazyRegexp(`Default if no answer:.*after[ \t\n\v\f\r]+[0-9]{4}-[0-9]{2}-[0-9]{2}`)
+	decisionMarkerCap = lazyRegexp(`decision-gate:\s*([^\s>]+)`)
+	decisionLegacyCap = lazyRegexp(`<!--\s*needs-decision:\s*([^\s>]+)`)
+	decisionSpecLine  = lazyRegexp(`(?i)^[ \t\n\v\f\r]*decision-trigger:[ \t\n\v\f\r]*spec([^[:alnum:]_-]|$)`)
 )
 
 const decisionBlocksDefault = "Default if no answer: none — blocks until answered"
@@ -672,7 +671,7 @@ func decisionIssueBody(briefID, title, reply, core string) string {
 }
 
 // decisionGrepN returns `N:line` for each body line re matches, N counted from 1.
-func decisionGrepN(body string, re *regexp.Regexp) []string {
+func decisionGrepN(body string, re matcher) []string {
 	var out []string
 	for i, l := range strings.Split(body, "\n") {
 		if re.MatchString(l) {

@@ -1,7 +1,5 @@
 package deskkit
 
-import "regexp"
-
 // scrub.go — the redaction pass every DIAGNOSTIC surface runs before it prints.
 //
 // Diagnostics are the one place a desk tool deliberately widens what it says: a trace block
@@ -30,18 +28,18 @@ var (
 	// ("x-access-token" is diagnostic, the token is not). The username may be empty: a
 	// password-only userinfo (`redis://:<password>@host`, the Redis and AMQP form) carries
 	// the same credential.
-	reURLUserinfo = regexp.MustCompile(`://([^:/@\s]*):([^@\s]+)@`)
+	reURLUserinfo = lazyRegexp(`://([^:/@\s]*):([^@\s]+)@`)
 
 	// reAuthHeader matches an `Authorization: token …` / `Authorization: Bearer …` header in
 	// any of the spellings a client or a curl trace emits. The scheme word survives; the
 	// credential after it does not.
-	reAuthHeader = regexp.MustCompile(`(?i)(authorization\s*[:=]\s*)(token |bearer |basic )?\S+`)
+	reAuthHeader = lazyRegexp(`(?i)(authorization\s*[:=]\s*)(token |bearer |basic )?\S+`)
 
 	// reSecretEnvAssign matches a `NAME=value` assignment whose NAME reads as a credential.
 	// This is the shape a trace of a child process's environment overrides carries — the
 	// `GH_TOKEN=` deskdispatch sets on every `gh` child being the case that motivated it.
 	// The name is kept (knowing WHICH variable was set is the diagnostic); the value is not.
-	reSecretEnvAssign = regexp.MustCompile(
+	reSecretEnvAssign = lazyRegexp(
 		`(?i)\b([A-Za-z0-9_-]*(?:TOKEN|SECRET|PASSWORD|PASSWD|APIKEY|API_KEY|PRIVATE_KEY|CREDENTIAL|PAT)[A-Za-z0-9_-]*\s*=)\s*\S+`)
 )
 

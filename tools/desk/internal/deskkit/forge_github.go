@@ -17,7 +17,6 @@ import (
 	"math"
 	"net/http"
 	"net/url"
-	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -235,7 +234,7 @@ func IsForgeRateLimited(err error) bool {
 // pattern, verbatim: `grep -qiE 'secondary rate limit|(http )?429|too many requests'` over gh's
 // captured stderr. The optional `(http )?` group makes the second branch the bare digits 429
 // anywhere in the text — kept as-is, because matching it is what parity with the scripts means.
-var GhRateLimitSignature = regexp.MustCompile(`(?i)secondary rate limit|(http )?429|too many requests`)
+var GhRateLimitSignature = lazyRegexp(`(?i)secondary rate limit|(http )?429|too many requests`)
 
 // ghHTTPErrorRateLimited decides a non-2xx go-gh HTTPError the way the oracle scripts decide the
 // same failure: GhRateLimitSignature over `HTTP <status>: <message>`, which is go-gh's own
@@ -3762,7 +3761,7 @@ const (
 const ghRunApprovalComment = "Approved by deskrun under the roster-bound run credential."
 
 // ghWorkflowFileRe is the shape of a workflow FILE name: one path segment ending .yml/.yaml.
-var ghWorkflowFileRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*\.ya?ml$`)
+var ghWorkflowFileRe = lazyRegexp(`^[A-Za-z0-9][A-Za-z0-9._-]*\.ya?ml$`)
 
 // validateGitHubWorkflow accepts a workflow file name ("release.yml") or a numeric workflow
 // id, and refuses anything else BEFORE a request exists — the workflow is interpolated into a

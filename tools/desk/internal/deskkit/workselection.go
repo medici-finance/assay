@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"path"
-	"regexp"
 	"strings"
 
 	"github.com/medici-finance/assay/statusgen/domain"
@@ -24,9 +23,9 @@ type BriefSubject struct {
 	Path       string `json:"path"`
 }
 
-var subjectUUID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
-var subjectCommit = regexp.MustCompile(`^[0-9a-f]{40}$`)
-var workLabel = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
+var subjectUUID = lazyRegexp(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+var subjectCommit = lazyRegexp(`^[0-9a-f]{40}$`)
+var workLabel = lazyRegexp(`^[a-z0-9][a-z0-9-]*$`)
 
 func (s BriefSubject) Validate() error {
 	if !subjectUUID.MatchString(s.UUID) || s.Version == 0 || !ValidRepoSlug(s.Repository) || !subjectCommit.MatchString(s.Commit) {

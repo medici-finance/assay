@@ -19,7 +19,6 @@ package deskkit
 //     strand legitimate work on a false positive, so it is reported, never blocked.
 
 import (
-	"regexp"
 	"strings"
 )
 
@@ -28,13 +27,13 @@ var (
 	// bot's no-reply address (`<id>+<slug>[bot]@users.noreply.github.com`) is matched
 	// WHOLE and passes through the allow-list below, rather than escaping the pattern by
 	// accident of its brackets.
-	reEmail = regexp.MustCompile(`[A-Za-z0-9._%+\[\]-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}`)
+	reEmail = lazyRegexp(`[A-Za-z0-9._%+\[\]-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}`)
 	// rePhoneE164 matches the international shape: `+`, a digit, then digits and single
 	// separators, ending on a digit. The digit count is checked separately (8-15).
-	rePhoneE164 = regexp.MustCompile(`\+[0-9](?:[ .()-]?[0-9]){5,20}`)
+	rePhoneE164 = lazyRegexp(`\+[0-9](?:[ .()-]?[0-9]){5,20}`)
 	// rePhoneGrouped matches a separator-grouped 10-11 digit run: an optional leading `1`
 	// group, then 3-3-4 with separators.
-	rePhoneGrouped = regexp.MustCompile(`(?:1[-. ])?\(?[0-9]{3}\)?[-. ][0-9]{3}[-. ][0-9]{4}`)
+	rePhoneGrouped = lazyRegexp(`(?:1[-. ])?\(?[0-9]{3}\)?[-. ][0-9]{3}[-. ][0-9]{4}`)
 )
 
 // emailAllowedDomains are the compiled no-reply and documentation domains. A domain is
