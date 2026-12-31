@@ -22,6 +22,22 @@ func worktreeConfigFile(target string) string {
 	return filepath.Join(dir, "config.worktree")
 }
 
+// sharedSettings reads two settings of the repository's own config, the only place git takes them
+// from: whether each worktree has a config of its own, and whether several users share the
+// repository, in which case git gives the files it writes other permissions and is left to it.
+func sharedSettings(target string) (scoped, shared bool) {
+	out, _ := runGit(target, "config", "--local", "-z", "--get-regexp", `^(extensions\.worktreeconfig|core\.sharedrepository)$`)
+	for kv := range strings.SplitSeq(out, "\x00") {
+		switch key, value, _ := strings.Cut(kv, "\n"); key {
+		case "extensions.worktreeconfig":
+			scoped = value == "true"
+		case "core.sharedrepository":
+			shared = value != "umask" && value != "false" && value != "0"
+		}
+	}
+	return scoped, shared
+}
+
 // createWorktreeIdent writes target's config with just this identity and reports whether it did.
 // It never touches a config that is there: `git worktree add` copies the one of the worktree it is
 // run in, and a reused worktree has its own. false changes nothing, and the caller sets key by key.
@@ -45,8 +61,7 @@ func createWorktreeIdent(target, name, email string) bool {
 	if err != nil {
 		return false
 	}
-	quote := strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace
-	_, err = f.WriteString("[user]\n\tname = \"" + quote(name) + "\"\n\temail = \"" + quote(email) + "\"\n")
+	_, err = f.WriteString("[user]\n\tname = " + configValue(name) + "\n\temail = " + configValue(email) + "\n")
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
@@ -62,4 +77,14 @@ func createWorktreeIdent(target, name, email string) bool {
 		_ = os.Remove(lock)
 	}
 	return err == nil
+}
+
+// configValue spells v as `git config` writes it: in quotes only where git's reader would take
+// part of it for a comment or drop a space at an end.
+func configValue(v string) string {
+	text := strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(v)
+	if strings.ContainsAny(v, ";#") || strings.HasPrefix(v, " ") || strings.HasSuffix(v, " ") {
+		return `"` + text + `"`
+	}
+	return text
 }

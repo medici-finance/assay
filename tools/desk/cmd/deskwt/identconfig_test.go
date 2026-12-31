@@ -24,8 +24,8 @@ func TestAddWritesTheIdentityInOneStep(t *testing.T) {
 			writes = append(writes, c)
 		}
 	}
-	if len(writes) != 1 || writes[0][4] != "--get" {
-		t.Errorf("the identity took these git config processes, want the one read of extensions.worktreeConfig: %v", writes)
+	if len(writes) != 1 || writes[0][3] != "-z" {
+		t.Errorf("the identity took these git config processes, want the one read of the shared settings: %v", writes)
 	}
 	home := filepath.Join(tmpBaseDir, "tracker-second")
 	for _, key := range []string{"user.name", "user.email"} {
@@ -96,6 +96,46 @@ func TestIdentityIsReadBackByGit(t *testing.T) {
 	}
 	if err := setCommitIdentity(home, "n", "e"); err == nil {
 		t.Error("the identity was reported set while another process held the config's lock")
+	}
+}
+
+// TestIdentityFileIsGitsOwn: the file has the bytes and the permissions git gives it, whoever
+// writes it, also in a repository that several users share.
+func TestIdentityFileIsGitsOwn(t *testing.T) {
+	for _, shared := range []string{"", "group", "0660", "umask"} {
+		work := newRepo(t)
+		withEnv(t, work)
+		mustGit(t, work, "config", "extensions.worktreeConfig", "true")
+		if shared != "" {
+			mustGit(t, work, "config", "core.sharedRepository", shared)
+		}
+		for i, v := range []string{"assay-worker-app[bot]", "", `quo"te \ back`, "semi; colon", "hash #", "ends ", " starts", "é = x"} {
+			var texts, modes []string
+			for _, ours := range []bool{true, false} {
+				home := filepath.Join(t.TempDir(), "home")
+				mustGit(t, work, "worktree", "add", "-q", "--detach", home)
+				if ours {
+					if err := setCommitIdentity(home, v, "e@x"); err != nil {
+						t.Fatal(err)
+					}
+				} else {
+					mustGit(t, home, "config", "--worktree", "user.name", v)
+					mustGit(t, home, "config", "--worktree", "user.email", "e@x")
+				}
+				raw, err := os.ReadFile(worktreeConfigFile(home))
+				if err != nil {
+					t.Fatal(err)
+				}
+				info, err := os.Stat(worktreeConfigFile(home))
+				if err != nil {
+					t.Fatal(err)
+				}
+				texts, modes = append(texts, string(raw)), append(modes, info.Mode().String())
+			}
+			if texts[0] != texts[1] || modes[0] != modes[1] {
+				t.Errorf("shared %q, case %d: wrote %q %s, git writes %q %s", shared, i, texts[0], modes[0], texts[1], modes[1])
+			}
+		}
 	}
 }
 

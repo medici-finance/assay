@@ -807,12 +807,13 @@ func recoverOwnStaleRegistration(guard *pathGuard, dir, rt string, p roleInitPar
 func setCommitIdentity(target, botName, botEmail string) error {
 	// Set only when it is not: the write takes the lock of the SHARED config, which adds running
 	// side by side would otherwise fail on.
-	if !worktreeConfigEnabled(target) {
+	scoped, shared := sharedSettings(target)
+	if !scoped {
 		if _, err := runGit(target, "config", "extensions.worktreeConfig", "true"); err != nil {
 			return deskkit.Unverifiable("cannot enable worktree-scoped config at "+target, err)
 		}
 	}
-	if createWorktreeIdent(target, botName, botEmail) {
+	if !shared && createWorktreeIdent(target, botName, botEmail) {
 		return nil
 	}
 	if err := dropIdentityOverrides(target); err != nil {
