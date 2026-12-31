@@ -3083,7 +3083,8 @@ func (g *GitLabForge) hardeningWalk(repo ForgeRepo, kind HardeningReadKind, path
 //
 // Each edited file that the list gives without its text costs one more request, for its old content. They
 // go one after the other and are not repeated: one that fails, or a rate limit, refuses the whole diff.
-// A moved file at the end that the list gives without its text costs three: the change, and the two folders.
+// A moved file at the end that the list gives without its text costs two: its folder before and after, and one
+// more for each further 100 entries there.
 func (g *GitLabForge) ChangeDiff(repo ForgeRepo, number int) (string, error) {
 	cl, err := g.client()
 	if err != nil {
@@ -3102,6 +3103,19 @@ func (g *GitLabForge) ChangeDiff(repo ForgeRepo, number int) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	// On a very large change GitLab cuts the list too, so it is held against GitLab's own count.
+	change := fmt.Sprintf("/projects/%s/merge_requests/%d", g.projectPath(repo), number)
+	mr, _, err := cl.MergeRequests.GetMergeRequest(repo.Slug(), int64(number), nil)
+	if err != nil {
+		return "", g.mapErr(http.MethodGet, change, err)
+	}
+	if mr == nil || mr.IID != int64(number) {
+		return "", Unverifiable(fmt.Sprintf("could-not-check: GET %s answered with another change", change), nil)
+	}
+	if count, ok := gitlabChangedFileCount(mr.ChangesCount); !ok || len(files) < count {
+		return "", Unverifiable(fmt.Sprintf("could-not-check: GET %s lists %d changed files and the count is %q, so nobody can tell whether the diff is whole",
+			path, len(files), StripControl(mr.ChangesCount)), nil)
+	}
 	lacks, err := missingFromDiff(string(raw), files, func(id string) ([]byte, error) {
 		old, _, err := cl.Repositories.RawBlobContent(repo.Slug(), id)
 		if err != nil {
@@ -3109,10 +3123,7 @@ func (g *GitLabForge) ChangeDiff(repo ForgeRepo, number int) (string, error) {
 		}
 		return old, nil
 	}, func(from, to string) (bool, error) {
-		refs, err := g.mergeRequestDiffRefs(repo, number)
-		if err != nil {
-			return false, err
-		}
+		refs := mr.DiffRefs
 		if refs.BaseSha == "" || refs.HeadSha == "" { // an empty name is the default branch
 			return false, Unverifiable("could-not-check: GitLab does not say between which commits the change is", nil)
 		}
