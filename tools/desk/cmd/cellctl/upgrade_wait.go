@@ -101,6 +101,9 @@ func (u *upgrade) finish() error {
 			said = true
 			say("Letting running work finish; the desks take nothing new.")
 		}
+		if err := u.know(working); err != nil {
+			return err
+		}
 		r := verbs.drain(drainOpts{Roles: working, Since: began, Timeout: upgradeGrace, HandoffWait: min(drainDefaultHandoffWait, upgradeGrace), Owner: upgradeOwner}).Result
 		stopped, busy := drained(r)
 		for _, role := range stopped {

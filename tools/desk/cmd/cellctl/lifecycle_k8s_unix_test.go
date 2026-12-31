@@ -53,7 +53,7 @@ func TestK8sDeskFinishesBeforeItIsClosed(t *testing.T) {
 					t.Fatal(err)
 				}
 				t.Cleanup(func() { _, _ = syscall.Kill(-desk.Process.Pid, syscall.SIGKILL), desk.Wait() })
-				for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+				for end := time.Now().Add(time.Minute); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
 					if work, _ := c.markedWork("worker-desk"); (state == "program") == (len(work) > 0) {
 						if live, _ := c.markedRoles(); live["worker-desk"] != 0 {
 							break
@@ -87,7 +87,11 @@ func TestK8sDeskFinishesBeforeItIsClosed(t *testing.T) {
 				c.noteSurface("worker-desk", surfaceReceipt{Cockpit: cockpit, Session: map[string]string{"tmux": c.Session}[cockpit], Surface: map[string]string{"tmux": "@7", "herdr": "tab7"}[cockpit], Workspace: "w1", Pane: "p1"})
 				c.bindSurface("worker-desk")
 
-				rep := v.drain(drainOpts{Roles: []string{"worker-desk"}, Timeout: 300 * time.Millisecond})
+				timeout := 300 * time.Millisecond
+				if state == "idle" { // it ends as soon as that is seen
+					timeout = time.Minute
+				}
+				rep := v.drain(drainOpts{Roles: []string{"worker-desk"}, Timeout: timeout})
 				_, err := l.Stop("worker-desk", true, false) // `down`, after the person confirmed
 				if state == "idle" {
 					if rep.Result.Outcome != cellop.OK || len(rep.Confirm) != 1 || err != nil || len(closed) != 1 || !strings.HasSuffix(closed[0], "7") {

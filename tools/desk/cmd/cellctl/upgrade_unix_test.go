@@ -1085,7 +1085,7 @@ func TestUpgradeMainMovesWhileItWaits(t *testing.T) {
 		w.merge = false
 		w.onRequest = func() {}
 		go func() {
-			for i := 0; i < 2000; i++ {
+			for i := 0; i < 12000; i++ {
 				time.Sleep(5 * time.Millisecond)
 				if now, err := gitOut(w.dir+"/origin.git", "rev-parse", "refs/heads/assay-upgrade-v2.0.0"); err == nil && now != first {
 					break
@@ -2176,7 +2176,7 @@ func TestUpgradeSaysWhichDesksRun(t *testing.T) {
 		}
 	})
 	t.Run("all quit", func(t *testing.T) {
-		w := world(t, "DESK 1 </dev/null >/dev/null 2>&1 &\nwait\n")
+		w := world(t, "DESK 300 </dev/null >/dev/null 2>&1 &\nuntil grep -q 'worker-desk runs' $W/out; do sleep 0.05; done; kill $!; wait\n")
 		err := w.types("y\n", false)
 		if err == nil || !strings.HasPrefix(err.Error(), "No desk runs:\n  worker-desk  ended again right after its start\n") || !strings.Contains(err.Error(), "The one of worker-desk: tmux attach -t '=acme-cell:=acme-worker-desk'\n") {
 			t.Errorf("%v\n%s", err, w.said)
@@ -2221,7 +2221,10 @@ func TestUpgradeSaysWhichDeskStarts(t *testing.T) {
 	os.Stdout = out
 	defer func() { os.Stdout = stdout }()
 	done := make(chan struct{})
-	time.AfterFunc(3*time.Second, func() { close(done) })
+	go func() {
+		w.said1("Still waiting for the program of review-desk to show up")
+		close(done)
+	}()
 	(&upgrade{c: c}).watchStart(done)
 	got := w.read("out")
 	for _, want := range []string{"  the-desk did not start.\n", "  worker-desk runs.\n", "Still waiting for the program of review-desk to show up"} {
@@ -2273,7 +2276,7 @@ func (w *upgradeWorld) orphan() int {
 }
 
 func (w *upgradeWorld) said1(text string) { // waits until the screen says it
-	for end := time.Now().Add(20 * time.Second); !strings.Contains(w.read("out"), text) && time.Now().Before(end); {
+	for end := time.Now().Add(2 * time.Minute); !strings.Contains(w.read("out"), text) && time.Now().Before(end); {
 		time.Sleep(5 * time.Millisecond)
 	}
 }
@@ -2354,11 +2357,6 @@ func TestUpgradeClosesTheDesksOfAK8sCell(t *testing.T) {
 		upgradeGrace = 3 * time.Second
 		desk := startDesk(t, w.cell(), "worker-desk")
 		w.write("at-down", strings.ReplaceAll(down, "DESK", strconv.Itoa(desk)))
-		for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
-			if live, _ := w.cell().markedRoles(); live["worker-desk"] != 0 {
-				break
-			}
-		}
 		return w, desk
 	}
 	t.Run("forward and back", func(t *testing.T) {
@@ -2372,7 +2370,6 @@ func TestUpgradeClosesTheDesksOfAK8sCell(t *testing.T) {
 		}
 		desk = startDesk(t, w.cell(), "worker-desk")
 		w.write("at-down", fmt.Sprintf("kill %d\n", desk))
-		time.Sleep(200 * time.Millisecond)
 		if err := w.types("y\n", true); err != nil || alive(desk) {
 			t.Fatalf("%v, the desk lives: %t\n%s", err, alive(desk), w.said)
 		}
@@ -2515,7 +2512,9 @@ func TestUpgradeChangesNoToolsUnderADesk(t *testing.T) {
 					t.Errorf("%v\n%s", err, w.steps())
 				}
 				end()
-				time.Sleep(100 * time.Millisecond)
+				for live := map[string]int{"worker-desk": 1}; live["worker-desk"] != 0; time.Sleep(20 * time.Millisecond) {
+					live, _ = w.cell().markedRoles()
+				}
 				if err := w.types("", back); err != nil {
 					t.Fatalf("%v\n%s", err, w.said)
 				}

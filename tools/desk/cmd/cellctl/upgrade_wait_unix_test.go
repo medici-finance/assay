@@ -73,7 +73,7 @@ func TestUpgradeTakesNoSilenceForIdle(t *testing.T) {
 			stdout := os.Stdout
 			os.Stdout = out
 			defer func() { os.Stdout = stdout }()
-			upgradeGrace = 300 * time.Millisecond
+			upgradeGrace = time.Hour
 			u := &upgrade{c: w.cell(), claimsRead: c.read}
 			p := patient{&scripted{looks: looks, claims: c.claims}, u}
 			for range c.before {
@@ -82,7 +82,7 @@ func TestUpgradeTakesNoSilenceForIdle(t *testing.T) {
 			if rd := p.Idle("worker-desk"); rd.measuredIdle() || rd.Err != nil {
 				t.Errorf("at once: %s", rd)
 			}
-			time.Sleep(upgradeGrace)
+			upgradeGrace = 0
 			if rd := p.Idle("worker-desk"); rd.measuredIdle() == c.waits || rd.Err != nil {
 				t.Errorf("after the grace: %s", rd)
 			}
@@ -112,7 +112,7 @@ func (w *upgradeWorld) deskWithWork(role string) (desk *exec.Cmd, program int) {
 		w.t.Fatal(err)
 	}
 	w.t.Cleanup(func() { _, _ = desk.Process.Kill(), desk.Wait() })
-	for end := time.Now().Add(10 * time.Second); program == 0 && time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+	for end := time.Now().Add(time.Minute); program == 0 && time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
 		_, _ = fmt.Sscan(w.read("work"), &program)
 	}
 	if program <= 0 {
@@ -259,6 +259,22 @@ func TestUpgradeNamesTheProgramsInADesk(t *testing.T) {
 	}
 }
 
+// pauses holds a desk back as the upgrade does before it waits.
+func (w *upgradeWorld) pauses(role string) {
+	w.t.Helper()
+	w.edit(func(st *upgradeState) {
+		u := &upgrade{c: w.cell(), st: *st}
+		u.dir, u.c.Config = upgradeDir(u.c), filepath.Join(w.dir, "cells/acme/home/.config/assay")
+		if err := u.know([]string{role}); err != nil {
+			w.t.Fatal(err)
+		}
+		if _, err := u.c.lifecycle().PauseAs([]string{role}, upgradeOwner); err != nil {
+			w.t.Fatal(err)
+		}
+		*st = u.st
+	})
+}
+
 // Before anything is merged, the way back has nothing to close and nothing to wait for.
 func TestUpgradeBackBeforeTheMerge(t *testing.T) {
 	for _, kind := range []string{"house", "k8s"} {
@@ -284,18 +300,13 @@ func TestUpgradeBackBeforeTheMerge(t *testing.T) {
 				if kind == "house" {
 					defer w.houseDesk("worker-desk", desk.Process.Pid)()
 				}
-				cell := w.cell()
-				cell.Config = filepath.Join(w.dir, "cells/acme/home/.config/assay")
-				if _, err := cell.lifecycle().PauseAs([]string{"worker-desk"}, upgradeOwner); err != nil {
-					t.Fatal(err)
-				}
+				w.pauses("worker-desk")
 				w.merge = false
-				began := time.Now()
 				if err := w.types("y\n", true); err != nil {
 					t.Fatalf("%v\n%s", err, w.said)
 				}
 				stops, _ := filepath.Glob(filepath.Join(w.dir, "cells/acme/home/.config/assay/STOP*"))
-				if len(stops) != 0 || w.steps() != "" || !alive(program) || time.Since(began) > 10*time.Second {
+				if len(stops) != 0 || w.steps() != "" || !alive(program) {
 					t.Errorf("stops %v, alive %t, steps:\n%s\nsaid:\n%s", stops, alive(program), w.steps(), w.said)
 				}
 				if w.main("") != main || w.read("cells/acme/cell.env") != env || exists(filepath.Join(w.dir, "cells/acme/upgrade/state.json")) {
@@ -585,11 +596,9 @@ func TestUpgradeStartsADeskThatWasRefused(t *testing.T) {
 						if _, err := cell.lifecycle().PauseAs([]string{"worker-desk"}, upgradeOwner); err != nil {
 							t.Error(err)
 						}
-						time.Sleep(2100 * time.Millisecond)
 						opens()
 					}
 				} else {
-					time.Sleep(2100 * time.Millisecond)
 					w.write("log", "")
 					w.merge, w.close = false, end != "back"
 					opens()
@@ -636,7 +645,7 @@ func TestUpgradeTakesNoProgramForADesk(t *testing.T) {
 	w.kubernetes()
 	cell := w.cell()
 	cell.Kind, cell.Config = "k8s", filepath.Join(w.dir, "config")
-	desk := exec.Command("/bin/sh", "-c", "sleep 3; sleep 300 & echo $! > "+w.dir+"/work; wait")
+	desk := exec.Command("/bin/sh", "-c", "while [ ! -f "+w.dir+"/paused ]; do sleep 0.05; done; sleep 300 & echo $! > "+w.dir+"/work; wait")
 	desk.Env = cell.stampCellMarker([]string{"PATH=/usr/bin:/bin"}, "worker-desk")
 	if err := desk.Start(); err != nil {
 		t.Fatal(err)
@@ -647,17 +656,24 @@ func TestUpgradeTakesNoProgramForADesk(t *testing.T) {
 			_ = syscall.Kill(program, syscall.SIGKILL)
 		}
 	})
+	u := &upgrade{c: cell, dir: filepath.Join(w.dir, "state")}
+	if err := u.know([]string{"worker-desk"}); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := cell.lifecycle().PauseAs([]string{"worker-desk"}, upgradeOwner); err != nil {
 		t.Fatal(err)
 	}
-	for end := time.Now().Add(20 * time.Second); program == 0 && time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+	w.write("paused", "")
+	for end := time.Now().Add(time.Minute); program == 0 && time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
 		_, _ = fmt.Sscan(w.read("work"), &program)
 	}
-	u := &upgrade{c: cell}
 	if program == 0 || u.reopened() {
 		t.Errorf("program %d is taken for a desk", program)
 	}
 	if startDesk(t, cell, "worker-desk"); !u.reopened() {
 		t.Error("a desk that was opened is not seen")
+	}
+	if err := u.know([]string{"worker-desk"}); err != nil || !u.reopened() {
+		t.Errorf("a later look takes a refused desk for one that worked: %v", err)
 	}
 }

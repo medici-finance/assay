@@ -161,8 +161,12 @@ func (u *upgrade) closeDesks() error {
 		return plainf("%s\nThe desks could not be closed; %s. When that is mended, type `cellctl upgrade` again.", ending(out, 8), whyNot(err))
 	}
 	told := false
-	for end := time.Now().Add(upgradeGrace); u.running(); time.Sleep(upgradePoll / 4) {
-		if time.Now().After(end) {
+	for end := time.Now().Add(upgradeGrace); ; time.Sleep(upgradePoll / 4) {
+		late := time.Now().After(end) // the last look begins after the end, however long a look takes
+		if !u.running() {
+			break
+		}
+		if late {
 			return plainf("%s after `cellctl down`, so the tools stay as they are. Close what is left yourself, then type `cellctl upgrade` again.", u.stillRun())
 		}
 		if !told && len(u.working()) > 0 && time.Until(end) < upgradeGrace-upgradePoll/2 {
@@ -775,7 +779,7 @@ func (u *upgrade) up(bin, want string) error {
 		say("Some desks were opened while the upgrade held them back, so they do nothing. I close the desks and start them again.")
 	}
 	// An old `cellctl up` would open the desks that run a second time.
-	if refused || bin == u.st.Old && u.atOldDesks() != "" && len(u.working()) > 0 {
+	if refused || want != u.st.To && u.atOldDesks() != "" && len(u.working()) > 0 {
 		if err := u.rest(); err != nil {
 			return err
 		}
@@ -834,38 +838,50 @@ func (u *upgrade) startOld() error {
 	return u.up(u.st.Old, u.st.From)
 }
 
-// reopened: a desk was opened while a pause of this upgrade held it back. Such a desk was refused at its
-// start and stands still, also when the pause is lifted. What cannot be read counts as one.
-func (u *upgrade) reopened() bool {
+// held lists the roles that a pause of this upgrade holds back.
+func (u *upgrade) held() ([]string, error) {
 	l := &interimLifecycle{c: u.c}
 	rec, err := l.readPauseRecord()
-	if err != nil {
-		return true
-	}
-	since := map[string]time.Time{}
+	var held []string
 	for _, f := range rec.Flags {
 		for _, role := range knownRoles {
-			if at, err := time.Parse(time.RFC3339, f.Created); f.By == upgradeOwner && f.Path == l.pauseFlag(role) && exists(f.Path) {
-				if err != nil {
-					return true
-				}
-				since[role] = at.Add(time.Second) // neither clock knows more than the second
+			if f.By == upgradeOwner && f.Path == l.pauseFlag(role) && exists(f.Path) {
+				held = append(held, role)
 			}
 		}
 	}
-	if len(since) == 0 {
-		return false
+	return held, err
+}
+
+// know notes, right before the pause, the desks that it finds. One that cannot be read is not noted, so
+// it counts as opened later.
+func (u *upgrade) know(roles []string) error {
+	held, _ := u.held()
+	roles = slices.DeleteFunc(slices.Clone(roles), func(role string) bool { return slices.Contains(held, role) })
+	if len(roles) == 0 {
+		return nil
 	}
-	desks, err := u.c.deskStarts()
+	desks, _ := u.c.desks()
+	for _, role := range roles {
+		u.st.Known = append(u.st.Known, desks[role]...)
+	}
+	return u.save()
+}
+
+// reopened: a desk was opened while a pause of this upgrade held it back. Such a desk was refused at its
+// start and stands still, also when the pause is lifted. What cannot be read counts as one.
+func (u *upgrade) reopened() bool {
+	held, err := u.held()
+	if err != nil || len(held) == 0 {
+		return err != nil
+	}
+	desks, err := u.c.desks()
 	if err != nil {
 		return true
 	}
-	for role, at := range since {
-		if slices.ContainsFunc(desks[role], func(start time.Time) bool { return start.After(at) }) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(held, func(role string) bool {
+		return slices.ContainsFunc(desks[role], func(desk string) bool { return !slices.Contains(u.st.Known, desk) })
+	})
 }
 
 // desksRun says of the desks what is so. Those that did not run when the pause was lifted are named.

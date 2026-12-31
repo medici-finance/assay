@@ -113,13 +113,10 @@ func (c *Cell) markedHolder(role string) (*deskkit.LockHolder, error) {
 // markedHelperTime is how long after its start a desk may bring up helpers. Nothing recorded them.
 var markedHelperTime = 30 * time.Second
 
-// deskStarts is when the programs of each role's desks started. A program that a desk started is none.
-func (c *Cell) deskStarts() (map[string][]time.Time, error) {
+// desks names each desk that is there, by role, with the pid of its program and when the kernel started
+// that. A program that a desk started is none.
+func (c *Cell) desks() (map[string][]string, error) {
 	procs, err := cellstop.MarkedProcesses(c.cellMarker(), nil)
-	if err != nil {
-		return nil, err
-	}
-	table, err := programTable()
 	if err != nil {
 		return nil, err
 	}
@@ -127,14 +124,14 @@ func (c *Cell) deskStarts() (map[string][]time.Time, error) {
 	for _, p := range procs {
 		marked[p.PID] = true
 	}
-	starts := map[string][]time.Time{}
+	desks := map[string][]string{}
 	for _, p := range procs {
-		if is, runs := table[p.PID]; runs && !p.Orphan && !marked[is.parent] {
-			starts[p.Role] = append(starts[p.Role], is.since)
+		if !p.Orphan && !marked[p.Parent] {
+			desks[p.Role] = append(desks[p.Role], fmt.Sprintf("%s %d %s", p.Role, p.PID, p.Start))
 		}
 	}
 	if !c.houseMechanics() {
-		return starts, nil
+		return desks, nil
 	}
 	for _, role := range knownRoles { // the record says it too, where a program does not show its marks
 		if r, err := c.liveCadence(role); err != nil {
@@ -144,10 +141,10 @@ func (c *Cell) deskStarts() (map[string][]time.Time, error) {
 			if err != nil {
 				return nil, err
 			}
-			starts[role] = append(starts[role], s.LastStart.UTC().Truncate(time.Second))
+			desks[role] = append(desks[role], fmt.Sprintf("%s %d %s", role, s.PID, s.LastStart.UTC().Format(time.RFC3339Nano)))
 		}
 	}
-	return starts, nil
+	return desks, nil
 }
 
 // markedWork is every process under the desks of a role that has no surface receipt, other than the

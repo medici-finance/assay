@@ -48,6 +48,7 @@ type upgradeState struct {
 	Lines   []wrote     `json:"lines"`
 	Cockpit string      `json:"cockpit"` // where the desks had their windows
 	Stopped []string    `json:"stopped"` // desks that were closed while others still worked
+	Known   []string    `json:"known"`   // desks that worked when they were paused
 	Ends    []string    `json:"ends"`    // the programs of ended desks that the yes was for
 }
 
