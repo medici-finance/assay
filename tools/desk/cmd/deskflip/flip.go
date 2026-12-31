@@ -288,13 +288,6 @@ func flip(o flipOpts) error {
 		o.say("%s OK: open + draft at %s", condPROpenDraft, short(head))
 	}
 
-	// The rollup at this head is read AT MOST ONCE for the whole flip, and two conditions
-	// consume it: reviewer-approved's check-only-CR exemption and checks-green. The reader is
-	// created here, where the head it is addressed by is first known, so neither consumer owns
-	// it and neither can buy a second round trip for the same fact. Each wraps the same raw
-	// outcome in its OWN condition's message (see checksAtHeadOnce).
-	readRollup := checksAtHeadOnce(fg, fr, head)
-
 	// --- hold-until --------------------------------------------------------------
 	if err := deskkit.HoldUntilGate(pr.Body, fr, fg); err != nil {
 		return err
@@ -314,8 +307,13 @@ func flip(o flipOpts) error {
 	// checks-green, 875 of the 1,185 counted above), so a refusal by either costs one wait and
 	// buys none of the paginated reads below. The worker's record is read here too when the
 	// description names one: three requests that need nothing but the description.
+	//
+	// The rollup at this head is read ONCE for the whole flip, and two conditions consume it:
+	// reviewer-approved's check-only-CR exemption and checks-green. Neither owns the read, so
+	// neither can buy a second round trip for the same fact, and each wraps the same raw outcome
+	// in its OWN condition's message (see checksAtHeadOnce).
 	firstReviews := deskkit.Ahead(ahead.ReadAhead, 1, func() ([]reviewInfo, error) { return readReviews(o, fg, fr) })
-	rollupAtHead := deskkit.Ahead(ahead.ReadAhead, 2, readRollup)
+	rollupAtHead := checksAtHeadOnce(ahead, fg, fr, head)
 	// The head commit's committer date, read once: a forge can re-anchor an older review onto a
 	// newer head (#3093), so an APPROVED or security pass "at head" grants only when it was
 	// submitted at or after the head commit existed. See withoutStaleGrants.
@@ -1689,19 +1687,10 @@ func readPR(o flipOpts, fg deskkit.Forge, fr deskkit.ForgeRepo) (prInfo, error) 
 //
 // The error is cached with the value, deliberately: a read that failed once is
 // could-not-check for this flip, not something to retry into.
-func checksAtHeadOnce(fg deskkit.Forge, fr deskkit.ForgeRepo, head string) func() (*deskkit.ChecksAtHead, error) {
-	var (
-		done   bool
-		checks *deskkit.ChecksAtHead
-		err    error
-	)
-	return func() (*deskkit.ChecksAtHead, error) {
-		if !done {
-			done = true
-			checks, err = fg.ChecksAtHead(fr, head)
-		}
-		return checks, err
-	}
+func checksAtHeadOnce(ahead reads, fg deskkit.Forge, fr deskkit.ForgeRepo, head string) func() (*deskkit.ChecksAtHead, error) {
+	return deskkit.Ahead(ahead.ReadAhead, 2, func() (*deskkit.ChecksAtHead, error) {
+		return fg.ChecksAtHead(fr, head)
+	})
 }
 
 // readChecks reads the two CI rollups AT THE HEAD the gate verified and flattens them into

@@ -94,8 +94,8 @@
     {
       "name": "check-only CR (c): read the exemption's rollup at a FIXED sha instead of the reviewed head (a run on another head becomes evidence about this one — reddens TestCitedRunNotAtHead)",
       "file": "cmd/deskflip/flip.go",
-      "old": "\t\tchecks, err = fg.ChecksAtHead(fr, head)",
-      "new": "\t\tchecks, err = fg.ChecksAtHead(fr, \"0000000000000000000000000000000000000000\")"
+      "old": "\t\treturn fg.ChecksAtHead(fr, head)",
+      "new": "\t\treturn fg.ChecksAtHead(fr, \"0000000000000000000000000000000000000000\")"
     },
     {
       "name": "check-only CR (d): drop the requirement that the cited run BE the check the CR named (any green run on the head clears any check-only CR — reddens TestCitedRunWrongCheck)",
@@ -124,8 +124,8 @@
     {
       "name": "make the shared rollup reader re-read the forge on every call (the de-duplication undone)",
       "file": "cmd/deskflip/flip.go",
-      "old": "\t\tif !done {\n\t\t\tdone = true\n\t\t\tchecks, err = fg.ChecksAtHead(fr, head)\n\t\t}\n\t\treturn checks, err",
-      "new": "\t\tdone = true\n\t\t_ = done\n\t\tchecks, err = fg.ChecksAtHead(fr, head)\n\t\treturn checks, err"
+      "old": "\treturn deskkit.Ahead(ahead.ReadAhead, 2, func() (*deskkit.ChecksAtHead, error) {\n\t\treturn fg.ChecksAtHead(fr, head)\n\t})",
+      "new": "\treturn func() (*deskkit.ChecksAtHead, error) {\n\t\treturn fg.ChecksAtHead(fr, head)\n\t}"
     },
     {
       "name": "make readChecks report its could-not-check under the OTHER condition's name (an operator sent to the wrong gate)",

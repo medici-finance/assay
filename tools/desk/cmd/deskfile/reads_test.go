@@ -28,6 +28,11 @@ const (
 	ghTitle = "release history omits the skipped nightly builds"
 )
 
+// spend is overlaptest.Spend as a named case.
+func spend(t *testing.T, name string, limit overlaptest.Limits, run func(*testing.T, time.Duration) *overlaptest.Server) {
+	t.Run(name, func(t *testing.T) { overlaptest.Spend(t, limit, run) })
+}
+
 // TestFilingReadsTogether holds how a filing spends its requests. Before, each was waited for on
 // its own and each label asked for the whole label list again: new 14 requests in 14 rounds,
 // new with a filing key 15, a duplicate 6, check 6.
@@ -49,10 +54,10 @@ func TestFilingReadsTogether(t *testing.T) {
 		{"new, duplicate", "new", nil, oneHit, deskkit.ExitRefused, 7, 1},
 		{"check", "check", nil, noHits, deskkit.ExitOK, 6, 1},
 	} {
-		t.Run(c.name, func(t *testing.T) {
+		spend(t, c.name, overlaptest.Limits{Requests: c.requests, Rounds: c.rounds, InFlight: 8}, func(t *testing.T, delay time.Duration) *overlaptest.Server {
 			withEnv(t)
 			repo := "/repos/" + allowedRepo
-			s := overlaptest.New(t, map[string]overlaptest.Answer{
+			s := overlaptest.New(t, delay, map[string]overlaptest.Answer{
 				"GET /search/issues":                 always(c.hits),
 				"GET " + repo + "/labels":            labels,
 				"POST " + repo + "/labels":           always("HTTP 422"),
@@ -70,7 +75,7 @@ func TestFilingReadsTogether(t *testing.T) {
 			if rc != c.rc {
 				t.Fatalf("rc = %d, want %d\n%s\nasked %v", rc, c.rc, out, s.Asked())
 			}
-			s.AtMost(t, c.requests, c.rounds, 8)
+			return s
 		})
 	}
 }
@@ -88,7 +93,7 @@ func TestFilingReadsJudgedInOrder(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			withEnv(t)
-			s := overlaptest.New(t, map[string]overlaptest.Answer{
+			s := overlaptest.New(t, 0, map[string]overlaptest.Answer{
 				"GET /search/issues":                    overlaptest.Always("HTTP 500"),
 				"GET /repos/" + allowedRepo + "/labels": overlaptest.Always("HTTP 500"),
 			})

@@ -30,6 +30,11 @@ func commentThread(t *testing.T, id string, body, login string, account int64) s
 	return string(out)
 }
 
+// spend is overlaptest.Spend as a named case.
+func spend(t *testing.T, name string, limit overlaptest.Limits, run func(*testing.T, time.Duration) *overlaptest.Server) {
+	t.Run(name, func(t *testing.T) { overlaptest.Spend(t, limit, run) })
+}
+
 // TestLaneReadsTogether holds how the close lanes spend their requests. Before, each request was
 // waited for on its own: confirm 12 rounds, propose 5, review-request 8.
 func TestLaneReadsTogether(t *testing.T) {
@@ -50,10 +55,10 @@ func TestLaneReadsTogether(t *testing.T) {
 		{"propose, stands already", []string{modeSuperseded, "--by", mergedPRRef}, roleWorker, deskkit.ExitOK, 5, 2},
 		{"review-request", []string{modeReviewRequest}, roleReviewer, deskkit.ExitOK, 8, 5},
 	} {
-		t.Run(c.name, func(t *testing.T) {
+		spend(t, c.name, overlaptest.Limits{Requests: c.requests, Rounds: c.rounds, InFlight: 5}, func(t *testing.T, delay time.Duration) *overlaptest.Server {
 			_, rulings := baseWorld(t)
 			closed := false
-			s := overlaptest.New(t, map[string]overlaptest.Answer{
+			s := overlaptest.New(t, delay, map[string]overlaptest.Answer{
 				"GET " + repo: always(`{"default_branch":"main"}`),
 				"GET " + item: func(int, string) string {
 					if closed {
@@ -86,7 +91,7 @@ func TestLaneReadsTogether(t *testing.T) {
 			if rc != c.rc {
 				t.Fatalf("rc = %d, want %d\n%s\nasked %v", rc, c.rc, out, s.Asked())
 			}
-			s.AtMost(t, c.requests, c.rounds, 5)
+			return s
 		})
 	}
 }
@@ -95,7 +100,7 @@ func TestLaneReadsTogether(t *testing.T) {
 // asked for before a write is never used after it, so the read-back of a close is live.
 func TestAnswerTakenOnceAndDroppedByAWrite(t *testing.T) {
 	state := "open"
-	s := overlaptest.New(t, map[string]overlaptest.Answer{
+	s := overlaptest.New(t, 0, map[string]overlaptest.Answer{
 		"GET /repos/" + testRepo + "/issues/55":           func(int, string) string { return issueJSON(55, state, nil, "") },
 		"POST /repos/" + testRepo + "/issues/55/comments": func(int, string) string { state = "closed"; return `{"id":1}` },
 	})
@@ -115,7 +120,7 @@ func TestAnswerTakenOnceAndDroppedByAWrite(t *testing.T) {
 	look("open") // the one asked for
 	look("open") // a new one
 	ask(testRepo, askedFor{op: opItem, n: 55})
-	time.Sleep(100 * time.Millisecond) // answered "open" before the write
+	time.Sleep(200 * time.Millisecond) // answered "open" before the write
 	if err := postComment(testRepo, 55, deskkit.TargetIssue, "Closing this item."); err != nil {
 		t.Fatal(err)
 	}

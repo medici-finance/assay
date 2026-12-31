@@ -9,6 +9,11 @@ import (
 	"github.com/medici-finance/assay/tools/desk/internal/overlaptest"
 )
 
+// spend is overlaptest.Spend as a named case.
+func spend(t *testing.T, name string, limit overlaptest.Limits, run func(*testing.T, time.Duration) *overlaptest.Server) {
+	t.Run(name, func(t *testing.T) { overlaptest.Spend(t, limit, run) })
+}
+
 // TestReplyReadsTogether holds how a reply spends its requests. The visibility and the change used
 // to be waited for in turn: a reply took 3 rounds and a refusal 2.
 func TestReplyReadsTogether(t *testing.T) {
@@ -34,13 +39,13 @@ func TestReplyReadsTogether(t *testing.T) {
 		// The gate still speaks first, whatever the change says.
 		{"visibility unread", "HTTP 500", pull("closed"), deskkit.ExitUnverifiable, 2, 1},
 	} {
-		t.Run(c.name, func(t *testing.T) {
+		spend(t, c.name, overlaptest.Limits{Requests: c.requests, Rounds: c.rounds, InFlight: 2}, func(t *testing.T, delay time.Duration) *overlaptest.Server {
 			work := newBaseFixture(t)
 			withEnv(t, work)
 			old := publicRepoGateFn
 			publicRepoGateFn = deskkit.PublicRepoGate
 			t.Cleanup(func() { publicRepoGateFn = old })
-			s := overlaptest.New(t, map[string]overlaptest.Answer{
+			s := overlaptest.New(t, delay, map[string]overlaptest.Answer{
 				"GET " + repo:                         always(c.visibility),
 				"GET " + repo + "/pulls/7":            always(c.change),
 				"POST " + repo + "/issues/7/comments": always(`{"id":1,"html_url":"https://example.invalid/c"}`),
@@ -52,7 +57,7 @@ func TestReplyReadsTogether(t *testing.T) {
 			if rc != c.rc {
 				t.Fatalf("rc = %d, want %d; asked %v", rc, c.rc, s.Asked())
 			}
-			s.AtMost(t, c.requests, c.rounds, 2)
+			return s
 		})
 	}
 }

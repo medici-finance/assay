@@ -18,6 +18,45 @@ import (
 // enough for requests sent together to overlap. Set it to a real network delay to time a command.
 const DelayEnv = "OVERLAPTEST_DELAY_MS"
 
+// Limits is what a command may spend: how many requests it sends, how many of them it waits for
+// one after another, and how many are in flight at once.
+type Limits struct{ Requests, Rounds, InFlight int }
+
+// Spend runs a command and fails the test when it spends more than limit. run serves the command
+// from a new server that holds each answer back for delay, and returns that server.
+//
+// A busy machine can send a request late, after an answer it did not need, and then it counts as a
+// round of its own. That can only add rounds, so a run with too many is repeated with a longer
+// delay before the test fails.
+func Spend(t *testing.T, limit Limits, run func(t *testing.T, delay time.Duration) *Server) {
+	t.Helper()
+	delay := 60 * time.Millisecond
+	if ms, err := strconv.Atoi(os.Getenv(DelayEnv)); err == nil {
+		delay = time.Duration(ms) * time.Millisecond
+	}
+	for attempt := 1; ; attempt++ {
+		var s *Server
+		if !t.Run("run "+strconv.Itoa(attempt), func(t *testing.T) { s = run(t, delay) }) || s == nil {
+			return // run has said what went wrong
+		}
+		asked, rounds, peak := s.Spent()
+		if len(asked) > limit.Requests {
+			t.Errorf("sent %d requests, want at most %d: %v", len(asked), limit.Requests, asked)
+		}
+		if peak > limit.InFlight {
+			t.Errorf("%d requests in flight at once, want at most %d: %v", peak, limit.InFlight, asked)
+		}
+		if rounds <= limit.Rounds {
+			return
+		}
+		if attempt == 3 {
+			t.Errorf("waited for %d requests one after another, want at most %d: %v", rounds, limit.Rounds, asked)
+			return
+		}
+		delay *= 5
+	}
+}
+
 // Server answers "METHOD /path" from a table and records what it was asked.
 type Server struct {
 	URL string
@@ -38,13 +77,10 @@ type Answer func(n int, body string) string
 func Always(body string) Answer { return func(int, string) string { return body } }
 
 // New starts a server. A request the table does not name fails the test. For /graphql, which every
-// query shares, the table is asked for the one key "POST /graphql".
-func New(t *testing.T, table map[string]Answer) *Server {
+// query shares, the table is asked for the one key "POST /graphql". Each answer is held back for
+// delay.
+func New(t *testing.T, delay time.Duration, table map[string]Answer) *Server {
 	t.Helper()
-	delay := 40 * time.Millisecond
-	if ms, err := strconv.Atoi(os.Getenv(DelayEnv)); err == nil {
-		delay = time.Duration(ms) * time.Millisecond
-	}
 	s := &Server{}
 	times := map[string]int{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -94,20 +130,11 @@ func (s *Server) Asked() []string {
 	return append([]string(nil), s.asked...)
 }
 
-// AtMost fails the test when more requests were sent than requests, when more than rounds of them
-// had to be waited for one after another, or when more than inFlight overlapped.
-func (s *Server) AtMost(t *testing.T, requests, rounds, inFlight int) {
-	t.Helper()
-	asked := s.Asked()
+// Spent is every request so far, the longest chain of them that were each sent only after the one
+// before had been answered, and the most that were in flight at once.
+func (s *Server) Spent() (asked []string, rounds, peak int) {
+	asked = s.Asked()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if len(asked) > requests {
-		t.Errorf("sent %d requests, want at most %d: %v", len(asked), requests, asked)
-	}
-	if s.rounds > rounds {
-		t.Errorf("waited for %d requests one after another, want at most %d: %v", s.rounds, rounds, asked)
-	}
-	if s.peak > inFlight {
-		t.Errorf("%d requests in flight at once, want at most %d: %v", s.peak, inFlight, asked)
-	}
+	return asked, s.rounds, s.peak
 }

@@ -40,6 +40,11 @@ func pullJSON(t *testing.T, head, body string, mergeable any) string {
 	return string(out)
 }
 
+// spend is overlaptest.Spend as a named case.
+func spend(t *testing.T, name string, limit overlaptest.Limits, run func(*testing.T, time.Duration) *overlaptest.Server) {
+	t.Run(name, func(t *testing.T) { overlaptest.Spend(t, limit, run) })
+}
+
 // TestVerbReadsTogether holds how each verb spends its requests. Before, every request was waited
 // for on its own: create 4 rounds, update 4 (3 with --pr), edit 5 (4 with --pr).
 func TestVerbReadsTogether(t *testing.T) {
@@ -66,7 +71,7 @@ func TestVerbReadsTogether(t *testing.T) {
 		{"edit", []string{"edit"}, true, deskkit.ExitOK, 4, 3},
 		{"edit --pr", []string{"edit", "--pr", "42"}, true, deskkit.ExitOK, 4, 3},
 	} {
-		t.Run(c.name, func(t *testing.T) {
+		spend(t, c.name, overlaptest.Limits{Requests: c.requests, Rounds: c.rounds, InFlight: 2}, func(t *testing.T, delay time.Duration) *overlaptest.Server {
 			work := newMediciFixture(t)
 			withEnv(t, work)
 			noPollSleep(t)
@@ -84,7 +89,7 @@ func TestVerbReadsTogether(t *testing.T) {
 			if c.open {
 				listing = "[" + pull + "]"
 			}
-			s := overlaptest.New(t, map[string]overlaptest.Answer{
+			s := overlaptest.New(t, delay, map[string]overlaptest.Answer{
 				repo:                     private,
 				"GET " + pulls:           always(listing),
 				"POST " + pulls:          always(pull),
@@ -103,7 +108,7 @@ func TestVerbReadsTogether(t *testing.T) {
 			if rc != c.rc {
 				t.Fatalf("rc = %d, want %d; asked %v", rc, c.rc, s.Asked())
 			}
-			s.AtMost(t, c.requests, c.rounds, 2)
+			return s
 		})
 	}
 }
@@ -121,18 +126,18 @@ func TestReadsTogetherJudgedInOrder(t *testing.T) {
 		{"visibility unread", "[]", "HTTP 500", "public-repo gate: cannot determine repo visibility", deskkit.ExitUnverifiable},
 		{"visibility unknown", "[]", `{"visibility":"secret"}`, "unrecognised visibility", deskkit.ExitUnverifiable},
 	} {
-		t.Run(c.name, func(t *testing.T) {
+		spend(t, c.name, overlaptest.Limits{Requests: 2, Rounds: 1, InFlight: 2}, func(t *testing.T, delay time.Duration) *overlaptest.Server {
 			work := newMediciFixture(t)
 			withEnv(t, work)
 			stderr := withStderrCapture(t)
-			s := overlaptest.New(t, map[string]overlaptest.Answer{
+			s := overlaptest.New(t, delay, map[string]overlaptest.Answer{
 				pulls: always(c.listing), "GET /repos/medici-finance/assay": always(c.visibility)})
 			realForge(t, s)
 			rc := run([]string{"create", "--title", "add feature", "--body-min", "does the thing\nBrief: fixture/01"})
 			if rc != c.rc || !strings.Contains(stderr.String(), c.want) {
 				t.Errorf("rc = %d, stderr %q; want %d and %q", rc, stderr, c.rc, c.want)
 			}
-			s.AtMost(t, 2, 1, 2)
+			return s
 		})
 	}
 }
