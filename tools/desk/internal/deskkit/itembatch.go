@@ -51,9 +51,8 @@ const (
 	ItemChangeCommits  ItemKind = "change commits"
 	ItemIssueRecord    ItemKind = "issue record"
 	ItemChangeRecord   ItemKind = "change record"
-	// ItemIssueThread is what a reader of the text needs, without the history of states or labels. A batch
-	// makes no own read for it: the caller makes those that it turns out to need, and NeedsOwnRead
-	// tells them.
+	// ItemIssueThread is what a reader of the text needs, without the history of states or labels. Where
+	// no shared query is answered, its own reads are left to the caller, who may not need them all.
 	ItemIssueThread ItemKind = "issue thread"
 )
 
@@ -72,18 +71,6 @@ func (k ItemKind) Parts() []ItemKind {
 }
 
 func (k ItemKind) record() bool { return len(k.Parts()) > 1 }
-
-// lazy says that the caller makes the own reads.
-func (k ItemKind) lazy() bool { return k == ItemIssueThread }
-
-type errOwnRead struct{ error }
-
-// NeedsOwnRead reports whether err says that no shared answer can tell this part of an item, however
-// often it is asked for: only the own read of the item can.
-func NeedsOwnRead(err error) bool {
-	var own errOwnRead
-	return errors.As(err, &own)
-}
 
 // ItemRead is the answer for one item: the field of its kind, or Err. A record has the fields of its
 // parts, and Failed says why a part is not there.
@@ -295,13 +282,10 @@ func itemBatchQuery(kind ItemKind) string {
 // ForgeLimitSpentText opens the reason of every item that was not read because of the limit.
 const ForgeLimitSpentText = "the forge's rate limit is used up"
 
-// rateLimitText is the forge's word for a used-up limit, in whichever message it stands. It needs the
-// spaces: the message, and the text around it, may hold the name of a repository, a path or an
-// address, and those are written without any. rateLimitType is the type of such an error.
-var (
-	rateLimitText = regexp.MustCompile(`(?i)\brate limit|too many requests|abuse detection`)
-	rateLimitType = regexp.MustCompile(`(?i)rate.?limit`)
-)
+// rateLimitText is the forge's word for a used-up limit, in whichever answer it stands: in a message,
+// or as the type of an error. An error text also holds the names of repositories, paths and
+// addresses, so a word counts only as it cannot stand in one: with its spaces, or in capitals by itself.
+var rateLimitText = regexp.MustCompile(`(?i:\brate limit|too many requests|abuse detection)|(?:^|\s)RATE_LIMIT(?:ED)?\b`)
 
 // ForgeLimitSpent reports whether err says that the forge's rate limit is used up. It is wider than
 // IsForgeRateLimited, which decides whether a poller goes on: it reads the forge's message too.
@@ -330,7 +314,7 @@ func (g *GitHubForge) readAlone(repo ForgeRepo, kind ItemKind, n int) ItemRead {
 // is too much for the forge costs only itself. n items take at most 2n-1 requests, plus the own read
 // of each item that a shared answer does not hold. The wide requests go first: one answer shows that the forge is up.
 // When the forge refuses the shared query itself, every item is read alone, unless the first three get no answer either.
-// The own reads of a lazy kind are the caller's.
+// The caller makes those last own reads of an ItemIssueThread.
 func (g *GitHubForge) itemBatch(repo ForgeRepo, kind ItemKind, numbers []int) map[int]ItemRead {
 	if g.onlyRepo != "" && !strings.EqualFold(g.onlyRepo, repo.Slug()) {
 		return itemFailures(numbers, Refused("this read serves only "+g.onlyRepo+"; "+repo.Slug()+" is another repository"))
@@ -372,10 +356,10 @@ func (g *GitHubForge) itemBatch(repo ForgeRepo, kind ItemKind, numbers []int) ma
 		var again errAsk
 		var refused errAlone
 		switch {
-		case errors.As(err, &refused) && !kind.lazy():
+		case errors.As(err, &refused) && kind != ItemIssueThread:
 			alone(slices.Concat(append([][]int{group}, queue...)...))
 			queue = nil
-		case errors.As(err, &again) && len(group) == 1 && kind.lazy():
+		case errors.As(err, &again) && len(group) == 1 && kind == ItemIssueThread:
 			maps.Copy(out, itemFailures(group, err))
 		case errors.As(err, &again) && len(group) == 1:
 			alone(group)
@@ -466,7 +450,7 @@ func (g *GitHubForge) itemGroup(repo ForgeRepo, kind ItemKind, numbers []int) (m
 	}
 	broken := map[int]map[string]string{} // of an item, the field that an error is about: "" for all
 	for _, e := range wire.Errors {
-		if rateLimitType.MatchString(e.Type) || rateLimitText.MatchString(e.Message) {
+		if rateLimitText.MatchString(e.Type) || rateLimitText.MatchString(e.Message) {
 			return nil, fail(spent+": "+e.Message, nil)
 		}
 	}
@@ -519,46 +503,59 @@ func (g *GitHubForge) itemGroup(repo ForgeRepo, kind ItemKind, numbers []int) (m
 			continue
 		}
 		read := ItemRead{}
-		newer := false // the text of the item was read after the shared answer
 		for _, part := range kind.Parts() {
-			one, told := ItemRead{}, false
-			// The edit history proves a text only when it is read with the text or after it.
-			if !newer || part != ItemIssueEdit && part != ItemChangeEdit {
-				one, told = g.partOf(repo, part, n, raw, broken[n])
-			}
-			switch {
-			case told:
-			case kind.lazy():
-				one.Err = Unverifiable(fmt.Sprintf("could-not-check: %s of %s#%d", part, repo.Slug(), n), errOwnRead{errors.New("only its own read can tell")})
-			case newer && read.spent() != nil:
-				one.Err = read.spent()
-			default:
-				one = g.readAlone(repo, part, n)
-				newer = newer || one.Err == nil && (part == ItemIssue || part == ItemChange)
-			}
+			one := g.partOf(repo, part, n, raw, broken[n])
 			if !kind.record() {
 				read = one
 			} else {
 				read.take(part, one)
 			}
 		}
+		if kind.record() {
+			g.proveText(repo, n, raw, &read)
+		}
 		out[n] = read
 	}
 	return out, nil
 }
 
-// partOf reads one part of an item out of a shared answer. It says false where the answer cannot
-// tell and the own read of the part can.
-func (g *GitHubForge) partOf(repo ForgeRepo, part ItemKind, n int, raw json.RawMessage, broken map[string]string) (ItemRead, bool) {
+// proveText reads the edit time of a record again when its text is not the one in the shared answer
+// raw. The edit time proves a text only when it is read with the text or after it, and a text that
+// was read alone may have been edited since the answer.
+func (g *GitHubForge) proveText(repo ForgeRepo, n int, raw json.RawMessage, read *ItemRead) {
+	edit, text := ItemIssueEdit, ""
+	switch {
+	case read.Issue != nil:
+		text = read.Issue.Body
+	case read.Change != nil:
+		edit, text = ItemChangeEdit, read.Change.Body
+	default:
+		return
+	}
+	var in struct{ Body *string }
+	if json.Unmarshal(raw, &in) == nil && in.Body != nil && *in.Body == text {
+		return
+	}
+	one := ItemRead{Err: read.spent()}
+	if one.Err == nil {
+		one = g.readAlone(repo, edit, n)
+	}
+	read.Trust = nil
+	delete(read.Failed, edit)
+	read.take(edit, one)
+}
+
+// partOf reads one part of an item out of a shared answer, or alone where the answer cannot tell.
+func (g *GitHubForge) partOf(repo ForgeRepo, part ItemKind, n int, raw json.RawMessage, broken map[string]string) ItemRead {
 	k := itemBatchKinds[part]
-	lost := func(why string) (ItemRead, bool) {
-		return ItemRead{Err: Unverifiable(fmt.Sprintf("could-not-check: %s of %s#%d: %s", part, repo.Slug(), n, why), nil)}, true
+	lost := func(why string) ItemRead {
+		return ItemRead{Err: Unverifiable(fmt.Sprintf("could-not-check: %s of %s#%d: %s", part, repo.Slug(), n, why), nil)}
 	}
 	for _, l := range k.lists {
 		why, bad := broken[l]
 		switch {
 		case bad && part == ItemLabelMarks: // the label of an event may be gone, and only the own read says so
-			return ItemRead{}, true
+			return ItemRead{}
 		case bad:
 			return lost(why)
 		}
@@ -569,10 +566,13 @@ func (g *GitHubForge) partOf(repo ForgeRepo, part ItemKind, n int, raw json.RawM
 	}
 	if !more {
 		if read, whole := k.read(repo, n, raw); whole {
-			return read, true
+			return read
 		}
 	}
-	return ItemRead{}, part == ItemLabelMarks // whose own read is the caller's
+	if part == ItemLabelMarks {
+		return ItemRead{}
+	}
+	return g.readAlone(repo, part, n)
 }
 
 // cutShort says whether any list in an item goes on after its page. A list that is absent, or that

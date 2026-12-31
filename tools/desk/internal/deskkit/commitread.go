@@ -384,7 +384,7 @@ func (g *GitHubForge) commitBatch(repo ForgeRepo, shas []string, into map[string
 		return nil, err
 	}
 	for _, e := range wire.Errors {
-		if rateLimitType.MatchString(e.Type) || rateLimitText.MatchString(e.Message) {
+		if rateLimitText.MatchString(e.Type) || rateLimitText.MatchString(e.Message) {
 			return nil, Unverifiable(ForgeLimitSpentText+": "+StripControl(e.Message), nil)
 		}
 	}

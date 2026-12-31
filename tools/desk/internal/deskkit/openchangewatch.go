@@ -171,7 +171,7 @@ func (g *GitHubForge) queuedChangesPage(repo ForgeRepo, page []OpenChange, out *
 		if len(e.Path) > 1 && e.Path[0] == "repository" {
 			slot, _ = e.Path[1].(string)
 		}
-		if !at[slot] || rateLimitType.MatchString(e.Type) || rateLimitText.MatchString(e.Message) {
+		if !at[slot] || rateLimitText.MatchString(e.Type) || rateLimitText.MatchString(e.Message) {
 			whole = append(whole, e.Message)
 			continue
 		}

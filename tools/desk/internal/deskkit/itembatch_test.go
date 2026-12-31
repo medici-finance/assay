@@ -57,6 +57,9 @@ func TestARecordHoldsTheEditTimeOfItsBody(t *testing.T) {
 
 // Only the forge's word for a limit counts, and not a name that reads like it.
 func TestForgeLimitSpentReadsNoName(t *testing.T) {
+	if !rateLimitText.MatchString("RATE_LIMITED") || !rateLimitText.MatchString("RATE_LIMIT") {
+		t.Error("the type of an error is not read")
+	}
 	for text, want := range map[string]bool{
 		"API rate limit exceeded for installation ID 1":                   true,
 		"API rate limit already exceeded for user ID 1":                   true,
@@ -64,9 +67,9 @@ func TestForgeLimitSpentReadsNoName(t *testing.T) {
 		"You have triggered an abuse detection mechanism":                 true,
 		ForgeLimitSpentText:                                               true,
 		"internal":                                                        false,
-		"Could not resolve to a Repository with the name 'o/rate-limit'.": false,
+		"Could not resolve to a Repository with the name 'o/RATE_LIMIT'.": false,
 	} {
-		for _, name := range []string{"o/r", "o/rate-limiter", "o/ratelimit", "o/rate_limit", "o/too-many-requests", "o/abuse-detection"} {
+		for _, name := range []string{"o/r", "o/rate-limiter", "o/ratelimit", "o/rate_limit", "o/RATE_LIMIT", "o/too-many-requests", "o/abuse-detection"} {
 			for _, err := range []error{
 				Unverifiable("could-not-check: the issue read of 3 items of "+name+": "+text, nil),
 				Unverifiable("could-not-check: issue", &ForgeAPIError{Status: 403, Method: "GET", Path: "/repos/" + name + "/issues/1", Message: text}),

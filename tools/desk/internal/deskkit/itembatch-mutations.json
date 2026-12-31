@@ -3,27 +3,27 @@
   "control": {
     "name": "CONTROL — no message says that the limit is used up",
     "file": "internal/deskkit/itembatch.go",
-    "old": "`(?i)\\brate limit|too many requests|abuse detection`",
-    "new": "`(?i)no such words`"
+    "old": "(?i:\\brate limit|too many requests|abuse detection)",
+    "new": "(?i:no such words)"
   },
   "mutations": [
     {
       "name": "a text that was read again keeps the edit time of the shared answer",
       "file": "internal/deskkit/itembatch.go",
-      "old": "if !newer || part != ItemIssueEdit && part != ItemChangeEdit {",
-      "new": "if true {"
+      "old": "\t\t\tg.proveText(repo, n, raw, &read)",
+      "new": "\t\t\t_ = raw"
     },
     {
-      "name": "only an issue that was read again has its edit time read again",
+      "name": "only an issue that was read again has its edit time read again, and no change",
       "file": "internal/deskkit/itembatch.go",
-      "old": "(part == ItemIssue || part == ItemChange)",
-      "new": "part == ItemIssue"
+      "old": "\tcase read.Change != nil:\n\t\tedit, text",
+      "new": "\tcase false:\n\t\tedit, text"
     },
     {
       "name": "a name that reads like a limit counts as one",
       "file": "internal/deskkit/itembatch.go",
-      "old": "`(?i)\\brate limit|",
-      "new": "`(?i)rate.?limit|"
+      "old": "(?i:\\brate limit|",
+      "new": "(?i:rate.?limit|"
     }
   ]
 }
