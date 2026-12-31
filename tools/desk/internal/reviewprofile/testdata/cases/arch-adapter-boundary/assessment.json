@@ -3,7 +3,7 @@
   "assessmentId": "arch-adapter-boundary.r1",
   "profile": {"id": "architecture", "version": "1"},
   "subject": {
-    "repository": "example/ledger-service",
+    "repository": "example/lambda-service",
     "base": "4444444444444444444444444444444444444444",
     "head": "5555555555555555555555555555555555555555"
   },

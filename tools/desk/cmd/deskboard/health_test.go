@@ -375,14 +375,14 @@ func TestHealth_PositiveControl_RedDefaultBranch(t *testing.T) {
 	if bh.Red != 1 || len(bh.RedRepos) != 1 || bh.RedRepos[0] != "example-org/example-k8s" {
 		t.Fatalf("expected exactly example-k8s RED; got red=%d repos=%v", bh.Red, bh.RedRepos)
 	}
-	var ledger branchHealthRow
+	var k8sRow branchHealthRow
 	for _, r := range bh.Repos {
 		if r.Repo == "example-org/example-k8s" {
-			ledger = r
+			k8sRow = r
 		}
 	}
-	if ledger.State != bhRed || len(ledger.Failing) != 1 || ledger.Failing[0] != "validate" {
-		t.Errorf("ledger row = %+v, want state=red failing=[validate]", ledger)
+	if k8sRow.State != bhRed || len(k8sRow.Failing) != 1 || k8sRow.Failing[0] != "validate" {
+		t.Errorf("example-k8s row = %+v, want state=red failing=[validate]", k8sRow)
 	}
 	if bh.Repos[0].State != bhRed {
 		t.Errorf("the RED repo must sort first; got %q first", bh.Repos[0].State)
@@ -394,8 +394,8 @@ func TestHealth_PositiveControl_RedDefaultBranch(t *testing.T) {
 	if code := run([]string{"health", "--table"}, &out, &errb); code != deskkit.ExitOK {
 		t.Fatalf("run(health --table) = exit %d, stderr=%s", code, errb.String())
 	}
-	if !strings.Contains(out.String(), "MAIN-RED: ledger") {
-		t.Fatalf("table output must carry a MAIN-RED line for ledger; got:\n%s", out.String())
+	if !strings.Contains(out.String(), "MAIN-RED: lambda") {
+		t.Fatalf("table output must carry a MAIN-RED line for the aliased repo; got:\n%s", out.String())
 	}
 	t.Logf("positive control (example-k8s red-branch payload):\n%s", out.String())
 }

@@ -187,6 +187,7 @@ checks:
     text: prints the three counts and exits 0 — all four path sites (`rootsValid` and the launcher check in `cell.go`, the launcher checks in `new.go` and `set.go`) call the one shared check that row 12 tests, so no site keeps a private check that row 12 does not see. Today it prints `cell=0 new=0 set=0` and exits 1
   - id: "14"
     class: host
+    timeout: 45m
     tags: [mutation]
     run: |-
       cd tools/desk || exit 3
