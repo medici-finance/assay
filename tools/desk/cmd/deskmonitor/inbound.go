@@ -35,7 +35,7 @@ import (
 	"io"
 )
 
-const inboundUsage = `Usage: deskmonitor inbound [--token-file OWNER=PATH ...] [owner/repo ...]
+const inboundUsage = `Usage: deskmonitor inbound [--token-file OWNER=PATH ...] [--live-copy PATH] [owner/repo ...]
 
 Stateful open-issue monitor across the given repos (or ./.assay/repos.txt, or the
 current repo's origin remote). Meant to be re-run on a cadence behind the harness
@@ -65,6 +65,11 @@ Options:
                               PATH (an owner-only file, read and never copied).
                               Repeatable, one per owner. An unusable file is a
                               precondition failure (exit 1), never a fallback.
+  --live-copy PATH            read the repositories named in PATH (a
+                              forge-live-copy-v1 file) from the local live copy
+                              server instead of the forge. Off unless given, and
+                              unqualified: see docs/forge-service.md. A failed read
+                              of the copy is a failed read, never a direct one.
 
 Environment:
   INBOUND_MONITOR_STATE_DIR    per-repo state (default <temp dir>/assay-inbound-monitor).
@@ -79,7 +84,7 @@ Environment:
 Exit codes:
   0  every repo polled cleanly (armed, quiet, or emitted INBOUND lines)
   1  precondition failure — no repos resolvable, unusable state dir, bad knob,
-     malformed or unusable --token-file
+     malformed or unusable --token-file or --live-copy file
      Repo-set refusals first print MONITOR-DEGRADED on stdout.
   2  at least one repo went DEGRADED (read failed, truncated, collapsed or
      rate-limited) — state RETAINED
@@ -115,6 +120,9 @@ type inboundConfig struct {
 // — "<slug>#<num> <updatedAt>" — plus the RAW count the forge returned. It is a package var so the
 // property tests can drive a cycle without a backend; production reads through forgeFor.
 var fetchIssueKeys = func(repo string) ([]string, error) {
+	if liveCopy.reader.Serves(repo) {
+		return liveCopy.keys(repo)
+	}
 	f, fr, err := forgeFor(repo)
 	if err != nil {
 		return nil, err
@@ -129,9 +137,14 @@ var fetchIssueKeys = func(repo string) ([]string, error) {
 		if ts == "" {
 			ts = "null" // jq's rendering of an absent updatedAt — the script's key for the same answer
 		}
-		keys = append(keys, fmt.Sprintf("%s#%d %s", repo, is.Number, ts))
+		keys = append(keys, issueKey(repo, is.Number, ts))
 	}
 	return keys, nil
+}
+
+// issueKey is one line of a state file: "<slug>#<num> <updatedAt>".
+func issueKey(repo string, number int, updatedAt string) string {
+	return fmt.Sprintf("%s#%d %s", repo, number, updatedAt)
 }
 
 func runInbound(args []string, stdout, stderr io.Writer) int {
@@ -159,6 +172,9 @@ func runInbound(args []string, stdout, stderr io.Writer) int {
 		return fail(err)
 	}
 
+	if liveCopy, args, err = splitLiveCopy(args, stderr); err != nil {
+		return fail(err)
+	}
 	files, repoArgs, err := splitTokenFiles(args)
 	if err != nil {
 		return fail(err)

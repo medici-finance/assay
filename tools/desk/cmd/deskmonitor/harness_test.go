@@ -20,6 +20,7 @@ package main
 // reads happen, not only about what is printed.
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -27,6 +28,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -39,6 +41,9 @@ import (
 type fixtureIssue struct {
 	Number    int    `json:"number"`
 	UpdatedAt string `json:"updatedAt"`
+	Closed    bool   `json:"closed,omitempty"` // served to a state=all read only
+	Title     string `json:"title,omitempty"`  // default "fixture issue"
+	Login     string `json:"login,omitempty"`  // default "someone"
 }
 
 type fixturePR struct {
@@ -167,6 +172,9 @@ type forgeFake struct {
 	// another head than the list gave.
 	broken, moved map[int]bool
 	auths         []string // every Authorization header seen
+	lastAuth      string   // the newest of them, kept when auths is taken
+	validators    int      // requests that carried If-None-Match or If-Modified-Since
+	honourSince   bool     // filter the issue listing by its since parameter, as GitHub does
 }
 
 func newForgeFake(t *testing.T) *forgeFake {
@@ -194,6 +202,15 @@ func (f *forgeFake) takeReads() []string {
 	return r
 }
 
+// takeCalls returns how many requests of any kind reached the fake since the last call.
+func (f *forgeFake) takeCalls() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	n := len(f.auths)
+	f.auths = nil
+	return n
+}
+
 func (f *forgeFake) note(repo string) {
 	if n := len(f.reads); n == 0 || f.reads[n-1] != repo {
 		f.reads = append(f.reads, repo)
@@ -203,7 +220,11 @@ func (f *forgeFake) note(repo string) {
 func (f *forgeFake) serve(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.auths = append(f.auths, r.Header.Get("Authorization"))
+	f.lastAuth = r.Header.Get("Authorization")
+	f.auths = append(f.auths, f.lastAuth)
+	if r.Header.Get("If-None-Match") != "" || r.Header.Get("If-Modified-Since") != "" {
+		f.validators++
+	}
 	w.Header().Set("Content-Type", "application/json")
 
 	var repo string
@@ -272,6 +293,12 @@ func (f *forgeFake) serve(w http.ResponseWriter, r *http.Request) {
 			per = 30
 		}
 		// The REST listing's rows: the issues, then PRRows open pull requests (pull_request set).
+		if r.URL.Query().Get("state") != "all" {
+			rd.Issues = slices.DeleteFunc(slices.Clone(rd.Issues), func(is fixtureIssue) bool { return is.Closed })
+		}
+		if since := r.URL.Query().Get("since"); f.honourSince && since != "" {
+			rd.Issues = slices.DeleteFunc(slices.Clone(rd.Issues), func(is fixtureIssue) bool { return is.UpdatedAt <= since })
+		}
 		total := len(rd.Issues) + rd.PRRows
 		lo, hi := (page-1)*per, page*per
 		if lo > total {
@@ -288,7 +315,7 @@ func (f *forgeFake) serve(w http.ResponseWriter, r *http.Request) {
 			if i >= len(rd.Issues) {
 				n := 1000000 + i
 				items = append(items, map[string]any{
-					"number": n, "title": "fixture pr", "user": map[string]any{"login": "someone", "id": 7},
+					"number": n, "state": "open", "title": "fixture pr", "user": map[string]any{"login": "someone", "id": 7},
 					"labels": []any{}, "created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-09-01T00:00:00Z",
 					"html_url":     "https://github.com/" + repo + "/pull/" + strconv.Itoa(n),
 					"pull_request": map[string]any{"url": "https://api.github.com/repos/" + repo + "/pulls/" + strconv.Itoa(n)},
@@ -296,8 +323,13 @@ func (f *forgeFake) serve(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			is := rd.Issues[i]
+			state := "open"
+			if is.Closed {
+				state = "closed"
+			}
 			items = append(items, map[string]any{
-				"number": is.Number, "title": "fixture issue", "user": map[string]any{"login": "someone", "id": 7},
+				"number": is.Number, "state": state, "title": cmp.Or(is.Title, "fixture issue"),
+				"user":   map[string]any{"login": cmp.Or(is.Login, "someone"), "id": 7},
 				"labels": []any{}, "created_at": "2026-01-01T00:00:00Z", "updated_at": is.UpdatedAt,
 				"html_url": "https://github.com/" + repo + "/issues/" + strconv.Itoa(is.Number),
 			})

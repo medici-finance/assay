@@ -2,7 +2,7 @@
 // change?" pollers a desk window arms behind the harness Monitor tool, as a Go verb the release
 // already ships instead of two bash scripts a native-Windows adopter cannot run.
 //
-//	deskmonitor inbound [--token-file OWNER=PATH ...] [owner/repo ...]   open issues (intake desk; scanloop arms it)
+//	deskmonitor inbound [--token-file OWNER=PATH ...] [--live-copy PATH] [owner/repo ...]   open issues (intake desk; scanloop arms it)
 //	deskmonitor pr [owner/repo ...]                                      open PRs (review desk)
 //
 // Each is the port of a script that stays in the plugin tree as its PARITY ORACLE
@@ -29,7 +29,7 @@ import (
 const usage = `deskmonitor — the desk roles' stateful inbound pollers.
 
 usage:
-  deskmonitor inbound [--token-file OWNER=PATH ...] [owner/repo ...]
+  deskmonitor inbound [--token-file OWNER=PATH ...] [--live-copy PATH] [owner/repo ...]
       open-issue poll (the intake desk's inbound surface; scanloop arms it).
   deskmonitor pr [owner/repo ...]
       open-PR poll (the review desk's queue monitor).
