@@ -1146,6 +1146,13 @@ are scanned again. A flagged string that an earlier push cleared with
 create; each needs its own audited override. This breadth is deliberate: a value
 already on the destination is still in the history the PR publishes.
 
+For the same reason the outbound check, on a target that is not known-private, also reads
+the paths and lines that each commit of the branch adds, and not only the net diff. A line
+that one commit adds and a later one removes is refused, and the refusal names the commit.
+Another commit on top does not clear it: push a new branch without that commit. Commits
+merged in from the default branch are not read, and of a merge commit only what differs
+from all of its parents is.
+
 `--check-remote` is also the preflight for the public-repo write gate. Offline
 `--check` cannot read live visibility, so it reports that gate as not checked and
 names `--check-remote` as the mode that runs it. `--check-remote` runs the real gate
