@@ -2525,8 +2525,12 @@ per repository. The queue itself is one list of the issues that carry any of the
 hundred to a request; where GitHub does not give that list, or it is not proven whole, all open
 issues are listed as before. Every poll judges what the forge says at that time; nothing
 that a poll read is kept for the next one. Issues that the shared query does not give whole
-are asked for once more in smaller queries, and then each on its own, however many they are; only
-a used-up rate limit ends that. On GitLab every issue is read on its own.
+are asked for again in smaller queries, for as long as each round gives at least half of them, and
+then each on its own, however many they are. When the text of an issue is read again and has
+changed, so is the time of its last edit. When GitHub's limit for queries is used up, no more queries are sent;
+the issue itself is still read on its own, which GitHub counts against another limit, and an issue
+that cannot be judged without its history is could-not-check. A used-up limit for those reads ends
+them too. On GitLab every issue is read on its own.
 `deskinbox html` reads its issues in the same way. Its Flow section comes from `statusgen` and
 `deskboard`, whose own reads are not part of this.
 
