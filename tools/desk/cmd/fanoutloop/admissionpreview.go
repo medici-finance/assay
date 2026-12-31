@@ -84,7 +84,10 @@ func (f *FanoutLoop) admissionPreview() string {
 // in tests.
 var planOccupancy func(root, repo string) (int, error)
 
-const occupancyTimeout = 60 * time.Second
+const (
+	claimTool        = "deskclaim-ref"
+	occupancyTimeout = 60 * time.Second
+)
 
 // liveOccupancy counts repo's live dispatch claims the way the admission gate does: from the claim
 // tool's own listing, read with this session's role credential. A partial listing is an error.
@@ -103,9 +106,9 @@ func liveOccupancy(root, repo string) (int, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), occupancyTimeout)
 	defer cancel()
-	r := deskkit.Run(deskkit.ToolCall{Dir: root, Name: "deskclaim-ref",
+	r := deskkit.Run(deskkit.ToolCall{Dir: root, Name: claimTool,
 		Args:  []string{"list", "--repo", repo, "--token-file", cred.Path},
-		Start: func(name string, args ...string) *exec.Cmd { return exec.CommandContext(ctx, name, args...) }})
+		Start: func(_ string, args ...string) *exec.Cmd { return exec.CommandContext(ctx, claimTool, args...) }})
 	if r.Failed() {
 		return 0, r.Fail(deskkit.ExitUnverifiable, "cannot list dispatch claims in %s", repo)
 	}

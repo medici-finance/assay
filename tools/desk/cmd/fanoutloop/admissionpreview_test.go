@@ -31,9 +31,10 @@ func planText(t *testing.T, f *FanoutLoop) string {
 	return out.String()
 }
 
-// regression: #1923
 // TestPlanNamesWaitingRepair: the plan previews the admission decision and names the waiting
 // repair, and says could-not-check when it has no count of the live claims.
+//
+// regression: #1923
 func TestPlanNamesWaitingRepair(t *testing.T) {
 	s := planText(t, previewLoop(t))
 	for _, want := range []string{"admission preview (repair-admission-v1, gate off", "1 waiting, first repair example-stream/17: could-not-check: live claims"} {
@@ -46,6 +47,8 @@ func TestPlanNamesWaitingRepair(t *testing.T) {
 // TestPlanPreviewVerdicts: the preview prints the shared evaluator's answer on the gate's inputs. A
 // pool of 8 with one slot kept for rework has room for a fresh item at 6 claims, keeps the last slot
 // for the repair at 7, and is full at 8.
+//
+// regression: #1923
 func TestPlanPreviewVerdicts(t *testing.T) {
 	for _, c := range []struct {
 		occupied      int
@@ -80,6 +83,8 @@ func TestPlanPreviewVerdicts(t *testing.T) {
 
 // TestPlanPreviewUnread: an input that was not read prints could-not-check and no verdict, and with
 // no repair waiting the claims are not read at all.
+//
+// regression: #1923
 func TestPlanPreviewUnread(t *testing.T) {
 	f := previewLoop(t)
 	f.Occupancy = func(string) (int, error) { return 0, errors.New("list was\npartial") }
@@ -100,9 +105,10 @@ func TestPlanPreviewUnread(t *testing.T) {
 	}
 }
 
-// regression: #1923
 // TestPlanUnreadRepair: the rework lane stops on a repair row it cannot read, instead of planning
 // without that repair.
+//
+// regression: #1923
 func TestPlanUnreadRepair(t *testing.T) {
 	setupDeskHome(t)
 	for name, row := range map[string]string{
@@ -111,7 +117,7 @@ func TestPlanUnreadRepair(t *testing.T) {
 		"no id":       `{"brief":"example-stream/17","repair_schema":"repair-obligation-v1","state":"needs-assignment","blocker_kind":"implementation"}`,
 	} {
 		root := t.TempDir()
-		t.Setenv(deskkit.RootsEnv, "example-org/app="+root)
+		t.Setenv(deskkit.RootsEnv, "medici-finance/assay="+root)
 		writeFile(t, root, "docs/streams/repair-obligations.jsonl", row+"\n")
 		f := &FanoutLoop{Root: root, Board: func() ([]BoardRow, error) { return nil, nil }, Rework: noRework}
 		err := renderPlan(f, &bytes.Buffer{})

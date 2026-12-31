@@ -24,10 +24,11 @@ func (b *demandReadBackend) reservedDemand() (map[string]int, string, error) {
 	return b.live.reservedDemand()
 }
 
-// regression: #1923
 // TestAdmissionUnreadRepair: the gate answers could-not-check, and names the file and line, for a
 // repair row it cannot read. Skipping the row counted a waiting repair as no demand and let a fresh
 // item take the slot kept for it.
+//
+// regression: #1923
 func TestAdmissionUnreadRepair(t *testing.T) {
 	restoreAdmission(t)
 	t.Setenv(deskkit.RootsEnv, "")

@@ -35,6 +35,8 @@ func writeRepairLog(t *testing.T, root, text string) string {
 
 // TestRepairLogUnreadableRow: a row that cannot be read stops the read and is named by file and
 // line, after a blank line and a good row have been counted.
+//
+// regression: #1923
 func TestRepairLogUnreadableRow(t *testing.T) {
 	good, err := NewRepairObligation("example-org/app", "s/2", "wr", []int{1}, BlockerImplementation,
 		"r", "e", "", "2026-09-20T00:00:00Z").MarshalLine()
@@ -57,6 +59,8 @@ func TestRepairLogUnreadableRow(t *testing.T) {
 
 // TestRepairLogMissing: no log is the answer "no repair is owed"; a log that is there and cannot be
 // read is not.
+//
+// regression: #1923
 func TestRepairLogMissing(t *testing.T) {
 	t.Setenv(RootsEnv, "")
 	root := t.TempDir()
@@ -72,22 +76,30 @@ func TestRepairLogMissing(t *testing.T) {
 }
 
 // TestRepairRootsUnread: roots that were not read are never "no repairs".
+//
+// regression: #1923
 func TestRepairRootsUnread(t *testing.T) {
 	root := t.TempDir()
 	for name, env := range map[string]string{
 		"malformed": "not a roots map",
-		"absent":    "example-org/app=" + filepath.Join(root, "gone"),
+		"absent":    "medici-finance/assay=" + filepath.Join(root, "gone"),
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv(RootsEnv, env)
-			if got, err := AdmissionObligations(root); err == nil {
+			got, err := AdmissionObligations(root)
+			if err == nil {
 				t.Fatalf("DESK_ROOTS=%q read as %v", env, got)
+			}
+			if name == "absent" && !strings.Contains(err.Error(), "repair root could not be read") {
+				t.Fatalf("the absent root was not what stopped the read: %v", err)
 			}
 		})
 	}
 }
 
 // TestRunnableRepairs: only the repairs a worker may take now are demand, and the first is named.
+//
+// regression: #1923
 func TestRunnableRepairs(t *testing.T) {
 	now := time.Date(2026, 9, 20, 1, 0, 0, 0, time.UTC)
 	ob := func(brief, kind string) RepairObligation {
