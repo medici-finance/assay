@@ -39,7 +39,7 @@ func (u *upgrade) lookEnded() (*reconcilePlan, *deskCommsConfig) {
 		case p.Kind == probeStale && p.class() == reconcileAlive && len(p.Running) > 0:
 			pids := strings.ReplaceAll(joinInts(p.Running), ",", "")
 			names, _ := exec.Command("ps", "-o", "comm=", "-p", strings.ReplaceAll(pids, " ", ",")).Output()
-			u.need("%s has no window any more, but it left something running (%s), and I never end a program that may be working. When it has nothing left to do, end it with: kill %s", p.Role, strings.Join(strings.Fields(string(names)), " "), pids)
+			u.need("%s ended, but it left something running (%s), and I never end a program that may be working. When it has nothing left to do, end it with: kill %s", p.Role, strings.Join(strings.Fields(string(names)), " "), pids)
 		case p.Kind == probeStale:
 			recover := "cadence " + u.c.Name + " recover " + p.Role
 			if p.Role == "comms" {
@@ -55,11 +55,16 @@ func (u *upgrade) lookEnded() (*reconcilePlan, *deskCommsConfig) {
 
 // tellEnded names them once.
 func (u *upgrade) tellEnded() {
-	for _, role := range u.ended {
-		if !slices.Contains(u.toldEnded, role) {
-			u.toldEnded = append(u.toldEnded, role)
-			say("%s ended by itself; I clear what it left behind. Its worktrees and branches stay.", role)
+	var roles []string
+	for _, role := range append(slices.Clone(knownRoles), "comms") {
+		if slices.Contains(u.ended, role) && !slices.Contains(u.toldEnded, role) {
+			roles = append(roles, role)
 		}
+	}
+	if u.toldEnded = append(u.toldEnded, roles...); len(roles) == 1 {
+		say("%s ended by itself; I clear what it left behind. Its worktrees and branches stay.", roles[0])
+	} else if len(roles) > 1 {
+		say("%s ended by themselves; I clear what they left behind. Their worktrees and branches stay.", strings.Join(roles, " and "))
 	}
 }
 
@@ -127,10 +132,10 @@ func (u *upgrade) working() []string {
 // after the other. It ends when done is closed.
 func (u *upgrade) watchStart(done <-chan struct{}) {
 	began, seen, quiet := time.Now().Add(-time.Second), map[string]bool{}, time.Now()
-	for {
+	for last := false; !last; {
 		select {
 		case <-done:
-			return
+			last = true
 		case <-time.After(upgradePoll / 10):
 		}
 		up := u.working()
@@ -150,7 +155,7 @@ func (u *upgrade) watchStart(done <-chan struct{}) {
 			}
 			seen[role], quiet = true, time.Now()
 		}
-		if len(open) > 0 && time.Since(quiet) > 3*upgradePoll {
+		if len(open) > 0 && !last && time.Since(quiet) > 3*upgradePoll {
 			quiet = time.Now()
 			say("  Still waiting for the program of %s to show up in its window. Each gets %.0f minutes.", strings.Join(open, ", then "), upDefaultLeaseWait.Minutes())
 		}

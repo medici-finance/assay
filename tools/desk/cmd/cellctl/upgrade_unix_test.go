@@ -645,6 +645,10 @@ func TestUpgradeClearsADeskThatEnded(t *testing.T) {
 				} else {
 					w.upgraded()
 				}
+				line := line
+				if name == "all of the terminal is gone" {
+					line = "worker-desk and the-desk ended by themselves; I clear what they left behind."
+				}
 				if strings.Count(w.said, line) != 1 || strings.Contains(w.said, "recovery recorded") {
 					t.Errorf("said:\n%s", w.said)
 				}
@@ -734,7 +738,7 @@ func TestUpgradeEndsNoProgramThatLives(t *testing.T) {
 	}
 	writeStale(t, w.cell(), "worker-desk", deadPID(t), "1.000000", child.Process.Pid, start)
 	settles := fmt.Sprintf("kill %d", child.Process.Pid)
-	w.unchanged("y\n", "worker-desk has no window any more", "(sleep)", settles, "Nothing was changed.", "type `cellctl upgrade` again")
+	w.unchanged("y\n", "worker-desk ended, but it left something running", "(sleep)", settles, "Nothing was changed.", "type `cellctl upgrade` again")
 	if !alive(child.Process.Pid) {
 		t.Fatal("it was ended")
 	}
