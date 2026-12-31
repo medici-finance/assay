@@ -90,8 +90,9 @@ as the only sanctioned path and says a failed or empty mint is a stop to report.
   discovery: it guards a credential, not a path, so a session outside any checkout
   is refused too. Malformed hook input or tool input stays a no-decision (fail open).
 - **What refuses.** A trigger word anywhere in the command text refuses
-  (`deskcore/writepolicy/forgetoken.go`). Apart from the one clearing described
-  below, the guard does not parse the shell: it has no lexer, no command positions
+  (`deskcore/writepolicy/forgetoken.go`), unless the whole call is one of the shapes
+  under [Cleared shapes](#cleared-shapes). Apart from those and the one clearing described
+  below, this match does not parse the shell: it has no lexer, no command positions
   and no quoting or heredoc model. Apart from that clearing, its one piece of shell
   modelling is the normalization below, and that keeps every reading it models
   instead of choosing one, so any reading that completes a trigger word refuses,
@@ -162,9 +163,11 @@ as the only sanctioned path and says a failed or empty mint is a stop to report.
   and a test name holding `Token` do not match. The match is one pass per trigger
   word, linear in the command's length.
 - **Accepted false refusals (desk-decided).** Text naming a trigger word as data is
-  refused like a read. Examples: `echo 'gh auth token'`, `grep -n 'auth' notes.md`,
-  `rg -n token src/`, a comment, a heredoc written to a file that says "token",
-  `mkdir -p auth`, `gh auth status`, `gh auth login`, `gh pr view token`,
+  refused like a read by this match. A search, a note or a small program that names one
+  now runs as a cleared shape, unless it also names gh or a credential store. The forms
+  below refuse in the core match; a few of them run all the same when the call is a
+  cleared shape under the role's token. Examples: `echo 'gh auth token'`,
+  `grep -n 'gh auth token' notes.md`, `gh auth status`, `gh auth login`, `gh pr view token`,
   `git status && gh pr create -t title` (`pr create` is not a listed read),
   `gh status` and `gh api repos/x/y/pulls | grep status` (a gh alias could sit
   under either), `cd x && gh pr view 1 -s status` and
@@ -219,6 +222,89 @@ as the only sanctioned path and says a failed or empty mint is a stop to report.
 | 8 | A backslash sequence read both ways: a line continuation a shell drops at the end of its input (the last body line of a quoted heredoc fed to it), and an escape decoding to a blank or a newline at a word's end or start, at the core and at the hook | `cd deskcore && go test ./writepolicy/ -run 'TestForgeWordBreak' -count=1`; `cd tools/desk && go test ./cmd/writeguard/ -run 'TestHookWordBreak' -count=1` | PASS |
 | 9 | `gh` and `status` clear only as listed reads: those reads allowed, on their own or with the role mint and a command-scoped `GH_TOKEN`; computed words, gh aliases, other programs, flags off the closed list, anything but a literal field path for `--jq`, a quoted blank, a number that opens a file, an `unset` of `GH_CONFIG_DIR` or of a minted variable, and every literal `gh auth` form refused; a `--json` field list on a listed read, `status` included, allowed beside any other command (#8202), at the core and at the hook | `cd deskcore && go test ./writepolicy/ -run 'TestForgeStatusComputedForms\|TestForgeStatusAliasForms\|TestForgeStatusOtherCommands\|TestForgeStatusReadsAllowed\|TestForgeStatusKeepsAuthForms\|TestForgeStatusRetainedRefusals\|TestForgeStatusJqFieldPathsOnly\|TestForgeStatusQuotedBlank\|TestForgeStatusGhArgsClosed\|TestForgeStatusExpansionBesideRead\|TestForgeStatusQuotedSeparators\|TestForgeStatusBlankForms\|TestForgeStatusWebValueForms\|TestForgeStatusFilterNumbers\|TestForgeStatusClearedWordsSurviveExpansion\|TestForgeStatusFilterOperandQuotes\|TestForgeStatusWordsReadLikeTheShell\|TestForgeStatusClearedFiltersOpenNoFile\|TestForgeStatusClosedSets\|TestForgeStatusPrefixNeedsMint\|TestForgeStatusPrefixFormsRunTheMint\|TestForgeStatusGitDirReads\|TestForgeStatusUnsetNames\|TestForgeStatusDirUnsetNearMiss\|TestForgeStatusUnsetMinted\|TestForgeStatusFieldListCleared' -count=1`; `cd tools/desk && go test ./cmd/writeguard/ -run 'TestHookStatusReads\|TestHookStatusWordsReadLikeTheShell\|TestHookStatusGitDirUnset\|TestHookStatusUnsetMinted\|TestHookStatusFieldList' -count=1` | PASS |
 
+### Cleared shapes
+
+From July to December 2026 this rule and the filter rule below blocked about 3,100 calls
+on one machine. About 40 ran a read of a stored login. The rest were searches and notes
+that said "token", and gh reads made with the role's own token. A rule that is wrong 98
+times in 100 teaches a session to work around it, so the guard now clears the shapes it
+can show to be harmless and refuses the rest as before.
+
+**Two designs were compared.**
+
+- **Make the login unreachable, then relax.** Desk sessions would run with a gh
+  configuration that holds no login. This does not hold on macOS. gh keeps the login in
+  the keychain, and with an empty `GH_CONFIG_DIR` and no `GH_TOKEN` it still asks the
+  keychain for the host's token (`ActiveToken` in gh's `internal/config`, read at 2.89.0;
+  the same was found in #1145 and #1631). House cells keep the operator's gh configuration
+  on purpose. The guard could confirm the condition only by asking the keychain on each
+  call, and the honest answer there is that the login is reachable. Not chosen.
+- **Clear a closed set of shapes.** Chosen. The guard decides from the call and from files
+  it looks at itself, so it takes nothing on trust.
+
+**How a call clears.** The match above runs first and is unchanged. Only a call it refuses
+gets this far, so an ordinary call pays nothing. All of these must hold:
+
+1. **The whole text is read** (`deskcore/writepolicy/shellstrict.go`). This is a
+   recognizer for a small part of the shell that sh, dash, bash 3.2, bash 5 and zsh read
+   alike. It does not skip what it does not know, which is how each earlier parser was
+   tricked: one byte outside that part and the refusal stands. Backquotes, `$'…'`,
+   arithmetic, `case`, functions, subshells, `&`, `>|`, arrays, brace and bracket
+   expansion and stray backslashes are all outside it.
+2. **No mention, even as data**, of gh (other than a gh command judged under 4), its
+   configuration, `git credential`, the keychain, `oauth_token` or `$name auth`. So no
+   text that spells a credential read clears by being quoted, echoed, commented out or
+   written to a file.
+3. **Every command is on a closed list** (`forgetools.go`) with arguments it admits:
+   printing, searching, listing, copying and editing named files; `git` reads and
+   `git add`, with no remote and no hook; `jq`, `awk` and `sed` programs that open no file
+   and run nothing; a python program written out in the call that imports only listed
+   modules and names each file it opens (`forgepython.go`); this repository's own forge
+   verbs that never start gh. No command name is computed, and no argument has a value the
+   text does not settle.
+4. **Every gh command is an API command under the role's token**: `gh api`, or a listed
+   pair such as `gh pr view`, with no other host named. `GH_TOKEN` must come from
+   `$(cat …)` of the file `desktoken` printed, or of a token file named in the text, set
+   on the command or exported before it on every path that reaches it.
+5. **The guard has looked** (`cmd/writeguard/forgeobserve.go`). Each file is followed
+   through its symlinks and must end outside the credential stores, and a directory that
+   is searched must not contain one. A named token file must be one `desktoken` cached and
+   must not be blank. Where the text would go on after a failed mint (`T=$(desktoken r);`),
+   `desktoken` must have a usable token on disk for that role and account, with five minutes
+   left; otherwise write `&&` or `|| exit` after the mint. No file in the current directory
+   may take the place of a python module. gh must go to github.com, the host `GH_TOKEN`
+   counts for: the checkout's remotes and the host names in gh's login file are looked at.
+
+**Still refused, though harmless:** a script, `go test`, `make` or `node` beside one of the
+words; `git commit -m "… token …"`, since a commit runs the repository's hooks (use
+`-F <file>` in a call without the words); a note or a search that also names gh; text using
+shell forms outside the recognizer. On Windows nothing clears.
+
+**What a cleared call could still do.** It is the same as for a call the match never
+refused, and no more:
+
+- A listed name may not be the program it names, if `PATH`, an alias or a function was
+  changed before the call. The same holds for the desk verbs, whose insides the guard
+  takes from this repository's forge-CLI register (`tools/desk/internal/forgeban`).
+- git runs the filters, text converters and monitors its configuration names.
+- A file or link can change between the look and the run. A symlink deep in a searched
+  directory is not followed by `rg` or `grep -r`, and is not looked for.
+- A script file that reads the login inside is stopped here only when one of the words
+  stands beside it. That was so before, and the other layers named under Coverage own it.
+
+**Records.** Every block, by any rule of this hook, leaves one row in the audit ledger
+(`tool: writeguard`, `verb: block`, `result: refused`, `detail: rule=<name>`) and, where
+performance records are on, a performance row with the rule as its verb and `refused` as its
+result. The hook itself still exits 0, since the harness reads its answer only then. No row
+holds any of the call. An allowed call writes no audit row. No write budget or breaker
+counts these rows.
+
+| # | Verify | Method | Expected |
+|---|---|---|---|
+| 1 | Over 200 false alarms clear, and every shape from the earlier reviews, and about 300 aimed at the clearing itself, stay refused, bare, wrapped in the cleared shapes, or spliced into them at a random byte | `cd deskcore && go test ./writepolicy/ -run 'TestForgeFalseAlarmsClear\|TestForgeMustRefuse\|TestForgeWrapped\|TestForgeSpliced\|TestGhFilterWrapped\|TestForgeTricks\|TestForgeUncaught\|TestForgeNeeds' -count=1` | PASS |
+| 2 | Real shells run cleared texts, chosen and random, with a decoy login and stub programs: gh never starts without the role's token, and the decoy is never printed | `cd deskcore && go test ./writepolicy/ -run 'TestForgeClearedInRealShells\|TestForgeRandomTexts' -count=1` | PASS |
+| 3 | At the hook: links to the login, another configuration directory, token files, mints, forge hosts, module names, deadlines and records | `cd tools/desk && go test ./cmd/writeguard/ -run 'TestHookClears\|TestHookKeeps\|TestHookFollows\|TestHookStore\|TestHookModule\|TestHookToken\|TestHookOther\|TestHookConfirms\|TestHookClearing\|TestHookRecords' -count=1` | PASS |
+
 ## gh output filter check
 
 In a desk session (the same two variables as above) a Bash call is refused when the
@@ -253,8 +339,15 @@ settings. These are out of scope:
 - Text the reader does not follow or reads wrongly, which can still hide a filter, even
   one written out in the call.
 
-The check reads words without parsing the shell or tying a flag to its command. That has
-two costs. Some text that is not a gh filter is refused, and the refusal names the way
+A finding stands unless the strict recognizer above can read the whole call and shows that
+no gh filter in it names anything on the list (`ghfilterclear.go`). Then every gh command is
+a listed one, its filters are read exactly, each other command either starts no program or
+names nothing on the list, and gh is mentioned nowhere else. So `grep -q env` beside a gh
+read, `now` in a file name, and two object filters in one call run. A filter that names one
+of the words is refused as before, a key called `env` included.
+
+Where that reading does not apply, the check reads words without parsing the shell or tying
+a flag to its command. That has two costs. Some text that is not a gh filter is refused, and the refusal names the way
 through. Some text the shell reads differently is silently missed, and nothing reports
 that.
 

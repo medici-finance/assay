@@ -6679,6 +6679,11 @@ checkout). `WRITEGUARD_SHARED_OK_FILE` overrides the path; `XDG_CONFIG_HOME` is 
 The installed hook policy at `/opt/desk-tools/etc/hooks.yaml` is human-only.
 A checkout claim never permits a session to change it.
 
+**Finding out what it blocks.** Every block writes one audit row (`tool: writeguard`,
+`result: refused`, `detail: rule=<name>`) and, with performance records on, a performance row
+marked `refused` with the rule as its verb. Neither holds any of the call. The rules and what
+clears a credential refusal are in [the contract](../../docs/write-policy.md#cleared-shapes).
+
 **The claim is HUMAN-ONLY, mechanically (#1259 review).** The guard REFUSES every
 tool-surface write to the sentinel path — Bash and Edit/Write/MultiEdit/NotebookEdit
 alike, from every session, before the exemption gate, so an exempt session cannot renew
