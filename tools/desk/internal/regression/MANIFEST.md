@@ -29,7 +29,7 @@ executables. No live forge or cluster is involved.
 | #1203 | GitLab claim dispatch uses its role PAT instead of a GitHub App mint | tools/desk/cmd/deskdispatch | TestGitLabWorkerDispatchClaimUsesGitLabPATNotTheAppMinter | ccaa5d566 |
 | #1411 | GitLab checks fall back to the pipeline at the requested SHA | tools/desk/internal/deskkit | TestGitLabPipelineByShaFallbackReachesGate | e67e20f2f |
 | #1415 | Draft change creation retries the transient missing-source-branch response | tools/desk/internal/deskkit | TestGitLabCreateDraftChangeRetriesTransientMissingBranch | 401d545a1 |
-| #1418 | An unbootstrapped shell produces could-not-run rather than a false test failure | statusgen/runner | TestAdversarial | 5cc0c0d1b |
+| #1418 | An unbootstrapped shell produces could-not-run rather than a false test failure | statusgen/runner | TestMissingToolIsNoFailure | 5cc0c0d1b |
 | #1490 | Verifier dispatch stamps its worktree role identity rather than shared identity | tools/desk/cmd/deskdispatch | TestVerifierDispatchStampsWorktreeIdentityNotTheSharedCheckouts | 8e838df89 |
 | #1864 | Command sources obtain the API host from its declared home | tools/desk/cmd/deskfleet | TestNoAPIHostLiteral | 45d4f34a5 |
 
