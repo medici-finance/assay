@@ -280,16 +280,46 @@ const again = `ON CONFLICT (key) DO UPDATE SET id=nextval('effects_id_seq'), sta
 
 const stillOpen = "\n\nStill open from before:\n"
 
+// nextFeedback keeps the owner's latest request even if a review fills the limit, a build fails or main moves.
+// Read the request from the history, since a successful build clears the previous feedback.
+func nextFeedback(ctx context.Context, tx pgx.Tx, job int64, why string, failedBuild bool) (string, error) {
+	var previous, request string
+	if err := tx.QueryRow(ctx, `SELECT feedback, coalesce((SELECT substr(detail,strpos(detail,E'\n')+1)
+		FROM events WHERE job_id=$1 AND kind='sent-back' ORDER BY id DESC LIMIT 1),'') FROM jobs WHERE id=$1`,
+		job).Scan(&previous, &request); err != nil {
+		return "", err
+	}
+	if request != "" {
+		request = ownersWords + request
+		if previous == request {
+			previous = ""
+		}
+		request = stillOpen + request
+		previous = strings.TrimSuffix(previous, request)
+	}
+	// A failed build has answered none of the findings. Keep those, but only the latest build failure.
+	if failedBuild {
+		if strings.HasPrefix(previous, "build: ") {
+			_, previous, _ = strings.Cut(previous, stillOpen)
+		}
+		if previous != "" {
+			why += stillOpen + previous
+		}
+	}
+	limit := 12000 - utf8.RuneCountInString(request)
+	if utf8.RuneCountInString(why) > limit {
+		why = string([]rune(why)[:limit])
+	}
+	return why + request, nil
+}
+
 // sendBack returns a wrong result to the queue with the reason, until the tries are used up.
 func (c *Controller) sendBack(ctx context.Context, tx pgx.Tx, job int64, from string, tries, maxTries int, actor, why string) error {
-	// Keep the owner's latest request even when the new findings fill the feedback limit.
-	// A build that came to nothing has answered none of the previous findings. Of several such builds only the last is told.
-	if _, err := tx.Exec(ctx, `WITH owner AS (SELECT coalesce((SELECT $4::text||$5::text||substr(detail,strpos(detail,E'\n')+1)
-			FROM events WHERE job_id=$1 AND kind='sent-back' ORDER BY id DESC LIMIT 1),'') AS request)
-		UPDATE jobs SET tries=tries+1, feedback=CASE WHEN NOT $3 THEN left($2,12000-length(request))||request
-		ELSE left($2::text||CASE WHEN feedback='' THEN '' WHEN strpos(feedback,$4)>0 THEN substr(feedback,strpos(feedback,$4))
-			WHEN starts_with(feedback,'build: ') THEN '' ELSE $4||feedback END,12000) END FROM owner WHERE id=$1`,
-		job, clean(why), from == "building", stillOpen, ownersWords); err != nil {
+	feedback, err := nextFeedback(ctx, tx, job, clean(why), from == "building")
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE jobs SET tries=tries+1, feedback=$2 WHERE id=$1`, job, feedback); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM bundles WHERE job_id=$1 AND kind='checkpoint'`, job); err != nil {

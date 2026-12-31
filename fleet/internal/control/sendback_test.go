@@ -137,6 +137,22 @@ func TestTheOwnersWordsReachBuildAndReview(t *testing.T) {
 	if got := told(); len(got) != 3 || got[0] != want[1] {
 		t.Errorf("after four long reviews it is told %d messages without the owner first", len(got))
 	}
+	// Prepending the next failed build must not push the request off the end.
+	r.sql(t, `UPDATE jobs SET state='building' WHERE key='a'`)
+	id = r.attempt(t, "a", "build", main)
+	ok(t, c.Accept(ctx, id, []byte(`{"outcome":"wrong","detail":"nothing done"}`)))
+	request := stillOpen + ownersWords + "The old test\nfails now."
+	feedback = r.text(t, `SELECT feedback FROM jobs WHERE key='a'`)
+	if !strings.HasPrefix(feedback, "build: nothing done"+stillOpen+"review: ") || len(feedback) != 12000 || !strings.HasSuffix(feedback, request) || strings.Count(feedback, ownersWords) != 1 {
+		t.Error("after a failed build the next builder needs the review and the complete request once")
+	}
+	// A conflict on a later attempt starts a rebuild even after feedback was cleared.
+	r.sql(t, `UPDATE jobs SET state='ready', feedback='' WHERE key='a'`)
+	ok(t, c.back(ctx, trainJob{id: 1}, strings.Repeat("界", 13000), false))
+	feedback = r.text(t, `SELECT feedback FROM jobs WHERE key='a'`)
+	if feedback != strings.Repeat("界", 12000-len(request))+request {
+		t.Error("the rebuild after a conflict lost the request or counted bytes instead of characters")
+	}
 }
 
 // Writes for a commit that was sent back are not wanted any more; those of its claim are, and those of other jobs.

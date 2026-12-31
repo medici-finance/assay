@@ -450,8 +450,12 @@ const maxBounces = 10
 
 // bounce has a change redone without using up a try. The job row must be locked.
 func bounce(ctx context.Context, tx pgx.Tx, job int64, from, why string) error {
+	feedback, err := nextFeedback(ctx, tx, job, clean(why), false)
+	if err != nil {
+		return err
+	}
 	var bounces int
-	if err := tx.QueryRow(ctx, `UPDATE jobs SET feedback=left($2,12000), bounces=bounces+1 WHERE id=$1 RETURNING bounces`, job, clean(why)).Scan(&bounces); err != nil {
+	if err := tx.QueryRow(ctx, `UPDATE jobs SET feedback=$2, bounces=bounces+1 WHERE id=$1 RETURNING bounces`, job, feedback).Scan(&bounces); err != nil {
 		return err
 	}
 	if bounces >= maxBounces {

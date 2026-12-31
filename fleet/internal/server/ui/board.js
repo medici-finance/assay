@@ -547,22 +547,28 @@ function buttons() {
   };
   return e;
 }
-// The owner's words for work that must be done again. There is one field, for the job that is open, so that a refresh does not take away what
-// is being typed; what was typed for another job is kept until it is sent.
+// Keep typing through a refresh, but only send the words with the commit the owner read.
 const drafts = new Map();
-const words = h('textarea', {id: 'words', rows: 3, maxlength: 1900, oninput: () => { drafts.set(+again.dataset.id, words.value); sendable(); }});
+const draftKey = (id, head) => id + ':' + head;
+const words = h('textarea', {id: 'words', rows: 3, maxlength: 1900, oninput: () => { drafts.set(draftKey(again.dataset.id, again.dataset.head), words.value); sendable(); }});
 const again = h('button', {type: 'button', onclick: async () => {
   const a = {id: +again.dataset.id, head: again.dataset.head, text: words.value.trim()};
   if (!source.live || !a.text) return;
   await act('sendback', a);
-  if (!a.failed) { drafts.delete(a.id); if (+again.dataset.id === a.id) { words.value = ''; sendable(); } }
+  if (!a.failed) {
+    drafts.delete(draftKey(a.id, a.head));
+    if (+again.dataset.id === a.id && again.dataset.head === a.head) { words.value = ''; sendable(); }
+  }
 }});
 const sendBox = h('div', {class: 'send'}, h('label', {for: 'words'}, 'Or say what must be put right. The next build carries on from this commit, and the next review looks whether it is done.'), words, again);
 function sendable() { const id = +again.dataset.id; words.disabled = !source.live || busy.has(id); again.disabled = source.live && (busy.has(id) || again.dataset.fresh === '1' || !words.value.trim()); }
 sendBox.update = j => {
   show(sendBox, canSendBack(j));
-  if (again.dataset.id !== String(j.id)) { again.dataset.id = j.id; words.value = drafts.get(j.id) || ''; }
-  again.dataset.head = j.head_sha; again.dataset.fresh = Date.now() - (changedHead.get(j.id) || {at: 0}).at < 2000 ? '1' : '';
+  if (again.dataset.id !== String(j.id) || again.dataset.head !== j.head_sha) {
+    again.dataset.id = j.id; again.dataset.head = j.head_sha;
+    words.value = drafts.get(draftKey(j.id, j.head_sha)) || '';
+  }
+  again.dataset.fresh = Date.now() - (changedHead.get(j.id) || {at: 0}).at < 2000 ? '1' : '';
   put(again, busy.get(j.id) === 'sendback' ? 'Sending back…' : 'Send back'); attr(again, 'aria-disabled', source.live ? null : 'true'); attr(again, 'title', source.live ? null : RECORDED_WHY);
   sendable();
 };
