@@ -226,7 +226,13 @@ func cmdEdit(args []string) (err error) {
 		return ferr
 	}
 
-	pr, cur, ferr2 := findEditTarget(fg, fr, facts, *prNum, rl != nil)
+	// Sent together, judged in the same places and order as before (reads.go).
+	reads := startReads(fg)
+	defer reads.Stop()
+	fg = reads.Forge()
+	target := reads.target(fr, facts.branch, *prNum)
+	fetcher := reads.Visibility(fr)
+	pr, cur, ferr2 := findEditTarget(fg, fr, facts, *prNum, rl != nil, target)
 	if ferr2 != nil {
 		return ferr2
 	}
@@ -317,7 +323,6 @@ func cmdEdit(args []string) (err error) {
 	// (forgeForFn's fg) — never a second, hardcoded GitHub-only client (assay#1054): a
 	// GitLab-resolved repo must have its visibility answered by GitLab's own API, not
 	// GitHub's, and fg is already whichever backend the resolver picked.
-	fetcher := deskkit.ForgeRepoInfoFetcher{Forge: fg}
 	if gerr := publicRepoGateFn(fetcher, owner, name); gerr != nil {
 		return gerr
 	}
@@ -499,9 +504,12 @@ func editActor() string {
 // relink (#5020) is true when --relink-* asks to change the link. Rule 2 rests on the link
 // being fixed, so a relink is admitted by rule 1 alone: only the PR's own checkout may move its
 // link.
-func findEditTarget(fg deskkit.Forge, fr deskkit.ForgeRepo, facts *gitFacts, prNum int, relink bool) (pr, cur *deskkit.PullRequest, err error) {
+//
+// read is reads.target's getter for the same branch and number.
+func findEditTarget(fg deskkit.Forge, fr deskkit.ForgeRepo, facts *gitFacts, prNum int, relink bool,
+	read func() (*deskkit.PullRequest, error)) (pr, cur *deskkit.PullRequest, err error) {
 	if prNum > 0 {
-		cur, terr := fg.GetPullRequest(fr, prNum)
+		cur, terr := read()
 		if terr != nil {
 			return nil, nil, deskkit.Unverifiable(fmt.Sprintf("cannot read PR #%d", prNum), terr)
 		}
@@ -535,7 +543,7 @@ func findEditTarget(fg deskkit.Forge, fr deskkit.ForgeRepo, facts *gitFacts, prN
 		}
 		return cur, cur, nil
 	}
-	pr, lerr := fg.OpenChangeForBranch(fr, facts.branch)
+	pr, lerr := read()
 	if lerr != nil {
 		return nil, nil, deskkit.Unverifiable("cannot look up the open PR for the branch", lerr)
 	}
@@ -545,7 +553,7 @@ func findEditTarget(fg deskkit.Forge, fr deskkit.ForgeRepo, facts *gitFacts, prN
 			"and a branch with no PR yet wants `deskpr create` (a worktree at an open PR's head commit on another " +
 			"branch name edits it with --pr N)")
 	}
-	cur, terr := fg.GetPullRequest(fr, pr.Number)
+	cur, terr := wholeChange(fg, fr, pr, false)
 	if terr != nil {
 		return nil, nil, deskkit.Unverifiable("cannot read the PR's current body/title", terr)
 	}

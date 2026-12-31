@@ -6,6 +6,7 @@ package gitlabtest
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -542,6 +543,29 @@ func (s *Server) item(w http.ResponseWriter, r *http.Request, change bool, n int
 			list = append(list, obj{"old_path": f.Old, "new_path": f.New, "a_mode": "100644", "b_mode": "100644", "diff": f.Diff, "collapsed": false, "too_large": f.TooLarge,
 				"new_file": f.Added, "renamed_file": f.Old != f.New, "deleted_file": f.Removed, "generated_file": nil})
 		}
+	case more == "raw_diffs" && change:
+		w.Header().Set("Content-Type", "text/plain")
+		for _, f := range c.Files {
+			_, _ = fmt.Fprintf(w, "diff --git a/%s b/%s\n", f.Old, f.New)
+			was, now := "a/"+f.Old, "b/"+f.New
+			switch {
+			case f.Added:
+				was = "/dev/null"
+				_, _ = io.WriteString(w, "new file mode 100644\n")
+			case f.Removed:
+				now = "/dev/null"
+				_, _ = io.WriteString(w, "deleted file mode 100644\n")
+			case f.Old != f.New:
+				_, _ = fmt.Fprintf(w, "similarity index 100%%\nrename from %s\nrename to %s\n", f.Old, f.New)
+			}
+			if f.Diff == "" && f.Added {
+				_, _ = fmt.Fprintf(w, "index %040d..e69de29bb2d1d6434b8b29ae775ad8c2e48c5391\n", 0)
+			}
+			if f.Diff != "" {
+				_, _ = fmt.Fprintf(w, "--- %s\n+++ %s\n%s", was, now, f.Diff)
+			}
+		}
+		return
 	case more == "approvals" && change:
 		by := []any{}
 		for _, a := range c.Approved {

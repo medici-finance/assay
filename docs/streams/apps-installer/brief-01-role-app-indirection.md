@@ -51,16 +51,33 @@ checks:
       - {kind: exit, op: ==, value: "0"}
   - id: "2"
     class: host
-    run: cd tools/desk && go build -o /tmp/desktoken ./cmd/desktoken && HOME=$(mktemp -d) sh -c 'mkdir -p $HOME/.config/assay; printf "REVIEWER_APP=x-act\nX_ACT_APP_ID=1\nX_ACT_INSTALL_ID=2\n" > $HOME/.config/assay/apps.env; /tmp/desktoken --version 2>&1'
+    run: |-
+      T=$(mktemp -d) || exit 3
+      trap 'rm -rf "$T"' 0
+      go -C tools/desk build -o "$T/desktoken" ./cmd/desktoken || exit 1
+      mkdir -p "$T/h/.config/assay" && chmod 700 "$T/h/.config/assay" || exit 3
+      printf 'ASSAY_BLESS_LOGIN=ada:2001\nASSAY_TRUSTED_LOGINS=ada:2001\nASSAY_TRUSTED_BOT_SLUGS=desk=assay-desk-app:300000001\n' > "$T/h/.config/assay/roster.env" && chmod 600 "$T/h/.config/assay/roster.env" || exit 3
+      printf 'REVIEWER_APP=x-act\nX_ACT_APP_ID=1\nX_ACT_INSTALL_ID=2\n' > "$T/h/.config/assay/apps.env" || exit 3
+      env -u REVIEWER_APP HOME="$T/h" "$T/desktoken" --version || exit 1
     expect:
-      - {kind: stdout, op: contains, value: bindings=}
-      - {kind: exit, op: ==, value: "0"}
+      - {kind: exit, op: ==, value: '0'}
+      - {kind: exit, op: unknown, value: '3'}
+      - {kind: stdout, op: regex, value: '(?m)^bindings=(.* )?reviewer=x-act( |$)'}
     text: output contains `bindings=` with `reviewer=x-act`; exit 0
   - id: "3"
     class: host
-    run: cd tools/desk && HOME=$(mktemp -d) sh -c 'mkdir -p $HOME/.config/assay; printf "REVIEWER_APP_ID=1\nREVIEWER_INSTALL_ID=2\n" > $HOME/.config/assay/apps.env; /tmp/desktoken --version 2>&1'
+    run: |-
+      T=$(mktemp -d) || exit 3
+      trap 'rm -rf "$T"' 0
+      go -C tools/desk build -o "$T/desktoken" ./cmd/desktoken || exit 1
+      mkdir -p "$T/h/.config/assay" && chmod 700 "$T/h/.config/assay" || exit 3
+      printf 'ASSAY_BLESS_LOGIN=ada:2001\nASSAY_TRUSTED_LOGINS=ada:2001\nASSAY_TRUSTED_BOT_SLUGS=desk=assay-desk-app:300000001\n' > "$T/h/.config/assay/roster.env" && chmod 600 "$T/h/.config/assay/roster.env" || exit 3
+      printf 'REVIEWER_APP_ID=1\nREVIEWER_INSTALL_ID=2\n' > "$T/h/.config/assay/apps.env" || exit 3
+      env -u REVIEWER_APP HOME="$T/h" "$T/desktoken" --version || exit 1
     expect:
-      - {kind: stdout, op: contains, value: reviewer=reviewer-app}
+      - {kind: exit, op: ==, value: '0'}
+      - {kind: exit, op: unknown, value: '3'}
+      - {kind: stdout, op: regex, value: '(?m)^bindings=(.* )?reviewer=reviewer-app( |$)'}
     text: output contains `reviewer=reviewer-app` (absent binding = today's layout)
   - id: "4"
     class: host
@@ -86,9 +103,11 @@ checks:
     text: the mutation corpus includes the removed-binding mutant and row 2's assertion catches it
   - id: "8"
     class: host
-    run: statusgen --root . --consumers --brief apps-installer/01
+    run: statusgen --root . --consumers --brief apps-installer/01 --delivery 728dced9500d76c8d81e2db0b92d8827ad337d3d
     expect:
-      - {kind: exit, op: ==, value: "0"}
+      - {kind: exit, op: ==, value: '0'}
+      - {kind: exit, op: unknown, value: '2'}
+      - {kind: lines, op: contains, value: 'summary: 5 corroborated, 0 disproved, 0 unchecked, 0 brief(s) claiming nothing'}
     text: (routing claims corroborated against the diff)
 ---
 
