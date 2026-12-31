@@ -12,7 +12,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -244,15 +243,20 @@ func (r Repo) Existing(ctx context.Context, sha string, paths []string) (out []s
 	return out, nil
 }
 
-// Links returns which of the paths are no plain files at a commit: symbolic links and submodules.
-func (r Repo) Links(ctx context.Context, sha string, paths []string) (out []string, err error) {
+// Entries gives what a commit has at each of these paths: mode, kind and id. One that is not there has none.
+func (r Repo) Entries(ctx context.Context, sha string, paths []string) (map[string]string, error) {
 	all, err := r.raw(ctx, nil, nil, "ls-tree", "-r", "-z", sha)
 	if err != nil {
 		return nil, err
 	}
-	for _, line := range strings.Split(all, "\x00") {
-		if meta, p, _ := strings.Cut(line, "\t"); (strings.HasPrefix(meta, "120000 ") || strings.HasPrefix(meta, "160000 ")) && slices.Contains(paths, p) {
-			out = append(out, p)
+	there, out := map[string]string{}, map[string]string{}
+	for line := range strings.SplitSeq(all, "\x00") {
+		meta, p, _ := strings.Cut(line, "\t")
+		there[p] = meta
+	}
+	for _, p := range paths {
+		if meta := there[p]; meta != "" {
+			out[p] = meta
 		}
 	}
 	return out, nil

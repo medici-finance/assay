@@ -5,84 +5,128 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/medici-finance/assay/fleet/internal/api"
 	"github.com/medici-finance/assay/fleet/internal/brief"
+	"github.com/medici-finance/assay/fleet/internal/store"
 )
 
-// A person who let a job go on is not asked the same after each review: it is said again before the merge. Anything else holds it anew.
+// A person who let a job go on is not asked about the very same files after each review: they are said again before the merge, which then needs
+// a person. A file that is new, that holds something else or that is asked about for another reason holds the job anew, and is named.
 func TestTheSameHoldIsAskedOnce(t *testing.T) {
 	r := newRig(t)
 	r.idle()
 	c := r.still(t)
-	c.Cfg.Protected = brief.CheckPaths
+	c.Cfg.Protected, c.Cfg.Scope, c.Cfg.NotLow = brief.CheckPaths, brief.Undeclared, brief.NotLow
 	ctx := context.Background()
 	set(t, c, "auto", 5, 1000)
 	_, err := c.Main(ctx)
 	ok(t, err)
 	base := r.head(t)
+	r.queue(t, c, "s/0", "s/1")
 	const (
-		fixture = "the change touches a/testdata/x.go (a golden fixture)"
-		both    = "the change touches a/testdata/x.go (a golden fixture), a/testdata/y.go (a golden fixture)"
-		ci      = "the change touches .github/workflows/w.yml (continuous integration)"
+		x, y    = "a/testdata/x.go", "a/testdata/y.go"
+		fixture = " (a golden fixture)"
+		touches = "the change touches "
+		still   = "still to look at, the rest is as you let it go on: "
 	)
-	n := 0
-	build := func(want string, names ...string) {
+	job, text := 1, "---\nfiles: [a, .github, link, new.go, '3 more']\n---\n"
+	// Each file is given as name=content. want is the state, and what the person is told in it or before the merge.
+	build := func(what, want string, files ...string) {
 		t.Helper()
-		n++
-		r.sql(t, `UPDATE jobs SET state='building', gate='model', base_sha=$1`, base)
-		files := map[string]string{}
-		for _, f := range names {
-			files[f] = string(rune('a' + n))
-		}
+		r.sql(t, `UPDATE jobs SET state='building', gate='model', reason='', base_sha=$1, brief=$2 WHERE id=$3`, base, text, job)
+		key := r.text(t, `SELECT key FROM jobs WHERE id=$1`, job)
 		head, bundle := r.work(t, base, func(d string) {
-			for f, text := range files {
-				p := filepath.Join(d, f)
+			for _, f := range files {
+				name, holds, _ := strings.Cut(f, "=")
+				p := filepath.Join(d, name)
 				ok(t, os.MkdirAll(filepath.Dir(p), 0o755))
-				ok(t, os.WriteFile(p, []byte(text), 0o644))
+				mode := os.FileMode(0o644)
+				if holds == "run" {
+					mode = 0o755
+				}
+				if strings.HasPrefix(name, "link") {
+					ok(t, os.Symlink(holds, p))
+				} else {
+					ok(t, os.WriteFile(p, []byte("same"+strings.TrimSuffix(holds, "run")), mode))
+				}
 			}
-		})
+		}, key)
 		raw, err := json.Marshal(api.Result{Outcome: "ok", Head: head, Bundle: bundle})
 		ok(t, err)
-		ok(t, c.Accept(ctx, r.attempt(t, "s/0", "build", base), raw))
-		r.expect(t, "build", want, `SELECT state||' '||gate||' '||reason FROM jobs`)
+		ok(t, c.Accept(ctx, r.attempt(t, key, "build", base), raw))
+		r.expect(t, what, want, `SELECT state||' '||gate||' '||coalesce(nullif(reason,''),(SELECT detail FROM events WHERE job_id=jobs.id AND kind='not-low-risk'
+			AND attempt_id=(SELECT max(id) FROM attempts WHERE job_id=jobs.id)),'') FROM jobs WHERE id=$1`, job)
 	}
-	let := func() { t.Helper(); ok(t, c.Release(ctx, "kim", 1)) }
-	r.queue(t, c, "s/0")
+	let := func() { t.Helper(); ok(t, c.Release(ctx, "kim", int64(job))) }
+	const known = "publishing human "
 
-	build("held model "+fixture, "a/testdata/x.go")
-	build("held model "+fixture, "a/testdata/x.go") // nobody let it go on
+	build("the first time", "held human "+touches+x+fixture, x)
+	build("nobody let it go on", "held human "+touches+x+fixture, x)
+	ok(t, r.db.Tx(ctx, func(tx pgx.Tx) error {
+		return store.Log(ctx, tx, store.Event{Job: 1, Kind: "state", From: "held", To: "queued", Actor: "kim", Detail: "another way out"})
+	}))
+	build("it went on another way", "held human "+touches+x+fixture, x)
 	let()
-	build("publishing human ", "a/testdata/x.go")
-	r.expect(t, "what is said before the merge", fixture, `SELECT detail FROM events WHERE kind='not-low-risk' ORDER BY id DESC LIMIT 1`)
-	build("held model "+both+". New since you let it go on: a/testdata/y.go", "a/testdata/x.go", "a/testdata/y.go")
+	build("the same", known+touches+x+fixture, x)
+	job = 2
+	build("another job", "held human "+touches+x+fixture, x)
+	job = 1
+	build("other content", "held human "+touches+x+fixture, x+"=1")
+	build("another mode", "held human "+touches+x+fixture, x+"=run")
+	build("one more", "held human "+still+y+"; "+touches+x+fixture+", "+y+fixture, x, y)
 	let()
-	build("publishing human ", "a/testdata/x.go", "a/testdata/y.go")
-	build("publishing human ", "a/testdata/y.go") // one of them alone
-	build("held model the change touches a/testdata/y.go (a golden fixture), a/testdata/z.go (a golden fixture). New since you let it go on: a/testdata/z.go", "a/testdata/y.go", "a/testdata/z.go")
-	build("held model the change touches a/testdata/z.go (a golden fixture)", "a/testdata/z.go") // nobody let that one go on
-	build("held model "+ci, ".github/workflows/w.yml")
-	let()
-	build("held model "+ci, ".github/workflows/w.yml") // a workflow can run as soon as it is pushed
-}
+	build("both", known+touches+x+fixture+", "+y+fixture, x, y)
+	build("one of the two", known+touches+y+fixture, y)
+	build("one of the two with other content", "held human "+still+x+"; "+touches+x+fixture+", "+y+fixture, x+"=1", y)
 
-func TestAskAgain(t *testing.T) {
-	many := []string{"testdata/1", "testdata/2", "testdata/3", "testdata/4", "testdata/5", "testdata/6"}
-	for hold, want := range map[string]bool{
-		brief.CheckPaths(many[:5], ""):             false,
-		brief.CheckPaths(many, ""):                 true,
-		brief.CheckPaths(many, "") + "; and so on": true,
-		brief.CheckPaths([]string{"docs/streams/s/brief-01-x.md"}, "docs/streams/s/brief-01-x.md"):                                  true,
-		brief.CheckPaths([]string{"verify.d/x.sh"}, ""):                                                                             true,
-		brief.CheckPaths([]string{".gitignore"}, ""):                                                                                true,
-		brief.Undeclared("---\nfiles:\n  - a.go\n---\n", []string{"b.json"}, nil):                                                   false,
-		brief.Undeclared("---\nfiles:\n  - a.go\n---\n", []string{"b.json", "c.json", "d.json", "e.json", "f.json", "g.json"}, nil): true,
-		brief.Undeclared("no list", []string{"b.json"}, nil):                                                                        true,
-		"the change makes links, not files: a":                                                                                      true,
-	} {
-		if hold == "" || askAgain(hold) != want {
-			t.Errorf("askAgain(%q) is not %v", hold, want)
-		}
+	// What can act before the merge is asked about each time, and teaches nothing about itself.
+	const ci = ".github/w.yml"
+	build("a workflow", "held human "+still+ci+"; "+touches+ci+" (continuous integration), "+x+fixture, ci, x)
+	let()
+	build("the same workflow", "held human "+still+ci+"; "+touches+ci+" (continuous integration), "+x+fixture, ci, x)
+	const links = "the change makes links, not files: "
+	build("a link", "held human "+links+"link", "link=x")
+	let()
+	build("the same link", "held human "+links+"link", "link=x")
+	six := []string{"a/testdata/1", "a/testdata/2", "a/testdata/3", "a/testdata/4", "a/testdata/5", "a/testdata/6"}
+	many := "held human " + touches + strings.Join(six[:5], fixture+", ") + fixture + ", and more"
+	build("more than are named", many, six...)
+	let()
+	build("the same ones", many, six...)
+	build("one of them, which had been let go on without a word about it", "held human "+touches+six[5]+fixture, six[5])
+
+	// The person who is held for one file hears of all others too, also of those that would have held nothing.
+	text = "---\nfiles: [a]\n---\n"
+	const unnamed, low = "the change touches files that its brief does not name: ", "Not low risk: it changes files that its brief does not name: "
+	build("program source beside a fixture", "held human "+touches+"a/testdata/z.go"+fixture+"; "+low+"auth.go.", "a/testdata/z.go", "auth.go")
+	let()
+	r.expect(t, "it still needs a person", "human", `SELECT gate FROM jobs WHERE id=1`)
+	// Another reason is another question.
+	text = "---\nfiles: [b]\n---\n"
+	build("a fixture that the brief does not name any more", "held human "+touches+"a/testdata/z.json"+fixture+"; "+unnamed+"a/testdata/z.json; "+low+"a/testdata/z.json.", "a/testdata/z.json")
+	let()
+	text = "---\nfiles: [a]\n---\n"
+	build("a fixture, and nothing else", "held human "+touches+"a/testdata/z.json"+fixture, "a/testdata/z.json")
+
+	// A name is one name, whatever stands in it, and what a worker says in other words is no file.
+	text = "---\nfiles: [b]\n---\n"
+	odd := func(l ...string) string {
+		return unnamed + strings.Join(l, ", ") + "; " + low + strings.Join(l, ", ") + "."
 	}
+	build("a name with a comma", "held human "+odd(`"p.json, q.json"`), "p.json, q.json")
+	let()
+	build("a part of that name", "held human "+odd("q.json"), "q.json")
+	r.sql(t, `UPDATE jobs SET state='building' WHERE id=1`)
+	ok(t, r.db.Tx(ctx, func(tx pgx.Tx) error {
+		return store.Move(ctx, tx, 1, "building", "held", "worker", "lost: x; "+unnamed+"q.json")
+	}))
+	let()
+	build("named in another hold", "held human "+odd("q.json"), "q.json")
+	let()
+	build("let go on itself", known+odd("q.json"), "q.json")
 }
