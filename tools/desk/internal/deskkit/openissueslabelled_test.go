@@ -29,6 +29,7 @@ type listingHub struct {
 	exact   bool     // the filter keeps to the case of a name
 	all     bool     // the filter asks for an issue that carries every label
 	none    bool     // there is no filter
+	first   bool     // the filter keeps to the first of the labels
 	offsets bool     // a cursor is a place in the list, and not an issue
 	only    string   // the repository of the credential
 	before  func(what string, nth int) int
@@ -158,6 +159,9 @@ func (h *listingHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		for _, l := range in.Variables["labels"].([]any) {
 			asked = append(asked, l.(string))
 		}
+		if h.first {
+			asked = asked[:1]
+		}
 		rows := with(asked)
 		from, at := 0, 0
 		if after != "" {
@@ -238,9 +242,10 @@ func TestOpenIssuesLabelledIsAPartOfTheListing(t *testing.T) {
 			h.exact, h.names = true, many("wanted", "other")
 			h.respell("wanted", "Wanted")
 		}, most: 3},
-		"both labels are asked for": {total: 1430, set: func(h *listingHub) { h.all = true }, most: 99},
-		"no filter":                 {total: 420, set: func(h *listingHub) { h.none = true }, most: 5},
-		"an account is gone":        {total: 90, set: func(h *listingHub) { h.issues[6].gone = true }, most: 1},
+		"both labels are asked for":           {total: 1430, set: func(h *listingHub) { h.all = true }, most: 99},
+		"only one of the labels is asked for": {total: 420, set: func(h *listingHub) { h.first = true }, most: 6},
+		"no filter":                           {total: 420, set: func(h *listingHub) { h.none = true }, most: 17},
+		"an account is gone":                  {total: 90, set: func(h *listingHub) { h.issues[6].gone = true }, most: 1},
 		"the query is refused": {total: 1430, set: func(h *listingHub) {
 			h.before = func(what string, _ int) int { return map[bool]int{true: 400}[strings.HasPrefix(what, "labelled")] }
 		}, most: 99},

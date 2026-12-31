@@ -115,24 +115,28 @@ func (g *GitHubForge) openIssuesLabelled(repo ForgeRepo, labels []string) ([]Iss
 // walkLabelled reads the list once. whole is false when the answers do not prove that the list
 // holds every issue that carries one of labels; again says that another walk may.
 //
-// The proof does not rest on how the forge reads the filter: every spelling that the repository
-// has of a label is asked for by name, and a list of the issues that carry any of the labels is no
-// shorter than that of one label and no longer than all of them together.
+// The proof does not rest on how the forge reads the filter with several labels: every spelling
+// that the repository has of a label is asked for by name, the forge counts the issues of each one
+// by itself, and the list is whole only when as many of its issues carry that label. The
+// first check is the cheap one, before the rest of the pages: a list of the issues that carry any of
+// the labels is no shorter than that of one label and no longer than all of them together.
 func (g *GitHubForge) walkLabelled(repo ForgeRepo, labels []string) (out []IssueSummary, whole, again bool) {
 	asked := slices.Clone(labels)
+	known := map[string]bool{} // the labels of the repository
 	var page labelledPage
 	for names := ""; ; {
-		known := len(asked)
+		before := len(asked)
 		var ok bool
 		if page, ok = g.labelledPage(repo, asked, "", names, true); !ok {
 			return nil, false, false
 		}
 		for _, have := range page.names {
+			known[have] = true
 			if !slices.Contains(asked, have) && slices.ContainsFunc(labels, func(want string) bool { return sameLabel(have, want) }) {
 				asked = append(asked, have)
 			}
 		}
-		if page.nameNext == "" && len(asked) == known {
+		if page.nameNext == "" && len(asked) == before {
 			break
 		}
 		names = cmp.Or(page.nameNext, names)
@@ -144,18 +148,29 @@ func (g *GitHubForge) walkLabelled(repo ForgeRepo, labels []string) (out []Issue
 	if page.total < most || page.total > sum {
 		return nil, false, false
 	}
-	seen := map[int]bool{}
+	counts, seen, carry := page.counts, map[int]bool{}, make([]int, len(asked))
 	for total, pages := page.total, 1; ; pages++ {
 		for _, is := range page.issues {
 			if !seen[is.Number] {
 				seen[is.Number] = true
 				out = append(out, is)
+				for i, l := range asked {
+					// A name that the repository does not have can only be another spelling of one that it has.
+					if slices.ContainsFunc(is.Labels, func(have string) bool { return have == l || !known[l] && strings.EqualFold(have, l) }) {
+						carry[i]++
+					}
+				}
 			}
 		}
 		if page.next == "" {
 			// Whatever opened or closed meanwhile: with as many as there were at first, none was passed over.
 			if len(out) < total {
 				return nil, false, true
+			}
+			for i, n := range counts {
+				if carry[i] < n {
+					return nil, false, pages > 1 // a label that was taken off between two pages is right in the next walk
+				}
 			}
 			break
 		}

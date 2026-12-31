@@ -22,14 +22,20 @@
     {
       "name": "only the first hundred labels of the repository are looked at",
       "file": "internal/deskkit/openissueslabelled.go",
-      "old": "if page.nameNext == \"\" && len(asked) == known {",
-      "new": "if len(asked) == known {"
+      "old": "if page.nameNext == \"\" && len(asked) == before {",
+      "new": "if len(asked) == before {"
     },
     {
       "name": "a list shorter than its count is taken",
       "file": "internal/deskkit/openissueslabelled.go",
       "old": "\t\t\tif len(out) < total {",
       "new": "\t\t\tif false && len(out) < total {"
+    },
+    {
+      "name": "a filter that heeds only one of the labels is taken for one that heeds all",
+      "file": "internal/deskkit/openissueslabelled.go",
+      "old": "\t\t\t\tif carry[i] < n {",
+      "new": "\t\t\t\tif false && carry[i] < n {"
     },
     {
       "name": "an error beside the answer is not looked at",
