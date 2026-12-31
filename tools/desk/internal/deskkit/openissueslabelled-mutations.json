@@ -26,6 +26,12 @@
       "new": ""
     },
     {
+      "name": "the names of the labels are read without a ceiling",
+      "file": "internal/deskkit/openissueslabelled.go",
+      "old": "\t\tif pages == forgeMaxIssuePages {\n\t\t\tde :=",
+      "new": "\t\tif false && pages == forgeMaxIssuePages {\n\t\t\tde :="
+    },
+    {
       "name": "a label that the repository spells in another way is not asked for",
       "file": "internal/deskkit/openissueslabelled.go",
       "old": "\t\t\t\tasked = append(asked, have)",

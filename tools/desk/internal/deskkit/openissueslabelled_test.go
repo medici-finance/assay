@@ -427,6 +427,17 @@ func TestOpenIssuesLabelledFailsWhole(t *testing.T) {
 	if got, err := OpenIssuesLabelled(h.forge(t), repo, []string{"wanted", "other"}); err == nil || got != nil {
 		t.Errorf("%d issues, %v", len(got), err)
 	}
+	// The names of the labels never end. The hub ends them, or a walk without a ceiling would not.
+	h = newListingHub(90)
+	h.before = func(_ string, nth int) int { return map[bool]int{true: 500}[nth > 2*forgeMaxIssuePages] }
+	h.answer = func(_ string, repo map[string]any) any {
+		repo["names"].(map[string]any)["pageInfo"] = map[string]any{"hasNextPage": true, "endCursor": "0"}
+		return nil
+	}
+	got, err := OpenIssuesLabelled(h.forge(t), repo, []string{"wanted", "other"})
+	if sent := h.sent(); got != nil || err == nil || !strings.Contains(err.Error(), "could-not-check: example-org/tracker still reports more label names after 100 pages") || len(sent) != forgeMaxIssuePages {
+		t.Errorf("%d issues after %d requests, %v", len(got), len(sent), err)
+	}
 	h = newListingHub(1430)
 	h.only = "example-org/another"
 	if _, err := OpenIssuesLabelled(h.forge(t), repo, []string{"wanted"}); err == nil || len(h.sent()) != 0 {

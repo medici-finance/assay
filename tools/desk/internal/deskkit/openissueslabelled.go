@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+
+	"github.com/medici-finance/assay/forgeread"
 )
 
 // openissueslabelled.go — the open issues that carry one of a few labels.
@@ -22,7 +24,8 @@ type labelledIssueLister interface {
 // OpenIssuesLabelled is what ListOpenIssues gives, without the issues that carry none of labels
 // (names compare without case and surrounding space). It looks only through our own wrappers, as
 // CanBatchItems does; any other forge reads ListOpenIssues, and so does GitHub when the shorter
-// list is not proven whole. An error is about the whole listing.
+// list is not proven whole. An error is about the whole listing. A repository whose label names go on
+// past the page ceiling is an error too: it is not known which labels to ask for.
 //
 // Author is left empty for an account that is gone, for which ListOpenIssues names a stand-in.
 func OpenIssuesLabelled(f Forge, repo ForgeRepo, labels []string) ([]IssueSummary, error) {
@@ -100,7 +103,10 @@ type labelledPage struct {
 func (g *GitHubForge) openIssuesLabelled(repo ForgeRepo, labels []string) ([]IssueSummary, error) {
 	if g.onlyRepo == "" || strings.EqualFold(g.onlyRepo, repo.Slug()) {
 		for range labelledWalks {
-			out, whole, again := g.walkLabelled(repo, labels)
+			out, whole, again, err := g.walkLabelled(repo, labels)
+			if err != nil {
+				return nil, err
+			}
 			if whole {
 				return issuesLabelled(out, labels), nil
 			}
@@ -113,22 +119,22 @@ func (g *GitHubForge) openIssuesLabelled(repo ForgeRepo, labels []string) ([]Iss
 }
 
 // walkLabelled reads the list once. whole is false when the answers do not prove that the list
-// holds every issue that carries one of labels; again says that another walk may.
+// holds every issue that carries one of labels; again says that another walk may. err ends the read.
 //
 // The proof does not rest on how the forge reads the filter with several labels: every spelling
 // that the repository has of a label is asked for by name, the forge counts the issues of each one
 // by itself, and the list is whole only when as many of its issues carry that label. The
 // first check is the cheap one, before the rest of the pages: a list of the issues that carry any of
 // the labels is no shorter than that of one label and no longer than all of them together.
-func (g *GitHubForge) walkLabelled(repo ForgeRepo, labels []string) (out []IssueSummary, whole, again bool) {
+func (g *GitHubForge) walkLabelled(repo ForgeRepo, labels []string) (out []IssueSummary, whole, again bool, err error) {
 	asked := slices.Clone(labels)
 	known := map[string]bool{} // the labels of the repository
 	var page labelledPage
-	for names := ""; ; {
+	for names, pages := "", 1; ; pages++ {
 		before := len(asked)
 		var ok bool
 		if page, ok = g.labelledPage(repo, asked, "", names, true); !ok {
-			return nil, false, false
+			return nil, false, false, nil
 		}
 		for _, have := range page.names {
 			known[have] = true
@@ -139,6 +145,12 @@ func (g *GitHubForge) walkLabelled(repo ForgeRepo, labels []string) (out []Issue
 		if page.nameNext == "" && len(asked) == before {
 			break
 		}
+		if pages == forgeMaxIssuePages {
+			de := Unverifiable(fmt.Sprintf("could-not-check: %s still reports more label names after %d pages of 100, "+
+				"so which of its open issues carry a label is not known", repo.Slug(), pages), nil)
+			de.ReadClass = string(forgeread.ClassTruncated)
+			return nil, false, false, de
+		}
 		names = cmp.Or(page.nameNext, names)
 	}
 	most, sum := 0, 0
@@ -146,7 +158,7 @@ func (g *GitHubForge) walkLabelled(repo ForgeRepo, labels []string) (out []Issue
 		most, sum = max(most, n), sum+n
 	}
 	if page.total < most || page.total > sum {
-		return nil, false, false
+		return nil, false, false, nil
 	}
 	counts, seen, carry := page.counts, map[int]bool{}, make([]int, len(asked))
 	for total, pages := page.total, 1; ; pages++ {
@@ -165,21 +177,21 @@ func (g *GitHubForge) walkLabelled(repo ForgeRepo, labels []string) (out []Issue
 		if page.next == "" {
 			// Whatever opened or closed meanwhile: with as many as there were at first, none was passed over.
 			if len(out) < total {
-				return nil, false, true
+				return nil, false, true, nil
 			}
 			for i, n := range counts {
 				if carry[i] < n {
-					return nil, false, pages > 1 // a label that was taken off between two pages is right in the next walk
+					return nil, false, pages > 1, nil // a label that was taken off between two pages is right in the next walk
 				}
 			}
 			break
 		}
 		if pages == forgeMaxIssuePages {
-			return nil, false, false
+			return nil, false, false, nil
 		}
 		var ok bool
 		if page, ok = g.labelledPage(repo, asked, page.next, "", false); !ok {
-			return nil, false, false
+			return nil, false, false, nil
 		}
 	}
 	out = slices.DeleteFunc(out, func(is IssueSummary) bool { return sharedIssueSkip(is.Title, is.Author.Login) })
@@ -187,7 +199,7 @@ func (g *GitHubForge) walkLabelled(repo ForgeRepo, labels []string) (out []Issue
 	slices.SortStableFunc(out, func(x, y IssueSummary) int {
 		return cmp.Or(cmp.Compare(y.CreatedAt, x.CreatedAt), cmp.Compare(y.Number, x.Number))
 	})
-	return out, true, false
+	return out, true, false, nil
 }
 
 // labelledPage sends one query. ok is false when any part of the answer is missing or in doubt.

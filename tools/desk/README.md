@@ -2549,7 +2549,7 @@ issues of a repository, with their comments and the time of the last edit, and t
 default branch, the briefs that the replies name and the sign-off cards are read once
 per repository. The queue itself is one list of the issues that carry any of the labels, a
 hundred to a request; where GitHub does not give that list, or it is not proven whole, all open
-issues are listed as before. Every poll judges what the forge says at that time; nothing
+issues are listed as before. A repository whose label names go on past a hundred pages is could-not-check. Every poll judges what the forge says at that time; nothing
 that a poll read is kept for the next one. Issues that the shared query does not give whole
 are asked for again in smaller queries, for as long as each round gives at least half of them, and
 then each on its own, however many they are. When the text of an issue is read again and has
