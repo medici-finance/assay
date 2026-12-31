@@ -9033,6 +9033,22 @@ The pace and cap in force are echoed on the `MONITOR-ARMED` line so a transcript
 was set. Each script's `.test.sh` runs hermetically against a stubbed `gh` on `PATH`; no test
 touches the network.
 
+### Lists kept on this machine
+
+On GitHub, `deskmonitor inbound` and `deskread` (`issues`, `changes`, `issue-list --label`) keep the
+lists they read, for every desk of this machine together, under `kept-lists/` in the desk state
+directory (files that only their owner can read). They hold titles, and for changes the text too. A
+read asks for what was updated since the last one. It uses the kept list only when the forge's answer
+to that same read confirms it: as many items as the forge counts, and the same names of labels,
+accounts and forks. Otherwise it reads the whole list again, and when that does not add up either, or
+anything fails, it makes the plain read and gives that answer or that error. The whole list is walked
+again every 12 hours in any case, and a file that nobody has used for a week is removed.
+
+`deskread label-events` for three or more issues keeps the histories in the same place, and reads an
+issue again when its update time has moved. Comments, reviews, edits and trust data are never kept.
+Deleting `kept-lists/` is always safe: the next read takes longer. GitLab repositories, and jobs that
+read with a workflow token, keep nothing.
+
 ## Handoff coverage
 
 Every point where one desk role hands work to another is a place two racers can both act. The
