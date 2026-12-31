@@ -28,7 +28,7 @@ func (l leftover) key() string { return fmt.Sprintf("%d %s", l.PID, l.Start) }
 
 // lookEnded finds them. What cannot be told goes on the person's list, with what settles it.
 func (u *upgrade) lookEnded() (*reconcilePlan, *deskCommsConfig) {
-	u.ended, u.left = nil, nil
+	u.ended, u.left, u.unseen = nil, nil, nil
 	if u.lookCockpit(); !u.c.houseMechanics() { // no record says that such a desk works
 		return u.lookMarked(), nil
 	}
@@ -36,6 +36,10 @@ func (u *upgrade) lookEnded() (*reconcilePlan, *deskCommsConfig) {
 	probes, plan := u.c.probeUpRoles(knownRoles, comms)
 	if e := commsStale(plan); e != nil {
 		probes = append(probes, upProbe{Role: "comms", Kind: probeStale, Entry: e, Running: e.running()})
+	}
+	if u.asked && plan.unseen != nil {
+		u.unseen = plan.unseen
+		return plan, comms
 	}
 	u.leftBy(plan)
 	cellctl := "CELLS_ROOT=" + bashQuote(u.c.Root) + " cellctl "
@@ -79,7 +83,10 @@ func (u *upgrade) lookEnded() (*reconcilePlan, *deskCommsConfig) {
 func (u *upgrade) lookMarked() *reconcilePlan {
 	plan := &reconcilePlan{}
 	procs, err := cellstop.MarkedProcesses(u.c.cellMarker(), nil)
-	if err != nil {
+	if err != nil && u.asked {
+		u.unseen = err
+		return plan
+	} else if err != nil {
 		u.need("Which desks still work cannot be told, because the programs of this machine cannot be listed: %v. This has to work: ps -A", err)
 		return plan
 	}
@@ -158,8 +165,6 @@ func (u *upgrade) tellLeftovers() {
 	}
 	if len(u.ended) == 0 && !u.running() {
 		say("The desks of this cell are closed now. They are started at the end.")
-	} else if u.window != "" {
-		say("%s closes on the way. If you type this in it, answer no and type it in another window.", u.window)
 	}
 }
 
@@ -207,10 +212,6 @@ func (u *upgrade) lookCockpit() {
 		u.need("Herdr is installed, so the desks would open there, and it is not running here. Start it in a terminal with: herdr\nOr let them open in tmux: %scellctl set %s --cockpit tmux", "CELLS_ROOT="+bashQuote(u.c.Root)+" ", u.c.Name)
 	case res.Cockpit == "herdr" && exec.Command("herdr", "workspace", "list").Run() != nil:
 		u.need("The desks run in Herdr, and Herdr is not running here. Start it in a terminal with: herdr")
-	case res.Cockpit == "herdr":
-		u.window = "The Herdr workspace " + u.c.Name
-	case res.Cockpit == "orca":
-		u.window = "Every Orca terminal of " + orDefault(u.c.Repo, u.c.Dir)
 	}
 }
 
@@ -241,7 +242,10 @@ func listed(names []string) string {
 // for is named and left alone; as long as one runs, late is true and nothing is cleared.
 func (u *upgrade) clearEnded() (late bool, err error) {
 	plan, comms := u.lookEnded()
-	for n := 0; n < 5 && (len(u.person) > 0 || u.newLate()); n++ { // a window that closes right now needs a moment
+	for n := 0; n < 5 && (len(u.person) > 0 || u.newLate()) || u.unseen != nil; n++ { // a window that closes right now needs a moment
+		if n == 5 && u.unseen != nil {
+			u.tellBlind(u.unseen)
+		}
 		time.Sleep(upgradePoll / 10)
 		u.person = nil
 		plan, comms = u.lookEnded()

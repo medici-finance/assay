@@ -316,6 +316,7 @@ func cmdUp(c *Cell, v *cli.Values, cfgIn string, ctl upControl) {
 
 	ctl.toStderr()
 	defer ctl.restore()
+	defer func() { fmt.Fprint(os.Stderr, c.unfinishedUpgrade()) }() // the last line, whatever `up` said
 	started0 := time.Now()
 	c.launchStarted = perfrec.ProcessEntry().At()
 	noTheDesk, attach, persist := v.Bool("no-the-desk"), !v.Bool("no-attach") && !ctl.json && ctl.applyID == "", v.Bool("set")

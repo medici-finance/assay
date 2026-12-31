@@ -335,7 +335,7 @@ func (s *Server) write(w http.ResponseWriter, r *http.Request, me int64, path st
 		if in.Title != "" { // the title is what makes a draft
 			c.Title, c.Draft = in.Title, strings.HasPrefix(in.Title, "Draft: ")
 		}
-		if in.StateEvent == "close" {
+		if in.StateEvent == "close" && c.State == "opened" { // a merged one stays merged
 			c.State, c.Closed, c.ClosedBy = "closed", now, me
 		}
 		c.Updated = now

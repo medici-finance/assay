@@ -79,6 +79,7 @@ type reconcilePlan struct {
 	Orphans   []cellstop.Marked
 	Live      []cellstop.Marked // marked processes that are not orphans: an owned child is alive
 	ScanErr   error             // the orphan scan could not run: could-not-check
+	unseen    error             // the same, also where there is no stale state that waits for it
 	scanned   bool
 	commsCfg  *deskCommsConfig
 	protected []int
@@ -277,6 +278,7 @@ func (c *Cell) reconcileInventory(roles []string, comms *deskCommsConfig) *recon
 	if err != nil {
 		// Could-not-check matters only when there is stale state to clear: a clean launch was
 		// never gated on a process listing and is not now.
+		plan.unseen = err
 		for _, e := range plan.Entries {
 			if e.Class != reconcileOwned {
 				plan.ScanErr = err

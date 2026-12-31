@@ -38,12 +38,14 @@ type upgradeState struct {
 	Moved  []string `json:"moved"`  // folders whose old programs now stand aside
 	Number int      `json:"number"` // the request
 	URL    string   `json:"url"`
-	Back   bool     `json:"back"` // on the way back
+	Back   bool     `json:"back"`  // on the way back
+	Early  bool     `json:"early"` // nothing was merged or exchanged when that began
 	// Changes are what the requests changed: main before, and the commit.
 	Changes [][2]string `json:"changes"`
 	Heads   []string    `json:"heads"` // what this program put on the branches of its requests
 	Lines   []wrote     `json:"lines"`
 	Cockpit string      `json:"cockpit"` // where the desks had their windows
+	Stopped []string    `json:"stopped"` // desks that were closed while others still worked
 	Ends    []string    `json:"ends"`    // the programs of ended desks that the yes was for
 }
 
@@ -85,11 +87,18 @@ type upgrade struct {
 	toldLate        []string           // of these, those that the upgrade waits for
 	cockpit         *cockpitResolution // where the desks have their windows
 	known           bool               // the desks have their windows there now, or the cell's settings say so
-	window          string             // that closes with the desks and may be the person's own
-	asked           bool               // the person said yes, now or before a break
-	back            bool               // it was typed with --back
-	child           *exec.Cmd          // the program that has a session of its own now
-	handed          bool               // the cellctl of the new release does the rest
+	unseen          error              // why the programs of this machine cannot be listed just now
+	looks           map[string]*looked // what the looks at each desk said
+	claimsRead      bool               // the claims could be read once
+	toldBlind       bool
+	toldGrace       bool
+	toldBusy        []string        // the desks that the person heard work
+	toldPrograms    map[string]bool // and the programs in them
+	seenPrograms    map[string]bool // those that ran there at the last look
+	asked           bool            // the person said yes, now or before a break
+	back            bool            // it was typed with --back
+	child           *exec.Cmd       // the program that has a session of its own now
+	handed          bool            // the cellctl of the new release does the rest
 }
 
 const upgradeLong = `Upgrade a cell to the newest Assay release: the desk tools, the pins, the briefs' storage, the
@@ -214,7 +223,7 @@ func newUpgrade(args []string, to string, back bool) (*upgrade, error) {
 	if err != nil {
 		return nil, err
 	}
-	u := &upgrade{c: c, to: to, dir: filepath.Join(c.Dir, "upgrade"), beside: filepath.Dir(self), platform: runtime.GOOS + "-" + runtime.GOARCH}
+	u := &upgrade{c: c, to: to, dir: upgradeDir(c), beside: filepath.Dir(self), platform: runtime.GOOS + "-" + runtime.GOARCH}
 	if err := os.MkdirAll(u.dir, 0o700); err != nil {
 		return nil, err
 	}
@@ -312,6 +321,8 @@ func remoteParts(url string) (host, slug string) {
 	}
 	return "", ""
 }
+
+func upgradeDir(c *Cell) string { return filepath.Join(c.Dir, "upgrade") }
 
 func (u *upgrade) statePath() string { return filepath.Join(u.dir, "state.json") }
 
@@ -433,7 +444,7 @@ func (u *upgrade) run() error {
 		}
 		if !merged {
 			say("The request was closed and not merged. The old version stays.")
-			return errors.Join(os.Remove(u.statePath()), u.sweep(), u.startOld())
+			return u.asBefore()
 		}
 		if err = u.readMain(); err == nil {
 			want, err = u.build() // nothing, unless somebody merged other work meanwhile

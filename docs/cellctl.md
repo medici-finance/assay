@@ -1137,13 +1137,15 @@ executable's own path). A tmux window runs in the cell directory, where a relati
 **Down:**
 
 ```bash
-cellctl down <cell> [--keep-deskd] [--cockpit auto|tmux|herdr|orca]
+cellctl down <cell> [--keep-deskd] [--only-desks] [--cockpit auto|tmux|herdr|orca]
 ```
 
 Kills the session and this cell's `deskd` — matched on its own `--config` path, so another cell's
 `deskd` on the same laptop is untouched. `--keep-deskd` leaves it standing. The tmux session is
 torn down whichever cockpit resolves, and what a non-tmux cockpit opened is closed where that
-cockpit offers a verb for it and **named for you to close by hand where it does not**.
+cockpit offers a verb for it and **named for you to close by hand where it does not**. With
+`--only-desks` the other tabs of the cell's Herdr workspace and the other Orca terminals of its checkout
+stay open, and so does the one in which you type it.
 
 `down` then `up` is a round trip: no `up --plan` or `cadence recover` is needed in between. A
 cadence role's supervisor is stopped first, by a stop request the role's next launch clears (a stop
@@ -2785,17 +2787,26 @@ A desk that ended by itself is no obstacle: its window was closed, Claude quit i
 or the pod is gone. The command names it before the question and, after your yes, clears what it left behind,
 as `cellctl up --apply` does, before it closes the others and before it starts them again. Its worktrees and
 branches stay. A program that such a desk left running may be a push or a long test run. The question names
-each one, with its pid and since when it runs, and your yes ends it, with what it starts after that; to let it finish, answer no and come
-back later. One that shows up after your yes is not ended: the command waits for it as for running work, and
+each one, with its pid and since when it runs, and your yes ends it, with what it starts after that; to let
+it finish, answer no and come back later. One that shows up after your yes is not ended: the command waits for it as for running work, and
 one line names it and the `kill` that ends it sooner. One that something else may use is never ended, and
 found before the question it stops the command there. Where it cannot be told whether a desk still works,
-the command also stops there, with what settles it. All of this holds for `--back` too. While the desks
+the command also stops there, with what settles it. All of this holds for `--back` too.
+
+A desk that works is waited for, as long as it takes: one that holds a claim, or in which a program runs. The
+screen names the desk and each program in it, with its pid, since when it runs and the `kill` that ends it,
+because a helper such as a language server may never end by itself. When the forge or the list of the
+programs does not answer for a while, the command says so once and looks again; what it cannot read is no
+sign that a desk is idle. Only where the claims could not be read once since it started, as in a cell that
+lacks the access to them, it closes a desk after two minutes in which no program ran there. While the desks
 start, it names each one that runs and each one that failed. A failed one can be read in its window, and the
 last lines say how to open it.
 
-The desks open where they were: in tmux, Herdr or Orca. With Herdr the workspace of the cell closes on the
-way, so type the command in another window. An Orca that cannot close its terminals from the command line
-leaves that to you: the command names the desks that still run and waits for some minutes.
+The desks open where they were: in tmux, Herdr or Orca. In Herdr and Orca only the windows of the desks close
+on the way. Your own tabs and terminals beside them stay, and so does the one in which you type this. The
+session of tmux closes whole, so there the command has to be typed in another window, and says so. An Orca
+that cannot close its terminals from the command line leaves that to you: the command names the desks that
+still run and waits for some minutes.
 
 `cellctl upgrade --back` returns to the version before: tools, plugin, settings, and, through a second
 request, the repository. Of the settings it takes back the lines that the upgrade wrote; one that somebody
@@ -2803,6 +2814,11 @@ changed since then stays, and it names it. In the same way it takes its own line
 your changes there stay, such as the tag of a runner, and where somebody changed the same line it leaves the
 file and says what has to change. Results that the desks recorded after the upgrade have no place in the older form
 of a brief; they stay in the history of the repository.
+
+As long as nothing is merged and no tool is exchanged, `--back` only closes the request and lets the desks
+take new work again. It waits for no desk and closes none.
+
+While an upgrade is unfinished, `cellctl up` ends with a line that names both commands.
 
 Root starts the `deskinstall` that is installed already. Where there is none yet that can do this, it starts
 the one of the release that `main` pins, out of a copy that only root can change.

@@ -150,7 +150,7 @@ checks:
     run: go -C tools/desk test ./cmd/cellctl/ -run 'TestUpgradeBack' -count=1 -v
     expect:
       - {kind: stdout, op: contains, value: '--- PASS'}
-    text: '`--back` returns tools, settings and main''s files to those of before, before the merge as after it; where a later change stands in the way it names the file and the new version runs; a setting that somebody changed since stays and is named; the tools are not exchanged while another cell runs'
+    text: '`--back` returns tools, settings and main''s files to those of before, before the merge as after it, and before it closes no desk and waits for none; where a later change stands in the way it names the file and the new version runs; a setting that somebody changed since stays and is named; the tools are not exchanged while another cell runs'
   - id: U6
     class: host
     run: go -C tools/desk test ./cmd/cellctl/ -run 'TestUpgradeSavesNoToken' -count=1 -v
@@ -177,10 +177,10 @@ checks:
     text: on GitLab the request also changes what Assay wrote in the job file, keeps the project's own lines there and leaves a file alone where both changed the same line; an account of the issue or intake desk that may not open a merge request is named before the question. `--back` takes these changes out again, keeps what the project changed since, and names the lines where both changed the same one
   - id: U12
     class: host
-    run: go -C tools/desk test ./cmd/cellctl/ -run 'TestUpgradeClearsADeskThatEnded|TestUpgradeNamesWhatItEnds|TestUpgradeEndsNoProgramThatLives|TestUpgradeWaitsForAProgramThatLives|TestUpgradeClosesTheDesksOfAK8sCell|TestK8sDeskFinishesBeforeItIsClosed|TestUpgradeWithoutGitHubAfterTheLook' -count=1 -v
+    run: go -C tools/desk test ./cmd/cellctl/ -run 'TestUpgradeClearsADeskThatEnded|TestUpgradeNamesWhatItEnds|TestUpgradeEndsNoProgramThatLives|TestUpgradeWaitsForAProgramThatLives|TestUpgradeClosesTheDesksOfAK8sCell|TestK8sDeskFinishesBeforeItIsClosed|TestUpgradeWithoutGitHubAfterTheLook|TestUpgradeTakesNoSilenceForIdle|TestUpgradeWaitsWhile|TestUpgradeNamesTheProgramsInADesk|TestDownOnlyDesks|TestUpNamesAnUnfinishedUpgrade' -count=1 -v
     expect:
       - {kind: stdout, op: contains, value: '--- PASS'}
-    text: a desk whose window, program or terminal server is gone is named before the question and cleared after the yes, on the way back too, and also when it ends in the middle; a program that it left running is named with its pid before the question and ended only by that yes, one that shows up later is waited for and named with the command that ends it sooner, one that something else may use is never ended, and what cannot be told stops the upgrade before the question; the desks of a k8s cell finish their work and close before the tools change, with tmux, Herdr or Orca; when github.com stops answering in the middle, one sentence says so
+    text: a desk whose window, program or terminal server is gone is named before the question and cleared after the yes, on the way back too, and also when it ends in the middle; a program that it left running is named with its pid before the question and ended only by that yes, one that shows up later is waited for and named with the command that ends it sooner, one that something else may use is never ended, and what cannot be told stops the upgrade before the question; the desks of a k8s cell finish their work and close before the tools change, with tmux, Herdr or Orca; a desk is not closed because its claims or programs cannot be read for a while, and the programs that keep one at work are named; in Herdr and Orca only the windows of the desks close; `cellctl up` names an upgrade that is unfinished; when github.com stops answering in the middle, one sentence says so
   - id: U7
     class: host
     run: go -C tools/desk test ./cmd/deskinstall/ -run 'TestStage|TestPinnedUpgrade' -count=1 -v
@@ -252,6 +252,8 @@ facts:
 - **It opens ready to merge**, without the hold that waits for a reviewer: the person who typed the command looks at it and merges it, and its first lines say that no reviewer has seen it. The two guards on ready requests name that one function as an exception.
 - **Settings**: the upgrade notes each line that it changes and the one that was there. `--back` takes back those lines where they are still as written, and names the others.
 - **A desk that ended by itself** leaves a record that says it works. The upgrade finds these with the inventory of `up --plan`, and clears them with the code of `up --apply` after the one yes. A program that such a desk left running is named before the question, with its pid and since when it runs, and the yes ends it. One that shows up after the yes is waited for like running work, with one line that names it and the `kill` that ends it sooner. One that something else may use is never ended. The same holds for `--back`.
+- **A desk at work** is waited for, however long. A look that cannot be read changes nothing about what the last one said. Only where the claims could never be read since the run began, a desk is closed after two minutes in which no program ran in it. The screen names the programs that keep a desk at work, with the `kill` that ends them: a helper may never end by itself.
+- **Windows**: `down --only-desks` closes what `up` opened in Herdr or Orca, one by one, and leaves the person's own tabs and the one in which the command runs.
 - **Other cells** share the tools. While one of them runs, or it cannot be told, the tools are not exchanged; the person stops it himself.
 - Off a terminal, and for an agent, there is only `--plan`.
 

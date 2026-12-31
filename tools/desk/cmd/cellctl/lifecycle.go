@@ -115,6 +115,8 @@ type idleReading struct {
 	Mode   string // cadence | interactive | down (no role process holds the lease)
 	Busy   []string
 	Claims []roleClaim
+	// Programs are the processes under the desk that count as its work.
+	Programs []int
 	// HarnessUnmeasured is true for an interactive role: whether the harness itself has a tool
 	// call in flight cannot be measured from outside it today. It is could-not-check, never idle.
 	HarnessUnmeasured bool
@@ -520,6 +522,7 @@ func (l *interimLifecycle) Idle(role string) idleReading {
 			r.Err = fmt.Errorf("harness children: %w", err)
 			return r
 		}
+		r.Programs = extra
 		for _, pid := range extra {
 			r.Busy = append(r.Busy, fmt.Sprintf("harness child pid %d is running", pid))
 		}

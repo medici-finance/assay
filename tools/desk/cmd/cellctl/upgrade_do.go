@@ -97,8 +97,8 @@ func (u *upgrade) rest() error {
 			return err
 		}
 	}
-	// Without a desk there may be windows left: a session of tmux, or Herdr's workspace.
-	if u.running() || exists(filepath.Join(u.c.herdrDir(), "workspace.json")) {
+	// Without a desk there may be windows left: a session of tmux, or tabs of Herdr.
+	if u.running() || !u.closed && exists(filepath.Join(u.c.herdrDir(), "workspace.json")) {
 		if err := u.closeDesks(); err != nil {
 			if u.pinned != u.st.To { // nothing is merged, so the old desks may go on
 				_ = u.c.lifecycleVerbs().liftOwnStops(knownRoles, upgradeOwner)
@@ -120,62 +120,11 @@ func (u *upgrade) still(shared bool) error {
 	return u.others()
 }
 
-// finish waits until no desk has work left, and lets none take new work.
-func (u *upgrade) finish() error {
-	busy, began, said := "", time.Now(), false
-	for {
-		if _, err := u.clearEnded(); err != nil {
-			return err
-		}
-		working := u.working()
-		if len(working) == 0 { // a claim of a desk that ended waits for the next one of its kind
-			return nil
-		}
-		if !said {
-			said = true
-			say("Letting running work finish; the desks take nothing new.")
-		}
-		rep := u.c.lifecycleVerbs().drain(drainOpts{Roles: working, Since: began, Timeout: upgradeGrace, HandoffWait: min(drainDefaultHandoffWait, upgradeGrace), Owner: upgradeOwner})
-		r := rep.Result
-		if r.Outcome == cellop.OK {
-			return nil
-		}
-		why := ""
-		if r.Detail != nil {
-			why = *r.Detail
-		}
-		if r.Reason != nil && *r.Reason == cellop.ReasonRoleBusy {
-			now := ""
-			for _, a := range r.Actions {
-				if role, ok := strings.CutPrefix(a.ID, "wait:"); ok {
-					now += " " + role
-				}
-			}
-			if now != busy {
-				instead := " To stay with the old version instead: Ctrl-C, and then the same command with --back at its end."
-				if u.st.Back {
-					instead = ""
-				}
-				say("Still at work:%s. I wait as long as that takes.%s", now, instead)
-			}
-			busy = now
-			continue
-		}
-		if _, err := u.clearEnded(); err == nil && len(u.ended) > 0 { // one ended while it was asked
-			continue
-		}
-		if r.Outcome != cellop.CouldNotCheck {
-			return plainf("The desks could not be closed: %s\nNothing else was changed. Type `cellctl upgrade` again.", why)
-		}
-		say("Whether every desk is idle cannot be read here (%s). They get %s to finish, and then I close them.", why, upgradeGrace)
-		time.Sleep(upgradeGrace)
-		return nil
-	}
-}
-
 // closeDesks closes them, and looks that each one is gone.
 func (u *upgrade) closeDesks() error {
-	down := func() (string, error) { return u.cellctl(u.beside, u.inCockpit("down", u.c.Name)...) }
+	down := func() (string, error) {
+		return u.cellctl(u.beside, append(u.inCockpit("down", u.c.Name), "--only-desks")...)
+	}
 	out, err := down()
 	if err != nil {
 		if _, e := u.outlast(); e == nil && len(u.ended) > 0 { // one ended by itself just before
@@ -797,6 +746,7 @@ func (u *upgrade) up(bin, want string) error {
 	done, watched := make(chan struct{}), make(chan []string, 1)
 	go func() { watched <- u.watchStart(done) }()
 	said, err := u.cellctl(bin, u.inCockpit("up", u.c.Name, "--no-attach")...)
+	said = strings.ReplaceAll(said, u.c.unfinishedUpgrade(), "") // it is this one
 	close(done)
 	ran := <-watched
 	failed := regexp.MustCompile(`(?m)^\[up\] (\S+ +failed .*)$`).FindAllStringSubmatch(said, -1)
@@ -830,11 +780,19 @@ func (u *upgrade) up(bin, want string) error {
 }
 
 func (u *upgrade) startOld() error {
-	if u.running() { // they were only paused
+	if u.running() && len(u.st.Stopped) == 0 { // they were only paused
 		u.c.lifecycleVerbs().liftOwnStops(knownRoles, upgradeOwner)
 		return nil
 	}
 	return u.up(u.st.Old, u.st.From)
+}
+
+// asBefore ends an upgrade of which nothing is merged or exchanged.
+func (u *upgrade) asBefore() error {
+	if err := u.startOld(); err != nil {
+		return err
+	}
+	return errors.Join(os.Remove(u.statePath()), u.sweep())
 }
 
 func (u *upgrade) lastPath() string { return filepath.Join(u.dir, "last.json") }
@@ -929,7 +887,41 @@ func (u *upgrade) goBack() error {
 		}
 	}
 	u.asked = u.st.Back
+	var pr *deskkit.PullRequest
+	var f deskkit.Forge
+	look := func() (err error) { // the person may merge it at any moment, and then the way back is another one
+		was := pr
+		if pr, err = f.GetPullRequest(u.repo(), u.st.Number); err == nil && was != nil && pr.Merged != was.Merged {
+			return plain("The request was merged just now. Nothing else was changed. Type the same command again.")
+		}
+		return err
+	}
+	if u.st.Number != 0 && !u.st.Back {
+		var err error
+		if f, err = forgeFor(u.repo(), "worker"); err == nil {
+			err = look()
+		}
+		if err != nil {
+			return err
+		}
+	}
+	exchange := func() bool {
+		return u.st.Old == toolsDir && releaseOf(filepath.Join(toolsDir, "deskboot")) != u.st.From
+	}
+	shared := func() bool { return exchange() || len(u.st.Moved) > 0 } // the folders of the old programs too
 	if !u.st.Back {
+		merged := len(u.st.Changes)
+		if pr != nil && !pr.Merged {
+			merged--
+		}
+		u.st.Early = merged == 0 && !shared() && len(u.st.Lines) == 0
+	}
+	if u.st.Early && !u.st.Back {
+		say("Nothing is merged or exchanged yet, so this only withdraws the upgrade to %s, and the desks take new work again.", u.st.To)
+		if !u.yes() {
+			return plain("Nothing was changed.")
+		}
+	} else if !u.st.Back {
 		say("Assay %s -> %s. I put back the tools, the plugin and the settings of before.", u.st.To, orWord(u.st.From, "the version before"))
 		if len(u.st.Changes) > 0 {
 			say("If the request of the upgrade is merged already, I open one that takes it back, and you merge it. What the desks recorded in the briefs since that merge, such as results of checks, goes with it, because %s cannot read it: those checks have to run again.", orWord(u.st.From, "the old version"))
@@ -942,28 +934,17 @@ func (u *upgrade) goBack() error {
 			return plain("Nothing was changed.")
 		}
 	}
-	if err := u.readMain(); err != nil {
-		return err
-	}
-	switch {
-	case u.placed():
-		u.programs = toolsDir
-	case !isDir(u.assets()) || u.stage() != nil:
-		u.programs = u.beside
-	}
-	if u.st.Number != 0 && !u.st.Back {
-		f, err := forgeFor(u.repo(), "worker")
-		if err != nil {
-			return err
-		}
-		pr, err := f.GetPullRequest(u.repo(), u.st.Number)
-		if err != nil {
+	if pr != nil {
+		if err := look(); err != nil {
 			return err
 		}
 		if !pr.Merged {
 			if pr.State != "closed" {
-				if err := f.CloseIssueTyped(u.repo(), u.st.Number, deskkit.TargetChange, ""); err != nil {
+				failed := f.CloseIssueTyped(u.repo(), u.st.Number, deskkit.TargetChange, "")
+				if err := look(); err != nil {
 					return err
+				} else if failed != nil {
+					return failed
 				}
 				say("Closed %s; it was not merged.", u.st.URL)
 			}
@@ -975,10 +956,22 @@ func (u *upgrade) goBack() error {
 	if err := u.save(); err != nil {
 		return err
 	}
-	exchange := func() bool {
-		return u.st.Old == toolsDir && releaseOf(filepath.Join(toolsDir, "deskboot")) != u.st.From
+	if u.st.Early {
+		if err := u.asBefore(); err != nil {
+			return err
+		}
+		say("\nThe upgrade is withdrawn. The cell stays at Assay %s, and its desks run.", orWord(u.st.From, "the version it has"))
+		return nil
 	}
-	shared := func() bool { return exchange() || len(u.st.Moved) > 0 } // the folders of the old programs too
+	if err := u.readMain(); err != nil {
+		return err
+	}
+	switch {
+	case u.placed():
+		u.programs = toolsDir
+	case !isDir(u.assets()) || u.stage() != nil:
+		u.programs = u.beside
+	}
 	if shared() {
 		if err := u.others(); err != nil {
 			return err

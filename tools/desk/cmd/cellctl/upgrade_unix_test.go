@@ -722,7 +722,7 @@ func TestUpgradeClearsADeskThatEnded(t *testing.T) {
 			t.Fatalf("%v\n%s", err, w.said)
 		}
 		w.upgraded()
-		if log := w.read("log"); !strings.Contains(log, "down acme --cockpit herdr") || !strings.Contains(log, "up acme --no-attach --cockpit herdr") {
+		if log := w.read("log"); !strings.Contains(log, "down acme --cockpit herdr --only-desks") || !strings.Contains(log, "up acme --no-attach --cockpit herdr") {
 			t.Errorf("not in Herdr:\n%s", log)
 		}
 	})
