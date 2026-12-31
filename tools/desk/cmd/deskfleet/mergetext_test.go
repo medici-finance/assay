@@ -18,11 +18,14 @@ func TestConfigureMergeText(t *testing.T) {
 	}{
 		"GitLab's own":           {`null`, 200, 1, false},
 		"an empty one":           {`""`, 200, 1, false},
-		"one that has it":        {`"%{title}\n\n%{description}"`, 200, 0, false},
+		"one that has all":       {`"Merge branch '%{source_branch}' into '%{target_branch}'\n\n%{title}\n\n%{description}\n\nSee merge request %{reference}"`, 200, 0, false},
+		"one with its own start": {`"%{title}\n\n%{description}\n\nSee merge request %{reference}"`, 200, 0, true},
+		"one that ends with it":  {`"%{title}\n\n%{description}"`, 200, 0, true},
 		"another without it":     {`"%{title}"`, 200, 0, true},
 		"GitLab takes no change": {`null`, 403, 1, true},
 		"an answer cut short":    {`"%{title} and mo`, 200, 0, true},
 		"an answer without it":   {``, 200, 0, true},
+		"one that is no text":    {`7`, 200, 0, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			set := 0

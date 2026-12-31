@@ -15,7 +15,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"regexp"
 	"strings"
 
 	trustcore "github.com/medici-finance/assay/deskcore/trust"
@@ -77,7 +76,7 @@ type RulingSubjectResult struct {
 }
 
 var (
-	rulingGateMarkerRe = regexp.MustCompile(`<!--\s*decision-gate:\s*(\S+?)\s*-->`)
+	rulingGateMarkerRe = lazyRegexp(`<!--\s*decision-gate:\s*(\S+?)\s*-->`)
 	rulingCardPrefix   = "<!-- assay-card: "
 )
 

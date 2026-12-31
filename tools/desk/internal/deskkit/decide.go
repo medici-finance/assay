@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -92,7 +91,7 @@ var reservedVerbs = map[string]bool{
 // tokens ("close", "gate") are innocuous but whose joined form is not.
 var reservedPhrases = []string{"closegate", "signoff", "readyflip"}
 
-var tokenSplit = regexp.MustCompile(`[^a-z0-9]+`)
+var tokenSplit = lazyRegexp(`[^a-z0-9]+`)
 
 // reservedMember reports whether a vocabulary member names a human-gate action, and if
 // so which reserved root/phrase it matched (for the refusal message).
