@@ -87,6 +87,41 @@ func (u *upgrade) inCockpit(args ...string) []string {
 // rest lets running work finish and closes the desks.
 func (u *upgrade) rest() error {
 	u.c.Env.Put("DESK_TOOLS_BIN", u.programs) // the new tools read the claims
+	// While it waited for one program, the other desks may have got work.
+	for waited := true; waited; {
+		err := u.finish()
+		if err == nil {
+			waited, err = u.outlast()
+		}
+		if err != nil {
+			return err
+		}
+	}
+	// Without a desk there may be windows left: a session of tmux, or Herdr's workspace.
+	if u.running() || exists(filepath.Join(u.c.herdrDir(), "workspace.json")) {
+		if err := u.closeDesks(); err != nil {
+			if u.pinned != u.st.To { // nothing is merged, so the old desks may go on
+				_ = u.c.lifecycleVerbs().liftOwnStops(knownRoles, upgradeOwner)
+			}
+			return err
+		}
+	}
+	u.closed = true
+	_, err := u.outlast()
+	return err
+}
+
+// still is the step right before the programs change, forward and back: everything of this cell rests,
+// and, where other cells share what changes, no other one runs.
+func (u *upgrade) still(shared bool) error {
+	if err := u.rest(); err != nil || !shared {
+		return err
+	}
+	return u.others()
+}
+
+// finish waits until no desk has work left, and lets none take new work.
+func (u *upgrade) finish() error {
 	busy, began, said := "", time.Now(), false
 	for {
 		if _, err := u.clearEnded(); err != nil {
@@ -94,7 +129,7 @@ func (u *upgrade) rest() error {
 		}
 		working := u.working()
 		if len(working) == 0 { // a claim of a desk that ended waits for the next one of its kind
-			break
+			return nil
 		}
 		if !said {
 			said = true
@@ -103,7 +138,7 @@ func (u *upgrade) rest() error {
 		rep := u.c.lifecycleVerbs().drain(drainOpts{Roles: working, Since: began, Timeout: upgradeGrace, HandoffWait: min(drainDefaultHandoffWait, upgradeGrace), Owner: upgradeOwner})
 		r := rep.Result
 		if r.Outcome == cellop.OK {
-			break
+			return nil
 		}
 		why := ""
 		if r.Detail != nil {
@@ -134,22 +169,8 @@ func (u *upgrade) rest() error {
 		}
 		say("Whether every desk is idle cannot be read here (%s). They get %s to finish, and then I close them.", why, upgradeGrace)
 		time.Sleep(upgradeGrace)
-		break
+		return nil
 	}
-	if err := u.outlast(); err != nil {
-		return err
-	}
-	// Without a desk there may be windows left: a session of tmux, or Herdr's workspace.
-	if u.running() || exists(filepath.Join(u.c.herdrDir(), "workspace.json")) {
-		if err := u.closeDesks(); err != nil {
-			if u.pinned != u.st.To { // nothing is merged, so the old desks may go on
-				_ = u.c.lifecycleVerbs().liftOwnStops(knownRoles, upgradeOwner)
-			}
-			return err
-		}
-	}
-	u.closed = true
-	return u.outlast()
 }
 
 // closeDesks closes them, and looks that each one is gone.
@@ -157,7 +178,7 @@ func (u *upgrade) closeDesks() error {
 	down := func() (string, error) { return u.cellctl(u.beside, u.inCockpit("down", u.c.Name)...) }
 	out, err := down()
 	if err != nil {
-		if u.outlast() == nil && len(u.ended) > 0 { // one ended by itself just before
+		if _, e := u.outlast(); e == nil && len(u.ended) > 0 { // one ended by itself just before
 			out, err = down()
 		}
 	}
@@ -541,7 +562,7 @@ func (u *upgrade) tools() error {
 		u.programs = toolsDir
 		return nil
 	}
-	if err := errors.Join(u.others(), u.readMain()); err != nil {
+	if err := u.readMain(); err != nil {
 		return err
 	}
 	if tag, _, _, err := deskkit.ReleaseAssetPin(u.pins, deskkit.AssayVersionsFile, "desk-tools", u.platform); err != nil || tag != u.st.To {
@@ -557,6 +578,9 @@ func (u *upgrade) tools() error {
 	args := []string{"--pinned", from, "--assets", u.assets()}
 	if _, err := fileAt(u.c.Repo, u.main, "tools/plugin-sync.sh"); err == nil {
 		args = append(args, "--cells-root", u.c.Root, "--claude-config-dirs", u.config())
+	}
+	if err := u.still(true); err != nil {
+		return err
 	}
 	if err := u.asRoot(args...); err != nil {
 		return err
@@ -766,7 +790,7 @@ func (u *upgrade) up(bin, want string) error {
 	if r := u.c.lifecycleVerbs().liftOwnStops(knownRoles, upgradeOwner); r.Outcome != cellop.ActionOK {
 		return plainf("The desks could not be let go again: %s", *r.Detail)
 	}
-	if err := u.outlast(); err != nil {
+	if _, err := u.outlast(); err != nil {
 		return err
 	}
 	say("\nStarting the desks, one after the other.")
@@ -954,14 +978,11 @@ func (u *upgrade) goBack() error {
 	exchange := func() bool {
 		return u.st.Old == toolsDir && releaseOf(filepath.Join(toolsDir, "deskboot")) != u.st.From
 	}
-	alone := func() error { // the folders of the old programs are shared too
-		if exchange() || len(u.st.Moved) > 0 {
-			return u.others()
+	shared := func() bool { return exchange() || len(u.st.Moved) > 0 } // the folders of the old programs too
+	if shared() {
+		if err := u.others(); err != nil {
+			return err
 		}
-		return nil
-	}
-	if err := alone(); err != nil {
-		return err
 	}
 	if err := u.rest(); err != nil {
 		return err
@@ -982,7 +1003,7 @@ func (u *upgrade) goBack() error {
 		}
 	}
 	say("\nNow the old programs come back, and they may not know how to go on with this. If it is broken off from here on, paste this line:\n%s%s --back", pasted, named)
-	if err := alone(); err != nil {
+	if err := u.still(shared()); err != nil {
 		return err
 	}
 	if exchange() {

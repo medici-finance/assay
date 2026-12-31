@@ -66,7 +66,8 @@ case "$name $1" in
 "statusgen migrate") [ $2 = records-v1 ] || exit 0
   for b in docs/streams/*/brief-*.md; do r=$(dirname $b)/records/$(basename $b .md); [ -d $r ] || { mkdir -p $r; echo '{"kind":"approval"}' > $r/import.jsonl; }; done ;;
 "deskinstall --stage") rm -rf $2/bin; mkdir -p $2/bin $2/assets; cp $W/new/* $2/bin/; cp $W/release.tar.gz $2/assets/$(cut -d' ' -f1 $W/asset).tar.gz
-  echo signed > $2/assets/$(cut -d' ' -f1 $W/asset).tar.gz.sigstore.json ;;
+  echo signed > $2/assets/$(cut -d' ' -f1 $W/asset).tar.gz.sigstore.json
+  [ -f $W/running ] || [ ! -f $W/at-stage ] || { mv $W/at-stage $W/staging; while [ -f $W/staging ]; do sleep 0.05; done; } ;;
 "deskinstall --pinned") B=$W/opt/desk-tools/bin; case "$*" in
   *--back) mv $B $B.next; mv $B.before $B; mv $B.next $B.before ;;
   *) mkdir -p $(dirname $B); rm -rf $B.before; [ ! -d $B ] || mv $B $B.before; mkdir $B; cp $W/new/* $B/ ;; esac ;;
@@ -827,6 +828,50 @@ func TestUpgradeWaitsForAProgramThatLives(t *testing.T) {
 	}
 	if steps := <-ended; steps != "cellctl-v2.0.0 down" || !strings.Contains(w.said, fmt.Sprintf("kill %d\n  - sleep, pid %d, since ", child.Process.Pid, child.Process.Pid)) {
 		t.Errorf("%s\n%s", steps, w.said)
+	}
+	w.upgraded()
+}
+
+// Such a wait can be long. A desk that got work meanwhile finishes it before the desks are closed.
+func TestUpgradeDrainsAgainAfterAWait(t *testing.T) {
+	w := newUpgradeWorld(t, "gitlab")
+	w.write("new/desksupervise", "#!/bin/sh\necho '{\"schema\":\"x\"}'\n")
+	if err := os.Chmod(filepath.Join(w.dir, "new/desksupervise"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	child := liveChild(t)
+	start, _, err := deskkit.ProcessStart(child.Process.Pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	early := make(chan bool, 1)
+	w.onRequest = func() { // the desks run again, one left a program, and then another one gets work
+		w.write("running", "")
+		writeStale(t, w.cell(), "worker-desk", deadPID(t), "1.000000", child.Process.Pid, start)
+		downs := strings.Count(w.steps(), " down")
+		go func() {
+			w.said1("I wait for this")
+			at := filepath.Join(w.dir, "cells/acme/run/cadence/verify-desk")
+			lease, err := cellcadence.Acquire(at)
+			if err != nil {
+				t.Error(err)
+			}
+			now := time.Now().UTC()
+			raw, _ := json.Marshal(cellcadence.State{Schema: cellcadence.Schema, Mode: "interactive", Cell: "acme", Role: "verify-desk", PID: os.Getpid(), Running: true, Sequence: 1, NextDue: now, Heartbeat: now, LastStart: now, Outcome: "running"})
+			w.write("cells/acme/run/cadence/verify-desk/checkpoint.json", string(raw))
+			_ = writeRoleMode(at, "cadence")
+			_, _ = child.Process.Kill(), child.Wait()
+			w.said1("Still at work: verify-desk.")
+			early <- strings.Count(w.steps(), " down") > downs
+			_ = os.RemoveAll(at)
+			_ = lease.Close()
+		}()
+	}
+	if err := w.types("y\n", false); err != nil {
+		t.Errorf("%v\n%s", err, w.said)
+	}
+	if <-early || !strings.Contains(w.said, "Still at work: verify-desk.") {
+		t.Errorf("closed while a desk works:\n%s", w.said)
 	}
 	w.upgraded()
 }
@@ -2410,6 +2455,70 @@ echo '{"schema":"x","claims":['"$c"']}'
 		}
 		w.upgraded()
 	})
+}
+
+// While the upgrade or the way back waits, or fetches, somebody may start a desk by hand. The tools do
+// not change under it, whichever sign it gives.
+func TestUpgradeChangesNoToolsUnderADesk(t *testing.T) {
+	for _, kind := range []string{"house", "k8s"} {
+		for _, back := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s back=%t", kind, back), func(t *testing.T) {
+				w := newUpgradeWorld(t, "gitlab")
+				w.write("cells/acme/cell.env", strings.Replace(w.read("cells/acme/cell.env"), "CELL_KIND=house", "CELL_KIND="+kind, 1))
+				if back {
+					w.installed("v1.0.0") // so that there are tools to exchange
+					if err := w.types("y\n", false); err != nil {
+						t.Fatalf("%v\n%s", err, w.said)
+					}
+				}
+				before, end := strings.Count(w.steps(), "root "), func() {}
+				start := func() {
+					if kind == "k8s" { // its program is the only sign
+						desk := startDesk(t, w.cell(), "worker-desk")
+						end = func() { _ = syscall.Kill(desk, syscall.SIGKILL) }
+						for live := map[string]int{}; live["worker-desk"] == 0; time.Sleep(20 * time.Millisecond) {
+							live, _ = w.cell().markedRoles()
+						}
+						return
+					}
+					lease, err := cellcadence.Acquire(filepath.Join(w.dir, "cells/acme/run/cadence/worker-desk"))
+					if err != nil {
+						t.Error(err)
+						return
+					}
+					end = func() { _ = lease.Close() }
+				}
+				if back {
+					w.onRequest = start
+				} else { // everything rested, and the release is fetched
+					w.write("at-stage", "")
+					go func() {
+						for ; !exists(filepath.Join(w.dir, "staging")); time.Sleep(20 * time.Millisecond) {
+							if t.Context().Err() != nil {
+								return
+							}
+						}
+						start()
+						_ = os.Remove(filepath.Join(w.dir, "staging"))
+					}()
+				}
+				err := w.types("y\n", back)
+				if err == nil || !strings.Contains(err.Error(), "worker-desk still runs") || strings.Count(w.steps(), "root ") != before {
+					t.Errorf("%v\n%s", err, w.steps())
+				}
+				end()
+				time.Sleep(100 * time.Millisecond)
+				if err := w.types("", back); err != nil {
+					t.Fatalf("%v\n%s", err, w.said)
+				}
+				if back {
+					w.startedOld()
+				} else {
+					w.upgraded()
+				}
+			})
+		}
+	}
 }
 
 // A line with kill says what else would end with the program.

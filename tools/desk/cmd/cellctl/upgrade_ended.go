@@ -121,7 +121,7 @@ func (t programs) tell(pid int, known []int) string {
 	if !ok {
 		return fmt.Sprintf("the program with the pid %d", pid)
 	}
-	what := fmt.Sprintf("%s, pid %d, since %s", is.name, pid, is.since.Format("2 Jan 15:04"))
+	what := fmt.Sprintf("%s, pid %d, since %s", is.name, pid, is.since.Local().Format("2 Jan 15:04"))
 	var others []string
 	for _, p := range t.under(pid) {
 		if !slices.Contains(known, p) {
@@ -286,11 +286,11 @@ func (u *upgrade) clearEnded() (late bool, err error) {
 	return false, plainf("What %s left behind could not be cleared: %v. Type `cellctl upgrade` again.", orWord(listed(ended), "a desk"), err)
 }
 
-// outlast clears what is left of the desks that are gone, when their programs have ended.
-func (u *upgrade) outlast() error {
-	for {
+// outlast clears what is left of the desks that are gone, when their programs have ended. waited: one had not.
+func (u *upgrade) outlast() (waited bool, err error) {
+	for ; ; waited = true {
 		if late, err := u.clearEnded(); err != nil || !late {
-			return err
+			return waited, err
 		}
 		time.Sleep(upgradePoll / 4)
 	}
