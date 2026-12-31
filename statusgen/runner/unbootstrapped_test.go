@@ -20,6 +20,7 @@ func TestMissingToolIsNoFailure(t *testing.T) {
 	}{
 		{"alone", one("a", "host", "no-such-tool"), fact.Unknown, BlockEnvironment},
 		{"hidden by or", one("a", "host", "no-such-tool || true"), fact.Unknown, BlockEnvironment},
+		{"in a subshell", one("a", "host", "sh -c 'no-such-tool || true'"), fact.Unknown, BlockEnvironment},
 		{"hidden by not", one("a", "host", "! no-such-tool"), fact.Unknown, BlockEnvironment},
 		{"in a pipe", one("a", "host", "no-such-tool | cat; echo PASS", ok), fact.Unknown, BlockEnvironment},
 		{"expects the not-found exit", one("a", "host", "no-such-tool", fact.Expect{Kind: "exit", Value: "127"}), fact.Unknown, BlockEnvironment},
@@ -48,6 +49,10 @@ func TestShellDiagnosticForms(t *testing.T) {
 		{"/bin/bash: nope: command not found\n", true},
 		{"before\nbash: nope: command not found\nafter", true},
 		{"/bin/bash: line 1: nope: command not found", true},
+		{"sh: nope: command not found\n", true},
+		{"/bin/sh: nope: command not found", true},
+		{"sh: 1: nope: not found", true},
+		{"finish: nope: command not found", false},
 		{"script.sh: 3: nope: not found", true},
 		{"tool: nope: command not found", false},
 		{"notbash: nope: command not found", false},
