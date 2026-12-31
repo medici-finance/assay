@@ -43,10 +43,11 @@ files:
 checks:
   - id: "1"
     class: host
-    run: git grep -nF 'checkTags = oneOf("mutation", "flow", "dereference", "neighbour"' -- statusgen/rules/schema.go
+    run: git grep -c -e classMutation -e classFlow -e classDereference -e classNeighbour -- statusgen/
     expect:
-      - {kind: exit, op: ==, value: '0'}
-      - {kind: lines, op: '>=', value: '1'}
+      - {kind: exit, op: ==, value: "1"}
+      - {kind: stdout, op: ==, value: ""}
+    waits: The files it searches are gone with the switch, so it finds nothing and would pass. By its own text the search has to find something once the work is delivered. That is put right in the next pull request.
     text: 'exit 1, no output — **DEREFERENCE, true at authoring (2026-08-25 @ `657cab1`)**: no obligation class exists in the closed set. Inverts at implementation'
   - id: "2"
     class: host

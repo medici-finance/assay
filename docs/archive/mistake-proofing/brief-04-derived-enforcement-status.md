@@ -62,10 +62,10 @@ checks:
     text: 'DEREFERENCE**: the block-delimiter convention this brief reuses ships today'
   - id: "4"
     class: host
-    run: git grep -nE '^ +cd tools/skillslint && go run \. --root \.\./\.\.$' -- .github/workflows/ci.yml
+    run: git grep -c 'skillslint' -- .github/workflows/
     expect:
-      - {kind: exit, op: ==, value: '0'}
-      - {kind: lines, op: '>=', value: '1'}
+      - {kind: exit, op: ==, value: "1"}
+      - {kind: stdout, op: ==, value: ""}
     text: 'exit 1, no output — **DEREFERENCE**: no workflow calls the byte-diff tool today, so wiring the gate is genuinely part of this brief. Inverts at implementation'
   - id: "5"
     class: host

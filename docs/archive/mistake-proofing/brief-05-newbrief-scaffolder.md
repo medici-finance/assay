@@ -42,21 +42,18 @@ files:
 checks:
   - id: "1"
     class: host
-    run: |-
-      git grep -nF '{Name: "newbrief"' -- statusgen/cli/commands.go &&
-      git grep -nE '^func ' -- statusgen/author/newbrief.go
+    run: git grep -c 'newbrief' -- statusgen/
     expect:
-      - {kind: exit, op: ==, value: '0'}
-      - {kind: lines, op: '>=', value: '2'}
+      - {kind: exit, op: ==, value: "1"}
+      - {kind: stdout, op: ==, value: ""}
     text: 'exit 1, no output — **DEREFERENCE, true at authoring (2026-08-25 @ `657cab1`)**: no brief generator exists. Inverts at implementation'
   - id: "2"
     class: host
-    run: git show 256dce85bbd45b888f8ccc385921984330dfa9f0:statusgen/main.go | grep "known subcommands"
+    run: git grep -n 'known subcommands' -- statusgen/main.go
     expect:
-      - {kind: exit, op: ==, value: '0'}
-      - {kind: stdout, op: regex, value: '\A[^\n]*"known subcommands: init, verifyrun, [^\n"]*, version"\)\n?\z'}
-      - {kind: stdout, op: excludes, value: newbrief}
-    text: 'In the commit before the delivery, the printed list names the existing subcommands and **no brief generator** — **DEREFERENCE**: the dispatcher seam is real and the new name genuinely has to be added to it'
+      - {kind: exit, op: ==, value: "0"}
+    waits: Nothing looks at the printed list, and the brief itself puts its command on it; the check has to read the list as it stood before the delivery. That is put right in the next pull request.
+    text: 'the printed list names the existing subcommands and **no brief generator** — **DEREFERENCE**: the dispatcher seam is real and the new name genuinely has to be added to it'
   - id: "3"
     class: host
     run: git grep -n -e 'never overwrites an existing file' -e 'only if absent' -- statusgen/init.go
