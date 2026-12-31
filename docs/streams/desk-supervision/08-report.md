@@ -253,9 +253,16 @@ not lower. Wedges are 0/15 vs 0/15, so they are not higher. Under the rule as wr
 outcome is adopt-candidate.
 
 That is all it is. All 30 runs were serial, single-task fixtures under one model and tier
-(sonnet/any). The wedge comparison is non-discriminating for the reasons above. So this
-result means only that the objective kit did not lose on these fixtures. It does not show
-that the objective kit is better, and it does not show that it wedges less on real work.
+(sonnet/any). The wedge comparison is non-discriminating for the reasons above.
+
+The equal pass rates do not tell the two kits apart either. All five tasks have one
+shape: fix or fill in one small function, then set a status line. None has an obstacle: no
+stale base, no wrong correction, no unclear brief, no red CI check, no review round and no
+outside block. A follow-up comparison needs tasks of those kinds. No adoption rests on this
+report: `worker` is still the default kit.
+
+So this result means only that the objective kit did not lose on these fixtures. It does not
+show that the objective kit is better, and it does not show that it wedges less on real work.
 Wall time depends on the boundary. `wall_seconds` runs from progress to end, and on that
 measure the objective kit is 7.7 s faster (-15.1%; -10% by median). Dispatch-to-progress
 latency differed by arm: a 32.7 s mean for `with-overlay` (bimodal, 10–13 s or 45–63 s)
