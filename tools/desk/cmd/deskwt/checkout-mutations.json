@@ -10,8 +10,8 @@
     {
       "name": "the operator's own number of workers is overruled",
       "file": "cmd/deskwt/checkout.go",
-      "old": "err != nil || set != \"\" {",
-      "new": "err != nil || false && set != \"\" {"
+      "old": "err != nil || strings.Contains(",
+      "new": "err != nil || false && strings.Contains("
     },
     {
       "name": "a hook of the add inherits the setting",
