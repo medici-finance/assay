@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/medici-finance/assay/tools/desk/cmd/deskpost/internal/bodycheck"
@@ -43,13 +44,14 @@ import (
 //	    is the ONE read of the comment surface `ready` makes, and it is refuse-only: a match can
 //	    only stop the flip, nothing read there can admit one (#513)
 //	TOCTOU: re-read the PR immediately before the flip; if the head moved, refuse; and
-//	    re-run (f) and (g) against the re-read body, labels and reviews
+//	    re-run (f), (i) and (g) against the re-read body, labels and reviews, and (b), (e0) and
+//	    (e) when the re-read reviews are not the ones first read
 func runReady(owner, name string, pr int, args []string, opts postOpts) int {
 	repo := owner + "/" + name
 
 	return runOutward(args, opts, repo, pr, writeVerb{owner: owner, name: name, number: pr,
-		evidence:  func(e *evidence, head string, landing bool) { readyEvidence(e, repo, owner, name, pr, head, landing) },
-		lastReads: func(e *evidence) { readyLastReads(e, pr) }, rehearseLast: true,
+		evidence:  func(e *evidence, head string) { readyEvidence(e, repo, owner, name, pr, head) },
+		lastReads: func(e *evidence) { lastChangeAndReviews(e, pr) }, rehearseLast: true,
 	}.with(func(entries []deskkit.Entry, opts postOpts, at *attempt) writeResult {
 		// (d) repo in set — cheap refusal, no network.
 		if !deskkit.IsAllowedRepo(repo) {
@@ -139,59 +141,9 @@ func runReady(owner, name string, pr int, args []string, opts postOpts) int {
 		if err != nil {
 			return fromReadErr("ready", repo, pr, head, err)
 		}
-		// #3093: the forge can re-anchor an older review's commit_id onto a newer head. Every
-		// GRANT this verb reads (gate (b)'s APPROVED, the external-prerequisite exemption's
-		// citing APPROVEs, gate (e)'s security pass) is decided on grantReviews — the same
-		// list with each grant at head that was submitted BEFORE the head commit's committer
-		// date removed. Blocks are never removed. An unreadable head date refuses here.
-		grantReviews, err := withoutStaleGrants(client, reviews, head, stderr)
-		if err != nil {
-			return fromReadErr("ready", repo, pr, head, err)
-		}
-		state, vhead, found, noOpApproval := latestAppVerdict(grantReviews)
-		if !found {
-			return refused("ready", repo, pr, head,
-				"no APPROVED/CHANGES_REQUESTED CORRECTNESS verdict from "+reviewerBotDisplay()+
-					" — a security verdict alone does not satisfy the correctness gate")
-		}
-		// #37: an APPROVED that immediately follows a CHANGES_REQUESTED at the SAME commit
-		// (no push in between) is a no-op approval, not a re-verification — GitHub's
-		// self-approval block only keys on the PR AUTHOR account and has nothing to say
-		// about a third-party App re-posting a verdict at an unchanged head. Any session
-		// that can mint the reviewer App's token can flip CHANGES_REQUESTED -> APPROVED
-		// without a single new line of diff being read. Refuse loudly rather than let this
-		// silently satisfy gate (b) as an ordinary APPROVED.
-		if noOpApproval {
-			// brief 21: the ONE narrow exemption to the unchanged-head refusal.
-			// A standing CHANGES_REQUESTED whose declared, typed blockers are all external
-			// prerequisites may clear at the unchanged head once EVERY prerequisite is
-			// independently verified as changed AFTER the rejection — re-validated HERE, at
-			// the ready boundary, from fresh evidence, never trusted from the citation.
-			// securityFail is passed in so the exemption and gate (e0) cannot disagree about
-			// the same retraction. A declared-but-unverified claim refuses WITH its reason;
-			// an undeclared CR keeps the ordinary refusal verbatim.
-			out := clearedByExternalPrereq(grantReviews, head, securityVerdictStanding(grantReviews, head) == secFail)
-			if out.declared && out.decision.Cleared {
-				fmt.Fprintln(stderr, "deskpost: external-prerequisite exemption cleared the standing "+
-					"CHANGES_REQUESTED at "+short(head)+" — "+out.decision.Reason)
-				state, noOpApproval = "APPROVED", false
-			} else {
-				msg := "latest App correctness verdict at " + short(vhead) + " is an APPROVED that immediately follows " +
-					"a CHANGES_REQUESTED at the SAME head, with no intervening push — that cannot be a " +
-					"re-verification (#37); refusing to flip until a new commit lands, or a human clears the " +
-					"standing rejection directly on GitHub"
-				if out.declared {
-					msg += ". The CR declared an external-prerequisite exemption but it did not clear: " + out.decision.Reason
-				}
-				return refused("ready", repo, pr, head, msg)
-			}
-		}
-		if state != "APPROVED" {
-			return refused("ready", repo, pr, head, "latest App correctness verdict is "+state+" — blocked (not APPROVED)")
-		}
-		if vhead != head {
-			return refused("ready", repo, pr, head,
-				"App approval was submitted at "+short(vhead)+", not the current head "+short(head)+" — stale")
+		grantReviews, stopped := correctnessVerdict(client, repo, pr, head, reviews)
+		if stopped != nil {
+			return *stopped
 		}
 
 		// (c) CI green at the head. BOTH rollups must be readable — an error on either
@@ -268,11 +220,7 @@ func runReady(owner, name string, pr int, args []string, opts postOpts) int {
 		// any non-risk-classed path.
 		secv := securityVerdictStanding(grantReviews, head)
 		if secv == secFail {
-			return refused("ready", repo, pr, head,
-				"an App review carries a standing 'Security-Review: fail' — the security verdict is "+
-					"RETRACTED. This blocks the flip whether or not the PR is risk-classed, and a "+
-					"content-preserving head move (a resync) does NOT clear it; clear it only with a "+
-					"later 'Security-Review: pass' at the current head "+short(head))
+			return securityRetracted(repo, pr, head)
 		}
 
 		// (e) security-review gate for risk-classed PRs (#216).
@@ -294,9 +242,7 @@ func runReady(owner, name string, pr int, args []string, opts postOpts) int {
 		files := prFilePaths(prFiles)
 		if deskkit.RiskPathTriggered(repo, files) {
 			if secv != secPass {
-				return refused("ready", repo, pr, head,
-					"risk-classed PR ("+deskkit.RiskClassReason(repo, files)+"): no App review at head "+short(head)+
-						" carries a 'Security-Review: pass' line — dispatch /security-review before the flip")
+				return securityMissing(repo, pr, head, files)
 			}
 		}
 
@@ -331,19 +277,14 @@ func runReady(owner, name string, pr int, args []string, opts postOpts) int {
 			return res
 		}
 
-		// Everything below is a last read or the write itself, so preparation stops here.
-		if at.preparing {
-			return prepared()
-		}
-		last := at.latest()
-
 		// (h) not-reverted (#6254). A head the post-flip backstop already returned to draft would be
 		// reverted again by the same flip, so refuse it here exactly as deskflip does (the shared
 		// deskkit.NotRevertedHold). This is the ONLY place `ready` reads the comment surface, and the
 		// read is REFUSE-ONLY (#513): the verdict, CI, security and stamp gates above are decided
 		// from reviews, rollups and labels alone, and no comment can satisfy any of them. A thread
-		// that cannot be read is could-not-check, never "not reverted".
-		comments, err := last.listChangeComments(pr)
+		// that cannot be read is could-not-check, never "not reverted". The thread is asked for only
+		// here, once every check above has its answer: a marker posted while they were read counts.
+		comments, err := client.listChangeComments(pr)
 		if err != nil {
 			return unverifiableNoWrite("ready", repo, pr, head,
 				"PR #"+fmt.Sprint(pr)+"'s comments could not be read, so whether the post-flip check already "+
@@ -359,6 +300,12 @@ func runReady(owner, name string, pr int, args []string, opts postOpts) int {
 		if reason != "" {
 			_, _ = fmt.Fprintf(stderr, "deskpost: not-reverted: %s\n", reason)
 		}
+
+		// Everything below is a last read or the write itself, so preparation stops here.
+		if at.preparing {
+			return prepared()
+		}
+		last := at.latest()
 
 		// TOCTOU: re-read the PR immediately before the flip. If the head moved since the
 		// checks above, refuse — the verified state is stale (GitHub's ready mutation has
@@ -403,6 +350,20 @@ func runReady(owner, name string, pr int, args []string, opts postOpts) int {
 		if res, stop := authoringStamp(repo, pr, head, info2.Head.Ref, fr, info2.Body, tl2, readRecord); stop {
 			return res
 		}
+		// (b), (e0) and (e) again when the reviews changed. They were first read beside the other
+		// checks, not after them, so a verdict submitted while those were answering is only here.
+		if !slices.Equal(reviews2, reviews) {
+			grants2, stopped := correctnessVerdict(client, repo, pr, head, reviews2)
+			if stopped != nil {
+				return *stopped
+			}
+			switch secv2 := securityVerdictStanding(grants2, head); {
+			case secv2 == secFail:
+				return securityRetracted(repo, pr, head)
+			case secv2 != secPass && deskkit.RiskPathTriggered(repo, files):
+				return securityMissing(repo, pr, head, files)
+			}
+		}
 
 		if opts.dryRun {
 			return dryRun("ready", repo, pr, head,
@@ -421,18 +382,91 @@ func runReady(owner, name string, pr int, args []string, opts postOpts) int {
 	}))
 }
 
+// correctnessVerdict is gate (b): the App's latest correctness verdict in reviews is an APPROVED at
+// head. It returns the reviews whose grants count at head, or the result that stops the flip.
+func correctnessVerdict(client postBackend, repo string, pr int, head string, reviews []reviewInfo) ([]reviewInfo, *writeResult) {
+	stop := func(wr writeResult) *writeResult { return &wr }
+	// #3093: the forge can re-anchor an older review's commit_id onto a newer head. Every
+	// GRANT this verb reads (gate (b)'s APPROVED, the external-prerequisite exemption's
+	// citing APPROVEs, gate (e)'s security pass) is decided on grantReviews — the same
+	// list with each grant at head that was submitted BEFORE the head commit's committer
+	// date removed. Blocks are never removed. An unreadable head date refuses here.
+	grantReviews, err := withoutStaleGrants(client, reviews, head, stderr)
+	if err != nil {
+		return nil, stop(fromReadErr("ready", repo, pr, head, err))
+	}
+	state, vhead, found, noOpApproval := latestAppVerdict(grantReviews)
+	if !found {
+		return nil, stop(refused("ready", repo, pr, head,
+			"no APPROVED/CHANGES_REQUESTED CORRECTNESS verdict from "+reviewerBotDisplay()+
+				" — a security verdict alone does not satisfy the correctness gate"))
+	}
+	// #37: an APPROVED that immediately follows a CHANGES_REQUESTED at the SAME commit
+	// (no push in between) is a no-op approval, not a re-verification — GitHub's
+	// self-approval block only keys on the PR AUTHOR account and has nothing to say
+	// about a third-party App re-posting a verdict at an unchanged head. Any session
+	// that can mint the reviewer App's token can flip CHANGES_REQUESTED -> APPROVED
+	// without a single new line of diff being read. Refuse loudly rather than let this
+	// silently satisfy gate (b) as an ordinary APPROVED.
+	if noOpApproval {
+		// brief 21: the ONE narrow exemption to the unchanged-head refusal.
+		// A standing CHANGES_REQUESTED whose declared, typed blockers are all external
+		// prerequisites may clear at the unchanged head once EVERY prerequisite is
+		// independently verified as changed AFTER the rejection — re-validated HERE, at
+		// the ready boundary, from fresh evidence, never trusted from the citation.
+		// securityFail is passed in so the exemption and gate (e0) cannot disagree about
+		// the same retraction. A declared-but-unverified claim refuses WITH its reason;
+		// an undeclared CR keeps the ordinary refusal verbatim.
+		out := clearedByExternalPrereq(grantReviews, head, securityVerdictStanding(grantReviews, head) == secFail)
+		if out.declared && out.decision.Cleared {
+			fmt.Fprintln(stderr, "deskpost: external-prerequisite exemption cleared the standing "+
+				"CHANGES_REQUESTED at "+short(head)+" — "+out.decision.Reason)
+			state, noOpApproval = "APPROVED", false
+		} else {
+			msg := "latest App correctness verdict at " + short(vhead) + " is an APPROVED that immediately follows " +
+				"a CHANGES_REQUESTED at the SAME head, with no intervening push — that cannot be a " +
+				"re-verification (#37); refusing to flip until a new commit lands, or a human clears the " +
+				"standing rejection directly on GitHub"
+			if out.declared {
+				msg += ". The CR declared an external-prerequisite exemption but it did not clear: " + out.decision.Reason
+			}
+			return nil, stop(refused("ready", repo, pr, head, msg))
+		}
+	}
+	if state != "APPROVED" {
+		return nil, stop(refused("ready", repo, pr, head, "latest App correctness verdict is "+state+" — blocked (not APPROVED)"))
+	}
+	if vhead != head {
+		return nil, stop(refused("ready", repo, pr, head,
+			"App approval was submitted at "+short(vhead)+", not the current head "+short(head)+" — stale"))
+	}
+	return grantReviews, nil
+}
+
+// securityRetracted is gate (e0)'s refusal, securityMissing gate (e)'s.
+func securityRetracted(repo string, pr int, head string) writeResult {
+	return refused("ready", repo, pr, head,
+		"an App review carries a standing 'Security-Review: fail' — the security verdict is "+
+			"RETRACTED. This blocks the flip whether or not the PR is risk-classed, and a "+
+			"content-preserving head move (a resync) does NOT clear it; clear it only with a "+
+			"later 'Security-Review: pass' at the current head "+short(head))
+}
+
+func securityMissing(repo string, pr int, head string, files []string) writeResult {
+	return refused("ready", repo, pr, head,
+		"risk-classed PR ("+deskkit.RiskClassReason(repo, files)+"): no App review at head "+short(head)+
+			" carries a 'Security-Review: pass' line — dispatch /security-review before the flip")
+}
+
 // readyEvidence starts the reads runReady decides on. The ones that name a commit wait for the
 // change's own answer when head is not known yet.
-func readyEvidence(e *evidence, repo, owner, name string, pr int, head string, landing bool) {
+func readyEvidence(e *evidence, repo, owner, name string, pr int, head string) {
 	change := start(e, keyPull(pr), readPull(pr))
 	start(e, keyReviews, readReviews(pr))
 	start(e, keyEvents, readEvents(pr))
 	start(e, keyLabels, readLabels(pr))
 	start(e, keyVisibility, readVisibility(owner, name))
 	start(e, keyClaim, readClaim(repo, pr))
-	if landing {
-		start(e, keyComments, readComments(pr))
-	}
 	atHead := func(sha string) {
 		start(e, keyFiles, readFiles(pr))
 		start(e, keyCommitDate(sha), readCommitDate(sha))
@@ -450,13 +484,6 @@ func readyEvidence(e *evidence, repo, owner, name string, pr int, head string, l
 			atHead(info.Head.SHA)
 		}
 	})
-}
-
-// readyLastReads starts the reads runReady makes last, right before the flip.
-func readyLastReads(e *evidence, pr int) {
-	start(e, keyPull(pr), readPull(pr))
-	start(e, keyReviews, readReviews(pr))
-	start(e, keyComments, readComments(pr))
 }
 
 // holdPulls answers the hold-until condition's one read through this verb's own backend.

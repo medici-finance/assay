@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"sync"
+	"time"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
@@ -131,6 +132,7 @@ const (
 	keyVisibility = "visibility"
 	keyComments   = "comments"
 	keyHold       = "merge-hold"
+	keyRequired   = "merge-requirements"
 )
 
 func keyPull(pr int) string                               { return fmt.Sprintf("pull:%d", pr) }
@@ -195,6 +197,27 @@ func readRuns(sha string) func(postBackend) (*checkRunsResp, error) {
 
 func readSuites(sha string) func(postBackend) (*deskkit.CheckSuitesAtHead, error) {
 	return func(b postBackend) (*deskkit.CheckSuitesAtHead, error) { return b.checkSuitesAt(sha) }
+}
+
+// lastReadSlack is how much later than the reviews the change may answer before the reviews are
+// read once more.
+const lastReadSlack = 100 * time.Millisecond
+
+// lastChangeAndReviews starts the two reads both verdict and flip make last, right before their
+// write. Side by side they are both one request old at the write; one after the other, the change
+// was two. The reviews were always asked for once the change had answered, so if the change took
+// longer they are read again: a verdict submitted in that time is seen.
+func lastChangeAndReviews(e *evidence, pr int) {
+	change := start(e, keyPull(pr), readPull(pr))
+	start(e, keyReviews, func(b postBackend) ([]reviewInfo, error) {
+		reviews, err := b.listReviews(pr)
+		answered := time.Now()
+		<-change.done
+		if err == nil && time.Since(answered) > lastReadSlack {
+			return b.listReviews(pr)
+		}
+		return reviews, err
+	})
 }
 
 // start is begin for a typed read.
@@ -274,4 +297,8 @@ func (e *evidence) listChangeComments(pr int) ([]deskkit.Comment, error) {
 
 func (e *evidence) readMergeHold(pr int) (*deskkit.MergeHold, error) {
 	return answered(e, keyHold, func(b postBackend) (*deskkit.MergeHold, error) { return b.readMergeHold(pr) })
+}
+
+func (e *evidence) mergeRequirements(pr int) (*deskkit.MergeRequirements, error) {
+	return answered(e, keyRequired, func(b postBackend) (*deskkit.MergeRequirements, error) { return b.mergeRequirements(pr) })
 }

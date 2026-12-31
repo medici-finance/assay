@@ -76,7 +76,7 @@ func TestAuditLockCoversOnlyTheWriteWindow(t *testing.T) {
 		held []string // every request allowed under the lock
 	}{
 		{"ready", func(*testing.T) []string { return readyArgs(exampleRepo) }, []string{
-			"GET " + pullPath, "GET " + pullPath + "/reviews", "GET /repos/" + exampleRepo + "/issues/1/comments",
+			"GET " + pullPath, "GET " + pullPath + "/reviews",
 			"POST /graphql", "GET " + pullPath, // the flip, then the post-flip merge check
 		}},
 		{"ready --dry-run", func(*testing.T) []string { return append(readyArgs(exampleRepo), "--dry-run") }, nil},

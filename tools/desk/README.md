@@ -6184,13 +6184,23 @@ across every forge call, so commands on one host ran one behind the other and, p
    `ready`, also the post-flip merge check), the audit append. The same verb body runs again here,
    on the ledger as it is now.
 
-What preparation read is used under the lock only if nobody was in the way. A run that found the
-lock busy, or finds a new ledger row for its change, reads everything again under the lock before
-it decides (`attempt.refresh`), so a head that moved meanwhile gets a fresh decision
-(`TestQueuedReadyDecidesOnWhatIsThereNow`). With nobody in the way, `ready` still re-reads the
-change, its reviews and its comments last, `review` the change and its reviews, and
-`comment --head` the change. A refusal
-found while preparing is reported as it was found. A `--dry-run` makes no request under the lock.
+What preparation found is used under the lock only if nobody was in the way. A run that found the
+lock busy, or finds a new ledger row for its change, reads everything again under the lock and
+decides again (`attempt.refresh`), so a head that moved meanwhile gets a fresh decision
+(`TestQueuedReadyDecidesOnWhatIsThereNow`), and so does a refusal: the approval that was missing
+may be what the run ahead posted (`TestQueuedRefusalIsDecidedAgain`).
+
+**The last reads start when every other read has answered.** Reads side by side are not all as old
+as each other, so what a run decides on last is never in the same batch as the rest, whether it
+waited for the lock or not (`TestLastReadsStartAfterEveryOtherRead`). `ready` asks for the comments
+after its checks, and then for the change and its reviews; `review` ends with the change and its
+reviews, and `comment --head` with the change. If the change is the slower of the last two, the
+reviews are read once more. This costs a request's time or two per run under the lock. Putting
+these reads back into the batch flips a change whose head moved, or that got a hold, while its CI
+was being read.
+
+A `--dry-run` makes no request under the lock, unless its answer is more than five seconds old by
+the time it gets the lock or its change has a new ledger row.
 
 At most 12 `deskpost` processes per host prepare at once, with at most 6 requests each, and the
 one holding the lock has at most 12: together under GitHub's limit of 100 simultaneous requests.

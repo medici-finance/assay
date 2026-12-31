@@ -159,8 +159,8 @@ func postVerdictReview(owner, name string, pr int, shape reviewShape, head strin
 	preVerb := "review:" + verdictFlag
 
 	return runOutward(args, opts, repo, pr, writeVerb{owner: owner, name: name, number: pr, head: head,
-		evidence:  func(e *evidence, sha string, _ bool) { reviewEvidence(e, repo, owner, name, pr, sha) },
-		lastReads: func(e *evidence) { reviewLastReads(e, pr) },
+		evidence:  func(e *evidence, sha string) { reviewEvidence(e, repo, owner, name, pr, sha) },
+		lastReads: func(e *evidence) { lastChangeAndReviews(e, pr) },
 	}.with(func(entries []deskkit.Entry, opts postOpts, at *attempt) writeResult {
 		// Role separation (#6069): a review verdict is the reviewer's to post. `review`,
 		// `security-review` and `finish` all reach this shared path, so a caller that skips
@@ -524,20 +524,16 @@ func reviewEvidence(e *evidence, repo, owner, name string, pr int, head string) 
 	start(e, keyReviews, readReviews(pr))
 	start(e, keyEvents, readEvents(pr))
 	start(e, keyLabels, readLabels(pr))
-	start(e, keyVisibility, readVisibility(owner, name))
 	start(e, keyClaim, readClaim(repo, pr))
 	e.then(change, func(v any) {
 		if v.(*prInfo).Head.SHA == head {
+			// The visibility goes with this second group, not the first: the gate on it was always
+			// one of the last checks, and read here it is no older at the post than it used to be.
+			start(e, keyVisibility, readVisibility(owner, name))
 			start(e, keyFiles, readFiles(pr))
 			start(e, keyCommitAuthor(head), readCommitAuthor(head))
 		}
 	})
-}
-
-// reviewLastReads starts the reads postVerdictReview makes last, right before the post.
-func reviewLastReads(e *evidence, pr int) {
-	start(e, keyPull(pr), readPull(pr))
-	start(e, keyReviews, readReviews(pr))
 }
 
 // recordedVerdict is what holdForRecordedVerdict works from: the correctness verdict this

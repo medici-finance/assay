@@ -2,6 +2,7 @@ package main
 
 import (
 	"io"
+	"time"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
@@ -15,17 +16,17 @@ import (
 //
 //   - forge()  — the evidence. Read before the lock; kept only if nobody else held the lock in
 //     between, otherwise read again under it (refresh).
-//   - latest() — the reads that must be the last thing before the write. Never carried over from
-//     preparation into a run that writes.
+//   - latest() — the reads that must be the last thing before the write. They start only when
+//     every read of the evidence has answered, and are never carried over from preparation into a
+//     run that writes.
 
 // writeVerb is what a verb body tells the write flow about itself.
 type writeVerb struct {
 	owner, name string
 	number      int
 	head        string // the head the caller named, "" when it named none
-	// evidence starts the reads the body decides on. head is "" when it is not known yet;
-	// landing is true under the audit lock, where the last reads are part of the same batch.
-	evidence func(e *evidence, head string, landing bool)
+	// evidence starts the reads the body decides on. head is "" when it is not known yet.
+	evidence func(e *evidence, head string)
 	// lastReads starts the reads that must be fresh under the lock. nil means the verb has none
 	// of its own: with nobody queued ahead, its evidence is already the newest there is.
 	lastReads func(e *evidence)
@@ -49,6 +50,7 @@ type attempt struct {
 	rawErr  error
 	opened  bool
 	ev, fin *evidence
+	checked time.Time // when check ended
 	record  deskkit.WorkerRecordReader
 }
 
@@ -73,58 +75,104 @@ func (a *attempt) forge() (*evidence, error) {
 		return nil, a.rawErr
 	}
 	a.ev = newEvidence(a.raw, prepareReads)
-	a.verb.evidence(a.ev, a.verb.head, false)
+	a.verb.evidence(a.ev, a.verb.head)
 	return a.ev, nil
 }
 
 // latest is the view for the last reads before the write. While preparing it is the evidence:
 // that pass only decides whether going on is worth it.
 func (a *attempt) latest() *evidence {
-	if a.preparing {
+	if a.preparing || a.fin == nil {
 		return a.ev
-	}
-	if a.fin == nil {
-		a.fin = newEvidence(a.raw, landingReads)
 	}
 	return a.fin
 }
 
-// readLast starts the last reads. The caller holds the audit lock, or is rehearsing.
-func (a *attempt) readLast(rehearsing bool) {
-	if a.raw == nil {
-		return
+// check runs the body as far as it goes without a write or a last read, silently, and says where
+// it stopped. It returns once every read it started has answered, so the last reads that follow
+// are the last.
+func (a *attempt) check(entries []deskkit.Entry, opts postOpts) preparation {
+	ran := preparedStop
+	quietly(func() {
+		a.preparing = true
+		wr := a.verb.body(entries, opts, a)
+		a.preparing = false
+		if a.ev != nil {
+			a.ev.close()
+		}
+		if wr.result != resultPrepared {
+			return
+		}
+		ran = preparedGo
+		if opts.dryRun {
+			// A rehearsal writes nothing, so no write waits on its last reads: it makes them
+			// here, and holds the lock only for the budget check and its audit row.
+			a.readLast(true)
+			a.verb.body(entries, opts, a)
+			a.latest().close()
+			ran = rehearsed
+		}
+	})
+	a.checked = time.Now()
+	return ran
+}
+
+// rehearsalAge is how old a rehearsal's answer may be when it is reported. Read one after
+// another, its first answers were about this old by the time it ended. A package var only so a
+// test can shorten it.
+var rehearsalAge = 5 * time.Second
+
+// outdated reports whether what the pass without the lock found must be read again. queued says
+// that the run waited for the lock, newRow that the ledger has a row for the target that was not
+// there before. A rehearsal that waited only a moment keeps its answer: nothing is written on it,
+// and reading again would hold up the runs that do write.
+func (a *attempt) outdated(ran preparation, queued, newRow bool) bool {
+	if ran == rehearsed {
+		return newRow || time.Since(a.checked) > rehearsalAge
 	}
-	if a.verb.lastReads == nil || (rehearsing && !a.verb.rehearseLast) {
-		a.fin = a.ev
+	return newRow || queued
+}
+
+// readLast starts the last reads. Every other read has answered by now (check). The caller holds
+// the audit lock, or is rehearsing.
+func (a *attempt) readLast(rehearsing bool) {
+	if a.raw == nil || a.verb.lastReads == nil || (rehearsing && !a.verb.rehearseLast) {
+		a.fin = nil
 		return
 	}
 	a.fin = newEvidence(a.raw, landingReads)
 	a.verb.lastReads(a.fin)
 }
 
-// refresh drops everything read before the lock and reads it again under it, in one batch with
-// the last reads: another process wrote while this one was preparing or queuing, so what was read
-// before may no longer hold. head is the head preparation saw. If the change has a new head, the
-// body decides on that one, and its last reads are then made after its checks, on their own.
+// refresh drops everything read before the lock and starts reading it again under it: another
+// process wrote while this one was preparing or queuing, so what was read before may no longer
+// hold. The change most likely still has the head preparation saw, so the reads that name a
+// commit start on that one at once; if it has moved, everything is read once more on the new one.
 func (a *attempt) refresh() {
-	if a.raw == nil {
-		return
-	}
-	head := a.verb.head
-	if head == "" && a.verb.lastReads != nil {
+	seen := ""
+	if a.ev != nil && a.verb.head == "" && a.verb.lastReads != nil {
 		if info, err := a.ev.getPR(a.verb.number); err == nil && info != nil {
-			head = info.Head.SHA
+			seen = info.Head.SHA
 		}
 	}
-	a.record = onceWorkerRecord()
-	a.ev = newEvidence(a.raw, landingReads)
-	a.verb.evidence(a.ev, head, true)
-	a.fin = a.ev
-	if head == "" || a.verb.lastReads == nil {
+	a.close()
+	a.fin, a.record = nil, onceWorkerRecord()
+	if a.raw == nil {
+		// Not opened yet, or the login failed: the body opens it when it gets there.
+		a.opened, a.rawErr = false, nil
 		return
 	}
-	if info, err := a.ev.getPR(a.verb.number); err != nil || info.Head.SHA != head {
-		a.fin = nil
+	a.ev = newEvidence(a.raw, landingReads)
+	if seen == "" {
+		a.verb.evidence(a.ev, a.verb.head)
+		return
+	}
+	a.verb.evidence(a.ev, seen)
+	if info, err := a.ev.getPR(a.verb.number); err == nil && info.Head.SHA != seen {
+		// The files were asked for beside the change, so they may be the old head's.
+		a.ev.close()
+		a.ev = newEvidence(a.raw, landingReads)
+		a.verb.evidence(a.ev, "")
 	}
 }
 

@@ -123,18 +123,17 @@ func acquireAuditLock() (l *auditLock, queued bool, err error) {
 	}
 	// The one choke point for the audit lock: it records the holder's pid and start beside the lock,
 	// and a lock still busy after the wait names the lock file, that holder and the clearing action.
-	held, err := deskkit.AcquireAuditLock(dir, 0)
-	if err != nil && deskkit.IsAuditLockContended(err) {
-		queued = true
-		if lockQueued != nil {
-			lockQueued()
-		}
-		held, err = deskkit.AcquireAuditLock(dir, lockWait)
+	if held, ok := deskkit.TryAcquireAuditLock(dir); ok {
+		return &auditLock{l: held}, false, nil
 	}
+	if lockQueued != nil {
+		lockQueued()
+	}
+	held, err := deskkit.AcquireAuditLock(dir, lockWait)
 	if err != nil {
-		return nil, queued, err
+		return nil, true, err
 	}
-	return &auditLock{l: held}, queued, nil
+	return &auditLock{l: held}, true, nil
 }
 
 func (l *auditLock) release() { l.l.Release() }
@@ -154,9 +153,10 @@ func (l *auditLock) release() { l.l.Release() }
 //
 // WHAT KEEPS THAT SAFE. The body runs again under the lock, on the ledger as it stands there, so
 // a duplicate another session posted meanwhile is seen. A run that had to queue for the lock, or
-// that finds a new ledger row for its target, trusts nothing it read before: it reads everything
-// again under the lock (attempt.refresh). A run that did not queue still makes its last reads
-// under the lock.
+// that finds a new ledger row for its target, trusts nothing it read before, whether it was about
+// to write or to refuse: it reads everything and checks it again under the lock (attempt.refresh).
+// Every run, queued or not, then makes its last reads under the lock, after all its other reads
+// have answered: a change that moved while those were on their way is seen.
 //
 // THE GATE COMES BEFORE THE WRITE. `repo` and `pr` are the budget SCOPE, and they are passed in
 // rather than read back out of the body's result on purpose (#439 review). Both are known from
@@ -256,28 +256,7 @@ func prepare(at *attempt, opts postOpts, repo string, pr int) (ran preparation, 
 		return notPrepared, 0
 	}
 	defer release()
-	ran, seen = preparedStop, rowsFor(entries, repo, pr)
-	quietly(func() {
-		at.preparing = true
-		wr := at.verb.body(entries, opts, at)
-		at.preparing = false
-		if at.ev != nil {
-			at.ev.close()
-		}
-		if wr.result != resultPrepared {
-			return
-		}
-		ran = preparedGo
-		if opts.dryRun {
-			// A rehearsal writes nothing, so no write waits on its last reads: it makes them
-			// here, and holds the lock only for the budget check and its audit row.
-			at.readLast(true)
-			at.verb.body(entries, opts, at)
-			at.latest().close()
-			ran = rehearsed
-		}
-	})
-	return ran, seen
+	return at.check(entries, opts), rowsFor(entries, repo, pr)
 }
 
 // preparation is what the pass without the lock established.
@@ -352,21 +331,24 @@ func landLocked(opts postOpts, repo string, pr int, at *attempt, ran preparation
 		}
 	}
 
-	switch {
-	case ran == preparedStop:
-		// The same answer again, from what was already read, but on the ledger as it is now: a
-		// flip this host made meanwhile turns "nothing to flip" into the no-op it is. The body
-		// still may not write.
+	if ran == notPrepared || at.outdated(ran, queued, rowsFor(entries, repo, pr) != seen) {
+		// This holds for a refusal as much as for a go-ahead: the approval that was missing may be
+		// what the run ahead of this one posted.
+		at.refresh()
+		ran = at.check(entries, opts)
+	}
+	switch ran {
+	case preparedStop:
+		// The same answer again, from what was already read, with its messages. The body still
+		// may not write.
 		at.preparing = true
 		wr := at.verb.body(entries, opts, at)
 		at.preparing = false
 		if wr.result != resultPrepared {
 			return wr
 		}
-		at.refresh()
-	case ran == preparedGo && (queued || rowsFor(entries, repo, pr) != seen):
-		at.refresh()
-	case ran == preparedGo:
+		at.readLast(false)
+	case preparedGo:
 		at.readLast(false)
 	}
 	return at.verb.body(entries, opts, at)

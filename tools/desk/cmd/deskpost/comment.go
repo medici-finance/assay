@@ -45,7 +45,7 @@ func runComment(owner, name string, num int, wantHead string, forcedKind *deskki
 	// repo + num are the budget scope, known from argv with no network call — so the gate
 	// runs upstream of the POST below rather than after it (writeflow.go, runOutward).
 	verb := writeVerb{owner: owner, name: name, number: num,
-		evidence: func(e *evidence, _ string, _ bool) { commentEvidence(e, owner, name, num, forcedKind) },
+		evidence: func(e *evidence, _ string) { commentEvidence(e, owner, name, num, forcedKind) },
 	}
 	if wantHead != "" {
 		// The caller pinned the comment to a head, so the head is read again right before the
