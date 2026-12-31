@@ -6711,7 +6711,7 @@ The installed hook policy at `/opt/desk-tools/etc/hooks.yaml` is human-only.
 A checkout claim never permits a session to change it.
 
 **Finding out what it blocks.** Every block writes one audit row (`tool: writeguard`,
-`result: refused`, `detail: rule=<name>`) and, with performance records on, a performance row
+`result: refused`, `detail: rule=<name>`, with ` after=disabled` added where the kill switch was on) and, with performance records on, a performance row
 marked `refused` with the rule as its verb. Neither holds any of the call. The rules and what
 clears a credential refusal are in [the contract](../../docs/write-policy.md#cleared-shapes).
 

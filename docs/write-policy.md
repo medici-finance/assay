@@ -256,11 +256,14 @@ gets this far, so an ordinary call pays nothing. All of these must hold:
    text that spells a credential read clears by being quoted, echoed, commented out or
    written to a file.
 3. **Every command is on a closed list** (`forgetools.go`) with arguments it admits:
-   printing, searching, listing, copying and editing named files; `git` reads and
-   `git add`, with no remote and no hook; `jq`, `awk` and `sed` programs that open no file
+   printing, searching, listing, copying and editing named files; `xargs` and
+   `find -exec` of a reader, over names that `git ls-files`, `find` or a search with `-l`
+   prints; `git` reads and `git add`, with no remote and no hook; `jq`, `awk` and `sed` programs that open no file
    and run nothing; a python program written out in the call that imports only listed
    modules and names each file it opens (`forgepython.go`); this repository's own forge
-   verbs that never start gh. No command name is computed, and no argument has a value the
+   verbs that never start gh. Long options are lists of what may stand, because GNU tools
+   and git take any unambiguous start of an option's name. No file is written that git or
+   python would take orders from, such as a `config` or a `.pth`. No command name is computed, and no argument has a value the
    text does not settle.
 4. **Every gh command is an API command under the role's token**: `gh api`, or a listed
    pair such as `gh pr view`, with no other host named. `GH_TOKEN` must come from
@@ -268,42 +271,67 @@ gets this far, so an ordinary call pays nothing. All of these must hold:
    on the command or exported before it on every path that reaches it.
 5. **The guard has looked** (`cmd/writeguard/forgeobserve.go`). Each file is followed
    through its symlinks and must end outside the credential stores, and a directory that
-   is searched must not contain one. A named token file must be one `desktoken` cached and
+   is searched must not contain one. The symlinks under a directory are looked at too, up
+   to 20,000 entries or 0.4 seconds in all: one that leads to a store refuses. `diff`, `cp`,
+   `mv`, `gofmt` and names handed to a reader open what such a link leads to, so for them
+   the look must also be complete, with no relative link. `rg`, `grep -r` and `find` pass
+   links by, so for them a look cut short is enough. A checkout git reads must not be the
+   home directory or a partial clone, which fetches as it reads. A call that runs gh may
+   not change or remove desktoken's own directory. A named token file must be one `desktoken` cached and
    must not be blank. Where the text would go on after a failed mint (`T=$(desktoken r);`),
    `desktoken` must have a usable token on disk for that role and account, with five minutes
    left; otherwise write `&&` or `|| exit` after the mint. No file in the current directory
    may take the place of a python module. gh must go to github.com, the host `GH_TOKEN`
    counts for: the checkout's remotes and the host names in gh's login file are looked at.
 
-**Still refused, though harmless:** a script, `go test`, `make` or `node` beside one of the
+**Still refused, though harmless:** `for f in $(git diff --name-only)` and other loops over
+names a command prints; `&>`; `{a,b}`; `$((…))`; `<(…)`; a script, `go test`, `make` or `node` beside one of the
 words; `git commit -m "… token …"`, since a commit runs the repository's hooks (use
 `-F <file>` in a call without the words); a note or a search that also names gh; text using
 shell forms outside the recognizer. On Windows nothing clears.
 
-**What a cleared call could still do.** It is the same as for a call the match never
-refused, and no more:
+**What a cleared call could still do.** The known limits, which hold just as well for a
+call the match never refused:
 
 - A listed name may not be the program it names, if `PATH`, an alias or a function was
   changed before the call. The same holds for the desk verbs, whose insides the guard
   takes from this repository's forge-CLI register (`tools/desk/internal/forgeban`).
 - git runs the filters, text converters and monitors its configuration names.
-- A file or link can change between the look and the run. A symlink deep in a searched
-  directory is not followed by `rg` or `grep -r`, and is not looked for.
+- A file or link can change between the look and the run. In a very large directory a
+  link that `rg` or `grep -r` would pass by may not be seen.
+- A hard link to the login, or a copy of it under another name, is not recognized.
 - A script file that reads the login inside is stopped here only when one of the words
   stands beside it. That was so before, and the other layers named under Coverage own it.
 
 **Records.** Every block, by any rule of this hook, leaves one row in the audit ledger
 (`tool: writeguard`, `verb: block`, `result: refused`, `detail: rule=<name>`) and, where
 performance records are on, a performance row with the rule as its verb and `refused` as its
-result. The hook itself still exits 0, since the harness reads its answer only then. No row
-holds any of the call. An allowed call writes no audit row. No write budget or breaker
+result. The hook itself still exits 0, since the harness reads its answer only then. A block
+written on or just after an armed kill switch adds `after=disabled` to its detail, so the row
+that says the switch was cleared is still written. No row holds any of the call. An allowed call writes no audit row. No write budget or breaker
 counts these rows.
+
+**Trying it on recorded calls.** The share of false alarms this removes is known only from
+the calls a machine recorded; the shapes in `testdata/false-alarms.txt` were written for the
+tests and show no share. `TestReplayRecordedCalls` judges recorded calls and runs none. It
+needs the machine's own home and files, and writes no ledger row. Give it one JSON object
+per line: the hook's `cwd`, `tool_name` and `tool_input`, with an `id`, an `expect` of
+`refuse` or `allow` (or neither), and in `env` the session's `DESK_LOOP`:
+
+```sh
+cd tools/desk && WRITEGUARD_REPLAY=/path/calls.jsonl WRITEGUARD_REPLAY_OUT=/path/out.tsv \
+  go test ./cmd/writeguard -run TestReplayRecordedCalls -count=1 -v
+```
+
+It prints counts and fails by id where `expect` does not hold. A worktree, file or token
+that is gone since the call was made can turn a call that would have cleared into a refusal
+marked `needs`.
 
 | # | Verify | Method | Expected |
 |---|---|---|---|
-| 1 | Over 200 false alarms clear, and every shape from the earlier reviews, and about 300 aimed at the clearing itself, stay refused, bare, wrapped in the cleared shapes, or spliced into them at a random byte | `cd deskcore && go test ./writepolicy/ -run 'TestForgeFalseAlarmsClear\|TestForgeMustRefuse\|TestForgeWrapped\|TestForgeSpliced\|TestGhFilterWrapped\|TestForgeTricks\|TestForgeUncaught\|TestForgeNeeds' -count=1` | PASS |
+| 1 | Over 200 false alarms clear, and every shape from the earlier reviews, and over 350 aimed at the clearing itself, stay refused, bare, wrapped in the cleared shapes, or spliced into them at a random byte | `cd deskcore && go test ./writepolicy/ -run 'TestForgeFalseAlarmsClear\|TestForgeMustRefuse\|TestForgeWrapped\|TestForgeSpliced\|TestGhFilterWrapped\|TestForgeTricks\|TestForgeUncaught\|TestForgeNeeds' -count=1` | PASS |
 | 2 | Real shells run cleared texts, chosen and random, with a decoy login and stub programs: gh never starts without the role's token, and the decoy is never printed | `cd deskcore && go test ./writepolicy/ -run 'TestForgeClearedInRealShells\|TestForgeRandomTexts' -count=1` | PASS |
-| 3 | At the hook: links to the login, another configuration directory, token files, mints, forge hosts, module names, deadlines and records | `cd tools/desk && go test ./cmd/writeguard/ -run 'TestHookClears\|TestHookKeeps\|TestHookFollows\|TestHookStore\|TestHookModule\|TestHookToken\|TestHookOther\|TestHookConfirms\|TestHookClearing\|TestHookRecords' -count=1` | PASS |
+| 3 | At the hook: links to the login and under searched directories, another configuration directory, checkouts, token files, mints, forge hosts, module names, deadlines and records | `cd tools/desk && go test ./cmd/writeguard/ -run 'TestHookClears\|TestHookKeeps\|TestHookFollows\|TestHookStore\|TestHookModule\|TestHookToken\|TestHookOther\|TestHookConfirms\|TestHookClearing\|TestHookRecords\|TestHookLinks\|TestDeepLinks\|TestHookGitReads\|TestReplay' -count=1`; `go test ./internal/deskkit -run TestBlockKeepsDisarmRow -count=1` | PASS |
 
 ## gh output filter check
 
