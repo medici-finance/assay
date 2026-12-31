@@ -50,7 +50,9 @@ func TestScrubbedIgnoresShellValues(t *testing.T) {
 	loadScrubbedDemo(t, root, "")
 	for _, k := range scrubbedOwnKeys {
 		t.Setenv(k, "")
-		os.Unsetenv(k)
+		if err := os.Unsetenv(k); err != nil {
+			t.Fatal(err)
+		}
 	}
 	clean, refused := composeDemo()
 	if refused {
