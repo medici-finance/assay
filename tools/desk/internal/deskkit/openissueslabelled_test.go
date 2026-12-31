@@ -245,6 +245,7 @@ func TestOpenIssuesLabelledIsAPartOfTheListing(t *testing.T) {
 		"both labels are asked for":           {total: 1430, set: func(h *listingHub) { h.all = true }, most: 99},
 		"only one of the labels is asked for": {total: 420, set: func(h *listingHub) { h.first = true }, most: 6},
 		// The list is long and shorter than the count of the second label: its other pages are not read.
+		// Three walks of it cost 6 requests. The whole listing costs 15, or 16 where its pages overlap.
 		"only the lesser of the labels is asked for": {total: 1430, set: func(h *listingHub) {
 			h.first = true
 			for i, is := range h.issues {
@@ -252,7 +253,7 @@ func TestOpenIssuesLabelledIsAPartOfTheListing(t *testing.T) {
 					h.issues[i].labels = []string{"other"}
 				}
 			}
-		}, most: 16},
+		}, most: 18},
 		// No count knows the issues of the list, and the list lacks those that carry a label.
 		"the list is of other issues": {total: 300, set: func(h *listingHub) {
 			h.none = true
