@@ -129,6 +129,7 @@ tear a cell's session down, or stop only the named roles
 ```
   --cockpit                  string   cockpit surface (auto|tmux|herdr|orca)
   --keep-deskd                        leave the cell's deskd running
+  --only-desks                        leave the other tabs and terminals that are open beside the desks (herdr, orca)
 ```
 
 ## `cellctl drain <cell> [role...]`

@@ -806,20 +806,24 @@ func downCmd() *cobra.Command {
 			"With role arguments, down stops exactly the named roles (the per-role interim stop). Each must already be\n" +
 			"paused or drained; a role that is not is refused role-busy and down never pauses it. For each it stops the\n" +
 			"cadence, re-measures the idle signal, re-verifies the surface against its receipt and closes that one\n" +
-			"window, tab or terminal, on this terminal's confirm. It never closes the session or a sibling's surface.",
+			"window, tab or terminal, on this terminal's confirm. It never closes the session or a sibling's surface.\n\n" +
+			"With --only-desks, down leaves what else is open beside the desks in Herdr or Orca, and the window it is\n" +
+			"typed in.",
 		Annotations: map[string]string{leadingArgsKey: "1"},
 		Args:        cobra.ArbitraryArgs,
 	}
 	set := declare(cmd,
 		bBool("keep-deskd", "leave the cell's deskd running"),
+		bBool("only-desks", "leave the other tabs and terminals that are open beside the desks (herdr, orca)"),
 		bStr("cockpit", "cockpit surface ("+joinPipe(cockpitValues)+")"),
 	)
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		cell := cellArg(args)
-		given := len(args) > 1 || cmd.Flags().Changed("keep-deskd") || cmd.Flags().Changed("cockpit")
+		host := cmd.Flags().Changed("keep-deskd") || cmd.Flags().Changed("cockpit") || cmd.Flags().Changed("only-desks")
+		given := len(args) > 1 || host
 		c := loadCell(cell)
 		if c.kubeSelected() {
-			if cmd.Flags().Changed("keep-deskd") || cmd.Flags().Changed("cockpit") {
+			if host {
 				die("compatibility down refuses host cockpit/deskd flags")
 			}
 			c.kubeDown(cmd, args[1:])
@@ -827,8 +831,8 @@ func downCmd() *cobra.Command {
 		}
 		if len(args) > 1 && c.Kind != "container" && c.Kind != "scrubbed" {
 			// down <cell> <role...>: the per-role interim stop, never the session.
-			if cmd.Flags().Changed("keep-deskd") || cmd.Flags().Changed("cockpit") {
-				die("down <cell> <role...> stops only the named roles; it takes no --keep-deskd or --cockpit")
+			if host {
+				die("down <cell> <role...> stops only the named roles; it takes no --keep-deskd, --only-desks or --cockpit")
 			}
 			cmdDownRoles(cmd, c, args[1:])
 			return nil
