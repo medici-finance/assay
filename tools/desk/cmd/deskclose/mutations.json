@@ -14,6 +14,12 @@
       "new": "\tif _, err := fg.PostCommentTyped("
     },
     {
+      "name": "a manifest keeps its share of the host's reads while it waits for its write budget (reddens TestManifestWaitHoldsNoLock)",
+      "file": "cmd/deskclose/manifest.go",
+      "old": "\t\t\tforget() // the wait can be long, and other commands can use this one's share of the reads\n\t\t\tsleepFn(d)",
+      "new": "\t\t\tsleepFn(d)"
+    },
+    {
       "name": "a WORKER token falls through to the reviewer half (the single-actor close, restated as a mutation)",
       "file": "cmd/deskclose/superseded.go",
       "old": "\tif who.role == roleWorker {",

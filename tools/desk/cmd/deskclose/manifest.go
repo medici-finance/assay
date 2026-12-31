@@ -313,6 +313,7 @@ func applyRows(m *manifest, g grant, c common, resumeFrom int, maxWait time.Dura
 			}
 			fmt.Fprintf(out, "rate-limited\t%s\twaiting %s then retrying THIS row (not skipping it)\n",
 				itemRef(c.repo, row.Issue, ""), d)
+			forget() // the wait can be long, and other commands can use this one's share of the reads
 			sleepFn(d)
 			waited += d
 		}
