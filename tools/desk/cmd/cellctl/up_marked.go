@@ -96,15 +96,17 @@ func (c *Cell) markedCadence(role string) (cadenceReading, error) {
 
 // markedHolder is that process as a lease would name it, nil when no desk runs.
 func (c *Cell) markedHolder(role string) (*deskkit.LockHolder, error) {
-	live, err := c.markedRoles()
-	if err != nil || live[role] == 0 {
+	procs, err := cellstop.MarkedProcesses(c.cellMarker(), nil)
+	if err != nil {
 		return nil, err
 	}
-	start, gone, err := deskkit.ProcessStart(live[role])
-	if err != nil || gone {
-		return nil, err
+	var h *deskkit.LockHolder
+	for _, p := range procs {
+		if p.Role == role && !p.Orphan && (h == nil || p.PID < h.PID) {
+			h = &deskkit.LockHolder{PID: p.PID, Start: p.Start, ChildPID: p.PID}
+		}
 	}
-	return &deskkit.LockHolder{PID: live[role], Start: start, ChildPID: live[role]}, nil
+	return h, nil
 }
 
 // markedHelperTime is how long after its start a desk may bring up helpers. Nothing recorded them.
