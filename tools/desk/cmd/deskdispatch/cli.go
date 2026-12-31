@@ -73,7 +73,7 @@ func dispatchBindings(mode string) []cli.Binding {
 			str("rows", "", "comma-separated ids of the checks to run (default: all)"), str("sandbox", "", "sandbox statusgen runs them in (default: statusgen's own)"),
 			str("image", "", "container image by digest, for a sandbox that uses one"), str("answers", "", "file outside the worktree with your answers to the checks of class model"),
 			str("delivering-commit", "", "commit that delivered the work; its first parent is the code without it (default: the latest on record)"),
-			str("input-root", "", "the one folder that every ASSAY_INPUT_* of this call lies in"), str("timeout", "", "limit for one check, like 35m, over the check's own"), boolean("dry-run", "run the checks and print the questions of class model; record nothing"))
+			str("input-root", "", "the one folder that every input folder of this call lies in"), str("timeout", "", "limit for one check, like 35m, over the check's own"), boolean("dry-run", "run the checks and print the questions of class model; record nothing"))
 	case "--stage-npm":
 		return append(common, str("root", "", "existing detached verifier worktree (required)"), str("brief", "", "source brief (default: the run's attested brief)"),
 			str("package", "", "home-relative directory holding package.json and package-lock.json (required)"),
