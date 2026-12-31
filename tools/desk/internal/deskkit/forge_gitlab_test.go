@@ -2396,6 +2396,7 @@ func glCases() []glCase {
 			name: "change_diff", method: "ChangeDiff",
 			setup: func(s *glServer) {
 				s.rawDiff = "diff --git a/a.go b/a.go\n--- a/a.go\n+++ b/a.go\n@@ -1 +1 @@\n-a\n+b\n"
+				s.mr = glMR(map[string]any{"changes_count": "1"})
 				s.diffs = []map[string]any{{"old_path": "a.go", "new_path": "a.go", "diff": "@@ -1 +1 @@\n-a\n+b\n"}}
 			},
 			run: func(f *GitLabForge) (any, error) { return f.ChangeDiff(glRepo, 7) },

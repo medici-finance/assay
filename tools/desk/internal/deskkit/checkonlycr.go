@@ -39,8 +39,6 @@ package deskkit
 // standing rejection may be honoured, and keeping them side by side is deliberate — none can
 // be widened without the others' discipline being visible next to it.
 
-import "regexp"
-
 // blockedOnCheck matches the CR-side declaration: the reviewer states that the ONLY finding
 // in this CHANGES_REQUESTED is the named check being red.
 //
@@ -52,7 +50,7 @@ import "regexp"
 // are, so the same marker inside a sentence, a table cell, or a `> ` quote does not declare
 // anything. The value may not be empty — a declaration that names no check establishes
 // nothing.
-var blockedOnCheck = regexp.MustCompile(`(?i)^[ \t]*Blocked-On-Check:[ \t]*(\S.*?)[ \t\r]*$`)
+var blockedOnCheck = lazyRegexp(`(?i)^[ \t]*Blocked-On-Check:[ \t]*(\S.*?)[ \t\r]*$`)
 
 // clearedCheckRun matches the APPROVE-side citation: the specific check RUN the reviewer
 // says turned green.
@@ -63,7 +61,7 @@ var blockedOnCheck = regexp.MustCompile(`(?i)^[ \t]*Blocked-On-Check:[ \t]*(\S.*
 // is that it names one EXECUTION, so the same citation cannot be satisfied by an older run of
 // the same check that was green all along. A non-numeric value does not match at all, so a
 // reviewer who writes the check's NAME here has cited nothing and the exemption withholds.
-var clearedCheckRun = regexp.MustCompile(`(?i)^[ \t]*Cleared-Check-Run:[ \t]*(\d+)[ \t\r]*$`)
+var clearedCheckRun = lazyRegexp(`(?i)^[ \t]*Cleared-Check-Run:[ \t]*(\d+)[ \t\r]*$`)
 
 // BlockedOnCheckName returns the check a CHANGES_REQUESTED body declares as its SOLE
 // finding, or "" when the body makes no such declaration (or makes two that disagree).

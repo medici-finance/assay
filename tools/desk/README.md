@@ -9178,7 +9178,11 @@ complete current membership and every readable manifest byte, plus the stored
 payload checksum/revision. Reference enumeration and validation share the same
 membership traversal: `.git` is excluded, nested checkouts carrying a `.git` file
 or directory are excluded and diagnosed, and ignored/untracked paths are included.
-A hit still traverses the entire tree and reads/hashes every manifest. It saves
+That traversal (`internal/deskkit/activationwalk.go`) opens and lists every directory
+on every call and remembers nothing between calls. It lists several directories at once
+and looks a directory's `.git` up only where the listing shows an entry that could be one; any
+tree it cannot list completely is walked again by the plain serial form, whose errors
+are the ones reported. A hit still traverses the entire tree and reads/hashes every manifest. It saves
 YAML parsing, sorting and duplicate derivation only. HEAD, directory mtimes, TTLs
 and the previously read file list are insufficient evidence of membership.
 

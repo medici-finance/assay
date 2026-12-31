@@ -76,7 +76,6 @@ package deskkit
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"regexp"
 	"strings"
 	"time"
 )
@@ -85,21 +84,21 @@ import (
 // fields — the finding id and the digest of the body the reviewer blocked on — checked for
 // shape by ParseBodyEditDeclaration, not by this line regexp, so a malformed value is a
 // DECLARED-but-unusable claim (and says so) rather than silently no claim at all.
-var blockedOnBody = regexp.MustCompile(`(?i)^[ \t]*Blocked-On-Body:[ \t]*(\S.*?)[ \t\r]*$`)
+var blockedOnBody = lazyRegexp(`(?i)^[ \t]*Blocked-On-Body:[ \t]*(\S.*?)[ \t\r]*$`)
 
 // resolvedBodyFinding matches the APPROVE-side finding citation: one id token.
-var resolvedBodyFinding = regexp.MustCompile(`(?i)^[ \t]*Resolved-Body-Finding:[ \t]*(\S+)[ \t\r]*$`)
+var resolvedBodyFinding = lazyRegexp(`(?i)^[ \t]*Resolved-Body-Finding:[ \t]*(\S+)[ \t\r]*$`)
 
 // bodyRereadDigest matches the APPROVE-side re-read citation: a 64-hex SHA-256 digest.
-var bodyRereadDigest = regexp.MustCompile(`(?i)^[ \t]*Body-Reread-Digest:[ \t]*([0-9a-f]{64})[ \t\r]*$`)
+var bodyRereadDigest = lazyRegexp(`(?i)^[ \t]*Body-Reread-Digest:[ \t]*([0-9a-f]{64})[ \t\r]*$`)
 
 // ciGreenAt matches the APPROVE-side CI citation: a FULL commit sha (40 hex, or 64 on a
 // SHA-256 object-format repo). An abbreviated sha does not match — a prefix is a claim about
 // every commit that shares it, and the class is about exactly one head.
-var ciGreenAt = regexp.MustCompile(`(?i)^[ \t]*CI-Green-At:[ \t]*([0-9a-f]{40}|[0-9a-f]{64})[ \t\r]*$`)
+var ciGreenAt = lazyRegexp(`(?i)^[ \t]*CI-Green-At:[ \t]*([0-9a-f]{40}|[0-9a-f]{64})[ \t\r]*$`)
 
 // hex64 is the digest shape the CR declaration's second field must carry.
-var hex64 = regexp.MustCompile(`^[0-9a-fA-F]{64}$`)
+var hex64 = lazyRegexp(`^[0-9a-fA-F]{64}$`)
 
 // PRBodyDigest is the canonical digest of a PR body for the body-edit class (see the file
 // doc for the normalisation and the matching shell recipe).

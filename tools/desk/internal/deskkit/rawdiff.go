@@ -4,14 +4,13 @@ import (
 	"crypto/sha1"
 	"crypto/sha256"
 	"fmt"
-	"regexp"
 	"strconv"
 	"strings"
 )
 
 var (
-	hunkHead  = regexp.MustCompile(`^@@ -([0-9]+)(?:,([0-9]+))? \+[0-9]+(?:,([0-9]+))? @@`)
-	indexLine = regexp.MustCompile(`^index ([0-9a-f]+)\.\.([0-9a-f]+)(?: [0-7]+)?\n$`)
+	hunkHead  = lazyRegexp(`^@@ -([0-9]+)(?:,([0-9]+))? \+[0-9]+(?:,([0-9]+))? @@`)
+	indexLine = lazyRegexp(`^index ([0-9a-f]+)\.\.([0-9a-f]+)(?: [0-7]+)?\n$`)
 )
 
 // diffSection is what one file has in a raw diff. The names are as Git spells them, see gitSpelled; a

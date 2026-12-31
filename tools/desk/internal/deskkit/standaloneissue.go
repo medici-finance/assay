@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"regexp"
 	"strconv"
 	"strings"
 
@@ -46,7 +45,7 @@ type StandaloneIssuePublication struct {
 	WithheldIdentifiers []string
 }
 
-var standaloneDigestPattern = regexp.MustCompile(`^[a-f0-9]{64}$`)
+var standaloneDigestPattern = lazyRegexp(`^[a-f0-9]{64}$`)
 
 // IssueDigest is the SHA-256 of an issue's title and body, each length-prefixed so
 // that no split of the same bytes between the two fields gives the same digest.

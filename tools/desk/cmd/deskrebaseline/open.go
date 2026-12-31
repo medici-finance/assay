@@ -289,7 +289,8 @@ func openRebaselinePR(root, repo string, lb loadedBrief, row verifyRow, f RowFac
 // trailer. It carries no path off this machine and no private identifier — the brief slug and
 // the two row lines only — so it passes the public-repo self-containment scan deskpr runs.
 func writePRBody(stream, nn string, row int, cls Classification, f RowFacts, oldLine, newLine, evDate, approve string) (string, error) {
-	tmp, err := os.CreateTemp("", "rebaseline-body.*.md")
+	// deskpr refuses a body file outside a dispatched run's scratch folder, so mint it there.
+	tmp, err := os.CreateTemp(deskkit.ClaimScratchParent(), "rebaseline-body.*.md")
 	if err != nil {
 		return "", fmt.Errorf("could not mint PR body file: %w", err)
 	}
