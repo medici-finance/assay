@@ -28,6 +28,7 @@ import (
 	"github.com/medici-finance/assay/tools/desk/internal/cellcadence"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	"github.com/medici-finance/assay/tools/desk/internal/gitlabtest"
+	"github.com/medici-finance/assay/tools/desk/internal/gitmaintenance"
 )
 
 // upgradeWorld is a cell on v1.0.0 whose repository and forge are stand-ins. The programs of both
@@ -2043,20 +2044,53 @@ func TestUpgradeCountsTheSpaceOfTheGoCache(t *testing.T) {
 	}
 }
 
-// A git that was cut off leaves a lock, and then no desk gets its worktree or nothing can be pushed.
+// A git that was cut off leaves a lock, and then no desk gets its worktree or nothing can be pushed. The
+// lock files that Assay keeps in the same folder are none of these.
 func TestUpgradeSeesALeftoverLock(t *testing.T) {
 	w := newUpgradeWorld(t, "gitlab")
-	w.sh(w.app, "git", "worktree", "add", "-q", "--detach", filepath.Join(w.dir, "cells/acme/worktrees/worker-desk"))
-	w.sh(w.app, "git", "worktree", "add", "-q", "--detach", filepath.Join(w.dir, "mine"))
+	git := func(args ...string) string { // git itself, not the stand-in that names the origin
+		out, _ := sh(w.app, "git", args...)
+		return out
+	}
+	desk := filepath.Join(w.dir, "cells/acme/worktrees/worker-desk")
+	git("worktree", "add", "-q", "--detach", desk)
+	git("worktree", "add", "-q", "--detach", filepath.Join(w.dir, "mine"))
+	git("config", "extensions.worktreeConfig", "true")
 	w.write("app/.git/worktrees/mine/index.lock", "") // no business of the upgrade
-	for _, lock := range []string{"config.lock", "refs/remotes/origin/main.lock", "worktrees/worker-desk/index.lock"} {
-		w.write("app/.git/"+lock, "")
-		w.unchanged("y\n", "When no git works there, remove it with: rm "+w.app+"/.git/"+lock+"\n")
-		_ = os.Remove(filepath.Join(w.app, ".git", lock))
+	for _, own := range []string{"assay-maintenance.lock", "assay-maintenance-temprefs.lock", "assay-review-retirement.lock"} {
+		f, err := gitmaintenance.OpenLock(filepath.Join(w.app, ".git", own))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = f.Close()
+	}
+	for _, own := range []string{"app/.git/cellctl-fetch.lock", "app/.git/worktrees/worker-desk/something-else.lock"} {
+		w.write(own, "")
+	}
+	for lock, needs := range map[string][]string{ // each with a git command that it stops
+		"index":                       {"add", "-A"},
+		"HEAD":                        {"update-ref", "--no-deref", "HEAD", "HEAD~0"},
+		"ORIG_HEAD":                   {"update-ref", "ORIG_HEAD", "HEAD"},
+		"config":                      {"config", "x.y", "z"},
+		"config.worktree":             {"config", "--worktree", "x.y", "z"},
+		"packed-refs":                 {"pack-refs", "--all"},
+		"shallow":                     {"fetch", "-q", "--depth=1", "file://" + w.dir + "/origin.git", "main"},
+		"refs/remotes/origin/main":    {"update-ref", "refs/remotes/origin/main", "HEAD"},
+		"refs/heads/work/a":           {"branch", "work/a"},
+		"worktrees/worker-desk/index": {"-C", desk, "add", "-A"},
+		"worktrees/worker-desk/HEAD":  {"-C", desk, "update-ref", "--no-deref", "HEAD", "HEAD~0"},
+	} {
+		w.write("app/.git/"+lock+".lock", "")
+		if out, err := sh(w.app, "git", needs...); err == nil || !strings.Contains(out, "File exists") {
+			t.Errorf("git does not mind %s.lock: %v %s", lock, err, out)
+		}
+		w.unchanged("y\n", "When no git works there, remove it with: rm "+w.app+"/.git/"+lock+".lock\n")
+		_ = os.Remove(filepath.Join(w.app, ".git", lock+".lock"))
 	}
 	if err := w.types("y\n", false); err != nil {
 		t.Fatalf("%v\n%s", err, w.said)
 	}
+	w.upgraded()
 }
 
 // The choices between cells are what the person has to type, --back included.

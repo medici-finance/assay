@@ -293,13 +293,27 @@ func (u *upgrade) noWay() string {
 }
 
 // releaseCache is where the first-time line puts the release too.
-// locks are the lock files of git in a checkout and in the worktrees that the desks have of it, quoted.
+// gitLocks are the files of a git folder that git replaces through a lock beside them, and that a fetch,
+// a push, a commit or a worktree needs. Every branch has such a lock too. Those that hold up only git's
+// housekeeping (gc.pid, objects/*) are left out. Other programs have lock files of their own in the same
+// folder that nobody may remove, such as Assay's assay-maintenance.lock; so only these names count.
+var gitLocks = []string{"index", "HEAD", "ORIG_HEAD", "config", "config.worktree", "packed-refs", "shallow"}
+
+// locks are the leftover locks of git in a checkout and in the worktrees that the desks have of it, quoted.
 func (u *upgrade) locks(repo string) []string {
 	g, err := gitcore.CommonDir(repo)
 	if err != nil {
 		return nil // the fetch says it
 	}
-	out, _ := filepath.Glob(filepath.Join(g, "*.lock"))
+	var out []string
+	look := func(dir string) {
+		for _, name := range gitLocks {
+			if p := filepath.Join(dir, name+".lock"); exists(p) {
+				out = append(out, p)
+			}
+		}
+	}
+	look(g)
 	_ = filepath.WalkDir(filepath.Join(g, "refs"), func(p string, _ os.DirEntry, err error) error {
 		if err == nil && strings.HasSuffix(p, ".lock") {
 			out = append(out, p)
@@ -309,9 +323,9 @@ func (u *upgrade) locks(repo string) []string {
 	for _, role := range knownRoles {
 		wt := roleStatePath(filepath.Join(u.c.Dir, "worktrees"), role)
 		if common, err := gitcore.CommonDir(wt); err == nil && common == g {
-			own, _ := gitcore.GitDir(wt)
-			more, _ := filepath.Glob(filepath.Join(own, "*.lock"))
-			out = append(out, more...)
+			if own, err := gitcore.GitDir(wt); err == nil {
+				look(own)
+			}
 		}
 	}
 	for i := range out {
