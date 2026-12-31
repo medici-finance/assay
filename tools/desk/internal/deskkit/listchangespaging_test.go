@@ -173,6 +173,13 @@ func TestPRListReadsShrinkOnCutoff(t *testing.T) {
 			}
 			return len(o.Changes), nil
 		},
+		"ghKeptChangesQuery": func(f *GitHubForge) (int, error) { // TestKeptListShrinksAPage drives its own pages
+			c, err := KeptChanges(f, pagedRepo, OpenAndMerged())
+			if err != nil {
+				return 0, err
+			}
+			return len(c.Changes), nil
+		},
 		"ghListChangesQuery": func(f *GitHubForge) (int, error) {
 			c, err := f.ListChanges(pagedRepo, OpenAndMerged())
 			if err != nil {

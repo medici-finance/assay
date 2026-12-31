@@ -1463,30 +1463,35 @@ func (g *GitHubForge) ListChanges(repo ForgeRepo, states ChangeStates) (*ChangeL
 	}
 	out := &ChangeList{PageCap: pageCap, Incomplete: res.Truncated}
 	for _, n := range res.Items {
-		ref := ChangeRef{
-			Number: n.Number, State: strings.ToUpper(n.State), HeadSHA: n.HeadRefOid,
-			HeadRef: n.HeadRefName, Title: n.Title, Body: n.Body, MergedAt: n.MergedAt,
-			UpdatedAt: n.UpdatedAt, Author: gqlActorAccount(n.Author), BaseRef: n.BaseRefName,
-		}
-		// A null isCrossRepository leaves CrossRepo EMPTY (could-not-check), never
-		// CrossRepoSame; a null headRepository (a deleted fork) leaves HeadRepo EMPTY,
-		// never the base repository (forge-neutral brief 33 Task 2.4).
-		if n.IsCrossRepository != nil {
-			if *n.IsCrossRepository {
-				ref.CrossRepo = CrossRepoFork
-			} else {
-				ref.CrossRepo = CrossRepoSame
-			}
-		}
-		if n.HeadRepository != nil {
-			ref.HeadRepo = n.HeadRepository.NameWithOwner
-		}
-		if n.MergeCommit != nil && ref.State == "MERGED" {
-			ref.MergeCommitSHA = n.MergeCommit.Oid
-		}
-		out.Changes = append(out.Changes, ref)
+		out.Changes = append(out.Changes, ghChangeRef(n))
 	}
 	return out, nil
+}
+
+// ghChangeRef maps one node of a change list to the seam's ChangeRef.
+func ghChangeRef(n ghListChangeNode) ChangeRef {
+	ref := ChangeRef{
+		Number: n.Number, State: strings.ToUpper(n.State), HeadSHA: n.HeadRefOid,
+		HeadRef: n.HeadRefName, Title: n.Title, Body: n.Body, MergedAt: n.MergedAt,
+		UpdatedAt: n.UpdatedAt, Author: gqlActorAccount(n.Author), BaseRef: n.BaseRefName,
+	}
+	// A null isCrossRepository leaves CrossRepo EMPTY (could-not-check), never
+	// CrossRepoSame; a null headRepository (a deleted fork) leaves HeadRepo EMPTY,
+	// never the base repository (forge-neutral brief 33 Task 2.4).
+	if n.IsCrossRepository != nil {
+		if *n.IsCrossRepository {
+			ref.CrossRepo = CrossRepoFork
+		} else {
+			ref.CrossRepo = CrossRepoSame
+		}
+	}
+	if n.HeadRepository != nil {
+		ref.HeadRepo = n.HeadRepository.NameWithOwner
+	}
+	if n.MergeCommit != nil && ref.State == "MERGED" {
+		ref.MergeCommitSHA = n.MergeCommit.Oid
+	}
+	return ref
 }
 
 // ListOpenIssues walks a repo's OPEN issues to exhaustion (per_page=100), PRs dropped.

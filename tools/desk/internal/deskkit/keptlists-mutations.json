@@ -1,0 +1,107 @@
+{
+  "test": "go test ./internal/deskkit/ -run 'TestKept|TestOnlyWhat' -count=1 -timeout 300s",
+  "control": {
+    "name": "CONTROL — a kept list is never used (every read walks)",
+    "file": "internal/deskkit/keptlists.go",
+    "old": "if age := now.Sub(h.Walked); age >= 0 && age < keptWalkAgain {",
+    "new": "if age := now.Sub(h.Walked); age < 0 && age < keptWalkAgain {"
+  },
+  "mutations": [
+    {
+      "name": "the count of the forge is not compared (a deleted issue stays, a missed one is lost)",
+      "file": "internal/deskkit/keptlists.go",
+      "old": "\treturn errKeptMoved\n}\n\n// keptUpdate reads",
+      "new": "\treturn nil\n}\n\n// keptUpdate reads"
+    },
+    {
+      "name": "what is new is not read again when it took several requests (an item that moved to the front meanwhile is lost)",
+      "file": "internal/deskkit/keptlists.go",
+      "old": "\t\tif pages > 1 {\n\t\t\tcontinue\n\t\t}\n",
+      "new": "\t\tif pages > 99 {\n\t\t\tcontinue\n\t\t}\n"
+    },
+    {
+      "name": "no overlap with the last read (an update served late is lost)",
+      "file": "internal/deskkit/keptlists.go",
+      "old": "from = h.Since.Add(-keptOverlap)",
+      "new": "from = h.Since"
+    },
+    {
+      "name": "a renamed label, account or fork is not seen",
+      "file": "internal/deskkit/keptlists.go",
+      "old": "!asked || was != said {",
+      "new": "!asked && was != said {"
+    },
+    {
+      "name": "an item that left the list stays in it",
+      "file": "internal/deskkit/keptlists.go",
+      "old": "\t\t\th.Items = slices.Delete(h.Items, i, i+1)\n",
+      "new": "\t\t\th.Items = slices.Delete(h.Items, i, i)\n"
+    },
+    {
+      "name": "an empty list is believed (an outage that answers with nothing reads as no open issue)",
+      "file": "internal/deskkit/keptlists.go",
+      "old": "if err == nil && (len(h.Items) == 0 || 2*len(h.Items) < had) {",
+      "new": "if err == nil && len(h.Items) < 0 {"
+    },
+    {
+      "name": "a failure forgets the list on the disk",
+      "file": "internal/deskkit/keptlists.go",
+      "old": "\t\treturn nil, 0, false // what is on disk is as good as it was\n",
+      "new": "\t\th.Items, h.Walked = nil, time.Time{}\n\t\t_ = h.save()\n\t\treturn nil, 0, false\n"
+    },
+    {
+      "name": "a list that never adds up is walked by every read",
+      "file": "internal/deskkit/keptlists.go",
+      "old": "now.Before(h.Rest) && h.Rest.Sub(now) <= keptRest",
+      "new": "now.Before(h.Rest) && h.Rest.Sub(now) > keptRest"
+    },
+    {
+      "name": "the whole list is never walked again",
+      "file": "internal/deskkit/keptlists.go",
+      "old": "age >= 0 && age < keptWalkAgain {",
+      "new": "age >= 0 && age < 1000*keptWalkAgain {"
+    },
+    {
+      "name": "a repository under another name keeps its list",
+      "file": "internal/deskkit/keptlists.go",
+      "old": "\t\t\t\tif h.Home != a.home {",
+      "new": "\t\t\t\tif h.Home == \"\" {"
+    },
+    {
+      "name": "a cut-off file is read",
+      "file": "internal/deskkit/keptlists.go",
+      "old": "\tif raw, err = io.ReadAll(z); err != nil { // to the checksum behind the last byte\n\t\treturn fresh\n\t}\n",
+      "new": "\traw, _ = io.ReadAll(z)\n"
+    },
+    {
+      "name": "a job's list is kept",
+      "file": "internal/deskkit/keptlists.go",
+      "old": "\tcase *outboundForge:\n\t\tif _, ok := keepsLists(v.Forge); ok {",
+      "new": "\tcase *readOnlyForge:\n\t\treturn keepsLists(v.inner)\n\tcase *outboundForge:\n\t\tif _, ok := keepsLists(v.Forge); ok {"
+    },
+    {
+      "name": "a label history is believed although the issue moved",
+      "file": "internal/deskkit/keptlabels.go",
+      "old": "if r.UpdatedAt == out.times[n] && ",
+      "new": "if "
+    },
+    {
+      "name": "a label history of an issue that has just moved is kept",
+      "file": "internal/deskkit/keptlabels.go",
+      "old": " || k.now.Sub(at) < keptLabelsStill {",
+      "new": " {"
+    },
+    {
+      "name": "a person's old name in a label history is believed",
+      "file": "internal/deskkit/keptlabels.go",
+      "old": "same[name] = id != 0 && id == people[name]",
+      "new": "same[name] = true"
+    },
+    {
+      "name": "a label history is kept for ever",
+      "file": "internal/deskkit/keptlabels.go",
+      "old": "return age >= 0 && age < keptWalkAgain",
+      "new": "return age >= 0"
+    }
+  ]
+}

@@ -1,6 +1,7 @@
 package deskkit
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/medici-finance/assay/forgeread/adapters/pager"
 )
@@ -155,8 +157,7 @@ func (g *GitHubForge) commitAccounts(repo ForgeRepo, commits []gqlCommit) (map[s
 	}
 	for _, key := range slices.Sorted(maps.Keys(same)) {
 		group := same[key]
-		forgeAlone.Add(1)
-		one := g.readCommit(repo, group[0].SHA, nil, true)
+		one := g.commitOfAddresses(repo, key, group[0].SHA)
 		if ForgeLimitSpent(one.Err) {
 			return out, one.Err
 		}
@@ -169,6 +170,37 @@ func (g *GitHubForge) commitAccounts(repo ForgeRepo, commits []gqlCommit) (map[s
 		}
 	}
 	return out, nil
+}
+
+// commitNames holds, for a minute, the one commit that was read for all with the same two addresses,
+// so that the many groups of one run do not each read it again.
+var commitNames = struct {
+	sync.Mutex
+	of map[string]commitNamed
+}{of: map[string]commitNamed{}}
+
+type commitNamed struct {
+	CommitRead
+	at time.Time
+}
+
+const commitNamesFor = time.Minute
+
+func (g *GitHubForge) commitOfAddresses(repo ForgeRepo, key, sha string) CommitRead {
+	key = fmt.Sprintf("%s %s %x %s", g.baseURL(), strings.ToLower(repo.Slug()), sha256.Sum256([]byte(g.Token)), key)
+	commitNames.Lock()
+	defer commitNames.Unlock() // one at a time: the groups that wait need the same answer
+	if known, ok := commitNames.of[key]; ok && time.Since(known.at) < commitNamesFor {
+		return known.CommitRead
+	}
+	forgeAlone.Add(1)
+	at := time.Now()
+	one := g.readCommit(repo, sha, nil, true)
+	if one.Err == nil {
+		maps.DeleteFunc(commitNames.of, func(_ string, n commitNamed) bool { return at.Sub(n.at) >= commitNamesFor })
+		commitNames.of[key] = commitNamed{one, at}
+	}
+	return one
 }
 
 // readEachCommit runs read for each of shas and asks no more once the forge's limit is spent.
