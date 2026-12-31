@@ -71,6 +71,7 @@ var startsByName = map[string]string{
 	"cmd/cellctl/gc.go:deskwt":                       setupReason,
 	"cmd/cellctl/upgrade.go:cellctl":                 setupReason,
 	"cmd/cellctl/upgrade_look.go:deskboot":           setupReason,
+	"cmd/cellctl/upgrade_look.go:statusgen":         setupReason,
 	"cmd/deskboot/boot.go:cellctl":                   setupReason,
 	"cmd/deskboot/boot.go:deskroster":                setupReason,
 	"cmd/deskboot/boot.go:deskwt":                    setupReason,
