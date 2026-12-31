@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/medici-finance/assay/statusgen/cards"
 	"github.com/medici-finance/assay/statusgen/fact"
@@ -30,7 +31,7 @@ const (
 	scopeMerge       = "delivered-by" // and the merge commit that holds the work, though it does not say so
 	scopeUnshown     = "unshown"      // and the records of runs that a person takes though a check lacks its proof, or did not run
 	scopeEntry       = "entry"        // of a register, whose text names the person
-	scopeOwnBrief    = "own-brief"    // and the runs of a brief that only its author verified
+	scopeOwnBrief    = "own-brief"    // and the runs of a brief that only its author verified, and why they are enough
 	scopeReview      = "review"       // of a pull request, not a word anybody types
 )
 
@@ -67,7 +68,9 @@ var kinds = map[string]kind{
 type decision struct {
 	verdict               fact.Result
 	subject, scope, bound string
-	option                bool // of a question; see picked
+	option                bool   // of a question; see picked
+	mixed                 bool   // a no beside a yes that may be a condition of it; see yesAndNo
+	reason                string // of a yes that has to give one
 }
 
 var yeses = []string{"approve", "approved"}
@@ -113,16 +116,22 @@ func leavesHidden(line string) bool {
 
 // decisions are what the lines of a comment say to whatever has one of the names. A yes in a comment
 // that holds anything else is unknown: it is neither. So is a chosen option, as no program knows
-// what it means.
-func (g *Gate) decisions(c *tree.Comment, named func(string) bool, hs []tree.Hold) (out []decision) {
-	plain, late := g.alone(c, hs), g.sinceCutover(c)
+// what it means. ids: a no that holds only the id of a commit counts too. On an issue about the brief a
+// person means the brief with it; on a pull request, and from an app, it is about that commit.
+func (g *Gate) decisions(c *tree.Comment, named func(string) bool, hs []tree.Hold, ids bool) (out []decision) {
+	plain, late, both := g.alone(c, hs), g.sinceCutover(c), yesAndNo(c.Body, named)
 	for _, line := range unquoted(c.Body) {
 		ds := g.approval(line)
 		if name, _, ok := picked(line); ok && named(name) {
 			out = append(out, decision{verdict: fact.Unknown, subject: name, scope: scopeDesign, option: true})
 			continue
 		} else if words, no := refusal(line, late, late, named); no && (len(ds) == 0 || ds[0].verdict != fact.Pass) {
-			out = append(out, g.noTo(words, named)...)
+			for _, d := range g.noTo(words, named, ids) {
+				if d.mixed = both; both {
+					d.verdict = fact.Held
+				}
+				out = append(out, d)
+			}
 			continue
 		}
 		if len(ds) == 0 || !named(ds[0].subject) {
@@ -180,6 +189,13 @@ func (g *Gate) approval(line string) (out []decision) {
 	if is := kinds[d.scope].bound; len(rest) > 0 && is != nil && is(rest[0]) {
 		d.bound, rest = strings.ToLower(rest[0]), rest[1:]
 	}
+	if d.scope == scopeOwnBrief && d.bound != "" && len(rest) > 0 && strings.EqualFold(rest[0], "because") {
+		if said := strings.Join(strings.Fields(line)[len(w)-len(rest)+1:], " "); !conditional(said) {
+			if rest = nil; strings.ContainsFunc(said, unicode.IsLetter) {
+				d.reason = said
+			}
+		}
+	}
 	out = []decision{d}
 	for d.scope == scopeUnshown && len(rest) > 0 && isDigest(rest[0]) {
 		d.bound, rest = strings.ToLower(rest[0]), rest[1:]
@@ -193,13 +209,28 @@ func (g *Gate) approval(line string) (out []decision) {
 	return out
 }
 
+// conditional: the reason that a yes gives has a word in it that refuses, or one that may be a condition or
+// a request, so nobody can be sure that it is a yes. No list knows them all.
+func conditional(reason string) bool {
+	_, no := refusal("because "+reason, true, true, nil)
+	words := " " + strings.Join(strings.FieldsFunc(strings.ToLower(reason), func(r rune) bool { return r < 'a' || r > 'z' }), " ") + " " // of "if/when" each
+	return no || strings.Contains(reason, "?") || slices.ContainsFunc(conditions, func(c string) bool { return strings.Contains(words, " "+c+" ") })
+}
+
+var conditions = []string{"if", "unless", "until", "till", "once", "provided", "providing", "assuming", "except", "but", "when", "whenever", "while", "after", "before",
+	"pending", "condition", "conditions", "conditional", "conditionally", "contingent", "though", "although", "however", "should", "must", "please",
+	"depending", "waiting", "event", "first", "needed", "rerun", "doubt", "doubts", "proviso", "understanding",
+	"as long", "so long", "as soon", "subject to", "in case", "only then", "given that", "for now"}
+
 // noTo reads the words of a no. One that names nothing it could be told by, and no other brief, is
-// about nothing here. Where only the brief is clear, or only a digest, it is about all of the brief.
-func (g *Gate) noTo(words []string, named func(string) bool) (out []decision) {
+// about nothing here. Where only the brief is clear, or only a digest, it is about all of the brief. The
+// id of a commit looks like a digest, and in a line that does not name the brief it counts as one only
+// where ids says so.
+func (g *Gate) noTo(words []string, named func(string) bool, ids bool) (out []decision) {
 	i := slices.IndexFunc(words, named)
 	digests := slices.DeleteFunc(slices.Clone(words), func(w string) bool { return !isDigest(w) })
 	if i < 0 {
-		if len(digests) == 0 || slices.ContainsFunc(words, namesBrief) {
+		if !slices.ContainsFunc(digests, func(w string) bool { return ids || !g.isCommit(w) }) || slices.ContainsFunc(words, namesBrief) {
 			return nil
 		}
 		return []decision{{verdict: fact.Fail}}
@@ -232,14 +263,24 @@ func isDigest(s string) bool {
 	return fact.IsDigest(strings.ToLower(s))
 }
 
+// isCommit: the word is the id of a commit in the history here, or of the head of a pull request, which a
+// squash leaves out of it. One that is neither may be a digest.
+func (g *Gate) isCommit(w string) bool {
+	if g.t.Git != nil && g.t.Git.ByHash[strings.ToLower(w)] != nil {
+		return true
+	}
+	prs, _ := g.t.Forge.ListPRs() // by one that was not read the word stays a digest, and the line a no
+	return slices.ContainsFunc(prs, func(p *tree.PR) bool { return strings.EqualFold(p.HeadSHA, w) })
+}
+
 // covers: the line speaks of this scope. A no that names none speaks of all of them.
 func (d decision) covers(scope string) bool {
-	return d.scope == scope || d.scope == "" && (d.verdict == fact.Fail || scope == scopeDesign || scope == scopeDelivery)
+	return d.scope == scope || d.scope == "" && (d.verdict == fact.Fail || d.mixed || scope == scopeDesign || scope == scopeDelivery)
 }
 
 // decides are the decisions of a comment about this brief.
 func (s *subject) decides(c *tree.Comment) []decision {
-	return s.decisions(c, s.answersTo, s.answerable())
+	return s.decisions(c, s.answersTo, s.answerable(), false)
 }
 
 // answersTo reports whether a name written on the forge means this brief: its board id in
@@ -309,6 +350,15 @@ type proven struct {
 	at   time.Time
 }
 
+// because is why the forge gave none of these areas, as the end of a clause that says so; without
+// a forge, or without its word on it, that clause stands alone.
+func (g *Gate) because(areas ...string) string {
+	if g.t.Forge == nil {
+		return ""
+	}
+	return strings.TrimSuffix(": "+g.t.Forge.Unread(areas...), ": ")
+}
+
 // thread is the comments and body of an issue or pull request, as the forge gave them.
 func (g *Gate) thread(n int) (body string, cs []tree.Comment, why []Reason) {
 	f := g.t.Forge
@@ -353,6 +403,8 @@ func (g *Gate) author(c *tree.Comment, apps bool) (name string, why []Reason) {
 	name, why = g.speaker(c.Author, apps)
 	if why == nil && c.Edited {
 		return "", fail("comment-edited", "human", "the comment was edited after it was posted; post a new one")
+	} else if why == nil && c.Internal {
+		return "", fail("comment-internal", "human", "the comment is an internal one, which only members of the project can read; post it as an ordinary comment")
 	}
 	return name, why
 }
@@ -521,7 +573,10 @@ func (s *subject) reads(c *tree.Comment, r ref, scope string, apps bool, want fu
 }
 
 func declined(d decision) []Reason {
-	return []Reason{{"approval-refused", "the comment declines, holds or attaches a condition", "human", d.verdict}}
+	if d.mixed || d.verdict == fact.Held {
+		return held("approval-mixed", "human", "the comment opens with an approval and says more, which is or may be a condition or a no; a person has to say what holds, in a new comment")
+	}
+	return fail("approval-refused", "human", "the comment declines or holds")
 }
 
 // sameRevision: a ruling is about one revision of the brief. Since the cutover one on the design says
@@ -611,13 +666,13 @@ func (g *Gate) AskedElsewhere(b *tree.Brief) string {
 
 // vouched: a mapped human named this merge as the brief's own.
 func (s *subject) vouched(hash string) bool {
-	if s.vouches == nil {
+	s.once(&s.vouchRead, func() {
 		s.vouches = map[string]bool{}
 		s.approve(scopeMerge, false, func(p proven) []Reason {
 			s.vouches[p.bound] = true
 			return held("no-delivery", "human", "there may be more of them")
 		})
-	}
+	})
 	return hash != "" && len(s.vouches) > 0 && s.vouches[strings.ToLower(hash)]
 }
 
@@ -698,7 +753,7 @@ func (s *subject) ruled(fact.Status) []Reason {
 			return nil
 		}
 		said = append(said, slices.DeleteFunc(why, func(r Reason) bool {
-			return !strings.HasPrefix(r.Code, "ruling-") && r.Code != "comment-unclear" && r.Code != "comment-edited"
+			return !strings.HasPrefix(r.Code, "ruling-") && !strings.HasPrefix(r.Code, "comment-")
 		})...)
 	}
 	why := s.ruling(scopeDesign)

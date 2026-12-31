@@ -722,7 +722,7 @@ func (g *GitLabForge) replyToDiscussion(repo ForgeRepo, number int, id string, a
 	}
 	path := fmt.Sprintf("/projects/%s/merge_requests/%d/discussions/%s/notes", g.projectPath(repo), number, id)
 	note, _, nerr := cl.Discussions.AddMergeRequestDiscussionNote(repo.Slug(), int64(number), id,
-		&gitlab.AddMergeRequestDiscussionNoteOptions{Body: gitlab.Ptr(body)})
+		&gitlab.AddMergeRequestDiscussionNoteOptions{Body: gitlab.Ptr(GitLabText(body))})
 	if nerr != nil {
 		return 0, g.mapErr(http.MethodPost, path, nerr)
 	}

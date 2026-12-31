@@ -36,10 +36,8 @@ func (l *Landing) Name() string {
 	return l.Repo + "@" + l.Hash[:min(len(l.Hash), 9)]
 }
 
-// landedThere looks up the pull requests of other repositories that unfinished briefs and the change under
-// judgement name. One that is not found stays absent, and a rule that needs it cannot check.
-func (l *loader) landedThere(ctx context.Context) {
-	t := l.t
+// elsewhere are the pull requests of other repositories that unfinished work here speaks of.
+func (t *Tree) elsewhere() map[string][]int {
 	want := slices.Clone(t.Cites)
 	for _, side := range []*Tree{t, t.Base} {
 		if side == nil {
@@ -65,6 +63,14 @@ func (l *loader) landedThere(ctx context.Context) {
 			byRepo[c.Repo] = append(byRepo[c.Repo], c.PR)
 		}
 	}
+	return byRepo
+}
+
+// landedThere looks up the pull requests of other repositories that unfinished briefs and the change under
+// judgement name. One that is not found stays absent, and a rule that needs it cannot check.
+func (l *loader) landedThere(ctx context.Context) {
+	t := l.t
+	byRepo := t.elsewhere()
 	for repo, prs := range byRepo {
 		n := t.nearby(repo)
 		if n.main == "" {
@@ -78,15 +84,20 @@ func (l *loader) landedThere(ctx context.Context) {
 			t.Mains = map[string][]string{}
 		}
 		key := strings.ToLower(repo)
+		named := func(c *Commit) bool { return slices.Contains(prs, c.PR) }
+		change, wrote := n.changes(ctx, slices.DeleteFunc(slices.Clone(n.log.Commits), func(c *Commit) bool { return !named(c) })), n.wrote(ctx)
 		for _, c := range n.log.Commits {
 			t.Mains[key] = append(t.Mains[key], c.Hash)
-			if slices.Contains(prs, c.PR) {
-				g := n.change(ctx, c)
+			if named(c) {
+				g := change(c)
 				t.Config.names(g.Commits)
+				if g.Err != nil {
+					l.gap("", fmt.Errorf("#%d of %s: %w", c.PR, n.dir, g.Err), false)
+				}
 				if g.Err != nil || len(g.Commits) == 0 {
 					continue
 				}
-				t.There = append(t.There, t.landing(g, Cite{repo, c.PR}))
+				t.There = append(t.There, t.landing(g, Cite{repo, c.PR}, wrote(c)))
 			}
 		}
 	}
@@ -110,7 +121,7 @@ func (t *Tree) neighbours(ctx context.Context) func(repo string) *neighbour {
 		read, _ := known.LoadOrStore(strings.ToLower(repo), sync.OnceValue(func() *neighbour {
 			n := &neighbour{dir: t.Clone(ctx, repo)}
 			if n.main = mainOf(ctx, n.dir); n.main != "" {
-				n.log = scanLog(n.dir, GitCmd(ctx, n.dir, "log", "--first-parent", logFormat, n.main, "--"))
+				n.log = scanLog(ctx, n.dir, nil, "--first-parent", n.main)
 			}
 			return n
 		}))
@@ -118,13 +129,44 @@ func (t *Tree) neighbours(ctx context.Context) func(repo string) *neighbour {
 	}
 }
 
-// change is what c brought to main, with the files.
-func (n *neighbour) change(ctx context.Context, c *Commit) *Git {
-	rev := c.Hash
-	if len(c.Parents) > 0 {
-		rev = c.Parents[0] + ".." + rev
+// changes tells what each of these commits brought to main, with the files. Of those with one parent
+// that is the commit itself, and git reads them all in one go.
+func (n *neighbour) changes(ctx context.Context, of []*Commit) func(*Commit) *Git {
+	args := append([]string{"--no-walk=unsorted"}, rawFiles...)
+	single := slices.DeleteFunc(slices.Clone(of), func(c *Commit) bool { return len(c.Parents) != 1 })
+	for _, c := range single {
+		args = append(args, c.Hash)
 	}
-	return readHistory(ctx, n.dir, rev)
+	read := &Git{}
+	if len(single) > 0 {
+		read = scanLog(ctx, n.dir, nil, args...)
+	}
+	return func(c *Commit) *Git {
+		if got := read.ByHash[c.Hash]; got != nil && read.Err == nil {
+			return &Git{Commits: []*Commit{got}}
+		}
+		rev := c.Hash
+		if len(c.Parents) > 0 {
+			rev = c.Parents[0] + ".." + rev
+		}
+		g := scanLog(ctx, n.dir, nil, append(slices.Clone(rawFiles), "--diff-merges=first-parent", rev)...)
+		if g.Err == nil && len(g.Commits) > 0 && len(c.Parents) > 1 && g.Commits[0].Net == nil {
+			g.Commits[0].Net = []string{} // it was read, and there is none
+		}
+		return g
+	}
+}
+
+// wrote tells of a commit whether it is a merge that holds something of its own, or may do so.
+func (n *neighbour) wrote(ctx context.Context) func(*Commit) bool {
+	remade := (&Tree{Root: n.dir, Git: &Git{Shallow: n.log.Shallow}}).remake(ctx)
+	return func(c *Commit) bool {
+		if len(c.Parents) < 2 {
+			return false
+		}
+		_, _, err := remade(c.Hash)
+		return err != nil
+	}
 }
 
 // Clone is the folder with the clone of another repository: where DESK_ROOTS puts it, or next to
@@ -135,7 +177,10 @@ func (t *Tree) Clone(ctx context.Context, repo string) string {
 	if up, err := git(ctx, dir, "rev-parse", "--show-prefix"); err != nil || strings.TrimSpace(string(up)) != "" {
 		return "" // git would search upwards and answer for a repository around it
 	}
-	origin, _ := git(ctx, dir, "config", "--local", "--get", "remote.origin.url")
+	origin, err := git(ctx, dir, "config", "--local", "--get", "remote.origin.url")
+	if err != nil && !absent(err) {
+		return ""
+	}
 	if of := t.Config.repoOf(string(origin)); !strings.EqualFold(of, repo) && (of != "" || !t.Registered(repo)) {
 		return ""
 	}
@@ -169,6 +214,10 @@ func (t *Tree) Hides(repo string) bool {
 	return own != "private" && own != "internal" && t.visibility(repo) != "public"
 }
 
+// keeps reports whether the answer may not tell how things stand in repo. Nobody else reads one that stays
+// on this computer.
+func (t *Tree) keeps(repo string) bool { return !t.Here && t.Hides(repo) }
+
 func (t *Tree) visibility(repo string) string {
 	if t.Config == nil {
 		return ""
@@ -186,22 +235,31 @@ func mainOf(ctx context.Context, dir string) string {
 		return ""
 	}
 	for _, ref := range []string{"refs/remotes/origin/HEAD", "refs/remotes/origin/main", "refs/remotes/origin/master", "refs/heads/main", "refs/heads/master"} {
-		if at, err := git(ctx, dir, "rev-parse", "--verify", "--quiet", ref+"^{commit}"); err == nil {
+		at, err := git(ctx, dir, "rev-parse", "--verify", "--quiet", ref+"^{commit}")
+		if err == nil {
 			return strings.TrimSpace(string(at))
+		} else if !absent(err) {
+			return "" // the next one may be another branch than the main one
 		}
 	}
 	return ""
 }
 
-func (t *Tree) landing(g *Git, c Cite) Landing {
+// landing is one change on main there. Who pressed the button of a merge wrote none of it, unless the merge
+// holds something of its own, or may do so. They come last then: whoever worked on the branch did in any case.
+func (t *Tree) landing(g *Git, c Cite, wrote bool) Landing {
 	m := g.Commits[0]
 	x := Landing{Cite: c, Hash: m.Hash, Subject: m.Subject, At: m.At}
-	for i, k := range g.Commits {
-		if i > 0 || len(g.Commits) == 1 {
-			x.Authors = append(x.Authors, k.Author)
-		}
-		x.Work = x.Work || k.Code || slices.ContainsFunc(k.Files, IsWork)
-		x.Files = append(x.Files, k.Files...)
+	did := Together(m, g.Commits, true)
+	x.Files, _ = did.Files()
+	x.Work = did.IsWork()
+	for _, k := range MergesLast(g.Commits[1:]) {
+		x.Authors = append(x.Authors, k.Author)
+	}
+	if wrote || len(g.Commits) == 1 {
+		x.Authors = append(x.Authors, m.Author)
+	}
+	for _, k := range g.Commits {
 		for _, v := range k.Trailers["brief"] {
 			for r := range strings.SplitSeq(v, ",") {
 				// Without a repository it is a brief of the other one.
@@ -215,6 +273,13 @@ func (t *Tree) landing(g *Git, c Cite) Landing {
 		x.Briefs = append(x.Briefs, id)
 	}
 	return x
+}
+
+// MergesLast are the commits of a landing in the order in which their authors are named, the ordinary ones
+// first. Whether a merge wrote anything can look different to a reader who sees less of the history.
+func MergesLast(cs []*Commit) []*Commit {
+	merge := func(c *Commit) bool { return len(c.Parents) > 1 }
+	return slices.Concat(slices.DeleteFunc(slices.Clone(cs), merge), slices.DeleteFunc(slices.Clone(cs), func(c *Commit) bool { return !merge(c) }))
 }
 
 // branchOf is the brief of this repository after which the merged branch is called.
@@ -287,9 +352,14 @@ func (t *Tree) readNextDoor(ctx context.Context) (found map[fact.ID][]Landing, u
 				claims = append(claims, x)
 			}
 		}
+		var of []*Commit
+		for _, x := range claims {
+			of = append(of, n.log.ByHash[x.Hash])
+		}
+		change := n.changes(ctx, of)
 		each(len(claims), func(i int) {
-			g := n.change(ctx, n.log.ByHash[claims[i].Hash])
-			claims[i].err, claims[i].Work = g.Err, slices.ContainsFunc(g.Commits, func(c *Commit) bool { return slices.ContainsFunc(c.Files, IsWork) })
+			g := change(of[i])
+			claims[i].err, claims[i].Work = g.Err, g.Err == nil && len(g.Commits) > 0 && Together(g.Commits[0], g.Commits, true).HoldsWork()
 		})
 		for _, x := range claims {
 			if x.err != nil {

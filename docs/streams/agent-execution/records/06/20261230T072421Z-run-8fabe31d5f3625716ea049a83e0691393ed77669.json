@@ -1,0 +1,68 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "agent-execution/06",
+  "at": "2026-12-30T07:24:21Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "3c4dc3597983e73c3594682f92303059e5d2e57b",
+  "basis": "recorded",
+  "run": {
+    "tree": "d6d4c08680b3a5a7ca7bdaff8e9e0e945322a29a",
+    "checks": [
+      {
+        "id": "1",
+        "hash": "e495d01fc16bdc535da74a89c8f29805b4980182",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "2",
+        "hash": "439aea0ef50fec425d5eef5b5a4fb1ff2acc3070",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "3",
+        "hash": "9dbf522b6a5730964fdad0d9900b522e9dfd110b",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "4",
+        "hash": "0238180bd356cbbe698587d9de41cafde8999776",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:96a3770c2390f17b3fde3db12488d81027849fc503ffee3ecadfc43c9cdc0e46",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97"
+      },
+      {
+        "id": "F2",
+        "hash": "c78bb48ef449c4db64c471639df16c0ff323f741",
+        "result": "pass",
+        "answer": {
+          "asked": "8a0f81f613b6f4e2e0cef901c99a5df7ba9b68ab",
+          "path": "loopadmin/testdata/mutations.json",
+          "lines": "2025-2045",
+          "reason": "Planted alone in a throwaway copy, each fault made its check exit 1; taken out, exit 0. axcompat_test.go: check 1 line 108 mapped task env ASSAY_INVOCATION_ID = \"\" (present false), want \"inv-0003\"; check 2 line 304 task-visible credentials classified checked-clean, line 307 qualified production; check 3 line 400 runner-contract mutated: claim preservation-files kept checked-clean."
+        }
+      }
+    ],
+    "started": "2026-12-30T07:22:29Z",
+    "verdict": "pass",
+    "tool": "statusgen v1.0.111",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}

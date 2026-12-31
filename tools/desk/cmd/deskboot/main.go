@@ -37,6 +37,7 @@ import (
 	"github.com/medici-finance/assay/perfrec"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
+	"github.com/medici-finance/assay/tools/desk/internal/orders"
 )
 
 const usage = `deskboot — one command for a desk role's boot sequence (engine seam: BOOT).
@@ -120,6 +121,7 @@ func main() {
 	// resolves the repo set), so ciEligible=false — it reads the config-home file and
 	// never the environment, in CI as well as locally.
 	deskkit.SetToolClass(deskkit.ClassForTool(false))
+	standingOrders = orders.ForSession
 	// Echo the effective roster once per run: a control surface that lives in settings
 	// rather than in a diff is only visible at RUN time.
 	deskkit.EchoEffectiveConfig(os.Stderr)

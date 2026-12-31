@@ -35,7 +35,9 @@ func (c *Cell) deskHelperEnv(parent []string, role, session string) []string {
 	for key, value := range values {
 		env = envSet(env, key, value)
 	}
-	return c.telemetryEnv(env)
+	// deskwt opens the forge connection for the role it prepares, and the token tools have no
+	// default GitLab address: without the cell's own, a GitLab desk stops before it starts.
+	return c.telemetryEnv(c.forgeEndpointEnv(env))
 }
 
 // deskd resolves credentials in-process. Its CLI is single threaded; scope the

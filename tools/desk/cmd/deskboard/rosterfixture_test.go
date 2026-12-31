@@ -52,7 +52,7 @@ ASSAY_HUMAN_LOGIN_MAP=alex:ada
 # them here keeps every board rendering + grouping assertion at the SAME verdict
 # while the shipped resolver carries only the generic default. Test files may carry
 # these house labels; non-test source may not (the resolver has no house literal).
-ASSAY_REPO_ALIASES=tracker=:tracker,agents=:tracker,examples=:demo,console=:assay,assay=:demo,example-k8s=ledger:ledger,example-reconciler=recon:example-reconciler,org-slides=:demo,proposals=props:demo,platform=:demo,demo-slides=:demo,assay-slides=:assay,example-reconciler-slides=:example-reconciler
+ASSAY_REPO_ALIASES=tracker=:tracker,agents=:tracker,examples=:demo,console=:assay,assay=:demo,example-k8s=lambda:lambda,example-reconciler=recon:example-reconciler,org-slides=:demo,proposals=props:demo,platform=:demo,demo-slides=:demo,assay-slides=:assay,example-reconciler-slides=:example-reconciler
 `
 
 // plantFixtureRoster writes the fixture roster under home. A test that relocates

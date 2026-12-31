@@ -12,9 +12,12 @@ import (
 	"io"
 	"net/http"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
 type transportFunc func(*http.Request) (*http.Response, error)
@@ -241,25 +244,42 @@ func TestGitLabCredentialDoesNotFollowRedirect(t *testing.T) {
 	}
 }
 
-func TestGitLabOpenChangesReportsCap(t *testing.T) {
-	var rows []map[string]int
-	for number := 1; number <= 100; number++ {
-		rows = append(rows, map[string]int{"iid": number})
+// openMergeRequestPage answers one page of a project with more open merge requests than one read takes.
+func openMergeRequestPage(t *testing.T, req *http.Request) *http.Response {
+	t.Helper()
+	page, err := strconv.Atoi(req.URL.Query().Get("page"))
+	if err != nil {
+		t.Fatalf("page of %s: %v", req.URL, err)
+	}
+	total := deskkit.OpenChangesCeiling + 100
+	var rows []map[string]any
+	for i := 0; i < 100; i++ {
+		rows = append(rows, map[string]any{"iid": total - (page-1)*100 - i, "state": "opened", "sha": strings.Repeat("d", 40)})
 	}
 	raw, err := json.Marshal(rows)
 	if err != nil {
 		t.Fatal(err)
 	}
+	resp := jsonResponse(req, 200, string(raw))
+	resp.Header.Set("X-Total", strconv.Itoa(total))
+	resp.Header.Set("X-Next-Page", "") // GitLab sends it empty on the last page
+	if page*100 < total {
+		resp.Header.Set("X-Next-Page", strconv.Itoa(page+1))
+	}
+	return resp
+}
+
+func TestGitLabOpenChangesReportsCap(t *testing.T) {
 	cfg := Config{Forge: "gitlab", ProjectURL: "https://gitlab.example/org/repo", Repository: "org/repo",
 		Token: "fixture", HTTPClient: &http.Client{Transport: transportFunc(func(req *http.Request) (*http.Response, error) {
-			return jsonResponse(req, 200, string(raw)), nil
+			return openMergeRequestPage(t, req), nil
 		})}}
 	c, err := New(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
 	numbers, capped, err := c.OpenChanges()
-	if len(numbers) != len(rows) || !capped || err != nil {
+	if len(numbers) != deskkit.OpenChangesCeiling || !capped || err != nil {
 		t.Fatalf("OpenChanges returned %d rows, capped %v, error %v", len(numbers), capped, err)
 	}
 }
@@ -370,11 +390,14 @@ func TestChangeCarriesAuthorAndDraft(t *testing.T) {
 			`{"state":"open","headSha":"` + head + `","baseRef":"main","url":"https://github.com/org/repo/pull/7","changedFiles":1,"author":{"id":41,"login":"contributor","type":""},"draft":true}`},
 		{"gitlab", "https://gitlab.example/org/repo", "/api/v4/projects/org%2Frepo/merge_requests/7",
 			fmt.Sprintf(`{"iid":7,"state":"opened","draft":true,"author":{"id":52,"username":"contributor"},"sha":%q,"target_branch":"main","changes_count":"1","web_url":"https://gitlab.example/org/repo/-/merge_requests/7"}`, head),
-			`{"state":"open","headSha":"` + head + `","baseRef":"main","url":"https://gitlab.example/org/repo/-/merge_requests/7","changedFiles":1,"author":{"id":52,"login":"contributor","type":""},"draft":true}`},
+			`{"state":"open","headSha":"` + head + `","baseRef":"main","url":"https://gitlab.example/org/repo/-/merge_requests/7","changedFiles":1,"author":{"id":52,"login":"contributor","type":"User"},"draft":true}`},
 	} {
 		t.Run(tc.forge, func(t *testing.T) {
 			c, err := New(Config{Forge: tc.forge, ProjectURL: tc.project, Repository: "org/repo", Token: "fixture",
 				HTTPClient: &http.Client{Transport: transportFunc(func(req *http.Request) (*http.Response, error) {
+					if tc.forge == "gitlab" && req.URL.Path == "/api/v4/users/52" { // what kind of account it is
+						return jsonResponse(req, 200, `{"id":52,"username":"contributor","bot":false}`), nil
+					}
 					if req.Method != http.MethodGet || req.URL.EscapedPath() != tc.path {
 						t.Fatalf("unexpected request: %s %s", req.Method, req.URL)
 					}
@@ -490,7 +513,7 @@ func TestOpenChangeRowsGitHubReportsCap(t *testing.T) {
 			first := int(query.Variables["first"].(float64))
 			nodes := make([]string, 0, first)
 			for i := 0; i < first; i++ {
-				nodes = append(nodes, fmt.Sprintf(`{"number":%d,"state":"OPEN","headRefOid":%q}`, 1000-page*first-i, strings.Repeat("c", 40)))
+				nodes = append(nodes, fmt.Sprintf(`{"number":%d,"state":"OPEN","headRefOid":%q}`, 2000-page*first-i, strings.Repeat("c", 40)))
 			}
 			page++
 			return jsonResponse(req, 200, fmt.Sprintf(`{"data":{"repository":{"pullRequests":{"pageInfo":{"hasNextPage":true,"endCursor":"c%d"},"nodes":[%s]}}}}`,
@@ -500,7 +523,7 @@ func TestOpenChangeRowsGitHubReportsCap(t *testing.T) {
 		t.Fatal(err)
 	}
 	rows, capped, err := c.OpenChangeRows()
-	if err != nil || !capped || len(rows) != 100 || rows[0].Number != 1000 {
+	if err != nil || !capped || len(rows) != deskkit.OpenChangesCeiling || rows[0].Number != 2000 {
 		t.Fatalf("OpenChangeRows returned %d rows, capped %v, error %v", len(rows), capped, err)
 	}
 }
@@ -519,14 +542,6 @@ func TestOpenChangeRowsRefusesIncompleteRow(t *testing.T) {
 }
 
 func TestGitLabOpenChangeRowsReportsCap(t *testing.T) {
-	var rows []map[string]any
-	for number := 1; number <= 100; number++ {
-		rows = append(rows, map[string]any{"iid": number, "state": "opened", "sha": strings.Repeat("d", 40)})
-	}
-	raw, err := json.Marshal(rows)
-	if err != nil {
-		t.Fatal(err)
-	}
 	calls := 0
 	c, err := New(Config{Forge: "gitlab", ProjectURL: "https://gitlab.example/org/repo", Repository: "org/repo",
 		Token: "fixture", HTTPClient: &http.Client{Transport: transportFunc(func(req *http.Request) (*http.Response, error) {
@@ -534,13 +549,13 @@ func TestGitLabOpenChangeRowsReportsCap(t *testing.T) {
 			if req.URL.EscapedPath() != "/api/v4/projects/org%2Frepo/merge_requests" {
 				t.Fatalf("unexpected request %s", req.URL)
 			}
-			return jsonResponse(req, 200, string(raw)), nil
+			return openMergeRequestPage(t, req), nil
 		})}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	got, capped, err := c.OpenChangeRows()
-	if len(got) != len(rows) || !capped || err != nil || calls != 1 {
+	if len(got) != deskkit.OpenChangesCeiling || !capped || err != nil || calls != deskkit.OpenChangesCeiling/100+1 {
 		t.Fatalf("OpenChangeRows returned %d rows, capped %v, error %v after %d calls", len(got), capped, err, calls)
 	}
 }

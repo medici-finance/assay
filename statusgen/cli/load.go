@@ -15,10 +15,13 @@ import (
 	"time"
 
 	"github.com/medici-finance/assay/forgeread"
+	"github.com/medici-finance/assay/statusgen/board"
+	"github.com/medici-finance/assay/statusgen/child"
 	"github.com/medici-finance/assay/statusgen/fact"
 	"github.com/medici-finance/assay/statusgen/forge"
 	"github.com/medici-finance/assay/statusgen/gate"
 	"github.com/medici-finance/assay/statusgen/readercaps"
+	"github.com/medici-finance/assay/statusgen/runner"
 	"github.com/medici-finance/assay/statusgen/tree"
 )
 
@@ -79,8 +82,13 @@ func (c *Call) understood(t *tree.Tree) error {
 	return nil
 }
 
+// inJob: the log of a job may have more readers than this computer has.
+func (c *Call) inJob() bool {
+	return strings.EqualFold(c.env("GITHUB_ACTIONS"), "true") || strings.EqualFold(c.env("GITLAB_CI"), "true")
+}
+
 func (c *Call) tree(root string, w want) (*tree.Tree, error) {
-	o := tree.Options{Root: root, Rev: c.Rev, Base: w.base, Now: c.Now, Repo: c.Repo, Docs: w.docs, Files: w.files}
+	o := tree.Options{Root: root, Rev: c.Rev, Base: w.base, Now: c.Now, Repo: c.Repo, Docs: w.docs, Files: w.files, Here: c.Command.Here && !c.Workflow && !c.inJob()}
 	if w.docs {
 		for _, one := range strings.Split(strings.Join(c.Budget, ","), ",") {
 			file, _, _ := strings.Cut(strings.TrimSpace(one), ":")
@@ -99,6 +107,7 @@ func (c *Call) tree(root string, w want) (*tree.Tree, error) {
 	if err != nil {
 		return nil, err
 	}
+	c.trees = append(c.trees, t)
 	if c.Command.Write || w.change { // a report on its own says what it did not read
 		if err := c.understood(t); err != nil {
 			return nil, err
@@ -140,6 +149,11 @@ func (c *Call) tree(root string, w want) (*tree.Tree, error) {
 	}
 	need := forge.NeedOf(&on, about, only...)
 	need.File, need.Merged, need.OpenAll, need.Branches = c.Snapshot, need.Merged || w.merged, w.open, w.claims && !c.Workflow
+	need.Heads = claims
+	if w.claims {
+		holds := board.Holds(t)
+		need.Holds = func(branch string) bool { return len(holds(branch)) > 0 }
+	}
 	need.OpenPRs, need.Labelled, need.Workflow = w.pulls, w.labelled, c.Workflow
 	need.PRs = append(need.PRs, named...)
 	if gate.Claimed(t) { // which only the pull request itself answers
@@ -151,6 +165,7 @@ func (c *Call) tree(root string, w want) (*tree.Tree, error) {
 	slices.Sort(need.PRs)
 	need.Issues, need.PRs = slices.Compact(need.Issues), slices.Compact(need.PRs)
 	t.Forge = forge.Load(c.Ctx, need)
+	c.nameless(t)
 	if c.Workflow {
 		c.note("%s", t.Forge.Used)
 	}
@@ -158,17 +173,65 @@ func (c *Call) tree(root string, w want) (*tree.Tree, error) {
 		// Nobody reads the answers of a job one by one: a job that could not read must not end like one that found nothing.
 		return nil, fmt.Errorf("the forge could not be read, so nothing was decided: %s", strings.Join(t.Forge.Down, "; "))
 	}
-	if claims != nil {
-		t.Forge.Branches = claims.Branches
-		delete(t.Forge.Missing, "branches") // the read above was not asked for them; this one was
-		if why := claims.Missing["branches"]; why != "" {
-			t.Forge.Missing["branches"] = why
-		}
-	}
 	if t.Base != nil {
 		t.Base.Forge = t.Forge
 	}
 	return t, nil
+}
+
+// nameless looks at the commits of squashed pull requests that name no account: the gate asks which of them
+// are merges that wrote nothing. The default branch does not hold them, so where the forge is read they are
+// fetched, once: git keeps what it has, and no branch or tag moves. Without them their writers stay unknown.
+func (c *Call) nameless(t *tree.Tree) {
+	var want []string
+	for _, s := range t.Forge.Commits {
+		parts, read := s.Parts.All()
+		for _, p := range parts {
+			if read && p.Author.UID == 0 {
+				want = append(want, p.SHA)
+			}
+		}
+	}
+	slices.Sort(want)
+	if want = slices.Compact(want); len(want) == 0 || t.Git == nil || t.Git.Shallow {
+		return
+	}
+	defer t.Remake(want)
+	if c.Snapshot != "" {
+		return
+	}
+	lacks, err := t.Lacks(c.Ctx, want)
+	if err == nil && len(lacks) > 0 {
+		err = c.fetchParts(t.Root, lacks, readTimeout)
+	}
+	if err != nil {
+		c.note("some commits of squashed pull requests could not be fetched, so who wrote them stays unknown: %v", err)
+	}
+}
+
+// fetchParts fetches these commits, together if that works. A server refuses all of them for one that it no
+// longer has, so then each is asked for alone. The limit is for all of it.
+func (c *Call) fetchParts(root string, commits []string, limit time.Duration) error {
+	return child.Within(c.Ctx, limit, "git fetch", func(ctx context.Context) error {
+		in := *c
+		in.Ctx = ctx
+		get := func(which ...string) error {
+			return in.fetch(root, append([]string{"--no-auto-maintenance", "--no-tags", "--no-write-fetch-head", "--no-recurse-submodules", "origin"}, which...)...)
+		}
+		err := get(commits...)
+		if err == nil || len(commits) == 1 {
+			return err
+		}
+		err = nil
+		for _, h := range commits {
+			if bad := get(h); ctx.Err() != nil {
+				return ctx.Err()
+			} else if bad != nil {
+				err = cmp.Or(err, bad)
+			}
+		}
+		return err
+	})
 }
 
 // options hands the rules what this call says about them.
@@ -192,54 +255,86 @@ func (c *Call) one(w want) (*tree.Tree, error) {
 	return c.tree(c.Roots[0], w)
 }
 
+// over is a command that answers about the tree of its root and asks for nothing more.
+func over(answer func(*Call, *tree.Tree) int) func(*Call) int {
+	return func(c *Call) int {
+		t, err := c.one(want{})
+		if err != nil {
+			return c.fail("%v", err)
+		}
+		return answer(c, t)
+	}
+}
+
 // heads reads the open branches, which are the claims. A failed read says why; it is never an
 // empty list.
 func (c *Call) heads(root string) *tree.Forge {
-	f := &tree.Forge{At: time.Now().UTC(), Missing: map[string]string{"prs": tree.NotAsked, "issues": tree.NotAsked, "cards": tree.NotAsked}}
+	f := &tree.Forge{At: time.Now().UTC(), Missing: map[string]string{"prs": tree.NotAsked, "issues": tree.NotAsked, "cards": tree.NotAsked, tree.BranchPRs: tree.NotAsked}}
 	var err error
 	if c.Claims || c.env("DESK_LOOP") != "" {
-		var heads []string
-		heads, err = c.roleHeads(root)
-		f.Branches = tree.Read(heads...)
+		f.Branches, f.Tips, err = c.roleHeads(root)
 	} else {
 		var out string
 		out, err = c.git(root, "ls-remote", "--heads", "origin")
-		f.Branches = tree.Read[string]()
+		f.Branches, f.Tips = tree.Read[string](), tree.Read[tree.Tip]()
 		for l := range strings.Lines(out) {
-			if _, name, ok := strings.Cut(strings.TrimSpace(l), "refs/heads/"); ok {
+			if tip, name, ok := strings.Cut(strings.TrimSpace(l), "refs/heads/"); ok {
 				f.Branches.Add(name)
+				f.Tips.Add(tree.Tip{Branch: name, SHA: strings.TrimSpace(tip)})
 			}
 		}
 	}
 	if err != nil {
-		f.Branches = tree.List[string]{}
+		f.Branches, f.Tips = tree.List[string]{}, tree.List[tree.Tip]{}
 		f.Missing["branches"] = err.Error()
 	}
 	return f
 }
 
 // roleHeads asks the desk's own transport, which reads with the role's credential.
-func (c *Call) roleHeads(root string) ([]string, error) {
+func (c *Call) roleHeads(root string) (names tree.List[string], tips tree.List[tree.Tip], err error) {
 	repo := c.Repo
 	if repo == "" {
-		var err error
 		if repo, err = tree.Origin(c.Ctx, root); err != nil {
-			return nil, err
+			return names, tips, err
 		}
 	}
 	out, err := c.deskgit(root, "heads", "--repo", repo)
 	if err != nil {
-		return nil, err
+		return names, tips, err
 	}
-	names, err := forgeread.ParseHeadsEnvelope([]byte(out), repo)
-	for i := range names {
-		names[i] = strings.TrimPrefix(names[i], "refs/heads/")
-	}
-	return names, err
+	env, err := forgeread.ParseHeadsEnvelope([]byte(out), repo)
+	names, tips = forge.Heads(env)
+	return names, tips, err
 }
 
 func (c *Call) git(root string, args ...string) (string, error) {
 	return c.output("", "git", args[0], func(ctx context.Context) *exec.Cmd { return tree.GitCmd(ctx, root, args...) })
+}
+
+// commitAt is the commit that a name stands for.
+func (c *Call) commitAt(root, name string) (string, error) {
+	at, err := c.git(root, "rev-parse", "--verify", "--end-of-options", name+"^{commit}")
+	return strings.TrimSpace(at), err
+}
+
+func (c *Call) fetch(root string, what ...string) error {
+	_, err := c.git(root, append([]string{"fetch", "--quiet"}, what...)...)
+	return err
+}
+
+// gitPaths asks git where n of its files are. An old git repeats an option that it doesn't know, so
+// anything but n absolute paths is no answer.
+func (c *Call) gitPaths(root string, n int, args ...string) ([]string, error) {
+	out, err := c.git(root, append([]string{"rev-parse", "--path-format=absolute"}, args...)...)
+	if err != nil {
+		return nil, err
+	}
+	paths := strings.Split(strings.ReplaceAll(strings.TrimRight(out, "\r\n"), "\r\n", "\n"), "\n")
+	if len(paths) != n || slices.ContainsFunc(paths, func(p string) bool { return !filepath.IsAbs(p) }) {
+		return nil, fmt.Errorf("git rev-parse did not answer with absolute paths, %d of them", n)
+	}
+	return paths, nil
 }
 
 func (c *Call) deskgit(root string, args ...string) (string, error) {
@@ -252,23 +347,23 @@ func (c *Call) deskgit(root string, args ...string) (string, error) {
 // The program starts in dir, or where this one stands if dir is empty. One that is told the root as an
 // argument gets no dir, or an absolute root: a relative one would count twice.
 func (c *Call) output(dir, name, verb string, program func(context.Context) *exec.Cmd) (string, error) {
-	ctx, cancel := context.WithTimeout(c.Ctx, readTimeout)
-	defer cancel()
-	cmd := program(ctx)
-	if name != "git" {
-		if err := forge.Own(cmd); err != nil {
-			return "", err
+	var out []byte
+	err := child.Within(c.Ctx, readTimeout, name+" "+verb, func(ctx context.Context) (err error) {
+		cmd := program(ctx)
+		if name != "git" {
+			if err := forge.Own(cmd); err != nil {
+				return err
+			}
 		}
-	}
-	cmd.Dir = dir
-	cmd.Env = append(tree.GitEnv(c.Env), "GIT_TERMINAL_PROMPT=0")
-	cmd.WaitDelay = time.Second
-	out, err := cmd.Output()
+		cmd.Dir = dir
+		cmd.Env = append(tree.GitEnv(c.Env), "GIT_TERMINAL_PROMPT=0")
+		runner.EndWhole(cmd, c.In)
+		cmd.WaitDelay = time.Second
+		out, err = cmd.Output()
+		return err
+	})
 	var exit *exec.ExitError
-	switch {
-	case ctx.Err() != nil:
-		err = fmt.Errorf("%s %s: no answer in %s", name, verb, readTimeout)
-	case errors.As(err, &exit):
+	if errors.As(err, &exit) {
 		msg, _, _ := strings.Cut(strings.TrimSpace(string(exit.Stderr)), "\n")
 		if name != "git" {
 			msg = forge.Said(string(exit.Stderr))
@@ -283,7 +378,7 @@ func (c *Call) base(root string) string {
 	if c.Base != "" {
 		return c.Base
 	}
-	if _, err := c.git(root, "rev-parse", "--verify", "--quiet", trunk+"^{commit}"); err != nil {
+	if _, err := c.commitAt(root, trunk); err != nil {
 		return ""
 	}
 	return trunk
@@ -303,11 +398,17 @@ func (c *Call) brief(t *tree.Tree, ref string) (*tree.Brief, error) {
 		return b, nil
 	}
 	for _, g := range t.Gaps {
-		if stem, ok := strings.CutPrefix(g.Path, "docs/streams/"+id.Stream()+"/brief-"+id.Num()); ok && strings.HasSuffix(stem, ".md") && strings.IndexAny(stem, "-.") == 0 {
+		if hasNumber(g.Path, "docs/streams/"+id.Stream(), id.Num()) {
 			return nil, fmt.Errorf("%s could not be read: %s", g.Path, g.Why)
 		}
 	}
 	return nil, fmt.Errorf("there is no brief %s in %s", ref, t.Root)
+}
+
+// hasNumber: p is a file in dir that is named after the brief with this number.
+func hasNumber(p, dir, num string) bool {
+	rest, ok := strings.CutPrefix(p, dir+"/brief-"+num)
+	return ok && strings.HasSuffix(rest, ".md") && strings.IndexAny(rest, "-.") == 0 && !strings.Contains(rest, "/")
 }
 
 // about is one tree and the brief of it that a command is about.

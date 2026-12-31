@@ -1,0 +1,109 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "desktools-v2/73",
+  "at": "2026-12-30T09:02:37Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "3c4dc3597983e73c3594682f92303059e5d2e57b",
+  "basis": "recorded",
+  "run": {
+    "tree": "d6d4c08680b3a5a7ca7bdaff8e9e0e945322a29a",
+    "checks": [
+      {
+        "id": "1",
+        "hash": "57df50b4a00e2033893193e88bfdbf738aabe0e4",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:3f7ece00a9d7be1dfcce3fbf6cf5ceb640b1980c7c3d6f43d6044be06c25a6a6",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97",
+        "base": "pass"
+      },
+      {
+        "id": "2",
+        "hash": "f0b4a10c2fd654ba73af8044b7b8577ff3b620fc",
+        "result": "fail",
+        "exit": 1,
+        "output": "sha256:b8d340bf4f8263c754d02c09f42250e36d03aa3630b3434aacccc46db923daf7",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97",
+        "base": "fail"
+      },
+      {
+        "id": "3",
+        "hash": "cc524ebb07e5de73b1e9a2bbb54a779494f32135",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:c5686704f338a3b4755ada893129fef1ee4714edaacf248d025f7cb67fe913a0",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97",
+        "base": "pass"
+      },
+      {
+        "id": "4",
+        "hash": "00740f76181c081a403d3e975d48d02cb21bf1b1",
+        "result": "fail",
+        "exit": 1,
+        "output": "sha256:a1d727d6c9b54105cb62f334a03a61af3d51f62aae5cd569232c24a2b9e77645",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97",
+        "base": "fail"
+      },
+      {
+        "id": "5",
+        "hash": "3d8efc42b3353b6a65430e7884d4a34bfaf93e23",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:4f3efb73378aa90ec10d44dc5fa4a6b02de8d5f04a771668ecc7f680ba4da566",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97",
+        "base": "pass"
+      },
+      {
+        "id": "6",
+        "hash": "46533e490f72740f82e6fcc04a646b39d9cd3c48",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:d9ecdbd65485e1234c67861a1e05afc8783a4783d12d128a8b1264472897c173",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97",
+        "base": "pass"
+      },
+      {
+        "id": "7",
+        "hash": "cd70238e6c84880e01ceaf652e063a90e5f538f7",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:84b580a4524a88bfd46837fd10ce741224b2977cf0123762ec08d8464698cc1d",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97",
+        "base": "pass"
+      },
+      {
+        "id": "8",
+        "hash": "7e33809350b77a1d88b5d0e0f5caaa5f39a3f6da",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:21279f0499aa3cb9f333a8501f9092f32a99fe9450900806dfc14ebd3d5e68f3",
+        "sandbox": "container:ghcr.io/medici-finance/verify-runner@sha256:8bf792311945090c271bbaffc099bed3399a4e35175089591cdc1c1cd799bd97",
+        "base": "pass"
+      },
+      {
+        "id": "F2",
+        "hash": "852b160a17c6444be2d938d68c9ff9496514e0bc",
+        "result": "pass",
+        "answer": {
+          "asked": "bcdfcacc77a3b8b2fc4ac0d1a43a46cf91838038",
+          "path": "tools/desk/cmd/deskevidence/principalrestamp_test.go",
+          "lines": "84-112",
+          "reason": "Planted alone (n\u003e0 returns stampLeave in needsPrincipalStamp), then removed. Check 1 at this commit: exit 1, principalrestamp_test.go:109 'exit = 5, want 0' for public/desk-role and public/unknown-human, 22 cases red; removed: PASS. Check 2 in the d8b64df8 tree: exit 1, principalrestamp_test.go:184 'stamp refused a fixture it should land' for 2026-10-14/public/desk-role, 36 cases red; removed: PASS. The same fault is entry 1 of principalstamp-mutations.json."
+        }
+      }
+    ],
+    "started": "2026-12-30T08:47:27Z",
+    "verdict": "fail",
+    "base_commit": "9f21cd4704fca6f0ecc128d5f70f7743b6ee31f4",
+    "tool": "statusgen v1.0.111",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}

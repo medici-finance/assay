@@ -235,3 +235,46 @@ func TestCheckChangeOfTheTextAlone(t *testing.T) {
 		t.Errorf("a second time: %d %+v", code, again)
 	}
 }
+
+// The merge ref of a pull request is judged against its first parent, main as it is now. What main
+// changed after the branch was cut is not an edit of the pull request.
+// regression: #9756
+func TestLintOfAMergeRef(t *testing.T) {
+	r := edited(t, true)
+	cut := r.git("rev-parse", "HEAD")
+	r.git("checkout", "-q", "main")
+	r.edit("test -f src/01.txt", "test -s src/01.txt")
+	r.commit(worker, "main changes a check and leaves no record")
+	lint := func(base string) (int, string) {
+		t.Helper()
+		code, _, errs := r.run("lint", "--base", base)
+		return code, errs
+	}
+	const refused = "gate-check-edited"
+
+	r.git("checkout", "-q", "work")
+	r.write("docs/spec.md", "# Spec\n\nMore.\n")
+	r.commit(worker, "a page")
+	r.git("checkout", "-q", "--detach", "main")
+	r.git("merge", "-q", "--no-ff", "-m", "merge ref", "work")
+	if code, errs := lint("HEAD^1"); code != Yes || strings.Contains(errs, refused) {
+		t.Errorf("the edit is main's: %d %s", code, errs)
+	}
+	if code, errs := lint(cut); code != No || !strings.Contains(errs, refused) {
+		t.Errorf("against the old main it would look like the branch's: %d %s", code, errs)
+	}
+
+	r.git("checkout", "-q", "work")
+	r.edit("\ndepends", "\n  - {id: c3, class: ci, run: \"test -s docs/spec.md\", expect: [{kind: exit, value: \"0\"}]}\ndepends")
+	r.commit(worker, "the branch adds a check")
+	r.git("checkout", "-q", "--detach", "main")
+	r.git("merge", "-q", "--no-ff", "-m", "merge ref", "work")
+	if code, errs := lint("HEAD^1"); code != No || !strings.Contains(errs, refused) || !strings.Contains(errs, "check c3 changed") || strings.Contains(errs, "check c1 changed") {
+		t.Errorf("one edit is the branch's: %d %s", code, errs)
+	}
+
+	r.write(".git/shallow", r.git("rev-parse", "HEAD")+"\n") // a clone of depth 1: the parents are not there
+	if code, errs := lint("HEAD^1"); code != No || !strings.Contains(errs, "there is no HEAD^1 to compare with") {
+		t.Errorf("no parents to compare with: %d %s", code, errs)
+	}
+}

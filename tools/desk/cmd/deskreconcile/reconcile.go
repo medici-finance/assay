@@ -202,9 +202,11 @@ func Run(o Options) (Result, error) {
 	removeWorktree := func() {
 		_, _ = step(o.Root, "git", "worktree", "remove", "--force", o.Worktree)
 	}
-	if _, err := step(o.Worktree, "git", "checkout", "-B", branch); err != nil {
-		removeWorktree()
-		return res, err
+	if !o.DryRun { // a preview stays detached: a linked worktree shares its branches with the caller's checkout
+		if _, err := step(o.Worktree, "git", "checkout", "-B", branch); err != nil {
+			removeWorktree()
+			return res, err
+		}
 	}
 	if coalesce {
 		// Never reconcile a base behind the default branch; merge the fetched head in first.

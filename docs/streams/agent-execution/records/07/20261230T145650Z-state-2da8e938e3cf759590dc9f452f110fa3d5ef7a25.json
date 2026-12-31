@@ -1,0 +1,19 @@
+{
+  "v": 1,
+  "kind": "state",
+  "brief": "agent-execution/07",
+  "at": "2026-12-30T14:56:50.107669Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app"
+  },
+  "commit": "e818e8bd0f5436fa84b88a5cbaa09b0759fc5ada",
+  "basis": "recorded",
+  "state": {
+    "to": "verified",
+    "from": "implemented",
+    "why": "every requirement holds",
+    "run": "20261230T055319Z-run-0fd7f08898d6e07f50e0749bd28b7467870de2a0.json"
+  }
+}

@@ -922,15 +922,16 @@ func reviewBodyDigest(body []byte) string {
 //     (deskkit.AppendOnBehalfOf), so NO posted review carries the caller's bytes verbatim.
 //     Comparing the caller's bytes with a posted body therefore never matched a review this
 //     tool posted, and a retry whose audit row was not in this HOME posted a second one;
-//   - surrounding whitespace is trimmed.
+//   - surrounding whitespace is trimmed;
+//   - the text gets the form that GitLab holds (deskkit.GitLabText).
 //
-// Two bodies that differ only in those three ways are the same verdict to this check. It
+// Two bodies that differ only in those four ways are the same verdict to this check. It
 // compares text as the forge returns it: a forge that rewrote review text in some other way
 // would make a retry look distinct, and the retry would be posted with the warning
 // appReviewExistsAt writes for that case.
 func reviewComparableBody(body string) string {
 	s := strings.ReplaceAll(body, "\r\n", "\n")
-	return strings.TrimSpace(deskkit.WithoutOnBehalfOf(s))
+	return deskkit.GitLabText(strings.TrimSpace(deskkit.WithoutOnBehalfOf(s)))
 }
 
 // reviewAlreadyPostedIn is the LOCAL-audit idempotency guard for verdict reviews. It is

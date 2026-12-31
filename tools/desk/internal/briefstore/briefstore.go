@@ -10,7 +10,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -79,14 +78,11 @@ func AnyConvertedAt(root, rev string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	all, err := repo.TreeEntries(rev, true, false)
+	some, err := repo.HasDir(rev, streams+"/*/"+records)
 	if err != nil {
-		return false, fmt.Errorf("list the files at %s: %w", rev, err)
+		return false, fmt.Errorf("look for records at %s: %w", rev, err)
 	}
-	return slices.ContainsFunc(all, func(e gitcore.TreeEntry) bool {
-		p := strings.Split(e.Path, "/")
-		return len(p) > 4 && p[0]+"/"+p[1] == streams && p[3] == records
-	}), nil
+	return some, nil
 }
 
 // Stream names the stream a repository path lies in, or "".
@@ -112,7 +108,8 @@ func RecordOf(rel string) (id fact.ID, ok bool) {
 }
 
 // Checks reads the typed checks of a brief. native is false for a brief that has none, which
-// is every brief whose checks still are a Verify table.
+// is every brief whose checks still are a Verify table. The page does not hold the scripts that a
+// check runs, so whoever compares a hash with a record asks ChecksAt.
 func Checks(content string) (checks []fact.Check, native bool, err error) {
 	front, _, err := briefdoc.Split(content)
 	if err != nil || !strings.Contains("\n"+front, "\nchecks:") {
@@ -123,6 +120,16 @@ func Checks(content string) (checks []fact.Check, native bool, err error) {
 		return nil, true, fmt.Errorf("frontmatter: %w", err)
 	}
 	checks, err = fact.DecodeChecks(m["checks"])
+	return checks, true, err
+}
+
+// ChecksAt is Checks with the scripts of verify.d that the checks run, as the commit of the checkout
+// at root has them. Only these have the hashes that the runner writes.
+func ChecksAt(ctx context.Context, root, commit, content string) (checks []fact.Check, native bool, err error) {
+	if checks, native, err = Checks(content); err != nil || !native {
+		return nil, native, err
+	}
+	checks, err = tree.ScriptedIn(ctx, root, commit, checks)
 	return checks, true, err
 }
 
@@ -207,7 +214,7 @@ func Brief(t *tree.Tree, id fact.ID) (*tree.Brief, error) {
 // Verdict is the word the desk tools use for the outcome of a run. An old run that was
 // converted without a verdict has none, which is not the same as a run that was blocked.
 func Verdict(r *fact.Run) briefdoc.Verdict {
-	switch r.Verdict {
+	switch r.Outcome() {
 	case fact.Pass:
 		return briefdoc.VerdictPass
 	case fact.Fail:

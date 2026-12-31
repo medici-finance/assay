@@ -144,13 +144,13 @@ func TestDeskrunLogSucceedsWorkerAndReviewer(t *testing.T) {
 					wantAuth = "GET /repos/example-org/console/actions/runs/501/logs token stub-" + tc.role + "-token"
 					wire = func() []string { return got }
 				case deskkit.ForgeGitLab:
-					// ledger is a GitLab repo bound to a HUMAN for the write verbs.
-					repo = "example-org/ledger"
+					// lambda is a GitLab repo bound to a HUMAN for the write verbs.
+					repo = "example-org/lambda"
 					s := newGLRunStub(t)
 					s.jobs = []map[string]any{{"id": 70, "name": "build", "status": "success"}, {"id": 71, "name": "test", "status": "failed"}}
 					s.traces = map[string]string{"70": "compiling\x1b[31m ok\x1b[0m\r\nlinking\n", "71": bigTail()}
 					plantGitlabCustody(t, s.srv.URL, tc.role, deskkit.ReleaseRunnerRole)
-					wantAuth = "GET /api/v4/projects/example-org%2Fledger/pipelines/501/jobs " + glPlaceholder(tc.role)
+					wantAuth = "GET /api/v4/projects/example-org%2Flambda/pipelines/501/jobs " + glPlaceholder(tc.role)
 					wire = func() []string { return s.requests }
 				}
 				code, out, msg := runArgs(t, "log", repo, "501")

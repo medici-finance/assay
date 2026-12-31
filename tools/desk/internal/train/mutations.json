@@ -1,0 +1,461 @@
+{
+  "test": "go test ./internal/train ./cmd/desktrain -count=1 -timeout 240s",
+  "control": {
+    "name": "CONTROL — a second release starts beside a live one",
+    "file": "internal/train/due.go",
+    "old": "if r.Status != \"completed\" {",
+    "new": "if false {"
+  },
+  "mutations": [
+    {
+      "name": "a change that does not ship counts",
+      "file": "internal/train/due.go",
+      "old": "\t\tif !m.Ships() {\n\t\t\tcontinue",
+      "new": "\t\tif false {\n\t\t\tcontinue"
+    },
+    {
+      "name": "the pairing of the last release counts",
+      "file": "internal/train/due.go",
+      "old": " || slices.ContainsFunc(m.Files, pairEntry.MatchString)",
+      "new": ""
+    },
+    {
+      "name": "a version that is out is released again",
+      "file": "internal/train/due.go",
+      "old": "\tif f.Tagged {",
+      "new": "\tif false {"
+    },
+    {
+      "name": "a failed release is tried again by itself",
+      "file": "internal/train/due.go",
+      "old": "r.Conclusion != \"success\"",
+      "new": "false"
+    },
+    {
+      "name": "red checks do not matter",
+      "file": "internal/train/due.go",
+      "old": "if checks != \"passed\" {",
+      "new": "if checks == \"\" {"
+    },
+    {
+      "name": "checks that did not finish do not matter",
+      "file": "internal/train/due.go",
+      "old": "if checks != \"passed\" {",
+      "new": "if checks == \"failed\" {"
+    },
+    {
+      "name": "more than one a day",
+      "file": "internal/train/due.go",
+      "old": "since < Daily",
+      "new": "false"
+    },
+    {
+      "name": "no quiet time",
+      "file": "internal/train/due.go",
+      "old": "case fixes && quiet >= Quiet:",
+      "new": "case fixes:"
+    },
+    {
+      "name": "other changes wait for ever",
+      "file": "internal/train/due.go",
+      "old": "case waited >= Collect:",
+      "new": "case false:"
+    },
+    {
+      "name": "an older check counts",
+      "file": "internal/train/facts.go",
+      "old": " || c.StartedAt < newest",
+      "new": " || c.StartedAt < newest && false"
+    },
+    {
+      "name": "another program's check counts",
+      "file": "internal/train/facts.go",
+      "old": " || c.AppSlug != \"github-actions\"",
+      "new": ""
+    },
+    {
+      "name": "a cancelled check is a failure",
+      "file": "internal/train/facts.go",
+      "old": "c.Conclusion == \"cancelled\" || ",
+      "new": ""
+    },
+    {
+      "name": "a person's work on the branch is overwritten",
+      "file": "internal/train/follow.go",
+      "old": "if header, _, _ := strings.Cut(string(raw), \"\\n\\n\"); !strings.Contains(header, \"\\nauthor \"+author+\" \") {",
+      "new": "if false && len(raw) > 0 {"
+    },
+    {
+      "name": "a draft stays one",
+      "file": "internal/train/follow.go",
+      "old": "} else if open.Draft {",
+      "new": "} else if false {"
+    },
+    {
+      "name": "a failure says nothing",
+      "file": "internal/train/follow.go",
+      "old": "if len(said) == 0 && !fine(r) {",
+      "new": "if false {"
+    },
+    {
+      "name": "an old failure of the smoke test counts",
+      "file": "internal/train/follow.go",
+      "old": " && r.Created.After(last.Created)",
+      "new": ""
+    },
+    {
+      "name": "a train that stands still goes unnoticed",
+      "file": "internal/train/follow.go",
+      "old": " || f.Now.Sub(starts[0].Created) > Silence",
+      "new": ""
+    },
+    {
+      "name": "the issue stays open",
+      "file": "internal/train/follow.go",
+      "old": "\tif len(needs) == 0 {\n\t\tif i < 0 {",
+      "new": "\tif len(needs) == 0 {\n\t\tif true {"
+    },
+    {
+      "name": "holds do not matter",
+      "file": "cmd/desktrain/main.go",
+      "old": "\tif hold != \"\" {",
+      "new": "\tif false {"
+    },
+    {
+      "name": "holds that cannot be read do not matter",
+      "file": "cmd/desktrain/hold.go",
+      "old": "\treturn \"\", fmt.Errorf(\"the standing orders could not be read (%w): %s%s\", err, &out, &errs)",
+      "new": "\t_ = fmt.Sprint(err)\n\treturn \"\", nil"
+    },
+    {
+      "name": "a dry run starts a release",
+      "file": "cmd/desktrain/main.go",
+      "old": "\tcase dry:",
+      "new": "\tcase false:"
+    },
+    {
+      "name": "a release starts that will not wait for the smoke test",
+      "file": "cmd/desktrain/main.go",
+      "old": "if !strings.Contains(workflow, \"\\n  smoke-gate:\\n\") {",
+      "new": "if false && workflow == \"\" {"
+    },
+    {
+      "name": "another commit passes the check before a merge",
+      "file": "cmd/desktrain/main.go",
+      "old": "return exitErr(deskkit.ExitRefused)\n\t\t}\n\t\tif err == nil {",
+      "new": "return nil\n\t\t}\n\t\tif err == nil {"
+    },
+    {
+      "name": "what could not be checked counts as refused",
+      "file": "cmd/desktrain/main.go",
+      "old": "if errors.Is(err, repin.ErrDiffers) ||",
+      "new": "if err != nil || errors.Is(err, repin.ErrDiffers) ||"
+    },
+    {
+      "name": "another job's hold is asked for",
+      "file": "cmd/desktrain/hold.go",
+      "old": "DefaultReleaseHome + \":release\"",
+      "new": "DefaultReleaseHome + \":other/*\""
+    },
+    {
+      "name": "a hold without a reason passes",
+      "file": "cmd/desktrain/hold.go",
+      "old": " && out.Len() > 0",
+      "new": ""
+    },
+    {
+      "name": "a security review of another commit counts",
+      "file": "internal/deskkit/reviewergrant.go",
+      "old": "head != \"\" && r.CommitID == head && SecurityPassStateStands(r.State)",
+      "new": "SecurityPassStateStands(r.State)"
+    },
+    {
+      "name": "everybody's review counts",
+      "file": "internal/deskkit/reviewergrant.go",
+      "old": "return SameActor(r.Author.Login, by.Login) && (by.ID == 0 || r.Author.ID == by.ID)",
+      "new": "return true"
+    },
+    {
+      "name": "a red check takes it out of its draft",
+      "file": "internal/train/follow.go",
+      "old": "is != deskkit.ChecksGreen",
+      "new": "is == deskkit.ChecksPending"
+    },
+    {
+      "name": "somebody else's note keeps it a draft",
+      "file": "internal/train/follow.go",
+      "old": "return login == pull.Author.Login }",
+      "new": "return true }"
+    },
+    {
+      "name": "it goes in and out of its draft again and again",
+      "file": "internal/train/follow.go",
+      "old": "\tif held {",
+      "new": "\tif held && false {"
+    },
+    {
+      "name": "a hold in its text is not read",
+      "file": "internal/train/follow.go",
+      "old": "deskkit.HoldUntilGate(now.Body, repo, forge)",
+      "new": "deskkit.HoldUntilGate(now.Body[:0], repo, forge)"
+    },
+    {
+      "name": "what GitHub says after the draft is not read",
+      "file": "internal/train/follow.go",
+      "old": "\treturn f.readyBackstop(repo, pull), nil",
+      "new": "\t_ = f.readyBackstop\n\treturn \"\", nil"
+    },
+    {
+      "name": "a new commit stays out of its draft",
+      "file": "internal/train/follow.go",
+      "old": "\t\tif !open.Draft {",
+      "new": "\t\tif false {"
+    },
+    {
+      "name": "git uses the token of another repository",
+      "file": "internal/train/follow.go",
+      "old": "gitcore.BasicAuth(with.Token)})",
+      "new": "gitcore.BasicAuth(f.Access[f.House].Token)})"
+    },
+    {
+      "name": "git pushes with the token of another repository",
+      "file": "internal/train/follow.go",
+      "old": "gitcore.BasicAuth(with.Token), Force",
+      "new": "gitcore.BasicAuth(f.Access[f.House].Token), Force"
+    },
+    {
+      "name": "the place is asked with the token of the house",
+      "file": "internal/train/follow.go",
+      "old": "slug, with := p.Repo.Slug(), f.Access[p.Repo]",
+      "new": "slug, with := p.Repo.Slug(), f.Access[f.House]"
+    },
+    {
+      "name": "the pull request leaves its draft with the token of the house",
+      "file": "internal/train/follow.go",
+      "old": "\tforge := f.Access[repo].Forge\n\tchecks",
+      "new": "\tforge := f.Access[f.House].Forge\n\tchecks"
+    },
+    {
+      "name": "a missing token goes unnoticed",
+      "file": "internal/train/follow.go",
+      "old": "if f.Access[r].Token == \"\" {",
+      "new": "if false {"
+    },
+    {
+      "name": "a second token for a repository replaces the first",
+      "file": "cmd/desktrain/main.go",
+      "old": " || all[repo].Token != \"\"",
+      "new": ""
+    },
+    {
+      "name": "a wrong token is shown",
+      "file": "cmd/desktrain/main.go",
+      "old": "%s is not one more owner/name=token\", i+1, tokenEnv)",
+      "new": "%s is not one more owner/name=token: %s\", i+1, tokenEnv, line)"
+    },
+    {
+      "name": "a renewal pushes before it is a draft again",
+      "file": "internal/train/follow.go",
+      "old": "\t\t\tif !open.Draft {\n\t\t\t\tif err := with.Forge.ConvertToDraft(open.NodeID); err != nil {\n\t\t\t\t\treturn \"\", err",
+      "new": "\t\t\tif !open.Draft {\n\t\t\t\tif err := with.Forge.ConvertToDraft(open.NodeID); err != nil {\n\t\t\t\t\t_ = err"
+    },
+    {
+      "name": "a renewal goes on without its text",
+      "file": "internal/train/follow.go",
+      "old": "\t\t\t}\n\t\t\tif err := f.write(p.Repo, open, c); err != nil {\n\t\t\t\treturn \"\", err",
+      "new": "\t\t\t}\n\t\t\tif err := f.write(p.Repo, open, c); err != nil {\n\t\t\t\t_ = err"
+    },
+    {
+      "name": "a renewal lifts a hold",
+      "file": "internal/train/follow.go",
+      "old": "deskkit.KeepHoldUntil(c.Body, now.Body)",
+      "new": "c.Body + now.Body[:0]"
+    },
+    {
+      "name": "a push in between is overwritten",
+      "file": "internal/train/follow.go",
+      "old": "still = []string{head + branch}",
+      "new": "still = nil"
+    },
+    {
+      "name": "the issue closes though not everything was looked at",
+      "file": "internal/train/follow.go",
+      "old": "\t\tif len(needs) == 0 {\n\t\t\treturn failed\n\t\t}\n",
+      "new": "\t\tif len(needs) == 0 {\n\t\t\treturn errors.Join(failed, f.tell(nil))\n\t\t}\n"
+    },
+    {
+      "name": "the account id of the reviewer is not compared",
+      "file": "internal/deskkit/reviewergrant.go",
+      "old": " && (by.ID == 0 || r.Author.ID == by.ID)",
+      "new": ""
+    },
+    {
+      "name": "a dismissed security review counts",
+      "file": "internal/deskkit/reviewergrant.go",
+      "old": " && SecurityPassStateStands(r.State)",
+      "new": ""
+    },
+    {
+      "name": "the security review is not needed",
+      "file": "internal/deskkit/reviewergrant.go",
+      "old": ".Verdict != SecurityPass",
+      "new": ".Verdict == SecurityFail"
+    },
+    {
+      "name": "the review of the code is not needed",
+      "file": "internal/deskkit/reviewergrant.go",
+      "old": "v != AppVerdictApproved",
+      "new": "v == AppVerdictChangesRequested"
+    },
+    {
+      "name": "an approval after requested changes counts at the same commit",
+      "file": "internal/deskkit/reviewergrant.go",
+      "old": "\t\t\tif cleared == nil {\n\t\t\t\treturn AppVerdictChangesRequested, nil\n\t\t\t}\n",
+      "new": "\t\t\tif cleared == nil {\n\t\t\t\tcontinue\n\t\t\t}\n"
+    },
+    {
+      "name": "a review from before the commit counts",
+      "file": "internal/deskkit/reviewergrant.go",
+      "old": "if grant && ReviewPredatesHead(r.SubmittedAt, at) {",
+      "new": "if false {"
+    },
+    {
+      "name": "somebody else's pull request is changed",
+      "file": "internal/train/follow.go",
+      "old": "!strings.HasPrefix(author, open.Author.Login+\" <\") || ",
+      "new": ""
+    },
+    {
+      "name": "a pull request that goes somewhere else is changed",
+      "file": "internal/train/follow.go",
+      "old": " || open.BaseRef != main",
+      "new": ""
+    },
+    {
+      "name": "the author is looked for in the text as well",
+      "file": "internal/train/follow.go",
+      "old": "header, _, _ := strings.Cut(string(raw), \"\\n\\n\")",
+      "new": "header := string(raw)"
+    },
+    {
+      "name": "a branch can speak for the train",
+      "file": "internal/deskkit/forge_github_train.go",
+      "old": "Main: r.HeadBranch == \"main\"}",
+      "new": "Main: true}"
+    },
+    {
+      "name": "runs of another repository count",
+      "file": "internal/deskkit/forge_github_train.go",
+      "old": " || !strings.EqualFold(r.HeadRepo.FullName, repo.Slug())",
+      "new": " || false && !strings.EqualFold(r.HeadRepo.FullName, repo.Slug())"
+    },
+    {
+      "name": "the reader of the orders gets the train's token",
+      "file": "cmd/desktrain/hold.go",
+      "old": "slices.DeleteFunc(os.Environ(), func(v string) bool { return strings.HasPrefix(v, tokenEnv+\"=\") })",
+      "new": "slices.Clip(os.Environ())"
+    },
+    {
+      "name": "a release of what nobody looked at",
+      "file": "cmd/desktrain/main.go",
+      "old": "if now.SHA != head {",
+      "new": "if false && now.SHA != head {"
+    },
+    {
+      "name": "a hold that was written meanwhile is lost",
+      "file": "internal/train/follow.go",
+      "old": "deskkit.KeepHoldUntil(c.Body, now.Body)",
+      "new": "deskkit.KeepHoldUntil(c.Body, pull.Body+now.Body[:0])"
+    },
+    {
+      "name": "a hold that was written meanwhile does not hold",
+      "file": "internal/train/follow.go",
+      "old": "deskkit.HoldUntilGate(now.Body, repo, forge)",
+      "new": "deskkit.HoldUntilGate(pull.Body+now.Body[:0], repo, forge)"
+    },
+    {
+      "name": "the text of another head stays",
+      "file": "internal/train/follow.go",
+      "old": "if open.Title != c.Title || !strings.Contains(plain(open.Body), plain(c.Body)) {",
+      "new": "if false {"
+    },
+    {
+      "name": "somebody else's pull request is closed",
+      "file": "internal/train/follow.go",
+      "old": "if open != nil && (err == nil || errors.Is(err, repin.ErrDone)) {",
+      "new": "if open != nil && err == nil {"
+    },
+    {
+      "name": "what another branch says is told",
+      "file": "internal/train/follow.go",
+      "old": "\tif r.Main {",
+      "new": "\tif true {"
+    },
+    {
+      "name": "another branch hides that the train stands still",
+      "file": "internal/train/follow.go",
+      "old": "starts = slices.DeleteFunc(starts, other)",
+      "new": "_ = other"
+    },
+    {
+      "name": "a push that comes meanwhile leaves the draft unread",
+      "file": "internal/train/follow.go",
+      "old": "if now.HeadSHA != pull.HeadSHA {",
+      "new": "if false {"
+    },
+    {
+      "name": "the last look before the draft ends may fail",
+      "file": "internal/train/follow.go",
+      "old": "\tnow, err := forge.GetPullRequest(repo, pull.Number)\n\tif err != nil {\n\t\treturn \"\", err\n",
+      "new": "\tnow, err := forge.GetPullRequest(repo, pull.Number)\n\tif err != nil {\n\t\tnow = pull\n"
+    },
+    {
+      "name": "a text that could not be read is overwritten",
+      "file": "internal/train/follow.go",
+      "old": "\tnow, err := forge.GetPullRequest(repo, pull.Number)\n\tif err != nil {\n\t\treturn err\n",
+      "new": "\tnow, err := forge.GetPullRequest(repo, pull.Number)\n\tif err != nil {\n\t\tnow = &deskkit.PullRequest{}\n"
+    },
+    {
+      "name": "a commit that could not be read is of somebody else",
+      "file": "internal/train/follow.go",
+      "old": "\traw, err := repo.RawCommit(open.HeadSHA)\n\tif err != nil {",
+      "new": "\traw, err := repo.RawCommit(open.HeadSHA)\n\tif err != nil && false {"
+    },
+    {
+      "name": "a release that waits for its approval goes unnoticed",
+      "file": "internal/train/follow.go",
+      "old": "if r.Status == \"waiting\" && ",
+      "new": "if false && r.Status == \"waiting\" && "
+    },
+    {
+      "name": "a person is told again every hour",
+      "file": "internal/train/follow.go",
+      "old": "rel.Tag, hours(Patience), slug",
+      "new": "rel.Tag, hours(f.Now.Sub(rel.Time)), slug"
+    },
+    {
+      "name": "a review that comes or goes at the end is not seen",
+      "file": "internal/train/follow.go",
+      "old": "since.\n\tif ok, err := f.granted(repo, pull, made); !ok {",
+      "new": "since.\n\tif ok, err := f.granted(repo, pull, made); !ok && err != nil {"
+    },
+    {
+      "name": "the last look at the reviews may fail",
+      "file": "internal/train/follow.go",
+      "old": "since.\n\tif ok, err := f.granted(repo, pull, made); !ok {",
+      "new": "since.\n\tif ok, err := f.granted(repo, pull, made); !ok && err == nil {"
+    },
+    {
+      "name": "the last look at the reviews has a read after it",
+      "file": "internal/train/follow.go",
+      "old": "f.Reviewer, pull.HeadSHA, made)",
+      "new": "f.Reviewer, pull.HeadSHA, func() (time.Time, error) {\n\t\tif _, err := f.Access[repo].Forge.GetCommit(repo, pull.HeadSHA); err != nil {\n\t\t\treturn time.Time{}, err\n\t\t}\n\t\treturn made()\n\t})"
+    },
+    {
+      "name": "a reader of the orders that says nothing lets the release go",
+      "file": "cmd/desktrain/hold.go",
+      "old": "err == nil && strings.TrimSpace(out.String()) == \"free: \"+release",
+      "new": "err == nil && release != \"\""
+    }
+  ]
+}

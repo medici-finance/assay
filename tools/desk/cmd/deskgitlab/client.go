@@ -24,6 +24,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/medici-finance/assay/gitcore"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
@@ -34,10 +35,11 @@ const maxResponseBytes = 4 << 20
 // transportFailed is the status a request that got no HTTP answer reports.
 const transportFailed = "000"
 
-// newHTTPClient is the transport every request uses: the environment's proxy settings, and a
-// per-request deadline so a server that never answers cannot hang a provisioning run.
+// newHTTPClient is the transport every request uses: the environment's proxy settings, the
+// header a gateway in front of the forge asks for, and a per-request deadline so a server that
+// never answers cannot hang a provisioning run.
 var newHTTPClient = func() *http.Client {
-	return &http.Client{Timeout: 2 * time.Minute, Transport: &http.Transport{Proxy: http.ProxyFromEnvironment}}
+	return &http.Client{Timeout: 2 * time.Minute, Transport: gitcore.GatewayTransport(&http.Transport{Proxy: http.ProxyFromEnvironment})}
 }
 
 type apiClient struct {

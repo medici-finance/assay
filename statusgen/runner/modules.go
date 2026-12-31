@@ -26,7 +26,7 @@ import (
 // checksum database. A path at github.com may be too, unless its owner is one of ours.
 var publicModules = [...]string{"golang.org/x/", "google.golang.org/", "gopkg.in/", "go.uber.org/", "go.opentelemetry.io/",
 	"go.etcd.io/", "go.yaml.in/", "honnef.co/", "gotest.tools/", "sigs.k8s.io/", "k8s.io/", "cloud.google.com/", "modernc.org/", "rsc.io/",
-	"lukechampine.com/", "filippo.io/", "dario.cat/", "gitlab.com/gitlab-org/api/"}
+	"lukechampine.com/", "filippo.io/", "dario.cat/", "mvdan.cc/", "cel.dev/", "gomodules.xyz/", "gitlab.com/gitlab-org/api/"}
 
 var onGithub = regexp.MustCompile(`^github\.com/[A-Za-z0-9_.-]+/`)
 

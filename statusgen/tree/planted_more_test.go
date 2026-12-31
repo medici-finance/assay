@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -207,7 +208,7 @@ func TestWhatALandingElsewhereNames(t *testing.T) {
 	tr := &Tree{Repo: "o/n", Reg: Registers{Cell: "c", Self: "here", Aliases: map[string]Alias{"here": {Repo: "o/n"}, "far": {Repo: "o/far"}}}}
 	for value, want := range map[string]fact.ID{"c:here:a:01": "a/01", "here:a:01": "a/01", "else:here:a:01": "", "c:far:a:01": "", "a/01": "", "words": ""} {
 		g := &Git{Commits: []*Commit{{Subject: "x", Trailers: map[string][]string{"brief": {value}}}}}
-		got := tr.landing(g, Cite{"o/far", 3}).Briefs
+		got := tr.landing(g, Cite{"o/far", 3}, false).Briefs
 		if want == "" && len(got) != 0 || want != "" && !slices.Equal(got, []fact.ID{want}) {
 			t.Errorf("%s: %q", value, got)
 		}
@@ -364,11 +365,10 @@ func TestKindsOfFiles(t *testing.T) {
 	}
 	head := r.commit("x")
 	want := map[string]PathKind{".": Dir, "a": Dir, "a/run.sh": Exec, "a/page.md": File, "a/link": File}
-	c, err := openCommit(context.Background(), r.dir, head, nil)
+	c, err := openCommit(context.Background(), r.dir, head, nil) // no file of it is read
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.close()
 	r.write("next/.git/HEAD", "x")
 	r.write("next/inside.md", "x")
 	for name, src := range map[string]source{"disk": &disk{root: r.dir}, "commit": c} {
@@ -463,5 +463,145 @@ func TestFoldersThatLookLikePages(t *testing.T) {
 	tr := r.load(Options{})
 	if len(tr.Streams) != 1 || len(tr.Streams[0].Briefs) != 1 || len(gapPaths(tr)) != 0 {
 		t.Errorf("%+v %q", tr.Streams, gapPaths(tr))
+	}
+}
+
+// A reference to an issue elsewhere is followed only where readers of this board may know of that repository.
+func TestWhichIssueElsewhereIsAsked(t *testing.T) {
+	tr := &Tree{Repo: "o/n", Config: &Config{Repos: map[string]string{"o/n": "public", "o/far": "public", "o/hid": "public", "o/dark": "private"}},
+		Reg: Registers{Self: "me", Aliases: map[string]Alias{"me": {Repo: "o/n"}, "far": {Repo: "O/Far"}, "hid": {Repo: "o/hid", Unpublished: true}, "none": {Unpublished: true}, "dark": {Repo: "o/dark"}}}}
+	for ref, want := range map[string]string{
+		"far#3": "o/far 3", "O/Far#3": "o/far 3", "hid#3": " 0", "none#3": " 0", "dark#3": " 0", "o/dark#3": " 0", "o/new#3": " 0", "nobody#3": " 0",
+		"#3": " 0", "me#3": " 0", "o/n#3": " 0", "far:s/02": " 0", "far#0": " 0", "o/far/x#3": " 0",
+	} {
+		repo, n := tr.Elsewhere(ref)
+		if got := repo + " " + strconv.Itoa(n); got != want {
+			t.Errorf("%s: %q, want %q", ref, got, want)
+		}
+	}
+	tr.Here = true
+	if repo, _ := tr.Elsewhere("dark#3"); repo != "o/dark" {
+		t.Errorf("the answer stays here: %q", repo)
+	}
+	for _, ref := range []string{"hid#3", "none#3", "nobody#3", "o/far/x#3"} { // not published, and no name of a repository
+		if repo, n := tr.Elsewhere(ref); repo != "" || n != 0 {
+			t.Errorf("%s: %q %d", ref, repo, n)
+		}
+	}
+}
+
+// The register names a repository that it does not publish, and its board is not read for that name either.
+func TestTheBoardOfAnUnpublishedRepositoryIsNotRead(t *testing.T) {
+	r := newRepo(t)
+	r.dir = filepath.Join(r.dir, "here")
+	r.write("docs/streams/graph-repos.yaml", "schema: graph-repos-v1\ncell: c\nself: me\nrepos:\n  me: {repo: o/here}\n  hid: {repo: o/there, unpublished: true}\n")
+	r.git("init", "-q", "-b", "main")
+	r.stream("a", "| 01 | x | 1 | M | todo | | |")
+	r.write("docs/streams/a/brief-01.md", briefText("a/01", "gates:\n- {on: \"hid:s/02\", type: build-dep, reason: r}\n"))
+	r.commit("x")
+	repo{t, filepath.Join(filepath.Dir(r.dir), "there")}.stream("s", "| 02 | y | 1 | M | done | | |")
+	for _, here := range []bool{false, true} {
+		if a := r.load(Options{Here: here, Env: []string{ReposKey + "=o/here:public,o/there:public"}}).Reg.Aliases["hid"]; a.ByID != nil || a.Why != notShown {
+			t.Errorf("the answer stays here is %t: %+v", here, a)
+		}
+	}
+}
+
+func TestARegisterThatCannotBeRead(t *testing.T) {
+	r := newRepo(t)
+	r.stream("a", "| 01 | x | 1 | M | todo | | |")
+	gap := func(name string) (blocks, there bool) {
+		for _, g := range r.load(Options{}).Gaps {
+			if g.Path == "docs/streams/"+name && !strings.Contains(g.Why, "README.md") { // that is asked of every folder
+				return g.Blocks, true
+			}
+		}
+		return false, false
+	}
+	if _, there := gap("FINDINGS.md"); there {
+		t.Error("nobody has to have findings")
+	}
+	if blocks, there := gap("INTAKE.md"); blocks || !there {
+		t.Errorf("no intake: blocks %t, said %t", blocks, there)
+	}
+	for _, name := range []string{"FINDINGS.md", "INTAKE.md"} {
+		r.write("docs/streams/"+name+"/x", "a folder in its place\n")
+		if blocks, there := gap(name); !blocks || !there {
+			t.Errorf("%s is no page: blocks %t, said %t", name, blocks, there)
+		}
+	}
+}
+
+// What a merge next door changed may be gone from its clone, and then the board says so.
+func TestAMergeNextDoorThatCannotBeRead(t *testing.T) {
+	up := t.TempDir()
+	at := func(name string) repo {
+		r := repo{t, filepath.Join(up, name)}
+		r.write("x", name)
+		r.git("init", "-q", "-b", "main")
+		return r
+	}
+	here, far := at("here"), at("far")
+	far.commit("first (#1)")
+	far.write("src/a.go", "package a\n")
+	far.commit("work (#2)")
+	here.stream("a", "| 01 | [T a/01](brief-01.md) | 1 | M | todo | | |")
+	here.write("docs/streams/graph-repos.yaml", "schema: graph-repos-v1\nself: h\ncell: c\nrepos:\n  h: {repo: o/n}\n  f: {repo: o/far}\n")
+	here.write("docs/streams/a/brief-01.md", briefText("a/01", "delivery: [{in: f#2, covers: full}]\n"))
+	here.commit("the plan")
+	said := func() (there int, gap string) {
+		tr := here.load(Options{Repo: "o/n"})
+		for _, g := range tr.Gaps {
+			if g.Path == "" {
+				gap += g.Why
+			}
+		}
+		return len(tr.There), gap
+	}
+	if there, gap := said(); there != 1 || gap != "" {
+		t.Fatalf("%d there, %q", there, gap)
+	}
+	tree := far.git("rev-parse", "HEAD^{tree}")
+	if err := os.Remove(filepath.Join(far.dir, ".git", "objects", tree[:2], tree[2:])); err != nil {
+		t.Fatal(err)
+	}
+	if there, gap := said(); there != 0 || !strings.HasPrefix(gap, "#2 of ") {
+		t.Errorf("%d there, %q", there, gap)
+	}
+}
+
+// What of the board cannot be read holds every brief, other than an old stream whose table says too little.
+func TestWhichUnreadPageHoldsTheBoard(t *testing.T) {
+	for at, want := range map[string]struct {
+		gap    string
+		blocks bool
+	}{
+		"docs/streams/.history.jsonl/x": {"docs/streams/.history.jsonl", true},
+		"docs/streams/b/README.md@":     {"docs/streams/b/README.md", true},
+		"docs/streams/b/README.md":      {"docs/streams/b/README.md", true},
+		"docs/archive/b/README.md@":     {"docs/archive/b/README.md", true},
+		"docs/archive/b/README.md":      {"docs/archive/b/README.md", false},
+		"docs/archive":                  {"docs/archive", true},
+	} {
+		r := newRepo(t)
+		r.stream("a", "| 01 | x | 1 | M | todo | | |")
+		r.write("docs/streams/a/brief-01.md", briefText("a/01", ""))
+		if at, link := strings.CutSuffix(at, "@"); link { // it points at itself
+			r.write(filepath.Dir(at)+"/brief-01.md", briefText("b/01", ""))
+			if err := os.Symlink("README.md", filepath.Join(r.dir, at)); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			r.write(at, "---\nstatus: [\n---\n# no table\n")
+		}
+		blocks, there := false, false
+		for _, g := range r.load(Options{}).Gaps {
+			if g.Path == want.gap {
+				blocks, there = blocks || g.Blocks, true
+			}
+		}
+		if !there || blocks != want.blocks {
+			t.Errorf("%s: said %t, holds %t, want %t", at, there, blocks, want.blocks)
+		}
 	}
 }
