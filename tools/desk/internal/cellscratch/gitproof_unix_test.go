@@ -99,6 +99,7 @@ func TestScratchDeadDeskGit(t *testing.T) {
 			must(t, os.WriteFile(filepath.Join(d, ".git/info/exclude"), []byte("out\n"), 0600))
 			must(t, os.WriteFile(filepath.Join(d, "out"), []byte("built"), 0600))
 		}, ""},
+		{"ordinary file named HEAD", func(d string) { plantFiles(t, d, "HEAD") }, ""},
 		{"pushed commit", func(d string) {
 			forge.clone(d)
 			forge.git(d, "checkout", "-q", "-b", "done")
