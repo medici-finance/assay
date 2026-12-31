@@ -6,7 +6,8 @@
 - `deskwt prune` no longer diffs the whole mainline history and every unmerged
   branch on each sweep. It keeps each commit's patch-id in the user's cache
   directory, for a week at most and only while git's settings, the gitattributes and
-  .gitmodules stay the same, diffs only new commits, and deletes proven branches in one ref
+  .gitmodules stay the same (not at all while `attr.tree` or `GIT_ATTR_SOURCE` names a tree
+  to read attributes from), diffs only new commits, and deletes proven branches in one ref
   transaction. A branch is still deleted only on a proof made in that run.
 - `deskevidence` reads each board file the target branch changed once per run,
   not once before judging, once before writing, and again for every entry of a
@@ -18,9 +19,10 @@
   that lint finds no problem. Every lint with a record in it is still run, and an entry
   is refused only on two lints made for it.
 - `deskwt add` and `deskwt role-init` have git write a new worktree's files with up to
-  four workers, about half the time for a full-size checkout. `checkout.workers` in the
-  git config is respected, and a repository with a hook that `git worktree add` runs is
-  checked out as before.
+  four workers. A full-size checkout takes about half the time when one runs at a time
+  and the processors are idle. The gain is smaller on a busy machine, and four at once
+  gain nothing. `checkout.workers` in the git config is respected, and a repository with a
+  hook that `git worktree add` runs is checked out as before.
 - `deskwt add` writes a new worktree's commit identity as one file instead of six
   `git config` runs, and leaves the shared checkout's config alone once
   `extensions.worktreeConfig` is set there. That setting is now read from the
