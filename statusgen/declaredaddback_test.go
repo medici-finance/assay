@@ -227,6 +227,11 @@ func TestAdmittedRowScrubbedRefs(t *testing.T) {
 			t.Error(x.seen.Why)
 		}
 	}
+	// The name of a folder is no service input. Check 8 of statusgen/50 expects this line as it stands.
+	x.run(t, serviceRow("", `ls "$ASSAY_INPUT_A"`), fact.Held)
+	if x.seen.Why != "needs the variable ASSAY_INPUT_A, which it does not declare" {
+		t.Error(x.seen.Why)
+	}
 	for _, cmd := range []string{`test "${ASSAY_TEST_OTHER:-local}" = local`, `ASSAY_TEST_OTHER=local; test "$ASSAY_TEST_OTHER" = local`} {
 		x.run(t, serviceRow("", cmd), fact.Pass)
 	}

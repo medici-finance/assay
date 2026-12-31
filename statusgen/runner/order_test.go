@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -268,8 +269,8 @@ func TestPodInputOrigins(t *testing.T) {
 			res.Inputs = []string{key + v}
 		}
 		ok := v == "=inherited" || v == "=generated"
-		if why := o.impossible(Ordered{Check: c}, res); (why == "") != ok {
-			t.Errorf("origin %q: %s", v, why)
+		if why := o.impossible(Ordered{Check: c}, res); (why == "") != ok || !ok && !strings.Contains(why, "origins") {
+			t.Errorf("origin %q: %q", v, why)
 		}
 	}
 	res.Inputs = []string{key + "=inherited"}

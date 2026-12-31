@@ -52,8 +52,14 @@
     {
       "name": "do not hold a read of an undeclared service name",
       "file": "runner/runner.go",
-      "old": "if strings.HasPrefix(v, \"ASSAY_\") {",
+      "old": "if strings.HasPrefix(v, \"ASSAY_\") && !strings.HasPrefix(v, needs.FolderNames) {",
       "new": "if strings.HasPrefix(v,\"ASSAY_\"){continue}; if false {"
+    },
+    {
+      "name": "call a folder a service input",
+      "file": "runner/runner.go",
+      "old": "if strings.HasPrefix(v, \"ASSAY_\") && !strings.HasPrefix(v, needs.FolderNames) {",
+      "new": "if strings.HasPrefix(v, \"ASSAY_\") {"
     },
     {
       "name": "forget the inherited address",

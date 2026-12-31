@@ -647,7 +647,7 @@ func (s *session) surroundings(ctx context.Context, c fact.Check, at source, pla
 			continue
 		}
 		if !slices.Contains(allowed, v) {
-			if strings.HasPrefix(v, "ASSAY_") {
+			if strings.HasPrefix(v, "ASSAY_") && !strings.HasPrefix(v, needs.FolderNames) {
 				return refuse(held(BlockDefinition, "needs the variable "+v+", which the runner scrubs unless the check declares an allowed input; this is not permission to run it outside admission"))
 			}
 			return refuse(held(BlockDefinition, "needs the variable "+v+", which it does not declare"))

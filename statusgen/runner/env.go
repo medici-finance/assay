@@ -109,8 +109,8 @@ func origins(declared []string, fresh bool) (out []string) {
 	if fresh {
 		from = "generated"
 	}
-	for _, name := range declared {
-		out = append(out, name+"="+from)
+	for _, n := range declared {
+		out = append(out, n+"="+from)
 	}
 	return out
 }
@@ -168,6 +168,8 @@ func buildEnv(host []string, t Traits, fill *strings.Replacer, declared, granted
 			a := unknown(BlockEnvironment, name+" is set to more than one value, so the record cannot say where its value came from")
 			return nil, nil, &a
 		}
+	}
+	for _, name := range declared {
 		if !give(name, true) {
 			a := held(BlockEnvironment, "the check declares "+name+", but this run has no value for it: give it in the environment of the call")
 			return nil, nil, &a
