@@ -291,7 +291,10 @@ func openRecords(fg deskkit.Forge, fr deskkit.ForgeRepo) (func(*runLanding) int,
 // prepareEntry checks one entry as its own landing would be. The locks it takes stay with the
 // run of the tool, and what names it is its place in the repository once that is known.
 func prepareEntry(e batchEntry, repoSlug, owner, name string, ac *auditCtx) (l *runLanding, what string, err error) {
-	own := &auditCtx{verb: ac.verb, repo: repoSlug, options: ac.options, draftRoute: true, prepKeys: ac.prepKeys, lockWaited: ac.lockWaited}
+	if ac.reads == nil {
+		ac.reads = newBoardReads()
+	}
+	own := &auditCtx{verb: ac.verb, repo: repoSlug, options: ac.options, draftRoute: true, prepKeys: ac.prepKeys, lockWaited: ac.lockWaited, reads: ac.reads}
 	defer func() {
 		ac.prep, ac.prepKeys, ac.lockWaited = append(ac.prep, own.prep...), own.prepKeys, own.lockWaited
 	}()
