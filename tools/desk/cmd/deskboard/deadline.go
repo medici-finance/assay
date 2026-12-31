@@ -31,7 +31,8 @@ var lateReads sync.WaitGroup
 
 // readBy returns what read returns, or errPastDeadline once stop has passed; after that it
 // starts no read. A zero stop waits. The forge and statusgen seams take no context, so a read
-// that is left behind is not cancelled: it ends with the process, and its result is dropped.
+// that is left behind is not cancelled: its result is dropped, and it ends no later than this
+// process does (a statusgen child it started runs to its own end).
 func readBy[T any](stop time.Time, read func() (T, error)) (T, error) {
 	if stop.IsZero() {
 		return read()

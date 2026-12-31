@@ -153,13 +153,13 @@ func TestThroughput_HungStatusgen(t *testing.T) {
 // regression: #9253
 func TestThroughput_HungOrders(t *testing.T) {
 	throughputFixture(t)
-	gate := hangGate(t)
 	prev := standingOrders
+	t.Cleanup(func() { standingOrders = prev })
+	gate := hangGate(t) // after the restore, so the read it holds ends first
 	standingOrders = func(string) *orders.List {
 		<-gate
 		return &orders.List{}
 	}
-	t.Cleanup(func() { standingOrders = prev })
 
 	rep := cutThroughput(t, "--deadline", "2s")
 

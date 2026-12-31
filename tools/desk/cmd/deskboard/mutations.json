@@ -202,8 +202,8 @@
     {
       "name": "dt27 row 6 — let the verify depth resolve its own roots again (a second resolution, pin walk and version probe per throughput run)",
       "file": "cmd/deskboard/throughput.go",
-      "old": "\t} else if nv, err := awaitingQueue(hdr, \"awaiting\", rs, true); err != nil {\n",
-      "new": "\t} else if rs2, rerr2 := resolveRootsOnce(); rerr2 != nil {\n\t\tverifyStage.Blind = appendBlind(verifyStage.Blind, \"depth: \"+rerr2.Error())\n\t} else if nv, err := awaitingQueue(hdr, \"awaiting\", rs2, true); err != nil {\n"
+      "old": "\t} else if nv, err := readBy(stop, func() (*nextupReport, error) { return awaitingQueue(hdr, \"awaiting\", rs, true) }); err != nil {\n",
+      "new": "\t} else if rs2, rerr2 := resolveRootsOnce(); rerr2 != nil {\n\t\tverifyStage.Blind = appendBlind(verifyStage.Blind, \"depth: \"+rerr2.Error())\n\t} else if nv, err := readBy(stop, func() (*nextupReport, error) { return awaitingQueue(hdr, \"awaiting\", rs2, true) }); err != nil {\n"
     },
     {
       "name": "dt27 row 7 — count a blind stage as READ (stagesRead overstates coverage on every partial-failure path)",
@@ -234,6 +234,18 @@
       "file": "cmd/deskboard/board.go",
       "old": "rs = applyBodyEditReverification(rs, grantReviews, p.HeadRefOid,",
       "new": "rs = applyBodyEditReverification(rs, reviews, p.HeadRefOid,"
+    },
+    {
+      "name": "#9253 — let the verify read run without the deadline (a hung statusgen costs the whole table)",
+      "file": "cmd/deskboard/throughput.go",
+      "old": "readBy(stop, func() (*nextupReport, error) { return awaitingQueue(hdr, \"awaiting\", rs, true) })",
+      "new": "readBy(time.Time{}, func() (*nextupReport, error) { return awaitingQueue(hdr, \"awaiting\", rs, true) })"
+    },
+    {
+      "name": "#9253 — let the review sweep run without the deadline (one hung repository costs the whole table)",
+      "file": "cmd/deskboard/deadline.go",
+      "old": "rep, err := readBy(stop, func() (*Report, error) {",
+      "new": "rep, err := readBy(time.Time{}, func() (*Report, error) {"
     }
   ]
 }
