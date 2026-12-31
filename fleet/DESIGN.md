@@ -203,7 +203,8 @@ as "no":
 Anything else waits for a person, who sees why. A person who releases a job that was held for its files has looked at them: it goes on, and waits for
 a person once more before it lands. If it is built again and has the same files with the same content, for the same reason, it is not held a second
 time; the hold names what is new or different. That is only for fixtures and files that the brief does not name; anything that can act or loosen a
-check before the merge is asked about each time (`brief.OnceIsEnough`).
+check before the merge is asked about each time (`brief.OnceIsEnough`). If the list leaves out a file, the reason exceeds 2000 characters,
+or redaction changes the reason, the owner is asked again on the next build.
 
 When the reviewer's account is taken away, a job whose approval was not posted yet waits for a person. It stays with that person, and keeps the
 sentence about it, also when the account comes back.

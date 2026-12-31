@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 
@@ -174,7 +175,7 @@ func (c *Controller) Accept(ctx context.Context, attempt int64, raw []byte) erro
 			return err
 		}
 		var ask []heldFile
-		if hold = clean(hold); hold != "" {
+		if hold != "" {
 			if ask, err = notYetLetGo(ctx, tx, job, files); err != nil {
 				return err
 			}
@@ -184,7 +185,7 @@ func (c *Controller) Accept(ctx context.Context, attempt int64, raw []byte) erro
 			if _, err := tx.Exec(ctx, `UPDATE jobs SET gate='human' WHERE id=$1`, job); err != nil {
 				return err
 			}
-			if err := store.Log(ctx, tx, store.Event{Job: job, Attempt: attempt, Kind: "not-low-risk", Actor: "controller", Detail: risk}); err != nil {
+			if err := store.Log(ctx, tx, store.Event{Job: job, Attempt: attempt, Kind: "not-low-risk", Actor: "controller", Detail: clean(risk)}); err != nil {
 				return err
 			}
 		}
@@ -196,11 +197,16 @@ func (c *Controller) Accept(ctx context.Context, attempt int64, raw []byte) erro
 				}
 				risk = "still to look at, the rest is as you let it go on: " + strings.Join(names, ", ") + "; " + risk
 			}
-			if err := store.Move(ctx, tx, job, state, "held", "controller", clean(risk)); err != nil {
+			shown := clean(risk)
+			if err := store.Move(ctx, tx, job, state, "held", "controller", shown); err != nil {
 				return err
 			}
+			// A release only covers what the owner saw. Count the whole reason, including the list of new files.
+			if shown != risk || utf8.RuneCountInString(shown) > store.DetailLimit {
+				return nil
+			}
 			for _, f := range ask { // after the move: a release that comes next is about these
-				if f.once {
+				if f.once && clean(f.said) == f.said && utf8.RuneCountInString(f.said) <= store.DetailLimit {
 					if err := store.Log(ctx, tx, store.Event{Job: job, Attempt: attempt, Kind: "held-file", Actor: "controller", Detail: f.said}); err != nil {
 						return err
 					}
