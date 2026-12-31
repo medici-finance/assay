@@ -491,7 +491,7 @@ _Highest score first: priority + idle days × 10 + value + 500 per brief waiting
 | statusgen | 24 [exec:strong] | verified | 1800 | 1 | 46d | CI auto-flip | none; stuck after one main run → file | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
 | desktools-v2 | 19 [exec:strong] | verified | 1500 | 1 | 26h | CI auto-flip | none; stuck after one main run → file | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
 | desktools-v2 | 21 [exec:strong] | verified | 1500 | 1 | 26h | CI auto-flip | none; stuck after one main run → file | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
-| desktools-v2 | 22 [exec:strong] | verified | 1500 | 1 | 17h | CI auto-flip | none; stuck after one main run → file | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
+| desktools-v2 | 22 [exec:strong] | verified | 1500 | 1 | 18h | CI auto-flip | none; stuck after one main run → file | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
 | desktools-v2 | 44 [exec:strong] | verified | 1500 | 1 | 25h | CI auto-flip | none; stuck after one main run → file | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
 | desktools-v2 | 47 [exec:strong] | verified | 1500 | 1 | 25h | CI auto-flip | none; stuck after one main run → file | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
 | desktools-v2 | 48 [exec:strong] | verified | 1500 | 1 | 25h | CI auto-flip | none; stuck after one main run → file | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
@@ -503,7 +503,7 @@ _Highest score first: priority + idle days × 10 + value + 500 per brief waiting
 | quality | 19 [exec:strong] | verified | 1300 | 0 | 46d | CI auto-flip | none; stuck after one main run → file | 2026-11-02 assay-verifier-app[bot] @ 2c6c21336 | — |
 | statusgen | 21 [exec:strong] | verified | 1300 | 0 | 46d | CI auto-flip | none; stuck after one main run → file | 2026-11-11 assay-verifier-app[bot] @ b856f281f | — |
 | agent-execution | 06 [exec:strong] | verified | 1010 | 0 | 27h | CI auto-flip | none; stuck after one main run → file | 2026-12-30 assay-verifier-app[bot] @ 3c4dc3597 | — |
-| agent-execution | 07 [exec:strong] | verified | 1010 | 0 | 26h | CI auto-flip | none; stuck after one main run → file | 2026-12-30 assay-verifier-app[bot] @ 3c4dc3597 | — |
+| agent-execution | 07 [exec:strong] | verified | 1010 | 0 | 27h | CI auto-flip | none; stuck after one main run → file | 2026-12-30 assay-verifier-app[bot] @ 3c4dc3597 | — |
 | desk-tools | 56 [exec:strong] | verified | 1010 | 0 | 26h | CI auto-flip | none; stuck after one main run → file | 2026-12-30 assay-verifier-app[bot] @ 3c4dc3597 | — |
 | harness-portability | 15 [exec:strong] | verified | 1000 | 0 | 23h | CI auto-flip | none; stuck after one main run → file | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
 
@@ -542,7 +542,7 @@ _Highest score first: priority + idle days × 10 + value + 500 per brief waiting
 | desktools-v2 | 10 [exec:strong] | implemented | 1800 | 1 | 46d | verify-desk | run checks 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13 again with a witness before sign-off | 2026-12-30 assay-verifier-app[bot] @ b23b0deda | — |
 | forge-gitlab | 11 [exec:strong] | implemented | 1800 | 1 | 46d | verify-desk | do what medici-finance/assay#1794 asks; where only a person may, say so there and label it needs-decision; then run checks 1, 2, 3, 7, 8, 9 again | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
 | desk-containers | 30 [exec:strong] | implemented | 1300 | 0 | 46d | verify-desk | dispatch one judge | 2026-12-20 assay-verifier-app[bot] @ 1b51cc91c | — |
-| desk-containers | 34 [exec:strong] | implemented | 1300 | 0 | 45d | verify-desk | do what medici-finance/assay#6301 asks; where only a person may, say so there and label it needs-decision; then run checks 1, 2, 3, 4, 5, 6, 7, 8, 9 again | 2026-11-15 assay-verifier-app[bot] @ 77ecaf5f4 | — |
+| desk-containers | 34 [exec:strong] | implemented | 1300 | 0 | 46d | verify-desk | do what medici-finance/assay#6301 asks; where only a person may, say so there and label it needs-decision; then run checks 1, 2, 3, 4, 5, 6, 7, 8, 9 again | 2026-11-15 assay-verifier-app[bot] @ 77ecaf5f4 | — |
 | desk-supervision | 20 [exec:strong] | implemented | 1300 | 0 | 46d | verify-desk | do what medici-finance/assay#3765 asks; where only a person may, say so there and label it needs-decision; then run checks 4 again | 2026-12-30 assay-verifier-app[bot] @ b23b0deda | — |
 | desk-tools | 01 [exec:strong] | implemented | 1300 | 0 | 46d | verify-desk | run checks 0, 3, 3a, 4, 9: no run has answered them as they are written now | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
 | desk-tools | 18 [exec:strong] | implemented | 1300 | 0 | 46d | verify-desk | run checks 5, 7, 8 again with a witness before sign-off | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
