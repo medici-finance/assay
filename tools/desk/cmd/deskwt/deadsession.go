@@ -68,6 +68,7 @@ type reapVerdict struct {
 	reason  string
 	branch  string // local branch deleted with the tree; "" when none was
 	role    string // the desk loop whose role-init leaf the path carries; "" when none
+	loose   string // set when only the tree's own files hold it: a live sweep prints this reason
 }
 
 // owner renders the session field for the plan, naming the unowned case explicitly rather
@@ -156,7 +157,8 @@ func judgeReap(sc *sweepCtx, rt, lockReason string, isLocked bool, mt time.Time,
 		return v
 	}
 	if dirty != "" {
-		v.reason += "; dirty (uncommitted or untracked files present)"
+		v.loose = "dirty (uncommitted or untracked files present): " + porcelainNames(dirty)
+		v.reason += "; " + v.loose
 		return v
 	}
 
@@ -169,6 +171,14 @@ func judgeReap(sc *sweepCtx, rt, lockReason string, isLocked bool, mt time.Time,
 	}
 	if !pushed {
 		v.reason += "; " + why
+		return v
+	}
+
+	// Git-ignored files are in no commit and no status above; this is the check every other
+	// removing arm runs (loosefiles.go).
+	if hold := looseHold(rt); hold != "" {
+		v.loose = hold
+		v.reason += "; " + hold
 		return v
 	}
 

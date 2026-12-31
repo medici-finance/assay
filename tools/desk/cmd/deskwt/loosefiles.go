@@ -1,0 +1,374 @@
+package main
+
+// loosefiles.go: the one check every arm runs before it deletes a worktree nobody named a
+// loss for (plain prune, the dead-session reap, `remove`, `role-clean`).
+//
+// THE DEFECT. The merged arm of prune, `remove` and `role-clean` asked only whether TRACKED
+// files were clean, and the reap arm did not ask about ignored files. A note never added to
+// git, or a git-ignored `.env`, was deleted with the tree, and a dry run did not mention it.
+//
+// THE RULE.
+//
+//   - An untracked file, an uncommitted change or an untracked nested repository holds the tree.
+//   - A git-ignored file holds it too, unless EVERY ignored entry is on the closed list below:
+//     things a build or a package manager writes again from what is committed.
+//   - What git status cannot show holds it: an index entry marked skip-worktree whose file is
+//     on disk, and a submodule directory with anything in it. (An edit marked
+//     assume-unchanged is caught by the tracked-clean gate, which ignores that mark.)
+//   - An inventory that fails, warns, or is cut short holds it (could-not-check).
+//
+// THE CLOSED LIST. It is short on purpose: a missing entry keeps a tree, a wrong one deletes
+// somebody's file. Generic names (`build`, `dist`, `bin`, `target`, `out`, `.cache`, `.venv`)
+// are not on it as names, because a person can keep hand-made things in such a directory.
+//
+//   - node_modules/, at any depth: Node's package managers own the name. A file directly
+//     inside it that is not a package manager's own state file (node_modules/.env) holds. A
+//     file inside a package is taken as that package's.
+//   - __pycache__/, at any depth, holding only compiled *.pyc files.
+//   - rebuildableBinDirs: this repository's build output directories, by exact path, holding
+//     only files named like a command.
+//   - rebuildableBinaries: the binaries `go build` leaves in this repository, by exact path.
+//
+// A listed directory that is a symlink, or that contains a Git repository, holds.
+//
+// Tool-owned files need no entry: deskwt and deskdispatch keep a home's receipts, admission
+// records, run key and identity in the worktree's admin directory under .git/worktrees, and
+// refuse to place outcome records inside a home. The per-run verifier parent is not a
+// worktree and is judged by its own marker (verifyparent.go).
+//
+// THE REMAINING RACE. The check runs when the tree is judged and again just before the
+// delete. A file created after that second read, while the recursive delete runs, is lost.
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"unicode"
+
+	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
+)
+
+// rebuildableBinDirs are directories the Makefile's build targets fill with one binary per
+// command (desk-build, deskd-build).
+var rebuildableBinDirs = map[string]bool{
+	"tools/desk/dist": true,
+	"deskd/dist":      true,
+}
+
+// rebuildableBinaries are the executables a bare `go build` writes beside a main package of
+// this repository. Each is ignored by an anchored rule in the repository's .gitignore files.
+var rebuildableBinaries = map[string]bool{
+	"statusgen/statusgen":                   true,
+	"qualgen/qualgen":                       true,
+	"tools/statusgen":                       true,
+	"tools/freshness/freshness":             true,
+	"tools/pairedversions/pairedversions":   true,
+	"tools/claimguard/claimguard":           true,
+	"tools/desk/cellctl":                    true,
+	"tools/harnessgen/harnessgen":           true,
+	"tools/harnesslint/harnesslint":         true,
+	"tools/intake-eval/intake-eval":         true,
+	"tools/metrics-harvest/metrics-harvest": true,
+	"tools/skillslint/skillslint":           true,
+	"tools/winparity/winparity":             true,
+}
+
+// nodeStateFiles are the files npm, yarn and pnpm themselves keep directly in node_modules.
+var nodeStateFiles = map[string]bool{
+	".package-lock.json": true,
+	".yarn-integrity":    true,
+	".yarn-state.yml":    true,
+	".modules.yaml":      true,
+}
+
+// pycName matches a compiled module, and the temporary name an interrupted write leaves.
+var pycName = regexp.MustCompile(`\.pyc(\.[0-9]+)?$`)
+
+// commandName matches a built command: no extension, or Windows' .exe.
+var commandName = regexp.MustCompile(`^[A-Za-z0-9_-]+(\.exe)?$`)
+
+// looseNamesShown bounds the paths one reason names.
+const looseNamesShown = 5
+
+// looseFiles is what removing a worktree would lose, as slash-separated paths relative to it.
+type looseFiles struct{ changed, ignored, hidden, submodules []string }
+
+// reason renders the hold, or "" when there is nothing to lose. It names paths, never content.
+func (l looseFiles) reason() string {
+	var parts []string
+	add := func(what string, paths []string) {
+		if len(paths) > 0 {
+			parts = append(parts, what+": "+nameSome(paths))
+		}
+	}
+	add("holds uncommitted or untracked files", l.changed)
+	add("holds git-ignored payload that is not known build output", l.ignored)
+	add("holds files hidden from git status (skip-worktree)", l.hidden)
+	add("holds submodule directories with files of their own", l.submodules)
+	return strings.Join(parts, "; ")
+}
+
+func nameSome(paths []string) string {
+	shown := paths[:min(len(paths), looseNamesShown)]
+	out := make([]string, len(shown))
+	for i, p := range shown {
+		if strings.ContainsFunc(p, func(r rune) bool { return !unicode.IsPrint(r) }) {
+			p = strconv.Quote(p) // a newline or escape in a name must not reach the terminal
+		}
+		out[i] = p
+	}
+	s := strings.Join(out, ", ")
+	if more := len(paths) - len(shown); more > 0 {
+		s += fmt.Sprintf(" and %d more", more)
+	}
+	return s
+}
+
+// looseFilesIn takes the inventory of rt. It is a package-level var so a test can count the
+// reads, fail one, or change the tree between the judgement and the delete.
+var looseFilesIn = readLooseFiles
+
+// looseHold is looseFilesIn as a hold reason: "" lets the removal go on, and an inventory
+// that could not be taken is a hold.
+func looseHold(rt string) string {
+	loose, err := looseFilesIn(rt)
+	if err != nil {
+		return "could-not-check: untracked and ignored files: " + errText(err)
+	}
+	return loose.reason()
+}
+
+// refuseLooseFiles is looseHold for a verb a person ran: a refusal that says what to do.
+func refuseLooseFiles(rt string) error {
+	loose, err := looseFilesIn(rt)
+	if err != nil {
+		return deskkit.Unverifiable("cannot check "+rt+" for untracked and ignored files before removing it", err)
+	}
+	if why := loose.reason(); why != "" {
+		return deskkit.Refused("refused: " + rt + " " + why + ". Removing it would delete them. " +
+			"Commit what should be kept or copy it outside the worktree, delete the named paths, then run this again")
+	}
+	return nil
+}
+
+func readLooseFiles(rt string) (looseFiles, error) {
+	var l looseFiles
+	// Command-line settings outrank every config file, so status.showUntrackedFiles, an
+	// untracked cache or an fsmonitor program cannot hide a file.
+	status, err := looseGit(rt, "status", "--porcelain=v1", "-z", "--no-renames",
+		"--untracked-files=all", "--ignored=matching", "--ignore-submodules=none")
+	if err != nil {
+		return l, err
+	}
+	roots := map[string]bool{}
+	for _, entry := range status {
+		if len(entry) < 4 || entry[2] != ' ' {
+			return l, errors.New("git status printed an entry this check cannot read")
+		}
+		rel := entry[3:]
+		if !strings.HasPrefix(entry, "!!") {
+			l.changed = append(l.changed, rel)
+			continue
+		}
+		root := rebuildableRoot(strings.TrimSuffix(rel, "/"))
+		if root == "" {
+			if empty, err := holdsNoFile(filepath.Join(rt, filepath.FromSlash(rel))); err != nil {
+				return l, err
+			} else if !empty {
+				l.ignored = append(l.ignored, rel)
+			}
+			continue
+		}
+		if roots[root] {
+			continue
+		}
+		roots[root] = true
+		kept, err := notRebuildable(rt, root)
+		if err != nil {
+			return l, err
+		}
+		l.ignored = append(l.ignored, kept...)
+	}
+
+	index, err := looseGit(rt, "ls-files", "-v", "--stage", "-z")
+	if err != nil {
+		return l, err
+	}
+	for _, entry := range index {
+		meta, rel, ok := strings.Cut(entry, "\t")
+		if !ok || meta == "" {
+			return l, errors.New("git ls-files printed an entry this check cannot read")
+		}
+		onDisk := filepath.Join(rt, filepath.FromSlash(rel))
+		switch tag := meta[0]; {
+		case strings.HasPrefix(meta[1:], " 160000 "):
+			// The parent repository's status shows neither a submodule's ignored files nor
+			// anything in one that is not initialised.
+			if empty, err := holdsNoFile(onDisk); err != nil {
+				return l, err
+			} else if !empty {
+				l.submodules = append(l.submodules, rel)
+			}
+		case tag == 'S' || tag == 's': // lower case: assume-unchanged as well
+			if _, err := os.Lstat(onDisk); err == nil {
+				l.hidden = append(l.hidden, rel)
+			} else if !errors.Is(err, fs.ErrNotExist) {
+				return l, err
+			}
+		}
+	}
+	return l, nil
+}
+
+// looseGit runs one NUL-terminated git listing bound to rt itself: never an inherited GIT_*
+// target, never core.worktree, and never the repository above a tree whose .git is gone.
+// It takes no optional lock, because a refreshed index would read as activity to the next
+// sweep. Git reports a directory it cannot open as a warning with exit 0, so any warning
+// fails the read, as does output that does not end in NUL.
+func looseGit(rt string, args ...string) ([]string, error) {
+	cmd := execCommand("git", append([]string{"--no-optional-locks", "--git-dir=" + filepath.Join(rt, ".git"),
+		"--work-tree=" + rt, "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false"}, args...)...)
+	cmd.Dir = rt
+	cmd.Env = append(scrubbedGitEnv(), "LC_ALL=C")
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	err := cmd.Run()
+	said, _, _ := strings.Cut(strings.TrimSpace(stderr.String()), "\n")
+	if err != nil {
+		return nil, fmt.Errorf("git %s: %w: %s", args[0], err, said)
+	}
+	if said != "" {
+		return nil, fmt.Errorf("git %s could not read everything: %s", args[0], said)
+	}
+	out := stdout.String()
+	if out == "" {
+		return nil, nil
+	}
+	if !strings.HasSuffix(out, "\x00") {
+		return nil, fmt.Errorf("git %s output is cut short", args[0])
+	}
+	return strings.Split(strings.TrimSuffix(out, "\x00"), "\x00"), nil
+}
+
+// rebuildableRoot returns the closed-list entry rel is or lies in, or "" when it is in none.
+func rebuildableRoot(rel string) string {
+	if rebuildableBinaries[strings.TrimSuffix(rel, ".exe")] {
+		return rel
+	}
+	for i := 0; i <= len(rel); i++ {
+		if i < len(rel) && rel[i] != '/' {
+			continue
+		}
+		prefix := rel[:i]
+		if name := path.Base(prefix); name == "node_modules" || name == "__pycache__" || rebuildableBinDirs[prefix] {
+			return prefix
+		}
+	}
+	return ""
+}
+
+// notRebuildable lists what at root, a closed-list path, is not what the list says it holds.
+func notRebuildable(rt, root string) ([]string, error) {
+	top := filepath.Join(rt, filepath.FromSlash(root))
+	fi, err := os.Lstat(top)
+	if err != nil {
+		return nil, err
+	}
+	if rebuildableBinaries[strings.TrimSuffix(root, ".exe")] {
+		if fi.Mode().IsRegular() {
+			return nil, nil
+		}
+		return []string{root}, nil
+	}
+	if !fi.IsDir() {
+		return []string{root}, nil // a file or a symlink standing in for the directory
+	}
+	var kept []string
+	err = filepath.WalkDir(top, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if p == top {
+			return nil
+		}
+		rel, err := filepath.Rel(rt, p)
+		if err != nil {
+			return err
+		}
+		rel = filepath.ToSlash(rel)
+		name, direct := d.Name(), filepath.Dir(p) == top
+		ok := true
+		switch path.Base(root) {
+		case "node_modules":
+			ok = !direct || !d.Type().IsRegular() || nodeStateFiles[name]
+		case "__pycache__":
+			ok = d.Type().IsRegular() && pycName.MatchString(name)
+		default:
+			ok = d.Type().IsRegular() && commandName.MatchString(name)
+		}
+		if strings.EqualFold(name, ".git") || (d.IsDir() && isBareRepository(p)) {
+			ok = false
+		}
+		if ok {
+			return nil
+		}
+		kept = append(kept, rel)
+		if d.IsDir() {
+			return fs.SkipDir
+		}
+		return nil
+	})
+	return kept, err
+}
+
+// isBareRepository reports the three entries git itself requires of a repository directory.
+func isBareRepository(dir string) bool {
+	for _, name := range []string{"HEAD", "objects", "refs"} {
+		if _, err := os.Lstat(filepath.Join(dir, name)); err != nil {
+			return false
+		}
+	}
+	return true
+}
+
+// holdsNoFile reports whether p is absent or a directory with nothing but directories under
+// it. Git lists an empty ignored directory, and deleting one loses nothing.
+func holdsNoFile(p string) (bool, error) {
+	fi, err := os.Lstat(p)
+	if errors.Is(err, fs.ErrNotExist) {
+		return true, nil
+	}
+	if err != nil || !fi.IsDir() {
+		return false, err
+	}
+	empty := true
+	err = filepath.WalkDir(p, func(_ string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !d.IsDir() {
+			empty = false
+			return fs.SkipAll
+		}
+		return nil
+	})
+	return empty && err == nil, err
+}
+
+// porcelainNames is nameSome over the paths of a porcelain status listing.
+func porcelainNames(rows string) string {
+	var paths []string
+	for row := range strings.SplitSeq(rows, "\n") {
+		if len(row) > 3 {
+			paths = append(paths, row[3:])
+		}
+	}
+	return nameSome(paths)
+}

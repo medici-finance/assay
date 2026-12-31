@@ -3283,9 +3283,10 @@ inventory and lists every observable change.
   refusal, which says which clause failed.
 
 - **`remove`** refuses a dirty TRACKED tree, unpushed commits, a no-upstream branch, an
-  unregistered path, or anything resolving outside the prefixes; untracked build artifacts
-  (`node_modules`, `target/dist`, …) do NOT block. It shares its tracked-clean check and its
-  delete+prune+verify step with `prune` (one implementation, no drift).
+  unregistered path, or anything resolving outside the prefixes. It also refuses a tree that
+  holds a **loose file** (see [Loose files](#loose-files-hold-a-worktree) below) and names it;
+  there is no flag that skips this. It shares its tracked-clean check, its loose-file check and
+  its delete+prune+verify step with `prune` (one implementation, no drift).
   A dispatched home (one recording `assay.runKey`) is judged by its dispatch claim, read in
   the repository the home records as `assay.claimRepo`: this checkout's origin, or, for a
   cross-repository verifier's home, its tracking repository at the address origin's URL gives
@@ -3339,19 +3340,17 @@ inventory and lists every observable change.
   3. **Step A2 (opt-in, `--reclaim-stale-locks`):** the lock lifecycle — see below.
   4. **Step B (safe gate):** walk the registered worktrees under the sanctioned prefixes and
      remove — via the exact same safe primitive as `remove` — ONLY those it can prove safe:
-     **not** the shared checkout, **not** the current worktree, **tracked-clean**, AND
+     **not** the shared checkout, **not** the current worktree, **tracked-clean**, holding
+     **no loose file** (see [Loose files](#loose-files-hold-a-worktree)), AND
      **fully merged into `origin/main`** (`git merge-base --is-ancestor HEAD origin/main`; a
      detached HEAD that is an ancestor also qualifies). The merge check is the
      **active-worker guard** — an UNMERGED branch (an open PR still in flight) is never an
      ancestor of `origin/main`, so it is LEFT untouched. A worktree whose HEAD **is** the
      `origin/main` tip (zero landed commits — the fresh-worktree case, and the shape a
-     reclaim-by-detach leaves behind) must additionally pass three at-tip gates: **old
+     reclaim-by-detach leaves behind) must additionally be **old
      enough** to be no session's just-created workspace (the fresh-worktree safety window —
      `deskwt add` never locks what it creates, so a new pristine tree is otherwise
-     indistinguishable from residue), **nothing uncommitted or untracked** (the
-     untracked-INCLUSIVE status), and **no git-ignored payload** (ignored files exist in no
-     commit). An at-tip tree passing all three drains; any other is LEFT with the reason
-     named. Dirty / unpushed / unmerged / the
+     indistinguishable from residue). Dirty / unpushed / unmerged / the
      current worktree / out-of-prefix are all LEFT and reported as skipped with a reason.
      Every unlocked candidate must ALSO pass the **activity gate**: a tree whose newest
      activity evidence is younger than `--min-idle` (default `1h`) is HELD with its age
@@ -3577,9 +3576,9 @@ independent gates, both of which must hold:
   A **live** session's lock holds its worktree unconditionally, past any TTL. A worktree with
   no lock at all is **unowned** — the lock is what a live session takes — and continues to the
   safety gate, which is then the only thing between it and removal.
-- **Safety.** The tree must be clean with **untracked files counted** — stricter than Step B's
-  tracked-only gate on purpose, because an untracked file is reachable from no commit and this
-  directory is its only copy — *and* HEAD must already be reachable from its own upstream, or
+- **Safety.** The tree must be clean and hold **no loose file** (see
+  [Loose files](#loose-files-hold-a-worktree)), because this directory is its only copy —
+  *and* HEAD must already be reachable from its own upstream, or
   (no upstream) from `refs/remotes/origin/main`. Detached review heads instead require
   a named session lock judged inactive and reachability from a remote-tracking ref,
   so a squash merge does not strand them while
@@ -3599,11 +3598,41 @@ its upstream, with the non-force `git branch -d` — whose own merged-into-upstr
 second, independent layer over the ancestry check the sweep already made. Without that, the
 next `deskwt add --branch` collides on the leftover ref instead of on the worktree.
 
-Anything that fails a gate is **listed with the reason that failed it** (dirty / unpushed /
+Anything that fails a gate is **listed with the reason that failed it** (dirty / loose files / unpushed /
 no-upstream-and-not-on-main / could-not-check) and left alone — never silently skipped. Pair
 it with `--dry-run` first: that prints the whole plan — path, session (or `unowned`),
 `REAP`/`KEEP`, reason — for every registered worktree, including the ones the identity
 refusals put out of reach, and changes nothing at all.
+
+### Loose files hold a worktree
+
+A file that is in no commit exists only in its worktree. Every arm that deletes a worktree
+(plain `prune`, `--reap-dead-sessions`, `remove`, `role-clean`) runs one check for such files
+after the cheaper gates, and again just before the delete:
+
+- **Any untracked file**, uncommitted change or untracked nested repository keeps the tree.
+- **Any git-ignored file** keeps it too, whichever ignore file names it, unless every ignored
+  entry is on this closed list:
+
+  | Entry | Where | What it may hold |
+  |---|---|---|
+  | `node_modules/` | any depth | anything a package manager put there. A file directly inside it that is not the package manager's own state file (`node_modules/.env`) keeps the tree; a file inside a package counts as that package's |
+  | `__pycache__/` | any depth | compiled `*.pyc` files only |
+  | `tools/desk/dist/`, `deskd/dist/` | those exact paths | files named like a command (`deskwt`, `deskwt.exe`) |
+  | the binary `go build` leaves beside each tool of this repository (`statusgen/statusgen`, `tools/skillslint/skillslint`, …) | the exact paths in `cmd/deskwt/loosefiles.go` | the file itself |
+
+  `build`, `dist`, `bin`, `target`, `.venv` and the like are **not** on the list as names: a
+  person may keep hand-made files there. A listed directory keeps the tree when it is a symlink
+  or contains a Git repository. An empty ignored directory loses nothing and does not count.
+- **What git status hides** keeps it: a submodule directory with anything in it, and a
+  skip-worktree entry whose file is on disk.
+- **An inventory that fails, warns or is cut short** keeps it, as `could-not-check`.
+  `status.showUntrackedFiles`, `core.fsmonitor` and `core.untrackedCache` cannot hide a file.
+
+The reason names up to five paths of each kind and a count, never content, and is the same in a
+live sweep and under `--dry-run`. To let a worktree go, commit or copy out what should be kept
+and delete the named paths; no flag skips the check. A file created while the final delete is
+already running is still lost.
 
 ### Offline repository indexes — `deskwt maintain`
 

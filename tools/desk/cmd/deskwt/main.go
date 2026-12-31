@@ -9,7 +9,8 @@
 //   - add/remove act only under the RESOLVED (EvalSymlinks) temporary-root worktree prefix
 //     and `<repo-root>/.claude/worktrees/`; a path that resolves elsewhere is refused;
 //   - the shared checkout is refused by IDENTITY (git-common-dir's parent), not prefix;
-//   - remove refuses a dirty TRACKED tree, unpushed commits, or a branch with no upstream,
+//   - remove refuses a dirty TRACKED tree, an untracked file, a git-ignored file that nothing
+//     rebuilds (loosefiles.go), unpushed commits, or a branch with no upstream,
 //     and there is NO --force / override verb anywhere;
 //   - add never clobbers an existing target and refuses an unresolvable --base.
 //

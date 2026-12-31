@@ -272,7 +272,7 @@ var worktreePathsFn = func(g *pathGuard, dir string) (map[string]bool, error) {
 // removeWorktreeDir deletes a proven-safe worktree directory and drops its now-dangling
 // admin entry, then positively verifies it is gone. The delete is a plain recursive
 // remove — there is NO --force and no code path that overrides a failed guard. Callers MUST
-// have already passed the path/identity + tracked-clean + pushed/merged gates; this helper
+// have already passed the path/identity + tracked-clean + loose-file + pushed/merged gates; this helper
 // performs the destructive step only, and is the SINGLE implementation shared by `remove`
 // and `prune`.
 func removeWorktreeDir(guard *pathGuard, dir, rt string) error {
@@ -769,7 +769,7 @@ func runAdd(o addOpts) (err error) {
 }
 
 // runRemove implements `deskwt remove <path>`: refuse unless the RESOLVED path is a
-// sanctioned, registered worktree that is clean (tracked), fully pushed, and NOT the
+// sanctioned, registered worktree that is clean, holds no loose file, is fully pushed, and is NOT the
 // shared checkout; then `git worktree remove` + prune. There is no --force flag.
 func runRemove(o removeOpts) (err error) {
 	ac := &auditCtx{verb: "remove"}
@@ -857,9 +857,8 @@ func runRemove(o removeOpts) (err error) {
 		fmt.Println("removed " + path)
 		return nil
 	}
-	// Dirty TRACKED tree blocks removal (the uncommitted-work guard).
-	// Untracked build artifacts (node_modules, build/, dist/) do NOT block — a
-	// refusal that fired on every real worktree would kill the verb.
+	// Dirty TRACKED tree blocks removal (the uncommitted-work guard). Untracked and ignored
+	// files are asked about below, once the cheaper gates have passed.
 	dirtyOut, derr := dirtyTracked(rt)
 	if derr != nil {
 		return derr
@@ -917,12 +916,11 @@ func runRemove(o removeOpts) (err error) {
 		}
 	}
 
-	// Local-only verb: NO AllowWrite and NO --force anywhere. git's own `worktree remove` refuses whenever untracked files are
-	// present — and EVERY real worktree carries build artifacts (node_modules, build/,
-	// dist/) — so relying on it would force a --force, which the weakest-verb rule forbids.
-	// Instead the tool's OWN precise guards above are the safety gate: the path is proven
-	// to be a sanctioned, registered worktree that is tracked-clean and fully pushed, so
-	// the only thing lost is untracked artifacts. removeWorktreeDir does the plain recursive
+	// Local-only verb: NO AllowWrite and NO --force anywhere. git's own `worktree remove` is
+	// not the gate: it deletes ignored files without a word. The tool's OWN guards are: the
+	// path is proven to be a sanctioned, registered worktree that is tracked-clean and fully
+	// pushed, and refuseLooseFiles below proves it holds no untracked file and no ignored
+	// file but rebuildable output. removeWorktreeDir does the plain recursive
 	// remove + prune + positive-gone verification — the SAME primitive `prune` uses;
 	// there is no code path that overrides a failed guard.
 
@@ -933,12 +931,11 @@ func runRemove(o removeOpts) (err error) {
 	// before the delete. Every other lock on the target is refused with the tree untouched — including one
 	// whose roster beacon looks old: a beacon is stamped only when its session mutates the
 	// roster, so a long-quiet beacon is no evidence the owner is gone, and this tree still
-	// holds content (untracked files the gates above do not count) with no open-handle probe
-	// behind it. A dead session's tree goes through `deskwt prune --reap-dead-sessions`, which
-	// holds on untracked files. Because the session id is self-asserted and inherited, the
+	// has no open-handle probe behind it. A dead session's tree goes through `deskwt prune --reap-dead-sessions`, which
+	// holds on the same loose files. Because the session id is self-asserted and inherited, the
 	// own-lock arm also refuses a tree whose `git status` lists anything. The lock check covers the
-	// TARGET's lock only: what git ignores (including a worktree nested under an ignored path,
-	// whose own lock, if it has one, is not judged) is deleted with the tree.
+	// TARGET's lock only; a worktree nested inside it, under an ignored path or not, is a loose
+	// file to the check below and refuses the removal.
 	locked, lerr := guard.lockedWorktrees(dir)
 	if lerr != nil {
 		return lerr
@@ -985,6 +982,10 @@ func runRemove(o removeOpts) (err error) {
 		}
 		lockNote = "; lock retired: " + why
 	}
+	// Untracked files, and ignored files nothing rebuilds, exist only here (loosefiles.go).
+	if err := refuseLooseFiles(rt); err != nil {
+		return err
+	}
 	if claim.releasedOwner() {
 		// The claim was read before the status gate above; a resume may have re-acquired it
 		// since. Re-read the one key just before the unlock and the delete.
@@ -1004,6 +1005,11 @@ func runRemove(o removeOpts) (err error) {
 		fmt.Fprintln(os.Stderr, "deskwt: before_remove hook failed (deletion proceeds): "+herr.Error())
 	}
 
+	// Asked again: the hook, or anything still running, may have written since. It comes before
+	// the unlock, so a refusal leaves the lock as it was.
+	if err := refuseLooseFiles(rt); err != nil {
+		return err
+	}
 	if isLocked {
 		if _, uerr := runGit(dir, "worktree", "unlock", rt); uerr != nil {
 			return deskkit.Unverifiable("could not unlock "+rt+" before removing it", uerr)

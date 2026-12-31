@@ -46,7 +46,7 @@ import (
 //   - idempotency: a valid existing worktree is reused (noop), not clobbered or errored.
 //
 // role-clean is the matching teardown: it UNLOCKS first (so the admin entry can be pruned),
-// then applies the same tracked-clean / pushed guards deskwt remove uses.
+// then applies the same tracked-clean / loose-file / pushed guards deskwt remove uses.
 
 // roleWTConfig binds a desk role to the worktree it provisions: the branch/loop name prefix.
 // The App commit identity is NOT held here — it is resolved at run time from the roster
@@ -664,6 +664,11 @@ func runRoleClean(f roleFlags) (err error) {
 	}
 	if ahead != 0 {
 		return deskkit.Refused(fmt.Sprintf("refused: branch %s has %d unpushed commit(s) ahead of its upstream — refusing to remove", branch, ahead))
+	}
+
+	// Untracked files, and ignored files nothing rebuilds, exist only here (loosefiles.go).
+	if err := refuseLooseFiles(rt); err != nil {
+		return err
 	}
 
 	// UNLOCK before removing: removeWorktreeDir does os.RemoveAll + `git worktree prune`, and
