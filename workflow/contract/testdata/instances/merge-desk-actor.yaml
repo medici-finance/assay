@@ -1,6 +1,6 @@
 # A valid workflow-instance-v1 document: the implementation pattern bound to
 # example-stream/07 in Cell example-cell. Synthetic data only.
-# Validate: statusgen instance validate --file testdata/instances/valid.yaml --root testdata/instances/root --json
+# Validate: assay-workflow instance validate --file testdata/instances/valid.yaml --root testdata/instances/root --json
 schema: workflow-instance-v1
 requires: [packet-view@1, assignment@1, execution-state@1]
 instance:
@@ -12,7 +12,7 @@ work:
 pattern:
   name: implementation
   version: 2
-  digest: sha256:d9b81b3d15963b374714fc1cf408e6c867be33f9c0b7ab99a05d99e3e985a57b
+  digest: sha256:eb622221793005dc09c5b5b6cdec4a0f808ba8cf5649ee836916704d6fe59689
 acceptance:
   version: 3
   ref: docs/streams/example-stream/brief-07-seven.md@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa

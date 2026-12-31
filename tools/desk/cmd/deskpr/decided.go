@@ -29,6 +29,9 @@ const maxDecidedBytes = 16 * 1024
 // the brief's own contract for "an empty file and an item with no cost: both exit 5 and no
 // PR call is made".
 func readDecidedItems(path string) ([]deskkit.DecidedItem, error) {
+	if err := deskkit.CheckClaimScratchFile("--decided", path); err != nil {
+		return nil, err
+	}
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return nil, deskkit.Refused("refused: cannot read --decided file: " + err.Error())
