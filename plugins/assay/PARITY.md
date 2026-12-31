@@ -1,4 +1,4 @@
-# Provenance and consumers — skills bundle (v0.3.0)
+# Provenance and consumers — skills bundle (v0.4.0)
 
 ## Skill-body convergence (assay-dogfood/07, 2026-08-27) — parity is now mechanical
 
@@ -47,6 +47,32 @@ discarded.
 divergences that led here. Left as written: it is an accurate record of what was true at each cited
 commit, and rewriting it would make the provenance record false. Read it as archive, not as the
 current state of the bundle.
+
+## Third harness — Cursor (v0.4.0, harness-portability, 2026-12-31)
+
+**Cursor, the bundle's third harness, has a live smoke protocol as of v0.4.0. It has not been
+run yet.** Recorded here for the same reason as the second harness below: "Assay runs on
+Cursor" is a claim about live behaviour that a person signs, not a machine check.
+
+- **Method (single source):** unchanged. Cursor reads the same harness-neutral skill bodies
+  and resident rules; there is no Cursor copy of the method.
+- **Bindings (one file per harness):** `references/cursor.md` maps each capability to
+  Cursor's mechanism and states per skill what runs, degrades or refuses. It is
+  freshness-registered (45-day leash), and rows that only a live install can settle stay
+  marked `[needs: live-install confirmation]`.
+- **Packaging (generated):** `tools/harnessgen cursor` generates the `cursor/assay.mdc` rule
+  and the Cursor manifests, and CI checks them byte for byte.
+
+**Scope: both Cursor surfaces, headless first** — `cursor-agent` is primary, the in-editor
+agent secondary.
+
+**The claim's honest limit.** CI proves the *structure*. It cannot prove the *behaviour*: that
+the rules arrive without pasting on both surfaces, that each skill degrades as ruled, and that
+a full desk loop (dispatch, isolated worktree, draft PR, one review cycle) completes. Only the
+live smoke run proves that (`../../docs/cursor-smoke-protocol.md` → a signed
+`../../docs/cursor-smoke-runs/<date>-<cursor-version>.md`). It is **BLOCKED until the
+maintainer provides or approves the environment and a scratch repository**. Until that log is
+signed, the third-harness claim is "ready to prove", not proven.
 
 ## Second harness — Codex CLI (v0.3.0, harness-portability, 2026-08-24)
 

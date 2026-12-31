@@ -1,5 +1,33 @@
 # Assay plugin — release notes
 
+## v0.4.0 (bundle content version; it has no tag of its own)
+
+**Third harness: Cursor has a live smoke protocol (harness-portability/13).** v0.3.0 recorded
+Codex as the second harness. harness-portability/12 then added Cursor's structure: the
+`references/cursor.md` binding, the `harnessgen cursor` verb and the generated
+`cursor/assay.mdc` rule. This version records the next milestone, the script for the live
+proof:
+
+- **Live smoke protocol** — `docs/cursor-smoke-protocol.md`, the live acceptance checklist
+  for Cursor's two surfaces, headless first (`cursor-agent` primary, the in-editor agent
+  secondary). It has eight steps: the seven of the Codex protocol, adapted, and a **full desk
+  loop** (dispatch, isolated worktree, draft PR, one review cycle) on a real repository.
+  Every step has an `Action:` and an `Expect:`.
+- **Run-log scaffold** — `docs/cursor-smoke-runs/` holds the template for the log that a
+  person signs.
+- **Adoption path** — "Running Assay on Cursor" in `docs/adopting-assay.md` links the protocol.
+
+**What this version does NOT claim.** No live Cursor smoke run has taken place. CI cannot run
+Cursor, so it proves only the structure. That the rules arrive without pasting, that each skill
+runs, degrades or refuses as `references/cursor.md` says, and that a desk loop reaches a draft
+PR and a reviewer verdict is proven only by a signed run log in `docs/cursor-smoke-runs/`. The
+run waits for a scratch repository and an environment that the maintainer provides or approves.
+Until then the state is "ready for the live run", not "done".
+
+> This is the `bundle-version` in [`SOURCES.yaml`](./SOURCES.yaml). The version in
+> `.claude-plugin/plugin.json` is a different number: every release sets it to the release tag.
+> [`PARITY.md`](./PARITY.md) carries the third-harness record.
+
 ## v0.3.0 (prepared; tag creation is a human act)
 
 **Second harness: the bundle now runs natively on Codex CLI (harness-portability).**

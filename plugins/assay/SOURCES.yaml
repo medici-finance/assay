@@ -39,7 +39,7 @@
 
 version: 1
 bundle: plugins/assay
-bundle-version: "0.3.0"
+bundle-version: "0.4.0"
 
 files: []
   # dailies and intake-desk retired from here to `canonical:` at
