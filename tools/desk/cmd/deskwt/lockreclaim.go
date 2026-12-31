@@ -93,6 +93,19 @@ type lockVerdict struct {
 	why   string
 }
 
+// noBeaconWhy starts the reason of a verdict on a session without a beacon in this HOME's
+// roster. A sweep that was asked to retire locks counts those it held for it (noBeaconWarning).
+const noBeaconWhy = "could-not-check session "
+
+// noBeaconWarning names the way out for n such locks, nil for none.
+func noBeaconWarning(n int) []string {
+	if n == 0 {
+		return nil
+	}
+	return []string{fmt.Sprintf("could-not-check: %d worktree lock%s of sessions without a beacon in this HOME's roster, so the worktree%s kept; "+
+		"`--lock-ttl <duration>` (24h, say) judges such a lock by its age", n, plural(n, "", "s"), plural(n, " is", "s are"))}
+}
+
 // sessionFromLockReason extracts the `session=<id>` stamp from a lock reason, or "" when the
 // reason names no session. Parsing is whitespace-token based and tolerant of the surrounding
 // punctuation a human-written reason carries, because the reason is free text written by
@@ -217,7 +230,7 @@ func judgeLock(reason string, lockMtime time.Time, haveMtime bool, ttl time.Dura
 			// The roster read here is the caller's own HOME's. The lock does not say under
 			// which HOME its session runs, and some sessions write no beacon at all, so a
 			// missing one is no sign of death. Only the age test is left.
-			unknown = fmt.Sprintf("could-not-check session %s: this HOME's roster has no beacon for it, and the lock does not say which HOME the session uses; ", sess)
+			unknown = fmt.Sprintf(noBeaconWhy+"%s: this HOME's roster has no beacon for it, and the lock does not say which HOME the session uses; ", sess)
 		}
 		// beaconUnreadable, too, proves nothing; fall through to the age test.
 	}
@@ -335,6 +348,7 @@ func reclaimStaleLocksMode(guard *pathGuard, dir, cwd string, ttl time.Duration,
 
 	now := time.Now()
 	var candidates []reclaimEntry
+	noBeacon := 0
 	for _, rt := range paths {
 		// Never unlock something prune would refuse to touch anyway. The lock is the
 		// LAST thing protecting the shared checkout and the current worktree from a future
@@ -352,6 +366,9 @@ func reclaimStaleLocksMode(guard *pathGuard, dir, cwd string, ttl time.Duration,
 		mt, haveMtime := mtimes[rt]
 		v := judgeLock(reason, mt, haveMtime, ttl, rosterDir, now)
 		if !v.stale {
+			if strings.HasPrefix(v.why, noBeaconWhy) {
+				noBeacon++
+			}
 			continue
 		}
 		if dryRun {
@@ -364,6 +381,7 @@ func reclaimStaleLocksMode(guard *pathGuard, dir, cwd string, ttl time.Duration,
 		}
 		candidates = append(candidates, reclaimEntry{path: rt, reason: reason, why: v.why})
 	}
+	warns = append(warns, noBeaconWarning(noBeacon)...)
 	if len(candidates) == 0 {
 		return nil, warns, nil
 	}

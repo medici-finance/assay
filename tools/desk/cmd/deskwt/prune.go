@@ -1028,6 +1028,7 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 		}
 	}
 
+	noBeacon := 0
 	for _, rt := range roots {
 		// Stale registrations — cleared AND held alike — are Step A1's, already reported
 		// there; the candidate loop has nothing left to ask of them (their tree cannot be
@@ -1160,6 +1161,9 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 			// which may still clear it under the merge rule. The reap arm only ever ADDS
 			// removals; it takes none away.
 			res.plan = append(res.plan, v)
+			if strings.HasPrefix(v.reason, "held: "+noBeaconWhy) {
+				noBeacon++
+			}
 			if v.loose != "" {
 				// The ordinary arm removes no such tree either, and would report an unmerged
 				// one without naming the files. The plan is printed only by a dry run.
@@ -1345,6 +1349,8 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 		}
 		pendingRemoved = append(pendingRemoved, rt)
 	}
+
+	res.warns = append(res.warns, noBeaconWarning(noBeacon)...)
 
 	// ONE deregistration pass for every tree deleted above. A path still registered after
 	// it is DEMOTED — it does not count as removed, and it is named in a warning — so the

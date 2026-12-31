@@ -514,8 +514,8 @@ func TestMissingBeaconIsNotADeadSession(t *testing.T) {
 		if strings.Contains(out, "REAP ") || strings.Contains(out, "is gone: ") {
 			t.Fatalf("%v calls a live session dead:\n%s", args, out)
 		}
-		if args[0] == "--reap-dead-sessions" && args[1] == "--dry-run" && !strings.Contains(out, "could-not-check") {
-			t.Fatalf("%v does not say that it could not check:\n%s", args, out)
+		if !strings.Contains(out, "could-not-check: 1 worktree lock") || !strings.Contains(out, "--lock-ttl <duration>") {
+			t.Fatalf("%v does not say that it could not check, or how to go on:\n%s", args, out)
 		}
 		assertExists(t, target)
 		assertLocked(t, work, target, true)
