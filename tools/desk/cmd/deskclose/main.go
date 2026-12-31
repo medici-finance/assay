@@ -176,6 +176,7 @@ func run(args []string, out io.Writer) int {
 // the closed set — Verify row 1's "any other mode string → exit 5". The default arm is
 // the enumeration: there is no fall-through that could execute an unrecognised mode.
 func dispatch(args []string, out io.Writer) error {
+	forget() // a run starts with no read asked for (ahead.go)
 	verb, rest := args[0], args[1:]
 	var err error
 	switch verb {

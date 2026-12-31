@@ -1,0 +1,123 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
+	"github.com/medici-finance/assay/tools/desk/internal/overlaptest"
+)
+
+// commentThread is one comment as the GraphQL comment walk serves it.
+func commentThread(t *testing.T, id string, body, login string, account int64) string {
+	t.Helper()
+	typename := "User"
+	if bare, ok := strings.CutSuffix(login, "[bot]"); ok {
+		login, typename = bare, "Bot"
+	}
+	out, err := json.Marshal(map[string]any{"data": map[string]any{"repository": map[string]any{"issue": map[string]any{
+		"comments": map[string]any{"pageInfo": map[string]any{"hasNextPage": false}, "nodes": []any{map[string]any{
+			"id": "IC_" + id, "databaseId": json.Number(id), "body": body, "isMinimized": false,
+			"createdAt": "2026-01-02T00:00:00Z", "updatedAt": "2026-01-02T00:00:00Z",
+			"url":    "https://github.com/" + testRepo + "/issues/297#issuecomment-" + id,
+			"author": map[string]any{"login": login, "__typename": typename, "databaseId": account}}}}}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(out)
+}
+
+// TestLaneReadsTogether holds how the close lanes spend their requests. Before, each request was
+// waited for on its own: confirm 12 rounds, propose 5, review-request 8.
+func TestLaneReadsTogether(t *testing.T) {
+	always := overlaptest.Always
+	repo := "/repos/" + testRepo
+	item, target := fmt.Sprintf("%s/issues/%d", repo, subjectIssue), fmt.Sprintf("%s/issues/%d", repo, mergedPRNum)
+	merged := fmt.Sprintf(`{"number":%d,"state":"closed","merged":true,"base":{"ref":"main"}}`, mergedPRNum)
+	open := issueJSON(subjectIssue, "open", []string{labelProposed}, "tracked by #40")
+
+	for _, c := range []struct {
+		name             string
+		args             []string
+		role             string
+		rc               int
+		requests, rounds int
+	}{
+		{"confirm", []string{modeSuperseded, "--by", mergedPRRef}, roleReviewer, deskkit.ExitOK, 11, 7},
+		{"propose, stands already", []string{modeSuperseded, "--by", mergedPRRef}, roleWorker, deskkit.ExitOK, 5, 2},
+		{"review-request", []string{modeReviewRequest}, roleReviewer, deskkit.ExitOK, 8, 5},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			_, rulings := baseWorld(t)
+			closed := false
+			s := overlaptest.New(t, map[string]overlaptest.Answer{
+				"GET " + repo: always(`{"default_branch":"main"}`),
+				"GET " + item: func(int, string) string {
+					if closed {
+						return issueJSON(subjectIssue, "closed", nil, "")
+					}
+					return open
+				},
+				"PATCH " + item: func(int, string) string { closed = true; return "{}" },
+				"GET " + target: always(prIssueJSON(mergedPRNum, "closed")),
+				fmt.Sprintf("GET %s/pulls/%d", repo, mergedPRNum): always(merged),
+				"POST " + item + "/comments":                      always(`{"id":1,"html_url":"https://example.invalid/c"}`),
+				"POST " + target + "/comments":                    always(`{"id":2,"html_url":"https://example.invalid/c"}`),
+				"POST /graphql": func(_ int, body string) string {
+					if strings.Contains(body, "297") {
+						return commentThread(t, signOffCID, "accepted. lanes B and C as written.", blessLogin, blessID)
+					}
+					return commentThread(t, "77", proposalMarker+"\nSuperseded-By: "+mergedPRRef+"\nProposed-By: "+workerLogin+
+						"\nProposed-At: 2026-08-30\n", workerLogin, workerBotID)
+				},
+			})
+			mintedRole = c.role
+			forgeForFn = func(string) (deskkit.Forge, deskkit.ForgeRepo, error) {
+				owner, name, _ := strings.Cut(testRepo, "/")
+				return &deskkit.GitHubForge{Token: "test-token", BaseURL: s.URL}, deskkit.ForgeRepo{Owner: owner, Name: name}, nil
+			}
+			args := append([]string{c.args[0], "-R", testRepo, fmt.Sprint(subjectIssue), "--rulings", rulings}, c.args[1:]...)
+			began := time.Now()
+			rc, out := execCLI(args...)
+			t.Logf("MEASURE %s: exit %d, %d requests, %.2fs", c.name, rc, len(s.Asked()), time.Since(began).Seconds())
+			if rc != c.rc {
+				t.Fatalf("rc = %d, want %d\n%s\nasked %v", rc, c.rc, out, s.Asked())
+			}
+			s.AtMost(t, c.requests, c.rounds, 5)
+		})
+	}
+}
+
+// TestAnswerTakenOnceAndDroppedByAWrite: a second look at an item is a new request, and what was
+// asked for before a write is never used after it, so the read-back of a close is live.
+func TestAnswerTakenOnceAndDroppedByAWrite(t *testing.T) {
+	state := "open"
+	s := overlaptest.New(t, map[string]overlaptest.Answer{
+		"GET /repos/" + testRepo + "/issues/55":           func(int, string) string { return issueJSON(55, state, nil, "") },
+		"POST /repos/" + testRepo + "/issues/55/comments": func(int, string) string { state = "closed"; return `{"id":1}` },
+	})
+	baseWorld(t)
+	forgeForFn = func(string) (deskkit.Forge, deskkit.ForgeRepo, error) {
+		owner, name, _ := strings.Cut(testRepo, "/")
+		return &deskkit.GitHubForge{Token: "test-token", BaseURL: s.URL}, deskkit.ForgeRepo{Owner: owner, Name: name}, nil
+	}
+	forget()
+	look := func(want string) {
+		t.Helper()
+		if it, err := fetchItem(testRepo, 55, ""); err != nil || it.State != want {
+			t.Errorf("the item reads %q, %v; want %q", it.State, err, want)
+		}
+	}
+	ask(testRepo, askedFor{op: opItem, n: 55})
+	look("open") // the one asked for
+	look("open") // a new one
+	ask(testRepo, askedFor{op: opItem, n: 55})
+	time.Sleep(100 * time.Millisecond) // answered "open" before the write
+	if err := postComment(testRepo, 55, deskkit.TargetIssue, "Closing this item."); err != nil {
+		t.Fatal(err)
+	}
+	look("closed")
+}

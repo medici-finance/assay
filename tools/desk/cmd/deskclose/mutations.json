@@ -81,15 +81,15 @@
     },
     {
       "name": "the proposal thread is read UNTYPED again (an issue reads another object's notes)",
-      "file": "cmd/deskclose/superseded.go",
-      "old": "\tcomments, err := fg.ListCommentsTyped(fr, n, kind)",
-      "new": "\tcomments, err := fg.ListComments(fr, n)"
+      "file": "cmd/deskclose/ahead.go",
+      "old": "\t\treturn fg.ListCommentsTyped(fr, r.n, r.kind)",
+      "new": "\t\treturn fg.ListComments(fr, r.n)"
     },
     {
       "name": "a stated kind no longer selects the read (the typed form resolves nothing)",
-      "file": "cmd/deskclose/github.go",
-      "old": "\tif kind != \"\" {",
-      "new": "\tif false && kind != \"\" {"
+      "file": "cmd/deskclose/ahead.go",
+      "old": "\t\tif r.kind != \"\" {",
+      "new": "\t\tif false && r.kind != \"\" {"
     },
     {
       "name": "a sigil and a kind flag that disagree are resolved in favour of the flag",
