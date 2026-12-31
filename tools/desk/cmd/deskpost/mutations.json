@@ -47,7 +47,7 @@
       "name": "#3093 M4: gate (e) reads the UNFILTERED reviews — a security pass re-anchored onto the head counts as a pass at it",
       "file": "cmd/deskpost/ready.go",
       "old": "\t\tsecv := securityVerdictStanding(grantReviews, head)",
-      "new": "\t\tsecv := securityVerdictStanding(reviews, head)"
+      "new": "\t\tsecv := securityVerdictStanding(reviews, head)\n\t\t_ = grantReviews"
     },
     {
       "name": "#3093 X-P13: the stale-grant filter drops only APPROVED — a COMMENTED Security-Review: pass (the shape security-review posts) re-anchored onto the head survives it",
