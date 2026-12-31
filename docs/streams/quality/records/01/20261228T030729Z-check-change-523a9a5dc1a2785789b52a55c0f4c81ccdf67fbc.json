@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "quality/01",
+  "at": "2026-12-28T03:07:29.471426Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "7",
+    "old": "a724decfd4bc980df97486bb9a2d8f1de09b5350",
+    "new": "e3455c1501dafe7c0eef842e7bd28656831c4d01",
+    "why": "Only the last of the three commands counted, and nothing asked for the notice. All three have to end well and print it. Later briefs of the same stream have filled the three modes, so the check builds the program as this brief delivered it. It builds it with today's library versions, because the runner gets no others."
+  }
+}

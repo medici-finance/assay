@@ -1,0 +1,22 @@
+# syntax=docker/dockerfile:1
+# The fleet put on top of an image that already has the tools your checks run: build.sh --tools IMAGE.
+# IMAGE needs git and bash, and Node 22.13 or later for changes in TypeScript: with an older one the worker cannot see what their checks notice, and
+# asks the owner. For the assay repository it is the verify-runner image of an assay release, which has statusgen, Go with
+# assay's modules, Node, PostgreSQL and the linters.
+ARG TOOLS=golang:1.27.5-bookworm
+ARG FLEET_IMAGE=fleet:dev
+FROM ${FLEET_IMAGE} AS fleet
+
+FROM ${TOOLS}
+USER 0
+RUN command -v git && command -v bash \
+    && if ! grep -q '^[^:]*:[^:]*:65532:' /etc/passwd; then echo 'fleet:x:65532:' >>/etc/group; echo 'fleet:x:65532:65532::/tmp:/bin/bash' >>/etc/passwd; fi
+# Each check starts with its own copy of this build cache, so that it need not compile the standard library.
+RUN if command -v go >/dev/null; then \
+      export GOTOOLCHAIN=local GOCACHE=/go/build-cache && go build std && chmod -R a+rX,go-w /go/build-cache "$(go env GOMODCACHE)"; fi
+COPY --from=fleet /usr/local/bin/fleet /usr/local/bin/fleet
+ENV GODEBUG=multipathtcp=0 GOTOOLCHAIN=local GOPROXY=off GOCACHE=/go/build-cache GOMODCACHE=/go/pkg/mod
+USER 65532:65532
+WORKDIR /tmp
+ENTRYPOINT ["fleet"]
+CMD []

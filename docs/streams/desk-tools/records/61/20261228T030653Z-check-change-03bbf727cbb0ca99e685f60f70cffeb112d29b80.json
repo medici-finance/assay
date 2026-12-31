@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "desk-tools/61",
+  "at": "2026-12-28T03:06:53.358705Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "3",
+    "old": "8164099a50a129b37fa6f1e21e5dbef9ad0923eb",
+    "new": "c8f355ee75af5e09ff2803d77ae52ebfcdd61afa",
+    "why": "The command tests every planted fault of a shared list. The list has grown to 212, and one run of them no longer fits the time that a check gets. So the list is run in three parts, each with its own healthy baseline and control: this check takes the first, 3b and 3c the others. Together they still run the whole list. The two counts come first now, so that the check ends at once where this brief is missing. 3b and 3c have them too, because a check of this brief has to fail without its work."
+  }
+}

@@ -46,29 +46,37 @@ checks:
     class: host
     run: git show af897c3c112bd426cbbc794839dca6d41df911d6:loopadmin/runner/request.go
     expect:
-      - {kind: exit, op: ==, value: "0"}
-    waits: The command passes as soon as the file is there; the output has to show the strict decoder, the separate `ext` field and the refusals that the check names. That is put right in the next pull request.
+      - {kind: exit, op: ==, value: '0'}
+      - {kind: stdout, op: regex, value: '(?s)\ntype LaunchRequest struct \{(?:[^\n]|\n[^}])*?\n\s+Extensions +map\[string\]json\.RawMessage +`json:"ext,omitempty"`'}
+      - {kind: stdout, op: regex, value: '\n// define:[^\n]*\n// Optional additions travel under "ext" instead\.\n(?://[^\n]*\n)*func DecodeRequest\('}
+      - {kind: stdout, op: regex, value: '\nfunc DecodeRequest\((?:[^\n]|\n[^}])*?if err := scanStrict\(b\); err != nil \{\n\s+return (?:[^\n]|\n[^}])*?if err := checkKeys\((?:[^\n]|\n[^}])*?err != nil \{\n\s+return (?:[^\n]|\n[^}])*?dec\.DisallowUnknownFields\(\)\n\s+if err := dec\.Decode\(&r\); err != nil \{\n\s+return '}
+      - {kind: stdout, op: regex, value: '\nfunc \(r LaunchRequest\) CheckCapabilities\((?:[^\n]|\n[^}])*?range r\.Require \{(?:[^\n]|\n[^}])*?if !c\.hasExtension\(ext\) \{\n\s+return [^\n]*ErrUnsupportedMandatory(?:[^\n]|\n[^}])*?if !knownCapabilities\[cap\] \{\n\s+return [^\n]*ErrUnsupportedMandatory(?:[^\n]|\n[^}])*?if !c\.Has\(cap\) \{\n\s+return [^\n]*ErrUnsupportedMandatory'}
     text: DecodeRequest separates strict core from ext, and CheckCapabilities refuses unsupported require entries, corroborating the census precedent
   - id: "4"
     class: host
     run: git show af897c3c112bd426cbbc794839dca6d41df911d6:tools/desk/cmd/opmetrics/emit.go
     expect:
-      - {kind: exit, op: ==, value: "0"}
-    waits: The command passes as soon as the file is there; the output has to show the sentence in the comment that allows more fields. That is put right in the next pull request.
+      - {kind: exit, op: ==, value: '0'}
+      - {kind: stdout, op: regex, value: '\n// SchemaVersion [^\n]*\n(?://[^\n]*\n)*// Bump on any field REMOVAL or meaning change; additive fields do\n// not require a bump\.\n(?://[^\n]*\n)*const SchemaVersion = "opmetrics/2"\n'}
     text: SchemaVersion comment explicitly permits additive fields, disproving a blanket claim that all JSON is closed
   - id: "5"
     class: host
     run: git show af897c3c112bd426cbbc794839dca6d41df911d6:perfrec/v3.go
     expect:
-      - {kind: exit, op: ==, value: "0"}
-    waits: The command passes as soon as the file is there; the output has to show the seven members and the rules on roles and queries that the check names. That is put right in the next pull request.
+      - {kind: exit, op: ==, value: '0'}
+      - {kind: stdout, op: regex, value: '\ntype V3Data struct \{\n\s+Profile +Profile +`json:"profile"`\n\s+Attribution +Attribution +`json:"attribution"`\n\s+Kind +ObservationKind +`json:"observationKind"`\n\s+Requests +\[\]RequestStats +`json:"requests"`\n\s+RequestDrops +int64 +`json:"requestDrops"`\n\s+RequestCoverage +Coverage +`json:"requestCoverage"`\n\s+Query +\*QueryObservation +`json:"query,omitempty"`\n\}\n'}
+      - {kind: stdout, op: excludes, value: queryCoverage}
+      - {kind: stdout, op: excludes, value: QueryCoverage}
+      - {kind: stdout, op: regex, value: '\nfunc validV3\((?:[^\n]|\n[^}])*?if \(v\.Profile == ProfileTool && r\.Role != RoleNone\) \|\| \(v\.Profile == ProfileWorkflow && r\.Role != v\.Attribution\.Role && !\(r\.Role == RoleNone && v\.Attribution\.Role == ""\)\) \{\n\s+return errors\.New\("perfrec: invalid v3 role"\)'}
+      - {kind: stdout, op: regex, value: '\nfunc validV3\((?:[^\n]|\n[^}])*?!validQuery\(v\.Profile, v\.Kind, v\.Query\) \{\n\s+return errors'}
+      - {kind: stdout, op: regex, value: '\nfunc validQuery\((?:[^\n]|\n[^}])*?if k != ObservationClient && k != ObservationHandler \{\n\s+return false'}
     text: V3Data matches all mapped payload members, including requestDrops and nullable query, with no invented queryCoverage field; validV3 requires tool role none and workflow role equality, and query observations only apply to client/handler kinds
   - id: "6"
     class: host
     run: git show af897c3c112bd426cbbc794839dca6d41df911d6:tools/desk/internal/deskkit/perfread.go
     expect:
-      - {kind: exit, op: ==, value: "0"}
-    waits: The command passes as soon as the file is there; the output has to show that the filter leaves v3 out. That is put right in the next pull request.
+      - {kind: exit, op: ==, value: '0'}
+      - {kind: stdout, op: regex, value: '\n// FilterPerf [^\n]*A legacy role filter excludes v3,\n// whose assigned role has different meaning and requires the workflow-aware ReduceV3 filter\.\nfunc FilterPerf\((?:[^\n]|\n[^}])*?if role != "" && \(r\.Schema == perfrec\.SchemaV3 \|\| r\.Role != role\) \{\n\s+continue\n'}
     text: FilterPerf explicitly excludes v3 from the legacy desk-role filter, corroborating the retained distinction from workflow assigned-role filtering
 ---
 

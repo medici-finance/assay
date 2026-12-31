@@ -1,0 +1,23 @@
+[
+ {
+  "key": "first/00",
+  "title": "First check: a worker starts and reads the repository",
+  "built": true,
+  "gate": "human",
+  "brief": "Nothing is built. One worker starts, fetches main and runs one harmless check. No model is used.\n",
+  "checks": [
+   {
+    "id": "1",
+    "class": "ci",
+    "run": "git log -1 --format=%H && test -d docs && python3 --version",
+    "expect": [
+     {
+      "kind": "exit",
+      "op": "==",
+      "value": "0"
+     }
+    ]
+   }
+  ]
+ }
+]
