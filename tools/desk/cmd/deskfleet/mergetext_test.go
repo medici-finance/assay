@@ -25,6 +25,7 @@ func TestConfigureMergeText(t *testing.T) {
 		"GitLab takes no change": {`null`, 403, 1, true},
 		"an answer cut short":    {`"%{title} and mo`, 200, 0, true},
 		"an answer without it":   {``, 200, 0, true},
+		"one that is no text":    {`7`, 200, 0, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			set := 0

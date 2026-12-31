@@ -10,7 +10,11 @@ func TestGitLabMergeTextLacks(t *testing.T) {
 	const text, start, end = "%{description} ", "first line", "last line"
 	for template, want := range map[string]string{
 		GitLabMergeText: "",
-		own + "\n%{title}\n%{description}\nSee merge request %{local_reference}\n":                 "",
+		own + "\n\n%{title}\n%{description}\nSee merge request %{local_reference}\n":               "",
+		own + "\n \n%{title}\n\n%{description}\n\nSee merge request %{reference}":                  "",
+		own + "\n%{title}\n\n%{description}\n\nSee merge request %{reference}":                     start, // git reads both lines as the first
+		own + "\r\n%{title}\n\n%{description}\n\nSee merge request %{reference}":                   start,
+		own + "\n\n%{title}\n\nDetails: %{description}\n\nSee merge request %{reference}":          text,
 		own + "\r\n\r\n%{title}\r\n\r\n%{description}\r\n\r\nSee merge request %{reference}\r\n":   "",
 		own + "\n\n%{title}\n\nSee merge request %{reference}":                                     text,
 		"%{title}\n\n%{description}\n\nSee merge request %{reference}":                             start, // "The store (#12)" would give 12
@@ -23,7 +27,7 @@ func TestGitLabMergeTextLacks(t *testing.T) {
 		own + "\n\n%{title}\n\nSee merge request %{reference}\n\n%{description}":                   end,
 		own + "\n\n%{title}\n\n%{description}\n\nSee merge request %{reference}\n\n%{approved_by}": end,
 		own + "\n\n%{title}\n\n%{description}\n\nSee merge request %{url}":                         end,
-		own + "\n\n%{title}\n\n%{description} See merge request %{reference}":                      end,
+		own + "\n\n%{title}\n\n%{description} See merge request %{reference}":                      text + end,
 		own + "\n\n%{title} by %{merged_by}\n\n%{description}\n\nSee merge request %{reference}":   start,
 		"%{title}\n" + GitLabMergeText:                                                             start,
 		"%{title}":                                                                                 text + start + end,
