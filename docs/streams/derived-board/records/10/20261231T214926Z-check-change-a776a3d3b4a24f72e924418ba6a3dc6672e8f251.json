@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "kind": "check-change",
+  "brief": "derived-board/10",
+  "at": "2026-12-31T21:49:26.148714Z",
+  "by": {
+    "login": "assay-worker-app[bot]",
+    "uid": 306480234,
+    "kind": "app"
+  },
+  "basis": "recorded",
+  "change": {
+    "check": "11",
+    "old": "160172736314c4802a2c7e8304554190d6bdde0b",
+    "new": "1f2fe8672edb632daab5c794e76439ee743041c9",
+    "why": "The test that it ran went with the old statusgen. It runs the new one, which makes the same comparison with the same list, read from the history: two walks, both candidate paths and the file lists, inside the same bounds."
+  }
+}
