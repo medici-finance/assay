@@ -47,13 +47,16 @@ import (
 func runReady(owner, name string, pr int, args []string, opts postOpts) int {
 	repo := owner + "/" + name
 
-	return runOutward(args, opts, repo, pr, func(entries []deskkit.Entry, opts postOpts) writeResult {
+	return runOutward(args, opts, repo, pr, writeVerb{owner: owner, name: name, number: pr,
+		evidence:  func(e *evidence, head string, landing bool) { readyEvidence(e, repo, owner, name, pr, head, landing) },
+		lastReads: func(e *evidence) { readyLastReads(e, pr) }, rehearseLast: true,
+	}.with(func(entries []deskkit.Entry, opts postOpts, at *attempt) writeResult {
 		// (d) repo in set — cheap refusal, no network.
 		if !deskkit.IsAllowedRepo(repo) {
 			return refused("ready", repo, pr, "", "repo "+repo+" is not in the fixed desk repo set")
 		}
 
-		client, err := newPostBackend(owner, name)
+		client, err := at.forge()
 		if err != nil {
 			return fromReadErr("ready", repo, pr, "", err)
 		}
@@ -89,7 +92,7 @@ func runReady(owner, name string, pr int, args []string, opts postOpts) int {
 		// a below-tier or present-but-unreadable attestation refuses; an UNATTESTED PR
 		// (human-driven or pre-attestation) proceeds with a NOTICE; the override is loud; an
 		// unreadable timeline is could-not-check, never a cleared floor.
-		tl, ferr := client.stampTimeline(pr)
+		tl, ferr := stampTimeline(client, pr)
 		if ferr != nil {
 			return fromReadErr("ready", repo, pr, head, ferr)
 		}
@@ -322,11 +325,17 @@ func runReady(owner, name string, pr int, args []string, opts postOpts) int {
 		// attested worker change that leaves draft unstamped can be merged past the only point its
 		// stamp could land. deskflip holds ready on it; this verb performs the same mutation, so it
 		// holds on the SAME shared condition (deskkit.AuthoringStampGate). The record is read at
-		// most once per invocation, through the reviewer App's forge.
-		readRecord := onceWorkerRecord()
+		// most once per set of evidence, through the reviewer App's forge.
+		readRecord := at.record
 		if res, stop := authoringStamp(repo, pr, head, info.Head.Ref, fr, info.Body, tl, readRecord); stop {
 			return res
 		}
+
+		// Everything below is a last read or the write itself, so preparation stops here.
+		if at.preparing {
+			return prepared()
+		}
+		last := at.latest()
 
 		// (h) not-reverted (#6254). A head the post-flip backstop already returned to draft would be
 		// reverted again by the same flip, so refuse it here exactly as deskflip does (the shared
@@ -334,7 +343,7 @@ func runReady(owner, name string, pr int, args []string, opts postOpts) int {
 		// read is REFUSE-ONLY (#513): the verdict, CI, security and stamp gates above are decided
 		// from reviews, rollups and labels alone, and no comment can satisfy any of them. A thread
 		// that cannot be read is could-not-check, never "not reverted".
-		comments, err := client.listChangeComments(pr)
+		comments, err := last.listChangeComments(pr)
 		if err != nil {
 			return unverifiableNoWrite("ready", repo, pr, head,
 				"PR #"+fmt.Sprint(pr)+"'s comments could not be read, so whether the post-flip check already "+
@@ -354,7 +363,7 @@ func runReady(owner, name string, pr int, args []string, opts postOpts) int {
 		// TOCTOU: re-read the PR immediately before the flip. If the head moved since the
 		// checks above, refuse — the verified state is stale (GitHub's ready mutation has
 		// no compare-and-swap).
-		info2, err := client.getPR(pr)
+		info2, err := last.getPR(pr)
 		if err != nil {
 			return fromReadErr("ready", repo, pr, head, err)
 		}
@@ -363,11 +372,21 @@ func runReady(owner, name string, pr int, args []string, opts postOpts) int {
 			return refused("ready", repo, pr, head,
 				"head moved during checks ("+short(head)+" -> "+short(head2)+") — no flip; re-run against the new head")
 		}
+		// The change may have left draft, or closed, while this run was preparing. When this
+		// host's ledger has the flip at this head, another session made it: the same no-op as
+		// above. Otherwise there is nothing to flip, as in (a).
+		if deskkit.AlreadyDoneIn(entries, repo, pr, head, "ready") && !info2.Draft {
+			return noop("ready", repo, pr, head, "already flipped ready at "+short(head)+" (idempotent no-op)")
+		}
+		if info2.State != "open" || !info2.Draft {
+			return refused("ready", repo, pr, head,
+				fmt.Sprintf("PR is not open+draft (state=%s, draft=%t) — nothing to flip", info2.State, info2.Draft))
+		}
 		// A stable head is not a stable desk-decided answer: an `Undeclared-desk-decision:`
 		// finding posted at this same head during the checks, or a label/body edit between the
 		// reads, moves no head. (f) is re-run against a fresh read of both, exactly as
 		// deskflip's head-stable re-gate re-runs it (review finding F2 on attention-budget/19).
-		reviews2, err := client.listReviews(pr)
+		reviews2, err := last.listReviews(pr)
 		if err != nil {
 			return fromReadErr("ready", repo, pr, head, err)
 		}
@@ -375,7 +394,7 @@ func runReady(owner, name string, pr int, args []string, opts postOpts) int {
 			return refused("ready", repo, pr, head, reason)
 		}
 		// (i) again: a hold written into the description during the checks moves no head.
-		if err := deskkit.HoldUntilGate(info2.Body, fr, holdPulls{client}); err != nil {
+		if err := deskkit.HoldUntilGate(info2.Body, fr, holdPulls{last}); err != nil {
 			return holdResult(repo, pr, head, err)
 		}
 		// (g) again on the re-read body and present labels: a line added, or a stamp removed,
@@ -395,11 +414,49 @@ func runReady(owner, name string, pr int, args []string, opts postOpts) int {
 			return fromErr("ready", repo, pr, head, err)
 		}
 		// The post-flip backstop (#6242): ready means mergeable per the forge.
-		if out := readyBackstop(client, repo, pr, info.NodeID, head); out.Err != nil {
+		if out := readyBackstop(at.raw, repo, pr, info.NodeID, head); out.Err != nil {
 			return fromErr("ready", repo, pr, head, out.Err)
 		}
 		return done("ready", repo, pr, head, "", "flipped PR #"+fmt.Sprint(pr)+" ready-for-human at "+short(head))
+	}))
+}
+
+// readyEvidence starts the reads runReady decides on. The ones that name a commit wait for the
+// change's own answer when head is not known yet.
+func readyEvidence(e *evidence, repo, owner, name string, pr int, head string, landing bool) {
+	change := start(e, keyPull(pr), readPull(pr))
+	start(e, keyReviews, readReviews(pr))
+	start(e, keyEvents, readEvents(pr))
+	start(e, keyLabels, readLabels(pr))
+	start(e, keyVisibility, readVisibility(owner, name))
+	start(e, keyClaim, readClaim(repo, pr))
+	if landing {
+		start(e, keyComments, readComments(pr))
+	}
+	atHead := func(sha string) {
+		start(e, keyFiles, readFiles(pr))
+		start(e, keyCommitDate(sha), readCommitDate(sha))
+		start(e, keyStatus(sha), readStatus(sha))
+		start(e, keyRuns(sha), readRuns(sha))
+		start(e, keySuites(sha), readSuites(sha))
+	}
+	if head != "" {
+		atHead(head)
+		return
+	}
+	e.then(change, func(v any) {
+		// A change that is closed or already ready is refused (or a no-op) without these.
+		if info := v.(*prInfo); info.State == "open" && info.Draft {
+			atHead(info.Head.SHA)
+		}
 	})
+}
+
+// readyLastReads starts the reads runReady makes last, right before the flip.
+func readyLastReads(e *evidence, pr int) {
+	start(e, keyPull(pr), readPull(pr))
+	start(e, keyReviews, readReviews(pr))
+	start(e, keyComments, readComments(pr))
 }
 
 // holdPulls answers the hold-until condition's one read through this verb's own backend.

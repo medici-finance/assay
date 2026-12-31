@@ -43,6 +43,11 @@ type writeResult struct {
 	result  string // deskkit.Result* value
 	detail  string
 	err     error
+	// code is the exit code finishAudit gave the attempt; land sets it.
+	code int
+	// after is work the outcome does not depend on (the advisory labels). It runs once the row
+	// is written and the audit lock is free, so no other writer waits for it.
+	after func()
 }
 
 // --- writeResult constructors ---
@@ -96,7 +101,7 @@ func deskDir() (string, error) {
 	return deskkit.StateDir()
 }
 
-// auditLock is the flock held across LoadEntries→remote-call→audit-append,
+// auditLock is the flock held across LoadEntries→last reads→remote write→audit-append,
 // so two parallel desk sessions cannot double-post or double-count. A lock held >60s is
 // treated as stale → Unverifiable (exit 6).
 type auditLock struct{ l *deskkit.AuditLock }
@@ -105,43 +110,60 @@ type auditLock struct{ l *deskkit.AuditLock }
 // var only so a test can shorten it; production is 60s and has no flag or env override.
 var lockWait = deskkit.AuditLockWait
 
-func acquireAuditLock() (*auditLock, error) {
+// acquireAuditLock also reports whether the lock was busy at first: another process then held it
+// while this one was on its way here.
+func acquireAuditLock() (l *auditLock, queued bool, err error) {
 	dir, err := deskDir()
 	if err != nil {
-		return nil, deskkit.Unverifiable("cannot resolve desk-tools dir (HOME missing?)", err)
+		return nil, false, deskkit.Unverifiable("cannot resolve desk-tools dir (HOME missing?)", err)
 	}
 	// The one choke point for the audit lock: it records the holder's pid and start beside the lock,
 	// and a lock still busy after the wait names the lock file, that holder and the clearing action.
-	l, err := deskkit.AcquireAuditLock(dir, lockWait)
-	if err != nil {
-		return nil, err
+	held, err := deskkit.AcquireAuditLock(dir, 0)
+	if err != nil && deskkit.IsAuditLockContended(err) {
+		queued = true
+		held, err = deskkit.AcquireAuditLock(dir, lockWait)
 	}
-	return &auditLock{l: l}, nil
+	if err != nil {
+		return nil, queued, err
+	}
+	return &auditLock{l: held}, queued, nil
 }
 
 func (l *auditLock) release() { l.l.Release() }
 
 // runOutward is the single orchestration path for every mutating verb (review/comment/
-// ready). Guard() has already run in main. It holds the flock across:
+// ready). Guard() has already run in main. One attempt is:
 //
-//	LoadEntries → AllowWrite → plan(checks + remote call) → audit append
+//	no lock:   prepare — the body's checks on reads issued side by side; nothing is written
+//	audit lock: LoadEntries → AllowWrite → body(checks + last reads + remote write) → audit append
 //
-// `repo` and `pr` are the budget SCOPE, and they are passed in rather than read back out
-// of plan's result on purpose (#439 review). Both are known from argv
-// before any network call — every caller computes repo as owner+"/"+name and already has
-// the number — so scoping the gate costs nothing and, crucially, requires nothing to have
-// run first. An earlier draft ran plan BEFORE the gate to harvest the scope from its
-// result; but plan is not a planning step, it is the closure that performs the outward
-// write (comment.go's client.postComment, review.go's postReview, ready.go's flip). With
-// the budget spent, that ordering POSTED the comment and then refused: the caller got
-// exit 4 and "rate-limited" while the comment was already on GitHub, and because
-// ResultRateLimited does not charge the budget (deskkit chargesBudget), the write that
-// landed was invisible to the meter that exists to count it. The gate must be upstream of
-// the network call it bounds; anything that has to run first does not belong in it.
+// WHY THE LOCK IS NOT HELD WHILE PREPARING. It used to cover every forge call, so commands on one
+// host ran one behind the other and, past about eleven at once, gave up on the lock with exit 6.
+// Nothing preparation reads is protected by the lock: it guards the ledger, the budget and the
+// order of this host's writes. So the slow reads happen first, and the part that needs the lock
+// stays one critical section: the ledger read, the budget and duplicate checks, the last reads,
+// the remote write and the audit append.
 //
-// so the rate-limit read, the idempotency read, the remote call, and the audit write are
-// one critical section. Every exit path writes exactly one audit line — including
-// refusals, which is what lets the gates see a loop at all.
+// WHAT KEEPS THAT SAFE. The body runs again under the lock, on the ledger as it stands there, so
+// a duplicate another session posted meanwhile is seen. A run that had to queue for the lock, or
+// that finds a new ledger row for its target, trusts nothing it read before: it reads everything
+// again under the lock (attempt.refresh). A run that did not queue still makes its last reads
+// under the lock.
+//
+// THE GATE COMES BEFORE THE WRITE. `repo` and `pr` are the budget SCOPE, and they are passed in
+// rather than read back out of the body's result on purpose (#439 review). Both are known from
+// argv before any network call. An earlier draft ran the body BEFORE the gate to harvest the
+// scope from its result, and the body is the closure that performs the outward write: with the
+// budget spent, that ordering POSTED the comment and then refused, and because
+// ResultRateLimited does not charge the budget (deskkit chargesBudget), the write that landed was
+// invisible to the meter that exists to count it. Preparation does run before the gate that
+// counts, and it can: it stops at the first write (attempt.preparing). It is skipped when the
+// gate already refuses, so a run out of budget makes no request at all.
+//
+// Every exit path writes exactly one audit line — including refusals, which is what lets the
+// gates see a loop at all — and a budget refusal is reported ahead of anything preparation found,
+// as it always was.
 //
 // WHICH gate a refusal feeds changed in #209 and the distinction is
 // load-bearing: a refusal is audited `refused`, which does NOT charge the outward-write
@@ -150,10 +172,10 @@ func (l *auditLock) release() { l.l.Release() }
 // BreakerCooldown). So the requirement that "a refusal loop must be stopped" still holds — the breaker
 // stops it, sooner than the old shared counter did — but a refusal loop no longer
 // exhausts the hourly budget and strands every other writer of this tool.
-func runOutward(args []string, opts postOpts, repo string, pr int, plan func(entries []deskkit.Entry, opts postOpts) writeResult) int {
+func runOutward(args []string, opts postOpts, repo string, pr int, verb writeVerb) int {
 	deadline := timeNow().Add(opts.wait)
 	for attempt := 1; ; attempt++ {
-		code, err := attemptOutward(args, opts, repo, pr, plan)
+		code, err := attemptOutward(args, opts, repo, pr, verb)
 		if opts.wait <= 0 || !deskkit.IsRateLimited(err) {
 			return code
 		}
@@ -196,16 +218,94 @@ var (
 	timeNow  = time.Now
 )
 
-// attemptOutward is ONE pass of the flow above: it holds the flock across
-//
-//	LoadEntries → AllowWrite → plan(checks + remote call) → audit append
-//
-// and returns the exit code plus the error that produced it (nil for ok/noop/dryrun), so
-// runOutward can decide whether a retry is warranted. The gate runs BEFORE plan because
-// plan performs the write — see runOutward. The lock is released BEFORE any --wait sleep:
-// holding it across an hour-long wait would block every other desk writer on this machine,
-// converting one session's exhausted budget into a global stall.
-func attemptOutward(args []string, opts postOpts, repo string, pr int, plan func(entries []deskkit.Entry, opts postOpts) writeResult) (int, error) {
+// attemptOutward is ONE pass of the flow above and returns the exit code plus the error that
+// produced it (nil for ok/noop/dryrun), so runOutward can decide whether a retry is warranted.
+// Every pass prepares afresh and logs in afresh: a --wait sleep can outlast both. The lock is
+// released BEFORE any --wait sleep: holding it across an hour-long wait would block every other
+// desk writer on this machine, converting one session's exhausted budget into a global stall.
+func attemptOutward(args []string, opts postOpts, repo string, pr int, verb writeVerb) (int, error) {
+	forgetReviewerToken()
+	at := newAttempt(verb)
+	defer at.close()
+	ran, seen := prepare(at, opts, repo, pr)
+
+	wr := land(args, opts, repo, pr, at, ran, seen)
+	if wr.after != nil {
+		wr.after()
+	}
+	return wr.code, wr.err
+}
+
+// prepare runs the body without the audit lock. ran is false when it did not: the ledger could
+// not be read or its gate refuses (the lock's own read then says so), or no preparation slot came
+// free. The body then does all its reading under the lock.
+func prepare(at *attempt, opts postOpts, repo string, pr int) (ran preparation, seen int) {
+	entries, err := deskkit.LoadEntries()
+	if err != nil || deskkit.AllowWriteAt(toolName, repo, pr, timeNow()) != nil {
+		return notPrepared, 0
+	}
+	release, ok := takePrepareSlot()
+	if !ok {
+		return notPrepared, 0
+	}
+	defer release()
+	ran, seen = preparedStop, rowsFor(entries, repo, pr)
+	quietly(func() {
+		at.preparing = true
+		wr := at.verb.body(entries, opts, at)
+		at.preparing = false
+		if at.ev != nil {
+			at.ev.close()
+		}
+		if wr.result != resultPrepared {
+			return
+		}
+		ran = preparedGo
+		if opts.dryRun {
+			// A rehearsal writes nothing, so no write waits on its last reads: it makes them
+			// here, and holds the lock only for the budget check and its audit row.
+			at.readLast(true)
+			at.verb.body(entries, opts, at)
+			at.latest().close()
+			ran = rehearsed
+		}
+	})
+	return ran, seen
+}
+
+// preparation is what the pass without the lock established.
+type preparation int
+
+const (
+	notPrepared  preparation = iota // nothing was read
+	preparedStop                    // the body stopped before its last reads: a refusal or a no-op
+	rehearsed                       // a --dry-run ran to its end; nothing more is read
+	preparedGo                      // every check passed so far; the last reads and the write follow
+)
+
+// rowsFor counts the ledger's rows for one target, whoever wrote them.
+func rowsFor(entries []deskkit.Entry, repo string, pr int) int {
+	n := 0
+	for i := range entries {
+		if entries[i].Repo == repo && entries[i].PR != nil && *entries[i].PR == pr {
+			n++
+		}
+	}
+	return n
+}
+
+// land is the critical section: it holds the audit lock from the ledger read to the audit append.
+func land(args []string, opts postOpts, repo string, pr int, at *attempt, ran preparation, seen int) writeResult {
+	lock, queued, err := acquireAuditLock()
+	if err == nil {
+		defer lock.release()
+	}
+	wr := landLocked(opts, repo, pr, at, ran, seen, queued, err)
+	wr.code = finishAudit(args, wr)
+	return wr
+}
+
+func landLocked(opts postOpts, repo string, pr int, at *attempt, ran preparation, seen int, queued bool, lockErr error) writeResult {
 	// Both early-exit lines below carry repo/pr for ATTRIBUTION (#439, third
 	// review, finding 2): every repo-scoped tier matches on `e.repo == repo`, so an audit
 	// line written with an empty repo is invisible to every tier's own bookkeeping. Both
@@ -217,19 +317,17 @@ func attemptOutward(args []string, opts postOpts, repo string, pr int, plan func
 	// alone a write attempted. Audited as ResultUnwritten, not ResultUnverifiable
 	// (#448) — charging the write budget for a call that could not even
 	// START is the same mischarge ready.go's CI-read failures made, one layer up.
-	lock, err := acquireAuditLock()
-	if err != nil {
+	if lockErr != nil {
 		// A lock-wait refusal is contention, not a loop: it is audited ResultContended so the
 		// circuit breaker does not count it (#6227). Any other lock failure stays unwritten.
-		return finishAudit(args, writeResult{verb: toolName, repo: repo, pr: pr, result: deskkit.LockStepResult(err, deskkit.ResultUnwritten), detail: err.Error(), err: err}), err
+		return writeResult{verb: toolName, repo: repo, pr: pr, result: deskkit.LockStepResult(lockErr, deskkit.ResultUnwritten), detail: lockErr.Error(), err: lockErr}
 	}
-	defer lock.release()
 
 	entries, lerr := deskkit.LoadEntries()
 	if lerr != nil {
 		// Corrupt/unreadable audit file — exit 6. (The audit append below targets the
 		// same file; if it is truly unreadable the append warning surfaces too.)
-		return finishAudit(args, writeResult{verb: toolName, repo: repo, pr: pr, result: deskkit.ResultUnwritten, detail: lerr.Error(), err: lerr}), lerr
+		return writeResult{verb: toolName, repo: repo, pr: pr, result: deskkit.ResultUnwritten, detail: lerr.Error(), err: lerr}
 	}
 
 	// The budget is checked on a --dry-run too: a rehearsal makes no remote WRITE but it
@@ -241,14 +339,30 @@ func attemptOutward(args []string, opts postOpts, repo string, pr int, plan func
 	// The refusal carries the scope it was gated on, so the audit line records WHICH PR's
 	// budget refused rather than an empty target.
 	if aerr := deskkit.AllowWriteAt(toolName, repo, pr, timeNow()); aerr != nil {
-		return finishAudit(args, writeResult{
+		return writeResult{
 			verb: toolName, repo: repo, pr: pr,
 			result: resultForErr(aerr), detail: aerr.Error(), err: aerr,
-		}), aerr
+		}
 	}
 
-	wr := plan(entries, opts)
-	return finishAudit(args, wr), wr.err
+	switch {
+	case ran == preparedStop:
+		// The same answer again, from what was already read, but on the ledger as it is now: a
+		// flip this host made meanwhile turns "nothing to flip" into the no-op it is. The body
+		// still may not write.
+		at.preparing = true
+		wr := at.verb.body(entries, opts, at)
+		at.preparing = false
+		if wr.result != resultPrepared {
+			return wr
+		}
+		at.refresh()
+	case ran == preparedGo && (queued || rowsFor(entries, repo, pr) != seen):
+		at.refresh()
+	case ran == preparedGo:
+		at.readLast(false)
+	}
+	return at.verb.body(entries, opts, at)
 }
 
 // finishAudit writes the audit line and returns the process exit code. The token/key/

@@ -85,14 +85,52 @@ func (o verdictLabelOutcome) String() string {
 // GitHub backend computes them from its own files/contents reads (applyVerdictLabels), while a
 // non-GitHub backend records a could-not-check note instead (forgeBackend.verdictLabels). The
 // free function keeps its concrete-typed signature so its unit tests exercise it directly.
-func (c *ghClient) verdictLabels(pr, reportedFiles int) (verdictLabelOutcome, error) {
-	return applyVerdictLabels(c, pr, reportedFiles)
+func (c *ghClient) verdictLabels(pr, reportedFiles int, files func() ([]prFile, error)) (verdictLabelOutcome, error) {
+	return applyVerdictLabelsFrom(c, pr, reportedFiles, files)
+}
+
+// labelStripes is how many changes on this host may be labelled at once.
+const labelStripes = 8
+
+// labelVerdict applies the mechanical, ADVISORY verdict-time labels (diff size class + surface
+// tier) for merge-queue triage. It runs AFTER the verdict has landed and its audit row is
+// written, outside the audit lock, and NEVER changes the outcome: a labeling failure is logged
+// as a WARNING and swallowed. Labels gate nothing (they are a `wc -l` + glob triage aid), and a
+// could-not-classify family is skipped, never guessed.
+//
+// Two verdicts on one change still label it one after the other, under a lock of their own:
+// the surface comment is posted only if none is there yet, and two runs asking that at the same
+// moment would each post one.
+func labelVerdict(client postBackend, repo string, pr, reportedFiles int) {
+	dir, err := deskDir()
+	if err != nil {
+		fmt.Fprintln(stderr, "deskpost: WARNING: verdict-time labeling (advisory): cannot resolve the desk state directory: "+err.Error())
+		return
+	}
+	stripe := deskkit.Sha256Hex([]byte(fmt.Sprintf("%s#%d", repo, pr)))[0] % labelStripes
+	release, ok := takeStateLock(dir, fmt.Sprintf("deskpost-labels-%d.lock", stripe),
+		deskkit.LockSpec{Name: "deskpost verdict labels", Wait: lockWait})
+	if !ok {
+		fmt.Fprintln(stderr, "deskpost: WARNING: verdict-time labeling (advisory): another run is still labeling; no label was changed")
+		return
+	}
+	defer release()
+	files := func() ([]prFile, error) { return client.listFiles(pr) }
+	if lo, lerr := client.verdictLabels(pr, reportedFiles, files); lerr != nil {
+		fmt.Fprintln(stderr, "deskpost: WARNING: verdict-time labeling (advisory): "+lerr.Error())
+	} else if s := lo.String(); s != "no label change" {
+		fmt.Fprintln(stderr, "deskpost: verdict-time labels: "+s)
+	}
 }
 
 func applyVerdictLabels(c *ghClient, pr, reportedFiles int) (verdictLabelOutcome, error) {
+	return applyVerdictLabelsFrom(c, pr, reportedFiles, func() ([]prFile, error) { return c.listFiles(pr) })
+}
+
+func applyVerdictLabelsFrom(c *ghClient, pr, reportedFiles int, listFiles func() ([]prFile, error)) (verdictLabelOutcome, error) {
 	var out verdictLabelOutcome
 
-	files, err := c.listFiles(pr)
+	files, err := listFiles()
 	if err != nil {
 		return out, fmt.Errorf("listing changed files for size/surface labels: %w", err)
 	}
@@ -155,11 +193,9 @@ func applyVerdictLabels(c *ghClient, pr, reportedFiles int) (verdictLabelOutcome
 	if out.surfaceLabel != "" {
 		change.RemoveFamilies = append(change.RemoveFamilies, deskkit.SurfaceLabelPrefix)
 	}
-	fg, ferr := deskkit.ForgeFor(deskkit.ForgeRepo{Owner: c.owner, Name: c.repo}, "reviewer")
-	if ferr != nil {
-		return out, fmt.Errorf("resolving the forge for the verdict labels: %w", ferr)
-	}
-	res, aerr := fg.ApplyLabels(deskkit.ForgeRepo{Owner: c.owner, Name: c.repo}, pr, change)
+	fr := deskkit.ForgeRepo{Owner: c.owner, Name: c.repo}
+	var res *deskkit.LabelOutcome
+	aerr := withReviewerForge(fr, func(fg deskkit.Forge) (e error) { res, e = fg.ApplyLabels(fr, pr, change); return e })
 	if aerr != nil {
 		return out, fmt.Errorf("applying labels %v: %w", desired, aerr)
 	}

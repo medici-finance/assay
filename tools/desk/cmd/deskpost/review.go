@@ -158,7 +158,10 @@ func postVerdictReview(owner, name string, pr int, shape reviewShape, head strin
 	// reached after the kind is parsed and so carries the full kinded verb.
 	preVerb := "review:" + verdictFlag
 
-	return runOutward(args, opts, repo, pr, func(entries []deskkit.Entry, opts postOpts) writeResult {
+	return runOutward(args, opts, repo, pr, writeVerb{owner: owner, name: name, number: pr, head: head,
+		evidence:  func(e *evidence, sha string, _ bool) { reviewEvidence(e, repo, owner, name, pr, sha) },
+		lastReads: func(e *evidence) { reviewLastReads(e, pr) },
+	}.with(func(entries []deskkit.Entry, opts postOpts, at *attempt) writeResult {
 		// Role separation (#6069): a review verdict is the reviewer's to post. `review`,
 		// `security-review` and `finish` all reach this shared path, so a caller that skips
 		// the CLI is checked too. It runs before any body check, mint, read or write.
@@ -297,11 +300,14 @@ func postVerdictReview(owner, name string, pr int, shape reviewShape, head strin
 			return withDigest(noop(verb, repo, pr, head, "already posted "+verb+" with this exact body at "+short(head)+" (idempotent no-op)"), dig)
 		}
 
-		client, err := newPostBackend(owner, name)
+		client, err := at.forge()
 		if err != nil {
 			return withDigest(fromReadErr(verb, repo, pr, "", err), dig)
 		}
-		info, err := client.getPR(pr)
+		// The head pin and the duplicate check below decide on `last`: under the audit lock it
+		// holds the reads made there, right before the post.
+		last := at.latest()
+		info, err := last.getPR(pr)
 		if err != nil {
 			// A number that names an ISSUE is a refusal naming `comment`, not the generic
 			// unverifiable (#296) — see requirePRErr.
@@ -320,7 +326,7 @@ func postVerdictReview(owner, name string, pr int, shape reviewShape, head strin
 		// a pre-attestation dispatch) is not bricked — it proceeds with a NOTICE. The
 		// override is an env toggle, and every bypass is logged loudly. A timeline that
 		// cannot be READ is could-not-check, never a cleared floor.
-		tl, ferr := client.stampTimeline(pr)
+		tl, ferr := stampTimeline(client, pr)
 		if ferr != nil {
 			return withDigest(fromReadErr(verb, repo, pr, curHead, ferr), dig)
 		}
@@ -373,7 +379,7 @@ func postVerdictReview(owner, name string, pr int, shape reviewShape, head strin
 		// on login AND commit_id AND state AND kind AND body digest, so neither a genuine
 		// verdict CHANGE at the same head (request-changes → approve) nor a DISTINCT
 		// same-shaped review from another lane is suppressed.
-		existing, err := client.listReviews(pr)
+		existing, err := last.listReviews(pr)
 		if err != nil {
 			return withDigest(fromReadErr(verb, repo, pr, curHead, err), dig)
 		}
@@ -392,6 +398,9 @@ func postVerdictReview(owner, name string, pr int, shape reviewShape, head strin
 			}
 			return writeResult{}, false
 		}
+		if dup && at.preparing {
+			return prepared() // what follows may re-arm the merge-hold, which is a write
+		}
 		if dup {
 			// #238(2): the audit line records WHAT was suppressed and WHY, so a
 			// duplicate-suppression is distinguishable in the ledger from every other
@@ -409,7 +418,7 @@ func postVerdictReview(owner, name string, pr int, shape reviewShape, head strin
 			// merge-hold write exits non-zero, and the retry it asks for arrives HERE; the
 			// hold is checked against the recorded verdict before this run may exit 0.
 			return withDigest(holdForRecordedVerdict(recordedVerdict{
-				client: client, verb: verb, repo: repo, pr: pr, head: curHead, event: shape.event,
+				client: last, verb: verb, repo: repo, pr: pr, head: curHead, event: shape.event,
 				reviews: existing, at: lastRecordedVerdict(existing, curHead, shape.state, kind, reviewBodyDigest(body)),
 				bodyDig: dig, found: found, dryRun: opts.dryRun, gates: writeGates,
 			}), dig)
@@ -466,6 +475,9 @@ func postVerdictReview(owner, name string, pr int, shape reviewShape, head strin
 					"), --head matches the current head "+short(head)+", trust gate passed, public-repo "+
 					"gate passed, no equivalent verdict already at head — stopped before POST"), dig)
 		}
+		if at.preparing {
+			return prepared()
+		}
 		postNote, err := client.postReview(pr, head, shape.event, string(postBody))
 		if err != nil {
 			return withDigest(fromErr(verb, repo, pr, head, err), dig)
@@ -483,7 +495,7 @@ func postVerdictReview(owner, name string, pr int, shape reviewShape, head strin
 		// verdict recorded and goes through holdForRecordedVerdict above.
 		holdNote := ""
 		if shape.wantKind == bodycheck.KindCorrectness {
-			hNote, hErr := applyMergeHoldForVerdict(client, pr, shape.event, head)
+			hNote, hErr := applyMergeHoldForVerdict(last, pr, shape.event, head)
 			if hErr != nil {
 				return withDigest(fromErr(verb, repo, pr, head, hErr), dig)
 			}
@@ -492,16 +504,6 @@ func postVerdictReview(owner, name string, pr int, shape reviewShape, head strin
 				holdNote = hNote
 			}
 		}
-		// Mechanical, ADVISORY verdict-time labels (diff size class + surface tier) for
-		// merge-queue triage. This runs AFTER the verdict has landed and NEVER changes its
-		// outcome: a labeling failure is logged as a WARNING and swallowed, so the verdict
-		// still reports success. Labels gate nothing (they are a `wc -l` + glob triage aid),
-		// and a could-not-classify family is skipped, never guessed.
-		if lo, lerr := client.verdictLabels(pr, info.ChangedFiles); lerr != nil {
-			fmt.Fprintln(stderr, "deskpost: WARNING: verdict-time labeling (advisory): "+lerr.Error())
-		} else if s := lo.String(); s != "no label change" {
-			fmt.Fprintln(stderr, "deskpost: verdict-time labels: "+s)
-		}
 		detail := "posted " + verdictFlag + " review as " + reviewerBotDisplay() + " at " + short(head)
 		if postNote != "" {
 			detail += " (" + postNote + ")"
@@ -509,8 +511,33 @@ func postVerdictReview(owner, name string, pr int, shape reviewShape, head strin
 		if holdNote != "" {
 			detail += "; " + holdNote
 		}
-		return done(verb, repo, pr, head, dig, detail)
+		wr := done(verb, repo, pr, head, dig, detail)
+		wr.after = func() { labelVerdict(client, repo, pr, info.ChangedFiles) }
+		return wr
+	}))
+}
+
+// reviewEvidence starts the reads postVerdictReview decides on. head is always known: --head is
+// required, and a verdict is refused unless it is the change's current head.
+func reviewEvidence(e *evidence, repo, owner, name string, pr int, head string) {
+	change := start(e, keyPull(pr), readPull(pr))
+	start(e, keyReviews, readReviews(pr))
+	start(e, keyEvents, readEvents(pr))
+	start(e, keyLabels, readLabels(pr))
+	start(e, keyVisibility, readVisibility(owner, name))
+	start(e, keyClaim, readClaim(repo, pr))
+	e.then(change, func(v any) {
+		if v.(*prInfo).Head.SHA == head {
+			start(e, keyFiles, readFiles(pr))
+			start(e, keyCommitAuthor(head), readCommitAuthor(head))
+		}
 	})
+}
+
+// reviewLastReads starts the reads postVerdictReview makes last, right before the post.
+func reviewLastReads(e *evidence, pr int) {
+	start(e, keyPull(pr), readPull(pr))
+	start(e, keyReviews, readReviews(pr))
 }
 
 // recordedVerdict is what holdForRecordedVerdict works from: the correctness verdict this
