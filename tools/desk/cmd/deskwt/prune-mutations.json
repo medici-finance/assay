@@ -34,8 +34,8 @@
     {
       "name": "--dry-run unlocks for real again (a report retires a live session's lock)",
       "file": "cmd/deskwt/lockreclaim.go",
-      "old": "\t\tif dryRun {\n\t\t\tcandidates = append(candidates, reclaimEntry{path: rt, reason: reason, why: v.why + \" [dry-run: not unlocked]\"})\n\t\t\tcontinue\n\t\t}",
-      "new": "\t\tif false {\n\t\t\tcandidates = append(candidates, reclaimEntry{path: rt, reason: reason, why: v.why + \" [dry-run: not unlocked]\"})\n\t\t\tcontinue\n\t\t}"
+      "old": "\t\treturn candidates, warns, nil\n\t}\n\tcandidates = slices",
+      "new": "\t}\n\tcandidates = slices"
     },
     {
       "name": "the singleton's TTL half is made to FAIL CLOSED — an unreadable stamp now HOLDS the sweep, which is the stale-lock class recreated",
@@ -64,8 +64,8 @@
     {
       "name": "the ancestor walk goes back inside the candidate loop (the whole fix, undone: one walk per candidate again)",
       "file": "cmd/deskwt/prune.go",
-      "old": "\t// Per-sweep state: ONE object cache, one repo handle per worktree, and ONE walk of\n\t// refs/remotes/origin/main. See sweepCtx. Built before the reclaim pass for the same\n\t// reason the enumeration is: Step A1's content gate answers \"is this husk's detached\n\t// HEAD on the mainline\" from this set.\n\tsc := newSweepCtx(dir)",
-      "new": "\t// Per-sweep state: ONE object cache, one repo handle per worktree, and ONE walk of\n\t// refs/remotes/origin/main. See sweepCtx. Built before the reclaim pass for the same\n\t// reason the enumeration is: Step A1's content gate answers \"is this husk's detached\n\t// HEAD on the mainline\" from this set.\n\tsc := newSweepCtx(dir)\n\tfor range roots {\n\t\tsc.mainAncestors = nil\n\t\tsc = newSweepCtx(dir)\n\t}"
+      "old": "\t// Per-sweep state: ONE object cache, one repo handle per worktree, and ONE walk of\n\t// refs/remotes/origin/main. See sweepCtx. Built before the reclaim pass.\n\tsc := newSweepCtx(dir)",
+      "new": "\t// Per-sweep state: ONE object cache, one repo handle per worktree, and ONE walk of\n\t// refs/remotes/origin/main. See sweepCtx. Built before the reclaim pass.\n\tsc := newSweepCtx(dir)\n\tfor range roots {\n\t\tsc.mainAncestors = nil\n\t\tsc = newSweepCtx(dir)\n\t}"
     },
     {
       "name": "the dead-session arm stops holding a LIVE session's worktree (the lock's whole purpose is gone and a working agent's tree is deleted under it)",
@@ -170,10 +170,10 @@
       "new": "\t\tif rt == guard.sharedCheckout || rt == cwd {\n\t\t\tcontinue\n\t\t}"
     },
     {
-      "name": "the stale-registration pass's content gate is dropped (a husk whose detached HEAD is on NO ref is cleared — possibly-unpushed commits stranded)",
+      "name": "the stale-registration pass's content gate is dropped (a husk whose branch is gone is cleared with the reflog that still names its commits)",
       "file": "cmd/deskwt/stalereg.go",
-      "old": "adminHeadHold(dir, admin, sc.commitHold)",
-      "new": "adminHeadHold(dir, admin, func(string) string { return \"\" })"
+      "old": "\t\t\tv.holdReason = staleRegContentHold(guard.sharedCheckout, admin)\n",
+      "new": ""
     },
     {
       "name": "the lock-reclaim pass unlocks a content-held husk (the post-reclaim bookkeeping prune drops the registration the content gate held)",

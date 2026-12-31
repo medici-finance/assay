@@ -3315,13 +3315,14 @@ inventory and lists every observable change.
   **E2BIG** (one deny-path per registered worktree) and the #742 writeguard mis-classifies
   top-level worktrees as the shared checkout. It runs these steps:
   1. **Step A (always safe):** `git worktree prune` — drops admin entries whose directories
-     are already gone (pure bookkeeping, no working tree touched), except an entry whose HEAD
-     commit is on no branch, tag or remote: git would drop the last name of that commit. Such
-     an entry, with or without its folder, stays and is reported as `registration kept` with
-     the `git branch <name> <commit>` that saves the commit; a later prune then clears it. An
-     entry that names no commit (an empty HEAD, a branch without one) is dropped. Every
-     repo-wide prune in deskwt does this; a plain `git worktree prune` does not, and drops the
-     entry. Unconditional within the
+     are already gone (pure bookkeeping, no working tree touched). Before it, as before every
+     repo-wide prune in deskwt, a commit that only such an entry names (a detached HEAD on no
+     branch, tag or remote) gets the ref `refs/assay/saved-worktrees/<commit>`. The entry's
+     reflog and index are not saved. No push or fetch touches these refs by default, the branch
+     GC leaves them alone, and such a commit does not count as pushed. While there are any, the
+     sweep prints one line with their number and the commands that list, take up and delete
+     them. If a commit cannot be saved (a full disk, a HEAD that cannot be read), that prune
+     does not run, the sweep says so and goes on. Unconditional within the
      worktree arms: no flag turns it on or off there. (`--branches-only` runs the branch GC
      alone, skipping every worktree arm including this one.)
   2. **Step A1 (always safe):** the **stale-registration sweep** — handles admin entries
@@ -3334,8 +3335,7 @@ inventory and lists every observable change.
      gates: the **scope gates** every arm enforces (never the shared checkout, never the
      current worktree, never outside the sanctioned prefixes); a **content proof** read
      from the admin dir's HEAD — a valid branch target that positively resolves to a commit, or a
-     detached commit that a branch, a tag or a remote-tracking ref also holds, else HELD (clearing would
-     strand possibly-unpushed commits), and a content-held husk is also excluded from the
+     detached commit, which is saved as in Step A before its lock is retired, else HELD; a content-held husk is also excluded from the
      lock-reclaim pass so the post-reclaim prune cannot drop it; and the **lock rule** —
      the default sweep NEVER retires a lock, so a locked husk clears only when
      `--reclaim-stale-locks` has proven its lock stale this same sweep (git's own
@@ -3412,6 +3412,8 @@ permission (a Go module cache has them) are made writable; one that belongs to a
 stops the removal and is named, in a dry run too. The worktree is then renamed to a
 `.deskwt-removing-*` folder at the top of the worktree folders and deleted there. If the delete
 itself is cut off, that folder is what is left, and a later sweep names it for deletion by hand.
+When that rename fails, as for a worktree on another file system, the folder is next to the
+worktree instead, and a sweep does not find it inside a subfolder.
 When the disk is too full even for the rename, the worktree is deleted where it is.
 
 Every sweep prints one summary line with four counts — **pruned** (bookkeeping entries
