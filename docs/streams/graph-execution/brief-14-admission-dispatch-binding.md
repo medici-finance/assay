@@ -25,6 +25,7 @@ risk:
   sensitive-data: no
 gate-why: Dispatch affects external writes; the owner confirms that the selected cohort cannot bypass admission or widen existing authority.
 decision-trigger: spec
+decision-issue: 10642
 issues: []
 schema: brief-v2
 authored: 2026-09-19 by Codex (author-brief)
