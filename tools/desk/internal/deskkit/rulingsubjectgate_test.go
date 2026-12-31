@@ -90,6 +90,7 @@ func TestRulingAliasAuthority(t *testing.T) {
 
 		// Refusals.
 		{"copied ruling on another issue", func(in *RulingSubjectInput) { in.Comment.Issue = 99 }, want{workref.Refused, RulingSubjectIssue, false}},
+		{"comment in another repository", func(in *RulingSubjectInput) { in.Comment.Repo = "example-org/other-repo" }, want{workref.Refused, RulingSubjectIssue, false}},
 		{"copied ruling, another comment", func(in *RulingSubjectInput) { in.Comment.ID = 9002 }, want{workref.Refused, RulingSubjectIssue, false}},
 		{"issue in another repository", func(in *RulingSubjectInput) { in.Issue.Repo = "example-org/other-repo" }, want{workref.Refused, RulingSubjectIssue, false}},
 		{"other root, same stream and number", func(in *RulingSubjectInput) {

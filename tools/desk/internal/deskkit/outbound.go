@@ -121,6 +121,10 @@ type OutboundWrite struct {
 	// TestFileKindSitesCarrySources pins that every kind-`file` site supplies it, so the
 	// false refusal cannot come back through a new site.
 	FileSources map[string]string
+	// Commit is set on a kind-`file` write that is what one commit of a push changes, and not
+	// the push as a whole. A refusal then names the commit, because a later commit that takes
+	// the text out again does not take it out of the push.
+	Commit string
 }
 
 // OutboundContext is the per-process state the check needs but a Forge method's arguments
@@ -308,8 +312,13 @@ func nonOverridableWhy(rule string) string {
 
 // outboundRefusal renders the refusal message for one finding.
 func outboundRefusal(w OutboundWrite, r outboundFinding) string {
-	return fmt.Sprintf("refused: %s at %s:%d — %s (%s write to %s, visibility %s).",
+	msg := fmt.Sprintf("refused: %s at %s:%d — %s (%s write to %s, visibility %s).",
 		r.rule, r.field, r.line, r.detail, w.Kind, w.Repo, w.Visibility)
+	if w.Commit != "" {
+		msg += " Commit " + w.Commit + " brings it, and the push publishes every commit: taking it out in a " +
+			"later commit is not enough. Push a branch without this commit: a new one, if this one is already pushed."
+	}
+	return msg
 }
 
 // outboundWriter is where refusal text for the user goes (stderr unless a test redirected it).
