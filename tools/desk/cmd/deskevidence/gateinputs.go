@@ -1,10 +1,8 @@
 package main
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -111,23 +109,3 @@ func decisionGateWaitDelay() time.Duration { return min(2*time.Second, lockWait/
 // then holds the audit lock, for which every other desk writer waits at most lockWait. The limit
 // and the drain after the kill together are half of that.
 func decisionGateWindowLimit() time.Duration { return lockWait/2 - decisionGateWaitDelay() }
-
-// withLimit is context.WithTimeout, but for a test that has its own clock.
-var withLimit = context.WithTimeout
-
-// runGate runs one statusgen child for at most limit. A child that is killed has no answer, whatever it
-// printed before.
-func runGate(limit time.Duration, kind closureAudit, root string, options childOptions, args ...string) (string, error) {
-	if _, err := exec.LookPath("statusgen"); err != nil {
-		return "", deskkit.Unverifiable("statusgen is not on PATH — cannot run the decision-gate check (lifecycle-v1 §4.5) on this landing", err)
-	}
-	ctx, cancel := withLimit(context.Background(), limit)
-	defer cancel()
-	cmd := statusgenAudit(ctx, kind, root, options, args...)
-	cmd.WaitDelay = decisionGateWaitDelay() // a grandchild may still hold the output pipes open
-	out, err := cmd.CombinedOutput()
-	if ctx.Err() != nil {
-		return "", deskkit.Unverifiable(fmt.Sprintf("statusgen %s at %s did not finish within %s and was killed — could-not-check", kind, root, limit), ctx.Err())
-	}
-	return string(out), err
-}

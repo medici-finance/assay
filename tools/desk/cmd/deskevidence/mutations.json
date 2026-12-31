@@ -627,7 +627,7 @@
     },
     {
       "name": "the decision-gate deadline check is dropped (a killed child's partial output is parsed as the gate's answer, never refused as did-not-finish)",
-      "file": "cmd/deskevidence/gateinputs.go",
+      "file": "cmd/deskevidence/decisiongate.go",
       "old": "\tif ctx.Err() != nil {",
       "new": "\tif false && ctx.Err() != nil {"
     },
