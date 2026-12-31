@@ -2517,6 +2517,16 @@ check the item again, its act is offered again as `changed` or its withdrawal
 is sent. The verified events are still delivered under the receipt. Only a poll in which no repository could be listed
 exits 6 and preserves the cursor. Acknowledgement uses local state and requires
 no new forge read.
+
+On GitHub a poll reads its issues together: one query answers for up to a hundred
+issues of a repository, with their comments and the time of the last edit, and the
+default branch, the briefs that the replies name and the sign-off cards are read once
+per repository. A repository with more than 300 open issues and pull requests is listed
+by label instead of whole. Every poll judges what the forge says at that time; nothing
+that a poll read is kept for the next one. An issue that the shared query does not give whole
+is read on its own. On GitLab every issue is read on its own.
+`deskinbox html` reads its issues in the same way.
+
 A corrupt cursor error names its file in the desk state directory under
 `inbox-changes/<scope>/cursor.json`. To recover, pause that consumer, move the
 named file aside for inspection and resume polling. The next complete poll
