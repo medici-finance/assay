@@ -3080,6 +3080,9 @@ func (g *GitLabForge) hardeningWalk(repo ForgeRepo, kind HardeningReadKind, path
 // stops early, with nothing that says so. So the text is held against the list of changed files and
 // against the ids of the contents that it names, see missingFromDiff. One that is not whole is
 // could-not-check. So is one with a file name that is not UTF-8, which never matches the list.
+//
+// Each edited file that the list gives without its text costs one more request, for its old content. They
+// go one after the other and are not repeated: one that fails, or a rate limit, refuses the whole diff.
 func (g *GitLabForge) ChangeDiff(repo ForgeRepo, number int) (string, error) {
 	cl, err := g.client()
 	if err != nil {

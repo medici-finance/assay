@@ -131,7 +131,7 @@ func missingFromDiff(raw string, files []ChangedFile, content func(id string) ([
 		before[s.from] = before[s.from] || !s.added
 		after[s.to] = after[s.to] || !s.deleted
 	}
-	listed := map[[3]string]bool{}
+	listed, edited := map[[3]string]bool{}, map[[2]string]bool{}
 	sameText := map[string]bool{}
 	for _, f := range files {
 		from, to := f.Filename, f.Filename
@@ -148,6 +148,7 @@ func missingFromDiff(raw string, files []ChangedFile, content func(id string) ([
 		}
 		if strings.HasPrefix(f.Patch, "@@") {
 			listed[[3]string{gitSpelled(from), gitSpelled(to), f.Patch}] = true
+			edited[[2]string{gitSpelled(from), gitSpelled(to)}] = true
 		} else {
 			sameText[gitSpelled(to)] = !f.PatchAbsent
 		}
@@ -158,8 +159,8 @@ func missingFromDiff(raw string, files []ChangedFile, content func(id string) ([
 			continue
 		}
 		if ok, err := s.whole(content); err != nil {
-			return "", err
-		} else if !ok {
+			return "", fmt.Errorf("the old content of %q: %w", s.from, err)
+		} else if !ok || s.new == "" && edited[[2]string{s.from, s.to}] { // the same lines in another order are 100% alike too
 			return fmt.Sprintf("changes of %q are not in it", s.to), nil
 		}
 	}
@@ -175,14 +176,15 @@ func (s diffSection) whole(content func(id string) ([]byte, error)) (bool, error
 		return true, nil // Git says no more than that it differs
 	case s.new == "":
 		return s.moved, nil
+	case none(s.new) && submodule(s.patch, '-', s.old):
+		return true, nil
 	case none(s.new):
 		text, ok := patched(nil, s.patch, '-')
 		return ok && hasGitID(text, s.old), nil
 	case s.patch == "" && !none(s.old):
 		return false, nil
 	}
-	// A submodule has no content here: its line is the id.
-	if strings.Contains("\n"+s.patch, "\n+Subproject commit "+s.new+"\n") {
+	if submodule(s.patch, '+', s.new) {
 		return true, nil
 	}
 	var old []byte
@@ -194,6 +196,11 @@ func (s diffSection) whole(content func(id string) ([]byte, error)) (bool, error
 	}
 	text, ok := patched(old, s.patch, '+')
 	return ok && hasGitID(text, s.new), nil
+}
+
+// submodule: it has no content here, its line is the id.
+func submodule(patch string, sign byte, id string) bool {
+	return strings.Contains("\n"+patch, "\n"+string(sign)+"Subproject commit "+id+"\n")
 }
 
 // patched applies hunks to a text. add is the sign of the lines that it gains: with '-' and no text,
