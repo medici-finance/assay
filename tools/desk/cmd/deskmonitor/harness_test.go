@@ -254,8 +254,12 @@ func (f *forgeFake) serve(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write(b)
 		return
 	}
-	if rd.PRRows > 0 && !isIssues { // what fills the page guard of the REST listing is not in the way here
-		w.WriteHeader(http.StatusNotFound)
+	if strings.Contains(body.Query, "items:issues(") {
+		if rd.PRRows > 0 { // what fills the page guard of the REST listing would not be in the way here
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		f.serveKeptIssues(w, rd, repo, body.Variables)
 		return
 	}
 	if len(rd.GraphQLErrors) > 0 {
@@ -307,10 +311,6 @@ func (f *forgeFake) serve(w http.ResponseWriter, r *http.Request) {
 			})
 		}
 		_ = json.NewEncoder(w).Encode(items)
-		return
-	}
-	if strings.Contains(body.Query, "items:issues(") {
-		f.serveKeptIssues(w, rd, repo, body.Variables)
 		return
 	}
 	// The chosen-change read: a slot per number, null where no such PR is recorded.
