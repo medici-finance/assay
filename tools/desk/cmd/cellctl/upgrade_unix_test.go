@@ -1525,7 +1525,7 @@ func TestUpgradeCopiesNoToken(t *testing.T) {
 	for url, want := range map[string]string{
 		"https://me:glpat-secret@h.test/acme/app.git": "https://h.test/acme/app.git",
 		"HTTPS://glpat-secret@h.test/acme/app.git":    "HTTPS://h.test/acme/app.git",
-		"ssh://git@github.com/acme/app.git":               "ssh://git@github.com/acme/app.git",
+		"ssh://git@github.com/acme/app.git":           "ssh://git@github.com/acme/app.git",
 	} {
 		w := newUpgradeWorld(t, "gitlab")
 		w.sh(w.app, "git", "remote", "set-url", "origin", url)
