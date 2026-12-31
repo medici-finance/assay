@@ -27,7 +27,6 @@ import (
 	"github.com/medici-finance/assay/statusgen/fact"
 
 	"fmt"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -170,7 +169,7 @@ type DecisionWait struct {
 	Unknown string
 }
 
-var decisionMarkerRe = regexp.MustCompile(DecisionGateMarkerPrefix + `:\s*([^\s>]+)`)
+var decisionMarkerRe = lazyRegexp(DecisionGateMarkerPrefix + `:\s*([^\s>]+)`)
 
 // BriefDecisionWait names the brief's decision issue and reads whether it still waits on a
 // ruling. isRatifier answers who records a ruling; nil means no ratifying identity is
@@ -283,8 +282,8 @@ func decisionBriefSpellings(id string) []string {
 }
 
 var (
-	decisionSlashIDRe = regexp.MustCompile(`^([A-Za-z0-9_-]+)/([0-9]+[A-Za-z]?)$`)
-	decisionColonIDRe = regexp.MustCompile(`^assay:[A-Za-z0-9_-]+:([A-Za-z0-9_-]+):([0-9]+[A-Za-z]?)$`)
+	decisionSlashIDRe = lazyRegexp(`^([A-Za-z0-9_-]+)/([0-9]+[A-Za-z]?)$`)
+	decisionColonIDRe = lazyRegexp(`^assay:[A-Za-z0-9_-]+:([A-Za-z0-9_-]+):([0-9]+[A-Za-z]?)$`)
 )
 
 // normalizeDecisionBriefID reduces both brief-id spellings to `stream:NN`, as the helper's

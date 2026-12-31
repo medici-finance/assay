@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 
@@ -14,7 +13,7 @@ import (
 
 // Placeholder stems may include the source repository's short name. It is a display
 // label, not a repository identity. Read the actual repository from the placeholder.
-var issuePlaceholderStem = regexp.MustCompile(`^(?:[a-zA-Z0-9_.-]+-)?issue-([1-9][0-9]*)$`)
+var issuePlaceholderStem = lazyRegexp(`^(?:[a-zA-Z0-9_.-]+-)?issue-([1-9][0-9]*)$`)
 
 func PlaceholderIssueNumber(stem string) int {
 	m := issuePlaceholderStem.FindStringSubmatch(stem)

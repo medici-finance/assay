@@ -250,6 +250,7 @@ func (p *provisioner) dryRun() {
 	p.outf("[dry-run] would set approvals: merge_requests_author_approval=false, merge_requests_disable_committers_approval=true")
 	p.outf("[dry-run] would protect tags '%s' with create_access_level=%d (Maintainers)", protectedTagGlob, protectedTagCreateLevel)
 	p.outf("[dry-run] would set only_allow_merge_if_pipeline_succeeds=true and only_allow_merge_if_all_discussions_are_resolved=true")
+	p.outf("[dry-run] would put the description of a merge request into its merge commit, unless the project has a template of its own")
 	for _, l := range fleetLabels {
 		p.outf("[dry-run] would create project label '%s' (#%s, idempotent)", l.Name, l.Color)
 	}

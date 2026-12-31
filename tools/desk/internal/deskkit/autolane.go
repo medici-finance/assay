@@ -36,7 +36,6 @@ import (
 	"fmt"
 	"math"
 	"os"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -284,7 +283,7 @@ const (
 	autoLaneMaxDailyCap = 100
 )
 
-var autoLaneRepoSlugRe = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
+var autoLaneRepoSlugRe = lazyRegexp(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 
 // LoadAutoLaneConfig reads the lane keys from the process roster and parses them. An
 // unconfigured or refused ROSTER closes the lane too: an opt-in that cannot be checked
@@ -1091,7 +1090,7 @@ func AutoLaneEjectedOnForge(comments []Comment, reviewerLogin string) bool {
 // autoLaneNegationRe voids an acceptance line: a body that also carries a word from this
 // rejection/negation lexicon is ambiguous, and an ambiguous artifact is not an authorization.
 // It is a word lexicon, not a reading of intent.
-var autoLaneNegationRe = regexp.MustCompile(`(?i)\b(reject(s|ed|ing)?|not[ \t]+(accepted|approved|enacted)|do[ \t]+not|don't|revok(e|es|ed|ing)|withdraw(s|n)?|declin(e|es|ed)|veto(es|ed)?|rescind(s|ed)?)\b`)
+var autoLaneNegationRe = lazyRegexp(`(?i)\b(reject(s|ed|ing)?|not[ \t]+(accepted|approved|enacted)|do[ \t]+not|don't|revok(e|es|ed|ing)|withdraw(s|n)?|declin(e|es|ed)|veto(es|ed)?|rescind(s|ed)?)\b`)
 
 // AutoLaneEnactLine is the exact line the sign-off artifact must open with.
 const AutoLaneEnactLine = "Enact: " + AutoLaneRulingID

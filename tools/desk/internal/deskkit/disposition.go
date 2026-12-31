@@ -39,7 +39,6 @@ package deskkit
 
 import (
 	"fmt"
-	"regexp"
 	"sort"
 	"strings"
 )
@@ -190,7 +189,7 @@ func dispositionFooter(v DispositionVerdict) string {
 	return "This PR is still live work: the orphan sweep may re-dispatch it.\n"
 }
 
-var dispositionFieldRe = regexp.MustCompile(`(?i)^\s*(Disposition|Evidence|Recorded-By|Recorded-At)\s*:\s*(.*)$`)
+var dispositionFieldRe = lazyRegexp(`(?i)^\s*(Disposition|Evidence|Recorded-By|Recorded-At)\s*:\s*(.*)$`)
 
 // ParseDispositionMarker extracts the record from a comment body. ok is false when the
 // body carries no envelope, or carries one whose Disposition: line is missing or names a
