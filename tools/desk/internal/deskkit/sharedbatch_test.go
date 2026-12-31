@@ -99,10 +99,10 @@ func TestReviewWindowPastAStoredLastPage(t *testing.T) {
 	}))
 	defer srv.Close()
 	f, _ := sharedProgram(t, srv.URL)
-	for _, n := range []int{150, 200, 250, 470, 500} {
+	for _, n := range []int{99, 100, 101, 150, 200, 250, 470, 500} {
 		reviews = n
 		got, why, err := f.inspectionReviewWindow(ForgeRepo{Owner: "o", Name: "r"}, 1)
-		if err != nil || len(got) == 0 || got[len(got)-1].ID != int64(n) || strings.Contains(why, "unknown") {
+		if err != nil || len(got) == 0 || got[len(got)-1].ID != int64(n) || strings.Contains(why, "unknown") || n <= 200 && len(got) != n || n > 100 && n <= 200 && why != "" {
 			t.Errorf("of %d reviews the window has %d, %q, %v", n, len(got), why, err)
 		}
 		all, err := f.ReviewsAtHead(ForgeRepo{Owner: "o", Name: "r"}, 1)

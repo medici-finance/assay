@@ -1696,13 +1696,21 @@ func (g *GitHubForge) inspectionReviewWindow(repo ForgeRepo, number int) ([]Revi
 	if !goesOn(h, len(first), forgeReviewPerPage) {
 		return first, "", nil
 	}
+	const unproven = "oldest review page retained; newest coverage cannot be established from pagination"
 	last := lastReviewPage(h)
-	if last < 2 {
-		return first, "oldest review page retained; newest coverage cannot be established from pagination", nil
+	// A full page that names no other is the only one, or was when it was stored (see below).
+	alone := last < 2 && !hasNextLink(h)
+	if alone {
+		last = 2
+	} else if last < 2 {
+		return first, unproven, nil
 	}
 	rows, lastHeader, err := g.reviewPage(repo, number, last)
 	if err != nil {
 		return first, "oldest review page retained; newest page unavailable: " + err.Error(), nil
+	}
+	if alone && len(rows) == 0 {
+		return first, unproven, nil
 	}
 	// The page number can be out of date: GitHub's validator covers a page's rows and not its Link
 	// header, so a first page confirmed by a 304 still names the last page of when it was stored.
