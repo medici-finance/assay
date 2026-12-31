@@ -84,12 +84,12 @@ func TestTheReadOfOneCommitHoldsUpNoOther(t *testing.T) {
 			t.Error("the second read waits for the first")
 		}
 	})
-	g := &GitHubForge{Token: t.Name(), BaseURL: srv.URL}
 	var all sync.WaitGroup
 	for i := range 8 {
 		all.Add(1)
 		go func() {
 			defer all.Done()
+			g := &GitHubForge{Token: t.Name(), BaseURL: srv.URL} // each group of a run has its own
 			if _, err := g.commitAccounts(ForgeRepo{Owner: "o", Name: "r"}, []gqlCommit{nameless(i, fmt.Sprintf("%d@example.test", i%2))}); err != nil {
 				t.Error(err)
 			}

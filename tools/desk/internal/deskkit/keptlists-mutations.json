@@ -89,13 +89,7 @@
       "name": "an overlap of two minutes (an update served later is lost)",
       "file": "internal/deskkit/keptlists.go",
       "old": "from = seen.Add(-keptOverlap)",
-      "new": "from = seen.Add(-keptAgain)"
-    },
-    {
-      "name": "every look goes back by the whole overlap (a busy repository's list is never kept)",
-      "file": "internal/deskkit/keptlists.go",
-      "old": "from = seen.Add(-keptAgain)",
-      "new": "from = seen.Add(-keptOverlap)"
+      "new": "from = seen.Add(-2 * time.Minute)"
     },
     {
       "name": "a second look does not stop where the last one began",

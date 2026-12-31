@@ -616,7 +616,9 @@ func TestKeptListOfManyNames(t *testing.T) {
 			who, fork := fmt.Sprintf("U%d", i+1000), fmt.Sprintf("F%d", i+10)
 			h.users[who], h.forks[fork] = fmt.Sprintf("user%d", i), fmt.Sprintf("fork%d/r", i)
 			h.add(&h.issues, who, "L1")
-			h.add(&h.changes, who).fork = fork
+			if i < 450 {
+				h.add(&h.changes, who).fork = fork
+			}
 		}
 		for _, list := range []string{"open issues", "open changes"} {
 			h.same("first", list)
@@ -629,10 +631,12 @@ func TestKeptListOfManyNames(t *testing.T) {
 	}
 	// One name more than a request can check: the list is left to the plain read, which costs what it did.
 	h := newKeptHub(t)
-	for i := range keptNames * keptNameSlots {
-		who := fmt.Sprintf("U%d", i+1000)
-		h.users[who] = who
-		h.add(&h.issues, who, "L1")
+	for i := range keptNames*keptNameSlots + 1 {
+		if i%100 == 0 {
+			h.add(&h.issues, "U1")
+		}
+		id, last := fmt.Sprintf("K%d", i), h.issues[len(h.issues)-1]
+		h.labels[id], last.labels = id, append(last.labels, id)
 	}
 	h.same("first", "open issues")
 	for _, when := range []string{"again", "and again"} {

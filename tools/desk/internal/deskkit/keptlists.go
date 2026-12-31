@@ -49,8 +49,6 @@ const (
 	// keptOverlap is how far before the newest update of the last read the next one goes back, for an
 	// update that the forge had stamped and did not serve yet.
 	keptOverlap = 20 * time.Minute
-	// keptAgain is the same for a second look within one read, as far as its first page has room.
-	keptAgain = 2 * time.Minute
 	// keptWalkAgain is how old the last whole walk may be.
 	keptWalkAgain = 12 * time.Hour
 	// keptRest is how long a list that does not add up, even walked afresh, is left to the plain read.
@@ -571,26 +569,22 @@ func (h *keptList[N]) agrees(k keptKind[N], count int) error {
 // keptUpdate reads what was updated since the last read, newest first. Something updated while
 // that takes several requests moves to the front, behind the walk, so the front is then read again
 // until one answer holds all that is new. That answer has the count too. Only the first look goes back
-// by the whole keptOverlap, or none where walked says that all was read just now: in a repository
-// where much moves, one answer could never hold that.
+// by the whole keptOverlap. A further one, and one where walked says that all was read just now, is
+// over where the last one began: where much moves, one answer could never hold more.
 func keptUpdate[N any](g *GitHubForge, repo ForgeRepo, k keptKind[N], h *keptList[N], walked bool) (int, error) {
 	names := h.names(k)
 	if len(names) > keptNames*keptNameSlots {
 		return 0, errKeptNames
 	}
 	reads := 0
-	// All that was updated before seen is in Items. from is how far a look goes back. Zero: there was
-	// nothing yet.
-	seen, from := h.Since, time.Time{}
-	if !seen.IsZero() {
-		from = seen.Add(-keptOverlap)
-	}
+	seen := h.Since // all that was updated before is in Items. Zero: there was nothing yet
 	var order []int // of the items that were looked at, newest first
 	for pass := range keptPasses {
-		again := walked || pass > 0
-		if again && !seen.IsZero() {
-			from = seen.Add(-keptAgain)
+		var from time.Time // how far the look goes back at most
+		if !seen.IsZero() {
+			from = seen.Add(-keptOverlap)
 		}
+		again := walked || pass > 0
 		pages := 0
 		var newest time.Time
 		var look []int
