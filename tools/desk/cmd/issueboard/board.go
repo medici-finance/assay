@@ -241,7 +241,8 @@ func (r *issueReader) fetchIssueState(num int) (state, title string, err error) 
 
 // fetchIssueBlessed evaluates the blessing for an issue whose AUTHOR is
 // untrusted: ONE bounded `gh api graphql` read (deskkit.IssueTrustQuery) per such
-// issue — trusted authors cost zero extra calls. The read is a GraphQL QUERY (the
+// issue, or its share of one read of many (readahead.go) — trusted authors cost
+// zero extra calls. The read is a GraphQL QUERY (the
 // PATH-shim test allows graphql invocations only when no mutation appears). It needs
 // lastEditedAt (content-edit tracking; REST updated_at moves on labels) and numeric
 // databaseIds (recycled-login defense). An incomplete payload (any connection past
@@ -267,6 +268,9 @@ func (r *issueReader) fetchIssueBlessed(num int) (bool, error) {
 // single page.
 func (r *issueReader) fetchIssueTrustPayload(num int) (bodyEdited time.Time, events []deskkit.ContentEvent, complete bool, err error) {
 	f, fr, repo := r.forge, r.repo, r.repo.Slug()
+	if ahead := r.trust[num]; ahead != nil {
+		return ahead.BodyEdited, ahead.Events, ahead.Complete, nil
+	}
 	tp, terr := f.IssueTrustEvents(fr, num)
 	if terr != nil {
 		return time.Time{}, nil, false, deskkit.Unverifiable(fmt.Sprintf("cannot read events for %s#%d", repo, num), terr)
@@ -293,71 +297,14 @@ func (r *issueReader) fetchIssueTrustPayload(num int) (bodyEdited time.Time, eve
 // and one long thread never fails the whole board again.
 func (r *issueReader) fetchIssueEvents(num int) (events []deskkit.ContentEvent, complete bool, err error) {
 	f, fr, repo := r.forge, r.repo, r.repo.Slug()
-	if r.eventNext < len(r.eventNumbers) && r.eventNumbers[r.eventNext] == num {
-		end := min(r.eventNext+deskkit.IssueCommentBatchSize, len(r.eventNumbers))
-		payloads, batchErr := deskkit.ReadIssueCommentEvents(f, fr, r.eventNumbers[r.eventNext:end])
-		if batchErr != nil {
-			return nil, false, deskkit.Unverifiable(fmt.Sprintf("cannot read events for %s#%d", repo, num), batchErr)
-		}
-		r.eventPayloads = payloads
-		r.eventNext = end
-	}
-	if payload, ok := r.eventPayloads[num]; ok {
-		delete(r.eventPayloads, num)
-		return payload.Events, payload.Complete, nil
+	if ahead := r.events.take(num); ahead != nil {
+		return ahead.Events, ahead.Complete, nil
 	}
 	tp, terr := f.IssueContentEvents(fr, num)
 	if terr != nil {
 		return nil, false, deskkit.Unverifiable(fmt.Sprintf("cannot read events for %s#%d", repo, num), terr)
 	}
 	return tp.Events, tp.Complete, nil
-}
-
-// Only known-trusted, selected escalation rows can be read ahead. Untrusted
-// authors keep their original trust-then-history sequence, including quarantine
-// and body-edit/numeric-identity checks. Duplicate listing identities retain
-// their original separate reads. This plan and its bounded results belong to
-// this repository's current collection only.
-func (r *issueReader) planIssueEvents(issues []ghIssue, byKey map[string]placeholderRow, projection issueflow.Projection, toFilter string) {
-	if !deskkit.CanBatchIssueComments(r.forge) {
-		return
-	}
-	seen := map[int]bool{}
-	for _, candidate := range issues {
-		if seen[candidate.Number] {
-			r.eventNumbers = nil
-			return
-		}
-		seen[candidate.Number] = true
-		if !deskkit.TrustedAuthor(candidate.Author.Login) {
-			continue
-		}
-		names := labelNames(candidate.Labels)
-		decisionOwed := hasDecisionLabel(names)
-		role, state := deskkit.AddressedToOf(names)
-		addressed := state == deskkit.RaisedByStamped
-		if !decisionOwed && !addressed {
-			continue
-		}
-		if toFilter != "" && (!addressed || !addresseeMatches(role, toFilter)) {
-			continue
-		}
-		_, hasPh := byKey[r.repo.Slug()+"#"+strconv.Itoa(candidate.Number)]
-		helpWanted := false
-		for _, label := range names {
-			if strings.EqualFold(strings.TrimSpace(label), "help wanted") {
-				helpWanted = true
-			}
-		}
-		if projection != issueflow.Full && !issueflow.Select(projection, issueflow.Candidate{
-			HasPlaceholder: hasPh, Excluded: hasExcludedLabel(names), DecisionOwed: decisionOwed,
-			Addressed: addressed, Role: role, AddressUnknown: state == deskkit.RaisedByIndeterminate,
-			HelpWanted: helpWanted,
-		}, toFilter) {
-			continue
-		}
-		r.eventNumbers = append(r.eventNumbers, candidate.Number)
-	}
 }
 
 // labelHistoryHold is the issue board's SUPERSET test over an issue's label history
@@ -395,6 +342,9 @@ func labelHistoryHold(h *deskkit.LabelHistory) (held, unverifiable bool, reason 
 // history is NOT an error — the caller degrades that one row.
 func (r *issueReader) fetchLabelHistory(num int) (*deskkit.LabelHistory, error) {
 	f, fr, repo := r.forge, r.repo, r.repo.Slug()
+	if ahead := r.histories.take(num); ahead != nil {
+		return ahead, nil
+	}
 	h, herr := f.IssueLabelHistory(fr, num)
 	if herr != nil {
 		return nil, deskkit.Unverifiable(fmt.Sprintf("cannot read the label history for %s#%d", repo, num), herr)
@@ -797,34 +747,21 @@ func computeProjection(root string, now time.Time, slaDays int, toFilter string,
 		if err != nil {
 			return nil, nil, err
 		}
-		reader.planIssueEvents(issues, byKey, projection, toFilter)
+		reader.planReads(issues, byKey, projection, toFilter)
 		seen := map[string]bool{}
 
 		for _, iss := range issues {
 			key := repo + "#" + strconv.Itoa(iss.Number)
 			seen[key] = true // even quarantined issues are OPEN — never mistake one for closed
 
-			names := labelNames(iss.Labels)
-			ph, hasPh := byKey[key]
-			decisionOwed := hasDecisionLabel(names)
-			addrRole, addrState := deskkit.AddressedToOf(names)
-			addressed := addrState == deskkit.RaisedByStamped
-			helpWanted := false
-			for _, n := range names {
-				if strings.EqualFold(strings.TrimSpace(n), "help wanted") {
-					helpWanted = true
-				}
-			}
+			facts := factsOf(repo, iss, byKey)
 			// Select before trust/comment/history reads. seen remains global above:
 			// excluding a row must never make its open placeholder look closed.
-			if projection != issueflow.Full && !issueflow.Select(projection, issueflow.Candidate{
-				HasPlaceholder: hasPh, Excluded: hasExcludedLabel(names),
-				DecisionOwed: decisionOwed, Addressed: addressed, Role: addrRole,
-				AddressUnknown: addrState == deskkit.RaisedByIndeterminate,
-				HelpWanted:     helpWanted,
-			}, toFilter) {
+			if !facts.selected(projection, toFilter) {
 				continue
 			}
+			names, ph, hasPh := facts.names, facts.ph, facts.hasPh
+			decisionOwed, addressed, addrRole := facts.decisionOwed, facts.addressed, facts.addrRole
 
 			// Trust gate: untrusted author → the ONE bounded trust-events read; no
 			// CURRENT blessing (bless-then-edit aware) → quarantine (visible,
@@ -849,7 +786,7 @@ func computeProjection(root string, now time.Time, slaDays int, toFilter string,
 
 			// The --to view shows ONLY that role's inbox: an issue addressed to a different
 			// role (or to nobody) is not part of it and is dropped before any extra read.
-			if toFilter != "" && (!addressed || !addresseeMatches(addrRole, toFilter)) {
+			if !facts.inInbox(toFilter) {
 				continue
 			}
 
@@ -885,18 +822,9 @@ func computeProjection(root string, now time.Time, slaDays int, toFilter string,
 				}
 			}
 
-			action := classifyIssue(issueClassifyInput{
-				open:               true,
-				hasPlaceholder:     hasPh,
-				placeholderDone:    hasPh && ph.Status == "done",
-				excludedLabel:      hasExcludedLabel(names),
-				blocked:            hasPh && ph.Blocked == "awaiting-issue-response",
-				decisionOwed:       decisionOwed,
-				agedPastSLA:        agedPastSLA,
-				addressed:          addressed,
-				addressUnknown:     addrState == deskkit.RaisedByIndeterminate,
-				addresseeResponded: addresseeResponded,
-			})
+			in := facts.classifyInput()
+			in.agedPastSLA, in.addresseeResponded = agedPastSLA, addresseeResponded
+			action := classifyIssue(in)
 			row := issueBoardRow{Repo: repo, Number: iss.Number, Title: iss.Title, Action: action, AgeDays: ageDays, EscalationUnverifiable: escalationUnverifiable}
 			// An issue that would be offered as un-briefed work pays ONE label-history read
 			// (the label-removal hold): history that gives the scanner a hold decision to make turns the

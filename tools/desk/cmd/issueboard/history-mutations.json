@@ -1,5 +1,5 @@
 {
-  "test": "go test ./cmd/issueboard ./internal/deskkit -count=1 -timeout 120s -run '^(TestCostHistoryFixture|TestHistoryBatchFlow|TestHistorySecondCaller|TestHistoryPages|TestHistoryTrustLabels|TestHistoryDuplicateRows|TestCommentBatchScope|TestCommentBatchPages|TestCommentBatchFaults|TestCommentBatchPoints)$'",
+  "test": "go test ./cmd/issueboard ./internal/deskkit -count=1 -timeout 120s -run '^(TestCostHistoryFixture|TestHistoryBatchFlow|TestHistorySecondCaller|TestHistoryPages|TestHistoryTrustLabels|TestHistoryDuplicateRows|TestCommentBatchScope|TestCommentBatchPages|TestCommentBatchFaults|TestCommentBatchPoints|TestReadAheadSameBoardFewRequests|TestReadAheadReadsOnWhereOnePageCannotTell|TestReadAheadAsksForLessAfterATimeout|TestReadAheadErrorIsAboutItsOwnIssue|TestReadAheadWithoutSharedQueries|TestReadAheadShrinksAfterASlowAnswer)$'",
   "control": {
     "name": "discard successful native observations",
     "file": "internal/deskkit/issuecomments.go",
@@ -81,9 +81,9 @@
     },
     {
       "name": "prefetch untrusted authors before blessing",
-      "file": "cmd/issueboard/board.go",
-      "old": "if !deskkit.TrustedAuthor(candidate.Author.Login) {",
-      "new": "if false {"
+      "file": "cmd/issueboard/readahead.go",
+      "old": "err != nil || !blessed {",
+      "new": "err != nil {"
     },
     {
       "name": "skip original REST label-history reads",
@@ -108,6 +108,48 @@
       "file": "cmd/issueboard/projection_cost_test.go",
       "old": "repository[fmt.Sprintf(\"a%d\", slot)] = map[string]any{\"number\": n,",
       "new": "repository[\"issue\"] = map[string]any{\"number\": n,"
+    },
+    {
+      "name": "read every label history by itself",
+      "file": "cmd/issueboard/readahead.go",
+      "old": "histories.numbers = append(histories.numbers, candidate.Number)",
+      "new": "_ = histories"
+    },
+    {
+      "name": "read every trust query by itself",
+      "file": "cmd/issueboard/readahead.go",
+      "old": "trust.numbers = append(trust.numbers, candidate.Number)",
+      "new": "_ = trust"
+    },
+    {
+      "name": "take a label by its name of today",
+      "file": "internal/deskkit/itembatch.go",
+      "old": "err1 != nil || err2 != nil || !changed.Before(at)",
+      "new": "err1 != nil || err2 != nil"
+    },
+    {
+      "name": "cut a label history off after its first page",
+      "file": "internal/deskkit/itembatch.go",
+      "old": "\tif !more {\n\t\tif read, whole := k.read(repo, n, raw); whole {",
+      "new": "\tif !more || part == ItemLabelMarks {\n\t\tif read, whole := k.read(repo, n, raw); whole {"
+    },
+    {
+      "name": "give up a comment batch that the forge did not finish",
+      "file": "internal/deskkit/issuereadahead.go",
+      "old": "queue = append(queue, group[:len(group)/2], group[len(group)/2:])",
+      "new": "return out, len(out) > 0"
+    },
+    {
+      "name": "ask for as much after a slow answer",
+      "file": "cmd/issueboard/readahead.go",
+      "old": "a.size = max(a.size/2, minReadAhead)",
+      "new": "_ = minReadAhead"
+    },
+    {
+      "name": "go on asking a forge that answers nothing",
+      "file": "cmd/issueboard/readahead.go",
+      "old": "!goOn {",
+      "new": "!goOn && false {"
     }
   ]
 }

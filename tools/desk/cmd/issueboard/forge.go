@@ -80,11 +80,11 @@ type issueReadForge interface {
 // observations are consumed in issue order. The next invocation resolves and
 // reads anew, and opaque readers retain their original individual operations.
 type issueReader struct {
-	forge         issueReadForge
-	repo          deskkit.ForgeRepo
-	eventNumbers  []int
-	eventNext     int
-	eventPayloads map[int]*deskkit.TrustPayload
+	forge     issueReadForge
+	repo      deskkit.ForgeRepo
+	trust     map[int]*deskkit.TrustPayload // read ahead, as are the two below (readahead.go)
+	events    *readAhead[deskkit.TrustPayload]
+	histories *readAhead[deskkit.LabelHistory]
 }
 
 func newIssueReader(repo string, observers ...deskkit.RequestObserver) (*issueReader, error) {

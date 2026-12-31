@@ -12,9 +12,11 @@ import (
 )
 
 // IssueCommentBatchSize bounds lookahead, not a thread's history. Each thread
-// keeps its original first:100 selection and forgeMaxEventPages limit. Five
-// aliases keep a response to at most 500 selected comment nodes per page.
-const IssueCommentBatchSize = 5
+// keeps its original first:100 selection and forgeMaxEventPages limit. Fifty
+// aliases keep a response to at most 5,000 selected comment nodes per page, a
+// hundredth of the forge's node limit and one point of its hourly allowance.
+// ReadAheadIssueComments halves a batch that the forge does not finish.
+const IssueCommentBatchSize = 50
 
 type issueCommentGetter interface {
 	IssueContentEvents(ForgeRepo, int) (*TrustPayload, error)
@@ -177,7 +179,7 @@ func (g *GitHubForge) issueCommentEvents(repo ForgeRepo, numbers []int) (map[int
 
 // Decode the envelope incrementally and retain only one alias's wire page at a
 // time. There is no new aggregate byte limit that could reject a set of valid
-// legacy threads. At most five original bounded histories are retained; unknown
+// legacy threads. At most one batch of bounded histories is retained; unknown
 // fields are skipped without decoding the whole batch into a RawMessage.
 func readCommentBatch(body io.Reader, aliases map[string]int, repo ForgeRepo) (map[int]*issueCommentObservation, json.RawMessage, bool, error) {
 	dec := json.NewDecoder(body)
