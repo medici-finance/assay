@@ -48,7 +48,7 @@ func (p *program) ask(path string) string {
 // listing was under way can be from before a push that the listing shows, and is not taken after it,
 // by the program that read the listing or by one that joined it.
 func TestNothingFromBeforeTheEndOfAnAnswer(t *testing.T) {
-	for _, first := range []string{"/graphql", "/repos/o/r/pulls", pull} {
+	for n, first := range []string{"/graphql", "/repos/o/r/pulls", pull, "/graphql", "/repos/o/r/pulls", pull} {
 		h := newHost(t)
 		in, release := h.forge.hold(first)
 		other, b, joiner := h.program("app1-a", true), h.program("app1-a", true), h.program("app1-a", true)
@@ -68,10 +68,9 @@ func TestNothingFromBeforeTheEndOfAnAnswer(t *testing.T) {
 		if joiner.p.Counters().Hit != 1 {
 			t.Errorf("%s was not joined", first)
 		}
-		for _, p := range []*program{b, joiner} {
-			if s := p.get(files); !strings.Contains(s, `"v":1`) {
-				t.Errorf("%s said version 1, and the files read after it are from before the push: %s", first, s)
-			}
+		reader := []*program{b, joiner}[n/3] // one of them: the other would only take what this one read
+		if s := reader.get(files); !strings.Contains(s, `"v":1`) {
+			t.Errorf("%d: %s said version 1, and the files read after it are from before the push: %s", n, first, s)
 		}
 	}
 }
@@ -118,8 +117,6 @@ func TestEveryAnswerHoldsLaterReads(t *testing.T) {
 		"own conditions": {method: "GET", path: list, header: "If-None-Match", code: 200, answer: `[]`, then: files},
 		"the change, then its head's checks": {method: "GET", path: "/repos/o/r/pulls/7", code: 200, answer: `{"head":"new"}`,
 			then: "/repos/o/r/commits/" + strings.Repeat("a", 40) + "/check-runs"},
-		"the checks, then their change": {method: "GET", path: "/repos/o/r/commits/" + strings.Repeat("a", 40) + "/check-runs", code: 200, answer: `{}`,
-			then: "/repos/o/r/pulls/7"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := newHost(t)
@@ -145,8 +142,7 @@ func TestEveryAnswerHoldsLaterReads(t *testing.T) {
 			if err != nil || resp.StatusCode != tc.code {
 				t.Fatal(resp, err)
 			}
-			_, _ = io.Copy(io.Discard, resp.Body)
-			resp.Body.Close()
+			defer resp.Body.Close() // its status alone says something already
 			if s := b.get(tc.then); !strings.Contains(s, `"v":1`) {
 				t.Errorf("read after it and from before it: %s", s)
 			}
@@ -312,6 +308,8 @@ func TestFixedContentStandsOutsideTheOrder(t *testing.T) {
 		{"/repos/o/r/contents/a/b.yml?ref=" + one, "", true},
 		{"/repos/o/r/compare/" + one + "..." + two + "?per_page=100", "", true},
 		{"/repos/o/r/git/trees/" + one + "?recursive=1", "", true},
+		{"/repos/o/r/commits/" + one, "", true},
+		{"/repos/o/r/commits/main", "", false},
 		{"/graphql", object(`"rev":"` + one + `","expr":"` + one + `:docs"`), true},
 		{"/graphql", object(`"rev":"` + one + `","file":"a"`), true},
 		{"/repos/o/r/contents/a/b.yml?ref=main", "", false},
@@ -352,4 +350,15 @@ func TestFixedContentStandsOutsideTheOrder(t *testing.T) {
 		c.get(pull)
 		h.wantSent(pull+" after "+tc.path+tc.body, want-1)
 	}
+}
+
+// The checks of a commit are held to the changes read before them, and hold back none after: a sweep
+// that reads the checks of one change still joins what others read of the next.
+func TestChecksHoldBackNoChange(t *testing.T) {
+	h := newHost(t)
+	b, other := h.program("app1-a", true), h.program("app1-a", true)
+	other.get(pull)
+	b.get("/repos/o/r/commits/" + strings.Repeat("a", 40) + "/check-runs")
+	b.get(pull)
+	h.wantSent("a change after another's checks", 2)
 }

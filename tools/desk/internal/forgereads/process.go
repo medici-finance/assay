@@ -2,6 +2,7 @@ package forgereads
 
 import (
 	"math"
+	"strings"
 	"sync"
 	"time"
 )
@@ -89,23 +90,17 @@ func (p *Process) add(f func(*Counters)) {
 }
 
 // The scopes of floors. Anything in a repository is held to how the repository stood when this
-// process last read a listing or snapshot of it, and one item's reads are held to each other. A
-// commit and an issue or change are held to each other too: a change names its head, and which
-// change a commit is the head of is not said in the question. What says how the repository stands
-// is held to everything read in it. Fixed content says nothing about when it was read: it is held to
+// process last read a listing or snapshot of it, and one item's reads are held to each other. What is
+// said of a commit (its checks) is held to every change read before it: a change names its head, and
+// which change that is the question does not say. What says how the repository stands is held to
+// everything read in it. Fixed content says nothing about when it was read: it is held to
 // none of this and holds nothing.
 const (
 	everywhere = "*"
 	numbered   = "#"
-	commits    = "@"
 )
 
-func (q question) scopes() (mine, others string) {
-	if q.item[0] == '#' {
-		return q.repo + " " + numbered, q.repo + " " + commits
-	}
-	return q.repo + " " + commits, q.repo + " " + numbered
-}
+func (q question) isNumbered() bool { return strings.HasPrefix(q.item, numbered) }
 
 // moment is the host clock's time, or past every other when it cannot be read: then nothing is
 // shown to be younger.
@@ -130,8 +125,11 @@ func (p *Process) floor(q question) int64 {
 	case q.item == "":
 		return max(p.born, p.floors[""], p.floors[q.repo+" "+everywhere])
 	default:
-		_, others := q.scopes()
-		return max(p.born, p.floors[""], p.floors[q.repo], p.floors[others], p.floors[q.repo+" "+q.item])
+		own := max(p.born, p.floors[""], p.floors[q.repo], p.floors[q.repo+" "+q.item])
+		if !q.isNumbered() {
+			own = max(own, p.floors[q.repo+" "+numbered])
+		}
+		return own
 	}
 }
 
@@ -157,8 +155,9 @@ func (p *Process) took(key string, q question, ended int64) {
 		raise(q.repo)
 		raise(q.repo + " " + everywhere)
 	default:
-		mine, _ := q.scopes()
-		raise(mine)
+		if q.isNumbered() {
+			raise(q.repo + " " + numbered)
+		}
 		raise(q.repo + " " + q.item)
 		raise(q.repo + " " + everywhere)
 	}

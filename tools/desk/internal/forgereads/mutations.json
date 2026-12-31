@@ -10,8 +10,8 @@
     {
       "name": "take an answer whose fetch started before this process",
       "file": "internal/forgereads/process.go",
-      "old": "return max(p.born, p.floors[\"\"], p.floors[q.repo], p.floors[others], p.floors[q.repo+\" \"+q.item])",
-      "new": "return max(0, p.floors[\"\"], p.floors[q.repo], p.floors[others], p.floors[q.repo+\" \"+q.item])"
+      "old": "max(p.born, p.floors[\"\"], p.floors[q.repo], p.floors[q.repo+\" \"+q.item])",
+      "new": "max(0, p.floors[\"\"], p.floors[q.repo], p.floors[q.repo+\" \"+q.item])"
     },
     {
       "name": "take a stored answer again for a second read",
@@ -34,14 +34,14 @@
     {
       "name": "take an item's answer from before the listing it is read against",
       "file": "internal/forgereads/process.go",
-      "old": "p.floors[\"\"], p.floors[q.repo], p.floors[others], p.floors[q.repo+\" \"+q.item])",
-      "new": "p.floors[\"\"], p.floors[others], p.floors[q.repo+\" \"+q.item])"
+      "old": "p.floors[\"\"], p.floors[q.repo], p.floors[q.repo+\" \"+q.item])",
+      "new": "p.floors[\"\"], p.floors[q.repo+\" \"+q.item])"
     },
     {
       "name": "take an item's answer from before its other reads",
       "file": "internal/forgereads/process.go",
-      "old": "p.floors[\"\"], p.floors[q.repo], p.floors[others], p.floors[q.repo+\" \"+q.item])",
-      "new": "p.floors[\"\"], p.floors[q.repo], p.floors[others])"
+      "old": "p.floors[\"\"], p.floors[q.repo], p.floors[q.repo+\" \"+q.item])",
+      "new": "p.floors[\"\"], p.floors[q.repo])"
     },
     {
       "name": "ignore the writes of other processes",
@@ -194,10 +194,10 @@
       "new": "started > r.p.floor(r.question) &&"
     },
     {
-      "name": "take a change from before the checks of its head, or the other way",
+      "name": "take the checks of a commit from before a change that was read",
       "file": "internal/forgereads/process.go",
-      "old": "p.floors[q.repo], p.floors[others], p",
-      "new": "p.floors[q.repo], 0*p.floors[others], p"
+      "old": "if !q.isNumbered() {",
+      "new": "if false {"
     },
     {
       "name": "hold fixed content to the order",

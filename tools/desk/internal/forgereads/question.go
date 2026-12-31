@@ -42,7 +42,7 @@ var (
 	itemRest   = regexp.MustCompile(`^(?:issues|pulls)/([0-9]+)(?:/|$)`)
 	commitRest = regexp.MustCompile(`^commits/([0-9a-fA-F]{40})(?:/|$)`)
 	reads      = regexp.MustCompile(`^\s*(?:query\b|fragment\b|\{)`) // a document may name its fragments first
-	fixedRest  = regexp.MustCompile(`^(?:compare/[0-9a-f]{40}\.\.\.[0-9a-f]{40}|git/(?:trees|blobs|commits)/[0-9a-f]{40})$`)
+	fixedRest  = regexp.MustCompile(`^(?:compare/[0-9a-f]{40}\.\.\.[0-9a-f]{40}|(?:git/(?:trees|blobs|commits)|commits)/[0-9a-f]{40})$`)
 	fullID     = regexp.MustCompile(`^[0-9a-f]{40}$`)
 	notRead    = regexp.MustCompile(`\b(?:mutation|subscription)\b`)
 )
