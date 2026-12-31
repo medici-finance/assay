@@ -1,0 +1,29 @@
+{
+  "test": "go test ./internal/deskkit/ -count=1 -timeout 120s -run 'TestARecordHoldsTheEditTimeOfItsBody|TestForgeLimitSpentReadsNoName'",
+  "control": {
+    "name": "CONTROL — no message says that the limit is used up",
+    "file": "internal/deskkit/itembatch.go",
+    "old": "`(?i)\\brate limit|too many requests|abuse detection`",
+    "new": "`(?i)no such words`"
+  },
+  "mutations": [
+    {
+      "name": "a text that was read again keeps the edit time of the shared answer",
+      "file": "internal/deskkit/itembatch.go",
+      "old": "if !newer || part != ItemIssueEdit && part != ItemChangeEdit {",
+      "new": "if true {"
+    },
+    {
+      "name": "only an issue that was read again has its edit time read again",
+      "file": "internal/deskkit/itembatch.go",
+      "old": "(part == ItemIssue || part == ItemChange)",
+      "new": "part == ItemIssue"
+    },
+    {
+      "name": "a name that reads like a limit counts as one",
+      "file": "internal/deskkit/itembatch.go",
+      "old": "`(?i)\\brate limit|",
+      "new": "`(?i)rate.?limit|"
+    }
+  ]
+}
