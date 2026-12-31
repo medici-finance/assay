@@ -254,8 +254,8 @@ func TestChangesWithoutQueriesIsLikeOneByOne(t *testing.T) {
 		body   string
 		most   int // requests; the 80 issues and 78 edit times are 158
 	}{
-		"its limit is used up":      {403, `{"message":"API rate limit exceeded for installation"}`, 90},
-		"its limit, in the answer":  {200, `{"errors":[{"type":"RATE_LIMITED","message":"API rate limit exceeded"}]}`, 90},
+		"its limit is used up":      {403, `{"message":"API rate limit exceeded for installation"}`, 83},
+		"its limit, in the answer":  {200, `{"errors":[{"type":"RATE_LIMITED","message":"API rate limit exceeded"}]}`, 83},
 		"the credential is refused": {401, `{"message":"Bad credentials"}`, 165},
 		"it is down":                {502, "bad gateway", 200},
 	} {
