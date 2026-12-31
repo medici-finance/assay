@@ -108,8 +108,8 @@ Rules a reader can rely on:
   more than one page then takes one more request, for everything updated since it began, so
   that one issue closing while another reopens is seen too. If more than a hundred issues
   were, as in a bulk edit, that check is asked for twice and both answers must be the same.
-  If the rows still do not add up, or the two differ, the walk starts over, at most three times and within the refresh's request budget; a list that
-  never settles is a failed read.
+  If the rows still do not add up, or the two differ, the walk starts over, at most three
+  times and within the refresh's request budget; a list that never settles is a failed read.
 - A later refresh asks for issues of either state updated since the start of the last walk,
   which is how a close is seen. It sends no ETag: GitHub honours one only for the exact
   token that fetched it, so a validator would stop working at each token renewal.
@@ -140,9 +140,10 @@ operator must act and why, and the server prints a `STOPPED` line when it starts
   from GitHub is such a reason: the server follows none, and does not count it as an answer.
 
 A used-up quota with a reset time only pauses the source. The wait is counted on GitHub's
-clock, from the `Date` of the same answer, so this server's clock does not matter. When the
-stated second has already begun and the quota is still used up, the server waits one second
-longer than the time is past and asks again.
+clock, from the `Date` of the same answer, so a clock here that is ahead cannot cut it short.
+When the
+stated second has already begun and the quota is still used up, the server waits as long as
+that second is past, plus one more, and asks again.
 
 There is no repair command. After finding the cause, an operator provisions a new source and
 admission identity for the repository (`DB.ProvisionRefresh`) and issues the caller
