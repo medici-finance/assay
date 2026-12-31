@@ -176,12 +176,15 @@ func (g *GitHubForge) commitAccounts(repo ForgeRepo, commits []gqlCommit) (map[s
 // so that the many groups of one run do not each read it again.
 var commitNames = struct {
 	sync.Mutex
-	of map[string]commitNamed
-}{of: map[string]commitNamed{}}
+	of map[string]*commitNamed
+}{of: map[string]*commitNamed{}}
 
+// commitNamed is locked while it is read: the groups that wait for it need the same answer. Those
+// that need another one do not wait.
 type commitNamed struct {
+	sync.Mutex
 	CommitRead
-	at time.Time
+	at time.Time // zero: it is not known
 }
 
 const commitNamesFor = time.Minute
@@ -189,16 +192,29 @@ const commitNamesFor = time.Minute
 func (g *GitHubForge) commitOfAddresses(repo ForgeRepo, key, sha string) CommitRead {
 	key = fmt.Sprintf("%s %s %x %s", g.baseURL(), strings.ToLower(repo.Slug()), sha256.Sum256([]byte(g.Token)), key)
 	commitNames.Lock()
-	defer commitNames.Unlock() // one at a time: the groups that wait need the same answer
-	if known, ok := commitNames.of[key]; ok && time.Since(known.at) < commitNamesFor {
+	maps.DeleteFunc(commitNames.of, func(_ string, n *commitNamed) bool {
+		if !n.TryLock() {
+			return false
+		}
+		defer n.Unlock()
+		return time.Since(n.at) >= commitNamesFor
+	})
+	known := commitNames.of[key]
+	if known == nil {
+		known = &commitNamed{}
+		commitNames.of[key] = known
+	}
+	commitNames.Unlock()
+	known.Lock()
+	defer known.Unlock()
+	if time.Since(known.at) < commitNamesFor {
 		return known.CommitRead
 	}
 	forgeAlone.Add(1)
 	at := time.Now()
 	one := g.readCommit(repo, sha, nil, true)
 	if one.Err == nil {
-		maps.DeleteFunc(commitNames.of, func(_ string, n commitNamed) bool { return at.Sub(n.at) >= commitNamesFor })
-		commitNames.of[key] = commitNamed{one, at}
+		known.CommitRead, known.at = one, at
 	}
 	return one
 }
