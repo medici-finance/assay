@@ -80,6 +80,7 @@ func TestK8sUpReportsADeskThatDidNotStart(t *testing.T) {
 // `up` learns from the launch itself why the desk of a k8s cell did not start.
 func TestK8sDeskSaysWhyItDidNotStart(t *testing.T) {
 	c := k8sCell(t)
+	c.Env = newEnvFromProcess()
 	func() {
 		defer func() { _ = recover() }()
 		cmdDesk(c, "the-desk", deskInputs{Cockpit: "nowhere"})
