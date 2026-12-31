@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -235,4 +236,29 @@ func TestKeptStraysFile(t *testing.T) {
 		t.Errorf("an oversized file was accepted: %v", err)
 	}
 	_, _, _ = deskkit.ProcessStart(1)
+}
+
+// A reading of the process table that does not add up is taken again, not given up on: the
+// reconcile asks this right before each signal.
+func TestKeptStraysOnBusyHost(t *testing.T) {
+	churn := exec.Command("/bin/bash", "-c", `cp /bin/bash "$D/cellctl"; for i in 1 2 3; do (while :; do bash -c '"$D/cellctl" -c :'; done) & done; wait`)
+	churn.Env = []string{"PATH=" + os.Getenv("PATH"), "D=" + shortDir(t)}
+	churn.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	d := startStrayDesk(t, `N=loop setsid bash -c "$loop" &`)
+	pid := d.pid("loop")
+	d.w.once.Do(func() { close(d.w.quit) })
+	<-d.w.done
+	d.w.save(true)
+	_ = syscall.Kill(-d.cmd.Process.Pid, syscall.SIGKILL)
+	_ = d.cmd.Wait()
+	if err := churn.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = syscall.Kill(-churn.Process.Pid, syscall.SIGKILL); _ = churn.Wait() })
+	for i := range 150 {
+		got, err := KeptStrays(d.kept, "worker-desk", nil)
+		if err != nil || !slices.ContainsFunc(got, func(m Marked) bool { return m.PID == pid }) {
+			t.Fatalf("reading %d: %v, %v", i, got, err)
+		}
+	}
 }

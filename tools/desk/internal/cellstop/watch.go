@@ -202,6 +202,9 @@ func (w *Watch) decide(b *batch, protect []int) (stop []row, left []Left, err er
 		}
 		if len(ask) > 0 {
 			for pid, where := range listeners(ask, w.nonce) {
+				if where == socketsUnknown && !stillStarted(pid, table[pid].start) {
+					where = "" // it has ended meanwhile, as each short command of a loop does
+				}
 				b.sockets[table[pid].id()] = where
 			}
 		}
@@ -484,6 +487,11 @@ func KeptStrays(path, role string, protect []int) ([]Marked, error) {
 	}
 	w.ownTmux, w.ownScreen = k.Tmux, k.Screen
 	stop, _, err := w.decide(newBatch(), protect)
+	// On a busy host a process can end between being read and its child being read.
+	for try := 0; err != nil && try < 10; try++ {
+		time.Sleep(20 * time.Millisecond)
+		stop, _, err = w.decide(newBatch(), protect)
+	}
 	if err != nil {
 		return nil, err
 	}

@@ -258,7 +258,7 @@ func TestCellDefaultsRefusesPerCellKeys(t *testing.T) {
 		// The launching shell's own.
 		"PATH", "SUDO_USER", "TERM", "LANG",
 		// Carriers cellctl sets for itself or a child.
-		"CELL_KIND_OVERRIDE_INTERNAL", "ASSAY_SCRATCH_ID", "ASSAY_SCRATCH_PARENT", "DESK_SESSION", "CELLCTL_PARITY_MUTATE", "CELLOP_FIXTURE_TRACE",
+		"CELL_KIND_OVERRIDE_INTERNAL", "ASSAY_SCRATCH_ID", "ASSAY_SCRATCH_PARENT", "ASSAY_OUTLIVES_DESK", "DESK_SESSION", "CELLCTL_PARITY_MUTATE", "CELLOP_FIXTURE_TRACE",
 		"CELLCTL_OPERATOR_CONFIG_HOME",
 	}
 	for _, k := range named {

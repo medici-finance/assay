@@ -127,7 +127,7 @@ func buildEnvKeys() []envKey {
 			desc: "How often a running desk supervisor sweeps managed task scratch, as a duration of at least 1m; 0 turns it off."},
 
 		{key: "CELL_STOP_STRAYS", class: envMachine, group: envGroupHarness, def: "on",
-			desc: "When a desk ends, stop the processes it started that are still running: on or off. A process started with ASSAY_OUTLIVES_DESK=1 is left alone."},
+			desc: "When a desk ends, stop the processes it started that are still running: on or off."},
 		{key: envAssayTelemetry, class: envMachine, group: envGroupHarness, def: "0",
 			desc: "Local desk-tool performance logging: exactly 1 opts in; any other value is off. No upload."},
 		{key: "CELL_HARNESS", class: envMachine, group: envGroupHarness, def: "claude",
@@ -375,6 +375,8 @@ func buildEnvKeys() []envKey {
 			why: "is set by cellctl in a managed task's environment and read back by `cellctl scratch` there"},
 		envKey{key: "ASSAY_SCRATCH_PARENT", class: envNotLever, from: envInternal,
 			why: "is set by cellctl in a nested managed task's environment to name the desk that task belongs to"},
+		envKey{key: "ASSAY_OUTLIVES_DESK", class: envNotLever, from: envInternal,
+			why: "marks one process that is to outlive the desk it was started from: cellctl sets it for what it starts there, and a person may in that process's own environment"},
 		envKey{key: "DESK_SESSION", class: envNotLever, from: envInternal,
 			why: "is set by cellctl in each role window and read back by `cellctl scratch` there"},
 		envKey{key: "CELLCTL_OPERATOR_CONFIG_HOME", class: envNotLever, from: envInternal,

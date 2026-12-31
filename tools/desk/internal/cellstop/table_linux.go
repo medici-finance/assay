@@ -1,6 +1,7 @@
 package cellstop
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strconv"
@@ -27,7 +28,7 @@ func processTable() (map[int]row, error) {
 			continue
 		}
 		f, err := os.Open("/proc/" + name + "/stat")
-		if os.IsNotExist(err) || err == syscall.ESRCH {
+		if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ESRCH) {
 			continue
 		}
 		if err != nil {
