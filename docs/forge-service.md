@@ -106,8 +106,9 @@ Rules a reader can rely on:
 - The first walk lists open issues only, without bodies, a hundred to a request. It is
   complete only when the rows add up to the total GitHub reports on every page. A walk of
   more than one page then takes one more request, for everything updated since it began, so
-  that one issue closing while another reopens is seen too. If the rows still do not add up
-  it starts over, at most three times and within the refresh's request budget; a list that
+  that one issue closing while another reopens is seen too. If more than a hundred issues
+  were, as in a bulk edit, that check is asked for twice and both answers must be the same.
+  If the rows still do not add up, or the two differ, the walk starts over, at most three times and within the refresh's request budget; a list that
   never settles is a failed read.
 - A later refresh asks for issues of either state updated since the start of the last walk,
   which is how a close is seen. It sends no ETag: GitHub honours one only for the exact
@@ -124,16 +125,24 @@ What stops a source for good. After any of these no refresh starts, waiting and 
 change nothing, and direct reads are not affected. The reader's message then says that an
 operator must act and why, and the server prints a `STOPPED` line when it starts:
 
-- one 403 or 429 from GitHub that does not say when to ask again: no `Retry-After`, and not
-  a used-up quota with a reset time. An ordinary "Resource not accessible by integration" is
-  one. The rule is forge-neutral/53's and /54's: unknown retry timing holds. A used-up quota
-  with a reset time only pauses the source until then;
+- one answer from GitHub that limits requests without a usable time to ask again. That is a
+  403 or 429 with no `Retry-After` and no used-up quota, and an ordinary "Resource not
+  accessible by integration" is one. It is also any answer, a 200 or a 503 included, whose
+  `Retry-After` cannot be read or is a date already past, or whose used-up quota gives no
+  readable reset time or one more than an hour past. The rule is forge-neutral/53's and
+  /54's: unknown retry timing holds;
 - a forge request whose outcome was never recorded, because the server was killed, or was
   stopped while its database was away. While the server runs it keeps trying to record the
   outcome, so a database restart or an answer slower than the refresh may take only costs
   the reads in between. A clean stop waits up to five seconds for it;
 - the lifetime count at 0;
-- a refresh that ended with its request count in doubt for any other reason.
+- a refresh that ended with its request count in doubt for any other reason. One redirect
+  from GitHub is such a reason: the server follows none, and does not count it as an answer.
+
+A used-up quota with a reset time only pauses the source. The wait is counted on GitHub's
+clock, from the `Date` of the same answer, so this server's clock does not matter. When the
+stated second has already begun and the quota is still used up, the server waits one second
+longer than the time is past and asks again.
 
 There is no repair command. After finding the cause, an operator provisions a new source and
 admission identity for the repository (`DB.ProvisionRefresh`) and issues the caller
@@ -152,9 +161,10 @@ Known limits:
   names itself `postgres-mirror-open-issues-v1`; a reader that needs every closed issue
   cannot use it. It holds no body, label, creation time or page link.
 - At most 9,900 open issues: a refresh takes no more than 100 requests, one of them the
-  check at the end.
-- The server's clock must not be behind GitHub's. An issue whose update time is later than
-  the server's clock fails the read, and the message says so. A direct read has no such
+  check at the end. Just after a bulk edit the check takes more, so the limit is lower then.
+- The server's clock must not be behind GitHub's; one that is ahead does no harm. An issue
+  whose update time is later than the server's clock fails the read, and the message says
+  so. A direct read has no such
   rule. It passes when the clock has caught up and the refresh cooldown is over.
 - An update time that goes back fails each full walk that lists the issue, and the message
   says that the list contradicts the copy. It passes when the issue is next updated. This has
