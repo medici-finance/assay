@@ -1,6 +1,7 @@
 package deskkit
 
 import (
+	"os"
 	"path/filepath"
 	"slices"
 	"sync"
@@ -18,8 +19,9 @@ import (
 // ok is false whenever this machine does not have all of the answer. That says nothing about the
 // repository: the caller then asks the forge, as it did before.
 
-// localIntervalMax is the longest first-parent interval read here, CompareRefs' own bound.
-const localIntervalMax = historyPerPage * historyMaxPages
+// localInterval is what CompareRefs and GetCommit read whole of an interval. One past it is no
+// answer here either: a machine with a checkout must not say more than one without.
+var localInterval = gitcore.IntervalLimits{Commits: historyPerPage * historyMaxPages, Paths: historyPerPage*commitFileMaxPages - 1}
 
 // localCheckout is one opened checkout. go-git's object reads are not safe side by side.
 type localCheckout struct {
@@ -70,19 +72,23 @@ func fromLocalCheckout[T any](repo ForgeRepo, read func(*gitcore.Repo) (T, error
 }
 
 // LocalIntervalPaths is every path changed by the commits on head's first-parent chain back to
-// base, each against its first parent: both paths of a moved file.
-func LocalIntervalPaths(repo ForgeRepo, base, head string) (map[string]bool, bool) {
-	if base == head || !immutableCommitRef(base) || !immutableCommitRef(head) {
+// base, each against its first parent: both paths of a moved file. It is for a backend that serves
+// CompareRefs, and answers only within that read's bounds: elsewhere the interval is
+// could-not-check, with a checkout or without.
+func LocalIntervalPaths(f Forge, repo ForgeRepo, base, head string) (map[string]bool, bool) {
+	if _, ok := backendOf(f).(*GitHubForge); !ok || base == head || !immutableCommitRef(base) || !immutableCommitRef(head) {
 		return nil, false
 	}
 	return fromLocalCheckout(repo, func(r *gitcore.Repo) (map[string]bool, error) {
-		return r.FirstParentPaths(base, head, localIntervalMax)
+		return r.FirstParentPaths(base, head, localInterval)
 	})
 }
 
 // localHead is the commit that dir's checkout has at HEAD now, as `git rev-parse --verify
 // HEAD^{commit}` answers, without starting git. ok is false for a checkout that git may read in
-// another way or refuse, and for one that does not read: git then has the word.
+// another way or refuse, and for one that does not read: git then has the word. So dir must be the
+// checkout's own root (below it, git takes a folder that is itself a bare repository), it must be
+// this user's, and the commit must have the content its id names.
 func localHead(dir string) (string, bool) {
 	abs, err := filepath.Abs(dir)
 	if err != nil {
@@ -92,10 +98,7 @@ func localHead(dir string) (string, bool) {
 		return "", false
 	}
 	top, err := gitcore.Toplevel(abs)
-	if err != nil {
-		return "", false
-	}
-	if why, err := gitcore.NativeFilesystemReadReason(abs, top); err != nil || why != "" {
+	if err != nil || top != abs || !gitTrustsOwner(top, os.Geteuid()) {
 		return "", false
 	}
 	if format, err := gitcore.ObjectFormat(top); err != nil || format != gitcore.BuildObjectFormat() {
@@ -112,7 +115,7 @@ func localHead(dir string) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	if why, err := r.CommitTreeReadReason(head); err != nil || why != "" {
+	if _, err := r.VerifiedMessage(head); err != nil {
 		return "", false
 	}
 	return head, true

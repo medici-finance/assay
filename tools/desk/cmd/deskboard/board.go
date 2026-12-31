@@ -558,8 +558,9 @@ func changedFileSet(changed []deskkit.ChangedFile) (set map[string]bool, entries
 // Missing history or files, or a chain that does not reach the reviewed head
 // (a rewind, a force-push, a merge with main as first parent), degrades CLOSED.
 //
-// Both ends are commit ids, so a checkout on this machine that has the whole chain gives the
-// same set without a request; only when none does is the forge asked.
+// Both ends are commit ids, so a checkout on this machine that has the whole interval gives the
+// same set without a request, for an interval that the forge would answer (LocalIntervalPaths);
+// else the forge is asked.
 func changedFilesBetween(repo, base, head string) (map[string]bool, error) {
 	if base == "" || head == "" {
 		return nil, deskkit.Unverifiable("compare needs both base and head", nil)
@@ -568,7 +569,7 @@ func changedFilesBetween(repo, base, head string) (map[string]bool, error) {
 	if ferr != nil {
 		return nil, ferr
 	}
-	if paths, ok := deskkit.LocalIntervalPaths(fr, base, head); ok {
+	if paths, ok := deskkit.LocalIntervalPaths(f, fr, base, head); ok {
 		return paths, nil
 	}
 	cmp, err := f.CompareRefs(fr, base, head)

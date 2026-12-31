@@ -2,11 +2,13 @@ package gitcore
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -48,11 +50,16 @@ func (r *Repo) verifiedObject(t plumbing.ObjectType, id string, limit int64) ([]
 	return data, nil
 }
 
-// verifiedCommit returns a commit's tree and parents.
-func (r *Repo) verifiedCommit(id string) (tree string, parents []string, err error) {
+type verifiedCommit struct {
+	tree    string
+	parents []string
+	when    int64 // the committer's time; 0 when it does not read
+}
+
+func (r *Repo) verifiedCommit(id string) (c verifiedCommit, err error) {
 	raw, err := r.verifiedObject(plumbing.CommitObject, id, 0)
 	if err != nil {
-		return "", nil, err
+		return c, err
 	}
 	for i := 0; ; i++ {
 		line, rest, _ := bytes.Cut(raw, []byte("\n"))
@@ -60,13 +67,17 @@ func (r *Repo) verifiedCommit(id string) (tree string, parents []string, err err
 		key, value, _ := strings.Cut(string(line), " ")
 		switch {
 		case i == 0 && key == "tree" && plumbing.IsHash(value):
-			tree = value
+			c.tree = value
 		case i > 0 && key == "parent" && plumbing.IsHash(value):
-			parents = append(parents, value)
+			c.parents = append(c.parents, value)
 		case i > 0 && key == "author":
-			return tree, parents, nil
+			line, _, _ := bytes.Cut(raw, []byte("\n"))
+			if f := strings.Fields(string(line)); len(f) > 2 && f[0] == "committer" {
+				c.when, _ = strconv.ParseInt(f[len(f)-2], 10, 64)
+			}
+			return c, nil
 		default:
-			return "", nil, fmt.Errorf("gitcore: commit %s has an unreadable header", id)
+			return verifiedCommit{}, fmt.Errorf("gitcore: commit %s has an unreadable header", id)
 		}
 	}
 }
@@ -77,13 +88,16 @@ const (
 	modeTree    = "40000"
 	modeRegular = "100644"
 	modeExec    = "100755"
+	modeLink    = "120000"
+	modeCommit  = "160000"
 )
 
 // verifiedTreeCap is how many decoded trees one Repo keeps between verified reads.
 const verifiedTreeCap = 4096
 
 // verifiedTree returns a tree's entries by name; the empty id is the empty tree. The answer is
-// kept and shared: callers only read it.
+// kept and shared: callers only read it. A tree that Git would not write itself is an error, not
+// a guess at how Git reads it: a mode in another spelling, a name twice, or a name with a slash.
 func (r *Repo) verifiedTree(id string) (map[string]verifiedEntry, error) {
 	entries := map[string]verifiedEntry{}
 	if id == "" {
@@ -103,8 +117,16 @@ func (r *Repo) verifiedTree(id string) (map[string]verifiedEntry, error) {
 	for len(raw) > 0 {
 		head, rest, ok := bytes.Cut(raw, []byte{0})
 		mode, name, named := strings.Cut(string(head), " ")
-		if !ok || !named || name == "" || len(rest) < size {
+		if !ok || !named || name == "" || strings.Contains(name, "/") || len(rest) < size {
 			return nil, fmt.Errorf("gitcore: tree %s has an unreadable entry", id)
+		}
+		switch mode {
+		case modeTree, modeRegular, modeExec, modeLink, modeCommit:
+		default:
+			return nil, fmt.Errorf("gitcore: tree %s has %q with the mode %q", id, name, mode)
+		}
+		if _, twice := entries[name]; twice {
+			return nil, fmt.Errorf("gitcore: tree %s has %q twice", id, name)
 		}
 		var hash plumbing.Hash
 		copy(hash[:], rest)
@@ -164,11 +186,17 @@ func (r *Repo) changedPaths(prefix, from, to string, paths map[string]bool) erro
 	return nil
 }
 
+// IntervalLimits are the bounds of FirstParentPaths, both inclusive.
+type IntervalLimits struct {
+	Commits int // the commits that the tip has and the base does not, those behind a merge too
+	Paths   int // the paths that one commit of the chain changes
+}
+
 // FirstParentPaths returns every path that a commit on tip's first-parent chain changed against
-// its first parent, from tip back to base, base itself left out. The chain must reach base within
-// maxCommits; one that ends or goes past it first is an error, never a shorter answer. A path that
-// one commit changed and a later one restored is in it.
-func (r *Repo) FirstParentPaths(base, tip string, maxCommits int) (map[string]bool, error) {
+// its first parent, from tip back to base, base itself left out. The chain must reach base; one
+// that ends or goes past it, and an interval past the limits, is an error, never a shorter
+// answer. A path that one commit changed and a later one restored is in it.
+func (r *Repo) FirstParentPaths(base, tip string, limit IntervalLimits) (map[string]bool, error) {
 	if !plumbing.IsHash(base) || !plumbing.IsHash(tip) {
 		return nil, fmt.Errorf("gitcore: a first-parent interval requires full object ids")
 	}
@@ -176,28 +204,102 @@ func (r *Repo) FirstParentPaths(base, tip string, maxCommits int) (map[string]bo
 	if base == tip {
 		return paths, nil
 	}
-	tree, parents, err := r.verifiedCommit(tip)
+	cur, err := r.verifiedCommit(tip)
 	if err != nil {
 		return nil, err
 	}
-	for n := 0; n < maxCommits; n++ {
-		if len(parents) == 0 {
+	for range limit.Commits {
+		if len(cur.parents) == 0 {
 			return nil, fmt.Errorf("gitcore: the first-parent chain of %s ends before %s", tip, base)
 		}
-		parent := parents[0]
-		parentTree, next, err := r.verifiedCommit(parent)
+		id := cur.parents[0]
+		parent, err := r.verifiedCommit(id)
 		if err != nil {
 			return nil, err
 		}
-		if err := r.changedPaths("", parentTree, tree, paths); err != nil {
+		own := map[string]bool{}
+		if err := r.changedPaths("", parent.tree, cur.tree, own); err != nil {
 			return nil, err
 		}
-		if parent == base {
+		if len(own) > limit.Paths {
+			return nil, fmt.Errorf("gitcore: one commit between %s and %s changes more than %d paths", base, tip, limit.Paths)
+		}
+		maps.Copy(paths, own)
+		if id == base {
+			if err := r.atMostAhead(base, tip, limit.Commits); err != nil {
+				return nil, err
+			}
 			return paths, nil
 		}
-		tree, parents = parentTree, next
+		cur = parent
 	}
-	return nil, fmt.Errorf("gitcore: the first-parent chain of %s does not reach %s within %d commits", tip, base, maxCommits)
+	return nil, fmt.Errorf("gitcore: the first-parent chain of %s does not reach %s within %d commits", tip, base, limit.Commits)
+}
+
+// atMostAhead is an error when tip has more than limit commits that base, an ancestor of it, does
+// not have. It goes back from both, newest first, until all that is left is base's. Commit times
+// only order the walk: wrong ones make it count too many or give up, never too few.
+func (r *Repo) atMostAhead(base, tip string, limit int) error {
+	type node struct {
+		verifiedCommit
+		ofBase, done bool
+	}
+	seen := map[string]*node{}
+	var queue []*node // by time, newest last
+	ahead, waiting := 0, 0
+	add := func(id string, ofBase bool) error {
+		if len(seen) >= 10*limit {
+			return fmt.Errorf("gitcore: the commits between %s and %s cannot be counted within %d reads", base, tip, 10*limit)
+		}
+		c, err := r.verifiedCommit(id)
+		if err != nil {
+			return err
+		}
+		n := &node{verifiedCommit: c, ofBase: ofBase}
+		seen[id] = n
+		at, _ := slices.BinarySearchFunc(queue, n, func(a, b *node) int { return cmp.Compare(a.when, b.when) })
+		queue = slices.Insert(queue, at, n)
+		if !ofBase {
+			waiting++
+		}
+		return nil
+	}
+	if err := errors.Join(add(base, true), add(tip, false)); err != nil {
+		return err
+	}
+	for waiting > 0 {
+		n := queue[len(queue)-1]
+		queue = queue[:len(queue)-1]
+		n.done = true
+		if !n.ofBase {
+			waiting--
+			if ahead++; ahead > limit {
+				return fmt.Errorf("gitcore: %s has more than %d commits that %s does not have", tip, limit, base)
+			}
+		}
+		for next := slices.Clone(n.parents); len(next) > 0; {
+			id := next[len(next)-1]
+			next = next[:len(next)-1]
+			p := seen[id]
+			if p == nil {
+				if err := add(id, n.ofBase); err != nil {
+					return err
+				}
+				continue
+			}
+			if !n.ofBase || p.ofBase {
+				continue
+			}
+			p.ofBase = true
+			if !p.done {
+				waiting--
+				continue
+			}
+			ahead--
+			next = append(next, p.parents...)
+		}
+	}
+	return nil
 }
 
 // ErrNotRegularFile is a path that a commit does not have as a regular file: nothing there, a
@@ -213,10 +315,11 @@ func (r *Repo) verifiedEntryAt(commit, path string) (e verifiedEntry, ok bool, e
 			return e, false, fmt.Errorf("gitcore: %q is not a path inside a commit", path)
 		}
 	}
-	tree, _, err := r.verifiedCommit(commit)
+	c, err := r.verifiedCommit(commit)
 	if err != nil {
 		return e, false, err
 	}
+	tree := c.tree
 	for i, name := range names {
 		entries, err := r.verifiedTree(tree)
 		if err != nil {
@@ -251,7 +354,7 @@ func (r *Repo) VerifiedKind(commit, path string) (string, error) {
 		return "", err
 	case e.mode == modeTree:
 		return "tree", nil
-	case e.mode == "160000":
+	case e.mode == modeCommit:
 		return "commit", nil
 	}
 	return "blob", nil

@@ -3,15 +3,20 @@ package gitcore
 import (
 	"bytes"
 	"compress/zlib"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"maps"
+	"math/rand/v2"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/go-git/go-git/v5/plumbing"
 )
 
 type gitDir struct {
@@ -86,6 +91,8 @@ func interval(t *testing.T) (g gitDir, base, head string) {
 	return g, base, g.commit("last")
 }
 
+var wide = IntervalLimits{Commits: 100, Paths: 100}
+
 func TestFirstParentPathsMatchesGit(t *testing.T) {
 	g, base, head := interval(t)
 	want := map[string]bool{}
@@ -102,7 +109,7 @@ func TestFirstParentPathsMatchesGit(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		got, err := r.FirstParentPaths(base, head, 100)
+		got, err := r.FirstParentPaths(base, head, wide)
 		if err != nil || !maps.Equal(got, want) {
 			t.Fatalf("%s: got %v (%v)\nwant %v", when, slices.Sorted(maps.Keys(got)), err, slices.Sorted(maps.Keys(want)))
 		}
@@ -123,7 +130,7 @@ func TestFirstParentPathsRefusesWhatItCannotProve(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, err := r.FirstParentPaths(base, base, 1); err != nil || len(got) != 0 {
+	if got, err := r.FirstParentPaths(base, base, IntervalLimits{}); err != nil || len(got) != 0 {
 		t.Errorf("an empty interval: %v, %v", got, err)
 	}
 	for name, ask := range map[string][2]string{
@@ -133,12 +140,113 @@ func TestFirstParentPathsRefusesWhatItCannotProve(t *testing.T) {
 		"an unknown tip":           {base, strings.Repeat("1", 40)},
 		"a name":                   {base, "work"},
 	} {
-		if got, err := r.FirstParentPaths(ask[0], ask[1], 100); err == nil || got != nil {
+		if got, err := r.FirstParentPaths(ask[0], ask[1], wide); err == nil || got != nil {
 			t.Errorf("%s: got %v, want an error", name, got)
 		}
 	}
-	if got, err := r.FirstParentPaths(base, head, 4); err == nil || got != nil {
-		t.Errorf("an interval past the bound: got %v", got)
+	// Five commits on the chain and two of main's behind the merge; one of them changes five paths.
+	for _, tc := range []struct {
+		limit IntervalLimits
+		ok    bool
+	}{{IntervalLimits{Commits: 7, Paths: 5}, true}, {IntervalLimits{Commits: 6, Paths: 5}, false}, {IntervalLimits{Commits: 4, Paths: 5}, false}, {IntervalLimits{Commits: 7, Paths: 4}, false}} {
+		if got, err := r.FirstParentPaths(base, head, tc.limit); (err == nil) != tc.ok || (got != nil) != tc.ok {
+			t.Errorf("limits %+v: got %v, %v", tc.limit, got, err)
+		}
+	}
+}
+
+// The count of an interval is git's, whatever the shape of the history. Commit times that lie make
+// it too high at worst, so an interval past the limit is never taken for one inside it.
+func TestAtMostAheadCountsAsGit(t *testing.T) {
+	for _, lying := range []bool{false, true} {
+		rnd := rand.New(rand.NewPCG(7, 7))
+		g := newGitDir(t)
+		tree := g.git("mktree")
+		var ids []string
+		for i := range 60 {
+			args := []string{"commit-tree", tree, "-m", strconv.Itoa(i)}
+			parents := map[string]bool{}
+			for range min(i, 1+rnd.IntN(2)) {
+				parents[ids[max(0, i-1-rnd.IntN(6))]] = true
+			}
+			for _, p := range slices.Sorted(maps.Keys(parents)) {
+				args = append(args, "-p", p)
+			}
+			when := 1700000000 + i
+			if lying {
+				when = 1700000000 + rnd.IntN(60)
+			}
+			t.Setenv("GIT_COMMITTER_DATE", fmt.Sprintf("%d +0000", when))
+			ids = append(ids, g.git(args...))
+		}
+		r, err := Open(g.dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for tip := 5; tip < len(ids); tip += 3 {
+			for base := tip % 4; base < tip; base += 7 {
+				if g.git("merge-base", ids[base], ids[tip]) != ids[base] {
+					continue
+				}
+				n, _ := strconv.Atoi(g.git("rev-list", "--count", ids[base]+".."+ids[tip]))
+				if err := r.atMostAhead(ids[base], ids[tip], n-1); err == nil {
+					t.Errorf("lying=%v: %d..%d has %d commits and passed the limit %d", lying, base, tip, n, n-1)
+				}
+				if err := r.atMostAhead(ids[base], ids[tip], n); err != nil && !lying {
+					t.Errorf("%d..%d has %d commits: %v", base, tip, n, err)
+				}
+			}
+		}
+	}
+}
+
+// rawTree writes a tree as it is given: mode, name and id of each entry.
+func (g gitDir) rawTree(entries ...[3]string) string {
+	g.t.Helper()
+	var b bytes.Buffer
+	for _, e := range entries {
+		id, err := hex.DecodeString(e[2])
+		if err != nil {
+			g.t.Fatal(err)
+		}
+		fmt.Fprintf(&b, "%s %s\x00%s", e[0], e[1], id)
+	}
+	id := plumbing.ComputeHash(plumbing.TreeObject, b.Bytes()).String()
+	if err := os.MkdirAll(filepath.Join(g.dir, ".git", "objects", id[:2]), 0o755); err != nil {
+		g.t.Fatal(err)
+	}
+	g.plant(id, "tree", b.String())
+	return id
+}
+
+// Git reads trees that it would not write. None of them is read here as something else.
+func TestVerifiedReadsRefuseATreeGitWouldNotWrite(t *testing.T) {
+	g := newGitDir(t)
+	g.write("one", "reviewed\n")
+	g.write("two", "changed after the review\n")
+	one, two := g.git("hash-object", "-w", "one"), g.git("hash-object", "-w", "two")
+	for name, root := range map[string]func(blob string) string{
+		"a folder with a padded mode": func(blob string) string {
+			return g.rawTree([3]string{"040000", "src", g.rawTree([3]string{"100644", "ci.yml", blob})})
+		},
+		"a file with an old mode": func(blob string) string { return g.rawTree([3]string{"100664", "src", blob}) },
+		"a name twice": func(blob string) string {
+			return g.rawTree([3]string{"100644", "src", blob}, [3]string{"100644", "src", one})
+		},
+		"a name with a slash": func(blob string) string { return g.rawTree([3]string{"100644", "src/ci.yml", blob}) },
+	} {
+		base := g.git("commit-tree", root(one), "-m", "reviewed")
+		head := g.git("commit-tree", root(two), "-m", "after", "-p", base)
+		r, err := Open(g.dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := r.FirstParentPaths(base, head, wide); err == nil {
+			t.Errorf("%s: the interval is %v", name, slices.Sorted(maps.Keys(got)))
+		}
+		if kind, err := r.VerifiedKind(head, "src"); err == nil {
+			t.Errorf("%s: src is a %q", name, kind)
+		}
 	}
 }
 
@@ -183,7 +291,7 @@ func TestVerifiedReadsRefuseAnAlteredObject(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, err := bad.FirstParentPaths(base, head, 100); err == nil {
+	if got, err := bad.FirstParentPaths(base, head, wide); err == nil {
 		t.Errorf("an altered commit was read: %v", got)
 	}
 	g.plant(head, "commit", raw)
@@ -191,7 +299,7 @@ func TestVerifiedReadsRefuseAnAlteredObject(t *testing.T) {
 	if bad, err = Open(g.dir); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := bad.FirstParentPaths(base, head, 100); err != nil {
+	if _, err := bad.FirstParentPaths(base, head, wide); err != nil {
 		t.Fatalf("the restored commit does not read: %v", err)
 	}
 	if data, err := bad.VerifiedFile(head, "own.txt", 100); err == nil {

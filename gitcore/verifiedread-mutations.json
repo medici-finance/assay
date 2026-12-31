@@ -1,0 +1,53 @@
+{
+  "test": "GOWORK=off GOPROXY=off GOSUMDB=off go test -mod=readonly -count=1 -timeout=120s -run '^(TestFirstParentPaths|TestAtMostAhead|TestVerified)' .",
+  "control": {
+    "name": "CONTROL: an interval has no paths",
+    "file": "verifiedread.go",
+    "old": "\t\tmaps.Copy(paths, own)",
+    "new": "\t\tmaps.Copy(own, paths)"
+  },
+  "mutations": [
+    {
+      "name": "a folder's mode in another spelling is taken for a file",
+      "file": "verifiedread.go",
+      "old": "\t\tdefault:\n\t\t\treturn nil, fmt.Errorf(\"gitcore: tree %s has %q with the mode %q\", id, name, mode)\n",
+      "new": ""
+    },
+    {
+      "name": "the second of two entries of one name hides the first",
+      "file": "verifiedread.go",
+      "old": "entries[name]; twice {",
+      "new": "entries[name]; twice && mode == \"\" {"
+    },
+    {
+      "name": "only the first-parent chain is counted",
+      "file": "verifiedread.go",
+      "old": "r.atMostAhead(base, tip, limit.Commits); err != nil {",
+      "new": "r.atMostAhead(base, tip, limit.Commits); err != nil && base == tip {"
+    },
+    {
+      "name": "a commit of the base that was counted stays counted",
+      "file": "verifiedread.go",
+      "old": "\t\t\tahead--\n",
+      "new": ""
+    },
+    {
+      "name": "a commit counts as the base's without being one",
+      "file": "verifiedread.go",
+      "old": "add(id, n.ofBase)",
+      "new": "add(id, n.ofBase || len(n.parents) > 1)"
+    },
+    {
+      "name": "one commit's paths have no limit",
+      "file": "verifiedread.go",
+      "old": "if len(own) > limit.Paths {",
+      "new": "if len(own) > limit.Paths && base == tip {"
+    },
+    {
+      "name": "an object is not checked against its id",
+      "file": "verifiedread.go",
+      "old": "if plumbing.ComputeHash(t, data) != hash {",
+      "new": "if plumbing.ComputeHash(t, data) != hash && limit > 1<<40 {"
+    }
+  ]
+}

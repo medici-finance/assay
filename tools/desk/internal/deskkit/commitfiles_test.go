@@ -9,6 +9,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -149,5 +151,99 @@ func TestCommitFactsFromACheckout(t *testing.T) {
 	}
 	if got, ok := localHead(t.TempDir()); ok {
 		t.Errorf("a folder that is no checkout has HEAD %q", got)
+	}
+}
+
+// What git refuses or reads in another way is left to git.
+func TestLocalHeadLeavesTheRestToGit(t *testing.T) {
+	for name, setup := range map[string]string{
+		"a bare repository inside a checkout": "git clone -q --bare . at",
+		"a folder of the checkout":            "mkdir at",
+		"another commit's bytes": `git clone -q . at && cd at/.git/objects
+			head=$(git rev-parse HEAD | sed 's,^..,&/,') other=$(git rev-parse HEAD~1 | sed 's,^..,&/,')
+			rm -f $head && cp $other $head`,
+	} {
+		root := t.TempDir()
+		cmd := exec.Command("bash", "-ec", `export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
+			git init -q -b main . && git commit -q --allow-empty -m one && git commit -q --allow-empty -m two
+			`+setup)
+		cmd.Dir = root
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%s: %v\n%s", name, err, out)
+		}
+		if got, ok := localHead(filepath.Join(root, "at")); ok {
+			t.Errorf("%s: HEAD is %q", name, got)
+		}
+	}
+	root := t.TempDir()
+	if out, err := exec.Command("git", "init", "-q", root).CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if uid := os.Geteuid(); runtime.GOOS != "windows" && (!gitTrustsOwner(root, uid) || gitTrustsOwner(root, uid+1)) {
+		t.Errorf("the owner of a checkout is not told from another user")
+	}
+}
+
+// The checkout answers for the intervals that the forge's own reads answer, and for no other.
+func TestLocalIntervalKeepsTheForgesBounds(t *testing.T) {
+	root := t.TempDir()
+	repo := ForgeRepo{Owner: "example-org", Name: "tracker"}
+	git := func(in string, args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", root}, args...)...)
+		cmd.Stdin = strings.NewReader(in)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	var in strings.Builder
+	commit := func(ref string, mark, from, merge int, files string) {
+		fmt.Fprintf(&in, "commit refs/heads/%s\nmark :%d\ncommitter t <t@example.com> %d +0000\ndata 1\nx\n", ref, mark, 1700000000+mark)
+		if from > 0 {
+			fmt.Fprintf(&in, "from :%d\n", from)
+		}
+		if merge > 0 {
+			fmt.Fprintf(&in, "merge :%d\n", merge)
+		}
+		in.WriteString(files + "\n")
+	}
+	file := func(name, text string) string {
+		return fmt.Sprintf("M 100644 inline %s\ndata %d\n%s\n", name, len(text), text)
+	}
+	many := func(n int) string {
+		var b strings.Builder
+		for i := range n {
+			b.WriteString(file(fmt.Sprintf("d/%d", i), "x"))
+		}
+		return b.String()
+	}
+	commit("main", 1, 0, 0, file("a", "1"))
+	commit("base", 2, 1, 0, file("own", "1"))
+	for i := 3; i <= 1002; i++ { // a thousand commits on main
+		from := i - 1
+		if i == 3 {
+			from = 1
+		}
+		commit("main", i, from, 0, file("a", strconv.Itoa(i)))
+	}
+	commit("thousand", 2001, 2, 1001, file("a", "1001"))
+	commit("more", 2002, 2, 1002, file("a", "1002"))
+	commit("wide", 2003, 2, 0, many(2999))
+	commit("wider", 2004, 2, 0, many(3000))
+	git("", "init", "-q")
+	git(in.String(), "fast-import", "--quiet")
+	t.Setenv(RootsEnv, repo.Slug()+"="+root)
+	base := git("", "rev-parse", "base")
+	for _, tc := range []struct {
+		tip   string
+		f     Forge
+		paths int
+	}{{"thousand", &GitHubForge{}, 1}, {"more", &GitHubForge{}, 0}, {"wide", &GitHubForge{}, 2999}, {"wider", &GitHubForge{}, 0}, {"thousand", &GitLabForge{}, 0}} {
+		got, ok := LocalIntervalPaths(tc.f, repo, base, git("", "rev-parse", tc.tip))
+		if ok != (tc.paths > 0) || len(got) != tc.paths {
+			t.Errorf("%s on %T: %d paths, %v; want %d", tc.tip, tc.f, len(got), ok, tc.paths)
+		}
 	}
 }

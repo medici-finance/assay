@@ -69,6 +69,8 @@ type etagForge struct {
 	// redHead puts a commit whose check failed at the head of main; the snapshot could not read
 	// its rollup, and says so.
 	redHead bool
+	// interval is how many commits the forge counts between any two it is asked to compare.
+	interval int
 }
 
 type sweepResult struct {
@@ -196,6 +198,9 @@ func (ff *etagForge) serve(w http.ResponseWriter, r *http.Request) {
 				"parents": []any{map[string]any{"sha": "aaaa000000000000000000000000000000000000"}}})
 		}
 		body = commits
+	case ff.interval > 0 && strings.Contains(r.URL.Path, "/compare/"):
+		body = map[string]any{"status": "ahead", "ahead_by": ff.interval, "behind_by": 0, "total_commits": ff.interval,
+			"commits": []any{map[string]any{"sha": strings.Repeat("d", 40), "parents": []any{}}}, "files": []any{}}
 	case strings.Contains(r.URL.Path, "/commits/cccc") && reChecks.MatchString(r.URL.Path):
 		body = map[string]any{"total_count": 1, "check_runs": []any{map[string]any{"id": 2, "name": "ci", "status": "completed", "conclusion": "failure"}}}
 	case strings.Contains(r.URL.Path, "/commits/bbbb") && reChecks.MatchString(r.URL.Path):

@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -129,5 +130,50 @@ func TestActionsReadsTheIntervalFromTheCheckout(t *testing.T) {
 	}
 	if limit := 5; len(res.all) > limit {
 		t.Errorf("%d requests, the ceiling is %d: %v", len(res.all), limit, res.all)
+	}
+}
+
+// Main, a thousand commits further on, was merged into an approved PR. The forge does not list so
+// long an interval whole, so the PR is reviewed again; a checkout that has it does not change that.
+func TestActionsLongIntervalIsTheSameWithACheckout(t *testing.T) {
+	root := t.TempDir()
+	git := func(in string, args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", root}, args...)...)
+		cmd.Stdin = strings.NewReader(in)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	const commits = 1000
+	var in strings.Builder
+	commit := func(ref string, mark int, rest string) {
+		fmt.Fprintf(&in, "commit refs/heads/%s\nmark :%d\ncommitter t <t@example.com> %d +0000\ndata 1\nx\n%s\n", ref, mark, 1700000000+mark, rest)
+	}
+	commit("main", 1, "M 100644 inline a\ndata 1\n1\n")
+	commit("pr", 2, "from :1\nM 100644 inline src/file1.go\ndata 1\n1\n")
+	for i := range commits {
+		from := 9 + i
+		if i == 0 {
+			from = 1
+		}
+		commit("main", 10+i, fmt.Sprintf("from :%d\nM 100644 inline a\ndata 5\n%05d\n", from, i))
+	}
+	commit("pr", 9000, fmt.Sprintf("from :2\nmerge :%d\nM 100644 inline a\ndata 5\n%05d\n", 9+commits, commits-1))
+	git("", "init", "-q")
+	git(in.String(), "fast-import", "--quiet")
+	for _, configured := range []string{t.TempDir(), root} {
+		ff := newEtagForge(t, 1)
+		ff.queueFiles, ff.interval = true, commits+1
+		ff.edit(func(prs []fakePR) {
+			prs[0].reviewed, prs[0].head = git("", "rev-parse", "pr~1"), git("", "rev-parse", "pr")
+		})
+		t.Setenv(deskkit.RootsEnv, fakeRepo+"="+configured)
+		row := boardRows(t, ff.sweep(t))[1]
+		if row.Action != actReReview || !strings.Contains(row.Note, "DEGRADED") {
+			t.Errorf("with the checkout: %v; %s (%s)", configured == root, row.Action, row.Note)
+		}
 	}
 }
