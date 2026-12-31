@@ -1,0 +1,191 @@
+package main
+
+import (
+	"net/http"
+	"os"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
+)
+
+// protectedByRuleset is what an App token sees: the legacy protection endpoint answers 403 and the
+// branch read says what classic protection requires.
+const protectedByRuleset = `{"protected":true,"protection":{"enabled":true,"required_status_checks":{"contexts":["test"]}}}`
+
+// TestFlipReadsTogether holds how many requests a flip sends, how many of them it waits for one
+// after another, and how many are in flight at once. Before reads were sent together, rounds
+// equalled requests in every row (19, 14, 5, 2, 1 and 11).
+func TestFlipReadsTogether(t *testing.T) {
+	for _, c := range []struct {
+		name             string
+		args             []string
+		set              func(*stub)
+		rc               int
+		requests, rounds int
+	}{
+		// The change; two rounds of reads; the final re-read; the mutation; the merge-state read;
+		// three label writes.
+		{"flip", nil, func(*stub) {}, deskkit.ExitOK, 19, 9},
+		{"dry run", []string{"--dry-run"}, func(*stub) {}, deskkit.ExitOK, 14, 4},
+		{"red check", nil, func(s *stub) { s.rollup[0].Conclusion = "FAILURE" }, deskkit.ExitRefused, 5, 2},
+		{"no approval", nil, func(s *stub) { s.reviews = nil }, deskkit.ExitRefused, 5, 2},
+		{"conflict", nil, func(s *stub) { s.pr.Mergeable = "CONFLICTING" }, deskkit.ExitRefused, 1, 1},
+		{"no security pass", nil, func(s *stub) { s.pr.Labels = append(s.pr.Labels, deskkit.SurfaceCoreLabel) },
+			deskkit.ExitRefused, 12, 3},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := newStub()
+			s.reviews = approvalAtHead(t, headSHA)
+			s.adminFreeBranch = protectedByRuleset
+			c.set(s)
+			s.answerAfter = 40 * time.Millisecond
+			s.install(t)
+			if rc := run(append([]string{"7", "--repo", privateCIRepo}, c.args...)); rc != c.rc {
+				t.Fatalf("rc = %d, want %d", rc, c.rc)
+			}
+			if n := len(s.requests); n > c.requests {
+				t.Errorf("sent %d requests, want at most %d: %v", n, c.requests, s.requests)
+			}
+			if s.rounds > c.rounds {
+				t.Errorf("waited for %d requests one after another, want at most %d: %v", s.rounds, c.rounds, s.requests)
+			}
+			if limit := deskkit.ForgeReadWidth(); s.peak > limit {
+				t.Errorf("%d requests in flight at once, over the limit of %d", s.peak, limit)
+			}
+		})
+	}
+}
+
+var tempPath = regexp.MustCompile(`/\S+/reviewer-token-stub`)
+
+func captureStdout(t *testing.T, fn func()) string {
+	t.Helper()
+	old := os.Stdout
+	f, err := os.CreateTemp(t.TempDir(), "stdout-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Stdout = f
+	defer func() { os.Stdout = old }()
+	fn()
+	b, err := os.ReadFile(f.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// flipAnswer is everything a caller of the verb can see, plus what it changed on the forge.
+type flipAnswer struct {
+	rc             int
+	stdout, stderr string
+	writes         []string
+}
+
+// TestSameAnswerTogetherOrInTurn runs each case with its reads sent together and with them sent one
+// at a time (a trip point of 2 leaves room for one request). The answer must be the same, in
+// particular when several conditions fail at once and only the first may be named.
+func TestSameAnswerTogetherOrInTurn(t *testing.T) {
+	fail := func(path string) func(*stub) { return func(s *stub) { s.failPath = path } }
+	all := func(sets ...func(*stub)) func(*stub) {
+		return func(s *stub) {
+			for _, set := range sets {
+				set(s)
+			}
+		}
+	}
+	red := func(s *stub) { s.rollup[0].Conclusion = "FAILURE" }
+	pending := func(s *stub) { s.rollup[0].Status, s.rollup[0].Conclusion = "IN_PROGRESS", "" }
+	unapproved := func(s *stub) { s.reviews = nil }
+	noRollup := func(s *stub) { s.rollup = nil }
+	missing := func(s *stub) { s.requiredChecks, s.adminFreeBranch = []string{"test", "leak-sweep"}, "" }
+	heldSuite := func(s *stub) { s.suites = []deskkit.CheckSuite{{ID: "9", App: "ci", Status: "queued"}} }
+	core := func(s *stub) { s.pr.Labels = append(s.pr.Labels, deskkit.SurfaceCoreLabel) }
+	ready := func(s *stub) { s.pr.IsDraft = false }
+	undated := func(s *stub) { s.commitErr = true }
+
+	cases := map[string]func(*stub){
+		"flips":                            func(*stub) {},
+		"already ready":                    ready,
+		"no rollup, checks required":       noRollup,
+		"rollup unread":                    fail("/check-runs"),
+		"statuses unread":                  fail("/status"),
+		"reviews unread":                   fail("/reviews"),
+		"reviews and rollup unread":        all(fail("/7/reviews"), undated),
+		"head date unread":                 undated,
+		"head date unread, no approval":    all(undated, unapproved),
+		"no approval, red":                 all(unapproved, red),
+		"red, legacy endpoint unread":      all(red, fail("/required_status_checks")),
+		"pending, suite held":              all(pending, heldSuite),
+		"legacy endpoint unread":           fail("/required_status_checks"),
+		"rulesets unread":                  fail("/rules/branches/"),
+		"required check missing":           all(missing, heldSuite, core),
+		"suite held, timeline unread":      all(heldSuite, func(s *stub) { s.timelineErr = true }),
+		"timeline unread, files unread":    all(fail("/files"), func(s *stub) { s.timelineErr = true }),
+		"files unread, comments unread":    all(fail("/files"), func(s *stub) { s.commentErr = true }),
+		"comments unread":                  func(s *stub) { s.commentErr = true },
+		"no security pass":                 all(core, func(s *stub) { s.commentErr = true }),
+		"head moves":                       func(s *stub) { s.head2 = "ffffffff" },
+		"approval withdrawn":               func(s *stub) { s.reviewsAfterFirstRead = []reviewInfo{} },
+		"head moves, approval withdrawn":   func(s *stub) { s.head2, s.reviewsAfterFirstRead = "ffffffff", []reviewInfo{} },
+		"branch not protected":             func(s *stub) { s.adminFreeBranch = `{"protected":false}` },
+		"legacy endpoint says none needed": func(s *stub) { s.adminFreeBranch = "" },
+	}
+	for name, set := range cases {
+		t.Run(name, func(t *testing.T) {
+			answer := func(trip string) (a flipAnswer) {
+				t.Run("trip="+trip, func(t *testing.T) {
+					t.Setenv(deskkit.EnvTokenConcurrencyTrip, trip)
+					s := newStub()
+					s.reviews = approvalAtHead(t, headSHA)
+					s.adminFreeBranch = protectedByRuleset
+					set(s)
+					s.install(t)
+					a.stderr = captureStderr(t, func() {
+						a.stdout = captureStdout(t, func() { a.rc = run([]string{"7", "--repo", privateCIRepo}) })
+					})
+					a.stderr = tempPath.ReplaceAllString(a.stderr, "TMP")
+					a.writes = s.mutated()
+				})
+				return a
+			}
+			together, inTurn := answer("16"), answer("2")
+			if together.rc != inTurn.rc || together.stdout != inTurn.stdout || together.stderr != inTurn.stderr ||
+				!slices.Equal(together.writes, inTurn.writes) {
+				t.Errorf("the answers differ\ntogether: %+v\nin turn:  %+v", together, inTurn)
+			}
+		})
+	}
+}
+
+// TestFinalReadsAreLast: the change and its reviews are read again only after every other read has
+// been answered, and nothing but the mutation follows them.
+func TestFinalReadsAreLast(t *testing.T) {
+	s := newStub()
+	s.reviews = approvalAtHead(t, headSHA)
+	s.answerAfter = 20 * time.Millisecond
+	s.install(t)
+	if rc := run([]string{"7", "--repo", privateCIRepo}); rc != deskkit.ExitOK {
+		t.Fatalf("rc = %d", rc)
+	}
+	flipAt := slices.IndexFunc(s.requests, func(r recordedReq) bool { return strings.Contains(r.Body, "markPullRequestReadyForReview") })
+	if flipAt < 2 {
+		t.Fatalf("no ready mutation in %v", s.requests)
+	}
+	for _, r := range s.requests[flipAt-2 : flipAt] {
+		if r.Method != http.MethodGet || !strings.HasSuffix(r.Path, "/pulls/7") && !strings.HasSuffix(r.Path, "/pulls/7/reviews") {
+			t.Errorf("%s was answered between the final reads and the mutation", r)
+		}
+	}
+	if s.count(http.MethodGet, "/pulls/7/reviews") != 2 {
+		t.Errorf("the reviews were not read again: %v", s.requests)
+	}
+	// The final pair starts a round of its own: change, two rounds of reads, then this one.
+	if got := s.roundOf[flipAt-1]; got != s.roundOf[flipAt-2] || got <= slices.Max(s.roundOf[:flipAt-2]) {
+		t.Errorf("the final reads overlapped an earlier read: rounds %v", s.roundOf[:flipAt])
+	}
+}

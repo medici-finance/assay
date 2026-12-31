@@ -223,6 +223,11 @@ func flip(o flipOpts) error {
 	if err != nil {
 		return err
 	}
+	// ahead makes the reads that do not need each other at the same time. The conditions are
+	// still judged one by one, in flipConditions' order, so what a refusal names is unchanged.
+	ahead := newReads(fg)
+	defer ahead.stop()
+	fg = ahead.Forge()
 
 	// --- pr-open-draft -----------------------------------------------------------
 	pr, err := readPR(o, fg, fr)
@@ -287,7 +292,7 @@ func flip(o flipOpts) error {
 	// created here, where the head it is addressed by is first known, so neither consumer owns
 	// it and neither can buy a second round trip for the same fact. Each wraps the same raw
 	// outcome in its OWN condition's message (see checksAtHeadOnce).
-	rollupAtHead := checksAtHeadOnce(fg, fr, head)
+	readRollup := checksAtHeadOnce(fg, fr, head)
 
 	// --- hold-until --------------------------------------------------------------
 	if err := deskkit.HoldUntilGate(pr.Body, fr, fg); err != nil {
@@ -304,17 +309,24 @@ func flip(o flipOpts) error {
 		return err
 	}
 
+	// FIRST ROUND: what the two conditions that refuse most often need (reviewer-approved and
+	// checks-green, 875 of the 1,185 counted above), so a refusal by either costs one wait and
+	// buys none of the paginated reads below. The worker's record is read here too when the
+	// description names one: three requests that need nothing but the description.
+	firstReviews := deskkit.Ahead(ahead.ReadAhead, 1, func() ([]reviewInfo, error) { return readReviews(o, fg, fr) })
+	rollupAtHead := deskkit.Ahead(ahead.ReadAhead, 2, readRollup)
+	// The head commit's committer date, read once: a forge can re-anchor an older review onto a
+	// newer head (#3093), so an APPROVED or security pass "at head" grants only when it was
+	// submitted at or after the head commit existed. See withoutStaleGrants.
+	headAt := deskkit.Ahead(ahead.ReadAhead, 1, headCommittedAtReader(fg, fr, head))
+	readRecord := recordAhead(ahead, fg, fr, pr.Body)
+
 	// --- reviewer-approved -------------------------------------------------------
 	// One memoized reader serves BOTH calls to checkReviewerApproved — this one and the
 	// post-TOCTOU re-check at the same head — so the exemption's rollup read happens at most
 	// once per flip, and both calls decide on the same set of runs. Built unconditionally: it
 	// costs nothing until a check-runs read actually happens inside it.
 	runsAtHead := checkRunsAtHeadReader(o, rollupAtHead, head)
-	// The head commit's committer date, read at most once and only when a grant at head
-	// exists: a forge can re-anchor an older review onto a newer head (#3093), so an APPROVED
-	// or security pass "at head" grants only when it was submitted at or after the head commit
-	// existed. See withoutStaleGrants.
-	headAt := headCommittedAtReader(fg, fr, head)
 	// The body-edit exemption's "edited after the CR" clause is a FORGE fact — the PR body's
 	// own last-edited time — read only when a standing CR has declared that class, and read
 	// fresh on each call so the post-TOCTOU re-check sees an edit made in between.
@@ -340,7 +352,7 @@ func flip(o flipOpts) error {
 	// findings, and a finding on a stale review is still a finding.
 	var reviews, grantReviews []reviewInfo
 	if hold.State == deskkit.MergeHoldNotApplicable {
-		reviews, err = readReviews(o, fg, fr)
+		reviews, err = firstReviews()
 		if err != nil {
 			return err
 		}
@@ -360,7 +372,7 @@ func flip(o flipOpts) error {
 		// markers); that lane keeps its OWN gate and whatever pre-existing exposure it has to
 		// the forge's review-read route (task 3: "the security lane keeps its own gate") —
 		// unrelated to, and unchanged by, this brief's reviewer-approved condition.
-		reviews, err = readReviews(o, fg, fr)
+		reviews, err = firstReviews()
 		if err != nil {
 			return err
 		}
@@ -380,7 +392,14 @@ func flip(o flipOpts) error {
 		return err
 	}
 	checks := latestPerRollupName(rollup)
-	switch evalRollup(checks) {
+	state := evalRollup(checks)
+	// SECOND ROUND: everything the remaining conditions need, asked for only once the rollup
+	// itself refuses nothing.
+	var rest restReads
+	if state == ciGreen || state == ciEmpty {
+		rest = readRest(ahead, o, fg, fr, pr, head, alreadyReady)
+	}
+	switch state {
 	case ciFail:
 		return deskkit.Refused(fmt.Sprintf(
 			"condition %s: the latest run of a check at %s is not green — %s. Each check is judged by its "+
@@ -403,7 +422,7 @@ func flip(o flipOpts) error {
 		//   required set EMPTY      → nothing gates the merge on a check, so the absent rollup
 		//                             is everything there will ever be — GREEN.
 		//   could-not-read the set  → fail CLOSED: refuse rather than assume none required.
-		required, rerr := readRequiredChecks(o, fg, fr, pr.BaseRef, head)
+		required, rerr := rest.required()
 		if rerr != nil {
 			return rerr
 		}
@@ -430,7 +449,7 @@ func flip(o flipOpts) error {
 		// the flip cross-checks that every branch-protection-required context is PRESENT in the
 		// rollup and refuses when one is missing — the same three-state contract the empty-rollup
 		// arm above applies, extended to a rollup that is non-empty but incomplete.
-		required, rerr := readRequiredChecks(o, fg, fr, pr.BaseRef, head)
+		required, rerr := rest.required()
 		if rerr != nil {
 			return rerr
 		}
@@ -445,7 +464,7 @@ func flip(o flipOpts) error {
 	}
 	// A green reading of the rollup is not yet the forge's: a check suite with no conclusion and
 	// no runs is invisible to the rollup yet holds the merge gate (#6234).
-	if err := checkSuitesHold(o, fg, fr, head); err != nil {
+	if err := checkSuitesHold(rest.suites, head); err != nil {
 		return err
 	}
 	o.say("%s OK: %d check(s) green at %s", condChecksGreen, len(checks), short(head))
@@ -467,7 +486,7 @@ func flip(o flipOpts) error {
 	// so a self-applied stamp is worthless), and it fails CLOSED — an attested below-tier
 	// dispatch, or a stamp present-but-unreadable, refuses. An UNATTESTED PR (human-driven
 	// or pre-attestation) is not bricked: it proceeds with a NOTICE. The override is loud.
-	events, err := readLabelEvents(o, fg, fr)
+	events, err := rest.events()
 	if err != nil {
 		return err
 	}
@@ -479,7 +498,6 @@ func flip(o flipOpts) error {
 	// An attested worker change (#6855) must carry the authoring stamp its record selected
 	// before it leaves draft: `--stamp-only` refuses a merged change, so a stamp missing at
 	// merge can never land. Reads the SAME timeline model-floor just read, plus the record.
-	readRecord := onceWorkerRecord(fg)
 	if err := checkAuthoringStamp(o, fr, pr.HeadRef, pr.Body, stampTimelineOf(pr.Labels, events), readRecord); err != nil {
 		return err
 	}
@@ -490,7 +508,7 @@ func flip(o flipOpts) error {
 	// one and the post-TOCTOU re-check below — are handed the SAME walked list, matching
 	// how they share `pr`. The head is re-read between them, and a moved head refuses
 	// before the second call, so a stale list can never be what a flip is decided on.
-	files, err := readChangedFiles(o, fg, fr)
+	files, err := rest.files()
 	if err != nil {
 		return err
 	}
@@ -500,7 +518,7 @@ func flip(o flipOpts) error {
 	o.say("%s OK: %d changed file(s) read", condSecurityVerdict, len(files))
 
 	if !alreadyReady {
-		if err := checkNotReverted(o, fg, fr, head); err != nil {
+		if err := checkNotReverted(o, fg, fr, head, rest.comments); err != nil {
 			return err
 		}
 	}
@@ -509,10 +527,18 @@ func flip(o flipOpts) error {
 	// The ready mutation has no compare-and-swap, so the head is re-read HERE, after every
 	// condition above and immediately before the mutation. A head that moved means each
 	// verdict above was read against code that is no longer what would flip.
-	head2, body2, labels2, err := readHead(o, fg, fr)
+	//
+	// Wait first: these reads start only when every earlier one has finished, so nothing the flip
+	// is decided on is newer than them. The change and its reviews are read together, which leaves
+	// one round trip between the last look and the mutation instead of two.
+	ahead.Wait()
+	readAgain := deskkit.Ahead(ahead.ReadAhead, 1, func() (headRead, error) { return readHead(o, fg, fr) })
+	reviewsAgain := deskkit.Ahead(ahead.ReadAhead, 1, func() ([]reviewInfo, error) { return readReviews(o, fg, fr) })
+	last, err := readAgain()
 	if err != nil {
 		return err
 	}
+	head2, body2, labels2 := last.head, last.body, last.labels
 	if head2 != head {
 		return deskkit.Refused(fmt.Sprintf(
 			"condition %s: the head moved during the checks (%s -> %s) — every condition above was verified "+
@@ -530,7 +556,7 @@ func flip(o flipOpts) error {
 	// The window is small, but it is exactly the window a reviewer uses: they are looking at
 	// the PR at the moment the desk is deciding about it. Cost is one extra read; the thing
 	// it prevents is flipping a PR whose security verdict was withdrawn seconds earlier.
-	reviews2, err := readReviews(o, fg, fr)
+	reviews2, err := reviewsAgain()
 	if err != nil {
 		return err
 	}
@@ -662,8 +688,8 @@ func flip(o flipOpts) error {
 // requirements shows the recorded cause no longer holds (#7096, deskkit.NotRevertedHold). A
 // new head clears it too. An unreadable comment thread, or a fresh read that fails, is
 // could-not-check: the condition cannot be shown to hold.
-func checkNotReverted(o flipOpts, fg deskkit.Forge, fr deskkit.ForgeRepo, head string) error {
-	comments, err := fg.ListCommentsTyped(fr, o.pr, deskkit.TargetChange)
+func checkNotReverted(o flipOpts, fg deskkit.Forge, fr deskkit.ForgeRepo, head string, read func() ([]deskkit.Comment, error)) error {
+	comments, err := read()
 	if err != nil {
 		return deskkit.Unverifiable(fmt.Sprintf(
 			"condition %s: PR #%d's comments could not be read, so whether the post-flip check already "+
@@ -849,9 +875,9 @@ func stampTimelineOf(labels []labelInfo, events []deskkit.LabelEvent) deskkit.St
 	return deskkit.StampTimeline{Present: present, Events: events}
 }
 
-// onceWorkerRecord binds the record reader to fg and memoises it, so the head-stable re-gate
+// onceWorkerRecord memoises the record reader, so the head-stable re-gate
 // re-decides the condition on the re-read body and labels without re-reading the record.
-func onceWorkerRecord(fg deskkit.Forge) deskkit.WorkerRecordReader {
+func onceWorkerRecord(read deskkit.WorkerRecordReader) deskkit.WorkerRecordReader {
 	type key struct {
 		repo string
 		n    int
@@ -866,7 +892,7 @@ func onceWorkerRecord(fg deskkit.Forge) deskkit.WorkerRecordReader {
 		if v, ok := seen[k]; ok {
 			return v.r, v.err
 		}
-		r, err := readWorkerRecordFn(fg, repo, n)
+		r, err := read(repo, n)
 		seen[k] = val{r, err}
 		return r, err
 	}
@@ -1834,10 +1860,16 @@ func readChangedFiles(o flipOpts, fg deskkit.Forge, fr deskkit.ForgeRepo) ([]fil
 	return out, nil
 }
 
-func readHead(o flipOpts, fg deskkit.Forge, fr deskkit.ForgeRepo) (string, string, []labelInfo, error) {
+// headRead is what the read immediately before the mutation saw of the change.
+type headRead struct {
+	head, body string
+	labels     []labelInfo
+}
+
+func readHead(o flipOpts, fg deskkit.Forge, fr deskkit.ForgeRepo) (headRead, error) {
 	ch, err := fg.GetPullRequest(fr, o.pr)
 	if err != nil {
-		return "", "", nil, deskkit.Unverifiable(fmt.Sprintf(
+		return headRead{}, deskkit.Unverifiable(fmt.Sprintf(
 			"condition %s: cannot re-read PR #%d's head immediately before the flip (%s) — without the "+
 				"re-read there is no way to know the verified state is still current, so the flip does not "+
 				"happen.", condHeadStable, o.pr, firstLine(err.Error())), err)
@@ -1846,7 +1878,7 @@ func readHead(o flipOpts, fg deskkit.Forge, fr deskkit.ForgeRepo) (string, strin
 	for _, l := range ch.Labels {
 		labels = append(labels, labelInfo{Name: l})
 	}
-	return strings.TrimSpace(ch.HeadSHA), ch.Body, labels, nil
+	return headRead{strings.TrimSpace(ch.HeadSHA), ch.Body, labels}, nil
 }
 
 // --- CI reduction ----------------------------------------------------------------
