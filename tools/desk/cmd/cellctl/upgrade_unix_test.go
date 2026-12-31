@@ -1084,7 +1084,7 @@ func TestUpgradeOnlyItsOwnRequest(t *testing.T) {
 	})
 	t.Run("one that goes elsewhere", func(t *testing.T) {
 		w := newUpgradeWorld(t, "gitlab")
-		w.gl.Changes[50] = &gitlabtest.Change{Issue: gitlabtest.Issue{IID: 50, Author: 1, State: "opened"}, Source: branch, Target: "other", SHA: strings.Repeat("a", 40)}
+		w.gl.Changes[50] = &gitlabtest.Change{Issue: gitlabtest.Issue{IID: 50, Author: 1, State: "opened", Body: requestLead}, Source: branch, Target: "other", SHA: strings.Repeat("a", 40)}
 		if err := w.types("y\n", false); err == nil || !strings.Contains(err.Error(), "it does not go to main") || strings.Contains(w.said, "Merge this") {
 			t.Errorf("got %v\n%s", err, w.said)
 		}
