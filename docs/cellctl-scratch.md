@@ -302,10 +302,13 @@ wait of dead desks but never sweeps. Closing a window does not sweep. With
 `CELL_SCRATCH_SWEEP_INTERVAL=0` neither recognition nor sweeping runs, and a very long
 interval delays every sweep by as much; there is no upper limit on it.
 
-A dead desk's files therefore go at the first sweep that is due after its 24 hours: up
-to 24 hours plus one interval (6 hours by default) after the next window starts, while a
-window is open. A stamp left by another window delays that sweep by at most one interval
-and never delays recognition.
+A dead desk's files therefore go at the first sweep that is due after its 24 hours. With
+the default interval that is up to about 30 and a half hours after the desk died, if
+another window is open all along: at most ten minutes until a window notices, 24 hours,
+and at most one interval of 6 hours with one more check. If none is open, count from the
+start of the next window. A window of an earlier `cellctl` looks for dead desks only when
+it sweeps, so beside one of those it can take 36 hours. A kept entry, a failed sweep or a
+longer interval adds to that.
 
 ### Finished tasks
 
@@ -316,6 +319,10 @@ a day to complete or inspect the handoff. The same lease and process-group check
 below apply. Every work entry goes, Git data included, as does a work dir that is
 itself a repository. The record, diagnostics and output tail stay. The report row's
 action is `reclaim-work`.
+
+A finished task that was not recorded as cleaned up (`reaped` is false, as after a closed
+terminal) is also kept while a process carries its id or uses its files, or when its
+desk ran where it cannot be seen from here. Before, an empty process group was enough.
 
 ### Dead desks
 
@@ -330,11 +337,20 @@ once all of this is proved:
   has since given to another program neither keeps a dead desk nor hides a live one;
 - the child's process group is empty, or its number was given out again, which the
   system does only after a group has emptied;
-- no live process carries the task's `ASSAY_SCRATCH_ID` in its environment, so a child
-  that left the group still counts.
+- no live process belongs to the task or uses its files, whatever group, parent or user
+  it now has. It belongs when the task's id is in its environment; it uses the files when its
+  working or root directory, its program, an open or mapped file, or a path among its
+  arguments lies in the task;
+- no live process could be a leftover without showing it: see "When it cannot be told".
 
-A restart of the machine since then proves the same at once. The boot is compared by its
-identity, not by the clock.
+The last two are checked again right before anything is removed, also when a person
+acknowledged the dead desk.
+
+A restart of the same machine since then proves all of it at once. The boot is compared
+by its identity, not by the clock, and counts only together with a proved identity of the
+machine and the same process namespace. A desk that ran on another machine or in a
+container cannot be seen from here, so its task is kept. A missing lease file proves
+nothing either: a desk may still hold the one that was removed.
 
 From that moment the desk has the same 24 hours as a finished task: the time of death
 itself is not known, so the wait starts when the death was recognised, never earlier.
@@ -343,17 +359,37 @@ work stays.** An entry that holds a Git repository anywhere inside goes only if 
 repository in it is proved safe to lose:
 
 - no uncommitted, staged or untracked file, no stash, no merge or rebase in progress;
-- every commit of every branch, of HEAD, of its linked worktrees, and every commit made
-  there that only the reflog still names, is on a remote-tracking ref of a remote on a
-  server, or came with the last fetch from one (`FETCH_HEAD`: all that a checkout of a
-  pull request's head leaves). For a clone of a local repository, that repository is asked
-  the same question;
-- no submodule, bare repository, content filter, hidden index mark or other layout that
-  cannot be judged;
+- everything any ref names (branches, tags, notes, tracking refs, any other), every
+  reflog row, `FETCH_HEAD`, `ORIG_HEAD` and the HEAD of every linked worktree is recorded to
+  have come from a server, or gone to one. No kind of ref is excused, and a tracking ref
+  is no proof of itself;
+- no submodule, bare or mirror repository, content filter, hidden index mark or other
+  layout that cannot be judged;
 - no kept repository beside it, and no worktree outside the task, still uses its data.
 
-Files the repository ignores are disposable. A copied tag on no branch does not keep a
-clone while its reflog shows that nothing was committed there. A work dir that is itself a
+A server is an address over https, http, ssh or git, or in the form `host:path`, that is
+not this machine. A path, `file://` and every remote helper such as `ext::` are not. These
+records count:
+
+- `FETCH_HEAD`, and `assay-fetched`, which `deskgit fetch --pr` and `--branch` write in
+  the same form because their own fetch leaves no trace in Git. Both hold the address used;
+- the first reflog row of a clone, which names the address it came from, and the
+  `packed-refs` file that clone wrote, while nothing has rewritten it. This covers the
+  server's tags. After `git gc` or `git pack-refs` it no longer counts, and a clone with a
+  tag on no branch is then kept;
+- a reflog row of a fetch or push that names a remote, if every address of that remote is a
+  server and the repository's configuration has not been written since. `git push -u`
+  writes it afterwards, so a clone that only pushed that way is kept until it fetches.
+
+A clone of a repository on this machine proves nothing by itself. Its commits may still be
+found by the same records in that repository, if it still exists. Commits that nothing
+names any more, such as a dropped stash, are not found. An address that the user's own
+Git configuration rewrites to a local path is recorded by Git as it was typed, except in
+`FETCH_HEAD`, and is not noticed.
+
+Files outside any repository, notes and evidence among them, and files a repository
+ignores, such as `.env`, go like any other scratch file after the wait. No proof covers
+them, so the row counts both (`loose_files`, `ignored_files`). A work dir that is itself a
 repository is judged as one. Git is run read-only: without hooks, file monitor, prompts,
 network or configuration from outside the repository, for at most two minutes per
 repository. The proof is repeated right before removal, and the entry is then renamed with
@@ -370,16 +406,24 @@ When something cannot be told, the files stay and the row says what is missing:
   task stays until that process ends.
 - A desk that died before it recorded a child is kept until the machine restarts, and
   without `processes.json` for good.
-- macOS hides the environment of the programs it ships, such as `/bin/bash`. They are not
-  allowed to hold every task for ever, so they count only when they may be a leftover:
-  a program from `/bin` or `/usr/bin` that lost its parent, is no job of `launchd`, and
-  started during the task's life. Such a process is named in the row and keeps the task
-  until it ends, but no longer than seven days after the task began, because it cannot be
-  tied to any one desk. After that, and for all other hidden processes, the row of a
-  removal says how many there were and names the leftovers. A leftover that hides its environment in some other
-  way is not seen.
-- A process that removed `ASSAY_SCRATCH_ID` from its own environment and left the group
-  cannot be found by either rule.
+- A process can hide its environment: macOS withholds it for the programs it ships, such as
+  `/bin/bash`, and Linux for one that made itself undumpable. Its files then answer (from
+  `/proc`, on macOS from `lsof`); one seen to be elsewhere is cleared. One that hides both
+  keeps the task when it runs as the same user, may have started between the desk's start
+  and its recognition, and nothing living explains it. Explained means: a visible parent
+  (on Linux in the same session, because any process can adopt an orphan), a job of
+  `launchd`, or one of the system's own services. There is no time limit. The row names
+  its number and program; find out what it is, and the task goes once it has ended.
+- If the process list or `lsof` fails or takes over a minute, every dead desk is kept.
+- A desk that ran in a container is kept once that container has been replaced, even
+  after the host restarts. Remove such a task by hand.
+- A process of another user that this user may not inspect, and one that shows both
+  its environment and its files but has nothing of the task in either, are not taken for
+  leftovers.
+- A window or tmux server that was started from inside a desk carries that desk's id for
+  as long as it runs, and keeps its task.
+- On a disk with no space at all, the end of a desk cannot be recorded. Each check tries
+  again; other tasks are still reclaimed.
 
 An earlier `cellctl` in the same cell still reads every record: `record.json` has no new
 field, and `recovered` is a state it knows and takes no more from than from `running`.

@@ -597,6 +597,12 @@ func cmdFetch(args []string) (err error) {
 	}); ferr != nil {
 		return deskkit.Unverifiable("fetch failed", ferr)
 	}
+	if *prNum != "" || *branch != "" {
+		// Best effort: without the record the scratch sweep keeps the clone, nothing else.
+		if rerr := recordFetched(dir, refSpecs[0], originURL); rerr != nil {
+			fmt.Fprintln(os.Stderr, "deskgit: note: the fetched ref was not recorded: "+rerr.Error())
+		}
+	}
 	// Record the EFFECTIVE origin URL on the success path (security review). Without it
 	// the audit line for a legitimate refresh, a foreign-host fetch and the residual-2
 	// insteadOf-to-local-path smuggle are byte-identical in every security-relevant field
