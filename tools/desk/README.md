@@ -3616,7 +3616,7 @@ after the cheaper gates, and again just before the delete:
 
   | Entry | Where | What it may hold |
   |---|---|---|
-  | `node_modules/` | any depth | anything a package manager put there. A file directly inside it that is not the package manager's own state file (`node_modules/.env`) keeps the tree; a file inside a package counts as that package's |
+  | `node_modules/` | any depth | anything a package manager put there. A file directly inside it that is not the package manager's own state file keeps the tree, and so does a `.env` or `.env.local` at any depth; any other file inside a package counts as that package's |
   | `__pycache__/` | any depth | compiled `*.pyc` files only |
   | `tools/desk/dist/`, `deskd/dist/` | those exact paths | files named like a command (`deskwt`, `deskwt.exe`) |
   | the binary `go build` leaves beside each tool of this repository (`statusgen/statusgen`, `tools/skillslint/skillslint`, …) | the exact paths in `cmd/deskwt/loosefiles.go` | the file itself |
@@ -3624,8 +3624,8 @@ after the cheaper gates, and again just before the delete:
   `build`, `dist`, `bin`, `target`, `.venv` and the like are **not** on the list as names: a
   person may keep hand-made files there. A listed directory keeps the tree when it is a symlink
   or contains a Git repository. An empty ignored directory loses nothing and does not count.
-- **What git status hides** keeps it: a submodule directory with anything in it, and a
-  skip-worktree entry whose file is on disk.
+- **What git status hides** keeps it: a submodule directory with anything in it, and an edited
+  file marked assume-unchanged or skip-worktree.
 - **An inventory that fails, warns or is cut short** keeps it, as `could-not-check`.
   `status.showUntrackedFiles`, `core.fsmonitor` and `core.untrackedCache` cannot hide a file.
 

@@ -12,9 +12,9 @@ package main
 //   - An untracked file, an uncommitted change or an untracked nested repository holds the tree.
 //   - A git-ignored file holds it too, unless EVERY ignored entry is on the closed list below:
 //     things a build or a package manager writes again from what is committed.
-//   - What git status cannot show holds it: an index entry marked skip-worktree whose file is
-//     on disk, and a submodule directory with anything in it. (An edit marked
-//     assume-unchanged is caught by the tracked-clean gate, which ignores that mark.)
+//   - What git status cannot show holds it: a file marked assume-unchanged or skip-worktree
+//     whose content is not what the index records, and a submodule directory with anything
+//     in it.
 //   - An inventory that fails, warns, or is cut short holds it (could-not-check).
 //
 // THE CLOSED LIST. It is short on purpose: a missing entry keeps a tree, a wrong one deletes
@@ -22,14 +22,16 @@ package main
 // are not on it as names, because a person can keep hand-made things in such a directory.
 //
 //   - node_modules/, at any depth: Node's package managers own the name. A file directly
-//     inside it that is not a package manager's own state file (node_modules/.env) holds. A
-//     file inside a package is taken as that package's.
+//     inside it that is not a package manager's own state file holds. A file inside a package
+//     is taken as that package's, except a dotenv file.
 //   - __pycache__/, at any depth, holding only compiled *.pyc files.
 //   - rebuildableBinDirs: this repository's build output directories, by exact path, holding
 //     only files named like a command.
 //   - rebuildableBinaries: the binaries `go build` leaves in this repository, by exact path.
 //
-// A listed directory that is a symlink, or that contains a Git repository, holds.
+// A dotenv file (.env, .env.local) is never rebuildable, wherever it is; a package's
+// .env.example is. A listed directory that is a symlink, or that contains a Git repository,
+// holds.
 //
 // Tool-owned files need no entry: deskwt and deskdispatch keep a home's receipts, admission
 // records, run key and identity in the worktree's admin directory under .git/worktrees, and
@@ -40,7 +42,9 @@ package main
 // delete. A file created after that second read, while the recursive delete runs, is lost.
 
 import (
-	"bytes"
+	"crypto/sha1" //nolint:gosec // git's object id, not a security control
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -91,6 +95,12 @@ var nodeStateFiles = map[string]bool{
 // pycName matches a compiled module, and the temporary name an interrupted write leaves.
 var pycName = regexp.MustCompile(`\.pyc(\.[0-9]+)?$`)
 
+// dotenvName matches a file of settings and secrets; dotenvSample the kind packages publish.
+var (
+	dotenvName   = regexp.MustCompile(`(?i)^\.env(\..+)?$`)
+	dotenvSample = regexp.MustCompile(`(?i)\.(example|sample|template)$`)
+)
+
 // commandName matches a built command: no extension, or Windows' .exe.
 var commandName = regexp.MustCompile(`^[A-Za-z0-9_-]+(\.exe)?$`)
 
@@ -110,7 +120,7 @@ func (l looseFiles) reason() string {
 	}
 	add("holds uncommitted or untracked files", l.changed)
 	add("holds git-ignored payload that is not known build output", l.ignored)
-	add("holds files hidden from git status (skip-worktree)", l.hidden)
+	add("holds files whose edits are hidden from git status (assume-unchanged or skip-worktree)", l.hidden)
 	add("holds submodule directories with files of their own", l.submodules)
 	return strings.Join(parts, "; ")
 }
@@ -216,15 +226,52 @@ func readLooseFiles(rt string) (looseFiles, error) {
 			} else if !empty {
 				l.submodules = append(l.submodules, rel)
 			}
-		case tag == 'S' || tag == 's': // lower case: assume-unchanged as well
-			if _, err := os.Lstat(onDisk); err == nil {
-				l.hidden = append(l.hidden, rel)
-			} else if !errors.Is(err, fs.ErrNotExist) {
+		case tag == 'S' || (tag >= 'a' && tag <= 'z'): // skip-worktree; lower case: assume-unchanged
+			fields := strings.Fields(meta)
+			if len(fields) != 4 {
+				return l, errors.New("git ls-files printed an entry this check cannot read")
+			}
+			if same, err := isBlobOrAbsent(onDisk, fields[2]); err != nil {
 				return l, err
+			} else if !same {
+				l.hidden = append(l.hidden, rel)
 			}
 		}
 	}
 	return l, nil
+}
+
+// isBlobOrAbsent reports whether p is gone, or its bytes are the blob the index records under
+// id. A filter that rewrites a file on checkout makes them differ, which holds.
+func isBlobOrAbsent(p, id string) (bool, error) {
+	fi, err := os.Lstat(p)
+	if errors.Is(err, fs.ErrNotExist) {
+		return true, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	var content []byte
+	switch {
+	case fi.Mode().IsRegular():
+		content, err = os.ReadFile(p)
+	case fi.Mode()&fs.ModeSymlink != 0:
+		var target string
+		target, err = os.Readlink(p)
+		content = []byte(target)
+	default:
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	h := sha1.New()
+	if len(id) == sha256.Size*2 {
+		h = sha256.New()
+	}
+	_, _ = fmt.Fprintf(h, "blob %d\x00", len(content)) // a hash never fails a write
+	_, _ = h.Write(content)
+	return hex.EncodeToString(h.Sum(nil)) == id, nil
 }
 
 // looseGit runs one NUL-terminated git listing bound to rt itself: never an inherited GIT_*
@@ -233,21 +280,15 @@ func readLooseFiles(rt string) (looseFiles, error) {
 // sweep. Git reports a directory it cannot open as a warning with exit 0, so any warning
 // fails the read, as does output that does not end in NUL.
 func looseGit(rt string, args ...string) ([]string, error) {
-	cmd := execCommand("git", append([]string{"--no-optional-locks", "--git-dir=" + filepath.Join(rt, ".git"),
-		"--work-tree=" + rt, "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false"}, args...)...)
-	cmd.Dir = rt
-	cmd.Env = append(scrubbedGitEnv(), "LC_ALL=C")
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	err := cmd.Run()
-	said, _, _ := strings.Cut(strings.TrimSpace(stderr.String()), "\n")
+	out, stderr, err := targetGit(rt, append([]string{"--no-optional-locks", "--git-dir=" + filepath.Join(rt, ".git"),
+		"--work-tree=" + rt, "-c", "core.untrackedCache=false"}, args...)...)
+	said, _, _ := strings.Cut(strings.TrimSpace(stderr), "\n")
 	if err != nil {
 		return nil, fmt.Errorf("git %s: %w: %s", args[0], err, said)
 	}
 	if said != "" {
 		return nil, fmt.Errorf("git %s could not read everything: %s", args[0], said)
 	}
-	out := stdout.String()
 	if out == "" {
 		return nil, nil
 	}
@@ -312,6 +353,9 @@ func notRebuildable(rt, root string) ([]string, error) {
 			ok = d.Type().IsRegular() && pycName.MatchString(name)
 		default:
 			ok = d.Type().IsRegular() && commandName.MatchString(name)
+		}
+		if dotenvName.MatchString(name) && !dotenvSample.MatchString(name) {
+			ok = false
 		}
 		if strings.EqualFold(name, ".git") || (d.IsDir() && isBareRepository(p)) {
 			ok = false

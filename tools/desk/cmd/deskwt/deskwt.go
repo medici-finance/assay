@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -1218,15 +1219,23 @@ func capRows(rows string, n int) string {
 // variables dropped, and returns the output UNTRIMMED: the first row's leading status column
 // (" M vendor") is part of the row, and deskkit.Run would strip it.
 func targetGitStatus(rt string) (string, error) {
-	cmd := execCommand("git", "-c", "core.fsmonitor=false", "status", "--porcelain",
-		"--untracked-files=normal", "--ignore-submodules=none")
-	cmd.Dir = rt
-	cmd.Env = scrubbedGitEnv()
-	out, err := cmd.Output()
+	out, _, err := targetGit(rt, "status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none")
 	if err != nil {
 		return "", err
 	}
-	return string(out), nil
+	return out, nil
+}
+
+// targetGit is the one launch behind the reads a removal is decided on: git in rt, with the
+// caller's GIT_* variables dropped, untranslated messages and no fsmonitor program. Both
+// streams come back untrimmed.
+func targetGit(rt string, args ...string) (stdout, stderr string, err error) {
+	var out, said bytes.Buffer
+	cmd := execCommand("git", append([]string{"-c", "core.fsmonitor=false"}, args...)...)
+	cmd.Dir, cmd.Env = rt, append(scrubbedGitEnv(), "LC_ALL=C")
+	cmd.Stdout, cmd.Stderr = &out, &said
+	err = cmd.Run()
+	return out.String(), said.String(), err
 }
 
 var runLifecycleHook = deskkit.RunHook

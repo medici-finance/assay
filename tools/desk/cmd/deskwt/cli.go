@@ -574,9 +574,9 @@ any untracked file, and any git-ignored file unless every ignored entry is on a 
 list of things that are built again: node_modules/, __pycache__/ holding only compiled files,
 and the build output paths of the Assay repository itself (tools/desk/dist, deskd/dist and the
 binaries go build leaves beside its tools). A .env, a log, a database, or a build or dist
-directory anywhere else holds. So does a file placed directly in node_modules, a listed
+directory anywhere else holds. So does a file placed directly in node_modules or a .env anywhere inside it, a listed
 directory that is a symlink or contains a Git repository, a submodule directory with files in
-it, a skip-worktree file that is on disk, and an inventory that cannot be read in full. A live run and --dry-run both name the files (paths only, at most
+it, an edit hidden by assume-unchanged or skip-worktree, and an inventory that cannot be read in full. A live run and --dry-run both name the files (paths only, at most
 five of each kind and a count), and the check runs again just before the delete. To let a
 named worktree go, commit or copy out what should be kept and delete the named paths.
 

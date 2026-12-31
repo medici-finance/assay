@@ -54,7 +54,10 @@ var looseCases = []struct {
 	{"node_modules alone", put("node_modules/p/index.js", "node_modules/.package-lock.json", "web/node_modules/@s/q/a.js"), ""},
 	{"node_modules plus env", put("node_modules/p/index.js", ".env"), ".env"},
 	{"file directly in node_modules", put("node_modules/p/index.js", "node_modules/.env"), "node_modules/.env"},
-	{"file inside a package", put("node_modules/p/.env"), ""},
+	{"note directly in node_modules", put("node_modules/notes.md"), "node_modules/notes.md"},
+	{"env inside a package", put("node_modules/p/lib/.env"), "node_modules/p/lib/.env"},
+	{"env.local inside a package", put("node_modules/p/.env.local"), "node_modules/p/.env.local"},
+	{"other files inside a package", put("node_modules/p/notes.md", "node_modules/p/.env.example"), ""},
 	{"env hidden below an ignored directory", put("build/sub/.env", "node_modules/p/index.js"), "build/"},
 	{"git repository in node_modules", func(t *testing.T, rt string) {
 		put("node_modules/p/index.js")(t, rt)
@@ -112,6 +115,9 @@ var looseCases = []struct {
 		mustGit(t, rt, "update-index", "--skip-worktree", "README.md")
 		put("README.md")(t, rt)
 	}, "README.md"},
+	{"skip-worktree without an edit", func(t *testing.T, rt string) {
+		mustGit(t, rt, "update-index", "--skip-worktree", "README.md")
+	}, ""},
 	{"skip-worktree file absent", func(t *testing.T, rt string) {
 		mustGit(t, rt, "update-index", "--skip-worktree", "README.md")
 		if err := os.Remove(filepath.Join(rt, "README.md")); err != nil {
@@ -120,6 +126,11 @@ var looseCases = []struct {
 	}, ""},
 	{"skip-worktree and assume-unchanged edit", func(t *testing.T, rt string) {
 		mustGit(t, rt, "update-index", "--assume-unchanged", "--skip-worktree", "README.md")
+		put("README.md")(t, rt)
+	}, "README.md"}, // git applies one of the two flags given in one call
+	{"skip-worktree over assume-unchanged edit", func(t *testing.T, rt string) {
+		mustGit(t, rt, "update-index", "--assume-unchanged", "README.md")
+		mustGit(t, rt, "update-index", "--skip-worktree", "README.md")
 		put("README.md")(t, rt)
 	}, "README.md"},
 	{"assume-unchanged without an edit", func(t *testing.T, rt string) {
