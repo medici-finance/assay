@@ -1,0 +1,23 @@
+{
+  "v": 1,
+  "kind": "delivery",
+  "brief": "milestone-support/09",
+  "at": "2026-12-31T16:07:37Z",
+  "by": {
+    "login": "assay-board-writer[bot]",
+    "uid": 319272446,
+    "kind": "app"
+  },
+  "commit": "fc2c31448064b08ed8a2b64bdbd112cbc32da5a3",
+  "basis": "recorded",
+  "delivery": {
+    "repo": "medici-finance/assay",
+    "pr": 10352,
+    "merge": "fc2c31448064b08ed8a2b64bdbd112cbc32da5a3",
+    "author": {
+      "login": "assay-worker-app[bot]",
+      "uid": 306480234,
+      "kind": "app"
+    }
+  }
+}
