@@ -93,9 +93,9 @@
     },
     {
       "name": "a stated kind no longer selects the read (the typed form resolves nothing)",
-      "file": "cmd/deskclose/ahead.go",
-      "old": "\t\tif r.kind != \"\" {",
-      "new": "\t\tif false && r.kind != \"\" {"
+      "file": "cmd/deskclose/github.go",
+      "old": "\tif kind != \"\" {",
+      "new": "\tif false && kind != \"\" {"
     },
     {
       "name": "a sigil and a kind flag that disagree are resolved in favour of the flag",

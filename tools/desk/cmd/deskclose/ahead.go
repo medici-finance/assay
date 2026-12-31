@@ -51,10 +51,7 @@ func ask(repo string, reads ...askedFor) {
 func read(fg deskkit.Forge, fr deskkit.ForgeRepo, r askedFor) (any, error) {
 	switch r.op {
 	case opItem:
-		if r.kind != "" {
-			return fg.GetIssueTyped(fr, r.n, r.kind)
-		}
-		return fg.GetIssue(fr, r.n)
+		return readItem(fg, fr, r.n, r.kind)
 	case opPull:
 		return fg.GetPullRequest(fr, r.n)
 	case opThread:

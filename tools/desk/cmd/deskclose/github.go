@@ -96,6 +96,15 @@ func fetchItem(repo string, n int, kind deskkit.TargetKind) (item, error) {
 	}, nil
 }
 
+// readItem is fetchItem's request: the typed read when the caller stated the kind, else the one
+// that resolves it.
+func readItem(fg deskkit.Forge, fr deskkit.ForgeRepo, n int, kind deskkit.TargetKind) (*deskkit.Issue, error) {
+	if kind != "" {
+		return fg.GetIssueTyped(fr, n, kind)
+	}
+	return fg.GetIssue(fr, n)
+}
+
 // refuseDecisionItem is the label gate. Called for every close in every mode.
 func refuseDecisionItem(repo string, it item) error {
 	for _, want := range decisionLabels {
