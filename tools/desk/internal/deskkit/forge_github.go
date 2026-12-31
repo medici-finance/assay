@@ -1700,7 +1700,19 @@ func (g *GitHubForge) inspectionReviewWindow(repo ForgeRepo, number int) ([]Revi
 	if err != nil {
 		return first, "oldest review page retained; newest page unavailable: " + err.Error(), nil
 	}
-	if len(rows) == 0 || hasNextLink(lastHeader) {
+	// The page number can be out of date: GitHub's validator covers a page's rows and not its Link
+	// header, so a first page confirmed by a 304 still names the last page of when it was stored.
+	for len(rows) > 0 && goesOn(lastHeader, len(rows), forgeReviewPerPage) {
+		next, h, err := g.reviewPage(repo, number, last+1)
+		if err != nil {
+			return rows, "requested last review page; newest page unavailable: " + err.Error(), nil
+		}
+		if len(next) == 0 {
+			break
+		}
+		rows, lastHeader, last = next, h, last+1
+	}
+	if len(rows) == 0 {
 		return rows, "requested last review page; history changed during collection and newest coverage is unknown", nil
 	}
 	if last == 2 {
