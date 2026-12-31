@@ -322,14 +322,7 @@ func classMarker(hasClass bool) string {
 // "no issues": the caller files nothing on it. A hit whose author the trust gate does not admit
 // is NOT the case's filing: it comes back in untrusted, reported by the caller and never obeyed.
 func filedCases(fg deskkit.Forge, fr deskkit.ForgeRepo, key, role string) (found, untrusted []deskkit.IssueSearchResult, err error) {
-	return matchFiled(func() ([]deskkit.IssueSearchResult, error) {
-		return fg.SearchIssues(fr, deskkit.SearchIssuesInput{FilingKey: key})
-	}, key, role)
-}
-
-// matchFiled is filedCases over a search that may already have been asked for.
-func matchFiled(search func() ([]deskkit.IssueSearchResult, error), key, role string) (found, untrusted []deskkit.IssueSearchResult, err error) {
-	hits, err := search()
+	hits, err := fg.SearchIssues(fr, deskkit.SearchIssuesInput{FilingKey: key})
 	if err != nil {
 		return nil, nil, err
 	}

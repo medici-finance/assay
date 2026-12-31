@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"strings"
 	"testing"
@@ -28,6 +29,23 @@ const (
 	ghTitle = "release history omits the skipped nightly builds"
 )
 
+// filedHit is the search answer that names the case of TestFilingReadsTogether as filed already.
+func filedHit(t *testing.T) string {
+	t.Helper()
+	key, err := deskkit.FilingKey(allowedRepo, "example-stream/49", "verifier", flowCaseA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := json.Marshal(map[string]any{"total_count": 1, "incomplete_results": false, "items": []any{map[string]any{
+		"number": 11, "state": "open", "title": "another wording", "body": deskkit.FilingKeyMarker(key),
+		"html_url": "https://example.invalid/11", "labels": []any{map[string]any{"name": "raised-by:verifier"}},
+		"user": map[string]any{"login": "ada", "id": 2001}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(out)
+}
+
 // spend is overlaptest.Spend as a named case.
 func spend(t *testing.T, name string, limit overlaptest.Limits, run func(*testing.T, time.Duration) *overlaptest.Server) {
 	t.Run(name, func(t *testing.T) { overlaptest.Spend(t, limit, run) })
@@ -35,7 +53,7 @@ func spend(t *testing.T, name string, limit overlaptest.Limits, run func(*testin
 
 // TestFilingReadsTogether holds how a filing spends its requests. Before, each was waited for on
 // its own and each label asked for the whole label list again: new 14 requests in 14 rounds,
-// new with a filing key 15, a duplicate 6, check 6.
+// new with a filing key 15, one filed already 1, a duplicate 6, check 6.
 func TestFilingReadsTogether(t *testing.T) {
 	always := overlaptest.Always
 	labels := always(`[{"name":"bug"},{"name":"raised-by:verifier"},{"name":"to:worker"}]`)
@@ -50,7 +68,9 @@ func TestFilingReadsTogether(t *testing.T) {
 		// 6 searches and the labels; the issue; three label creations that answer "exists" and
 		// the one write that applies them.
 		{"new", "new", nil, noHits, deskkit.ExitOK, 12, 6},
-		{"new, filing key", "new", []string{"--filing-brief", "example-stream/49", "--filing-case", flowCaseA}, noHits, deskkit.ExitOK, 13, 6},
+		{"new, filing key", "new", []string{"--filing-brief", "example-stream/49", "--filing-case", flowCaseA}, noHits, deskkit.ExitOK, 13, 7},
+		// The exact identity settles it, so no other search is spent and no label is read.
+		{"new, filing key, filed already", "new", []string{"--filing-brief", "example-stream/49", "--filing-case", flowCaseA}, filedHit(t), deskkit.ExitRefused, 1, 1},
 		{"new, duplicate", "new", nil, oneHit, deskkit.ExitRefused, 7, 1},
 		{"check", "check", nil, noHits, deskkit.ExitOK, 6, 1},
 	} {

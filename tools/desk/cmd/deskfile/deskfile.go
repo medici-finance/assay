@@ -1261,23 +1261,15 @@ func cmdNew(args []string) (err error) {
 		ac.actGate = actGateBypassNote
 	}
 
-	// Every read below that needs nothing from another is asked for now, together: the exact
-	// identity, the dedupe searches and the repo's label names . Each gate still
-	// takes its answer in its own place, in the same order.
+	// The dedupe searches and the repo's label names do not need each other, so they are asked for
+	// together. Each gate still takes its answer in its own place, in the same order. The exact
+	// identity comes before them, alone: when it is found nothing else is needed, and the forge
+	// allows few searches a minute, so a repeated filing must cost one.
 	reads := deskkit.NewReadAhead(fg)
 	defer reads.Stop()
 	fg = reads.Forge()
-	var filed func() ([]deskkit.IssueSearchResult, error)
-	var dedupe func() ([]candidate, error)
-	if !*forceNew {
-		if filingKey != "" {
-			filed = deskkit.Ahead(reads, func() ([]deskkit.IssueSearchResult, error) {
-				return fg.SearchIssues(fr, deskkit.SearchIssuesInput{FilingKey: filingKey})
-			})
-		}
-		dedupe = startDedupe(reads, fr, *title)
-	}
-	repoLabels := startLabels(reads, fr, append([]string{stampLabel, toLabel}, labels...))
+	var repoLabels labelNames
+	askLabels := func() { repoLabels = startLabels(reads, fr, append([]string{stampLabel, toLabel}, labels...)) }
 
 	// Dedupe gate. --force-new bypasses the search entirely (the operator vouches the
 	// title is unique; the reason is audit-logged). Otherwise a search API failure fails
@@ -1287,7 +1279,7 @@ func cmdNew(args []string) (err error) {
 		// The exact identity comes first. Found: reconcile to that issue and file nothing. Not
 		// answerable (failed, truncated or incomplete read): unknown, so nothing is filed.
 		if filingKey != "" {
-			found, untrusted, ferr := matchFiled(filed, filingKey, *raisedBy)
+			found, untrusted, ferr := filedCases(fg, fr, filingKey, *raisedBy)
 			noteUntrustedHits(os.Stderr, *repo, untrusted)
 			if ferr != nil {
 				return deskkit.Unverifiable(
@@ -1297,6 +1289,8 @@ func cmdNew(args []string) (err error) {
 				return filedCaseRefusal(*repo, filingKey, found)
 			}
 		}
+		dedupe := startDedupe(reads, fr, *title)
+		askLabels()
 		cands, serr := dedupe()
 		if errors.Is(serr, errNoScorableTokens) {
 			// Not an outage: this title can never match anything, so the gate cannot run
@@ -1324,6 +1318,7 @@ func cmdNew(args []string) (err error) {
 				*repo, top.Number, matchThreshold, formatCandidates(m)))
 		}
 	} else {
+		askLabels()
 		ac.forceNewReason = *reason
 	}
 
