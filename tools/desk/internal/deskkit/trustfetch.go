@@ -115,8 +115,10 @@ type gqlEnvelope struct {
 		} `json:"repository"`
 	} `json:"data"`
 	Errors []struct {
+		Type    string `json:"type"`
 		Message string `json:"message"`
 	} `json:"errors"`
+	Message string `json:"message"` // in place of the rest, for some refusals
 }
 
 // parseTrustTime parses a GraphQL timestamp; "" (JSON null) is the zero time.
@@ -163,11 +165,14 @@ func parseEnvelope(raw []byte, pr bool) (*gqlItem, error) {
 // through exactly this one reader, so the seam and the two CLI surfaces cannot drift.
 func itemFromEnvelope(env gqlEnvelope, pr bool) (*gqlItem, error) {
 	if len(env.Errors) > 0 {
-		msgs := make([]string, 0, len(env.Errors))
+		var msgs, kinds []string
 		for _, e := range env.Errors {
-			msgs = append(msgs, e.Message)
+			msgs, kinds = append(msgs, e.Message), append(kinds, e.Type)
 		}
-		return nil, fmt.Errorf("trust query returned GraphQL errors: %s", strings.Join(msgs, "; "))
+		return nil, fmt.Errorf("trust query returned GraphQL errors: %w", answerError{strings.Join(kinds, " "), strings.Join(msgs, "; ")})
+	}
+	if e := (answerError{text: env.Message}); e.limit() {
+		return nil, fmt.Errorf("trust query was refused: %w", e)
 	}
 	item := env.Data.Repository.Issue
 	if pr {

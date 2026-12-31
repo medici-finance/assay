@@ -224,16 +224,19 @@ after its trust answer blesses it. Nothing more is read of a quarantined issue.
 
 A shared answer is used only for an issue that it gives whole. Each alias binds
 the requested number and repository. An issue is read by itself, with the original
-operation, when its alias is missing, null or in error, when its list goes on after
-the page, when an actor is not fully described, or, for label histories, when a
-label was changed after the event: the shared query gives a label's name of today,
-and only the REST history has the name that it had then. So the saving depends on
-labels that are not edited. In a repository where every label was edited after its
-events, almost every label history is a single read again, with the same answer.
-How often live labels are in that state has not been measured. Comments are the
-exception to one page: each thread keeps its own cursor, the original 100-comment
-pages and the twenty-page bound. A history still open at that cap leaves only its
-row incomplete, with the original conservative escalation behavior.
+operation, when its alias is missing, null or in error, when its list goes on
+after the page, when an actor is not fully described, or, for label histories,
+when the issue's timeline has more than 2,000 entries or when a label was changed
+after the event. The REST read gives up after 4,000 entries and the row is then
+held as could-not-check, which a shared query for label events alone would not
+show. As to labels: the shared query gives a label's name of today, and only the
+REST history has the name that it had then. So the saving depends on labels that
+are not edited. In a repository where every label was edited after its events,
+almost every label history is a single read again, with the same answer. How often
+live labels are in that state has not been measured. Comments are the exception to
+one page: each thread keeps its own cursor, the original 100-comment pages and the
+twenty-page bound. A history still open at that cap leaves only its row
+incomplete, with the original conservative escalation behavior.
 
 A shared query without a usable answer is halved and asked again, and after a
 bounded number of misses the rest are single reads. An error is therefore always
@@ -242,10 +245,11 @@ itself. There are two limits:
 
 - When the forge says to wait (a secondary rate limit or a 429), the board stops
   there with could-not-check. It does not go on with single reads, which would be
-  many times the requests that were just refused.
-- When the allowance for GraphQL is used up, trust and comments are could-not-check,
-  because their single reads use the same allowance. Label histories go on as REST
-  reads.
+  many times the requests that were just refused. The forge says so with HTTP 403 or
+  429, or in the body of an answer with HTTP 200, and both count.
+- When the hourly allowance for GraphQL is used up, a board that needs trust or
+  comments stops in the same way, because their single reads use the same allowance.
+  Label histories go on as REST reads, which have an allowance of their own.
 
 The comment envelope is decoded incrementally by alias and reduced with the same
 comment-to-event function as the serial reader. At most one batch of bounded

@@ -38,6 +38,7 @@ type snapshotIssue struct {
 	comments []snapshotComment
 	events   []snapshotEvent
 	edited   string
+	talk     int // timeline entries that are no label events
 }
 
 // snapshotForge answers for a repository of many open issues, both the single reads and the shared ones.
@@ -51,6 +52,7 @@ type snapshotForge struct {
 	onAsk   func(kind string)
 	noAfter bool
 	message string // of a refusal
+	body    any    // of the answer to a query, when fault gives 200
 }
 
 const snapshotRepo = "/repos/example-org/tracker/issues"
@@ -153,6 +155,9 @@ func (s *snapshotForge) answer(r *http.Request) (*http.Response, error) {
 			rows = append(rows, map[string]any{"event": map[bool]string{false: "labeled", true: "unlabeled"}[e.removed],
 				"label": map[string]string{"name": e.label}, "actor": map[string]any{"login": "shared-agent", "id": 2002}, "created_at": e.at})
 		}
+		for i := max((page-1)*per, len(all)); i < min(page*per, len(all)+s.issues[n].talk); i++ {
+			rows = append(rows, map[string]any{"event": "commented", "created_at": "2026-01-03T00:00:00Z"})
+		}
 		return reply(200, header, rows)
 
 	case r.Method == "GET" && r.URL.Path == snapshotRepo:
@@ -220,6 +225,9 @@ func (s *snapshotForge) answer(r *http.Request) (*http.Response, error) {
 			numbers = append(numbers, n)
 		}
 		status, broken := count(kind, numbers)
+		if status == 200 {
+			return reply(status, header, s.body)
+		}
 		if status != 0 {
 			return reply(status, header, map[string]string{"message": cmp.Or(s.message, "no answer")})
 		}
@@ -238,6 +246,9 @@ func (s *snapshotForge) answer(r *http.Request) (*http.Response, error) {
 			node := map[string]any{"number": n, "repository": home}
 			if kind == "labels" {
 				node["marks"] = s.marks(is)
+				if strings.Contains(in.Query, " all:timelineItems{totalCount}") {
+					node["all"] = map[string]int{"totalCount": len(is.events) + is.talk}
+				}
 			} else {
 				from, _ := strconv.Atoi(cursor[slot])
 				to := min(from+100, len(is.comments))
@@ -473,38 +484,70 @@ func TestReadAheadWithoutSharedQueries(t *testing.T) {
 }
 
 // When the forge says to wait, the board stops there, as it does at a single read that is refused. It does
-// not go on with single reads, which are many times the requests that were refused. A limit that is used
-// up for shared queries alone is another matter: label histories are not read by such a query, so a board
-// that needs only those is still whole.
+// not go on with single reads, which are many times the requests that were refused. The forge says so with
+// HTTP 403 or in an answer with HTTP 200. An hourly allowance that is used up for queries alone stops only
+// the reads that are queries: label histories are then read one by one, by another interface.
 // regression: class issueboard-read-ahead
 func TestReadAheadStopsWhenTheForgeSaysToWait(t *testing.T) {
-	const wait = "You have exceeded a secondary rate limit. Please wait a few minutes before you try again."
+	const (
+		wait  = "You have exceeded a secondary rate limit. Please wait a few minutes before you try again."
+		abuse = "You have triggered an abuse detection mechanism. Please wait a few minutes before you try again."
+		used  = "API rate limit exceeded for installation ID 1."
+	)
+	inErrors := func(kind, text string) any {
+		return map[string]any{"errors": []any{map[string]string{"type": kind, "message": text}}}
+	}
+	refusals := map[string]struct {
+		status  int
+		message string
+		body    any
+		usedUp  bool
+	}{
+		"403":                    {status: 403, message: wait},
+		"403 in the older words": {status: 403, message: abuse},
+		"200 with an error":      {status: 200, body: inErrors("", wait)},
+		"200 with a type only":   {status: 200, body: inErrors("RATE_LIMITED", "no more for now")},
+		"200 with a message":     {status: 200, body: map[string]string{"message": wait}},
+		"403, used up":           {status: 403, message: used, usedUp: true},
+		"200, used up":           {status: 200, body: inErrors("RATE_LIMITED", used), usedUp: true},
+	}
 	s := newSnapshotForge(t, 640)
-	// Requests after the refusal: none by a shared read, and the empty repositories come after this one.
-	for kind, says := range map[string]string{"trust": "cannot read events for ", "comments": "cannot read events for ", "labels": "cannot read the label history for "} {
-		for _, from := range []int{1, 2} {
-			refused, later := 0, 0
-			s.fault = func(k string, _ []int) (int, map[int]string) {
-				if refused > 0 {
-					later++
-				}
-				if k == kind && s.asked[kind] >= from {
-					refused++
-					s.message = wait
-					return 403, nil
-				}
-				return 0, nil
-			}
-			code, out, _ := s.board(false)
-			if refused == 0 {
-				if from == 1 {
-					t.Errorf("no %s were asked for", kind)
-				}
+	for n, is := range s.issues {
+		if n%40 == 2 { // too many comments for a shared answer
+			is.comments = slices.Repeat(is.comments[1:], 101)
+		}
+	}
+	// Requests after the refusal: none by any read, and the empty repositories come after this one.
+	for kind, says := range map[string]string{"trust": "cannot read events for ", "trust alone": "cannot read events for ",
+		"comments": "cannot read events for ", "labels": "cannot read the label history for "} {
+		for name, r := range refusals {
+			if r.usedUp && kind == "labels" {
 				continue
 			}
-			if code != deskkit.ExitUnverifiable || !strings.Contains(out, says) || refused != 1 || later != 0 {
-				t.Errorf("%s, request %d: exit %d, %d refused and %d requests after that, want exit %d and none: %s",
-					kind, from, code, refused, later, deskkit.ExitUnverifiable, out[max(0, len(out)-300):])
+			for _, from := range []int{1, 2} {
+				refused, later := 0, 0
+				s.message, s.body = r.message, r.body
+				s.fault = func(k string, _ []int) (int, map[int]string) {
+					if refused > 0 {
+						later++
+					}
+					if k == kind && s.asked[kind] >= from {
+						refused++
+						return r.status, nil
+					}
+					return 0, nil
+				}
+				code, out, _ := s.board(false)
+				if refused == 0 {
+					if from == 1 {
+						t.Errorf("no %s were asked for", kind)
+					}
+					continue
+				}
+				if code != deskkit.ExitUnverifiable || !strings.Contains(out, says) || refused != 1 || later != 0 {
+					t.Errorf("%s, request %d, %s: exit %d, %d refused and %d requests after that, want exit %d and none: %s",
+						kind, from, name, code, refused, later, deskkit.ExitUnverifiable, out[max(0, len(out)-300):])
+				}
 			}
 		}
 	}
@@ -514,15 +557,43 @@ func TestReadAheadStopsWhenTheForgeSaysToWait(t *testing.T) {
 		is.author, is.labels = "shared-agent", nil
 	}
 	_, want, _ := s.board(true)
-	s.fault = func(k string, _ []int) (int, map[int]string) {
-		if k == "labels" {
-			s.message = "API rate limit exceeded for installation ID 1."
-			return 403, nil
+	for name, r := range refusals {
+		if !r.usedUp {
+			continue
 		}
-		return 0, nil
+		s.message, s.body = r.message, r.body
+		s.fault = func(k string, _ []int) (int, map[int]string) {
+			if k == "labels" {
+				return r.status, nil
+			}
+			return 0, nil
+		}
+		if code, got, _ := s.board(false); code != 0 || got != want || s.asked["labels"] != 1 {
+			t.Errorf("%s: exit %d, asked %v; the board changed at %s", name, code, s.asked, firstDifference(want, got))
+		}
 	}
-	if code, got, _ := s.board(false); code != 0 || got != want {
-		t.Errorf("with the limit of shared queries used up: exit %d; the board changed at %s", code, firstDifference(want, got))
+}
+
+// The single read of a label history gives up after 4,000 timeline entries, and the issue is then held.
+// A shared answer has the label events alone and would not show that, so such an issue is read by itself.
+// regression: class issueboard-read-ahead
+func TestReadAheadHoldsAnIssueWithATooLongTimeline(t *testing.T) {
+	for _, c := range []struct {
+		talk, pages int
+		want        string
+	}{
+		{4100, 40, "the forge's history is incomplete"},
+		{3950, 40, "CREATE-PLACEHOLDER"},
+		{1500, 0, "CREATE-PLACEHOLDER"},
+	} {
+		s := newSnapshotForge(t, 240)
+		s.issues[100].talk = c.talk
+		_, want, _ := s.board(true)
+		code, got, _ := s.board(false)
+		if code != 0 || got != want || !strings.Contains(rowOf(got, 100), c.want) || s.asked["timeline"] != c.pages {
+			t.Errorf("%d entries: exit %d, %d pages, row %q, want %d and %q; differs at %s",
+				c.talk, code, s.asked["timeline"], rowOf(got, 100), c.pages, c.want, firstDifference(want, got))
+		}
 	}
 }
 

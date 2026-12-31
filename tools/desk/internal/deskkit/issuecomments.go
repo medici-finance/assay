@@ -1,6 +1,7 @@
 package deskkit
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -186,6 +187,7 @@ func readCommentBatch(body io.Reader, aliases map[string]int, repo ForgeRepo) (m
 	rows := map[int]*issueCommentObservation{}
 	var meta json.RawMessage
 	var businessErr error
+	var limit error // it goes before any other fault: the caller must not ask again
 	dataSeen, repoSeen, errorsSeen, hasErrors, pointShapeFailed := false, false, false, false, false
 	refuse := func(err error) {
 		if businessErr == nil {
@@ -269,28 +271,45 @@ func readCommentBatch(body io.Reader, aliases map[string]int, repo ForgeRepo) (m
 			}
 			for dec.More() {
 				hasErrors = true
-				if err := skipCommentValue(dec); err != nil {
+				var e struct{ Type, Message string }
+				var bad *json.UnmarshalTypeError
+				if err := dec.Decode(&e); err != nil && !errors.As(err, &bad) {
 					return err
+				}
+				if e := (answerError{e.Type, e.Message}); e.limit() {
+					limit = e
 				}
 			}
 			_, err = dec.Token()
 			return err
+		case "message": // in place of data and errors, for some refusals
+			token, err := dec.Token()
+			if err != nil {
+				return err
+			}
+			if text, ok := token.(string); ok {
+				if e := (answerError{text: text}); e.limit() {
+					limit = e
+				}
+				return nil
+			}
+			return skipCommentOpened(dec, token)
 		default:
 			return skipCommentValue(dec)
 		}
 	})
 	err = shape(err, true)
 	if err != nil {
-		return nil, meta, true, err
+		return nil, meta, true, cmp.Or(limit, err)
 	}
 	if _, err := dec.Token(); err != io.EOF {
-		return nil, meta, true, fmt.Errorf("comment response did not end cleanly: %v", err)
+		return nil, meta, true, cmp.Or(limit, fmt.Errorf("comment response did not end cleanly: %v", err))
 	}
 	if !dataSeen || !repoSeen || hasErrors || len(rows) != len(aliases) {
 		refuse(fmt.Errorf("comment observation is incomplete or carries GraphQL errors"))
 	}
 	if businessErr != nil {
-		return nil, meta, pointShapeFailed, businessErr
+		return nil, meta, pointShapeFailed, cmp.Or(limit, businessErr)
 	}
 	return rows, meta, pointShapeFailed, nil
 }

@@ -1,5 +1,5 @@
 {
-  "test": "go test ./cmd/issueboard ./internal/deskkit -count=1 -timeout 120s -run '^(TestCostHistoryFixture|TestHistoryBatchFlow|TestHistorySecondCaller|TestHistoryPages|TestHistoryTrustLabels|TestHistoryDuplicateRows|TestCommentBatchScope|TestCommentBatchPages|TestCommentBatchFaults|TestCommentBatchPoints|TestReadAheadSameBoardFewRequests|TestReadAheadReadsOnWhereOnePageCannotTell|TestReadAheadAsksForLessAfterATimeout|TestReadAheadErrorIsAboutItsOwnIssue|TestReadAheadWithoutSharedQueries|TestReadAheadShrinksAfterASlowAnswer|TestReadAheadStopsWhenTheForgeSaysToWait)$'",
+  "test": "go test ./cmd/issueboard ./internal/deskkit -count=1 -timeout 120s -run '^(TestCostHistoryFixture|TestHistoryBatchFlow|TestHistorySecondCaller|TestHistoryPages|TestHistoryTrustLabels|TestHistoryDuplicateRows|TestCommentBatchScope|TestCommentBatchPages|TestCommentBatchFaults|TestCommentBatchPoints|TestReadAheadSameBoardFewRequests|TestReadAheadReadsOnWhereOnePageCannotTell|TestReadAheadAsksForLessAfterATimeout|TestReadAheadErrorIsAboutItsOwnIssue|TestReadAheadWithoutSharedQueries|TestReadAheadShrinksAfterASlowAnswer|TestReadAheadStopsWhenTheForgeSaysToWait|TestReadAheadHoldsAnIssueWithATooLongTimeline)$'",
   "control": {
     "name": "discard successful native observations",
     "file": "internal/deskkit/issuecomments.go",
@@ -137,7 +137,7 @@
       "name": "give up a comment batch that the forge did not finish",
       "file": "internal/deskkit/issuereadahead.go",
       "old": "queue = append(queue, group[:len(group)/2], group[len(group)/2:])",
-      "new": "return out, len(out) > 0"
+      "new": "return out, len(out) > 0, nil"
     },
     {
       "name": "ask for as much after a slow answer",
@@ -156,6 +156,48 @@
       "file": "cmd/issueboard/readahead.go",
       "old": "if a.wait != nil {",
       "new": "if false && a.wait != nil {"
+    },
+    {
+      "name": "take a limit in an answer to a query for lost items",
+      "file": "internal/deskkit/itembatch.go",
+      "old": "if e := (answerError{e.Type, e.Message}); e.limit() {",
+      "new": "if e := (answerError{e.Type, e.Message}); false && e.limit() {"
+    },
+    {
+      "name": "take a refusal in place of an answer for lost items",
+      "file": "internal/deskkit/itembatch.go",
+      "old": "if e := (answerError{text: wire.Message}); e.limit() {",
+      "new": "if e := (answerError{text: wire.Message}); false && e.limit() {"
+    },
+    {
+      "name": "ask for half of the comments after a limit",
+      "file": "internal/deskkit/issuecomments.go",
+      "old": "return nil, meta, pointShapeFailed, cmp.Or(limit, businessErr)",
+      "new": "return nil, meta, pointShapeFailed, businessErr"
+    },
+    {
+      "name": "read the next issue by itself after a limit",
+      "file": "internal/deskkit/itembatch.go",
+      "old": "if refused != nil {",
+      "new": "if false && refused != nil {"
+    },
+    {
+      "name": "ask for the next issues after a limit at an own read",
+      "file": "internal/deskkit/itembatch.go",
+      "old": "\t\t\t\t\tqueue = nil\n\t\t\t\t\tbreak",
+      "new": "\t\t\t\t\tbreak"
+    },
+    {
+      "name": "stop at an allowance for queries that label histories do not need",
+      "file": "internal/deskkit/itembatch.go",
+      "old": "in.limit() && !allowanceText.MatchString(in.text)",
+      "new": "in.limit()"
+    },
+    {
+      "name": "offer an issue whose own read is incomplete",
+      "file": "internal/deskkit/issuereadahead.go",
+      "old": "r.timeline > labelTimelineCertain",
+      "new": "false"
     }
   ]
 }

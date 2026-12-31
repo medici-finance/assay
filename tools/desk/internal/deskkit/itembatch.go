@@ -84,7 +84,8 @@ type ItemRead struct {
 	Failed   map[ItemKind]error
 	Err      error
 
-	unnamed []gqlCommit // of Commits, whose accounts are still to be found
+	unnamed  []gqlCommit // of Commits, whose accounts are still to be found
+	timeline int         // with Labels, how many entries of all kinds the forge counts
 }
 
 // take puts the answer of one part into a record.
@@ -252,7 +253,7 @@ var itemBatchKinds = map[ItemKind]itemBatchKind{
 		[]string{"reviews"}, itemReadReviews},
 	ItemIssueEdit:  {"issue", `lastEditedAt`, nil, itemReadEdit},
 	ItemChangeEdit: {"pullRequest", `lastEditedAt`, nil, itemReadEdit},
-	ItemLabelMarks: {"issue", `marks:timelineItems(first:100,itemTypes:[LABELED_EVENT,UNLABELED_EVENT]){` + itemPage + ` nodes{__typename ...on LabeledEvent` + itemLabelEvent + ` ...on UnlabeledEvent` + itemLabelEvent + `}}`,
+	ItemLabelMarks: {"issue", `marks:timelineItems(first:100,itemTypes:[LABELED_EVENT,UNLABELED_EVENT]){` + itemPage + ` nodes{__typename ...on LabeledEvent` + itemLabelEvent + ` ...on UnlabeledEvent` + itemLabelEvent + `}} all:timelineItems{totalCount}`,
 		[]string{"marks"}, itemReadMarks},
 	ItemChangeCommits: {"pullRequest", `commits(first:100){totalCount ` + itemPage + ` nodes{commit{` + commitSelection + `}}}`,
 		[]string{"commits"}, itemReadCommits},
@@ -285,6 +286,35 @@ var rateLimitText = regexp.MustCompile(`(?i)rate.?limit|too many requests|abuse 
 func ForgeLimitSpent(err error) bool {
 	var ae *ForgeAPIError
 	return IsForgeRateLimited(err) || errors.As(err, &ae) && rateLimitText.MatchString(ae.Message) || err != nil && rateLimitText.MatchString(err.Error())
+}
+
+// answerError is an error that the forge gives in an answer with HTTP 200, as its GraphQL API does.
+type answerError struct{ kind, text string }
+
+func (e answerError) Error() string { return e.text }
+
+func (e answerError) limit() bool {
+	return rateLimitText.MatchString(e.kind) || rateLimitText.MatchString(e.text)
+}
+
+// allowanceText is the forge's word for an hourly allowance that is used up. Queries and other reads
+// have one each. Every other limit is the word to wait with all of them.
+var allowanceText = regexp.MustCompile(`(?i)API rate limit.*exceeded`)
+
+// forgeLimit reports whether err holds a refusal by one of the forge's limits, and whether it is the
+// word to wait. It takes the words from the forge's own answer alone. ForgeLimitSpent looks at the whole
+// text of err, where the name of a repository can stand.
+func forgeLimit(err error) (hit, wait bool) {
+	var in answerError
+	var ae *ForgeAPIError
+	switch {
+	case errors.As(err, &in):
+		return in.limit(), in.limit() && !allowanceText.MatchString(in.text)
+	case errors.As(err, &ae):
+		hit = IsForgeRateLimited(ae) || rateLimitText.MatchString(ae.Message)
+		return hit, hit && (ae.Status == http.StatusTooManyRequests || !allowanceText.MatchString(ae.Message))
+	}
+	return false, false
 }
 
 // errAsk says that a smaller request may succeed where this one did not.
@@ -343,6 +373,15 @@ func (g *GitHubForge) itemBatch(repo ForgeRepo, kind ItemKind, numbers []int) ma
 			}
 		} else if got, err = g.itemGroup(repo, kind, group); err == nil {
 			answered = true
+			for _, one := range got { // a limit stopped an own read, so a further query would only be refused
+				if hit, _ := forgeLimit(one.Err); hit {
+					for _, rest := range queue {
+						maps.Copy(out, itemFailures(rest, one.Err))
+					}
+					queue = nil
+					break
+				}
+			}
 		}
 		maps.Copy(out, got)
 		var again errAsk
@@ -428,6 +467,7 @@ func (g *GitHubForge) itemGroup(repo ForgeRepo, kind ItemKind, numbers []int) (m
 			Message string `json:"message"`
 			Path    []any  `json:"path"`
 		} `json:"errors"`
+		Message string `json:"message"` // in place of all of the above, for some refusals
 	}
 	if err := g.doJSON(http.MethodPost, "/graphql", map[string]any{"query": itemBatchQuery(kind), "variables": vars}, &wire); err != nil {
 		switch {
@@ -439,9 +479,12 @@ func (g *GitHubForge) itemGroup(repo ForgeRepo, kind ItemKind, numbers []int) (m
 		return nil, errAlone{fail("the read failed", err)}
 	}
 	broken := map[int]map[string]string{} // of an item, the field that an error is about: "" for all
+	if e := (answerError{text: wire.Message}); e.limit() {
+		return nil, fail(spent, e)
+	}
 	for _, e := range wire.Errors {
-		if rateLimitText.MatchString(e.Type) || rateLimitText.MatchString(e.Message) {
-			return nil, fail(spent+": "+e.Message, nil)
+		if e := (answerError{e.Type, e.Message}); e.limit() {
+			return nil, fail(spent, e)
 		}
 	}
 	for _, e := range wire.Errors {
@@ -471,6 +514,7 @@ func (g *GitHubForge) itemGroup(repo ForgeRepo, kind ItemKind, numbers []int) (m
 
 	home := string(wire.Data.Repository["nameWithOwner"]) // not repo itself: a renamed one says its new name
 	out := map[int]ItemRead{}
+	refused := map[ItemKind]error{} // by a limit, at an own read of this part
 	for slot, n := range at {
 		lost := func(why string) {
 			out[n] = ItemRead{Err: Unverifiable(fmt.Sprintf("could-not-check: %s of %s#%d: %s", kind, repo.Slug(), n, why), nil)}
@@ -494,7 +538,10 @@ func (g *GitHubForge) itemGroup(repo ForgeRepo, kind ItemKind, numbers []int) (m
 		}
 		read := ItemRead{}
 		for _, part := range kind.Parts() {
-			one := g.partOf(repo, part, n, raw, broken[n])
+			one := g.partOf(repo, part, n, raw, broken[n], refused[part])
+			if hit, _ := forgeLimit(one.Err); hit {
+				refused[part] = one.Err
+			}
 			if !kind.record() {
 				read = one
 			} else {
@@ -506,8 +553,9 @@ func (g *GitHubForge) itemGroup(repo ForgeRepo, kind ItemKind, numbers []int) (m
 	return out, nil
 }
 
-// partOf reads one part of an item out of a shared answer, or alone where the answer cannot tell.
-func (g *GitHubForge) partOf(repo ForgeRepo, part ItemKind, n int, raw json.RawMessage, broken map[string]string) ItemRead {
+// partOf reads one part of an item out of a shared answer, or alone where the answer cannot tell. It
+// does not when refused says that a limit stopped such a read before.
+func (g *GitHubForge) partOf(repo ForgeRepo, part ItemKind, n int, raw json.RawMessage, broken map[string]string, refused error) ItemRead {
 	k := itemBatchKinds[part]
 	lost := func(why string) ItemRead {
 		return ItemRead{Err: Unverifiable(fmt.Sprintf("could-not-check: %s of %s#%d: %s", part, repo.Slug(), n, why), nil)}
@@ -532,6 +580,9 @@ func (g *GitHubForge) partOf(repo ForgeRepo, part ItemKind, n int, raw json.RawM
 	}
 	if part == ItemLabelMarks {
 		return ItemRead{}
+	}
+	if refused != nil {
+		return ItemRead{Err: Unverifiable(fmt.Sprintf("could-not-check: %s of %s#%d: %s", part, repo.Slug(), n, ForgeLimitSpentText), refused)}
 	}
 	return g.readAlone(repo, part, n)
 }
@@ -747,6 +798,7 @@ func itemReadMarks(_ ForgeRepo, _ int, raw json.RawMessage) (ItemRead, bool) {
 				Label     *struct{ Name, UpdatedAt string }
 			}
 		}
+		All struct{ TotalCount int }
 	}
 	if json.Unmarshal(raw, &w) != nil {
 		return ItemRead{}, false
@@ -764,7 +816,7 @@ func itemReadMarks(_ ForgeRepo, _ int, raw json.RawMessage) (ItemRead, bool) {
 		}
 		out.Events = append(out.Events, LabelEvent{Name: e.Label.Name, AppliedBy: by.Login, AppliedByID: by.ID, CreatedAt: e.CreatedAt, Removed: e.Typename == "UnlabeledEvent"})
 	}
-	return ItemRead{Labels: out}, true
+	return ItemRead{Labels: out, timeline: w.All.TotalCount}, true
 }
 
 func itemReadCommits(_ ForgeRepo, _ int, raw json.RawMessage) (ItemRead, bool) {

@@ -6,8 +6,9 @@ import "maps"
 // whole answers. An issue that is missing from an answer is one that the caller still has to read by
 // that issue's own read, whose answer or error is then about that issue alone. Each function also says
 // whether to go on: false when the forge answered nothing, so asking for more ahead is no use. An error
-// is the forge's word to wait (IsForgeRateLimited). The caller then reads nothing more, not even by
-// single reads: those are many times the requests that were just refused.
+// is the refusal of a limit that single reads would meet as well. The caller then reads nothing more, not
+// even by single reads: those are many times the requests that were just refused. The forge can say so
+// with HTTP 403 or 429, or in an answer with HTTP 200 (forgeLimit).
 
 const (
 	issueReadAheadMisses  = 15 // shared queries without an answer, among others with one
@@ -16,17 +17,33 @@ const (
 
 // ReadAheadIssueTrust is IssueTrustEvents of at most ItemBatchSize issues.
 func ReadAheadIssueTrust(f Forge, repo ForgeRepo, numbers []int) (map[int]*TrustPayload, bool, error) {
-	return readAheadItems(f, repo, ItemIssueTrust, numbers, func(r ItemRead) *TrustPayload { return r.Trust })
+	return readAheadItems(f, repo, ItemIssueTrust, numbers, anyLimit, func(r ItemRead) *TrustPayload { return r.Trust })
 }
 
 // ReadAheadIssueLabels is IssueLabelHistory of at most ItemBatchSize issues, without Via. The forge
 // gives a shared query the name that a label has today. An issue with a label that was changed since
-// one of its events is therefore missing here, and so is one with more events than one page holds.
+// one of its events is therefore missing here, and so is one with more events than one page holds. So is
+// one whose timeline may be too long for IssueLabelHistory, which then says that it is incomplete.
+//
+// An allowance for queries that is used up is no error here: IssueLabelHistory has another one.
 func ReadAheadIssueLabels(f Forge, repo ForgeRepo, numbers []int) (map[int]*LabelHistory, bool, error) {
-	return readAheadItems(f, repo, ItemLabelMarks, numbers, func(r ItemRead) *LabelHistory { return r.Labels })
+	wait := func(err error) bool { _, wait := forgeLimit(err); return wait }
+	return readAheadItems(f, repo, ItemLabelMarks, numbers, wait, func(r ItemRead) *LabelHistory {
+		if r.timeline > labelTimelineCertain {
+			return nil
+		}
+		return r.Labels
+	})
 }
 
-func readAheadItems[T any](f Forge, repo ForgeRepo, kind ItemKind, numbers []int, field func(ItemRead) *T) (map[int]*T, bool, error) {
+// labelTimelineCertain is a timeline that labelTimeline reads to its end for certain. It is half of what
+// that walk can hold, because the two interfaces of the forge do not count quite the same entries.
+const labelTimelineCertain = forgeMaxFilePages * forgeFilePerPage / 2
+
+// anyLimit is for a kind whose single reads use the allowance of the shared ones.
+func anyLimit(err error) bool { hit, _ := forgeLimit(err); return hit }
+
+func readAheadItems[T any](f Forge, repo ForgeRepo, kind ItemKind, numbers []int, stops func(error) bool, field func(ItemRead) *T) (map[int]*T, bool, error) {
 	out, answered := map[int]*T{}, false
 	var wait error
 	if len(numbers) < 2 || !CanBatchItems(f) {
@@ -34,7 +51,7 @@ func readAheadItems[T any](f Forge, repo ForgeRepo, kind ItemKind, numbers []int
 	}
 	for n, read := range ReadItems(f, repo, kind, numbers) {
 		if read.Err != nil {
-			if IsForgeRateLimited(read.Err) {
+			if stops(read.Err) {
 				wait = read.Err
 			}
 			continue
@@ -66,11 +83,11 @@ func ReadAheadIssueComments(f issueCommentGetter, repo ForgeRepo, numbers []int)
 			maps.Copy(out, got)
 			continue
 		}
-		if IsForgeRateLimited(err) {
+		if anyLimit(err) {
 			return out, false, err
 		}
 		misses++
-		if ForgeLimitSpent(err) || misses >= issueReadAheadMisses || len(out) == 0 && misses >= issueReadAheadSilence {
+		if misses >= issueReadAheadMisses || len(out) == 0 && misses >= issueReadAheadSilence {
 			return out, false, nil
 		}
 		queue = append(queue, group[:len(group)/2], group[len(group)/2:])
