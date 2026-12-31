@@ -2586,7 +2586,7 @@ highest published bare `vX.Y.Z` release) or to a **named** umbrella version, dry
 2. **Apply on your confirmation** — it re-pins `.assay-versions` to the target umbrella and its
    artifact tags, and runs the migrations idempotently.
 3. **Re-resolve** — it prints the `/plugin marketplace add …@<version>` + `/plugin update` commands
-   for you to run; it never re-points the marketplace or edits the install cache itself.
+   for you to run; it never edits the install cache itself.
 
 **What it refuses** (each a distinct exit): an **undetermined** current version (exit 6 — it never
 assumes latest). When the only cause is a pin file with **no umbrella line**, as written by an

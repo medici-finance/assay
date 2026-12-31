@@ -14,12 +14,15 @@
 // it never opens a second version resolver, which is exactly the divergence the
 // pinned-distribution model exists to remove.
 //
-// TWO VERBS, NEVER MORE:
+// THREE MOVES:
 //
 //   - move to LATEST STABLE — `--to` omitted: the highest published bare `vX.Y.Z`
 //     umbrella release — the highest materialised under `<root>/releases`, or the
 //     release the release home marks latest when the network may be consulted.
 //   - move to a NAMED umbrella version — `--to vX.Y.Z`: a bare umbrella tag.
+//   - CATCH UP to the installed release — `--to-installed`: the release this binary was
+//     stamped with. It writes the pin file and the committed plugin ref, nothing else
+//     (catchup.go).
 //
 // WHERE A COMPOSITION COMES FROM (deskkit.CompositionSource). No release publishes
 // a `releases/<vX.Y.Z>.yaml` manifest, so requiring one meant no adopter could run
@@ -68,15 +71,17 @@
 //
 // LOCAL-ONLY. It reads and (on apply) writes files under `--root` — the adopter's
 // own repository. It NEVER pushes, triggers a workflow, cuts a tag, edits the
-// platform install cache, or runs mutating infra. Re-pointing the marketplace ref
+// platform install cache, or runs mutating infra. Moving the INSTALLED plugin
 // (`/plugin`) is the adopter's own step; this tool PRINTS the command it would run
-// and never executes it.
+// and never executes it. `--to-installed` edits the marketplace ref committed in
+// `.claude/settings.json`; it never touches the install.
 //
 // USAGE:
 //
 //	upgrade-assay --root <adopter-repo> [--to vX.Y.Z] [--dry-run] [--releases <dir>]
 //	              [--fetch] [--release-home <owner/repo>]
 //	              [--adopt-umbrella-from-pins]
+//	upgrade-assay --root <adopter-repo> --to-installed --fetch [--dry-run] [--receipt <file>]
 //	upgrade-assay --version
 //
 // EXIT CODES — each refusal is a first-class outcome with a distinct code, never
@@ -85,24 +90,35 @@
 //	0  applied, previewed (dry-run), or an idempotent "already at" no-op
 //	5  refused: the marker's records are known-inconsistent (they disagree), or
 //	            under --adopt-umbrella-from-pins a pinned sha256 differs from the
-//	            digest the inferred release publishes
+//	            digest the inferred release publishes. Under --to-installed also: the
+//	            committed plugin ref is not a release tag, a local copy of the target's
+//	            composition disagrees with the attested one, or the pin check is not
+//	            clean after the writes (both files are restored)
 //	6  refused: the current umbrella version could not be determined (under
 //	            --adopt-umbrella-from-pins: the per-artifact pins do not prove one
 //	            umbrella — mixed or legacy tags, an unlisted asset, no eligible
 //	            line, or no loadable checksums.txt for their tag)
 //	7  refused: the target is not a bare umbrella version (a per-artifact tag,
-//	            or a malformed version) — the verb moves the whole umbrella
+//	            or a malformed version) — the verb moves the whole umbrella; also a
+//	            flag that does not go with the others given
 //	8  refused: the target names no published umbrella release (unsupported /
-//	            could-not — never a nearest-match guess)
+//	            could-not — never a nearest-match guess), or --to-installed was given
+//	            without --fetch
 //	9  refused: the target resolves but its artifacts are unavailable (an older
 //	            release pruned from the cache and no longer fetchable), or its
 //	            checksums.txt lists no <artifact>-linux-amd64 asset for a bare pin
-//	            line the pin file carries (errBarePinAssetMissing)
-//	10 refused: a local write to .assay-versions failed (a filesystem refusal in
+//	            line the pin file carries (errBarePinAssetMissing); under --to-installed,
+//	            no asset for any pin line that would move
+//	10 refused: a local write (.assay-versions; under --to-installed also the
+//	            settings file or the receipt) failed (a filesystem refusal in
 //	            the adopter's own repo — not an artifacts-availability problem)
 //	11 refused: a checksums.txt fetched under --fetch, for the release pinned now or
 //	            for the target, carries no attestation that verifies, or is not
-//	            bound to the requested tag (attested.go)
+//	            bound to the requested tag (attested.go); also --to-installed with a
+//	            --release-home other than the default
+//	12 refused: --to-installed has no release to catch up to: the running build is
+//	            unstamped, a hotfix or not a release, the install is behind the pin, or
+//	            the span carries a migration (catchup.go)
 //
 // APPLY ORDER — migrations first, optional Cursor placement next, re-pin last. apply() runs the in-span migrations
 // BEFORE advancing the version marker in .assay-versions, and re-pins only once they
@@ -123,7 +139,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
-	"strconv"
 	"strings"
 
 	"github.com/medici-finance/assay/tools/desk/internal/cursorbundle"
@@ -134,7 +149,7 @@ import (
 
 // upgrade-assay exit codes — the refusal spine, one distinct code per outcome so a
 // caller can branch on the process result alone. 0/5/6 reuse the deskkit contract
-// (ExitOK / ExitRefused / ExitUnverifiable); 7 to 11 are this verb's own refusal
+// (ExitOK / ExitRefused / ExitUnverifiable); 7 to 12 are this verb's own refusal
 // kinds, following deskpins' precedent of local validator codes above the shared
 // set.
 const (
@@ -146,6 +161,7 @@ const (
 	exitArtifactsGone    = 9                        // 9  target resolves, artifacts unavailable
 	exitLocalWriteFailed = 10                       // 10 a local write to .assay-versions failed
 	exitUnattested       = 11                       // 11 a fetched checksums.txt is unattested or not bound to its tag
+	exitNoCatchupTarget  = 12                       // 12 --to-installed has no release to catch up to
 )
 
 const usage = `upgrade-assay — move an adopter to latest-stable or a named umbrella version.
@@ -155,12 +171,21 @@ usage:
                 [--fetch] [--release-home <owner/repo>]
                 [--harness cursor] [--forge github|gitlab] [--check]
                 [--adopt-umbrella-from-pins]
+  upgrade-assay --root <adopter-repo> --to-installed --fetch [--dry-run]
+                [--receipt <file>]
   upgrade-assay --version
 
 verbs:
   --to omitted     move to LATEST STABLE (highest umbrella materialised under
                    <releases>, or the release home's latest under --fetch)
   --to vX.Y.Z      move to a NAMED bare umbrella version
+  --to-installed   CATCH UP: re-pin to the release this binary was built from. It
+                   needs --fetch, reads only the attested checksums.txt of the
+                   default release home, and writes two files: .assay-versions and
+                   the plugin ref in .claude/settings.json (when one is pinned).
+                   It refuses (12) an unstamped, hotfix or non-release build, an
+                   install behind the pin, and a span with a migration (use --to).
+                   --receipt writes a markdown record of the run for a PR body.
 
 compositions:      <releases>/<vX.Y.Z>.yaml when authored; else DERIVED from the
                    release's checksums.txt — <releases>/<vX.Y.Z>.checksums.txt when
@@ -198,7 +223,8 @@ Cursor:           --harness cursor verifies the selected release's bundle digest
 
 exit: 0 ok/dry-run/already-at · 5 inconsistent · 6 undetermined ·
       7 not-a-bare-umbrella · 8 no-such-release · 9 artifacts-unavailable ·
-      10 local-write-failed · 11 fetched-checksums-unattested
+      10 local-write-failed · 11 fetched-checksums-unattested ·
+      12 no-catch-up-target
 
 There is no rollback: the platform has no downgrade verb and prunes cached prior
 versions after ~14 days. Moving to an older named version re-points and
@@ -232,6 +258,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 	})
 }
 
+// versionLine is the --version answer, which a catch-up receipt repeats.
+func versionLine() string {
+	sha, built := deskkit.Version()
+	return fmt.Sprintf("upgrade-assay sourceSHA=%s builtAt=%s releaseTag=%s", sha, built, deskkit.ReleaseTagOrDev())
+}
+
 func runWith(args []string, stdout, stderr io.Writer, d deps) int {
 	fs := flag.NewFlagSet("upgrade-assay", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -247,6 +279,9 @@ func runWith(args []string, stdout, stderr io.Writer, d deps) int {
 		forge    = fs.String("forge", "github", "Cursor bindings transport: github or gitlab")
 		check    = fs.Bool("check", false, "read-only selected-version Cursor placement check; requires --harness cursor")
 		adopt    = fs.Bool("adopt-umbrella-from-pins", false, "when .assay-versions has no `assay` umbrella line, infer it from the per-artifact pins after verifying every digest against that release's checksums.txt")
+
+		installed = fs.Bool("to-installed", false, "catch up: re-pin to the release this binary was built from; requires --fetch")
+		receipt   = fs.String("receipt", "", "with --to-installed: write a markdown record of the applied catch-up to this file")
 	)
 	fs.Usage = func() { _, _ = fmt.Fprintln(stderr, usage) }
 	if err := fs.Parse(args); err != nil {
@@ -254,9 +289,7 @@ func runWith(args []string, stdout, stderr io.Writer, d deps) int {
 	}
 
 	if *version {
-		sha, built := deskkit.Version()
-		_, _ = fmt.Fprintf(stdout, "upgrade-assay sourceSHA=%s builtAt=%s releaseTag=%s\n",
-			sha, built, deskkit.ReleaseTagOrDev())
+		_, _ = fmt.Fprintln(stdout, versionLine())
 		return exitOK
 	}
 
@@ -273,6 +306,26 @@ func runWith(args []string, stdout, stderr io.Writer, d deps) int {
 	if *fetch {
 		src.Fetch = attestedFetch{home: *home, fetch: d.fetch, root: d.root, announce: stderr}.fetchURL
 		src.CursorFetch = d.cursorFetch
+	}
+
+	if *receipt != "" && (!*installed || *dryRun) {
+		_, _ = fmt.Fprintln(stderr, "upgrade-assay: refusing — --receipt records an applied catch-up; it goes only with --to-installed, and not with --dry-run.")
+		return exitWrongVersionKind
+	}
+	if *installed {
+		if *to != "" || *adopt || *harness != "" {
+			_, _ = fmt.Fprintln(stderr, "upgrade-assay: refusing — --to-installed takes its target from the installed release and writes two files only; it does not go with --to, --adopt-umbrella-from-pins or --harness.")
+			return exitWrongVersionKind
+		}
+		if !*fetch {
+			_, _ = fmt.Fprintln(stderr, "upgrade-assay: refusing — --to-installed reads its digests only from the release home's attested checksums.txt; pass --fetch.")
+			return exitUnknownTarget
+		}
+		return catchup{
+			root: *root, relDir: relDir, dryRun: *dryRun, receipt: *receipt, src: src,
+			release: attestedFetch{home: *home, fetch: d.fetch, root: d.root, announce: stderr},
+			stdout:  stdout, stderr: stderr,
+		}.run(deskkit.ReleaseTag)
 	}
 
 	// ── 1. Target KIND — checked BEFORE the marker, so a per-artifact tag or a
@@ -479,7 +532,10 @@ func runWith(args []string, stdout, stderr io.Writer, d deps) int {
 	// Direction: forward (from < target) runs migrations; a move to an OLDER umbrella
 	// is a re-point + re-resolve, honestly NOT a rollback — no forward migration is
 	// reversed.
-	forward := cmpSemver(mustParse(from), mustParse(target)) < 0
+	// A current tag with no release order counts as forward, so that SelectMigrations
+	// judges it: read as "not forward" it would skip the span's migrations unsaid.
+	order, ordered := deskkit.CompareReleaseTags(from, target)
+	forward := !ordered || order < 0
 
 	deltas := artifactDeltas(*root, fromComp, toComp)
 
@@ -634,7 +690,7 @@ func printReleaseNotes(stdout io.Writer, from, target string, selected []deskkit
 // re-resolve the plugin at the target ref. This tool NEVER runs it — re-pointing
 // the marketplace is the adopter's own `/plugin` step.
 func printReresolve(stdout io.Writer, target string) {
-	fmt.Fprintln(stdout, "next (you run this — upgrade-assay never re-points the marketplace for you):")
+	fmt.Fprintln(stdout, "next (you run this — upgrade-assay never changes the installed plugin for you):")
 	fmt.Fprintf(stdout, "  /plugin marketplace add medici-finance/assay@%s\n", target)
 	fmt.Fprintln(stdout, "  /plugin update assay@assay")
 }
@@ -685,7 +741,7 @@ func printDeltas(stdout io.Writer, deltas []delta) {
 	}
 }
 
-// ── target discovery / semver (target selection, NOT a from-resolver) ───────────
+// ── target discovery (target selection, NOT a from-resolver) ────────────────────
 
 // discoverPublished returns the set of bare umbrella versions the adopter has
 // materialised under the source's releases dir — a composition manifest OR a
@@ -697,55 +753,16 @@ func discoverPublished(src deskkit.CompositionSource) (map[string]bool, error) {
 }
 
 func latestOf(published map[string]bool) (string, bool) {
-	var best string
-	var bestV [3]int
-	found := false
+	best := ""
 	for tag := range published {
-		v, err := parseSemver(tag)
-		if err != nil {
+		if !bareUmbrella.MatchString(tag) {
 			continue
 		}
-		if !found || cmpSemver(v, bestV) > 0 {
-			best, bestV, found = tag, v, true
+		if order, ok := deskkit.CompareReleaseTags(tag, best); !ok || order > 0 { // !ok: the first one
+			best = tag
 		}
 	}
-	return best, found
-}
-
-func parseSemver(tag string) ([3]int, error) {
-	var out [3]int
-	if !strings.HasPrefix(tag, "v") {
-		return out, fmt.Errorf("version %q must start with v", tag)
-	}
-	parts := strings.Split(tag[1:], ".")
-	if len(parts) != 3 {
-		return out, fmt.Errorf("version %q is not vX.Y.Z", tag)
-	}
-	for i, p := range parts {
-		n, err := strconv.Atoi(p)
-		if err != nil || n < 0 {
-			return out, fmt.Errorf("version %q has a non-numeric field %q", tag, p)
-		}
-		out[i] = n
-	}
-	return out, nil
-}
-
-func mustParse(tag string) [3]int {
-	v, _ := parseSemver(tag)
-	return v
-}
-
-func cmpSemver(a, b [3]int) int {
-	for i := 0; i < 3; i++ {
-		if a[i] != b[i] {
-			if a[i] < b[i] {
-				return -1
-			}
-			return 1
-		}
-	}
-	return 0
+	return best, best != ""
 }
 
 // ── re-pin ──────────────────────────────────────────────────────────────────────

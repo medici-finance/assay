@@ -94,8 +94,8 @@
     {
       "name": "first attested release counted as older",
       "file": "cmd/upgrade-assay/attested.go",
-      "old": "cmpSemver(v, mustParse(firstAttested)) < 0",
-      "new": "cmpSemver(v, mustParse(firstAttested)) <= 0"
+      "old": "return ok && order < 0",
+      "new": "return ok && order <= 0"
     }
   ]
 }

@@ -8,7 +8,8 @@
     "cellctl": "versionString prints the stamped tag as-is, so a hotfix build reports its hotfix tag (never dev-<sha>); cellctl itself is never a hotfix target",
     "deskinstall": "resolvePin's pin-tag grammar (anchored): only a bare vX.Y.Z is installable, so a hotfix tag can never reach a sha256-pinned download",
     "deskversion": "umbrella inference from per-artifact pins (bareUmbrellaTag): only bare vX.Y.Z tags infer an umbrella; a hotfix tag is refused",
-    "upgrade-assay": "bareUmbrella target grammar: only bare vX.Y.Z is a resolvable upgrade target; a hotfix tag is refused"
+    "upgrade-assay": "bareUmbrella target grammar: only bare vX.Y.Z is a resolvable upgrade target; a hotfix tag is refused",
+    "upgrade-assay-installed": "upgrade-assay --to-installed's target check (noCatchupTarget, after the one `<artifact>/` prefix a release stamp may carry is dropped): only bare vX.Y.Z is a catch-up target; a hotfix, unstamped or malformed tag is refused"
   },
   "cases": [
     {
@@ -20,7 +21,8 @@
         "cellctl": "as-stamped",
         "deskinstall": "refuse",
         "deskversion": "refuse",
-        "upgrade-assay": "refuse"
+        "upgrade-assay": "refuse",
+        "upgrade-assay-installed": "refuse"
       }
     },
     {
@@ -32,7 +34,8 @@
         "cellctl": "as-stamped",
         "deskinstall": "accept",
         "deskversion": "accept",
-        "upgrade-assay": "accept"
+        "upgrade-assay": "accept",
+        "upgrade-assay-installed": "accept"
       }
     },
     {
@@ -44,7 +47,8 @@
         "cellctl": "as-stamped",
         "deskinstall": "refuse",
         "deskversion": "refuse",
-        "upgrade-assay": "refuse"
+        "upgrade-assay": "refuse",
+        "upgrade-assay-installed": "refuse"
       }
     },
     {
@@ -56,7 +60,8 @@
         "cellctl": "as-stamped",
         "deskinstall": "refuse",
         "deskversion": "refuse",
-        "upgrade-assay": "refuse"
+        "upgrade-assay": "refuse",
+        "upgrade-assay-installed": "refuse"
       }
     },
     {
@@ -68,7 +73,8 @@
         "cellctl": "as-stamped",
         "deskinstall": "refuse",
         "deskversion": "refuse",
-        "upgrade-assay": "refuse"
+        "upgrade-assay": "refuse",
+        "upgrade-assay-installed": "refuse"
       }
     },
     {
@@ -80,7 +86,8 @@
         "cellctl": "as-stamped",
         "deskinstall": "refuse",
         "deskversion": "refuse",
-        "upgrade-assay": "refuse"
+        "upgrade-assay": "refuse",
+        "upgrade-assay-installed": "refuse"
       }
     },
     {
@@ -92,7 +99,8 @@
         "cellctl": "as-stamped",
         "deskinstall": "refuse",
         "deskversion": "refuse",
-        "upgrade-assay": "refuse"
+        "upgrade-assay": "refuse",
+        "upgrade-assay-installed": "refuse"
       }
     },
     {
@@ -104,7 +112,8 @@
         "cellctl": "as-stamped",
         "deskinstall": "refuse",
         "deskversion": "refuse",
-        "upgrade-assay": "refuse"
+        "upgrade-assay": "refuse",
+        "upgrade-assay-installed": "refuse"
       }
     },
     {
@@ -116,7 +125,8 @@
         "cellctl": "as-stamped",
         "deskinstall": "refuse",
         "deskversion": "refuse",
-        "upgrade-assay": "refuse"
+        "upgrade-assay": "refuse",
+        "upgrade-assay-installed": "refuse"
       }
     }
   ]

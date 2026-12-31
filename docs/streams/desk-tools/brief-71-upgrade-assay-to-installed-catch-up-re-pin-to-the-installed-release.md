@@ -12,6 +12,7 @@ depends: ["desk-tools/69", "desk-tools/70"]
 unblocks: ["desk-tools/72"]
 effort: L
 gate: human
+decision-issue: 10619
 risk: {regulatory: no, customer: yes, irreversible: no, sensitive-data: no}
 gate-why: >-
   It writes an adopter's supply-chain pins from a fetched release file and adds a reader to the
@@ -31,14 +32,14 @@ sources:
 exec-tier: strong
 exec-tier-why: "It writes supply-chain pins from a fetched file. The refusals (dev, hotfix, behind, unattested) and the byte-exact edits are what keep a wrong digest or a wrong target out of the PR."
 consumers:
-  - "tools/desk/cmd/upgrade-assay/main.go: follow-up desk-tools/71 (this brief; --to-installed, --receipt, the settings.json ref edit, the pin check, exit 12)"
-  - "tools/desk/cmd/upgrade-assay/catchup.go: follow-up desk-tools/71 (this brief; new file for the catch-up path, if the implementer splits it out)"
-  - "tools/desk/internal/deskkit/testdata/hotfix-readers.json: follow-up desk-tools/71 (this brief; new reader upgrade-assay-installed with a verdict on every case)"
-  - "tools/desk/cmd/deskboot/binarypin.go: follow-up desk-tools/71 (this brief; the ahead remedy names --to-installed)"
-  - "plugins/assay/skills/upgrade-assay/SKILL.md: follow-up desk-tools/71 (this brief; a Catch-up section, exit 12, the ref edit as a limit of this mode only)"
-  - ".cursor/skills/upgrade-assay/SKILL.md: follow-up desk-tools/71 (this brief; generated copy)"
-  - "plugins/assay/skills/cut-release/SKILL.md: follow-up desk-tools/71 (this brief; section 5 names the catch-up as the re-pin for a cell whose desks already run the release)"
-  - ".cursor/skills/cut-release/SKILL.md: follow-up desk-tools/71 (this brief; generated copy)"
+  - "tools/desk/cmd/upgrade-assay/main.go: fixed-here (this brief; --to-installed, --receipt, the settings.json ref edit, the pin check, exit 12)"
+  - "tools/desk/cmd/upgrade-assay/catchup.go: fixed-here (this brief; new file for the catch-up path, if the implementer splits it out)"
+  - "tools/desk/internal/deskkit/testdata/hotfix-readers.json: fixed-here (this brief; new reader upgrade-assay-installed with a verdict on every case)"
+  - "tools/desk/cmd/deskboot/binarypin.go: fixed-here (this brief; the ahead remedy names --to-installed)"
+  - "plugins/assay/skills/upgrade-assay/SKILL.md: fixed-here (this brief; a Catch-up section, exit 12, the ref edit as a limit of this mode only)"
+  - ".cursor/skills/upgrade-assay/SKILL.md: fixed-here (this brief; generated copy)"
+  - "plugins/assay/skills/cut-release/SKILL.md: fixed-here (this brief; section 5 names the catch-up as the re-pin for a cell whose desks already run the release)"
+  - ".cursor/skills/cut-release/SKILL.md: fixed-here (this brief; generated copy)"
 files:
     - tools/desk/cmd/upgrade-assay/main.go
     - tools/desk/cmd/upgrade-assay/catchup.go

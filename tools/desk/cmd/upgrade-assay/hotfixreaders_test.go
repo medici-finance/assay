@@ -24,3 +24,20 @@ func TestUpgradeAssayHotfixReaders(t *testing.T) {
 		}
 	}
 }
+
+// regression: #9460
+func TestToInstalledHotfixReaders(t *testing.T) {
+	m, err := hotfixreaders.Load("upgrade-assay-installed")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range m.Cases {
+		got := "refuse"
+		if noCatchupTarget(c.Tag) == "" {
+			got = "accept"
+		}
+		if want := c.Verdicts["upgrade-assay-installed"]; got != want {
+			t.Errorf("--to-installed reads %q as %s, matrix says %s", c.Tag, got, want)
+		}
+	}
+}

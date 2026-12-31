@@ -1,0 +1,65 @@
+{
+  "test": "go test ./cmd/upgrade-assay -run 'TestToInstalled' -count=1 -timeout 120s",
+  "control": {
+    "name": "CONTROL — hotfix refusal deleted",
+    "file": "cmd/upgrade-assay/catchup.go",
+    "old": "case deskkit.IsHotfix(tag):",
+    "new": "case false && deskkit.IsHotfix(tag):"
+  },
+  "mutations": [
+    {
+      "name": "migration refusal skipped",
+      "file": "cmd/upgrade-assay/catchup.go",
+      "old": "\tif len(span) > 0 {",
+      "new": "\tif false && len(span) > 0 {"
+    },
+    {
+      "name": "install behind the pin accepted",
+      "file": "cmd/upgrade-assay/catchup.go",
+      "old": "\tif order < 0 {",
+      "new": "\tif false && order < 0 {"
+    },
+    {
+      "name": "other release home accepted",
+      "file": "cmd/upgrade-assay/catchup.go",
+      "old": "home != deskkit.DefaultReleaseHome {",
+      "new": "false && home != deskkit.DefaultReleaseHome {"
+    },
+    {
+      "name": "local disagreement ignored",
+      "file": "cmd/upgrade-assay/catchup.go",
+      "old": "localDisagreement(c.relDir, target, rel); err != nil {",
+      "new": "localDisagreement(c.relDir, target, rel); false && err != nil {"
+    },
+    {
+      "name": "non-release plugin ref overwritten",
+      "file": "cmd/upgrade-assay/catchup.go",
+      "old": "\tif plugin.pinned && !bareUmbrella.MatchString(plugin.ref) {",
+      "new": "\tif false && plugin.pinned && !bareUmbrella.MatchString(plugin.ref) {"
+    },
+    {
+      "name": "carried-forward digest accepted",
+      "file": "cmd/upgrade-assay/catchup.go",
+      "old": "\tif carried.Len() > 0 {",
+      "new": "\tif false && carried.Len() > 0 {"
+    },
+    {
+      "name": "pin check result ignored",
+      "file": "cmd/upgrade-assay/catchup.go",
+      "old": "\tif check.State != deskkit.PinCheckedClean {",
+      "new": "\tif false && check.State != deskkit.PinCheckedClean {"
+    },
+    {
+      "name": "plugin ref not restored",
+      "file": "cmd/upgrade-assay/catchup.go",
+      "old": "\t\tif plugin.pinned {\n\t\t\terrs",
+      "new": "\t\tif false && plugin.pinned {\n\t\t\terrs"
+    },
+    {
+      "name": "repeated key accepted",
+      "file": "cmd/upgrade-assay/catchup.go",
+      "old": "\t\tif found {\n",
+      "new": "\t\tif false && found {\n"
+    }
+  ]
+}

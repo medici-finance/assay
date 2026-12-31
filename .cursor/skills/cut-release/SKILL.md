@@ -112,7 +112,10 @@ stop and report. Never pin a partial set.
   its reviewers know a behaviour window is open.
 - Every re-pin is a draft PR under that consumer's own review and merge gate.
 
-Moving an adopter across versions, migrations included, is `upgrade-assay`'s job.
+For a cell whose desks already run the release, the re-pin is `upgrade-assay`'s catch-up:
+`upgrade-assay --root . --to-installed --fetch` writes the pin file and the marketplace ref together
+from the attested `checksums.txt`. Moving an adopter across versions, migrations included, is
+`upgrade-assay`'s job too, through `--to`.
 
 ## 6. Done means green downstream
 

@@ -65,6 +65,7 @@ type tagBinding struct {
 // attestedRelease is one release's composition with the evidence it was accepted on.
 type attestedRelease struct {
 	Composition deskkit.Composition
+	SHA256      string // of the checksums.txt the composition was parsed from
 	Signer      releaseattest.Signer
 	Binding     tagBinding
 }
@@ -92,7 +93,7 @@ func (f attestedFetch) load(tag string) (attestedRelease, error) {
 		return attestedRelease{}, err
 	}
 	comp.Origin = url
-	return attestedRelease{Composition: comp, Signer: signer, Binding: binding}, nil
+	return attestedRelease{Composition: comp, SHA256: sha256Hex(raw), Signer: signer, Binding: binding}, nil
 }
 
 // fetchURL is the deskkit.Fetcher a CompositionSource gets under --fetch. The source
@@ -242,6 +243,6 @@ func refusedUnattested(stderr io.Writer, root, relDir string, pinned bool, err e
 // firstAttested. A tag that is neither is not known to be older.
 func predatesAttestation(tag string) bool {
 	core, _, _ := strings.Cut(tag, "+")
-	v, err := parseSemver(core)
-	return err == nil && cmpSemver(v, mustParse(firstAttested)) < 0
+	order, ok := deskkit.CompareReleaseTags(core, firstAttested)
+	return ok && order < 0
 }
