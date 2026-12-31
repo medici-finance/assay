@@ -29,6 +29,20 @@ func requireRepo(repo string) error {
 	return nil
 }
 
+// defaultRecorder is the recorder `set` publishes when --by is empty: the session tag. A
+// public target refuses a harness session id, which its reader cannot resolve anyway, so
+// there the loop's name stands in for it. The audit row keeps the session tag.
+func defaultRecorder(repo string) string {
+	who := deskkit.SessionTag()
+	if !deskkit.SelfContainApplies(repo) || !deskkit.NamesSession(who) {
+		return who
+	}
+	if loop := strings.TrimSpace(os.Getenv("DESK_LOOP")); loop != "" {
+		return loop
+	}
+	return "unknown"
+}
+
 // ---------------------------------------------------------------- set
 
 func cmdSet(args []string, out io.Writer) error {
@@ -38,7 +52,7 @@ func cmdSet(args []string, out io.Writer) error {
 	pr := fs.Int("pr", 0, "pull request number")
 	verdict := fs.String("verdict", "", "SUPERSEDED | RESOLVED-ELSEWHERE | NEEDS-REBASE")
 	evidence := fs.String("evidence", "", "URL or owner/repo#N of the superseding PR / settling issue")
-	by := fs.String("by", "", "who recorded this (default: session tag)")
+	by := fs.String("by", "", "who recorded this (default: session tag; on a public repo a session id is replaced by $DESK_LOOP, else \"unknown\")")
 	date := fs.String("date", "", "record date YYYY-MM-DD (default: today, UTC)")
 	dryRun := fs.Bool("dry-run", false, "validate and read, then stop before the write")
 	applyOverride, _ := deskkit.RegisterOutboundOverride(fs, toolName, "set")
@@ -60,7 +74,7 @@ func cmdSet(args []string, out io.Writer) error {
 	}
 	who := strings.TrimSpace(*by)
 	if who == "" {
-		who = deskkit.SessionTag()
+		who = defaultRecorder(*repo)
 	}
 	when := strings.TrimSpace(*date)
 	if when == "" {
@@ -108,7 +122,7 @@ func cmdSet(args []string, out io.Writer) error {
 	}
 
 	if *dryRun {
-		fmt.Fprintf(out, "dry-run: would record %s on %s#%d\n%s\n", rec.Verdict, *repo, *pr, body)
+		_, _ = fmt.Fprintf(out, "dry-run: would record %s on %s#%d\n%s\n", rec.Verdict, *repo, *pr, body)
 		auditLine(*repo, *pr, "set", deskkit.ResultDryRun, string(rec.Verdict))
 		return nil
 	}

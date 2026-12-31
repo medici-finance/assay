@@ -78,7 +78,9 @@ USAGE:
   --now <RFC3339>    freeze the clock (week id, ages, veto/default dates).
   --week <ISO>       override the ISO week id, e.g. 2026-W33.
   --force-scan-override "<why>"
-                     proceed past an outbound-check refusal of --post; writes an audit row.
+                     proceed past a personal-data or self-containment refusal of --post;
+                     writes an audit row. A credential or a ruling claim in the body has
+                     no override: fix the source text.
 
 INPUT. Open issues labelled ` + "`needs-decision`" + ` plus open issues labelled
 ` + "`human-only`" + ` (infra only the human can perform: App permissions, token rotation,

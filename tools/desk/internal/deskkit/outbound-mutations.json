@@ -1,5 +1,5 @@
 {
-  "test": "go test ./internal/deskkit/ ./cmd/deskdigest/ ./cmd/deskdisposition/ -count=1 -timeout 600s -run 'TestOutboundConformance|TestOutboundForgeWrapsEveryWriteMethod|TestOverrideAuditRowHoldsDigestNotText|TestOutboundNumberHint|TestOutboundWriteFileChecksBranch|TestOutboundWritesCarryNumber|TestBackendReadsThroughLanding|TestReadTreeListing|TestFalseGitRemoteIsAnEmail|TestUsualCloneAddressPasses|TestPhoneAreaCodeParens|TestOutboundCheckGatesDigest|TestOutboundCheckGatesSet'",
+  "test": "go test ./internal/deskkit/ ./cmd/deskdigest/ ./cmd/deskdisposition/ -count=1 -timeout 600s -run 'TestOutboundConformance|TestOutboundForgeWrapsEveryWriteMethod|TestOverrideAuditRowHoldsDigestNotText|TestOutboundNumberHint|TestOutboundWriteFileChecksBranch|TestOutboundWritesCarryNumber|TestBackendReadsThroughLanding|TestReadTreeListing|TestFalseGitRemoteIsAnEmail|TestUsualCloneAddressPasses|TestGitRemotePinnedRef|TestPhoneAreaCodeParens|TestOutboundCheckGatesDigest|TestOutboundCheckGatesSet|TestSetDefaultRecorder|TestDigestCredentialNoOverride'",
   "control": {
     "name": "CONTROL — the outbound check passes every write (a refusal is computed and then dropped)",
     "file": "internal/deskkit/outbound.go",
@@ -124,8 +124,8 @@
     {
       "name": "a second address in the path is part of the remote — #1989",
       "file": "internal/deskkit/personaldata.go",
-      "old": "if len(segments) == 0 || strings.Contains(path, \"@\") {",
-      "new": "if len(segments) == 0 {"
+      "old": "if pinned && (ref == \"\" || strings.Contains(ref, \"@\") || reHostStart.MatchString(ref)) {",
+      "new": "if false && pinned && (ref == \"\" || strings.Contains(ref, \"@\") || reHostStart.MatchString(ref)) {"
     },
     {
       "name": "a parenthesised area code is not a telephone number — #1989",
@@ -138,6 +138,18 @@
       "file": "cmd/deskdigest/post.go",
       "old": "\tif oerr := outboundCheck(write); oerr != nil {",
       "new": "\tif oerr := outboundCheck(write); false && oerr != nil {"
+    },
+    {
+      "name": "the digest's credential scan can be overridden — #1989",
+      "file": "cmd/deskdigest/post.go",
+      "old": "\tif err := bodyCheck([]byte(body)); err != nil {",
+      "new": "\tif err := bodyCheck([]byte(body)); err != nil && !deskkit.IsRefused(err) {"
+    },
+    {
+      "name": "a public disposition record names the harness session by default — #1989",
+      "file": "cmd/deskdisposition/verbs.go",
+      "old": "\tif !deskkit.SelfContainApplies(repo) || !deskkit.NamesSession(who) {",
+      "new": "\tif true || !deskkit.SelfContainApplies(repo) || !deskkit.NamesSession(who) {"
     },
     {
       "name": "a disposition record is written without the outbound check — #1989",

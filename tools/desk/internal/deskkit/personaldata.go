@@ -188,7 +188,7 @@ func isGitRemoteUserinfo(s string, start, end int) bool {
 			c := s[end+1]
 			// A `/` or `@` before the user puts the span inside some other text's path.
 			return (c == '/' || c == '~' || c == '_' || c == '.' || c == '-' || isAlnumByte(c)) &&
-				(cloneUsers[strings.ToLower(user)] || !strings.ContainsAny(prefix, "/@")) &&
+				(isCloneUser(user) || !strings.ContainsAny(prefix, "/@")) &&
 				looksLikeGitRemote(user, host, remotePath(s[end+1:]))
 		}
 		return false
@@ -213,11 +213,15 @@ func isGitRemoteUserinfo(s string, start, end int) bool {
 }
 
 var (
-	// reGitScheme matches a prefix that ends in a URL scheme git clones over.
-	reGitScheme = regexp.MustCompile(`(?i)(?:^|[^a-z0-9+.-])(?:ssh|git|https?|git\+ssh|ssh\+git|git\+https?)$`)
+	// reGitScheme matches a prefix that ends in a URL scheme git clones over. `url.` before
+	// it is the section name of git's rewrite rule, `url.<base>.insteadOf`.
+	reGitScheme = regexp.MustCompile(`(?i)(?:^|[^a-z0-9+.-])(?:url\.)?(?:ssh|git|https?|git\+ssh|ssh\+git|git\+https?)$`)
 	// reRepoName matches a path that names a repository outright: a segment ending `.git`
 	// (a sentence's full stop may follow), or Azure DevOps' `/_git/<name>`.
 	reRepoName = regexp.MustCompile(`(?i)[a-z0-9_}>-]\.git\.?(?:[^a-z0-9_.-]|$)|/_git/[a-z0-9_]`)
+	// reHostStart matches text that starts with a host as reEmail spells one. After an `@`
+	// in a path it is a second address; anything else there is a pinned ref.
+	reHostStart = regexp.MustCompile(`(?i)^[a-z0-9.-]+\.[a-z]{2,}`)
 )
 
 // cloneUsers are the account names forges give to git transport. None is a person's.
@@ -225,21 +229,33 @@ var cloneUsers = map[string]bool{
 	"git": true, "oauth2": true, "x-access-token": true, "x-token-auth": true, "gitlab-ci-token": true,
 }
 
-// looksLikeGitRemote decides, for a user@host in remote position, whether it is a remote:
-// there is a path, it holds no second `@`, and one of these is true:
-//   - the user is an account name of git transport (cloneUsers);
+// isCloneUser reports whether user is one of cloneUsers, also when git's rewrite rule
+// (`url.git@host:.insteadOf`) puts its section name in front.
+func isCloneUser(user string) bool {
+	return cloneUsers[strings.TrimPrefix(strings.ToLower(user), "url.")]
+}
+
+// looksLikeGitRemote decides, for a user@host in remote position, whether it is a remote.
+// A path may end in `@<ref>`, the tag or branch a package manager pins; a second address
+// there is not a ref (reHostStart). With the ref removed, one of these must be true:
+//   - the user is an account name of git transport (cloneUsers), and there is a path or the
+//     host is a public forge's (`ssh://git@<forge>/`, the prefix a rewrite rule names);
 //   - the path names a repository (reRepoName);
 //   - the host is a public forge's and the path has an owner and a repository.
 //
 // Anything else is an address with text after it, and is refused as one. The cost is a
 // remote with a personal user, a private host and no `.git`: write it with `.git`.
 func looksLikeGitRemote(user, host, path string) bool {
-	segments := strings.FieldsFunc(path, func(r rune) bool { return r == '/' })
-	if len(segments) == 0 || strings.Contains(path, "@") {
+	path, ref, pinned := strings.Cut(path, "@")
+	if pinned && (ref == "" || strings.Contains(ref, "@") || reHostStart.MatchString(ref)) {
 		return false
 	}
-	return cloneUsers[strings.ToLower(user)] || reRepoName.MatchString(path) ||
-		forgeSSHHosts[strings.ToLower(host)] && len(segments) >= 2
+	segments := strings.FieldsFunc(path, func(r rune) bool { return r == '/' })
+	forge := forgeSSHHosts[strings.ToLower(host)]
+	if isCloneUser(user) {
+		return len(segments) > 0 || forge
+	}
+	return len(segments) > 0 && reRepoName.MatchString(path) || forge && len(segments) >= 2
 }
 
 // remotePath returns the path at the start of rest. `<`, `>`, `{` and `}` stay in it, so a

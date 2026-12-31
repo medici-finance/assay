@@ -58,3 +58,35 @@ func TestOutboundCheckGatesDigest(t *testing.T) {
 		})
 	}
 }
+
+// The digest's own credential scan runs before the outbound check and has no override: the
+// flag is for the layers after it. With or without the flag, nothing is written.
+//
+// regression: #1989
+func TestDigestCredentialNoOverride(t *testing.T) {
+	title := "rotate gh" + "p_" + strings.Repeat("c", 36) // invented
+	for name, extra := range map[string][]string{
+		"plain":    nil,
+		"override": {"--" + deskkit.ScanOverrideFlag, "an invented credential in a fixture"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := &ghScript{labels: []string{needsDecisionLabel, humanOnlyLabel},
+				issues:  map[string][]ghIssue{needsDecisionLabel: {oneIssue(11, title, "")}},
+				created: "https://example.invalid/i/91"}
+			g.install(t)
+			args := append([]string{"--post", "--digest-repo", "medici-finance/assay", "--repos", "example-org/tracker",
+				"--now", fixedNow.Format(time.RFC3339), "--week", "2026-W33", "--rulings", writeRulings(t)}, extra...)
+			var out, errb bytes.Buffer
+			err := dispatch(args, &out, &errb)
+			if !deskkit.IsRefused(err) {
+				t.Fatalf("exit = %d, want a refusal: %v", deskkit.ExitCodeOf(err), err)
+			}
+			if !strings.Contains(err.Error(), "GitHub token prefix") {
+				t.Errorf("the refusal is not the credential scan's: %v", err)
+			}
+			if n := len(g.argvsMatching("create")) + len(g.argvsMatching("edit")); n != 0 {
+				t.Errorf("writes = %d, want 0", n)
+			}
+		})
+	}
+}

@@ -73,6 +73,8 @@ set    — requires the same session-role App read as read, then uses gh to writ
          It never closes the PR — that is deskclose's human-authorized act.
          The label and the marker pass the common outbound check first, --dry-run included;
          a refusal writes nothing. --force-scan-override proceeds past it, audited.
+         --by defaults to the session tag. On a public repo a session id is refused, so
+         there the default is $DESK_LOOP, or "unknown" when that is unset.
 
 read   — label and latest visible marker from a roster-matched account, for deskclose.
 

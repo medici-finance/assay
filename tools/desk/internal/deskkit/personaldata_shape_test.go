@@ -33,6 +33,9 @@ func TestFalseGitRemoteIsAnEmail(t *testing.T) {
 		"https://" + person + "/a/b", "https://" + person + "?next=/x.git", "https://" + person + "#x.git",
 		"ssh://" + person, "ssh://" + person + ":22", "contact://" + person + "/a/b.git",
 		"https://git:" + person + "/a/b", "https://git" + at,
+		// An at-sign that pins nothing, or a second address where a ref would be.
+		person + ":team/project@main", person + ":x.git@", person + ":x.git@second" + at + ":y.git",
+		"ssh://" + person + "/x.git@corp-mail.dev/y.git",
 	} {
 		t.Run(text, func(t *testing.T) {
 			if got := shapeRules(text); !strings.Contains(got, RulePIIEmail) {
@@ -64,12 +67,48 @@ func TestUsualCloneAddressPasses(t *testing.T) {
 		"https://deploy" + host + "/<owner>/<repo>.git", "https://deploy" + host + "/team/project.git#main",
 		"<https://deploy" + host + "/team/project.git>",
 		"url = git" + host + ":team/project.git", "origin=git" + host + ":team/project",
+		// A dependency pinned to a tag, a branch or a commit.
+		"git+https://git" + host + "/team/project.git@v1.2.3", "git+" + ssh + "git" + host + "/team/project.git@main",
+		"git+" + ssh + "git@github.com/example-org/project@0123abc", "git" + host + ":team/project.git@release/1.x",
+		"deploy" + host + ":team/project.git@v1.2.3#egg=project", "pkg@git+" + ssh + "git@github.com/example-org/project.git@v2",
+		// The forge prefix that git's rewrite rule names, with nothing after it.
+		ssh + "git@github.com/", "\"" + ssh + "git@github.com/\"", "url." + ssh + "git@github.com/.insteadOf",
+		"url.git@github.com:.insteadOf", "url." + ssh + "git" + host + "/.insteadOf",
 	} {
 		t.Run(text, func(t *testing.T) {
 			if got := shapeRules("clone " + text + " first"); got != "" {
 				t.Errorf("rules = %q, want none", got)
 			}
 		})
+	}
+}
+
+// What follows an at-sign in the path is a pinned ref only when it is not an address. The
+// scan above also finds most second addresses by their own span, so the rule is pinned here.
+//
+// regression: #1989
+func TestGitRemotePinnedRef(t *testing.T) {
+	const host = "corp-mail.dev"
+	for _, tc := range []struct {
+		user, host, path string
+		want             bool
+	}{
+		{"git", host, "team/project.git@v1.2.3", true},
+		{"git", host, "team/project@main", true},
+		{"deploy", host, "team/project.git@feature/x", true},
+		{"git", host, "team/person@" + host, false},
+		{"git", host, "team/person@" + host + ":x.git", false},
+		{"git", host, "team/project.git@v1@v2", false},
+		{"git", host, "team/project.git@", false},
+		{"git", host, "@main", false},
+		{"deploy", host, "team/project@x.git", false},
+		{"git", "github.com", "", true},
+		{"git", host, "", false},
+		{"person", "github.com", "", false},
+	} {
+		if got := looksLikeGitRemote(tc.user, tc.host, tc.path); got != tc.want {
+			t.Errorf("looksLikeGitRemote(%q, %q, %q) = %v, want %v", tc.user, tc.host, tc.path, got, tc.want)
+		}
 	}
 }
 

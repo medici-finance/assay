@@ -1373,6 +1373,9 @@ Boundaries mirror the push-transport gate's:
 `deskdisposition set` accept `--force-scan-override "<why>"`, which proceeds past a **secret-scan refusal** and writes
 an audit row naming the tool, the verb, the surface digest, the stated reason and the
 identity that stated it. The reason is required and must be long enough to be one.
+`deskdigest --post` is narrower: its flag covers the personal-data and self-containment
+refusals only. The digest body is first scanned for credentials and ruling claims, and that
+scan has no override; the source text must be fixed.
 
 `git push` takes no flag of ours, so the `deskpushguard` pre-push hook takes the same
 audited override from its environment instead: `DESKPUSHGUARD_SCAN_OVERRIDE="<why>"`. A
@@ -5707,6 +5710,8 @@ mutating gh verb, which is what makes this a property of the binary rather than 
 comment. The write path itself is `gh issue create` **or** `gh issue edit`, on the tool's own
 weekly issue and nothing else. Because that path is `gh` and not the checking forge library,
 `--post` calls the common outbound check itself, over the title and the body, before it writes.
+`--force-scan-override "<why>"` proceeds past that check, but not past the credential and
+ruling-claim scan of the body that runs before it.
 
 ### Weekly lifecycle
 
