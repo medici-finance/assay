@@ -1,5 +1,5 @@
 {
-  "test": "go test ./cmd/deskwt/ ./cmd/deskdispatch/ -count=1 -timeout 300s -run 'TestRoleEndpoint|TestRoleInit|TestTransport|TestAddRole|TestAddWith|TestAddSsh|TestAddSSH|TestWorktreeCreatePassesTheDispatchedRole'",
+  "test": "go test ./cmd/deskwt/ ./cmd/deskdispatch/ -count=1 -timeout 300s -run 'TestRoleWorktreeInherits|TestRewiring|TestReviewConfigHold|TestRoleEndpoint|TestRoleInit|TestTransport|TestAddRole|TestAddWith|TestAddSsh|TestAddSSH|TestWorktreeCreatePassesTheDispatchedRole'",
   "control": {
     "name": "CONTROL \u2014 drop the explicit :443 (a global `url.<ssh>.insteadOf = https://<host>/` rewrites the App URL straight back to SSH)",
     "file": "cmd/deskwt/transport.go",
@@ -120,6 +120,42 @@
       "file": "cmd/deskwt/transport.go",
       "old": "\tif _, rerr := runGit(target, \"config\", \"--worktree\", \"--replace-all\", \"credential.helper\", \"\"); rerr != nil {\n\t\treturn \"\", deskkit.Unverifiable(\"cannot reset the worktree-scoped credential helper chain at \"+target, rerr)\n\t}\n\tprovisioned := false",
       "new": "\tprovisioned := false"
+    },
+    {
+      "name": "keep every credential key a copied config.worktree brought (another role's helper answers in the new worktree)",
+      "file": "cmd/deskwt/transport.go",
+      "old": "\tif rerr := dropInheritedCredentials(target, roleHelperKey(host)); rerr != nil {",
+      "new": "\tif rerr := error(nil); rerr != nil {"
+    },
+    {
+      "name": "a failed rewiring removes the role helper a reused worktree already had",
+      "file": "cmd/deskwt/inheritedcred.go",
+      "old": "key == \"credential.helper\" || key == own || done[key] {",
+      "new": "key == \"credential.helper\" || done[key] {"
+    },
+    {
+      "name": "drop the empty credential.helper too (written again it lands after the role helper and resets it away)",
+      "file": "cmd/deskwt/inheritedcred.go",
+      "old": "key == \"credential.helper\" || key == own || done[key] {",
+      "new": "key == own || done[key] {"
+    },
+    {
+      "name": "retirement accepts an inherited helper that is not deskwt's own command",
+      "file": "cmd/deskwt/reviewconfig.go",
+      "old": "return len(own) == 1 && provisionedHelper(own[0]) && slices.Equal(vals, []string{\"\", own[0]})",
+      "new": "return len(own) == 1 && slices.Equal(vals, []string{\"\", own[0]})"
+    },
+    {
+      "name": "retirement accepts any helper of our shape under the inherited key",
+      "file": "cmd/deskwt/reviewconfig.go",
+      "old": "return len(own) == 1 && provisionedHelper(own[0]) && slices.Equal(vals, []string{\"\", own[0]})",
+      "new": "return len(own) == 1 && provisionedHelper(own[0]) && len(vals) == 2 && vals[0] == \"\" && provisionedHelper(vals[1])"
+    },
+    {
+      "name": "retirement accepts extra values after the inherited pair",
+      "file": "cmd/deskwt/reviewconfig.go",
+      "old": "return len(own) == 1 && provisionedHelper(own[0]) && slices.Equal(vals, []string{\"\", own[0]})",
+      "new": "return len(own) == 1 && provisionedHelper(own[0]) && len(vals) > 1 && slices.Equal(vals[:2], []string{\"\", own[0]})"
     }
   ]
 }

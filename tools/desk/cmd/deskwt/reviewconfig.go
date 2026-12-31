@@ -19,6 +19,9 @@ import (
 type provisionedTransport struct {
 	exact     map[string][]string
 	helperKey string // empty when origin uses Git's local transport and no helper is written
+	// inheritedKey is helperKey spelled with the default https port. deskwt never writes it; a
+	// checkout can carry it copied from the worktree it was cut from (inheritedHelper).
+	inheritedKey string
 }
 
 // expectedRoleTransport derives provisionedTransport from the checkout base dir with the same
@@ -50,6 +53,7 @@ func expectedRoleTransport(dir string) (provisionedTransport, error) {
 		p.exact[k] = []string{"", u}
 	}
 	p.helperKey = roleHelperKey(host)
+	p.inheritedKey = roleHelperKey(host + ":443")
 	return p, nil
 }
 
@@ -60,6 +64,17 @@ func expectedRoleTransport(dir string) (provisionedTransport, error) {
 func provisionedHelper(v string) bool {
 	name, path, ok := deskkit.ParseAppTokenHelper(v)
 	return ok && slices.Contains(roleCredUsers, name) && filepath.IsAbs(path) && v == deskkit.AppTokenHelper(name, path)
+}
+
+// inheritedHelper reports whether vals, the values under inheritedKey, are the one inherited
+// form retirement accepts: an empty reset, then the very helper deskwt wrote for this checkout
+// under helperKey. own is that key's whole value list, which must itself pass provisionedHelper.
+// Git treats the two keys as the same service, so the pair adds no program and no credential
+// file to what the checkout already runs. `git worktree add` copies the invoking worktree's
+// config.worktree, and before dropInheritedCredentials a home that carried the pair passed it
+// to every checkout cut from it.
+func inheritedHelper(vals, own []string) bool {
+	return len(own) == 1 && provisionedHelper(own[0]) && slices.Equal(vals, []string{"", own[0]})
 }
 
 // reviewConfigHold names the first config.worktree key of a review checkout that is neither
@@ -117,6 +132,9 @@ func reviewConfigFileHold(dir, rt, path string) string {
 				continue
 			}
 			if want.helperKey != "" && name == want.helperKey && len(vals) == 1 && provisionedHelper(vals[0]) {
+				continue
+			}
+			if want.helperKey != "" && name == want.inheritedKey && inheritedHelper(vals, values[want.helperKey]) {
 				continue
 			}
 		}
