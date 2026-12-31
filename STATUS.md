@@ -16,10 +16,10 @@ _Repo: `medici-finance/assay`. Other repositories have their own board._
 | [cell-api](docs/streams/cell-api/README.md) | P2 | active | 0/11 | 2026-12-28 | — |
 | [cellctl-windows](docs/streams/cellctl-windows/README.md) | P1 | active | 0/8 | 2026-12-28 | — |
 | [comms-core](docs/streams/comms-core/README.md) | P1 | active | 1/4 | 2026-12-16 | — |
-| [composability](docs/streams/composability/README.md) | P2 | active | 3/6 | 2026-12-28 | — |
+| [composability](docs/streams/composability/README.md) | P2 | active | 3/6 | 2026-12-31 | — |
 | [contributor-trust](docs/streams/contributor-trust/README.md) | P1 | active | 1/9 | 2026-12-30 | — |
 | [derived-board](docs/streams/derived-board/README.md) | P1 | active | 4/12 | 2026-12-30 | — |
-| [desk-containers](docs/streams/desk-containers/README.md) | P2 | active | 3/46 | 2026-12-30 | — |
+| [desk-containers](docs/streams/desk-containers/README.md) | P2 | active | 3/46 | 2026-12-31 | — |
 | [desk-supervision](docs/streams/desk-supervision/README.md) | P2 | active | 10/37 | 2026-12-31 | 1 closed with a risk-bearing check never run‡ |
 | [desk-tools](docs/streams/desk-tools/README.md) | P2 | active | 16/71 | 2026-12-31 | 1 withdrawn · 4 closed with a risk-bearing check never run‡ |
 | [desktools-go-git](docs/streams/desktools-go-git/README.md) | P2 | active | 5/8 | 2026-12-30 | 1 closed with a risk-bearing check never run‡ |
@@ -476,7 +476,7 @@ _Highest score first: priority + idle days × 10 + value + 500 per brief waiting
 | desktools-v2 | 46 [exec:strong] | verified | 3300 | 4 | 42d | CI auto-flip | none; stuck after one main run → file | 2026-11-19 assay-verifier-app[bot] @ 44a02f3dc | — |
 | statusgen | 19 [exec:strong] | verified | 3300 | 4 | 46d | CI auto-flip | none; stuck after one main run → file | 2026-10-20 assay-verifier-app[bot] @ 742839555 | — |
 | statusgen | 20 [exec:strong] | verified | 2800 | 3 | 46d | CI auto-flip | none; stuck after one main run → file | 2026-11-02 assay-verifier-app[bot] @ 2c6c21336 | — |
-| desktools-v2 | 60 [exec:strong] | verified | 2510 | 3 | 26h | CI auto-flip | none; stuck after one main run → file | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
+| desktools-v2 | 60 [exec:strong] | verified | 2510 | 3 | 27h | CI auto-flip | none; stuck after one main run → file | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
 | measured-status | 03 [exec:strong] | verified | 2500 | 0 | 46d | CI auto-flip | none; stuck after one main run → file | 2026-11-22 assay-verifier-app[bot] @ e4acd02ff | — |
 | derived-board | 11 [exec:strong] | verified | 2300 | 0 | 46d | CI auto-flip | none; stuck after one main run → file | 2026-12-30 assay-verifier-app[bot] @ 50e4de9c2 | — |
 | graph-execution | 32 [exec:strong] | verified | 2300 | 0 | 46d | CI auto-flip | none; stuck after one main run → file | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
@@ -484,13 +484,13 @@ _Highest score first: priority + idle days × 10 + value + 500 per brief waiting
 | statusgen | 23 [exec:strong] | verified | 2300 | 2 | 46d | CI auto-flip | none; stuck after one main run → file | 2026-11-02 assay-verifier-app[bot] @ 2c6c21336 | — |
 | graph-execution | 08 [exec:strong] | verified | 2010 | 0 | 25h | CI auto-flip | none; stuck after one main run → file | 2026-12-30 assay-verifier-app[bot] @ 3c4dc3597 | — |
 | intake-class-routing | 03 | verified | 2000 | 0 | 20h | CI auto-flip | none; stuck after one main run → file | 2026-12-30 assay-verifier-app[bot] @ ab287ccfa | — |
-| intake-class-routing | 04 [exec:strong] | verified | 2000 | 0 | 19h | CI auto-flip | none; stuck after one main run → file | 2026-12-30 assay-verifier-app[bot] @ 50e4de9c2 | — |
+| intake-class-routing | 04 [exec:strong] | verified | 2000 | 0 | 20h | CI auto-flip | none; stuck after one main run → file | 2026-12-30 assay-verifier-app[bot] @ 50e4de9c2 | — |
 | desk-supervision | 19 [exec:strong] | verified | 1800 | 1 | 46d | CI auto-flip | none; stuck after one main run → file | 2026-11-02 assay-verifier-app[bot] @ 2c6c21336 | — |
 | desktools-go-git | 06 | verified | 1800 | 1 | 46d | CI auto-flip | none; stuck after one main run → file | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
 | statusgen | 17 | verified | 1800 | 1 | 46d | CI auto-flip | none; stuck after one main run → file | 2026-12-30 assay-verifier-app[bot] @ 3c4dc3597 | — |
 | statusgen | 24 [exec:strong] | verified | 1800 | 1 | 46d | CI auto-flip | none; stuck after one main run → file | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
 | desktools-v2 | 19 [exec:strong] | verified | 1510 | 1 | 28h | CI auto-flip | none; stuck after one main run → file | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
-| desktools-v2 | 21 [exec:strong] | verified | 1510 | 1 | 27h | CI auto-flip | none; stuck after one main run → file | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
+| desktools-v2 | 21 [exec:strong] | verified | 1510 | 1 | 28h | CI auto-flip | none; stuck after one main run → file | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
 | desktools-v2 | 44 [exec:strong] | verified | 1510 | 1 | 27h | CI auto-flip | none; stuck after one main run → file | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
 | desktools-v2 | 47 [exec:strong] | verified | 1510 | 1 | 27h | CI auto-flip | none; stuck after one main run → file | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
 | desktools-v2 | 48 [exec:strong] | verified | 1510 | 1 | 27h | CI auto-flip | none; stuck after one main run → file | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
@@ -505,7 +505,7 @@ _Highest score first: priority + idle days × 10 + value + 500 per brief waiting
 | agent-execution | 06 [exec:strong] | verified | 1010 | 0 | 29h | CI auto-flip | none; stuck after one main run → file | 2026-12-30 assay-verifier-app[bot] @ 3c4dc3597 | — |
 | agent-execution | 07 [exec:strong] | verified | 1010 | 0 | 28h | CI auto-flip | none; stuck after one main run → file | 2026-12-30 assay-verifier-app[bot] @ 3c4dc3597 | — |
 | desk-tools | 56 [exec:strong] | verified | 1010 | 0 | 28h | CI auto-flip | none; stuck after one main run → file | 2026-12-30 assay-verifier-app[bot] @ 3c4dc3597 | — |
-| harness-portability | 15 [exec:strong] | verified | 1010 | 0 | 24h | CI auto-flip | none; stuck after one main run → file | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
+| harness-portability | 15 [exec:strong] | verified | 1010 | 0 | 25h | CI auto-flip | none; stuck after one main run → file | 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | — |
 
 ### Desk-actionable (41)
 
@@ -553,7 +553,7 @@ _Highest score first: priority + idle days × 10 + value + 500 per brief waiting
 | harness-portability | 10 [exec:strong] | implemented | 1300 | 0 | 46d | verify-desk | no issue names the recorded blocker; file one: 3: a human answers this check; then run checks 3 again | 2026-12-30 assay-verifier-app[bot] @ 3c4dc3597 | — |
 | iso-9001 | 06 [exec:strong] | implemented | 1300 | 0 | 46d | verify-desk | the changed checks are approved; medici-finance/assay#7869 may still ask a person for more; then run checks 1, 2, 6, 7, 8, 9, 10 again | 2026-12-05 assay-verifier-app[bot] @ 9354d68a5 | — |
 
-## Signed off, but the last run did not pass (22)
+## Signed off, but the last run did not pass (23)
 
 | Brief | Status | Last run | Checks that did not pass | Reviewed |
 |---|---|---|---|---|
@@ -565,6 +565,7 @@ _Highest score first: priority + idle days × 10 + value + 500 per brief waiting
 | desk-containers/01 | done | fail — 2026-09-15  @ | 1 | 2026-09-16 assay-reviewer-app[bot] @ a7eb237eb |
 | desk-supervision/01 | done | fail — 2026-12-31 assay-verifier-app[bot] @ 60a404eff | 2, 3, 6 | 2026-09-04 assay-reviewer-app[bot] @ ee156917a |
 | desk-supervision/06 | done | fail — 2026-09-11  @ | 8 | 2026-09-12 assay-reviewer-app[bot] @ 01843e69c |
+| desk-supervision/07 | done | fail — 2026-12-31 assay-verifier-app[bot] @ 60a404eff | 2, 4 | 2026-09-07 assay-reviewer-app[bot] @ 496796982 |
 | desk-supervision/18 | verified | fail — 2026-12-30 assay-verifier-app[bot] @ 3c4dc3597 | Q1, Q2 | — |
 | desk-supervision/27 | verified | fail — 2026-12-30 assay-verifier-app[bot] @ 3c4dc3597 | 1, Q1, Q2 | — |
 | desk-tools/23 | verified | fail — 2026-12-28 assay-verifier-app[bot] @ 09b206ccb | Q1 | — |
