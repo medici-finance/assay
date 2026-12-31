@@ -1641,6 +1641,9 @@ func splitBriefTrailer(v string) (stream, nn string, ok bool) {
 
 func readBody(bodyFile, bodyMin string) ([]byte, error) {
 	if bodyFile != "" {
+		if err := deskkit.CheckClaimScratchFile("--body-file", bodyFile); err != nil {
+			return nil, err
+		}
 		b, err := os.ReadFile(bodyFile)
 		if err != nil {
 			return nil, deskkit.Unverifiable("cannot read --body-file", err)

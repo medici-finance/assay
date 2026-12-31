@@ -33,16 +33,22 @@ there is exactly one wording of each.
 ## 3. Body files are minted per invocation
 
 Every `--body-file` argument the worker passes — the draft-PR body and every reply body —
-MUST be a per-invocation unique temp file the worker mints itself:
+and every decision and workpad file MUST be a per-invocation unique file the worker mints
+itself, in this run's own scratch folder, and passed by its full path. The assignment names
+that folder under **Your scratch folder**; write its path out:
 
 ```
-BODY=$(mktemp "${TMPDIR:-/tmp}/pr-body.XXXXXX")
+BODY=$(mktemp "<scratch folder>/pr-body.XXXXXX")
 ```
 
-Never a fixed name in a shared scratch directory. Parallel workers each get their own
-worktree but share a session scratch dir; two converging on the same body path race, and
-the loser opens its PR — or posts its reply — carrying the OTHER worker's body: wrong
-Closes/Refs, wrong diagnosis text, on a real PR. `mktemp` is collision-proof: it creates
+Never a file elsewhere in `TMPDIR`. Parallel workers each get their own worktree but share
+a session scratch dir; a fixed name there is overwritten by another run, and the newest
+file there can be another run's, so the worker opens its PR — or posts its reply —
+carrying the OTHER worker's body: wrong Closes/Refs, wrong diagnosis text, on a real PR.
+Never choose a file by how recent it is (no newest-file listing); use the path your own
+command printed. `deskpr`, `deskreply` and `deskfile` refuse a body or decision file
+outside the folder; the answer to that refusal is to write your own file in it, never to
+move another one in. `mktemp` is collision-proof: it creates
 the file with `O_EXCL` and echoes the name that won, so no `$$`/date/session suffix can
 alias it, and the explicit template argument is portable across BSD and GNU `mktemp`.
 

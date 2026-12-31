@@ -447,6 +447,9 @@ func parseRepo(raw string) (string, error) {
 // reading 115 GB to refuse it. The post-read check stays for a file that grows between
 // the two calls.
 func readBody(bodyFile string) ([]byte, error) {
+	if err := deskkit.CheckClaimScratchFile("--body-file", bodyFile); err != nil {
+		return nil, err
+	}
 	st, err := os.Stat(bodyFile)
 	if err != nil {
 		return nil, deskkit.Unverifiable("cannot read --body-file", err)
