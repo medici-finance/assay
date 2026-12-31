@@ -859,10 +859,14 @@ func (u *upgrade) goBack() error {
 	exchange := func() bool {
 		return u.st.Old == toolsDir && releaseOf(filepath.Join(toolsDir, "deskboot")) != u.st.From
 	}
-	if exchange() {
-		if err := u.others(); err != nil {
-			return err
+	alone := func() error { // the folders of the old programs are shared too
+		if exchange() || len(u.st.Moved) > 0 {
+			return u.others()
 		}
+		return nil
+	}
+	if err := alone(); err != nil {
+		return err
 	}
 	if err := u.rest(); err != nil {
 		return err
@@ -883,10 +887,10 @@ func (u *upgrade) goBack() error {
 		}
 	}
 	say("\nNow the old programs come back, and they may not know how to go on with this. If it is broken off from here on, paste this line:\n%s%s --back", pasted, named)
+	if err := alone(); err != nil {
+		return err
+	}
 	if exchange() {
-		if err := u.others(); err != nil {
-			return err
-		}
 		if err := u.asRoot("--pinned", u.c.Repo, "--assets", u.dir, "--back"); err != nil {
 			return err
 		}

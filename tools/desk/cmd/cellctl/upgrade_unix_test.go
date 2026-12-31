@@ -902,6 +902,36 @@ func TestUpgradeBack(t *testing.T) {
 			t.Errorf("installed: %s", got)
 		}
 	})
+	t.Run("another cell runs with the old folder", func(t *testing.T) { // nothing of the old version is in /opt
+		w := newUpgradeWorld(t, "gitlab")
+		w.other()
+		if err := w.types("y\n", false); err != nil {
+			t.Fatal(err)
+		}
+		refused := func(answers string) {
+			t.Helper()
+			if err := w.types(answers, true); err == nil || !strings.Contains(err.Error(), "cellctl down other") {
+				t.Errorf("got %v", err)
+			}
+			if got := releaseOf(filepath.Join(w.dir, "old", "deskboot")); got != "v2.0.0" {
+				t.Errorf("the folder has %s", got)
+			}
+			_ = os.Remove(filepath.Join(w.dir, "other"))
+		}
+		w.write("log", "")
+		w.write("other", "")
+		if refused("y\n"); w.steps() != "" {
+			t.Errorf("it did\n%s", w.steps())
+		}
+		w.onRequest = func() { w.write("other", "") }
+		refused("")
+		if err := w.types("", true); err != nil {
+			t.Fatal(err, "\n", w.said)
+		}
+		if got := releaseOf(filepath.Join(w.dir, "old", "deskboot")); got != "v1.0.0" {
+			t.Errorf("the folder has %s", got)
+		}
+	})
 	t.Run("the desks got other tools", func(t *testing.T) {
 		w := newUpgradeWorld(t, "gitlab")
 		if err := w.types("y\n", false); err != nil {
