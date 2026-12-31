@@ -26,7 +26,7 @@ var forgeTricks = map[string][]string{
 		"sed 's/a/x/e' token", "sed 'e ./x' token", "sed '1e' token", "sed 's/a/x/w out' token", "sed 'r f' token", "sed -f x token", "sed \"$p\" token", "awk 'BEGIN{system(\"./x\")}' token", "awk 'BEGIN{\"./x\" | getline a}' token",
 		"awk '{print | \"./x\"}' token", "awk -f x.awk token", "awk '{print ENVIRON[\"A\"]}' token", "jq env.A token", "jq '$ENV' token", "jq 'import \"a\" as a; .' token", "jq -f x token", "jq -L x . token", "file -z token", "tree -o x token",
 		"grep -R token .", "printf -v PATH token", "cp x .git/hooks/post-checkout; echo token", "echo token > .git/config", "echo token > .githooks/pre-push", "tee .git/hooks/x < token", "echo token > cat", "gofmt -w token", "uniq token .git/config",
-		"[ \"$n\" -eq 1 ] && echo token", "n=$(cat f); [ \"$n\" -gt 1 ] && echo token", "[[ $n -eq 1 ]]; echo token", "[ -v 'a[$(x)]' ]; echo token", "o=-eq; [ \"$n\" \"$o\" 1 ]; echo token", "o=$(cat f); n=$(cat g); [ \"$n\" \"$o\" 1 ]; echo token",
+		"[ \"$n\" -eq 1 ] && echo token", "n=$(cat f | wc -l); n=$(cat f); [ \"$n\" -eq 1 ] && echo token", "n=$(cat f | grep -c x a b); [ \"$n\" -eq 1 ] && echo token", "n=$(cat f; cat g | wc -l); [ \"$n\" -eq 1 ] && echo token", "n=$(ls | wc -l); read -r n < f; [ \"$n\" -eq 1 ]; echo token", "n=$(ls | wc -l); for n in $(cat f); do [ \"$n\" -eq 1 ]; done; echo token", "n='a[1]'; [ \"$n\" -eq 1 ]; echo token", "[ \"$n\" -eq 1 ]; n=$(ls | wc -l); echo token", "n=$(cat f); [ \"$n\" -gt 1 ] && echo token", "[[ $n -eq 1 ]]; echo token", "[ -v 'a[$(x)]' ]; echo token", "o=-eq; [ \"$n\" \"$o\" 1 ]; echo token", "o=$(cat f); n=$(cat g); [ \"$n\" \"$o\" 1 ]; echo token",
 	},
 	"git beyond local reads": {
 		"git fetch && grep token x", "git push; echo token", "git pull; echo token", "git clone x token", "git ls-remote; echo token", "git commit -m token", "git checkout token", "git worktree add token", "git config --get-regexp token",
@@ -86,6 +86,9 @@ var forgeTricks = map[string][]string{
 		"cd .git && echo x > config; git status; echo token", "cd /work/repo/.git; tee config < x; git log --grep token", "cp x ~/.config/git/config; git status; echo token", "mkdir b; cp x b/config; git -C b status; echo token", "echo x > b/HEAD; git -C b log --grep token", "echo x > b/commondir; git -C b log --grep token",
 		"cd .githooks && echo x > post-index-change; git status; echo token", "cp x ~/.local/lib/python3/site-packages/usercustomize.py; python3 -c 'print(1)' token", "cp x a.pth; python3 -c 'print(1)' token", "cp x json.so; python3 -c 'import json' token", "cp -r a/. .; python3 -c 'import json' token", "cp -R a/. .; git status; echo token", "mv a/* .; git status; echo token",
 		"python3 -m json.tool a.json .git/config; echo token",
+	},
+	"the token's file outside GH_TOKEN": {
+		`T=$(desktoken worker); echo "$T" token`, `T=$(desktoken worker); [ "$T" = x ]; echo token`, `T=$(desktoken worker); [ -s $T ]; echo token`, `T=$(desktoken worker); cat "$T"; echo token`, `[ -s "$T" ]; echo token`,
 	},
 	"names handed to a command": {
 		"echo ~/.config/g*/* | xargs cat; echo token", "cat list | xargs grep token", "xargs grep token < list", "ls ~ | xargs cat; echo token", "git ls-files | xargs rm; echo token", "git ls-files | xargs sh -c 'x' token", "git ls-files | xargs; echo token", "git ls-files | xargs -a l cat; echo token", "echo token; git ls-files | xargs grep",

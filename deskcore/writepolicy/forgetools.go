@@ -143,6 +143,9 @@ func judgePrinter(c *forgeClearer, t forgeTool, cmd shCmd, first, piped bool) bo
 		}
 	}
 	for i, w := range cmd.words[1:] {
+		if (name == "[" || name == "[[" || name == "test") && c.mintFile(w) && forgeFileTest.MatchString(cmd.words[i].bare()) {
+			continue // looks at the token's file and prints nothing
+		}
 		if !c.known(w) {
 			return false
 		}
@@ -153,7 +156,7 @@ func judgePrinter(c *forgeClearer, t forgeTool, cmd shCmd, first, piped bool) bo
 		if s == "-v" && name != "command" && name != "which" {
 			return false // reads a subscript, or in printf assigns a name
 		}
-		if forgeArith.MatchString(s) && (name == "[" || name == "[[" || name == "test") && !(shCounts(cmd.words[i]) && i+2 < len(cmd.words) && shCounts(cmd.words[i+2])) {
+		if forgeArith.MatchString(s) && (name == "[" || name == "[[" || name == "test") && c.final && !(c.count(cmd.words[i]) && i+2 < len(cmd.words) && c.count(cmd.words[i+2])) {
 			return false // zsh evaluates the operands, and can run what a value names
 		}
 		if s == "-t" && (name == "[" || name == "[[" || name == "test") && !(i+2 < len(cmd.words) && shCounts(cmd.words[i+2])) {
@@ -235,6 +238,17 @@ func judgeDate(c *forgeClearer, t forgeTool, cmd shCmd, first, piped bool) bool 
 		}
 	}
 	return true
+}
+
+var forgeFileTest = forgeRe(`^-[efrsnz]$`)
+
+// mintFile reports whether w is `"$T"` for a variable a mint assigned here.
+func (c *forgeClearer) mintFile(w shWord) bool {
+	if len(w.segs) != 1 || !w.segs[0].quoted || w.segs[0].name == "" || w.segs[0].hasDef {
+		return false
+	}
+	v := c.vars[w.segs[0].name]
+	return v != nil && v.file
 }
 
 // shBesideOp reports whether word i of a test stands beside a literal operator, or is
@@ -374,7 +388,7 @@ func judgeFor(c *forgeClearer, t forgeTool, cmd shCmd, first, piped bool) bool {
 				return false
 			}
 			c.grew = c.grew || !v.open || v.atom
-			v.open, v.atom = true, false
+			v.open, v.atom, v.text = true, false, true
 			continue
 		}
 		args, ok := c.expand(w, false)
@@ -384,7 +398,7 @@ func judgeFor(c *forgeClearer, t forgeTool, cmd shCmd, first, piped bool) bool {
 		for _, a := range args {
 			if a.open {
 				c.grew = c.grew || !v.open || v.atom
-				v.open, v.atom = true, false
+				v.open, v.atom, v.text = true, false, true
 			} else if a.glob {
 				// A file the pattern finds: known by the directory it is in.
 				i := strings.IndexAny(a.s, "*?")
@@ -518,7 +532,7 @@ func judgeRead(c *forgeClearer, t forgeTool, cmd shCmd, first, piped bool) bool 
 		}
 		v := c.v(n)
 		c.grew = c.grew || !v.open || v.atom
-		v.open, v.atom = true, false
+		v.open, v.atom, v.text = true, false, true
 		c.sure(n, first, true)
 	}
 	return true

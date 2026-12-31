@@ -788,3 +788,9 @@ find . -type f -name '*.go' -exec grep -n 'auth' {} +
 ps aux | grep token
 %% search
 rg --files docs | xargs sed -n '/token/p'
+%% search
+n=$(grep -rn token docs | wc -l); if [ "$n" -gt 3 ]; then echo many; fi
+%% search
+n=$(git ls-files | grep -c auth); echo "count: $n"; [ "$n" -eq 0 ] && echo none
+%% token-route
+T=$(desktoken worker --repo o/r); [ -s "$T" ] || exit 1; GH_TOKEN=$(cat "$T") gh run list -R o/r --limit 5; git status

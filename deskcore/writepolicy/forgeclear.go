@@ -242,6 +242,7 @@ type fvar struct {
 	file bool        // a mint assigned it, so only GH_TOKEN may read it
 	open bool        // something else: the output of a cleared command
 	atom bool        // open, but one word that starts with no `-`
+	text bool        // something that is no count was assigned to it
 }
 
 // fframe is one compound command. names holds what is sure to be assigned inside
@@ -347,7 +348,8 @@ func forgeMentions(s string) bool {
 		return true
 	}
 	// gh behind an escape counts beside any mark, as gh written out does above.
-	return forgeHasWord(strings.NewReplacer("-", " ", ".", " ", ":", " ", ",", " ", "@", " ", "+", " ", "=", " ", "/", " ", "%", " ").Replace(s), "gh", true)
+	s = strings.NewReplacer("-", " ", ".", " ", ":", " ", ",", " ", "@", " ", "+", " ", "=", " ", "/", " ", "%", " ").Replace(s)
+	return forgeHasWord(s, "gh", true) || forgeHasWord(strings.NewReplacer(`"`, " ", "'", " ").Replace(s), "gh", true)
 }
 
 // forgeEnvOK refuses an environment that points gh at another host, where GH_TOKEN
@@ -608,6 +610,9 @@ func (c *forgeClearer) assign(name string, value shWord, first, direct bool) boo
 		if !c.sub(sub) {
 			return false
 		}
+		if !forgeCounts(sub) && !v.text {
+			v.text, c.grew = true, true
+		}
 		if atom := forgeRevParse(sub); !v.open || v.atom && !atom {
 			c.grew = c.grew || !v.open || v.atom != atom
 			v.open, v.atom = true, atom
@@ -622,7 +627,7 @@ func (c *forgeClearer) assign(name string, value shWord, first, direct bool) boo
 	for _, a := range args {
 		if a.open {
 			c.grew = c.grew || !v.open || v.atom
-			v.open, v.atom = true, false
+			v.open, v.atom, v.text = true, false, true
 		} else if !c.learn(v, a.s) {
 			return false
 		}
@@ -1099,6 +1104,52 @@ func (c *forgeClearer) tempFile(sub []shCmd) (string, bool) {
 		p = pathSyntax{POSIX}.Join(p, "mktemp.XXXXXX")
 	}
 	return p, strings.HasPrefix(p, "/")
+}
+
+// forgeCounts reports whether sub prints one number and nothing else: `… | wc -l`, or
+// `… | grep -c WORD`, each reading only what is piped to it.
+func forgeCounts(sub []shCmd) bool {
+	n := len(sub)
+	if n < 2 || sub[n-1].join != "|" || len(sub[n-1].redirs)+len(sub[n-1].assigns)+len(sub[n-1].opens) > 0 || sub[n-1].closes != "" {
+		return false
+	}
+	for _, s := range sub[1:] {
+		if s.join != "|" {
+			return false
+		}
+	}
+	w := sub[n-1].words
+	if len(w) == 2 && w[0].bare() == "wc" {
+		b := w[1].bare()
+		return b == "-l" || b == "-c" || b == "-w"
+	}
+	if len(w) == 3 && w[0].bare() == "grep" && w[1].bare() == "-c" {
+		s, ok := w[2].literal()
+		return ok && s != "" && s[0] != '-'
+	}
+	return false
+}
+
+// count reports whether a test may compare w as a number: digits, `$?`, `$#`, or a
+// variable this text only ever sets to a count or to digits.
+func (c *forgeClearer) count(w shWord) bool {
+	if shCounts(w) {
+		return true
+	}
+	if len(w.segs) != 1 || w.segs[0].name == "" || w.segs[0].hasDef {
+		return false
+	}
+	v := c.vars[w.segs[0].name]
+	if v == nil || v.text || v.file {
+		return false
+	}
+	for _, s := range v.vals {
+		if s == "" || strings.Trim(s, forgeDigits) != "" {
+			return false
+		}
+	}
+	set, _ := c.assigned(w.segs[0].name)
+	return set
 }
 
 // forgeRevParse reports whether sub prints one commit id: `git rev-parse` or
