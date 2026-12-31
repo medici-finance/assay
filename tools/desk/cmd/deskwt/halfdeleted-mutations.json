@@ -1,0 +1,125 @@
+{
+  "test": "go test ./cmd/deskwt/ -count=1 -failfast -timeout 300s -run 'RegistrationOfUnpushedCommit|RegistrationOfSavedCommit|TestPruneUnmarks|TestRemovalFinishes|TestRemovalThat|TestRemovalUnder|TestReviewRetirementFinishes|TestPruneNamesInterrupted|TestMissingBeacon|TestPruneRemovesMergedClean'",
+  "control": {
+    "name": "CONTROL: the worktree is not deleted at all",
+    "file": "cmd/deskwt/removetree.go",
+    "old": "\tundo, err := openFolders(rt, false)\n",
+    "new": "\tif rt != \"\" {\n\t\treturn nil\n\t}\n\tundo, err := openFolders(rt, false)\n"
+  },
+  "mutations": [
+    {
+      "name": "a registration that is the last name of a commit is dropped",
+      "file": "cmd/deskwt/keepregistration.go",
+      "old": "\t\t\tif hold = proof(admin); hold != \"\" {",
+      "new": "\t\t\tif _ = proof(admin); hold != \"\" {"
+    },
+    {
+      "name": "the prune after a removal goes back to git's own, which drops every other broken worktree's commit",
+      "file": "cmd/deskwt/deskwt.go",
+      "old": "if _, prErr := pruneRegistrations(guard, gitDir, paths, false); prErr != nil {",
+      "new": "if _, prErr := runGit(gitDir, \"worktree\", \"prune\"); prErr != nil {"
+    },
+    {
+      "name": "a dry run counts a kept registration as one it would drop",
+      "file": "cmd/deskwt/keepregistration.go",
+      "old": "\t\t\tcorrection--\n",
+      "new": "\t\t\tcorrection -= 0\n"
+    },
+    {
+      "name": "a dry run writes the lock",
+      "file": "cmd/deskwt/keepregistration.go",
+      "old": "\t\t\tif !dryRun {\n\t\t\t\terr = markKept(lockFile)\n\t\t\t}",
+      "new": "\t\t\terr = markKept(lockFile)"
+    },
+    {
+      "name": "the lock stays after its reason is gone",
+      "file": "cmd/deskwt/keepregistration.go",
+      "old": "\t\t\t\tif !dryRun {\n\t\t\t\t\terr = os.Remove(lockFile)\n\t\t\t\t}\n",
+      "new": ""
+    },
+    {
+      "name": "deskwt's own lock on a registration reads as an owner's lock",
+      "file": "cmd/deskwt/deskwt.go",
+      "old": "if cur != \"\" && reason != keptRegistrationLock {",
+      "new": "if cur != \"\" {"
+    },
+    {
+      "name": "the reclaim pass retires a lock that keeps an unpushed commit named",
+      "file": "cmd/deskwt/prune.go",
+      "old": " || regs.locked[rt] {",
+      "new": " {"
+    },
+    {
+      "name": "a commit on a local branch or a tag alone keeps the registration for good",
+      "file": "cmd/deskwt/keepregistration.go",
+      "old": "[]string{\"refs/heads/\", \"refs/tags/\"}",
+      "new": "[]string{}"
+    },
+    {
+      "name": "a temporary ref counts as saving the commit",
+      "file": "cmd/deskwt/keepregistration.go",
+      "old": "[]string{\"refs/heads/\", \"refs/tags/\"}",
+      "new": "[]string{\"refs/\"}"
+    },
+    {
+      "name": "a folder of another user no longer stops the removal before it starts",
+      "file": "cmd/deskwt/removetree.go",
+      "old": "if err := canEmptyFolder(p, fi); err != nil {",
+      "new": "if err := canEmptyFolder(p, fi); err != nil && false {"
+    },
+    {
+      "name": "a refused removal leaves the folder modes changed",
+      "file": "cmd/deskwt/removetree.go",
+      "old": "\tif err != nil {\n\t\tundo()\n\t}\n\treturn undo, err",
+      "new": "\treturn undo, err"
+    },
+    {
+      "name": "a dry run promises a removal that the real run refuses",
+      "file": "cmd/deskwt/prune.go",
+      "old": "\t\t\tif err := removalBlocked(rt); err != nil {\n\t\t\t\tres.skips",
+      "new": "\t\t\tif err := removalBlocked(rt); err != nil && false {\n\t\t\t\tres.skips"
+    },
+    {
+      "name": "a dead-session dry run promises a reap that the real run refuses",
+      "file": "cmd/deskwt/prune.go",
+      "old": "\t\t\t\t\tif err := removalBlocked(rt); err != nil {\n",
+      "new": "\t\t\t\t\tif err := removalBlocked(rt); err != nil && false {\n"
+    },
+    {
+      "name": "a failed reap leaves the worktree without its lock",
+      "file": "cmd/deskwt/prune.go",
+      "old": "\tif rmErr := removeWorktreeTree(rt); rmErr != nil {\n\t\tif isLocked {",
+      "new": "\tif rmErr := removeWorktreeTree(rt); rmErr != nil {\n\t\tif isLocked && false {"
+    },
+    {
+      "name": "review retirement starts git's delete without looking at the folders",
+      "file": "cmd/deskwt/reviewretire.go",
+      "old": "closeFolders, err := openFolders(rt, false)",
+      "new": "closeFolders, err := func() {}, error(nil)"
+    },
+    {
+      "name": "a missing roster beacon reads as a dead session",
+      "file": "cmd/deskwt/lockreclaim.go",
+      "old": "\t\t\tunknown = fmt.Sprintf(",
+      "new": "\t\t\treturn lockVerdict{true, \"no beacon\"}\n\t\t\tunknown = fmt.Sprintf("
+    },
+    {
+      "name": "a sweep says nothing about what an interrupted removal left",
+      "file": "cmd/deskwt/prune.go",
+      "old": "\tres.warns = append(res.warns, leftoverRemovals(guard, time.Now())...)\n",
+      "new": ""
+    },
+    {
+      "name": "a read-only folder is not opened before the delete (caught only as an ordinary user)",
+      "file": "cmd/deskwt/removetree.go",
+      "old": "\t\t\tif err := os.Chmod(p, mode|0o700); err != nil {",
+      "new": "\t\t\tif err := error(nil); err != nil {"
+    },
+    {
+      "name": "a delete that cannot be made complete starts in place (caught only as an ordinary user)",
+      "file": "cmd/deskwt/removetree.go",
+      "old": "\taside, err := os.MkdirTemp(filepath.Dir(rt), removingPrefix)\n",
+      "new": "\taside, err := rt, os.RemoveAll(rt)\n\tif err == nil {\n\t\treturn nil\n\t}\n"
+    }
+  ]
+}

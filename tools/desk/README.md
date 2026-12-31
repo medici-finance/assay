@@ -3315,7 +3315,12 @@ inventory and lists every observable change.
   **E2BIG** (one deny-path per registered worktree) and the #742 writeguard mis-classifies
   top-level worktrees as the shared checkout. It runs these steps:
   1. **Step A (always safe):** `git worktree prune` — drops admin entries whose directories
-     are already gone (pure bookkeeping, no working tree touched). Unconditional within the
+     are already gone (pure bookkeeping, no working tree touched), except an entry whose HEAD
+     commit is on no branch, tag or remote: git would drop the last name of that commit. Such
+     an entry, with or without its folder, is reported as `registration kept` with the
+     `git branch <name> <commit>` that saves the commit, and gets a lock of deskwt's own so
+     that a plain `git worktree prune` or `git gc` keeps it too. Every repo-wide prune in
+     deskwt does this. Once the commit is on a ref the next prune clears both. Unconditional within the
      worktree arms: no flag turns it on or off there. (`--branches-only` runs the branch GC
      alone, skipping every worktree arm including this one.)
   2. **Step A1 (always safe):** the **stale-registration sweep** — handles admin entries
@@ -3328,7 +3333,7 @@ inventory and lists every observable change.
      gates: the **scope gates** every arm enforces (never the shared checkout, never the
      current worktree, never outside the sanctioned prefixes); a **content proof** read
      from the admin dir's HEAD — a valid branch target that positively resolves to a commit, or a
-     detached commit already on `refs/remotes/origin/main`, else HELD (clearing would
+     detached commit that a branch, a tag or a remote-tracking ref also holds, else HELD (clearing would
      strand possibly-unpushed commits), and a content-held husk is also excluded from the
      lock-reclaim pass so the post-reclaim prune cannot drop it; and the **lock rule** —
      the default sweep NEVER retires a lock, so a locked husk clears only when
@@ -3399,6 +3404,13 @@ inventory and lists every observable change.
      gated on its lease set re-read under its own lock at act time. The pass is silent
      when every cache is within policy; the summary gains a cache segment only when it
      reclaimed, reaped, or found pressure it could not clear.
+
+A removal finishes or leaves the worktree whole and registered, in `prune`, `remove`,
+`role-clean` and review retirement alike. Before anything is deleted, folders without write
+permission (a Go module cache has them) are made writable; one that belongs to another user
+stops the removal and is named, in a dry run too. The worktree is then renamed into a
+`.deskwt-removing-*` folder beside it and deleted there. If the delete itself is cut off, that
+folder is what is left, and a later sweep names it for deletion by hand.
 
 Every sweep prints one summary line with four counts — **pruned** (bookkeeping entries
 dropped), **removed**, **held** (with **locked-held** broken out), and **locks-reclaimed** —
@@ -3539,12 +3551,16 @@ deliberately weak:
   1. **Session death (preferred).** The lock reason carries a `session=<id>` stamp; that id
      is looked up in the roster beacons the desk already keeps
      (`<StateDir()>/roster/<session>.json`, re-stamped with `updated` while the session
-     lives). No beacon, or a beacon that stopped being re-stamped for an hour, is positive
+     lives). A beacon that stopped being re-stamped for an hour is positive
      evidence the session is gone. A beacon inside the window is positive evidence it is
-     **alive**, and a live session's lock is held even past its TTL.
+     **alive**, and a live session's lock is held even past its TTL. **No** beacon is
+     could-not-check: the roster read is the caller's own HOME's, the lock does not say which
+     HOME its session uses, and some sessions write none. Such a lock is held until its beacon
+     is found stale or `--lock-ttl` judges it.
   2. **Age (`--lock-ttl`, default `0` = disabled).** Git keeps exactly one timestamp for a
      lock — the mtime of the `locked` file in the worktree's admin directory. Older than the
-     TTL ⇒ stale. This is the fallback for locks that name no session. `--lock-ttl` without
+     TTL ⇒ stale. This is the fallback for locks that name no session, or one without a
+     beacon here. `--lock-ttl` without
      `--reclaim-stale-locks` is **refused** rather than silently inert.
 - Anything else is held: an unreadable roster, an unparseable beacon timestamp, a missing
   admin file. None of them are evidence of death, so none of them reclaim a lock.

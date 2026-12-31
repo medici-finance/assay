@@ -94,8 +94,8 @@
     {
       "name": "the reap arm's --dry-run arm reaps for real (an inspection run deletes what it was asked to describe)",
       "file": "cmd/deskwt/prune.go",
-      "old": "\t\t\t\tif opts.dryRun {\n\t\t\t\t\tres.reaped++\n\t\t\t\t\tres.plan = append(res.plan, v)\n\t\t\t\t\tremovedPaths = append(removedPaths, rt)\n\t\t\t\t\tcontinue\n\t\t\t\t}",
-      "new": "\t\t\t\tif false {\n\t\t\t\t\tres.reaped++\n\t\t\t\t\tres.plan = append(res.plan, v)\n\t\t\t\t\tremovedPaths = append(removedPaths, rt)\n\t\t\t\t\tcontinue\n\t\t\t\t}"
+      "old": "\t\t\t\tif opts.dryRun {\n\t\t\t\t\tif err := removalBlocked(rt); err != nil {\n\t\t\t\t\t\tv.reap",
+      "new": "\t\t\t\tif false {\n\t\t\t\t\tif err := removalBlocked(rt); err != nil {\n\t\t\t\t\t\tv.reap"
     },
     {
       "name": "the identity refusals stop binding the reap arm (the shared checkout / the current worktree become reap candidates)",
@@ -170,10 +170,10 @@
       "new": "\t\tif rt == guard.sharedCheckout || rt == cwd {\n\t\t\tcontinue\n\t\t}"
     },
     {
-      "name": "the stale-registration pass's content gate inverts (a husk whose detached HEAD is NOT on the mainline is cleared — possibly-unpushed commits stranded)",
+      "name": "the stale-registration pass's content gate inverts (a husk whose detached HEAD is on NO ref is cleared — possibly-unpushed commits stranded)",
       "file": "cmd/deskwt/stalereg.go",
-      "old": "\t\tif _, ok := sc.mainAncestors[head]; !ok {\n\t\t\treturn \"detached HEAD \" + head[:12] + \" is not reachable from refs/remotes/origin/main — clearing the registration would strand possibly-unpushed commits\"\n\t\t}",
-      "new": "\t\tif _, ok := sc.mainAncestors[head]; ok {\n\t\t\treturn \"detached HEAD \" + head[:12] + \" is not reachable from refs/remotes/origin/main — clearing the registration would strand possibly-unpushed commits\"\n\t\t}"
+      "old": "\t\tif !saved {\n\t\t\treturn \"detached HEAD \"",
+      "new": "\t\tif saved {\n\t\t\treturn \"detached HEAD \""
     },
     {
       "name": "the lock-reclaim pass unlocks a content-held husk (the post-reclaim bookkeeping prune drops the registration the content gate held)",
@@ -340,8 +340,8 @@
     {
       "name": "a plain --dry-run removes a merged+clean worktree for real (the ordinary arm loses its dry-run stop, #8628)",
       "file": "cmd/deskwt/prune.go",
-      "old": "\t\tif opts.dryRun {\n\t\t\tres.removed++\n\t\t\tremovedPaths = append(removedPaths, rt)\n\t\t\tcontinue\n\t\t}",
-      "new": "\t\tif false {\n\t\t\tres.removed++\n\t\t\tremovedPaths = append(removedPaths, rt)\n\t\t\tcontinue\n\t\t}"
+      "old": "\t\tif opts.dryRun {\n\t\t\tif err := removalBlocked(rt); err != nil {\n\t\t\t\tres.skips",
+      "new": "\t\tif false {\n\t\t\tif err := removalBlocked(rt); err != nil {\n\t\t\t\tres.skips"
     },
     {
       "name": "prune stops asking about loose files again just before the delete (a file written during the sweep is lost)",
