@@ -451,7 +451,7 @@ func TestReadAheadErrorIsAboutItsOwnIssue(t *testing.T) {
 // regression: class issueboard-read-ahead
 func TestReadAheadWithoutSharedQueries(t *testing.T) {
 	for _, status := range []int{403, 502} {
-		s := newSnapshotForge(t, 240)
+		s := newSnapshotForge(t, 640)
 		_, want, before := s.board(true)
 		s.fault = func(kind string, _ []int) (int, map[int]string) {
 			if !strings.HasSuffix(kind, " alone") && kind != "timeline" {
@@ -463,7 +463,8 @@ func TestReadAheadWithoutSharedQueries(t *testing.T) {
 		if code != 0 || got != want {
 			t.Fatalf("exit %d; the board changed at %s", code, firstDifference(want, got))
 		}
-		if after > before+3*31+20 {
+		// One try with the trust queries, one with the comments and one of the six with the label histories.
+		if after > before+31+7+31 {
 			t.Errorf("HTTP %d: %d requests, %d by single reads: %v", status, after, before, s.asked)
 		}
 	}

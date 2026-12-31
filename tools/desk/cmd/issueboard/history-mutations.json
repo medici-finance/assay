@@ -83,7 +83,7 @@
       "name": "prefetch untrusted authors before blessing",
       "file": "cmd/issueboard/readahead.go",
       "old": "err != nil || !blessed {",
-      "new": "err != nil {"
+      "new": "err != nil || false && !blessed {"
     },
     {
       "name": "skip original REST label-history reads",
@@ -125,7 +125,7 @@
       "name": "take a label by its name of today",
       "file": "internal/deskkit/itembatch.go",
       "old": "err1 != nil || err2 != nil || !changed.Before(at)",
-      "new": "err1 != nil || err2 != nil"
+      "new": "err1 != nil || err2 != nil || false && !changed.Before(at)"
     },
     {
       "name": "cut a label history off after its first page",
