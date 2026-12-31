@@ -67,6 +67,7 @@ func runCommits(o readOpts, stdout, stderr io.Writer) int {
 			r.Err = err
 		}
 		if r.Err != nil {
+			runReasons.note(whyUnread(r.Err))
 			env.Partial = append(env.Partial, PartialCommit{repo, o.shas[i], r.Err.Error()})
 			continue
 		}

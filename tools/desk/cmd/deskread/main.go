@@ -240,17 +240,23 @@ identity: two transports, named in the envelope's "identity" object and on one s
 `
 
 func main() {
-	selected := perfrec.ResolveContext(perfrec.ContextInput{})
-	os.Exit(deskkit.PerfRunMeasured("deskread", nil, os.Args[1:], func(a []string, measurement *perfrec.Session) (int, perfrec.Context) {
+	os.Exit(deskkit.PerfRunMeasured("deskread", sortedKinds(), os.Args[1:], performanceCallback(os.Stdout, os.Stderr, startup), perfReasons...))
+}
+
+func performanceCallback(stdout, stderr io.Writer, pre func(io.Writer, bool) int) func([]string, *perfrec.Session) (int, perfrec.Context) {
+	return func(a []string, measurement *perfrec.Session) (int, perfrec.Context) {
+		selected := perfrec.ResolveContext(perfrec.ContextInput{})
 		sink := func(c perfrec.Context) {
 			selected = c
 			if measurement != nil {
 				measurement.SelectContext(c)
 			}
 		}
-		code := execute(a, os.Stdout, os.Stderr, startup, sink)
+		runReasons.reset()
+		code := execute(a, stdout, stderr, pre, sink)
+		runReasons.record(measurement, code)
 		return code, selected
-	}))
+	}
 }
 
 // startup is what every real run does first, after its command line parsed and its values
@@ -408,6 +414,7 @@ func execute(args []string, stdout, stderr io.Writer, pre func(io.Writer, bool) 
 // kindCommand turns the parsed values into readOpts, refusing a bad value in the hand-rolled
 // parser's own words, then runs the process startup and the read.
 func kindCommand(kind string, set *cli.Set, stdout, stderr io.Writer, pre func(io.Writer, bool) int) int {
+	deskkit.PerfCommand(sortedKinds(), kind)
 	v, err := set.Resolve(cli.Inputs{})
 	if err != nil {
 		fmt.Fprintf(stderr, "deskread: refused: %v\n", err)
@@ -423,6 +430,7 @@ func kindCommand(kind string, set *cli.Set, stdout, stderr io.Writer, pre func(i
 	}
 	if pre != nil {
 		if code := pre(stderr, o.ci); code != deskkit.ExitOK {
+			runReasons.note(whyStartup)
 			return code
 		}
 	}
@@ -857,6 +865,7 @@ func readSet(kind string, o readOpts) Envelope {
 			defer func() { <-sem }()
 			res, err := readRepo(kind, repo, o)
 			if err != nil {
+				runReasons.note(whyUnread(err))
 				slots[i].part = &PartialRepo{Repo: repo, Reason: err.Error(), Class: partialClass(err)}
 				return
 			}
@@ -1234,6 +1243,7 @@ func readItems(kind string, o readOpts) ItemEnvelope {
 	slots := make([]slot, len(o.items))
 	put := func(i int, res *ItemResult, err error) {
 		if err != nil {
+			runReasons.note(whyUnread(err))
 			slots[i].part = &PartialItem{Repo: o.items[i].Repo, Number: o.items[i].Number, Reason: reasonOf(err)}
 			return
 		}

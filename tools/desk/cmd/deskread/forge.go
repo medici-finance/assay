@@ -52,6 +52,7 @@ func init() {
 	deskkit.SetGitHubCustodyMinter(func(role string, repo deskkit.ForgeRepo) (token, baseURL string, err error) {
 		tok, _, merr := mintTokenFn(role, repo.Slug())
 		if merr != nil {
+			runReasons.noteMint(repo.Slug(), merr)
 			return "", "", merr
 		}
 		return tok, forgeAPIBase, nil
@@ -68,13 +69,13 @@ var forgeFor = func(repo string) (deskkit.Forge, deskkit.ForgeRepo, error) {
 	fr := deskkit.ForgeRepo{Owner: owner, Name: name}
 	role, _, err := sessionRoleFn("deskread")
 	if err != nil {
-		return nil, fr, deskkit.Unverifiable("cannot resolve the deskread App role to read "+repo+
-			" — the read path authenticates as a minted App token, never an ambient forge-CLI identity", err)
+		return nil, fr, because{deskkit.Unverifiable("cannot resolve the deskread App role to read "+repo+
+			" — the read path authenticates as a minted App token, never an ambient forge-CLI identity", err), whyNoRole}
 	}
 	recordCustodyRole(role)
 	f, ferr := deskkit.ForgeFor(fr, role)
 	if ferr != nil {
-		return nil, fr, ferr
+		return nil, fr, because{ferr, runReasons.whyUnresolved(fr)}
 	}
 	return f, fr, nil
 }
