@@ -88,8 +88,9 @@ type GitHubForge struct {
 	// ignoreEnv is for a service, which has nobody to read what GH_DEBUG asks for.
 	ignoreEnv bool
 
-	// together sends the independent requests of one read at the same time (readahead.go).
-	together bool
+	// together, when set, is the command whose limit lets the independent requests of one read be
+	// sent at the same time (readahead.go).
+	together *ReadAhead
 }
 
 var _ Forge = (*GitHubForge)(nil)

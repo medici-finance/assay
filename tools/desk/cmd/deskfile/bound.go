@@ -291,8 +291,8 @@ func verifyBinding(pr prRef, briefArg string) (boundBinding, error) {
 	reads := deskkit.NewReadAhead(fg)
 	defer reads.Stop()
 	fg = reads.Forge()
-	readChange := deskkit.Ahead(reads, 1, func() (*deskkit.PullRequest, error) { return fg.GetPullRequest(fr, pr.N) })
-	readFiles := deskkit.Ahead(reads, 1, func() ([]deskkit.ChangedFile, error) { return fg.ListChangedFiles(fr, pr.N) })
+	readChange := deskkit.Ahead(reads, func() (*deskkit.PullRequest, error) { return fg.GetPullRequest(fr, pr.N) })
+	readFiles := deskkit.Ahead(reads, func() ([]deskkit.ChangedFile, error) { return fg.ListChangedFiles(fr, pr.N) })
 	got, err := readChange()
 	if err != nil || got == nil {
 		return boundBinding{}, deskkit.Unverifiable("cannot read change request "+pr.String()+" — holding rather than bind to it", err)

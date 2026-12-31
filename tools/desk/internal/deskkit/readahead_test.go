@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -59,21 +61,22 @@ func TestReadAheadStaysWithinTheLimit(t *testing.T) {
 	}{{"", 8}, {"6", 3}, {"2", 1}, {"not a number", 1}} {
 		t.Setenv(EnvTokenConcurrencyTrip, c.trip)
 		r := NewReadAhead(OutboundChecked(&GitHubForge{Token: "fixture"}, "worker"))
-		var in, peak atomic.Int32
-		var order []int
-		var mu sync.Mutex
+		var in, peak, made atomic.Int32
 		var gets []func() (int, error)
+		request := func() {
+			n := in.Add(1)
+			for p := peak.Load(); n > p && !peak.CompareAndSwap(p, n); p = peak.Load() {
+			}
+			time.Sleep(time.Millisecond)
+			in.Add(-1)
+		}
 		for i := range 20 {
-			requests := 1 + i%3
-			gets = append(gets, Ahead(r, requests, func() (int, error) {
-				held := min(int32(requests), max(c.width, 1))
-				n := in.Add(held)
-				mu.Lock()
-				peak.Store(max(peak.Load(), n))
-				order = append(order, i)
-				mu.Unlock()
-				time.Sleep(time.Millisecond)
-				in.Add(-held)
+			gets = append(gets, Ahead(r, func() (int, error) {
+				made.Add(1)
+				if g, ok := backendOf(r.Forge()).(*GitHubForge); ok && i%3 == 0 {
+					g.startTogether(request, request, request) // one read that makes several requests
+				}
+				request()
 				return i, nil
 			}))
 		}
@@ -84,12 +87,94 @@ func TestReadAheadStaysWithinTheLimit(t *testing.T) {
 				}
 			}
 		}
-		if len(order) != 20 {
-			t.Errorf("trip %q: %d reads were made for 20 handed over", c.trip, len(order))
+		r.Stop()
+		if made.Load() != 20 {
+			t.Errorf("trip %q: %d reads were made for 20 handed over", c.trip, made.Load())
 		}
 		if peak.Load() > c.width || c.width > 1 && peak.Load() < 2 {
 			t.Errorf("trip %q: %d requests in flight, limit %d", c.trip, peak.Load(), c.width)
 		}
+	}
+}
+
+// TestHostShareOfReads: the width is the host's, not each command's. Commands that find it used up
+// still read, one request at a time, and one that has ended gives its share back. A lock belongs to
+// the open file, so commands in one process are as separate here as processes are.
+func TestHostShareOfReads(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv(EnvTokenConcurrencyTrip, "16")
+	const each = 6
+	peakOf := func(commands int) int32 {
+		var in, peak atomic.Int32
+		var all sync.WaitGroup
+		var started []*ReadAhead
+		for range commands {
+			started = append(started, NewReadAhead(&GitHubForge{Token: "fixture"}))
+		}
+		for _, r := range started {
+			all.Go(func() {
+				var gets []func() (int, error)
+				for i := range each {
+					gets = append(gets, Ahead(r, func() (int, error) {
+						n := in.Add(1)
+						for p := peak.Load(); n > p && !peak.CompareAndSwap(p, n); p = peak.Load() {
+						}
+						time.Sleep(10 * time.Millisecond)
+						in.Add(-1)
+						return i, nil
+					}))
+				}
+				for i, get := range gets {
+					if v, err := get(); v != i || err != nil {
+						t.Errorf("read %d answered %d, %v", i, v, err)
+					}
+				}
+			})
+		}
+		all.Wait()
+		for _, r := range started {
+			r.Wait()
+			r.Stop()
+		}
+		return peak.Load()
+	}
+	if p := peakOf(1); p != each {
+		t.Errorf("one command alone had %d requests in flight, want its %d together", p, each)
+	}
+	if p := peakOf(3); p > 8 || p < 4 {
+		t.Errorf("3 commands had %d requests in flight, want more than one each and at most 8", p)
+	}
+	if p := peakOf(20); p > 20 {
+		t.Errorf("20 commands had %d requests in flight, want one each", p)
+	}
+	if p := peakOf(1); p != each {
+		t.Errorf("after they ended one command had %d requests in flight, want %d: a share was not given back", p, each)
+	}
+}
+
+// Without a place for the host's locks the host's share is unknown, so reads are made in turn.
+func TestReadAheadInTurnWithoutLocks(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	state, err := StateDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(state, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(state, readSlotDir), nil, 0o600); err != nil { // not a directory
+		t.Fatal(err)
+	}
+	r := NewReadAhead(&GitHubForge{Token: "fixture"})
+	made := false
+	get := Ahead(r, func() (int, error) { made = true; return 1, nil })
+	r.Wait()
+	if made {
+		t.Error("a read was sent ahead though the host's share could not be established")
+	}
+	if v, err := get(); v != 1 || err != nil {
+		t.Errorf("the read answered %d, %v", v, err)
 	}
 }
 
@@ -98,21 +183,28 @@ func TestReadAheadStop(t *testing.T) {
 	t.Setenv(EnvTokenConcurrencyTrip, "4") // room for two
 	r := NewReadAhead(&GitHubForge{Token: "fixture"})
 	release := make(chan struct{})
-	held := Ahead(r, 2, func() (int, error) { <-release; return 1, nil })
+	wait := func() (int, error) { <-release; return 1, nil }
+	held, alsoHeld := Ahead(r, wait), Ahead(r, wait)
 	var made atomic.Int32
-	queued := Ahead(r, 1, func() (int, error) { made.Add(1); return 2, nil })
+	queued := Ahead(r, func() (int, error) { made.Add(1); return 2, nil })
 	r.Stop()
-	late := Ahead(r, 1, func() (int, error) { made.Add(1); return 3, nil })
+	late := Ahead(r, func() (int, error) { made.Add(1); return 3, nil })
 	close(release)
 	r.Wait()
 	if v, _ := held(); v != 1 || made.Load() != 0 {
 		t.Fatalf("held = %d, reads made after Stop = %d", v, made.Load())
 	}
+	_, _ = alsoHeld()
 	if v, _ := queued(); v != 2 {
 		t.Errorf("a stopped read asked for anyway answered %d", v)
 	}
 	if v, _ := late(); v != 3 {
 		t.Errorf("a read handed over after Stop answered %d", v)
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.slots != nil {
+		t.Error("the locks were kept after the last read finished")
 	}
 }
 
@@ -124,9 +216,9 @@ func TestReadAheadGitLabInTurn(t *testing.T) {
 		t.Error("the forge was replaced")
 	}
 	var order []string
-	a := Ahead(r, 1, func() (int, error) { order = append(order, "a"); return 0, nil })
-	b := Ahead(r, 1, func() (int, error) { order = append(order, "b"); return 0, errors.New("b") })
-	Ahead(r, 1, func() (int, error) { order = append(order, "never asked for"); return 0, nil })
+	a := Ahead(r, func() (int, error) { order = append(order, "a"); return 0, nil })
+	b := Ahead(r, func() (int, error) { order = append(order, "b"); return 0, errors.New("b") })
+	Ahead(r, func() (int, error) { order = append(order, "never asked for"); return 0, nil })
 	if _, err := b(); err == nil {
 		t.Error("b's error was lost")
 	}
@@ -164,7 +256,9 @@ func TestReadsTogetherSameAnswer(t *testing.T) {
 				f, peak, _ := overlapForge(t, answers)
 				var forge Forge = f
 				if together {
-					forge = NewReadAhead(f).Forge()
+					ahead := NewReadAhead(f)
+					defer ahead.Stop()
+					forge = ahead.Forge()
 				}
 				checks, cerr := forge.ChecksAtHead(repo, "abc")
 				if checks == nil {
@@ -184,9 +278,17 @@ func TestReadsTogetherSameAnswer(t *testing.T) {
 	}
 }
 
-// TestWorkerRecordReadsTogether: a worker's record is judged the same from three reads sent
-// together as from five in turn (the issue is read three times then), and each fact is read once.
-func TestWorkerRecordReadsTogether(t *testing.T) {
+// recordFixture is the answers a worker's attestation record is judged from.
+type recordFixture struct {
+	repo    ForgeRepo
+	binding WorkerBinding
+	issue   func(state string, b WorkerBinding) string // the record, its text rendered from b
+	history func(edited any) string
+	stamped func(by string) string
+}
+
+func newRecordFixture(t *testing.T) recordFixture {
+	t.Helper()
 	plantRoster(t, workerRoster)
 	repo := ForgeRepo{Owner: "example-org", Name: "one"}
 	hex := func(c string, n int) string { return strings.Repeat(c, n) }
@@ -204,7 +306,7 @@ func TestWorkerRecordReadsTogether(t *testing.T) {
 		}
 		return string(out)
 	}
-	issue := func(state string) string {
+	issue := func(state string, b WorkerBinding) string {
 		var ls []any
 		for _, l := range labels {
 			ls = append(ls, map[string]any{"name": l})
@@ -225,7 +327,62 @@ func TestWorkerRecordReadsTogether(t *testing.T) {
 		}
 		return enc(evs)
 	}
-	const desk = "example-desk[bot]"
+	return recordFixture{repo, b, issue, history, stamped}
+}
+
+const recordDesk = "example-desk[bot]"
+
+// TestWorkerRecordEditedMidRead: the edit history vouches for the text only when it was served
+// after it. The record is edited (to another well-formed binding) while the first answer is on its
+// way, so a history sent beside the text would say "never edited" for the edited text.
+func TestWorkerRecordEditedMidRead(t *testing.T) {
+	x := newRecordFixture(t)
+	other := x.binding
+	other.Branch, other.Base = "feat/other", strings.Repeat("d", 40)
+	for _, together := range []bool{false, true} {
+		var edited atomic.Bool
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case strings.HasSuffix(r.URL.Path, "/issues/41"):
+				time.Sleep(60 * time.Millisecond) // anything sent beside this is answered before the edit
+				edited.Store(true)
+				_, _ = w.Write([]byte(x.issue("closed", other)))
+			case strings.HasSuffix(r.URL.Path, "/graphql"):
+				var at any
+				if edited.Load() {
+					at = "2026-01-02T00:00:00Z"
+				}
+				_, _ = w.Write([]byte(x.history(at)))
+			default:
+				if !edited.Load() {
+					t.Error("the label history was asked for before the text was answered")
+				}
+				_, _ = w.Write([]byte(x.stamped(recordDesk)))
+			}
+		}))
+		defer srv.Close()
+		var forge Forge = &GitHubForge{Token: "fixture", BaseURL: srv.URL}
+		if together {
+			ahead := NewReadAhead(forge)
+			defer ahead.Stop()
+			forge = ahead.Forge()
+		}
+		r, err := ReadWorkerAttestation(forge, x.repo, 41)
+		if ExitCodeOf(err) != ExitRefused || !strings.Contains(err.Error(), "edited") {
+			t.Errorf("together=%v: a record edited during the read answered %v, branch %q; want the edit refused",
+				together, err, r.Binding.Branch)
+		}
+	}
+}
+
+// TestWorkerRecordReadsTogether: a worker's record is judged the same from three reads, the last two
+// sent together, as from five in turn (the issue is read three times then). Each fact is read once,
+// and a record refused on its text alone costs one read.
+func TestWorkerRecordReadsTogether(t *testing.T) {
+	x := newRecordFixture(t)
+	issue := func(state string) string { return x.issue(state, x.binding) }
+	repo, history, stamped := x.repo, x.history, x.stamped
+	const desk = recordDesk
 	for name, c := range map[string]struct {
 		answers map[string]string
 		valid   bool
@@ -244,15 +401,21 @@ func TestWorkerRecordReadsTogether(t *testing.T) {
 				f, peak, asked := overlapForge(t, c.answers)
 				var forge Forge = f
 				if together {
-					forge = NewReadAhead(f).Forge()
+					ahead := NewReadAhead(f)
+					defer ahead.Stop()
+					forge = ahead.Forge()
 				}
 				r, err := ReadWorkerAttestation(forge, repo, 41)
 				if (err == nil) != c.valid {
 					t.Errorf("together=%v: err = %v, want valid = %v", together, err, c.valid)
 				}
 				got[i] = fmt.Sprintf("%+v | %d | %v", r, ExitCodeOf(err), err)
-				if together && (len(asked()) != 3 || peak.Load() != 3) {
-					t.Errorf("sent %v, %d at once; want each of the three once, together", asked(), peak.Load())
+				want, atOnce := 3, int32(2)
+				if name == "issue unread" {
+					want, atOnce = 1, 1
+				}
+				if together && (len(asked()) != want || peak.Load() != atOnce) {
+					t.Errorf("sent %v, %d at once; want %d, %d at once", asked(), peak.Load(), want, atOnce)
 				}
 			}
 			if got[0] != got[1] {

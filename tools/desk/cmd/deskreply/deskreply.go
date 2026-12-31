@@ -252,7 +252,7 @@ func cmdReply(args []string) (err error) {
 	reads := deskkit.NewReadAhead(fg)
 	defer reads.Stop()
 	fg = reads.Forge()
-	readChange := deskkit.Ahead(reads, 1, func() (*deskkit.PullRequest, error) { return reads.Forge().GetPullRequest(fr, pr) })
+	readChange := deskkit.Ahead(reads, func() (*deskkit.PullRequest, error) { return reads.Forge().GetPullRequest(fr, pr) })
 	owner, name := splitOwnerRepo(repo)
 	fetcher := reads.Visibility(fr)
 	if gerr := publicRepoGateFn(fetcher, owner, name); gerr != nil {

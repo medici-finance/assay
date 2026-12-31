@@ -29,22 +29,35 @@ const (
 
 type answer func() (any, error)
 
-var asked = map[askedFor]answer{}
+var (
+	asked = map[askedFor]answer{}
+	// ahead makes the reads asked for, all of one repository (aheadOf). One set of reads is one
+	// share of the requests this host may have in flight, so a command has only one.
+	ahead   *deskkit.ReadAhead
+	aheadOf deskkit.ForgeRepo
+)
 
 // ask sends reads of one repository together. A repository whose forge cannot be resolved is left to
-// the helper that needs it, which reports that in its own words.
+// the helper that needs it, which reports that in its own words. So is a second repository: its reads
+// are made one at a time, as each is needed.
 func ask(repo string, reads ...askedFor) {
-	fg, fr, err := forgeForFn(repo)
-	if err != nil {
+	if ahead != nil && repo != aheadOf.Slug() {
 		return
 	}
-	ahead := deskkit.NewReadAhead(fg)
+	if ahead == nil {
+		fg, fr, err := forgeForFn(repo)
+		if err != nil {
+			return
+		}
+		ahead, aheadOf = deskkit.NewReadAhead(fg), fr
+	}
+	fg, fr := ahead.Forge(), aheadOf
 	for _, r := range reads {
 		r.repo = repo
 		if _, already := asked[r]; already {
 			continue
 		}
-		asked[r] = deskkit.Ahead(ahead, 1, func() (any, error) { return read(ahead.Forge(), fr, r) })
+		asked[r] = deskkit.Ahead(ahead, func() (any, error) { return read(fg, fr, r) })
 	}
 }
 
@@ -76,7 +89,14 @@ func taken[T any](fg deskkit.Forge, fr deskkit.ForgeRepo, r askedFor) (T, error)
 	return v.(T), nil
 }
 
-func forget() { clear(asked) }
+// forget drops what has been asked for and not taken.
+func forget() {
+	clear(asked)
+	if ahead != nil {
+		ahead.Stop()
+		ahead = nil
+	}
+}
 
 // defaultBranch is the repository whose default branch RequireDefaultBranchMerge asks for.
 type defaultBranch struct{ fg deskkit.Forge }

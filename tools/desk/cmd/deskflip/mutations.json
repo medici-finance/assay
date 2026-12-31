@@ -124,7 +124,7 @@
     {
       "name": "make the shared rollup reader re-read the forge on every call (the de-duplication undone)",
       "file": "cmd/deskflip/flip.go",
-      "old": "\treturn deskkit.Ahead(ahead.ReadAhead, 2, func() (*deskkit.ChecksAtHead, error) {\n\t\treturn fg.ChecksAtHead(fr, head)\n\t})",
+      "old": "\treturn deskkit.Ahead(ahead.ReadAhead, func() (*deskkit.ChecksAtHead, error) {\n\t\treturn fg.ChecksAtHead(fr, head)\n\t})",
       "new": "\treturn func() (*deskkit.ChecksAtHead, error) {\n\t\treturn fg.ChecksAtHead(fr, head)\n\t}"
     },
     {

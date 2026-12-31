@@ -206,7 +206,7 @@ func startDedupe(reads *deskkit.ReadAhead, fr deskkit.ForgeRepo, title string) f
 	}
 	var searches []func() ([]deskkit.IssueSearchResult, error)
 	for _, q := range dedupeQueries(qtokens) {
-		searches = append(searches, deskkit.Ahead(reads, 1, func() ([]deskkit.IssueSearchResult, error) {
+		searches = append(searches, deskkit.Ahead(reads, func() ([]deskkit.IssueSearchResult, error) {
 			return reads.Forge().SearchIssues(fr, deskkit.SearchIssuesInput{Query: q, OpenOnly: true})
 		}))
 	}

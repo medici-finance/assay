@@ -126,3 +126,24 @@ func TestAnswerTakenOnceAndDroppedByAWrite(t *testing.T) {
 	}
 	look("closed")
 }
+
+// TestOneShareOfReads: a command sends the reads of one repository together. Another repository's
+// are made as each is needed, so one command never holds two shares of what the host may send.
+func TestOneShareOfReads(t *testing.T) {
+	s := overlaptest.New(t, 0, map[string]overlaptest.Answer{
+		"GET /repos/" + testRepo + "/issues/55": overlaptest.Always(issueJSON(55, "open", nil, "")),
+	})
+	baseWorld(t)
+	forgeForFn = func(repo string) (deskkit.Forge, deskkit.ForgeRepo, error) {
+		owner, name, _ := strings.Cut(repo, "/")
+		return &deskkit.GitHubForge{Token: "test-token", BaseURL: s.URL}, deskkit.ForgeRepo{Owner: owner, Name: name}, nil
+	}
+	forget()
+	defer forget()
+	ask(testRepo, askedFor{op: opItem, n: 55})
+	ask("example-org/elsewhere", askedFor{op: opItem, n: 56})
+	ahead.Wait()
+	if len(asked) != 1 || len(s.Asked()) != 1 {
+		t.Errorf("sent %v, want the first repository's read alone", s.Asked())
+	}
+}

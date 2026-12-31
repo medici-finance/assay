@@ -41,7 +41,7 @@ func recordAhead(ahead reads, fg deskkit.Forge, fr deskkit.ForgeRepo, body strin
 	if err != nil || !found || ref.Repo != fr.Slug() {
 		return onceWorkerRecord(read) // the condition says so without reading the record
 	}
-	named := deskkit.Ahead(ahead.ReadAhead, 3, func() (deskkit.WorkerReceipt, error) { return read(fr, ref.Issue) })
+	named := deskkit.Ahead(ahead.ReadAhead, func() (deskkit.WorkerReceipt, error) { return read(fr, ref.Issue) })
 	return onceWorkerRecord(func(repo deskkit.ForgeRepo, n int) (deskkit.WorkerReceipt, error) {
 		if repo == fr && n == ref.Issue {
 			return named()
@@ -61,13 +61,13 @@ type restReads struct {
 
 func readRest(ahead reads, o flipOpts, fg deskkit.Forge, fr deskkit.ForgeRepo, pr prInfo, head string, alreadyReady bool) restReads {
 	r := restReads{
-		required: deskkit.Ahead(ahead.ReadAhead, 3, func() ([]string, error) { return readRequiredChecks(o, fg, fr, pr.BaseRef, head) }),
-		suites:   deskkit.Ahead(ahead.ReadAhead, 1, func() (*deskkit.CheckSuitesAtHead, error) { return fg.CheckSuitesAtHead(fr, head) }),
-		events:   deskkit.Ahead(ahead.ReadAhead, 1, func() ([]deskkit.LabelEvent, error) { return readLabelEvents(o, fg, fr) }),
-		files:    deskkit.Ahead(ahead.ReadAhead, 1, func() ([]fileInfo, error) { return readChangedFiles(o, fg, fr) }),
+		required: deskkit.Ahead(ahead.ReadAhead, func() ([]string, error) { return readRequiredChecks(o, fg, fr, pr.BaseRef, head) }),
+		suites:   deskkit.Ahead(ahead.ReadAhead, func() (*deskkit.CheckSuitesAtHead, error) { return fg.CheckSuitesAtHead(fr, head) }),
+		events:   deskkit.Ahead(ahead.ReadAhead, func() ([]deskkit.LabelEvent, error) { return readLabelEvents(o, fg, fr) }),
+		files:    deskkit.Ahead(ahead.ReadAhead, func() ([]fileInfo, error) { return readChangedFiles(o, fg, fr) }),
 	}
 	if !alreadyReady { // not-reverted guards a ready mutation; a change out of draft has none
-		r.comments = deskkit.Ahead(ahead.ReadAhead, 1, func() ([]deskkit.Comment, error) {
+		r.comments = deskkit.Ahead(ahead.ReadAhead, func() ([]deskkit.Comment, error) {
 			return fg.ListCommentsTyped(fr, o.pr, deskkit.TargetChange)
 		})
 	}

@@ -1271,7 +1271,7 @@ func cmdNew(args []string) (err error) {
 	var dedupe func() ([]candidate, error)
 	if !*forceNew {
 		if filingKey != "" {
-			filed = deskkit.Ahead(reads, 1, func() ([]deskkit.IssueSearchResult, error) {
+			filed = deskkit.Ahead(reads, func() ([]deskkit.IssueSearchResult, error) {
 				return fg.SearchIssues(fr, deskkit.SearchIssuesInput{FilingKey: filingKey})
 			})
 		}
@@ -1882,7 +1882,7 @@ func startLabels(reads *deskkit.ReadAhead, fr deskkit.ForgeRepo, wanted []string
 	if !slices.ContainsFunc(wanted, func(l string) bool { return l != "" }) {
 		return func() ([]string, error) { return reads.Forge().ListLabels(fr) }
 	}
-	return deskkit.Ahead(reads, 1, func() ([]string, error) { return reads.Forge().ListLabels(fr) })
+	return deskkit.Ahead(reads, func() ([]string, error) { return reads.Forge().ListLabels(fr) })
 }
 
 // labelExists reports whether label is defined on repo. An error return is the

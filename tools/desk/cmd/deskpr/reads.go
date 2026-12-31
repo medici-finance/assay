@@ -12,7 +12,7 @@ type changeReads struct{ *deskkit.ReadAhead }
 func startReads(fg deskkit.Forge) changeReads { return changeReads{deskkit.NewReadAhead(fg)} }
 
 func (r changeReads) openChange(fr deskkit.ForgeRepo, branch string) func() (*deskkit.PullRequest, error) {
-	return deskkit.Ahead(r.ReadAhead, 1, func() (*deskkit.PullRequest, error) {
+	return deskkit.Ahead(r.ReadAhead, func() (*deskkit.PullRequest, error) {
 		return r.Forge().OpenChangeForBranch(fr, branch)
 	})
 }
@@ -22,7 +22,7 @@ func (r changeReads) target(fr deskkit.ForgeRepo, branch string, number int) fun
 	if number <= 0 {
 		return r.openChange(fr, branch)
 	}
-	return deskkit.Ahead(r.ReadAhead, 1, func() (*deskkit.PullRequest, error) { return r.Forge().GetPullRequest(fr, number) })
+	return deskkit.Ahead(r.ReadAhead, func() (*deskkit.PullRequest, error) { return r.Forge().GetPullRequest(fr, number) })
 }
 
 // wholeChange returns pr with everything the single-change read carries that the verbs judge: its

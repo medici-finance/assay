@@ -390,6 +390,7 @@ func cmdCreate(args []string) (err error) {
 	if gerr := publicRepoGateFn(fetcher, owner, name); gerr != nil {
 		return gerr
 	}
+	reads.Stop() // nothing more to read ahead, and the push can take a while
 
 	// Plain push, in-process (push.go): the refspec is built here with no "+" and no Force,
 	// so a push that would need force is refused by the protocol; no caller flag reaches it.
@@ -814,6 +815,7 @@ func cmdUpdate(args []string) (err error) {
 	if gerr := publicRepoGateFn(fetcher, owner, name); gerr != nil {
 		return gerr
 	}
+	reads.Stop() // nothing more to read ahead, and the push can take a while
 
 	spec := pushSpec{
 		dir: facts.dir, repo: facts.repo, originURL: facts.originURL,

@@ -312,12 +312,12 @@ func flip(o flipOpts) error {
 	// reviewer-approved's check-only-CR exemption and checks-green. Neither owns the read, so
 	// neither can buy a second round trip for the same fact, and each wraps the same raw outcome
 	// in its OWN condition's message (see checksAtHeadOnce).
-	firstReviews := deskkit.Ahead(ahead.ReadAhead, 1, func() ([]reviewInfo, error) { return readReviews(o, fg, fr) })
+	firstReviews := deskkit.Ahead(ahead.ReadAhead, func() ([]reviewInfo, error) { return readReviews(o, fg, fr) })
 	rollupAtHead := checksAtHeadOnce(ahead, fg, fr, head)
 	// The head commit's committer date, read once: a forge can re-anchor an older review onto a
 	// newer head (#3093), so an APPROVED or security pass "at head" grants only when it was
 	// submitted at or after the head commit existed. See withoutStaleGrants.
-	headAt := deskkit.Ahead(ahead.ReadAhead, 1, headCommittedAtReader(fg, fr, head))
+	headAt := deskkit.Ahead(ahead.ReadAhead, headCommittedAtReader(fg, fr, head))
 	readRecord := recordAhead(ahead, fg, fr, pr.Body)
 
 	// --- reviewer-approved -------------------------------------------------------
@@ -531,8 +531,8 @@ func flip(o flipOpts) error {
 	// is decided on is newer than them. The change and its reviews are read together, which leaves
 	// one round trip between the last look and the mutation instead of two.
 	ahead.Wait()
-	readAgain := deskkit.Ahead(ahead.ReadAhead, 1, func() (headRead, error) { return readHead(o, fg, fr) })
-	reviewsAgain := deskkit.Ahead(ahead.ReadAhead, 1, func() ([]reviewInfo, error) { return readReviews(o, fg, fr) })
+	readAgain := deskkit.Ahead(ahead.ReadAhead, func() (headRead, error) { return readHead(o, fg, fr) })
+	reviewsAgain := deskkit.Ahead(ahead.ReadAhead, func() ([]reviewInfo, error) { return readReviews(o, fg, fr) })
 	last, err := readAgain()
 	if err != nil {
 		return err
@@ -1688,7 +1688,7 @@ func readPR(o flipOpts, fg deskkit.Forge, fr deskkit.ForgeRepo) (prInfo, error) 
 // The error is cached with the value, deliberately: a read that failed once is
 // could-not-check for this flip, not something to retry into.
 func checksAtHeadOnce(ahead reads, fg deskkit.Forge, fr deskkit.ForgeRepo, head string) func() (*deskkit.ChecksAtHead, error) {
-	return deskkit.Ahead(ahead.ReadAhead, 2, func() (*deskkit.ChecksAtHead, error) {
+	return deskkit.Ahead(ahead.ReadAhead, func() (*deskkit.ChecksAtHead, error) {
 		return fg.ChecksAtHead(fr, head)
 	})
 }
