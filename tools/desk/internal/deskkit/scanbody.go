@@ -24,7 +24,6 @@ package deskkit
 import (
 	"fmt"
 	"path"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -51,10 +50,10 @@ type ScanCounts struct {
 }
 
 // diffFileRe captures the a/ and b/ paths of a `diff --git` header.
-var diffFileRe = regexp.MustCompile(`^diff --git a/(\S+) b/(\S+)$`)
+var diffFileRe = lazyRegexp(`^diff --git a/(\S+) b/(\S+)$`)
 
 // statusDoneRe matches an ADDED frontmatter line flipping a placeholder to done.
-var statusDoneRe = regexp.MustCompile(`^\+\s*status:\s*done\s*$`)
+var statusDoneRe = lazyRegexp(`^\+\s*status:\s*done\s*$`)
 
 // ParseScanDiff classifies a unified diff (`git diff -U0 -M <merge-base> HEAD -- <dir>`)
 // into created and retired placeholders.
@@ -195,11 +194,11 @@ func scanSection(b *strings.Builder, heading string, entries []ScanEntry) {
 
 // statedCountsRe reads "<N> created, <M> retired" out of an existing title or body,
 // tolerating the `**bold**` and bullet spellings the derived body uses.
-var statedCountsRe = regexp.MustCompile(`(?i)(\d+)\s*\**\s*created\D{0,40}?(\d+)\s*\**\s*retired`)
+var statedCountsRe = lazyRegexp(`(?i)(\d+)\s*\**\s*created\D{0,40}?(\d+)\s*\**\s*retired`)
 
 // bulletCountsRe reads the derived body's own bullet form, where the number FOLLOWS the
 // word ("**created:** 48").
-var bulletCountsRe = regexp.MustCompile(`(?i)created\**\s*:?\**\s*(\d+)[\s\S]{0,120}?retired\**\s*:?\**\s*(\d+)`)
+var bulletCountsRe = lazyRegexp(`(?i)created\**\s*:?\**\s*(\d+)[\s\S]{0,120}?retired\**\s*:?\**\s*(\d+)`)
 
 // StatedScanCounts extracts the counts a title/body ASSERTS. ok is false when the text
 // states no counts at all — which is not a mismatch, it is simply nothing to diff.

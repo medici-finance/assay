@@ -88,14 +88,14 @@ func RenderCellctlPeerShim(cell, home, bin string) string {
 const CellctlShimMarker = "# cellctl shim ("
 
 // shimPlaceholder matches one field slot of CellctlShimTemplate.
-var shimPlaceholder = regexp.MustCompile(`__(?:CELL_HOME|CELL|GH_WRAP|BIN)__`)
+var shimPlaceholder = lazyRegexp(`__(?:CELL_HOME|CELL|GH_WRAP|BIN)__`)
 
 // shimForm is one admitted shim template: its shape with every field slot captured, the slot
 // each capture group fills, and its renderer. Extraction only proposes field values;
 // ShimExecTarget admits a shim on byte equality with the re-rendered template, never on the
 // match alone.
 type shimForm struct {
-	shape  *regexp.Regexp
+	shape  matcher
 	slots  []string
 	render func(f map[string]string) string
 }
@@ -109,7 +109,7 @@ func newShimForm(tmpl string, render func(f map[string]string) string) shimForm 
 		slots = append(slots, tmpl[m[0]:m[1]])
 		last = m[1]
 	}
-	return shimForm{regexp.MustCompile(`\A` + pat.String() + regexp.QuoteMeta(tmpl[last:]) + `\z`), slots, render}
+	return shimForm{lazyRegexp(`\A` + pat.String() + regexp.QuoteMeta(tmpl[last:]) + `\z`), slots, render}
 }
 
 // shimForms are the two generated shims: the house template and the peer template.

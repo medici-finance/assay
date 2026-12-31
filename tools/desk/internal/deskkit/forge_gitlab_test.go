@@ -65,6 +65,7 @@ type glServer struct {
 	// tell an issue-thread read from a merge-request one.
 	issueNotes []map[string]any
 	diffs      []map[string]any
+	rawDiff    string
 	commit     map[string]any
 	commits    []map[string]any
 	// commitMRs is the merge requests a commit is associated with (ListCommitChanges).
@@ -225,6 +226,7 @@ var (
 	lMRApprove    = regexp.MustCompile(`/merge_requests/[0-9]+/approve$`)
 	lMRUnapprove  = regexp.MustCompile(`/merge_requests/[0-9]+/unapprove$`)
 	lMRNotes      = regexp.MustCompile(`/merge_requests/[0-9]+/notes$`)
+	lMRRawDiffs   = regexp.MustCompile(`/merge_requests/[0-9]+/raw_diffs$`)
 	lMRDiffs      = regexp.MustCompile(`/merge_requests/[0-9]+/diffs$`)
 	lIssue        = regexp.MustCompile(`^/api/v4/projects/[^/]+/issues/[0-9]+$`)
 	lIssueRoot    = regexp.MustCompile(`^/api/v4/projects/[^/]+/issues$`)
@@ -451,6 +453,9 @@ func (s *glServer) handler(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodPost && lMRNotes.MatchString(path):
 		w.WriteHeader(http.StatusCreated)
 		enc(map[string]any{"id": 900})
+	case lMRRawDiffs.MatchString(path):
+		w.Header().Set("Content-Type", "text/plain")
+		_, _ = fmt.Fprint(w, s.rawDiff)
 	case r.Method == http.MethodGet && lMRDiffs.MatchString(path):
 		enc(s.diffs)
 	case r.Method == http.MethodGet && lMR.MatchString(path):
@@ -2386,11 +2391,13 @@ func glCases() []glCase {
 			run:   func(f *GitLabForge) (any, error) { return f.ListWorkflowFiles(glRepo, "abc123") },
 		},
 		{
-			// forge-neutral/12. The raw unified-diff document is could-not-check on GitLab:
-			// GitLab serves a structured per-file list (ListChangedFiles), not a raw-text doc.
-			name: "change_diff_gap", method: "ChangeDiff",
-			setup: func(s *glServer) {},
-			run:   func(f *GitLabForge) (any, error) { return f.ChangeDiff(glRepo, 7) },
+			name: "change_diff", method: "ChangeDiff",
+			setup: func(s *glServer) {
+				s.rawDiff = "diff --git a/a.go b/a.go\n--- a/a.go\n+++ b/a.go\n@@ -1 +1 @@\n-a\n+b\n"
+				s.mr = glMR(map[string]any{"changes_count": "1"})
+				s.diffs = []map[string]any{{"old_path": "a.go", "new_path": "a.go", "diff": "@@ -1 +1 @@\n-a\n+b\n"}}
+			},
+			run: func(f *GitLabForge) (any, error) { return f.ChangeDiff(glRepo, 7) },
 		},
 		{
 			// The forge-gitlab guard-read-custody brief's op 40: every hardening-read kind is a NAMED could-not-check

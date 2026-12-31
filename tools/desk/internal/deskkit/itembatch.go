@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -282,7 +281,7 @@ func itemBatchQuery(kind ItemKind) string {
 const ForgeLimitSpentText = "the forge's rate limit is used up"
 
 // rateLimitText is the forge's word for a used-up limit, in whichever answer it stands.
-var rateLimitText = regexp.MustCompile(`(?i)rate.?limit|too many requests|abuse detection`)
+var rateLimitText = lazyRegexp(`(?i)rate.?limit|too many requests|abuse detection`)
 
 // ForgeLimitSpent reports whether err says that the forge's rate limit is used up. It is wider than
 // IsForgeRateLimited, which decides whether a poller goes on: it reads the forge's message too.
@@ -302,7 +301,7 @@ func (e answerError) limit() bool {
 
 // allowanceText is the forge's word for an hourly allowance that is used up. Queries and other reads
 // have one each. Every other limit is the word to wait with all of them.
-var allowanceText = regexp.MustCompile(`(?i)API rate limit.*exceeded`)
+var allowanceText = lazyRegexp(`(?i)API rate limit.*exceeded`)
 
 // forgeLimit reports whether err holds a refusal by one of the forge's limits, and whether it is the
 // word to wait. It takes the words from the forge's own answer alone. ForgeLimitSpent looks at the whole

@@ -198,6 +198,13 @@ func CompleteChangedFilesOf(fg Forge, fr ForgeRepo, number int) (*PullRequest, [
 	return completeChangedFilesObservation(pr, files, fr, number)
 }
 
+// ReconciledChangedFiles is CompleteChangedFiles for a caller that already holds pr, change
+// number as the forge serves it, and the files that listing its diff returned.
+func ReconciledChangedFiles(pr *PullRequest, files []ChangedFile, fr ForgeRepo, number int) ([]ChangedFile, error) {
+	_, files, err := completeChangedFilesObservation(pr, files, fr, number)
+	return files, err
+}
+
 // Both ordinary native walks and planning batches use this count proof.
 func completeChangedFilesObservation(pr *PullRequest, files []ChangedFile, fr ForgeRepo, number int) (*PullRequest, []ChangedFile, error) {
 	if pr == nil {

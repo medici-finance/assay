@@ -74,6 +74,7 @@ func main() {
 		// included (policy_enforce.go, armHookDeadline).
 		armHookDeadline(commandArgs(os.Args[1:]))
 		dropInheritedCellMarker()
+		dropInheritedGitLabToken()
 		deskkit.SetToolClass(deskkit.ClassForTool(false))
 		// The roster echo runs from the command tree's pre-run hook (cobra.go), once
 		// per run, so that --help and --version stay pure introspection.

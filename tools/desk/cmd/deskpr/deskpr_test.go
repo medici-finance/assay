@@ -671,7 +671,7 @@ func TestCreateMergeHoldOpenFailureIsLoud(t *testing.T) {
 func noPollSleep(t *testing.T) {
 	t.Helper()
 	old := pollSleep
-	pollSleep = func() {}
+	pollSleep = func(time.Duration) {}
 	t.Cleanup(func() { pollSleep = old })
 }
 
