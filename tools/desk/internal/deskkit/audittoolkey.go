@@ -118,6 +118,7 @@ var canonicalToolKeys = map[string]struct{}{
 	"deskversion":       {},
 	"deskwt":            {},
 	"fanoutloop":        {},
+	"forgeserve":        {},
 	"issueboard":        {},
 	"muhar":             {},
 	"opmetrics":         {},

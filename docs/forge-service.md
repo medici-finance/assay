@@ -60,3 +60,61 @@ clients, original cached age/provenance, cold source failure, unavailable servic
 permission stripping and recovery. These are wire/client proofs. Actual shared
 gate ownership, SQL persistence, provider pacing and authenticated serving remain
 with their existing owners.
+
+## The live copy server and its first reader (off by default, unqualified)
+
+`tools/desk/cmd/forgeserve` runs the page handler above for one GitHub repository's
+issues on one owner-only local socket. `deskmonitor inbound --live-copy PATH` is its
+first reader. Neither changes anything until an operator writes both files below, and
+nothing in this repository writes them or starts the server.
+
+This is composition and test evidence. It is not permission to serve: the caller
+authority's operational profile, the retention ruling for private rows after access is
+lost, and acceptance of read-only serving are open human decisions (forge-neutral/57,
+/37 and /56).
+
+What the server needs, each supplied by its existing owner:
+
+- a running `forge-local-authority-v1` producer. The server reads its public bootstrap
+  record and asks it for current state on every read. It holds no signing key;
+- a database an operator has migrated, granted and provisioned (forge-neutral/55), over
+  TLS, with the restricted runtime login. The role check needs PostgreSQL 17 or later;
+- an owner-only file with a read-only installation token. The file is read again for
+  each request, so a renewed token takes effect at once and removing the file blocks
+  stored rows as well as new reads;
+- a `forge-serve-config-v1` file. Every field is required and unknown fields refuse.
+  `tools/desk/internal/forgeservice/serve/config.go` is the field list.
+
+The reader's `forge-live-copy-v1` file:
+
+```json
+{"schema": "forge-live-copy-v1", "repositories": [{
+  "repository": "example-org/tracker",
+  "socket": "/run/example/forge.sock",
+  "grantSocket": "/authority-grant/grant.sock",
+  "maxAgeMs": 60000,
+  "timeoutMs": 45000}]}
+```
+
+Rules a reader can rely on:
+
+- A repository in the file is read only from the server. An outage, a partial walk, an
+  answer older than `maxAgeMs` or a withdrawn grant is a failed read, never a direct read
+  and never an empty list. A repository not in the file is read directly, as before.
+- The age of the copy is printed on stderr. stdout is unchanged.
+- A refresh is an updated-since walk. It sends no ETag: GitHub honours one only for the
+  exact token that fetched it, so a validator would stop working at each token renewal.
+
+Known limits:
+
+- GitHub only. GitLab stamps carry fractions of a second that the copy does not keep in
+  GitLab's own spelling.
+- The first walk reads every issue, open and closed, with its body, and stops at 100 pages
+  or 8 MiB. A repository past either limit is never complete, so its readers always get a
+  failed read. A listing without bodies would lift the second limit.
+- An issue deleted or moved to another repository stays listed until the next full walk
+  (`FullInventoryInterval` in the caller policy); an updated-since walk cannot see it go.
+- `maxAgeMs` counts from the read of the forge, so it must also cover the time to store the
+  rows and page them out.
+- The profile's `reservations` value is a lifetime count of forge requests, not a rate. When
+  it is used up every refresh is held until an operator acts.
