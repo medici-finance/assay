@@ -177,6 +177,8 @@ type forgeFake struct {
 	validators    int      // requests that carried If-None-Match or If-Modified-Since
 	// moveList, when set, runs before each page of the live copy's issue list and may change it.
 	moveList func(*fixtureRead)
+	// header, when set, edits the headers of every answer.
+	header func(http.Header)
 }
 
 func newForgeFake(t *testing.T) *forgeFake {
@@ -228,6 +230,9 @@ func (f *forgeFake) serve(w http.ResponseWriter, r *http.Request) {
 		f.validators++
 	}
 	w.Header().Set("Content-Type", "application/json")
+	if f.header != nil {
+		f.header(w.Header())
+	}
 
 	var repo string
 	isIssues := false

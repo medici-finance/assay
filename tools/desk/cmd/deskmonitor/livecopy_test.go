@@ -139,7 +139,7 @@ func TestLiveCopyEqualsDirectRead(t *testing.T) {
 }
 
 // TestLiveCopyOneWalk — 50 readers at once on a cold copy, then more commands on the warm one,
-// cost the forge exactly one walk. Direct, the same work costs one walk each.
+// cost the forge exactly one walk and its check for changes. Direct, the same work costs one walk each.
 func TestLiveCopyOneWalk(t *testing.T) {
 	r := newLiveRig(t, fixtureRead{Issues: seq(1, 250)}, time.Hour, nil)
 	walk := r.poll(t, r.direct, repoT).calls
@@ -164,8 +164,8 @@ func TestLiveCopyOneWalk(t *testing.T) {
 			t.Fatalf("reader %d: %v, %d lines", i, failures[i], strings.Count(answers[i], "\n")+1)
 		}
 	}
-	if calls := r.fake.takeCalls(); calls != walk {
-		t.Fatalf("50 identical reads made %d forge requests, want one walk of %d", calls, walk)
+	if calls := r.fake.takeCalls(); calls != walk+1 {
+		t.Fatalf("50 identical reads made %d forge requests, want one walk of %d and one check", calls, walk)
 	}
 	for range 10 {
 		if got := r.pollLive(t, repoT); got.code != 0 || got.calls != 0 {
@@ -193,8 +193,8 @@ func TestLiveCopyTokenRenewal(t *testing.T) {
 		}
 		return got.calls
 	}
-	if got := r.pollLive(t, repoT); got.code != 0 || got.calls != 3 {
-		t.Fatalf("cold walk: exit %d, %d requests, want 3", got.code, got.calls)
+	if got := r.pollLive(t, repoT); got.code != 0 || got.calls != 4 {
+		t.Fatalf("cold walk: exit %d, %d requests, want 4", got.code, got.calls)
 	}
 	same := refreshes(servetest.Token)
 	r.stack.RenewToken(t, "renewed-read-token")
@@ -245,7 +245,7 @@ func TestLiveCopyListMovesDuringWalk(t *testing.T) {
 		}
 	}
 	got := r.pollLive(t, repoT)
-	if got.code != 0 || got.out != "MONITOR-ARMED: 251\n" || got.calls != 5 {
+	if got.code != 0 || got.out != "MONITOR-ARMED: 251\n" || got.calls != 6 {
 		t.Fatalf("one new issue mid-walk: exit %d, %d requests:\n%s", got.code, got.calls, got.out)
 	}
 
@@ -260,7 +260,7 @@ func TestLiveCopyListMovesDuringWalk(t *testing.T) {
 
 // TestLiveCopyAssaySize — a repository of the size this was built for: 10,250 issues, 1,600 of them
 // open, and 150 open pull requests. The REST walk of every state cannot finish it. This one costs a
-// request per hundred open issues, equals the direct read, and then costs one request a refresh.
+// request per hundred open issues and one more, equals the direct read, and then costs one request a refresh.
 func TestLiveCopyAssaySize(t *testing.T) {
 	const open, all = 1600, 10_250
 	rows := seq(1, all)
@@ -271,7 +271,7 @@ func TestLiveCopyAssaySize(t *testing.T) {
 	r := newLiveRig(t, fixtureRead{Issues: rows, PRRows: 150}, 15*time.Second, nil)
 	direct := r.poll(t, r.direct, repoT)
 	cold := r.pollLive(t, repoT)
-	if direct.out != fmt.Sprintf("MONITOR-ARMED: %d\n", open) || cold.out != direct.out || cold.code != 0 || direct.calls != 18 || cold.calls != 16 {
+	if direct.out != fmt.Sprintf("MONITOR-ARMED: %d\n", open) || cold.out != direct.out || cold.code != 0 || direct.calls != 18 || cold.calls != 17 {
 		t.Fatalf("direct %d requests, %q; live %d requests, exit %d, %q", direct.calls, direct.out, cold.calls, cold.code, cold.out)
 	}
 	if a, b := snapshotState(t, r.direct), snapshotState(t, r.live); fmt.Sprint(a) != fmt.Sprint(b) {
@@ -310,20 +310,21 @@ func TestLiveCopyDropsDeletedIssue(t *testing.T) {
 // TestLiveCopyLifetimeAllowance — the source's lifetime request count is a fixed rule. The server
 // keeps to it and the reader is told what is left, and at zero that an operator must act.
 func TestLiveCopyLifetimeAllowance(t *testing.T) {
-	r := newLiveRigWith(t, fixtureRead{Issues: seq(1, 250)}, servetest.Options{MaxAge: maxAge, Requests: 4, Limits: func(l *refresh.Limits) {
+	r := newLiveRigWith(t, fixtureRead{Issues: seq(1, 250)}, servetest.Options{MaxAge: maxAge, Requests: 5, Limits: func(l *refresh.Limits) {
 		l.Cooldown, l.FailureTTL = 50*time.Millisecond, 50*time.Millisecond
 	}})
-	if got := r.pollLive(t, repoT); got.code != 0 || got.calls != 3 {
+	const spent = "an operator must act: it has used its lifetime allowance of forge requests (0 of 5 lifetime forge requests left)"
+	if got := r.pollLive(t, repoT); got.code != 0 || got.calls != 4 {
 		t.Fatalf("cold: exit %d, %d requests:\n%s", got.code, got.calls, got.out)
 	}
 	time.Sleep(maxAge)
 	r.set(fixtureRead{Status: 502, Message: "bad gateway"})
-	if got := r.pollLive(t, repoT); got.calls != 1 || got.code != 2 || !strings.Contains(got.out, "(0 of 4 left) and an operator must act") {
+	if got := r.pollLive(t, repoT); got.calls != 1 || got.code != 2 || !strings.Contains(got.out, spent) {
 		t.Fatalf("last request: exit %d, %d requests:\n%s", got.code, got.calls, got.out)
 	}
 	r.set(fixtureRead{Issues: seq(1, 250)})
 	time.Sleep(100 * time.Millisecond)
-	if got := r.pollLive(t, repoT); got.calls != 0 || got.code != 2 || !strings.Contains(got.out, "(0 of 4 left) and an operator must act") {
+	if got := r.pollLive(t, repoT); got.calls != 0 || got.code != 2 || !strings.Contains(got.out, spent) {
 		t.Fatalf("past the allowance: exit %d, %d requests:\n%s", got.code, got.calls, got.out)
 	}
 }

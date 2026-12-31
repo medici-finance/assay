@@ -21,6 +21,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -57,6 +58,8 @@ type Options struct {
 	Limits func(*refresh.Limits)
 	// Requests is the source's lifetime request count; zero means plenty.
 	Requests int64
+	// PerWindow is the source's request budget for one FillWindow; zero means plenty.
+	PerWindow int64
 	// Stopped leaves the server for the test to start.
 	Stopped bool
 }
@@ -67,10 +70,12 @@ type Stack struct {
 	ServerConfig serve.Config
 	Policy       auth.GrantScope
 	GrantSocket  string
+	Started      string // what the server printed before it began to serve
 
 	client     *http.Client
 	open       func(context.Context, store.Config, store.RefreshRoleProfile) (*store.DB, error)
 	controller *auth.Controller
+	database   *link
 	cancel     context.CancelFunc
 	done       chan error
 }
@@ -116,6 +121,10 @@ func Start(t *testing.T, o Options) *Stack {
 	if o.Requests > 0 {
 		s.ServerConfig.Limits.Reservations = o.Requests
 	}
+	if n := o.PerWindow; n > 0 {
+		l := &s.ServerConfig.Limits
+		l.CallerPerWindow, l.AdmissionPerWindow, l.SourcePerWindow = n, n, n
+	}
 	if err := os.Mkdir(filepath.Join(dir, "serve"), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -156,6 +165,7 @@ func (s *Stack) StartServer(t *testing.T) {
 			t.Fatalf("server did not start: %v\n%s", <-s.done, seen)
 		}
 	}
+	s.Started = seen
 	go func() { _, _ = io.Copy(io.Discard, status) }()
 }
 
@@ -341,7 +351,8 @@ func (s *Stack) provision(t *testing.T, dir string) {
 	if ca == "" {
 		ca = certificate(t, dir)
 	}
-	s.ServerConfig.Database = serve.DatabaseConfig{Host: c.Host, Port: c.Port, Name: c.Database, RuntimeRole: roles.Runtime.User, OperatorRole: roles.Operator.User,
+	s.database = newLink(t, net.JoinHostPort(c.Host, strconv.Itoa(int(c.Port))))
+	s.ServerConfig.Database = serve.DatabaseConfig{Host: "127.0.0.1", Port: s.database.port(), Name: c.Database, RuntimeRole: roles.Runtime.User, OperatorRole: roles.Operator.User,
 		PasswordFile: secret(t, dir, "password", roles.Runtime.Password), CAFile: ca, TimeoutMS: 20_000}
 }
 
