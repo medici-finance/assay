@@ -121,7 +121,9 @@ func diffSide(half, prefix string) string {
 // whole: its hunks are exactly those of the list, or they turn the old content into one with the id that
 // the diff names. The second counts where the list has no text, or pairs the files in another way than
 // the diff: GitLab's list finds renames that Git shows as a deleted and a new file.
-func missingFromDiff(raw string, files []ChangedFile, content func(id string) ([]byte, error)) (string, error) {
+//
+// content gives an old content by its id. moved says whether a file is the same under both names.
+func missingFromDiff(raw string, files []ChangedFile, content func(id string) ([]byte, error), moved func(from, to string) (bool, error)) (string, error) {
 	sections, whole := diffSections(raw)
 	if !whole {
 		return "the text stops in the middle of a change", nil
@@ -131,8 +133,9 @@ func missingFromDiff(raw string, files []ChangedFile, content func(id string) ([
 		before[s.from] = before[s.from] || !s.added
 		after[s.to] = after[s.to] || !s.deleted
 	}
-	listed, edited := map[[3]string]bool{}, map[[2]string]bool{}
-	sameText := map[string]bool{}
+	listed := map[[3]string]bool{}
+	edited, same := map[[2]string]bool{}, map[[2]string]bool{} // what the list says of a pair of names, if it does
+	path := map[string]string{}
 	for _, f := range files {
 		from, to := f.Filename, f.Filename
 		if f.PreviousFilename != "" {
@@ -146,21 +149,35 @@ func missingFromDiff(raw string, files []ChangedFile, content func(id string) ([
 		if !gone && !after[gitSpelled(to)] {
 			return fmt.Sprintf("%q is not in it", to), nil
 		}
+		pair := [2]string{gitSpelled(from), gitSpelled(to)}
+		path[pair[0]], path[pair[1]] = from, to
 		if strings.HasPrefix(f.Patch, "@@") {
-			listed[[3]string{gitSpelled(from), gitSpelled(to), f.Patch}] = true
-			edited[[2]string{gitSpelled(from), gitSpelled(to)}] = true
-		} else {
-			sameText[gitSpelled(to)] = !f.PatchAbsent
+			listed[[3]string{pair[0], pair[1], f.Patch}] = true
+			edited[pair] = true
 		}
+		same[pair] = f.Patch == "" && !f.PatchAbsent
 	}
-	for _, s := range sections {
+	for i, s := range sections {
+		pair := [2]string{s.from, s.to}
 		// After the lines of a new mode the text can stop short of the edits, so the list must have none.
-		if listed[[3]string{s.from, s.to, s.patch}] || s.new == "" && s.mode && sameText[s.to] {
+		if listed[[3]string{s.from, s.to, s.patch}] || s.new == "" && s.mode && same[pair] {
 			continue
 		}
-		if ok, err := s.whole(content); err != nil {
+		ok, err := s.whole(content)
+		if err != nil {
 			return "", fmt.Errorf("the old content of %q: %w", s.from, err)
-		} else if !ok || s.new == "" && edited[[2]string{s.from, s.to}] { // the same lines in another order are 100% alike too
+		}
+		// The same lines in another order are 100% alike too. So after the names of a moved file the text can
+		// stop short of its edits: only the last file can lack them, and only if the list does not rule it out.
+		if ok && s.new == "" {
+			ok = !edited[pair]
+			if ok && !same[pair] && i == len(sections)-1 {
+				if ok, err = moved(path[s.from], path[s.to]); err != nil {
+					return "", fmt.Errorf("whether %q only moved: %w", s.to, err)
+				}
+			}
+		}
+		if !ok {
 			return fmt.Sprintf("changes of %q are not in it", s.to), nil
 		}
 	}
@@ -229,6 +246,9 @@ func patched(old []byte, patch string, add byte) (text []byte, ok bool) {
 			at = start
 		case '\\':
 			if wrote {
+				if len(text) == 0 { // a second such line, which Git does not write
+					return nil, false
+				}
 				text = text[:len(text)-1]
 			}
 		default:

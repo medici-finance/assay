@@ -3083,6 +3083,7 @@ func (g *GitLabForge) hardeningWalk(repo ForgeRepo, kind HardeningReadKind, path
 //
 // Each edited file that the list gives without its text costs one more request, for its old content. They
 // go one after the other and are not repeated: one that fails, or a rate limit, refuses the whole diff.
+// A moved file at the end that the list gives without its text costs three: the change, and the two folders.
 func (g *GitLabForge) ChangeDiff(repo ForgeRepo, number int) (string, error) {
 	cl, err := g.client()
 	if err != nil {
@@ -3107,6 +3108,23 @@ func (g *GitLabForge) ChangeDiff(repo ForgeRepo, number int) (string, error) {
 			return nil, g.mapErr(http.MethodGet, fmt.Sprintf("/projects/%s/repository/blobs/%s/raw", g.projectPath(repo), id), err)
 		}
 		return old, nil
+	}, func(from, to string) (bool, error) {
+		refs, err := g.mergeRequestDiffRefs(repo, number)
+		if err != nil {
+			return false, err
+		}
+		if refs.BaseSha == "" || refs.HeadSha == "" { // an empty name is the default branch
+			return false, Unverifiable("could-not-check: GitLab does not say between which commits the change is", nil)
+		}
+		before, err := g.glTreeEntry(cl, repo, refs.BaseSha, from)
+		if err != nil {
+			return false, err
+		}
+		after, err := g.glTreeEntry(cl, repo, refs.HeadSha, to)
+		if err != nil {
+			return false, err
+		}
+		return before.ID == after.ID, nil
 	})
 	if err != nil {
 		return "", err
@@ -4625,6 +4643,33 @@ const (
 // need the kind, while one that needs a plain record treats the read as could-not-check. It
 // never fails the ReadFile.
 func (g *GitLabForge) glTreeEntryKind(cl *gitlab.Client, repo ForgeRepo, ref, file, blobID string, executable bool) string {
+	n, err := g.glTreeEntry(cl, repo, ref, file)
+	if err != nil || !strings.EqualFold(n.ID, blobID) {
+		return FileKindUnproven
+	}
+	switch n.Mode {
+	case glModeRegular:
+		if executable {
+			return FileKindUnproven
+		}
+		return FileKindRegular
+	case glModeExecutable:
+		if !executable {
+			return FileKindUnproven
+		}
+		return FileKindRegular
+	case glModeSymlink:
+		return FileKindSymlink
+	case glModeGitlink:
+		return FileKindSubmodule
+	default:
+		return FileKindUnproven
+	}
+}
+
+// glTreeEntry reads the tree entry of a file, link or submodule from the listing of its folder. An entry
+// that is not there, or has no id, is an error.
+func (g *GitLabForge) glTreeEntry(cl *gitlab.Client, repo ForgeRepo, ref, file string) (*gitlab.TreeNode, error) {
 	file = strings.Trim(file, "/")
 	opt := &gitlab.ListTreeOptions{}
 	if i := strings.LastIndex(file, "/"); i >= 0 {
@@ -4638,41 +4683,20 @@ func (g *GitLabForge) glTreeEntryKind(cl *gitlab.Client, repo ForgeRepo, ref, fi
 		opt.ListOptions = gitlab.ListOptions{PerPage: gitlabPerPage, Page: int64(page)}
 		nodes, resp, err := cl.Repositories.ListTree(repo.Slug(), opt)
 		if err != nil {
-			return FileKindUnproven
+			return nil, g.mapErr(http.MethodGet, fmt.Sprintf("/projects/%s/repository/tree", g.projectPath(repo)), err)
 		}
 		for _, n := range nodes {
-			if n == nil || strings.Trim(n.Path, "/") != file {
-				continue
-			}
-			if n.ID == "" || !strings.EqualFold(n.ID, blobID) {
-				return FileKindUnproven
-			}
-			switch n.Mode {
-			case glModeRegular:
-				if executable {
-					return FileKindUnproven
-				}
-				return FileKindRegular
-			case glModeExecutable:
-				if !executable {
-					return FileKindUnproven
-				}
-				return FileKindRegular
-			case glModeSymlink:
-				return FileKindSymlink
-			case glModeGitlink:
-				return FileKindSubmodule
-			default:
-				return FileKindUnproven
+			if n != nil && n.ID != "" && strings.Trim(n.Path, "/") == file {
+				return n, nil
 			}
 		}
 		if last, err := read.ends(resp, len(nodes), gitlabPerPage); err != nil {
-			return FileKindUnproven
+			return nil, err
 		} else if last {
-			return FileKindUnproven
+			break
 		}
 	}
-	return FileKindUnproven
+	return nil, Unverifiable(fmt.Sprintf("could-not-check: GitLab lists no %q at %q", file, ref), nil)
 }
 
 // WriteFile writes a file's whole content with one conditional Commit API action.

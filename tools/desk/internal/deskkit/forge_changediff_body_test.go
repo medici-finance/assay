@@ -321,6 +321,71 @@ func TestGitLabChangeDiffWithoutTheListsText(t *testing.T) {
 			onlyTheIDsDecide(t, raw, list, text)
 		}
 	})
+	t.Run("moved, its lines in another order", func(t *testing.T) {
+		t.Parallel()
+		half := func(name string) (out string) {
+			for i := range 15 {
+				out += fmt.Sprintf("%s line %d of the text\n", name, i)
+			}
+			return out
+		}
+		first, second := half("a"), half("b")
+		for _, now := range []string{second + first, "#!" + second + first} {
+			for _, flag := range []string{"too_large", "collapsed"} {
+				raw, list, _ := gitLabChange(t, map[string]string{"in/y": first + second}, map[string]string{"out/z": now})
+				if !strings.Contains(raw, "similarity index 100%\n") || !strings.Contains(raw, "\n@@ ") {
+					t.Fatalf("Git should call the two 100%% alike and show the edits:\n%s", raw)
+				}
+				listed := list[0]["diff"]
+				list[0]["diff"], list[0][flag] = "", true
+				onlyTheIDsDecide(t, raw, list, first+second)
+				// And when it is not the last, where the list has the text.
+				list[0]["diff"], list[0][flag] = listed, false
+				list = append(list, map[string]any{"old_path": "zz", "new_path": "zz", "new_file": true, "diff": ""})
+				last := "diff --git a/zz b/zz\nnew file mode 100644\nindex " + strings.Repeat("0", 40) + "..e69de29bb2d1d6434b8b29ae775ad8c2e48c5391\n"
+				if _, err := readChangeDiff(t, raw+last, list, first+second); err != nil {
+					t.Errorf("with another file after it: %v", err)
+				}
+				names := strings.Index(raw, "rename to out/z\n") + len("rename to out/z\n")
+				if _, err := readChangeDiff(t, raw[:names]+last, list, first+second); err == nil {
+					t.Error("a moved file without its edits passes for whole when another follows")
+				}
+			}
+		}
+	})
+	t.Run("only moved", func(t *testing.T) {
+		t.Parallel()
+		// GitLab may leave out a text that is empty. A submodule is no file, but it moves the same way.
+		for _, what := range []string{text, "#!" + text, "link to a", "module " + strings.Repeat("a", 40)} {
+			raw, list, pairs := gitLabChange(t, map[string]string{"in/y": what}, map[string]string{"z": what})
+			if pairs != "R | R" {
+				t.Fatalf("Git pairs the files as %q", pairs)
+			}
+			list[0]["collapsed"] = true
+			onlyTheIDsDecide(t, raw, list)
+			for _, lost := range []string{"base_sha", "head_sha"} {
+				list[0]["lost"] = lost
+				if got, err := readChangeDiff(t, raw, list); got != "" || err == nil || !strings.Contains(err.Error(), "between which commits") {
+					t.Errorf("without the %s of the change: %q, %v; want no text and that error", lost, got, err)
+				}
+			}
+			delete(list[0], "lost")
+			delete(list[0], "b_id")
+			if got, err := readChangeDiff(t, raw, list); got != "" || err == nil || !strings.Contains(err.Error(), `whether "z" only moved`) || ExitCodeOf(err) != ExitUnverifiable {
+				t.Errorf("without its entry in the folder: %q, %v; want no text and an error that names the file", got, err)
+			}
+			delete(list[0], "collapsed")
+			if _, err := readChangeDiff(t, raw, list); err != nil {
+				t.Errorf("when the list says that nothing else changed, it is not asked: %v", err)
+			}
+		}
+	})
+	t.Run("a binary file with another mode", func(t *testing.T) {
+		t.Parallel()
+		raw, list, _ := gitLabChange(t, map[string]string{"z": "\x00"}, map[string]string{"z": "#!\x00\x01"})
+		list[0]["diff"] = "Binary files a/z and b/z differ\n"
+		onlyTheIDsDecide(t, raw, list)
+	})
 	t.Run("the old content cannot be read", func(t *testing.T) {
 		raw, list, _ := gitLabChange(t, map[string]string{"a": text}, map[string]string{"a": edited})
 		list[0]["diff"], list[0]["too_large"] = "", true
@@ -392,7 +457,7 @@ func TestDiffSections(t *testing.T) {
 
 // TestPatchedRefusesHunksThatDoNotFit: their counts come from outside.
 func TestPatchedRefusesHunksThatDoNotFit(t *testing.T) {
-	for _, patch := range []string{"@@ -9 +9 @@\n-a\n+b\n", "@@ -2 +2 @@\n-b\n+c\n@@ -1 +1 @@\n-a\n+b\n", "@@ -1,4 +1 @@\n-a\n-b\n-c\n-d\n+e\n", "@@ -99999999999999999999 +1 @@\n-a\n+b\n"} {
+	for _, patch := range []string{"@@ -1 +1 @@\n-a\n+\n\\ No newline at end of file\n\\ No newline at end of file\n", "@@ -9 +9 @@\n-a\n+b\n", "@@ -2 +2 @@\n-b\n+c\n@@ -1 +1 @@\n-a\n+b\n", "@@ -1,4 +1 @@\n-a\n-b\n-c\n-d\n+e\n", "@@ -99999999999999999999 +1 @@\n-a\n+b\n"} {
 		if text, ok := patched([]byte("a\nb\n"), patch, '+'); ok {
 			t.Errorf("%q gives %q", patch, text)
 		}
@@ -472,8 +537,14 @@ func gitLabChange(t *testing.T, before, after map[string]string) (raw string, li
 		if some {
 			text = "@@" + text
 		}
-		list = append(list, map[string]any{"old_path": from, "new_path": to, "new_file": row[0] == "A", "deleted_file": row[0] == "D",
-			"renamed_file": row[0][0] == 'R', "diff": text})
+		entry := map[string]any{"old_path": from, "new_path": to, "new_file": row[0] == "A", "deleted_file": row[0] == "D",
+			"renamed_file": row[0][0] == 'R', "diff": text}
+		for side, at := range map[string][2]string{"a_id": {"HEAD~1", from}, "b_id": {"HEAD", to}} { // for readChangeDiff, GitLab has no such field
+			if f := strings.Fields(git("ls-tree", at[0], "--", at[1])); len(f) > 2 {
+				entry[side] = f[2]
+			}
+		}
+		list = append(list, entry)
 	}
 	return git("diff", "--full-index", "HEAD~1", "HEAD"), list, listed + " | " + shown
 }
@@ -512,6 +583,29 @@ func readChangeDiff(t *testing.T, raw string, list []map[string]any, old ...stri
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
+		base, head := strings.Repeat("b", 40), strings.Repeat("c", 40)
+		refs := map[string]any{"base_sha": base, "head_sha": head, "start_sha": head}
+		for _, f := range list {
+			if lost, ok := f["lost"].(string); ok {
+				delete(refs, lost)
+			}
+		}
+		if strings.HasSuffix(r.URL.Path, "/merge_requests/7") {
+			_ = json.NewEncoder(w).Encode(map[string]any{"iid": 7, "diff_refs": refs})
+			return
+		}
+		if strings.HasSuffix(r.URL.Path, "/repository/tree") {
+			side := map[string][2]string{base: {"old_path", "a_id"}, head: {"new_path", "b_id"}}[r.URL.Query().Get("ref")]
+			entries := []map[string]any{{"path": "another", "id": strings.Repeat("d", 40)}}
+			for _, f := range list {
+				name, _ := f[side[0]].(string)
+				if dir, _, _ := strings.Cut(name, "/"); f[side[1]] != nil && (r.URL.Query().Get("path") == "" && dir == name || r.URL.Query().Get("path") == dir && dir != name) {
+					entries = append(entries, map[string]any{"path": name, "id": f[side[1]]})
+				}
+			}
+			_ = json.NewEncoder(w).Encode(entries)
+			return
+		}
 		_ = json.NewEncoder(w).Encode(list)
 	})
 	return (&GitLabForge{BaseURL: "https://gitlab.example.com", Client: &http.Client{Transport: srv}, Token: "test-token"}).ChangeDiff(ForgeRepo{Owner: "example-org", Name: "tracker"}, 7)
