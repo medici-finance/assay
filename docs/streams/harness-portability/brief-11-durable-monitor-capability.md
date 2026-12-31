@@ -73,12 +73,13 @@ checks:
     expect:
       - {kind: lines, op: contains, value: exit=1}
     text: 'output is `exit=1` — grep (case-sensitive, separate `-e` patterns so no cell-shredding pipe) finds NO remaining capital-`Monitor` / `persistent: true` / `TaskList` harness token in any body. `durable-monitor` (lowercase, hyphenated) and lowercase prose "monitor" do NOT match, so the capability name and neutral prose are untouched. Expect re-written 2026-10-03 (#1862).'
-  - id: 4a
+  - id: "4a"
     class: host
     run: 'grep -rc ''capability:durable-monitor'' plugins/assay/skills/pr-review-desk/SKILL.md plugins/assay/skills/intake-desk/SKILL.md plugins/assay/skills/the-desk/SKILL.md plugins/assay/skills/verify-desk/SKILL.md | awk -F: ''{s+=$2} END{print s}'''
     expect:
-      - {kind: stdout, op: contains, value: '>= 8'}
+      - {kind: stdout, op: '>=', value: '8'}
     text: 'positive control for row 4: the durable-monitor sites were REWRITTEN to the capability, not merely deleted'
+    unmatched: ['That each site was rewritten. The command adds up four files, so it does not show where the eight are; pr-review-desk has none today, and review-desk is not counted (reviewer).']
   - id: "5"
     class: host
     run: grep -rn 'EnterWorktree' plugins/assay/skills/*/SKILL.md; echo "exit=$?"
@@ -93,10 +94,24 @@ checks:
     text: 'positive control for row 5: both former EnterWorktree sites now carry `capability:isolate-workspace`'
   - id: "6"
     class: host
-    run: 'GOWORK=off go build -C tools/harnesslint -o /tmp/hl11 .; f=plugins/assay/skills/the-desk/SKILL.md; cp "$f" /tmp/hp11.bak; printf ''\nProbe line arming a persistent: true monitor.\n'' >> "$f"; /tmp/hl11 bodies plugins/assay/skills; echo "exit=$?"; cp /tmp/hp11.bak "$f"'
+    run: |-
+      T=$(mktemp -d) || exit 3
+      trap 'rm -rf "$T"' 0
+      r() { n=$1; shift; "$@" > "$T/o" 2>&1; echo "$n rc=$?"; sed "s/^/$n: /" "$T/o"; }
+      GOWORK=off go build -C tools/harnesslint -o "$T/hl" . || exit 3
+      cp -R plugins/assay "$T/assay" || exit 3
+      f="$T/assay/skills/the-desk/SKILL.md"
+      r clean "$T/hl" bodies "$T/assay/skills"
+      cp "$f" "$T/bak" && printf '\nProbe line arming a persistent: true monitor.\n' >> "$f" || exit 3
+      r planted "$T/hl" bodies "$T/assay/skills"
+      cp "$T/bak" "$f" || exit 3
+      r restored "$T/hl" bodies "$T/assay/skills"
     expect:
-      - {kind: exit, op: ==, value: "1"}
-    waits: 'The condition was misread at the conversion and is put right in the next pull request: the printed exit code has to be compared, not the exit code of the last command.'
+      - {kind: exit, op: ==, value: '0'}
+      - {kind: lines, op: contains, value: clean rc=0}
+      - {kind: lines, op: contains, value: planted rc=1}
+      - {kind: output, op: regex, value: '(?m)^planted: .*the-desk/SKILL\.md.*persistent: true'}
+      - {kind: lines, op: contains, value: restored rc=0}
     text: |-
       **Recurrence guard (OPTIONAL hardening) — the lint now CATCHES a reintroduced token.**
       (built binary, so harnesslint's checked-failed=1 is unambiguous — a compile failure would have failed `go build` first), output names `plugins/assay/skills/the-desk/SKILL.md` with the banned `persistent: true` token; after restore, row 3 returns `0` — the red was the plant (planted `persistent: true` avoids the nested-backtick a `Monitor` plant would need in this cell; SKIP this row if the Task 5 hardening was not taken, and say so in Evidence)
@@ -104,8 +119,9 @@ checks:
     class: host
     run: grep -c 'never degrade' plugins/assay/references/codex.md
     expect:
-      - {kind: stdout, op: contains, value: '>= 1'}
+      - {kind: stdout, op: '>=', value: '1'}
     text: the non-negotiable floor (isolation / evidence / gates never degrade) is intact after the edit; durable-monitor sits BELOW it as a convenience
+    unmatched: [That durable-monitor sits below the floor as a convenience. The command only finds the sentence about the floor (reviewer).]
   - id: "8"
     class: host
     run: (cd statusgen && GOWORK=off go run . --root .. --lint)

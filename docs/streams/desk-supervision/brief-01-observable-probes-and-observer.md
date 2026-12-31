@@ -29,7 +29,7 @@ exec-tier-why: >-
   against claim records) and a probe that reads could-not-check as no-life double-dispatches
   live work — the exact failure the conservative-reclaim rules exist to prevent.
 consumers:
-  - "tools/desk/internal/loopengine/engine.go Config.Observe: fixed-here (the probes this brief ships are the value a future driver cutover plugs into Config.Observe unchanged — no engine edit)"
+  - "tools/desk/internal/loopengine/engine.go Config.Observe: out-of-scope (the probes this brief ships are the value a future driver cutover plugs into Config.Observe unchanged — no engine edit)"
   - "plugins/assay/skills/worker-desk/SKILL.md §Sources of work row 9 (queue suppressors): follow-up desk-supervision/07 (the observer's snapshot becomes the instrument that reads expired claims; the skill row is rewritten when the snapshot verb lands)"
 version: 1
 id: 2070ddc5-4810-472d-9b27-2fb154f30907
@@ -65,23 +65,25 @@ checks:
     text: exit 0; output contains `HEARTBEAT-EXPIRED` and `action=RECLAIM-ELIGIBLE`
   - id: "4"
     class: host
-    run: cd tools/desk && ./desksupervise tick --dry-run --now 2026-09-02T12:00:00Z --claims-fixture cmd/desksupervise/testdata/alive-worker.json --observations-fixture cmd/desksupervise/testdata/alive-worker-obs.json
+    run: |-
+      cd tools/desk && GOWORK=off go build -o desksupervise ./cmd/desksupervise || exit 3
+      ./desksupervise tick --dry-run --now 2026-09-02T12:00:00Z --claims-fixture cmd/desksupervise/testdata/alive-worker.json --observations-fixture cmd/desksupervise/testdata/alive-worker-obs.json
     expect:
-      - {kind: stdout, op: contains, value: ALIVE}
-      - {kind: stdout, op: contains, value: action=none}
-      - {kind: stdout, op: excludes, value: RECLAIM}
-      - {kind: exit, op: ==, value: "0"}
-    waits: The words that must not appear are looked for on standard output only. They have to be looked for in the whole output, with standard error. That is put right in the next pull request.
+      - {kind: exit, op: ==, value: '0'}
+      - {kind: output, op: contains, value: ALIVE}
+      - {kind: output, op: contains, value: action=none}
+      - {kind: output, op: excludes, value: RECLAIM}
     text: exit 0; output contains `ALIVE` and `action=none`; output does not contain `RECLAIM`
   - id: "5"
     class: host
-    run: cd tools/desk && ./desksupervise tick --dry-run --now 2026-09-02T12:00:00Z --claims-fixture cmd/desksupervise/testdata/dead-worker.json --observations-fixture cmd/desksupervise/testdata/blind-obs.json; echo rc=$?
+    run: |-
+      cd tools/desk && GOWORK=off go build -o desksupervise ./cmd/desksupervise || exit 3
+      ./desksupervise tick --dry-run --now 2026-09-02T12:00:00Z --claims-fixture cmd/desksupervise/testdata/dead-worker.json --observations-fixture cmd/desksupervise/testdata/blind-obs.json; echo rc=$?
     expect:
-      - {kind: stdout, op: contains, value: COULD-NOT-CHECK}
-      - {kind: stdout, op: contains, value: action=BLIND}
-      - {kind: stdout, op: contains, value: rc=6}
-      - {kind: stdout, op: excludes, value: RECLAIM}
-    waits: The words that must not appear are looked for on standard output only. They have to be looked for in the whole output, with standard error. That is put right in the next pull request.
+      - {kind: lines, op: contains, value: rc=6}
+      - {kind: output, op: contains, value: COULD-NOT-CHECK}
+      - {kind: output, op: contains, value: action=BLIND}
+      - {kind: output, op: excludes, value: RECLAIM}
     text: output contains `COULD-NOT-CHECK` and `action=BLIND` and `rc=6`; output does not contain `RECLAIM`
   - id: "6"
     class: host
@@ -92,13 +94,14 @@ checks:
     text: exit 0; output contains `NEVER-STARTED`
   - id: "7"
     class: host
-    run: cd tools/desk && ./desksupervise tick --dry-run --now 2026-09-02T14:00:00Z --claims-fixture cmd/desksupervise/testdata/long-runner.json --observations-fixture cmd/desksupervise/testdata/long-runner-obs.json
+    run: |-
+      cd tools/desk && GOWORK=off go build -o desksupervise ./cmd/desksupervise || exit 3
+      ./desksupervise tick --dry-run --now 2026-09-02T14:00:00Z --claims-fixture cmd/desksupervise/testdata/long-runner.json --observations-fixture cmd/desksupervise/testdata/long-runner-obs.json
     expect:
-      - {kind: stdout, op: contains, value: OVER-WALL-CAP}
-      - {kind: stdout, op: contains, value: action=BLOCKED-TIMEOUT}
-      - {kind: stdout, op: excludes, value: RECLAIM}
-      - {kind: exit, op: ==, value: "0"}
-    waits: The words that must not appear are looked for on standard output only. They have to be looked for in the whole output, with standard error. That is put right in the next pull request.
+      - {kind: exit, op: ==, value: '0'}
+      - {kind: output, op: contains, value: OVER-WALL-CAP}
+      - {kind: output, op: contains, value: action=BLOCKED-TIMEOUT}
+      - {kind: output, op: excludes, value: RECLAIM}
     text: exit 0; output contains `OVER-WALL-CAP` and `action=BLOCKED-TIMEOUT`; output does not contain `RECLAIM`
   - id: "8"
     class: host
@@ -114,11 +117,23 @@ checks:
     text: output is `1` or more
   - id: "10"
     class: host
-    run: statusgen --root . --consumers --brief desk-supervision/01
+    run: |-
+      D=bc77fd5f2c5bb20c1109f50cb4c7f20bda1aaf3f
+      P=docs/streams/desk-supervision/brief-01-observable-probes-and-observer.md
+      git cat-file -e "$D^{commit}" || exit 3
+      T=$(mktemp -d) || exit 3
+      trap 'rm -rf "$T"' 0
+      git clone -q --shared --no-checkout . "$T/r" && git -C "$T/r" checkout -q --detach "$D" && cp "$P" "$T/r/$P" || exit 3
+      git -C "$T/r" -c user.name=check -c user.email=check@example.invalid -c commit.gpgsign=false commit -q --amend --no-edit "$P" || exit 3
+      statusgen --root "$T/r" --consumers --brief desk-supervision/01 --delivery "$(git -C "$T/r" rev-parse HEAD)"
     expect:
-      - {kind: stdout, op: excludes, value: DISPROVED}
-      - {kind: exit, op: ==, value: "0"}
+      - {kind: exit, op: ==, value: '0'}
+      - {kind: exit, op: unknown, value: '2'}
+      - {kind: exit, op: unknown, value: '3'}
+      - {kind: lines, op: contains, value: 'summary: 1 corroborated, 0 disproved, 1 unchecked, 0 brief(s) claiming nothing'}
+      - {kind: output, op: excludes, value: DISPROVED}
     text: 'exit 0; output does not contain `DISPROVED` (run on the implementing branch: corroborates the `consumers:` routing against the diff)'
+    unmatched: ['That `Config.Observe` of `loopengine/engine.go` is rightly out of scope (reviewer).']
 ---
 
 # Brief 01 — Observable probes + the `desksupervise` observer

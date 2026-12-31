@@ -73,7 +73,7 @@ func TestLintOfTheFirstBoard(t *testing.T) {
 			t.Fatalf("%s: no lint in the job", forge)
 		}
 		args := os.Expand(strings.ReplaceAll(line[1], `"`, ""), func(name string) string {
-			return map[string]string{"CI_MERGE_REQUEST_TARGET_BRANCH_NAME": "main"}[name]
+			return map[string]string{"CI_MERGE_REQUEST_TARGET_BRANCH_NAME": "main", "CI_MERGE_REQUEST_PROJECT_PATH": "example-org/app"}[name]
 		})
 		if code, out, errs := r.run(strings.Fields(args)...); code != Yes || !strings.Contains(out, "LINT: PASS") {
 			t.Errorf("%s: %d %s%s", forge, code, out, errs)

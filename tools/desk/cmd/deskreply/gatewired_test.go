@@ -70,13 +70,13 @@ func TestPublicRepoGateFetcherRoutesThroughResolvedForge(t *testing.T) {
 	}
 
 	var sawVisibilityGET bool
-	for _, r := range rec.requests {
+	for _, r := range rec.asked() {
 		if r.Method == http.MethodGet && strings.Count(strings.Trim(r.Path, "/"), "/") == 2 &&
 			strings.HasPrefix(r.Path, "/repos/") {
 			sawVisibilityGET = true
 		}
 	}
 	if !sawVisibilityGET {
-		t.Fatalf("no GET /repos/{owner}/{repo} request reached the resolved forge's recorder; requests: %v", rec.requests)
+		t.Fatalf("no GET /repos/{owner}/{repo} request reached the resolved forge's recorder; requests: %v", rec.asked())
 	}
 }

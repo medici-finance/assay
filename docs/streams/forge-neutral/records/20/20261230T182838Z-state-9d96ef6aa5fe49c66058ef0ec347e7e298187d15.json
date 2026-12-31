@@ -1,0 +1,19 @@
+{
+  "v": 1,
+  "kind": "state",
+  "brief": "forge-neutral/20",
+  "at": "2026-12-30T18:28:38.57493Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app"
+  },
+  "commit": "2952790722001399ee3b72d45fe026c06a564be7",
+  "basis": "recorded",
+  "state": {
+    "to": "verified",
+    "from": "implemented",
+    "why": "every requirement holds",
+    "run": "20261230T072244Z-run-43902f682102157ad9ab1445e48eb474fbcb5fa5.json"
+  }
+}

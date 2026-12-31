@@ -69,6 +69,43 @@ func BriefAuthoringOnly(briefID string, files []ChangedFile, catalogs ...WorkCat
 	return authored
 }
 
+// IssueIntakeOnly reports whether a change touching `files` only put issue n on the board. It is
+// BriefAuthoringOnly for an issue: the change adds that issue's placeholder, and touches nothing but
+// what intake writes, which is an authoring path, a placeholder, its handoff, and the
+// file that holds a new stream's empty records folder.
+func IssueIntakeOnly(n int, files []ChangedFile) bool {
+	added := false
+	for _, f := range files {
+		if !isIntakePath(f.Filename) || f.PreviousFilename != "" && !isIntakePath(f.PreviousFilename) {
+			return false
+		}
+		stem, isMD := strings.CutSuffix(path.Base(cleanRepoPath(f.Filename)), ".md")
+		if isMD && strings.EqualFold(strings.TrimSpace(f.Status), "added") && PlaceholderIssueNumber(stem) == n {
+			added = true
+		}
+	}
+	return n > 0 && added
+}
+
+func isIntakePath(p string) bool {
+	if isAuthoringPath(p) {
+		return true
+	}
+	in, ok := strings.CutPrefix(cleanRepoPath(p), "docs/streams/")
+	stream, rest, nested := strings.Cut(in, "/")
+	if !ok || !nested || stream == "" {
+		return false
+	}
+	if rest == "records/.gitkeep" {
+		return true
+	}
+	stem, ok := strings.CutSuffix(rest, ".handoff.json")
+	if !ok {
+		stem, ok = strings.CutSuffix(rest, ".md")
+	}
+	return ok && PlaceholderIssueNumber(stem) > 0
+}
+
 // cleanRepoPath normalises a forge-reported repo-relative path so a `./` prefix or a `..` segment
 // cannot make a path outside `docs/streams/` look like one inside it.
 func cleanRepoPath(p string) string {
@@ -159,6 +196,13 @@ func CompleteChangedFilesOf(fg Forge, fr ForgeRepo, number int) (*PullRequest, [
 		return nil, nil, err
 	}
 	return completeChangedFilesObservation(pr, files, fr, number)
+}
+
+// ReconciledChangedFiles is CompleteChangedFiles for a caller that already holds pr, change
+// number as the forge serves it, and the files that listing its diff returned.
+func ReconciledChangedFiles(pr *PullRequest, files []ChangedFile, fr ForgeRepo, number int) ([]ChangedFile, error) {
+	_, files, err := completeChangedFilesObservation(pr, files, fr, number)
+	return files, err
 }
 
 // Both ordinary native walks and planning batches use this count proof.
