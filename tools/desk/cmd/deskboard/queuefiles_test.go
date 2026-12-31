@@ -47,33 +47,43 @@ func TestActionsReadsFileListsWithTheQueue(t *testing.T) {
 	}
 }
 
+func mainHealthOf(t *testing.T, res sweepResult) branchHealthReport {
+	t.Helper()
+	boardRows(t, res)
+	var rep struct {
+		MainHealth branchHealthReport `json:"mainHealth"`
+	}
+	if err := json.Unmarshal(res.stdout, &rep); err != nil {
+		t.Fatal(err)
+	}
+	return rep.MainHealth
+}
+
 // The state of main comes from the commits the queue names, past the ones without a check. The
 // verdict is still the check-run read's, at the first commit that has one.
 func TestActionsReadsMainHealthFromTheQueue(t *testing.T) {
-	health := func(res sweepResult) (h branchHealthReport) {
-		t.Helper()
-		boardRows(t, res)
-		var rep struct {
-			MainHealth branchHealthReport `json:"mainHealth"`
-		}
-		if err := json.Unmarshal(res.stdout, &rep); err != nil {
-			t.Fatal(err)
-		}
-		return rep.MainHealth
-	}
 	walked := newEtagForge(t, 1)
 	walked.queueFiles, walked.bareHeads = true, 3
 	before := walked.sweep(t)
 	named := newEtagForge(t, 1)
 	named.queueFiles, named.bareHeads, named.queueBranch = true, 3, true
 	after := named.sweep(t)
-	want, got := health(before), health(after)
+	want, got := mainHealthOf(t, before), mainHealthOf(t, after)
 	if !reflect.DeepEqual(got, want) || got.Green != 1 || got.Repos[0].BehindHead != 3 {
 		t.Errorf("main health %+v\nwith a read per commit %+v", got, want)
 	}
 	t.Logf("three commits without a check on main: %d requests with a read per commit, %d with the queue's", len(before.all), len(after.all))
 	if limit := 4; len(after.all) > limit {
 		t.Errorf("%d requests, the ceiling is %d: %v", len(after.all), limit, after.all)
+	}
+}
+
+// A red head whose checks the queue read could not read is red, not a head without checks.
+func TestActionsMainStaysRedWhenTheQueueCannotReadItsChecks(t *testing.T) {
+	ff := newEtagForge(t, 1)
+	ff.queueFiles, ff.queueBranch, ff.redHead = true, true, true
+	if got := mainHealthOf(t, ff.sweep(t)); got.Red != 1 || got.Green != 0 {
+		t.Errorf("main health %+v, want red", got)
 	}
 }
 

@@ -3,6 +3,7 @@ package deskkit
 import (
 	"encoding/json"
 	"fmt"
+	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -78,7 +79,8 @@ func (q *movingQueue) cursor(at int) string {
 func (q *movingQueue) node(n int, withFiles bool) map[string]any {
 	head := fmt.Sprintf("%040x", n)
 	m := map[string]any{"number": n, "title": fmt.Sprintf("change %d", n), "state": "OPEN", "body": "",
-		"author": map[string]any{"login": "ada", "__typename": "User"}, "headRefOid": head, "headRefName": "b", "baseRefName": "main",
+		"createdAt": time.Date(2026, 1, 1, 0, n, 0, 0, time.UTC),
+		"author":    map[string]any{"login": "ada", "__typename": "User"}, "headRefOid": head, "headRefName": "b", "baseRefName": "main",
 		"labels":  map[string]any{"nodes": []any{}},
 		"reviews": map[string]any{"pageInfo": map[string]any{"hasNextPage": false}, "nodes": []any{}},
 		"commits": map[string]any{"nodes": []any{}}}
@@ -237,6 +239,15 @@ func TestPlannedQueueEqualsSerialWalk(t *testing.T) {
 	}
 }
 
+// The index is only a plan: an error about it leaves the walk page by page.
+func TestPlannedQueueWithoutItsIndex(t *testing.T) {
+	q := newMovingQueue(60)
+	q.errors = []any{map[string]any{"message": "timed out", "path": []any{"repository", "index", "edges", 3}}}
+	if _, nums := q.read(t); !slices.Equal(nums, newMovingQueue(60).open) || q.count("page") != 2 || q.count("chosen") != 0 {
+		t.Errorf("%d changes, requests %v", len(nums), q.requests)
+	}
+}
+
 func TestPlannedQueuePagesSideBySide(t *testing.T) {
 	for _, n := range []int{148, 300} {
 		serial, planned := newMovingQueue(n), newMovingQueue(n)
@@ -365,6 +376,85 @@ func TestPlannedQueueTransientPage(t *testing.T) {
 	}
 }
 
+// A page that is read again in smaller ones, while a change of the queue closes: the walk goes on
+// at the page that is waiting, as the page-by-page walk goes on at the next one.
+func TestPlannedQueueTransientPageAndAClose(t *testing.T) {
+	const n = 60
+	for at := 0; at <= 6; at++ {
+		for x := range n {
+			q := newMovingQueue(n)
+			gone, failed := q.open[x], false
+			stays := slices.DeleteFunc(slices.Clone(q.open), func(o int) bool { return o == gone })
+			q.event = func(q *movingQueue, i int) {
+				if i == at {
+					q.remove(gone)
+				}
+			}
+			q.fault = func(i int, _, _ string) string {
+				if i == 2 && !failed {
+					failed = true
+					return "504"
+				}
+				return ""
+			}
+			_, got := q.read(t)
+			if got = slices.DeleteFunc(got, func(o int) bool { return o == gone }); !slices.Equal(got, stays) {
+				t.Fatalf("#%d closes at request %d: got %v, want %v\nrequests: %v", gone, at, got, stays, q.requests)
+			}
+		}
+	}
+}
+
+// Moves and unfinished pages together, in many orders: no refusal but the forge's own, nothing
+// that stayed open missing, nothing twice, newest first.
+func TestPlannedQueueMovesAndFaultsTogether(t *testing.T) {
+	for seed := range uint64(400) {
+		r := rand.New(rand.NewPCG(seed, 1))
+		q := newMovingQueue(1 + r.IntN(420))
+		stays := map[int]bool{}
+		for _, o := range q.open {
+			stays[o] = true
+		}
+		moves, faults := r.IntN(10), r.IntN(4)
+		q.event = func(q *movingQueue, _ int) {
+			for ; moves > 0 && len(q.open) > 0 && r.IntN(2) == 0; moves-- {
+				if r.IntN(2) == 0 {
+					x := q.open[r.IntN(len(q.open))]
+					q.remove(x)
+					delete(stays, x)
+				} else if x := 1 + r.IntN(4400); !slices.Contains(q.open, x) {
+					q.insert(x)
+				}
+			}
+		}
+		q.fault = func(int, string, string) string {
+			if faults > 0 && r.IntN(4) == 0 {
+				faults--
+				return "504"
+			}
+			return ""
+		}
+		srv := httptest.NewServer(q)
+		got, err := (&GitHubForge{Token: "stub", BaseURL: srv.URL, Client: srv.Client()}).ReviewQueueSnapshot(pagedRepo)
+		srv.Close()
+		if err != nil {
+			if !strings.Contains(err.Error(), "504") {
+				t.Errorf("seed %d: %v\nrequests: %v", seed, err, q.requests)
+			}
+			continue
+		}
+		for i, c := range got.Changes {
+			if i > 0 && got.Changes[i-1].Number <= c.Number {
+				t.Errorf("seed %d: #%d comes after #%d", seed, c.Number, got.Changes[i-1].Number)
+			}
+			delete(stays, c.Number)
+		}
+		if len(stays) > 0 {
+			t.Errorf("seed %d: %v stayed open and are not in the answer\nrequests: %v", seed, stays, q.requests)
+		}
+	}
+}
+
 func TestPlannedQueueRefusalStopsTheRest(t *testing.T) {
 	for _, shape := range []string{"403", "429"} {
 		q := newMovingQueue(900)
@@ -477,9 +567,13 @@ func TestQueueBranch(t *testing.T) {
 			t.Errorf("%s: %+v, want %+v", tc.name, got.Branch, tc.want)
 		}
 	}
-	q := newMovingQueue(1)
-	q.errors = []any{map[string]any{"message": "not accessible", "type": "FORBIDDEN", "path": []any{"repository", "branch"}}}
-	if got, nums := q.read(t); got.Branch != nil || len(nums) != 1 {
-		t.Errorf("a refused branch read must leave the queue: %+v", got)
+	// An error at one commit's checks leaves the null that a commit without a check has.
+	for _, below := range [][]any{nil, {"target", "history", "nodes", 0, "statusCheckRollup"}} {
+		q := newMovingQueue(1)
+		q.branch = commits(bare, checked)
+		q.errors = []any{map[string]any{"message": "not accessible", "type": "FORBIDDEN", "path": append([]any{"repository", "branch"}, below...)}}
+		if got, nums := q.read(t); got.Branch != nil || len(nums) != 1 {
+			t.Errorf("an error at %v must leave the queue without its branch: %+v", below, got)
+		}
 	}
 }

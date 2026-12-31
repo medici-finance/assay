@@ -1,6 +1,7 @@
 package deskkit
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net/http"
@@ -171,7 +172,13 @@ func (w *openWalk) send(query, cursor string, size int) (*ghOpenChangesEnvelope,
 	}
 	var msgs []string
 	for _, e := range out.Errors {
-		if !e.about("files", "branch") {
+		switch {
+		case e.about("branch"):
+			// All of it: a commit whose rollup was not read looks like one without a check.
+			out.Data.Repository.Branch = nil
+		case e.about("index"):
+			out.Data.Repository.Index = nil
+		case !e.about("files"):
 			msgs = append(msgs, e.Message)
 		}
 	}
@@ -228,16 +235,19 @@ func (w *openWalk) fetch(_ context.Context, req pager.Request) (openPage, error)
 }
 
 // settle continues the walk after a page: at the index's own boundary once the segment is full,
-// so that the next page is the one asked for early, and else where the page says it ends. Past the
-// end of the index there is no boundary left and the walk follows the pages alone.
+// so that the next page is the one asked for early, and else where the page says it ends. A page
+// that ends at the boundary has filled the segment, also when changes of it closed and there are
+// fewer than planned. Past the end of the index there is no boundary left and the walk follows
+// the pages alone.
 func (w *openWalk) settle(p openPage) openPage {
 	if w.end == 0 || !p.More {
 		return p
 	}
-	if w.have += len(p.Items); w.have < w.doc.size {
+	w.have += len(p.Items)
+	cursor, ok := w.boundary(w.end)
+	if w.have < w.doc.size && (!ok || p.Next != cursor) {
 		return p
 	}
-	cursor, ok := w.boundary(w.end)
 	if !ok {
 		w.end = 0
 		return p
@@ -380,56 +390,34 @@ func (w *openWalk) stop(err error) {
 	}
 }
 
-// complete puts in the changes the index lists and the pages did not carry, each at its place in
-// the queue. The ones that closed in the meantime stay out, on the forge's word; one that cannot
-// be read fails the walk.
+// complete puts in the changes the index lists and the pages did not carry, and the queue in its
+// order. The ones that closed in the meantime stay out, on the forge's word; one that cannot be
+// read fails the walk.
 func (w *openWalk) complete(items []ghOpenChangeNode, truncated bool) ([]ghOpenChangeNode, bool, error) {
-	index := w.index[:min(len(w.index), OpenChangesCeiling)]
-	at := make(map[int]int, len(index))
-	for i, e := range index {
-		at[e.number] = i
-	}
 	read := make(map[int]bool, len(items))
 	for _, n := range items {
 		read[n.Number] = true
 	}
 	var missing []OpenChange
-	for _, e := range index {
+	for _, e := range w.index[:min(len(w.index), OpenChangesCeiling)] {
 		if !read[e.number] {
 			missing = append(missing, OpenChange{Number: e.number})
 		}
 	}
-	if len(missing) == 0 {
-		return items, truncated, nil
-	}
-	found := map[int]ghOpenChangeNode{}
-	unread, err := w.g.chosenNodes(w.repo, missing, func(n ghOpenChangeNode) { found[n.Number] = n })
-	if err != nil {
-		return nil, false, err
-	}
-	if len(unread) > 0 {
-		return nil, false, Unverifiable(fmt.Sprintf("could-not-check: %s lists the open changes %v, and they could not be read", w.repo.Slug(), unread), nil)
-	}
-	for _, m := range missing {
-		n, open := found[m.Number]
-		if !open {
-			continue
+	if len(missing) > 0 {
+		unread, err := w.g.chosenNodes(w.repo, missing, func(n ghOpenChangeNode) { items = append(items, n) })
+		if err != nil {
+			return nil, false, err
 		}
-		// Before the next change the index lists; else after the last of them, in front of
-		// what the pages carried from past the end of the index.
-		place, after := len(items), 0
-		for i, o := range items {
-			if j, listed := at[o.Number]; listed && j > at[m.Number] {
-				place = i
-				break
-			} else if listed {
-				after = i + 1
-			}
+		if len(unread) > 0 {
+			return nil, false, Unverifiable(fmt.Sprintf("could-not-check: %s lists the open changes %v, and they could not be read", w.repo.Slug(), unread), nil)
 		}
-		if place == len(items) {
-			place = after
-		}
-		items = slices.Insert(items, place, n)
+	}
+	// A page asked for early can begin before the end of the ones that stood in for its
+	// predecessor, so a change that opened again there comes late.
+	byCreation := func(a, b ghOpenChangeNode) int { return strings.Compare(b.CreatedAt, a.CreatedAt) }
+	if len(missing) > 0 || len(w.index) > 0 && !slices.IsSortedFunc(items, byCreation) {
+		slices.SortStableFunc(items, func(a, b ghOpenChangeNode) int { return cmp.Or(byCreation(a, b), cmp.Compare(b.Number, a.Number)) })
 	}
 	if len(items) > OpenChangesCeiling {
 		items, truncated = items[:OpenChangesCeiling], true

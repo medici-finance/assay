@@ -3,8 +3,8 @@
   "control": {
     "name": "CONTROL: a change the index lists and no page carries is dropped",
     "file": "internal/deskkit/openchangesplan.go",
-    "old": "\tif len(missing) == 0 {",
-    "new": "\tif len(missing) >= 0 {"
+    "old": "\tif len(missing) > 0 {",
+    "new": "\tif len(missing) < 0 {"
   },
   "mutations": [
     {
@@ -22,8 +22,32 @@
     {
       "name": "a listed change that cannot be read is left out",
       "file": "internal/deskkit/openchangesplan.go",
-      "old": "\tif err != nil {\n\t\treturn nil, false, err\n\t}\n\tif len(unread) > 0 {",
-      "new": "\tif err != nil {\n\t\treturn items, truncated, nil\n\t}\n\tif len(unread) > 0 {"
+      "old": "\t\tif err != nil {\n\t\t\treturn nil, false, err\n\t\t}\n\t\tif len(unread) > 0 {",
+      "new": "\t\tif err != nil {\n\t\t\treturn items, truncated, nil\n\t\t}\n\t\tif len(unread) > 0 {"
+    },
+    {
+      "name": "a commit whose checks could not be read is one without a check",
+      "file": "internal/deskkit/openchangesplan.go",
+      "old": "\t\t\tout.Data.Repository.Branch = nil",
+      "new": "\t\t\tout.Data.Repository.Branch = out.Data.Repository.Branch"
+    },
+    {
+      "name": "an error about the index leaves the index",
+      "file": "internal/deskkit/openchangesplan.go",
+      "old": "\t\t\tout.Data.Repository.Index = nil",
+      "new": "\t\t\tout.Data.Repository.Index = out.Data.Repository.Index"
+    },
+    {
+      "name": "the walk goes past a boundary it has reached with fewer changes",
+      "file": "internal/deskkit/openchangesplan.go",
+      "old": "\tif w.have < w.doc.size && (!ok || p.Next != cursor) {",
+      "new": "\tif w.have < w.doc.size {"
+    },
+    {
+      "name": "the pages' order is taken for the queue's",
+      "file": "internal/deskkit/openchangesplan.go",
+      "old": "\tif len(missing) > 0 || len(w.index) > 0 && !slices.IsSortedFunc(items, byCreation) {",
+      "new": "\tif len(missing) > 0 {"
     },
     {
       "name": "pages are still sent after a refusal",

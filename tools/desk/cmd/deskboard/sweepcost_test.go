@@ -66,6 +66,9 @@ type etagForge struct {
 	// queueBranch makes the snapshot name them all.
 	bareHeads   int
 	queueBranch bool
+	// redHead puts a commit whose check failed at the head of main; the snapshot could not read
+	// its rollup, and says so.
+	redHead bool
 }
 
 type sweepResult struct {
@@ -193,6 +196,8 @@ func (ff *etagForge) serve(w http.ResponseWriter, r *http.Request) {
 				"parents": []any{map[string]any{"sha": "aaaa000000000000000000000000000000000000"}}})
 		}
 		body = commits
+	case strings.Contains(r.URL.Path, "/commits/cccc") && reChecks.MatchString(r.URL.Path):
+		body = map[string]any{"total_count": 1, "check_runs": []any{map[string]any{"id": 2, "name": "ci", "status": "completed", "conclusion": "failure"}}}
 	case strings.Contains(r.URL.Path, "/commits/bbbb") && reChecks.MatchString(r.URL.Path):
 		body = map[string]any{"total_count": 0, "check_runs": []any{}}
 	case reChecks.MatchString(r.URL.Path):
@@ -255,6 +260,9 @@ func (ff *etagForge) prLocked(n int) (fakePR, bool) {
 // mainLocked is the default branch, newest first.
 func (ff *etagForge) mainLocked() []string {
 	var shas []string
+	if ff.redHead {
+		shas = append(shas, strings.Repeat("c", 40))
+	}
 	for i := range ff.bareHeads {
 		shas = append(shas, fmt.Sprintf("bbbb%036x", i))
 	}
@@ -309,7 +317,7 @@ func (ff *etagForge) snapshotLocked() any {
 		history := []any{}
 		for _, sha := range ff.mainLocked() {
 			rollup := any(map[string]any{"state": "SUCCESS"})
-			if strings.HasPrefix(sha, "bbbb") {
+			if !strings.HasPrefix(sha, "aaaa") {
 				rollup = nil
 			}
 			history = append(history, map[string]any{"oid": sha, "statusCheckRollup": rollup})
@@ -319,7 +327,12 @@ func (ff *etagForge) snapshotLocked() any {
 	if ff.snapshotVisibility != nil {
 		repository["visibility"] = *ff.snapshotVisibility
 	}
-	return map[string]any{"data": map[string]any{"repository": repository}}
+	answer := map[string]any{"data": map[string]any{"repository": repository}}
+	if ff.redHead && ff.queueBranch {
+		answer["errors"] = []any{map[string]any{"message": "Something went wrong while executing your query.",
+			"path": []any{"repository", "branch", "target", "history", "nodes", 0, "statusCheckRollup"}}}
+	}
+	return answer
 }
 
 // boardRows decodes the actions JSON rows by PR number.
