@@ -1,0 +1,785 @@
+package writepolicy
+
+import (
+	"regexp"
+	"strings"
+)
+
+// forgeTool judges one command of a text forgeClear reads. The commands listed are
+// the ones that only read named files, write named files or print. None runs another
+// program named in its arguments, once the flags that would are off the table.
+type forgeTool struct {
+	judge func(c *forgeClearer, t forgeTool, cmd shCmd, first, piped bool) bool
+	deny  *regexp.Regexp // arguments that take the tool outside its shape
+	walks bool           // reads the current directory when no file is named
+}
+
+var forgeTools map[string]forgeTool
+
+func forgeRe(s string) *regexp.Regexp { return regexp.MustCompile(s) }
+
+func init() {
+	forgeTools = map[string]forgeTool{
+		"for": {judge: judgeFor}, "cd": {judge: judgeCd}, "export": {judge: judgeExport}, "set": {judge: judgeSet},
+		"unset": {judge: judgeUnset}, "read": {judge: judgeRead}, "command": {judge: judgeCommand},
+		"gh": {judge: judgeGh}, "git": {judge: judgeGit}, "desktoken": {judge: judgeMint},
+		"python3": {judge: judgePython}, "sed": {judge: judgeSed}, "awk": {judge: judgeAwk}, "jq": {judge: judgeJq},
+		"rg":   {judge: judgeRg, walks: true},
+		"find": {judge: judgeFind, walks: true},
+		"tee":  {judge: judgeWriter},
+	}
+	add := func(t forgeTool, names string) {
+		for _, n := range strings.Fields(names) {
+			forgeTools[n] = t
+		}
+	}
+	// These print their arguments, or nothing: no file is opened.
+	add(forgeTool{judge: judgePrinter, deny: forgeRe(`^-[a-zA-Z]*[vf]`)}, `echo printf true false : exit sleep pwd date seq
+		uname whoami basename dirname which type wait test [ [[ break continue nproc`)
+	add(forgeTool{judge: judgeReader, deny: forgeRe(`^--files0-from|^--(filter|compress-program|to-program)`)}, `cat head tail wc ls stat du df
+		nl tac rev fold paste cut tr cmp comm diff readlink realpath shasum sha256sum md5 md5sum cksum od strings column`)
+	// file -z runs a decompressor; tree -o writes; sort can name a program.
+	add(forgeTool{judge: judgeReader, deny: forgeRe(`^-[a-zA-Z]*[zZCS]|^--(uncompress|compile)`)}, `file`)
+	add(forgeTool{judge: judgeReader, walks: true, deny: forgeRe(`^-[a-zA-Z]*[ol]|^--(fromfile|output)`)}, `tree`)
+	add(forgeTool{judge: judgeReader, deny: forgeRe(`^-[a-zA-Z]*[oT]|^--(output|temporary|compress|files0)`)}, `sort`)
+	add(forgeTool{judge: judgeReader, walks: true, deny: forgeRe(`^-[a-zA-Z]*[RSzZd]|^--(dereference|decompress|directories|devices)`)}, `grep egrep fgrep`)
+	add(forgeTool{judge: judgeReader, walks: true, deny: forgeRe(`^-[a-zA-Z]*w|^--?(cpuprofile|w)`)}, `gofmt`)
+	add(forgeTool{judge: judgeWriter}, `mkdir touch rm rmdir cp mv chmod uniq`)
+	// This repository's own verbs that read and write the forge as the role. The
+	// forge-CLI ban (tools/desk/internal/forgeban) lists every site that starts gh, and
+	// none is in these. A verb that is on that list, or that runs a command it is
+	// given, is not here.
+	add(forgeTool{judge: judgeVerb}, `deskread deskpost deskpr deskevidence deskclaim-ref deskfile desklabel deskreply
+		deskboard deskflip issueboard`)
+}
+
+// command judges one simple command that is not only an assignment.
+func (c *forgeClearer) command(cmd shCmd, first, piped bool) bool {
+	name := cmd.words[0].bare()
+	name = strings.TrimPrefix(strings.TrimPrefix(name, "/usr"), "/bin/")
+	t, ok := forgeTools[name]
+	if !ok {
+		return false
+	}
+	for _, a := range cmd.assigns {
+		v, lit := a.value.literal()
+		switch {
+		case a.name == "GH_TOKEN" && name == "gh":
+			if !c.tokenValue(a.value) {
+				return false
+			}
+		case a.name == "IFS" && name == "read":
+		case lit && forgeSettings[a.name] != nil && forgeSettings[a.name].MatchString(v):
+		default:
+			return false
+		}
+	}
+	return c.redirs(cmd) && t.judge(c, t, cmd, first, piped)
+}
+
+// forgeSettings: variables a text may set for the commands after it, each with the
+// values it may take.
+var forgeSettings = map[string]*regexp.Regexp{
+	"LC_ALL": forgeRe(`^[A-Za-z0-9_.-]*$`), "LANG": forgeRe(`^[A-Za-z0-9_.-]*$`), "LC_CTYPE": forgeRe(`^[A-Za-z0-9_.-]*$`),
+	"TZ": forgeRe(`^[A-Za-z0-9_+-]*$`), "NO_COLOR": forgeRe(`^1?$`), "COLUMNS": forgeRe(`^[0-9]*$`),
+	"PAGER": forgeRe(`^(cat)?$`), "GH_PAGER": forgeRe(`^(cat)?$`), "GIT_PAGER": forgeRe(`^(cat)?$`),
+	"GH_PROMPT_DISABLED": forgeRe(`^1?$`), "GIT_TERMINAL_PROMPT": forgeRe(`^0$`), "GIT_OPTIONAL_LOCKS": forgeRe(`^0$`),
+	"KUBECONFIG": forgeRe(`^/dev/null$`), "DESK_LOOP": forgeRe(`^[A-Za-z0-9_-]+$`), "DESK_SESSION": forgeRe(`^[A-Za-z0-9_.:-]+$`),
+}
+
+// args returns every value of every argument, or false when one is not known.
+func (c *forgeClearer) args(cmd shCmd) ([]farg, bool) {
+	var out []farg
+	for _, w := range cmd.words[1:] {
+		vals, ok := c.expand(w, false)
+		if !ok {
+			return nil, false
+		}
+		for _, a := range vals {
+			if a.open && c.final {
+				return nil, false
+			}
+			a.alt = len(vals) > 1
+			out = append(out, a)
+		}
+	}
+	return out, len(out) <= 4*forgeMaxPaths
+}
+
+// operand records every path an argument could name: the argument itself, what
+// follows an `=` or an `@` in it, and what is attached to a short flag.
+func (c *forgeClearer) operand(a farg) bool {
+	if a.open {
+		return !c.final
+	}
+	s := a.s
+	if strings.HasPrefix(s, "-") {
+		if i := strings.IndexByte(s, '='); i >= 0 {
+			return c.operand(farg{s: s[i+1:], glob: strings.ContainsAny(s[i+1:], "*?") && a.glob})
+		}
+		if len(s) > 2 && s[1] != '-' && strings.ContainsAny(s, "/.~") {
+			return c.path(farg{s: s[2:]})
+		}
+		return true
+	}
+	if s == "" {
+		return true
+	}
+	if i := strings.LastIndexAny(s, "=@"); i >= 0 && i+1 < len(s) && !a.glob && !c.path(farg{s: s[i+1:]}) {
+		return false
+	}
+	return c.path(a)
+}
+
+func judgePrinter(c *forgeClearer, t forgeTool, cmd shCmd, first, piped bool) bool {
+	name := cmd.words[0].bare()
+	if name == "[" || name == "[[" {
+		last := cmd.words[len(cmd.words)-1].bare()
+		if last != "]" && last != "]]" {
+			return false
+		}
+	}
+	for i, w := range cmd.words[1:] {
+		if !c.known(w) {
+			return false
+		}
+		s, lit := w.literal()
+		if tests := name == "[" || name == "[[" || name == "test"; tests && !lit && !shBesideOp(cmd.words, i+1) {
+			return false // the word could be the operator
+		}
+		if s == "-v" && name != "command" && name != "which" {
+			return false // reads a subscript, or in printf assigns a name
+		}
+		if forgeArith.MatchString(s) && (name == "[" || name == "[[" || name == "test") && !(shCounts(cmd.words[i]) && i+2 < len(cmd.words) && shCounts(cmd.words[i+2])) {
+			return false // zsh evaluates the operands, and can run what a value names
+		}
+		if (name == "printf" || name == "date") && i == 0 && (!lit || t.deny.MatchString(s)) && !strings.HasPrefix(s, "+") {
+			return false
+		}
+	}
+	return true
+}
+
+// shBesideOp reports whether word i of a test stands beside a literal operator, or is
+// its only operand, so it cannot be the operator itself.
+func shBesideOp(ws []shWord, i int) bool {
+	n := len(ws)
+	if ws[n-1].bare() == "]" || ws[n-1].bare() == "]]" {
+		n--
+	}
+	op := func(k int) bool {
+		if k < 1 || k >= n {
+			return false
+		}
+		s := ws[k].bare()
+		return s == "=" || s == "==" || s == "!=" || strings.HasPrefix(s, "-")
+	}
+	return op(i-1) || op(i+1) || n == 2
+}
+
+var forgeArith = forgeRe(`^-(eq|ne|lt|le|gt|ge)$`)
+
+// shCounts reports whether a word is a number written out, `$?` or `$#`.
+func shCounts(w shWord) bool {
+	if len(w.segs) != 1 {
+		return false
+	}
+	g := w.segs[0]
+	return g.name == "?" || g.name == "#" || g.name == "" && !g.isSub && g.lit != "" && strings.Trim(g.lit, forgeDigits) == ""
+}
+
+func judgeReader(c *forgeClearer, t forgeTool, cmd shCmd, first, piped bool) bool {
+	args, ok := c.args(cmd)
+	if !ok {
+		return false
+	}
+	for _, a := range args {
+		if t.deny != nil && t.deny.MatchString(a.s) || !c.operand(a) {
+			return false
+		}
+	}
+	if !t.walks || strings.HasSuffix(cmd.words[0].bare(), "grep") && !forgeRecurses(args) {
+		return true
+	}
+	return c.path(farg{s: "."})
+}
+
+func forgeRecurses(args []farg) bool {
+	for _, a := range args {
+		if a.s == "--recursive" || len(a.s) > 1 && a.s[0] == '-' && a.s[1] != '-' && strings.Contains(a.s, "r") {
+			return true
+		}
+	}
+	return false
+}
+
+func judgeWriter(c *forgeClearer, t forgeTool, cmd shCmd, first, piped bool) bool {
+	args, ok := c.args(cmd)
+	if !ok {
+		return false
+	}
+	for i, a := range args {
+		if a.open || i == 0 && !a.alt && cmd.words[0].bare() == "chmod" {
+			continue
+		}
+		if strings.HasPrefix(a.s, "-") {
+			if strings.ContainsAny(a.s, "=/") || strings.ContainsAny(a.s, "sSlLH") && !strings.HasPrefix(a.s, "--") {
+				return false // links and attached directories
+			}
+			continue
+		}
+		if a.glob {
+			if cmd.words[0].bare() == "chmod" || !c.path(a) {
+				return false
+			}
+			continue
+		}
+		if !c.write(a) {
+			return false
+		}
+	}
+	return true
+}
+
+// judgeVerb admits a desk verb: every value is known and every file it is given is
+// outside the credential stores.
+func judgeVerb(c *forgeClearer, t forgeTool, cmd shCmd, first, piped bool) bool {
+	return judgeReader(c, t, cmd, first, piped)
+}
+
+func judgeFor(c *forgeClearer, t forgeTool, cmd shCmd, first, piped bool) bool {
+	if len(cmd.words) < 4 || cmd.words[2].bare() != "in" || len(cmd.redirs)+len(cmd.assigns) > 0 {
+		return false
+	}
+	name := cmd.words[1].bare()
+	if shNameLen(name) != len(name) || name == "" || !forgeNameOK(name, c.lex.Env) {
+		return false
+	}
+	v := c.v(name)
+	for _, w := range cmd.words[3:] {
+		if len(w.segs) == 1 && w.segs[0].isSub {
+			// The words of a command's output: any of them may be anything.
+			if !c.sub(w.segs[0].sub) {
+				return false
+			}
+			c.grew = c.grew || !v.open || v.atom
+			v.open, v.atom = true, false
+			continue
+		}
+		args, ok := c.expand(w, false)
+		if !ok {
+			return false
+		}
+		for _, a := range args {
+			if a.open {
+				c.grew = c.grew || !v.open || v.atom
+				v.open, v.atom = true, false
+			} else if a.glob {
+				// A file the pattern finds: known by the directory it is in.
+				i := strings.IndexAny(a.s, "*?")
+				if !c.path(a) || strings.LastIndexByte(a.s[:i], '/') < 0 || strings.Contains(a.s[i:], "/") {
+					return false
+				}
+				if !c.learn(v, a.s[:i]+"MATCH") {
+					return false
+				}
+			} else if !c.learn(v, a.s) {
+				return false
+			}
+		}
+	}
+	c.loops++
+	c.frames = append(c.frames, fframe{kind: "for", names: map[string]fsure{name: {ok: true}}})
+	return true
+}
+
+func judgeCd(c *forgeClearer, t forgeTool, cmd shCmd, first, piped bool) bool {
+	args, ok := c.args(cmd)
+	if !ok || len(cmd.words) != 2 || piped {
+		return false
+	}
+	for _, a := range args {
+		if a.open {
+			continue
+		}
+		if a.glob || a.s == "" || strings.HasPrefix(a.s, "-") {
+			return false
+		}
+		if strings.HasPrefix(a.s, "/") {
+			if !c.moved(a.s) {
+				return false
+			}
+			continue
+		}
+		if c.loops > 0 || c.lex.Env["CDPATH"] != "" || len(c.cwds) == 0 {
+			return false
+		}
+		for _, b := range append([]string(nil), c.cwds...) {
+			if !c.moved(pathSyntax{POSIX}.Join(b, a.s)) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// moved adds a directory the text may now be in. It keeps the earlier ones: a cd
+// that fails, or one under a condition, leaves the text where it was.
+func (c *forgeClearer) moved(d string) bool {
+	if forgeStoreName.MatchString(d) {
+		return false
+	}
+	if !forgeHasString(c.cwds, d) {
+		c.cwds = append(c.cwds, d)
+	}
+	return len(c.cwds) <= 16
+}
+
+// judgeExport admits `export GH_TOKEN`, `export GH_TOKEN=<token value>` and
+// settings from forgeSettings.
+func judgeExport(c *forgeClearer, t forgeTool, cmd shCmd, first, piped bool) bool {
+	if piped || len(cmd.words) < 2 || len(cmd.redirs) > 0 {
+		return false
+	}
+	for _, w := range cmd.words[1:] {
+		if w.bare() == "GH_TOKEN" {
+			if set, _ := c.assigned("GH_TOKEN="); !set {
+				return false
+			}
+			c.sure("GH_TOKEN", first, true)
+			continue
+		}
+		if len(w.segs) == 0 || w.segs[0].quoted {
+			return false
+		}
+		name, val, ok := strings.Cut(w.segs[0].lit, "=")
+		if !ok || w.segs[0].name != "" || w.segs[0].isSub {
+			return false
+		}
+		if name == "GH_TOKEN" {
+			if val != "" || !c.tokenValue(shWord{segs: w.segs[1:]}) {
+				return false
+			}
+			c.sure("GH_TOKEN", first, true)
+			continue
+		}
+		rest, lit := shWord{segs: w.segs[1:]}.literal()
+		if re := forgeSettings[name]; re == nil || !lit || !re.MatchString(val+rest) {
+			return false
+		}
+	}
+	return true
+}
+
+func judgeSet(c *forgeClearer, t forgeTool, cmd shCmd, first, piped bool) bool {
+	switch strings.TrimPrefix(shWords(shCmd{words: cmd.words}), "set ") {
+	case "-e", "+e", "-u", "+u", "-eu", "-o pipefail", "+o pipefail", "-eo pipefail", "-uo pipefail", "-euo pipefail", "-e -o pipefail", "-eu -o pipefail":
+		return true
+	}
+	return false
+}
+
+// judgeUnset admits the names forgeListedReads admits, less the ones a cleared text
+// depends on.
+func judgeUnset(c *forgeClearer, t forgeTool, cmd shCmd, first, piped bool) bool {
+	for _, w := range cmd.words[1:] {
+		n := w.bare()
+		if n == "GITHUB_TOKEN" || n == "GH_ENTERPRISE_TOKEN" || n == "GITHUB_ENTERPRISE_TOKEN" {
+			continue
+		}
+		if !forgeVarName.MatchString(n) || !forgeNameOK(n, nil) || c.vars[n] != nil {
+			return false
+		}
+	}
+	return len(cmd.words) > 1
+}
+
+// judgeRead takes the names after `read -r` as holding anything.
+func judgeRead(c *forgeClearer, t forgeTool, cmd shCmd, first, piped bool) bool {
+	if len(cmd.words) < 3 || cmd.words[1].bare() != "-r" {
+		return false
+	}
+	for _, w := range cmd.words[2:] {
+		n := w.bare()
+		if !forgeVarName.MatchString(n) || !forgeNameOK(n, c.lex.Env) {
+			return false
+		}
+		v := c.v(n)
+		c.grew = c.grew || !v.open || v.atom
+		v.open, v.atom = true, false
+		c.sure(n, first, true)
+	}
+	return true
+}
+
+func judgeCommand(c *forgeClearer, t forgeTool, cmd shCmd, first, piped bool) bool {
+	return len(cmd.words) == 3 && cmd.words[1].bare() == "-v" && cmd.words[2].bare() != ""
+}
+
+func judgeMint(c *forgeClearer, t forgeTool, cmd shCmd, first, piped bool) bool {
+	one := cmd
+	one.opens, one.redirs, one.next = nil, nil, "" // the output is only a path
+	_, _, ok := c.mint([]shCmd{one})
+	return ok && !piped
+}
+
+// --- readers with a language or a long flag list of their own ---
+
+var (
+	forgeRgLong = forgeRe(`^--(glob|iglob|type|type-not|files|files-with-matches|files-without-match|count|count-matches|ignore-case|smart-case|case-sensitive|line-number|no-line-number|no-heading|heading|hidden|no-ignore|no-ignore-vcs|max-count|max-depth|max-columns|context|after-context|before-context|fixed-strings|word-regexp|line-regexp|only-matching|invert-match|multiline|multiline-dotall|pcre2|color|colors|sort|sortr|stats|json|replace|with-filename|no-filename|null|text|column|trim|vimgrep|regexp|no-messages|passthru|quiet)(=|$)|^--$`)
+	// forgeRgShort: every short flag but -z, which runs a decompressor, and -L, which
+	// follows links out of the directories named.
+	forgeRgShort  = forgeRe(`^-[^-zL][^zL]*$`)
+	forgeFindTest = forgeRe(`^-(name|iname|path|ipath|not|o|a|or|and|type|maxdepth|mindepth|newer|mtime|mmin|ctime|cmin|size|print|print0|prune|empty|regex|iregex|perm|user|group|links|ls|true|false|E|P|s|x|xdev|mount)$`)
+	forgeFindTime = forgeRe(`^-[0-9]+[a-zA-Z]?$`)
+	// A sed program: addresses, then p, d, q, =, or s with a plain flag. GNU sed's e
+	// and w, and r, are not in it. A `[` must close before the next `/`, where BSD
+	// and GNU sed agree.
+	forgeSedPart = `(?:[^/\\\n\[\]]|\\[^\n]|\[[^/\\\n\[\]]+\])*`
+	forgeSedAddr = `(?:[0-9]+|\$|/` + forgeSedPart + `/)`
+	forgeSedCmd  = `(?:` + forgeSedAddr + `(?:,` + forgeSedAddr + `)?)?!?(?:[pdq=]|s/` + forgeSedPart + `/` + forgeSedPart + `/[gpI0-9]*|s\|[^|\\\n\[\]]*\|[^|\\\n]*\|[gpI0-9]*|s#[^#\\\n\[\]]*#[^#\\\n]*#[gpI0-9]*)`
+	forgeSedProg = forgeRe(`^` + forgeSedCmd + `(?:;[ ]?` + forgeSedCmd + `)*;?$`)
+	// An awk program that opens no file and runs no command: no getline, system, close,
+	// gawk @ call or ENVIRON, and no `>` or `|` anywhere after a print.
+	forgeAwkBad = forgeRe(`(?is)system|getline|close|fflush|environ|procinfo|argv|argc|@|print.*[>|]`)
+	forgeJqBad  = forgeRe(`(^|[^A-Za-z0-9_.$])(import|include|modulemeta|input_filename|get_search_list)([^A-Za-z0-9_]|$)`)
+)
+
+func judgeRg(c *forgeClearer, t forgeTool, cmd shCmd, first, piped bool) bool {
+	args, ok := c.args(cmd)
+	if !ok {
+		return false
+	}
+	for _, a := range args {
+		if strings.HasPrefix(a.s, "-") && !forgeRgLong.MatchString(a.s) && !forgeRgShort.MatchString(a.s) || !c.operand(a) {
+			return false
+		}
+	}
+	return c.path(farg{s: "."})
+}
+
+func judgeFind(c *forgeClearer, t forgeTool, cmd shCmd, first, piped bool) bool {
+	args, ok := c.args(cmd)
+	if !ok {
+		return false
+	}
+	for _, a := range args {
+		if strings.HasPrefix(a.s, "-") && !forgeFindTest.MatchString(a.s) && !forgeFindTime.MatchString(a.s) || !c.operand(a) {
+			return false
+		}
+	}
+	return c.path(farg{s: "."})
+}
+
+func judgeSed(c *forgeClearer, t forgeTool, cmd shCmd, first, piped bool) bool {
+	args, ok := c.args(cmd)
+	if !ok {
+		return false
+	}
+	prog, inPlace := false, false
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		switch {
+		case a.open:
+		case a.alt && (!prog || strings.HasPrefix(a.s, "-")):
+			return false // which value is the program is not settled
+		case !prog && (a.s == "-n" || a.s == "-E" || a.s == "-r" || a.s == "-nE" || a.s == "-En"):
+		case !prog && (a.s == "-i" || a.s == "-i.bak"):
+			inPlace = true
+			if i+1 < len(args) && args[i+1].s == "" {
+				i++ // BSD sed's empty suffix
+			}
+		case a.s == "-e" && i+1 < len(args):
+			if i++; args[i].alt || !forgeSedProg.MatchString(args[i].s) {
+				return false
+			}
+			prog = true
+		case !prog:
+			if !forgeSedProg.MatchString(a.s) {
+				return false
+			}
+			prog = true
+		case strings.HasPrefix(a.s, "-"):
+			return false
+		case inPlace && !a.glob:
+			if !c.write(a) {
+				return false
+			}
+		default:
+			if !c.path(a) {
+				return false
+			}
+		}
+	}
+	return prog || !c.final
+}
+
+func judgeAwk(c *forgeClearer, t forgeTool, cmd shCmd, first, piped bool) bool {
+	args, ok := c.args(cmd)
+	if !ok {
+		return false
+	}
+	prog := false
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		switch {
+		case a.open:
+		case a.alt && !prog:
+			return false
+		case !prog && (a.s == "-F" || a.s == "-v") && i+1 < len(args) && !args[i+1].alt:
+			i++
+		case !prog && strings.HasPrefix(a.s, "-F") && !strings.Contains(a.s, "/"):
+		case strings.HasPrefix(a.s, "-"):
+			return false
+		case !prog:
+			if forgeAwkBad.MatchString(strings.ReplaceAll(a.s, "||", "")) {
+				return false
+			}
+			prog = true
+		case !c.operand(a):
+			return false
+		}
+	}
+	return prog || !c.final
+}
+
+// judgeJq admits any filter but one that reads the environment or loads a module.
+// The value after --arg NAME is data.
+func judgeJq(c *forgeClearer, t forgeTool, cmd shCmd, first, piped bool) bool {
+	for i := 1; i < len(cmd.words); i++ {
+		if b := cmd.words[i].bare(); (b == "--arg" || b == "--argjson") && i+2 < len(cmd.words) && cmd.words[i+1].bare() != "" {
+			if !c.known(cmd.words[i+2]) || len(cmd.words[i+2].segs) != 1 || cmd.words[i+2].segs[0].name != "" && !cmd.words[i+2].segs[0].quoted {
+				return false
+			}
+			i += 2
+			continue
+		}
+		vals, ok := c.expand(cmd.words[i], false)
+		if !ok {
+			return false
+		}
+		for _, a := range vals {
+			if a.open {
+				if c.final {
+					return false
+				}
+				continue
+			}
+			if strings.HasPrefix(a.s, "-") && !forgeJqFlag.MatchString(a.s) {
+				return false
+			}
+			if jqReadsOutside(a.s, true) || forgeJqBad.MatchString(a.s) || !c.operand(a) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+var forgeJqFlag = forgeRe(`^-[rcensSjaMC]+$|^--(raw-output|compact-output|null-input|exit-status|slurp|sort-keys|raw-input|tab|join-output|arg|argjson|indent)$|^-R$|^-[rcensSjaMCR]+$`)
+
+// --- git ---
+
+// forgeGitReads: git subcommands that read or stage the local repository. None
+// reaches a remote, so none starts a credential helper, and none runs a hook.
+var forgeGitReads = map[string]bool{"status": true, "log": true, "diff": true, "show": true, "grep": true, "ls-files": true,
+	"ls-tree": true, "rev-parse": true, "rev-list": true, "branch": true, "blame": true, "merge-base": true, "cat-file": true,
+	"describe": true, "shortlog": true, "name-rev": true, "add": true, "diff-tree": true, "show-ref": true, "for-each-ref": true,
+	"check-ignore": true, "symbolic-ref": true}
+
+// forgeGitTwo: subcommands admitted only with the word after them.
+var forgeGitTwo = map[string]bool{"worktree list": true, "stash list": true, "stash show": true, "remote -v": true, "remote get-url": true}
+
+var forgeGitBad = forgeRe(`^--(ext-diff|textconv|filters|output|open-files|exec|upload-pack|receive-pack|no-index|git-dir|work-tree|config|batch|edit|interactive|patch$)|^-O`)
+
+func judgeGit(c *forgeClearer, t forgeTool, cmd shCmd, first, piped bool) bool {
+	args, ok := c.args(cmd)
+	if !ok {
+		return false
+	}
+	i := 0
+	for i < len(args) && strings.HasPrefix(args[i].s, "-") && !args[i].alt {
+		switch args[i].s {
+		case "-C":
+			if i+1 >= len(args) || args[i+1].open || args[i+1].glob || args[i+1].alt || !c.path(args[i+1]) {
+				return !c.final
+			}
+			i += 2
+		case "--no-pager", "--no-optional-locks":
+			i++
+		default:
+			return false
+		}
+	}
+	if i >= len(args) || args[i].open || args[i].alt {
+		return !c.final
+	}
+	sub := args[i].s
+	if !forgeGitReads[sub] {
+		if i+1 >= len(args) || !forgeGitTwo[sub+" "+args[i+1].s] {
+			return false
+		}
+	}
+	for _, a := range args[i+1:] {
+		if forgeGitBad.MatchString(a.s) || sub == "add" && (a.s == "-e" || a.s == "-i" || a.s == "-p") || !c.operand(a) {
+			return false
+		}
+	}
+	return true
+}
+
+// --- gh under the role's App token ---
+
+// forgeGhApp: gh commands that call the forge's API with the token they are given.
+// Off the list: auth, config, alias and extension; status, browse and codespace;
+// and what makes git talk to a remote (pr checkout, pr merge, repo clone, fork and
+// sync), which would ask git's credential helper, not GH_TOKEN. None of these can be
+// a gh alias: gh keeps no alias over or under a command that runs.
+var forgeGhApp = func() map[string]bool {
+	m := map[string]bool{}
+	for _, g := range []string{"pr view list checks diff comment edit ready review close reopen create", "issue view list comment edit create close reopen",
+		"run view list watch rerun cancel", "release view list", "workflow view list", "label list create edit",
+		"search prs issues code commits repos", "repo view", "variable list get", "cache list", "ruleset list view"} {
+		f := strings.Fields(g)
+		for _, s := range f[1:] {
+			m[f[0]+" "+s] = true
+		}
+	}
+	return m
+}()
+
+var (
+	// forgeGhData: flags whose value is text for the forge, so it may hold anything.
+	forgeGhData = map[string]bool{"--body": true, "-b": true, "--title": true, "-t": true, "--json": true, "--jq": true, "-q": true,
+		"--search": true, "-S": true, "--template": true, "--label": true, "-l": true, "--add-label": true, "--remove-label": true}
+	// forgeGhFile: flags whose value is a file gh sends.
+	forgeGhFile = map[string]bool{"--body-file": true, "-F": true, "--input": true, "--dir": true, "-D": true, "--field": true}
+	// forgeGhBad: another host, or a flag that starts a browser or an editor.
+	forgeGhBad   = forgeRe(`^--(hostname|web|editor|recover)|^-[a-zA-Z]*[we]$`)
+	forgeGhHost  = forgeRe(`(?i)^(https?://)?(api\.|www\.)?github\.com/`)
+	forgeGhRepoF = map[string]bool{"--repo": true, "-R": true}
+)
+
+// judgeGh admits a gh API command that runs with the role's token.
+func judgeGh(c *forgeClearer, t forgeTool, cmd shCmd, first, piped bool) bool {
+	set := false
+	for _, a := range cmd.assigns {
+		set = set || a.name == "GH_TOKEN"
+	}
+	if !set {
+		set, _ = c.assigned("GH_TOKEN")
+	}
+	if !set || len(cmd.words) < 3 {
+		return false
+	}
+	group, verb := cmd.words[1].bare(), cmd.words[2].bare()
+	from, runs := 3, forgeGhApp[group+" "+verb]
+	if group == "api" {
+		from, runs = 2, true
+	}
+	if !runs {
+		return false
+	}
+	head, repo := false, group == "api" || group == "search"
+	for i := from; i < len(cmd.words); i++ {
+		flag := cmd.words[i].bare()
+		head = head || flag == "--head" || flag == "-H" || strings.HasPrefix(flag, "--head=")
+		if i+1 < len(cmd.words) && forgeGhData[flag] && !(group == "api" && flag == "-t") {
+			i++
+			if !c.known(cmd.words[i]) || !shWhole(cmd.words[i]) {
+				return false
+			}
+			continue
+		}
+		repo = repo || forgeGhRepoF[flag] || strings.HasPrefix(flag, "--repo=") || strings.HasPrefix(flag, "-R")
+		vals, ok := c.expand(cmd.words[i], false)
+		if !ok {
+			return false
+		}
+		prev := cmd.words[i-1].bare()
+		for _, a := range vals {
+			if forgeGhBad.MatchString(a.s) && !(group == "run" && verb == "list" && (a.s == "-w" || a.s == "-e")) {
+				return false
+			}
+			// `gh repo view` takes HOST/OWNER/REPO.
+			if !c.ghArg(a, prev) || group == "repo" && strings.Count(a.s, "/") > 1 && !forgeGhHost.MatchString(a.s) {
+				return false
+			}
+		}
+	}
+	if group == "pr" && verb == "create" && !head {
+		return false // with no --head gh may push the branch with git
+	}
+	c.need.Gh = true
+	for _, d := range c.cwds {
+		if !repo && !forgeHasString(c.need.Repos, d) {
+			c.need.Repos = append(c.need.Repos, d)
+		}
+	}
+	if p := cmd.words[0].pos; p >= 0 && p+2 <= len(c.mask) && c.text[p:p+2] == "gh" {
+		c.mask[p], c.mask[p+1] = '_', '_'
+	}
+	return true
+}
+
+// shWhole reports whether a word is one argument whatever its variables hold.
+func shWhole(w shWord) bool {
+	for _, g := range w.segs {
+		if (g.name != "" || g.isSub) && !g.quoted {
+			return false
+		}
+	}
+	return true
+}
+
+// ghArg judges one value of a gh argument that is not text for the forge. It may
+// name no other host, where GH_TOKEN does not count, and no file in a credential
+// store.
+func (c *forgeClearer) ghArg(a farg, prev string) bool {
+	s := a.s
+	if a.open {
+		// Known to start with text of its own: neither a flag nor a host.
+		if !c.final {
+			return true
+		}
+		if !strings.ContainsAny(s, "/=") || s[0] == '-' && !strings.Contains(s, "=") || forgeGhRepoF[prev] || forgeGhFile[prev] || strings.HasPrefix(s, "--repo") || strings.HasPrefix(s, "-R") || strings.Contains(s, "@") {
+			return false
+		}
+	}
+	if a.glob {
+		return false
+	}
+	v := s
+	if strings.HasPrefix(s, "-") {
+		if _, val, ok := strings.Cut(s, "="); ok {
+			v = val
+		} else if len(s) > 2 && s[1] != '-' {
+			v = s[2:]
+		} else {
+			return true
+		}
+	}
+	if strings.HasPrefix(s, "--repo=") || strings.HasPrefix(s, "-R") || forgeGhRepoF[prev] {
+		return forgeOwnerRepo.MatchString(v)
+	}
+	if strings.Contains(v, "://") && !forgeGhHost.MatchString(v) {
+		return false
+	}
+	if strings.HasPrefix(v, "git@") {
+		return false
+	}
+	if forgeGhFile[prev] || strings.HasPrefix(s, "--body-file=") || strings.HasPrefix(s, "--input=") || strings.HasPrefix(s, "--field=") || strings.HasPrefix(s, "-F") {
+		_, file, at := strings.Cut(v, "=@")
+		if !at {
+			if strings.Contains(v, "=") && (prev == "-F" || prev == "--field") {
+				return true // key=value, no file
+			}
+			file = v
+		}
+		if file == "-" || file == "" {
+			return true
+		}
+		return c.path(farg{s: file})
+	}
+	return true
+}
