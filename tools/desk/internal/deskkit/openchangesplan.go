@@ -412,12 +412,11 @@ func (w *openWalk) complete(items []ghOpenChangeNode, truncated bool) ([]ghOpenC
 		if len(unread) > 0 {
 			return nil, false, Unverifiable(fmt.Sprintf("could-not-check: %s lists the open changes %v, and they could not be read", w.repo.Slug(), unread), nil)
 		}
-	}
-	// A page asked for early can begin before the end of the ones that stood in for its
-	// predecessor, so a change that opened again there comes late.
-	byCreation := func(a, b ghOpenChangeNode) int { return strings.Compare(b.CreatedAt, a.CreatedAt) }
-	if len(missing) > 0 || len(w.index) > 0 && !slices.IsSortedFunc(items, byCreation) {
-		slices.SortStableFunc(items, func(a, b ghOpenChangeNode) int { return cmp.Or(byCreation(a, b), cmp.Compare(b.Number, a.Number)) })
+		// The changes read by number are at the end, and pages that stood in for one that lost a
+		// change can end past the beginning of the next, which was read at another moment.
+		slices.SortStableFunc(items, func(a, b ghOpenChangeNode) int {
+			return cmp.Or(strings.Compare(b.CreatedAt, a.CreatedAt), cmp.Compare(b.Number, a.Number))
+		})
 	}
 	if len(items) > OpenChangesCeiling {
 		items, truncated = items[:OpenChangesCeiling], true

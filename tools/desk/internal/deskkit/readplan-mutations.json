@@ -46,8 +46,8 @@
     {
       "name": "the pages' order is taken for the queue's",
       "file": "internal/deskkit/openchangesplan.go",
-      "old": "\tif len(missing) > 0 || len(w.index) > 0 && !slices.IsSortedFunc(items, byCreation) {",
-      "new": "\tif len(missing) > 0 {"
+      "old": "\t\t\treturn cmp.Or(strings.Compare(b.CreatedAt, a.CreatedAt), cmp.Compare(b.Number, a.Number))",
+      "new": "\t\t\treturn cmp.Or(0, strings.Compare(b.CreatedAt[:0], a.CreatedAt[:0]))"
     },
     {
       "name": "pages are still sent after a refusal",
