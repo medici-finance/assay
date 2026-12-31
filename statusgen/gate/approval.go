@@ -881,8 +881,8 @@ func decidedBy(rec *tree.Record) string {
 // unnamed: a public record may keep the name of its human to itself.
 func unnamed(name string) bool { return strings.HasPrefix(name, "<") }
 
-// edited judges a record that is not as it landed. A ruling was given on what the record said
-// then, so other words need a new one, whether the record links it or a brief that cites it.
+// edited judges a record that is not as it landed. A ruling was given on what its header said
+// then, so other fields there need a new one, whether the record links it or a brief that cites it.
 func (g *Gate) edited(rec *tree.Record) []Reason {
 	links := g.t.Rulings(rec)
 	if len(links) > 0 && g.reworded(rec) {
