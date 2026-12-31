@@ -1,0 +1,98 @@
+{
+  "v": 1,
+  "kind": "run",
+  "brief": "forge-neutral/07",
+  "at": "2026-12-28T09:16:47Z",
+  "by": {
+    "login": "assay-verifier-app[bot]",
+    "uid": 306482097,
+    "kind": "app",
+    "for": "ian"
+  },
+  "commit": "09b206ccb8ddbac2892b5cd3043d7b43f63c662d",
+  "basis": "recorded",
+  "run": {
+    "tree": "268bbf35f8f4e1e92be902a2b3f05514f7422568",
+    "checks": [
+      {
+        "id": "2",
+        "hash": "a507574eecbf8199e09b6886c63554b4921b22da",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:6008c0f133aeea0dd3d60bce4c6ad19c7913147dcdc69a41bfe819baa1b06df0",
+        "sandbox": "none",
+        "base": "fail"
+      },
+      {
+        "id": "3",
+        "hash": "a9e233e991cce05c74404f707bc8bbc365ec1f3e",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:e9410a71b8f40e0a0aa04a47677b8261d78305cf839300f0f6e66ebaf9725731",
+        "sandbox": "none",
+        "base": "fail"
+      },
+      {
+        "id": "4",
+        "hash": "8926da903528d557d9c4a3d1d58d2b7266451643",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:193c4dbad91b90fc22e390cdd03e52640c5abb39b04d764292c69c16c947f3b6",
+        "sandbox": "none",
+        "base": "fail"
+      },
+      {
+        "id": "5",
+        "hash": "9a976988eb7990836dc76a1a56acc83d4a78e87a",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:10668590583ce11b31d45227559898003820c77802836764a0049bd67cd7a84c",
+        "sandbox": "none",
+        "base": "fail"
+      },
+      {
+        "id": "8",
+        "hash": "7ccbaacc9da507635832790eee0b87d68ab662ca",
+        "result": "fail",
+        "exit": 0,
+        "output": "sha256:b9e1483b9dafae6aaea295ba4c0459c99b0b65888708e8898e70f2162df23e68",
+        "sandbox": "none",
+        "base": "fail"
+      },
+      {
+        "id": "9",
+        "hash": "6690eb3aa4733c2286bc9607d145ec67e008880e",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:ed33429fd6de4e9fde04cbbcf0ab02a9012a89c8863be40b220ca3f2381a25c2",
+        "sandbox": "none",
+        "base": "fail"
+      },
+      {
+        "id": "10",
+        "hash": "e5746b8c649332a58965dc73a059f7d0957771a4",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:2fa5e79524b1683a1260ee8f2472c1ce8ebbce2e8f461dc424e8234da60210f9",
+        "sandbox": "none",
+        "base": "fail"
+      },
+      {
+        "id": "12",
+        "hash": "a4e747b5808cca42bc1f93d21547d3be388cb748",
+        "result": "pass",
+        "exit": 0,
+        "output": "sha256:9aa52a12f7b0d8c22fb6e2b18e0032301de9cc002adcee6927134e20b7c2b1a3",
+        "sandbox": "none",
+        "base": "fail"
+      }
+    ],
+    "started": "2026-12-28T09:14:04Z",
+    "verdict": "fail",
+    "base_commit": "39ec71f0c7aded876ee4914f384170f976e3f14f",
+    "tool": "statusgen v1.0.110",
+    "model": "claude-opus-5-6",
+    "tier": "strong",
+    "dispatcher": "assay-desk-app[bot]"
+  }
+}

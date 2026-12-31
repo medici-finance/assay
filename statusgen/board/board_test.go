@@ -1387,3 +1387,18 @@ func TestWhichNumberIsAPullRequest(t *testing.T) {
 		}
 	}
 }
+
+// Only a check that still lacks a result can leave a brief waiting for a place to run it. One
+// that a person answers is not run anywhere, whatever its last run recorded.
+// regression: #9458
+func TestOnlyAnUnrunCheckIsHeld(t *testing.T) {
+	one := fact.Check{ID: "1", Class: "ci", Run: "make one"}
+	for class, held := range map[string]bool{"ci": true, "human": false} {
+		br := brief("a/01", fact.Implemented, 1, checks(one, fact.Check{ID: "9", Class: class, Text: "sign it"}), ran(1, fact.Held, nil),
+			func(b *tree.Brief) { b.Events[1].Run.Checks[0].Result = fact.Pass })
+		w := Build(world(stream("a", "P1", br)), Options{}).Waiting[0]
+		if got := w.Bucket == EnvBlocked; got != held {
+			t.Errorf("check 9 of class %s: %s, %s", class, w.Bucket, w.Act)
+		}
+	}
+}

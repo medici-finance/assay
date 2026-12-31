@@ -114,6 +114,9 @@ explicit required inputs. Git worktree pruning remains with `deskwt`.
 The task's `TMPDIR` is the only scratch location: never a harness session scratchpad or
 another system temp path. Never create a private Go build or module cache; pass the
 inherited `GOCACHE` and `GOMODCACHE` values on every Go command.
+Every run of one desk session inherits the same `TMPDIR`, so write each body, decision and
+workpad file in the scratch folder your assignment names, which is inside it, and pass it
+by its full path. Never choose a file by how recent it is.
 
 Before the final completion message, persist required outcomes/evidence at their canonical
 destination and read them back. If this session owns `ASSAY_SCRATCH_ID`, and every task

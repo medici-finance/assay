@@ -70,13 +70,7 @@ func fetchItem(repo string, n int, kind deskkit.TargetKind) (item, error) {
 	if ferr != nil {
 		return item{}, ferr
 	}
-	var iss *deskkit.Issue
-	var err error
-	if kind != "" {
-		iss, err = fg.GetIssueTyped(fr, n, kind)
-	} else {
-		iss, err = fg.GetIssue(fr, n)
-	}
+	iss, err := taken[*deskkit.Issue](fg, fr, askedFor{repo: repo, op: opItem, n: n, kind: kind})
 	if err != nil {
 		detail := ""
 		if kind == "" {
@@ -100,6 +94,15 @@ func fetchItem(repo string, n int, kind deskkit.TargetKind) (item, error) {
 
 		CreatedAt: iss.CreatedAt,
 	}, nil
+}
+
+// readItem is fetchItem's request: the typed read when the caller stated the kind, else the one
+// that resolves it.
+func readItem(fg deskkit.Forge, fr deskkit.ForgeRepo, n int, kind deskkit.TargetKind) (*deskkit.Issue, error) {
+	if kind != "" {
+		return fg.GetIssueTyped(fr, n, kind)
+	}
+	return fg.GetIssue(fr, n)
 }
 
 // refuseDecisionItem is the label gate. Called for every close in every mode.
@@ -131,7 +134,7 @@ func requireMergedPR(repo string, n int) error {
 	if ferr != nil {
 		return ferr
 	}
-	pr, err := fg.GetPullRequest(fr, n)
+	pr, err := taken[*deskkit.PullRequest](fg, fr, askedFor{repo: repo, op: opPull, n: n})
 	if err != nil {
 		return deskkit.Unverifiable(fmt.Sprintf(
 			"could-not-check: cannot read %s#%d as a pull request — whether it MERGED is unknown, "+
@@ -146,7 +149,7 @@ func requireMergedPR(repo string, n int) error {
 			repo, n, deskkit.StripControl(pr.State)))
 	}
 	// A merge into a side branch has not landed either (#8886).
-	return deskkit.RequireDefaultBranchMerge(fg, fr, pr)
+	return deskkit.RequireDefaultBranchMerge(defaultBranch{fg}, fr, pr)
 }
 
 // prRefRe finds `#<N>`, `<owner>/<repo>#<N>` and PR permalinks in an issue body.
@@ -200,6 +203,7 @@ func postComment(repo string, n int, kind deskkit.TargetKind, body string) error
 	if ferr != nil {
 		return ferr
 	}
+	forget()
 	if _, err := fg.PostCommentTyped(fr, n, kind, body); err != nil {
 		return deskkit.Unverifiable(fmt.Sprintf(
 			"could-not-check: the pre-close comment on %s#%d may or may not have posted", repo, n), err)
@@ -216,6 +220,7 @@ func reopenItem(repo string, n int) error {
 	if ferr != nil {
 		return ferr
 	}
+	forget()
 	if err := fg.ReopenIssue(fr, n); err != nil {
 		return deskkit.Unverifiable(fmt.Sprintf("could-not-check: reopening %s#%d did not confirm", repo, n), err)
 	}
@@ -250,6 +255,7 @@ func closeItem(repo string, n int, kind deskkit.TargetKind, reason string, verif
 	if kind == deskkit.TargetChange {
 		reason = ""
 	}
+	forget()
 	if err := fg.CloseIssueTyped(fr, n, kind, reason); err != nil {
 		return deskkit.Unverifiable(fmt.Sprintf("could-not-check: closing %s#%d did not confirm", repo, n), err)
 	}

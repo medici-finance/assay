@@ -8,6 +8,12 @@
   },
   "mutations": [
     {
+      "name": "an answer asked for before a write is still used after it (reddens TestAnswerTakenOnceAndDroppedByAWrite)",
+      "file": "cmd/deskclose/github.go",
+      "old": "\tforget()\n\tif _, err := fg.PostCommentTyped(",
+      "new": "\tif _, err := fg.PostCommentTyped("
+    },
+    {
       "name": "a WORKER token falls through to the reviewer half (the single-actor close, restated as a mutation)",
       "file": "cmd/deskclose/superseded.go",
       "old": "\tif who.role == roleWorker {",
@@ -81,9 +87,9 @@
     },
     {
       "name": "the proposal thread is read UNTYPED again (an issue reads another object's notes)",
-      "file": "cmd/deskclose/superseded.go",
-      "old": "\tcomments, err := fg.ListCommentsTyped(fr, n, kind)",
-      "new": "\tcomments, err := fg.ListComments(fr, n)"
+      "file": "cmd/deskclose/ahead.go",
+      "old": "\t\treturn fg.ListCommentsTyped(fr, r.n, r.kind)",
+      "new": "\t\treturn fg.ListComments(fr, r.n)"
     },
     {
       "name": "a stated kind no longer selects the read (the typed form resolves nothing)",
