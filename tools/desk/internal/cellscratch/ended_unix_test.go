@@ -381,6 +381,11 @@ func TestScratchDeadDeskDryRun(t *testing.T) {
 	s := scratchStore(t)
 	quietSystem(s)
 	r := deadDesk(t, s)
+	plantBuild(t, r)
+	rec, err := s.record(r.Record.ID)
+	must(t, err)
+	rec.Created = rec.Created.Add(-DefaultPolicy().MaxAge - time.Hour)
+	must(t, s.save(rec))
 	before := rootSnapshot(t, s.Path)
 	if row := rowOf(t, s, r, false); row.Action != "keep" || !strings.Contains(row.Reason, "an applied sweep records that") {
 		t.Fatalf("dry run: %+v", row)
@@ -544,6 +549,14 @@ func TestScratchFinishedUnprovedReason(t *testing.T) {
 	must(t, s.save(rec))
 	s.sys.group = func(int) (bool, error) { return false, nil }
 	if row := rowOf(t, s, r, true); row.Action != "keep" || !strings.Contains(row.Reason, "not proved gone: a process is still running") {
+		t.Fatalf("row: %+v", row)
+	}
+	// A hidden leftover that might be anyone's holds a dead desk, never a finished one.
+	s.sys.group = func(int) (bool, error) { return true, nil }
+	s.sys.holders = func() (cellstop.ScratchUse, error) {
+		return cellstop.ScratchUse{Hidden: 1, Strays: []cellstop.HiddenStray{{PID: 77, Program: "/bin/bash"}}}, nil
+	}
+	if row := rowOf(t, s, r, true); row.Action != "reclaim-work" {
 		t.Fatalf("row: %+v", row)
 	}
 	fresh := scratchRun(t, s)

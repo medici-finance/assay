@@ -202,6 +202,11 @@ func (s *Store) unused(r Record) (bool, string) {
 		return false, fmt.Sprintf("a process it started is still running: pid %v", pids)
 	}
 	for _, stray := range use.Strays {
+		// A finished task ended through its own supervisor, which ran down its
+		// children: a guess about a stranger adds nothing to that.
+		if r.State != "running" && r.State != "recovered" {
+			break
+		}
 		if time.Since(r.Created) > StrayHold {
 			break
 		}

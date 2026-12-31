@@ -676,7 +676,7 @@ func (s *Store) Sweep(p Policy, apply bool) (rep Report, err error) {
 			} else {
 				// A dead desk is recognised before its tree is judged, so an unreadable
 				// tree never delays the start of its grace.
-				alive := ""
+				alive, wouldRecognise := "", false
 				_, receiptErr := s.receipt(e.Name())
 				if r.State == "running" && receiptErr != nil {
 					before := r
@@ -686,6 +686,7 @@ func (s *Store) Sweep(p Policy, apply bool) (rep Report, err error) {
 						contained = append(contained, fmt.Errorf("%s: %w", e.Name(), recogniseErr))
 					} else if alive == "" && !apply {
 						alive = "the desk ended; an applied sweep records that and starts its handoff grace"
+						wouldRecognise = true
 					}
 					if r != before {
 						old, _ := json.Marshal(before)
@@ -729,6 +730,9 @@ func (s *Store) Sweep(p Policy, apply bool) (rep Report, err error) {
 					contained = append(contained, fmt.Errorf("%s: %w", e.Name(), errors.Join(sizeErr, walkErr)))
 				case r.State == "resumable":
 					row.Reason = "resumable task"
+				case receiptErr != nil && wouldRecognise:
+					// The applied sweep takes nothing yet, so neither does its dry run.
+					row.Reason = "unfinished task: " + alive
 				case receiptErr != nil:
 					plan, buildErr := s.abandonedBuild(r, p, seen)
 					row.Reason, row.Kept = plan.wait, plan.kept
