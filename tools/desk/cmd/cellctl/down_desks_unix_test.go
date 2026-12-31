@@ -110,3 +110,17 @@ esac
 		})
 	}
 }
+
+// A label is whatever a program in the tab put there.
+func TestDownOnlyDesksShowsNoControlCharacters(t *testing.T) {
+	c, _ := cockpitStub(t, "herdr", `case "$1 $2" in
+"workspace list") echo '{"result":{"workspaces":[{"workspace_id":"w1","tokens":{"cellctl_owner":"ours"}}]}}' ;;
+"tab list") printf '%s' '{"result":{"tabs":[{"tab_id":"w1:t2","label":"a\u001b[2Jb"}]}}' ;;
+"tab close") exit 1 ;;
+esac
+`)
+	receipt(t, c, "herdr", "worker-desk", "w1:t2")
+	if _, err := c.closeDeskWindows("herdr"); err == nil || strings.Contains(err.Error(), "\x1b") || !strings.Contains(err.Error(), `a\x1b[2Jb`) {
+		t.Errorf("%q", err)
+	}
+}

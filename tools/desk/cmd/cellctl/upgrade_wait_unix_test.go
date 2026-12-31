@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/medici-finance/assay/tools/desk/internal/cellcadence"
+	"github.com/medici-finance/assay/tools/desk/internal/cellop"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
@@ -300,7 +301,7 @@ func TestUpgradeBackBeforeTheMerge(t *testing.T) {
 				if w.main("") != main || w.read("cells/acme/cell.env") != env || exists(filepath.Join(w.dir, "cells/acme/upgrade/state.json")) {
 					t.Error("something is left of the upgrade")
 				}
-				if c := w.gl.Changes[1]; requested && c.State != "closed" || strings.Contains(w.said, "still run, though") || !strings.Contains(w.said, "The upgrade is withdrawn.") {
+				if c := w.gl.Changes[1]; requested && c.State != "closed" || strings.Contains(w.said, "still run, though") || !strings.Contains(w.said, "The upgrade is withdrawn.") || strings.Contains(w.said, "opens the desks a second time") != (kind == "k8s") {
 					t.Errorf("the request is %s\n%s", c.State, w.said)
 				}
 			})
@@ -321,7 +322,7 @@ func TestUpgradeBackBeforeTheMerge(t *testing.T) {
 			if w.onRequest = merges; looks == 1 {
 				w.onRequest = func() { w.onRequest = merges }
 			}
-			if err := w.types("y\n", true); err == nil || !strings.Contains(err.Error(), "merged just now") || w.pin() != "assay v2.0.0" {
+			if err := w.types("y\n", true); err == nil || !strings.Contains(err.Error(), "merged just now") || strings.Contains(err.Error(), "--back") || w.pin() != "assay v2.0.0" {
 				t.Fatalf("%v, main pins %s\n%s", err, w.pin(), w.said)
 			}
 			if err := w.types("y\n", true); err != nil || w.pin() != "assay v1.0.0" {
@@ -375,5 +376,157 @@ func TestUpNamesAnUnfinishedUpgrade(t *testing.T) {
 	w.write("cells/acme/upgrade/state.json", "{}")
 	if out := up(); !strings.HasSuffix(out, line) {
 		t.Errorf("said:\n%s", out)
+	}
+}
+
+// kubernetes makes the cell one of kind k8s.
+func (w *upgradeWorld) kubernetes() {
+	w.write("cells/acme/cell.env", strings.Replace(w.read("cells/acme/cell.env"), "CELL_KIND=house", "CELL_KIND=k8s", 1))
+}
+
+// breaksAtTheRequest is an upgrade whose window is closed while it waits for the merge.
+func (w *upgradeWorld) breaksAtTheRequest() {
+	defer func() { _ = recover() }()
+	w.onRequest = func() { panic("window closed") }
+	_ = w.types("y\n", false)
+}
+
+// `cellctl up` of an old version opens the desks of a k8s cell a second time, so no end of a run with
+// that version sends the person there.
+func TestUpgradeNamesTheWindowOfOldDesks(t *testing.T) {
+	const window = "To look at them: tmux attach -t '=acme-cell:'\nDon't type `cellctl up` on v1.0.0, it opens the desks a second time."
+	for _, end := range []string{"back", "closed request"} {
+		t.Run(end, func(t *testing.T) {
+			w := newUpgradeWorld(t, "gitlab")
+			w.installed("v1.0.0")
+			w.kubernetes()
+			w.close = end != "back"
+			err := w.types("y\n", false)
+			if end == "back" && err == nil {
+				err = w.types("y\n", true)
+			}
+			if err != nil || !strings.Contains(w.said, window) || strings.Contains(w.said, "look at them: cellctl up") {
+				t.Errorf("%v\n%s", err, w.said)
+			}
+			w.startedOld()
+		})
+	}
+	for _, c := range []struct{ kind, from, cockpit, want string }{
+		{"house", "v1.0.99", "tmux", ""},
+		{"k8s", "v1.0.113", "tmux", ""},
+		{"k8s", "v1.0.112", "herdr", "the tabs of the workspace acme in Herdr"},
+		{"k8s", "v1.0.99", "orca", "the terminals acme-<role> in Orca"},
+	} {
+		u := &upgrade{c: &Cell{Name: "acme", Kind: c.kind}, st: upgradeState{From: c.from, Cockpit: c.cockpit}}
+		if got := u.atOldDesks(); (got == "") != (c.want == "") || !strings.Contains(got, c.want) {
+			t.Errorf("%+v: %s", c, got)
+		}
+	}
+}
+
+// Only the desks at work are named, and once, in whatever order the looks find them.
+func TestUpgradeNamesOnlyTheDesksAtWork(t *testing.T) {
+	act := func(id, o string) cellop.ActionResult { return actionResult("acme", id, o, "") }
+	stopped, busy := drained(cellop.Result{Actions: []cellop.ActionResult{act("pause", cellop.ActionOK), act("stop:the-desk", cellop.ActionOK), act("wait:worker-desk", cellop.ActionNotRun),
+		act("wait:review-desk", cellop.ActionNotRun), act("stop:verify-desk", cellop.ActionNotRun), act("stop:intake-desk", cellop.ActionFailed)}})
+	if fmt.Sprint(stopped, busy) != "[the-desk] [intake-desk review-desk worker-desk]" {
+		t.Error(stopped, busy)
+	}
+	u := &upgrade{c: &Cell{Name: "acme"}}
+	said := captureStdout(t, func() {
+		for _, roles := range [][]string{{"review-desk", "worker-desk"}, nil, {"review-desk", "worker-desk"}, {"worker-desk"}} {
+			u.tellBusy(roles)
+		}
+	})
+	if strings.Count(said, "Still at work: review-desk worker-desk.") != 1 || strings.Count(said, "Still at work") != 2 {
+		t.Errorf("said:\n%s", said)
+	}
+}
+
+// Whoever breaks off the wait hears that the desks are paused, and a desk that stops says why.
+func TestUpgradeSaysThatTheDesksArePaused(t *testing.T) {
+	w := newUpgradeWorld(t, "gitlab")
+	cell := w.cell()
+	cell.Config = filepath.Join(w.dir, "config")
+	u := &upgrade{c: cell}
+	flag := func() string {
+		return w.read("config/" + filepath.Base((&interimLifecycle{c: cell}).pauseFlag("worker-desk")))
+	}
+	if _, err := cell.lifecycle().PauseAs([]string{"worker-desk"}, ""); err != nil || !strings.HasPrefix(flag(), "cellctl pause acme at ") || u.closedNow() != "" {
+		t.Errorf("%v, a pause of the person: %q, flag %q", err, u.closedNow(), flag())
+	}
+	if _, _, err := cell.lifecycle().Resume(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cell.lifecycle().PauseAs([]string{"worker-desk"}, upgradeOwner); err != nil || flag() != unfinished("acme")+"\n" {
+		t.Errorf("%v, flag %q", err, flag())
+	}
+	const paused = "\nUntil then the desks of this cell are paused and take nothing new."
+	if got := u.closedNow(); got != paused+" The same command with --back at its end lifts that." {
+		t.Errorf("forward: %q", got)
+	}
+	if u.back = true; u.closedNow() != paused {
+		t.Errorf("on the way back: %q", u.closedNow())
+	}
+	if u.closed = true; u.closedNow() != "\nUntil then the desks of this cell are closed." {
+		t.Errorf("closed, on the way back: %q", u.closedNow())
+	}
+}
+
+// The way back closes the request that this upgrade opened, and no other.
+func TestUpgradeBackClosesOnlyItsOwnRequest(t *testing.T) {
+	for name, found := range map[string]bool{"found": true, "opened": false, "opened and broken off right after": false} {
+		t.Run(name, func(t *testing.T) {
+			w := newUpgradeWorld(t, "gitlab")
+			w.installed("v1.0.0")
+			w.breaksAtTheRequest()
+			if found { // for this cell it is a request of another one
+				if err := os.RemoveAll(filepath.Join(w.dir, "cells/acme/upgrade")); err != nil {
+					t.Fatal(err)
+				}
+			} else if name != "opened" {
+				w.edit(func(st *upgradeState) { st.Number, st.URL, st.Changes = 0, "", st.Changes[:0] })
+			}
+			if name != "opened" {
+				w.breaksAtTheRequest()
+			}
+			w.merge = false
+			if err := w.types("y\n", true); err != nil || len(w.gl.Changes) != 1 {
+				t.Fatalf("%v, %d requests\n%s", err, len(w.gl.Changes), w.said)
+			}
+			if c := w.gl.Changes[1]; (c.State == "opened") != found || strings.Contains(w.said, "/merge_requests/1 stays open") != found {
+				t.Errorf("the request is %s\n%s", c.State, w.said)
+			}
+			w.startedOld()
+		})
+	}
+	t.Run("the forge refuses", func(t *testing.T) {
+		w := newUpgradeWorld(t, "gitlab")
+		w.installed("v1.0.0")
+		w.breaksAtTheRequest()
+		w.merge, w.refuses = false, true
+		if err := w.types("y\n", true); err == nil || !strings.Contains(err.Error(), "403 Forbidden\nClose it in the browser, then type `cellctl upgrade --back` again.") {
+			t.Fatalf("%v\n%s", err, w.said)
+		}
+		w.gl.Changes[1].State = "closed"
+		if err := w.types("y\n", true); err != nil {
+			t.Fatalf("%v\n%s", err, w.said)
+		}
+		w.startedOld()
+	})
+}
+
+// A program that was killed says nothing, so no line above says why.
+func TestUpgradeSaysThatAProgramWasKilled(t *testing.T) {
+	w := newUpgradeWorld(t, "gitlab")
+	w.write("at-down", "kill -9 $$\n")
+	if err := w.types("y\n", false); err == nil || !strings.HasPrefix(err.Error(), "The desks could not be closed; the program was killed; the machine may have too little memory. When") {
+		t.Errorf("%v\n%s", err, w.said)
+	}
+	for script, want := range map[string]bool{"kill -9 $$": true, "sh -c 'kill -9 $$'; exit $?": true, "exit 1": false} {
+		_, err := sh("", "sh", "-c", script)
+		if err == nil || strings.Contains(err.Error(), tooLittle) != want || (whyNot(err) == tooLittle) != want {
+			t.Errorf("%s: %v", script, err)
+		}
 	}
 }

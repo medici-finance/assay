@@ -2816,9 +2816,14 @@ file and says what has to change. Results that the desks recorded after the upgr
 of a brief; they stay in the history of the repository.
 
 As long as nothing is merged and no tool is exchanged, `--back` only closes the request and lets the desks
-take new work again. It waits for no desk and closes none.
+take new work again. It waits for no desk and closes none. A request that was open already when the upgrade
+came to it, such as one of another cell of the project, stays open, and the command names it.
 
-While an upgrade is unfinished, `cellctl up` ends with a line that names both commands.
+On a k8s cell that is back on v1.0.112 or older, don't type `cellctl up` while its desks run: these versions
+open them a second time. The last line of `--back` says where the desks are.
+
+While an upgrade is unfinished, `cellctl up` ends with a line that names both commands. A desk that the upgrade
+paused gives the same line as its reason when it stops.
 
 Root starts the `deskinstall` that is installed already. Where there is none yet that can do this, it starts
 the one of the release that `main` pins, out of a copy that only root can change.

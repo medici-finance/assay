@@ -41,6 +41,7 @@ type upgradeWorld struct {
 	said         string
 	merge, close bool // what the person does with an open request
 	onRequest    func()
+	refuses      bool // the forge lets nobody close a request
 	args         []string
 	late         bool // the person acts right after a look, not before it
 }
@@ -192,6 +193,13 @@ func (f *personForge) GetPullRequest(repo deskkit.ForgeRepo, n int) (*deskkit.Pu
 		f.w.person(n)
 	}
 	return pr, err
+}
+
+func (f *personForge) CloseIssueTyped(repo deskkit.ForgeRepo, n int, kind deskkit.TargetKind, why string) error {
+	if f.w.refuses {
+		return errors.New("403 Forbidden")
+	}
+	return f.Forge.CloseIssueTyped(repo, n, kind, why)
 }
 
 func (f *personForge) RepoVisibility(deskkit.ForgeRepo) (string, error) { return "private", nil }

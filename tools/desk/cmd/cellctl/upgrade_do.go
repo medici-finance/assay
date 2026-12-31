@@ -132,7 +132,7 @@ func (u *upgrade) closeDesks() error {
 		}
 	}
 	if err != nil {
-		return plainf("%s\nThe desks could not be closed; the lines above say why. When that is mended, type `cellctl upgrade` again.", ending(out, 8))
+		return plainf("%s\nThe desks could not be closed; %s. When that is mended, type `cellctl upgrade` again.", ending(out, 8), whyNot(err))
 	}
 	told := false
 	for end := time.Now().Add(upgradeGrace); u.running(); time.Sleep(upgradePoll / 4) {
@@ -204,11 +204,16 @@ func (u *upgrade) openReady(f deskkit.Forge, title, body string) (*deskkit.PullR
 		return nil, plainf("The request %s comes from the branch %s, but it does not go to main or `cellctl upgrade` did not open it. Close it, then type `cellctl upgrade` again.", pr.URL, branch)
 	}
 	if pr == nil {
+		u.st.Opened = true // if this is broken off right after it, the next run finds the request
+		if err := u.save(); err != nil {
+			return nil, err
+		}
 		quiet := deskkit.SetOutboundNoticeWriter(io.Discard) // the text is this program's own
 		ref, err := f.CreateDraftChange(repo, deskkit.DraftChangeInput{Title: title, Body: requestLead + body, Head: branch, Base: "main"})
 		quiet()
 		if err != nil {
-			return nil, err
+			u.st.Opened = false
+			return nil, errors.Join(err, u.save())
 		}
 		pr = &deskkit.PullRequest{Number: ref.Number, NodeID: ref.NodeID, URL: ref.URL, Draft: true}
 	}
@@ -372,7 +377,7 @@ func (u *upgrade) ours(pr *deskkit.PullRequest) bool {
 
 // merged ends the wait. What main lacks after it is another change, of another request.
 func (u *upgrade) merged(pr *deskkit.PullRequest) (bool, error) {
-	u.st.Number = 0
+	u.st.Number, u.st.Opened = 0, false
 	if err := u.save(); err != nil {
 		return false, err
 	}
@@ -482,7 +487,7 @@ func (u *upgrade) asRoot(args ...string) error {
 			return nil
 		}
 		if line[0] != "sudo" || !errors.As(err, &ee) || ee.ExitCode() != 1 || asked == 100 {
-			return plainf("The tools in %s were not exchanged; the lines above say why. When that is mended, type `cellctl upgrade` again.", toolsDir)
+			return plainf("The tools in %s were not exchanged; %s. When that is mended, type `cellctl upgrade` again.", toolsDir, whyNot(err))
 		}
 		fmt.Print("The password was not given. Press Enter when you have it at hand, or Ctrl-C to go on another time. ")
 		if _, err := readLine(); err != nil {
@@ -699,6 +704,9 @@ func (u *upgrade) pluginTo(tag string) error {
 		cmd := exec.Command("claude", append([]string{"plugin"}, args...)...)
 		cmd.Dir, cmd.Env = u.c.Repo, append(os.Environ(), "CLAUDE_CONFIG_DIR="+u.config())
 		out, err := u.apart(cmd)
+		if killed(err) {
+			err = fmt.Errorf("%w: %s", err, tooLittle)
+		}
 		if err != nil {
 			err = fmt.Errorf("claude plugin %s: %w\n%s", strings.Join(args, " "), err, ending(out, 6))
 		}
@@ -776,7 +784,7 @@ func (u *upgrade) up(bin, want string) error {
 		}
 		return nil
 	}
-	return plainf("%s\nThe desks did not start; the lines above say why. Then type `cellctl upgrade` again.", ending(said, 8))
+	return plainf("%s\nThe desks did not start; %s. Then type `cellctl upgrade` again.", ending(said, 8), whyNot(err))
 }
 
 func (u *upgrade) startOld() error {
@@ -939,18 +947,20 @@ func (u *upgrade) goBack() error {
 			return err
 		}
 		if !pr.Merged {
-			if pr.State != "closed" {
+			if !u.st.Opened && pr.State != "closed" {
+				say("%s stays open, because this upgrade did not open it. Another cell of the project may wait for it.", u.st.URL)
+			} else if pr.State != "closed" {
 				failed := f.CloseIssueTyped(u.repo(), u.st.Number, deskkit.TargetChange, "")
 				if err := look(); err != nil {
 					return err
 				} else if failed != nil {
-					return failed
+					return plainf("The forge did not let me close %s: %s\nClose it in the browser, then type `cellctl upgrade --back` again.", u.st.URL, ending(failed.Error(), 1))
 				}
 				say("Closed %s; it was not merged.", u.st.URL)
 			}
 			u.st.Changes = u.st.Changes[:len(u.st.Changes)-1]
 		}
-		u.st.Number, u.st.URL = 0, ""
+		u.st.Number, u.st.URL, u.st.Opened = 0, "", false
 	}
 	u.st.Back, u.agreed = true, true
 	if err := u.save(); err != nil {
@@ -960,7 +970,7 @@ func (u *upgrade) goBack() error {
 		if err := u.asBefore(); err != nil {
 			return err
 		}
-		say("\nThe upgrade is withdrawn. The cell stays at Assay %s, and its desks run.", orWord(u.st.From, "the version it has"))
+		say("\nThe upgrade is withdrawn. The cell stays at Assay %s, and its desks run. %s", orWord(u.st.From, "the version it has"), u.atOldDesks())
 		return nil
 	}
 	if err := u.readMain(); err != nil {
@@ -1016,7 +1026,7 @@ func (u *upgrade) goBack() error {
 	if u.jobsBack != "" {
 		say("Somebody changed the same lines of %s in %s since the upgrade, so I left that file as it is. For %s it has to change like this:\n%s", jobFile, u.slug(), u.st.From, u.jobsBack)
 	}
-	say("\nAssay %s is back, and its desks are starting. To look at them: cellctl up %s", orWord(u.st.From, "as before"), u.c.Name)
+	say("\nAssay %s is back, and its desks are starting. %s", orWord(u.st.From, "as before"), orWord(u.atOldDesks(), "To look at them: cellctl up "+u.c.Name))
 	if strings.Contains(string(u.pins), "assay "+u.st.To+"\n") {
 		say("The main branch of %s still pins %s, because it was not this upgrade that changed it. As long as it does, `cellctl upgrade` goes there again.", u.slug(), u.st.To)
 	}
@@ -1025,7 +1035,7 @@ func (u *upgrade) goBack() error {
 
 // stay ends a way back that did not work out: forwards is open again, and what is new runs.
 func (u *upgrade) stay(why string) error {
-	u.st.Back, u.st.Number, u.st.URL = false, 0, ""
+	u.st.Back, u.st.Number, u.st.URL, u.st.Opened = false, 0, "", false
 	if err := u.save(); err != nil {
 		return err
 	}

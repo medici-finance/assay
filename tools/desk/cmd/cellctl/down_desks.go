@@ -55,7 +55,7 @@ func (c *Cell) closeDeskWindows(cockpit string) (all bool, err error) {
 			continue
 		}
 		if _, err := k.exec("herdr", "tab", "close", t.ID); err != nil {
-			failed = errors.Join(failed, fmt.Errorf("herdr tab close %s (%s): %w", t.ID, t.Label, err))
+			failed = errors.Join(failed, fmt.Errorf("herdr tab close %s (%s): %w", t.ID, deskkit.GraphicText(t.Label), err))
 		}
 	}
 	if w.DefaultTab != "" && w.DefaultTab == own { // the next `up` would close it

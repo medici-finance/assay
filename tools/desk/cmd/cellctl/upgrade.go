@@ -38,8 +38,9 @@ type upgradeState struct {
 	Moved  []string `json:"moved"`  // folders whose old programs now stand aside
 	Number int      `json:"number"` // the request
 	URL    string   `json:"url"`
-	Back   bool     `json:"back"`  // on the way back
-	Early  bool     `json:"early"` // nothing was merged or exchanged when that began
+	Back   bool     `json:"back"`   // on the way back
+	Early  bool     `json:"early"`  // nothing was merged or exchanged when that began
+	Opened bool     `json:"opened"` // this upgrade opened the request; else it found one that was open
 	// Changes are what the requests changed: main before, and the commit.
 	Changes [][2]string `json:"changes"`
 	Heads   []string    `json:"heads"` // what this program put on the branches of its requests
@@ -181,15 +182,41 @@ func (u *upgrade) whole(back bool) error {
 	return nil
 }
 
-// closedNow is what a person has to know whenever the program ends before its work does.
+// closedNow is what a person has to know whenever the program ends before its work does. On the way
+// back it does not offer the way back.
 func (u *upgrade) closedNow() string {
-	switch {
-	case !u.closed:
-		return ""
-	case u.st.Back:
-		return "\nUntil then the desks of this cell are closed."
+	is, back := "closed", "starts them again with the old version"
+	if !u.closed {
+		if is, back = "paused and take nothing new", "lifts that"; !u.paused() {
+			return ""
+		}
 	}
-	return "\nUntil then the desks of this cell are closed. The same command with --back at its end starts them again with the old version."
+	if is = "\nUntil then the desks of this cell are " + is + "."; u.back || u.st.Back {
+		return is
+	}
+	return is + " The same command with --back at its end " + back + "."
+}
+
+// paused: a pause that this command set still holds.
+func (u *upgrade) paused() bool {
+	rec, err := (&interimLifecycle{c: u.c}).readPauseRecord()
+	return err == nil && slices.ContainsFunc(rec.Flags, func(f createdFlag) bool { return f.By == upgradeOwner && exists(f.Path) })
+}
+
+// atOldDesks says how to look at the desks when an old version of a k8s cell runs again, "" for every
+// other cell. Up to v1.0.112 `cellctl up` does not see that they run.
+func (u *upgrade) atOldDesks() string {
+	if u.c.Kind != "k8s" || newer(u.st.From, "v1.0.112") {
+		return ""
+	}
+	where := "the terminals " + surfaceName(u.c.Name, "<role>") + " in Orca"
+	switch u.st.Cockpit {
+	case "tmux":
+		where = "tmux attach -t " + paneShellFor(runtime.GOOS, "tmux").quote(tmuxTarget(u.c.Session))
+	case "herdr":
+		where = "the tabs of the workspace " + u.c.Name + " in Herdr"
+	}
+	return fmt.Sprintf("To look at them: %s\nDon't type `cellctl up` on %s, it opens the desks a second time.", where, orWord(u.st.From, "the old version"))
 }
 
 func newUpgrade(args []string, to string, back bool) (*upgrade, error) {
@@ -337,7 +364,7 @@ func (u *upgrade) save() error {
 // plain is a sentence for the person, which ends the run.
 type plain string
 
-func (p plain) Error() string { return string(p) }
+func (p plain) Error() string { return strings.TrimLeft(string(p), "\n") }
 
 func plainf(format string, a ...any) error { return plain(fmt.Sprintf(format, a...)) }
 
@@ -383,6 +410,22 @@ func ending(s string, n int) string {
 	return strings.Join(lines[max(0, len(lines)-n):], "\n")
 }
 
+// killed: the program did not end by itself. A program that a shell or sudo started for it shows as 137.
+func killed(err error) bool {
+	var ee *exec.ExitError
+	return errors.As(err, &ee) && (ee.ExitCode() == -1 || ee.ExitCode() == 137)
+}
+
+const tooLittle = "the program was killed; the machine may have too little memory"
+
+// whyNot says where the reason of a failure is.
+func whyNot(err error) string {
+	if killed(err) {
+		return tooLittle
+	}
+	return "the lines above say why"
+}
+
 // sh runs a program and returns what it printed; the error carries the end of it.
 func sh(dir, name string, args ...string) (string, error) { return shEnv(dir, nil, name, args...) }
 
@@ -390,6 +433,9 @@ func shEnv(dir string, env []string, name string, args ...string) (string, error
 	cmd := exec.Command(name, args...)
 	cmd.Dir, cmd.Env = dir, append(os.Environ(), env...)
 	out, err := cmd.CombinedOutput()
+	if killed(err) {
+		err = fmt.Errorf("%w: %s", err, tooLittle)
+	}
 	if err != nil {
 		return string(out), fmt.Errorf("%s %s: %w\n%s", filepath.Base(name), strings.Join(args, " "), err, ending(string(out), 12))
 	}
@@ -444,7 +490,13 @@ func (u *upgrade) run() error {
 		}
 		if !merged {
 			say("The request was closed and not merged. The old version stays.")
-			return u.asBefore()
+			if err := u.asBefore(); err != nil {
+				return err
+			}
+			if at := u.atOldDesks(); at != "" {
+				say("The desks run. %s", at)
+			}
+			return nil
 		}
 		if err = u.readMain(); err == nil {
 			want, err = u.build() // nothing, unless somebody merged other work meanwhile

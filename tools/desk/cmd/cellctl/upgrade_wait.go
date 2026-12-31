@@ -102,14 +102,10 @@ func (u *upgrade) finish() error {
 			say("Letting running work finish; the desks take nothing new.")
 		}
 		r := verbs.drain(drainOpts{Roles: working, Since: began, Timeout: upgradeGrace, HandoffWait: min(drainDefaultHandoffWait, upgradeGrace), Owner: upgradeOwner}).Result
-		var busy []string
-		for _, a := range r.Actions {
-			kind, role, _ := strings.Cut(a.ID, ":")
-			switch ok := a.Outcome == cellop.ActionOK; {
-			case ok && kind == "stop" && !slices.Contains(u.st.Stopped, role):
+		stopped, busy := drained(r)
+		for _, role := range stopped {
+			if !slices.Contains(u.st.Stopped, role) {
 				u.st.Stopped = append(u.st.Stopped, role)
-			case !ok && (kind == "wait" || kind == "stop"):
-				busy = append(busy, role)
 			}
 		}
 		if err := u.save(); err != nil || r.Outcome == cellop.OK {
@@ -131,18 +127,34 @@ func (u *upgrade) finish() error {
 	}
 }
 
+// drained says which desks a drain stopped, and which are at work, sorted. A stop that was held back is
+// of a desk that has no work left.
+func drained(r cellop.Result) (stopped, busy []string) {
+	for _, a := range r.Actions {
+		kind, role, _ := strings.Cut(a.ID, ":")
+		switch {
+		case kind == "stop" && a.Outcome == cellop.ActionOK:
+			stopped = append(stopped, role)
+		case kind == "stop" && a.Outcome == cellop.ActionFailed, kind == "wait" && a.Outcome != cellop.ActionOK:
+			busy = append(busy, role)
+		}
+	}
+	slices.Sort(busy)
+	return stopped, busy
+}
+
 // tellBusy names the desks that work, and the programs in them: one of these may be only a helper, such
 // as a language server, that never ends by itself. Programs that come and go are not told each time.
 func (u *upgrade) tellBusy(roles []string) {
-	first := !slices.Equal(roles, u.toldBusy)
-	if first && len(roles) > 0 {
+	first := len(roles) > 0 && !slices.Equal(roles, u.toldBusy)
+	if first {
+		u.toldBusy = roles
 		instead := " To stay with the old version instead: Ctrl-C, and then the same command with --back at its end."
 		if u.st.Back {
 			instead = ""
 		}
 		say("Still at work: %s. I wait as long as that takes.%s", strings.Join(roles, " "), instead)
 	}
-	u.toldBusy = roles
 	table, _ := programTable()
 	var tell []leftover
 	seen := map[string]bool{}
@@ -178,5 +190,9 @@ func (c *Cell) unfinishedUpgrade() string {
 	if !exists((&upgrade{dir: upgradeDir(c)}).statePath()) {
 		return ""
 	}
-	return fmt.Sprintf("An upgrade of this cell is unfinished. To go on with it: cellctl upgrade %[1]s   To go back: cellctl upgrade %[1]s --back\n", bashQuote(c.Name))
+	return unfinished(c.Name) + "\n"
+}
+
+func unfinished(cell string) string {
+	return fmt.Sprintf("An upgrade of this cell is unfinished. To go on with it: cellctl upgrade %[1]s   To go back: cellctl upgrade %[1]s --back", bashQuote(cell))
 }

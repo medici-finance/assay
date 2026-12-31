@@ -387,7 +387,7 @@ func (u *upgrade) stage() error {
 		if !reaches() {
 			return noAnswer
 		}
-		return plainf("%s\nThe release could not be fetched and checked; the lines above say why. Type `cellctl upgrade` again to try it again.", ending(said.String(), 12))
+		return plainf("%s\nThe release could not be fetched and checked; %s. Type `cellctl upgrade` again to try it again.", ending(said.String(), 12), whyNot(err))
 	}
 	return nil
 }

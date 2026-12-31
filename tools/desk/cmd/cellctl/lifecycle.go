@@ -353,7 +353,11 @@ func (l *interimLifecycle) PauseAs(roles []string, by string) ([]string, error) 
 		if err != nil {
 			return created, err
 		}
-		_, werr := fmt.Fprintf(f, "cellctl pause %s at %s\n", l.c.Name, cellop.Stamp(l.now()))
+		why := fmt.Sprintf("cellctl pause %s at %s", l.c.Name, cellop.Stamp(l.now()))
+		if by == upgradeOwner { // the desks print this line when they stop
+			why = again(unfinished(l.c.Name))
+		}
+		_, werr := fmt.Fprintln(f, why)
 		cerr := f.Close()
 		if werr != nil || cerr != nil {
 			return created, errors.Join(werr, cerr)
