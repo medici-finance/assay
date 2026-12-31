@@ -2785,7 +2785,7 @@ A desk that ended by itself is no obstacle: its window was closed, Claude quit i
 or the pod is gone. The command names it before the question and, after your yes, clears what it left behind,
 as `cellctl up --apply` does, before it closes the others and before it starts them again. Its worktrees and
 branches stay. A program that such a desk left running may be a push or a long test run. The question names
-each one, with its pid and since when it runs, and your yes ends it; to let it finish, answer no and come
+each one, with its pid and since when it runs, and your yes ends it, with what it starts after that; to let it finish, answer no and come
 back later. One that shows up after your yes is not ended: the command waits for it as for running work, and
 one line names it and the `kill` that ends it sooner. One that something else may use is never ended, and
 found before the question it stops the command there. Where it cannot be told whether a desk still works,
